@@ -47,9 +47,19 @@ std::size_t TexScaleKeyHash::operator()(const TexScaleKey& k) const noexcept
     return static_cast<std::size_t>(h);
 }
 
+std::uint64_t HashTextureUpload(std::span<const std::uint16_t> words) noexcept
+{
+    if constexpr (std::endian::native == std::endian::little)
+    {
+        return core::FastHash64(core::AsBytes(words));
+    }
+    return core::Fnv1a64Le16(words);
+}
+
 namespace
 {
 
+constexpr int kSectorSide = 32;
 constexpr int kPageUnitW = 64;
 constexpr int kPageH = 256;
 constexpr int kPageMask = 255;
@@ -93,6 +103,18 @@ std::uint64_t HashShadowRect(const SDL_Rect& r) noexcept
 {
     const auto& shadow = ActiveGPU().targets.rgb24_shadow;
     const auto width = static_cast<std::size_t>(r.w);
+    if (r.w == kSectorSide && r.h == kSectorSide)
+    {
+        // Raw texture packs name the contiguous LoadImage data, without the VRAM pitch.
+        std::array<std::uint16_t, kSectorSide * kSectorSide> words;
+        for (std::size_t y = 0; y < kSectorSide; ++y)
+        {
+            const auto start =
+                (static_cast<std::size_t>(r.y) + y) * kVRAMWidth + static_cast<std::size_t>(r.x);
+            std::memcpy(words.data() + y * width, shadow.data() + start, width * sizeof(words[0]));
+        }
+        return HashTextureUpload(words);
+    }
     if (r.h == 1)
     {
         const std::span<const std::uint16_t> row_span(
@@ -399,7 +421,21 @@ bool ResolveRegionAndHash(const SampledPageSpec& spec, bool isolated, bool trim_
         return false;
     }
     out_vram = spec.need_vram;
-    out_hash = CachedShadowHash(spec.need_vram);
+    const auto& restored = ActiveGPU().targets.restored_tiles;
+    if (restored && !isolated && !trim_region && !spec.has_window && spec.bpp < 2)
+    {
+        // EMI_SectorUploadImage aligns each 32x32-word terrain block to its own
+        // origin. MMPX needs the same neighboring texels after loading a snapshot.
+        const auto& need = spec.need_vram;
+        const SDL_Rect sector{need.x / kSectorSide * kSectorSide,
+                              need.y / kSectorSide * kSectorSide, kSectorSide, kSectorSide};
+        if (RectContains(sector, need) && AreTileBitsSet(*restored, sector) &&
+            AreShadowTilesValid(sector))
+        {
+            out_vram = sector;
+        }
+    }
+    out_hash = CachedShadowHash(out_vram);
     return true;
 }
 
@@ -815,6 +851,7 @@ struct ReplacementResult
     GPUTextureHandle normal;
     GPUTextureHandle orm;
     bool authored_brightmap = false;
+    bool generated = false;
 };
 
 ReplacementResult ReplacementTexture(GPUContext& gpu, const SDL_Rect& rect, std::size_t dst_pixels,
@@ -870,21 +907,14 @@ ReplacementResult ReplacementTexture(GPUContext& gpu, const SDL_Rect& rect, std:
     return out;
 }
 
-const TexScaleEntry* InsertCacheEntry(GPUContext& gpu, const TexScaleKey& key, GPUTextureHandle tex,
-                                      GPUTextureHandle normal_tex, GPUTextureHandle orm_tex,
-                                      std::uint64_t entry_bytes, bool authored)
+const TexScaleEntry* InsertCacheEntry(GPUContext& gpu, const TexScaleKey& key,
+                                      ReplacementResult textures, std::uint64_t entry_bytes)
 {
     const std::uint32_t lru_slot = gpu.tex_cache.tex_scale_lru.EmplaceFront(key);
-    const auto entry =
-        gpu.tex_cache.tex_scale_cache.emplace(key, TexScaleEntry{
-                                                       std::move(tex),
-                                                       std::move(normal_tex),
-                                                       std::move(orm_tex),
-                                                       entry_bytes,
-                                                       ++gpu.tex_cache.tex_scale_clock,
-                                                       lru_slot,
-                                                       authored,
-                                                   });
+    const auto entry = gpu.tex_cache.tex_scale_cache.emplace(
+        key, TexScaleEntry{std::move(textures.albedo), std::move(textures.normal),
+                           std::move(textures.orm), entry_bytes, ++gpu.tex_cache.tex_scale_clock,
+                           lru_slot, textures.authored_brightmap, textures.generated});
     gpu.tex_cache.tex_scale_cache_bytes += entry_bytes;
     return &entry.first->second;
 }
@@ -911,6 +941,7 @@ ReplacementResult BuildUpscaledTexture(GPUContext& gpu, const ITextureUpscaler& 
     if (!rep.albedo)
     {
         rep.authored_brightmap = false;
+        rep.generated = true;
         rep.albedo = BuildGPUComputeUpscaledTexture(
             upscaler.ComputeKind(), twin_params, texel_rect.w, texel_rect.h,
             gpu.present.texture_scale, gpu.tex_cache.tex_scale_src_scratch);
@@ -973,13 +1004,7 @@ const TexScaleEntry* BuildUpscaledEntry(const SampledPageSpec& spec, const GPUVe
         FlushTextureUploadBatch();
         return nullptr;
     }
-    return InsertCacheEntry(gpu, key, std::move(rep.albedo), std::move(rep.normal),
-                            std::move(rep.orm), entry_bytes, rep.authored_brightmap);
-}
-
-std::uint8_t TextureAlgorithm(int /*setting*/, bool /*isolated*/)
-{
-    return static_cast<std::uint8_t>(TextureScaleAlgo::Mmpx);
+    return InsertCacheEntry(gpu, key, std::move(rep), entry_bytes);
 }
 
 const TexScaleEntry* TouchScaledTexture(GPUContext& gpu, const TexScaleKey& key)
@@ -1037,7 +1062,7 @@ const TexScaleEntry* ResolveUpscaledTexture(const GPUVertex& v, const SDL_Rect& 
         .tex_h = static_cast<std::uint16_t>(out_texel_rect.h),
         .bpp = static_cast<std::uint8_t>(spec.bpp),
         .scale = static_cast<std::uint8_t>(gpu.present.texture_scale),
-        .algo = TextureAlgorithm(gpu.present.texture_scale_algo, isolated.w > 0),
+        .algo = static_cast<std::uint8_t>(TextureScaleAlgo::Mmpx),
         .item_key = item_key,
     };
     if (const auto* cached = TouchScaledTexture(gpu, key))
@@ -1147,6 +1172,10 @@ void InvalidateUploadCache(const SDL_Rect& dirty) noexcept
         return;
     }
     auto& targets = ActiveGPU().targets;
+    if (targets.restored_tiles)
+    {
+        ClearTileBits(*targets.restored_tiles, dirty);
+    }
     const int x0 = std::clamp(dirty.x / kRegionGridCellSize, 0, kRegionGridCols - 1);
     const int x1 =
         std::clamp((dirty.x + dirty.w - 1) / kRegionGridCellSize, 0, kRegionGridCols - 1);
@@ -1207,17 +1236,12 @@ bool LookupUploadCache(const SDL_Rect& area, std::uint64_t hash) noexcept
     return false;
 }
 
-namespace
-{
-std::size_t s_upload_cache_hand = 0U;
-} // namespace
-
 void RecordUploadCache(const SDL_Rect& area, std::uint64_t hash) noexcept
 {
     auto& targets = ActiveGPU().targets;
     const std::size_t n = targets.upload_cache.size();
-    const std::size_t victim_idx = s_upload_cache_hand % n;
-    s_upload_cache_hand = (victim_idx + 1U) % n;
+    const std::size_t victim_idx = targets.upload_cache_hand;
+    targets.upload_cache_hand = (victim_idx + 1U) % n;
     VRAMUploadEntry& victim = targets.upload_cache[victim_idx];
     if (victim.valid)
     {
@@ -1239,7 +1263,8 @@ void ClearUploadCache()
     }
     targets.region_index.Clear();
     targets.upload_cache_clock = 0U;
-    s_upload_cache_hand = 0U;
+    targets.upload_cache_hand = 0U;
+    targets.restored_tiles.reset();
     targets.clut_row_last_tick.fill(0U);
     targets.clut_row_churn.fill(0U);
     targets.page_upload_last_tick.fill(0U);
@@ -1366,6 +1391,7 @@ struct ResolvedTexScale
     SDL_GPUTexture* normal_tex = nullptr;
     SDL_GPUTexture* orm_tex = nullptr;
     bool authored_brightmap = false;
+    bool generated = false;
 };
 
 struct PrevRunState
@@ -1399,14 +1425,15 @@ bool MatchesPrevRun(const GPUVertex& v, std::uint16_t page_key, const SDL_Rect& 
 void AppendBatchTexRun(std::size_t index_start, const ResolvedTexScale& textures,
                        const SDL_Rect& rect, int run_scale, PsxBlendMode blend)
 {
-    const auto& [tex, normal_tex, orm_tex, authored] = textures;
+    const auto& [tex, normal_tex, orm_tex, authored, generated] = textures;
     auto& runs = ActiveGPU().batch.batch_tex_runs;
     if (!runs.empty())
     {
         BatchTexRun& last = runs.back();
         if (last.blend == blend && last.tex == tex && last.normal_tex == normal_tex &&
             last.orm_tex == orm_tex && last.authored_brightmap == authored &&
-            last.scale == run_scale && SDL_RectsEqual(&last.texel_rect, &rect))
+            last.generated == generated && last.scale == run_scale &&
+            SDL_RectsEqual(&last.texel_rect, &rect))
         {
             last.index_count += static_cast<std::uint32_t>(kTriIndices);
             return;
@@ -1422,23 +1449,34 @@ void AppendBatchTexRun(std::size_t index_start, const ResolvedTexScale& textures
         run_scale,
         blend,
         authored,
+        generated,
     });
 }
 
-bool TexturePolicyApplies(TexturePolicy policy, const GPUVertex& v, bool overlay) noexcept
+// Light tags share the vertex alpha lane. The fragment shader's 0.75
+// threshold includes opaque actor heights and excludes additive FX tags.
+constexpr bool OpaqueTexture(const GPUVertex& v) noexcept
+{
+    constexpr auto kOpaqueThreshold = 192U;
+    return v.a >= kOpaqueThreshold;
+}
+
+bool TexturePolicyApplies(TexturePolicy policy, const GPUVertex& v, bool overlay,
+                          bool details) noexcept
 {
     const bool is_poly = (v.tpage & kTpagePolygonBit) != 0U;
+    const bool is_sprite_quad = (v.tpage & kTpageSpriteQuadBit) != 0U;
     if (policy == TexturePolicy::Smart)
     {
         constexpr std::uint16_t kPageIdxMask = 0x1FU;
         constexpr std::uint16_t kFontPageIdx = 0x0FU;
-        const bool is_sprite_quad = (v.tpage & kTpageSpriteQuadBit) != 0U;
         const bool is_font_page = (v.tpage & kPageIdxMask) == kFontPageIdx;
-        // Only upscale 3D terrain polygons; keep UI/fonts and 2D sprites crisp (no MMPX squiggle).
-        return is_poly && !is_sprite_quad && !is_font_page && !overlay;
+        return is_poly && !is_sprite_quad && !is_font_page && !overlay &&
+               (!details || OpaqueTexture(v));
     }
-    return policy == TexturePolicy::All || (policy == TexturePolicy::PolysOnly && is_poly) ||
-           (policy == TexturePolicy::SpritesOnly && !is_poly);
+    const bool polygon = is_poly && !(details && is_sprite_quad);
+    return policy == TexturePolicy::All || (policy == TexturePolicy::PolysOnly && polygon) ||
+           (policy == TexturePolicy::SpritesOnly && !polygon);
 }
 
 } // namespace
@@ -1478,7 +1516,8 @@ ResolvedTexScale ResolveRunWithLru(const GPUVertex& v, std::uint64_t pinned_cloc
         return {};
     }
     const ResolvedTexScale textures{entry->texture.Get(), entry->normal_tex.Get(),
-                                    entry->orm_tex.Get(), entry->authored_brightmap};
+                                    entry->orm_tex.Get(), entry->authored_brightmap,
+                                    entry->generated && isolated.w > 0};
     lru[next_slot] = {page_key, v.clut, v.twin, textures, out_rect, isolated.w > 0, item_key};
     next_slot = (next_slot + 1U) % lru.size();
     return textures;
@@ -1487,7 +1526,8 @@ ResolvedTexScale ResolveRunWithLru(const GPUVertex& v, std::uint64_t pinned_cloc
 bool SameTriangleTexState(const GPUVertex& a, const GPUVertex& b) noexcept
 {
     return a.tpage == b.tpage && a.clut == b.clut && a.twin == b.twin && a.u_min == b.u_min &&
-           a.v_min == b.v_min && a.u_max == b.u_max && a.v_max == b.v_max;
+           a.v_min == b.v_min && a.u_max == b.u_max && a.v_max == b.v_max &&
+           OpaqueTexture(a) == OpaqueTexture(b);
 }
 
 void AppendDrawRunTexScales(const BatchDrawRun& draw_run, std::uint64_t pinned_clock,
@@ -1496,6 +1536,7 @@ void AppendDrawRunTexScales(const BatchDrawRun& draw_run, std::uint64_t pinned_c
     auto& gpu = ActiveGPU();
     const bool overlay = gpu.present.scene_layer == psx::SceneLayer::Overlay;
     const TexturePolicy policy = gpu.present.texture_policy;
+    const bool details = gpu.present.light_controls.diorama_details;
     const int tex_scale = gpu.present.texture_scale;
     auto& runs = gpu.batch.batch_tex_runs;
     const std::size_t end = static_cast<std::size_t>(draw_run.first_index) + draw_run.index_count;
@@ -1511,7 +1552,8 @@ void AppendDrawRunTexScales(const BatchDrawRun& draw_run, std::uint64_t pinned_c
         prev_v = &v;
         ResolvedTexScale textures{};
         SDL_Rect rect{0, 0, 0, 0};
-        if ((v.tpage & kTpageNoTextureBit) == 0U && TexturePolicyApplies(policy, v, overlay))
+        if ((v.tpage & kTpageNoTextureBit) == 0U &&
+            TexturePolicyApplies(policy, v, overlay, details))
         {
             textures = ResolveRunWithLru(v, pinned_clock, lru, next_slot, rect, draw_run.item_key);
         }

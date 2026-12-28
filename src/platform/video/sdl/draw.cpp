@@ -95,23 +95,22 @@ void EncodeTexFilterAndSmooth(int raw_tex_filter, int pixel_art_smoothing,
 {
     constexpr std::uint32_t kTex3dFilterMask = 3U;
     constexpr unsigned kPixelSmoothShift = 18U;
-    constexpr int kDefaultPromotedPixelSmooth = 2;
     const bool filter_is_smooth = raw_tex_filter == static_cast<int>(TextureFilter::PixelArtSmooth);
     encoded_filter = filter_is_smooth
                          ? static_cast<std::uint32_t>(TextureFilter::PixelArtAA)
                          : (static_cast<std::uint32_t>(raw_tex_filter) & kTex3dFilterMask);
-    const int eff_smooth = (filter_is_smooth && pixel_art_smoothing == 0)
-                               ? kDefaultPromotedPixelSmooth
-                               : pixel_art_smoothing;
-    pixel_smooth_bits =
-        (static_cast<std::uint32_t>(std::clamp(eff_smooth, 0, kMaxEffectIntensity)) & kTwoBitMask)
-        << kPixelSmoothShift;
+    // Pixel Art Smooth keeps its stored filter ID. The intensity setting owns the
+    // corner pass, including Off, independently of the fallback sampler.
+    const int intensity = std::clamp(pixel_art_smoothing, 0, kMaxEffectIntensity);
+    pixel_smooth_bits = (static_cast<std::uint32_t>(intensity) & kTwoBitMask) << kPixelSmoothShift;
 }
 
-void PushFragUniforms(SDL_GPUCommandBuffer* cmd, unsigned dither_scale, int tex_scale,
-                      const SDL_Rect& texel_rect, bool canonical, bool use_msaa, int offset_x_extra,
-                      bool hw_blend, bool authored = false)
+void PushFragUniforms(SDL_GPUCommandBuffer* cmd, unsigned dither_scale, bool canonical,
+                      bool use_msaa, int offset_x_extra, bool hw_blend,
+                      const BatchTexRun* run = nullptr)
 {
+    const int tex_scale = run ? run->scale : 0;
+    const SDL_Rect texel_rect = run ? run->texel_rect : SDL_Rect{};
     constexpr std::uint32_t kTexScaleMask = 7U;
     constexpr unsigned kTexScaleShift = 3U;
     constexpr unsigned kDitherShift = 6U;
@@ -120,6 +119,8 @@ void PushFragUniforms(SDL_GPUCommandBuffer* cmd, unsigned dither_scale, int tex_
     constexpr unsigned kTexPolicyShift = 11U;
     constexpr std::uint32_t kHwBlendFlagBit = 1U << 13U;
     constexpr std::uint32_t kOverlayLayerFlagBit = 1U << 15U;
+    constexpr std::uint32_t kReducedFlashBit = 1U << 22U;
+    constexpr std::uint32_t kGeneratedTextureBit = 1U << 23U;
     const std::uint32_t dither_off_x = static_cast<std::uint32_t>(offset_x_extra) & kTwoBitMask;
     const std::uint32_t tex_policy =
         static_cast<std::uint32_t>(ActiveGPU().present.texture_policy) & kTwoBitMask;
@@ -141,9 +142,11 @@ void PushFragUniforms(SDL_GPUCommandBuffer* cmd, unsigned dither_scale, int tex_
                      (DitherOverrideBits() << kDitherShift) | (use_msaa ? kMsaaFlagBit : 0U) |
                      (dither_off_x << kDitherOffShift) | (tex_policy << kTexPolicyShift) |
                      (is_overlay ? kOverlayLayerFlagBit : 0U) | pixel_smooth_bits |
-                     DioramaFragFlagBits());
-    const std::uint32_t shader_flags = base_flags | (hw_blend ? kHwBlendFlagBit : 0U) |
-                                       AuthoredMaskFlags(authored, canonical, dither_scale);
+                     (ActiveGPU().present.flash_reduction ? kReducedFlashBit : 0U) |
+                     (run && run->generated ? kGeneratedTextureBit : 0U) | DioramaFragFlagBits());
+    const std::uint32_t shader_flags =
+        base_flags | (hw_blend ? kHwBlendFlagBit : 0U) |
+        AuthoredMaskFlags(run && run->authored_brightmap, canonical, dither_scale);
     const FragUbo fubo{
         .set_mask = ActiveGPU().set_mask ? 1U : 0U,
         .check_mask = ActiveGPU().check_mask ? 1U : 0U,
@@ -178,6 +181,11 @@ void PushVertexUniforms(SDL_GPUCommandBuffer* cmd, const BatchTargetSpec& spec, 
         .target_height = static_cast<float>(spec.target_h) * units,
         .poly_shift_x = use_msaa ? 0.0F : half_x * units,
         .poly_shift_y = use_msaa ? 0.0F : half_y * units,
+        .canonical = spec.canonical ? 1U : 0U,
+        .sprite_cells = !spec.canonical && ActiveGPU().present.light_controls.diorama_details &&
+                                ActiveGPU().present.scene_layer != psx::SceneLayer::Overlay
+                            ? 1U
+                            : 0U,
     };
     SDL_PushGPUVertexUniformData(cmd, 0, &vubo, sizeof(vubo));
 }
@@ -250,6 +258,16 @@ void BindBlendPipeline(SDL_GPURenderPass* pass, SDL_GPUGraphicsPipeline* pipe, P
     bound_pipe = pipe;
 }
 
+// A replay can change from a generated cell to a replacement with identical
+// bounds. Only generated textures may borrow the original palette at joins.
+bool SameSamplerUniforms(const BatchTexRun* previous, const BatchTexRun& run) noexcept
+{
+    return previous && previous->scale == run.scale &&
+           previous->authored_brightmap == run.authored_brightmap &&
+           previous->generated == run.generated &&
+           SDL_RectsEqual(&previous->texel_rect, &run.texel_rect);
+}
+
 void EmitUpscaledBatchRuns(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
                            const BatchTargetSpec& spec, bool use_msaa, bool use_msaa_blend)
 {
@@ -257,11 +275,8 @@ void EmitUpscaledBatchRuns(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
     SDL_GPUTexture* bound_dst = nullptr;
     SDL_GPUTexture* bound_tex = nullptr;
     bool bound_any = false;
-    bool has_pushed = false;
-    int pushed_scale = -1;
-    SDL_Rect pushed_rect{0, 0, 0, 0};
     bool pushed_hw = false;
-    bool pushed_authored = false;
+    const BatchTexRun* pushed_run = nullptr;
     for (const BatchTexRun& run : ActiveGPU().batch.ActiveTexRuns())
     {
         SDL_GPUGraphicsPipeline* pipe = PipelineForRun(run.blend, use_msaa, use_msaa_blend);
@@ -275,19 +290,12 @@ void EmitUpscaledBatchRuns(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
             bound_any = true;
         }
         const bool hw = IsHwBlendMode(run.blend);
-        const bool rect_same =
-            run.texel_rect.x == pushed_rect.x && run.texel_rect.y == pushed_rect.y &&
-            run.texel_rect.w == pushed_rect.w && run.texel_rect.h == pushed_rect.h;
-        if (!has_pushed || run.scale != pushed_scale || hw != pushed_hw || !rect_same ||
-            pushed_authored != run.authored_brightmap)
+        if (hw != pushed_hw || !SameSamplerUniforms(pushed_run, run))
         {
-            PushFragUniforms(cmd, spec.scale, run.scale, run.texel_rect, spec.canonical, use_msaa,
-                             spec.offset_x_extra, hw, run.authored_brightmap);
-            pushed_authored = run.authored_brightmap;
-            pushed_scale = run.scale;
-            pushed_rect = run.texel_rect;
+            PushFragUniforms(cmd, spec.scale, spec.canonical, use_msaa, spec.offset_x_extra, hw,
+                             &run);
             pushed_hw = hw;
-            has_pushed = true;
+            pushed_run = &run;
         }
         SDL_DrawGPUIndexedPrimitives(pass, run.index_count, 1, run.first_index, 0, 0);
     }
@@ -313,8 +321,7 @@ void EmitDrawRuns(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, const Batc
         const bool hw = IsHwBlendMode(run.blend);
         if (!has_pushed || hw != pushed_hw)
         {
-            PushFragUniforms(cmd, spec.scale, 0, {0, 0, 0, 0}, spec.canonical, use_msaa,
-                             spec.offset_x_extra, hw);
+            PushFragUniforms(cmd, spec.scale, spec.canonical, use_msaa, spec.offset_x_extra, hw);
             pushed_hw = hw;
             has_pushed = true;
         }
@@ -357,7 +364,8 @@ struct LightMaskModUbo
 
 static_assert(sizeof(LightMaskModUbo) == kLightMaskModUboBytes);
 
-LightMaskModUbo BuildLightMaskModUbo(const FieldEnvironment& field, bool& has_vram_rules)
+LightMaskModUbo BuildLightMaskModUbo(const FieldEnvironment& field,
+                                     std::span<const RenderVRAMLightRule> rules)
 {
     LightMaskModUbo mod{};
     const bool has_overrides = ActiveGPU().present.render_overrides_any;
@@ -380,10 +388,7 @@ LightMaskModUbo BuildLightMaskModUbo(const FieldEnvironment& field, bool& has_vr
             mod.rule_header[kRuleHeaderSpellMod] = 1;
         }
     }
-    std::array<RenderVRAMLightRule, kMaxVRAMLightRules> rules{};
-    const int count =
-        has_overrides ? static_cast<int>(FillEffectiveVRAMLightRules(rules.data(), rules.size()))
-                      : 0;
+    const int count = static_cast<int>(rules.size());
     mod.rule_header[kRuleHeaderCount] = count;
     if (battle && suppressed)
     {
@@ -396,7 +401,6 @@ LightMaskModUbo BuildLightMaskModUbo(const FieldEnvironment& field, bool& has_vr
         mod.rule_header[kRuleHeaderElementHint] =
             static_cast<std::int32_t>(signature.shader_element_hint);
     }
-    has_vram_rules = count > 0;
     for (int i = 0; i < count; ++i)
     {
         const auto idx = static_cast<std::size_t>(i);
@@ -465,9 +469,11 @@ FragUbo LightMaskUniforms(const FieldEnvironment& field, bool world, bool keyed,
         .flags = flags,
         .dither_scale =
             present.flash_reduction || present.light_controls.reduced_motion ? 0U : field.frame,
-        .tex_origin_u = field.region == SceneCamp ? 1 : 0,
+        .tex_origin_u = field.region == SceneCamp ? static_cast<int>(SceneAtlasCamp)
+                                                  : static_cast<int>(field.light_atlas),
         .tex_origin_v = field.region == SceneBattle || field.region == SceneOutdoorBattle ? 1 : 0,
-        .tex_width = field.region == SceneMap ? 1 : 0,
+        // The fishing gauge and world map panels have windows onto the lit scene.
+        .tex_width = field.region == SceneMap || field.region == SceneWater ? 1 : 0,
         .brightmap_keys = keyed ? PaletteKeys() : GlowColors{-1, -1, -1, -1},
     };
 }
@@ -507,9 +513,17 @@ void EmitLightMask(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
                               gpu.present.light_controls.battle_modern_fx != 0 &&
                               rad_mode != RadianceLightMode::Off;
     const bool keyed = radiance && gpu.present.glow_colors.front() >= 0;
-    bool has_vram_rules = false;
-    const LightMaskModUbo mod_ubo = BuildLightMaskModUbo(field, has_vram_rules);
-    if (keyed || all_lighting || battle_arena || (world && has_vram_rules) ||
+    std::array<RenderVRAMLightRule, kMaxVRAMLightRules> rules{};
+    const auto count = gpu.present.render_overrides_any
+                           ? FillEffectiveVRAMLightRules(rules.data(), rules.size())
+                           : 0U;
+    const auto active = std::span{rules}.first(count);
+    if (world && gpu.batch.fixtures.count > 0U)
+    {
+        CollectFixtures(ActiveGPU(), active);
+    }
+    const LightMaskModUbo mod_ubo = BuildLightMaskModUbo(field, active);
+    if (keyed || all_lighting || battle_arena || (world && !active.empty()) ||
         (world && radiance && gpu.present.light_controls.diorama_details) ||
         (world && mod_ubo.rule_header[kRuleHeaderSpellState] > 0))
     {
@@ -558,11 +572,6 @@ bool IsIsolatedOverlayBucket(psx::DrawBucket bucket) noexcept
     return bucket == psx::DrawBucket::GameUI || bucket == psx::DrawBucket::TopFade;
 }
 
-bool SameRect(const SDL_Rect& a, const SDL_Rect& b) noexcept
-{
-    return a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h;
-}
-
 SDL_GPUGraphicsPipeline* LayerPipelineForRun(PsxBlendMode blend) noexcept
 {
     constexpr std::size_t kLayerPipeMix50 = 1U;
@@ -581,10 +590,7 @@ void EmitUpscaledLayerRuns(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
     SDL_GPUGraphicsPipeline* bound_pipe = nullptr;
     SDL_GPUTexture* bound_tex = nullptr;
     bool bound_any = false;
-    bool has_pushed = false;
-    int pushed_scale = -1;
-    SDL_Rect pushed_rect{0, 0, 0, 0};
-    bool pushed_authored = false;
+    const BatchTexRun* pushed_run = nullptr;
     for (const BatchTexRun& run : gpu.batch.ActiveTexRuns())
     {
         SDL_GPUGraphicsPipeline* pipe = LayerPipelineForRun(run.blend);
@@ -599,15 +605,10 @@ void EmitUpscaledLayerRuns(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
             bound_tex = run.tex;
             bound_any = true;
         }
-        if (!has_pushed || run.scale != pushed_scale || !SameRect(run.texel_rect, pushed_rect) ||
-            pushed_authored != run.authored_brightmap)
+        if (!SameSamplerUniforms(pushed_run, run))
         {
-            PushFragUniforms(cmd, spec.scale, run.scale, run.texel_rect, false, false,
-                             spec.offset_x_extra, false, run.authored_brightmap);
-            pushed_scale = run.scale;
-            pushed_rect = run.texel_rect;
-            pushed_authored = run.authored_brightmap;
-            has_pushed = true;
+            PushFragUniforms(cmd, spec.scale, false, false, spec.offset_x_extra, false, &run);
+            pushed_run = &run;
         }
         SDL_DrawGPUIndexedPrimitives(pass, run.index_count, 1, run.first_index, 0, 0);
     }
@@ -624,7 +625,7 @@ void EmitLayerRuns(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, const Bat
     }
     SDL_GPUGraphicsPipeline* bound_pipe = nullptr;
     BindFragmentTextures(pass, vram, nullptr);
-    PushFragUniforms(cmd, spec.scale, 0, {0, 0, 0, 0}, false, false, spec.offset_x_extra, false);
+    PushFragUniforms(cmd, spec.scale, false, false, spec.offset_x_extra, false);
     for (const BatchDrawRun& run : gpu.batch.ActiveRuns())
     {
         SDL_GPUGraphicsPipeline* pipe = LayerPipelineForRun(run.blend);
@@ -1036,25 +1037,26 @@ void RecordSampledBounds(std::uint16_t tpage, std::uint16_t clut) noexcept
 void TrackFlashPrimitive(const GPUVertex* verts, std::size_t n_verts, bool is_textured,
                          const SDL_Rect& box)
 {
-    if (!ActiveGPU().present.flash_reduction || n_verts == 0U || is_textured)
+    auto& gpu = ActiveGPU();
+    // Spell washes are attenuated before blending. Applying the screen overlay too
+    // would dim the HUD and leave a dark tail after the flare.
+    if (!gpu.present.flash_reduction || n_verts == 0U || is_textured ||
+        (verts->tpage & kTpageSpellWashMask) == kTpageSpellWashMask ||
+        (box.w * box.h) * 2 < std::max(1, gpu.disp_w * gpu.disp_h))
     {
         return;
     }
-    const int disp_area = std::max(1, ActiveGPU().disp_w * ActiveGPU().disp_h);
-    if ((box.w * box.h) * 2 < disp_area)
-    {
-        return;
-    }
-    constexpr int kChannels = 3;
     constexpr int kFlashThreshold = 216;
-    constexpr float kMaxChannel = 255.0F;
-    const int luma = (static_cast<int>(verts[0].r) + static_cast<int>(verts[0].g) +
-                      static_cast<int>(verts[0].b)) /
-                     kChannels;
-    if (luma >= kFlashThreshold)
+    constexpr int kChannels = 3;
+    int peak = 0;
+    for (const auto& v : std::span(verts, n_verts))
     {
-        const float peak = static_cast<float>(luma) / kMaxChannel;
-        ActiveGPU().present.frame_flash_peak = std::max(ActiveGPU().present.frame_flash_peak, peak);
+        peak = std::max(peak, v.r + v.g + v.b);
+    }
+    if (peak >= kFlashThreshold * kChannels)
+    {
+        const float strength = static_cast<float>(peak) / (kChannel8Max * kChannels);
+        gpu.present.frame_flash_peak = std::max(gpu.present.frame_flash_peak, strength);
     }
 }
 
@@ -1128,37 +1130,6 @@ void AppendBatchRun(std::uint32_t first_index, std::uint32_t index_count, PsxBle
         return;
     }
     runs.push_back(BatchDrawRun{first_index, index_count, blend, item_key});
-}
-
-bool IsLantern(const GPUVertex& v)
-{
-    constexpr auto kPageMask = 0x1FFU;
-    constexpr auto kFlamePage = 0x1BU;
-    constexpr auto kFlameClut = 0x78C7U;
-    constexpr auto kLampPage = 0x95U;
-    constexpr auto kLampClut = 0x7900U;
-    constexpr auto kPlatformClut = 0x7940U;
-    constexpr std::array<int, 4> kFlameFront{240, 20, 248, 31};
-    constexpr std::array<int, 4> kFlameSide{240, 8, 248, 19};
-    constexpr std::array<int, 4> kPlatformLeft{192, 128, 207, 175};
-    constexpr std::array<int, 4> kPlatformRight{208, 128, 223, 175};
-    constexpr std::array<int, 4> kLeft{96, 128, 111, 175};
-    constexpr std::array<int, 4> kRight{112, 128, 127, 175};
-    const auto page = v.tpage & kPageMask;
-    if (page != kFlamePage && page != kLampPage)
-    {
-        return false;
-    }
-    const std::array<int, 4> bounds{v.u_min, v.v_min, v.u_max, v.v_max};
-    if (page == kFlamePage)
-    {
-        return v.clut == kFlameClut && (bounds == kFlameFront || bounds == kFlameSide);
-    }
-    if (v.clut == kPlatformClut)
-    {
-        return bounds == kPlatformLeft || bounds == kPlatformRight;
-    }
-    return v.clut == kLampClut && (bounds == kLeft || bounds == kRight);
 }
 
 void RecordLightSource()
@@ -1245,7 +1216,6 @@ void TagLightEffect(std::span<GPUVertex> vertices, bool raised)
 }
 
 constexpr int kLightActorAlpha = 192;
-constexpr auto kLightRaisedAlpha = kOpaqueAlpha - 1;
 constexpr auto kLightLampAlpha = kLightRaisedAlpha - 1;
 constexpr auto kLightOpaqueEffectAlpha = kLightLampAlpha - 1;
 constexpr int kLightMaxHeight = kLightOpaqueEffectAlpha - kLightActorAlpha - 1;
@@ -1356,6 +1326,14 @@ void PrepareLightVertices(std::size_t n_verts, bool is_textured, bool is_semi, c
                             force_passthrough))
     {
         return;
+    }
+    if (is_textured && n_verts > 0 && gpu.present.light_controls.diorama_details &&
+        gpu.present.scene_layer == psx::SceneLayer::World &&
+        (is_semi || verts.front().a == kLightLampAlpha ||
+         (verts.front().a == kLightRaisedAlpha &&
+          (verts.front().clut == kFlameClut || verts.front().clut == kBeaconClut))))
+    {
+        QueueFixture(gpu, verts, verts.front().a == kLightLampAlpha);
     }
     if (gpu.motion_state.motion.rendering &&
         gpu.motion_state.motion.vertices.size() >= gpu.batch.vertex_count + n_verts)
@@ -1888,13 +1866,11 @@ SDL_Rect VerticesBoundsInClip(const GPUVertex* verts, std::size_t count, int off
 SDL_Rect BatchWideClip(int extra) noexcept
 {
     const auto& gpu = ActiveGPU();
-    SDL_Rect clip = gpu.batch.scissor;
-    if (gpu.batch.clip_to_viewport)
-    {
-        clip.x += extra;
-        return clip;
-    }
-    return WideScissorRect(clip, extra);
+    const int margin = gpu.batch.clip_to_viewport ? 0 : extra;
+    SDL_Rect clip = WideScissorRect(gpu.batch.scissor, margin);
+    gpu.present.ClipScenery(clip, margin);
+    clip.x += extra - margin;
+    return clip;
 }
 
 bool NeedsHwBlendSnap5(const GPUContext& gpu) noexcept;

@@ -139,6 +139,26 @@ public float evalSpellChromaFamily(inout float3 color, float energy, bool allowW
     return strictAtlas ? kNoEmitGain : (kDefaultUntexGain * energy);
 }
 
+// A bright atlas core can cross the neutral threshold before the painted
+// flame or ice profile takes over. Blend both pigment and gain over that gap.
+float activeSpellGain(inout float3 color, float peak, float chroma, float energy,
+                      int activeLuminous, int elementHint, bool atlas)
+{
+    float coreWeight = activeLuminous != 0 ? 1.0 - smoothstep(0.22, 0.34, chroma) : 0.0;
+    if (!atlas)
+        coreWeight *= smoothstep(0.70, 0.82, peak);
+    float3 pigment = color;
+    float gain = 0.0;
+    if (coreWeight < 1.0)
+        gain = evalSpellChromaFamily(color, energy, true, atlas);
+    if (coreWeight <= 0.0)
+        return gain;
+    float3 tint = lerp(1.0, spellElementTint(elementHint), atlas ? 0.50 : 0.45);
+    color = lerp(color, pigment * tint, coreWeight);
+    float coreGain = 0.56 * smoothstep(atlas ? 0.70 : 0.74, 0.96, peak);
+    return lerp(max(0.0, gain), coreGain, coreWeight);
+}
+
 public float evalUntexturedBattleSpellGain(uint page, uint primTpage, uint primDither,
                                            int activeLuminous, int elementHint, inout float3 color)
 {
@@ -162,13 +182,8 @@ public float evalUntexturedBattleSpellGain(uint page, uint primTpage, uint primD
         // Flat tiles (including full-screen white damage flashes) never emit.
         return kNoEmitGain;
     }
-    if (activeLuminous != 0 && peak > 0.74 && chroma <= 0.22)
-    {
-        color *= lerp(float3(1.0, 1.0, 1.0), spellElementTint(elementHint), 0.45);
-        return 0.56 * smoothstep(0.74, 0.96, peak);
-    }
     float energy = smoothstep(0.20, 0.78, peak) * smoothstep(0.08, 0.22, chroma);
-    return evalSpellChromaFamily(color, energy, true, false);
+    return activeSpellGain(color, peak, chroma, energy, activeLuminous, elementHint, false);
 }
 
 public float evalAtlasBattleSpellGain(uint page, uint primClut, int4 bounds, int activeLuminous,
@@ -230,15 +245,10 @@ public float evalAtlasBattleSpellGain(uint page, uint primClut, int4 bounds, int
     {
         return kNoEmitGain;
     }
-    if (chroma <= kAtlasMinChroma)
+    if (chroma <= kAtlasMinChroma && (activeLuminous == 0 || peak <= 0.70))
     {
-        // Emit smoothly on white-hot spell core frames without glowing dim neutral smoke.
-        if (activeLuminous != 0 && peak > 0.70)
-        {
-            color *= lerp(float3(1.0, 1.0, 1.0), spellElementTint(elementHint), 0.50);
-            return 0.56 * smoothstep(0.70, 0.96, peak);
-        }
         return kNoEmitGain;
     }
-    return evalSpellChromaFamily(color, smoothstep(0.28, 0.80, peak), true, true);
+    return activeSpellGain(color, peak, chroma, smoothstep(0.28, 0.80, peak),
+                           activeLuminous, elementHint, true);
 }

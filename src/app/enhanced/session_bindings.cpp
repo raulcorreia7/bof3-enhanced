@@ -1086,6 +1086,7 @@ void ApplySceneLightingFilters(const VideoFilterState& state)
         v.radiance_cascades, v.soft_shadows,
         {
             .light_intensity = v.light_intensity,
+            .base_light = v.base_light,
             .light_reach = v.light_reach,
             .shadow_strength = v.shadow_strength,
             .ambient_occlusion = v.ambient_occlusion,
@@ -1100,6 +1101,7 @@ void ApplySceneLightingFilters(const VideoFilterState& state)
             .experimental_shadow_mode = v.experimental_shadow_mode,
             .experimental_spell_aura_mode = v.experimental_spell_aura_mode,
             .diorama_details = v.diorama_details,
+            .wide_boss_framing = v.wide_boss_framing,
             .reduced_motion = v.reduced_motion,
             .impact_motion = state.impact_motion,
         });

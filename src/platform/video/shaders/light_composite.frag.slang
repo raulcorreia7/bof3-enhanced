@@ -54,7 +54,7 @@ cbuffer LightCompositeModUbo
     float4 styleControlParams; // x=anchor count, y=battle_role_mode, z=split_theta, w=split_proj
     float4 viewParams;         // mask-local principal point, focal pixels, valid depth
     float4 keyDirRadius;       // view direction toward the key, angular radius
-    float4 localCtrl;          // local count, valid per-light visibility, reserved
+    float4 localCtrl;          // local count, valid visibility, map, scenery trim
     float4 localPosZR[3];      // mask x/y, positive view Z, projected range
     float4 linearRGBI[3];      // linear RGB and intensity, same order as LightVis.gba
 };
@@ -166,6 +166,13 @@ SharedSurfaceData buildSharedSurfaceData(float2 p, float4 matProfile,
     return d;
 }
 
+// A zero view direction represents a ceiling. Local and reflected light
+// still use the authored surface response beneath it.
+bool hasSkyKey()
+{
+    return modernParams.y < 0.5 || any(keyDirRadius.xyz != 0.0);
+}
+
 float3 evalRadianceGiPass(float2 p, float3 baseLin, float3 litLin, YoshikawaSurfaceInfo surf,
                           float4 matProfile, SharedSurfaceData sd, float2 maskToSrc, float2 radMax,
                           float2 invRadSize, float lumaGate, float hdrHeadroom, bool hdrActive,
@@ -195,7 +202,8 @@ float3 evalRadianceGiPass(float2 p, float3 baseLin, float3 litLin, YoshikawaSurf
                    max3(lightAtSingle(p - float2(3.0, 0.0), radMax, invRadSize));
         float gy = max3(lightAtSingle(p + float2(0.0, 3.0), radMax, invRadSize)) -
                    max3(lightAtSingle(p - float2(0.0, 3.0), radMax, invRadSize));
-        float3 L = normalize(float3(float2(gx, gy) * 18.0 + sunDirPad.xy, 0.72));
+        float2 sky = hasSkyKey() ? sunDirPad.xy : float2(0.0, 0.0);
+        float3 L = normalize(float3(float2(gx, gy) * 18.0 + sky, 0.72));
         float diffMod = lerp(1.0, clamp(0.55 + 0.65 * max(dot(surfNormal, L), 0.0), 0.35, 1.35),
                              clamp(normalStrength, 0.0, 2.0) * 0.65);
         rawLight *= diffMod;
@@ -308,8 +316,9 @@ float3 evalPbrShadingPass(float2 p, float3 baseSrgb, float3 baseLin, float3 litL
                        directLightColor.rgb * (dAtten * dAtten * min(directLightColor.w, 1.1));
     }
     float pbrGate = surf.isSprite ? (surf.inkGate * lumaGate) : lumaGate;
-    float3 shadedPbr = litLin * lerp(float3(1.0, 1.0, 1.0), pbrDiffTint, pbrGate);
-    if (pbrStyleMix > 0.001)
+    float3 shadedPbr = litLin * lerp(float3(1.0, 1.0, 1.0), pbrDiffTint,
+                                      pbrGate * receiver.visibility.x);
+    if (pbrStyleMix > 0.001 && hasSkyKey())
         shadedPbr = yoshikawaGouachePigmentBoost(
             shadedPbr, surf.maxBase, pbrGate, ndlWrap,
             0.045 * min(pbrStr, 1.25) * clamp(pbrStyleMix, 0.0, 1.0));
@@ -382,9 +391,10 @@ float4 main(FragmentInput input) : SV_Target0
     bool doPresence = details && anchorCount > 0 && (doBattleModern || (flags & 4) != 0);
     bool doContact = eyeCandyParams.x > 0.001 && ground;
     int localCount = hasView && !spell && doPbr ? clamp(int(localCtrl.x + 0.5), 0, 3) : 0;
-    if (shadow <= 0.0 && !doGi && !((flags & 4) != 0 && actor) && !doShafts &&
+    bool trimPaint = localCtrl.w > 0.0 && coverage == 255 && !any(material.rgb > 0.0);
+    if (!trimPaint && shadow <= 0.0 && !doGi && !((flags & 4) != 0 && actor) && !doShafts &&
         !doContact && !useVis && eyeCandyParams.y <= 0.001 &&
-        !(eyeCandyParams.w > 0.001 && !muted) && !doPbr &&
+        !doPbr &&
         expShadow == 0 && !doBattleModern && !doStatusAura && expSpellAura == 0)
         return result;
 
@@ -419,20 +429,32 @@ float4 main(FragmentInput input) : SV_Target0
         float shade = (1.0 - receiver.visibility.x) * (actor ? 0.28 * surf.inkGate : 0.54);
         shadow = max(shadow, shade * lumaGate);
     }
+    if (!hasSkyKey())
+        receiver.visibility.x = 0.0;
+    bool casting = isBattle && directLightPos.w > 0.5;
     if (doContact)
     {
         float strength = eyeCandyParams.x * saturate(depthWetParams.w);
         if (details && params.y > 0.0)
             strength *= params.y * max(hdrShadowParams.y, 0.0);
+        if (casting)
+            strength *= 0.72;
         shadow = max(shadow, evalFootContactShadow(p, surf.luma, strength));
         if (match >= 0)
-            shadow = max(shadow, combatantFootShadow(p, foot.xy, strength) * lumaGate);
+            shadow = max(shadow, combatantFootShadow(p, foot.xyz, surfaceZ, strength) * lumaGate);
     }
-    shadow = clamp(shadow, 0.0, isBattle ? 0.45 : 0.58);
-    float3 litLin = baseLin;
+    shadow = clamp(shadow, 0.0, isBattle ? (casting ? 0.34 : 0.45) : 0.58);
+    // Keep ink, paper white, authored emission and sprite palettes intact.
+    // The trim affects reflected scene paint, never the incoming lamp energy.
+    float trim = trimPaint ? localCtrl.w * saturate(depthWetParams.w) *
+                                smoothstep(0.035, 0.18, surf.luma) *
+                                (1.0 - smoothstep(0.70, 0.96, surf.maxBase))
+                          : 0.0;
+    float3 pigment = baseLin * (1.0 - trim);
+    float3 litLin = pigment;
     float4 matProfile = surf.isGround ? matGround : (surf.isSprite ? matActor : matRaised);
     SharedSurfaceData sd = {};
-    if (doGi || doPbr || (eyeCandyParams.w > 0.001 && !muted))
+    if (doGi || doPbr)
         sd = buildSharedSurfaceData(p, matProfile, fragPx, srcMin, srcMax, radMax,
                                     invRadSize, doGi, doPbr, hasView, surfaceZ, expPbr);
     float3 silhouette = float3(0.0, 0.0, 1.0);
@@ -460,7 +482,7 @@ float4 main(FragmentInput input) : SV_Target0
                             0.0)
                       .rgb *
                   lumaGate;
-    if (eyeCandyParams.y > 0.001)
+    if (eyeCandyParams.y > 0.001 && hasSkyKey())
     {
         float2 gradient = sd.reliefGradient;
         if (!sd.hasNormal || sd.authoredNormal)
@@ -470,9 +492,9 @@ float4 main(FragmentInput input) : SV_Target0
             litLin * (1.0 + relief * (actor ? 0.38 : 0.72) * (actor ? surf.inkGate : lumaGate)),
             float3(0.0, 0.0, 0.0));
     }
-    if (eyeCandyParams.w > 0.001 && !muted)
+    if (doGi && eyeCandyParams.w > 0.001 && !muted)
     {
-        float3 sRad = doGi ? sd.radSingle : float3(0.0, 0.0, 0.0);
+        float3 sRad = sd.radSingle;
         float glow = smoothstep(0.10, 0.58, max3(sRad)) * (isBattle ? 0.18 : 0.11) * eyeCandyParams.w;
         litLin += (1.0 - min(litLin, float3(0.95, 0.95, 0.95))) * sRad * glow * lumaGate;
     }
@@ -485,8 +507,8 @@ float4 main(FragmentInput input) : SV_Target0
         litLin += combatantPresence(silhouette, key, foot.w, receiver.visibility.x, surf.inkGate, rimGain);
     }
     if (doStatusAura)
-        litLin = evalCombatantAuras(p, litLin, surf, muted, lumaGate, anchorCount, match, edge,
-                                    expSpellAura == 2 || expSpellAura == 3);
+        litLin = evalCombatantAuras(p, litLin, surf, muted, lumaGate, surfaceZ, anchorCount, match,
+                                    edge, expSpellAura == 2 || expSpellAura == 3);
     if (doBattleModern)
         litLin = evalModernBattleArenaFx(p, litLin, material, ground, actor, doGi, muted,
                                          modernParams.z, actor ? surf.inkGate : 1.0, lumaGate,
@@ -496,10 +518,12 @@ float4 main(FragmentInput input) : SV_Target0
         motion && (!details || spell))
         litLin = evalElementalSpellPrism(p, baseSrgb, litLin, material, retailElem, eyeCandyTime.x,
                                          maskToSrc, invSceneSize, hdrActive);
-    litLin = applySoftKneeAdditiveLimit(baseLin, litLin, isBattle ? 0.11 : 0.18, hdrHeadroom,
+    litLin = applySoftKneeAdditiveLimit(pigment, litLin, isBattle ? 0.11 : 0.18, hdrHeadroom,
                                         hdrActive);
     float maxOut = hdrActive ? hdrHeadroom : 1.0;
-    float3 shaded = useVis ? min(litLin, baseLin) : litLin;
+    // Visibility has already attenuated direct light. Preserve emission and
+    // indirect bounce even on devices using the single-target shadow pass.
+    float3 shaded = min(litLin, pigment);
     float3 outLin = clamp(litLin - shaded * (yoshikawaShadowGlaze(expShadow) * shadow),
                           float3(0.0, 0.0, 0.0), float3(maxOut, maxOut, maxOut));
     // Authored panes are light sources, independent of the pigment's diffuse response.

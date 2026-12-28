@@ -106,11 +106,18 @@ release-prepare: ## Cut [Unreleased] into VERSION=X.Y.Z and update CMakeLists.tx
 	$(DEV_TASKS) release-prepare --version "$(VERSION)"
 
 ##@ Run and test
-.PHONY: run run-dev preview test test-dev test-ftlc test-asan test-rpi3 test-steamdeck slice sim balance-sim balance-sim-report soak bench
+.PHONY: run run-dev preview review test test-dev test-ftlc test-asan test-rpi3 test-steamdeck slice sim balance-sim balance-sim-report soak bench
 run: build ## Run the game for PRESET (DISC=<.cue or folder>).
 	$(GAME_BIN) $(if $(DISC),--disc "$(DISC)")
 run-dev: dev ## Run the fast linux-dev build (DISC=<.cue or folder>).
 	$(DEV_BUILD_DIR)/bin/bof3-enhanced $(if $(DISC),--disc "$(DISC)")
+REVIEW_DIR ?= $(HOME)/.local/share/bof3-enhanced/reviews
+REVIEW_JOBS ?= 2
+review: $(BUILD_DIR)/build.ninja ## Check field, battle and Dev Room replays. Use DISC=game.cue and optional CASES.
+	cmake --build --preset $(PRESET) --target bof3-enhanced bof3_game_module -j $(JOBS) $(NINJA_LOAD)
+	$(PYTHON) tools/checkpoints.py stages --binary "$(GAME_BIN)" --disc "$(or $(DISC),$(BOF3_DISC))" \
+		--library "$(REVIEW_DIR)" --jobs "$(REVIEW_JOBS)" $(if $(filter 1,$(VERIFY)),--verify-only,--resume) \
+		$(if $(CASES),--case $(foreach item,$(CASES),"$(item)"))
 preview: $(BUILD_DIR)/build.ninja ## Open the local graphics dashboard. Add DISC=game.cue for scene replays.
 	cmake --build --preset $(PRESET) --target bof3-preview $(if $(DISC),bof3-enhanced bof3_game_module) -j $(JOBS) $(NINJA_LOAD)
 	$(PYTHON) tools/preview.py --binary "$(GAME_BIN)" $(if $(DISC),--disc "$(DISC)") $(if $(PREVIEW_HOST),,--open) $(PREVIEW_ARGS)

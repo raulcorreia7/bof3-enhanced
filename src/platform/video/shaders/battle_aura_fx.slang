@@ -59,10 +59,21 @@ int nearestCombatant(float2 p, float height, float surfaceZ, int count, bool act
     return match;
 }
 
-float combatantFootShadow(float2 p, float2 foot, float strength)
+float combatantFootShadow(float2 p, float3 foot, float z, float strength)
 {
-    float2 d = (p - foot - float2(0.0, 0.6)) / float2(8.5, 2.8);
-    return min((1.0 - smoothstep(0.04, 1.0, dot(d, d))) * 0.32 * strength, 0.38);
+    float2 d = (p - foot.xy - float2(0.0, 0.6)) / float2(8.5, 2.8);
+    float weight = 1.0 - smoothstep(0.04, 1.0, dot(d, d));
+    if (weight <= 0.0)
+        return 0.0;
+    if (depthWetParams.y > 0.5 && viewParams.w > 0.5)
+    {
+        if (z <= 0.0)
+            return 0.0;
+        if (foot.z > 0.0)
+            weight *= 1.0 - smoothstep(0.02, 0.04, abs(foot.z - z) / z);
+        weight *= floorVisibility(p, z, floor(foot.xy) + 0.5, viewParams.z);
+    }
+    return min(weight * 0.32 * strength, 0.38);
 }
 
 float3 combatantPresence(float3 silhouette, float3 key, float team, float visibility,
@@ -75,6 +86,14 @@ float3 combatantPresence(float3 silhouette, float3 key, float team, float visibi
     float keyFill = 0.012 * saturate(dot(silhouette, key)) * min(modernParams.z, 1.0);
     float rim = min(0.038 * side * rimStrength, 0.045);
     return (keyFill + pigment * rim) * (visibility * ink * saturate(depthWetParams.w));
+}
+
+// Shared torso falloff keeps the active-turn highlight and aura from stepping
+// across a neighboring actor as the party shifts formation.
+float torsoWeight(float2 offset, float radius)
+{
+    float2 d = float2(offset.x, (offset.y + 14.0) * 0.72) / radius;
+    return 1.0 - smoothstep(0.56, 1.0, dot(d, d));
 }
 
 float3 evalCharacterAuraAndBeam(float2 pos, float4 anchorPos, float4 anchorCol, bool actor,
@@ -102,22 +121,21 @@ float3 evalCharacterAuraAndBeam(float2 pos, float4 anchorPos, float4 anchorCol, 
         }
         else
         {
-            add += beamCol * min(beam * 0.036, 0.038);
+            add += beamCol * min(beam * 0.036, 0.038) * inkGate;
         }
     }
 
-    if (actor && inkGate > 0.001 && length(float2(dx, (dy + 14.0) * 0.72)) < 24.0)
+    if (actor && inkGate > 0.001)
     {
+        float torso = torsoWeight(float2(dx, dy), 24.0) * inkGate;
         float breathe = 0.82 + 0.18 * sin(animTime * 1.35 + dy * 0.04);
         if (edge)
-            add += col * min(0.036 * breathe * str, 0.038) * inkGate;
+            add += col * min(0.036 * breathe * str, 0.038) * torso;
         if (!muted && maxBase > 0.40)
         {
-            // Soft position-reactive body glow instead of high-frequency diagonal shimmer.
-            float bodyFalloff = exp(-dot(float2(dx * 0.06, (dy + 14.0) * 0.045),
-                                         float2(dx * 0.06, (dy + 14.0) * 0.045)));
-            add += lerp(col, float3(1.0, 1.0, 1.0), 0.25) * (0.020 * breathe * bodyFalloff * str) *
-                   inkGate;
+            float2 d = float2(dx * 0.06, (dy + 14.0) * 0.045);
+            float body = exp(-dot(d, d)) * smoothstep(0.40, 0.56, maxBase);
+            add += lerp(col, 1.0, 0.25) * (0.020 * breathe * body * str * torso);
         }
     }
     return add;
@@ -138,11 +156,12 @@ float3 evalModernBattleArenaFx(float2 p, float3 litLin, float4 material, bool gr
             litLin += (1.0 - min(litLin, float3(0.95, 0.95, 0.95))) *
                       float3(1.0, 0.90, 0.68) * min(pool * 0.030 * bmLvl, 0.036) * lumaGate;
         }
-        else if (actor && length(float2(af.x, (af.y + 14.0) * 0.72)) < 22.0)
+        else if (actor && edge)
         {
-            if (edge)
-                litLin += (1.0 - min(litLin, float3(0.95, 0.95, 0.95))) *
-                          float3(1.0, 0.92, 0.72) * min(0.030 * bmLvl, 0.034) * bmInk;
+            float footGap = abs(af.y + actorHeight(material.a));
+            float focus = torsoWeight(af, 22.0) * (1.0 - smoothstep(6.0, 12.0, footGap));
+            litLin += (1.0 - min(litLin, float3(0.95, 0.95, 0.95))) *
+                      float3(1.0, 0.92, 0.72) * min(0.030 * bmLvl, 0.034) * bmInk * focus;
         }
     }
     if (ground && !muted && battleFocusPos.z > -500.0)
@@ -279,10 +298,12 @@ float3 evalElementalSpellPrism(float2 p, float3 baseSrgb, float3 litLin, float4 
 }
 
 float3 evalCombatantAuras(float2 p, float3 litLin, YoshikawaSurfaceInfo surf, bool muted,
-                         float lumaGate, int count, int match, bool edge, bool sacred)
+                         float lumaGate, float floorZ, int count, int match, bool edge, bool sacred)
 {
+    // Keep beams off black oval shadows, raised props, and authored emitters.
+    if (!surf.applicable || (!surf.isSprite && (!surf.isGround || surf.isLuminousSpell)))
+        return litLin;
     float3 add = 0.0;
-    float ink = surf.isSprite ? surf.inkGate : 1.0;
     float time = muted ? 0.0 : eyeCandyTime.x;
     for (int a = 0; a < count; ++a)
     {
@@ -295,6 +316,15 @@ float3 evalCombatantAuras(float2 p, float3 litLin, YoshikawaSurfaceInfo surf, bo
         float dy = p.y - ap.y;
         if (abs(dx) >= 28.0 || dy <= -50.0 || dy >= 20.0)
             continue;
+        float ink = surf.isSprite ? surf.inkGate : lumaGate;
+        float footZ = combatants[a].footXY_viewZ_teamSign.z;
+        if (floorZ > 0.0 && footZ > 0.0)
+        {
+            // A foreground wall in front of this foot blocks its projected ribbon.
+            ink *= smoothstep(0.94, 0.985, floorZ / footZ);
+            if (ink <= 0.001)
+                continue;
+        }
         float4 ac = combatants[a].anchorCol;
         add += evalCharacterAuraAndBeam(p, ap, ac, surf.isSprite, ink, surf.maxBase, time, muted, edge);
         if (!sacred)
@@ -302,7 +332,7 @@ float3 evalCombatantAuras(float2 p, float3 litLin, YoshikawaSurfaceInfo surf, bo
         if (surf.isGround && dy > -12.0 && dy < 16.0)
         {
             float halo = yoshikawaSacredCrestHalo(dx, dy, time);
-            add += ac.rgb * min(halo * 0.040 * ap.w, 0.042) * lumaGate;
+            add += ac.rgb * min(halo * 0.040 * ap.w, 0.042) * ink;
         }
         if (!muted && dy < 10.0 && dy > -46.0)
         {

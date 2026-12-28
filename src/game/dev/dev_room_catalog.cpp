@@ -3,6 +3,7 @@
 #include "game/dev/dev_room_internal.h"
 #include "game/dev/sanctuary_terrain.h"
 #include "game/emi.h"
+#include "game/field/field_assets.h"
 #include "game/mods/record_name.h"
 #include "game/party/inventory_edit.h"
 #include "game/party/party_editor.h"
@@ -16,6 +17,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <format>
 #include <optional>
@@ -56,6 +58,8 @@ extern "C"
 #include "menu/gameui.h"
 #include "menu/save_data.h"
 
+#include <engine/actor/motion/motion.h>
+#include <engine/actor/script/script.h>
 #include <libgpu.h>
 // NOLINTNEXTLINE(misc-include-cleaner)
 #include "slus/data.h"
@@ -81,6 +85,21 @@ using runtime::kDevRoomMasterSkillCount;
 namespace layout = bof3::detail;
 
 #include "game/dev/data_dev_room.inc"
+
+static_assert(
+    []
+    {
+        int index = 1;
+        for (const auto& fight : kDevScriptedEncounters)
+        {
+            if (fight.id != index++ || fight.area < 0 || fight.area >= AREA_COUNT ||
+                fight.scroll_mode <= 0 || fight.scroll_mode >= BATTLE_ENC_COUNT)
+            {
+                return false;
+            }
+        }
+        return true;
+    }());
 
 constexpr int kDevEncounterBlockBytes = 0x488;
 constexpr int kDevEncounterEnemiesOffset = 0x48;
@@ -172,22 +191,22 @@ void DecodeEnemyName(const Enemy& enemy, char* out, std::size_t cap)
 const bof3::EmiTocEntry* FindEncounterBlockEntry(const std::vector<bof3::EmiTocEntry>& toc,
                                                  std::size_t archive_size);
 
+psx::IDiscSource* FieldDisc()
+{
+    return DiscSource() != nullptr ? DiscSource() : psx::AttachedDisc();
+}
+
 std::optional<std::vector<std::uint8_t>> LoadAreaArchive(int area,
                                                          std::vector<bof3::EmiTocEntry>& toc)
 {
-    auto* disc = DiscSource();
-    if (!disc)
-    {
-        disc = psx::AttachedDisc();
-    }
-    if (disc == nullptr || area < 0 || area >= AREA_COUNT)
+    if (FieldDisc() == nullptr || area < 0 || area >= AREA_COUNT)
     {
         return std::nullopt;
     }
     const int world = std::min(area / kDevBaseWorldAreas, kDevLastWorld);
     char path[kDevEmiPathCap] = {};
     std::snprintf(path, sizeof(path), "BIN/WORLD%02d/AREA%03d.EMI", world, area);
-    std::optional<std::vector<std::uint8_t>> archive = disc->ReadFile(path);
+    std::optional<std::vector<std::uint8_t>> archive = FieldDisc()->ReadFile(path);
     if (!archive || !bof3::ParseEmiToc(*archive, toc))
     {
         return std::nullopt;
@@ -236,7 +255,7 @@ void UploadFieldSheet(const AreaArt& art, bool actors)
     }
 }
 
-bool InstallFieldArt(int area, bool actors)
+bool InstallFieldArt(int area, bool actors, std::size_t min_rows = 1)
 {
     std::vector<bof3::EmiTocEntry> toc;
     const auto archive = LoadAreaArchive(area, toc);
@@ -262,7 +281,7 @@ bool InstallFieldArt(int area, bool actors)
         part(PSX_ARENA_SCENES), part(AREA_SCRIPT_TABLE), part(PSX_ARENA_ENCOUNTER)};
     const std::size_t max_rows = actors ? AREA_PALETTE_BATL_OVR_ROW - kActorPaletteRow
                                         : kActorPaletteRow - kTerrainPaletteRow;
-    if (art.sheet.size() != kSheetBytes || art.palette.empty() ||
+    if (art.sheet.size() != kSheetBytes || art.palette.size() < min_rows * AREA_PALETTE_ROW ||
         art.palette.size() % AREA_PALETTE_ROW || art.palette.size() > max_rows * AREA_PALETTE_ROW)
     {
         return false;
@@ -308,15 +327,6 @@ bool LoadEncounterBlockIntoRamImpl(int area)
     std::memcpy(ENCOUNTER_ENEMIES, src + kDevEncounterEnemiesOffset,
                 static_cast<std::size_t>(kDevEnemyRecordSlots) * sizeof(Enemy));
     return true;
-}
-
-int CharacterIDForIndex(int index)
-{
-    if (index < 0 || index >= CHAR_INDEX_COUNT)
-    {
-        return -1;
-    }
-    return (int)g_SaveData.characters[index].character_id;
 }
 
 void SyncCharacterMirror(int index)
@@ -1243,15 +1253,6 @@ int DevRoomZenny()
     return (int)PartyEditorReadZenny();
 }
 
-int WrapCycle(int value, int delta, int count)
-{
-    if (count <= 0)
-    {
-        return value;
-    }
-    return ((value + delta) % count + count) % count;
-}
-
 int DevRoomAssetCount()
 {
     return (int)s_disc_assets.size();
@@ -1485,19 +1486,321 @@ std::optional<ScriptedEncounterRef> ScriptedCatalogEntry(int encounter) noexcept
     {
         return std::nullopt;
     }
-    for (const DevScriptedCatalog& row : kDevScriptedEncounters)
+    return kDevScriptedEncounters[encounter - 1];
+}
+
+namespace
+{
+constexpr int kCell = 1 << kDevPositionFixedShift;
+constexpr int kHalfCell = kCell / 2;
+constexpr std::size_t kEastPlatform = 4;
+constexpr std::size_t kWestPlatform = 3;
+
+BattleEntries ReadBattleActors(int area)
+{
+    std::vector<EmiTocEntry> toc;
+    const auto archive = LoadAreaArchive(area, toc);
+    if (archive)
     {
-        if (row.id == encounter)
+        for (const auto& row : toc)
         {
-            return ScriptedEncounterRef{row.id, row.area, row.label};
+            if (row.type == 0 && row.load_arg == kFieldSetupProgram)
+            {
+                return FieldBattleEntries(*FieldDisc(), static_cast<unsigned>(area),
+                                          std::span(*archive).subspan(row.data_offset, row.size));
+            }
         }
     }
-    return std::nullopt;
+    return {};
+}
+
+// These stand-ins are replaced by the corresponding fighters in the retail script.
+// Keep spectators and noncombat props from the same field.
+bool IsIntroActor(const Actor& actor, int encounter, const BattleEntries& entries)
+{
+    if (!ACTOR_IN_USE(actor))
+    {
+        return false;
+    }
+    if (g_GameAreaId == AREA_ID_BEYD_TRAINING)
+    {
+        return Area_GetSceneActorDefId(actor.script_section) == entries[0].scene;
+    }
+    constexpr int kGarrAnnouncer = 233;
+    constexpr int kMcNeilHost = 130;
+    return (encounter == BATTLE_ENC_CONTEST_GARR &&
+            Area_GetSceneActorDefId(actor.script_section) == kGarrAnnouncer) ||
+           (encounter == BATTLE_ENC_KASSEN &&
+            Area_GetSceneActorDefId(actor.script_section) == kMcNeilHost);
+}
+
+void PrepareScriptedActors(int encounter, const BattleEntries& entries)
+{
+    constexpr u8 kBattleRole = 7;
+    const auto& row = s_BattleEncounters[encounter];
+    const auto& form = ENCOUNTER_FORMATIONS[row.enemy_group];
+    const int count = static_cast<int>(
+        std::ranges::count_if(form.enemies, [](u8 id) { return id < kDevEnemyRecordSlots; }));
+    // Battle_FindActorEntry scans the first ACTOR_COUNT rows by role, including hidden actors.
+    // Replace stale roles from a different branch without displacing audience or scenery.
+    auto actors = std::span(g_Actors).first<ACTOR_COUNT>();
+    for (auto& actor : actors)
+    {
+        if (actor.vars[3] == kBattleRole || IsIntroActor(actor, encounter, entries))
+        {
+            actor = {};
+        }
+    }
+    auto* previous = g_Self;
+    auto* current = g_CurrentActor;
+    int offset = (count * (count - 1)) / 2;
+    int created = 0;
+    // Most enemies can keep the authored mark within four cells of the line.
+    // The rescue needs extra space around Nina, who occupies a third enemy slot.
+    const int tolerance = (encounter == BATTLE_ENC_BALIO_SUNDER_RESCUE ? 3 : 4) * kCell;
+    static_assert(std::size(BattleEntries{}) == ENCOUNTER_ENEMY_COUNT);
+    for (std::size_t i = 0; i < entries.size(); ++i)
+    {
+        const auto& entry = entries[i];
+        if (form.enemies[i] >= kDevEnemyRecordSlots || entry.scene == 0)
+        {
+            continue;
+        }
+        const auto& placement = s_EncounterEnemyOffsets[offset++];
+        int axis_x = placement.x + 5 * kCell;
+        int axis_y = placement.y;
+        for (auto dir = g_Battle.scroll_dir; dir != 0; dir = (dir + 1) % 4)
+        {
+            const int prior = axis_x;
+            axis_x = axis_y;
+            axis_y = -prior;
+        }
+        int x = entry.half_x * kHalfCell;
+        int y = entry.half_y * kHalfCell;
+        if (g_GameAreaId == AREA_ID_CONTEST_FIRST_FIGHT)
+        {
+            // The western Dodai carries the opponent. Its eastern twin carries the party.
+            const auto& platform = entries[i == kEastPlatform ? kEastPlatform : kWestPlatform];
+            x = platform.half_x * kHalfCell;
+            y = platform.half_y * kHalfCell;
+        }
+        else if (encounter != BATTLE_ENC_GAIST &&
+                 (std::abs(x - g_EncounterOriginX - axis_x) > tolerance ||
+                  std::abs(y - g_EncounterOriginY - axis_y) > tolerance))
+        {
+            x = g_EncounterOriginX + axis_x;
+            y = g_EncounterOriginY + axis_y;
+        }
+        const auto free =
+            std::ranges::find_if(actors, [](const auto& actor)
+                                 { return (actor.header.flags & ACTOR_FLAG_IN_USE) == 0; });
+        if (free == actors.end())
+        {
+            break;
+        }
+        auto& a = *free;
+        a = {};
+        g_Self = reinterpret_cast<Self*>(&a);
+        g_CurrentActor = &a;
+        Actor_ResetMotion();
+        if (Area_SceneSelectRecord(entry.scene))
+        {
+            continue;
+        }
+        a.header.flags = ACTOR_FLAG_IN_USE;
+        a.vars[3] = kBattleRole;
+        a.fish_row = static_cast<u8>(i);
+        a.script_record = GAME_NONE;
+        a.pos.x.fixed = x;
+        a.pos.y.fixed = y;
+        // The Dodai stand in the lava. Their raised collision tiles support the riders.
+        const bool platform = g_GameAreaId == AREA_ID_CONTEST_FIRST_FIGHT && i >= kWestPlatform;
+        a.pos.z.fixed = platform ? 0 : Area_HeightSample(x, y) * kCell;
+        a.direction = static_cast<u8>((7 + 2 * g_Battle.scroll_dir) % 8);
+        Script_DispatchSelector(a.direction);
+        ++created;
+    }
+    g_Self = previous;
+    g_CurrentActor = current;
+    core::Log::Info("dev", "Staged {} actor(s) for scripted encounter {}", created, encounter);
+}
+
+struct FieldView
+{
+    int area;
+    int x;
+    int y;
+    bool scene = false;
+};
+
+// One archive often holds unrelated interiors or a cinematic backdrop.
+// Prefer the story entrance or a nearby clearing with an unobstructed view of the party.
+constexpr FieldView kFieldViews[]{
+    {AREA_ID_DAUNA_MINE_INTRO, 62, 5, true},
+    {AREA_ID_CEDAR_WOODS_HOUSE, 81, 8},
+    {AREA_ID_CEDAR_WOODS_HOUSE_BEFORE_NUE, 79, 5},
+    {AREA_ID_CEDAR_WOODS_HOUSE_AFTER_BALIO_SUNDER, 81, 8},
+    {AREA_ID_CEDAR_WOODS_HOUSE_BALIO_SUNDER, 34, 17},
+    {AREA_ID_FARM, 36, 33},
+    {AREA_ID_FARM_BEFORE_NUE, 15, 31},
+    {AREA_ID_NO_TEXT_25, 11, 90, true},
+    {AREA_ID_MCNEIL_MANOR, 34, 38},
+    {AREA_ID_MCNEIL_MANOR_ROOF, 56, 7},
+    {AREA_ID_TITLE_INTRO, 4, 36, true},
+    {AREA_ID_NO_SCRIPT_36, 20, 24},
+    {AREA_ID_WYNDIA_LOWER, 45, 40},
+    {AREA_ID_MOMO_TOWER_OUTSIDE, 30, 36},
+    {AREA_ID_MOMO_TOWER_TOP, 71, 43},
+    {AREA_ID_WYNDIA_HONEY_BALCONY, 113, 9},
+    {AREA_ID_PLANT, 68, 33},
+    {AREA_ID_MOUNT_MYRNEG, 23, 31},
+    {AREA_ID_CAMP_BEFORE_ANGEL_TOWER, 21, 22},
+    {AREA_ID_WYNDIAN_CATACOMBS, 23, 27},
+    {AREA_ID_DURANDAL, 24, 19},
+    {AREA_ID_BANDIT_HIDEOUT, 30, 20},
+    {AREA_ID_STEEL_BEACH, 25, 24},
+    {AREA_ID_CHECKPOINT_BRIDGE, 47, 83},
+    {AREA_ID_CONTEST_FIRST_FIGHT, 195, 14},
+    {AREA_ID_CONTEST_GARR_FIGHT, 198, 15},
+    {AREA_ID_CONTEST_EMITAI_FIGHT, 197, 14},
+    {AREA_ID_ANGEL_TOWER_LOWER, 13, 60},
+    // The sea is traversable by boat, so the grid center is not a walking entrance.
+    {AREA_ID_RHAPALA_WORLD_MAP, 49, 46},
+    {AREA_ID_URKAN_TAPA_WORLD_MAP, 53, 35},
+    {AREA_ID_CAMP_ANGEL_TOWER, 21, 22},
+    {AREA_ID_SCRAMASAX_WOODS, 29, 37},
+    {AREA_ID_BEFORE_MOUNT_GLAUS, 43, 36},
+    {AREA_ID_BEFORE_MOUNT_GLAUS_BEFORE_NUE, 43, 36},
+    {AREA_ID_MOUNT_ZUBLO_EARLY, 41, 78},
+    {AREA_ID_TIDAL_CAVES_INNER_TIDAL, 26, 39},
+    {AREA_ID_YGGDRASIL_KOMBINAT, 33, 17},
+    {AREA_ID_PARCH, 18, 34},
+    {AREA_ID_BOAT_FROM_JUNK_TOWN, 83, 27},
+    {AREA_ID_BOAT_AFTER_BLACK_SHIP, 36, 30},
+    {AREA_ID_BLACK_SHIP_NO_TEXT, 130, 11},
+    {AREA_ID_FACTORY_OUTSIDE_SECOND, 30, 18},
+    {AREA_ID_FACTORY_BLOCK_ROOM, 80, 24},
+    {AREA_ID_COLONY_OUTSIDE, 63, 94},
+    {AREA_ID_OASIS, 59, 54},
+    {AREA_ID_CAER_XHAN_HONEY_ROOM, 75, 33},
+    {AREA_ID_CAER_XHAN_LIFT_AREA, 10, 25},
+    {AREA_ID_KOMBINAT, 42, 46},
+    {AREA_ID_BOSS_LOOKALIKE_SAMPLE_7, 34, 12},
+    {AREA_ID_MYRIA_STATION_MAIN_HALL, 50, 16},
+    {AREA_ID_MYRIA_STATION_WORKERS, 40, 99},
+    {AREA_ID_LOOP_ELEVATOR, 4, 10, true},
+    {AREA_ID_MYRIA_STATION_MYRIA_FIGHT, 22, 18},
+};
+
+} // namespace
+
+void PlacePreviewParty()
+{
+    if (g_GameAreaId == AREA_ID_ZIG_BOAT_ARRIVAL)
+    {
+        // The script supplies the ship and passenger positions.
+        return;
+    }
+    const int width = g_AreaMapBundle.width;
+    const int height = g_AreaMapBundle.height;
+    const auto* view = std::ranges::find(kFieldViews, g_GameAreaId, &FieldView::area);
+    GridPoint anchor{width / 2, height / 2};
+    if (view != std::end(kFieldViews))
+    {
+        anchor = {view->x, view->y};
+    }
+    if (g_GameAreaId >= AREA_ID_FAIRY_VILLAGE_DOLPHIN && g_GameAreaId <= AREA_ID_FAIRY_VILLAGE_185)
+    {
+        anchor = {36, 30};
+    }
+    const auto center = [](int cell) { return cell * kCell + kDevAreaSafeCellFraction; };
+    const auto floor = [=](int x, int y) -> std::optional<int>
+    {
+        if (!SafeCellPassable(x, y, width, height) || AREA_MAP_GRID_ROW(y)[x] == 0)
+        {
+            return {};
+        }
+        return Area_HeightRead(center(x), center(y));
+    };
+    const int count = std::clamp<int>(g_Game.party_size, 1, PARTY_SLOT_COUNT);
+    const bool cinematic = view != std::end(kFieldViews) && view->scene;
+    const auto line =
+        cinematic ? FieldLine{} : ResolveFieldLine(anchor, width, height, count, floor);
+    if (line.lead.x >= 0)
+    {
+        for (int i = 0; i < count; ++i)
+        {
+            auto& pos = g_Game.members[i].pos;
+            pos.x.fixed = center(line.lead.x + i * line.step.x);
+            pos.y.fixed = center(line.lead.y + i * line.step.y);
+            pos.z.fixed = Area_HeightRead(pos.x.fixed, pos.y.fixed) * kCell;
+        }
+        g_AreaScrollTargetX = g_Game.members[0].pos.x.fixed;
+        g_AreaScrollTargetY = g_Game.members[0].pos.y.fixed;
+    }
+    else if (cinematic && anchor.x < width && anchor.y < height)
+    {
+        // The script supplies the visible actors on these non-walkable sets.
+        PlacePartyAtFixedCell(anchor.x, anchor.y);
+        Party_BattlersHide();
+    }
+    else
+    {
+        PlacePartyOnSafeCell();
+    }
+    Area_InitMapRenderer();
+    if (g_GameAreaId == AREA_ID_TITLE_INTRO || g_GameAreaId == AREA_ID_LOOP_ELEVATOR)
+    {
+        g_AreaCameraAngle.vx = 256;
+        g_AreaCameraAngle.vy = 0;
+        g_AreaCameraAngle.vz = 0;
+        g_AreaCameraOffsetZ = 256;
+    }
+}
+
+void StartScriptedPreview(const ScriptedEncounterRef& fight)
+{
+    const int encounter = fight.id;
+    auto entries = ReadBattleActors(g_GameAreaId);
+
+    if (encounter == BATTLE_ENC_GARR_ANGEL_TOWER)
+    {
+        constexpr std::uint16_t kAngelTowerGarr = 388;
+        entries[0].scene = kAngelTowerGarr;
+    }
+
+    // Scripted fights skip the walk to the battle line. The first three
+    // contests put the leader on the east platform after the room entry.
+    const auto& east = entries[kEastPlatform];
+    const bool mounted = fight.area == AREA_ID_CONTEST_FIRST_FIGHT && east.scene != 0;
+    const auto line = encounter == BATTLE_ENC_CONTEST_EMITAI ? 201 : fight.x;
+    const int x = mounted ? east.half_x * kHalfCell : static_cast<int>(line * kCell);
+    const int y = mounted ? east.half_y * kHalfCell : static_cast<int>(fight.y * kCell);
+    if (x > 0 && x < g_AreaMapBundle.width * kCell && y > 0 && y < g_AreaMapBundle.height * kCell)
+    {
+        SetPartyFixedPosition(x, y, Area_HeightRead(x, y) * kCell);
+    }
+    else
+    {
+        PlacePartyOnSafeCell();
+    }
+    const auto& shift = s_BattleScrollCellSteps[s_BattleEncounters[fight.scroll_mode].scroll_dir];
+    g_AreaScrollTargetX += shift.x * kCell;
+    g_AreaScrollTargetY += shift.y * kCell;
+    Area_InitMapRenderer();
+    g_AreaCameraOffsetY = fight.camera_y;
+    const auto& leader = g_Game.members[0].pos;
+    Game_BattleStartEncounter(leader.x.fixed, leader.y.fixed, fight.scroll_mode);
+    PrepareScriptedActors(encounter, entries);
+    Game_BattleStartScripted(static_cast<u8>(encounter));
 }
 
 bool LoadSanctuaryArt(int room)
 {
-    return InstallFieldArt(kCastleArea, false) && InstallFieldArt(SanctuaryActorArea(room), true);
+    static_assert(kCastleArea == AREA_ID_WYNDIA_CASTLE);
+    static_assert(kMyriaRoomArea == AREA_ID_MYRIA_STATION_MYRIA_ROOM);
+    return InstallFieldArt(SanctuaryTerrainArea(room), false, SanctuaryPaletteRows(room)) &&
+           InstallFieldArt(SanctuaryActorArea(room), true);
 }
 
 bool InspectSanctuaryEnemy(int slot, runtime::DevRoomNpcAction action, char* result,

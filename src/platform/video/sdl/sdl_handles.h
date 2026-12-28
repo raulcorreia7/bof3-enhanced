@@ -293,11 +293,16 @@ inline constexpr std::uint16_t kTpageMask = 0x01FFU;
 inline constexpr std::uint16_t kTpageTileSeamBit = 0x0200U;
 inline constexpr std::uint16_t kTpageSpriteQuadBit = 0x0400U;
 inline constexpr std::uint16_t kTpageSpriteQuadFlipUBit = 0x0800U;
+// Only polygon sprite quads use the flip bit. A rectangle can use the
+// same lane to exclude a presentation-only cell from the canonical VRAM.
+inline constexpr std::uint16_t kTpageExtraCellBit = kTpageSpriteQuadFlipUBit;
 // Reuses kTpageTileSeamBit only when kTpageSpriteQuadBit is set (mutually exclusive with wall
 // seams packed by PackTileSeamUv).
 inline constexpr std::uint16_t kTpageSpriteQuadClippedBit = kTpageTileSeamBit;
 inline constexpr std::uint16_t kTpageCanDitherBit = 0x1000U;
 inline constexpr std::uint16_t kTpagePolygonBit = 0x2000U;
+// Battle washes and rays share the flip lane only with sprites and extra map cells.
+inline constexpr std::uint16_t kTpageSpellWashMask = kTpagePolygonBit | kTpageSpriteQuadFlipUBit;
 inline constexpr std::uint16_t kTpageDitherBit = 0x4000U;
 inline constexpr std::uint16_t kTpageNoTextureBit = 0x8000U;
 inline constexpr std::uint8_t kPrimSemiTrans = 0x02U;
@@ -499,6 +504,7 @@ struct TexScaleEntry
     std::uint64_t last_used = 0U;
     std::uint32_t lru_slot = core::cache::CachePool<TexScaleKey>::kInvalid;
     bool authored_brightmap = false;
+    bool generated = false;
 };
 
 struct BatchTexRun
@@ -512,6 +518,7 @@ struct BatchTexRun
     int scale = 0;
     PsxBlendMode blend = PsxBlendMode::Opaque;
     bool authored_brightmap = false;
+    bool generated = false;
 };
 
 struct BattleActorRun

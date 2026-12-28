@@ -8,6 +8,11 @@ All user-visible changes to the port. The format follows
 
 ### Added
 
+- Visit the Dark Lab from the Visual Lab. Choose Drizzle, Blizzard or Changing Skies, adjust Scenery
+  Brightness and reveal more of large bosses at their original size on wide screens.
+- Review 200 areas, 55 encounters and 12 Dev Room spaces in the preview dashboard. Compare stages at
+  different widths, export a short clip with optional local sound effects or run `make review` to
+  check saves and replays with your own disc.
 - **Wave 2 3D Shadows, Multi-Light Visibility & Battle FX**
   - Integrated 1 directional key light + up to 3 independently shadowed 3D local lights (`LightVis`
     MRT with single-output `kLightAoSingleSpv` fallback), pose-following character cast shadows with
@@ -33,6 +38,11 @@ All user-visible changes to the port. The format follows
 
 ### Fixed
 
+- Corrected party placement, combat introductions, joined sprite edges and the extra figure in
+  Myria's battle preview. Wide framing preserves the original Dragon Lord camera and tree overlap.
+- Improved light and shadow placement indoors and near water. Kept bright spells from casting solid
+  shadows, reduced glare and kept characters sharp with Depth of Field enabled.
+- Preserved more scene geometry, lighting and texture detail across saves and window size changes.
 - **Combat Feedback Polish, Zero-Alloc Light Selection, Ultrawide Anchoring & Cascade Throughput**
   - Added battle `HOOK_ITEM_USE`, `HOOK_ABILITY_EFFECT`, `HOOK_HIT_AP`, and `HOOK_HIT_CHANCE` kind-4
     feedback routing in `feedback_battle.cpp` via exact retail `g_BattleCategoryEffectIds` effect

@@ -24,10 +24,18 @@ inline constexpr float kOffscreenCoord = -1000.0F;
 inline constexpr float kNoSplitProjection = -10000.0F;
 inline constexpr float kDefaultRoughness = 0.82F;
 inline constexpr float kDefaultSunDiag = 0.7071F;
-inline constexpr std::size_t kLightSceneModUboBytes = 544U;
+inline constexpr std::size_t kLightSceneModUboBytes = 688U;
 inline constexpr std::size_t kLightAoModUboBytes = 224U;
 inline constexpr std::size_t kLightCompositeModUboBytes = 704U;
 inline constexpr std::size_t kFieldModUboBytes = 112U;
+
+struct alignas(16) GroundLight
+{
+    std::array<float, kVec4Count> source{};
+    std::array<float, kVec4Count> foot{};
+    std::array<float, kVec4Count> color{};
+    bool operator==(const GroundLight&) const = default;
+};
 
 struct alignas(16) LightSceneModUbo
 {
@@ -35,6 +43,7 @@ struct alignas(16) LightSceneModUbo
     std::array<std::array<float, kVec4Count>, kMaxDynamicLights> pos_radius{};
     std::array<std::array<float, kVec4Count>, kMaxDynamicLights> color_pad{};
     std::array<float, kVec4Count> view{160.0F, 120.0F, 1000.0F, 0.0F};
+    std::array<GroundLight, kMaxLocal3DLights> ground{};
     bool operator==(const LightSceneModUbo&) const = default;
 };
 
@@ -103,6 +112,8 @@ static_assert(sizeof(LightSceneModUbo) == kLightSceneModUboBytes);
 static_assert(offsetof(LightSceneModUbo, pos_radius) == 16U);
 static_assert(offsetof(LightSceneModUbo, color_pad) == 272U);
 static_assert(offsetof(LightSceneModUbo, view) == 528U);
+static_assert(offsetof(LightSceneModUbo, ground) == 544U);
+static_assert(sizeof(GroundLight) == 48U);
 static_assert(sizeof(LightAoModUbo) == kLightAoModUboBytes);
 static_assert(offsetof(LightAoModUbo, view) == 80U);
 static_assert(offsetof(LightAoModUbo, key) == 96U);
@@ -183,10 +194,13 @@ struct AtmosphereFogParams
 
 [[nodiscard]] AtmosphereLightingProfile
 ResolveAtmosphereLightingProfile(float sun_phase, int clock_mode, int weather_mode,
-                                 SceneEnvironment region, bool has_sun_azimuth) noexcept;
-[[nodiscard]] AtmosphereFogParams
-ResolveAtmosphereFog(float sun_phase, int clock_mode, int weather_mode, SceneEnvironment region,
-                     int depth_fog_level, const RenderAtmosphereOverride& atmo) noexcept;
+                                 SceneEnvironment region, bool has_sun_azimuth,
+                                 float weather_strength = 1.0F) noexcept;
+[[nodiscard]] AtmosphereFogParams ResolveAtmosphereFog(float sun_phase, int clock_mode,
+                                                       int weather_mode, SceneEnvironment region,
+                                                       int depth_fog_level,
+                                                       const RenderAtmosphereOverride& atmo,
+                                                       float weather_strength = 1.0F) noexcept;
 
 [[nodiscard]] LinearRgb Rgb24ToLinear(std::uint32_t rgb) noexcept;
 [[nodiscard]] SDL_GPUTextureFormat BloomMipFormat() noexcept;
@@ -207,7 +221,8 @@ ResolveAtmosphereFog(float sun_phase, int clock_mode, int weather_mode, SceneEnv
 [[nodiscard]] std::array<float, kVec4Count>
 BuildViewProjectionVec(const GPUContext& gpu, const PresentUbo& view, bool has_depth) noexcept;
 [[nodiscard]] bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field,
-                                        bool include_particles, bool has_depth);
+                                        bool include_particles, bool has_depth,
+                                        float sun_phase = -1.0F);
 void ResetLocalLightTracker() noexcept;
 [[nodiscard]] LightAoModUbo BuildLightAoModUbo(const GPUContext& gpu, const FieldEnvironment& field,
                                                bool has_depth, float sun_phase,

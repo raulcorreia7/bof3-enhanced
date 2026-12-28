@@ -61,7 +61,8 @@ struct VBlankStep
     bool running = false;
 };
 
-inline constexpr std::size_t kMaxSnapshotWriteBytes = std::size_t{6U} * 1024U * 1024U;
+// Budget for the resident state and both RGBA light-mask pages at the widest viewport.
+inline constexpr std::size_t kMaxSnapshotWriteBytes = std::size_t{8U} * 1024U * 1024U;
 
 struct StartSnapshot
 {

@@ -1,3 +1,4 @@
+#include "console/gpu/precision.h"
 #include "console/gpu/video.h"
 
 #include "base/math/math.h"
@@ -167,6 +168,7 @@ constexpr double kHalf = 0.5;
 constexpr double kTwo = 2.0;
 constexpr double kQuatScale = 4.0;
 constexpr float kHalfPixelScale = 2.0F;
+constexpr unsigned kModelOwnerShift = 32U;
 
 Mat3d BuildPsxRotMatrix(std::int16_t vx, std::int16_t vy, std::int16_t vz) noexcept
 {
@@ -580,7 +582,7 @@ bool EvaluateMotionPoint(const FieldMotion::MotionDelta& d, float alpha,
     }
     if (EvaluateAnchorPoint(d, alpha, cam, out_x, out_y))
     {
-        out_depth = -1.0F;
+        out_depth = d.to_depth;
         return true;
     }
     if (EvaluatePreProjPoint(d, alpha, cam, reproject_unmatched, out_x, out_y, out_depth))
@@ -641,6 +643,12 @@ FieldMotion::MotionDelta MakeStaticDelta(const GPUVertex& source,
     };
 }
 
+// Ties must round in the same direction across x=0 in the widescreen playfield.
+std::int16_t SnapMotionPixel(float value) noexcept
+{
+    return static_cast<std::int16_t>(std::floor(value + 0.5F));
+}
+
 std::int16_t MidpointCoord(std::int16_t from, std::int16_t to, bool snap) noexcept
 {
     return static_cast<std::int16_t>(snap ? 2 * std::midpoint(from, to) : from + to);
@@ -651,10 +659,8 @@ void ApplyPreProjMidpoint(GPUVertex& vertex, const GPUVertex& origin, const GPUV
 {
     if (snap)
     {
-        const auto sx = static_cast<std::int16_t>(std::lround(mx));
-        const auto sy = static_cast<std::int16_t>(std::lround(my));
-        vertex.x = static_cast<std::int16_t>(2 * sx);
-        vertex.y = static_cast<std::int16_t>(2 * sy);
+        vertex.x = static_cast<std::int16_t>(2 * SnapMotionPixel(mx));
+        vertex.y = static_cast<std::int16_t>(2 * SnapMotionPixel(my));
         vertex.projected = {};
         return;
     }
@@ -862,13 +868,13 @@ FieldMotion::Surface* FindNamedSurface(FieldMotion::Page& previous, std::size_t 
                                                                                : nearest_match;
 }
 
-bool ComputeWorldAnchorShift(const FieldMotion::Anchor& prev_anchor,
+void ComputeWorldAnchorShift(const FieldMotion::Anchor& prev_anchor,
                              const psx::PrimitiveOwner& cur_owner, const CameraPairContext& cam,
                              float& shift_x, float& shift_y) noexcept
 {
     if (!prev_anchor.has_world_pos || !cur_owner.has_world_pos || !cam.valid)
     {
-        return false;
+        return;
     }
     FieldMotion::MotionDelta world_delta{};
     world_delta.to_x = static_cast<float>(cur_owner.anchor_x) + cur_owner.sub_x;
@@ -882,13 +888,11 @@ bool ComputeWorldAnchorShift(const FieldMotion::Anchor& prev_anchor,
     world_delta.has_world_anchor = true;
     float mx = 0.0F;
     float my = 0.0F;
-    if (!EvaluateAnchorPoint(world_delta, kMidpointAlpha, cam, mx, my))
+    if (EvaluateAnchorPoint(world_delta, kMidpointAlpha, cam, mx, my))
     {
-        return false;
+        shift_x = (world_delta.to_x - mx) * kHalfPixelScale;
+        shift_y = (world_delta.to_y - my) * kHalfPixelScale;
     }
-    shift_x = (world_delta.to_x - mx) * kHalfPixelScale;
-    shift_y = (world_delta.to_y - my) * kHalfPixelScale;
-    return true;
 }
 
 void WriteAnchoredDelta(FieldMotion& motion, std::size_t idx, float raw_dx, float raw_dy,
@@ -902,8 +906,7 @@ void WriteAnchoredDelta(FieldMotion& motion, std::size_t idx, float raw_dx, floa
     auto& delta = motion.batch_deltas[idx];
     delta.from_x = delta.to_x - raw_dx;
     delta.from_y = delta.to_y - raw_dy;
-    delta.from_depth = 0.0F;
-    delta.to_depth = 0.0F;
+    delta.from_depth = delta.to_depth;
     delta.anchor_from_wx = prev_anchor.world_x;
     delta.anchor_from_wy = prev_anchor.world_y;
     delta.anchor_from_wz = prev_anchor.world_z;
@@ -915,18 +918,16 @@ void WriteAnchoredDelta(FieldMotion& motion, std::size_t idx, float raw_dx, floa
 }
 
 void ShiftAnchoredMotionVertex(FieldMotion& motion, std::size_t idx, float raw_dx, float raw_dy,
-                               int dx, int dy, float shift_x, float shift_y, bool used_world,
-                               bool snap, bool record_frac, const FieldMotion::Anchor& prev_anchor,
+                               int dx, int dy, float shift_x, float shift_y, bool snap,
+                               bool record_frac, const FieldMotion::Anchor& prev_anchor,
                                const psx::PrimitiveOwner& cur_owner) noexcept
 {
     auto& vertex = motion.vertices[idx];
     const bool has_world = prev_anchor.has_world_pos && cur_owner.has_world_pos;
     if (snap)
     {
-        const int sdx = used_world ? (static_cast<int>(std::lround(shift_x)) / 2 * 2) : dx;
-        const int sdy = used_world ? (static_cast<int>(std::lround(shift_y)) / 2 * 2) : dy;
-        vertex.x = static_cast<std::int16_t>(vertex.x - sdx);
-        vertex.y = static_cast<std::int16_t>(vertex.y - sdy);
+        vertex.x = static_cast<std::int16_t>(vertex.x - dx);
+        vertex.y = static_cast<std::int16_t>(vertex.y - dy);
     }
     else if (vertex.projected.depth != 0.0F)
     {
@@ -978,16 +979,16 @@ void TrackAnchoredVertices(FieldMotion& motion, std::size_t count)
     const std::size_t base = ActiveGPU().batch.vertex_count;
     const bool record_frac = motion.fractional.valid && FractionalModeActive();
     const bool snap = motion.scale == 1U;
-    const int dx = static_cast<int>(std::lround(raw_dx)) / 2 * 2;
-    const int dy = static_cast<int>(std::lround(raw_dy)) / 2 * 2;
-    const CameraPairContext cam = GetCachedMidpointCamera(motion);
+    const auto& cam = GetCachedMidpointCamera(motion);
     float shift_x = raw_dx;
     float shift_y = raw_dy;
-    const bool used_world = ComputeWorldAnchorShift(*origin, owner, cam, shift_x, shift_y);
+    ComputeWorldAnchorShift(*origin, owner, cam, shift_x, shift_y);
+    const int dx = snap ? static_cast<int>(std::lround(shift_x)) / 2 * 2 : 0;
+    const int dy = snap ? static_cast<int>(std::lround(shift_y)) / 2 * 2 : 0;
     for (std::size_t i = 0; i < count; ++i)
     {
-        ShiftAnchoredMotionVertex(motion, base + i, raw_dx, raw_dy, dx, dy, shift_x, shift_y,
-                                  used_world, snap, record_frac, *origin, owner);
+        ShiftAnchoredMotionVertex(motion, base + i, raw_dx, raw_dy, dx, dy, shift_x, shift_y, snap,
+                                  record_frac, *origin, owner);
     }
 }
 
@@ -997,7 +998,7 @@ struct CornerRef
     const FieldMotion::PreProjVertex* preproj = nullptr;
 };
 
-CornerRef PreviousCorner(const FieldMotion::Page& page, std::uint64_t key)
+CornerRef PreviousCorner(const FieldMotion::Page& page, std::uint64_t key, std::uint32_t space)
 {
     if (page.corner_heads.empty())
     {
@@ -1007,7 +1008,7 @@ CornerRef PreviousCorner(const FieldMotion::Page& page, std::uint64_t key)
     while (index != 0U)
     {
         const auto& corner = page.corners[index - 1U];
-        if (corner.key == key)
+        if (corner.key == key && corner.space == space)
         {
             const auto& surf = page.surfaces[corner.surface];
             return {&surf.vertices[corner.index], &surf.preproj[corner.index]};
@@ -1024,14 +1025,16 @@ bool TrackCorners(FieldMotion& motion, std::span<const GPUVertex> points,
     std::array<FieldMotion::PreProjVertex, kQuadVertices> origin_pre{};
     std::array<bool, kQuadVertices> corner_matched{};
     auto& page = motion.current;
+    const auto model = static_cast<std::uint32_t>(motion.owner.name >> kModelOwnerShift);
     bool all_matched = true;
-    for (std::size_t i = 0; i < points.size(); ++i)
+    for (unsigned i = 0; i < points.size(); ++i)
     {
-        const auto key = motion.sources[i];
+        const auto space = (motion.sources[i] & psx::kFieldCoordinateTag) != 0U ? 0U : model;
+        const auto key = motion.sources[i] ^ space;
         auto& head = page.corner_heads[static_cast<std::size_t>(key % page.corner_heads.size())];
-        page.corners.push_back({key, head, page.surfaces.size() - 1U, i});
+        page.corners.push_back({key, head, page.surfaces.size() - 1U, i, space});
         head = page.corners.size();
-        const CornerRef previous = PreviousCorner(motion.previous, key);
+        const CornerRef previous = PreviousCorner(motion.previous, key, space);
         if (previous.vertex != nullptr)
         {
             origin[i] = *previous.vertex;
@@ -1155,8 +1158,9 @@ void AppendHalfPixelVertices(FieldMotion& motion, std::span<const GPUVertex> ver
     {
         const auto& source = verts[i];
         auto& vertex = motion.vertices.emplace_back(source);
-        const auto pre = i < motion.pending_preproj.size() ? motion.pending_preproj[i]
-                                                           : FieldMotion::PreProjVertex{};
+        const auto pre = allow_reproj && i < motion.pending_preproj.size()
+                             ? motion.pending_preproj[i]
+                             : FieldMotion::PreProjVertex{};
         const FieldMotion::MotionDelta static_delta = MakeStaticDelta(source, pre, is_overlay);
         float mx = 0.0F;
         float my = 0.0F;
@@ -1493,8 +1497,8 @@ void InterpolateSingleVertex(GPUVertex& v, const FieldMotion::MotionDelta& d, fl
     }
     if (snap)
     {
-        v.x = static_cast<std::int16_t>(std::lround(ix));
-        v.y = static_cast<std::int16_t>(std::lround(iy));
+        v.x = SnapMotionPixel(ix);
+        v.y = SnapMotionPixel(iy);
         v.projected = {};
         return;
     }
@@ -1857,15 +1861,18 @@ void TrackFieldVertices(const GPUVertex* verts, std::size_t count, bool textured
     const bool is_overlay = IsOverlayLayer(gpu, motion);
     const bool main_world_offset =
         !is_overlay && gpu.draw_offset_x == 0 && gpu.draw_offset_y == motion.page;
+    // An anchor already includes camera travel. Reprojecting individual cells
+    // again can separate a projected face from an attached screen sprite.
+    const bool anchored = motion.owner.anchored && motion.owner.name != 0U;
     if (motion.rendering)
     {
-        AppendHalfPixelVertices(motion, {verts, count}, is_overlay, main_world_offset);
+        AppendHalfPixelVertices(motion, {verts, count}, is_overlay, main_world_offset && !anchored);
     }
     if (!main_world_offset)
     {
         return;
     }
-    if (motion.owner.anchored && motion.owner.name != 0U)
+    if (anchored)
     {
         TrackAnchoredVertices(motion, count);
         return;
@@ -1874,14 +1881,13 @@ void TrackFieldVertices(const GPUVertex* verts, std::size_t count, bool textured
     {
         return;
     }
-    const bool opaque = verts->a == kOpaqueAlpha;
     const bool has_identity = motion.sources.front() != 0U || motion.owner.name != 0U;
     const bool world_poly_3d =
         (verts->tpage & kTpagePolygonBit) != 0U && motion.pending_preproj[0].valid;
-    if (!opaque && !has_identity && !world_poly_3d)
+    if (verts->a != kOpaqueAlpha && !has_identity && (textured || !world_poly_3d))
     {
-        // Anonymous 2D semi-transparent quads (e.g. scrolling-UV additive spell ribbons) can share
-        // texcoords across adjacent segments and cross-match upstream quads in FindPreviousSurface.
+        // Projected ribbons also reuse adjacent UVs as a spell scrolls. Camera reprojection
+        // preserves shared edges without guessing a previous segment from its texture.
         return;
     }
     if (textured || IsOpaqueFlatPolygon(verts) || world_poly_3d || motion.sources.front() != 0)

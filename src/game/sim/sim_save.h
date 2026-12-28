@@ -13,6 +13,23 @@ extern "C"
         kSimDefaultCoord = 0x00100000
     };
 
+#ifndef NDEBUG
+    typedef struct SimStage
+    {
+        int area;
+        int chapter;
+        int party[3];
+        int level;
+        int mode;
+        int enemies;
+        int expected_enemies;
+        int enemy_types[8];
+        uint32_t genes;
+    } SimStage;
+
+    int SimStartStage(int area, int encounter);
+    int SimReadStage(int area, int encounter, SimStage* stage);
+#endif
     void SimApplyCharacterLevels(int level);
     void SimApplyParty(const uint8_t* party, size_t count);
     void SimClearInventory(void);

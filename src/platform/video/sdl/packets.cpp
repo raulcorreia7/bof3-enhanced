@@ -5,6 +5,7 @@
 #include "base/math/bits.h"
 #include "base/math/math.h"
 #include "internal.h"
+#include "platform/video/render_overrides.h"
 #include "platform/video/video.h"
 
 #include <algorithm>
@@ -18,6 +19,9 @@ namespace platform::gfx::detail
 {
 namespace
 {
+
+constexpr auto kFlamePage = 0x1BU;
+constexpr std::array<int, 4> kStreetWick{240, 8, 247, 15};
 
 void SetVertexColor(GPUVertex& v, std::uint32_t word, bool shade_tex, bool is_semi)
 {
@@ -87,7 +91,18 @@ int ParsePolygonVertices(const GPUPacketWord* packets, int max_len, const Polygo
 }
 
 constexpr int kMaxCellSize = 32;
+constexpr int kCellUnit = 8;
+constexpr int kMaxProjectedUnit = 15;
 constexpr std::int16_t kUvWrapHalf = 128;
+constexpr std::int16_t kUvWrapPeriod = 256;
+
+// Area_DrawObjectSprite uses 8, 16, 24 or 32 texels per cell axis. Up to
+// 1.875x the trailing UV is exclusive. Larger projections clip the last UV.
+bool IsUnclippedCell(int pixels, int texels) noexcept
+{
+    return pixels > 0 && texels > 0 && texels <= kMaxCellSize && texels % kCellUnit == 0 &&
+           pixels * kCellUnit <= texels * kMaxProjectedUnit;
+}
 
 bool MayWrapAxisUv(std::int16_t first, std::int16_t low, std::int16_t high) noexcept
 {
@@ -103,10 +118,31 @@ void UnwrapAxisUv(std::array<GPUVertex, kQuadVertices>& verts, std::size_t n_ver
                   std::int16_t GPUVertex::* uv_member, std::int16_t GPUVertex::* pos_member,
                   std::int16_t& uv_min, std::int16_t& uv_max)
 {
-    constexpr std::int16_t kUvWrapPeriod = 256;
     if (!MayWrapAxisUv(verts[0].*uv_member, uv_min, uv_max))
     {
-        return;
+        // Reversed geometry can put the exclusive end at vertex zero. A
+        // 248..256 cell then arrives as 0..248, just like a long FX strip.
+        // Only accept descending, rectangular cells on an unwindowed page.
+        if (uv_min != 0 || uv_max < kUvWrapPeriod - kMaxCellSize || n_verts != kQuadVertices ||
+            ActiveGPU().cur_twin != kDefaultTwin ||
+            !ActiveGPU().present.light_controls.diorama_details)
+        {
+            return;
+        }
+        const bool horizontal = pos_member == &GPUVertex::x;
+        const auto& across = verts[horizontal ? 1U : 2U];
+        const auto& other = verts[horizontal ? 2U : 1U];
+        const auto& first = verts.front();
+        const int other_uv = std::abs(horizontal ? first.v - other.v : first.u - other.u);
+        const int other_pos = std::abs(horizontal ? first.y - other.y : first.x - other.x);
+        if (first.*uv_member != 0 || across.*uv_member != uv_max || other.*uv_member != 0 ||
+            verts.back().*uv_member != uv_max || first.*pos_member != other.*pos_member ||
+            across.*pos_member != verts.back().*pos_member ||
+            !IsUnclippedCell(first.*pos_member - across.*pos_member, kUvWrapPeriod - uv_max) ||
+            !IsUnclippedCell(other_pos, std::min(other_uv, kUvWrapPeriod - other_uv)))
+        {
+            return;
+        }
     }
     std::int16_t pos_min = verts[0].*pos_member;
     std::int16_t pos_max = verts[0].*pos_member;
@@ -173,13 +209,7 @@ enum class ProjectedCellKind : std::uint8_t
 
 ProjectedCellKind ProjectedCellAxis(int pixels, int texels) noexcept
 {
-    // Area_DrawObjectSprite uses 8, 16, 24 or 32 texels per cell axis. Up to
-    // 1.875x the trailing UV is exclusive; beyond 1.875x it clips the last UV
-    // so the span is (cell_size - 1) texels.
-    constexpr int kCellUnit = 8;
-    constexpr int kMaxProjectedUnit = 15;
-    if (texels > 0 && texels <= kMaxCellSize && texels % kCellUnit == 0 &&
-        pixels * kCellUnit <= texels * kMaxProjectedUnit)
+    if (IsUnclippedCell(pixels, texels))
     {
         return ProjectedCellKind::Unclipped;
     }
@@ -192,16 +222,458 @@ ProjectedCellKind ProjectedCellAxis(int pixels, int texels) noexcept
     return ProjectedCellKind::None;
 }
 
+bool IsPanelOrWick(const GPUVertex& v) noexcept
+{
+    constexpr auto kLampPage = 0x95U;
+    constexpr auto kLampClut = 0x7900U;
+    constexpr auto kPlatformClut = 0x7940U;
+    constexpr std::array<int, 4> kFlameFront{240, 20, 248, 31};
+    constexpr std::array<int, 4> kFlameSide{240, 8, 248, 19};
+    constexpr std::array<int, 4> kPlatformLeft{192, 128, 207, 175};
+    constexpr std::array<int, 4> kPlatformRight{208, 128, 223, 175};
+    constexpr std::array<int, 4> kLeft{96, 128, 111, 175};
+    constexpr std::array<int, 4> kRight{112, 128, 127, 175};
+    const auto page = v.tpage & kTpageMask;
+    if (page != kFlamePage && page != kLampPage)
+    {
+        return false;
+    }
+    const std::array<int, 4> bounds{v.u_min, v.v_min, v.u_max, v.v_max};
+    if (page == kFlamePage)
+    {
+        // The small street lamp has one front wick. Its adjacent side and
+        // metal cap must not reserve additional shadow slots.
+        return v.clut == kFlameClut &&
+               (bounds == kFlameFront || bounds == kFlameSide || bounds == kStreetWick);
+    }
+    if (v.clut == kPlatformClut)
+    {
+        return bounds == kPlatformLeft || bounds == kPlatformRight;
+    }
+    return v.clut == kLampClut && (bounds == kLeft || bounds == kRight);
+}
+
+enum class FixtureKind : std::uint8_t
+{
+    None,
+    Wick,
+    Post,
+    Lamp,
+    Camp,
+    Brazier,
+    Hearth,
+    Sconce,
+    SplitSconce,
+    Beacon,
+    Chrysm,
+    Shard,
+};
+
+// A field fire and the furnace share a row of eight animated cells.
+// Manor candles occupy only the wick in an otherwise opaque wall panel.
+FixtureKind WallFixture(const GPUVertex& v, std::uint16_t atlas) noexcept
+{
+    constexpr auto kHearthClut = 0x78C2U;
+    constexpr auto kManorPage = 0x99U;
+    constexpr auto kSconceClut = 0x7A40U;
+    const auto page = v.tpage & kTpageMask;
+    if (atlas == SceneAtlasHearth && page == kFlamePage && v.clut == kHearthClut && v.u_min >= 0 &&
+        v.u_max <= 255 && v.u_min % 32 == 0 && v.u_max - v.u_min == 31 && v.v_min == 64 &&
+        v.v_max == 79)
+    {
+        return FixtureKind::Hearth;
+    }
+    if (atlas == SceneAtlasManor && page == kManorPage && v.clut == kSconceClut && v.u_min == 64 &&
+        v.u_max == 79 && v.v_min == 96 && v.v_max == 143)
+    {
+        return FixtureKind::Sconce;
+    }
+    constexpr auto kMarketPage = 0x95U;
+    constexpr auto kMarketClut = 0x79C0U;
+    if (atlas == SceneAtlasMarket && page == kMarketPage && v.clut == kMarketClut &&
+        v.u_max - v.u_min == 15)
+    {
+        const bool front = (v.u_min == 80 || v.u_min == 96) && v.v_min == 168 && v.v_max == 199;
+        const bool side = v.v_min == 144 && ((v.u_min == 160 && v.v_max == 183) ||
+                                             (v.u_min == 176 && v.v_max == 167));
+        if (front || side)
+        {
+            return FixtureKind::SplitSconce;
+        }
+    }
+    return FixtureKind::None;
+}
+
+// Fractions across and down the visible wall face. Both halves of a
+// Syn City lamp share the same wick, even where one face ends at the awning.
+struct WallMount
+{
+    float across;
+    float down;
+};
+
+WallMount WickPosition(FixtureKind kind, const GPUVertex& v) noexcept
+{
+    if (kind == FixtureKind::SplitSconce)
+    {
+        const float u = (v.u_min == 80 || v.u_min == 160) ? 1.0F : 0.0F;
+        const float wick = v.v_min == 168 ? 174.5F : 159.5F;
+        return {u, (wick - static_cast<float>(v.v_min)) / static_cast<float>(v.v_max - v.v_min)};
+    }
+    return {0.5F, kind == FixtureKind::Sconce ? 0.30F : 0.62F};
+}
+
+FixtureKind IdentifyFixture(const GPUVertex& v, const FieldEnvironment& env, bool wick) noexcept
+{
+    // Match the exact retail masks in bof3_light_sources. Pigment alone cannot
+    // distinguish a beacon from a costume, or a crystal from a plant spark.
+    constexpr auto kCampPage = 0x9BU;
+    constexpr auto kCampClut = 0x7A40U;
+    constexpr auto kFirePage = 0x3BU;
+    constexpr auto kFireClut = 0x78CFU;
+    constexpr auto kMeshPage = 0x3BU;
+    constexpr auto kMeshClutFirst = 0x78C3U;
+    constexpr auto kMeshClutLast = 0x78C5U;
+    constexpr auto kStationPage = 0x99U;
+    constexpr auto kShardPage = 0xBBU;
+    constexpr auto kShardClut = 0x7B00U;
+    if (wick)
+    {
+        if (const auto wall = WallFixture(v, env.light_atlas); wall != FixtureKind::None)
+        {
+            return wall;
+        }
+        return v.clut == kFlameClut ? FixtureKind::Wick : FixtureKind::Lamp;
+    }
+    const auto page = v.tpage & kTpageMask;
+    using Bounds = std::array<int, 4>;
+    const Bounds bounds{v.u_min, v.v_min, v.u_max, v.v_max};
+    if (v.a == kLightRaisedAlpha && page == kFlamePage && v.clut == kFlameClut &&
+        (bounds == Bounds{252, 0, 255, 39} || bounds == Bounds{248, 0, 251, 39}))
+    {
+        return FixtureKind::Post;
+    }
+    // The top rim of a raised panel has a measured mount. Flat walkway
+    // tiles which reuse this material contribute only diffuse radiance.
+    if (env.light_atlas == SceneAtlasStation && v.a == kLightRaisedAlpha && page == kStationPage &&
+        v.clut == kBeaconClut && bounds == Bounds{64, 16, 79, 31})
+    {
+        return FixtureKind::Beacon;
+    }
+    if (env.region == SceneCamp && page == kCampPage && v.clut == kCampClut &&
+        bounds == Bounds{128, 216, 143, 255})
+    {
+        return FixtureKind::Camp;
+    }
+    // Campfires and braziers share the same row of animated flame pairs.
+    // Ignore this atlas in battle, where the effects page is repurposed.
+    if (env.region != SceneBattle && env.region != SceneOutdoorBattle && page == kFirePage &&
+        v.clut == kFireClut && v.a == kSemiAlpha + 1U && v.v_min == 80 && v.v_max == 111 &&
+        v.u_min >= 0 && v.u_max <= 255 && v.u_min % 32 == 0 && v.u_max - v.u_min == 31)
+    {
+        return FixtureKind::Brazier;
+    }
+    if ((env.flags & SceneEnvFlagChrysm) != 0U && v.a == kSemiAlpha + 1U)
+    {
+        if (page == kMeshPage && v.clut >= kMeshClutFirst && v.clut <= kMeshClutLast &&
+            bounds != Bounds{224, 48, 255, 79})
+        {
+            return FixtureKind::Chrysm;
+        }
+        if (page == kShardPage && v.clut == kShardClut &&
+            (bounds == Bounds{168, 0, 207, 39} || bounds == Bounds{208, 0, 239, 23} ||
+             bounds == Bounds{208, 24, 231, 47}))
+        {
+            return FixtureKind::Shard;
+        }
+    }
+    return FixtureKind::None;
+}
+
+// The same 8-bit panel geometry is reused for timber, lit pillars and unlit
+// pillars. Test the actual indexed glass, never just the palette or UV range.
+// Unknown or GPU-written tiles retain per-pixel mask lighting only.
+bool PanelIsLit(const GPUContext& gpu, const GPUVertex& v) noexcept
+{
+    constexpr int kPanelPageX = 5 * 64;
+    constexpr int kPanelPageY = 256;
+    constexpr int kWordsPerPanel = 8;
+    constexpr int kGlassHeight = 16;
+    constexpr int kPaletteSize = 256;
+    constexpr unsigned kClutShiftY = 6U;
+    constexpr unsigned kGreenShift = 5U;
+    constexpr unsigned kBlueShift = 10U;
+    constexpr unsigned kMinLitSamples = 3U;
+    const auto& targets = gpu.targets;
+    const SDL_Rect glass{kPanelPageX + v.u_min / 2, kPanelPageY + v.v_min, kWordsPerPanel,
+                         kGlassHeight};
+    const SDL_Rect palette{0, v.clut >> kClutShiftY, kPaletteSize, 1};
+    if (targets.rgb24_shadow.size() != kVRAMPixels ||
+        !AreTileBitsSet(targets.shadow_valid_tiles, glass) ||
+        !AreTileBitsSet(targets.shadow_valid_tiles, palette))
+    {
+        return false;
+    }
+    const auto* words = targets.rgb24_shadow.data();
+    const auto* colors = words + palette.y * kVRAMWidth;
+    unsigned lit = 0U;
+    for (int y = 1; y < glass.h; y += 2)
+    {
+        const auto* row = words + (glass.y + y) * kVRAMWidth + glass.x;
+        for (int x = 0; x < glass.w; ++x)
+        {
+            const auto color = colors[row[x] & kByteMask];
+            const int red = color & kChannel5Max;
+            const int green = (color >> kGreenShift) & kChannel5Max;
+            const int blue = (color >> kBlueShift) & kChannel5Max;
+            if (((red >= 23 && green >= 12 && red - blue >= 8) ||
+                 std::min({red, green, blue}) >= 27) &&
+                ++lit >= kMinLitSamples)
+            {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+void AddFixture(FixtureList& list, const ProjectedFixture& candidate) noexcept
+{
+    // Two panels of the same lantern and overlapping facets of one crystal
+    // share one local shadow ray. Never merge across a large depth discontinuity.
+    constexpr float kMergeRadius = 12.0F;
+    constexpr float kMergeDepthFraction = 0.035F;
+    for (auto& f : std::span{list.lights}.first(list.count))
+    {
+        const float dx = f.x - candidate.x;
+        const float dy = f.y - candidate.y;
+        if (f.color == candidate.color && dx * dx + dy * dy < kMergeRadius * kMergeRadius &&
+            std::abs(f.view_z - candidate.view_z) < f.view_z * kMergeDepthFraction)
+        {
+            if (candidate.strength > f.strength)
+            {
+                f = candidate;
+            }
+            return;
+        }
+    }
+    if (list.count < list.lights.size())
+    {
+        list.lights[list.count++] = candidate;
+    }
+}
+
 } // namespace
+
+bool IsLantern(const GPUVertex& v) noexcept
+{
+    if (IsPanelOrWick(v))
+    {
+        return true;
+    }
+    const auto& gpu = ActiveGPU();
+    if (!gpu.present.light_controls.diorama_details || !IsMainDisplayScissor(gpu.batch.scissor))
+    {
+        return false;
+    }
+    const auto page = DisplayPageIndex(gpu.batch.scissor.y);
+    return WallFixture(v, gpu.present.pages[page].environment.light_atlas) != FixtureKind::None;
+}
+
+void QueueFixture(GPUContext& gpu, std::span<const GPUVertex> vertices, bool wick) noexcept
+{
+    auto& batch = gpu.batch;
+    if (vertices.empty() || vertices.front().a == 0U ||
+        gpu.present.LightMode() == RadianceLightMode::Off || !IsMainDisplayScissor(batch.scissor))
+    {
+        return;
+    }
+    const auto page = DisplayPageIndex(batch.scissor.y);
+    const auto& v = vertices.front();
+    const auto kind = IdentifyFixture(v, gpu.present.pages[page].environment, wick);
+    if (kind == FixtureKind::None ||
+        (kind == FixtureKind::Lamp && (!IsPanelOrWick(v) || !PanelIsLit(gpu, v))))
+    {
+        return;
+    }
+    constexpr std::uint32_t kFixtureId = 0xC0000000U;
+    constexpr int kPageHeight = kWideBaseHeight / 2;
+    constexpr unsigned kOwnerShift = 32U;
+    const auto owner =
+        static_cast<std::uint32_t>(gpu.motion_state.motion.owner.name >> kOwnerShift);
+    const auto id = owner != 0U ? owner | kFixtureId : 0U;
+    const float ox = static_cast<float>(gpu.draw_offset_x);
+    const float oy = static_cast<float>(gpu.draw_offset_y - static_cast<int>(page) * kPageHeight);
+    // A lantern's two mirrored panels meet at the wick. The atlas edge
+    // identifies the seam even when the camera rotates behind the model.
+    const bool beacon = kind == FixtureKind::Beacon;
+    const bool panel = kind == FixtureKind::Lamp || kind == FixtureKind::Post || beacon;
+    auto seam = v.u_min == 96 || v.u_min == 192 || v.u_min == 248 ? v.u_max : v.u_min;
+    if (beacon)
+    {
+        // Both visible faces meet at the nearest edge of the glowing rim.
+        // Following that edge keeps the emitter outside its own occluder.
+        seam = std::ranges::min_element(vertices, {}, [](const GPUVertex& corner)
+                                        { return corner.projected.depth; })
+                   ->u;
+    }
+    const bool candle = kind == FixtureKind::Sconce || kind == FixtureKind::SplitSconce;
+    const bool mounted = kind == FixtureKind::Hearth || candle;
+    const WallMount mount = WickPosition(kind, v);
+    ProjectedPoint foot{};
+    float x = 0.0F;
+    float y = 0.0F;
+    float z = 0.0F;
+    float tint = 0.0F;
+    float weight = 0.0F;
+    for (const auto& vert : vertices)
+    {
+        const auto& p = vert.projected;
+        if (!(p.depth > 0.0F) || !std::isfinite(p.depth))
+        {
+            return;
+        }
+        if (panel && std::abs(vert.u - seam) > 1)
+        {
+            continue;
+        }
+        if (panel && vert.v == v.v_max)
+        {
+            foot = {p.x + ox, p.y + oy, p.depth};
+            if (beacon)
+            {
+                continue;
+            }
+        }
+        // A wall cell carries both the wick and its support. Interpolate
+        // in view space, so rotating the camera never detaches the flame.
+        float w = (kind == FixtureKind::Lamp || kind == FixtureKind::Camp) && vert.v <= v.v_min + 1
+                      ? 3.0F
+                      : 1.0F;
+        if (mounted)
+        {
+            const float column = vert.u == v.u_max ? mount.across : 1.0F - mount.across;
+            const float depth = column * p.depth;
+            const bool bottom = vert.v == v.v_max;
+            if (bottom)
+            {
+                foot.x += (p.x + ox) * depth;
+                foot.y += (p.y + oy) * depth;
+                foot.depth += depth;
+            }
+            w = (bottom ? mount.down : 1.0F - mount.down) * depth;
+        }
+        x += w * p.x;
+        y += w * p.y;
+        z += w * p.depth;
+        tint += w * static_cast<float>(std::max({vert.r, vert.g, vert.b}));
+        weight += w;
+    }
+    if (mounted)
+    {
+        if (vertices.size() != kQuadVertices || foot.depth <= 0.0F)
+        {
+            return;
+        }
+        foot.x /= foot.depth;
+        foot.y /= foot.depth;
+    }
+    if (kind == FixtureKind::Post)
+    {
+        // The small glass and its post can arrive in either order, in separate draws.
+        // Match their object identity on this display page, never a nearby sprite.
+        auto& dst = gpu.present.pages[page];
+        auto posts = std::span{dst.posts}.first(dst.post_count);
+        if (owner != 0U && foot.depth > 0.0F && dst.post_count < dst.posts.size() &&
+            std::ranges::find(posts, owner, &DisplayPageState::LampPost::id) == posts.end())
+        {
+            dst.posts[dst.post_count++] = {owner, foot};
+        }
+        return;
+    }
+    if (weight == 0.0F || tint == 0.0F || batch.fixtures.count == batch.fixtures.lights.size())
+    {
+        return;
+    }
+    constexpr std::uint32_t kViolet = 0xC5A3FFU;
+    constexpr std::uint32_t kTeal = 0x33E8FFU;
+    const bool street = kind == FixtureKind::Wick &&
+                        std::array<int, 4>{v.u_min, v.v_min, v.u_max, v.v_max} == kStreetWick;
+    const bool crystal = kind == FixtureKind::Chrysm || kind == FixtureKind::Shard;
+    const bool small = kind == FixtureKind::Wick || kind == FixtureKind::Shard || candle;
+    const bool soft = beacon || candle;
+    const float gain = crystal ? 0.68F : (soft ? 0.44F : 0.84F);
+    const float energy = std::min(1.0F, tint / (weight * static_cast<float>(kNeutralTint)));
+    batch.fixtures.lights[batch.fixtures.count++] = {
+        .id = id,
+        .first_index = static_cast<std::uint32_t>(batch.index_count),
+        .x = x / weight + ox,
+        .y = y / weight + oy,
+        .view_z = mounted ? weight : z / weight,
+        .radius = small ? 46.0F : 64.0F,
+        .strength = energy * gain,
+        .color = crystal ? kViolet : (beacon ? kTeal : kWarmFixture),
+        .foot = foot,
+        .post_owner = street ? owner : 0U,
+    };
+}
+
+void CollectFixtures(GPUContext& gpu, std::span<const RenderVRAMLightRule> rules) noexcept
+{
+    auto& batch = gpu.batch;
+    auto& page = gpu.present.pages[DisplayPageIndex(batch.scissor.y)];
+    const auto runs = batch.ActiveTexRuns();
+    for (const auto& source : std::span{batch.fixtures.lights}.first(batch.fixtures.count))
+    {
+        // A whole-cell rule owns its light, even when it asks for darkness.
+        // Partial UV edits and brightness tests apply only to individual texels.
+        if (!rules.empty() && source.first_index < batch.index_count)
+        {
+            const auto& v = batch.vertices[batch.indices[source.first_index]];
+            const bool battle = IsBattleRegion(page.environment.region);
+            if (std::ranges::any_of(rules,
+                                    [&](const RenderVRAMLightRule& rule)
+                                    {
+                                        return rule.page == (v.tpage & kTpageMask) &&
+                                               (rule.clut < 0 || rule.clut == v.clut) &&
+                                               !(rule.field_only && battle) &&
+                                               !(rule.battle_only && !battle) &&
+                                               rule.threshold <= 0.0F && rule.u0 <= v.u_min &&
+                                               rule.u1 >= v.u_max && rule.v0 <= v.v_min &&
+                                               rule.v1 >= v.v_max;
+                                    }))
+            {
+                continue;
+            }
+        }
+        // An authored emission channel, including an explicit black mask, owns
+        // its own output. A normal-only or ORM-only pack retains the retail lamp.
+        if (!std::ranges::any_of(runs,
+                                 [&](const BatchTexRun& run)
+                                 {
+                                     return run.authored_brightmap &&
+                                            source.first_index >= run.first_index &&
+                                            source.first_index - run.first_index < run.index_count;
+                                 }))
+        {
+            AddFixture(page.fixtures, source);
+        }
+    }
+    batch.fixtures.count = 0U;
+}
 
 std::uint16_t SpriteQuadFlags(const std::array<GPUVertex, kQuadVertices>& verts,
                               std::uint16_t tpage) noexcept
 {
     const auto& [tl, tr, bl, br] = verts;
     const int dx = tr.x - tl.x;
-    const int dy = bl.y - tl.y;
     const int du = tr.u - tl.u;
-    const int dv = bl.v - tl.v;
+    // Bottom-first packets retain top-to-bottom UV orientation when
+    // both axes descend. The exclusive bottom row is still outside the cell.
+    const bool bottom_first =
+        bl.y < tl.y && bl.v < tl.v && ActiveGPU().present.light_controls.diorama_details;
+    const int dy = bottom_first ? tl.y - bl.y : bl.y - tl.y;
+    const int dv = bottom_first ? tl.v - bl.v : bl.v - tl.v;
     if (tl.x != bl.x || tr.x != br.x || tl.y != tr.y || bl.y != br.y || tl.u != bl.u ||
         tr.u != br.u || tl.v != tr.v || bl.v != br.v || dx == 0 || dy <= 0)
     {
@@ -234,6 +706,45 @@ std::uint16_t SpriteQuadFlags(const std::array<GPUVertex, kQuadVertices>& verts,
 namespace
 {
 
+// Full-field glare and scrolling rays are independent passes in the battle
+// renderer. Neither the actor palette nor the HUD is part of the effect.
+bool IsSpellWash(const std::array<GPUVertex, kQuadVertices>& verts, const PolygonFlags& flags,
+                 std::uint16_t tpage) noexcept
+{
+    constexpr unsigned kAbrShift = 5U;
+    constexpr unsigned kAbrAdd = 1U;
+    if (!flags.quad || !flags.semi || !flags.gouraud ||
+        ((tpage >> kAbrShift) & kTwoBitMask) != kAbrAdd)
+    {
+        return false;
+    }
+    const auto& gpu = ActiveGPU();
+    const auto& present = gpu.present;
+    const auto& light = present.light_controls;
+    if (!light.diorama_details || (light.spell_impact_fx <= 0 && !present.flash_reduction) ||
+        present.scene_layer != psx::SceneLayer::World ||
+        !IsBattleRegion(present.pages[DisplayPageIndex(gpu.batch.scissor.y)].environment.region))
+    {
+        return false;
+    }
+    const auto& [a, b, c, d] = verts;
+    if (flags.textured)
+    {
+        // Chill and Corona span the entire page across the beam. Their strips
+        // advance by three or four rows along it, sharing the interior edges.
+        constexpr int kMaxRayRows = 4;
+        return gpu.cur_twin == kDefaultTwin && a.u == c.u && b.u == d.u && a.v == b.v &&
+               c.v == d.v && std::abs(a.u - b.u) == static_cast<int>(kByteMask) && a.v != c.v &&
+               std::abs(a.v - c.v) <= kMaxRayRows;
+    }
+    constexpr int kHeight = kWideBaseHeight / 2;
+    return a.x == c.x && b.x == d.x && a.y == b.y && c.y == d.y && std::min(a.x, b.x) <= 0 &&
+           std::max(a.x, b.x) >= kWideBaseWidth - 1 && std::min(a.y, c.y) <= 0 &&
+           std::max(a.y, c.y) >= kHeight - 1 &&
+           std::ranges::any_of(verts, [&a](const GPUVertex& v)
+                               { return v.r != a.r || v.g != a.g || v.b != a.b; });
+}
+
 void FinalizePolygonAttributes(std::array<GPUVertex, kQuadVertices>& verts, std::size_t n_verts,
                                const PolygonFlags& flags, std::uint16_t clut, std::uint16_t tpage)
 {
@@ -262,8 +773,9 @@ void FinalizePolygonAttributes(std::array<GPUVertex, kQuadVertices>& verts, std:
     const bool sprite_candidate =
         flags.textured && flags.quad && ActiveGPU().cur_twin == kDefaultTwin;
     const auto sprite_flags = sprite_candidate ? SpriteQuadFlags(verts, tpage) : 0U;
+    const auto wash = IsSpellWash(verts, flags, tpage) ? kTpageSpellWashMask : 0U;
     const auto packed_tpage =
-        static_cast<std::uint16_t>(PackPolygonTpage(flags, tpage) | sprite_flags);
+        static_cast<std::uint16_t>(PackPolygonTpage(flags, tpage) | sprite_flags | wash);
     for (std::size_t i = 0; i < n_verts; ++i)
     {
         verts[i].clut = clut;
@@ -807,26 +1319,47 @@ void ApplySpriteOffset(std::array<GPUVertex, kQuadVertices>& quad)
 {
     const auto& owner = ActiveGPU().motion_state.motion.owner;
     const auto offset = owner.offset;
-    if (offset.x != 0 || offset.y != 0)
+    const auto& first = quad.front();
+    const float depth = first.projected.depth;
+    // A flat sprite cell follows the same origin as its SPRT neighbours, even
+    // when it carries a cached projection. Models retain per-vertex perspective.
+    const bool pose =
+        owner.anchored && psx::PrecisionEnabled() &&
+        (depth == 0.0F ? (owner.sub_x != 0.0F || owner.sub_y != 0.0F)
+                       : (first.tpage & kTpageSpriteQuadBit) != 0U &&
+                             std::ranges::all_of(quad, [depth](const GPUVertex& v)
+                                                 { return v.projected.depth == depth; }));
+    const bool joined = !owner.edges.Empty() &&
+                        ActiveGPU().present.light_controls.diorama_details &&
+                        ActiveGPU().present.scene_layer != psx::SceneLayer::Overlay;
+    if (!joined && !pose && offset.x == 0 && offset.y == 0)
     {
-        for (auto& vertex : quad)
-        {
-            vertex.x = static_cast<std::int16_t>(vertex.x + offset.x);
-            vertex.y = static_cast<std::int16_t>(vertex.y + offset.y);
-        }
+        return;
     }
-    if (psx::PrecisionEnabled() && owner.anchored && (owner.sub_x != 0.0F || owner.sub_y != 0.0F) &&
-        quad[0].projected.depth == 0.0F)
+    for (std::size_t i = 0; i < quad.size(); ++i)
     {
-        for (auto& vertex : quad)
+        auto& vertex = quad[i];
+        vertex.x = static_cast<std::int16_t>(vertex.x + offset.x);
+        vertex.y = static_cast<std::int16_t>(vertex.y + offset.y);
+        if (pose || joined)
         {
-            vertex.projected = {static_cast<float>(vertex.x) + owner.sub_x,
-                                static_cast<float>(vertex.y) + owner.sub_y, -1.0F};
+            // FT4 corners are ordered top-left, top-right, bottom-left, bottom-right.
+            // Keep the command's integer coordinates for the canonical VRAM draw.
+            const float dx = joined ? ((i & 1U) ? owner.edges.right : owner.edges.left) : 0;
+            const float dy = joined && i >= 2U ? owner.edges.bottom : 0;
+            vertex.projected = {static_cast<float>(vertex.x) + owner.sub_x + dx,
+                                static_cast<float>(vertex.y) + owner.sub_y + dy,
+                                depth > 0.0F ? depth : -1.0F};
+        }
+        else if (vertex.projected.depth != 0.0F)
+        {
+            vertex.projected.x += offset.x;
+            vertex.projected.y += offset.y;
         }
     }
 }
 
-void EmitTileQuad(const TileSpec& tile)
+void EmitTileQuad(const TileSpec& tile, bool extra_cell = false)
 {
     GPUContext& gpu = ActiveGPU();
     const int u0 = gpu.tex_flip_x ? (tile.tu + 1) : tile.tu;
@@ -840,6 +1373,10 @@ void EmitTileQuad(const TileSpec& tile)
         tile.textured
             ? static_cast<std::uint16_t>(gpu.cur_tpage & kTpageMask)
             : static_cast<std::uint16_t>((gpu.cur_tpage & kTpageMask) | kTpageNoTextureBit);
+    if (extra_cell)
+    {
+        tmpl.tpage |= kTpageExtraCellBit;
+    }
     tmpl.twin = gpu.cur_twin;
     tmpl.u_min = static_cast<std::int16_t>(gpu.tex_flip_x ? (tile.tu - tile.w + 1) : tile.tu);
     tmpl.u_max = static_cast<std::int16_t>(gpu.tex_flip_x ? tile.tu : (tile.tu + tile.w - 1));
@@ -854,6 +1391,39 @@ void EmitTileQuad(const TileSpec& tile)
     ApplySpriteOffset(q);
     CommitPrimitive(q, q.size(), kIdx.data(), kIdx.size(), tile.textured, tile.semi, gpu.cur_tpage,
                     tile.clut, tile.item_key);
+}
+
+void CompleteSpritePose(const TileSpec& parent)
+{
+    const auto& gpu = ActiveGPU();
+    const auto& owner = gpu.motion_state.motion.owner;
+    if (!owner.pose || !parent.textured || gpu.tex_flip_x || gpu.tex_flip_y ||
+        gpu.present.scene_layer != psx::SceneLayer::World ||
+        !gpu.present.light_controls.wide_boss_framing ||
+        !gpu.present.light_controls.diorama_details || psx::WidescreenHostExtraCols() <= 0 ||
+        !gpu.present.pages[DisplayPageIndex(gpu.batch.scissor.y)].light)
+    {
+        return;
+    }
+    constexpr std::size_t kMaxAttachments = 16;
+    std::array<psx::SpriteCell, kMaxAttachments> cells;
+    const auto count = psx::CompleteSprite(owner.pose,
+                                           {.u = static_cast<std::uint8_t>(parent.tu),
+                                            .v = static_cast<std::uint8_t>(parent.tv),
+                                            .w = static_cast<std::uint8_t>(parent.w),
+                                            .h = static_cast<std::uint8_t>(parent.h)},
+                                           cells);
+    for (const auto& cell : std::span(cells).first(count))
+    {
+        auto tile = parent;
+        tile.x += cell.x;
+        tile.y += cell.y;
+        tile.tu = cell.u;
+        tile.tv = cell.v;
+        tile.w = cell.w;
+        tile.h = cell.h;
+        EmitTileQuad(tile, true);
+    }
 }
 
 // Menu_DrawClutStrip repeats a pair of 32-pixel columns five times. Only
@@ -1013,6 +1583,7 @@ int PushTile(const GPUPacketWord* packets, int max_len, std::uint8_t code, std::
     {
         tile.item_key = ResolveItemIcon(tile, item_key);
         EmitTileQuad(tile);
+        CompleteSpritePose(tile);
         ExtendMenuBackdrop(tile);
     }
     return at;

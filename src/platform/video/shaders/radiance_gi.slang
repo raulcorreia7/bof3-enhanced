@@ -97,6 +97,26 @@ float fetchShadowSample(int2 coord, int2 gatherMax)
     return s > 0.9 ? 0.0 : s;
 }
 
+// Recover the source pixel centre before applying half-texel offsets.
+// Interpolated UVs straddle texel boundaries at odd internal scales.
+float2 shadowSampleCenter(float2 p)
+{
+    float2 scale = max(round(srcRect.zw / maskRect.zw), 1.0);
+    return floor(p) + (floor(frac(p) * scale) + 0.5) / scale;
+}
+
+// A tap with no geometric support must not import a shadow from the
+// opposite side of a depth break, even at native resolution.
+float receiverWeight(float2 q, float depth)
+{
+    if (!inLightView(q) || surface(q).a < 253.5 / 255.0)
+        return 0.0;
+    if (depth <= 0.0)
+        return 1.0;
+    float dz = abs(sampleViewDepth(q) - depth) / depth;
+    return 1.0 - smoothstep(0.008, 0.024, dz);
+}
+
 float filteredShadow(float2 p, float3 baseSrgb, float2 maskToSrc, int2 gatherMax,
                      float centerShadow)
 {
@@ -109,9 +129,12 @@ float filteredShadow(float2 p, float3 baseSrgb, float2 maskToSrc, int2 gatherMax
     float invSoft2 = 1.0 / max(soft * soft, 0.0625);
     bool useDepthWeight = depthWetParams.y > 0.5;
     float dCenter = useDepthWeight ? sampleViewDepth(p) : 0.0;
+    if (useDepthWeight && viewParams.w > 0.5 && dCenter <= 0.0)
+        return 0.0;
     bool upsample = srcRect.z > maskRect.z * 1.25;
     if (upsample)
     {
+        p = shadowSampleCenter(p);
         float2 base = floor(p - 0.5) + 0.5;
         int2 b0 = int2(base);
         float s00 = fetchShadowSample(b0, gatherMax);
@@ -132,19 +155,14 @@ float filteredShadow(float2 p, float3 baseSrgb, float2 maskToSrc, int2 gatherMax
         for (int i = 0; i < 4; ++i)
         {
             float2 q = base + offsets[i];
-            if (surface(q).a <= 0.98)
+            float weight = receiverWeight(q, dCenter);
+            if (weight <= 0.0)
                 continue;
             float2 spDelta = q - p;
             float qLuma = luma709(colorAt(q, maskToSrc));
             float dl = qLuma - baseLuma;
             float expTerm = dot(spDelta, spDelta) * kSpatialLog2 + (dl * dl) * kLumaLog2;
-            if (useDepthWeight && dCenter > 0.0)
-            {
-                float dQ = sampleViewDepth(q);
-                if (dQ > 0.0)
-                    expTerm -= abs(dQ - dCenter) / dCenter * 36.0 * kLog2E;
-            }
-            float w = exp2(expTerm);
+            float w = exp2(expTerm) * weight;
             sum += samples[i] * w;
             wSum += w;
         }
@@ -152,6 +170,9 @@ float filteredShadow(float2 p, float3 baseSrgb, float2 maskToSrc, int2 gatherMax
         return raw * darkGate;
     }
 
+    if (centerShadow == 0.0 &&
+        !coverageNearby(gather, p, float4(0.0, 0.0, maskRect.zw), false))
+        return 0.0;
     float2 center = floor(p) + 0.5;
     float kSpatialLog2 = -0.5 * invSoft2 * kLog2E;
     static const float kLumaLog2 = -28.0 * kLog2E;
@@ -163,7 +184,8 @@ float filteredShadow(float2 p, float3 baseSrgb, float2 maskToSrc, int2 gatherMax
         {
             float2 off = float2(float(dx), float(dy));
             float2 q = center + off;
-            if (surface(q).a <= 0.98)
+            float weight = receiverWeight(q, dCenter);
+            if (weight <= 0.0)
                 continue;
             float exponent = dot(off, off) * kSpatialLog2;
             if (dx != 0 || dy != 0)
@@ -172,7 +194,7 @@ float filteredShadow(float2 p, float3 baseSrgb, float2 maskToSrc, int2 gatherMax
                 float dl = qLuma - baseLuma;
                 exponent += (dl * dl) * kLumaLog2;
             }
-            float w = exp2(exponent);
+            float w = exp2(exponent) * weight;
             sum += fetchShadowSample(int2(q), gatherMax) * w;
             wSum += w;
         }
@@ -183,7 +205,10 @@ float filteredShadow(float2 p, float3 baseSrgb, float2 maskToSrc, int2 gatherMax
 
 float evalFootContactShadow(float2 p, float luma, float strength)
 {
+    p = shadowSampleCenter(p);
     float footOcc = 0.0;
+    float nearest = 0.0;
+    float2 support = p;
     static const float2 cTaps[5] = {
         float2(0.0, -1.5), float2(-1.5, -2.5), float2(1.5, -2.5),
         float2(0.0, -3.5), float2(0.0, -5.0)
@@ -199,19 +224,24 @@ float evalFootContactShadow(float2 p, float luma, float strength)
             {
                 // Only a receiver at the foot plane should darken. Uniform sprite
                 // coverage would print a second contour around heads and weapons.
-                float distance = -cTaps[i].y - actorHeight(m);
+                float distance = p.y - spriteFootRow(p.y + cTaps[i].y, actorHeight(m));
                 contact = smoothstep(-1.0, 0.25, distance) * (1.0 - smoothstep(0.5, 4.5, distance));
             }
-            footOcc += cWeights[i] * contact;
+            float weight = cWeights[i] * contact;
+            if (weight > nearest)
+            {
+                support = spriteSupport(p + cTaps[i], actorHeight(m));
+                nearest = weight;
+            }
+            footOcc += weight;
         }
     }
-    float depthWeight = 1.0;
-    if (depthWetParams.y > 0.5)
-    {
-        float dG = sampleViewDepth(p);
-        float dA = sampleViewDepth(p + float2(0.0, -2.0));
-        if (dG > 0.0 && dA > 0.0)
-            depthWeight = 1.0 - smoothstep(0.02, 0.14, abs(dG - dA) / dG);
-    }
+    if (footOcc <= 0.0)
+        return 0.0;
+    float depthWeight = lightViewFade(support, 3.0);
+    if (depthWetParams.y > 0.5 && viewParams.w > 0.5)
+        depthWeight = floorVisibility(p, sampleViewDepth(p), support, viewParams.z);
+    if (localCtrl.z > 0.5)
+        strength *= 0.58;
     return clamp(footOcc * 0.38 * strength * depthWeight * smoothstep(0.03, 0.14, luma), 0.0, 0.38);
 }

@@ -56,23 +56,54 @@ float3 SamplePixelArtAA(PostBounds b)
 
 float3 SamplePixelArtSmooth(PostBounds b)
 {
-    float2 stepPx = max(srcRect.zw / max(texSize.zw, float2(1.0, 1.0)), float2(0.5, 0.5));
     float3 c = SamplePixelArtAA(b);
-    float3 n = SampleClamped(b, float2(0.0, -stepPx.y));
-    float3 s = SampleClamped(b, float2(0.0, stepPx.y));
-    float3 w = SampleClamped(b, float2(-stepPx.x, 0.0));
-    float3 e = SampleClamped(b, float2(stepPx.x, 0.0));
-    float wn = dot(abs(w - n), float3(0.3333, 0.3333, 0.3333));
-    float en = dot(abs(e - n), float3(0.3333, 0.3333, 0.3333));
-    float ws = dot(abs(w - s), float3(0.3333, 0.3333, 0.3333));
-    float es = dot(abs(e - s), float3(0.3333, 0.3333, 0.3333));
-    float minD = min(min(wn, en), min(ws, es));
+    float2 scale = texSize.zw / max(srcRect.zw, 1.0);
+    float magnification = min(scale.x, scale.y);
+    bool details = params.w > 0.5;
+    float2 sub = frac(b.pos);
+    float2 edge = min(sub, 1.0 - sub);
+    float distance = edge.x + edge.y;
+    if (details && (magnification <= 1.0 || distance >= 0.7))
+        return c;
+
+    float2 center = details ? floor(b.pos) + 0.5 : b.pos;
+    float2 stepPx = details ? float2(1.0, 1.0) : max(srcRect.zw / max(texSize.zw, 1.0), 0.5);
+    float3 n = SampleClampedPos(b, center - float2(0.0, stepPx.y));
+    float3 s = SampleClampedPos(b, center + float2(0.0, stepPx.y));
+    float3 w = SampleClampedPos(b, center - float2(stepPx.x, 0.0));
+    float3 e = SampleClampedPos(b, center + float2(stepPx.x, 0.0));
+    const float3 channelWeight = float3(0.3333, 0.3333, 0.3333);
+    float3 pair;
+    float minD;
+    float strength = 0.42;
+    if (details)
+    {
+        // Only the facing corner may contribute. Require continuation on
+        // both opposite axes to protect isolated dots and one-pixel ink.
+        float3 x = sub.x < 0.5 ? w : e;
+        float3 y = sub.y < 0.5 ? n : s;
+        float3 backX = sub.x < 0.5 ? e : w;
+        float3 backY = sub.y < 0.5 ? s : n;
+        float support = max(dot(abs(backX - c), channelWeight), dot(abs(backY - c), channelWeight));
+        strength *= (1.0 - smoothstep(0.05, 0.14, support)) * (1.0 - smoothstep(0.3, 0.7, distance)) *
+                    smoothstep(1.0, 2.0, magnification);
+        pair = x + y;
+        minD = dot(abs(x - y), channelWeight);
+    }
+    else
+    {
+        float wn = dot(abs(w - n), channelWeight);
+        float en = dot(abs(e - n), channelWeight);
+        float ws = dot(abs(w - s), channelWeight);
+        float es = dot(abs(e - s), channelWeight);
+        minD = min(min(wn, en), min(ws, es));
+        pair = wn == minD ? (w + n) : (en == minD ? (e + n) : (ws == minD ? (w + s) : (e + s)));
+    }
     if (minD >= 0.14)
         return c;
-    float3 pair = wn == minD ? (w + n) : (en == minD ? (e + n) : (ws == minD ? (w + s) : (e + s)));
     pair *= 0.5;
-    float edgeC = dot(abs(c - pair), float3(0.3333, 0.3333, 0.3333));
-    float blend = smoothstep(0.06, 0.22, edgeC) * (1.0 - smoothstep(0.05, 0.14, minD)) * 0.42;
+    float edgeC = dot(abs(c - pair), channelWeight);
+    float blend = smoothstep(0.06, 0.22, edgeC) * (1.0 - smoothstep(0.05, 0.14, minD)) * strength;
     return lerp(c, pair, blend);
 }
 

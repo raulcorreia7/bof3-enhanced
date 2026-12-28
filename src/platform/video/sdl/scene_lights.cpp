@@ -72,9 +72,12 @@ std::array<float, kVec4Count> PackMatProfile(const RenderMaterialProfile& m) noe
                     : std::array<float, kVec4Count>{kDefaultRoughness, 0.0F, 0.0F, 0.0F};
 }
 
+constexpr int kDrizzle = 9;
+constexpr int kBlizzard = 10;
+
 constexpr float WeatherWetnessForRegion(int weather, SceneEnvironment region) noexcept
 {
-    if (!IsOutside(region) && region != SceneWater)
+    if (!psx::ReceivesSunlight(region))
     {
         return 0.0F;
     }
@@ -89,7 +92,11 @@ constexpr float WeatherWetnessForRegion(int weather, SceneEnvironment region) no
     {
         return 0.55F;
     }
-    return weather == kSnowMode ? 0.22F : 0.0F;
+    if (weather == kDrizzle || weather == kShowersMode)
+    {
+        return weather == kDrizzle ? 0.26F : 0.44F;
+    }
+    return weather == kSnowMode || weather == kBlizzard ? 0.22F : 0.0F;
 }
 
 std::uint32_t LerpRgb24(std::uint32_t a, std::uint32_t b, float t) noexcept
@@ -152,10 +159,30 @@ std::uint32_t FogColorForSolarPhase(float sun_phase, int clock_mode) noexcept
     return LerpRgb24(kNightFog, kDawnFog, (p - 0.75F) / 0.25F);
 }
 
-std::array<float, kVec4Count> BuildDirectionalKeyVec(float sun_phase, float cam_yaw,
+AtmosphereLightingProfile SceneLightingProfile(const GPUContext& gpu, const FieldEnvironment& field,
+                                               const RenderAtmosphereOverride& atmo,
+                                               float sun_phase) noexcept
+{
+    const auto& base = gpu.present.field_effects;
+    const int weather =
+        atmo.builtin_only && base.weather != 0 ? base.weather : atmo.weather.value_or(base.weather);
+    return ResolveAtmosphereLightingProfile(sun_phase, base.day_night_cycle, weather, field.region,
+                                            atmo.sun_azimuth.has_value(),
+                                            WeatherStrength(field, weather));
+}
+
+std::array<float, kVec4Count> BuildDirectionalKeyVec(float sun_phase, const FieldEnvironment& field,
+                                                     bool details,
                                                      const RenderAtmosphereOverride& atmo,
                                                      const AtmosphereLightingProfile& prof) noexcept
 {
+    // A zero direction selects local cast shadows and contact only in enclosed
+    // rooms. An authored key remains an explicit lighting direction.
+    if (details && !psx::ReceivesSunlight(field.region) && !atmo.sun_azimuth.has_value())
+    {
+        return {0.0F, 0.0F, 0.0F, prof.key_angular_radius};
+    }
+    const float cam_yaw = field.cam_yaw;
     float wx = 0.92F;
     float wy = 0.10F;
     if (atmo.sun_azimuth.has_value())
@@ -184,65 +211,67 @@ std::array<float, kVec4Count> BuildDirectionalKeyVec(float sun_phase, float cam_
     return {lx * inv, ly * inv, lz * inv, prof.key_angular_radius};
 }
 
-float ResolveProjectedLightViewZ(const FieldEnvironment& field, LightSpace space, float sx,
-                                 float sy, float existing_view_z) noexcept
+float ResolveProjectedLightViewZ(const FieldEnvironment& field, const RenderDynamicLight& light,
+                                 float sx, float sy) noexcept
 {
-    if (existing_view_z > 0.0F && std::isfinite(existing_view_z))
+    if (light.view_z > 0.0F && std::isfinite(light.view_z))
     {
-        return existing_view_z;
+        return light.view_z;
     }
-    if (space == LightSpace::Actor)
+    const bool battle = IsBattleRegion(field.region);
+    const bool active = battle && (field.battle_visual_flags & SceneBattleVisActiveActor) != 0U;
+    if (light.space == LightSpace::Actor)
     {
-        if (IsBattleRegion(field.region) && field.active_actor_view_z > 0.0F)
-        {
-            return field.active_actor_view_z;
-        }
-        if (field.foot_view_z > 0.0F)
-        {
-            return field.foot_view_z;
-        }
+        return active ? field.active_actor_view_z : field.foot_view_z;
+    }
+    // Screen motes and 2D map lights have no known Z. Borrowing the player's
+    // depth makes their shadows swim with the party, even on the opposite wall.
+    if (!light.spell_derived)
+    {
         return 0.0F;
     }
-    if (IsBattleRegion(field.region))
+    // Impulses carry the projected impact point. Accept a nearby recipient
+    // only, keeping remote or unanchored effects in the diffuse pass.
+    constexpr float kBodyReach = 40.0F;
+    float best_z = 0.0F;
+    float best_d2 = kBodyReach * kBodyReach;
+    const auto consider = [&](int x, int y, float z)
     {
-        float best_z = 0.0F;
-        float best_d2 = 1e12F;
+        if (z > 0.0F && std::isfinite(z) && ValidSceneScreenPos(x, y))
+        {
+            const float dx = static_cast<float>(x) - sx;
+            const float dy = static_cast<float>(y) - sy;
+            const float d2 = dx * dx + dy * dy;
+            if (d2 < best_d2)
+            {
+                best_d2 = d2;
+                best_z = z;
+            }
+        }
+    };
+    if (battle)
+    {
+        if ((field.battle_visual_flags & SceneBattleVisTargetActor) != 0U)
+        {
+            consider(field.target_actor_x, field.target_actor_y, field.target_actor_view_z);
+        }
+        if (active)
+        {
+            consider(field.active_actor_x, field.active_actor_y, field.active_actor_view_z);
+        }
         const auto count =
             std::min<std::size_t>(field.combatant_count, SCENE_MAX_BATTLE_COMBATANTS);
         for (std::size_t i = 0U; i < count; ++i)
         {
-            const BattleCombatantVisual& c = field.combatants[i];
-            if (c.view_z <= 0.0F || !std::isfinite(c.view_z))
-            {
-                continue;
-            }
-            const float dx = static_cast<float>(c.screen_x) - sx;
-            const float dy = static_cast<float>(c.screen_y) - sy;
-            const float d2 = (dx * dx) + (dy * dy);
-            if (d2 < best_d2)
-            {
-                best_d2 = d2;
-                best_z = c.view_z;
-            }
-        }
-        if (best_z > 0.0F)
-        {
-            return best_z;
-        }
-        if (field.target_actor_view_z > 0.0F)
-        {
-            return field.target_actor_view_z;
-        }
-        if (field.active_actor_view_z > 0.0F)
-        {
-            return field.active_actor_view_z;
+            const auto& c = field.combatants[i];
+            consider(c.screen_x, c.screen_y, c.view_z);
         }
     }
-    if (field.foot_view_z > 0.0F)
+    else
     {
-        return field.foot_view_z;
+        consider(field.foot_x, field.foot_y, field.foot_view_z);
     }
-    return 0.0F;
+    return best_z;
 }
 
 bool ProjectViewLight(const LightViewQuery& query, RenderDynamicLight& light) noexcept
@@ -279,7 +308,7 @@ bool ProjectViewLight(const LightViewQuery& query, RenderDynamicLight& light) no
     {
         return false;
     }
-    light.view_z = ResolveProjectedLightViewZ(query.field, light.space, sx, sy, light.view_z);
+    light.view_z = ResolveProjectedLightViewZ(query.field, light, sx, sy);
     light.x = pos.x;
     light.y = pos.y;
     if (!ActiveGPU().res.headless_mode)
@@ -309,6 +338,9 @@ struct LightSelectionTracker
     std::array<std::uint32_t, kMaxLocal3DLights> prev_ids{};
     std::array<float, kMaxLocal3DLights> prev_weights{};
     std::size_t prev_count = 0U;
+    std::uint32_t prev_frame = 0U;
+    std::uint16_t area = 0U;
+    SceneEnvironment region = SceneDefault;
 
     [[nodiscard]] bool WasSelected(std::uint32_t id) const noexcept
     {
@@ -326,7 +358,8 @@ struct LightSelectionTracker
         return false;
     }
 
-    [[nodiscard]] float AdvanceWeight(std::uint32_t id, bool headless_mode) const noexcept
+    [[nodiscard]] float AdvanceWeight(std::uint32_t id, bool headless_mode,
+                                      std::uint32_t frame) const noexcept
     {
         if (headless_mode || id == 0U)
         {
@@ -336,7 +369,9 @@ struct LightSelectionTracker
         {
             if (prev_ids[i] == id)
             {
-                return std::min(1.0F, prev_weights[i] + kRampPerFrame);
+                // Midpoint presents and paused redraws must not advance a light.
+                const float advance = static_cast<float>(frame - prev_frame);
+                return std::min(1.0F, prev_weights[i] + kRampPerFrame * advance);
             }
         }
         return kRampPerFrame;
@@ -349,13 +384,83 @@ LightSelectionTracker& LocalLightTracker() noexcept
     return s_tracker;
 }
 
-float EstimateLightViewZ(const RenderDynamicLight& light) noexcept
+// At most three local shadow rays fit the AO/composite contract. Score each
+// candidate once, with hysteresis for stable selection and ID order for the MRT.
+struct LocalSelection
 {
-    if (light.radius <= 0.0F || light.view_z <= 0.0F || !std::isfinite(light.view_z))
+    std::array<std::size_t, kMaxLocal3DLights> indices{};
+    std::array<float, kMaxLocal3DLights> scores{};
+    std::size_t count = 0U;
+
+    void Consider(const RenderDynamicLight& light, std::size_t index,
+                  const LightSelectionTracker& tracker) noexcept
     {
-        return 0.0F;
+        if (!(light.view_z > 0.0F) || !std::isfinite(light.view_z) || light.radius <= 0.0F)
+        {
+            return;
+        }
+        const float stick = tracker.WasSelected(light.id) ? 1.18F : 1.0F;
+        const float score = light.intensity * std::max(12.0F, light.radius) * stick;
+        if (count == indices.size() && score <= scores.back())
+        {
+            return;
+        }
+        auto slot = std::min(count, indices.size() - 1U);
+        while (slot > 0U && score > scores[slot - 1U])
+        {
+            scores[slot] = scores[slot - 1U];
+            indices[slot] = indices[slot - 1U];
+            --slot;
+        }
+        scores[slot] = score;
+        indices[slot] = index;
+        count = std::min(count + 1U, indices.size());
     }
-    return light.view_z;
+};
+
+// Ground spread follows the measured mount in camera space. Screen distance
+// alone shortens the shaft as the camera tilts toward the floor.
+std::array<float, kVec4Count> ProjectLampFoot(const DisplayPageState& page,
+                                              const ProjectedFixture& lamp, const LightView& view,
+                                              int margin, RenderDynamicLight& light)
+{
+    auto foot = lamp.foot;
+    if (lamp.post_owner != 0U)
+    {
+        const auto posts = std::span{page.posts}.first(page.post_count);
+        const auto post =
+            std::ranges::find(posts, lamp.post_owner, &DisplayPageState::LampPost::id);
+        if (post != posts.end())
+        {
+            foot = post->foot;
+        }
+    }
+    if (!(foot.depth > 0.0F) || !(light.view_z > 0.0F))
+    {
+        return {};
+    }
+    const auto xy = ProjectScreenToLightView(foot.x, foot.y, margin, view.ubo);
+    const auto& camera = view.lights.view;
+    const float relative = foot.depth / light.view_z;
+    const float dx = light.x - camera[0] - (xy.x - camera[0]) * relative;
+    const float dy = light.y - camera[1] - (xy.y - camera[1]) * relative;
+    const float dz = camera[2] * (1.0F - relative);
+    const float height = std::sqrt(dx * dx + dy * dy + dz * dz);
+    if (!(height >= 4.0F && height <= view.ubo.dst_h))
+    {
+        return {};
+    }
+    constexpr std::uint32_t kGlassAmber = 0xFF801CU; // wickLight glass tint in bof3_light_sources.
+    // A broad fire can sit low in its hearth. Both the height and the spread of
+    // the source constrain the pool of light on the supporting plane.
+    const float spread = std::max(height * 0.72F, light.radius * 0.4F);
+    const float radius = std::clamp(spread * view.reach, 4.0F, 80.0F);
+    light.radius = std::max(light.radius, std::sqrt(height * height + radius * radius));
+    if (light.color_rgb == kWarmFixture)
+    {
+        light.color_rgb = kGlassAmber;
+    }
+    return {xy.x, xy.y, foot.depth, radius};
 }
 
 struct BattleSplit
@@ -585,16 +690,18 @@ void FillEyeCandyUboFields(LightCompositeModUbo& ubo, const GPUContext& gpu,
 AtmosphereLightingProfile ResolveAtmosphereLightingProfile(float sun_phase, int clock_mode,
                                                            int weather_mode,
                                                            SceneEnvironment region,
-                                                           bool has_sun_azimuth) noexcept
+                                                           bool has_sun_azimuth,
+                                                           float weather_strength) noexcept
 {
-    const bool outdoor = IsOutside(region) || region == SceneWater;
-    const bool indoor = !IsOutside(region) && !IsBattleRegion(region);
+    const bool outdoor = psx::ReceivesSunlight(region);
+    const bool indoor = !outdoor && !IsBattleRegion(region);
+    const float rain = std::clamp(weather_strength, 0.0F, 1.0F);
     AtmosphereLightingProfile prof{
         .key_elevation = IsBattleRegion(region) ? 0.86F : (indoor ? 0.92F : 0.78F),
         .key_angular_radius = indoor ? 0.11F : 0.075F,
         .shadow_strength_mult = 1.0F,
         .shadow_softness_mult = 1.0F,
-        .wetness = WeatherWetnessForRegion(weather_mode, region),
+        .wetness = WeatherWetnessForRegion(weather_mode, region) * rain,
     };
     if (!outdoor || (clock_mode <= 0 && weather_mode <= 0 && !has_sun_azimuth))
     {
@@ -610,8 +717,8 @@ AtmosphereLightingProfile ResolveAtmosphereLightingProfile(float sun_phase, int 
         }
         else
         {
-            prof.key_elevation = 0.44F + (0.32F * (-alt));
-            prof.key_angular_radius = 0.105F;
+            prof.key_elevation = 0.36F + (0.40F * (-alt));
+            prof.key_angular_radius = 0.100F + (0.005F * (-alt));
         }
     }
     if (clock_mode == 9)
@@ -624,7 +731,7 @@ AtmosphereLightingProfile ResolveAtmosphereLightingProfile(float sun_phase, int 
     {
         prof.key_angular_radius = std::max(prof.key_angular_radius, 0.12F);
     }
-    if (weather_mode == 5)
+    if (weather_mode == 5 || weather_mode == kBlizzard)
     {
         prof.key_angular_radius = std::max(prof.key_angular_radius, 0.26F);
         prof.shadow_strength_mult *= 0.65F;
@@ -636,16 +743,33 @@ AtmosphereLightingProfile ResolveAtmosphereLightingProfile(float sun_phase, int 
         prof.shadow_strength_mult *= 0.82F;
         prof.shadow_softness_mult *= 1.18F;
     }
+    else if (weather_mode == kDrizzle || weather_mode == kShowersMode)
+    {
+        const float strength = weather_mode == kDrizzle ? 0.55F : rain;
+        prof.key_angular_radius =
+            std::lerp(prof.key_angular_radius, std::max(prof.key_angular_radius, 0.16F), strength);
+        prof.shadow_strength_mult *= 1.0F - 0.18F * strength;
+        prof.shadow_softness_mult *= 1.0F + 0.18F * strength;
+    }
     return prof;
 }
 
 AtmosphereFogParams ResolveAtmosphereFog(float sun_phase, int clock_mode, int weather_mode,
                                          SceneEnvironment region, int depth_fog_level,
-                                         const RenderAtmosphereOverride& atmo) noexcept
+                                         const RenderAtmosphereOverride& atmo,
+                                         float weather_strength) noexcept
 {
+    const float rain =
+        weather_mode == kShowersMode ? std::clamp(weather_strength, 0.0F, 1.0F) : 1.0F;
     constexpr std::uint32_t kDefaultFogRgb = 0xA8B8CCU;
+    constexpr std::uint32_t kRainFog = 0x788BA0U;
+    constexpr std::uint32_t kSnowFog = 0xC8D4E2U;
+    constexpr std::uint32_t kStormFog = 0x344256U;
+    constexpr std::uint32_t kEmberFog = 0x52342AU;
+    constexpr std::uint32_t kSandFog = 0xB89462U;
+    constexpr std::uint32_t kChrysmFog = 0x527C96U;
     constexpr float kBuiltinDepthFogDensity = 0.14F;
-    const bool outdoor = IsOutside(region) || region == SceneWater;
+    const bool outdoor = psx::ReceivesSunlight(region);
     std::uint32_t fog_rgb = kDefaultFogRgb;
     if (atmo.fog_color.has_value())
     {
@@ -656,23 +780,26 @@ AtmosphereFogParams ResolveAtmosphereFog(float sun_phase, int clock_mode, int we
         fog_rgb = FogColorForSolarPhase(sun_phase, clock_mode);
         switch (weather_mode)
         {
+        case kDrizzle:
+        case kShowersMode:
         case 2:
-            fog_rgb = LerpRgb24(fog_rgb, 0x788BA0U, 0.42F);
+            fog_rgb = LerpRgb24(fog_rgb, kRainFog, weather_mode == 2 ? 0.42F : 0.16F * rain);
             break;
+        case kBlizzard:
         case 3:
-            fog_rgb = LerpRgb24(fog_rgb, 0xC8D4E2U, 0.45F);
+            fog_rgb = LerpRgb24(fog_rgb, kSnowFog, weather_mode == 3 ? 0.45F : 0.62F);
             break;
         case 5:
-            fog_rgb = LerpRgb24(fog_rgb, 0x344256U, 0.58F);
+            fog_rgb = LerpRgb24(fog_rgb, kStormFog, 0.58F);
             break;
         case 6:
-            fog_rgb = LerpRgb24(fog_rgb, 0x52342AU, 0.45F);
+            fog_rgb = LerpRgb24(fog_rgb, kEmberFog, 0.45F);
             break;
         case 7:
-            fog_rgb = LerpRgb24(fog_rgb, 0xB89462U, 0.62F);
+            fog_rgb = LerpRgb24(fog_rgb, kSandFog, 0.62F);
             break;
         case 8:
-            fog_rgb = LerpRgb24(fog_rgb, 0x527C96U, 0.40F);
+            fog_rgb = LerpRgb24(fog_rgb, kChrysmFog, 0.40F);
             break;
         default:
             break;
@@ -688,7 +815,7 @@ AtmosphereFogParams ResolveAtmosphereFog(float sun_phase, int clock_mode, int we
         float mult = 1.0F;
         if (outdoor)
         {
-            if (weather_mode == 7)
+            if (weather_mode == 7 || weather_mode == kBlizzard)
             {
                 mult = 1.40F;
             }
@@ -699,6 +826,10 @@ AtmosphereFogParams ResolveAtmosphereFog(float sun_phase, int clock_mode, int we
             else if (weather_mode == 2 || weather_mode == 3 || clock_mode == 9)
             {
                 mult = 1.18F;
+            }
+            else if (weather_mode == kDrizzle || weather_mode == kShowersMode)
+            {
+                mult = 1.0F + (0.07F * rain);
             }
         }
         fog_density = kBuiltinDepthFogDensity * EffectIntensityScalar(depth_fog_level) * mult;
@@ -859,7 +990,7 @@ void ResetLocalLightTracker() noexcept
 }
 
 bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool include_particles,
-                          bool has_depth)
+                          bool has_depth, float sun_phase)
 {
     auto& mod = view.lights;
     const auto& gpu = ActiveGPU();
@@ -872,91 +1003,128 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
     const bool animate = !present.light_controls.reduced_motion && !present.flash_reduction;
     const LightViewQuery query{field,   view.ubo,         margin, include_particles && animate,
                                animate, &ProjectViewLight};
-    std::array<RenderDynamicLight, kMaxDynamicLights> lights{};
-    const auto count = FillViewLights(lights.data(), lights.size(), &query);
+    std::array<RenderDynamicLight, kMaxDynamicLights + FixtureList::kCapacity> lights{};
+    const auto count = FillViewLights(lights.data(), kMaxDynamicLights, &query);
     if (HasRenderMaterialOverrides())
     {
         const auto mat = ResolveRenderMaterialForClass(MaterialSurfaceClass::Ground);
         mod.header[1] = mat.active ? mat.emissive_gain : 1.0F;
     }
 
-    const bool select_3d = present.light_controls.diorama_details && count > 0U;
     auto& tracker = LocalLightTracker();
-    std::array<std::size_t, kMaxDynamicLights> order{};
-    std::array<float, kMaxDynamicLights> est_view_z{};
-    view.local_3d_count = 0U;
-    if (select_3d)
+    if (tracker.area != field.area_id || tracker.region != field.region ||
+        tracker.prev_frame > field.frame)
     {
-        std::size_t eligible_3d = 0U;
-        std::size_t ineligible_tail = count;
-        for (std::size_t i = 0U; i < count; ++i)
-        {
-            const float z = has_depth ? EstimateLightViewZ(lights[i]) : 0.0F;
-            est_view_z[i] = z;
-            if (z > 0.0F)
-            {
-                order[eligible_3d++] = i;
-            }
-            else
-            {
-                order[--ineligible_tail] = i;
-            }
-        }
-        const std::size_t top_n = std::min<std::size_t>(eligible_3d, kMaxLocal3DLights);
-        if (top_n > 0U)
-        {
-            auto score_of = [&](std::size_t idx)
-            {
-                const auto& l = lights[idx];
-                const float stick = tracker.WasSelected(l.id) ? 1.18F : 1.0F;
-                return l.intensity * std::max(12.0F, l.radius) * stick;
-            };
-            std::partial_sort(order.begin(), order.begin() + static_cast<std::ptrdiff_t>(top_n),
-                              order.begin() + static_cast<std::ptrdiff_t>(eligible_3d),
-                              [&](std::size_t a, std::size_t b)
-                              { return score_of(a) > score_of(b); });
-            // Keep the top prefix in stable ID order to prevent flickering between slots.
-            std::sort(
-                order.begin(), order.begin() + static_cast<std::ptrdiff_t>(top_n),
-                [&](std::size_t a, std::size_t b)
-                { return lights[a].id != lights[b].id ? lights[a].id < lights[b].id : a < b; });
-            std::array<std::uint32_t, kMaxLocal3DLights> next_ids{};
-            std::array<float, kMaxLocal3DLights> next_weights{};
-            const bool headless = gpu.res.headless_mode;
-            for (std::size_t i = 0U; i < top_n; ++i)
-            {
-                const std::size_t idx = order[i];
-                const auto& l = lights[idx];
-                next_ids[i] = l.id;
-                next_weights[i] = tracker.AdvanceWeight(l.id, headless);
-                const float fade_w = next_weights[i];
-                const LinearRgb lin = Rgb24ToLinear(l.color_rgb);
-                view.local_3d[i] = {
-                    .x = l.x,
-                    .y = l.y,
-                    .view_z = est_view_z[idx],
-                    .range_px = l.radius,
-                    .r = lin.r,
-                    .g = lin.g,
-                    .b = lin.b,
-                    .intensity = l.intensity * fade_w,
-                    .emitter_radius_px = std::clamp(l.radius * 0.14F, 2.5F, 12.0F),
-                    .spell_derived = l.spell_derived,
-                };
-            }
-            tracker.prev_ids = next_ids;
-            tracker.prev_weights = next_weights;
-        }
-        tracker.prev_count = top_n;
-        view.local_3d_count = top_n;
-    }
-    else
-    {
-        for (std::size_t i = 0U; i < count; ++i)
-        {
-            order[i] = i;
-        }
         tracker.prev_count = 0U;
+    }
+    LocalSelection selection{};
+    std::array<std::array<float, kVec4Count>, FixtureList::kCapacity> supports{};
+    if (present.light_controls.diorama_details && mod.view[3] > 0.0F)
+    {
+        for (std::size_t i = 0U; i < count; ++i)
+        {
+            selection.Consider(lights[i], i, tracker);
+        }
+        if (include_particles)
+        {
+            const auto page = DisplayPageIndex(static_cast<int>(view.ubo.tex_h));
+            const auto& fixtures = present.pages[page].fixtures;
+            auto next = count;
+            for (const auto& lamp : std::span{fixtures.lights}.first(fixtures.count))
+            {
+                auto& l = lights[next];
+                l = {.id = lamp.id,
+                     .x = lamp.x,
+                     .y = lamp.y,
+                     .view_z = lamp.view_z,
+                     .radius = lamp.radius,
+                     .intensity = lamp.strength,
+                     .color_rgb = lamp.color};
+                if (query.Project(l))
+                {
+                    // A fixture whose wick lies in the guard band has no visible
+                    // mask samples. Reserve the limited shadow slots for lit glass.
+                    constexpr float kEdge = 12.0F;
+                    const float distance =
+                        std::min({l.x, l.y, view.ubo.dst_w - l.x, view.ubo.dst_h - l.y});
+                    const float t = std::clamp(distance / kEdge, 0.0F, 1.0F);
+                    l.intensity *= t * t * (3.0F - 2.0F * t);
+                    if (l.intensity > kFlickerEpsilon)
+                    {
+                        supports[next - count] =
+                            ProjectLampFoot(present.pages[page], lamp, view, margin, l);
+                        selection.Consider(l, next, tracker);
+                        ++next;
+                    }
+                }
+            }
+        }
+    }
+    auto selected = std::span{selection.indices}.first(selection.count);
+    std::ranges::sort(
+        selected, [&](std::size_t a, std::size_t b)
+        { return lights[a].id != lights[b].id ? lights[a].id < lights[b].id : a < b; });
+    // Material lamps already emit into the radiance mask. Only dynamic lights
+    // occupy the LightScene emitter array and its depth-aware prefix.
+    std::array<std::size_t, kMaxDynamicLights> order{};
+    std::size_t dynamic_3d = 0U;
+    LightSelectionTracker next_tracker{.prev_count = selection.count,
+                                       .prev_frame = field.frame,
+                                       .area = field.area_id,
+                                       .region = field.region};
+    view.local_3d_count = selection.count;
+    std::size_t ground_count = 0U;
+    mod.ground = {};
+    // The daylight grade follows the RC pass. Retain the indoor exposure when
+    // the clock is off and ease the reflected pool down under direct sunlight.
+    float adaptation = 1.0F;
+    if (psx::ReceivesSunlight(field.region) && sun_phase >= 0.0F &&
+        std::ranges::any_of(selected, [&](std::size_t i)
+                            { return i >= count && supports[i - count][2] > 0.0F; }))
+    {
+        const float night = std::clamp(0.5F - std::sin(sun_phase * kTwoPi), 0.0F, 1.0F);
+        adaptation = std::lerp(0.20F, 1.60F, night * night * (3.0F - 2.0F * night));
+    }
+    for (std::size_t i = 0U; i < selection.count; ++i)
+    {
+        const auto& l = lights[selected[i]];
+        if (selected[i] < count)
+        {
+            order[dynamic_3d++] = selected[i];
+        }
+        next_tracker.prev_ids[i] = l.id;
+        next_tracker.prev_weights[i] =
+            tracker.AdvanceWeight(l.id, gpu.res.headless_mode, field.frame);
+        const LinearRgb lin = Rgb24ToLinear(l.color_rgb);
+        view.local_3d[i] = {
+            .x = l.x,
+            .y = l.y,
+            .view_z = l.view_z,
+            .range_px = l.radius,
+            .r = lin.r,
+            .g = lin.g,
+            .b = lin.b,
+            .intensity = l.intensity * next_tracker.prev_weights[i],
+            .emitter_radius_px = std::clamp(l.radius * 0.14F, 2.5F, 12.0F),
+            .spell_derived = l.spell_derived,
+        };
+        if (selected[i] >= count && supports[selected[i] - count][2] > 0.0F)
+        {
+            mod.ground[ground_count++] = {
+                .source = {l.x, l.y, l.view_z, view.local_3d[i].intensity * adaptation},
+                .foot = supports[selected[i] - count],
+                .color = {lin.r, lin.g, lin.b, 0.0F},
+            };
+        }
+    }
+    tracker = next_tracker;
+    auto write = dynamic_3d;
+    for (std::size_t i = 0U; i < count; ++i)
+    {
+        if (!std::ranges::contains(selected, i))
+        {
+            order[write++] = i;
+        }
     }
 
     view.dominant = 0U;
@@ -965,8 +1133,7 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
     {
         const auto& light = lights[order[i]];
         const LinearRgb lin = Rgb24ToLinear(light.color_rgb);
-        const float view_z =
-            (select_3d && i < view.local_3d_count) ? view.local_3d[i].view_z : 0.0F;
+        const float view_z = i < dynamic_3d ? light.view_z : 0.0F;
         mod.pos_radius[i] = {light.x, light.y, light.radius, light.intensity};
         mod.color_pad[i] = {lin.r, lin.g, lin.b, view_z};
         if (light.intensity > best_intensity)
@@ -976,7 +1143,7 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
         }
     }
     mod.header[0] = static_cast<float>(count);
-    mod.header[3] = static_cast<float>(view.local_3d_count);
+    mod.header[3] = static_cast<float>(dynamic_3d);
     return count != 0U;
 }
 
@@ -1004,10 +1171,7 @@ LightAoModUbo BuildLightAoModUbo(const GPUContext& gpu, const FieldEnvironment& 
                          !IsBattleRegion(field.region) && !gpu.present.flash_reduction;
     const bool trace_3d_active = controls.diorama_details && eff.soft_shadows != 0 && has_depth;
     const float step_budget = trace_3d_active ? gpu.res.policy.trace_steps : 0.0F;
-    const int eff_clock = gpu.present.field_effects.day_night_cycle;
-    const int eff_weather = atmo.weather.value_or(gpu.present.field_effects.weather);
-    const AtmosphereLightingProfile atmo_prof = ResolveAtmosphereLightingProfile(
-        sun_phase, eff_clock, eff_weather, field.region, atmo.sun_azimuth.has_value());
+    const auto atmo_prof = SceneLightingProfile(gpu, field, atmo, sun_phase);
     LightAoModUbo mod_ubo{
         .mod_params = {atmo.ao_strength.value_or(1.0F) * ao_mul,
                        gpu.present.flash_reduction ? 0.0F : atmo.shaft_strength.value_or(1.0F),
@@ -1020,9 +1184,9 @@ LightAoModUbo BuildLightAoModUbo(const GPUContext& gpu, const FieldEnvironment& 
         .dom_light_params = {dom[2], dom[3], IsBattleRegion(field.region) ? 1.0F : 0.0F,
                              exp_shadow_mode},
         .volume = {field.cam_x, field.cam_y, animate ? EffectIntensityScalar(dust) : 0.0F,
-                   field.region == SceneMap ? 1.0F : 0.0F},
+                   field.region == SceneMap ? 1.0F : (field.region == SceneWater ? -1.0F : 0.0F)},
         .view = BuildViewProjectionVec(gpu, view.ubo, has_depth),
-        .key = BuildDirectionalKeyVec(sun_phase, field.cam_yaw, atmo, atmo_prof),
+        .key = BuildDirectionalKeyVec(sun_phase, field, controls.diorama_details, atmo, atmo_prof),
         .trace = {static_cast<float>(view.local_3d_count), step_budget, 1.0F,
                   std::clamp(32.0F * view.reach, 24.0F, 72.0F)},
     };
@@ -1065,10 +1229,7 @@ LightCompositeModUbo BuildLightCompositeModUbo(const GPUContext& gpu, const Fiel
         gpu.present.feature_caps);
     const float rim_mul = EffectIntensityScalar(eff.rim_lighting);
     const float ao_mul = AmbientOcclusionStrengthScalar(eff.ambient_occlusion);
-    const int eff_clock = gpu.present.field_effects.day_night_cycle;
-    const int eff_weather = atmo.weather.value_or(gpu.present.field_effects.weather);
-    const AtmosphereLightingProfile atmo_prof = ResolveAtmosphereLightingProfile(
-        sun_phase, eff_clock, eff_weather, field.region, atmo.sun_azimuth.has_value());
+    const auto atmo_prof = SceneLightingProfile(gpu, field, atmo, sun_phase);
     const float weather_wet = atmo_prof.wetness;
     const float sheen_wet = kSurfaceSheenDefault * EffectIntensityScalar(eff.surface_sheen);
     const float wetness = eff.surface_sheen != 0 ? std::max(weather_wet, sheen_wet) : weather_wet;
@@ -1145,9 +1306,12 @@ LightCompositeModUbo BuildLightCompositeModUbo(const GPUContext& gpu, const Fiel
     ubo.direct_light_pos = {dom[0], dom[1], dom[2], spell_dim ? 1.0F : 0.0F};
     ubo.direct_light_color = {color[0], color[1], color[2], dom[3]};
     ubo.view = BuildViewProjectionVec(gpu, view.ubo, has_depth);
-    ubo.key = BuildDirectionalKeyVec(sun_phase, field.cam_yaw, atmo, atmo_prof);
+    ubo.key = BuildDirectionalKeyVec(sun_phase, field, lc.diorama_details, atmo, atmo_prof);
+    const int retained = gpu.present.TrimScenery() ? std::clamp(lc.base_light, 75, 100) : 100;
+    constexpr float kUnitPercent = 0.01F;
     ubo.local_ctrl = {static_cast<float>(view.local_3d_count), has_light_vis ? 1.0F : 0.0F,
-                      field.region == SceneMap ? 1.0F : 0.0F, 0.0F};
+                      field.region == SceneMap ? 1.0F : 0.0F,
+                      static_cast<float>(100 - retained) * kUnitPercent};
     for (std::size_t i = 0U; i < view.local_3d_count; ++i)
     {
         const auto& l = view.local_3d[i];

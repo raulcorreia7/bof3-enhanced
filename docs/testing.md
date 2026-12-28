@@ -74,6 +74,34 @@ captures the state, and records a reference run. A new process must jump to the 
 match each subsequent digest through the chosen input window. Keep snapshots, memory cards, and
 recordings local, and recreate them after changing builds.
 
+Run `make review` for the 200 area IDs, 55 scripted fights and 12 Dev Room visits. The Debug build
+creates a separate test for each case. Pick cases by ID or glob to start small. Omit `CASES` to
+cover them all.
+
+```sh
+python3 tools/checkpoints.py list --stages
+make review PRESET=linux-x64 DISC="$BOF3_DISC" CASES='area-079 fight-1[89] fight-20 room-12'
+make review PRESET=linux-x64 DISC="$BOF3_DISC" CASES='room-12' VERIFY=1
+```
+
+Open the printed `index.html` path to search by place, opponent or party. Each slider compares a
+reference frame with the same moment after loading. A match in game state still needs a visual
+check. The page and all recordings stay in `~/.local/share/bof3-enhanced/reviews`. Use `REVIEW_DIR`
+to choose a different private directory outside the checkout. Set `REVIEW_JOBS` to change the number
+of parallel replays. The default is two.
+
+The first run records and checks each case. Repeating the command reuses checked files for matching
+builds, media and inputs. `VERIFY=1` runs the selected replays again without changing them. For
+custom tooling, `python3 tools/checkpoints.py stages --help` describes single folders, the review
+library and per-process time limits.
+
+Each case starts from a temporary camp save and uses a chapter preset with the required party, story
+flags and abilities. Open slots use a representative lineup. Optional finds and player choices vary
+in a real playthrough. The test checks the live roster, saves the scene and compares the next 80
+game ticks with a separate run. A saved visit to area 190 tests the return to a normal field over
+300 ticks because the Dev Room requires a menu entry. The room pages show the original visit and
+both guarded returns. Cinematic stages can restrict movement.
+
 ## Observing runs and tracing
 
 Capture a JSON report, PNGs, and logs in one output folder. For playable sequences, use a
@@ -172,8 +200,17 @@ expires the key.
 
 - **Scenes** compares two runs at the same game time. Pick a study, adjust either side and choose
   **Render both**. Drag the divider or use **Difference** for a fourfold view of changed RGB values.
-  Shift-click to center a detail and zoom. **12 frames** samples every other VBlank through the
-  chosen frame at up to 1080p. A late battle can take a few minutes to simulate.
+  Shift-click to center a detail and zoom. With the Debug build, search **Fields**, **Battles** and
+  **Dev Room** by name or number to see [staged visits](#replay-a-local-checkpoint). Late battles
+  can take a few minutes to simulate. These lists contain spoilers.
+- **Motion** samples every other game tick through the chosen frame. A clip holds 12 frames at 1080p
+  or up to 48 at smaller sizes. On short lift rides the frame controls and clip length stay within
+  the visit. **Save video** records the visible crop at the selected speed. Wipe sweeps across a
+  still pair. Keep the tab visible until the MP4 or WebM download starts.
+- On a local server, **Export effects audio** includes game effects from B, or A in A only, when the
+  browser supports recording. Music is muted. The preview never uses a microphone, records desktop
+  sound or plays audio while exporting. Shared servers, Vanilla launches, older builds and isolated
+  effect samples export silent video. Keep your captures private.
 - **Settings** reads defaults, choices, ranges and presets from the current engine. Copy A to B to
   isolate a change. **Differences only** shows the resulting values before mods and hardware limits.
   Local comparison fields, including file paths and account details, stay in the browser. **Vanilla

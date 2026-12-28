@@ -4,22 +4,22 @@
 #include "console/bus/arena.h"
 #include "console/cdrom/cd.h"
 #include "console/cdrom/disc.h"
-#include "console/gpu/precision.h"
 #include "console/gpu/scene.h"
 #include "console/gpu/video.h"
 #include "console/kernel/kernel.h"
 #include "console/kernel/vsync.h"
-#include "console/psyq/precision.h"
 #include "game/descriptor.h"
 #include "game/disc_catalog.h"
 #include "game/emi.h"
 #include "game/field/field_assets.h"
+#include "game/field/field_owners.h"
 #include "game/field/world_state.h"
 #include "game/hooks.h"
 #include "game/mod_hook_table.h"
 #include "game/mods/data_tables.h"
 #include "game/mods/mod_dispatch.h"
 #include "game/native_runtime.h"
+#include "game/runtime_lifecycle.h"
 #include "game/text/text_service.h"
 
 #include "base/log/log.h"
@@ -47,18 +47,6 @@ extern "C"
     const void* WorldEnd(const void* root, FieldEnvironment* environment);
     bool QueryOrderingTableBuckets(const void* root, psx::OrderingTableBuckets* out);
     void MenuClip(const void* root, const void** begin, const void** end);
-    void RecordSurface(const void*, const PreciseVertex*);
-    const PreciseVertex* LookupSurface(const void*);
-    bool RaisedSurface(std::uint64_t name);
-    std::uint8_t BattleCombatantRole(std::uint64_t name);
-    std::size_t CaptureOwners(std::uint8_t* out);
-    void RestoreOwners(const std::uint8_t* data, std::size_t bytes);
-    std::uint64_t SpriteStepPacketKey(const void* packet, bool* mirror);
-    std::uint16_t ItemIconPacketKey(const void* packet);
-    std::uint64_t FieldOwnerLookup(const void* packet, const std::int16_t** anchor);
-    void SpriteSubpixelOffset(const void* packet, float* out_x, float* out_y);
-    void SpriteWorldPosition(const void* packet, float* out_x, float* out_y, float* out_z,
-                             bool* out_valid);
     std::uint16_t ObservedArea(void);
     int NativeIsLoadingTransition(void);
     int NativeReadScenePhase(void);
@@ -162,18 +150,9 @@ bool OnBoot(psx::IDiscSource& disc, runtime::OverlayRegistry& overlays)
     psx::SetOrderingTableClip(&MenuClip);
     psx::SetOrderingTableWorldEnd(&WorldEnd);
     psx::SetOrderingTableBuckets(&QueryOrderingTableBuckets);
-    psx::SetProjectionHooks({&RecordSurface, &LookupSurface});
-    const psx::SceneOwnerHooks owners{
-        .raised = &RaisedSurface,
-        .battle_role = &BattleCombatantRole,
-        .capture = &CaptureOwners,
-        .restore = &RestoreOwners,
-        .item_key = &ItemIconPacketKey,
-        .sprite_key = &SpriteStepPacketKey,
-        .sprite_subpixel = &SpriteSubpixelOffset,
-        .sprite_world_pos = &SpriteWorldPosition,
-    };
-    psx::SetPrimitiveOwner(&FieldOwnerLookup, owners);
+    RegisterFieldOwners();
+    ActiveLifecycleRegistry().Register("field_terrain",
+                                       {.on_state_restored = &RestoreFieldTerrain});
     overlays.SetSlotHooks(NativeSlotHooks());
     return bof3::InstallEmiLoader(overlays, disc, BuildEmiBindings()) && InstallFieldAssets(disc);
 }

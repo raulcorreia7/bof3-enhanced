@@ -57,6 +57,15 @@ def texture_packs(root: Path) -> None:
     write_zip(root / "blocked.pk4", {"media/render": "hidden"})
     raw_stem = "tex-1x1-00000000deadbeef"
     write_zip(
+        root / "normal.pk4", {f"media/normals/{raw_stem}.png": png(1, bytes([95, 128, 255, 255]))}
+    )
+    write_zip(
+        root / "metal.pk4", {f"media/orm/{raw_stem}.png": png(4, bytes([17, 74, 128, 255]) * 16)}
+    )
+    write_zip(
+        root / "alias.pk4", {f"media/render/{raw_stem}_e.png": png(4, bytes([122, 0, 0, 255]) * 16)}
+    )
+    write_zip(
         root / "companion.pk4",
         {
             f"media/normals/{raw_stem}.png": png(1, bytes([128, 128, 255, 255])),

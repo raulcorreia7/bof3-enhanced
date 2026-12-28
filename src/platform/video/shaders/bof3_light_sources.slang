@@ -96,8 +96,124 @@ float3 wickLight(float3 color, float warm, float3 amber, float flicker)
     return tint * (max(warm, white) * flicker);
 }
 
-public void applyFieldSources(PsxVertOut v, uint pageKey, float tag, inout bool additive,
-                              inout float3 color)
+// FieldEnvironment.light_atlas selects the mounted surface family. Exact page,
+// palette and cell checks keep shared artwork and mixed replacement packs safe.
+static const int kCampAtlas = 1;
+static const int kManorAtlas = 2;
+static const int kHearthAtlas = 3;
+static const int kMagmaAtlas = 4;
+static const int kStationAtlas = 5;
+static const int kDreamAtlas = 6;
+static const int kWhelpAtlas = 7;
+static const int kVolcanoAtlas = 8;
+static const int kMarketAtlas = 9;
+static const int kLockAtlas = 10;
+static const int kBridgeAtlas = 11;
+static const int kTidalAtlas = 12;
+
+float3 paintedEmitter(PsxVertOut v, uint page, float3 pigment)
+{
+    int atlas = fragUbo.texScaleRect.x;
+    int4 b = v.uvBounds;
+    bool battle = fragUbo.texScaleRect.y != 0;
+    float threshold = battle ? 0.72 : 0.62;
+    bool arena = atlas == kMagmaAtlas && page == 0x99u && v.clut == 0x7a00u &&
+                 (b.x == 0 || b.x == 16) && (b.y == 80 || b.y == 96);
+    bool volcano = atlas == kVolcanoAtlas && page == 0x95u && v.clut == 0x7900u &&
+                   (b.x == 96 || b.x == 112) && (b.y == 160 || b.y == 176);
+    if ((arena || volcano) && all(b.zw - b.xy == 15))
+    {
+        // The molten bed is one diffuse source, including the ground below
+        // the platforms. Casting a separate shadow from each cell would flicker.
+        float heat = smoothstep(0.65, 0.96, pigment.r) * smoothstep(0.09, 0.52, pigment.g) *
+                     smoothstep(0.34, 0.68, pigment.r - pigment.b);
+        if (heat > 0.01)
+            return float3(1.0, 0.38, 0.08) * (threshold + (volcano ? 0.09 : 0.14) * heat);
+    }
+    if (atlas == kStationAtlas)
+    {
+        bool rail = page == 0x97u && v.clut == 0x79c0u && all(b == int4(0, 112, 15, 127));
+        bool column = page == 0x99u && v.clut == 0x7a80u && b.x == 64 &&
+                      (b.y == 16 || b.y == 32) && all(b.zw - b.xy == 15);
+        bool panel = page == 0x95u && v.clut == 0x7900u && b.y == 0 && b.w == 47 &&
+                     (b.x == 192 || b.x == 224);
+        bool reader = page == 0x1bu && v.clut == 0x78c4u && all(b == int4(240, 0, 255, 15));
+        if (panel || reader)
+        {
+            float led = smoothstep(0.60, 0.92, pigment.r) * smoothstep(0.25, 0.62, pigment.r - pigment.b);
+            if (led > 0.01)
+                return float3(1.0, 0.22, 0.08) * (threshold + 0.11 * led);
+        }
+        if (rail || column || panel)
+        {
+            float cyan = min(pigment.g, pigment.b);
+            float energy = smoothstep(0.5, 0.92, cyan) * smoothstep(0.14, 0.46, cyan - pigment.r);
+            if (energy > 0.01)
+                return float3(0.20, 0.91, 1.0) * (threshold + 0.14 * energy);
+        }
+    }
+    if (atlas == kLockAtlas && page == 0x95u && v.clut == 0x7980u && b.z - b.x == 15)
+    {
+        bool panel = b.y == 0 && b.w == 47 && (b.x == 32 || b.x == 48 || b.x == 96 || b.x == 112);
+        bool lip = b.y == 96 && b.w == 111 && (b.x == 96 || b.x == 112);
+        if (panel || lip)
+        {
+            // Door state lives in the selected tile. Never recolour a locked door green.
+            float led = smoothstep(0.39, 0.79, max(pigment.r, pigment.g)) *
+                        smoothstep(0.05, 0.17, abs(pigment.r - pigment.g));
+            if (led > 0.01)
+            {
+                float3 tint = pigment.r > pigment.g ? float3(1.0, 0.30, 0.12) : float3(0.34, 1.0, 0.51);
+                return tint * (threshold + 0.12 * led);
+            }
+        }
+    }
+    if (atlas == kBridgeAtlas && page == 0x99u && v.clut == 0x7980u &&
+        all(b == int4(128, 112, 143, 127)))
+    {
+        float lamp = smoothstep(0.69, 0.93, pigment.r) * smoothstep(0.20, 0.40, pigment.r - pigment.b);
+        if (lamp > 0.01)
+            return float3(1.0, 0.69, 0.30) * (threshold + 0.085 * lamp);
+    }
+    if (atlas == kDreamAtlas && page == 0x99u && v.clut == 0x7940u &&
+        all(b.zw - b.xy == 15) && b.z <= 79 && b.y >= 144)
+    {
+        // Only the luminous centre of the first dream's sky disc.
+        float core = smoothstep(0.70, 0.96, pigment.b) * smoothstep(0.42, 0.83, pigment.g);
+        if (core > 0.01)
+            return float3(0.67, 0.58, 1.0) * (threshold + 0.075 * core);
+    }
+    if (atlas == kDreamAtlas && page == 0x97u && v.clut == 0x7940u &&
+        all(b.zw - b.xy == 15) && b.x >= 192 && b.z <= 255 && b.x % 16 == 0 &&
+        (b.y == 96 || b.y == 112 || ((b.x == 208 || b.x == 224) && (b.y == 144 || b.y == 160))))
+    {
+        float rune = smoothstep(0.62, 0.98, pigment.b) * smoothstep(0.12, 0.36, pigment.b - pigment.r);
+        if (rune > 0.01)
+            return float3(0.43, 0.75, 1.0) * (threshold + 0.11 * rune);
+    }
+    return 0.0;
+}
+
+// Anchored props retain their original height coverage. Only the animated
+// core cells emit. The casing and other actors using that palette stay receivers.
+float3 geneEmitter(PsxVertOut v, uint page, float3 pigment)
+{
+    int atlas = fragUbo.texScaleRect.x;
+    int4 b = v.uvBounds;
+    bool gene = (atlas == kVolcanoAtlas && v.clut == 0x7c80u) ||
+                (atlas == kTidalAtlas && v.clut == 0x7c84u);
+    if (gene && page == 0x89u && b.y == 240 && b.w == 247 && b.x >= 80 &&
+        b.z <= 207 && b.x % 16 == 0 && b.z - b.x == 15)
+    {
+        float pulse = smoothstep(0.34, 0.80, min(pigment.g, pigment.b));
+        if (pulse > 0.01)
+            return float3(0.76, 0.55, 1.0) * (0.62 + 0.15 * pulse);
+    }
+    return 0.0;
+}
+
+public void applyFieldSources(PsxVertOut v, uint pageKey, float tag, bool transient, int2 resolved,
+                              inout bool additive, inout float3 color)
 {
     bool details = (fragUbo.fragCtrl.z & 16u) != 0u;
     float3 pigment = color;
@@ -109,8 +225,17 @@ public void applyFieldSources(PsxVertOut v, uint pageKey, float tag, inout bool 
         float chroma = peak - min(color.r, min(color.g, color.b));
         color *= smoothstep(0.06, 0.18, chroma);
     }
+    if (details && v.textureMode == 0u && tag > 253.5 && tag < 254.5 &&
+        pageKey == 0x95u && all(round(255.0 * color) == float3(208.0, 184.0, 152.0)))
+    {
+        // The warm backplane sits behind a separate cutout. The window
+        // frame overwrites the mask and only exposed panes reach the room.
+        additive = true;
+        color = float3(0.77, 0.65, 0.46);
+        return;
+    }
     // The camp lantern uses an averaged sprite, with the flame on a dedicated atlas cell.
-    if (fragUbo.texScaleRect.x != 0 && pageKey == 0x9bu && v.clut == 0x7a40u &&
+    if (fragUbo.texScaleRect.x == kCampAtlas && pageKey == 0x9bu && v.clut == 0x7a40u &&
         all(v.uvBounds == int4(128, 216, 143, 255)))
     {
         additive = true;
@@ -130,6 +255,28 @@ public void applyFieldSources(PsxVertOut v, uint pageKey, float tag, inout bool 
         float flicker = 0.91 + 0.044 * sin(time * 0.211) + 0.028 * sin(time * 0.487 + 0.9) +
                         0.016 * sin(time * 0.823 + 2.1);
         float3 amber = float3(1.0, 0.50, 0.11);
+        if (details && fragUbo.texScaleRect.x == kManorAtlas && v.clut == 0x7a40u)
+        {
+            // The tiny flame is painted directly on the wallpaper.
+            float2 d = (float2(resolved) - float2(71.5, 109.0)) / float2(1.8, 3.2);
+            float core = 1.0 - smoothstep(0.38, 1.28, dot(d, d));
+            color = float3(1.0, 0.63, 0.21) * (core * flicker * smoothstep(0.45, 0.88, color.r));
+            return;
+        }
+        if (details && fragUbo.texScaleRect.x == kMarketAtlas && v.clut == 0x79c0u)
+        {
+            float2 centre = v.uvBounds.y == 168 ? float2(95.5, 174.5) : float2(175.5, 159.5);
+            float2 d = (float2(resolved) - centre) / float2(1.9, 3.2);
+            float flame = 1.0 - smoothstep(0.35, 1.32, dot(d, d));
+            color = float3(1.0, 0.65, 0.29) * (flame * flicker * smoothstep(0.27, 0.58, pigment.r));
+            return;
+        }
+        if (details && fragUbo.texScaleRect.x == kHearthAtlas && v.clut == 0x78c2u)
+        {
+            // The retail fire already has an eight-frame exposure cycle.
+            color = wickLight(pigment, wick, float3(1.0, 0.47, 0.12), 0.90);
+            return;
+        }
         float level = v.clut == 0x78c7u ? flicker : 0.86;
         color = details ? wickLight(pigment, wick, amber, level) : amber * wick * level;
     }
@@ -143,7 +290,42 @@ public void applyFieldSources(PsxVertOut v, uint pageKey, float tag, inout bool 
         // Bright cloth and hair are receivers. Enemy cores come from an explicit
         // lamp, a pack mask, or an active spell rather than a costume colour.
         if (details && tag > 191.5 && tag < 251.5)
+        {
+            if (!battleArena)
+            {
+                color = geneEmitter(v, pageKey, pigment);
+                additive = any(color > 0.0);
+            }
             return;
+        }
+        // After the crystal breaks, the luminous seam is painted into the
+        // pit walls and bed. The broad source needs diffuse bounce only.
+        if (details && tag > 254.5 && (fragUbo.fragCtrl.z & 2u) != 0u &&
+            (!battleArena || fragUbo.texScaleRect.x == kWhelpAtlas) &&
+            pageKey == 0x97u && v.clut == 0x7a00u)
+        {
+            int4 b = v.uvBounds;
+            bool seam = all(b == int4(0, 112, 15, 127)) ||
+                        (b.y == 80 && b.w == 111 &&
+                         ((b.x >= 96 && b.z <= 159) || (b.x >= 192 && b.z <= 255)));
+            if (seam)
+            {
+                float glow = smoothstep(0.62, 0.96, color.b) *
+                             smoothstep(0.16, 0.40, color.b - max(color.r, color.g));
+                additive = true;
+                color = float3(0.60, 0.52, 1.0) * ((battleArena ? 0.81 : 0.70) * glow);
+                return;
+            }
+        }
+        if (!transient)
+        {
+            if (details && tag > 253.5)
+            {
+                color = paintedEmitter(v, pageKey, pigment);
+                additive = any(color > 0.0);
+            }
+            return;
+        }
         float peak = max(color.r, max(color.g, color.b));
         float minC = min(color.r, min(color.g, color.b));
         float chroma = peak - minC;
@@ -167,24 +349,12 @@ public void applyFieldSources(PsxVertOut v, uint pageKey, float tag, inout bool 
         float springCore = smoothstep(0.60, 0.88, color.g) *
                            smoothstep(0.18, 0.42, color.g - color.r) *
                            smoothstep(0.22, 0.48, chroma);
-        // Painted sources feed the ordinary scene threshold (0.62, or 0.72 in
-        // battle). Promote only small, saturated cells on elevated geometry.
-        int2 size = v.uvBounds.zw - v.uvBounds.xy;
-        bool fixture = details && tag > 253.5 && tag < 254.5 && all(size <= 64);
-        if (fixture && color.r > 0.84 && color.g > 0.69 && color.b > 0.24 &&
-            color.b < 0.63 && color.r > color.g && chroma > 0.32)
-        {
-            // Lit panes and doorways have a steady straw-coloured centre.
-            additive = true;
-            color = float3(1.0, 0.79, 0.44) * (0.71 + 0.14 * smoothstep(0.84, 0.99, color.r));
-            return;
-        }
         if (warmCore > warmThr)
         {
             float flicker = 0.90 + 0.046 * sin(time * 0.193) + 0.028 * sin(time * 0.431 + 1.3) +
                             0.016 * sin(time * 0.787 + 0.7);
             additive = true;
-            float gain = fixture ? 0.94 : 0.58 * arenaGain;
+            float gain = 0.58 * arenaGain;
             color = float3(1.0, 0.48, 0.12) * (warmCore * gain * flicker);
         }
         else if (magmaCore > magmaThr)
@@ -192,7 +362,7 @@ public void applyFieldSources(PsxVertOut v, uint pageKey, float tag, inout bool 
             float molten = 0.88 + 0.065 * sin(time * 0.107) + 0.035 * sin(time * 0.241 + 1.9) +
                            0.020 * sin(time * 0.389 + 0.4);
             additive = true;
-            float gain = fixture ? 0.91 : 0.54 * arenaGain;
+            float gain = 0.54 * arenaGain;
             color = float3(1.0, 0.30, 0.06) * (magmaCore * gain * molten);
         }
         else if (coolCore > coolThr)
@@ -200,7 +370,7 @@ public void applyFieldSources(PsxVertOut v, uint pageKey, float tag, inout bool 
             float shimmer = 0.94 + 0.034 * sin(time * 0.157) + 0.018 * sin(time * 0.347 + 2.0) +
                             0.010 * sin(time * 0.613 + 0.8);
             additive = true;
-            float gain = fixture ? 0.87 : 0.46 * arenaGain;
+            float gain = 0.46 * arenaGain;
             color = float3(0.45, 0.82, 1.0) * (coolCore * gain * shimmer);
         }
         else if (springCore > springThr)
@@ -208,7 +378,7 @@ public void applyFieldSources(PsxVertOut v, uint pageKey, float tag, inout bool 
             float breathe = 0.92 + 0.044 * sin(time * 0.131) + 0.024 * sin(time * 0.293 + 1.6) +
                             0.012 * sin(time * 0.521 + 0.3);
             additive = true;
-            float gain = fixture ? 0.88 : 0.40 * arenaGain;
+            float gain = 0.40 * arenaGain;
             color = float3(0.42, 0.96, 0.68) * (springCore * gain * breathe);
         }
         else if (!battleArena && (fragUbo.fragCtrl.z & 4u) != 0u && chroma > 0.20 && peak > 0.48)

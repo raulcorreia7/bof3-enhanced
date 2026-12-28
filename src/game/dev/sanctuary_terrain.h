@@ -2,14 +2,21 @@
 
 #include "game/dev/dev_room_layout.h"
 
+#include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 
 namespace bof3::detail
 {
-// Wyndia Castle's 8-bit atlas. The PS1 cell renderer derives four UVs from
-// the low byte. Higher bits select the texture page, CLUT row and modulation.
 inline constexpr int kCastleArea = 39;
+inline constexpr int kMyriaRoomArea = 174;
+
+[[nodiscard]] constexpr int SanctuaryTerrainArea(int room) noexcept
+{
+    return room == kRoomDarkLab ? kMyriaRoomArea : kCastleArea;
+}
+
 inline constexpr std::uint16_t kTileDais = kTileArena + 1;
 inline constexpr std::uint16_t kTileCoping = kTileDais + 1;
 inline constexpr std::uint16_t kTileRunner = kTileCoping + 1;
@@ -24,40 +31,77 @@ struct SanctuaryTile
     std::uint8_t height = 0;
 };
 
-[[nodiscard]] constexpr std::uint32_t CastleTile(unsigned page, unsigned palette, unsigned uv,
-                                                 unsigned light = 128U)
+// The PS1 cell renderer derives four UVs from the low byte. Higher bits
+// select the texture page, CLUT row, modulation and UV orientation.
+[[nodiscard]] constexpr std::uint32_t FieldTile(unsigned page, unsigned palette, unsigned uv,
+                                                unsigned light = 128U, unsigned orientation = 0U)
 {
-    return (page << 28U) | (palette << 24U) | (light << 16U) | uv;
+    return (page << 28U) | (palette << 24U) | ((light | orientation) << 16U) | uv;
 }
 
 // Wall faces follow the top descriptor in south, east order. When only
 // one edge is exposed the engine uses the first face for either direction.
 [[nodiscard]] inline auto SanctuaryTiles(int room, std::uint32_t custom_color = 0)
 {
-    constexpr auto stone = CastleTile(1, 1, 0x08);
-    constexpr auto marble = CastleTile(2, 4, 0x7d);
-    constexpr auto grass = CastleTile(1, 1, 0x11);
-    constexpr auto azure = CastleTile(2, 2, 0x44);
-    constexpr auto jade = CastleTile(2, 4, 0x46);
-    constexpr auto velvet = CastleTile(2, 4, 0x98);
-    constexpr auto gold = CastleTile(2, 4, 0x3d);
-    constexpr auto brick = CastleTile(1, 1, 0x07, 104);
-    constexpr auto flute = CastleTile(1, 1, 0x18);
-    constexpr auto cornice = CastleTile(1, 1, 0x06);
-    constexpr auto ruby = CastleTile(2, 4, 0x87);
-    constexpr std::array floors{
-        marble, grass, velvet, gold, jade, azure, stone, ruby, CastleTile(2, 4, 0x45)};
     std::array<SanctuaryTile, kTileGateway + 1> tiles{};
+    if (room == kRoomDarkLab)
+    {
+        // Myria Station's rails are the same strip turned in opposite directions.
+        // Bit 2 turns the UVs a quarter turn, bits 0 and 1 reverse the two axes.
+        constexpr unsigned kQuarterTurn = 4;
+        constexpr unsigned kMirrorBoth = 3;
+        constexpr auto steel = FieldTile(0, 1, 0x10, 160);
+        constexpr auto grate = FieldTile(2, 7, 0xad, 176);
+        constexpr auto plate = FieldTile(2, 7, 0xae, 160);
+        constexpr auto console = FieldTile(0, 1, 0x64);
+        constexpr auto cable = FieldTile(0, 1, 0xb0);
+        constexpr auto frame = FieldTile(0, 1, 0xa7);
+        constexpr auto panel = FieldTile(0, 1, 0x54);
+        constexpr auto lamp = FieldTile(2, 7, 0x24);
+        constexpr auto beacon = FieldTile(2, 7, 0x14);
+        constexpr auto left = FieldTile(1, 4, 0x70, 128, kQuarterTurn | kMirrorBoth);
+        constexpr auto right = FieldTile(1, 4, 0x70, 128, kQuarterTurn);
+        tiles[kTileWall] = {frame, panel, panel, 8};
+        tiles[kTileSubRoomFloor] = {steel};
+        tiles[kTileWalkway] = {grate};
+        tiles[kTileCarpet] = {plate};
+        tiles[kTileRunner] = {left};
+        tiles[kTileInlay] = {right};
+        tiles[kTileStation] = {console};
+        tiles[kTileCoping] = {frame, cable, cable, 6};
+        tiles[kTileColumn] = {lamp, panel, panel, 18};
+        tiles[kTileGateway] = {lamp, beacon, beacon, 18};
+        tiles[kTileReturnDoorway] = {beacon};
+        return tiles;
+    }
+    constexpr auto stone = FieldTile(1, 1, 0x08);
+    constexpr auto marble = FieldTile(2, 4, 0x7d);
+    constexpr auto grass = FieldTile(1, 1, 0x11);
+    constexpr auto azure = FieldTile(2, 2, 0x44);
+    constexpr auto jade = FieldTile(2, 4, 0x46);
+    constexpr auto velvet = FieldTile(2, 4, 0x98);
+    constexpr auto gold = FieldTile(2, 4, 0x3d);
+    constexpr auto brick = FieldTile(1, 1, 0x07, 104);
+    constexpr auto flute = FieldTile(1, 1, 0x18);
+    constexpr auto cornice = FieldTile(1, 1, 0x06);
+    constexpr auto ruby = FieldTile(2, 4, 0x87);
+    constexpr auto pad = FieldTile(2, 4, 0x4c, 106);
+    constexpr auto door = FieldTile(1, 1, 0x82, 176);
+    constexpr auto threshold = FieldTile(2, 4, 0xa0, 116);
+    constexpr auto coping = FieldTile(1, 1, 0x04);
+    constexpr unsigned kMedallion = 0xba;
+    constexpr std::array floors{
+        marble, grass, velvet, gold, jade, azure, stone, ruby, FieldTile(2, 4, 0x45)};
     tiles[kTileWall] = {cornice, brick, brick, 8};
     tiles[kTileCorridor] = {stone};
-    tiles[kTilePad] = {CastleTile(2, 4, 0x4c, 106)};
-    tiles[kTileStation] = {CastleTile(2, 4, 0xba)};
+    tiles[kTilePad] = {pad};
+    tiles[kTileStation] = {FieldTile(2, 4, kMedallion)};
     for (std::size_t i = 0; i < floors.size(); ++i)
     {
         tiles[kTileWingBase + i] = {floors[i]};
     }
-    tiles[kTileDoorway] = {CastleTile(1, 1, 0x82, 176)};
-    tiles[kTileReturnDoorway] = {CastleTile(2, 4, 0xa0, 116)};
+    tiles[kTileDoorway] = {door};
+    tiles[kTileReturnDoorway] = {threshold};
     const auto* spec = FindRoomSpec(room);
     const auto floor = spec ? floors[static_cast<std::size_t>(spec->home_wing)]
                             : floors[(custom_color >> 24U) % floors.size()];
@@ -67,11 +111,27 @@ struct SanctuaryTile
     tiles[kTileColumn] = {gold, flute, flute, 24};
     tiles[kTileArena] = {marble};
     tiles[kTileDais] = {ruby, cornice, cornice, 4};
-    tiles[kTileCoping] = {CastleTile(1, 1, 0x04), brick, brick, 5};
+    tiles[kTileCoping] = {coping, brick, brick, 5};
     tiles[kTileRunner] = {jade};
     tiles[kTileInlay] = {gold};
-    tiles[kTileGateway] = {CastleTile(2, 4, 0xba, 152), flute, flute, 18};
+    tiles[kTileGateway] = {FieldTile(2, 4, kMedallion, 152), flute, flute, 18};
     return tiles;
+}
+
+// The terrain sheet is 8-bit indexed. A short palette would leave colors
+// from the previously visited room in any missing row.
+[[nodiscard]] inline std::size_t SanctuaryPaletteRows(int room)
+{
+    std::size_t rows = 0;
+    for (const auto& tile : SanctuaryTiles(room))
+    {
+        for (auto face : {tile.surface, tile.south, tile.east})
+        {
+            const std::size_t palette = (face >> 24U) & 15U;
+            rows = std::max(rows, palette + 1U);
+        }
+    }
+    return rows;
 }
 
 inline constexpr std::uint16_t kFaceStride = 3;
@@ -192,9 +252,60 @@ private:
         }
     }
 
-    void BuildWing(int room)
+    void BuildDarkLab()
     {
-        Fill(kSubRoomX0, kSubRoomY0, kSubRoomX1, kSubRoomY1, kTileSubRoomFloor);
+        // The outer rails join the pairs of corner lamps, visible in wide views.
+        Fill(kSubRoomX0 + 2, kSubRoomY0 + 3, kSubRoomX0 + 3, kSubRoomY1 - 3, kTileRunner);
+        Fill(kSubRoomX1 - 3, kSubRoomY0 + 3, kSubRoomX1 - 2, kSubRoomY1 - 3, kTileInlay);
+        // The gratings mark a continuous circuit linking both inspection benches and the exit.
+        for (int x : {37, 61})
+        {
+            Fill(x, 32, x + 2, 48, kTileWalkway);
+            Fill(x - 1, 50, x + 3, 54, kTileWalkway);
+            Fill(x - 1, 25, x + 3, 29, kTileWalkway);
+        }
+        Fill(39, 38, 62, 41, kTileWalkway);
+        Fill(40, 51, 61, 53, kTileWalkway);
+        Fill(40, 27, 61, 29, kTileWalkway);
+        // A service hatch on each side of the light strips helps the
+        // player read movement against the dark steel during camera turns.
+        for (int x : {44, 56})
+        {
+            for (int y : {34, 45})
+            {
+                Fill(x - 1, y - 1, x + 1, y + 1, kTileWalkway);
+                At(x, y) = kTileCarpet;
+            }
+        }
+        // The brighter rails frame the central runway without crossing the station pads.
+        Fill(47, 36, 54, 43, kTileWalkway);
+        Fill(49, 28, 52, 34, kTileWalkway);
+        Fill(49, 45, 52, 52, kTileWalkway);
+        for (int x : {45, 55})
+        {
+            At(x, 37) = At(x, 41) = kTileCarpet;
+        }
+        for (int y : {30, 43})
+        {
+            Fill(47, y, 48, y + 7, kTileRunner);
+            Fill(53, y, 54, y + 7, kTileInlay);
+        }
+        for (int x : {38, 62})
+        {
+            Fill(x - 3, 36, x + 4, 37, kTileCoping);
+            Fill(x - 4, 38, x + 5, 41, kTileWalkway);
+            for (int y : {31, 47})
+            {
+                Fill(x - 3, y - 2, x + 4, y + 3, kTileCarpet);
+                Fill(x - 1, y - 1, x + 2, y + 2, kTileCoping);
+                At(x, y) = kTileColumn;
+            }
+        }
+        Fill(47, 28, 54, 29, kTileCoping);
+    }
+
+    void BuildGallery(int room)
+    {
         Fill(48, 33, 53, 52, kTileWalkway);
         Fill(36, 35, 65, 43, kTileInlay);
         Fill(37, 36, 64, 42, kTileCarpet);
@@ -219,6 +330,19 @@ private:
                     At(x, y) = kTileColumn;
                 }
             }
+        }
+    }
+
+    void BuildWing(int room)
+    {
+        Fill(kSubRoomX0, kSubRoomY0, kSubRoomX1, kSubRoomY1, kTileSubRoomFloor);
+        if (room == kRoomDarkLab)
+        {
+            BuildDarkLab();
+        }
+        else
+        {
+            BuildGallery(room);
         }
         for (int x : {kSubRoomX0 + 2, kSubRoomX1 - 3})
         {

@@ -10,6 +10,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <span>
 
 namespace bof3::detail
@@ -25,7 +26,8 @@ inline constexpr int kMapHeight = 80;
 inline constexpr int kGrandHallID = runtime::kDevRoomGrandHallID;
 inline constexpr int kCustomRoomIDBase = runtime::kDevRoomCustomIDBase;
 inline constexpr int kBuiltInWingCount = 9;
-inline constexpr int kBuiltInContentRoomCount = 11;
+inline constexpr int kBuiltInContentRoomCount = 12;
+static_assert(kBuiltInContentRoomCount <= runtime::kDevRoomMaxHUDDoorways);
 inline constexpr int kMaxRoomStations = 4;
 
 inline constexpr int kHubX = 50;
@@ -41,14 +43,15 @@ inline constexpr int kSubRoomY0 = 24;
 inline constexpr int kSubRoomX1 = 70;
 inline constexpr int kSubRoomY1 = 56;
 inline constexpr int kSubRoomSpawnX = 50;
-inline constexpr int kSubRoomSpawnY = 50;
+inline constexpr int kSubRoomSpawnY = 48;
 inline constexpr int kSubRoomReturnX = 50;
 inline constexpr int kSubRoomReturnY = 53;
 
-inline constexpr std::uint8_t kFacingNorth = 3U;
-inline constexpr std::uint8_t kFacingSouth = 1U;
-inline constexpr std::uint8_t kFacingEast = 0U;
-inline constexpr std::uint8_t kFacingWest = 2U;
+// Field actors use the eight-way guest facing codes, including diagonal poses.
+inline constexpr std::uint8_t kFacingNorth = 1U;
+inline constexpr std::uint8_t kFacingSouth = 5U;
+inline constexpr std::uint8_t kFacingEast = 3U;
+inline constexpr std::uint8_t kFacingWest = 7U;
 
 inline constexpr std::uint16_t kTileWall = 1;
 inline constexpr std::uint16_t kTileCorridor = 2;
@@ -76,6 +79,7 @@ inline constexpr int kRoomModderSandbox = 8;
 inline constexpr int kRoomRetailPreview = 9;
 inline constexpr int kRoomEnemyMenagerie = 10;
 inline constexpr int kRoomDojo = 11;
+inline constexpr int kRoomDarkLab = 12;
 
 // ---- Wing colors and tile swatches -------------------------------------------
 
@@ -601,6 +605,86 @@ struct DevRoomStateMachine
     void ResetWorldRoom() noexcept;
     void ResetAll() noexcept;
 };
+
+struct FieldLine
+{
+    GridPoint lead{-1, -1};
+    GridPoint step;
+};
+
+// A follower can wait one tile behind its predecessor. The two diagonals
+// perpendicular to the camera give each sprite the most horizontal room.
+template <typename Floor>
+[[nodiscard]] FieldLine ResolveFieldLine(GridPoint anchor, int width, int height, int count,
+                                         Floor&& floor, bool fixed_lead = false) noexcept
+{
+    // At a Sanctuary doorway preserve the leader's bookmark and favor the
+    // diagonal away from the raised south gate. Retail previews can move.
+    const GridPoint start = fixed_lead ? anchor : GridPoint{};
+    const GridPoint end =
+        fixed_lead ? GridPoint{anchor.x + 1, anchor.y + 1} : GridPoint{width, height};
+    const int side = fixed_lead ? 1 : -1;
+    const GridPoint steps[]{{side, -side}, {-side, side}, {-1, 0}, {0, 1}, {1, 0}, {0, -1}};
+    constexpr int kMaxStep = 64; // Area_IsStepTooHighAt
+    auto reachable = [&](GridPoint p, int z)
+    {
+        const auto next = floor(p.x, p.y);
+        return next && std::abs(*next - z) <= kMaxStep;
+    };
+    FieldLine best;
+    int score = width + height + 32;
+    for (int y = start.y; y < end.y; ++y)
+    {
+        for (int x = start.x; x < end.x; ++x)
+        {
+            int cost = std::abs(x - anchor.x) + std::abs(y - anchor.y);
+            if (cost >= score)
+            {
+                continue;
+            }
+            const auto base = floor(x, y);
+            if (!base)
+            {
+                continue;
+            }
+            // Avoid an edge or a wall when a nearby clear patch exists.
+            for (const GridPoint n : {GridPoint{1, 0}, {-1, 0}, {0, 1}, {0, -1}})
+            {
+                cost += reachable({x + n.x, y + n.y}, *base) ? 0 : 4;
+            }
+            for (const auto step : steps)
+            {
+                const bool diagonal = step.x != 0 && step.y != 0;
+                const int rank = cost + (diagonal ? 0 : 3);
+                if (rank >= score)
+                {
+                    break;
+                }
+                int z = *base;
+                int slot = 1;
+                for (; slot < count; ++slot)
+                {
+                    const GridPoint p{x + step.x * slot, y + step.y * slot};
+                    const auto next = floor(p.x, p.y);
+                    if (!next || std::abs(*next - z) > kMaxStep ||
+                        (diagonal && !reachable({p.x - step.x, p.y}, z) &&
+                         !reachable({p.x, p.y - step.y}, z)))
+                    {
+                        break;
+                    }
+                    z = *next;
+                }
+                if (slot == count)
+                {
+                    best = {{x, y}, step};
+                    score = rank;
+                    break;
+                }
+            }
+        }
+    }
+    return best;
+}
 
 // ---- Safe field cell resolver ------------------------------------------------
 

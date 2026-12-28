@@ -74,6 +74,7 @@ inline constexpr ChunkID kChunkRules = MakeChunkID('R', 'U', 'L', 'E');
 inline constexpr ChunkID kChunkLowRam = MakeChunkID('L', 'R', 'A', 'M');
 inline constexpr ChunkID kChunkXa = MakeChunkID('X', 'A', 'D', 'E');
 inline constexpr ChunkID kChunkGPUExt = MakeChunkID('G', 'E', 'X', 'T');
+inline constexpr ChunkID kChunkSceneOwners = MakeChunkID('O', 'W', 'N', 'R');
 
 enum class SnapshotError : std::uint8_t
 {

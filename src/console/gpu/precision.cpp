@@ -17,7 +17,6 @@ namespace
 {
 constexpr unsigned kAxes = 3;
 constexpr unsigned kDepthShift = 32U;
-constexpr unsigned kSourceTagShift = 48U;
 constexpr unsigned kSxy = 12;
 constexpr float kCenter = 0.5F;
 constexpr std::size_t kFifoSize = 3U;
@@ -154,20 +153,7 @@ PreciseVertex Project(const MATRIX& matrix, unsigned index, float focal, float c
 {
     const auto xy = PsxBackend_GteDataRead(index * 2U);
     const auto z = PsxBackend_GteDataRead((index * 2U) + 1U);
-    const SVECTOR sv{
-        static_cast<std::int16_t>(xy),
-        static_cast<std::int16_t>(xy >> 16U),
-        static_cast<std::int16_t>(z),
-        0,
-    };
-    PreciseVertex point = ProjectVec(matrix, sv, focal, cx, cy);
-    if (point.depth <= 0.0F)
-    {
-        return {};
-    }
-    point.source = (std::uint64_t{1} << kSourceTagShift) |
-                   (static_cast<std::uint64_t>(static_cast<std::uint16_t>(z)) << kDepthShift) | xy;
-    return point;
+    return psx::ProjectSource(matrix, xy, static_cast<std::uint16_t>(z), focal, cx, cy);
 }
 
 void CacheProjectedVertices(const SVECTOR* verts, int32_t* const* sxys, std::size_t count)
@@ -347,6 +333,24 @@ extern "C" psx_long_t PsxPrecision_RotAverage4(SVECTOR* v0, SVECTOR* v1, SVECTOR
 
 namespace psx
 {
+PreciseVertex ProjectSource(const MATRIX& matrix, std::uint32_t xy, std::uint16_t z, float focal,
+                            float cx, float cy) noexcept
+{
+    const SVECTOR sv{
+        static_cast<std::int16_t>(xy),
+        static_cast<std::int16_t>(xy >> 16U),
+        static_cast<std::int16_t>(z),
+        0,
+    };
+    PreciseVertex point = ProjectVec(matrix, sv, focal, cx, cy);
+    if (point.depth <= 0.0F)
+    {
+        return {};
+    }
+    point.source = kFieldCoordinateTag | (static_cast<std::uint64_t>(z) << kDepthShift) | xy;
+    return point;
+}
+
 void InvalidateTransientProjections() noexcept
 {
     if (s_gen >= std::numeric_limits<std::uint32_t>::max() - 1U)

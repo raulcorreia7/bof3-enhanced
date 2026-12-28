@@ -987,17 +987,6 @@ void ApplyWideSourceCrop(const GPUContext& gpu, PresentSourceSpec& out, int targ
     }
 }
 
-void PopulateWidePresentSource(const GPUContext& gpu, PresentSourceSpec& out,
-                               std::optional<PresentRect> safe_dst) noexcept
-{
-    const auto wscale = static_cast<int>(std::max(1U, gpu.targets.wide_target_scale));
-    const int target_logical_w = static_cast<int>(gpu.targets.wide_target_w) / wscale;
-    out.tex = gpu.targets.wide_target.Get();
-    out.tex_w = gpu.targets.wide_target_w;
-    out.tex_h = gpu.targets.wide_target_h;
-    ApplyWideSourceCrop(gpu, out, target_logical_w, gpu.disp_y, wscale, safe_dst);
-}
-
 bool PresentFieldMidpoint(const GPUContext& gpu) noexcept
 {
     float alpha = 0.0F;
@@ -1057,18 +1046,27 @@ PresentSourceSpec ResolvePresentSource(SDL_GPUTexture* rgb24,
         out.full_src = {0, 0, static_cast<int>(out.tex_w), static_cast<int>(out.tex_h)};
         return out;
     case PresentTargetKind::FieldMidpoint:
+    case PresentTargetKind::WideTarget:
     {
         const auto& motion = gpu.motion_state.motion;
-        out.tex = motion.target.Get();
-        out.tex_w = motion.width * motion.scale;
-        out.tex_h = kWideBaseHeight * motion.scale;
-        ApplyWideSourceCrop(gpu, out, static_cast<int>(motion.width), motion.page,
-                            static_cast<int>(motion.scale), safe_dst);
+        const bool mid = kind == PresentTargetKind::FieldMidpoint;
+        const int page = mid ? motion.page : gpu.disp_y;
+        const int scale =
+            static_cast<int>(std::max(1U, mid ? motion.scale : gpu.targets.wide_target_scale));
+        out.tex = mid ? motion.target.Get() : gpu.targets.wide_target.Get();
+        out.tex_w = mid ? motion.width * motion.scale : gpu.targets.wide_target_w;
+        out.tex_h = mid ? kWideBaseHeight * motion.scale : gpu.targets.wide_target_h;
+        ApplyWideSourceCrop(gpu, out, static_cast<int>(out.tex_w) / scale, page, scale, safe_dst);
+        if (gpu.present.FrameLeftStage(DisplayPageIndex(page)))
+        {
+            // The final arena spans x=-59..335. Pan as a unit, preserving the platform,
+            // original character scale, effect anchors and vertical framing.
+            const int extra = (out.full_src.w / scale - kWideBaseWidth) / 2;
+            const int pan = std::clamp(extra - 16, 0, 22) * scale;
+            out.full_src.x -= std::min(pan, out.full_src.x);
+        }
         return out;
     }
-    case PresentTargetKind::WideTarget:
-        PopulateWidePresentSource(gpu, out, safe_dst);
-        return out;
     case PresentTargetKind::DebugVram:
     case PresentTargetKind::DisplayScaled:
     case PresentTargetKind::Vram1x:

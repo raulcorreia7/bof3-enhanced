@@ -157,6 +157,7 @@ bof3_add_library(
         video/sdl/motion.cpp
         video/sdl/packets.cpp
         video/sdl/present.cpp
+        video/sdl/scene_snapshot.cpp
         video/sdl/texcache.cpp
         video/sdl/touch_overlay.cpp
         video/sdl/vram.cpp
@@ -183,7 +184,7 @@ bof3_add_library(
         video/weather_particles.h
         video/widescreen.h
     PUBLIC_LIBS host_io psx
-    PRIVATE_LIBS psx_spv tomlpp SDL3::SDL3
+    PRIVATE_LIBS psx_spv tomlpp lz4_lib SDL3::SDL3
 )
 if(ANDROID OR IOS OR EMSCRIPTEN)
     target_sources(video_sdl PRIVATE stub/shader_compiler.cpp)

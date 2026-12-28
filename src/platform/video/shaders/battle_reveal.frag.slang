@@ -23,17 +23,27 @@ bool isOpaqueOccluderAlpha(float a)
     return a > 0.91 && abs(a - (253.0 / 255.0)) > 0.003;
 }
 
+// Both video pages share these textures. A fractional silhouette tap at
+// a screen boundary must stay on the page owning the current pose.
+int2 withinView(int2 p, int2 last)
+{
+    float4 rect = battleRevealUbo.maskRect;
+    int2 lo = clamp(int2(floor(rect.xy)), int2(0), last);
+    int2 hi = clamp(int2(ceil(rect.xy + rect.zw)) - int2(1), lo, last);
+    return clamp(p, lo, hi);
+}
+
 bool hasUiNeighbor(int2 px, int2 maxPx)
 {
-    return mask.Load(int3(clamp(px + int2(-1, 0), int2(0, 0), maxPx), 0)).a < 0.1 ||
-           mask.Load(int3(clamp(px + int2(1, 0), int2(0, 0), maxPx), 0)).a < 0.1 ||
-           mask.Load(int3(clamp(px + int2(0, -1), int2(0, 0), maxPx), 0)).a < 0.1 ||
-           mask.Load(int3(clamp(px + int2(0, 1), int2(0, 0), maxPx), 0)).a < 0.1;
+    return mask.Load(int3(withinView(px + int2(-1, 0), maxPx), 0)).a < 0.1 ||
+           mask.Load(int3(withinView(px + int2(1, 0), maxPx), 0)).a < 0.1 ||
+           mask.Load(int3(withinView(px + int2(0, -1), maxPx), 0)).a < 0.1 ||
+           mask.Load(int3(withinView(px + int2(0, 1), maxPx), 0)).a < 0.1;
 }
 
 float blocksActor(int2 p, int2 maxPx)
 {
-    float4 m = mask.Load(int3(clamp(p, int2(0), maxPx), 0));
+    float4 m = mask.Load(int3(withinView(p, maxPx), 0));
     return isOpaqueOccluderAlpha(m.a) && max3(m.rgb) <= 0.04 ? 1.0 : 0.0;
 }
 
@@ -41,7 +51,7 @@ float blocksActor(int2 p, int2 maxPx)
 // partially covered enemy into a party member and mix the two palettes.
 float4 actorAt(int2 px, int2 maxPx)
 {
-    return texBattleActor.Load(int3(clamp(px, int2(0, 0), maxPx), 0));
+    return texBattleActor.Load(int3(withinView(px, maxPx), 0));
 }
 
 float sideAt(int2 px, int2 maxPx, bool party)
@@ -134,8 +144,9 @@ float4 main(BattleRevealIn input) : SV_Target0
     int2 actorSize = texSize2D(texBattleActor);
     int2 actorMax = max(actorSize - int2(1, 1), int2(0, 0));
     float2 mp = battleRevealUbo.maskRect.xy + p;
-    float2 ap = mp;
-    int2 px = clamp(int2(mp), int2(0, 0), maskMax);
+    float2 ap = clamp(mp, battleRevealUbo.maskRect.xy + 0.5,
+                      battleRevealUbo.maskRect.xy + battleRevealUbo.maskRect.zw - 0.5);
+    int2 px = withinView(int2(mp), maskMax);
 
     // Derivatives must be evaluated before any per-pixel discard or early return.
     // Native Slang derivatives promote this Vulkan 1.1 target to SPIR-V 1.4.

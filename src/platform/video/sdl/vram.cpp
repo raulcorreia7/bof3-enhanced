@@ -3,7 +3,6 @@
 
 #include "base/log/log.h"
 #include "base/math/endian.h"
-#include "base/math/hash.h"
 #include "base/math/math.h"
 #include "base/math/simd_dispatch.h"
 #include "base/os/cpu.h"
@@ -1728,7 +1727,7 @@ bool EnsureWideDst()
     {
         ActiveGPU().targets.wide_dst =
             CreateVRAMTexture(ActiveGPU().targets.wide_target_w, ActiveGPU().targets.wide_target_h,
-                              SDL_GPU_TEXTUREUSAGE_SAMPLER);
+                              SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COLOR_TARGET);
     }
     if (ActiveGPU().targets.wide_msaa_target && !ActiveGPU().targets.wide_msaa_dst &&
         ActiveGPU().res.msaa_pipe_samples != SDL_GPU_SAMPLECOUNT_1)
@@ -2272,158 +2271,19 @@ using namespace platform::gfx::detail;
 
 namespace
 {
-constexpr std::size_t kPageInfoBytes = 32;
-constexpr std::size_t kMaskSizeOffset = 2 * kPageInfoBytes;
-constexpr std::size_t kSceneHeader = kMaskSizeOffset + sizeof(std::uint32_t);
-constexpr std::size_t kWalkingOffset = 3;
-constexpr std::size_t kFrameOffset = 4;
-constexpr std::size_t kFootXOffset = 8;
-constexpr std::size_t kFootYOffset = 10;
-constexpr std::size_t kCamXOffset = 12;
-constexpr std::size_t kCamYOffset = 16;
-constexpr std::size_t kCamYawOffset = 20;
-constexpr std::size_t kClockTickOffset = 24;
-constexpr std::size_t kEnvFlagsOffset = 28;
-// Off-screen sentinel for actor positions that the scene header does not carry.
-constexpr std::int16_t kNoActorPosition = -1000;
-
-std::size_t MaskBytes()
-{
-    return static_cast<std::size_t>(WideLogicalWidth()) * kWideBaseHeight * kRgbaBytesPerPixel;
-}
-
-void SavePage(std::uint8_t* info, std::size_t page)
-{
-    const auto& gpu = ActiveGPU();
-    const auto& page_state = gpu.present.pages[page];
-    const auto& field = page_state.environment;
-    std::memset(info, 0, kPageInfoBytes);
-    if (!page_state.light)
-    {
-        return;
-    }
-    info[0] = page_state.light;
-    info[1] = page_state.light_sources;
-    info[2] = static_cast<std::uint8_t>(field.region);
-    info[kWalkingOffset] = field.walking != 0;
-    core::WriteLe32(info + kFrameOffset, field.frame);
-    core::WriteLe16(info + kFootXOffset, static_cast<std::uint16_t>(field.foot_x));
-    core::WriteLe16(info + kFootYOffset, static_cast<std::uint16_t>(field.foot_y));
-    core::WriteLe32(info + kCamXOffset, std::bit_cast<std::uint32_t>(field.cam_x));
-    core::WriteLe32(info + kCamYOffset, std::bit_cast<std::uint32_t>(field.cam_y));
-    core::WriteLe32(info + kCamYawOffset, std::bit_cast<std::uint32_t>(field.cam_yaw));
-    core::WriteLe32(info + kClockTickOffset, field.clock_tick);
-    info[kEnvFlagsOffset] = field.flags;
-}
-
-void RestorePage(const std::uint8_t* info, std::size_t page)
-{
-    auto& gpu = ActiveGPU();
-    auto& page_state = gpu.present.pages[page];
-    page_state.light = info[0] != 0 && info[2] <= SceneOutdoorBattle;
-    page_state.light_sources = info[1] != 0;
-    page_state.ClearAuxAttachments();
-    page_state.light_tick.reset();
-    gpu.present.pending_world_env.reset();
-    if (page_state.light)
-    {
-        FieldEnvironment env{};
-        env.region = static_cast<SceneEnvironment>(info[2]);
-        env.frame = core::ReadLe32(info + kFrameOffset);
-        env.foot_x = static_cast<std::int16_t>(core::ReadLe16(info + kFootXOffset));
-        env.foot_y = static_cast<std::int16_t>(core::ReadLe16(info + kFootYOffset));
-        env.walking = info[kWalkingOffset] != 0;
-        env.cam_x = std::bit_cast<float>(core::ReadLe32(info + kCamXOffset));
-        env.cam_y = std::bit_cast<float>(core::ReadLe32(info + kCamYOffset));
-        env.cam_yaw = std::bit_cast<float>(core::ReadLe32(info + kCamYawOffset));
-        env.clock_tick = core::ReadLe32(info + kClockTickOffset);
-        env.flags = info[kEnvFlagsOffset];
-        env.active_actor_x = kNoActorPosition;
-        env.active_actor_y = kNoActorPosition;
-        env.target_actor_x = kNoActorPosition;
-        env.target_actor_y = kNoActorPosition;
-        gpu.present.pages[page].environment = env;
-    }
-}
-
 void ApplyGPURegisters(const psx::GPURegisters& registers)
 {
-    ActiveGPU().present.scene_aspect.Reset();
-    ActiveGPU().present.guest_draw_tick = 0;
-    static_cast<psx::GPURegisters&>(ActiveGPU()) = registers;
-    ActiveGPU().targets.rgb24_dirty = true;
-    const int sw = ActiveGPU().area_end_x - ActiveGPU().area_start_x + 1;
-    const int sh = ActiveGPU().area_end_y - ActiveGPU().area_start_y + 1;
-    ActiveGPU().batch.scissor =
-        (sw <= 0 || sh <= 0)
-            ? SDL_Rect{0, 0, 0, 0}
-            : ClampToVRAM({ActiveGPU().area_start_x, ActiveGPU().area_start_y, sw, sh});
+    auto& gpu = ActiveGPU();
+    gpu.present.scene_aspect.Reset();
+    gpu.present.guest_draw_tick = 0;
+    static_cast<psx::GPURegisters&>(gpu) = registers;
+    gpu.targets.rgb24_dirty = true;
+    const int w = gpu.area_end_x - gpu.area_start_x + 1;
+    const int h = gpu.area_end_y - gpu.area_start_y + 1;
+    gpu.batch.scissor =
+        w > 0 && h > 0 ? ClampToVRAM({gpu.area_start_x, gpu.area_start_y, w, h}) : SDL_Rect{};
 }
 
-}
-
-void Sdl3VideoBackend::CaptureScene(std::vector<std::uint8_t>& out)
-{
-    out.clear();
-    const auto& gpu = ActiveGPU();
-    const auto& mask = PostPass(PostSlot::LightMask);
-    if (!gpu.LightingEnabled() || !mask.target ||
-        !std::cmp_equal(mask.target_w, WideLogicalWidth()) ||
-        (!gpu.present.pages[0].light && !gpu.present.pages[1].light))
-    {
-        return;
-    }
-    const auto bytes = MaskBytes();
-    out.resize(kSceneHeader + bytes);
-    core::WriteLe32(out.data() + kMaskSizeOffset, static_cast<std::uint32_t>(bytes));
-    auto* pixels = out.data() + kSceneHeader;
-    if (!DownloadTextureRegion(mask.target.Get(), 0, 0, WideLogicalWidth(), kWideBaseHeight,
-                               pixels))
-    {
-        out.clear();
-        return;
-    }
-    for (std::size_t page = 0; page < gpu.present.pages.size(); ++page)
-    {
-        SavePage(out.data() + (page * kPageInfoBytes), page);
-        if (!gpu.present.pages[page].light)
-        {
-            std::memset(pixels + (page * (bytes / 2)), 0, bytes / 2);
-        }
-    }
-    psx::AppendSceneOwners(out);
-}
-
-void Sdl3VideoBackend::RestoreScene(std::span<const std::uint8_t> data)
-{
-    const auto bytes = MaskBytes();
-    if (!ActiveGPU().LightingEnabled() || data.size() < kSceneHeader + bytes ||
-        core::ReadLe32(data.data() + kMaskSizeOffset) != bytes)
-    {
-        return;
-    }
-    const auto width = static_cast<unsigned>(WideLogicalWidth());
-    auto* target = EnsurePostTarget(PostPass(PostSlot::LightMask), width, kWideBaseHeight);
-    if (!target)
-    {
-        return;
-    }
-    Uint32 offset = 0;
-    auto* mapped = MapUploadTransfer(static_cast<Uint32>(bytes), offset);
-    if (!mapped)
-    {
-        return;
-    }
-    std::memcpy(mapped, data.data() + kSceneHeader, bytes);
-    SDL_UnmapGPUTransferBuffer(ActiveGPU().res.device.get(), ActiveGPU().res.upload_transfer.Get());
-    if (UploadTransferToTexture(target, offset, width, {0, 0, WideLogicalWidth(), kWideBaseHeight}))
-    {
-        ActiveGPU().lighting_gather.Clear();
-        RestorePage(data.data(), 0);
-        RestorePage(data.data() + kPageInfoBytes, 1);
-        ActiveGPU().present.scene_fade.Reset();
-        psx::RestoreSceneOwners(data.subspan(kSceneHeader + bytes));
-    }
 }
 
 bool ReadCanonicalVRAM16(std::span<std::uint8_t> vram_out)
@@ -2532,7 +2392,10 @@ bool RestoreVRAMAndGPUSnapshot(std::span<const std::uint8_t> vram_in,
         SyncVramShadowNeed(ActiveGPU());
     }
     ResetRestoredSceneState(ActiveGPU());
+    // Upload cadence and coverage belong to the old timeline.
+    ClearUploadCache();
     MarkVRAMDirty(full);
+    MarkTileBits(ActiveGPU().targets.restored_tiles.emplace(), full);
     if (want_shadow)
     {
         MarkShadowTilesValid(full);
@@ -2726,15 +2589,7 @@ extern "C"
         {
             return false;
         }
-        if constexpr (std::endian::native == std::endian::little)
-        {
-            out_hash = core::FastHash64(
-                {reinterpret_cast<const std::uint8_t*>(src_words), pixels * sizeof(std::uint16_t)});
-        }
-        else
-        {
-            out_hash = core::Fnv1a64Le16(std::span<const std::uint16_t>(src_words, pixels));
-        }
+        out_hash = HashTextureUpload({src_words, pixels});
         if (!LookupUploadCache(area, out_hash))
         {
             return false;

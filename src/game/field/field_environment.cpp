@@ -2,12 +2,15 @@
 
 #include "console/gpu/video.h"
 #include "game/field/combatant_visuals.h"
+#include "game/field/field_assets.h"
 #include "game/field/field_owners.h"
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <span>
 
 extern "C"
@@ -46,229 +49,55 @@ extern "C"
     constexpr u32 kMaxWeatherFrameDelta = 8U;
     constexpr double kPitchScreenScale = 180.0;
 
-    struct AreaRegionEntry
+    static constexpr FieldViewState InitialFieldView()
     {
-        u16 area_id;
-        SceneEnvironment region;
-    };
-
-    static constexpr AreaRegionEntry kAreaRegionTable[] = {
-        {AREA_ID_YRAAL_WORLD_MAP, SceneMap},
-        {AREA_ID_YRAAL_WORLD_MAP_BEFORE_NUE, SceneMap},
-        {AREA_ID_WYNDIA_WORLD_MAP, SceneMap},
-        {AREA_ID_MOMO_TOWER_WORLD_MAP, SceneMap},
-        {AREA_ID_RHAPALA_WORLD_MAP, SceneMap},
-        {AREA_ID_URKAN_TAPA_WORLD_MAP, SceneMap},
-        {AREA_ID_DAUNA_WORLD_MAP, SceneMap},
-        {AREA_ID_KOMBINAT_WORLD_MAP, SceneMap},
-        {AREA_ID_DRAGNIER_WORLD_MAP, SceneMap},
-        {AREA_ID_DAUNA_MINE_ADULT, SceneMine},
-        {AREA_ID_DAUNA_MINE_WORKER, SceneMine},
-        {AREA_ID_DAUNA_MINE_INTRO, SceneMine},
-        {AREA_ID_DAUNA_MINE_WHELP, SceneMine},
-        {AREA_ID_DAUNA_MINE_GARR, SceneMine},
-        {AREA_ID_DAUNA_MINE_BAIS, SceneMine},
-        {AREA_ID_DAUNA_MINE_ZOMBIE_DRAGON, SceneMine},
-        {AREA_ID_DAUNA_MINE_NO_TEXT, SceneMine},
-        {AREA_ID_NUE_CAVE, SceneMine},
-        {AREA_ID_WYNDIA_CASTLE_BASEMENT, SceneMine},
-        {AREA_ID_WYNDIAN_CATACOMBS, SceneMine},
-        {AREA_ID_WYNDIA_BASEMENT_TELEPORTER, SceneMine},
-        {AREA_ID_MOUNT_ZUBLO_EARLY, SceneMine},
-        {AREA_ID_MOUNT_ZUBLO_GISSHAN, SceneMine},
-        {AREA_ID_TIDAL_CAVES_ENTRANCE, SceneMine},
-        {AREA_ID_TIDAL_CAVES_INNER, SceneMine},
-        {AREA_ID_TIDAL_CAVES_INNER_TIDAL, SceneMine},
-        {AREA_ID_DRAGNIER_ELDER_FIGHT, SceneMine},
-        {AREA_ID_CEDAR_WOODS_BUNYAN, SceneWoods},
-        {AREA_ID_CEDAR_WOODS_RYU_FOUND, SceneWoods},
-        {AREA_ID_CEDAR_WOODS_BUNYAN_BEFORE_NUE, SceneWoods},
-        {AREA_ID_CEDAR_WOODS_BEFORE_NUE, SceneWoods},
-        {AREA_ID_SCRAMASAX_WOODS, SceneWoods},
-        {AREA_ID_YGGDRASIL_MASTER, SceneWoods},
-        {AREA_ID_YGGDRASIL_WYNDIA, SceneWoods},
-        {AREA_ID_YGGDRASIL_KOMBINAT, SceneWoods},
-        {AREA_ID_YRAAL_ROAD, SceneRoad},
-        {AREA_ID_YRAAL_ROAD_BEFORE_NUE, SceneRoad},
-        {AREA_ID_OGRE_ROAD, SceneRoad},
-        {AREA_ID_EYGNOCK_ROAD, SceneRoad},
-        {AREA_ID_CAMP_BEFORE_ANGEL_TOWER, SceneCamp},
-        {AREA_ID_CAMP_ANGEL_TOWER, SceneCamp},
-        {AREA_ID_CAMP_MORE, SceneCamp},
-        {AREA_ID_CAMP_EVEN_MORE, SceneCamp},
-        {AREA_ID_ADULT_CAMP, SceneCamp},
-        {AREA_ID_DESERT_CAMP_FIRST, SceneCamp},
-        {AREA_ID_DESERT_CAMP_SECOND, SceneCamp},
-        {AREA_ID_DESERT_ENTRANCE_CAMP, SceneCamp},
-        {AREA_ID_KOMBINAT_CAMP, SceneCamp},
-        {AREA_ID_FISHING_YRAAL, SceneWater},
-        {AREA_ID_FISHING_RHAPALA, SceneWater},
-        {AREA_ID_FISHING_DAUNA, SceneWater},
-        {AREA_ID_ZIG_BOAT, SceneWater},
-        {AREA_ID_BOAT_FROM_JUNK_TOWN, SceneWater},
-        {AREA_ID_BOAT_AFTER_BLACK_SHIP, SceneWater},
-        {AREA_ID_ZIG_BOAT_ARRIVAL, SceneWater},
-        {AREA_ID_BLACK_SHIP, SceneWater},
-        {AREA_ID_MCNEIL, SceneOutdoor},
-        {AREA_ID_MCNEIL_BEFORE_NUE, SceneOutdoor},
-        {AREA_ID_FARM, SceneOutdoor},
-        {AREA_ID_FARM_BEFORE_NUE, SceneOutdoor},
-        {AREA_ID_MCNEIL_MANOR_AREA, SceneOutdoor},
-        {AREA_ID_MCNEIL_MANOR_AREA_BEFORE_NUE, SceneOutdoor},
-        {AREA_ID_YRAAL_BATTLEFIELD, SceneOutdoor},
-        {AREA_ID_SYN_CITY, SceneOutdoor},
-        {AREA_ID_MOUNT_GLAUS, SceneOutdoor},
-        {AREA_ID_MCNEIL_MANOR_COURTYARD, SceneOutdoor},
-        {AREA_ID_MCNEIL_MANOR_ROOF, SceneOutdoor},
-        {AREA_ID_YRAAL_BATTLEFIELD_BEFORE_NUE, SceneOutdoor},
-        {AREA_ID_WYNDIA_LOWER, SceneOutdoor},
-        {AREA_ID_WYNDIA_UPPER, SceneOutdoor},
-        {AREA_ID_MOMO_TOWER_OUTSIDE, SceneOutdoor},
-        {AREA_ID_MIKBA_CHECKPOINT, SceneOutdoor},
-        {AREA_ID_RHAPALA_CHECKPOINT, SceneOutdoor},
-        {AREA_ID_WYNDIA_HONEY_BALCONY, SceneOutdoor},
-        {AREA_ID_MOMO_TOWER_TOP, SceneOutdoor},
-        {AREA_ID_PLANT, SceneOutdoor},
-        {AREA_ID_GENMEL, SceneOutdoor},
-        {AREA_ID_MOUNT_MYRNEG, SceneOutdoor},
-        {AREA_ID_DUMP, SceneOutdoor},
-        {AREA_ID_ROCKET_LANDING, SceneOutdoor},
-        {AREA_ID_RHAPALA_ENTRANCE, SceneOutdoor},
-        {AREA_ID_JUNK_TOWN, SceneOutdoor},
-        {AREA_ID_CHECKPOINT_BRIDGE, SceneOutdoor},
-        {AREA_ID_MYGAS, SceneOutdoor},
-        {AREA_ID_WYNDIA_CENTRAL_BATTLEFIELD, SceneOutdoor},
-        {AREA_ID_WYNDIA_EASTERN_BATTLEFIELD, SceneOutdoor},
-        {AREA_ID_MAEKYSS_GORGE, SceneOutdoor},
-        {AREA_ID_MOUNT_LEVETT, SceneOutdoor},
-        {AREA_ID_MOUNT_BOUMORE_SECOND, SceneOutdoor},
-        {AREA_ID_RHAPALA_BATTLEFIELD, SceneOutdoor},
-        {AREA_ID_URKAN_BATTLEFIELD, SceneOutdoor},
-        {AREA_ID_URKAN_TAPA, SceneOutdoor},
-        {AREA_ID_STEEL_BEACH, SceneOutdoor},
-        {AREA_ID_LIGHTHOUSE_OUTSIDE, SceneOutdoor},
-        {AREA_ID_CONTEST_OUTER, SceneOutdoor},
-        {AREA_ID_CONTEST_FIRST_FIGHT, SceneOutdoor},
-        {AREA_ID_CONTEST_GARR_FIGHT, SceneOutdoor},
-        {AREA_ID_CONTEST_EMITAI_FIGHT, SceneOutdoor},
-        {AREA_ID_ANGEL_TOWER_OUTSIDE, SceneOutdoor},
-        {AREA_ID_BEYD_TRAINING, SceneOutdoor},
-        {AREA_ID_RHAPALA_DOCK, SceneOutdoor},
-        {AREA_ID_BEFORE_MOUNT_GLAUS, SceneOutdoor},
-        {AREA_ID_BEFORE_MOUNT_GLAUS_BEFORE_NUE, SceneOutdoor},
-        {AREA_ID_MOUNT_ZUBLO_ENTRANCE, SceneOutdoor},
-        {AREA_ID_MOUNT_ZUBLO_ENTRANCE_ADULT, SceneOutdoor},
-        {AREA_ID_MOUNT_BOUMORE_FIRST, SceneOutdoor},
-        {AREA_ID_TIDAL_CAVES_OUTSIDE, SceneOutdoor},
-        {AREA_ID_DAUNA_HILLS_BATTLEFIELD, SceneOutdoor},
-        {AREA_ID_GIOTTO, SceneOutdoor},
-        {AREA_ID_CLIFF_GAIST, SceneOutdoor},
-        {AREA_ID_STEEL_BEACH_MAP, SceneOutdoor},
-        {AREA_ID_LOST_SHORE_BATTLEFIELD, SceneOutdoor},
-        {AREA_ID_KOMBINAT_ARRIVAL, SceneOutdoor},
-        {AREA_ID_STEEL_GRAVE, SceneOutdoor},
-        {AREA_ID_MACHINE_GUILD_DOCK, SceneOutdoor},
-        {AREA_ID_PARCH, SceneOutdoor},
-        {AREA_ID_FACTORY_OUTSIDE, SceneOutdoor},
-        {AREA_ID_FACTORY_OUTSIDE_SECOND, SceneOutdoor},
-        {AREA_ID_DRAGNIER_SURFACE, SceneOutdoor},
-        {AREA_ID_COLONY_OUTSIDE, SceneOutdoor},
-        {AREA_ID_CONTAINER_YARD, SceneOutdoor},
-        {AREA_ID_CAER_XHAN_LIFT_AREA, SceneOutdoor},
-        {AREA_ID_CAER_XHAN_LIFT_RIDE, SceneOutdoor},
-        {AREA_ID_CAER_XHAN_LOCK, SceneOutdoor},
-        {AREA_ID_OASIS, SceneOutdoor},
-        {AREA_ID_KOMBINAT, SceneOutdoor},
-        {AREA_ID_EDEN_TEEPO_FIGHT, SceneOutdoor},
-        {AREA_ID_FAIRY_VILLAGE_DOLPHIN, SceneOutdoor},
-        {AREA_ID_FAIRY_VILLAGE_176, SceneOutdoor},
-        {AREA_ID_FAIRY_VILLAGE_177, SceneOutdoor},
-        {AREA_ID_FAIRY_VILLAGE_178, SceneOutdoor},
-        {AREA_ID_FAIRY_VILLAGE_179, SceneOutdoor},
-        {AREA_ID_FAIRY_VILLAGE_180, SceneOutdoor},
-        {AREA_ID_FAIRY_VILLAGE_181, SceneOutdoor},
-        {AREA_ID_FAIRY_VILLAGE_182, SceneOutdoor},
-        {AREA_ID_FAIRY_VILLAGE_183, SceneOutdoor},
-        {AREA_ID_FAIRY_VILLAGE_184, SceneOutdoor},
-        {AREA_ID_FAIRY_VILLAGE_185, SceneOutdoor},
-        {AREA_ID_DESERT_BATTLEFIELD, SceneDesert},
-        {AREA_ID_DESERT_MANMO, SceneDesert},
-        {AREA_ID_DESERT_OF_DEATH_MAP, SceneDesert},
-    };
-
-    static SceneEnvironment FieldRegion()
-    {
-        if (g_GameArea.request_flags & AREA_LOAD_FLAG_WORLD_MAP)
-        {
-            return SceneMap;
-        }
-        if (g_GameArea.request_flags & AREA_LOAD_FLAG_FISHING)
-        {
-            return SceneWater;
-        }
-        if (g_GameArea.request_flags & AREA_LOAD_FLAG_FAIRY_VILLAGE)
-        {
-            return SceneOutdoor;
-        }
-        for (const AreaRegionEntry& entry : kAreaRegionTable)
-        {
-            if (entry.area_id == g_GameArea.area_id)
-            {
-                return entry.region;
-            }
-        }
-        return SceneDefault;
+        FieldViewState state{};
+        state.host_cols = -1;
+        state.visible_cols = -1;
+        return state;
     }
 
-    using FieldWeatherState = struct FieldWeatherState
-    {
-        uint32_t last_frame;
-        uint32_t clock_tick;
-        u16 last_area;
-        u8 had_camera;
-        u8 valid;
-        s32 scroll_x;
-        s32 scroll_y;
-        s32 cam_x;
-        u32 cam_y;
-        s32 cam_height;
-        s16 off_x;
-        s16 off_y;
-        s16 yaw;
-        s16 pitch;
-        double accum_x;
-        double accum_y;
-        double accum_yaw;
-    };
-
-    static FieldWeatherState s_weather_state;
-    static int s_last_widescreen_host_extra_cols = -1;
-    static int s_last_widescreen_present_extra_cols = -1;
+    static FieldViewState s_field_view = InitialFieldView();
 
     void ResetFieldEnvironmentCache(void)
     {
-        s_weather_state = {};
-        s_last_widescreen_host_extra_cols = -1;
-        s_last_widescreen_present_extra_cols = -1;
+        s_field_view = InitialFieldView();
     }
 
-    static int RegionIsOutdoor(SceneEnvironment region)
+    constexpr double kFullTurn = 6.283185307179586;
+    constexpr double kYawWrapLimit = kFullTurn * 512.0;
+
+    FieldViewState CaptureFieldView(void)
     {
-        return region == SceneWoods || region == SceneRoad || region == SceneDesert ||
-               region == SceneOutdoor || region == SceneMap || region == SceneOutdoorBattle ||
-               region == SceneWater;
+        return s_field_view;
+    }
+
+    int ValidateFieldView(const FieldViewState* state)
+    {
+        // These offsets enter the shader as floats. A valid yaw also bounds
+        // the work in WrapYaw when the camera first moves after a restore.
+        constexpr double kMaxMotion = std::numeric_limits<float>::max();
+        return state && state->valid <= 1 && state->had_camera <= 1 &&
+               std::abs(state->accum_x) <= kMaxMotion && std::abs(state->accum_y) <= kMaxMotion &&
+               std::abs(state->accum_yaw) <= kYawWrapLimit && state->host_cols >= -1 &&
+               state->host_cols <= psx::kMaxWidescreenRenderExtraCols &&
+               state->visible_cols >= -1 && state->visible_cols <= psx::kMaxWidescreenExtraCols &&
+               ((state->host_cols < 0) == (state->visible_cols < 0));
+    }
+
+    void RestoreFieldView(const FieldViewState* state)
+    {
+        s_field_view = *state;
     }
 
     static double WrapYaw(double yaw)
     {
-        const double k_pi2 = 6.283185307179586;
-        const double k_yaw_wrap_limit = k_pi2 * 512.0;
-        const double k_yaw_wrap_step = k_pi2 * 256.0;
-        while (yaw > k_yaw_wrap_limit)
+        const double k_yaw_wrap_step = kFullTurn * 256.0;
+        while (yaw > kYawWrapLimit)
         {
             yaw -= k_yaw_wrap_step;
         }
-        while (yaw < -k_yaw_wrap_limit)
+        while (yaw < -kYawWrapLimit)
         {
             yaw += k_yaw_wrap_step;
         }
@@ -277,7 +106,6 @@ extern "C"
 
     static void AccumulateWeatherCameraMotion()
     {
-        const double k_pi2 = 6.283185307179586;
         const double k_focal = 1000.0;
         const double k_default_depth = 4500.0;
         const double k_min_depth = 512.0;
@@ -286,16 +114,19 @@ extern "C"
         const double k_max_world_step = 4096.0;
         // Camera_Update smoothly glides g_AreaCamera.x/y toward scroll_x/y; the Desert map
         // bypasses Camera_Update so track continuous 16.16 scroll_x/y there.
-        const double dc_x = (double)(g_AreaCamera.x - s_weather_state.cam_x) * 0.5;
-        const double dc_y = (double)(s32)(g_AreaCamera.y - s_weather_state.cam_y) * 0.5;
+        const double dc_x = (static_cast<double>(g_AreaCamera.x) - s_field_view.cam_x) * 0.5;
+        const double dc_y = (double)(s32)(g_AreaCamera.y - s_field_view.cam_y) * 0.5;
         const double ds_x =
-            -(double)(g_AreaCamera.scroll_x.fixed - s_weather_state.scroll_x) * k_scroll_to_gte;
+            -(static_cast<double>(g_AreaCamera.scroll_x.fixed) - s_field_view.scroll_x) *
+            k_scroll_to_gte;
         const double ds_y =
-            -(double)(g_AreaCamera.scroll_y.fixed - s_weather_state.scroll_y) * k_scroll_to_gte;
+            -(static_cast<double>(g_AreaCamera.scroll_y.fixed) - s_field_view.scroll_y) *
+            k_scroll_to_gte;
         const int use_scroll = g_GameArea.area_id == AREA_ID_DESERT_OF_DEATH_MAP;
         const double dx_w = use_scroll ? ds_x : dc_x;
         const double dy_w = use_scroll ? ds_y : dc_y;
-        const double dz_w = (double)(g_AreaCamera.height - s_weather_state.cam_height) * 0.5;
+        const double dz_w =
+            (static_cast<double>(g_AreaCamera.height) - s_field_view.cam_height) * 0.5;
         if (dx_w < -k_max_world_step || dx_w > k_max_world_step || dy_w < -k_max_world_step ||
             dy_w > k_max_world_step || dz_w < -k_max_world_step || dz_w > k_max_world_step)
         {
@@ -308,54 +139,39 @@ extern "C"
         const double m11 = (double)g_AreaCamera.matrix.m[1][1] * k_fixed_scale;
         const double m12 = (double)g_AreaCamera.matrix.m[1][2] * k_fixed_scale;
         const double dcam_x = (m00 * dx_w) + (m01 * dy_w) + (m02 * dz_w) +
-                              (double)(g_AreaCameraOffsetX - s_weather_state.off_x);
+                              (double)(g_AreaCameraOffsetX - s_field_view.off_x);
         const double dcam_y = (m10 * dx_w) + (m11 * dy_w) + (m12 * dz_w) +
-                              (double)(g_AreaCameraOffsetY - s_weather_state.off_y);
+                              (double)(g_AreaCameraOffsetY - s_field_view.off_y);
         // True target depth in Camera_Update is 0x1194 + offset_z (matrix.t[2] includes
         // the large rotated view origin offset and varies wildly with yaw/position).
         const double z = std::max(k_default_depth + (double)g_AreaCameraOffsetZ, k_min_depth);
         const double proj = k_focal / z;
         const int dyaw_u =
-            ((g_AreaCamera.angle.vz - s_weather_state.yaw + ANGLE_180) & ANGLE_MASK) - ANGLE_180;
+            ((g_AreaCamera.angle.vz - s_field_view.yaw + ANGLE_180) & ANGLE_MASK) - ANGLE_180;
         const int dpitch_u =
-            ((g_AreaCamera.angle.vx - s_weather_state.pitch + ANGLE_180) & ANGLE_MASK) - ANGLE_180;
-        const double dyaw = (double)dyaw_u * (k_pi2 * k_fixed_scale);
-        const double dpitch = (double)dpitch_u * (k_pi2 * k_fixed_scale);
-        s_weather_state.accum_x += dcam_x * proj;
-        s_weather_state.accum_y += dcam_y * proj + dpitch * kPitchScreenScale;
-        s_weather_state.accum_yaw = WrapYaw(s_weather_state.accum_yaw + dyaw);
+            ((g_AreaCamera.angle.vx - s_field_view.pitch + ANGLE_180) & ANGLE_MASK) - ANGLE_180;
+        const double dyaw = (double)dyaw_u * (kFullTurn * k_fixed_scale);
+        const double dpitch = (double)dpitch_u * (kFullTurn * k_fixed_scale);
+        s_field_view.accum_x += dcam_x * proj;
+        s_field_view.accum_y += dcam_y * proj + dpitch * kPitchScreenScale;
+        s_field_view.accum_yaw = WrapYaw(s_field_view.accum_yaw + dyaw);
     }
 
     static void StoreWeatherCameraState(uint32_t frame, int has_camera)
     {
-        s_weather_state.last_frame = frame;
-        s_weather_state.last_area = g_GameArea.area_id;
-        s_weather_state.had_camera = (u8)(has_camera != 0);
-        s_weather_state.scroll_x = g_AreaCamera.scroll_x.fixed;
-        s_weather_state.scroll_y = g_AreaCamera.scroll_y.fixed;
-        s_weather_state.cam_x = g_AreaCamera.x;
-        s_weather_state.cam_y = g_AreaCamera.y;
-        s_weather_state.cam_height = g_AreaCamera.height;
-        s_weather_state.off_x = g_AreaCameraOffsetX;
-        s_weather_state.off_y = g_AreaCameraOffsetY;
-        s_weather_state.yaw = g_AreaCamera.angle.vz;
-        s_weather_state.pitch = g_AreaCamera.angle.vx;
-        s_weather_state.valid = 1;
-    }
-
-    static uint8_t ComputeEnvironmentFlags(int paused)
-    {
-        uint8_t flags = SceneEnvFlagHasClock;
-        if (paused != 0)
-        {
-            flags |= SceneEnvFlagPaused;
-        }
-        if (g_GameArea.area_id == AREA_ID_DAUNA_MINE_INTRO ||
-            g_GameArea.area_id == AREA_ID_DAUNA_MINE_WHELP)
-        {
-            flags |= SceneEnvFlagChrysm;
-        }
-        return flags;
+        s_field_view.last_frame = frame;
+        s_field_view.last_area = g_GameArea.area_id;
+        s_field_view.had_camera = (u8)(has_camera != 0);
+        s_field_view.scroll_x = g_AreaCamera.scroll_x.fixed;
+        s_field_view.scroll_y = g_AreaCamera.scroll_y.fixed;
+        s_field_view.cam_x = g_AreaCamera.x;
+        s_field_view.cam_y = g_AreaCamera.y;
+        s_field_view.cam_height = g_AreaCamera.height;
+        s_field_view.off_x = g_AreaCameraOffsetX;
+        s_field_view.off_y = g_AreaCameraOffsetY;
+        s_field_view.yaw = g_AreaCamera.angle.vz;
+        s_field_view.pitch = g_AreaCamera.angle.vx;
+        s_field_view.valid = 1;
     }
 
     static void AdvanceWeatherClock(SceneEnvironment region, uint32_t dt, int paused,
@@ -365,42 +181,81 @@ extern "C"
         {
             return;
         }
-        if (RegionIsOutdoor(region) && !paused)
+        if (psx::ReceivesSunlight(region) && !paused)
         {
-            s_weather_state.clock_tick += dt;
+            s_field_view.clock_tick += dt;
         }
-        if (has_camera && same_area && s_weather_state.had_camera)
+        if (has_camera && same_area && s_field_view.had_camera)
         {
             AccumulateWeatherCameraMotion();
         }
     }
 
+    static uint16_t FieldLightAtlas(int area)
+    {
+        switch (area)
+        {
+        case AREA_ID_MCNEIL_MANOR:
+            return SceneAtlasManor;
+        case AREA_ID_NO_SCRIPT_36:
+        case AREA_ID_CLIFF_GAIST:
+            return SceneAtlasHearth;
+        case AREA_ID_CONTEST_FIRST_FIGHT:
+            return SceneAtlasMagma;
+        case AREA_ID_MYRIA_STATION_WORKERS:
+        case AREA_ID_MYRIA_STATION_MAIN_HALL:
+        case AREA_ID_MYRIA_STATION_HEAL:
+        case AREA_ID_MYRIA_STATION_HE_SHELLS:
+        case AREA_ID_MYRIA_STATION_PLANT_ROOM:
+        case AREA_ID_MYRIA_STATION_AFTER_SAMPLES:
+        case AREA_ID_MYRIA_STATION_MYRIA_ROOM:
+        case AREA_ID_UNUSED_190:
+            return SceneAtlasStation;
+        case AREA_ID_RYU_DREAM_FIRST:
+        case AREA_ID_RYU_DREAM_LAST:
+            return SceneAtlasDream;
+        case AREA_ID_DAUNA_MINE_WHELP:
+            return SceneAtlasWhelp;
+        case AREA_ID_MOUNT_ZUBLO_GISSHAN:
+            return SceneAtlasVolcano;
+        case AREA_ID_SYN_CITY:
+            return SceneAtlasMarket;
+        case AREA_ID_CAER_XHAN_LOCK:
+            return SceneAtlasLock;
+        case AREA_ID_BLACK_SHIP_EARLY:
+            return SceneAtlasBridge;
+        case AREA_ID_TIDAL_CAVES_OUTSIDE:
+            return SceneAtlasTidal;
+        default:
+            return SceneAtlasCommon;
+        }
+    }
+
     static void UpdateWeatherAndClock(FieldEnvironment* env, int paused, int has_camera)
     {
-        constexpr double kPi2 = 6.283185307179586;
         constexpr double kFixedScale = 1.0 / 4096.0;
         const uint32_t frame = g_FrameCount;
-        const int same_area =
-            s_weather_state.valid && s_weather_state.last_area == g_GameArea.area_id;
-        const int monotonic = s_weather_state.valid && frame >= s_weather_state.last_frame;
-        const uint32_t dt = monotonic ? (frame - s_weather_state.last_frame) : 0U;
+        const int same_area = s_field_view.valid && s_field_view.last_area == g_GameArea.area_id;
+        const int monotonic = s_field_view.valid && frame >= s_field_view.last_frame;
+        const uint32_t dt = monotonic ? (frame - s_field_view.last_frame) : 0U;
 
         if (!same_area || !monotonic)
         {
-            s_weather_state.accum_x = 0.0;
-            s_weather_state.accum_y = 0.0;
-            s_weather_state.accum_yaw =
-                (double)(g_AreaCamera.angle.vz & ANGLE_MASK) * (kPi2 * kFixedScale);
+            s_field_view.accum_x = 0.0;
+            s_field_view.accum_y = 0.0;
+            s_field_view.accum_yaw =
+                (double)(g_AreaCamera.angle.vz & ANGLE_MASK) * (kFullTurn * kFixedScale);
         }
         AdvanceWeatherClock(env->region, dt, paused, has_camera, same_area);
         StoreWeatherCameraState(frame, has_camera);
 
-        env->cam_x = (float)s_weather_state.accum_x;
-        env->cam_y = (float)s_weather_state.accum_y;
-        env->cam_yaw = (float)s_weather_state.accum_yaw;
-        env->clock_tick = s_weather_state.clock_tick;
+        env->cam_x = (float)s_field_view.accum_x;
+        env->cam_y = (float)s_field_view.accum_y;
+        env->cam_yaw = (float)s_field_view.accum_yaw;
+        env->clock_tick = s_field_view.clock_tick;
         env->area_id = (uint16_t)g_GameArea.area_id;
-        env->flags = ComputeEnvironmentFlags(paused);
+        env->light_atlas = FieldLightAtlas(g_GameArea.area_id);
+        env->flags = bof3::FieldEnvironmentFlags(paused != 0);
     }
 
     enum : std::uint16_t
@@ -494,11 +349,8 @@ extern "C"
 
     static bool IsFieldEnvironmentPaused() noexcept
     {
-        if (g_GameMode != GAME_MODE_FIELD)
-        {
-            return true;
-        }
-        return ((g_Game.flags & (GAME_FLAG_MENU_LOCK | GAME_FLAG_SCRIPT_ACTIVE)) != 0) ||
+        return g_GameMode != GAME_MODE_FIELD ||
+               ((g_Game.flags & (GAME_FLAG_MENU_LOCK | GAME_FLAG_SCRIPT_ACTIVE)) != 0) ||
                ((g_Game.walk_flags &
                  (AREA_WALK_MENU_ACTIVE | AREA_WALK_TRANSITION | AREA_WALK_MAP_LOADING)) != 0);
     }
@@ -563,7 +415,7 @@ extern "C"
     {
         const PartyMember* leader = &g_Game.members[0];
         const int paused = IsFieldEnvironmentPaused();
-        environment->region = FieldRegion();
+        environment->region = bof3::FieldRegion();
         environment->frame = g_FrameCount;
         environment->active_bmagic_id = 0U;
         UpdateWeatherAndClock(environment, paused,
@@ -573,6 +425,7 @@ extern "C"
             environment->foot_view_z = 0.0F;
             return &g_GfxCurrentBuffer->ot[GFX_LAYER_SCENE_BACK];
         }
+        environment->scenery_limits = bof3::FieldSceneryLimits();
         environment->foot_x = leader->screen_x.signed_value;
         environment->foot_y = leader->screen_y.signed_value;
         environment->foot_view_z =
@@ -889,7 +742,8 @@ extern "C"
     {
         constexpr u16 kActiveSpell = BATTLE_STATE_EFFECT_LOADING | BATTLE_STATE_AP_PAID;
         environment->frame = g_FrameCount;
-        environment->region = RegionIsOutdoor(FieldRegion()) ? SceneOutdoorBattle : SceneBattle;
+        environment->region =
+            psx::ReceivesSunlight(bof3::FieldRegion()) ? SceneOutdoorBattle : SceneBattle;
         UpdateWeatherAndClock(environment, 0, 1);
         const bool spell_fx =
             (g_Battle.action_type == BATTLE_ACTION_ABILITY ||
@@ -994,17 +848,20 @@ extern "C"
             (wide_gameplay ? SceneEnvFlagWidescreenScene : SceneEnvFlagStandard4x3Scene));
     }
 
+    int FieldViewportChanged(void)
+    {
+        return s_field_view.host_cols != psx::WidescreenHostExtraCols() ||
+               s_field_view.visible_cols != psx::WidescreenVisibleExtraCols();
+    }
+
     static void RefreshAreaCameraOnWidescreenChange() noexcept
     {
-        const int host_extra_cols = psx::WidescreenHostExtraCols();
-        const int present_extra_cols = psx::WidescreenVisibleExtraCols();
-        if (host_extra_cols == s_last_widescreen_host_extra_cols &&
-            present_extra_cols == s_last_widescreen_present_extra_cols)
+        if (!FieldViewportChanged())
         {
             return;
         }
-        s_last_widescreen_host_extra_cols = host_extra_cols;
-        s_last_widescreen_present_extra_cols = present_extra_cols;
+        s_field_view.host_cols = psx::WidescreenHostExtraCols();
+        s_field_view.visible_cols = psx::WidescreenVisibleExtraCols();
         const AreaMapBundle* bundle = AREA_MAP_BUNDLE;
         if (bundle != nullptr && bundle->width != 0U && bundle->height != 0U)
         {

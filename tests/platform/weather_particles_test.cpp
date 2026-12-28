@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <doctest.h>
 #include <limits>
+#include <numbers>
 #include <span>
 #include <string_view>
 
@@ -58,6 +59,68 @@ TEST_CASE("weather_particles: presets and kinds round-trip cleanly")
     CHECK(!FindParticleKind("nonexistent_kind").has_value());
 }
 
+TEST_CASE("weather_particles: changing skies follow the outdoor clock across stops and wraps")
+{
+    FieldEnvironment env{};
+    env.frame = 1800U;
+    CHECK(WeatherStrength(env, 0) == 0.0F);
+    CHECK(WeatherStrength(env, 2) == 1.0F);
+    CHECK(WeatherStrength(env, kShowersMode) == 0.0F);
+    env.flags = SceneEnvFlagHasClock | SceneEnvFlagPaused;
+    for (const float expected : {1.0F, 0.5F, 0.0F, 0.5F, 1.0F})
+    {
+        CHECK(WeatherStrength(env, kShowersMode) == expected);
+        env.frame += 137U;
+        CHECK(WeatherStrength(env, kShowersMode) == expected);
+        env.clock_tick += 900U;
+    }
+}
+
+TEST_CASE("weather_particles: wind scales consistently and only ambient drops retire on exit")
+{
+    ClearWeatherModOverrides();
+    SetWeatherVanillaDisabled(false);
+    auto config = MakeDefaultWeatherConfig(WeatherPreset::Rain, 1.25F);
+    config.wind_x = -0.35F;
+    config.wind_y = 0.85F;
+    // The same seeded raindrop travels by the configured wind in normalized units.
+    const auto drop = [](WeatherConfig rain, float scale)
+    {
+        ClearParticles();
+        SeedWeatherParticles(712U);
+        SetWeatherOverride(rain);
+        StepWeatherParticles(0.1F);
+        std::array<WeatherParticleVertex, kVerticesPerWeatherParticle> quad{};
+        CHECK(FillParticleVertices(quad.data(), quad.size(), 320.0F * scale, 240.0F * scale) ==
+              quad.size());
+        return quad;
+    };
+    const auto normal = drop(config, 1.0F);
+    const auto doubled = drop(config, 2.0F);
+    CHECK(normal[kQuadCornerTL].x > normal[kQuadCornerBL].x);
+    for (std::size_t i = 0; i < normal.size(); ++i)
+    {
+        CHECK(doubled[i].x == doctest::Approx(normal[i].x * 2.0F));
+        CHECK(doubled[i].y == doctest::Approx(normal[i].y * 2.0F));
+    }
+    auto calm = config;
+    calm.wind_y = 0.0F;
+    const auto still = drop(calm, 1.0F);
+    const auto center_y = [](const auto& quad)
+    { return 0.5F * (quad[kQuadCornerTL].y + quad[kQuadCornerBR].y); };
+    CHECK(center_y(normal) - center_y(still) == doctest::Approx(0.85F * 0.1F * 240.0F));
+
+    // Room changes retire ambient weather and preserve independent combat bursts.
+    CHECK(ActiveParticleCount() > 0U);
+    CHECK(EmitParticles({.kind = ParticleKind::HolyMote, .count = 1U, .life_sec = 2.0F}) == 1U);
+    SetAreaWeatherOverride(9U, {});
+    StepWeatherParticles(0.05F, 9U);
+    CHECK(ActiveParticleCount() == 1U);
+
+    // Reject unsupported schema version.
+    ClearWeatherModOverrides();
+}
+
 TEST_CASE("weather_particles: fixed SOA pool cap, swap-remove, depth sort, and RC lights")
 {
     ClearWeatherModOverrides();
@@ -92,6 +155,24 @@ TEST_CASE("weather_particles: fixed SOA pool cap, swap-remove, depth sort, and R
     }
     CHECK(ActiveParticleCount() == 0U);
     CHECK(!HasActiveParticleLights());
+
+    // Light identity follows the surviving emitter through a swap removal.
+    for (const float life : {0.15F, 1.0F})
+    {
+        CHECK(EmitParticles({.kind = ParticleKind::FlameCinder,
+                             .count = 1U,
+                             .speed = 0.0F,
+                             .life_sec = life,
+                             .emissive = 1.0F}) == 1U);
+    }
+    StepWeatherParticles(0.05F);
+    CHECK(FillParticleLights(lights.data(), lights.size()) == 2U);
+    const auto survivor = lights[1].id;
+    CHECK(survivor != lights[0].id);
+    StepWeatherParticles(0.1F);
+    CHECK(FillParticleLights(lights.data(), lights.size()) == 1U);
+    CHECK(lights[0].id == survivor);
+    ClearParticles();
 
     // Verify Effect particles emit strictly before EffectFront particles.
     CHECK(EmitParticles({
@@ -639,6 +720,38 @@ TEST_CASE("weather_particles: animated_lifetime fractional kind encoding preserv
     CHECK(static_cast<int>(verts[0].kind + 0.5F) == static_cast<int>(ParticleKind::SlashArc));
     CHECK(static_cast<int>(verts[kVerticesPerWeatherParticle].kind + 0.5F) ==
           static_cast<int>(ParticleKind::ClawRend));
+
+    // A diagonal cast covers the same logical pixels from 4:3 through 4:1.
+    const auto cast_offset = [&verts](float width, bool combat)
+    {
+        ClearParticles();
+        SeedWeatherParticles(777U);
+        SetWeatherLogicalViewWidth(width);
+        CHECK(EmitParticles({.kind = ParticleKind::SlashArc,
+                             .count = 1U,
+                             .spread_x = 0.08F,
+                             .spread_y = 0.0F,
+                             .speed = 0.25F,
+                             .dir_angle_rad = std::numbers::pi_v<float> * 0.25F,
+                             .cone_half_angle_rad = 0.0F,
+                             .velocity_aligned = true,
+                             .animated_lifetime = combat}) == 1U);
+        StepWeatherParticles(0.05F);
+        CHECK(FillParticleVertices(verts.data(), verts.size(), width, 240.0F) ==
+              kVerticesPerWeatherParticle);
+        if (combat)
+        {
+            CHECK((verts[1].x - verts[0].x) == doctest::Approx(verts[1].y - verts[0].y));
+        }
+        return (verts[0].x + verts[2].x - width) * 0.5F;
+    };
+    const float narrow = cast_offset(320.0F, true);
+    CHECK(cast_offset(854.0F, true) == doctest::Approx(narrow));
+    CHECK(cast_offset(960.0F, true) == doctest::Approx(narrow));
+    // The existing normalized spread and velocity of script particles stay viewport-relative.
+    const float legacy = cast_offset(320.0F, false);
+    CHECK(cast_offset(960.0F, false) == doctest::Approx(legacy * 3.0F));
+    SetWeatherLogicalViewWidth(320.0F);
 
     // Oklab color-shift round-trip preserves neutral mid-gray and warm gold/orange palettes.
     ClearParticles();

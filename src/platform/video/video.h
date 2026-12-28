@@ -75,6 +75,7 @@ struct VideoConfigSnapshot
     int radiance_cascades = 0;
     int soft_shadows = 0;
     int light_intensity = 65;
+    int base_light = 100;
     int light_reach = 80;
     int shadow_strength = 80;
     int ambient_occlusion = 0;
@@ -230,6 +231,7 @@ void SetDisplayEffect(int mode);
 struct LightControls
 {
     int light_intensity = 65;
+    int base_light = 100;
     int light_reach = 80;
     int shadow_strength = 80;
     int ambient_occlusion = 0;
@@ -244,6 +246,7 @@ struct LightControls
     int experimental_shadow_mode = 0;
     int experimental_spell_aura_mode = 0;
     bool diorama_details = false;
+    bool wide_boss_framing = true;
     bool reduced_motion = false;
     bool impact_motion = false;
 
@@ -573,6 +576,8 @@ void ResetGPUForSoftReset();
 unsigned char* AllocVRAMDump(int& width, int& height);
 unsigned char* AllocCapturedFrame(int& width, int& height);
 unsigned char* AllocCapturedCompositeFrame(int& width, int& height);
+/// Set the virtual drawable before the first headless frame. A zero size selects raw capture.
+void SetHeadlessPresentationSize(int width, int height);
 unsigned char* AllocCapturedPresentFrame(int width, int height);
 
 void SetOverlayHooks(IOverlayHooks* hooks);

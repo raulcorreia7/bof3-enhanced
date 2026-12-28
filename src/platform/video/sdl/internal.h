@@ -8,12 +8,20 @@
 namespace platform::gfx
 {
 struct RenderDynamicLight;
+struct RenderVRAMLightRule;
 
 namespace detail
 {
 GPUContext& ActiveGPU();
 GpuFeatureCapabilities ProbeGpuFeatureCapabilities(SDL_GPUDevice* dev, bool headless) noexcept;
 std::uint64_t ComputeGPUMemoryBytes() noexcept;
+inline constexpr auto kLightRaisedAlpha = kOpaqueAlpha - 1;
+inline constexpr auto kFlameClut = 0x78C7U;
+inline constexpr auto kBeaconClut = 0x7A80U;
+inline constexpr std::uint32_t kWarmFixture = 0xFFBD6AU;
+[[nodiscard]] bool IsLantern(const GPUVertex& v) noexcept;
+void QueueFixture(GPUContext& gpu, std::span<const GPUVertex> vertices, bool wick) noexcept;
+void CollectFixtures(GPUContext& gpu, std::span<const RenderVRAMLightRule> rules = {}) noexcept;
 
 [[nodiscard]] inline unsigned EffectiveMaxTextureDim() noexcept
 {
@@ -440,6 +448,7 @@ void MarkVRAMDirty(const SDL_Rect& rect);
 void NoteClutRowUpload(const SDL_Rect& area) noexcept;
 void NoteTexturePageUpload(const SDL_Rect& area) noexcept;
 void InvalidateUploadCache(const SDL_Rect& dirty) noexcept;
+[[nodiscard]] std::uint64_t HashTextureUpload(std::span<const std::uint16_t> words) noexcept;
 [[nodiscard]] bool LookupUploadCache(const SDL_Rect& area, std::uint64_t hash) noexcept;
 void RecordUploadCache(const SDL_Rect& area, std::uint64_t hash) noexcept;
 void ClearUploadCache();

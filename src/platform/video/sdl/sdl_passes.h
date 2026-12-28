@@ -16,6 +16,16 @@ enum class OverlayLayerState : std::uint8_t
 struct DisplayPageState
 {
     FieldEnvironment environment{};
+    FixtureList fixtures{};
+
+    struct LampPost
+    {
+        std::uint32_t id = 0;
+        detail::ProjectedPoint foot{};
+    };
+
+    std::array<LampPost, FixtureList::kCapacity> posts{};
+    std::size_t post_count = 0U;
     bool light = false;
     bool light_sources = false;
     bool material_normal = false;
@@ -54,10 +64,12 @@ struct DisplayPageState
         light = battle_reveal = battle_reveal_midpoint = false;
         scene_depth = scene_depth_midpoint = false;
         light_tick.reset();
+        fixtures.count = post_count = 0U;
     }
 
     void ClearAuxAttachments() noexcept
     {
+        fixtures.count = post_count = 0U;
         projection_focal = 0.0F;
         projection_cx = 0.0F;
         projection_cy = 0.0F;
@@ -79,6 +91,9 @@ struct DisplayPageState
     void MirrorFrom(const DisplayPageState& src, std::uint64_t tick) noexcept
     {
         environment = src.environment;
+        fixtures = src.fixtures;
+        posts = src.posts;
+        post_count = src.post_count;
         light = true;
         light_sources = src.light_sources;
         material_normal = src.material_normal;
@@ -200,6 +215,33 @@ struct GPUPresentConfig
     std::array<DisplayPageState, 2> pages{};
     psx::SceneLayer scene_layer = psx::SceneLayer::Inactive;
     psx::DrawBucket draw_bucket = psx::DrawBucket::Unknown;
+    std::uint8_t scenery_limits = 0;
+
+    [[nodiscard]] bool FrameLeftStage(std::size_t page) const noexcept
+    {
+        return light_controls.wide_boss_framing && light_controls.diorama_details &&
+               pages[page].light && (pages[page].environment.flags & SceneEnvFlagLeftStage) != 0U;
+    }
+
+    void ClipScenery(SDL_Rect& clip, int extra) const noexcept
+    {
+        const bool scenery =
+            draw_bucket == psx::DrawBucket::FieldScene || draw_bucket == psx::DrawBucket::SceneBack;
+        if (!scenery || scenery_limits == 0 || extra <= 0 || clip.x != 0 ||
+            clip.w != psx::kRetailViewportWidth + 2 * extra)
+        {
+            return;
+        }
+        const auto inset = [extra](int units)
+        {
+            const int limit = units * SceneWingUnit;
+            return limit > 0 && limit < extra ? extra - limit : 0;
+        };
+        const int left = inset(scenery_limits & SceneWingMask);
+        clip.x += left;
+        clip.w -= left + inset(scenery_limits >> SceneWingBits);
+    }
+
     LayerIsolationDebugMode layer_isolation_debug = LayerIsolationDebugMode::Composite;
     std::optional<FieldEnvironment> pending_world_env;
     SceneFadeState scene_fade{};
@@ -214,6 +256,13 @@ struct GPUPresentConfig
     float last_weather_cam_y = 0.0F;
     std::uint16_t last_weather_area_id = 0xFFFFU;
     bool cam_delta_valid = false;
+
+    // The paint stays stable when the last lamp crosses the edge of the view.
+    [[nodiscard]] bool TrimScenery() const noexcept
+    {
+        return light_controls.base_light < 100 && LightMode() != RadianceLightMode::Off &&
+               feature_caps.tier != GpuFeatureTier::Basic;
+    }
 
     [[nodiscard]] RadianceLightMode LightMode() const noexcept
     {
@@ -386,6 +435,7 @@ struct GPUPresentConfig
     unsigned pending_internal_res = 1;
     int win_w = platform::gfx::detail::kDefaultWindowWidth;
     int win_h = platform::gfx::detail::kDefaultWindowHeight;
+    bool headless_drawable = false;
     VsyncMode vsync_mode = VsyncMode::Auto;
     std::optional<VsyncMode> pending_vsync_mode;
 

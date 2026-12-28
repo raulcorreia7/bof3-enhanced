@@ -1138,6 +1138,21 @@ void CheckScenePresetAtmosphereDefaults(const fs::path& folder)
            diorama.depth_fog == 1 && diorama.bloom == 1 && diorama.spell_particles == 1 &&
            diorama.shadow_strength == 100 && diorama.experimental_shadow_mode == 3 &&
            diorama.experimental_spell_aura_mode == 0));
+    CHECK(diorama.base_light == 88);
+    auto changed_look = diorama;
+    CHECK(ApplySettingAssignment(changed_look, "video.look_preset=modern_hd"));
+    CHECK(changed_look.base_light == 100);
+    Settings locked{};
+    ApplyVanillaSettings(locked);
+    CHECK(ApplyCliSettingOverrides(
+        Parse({"bof3", "--vanilla", "--set", "video.scene_preset=diorama", "--set",
+               "video.bloom=subtle", "--set", "audio.music_volume=0"}),
+        locked));
+    CHECK((scene->get_int(locked) == 0 && !locked.diorama_details && locked.bloom == 0));
+    CHECK(locked.music_volume == 0.0F);
+    CHECK(ApplySettingAssignment(diorama, "video.base_light=100"));
+    CHECK(scene->get_int(diorama) == 4);
+    CHECK(ApplySettingAssignment(diorama, "display.wide_boss_framing=false"));
     CHECK(ApplySettingAssignment(diorama, "video.shadow_strength=200"));
     CHECK(diorama.shadow_strength == 200);
     CHECK(ApplySettingAssignment(diorama, "video.scene_preset=diorama"));
@@ -1146,6 +1161,7 @@ void CheckScenePresetAtmosphereDefaults(const fs::path& folder)
     CHECK(SaveSettings(file, diorama));
     const auto saved = ReadSettings(file);
     CHECK((scene->get_int(saved) == 5 && saved.diorama_details && saved.reduced_motion));
+    CHECK((saved.base_light == 88 && !saved.wide_boss_framing));
     CHECK((diorama.weather == 0 && diorama.day_night_cycle == 0));
     diorama.depth_of_field = 1;
     CHECK(scene->get_int(diorama) == 4);

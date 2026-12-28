@@ -191,7 +191,7 @@ private:
                 has_any = true;
             }
         }
-        const auto render_toml_entry = archive->Find("media/materials/render.toml");
+        const auto render_toml_entry = archive->Find(kRenderSettingsPath);
         if (render_toml_entry == PackEntry::File)
         {
             m_render_toml = archive.get();
@@ -208,15 +208,9 @@ private:
     {
         if (file.starts_with("media/render/"))
         {
-            if (IsCompanionBrightmapFilename(file))
-            {
-                m_companions = true;
-            }
-            else
-            {
-                Claim(file, std::string_view("media/render/").size(), archive);
-                m_raw |= file.ends_with(".rgba");
-            }
+            Claim(file, std::string_view("media/render/").size(), archive);
+            m_companions |= IsCompanionBrightmapFilename(file);
+            m_raw |= file.ends_with(".rgba");
             return;
         }
         if (file.starts_with("media/items/"))
@@ -334,8 +328,7 @@ public:
         {
             return std::nullopt;
         }
-        constexpr std::size_t kMaxRenderTOMLBytes = 256UZ * 1024UZ;
-        const auto bytes = pack->ReadAll("media/materials/render.toml", kMaxRenderTOMLBytes);
+        const auto bytes = pack->ReadAll(kRenderSettingsPath, kMaxRenderTOMLBytes);
         if (!bytes || bytes->empty())
         {
             return std::nullopt;
@@ -482,11 +475,11 @@ public:
         }
         if (!mask && want_mask)
         {
-            mask = ResolveCompanionMask(pack, "emissive", width, height, id, raw_id);
+            mask = ResolveCompanionMask("emissive", width, height, id, raw_id);
         }
         if (!mask && want_mask)
         {
-            mask = ResolveCompanionMask(pack, "render", width, height, id, raw_id);
+            mask = ResolveCompanionMask("render", width, height, id, raw_id);
         }
         return mask;
     }
@@ -555,15 +548,14 @@ public:
     }
 
     [[nodiscard]] platform::media::TextureDecodeCache::ImagePtr
-    ResolveOptionalCompanion(const PackArchive* pack, std::string_view folder, bool requested,
-                             int width, int height, std::string_view id,
-                             std::string_view raw_id) const
+    ResolveOptionalCompanion(std::string_view folder, bool requested, int width, int height,
+                             std::string_view id, std::string_view raw_id) const
     {
         if (!requested)
         {
             return nullptr;
         }
-        return ResolveCompanionMap(pack, folder, width, height, id, raw_id);
+        return ResolveCompanionMap(folder, width, height, id, raw_id);
     }
 
     [[nodiscard]] bool ResolveCompanionsAndCoverage(const PackArchive* pack, int width, int height,
@@ -580,9 +572,9 @@ public:
             mask = BuildSpectralFallbackMask(width, height, original, chosen_id);
         }
         const auto normal_img = ResolveOptionalCompanion(
-            pack, "normals", info.normal_rgba != nullptr || !has_albedo, width, height, id, raw_id);
+            "normals", info.normal_rgba != nullptr || !has_albedo, width, height, id, raw_id);
         const auto orm_img = ResolveOptionalCompanion(
-            pack, "orm", info.orm_rgba != nullptr || !has_albedo, width, height, id, raw_id);
+            "orm", info.orm_rgba != nullptr || !has_albedo, width, height, id, raw_id);
         if (!has_albedo)
         {
             if (!mask && !normal_img && !orm_img)
@@ -793,50 +785,27 @@ private:
 
     void ApplyPackRenderOverrides() const
     {
-        if (const auto toml = ReadRenderOverridesTOML())
+        platform::gfx::RenderOverrides parsed;
+        if (const auto toml = ReadRenderOverridesTOML();
+            toml && !platform::gfx::ParseRenderOverridesTOML(*toml, parsed))
         {
-            platform::gfx::RenderOverrides parsed;
-            if (platform::gfx::ParseRenderOverridesTOML(*toml, parsed))
-            {
-                platform::gfx::SetPackRenderOverrides(parsed);
-            }
-            else
-            {
-                core::Log::Warn("disc", "Failed to parse media/materials/render.toml");
-            }
+            core::Log::Warn("disc", "Failed to parse media/materials/render.toml");
         }
-        else
-        {
-            platform::gfx::SetPackRenderOverrides({});
-        }
-    }
-
-    [[nodiscard]] const PackArchive* ResolveCompanionArchive(const PackArchive* preferred,
-                                                             std::string_view path) const
-    {
-        if (const PackArchive* pack = m_mods.Resolve(path, &m_base))
-        {
-            return pack;
-        }
-        return (preferred != nullptr && preferred->FileSize(path)) ? preferred : nullptr;
+        platform::gfx::SetPackRenderOverrides(parsed);
     }
 
     [[nodiscard]] platform::media::TextureDecodeCache::ImagePtr
-    ResolveCompanionMaskForKey(const PackArchive* preferred, std::string_view folder, int width,
-                               int height, std::string_view key) const
+    ResolveCompanionMaskForKey(std::string_view folder, int width, int height,
+                               std::string_view key) const
     {
-        const std::array<std::string_view, 4> suffixes =
-            folder == "render"
-                ? std::array<std::string_view, 4>{"_e", "_brightmap", "_emissive", ""}
-                : kBrightmapSuffixes;
-        for (const std::string_view suffix : suffixes)
+        for (const auto suffix : kBrightmapSuffixes)
         {
             if (folder == "render" && suffix.empty())
             {
                 continue;
             }
             const auto path = std::format("media/{}/{}{}.png", folder, key, suffix);
-            const PackArchive* pack = ResolveCompanionArchive(preferred, path);
+            const PackArchive* pack = m_mods.Resolve(path, &m_base);
             if (pack == nullptr)
             {
                 continue;
@@ -850,28 +819,26 @@ private:
     }
 
     [[nodiscard]] platform::media::TextureDecodeCache::ImagePtr
-    ResolveCompanionMask(const PackArchive* preferred, std::string_view folder, int width,
-                         int height, std::string_view id, std::string_view raw_id) const
+    ResolveCompanionMask(std::string_view folder, int width, int height, std::string_view id,
+                         std::string_view raw_id) const
     {
-        if (!m_base.HasCompanions() && !m_mods.HasCompanions() && preferred == nullptr)
+        if (!m_base.HasCompanions() && !m_mods.HasCompanions())
         {
             return {};
         }
-        if (auto img = ResolveCompanionMaskForKey(preferred, folder, width, height, id))
+        if (auto img = ResolveCompanionMaskForKey(folder, width, height, id))
         {
             return img;
         }
-        return raw_id.empty()
-                   ? nullptr
-                   : ResolveCompanionMaskForKey(preferred, folder, width, height, raw_id);
+        return raw_id.empty() ? nullptr : ResolveCompanionMaskForKey(folder, width, height, raw_id);
     }
 
     [[nodiscard]] platform::media::TextureDecodeCache::ImagePtr
-    ResolveCompanionMapForKey(const PackArchive* preferred, std::string_view folder, int width,
-                              int height, std::string_view key) const
+    ResolveCompanionMapForKey(std::string_view folder, int width, int height,
+                              std::string_view key) const
     {
         const auto path = std::format("media/{}/{}.png", folder, key);
-        const PackArchive* pack = ResolveCompanionArchive(preferred, path);
+        const PackArchive* pack = m_mods.Resolve(path, &m_base);
         if (pack == nullptr)
         {
             return {};
@@ -895,19 +862,18 @@ private:
     }
 
     [[nodiscard]] platform::media::TextureDecodeCache::ImagePtr
-    ResolveCompanionMap(const PackArchive* preferred, std::string_view folder, int width,
-                        int height, std::string_view id, std::string_view raw_id) const
+    ResolveCompanionMap(std::string_view folder, int width, int height, std::string_view id,
+                        std::string_view raw_id) const
     {
         if (!m_base.HasCompanions() && !m_mods.HasCompanions())
         {
             return {};
         }
-        if (auto img = ResolveCompanionMapForKey(preferred, folder, width, height, id))
+        if (auto img = ResolveCompanionMapForKey(folder, width, height, id))
         {
             return img;
         }
-        return raw_id.empty() ? nullptr
-                              : ResolveCompanionMapForKey(preferred, folder, width, height, raw_id);
+        return raw_id.empty() ? nullptr : ResolveCompanionMapForKey(folder, width, height, raw_id);
     }
 
     static void NearestUpscale(std::size_t pitch, std::span<const std::uint32_t> original,

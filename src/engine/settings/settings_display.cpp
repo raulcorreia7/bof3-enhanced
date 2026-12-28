@@ -554,6 +554,23 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .get_int = &GetIntField<&Settings::battle_occlusion_reveal>,
         .set_int = &SetIntField<&Settings::battle_occlusion_reveal>,
     },
+    {
+        .id = "display.wide_boss_framing",
+        .type = SettingType::Bool,
+        .section = "display",
+        .key = "wide_boss_framing",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Wide Boss Framing",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Give large bosses more room on wide screens with Diorama Details.",
+        .menu_help =
+            "Reveal hidden edges of large bosses while preserving the original camera and scale.",
+        .default_bool = true,
+        .get_bool = &GetBoolField<&Settings::wide_boss_framing>,
+        .set_bool = &SetBoolField<&Settings::wide_boss_framing>,
+    },
 });
 
 }

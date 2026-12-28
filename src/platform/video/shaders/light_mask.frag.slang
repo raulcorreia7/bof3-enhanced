@@ -148,7 +148,12 @@ LightMaskOut main(PsxVertOut v)
     int activeLuminous = battle ? max(lightMaskModUbo.ruleHeader.z, 0) : 0;
     int elementHint = battle ? lightMaskModUbo.ruleHeader.w : 0;
     bool tintCore = details && activeLuminous > 0 && elementHint > 0 && isBattleFxPage;
-    if (additive && !keyed)
+    // The projected river and sea glints are reflected light. Keep the underlying
+    // surface for local shadows and let authored keys or rules override the water.
+    bool glint = details && !battle && additive && v.textureMode != 0u &&
+                 pageKey == 0x7bu && v.clut == 0x78c6u && int(round(tag)) == 129 &&
+                 all(v.uvBounds.xy >= int2(96, 16)) && all(v.uvBounds.zw <= int2(191, 63));
+    if (additive && !keyed && !glint)
     {
         if (details && battle && v.textureMode == 0u && flatBattleFlash(v.tpage, v.dither))
             discard;
@@ -208,17 +213,20 @@ LightMaskOut main(PsxVertOut v)
             }
         }
     }
+    // VRAM thresholds refer to the visible texel before any source tint or flicker.
+    float rulePeak = max3(color);
     bool ruleMatched = false;
     if (keyed)
     {
         additive = true;
         color = keyedLight;
     }
+    else if (glint)
+        additive = false;
     else
-        applyFieldSources(v, pageKey, tag, additive, color);
+        applyFieldSources(v, pageKey, tag, transient, resolved, additive, color);
     if (lightMaskModUbo.ruleHeader.x > 0)
     {
-        float peak = max3(color);
         for (int i = 0; i < lightMaskModUbo.ruleHeader.x && i < 16; ++i)
         {
             int4 rm = lightMaskModUbo.ruleMatch[i];
@@ -235,7 +243,7 @@ LightMaskOut main(PsxVertOut v)
                 continue;
             if (re.z > 0.5 && battle)
                 continue;
-            if (peak < re.x)
+            if (rulePeak < re.x)
                 continue;
             if (re.w > 0.5)
             {

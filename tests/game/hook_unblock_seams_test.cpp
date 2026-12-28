@@ -740,8 +740,13 @@ void TestDecompSafetySeams()
     CHECK(Hook_ShouldRecoverWyndiaCase22(1, 0U, 1U, 2U) == 0);
     CHECK(Hook_ShouldRecoverWyndiaCase22(1, 0U, 0U, 2U) == 1);
     CHECK(Hook_ShouldRecoverWyndiaCase22(0, 1U, 0U, 1U) == 0);
-    CHECK(Hook_ShouldRestartWyndiaCase22Scene(0, 1U, 0U, 1U) == 1);
+    // Case 22 may restart only while both the camera and Nina are idle.
+    CHECK(Hook_ShouldRestartWyndiaCase22Scene(0, 0U, 0U, 1U) == 1);
+    CHECK(Hook_ShouldRestartWyndiaCase22Scene(0, 1U, 0U, 1U) == 0);
+    CHECK(Hook_ShouldRestartWyndiaCase22Scene(0, 0U, 0U, 2U) == 0);
     CHECK(Hook_ShouldRestartWyndiaCase22Scene(0, 1U, 0U, 2U) == 0);
+    CHECK(Hook_ShouldRestartWyndiaCase22Scene(1, 0U, 0U, 1U) == 0);
+    CHECK(Hook_ShouldRestartWyndiaCase22Scene(0, 0U, 1U, 1U) == 0);
     CHECK(Hook_IsSoloLeaderArea(0x01U, 10U, 1, 90U, 91U) == 1);
     CHECK(Hook_IsSoloLeaderArea(0x00U, 90U, 1, 90U, 91U) == 1);
     CHECK(Hook_IsSoloLeaderArea(0x00U, 91U, 1, 90U, 91U) == 1);

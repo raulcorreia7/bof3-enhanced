@@ -121,6 +121,10 @@ TEST_CASE("render lighting area atmosphere mod override and clear")
     CHECK(resolved.fog_density == doctest::Approx(0.05F));
     CHECK(resolved.color_grade == 8);
 
+    platform::gfx::SetRenderAreaAtmosphere(kDaunaArea, {.weather = 11, .color_grade = 11});
+    const auto custom = platform::gfx::ResolveAtmosphereForArea(kDaunaArea);
+    CHECK(custom.weather == 11);
+    CHECK(custom.color_grade == 8);
     platform::gfx::ClearRenderAreaAtmosphere(kDaunaArea);
     CHECK(!platform::gfx::ResolveAtmosphereForArea(kDaunaArea).fog_density.has_value());
     platform::gfx::ClearRenderModOverrides();

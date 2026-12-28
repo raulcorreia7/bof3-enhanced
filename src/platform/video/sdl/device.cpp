@@ -1523,13 +1523,12 @@ bool IsWidescreenScene() noexcept
 
 bool IsOutside(SceneEnvironment region)
 {
-    return region == SceneWoods || region == SceneRoad || region == SceneDesert ||
-           region == SceneOutdoor || region == SceneMap || region == SceneOutdoorBattle;
+    return psx::ReceivesSunlight(region) && region != SceneWater;
 }
 
 float DayPhaseNorm(const FieldEnvironment& field, const FieldEffects& effects)
 {
-    if (!IsOutside(field.region) && field.region != SceneWater)
+    if (!psx::ReceivesSunlight(field.region))
     {
         return -1.0F;
     }
@@ -1570,10 +1569,8 @@ float DayPhaseNorm(const FieldEnvironment& field, const FieldEffects& effects)
     {
         return static_cast<float>(effects.day_night_cycle - 1) * kQuarterTurn;
     }
-    const std::uint32_t tick =
-        (field.flags & SceneEnvFlagHasClock) != 0U ? field.clock_tick : field.frame;
     const std::uint32_t period = effects.day_night_cycle == kSlowMode ? kSlowPeriod : kFastPeriod;
-    return static_cast<float>(tick % period) / static_cast<float>(period);
+    return static_cast<float>(OutdoorClockTick(field) % period) / static_cast<float>(period);
 }
 
 unsigned DayPhase(const FieldEnvironment& field, const FieldEffects& effects)
@@ -1589,15 +1586,17 @@ unsigned DayPhase(const FieldEnvironment& field, const FieldEffects& effects)
 
 unsigned AtmosphereFlags(const FieldEnvironment& field, const FieldEffects& effects)
 {
-    constexpr unsigned kWeather = 8U;
+    // Only the presence bit belongs here. Weather IDs use a separate uniform
+    // so Chrysm and later settings cannot switch on a color grade.
+    constexpr unsigned kWeather = 1U << 8U;
     constexpr unsigned kGrade = 11U;
     constexpr unsigned kDetail = 1U << 15U;
     constexpr unsigned kDaylight = 1U << 16U;
     unsigned flags = (static_cast<unsigned>(effects.color_grade) << kGrade) |
                      (effects.scene_detail != 0 ? kDetail : 0U);
-    if (IsOutside(field.region) || field.region == SceneWater)
+    if (psx::ReceivesSunlight(field.region))
     {
-        flags |= (static_cast<unsigned>(effects.weather) << kWeather) |
+        flags |= (effects.weather > 0 ? kWeather : 0U) |
                  (DayPhaseNorm(field, effects) >= 0.0F ? kDaylight : 0U);
     }
     return flags;
@@ -1615,7 +1614,7 @@ unsigned EnvironmentFlags(const FieldEnvironment& field, const FieldEffects& eff
     {
         flags |= kParticles;
     }
-    if (effects.water_effects != 0 && field.region == SceneWater)
+    if (effects.water_effects != 0 && (field.region == SceneWater || field.region == SceneMap))
     {
         flags |= kWater;
     }
@@ -2095,6 +2094,16 @@ void SetSceneLayerNow(psx::SceneLayer layer, FieldEnvironment environment)
 {
     auto& gpu = ActiveGPU();
     gpu.motion_state.motion.in_overlay_layer = (layer == psx::SceneLayer::Overlay);
+    constexpr int kStageWing = 120 / SceneWingUnit;
+    constexpr std::uint8_t kStageLimits = kStageWing | (kStageWing << SceneWingBits);
+    const auto limits = (environment.flags & SceneEnvFlagBoundedStage) != 0U
+                            ? kStageLimits
+                            : environment.scenery_limits;
+    if (gpu.present.scenery_limits != limits)
+    {
+        Draw_FlushBuffer();
+        gpu.present.scenery_limits = limits;
+    }
     const bool reveal_transition =
         gpu.present.BattleRevealActiveFor(environment.region) ||
         (gpu.present.scene_layer != psx::SceneLayer::Inactive && gpu.present.BattleRevealEnabled());
@@ -2177,7 +2186,7 @@ namespace
     const auto& ws = gpu.present.widescreen;
     if (ws.IsAuto())
     {
-        if (gpu.res.headless_mode || win_w <= 0 || win_h <= 0)
+        if ((gpu.res.headless_mode && !gpu.present.headless_drawable) || win_w <= 0 || win_h <= 0)
         {
             return 0;
         }
@@ -2383,6 +2392,14 @@ void SetWidescreenPresetMode(int mode)
         .dirty = true,
     };
     InvalidatePausedSceneCache();
+}
+
+void SetHeadlessPresentationSize(int width, int height)
+{
+    auto& p = ActiveGPU().present;
+    p.headless_drawable = width > 0 && height > 0;
+    GPUNotifyWindowResized(p.headless_drawable ? width : kDefaultWindowWidth,
+                           p.headless_drawable ? height : kDefaultWindowHeight);
 }
 
 void SetWidescreenExtraCols(int extra_cols)
@@ -3132,6 +3149,7 @@ VideoConfigSnapshot GetVideoConfigSnapshot() noexcept
         .radiance_cascades = g.present.radiance_cascades,
         .soft_shadows = g.present.soft_shadows,
         .light_intensity = g.present.light_controls.light_intensity,
+        .base_light = g.present.light_controls.base_light,
         .light_reach = g.present.light_controls.light_reach,
         .shadow_strength = g.present.light_controls.shadow_strength,
         .ambient_occlusion = g.present.light_controls.ambient_occlusion,
@@ -3332,13 +3350,7 @@ void Sdl3VideoBackend::SetSceneLayer(psx::SceneLayer layer, FieldEnvironment env
     // Always record scene layers so paused-overlay replay works when toggling lighting ON from Off.
     gpu.motion_state.replay_world_layer = (layer == psx::SceneLayer::World);
     gpu.motion_state.frame_replay.Record(SceneLayerCommand{layer, environment});
-    const bool reveal_transition =
-        gpu.present.BattleRevealActiveFor(environment.region) ||
-        (gpu.present.scene_layer != psx::SceneLayer::Inactive && gpu.present.BattleRevealEnabled());
-    if (gpu.LightingEnabled() || reveal_transition)
-    {
-        SetSceneLayerNow(layer, environment);
-    }
+    SetSceneLayerNow(layer, environment);
 }
 
 void Sdl3VideoBackend::SetDrawBucket(psx::DrawBucket bucket)
@@ -3444,6 +3456,7 @@ int Sdl3VideoBackend::PushPrim(const std::uint32_t* packets, int max_len)
                         .raised = owner.raised,
                         .battle_role = owner.battle_role,
                         .offset = owner.offset,
+                        .pose = owner.pose,
                         .item_key = item_key},
             std::span(packets, static_cast<std::size_t>(std::min(consumed, max_len))));
     }

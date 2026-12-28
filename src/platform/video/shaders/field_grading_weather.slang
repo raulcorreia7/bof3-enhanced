@@ -2,8 +2,22 @@
 // Requires FieldUbo/FieldModUbo, scene/mask/texDepth, light_surface.slang, light_coverage,
 // color_space, and shader_noise.
 
-// Precomputed normalize(float2(-28.0, 138.0)).
-static const float2 kRainDir = float2(-0.1988467943, 0.9800305882);
+// Saved weather choices are independent of script particle preset numbers.
+static const int kRain = 2;
+static const int kSnow = 3;
+static const int kStorm = 5;
+static const int kDrizzle = 9;
+static const int kBlizzard = 10;
+static const int kShowers = 11;
+
+float weatherCover(int mode)
+{
+    if (mode == kRain || mode == kShowers)
+        return 0.055;
+    if (mode == kDrizzle || mode == kSnow)
+        return 0.025;
+    return mode == kStorm ? 0.105 : (mode == kBlizzard ? 0.075 : 0.0);
+}
 
 float3 particles(float2 p, float t, int region, float2 cam, float yaw, float aa, float sizeScale)
 {
@@ -39,7 +53,7 @@ float3 particles(float2 p, float t, int region, float2 cam, float yaw, float aa,
     float sway = sin(t * (leaf ? 1.8 : 0.9) + rnd.x * kTwoPi);
     float2 center = float2(0.5 + 0.26 * sway, 0.5 + 0.24 * cos(t * 1.1 + rnd.y * kTwoPi)) * size;
     float2 diff = local - center;
-    float fade = 0.45 + 0.55 * sin(t * 1.3 + rnd.x * 31.4);
+    float fade = 0.5 + 0.5 * sin(t * 1.3 + rnd.x * 31.4);
     if (leaf)
     {
         float ang = t * 1.5 + rnd.y * kTwoPi;
@@ -58,183 +72,166 @@ float3 particles(float2 p, float t, int region, float2 cam, float yaw, float aa,
     return tint * dotShape * fade;
 }
 
-float2 evalWaterWaveGrad(float2 wp, float t)
+// The camera stores the projected displacement of the scenery. Subtract that
+// displacement at the optical center so framing changes preserve the same ripples.
+float4 waterWaves(float2 p, float t, out float2 slope)
 {
-    // 4 rotated directional wave trains (world-anchored so camera pans never drag ripples).
-    static const float2 dirs[4] = {
-        float2(0.866, 0.500), float2(-0.629, 0.777),
-        float2(0.326, -0.946), float2(-0.940, -0.342)
+    float2 local = (p - maskRect.zw * 0.5 - camera.xy) * float2(1.0, 1.4);
+    float2 axis = float2(cos(camera.z), sin(camera.z));
+    float2 wp = float2(dot(local, axis), dot(local, float2(-axis.y, axis.x)));
+    // A broad swell, a crossing current and two short ripples. Whole periods
+    // keep the phase continuous across the wrap on long voyages.
+    float4 waves = cos(wp.x * float4(0.116, -0.172, 0.108, -0.433) +
+                       wp.y * float4(0.063, 0.135, -0.285, -0.155) +
+                       frac(t / 128.0) * kTwoPi * float4(14.0, 19.0, 27.0, 35.0));
+    float2 g = float2(dot(waves, float4(0.36, -0.24, 0.10, -0.16)),
+                      dot(waves, float4(0.16, 0.22, -0.27, -0.08)));
+    slope = float2(dot(g, float2(axis.x, -axis.y)), dot(g, axis.yx));
+    return waves;
+}
+
+// Ground tags distinguish water from a spell or a raised blue hull. Protect
+// authored emissive detail without requiring a replacement texture pack.
+float reflectiveCoverage(float4 tag)
+{
+    return tag.a > 253.5 / 255.0 ? 1.0 - smoothstep(0.01, 0.14, max3(tag.rgb)) : 0.0;
+}
+
+float3 shadeWater(float2 p, float2 maskToSrc, float3 base, float4 waves, float2 slope,
+                  float solarHeight, float coverage, inout float strength)
+{
+    // One filter footprint supplies the bank mask and the fractional displacement.
+    // A sprite does not become a coastline, and no displaced sample can pull in ink.
+    static const float2 taps[4] = {
+        float2(1.0, 0.0), float2(-1.0, 0.0), float2(0.0, 1.0), float2(0.0, -1.0)
     };
-    static const float freqs[4] = { 0.17, 0.29, 0.43, 0.67 };
-    static const float speeds[4] = { 1.05, 1.42, 1.93, 2.51 };
-    static const float amps[4] = { 0.42, 0.27, 0.18, 0.11 };
-    float2 grad = float2(0.0, 0.0);
+    // A village roof or a few cyan flowers can span a whole logical texel
+    // on the world map. Require a wider, connected patch of open water there.
+    static const int kSceneMap = 8;
+    bool mapScale = (int(params.x) & 15) == kSceneMap;
+    float bank = 0.0;
+    float connected = 0.0;
+    float3 offset = 0.0;
     for (int i = 0; i < 4; ++i)
     {
-        float phase = dot(wp, dirs[i]) * freqs[i] + t * speeds[i];
-        float slope = cos(phase) * amps[i] * freqs[i];
-        grad += dirs[i] * slope;
-    }
-    return grad;
-}
-
-float3 evalWaterWaveNormal(float2 wp, float t, float strength)
-{
-    float2 g = evalWaterWaveGrad(wp, t) * strength;
-    return normalize(float3(-g.x, -g.y, 1.0));
-}
-
-float voronoiRidge(float2 x, float t)
-{
-    float2 n = floor(x);
-    float2 f = frac(x);
-    float f1 = 8.0;
-    float f2 = 8.0;
-    for (int j = -1; j <= 1; ++j)
-    {
-        for (int i = -1; i <= 1; ++i)
+        float2 q = p + taps[i] * (mapScale ? 3.0 : 1.0);
+        if (inLightView(q) && reflectiveCoverage(surface(q)) > 0.99)
         {
-            float2 g = float2(float(i), float(j));
-            float2 rnd = hash22(n + g);
-            float2 o = 0.5 + 0.42 * sin(t + kTwoPi * rnd);
-            float d = length(g + o - f);
-            if (d < f1)
-            {
-                f2 = f1;
-                f1 = d;
-            }
-            else if (d < f2)
-            {
-                f2 = d;
-            }
+            float3 neighbor = fieldRgbAt(q, maskToSrc);
+            float wet = evalWaterMask(neighbor);
+            float support = smoothstep(0.0, 0.20, wet);
+            bank += 1.0 - support;
+            connected += support;
+            offset += (neighbor - base) * wet * max(dot(slope, taps[i]), 0.0);
         }
     }
-    float edge = f2 - f1;
-    return 1.0 - smoothstep(0.0, 0.18, edge);
+
+    // Isolated blue detail has no continuous water footprint.
+    if (mapScale)
+        strength *= smoothstep(2.75, 3.75, connected);
+    float amount = strength * coverage;
+    if (!mapScale)
+        amount *= smoothstep(1.0, 2.0, connected);
+
+    // The existing sea tiles carry the foam and deep-water color. A low
+    // highlight ceiling leaves both that texture and fishing silhouettes legible.
+    float daylight = smoothstep(-0.25, 0.60, solarHeight);
+    float shimmer = smoothstep(0.26, 0.84, dot(waves, float4(0.38, 0.32, 0.17, 0.13)));
+    float ridge = 1.0 - smoothstep(0.0, 0.23, abs(waves.z - waves.w + slope.x));
+    float shore = saturate(bank) * (0.32 + 0.24 * (waves.x + waves.y));
+    float3 crest = lerp(float3(0.44, 0.70, 0.96), float3(0.70, 0.90, 1.0), daylight);
+    float sky = 1.0 - 4.0 * weatherCover(int(styleParams.x + 0.5)) * abs(styleParams.y);
+    float sheen = (0.065 * shimmer + 0.025 * ridge + 0.052 * saturate(shore)) *
+                  lerp(0.18, 1.0, daylight) * sky * saturate(2.0 * (1.0 - max3(base)));
+    return base + (offset * (0.16 * saturate(1.0 - bank)) + crest * sheen) * amount;
 }
 
-float evalCellularCaustics(float2 wp, float t)
+float3 surfaceReflection(float2 p, float2 maskToSrc, float3 base, float slope, float amount,
+                         float raisedAmount, bool water)
 {
-    float2 uv = wp * 0.042;
-    float c0 = voronoiRidge(uv + float2(t * 0.08, -t * 0.05), t * 0.90);
-    float c1 = voronoiRidge(uv * 1.43 + float2(-t * 0.06, t * 0.09) + float2(4.7, 2.3), t * 1.15);
-    return clamp(pow(c0 * 0.62 + c1 * 0.58, 1.65), 0.0, 1.0);
-}
-
-float3 water(float2 p, float t, float3 base, float2 maskToSrc)
-{
-    float wMask = evalWaterMask(base);
-    if (wMask <= 0.002)
-        return base;
-
-    // Anchor ripples, caustics, and foam in world-space relative to camera scroll.
-    float2 wp = p + camera.xy;
-    float3 waveN = evalWaterWaveNormal(wp, t, 2.6);
-
-    // 8-tap soft shoreline openness mask (0 near bank, 1 in open water).
-    static const float2 taps[8] = {
-        float2(2.0, 0.0), float2(-2.0, 0.0), float2(0.0, 2.0), float2(0.0, -2.0),
-        float2(3.5, 3.5), float2(-3.5, 3.5), float2(3.5, -3.5), float2(-3.5, -3.5)
-    };
-    float openSum = 0.0;
-    for (int i = 0; i < 8; ++i)
-    {
-        float2 tp = p + taps[i];
-        float aOk = surface(tp).a > 0.98 ? 1.0 : 0.0;
-        openSum += aOk * evalWaterMask(fieldRgbAt(tp, maskToSrc));
-    }
-    float bankMask = openSum * 0.125;
-    float shoreBand = smoothstep(0.10, 0.50, bankMask) * (1.0 - smoothstep(0.55, 0.92, bankMask));
-
-    // Smooth sub-pixel refraction attenuated smoothly near shorelines to avoid edge smearing.
-    float2 refractOff = waveN.xy * (1.85 * bankMask);
-    float2 q = p + refractOff;
-    float3 refracted = base;
-    if (surface(q).a >= 0.9)
-    {
-        float3 candidate = fieldRgbAt(q, maskToSrc);
-        float qMask = evalWaterMask(candidate);
-        refracted = lerp(base, candidate, qMask);
-    }
-
-    // Subtle Beer-Lambert shallow-aqua to deep-cerulean absorption tint.
-    float3 absorption = exp(-float3(0.16, 0.06, 0.02) * (0.45 + 0.95 * bankMask));
-    float3 body = lerp(base, refracted * absorption, 0.28 * bankMask);
-
-    // Dual-layer cellular ridge caustics.
-    float caustic = evalCellularCaustics(wp + waveN.xy * 6.0, t) * (0.45 + 0.55 * bankMask);
-    float3 causticTint = float3(0.10, 0.16, 0.19) * caustic * bankMask;
-
-    // Schlick Fresnel (F0 = 0.02 for water) and soft sky/sun specular glint.
-    float3 viewDir = float3(0.0, 0.0, 1.0);
-    float ndv = clamp(dot(waveN, viewDir), 0.0, 1.0);
-    float fresnel = 0.02 + 0.98 * pow(1.0 - ndv, 4.0);
-    float3 sunDir = normalize(float3(0.35, -0.45, 0.82));
-    float3 halfVec = normalize(sunDir + viewDir);
-    float spec = pow(max(dot(waveN, halfVec), 0.0), 40.0);
-    float3 skyReflect = float3(0.28, 0.42, 0.56);
-    float3 glint =
-        (skyReflect * fresnel * 0.48 + float3(0.92, 0.96, 1.0) * spec * 0.28) * bankMask;
-
-    // Delicate animated foam ribbon along shallow shorelines.
-    float foamNoise = evalCellularCaustics(wp * 1.85 - float2(t * 0.20, t * 0.14), t * 0.7);
-    float foam = shoreBand * smoothstep(0.25, 0.78, foamNoise + 0.35 * sin(t * 1.8 + wp.x * 0.12));
-    float3 foamColor = float3(0.84, 0.91, 0.95);
-
-    float3 outCol = lerp(body + min(causticTint + glint, float3(0.16, 0.16, 0.16)),
-                         foamColor, foam * 0.24);
-    for (int i = 1; i <= 12; ++i)
+    // A single reflected image serves both the scene control and authored
+    // planar zones. Resolve the sprite foot before accepting a reflected texel.
+    int reach = raisedAmount > 0.0 ? 18 : 12;
+    for (int i = 1; i <= reach; ++i)
     {
         float h = float(i);
-        float2 samplePoint = float2(q.x, p.y - h * 2.0);
-        float sampleTag = surface(samplePoint).a;
-        if (sampleTag >= 0.1 && sampleTag <= 0.9)
+        float2 q = p - float2(0.0, h * 2.0);
+        if (!inLightView(q))
+            break;
+        float tag = surface(q).a;
+        if (tag < 0.1 || abs(tag - 253.0 / 255.0) < 0.002)
+            break;
+        bool actor = tag < 0.9 && abs(actorHeight(tag) - h) < 0.95;
+        bool raised = tag >= 0.9 && tag < 0.98 && i <= 14;
+        if (!actor && !raised)
+            continue;
+        float weight = actor ? amount * (1.0 - h / float(reach + 1))
+                             : raisedAmount * (1.0 - h / 15.0);
+        if (weight <= 0.0)
+            break;
+        if (actor && styleParams.w >= 0.0)
         {
-            float height = actorHeight(sampleTag);
-            if (abs(height - h) < 0.65)
-            {
-                outCol = lerp(outCol, fieldRgbAt(samplePoint, maskToSrc), 0.20 * (1.0 - h / 13.0));
-                break;
-            }
+            // Field UBO has no focal length. Test the entire wet path in depth
+            // and leave projection-specific normal rejection to the lighting pass.
+            float2 support = spriteSupport(q, actorHeight(tag));
+            weight *= floorVisibility(p, sampleViewDepth(p), support, 0.0);
         }
-    }
-    return lerp(base, outCol, wMask);
-}
-
-float3 planarReflection(float2 p, float t, float3 base, float2 maskToSrc, float strength,
-                        float ripple, int zoneMask)
-{
-    float waterMask = evalWaterMask(base);
-    bool isWater = waterMask > 0.25;
-    float baseLuma = luma709(base);
-    bool isWetFloor = !isWater && baseLuma >= 0.08 && baseLuma <= 0.72;
-    bool zoneActive = (((zoneMask & 1) != 0) && isWater) || (((zoneMask & 2) != 0) && isWetFloor);
-    if (!zoneActive || strength <= 0.001)
-        return base;
-    float2 wp = p + camera.xy;
-    float3 waveN = evalWaterWaveNormal(wp, t, 2.2 * ripple);
-    float rx = waveN.x * 1.6;
-    for (int i = 1; i <= 18; ++i)
-    {
-        float h = float(i);
-        float2 samplePoint = float2(p.x + rx, p.y - h * 2.0);
-        float sampleTag = surface(samplePoint).a;
-        bool hitActor = sampleTag >= 0.1 && sampleTag <= 0.9;
-        bool hitRaised = sampleTag > 0.9 && sampleTag < 0.98;
-        if (hitActor && abs(actorHeight(sampleTag) - h) < 0.95)
-        {
-            float fade = (1.0 - h / 19.0) * (isWater ? waterMask : 0.65);
-            return lerp(base, fieldRgbAt(samplePoint, maskToSrc),
-                        clamp(strength * 0.36 * fade, 0.0, 0.70));
-        }
-        if (hitRaised && i <= 14)
-        {
-            float fade = (1.0 - h / 15.0) * (isWater ? 0.85 * waterMask : 0.50);
-            return lerp(base, fieldRgbAt(samplePoint, maskToSrc),
-                        clamp(strength * 0.28 * fade, 0.0, 0.60));
-        }
+        // Modulate reflectance instead of snapping the silhouette to a new column.
+        weight *= 1.0 - (water ? 0.35 : 0.10) * saturate(abs(slope) * reflectParams.y);
+        return lerp(base, fieldRgbAt(q, maskToSrc), saturate(weight));
     }
     return base;
+}
+
+float3 fieldSurface(float2 p, float t, float2 maskToSrc, float3 base, float coverage,
+                    float solarHeight, float waterScale)
+{
+    float wet = evalWaterMask(base);
+    bool water = wet > 0.25;
+    int zones = int(reflectParams.z + 0.5);
+    float luma = luma709(base);
+    bool zone = water ? (zones & 1) != 0 : (zones & 2) != 0 && luma >= 0.08 && luma <= 0.72;
+    float authored = zone ? reflectParams.x * (water ? wet : 0.65) : 0.0;
+    float strength = waterScale * wet;
+    if (coverage <= 0.0 || max(strength, authored) < 0.002)
+        return base;
+
+    float2 slope;
+    float4 waves = waterWaves(p, t, slope);
+    float3 shaded = strength > 0.002
+        ? shadeWater(p, maskToSrc, base, waves, slope, solarHeight, coverage, strength)
+        : base;
+    float actor = max(0.15 * strength, min(0.36 * authored, 0.70));
+    float raised = min((water ? 0.24 : 0.22) * authored, 0.60);
+    if (max(actor, raised) <= 0.0)
+        return shaded;
+    return surfaceReflection(p, maskToSrc, shaded, slope.x, actor * coverage, raised * coverage,
+                             water);
+}
+
+// The cloud veil acts on reflected light only. Its strength follows the same
+// outdoor clock as wetness and shadow diffusion, including across a pause.
+float3 weatherLight(float3 base, int mode, float emission, float strength)
+{
+    float cover = weatherCover(mode);
+    float3 gain = float3(1.0, 0.74, 0.34);
+    return base * (1.0 - gain * (cover * strength * (1.0 - smoothstep(0.02, 0.28, emission))));
+}
+
+// A stroke follows its velocity. Its entire antialias fringe stays inside the
+// emitting cell, including the long, near-camera streaks of rain and sand.
+float weatherStroke(float2 local, float2 rnd, float2 velocity, float cellSize, float halfW,
+                    float halfLen, float aa)
+{
+    float weight = frac(rnd.x * 17.31 + rnd.y * 5.73);
+    halfLen *= lerp(0.62, 1.08, weight);
+    float2 reach = normalize(velocity) * min(halfLen, 0.5 * cellSize - halfW - aa);
+    float2 inset = abs(reach) + halfW + aa;
+    float2 center = lerp(inset, cellSize - inset, rnd);
+    float dist = sdSegment(local, center - reach, center + reach);
+    float lo = max(0.0, halfW - aa * 0.5);
+    float coverage = 1.0 - smoothstep(lo, halfW + aa, dist);
+    return coverage * lerp(0.66, 1.0, weight);
 }
 
 float3 weather(float2 p, float t, int mode, float2 cam, float yaw, float aa, float sizeScale)
@@ -249,10 +246,12 @@ float3 weather(float2 p, float t, int mode, float2 cam, float yaw, float aa, flo
         float yawPan = -yaw * (depth - 0.35) * 95.0;
         float2 camShift = (cam + float2(yawPan, 0.0)) * depth;
 
-        if (mode == 3)
+        if (mode == kSnow || mode == kBlizzard)
         {
-            float cellSize = lerp(42.0, 28.0, float(layer) * 0.5);
-            float2 vel = float2(7.0 + 3.5 * float(layer), 14.0 + 9.0 * float(layer));
+            bool blizzard = mode == kBlizzard;
+            float cellSize = lerp(blizzard ? 27.0 : 42.0, blizzard ? 18.0 : 28.0, float(layer) * 0.5);
+            float2 vel = blizzard ? float2(-54.0, 34.0) * depth
+                                  : float2(7.0 + 3.5 * float(layer), 14.0 + 9.0 * float(layer));
             float2 wp = glslMod(p - camShift - vel * t, cellSize * 64.0);
             float2 cell = floor(wp / cellSize);
             float2 local = wp - cell * cellSize;
@@ -260,7 +259,7 @@ float3 weather(float2 p, float t, int mode, float2 cam, float yaw, float aa, flo
             if (rnd.x > 0.78)
                 continue;
             float flutter = sin(t * (1.3 + 0.6 * rnd.y) + rnd.x * kTwoPi);
-            float2 center = float2(0.5 + 0.24 * flutter, 0.5 + 0.22 * (rnd.y - 0.5)) * cellSize;
+            float2 center = float2(0.5 + 0.26 * flutter, 0.20 + 0.60 * rnd.y) * cellSize;
             float dist = length(local - center);
             float radius = lerp(0.65, 1.30, float(layer) * 0.5) * (0.75 + 0.35 * rnd.x) * sizeScale;
             float flakeLo = max(radius * 0.15, radius - aa);
@@ -269,31 +268,29 @@ float3 weather(float2 p, float t, int mode, float2 cam, float yaw, float aa, flo
             float alpha = lerp(0.24, 0.56, float(layer) * 0.5) * twinkle;
             total += float3(0.86, 0.91, 0.98) * flake * alpha;
         }
-        else if (mode == 2 || mode == 5)
+        else if (mode == kRain || mode == kStorm || mode == kDrizzle || mode == kShowers)
         {
-            bool storm = mode == 5;
-            float cellSize = lerp(storm ? 18.0 : 24.0, storm ? 12.0 : 16.0, float(layer) * 0.5);
-            float2 vel = float2(storm ? -52.0 : -28.0, storm ? 182.0 : 138.0) * depth;
+            bool storm = mode == kStorm;
+            bool fine = mode == kDrizzle;
+            float spacing = storm ? 12.0 : (fine ? 23.0 : 16.0);
+            float cellSize = lerp(1.5, 1.0, float(layer) * 0.5) * spacing;
+            float2 wind = storm ? float2(-52.0, 182.0)
+                                : (fine ? float2(-12.0, 85.0) : float2(-28.0, 138.0));
+            float2 vel = wind * depth;
             float2 wp = glslMod(p - camShift - vel * t, cellSize * 64.0);
             float2 cell = floor(wp / cellSize);
             float2 local = wp - cell * cellSize;
             float2 rnd = hash22(cell + layerId);
-            if (rnd.x > (storm ? 0.86 : 0.72))
+            float occupancy = storm ? 0.86 : 0.72;
+            if (rnd.x > occupancy)
                 continue;
-            float2 center = (float2(0.28, 0.28) + 0.44 * rnd) * cellSize;
-            float halfLen = lerp(storm ? 3.0 : 2.0, storm ? 5.2 : 3.8, float(layer) * 0.5) *
-                            lerp(1.0, sizeScale, 0.35);
-            float d = sdSegment(local, center - kRainDir * halfLen, center + kRainDir * halfLen);
+            rnd.x /= occupancy;
             float halfW = max((storm ? 0.42 : 0.35) * sizeScale, aa * 0.45);
-            float streakLo = max(0.0, halfW - aa * 0.5);
-            float streak = 1.0 - smoothstep(streakLo, max(streakLo + 1e-4, halfW + aa), d);
+            float halfLen = lerp(storm ? 3.0 : 2.0, storm ? 5.2 : 3.8, float(layer) * 0.5) *
+                            lerp(1.0, sizeScale, 0.35) * (fine ? 0.55 : 1.0);
+            float streak = weatherStroke(local, rnd, wind, cellSize, halfW, halfLen, aa);
             float alpha = lerp(storm ? 0.22 : 0.14, storm ? 0.38 : 0.26, float(layer) * 0.5);
-            total += float3(0.56, 0.70, 0.88) * streak * alpha;
-            if (storm && layer == 0)
-            {
-                float flash = pow(max(0.0, sin(t * 0.37) * sin(t * 2.13)), 16.0);
-                total += float3(0.09, 0.11, 0.16) * flash;
-            }
+            total += float3(0.56, 0.70, 0.88) * streak * alpha * (fine ? 0.68 : 1.0);
         }
         else if (mode == 6)
         {
@@ -326,13 +323,10 @@ float3 weather(float2 p, float t, int mode, float2 cam, float yaw, float aa, flo
             float2 rnd = hash22(cell + layerId);
             if (rnd.x > 0.80)
                 continue;
-            float2 center = (float2(0.30, 0.25) + 0.40 * rnd) * cellSize;
+            rnd.x /= 0.80;
             float halfLen = lerp(4.0, 7.5, float(layer) * 0.5) * sizeScale;
-            float d =
-                sdSegment(local, center - float2(halfLen, 0.0), center + float2(halfLen, 0.0));
             float halfW = max(0.55 * sizeScale, aa * 0.5);
-            float streakLo = max(0.0, halfW - aa * 0.5);
-            float streak = 1.0 - smoothstep(streakLo, max(streakLo + 1e-4, halfW + aa), d);
+            float streak = weatherStroke(local, rnd, vel, cellSize, halfW, halfLen, aa);
             total += float3(0.76, 0.58, 0.34) * streak * lerp(0.18, 0.32, float(layer) * 0.5);
         }
         else if (mode == 8)
@@ -355,7 +349,7 @@ float3 weather(float2 p, float t, int mode, float2 cam, float yaw, float aa, flo
             float halo = 0.26 * exp2(-dist * (kLog2E / max(1.25 * sizeScale, 0.25)));
             float3 tint = lerp(float3(0.32, 0.88, 0.96), float3(0.95, 0.84, 0.42),
                                0.5 + 0.5 * sin(t * 1.4 + rnd.x * 19.0));
-            float pulse = 0.45 + 0.55 * sin(t * 2.2 + rnd.y * 41.0);
+            float pulse = 0.5 + 0.5 * sin(t * 2.2 + rnd.y * 41.0);
             total += tint * (core + halo) * pulse * lerp(0.30, 0.62, float(layer) * 0.5);
         }
         else if (mode == 4)

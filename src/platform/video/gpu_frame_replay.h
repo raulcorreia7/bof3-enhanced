@@ -103,6 +103,7 @@ struct PrimCommand
     bool raised = false;
     std::uint8_t battle_role = 0;
     psx::SpriteOffset offset{};
+    std::uint16_t pose = 0;
     std::uint16_t item_key = 0;
 };
 

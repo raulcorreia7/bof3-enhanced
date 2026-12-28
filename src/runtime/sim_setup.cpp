@@ -52,8 +52,9 @@ void ReadPartyField(const toml::table& table, std::vector<std::uint8_t>& out)
 
 bool SimSetup::Active() const noexcept
 {
-    return area >= 0 || scenario >= 0 || battle_group >= 0 || magic >= 0 || menu >= 0 ||
-           level >= 0 || zenny >= 0 || !party.empty() || !inventory.empty() || !counters.empty() ||
+    return area >= 0 || preview_area >= 0 || preview_encounter > 0 || preview_room > 0 ||
+           scenario >= 0 || battle_group >= 0 || magic >= 0 || menu >= 0 || level >= 0 ||
+           zenny >= 0 || !party.empty() || !inventory.empty() || !counters.empty() ||
            !video_mode.empty() || has_rng_seed;
 }
 
@@ -68,6 +69,34 @@ bool LoadSimSetupTOML(const std::filesystem::path& path, SimSetup& out, std::str
         return false;
     }
     const toml::table& table = parsed.table();
+    if (table.contains("preview_room"))
+    {
+        const auto room = table["preview_room"].value<std::int32_t>();
+        if (table.size() != 1 || !table["preview_room"].is_integer() || !room || *room < 1 ||
+            *room > SimSetup::kLastPreviewRoom)
+        {
+            error = "preview_room requires a single built-in room ID";
+            return false;
+        }
+        out.preview_room = *room;
+        return true;
+    }
+    const bool verify = table.contains("check_encounter") || table.contains("check_area");
+    const bool fight = table.contains("preview_encounter") || table.contains("check_encounter");
+    if (verify || fight || table.contains("preview_area"))
+    {
+        const auto key = verify ? (fight ? "check_encounter" : "check_area")
+                                : (fight ? "preview_encounter" : "preview_area");
+        const auto id = table[key].value<std::int32_t>();
+        if (table.size() != 1 || !table[key].is_integer() || !id || *id < (fight ? 1 : 0))
+        {
+            error = std::string(key) + " requires a single valid catalog index";
+            return false;
+        }
+        out.verify_preview = verify;
+        (fight ? out.preview_encounter : out.preview_area) = *id;
+        return true;
+    }
     ReadIntField(table, "area", out.area);
     ReadIntField(table, "area_x", out.area_x);
     ReadIntField(table, "area_y", out.area_y);

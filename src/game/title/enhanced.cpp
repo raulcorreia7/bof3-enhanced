@@ -126,6 +126,13 @@ runtime::Game EnhancedGame()
     ConnectTitleMenu(game);
 #ifdef ENHANCED_WITH_SIM
     game.sim_setup = SimSetupAdapter();
+  #ifndef NDEBUG
+    game.resume_game_loop = []
+    {
+        PrepareSimPreview();
+        return GameDescriptor().resume_game_loop();
+    };
+  #endif
 #endif
     game.gameplay = GameplayServices();
     game.dev_room = DevRoomServices();
@@ -137,6 +144,9 @@ runtime::Game EnhancedGame()
         }
         TitleMenuDrawSettings();
         DevRoomTick();
+#if defined(ENHANCED_WITH_SIM) && !defined(NDEBUG)
+        ObserveSimPreview();
+#endif
     };
     game.on_boot = &BootEnhanced;
     return game;

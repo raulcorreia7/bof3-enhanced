@@ -85,11 +85,14 @@ constexpr std::array<ChoiceOption, 11> kClockChoices = {{
     {"blood_moon", "Blood Moon", 10},
 }};
 
-constexpr std::array<ChoiceOption, 9> kWeatherChoices = {{
+constexpr std::array<ChoiceOption, 12> kWeatherChoices = {{
     {"off", "Off", 0},
+    {"showers", "Changing Skies", 11},
+    {"drizzle", "Drizzle", 9},
     {"rain", "Rain", 2},
     {"storm", "Storm", 5},
     {"snow", "Snow", 3},
+    {"blizzard", "Blizzard", 10},
     {"sandstorm", "Sandstorm", 7},
     {"leaves", "Petals & Leaves", 4},
     {"fireflies", "Fireflies", 1},
@@ -142,6 +145,7 @@ struct ScenePreset
 {
     int quality = 0;
     int intensity = 0;
+    int base_light = 100;
     int reach = 0;
     int strength = 0;
     int clock = 0;
@@ -185,6 +189,7 @@ constexpr std::array<ScenePreset, kSceneChoices.size() - 1U> kScenePresets = {{
     // 2: 2D HD, balanced HD-2D remaster look with radiance, PBR, bloom, water, and spell FX.
     {.quality = 2,
      .intensity = 55,
+     .base_light = 96,
      .reach = 85,
      .strength = 75,
      .ambient_occlusion = 2,
@@ -202,6 +207,7 @@ constexpr std::array<ScenePreset, kSceneChoices.size() - 1U> kScenePresets = {{
     //    elemental spell auras (light shafts remain disabled).
     {.quality = 3,
      .intensity = 60,
+     .base_light = 92,
      .reach = 90,
      .strength = 85,
      .ambient_occlusion = 3,
@@ -226,6 +232,7 @@ constexpr std::array<ScenePreset, kSceneChoices.size() - 1U> kScenePresets = {{
     // Keep landmarks readable on foot. Stronger focus blur remains a separate choice.
     {.quality = 3,
      .intensity = 60,
+     .base_light = 88,
      .reach = 90,
      .strength = 100,
      .grade = 5,
@@ -277,6 +284,7 @@ void SetScenePreset(Settings& s, int value)
     const auto& p = kScenePresets[static_cast<std::size_t>(it - choices.begin())];
     s.radiance_cascades = p.quality;
     s.soft_shadows = p.quality;
+    s.base_light = p.base_light;
     if (p.quality != 0)
     {
         s.light_intensity = p.intensity;
@@ -301,8 +309,8 @@ void SetScenePreset(Settings& s, int value)
 bool MatchesScenePreset(const Settings& s, const ScenePreset& p, bool check_levels) noexcept
 {
     const bool same_levels =
-        !check_levels || (s.light_intensity == p.intensity && s.light_reach == p.reach &&
-                          s.shadow_strength == p.strength);
+        !check_levels || (s.light_intensity == p.intensity && s.base_light == p.base_light &&
+                          s.light_reach == p.reach && s.shadow_strength == p.strength);
     const bool same_eye_candy =
         s.radiance_all_lighting == p.radiance_all_lighting &&
         s.contact_shadows == p.contact_shadows && s.pbr_micro_relief == p.pbr_micro_relief &&
@@ -450,7 +458,7 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .label = "Weather",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Choose an outdoor effect for woods, roads and fishing areas.",
+        .help = "Choose outdoor weather. Changing Skies alternates rain and clear spells.",
         .default_int = 0,
         .choices = kWeatherChoices,
         .get_int = &GetIntField<&Settings::weather>,
@@ -697,6 +705,27 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .set_int = &SetIntField<&Settings::light_intensity>,
     },
     {
+        .id = "video.base_light",
+        .type = SettingType::IntRange,
+        .section = "video",
+        .key = "base_light",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Scenery Brightness",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Lower the light painted into the scenery to make lamps and spells stand out.",
+        .menu_help =
+            "At 100% the original scenery keeps its brightness. Characters and menus stay clear.",
+        .default_int = 100,
+        .int_min = 75,
+        .int_max = 100,
+        .int_step = 1,
+        .unit = "%",
+        .get_int = &GetIntField<&Settings::base_light>,
+        .set_int = &SetIntField<&Settings::base_light>,
+    },
+    {
         .id = "video.light_reach",
         .type = SettingType::IntRange,
         .section = "video",
@@ -794,7 +823,7 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .label = "Water Effects",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Add ripples, reflections and caustics in fishing areas "
+        .help = "Add ripples and reflections at fishing spots, along the coast and at sea "
                 "(off, subtle, balanced, strong).",
         .default_int = 0,
         .choices = kIntensityChoices,
@@ -1354,7 +1383,15 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .set_int = &SetIntField<&Settings::opening_movie_tier>,
     },
 });
+}
 
+void ClearSceneVisualEffects(Settings& settings) noexcept
+{
+    // A Look replaces the previous scene and its inactive lighting sliders.
+    SetScenePreset(settings, 0);
+    settings.light_intensity = kDefaultLightIntensity;
+    settings.light_reach = kDefaultLightReach;
+    settings.shadow_strength = kDefaultShadowStrength;
 }
 
 std::span<const SettingSpec> SceneSettings() noexcept

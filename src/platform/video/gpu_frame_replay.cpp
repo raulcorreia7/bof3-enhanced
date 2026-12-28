@@ -215,7 +215,8 @@ void ReplayRecordNow(const ReplayRecord& record, std::span<const std::uint32_t> 
                                                  .anchored = c.anchored,
                                                  .raised = c.raised,
                                                  .battle_role = c.battle_role,
-                                                 .offset = c.offset};
+                                                 .offset = c.offset,
+                                                 .pose = c.pose};
         (void)Draw_PushPrim(words.data(), static_cast<int>(words.size()), c.item_key);
         break;
     }

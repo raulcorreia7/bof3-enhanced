@@ -29,7 +29,6 @@ constexpr std::uint32_t kAreaScripts = 0x800D3800U;
 constexpr std::uint32_t kScenes = 0x800E3800U;
 constexpr std::uint32_t kBattleGrid = 0x80032000U;
 constexpr std::uint32_t kEncounters = 0x800E4000U;
-constexpr std::uint32_t kProgram = 0x801F2C00U;
 constexpr std::size_t kMapHeader = 0x30;
 constexpr std::size_t kSceneHeader = sizeof(std::uint32_t);
 constexpr std::size_t kSceneSize = 8;
@@ -310,7 +309,7 @@ bool ResolveFieldAsset(psx::IDiscSource& disc, std::string_view path, std::size_
         return ValidateGrid(original, replacement, cells);
     case kEncounters:
         return ValidateEncounters(original, replacement);
-    case kProgram:
+    case kFieldSetupProgram:
         return ResolveFieldSetup(disc, *area, {map[0], map[1], scenes}, original, replacement,
                                  result);
     default:

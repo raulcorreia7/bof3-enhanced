@@ -27,7 +27,7 @@ cbuffer FieldModUbo
     float4 fogParams;
     float4 tintParams;    // rgb = albedo tint, w = linear input
     float4 reflectParams; // x=strength, y=ripple, z=zone_mask (bit0=water, bit1=wet_floor), w=hdr_active
-    float4 styleParams;   // x=weather_mode, y=color_grade, z=time_variant, w=depth_fog_scale
+    float4 styleParams;   // weather mode, strength (<0 static), time variant, foot Z (0 unknown, -1 no depth)
     float4 fxScale;       // x=diorama_details, y=scene_detail, z=water_effects, w=ambient_particles
     float4 ambientTint;   // linear RGB shade filter, w=present
     float4 keyTint;       // linear RGB light filter, w=present
@@ -78,7 +78,7 @@ float4 shadeField(FragmentInput input)
     int flags = int(params.x);
     int region = flags & 15;
     float t = params.y / 30.0;
-    int palette = styleParams.y > 0.5 ? int(styleParams.y + 0.5) : ((flags >> 11) & 7);
+    int palette = (flags >> 11) & 15;
     float sunPhase = camera.w;
     float sunSin = sunPhase >= 0.0 ? sin(sunPhase * kTwoPi) : 1.0;
     bool spellEmit = abs(tag.a - (253.0 / 255.0)) <= 0.003;
@@ -87,13 +87,22 @@ float4 shadeField(FragmentInput input)
     float2 maskToSrc = srcRect.zw / max(maskRect.zw, float2(1.0, 1.0));
     float outScale = max(maskToSrc.y, 1.0);
     float aa = 1.0 / outScale;
-    float sizeScale = clamp(pow(outScale, -0.55), 0.22, 1.0);
+    // Preserve logical diameters at HD scales, with a small coverage lift at 1x.
+    float sizeScale = lerp(0.83, 1.0, aa);
+
+    // Refraction and reflection sample the same ungraded scene as the receiver.
+    // Daylight, color grades and tint apply once to the complete surface.
+    // The logical mask can place one sample of a scaled cyan hair edge
+    // on adjacent ground. Keep wave glints inside the opaque surface.
+    float waterScale = (flags & 64) != 0 && minNeighborA > 253.5 / 255.0 ? fxScale.z : 0.0;
+    if (ground && (waterScale > 0.0 || reflectParams.x > 0.001))
+        base = fieldSurface(p, t, maskToSrc, base, reflectiveCoverage(tag), sunSin, waterScale);
 
     bool interiorGround = ground && minNeighborA > 0.98 &&
                           pCell.x >= 1.0 && pCell.y >= 1.0 &&
                           pCell.x < maskRect.z - 1.0 && pCell.y < maskRect.w - 1.0;
     if ((flags & 32768) != 0 && interiorGround)
-        base = max(base + (detail(fragPx, srcMin, srcMax, base) - base) * fxScale.y,
+        base = max(base + (detail(fragPx, srcMin, srcMax, result.rgb) - result.rgb) * fxScale.y,
                    float3(0.0, 0.0, 0.0));
     bool doDaylight = ((flags & 65536) != 0) && sunPhase >= 0.0;
     if (palette != 0 || doDaylight)
@@ -131,19 +140,21 @@ float4 shadeField(FragmentInput input)
 
     float2 cam = camera.xy;
     float yaw = camera.z;
-    int mode = styleParams.x > 0.5 ? int(styleParams.x + 0.5) : ((flags >> 8) & 7);
+    int mode = int(styleParams.x + 0.5);
 
-    if ((flags & 64) != 0 && (fxScale.x < 0.5 || ground))
-        base = max(base + (water(pCell, t, base, maskToSrc) - base) * fxScale.z,
-                   float3(0.0, 0.0, 0.0));
-    int reflMask = int(reflectParams.z + 0.5);
-    if (reflectParams.x > 0.001 && reflMask > 0 && ground)
-        base = planarReflection(pCell, t, base, maskToSrc, reflectParams.x, reflectParams.y,
-                                reflMask);
     if ((flags & 16) != 0 && !(mode == 4 && region == 2) && (fxScale.x < 0.5 || ground))
         base += particles(p, t, region, cam, yaw, aa, sizeScale) * fxScale.w;
-    if (mode != 0 && (fxScale.x < 0.5 || !spellEmit))
-        base += weather(p, t, mode, cam, yaw, aa, sizeScale);
+    if (mode != 0 && !spellEmit)
+    {
+        // Reduced motion keeps the sky's color and reflections without drifting particles.
+        if (fxScale.x > 0.5)
+            base = weatherLight(base, mode, max3(tag.rgb), abs(styleParams.y));
+        if (styleParams.y > 0.0)
+        {
+            float3 flakes = weather(p, t, mode, cam, yaw, aa, sizeScale);
+            base += flakes * styleParams.y * saturate(1.0 - base);
+        }
+    }
 
     if (fogParams.a > 0.001 && (fxScale.x < 0.5 || !spellEmit))
     {
@@ -151,30 +162,34 @@ float4 shadeField(FragmentInput input)
         float heightBias = exp(-max(1.0 - vUv.y, 0.0) * 1.15);
         float fogAmt = fogParams.a * clamp(0.25 + 0.75 * heightBias, 0.25, 1.0);
         float depth = sampleViewDepth(p);
-        if (fxScale.x > 0.5 && styleParams.w > 0.0)
+        if (fxScale.x > 0.5 && styleParams.w >= 0.0)
         {
-            // Both focus and aerial perspective follow the same visible floor plane.
-            float2 at = params.zw * maskRect.zw;
-            float2 dx = float2(8.0, 0.0);
-            float floorZ = groundDepth(sampleViewDepth(at - dx), sampleViewDepth(at),
-                                       sampleViewDepth(at + dx));
+            // Prefer a stable world anchor. Camera-only scenes can still supply a visible floor.
+            float floorZ = styleParams.w;
+            if (floorZ == 0.0)
+            {
+                float2 at = params.zw * maskRect.zw;
+                float2 dx = float2(8.0, 0.0);
+                floorZ = groundDepth(sampleViewDepth(at - dx), sampleViewDepth(at),
+                                     sampleViewDepth(at + dx));
+            }
             float relativeZ = floorZ > 0.0 ? depth / floorZ - 1.0 : 0.0;
             float optical = max(relativeZ - 0.025, 0.0) * fogParams.a * (0.95 + 0.55 * heightBias);
             fogAmt = (1.0 - exp2(-optical * kLog2E)) * (1.0 - smoothstep(0.01, 0.22, max3(tag.rgb)));
         }
-        else if (depth > 0.0 && styleParams.w > 0.0)
+        else if (depth > 0.0 && styleParams.w >= 0.0)
         {
-            float optDepth = depth * fogParams.a * styleParams.w * (0.65 + 0.55 * heightBias);
+            // The original height blend assumes a camera translation of 4500 view units.
+            float optDepth = depth * fogParams.a * (0.45 / 4500.0) * (0.65 + 0.55 * heightBias);
             fogAmt = max(fogAmt * 0.45, 1.0 - exp2(-optDepth * kLog2E));
         }
         float3 fogCol = fogParams.rgb;
         if (doDaylight)
         {
             float sunHorizon = pow(clamp(1.0 - abs(vUv.y - 0.18) * 1.8, 0.0, 1.0), 4.0);
-            float3 scatterCol = sunSin > -0.15
-                                    ? float3(1.0, 0.86, 0.62)
-                                    : float3(0.55, 0.66, 0.88);
-            float scatterGain = sunSin > -0.15 ? 0.28 : 0.16;
+            float twilight = smoothstep(-0.30, 0.05, sunSin);
+            float3 scatterCol = lerp(float3(0.55, 0.66, 0.88), float3(1.0, 0.86, 0.62), twilight);
+            float scatterGain = lerp(0.16, 0.28, twilight);
             fogCol = lerp(fogCol, scatterCol, sunHorizon * scatterGain);
         }
         float dither = (interleavedGradientNoise(input.fragCoord.xy) - 0.5) * (1.0 / 255.0);

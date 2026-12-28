@@ -20,7 +20,6 @@ namespace
 using Bytes = std::span<const std::uint8_t>;
 
 constexpr std::uint32_t kAreaLoads = 0x8017F974U;
-constexpr std::uint32_t kFieldSetupProgram = 0x801F2C00U;
 constexpr std::uint32_t kFirstAreaModule = 52;
 constexpr std::uint8_t kEnd = 0xFF;
 constexpr std::uint8_t kBranch = 0xF0;
@@ -303,6 +302,49 @@ bool ResolveExits(FieldMap map, std::uint32_t area, Stream stream, Bytes origina
 }
 
 } // namespace
+
+BattleEntries FieldBattleEntries(psx::IDiscSource& disc, std::uint32_t area, Bytes program)
+{
+    const auto stream = SetupRegion(disc, area, program);
+    if (!stream || area >= kFieldAreas)
+    {
+        return {};
+    }
+    Bytes bytes = program.subspan(stream->start, stream->limit - stream->start);
+    for (const auto& asset : disc.NativeAssets())
+    {
+        if (asset.key == area)
+        {
+            bytes = asset.bytes;
+            break;
+        }
+    }
+
+    // Story branches can contain other casts or a second copy of the same role.
+    // Inspect only record boundaries. Executing a branch would alter the save.
+    constexpr std::size_t kBattleActor = 7;
+    BattleEntries result{};
+    while (!bytes.empty() && bytes.front() != kEnd)
+    {
+        const auto size = RecordSize({}, bytes, bytes);
+        if (!size)
+        {
+            return {};
+        }
+        const auto record = bytes.first(*size);
+        if (record.front() >> kTypeShift == kBattleActor && record.back() < result.size())
+        {
+            auto& target = result[record.back()];
+            const auto pos = kActors[kBattleActor].position;
+            const auto axis = [](Bytes pair)
+            { return static_cast<std::uint16_t>(pair[1] * 2U + (pair[0] != 0)); };
+            target = {core::ReadBe16(record.data() + 1), axis(record.subspan(pos)),
+                      axis(record.subspan(pos + 2))};
+        }
+        bytes = bytes.subspan(*size);
+    }
+    return bytes.empty() ? BattleEntries{} : result;
+}
 
 bool ResolveFieldSetup(psx::IDiscSource& disc, std::uint32_t area, FieldMap map, Bytes original,
                        Bytes replacement, runtime::CheckedAsset& result)

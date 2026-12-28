@@ -786,7 +786,8 @@ void SyncSettingOptionFields(Options& o, const SettingSpec& spec, const char* va
 
 void ApplyDefaults(Options& options)
 {
-    if ((!options.dump_at.empty() || options.headless) && !options.internal_res_given)
+    if ((!options.dump_at.empty() || (options.headless && !options.shot_present)) &&
+        !options.internal_res_given)
     {
         options.internal_res = 1;
     }
@@ -1049,7 +1050,8 @@ unsigned EffectiveInternalRes(const Options& options, const Settings& settings)
         return options.internal_res;
     }
 
-    return !options.dump_at.empty() || options.headless ? 1U : settings.internal_res;
+    const bool internal_frame = options.headless && !options.shot_present;
+    return !options.dump_at.empty() || internal_frame ? 1U : settings.internal_res;
 }
 
 bool EffectiveFastCdLoad(const Options& options, const Settings& settings) noexcept

@@ -56,7 +56,8 @@ struct FieldMotion
             std::uint64_t key;
             std::size_t next;
             std::size_t surface;
-            std::size_t index;
+            unsigned index;
+            std::uint32_t space; // Zero for shared terrain, otherwise the owning model.
         };
 
         std::vector<Corner> corners;
@@ -226,6 +227,9 @@ struct VertexUbo
     float target_height = 0.0F;
     float poly_shift_x = 0.0F;
     float poly_shift_y = 0.0F;
+    std::uint32_t canonical = 0U;
+    std::uint32_t sprite_cells = 0U;
+    std::array<std::uint32_t, 2> padding{};
 };
 
 struct FragUbo
@@ -500,6 +504,9 @@ struct GPUVramTargets
     std::array<platform::gfx::detail::VRAMUploadEntry, platform::gfx::detail::kVRAMUploadCacheSlots>
         upload_cache{};
     platform::gfx::detail::RegionIndex region_index{};
+    // Only tiles untouched since snapshot load can still belong to the saved sector.
+    std::optional<platform::gfx::detail::VRAMTileMask> restored_tiles;
+    std::size_t upload_cache_hand = 0U;
     std::array<platform::gfx::detail::ShadowHashEntry, platform::gfx::detail::kShadowHashSlots>
         shadow_hashes{};
     static constexpr std::size_t kVRAMPageSlots = 32U;
@@ -515,8 +522,32 @@ struct GPUVramTargets
     platform::gfx::detail::VRAMTileMask shadow_valid_tiles{};
 };
 
+// Only fixture geometry carrying a verified camera-space depth can cast local shadows.
+// A lit panel may also supply a measured lower seam for bounced ground light.
+struct ProjectedFixture
+{
+    std::uint32_t id = 0;
+    std::uint32_t first_index = 0;
+    float x = 0;
+    float y = 0;
+    float view_z = 0;
+    float radius = 0;
+    float strength = 0;
+    std::uint32_t color = 0;
+    detail::ProjectedPoint foot{};
+    std::uint32_t post_owner = 0U;
+};
+
+struct FixtureList
+{
+    static constexpr std::size_t kCapacity = 16;
+    std::array<ProjectedFixture, kCapacity> lights{};
+    std::size_t count = 0;
+};
+
 struct GPUBatchState
 {
+    FixtureList fixtures{};
     std::array<platform::gfx::detail::GPUVertex, platform::gfx::detail::kMaxVertices> vertices{};
     std::array<std::uint16_t, platform::gfx::detail::kMaxIndices> indices{};
     std::size_t vertex_count = 0;
@@ -565,7 +596,7 @@ struct GPUBatchState
         batch_runs.clear();
         batch_tex_runs.clear();
         battle_actor_runs.clear();
-        vertex_count = index_count = 0;
+        vertex_count = index_count = fixtures.count = 0;
         draw_wide = batch_has_texture = batch_has_semitrans = batch_has_textured_sub =
             batch_needs_dst = false;
         pending_box = wide_pending_box = {};

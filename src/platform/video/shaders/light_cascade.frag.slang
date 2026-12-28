@@ -49,10 +49,11 @@ bool endsRay(float2 uv, float4 s, float dt, float attenStep,
     return transmission < 0.004;
 }
 
-// Beer-Lambert attenuation follows the length of the interval, independent of fetch grouping.
-float3 march(float2 start, float2 end, float3 incident, float2 invFieldSize, float decayRate)
+// Distances stay relative to the probe. Subtracting screen-space endpoints can
+// round an integral interval up by one tap as the camera scrolls.
+float3 march(float2 probe, float2 startOffset, float2 delta, float3 incident,
+             float2 invFieldSize, float decayRate)
 {
-    float2 delta = end - start;
     float dist = length(delta);
     if (dist < 1e-3)
         return incident;
@@ -64,8 +65,15 @@ float3 march(float2 start, float2 end, float3 incident, float2 invFieldSize, flo
     int steps = max(1, int(ceil(dist * (coarseFar ? 0.75 : 1.0))));
     float invSteps = 1.0 / float(steps);
     float dt = dist * invSteps;
-    float2 stepUV = (delta * invSteps) * invFieldSize;
-    float2 uv = start * invFieldSize + stepUV * 0.5;
+
+    // A fixed subtexel grid keeps the bilinear footprint stable. Independent
+    // offsets avoid accumulating roundoff over long, grazing rays.
+    static const float kSubtexels = 256.0;
+    float2 probeGrid = probe * kSubtexels;
+    float2 invGrid = invFieldSize / kSubtexels;
+    float2 stepGrid = delta * (invSteps * kSubtexels);
+    float2 first = startOffset * kSubtexels + stepGrid * 0.5;
+    float2 uv = (probeGrid + round(first)) * invGrid;
     float attenStep = exp2(-decayRate * kLog2E * dt);
     float transmission = 1.0;
     float3 sum = float3(0.0, 0.0, 0.0);
@@ -73,15 +81,16 @@ float3 march(float2 start, float2 end, float3 incident, float2 invFieldSize, flo
     // A ray starting in a wall should cost a single sample.
     if (endsRay(uv, field.SampleLevel(uv, 0.0), dt, attenStep, sum, transmission))
         return sum;
-    uv += stepUV;
 
     // Independent clamped fetches can overlap. Accumulate in ray order so a
     // short final group or early blocker excludes every unused sample.
     for (int i = 1; i < steps; i += 4)
     {
-        float2 second = uv + stepUV;
-        float2 third = second + stepUV;
-        float2 fourth = third + stepUV;
+        float fi = float(i);
+        uv = (probeGrid + round(first + stepGrid * fi)) * invGrid;
+        float2 second = (probeGrid + round(first + stepGrid * (fi + 1.0))) * invGrid;
+        float2 third = (probeGrid + round(first + stepGrid * (fi + 2.0))) * invGrid;
+        float2 fourth = (probeGrid + round(first + stepGrid * (fi + 3.0))) * invGrid;
         float4 s0 = field.SampleLevel(uv, 0.0);
         float4 s1 = field.SampleLevel(second, 0.0);
         float4 s2 = field.SampleLevel(third, 0.0);
@@ -101,7 +110,6 @@ float3 march(float2 start, float2 end, float3 incident, float2 invFieldSize, flo
             break;
         if (endsRay(fourth, s3, dt, attenStep, sum, transmission))
             return sum;
-        uv = fourth + stepUV;
     }
     return sum + transmission * incident;
 }
@@ -115,17 +123,11 @@ float3 sampleFarBilinear(float2 size, float2 next, int direction, float2 invFarS
     return farther.SampleLevel(farUv, 0.0).rgb;
 }
 
-// C0 uses eight directions. Other levels index their own tile directly.
-float3 sampleFarCorner(float2 size, float2 q, int dir, bool smoothC0)
+// Each far tile already integrates both sub-rays of its cone. Mixing adjacent
+// tiles before testing visibility would let light turn around thin blockers.
+float3 sampleFarCorner(float2 size, float2 q, int dir)
 {
-    float3 center = farther.Load(int3(int(size.x * float(dir) + q.x), int(q.y), 0)).rgb;
-    if (!smoothC0)
-        return center;
-    int prevDir = (dir + kBaseRays - 1) & (kBaseRays - 1);
-    int nextDir = (dir + 1) & (kBaseRays - 1);
-    float3 prevC = farther.Load(int3(int(size.x * float(prevDir) + q.x), int(q.y), 0)).rgb;
-    float3 nextC = farther.Load(int3(int(size.x * float(nextDir) + q.x), int(q.y), 0)).rgb;
-    return center * 0.64 + (prevC + nextC) * 0.18;
+    return farther.Load(int3(int(size.x * float(dir) + q.x), int(q.y), 0)).rgb;
 }
 
 float3 mergeRay(float2 probe, int direction, float invCount,
@@ -134,10 +136,10 @@ float3 mergeRay(float2 probe, int direction, float invCount,
 {
     float angle = (float(direction) + 0.5) * invCount;
     float2 axis = float2(cos(angle), sin(angle));
-    float2 start = probe + axis * params.x;
-    float2 offset = axis * params.y;
+    float2 start = axis * params.x;
+    float2 offset = axis * (params.y - params.x);
     if (params.z == 0.0)
-        return march(start, probe + offset, float3(0.0, 0.0, 0.0), invFieldSize, decayRate);
+        return march(probe, start, offset, float3(0.0, 0.0, 0.0), invFieldSize, decayRate);
 
     float2 next = clamp(probe / farStride - 0.5, float2(0.0, 0.0), farSize - 1.0);
 
@@ -148,8 +150,8 @@ float3 mergeRay(float2 probe, int direction, float invCount,
         float3 farLight = sampleFarBilinear(farSize, next, direction, invFarSize);
         if (max3(farLight) <= 0.0)
         {
-            float2 endPos = (next + 0.5) * farStride + offset;
-            return march(start, endPos, farLight, invFieldSize, decayRate);
+            float2 delta = ((next + 0.5) * farStride - probe) + offset;
+            return march(probe, start, delta, farLight, invFieldSize, decayRate);
         }
     }
 
@@ -165,9 +167,9 @@ float3 mergeRay(float2 probe, int direction, float invCount,
         if (w <= 0.0)
             continue;
         float2 q = min(baseQ + corner, farSize - 1.0);
-        float3 farLight = sampleFarCorner(farSize, q, direction, false);
-        float2 endPos = (q + 0.5) * farStride + offset;
-        sum += w * march(start, endPos, farLight, invFieldSize, decayRate);
+        float3 farLight = sampleFarCorner(farSize, q, direction);
+        float2 delta = ((q + 0.5) * farStride - probe) + offset;
+        sum += w * march(probe, start, delta, farLight, invFieldSize, decayRate);
     }
     return sum;
 }
@@ -185,8 +187,7 @@ float3 mergeC0Pair(float2 probe, int direction, float invCount, float2 invFieldS
         {
             float angle = (float(direction) + 0.5 + kJitters[j]) * invCount;
             float2 axis = float2(cos(angle), sin(angle));
-            pair += march(probe + axis * params.x, probe + axis * params.y, 0.0,
-                          invFieldSize, decayRate);
+            pair += march(probe, 0.0, axis * params.y, 0.0, invFieldSize, decayRate);
         }
         return pair;
     }
@@ -194,7 +195,7 @@ float3 mergeC0Pair(float2 probe, int direction, float invCount, float2 invFieldS
     float2 baseQ = floor(next);
     float2 fracQ = next - baseQ;
     float3 farLights[4];
-    float2 endBases[4];
+    float2 cornerOffsets[4];
     float weights[4];
     float farPeak = 0.0;
     for (int i = 0; i < 4; ++i)
@@ -205,37 +206,35 @@ float3 mergeC0Pair(float2 probe, int direction, float invCount, float2 invFieldS
         if (weights[i] <= 0.0)
         {
             farLights[i] = float3(0.0, 0.0, 0.0);
-            endBases[i] = float2(0.0, 0.0);
+            cornerOffsets[i] = float2(0.0, 0.0);
             continue;
         }
         float2 q = min(baseQ + corner, farSize - 1.0);
-        farLights[i] = sampleFarCorner(farSize, q, direction, true);
+        farLights[i] = sampleFarCorner(farSize, q, direction);
         farPeak = max(farPeak, max3(farLights[i]));
-        endBases[i] = (q + 0.5) * farStride;
+        cornerOffsets[i] = (q + 0.5) * farStride - probe;
     }
-    // Include both adjacent angular tiles in the emptiness test. C0 can still contain
-    // a small emitter, so one near ray carries the weight of the angular pair.
+    // C0 can still contain a small emitter, so one near ray carries the pair.
     if (farPeak == 0.0 && params.w < 1.0)
     {
         float angle = (float(direction) + 0.5) * invCount;
         float2 axis = float2(cos(angle), sin(angle));
-        float2 endPos = (next + 0.5) * farStride + axis * params.y;
-        return 2.0 * march(probe + axis * params.x, endPos, 0.0, invFieldSize, decayRate);
+        float2 delta = ((next + 0.5) * farStride - probe) + axis * params.y;
+        return 2.0 * march(probe, 0.0, delta, 0.0, invFieldSize, decayRate);
     }
     float3 total = float3(0.0, 0.0, 0.0);
     for (int s = 0; s < 2; ++s)
     {
         float angle = (float(direction) + 0.5 + kJitters[s]) * invCount;
         float2 axis = float2(cos(angle), sin(angle));
-        float2 start = probe + axis * params.x;
         float2 offset = axis * params.y;
         float3 sum = float3(0.0, 0.0, 0.0);
         for (int i = 0; i < 4; ++i)
         {
             if (weights[i] <= 0.0)
                 continue;
-            float2 endPos = endBases[i] + offset;
-            sum += weights[i] * march(start, endPos, farLights[i], invFieldSize, decayRate);
+            float2 delta = cornerOffsets[i] + offset;
+            sum += weights[i] * march(probe, 0.0, delta, farLights[i], invFieldSize, decayRate);
         }
         total += sum;
     }
@@ -246,8 +245,7 @@ float3 mergeC0Pair(float2 probe, int direction, float invCount, float2 invFieldS
 float4 main(FragmentInput input) : SV_Target0
 {
     int tile = int(input.fragCoord.x / grid.x);
-    float2 probe =
-        (floor(float2(glslMod(input.fragCoord.x, grid.x), input.fragCoord.y)) + 0.5) * grid.z;
+    float2 probe = (input.fragCoord.xy - float2(float(tile) * grid.x, 0.0)) * grid.z;
     bool isC0 = grid.w == 1.0;
     int rays = isC0 ? kBaseRays : 2;
     int totalDirs = int(grid.w) * rays;
@@ -262,6 +260,11 @@ float4 main(FragmentInput input) : SV_Target0
     float3 sum = float3(0.0, 0.0, 0.0);
     if (isC0)
     {
+        // C0 starts on a texel corner. Every first tap lies within half a
+        // texel, so four black opaque neighbors stop every direction.
+        float4 center = field.SampleLevel(probe * invFieldSize, 0.0);
+        if (center.a >= 1.0 && max3(center.rgb) <= 0.0)
+            return float4(0.0, 0.0, 0.0, 1.0);
         // Two angular sub-samples per C1 cone remove discrete 8-ray penumbra striping at C0.
         for (int i = 0; i < rays; ++i)
         {

@@ -838,40 +838,6 @@ bool MatchesGameplayPreset(const Settings& s, const GameplayPresetSpec& p) noexc
 }
 }
 
-void ClearSceneVisualEffects(Settings& settings) noexcept
-{
-    settings.diorama_details = false;
-    settings.radiance_cascades = 0;
-    settings.radiance_all_lighting = false;
-    settings.soft_shadows = 0;
-    settings.ambient_occlusion = 0;
-    settings.water_effects = 0;
-    settings.scene_detail = 0;
-    settings.ambient_particles = 0;
-    settings.day_night_cycle = 0;
-    settings.weather = 0;
-    settings.color_grade = 0;
-    settings.depth_fog = 0;
-    settings.rim_lighting = 0;
-    settings.surface_sheen = 0;
-    settings.depth_of_field = 0;
-    settings.bloom = 0;
-    settings.contact_shadows = 0;
-    settings.pbr_micro_relief = 0;
-    settings.spell_impact_fx = 0;
-    settings.spell_particles = 0;
-    settings.pbr_shading = 0;
-    settings.combat_particles = 0;
-    settings.status_aura_fx = 0;
-    settings.battle_modern_fx = 0;
-    settings.experimental_pbr_mode = 0;
-    settings.experimental_shadow_mode = 0;
-    settings.experimental_spell_aura_mode = 0;
-    settings.light_intensity = kDefaultLightIntensity;
-    settings.light_reach = kDefaultLightReach;
-    settings.shadow_strength = kDefaultShadowStrength;
-}
-
 void ApplyLookPreset(Settings& settings, int preset) noexcept
 {
     const std::span presets(kLookPresets);
@@ -904,7 +870,7 @@ void ApplyLookPreset(Settings& settings, int preset) noexcept
     settings.color_24bit = p.color_24bit;
     settings.chroma_smooth = p.chroma_smooth;
     settings.linear_filter = p.linear_filter;
-    ClearSceneVisualEffects(settings);
+    detail::ClearSceneVisualEffects(settings);
 }
 
 namespace

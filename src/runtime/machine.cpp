@@ -652,6 +652,18 @@ constexpr auto kSceneChunk = psx::MakeChunkID('L', 'I', 'T', 'E');
 psx::SnapshotError AppendScene(psx::SnapshotWriter& sink, psx::IVideo& video,
                                std::vector<std::uint8_t>& scratch)
 {
+    // Field owners and the weather clock do not depend on GPU lighting or mask size.
+    scratch.clear();
+    psx::AppendSceneOwners(scratch);
+    if (!scratch.empty())
+    {
+        if (const auto err = AddCapturedChunk(sink, psx::ValidateSceneOwners(scratch),
+                                              psx::kChunkSceneOwners, scratch);
+            err != psx::SnapshotError::Ok)
+        {
+            return err;
+        }
+    }
     video.CaptureScene(scratch);
     return scratch.empty() ? psx::SnapshotError::Ok : sink.AddChunk(kSceneChunk, scratch);
 }
@@ -706,6 +718,11 @@ bool ValidateHardwareChunks(const psx::SnapshotReader& reader, const psx::IVideo
         const auto chunk = reader.FindChunk(id);
         return chunk && chunk->version == version && check(chunk->data);
     };
+    if (const auto owners = reader.FindChunk(psx::kChunkSceneOwners);
+        owners && (owners->version != 1U || !psx::ValidateSceneOwners(owners->data)))
+    {
+        return false;
+    }
     const auto sized = [](std::size_t size)
     { return [size](auto data) { return data.size() == size; }; };
     return valid(psx::kChunkLowRam, sized(psx::ConsoleLowGuestRam().size())) &&
@@ -728,9 +745,19 @@ bool RestoreChunk(const psx::SnapshotReader& reader, const psx::ChunkID& id, Res
 
 void RestoreSceneChunk(const psx::SnapshotReader& reader, psx::IVideo& video)
 {
+    const auto owners = reader.FindChunk(psx::kChunkSceneOwners);
+    if (!owners)
+    {
+        // Old snapshots can provide owners through the video mask's legacy tail.
+        psx::RestoreSceneOwners({});
+    }
     if (const auto scene = reader.FindChunk(kSceneChunk); scene && scene->version == 1)
     {
         video.RestoreScene(scene->data);
+    }
+    if (owners)
+    {
+        psx::RestoreSceneOwners(owners->data);
     }
 }
 
@@ -1162,7 +1189,8 @@ bool Machine::CanSnapshot() const
 {
     return m_impl->running && !m_impl->console.arenas.HasBorrows() && !psx::HasPendingGPUStores() &&
            m_impl->overlays.CanSnapshot() && psx::ActiveThreadIndex() == 0 &&
-           psx::LastYieldMode() == kMainLoopYieldMode;
+           psx::LastYieldMode() == kMainLoopYieldMode &&
+           (!m_impl->game.has_resume_sites || psx::CurrentResumeSites().has_value());
 }
 
 psx::SnapshotError FinishArenaSnapshot(core::memory::Arena& arena, core::memory::ArenaMark mark,
@@ -1272,7 +1300,7 @@ psx::SnapshotError Machine::SnapshotToArena(core::memory::Arena& arena,
 {
     psx::DrainSPUWorker();
     out_view = {};
-    if (!CanSnapshot() || (m_impl->game.has_resume_sites && !psx::CurrentResumeSites()))
+    if (!CanSnapshot())
     {
         return psx::SnapshotError::NotAtBoundary;
     }

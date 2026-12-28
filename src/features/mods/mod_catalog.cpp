@@ -6,6 +6,7 @@
 #include "engine/assets/pack_archive.h"
 #include "engine/media/brightmap_rules.h"
 #include "engine/media/image_decode.h"
+#include "engine/media/textures.h"
 #include "features/mods/script/manifest.h"
 #include "ui/toolkit/localization.h"
 
@@ -32,6 +33,9 @@
 #include <variant>
 #include <vector>
 
+#define TOML_EXCEPTIONS 0
+#include <toml++/toml.hpp>
+
 namespace modding
 {
 using namespace runtime;
@@ -44,6 +48,9 @@ constexpr std::size_t kNameLimit = 128;
 constexpr std::string_view kRenderPrefix = "media/render/";
 constexpr std::string_view kBrightmapPrefix = "media/brightmaps/";
 constexpr std::string_view kCoveragePrefix = "media/coverage/";
+constexpr std::string_view kNormalPrefix = "media/normals/";
+constexpr std::string_view kOrmPrefix = "media/orm/";
+constexpr std::string_view kEmissionPrefix = "media/emissive/";
 constexpr std::string_view kItemPrefix = "media/items/";
 constexpr std::string_view kLocalizationAsset = "assets/localization.toml";
 
@@ -330,47 +337,44 @@ bool ReadLanguage(const PackArchive& pack, const modding::PackManifest& manifest
     return (!mod.localization.empty() || !mod.localization_tables.empty()) && !mod.font_hex.empty();
 }
 
-bool IsTextureDimensionSpan(std::string_view dims, std::size_t sep) noexcept
+struct TextureKey
 {
-    for (std::size_t i = 0; i < dims.size(); ++i)
+    std::string_view stem;
+    int width;
+    int height;
+};
+
+std::optional<TextureKey> ParseTextureKey(std::string_view stem) noexcept
+{
+    constexpr std::string_view kRaw = "tex-";
+    constexpr std::size_t kHashLength = 16;
+    auto dims = stem;
+    if (dims.starts_with(kRaw))
     {
-        if (i != sep && (dims[i] < '0' || dims[i] > '9'))
+        dims.remove_prefix(kRaw.size());
+    }
+    const auto dimension = [&dims](char sep)
+    {
+        constexpr int kPageExtent = 256;
+        int n = 0;
+        const auto* end = dims.data() + dims.size();
+        const auto [ptr, ec] = std::from_chars(dims.data(), end, n);
+        if (ec != std::errc{} || ptr == end || *ptr != sep || dims.front() == '0' || n < 1 ||
+            n > kPageExtent)
         {
-            return false;
+            return 0;
         }
-    }
-    return true;
-}
-
-bool IsLowerHexChar(char c) noexcept
-{
-    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
-}
-
-bool TextureFileName(std::string_view name) noexcept
-{
-    constexpr std::size_t kPNGSuffixLength = 4U;
-    constexpr std::size_t kRgbaSuffixLength = 5U;
-    constexpr std::size_t kTextureHashLength = 16U;
-    const bool png = name.ends_with(".png");
-    if (!png && !name.ends_with(".rgba"))
+        dims.remove_prefix(static_cast<std::size_t>(ptr - dims.data()) + 1U);
+        return n;
+    };
+    const int width = dimension('x');
+    const int height = dimension('-');
+    if (width == 0 || height == 0 || dims.size() != kHashLength ||
+        dims.find_first_not_of("0123456789abcdef") != std::string_view::npos)
     {
-        return false;
+        return std::nullopt;
     }
-    name.remove_suffix(png ? kPNGSuffixLength : kRgbaSuffixLength);
-    const auto sep = name.find('x');
-    if (sep == std::string_view::npos || sep == 0U || sep + 1U >= name.size())
-    {
-        return false;
-    }
-    const auto dash = name.find('-', sep + 1U);
-    if (dash == std::string_view::npos || dash == sep + 1U ||
-        !IsTextureDimensionSpan(name.substr(0, dash), sep) ||
-        name.size() - dash - 1U != kTextureHashLength)
-    {
-        return false;
-    }
-    return std::ranges::all_of(name.substr(dash + 1U), IsLowerHexChar);
+    return TextureKey{stem, width, height};
 }
 
 bool PNGFormat(std::span<const std::uint8_t> bytes, std::uint8_t color_type)
@@ -419,49 +423,86 @@ bool ValidItem(std::string_view name, std::span<const std::uint8_t> bytes)
     return image && image->width == kIconExtent && image->height == kIconExtent;
 }
 
-// Brightmaps describe native texels, coverage describes the replacement silhouette.
-bool ValidMask(const PackArchive& pack, std::string_view name, int scale,
-               std::span<const std::uint8_t> bytes)
+bool ValidTextureMap(const PackArchive& pack, std::string_view prefix, std::string_view name,
+                     std::span<const std::uint8_t> bytes)
 {
-    constexpr int kPageExtent = 256;
-    const int extent = kPageExtent * scale;
-    if (!name.ends_with(".png") || !PNGFormat(bytes, 0))
+    const bool render = prefix == kRenderPrefix;
+    if (!name.ends_with(".png") && !(render && name.ends_with(".rgba")))
     {
         return false;
     }
-    const auto key = name.substr(0, name.rfind('.'));
-    const auto render = std::format("{}{}", kRenderPrefix, key);
-    if (!pack.FileSize(render + ".png") && !pack.FileSize(render + ".rgba"))
+    const auto suffix =
+        render || prefix == kEmissionPrefix ? EmissionSuffix(name) : std::string_view{};
+    const auto key = ParseTextureKey(name.substr(0, name.rfind('.') - suffix.size()));
+    if (!key)
     {
         return false;
     }
-    const auto image =
-        platform::media::DecodeRgba(bytes, {.max_width = extent, .max_height = extent});
-    return image && image->width % scale == 0 && image->height % scale == 0 &&
-           key.starts_with(std::format("{}x{}-", image->width / scale, image->height / scale));
+    if (render && suffix.empty())
+    {
+        return true;
+    }
+
+    // Coverage and legacy masks belong to the exact albedo in this archive.
+    const bool paired = prefix == kBrightmapPrefix || prefix == kCoveragePrefix;
+    if (paired)
+    {
+        const auto albedo = std::format("{}{}", kRenderPrefix, key->stem);
+        if (!pack.FileSize(albedo + ".png") && !pack.FileSize(albedo + ".rgba"))
+        {
+            return false;
+        }
+    }
+    constexpr std::uint8_t kRgb = 2;
+    constexpr std::uint8_t kRgba = 6;
+    const bool allow_gray = paired || render || prefix == kEmissionPrefix;
+    const bool gray = allow_gray && PNGFormat(bytes, 0);
+    const bool color = !paired && (PNGFormat(bytes, kRgb) || PNGFormat(bytes, kRgba));
+    if (!gray && !color)
+    {
+        return false;
+    }
+    constexpr int kRenderScale = 4;
+    const int scale = prefix == kBrightmapPrefix ? 1 : kRenderScale;
+    const auto image = platform::media::DecodeRgba(
+        bytes, {.max_width = key->width * scale, .max_height = key->height * scale});
+    return image && ((image->width == key->width * scale && image->height == key->height * scale) ||
+                     (!paired && image->width == key->width && image->height == key->height));
 }
 
 bool HashTextureFile(const PackArchive& pack, std::string_view path, std::string_view prefix,
                      core::Sha256& hasher)
 {
+    if (path == kRenderSettingsPath)
+    {
+        const auto text = ReadText(pack, path, kMaxRenderTOMLBytes);
+        if (text.empty())
+        {
+            return false;
+        }
+        const auto config = toml::parse(text);
+        if (!config || (config.table().contains("schema") &&
+                        config.table()["schema"].value_exact<std::int64_t>() != kBaseSchemaVersion))
+        {
+            return false;
+        }
+        hasher.Update(path);
+        hasher.Update(text);
+        return true;
+    }
     constexpr std::size_t kMaxEncodedPNGBytes = 16UZ * 1024UZ * 1024UZ;
     const auto name = path.substr(prefix.size());
-    if (prefix != kItemPrefix && !TextureFileName(name))
-    {
-        return false;
-    }
-    const auto bytes =
-        pack.ReadAll(path, prefix == kRenderPrefix ? kArchiveLimit : kMaxEncodedPNGBytes);
+    const auto bytes = pack.ReadAll(path, prefix == kRenderPrefix && name.ends_with(".rgba")
+                                              ? kArchiveLimit
+                                              : kMaxEncodedPNGBytes);
     if (!bytes || bytes->empty())
     {
         return false;
     }
     const auto* raw = reinterpret_cast<const std::uint8_t*>(bytes->data());
     const std::span<const std::uint8_t> payload(raw, bytes->size());
-    constexpr int kRenderScale = 4;
-    if ((prefix == kBrightmapPrefix && !ValidMask(pack, name, 1, payload)) ||
-        (prefix == kCoveragePrefix && !ValidMask(pack, name, kRenderScale, payload)) ||
-        (prefix == kItemPrefix && !ValidItem(name, payload)))
+    if (prefix == kItemPrefix ? !ValidItem(name, payload)
+                              : !ValidTextureMap(pack, prefix, name, payload))
     {
         return false;
     }
@@ -472,7 +513,12 @@ bool HashTextureFile(const PackArchive& pack, std::string_view path, std::string
 
 std::string_view TexturePrefix(std::string_view path)
 {
-    for (const auto prefix : {kRenderPrefix, kBrightmapPrefix, kCoveragePrefix, kItemPrefix})
+    if (path == kRenderSettingsPath)
+    {
+        return kRenderSettingsPath;
+    }
+    for (const auto prefix : {kRenderPrefix, kBrightmapPrefix, kCoveragePrefix, kItemPrefix,
+                              kNormalPrefix, kOrmPrefix, kEmissionPrefix})
     {
         if (path.starts_with(prefix))
         {
@@ -1072,9 +1118,9 @@ std::vector<ModPack> ReadCatalogFile(const std::filesystem::path& path, CatalogF
         std::ranges::any_of(pack->Files(),
                             [](std::string_view file)
                             {
-                                return file.starts_with(kBrightmapPrefix) ||
-                                       file.starts_with(kCoveragePrefix) ||
-                                       file.starts_with(kItemPrefix);
+                                const auto prefix = TexturePrefix(file);
+                                return !prefix.empty() && (prefix != kRenderPrefix ||
+                                                           IsCompanionBrightmapFilename(file));
                             }))
     {
         return {};

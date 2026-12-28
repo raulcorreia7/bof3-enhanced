@@ -5,6 +5,7 @@
 #include "base/text/strings.h"
 #include "engine/input/keybindings.h"
 #include "engine/settings/options.h"
+#include "engine/settings/settings_detail.h"
 #include "engine/settings/settings_table.h"
 
 #include <algorithm>
@@ -1337,6 +1338,11 @@ bool ApplyCliSettingOverrides(const Options& options, Settings& settings, std::s
             }
             ok = false;
         }
+    }
+    if (options.vanilla)
+    {
+        // The overlay also applies post effects, even with video features disabled.
+        detail::ClearSceneVisualEffects(settings);
     }
     return ok;
 }

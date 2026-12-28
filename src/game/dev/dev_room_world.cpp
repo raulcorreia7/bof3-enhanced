@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <optional>
 #include <span>
 #include <utility>
 #include <vector>
@@ -28,6 +29,7 @@ extern "C"
 #include "area/map.h"
 #include "audio/bgm.h"
 #include "battle/records.h"
+#include "common/facing.h"
 #include "engine/area/collision/collision.h"
 #include "engine/area/encounter/encounter.h"
 #include "engine/area/map/map.h"
@@ -67,6 +69,8 @@ namespace bof3::detail
 namespace
 {
 namespace layout = bof3::detail;
+static_assert(kFacingNorth == FACING_UP && kFacingSouth == FACING_DOWN &&
+              kFacingEast == FACING_RIGHT && kFacingWest == FACING_LEFT);
 constexpr std::size_t kDevAreaMapOffsetUnitBytes = 4U;
 constexpr std::size_t kDevWorldMapArenaBytes = 0x13000U;
 constexpr std::size_t kDevWorldCornerHeightOffset = 0x30U;
@@ -222,13 +226,45 @@ void BuildSanctuaryStations(int room, SanctuaryFloor& floor)
 
 bool PrepareWorldRoomMapImpl();
 
-void SetPartyFacing(std::uint8_t facing)
+bool PlaceSanctuaryParty(int room, GridPoint anchor, std::uint8_t facing)
 {
-    const int count = std::clamp((int)g_Game.party_size, 1, (int)PARTY_SLOT_COUNT);
+    constexpr int kCell = 1 << kDevPositionFixedShift;
+    const auto center = [](int cell) { return cell * kCell + kDevAreaSafeCellFraction; };
+    const auto floor = [=](int x, int y) -> std::optional<int>
+    {
+        if (!SafeCellPassable(x, y, kMapWidth, kMapHeight) || FindNearbyNpc(room, x, y, 0) >= 0 ||
+            (room == kGrandHallID ? FindDoorwayAt(x, y) != nullptr
+                                  : SubRoomReturnDoorwayContains(x, y)))
+        {
+            return {};
+        }
+        return Area_HeightRead(center(x), center(y));
+    };
+    const int count = std::clamp<int>(g_Game.party_size, 1, PARTY_SLOT_COUNT);
+    auto line = ResolveFieldLine(anchor, kMapWidth, kMapHeight, count, floor, true);
+    if (line.lead.x < 0)
+    {
+        line = ResolveFieldLine(anchor, kMapWidth, kMapHeight, count, floor);
+        if (line.lead.x < 0)
+        {
+            return false;
+        }
+    }
     for (int slot = 0; slot < count; ++slot)
     {
-        g_Game.members[slot].facing = static_cast<u8>(facing);
+        auto& member = g_Game.members[slot];
+        member.pos.x.fixed = center(line.lead.x + slot * line.step.x);
+        member.pos.y.fixed = center(line.lead.y + slot * line.step.y);
+        member.pos.z.fixed = Area_HeightRead(member.pos.x.fixed, member.pos.y.fixed) * kCell;
+        member.facing = facing;
+        // The guest start handlers reset velocity, idle pose and follower links.
+        // Old walk ticks would project the previous room's step into the new one.
+        member.arg.count = 0;
+        member.header.mode = 0;
     }
+    g_AreaScrollTargetX = g_Game.members[0].pos.x.fixed;
+    g_AreaScrollTargetY = g_Game.members[0].pos.y.fixed;
+    return true;
 }
 
 // The weather stage uses one ordinary world-space sprite with a multi-cell
@@ -535,8 +571,10 @@ bool RebuildActiveWorldRoomMapImpl(int x, int y, std::uint8_t facing)
     ForceFieldPartyState();
     const int active_room = ActiveMapRoomID();
     const layout::GridPoint safe = layout::ClampToWalkableRoomCell(active_room, x, y);
-    PlacePartyAtFixedCell(safe.x, safe.y);
-    SetPartyFacing(facing);
+    if (!PlaceSanctuaryParty(active_room, safe, facing))
+    {
+        return false;
+    }
     Area_InitMapRenderer();
     SyncDevRoomNpcs(active_room);
     Runtime().state.station_latch.Clear();

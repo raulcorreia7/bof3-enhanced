@@ -17,6 +17,8 @@ struct VertexUboData
     float2 halfPixel;
     float2 targetSize;
     float2 polyShift;
+    uint canonical;
+    uint spriteCells;
 };
 
 [[vk::binding(0, 1)]] ConstantBuffer<VertexUboData> vertexUbo;
@@ -31,6 +33,7 @@ static const uint kFlagPoly = 0x2000u;
 static const uint kFlagWallSeam = 0x0200u;
 static const uint kFlagSpriteQuad = 0x0400u;
 static const uint kFlagFlipU = 0x0800u;
+static const uint kFlagExtraCell = kFlagFlipU;
 static const uint kFlagDither1 = 0x4000u;
 static const uint kFlagDither2 = 0x1000u;
 static const uint kFlagUntextured = 0x8000u;
@@ -51,13 +54,20 @@ PsxVertStageOut main(PsxVertIn input)
     bool isSpriteQuad = (texWord & kFlagSpriteQuad) != 0u;
     bool isClippedSprite = isSpriteQuad && ((texWord & kFlagWallSeam) != 0u);
     bool isScaledTarget = vertexUbo.halfPixel.y < 0.5;
-    bool isScaledSpriteQuad = isScaledTarget && isSpriteQuad;
+    // A projected cell ends at an exclusive atlas edge even on a 1x target.
+    bool isScaledSpriteQuad = isSpriteQuad && (isScaledTarget || vertexUbo.spriteCells != 0u);
     float2 shift = (isPoly && !isScaledSpriteQuad) ? vertexUbo.polyShift : float2(0.0, 0.0);
     bool hasSubpixel = isScaledTarget && input.projected.z != 0.0;
     bool usePerspective = isScaledTarget && input.projected.z > 0.0;
     float2 p = hasSubpixel ? input.projected.xy : float2(input.pos);
+    // A native-sized actor mask uses the same shared cell edges as the color pass.
+    // The integer source packet remains authoritative for the emulated framebuffer.
+    if (!isScaledTarget && vertexUbo.spriteCells != 0u && isSpriteQuad && input.projected.z < 0.0)
+        p = floor(input.projected.xy + 0.5);
     float2 ndc = ((p + vertexUbo.drawOffset + shift) / vertexUbo.targetSize) * 2.0 - 1.0;
     o.position = float4(ndc.x, -ndc.y, 0.0, 1.0) * (usePerspective ? input.projected.z : 1.0);
+    if (!isPoly && (texWord & kFlagExtraCell) != 0u && vertexUbo.canonical != 0u)
+        o.position = float4(0.0, 0.0, -1.0, 1.0);
     // Reciprocal Z is affine on screen, even for the logical mask with affine PS1 UVs.
     o.v.vInvViewDepth = input.projected.z > 0.0 ? 1.0 / input.projected.z : 0.0;
 

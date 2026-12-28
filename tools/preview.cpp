@@ -77,11 +77,10 @@ struct Aura
 {
     std::string_view label;
     std::uint16_t status = 0;
-    std::uint8_t flags = 0;
+    std::uint16_t flags = 0;
     std::uint8_t hint = 0;
 };
 
-// Probe the actual combatant flags. The game signals both vulnerability types with one bit.
 constexpr std::array kAuras{
     Aura{"Paralysis", 1U << 2U},
     Aura{"Blind", 1U << 3U},
@@ -100,7 +99,8 @@ constexpr std::array kAuras{
     Aura{"Speed up", 0, SceneAuraStatBuff, 2},
     Aura{"Mind up", 0, SceneAuraStatBuff, 3},
     Aura{"Stat down", 0, SceneAuraStatDebuff},
-    Aura{"Fire or holy vulnerability", 0, SceneAuraVulnCurse},
+    Aura{"Holy vulnerability", 0, SceneAuraVulnCurse},
+    Aura{"Fire vulnerability", 0, SceneAuraVulnFire},
 };
 
 // Sample the native viewport mapping at one percent intervals, including both visible edges.
@@ -131,6 +131,9 @@ void Anchors(Writer& out)
 
 void Catalog(Writer& out)
 {
+#if defined(ENHANCED_WITH_SIM) && !defined(NDEBUG)
+    out.Key("survey").Value(true);
+#endif
     out.Key("settings").BeginArray();
     for (const auto& spec : runtime::SettingsTable())
     {
@@ -323,8 +326,9 @@ bool Emit(std::string_view kind, unsigned slot, unsigned power, unsigned mask, b
                                .screen_y = 130,
                                .status_flags = aura.status,
                                .aura_flags =
-                                   static_cast<std::uint8_t>(SceneAuraActive | aura.flags),
-                               .form_or_stat_hint = aura.hint};
+                                   static_cast<std::uint16_t>(SceneAuraActive | aura.flags),
+                               .form_or_stat_hint = aura.hint,
+                               .view_z = 0.0F};
         runtime::EmitSustainedBattleAuras(field, level, 0U, style);
         return true;
     }

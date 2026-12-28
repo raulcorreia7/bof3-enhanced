@@ -863,8 +863,21 @@ TEST_CASE("mechanic_catalog and visual_feedback cover all 228 abilities, 18 gene
         .form_or_stat_hint = 0U,
         .view_z = 0.0F,
     };
-    runtime::EmitSustainedBattleAuras(field_poison, 2, 0U, 0);
-    CHECK(platform::gfx::ActiveParticleCount() > 0U);
+    const auto field_mote_x = [&field_poison](float camera_dx)
+    {
+        platform::gfx::ClearParticles();
+        platform::gfx::SeedWeatherParticles(23U);
+        runtime::EmitSustainedBattleAuras(field_poison, 2, 0U, 0);
+        platform::gfx::StepWeatherParticles(0.05F, 0U, camera_dx, 0.0F);
+        std::array<platform::gfx::WeatherParticleVertex, platform::gfx::kVerticesPerWeatherParticle>
+            mote{};
+        CHECK(platform::gfx::FillParticleVertices(mote.data(), mote.size(), 320.0F, 240.0F) ==
+              mote.size());
+        CHECK(mote[0].kind == std::floor(mote[0].kind));
+        return mote[0].x;
+    };
+    const float still = field_mote_x(0.0F);
+    CHECK(field_mote_x(0.05F) == doctest::Approx(still - 16.0F));
     platform::gfx::ClearParticles();
     field_poison.combatant_count = 0U;
     runtime::EmitSustainedBattleAuras(field_poison, 2, 0U, 0);
@@ -1088,7 +1101,6 @@ TEST_CASE("feedback combat bursts enable animated_lifetime while field bursts st
     runtime::DispatchVisualFeedbackEvent(parry, 2, 0, 0);
     check_all_frac(true);
 
-    platform::gfx::ClearParticles();
     runtime::FeedbackEvent spell{};
     spell.cue = runtime::FeedbackCueID::SpellImpact;
     spell.spell_id = 91U;
@@ -1096,8 +1108,12 @@ TEST_CASE("feedback combat bursts enable animated_lifetime while field bursts st
     spell.screen_y = 120;
     spell.origin_x = 100;
     spell.origin_y = 120;
-    runtime::DispatchVisualFeedbackEvent(spell, 2, 0, 0);
-    check_all_frac(true);
+    for (const int aura_mode : {0, 2})
+    {
+        platform::gfx::ClearParticles();
+        runtime::DispatchVisualFeedbackEvent(spell, 2, 0, aura_mode);
+        check_all_frac(true);
+    }
 
     platform::gfx::ClearParticles();
     runtime::FeedbackEvent chest{};
@@ -1244,6 +1260,7 @@ TEST_CASE("feedback PR 262: elemental weapons, animated motifs, AoE serial, Tiam
     CHECK(tiamat_n >= platform::gfx::kVerticesPerWeatherParticle);
     for (std::size_t i = 0U; i < tiamat_n; i += platform::gfx::kVerticesPerWeatherParticle)
     {
+        CHECK(verts[i].kind > std::floor(verts[i].kind));
         CHECK(verts[i].emissive == doctest::Approx(0.0F));
     }
 
@@ -1299,6 +1316,39 @@ TEST_CASE("feedback PR 262: elemental weapons, animated motifs, AoE serial, Tiam
     off_hit.screen_x = -500;
     off_hit.screen_y = 120;
     runtime::DispatchVisualFeedbackEvent(off_hit, 2, 0, 0);
+    CHECK(platform::gfx::ActiveParticleCount() == 0U);
+
+    // An offscreen first receiver cannot consume the shared impulse of a visible AoE hit.
+    platform::gfx::ClearRenderLightImpulses();
+    aoe.combo_step = 3U;
+    aoe.screen_x = -500;
+    runtime::DispatchVisualFeedbackEvent(aoe, 2, 0, 0);
+    CHECK(platform::gfx::ActiveParticleCount() == 0U);
+    CHECK(platform::gfx::ActiveRenderLightImpulseCount() == 0U);
+    aoe.screen_x = -221;
+    runtime::DispatchVisualFeedbackEvent(aoe, 2, 0, 0);
+    CHECK(platform::gfx::ActiveRenderLightImpulseCount() == 1U);
+    aoe.screen_x = 320;
+    runtime::DispatchVisualFeedbackEvent(aoe, 2, 0, 0);
+    CHECK(platform::gfx::ActiveRenderLightImpulseCount() == 1U);
+
+    // Raw status hits use the same pigment and glyph as their sustained aura.
+    platform::gfx::ClearParticles();
+    runtime::FeedbackEvent egg{};
+    egg.cue = runtime::FeedbackCueID::StatusInflict;
+    egg.status_mask = 1U << 11U;
+    egg.screen_x = 160;
+    egg.screen_y = 120;
+    runtime::DispatchVisualFeedbackEvent(egg, 2, 0, 0);
+    platform::gfx::StepWeatherParticles(0.05F);
+    CHECK(platform::gfx::FillParticleVertices(verts.data(), verts.size(), 854.0F, 240.0F) > 0U);
+    CHECK(std::floor(verts[0].kind) ==
+          static_cast<float>(
+              runtime::LookupSustainedStatusProfile(runtime::SustainedStatusKind::Egg).kind));
+
+    platform::gfx::ClearParticles();
+    tiamat_env.combatants[0].screen_x = runtime::kFeedbackCoordUnset;
+    runtime::EmitSustainedBattleAuras(tiamat_env, 2, 0U, 2);
     CHECK(platform::gfx::ActiveParticleCount() == 0U);
 
     // VulnFireDouse vs VulnHolyGloom sustained aura distinction and StatBuff hint preservation.

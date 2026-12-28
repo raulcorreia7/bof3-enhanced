@@ -1222,6 +1222,11 @@ void ConfigurePostHostPerformance(Session& app)
     core::SetSystemRamMiB(hw.system_ram_mib);
     platform::gfx::SetTextureScaleCacheBudgetBytes(
         RecommendedTextureScaleCacheBudgetBytes(hw.system_ram_mib));
+    if (!Windowed(app.options))
+    {
+        const auto size = app.options.shot_present.value_or(ShotPresentSize{});
+        platform::gfx::SetHeadlessPresentationSize(size.width, size.height);
+    }
     platform::gfx::SetInternalResolution(EffectiveInternalRes(app.options, app.settings));
     UpdateFlightRuntimeSettings(app);
 }

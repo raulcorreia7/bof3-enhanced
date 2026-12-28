@@ -73,6 +73,11 @@ The Diorama scene enables these refinements. Other scenes leave them off unless 
   point. Only more distant terrain receives haze. Light beams use visible light, blockers and depth
   where available. Dust follows game time and camera movement. Entries in a
   [material pack](packs.md#companion-pbr-maps-and-render-overrides) can define individual emitters.
+- **Room lighting.** With Radiance Cascades on, light from a window, molten floor or crystal bed can
+  reach nearby surfaces. Wall lamps and hearths can also cast shadows when the game supplies their
+  positions. The renderer follows the wick across adjoining wall panels and treats the two halves as
+  one lamp. Up to three nearby lights can cast local shadows at once. In battle, enable
+  [Battle Highlights](settings.md#atmosphere-and-lighting) for light from arena floors.
 - **Edges.** FXAA, SMAA and CMAA2 use the scene mask to exclude sprites and their immediate
   neighbors from the final blend. The 2x supersampling resolve keeps the center sample of protected
   pixels. The mask follows the current display page or interpolated frame. HUD and fade layers join

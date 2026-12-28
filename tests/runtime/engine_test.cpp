@@ -589,6 +589,10 @@ void CheckSearchOrder()
     options.dump_at.clear();
     options.headless = true;
     CHECK(EffectiveInternalRes(options, settings) == 1);
+    options.shot_present = ShotPresentSize{1600, 400};
+    CHECK(EffectiveInternalRes(options, settings) == 3);
+    settings.internal_res = 0;
+    CHECK(EffectiveInternalRes(options, settings) == 0);
     options.internal_res = 4;
     options.internal_res_given = true;
     CHECK(EffectiveInternalRes(options, settings) == 4);
@@ -2001,6 +2005,48 @@ void CheckHardenedSettingsBounds()
     fs::remove_all(folder);
 }
 
+#ifdef ENHANCED_WITH_SIM
+void CheckAreaPreviewSetup()
+{
+    namespace fs = std::filesystem;
+    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    const auto file =
+        fs::temp_directory_path() / ("bof3-preview-" + std::to_string(stamp) + ".toml");
+    runtime::SimSetup setup;
+    std::string error;
+    const auto load = [&](std::string_view text)
+    {
+        std::ofstream(file) << text;
+        return runtime::LoadSimSetupTOML(file, setup, error);
+    };
+    CHECK(load("preview_area = 0"));
+    CHECK((setup.Active() && setup.preview_area == 0 && setup.area == -1));
+    CHECK_FALSE(load("preview_area = -1"));
+    CHECK_FALSE(load("preview_area = 1.0"));
+    CHECK(load("preview_room = 1"));
+    CHECK((setup.Active() && setup.preview_room == 1 && setup.preview_area == -1));
+    CHECK(load("preview_room = 12"));
+    CHECK((setup.Active() && setup.preview_room == 12 && !setup.verify_preview));
+    CHECK_FALSE(load("preview_room = 0"));
+    CHECK_FALSE(load("preview_room = 13"));
+    CHECK_FALSE(load("preview_room = 1.0"));
+    CHECK_FALSE(load("preview_room = 1\npreview_area = 190"));
+    CHECK_FALSE(load("preview_encounter = 0"));
+    CHECK(load("preview_encounter = 1"));
+    CHECK((setup.Active() && setup.preview_encounter == 1 && setup.preview_area == -1));
+    CHECK_FALSE(load("preview_area = 30\narea = 8"));
+    CHECK(load("check_area = 0"));
+    CHECK((setup.verify_preview && setup.preview_area == 0));
+    CHECK(load("check_encounter = 55"));
+    CHECK((setup.verify_preview && setup.preview_encounter == 55));
+    CHECK_FALSE(load("preview_area = 5\ncheck_area = 5"));
+    CHECK_FALSE(setup.Active());
+    CHECK(load("area = 8\narea_x = 14"));
+    CHECK((setup.area == 8 && setup.area_x == 14 && setup.preview_area == -1));
+    fs::remove(file);
+}
+#endif
+
 void TestOptions()
 {
     CheckCommandLine();
@@ -2018,6 +2064,7 @@ void TestOptions()
     CheckLog();
     CheckSaveStateSlotsAndRewind();
 #ifdef ENHANCED_WITH_SIM
+    CheckAreaPreviewSetup();
 #endif
     CheckDecoupledHostLoopMetrics();
     CheckFrameClockCadenceAndPause();

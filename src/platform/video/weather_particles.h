@@ -1,5 +1,7 @@
 #pragma once
 
+#include "console/gpu/scene.h"
+
 #include "platform/video/quad_geometry.h"
 #include "platform/video/render_overrides.h"
 
@@ -20,6 +22,16 @@ inline constexpr std::size_t kIndicesPerWeatherParticle = kQuadIndices;
 static_assert(kMaxWeatherParticles * kVerticesPerWeatherParticle <=
                   std::numeric_limits<std::uint16_t>::max(),
               "Weather particle vertex indices must fit in uint16_t");
+
+// The atmospheric settings have their own saved order, independent of pack particle presets.
+inline constexpr int kShowersMode = 11;
+
+[[nodiscard]] constexpr std::uint32_t OutdoorClockTick(const FieldEnvironment& field) noexcept
+{
+    return (field.flags & SceneEnvFlagHasClock) != 0U ? field.clock_tick : field.frame;
+}
+
+[[nodiscard]] float WeatherStrength(const FieldEnvironment& field, int mode) noexcept;
 
 enum class WeatherPreset : std::uint8_t
 {

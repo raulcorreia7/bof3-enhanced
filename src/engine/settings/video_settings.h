@@ -52,6 +52,7 @@ struct VideoSettings
     int present_shader = static_cast<int>(platform::gfx::OutputFilter::PixelArtAA);
     int tex_3d_filter = static_cast<int>(platform::gfx::TextureFilter::PixelArtAA);
     int pixel_art_smoothing = kDefaultPixelArtSmoothing;
+    bool wide_boss_framing = true;
     int battle_occlusion_reveal = static_cast<int>(platform::gfx::BattleOcclusionMode::Translucent);
     int texture_scale = static_cast<int>(platform::gfx::TextureScale::Scale4x);
     int texture_policy = static_cast<int>(platform::gfx::TexturePolicy::Smart);
@@ -72,6 +73,7 @@ struct VideoSettings
     bool reduced_motion = false;
     int soft_shadows = 0;
     int light_intensity = kDefaultLightIntensity;
+    int base_light = 100;
     int light_reach = kDefaultLightReach;
     int shadow_strength = kDefaultShadowStrength;
     int ambient_occlusion = 0;

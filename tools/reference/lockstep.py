@@ -314,6 +314,7 @@ def run_port_digest(
     report: Path | None = None,
     run_log: Path | None = None,
     extra_args: Sequence[str] = (),
+    frame: tuple[int, Path] | None = None,
     timeout_sec: int = 180,
 ) -> list[DigestRow]:
     """Run an isolated Enhanced process and return digest rows when requested."""
@@ -341,6 +342,8 @@ def run_port_digest(
             str(tmp_path / "obs"),
             *extra_args,
         ]
+        if frame is not None:
+            cmd.extend(["--shot", str(frame[0])])
         if out_tsv is not None:
             cmd.extend(["--digest-log", str(out_tsv)])
         if input_script is not None:
@@ -368,6 +371,8 @@ def run_port_digest(
                     stdout=output,
                     stderr=subprocess.STDOUT,
                 )
+        if frame is not None:
+            shutil.copyfile(tmp_path / "obs" / f"shot-{frame[0]}.png", frame[1])
         if record_input is not None:
             recording = tmp_path / "input.txt"
             if not recording.is_file():

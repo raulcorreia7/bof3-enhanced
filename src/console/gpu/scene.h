@@ -17,6 +17,19 @@ typedef enum
     SceneOutdoorBattle
 } SceneEnvironment;
 
+#ifdef __cplusplus
+namespace psx
+{
+// Sheltered camps and interiors retain their authored light cycle.
+[[nodiscard]] constexpr bool ReceivesSunlight(SceneEnvironment region) noexcept
+{
+    return region == SceneWoods || region == SceneRoad || region == SceneWater ||
+           region == SceneDesert || region == SceneMap || region == SceneOutdoor ||
+           region == SceneOutdoorBattle;
+}
+} // namespace psx
+#endif
+
 enum
 {
     SceneEnvFlagPaused = 1 << 0,
@@ -24,10 +37,41 @@ enum
     SceneEnvFlagChrysm = 1 << 2,
     SceneEnvFlagNoEffectLight = 1 << 3,
     SceneEnvFlagWidescreenScene = 1 << 4,
-    SceneEnvFlagStandard4x3Scene = 1 << 5
+    SceneEnvFlagStandard4x3Scene = 1 << 5,
+    SceneEnvFlagBoundedStage = 1 << 6,
+    SceneEnvFlagLeftStage = 1 << 7
+};
+
+// Field atlases share texture pages, palettes and cell coordinates. The
+// active family selects native sources without granting light to other maps.
+enum
+{
+    SceneAtlasCommon = 0,
+    SceneAtlasCamp = 1,
+    SceneAtlasManor = 2,
+    SceneAtlasHearth = 3,
+    SceneAtlasMagma = 4,
+    SceneAtlasStation = 5,
+    SceneAtlasDream = 6,
+    SceneAtlasWhelp = 7,
+    SceneAtlasVolcano = 8,
+    SceneAtlasMarket = 9,
+    SceneAtlasLock = 10,
+    SceneAtlasBridge = 11,
+    SceneAtlasTidal = 12,
+    SceneAtlasCount
 };
 
 #define SCENE_MAX_BATTLE_COMBATANTS 11
+
+// Scenery beyond the retail viewport, in logical columns. The low nibble
+// describes the left wing, the high nibble the right. Zero leaves a wing open.
+enum
+{
+    SceneWingUnit = 24,
+    SceneWingBits = 4,
+    SceneWingMask = (1 << SceneWingBits) - 1
+};
 
 enum
 {
@@ -79,10 +123,12 @@ typedef struct
     float cam_yaw;
     uint32_t clock_tick;
     uint8_t flags;
+    uint8_t scenery_limits;
     uint16_t area_id;
     uint16_t active_bmagic_id;
     int16_t active_actor_x;
     int16_t active_actor_y;
+    uint16_t light_atlas;
     float active_actor_view_z;
     int16_t target_actor_x;
     int16_t target_actor_y;

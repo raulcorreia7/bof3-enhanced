@@ -405,9 +405,9 @@ void VideoFiltersSystem::Disable()
 void VideoFiltersSystem::OnSettings(const Settings& settings)
 {
     m_state.video = static_cast<const VideoSettings&>(settings);
-    m_state.video.diorama_details =
-        settings.diorama_details &&
-        DetectLookPreset(settings) != static_cast<int>(LookPreset::Vanilla);
+    const bool enhanced = DetectLookPreset(settings) != static_cast<int>(LookPreset::Vanilla);
+    m_state.video.diorama_details = settings.diorama_details && enhanced;
+    m_state.video.base_light = enhanced ? settings.base_light : 100;
     m_state.flash_reduction = settings.flash_reduction;
     m_state.impact_motion = m_state.video.diorama_details && !settings.reduced_motion &&
                             !settings.flash_reduction && settings.screen_shake > 0;

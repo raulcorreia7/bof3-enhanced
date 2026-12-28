@@ -1,7 +1,9 @@
 #include "console/cdrom/disc.h"
+#include "game/descriptor.h"
 #include "game/dev/dev_room_internal.h"
 #include "game/mods/record_name.h"
 #include "game/runtime_lifecycle.h"
+#include "game/sim/sim_setup.h"
 
 #include "base/log/log.h"
 
@@ -34,6 +36,7 @@ extern "C"
 #include "audio/bgm.h"
 #include "battle/handlers.h"
 #include "battle/records.h"
+#include "common/facing.h"
 #include "engine/area/collision/collision.h"
 #include "engine/area/encounter/encounter.h"
 #include "engine/area/map/map.h"
@@ -249,6 +252,42 @@ void ResolveAreaChangeEntry(int area, u32& target_x, u32& target_y, u8& target_f
     target_x = static_cast<u32>(kDevAreaChangeEntry) << kDevPositionFixedShift;
     target_y = static_cast<u32>(kDevAreaChangeEntry) << kDevPositionFixedShift;
     target_facing = static_cast<u8>(kDevFacingRight);
+    if (Runtime().pending.stage_preview)
+    {
+        switch (area)
+        {
+        case AREA_ID_ZIG_BOAT_ARRIVAL:
+            target_x = target_y = TO_COORD(25);
+            target_facing = AREA_ENTRY_MAP_LOADING;
+            return;
+        case AREA_ID_CAER_XHAN_LIFT_RIDE:
+            target_x = TO_COORD(28);
+            target_y = TO_COORD(12);
+            target_facing = AREA_ENTRY_MAP_LOADING | FACING_UP_LEFT;
+            return;
+        case AREA_ID_LOOP_ELEVATOR:
+            target_x = TO_COORD(4) + COORD_HALF;
+            target_y = TO_COORD(10);
+            target_facing = AREA_ENTRY_MAP_LOADING;
+            return;
+        }
+    }
+    if (Runtime().pending.kind == PendingKind::Encounter)
+    {
+        const auto row = ScriptedCatalogEntry(Runtime().pending.encounter);
+        if (row && row->area == area && row->id >= BATTLE_ENC_CONTEST_CLAW &&
+            row->id <= BATTLE_ENC_CONTEST_GARR)
+        {
+            constexpr int kCell = 1 << kDevPositionFixedShift;
+            target_x = static_cast<u32>(row->x * kCell);
+            target_y = static_cast<u32>(row->y * kCell);
+            constexpr std::array<int, 5> kContestRoutes{10, 11, 12, FACING_DOWN_LEFT,
+                                                        FACING_UP_RIGHT};
+            target_facing = static_cast<u8>(AREA_ENTRY_MAP_LOADING |
+                                            kContestRoutes[row->id - BATTLE_ENC_CONTEST_CLAW]);
+            return;
+        }
+    }
     if (area == kDevRoomAreaID)
     {
         const bool returning_from_battle = Runtime().fsm.phase == layout::Phase::Transitioning &&
@@ -295,13 +334,28 @@ void PrepareAreaChange(int area)
     u8 target_facing = 0U;
     ResolveAreaChangeEntry(area, target_x, target_y, target_facing);
     Game_RequestAreaChange(static_cast<u16>(area), target_x, target_y, target_facing);
+    if (Runtime().pending.stage_preview && area == AREA_ID_ZIG_BOAT_ARRIVAL)
+    {
+        // Scene_RunBoatVoyage loads the boat in place of the active field party.
+        g_GamePrevSelection = 146;
+    }
+    if (Runtime().pending.stage_preview && area == AREA_ID_CAER_XHAN_LIFT_RIDE)
+    {
+        g_GameEntryMode = GAME_NONE;
+        g_GameRequestType = GAME_NONE;
+        g_GamePrevSelection = 39;
+    }
 }
 
 void EnterPreparedArea(int area, bool apply_safe_cell)
 {
     if (area != kDevRoomAreaID)
     {
-        if (apply_safe_cell)
+        if (apply_safe_cell && Runtime().pending.stage_preview)
+        {
+            PlacePreviewParty();
+        }
+        else if (apply_safe_cell)
         {
             PlacePartyOnSafeCell();
             Area_InitMapRenderer();
@@ -352,6 +406,25 @@ bool StepAreaWarp(int area, bool apply_safe_cell = true)
     if (!FieldIdle())
     {
         return false;
+    }
+    if (Runtime().pending.stage_preview)
+    {
+        if (area == AREA_ID_CAER_XHAN_LIFT_RIDE)
+        {
+            g_ScenarioState.step = 4;
+            g_ScenarioState.sub_step = 15;
+            Game_SetScriptActive();
+            return true;
+        }
+        // A preview starts after the arrival scene. It must not resume a cutscene
+        // from the seed save over the new party or the battle command menu.
+        g_ScenarioState.step = 0;
+        g_ScenarioState.sub_step = 0;
+        g_ScenarioState.timer = 0;
+        Game_ClearScriptActive();
+        g_AreaDrawFlags = AREA_DRAW_ALL_FLAGS;
+        g_AreaScrollMode = 0U;
+        g_AreaScrollStep = 0U;
     }
     EnterPreparedArea(area, apply_safe_cell);
     return true;
@@ -1306,13 +1379,74 @@ bool StepPendingPartyAction(bool join)
     return true;
 }
 
+bool StepPendingEncounter()
+{
+    const auto fight = ScriptedCatalogEntry(Runtime().pending.encounter);
+    if (fight && Runtime().pending.stage_preview &&
+        (fight->id == BATTLE_ENC_MYRIA || fight->id == BATTLE_ENC_DRAGON_LORD))
+    {
+        if (g_GameAreaId != fight->area || g_GameMode != GAME_MODE_FIELD)
+        {
+            return false;
+        }
+        // Starting this script on the old map loses its first signal when
+        // the new party script initializes the scene variables.
+        constexpr int kMyriaBattleStep = 6;
+        constexpr int kEdenStep = 7;
+        constexpr int kEdenArrival = 16;
+        if (fight->id == BATTLE_ENC_DRAGON_LORD)
+        {
+            g_ScenarioState.step = kEdenStep;
+            g_ScenarioState.sub_step = kEdenArrival;
+        }
+        else
+        {
+            g_ScenarioState.step = kMyriaBattleStep;
+        }
+        Game_SetScriptActive();
+        return true;
+    }
+    if (!fight || !StepAreaWarp(fight->area, false))
+    {
+        return false;
+    }
+    if (Runtime().pending.stage_preview &&
+        (fight->id == BATTLE_ENC_BULLY || fight->id == BATTLE_ENC_GAZER ||
+         fight->id == BATTLE_ENC_AMMONITE || fight->id == BATTLE_ENC_WORKER_OPERATOR))
+    {
+        // A pending entrance fade would overwrite the followers' scene scripts.
+        g_Game.gather.active = 0;
+        g_Game.walk_flags &= ~AREA_WALK_ACCEPT_LOCK;
+        const auto& leader = g_Game.members[0].pos;
+        // The Whelp keeps walking to the battle line after the crane trigger.
+        const bool blocked = Area_IsStepBlocked(leader.x.fixed, leader.y.fixed) != 0;
+        return blocked || (fight->id == BATTLE_ENC_WORKER_OPERATOR && g_ScenarioState.step != 0);
+    }
+    StartScriptedPreview(*fight);
+    return true;
+}
+
 bool StepPendingAction()
 {
     switch (Runtime().pending.kind)
     {
     case PendingKind::Warp:
     {
-        const bool done = StepAreaWarp(Runtime().pending.area);
+        if (Runtime().pending.stage_preview && Runtime().pending.area == AREA_ID_LOOP_ELEVATOR)
+        {
+            if (g_GameAreaId != AREA_ID_MYRIA_STATION_AFTER_SAMPLES || !FieldIdle())
+            {
+                return false;
+            }
+            // Area_MyriaStationArriveHook starts the boarding sequence on the Samples landing.
+            constexpr int kBoardElevator = 38;
+            Scene_StartEvent(kBoardElevator, 0);
+            return true;
+        }
+        // Fishing spots own their spawn and enter the minigame without an idle field frame.
+        const bool fishing =
+            g_GameMode == GAME_MODE_FISHING && std::cmp_equal(g_GameAreaId, Runtime().pending.area);
+        const bool done = fishing || StepAreaWarp(Runtime().pending.area);
         if (done && Runtime().pending.area != kDevRoomAreaID)
         {
             ResetWorldRoomState();
@@ -1320,14 +1454,7 @@ bool StepPendingAction()
         return done;
     }
     case PendingKind::Encounter:
-        if (!StepAreaWarp(Runtime().pending.area))
-        {
-            return false;
-        }
-        Game_BattleStartEncounter(g_Game.members[0].pos.x.fixed, g_Game.members[0].pos.y.fixed,
-                                  Runtime().pending.encounter);
-        Game_BattleStartScripted((u8)Runtime().pending.encounter);
-        return true;
+        return StepPendingEncounter();
     case PendingKind::Formation:
         return StepPendingFormation();
     case PendingKind::Join:
@@ -1445,8 +1572,6 @@ bool FieldDataLoaded() noexcept
     return g_GameMode == GAME_MODE_FIELD && g_AreaMapBundle.width != 0 &&
            g_AreaMapBundle.height != 0;
 }
-
-void SetPartyFixedPosition(s32 center_x, s32 center_y, s32 center_z);
 
 bool FieldIdle() noexcept
 {
@@ -1799,6 +1924,23 @@ runtime::DevRoom DevRoomServices()
     services.return_to_saved_field = &DevRoomReturnToSavedField;
     return services;
 }
+
+#ifndef NDEBUG
+bool QueueStagePreview(int area, int encounter)
+{
+    using namespace bof3::detail;
+    if (area == kDevRoomAreaID)
+    {
+        return EnterWorldRoom();
+    }
+    const bool queued = encounter > 0 ? QueueEncounter(encounter) : QueueWarp(area);
+    if (queued)
+    {
+        Runtime().pending.stage_preview = true;
+    }
+    return queued;
+}
+#endif
 
 void DevRoomTick()
 {

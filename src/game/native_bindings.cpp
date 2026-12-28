@@ -215,17 +215,16 @@ extern "C"
         {
             return offset == offsetof(POLY_FT4, tag);
         }
-        if (base == g_GfxLayerLinks)
+        // The list head is an encoded ordering-table link. Only the tail is a host pointer.
+        if (base == g_AreaCellPacketLists)
         {
-            return offset == 0;
+            return offset == offsetof(AreaCellPacketList, head);
         }
-        if (base != g_GfxBuffers)
-        {
-            return 0;
-        }
-        return offset == offsetof(GfxFrame, draw.dr_env.tag) ||
-               (offset >= offsetof(GfxFrame, ot) &&
-                offset - offsetof(GfxFrame, ot) < sizeof(g_GfxBuffers[0].ot));
+        return (base == g_GfxLayerLinks && offset == 0) ||
+               (base == g_GfxBuffers &&
+                (offset == offsetof(GfxFrame, draw.dr_env.tag) ||
+                 (offset >= offsetof(GfxFrame, ot) &&
+                  offset - offsetof(GfxFrame, ot) < sizeof(g_GfxBuffers[0].ot))));
     }
 
     int IsTitleLoad(u8 site)

@@ -104,6 +104,16 @@ float battleParticle(int kind, float2 p, float aa)
                0.22 * (1.0 - smoothstep(0.48, 0.66, hex)) + 0.49 * stroke(hex - 0.39, 0.04, aa));
 }
 
+// Pixel-averaged exponential rays keep thin glints from blinking out between texels.
+float filteredGlint(float2 p, float aa, float falloff, float reach)
+{
+    float2 q = abs(p);
+    float2 lo = q - aa;
+    float2 avg = (1.0 - exp(-falloff * (q + aa)) -
+                  sign(lo) * (1.0 - exp(-falloff * abs(lo)))) / (2.0 * aa * falloff);
+    return dot(avg, 1.0 - smoothstep(0.0, reach, q.yx));
+}
+
 public float evalParticleKindMask(int kind, float2 p, float aa)
 {
     if (kind == 0)
@@ -145,11 +155,9 @@ public float evalParticleKindMask(int kind, float2 p, float aa)
     if (kind == 6)
     {
         // Twinkling four-point chrysm sparkle
-        float d = length(p);
-        float star = max(exp(-abs(p.x) * 6.0) * (1.0 - smoothstep(0.0, 1.0, abs(p.y))),
-                         exp(-abs(p.y) * 6.0) * (1.0 - smoothstep(0.0, 1.0, abs(p.x))));
-        float core = exp(-d * d * 6.0);
-        return clamp(star * 0.75 + core * 0.75, 0.0, 1.0);
+        float star = filteredGlint(p, aa, 6.0, 1.0);
+        float core = exp(-dot(p, p) * 6.0);
+        return saturate(star * 0.55 + core * 0.75);
     }
     if (kind == 7)
     {
@@ -179,12 +187,8 @@ public float evalParticleKindMask(int kind, float2 p, float aa)
     }
     if (kind == 10)
     {
-        // ArcaneSpark: sharp cobalt-gold 4-point electric/mana diamond glint.
-        float diamond = abs(p.x) + abs(p.y);
-        float core = 1.0 - smoothstep(0.0, 0.40, diamond);
-        float spikes = max(exp(-abs(p.x) * 9.0) * (1.0 - smoothstep(0.0, 1.0, abs(p.y))),
-                           exp(-abs(p.y) * 9.0) * (1.0 - smoothstep(0.0, 1.0, abs(p.x))));
-        return clamp(core * 0.85 + spikes * 0.95, 0.0, 1.0);
+        // ArcaneSpark has broader rays than the fine ShimmerGlint.
+        return saturate(0.88 * filteredGlint(p, aa, 9.0, 1.0));
     }
     if (kind == 11)
     {
@@ -210,16 +214,16 @@ public float evalParticleKindMask(int kind, float2 p, float aa)
     }
     if (kind == 15)
     {
-        return yoshikawaCelStarGlimmerMask(p);
+        // Preserve the mineral facets where a pixel can actually resolve them.
+        float facets = 1.0 - smoothstep(0.06, 0.16, aa);
+        float glint = 0.78 * filteredGlint(p, aa, 11.0, 0.96);
+        float core = 0.60 * exp(-dot(p, p) * 14.0);
+        return lerp(saturate(glint + core), yoshikawaCelStarGlimmerMask(p), facets);
     }
     if (kind >= 16 && kind <= 27)
         return battleParticle(kind, p, aa);
-    // ShimmerGlint (13): crisp delicate diamond glint with fine cross rays.
-    float diamond = abs(p.x) + abs(p.y);
-    float core = 1.0 - smoothstep(0.0, 0.36, diamond);
-    float rays = max(exp(-abs(p.x) * 11.0) * (1.0 - smoothstep(0.0, 0.92, abs(p.y))),
-                     exp(-abs(p.y) * 11.0) * (1.0 - smoothstep(0.0, 0.92, abs(p.x))));
-    return clamp(core * 0.90 + rays * 0.82, 0.0, 1.0);
+    // ShimmerGlint (13) has fine cross rays.
+    return saturate(0.84 * filteredGlint(p, aa, 11.0, 0.92));
 }
 
 // The red component describes coverage and the green component a signed
@@ -308,12 +312,11 @@ float2 elementalParticle(int kind, float2 p, float aa, float t)
     }
     // ChrysmSparkle, ArcaneSpark, ShimmerGlint and StarGlimmer.
     float2 v = abs(turnGlyph(p, (t - 0.42) * (kind == 6 ? 1.42 : 0.62)));
-    float ray = kind == 13 ? 0.064 : 0.11;
-    float d = min(v.x, v.y) + max(v.x, v.y) * ray;
-    float star = plate(d - ray * 0.88, aa) * (1.0 - smoothstep(0.72, 0.96, max(v.x, v.y)));
+    float falloff = lerp(1.0, 0.76, smoothstep(0.08, 0.20, aa));
+    float star = saturate(filteredGlint(v, aa, (kind == 13 ? 16.0 : 10.0) * falloff, 0.96));
     float gem = plate(v.x + v.y - (kind == 6 ? 0.54 : 0.34), aa);
     float diag = stroke(v.x - v.y, 0.051, aa) * (1.0 - smoothstep(0.3, 0.59, length(v)));
-    float streak = kind == 10 ? stroke(q.y + q.x * 0.26, 0.20, aa) : 0.0;
+    float streak = kind == 10 ? plate(q.y + q.x * 0.26 - 0.20, 1.35 * aa) : 0.0;
     float glint = kind == 15 ? 0.78 * diag : streak;
     return float2(max(max(star, gem), glint), gem - 0.3 * star);
 }

@@ -23,6 +23,30 @@ bool inLightView(float2 p)
     return all(p >= 0.0) && all(p < maskRect.zw);
 }
 
+// Offset-free alpha gather is core Vulkan. The Slang GatherAlpha overload
+// also requests the optional extended gather capability.
+float4 gatherCoverage(Sampler2D source, float2 uv)
+{
+    const int channel = 3;
+    return spirv_asm { result:$$float4 = OpImageGather $source $uv $channel; };
+}
+
+// Four gathers cover a clamped 3x3 neighbourhood. The AO mask tests for
+// uncovered UI pixels, while the bilateral filter tests for any shadow.
+bool coverageNearby(Sampler2D source, float2 p, float4 rect, bool checkGuard)
+{
+    float2 invSize = 1.0 / float2(texSize2D(source));
+    float2 low = (rect.xy + max(floor(p), 1.0)) * invSize;
+    float2 high = (rect.xy + min(floor(p) + 1.0, rect.zw - 1.0)) * invSize;
+    float4 a = gatherCoverage(source, low);
+    float4 b = gatherCoverage(source, high);
+    float4 c = gatherCoverage(source, float2(low.x, high.y));
+    float4 d = gatherCoverage(source, float2(high.x, low.y));
+    if (checkGuard)
+        return any(min(min(a, b), min(c, d)) < 0.1);
+    return any(max(max(a, b), max(c, d)) > 0.0);
+}
+
 // A point load on an incline can put the receiver behind its own surface. Only
 // refine potential hits. Depth zero separates sprites, spells and UI from geometry.
 float continuousDepth(float2 p, float nearestZ)
@@ -49,16 +73,40 @@ float continuousDepth(float2 p, float nearestZ)
     return 1.0 / lerp(row0, row1, weight.y);
 }
 
-// The mask stores a sprite's distance above its feet, never its camera depth.
-// A two-texel patch of visible floor bounds the billboard when no anchor Z exists.
+// Keep the billboard height independent of R8 rounding. Authored masks
+// carry integer heights, while native masks include the half-texel centre.
+float spriteFootRow(float y, float height)
+{
+    return floor(y) + floor(height) + 1.0;
+}
+
+float2 spriteSupport(float2 p, float height)
+{
+    return float2(floor(p.x) + 0.5, spriteFootRow(p.y, height) + 0.5);
+}
+
+// Two consecutive floor texels below the feet distinguish a supporting
+// surface from a missing tile, another actor, or the edge of a prop.
+float floorSupportDepth(float2 support)
+{
+    float2 next = support + float2(0.0, 1.0);
+    if (!inLightView(support) || !inLightView(next) ||
+        min(surface(support).a, surface(next).a) < 253.5 / 255.0)
+        return 0.0;
+    float z = sampleViewDepth(support);
+    float nextZ = sampleViewDepth(next);
+    return z > 0.0 && abs(z - nextZ) <= z * 0.025 ? z : 0.0;
+}
+
 float spriteSupportDepth(float2 p, float height)
 {
-    float2 foot = float2(p.x, floor(p.y + height) + 1.5);
-    if (!inLightView(foot + float2(0.0, 1.0)) || surface(foot).a < 253.5 / 255.0)
-        return 0.0;
-    float z = sampleViewDepth(foot);
-    float nextZ = sampleViewDepth(foot + float2(0.0, 1.0));
-    return z > 0.0 && abs(z - nextZ) <= z * 0.025 ? z : 0.0;
+    return floorSupportDepth(spriteSupport(p, height));
+}
+
+float lightViewFade(float2 p, float width)
+{
+    float2 edge = min(p, maskRect.zw - p);
+    return smoothstep(0.0, width, min(edge.x, edge.y));
 }
 
 float depthSlope(float lo, float center, float hi)
@@ -82,6 +130,66 @@ float2 relativeDepthGradient(float2 p, float dC, float radius)
     float dD = sampleViewDepth(p + float2(0.0, radius));
     float dU = sampleViewDepth(p + float2(0.0, -radius));
     return float2(depthSlope(dL, dC, dR), depthSlope(dU, dC, dD)) / max(dC * radius, 1e-3);
+}
+
+// Reciprocal Z is affine on a projected plane. A steep face can move by
+// more than two percent per pixel and still have two matching slopes.
+float planeDerivative(float lo, float center, float hi)
+{
+    float left = center / max(lo, 1e-4) - 1.0;
+    float right = 1.0 - center / max(hi, 1e-4);
+    if (lo > 0.0 && hi > 0.0 && abs(left - right) < 0.002)
+        return (left + right) * 0.5;
+    float candidate = abs(left) < abs(right) ? left : right;
+    return abs(candidate) < 0.025 ? candidate : 0.0;
+}
+
+float2 planeGradient(float2 p, float z)
+{
+    // A clamped edge tap repeats the centre and invents a flat gradient.
+    float left = p.x >= 1.0 ? sampleViewDepth(p - float2(1.0, 0.0)) : 0.0;
+    float right = p.x + 1.0 < maskRect.z ? sampleViewDepth(p + float2(1.0, 0.0)) : 0.0;
+    float above = p.y >= 1.0 ? sampleViewDepth(p - float2(0.0, 1.0)) : 0.0;
+    float below = p.y + 1.0 < maskRect.w ? sampleViewDepth(p + float2(0.0, 1.0)) : 0.0;
+    return float2(planeDerivative(left, z, right), planeDerivative(above, z, below));
+}
+
+// A boot print can cross a continuous incline but cannot jump a ledge or
+// paint a wall. Even coplanar endpoints can straddle a hole in the depth map.
+// This check is only needed after finding a caster, never for empty ground.
+float floorVisibility(float2 p, float receiverZ, float2 support, float focal)
+{
+    if (receiverZ <= 0.0)
+        return 0.0;
+    float footZ = floorSupportDepth(support);
+    if (footZ <= 0.0)
+        return 0.0;
+    p = floor(p) + 0.5;
+    float2 span = support - p;
+    float extent = max(abs(span.x), abs(span.y));
+    float2 slope = planeGradient(p, receiverZ);
+    float2 tilt = slope * focal;
+    float wall = max(tilt.y, abs(tilt.x) - max(-tilt.y, 0.0));
+    float visible = 1.0 - smoothstep(0.85, 1.85, wall);
+    float planeError = abs((1.0 - dot(slope, span)) * (footZ / receiverZ) - 1.0);
+    // R16 rounding in the local slope is amplified over a long shadow.
+    float tolerance = 0.008 + min(extent, 48.0) * 0.001;
+    visible *= 1.0 - smoothstep(tolerance, 2.0 * tolerance, planeError);
+    if (visible <= 0.0)
+        return 0.0;
+    float2 invZ = 1.0 / float2(receiverZ, footZ);
+    // A one-texel seam must break the contact even when both sides agree.
+    // The entire segment lies between two validated, on-screen texel centres.
+    int steps = clamp(int(extent), 1, 64);
+    float stride = 1.0 / float(steps);
+    for (int i = 1; i < steps; ++i)
+    {
+        float t = float(i) * stride;
+        float z = sampleViewDepth(p + span * t);
+        float error = abs(z * lerp(invZ.x, invZ.y, t) - 1.0);
+        visible = min(visible, 1.0 - smoothstep(0.010, 0.024, error));
+    }
+    return visible * lightViewFade(support, 3.0);
 }
 
 float3 reconstructDepthNormal(float2 p, float dC, float focal, float2 principal, bool cameraFacing)

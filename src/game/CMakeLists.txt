@@ -243,6 +243,9 @@ if(BOF3_SIM)
     bof3_reuse_pch(bof3_game_pic_pch bof3_game_sim)
 endif()
 
+# Field snapshots read the same native draw banks as the decomp viewport.
+set_property(SOURCE field/field_owners.cpp field/field_runtime.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+    DECOMP_FEATURE_WIDESCREEN=$<BOOL:${BOF3_DECOMP_NATIVE_WIDESCREEN}>)
 add_game_object_library(bof3_native_bindings
     SOURCES native_bindings.cpp field/field_environment.cpp field/field_owners.cpp field/field_runtime.cpp emi_fast_load.cpp
     INCLUDE_DIRS "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/api")

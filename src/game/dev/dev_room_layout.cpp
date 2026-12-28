@@ -151,6 +151,7 @@ constexpr std::array<DoorwaySpec, kBuiltInContentRoomCount> kGrandHallDoorwaysDa
      "Master & Dragon Gene Dojo",
      kColorTrainingAccent,
      false},
+    {kRoomDarkLab, 5, {30, 15}, {30, 17}, kFacingSouth, "Dark Lab", kColorAudioAccent, false},
 }};
 
 constexpr std::array<GridPoint, 8> kModderPedestalSlotsData = {{
@@ -396,6 +397,25 @@ constexpr std::array<RoomSpec, kBuiltInContentRoomCount> kContentRoomsData = {{
           "Inspect genes and party builds", kColorTrainingAccent},
      }},
      3},
+    {kRoomDarkLab,
+     "dark_lab",
+     "Dark Lab",
+     "Test sprite contrast under the lights of Myria Station",
+     5,
+     1,
+     static_cast<int>(runtime::DevRoomTab::Diagnostics),
+     kColorAudioAccent,
+     kSwatchVisual,
+     false,
+     {{
+         {"dark_sprites", 38, 39, 0, static_cast<int>(runtime::DevRoomTab::Sprites), "Sprite Bench",
+          "Inspect character colors against the steel floor.", kColorVisualAccent},
+         {"dark_camera", 50, 31, 1, static_cast<int>(runtime::DevRoomTab::Diagnostics),
+          "Camera Console", "Check the camera position and angle.", kColorAudioAccent},
+         {"dark_assets", 62, 39, 1, static_cast<int>(runtime::DevRoomTab::Assets), "Asset Console",
+          "Browse the files on your disc.", kColorControlAccent},
+     }},
+     3},
 }};
 
 using Act = runtime::DevRoomNpcAction;
@@ -424,7 +444,7 @@ constexpr DevRoomNpcSpec Exhibit(const char* name, int room, GridPoint pos, std:
             slot};
 }
 
-constexpr std::array<DevRoomNpcSpec, 35> kSanctuaryNpcsData = {{
+constexpr std::array<DevRoomNpcSpec, 36> kSanctuaryNpcsData = {{
     // Grand Hall (Sanctuary Plaza)
     {"bunyan",
      "Sanctuary Guide",
@@ -644,8 +664,8 @@ constexpr std::array<DevRoomNpcSpec, 35> kSanctuaryNpcsData = {{
      {{
          {"Cedar Woods Formation", Act::FightAreaFormation, EncodeAreaFormationParam(9, 0)},
          {"Mt. Glaus Formation", Act::FightAreaFormation, EncodeAreaFormationParam(23, 0)},
-         {"Yraal Road Formation", Act::FightAreaFormation, EncodeAreaFormationParam(18, 0)},
-         {"Yraal Battlefield", Act::FightAreaFormation, EncodeAreaFormationParam(20, 0)},
+         {"Yraall Road Formation", Act::FightAreaFormation, EncodeAreaFormationParam(18, 0)},
+         {"Yraall Battlefield", Act::FightAreaFormation, EncodeAreaFormationParam(20, 0)},
      }},
      4},
     {"mid_game_handler",
@@ -894,6 +914,22 @@ constexpr std::array<DevRoomNpcSpec, 35> kSanctuaryNpcsData = {{
     Exhibit("Doksen", kRoomCombatLab, {61, 46}, 182, 5, 11),
     Exhibit("Huge Slug", kRoomSpellVfxLab, {42, 46}, 471, 4, 53),
     Exhibit("Shroom", kRoomSpellVfxLab, {58, 46}, 467, 5, 54),
+    {"lab_technician",
+     "Lab Technician",
+     "Lighting",
+     "Follow the blue rails. Try the same party on the grating and the smooth steel.",
+     kRoomDarkLab,
+     50,
+     41,
+     326,
+     0,
+     1,
+     static_cast<int>(runtime::DevRoomTab::Diagnostics),
+     {{{"Check the camera", Act::OpenWorkbench, 0},
+       {"Visit the Visual & Weather Stage", Act::EnterSubRoom, kRoomRenderCameraLab},
+       {"Visit the Sprite Gallery", Act::EnterSubRoom, kRoomSpriteGallery},
+       {"Return to Plaza", Act::ReturnToPlaza, 0}}},
+     4},
 }};
 
 constexpr std::array<DevRoomTestLoadoutSpec, 6> kTestLoadoutsData = {{

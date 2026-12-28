@@ -75,6 +75,7 @@ struct PendingAction
     int return_x = 0;
     int return_y = 0;
     std::uint8_t return_facing = 0U;
+    bool stage_preview = false;
     int saved_last_area_id = -1;
     int saved_last_x = 0;
     int saved_last_y = 0;
@@ -121,9 +122,15 @@ struct CatalogAsset
 
 struct ScriptedEncounterRef
 {
-    int id = 0;
-    int area = 0;
-    const char* label = nullptr;
+    int id;
+    int area;
+    const char* label;
+    // Map cells, including half-cell origins. A missing origin uses a safe field spawn.
+    double x = 0;
+    double y = 0;
+    // Vertical camera offset in world units for tall sprites and riding platforms.
+    std::int16_t camera_y = 0;
+    int scroll_mode = id;
 };
 
 // ---- Shared runtime & utility accessors (dev_room.cpp) -----------------------
@@ -149,6 +156,7 @@ void PlacePartyAtFixedCell(int x, int y);
 [[nodiscard]] bool FieldIdle() noexcept;
 [[nodiscard]] bool SafeCellPassable(int x, int y, int width, int height) noexcept;
 void PlacePartyOnSafeCell();
+void PlacePreviewParty();
 void BookmarkBattlePreviewIfInDevRoom();
 [[nodiscard]] bool LaunchInArenaEncounter(int encounter, int area);
 [[nodiscard]] bool LaunchInArenaFormation(int area, int formation);
@@ -187,6 +195,7 @@ void BindWorldServices(runtime::DevRoom& services);
 // ---- Catalog, disc scan, and state editors (dev_room_catalog.cpp) ------------
 
 [[nodiscard]] std::optional<ScriptedEncounterRef> ScriptedCatalogEntry(int encounter) noexcept;
+void StartScriptedPreview(const ScriptedEncounterRef& fight);
 [[nodiscard]] bool LoadEncounterBlockIntoRam(int area);
 [[nodiscard]] bool LoadSanctuaryArt(int room);
 [[nodiscard]] bool InspectSanctuaryEnemy(int slot, runtime::DevRoomNpcAction action, char* result,

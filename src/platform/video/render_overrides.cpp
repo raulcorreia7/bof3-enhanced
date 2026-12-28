@@ -35,7 +35,7 @@ constexpr std::uint16_t kVRAMPageMask = 0x01FFU;
 constexpr std::int64_t kMaxU16 = 0xFFFF;
 constexpr int kMaxVRAMCoord = 255;
 constexpr std::size_t kGlowColorSlots = 4U;
-constexpr int kMaxWeatherOrGrade = 8;
+constexpr int kMaxColorGrade = 8;
 constexpr int kDecBase = 10;
 constexpr int kHexBase = 16;
 constexpr float kMinActiveIntensity = 0.001F;
@@ -284,11 +284,11 @@ void SanitizeAtmosphere(RenderAtmosphereOverride& a) noexcept
     }
     if (a.weather.has_value())
     {
-        a.weather = std::clamp(*a.weather, 0, kMaxWeatherOrGrade);
+        a.weather = std::clamp(*a.weather, 0, kShowersMode);
     }
     if (a.color_grade.has_value())
     {
-        a.color_grade = std::clamp(*a.color_grade, 0, kMaxWeatherOrGrade);
+        a.color_grade = std::clamp(*a.color_grade, 0, kMaxColorGrade);
     }
     if (a.region.has_value())
     {
@@ -1810,17 +1810,13 @@ std::size_t FillEffectiveVRAMLightRules(RenderVRAMLightRule* out, std::size_t ca
     }
     std::lock_guard lock(s_overrides_mutex);
     std::size_t count = 0U;
+    // The mask uses the first match. Live script rules must also win the bounded GPU slots.
     for (const auto* list :
-         {&s_pack_overrides.vram_light_rules, &s_script_overrides.vram_light_rules})
+         {&s_script_overrides.vram_light_rules, &s_pack_overrides.vram_light_rules})
     {
-        for (const auto& rule : *list)
-        {
-            if (count >= capacity)
-            {
-                return count;
-            }
-            out[count++] = rule;
-        }
+        const auto n = std::min(capacity - count, list->size());
+        std::copy_n(list->begin(), n, out + count);
+        count += n;
     }
     return count;
 }

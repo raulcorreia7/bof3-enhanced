@@ -19,13 +19,21 @@ cbuffer LightUbo
     float4 params;
 };
 
+struct GroundLight
+{
+    float4 source; // glass XY, view Z, selected intensity
+    float4 foot;   // measured mount XY, view Z, spread
+    float4 color;  // linear RGB
+};
+
 [[vk::binding(1, 3)]]
 cbuffer LightSceneModUbo
 {
-    float4 header; // source count, emissive gain, spell impact, selected 3D count
+    float4 header; // source count, emissive gain, spell impact, dynamic 3D count
     float4 posRadius[16];
     float4 colorPad[16]; // linear RGB and positive view Z, zero for 2D
     float4 viewParams;   // principal point in mask pixels, focal length, depth valid
+    GroundLight ground[3];
 };
 
 #include "light_surface.slang"
@@ -57,7 +65,10 @@ float sourceVisibility(float2 receiver, float2 source, float distancePx, float d
         float4 m = surface(q);
         if (m.a < 0.1)
             return 0.0;
-        if (sourceZ > 0.0 && depth > 0.0 && m.a > 0.9 && int(m.a * 255.0 + 0.5) != 253)
+        // A translucent cast can cross the source segment without owning any terrain.
+        if (int(m.a * 255.0 + 0.5) == 253)
+            continue;
+        if (sourceZ > 0.0 && depth > 0.0 && m.a > 0.9)
         {
             float z = sampleViewDepth(q);
             if (z > 0.0)
@@ -84,6 +95,34 @@ float sourceVisibility(float2 receiver, float2 source, float distancePx, float d
             break;
     }
     return visibility;
+}
+
+// Reflected light enters the cascade field at the mount, never on a sprite
+// or directly on the glass. The true 3D distance rejects disconnected floors.
+float3 groundBounce(float2 p, float z, float opacity)
+{
+    float3 bounce = 0.0;
+    for (int i = 0; i < 3; ++i)
+    {
+        GroundLight lamp = ground[i];
+        if (lamp.source.w <= 0.0)
+            break;
+        float3 delta = toLocalLight(p, z, lamp.foot, viewParams);
+        float radius = lamp.foot.w;
+        float r2 = dot(delta, delta) / (radius * radius);
+        if (r2 >= 1.0)
+            continue;
+        float3 axis = toLocalLight(lamp.foot.xy, lamp.foot.z, lamp.source, viewParams);
+        float plane = abs(dot(delta, normalize(axis))) / radius;
+        float weight = (1.0 - r2) * (1.0 - r2) * (1.0 - smoothstep(0.20, 0.44, plane));
+        if (weight <= 0.0)
+            continue;
+        float visibility = sourceVisibility(p, lamp.source.xy, length(p - lamp.source.xy),
+                                             z, lamp.source.z);
+        float density = lerp(min(1.0, 3.0 / radius), 1.0, opacity);
+        bounce = max(bounce, lamp.color.rgb * (weight * visibility * lamp.source.w * density));
+    }
+    return bounce * (0.50 * saturate(header.y));
 }
 
 [shader("fragment")]
@@ -120,13 +159,19 @@ float4 main(FragmentInput input) : SV_Target0
     }
     else if (material.a < 0.98)
         opacity = max(opacity, 0.34);
-    // Convert emission strictly into linear light space and attenuate battle spell radiance.
+    // A broad spell contributes along a segment. Bound its density without
+    // turning a bright ribbon into an opaque wall in the cascade field.
     float battleAtten = battle ? 0.25 : 1.0;
     float3 emitLinear = srgbToLinear(material.rgb) * emission * battleAtten * max(header.y, 0.0);
     bool spell = int(material.a * 255.0 + 0.5) == 253;
-    if (battle && spell)
-        emitLinear *= 1.0 + 0.65 * header.z;
-    float outOpacity = max(opacity, spell ? peak : emission);
+    if (spell)
+    {
+        opacity = min(opacity, 0.05);
+        emitLinear *= (battle ? 1.0 + 0.65 * header.z : 1.0) * 0.25;
+    }
+    float outOpacity = spell ? opacity : max(opacity, emission);
+    if (ground[0].source.w > 0.0 && material.a == 1.0 && peak == 0.0 && z > 0.0 && opacity < 0.995)
+        emitLinear = groundBounce(input.fragCoord.xy, z, opacity);
     if (header.x > 0.5 && opacity < 0.995)
     {
         float2 maskPos = input.fragCoord.xy;

@@ -14,6 +14,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <numbers>
+#include <optional>
 
 namespace runtime
 {
@@ -660,9 +661,11 @@ platform::gfx::VisualMotifDesc MakePillar(const NormPos& target, const PillarTun
 }
 
 void DispatchPillar(const NormPos& target, const PillarTuning& p, std::size_t stars,
-                    const Gates& gates) noexcept
+                    const Gates& gates, bool animated = false) noexcept
 {
-    (void)platform::gfx::DispatchVisualMotif(MakePillar(target, p, stars), gates);
+    auto motif = MakePillar(target, p, stars);
+    motif.cascade_animated_lifetime = animated;
+    (void)platform::gfx::DispatchVisualMotif(motif, gates);
 }
 
 void ApplyWorldCascade(platform::gfx::VisualMotifDesc& motif, const CascadeTuning& c,
@@ -869,6 +872,7 @@ void AttachProfileCascadeAndWave(platform::gfx::VisualMotifDesc& motif,
         motif.beam_size = PickF(retail_aoe, kCascadeBeamSizeAoe, kCascadeBeamSize);
         motif.glimmer_size = kCascadeGlimmerSize;
         motif.cascade_emissive = kCascadeEmissive;
+        motif.cascade_animated_lifetime = true;
     }
     if (battle_modern_fx_level > 0 && prof.impact_wave)
     {
@@ -943,6 +947,11 @@ void DispatchProfileBurst(const AbilityVisualProfile& prof, const NormPos& targe
     float cone = kPi;
     ResolveBurstAnchorAndDirection(prof, target, origin, has_origin, is_hit, drain, anchor, dir,
                                    cone);
+    // Only a visible receiver can claim the shared impulse and crest for an area spell.
+    if (!anchor.in_view)
+    {
+        return;
+    }
     const float count_f = static_cast<float>(ResolveProfileBaseCount(prof)) * scale *
                           retail_power_mul * PickF(retail_aoe, kAoeCountMul, 1.0F) *
                           CritMul(crit_boost, kCritCountMul);
@@ -1117,8 +1126,12 @@ void HandleDragonShiftBurst(const FeedbackEvent& ev, const NormPos& target, int 
     (void)platform::gfx::DispatchVisualMotif(motif, gates);
 }
 
-SustainedStatusKind ResolveStatusKind(std::uint16_t status_mask) noexcept
+std::optional<SustainedStatusKind> ResolveStatusKind(std::uint16_t status_mask) noexcept
 {
+    if ((status_mask & kStatusPoisoned) != 0U)
+    {
+        return SustainedStatusKind::Poison;
+    }
     if ((status_mask & kStatusSleeping) != 0U)
     {
         return SustainedStatusKind::Sleep;
@@ -1143,7 +1156,11 @@ SustainedStatusKind ResolveStatusKind(std::uint16_t status_mask) noexcept
     {
         return SustainedStatusKind::Petrified;
     }
-    return SustainedStatusKind::Poison;
+    if ((status_mask & kStatusEgg) != 0U)
+    {
+        return SustainedStatusKind::Egg;
+    }
+    return std::nullopt;
 }
 
 void HandleStatusEvent(const FeedbackEvent& ev, const NormPos& target, const NormPos& origin,
@@ -1156,7 +1173,8 @@ void HandleStatusEvent(const FeedbackEvent& ev, const NormPos& target, const Nor
                              ev.combo_step);
         return;
     }
-    const auto& prof = LookupSustainedStatusProfile(ResolveStatusKind(ev.status_mask));
+    const auto& prof = LookupSustainedStatusProfile(
+        ResolveStatusKind(ev.status_mask).value_or(SustainedStatusKind::Poison));
     (void)platform::gfx::DispatchVisualMotif(
         platform::gfx::MakeBurstMotif(target,
                                       {
@@ -1311,51 +1329,13 @@ void HandleFieldOrMinigame(const FeedbackEvent& ev, const NormPos& target, int l
 
 void EmitOneSustainedMote(const NormPos& pos, platform::gfx::ParticleKind kind, std::uint32_t c0,
                           std::uint32_t c1, float grav, float speed, float life_sec,
-                          float alpha_scale, float emissive) noexcept
+                          float alpha_scale, float emissive, bool battle = true) noexcept
 {
-    (void)platform::gfx::DispatchVisualMotif(
-        platform::gfx::MakeSustainedMoteMotif(pos, kind, {c0, c1}, grav, speed, life_sec,
-                                              alpha_scale, emissive),
-        false);
-}
-
-SustainedStatusKind PickAilmentKind(std::uint16_t flags, bool& out_found) noexcept
-{
-    out_found = true;
-    if ((flags & kStatusPoisoned) != 0U)
-    {
-        return SustainedStatusKind::Poison;
-    }
-    if ((flags & kStatusSleeping) != 0U)
-    {
-        return SustainedStatusKind::Sleep;
-    }
-    if ((flags & kStatusParalyzed) != 0U)
-    {
-        return SustainedStatusKind::Paralysis;
-    }
-    if ((flags & kStatusConfused) != 0U)
-    {
-        return SustainedStatusKind::Confuse;
-    }
-    if ((flags & kStatusBlind) != 0U)
-    {
-        return SustainedStatusKind::Blind;
-    }
-    if ((flags & kStatusSilenced) != 0U)
-    {
-        return SustainedStatusKind::Silence;
-    }
-    if ((flags & kStatusPetrified) != 0U)
-    {
-        return SustainedStatusKind::Petrified;
-    }
-    if ((flags & kStatusEgg) != 0U)
-    {
-        return SustainedStatusKind::Egg;
-    }
-    out_found = false;
-    return SustainedStatusKind::Poison;
+    auto motif = platform::gfx::MakeSustainedMoteMotif(pos, kind, {c0, c1}, grav, speed, life_sec,
+                                                       alpha_scale, emissive);
+    motif.primary.world_anchored = !battle;
+    motif.primary.animated_lifetime = battle;
+    (void)platform::gfx::DispatchVisualMotif(motif, false);
 }
 
 SustainedStatusKind ResolveStatBuffKind(std::uint32_t hint) noexcept
@@ -1407,10 +1387,10 @@ SustainedStatusKind PickAuraKind(const BattleCombatantVisual& c, bool& out_found
 SustainedStatusKind PickPrimaryAilmentOrAura(const BattleCombatantVisual& c,
                                              bool& out_found) noexcept
 {
-    const SustainedStatusKind ailment = PickAilmentKind(c.status_flags, out_found);
-    if (out_found)
+    if (const auto ailment = ResolveStatusKind(c.status_flags))
     {
-        return ailment;
+        out_found = true;
+        return *ailment;
     }
     return PickAuraKind(c, out_found);
 }
@@ -1872,7 +1852,7 @@ void EmitDragonFormAura(const BattleCombatantVisual& c, const NormPos& pos, std:
                             kDragonRibbonAlpha * alpha_mul,
                             ribbon_emissive,
                             false};
-        DispatchPillar(pos, ribbon, 1U, aura_gates);
+        DispatchPillar(pos, ribbon, 1U, aura_gates, true);
     }
 }
 
@@ -1890,7 +1870,7 @@ void EmitStanceFocusAura(std::uint8_t hint, const NormPos& pos, std::uint8_t idx
     {
         PillarTuning pillar = kStancePillar;
         pillar.beam_alpha = kStancePillar.beam_alpha * alpha_mul;
-        DispatchPillar(pos, pillar, 1U, aura_gates);
+        DispatchPillar(pos, pillar, 1U, aura_gates, true);
         return;
     }
     EmitOneSustainedMote(pos, kStanceMote.kind, kStanceMote.pigment.start_rgb,
@@ -1899,16 +1879,22 @@ void EmitStanceFocusAura(std::uint8_t hint, const NormPos& pos, std::uint8_t idx
                          kStanceMote.emissive);
 }
 
-void EmitCombatantAura(const BattleCombatantVisual& c, std::uint8_t idx, int status_aura_level,
+void EmitCombatantAura(const FieldEnvironment& field, std::uint8_t idx, int status_aura_level,
                        std::uint64_t tick, bool exp_ribbons, float alpha_mul,
                        const Gates& aura_gates) noexcept
 {
+    const BattleCombatantVisual& c = field.combatants[idx];
     if ((c.aura_flags & SceneAuraActive) == 0U)
     {
         return;
     }
-    const NormPos pos =
-        ToNormPos(c.screen_x, static_cast<std::int16_t>(c.screen_y - kAuraAnchorLiftPx));
+    // A combatant without a projected foot cannot use the screen-center UI fallback.
+    const NormPos pos = platform::gfx::MapScreenToVisualCoord(
+        static_cast<float>(c.screen_x), static_cast<float>(c.screen_y - kAuraAnchorLiftPx));
+    if (!pos.in_view)
+    {
+        return;
+    }
     if ((c.aura_flags & (SceneAuraDragonForm | SceneAuraWeretiger)) != 0U)
     {
         EmitDragonFormAura(c, pos, idx, status_aura_level, tick, exp_ribbons, alpha_mul,
@@ -1932,8 +1918,9 @@ void EmitCombatantAura(const BattleCombatantVisual& c, std::uint8_t idx, int sta
         kStatusCadenceFloor, prof.cadence_ticks / static_cast<std::uint32_t>(status_aura_level));
     if (((tick + (static_cast<std::uint64_t>(idx) * kStatusAuraStagger)) % cadence) == 0U)
     {
+        const bool battle = field.region == SceneBattle || field.region == SceneOutdoorBattle;
         EmitOneSustainedMote(pos, prof.kind, prof.start_rgb, prof.end_rgb, prof.gravity, prof.speed,
-                             prof.life_sec, prof.alpha_scale * alpha_mul, prof.emissive);
+                             prof.life_sec, prof.alpha_scale * alpha_mul, prof.emissive, battle);
     }
 }
 
@@ -1988,8 +1975,7 @@ void EmitSustainedBattleAuras(const FieldEnvironment& field, int status_aura_lev
     const Gates aura_gates{.allow_particles = true, .allow_impulses = false, .allow_waves = false};
     for (std::uint8_t i = 0U; i < count; ++i)
     {
-        EmitCombatantAura(field.combatants[i], i, status_aura_level, tick, exp_ribbons, alpha_mul,
-                          aura_gates);
+        EmitCombatantAura(field, i, status_aura_level, tick, exp_ribbons, alpha_mul, aura_gates);
     }
 }
 

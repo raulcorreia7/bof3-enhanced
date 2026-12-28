@@ -1,10 +1,12 @@
 #include "console/bus/address_space.h"
+#include "console/bus/console.h"
 #include "console/gpu/precision.h"
 #include "console/gpu/scene.h"
 #include "console/gpu/video.h"
 #include "console/kernel/vsync.h"
 #include "console/psyq/libetc.h"
 #include "console/psyq/libgpu.h"
+#include "console/psyq/libgte.h"
 
 #include "base/math/bits.h"
 #include "base/math/math.h"
@@ -154,7 +156,39 @@ int s_graph_debug = 0;
 DRAWENV s_draw_env{};
 DISPENV s_disp_env{};
 
-constexpr std::size_t kGPUGlobalsPadBytes = 3U;
+// Native terrain keeps two interleaved draw banks and a depth-sorted list of cells.
+// The fixed GPU tail also exists in snapshots taken before scene capture was added.
+constexpr std::uint8_t kScenePacketVersion = 1U;
+constexpr std::size_t kDrawBankPair = 2 * sizeof(POLY_FT4);
+
+struct SceneRegisters
+{
+    MATRIX view{};
+    MATRIX light{};
+    MATRIX color{};
+    std::int32_t cx = 0;
+    std::int32_t cy = 0;
+    std::int32_t focal = 0;
+    std::uint16_t keys = 0;
+    std::uint16_t pairs = 0;
+
+    // PsyZ keeps the background and far colors in the light and color translations
+    // with four fractional bits. A matrix setter writes only its 3 by 3 coefficients.
+    void Apply()
+    {
+        constexpr int kFraction = 16;
+        SetRotMatrix(&view);
+        SetTransMatrix(&view);
+        SetLightMatrix(&light);
+        SetColorMatrix(&color);
+        SetBackColor(light.t[0] / kFraction, light.t[1] / kFraction, light.t[2] / kFraction);
+        SetFarColor(color.t[0] / kFraction, color.t[1] / kFraction, color.t[2] / kFraction);
+        SetGeomOffset(cx, cy);
+        SetGeomScreen(focal);
+    }
+};
+
+static_assert(std::is_trivially_copyable_v<SceneRegisters>);
 
 struct GPUGlobalsPod
 {
@@ -163,10 +197,38 @@ struct GPUGlobalsPod
     std::uint32_t draw_sync_cb_guest = 0U;
     std::int32_t graph_debug = 0;
     std::uint8_t gpu_busy = 0U;
-    std::array<std::uint8_t, kGPUGlobalsPadBytes> pad{};
+    std::uint8_t scene_packets = 0U;
+    std::uint16_t reserved = 0U;
 };
 
 static_assert(std::is_trivially_copyable_v<GPUGlobalsPod>);
+
+psx::ScenePackets CurrentScenePackets() noexcept
+{
+    return s_owner_hooks.packets ? s_owner_hooks.packets() : psx::ScenePackets{};
+}
+
+bool PortableSceneQuads(std::span<const std::uint8_t> bytes) noexcept
+{
+    constexpr auto kWords = (sizeof(POLY_FT4) - sizeof(std::uint64_t)) / sizeof(std::uint32_t);
+    for (std::size_t i = 0; i < bytes.size(); i += sizeof(POLY_FT4))
+    {
+        const auto tag = GPULoadTag(bytes.data() + i);
+        const auto size = tag >> psx::kGPULenShift;
+        const auto next = tag & kGPUTermAddr;
+        if (size != 0 && size != kWords)
+        {
+            return false;
+        }
+        if (next != 0 && next != kGPUTermAddr &&
+            (next > UINT32_MAX ||
+             psx::ResolveGuestByte(static_cast<std::uint32_t>(next)) == nullptr))
+        {
+            return false;
+        }
+    }
+    return true;
+}
 
 std::uint32_t PackXY(int x, int y) noexcept
 {
@@ -694,9 +756,14 @@ void AppendSceneOwners(std::vector<std::uint8_t>& data)
     }
 }
 
+bool ValidateSceneOwners(std::span<const std::uint8_t> data)
+{
+    return s_owner_hooks.validate && s_owner_hooks.validate(data.data(), data.size());
+}
+
 void RestoreSceneOwners(std::span<const std::uint8_t> data)
 {
-    if (s_owner_hooks.restore && !data.empty())
+    if (s_owner_hooks.restore)
     {
         s_owner_hooks.restore(data.data(), data.size());
     }
@@ -726,17 +793,20 @@ void PopulateAnchoredOwner(const void* packet, const std::int16_t* anchor,
     owner.anchor_x = anchor[0];
     owner.anchor_y = anchor[1];
     owner.anchored = true;
-    if (s_owner_hooks.sprite_subpixel != nullptr)
+    if (s_owner_hooks.sprite_placement != nullptr)
     {
-        s_owner_hooks.sprite_subpixel(packet, &owner.sub_x, &owner.sub_y);
-    }
-    if (s_owner_hooks.sprite_world_pos != nullptr)
-    {
-        s_owner_hooks.sprite_world_pos(packet, &owner.world_x, &owner.world_y, &owner.world_z,
-                                       &owner.has_world_pos);
+        s_owner_hooks.sprite_placement(packet, &owner);
     }
 }
 } // namespace
+
+std::size_t CompleteSprite(std::uint16_t pose, const SpriteCell& parent,
+                           std::span<SpriteCell> cells) noexcept
+{
+    return s_owner_hooks.sprite_cells
+               ? std::min(cells.size(), s_owner_hooks.sprite_cells(pose, parent, cells))
+               : 0U;
+}
 
 PrimitiveOwner FindPrimitiveOwner(const void* packet) noexcept
 {
@@ -813,28 +883,81 @@ bool CaptureGPUGlobalsSnapshot(std::vector<std::uint8_t>& out)
             return false;
         }
     }
+    const auto packets = CurrentScenePackets();
+    SceneRegisters scene{};
+    scene.keys = packets.cell_count ? *packets.cell_count : 0U;
+    if (scene.keys > packets.cell_keys.size() || packets.active_bytes > packets.extended.size() ||
+        packets.active_bytes % kDrawBankPair != 0 ||
+        packets.active_bytes / kDrawBankPair > UINT16_MAX)
+    {
+        return false;
+    }
+    scene.pairs = static_cast<std::uint16_t>(packets.active_bytes / kDrawBankPair);
+    ReadRotMatrix(&scene.view);
+    ReadLightMatrix(&scene.light);
+    ReadColorMatrix(&scene.color);
+    ReadGeomOffset(&scene.cx, &scene.cy);
+    scene.focal = static_cast<std::int32_t>(ReadGeomScreen());
+
     const GPUGlobalsPod pod{
         .draw_env = s_draw_env,
         .disp_env = s_disp_env,
         .draw_sync_cb_guest = cb_guest,
         .graph_debug = s_graph_debug,
         .gpu_busy = static_cast<std::uint8_t>(s_gpu_busy ? 1U : 0U),
+        .scene_packets = kScenePacketVersion,
     };
-    out.resize(sizeof(pod));
-    std::memcpy(out.data(), &pod, sizeof(pod));
+    const auto keys = packets.cell_keys.first(scene.keys);
+    out.resize(sizeof(scene) + keys.size_bytes() + packets.active_bytes + sizeof(pod));
+    std::memcpy(out.data(), &scene, sizeof(scene));
+    auto* next = out.data() + sizeof(scene);
+    if (!keys.empty())
+    {
+        std::memcpy(next, keys.data(), keys.size_bytes());
+        next += keys.size_bytes();
+    }
+    if (packets.active_bytes)
+    {
+        std::memcpy(next, packets.extended.data(), packets.active_bytes);
+        if (!PortableSceneQuads({next, packets.active_bytes}))
+        {
+            return false;
+        }
+    }
+    std::memcpy(next + packets.active_bytes, &pod, sizeof(pod));
     return true;
 }
 
 bool ValidateGPUGlobalsSnapshot(std::span<const std::uint8_t> data) noexcept
 {
-    if (data.size() != sizeof(GPUGlobalsPod))
+    if (data.size() < sizeof(GPUGlobalsPod))
     {
         return false;
     }
     GPUGlobalsPod pod{};
-    std::memcpy(&pod, data.data(), sizeof(pod));
+    std::memcpy(&pod, data.last(sizeof(pod)).data(), sizeof(pod));
     DrawSyncCbFn resolved = nullptr;
-    return DrawSyncAllowlist().Resolve(pod.draw_sync_cb_guest, resolved);
+    if (!DrawSyncAllowlist().Resolve(pod.draw_sync_cb_guest, resolved))
+    {
+        return false;
+    }
+    data = data.first(data.size() - sizeof(pod));
+    if (pod.scene_packets == 0)
+    {
+        return data.empty();
+    }
+    if (pod.scene_packets != kScenePacketVersion || data.size() < sizeof(SceneRegisters))
+    {
+        return false;
+    }
+    SceneRegisters scene{};
+    std::memcpy(&scene, data.data(), sizeof(scene));
+    const auto packets = CurrentScenePackets();
+    const auto quad_bytes = scene.pairs * kDrawBankPair;
+    return (scene.keys == 0 || packets.cell_count) && scene.keys <= packets.cell_keys.size() &&
+           quad_bytes <= packets.extended.size() &&
+           data.size() == sizeof(scene) + scene.keys * sizeof(std::uint32_t) + quad_bytes &&
+           PortableSceneQuads(data.last(quad_bytes));
 }
 
 bool RestoreGPUGlobalsSnapshot(std::span<const std::uint8_t> data) noexcept
@@ -845,7 +968,29 @@ bool RestoreGPUGlobalsSnapshot(std::span<const std::uint8_t> data) noexcept
     }
     GPUGlobalsPod pod{};
     InvalidateProjection();
-    std::memcpy(&pod, data.data(), sizeof(pod));
+    std::memcpy(&pod, data.last(sizeof(pod)).data(), sizeof(pod));
+    SceneRegisters scene{};
+    const auto packets = CurrentScenePackets();
+    if (pod.scene_packets != 0)
+    {
+        std::memcpy(&scene, data.data(), sizeof(scene));
+        scene.Apply();
+        data = data.subspan(sizeof(scene));
+        const auto keys = packets.cell_keys.first(scene.keys);
+        if (!keys.empty())
+        {
+            std::memcpy(keys.data(), data.data(), keys.size_bytes());
+        }
+        if (scene.pairs)
+        {
+            std::memcpy(packets.extended.data(), data.data() + keys.size_bytes(),
+                        scene.pairs * kDrawBankPair);
+        }
+    }
+    if (packets.cell_count)
+    {
+        *packets.cell_count = scene.keys;
+    }
     s_draw_env = pod.draw_env;
     s_disp_env = pod.disp_env;
     DrawSyncCbFn resolved = nullptr;

@@ -186,6 +186,32 @@ struct FieldCameraSnapshot
     bool operator==(const FieldCameraSnapshot&) const noexcept = default;
 };
 
+// A presentation cell uses the same texture page and palette as its parent.
+// The complete pose can extend past the signed byte offsets in the original cells.
+struct SpriteCell
+{
+    std::int16_t x = 0;
+    std::int16_t y = 0;
+    std::uint8_t u = 0;
+    std::uint8_t v = 0;
+    std::uint8_t w = 0;
+    std::uint8_t h = 0;
+};
+
+// A scaled FT4 can extend one dot beyond the next cell's rounded origin.
+// Corrections are in screen pixels and never alter the emulated packet.
+struct SpriteEdges
+{
+    std::int8_t left = 0;
+    std::int8_t right = 0;
+    std::int8_t bottom = 0;
+
+    [[nodiscard]] constexpr bool Empty() const noexcept
+    {
+        return left == 0 && right == 0 && bottom == 0;
+    }
+};
+
 struct PrimitiveOwner
 {
     std::uint64_t name = 0;
@@ -201,27 +227,44 @@ struct PrimitiveOwner
     bool raised = false;
     std::uint8_t battle_role = 0U;
     SpriteOffset offset{};
+    std::uint16_t pose = 0;
+    SpriteEdges edges{};
 };
 
 using PrimitiveOwnerFn = std::uint64_t (*)(const void* packet, const std::int16_t** anchor);
 using RaisedSurfaceFn = bool (*)(std::uint64_t name);
 using BattleRoleFn = std::uint8_t (*)(std::uint64_t name);
 
+// The native viewport owns a sorted cell list and two interleaved draw banks.
+// The live prefix can be far smaller than the space reserved for wide scenes.
+struct ScenePackets
+{
+    std::span<std::uint32_t> cell_keys{};
+    std::uint16_t* cell_count = nullptr;
+    std::span<std::byte> extended{};
+    std::size_t active_bytes = 0;
+};
+
 struct SceneOwnerHooks
 {
     RaisedSurfaceFn raised = nullptr;
     BattleRoleFn battle_role = nullptr;
     std::size_t (*capture)(std::uint8_t*) = nullptr;
+    bool (*validate)(const std::uint8_t*, std::size_t) = nullptr;
     void (*restore)(const std::uint8_t*, std::size_t) = nullptr;
     std::uint16_t (*item_key)(const void* packet) = nullptr;
     std::uint64_t (*sprite_key)(const void* packet, bool* mirror) = nullptr;
-    void (*sprite_subpixel)(const void* packet, float* out_x, float* out_y) = nullptr;
-    void (*sprite_world_pos)(const void* packet, float* out_x, float* out_y, float* out_z,
-                             bool* out_valid) = nullptr;
+    void (*sprite_placement)(const void* packet, PrimitiveOwner* placement) = nullptr;
+    std::size_t (*sprite_cells)(std::uint16_t pose, const SpriteCell& parent,
+                                std::span<SpriteCell> cells) noexcept = nullptr;
+    ScenePackets (*packets)() noexcept = nullptr;
 };
 
+[[nodiscard]] std::size_t CompleteSprite(std::uint16_t pose, const SpriteCell& parent,
+                                         std::span<SpriteCell> cells) noexcept;
 void SetPrimitiveOwner(PrimitiveOwnerFn query, SceneOwnerHooks hooks = {}) noexcept;
 void AppendSceneOwners(std::vector<std::uint8_t>& data);
+[[nodiscard]] bool ValidateSceneOwners(std::span<const std::uint8_t> data);
 void RestoreSceneOwners(std::span<const std::uint8_t> data);
 [[nodiscard]] std::uint64_t SpriteStepKey(const void* packet, bool& mirror) noexcept;
 [[nodiscard]] std::uint16_t ItemIconKey(const void* packet) noexcept;

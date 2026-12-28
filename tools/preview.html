@@ -77,6 +77,11 @@
       .control input[type=number] { width: 5.3rem }
       .toolbar { padding: .68rem .89rem; gap: .5rem; border-bottom: 1px solid var(--line) }
       .grow { flex: 1 }
+      #sceneBar .grow { flex: 1 1 12rem; min-width: 0 }
+      #route { flex: 1; width: 0 }
+      #stageTools { flex-basis: 100%; color: var(--muted); font-size: .79rem }
+      #stageTools input { flex: 1 1 10rem }
+      #stageTools small { flex: 1 1 15rem; font-size: inherit; line-height: 1.4 }
       .stage { overflow: hidden }
       .viewport { position: relative; background: #070b10; min-height: 170px; display: grid; place-items: center; overflow: hidden; isolation: isolate }
       canvas { display: block; width: 100%; max-height: min(62vh,790px); object-fit: contain; touch-action: pan-y; image-rendering: pixelated }
@@ -237,6 +242,15 @@
           <div>
             <div class="box stage">
               <div class="toolbar row" id="sceneBar">
+                <label class="control" id="sceneSet" hidden>
+                  Browse
+                  <select id="sceneSource">
+                    <option value="story">Story</option>
+                    <option value="area">Fields</option>
+                    <option value="fight">Battles</option>
+                    <option value="room">Dev Room</option>
+                  </select>
+                </label>
                 <label class="control grow">
                   Scene
                   <select id="route"></select>
@@ -258,9 +272,22 @@
                 </label>
                 <label class="toggle">
                   <input id="clip" type="checkbox" />
-                  12 frames
+                  Motion
+                </label>
+                <label class="toggle" id="soundOption" hidden
+                  title="Exports game effects from B, or A in A only. No music, microphone or playback.">
+                  <input id="sound" type="checkbox" checked />
+                  Export effects audio
                 </label>
                 <button type="button" class="primary" id="replay">Render both</button>
+                <div class="row" id="stageTools" hidden>
+                  <input id="stageSearch" type="search" aria-label="Find a scene by name or number"
+                    placeholder="Name or number" />
+                  <button type="button" id="stageBack" aria-label="Previous scene">Previous</button>
+                  <span id="stageCount" aria-live="polite"></span>
+                  <button type="button" id="stageNext" aria-label="Next scene">Next</button>
+                  <small>Uses a temporary camp save. Your saves stay untouched.</small>
+                </div>
               </div>
               <div class="toolbar row between" id="fxBar" hidden>
                 <div class="row" id="moment">
@@ -328,6 +355,7 @@
                 </select>
                 <button id="center">Center</button>
                 <button id="save">Save PNG</button>
+                <button id="movie" title="Save a short loop. Wipe sweeps across a still comparison.">Save video</button>
               </div>
               <div id="transport" class="controls row" hidden>
                 <button class="primary" id="play">Play</button>
