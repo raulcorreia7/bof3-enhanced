@@ -1,15 +1,14 @@
-#include "console/bus/console.h"
-#include "console/cdrom/cd_xa.h"
-#include "console/cdrom/xa_decoder.h"
-#include "console/kernel/vsync.h"
-#include "console/spu/audio.h"
-#include "console/spu/resampler.h"
-#include "console/spu/spu.h"
-
 #include "../test_util.h"
-#include "base/math/bits.h"
-#include "base/math/math.h"
-#include "base/os/cpu.h"
+#include "compat/psx/bus/console.h"
+#include "compat/psx/cdrom/cd_xa.h"
+#include "compat/psx/cdrom/xa_decoder.h"
+#include "compat/psx/kernel/vsync.h"
+#include "compat/psx/spu/audio.h"
+#include "compat/psx/spu/resampler.h"
+#include "compat/psx/spu/spu.h"
+#include "engine/core/math/bits.h"
+#include "engine/core/math/math.h"
+#include "engine/platform/os/cpu.h"
 
 #include <algorithm>
 #include <array>
@@ -327,12 +326,12 @@ void FeedXaSineSector(XaDecoder& dec, std::size_t& sample_idx, int& prev1, int& 
                 const double phase =
                     2.0 * std::numbers::pi * kFreq * static_cast<double>(sample_idx++) / kInRate;
                 const int pred = ((prev1 * 115) + (prev2 * -52) + 32) >> 6;
-                const int q = core::Clamp(
+                const int q = core::math::Clamp(
                     static_cast<int>(std::lround(
                         ((ramp * kAmp * std::sin(phase)) - static_cast<double>(pred)) / 8.0)),
                     -128, 127);
                 grp[16U + (n * 4U) + b] = static_cast<std::uint8_t>(static_cast<std::int8_t>(q));
-                const int cur = core::Clamp(pred + (q * 8), -32768, 32767);
+                const int cur = core::math::Clamp(pred + (q * 8), -32768, 32767);
                 prev2 = prev1;
                 prev1 = cur;
             }
@@ -1442,7 +1441,7 @@ struct ScalarReverbRef
         {
             if (write_enabled)
             {
-                WriteLe(Wrap(off), core::Clamp16(val));
+                WriteLe(Wrap(off), core::math::Clamp16(val));
             }
         };
         if (write_enabled)
@@ -1470,7 +1469,7 @@ struct ScalarReverbRef
         const std::int32_t delayed2 = rd(d_apf2);
         const std::int32_t next2 = apf1 - Mul15(delayed2, regs[9]);
         wr(rb(28U + c), next2);
-        return core::Clamp16(Mul15(next2, regs[9]) + delayed2);
+        return core::math::Clamp16(Mul15(next2, regs[9]) + delayed2);
     }
 
     [[nodiscard]] std::int32_t Downsample(int ch, std::uint32_t centre) const noexcept
@@ -1489,7 +1488,7 @@ struct ScalarReverbRef
         }
         const std::int64_t acc =
             (static_cast<std::int64_t>(input_half[c][tap_parity ^ 1U][center_slot]) << 15U) + fir;
-        return core::Clamp16(static_cast<std::int32_t>(acc >> 16U));
+        return core::math::Clamp16(static_cast<std::int32_t>(acc >> 16U));
     }
 
     [[nodiscard]] std::int32_t Upsample(int ch, bool on_out) const noexcept
@@ -1507,7 +1506,7 @@ struct ScalarReverbRef
             acc += static_cast<std::int32_t>(kTaps[static_cast<std::size_t>(i)]) *
                    (static_cast<std::int32_t>(s[i]) + static_cast<std::int32_t>(s[19 - i]));
         }
-        return core::Clamp16(acc >> 15U);
+        return core::math::Clamp16(acc >> 15U);
     }
 
     void Configure(const RefReverbPreset& preset, bool write_en) noexcept
@@ -1554,9 +1553,9 @@ struct ScalarReverbRef
             const std::int32_t ro_l = Upsample(0, ch == 1);
             const std::int32_t ro_r = Upsample(1, ch == 0);
             out[static_cast<std::size_t>(i) * 2U] =
-                core::Clamp16(Mul15(ro_l, static_cast<std::uint16_t>(rev_vol_l)));
+                core::math::Clamp16(Mul15(ro_l, static_cast<std::uint16_t>(rev_vol_l)));
             out[(static_cast<std::size_t>(i) * 2U) + 1U] =
-                core::Clamp16(Mul15(ro_r, static_cast<std::uint16_t>(rev_vol_r)));
+                core::math::Clamp16(Mul15(ro_r, static_cast<std::uint16_t>(rev_vol_r)));
             WriteLe((0U * 0x400U) | capture_pos, cd_l);
             WriteLe((1U * 0x400U) | capture_pos, cd_r);
             WriteLe((2U * 0x400U) | capture_pos, 0);
@@ -1816,14 +1815,15 @@ void TestSPUReverbSimdKernelParity()
         }
         CheckReverbSimdWindow(win, kernels);
     }
-    const core::CPUFeatureSet saved = core::CPUFeatures();
-    core::SetCPUFeatures({});
+    const core::os::CPUFeatureSet saved = core::os::CPUFeatures();
+    core::os::SetCPUFeatures({});
     CHECK(ActiveReverbSimdKernel() == ReverbSimdKernel::Scalar);
 
     // Verify 0-LSB Gaussian voice mix-add parity across Scalar, SSE2, and AVX2 kernels.
-    auto render_voice_block = [&](const core::CPUFeatureSet& feats) -> std::array<std::int16_t, 512>
+    auto render_voice_block =
+        [&](const core::os::CPUFeatureSet& feats) -> std::array<std::int16_t, 512>
     {
-        core::SetCPUFeatures(feats);
+        core::os::SetCPUFeatures(feats);
         auto spu_owner = test_util::MakeOnHeap<SPU>();
         SPU& spu = *spu_owner;
         spu.Init();
@@ -1848,7 +1848,7 @@ void TestSPUReverbSimdKernelParity()
     const auto scalar_out = render_voice_block({});
     if (saved.sse2)
     {
-        core::CPUFeatureSet sse2_only{};
+        core::os::CPUFeatureSet sse2_only{};
         sse2_only.sse2 = true;
         CHECK(render_voice_block(sse2_only) == scalar_out);
     }
@@ -1857,7 +1857,7 @@ void TestSPUReverbSimdKernelParity()
         CHECK(render_voice_block(saved) == scalar_out);
     }
 
-    core::SetCPUFeatures(saved);
+    core::os::SetCPUFeatures(saved);
     CHECK(ActiveReverbSimdKernel() == active);
 }
 
@@ -2039,10 +2039,10 @@ void CheckSoftLimiterAndDcBlocker()
                                        1.0F, -1.0F, 2.0F,  10.0F, 24.0F};
     ApplySoftLimiterFloatForTest(test_vals.data(), test_vals.size(), ReverbSimdKernel::Auto);
     CHECK(test_vals[0] == 0.0F);
-    CHECK(core::NearlyEqual(test_vals[1], 0.25F));
-    CHECK(core::NearlyEqual(test_vals[2], -0.5F));
-    CHECK(core::NearlyEqual(test_vals[3], kThr));
-    CHECK(core::NearlyEqual(test_vals[4], -kThr));
+    CHECK(core::math::NearlyEqual(test_vals[1], 0.25F));
+    CHECK(core::math::NearlyEqual(test_vals[2], -0.5F));
+    CHECK(core::math::NearlyEqual(test_vals[3], kThr));
+    CHECK(core::math::NearlyEqual(test_vals[4], -kThr));
     CHECK((test_vals[5] > kThr && test_vals[5] < 1.0F));
     CHECK((test_vals[6] < -kThr && test_vals[6] > -1.0F));
     CHECK((test_vals[7] > test_vals[5] && test_vals[7] < test_vals[8]));
@@ -2112,7 +2112,7 @@ void TestSPUStereoWidthMatrix()
     ApplyStereoWidthFloatForTest(mono.data(), kFrames, 0.0F, ReverbSimdKernel::Auto);
     for (std::size_t i = 0U; i < kFrames; ++i)
     {
-        CHECK(core::NearlyEqual(mono[i * 2U], mono[(i * 2U) + 1U]));
+        CHECK(core::math::NearlyEqual(mono[i * 2U], mono[(i * 2U) + 1U]));
     }
 
     // 1.0 -> bit-exact identity
@@ -2133,7 +2133,7 @@ void TestSPUStereoWidthMatrix()
         side_wide += sw * sw;
     }
     const double ratio = std::sqrt(side_wide / side_orig);
-    CHECK(core::NearlyEqual(ratio, 1.5, 1e-5));
+    CHECK(core::math::NearlyEqual(ratio, 1.5, 1e-5));
 
     // Clamp check on Spu setters
     auto spu_owner = test_util::MakeOnHeap<SPU>();
@@ -2177,18 +2177,18 @@ void TestSPUDspSimdKernelParity()
         {
             continue;
         }
-        CHECK(core::NearlyEqual(Sinc8DotForTest(samples.data(), weights.data(), kernel), ref_sinc,
-                                core::kEpsilon<float> * 100.0F));
-        CHECK(core::NearlyEqual(CubicHermiteDotForTest(samples.data(), 0.37F, kernel), ref_cubic,
-                                core::kEpsilon<float> * 100.0F));
+        CHECK(core::math::NearlyEqual(Sinc8DotForTest(samples.data(), weights.data(), kernel),
+                                      ref_sinc, core::math::kEpsilon<float> * 100.0F));
+        CHECK(core::math::NearlyEqual(CubicHermiteDotForTest(samples.data(), 0.37F, kernel),
+                                      ref_cubic, core::math::kEpsilon<float> * 100.0F));
         auto got_width = base_stereo;
         ApplyStereoWidthFloatForTest(got_width.data(), kFrames, 1.35F, kernel);
         auto got_limit = base_stereo;
         ApplySoftLimiterFloatForTest(got_limit.data(), got_limit.size(), kernel);
         for (std::size_t i = 0U; i < base_stereo.size(); ++i)
         {
-            CHECK(core::NearlyEqual(got_width[i], ref_width[i], core::kEpsilon<float>));
-            CHECK(core::NearlyEqual(got_limit[i], ref_limit[i], core::kEpsilon<float>));
+            CHECK(core::math::NearlyEqual(got_width[i], ref_width[i], core::math::kEpsilon<float>));
+            CHECK(core::math::NearlyEqual(got_limit[i], ref_limit[i], core::math::kEpsilon<float>));
         }
     }
 }

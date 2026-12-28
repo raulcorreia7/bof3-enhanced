@@ -1,6 +1,6 @@
-#include "base/os/os.h"
-#include "runtime/game.h"
-#include "runtime/game_module.h"
+#include "engine/platform/os/os.h"
+#include "sdk/runtime/game.h"
+#include "sdk/runtime/game_module.h"
 
 extern "C" CORE_EXPORT bool EngineGameModuleInit(const runtime::GameModuleHost* host,
                                                  runtime::GameModuleDescriptor* out)

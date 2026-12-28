@@ -1,48 +1,47 @@
-#include "console/cdrom/disc.h"
-#include "console/gpu/video.h"
-#include "console/pad_bits.h"
-#include "console/psyq/libetc.h"
-
 #include "../test_util.h"
-#include "base/feature_flags.h"
-#include "base/memory/raii.h"
+#include "compat/psx/cdrom/disc.h"
+#include "compat/psx/gpu/video.h"
+#include "compat/psx/pad_bits.h"
+#include "compat/psx/psyq/libetc.h"
+#include "engine/core/feature_flags.h"
+#include "engine/core/memory/raii.h"
 #include "engine/diagnostics/metrics.h"
 #include "engine/input/keybindings.h"
+#include "engine/platform/video/video.h"
+#include "engine/platform/window/host.h"
+#include "engine/platform/window/sdl_convert.h"
+#include "engine/registry.h"
+#include "engine/rewind/rewind.h"
+#include "engine/runtime/machine.h"
 #include "engine/saves/saves.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_meta.h"
 #include "engine/settings/settings_table.h"
-#include "features/registry.h"
-#include "features/rewind/rewind.h"
+#include "engine/ui/menu/mod_menu_contributor.h"
+#include "engine/ui/menu/setting_row.h"
+#include "engine/ui/menu/ui_registry.h"
+#include "engine/ui/screens/console.h"
+#include "engine/ui/screens/internal.h"
+#include "engine/ui/screens/menu.h"
+#include "engine/ui/screens/overlay.h"
+#include "engine/ui/screens/settings_internal.h"
+#include "engine/ui/screens/views.h"
+#include "engine/ui/toolkit/backend.h"
+#include "engine/ui/toolkit/canvas.h"
+#include "engine/ui/toolkit/components.h"
+#include "engine/ui/toolkit/draw_backend.h"
+#include "engine/ui/toolkit/font_atlas.h"
+#include "engine/ui/toolkit/localization.h"
+#include "engine/ui/toolkit/nav_input.h"
+#include "engine/ui/toolkit/prompts.h"
+#include "engine/ui/toolkit/skin_atlas.h"
+#include "engine/ui/toolkit/theme.h"
+#include "engine/ui/toolkit/widgets.h"
 #include "overlay_ui_test_common.h"
-#include "platform/video/video.h"
-#include "platform/window/host.h"
-#include "platform/window/sdl_convert.h"
-#include "runtime/dev_room.h"
-#include "runtime/game.h"
-#include "runtime/gameplay.h"
-#include "runtime/machine.h"
-#include "runtime/ui_skin.h"
-#include "ui/menu/mod_menu_contributor.h"
-#include "ui/menu/setting_row.h"
-#include "ui/menu/ui_registry.h"
-#include "ui/screens/console.h"
-#include "ui/screens/internal.h"
-#include "ui/screens/menu.h"
-#include "ui/screens/overlay.h"
-#include "ui/screens/settings_internal.h"
-#include "ui/screens/views.h"
-#include "ui/toolkit/backend.h"
-#include "ui/toolkit/canvas.h"
-#include "ui/toolkit/components.h"
-#include "ui/toolkit/draw_backend.h"
-#include "ui/toolkit/font_atlas.h"
-#include "ui/toolkit/localization.h"
-#include "ui/toolkit/nav_input.h"
-#include "ui/toolkit/prompts.h"
-#include "ui/toolkit/skin_atlas.h"
-#include "ui/toolkit/theme.h"
-#include "ui/toolkit/widgets.h"
+#include "sdk/runtime/dev_room.h"
+#include "sdk/runtime/game.h"
+#include "sdk/runtime/gameplay.h"
+#include "sdk/runtime/ui_skin.h"
 #include <SDL3/SDL_events.h>
 
 #include <algorithm>
@@ -648,20 +647,36 @@ void TestRewindUIScrubHUDAndRouting()
     };
     SetFocus(ov.menu, kEmptySlotIndex);
     ov.menu.grid_action = kLoadAction;
+    std::array<ui::HintSpec, ui::kMaxMenuFooterHints> hints{};
+    const auto empty_count = ui::BuildFooterHints(hints, model, ov.menu, ui::Device::Keyboard);
+    const auto empty_hints = std::span(hints).first(empty_count);
+    CHECK(std::ranges::none_of(
+        empty_hints, [](const auto& hint)
+        { return hint.nav[0] == ui::NavKey::Confirm || hint.nav[0] == ui::NavKey::Secondary; }));
+    CHECK(std::ranges::any_of(empty_hints,
+                              [](const auto& hint) { return hint.nav[0] == ui::NavKey::Search; }));
     CHECK(ui::Update(canvas, model, ov.menu, kOk, {}) == ui::Result::None);
     CHECK((ran_slot == 0 && !ov.menu.dialog));
     // Secondary (West, the Delete key) removes, never saves; Search saves after confirming.
     SetFocus(ov.menu, kFirstSlotIndex);
+    CHECK(ui::BuildFooterHints(hints, model, ov.menu, ui::Device::Xbox) == empty_count + 2U);
     CHECK(ui::Update(canvas, model, ov.menu, ui::Bit(ui::NavKey::Secondary), {}) ==
           ui::Result::None);
-    CHECK((ov.menu.dialog && ov.menu.dialog_text.find("Delete") != std::string::npos));
+    CHECK((ov.menu.dialog && ov.menu.dialog_text == "Delete Save State Slot 1?"));
     CHECK(ui::Update(canvas, model, ov.menu, kBack, {}) != ui::Result::Changed);
     CHECK((ran_slot == 0 && !ov.menu.dialog));
     CHECK(ui::Update(canvas, model, ov.menu, ui::Bit(ui::NavKey::Search), {}) == ui::Result::None);
-    CHECK((ov.menu.dialog && ov.menu.dialog_text.find("Overwrite") != std::string::npos));
+    CHECK((ov.menu.dialog && ov.menu.dialog_text == "Overwrite Save State Slot 1?"));
     CHECK(ui::Update(canvas, model, ov.menu, kR, {}) == ui::Result::None);
     CHECK(ui::Update(canvas, model, ov.menu, kOk, {}) == ui::Result::Changed);
     CHECK((ran_slot == kFirstSlotIndex && ran_action == kSaveAction && !ov.menu.dialog));
+    ov.slots[kFirstSlotIndex].summary.occupied = false;
+    ui::detail::BuildMenuModel(ov, model);
+    CHECK((model.grid.actions.size() == 1U && model.grid.actions.front().id == "save.save"));
+    model.grid.run = [&](int, int) { ++ran_slot; };
+    CHECK(ui::Update(canvas, model, ov.menu, ui::Bit(ui::NavKey::Secondary), {}) ==
+          ui::Result::None);
+    CHECK(ran_slot == kFirstSlotIndex);
 }
 
 void CheckBindingsErgonomics(const ui::Canvas& canvas, OverlayState& ov)
@@ -684,6 +699,11 @@ void CheckBindingsErgonomics(const ui::Canvas& canvas, OverlayState& ov)
     CHECK(ui::Update(canvas, model, ov.menu, ui::Bit(ui::NavKey::Secondary), {}) ==
           ui::Result::Changed);
     CHECK(ov.bindings.keys[kFirstPadActionIndex].empty());
+    ui::detail::BuildMenuModel(ov, model);
+    CHECK(!model.sub_rows[kFirstBindingRow].secondary_run);
+    CHECK(std::ranges::any_of(model.sub_rows,
+                              [](const ui::Row& r) { return r.id == "binding:key:quick_save"; }) ==
+          core::kSaveStatesEnabled);
 
     ui::detail::NavigateMenuPage(ov, "controls.gamepad");
     ui::Model pad_model;
@@ -1328,6 +1348,9 @@ void CheckSearchNavigation(OverlayController& controller, Settings& settings)
     CHECK(menu_ov.menu.CurrentPageID() == "play");
     model.open_search();
     CHECK(menu_ov.menu.CurrentPageID() == "ui.search");
+    ui::detail::BuildMenuModel(menu_ov, model);
+    CHECK(std::ranges::none_of(model.sub_rows,
+                               [](const ui::Row& r) { return r.id == "search.clear"; }));
     menu_ov.menu.SearchQuery() = "Output Filter";
     menu_ov.menu.search_typing = false;
     ui::detail::BuildMenuModel(menu_ov, model);
@@ -1346,6 +1369,12 @@ void CheckSearchNavigation(OverlayController& controller, Settings& settings)
     CHECK((!model.sub_rows.empty() &&
            model.sub_rows[static_cast<std::size_t>(menu_ov.menu.FocusIndex())].setting_id ==
                "video.present_shader"));
+    CHECK(menu_ov.menu.PopPage());
+    ui::detail::BuildMenuModel(menu_ov, model);
+    CHECK((menu_ov.menu.CurrentPageID() == "ui.search" && menu_ov.menu.tab_id == "play" &&
+           menu_ov.menu.SearchQuery() == "Output Filter"));
+    CHECK(menu_ov.menu.PopPage());
+    CHECK(menu_ov.menu.CurrentPageID() == "play");
 }
 
 void CheckMemoryCardFocusPersistence(OverlayState& menu_ov)

@@ -7,6 +7,7 @@ import argparse
 import base64
 import contextlib
 import functools
+import io
 import ipaddress
 import json
 import os
@@ -19,12 +20,14 @@ import sys
 import tempfile
 import threading
 import tomllib
+import wave
 import webbrowser
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import route
+from checkpoints import FIELD_START, MAX_OFFSET, camp_card, stage_caption, stage_catalog
 from mods import validate_bundle
 from simulate import build_isolated_env
 
@@ -44,6 +47,12 @@ ROUTES = {
     "path": ("render-motion", 57611, "Yraall · party shadows"),
     "town": ("render-motion", 59471, "Yraall · camera turn"),
     "battle": ("yraall-party-shop-battle", 61356, "Yraall · enemy attack"),
+    "world": ("h3-story", 2880, "World map · Yraall"),
+    "influence": ("h3-story", 8148, "Yraall Road · spell"),
+    "pond": ("h3-bunyan-approach", 33757, "Cedar Woods · woodcutter"),
+    "lock": ("h3-bunyan-plate", 51762, "Cedar Woods · cottage door"),
+    "table": ("h3-bunyan-plate", 52962, "Cottage · search"),
+    "plate": ("h3-bunyan-plate", 56558, "Items · Plate"),
 }
 SIZES = (
     "960x540",
@@ -207,7 +216,7 @@ def samples(catalog):
     ]
     for i, name in enumerate(forms):
         yield sample(name, "Form", "form", i, detail=f"Form {i}")
-    header = source(ROOT / "src/api/runtime/feedback.h")
+    header = source(ROOT / "src/sdk/runtime/feedback.h")
     cues = header.split("enum class FeedbackCueID")[1].split("{")[1].split("Count,")[0]
     for slot, key in enumerate(re.findall(r"^\s*(\w+)\s*(?:= 0)?,", cues, re.M)):
         if key not in {"SpellCast", "SpellImpact"}:
@@ -409,19 +418,56 @@ def large_output(size):
     return w * h > 1920 * 1080
 
 
-def clip_ticks(tick):
-    """The last twelve samples cover 22 VBlanks and end on the selected still."""
-    return range(tick - 22, tick + 1, 2)
+def clip_ticks(tick, size="1920x1080", stage=None):
+    """Keep each side within the memory budget of twelve 1080p samples."""
+    width, height = map(int, size.split("x"))
+    count = min(48, 12 * 1920 * 1080 // (width * height))
+    # Scripted lifts leave the map automatically. Keep both ends inside their visit.
+    if stage and stage.max_offset < MAX_OFFSET:
+        count = min(count, 1 + (tick - stage.tick + stage.max_offset) // 2)
+    return range(tick - 2 * (count - 1), tick + 1, 2)
 
 
-def scene_args(work, name, tick, size, mode, values, clip=False):
-    route_name = ROUTES[name][0]
-    script = route.load(route.ROUTES_DIR / f"{route_name}.txt")
-    (work / "route.txt").write_text(script.flat, encoding="utf-8")
+def clip_sound(path, frames):
+    """The last two VBlanks per image include the final tick of the headless run."""
+    with wave.open(str(path), "rb") as source:
+        if (
+            source.getnchannels() != 2
+            or source.getsampwidth() != 2
+            or source.getframerate() != 44100
+        ):
+            raise ValueError("Unexpected game audio format")
+        # Match the US disc clock in console/kernel/vsync.h, including restored runs.
+        samples = round(frames * 2 * 44100 * 3413 * 263 / 53693175)
+        if source.getnframes() < samples:
+            raise ValueError("The game stopped before recording the whole clip")
+        source.setpos(source.getnframes() - samples)
+        pcm = source.readframes(samples)
+        if len(pcm) != samples * 4:
+            raise ValueError("Incomplete stereo recording")
+        if not any(pcm):
+            return ""
+        output = io.BytesIO()
+        with wave.open(output, "wb") as track:
+            track.setparams(source.getparams())
+            track.writeframes(pcm)
+    return base64.b64encode(output.getvalue()).decode("ascii")
+
+
+def scene_args(work, name, tick, size, mode, values, clip=False, stage=None):
+    if stage is None:
+        script = route.load(route.ROUTES_DIR / f"{ROUTES[name][0]}.txt")
+        text = script.flat
+        flags = [route.REQUIRES[flag] for flag in script.requires]
+    else:
+        stage.write_setup(work / "setup.toml")
+        text = stage.inputs()
+        flags = ["--fast-cd-load", "--sim-setup", "setup.toml", "--load-snapshot", "field.b3s"]
+    (work / "route.txt").write_text(text, encoding="utf-8")
     # Six is the largest tick gap the particle clock accepts. Warm up before the measured image.
     frames = range(tick - 90, tick + 1, 6)
     if clip:
-        frames = sorted(set(frames).union(clip_ticks(tick)))
+        frames = sorted(set(frames).union(clip_ticks(tick, size, stage)))
     warmup = ",".join(map(str, frames))
     args = [
         "--input",
@@ -444,7 +490,7 @@ def scene_args(work, name, tick, size, mode, values, clip=False):
         "--save-dir",
         str(work / "saves"),
     ]
-    args.extend(route.REQUIRES[flag] for flag in script.requires)
+    args.extend(flags)
     if mode:
         args.append("--vanilla")
     else:
@@ -464,10 +510,16 @@ class Preview:
         self.film = functools.lru_cache(maxsize=48)(self.film)
         with tempfile.TemporaryDirectory() as temp:
             self.data = json.loads(run([args.probe], Path(temp))[0])
+        self.stages = dict(stage_catalog()) if self.data.get("survey") else {}
+        self.seed = functools.lru_cache(maxsize=3)(self.field_start)
         self.data.update(
-            scenes=ROUTES,
+            scenes=ROUTES | self.stages,
+            offsetLimits={
+                name: s.max_offset for name, s in self.stages.items() if s.max_offset < MAX_OFFSET
+            },
             sizes=SIZES,
             disc=bool(args.disc),
+            privateAudio=ipaddress.IPv4Address(args.bind).is_loopback,
             before=bool(args.before),
             mods=list(packs(args.mods_dir)),
             effects=list(samples(self.data)),
@@ -522,10 +574,11 @@ class Preview:
         binary = self.args.before if req.get("before") else self.args.binary
         name = req["scene"]
         size = req["size"]
-        if type(req["offset"]) is not int:
-            raise ValueError("Choose a whole number of frames")
-        tick = ROUTES[name][1] + req["offset"]
-        if not binary or size not in SIZES or abs(tick - ROUTES[name][1]) > 240:
+        limit = self.data.get("offsetLimits", {}).get(name, MAX_OFFSET)
+        if type(req["offset"]) is not int or abs(req["offset"]) > limit:
+            raise ValueError(f"Choose a whole frame offset from {-limit} to {limit}")
+        tick = self.data["scenes"][name][1] + req["offset"]
+        if not binary or size not in SIZES:
             raise ValueError("Unknown build, size or frame")
         clip = req.get("clip") is True
         if clip and large_output(size):
@@ -533,7 +586,19 @@ class Preview:
         with self.lock:
             # Packs can be edited in place. Only cache unmodified single-frame replays.
             capture = self.scene if clip or mods else self.still
-            return capture(binary, name, tick, size, vanilla, values, mods, lines, clip)
+            sound = (
+                clip
+                and req.get("sound") is True
+                and self.data["privateAudio"]
+                and not vanilla
+                and not req.get("before")
+            )
+            if sound:
+                # The field snapshot and its replay must use the same effects-only mix.
+                # Reserve headroom for overlapping voices and the browser's audio encoder.
+                level = float(req["values"].get("audio.sfx_volume", "1")) * 0.48
+                values = (*values, "audio.music_volume=0", f"audio.sfx_volume={level:.6f}")
+            return capture(binary, name, tick, size, vanilla, values, mods, lines, clip, sound)
 
     def resolve(self, vanilla, values):
         with tempfile.TemporaryDirectory() as temp:
@@ -547,44 +612,80 @@ class Preview:
             result, adapter = run(cmd, out)
             return dict(json.loads(result), image=image(out / "strip.png"), adapter=adapter)
 
-    def scene(self, binary, name, tick, size, mode, values, mods, lines, clip=False):
+    @functools.cached_property
+    def camp_card(self):
+        # The card belongs to this server session. Saves, configs and mods stay inside each run.
+        with tempfile.TemporaryDirectory() as temp:
+            return camp_card(self.args.binary, self.args.disc, Path(temp)).read_bytes()
+
+    def field_start(self, binary, size, mode, values, mods, lines):
         with tempfile.TemporaryDirectory() as temp:
             work = Path(temp)
-            config = work / "config"
-            config.mkdir()
-            (work / "saves").mkdir()
-            (config / "mods.settings").write_text(lines, encoding="utf-8")
-            cmd = [
-                binary,
-                "--disc",
-                self.args.disc,
-                *scene_args(work, name, tick, size, mode, values, clip),
-            ]
-            settings = self.resolve(mode, values)
-            if not mode:
-                # The headless runner defaults to 1x unless the explicit resolution flag is present.
-                cmd.extend(["--internal-res", settings["video.internal_res"]])
-            if mods:
-                cmd.extend(["--mods-dir", self.args.mods_dir])
-                for mod in mods:
-                    cmd.extend(["--mod", mod])
+            cmd, _ = self.command(
+                work, binary, "world", FIELD_START, size, mode, values, mods, lines
+            )
+            cmd[cmd.index("--frames") + 1] = str(FIELD_START)
+            cmd[cmd.index("--shot") + 1] = str(FIELD_START)
+            run([*cmd, "--save-snapshot", "field.b3s"], work)
+            seed = (work / "field.b3s").read_bytes()
+            return seed
+
+    def command(self, work, binary, name, tick, size, mode, values, mods, lines, clip=False):
+        stage = self.stages.get(name)
+        (work / "config").mkdir()
+        (work / "saves").mkdir()
+        if stage or ROUTES[name][0].startswith("h3-"):
+            (work / "saves/card1.mcr").write_bytes(self.camp_card)
+        if stage:
+            # A pack can change during the session. Replay its startup for each capture.
+            prepare = self.field_start if mods else self.seed
+            snapshot = prepare(binary, size, mode, values, mods, lines)
+            (work / "field.b3s").write_bytes(snapshot)
+        (work / "config/mods.settings").write_text(lines, encoding="utf-8")
+        args = scene_args(work, name, tick, size, mode, values, clip, stage)
+        cmd = [binary, "--disc", self.args.disc, *args]
+        settings = self.resolve(mode, values)
+        if not mode:
+            # Earlier builds default to 1x until this flag is present.
+            cmd.extend(["--internal-res", settings["video.internal_res"]])
+        if mods:
+            cmd.extend(["--mods-dir", self.args.mods_dir])
+            for mod in mods:
+                cmd.extend(["--mod", mod])
+        return cmd, settings
+
+    def scene(self, binary, name, tick, size, mode, values, mods, lines, clip=False, sound=False):
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            cmd, settings = self.command(
+                work, binary, name, tick, size, mode, values, mods, lines, clip
+            )
+            if sound:
+                # The game still mixes with --mute-audio. Never open a host capture device.
+                cmd.extend(["--audio-out", "clip.wav"])
             _, adapter = run(cmd, work)
             log = (work / "log.txt").read_text(encoding="utf-8", errors="replace")
             scales = re.findall(r"internal resolution set to (\d+)x", log)
             report = json.loads(source(work / "report.json"))
             if report["status"] != 0 or report["reason"] != "frames reached":
                 raise ValueError("Replay ended early")
+            caption = ""
+            if stage := self.stages.get(name):
+                caption = stage_caption(stage.check_capture(report, log), self.data["effects"])
+            frames = clip_ticks(tick, size, stage)
             return {
+                "sound": clip_sound(work / "clip.wav", len(frames)) if sound else "",
+                "lineup": caption,
                 "image": image(work / f"shot-{tick}.png"),
                 "tick": tick,
                 "adapter": adapter,
                 "scale": int(scales[-1]) if scales else None,
                 "viewport": settings["video.widescreen"],
                 "area": report["images"][-1]["image"] if report["images"] else "",
-                "frames": len(clip_ticks(tick)) if clip else 1,
+                "frames": len(frames) if clip else 1,
                 "cols": 1,
                 "step": 2,
-                "lead": [image(work / f"shot-{f}.png") for f in clip_ticks(tick) if f != tick]
+                "lead": [image(work / f"shot-{f}.png") for f in frames if f != tick]
                 if clip
                 else [],
             }

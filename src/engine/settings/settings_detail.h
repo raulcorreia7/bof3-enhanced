@@ -94,6 +94,7 @@ template <bool CheatSettings::* Field> void SetCheatBool(Settings& s, bool v)
 
 [[nodiscard]] std::span<const SettingSpec> DisplaySettings() noexcept;
 [[nodiscard]] std::span<const SettingSpec> SceneSettings() noexcept;
+void ClearSceneVisualEffects(Settings& settings) noexcept;
 [[nodiscard]] std::span<const SettingSpec> AudioSettings() noexcept;
 [[nodiscard]] std::span<const SettingSpec> CheatsSettings() noexcept;
 [[nodiscard]] std::span<const SettingSpec> GameplaySettings() noexcept;

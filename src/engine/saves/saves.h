@@ -1,6 +1,6 @@
 #pragma once
 
-#include "console/snapshot.h"
+#include "compat/psx/snapshot.h"
 
 #include <cstdint>
 #include <filesystem>

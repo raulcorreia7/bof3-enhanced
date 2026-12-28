@@ -1,20 +1,19 @@
-#include "app/enhanced/session.h"
-
-#include "base/feature_flags.h"
-#include "base/fs/fs.h"
+#include "engine/cheats/cheats.h"
+#include "engine/core/feature_flags.h"
+#include "engine/core/fs/fs.h"
 #include "engine/data/data_loaders.h"
+#include "engine/feature_registry.h"
+#include "engine/registry.h"
 #include "engine/saves/saves.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_table.h"
 #include "engine_test_common.h"
-#include "features/cheats/cheats.h"
-#include "features/feature_registry.h"
-#include "features/registry.h"
-#include "runtime/encounter_tier_overrides.h"
-#include "runtime/gameplay.h"
-#include "runtime/images.h"
-#include "runtime/overlay_registry.h"
+#include "hosts/enhanced/session.h"
 #include "scaling/formulas.h"
+#include "sdk/runtime/encounter_tier_overrides.h"
+#include "sdk/runtime/gameplay.h"
+#include "sdk/runtime/images.h"
+#include "sdk/runtime/overlay_registry.h"
 
 #include <array>
 #include <chrono>
@@ -244,7 +243,7 @@ void CheckCustomPresetAndHardcoreLocks()
     Settings preset_out{};
     std::string err;
     const std::string pbody = "schema = 1\n[cheats.rewards]\nitem_multiplier = 7\n";
-    CHECK(core::WriteFileAtomic(
+    CHECK(core::fs::WriteFileAtomic(
         tmp / "presets" / "turbo.toml",
         std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(pbody.data()),
                                       pbody.size())));
@@ -271,7 +270,7 @@ hp_base = 1.12
 id = 10
 hp_mult = 1.5
 )";
-    CHECK(core::WriteFileAtomic(
+    CHECK(core::fs::WriteFileAtomic(
         tmp / "data" / "data_scaling.toml",
         std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(base_toml.data()),
                                       base_toml.size())));

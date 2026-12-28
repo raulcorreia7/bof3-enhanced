@@ -1,14 +1,13 @@
-#include "console/bus/arena.h"
-#include "console/bus/console.h"
-#include "console/cdrom/cd.h"
-#include "console/cdrom/disc.h"
-#include "console/psyq/libcd.h"
-#include "console/psyq/libgpu.h"
-#include "game/disc_catalog.h"
-#include "game/emi.h"
-#include "game/hooks.h"
-
-#include "base/math/endian.h"
+#include "compat/psx/bus/arena.h"
+#include "compat/psx/bus/console.h"
+#include "compat/psx/cdrom/cd.h"
+#include "compat/psx/cdrom/disc.h"
+#include "compat/psx/psyq/libcd.h"
+#include "compat/psx/psyq/libgpu.h"
+#include "engine/core/math/endian.h"
+#include "games/bof3/disc_catalog.h"
+#include "games/bof3/emi.h"
+#include "games/bof3/hooks.h"
 #include <sys/lz77.h>
 
 #include <algorithm>
@@ -155,18 +154,18 @@ void WriteArchiveToDisc(MemoryDisc& disc, std::uint32_t base_lba, std::string_vi
                         std::span<const EmiBuildEntry> entries)
 {
     std::array<std::uint8_t, psx::kSectorSize> toc{};
-    core::WriteLe32(toc.data(), static_cast<std::uint32_t>(entries.size()));
-    core::WriteLe32(toc.data() + 4U, 1U);
+    core::endian::WriteLe32(toc.data(), static_cast<std::uint32_t>(entries.size()));
+    core::endian::WriteLe32(toc.data() + 4U, 1U);
     std::memcpy(toc.data() + kMagicOffset, magic.data(),
                 std::min<std::size_t>(magic.size(), EMI_MAGIC_SIZE));
     for (std::size_t i = 0U; i < entries.size(); ++i)
     {
         std::uint8_t* row = toc.data() + ((i + 1U) * kTocEntryBytes);
-        core::WriteLe32(row, static_cast<std::uint32_t>(entries[i].payload.size()));
-        core::WriteLe32(row + 4U, entries[i].load_arg);
-        core::WriteLe32(row + 8U, entries[i].first_word);
-        core::WriteLe16(row + 12U, entries[i].type);
-        core::WriteLe16(row + 14U, 0U);
+        core::endian::WriteLe32(row, static_cast<std::uint32_t>(entries[i].payload.size()));
+        core::endian::WriteLe32(row + 4U, entries[i].load_arg);
+        core::endian::WriteLe32(row + 8U, entries[i].first_word);
+        core::endian::WriteLe16(row + 12U, entries[i].type);
+        core::endian::WriteLe16(row + 14U, 0U);
     }
     disc.WriteUserSector(base_lba, toc);
     std::uint32_t lba = base_lba + 1U;
@@ -278,8 +277,8 @@ std::vector<std::uint8_t> BuildComplexLz77Stream(std::vector<std::uint8_t>& expe
     }
     AppendLz77RepeatBlocks(stream, expected_out);
     stream.push_back(LZ77_CONTROL_END);
-    core::WriteLe32(stream.data(), static_cast<std::uint32_t>(expected_out.size()));
-    core::WriteLe16(stream.data() + LZ77_MARKER_OFFSET, LZ77_MARKER);
+    core::endian::WriteLe32(stream.data(), static_cast<std::uint32_t>(expected_out.size()));
+    core::endian::WriteLe16(stream.data() + LZ77_MARKER_OFFSET, LZ77_MARKER);
     return stream;
 }
 
@@ -300,8 +299,8 @@ std::vector<std::uint8_t> BuildBenchLz77Stream(std::size_t target_bytes)
         produced += len;
     }
     stream.push_back(LZ77_CONTROL_END);
-    core::WriteLe32(stream.data(), static_cast<std::uint32_t>(produced));
-    core::WriteLe16(stream.data() + LZ77_MARKER_OFFSET, LZ77_MARKER);
+    core::endian::WriteLe32(stream.data(), static_cast<std::uint32_t>(produced));
+    core::endian::WriteLe16(stream.data() + LZ77_MARKER_OFFSET, LZ77_MARKER);
     return stream;
 }
 
@@ -407,7 +406,7 @@ void TestDirectHostEmiAndCache(MemoryDisc& disc)
     const std::vector<std::uint8_t> packed_data = BuildComplexLz77Stream(packed_expected);
     std::vector<std::uint8_t> gfx_data(static_cast<std::size_t>(psx::kSectorSize) * 2U, 0x3CU);
     const std::array<EmiBuildEntry, 4> entries = {{
-        {EMI_ENTRY_COPY, kCopyDestAddr, core::ReadLe32(copy_data.data()), copy_data},
+        {EMI_ENTRY_COPY, kCopyDestAddr, core::endian::ReadLe32(copy_data.data()), copy_data},
         {EMI_ENTRY_PACKED, kPackedDestAddr, 0U, packed_data},
         {EMI_ENTRY_QUEUED, kQueuedDestAddr, 0U, packed_data},
         {EMI_ENTRY_GRAPHICS, (2U << 8U), 0U, gfx_data},
@@ -432,10 +431,10 @@ void TestDirectHostEmiAndCache(MemoryDisc& disc)
     bof3::HookSystem::ClearEmiLoadEntry();
     CHECK((s_overlay_hook_calls == 2 && s_first_bytes_left == kCopyPayloadSize &&
            s_last_bytes_left <= psx::kSectorSize));
-    CHECK((core::ReadLe32(g_EmiStream.bytes + kOffRequestedSlot) == 0U && g_EmiStreamMode == 1U &&
-           g_EmiStream.bytes[kOffState] == 2U && g_EmiStream.bytes[kOffCdState] == kCdStateIdle &&
-           g_EmiStreamFlags == 0U && g_EmiStream.bytes[kOffReadStatus] == 0U &&
-           g_EmiStream.bytes[kOffVabUploadBusy] == 0U));
+    CHECK((core::endian::ReadLe32(g_EmiStream.bytes + kOffRequestedSlot) == 0U &&
+           g_EmiStreamMode == 1U && g_EmiStream.bytes[kOffState] == 2U &&
+           g_EmiStream.bytes[kOffCdState] == kCdStateIdle && g_EmiStreamFlags == 0U &&
+           g_EmiStream.bytes[kOffReadStatus] == 0U && g_EmiStream.bytes[kOffVabUploadBusy] == 0U));
     CHECK(EMI_IsReady() == 0);
     EMI_Update();
     CHECK(g_EmiStream.bytes[kOffState] == 3U);
@@ -529,8 +528,9 @@ void BenchmarkEmiLoad(MemoryDisc& disc)
     std::vector<std::uint8_t> copy_payload(kBenchCopySize, 0x5AU);
     const std::vector<std::uint8_t> lz77_payload = BuildBenchLz77Stream(kBenchLz77ExpectedSize);
     const std::array<EmiBuildEntry, 2> entries = {{
-        {EMI_ENTRY_COPY, kCopyDestAddr, core::ReadLe32(copy_payload.data()), copy_payload},
-        {EMI_ENTRY_PACKED, kPackedDestAddr, core::ReadLe32(lz77_payload.data()), lz77_payload},
+        {EMI_ENTRY_COPY, kCopyDestAddr, core::endian::ReadLe32(copy_payload.data()), copy_payload},
+        {EMI_ENTRY_PACKED, kPackedDestAddr, core::endian::ReadLe32(lz77_payload.data()),
+         lz77_payload},
     }};
     WriteArchiveToDisc(disc, g_EmiSlotLbas[3], std::string_view(g_EmiHeaderTag, EMI_MAGIC_SIZE),
                        entries);

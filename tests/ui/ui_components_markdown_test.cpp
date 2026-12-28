@@ -1,11 +1,11 @@
-#include "base/math/geometry.h"
-#include "base/text/utf8.h"
-#include "ui/toolkit/backend.h"
-#include "ui/toolkit/canvas.h"
-#include "ui/toolkit/markdown.h"
-#include "ui/toolkit/mod_theme.h"
-#include "ui/toolkit/theme.h"
-#include "ui/toolkit/widgets.h"
+#include "engine/core/math/geometry.h"
+#include "engine/core/text/utf8.h"
+#include "engine/ui/toolkit/backend.h"
+#include "engine/ui/toolkit/canvas.h"
+#include "engine/ui/toolkit/markdown.h"
+#include "engine/ui/toolkit/mod_theme.h"
+#include "engine/ui/toolkit/theme.h"
+#include "engine/ui/toolkit/widgets.h"
 
 #include <cmath>
 #include <cstddef>
@@ -192,7 +192,8 @@ void TestMarkdownParsingAndCache()
     std::size_t pos = 0U;
     while (pos < fit_utf8.size())
     {
-        CHECK(core::NextUTF8Codepoint(fit_utf8, pos) != core::kReplacementCodepoint);
+        CHECK(core::string::NextUTF8Codepoint(fit_utf8, pos) !=
+              core::string::kReplacementCodepoint);
     }
     const std::string fit_multi =
         ui::FitUIText(fit_canvas, "abc\ndefghijklmnop", kFont, 48.0F, pixel_theme);

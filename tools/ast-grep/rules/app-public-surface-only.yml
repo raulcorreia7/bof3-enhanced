@@ -1,10 +1,10 @@
 id: app-public-surface-only
 language: cpp
 severity: error
-message: src/app/ must only include the public entry point app/enhanced/game_main.h, not engine internals, and must not include sim/.
+message: src/hosts/ must only include the public entry point hosts/enhanced/game_main.h, not engine internals, and must not include sim/.
 files:
-  - "src/app/headless.cpp"
-  - "src/app/enhanced/main.cpp"
+  - "src/hosts/headless.cpp"
+  - "src/hosts/enhanced/main.cpp"
 rule:
   kind: preproc_include
   has:
@@ -12,7 +12,7 @@ rule:
     kind: string_literal
     any:
       - all:
-          - regex: '^"(app/enhanced/|engine/|features/registry\.h|features/cheats/cheats\.h|features/mods/|ui/)'
+          - regex: '^"(hosts/enhanced/|engine/(assets|cheats|data|dev|diagnostics|feedback|hud_layout|input|media|modding|registry\.h|saves|settings|ui|worker))'
           - not:
-              regex: '^"app/enhanced/game_main\.h"$'
-      - regex: '^"runtime/sim_setup\.h'
+              regex: '^"hosts/enhanced/game_main\.h"$'
+      - regex: '^"engine/runtime/sim_setup\.h'

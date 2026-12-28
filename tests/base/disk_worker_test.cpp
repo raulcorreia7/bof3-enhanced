@@ -1,7 +1,7 @@
 #include "../test_util.h"
-#include "base/fs/fs.h"
-#include "base/jobs/task_pool.h"
 #include "engine/assets/asset_cache.h"
+#include "engine/core/fs/fs.h"
+#include "engine/core/jobs/task_pool.h"
 #include "engine/worker.h"
 
 #include <atomic>
@@ -33,7 +33,7 @@ TEST_CASE("disk_worker: atomic write and flush")
     CHECK(worker.EnqueueAtomicWrite(target, latest));
     worker.Flush();
 
-    const auto read_back = core::ReadFileBytes(target);
+    const auto read_back = core::fs::ReadFileBytes(target);
     CHECK(read_back.has_value());
     if (read_back)
     {
@@ -55,7 +55,7 @@ TEST_CASE("disk_worker: watched file change")
 {
     const fs::path dir = test_util::MakeTempDir("bof3-disk-worker");
     const fs::path cfg = dir / "bof3.toml";
-    CHECK(core::WriteFileAtomic(cfg, std::vector<std::uint8_t>{'a', '\n'}));
+    CHECK(core::fs::WriteFileAtomic(cfg, std::vector<std::uint8_t>{'a', '\n'}));
 
     DiskWorker worker;
     worker.Start();

@@ -1,18 +1,17 @@
-#include "console/cdrom/disc.h"
-#include "console/cdrom/disc_catalog.h"
-#include "game/text/text_aliases.h"
-#include "game/text/text_codec.h"
-#include "game/text/text_export.h"
-#include "game/text/text_inventory.h"
-#include "game/text/text_provider.h"
-#include "game/text/text_service.h"
-#include "game/text/text_table.h"
-
-#include "base/fs/fs.h"
-#include "base/math/endian.h"
-#include "base/text/utf8.h"
-#include "runtime/text_output.h"
-#include "ui/toolkit/localization.h"
+#include "compat/psx/cdrom/disc.h"
+#include "compat/psx/cdrom/disc_catalog.h"
+#include "engine/core/fs/fs.h"
+#include "engine/core/math/endian.h"
+#include "engine/core/text/utf8.h"
+#include "engine/ui/toolkit/localization.h"
+#include "games/bof3/text/text_aliases.h"
+#include "games/bof3/text/text_codec.h"
+#include "games/bof3/text/text_export.h"
+#include "games/bof3/text/text_inventory.h"
+#include "games/bof3/text/text_provider.h"
+#include "games/bof3/text/text_service.h"
+#include "games/bof3/text/text_table.h"
+#include "sdk/runtime/text_output.h"
 
 #include <algorithm>
 #include <array>
@@ -52,7 +51,7 @@ public:
             bytes[0] = 1;
             std::ranges::copy(std::string_view("MATH_TBL"), bytes.begin() + 8);
             bytes[16] = static_cast<std::uint8_t>(kPayload.size());
-            core::WriteLe32(bytes.data() + 20, 0x80010000);
+            core::endian::WriteLe32(bytes.data() + 20, 0x80010000);
         }
         else
         {
@@ -134,7 +133,7 @@ TEST_CASE("text: export inventory and guards")
     std::string report;
     const bool exported = bof3::ExportText(disc, catalog, root / "out", report);
     CHECK_MESSAGE(exported, report);
-    const auto data = core::ReadFileBytes(root / "out/slus-00422.bin.temp.emi.0.dialogue.toml");
+    const auto data = core::fs::ReadFileBytes(root / "out/slus-00422.bin.temp.emi.0.dialogue.toml");
     CHECK(data.has_value());
     if (!data)
     {
@@ -144,7 +143,7 @@ TEST_CASE("text: export inventory and guards")
     const std::string content(data->begin(), data->end());
     CHECK(content.contains(R"("slus-00422.bin.temp.emi.0.dialogue.0" = "A{COLOR:00}{END}")"));
     CHECK(content.contains("# 1 aliases 0"));
-    const auto modular = core::ReadFileBytes(root / "out/dialogue/temp.toml");
+    const auto modular = core::fs::ReadFileBytes(root / "out/dialogue/temp.toml");
     CHECK(modular.has_value());
     if (modular)
     {
@@ -454,8 +453,8 @@ TEST_CASE("text: end-to-end localization pack with game_data.toml and UTF-8 name
         [[nodiscard]] runtime::TextCluster MeasureNext(std::string_view text) const override
         {
             std::size_t end = 0U;
-            const char32_t cp = core::NextUTF8Codepoint(text, end);
-            if (cp < U' ' || cp == core::kReplacementCodepoint)
+            const char32_t cp = core::string::NextUTF8Codepoint(text, end);
+            if (cp < U' ' || cp == core::string::kReplacementCodepoint)
             {
                 return {};
             }

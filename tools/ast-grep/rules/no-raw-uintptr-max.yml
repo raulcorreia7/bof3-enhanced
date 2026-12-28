@@ -3,10 +3,10 @@ language: cpp
 severity: error
 message: Raw UINTPTR_MAX check; use CORE_PTR32 from base/os/os.h.
 ignores:
-  - "src/console/psyq/**"
-  - "src/platform/video/shaders/**"
-  - "src/base/os/os.h"
-  - "src/game/port.h"
+  - "src/compat/psx/psyq/**"
+  - "src/engine/platform/video/shaders/**"
+  - "src/engine/platform/os/os.h"
+  - "src/games/bof3/port.h"
 rule:
   any:
     - kind: preproc_if

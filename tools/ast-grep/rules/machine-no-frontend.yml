@@ -3,16 +3,16 @@ language: cpp
 severity: error
 message: Machine layers (psx, machine, game, sim) must stay independent of engine, frontend, SDL3, wall clocks, and SDL_Delay.
 files:
-  - "src/api/**"
-  - "src/console/**"
-  - "src/game/**"
-  - "src/runtime/game_module_loader.cpp"
-  - "src/runtime/game_module_loader.h"
-  - "src/runtime/machine.cpp"
-  - "src/runtime/machine.h"
-  - "src/runtime/overlay_registry.cpp"
-  - "src/runtime/sim_setup.cpp"
-  - "src/runtime/sim_setup.h"
+  - "src/sdk/**"
+  - "src/compat/psx/**"
+  - "src/games/bof3/**"
+  - "src/engine/runtime/game_module_loader.cpp"
+  - "src/engine/runtime/game_module_loader.h"
+  - "src/engine/runtime/machine.cpp"
+  - "src/engine/runtime/machine.h"
+  - "src/engine/runtime/overlay_registry.cpp"
+  - "src/engine/runtime/sim_setup.cpp"
+  - "src/engine/runtime/sim_setup.h"
 rule:
   any:
     - kind: preproc_include
@@ -21,7 +21,7 @@ rule:
         any:
           - all:
               - kind: string_literal
-                regex: '^"(app/enhanced/|engine/|features/registry\.h|features/cheats/cheats\.h|features/mods/(mod_catalog|mod_manager|mod_profile)\.h|ui/|platform/)'
+                regex: '^"(hosts/enhanced/|engine/(assets|cheats|data|dev|diagnostics|feedback|hud_layout|input|media|modding/(mod_catalog|mod_manager|mod_profile)\.h|platform/(audio|android|desktop|input|net|video|window)/|registry\.h|saves|settings|ui|updater|worker))'
               - not:
                   regex: '^"engine/(area|game|input/pad|party|slus|state)/'
               - not:

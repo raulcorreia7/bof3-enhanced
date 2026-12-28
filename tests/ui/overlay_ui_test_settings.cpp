@@ -1,44 +1,44 @@
-#include "console/pad_bits.h"
-
 #include "../test_util.h"
-#include "base/feature_flags.h"
-#include "base/math/geometry.h"
+#include "compat/psx/pad_bits.h"
+#include "engine/cheats/cheats.h"
+#include "engine/core/feature_flags.h"
+#include "engine/core/math/geometry.h"
 #include "engine/dev/hot_reload.h"
 #include "engine/dev/inspector_model.h"
 #include "engine/input/actions.h"
 #include "engine/input/keybindings.h"
+#include "engine/platform/input/touch_pad.h"
+#include "engine/platform/window/sdl_convert.h"
+#include "engine/registry.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_meta.h"
 #include "engine/settings/settings_table.h"
-#include "features/cheats/cheats.h"
-#include "features/registry.h"
+#include "engine/ui/menu/mod_menu_contributor.h"
+#include "engine/ui/menu/setting_row.h"
+#include "engine/ui/menu/ui_registry.h"
+#include "engine/ui/screens/console.h"
+#include "engine/ui/screens/dev_hud.h"
+#include "engine/ui/screens/dev_room.h"
+#include "engine/ui/screens/internal.h"
+#include "engine/ui/screens/menu.h"
+#include "engine/ui/screens/overlay.h"
+#include "engine/ui/screens/pocket_guide.h"
+#include "engine/ui/screens/settings_internal.h"
+#include "engine/ui/screens/update_prompt.h"
+#include "engine/ui/screens/views.h"
+#include "engine/ui/toolkit/backend.h"
+#include "engine/ui/toolkit/canvas.h"
+#include "engine/ui/toolkit/draw_backend.h"
+#include "engine/ui/toolkit/font_atlas.h"
+#include "engine/ui/toolkit/game_font.h"
+#include "engine/ui/toolkit/markdown.h"
+#include "engine/ui/toolkit/nav_input.h"
+#include "engine/ui/toolkit/prompts.h"
+#include "engine/ui/toolkit/theme.h"
 #include "overlay_ui_test_common.h"
-#include "platform/input/touch_pad.h"
-#include "platform/window/sdl_convert.h"
-#include "runtime/dev_room.h"
-#include "runtime/game.h"
-#include "runtime/gameplay.h"
-#include "ui/menu/mod_menu_contributor.h"
-#include "ui/menu/setting_row.h"
-#include "ui/menu/ui_registry.h"
-#include "ui/screens/console.h"
-#include "ui/screens/dev_hud.h"
-#include "ui/screens/dev_room.h"
-#include "ui/screens/internal.h"
-#include "ui/screens/menu.h"
-#include "ui/screens/overlay.h"
-#include "ui/screens/pocket_guide.h"
-#include "ui/screens/settings_internal.h"
-#include "ui/screens/update_prompt.h"
-#include "ui/screens/views.h"
-#include "ui/toolkit/backend.h"
-#include "ui/toolkit/canvas.h"
-#include "ui/toolkit/draw_backend.h"
-#include "ui/toolkit/font_atlas.h"
-#include "ui/toolkit/markdown.h"
-#include "ui/toolkit/nav_input.h"
-#include "ui/toolkit/prompts.h"
-#include "ui/toolkit/theme.h"
+#include "sdk/runtime/dev_room.h"
+#include "sdk/runtime/game.h"
+#include "sdk/runtime/gameplay.h"
 #include <SDL3/SDL_events.h>
 
 #include <algorithm>
@@ -167,7 +167,7 @@ std::string ReferenceFitText(ui::FontAtlas& atlas, std::string_view text, float 
             return cand;
         }
     }
-    return "...";
+    return {};
 }
 
 void TestFontAtlasCacheFitAndDirtyRect()
@@ -185,7 +185,22 @@ void TestFontAtlasCacheFitAndDirtyRect()
     CHECK((atlas.Dirty() && !single_dirty.Empty() && single_dirty.w < atlas.Width() &&
            single_dirty.h < atlas.Height()));
 
-    constexpr std::array<std::string_view, 5> kSamples = {
+    for (const bool bold : {false, true})
+    {
+        const auto width = [&](std::string_view text)
+        { return atlas.MeasureText(text, 17.5F, bold, ui::FontLayout::Default).x; };
+        const auto* pixel = ui::LookupGamePixelGlyph(U'Ж');
+        const auto* glyph = atlas.GetGlyph(U'Ж', 12.0F, bold, ui::FontLayout::Default);
+        CHECK((pixel != nullptr && glyph != nullptr && glyph->visible &&
+               glyph->advance_x == static_cast<float>(pixel->advance)));
+        CHECK(width("AV") < width("A") + width("V"));
+        CHECK(width("To") < width("T") + width("o"));
+        CHECK(width("A\nV") == std::max(width("A"), width("V")));
+        CHECK(width("\xFF") == width("\uFFFD"));
+        CHECK(atlas.Kerning(U'A', U'\u21E3', 17.5F, bold) == 0.0F);
+    }
+    constexpr std::array<std::string_view, 6> kSamples = {
+        "AVATAR Toffee",
         "Breath of Fire III Enhanced",
         "Café résumé naïve — 日本語",
         "\xEE\x80\x80 Confirm  \xEE\x80\x81 Cancel",
@@ -260,6 +275,9 @@ void CheckHardcoreOverlayLockout(Settings& settings, CheatSystem& cheats)
     InitManualTabs(model);
     ui::detail::BuildMenuModel(ov, model);
     CHECK(ui::detail::AssistsLocked(ov));
+    CHECK(!ui::detail::BindingAvailable(ov, InputAction::QuickSave));
+    CHECK(!ui::detail::BindingAvailable(ov, InputAction::FastForward));
+    CHECK(ui::detail::BindingAvailable(ov, InputAction::Menu));
     CHECK((!HasRowLabel(model[kTabPlay], "Save States") &&
            !HasRowLabel(model[kTabPlay], "Rewind Timeline") &&
            !HasRowLabel(model[kTabPlay], "Mods") && !HasRowLabel(model[kTabPlay], "Pocket Guide")));
@@ -848,6 +866,26 @@ void TestNavigationStateMachines()
     gui.Begin(size);
     const ui::Canvas canvas(gui.backend.get(), ui::MakeFrame(size, 1.0F, {}));
     CheckMenuInteractionStateMachine(canvas);
+    ui::detail::UpdatePromptState prompt;
+    ui::UpdatePromptInfo info{
+        .current_version = "1", .latest_version = "2", .title = {}, .summary = {}};
+    prompt.Show(info);
+    ui::detail::DrawUpdatePromptBanner(canvas, prompt, ui::MakeNeutralTheme());
+    CHECK(prompt.button_rects.size() == 4U);
+    prompt.Dismiss();
+    CHECK(!prompt.ShouldPresent(info));
+    info.pending_ready = true;
+    CHECK(prompt.ShouldPresent(info));
+    prompt.Show(info);
+    CHECK(prompt.button_rects.empty());
+    ui::detail::DrawUpdatePromptBanner(canvas, prompt, ui::MakeNeutralTheme());
+    CHECK(prompt.button_rects.size() == 2U);
+    CHECK((prompt.choices.front() == ui::detail::UpdatePromptChoice::UpdateNow &&
+           prompt.choices.back() == ui::detail::UpdatePromptChoice::Later));
+    const ui::OverlayUpdaterConfig offline;
+    prompt.Show(info, &offline);
+    CHECK((prompt.choices.size() == 1U &&
+           prompt.choices.front() == ui::detail::UpdatePromptChoice::Later));
     gui.End();
 }
 
@@ -1387,6 +1425,14 @@ void TestDevRoomHUDRendersProbes()
         CHECK(nameplate->rect.x1 <= minimap->rect.x0);
     }
 
+    gui.Begin(size);
+    probe.items.clear();
+    scene.device = ui::Device::PlayStation;
+    DrawHUDScene(canvas, scene);
+    gui.End();
+    CHECK(find_probe("dev-room-quickbar") == nullptr);
+    CHECK(find_probe("dev-room-minimap") != nullptr);
+
     // Dragon Tier badge: centered inside inner content rect with accent-bar clearance.
     ui::Probe dt_probe;
     gui.Begin(size);
@@ -1457,6 +1503,9 @@ void TestDevRoomHUDRendersProbes()
     dt_settings.cheats.world_tier = 4;
     s_live_effective_tier = 4;
     ui::detail::PollDragonTierTransition(dt_ov);
+    CHECK(dt_ov.toasts.size() == 2U);
+    ui::detail::PushToast(dt_ov, "  ");
+    ui::detail::PushToast(dt_ov, dt_ov.toasts.front().text);
     CHECK(dt_ov.toasts.size() == 2U);
     if (const char* dir = std::getenv("TEST_UI_SHOTS"))
     {
@@ -1556,19 +1605,6 @@ void TestDevModeConsoleTabAndOverlays()
     controller.Close();
 }
 
-bool HasFooterHint(std::span<const ui::HintSpec> hints, std::string_view label,
-                   const char* literal = nullptr) noexcept
-{
-    return std::ranges::any_of(
-        hints,
-        [label, literal](const ui::HintSpec& h)
-        {
-            return label == h.label &&
-                   (literal == nullptr ||
-                    (h.literal != nullptr && std::string_view(h.literal) == literal));
-        });
-}
-
 } // namespace runtime::test
 
 TEST_CASE("overlay_ui_test: config tree reactivity and independent UI scale matrix")
@@ -1600,6 +1636,20 @@ TEST_CASE("overlay_ui_test: config tree reactivity and independent UI scale matr
             st.cheats.difficulty_scaling_mode == kDifficultyModeEnemyLevel;
         return ctx;
     };
+
+    Game game{};
+    ov.cfg.host.game = &game;
+    ov.cfg.host.open_card_save = [] { return true; };
+    game.read_scene_state = [] { return SceneState{.phase = ScenePhase::BootOrFrontend}; };
+    ui::Model session;
+    ui::detail::BuildMenuModel(ov, session);
+    CHECK(!test::HasRowLabel(session[test::kTabPlay], "Save to Card"));
+    CHECK(!test::HasRowLabel(session[test::kTabPlay], "Return to Title"));
+    game.read_scene_state = [] { return SceneState{.phase = ScenePhase::Gameplay}; };
+    ui::detail::BuildMenuModel(ov, session);
+    CHECK(test::HasRowLabel(session[test::kTabPlay], "Save to Card"));
+    CHECK(test::HasRowLabel(session[test::kTabPlay], "Return to Title"));
+    ov.cfg.host.game = nullptr;
 
     // Verify gameplay.balance.enemies visibility toggles with difficulty scaling.
     st.cheats.difficulty_scaling_mode = kDifficultyModeOff;

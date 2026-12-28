@@ -56,7 +56,7 @@ remains the independent preservation authority.
 
 <!-- END GENERATED:tiers -->
 
-SDL builds of Enhanced register compiled modules with session callbacks (`src/features/registry.*`).
+SDL builds of Enhanced register compiled modules with session callbacks (`src/engine/registry.*`).
 Heavy optional dependencies keep explicit switches (such as `BOF3_PK4` and
 `BOF3_RETROACHIEVEMENTS`). The `bof3-classic-headless` target runs console emulation with file
 output and no SDL providers; Classic PS1 runs the matching game on console hardware and BIOS. Both
@@ -106,20 +106,20 @@ check:
   host audio device boundary (`platform::AudioOut`).
 - **Touch-only devices (iOS / Android):** A fixed minimal on-screen PS1 pad activates only on touch
   input when no physical controller is connected.
-- **Single GPU backend & shader set:** `src/platform/video/sdl/device.cpp` requests SDL3's Vulkan
-  driver with SPIR-V shaders everywhere (macOS/iOS via MoltenVK, or build-time SPIR-V cross-compile
-  for Metal with no second hand-written shader set).
+- **Single GPU backend & shader set:** `src/engine/platform/video/sdl/device.cpp` requests SDL3's
+  Vulkan driver with SPIR-V shaders everywhere (macOS/iOS via MoltenVK, or build-time SPIR-V
+  cross-compile for Metal with no second hand-written shader set).
 
-Because `src/runtime`, `src/game`, `src/console`, `src/base`, and `src/platform/api` never include
-SDL headers (enforced by `arch_rules.txt`), bringing Classic to a new OS or console requires
-implementing only five narrow host interfaces:
+Because `src/engine/runtime`, `src/games/bof3`, `src/compat/psx`, `src/engine/core`, and
+`src/engine/platform/api` never include SDL headers (enforced by `arch_rules.txt`), bringing Classic
+to a new OS or console requires implementing only five narrow host interfaces:
 
-- **Video:** `psx::IVideo` (`src/console/gpu/video.h`) and presentation controls
-  (`src/platform/video/video.h`).
-- **Audio:** `platform::AudioOut` (`src/platform/audio/audio_out.h`).
-- **Input:** `platform::DefaultPadHost` (`src/platform/input/pad_input.h`).
-- **Window, events & time:** `src/platform/window/host.h`, `src/base/os/os.h`.
-- **Storage:** `psx::ICardStore` (`src/console/memcard.h`), `src/base/fs/fs.h`.
+- **Video:** `psx::IVideo` (`src/compat/psx/gpu/video.h`) and presentation controls
+  (`src/engine/platform/video/video.h`).
+- **Audio:** `platform::AudioOut` (`src/engine/platform/audio/audio_out.h`).
+- **Input:** `platform::DefaultPadHost` (`src/engine/platform/input/pad_input.h`).
+- **Window, events & time:** `src/engine/platform/window/host.h`, `src/engine/platform/os/os.h`.
+- **Storage:** `psx::ICardStore` (`src/compat/psx/memcard.h`), `src/engine/core/fs/fs.h`.
 
 ```mermaid
 flowchart LR

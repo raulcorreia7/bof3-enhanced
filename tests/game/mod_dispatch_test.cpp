@@ -1,7 +1,6 @@
-#include "game/hooks.h"
-#include "game/listener.h"
-#include "game/mods/mod_dispatch.h"
-
+#include "games/bof3/hooks.h"
+#include "games/bof3/listener.h"
+#include "games/bof3/mods/mod_dispatch.h"
 #include "mod/mod_api.h"
 
 #include <array>

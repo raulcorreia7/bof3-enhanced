@@ -4,9 +4,8 @@
 
 #if defined(TEST_CPU_VIDEO)
 
-  #include "console/gpu/video.h"
-
-  #include "base/math/hash.h"
+  #include "compat/psx/gpu/video.h"
+  #include "engine/core/math/hash.h"
 
   #include <array>
   #include <bit>
@@ -68,7 +67,7 @@ TEST_CASE("gpu_cpu_conformance_test: cpu video readback and bounds")
     TransferWords readback{};
     video->StoreImage(kRect, readback.data());
     const auto pixels = std::bit_cast<Pixels>(readback);
-    const auto hash = core::Fnv1a64Le16<std::uint16_t>(pixels);
+    const auto hash = core::hash::Fnv1a64Le16<std::uint16_t>(pixels);
     // Player ed18744 GPUREAD after GP0 A0, E3/E4/E5, two 68 packets and C0.
     constexpr Pixels kExpected{1, 0x305F, 3, 4, 5, 6};
     constexpr std::uint64_t kExpectedHash = 0x6B9A29680526A4C7ULL;
@@ -79,16 +78,15 @@ TEST_CASE("gpu_cpu_conformance_test: cpu video readback and bounds")
 
 #else
 
-  #include "console/gpu/precision.h"
-  #include "console/gpu/scene.h"
-  #include "console/psyq/libgpu.h"
-  #include "console/psyq/precision.h"
-
-  #include "base/os/os.h"
+  #include "compat/psx/gpu/precision.h"
+  #include "compat/psx/gpu/scene.h"
+  #include "compat/psx/psyq/libgpu.h"
+  #include "compat/psx/psyq/precision.h"
+  #include "engine/platform/os/os.h"
+  #include "engine/platform/video/sdl/internal.h"
+  #include "engine/platform/video/video.h"
+  #include "engine/platform/window/host.h"
   #include "gpu_conformance_test_common.h"
-  #include "platform/video/sdl/internal.h"
-  #include "platform/video/video.h"
-  #include "platform/window/host.h"
 
   #include <algorithm>
   #include <cstddef>
@@ -2149,7 +2147,7 @@ int RunGPUConformanceSlice(const char* filter, const char* label)
     platform::gfx::RegisterTextureUpscaler();
     platform::SetHeadlessMode(true);
     const std::optional<platform::RendererMode> prev_renderer = platform::PreferredRenderer();
-    const char* env_renderer = core::GetEnv("BOF3_RENDERER");
+    const char* env_renderer = core::os::GetEnv("BOF3_RENDERER");
     const bool override_renderer =
         !prev_renderer.has_value() && (env_renderer == nullptr || env_renderer[0] == '\0');
     if (override_renderer)

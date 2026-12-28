@@ -1,9 +1,9 @@
 #include "engine/settings/settings_meta.h"
 
-#include "base/text/strings.h"
+#include "engine/core/text/strings.h"
+#include "engine/platform/api/video_types.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_table.h"
-#include "platform/api/video_types.h"
 
 #include <algorithm>
 #include <array>
@@ -236,6 +236,8 @@ constexpr SettingMetadata kMeta[] = {
     {"video.decoupled_render", "display.rendering", "Motion & Battle", 120, "", "",
      "decoupled render rate uncapped present refresh fps independent interpolation", "", false,
      false, false},
+    {"display.wide_boss_framing", "display.rendering", "Motion & Battle", 135, "!vanilla", "",
+     "large boss view wide camera wing", "", false, true, false},
     {"display.battle_occlusion_reveal", "display.rendering", "Motion & Battle", 130, "!vanilla", "",
      "battle occlusion reveal silhouette translucent contour watercolor soft window behind pillar "
      "tree",
@@ -293,6 +295,8 @@ constexpr SettingMetadata kMeta[] = {
      "!vanilla,developer", "", "radiance all spells fx lighting", "", false, true, false},
     {"video.light_intensity", "display.atmosphere", "Lighting & Shadows", 20, "!vanilla", "",
      "light bright", "", false, true, false},
+    {"video.base_light", "display.atmosphere", "Lighting & Shadows", 25, "!vanilla", "",
+     "brightness scenery exposure lamps", "", false, true, false},
     {"video.light_reach", "display.atmosphere", "Lighting & Shadows", 30, "!vanilla", "",
      "light distance", "", false, true, false},
     {"video.soft_shadows", "display.atmosphere", "Lighting & Shadows", 40, "!vanilla", "",
@@ -530,7 +534,7 @@ const ConditionField* FindConditionField(const std::array<ConditionField, N>& ta
 
 bool EvaluateTerm(std::string_view term, const SettingConditionContext& context) noexcept
 {
-    term = core::TrimAscii(term);
+    term = core::string::TrimAscii(term);
     if (term.empty())
     {
         return true;
@@ -538,7 +542,7 @@ bool EvaluateTerm(std::string_view term, const SettingConditionContext& context)
     const bool negate = term.front() == '!';
     if (negate)
     {
-        term = core::TrimAscii(term.substr(1U));
+        term = core::string::TrimAscii(term.substr(1U));
     }
     bool value = false;
     if (term == "always")
@@ -597,6 +601,16 @@ struct SettingDependencyRule
 bool NotStretchAspect(const Settings& s, const SettingConditionContext&) noexcept
 {
     return s.aspect_mode != static_cast<int>(platform::gfx::AspectMode::Stretch);
+}
+
+bool HasDioramaDetails(const Settings& s, const SettingConditionContext&) noexcept
+{
+    return s.diorama_details;
+}
+
+bool HasWideScene(const Settings& s, const SettingConditionContext& ctx) noexcept
+{
+    return s.widescreen_mode != static_cast<int>(WidescreenMode::Off) && NotStretchAspect(s, ctx);
 }
 
 bool HasTextureScale(const Settings& s, const SettingConditionContext&) noexcept
@@ -734,6 +748,9 @@ constexpr SettingDependencyRule kDependencies[] = {
     {"video.texture_policy", "video.texture_scale", &HasTextureScale, nullptr, {}},
     {"video.pixel_art_smoothing", "video.tex_3d_filter", &UsesPixelArtFilter, nullptr, {}},
     {"video.cas_sharpness", "video.present_shader", &UsesCasFilter, nullptr, {}},
+    {"video.base_light", "video.radiance_cascades", &HasRadiance, nullptr, {}},
+    {"display.wide_boss_framing", "video.diorama_details", &HasDioramaDetails, &HasWideScene,
+     "Choose a wide aspect ratio"},
     {"video.light_intensity", "video.radiance_cascades", &HasRadiance, nullptr, {}},
     {"video.light_reach", "video.radiance_cascades", &HasRadiance, nullptr, {}},
     {"video.radiance_all_lighting", "video.radiance_cascades", &HasRadiance, nullptr, {}},
@@ -803,7 +820,7 @@ const SettingDependencyRule* FindDependencyRule(std::string_view id) noexcept
 bool EvaluateSettingCondition(std::string_view expression,
                               const SettingConditionContext& context) noexcept
 {
-    expression = core::TrimAscii(expression);
+    expression = core::string::TrimAscii(expression);
     if (expression.empty())
     {
         return true;

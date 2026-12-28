@@ -1,8 +1,8 @@
 #include "engine/media/textures.h"
-#include "platform/api/video_types.h"
-#include "platform/video/hdr_color.h"
-#include "platform/video/render_overrides.h"
-#include "platform/video/video.h"
+#include "engine/platform/api/video_types.h"
+#include "engine/platform/video/hdr_color.h"
+#include "engine/platform/video/render_overrides.h"
+#include "engine/platform/video/video.h"
 
 #include <array>
 #include <doctest.h>

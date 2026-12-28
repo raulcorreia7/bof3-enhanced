@@ -1,19 +1,18 @@
 #include "engine/assets/asset_source.h"
 
-#include "console/cdrom/disc.h"
-#include "console/cdrom/disc_catalog.h"
-
-#include "base/fs/fs.h"
-#include "base/math/hash.h"
-#include "base/memory/string_map.h"
-#include "base/os/os.h"
-#include "base/text/strings.h"
+#include "compat/psx/cdrom/disc.h"
+#include "compat/psx/cdrom/disc_catalog.h"
 #include "engine/assets/asset_cache.h"
 #include "engine/assets/asset_source_backend.h"
+#include "engine/core/fs/fs.h"
+#include "engine/core/math/hash.h"
+#include "engine/core/memory/string_map.h"
+#include "engine/core/text/strings.h"
+#include "engine/platform/os/os.h"
 #ifdef ENHANCED_PK4
   #include "engine/assets/pack_archive.h"
 #endif
-#include "runtime/game.h"
+#include "sdk/runtime/game.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -81,7 +80,7 @@ bool ValidComponent(std::string_view component) noexcept
 
 bool IsPk4File(const std::filesystem::path& path)
 {
-    return core::LowerAscii(path.extension().string()) == ".pk4";
+    return core::string::LowerAscii(path.extension().string()) == ".pk4";
 }
 
 std::set<std::filesystem::path> CollectLocalePacks(const std::filesystem::path& dir)
@@ -90,8 +89,8 @@ std::set<std::filesystem::path> CollectLocalePacks(const std::filesystem::path& 
     std::error_code ec;
     for (std::filesystem::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec))
     {
-        const auto entry_status = core::LinkStatus(it->path(), ec);
-        const std::string name = core::LowerAscii(it->path().filename().string());
+        const auto entry_status = core::os::LinkStatus(it->path(), ec);
+        const std::string name = core::string::LowerAscii(it->path().filename().string());
         if (!ec && std::filesystem::is_regular_file(entry_status) &&
             name.starts_with("bof3-locale-") && name.ends_with(".pk4"))
         {
@@ -119,7 +118,7 @@ public:
             {
                 if (const auto file = m_source->Find(item.path))
                 {
-                    std::string lower_path = core::LowerAscii(item.path);
+                    std::string lower_path = core::string::LowerAscii(item.path);
                     const std::string dir = "media/xa/" + lower_path;
                     for (const std::string& entry : m_vfs->Enumerate(dir))
                     {
@@ -150,7 +149,7 @@ public:
             constexpr std::size_t kMaxPcmBytes = 4032U * sizeof(std::int16_t);
             const auto key =
                 std::format("media/xa/{}/{:08x}-{:016x}.s16le", stream.path, lba - stream.first,
-                            core::Fnv1a64(raw.last(psx::kXaSectorSize)));
+                            core::hash::Fnv1a64(raw.last(psx::kXaSectorSize)));
             if (!m_xa_overrides.contains(key))
             {
                 return {};
@@ -310,7 +309,7 @@ private:
         {
             return;
         }
-        const auto entries = m_vfs->Enumerate("emi/" + core::LowerAscii(canonical));
+        const auto entries = m_vfs->Enumerate("emi/" + core::string::LowerAscii(canonical));
         if (entries.empty())
         {
             return;
@@ -482,7 +481,7 @@ std::optional<std::string> AssetSource::EmiOverridePath(std::string_view archive
     {
         return std::nullopt;
     }
-    return std::format("emi/{}/{}", core::LowerAscii(*normalized), entry);
+    return std::format("emi/{}/{}", core::string::LowerAscii(*normalized), entry);
 }
 
 bool AssetSource::Mount(const std::filesystem::path& path, MountPriority priority,
@@ -573,7 +572,7 @@ std::size_t AssetSource::MountModsDirectory(const std::filesystem::path& mods_di
                                             std::string* error_out)
 {
     std::error_code ec;
-    const auto status = core::LinkStatus(mods_dir, ec);
+    const auto status = core::os::LinkStatus(mods_dir, ec);
     if (ec || !std::filesystem::is_directory(status))
     {
         return 0U;
@@ -583,7 +582,7 @@ std::size_t AssetSource::MountModsDirectory(const std::filesystem::path& mods_di
     for (std::filesystem::directory_iterator it(mods_dir, ec), end; !ec && it != end;
          it.increment(ec))
     {
-        const auto entry_status = core::LinkStatus(it->path(), ec);
+        const auto entry_status = core::os::LinkStatus(it->path(), ec);
         if (!ec && std::filesystem::is_regular_file(entry_status) && IsPk4File(it->path()))
         {
             packs.insert(it->path());
@@ -611,7 +610,7 @@ bool AssetSource::MountLanguages(const std::filesystem::path& languages_path,
                                  std::string* error_out)
 {
     std::error_code ec;
-    const auto status = core::LinkStatus(languages_path, ec);
+    const auto status = core::os::LinkStatus(languages_path, ec);
     if (ec || std::filesystem::is_symlink(status))
     {
         return false;
@@ -627,7 +626,7 @@ bool AssetSource::MountLanguages(const std::filesystem::path& languages_path,
 
     bool any = false;
     const auto bundled = languages_path / "languages.pk4";
-    if (std::filesystem::is_regular_file(core::LinkStatus(bundled, ec)) && !ec)
+    if (std::filesystem::is_regular_file(core::os::LinkStatus(bundled, ec)) && !ec)
     {
         any = Mount(bundled, MountPriority::Append, error_out) || any;
     }
@@ -917,7 +916,8 @@ std::optional<std::vector<std::uint8_t>> AssetSource::FindEmiOverride(std::strin
     {
         return std::nullopt;
     }
-    const std::string lower_key = std::format("emi/{}/{}", core::LowerAscii(*exact_archive), entry);
+    const std::string lower_key =
+        std::format("emi/{}/{}", core::string::LowerAscii(*exact_archive), entry);
     if (auto bytes = ReadAll(lower_key, max_bytes))
     {
         return bytes;
@@ -958,21 +958,22 @@ std::optional<std::string> ResolveMountUTF8(const std::filesystem::path& path,
                                             std::string* error_out)
 {
     std::error_code ec;
-    const auto status = core::LinkStatus(path, ec);
+    const auto status = core::os::LinkStatus(path, ec);
     if (ec || std::filesystem::is_symlink(status) ||
         (!std::filesystem::is_directory(status) && !std::filesystem::is_regular_file(status)))
     {
         SetError(error_out,
                  std::format(R"(cannot mount "{}": missing, symlink, or unsupported type)",
-                             core::PathUTF8(path)));
+                             core::fs::PathUTF8(path)));
         return std::nullopt;
     }
     const std::filesystem::path canonical = std::filesystem::canonical(path, ec);
     if (ec)
     {
-        SetError(error_out, std::format(R"(cannot resolve mount path "{}")", core::PathUTF8(path)));
+        SetError(error_out,
+                 std::format(R"(cannot resolve mount path "{}")", core::fs::PathUTF8(path)));
         return std::nullopt;
     }
-    return core::PathUTF8(canonical);
+    return core::fs::PathUTF8(canonical);
 }
 } // namespace runtime::detail

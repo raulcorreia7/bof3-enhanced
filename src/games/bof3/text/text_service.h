@@ -1,0 +1,22 @@
+#pragma once
+
+#include "compat/psx/cdrom/disc.h"
+#include "sdk/runtime/game.h"
+
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+
+namespace bof3
+{
+class TextPresentation;
+
+[[nodiscard]] bool HasText(const runtime::TextOutput& output);
+void ConnectText(psx::IDiscSource* disc, psx::DiscCatalog catalog, runtime::TextOutput* output);
+void TextTransfer(std::uint32_t base, std::uint32_t size, std::size_t file, std::size_t entry);
+[[nodiscard]] bool TryDispatchTextValue(TextPresentation* presentation, int id,
+                                        std::int64_t fallback, std::va_list args,
+                                        std::int64_t& out);
+[[nodiscard]] bool TryDispatchTextEvent(TextPresentation* presentation, int id, std::va_list args,
+                                        int& out);
+}

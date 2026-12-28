@@ -1,6 +1,6 @@
 #include "engine/feedback/feedback.h"
 
-#include "api/runtime/feedback.h"
+#include "sdk/runtime/feedback.h"
 
 #include <algorithm>
 #include <array>
@@ -104,7 +104,6 @@ constexpr std::uint32_t MixHash(std::uint32_t x) noexcept
 
 constexpr float HashToSignedUnit(std::uint32_t h) noexcept
 {
-    // Map [0, 0xFFFF] -> [-1.0, 1.0], keeping small amplitudes visibly non-zero at t=0.
     const float unit = (static_cast<float>(h & kHashMask16) / kHashHalfRange) - 1.0F;
     if (unit >= 0.0F && unit < kMinSignedUnit)
     {
@@ -117,9 +116,6 @@ constexpr float HashToSignedUnit(std::uint32_t h) noexcept
     return unit;
 }
 
-// Menu / UI / Common SE: short, low-amplitude ticks (no trigger/screen-shake
-// noise); each label is one of three perceptible strength tiers: tick, confirm,
-// milestone.
 constexpr std::array kUICursorMove{FeedbackStep{0.00F, 0.10F, 0.0F, 0.0F, 0.0F, 18U}};
 constexpr std::array kUICursorTab{FeedbackStep{0.00F, 0.14F, 0.0F, 0.0F, 0.0F, 24U}};
 constexpr std::array kUIPanelOpen{FeedbackStep{0.04F, 0.18F, 0.0F, 0.0F, 0.0F, 32U}};
@@ -157,7 +153,6 @@ constexpr std::array kUIMasterQuit{
 };
 constexpr std::array kUISort{FeedbackStep{0.05F, 0.20F, 0.0F, 0.0F, 0.0F, 28U}};
 
-// Rich feedback cues: concise, distinct tactile signatures bounded within design limits.
 constexpr std::array kParryBlock{
     FeedbackStep{0.24F, 0.72F, 0.20F, 0.40F, 0.45F, 24U},
     FeedbackStep{0.00F, 0.00F, 0.00F, 0.00F, 0.00F, 18U},
@@ -195,9 +190,6 @@ constexpr std::array kFishingNibble{
     FeedbackStep{0.04F, 0.26F, 0.00F, 0.16F, 0.12F, 24U},
 };
 
-// Battle: impacts use attack + sustain + release steps (Juicy Haptic Design's
-// slow-in/out and follow-through), while triggers stay accents rather than a
-// second full-strength channel.
 constexpr std::array kOutgoingHit{
     FeedbackStep{0.42F, 0.34F, 0.00F, 0.28F, 0.55F, 35U},
     FeedbackStep{0.12F, 0.06F, 0.00F, 0.00F, 0.15F, 20U},
@@ -276,7 +268,6 @@ constexpr std::array kLevelUp{
     FeedbackStep{0.32F, 0.60F, 0.15F, 0.15F, 0.45F, 110U},
 };
 
-// Field & World
 constexpr std::array kChestOpen{FeedbackStep{0.18F, 0.42F, 0.0F, 0.0F, 0.0F, 105U}};
 constexpr std::array kInteract{FeedbackStep{0.07F, 0.18F, 0.0F, 0.0F, 0.0F, 28U}};
 constexpr std::array kEncounter{FeedbackStep{0.52F, 0.42F, 0.28F, 0.28F, 1.55F, 125U}};
@@ -292,7 +283,6 @@ constexpr std::array kKeyItem{
 };
 constexpr std::array kAreaTransition{FeedbackStep{0.14F, 0.10F, 0.0F, 0.0F, 0.0F, 50U}};
 
-// Minigames
 constexpr std::array kFishingCast{FeedbackStep{0.10F, 0.28F, 0.00F, 0.20F, 0.0F, 70U}};
 constexpr std::array kFishingSplash{FeedbackStep{0.24F, 0.20F, 0.00F, 0.00F, 0.35F, 60U}};
 constexpr std::array kFishingBite{FeedbackStep{0.14F, 0.58F, 0.22F, 0.42F, 0.75F, 85U}};
@@ -326,7 +316,6 @@ constexpr std::array kCasinoPayout{
 };
 constexpr std::array kFairyNews{FeedbackStep{0.12F, 0.38F, 0.0F, 0.0F, 0.0F, 65U}};
 
-// Test Vibration preview (high tick -> low thump -> combined peak)
 constexpr std::array kPreviewSequence{
     FeedbackStep{0.00F, 0.45F, 0.00F, 0.25F, 0.0F, 70U},
     FeedbackStep{0.00F, 0.00F, 0.00F, 0.00F, 0.0F, 55U},
@@ -822,7 +811,6 @@ void FeedbackMixer::ApplyCompositeShake(std::uint64_t now_ms) noexcept
                                      (static_cast<float>(m_settings.screen_shake) / 100.0F) *
                                      chosen->intensity * decay,
                                  -kMaxShakeAmp, kMaxShakeAmp);
-    // Update phase roughly every 16 ms frame for crisp deterministic micro-shake.
     const auto bucket = static_cast<std::uint32_t>(elapsed_ms / 16U);
     const std::uint32_t hx =
         MixHash(chosen->shake_seed ^ (static_cast<std::uint32_t>(chosen->step_index) * 97U) ^

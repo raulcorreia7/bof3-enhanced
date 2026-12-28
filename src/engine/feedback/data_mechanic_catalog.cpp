@@ -1,8 +1,8 @@
-#include "base/fs/fs.h"
+#include "engine/core/fs/fs.h"
 #include "engine/feedback/mechanic_catalog.h"
-#include "platform/video/render_overrides.h"
-#include "platform/video/visual_fx_system.h"
-#include "platform/video/weather_particles.h"
+#include "engine/platform/video/render_overrides.h"
+#include "engine/platform/video/visual_fx_system.h"
+#include "engine/platform/video/weather_particles.h"
 #include <toml++/toml.hpp>
 
 #include <array>
@@ -24,11 +24,9 @@ using MF = MechanicFamily;
 using LC = LuminanceClass;
 using AR = SpellAnchorRole;
 
-// Tier at which physical techniques start to glint, and at which spells add an impact wave.
 constexpr std::uint8_t kGlintTier = 2U;
 constexpr std::uint8_t kWaveTier = 3U;
 
-// Constant part of a profile. Per-tier terms scale speed and lifetime with the ability tier.
 struct Style
 {
     MF family;
@@ -73,7 +71,6 @@ constexpr AbilityVisualProfile Compose(std::uint16_t id, const Style& s) noexcep
             s.anchor_role};
 }
 
-// Pigments shared by the style tables below.
 constexpr std::uint32_t kFireStart = 0xFFE07AU;
 constexpr std::uint32_t kFireEnd = 0xE84418U;
 constexpr std::uint32_t kFrostStart = 0xD8F6FFU;
@@ -103,8 +100,6 @@ constexpr std::uint32_t kDrainManaEnd = 0x5C4CE0U;
 constexpr std::uint32_t kDrainLifeStart = 0xFF7272U;
 constexpr std::uint32_t kDrainLifeEnd = 0x9E2438U;
 
-// Style fields: family, luminance, tier, primary, secondary, start, end, gravity, drag,
-// speed, speed per tier, life, life per tier, alpha, impulse preset, directional, impact wave.
 constexpr Style kPlaceholderStyle{MF::Placeholder,
                                   LC::NonLuminous,
                                   0U,
@@ -425,7 +420,6 @@ constexpr Style kTrickStyle{MF::TacticalTrick,
                             false,
                             AR::TargetBurst};
 
-// Defaults for the parameterized helpers below.
 constexpr float kDefaultPhysicalSpeed = 0.40F;
 constexpr float kDefaultPhysicalGravity = 0.90F;
 constexpr float kDefaultSummonGravity = -0.22F;
@@ -455,7 +449,6 @@ constexpr AbilityVisualProfile MakePhys(std::uint16_t id, MF fam, std::uint8_t t
     return Compose(id, st);
 }
 
-// Fully explicit profile for abilities that need none of the shared styles.
 constexpr AbilityVisualProfile MakeElem(std::uint16_t id, MF fam, LC lum, std::uint8_t tier, PK p,
                                         PK s, std::uint32_t c0, std::uint32_t c1, float grav,
                                         float drag, float speed, float life, LP preset, bool dir,
@@ -477,7 +470,6 @@ constexpr AbilityVisualProfile WithSecondary(AbilityVisualProfile profile, PK se
     return profile;
 }
 
-// Elemental spells share one shape: a strike variant is directional and re-families the profile.
 constexpr AbilityVisualProfile Elemental(std::uint16_t id, std::uint8_t tier, Style st, bool strike,
                                          bool wave) noexcept
 {
@@ -683,7 +675,6 @@ constexpr AbilityVisualProfile Trick(std::uint16_t id) noexcept
 
 using AbilityTable = std::array<AbilityVisualProfile, kMechanicAbilityCount>;
 
-// Physical techniques and weapon skills.
 constexpr auto kPhysicalSkillEntries = std::to_array<AbilityVisualProfile>({
     MakePhys(1, MF::HeavySlam, 2U, 0xE8C894U, 0x987444U, 0.36F, 0.75F, PK::DesertSand,
              PK::ShimmerGlint),
@@ -732,7 +723,6 @@ constexpr auto kPhysicalSkillEntries = std::to_array<AbilityVisualProfile>({
     MakePhys(45, MF::PhysicalStrike, 1U, 0xE8E2D0U, 0xA49880U, 0.46F, 0.65F),
 });
 
-// Field skills and early monster techniques.
 constexpr auto kFieldSkillEntries = std::to_array<AbilityVisualProfile>({
     DragonBreath(46, LC::ElementalGlow, 1U, PK::FlameCinder, PK::Ember, 0xFFD474U, 0xE44218U,
                  -0.26F, LP::Fire),
@@ -769,7 +759,6 @@ constexpr auto kFieldSkillEntries = std::to_array<AbilityVisualProfile>({
     Trick(69),
 });
 
-// Core spells 70..119 (mirrored by the SKILL entries 174..215).
 constexpr auto kCoreSpellEntries = std::to_array<AbilityVisualProfile>({
     Heal(70, 1U),
     Heal(71, 2U),
@@ -829,7 +818,6 @@ constexpr auto kCoreSpellEntries = std::to_array<AbilityVisualProfile>({
     MakePhys(119, MF::PhysicalStrike, 1U, 0xFFE8B4U, 0xD08238U),
 });
 
-// Dragon breaths, claws, special boss attacks and ultimates.
 constexpr auto kDragonBossEntries = std::to_array<AbilityVisualProfile>({
     DragonBreath(120, LC::ElementalGlow, 1U, PK::FlameCinder, PK::Ember, 0xFFD87CU, 0xE85020U,
                  -0.24F, LP::Fire),
@@ -868,7 +856,6 @@ constexpr auto kDragonBossEntries = std::to_array<AbilityVisualProfile>({
     Fire(144, 2U),
 });
 
-// Special and late skills.
 constexpr auto kLateSkillEntries = std::to_array<AbilityVisualProfile>({
     MakeElem(149, MF::VulnCurse, LC::NonLuminous, 1U, PK::RainSplash, PK::FrostShard, 0x8EC8F0U,
              0x3E6898U, 0.62F, 3.4F, 0.24F, 0.28F, LP::Custom, false, false, 0.68F,
@@ -907,7 +894,6 @@ constexpr auto kLateSkillEntries = std::to_array<AbilityVisualProfile>({
     Debuff(173, 0xB0886CU, 0x5C4234U),
 });
 
-// Steal, Restore Form, ultimate breaths, Tempest and Hurricane, Temptation.
 constexpr auto kUltimateEntries = std::to_array<AbilityVisualProfile>({
     Trick(216),
     MakeElem(217, MF::DragonTransform, LC::SubtleGlint, 1U, PK::AuraMote, PK::ShimmerGlint,
@@ -931,7 +917,6 @@ constexpr auto kUltimateEntries = std::to_array<AbilityVisualProfile>({
              AR::FallingBarrage),
 });
 
-// SKILL entries repeat base spells under a second ability id: `offset` is the id distance.
 struct MirrorRange
 {
     std::uint16_t first;
@@ -945,7 +930,6 @@ struct MirrorPair
     std::uint16_t source;
 };
 
-// SKILL 174..183 mirror spells 70..79 and SKILL 184..212 mirror spells 82..110.
 constexpr std::array<MirrorRange, 2> kSkillMirrorRanges = {
     {{174U, 183U, 104U}, {184U, 212U, 102U}}};
 constexpr std::array<MirrorPair, 2> kSkillMirrorPairs = {{{215U, 115U}, {227U, 226U}}};
@@ -1025,32 +1009,19 @@ constexpr DragonFormVisualProfile MakeDragonForm(std::uint8_t id, LC lum, PK p, 
 constexpr std::array<DragonFormVisualProfile, kMechanicDragonFormCount> kDragonFormProfiles = {{
     MakeDragonForm(0U, LC::SubtleGlint, PK::AuraMote, PK::ShimmerGlint, -0.14F, 0.28F, 98U),
     MakeDragonForm(1U, LC::SubtleGlint, PK::AuraMote, PK::ShimmerGlint, -0.18F, 0.24F, 94U),
-    // 2: Warrior
     MakeDragonForm(2U, LC::SubtleGlint, PK::ShimmerGlint, PK::StarGlimmer, -0.14F, 0.24F, 92U),
     MakeDragonForm(3U, LC::SubtleGlint, PK::DesertSand, PK::AuraMote, -0.10F, 0.20F, 102U),
-    // 4: True Kaiser (radiant ivory-gold + light beam)
     MakeDragonForm(4U, LC::ElementalGlow, PK::HolyMote, PK::LightBeam, -0.22F, 0.42F, 82U),
-    // 5: Trygon (alternates Flame/StarGlimmer)
     MakeDragonForm(5U, LC::ElementalGlow, PK::FlameCinder, PK::StarGlimmer, -0.18F, 0.38F, 86U),
-    // 6: Wildfire
     MakeDragonForm(6U, LC::ElementalGlow, PK::FlameCinder, PK::Ember, -0.26F, 0.40F, 84U),
-    // 7: Failure Kaiser
     MakeDragonForm(7U, LC::SubtleGlint, PK::AuraMote, PK::DesertSand, -0.16F, 0.22F, 94U),
-    // 8: Berserk Kaiser
     MakeDragonForm(8U, LC::ElementalGlow, PK::FlameCinder, PK::LightBeam, -0.24F, 0.32F, 78U),
-    // 9: Whelp
     MakeDragonForm(9U, LC::SubtleGlint, PK::AuraMote, PK::ShimmerGlint, -0.16F, 0.22F, 104U),
-    // 10: Hybrid
     MakeDragonForm(10U, LC::SubtleGlint, PK::ChrysmSparkle, PK::AuraMote, -0.16F, 0.34F, 90U),
-    // 11: Tiamat (shadow-violet)
     MakeDragonForm(11U, LC::NonLuminous, PK::AuraMote, PK::StarGlimmer, -0.12F, 0.0F, 92U),
-    // 12: Myrmidon (steel-azure)
     MakeDragonForm(12U, LC::SubtleGlint, PK::ShimmerGlint, PK::StarGlimmer, -0.14F, 0.32F, 90U),
-    // 13: Mammoth (earth-gold)
     MakeDragonForm(13U, LC::SubtleGlint, PK::DesertSand, PK::HolyMote, -0.10F, 0.28F, 102U),
-    // 14: Pygmy (playful emerald-sparkle)
     MakeDragonForm(14U, LC::SubtleGlint, PK::ChrysmSparkle, PK::LeafPetal, -0.18F, 0.26F, 98U),
-    // 15..24: Party fusion variants
     MakeDragonForm(15U, LC::SubtleGlint, PK::AuraMote, PK::ChrysmSparkle, -0.16F, 0.30F, 92U),
     MakeDragonForm(16U, LC::SubtleGlint, PK::AuraMote, PK::ChrysmSparkle, -0.16F, 0.30F, 92U),
     MakeDragonForm(17U, LC::SubtleGlint, PK::StarGlimmer, PK::AuraMote, -0.16F, 0.22F, 92U),
@@ -1061,7 +1032,6 @@ constexpr std::array<DragonFormVisualProfile, kMechanicDragonFormCount> kDragonF
     MakeDragonForm(22U, LC::SubtleGlint, PK::LeafPetal, PK::HolyMote, -0.16F, 0.28F, 94U),
     MakeDragonForm(23U, LC::SubtleGlint, PK::FrostShard, PK::AuraMote, -0.12F, 0.30F, 92U),
     MakeDragonForm(24U, LC::SubtleGlint, PK::AuraMote, PK::ShimmerGlint, -0.14F, 0.28F, 96U),
-    // 25: Rei Weretiger
     MakeDragonForm(25U, LC::ElementalGlow, PK::StarGlimmer, PK::ShimmerGlint, -0.22F, 0.28F, 82U),
 }};
 
@@ -1494,7 +1464,7 @@ bool LoadMechanicCatalogOverrides(const std::filesystem::path& data_dir)
     {
         return false;
     }
-    const auto bytes = core::ReadFileBytes(file_path);
+    const auto bytes = core::fs::ReadFileBytes(file_path);
     if (!bytes)
     {
         return false;

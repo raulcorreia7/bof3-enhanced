@@ -31,7 +31,7 @@ bof3_add_library(
         settings/video_settings.h
     PUBLIC_LIBS core build_info scaling platform_api
     PRIVATE_LIBS tomlpp
-    PUBLIC_INCLUDES "${PROJECT_SOURCE_DIR}/src/api"
+    PUBLIC_INCLUDES "${PROJECT_SOURCE_DIR}/src/sdk"
 )
 set_target_properties(settings PROPERTIES VERIFY_INTERFACE_HEADER_SETS ON)
 if(ENHANCED_HAS_SDL)
@@ -50,8 +50,8 @@ endif()
 bof3_enable_stl_pch(
     settings
     <chrono>
-    "api/runtime/gameplay.h"
-    "base/log/log.h"
+    "sdk/runtime/gameplay.h"
+    "engine/core/log/log.h"
     "engine/settings/options.h"
 )
 
@@ -189,8 +189,8 @@ endif()
 bof3_enable_stl_pch(
     engine_core
     <chrono>
-    "api/runtime/gameplay.h"
-    "base/log/log.h"
+    "sdk/runtime/gameplay.h"
+    "engine/core/log/log.h"
     "engine/settings/options.h"
 )
 
@@ -224,3 +224,5 @@ if(BOF3_PK4 AND BOF3_ENHANCED)
             COMPONENT enhanced)
     endif()
 endif()
+
+include(features.cmake)

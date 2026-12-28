@@ -1,16 +1,15 @@
-#include "console/snapshot.h"
-
 #include "../test_util.h"
-#include "base/fs/fs.h"
-#include "base/log/log.h"
+#include "compat/psx/snapshot.h"
+#include "engine/core/fs/fs.h"
+#include "engine/core/log/log.h"
 #include "engine/input/keybindings.h"
+#include "engine/modding/script/manifest.h"
 #include "engine/saves/saves.h"
 #include "engine/settings/options.h"
-#include "features/mods/script/manifest.h"
 #ifdef ENGINE_MOD_MANAGER
   #include "engine/hud_layout.h"
-  #include "features/mods/mod_manager.h"
-  #include "features/mods/script_session.h"
+  #include "engine/modding/mod_manager.h"
+  #include "engine/modding/script_session.h"
 #endif
 
 #include <array>
@@ -43,13 +42,13 @@ TEST_CASE("mod_manifest: manifest comparison")
     const auto sidecar = dir / "slot_1.b3s.mods";
     const std::vector<std::uint8_t> snapshot(kSnapshotBytes.begin(), kSnapshotBytes.end());
     std::string error;
-    CHECK(core::WriteFileAtomic(save, kSnapshotBytes));
+    CHECK(core::fs::WriteFileAtomic(save, kSnapshotBytes));
     CHECK(CheckSaveSlotModManifest(save, snapshot, {}) == ManifestStatus::Match);
     CHECK(CheckSaveSlotModManifest(save, snapshot, kManifest) == ManifestStatus::Mismatch);
 
     CHECK(WriteSaveSlotWithModManifest(save, snapshot, kManifest, error) ==
           SaveSlotWriteStatus::Saved);
-    const auto saved = core::ReadFileBytes(sidecar);
+    const auto saved = core::fs::ReadFileBytes(sidecar);
     const auto contents = saved ? std::string(saved->begin(), saved->end()) : std::string{};
     CHECK(contents.starts_with("# bof3-save-mods-v2 "));
     CHECK(contents.ends_with(kManifest));
@@ -62,7 +61,7 @@ TEST_CASE("mod_manifest: manifest comparison")
     CHECK(WriteSaveSlotWithModManifest(save, snapshot, kDifferentSeed, error) ==
           SaveSlotWriteStatus::Saved);
     CHECK(CheckSaveSlotModManifest(save, snapshot, kDifferentSeed) == ManifestStatus::Match);
-    const auto saved_snapshot = core::ReadFileBytes(save);
+    const auto saved_snapshot = core::fs::ReadFileBytes(save);
     CHECK(saved_snapshot.has_value());
     if (saved_snapshot)
     {
@@ -104,7 +103,7 @@ TEST_CASE("mod_manifest: unreadable manifest")
     CHECK(WriteSaveSlotWithModManifest(save, snapshot, kManifest, error) ==
           SaveSlotWriteStatus::ManifestFailed);
     CHECK_FALSE(error.empty());
-    const auto saved_snapshot = core::ReadFileBytes(save);
+    const auto saved_snapshot = core::fs::ReadFileBytes(save);
     CHECK(saved_snapshot.has_value());
     if (saved_snapshot)
     {
@@ -125,8 +124,8 @@ TEST_CASE("mod_manifest: interrupted manifest update")
           SaveSlotWriteStatus::Saved);
     CHECK(CheckSaveSlotModManifest(save, snapshot, kManifest) == ManifestStatus::Match);
 
-    CHECK(core::WriteFileAtomic(save, kNewSnapshotBytes));
-    const auto overwritten = core::ReadFileBytes(save);
+    CHECK(core::fs::WriteFileAtomic(save, kNewSnapshotBytes));
+    const auto overwritten = core::fs::ReadFileBytes(save);
     CHECK(overwritten.has_value());
     if (overwritten)
     {
@@ -148,8 +147,8 @@ TEST_CASE("mod_manifest: legacy manifest")
     const auto save = dir / "slot_5.b3s";
     const auto sidecar = dir / "slot_5.b3s.mods";
     const auto* legacy = reinterpret_cast<const std::uint8_t*>(kManifest.data());
-    CHECK(core::WriteFileAtomic(save, kSnapshotBytes));
-    CHECK(core::WriteFileAtomic(sidecar, {legacy, kManifest.size()}));
+    CHECK(core::fs::WriteFileAtomic(save, kSnapshotBytes));
+    CHECK(core::fs::WriteFileAtomic(sidecar, {legacy, kManifest.size()}));
     CHECK(CheckSaveSlotModManifest(save, kSnapshotBytes, kManifest) == ManifestStatus::Unverified);
     CHECK(CheckSaveSlotModManifest(save, kSnapshotBytes, kDifferentSeed) ==
           ManifestStatus::Mismatch);
@@ -165,14 +164,14 @@ TEST_CASE("mod_manifest: snapshot write failure")
     std::string error;
     CHECK(WriteSaveSlotWithModManifest(save, snapshot, kManifest, error) ==
           SaveSlotWriteStatus::Saved);
-    const auto original_manifest = core::ReadFileBytes(sidecar);
+    const auto original_manifest = core::fs::ReadFileBytes(sidecar);
     CHECK(original_manifest.has_value());
     CHECK(fs::remove(save));
     CHECK(fs::create_directory(save));
     CHECK(WriteSaveSlotWithModManifest(save, snapshot, kDifferentSeed, error) ==
           SaveSlotWriteStatus::SnapshotFailed);
     CHECK_FALSE(error.empty());
-    CHECK(core::ReadFileBytes(sidecar) == original_manifest);
+    CHECK(core::fs::ReadFileBytes(sidecar) == original_manifest);
     fs::remove_all(dir);
 }
 
@@ -452,7 +451,7 @@ default_enabled = true
     const auto write_str = [](const fs::path& p, std::string_view s)
     {
         const auto* bytes = reinterpret_cast<const std::uint8_t*>(s.data());
-        CHECK(core::WriteFileAtomic(p, {bytes, s.size()}));
+        CHECK(core::fs::WriteFileAtomic(p, {bytes, s.size()}));
     };
     write_str(pack_dir / "mod.toml", kPackManifest);
     write_str(pack_dir / "hud_layout.toml", kLayout);
@@ -655,11 +654,11 @@ TEST_CASE("mod_manifest: ModManager Activate reverse chain and single dep warnin
         const std::string manifest =
             std::format("schema = 1\napi = 1\nid = \"{}\"\nname = \"{}\"\n{}\n", id, id, deps_toml);
         const auto* mbytes = reinterpret_cast<const std::uint8_t*>(manifest.data());
-        CHECK(core::WriteFileAtomic(pack_dir / "mod.toml", {mbytes, manifest.size()}));
+        CHECK(core::fs::WriteFileAtomic(pack_dir / "mod.toml", {mbytes, manifest.size()}));
         constexpr std::string_view kScript = "return\n";
         const auto* sbytes = reinterpret_cast<const std::uint8_t*>(kScript.data());
-        CHECK(
-            core::WriteFileAtomic(pack_dir / "scripts" / "control.luau", {sbytes, kScript.size()}));
+        CHECK(core::fs::WriteFileAtomic(pack_dir / "scripts" / "control.luau",
+                                        {sbytes, kScript.size()}));
     };
     const auto current_seq = []() -> std::uint64_t
     {

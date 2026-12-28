@@ -1,14 +1,13 @@
-#include "game/extended_state.h"
-#include "game/hooks.h"
-#include "game/mods/mod_host_adapter.h"
-#include "game/mods/mod_records.h"
-
-#include "features/mods/script/runtime.h"
-#include "features/mods/script/vm.h"
+#include "engine/modding/script/runtime.h"
+#include "engine/modding/script/vm.h"
+#include "games/bof3/extended_state.h"
+#include "games/bof3/hooks.h"
+#include "games/bof3/mods/mod_host_adapter.h"
+#include "games/bof3/mods/mod_records.h"
 #include "hooks/mods.h"
 #include "platform/bounds.h"
+#include "platform/port.h"
 #include "platform/safe_math.h"
-#include "platform/seams.h"
 
 #include <algorithm>
 #include <array>
@@ -683,7 +682,7 @@ void TestExtendedStateAndEnemyScaling()
 void TestDecompSafetySeams()
 {
     constexpr std::int32_t kInt32Min = std::numeric_limits<std::int32_t>::min();
-    // Organic platform/safe_math.h + platform/bounds.h helpers and Seam_* aliases.
+    // Organic platform/safe_math.h + platform/bounds.h helpers and Port_* aliases.
     CHECK(DivSafe(kInt32Min, -1) == kInt32Min);
     CHECK(DivSafe(1234, 0) == 0);
     CHECK(DivSafe(-42, 6) == -7);
@@ -693,19 +692,19 @@ void TestDecompSafetySeams()
     CHECK(Shl32(1, 0xFFU) == kInt32Min);
     CHECK(Shl32(1, 32U) == 1);
 
-    CHECK(Seam_SafeDiv(kInt32Min, -1) == kInt32Min);
-    CHECK(Seam_SafeDiv(1234, 0) == 0);
-    CHECK(Seam_SafeDiv(-1234, 0) == 0);
-    CHECK(Seam_SafeDiv(-42, 6) == -7);
+    CHECK(Port_SafeDiv(kInt32Min, -1) == kInt32Min);
+    CHECK(Port_SafeDiv(1234, 0) == 0);
+    CHECK(Port_SafeDiv(-1234, 0) == 0);
+    CHECK(Port_SafeDiv(-42, 6) == -7);
 
-    CHECK(Seam_SafeRem(1234, 0) == 0);
-    CHECK(Seam_SafeRem(kInt32Min, -1) == 0);
-    CHECK(Seam_SafeRem(17, -5) == 2);
-    CHECK(Seam_SafeRem(-17, -5) == -2);
+    CHECK(Port_SafeRem(1234, 0) == 0);
+    CHECK(Port_SafeRem(kInt32Min, -1) == 0);
+    CHECK(Port_SafeRem(17, -5) == 2);
+    CHECK(Port_SafeRem(-17, -5) == -2);
 
-    CHECK(Seam_ShlI32(1, 0xFFU) == kInt32Min);
-    CHECK(Seam_ShlI32(1, 32U) == 1);
-    CHECK(Seam_ShlI32(-1, 4U) == -16);
+    CHECK(Port_ShlI32(1, 0xFFU) == kInt32Min);
+    CHECK(Port_ShlI32(1, 32U) == 1);
+    CHECK(Port_ShlI32(-1, 4U) == -16);
 
     int visited = 0;
     for (std::uint32_t i = 0; i < 8U; ++i)
@@ -718,7 +717,7 @@ void TestDecompSafetySeams()
     int visited_zero = 0;
     for (std::uint32_t i = 0; i < 4U; ++i)
     {
-        Seam_BreakIfOutOfBounds(i, 0U);
+        Port_BreakIfOutOfBounds(i, 0U);
         ++visited_zero;
     }
     CHECK(visited_zero == 0);
@@ -740,8 +739,13 @@ void TestDecompSafetySeams()
     CHECK(Hook_ShouldRecoverWyndiaCase22(1, 0U, 1U, 2U) == 0);
     CHECK(Hook_ShouldRecoverWyndiaCase22(1, 0U, 0U, 2U) == 1);
     CHECK(Hook_ShouldRecoverWyndiaCase22(0, 1U, 0U, 1U) == 0);
-    CHECK(Hook_ShouldRestartWyndiaCase22Scene(0, 1U, 0U, 1U) == 1);
+    // Case 22 may restart only while both the camera and Nina are idle.
+    CHECK(Hook_ShouldRestartWyndiaCase22Scene(0, 0U, 0U, 1U) == 1);
+    CHECK(Hook_ShouldRestartWyndiaCase22Scene(0, 1U, 0U, 1U) == 0);
+    CHECK(Hook_ShouldRestartWyndiaCase22Scene(0, 0U, 0U, 2U) == 0);
     CHECK(Hook_ShouldRestartWyndiaCase22Scene(0, 1U, 0U, 2U) == 0);
+    CHECK(Hook_ShouldRestartWyndiaCase22Scene(1, 0U, 0U, 1U) == 0);
+    CHECK(Hook_ShouldRestartWyndiaCase22Scene(0, 0U, 1U, 1U) == 0);
     CHECK(Hook_IsSoloLeaderArea(0x01U, 10U, 1, 90U, 91U) == 1);
     CHECK(Hook_IsSoloLeaderArea(0x00U, 90U, 1, 90U, 91U) == 1);
     CHECK(Hook_IsSoloLeaderArea(0x00U, 91U, 1, 90U, 91U) == 1);

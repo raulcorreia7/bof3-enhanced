@@ -287,7 +287,7 @@ class AndroidBuildTest(unittest.TestCase):
         self.assertIn('name="renderer_opengles"', strings_xml)
         self.assertIn('name="renderer_note_opengles"', strings_xml)
         self.assertIn('name="hint_opengles"', strings_xml)
-        disc_cpp = (ANDROID_DIR.parent / "src/platform/android/disc_import.cpp").read_text(
+        disc_cpp = (ANDROID_DIR.parent / "src/engine/platform/android/disc_import.cpp").read_text(
             encoding="utf-8"
         )
         for mode in ('"vulkan"', '"opengles"', '"auto"', '"software"'):
@@ -318,21 +318,25 @@ class AndroidBuildTest(unittest.TestCase):
         android_block = deps_cmake[block_start:block_end]
         self.assertIn('set(SDL_OPENGLES ON CACHE BOOL "" FORCE)', android_block)
 
-        device_cpp = (repo_root / "src/platform/video/sdl/device.cpp").read_text(encoding="utf-8")
+        device_cpp = (repo_root / "src/engine/platform/video/sdl/device.cpp").read_text(
+            encoding="utf-8"
+        )
         self.assertIn("Failed to create GPU buffers and textures", device_cpp)
         self.assertIn("Failed to create weather index buffer", device_cpp)
         self.assertIn("Failed to create GPU graphics pipelines", device_cpp)
 
-        host_cpp = (repo_root / "src/platform/window/host.cpp").read_text(encoding="utf-8")
+        host_cpp = (repo_root / "src/engine/platform/window/host.cpp").read_text(encoding="utf-8")
         self.assertIn("prior_vulkan_error", host_cpp)
         self.assertIn("InitHardwareGlesFallback(mode)", host_cpp)
         self.assertIn("Software renderer unavailable", host_cpp)
 
-        loader_cpp = (repo_root / "src/runtime/game_module_loader.cpp").read_text(encoding="utf-8")
-        self.assertIn("ResolveBundledSharedLibraryPath", loader_cpp)
-        shared_lib_android_cpp = (repo_root / "src/platform/android/shared_library.cpp").read_text(
+        loader_cpp = (repo_root / "src/engine/runtime/game_module_loader.cpp").read_text(
             encoding="utf-8"
         )
+        self.assertIn("ResolveBundledSharedLibraryPath", loader_cpp)
+        shared_lib_android_cpp = (
+            repo_root / "src/engine/platform/android/shared_library.cpp"
+        ).read_text(encoding="utf-8")
         self.assertIn("ModuleDirectoryForAddress", shared_lib_android_cpp)
 
         options_cpp = (repo_root / "src/engine/settings/options.cpp").read_text(encoding="utf-8")

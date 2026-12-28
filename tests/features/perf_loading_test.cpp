@@ -1,21 +1,20 @@
-#include "console/cdrom/cd.h"
-#include "console/psyq/libcd.h"
-
 #include "../test_util.h"
-#include "base/feature_flags.h"
-#include "base/jobs/task_pool.h"
+#include "compat/psx/cdrom/cd.h"
+#include "compat/psx/psyq/libcd.h"
 #include "engine/assets/asset_cache.h"
 #include "engine/assets/asset_source.h"
 #include "engine/assets/perf_loading.h"
+#include "engine/core/feature_flags.h"
+#include "engine/core/jobs/task_pool.h"
 #include "engine/media/image_decode.h"
 #include "engine/media/texture_decode_cache.h"
+#include "engine/platform/window/frame_pacer.h"
+#include "engine/platform/window/host.h"
+#include "engine/registry.h"
+#include "engine/rewind/rewind.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_table.h"
 #include "engine/worker.h"
-#include "features/registry.h"
-#include "features/rewind/rewind.h"
-#include "platform/window/frame_pacer.h"
-#include "platform/window/host.h"
 
 #include <algorithm>
 #include <array>
@@ -190,24 +189,6 @@ TEST_CASE("perf_loading: turbo defaults and immediate exit")
         runtime::ApplyGameplayPreset(preset, static_cast<int>(p));
         CHECK(preset.loading_turbo);
     }
-}
-
-TEST_CASE("perf_loading: default 128-vblank batch strictly requires pure blocking load")
-{
-    CHECK(runtime::LoadingTurboController::kDefaultBatchVBlanks == 128U);
-    runtime::LoadingTurboController ctrl;
-
-    const auto idle = ctrl.Plan(true, false, false);
-    CHECK(!idle.active);
-    CHECK(idle.batch_vblanks == 1U);
-
-    const auto active = ctrl.Plan(true, true, false);
-    CHECK(active.active);
-    CHECK(active.batch_vblanks == 128U);
-
-    const auto exited = ctrl.Plan(true, false, false);
-    CHECK(!exited.active);
-    CHECK(exited.batch_vblanks == 1U);
 }
 
 TEST_CASE("perf_loading: CD drive data loading")

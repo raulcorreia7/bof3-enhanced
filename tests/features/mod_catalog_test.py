@@ -41,8 +41,21 @@ def texture_packs(root: Path) -> None:
         f"media/items/{category}/{item}.png": png(255, width=32, height=32, color=6)
         for category, item in enumerate([91, 82, 67, 51, 15])
     }
+    color = png(128, color=2)
+    raw = RENDER.replace("/8x12-", "/tex-8x12-")
+    normal = raw.replace("/render/", "/normals/")
+    lighting = "media/materials/render.toml"
     for folder, files in [
         ("icons", icons),
+        ("normal", {normal.upper(): color}),
+        ("orm", {raw.replace("/render/", "/orm/"): png(128, 32, 6, height=48)}),
+        ("emit", {RENDER.replace("/render/", "/emissive/"): png(127)}),
+        ("alias", {raw.replace(".png", "_e.png"): png(42, 32, height=48)}),
+        ("lighting", {lighting: "schema = 1"}),
+        ("palette", {raw: b"png-data", MASK.replace("/8x12-", "/tex-8x12-"): png(42)}),
+        ("mix", {RENDER: b"png-data", normal: color, lighting: "schema = 1"}),
+        ("mix-map", {RENDER: b"png-data", normal: png(72, color=2), lighting: "schema = 1"}),
+        ("mix-rule", {RENDER: b"png-data", normal: color, lighting: "[atmosphere]"}),
         ("recolored", {**icons, "media/items/0/91.png": png(128, width=32, height=32, color=6)}),
         ("covered", {RENDER: b"png-data", MASK: png(255), COVERAGE: png(128, width=32, height=48)}),
         (
@@ -181,6 +194,32 @@ def invalid_coverage(reject: Callable[..., None]) -> None:
 def invalid_texture_packs(reject: Callable[..., None]) -> None:
     invalid_icons(reject)
     invalid_coverage(reject)
+    bad_version = "schema = 2"
+    normal = RENDER.replace("/render/", "/normals/")
+    lighting = "media/materials/render.toml"
+    for i, (name, payload) in enumerate(
+        [
+            (normal, png(255)),
+            (normal, png(1, color=2, depth=16)),
+            (normal, png(1, color=2)[:33]),
+            (normal.replace("8x12", "tex-8x12"), png(1, width=9, color=2)),
+            (normal.replace("/normals/", "/orm/"), png(64, width=32, color=6)),
+            (normal.replace("/normals/", "/emissive/"), png(1, width=16, height=24)),
+            (normal.replace(".png", "_e.png"), png(80, color=2)),
+            (normal.replace(".png", ".rgba"), png(36, color=6)),
+            (normal.replace("0123", "GGGG"), png(36, color=6)),
+            (normal.replace("8x12", "257x12"), png(255, width=257, color=2)),
+            (normal.replace("8x12", "tex-tex-8x12"), png(255, color=2)),
+            (RENDER.replace(".png", "_emissive.rgba"), png(255)),
+            (lighting, "[broken"),
+            (lighting, bad_version),
+            (lighting, 'schema = "unsupported"'),
+            (lighting, "schema = 1" + " " * (256 * 1024)),
+        ]
+    ):
+        reject(f"material-{i}", TEXTURES, **{RENDER: b"png-data", name: payload})
+    for i, key in enumerate([normal, lighting]):
+        reject(f"hidden-{i}", MANIFEST, **{THEME_FILE: THEME_SOURCE, key: "schema = 1"})
     for i, payload in enumerate(
         [b"", b"png-data", png(1)[:33], png(1, width=9), png(1, color=2), png(1, depth=16)]
     ):

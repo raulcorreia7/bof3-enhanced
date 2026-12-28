@@ -17,7 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-ENHANCED_SHADER_DIR = ROOT / "src" / "platform" / "video" / "shaders"
+ENHANCED_SHADER_DIR = ROOT / "src" / "engine" / "platform" / "video" / "shaders"
 DEFAULT_ENHANCED_OUT = ENHANCED_SHADER_DIR / "psx_spv.h"
 BYTES_PER_LINE = 32
 
@@ -184,7 +184,7 @@ def render_enhanced(compiled: dict[str, bytes]) -> tuple[str, str]:
     ]
     source_lines = [
         "// clang-format off",
-        '#include "platform/video/shaders/psx_spv.h"',
+        '#include "engine/platform/video/shaders/psx_spv.h"',
         "#include <stddef.h>",
         "#include <stdint.h>",
         "",

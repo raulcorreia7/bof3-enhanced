@@ -1,7 +1,7 @@
 #pragma once
 
-#include "base/jobs/task_pool.h"
-#include "base/math/math.h"
+#include "engine/core/jobs/task_pool.h"
+#include "engine/core/math/math.h"
 #include "engine/media/image_decode.h"
 
 #include <cstddef>
@@ -36,7 +36,7 @@ struct TextureDecodeCacheConfig
     {
         constexpr std::size_t kBaseBytes = 8UZ * 1024UZ * 1024UZ;
         constexpr std::size_t kBaseEntries = 64UZ;
-        const std::size_t scale = core::SystemRamCacheTierScale(system_ram_mib);
+        const std::size_t scale = core::math::SystemRamCacheTierScale(system_ram_mib);
         return scale == 0UZ ? TextureDecodeCacheConfig{}
                             : TextureDecodeCacheConfig{.max_bytes = kBaseBytes * scale,
                                                        .max_entries = kBaseEntries * scale};

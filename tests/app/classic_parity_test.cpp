@@ -1,20 +1,19 @@
-#include "console/cdrom/cd.h"
-#include "console/cdrom/disc.h"
-#include "console/memcard.h"
-#include "console/pad_bits.h"
-#include "game/descriptor.h"
-
 #include "../suite.h"
-#include "base/fs/fs.h"
-#include "base/memory/raii.h"
-#include "base/os/os.h"
+#include "compat/psx/cdrom/cd.h"
+#include "compat/psx/cdrom/disc.h"
+#include "compat/psx/memcard.h"
+#include "compat/psx/pad_bits.h"
+#include "engine/core/fs/fs.h"
+#include "engine/core/memory/raii.h"
 #include "engine/diagnostics/digest_log.h"
-#include "platform/video/video.h"
-#include "platform/window/host.h"
-#include "runtime/game.h"
-#include "runtime/images.h"
-#include "runtime/machine.h"
-#include "runtime/overlay_registry.h"
+#include "engine/platform/os/os.h"
+#include "engine/platform/video/video.h"
+#include "engine/platform/window/host.h"
+#include "engine/runtime/machine.h"
+#include "games/bof3/descriptor.h"
+#include "sdk/runtime/game.h"
+#include "sdk/runtime/images.h"
+#include "sdk/runtime/overlay_registry.h"
 #include <SDL3/SDL_process.h>
 
 #include <algorithm>
@@ -44,7 +43,7 @@ constexpr std::int64_t kDefaultShotFrame = 920;
 
 std::int64_t EnvInt(const char* name, std::int64_t fallback)
 {
-    const char* raw = core::GetEnv(name);
+    const char* raw = core::os::GetEnv(name);
     if (raw == nullptr || raw[0] == '\0')
     {
         return fallback;
@@ -191,7 +190,7 @@ bool RunEnhancedProfileAndCheck(const std::filesystem::path& enhanced_bin,
                      static_cast<int>(name.size()), name.data());
         return false;
     }
-    const auto got_bytes = core::ReadFileBytes(out_digest);
+    const auto got_bytes = core::fs::ReadFileBytes(out_digest);
     if (!got_bytes || *got_bytes != ref_bytes)
     {
         std::fprintf(stderr, "classic_parity_test: digest mismatch for bof3-enhanced (%.*s)\n",
@@ -207,7 +206,7 @@ bool VerifyEnhancedProfilesMatchReference(const std::filesystem::path& enhanced_
                                           const std::filesystem::path& work_dir,
                                           std::int64_t max_frames)
 {
-    const auto ref_bytes = core::ReadFileBytes(ref_digest);
+    const auto ref_bytes = core::fs::ReadFileBytes(ref_digest);
     if (!ref_bytes || ref_bytes->empty())
     {
         std::fprintf(stderr, "classic_parity_test: missing reference digest\n");
@@ -280,7 +279,7 @@ bool RunClassicReference(psx::IDiscSource& disc, const runtime::Game& game,
     runtime::DigestLogger digest;
     return digest.Open(ref_digest) &&
            RunParityLoop(*machine, platform::gfx::DefaultVideo(), digest, max_frames, shot_frame,
-                         core::GetEnv("TEST_CLASSIC_SHOT"), !disc.Cue().empty());
+                         core::os::GetEnv("TEST_CLASSIC_SHOT"), !disc.Cue().empty());
 }
 
 constexpr const char* kCampImage = "emi/world02/area090/13";
@@ -365,7 +364,7 @@ bool WalkFromCampToWorldMap(runtime::Machine& machine)
         std::fputs("classic_continue_test: expected the visible camp before walking\n", stderr);
         return false;
     }
-    const char* shot_path = core::GetEnv("TEST_CLASSIC_CAMP_SHOT");
+    const char* shot_path = core::os::GetEnv("TEST_CLASSIC_CAMP_SHOT");
     if (HasEnv(shot_path) && !platform::SaveCapturedFramePNG(shot_path))
     {
         return false;
@@ -427,7 +426,7 @@ bool VerifyClassicParity(psx::IDiscSource& disc, const runtime::Game& game,
     std::error_code ec;
     std::filesystem::create_directories(work_dir, ec);
 
-    const char* env_digest = core::GetEnv("TEST_CLASSIC_DIGEST");
+    const char* env_digest = core::os::GetEnv("TEST_CLASSIC_DIGEST");
     const std::filesystem::path ref_digest =
         HasEnv(env_digest) ? std::filesystem::path(env_digest) : (work_dir / "classic.tsv");
     const std::int64_t max_frames = EnvInt("TEST_CLASSIC_FRAMES", kDefaultFrames);
@@ -450,13 +449,13 @@ namespace
 int RunTest(int argc, char** argv)
 {
     const bool continue_camp = argc > 1 && std::string_view(argv[1]) == "--continue-camp";
-    const char* camp_card = core::GetEnv("TEST_CLASSIC_CAMP_CARD");
+    const char* camp_card = core::os::GetEnv("TEST_CLASSIC_CAMP_CARD");
     if (continue_camp && !HasEnv(camp_card))
     {
         std::puts("classic_continue_test: skipped (TEST_CLASSIC_CAMP_CARD unset)");
         return kSkipExitCode;
     }
-    const char* disc_env = core::GetEnv("BOF3_DISC");
+    const char* disc_env = core::os::GetEnv("BOF3_DISC");
     if (!HasEnv(disc_env))
     {
         std::printf("classic_parity_test: skipped (BOF3_DISC unset)\n");

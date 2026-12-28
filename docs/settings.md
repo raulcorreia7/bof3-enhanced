@@ -170,22 +170,33 @@ Keyboard and SDL gamepads drive pad 0 with hot-plug support. Rebind in **Control
 
 Select **Display -> Look Preset** (`--preset` or `[display] look_preset`):
 
-| Preset         | TOML value   | Rendering                                                                                                                                                |
-| -------------- | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Vanilla**    | `vanilla`    | Original 1x rendering, console pixel aspect ratio, nearest sampling, PS1 color, and scene effects off.                                                   |
-| **Enhanced**   | `enhanced`   | Automatic resolution, 2x MSAA, 2x MMPX textures, Pixel Art AA output, CMAA2, debanding, 24-bit color, FMV chroma smoothing, and Smart texture policy.    |
-| **Smooth**     | `smooth`     | Automatic resolution, 4x MSAA, 4x MMPX textures with Sharp Bilinear sampling, Lanczos output, SMAA, debanding, 24-bit color, and FMV chroma smoothing.   |
-| **Steam Deck** | `steam_deck` | Automatic resolution, 2x MSAA, 2x MMPX textures, Pixel Art AA output, CMAA2, debanding, 24-bit color, FMV chroma smoothing, and Smart texture policy.    |
-| **Modern HD**  | `modern_hd`  | Automatic resolution, 2x MSAA, 4x MMPX textures with Pixel Art AA sampling and output, CMAA2, debanding, 24-bit color, FMV chroma smoothing, and Smooth. |
-| **Custom**     | `custom`     | Manual settings that do not match a preset.                                                                                                              |
+| Look       | TOML value   | Picture                                                                                | Motion      |
+| ---------- | ------------ | -------------------------------------------------------------------------------------- | ----------- |
+| Vanilla    | `vanilla`    | Original 1x, console proportions, nearest sampling and PS1 color                       | Off         |
+| Enhanced   | `enhanced`   | Auto, 2x MMPX textures, Pixel Art AA output, Subtle smoothing and CMAA2                | Smooth      |
+| Smooth     | `smooth`     | Auto, 4x MSAA, 4x MMPX textures, Sharp Bilinear sampling and Lanczos output            | Smooth      |
+| Steam Deck | `steam_deck` | 2x, original texture size and Pixel Art AA output                                      | Standard    |
+| Modern HD  | `modern_hd`  | Auto, 4x MMPX textures, Pixel Art AA sampling and output, Balanced smoothing and CMAA2 | Smooth      |
+| Custom     | `custom`     | Your own settings                                                                      | Your choice |
+
+Enhanced, Smooth and Modern HD use 24-bit color, debanding and smoother movie colors. Steam Deck
+keeps 24-bit color and reduces the work needed for each frame. All four use Smart texture selection.
 
 Key display controls:
 
 - **Render Resolution (`--scale` / `internal_res`):** `1x` to `8x`, or `0` (**Auto**: 4x on 800p, 5x
   on 1080p, 6x on 1440p, 8x on 4K).
-- **Widescreen (`--widescreen` / `widescreen`):** Renders extra horizontal world geometry (up to 368
-  columns per side plus a 48-px overdraw guardband, covering 16:10, 16:9, 21:9, 32:10, and 32:9).
-  **Auto** matches the drawable safe area; **Off** restores 4:3.
+- **Widescreen** (`--widescreen`) draws more of the world at the sides. **Auto** follows the screen
+  through 16:10, 16:9, 21:9, 32:10, 32:9 and up to 4:1. **Off** restores 4:3.
+- **Wide Boss Framing** (`display.wide_boss_framing`) requires widescreen and **Diorama Details**.
+  It gives Myria more space at the edge and completes Dragon Lord's wing from the original poses.
+  Bosses keep their size. Turn this off to compare the original framing.
+- **Battle Occlusion Reveal** helps you follow fighters behind scenery. **Silhouette** uses a muted
+  tint, **Translucent** shows more sprite detail and **Contour** draws the outer edge.
+  **Watercolor** blends the figure into the scenery. **Soft Window** keeps the original colors with
+  a soft border. Choose **Off** to let scenery cover the fighters.
+- **Pixel Art Smoothing** keeps single-pixel details visible while softening stepped diagonals.
+  Choose **Subtle** for a light touch, or **Off** for the original corners.
 - **Screen Scaling (`aspect`):** `fit`, `fit_crt`, `integer`, `zoom_fill`, or `stretch`.
 - **VSync & Frame Limit (`--vsync`, `--fps`):** `vsync = auto` engages Harmonic VSync Lock on
   60/90/120/150/180/240 Hz displays when Motion Smoothing is `smooth` or `fluid`. `frame_limit`
@@ -205,13 +216,18 @@ light and contact shadows. **2D HD** adds water, bloom and spell effects. **2D H
 light sources and stronger material effects.
 
 **Diorama** uses High local lighting, Medium ambient occlusion, Subtle bloom and the Filmic Neutral
-grade. Subtle depth of field keeps the area around the party or battle target in focus. Enable
-**Precise Geometry** for distance fog and focus blur. Scenery stays sharp where the game supplies no
-depth. For a clear view of the entire map, set **Depth of Field** to Off.
+grade. **Depth of Field** starts off so the whole scene stays sharp. Turn it on to soften distant
+backgrounds. Actors, menus and areas without reliable distance data stay sharp.
+
+With **Radiance Cascades** enabled, **Scenery Brightness** (`video.base_light`) adjusts the light
+already painted into floors and walls. At 100% the original brightness is preserved. The starting
+values are 100% in Crisp HD, 96% in 2D HD, 92% in 2D HD+ and 88% in Diorama. Lower values leave more
+room for nearby lamps and spells without dimming the party or menus.
 
 **Diorama Details** is on in Diorama. You can also enable it under the advanced scene controls with
 a non-Vanilla Look. Other scene presets turn it off. Manual changes may show **Custom**. Choose your
-scene before changing time or weather.
+scene before changing time or weather. Try **Drizzle** for light rain, **Blizzard** for driving snow
+or **Changing Skies** for a two-minute cycle of clouds and rain. Enclosed rooms stay sheltered.
 
 - Use **Contact Shadows** to ground the party. With **Radiance Cascades** on, nearby light can
   reflect onto the feet of a character. Choose **Light Beams** under **Shadows and Beams** to catch
@@ -276,7 +292,8 @@ look_preset = "modern_hd"  # vanilla, enhanced, smooth, steam_deck, modern_hd. M
 vsync = "auto"  # auto, off, on
 frame_limit = "vsync"  # vsync, adaptive, 30, 60, 90, 120, 144, 240, unlimited
 decoupled_render = true  # Draw frames at your frame limit or monitor refresh rate for smoother motion while keeping original game speed
-battle_occlusion_reveal = "translucent"  # off, silhouette, translucent
+battle_occlusion_reveal = "translucent"  # off, silhouette, translucent, contour, watercolor, soft_window
+wide_boss_framing = true  # Show more of large bosses with widescreen and Diorama Details
 
 [display.window]
 width = 0  # Saved window width in pixels
@@ -330,7 +347,7 @@ reduced_motion = false  # Stop added shake, particles, lamp flicker and impact d
 scene_preset = "vanilla"  # vanilla, crisp_hd, hd2d, hd2d_plus, diorama. Manual changes may show Custom.
 diorama_details = false  # Smooth scenery while keeping sprite outlines sharp. Pick up light from the ground, keep menus bright and fit screen filters to your display
 day_night_cycle = "off"  # off, dawn, day, dusk, night, fast, slow, golden, blue_hour, overcast, blood_moon
-weather = "off"  # off, fireflies, rain, snow, leaves, storm, embers, sandstorm, chrysm_motes
+weather = "off"  # off, showers, drizzle, rain, storm, snow, blizzard, sandstorm, leaves, fireflies, embers, chrysm_motes
 color_grade = "off"  # off, gold, cool, rich, pastel, filmic_neutral, vibrant_jrpg, twilight_noir, sepia_memory
 depth_fog = "off"  # off, subtle, balanced, strong
 scene_detail = "off"  # off, subtle, balanced, strong
@@ -338,6 +355,7 @@ surface_sheen = "off"  # off, subtle, balanced, strong
 depth_of_field = "off"  # off, subtle, balanced, strong
 bloom = "off"  # off, subtle, balanced, strong
 radiance_cascades = "off"  # off, low, medium, high, ultra
+base_light = 100  # Scenery Brightness with Radiance Cascades (75 to 100 percent)
 radiance_all_lighting = false  # Let every bright spell, spark and beam light nearby surfaces when Radiance Cascades is on
 contact_shadows = "off"  # off, subtle, balanced, strong
 pbr_micro_relief = "off"  # off, subtle, balanced, strong
@@ -350,7 +368,6 @@ shadow_strength = 80  # Darkness of projected sprite shadows
 ambient_occlusion = "off"  # off, low, medium, high, ultra
 rim_lighting = "off"  # off, subtle, balanced, strong
 ambient_particles = "off"  # off, subtle, balanced, strong
-area_atmospheres = false  # Built-in per-area atmosphere presets are disabled, mod overrides still apply
 water_effects = "off"  # off, subtle, balanced, strong
 pbr_shading = "off"  # off, subtle, balanced, strong
 combat_particles = "off"  # off, subtle, balanced, strong

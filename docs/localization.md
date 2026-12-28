@@ -120,7 +120,7 @@ Overlay strings use flat keys under `[strings]`:
 ## Built-in BOF3 pixel font and UI font mode
 
 Enhanced includes an 8x12 RPG pixel font styled after Breath of Fire III
-(`src/ui/toolkit/game_font.h`), rendered through a nearest-filtered RGBA atlas with a crisp
+(`src/engine/ui/toolkit/game_font.h`), rendered through a nearest-filtered RGBA atlas with a crisp
 drop-shadow and BOF3's eight PS1 `UI_TEXT_*` palette colors (`0` normal ivory through `7` dim
 slate).
 

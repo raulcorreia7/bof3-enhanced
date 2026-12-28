@@ -1,8 +1,7 @@
-#include "console/cdrom/disc.h"
-#include "console/cdrom/disc_catalog.h"
-
 #include "../test_util.h"
-#include "base/math/endian.h"
+#include "compat/psx/cdrom/disc.h"
+#include "compat/psx/cdrom/disc_catalog.h"
+#include "engine/core/math/endian.h"
 
 #include <algorithm>
 #include <array>
@@ -733,11 +732,11 @@ std::unique_ptr<CMemoryDiscFiles> SplitEntrySector()
         bytes[i] = static_cast<std::uint8_t>(i + (i / kSectorSize));
     }
 
-    core::WriteInt<std::uint32_t, false>(bytes.data(), 2U);
+    core::endian::WriteInt<std::uint32_t, false>(bytes.data(), 2U);
     std::memcpy(bytes.data() + 8U, "MATH_TBL", 8U);
-    core::WriteInt<std::uint32_t, false>(bytes.data() + 16U, kSectorSize + 1U);
-    core::WriteInt<std::uint32_t, false>(bytes.data() + 32U, kLastEntrySize);
-    core::WriteInt<std::uint16_t, false>(bytes.data() + 46U, kUnknown);
+    core::endian::WriteInt<std::uint32_t, false>(bytes.data() + 16U, kSectorSize + 1U);
+    core::endian::WriteInt<std::uint32_t, false>(bytes.data() + 32U, kLastEntrySize);
+    core::endian::WriteInt<std::uint16_t, false>(bytes.data() + 46U, kUnknown);
     return files;
 }
 

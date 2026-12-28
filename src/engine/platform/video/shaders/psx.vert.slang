@@ -1,0 +1,148 @@
+import psx_texel;
+
+struct PsxVertIn
+{
+    [[vk::location(0)]] int2 pos : POSITION0;
+    [[vk::location(1)]] int2 uv : TEXCOORD0;
+    [[vk::location(2)]] uint2 tc : TEXCOORD1;
+    [[vk::location(3)]] float4 color : COLOR0;
+    [[vk::location(4)]] uint4 twin : TEXCOORD2;
+    [[vk::location(5)]] int4 bounds : TEXCOORD3;
+    [[vk::location(6)]] float3 projected : TEXCOORD4;
+};
+
+struct VertexUboData
+{
+    float2 drawOffset;
+    float2 halfPixel;
+    float2 targetSize;
+    float2 polyShift;
+    uint canonical;
+    uint spriteCells;
+    float motionLag;
+};
+
+[[vk::binding(0, 1)]] ConstantBuffer<VertexUboData> vertexUbo;
+
+struct PsxVertStageOut
+{
+    float4 position : SV_Position;
+    PsxVertOut v;
+};
+
+static const uint kFlagPoly = 0x2000u;
+static const uint kFlagWallSeam = 0x0200u;
+static const uint kFlagSpriteQuad = 0x0400u;
+static const uint kFlagFlipU = 0x0800u;
+static const uint kFlagExtraCell = kFlagFlipU;
+static const uint kFlagDither1 = 0x4000u;
+static const uint kFlagDither2 = 0x1000u;
+static const uint kFlagUntextured = 0x8000u;
+static const uint kTpageMask = 0x2DFFu;
+static const uint kTpagePerspective = 0x10000u;
+static const uint kTpageScaledSpriteQuad = 0x20000u;
+static const uint kTpageClippedSpriteQuad = 0x40000u;
+static const uint kTexDepthMask = 0x180u;
+static const uint kTexDepth15 = 0x100u;
+static const uint kTexDepth8 = 0x80u;
+
+[shader("vertex")]
+PsxVertStageOut main(PsxVertIn input)
+{
+    PsxVertStageOut o;
+    uint texWord = input.tc.y;
+    bool isPoly = (texWord & kFlagPoly) != 0u;
+    bool isSpriteQuad = (texWord & kFlagSpriteQuad) != 0u;
+    bool isClippedSprite = isSpriteQuad && ((texWord & kFlagWallSeam) != 0u);
+    bool isScaledTarget = vertexUbo.halfPixel.y < 0.5;
+    // A projected cell ends at an exclusive atlas edge even on a 1x target.
+    bool isScaledSpriteQuad = isSpriteQuad && (isScaledTarget || vertexUbo.spriteCells != 0u);
+    float2 shift = (isPoly && !isScaledSpriteQuad) ? vertexUbo.polyShift : float2(0.0, 0.0);
+    bool hasSubpixel = isScaledTarget && input.projected.z != 0.0;
+    bool usePerspective = isScaledTarget && input.projected.z > 0.0;
+    float2 p = hasSubpixel ? input.projected.xy : float2(input.pos);
+    // A native-sized actor mask uses the same shared cell edges as the color pass.
+    // The integer source packet remains authoritative for the emulated framebuffer.
+    if (!isScaledTarget && vertexUbo.spriteCells != 0u && isSpriteQuad && input.projected.z < 0.0)
+        p = floor(input.projected.xy + 0.5);
+    float2 ndc = ((p + vertexUbo.drawOffset + shift) / vertexUbo.targetSize) * 2.0 - 1.0;
+    o.position = float4(ndc.x, -ndc.y, 0.0, 1.0) * (usePerspective ? input.projected.z : 1.0);
+    if (!isPoly && (texWord & kFlagExtraCell) != 0u && vertexUbo.canonical != 0u)
+        o.position = float4(0.0, 0.0, -1.0, 1.0);
+    // Reciprocal Z is affine on screen, even for the logical mask with affine PS1 UVs.
+    o.v.vInvViewDepth = input.projected.z > 0.0 ? 1.0 / input.projected.z : 0.0;
+
+    o.v.vertexColor = input.color;
+    int2 sampledUV = input.uv;
+    float vShift = 0.0;
+    o.v.uvBounds = input.bounds;
+    if ((texWord & kFlagWallSeam) != 0u && !isSpriteQuad)
+    {
+        int2 extra = (input.uv >> 8) & 255;
+        sampledUV = input.uv & 255;
+        if ((texWord & kFlagFlipU) != 0u)
+        {
+            // The copied terrain face shares the camera's interpolation time.
+            // Adding back the unelapsed drift also covers a whole-cell wrap.
+            texWord &= ~kFlagFlipU;
+            if (vertexUbo.canonical == 0u)
+            {
+                vShift = (vertexUbo.motionLag * float(extra.y) - float(extra.x)) / 256.0;
+                o.v.uvBounds.y = max(0, input.bounds.y + int(floor(vShift)));
+                o.v.uvBounds.w = min(255, input.bounds.w + int(ceil(vShift)));
+            }
+        }
+        else if (isScaledTarget)
+            sampledUV = extra;
+    }
+    o.v.rawUV = (isPoly || isScaledTarget) ? float2(sampledUV) : (float2(sampledUV) - vertexUbo.halfPixel);
+    o.v.rawUV.y += vShift;
+    o.v.clut = input.tc.x;
+    uint spriteFlags = isScaledSpriteQuad
+        ? (isClippedSprite ? kTpageClippedSpriteQuad : kTpageScaledSpriteQuad)
+        : 0u;
+    o.v.tpage = (texWord & kTpageMask) | (usePerspective ? kTpagePerspective : 0u) | spriteFlags;
+    o.v.dither = ((texWord & kFlagDither1) != 0u ? 1u : 0u) | ((texWord & kFlagDither2) != 0u ? 2u : 0u);
+    o.v.subPixelMask = 0u;
+    o.v.texelShift = 0u;
+    o.v.indexShift = 0u;
+    o.v.indexMask = 0u;
+
+    if ((texWord & kFlagUntextured) != 0u)
+    {
+        o.v.textureMode = 0u;
+    }
+    else if ((o.v.tpage & kTexDepthMask) >= kTexDepth15)
+    {
+        o.v.textureMode = 1u;
+    }
+    else
+    {
+        o.v.textureMode = 2u;
+        if ((o.v.tpage & kTexDepth8) != 0u)
+        {
+            o.v.subPixelMask = 1u;
+            o.v.texelShift = 1u;
+            o.v.indexShift = 8u;
+            o.v.indexMask = 0xFFu;
+        }
+        else
+        {
+            o.v.subPixelMask = 3u;
+            o.v.texelShift = 2u;
+            o.v.indexShift = 4u;
+            o.v.indexMask = 0xFu;
+        }
+    }
+
+    o.v.pageBase = int2(int(o.v.tpage & 0xFu) * 64, int((o.v.tpage >> 4u) & 1u) * 256);
+    o.v.texWindow = input.twin;
+    if (isScaledSpriteQuad && !isClippedSprite)
+    {
+        bool flippedU = (texWord & kFlagFlipU) != 0u;
+        o.v.uvBounds.x += flippedU ? 1 : 0;
+        o.v.uvBounds.z -= flippedU ? 0 : 1;
+        o.v.uvBounds.w -= 1;
+    }
+    return o;
+}

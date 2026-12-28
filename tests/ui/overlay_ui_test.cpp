@@ -1,48 +1,49 @@
-#include "console/cdrom/disc.h"
-#include "console/pad_bits.h"
-
 #include "../suite.h"
-#include "base/feature_flags.h"
-#include "base/math/geometry.h"
+#include "compat/psx/cdrom/disc.h"
+#include "compat/psx/pad_bits.h"
+#include "engine/core/feature_flags.h"
+#include "engine/core/math/geometry.h"
 #include "engine/dev/inspector_model.h"
 #include "engine/diagnostics/metrics.h"
 #include "engine/input/actions.h"
 #include "engine/input/keybindings.h"
+#include "engine/modding/script/manifest.h"
+#include "engine/platform/api/events.h"
+#include "engine/platform/input/touch_pad.h"
+#include "engine/registry.h"
+#include "engine/runtime/machine.h"
 #include "engine/saves/saves.h"
 #include "engine/settings/options.h"
-#include "features/mods/script/manifest.h"
-#include "features/registry.h"
+#include "engine/ui/menu/mod_menu_contributor.h"
+#include "engine/ui/menu/setting_row.h"
+#include "engine/ui/menu/ui_registry.h"
+#include "engine/ui/screens/console.h"
+#include "engine/ui/screens/dev_hud.h"
+#include "engine/ui/screens/internal.h"
+#include "engine/ui/screens/menu.h"
+#include "engine/ui/screens/overlay.h"
+#include "engine/ui/screens/settings_internal.h"
+#include "engine/ui/screens/views.h"
+#include "engine/ui/toolkit/backend.h"
+#include "engine/ui/toolkit/canvas.h"
+#include "engine/ui/toolkit/draw_backend.h"
+#include "engine/ui/toolkit/font_atlas.h"
+#include "engine/ui/toolkit/localization.h"
+#include "engine/ui/toolkit/nav_input.h"
+#include "engine/ui/toolkit/prompts.h"
+#include "engine/ui/toolkit/skin_atlas.h"
+#include "engine/ui/toolkit/theme.h"
+#include "engine/ui/toolkit/widgets.h"
 #include "overlay_ui_test_common.h"
-#include "platform/api/events.h"
-#include "platform/input/touch_pad.h"
-#include "runtime/dev_room.h"
-#include "runtime/game.h"
-#include "runtime/machine.h"
-#include "runtime/ui_skin.h"
-#include "ui/menu/mod_menu_contributor.h"
-#include "ui/menu/setting_row.h"
-#include "ui/menu/ui_registry.h"
-#include "ui/screens/console.h"
-#include "ui/screens/dev_hud.h"
-#include "ui/screens/internal.h"
-#include "ui/screens/menu.h"
-#include "ui/screens/overlay.h"
-#include "ui/screens/settings_internal.h"
-#include "ui/screens/views.h"
-#include "ui/toolkit/backend.h"
-#include "ui/toolkit/canvas.h"
-#include "ui/toolkit/draw_backend.h"
-#include "ui/toolkit/font_atlas.h"
-#include "ui/toolkit/localization.h"
-#include "ui/toolkit/nav_input.h"
-#include "ui/toolkit/prompts.h"
-#include "ui/toolkit/skin_atlas.h"
-#include "ui/toolkit/theme.h"
+#include "sdk/runtime/dev_room.h"
+#include "sdk/runtime/game.h"
+#include "sdk/runtime/ui_skin.h"
 #include "ui_raster.h"
 #include <SDL3/SDL_events.h>
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -210,6 +211,15 @@ void TestAtlasGrowthKeepsEarlierGlyphs()
     gui.Begin(kSize);
     gui.backend->AddText({0.0F, 0.0F}, kFirstPx, 0xFFFFFFFFU, "S", false);
     const float first_v = gui.backend->CaptureDrawData().vertices[2].v;
+    constexpr float kFractionalSize = 23.5F;
+    const ui::Canvas canvas(gui.backend.get(), ui::MakeFrame(kSize, 1, {}));
+    gui.backend->AddText({0.25F, 0.25F}, kFractionalSize, 0xFFFFFFFFU, "V\nAV", false);
+    const auto vertices = gui.backend->CaptureDrawData().vertices;
+    const auto advance =
+        canvas.Measure("AV", kFractionalSize).x - canvas.Measure("V", kFractionalSize).x;
+    CHECK(std::abs(vertices[12].x - vertices[4].x - advance) <= 1.0F);
+    CHECK(vertices[8].x == std::round(vertices[8].x));
+    CHECK(vertices[8].y == std::round(vertices[8].y));
     std::string glyphs;
     for (char ch = '!'; ch <= '~'; ++ch)
     {
@@ -764,12 +774,18 @@ void TestHintsAndGlyphs()
         {ui::Device::Switch, false},
     }};
     const Keybindings bindings = DefaultKeybindings();
+    Gui gui;
+    gui.Begin({960, 720});
+    const ui::Canvas canvas(gui.backend.get(), ui::MakeFrame({960, 720}, 1, {}));
     std::array<std::string, 4> confirm;
     std::array<std::string, 4> back;
     std::size_t i = 0;
     for (const Family& fam : kFamilies)
     {
         const std::string tag = "device " + std::to_string(static_cast<int>(fam.device));
+        const auto chips = ui::HintChips(ui::kMenuHints.front(), bindings, fam.device);
+        const float drawn = ui::DrawChips(canvas, {10, 10}, 17.5F, chips);
+        CHECK(std::abs(drawn - ui::ChipsWidth(canvas, chips, 17.5F)) < 0.01F);
         CheckHintTable(ui::kMenuHints, bindings, fam.device, tag);
         CheckHintTable(ui::kRewindHints, bindings, fam.device, tag);
         CheckHintTable(ui::kPauseHints, bindings, fam.device, tag);
@@ -792,6 +808,15 @@ void TestHintsAndGlyphs()
         }
         ++i;
     }
+    auto theme = ui::MakeNeutralTheme();
+    theme.ui_font = ui::UIFontMode::Pixel;
+    constexpr std::string_view kLabel = "Boss Scaling Mode";
+    const auto full = ui::MeasureUIText(canvas, kLabel, 24.0F, theme);
+    CHECK(ui::FitLabelSize(canvas, kLabel, 24.0F, full.x, theme) == 24.0F);
+    const auto compact = ui::FitLabelSize(canvas, kLabel, 24.0F, full.x * 0.6F, theme);
+    CHECK(compact == 12.0F);
+    CHECK(ui::FitUIText(canvas, kLabel, compact, full.x * 0.6F, theme) == kLabel);
+    gui.End();
     CHECK(confirm[1] != confirm[2]);
     CHECK(confirm[3] != back[3]);
     CHECK(back[1] != back[2]);
@@ -1337,6 +1362,7 @@ void CheckMenuPadChanges(const ui::Canvas& canvas, OverlayState& ov, Settings& s
     // Play tab: Open Save States sub-view, navigate 2x5 grid, cycle action, Back.
     if constexpr (core::kSaveStatesEnabled)
     {
+        ov.slots.front().summary.occupied = true;
         FocusRowByPad(canvas, ov, kTabPlay, "Save States");
         StepMenuPad(canvas, ov, kOk);
         CHECK(OnPage(ov.menu, "play.save_states"));
@@ -1408,6 +1434,15 @@ void CheckRadialPad(OverlayState& ov, Settings& settings)
     CHECK(ov.mode == OverlayMode::Hidden);
     CHECK(!ov.menu.IsExpanderOpen("play:advanced"));
 
+    if constexpr (!core::kSaveStatesEnabled)
+    {
+        ui::detail::SetMode(ov, OverlayMode::Radial);
+        ov.radial.hovered = -1;
+        ov.nav_fired = ui::Bit(ui::NavKey::Right);
+        ui::detail::DrawRadialMode(ov);
+        CHECK(ov.radial.hovered == 1);
+        ov.cfg.host.open_card_save = [] { return true; };
+    }
     CheckRadialSelection(ov);
     // Tap to open, then navigate and confirm without holding R3.
     RouterOutput r{};
@@ -1425,7 +1460,13 @@ void CheckRadialPad(OverlayState& ov, Settings& settings)
     CHECK(ov.radial.hovered == 0);
     ov.nav_fired = ui::Bit(ui::NavKey::Right);
     ui::detail::DrawRadialMode(ov);
-    ui::detail::DrawRadialMode(ov);
+    CHECK(ov.radial.hovered == 1);
+    if constexpr (!core::kSaveStatesEnabled)
+    {
+        ui::detail::DrawRadialMode(ov);
+        CHECK(ov.radial.hovered == 2);
+    }
+    // With save states, the empty rewind timeline at position 2 is skipped.
     ui::detail::DrawRadialMode(ov);
     CHECK(ov.radial.hovered == 3);
     ov.nav_fired = kOk;

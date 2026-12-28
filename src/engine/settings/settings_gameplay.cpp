@@ -1,11 +1,10 @@
-#include "console/memcard.h"
-
-#include "base/math/math.h"
+#include "compat/psx/memcard.h"
+#include "engine/core/math/math.h"
 #include "engine/settings/cheat_settings.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_detail.h"
 #include "engine/settings/settings_table.h"
-#include "runtime/gameplay.h"
+#include "sdk/runtime/gameplay.h"
 
 #include <array>
 #include <cstddef>
@@ -210,8 +209,8 @@ constexpr auto kGameplaySettings = std::to_array<SettingSpec>({
         .normalize_int =
             [](std::int64_t raw)
         {
-            return static_cast<int>(
-                core::Clamp<std::int64_t>(raw, kMinCrashBackupMinutes, kMaxCrashBackupMinutes));
+            return static_cast<int>(core::math::Clamp<std::int64_t>(raw, kMinCrashBackupMinutes,
+                                                                    kMaxCrashBackupMinutes));
         },
     },
     {
@@ -266,7 +265,7 @@ constexpr auto kGameplaySettings = std::to_array<SettingSpec>({
             [](std::int64_t raw)
         {
             return static_cast<int>(
-                core::Clamp<std::int64_t>(raw, kInstantMessageSpeed, kMaxMessageSpeed));
+                core::math::Clamp<std::int64_t>(raw, kInstantMessageSpeed, kMaxMessageSpeed));
         },
     },
     {

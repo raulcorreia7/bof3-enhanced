@@ -1,23 +1,24 @@
-#include "base/clock.h"
-#include "base/fs/file_watcher.h"
-#include "base/fs/fs.h"
-#include "base/jobs/task_pool.h"
-#include "base/json/json.h"
-#include "base/log/log.h"
-#include "base/log/log_core.h"
-#include "base/log/metrics.h"
-#include "base/math/bits.h"
-#include "base/math/endian.h"
-#include "base/math/hash.h"
-#include "base/math/math.h"
-#include "base/math/sha256.h"
-#include "base/memory/arena.h"
-#include "base/memory/cache_pool.h"
-#include "base/memory/memory.h"
-#include "base/memory/raii.h"
-#include "base/memory/scratch_arena.h"
-#include "base/os/os.h"
-#include "base/text/strings.h"
+#include "engine/core/clock.h"
+#include "engine/core/fs/file_watcher.h"
+#include "engine/core/fs/fs.h"
+#include "engine/core/jobs/task_pool.h"
+#include "engine/core/json/json.h"
+#include "engine/core/log/log.h"
+#include "engine/core/log/log_core.h"
+#include "engine/core/log/metrics.h"
+#include "engine/core/math/bits.h"
+#include "engine/core/math/endian.h"
+#include "engine/core/math/hash.h"
+#include "engine/core/math/math.h"
+#include "engine/core/math/rng.h"
+#include "engine/core/math/sha256.h"
+#include "engine/core/memory/arena.h"
+#include "engine/core/memory/cache_pool.h"
+#include "engine/core/memory/memory.h"
+#include "engine/core/memory/raii.h"
+#include "engine/core/memory/scratch_arena.h"
+#include "engine/core/text/strings.h"
+#include "engine/platform/os/os.h"
 #include <picosha2.h>
 
 #include <array>
@@ -49,142 +50,179 @@ namespace fs = std::filesystem;
 namespace u = core;
 
 constexpr std::array<std::uint8_t, 8> kSample = {0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF};
-static_assert(u::ReadLe16(kSample.data()) == 0x2301U && u::ReadBe16(kSample.data()) == 0x0123U &&
-              u::ReadLe32(kSample.data()) == 0x67452301U &&
-              u::ReadBe32(kSample.data()) == 0x01234567U &&
-              u::ReadLe64(kSample.data()) == 0xEFCDAB8967452301ULL);
+static_assert(core::endian::ReadLe16(kSample.data()) == 0x2301U &&
+              core::endian::ReadBe16(kSample.data()) == 0x0123U &&
+              core::endian::ReadLe32(kSample.data()) == 0x67452301U &&
+              core::endian::ReadBe32(kSample.data()) == 0x01234567U &&
+              core::endian::ReadLe64(kSample.data()) == 0xEFCDAB8967452301ULL);
 static_assert(
     []
     {
         std::array<std::uint8_t, 16> b{};
-        u::WriteLe16(b.data(), 0xCAFEU);
-        u::WriteLe32(b.data() + 2, 0x12345678U);
-        u::WriteInt<std::uint16_t, true>(b.data() + 6, 0xABCDU);
-        u::WriteLe64(b.data() + 8, 0x0123456789ABCDEFULL);
-        return b[6] == 0xAB && u::TryReadInt<std::uint16_t, true>(b, 6) == 0xABCDU &&
-               u::ReadLe16(b.data()) == 0xCAFEU && u::TryReadLe32(b, 2) == 0x12345678U &&
-               !u::TryReadLe32(b, 13).has_value() &&
-               u::ReadLe64(b.data() + 8) == 0x0123456789ABCDEFULL &&
-               u::ReadBe24(kSample.data()) == 0x012345U &&
-               u::ReadLe<std::int16_t>(b.data()) == static_cast<std::int16_t>(0xCAFEU) &&
-               u::TryReadLe<std::int16_t>(b, 0) == static_cast<std::int16_t>(0xCAFEU) &&
-               !u::TryReadLe<std::int16_t>(b, 15).has_value();
+        core::endian::WriteLe16(b.data(), 0xCAFEU);
+        core::endian::WriteLe32(b.data() + 2, 0x12345678U);
+        core::endian::WriteInt<std::uint16_t, true>(b.data() + 6, 0xABCDU);
+        core::endian::WriteLe64(b.data() + 8, 0x0123456789ABCDEFULL);
+        return b[6] == 0xAB && core::endian::TryReadInt<std::uint16_t, true>(b, 6) == 0xABCDU &&
+               core::endian::ReadLe16(b.data()) == 0xCAFEU &&
+               core::endian::TryReadLe32(b, 2) == 0x12345678U &&
+               !core::endian::TryReadLe32(b, 13).has_value() &&
+               core::endian::ReadLe64(b.data() + 8) == 0x0123456789ABCDEFULL &&
+               core::endian::ReadBe24(kSample.data()) == 0x012345U &&
+               core::endian::ReadLe<std::int16_t>(b.data()) == static_cast<std::int16_t>(0xCAFEU) &&
+               core::endian::TryReadLe<std::int16_t>(b, 0) == static_cast<std::int16_t>(0xCAFEU) &&
+               !core::endian::TryReadLe<std::int16_t>(b, 15).has_value();
     }());
 static_assert(
     []
     {
         std::array<std::uint8_t, 10> buf{};
-        u::WriteLe<std::int16_t>(buf.data(), -1234);
-        u::WriteLe64(buf.data() + 2, 0x1122334455667788ULL);
-        u::ByteReader rd(buf);
+        core::endian::WriteLe<std::int16_t>(buf.data(), -1234);
+        core::endian::WriteLe64(buf.data() + 2, 0x1122334455667788ULL);
+        core::endian::ByteReader rd(buf);
         std::int16_t s = 0;
         std::uint64_t q = 0;
         return rd.Position() == 0U && rd.Remaining() == 10U && rd.ReadLe(s) && s == -1234 &&
                rd.ReadLe(q) && q == 0x1122334455667788ULL && rd.Empty() && !rd.ReadLe(s);
     }());
-static_assert(u::IsAsciiSpace(' ') && u::IsAsciiSpace('\t') && !u::IsAsciiSpace('a') &&
-              u::IsAsciiDigit('7') && !u::IsAsciiDigit('g') && u::IsAsciiAlpha('Q') &&
-              u::IsAsciiAlnum('9') && u::IsAsciiHex('f') && u::IsAsciiHex('F') &&
-              !u::IsAsciiHex('z') && u::ToLowerAsciiChar('Z') == 'z' &&
-              u::ToUpperAsciiChar('a') == 'A');
-static_assert(u::SplitMix64Mix(0ULL) == 0ULL);
+static_assert(core::string::IsAsciiSpace(' ') && core::string::IsAsciiSpace('\t') &&
+              !core::string::IsAsciiSpace('a') && core::string::IsAsciiDigit('7') &&
+              !core::string::IsAsciiDigit('g') && core::string::IsAsciiAlpha('Q') &&
+              core::string::IsAsciiAlnum('9') && core::string::IsAsciiHex('f') &&
+              core::string::IsAsciiHex('F') && !core::string::IsAsciiHex('z') &&
+              core::string::ToLowerAsciiChar('Z') == 'z' &&
+              core::string::ToUpperAsciiChar('a') == 'A');
+static_assert(core::rng::SplitMix64Mix(0ULL) == 0ULL);
 static_assert(
     []
     {
         std::uint64_t state = 0ULL;
-        const std::uint64_t first = u::NextSplitMix64(state);
-        return state == 0x9E3779B97F4A7C15ULL && first == 0xE220A8397B1DCDAFULL;
+        const std::uint64_t first = core::rng::NextSplitMix64(state);
+        auto prng = core::rng::Xoshiro256::Seed(12345ULL);
+        const std::uint64_t sample = prng.Next();
+        const std::uint64_t bounded = prng.NextBounded(100ULL);
+        return state == 0x9E3779B97F4A7C15ULL && first == 0xE220A8397B1DCDAFULL && sample != 0ULL &&
+               bounded < 100ULL;
     }());
 constexpr std::array<std::int16_t, 4> kSampleWords = {0x2301, 0x6745, -0x5477, -0x1033};
 constexpr std::uint64_t kSampleFnv = 0x9ED00E1AF2C13F65ULL;
-static_assert(u::Fnv1a64(kSample) == kSampleFnv);
-static_assert(u::Fnv1a64Le16<std::int16_t>(kSampleWords) == kSampleFnv);
-static_assert(u::Fnv1a64Update(u::Fnv1a64(std::span(kSample).first<3>()),
-                               std::span(kSample).subspan<3>()) == kSampleFnv);
-static_assert(u::Clamp(-5, 1, 10) == 1 && u::Clamp(4, 1, 10) == 4 && u::Clamp(99, 1, 10) == 10 &&
-              u::Clamp(7, 7, 7) == 7 && u::Clamp<std::uint64_t>(5U, 10U, 20U) == 10U &&
-              u::Clamp(2.5F, 0.0F, 1.0F) == 1.0F && u::Clamp(-0.5F, 0.0F, 1.0F) == 0.0F &&
-              u::Clamp(0.25F, 0.0F, 1.0F) == 0.25F && u::Clamp16(70000) == 32767 &&
-              u::Clamp16(-70000) == -32768 && u::Clamp16(-3) == -3);
-static_assert(u::CeilDiv(0, 100) == 0 && u::CeilDiv(1, 100) == 1 && u::CeilDiv(100, 100) == 1 &&
-              u::CeilDiv(101, 100) == 2 && u::CeilDiv(-1, 10) == 0 && u::CeilDiv(-11, 10) == -1 &&
-              u::CeilDiv<std::uint32_t>(7U, 2U) == 4U);
-static_assert(u::DivRoundNearest(255, 31) == 8 && u::DivRoundNearest(31 * 255, 31) == 255 &&
-              u::DivRoundNearest(127, 255) == 0 && u::DivRoundNearest(128, 255) == 1 &&
-              u::DivRoundNearest(100, 100) == 1);
-static_assert(u::MoveTowards(0.0F, 1.0F, 0.25F) == 0.25F &&
-              u::MoveTowards(1.0F, 0.0F, 0.25F) == 0.75F &&
-              u::MoveTowards(0.9F, 1.0F, 0.25F) == 1.0F && u::MoveTowards(3, 3, 10) == 3);
-static_assert(u::PosMod(-1, 12) == 11 && u::PosMod(13, 12) == 1 && u::PosMod(-12, 12) == 0 &&
-              u::PosMod(5, 12) == 5);
-static_assert(u::SignExtend<11>(0x7FFU) == -1 && u::SignExtend<11>(0x400U) == -1024 &&
-              u::SignExtend<11>(0x3FFU) == 1023 && u::SignExtend<11>(0xFFFFU) == -1);
-static_assert(u::AlignUp(13U, 4U) == 16U && u::AlignDown(13U, 4U) == 12U &&
-              u::AlignUp(2353U, 2352U) == 4704U && u::AlignUp(100U, 0U) == 100U &&
-              u::SignExtend<4>(0xFU) == -1 && u::SignExtend<12>(0x800U) == -2048 &&
-              u::XorChecksum(kSample) ==
+static_assert(core::hash::Fnv1a64(kSample) == kSampleFnv);
+static_assert(core::hash::Fnv1a64Le16<std::int16_t>(kSampleWords) == kSampleFnv);
+static_assert(core::hash::Fnv1a64Update(core::hash::Fnv1a64(std::span(kSample).first<3>()),
+                                        std::span(kSample).subspan<3>()) == kSampleFnv);
+static_assert(core::math::Clamp(-5, 1, 10) == 1 && core::math::Clamp(4, 1, 10) == 4 &&
+              core::math::Clamp(99, 1, 10) == 10 && core::math::Clamp(7, 7, 7) == 7 &&
+              core::math::Clamp<std::uint64_t>(5U, 10U, 20U) == 10U &&
+              core::math::Clamp(2.5F, 0.0F, 1.0F) == 1.0F &&
+              core::math::Clamp(-0.5F, 0.0F, 1.0F) == 0.0F &&
+              core::math::Clamp(0.25F, 0.0F, 1.0F) == 0.25F &&
+              core::math::Clamp16(70000) == 32767 && core::math::Clamp16(-70000) == -32768 &&
+              core::math::Clamp16(-3) == -3);
+static_assert(core::math::CeilDiv(0, 100) == 0 && core::math::CeilDiv(1, 100) == 1 &&
+              core::math::CeilDiv(100, 100) == 1 && core::math::CeilDiv(101, 100) == 2 &&
+              core::math::CeilDiv(-1, 10) == 0 && core::math::CeilDiv(-11, 10) == -1 &&
+              core::math::CeilDiv<std::uint32_t>(7U, 2U) == 4U);
+static_assert(core::math::DivRoundNearest(255, 31) == 8 &&
+              core::math::DivRoundNearest(31 * 255, 31) == 255 &&
+              core::math::DivRoundNearest(127, 255) == 0 &&
+              core::math::DivRoundNearest(128, 255) == 1 &&
+              core::math::DivRoundNearest(100, 100) == 1);
+static_assert(core::math::MoveTowards(0.0F, 1.0F, 0.25F) == 0.25F &&
+              core::math::MoveTowards(1.0F, 0.0F, 0.25F) == 0.75F &&
+              core::math::MoveTowards(0.9F, 1.0F, 0.25F) == 1.0F &&
+              core::math::MoveTowards(3, 3, 10) == 3);
+static_assert(core::math::PosMod(-1, 12) == 11 && core::math::PosMod(13, 12) == 1 &&
+              core::math::PosMod(-12, 12) == 0 && core::math::PosMod(5, 12) == 5);
+static_assert(core::math::SignExtend<11>(0x7FFU) == -1 &&
+              core::math::SignExtend<11>(0x400U) == -1024 &&
+              core::math::SignExtend<11>(0x3FFU) == 1023 &&
+              core::math::SignExtend<11>(0xFFFFU) == -1);
+static_assert(core::math::AlignUp(13U, 4U) == 16U && core::math::AlignDown(13U, 4U) == 12U &&
+              core::math::AlignUp(2353U, 2352U) == 4704U && core::math::AlignUp(100U, 0U) == 100U &&
+              core::math::SignExtend<4>(0xFU) == -1 &&
+              core::math::SignExtend<12>(0x800U) == -2048 &&
+              core::math::XorChecksum(kSample) ==
                   (0x01U ^ 0x23U ^ 0x45U ^ 0x67U ^ 0x89U ^ 0xABU ^ 0xCDU ^ 0xEFU));
 
 CORE_NOINLINE void TestStringsAndFs()
 {
-    CHECK((u::TrimAscii(" \t hi \r\n") == "hi" && u::TrimAscii(" \t ").empty() &&
-           u::TrimRightAscii(" \t hi \r\n") == " \t hi"));
-    CHECK((u::LowerAscii("AbC-1_z!") == "abc-1_z!" && u::UpperAscii("AbC-1_z!") == "ABC-1_Z!"));
-    CHECK((u::EqualsIgnoreCaseAscii("SLUS_004.22", "slus_004.22") &&
-           !u::EqualsIgnoreCaseAscii("abc", "abd") &&
-           u::StartsWithIgnoreCaseAscii("BOOT = cdrom:", "boot =") &&
-           !u::StartsWithIgnoreCaseAscii("ab", "abc") &&
-           u::EndsWithIgnoreCaseAscii("Game.CUE", ".cue") &&
-           !u::EndsWithIgnoreCaseAscii("a", ".cue") &&
-           u::ContainsIgnoreCaseAscii("AlphaBetaGamma", "BETA") &&
-           u::ContainsIgnoreCaseAscii("abc", "") && !u::ContainsIgnoreCaseAscii("ab", "abc")));
+    CHECK((core::string::TrimAscii(" \t hi \r\n") == "hi" &&
+           core::string::TrimAscii(" \t ").empty() &&
+           core::string::TrimRightAscii(" \t hi \r\n") == " \t hi"));
+    CHECK((core::string::LowerAscii("AbC-1_z!") == "abc-1_z!" &&
+           core::string::UpperAscii("AbC-1_z!") == "ABC-1_Z!"));
+    CHECK((core::string::EqualsIgnoreCaseAscii("SLUS_004.22", "slus_004.22") &&
+           !core::string::EqualsIgnoreCaseAscii("abc", "abd") &&
+           core::string::StartsWithIgnoreCaseAscii("BOOT = cdrom:", "boot =") &&
+           !core::string::StartsWithIgnoreCaseAscii("ab", "abc") &&
+           core::string::EndsWithIgnoreCaseAscii("Game.CUE", ".cue") &&
+           !core::string::EndsWithIgnoreCaseAscii("a", ".cue") &&
+           core::string::ContainsIgnoreCaseAscii("AlphaBetaGamma", "BETA") &&
+           core::string::ContainsIgnoreCaseAscii("abc", "") &&
+           !core::string::ContainsIgnoreCaseAscii("ab", "abc")));
     std::string replaced = "foo/bar/foo";
-    u::ReplaceAll(replaced, "foo", "baz");
+    core::string::ReplaceAll(replaced, "foo", "baz");
     CHECK(replaced == "baz/bar/baz");
-    CHECK(u::ParseInt<int>("42") == 42);
-    CHECK(u::ParseInt<int>("-17") == -17);
-    CHECK(u::ParseInt<std::uint32_t>("ff", 16) == 255U);
-    CHECK(!u::ParseInt<int>("42x").has_value());
-    CHECK(!u::ParseInt<int>(" 42").has_value());
-    CHECK(!u::ParseInt<int>("").has_value());
-    CHECK(u::ParseFiniteFloat<double>("3.5") == doctest::Approx(3.5));
-    CHECK(u::ParseFiniteFloat<float>("-0.25") == doctest::Approx(-0.25F));
-    CHECK(!u::ParseFiniteFloat<double>("inf").has_value());
-    CHECK(!u::ParseFiniteFloat<double>("nan").has_value());
-    CHECK(!u::ParseFiniteFloat<double>("1.0x").has_value());
-    CHECK(!u::ParseFiniteFloat<double>(" 1.0").has_value());
+    CHECK(core::string::ParseInt<int>("42") == 42);
+    CHECK(core::string::ParseInt<int>("-17") == -17);
+    CHECK(core::string::ParseInt<std::uint32_t>("ff", 16) == 255U);
+    CHECK(!core::string::ParseInt<int>("42x").has_value());
+    CHECK(!core::string::ParseInt<int>(" 42").has_value());
+    CHECK(!core::string::ParseInt<int>("").has_value());
+    CHECK(core::string::ParseFiniteFloat<double>("3.5") == doctest::Approx(3.5));
+    CHECK(core::string::ParseFiniteFloat<float>("-0.25") == doctest::Approx(-0.25F));
+    CHECK(!core::string::ParseFiniteFloat<double>("inf").has_value());
+    CHECK(!core::string::ParseFiniteFloat<double>("nan").has_value());
+    CHECK(!core::string::ParseFiniteFloat<double>("1.0x").has_value());
+    CHECK(!core::string::ParseFiniteFloat<double>(" 1.0").has_value());
     const std::string_view hash_text = "bof3";
-    CHECK(u::Fnv1a64(hash_text) == u::Fnv1a64(u::AsBytes(hash_text)));
-    CHECK(u::FastHash64(hash_text) == u::FastHash64(u::AsBytes(hash_text)));
-    CHECK(u::Fnv1a64Update(u::kFnv1a64OffsetBasis, hash_text) == u::Fnv1a64(hash_text));
+    CHECK(core::hash::Fnv1a64(hash_text) == core::hash::Fnv1a64(core::hash::AsBytes(hash_text)));
+    CHECK(core::hash::FastHash64(hash_text) ==
+          core::hash::FastHash64(core::hash::AsBytes(hash_text)));
+    CHECK(core::hash::Fnv1a64Update(core::hash::kFnv1a64OffsetBasis, hash_text) ==
+          core::hash::Fnv1a64(hash_text));
     const std::uint64_t val64 = 0x0102030405060708ULL;
-    CHECK(u::Fnv1a64UpdateLe64(u::kFnv1a64OffsetBasis, val64) == u::Fnv1a64(u::AsBytes(val64)));
-    CHECK(u::HashCombine64(1ULL, 2ULL) != 1ULL);
+    CHECK(core::hash::Fnv1a64UpdateLe64(core::hash::kFnv1a64OffsetBasis, val64) ==
+          core::hash::Fnv1a64(core::hash::AsBytes(val64)));
+    CHECK(core::hash::HashCombine64(1ULL, 2ULL) != 1ULL);
     std::vector<std::uint8_t> appended;
-    u::AppendLe<std::int16_t>(appended, -513);
-    CHECK((appended.size() == 2U && u::TryReadLe<std::int16_t>(appended, 0) == -513));
+    core::endian::AppendLe<std::int16_t>(appended, -513);
+    CHECK((appended.size() == 2U && core::endian::TryReadLe<std::int16_t>(appended, 0) == -513));
+    std::vector<std::byte> appended_bytes;
+    core::endian::AppendLe<std::uint32_t>(appended_bytes, 0x12345678U);
+    core::endian::AppendLe<std::uint32_t>(appended_bytes, 3U);
+    for (const char c : std::string_view("abc"))
+    {
+        appended_bytes.push_back(static_cast<std::byte>(c));
+    }
+    core::endian::ByteReader br_bytes(appended_bytes);
+    std::uint32_t roundtrip_u32 = 0U;
+    std::string roundtrip_str;
+    CHECK((br_bytes.ReadLe(roundtrip_u32) && roundtrip_u32 == 0x12345678U &&
+           br_bytes.ReadStringLe32(roundtrip_str) && roundtrip_str == "abc" && br_bytes.Empty()));
     std::array<std::uint8_t, 12> br_buf{};
-    u::WriteLe32(br_buf.data(), std::bit_cast<std::uint32_t>(1.5F));
-    u::WriteLe64(br_buf.data() + 4, std::bit_cast<std::uint64_t>(-2.25));
-    u::ByteReader br(br_buf);
+    core::endian::WriteLe32(br_buf.data(), std::bit_cast<std::uint32_t>(1.5F));
+    core::endian::WriteLe64(br_buf.data() + 4, std::bit_cast<std::uint64_t>(-2.25));
+    core::endian::ByteReader br(br_buf);
     float f32 = 0.0F;
     double f64 = 0.0;
     CHECK((br.ReadF32Le(f32) && f32 == 1.5F && br.ReadF64Le(f64) && f64 == -2.25 && br.Empty()));
-    CHECK((u::AsBytes(std::span<const std::int16_t>(kSampleWords.data(), 0U)).empty()));
-    CHECK((u::AsBytes(val64).size() == sizeof(val64)));
-    const auto split = u::SplitTrimmed(" , alpha , , beta , ", ',');
+    CHECK((core::hash::AsBytes(std::span<const std::int16_t>(kSampleWords.data(), 0U)).empty()));
+    CHECK((core::hash::AsBytes(val64).size() == sizeof(val64)));
+    const auto split = core::string::SplitTrimmed(" , alpha , , beta , ", ',');
     CHECK((split.size() == 2 && split[0] == "alpha" && split[1] == "beta" &&
-           u::SplitTrimmed("A ++ B", '+', false).size() == 3));
+           core::string::SplitTrimmed("A ++ B", '+', false).size() == 3));
     const std::array<std::uint8_t, 4> hex = {0x00, 0x0A, 0xDE, 0xAF};
-    CHECK((u::HexEncode(hex) == "000adeaf" && u::HexEncode(hex, true) == "000ADEAF"));
-    CHECK(u::PathUTF8(fs::path{}).empty());
-    CHECK(u::PathUTF8(fs::path("dir/file name.bin")) == "dir/file name.bin");
-    CHECK(u::PathUTF8(fs::path(u8"caf\u00E9/\u65E5\u672C\u8A9E.bin")) ==
+    CHECK((core::string::HexEncode(hex) == "000adeaf" &&
+           core::string::HexEncode(hex, true) == "000ADEAF"));
+    CHECK(core::fs::PathUTF8(fs::path{}).empty());
+    CHECK(core::fs::PathUTF8(fs::path("dir/file name.bin")) == "dir/file name.bin");
+    CHECK(core::fs::PathUTF8(fs::path(u8"caf\u00E9/\u65E5\u672C\u8A9E.bin")) ==
           "caf\xC3\xA9/\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E.bin");
 #if !defined(__EMSCRIPTEN__)
     std::string launch_err;
-    CHECK(!core::LaunchProcessDetached(fs::path("/nonexistent/bof3_launch_detached_missing"), {},
-                                       &launch_err));
+    CHECK(!core::os::LaunchProcessDetached(fs::path("/nonexistent/bof3_launch_detached_missing"),
+                                           {}, &launch_err));
     CHECK(!launch_err.empty());
 #endif
 
@@ -196,19 +234,20 @@ CORE_NOINLINE void TestStringsAndFs()
     const fs::path file = dir / "a" / "b" / "data.bin";
     const std::vector<std::uint8_t> v1 = {0x00, 0x01, 0xFF};
     const std::vector<std::uint8_t> v2 = {0x42, 0x43};
-    CHECK((u::WriteFileAtomic(file, v1, &err) && err.empty() && u::ReadFileBytes(file) == v1 &&
+    CHECK((core::fs::WriteFileAtomic(file, v1, &err) && err.empty() &&
+           core::fs::ReadFileBytes(file) == v1 &&
            !fs::exists(fs::path(file.string() + ".tmp"), ec)));
-    CHECK((u::WriteFileAtomic(file, v2, &err) && u::ReadFileBytes(file) == v2 &&
-           !u::ReadFileBytes(dir / "missing.bin", &err).has_value() && !err.empty()));
+    CHECK((core::fs::WriteFileAtomic(file, v2, &err) && core::fs::ReadFileBytes(file) == v2 &&
+           !core::fs::ReadFileBytes(dir / "missing.bin", &err).has_value() && !err.empty()));
     const fs::path out_path = dir / "out" / "audio.bin";
-    CHECK(u::EnsureParentDir(out_path, &err));
-    if (u::memory::UniqueFile out = u::OpenFile(out_path, "wb"))
+    CHECK(core::fs::EnsureParentDir(out_path, &err));
+    if (u::memory::UniqueFile out = core::fs::OpenFile(out_path, "wb"))
     {
         (void)std::fwrite("RIFF", 1U, 4U, out.get());
     }
-    CHECK(!u::OpenFile(out_path, "wbx"));
-    CHECK((u::ReadFileBytes(out_path) == std::vector<std::uint8_t>{'R', 'I', 'F', 'F'} &&
-           !u::OpenFile(dir, "wb")));
+    CHECK(!core::fs::OpenFile(out_path, "wbx"));
+    CHECK((core::fs::ReadFileBytes(out_path) == std::vector<std::uint8_t>{'R', 'I', 'F', 'F'} &&
+           !core::fs::OpenFile(dir, "wb")));
     fs::remove_all(dir, ec);
 }
 
@@ -298,7 +337,7 @@ void TestAsyncLog()
     std::array<char, 256> tail{};
     CHECK(u::Log::CopyTailUnsafe(tail) > 0U);
     u::Log::Close();
-    const auto bytes = u::ReadFileBytes(log_file);
+    const auto bytes = core::fs::ReadFileBytes(log_file);
     CHECK((bytes.has_value() && !bytes->empty()));
     fs::remove(log_file, ec);
     u::Log::SetStderr(true);
@@ -697,9 +736,9 @@ void TestArenaAndMappedFile()
 
     const fs::path map_file = fs::temp_directory_path() / "bof3_mapped_file_test.bin";
     const std::array<std::uint8_t, 5> payload = {1U, 2U, 3U, 4U, 5U};
-    CHECK(u::WriteFileAtomic(map_file, payload));
+    CHECK(core::fs::WriteFileAtomic(map_file, payload));
     {
-        const u::MappedFile mapped = u::MappedFile::Open(map_file, true);
+        const core::fs::MappedFile mapped = core::fs::MappedFile::Open(map_file, true);
         CHECK(mapped.IsOpen());
         CHECK(mapped.Size() == payload.size());
         CHECK(mapped.Bytes().size() == payload.size());
@@ -749,9 +788,9 @@ void TestSharedScratchLease()
 
 void TestFastHash()
 {
-    const std::uint64_t empty = u::FastHash64(std::span<const std::uint8_t>{});
-    CHECK(empty == u::FastHash64(std::span<const std::uint8_t>{}));
-    CHECK(empty != u::FastHash64(std::span<const std::uint8_t>{}, 1ULL));
+    const std::uint64_t empty = core::hash::FastHash64(std::span<const std::uint8_t>{});
+    CHECK(empty == core::hash::FastHash64(std::span<const std::uint8_t>{}));
+    CHECK(empty != core::hash::FastHash64(std::span<const std::uint8_t>{}, 1ULL));
     std::vector<std::uint8_t> buf(256U);
     for (std::size_t i = 0U; i < buf.size(); ++i)
     {
@@ -762,17 +801,17 @@ void TestFastHash()
           std::size_t{17U}, std::size_t{48U}, std::size_t{49U}, std::size_t{256U}})
     {
         const std::span<const std::uint8_t> slice(buf.data(), len);
-        const std::uint64_t h0 = u::FastHash64(slice);
-        CHECK(h0 == u::FastHash64(slice));
+        const std::uint64_t h0 = core::hash::FastHash64(slice);
+        CHECK(h0 == core::hash::FastHash64(slice));
         buf[len - 1U] ^= 1U;
-        CHECK(u::FastHash64(slice) != h0);
+        CHECK(core::hash::FastHash64(slice) != h0);
         buf[len - 1U] ^= 1U;
     }
 }
 
 void TestSha256()
 {
-    CHECK(!u::Sha256::BackendName().empty());
+    CHECK(!core::hash::Sha256::BackendName().empty());
 
     struct Vector
     {
@@ -791,11 +830,11 @@ void TestSha256()
     }};
     for (const Vector& v : kVectors)
     {
-        const std::string one_shot = u::Sha256::Hex(v.input);
+        const std::string one_shot = core::hash::Sha256::Hex(v.input);
         CHECK(one_shot == v.expected);
         CHECK(one_shot == picosha2::hash256_hex_string(v.input.begin(), v.input.end()));
 
-        u::Sha256 stream;
+        core::hash::Sha256 stream;
         CHECK(stream.Ok());
         stream.Update(v.input);
         CHECK(stream.FinalizeHex() == v.expected);
@@ -805,8 +844,8 @@ void TestSha256()
     const std::string million_a(1000000U, 'a');
     constexpr std::string_view kMillionExpected =
         "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0";
-    CHECK(u::Sha256::Hex(million_a) == kMillionExpected);
-    u::Sha256 chunked;
+    CHECK(core::hash::Sha256::Hex(million_a) == kMillionExpected);
+    core::hash::Sha256 chunked;
     constexpr std::size_t kChunk = 16384U;
     for (std::size_t off = 0U; off < million_a.size(); off += kChunk)
     {
@@ -829,13 +868,13 @@ void TestSha256()
         const std::span<const std::byte> byte_span(reinterpret_cast<const std::byte*>(buf.data()),
                                                    len);
         const std::string ref = picosha2::hash256_hex_string(u8_span.begin(), u8_span.end());
-        CHECK(u::Sha256::Hex(u8_span) == ref);
-        CHECK(u::Sha256::Hex(byte_span) == ref);
-        const auto digest = u::Sha256::Digest(u8_span);
+        CHECK(core::hash::Sha256::Hex(u8_span) == ref);
+        CHECK(core::hash::Sha256::Hex(byte_span) == ref);
+        const auto digest = core::hash::Sha256::Digest(u8_span);
         CHECK(digest.has_value());
         if (digest)
         {
-            CHECK(u::Sha256::FormatHex(*digest) == ref);
+            CHECK(core::hash::Sha256::FormatHex(*digest) == ref);
         }
     }
 }
@@ -892,12 +931,12 @@ void CheckSprintf()
 
 void TestClockRatesAndPause()
 {
-    const auto ntsc = u::TickRateFor(u::VideoStandard::Ntsc);
-    const auto pal = u::TickRateFor(u::VideoStandard::Pal);
+    const auto ntsc = core::clock::TickRateFor(core::clock::VideoStandard::Ntsc);
+    const auto pal = core::clock::TickRateFor(core::clock::VideoStandard::Pal);
     CHECK((ntsc.num == 29913 && ntsc.den == 500 && pal.num == 50 && pal.den == 1));
-    u::FrameClock clock(u::VideoStandard::Pal);
+    core::clock::FrameClock clock(core::clock::VideoStandard::Pal);
     clock.SetPaused(true);
-    CHECK(clock.Advance(u::FrameClock::kNsPerSecond).vblanks == 0U);
+    CHECK(clock.Advance(core::clock::FrameClock::kNsPerSecond).vblanks == 0U);
     clock.RequestSingleStep();
     CHECK((clock.Advance(0).vblanks == 1U && clock.Advance(0).vblanks == 0U));
 }
@@ -1291,14 +1330,14 @@ void WriteTextFile(const fs::path& path, std::string_view text)
 {
     std::string err;
     const std::vector<std::uint8_t> bytes(text.begin(), text.end());
-    CHECK(u::WriteFileAtomic(path, bytes, &err));
+    CHECK(core::fs::WriteFileAtomic(path, bytes, &err));
 }
 
 void CheckFileWatcherModifyAndDebounce(const fs::path& dir)
 {
     const fs::path target = dir / "config.toml";
     WriteTextFile(target, "a=1\n");
-    u::FileWatcher watcher;
+    core::fs::FileWatcher watcher;
     constexpr std::uint32_t kDebounceMs = 150U;
     const std::uint64_t id = watcher.AddFile("config", target, kDebounceMs);
     CHECK((id != 0U && watcher.Count() == 1U));
@@ -1321,7 +1360,7 @@ void CheckFileWatcherModifyAndDebounce(const fs::path& dir)
 void CheckFileWatcherCreateDeleteAndForce(const fs::path& dir)
 {
     const fs::path target = dir / "later.txt";
-    u::FileWatcher watcher;
+    core::fs::FileWatcher watcher;
     constexpr std::uint32_t kZeroDebounceMs = 0U;
     const std::uint64_t id = watcher.AddFile("later", target, kZeroDebounceMs);
     CHECK(watcher.Snapshot()[0].missing);
@@ -1348,7 +1387,7 @@ void CheckFileWatcherDirectoryFilters(const fs::path& dir)
     const fs::path sub = dir / "nested";
     std::error_code ec;
     fs::create_directories(sub, ec);
-    u::FileWatcher watcher;
+    core::fs::FileWatcher watcher;
     constexpr std::uint32_t kZeroDebounceMs = 0U;
     const std::uint64_t flat_id =
         watcher.AddDirectory("flat", dir, {"lua"}, false, kZeroDebounceMs);
@@ -1377,7 +1416,7 @@ void CheckFileWatcherNestedSubdirAndIgnore(const fs::path& dir)
     const fs::path root = dir / "dynamic";
     std::error_code ec;
     fs::create_directories(root, ec);
-    u::FileWatcher watcher;
+    core::fs::FileWatcher watcher;
     constexpr std::uint32_t kZeroDebounceMs = 0U;
     const std::uint64_t id = watcher.AddDirectory("dyn", root, {".lua"}, true, kZeroDebounceMs);
     CHECK(watcher.Poll(10U).empty());
@@ -1445,68 +1484,75 @@ void TestFileWatcher()
 
 CORE_NOINLINE void TestMathEpsilon()
 {
-    static_assert(u::kEpsilon<float> == 1e-5F);
-    static_assert(u::kEpsilon<double> == 1e-9);
-    static_assert(u::kEpsilon<long double> == 1e-12L);
-    static_assert(u::NearZero(0.0F) && u::NearZero(-0.0F));
-    static_assert(u::NearZero(u::kEpsilon<float>) && u::NearZero(-u::kEpsilon<float>));
-    static_assert(!u::NearZero(1e-4F) && !u::NearZero(-1e-4F));
-    static_assert(u::NearZero(0.05F, 0.1F) && !u::NearZero(-0.2F, 0.1F));
-    static_assert(u::NearlyEqual(1.0, 1.0 + 5e-10) && u::NearlyEqual(-1.0, -1.0 - 5e-10));
-    static_assert(!u::NearlyEqual(1.0, 1.0 + 1e-8) && !u::NearlyEqual(-1.0, -1.0 - 1e-8));
-    static_assert(u::NearlyEqual(1.0L, 1.0L + 5e-13L) && !u::NearlyEqual(1.0L, 1.0L + 1e-11L));
+    static_assert(core::math::kEpsilon<float> == 1e-5F);
+    static_assert(core::math::kEpsilon<double> == 1e-9);
+    static_assert(core::math::kEpsilon<long double> == 1e-12L);
+    static_assert(core::math::NearZero(0.0F) && core::math::NearZero(-0.0F));
+    static_assert(core::math::NearZero(core::math::kEpsilon<float>) &&
+                  core::math::NearZero(-core::math::kEpsilon<float>));
+    static_assert(!core::math::NearZero(1e-4F) && !core::math::NearZero(-1e-4F));
+    static_assert(core::math::NearZero(0.05F, 0.1F) && !core::math::NearZero(-0.2F, 0.1F));
+    static_assert(core::math::NearlyEqual(1.0, 1.0 + 5e-10) &&
+                  core::math::NearlyEqual(-1.0, -1.0 - 5e-10));
+    static_assert(!core::math::NearlyEqual(1.0, 1.0 + 1e-8) &&
+                  !core::math::NearlyEqual(-1.0, -1.0 - 1e-8));
+    static_assert(core::math::NearlyEqual(1.0L, 1.0L + 5e-13L) &&
+                  !core::math::NearlyEqual(1.0L, 1.0L + 1e-11L));
 
     const double qnan = std::numeric_limits<double>::quiet_NaN();
     const double inf = std::numeric_limits<double>::infinity();
-    CHECK((!u::NearZero(qnan) && !u::NearZero(inf) && !u::NearZero(-inf)));
     CHECK(
-        (!u::NearlyEqual(qnan, 0.0) && !u::NearlyEqual(0.0, qnan) && !u::NearlyEqual(qnan, qnan)));
-    CHECK(!u::NearlyEqual(inf, inf));
+        (!core::math::NearZero(qnan) && !core::math::NearZero(inf) && !core::math::NearZero(-inf)));
+    CHECK((!core::math::NearlyEqual(qnan, 0.0) && !core::math::NearlyEqual(0.0, qnan) &&
+           !core::math::NearlyEqual(qnan, qnan)));
+    CHECK(!core::math::NearlyEqual(inf, inf));
 }
 
 CORE_NOINLINE void TestHex()
 {
-    CHECK((u::IsHexDigest("", 0U) && !u::IsHexDigest("", 1U)));
-    CHECK(u::IsHexDigest("0123456789abcdef", 16U));
-    CHECK(u::IsHexDigest("0123456789ABCDEF", 16U));
-    CHECK(u::IsHexDigest("0123456789ABCDEF", 16U, true));
-    CHECK(!u::IsHexDigest("0123456789ABCDEF", 16U, false));
-    CHECK(u::IsHexDigest("0123456789abcdef", 16U, false));
-    CHECK((!u::IsHexDigest("abcd", 6U) && !u::IsHexDigest("abcdef", 4U)));
-    CHECK((!u::IsHexDigest("abg0", 4U) && !u::IsHexDigest("ab 0", 4U)));
+    CHECK((core::string::IsHexDigest("", 0U) && !core::string::IsHexDigest("", 1U)));
+    CHECK(core::string::IsHexDigest("0123456789abcdef", 16U));
+    CHECK(core::string::IsHexDigest("0123456789ABCDEF", 16U));
+    CHECK(core::string::IsHexDigest("0123456789ABCDEF", 16U, true));
+    CHECK(!core::string::IsHexDigest("0123456789ABCDEF", 16U, false));
+    CHECK(core::string::IsHexDigest("0123456789abcdef", 16U, false));
+    CHECK((!core::string::IsHexDigest("abcd", 6U) && !core::string::IsHexDigest("abcdef", 4U)));
+    CHECK((!core::string::IsHexDigest("abg0", 4U) && !core::string::IsHexDigest("ab 0", 4U)));
 
-    const auto empty_hex = u::HexDecode("");
+    const auto empty_hex = core::string::HexDecode("");
     CHECK((empty_hex.has_value() && empty_hex->empty()));
-    const auto decoded = u::HexDecode("000aDeAF");
+    const auto decoded = core::string::HexDecode("000aDeAF");
     CHECK((decoded.has_value() && *decoded == (std::vector<std::uint8_t>{0x00, 0x0A, 0xDE, 0xAF})));
-    CHECK((!u::HexDecode("a").has_value() && !u::HexDecode("abc").has_value()));
-    CHECK((!u::HexDecode("zz").has_value() && !u::HexDecode("0g").has_value()));
+    CHECK(
+        (!core::string::HexDecode("a").has_value() && !core::string::HexDecode("abc").has_value()));
+    CHECK(
+        (!core::string::HexDecode("zz").has_value() && !core::string::HexDecode("0g").has_value()));
 }
 
 CORE_NOINLINE void TestUTF8()
 {
     std::string utf8;
-    u::AppendUTF8(utf8, U'A');
-    u::AppendUTF8(utf8, 0x00U);
-    u::AppendUTF8(utf8, 0x7FU);
+    core::string::AppendUTF8(utf8, U'A');
+    core::string::AppendUTF8(utf8, 0x00U);
+    core::string::AppendUTF8(utf8, 0x7FU);
     CHECK(utf8 == std::string("A\0\x7F", 3U));
 
     utf8.clear();
-    u::AppendUTF8(utf8, 0x80U);
-    u::AppendUTF8(utf8, 0xE9U);
-    u::AppendUTF8(utf8, 0x7FFU);
+    core::string::AppendUTF8(utf8, 0x80U);
+    core::string::AppendUTF8(utf8, 0xE9U);
+    core::string::AppendUTF8(utf8, 0x7FFU);
     CHECK(utf8 == "\xC2\x80\xC3\xA9\xDF\xBF");
 
     utf8.clear();
-    u::AppendUTF8(utf8, 0x800U);
-    u::AppendUTF8(utf8, 0x3042U);
-    u::AppendUTF8(utf8, 0xFFFFU);
+    core::string::AppendUTF8(utf8, 0x800U);
+    core::string::AppendUTF8(utf8, 0x3042U);
+    core::string::AppendUTF8(utf8, 0xFFFFU);
     CHECK(utf8 == "\xE0\xA0\x80\xE3\x81\x82\xEF\xBF\xBF");
 
     utf8.clear();
-    u::AppendUTF8(utf8, 0x10000U);
-    u::AppendUTF8(utf8, 0x1F600U);
-    u::AppendUTF8(utf8, 0x10FFFFU);
+    core::string::AppendUTF8(utf8, 0x10000U);
+    core::string::AppendUTF8(utf8, 0x1F600U);
+    core::string::AppendUTF8(utf8, 0x10FFFFU);
     CHECK(utf8 == "\xF0\x90\x80\x80\xF0\x9F\x98\x80\xF4\x8F\xBF\xBF");
 
     const std::string replacement = "\xEF\xBF\xBD";
@@ -1514,7 +1560,7 @@ CORE_NOINLINE void TestUTF8()
          {char32_t{0xD800U}, char32_t{0xDFFFU}, char32_t{0x110000U}, char32_t{0xFFFFFFFFU}})
     {
         utf8.clear();
-        u::AppendUTF8(utf8, bad);
+        core::string::AppendUTF8(utf8, bad);
         CHECK(utf8 == replacement);
     }
 }

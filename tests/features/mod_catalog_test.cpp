@@ -1,5 +1,5 @@
 #include "../suite.h"
-#include "features/mods/mod_catalog.h"
+#include "engine/modding/mod_catalog.h"
 
 #include <cstddef>
 #include <cstdio>
@@ -69,6 +69,25 @@ bool ExtraTexturePacks()
            lit.size() == 1 && covered.front().texture_digest != lit.front().texture_digest;
 }
 
+bool CompanionPacks()
+{
+    for (const auto* name : {"normal", "orm", "emit", "alias", "lighting", "palette"})
+    {
+        const auto pack = modding::DiscoverMods(name);
+        if (pack.size() != 1 || pack.front().texture_digest.empty())
+        {
+            std::fprintf(stderr, "Missing companion pack %s\n", name);
+            return false;
+        }
+    }
+    const auto mix = modding::DiscoverMods("mix");
+    const auto changed_map = modding::DiscoverMods("mix-map");
+    const auto changed_rule = modding::DiscoverMods("mix-rule");
+    return mix.size() == 1 && changed_map.size() == 1 && changed_rule.size() == 1 &&
+           mix.front().texture_digest != changed_map.front().texture_digest &&
+           mix.front().texture_digest != changed_rule.front().texture_digest;
+}
+
 bool ScriptEntryPacks()
 {
     const auto mods = modding::DiscoverMods("script-entries");
@@ -93,7 +112,7 @@ namespace
 int RunTest(int argc, char** argv)
 {
     if (!IsolatedPacks() || !BundledPacks() || !TexturePacks() || !ExtraTexturePacks() ||
-        !ScriptEntryPacks() || !Limited())
+        !CompanionPacks() || !ScriptEntryPacks() || !Limited())
     {
         std::fputs("Pack order, isolation, content or limit failed\n", stderr);
         return 1;

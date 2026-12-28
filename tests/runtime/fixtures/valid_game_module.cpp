@@ -1,8 +1,7 @@
-#include "console/cdrom/disc.h"
-
-#include "base/os/os.h"
-#include "runtime/game.h"
-#include "runtime/game_module.h"
+#include "compat/psx/cdrom/disc.h"
+#include "engine/platform/os/os.h"
+#include "sdk/runtime/game.h"
+#include "sdk/runtime/game_module.h"
 
 namespace
 {

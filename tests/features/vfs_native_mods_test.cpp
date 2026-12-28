@@ -1,17 +1,16 @@
-#include "console/cdrom/disc.h"
-#include "console/cdrom/disc_catalog.h"
-
-#include "base/fs/fs.h"
-#include "base/log/log.h"
-#include "base/math/hash.h"
+#include "compat/psx/cdrom/disc.h"
+#include "compat/psx/cdrom/disc_catalog.h"
 #include "engine/assets/asset_source.h"
+#include "engine/core/fs/fs.h"
+#include "engine/core/log/log.h"
+#include "engine/core/math/hash.h"
 #include "engine/media/image_decode.h"
+#include "engine/modding/native_mod_loader.h"
+#include "engine/modding/script/manifest.h"
+#include "engine/runtime/game_module_loader.h"
 #include "engine/saves/saves.h"
 #include "engine/settings/options.h"
-#include "features/mods/native_mod_loader.h"
-#include "features/mods/script/manifest.h"
-#include "runtime/game.h"
-#include "runtime/game_module_loader.h"
+#include "sdk/runtime/game.h"
 
 #include <algorithm>
 #include <array>
@@ -62,8 +61,8 @@ struct TempDir
 
 void WriteBytes(const fs::path& path, std::span<const std::uint8_t> data)
 {
-    CHECK(core::EnsureParentDir(path));
-    CHECK(core::WriteFileAtomic(path, data));
+    CHECK(core::fs::EnsureParentDir(path));
+    CHECK(core::fs::WriteFileAtomic(path, data));
 }
 
 void WriteText(const fs::path& path, std::string_view text)
@@ -368,7 +367,7 @@ void TestSharedXaAndEmiMount()
     std::array<std::uint8_t, psx::kRawSectorSize> sector{};
     CHECK(raw->ReadSector(14U, sector.data()));
     const auto key = std::format("media/xa/logo/movie.str/00000001-{:016x}.s16le",
-                                 core::Fnv1a64(std::span(sector).last(psx::kXaSectorSize)));
+                                 core::hash::Fnv1a64(std::span(sector).last(psx::kXaSectorSize)));
     const std::string audio(8064, 'a');
     const std::string graphic(psx::kSectorSize, 'b');
     const std::array<std::pair<std::string_view, std::string_view>, 3> files{

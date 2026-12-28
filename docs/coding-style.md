@@ -17,15 +17,15 @@ Keep dependencies strictly downward along the layer DAG defined in `arch_rules.t
 [architecture.md](architecture.md).
 
 - Keep interfaces shallow, explicit, and testable without host globals or hidden singletons.
-- Keep pure contracts free of upper-layer dependencies: `hooks_abi` (`src/api/hooks/`) and `modding`
-  (`src/features/mods/script/`) build without `platform`, `core`, `psx`, `game`, `frontend`,
+- Keep pure contracts free of upper-layer dependencies: `hooks_abi` (`src/sdk/hooks/`) and `modding`
+  (`src/engine/modding/script/`) build without `platform`, `core`, `psx`, `game`, `frontend`,
   `engine`, `app`, or `third_party` headers.
-- Keep all mod API surfaces inside `src/features/mods/script/` and `src/api/mod/mod_api.h`
+- Keep all mod API surfaces inside `src/engine/modding/script/` and `src/sdk/mod/mod_api.h`
   (namespace `modding`). Do not add a versioned mod API directory or versioned `modding`
   sub-namespace.
-- Put OS, SDL3, and rendering-backend details behind adapters in `src/platform/` and `src/base/`; do
-  not leak `SDL3/`, shader headers, or `third_party/psyz/` into `core`, `machine`, `game`, or pure
-  drawing UI modules.
+- Put OS, SDL3, and rendering-backend details behind adapters in `src/engine/platform/` and
+  `src/engine/core/`; do not leak `SDL3/`, shader headers, or `third_party/psyz/` into `core`,
+  `machine`, `game`, or pure drawing UI modules.
 - Pass narrow interfaces, value types, or `std::span` / `std::string_view` across boundaries instead
   of exposing internal container layouts or concrete host classes.
 - Never silently alter a layer rule or expand `tools/ast-grep/boundaries/baseline.txt` to hide a new
@@ -35,8 +35,8 @@ Keep dependencies strictly downward along the layer DAG defined in `arch_rules.t
 
 Everything below the application layer (engine, runtime, renderer, audio/SPU, format, and game
 backends) is implemented in C++ under `src/`, exposing narrow C ABI headers for cross-language, FFI,
-and plugin consumers (for example `src/api/hooks/bof3_hook_abi.h`, `src/api/runtime/game_module.h`,
-and `src/api/mod/mod_api.h`) or C++ ABI interfaces for native C++ consumers.
+and plugin consumers (for example `src/sdk/hooks/bof3_hook_abi.h`, `src/sdk/runtime/game_module.h`,
+and `src/sdk/mod/mod_api.h`) or C++ ABI interfaces for native C++ consumers.
 
 Rust is allowed at the application and consumer layer only: standalone CLIs, desktop GUI editors and
 inspectors, packaging and inspection tools, and out-of-process reference harnesses such as
@@ -86,8 +86,8 @@ generic engine, platform, UI, rendering, scripting, and tooling code. Those laye
 generic, and reusable in any engine or game.
 
 - Reserve game-specific prefixes (`Bof3`, `bof3_`) strictly for game-specific layers and data
-  structures (for example `src/game/`, game-specific public ABI files under `src/api/`, and retail
-  format bindings).
+  structures (for example `src/games/bof3/`, game-specific public ABI files under `src/sdk/`, and
+  retail format bindings).
 - Do not add `C` class prefixes (such as `CApp` or `CSDL3Video`) or `Enhanced` prefixes to new types
   or files. Existing legacy names remain untouched outside scoped cleanups; do not copy them into
   new code.

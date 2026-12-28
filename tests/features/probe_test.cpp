@@ -1,19 +1,18 @@
-#include "console/bus/address_space.h"
-#include "console/bus/arena.h"
-
 #include "../suite.h"
-#include "base/os/os.h"
-#include "features/achievements/client.h"
-#include "features/achievements/probe.h"
+#include "compat/psx/bus/address_space.h"
+#include "compat/psx/bus/arena.h"
+#include "engine/achievements/client.h"
+#include "engine/achievements/probe.h"
+#include "engine/platform/os/os.h"
 
 #ifdef ENHANCED_RETROACHIEVEMENTS
-  #include "console/cdrom/disc.h"
+  #include "compat/psx/cdrom/disc.h"
 
   #include <rc_consoles.h>
   #include <rc_hash.h>
 #endif
 
-#include "base/memory/memory_view.h"
+#include "engine/core/memory/memory_view.h"
 
 #include <array>
 #include <atomic>
@@ -267,7 +266,7 @@ void CheckAsyncTransportAndToasts()
 #ifdef ENHANCED_RETROACHIEVEMENTS
 int CheckDiscHash()
 {
-    const auto* path = core::GetEnv("BOF3_DISC");
+    const auto* path = core::os::GetEnv("BOF3_DISC");
     if (!path || !*path)
     {
         return 77;

@@ -1,18 +1,16 @@
 #include "engine/settings/setting_text.h"
 
-#include "base/text/strings.h"
+#include "engine/core/text/strings.h"
+#include "engine/core/toml/toml.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_table.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <format>
-#include <sstream>
 #include <string>
 #include <string_view>
 #include <vector>
-
-#define TOML_EXCEPTIONS 0
-#include <toml++/toml.hpp>
 
 namespace runtime
 {
@@ -21,14 +19,7 @@ namespace
 
 [[nodiscard]] std::string FormatStringList(const std::vector<std::string>& items)
 {
-    toml::array array;
-    for (const std::string& item : items)
-    {
-        array.push_back(item);
-    }
-    std::ostringstream out;
-    out << array;
-    return out.str();
+    return core::toml::FormatStringList(items);
 }
 
 [[nodiscard]] bool ContainsLowerNeedle(std::string_view haystack, std::string_view lower_needle)
@@ -37,7 +28,7 @@ namespace
     {
         return false;
     }
-    return core::LowerAscii(haystack).find(lower_needle) != std::string::npos;
+    return core::string::LowerAscii(haystack).find(lower_needle) != std::string::npos;
 }
 
 [[nodiscard]] bool MatchesSearchQuery(const SettingSpec& spec, std::string_view lower_query)
@@ -121,11 +112,11 @@ bool ApplySettingText(Settings& settings, std::string_view id, std::string_view 
 
 std::vector<std::string_view> MatchingSettingIds(std::string_view prefix)
 {
-    const std::string_view trimmed = core::TrimAscii(prefix);
+    const std::string_view trimmed = core::string::TrimAscii(prefix);
     std::vector<std::string_view> out;
     for (const SettingSpec& spec : SettingsTable())
     {
-        if (trimmed.empty() || core::StartsWithIgnoreCaseAscii(spec.id, trimmed))
+        if (trimmed.empty() || core::string::StartsWithIgnoreCaseAscii(spec.id, trimmed))
         {
             out.push_back(spec.id);
         }
@@ -136,12 +127,12 @@ std::vector<std::string_view> MatchingSettingIds(std::string_view prefix)
 
 std::vector<std::string_view> SearchSettingIds(std::string_view query)
 {
-    const std::string_view trimmed = core::TrimAscii(query);
+    const std::string_view trimmed = core::string::TrimAscii(query);
     if (trimmed.empty())
     {
         return MatchingSettingIds({});
     }
-    const std::string lower_query = core::LowerAscii(trimmed);
+    const std::string lower_query = core::string::LowerAscii(trimmed);
     std::vector<std::string_view> out;
     for (const SettingSpec& spec : SettingsTable())
     {

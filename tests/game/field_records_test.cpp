@@ -1,13 +1,17 @@
-#include "game/feedback/feedback_queue.h"
-#include "game/formulas/data_encounter_tiers.h"
-#include "game/mods/mod_records.h"
-#include "game/party/party_lineup_sync.h"
-
-#include "features/mods/script/records.h"
+#include "compat/psx/gpu/precision.h"
+#include "compat/psx/gpu/video.h"
+#include "engine/modding/script/records.h"
+#include "games/bof3/feedback/feedback_queue.h"
+#include "games/bof3/field/field_owners.h"
+#include "games/bof3/formulas/data_encounter_tiers.h"
+#include "games/bof3/mods/mod_records.h"
+#include "games/bof3/party/party_lineup_sync.h"
 #include "hooks/mods.h"
 #include "scaling/formulas.h"
 
+#include <array>
 #include <cstdarg>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -21,12 +25,15 @@ extern "C"
 #include <area/area.h>
 #include <area/map.h>
 #include <battle/records.h>
+#include <common/fixed.h>
 #include <common/util.h>
+#include <engine/slus/slus.h>
 #include <game/ability.h>
 #include <game/character.h>
 #include <game/enemy.h>
 #include <game/game.h>
 #include <game/state.h>
+#include <inline_c.h>
 #include <match/bss_aliases.h>
 #include <menu/gameui.h>
 #include <menu/save_data.h>
@@ -76,6 +83,87 @@ void CheckReadOnlyLeader()
     CHECK(Find(view, "z").minimum < 0);
 }
 
+// The animation table stores a byte count followed by signed cell offsets.
+// A 128-cell pose exercises the high bit of the unsigned count.
+TEST_CASE("Field sprite joins survive a pose change and owner checkpoint")
+{
+    constexpr std::size_t kColumns = 16;
+    constexpr std::size_t kCount = kColumns * 8;
+    constexpr int kScale = 13 * (COORD_ONE / 16);
+    std::array<s8, 1 + kCount * sizeof(SpriteCell)> list{};
+    list[0] = static_cast<s8>(kCount);
+    for (std::size_t i = 0; i < kCount; ++i)
+    {
+        const auto x = static_cast<int>(i % kColumns) * 8 - 56;
+        const auto y = static_cast<int>(i / kColumns) * 8 - 24;
+        const SpriteCell cell{0, static_cast<u8>(x), static_cast<u8>(y), 0, 0};
+        std::memcpy(list.data() + 1 + i * sizeof(cell), &cell, sizeof(cell));
+    }
+    const auto previous = g_Self;
+    const auto head = g_GfxOTHeads[0];
+    const auto cursor = g_GfxPrimCursor;
+    static Actor actor{};
+    actor.screen_x = 160;
+    actor.screen_y = 120;
+    const auto flags = g_AreaDrawFlags;
+    const auto count = g_AreaDrawActorCount;
+    const auto first = g_AreaDrawActors[0];
+    g_AreaDrawFlags = AREA_DRAW_SORTED_RECORDS;
+    g_AreaDrawActorCount = 1;
+    g_AreaDrawActors[0] = &actor;
+    for (const int sign : {-1, 1})
+    {
+        for (const bool mirror : {false, true})
+        {
+            bof3::RegisterFieldOwners();
+            actor.scale_flag = 2;
+            actor.scale.x = actor.scale.y = sign * kScale;
+            actor.mirror = mirror;
+            actor.range_54.table = list.data();
+            static OT_TYPE root{};
+            g_GfxOTHeads[0] = &root;
+            auto* start = GFX_PRIM_BUFFER_START(g_GfxBufferIndex);
+            g_GfxPrimCursor = start;
+            Area_DrawActors();
+            CHECK(g_GfxPrimCursor == start + kCount * sizeof(POLY_FT4));
+            actor.range_54.table = nullptr;
+            actor.mirror = !mirror;
+            std::vector<std::uint8_t> owners;
+            psx::AppendSceneOwners(owners);
+            CHECK(psx::ValidateSceneOwners(owners));
+            psx::RestoreSceneOwners({});
+            psx::RestoreSceneOwners(owners);
+            const auto part = [start](std::size_t i)
+            {
+                auto* packet = start + i * sizeof(POLY_FT4);
+                POLY_FT4 quad{};
+                std::memcpy(&quad, packet, sizeof(quad));
+                const auto owner = psx::FindPrimitiveOwner(packet + offsetof(POLY_FT4, r0));
+                CHECK(owner.anchored);
+                return std::array<int, 4>{quad.x0 + owner.edges.left, quad.x1 + owner.edges.right,
+                                          quad.y0, quad.y2 + owner.edges.bottom};
+            };
+            for (const auto i : {kColumns + 1U, kCount - 1U})
+            {
+                const auto cell = part(i);
+                const auto left = part(i - 1U);
+                const auto above = part(i - kColumns);
+                CHECK((mirror ? left[0] == cell[1] : left[1] == cell[0]));
+                CHECK(above[3] == cell[2]);
+            }
+        }
+    }
+    psx::RestoreSceneOwners({});
+    psx::SetPrimitiveOwner(nullptr);
+    psx::SetProjectionHooks({});
+    g_AreaDrawFlags = flags;
+    g_AreaDrawActorCount = count;
+    g_AreaDrawActors[0] = first;
+    g_Self = previous;
+    g_GfxOTHeads[0] = head;
+    g_GfxPrimCursor = cursor;
+}
+
 TEST_CASE("Field scripts track the active leader and retain fractional movement")
 {
     EnterMode(GAME_MODE_FIELD);
@@ -100,6 +188,118 @@ TEST_CASE("Field scripts track the active leader and retain fractional movement"
     CHECK(g_AreaEncounterPlacement.origin.x.fixed == leader.pos.x.fixed);
     CHECK(g_AreaEncounterPlacement.origin.y.fixed == leader.pos.y.fixed);
     CheckReadOnlyLeader();
+}
+
+// The last GTE command at a save can belong to a spell or menu. Terrain
+// retains its own view until the guest redraws the cell ring.
+TEST_CASE("A stationary field retains the camera and signed corners of each draw bank")
+{
+    std::vector<std::uint8_t> registers;
+    CHECK(psx::CaptureGPUGlobalsSnapshot(registers));
+    const auto previous = psx::PrecisionEnabled();
+    const auto index = g_GfxBufferIndex;
+    const auto cell = g_AreaCells[0][0];
+    const auto packets = std::to_array(g_AreaCellPrims[1]);
+    g_AreaCells[0][0] = {23, 9, 1};
+    bof3::RegisterFieldOwners();
+    psx::SetPrecision(true);
+    std::vector<std::uint8_t> empty;
+    psx::AppendSceneOwners(empty);
+
+    InitGeom();
+    MATRIX camera{};
+    camera.m[0][0] = camera.m[1][1] = camera.m[2][2] = ONE;
+    camera.t[2] = 3301;
+    SetRotMatrix(&camera);
+    SetGeomOffset(160, 120);
+    SetGeomScreen(1000);
+    constexpr std::uint32_t kStep = 128;
+    constexpr auto kRow = kStep << 16U;
+    constexpr std::array<std::uint32_t, 8> kCorners{
+        0, static_cast<std::uint16_t>(-16), kStep, 0, kRow, 16, kStep | kRow, 32};
+    for (auto& packet : g_AreaCellPrims[1])
+    {
+        g_GfxBufferIndex = static_cast<std::uint8_t>(&packet - g_AreaCellPrims[1]);
+        camera.t[0] = 13 * g_GfxBufferIndex;
+        SetTransMatrix(&camera);
+        gte_ldv0(kCorners.data());
+        gte_rtps();
+        gte_stsxy(&packet.x0);
+        gte_ldv3c(kCorners.data() + 2);
+        gte_rtpt();
+        gte_stsxy3(&packet.x1, &packet.x2, &packet.x3);
+    }
+
+    const bool depth_culling = psx::WorldMapDepthCulling();
+    psx::SetWorldMapDepthCulling(false);
+    CHECK(Port_WorldMapCloudDepth(216, 0) == 0);
+    CHECK(Port_WorldMapCloudDepth(0, 16) == 16);
+    psx::SetWorldMapDepthCulling(true);
+    CHECK(Port_WorldMapCloudDepth(216, 0) == 216);
+    CHECK(Port_WorldMapCloudDepth(0, 16) == 0);
+    psx::SetWorldMapDepthCulling(depth_culling);
+
+    // A cloud shadow belongs to its source cell even at half-texel drift.
+    const auto* tile = &g_AreaCellPrims[1][g_GfxBufferIndex];
+    const auto cursor = g_GfxPrimCursor;
+    auto* overlay = GFX_PRIM_BUFFER_START(g_GfxBufferIndex);
+    g_GfxPrimCursor = overlay;
+    Port_BeginFieldDecal(tile, 7U * 65536U + 32768U, 2048U * 10U);
+    g_GfxPrimCursor += sizeof(POLY_FT4);
+    Port_EndFieldDraw();
+    g_GfxPrimCursor = cursor;
+    const auto* draw = overlay + offsetof(POLY_FT4, r0);
+    const auto check_decal = [&]()
+    {
+        psx::DecalScroll scroll{};
+        const auto* projection = psx::FindProjection(draw, &scroll);
+        CHECK(projection != nullptr);
+        CHECK(projection == psx::FindProjection(&tile->r0));
+        CHECK(scroll.phase == 128U);
+        CHECK(scroll.step == 80U);
+        CHECK(psx::FindProjection(draw) == nullptr);
+        CHECK(psx::FindProjection(draw + sizeof(POLY_FT4), &scroll) == nullptr);
+        CHECK(scroll.step == 0U);
+    };
+    check_decal();
+    SetGeomScreen(256);
+    std::vector<std::uint8_t> saved;
+    psx::AppendSceneOwners(saved);
+    CHECK(saved.size() > empty.size());
+    CHECK(psx::ValidateSceneOwners(saved));
+    if (!saved.empty())
+    {
+        CHECK(!psx::ValidateSceneOwners(std::span(saved).first(saved.size() - 1U)));
+    }
+    psx::RestoreSceneOwners(empty);
+    psx::RestoreSceneOwners(saved);
+    CHECK(ReadGeomScreen() == 256);
+    check_decal();
+    for (unsigned bank = 0; bank < GFX_BUFFER_COUNT; ++bank)
+    {
+        const auto* points = psx::FindProjection(&g_AreaCellPrims[1][bank].r0);
+        CHECK(points != nullptr);
+        if (!points)
+        {
+            continue;
+        }
+        for (unsigned i = 0; i < 4; ++i)
+        {
+            CHECK(points[i].depth == 3285.0F + static_cast<float>(i) * 16.0F);
+            CHECK(points[i].view_x == static_cast<float>(bank * 13 + (i % 2) * kStep));
+            CHECK(points[i].focal == 1000.0F);
+        }
+    }
+    std::vector<std::uint8_t> restored;
+    psx::AppendSceneOwners(restored);
+    CHECK(restored == saved);
+    psx::SetPrecision(previous);
+    psx::SetProjectionHooks({});
+    psx::SetPrimitiveOwner(nullptr);
+    g_GfxBufferIndex = index;
+    g_AreaCells[0][0] = cell;
+    std::memcpy(g_AreaCellPrims[1], packets.data(), sizeof(g_AreaCellPrims[1]));
+    CHECK(psx::RestoreGPUGlobalsSnapshot(registers));
 }
 
 TEST_CASE("Field controls cannot write through live battle slots")

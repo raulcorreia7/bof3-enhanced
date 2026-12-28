@@ -1,25 +1,25 @@
 #include "observe.h"
 
-#include "console/kernel/psyq_ext.h"
-
-#include "base/clock.h"
-#include "base/fs/fs.h"
-#include "base/log/log.h"
-#include "base/memory/raii.h"
-#include "base/os/os.h"
+#include "compat/psx/kernel/psyq_ext.h"
+#include "engine/core/clock.h"
+#include "engine/core/fs/fs.h"
+#include "engine/core/log/log.h"
+#include "engine/core/memory/raii.h"
 #include "engine/diagnostics/audio_recorder.h"
 #include "engine/diagnostics/crash.h"
 #include "engine/diagnostics/digest_log.h"
 #include "engine/diagnostics/metrics.h"
 #include "engine/input/keybindings.h"
+#include "engine/platform/os/os.h"
+#include "engine/platform/video/video.h"
+#include "engine/platform/window/host.h"
 #include "engine/settings/cli_options.h"
-#include "platform/video/video.h"
-#include "platform/window/host.h"
-#include "runtime/images.h"
-#include "runtime/overlay_registry.h"
+#include "sdk/runtime/images.h"
+#include "sdk/runtime/overlay_registry.h"
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -31,7 +31,6 @@
 #include <memory>
 #include <optional>
 #include <span>
-#include <sstream>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -39,6 +38,7 @@
 #include <vector>
 
 #define TOML_EXCEPTIONS 0
+#include "engine/core/toml/toml_table.h"
 #include <toml++/toml.hpp>
 
 namespace runtime
@@ -67,7 +67,7 @@ bool WritePresentedPNG(const std::filesystem::path& path, ShotPresentSize size)
     const auto [width, height] = size;
     const core::memory::UniqueMalloc<unsigned char> rgb(
         platform::gfx::AllocCapturedPresentFrame(width, height));
-    if (!rgb || !core::EnsureParentDir(path))
+    if (!rgb || !core::fs::EnsureParentDir(path))
     {
         core::Log::Warn("observe", "cannot capture presented frame at {}x{}", width, height);
         return false;
@@ -205,7 +205,7 @@ std::filesystem::path FrametimeLogPath(const Options& options)
     {
         return options.frametime_log;
     }
-    const char* value = core::GetEnv("CORE_FRAMETIME_LOG");
+    const char* value = core::os::GetEnv("CORE_FRAMETIME_LOG");
     return value != nullptr ? std::filesystem::path(value) : std::filesystem::path{};
 }
 
@@ -220,7 +220,7 @@ void OpenFrametimeLog(core::memory::UniqueFile& stream, const std::filesystem::p
     {
         std::filesystem::create_directories(path.parent_path(), ec);
     }
-    stream = core::OpenFile(path, "wb");
+    stream = core::fs::OpenFile(path, "wb");
     if (!stream)
     {
         core::Log::Warn("observe", "cannot open frametime log {}", path.string());
@@ -266,7 +266,7 @@ struct SessionObserver::Impl
     };
 
     void RecordLoadedImage(const runtime::ProgramImage& image);
-    void WriteShot(const core::VBlankAnchor& anchor, std::int64_t vblank);
+    void WriteShot(const core::clock::VBlankAnchor& anchor, std::int64_t vblank);
     [[nodiscard]] std::vector<std::string> LogTail() const;
     void WriteReportJSON(int status, const char* reason) const;
 
@@ -279,7 +279,7 @@ struct SessionObserver::Impl
     std::vector<bool> installed;
     std::vector<LoadedImage> loaded;
     std::atomic<std::int64_t> vblank{0};
-    core::DisplayEdgeTracker display;
+    core::clock::DisplayEdgeTracker display;
     std::vector<bool> shot_taken;
     std::unique_ptr<FrametimeHistory> frametime;
     core::memory::UniqueFile frametime_stream;
@@ -320,7 +320,8 @@ void SessionObserver::SetCrashReporter(std::function<CrashReporter*()> provider)
     EnsureImpl().crash_reporter = std::move(provider);
 }
 
-void SessionObserver::Impl::WriteShot(const core::VBlankAnchor& anchor, std::int64_t vblank_now)
+void SessionObserver::Impl::WriteShot(const core::clock::VBlankAnchor& anchor,
+                                      std::int64_t vblank_now)
 {
     const auto path = options->out_dir / std::format("shot-{}.png", vblank_now);
     const auto& present = options->shot_present;
@@ -336,7 +337,7 @@ void SessionObserver::Impl::WriteShot(const core::VBlankAnchor& anchor, std::int
 
 std::vector<std::string> SessionObserver::Impl::LogTail() const
 {
-    const auto bytes = core::ReadFileBytes(log);
+    const auto bytes = core::fs::ReadFileBytes(log);
     if (!bytes)
     {
         return {};
@@ -377,7 +378,7 @@ void SessionObserver::Start(const Options& options, std::span<const runtime::Pro
     impl.frametime = !options.report.empty() || !frametime_log.empty()
                          ? std::make_unique<FrametimeHistory>()
                          : nullptr;
-    core::RecordObservedThread();
+    core::os::RecordObservedThread();
     if (options.headless)
     {
         platform::ForceOffscreenVideo();
@@ -391,7 +392,7 @@ void SessionObserver::Start(const Options& options, std::span<const runtime::Pro
     std::error_code ec;
     std::filesystem::create_directories(options.out_dir, ec);
     impl.log = options.out_dir / "log.txt";
-    (void)core::OpenFile(impl.log, "wb");
+    (void)core::fs::OpenFile(impl.log, "wb");
     if (std::freopen(impl.log.string().c_str(), "a", stdout) == nullptr ||
         std::freopen(impl.log.string().c_str(), "a", stderr) == nullptr)
     {
@@ -418,7 +419,7 @@ void SessionObserver::OnVBlank(std::int64_t vblank, bool display_on)
     m_impl->shot_taken.resize(options.shots.size(), false);
     for (std::size_t i = 0; i < options.shots.size(); ++i)
     {
-        const core::VBlankAnchor& shot = options.shots[i];
+        const core::clock::VBlankAnchor& shot = options.shots[i];
         const std::optional<std::int64_t> base = EventVBlank(shot.event);
         if (!m_impl->shot_taken[i] && base && vblank >= *base + shot.offset)
         {
@@ -594,10 +595,8 @@ void SessionObserver::Impl::WriteReportJSON(int status, const char* reason) cons
                  shots, [](const Shot& s)
                  { return toml::table{{"at", s.at}, {"vblank", s.vblank}, {"path", s.path}}; }))},
     };
-    std::ostringstream oss;
-    oss << toml::json_formatter{report} << "\n";
-    const std::string json = oss.str();
-    if (const core::memory::UniqueFile out = core::OpenFile(opts.report, "wb"))
+    const std::string json = core::toml::SerializeTableJson(report);
+    if (const core::memory::UniqueFile out = core::fs::OpenFile(opts.report, "wb"))
     {
         (void)std::fwrite(json.data(), 1U, json.size(), out.get());
     }

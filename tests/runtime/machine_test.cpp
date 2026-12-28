@@ -1,29 +1,30 @@
-#include "console/bus/address_space.h"
-#include "console/bus/arena.h"
-#include "console/cdrom/cd.h"
-#include "console/cdrom/disc.h"
-#include "console/gpu/video.h"
-#include "console/memcard.h"
-#include "console/psyq/_abi.h"
-#include "console/psyq/libgpu.h"
-#include "console/snapshot.h"
-#include "console/spu/audio.h"
-#include "console/spu/snd_snapshot.h"
-#include "game/descriptor.h"
-#include "game/emi.h"
-#include "game/native_runtime.h"
-
 #include "../suite.h"
-#include "base/math/endian.h"
-#include "base/math/hash.h"
-#include "base/memory/raii.h"
-#include "platform/video/video.h"
-#include "platform/window/host.h"
+#include "compat/psx/bus/address_space.h"
+#include "compat/psx/bus/arena.h"
+#include "compat/psx/cdrom/cd.h"
+#include "compat/psx/cdrom/disc.h"
+#include "compat/psx/gpu/gpu_tag.h"
+#include "compat/psx/gpu/video.h"
+#include "compat/psx/memcard.h"
+#include "compat/psx/psyq/_abi.h"
+#include "compat/psx/psyq/libgpu.h"
+#include "compat/psx/psyq/libgte.h"
+#include "compat/psx/snapshot.h"
+#include "compat/psx/spu/audio.h"
+#include "compat/psx/spu/snd_snapshot.h"
+#include "engine/core/math/endian.h"
+#include "engine/core/math/hash.h"
+#include "engine/core/memory/raii.h"
+#include "engine/platform/video/video.h"
+#include "engine/platform/window/host.h"
+#include "engine/runtime/machine.h"
+#include "games/bof3/descriptor.h"
+#include "games/bof3/emi.h"
+#include "games/bof3/native_runtime.h"
 #include "replay_test.h"
-#include "runtime/game.h"
-#include "runtime/images.h"
-#include "runtime/machine.h"
-#include "runtime/overlay_registry.h"
+#include "sdk/runtime/game.h"
+#include "sdk/runtime/images.h"
+#include "sdk/runtime/overlay_registry.h"
 
 #include <algorithm>
 #include <array>
@@ -496,6 +497,83 @@ void VerifySndSnapshotGuards(runtime::Machine& machine, const psx::SnapshotReade
     }
 }
 
+// A stationary field redraws its sorted cells from the saved draw banks. It
+// does not issue another area load to initialize the color and light matrices.
+void VerifyFieldPacketSnapshot()
+{
+    std::vector<std::uint8_t> original;
+    CHECK(psx::CaptureGPUGlobalsSnapshot(original));
+    static std::array<std::uint32_t, 3> cells{};
+    static std::array<POLY_FT4, 4> quads{};
+    static std::uint16_t size = 0;
+    static std::size_t active = 0;
+    psx::SetPrimitiveOwner(nullptr, {.packets = []() noexcept
+                                     {
+                                         return psx::ScenePackets{
+                                             .cell_keys = cells,
+                                             .cell_count = &size,
+                                             .extended = std::as_writable_bytes(std::span(quads)),
+                                             .active_bytes = active};
+                                     }});
+
+    cells = {9, 14, 33};
+    size = 2;
+    active = sizeof(POLY_FT4) * 2;
+    quads.fill({});
+    psx::GPUStoreTag(quads.data(), psx::kGPUTermAddr);
+    psx::GPUSetLen(quads.data(), 9);
+    quads[1].x0 = 112;
+    MATRIX color{};
+    color.m[1][2] = 672;
+    SetColorMatrix(&color);
+    SetBackColor(120, 115, 103);
+    SetFarColor(1, 4, 9);
+    SetGeomOffset(160, 120);
+    SetGeomScreen(256);
+
+    std::vector<std::uint8_t> saved;
+    CHECK(psx::CaptureGPUGlobalsSnapshot(saved));
+    CHECK(psx::ValidateGPUGlobalsSnapshot(saved));
+    CHECK(saved.size() == original.size() + active + size * sizeof(cells[0]));
+    cells.fill(0);
+    quads.fill({});
+    quads.back().x0 = 46;
+    size = 0;
+    active = 0;
+    color = {};
+    SetColorMatrix(&color);
+    SetBackColor(0, 0, 0);
+    SetFarColor(0, 0, 0);
+    SetGeomOffset(0, 0);
+    SetGeomScreen(0);
+    CHECK(!psx::RestoreGPUGlobalsSnapshot(std::span(saved).subspan(1)));
+    CHECK((size == 0 && cells[0] == 0 && quads[1].x0 == 0));
+    CHECK(psx::RestoreGPUGlobalsSnapshot(saved));
+    CHECK((size == 2 && cells[0] == 9 && cells[1] == 14 && cells[2] == 0));
+    CHECK((psx::GPULoadTag(quads.data()) != 0 && quads[1].x0 == 112 && quads.back().x0 == 46));
+    MATRIX light{};
+    ReadLightMatrix(&light);
+    ReadColorMatrix(&color);
+    std::int32_t cx = 0;
+    std::int32_t cy = 0;
+    ReadGeomOffset(&cx, &cy);
+    CHECK((cx == 160 && cy == 120 && ReadGeomScreen() == 256));
+    CHECK((light.t[1] == 115 * 16 && color.t[2] == 9 * 16 && color.m[1][2] == 672));
+
+    std::vector<std::uint8_t> rejected;
+    size = 4;
+    CHECK(!psx::CaptureGPUGlobalsSnapshot(rejected));
+    size = 2;
+    active = sizeof(POLY_FT4);
+    CHECK(!psx::CaptureGPUGlobalsSnapshot(rejected));
+    active *= 2;
+    psx::GPUSetLen(quads.data(), 1);
+    CHECK(!psx::CaptureGPUGlobalsSnapshot(rejected));
+    psx::SetPrimitiveOwner(nullptr);
+    CHECK(!psx::ValidateGPUGlobalsSnapshot(saved));
+    CHECK(psx::RestoreGPUGlobalsSnapshot(original));
+}
+
 void VerifyResidentGPUTags(psx::IDiscSource& disc, runtime::Game game, psx::IVideo& video)
 {
     // A resident packet's length shares the slot with a null, mapped or terminal link.
@@ -563,12 +641,12 @@ void VerifyDuplicateOwner(runtime::Machine& machine)
 void VerifyInvalidChunks(runtime::Machine& machine, const psx::SnapshotReader& reader)
 {
     VerifyDuplicateOwner(machine);
-    constexpr std::array kRequired{psx::kChunkMeta,   psx::kChunkImages,   psx::kChunkRam,
-                                   psx::kChunkLowRam, psx::kChunkResident, psx::kChunkCoros,
-                                   psx::kChunkVRAM,   psx::kChunkGPU,      psx::kChunkGPUExt,
-                                   psx::kChunkSPU,    psx::kChunkSnd,      psx::kChunkCd,
-                                   psx::kChunkXa,     psx::kChunkMemCard,  psx::kChunkKernel};
-    for (const auto& id : kRequired)
+    constexpr std::array kTested{
+        psx::kChunkSceneOwners, psx::kChunkMeta,     psx::kChunkImages,  psx::kChunkRam,
+        psx::kChunkLowRam,      psx::kChunkResident, psx::kChunkCoros,   psx::kChunkVRAM,
+        psx::kChunkGPU,         psx::kChunkGPUExt,   psx::kChunkSPU,     psx::kChunkSnd,
+        psx::kChunkCd,          psx::kChunkXa,       psx::kChunkMemCard, psx::kChunkKernel};
+    for (const auto& id : kTested)
     {
         auto changed = reader.FindChunk(id);
         if (!changed || changed->data.empty())
@@ -576,7 +654,11 @@ void VerifyInvalidChunks(runtime::Machine& machine, const psx::SnapshotReader& r
             CHECK((changed && !changed->data.empty()));
             return;
         }
-        CheckRejectedChunk(machine, reader, id, nullptr);
+        // Legacy snapshots predate the optional field clock and owner chunk.
+        if (id != psx::kChunkSceneOwners)
+        {
+            CheckRejectedChunk(machine, reader, id, nullptr);
+        }
         auto malformed = *changed;
         ++malformed.version;
         CheckRejectedChunk(machine, reader, id, &malformed);
@@ -585,7 +667,7 @@ void VerifyInvalidChunks(runtime::Machine& machine, const psx::SnapshotReader& r
         CheckRejectedChunk(machine, reader, id, &malformed);
 
         // These owners also reject same-size payloads with invalid internal fields.
-        if (id != psx::kChunkXa && id != psx::kChunkMemCard)
+        if (id != psx::kChunkXa && id != psx::kChunkMemCard && id != psx::kChunkSceneOwners)
         {
             continue;
         }
@@ -651,8 +733,23 @@ void VerifyRestoreDeterminism(psx::IDiscSource& disc, const runtime::Game& game,
     VerifyFailedCapture(*machine);
     VerifyInvalidChunks(*machine, reader);
     VerifySndSnapshotGuards(*machine, reader);
+    psx::SnapshotWriter legacy(reader.Header().vsync_count);
+    for (const auto& chunk : reader.Chunks())
+    {
+        if (chunk.id != psx::kChunkSceneOwners)
+        {
+            CHECK(legacy.AddChunk(chunk.id, chunk.data, chunk.version) == psx::SnapshotError::Ok);
+        }
+    }
+    CHECK(machine->Restore(legacy.Finish()) == psx::SnapshotError::Ok);
     CHECK(machine->Restore(ref.mid_snapshot) == psx::SnapshotError::Ok);
     CHECK(machine->VSync() == ref.snapshot_vsync);
+    if (const auto owners = reader.FindChunk(psx::kChunkSceneOwners))
+    {
+        std::vector<std::uint8_t> restored;
+        psx::AppendSceneOwners(restored);
+        CHECK(std::ranges::equal(owners->data, restored));
+    }
 
     std::uint64_t restored_audio = ref.snapshot_audio_hash;
     const int remaining = kTotalVBlanks - static_cast<int>(ref.snapshot_vsync);
@@ -735,6 +832,7 @@ void VerifyVideoExchange(psx::IVideo& cpu, psx::IVideo& display)
 
 bool CheckBoundary(psx::IDiscSource& disc, const runtime::Game& game, psx::IVideo& video)
 {
+    VerifyFieldPacketSnapshot();
     VerifyResidentGPUTags(disc, game, video);
     VerifyNonGPUResidentPointers(disc, game, video);
     const auto cpu = psx::MakeHeadlessVideo();

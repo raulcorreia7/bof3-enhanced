@@ -55,12 +55,13 @@ const density = [2, 2],
 const setup = () => page === "settings" || page === "mods";
 const effects = () => page === "effects";
 const scenes = () => ["scenes", "settings", "mods"].includes(page);
-const video = p => Object.fromEntries(Object.entries(p).map(([k, v]) => ["video." + k, v]));
+const settingId = k => k.includes(".") ? k : "video." + k;
+const overrides = p => Object.fromEntries(Object.entries(p).map(([k, v]) => [settingId(k), v]));
 const base = {
   look_preset: "modern_hd",
   scene_preset: "diorama",
   internal_res: "2",
-  widescreen: "16_9",
+  widescreen: "auto",
   motion_interpolation: "smooth",
 };
 const studies = [
@@ -281,13 +282,15 @@ function resetStudy(index) {
   const [, , name, a, b] = studies[index];
   const initial = index === 1 ? {} : base;
   selection = [a, b].map((p, i) => ({
-    values: video({ ...initial, ...p }),
+    values: overrides({ ...initial, ...p }),
     before: study === studies.length - 1 && i === 0 && data.before,
     local: {},
     vanilla: false,
     mods: {},
   }));
-  $("route").value = name;
+  $("sceneSource").value = name.includes("/") ? name.split("/")[0] : "story";
+  $("stageSearch").value = "";
+  sceneOptions(name);
   $("offset").value = 0;
   $("clip").checked = [6, 11, 13].includes(index);
   $("size").value = studies[index][6] || data.sizes[0];
@@ -418,12 +421,19 @@ function sceneSides() {
     12: ["post_aa", "status_aura_fx"],
     13: ["flash_reduction", "reduced_motion"],
   };
+  if ($("route").value === "room/12" && studies[study][2] === "room/12")
+    quick.push("video.radiance_cascades", "video.bloom", "video.shadow_strength");
+  if ($("route").value.startsWith("fight/")) {
+    quick.push("display.battle_occlusion_reveal");
+    if ($("route").value === "fight/55" && specs.has("display.wide_boss_framing"))
+      quick.push("video.diorama_details", "display.wide_boss_framing");
+  }
   const keys =
     page === "settings"
       ? ["video.look_preset", "video.scene_preset", "gameplay.mode_preset", "audio.preset", "feedback.preset"]
       : page === "mods"
         ? ["video.look_preset", "video.scene_preset"]
-        : [...quick, ...(extra[study] || []).map(k => "video." + k)];
+        : [...quick, ...(extra[study] || []).map(settingId)];
   $("sides").replaceChildren(
     ...selection.map((s, i) => {
       const card = node("div", "box stack detail");
@@ -679,6 +689,27 @@ function fxSides() {
     })
   );
 }
+function sceneTitle() {
+  const [name, detail, route, , , intro] = studies[study];
+  const id = $("route").value;
+  const offset = $("offset");
+  const limit = data.offsetLimits?.[id] ?? 240;
+  if (Number(offset.max) !== limit) {
+    offset.min = String(-limit);
+    offset.max = String(limit);
+    if (Math.abs(offset.valueAsNumber) > limit) offset.value = 0;
+  }
+  if (id === route) return title(name, detail, intro);
+  if (!id) return title("Find a scene", "No matches", "Try a number or a shorter name.");
+  const notes = {
+    story: "Both sides use the same moment in the recorded route.",
+    area: "Visit a field with a chapter party and story unlocks. Optional choices can differ from your save.",
+    fight: "Start at the fight with its story lineup. Open party slots use a chapter preset.",
+    room: "Both visits start in the Sanctuary Plaza and use the same doorway and party.",
+  };
+  title(name + " · " + detail, data.scenes[id][2], notes[$("sceneSource").value]);
+}
+
 function refreshLibrary() {
   show("fxGroup", effects());
   show("fxQuery", effects());
@@ -709,7 +740,6 @@ function refreshLibrary() {
     $("sides").replaceChildren();
     return;
   }
-  const [name, detail, , , , intro] = studies[study];
   if (page === "mods")
     title(
       "Pack selection",
@@ -722,7 +752,7 @@ function refreshLibrary() {
       "Compare settings",
       "Change a preset, inspect the resulting values, then adjust individual settings below."
     );
-  else title(name, detail, intro);
+  else sceneTitle();
   text("libTitle", "Scene studies");
   text(
     "tip",
@@ -952,6 +982,100 @@ function seek(n) {
   frame = clamp(n, 0, Number($("frame").max));
   draw();
 }
+const recordingType = types =>
+  window.MediaRecorder && film.captureStream && types.find(type => MediaRecorder.isTypeSupported(type));
+const movieType = recordingType(["video/mp4;codecs=avc1.42E028", "video/webm;codecs=vp8", "video/webm", "video/mp4"]);
+const soundType = window.AudioContext && recordingType([
+  "video/mp4;codecs=avc1.42E028,mp4a.40.2", "video/webm;codecs=vp8,opus", "video/webm", "video/mp4",
+]);
+const frameDelay = () => (1000 / (scenes() ? 59.81733 : 60)) * (pair[0].step || 2) * +$("speed").value;
+function download(url, suffix) {
+  const link = node("a");
+  link.download = "comparison." + suffix;
+  link.href = url;
+  link.click();
+}
+// A blocked audio context or stalled encoder must not leave the controls locked.
+async function recordingReady(task, message) {
+  let timer;
+  try {
+    await Promise.race([task, new Promise((_, reject) => {
+      timer = setTimeout(() => reject(Error(message)), 3000);
+    })]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+// The browser owns both imported images and the video. Only the displayed crop is recorded.
+async function saveMovie() {
+  if (!pair.length || !$("work").hidden || $("workspace").inert) return;
+  stop();
+  const active = rendering, saved = frame, divider = $("divider").value;
+  const count = Number($("frame").max) + 1;
+  const sweep = count === 1 && $("mode").value === "split";
+  const delay = count === 1 ? 1000 / 30 : frameDelay();
+  const samples = count * Math.ceil(2600 / (count * delay));
+  const scale = Math.min(1, 1920 / film.width, 1080 / film.height);
+  const even = n => Math.max(2, 2 * Math.round(n * scale / 2));
+  const output = buffer(even(film.width), even(film.height));
+  const paint = output.getContext("2d", { alpha: false });
+  const stream = output.captureStream(30);
+  const sound = scenes() && $("sound").checked && pair[$("mode").value === "a" ? 0 : 1].sound;
+  const mimeType = sound ? soundType : movieType;
+  let audio, source;
+  $("workspace").inert = true;
+  try {
+    if (sound) {
+      // Only a private game mix enters this stream. No microphone, speaker or desktop capture.
+      audio = new AudioContext({sinkId: {type: "none"}});
+      await recordingReady(audio.resume(), "The browser blocked audio. Click Save video or turn off effects audio.");
+      const bus = audio.createMediaStreamDestination();
+      source = audio.createBufferSource();
+      source.buffer = await audio.decodeAudioData(Uint8Array.from(atob(sound), c => c.charCodeAt(0)).buffer);
+      source.loop = true;
+      source.playbackRate.value = source.buffer.duration * 1000 / (count * delay);
+      source.connect(bus);
+      stream.addTrack(bus.stream.getAudioTracks()[0]);
+    }
+    const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 6000000 });
+    const chunks = [];
+    let failure;
+    recorder.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+    recorder.onerror = e => { failure = e.error || Error("The browser could not record this clip."); };
+    const done = new Promise(resolve => { recorder.onstop = resolve; });
+    text("error", "");
+    recorder.start();
+    source?.start();
+    const start = performance.now();
+    for (let i = 0; i < samples; i++) {
+      if (failure) throw failure;
+      if (active !== rendering) return;
+      if (document.hidden) throw Error("Keep the preview tab visible while saving a clip.");
+      text("movie", "Saving " + Math.round(100 * i / samples) + "%");
+      if (sweep) $("divider").value = clamp(130 - 160 * i / (samples - 1), 0, 100);
+      if (sweep || count > 1) seek(i % count);
+      paint.drawImage(film, 0, 0, output.width, output.height);
+      const remaining = start + (i + 1) * delay - performance.now();
+      await new Promise(resolve => setTimeout(resolve, Math.max(12, remaining)));
+    }
+    recorder.stop();
+    await recordingReady(done, "The browser could not finish this clip.");
+    if (failure) throw failure;
+    if (!chunks.length) throw Error("The recording was empty. Try another browser.");
+    const url = URL.createObjectURL(new Blob(chunks, { type: mimeType }));
+    download(url, mimeType.startsWith("video/mp4") ? "mp4" : "webm");
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  } finally {
+    stream.getTracks().forEach(track => track.stop());
+    if (audio) audio.close().catch(fail);
+    $("workspace").inert = false;
+    text("movie", "Save video");
+    if (active === rendering) {
+      $("divider").value = divider;
+      seek(saved);
+    }
+  }
+}
 function home() {
   if (!pair.length) return;
   focusX = region.x / Math.max(...pair.map(p => p.w));
@@ -993,7 +1117,7 @@ function present(results, names) {
         b.adapter +
         " · " +
         scale +
-        " · Shift-click to center, then zoom."
+        (b.lineup ? " · " + b.lineup : " · Shift-click to center, then zoom.")
     );
     if (a.area !== b.area)
       note =
@@ -1002,8 +1126,13 @@ function present(results, names) {
         " and B loaded " +
         b.area +
         ".";
+    if (a.lineup && a.lineup !== b.lineup) note += " A used " + a.lineup + ".";
     if (a.adapter !== b.adapter) note += " The two builds used different adapters.";
-    if (pair.some(v => v.viewport === "auto"))
+    if (a.frames > 1 && data.privateAudio && $("sound").checked && soundType) {
+      const tracks = pair.flatMap((p, i) => p.sound ? [label(i)] : []);
+      note += tracks.length ? " Export audio available on " + tracks.join(" and ") + "." : " Silent clip.";
+    }
+    if (selection.some(v => v.before) && pair.some(v => v.viewport === "auto"))
       note +=
         " Older headless builds use 4∶3 for Auto. Choose a fixed viewport to compare the same aspect ratio.";
   }
@@ -1039,6 +1168,7 @@ function renderArgs(i) {
     size: $("size").value,
     offset: Number($("offset").value),
     clip: $("clip").checked,
+    sound: $("clip").checked && $("sound").checked && data.privateAudio && !!soundType,
   };
 }
 async function render() {
@@ -1047,6 +1177,10 @@ async function render() {
     at = revision;
   text("stale", "");
   text("error", "");
+  if (scenes() && !$("route").value) {
+    work("Choose a scene that matches your search.");
+    return;
+  }
   if (scenes() && (!$("offset").checkValidity() || !$("offset").value)) {
     $("offset").reportValidity();
     return;
@@ -1097,7 +1231,9 @@ async function render() {
     for (const [i, args] of requests.entries()) {
       if (id !== rendering) return;
       const title = effects() ? names[i] : data.scenes[args.scene][2];
-      work("Rendering " + label(i) + " of A / B · " + title, true);
+      const staged = !effects() && (args.scene.includes("/") || data.scenes[args.scene][0].startsWith("h3-"));
+      const warmup = staged && !i ? " · First visit prepares a temporary camp save." : "";
+      work("Rendering " + label(i) + " of A / B · " + title + warmup, true);
       const item = await request(args);
       if (id !== rendering) return;
       rendered.push(await decode(item));
@@ -1367,26 +1503,72 @@ function sequenceLimit() {
   const [w, h] = $("size").value.split("x").map(Number);
   $("clip").disabled = w * h > 1920 * 1080;
   if ($("clip").disabled) $("clip").checked = false;
+  show("soundOption", $("clip").checked && data.privateAudio && !!soundType);
   $("clip").parentElement.title = $("clip").disabled
     ? "Use 1080p or smaller for a sequence."
     : "A short sequence ending on the selected frame";
 }
 
+function stagePosition() {
+  if (page === "scenes") {
+    sceneTitle();
+    if (values?.length) sceneSides();
+  }
+  const { selectedIndex, length } = $("route");
+  $("replay").disabled = !data.disc || selectedIndex < 0;
+  $("stageBack").disabled = selectedIndex <= 0;
+  $("stageNext").disabled = selectedIndex + 1 >= length;
+  text("stageCount", length ? selectedIndex + 1 + " / " + length : "No match");
+}
+
+function sceneOptions(selected) {
+  const source = $("sceneSource").value;
+  const query = $("stageSearch").value.trim().toLowerCase();
+  const matches = Object.entries(data.scenes)
+    .filter(([id]) => source === "story" ? !id.includes("/") : id.startsWith(source + "/"))
+    .filter(([id, entry]) => {
+      if (!query) return true;
+      if (/^[0-9]+$/.test(query)) return Number(id.split("/")[1]) === Number(query);
+      return entry[2].toLowerCase().includes(query);
+    });
+  choices($("route"), matches.map(([id, entry]) => [id, entry[2]]), selected);
+  show("stageTools", source !== "story");
+  stagePosition();
+}
+
 function bind() {
   $("status").textContent = data.disc ? "Disc connected" : "Local only";
-  $("replay").disabled = !data.disc;
-  choices(
-    $("route"),
-    Object.entries(data.scenes).map(([k, v]) => [k, v[2]])
-  );
+  show("sceneSet", data.survey);
+  sceneOptions();
+  $("sceneSource").onchange = () => {
+    $("stageSearch").value = "";
+    $("offset").value = 0;
+    sceneOptions();
+    change();
+  };
+  $("stageSearch").oninput = () => {
+    sceneOptions();
+    change();
+  };
+  for (const [id, step] of [["stageBack", -1], ["stageNext", 1]]) {
+    $(id).onclick = () => {
+      $("route").selectedIndex += step;
+      stagePosition();
+      change();
+    };
+  }
+  $("route").onchange = () => {
+    stagePosition();
+    change();
+  };
   choices(
     $("size"),
     data.sizes.map(v => [v, v.replace("x", " × ")])
   );
   $("point").oninput = anchorStudy;
   $("wideStudy").onclick = () => resetStudy(12);
-  for (const id of ["route", "offset", "clip"]) $(id).onchange = change;
-  $("size").onchange = () => {
+  for (const id of ["offset", "sound"]) $(id).onchange = change;
+  $("clip").onchange = $("size").onchange = () => {
     sequenceLimit();
     change();
   };
@@ -1401,7 +1583,7 @@ function bind() {
   };
   text(
     "scope",
-    "Values come from the current engine’s clean configuration before mods and hardware limits. Local comparisons stay in this page. The disc replay uses silent audio and skips interactive feedback polling. HDR output here is an SDR capture."
+    "Values come from the current engine’s clean configuration before mods and hardware limits. Local comparisons stay in this page. The disc replay keeps speakers silent and skips interactive feedback polling. HDR output here is an SDR capture."
   );
   $("clone").onclick = () => {
     selection[1] = structuredClone(selection[0]);
@@ -1452,11 +1634,13 @@ function bind() {
   $("zoom").onchange = draw;
   $("save").onclick = () => {
     if (!pair.length || !$("work").hidden) return;
-    const a = node("a");
-    a.download = "comparison.png";
-    a.href = film.toDataURL();
-    a.click();
+    download(film.toDataURL(), "png");
   };
+  if (movieType) $("movie").onclick = () => saveMovie().catch(fail);
+  else {
+    $("movie").disabled = true;
+    $("movie").title = "This browser cannot record a canvas. Try a current desktop browser.";
+  }
   film.onpointerdown = e => {
     if (!e.isPrimary || !pair.length || e.button !== 0) return;
     const { x, y } = pointer(e);
@@ -1493,7 +1677,7 @@ function bind() {
         seek(frame + 1);
         if (frame >= Number($("frame").max)) stop();
       },
-      (1000 / 60) * (pair[0].step || 2) * +$("speed").value
+      frameDelay()
     );
   };
   $("frame").oninput = e => {
@@ -1524,6 +1708,54 @@ async function start() {
   data = await result.json();
   if (!result.ok) throw Error(data.error);
   specs = new Map(data.settings.map(s => [s.id, s]));
+  if (data.survey) {
+    // The last study always compares builds with identical settings.
+    studies.splice(studies.length - 1, 0,
+      [
+        "Hall of Fire",
+        "Party and platforms",
+        "fight/18",
+        { scene_preset: "vanilla" },
+        {},
+        "Compare the riders with the platforms below them. Step through the next two fights to see the party and opponent change.",
+      ],
+      [
+        "Battle visibility",
+        "Through scenery",
+        "fight/27",
+        { "display.battle_occlusion_reveal": "off" },
+        { "display.battle_occlusion_reveal": "soft_window" },
+        "Look for the railing in front of the party. Try each reveal style and check that unobstructed sprites keep their colors.",
+      ],
+      [
+        "Dark Lab",
+        "Light on steel",
+        "room/12",
+        { scene_preset: "vanilla" },
+        {},
+        "Compare the blue rails and the party on the grating. Check that the lit edges stay distinct from the dark steel.",
+      ],
+      [
+        "Field framing",
+        "Extra room at the sides",
+        "area/23",
+        { widescreen: "off" },
+        {},
+        "Compare the original field with the wider view. Change the output size to check other screens.",
+        "1600x450",
+      ]
+    );
+    if (specs.has("display.wide_boss_framing"))
+      studies.splice(studies.length - 1, 0, [
+        "Final battle",
+        "Wide boss framing",
+        "fight/55",
+        { "display.wide_boss_framing": "false" },
+        { "display.wide_boss_framing": "true" },
+        "Story spoilers. The wide view shifts the stage and interface together. Compare the horns and the party at their original size.",
+        "1600x450",
+      ]);
+  }
   action = data.effects.findIndex(d => d.event[0] === "impact" && d.event[1] === 120);
   if (action < 0) action = 0;
   bind();

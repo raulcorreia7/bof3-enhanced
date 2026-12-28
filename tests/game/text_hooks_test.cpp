@@ -1,14 +1,13 @@
-#include "console/bus/address_space.h"
-#include "console/cdrom/disc.h"
-#include "console/cdrom/disc_catalog.h"
-#include "game/hooks.h"
-#include "game/text/text_provider.h"
-#include "game/text/text_runtime.h"
-#include "game/text/text_service.h"
-#include "game/text_presentation.h"
-
-#include "base/math/endian.h"
-#include "runtime/text_output.h"
+#include "compat/psx/bus/address_space.h"
+#include "compat/psx/cdrom/disc.h"
+#include "compat/psx/cdrom/disc_catalog.h"
+#include "engine/core/math/endian.h"
+#include "games/bof3/hooks.h"
+#include "games/bof3/text/text_provider.h"
+#include "games/bof3/text/text_runtime.h"
+#include "games/bof3/text/text_service.h"
+#include "games/bof3/text_presentation.h"
+#include "sdk/runtime/text_output.h"
 
 #include <algorithm>
 #include <array>
@@ -141,7 +140,7 @@ void TestArchive()
     bytes[0] = 1;
     std::ranges::copy(std::string_view("MATH_TBL"), bytes.begin() + 8);
     bytes[16] = static_cast<std::uint8_t>(kPayload.size());
-    core::WriteLe32(bytes.data() + 20, kBase);
+    core::endian::WriteLe32(bytes.data() + 20, kBase);
     std::ranges::copy(kPayload, bytes.begin() + psx::kSectorSize);
     auto* ram = psx::HostPointer(kBase);
     CHECK(ram != nullptr);

@@ -19,10 +19,10 @@
   #pragma GCC diagnostic pop
 #endif
 
-#include "../../src/game/cheats/rewards.h"
-#include "../../src/game/cheats/victory.h"
-#include "../../src/game/formulas/calc_abilities.h"
-#include "../../src/game/formulas/calc_rules.h"
+#include "../../src/games/bof3/cheats/rewards.h"
+#include "../../src/games/bof3/cheats/victory.h"
+#include "../../src/games/bof3/formulas/calc_abilities.h"
+#include "../../src/games/bof3/formulas/calc_rules.h"
 #include "hooks/mods.h"
 
 #include <stdarg.h>

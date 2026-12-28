@@ -3,20 +3,20 @@ language: cpp
 severity: error
 message: Use core::OpenFile (RAII UniqueFile + UTF-8 path handling) instead of raw fopen/std::fopen.
 files:
-  - "src/api/**"
-  - "src/app/enhanced/**"
-  - "src/base/**"
-  - "src/console/**"
+  - "src/sdk/**"
+  - "src/hosts/enhanced/**"
+  - "src/engine/core/**"
+  - "src/compat/psx/**"
   - "src/engine/**"
-  - "src/features/**"
-  - "src/game/**"
-  - "src/platform/**"
-  - "src/runtime/**"
-  - "src/ui/**"
+  - "src/engine/**"
+  - "src/games/bof3/**"
+  - "src/engine/platform/**"
+  - "src/engine/runtime/**"
+  - "src/engine/ui/**"
 ignores:
-  - "src/base/os/linux/os.cpp"
-  - "src/base/os/posix/os.cpp"
-  - "src/base/os/wasm/os.cpp"
+  - "src/engine/platform/linux/os.cpp"
+  - "src/engine/platform/posix/os.cpp"
+  - "src/engine/platform/wasm/os.cpp"
 rule:
   kind: call_expression
   has:

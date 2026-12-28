@@ -1,5 +1,5 @@
-#include "features/mods/script/runtime.h"
-#include "features/mods/script/vm.h"
+#include "engine/modding/script/runtime.h"
+#include "engine/modding/script/vm.h"
 
 #include <array>
 #include <cstddef>

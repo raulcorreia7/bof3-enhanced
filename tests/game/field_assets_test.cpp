@@ -1,15 +1,16 @@
-#include "console/cdrom/disc.h"
-#include "game/emi.h"
-#include "game/field/field_assets.h"
-
-#include "base/math/endian.h"
+#include "compat/psx/cdrom/disc.h"
+#include "compat/psx/gpu/video.h"
 #include "engine/assets/asset_mount.h"
 #include "engine/assets/asset_source.h"
-#include "runtime/game.h"
+#include "engine/core/math/endian.h"
+#include "games/bof3/emi.h"
+#include "games/bof3/field/field_assets.h"
+#include "sdk/runtime/game.h"
 #include <picosha2.h>
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <doctest.h>
@@ -70,7 +71,7 @@ Bytes Program()
                       0, 1, 0, 2, 0,   3, 0x23, 0, 2, 2, 255,  255, 0, 0, 0,    0,
                       0, 1, 0, 0, 2,   0, 4,    0, 0, 1, 0,    1,   0, 2, 0x07, 0};
     std::ranges::copy(exits, program.data() + kExit);
-    core::WriteLe32(program.data() + kLoad + 0x20, kProgram + kExit);
+    core::endian::WriteLe32(program.data() + kLoad + 0x20, kProgram + kExit);
     program[kLoad + 0x30] = 3;
     program[kScript] = 0xF0;
     program[kScript + 1] = 2;
@@ -80,7 +81,7 @@ Bytes Program()
     program[kActor + 9] = 2;
     program[kActor + 17] = 0xFE;
     program[kActor + 18] = 0xFF;
-    core::WriteLe32(program.data() + kLoad, kProgram + kScript);
+    core::endian::WriteLe32(program.data() + kLoad, kProgram + kScript);
     return program;
 }
 
@@ -106,8 +107,8 @@ Bytes Archive(const Bytes& animations = Bytes(12))
     {
         const auto& bytes = entries[i];
         auto* const row = archive.data() + ((i + 1) * 16);
-        core::WriteLe32(row, static_cast<std::uint32_t>(bytes.size()));
-        core::WriteLe32(row + 4, kAddresses[i]);
+        core::endian::WriteLe32(row, static_cast<std::uint32_t>(bytes.size()));
+        core::endian::WriteLe32(row + 4, kAddresses[i]);
         archive.insert(archive.end(), bytes.begin(), bytes.end());
         archive.resize(((archive.size() + kSector - 1) / kSector) * kSector);
     }
@@ -139,11 +140,11 @@ public:
         if (lba == 0)
         {
             std::ranges::copy(std::string_view("PS-X EXE"), sector.begin());
-            core::WriteLe32(sector.data() + 0x18, 0x8017F800);
+            core::endian::WriteLe32(sector.data() + 0x18, 0x8017F800);
         }
         else if (lba == 1)
         {
-            core::WriteLe32(sector.data() + 0x174, kProgram + kLoad);
+            core::endian::WriteLe32(sector.data() + 0x174, kProgram + kLoad);
         }
         else
         {
@@ -236,6 +237,67 @@ TEST_CASE("Area animations allow only the timing and pose of existing normal ste
     CHECK_FALSE(disc.Valid(5, edit));
     edit.pop_back();
     CHECK_FALSE(disc.Valid(5, edit));
+}
+
+TEST_CASE("Scaled actor cells share a single edge at either sign and mirror direction")
+{
+    constexpr std::int32_t kOne = 1 << 16;
+    constexpr int kCell = 8;
+    const auto rounded = [](int x, std::int32_t scale)
+    {
+        const double scaled = static_cast<double>(x) * scale / kOne;
+        return static_cast<int>(scale >= 0 ? std::ceil(scaled) : std::floor(scaled));
+    };
+    for (const int step : {0, 1, 7, 15, 16, 17, 30, 31, 47, 64})
+    {
+        for (const int sign : {-1, 1})
+        {
+            const int scale = sign * step * (kOne / 16);
+            for (int origin = -128; origin <= 127; ++origin)
+            {
+                const auto at = static_cast<std::int16_t>(origin);
+                const psx::SpriteCell cell{.x = at, .y = at, .w = kCell, .h = kCell};
+                const auto span = rounded(origin, scale) + rounded(kCell, scale);
+                const auto joined = rounded(origin + kCell, scale);
+                const auto normal = bof3::SharedSpriteEdges(cell, scale, scale, false);
+                const auto mirrored = bof3::SharedSpriteEdges(cell, scale, scale, true);
+                CHECK(span + normal.right == joined);
+                CHECK(span + normal.bottom == joined);
+                CHECK(-span + mirrored.left == -joined);
+                CHECK(mirrored.bottom == normal.bottom);
+                CHECK(normal.left == 0);
+                CHECK(mirrored.right == 0);
+            }
+        }
+    }
+}
+
+TEST_CASE("A wide pose borrows only missing animation cells from the mounted section")
+{
+    // One cropped pose and a complete pose with shared bottom rows. Signed
+    // displacements from the joint can exceed a byte, unlike each input offset.
+    constexpr std::uint16_t kOpen = 20;
+    constexpr std::uint16_t kFolded = 47;
+    const Bytes scripts = {8,  0,   0,   0,   63,  0,  0,  0,   6,   0,   6, 0,  18, 0,   1,  1,
+                           1,  0,   2,   0,   1,   5,  28, 10,  160, 216, 6, 1,  1,  0,   12, 0,
+                           13, 0,   14,  0,   15,  0,  16, 0,   17,  0,   0, 0,  0,  0,   0,  3,
+                           4,  146, 238, 152, 200, 13, 28, 250, 160, 200, 5, 28, 10, 160, 216};
+    const psx::SpriteCell parent{.u = 160, .v = 216, .w = 16, .h = 16};
+    std::array<psx::SpriteCell, 2> cells{};
+    CHECK(scripts.size() == scripts[4]);
+    CHECK(bof3::CompleteFieldPose(scripts, kOpen, parent, cells) == 2);
+    CHECK(cells[0].x == 0);
+    CHECK(cells[0].y == -16);
+    CHECK(cells[0].h == 16);
+    CHECK(cells[1].x == -138);
+    CHECK(cells[1].w == 8);
+    CHECK(bof3::CompleteFieldPose(scripts, kFolded, parent, cells) == 0);
+    CHECK(bof3::CompleteFieldPose(scripts, kOpen, parent, std::span(cells).first<1>()) == 0);
+    CHECK(bof3::CompleteFieldPose(scripts, kOpen, {}, cells) == 0);
+    CHECK(bof3::CompleteFieldPose(std::span(scripts).first(kFolded), kOpen, parent, cells) == 0);
+    auto malformed = scripts;
+    malformed[kFolded] = 4;
+    CHECK(bof3::CompleteFieldPose(malformed, kOpen, parent, cells) == 0);
 }
 
 TEST_CASE("Malformed area script layouts cannot grant a step edit")
@@ -354,6 +416,34 @@ TEST_CASE("Area setup edits never change control flow, pointers or executable by
     CHECK(disc.Valid(0, Map()));
 }
 
+TEST_CASE("Scripted battle entries keep field actor slots and half-cell positions")
+{
+    Disc disc;
+    auto setup = Program();
+    constexpr std::uint8_t kBattleActor = 7U << 4;
+    constexpr std::size_t kSlot = 3;
+    setup[kActor] = kBattleActor;
+    setup[kActor + 1] = 1;
+    setup[kActor + 2] = 152;
+    setup[kActor + 5] = 5;
+    setup[kActor + 6] = 25;
+    setup[kActor + 7] = 0;
+    setup[kActor + 8] = 58;
+    setup[kActor + 16] = kSlot;
+    const auto entries = bof3::FieldBattleEntries(disc, 0, setup);
+    CHECK(entries[0].scene == 0);
+    CHECK(entries[kSlot].scene == 408);
+    CHECK(entries[kSlot].half_x == 51);
+    CHECK(entries[kSlot].half_y == 116);
+    setup[kActor + 16] = static_cast<std::uint8_t>(entries.size());
+    CHECK(bof3::FieldBattleEntries(disc, 0, setup)[kSlot].scene == 0);
+
+    // An incomplete following actor rejects the entire stream.
+    setup[kActor + 16] = kSlot;
+    setup[kActor + 17] = kBattleActor;
+    CHECK(bof3::FieldBattleEntries(disc, 0, setup)[kSlot].scene == 0);
+}
+
 TEST_CASE("A field exit can only reuse a whole retail destination from this source area")
 {
     Disc disc;
@@ -392,7 +482,7 @@ TEST_CASE("Null, overlapping and out-of-range exit tables leave actor editing av
          {0U, kProgram + 2U, kProgram + 20U, kProgram + kScript, kProgram + 2000U})
     {
         auto before = Program();
-        core::WriteLe32(before.data() + kLoad + 0x20, address);
+        core::endian::WriteLe32(before.data() + kLoad + 0x20, address);
         auto edit = before;
         edit.at(kActor) = 5;
         Disc disc;

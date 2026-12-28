@@ -1,15 +1,14 @@
 #include "engine/saves/saves.h"
 
-#include "console/cdrom/disc.h"
-#include "console/gpu/video.h"
-#include "console/snapshot.h"
-
-#include "base/fs/fs.h"
-#include "base/log/log.h"
-#include "base/math/endian.h"
-#include "base/math/hash.h"
-#include "base/math/sha256.h"
-#include "base/os/os.h"
+#include "compat/psx/cdrom/disc.h"
+#include "compat/psx/gpu/video.h"
+#include "compat/psx/snapshot.h"
+#include "engine/core/fs/fs.h"
+#include "engine/core/log/log.h"
+#include "engine/core/math/endian.h"
+#include "engine/core/math/hash.h"
+#include "engine/core/math/sha256.h"
+#include "engine/platform/os/os.h"
 #include "engine/worker.h"
 
 #include <algorithm>
@@ -51,11 +50,11 @@ bool ExtractSlotChunkIntoSummary(std::span<const std::uint8_t> data, SaveSlotSum
     {
         return false;
     }
-    out.frame = core::ReadLe32(data.data());
+    out.frame = core::endian::ReadLe32(data.data());
     out.timestamp_sec =
-        static_cast<std::int64_t>(core::ReadLe64(data.data() + kSlotTimestampOffset));
-    const std::uint32_t tw = core::ReadLe32(data.data() + kSlotThumbWidthOffset);
-    const std::uint32_t th = core::ReadLe32(data.data() + kSlotThumbHeightOffset);
+        static_cast<std::int64_t>(core::endian::ReadLe64(data.data() + kSlotTimestampOffset));
+    const std::uint32_t tw = core::endian::ReadLe32(data.data() + kSlotThumbWidthOffset);
+    const std::uint32_t th = core::endian::ReadLe32(data.data() + kSlotThumbHeightOffset);
     if (tw > kMaxThumbWidth || th > kMaxThumbHeight)
     {
         return false;
@@ -87,10 +86,10 @@ bool EncodeSlotChunk(const SnapshotSlotMeta& meta, std::vector<std::uint8_t>& ou
     }
     out.clear();
     out.reserve(kSlotChunkHeaderBytes + expected_rgb);
-    core::AppendLe<std::uint32_t>(out, meta.frame);
-    core::AppendLe<std::uint64_t>(out, static_cast<std::uint64_t>(meta.timestamp_sec));
-    core::AppendLe<std::uint32_t>(out, meta.thumb_w);
-    core::AppendLe<std::uint32_t>(out, meta.thumb_h);
+    core::endian::AppendLe<std::uint32_t>(out, meta.frame);
+    core::endian::AppendLe<std::uint64_t>(out, static_cast<std::uint64_t>(meta.timestamp_sec));
+    core::endian::AppendLe<std::uint32_t>(out, meta.thumb_w);
+    core::endian::AppendLe<std::uint32_t>(out, meta.thumb_h);
     out.insert(out.end(), meta.thumb_rgb.begin(), meta.thumb_rgb.end());
     return true;
 }
@@ -113,7 +112,7 @@ bool ExtractSummaryFromReader(const psx::SnapshotReader& reader, SaveSlotSummary
 
 struct SnapshotBytes
 {
-    core::MappedFile mapped;
+    core::fs::MappedFile mapped;
     std::optional<std::vector<std::uint8_t>> fallback;
     std::span<const std::uint8_t> data;
 };
@@ -121,13 +120,13 @@ struct SnapshotBytes
 bool LoadSnapshotBytes(const std::filesystem::path& path, bool sequential, SnapshotBytes& out,
                        std::string& error_out)
 {
-    out.mapped = core::MappedFile::Open(path, sequential);
+    out.mapped = core::fs::MappedFile::Open(path, sequential);
     if (out.mapped.IsOpen())
     {
         out.data = out.mapped.Bytes();
         return true;
     }
-    out.fallback = core::ReadFileBytes(path, &error_out);
+    out.fallback = core::fs::ReadFileBytes(path, &error_out);
     if (!out.fallback)
     {
         return false;
@@ -145,7 +144,7 @@ std::filesystem::path SaveSlotModManifestPath(const std::filesystem::path& path)
 
 std::string ModBindingHeader(std::span<const std::uint8_t> snapshot)
 {
-    return std::format("{}{:016x}\n", kModBindingPrefix, core::FastHash64(snapshot));
+    return std::format("{}{:016x}\n", kModBindingPrefix, core::hash::FastHash64(snapshot));
 }
 
 bool WriteModSidecar(const std::filesystem::path& path, std::string_view contents,
@@ -163,7 +162,7 @@ bool WriteModSidecar(const std::filesystem::path& path, std::string_view content
         return !ec;
     }
     const auto* data = reinterpret_cast<const std::uint8_t*>(contents.data());
-    return core::WriteFileAtomic(manifest_path, {data, contents.size()}, &error_out);
+    return core::fs::WriteFileAtomic(manifest_path, {data, contents.size()}, &error_out);
 }
 
 SaveSlotModManifestStatus CompareManifestBytes(std::FILE* file, std::string_view manifest)
@@ -215,7 +214,7 @@ SaveSlotModManifestStatus CompareModSidecar(std::FILE* file, std::span<const std
     }
 
     // Legacy manifests can show a selection difference, but cannot prove they belong to this save.
-    if (!core::SeekFile(file, 0))
+    if (!core::fs::SeekFile(file, 0))
     {
         return Status::Unreadable;
     }
@@ -413,7 +412,7 @@ bool WriteSnapshotBytes(const std::filesystem::path& path, std::vector<std::uint
         }
         return true;
     }
-    return core::WriteFileAtomic(path, bytes, error_out);
+    return core::fs::WriteFileAtomic(path, bytes, error_out);
 }
 
 SaveSlotWriteStatus WriteSaveSlotWithModManifest(const std::filesystem::path& path,
@@ -458,7 +457,7 @@ SaveSlotModManifestStatus CheckSaveSlotModManifest(const std::filesystem::path& 
     {
         return Status::Unreadable;
     }
-    const auto file = core::OpenFile(manifest_path, "rb");
+    const auto file = core::fs::OpenFile(manifest_path, "rb");
     if (!file)
     {
         return Status::Unreadable;
@@ -532,7 +531,7 @@ std::string FormatSlotTimestamp(std::int64_t timestamp_sec)
         return "Saved";
     }
     std::tm tm_val{};
-    if (!core::LocalTimePlatform(static_cast<std::time_t>(timestamp_sec), tm_val))
+    if (!core::os::LocalTimePlatform(static_cast<std::time_t>(timestamp_sec), tm_val))
     {
         return "Saved";
     }
@@ -565,7 +564,7 @@ std::string StripLineBreaks(std::string_view text)
     return out;
 }
 
-void HashDiscFileHead(psx::IDiscSource& disc, std::string_view path, core::Sha256& hasher,
+void HashDiscFileHead(psx::IDiscSource& disc, std::string_view path, core::hash::Sha256& hasher,
                       std::size_t& hashed_items)
 {
     const auto file = disc.Find(path);
@@ -661,7 +660,7 @@ bool ParseEnvelopeText(std::string_view text, SaveStateEnvelope& out)
 
 std::string ComputeDiscIdentitySHA256(psx::IDiscSource& disc, std::string_view boot_exe)
 {
-    core::Sha256 hasher;
+    core::hash::Sha256 hasher;
     std::size_t hashed_items = 0U;
     if (const std::string_view serial = disc.DataSerial(); !serial.empty())
     {
@@ -694,7 +693,7 @@ std::string ComputeDiscIdentitySHA256(psx::IDiscSource& disc, std::string_view b
 
 std::string ComputeTogglesDigest(std::string_view rules_text)
 {
-    return core::Sha256::Hex(rules_text);
+    return core::hash::Sha256::Hex(rules_text);
 }
 
 psx::SnapshotError AttachSaveEnvelope(std::span<const std::uint8_t> snapshot_bytes,
@@ -814,7 +813,7 @@ bool ReadSaveSlotWithEnvelope(const std::filesystem::path& path, const SaveState
 {
     error_out.clear();
     check_out = {};
-    auto loaded = core::ReadFileBytes(path, &error_out);
+    auto loaded = core::fs::ReadFileBytes(path, &error_out);
     if (!loaded)
     {
         return false;

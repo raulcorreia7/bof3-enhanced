@@ -1,10 +1,11 @@
 #include "engine/dev/hot_reload.h"
 
-#include "base/fs/file_watcher.h"
-#include "base/text/strings.h"
+#include "engine/core/clock.h"
+#include "engine/core/fs/file_watcher.h"
+#include "engine/core/text/strings.h"
 
+#include <ankerl/unordered_dense.h>
 #include <array>
-#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -16,7 +17,6 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -34,14 +34,13 @@ constexpr std::array<std::string_view, kReloadCategoryCount> kCategoryNames = {
     return static_cast<std::size_t>(category) < kReloadCategoryCount;
 }
 
-[[nodiscard]] std::uint32_t ClampDurationMs(std::chrono::steady_clock::time_point start,
-                                            std::chrono::steady_clock::time_point end) noexcept
+[[nodiscard]] std::uint32_t ClampDurationMs(std::int64_t start_ms, std::int64_t end_ms) noexcept
 {
-    if (end <= start)
+    if (end_ms <= start_ms)
     {
         return 0U;
     }
-    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(end - start).count();
+    const std::int64_t ms = end_ms - start_ms;
     constexpr auto kMaxMs = static_cast<std::int64_t>(std::numeric_limits<std::uint32_t>::max());
     return static_cast<std::uint32_t>(ms > kMaxMs ? kMaxMs : ms);
 }
@@ -171,11 +170,11 @@ public:
         }
         else
         {
-            const auto start = std::chrono::steady_clock::now();
+            const std::int64_t start_ms = core::clock::NowMs();
             ReloadOutcome outcome = slot.handler();
-            const auto end = std::chrono::steady_clock::now();
+            const std::int64_t end_ms = core::clock::NowMs();
             event.ok = outcome.ok;
-            event.duration_ms = ClampDurationMs(start, end);
+            event.duration_ms = ClampDurationMs(start_ms, end_ms);
             event.message = std::move(outcome.message);
         }
         ++slot.reload_count;
@@ -254,9 +253,9 @@ private:
         m_events.push_back(event);
     }
 
-    core::FileWatcher m_watcher;
+    core::fs::FileWatcher m_watcher;
     std::array<CategorySlot, kReloadCategoryCount> m_slots{};
-    std::unordered_map<std::uint64_t, ReloadCategory> m_watch_categories;
+    ankerl::unordered_dense::map<std::uint64_t, ReloadCategory> m_watch_categories;
     std::vector<ReloadEvent> m_events;
     bool m_watching_enabled = true;
 };
@@ -274,7 +273,7 @@ std::string_view ReloadCategoryName(ReloadCategory category) noexcept
 
 std::optional<ReloadCategory> ParseReloadCategory(std::string_view text) noexcept
 {
-    const std::string lower = core::LowerAscii(core::TrimAscii(text));
+    const std::string lower = core::string::LowerAscii(core::string::TrimAscii(text));
     if (lower == "mods")
     {
         return ReloadCategory::Mods;

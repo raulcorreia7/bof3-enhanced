@@ -106,11 +106,18 @@ release-prepare: ## Cut [Unreleased] into VERSION=X.Y.Z and update CMakeLists.tx
 	$(DEV_TASKS) release-prepare --version "$(VERSION)"
 
 ##@ Run and test
-.PHONY: run run-dev preview test test-dev test-ftlc test-asan test-rpi3 test-steamdeck slice sim balance-sim balance-sim-report soak bench
+.PHONY: run run-dev preview review test test-dev test-ftlc test-asan test-rpi3 test-steamdeck slice sim balance-sim balance-sim-report soak bench
 run: build ## Run the game for PRESET (DISC=<.cue or folder>).
 	$(GAME_BIN) $(if $(DISC),--disc "$(DISC)")
 run-dev: dev ## Run the fast linux-dev build (DISC=<.cue or folder>).
 	$(DEV_BUILD_DIR)/bin/bof3-enhanced $(if $(DISC),--disc "$(DISC)")
+REVIEW_DIR ?= $(HOME)/.local/share/bof3-enhanced/reviews
+REVIEW_JOBS ?= 2
+review: $(BUILD_DIR)/build.ninja ## Check field, battle and Dev Room replays. Use DISC=game.cue and optional CASES.
+	cmake --build --preset $(PRESET) --target bof3-enhanced bof3_game_module -j $(JOBS) $(NINJA_LOAD)
+	$(PYTHON) tools/checkpoints.py stages --binary "$(GAME_BIN)" --disc "$(or $(DISC),$(BOF3_DISC))" \
+		--library "$(REVIEW_DIR)" --jobs "$(REVIEW_JOBS)" $(if $(filter 1,$(VERIFY)),--verify-only,--resume) \
+		$(if $(CASES),--case $(foreach item,$(CASES),"$(item)"))
 preview: $(BUILD_DIR)/build.ninja ## Open the local graphics dashboard. Add DISC=game.cue for scene replays.
 	cmake --build --preset $(PRESET) --target bof3-preview $(if $(DISC),bof3-enhanced bof3_game_module) -j $(JOBS) $(NINJA_LOAD)
 	$(PYTHON) tools/preview.py --binary "$(GAME_BIN)" $(if $(DISC),--disc "$(DISC)") $(if $(PREVIEW_HOST),,--open) $(PREVIEW_ARGS)
@@ -121,7 +128,7 @@ test-dev: dev ## Run unit tests for linux-dev.
 test-ftlc: ## Fast-iteration pure-source C++23 unit tests via FTLC (opt-in; production/debug stay on GCC/Clang/MSVC).
 	@command -v ftlc >/dev/null 2>&1 || { echo "ftlc not found on PATH (install: https://github.com/rysana-os/ftlc/releases)"; exit 1; }
 	@mkdir -p build/ftlc
-	ftlc --cache -std=c++23 -DDOCTEST_CONFIG_IMPLEMENT_WITH_MAIN -Isrc -Isrc/api -Ithird_party/doctest -Ithird_party/unordered_dense/include -o build/ftlc/dev_room_layout_test src/game/dev/dev_room_layout.cpp tests/game/dev_room_layout_test.cpp
+	ftlc --cache -std=c++23 -DDOCTEST_CONFIG_IMPLEMENT_WITH_MAIN -Isrc -Isrc/sdk -Ithird_party/doctest -Ithird_party/unordered_dense/include -o build/ftlc/dev_room_layout_test src/games/bof3/dev/dev_room_layout.cpp tests/game/dev_room_layout_test.cpp
 	build/ftlc/dev_room_layout_test
 test-asan: ## Build and run ASan/UBSan tests.
 	$(DEV_TASKS) test-asan --preset $(ASAN_PRESET) --decomp-dir "$(BOF3_DECOMP_DIR)" --cmake-args "$(CMAKE_ARGS)" --jobs $(JOBS)

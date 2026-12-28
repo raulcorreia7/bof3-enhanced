@@ -1,12 +1,12 @@
-#include "game/dev/dev_room_layout.h"
-#include "game/dev/sanctuary_terrain.h"
-
-#include "runtime/dev_room.h"
+#include "games/bof3/dev/dev_room_layout.h"
+#include "games/bof3/dev/sanctuary_terrain.h"
+#include "sdk/runtime/dev_room.h"
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <doctest.h>
+#include <optional>
 #include <queue>
 #include <string_view>
 #include <utility>
@@ -58,6 +58,34 @@ std::array<bool, kGridCells> FloodFillFromSpawn(int room = layout::kGrandHallID)
         }
     }
     return visited;
+}
+
+void CheckDoorwayParty(int room, layout::GridPoint anchor,
+                       const std::array<bool, kGridCells>& reachable)
+{
+    const auto floor = [&](int x, int y) -> std::optional<int>
+    {
+        if (!layout::InRect(x, y, 0, 0, layout::kMapWidth, layout::kMapHeight) ||
+            !reachable[CellIndex(x, y)] || layout::FindNearbyNpc(room, x, y, 0) >= 0 ||
+            (room == layout::kGrandHallID ? layout::FindDoorwayAt(x, y) != nullptr
+                                          : layout::SubRoomReturnDoorwayContains(x, y)))
+        {
+            return {};
+        }
+        return 0;
+    };
+    for (int count : {1, 2, 3})
+    {
+        INFO("room " << room << " at " << anchor.x << "," << anchor.y << " party " << count);
+        const auto line = layout::ResolveFieldLine(anchor, layout::kMapWidth, layout::kMapHeight,
+                                                   count, floor, true);
+        CHECK(line.lead == anchor);
+        CHECK(line.step.x * line.step.y == -1);
+        if (room != layout::kGrandHallID)
+        {
+            CHECK(line.step.y < 0);
+        }
+    }
 }
 } // namespace
 
@@ -295,14 +323,34 @@ TEST_CASE("dev room content catalog has complete room graph and symmetric doorwa
     CHECK(layout::ContentRooms().size() == layout::kBuiltInContentRoomCount);
     CHECK(layout::GrandHallDoorways().size() == layout::ContentRooms().size());
     const layout::SanctuaryFloor hub(layout::kGrandHallID);
-    std::array<bool, layout::kBuiltInWingCount> seen_wings{};
-    std::array<bool, 16> seen_ids{};
+    CheckDoorwayParty(layout::kGrandHallID, {layout::kHubX, layout::kHubY}, visited);
+    constexpr std::array kPrimary{
+        layout::kRoomSpriteGallery,  layout::kRoomRetailPreview,     layout::kRoomCombatLab,
+        layout::kRoomPartyArmoryLab, layout::kRoomSpellVfxLab,       layout::kRoomRenderCameraLab,
+        layout::kRoomAudioReverbLab, layout::kRoomLocalizationUILab, layout::kRoomModderSandbox};
+    static_assert(kPrimary.size() == layout::kBuiltInWingCount);
+    for (std::size_t wing = 0; wing < kPrimary.size(); ++wing)
+    {
+        const auto* door = layout::FindDoorwayForWing(static_cast<int>(wing));
+        CHECK(door != nullptr);
+        if (!door)
+        {
+            continue;
+        }
+        CHECK(door->target_room_id == kPrimary[wing]);
+        CHECK(door == layout::FindDoorwayForRoom(kPrimary[wing]));
+    }
+    std::array<bool, layout::kCustomRoomIDBase> seen_ids{};
     int retail_preview_count = 0;
 
     for (const layout::RoomSpec& spec : layout::ContentRooms())
     {
         CHECK(spec.id > layout::kGrandHallID);
         CHECK(spec.id < layout::kCustomRoomIDBase);
+        if (spec.id <= layout::kGrandHallID || spec.id >= layout::kCustomRoomIDBase)
+        {
+            continue;
+        }
         CHECK(!seen_ids[static_cast<std::size_t>(spec.id)]);
         seen_ids[static_cast<std::size_t>(spec.id)] = true;
         CHECK(spec.slug != nullptr);
@@ -312,11 +360,6 @@ TEST_CASE("dev room content catalog has complete room graph and symmetric doorwa
         CHECK(spec.accent_rgba != 0U);
         CHECK(spec.home_wing >= 0);
         CHECK(spec.home_wing < layout::kBuiltInWingCount);
-        if (spec.id != layout::kRoomEnemyMenagerie && spec.id != layout::kRoomDojo)
-        {
-            CHECK(!seen_wings[static_cast<std::size_t>(spec.home_wing)]);
-            seen_wings[static_cast<std::size_t>(spec.home_wing)] = true;
-        }
         CHECK(layout::FindRoomSpec(spec.id) == &spec);
         if (spec.is_retail_preview)
         {
@@ -331,13 +374,17 @@ TEST_CASE("dev room content catalog has complete room graph and symmetric doorwa
             continue;
         }
         CHECK(dw->home_wing == spec.home_wing);
+        const int dx = dw->return_pos.x - dw->pos.x;
+        const int dy = dw->return_pos.y - dw->pos.y;
+        CHECK(((dx > 0 && dy == 0 && dw->return_facing == layout::kFacingEast) ||
+               (dx < 0 && dy == 0 && dw->return_facing == layout::kFacingWest) ||
+               (dy > 0 && dx == 0 && dw->return_facing == layout::kFacingSouth) ||
+               (dy < 0 && dx == 0 && dw->return_facing == layout::kFacingNorth)));
         CHECK(hub[CellIndex(dw->pos.x, dw->pos.y)] == layout::kTileDoorway);
         const auto reachable = FloodFillFromSpawn(spec.id);
         CHECK(reachable[CellIndex(layout::kSubRoomReturnX, layout::kSubRoomReturnY)]);
-        if (spec.id != layout::kRoomEnemyMenagerie && spec.id != layout::kRoomDojo)
-        {
-            CHECK(layout::FindDoorwayForWing(spec.home_wing) == dw);
-        }
+        CheckDoorwayParty(spec.id, {layout::kSubRoomSpawnX, layout::kSubRoomSpawnY}, reachable);
+        CheckDoorwayParty(layout::kGrandHallID, dw->return_pos, visited);
         CHECK(layout::FindDoorwayAt(dw->pos.x, dw->pos.y) == dw);
         CHECK(visited[CellIndex(dw->pos.x, dw->pos.y)]);
         CHECK(visited[CellIndex(dw->return_pos.x, dw->return_pos.y)]);
@@ -423,7 +470,7 @@ TEST_CASE("dev room custom room ids and sub-room auto-slots handle edge cases cl
 TEST_CASE("dev room sanctuary npcs are reachable, non-overlapping, and clear of pads")
 {
     const auto visited = FloodFillFromSpawn();
-    CHECK(layout::SanctuaryNpcs().size() == 35U);
+    CHECK(layout::SanctuaryNpcs().size() == 36U);
     int boss_choices = 0;
     int formation_choices = 0;
     int bosses = 0;
@@ -608,6 +655,28 @@ TEST_CASE("dev room ResolveSafeFieldCell handles oob, walls, exits, 2x2 maps, an
 
     // Empty map returns origin safely.
     CHECK(layout::ResolveSafeFieldCell(5, 5, 0, 0, all_open, no_exit) == layout::GridPoint{0, 0});
+
+    // A flat field can separate the party by a full sprite width. The row
+    // remains cardinal in a corridor and never jumps across a height break.
+    const auto flat = [](int x, int y) -> std::optional<int>
+    { return x >= 0 && y >= 0 && x < kW && y < kH ? std::optional{0} : std::nullopt; };
+    const auto open = layout::ResolveFieldLine({5, 6}, kW, kH, 3, flat);
+    CHECK(open.lead == layout::GridPoint{5, 6});
+    CHECK(open.step == layout::GridPoint{-1, 1});
+    const auto corridor = [=](int x, int y) -> std::optional<int>
+    {
+        if (!flat(x, y) || y != 5 || x < 3 || x > 6)
+        {
+            return {};
+        }
+        return x == 3 ? 65 : 0;
+    };
+    const auto path = layout::ResolveFieldLine({3, 5}, kW, kH, 3, corridor);
+    CHECK(path.lead == layout::GridPoint{4, 5});
+    CHECK(path.step == layout::GridPoint{1, 0});
+    const auto islands = [](int x, int y) -> std::optional<int>
+    { return x + y == 5 && x >= 0 && y >= 0 ? std::optional{0} : std::nullopt; };
+    CHECK(layout::ResolveFieldLine({2, 3}, kW, kH, 2, islands).lead.x == -1);
 }
 
 TEST_CASE("dev room ClampToWalkableRoomCell and fsm exit-from-any-room preserve bookmark")
@@ -786,6 +855,35 @@ TEST_CASE("dev room RollbackPending restores phase and blockers after return tim
 
 TEST_CASE("Sanctuary galleries use textured faces and leave room for registered stations")
 {
+    CHECK(layout::SanctuaryTerrainArea(layout::kGrandHallID) == layout::kCastleArea);
+    CHECK(layout::SanctuaryTerrainArea(layout::kRoomDarkLab) == layout::kMyriaRoomArea);
+    CHECK(layout::SanctuaryActorArea(layout::kRoomDarkLab) == layout::kCastleArea);
+    CHECK(layout::SanctuaryPaletteRows(layout::kGrandHallID) == 5U);
+    CHECK(layout::SanctuaryPaletteRows(layout::kRoomDarkLab) == 8U);
+    const auto lab = layout::SanctuaryTiles(layout::kRoomDarkLab);
+    const layout::SanctuaryFloor deck(layout::kRoomDarkLab);
+    const auto reachable = FloodFillFromSpawn(layout::kRoomDarkLab);
+    CHECK(lab[layout::kTileWalkway].surface != lab[layout::kTileSubRoomFloor].surface);
+    for (const auto pt : layout::SubRoomCustomSlots())
+    {
+        CHECK(reachable[CellIndex(pt.x, pt.y)]);
+    }
+    for (std::size_t i = 0; i < kGridCells; ++i)
+    {
+        if (deck[i] == 0)
+        {
+            continue;
+        }
+        const auto& tile = lab[deck[i]];
+        CHECK(tile.surface != 0U);
+        CHECK(reachable[i] == (tile.height == 0));
+        if (tile.height != 0)
+        {
+            CHECK(tile.south != 0U);
+            CHECK(tile.east != 0U);
+        }
+    }
+
     const auto tiles = layout::SanctuaryTiles(layout::kRoomCombatLab);
     for (std::size_t i = 1; i < tiles.size(); ++i)
     {

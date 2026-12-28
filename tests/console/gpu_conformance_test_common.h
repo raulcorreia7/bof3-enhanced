@@ -1,24 +1,23 @@
 #pragma once
 
-#include "console/gpu/precision.h"
-#include "console/gpu/scene.h"
-#include "console/kernel/vsync.h"
-#include "console/psyq/libgpu.h"
-#include "console/psyq/libgte.h"
-#include "console/psyq/precision.h"
-
-#include "base/math/math.h"
-#include "base/os/cpu.h"
+#include "compat/psx/gpu/precision.h"
+#include "compat/psx/gpu/scene.h"
+#include "compat/psx/kernel/vsync.h"
+#include "compat/psx/psyq/libgpu.h"
+#include "compat/psx/psyq/libgte.h"
+#include "compat/psx/psyq/precision.h"
+#include "engine/core/math/math.h"
+#include "engine/platform/os/cpu.h"
 #if defined(BOF3_HAS_MPEG1)
-  #include "platform/video/mpeg1.h"
+  #include "engine/platform/video/mpeg1.h"
 #endif
-#include "platform/video/hdr_color.h"
-#include "platform/video/render_overrides.h"
-#include "platform/video/sdl/internal.h"
-#include "platform/video/tex_upscale.h"
-#include "platform/video/video.h"
-#include "platform/video/weather_particles.h"
-#include "platform/window/host.h"
+#include "engine/platform/video/hdr_color.h"
+#include "engine/platform/video/render_overrides.h"
+#include "engine/platform/video/sdl/internal.h"
+#include "engine/platform/video/tex_upscale.h"
+#include "engine/platform/video/video.h"
+#include "engine/platform/video/weather_particles.h"
+#include "engine/platform/window/host.h"
 #include <SDL3/SDL_hints.h>
 
 #include <algorithm>
@@ -262,7 +261,7 @@ struct RefGPU
         const int d = kPs1Dither[(s.py / scale) & 3][(s.px / scale) & 3];
         for (int& c : rgb8)
         {
-            c = core::Clamp(c + d, 0, 255);
+            c = core::math::Clamp(c + d, 0, 255);
         }
     }
 

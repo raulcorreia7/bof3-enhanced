@@ -1,6 +1,6 @@
 #include "../test_util.h"
-#include "base/fs/fs.h"
-#include "base/log/metrics.h"
+#include "engine/core/fs/fs.h"
+#include "engine/core/log/metrics.h"
 #include "engine/dev/console_registry.h"
 #include "engine/dev/hot_reload.h"
 #include "engine/dev/inspector_model.h"
@@ -28,7 +28,7 @@ namespace fs = std::filesystem;
 void WriteText(const fs::path& path, std::string_view content)
 {
     const std::vector<std::uint8_t> bytes(content.begin(), content.end());
-    CHECK(core::WriteFileAtomic(path, bytes));
+    CHECK(core::fs::WriteFileAtomic(path, bytes));
 }
 
 [[nodiscard]] bool ContainsView(const std::vector<std::string_view>& values,

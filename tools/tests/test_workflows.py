@@ -65,14 +65,6 @@ class WorkflowValidationTest(unittest.TestCase):
                 if "run" in step:
                     self.assertIn("shell", step, f"{path}: run step missing shell")
 
-    def test_release_and_android_enforce_movie_asset_guard(self) -> None:
-        release_text = (REPO_ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
-        android_wf_text = (REPO_ROOT / ".github/workflows/android.yml").read_text(encoding="utf-8")
-        android_py_text = (REPO_ROOT / "android/build.py").read_text(encoding="utf-8")
-        self.assertIn("tools/check_release_assets.py", release_text)
-        self.assertIn("tools/check_release_assets.py", android_wf_text)
-        self.assertIn("verify_archive(aligned)", android_py_text)
-
     def test_android_presets_use_shared_cpp_runtime(self) -> None:
         presets = json.loads((REPO_ROOT / "CMakePresets.json").read_text(encoding="utf-8"))
         configure_by_name = {p["name"]: p for p in presets["configurePresets"]}

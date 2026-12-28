@@ -1,6 +1,7 @@
-#include "features/mods/script/manifest.h"
-#include "features/mods/script/runtime.h"
-#include "features/mods/script/vm.h"
+#include "engine/modding/script/manifest.h"
+#include "engine/modding/script/runtime.h"
+#include "engine/modding/script/vm.h"
+#include "engine/modding/script_session.h"
 
 #include <array>
 #include <cstddef>
@@ -337,6 +338,10 @@ TEST_CASE("mods script: full api.luau two-stage lifecycle and data:extend")
     };
     ModScriptRuntime runtime;
     const auto errors = runtime.LoadAll(requests);
+    for (const auto& e : errors)
+    {
+        MESSAGE("settings test err: ", e.id, "/", e.stage, ": ", e.message);
+    }
     CHECK(errors.empty());
     CHECK(runtime.Filter("scale", 0, {}, 0, 100) == 42);
 }
@@ -606,5 +611,152 @@ TEST_CASE("mods script: weather and particles SDK hooks and render.write gate")
     CHECK(actions.last_emit.kind == "chrysm_sparkle");
     CHECK(actions.last_emit.layer == "effect_front");
     CHECK(actions.last_emit.color_rgb == 0x50E0FFU);
+}
+
+TEST_CASE("mods script: settings.luau stage runs before data.luau")
+{
+    const std::map<std::string, std::string> empty_scripts;
+    const std::vector<ModLoadRequest> requests{
+        ModLoadRequest{
+            .id = "cfg_mod",
+            .version = "1.0",
+            .control_source = R"(
+                assert(data.stage == "control")
+                assert(data.raw.settings["exp_rate"].value == 3)
+                assert(data.raw.items["sword"].power == 30)
+                mod.filter("scale", function() return data.raw.items["sword"].power end)
+            )",
+            .settings_source = R"(
+                assert(data.stage == "settings")
+                data:extend({
+                    { type = "settings", id = "exp_rate", value = 3 },
+                })
+            )",
+            .data_source = R"(
+                assert(data.stage == "data")
+                local mult = data.raw.settings["exp_rate"].value
+                data:extend({
+                    { type = "items", id = "sword", power = 10 * mult },
+                })
+            )",
+            .config = {.scripts = &empty_scripts},
+        },
+    };
+    ModScriptRuntime runtime;
+    const auto errors = runtime.LoadAll(requests);
+    CHECK(errors.empty());
+    CHECK(runtime.Filter("scale", 0, {}, 0, 100) == 30);
+}
+
+TEST_CASE("mods script: cross-mod RPC discovery (has_export, list_exports)")
+{
+    const std::map<std::string, std::string> empty_scripts;
+    const std::vector<ModLoadRequest> requests{
+        ModLoadRequest{
+            .id = "provider",
+            .version = "1.0",
+            .control_source = R"(
+                mod.export("beta", function(x) return x + 1 end)
+                mod.export("alpha", function(x) return x * 2 end)
+            )",
+            .config = {.scripts = &empty_scripts},
+        },
+        ModLoadRequest{
+            .id = "consumer",
+            .version = "1.0",
+            .control_source = R"(
+                assert(mod.api.has("mod.has_export"))
+                assert(mod.api.has("mod.list_exports"))
+                assert(mod.has_export("provider", "alpha") == true)
+                assert(mod.has_export("provider", "beta") == true)
+                assert(mod.has_export("provider", "missing") == false)
+                assert(mod.has_export("absent", "alpha") == false)
+                local names = mod.list_exports("provider")
+                assert(#names == 2)
+                assert(names[1] == "alpha")
+                assert(names[2] == "beta")
+                local empty = mod.list_exports("absent")
+                assert(#empty == 0)
+                mod.filter("scale", function(v) return mod.call("provider", "alpha", v) end)
+            )",
+            .config = {.scripts = &empty_scripts},
+        },
+    };
+    ModScriptRuntime runtime;
+    const auto errors = runtime.LoadAll(requests);
+    CHECK(errors.empty());
+    CHECK(runtime.HasModExport("provider", "alpha"));
+    CHECK(!runtime.HasModExport("provider", "nope"));
+    CHECK(runtime.ListModExports("provider") == std::vector<std::string>{"alpha", "beta"});
+    CHECK(runtime.Filter("scale", 7, {}, 0, 100) == 14);
+}
+
+TEST_CASE("mods script: ReloadMod prevents cross-mod data-updates desync")
+{
+    const std::map<std::string, std::string> empty_scripts;
+    ModLoadRequest mod_a{
+        .id = "mod_a",
+        .version = "1.0",
+        .control_source = R"(
+            mod.filter("scale", function() return data.raw.items["blade"].power end)
+        )",
+        .data_source = R"(
+            data:extend({{ type = "items", id = "blade", power = 10 }})
+        )",
+        .config = {.scripts = &empty_scripts},
+    };
+    ModLoadRequest mod_b{
+        .id = "mod_b",
+        .version = "1.0",
+        .data_updates_source = R"(
+            local cur = data.raw.items["blade"].power
+            data.raw.items["blade"] = { power = cur + 5 }
+        )",
+        .config = {.scripts = &empty_scripts},
+    };
+    ModScriptRuntime runtime;
+    CHECK(runtime.LoadAll({mod_a, mod_b}).empty());
+    CHECK(runtime.Filter("scale", 0, {}, 0, 100) == 15);
+    CHECK(runtime.DataStage().frozen);
+
+    // Control-only edit takes fast path without unfreezing data stage.
+    mod_a.control_source = R"(
+        mod.filter("scale", function() return data.raw.items["blade"].power * 2 end)
+    )";
+    CHECK(!runtime.NeedsFullReload(mod_a));
+    CHECK(runtime.ReloadMod(mod_a).has_value());
+    CHECK(runtime.DataStage().frozen);
+    CHECK(runtime.Filter("scale", 0, {}, 0, 100) == 30);
+
+    // Data-stage edit requires full reload and must not desync mod_b's data-updates.
+    mod_a.data_source = R"(
+        data:extend({{ type = "items", id = "blade", power = 20 }})
+    )";
+    CHECK(runtime.NeedsFullReload(mod_a));
+    CHECK(!runtime.ReloadMod(mod_a).has_value());
+    CHECK(runtime.DataStage().frozen);
+    // Still coherent with previous data-updates state until LoadAll runs.
+    CHECK(runtime.Filter("scale", 0, {}, 0, 100) == 30);
+
+    // Full reload re-runs data-updates across all mods in load order.
+    CHECK(runtime.LoadAll({mod_a, mod_b}).empty());
+    CHECK(runtime.Filter("scale", 0, {}, 0, 100) == 50);
+}
+
+TEST_CASE("mods script: ScriptSession slot storage serialization round-trips and rejects bad blobs")
+{
+    const ScriptBridge bridge{
+        .specs = []() -> std::vector<HookSpec> { return {}; },
+        .bind = [](IModRuntime*) { return true; },
+        .records = {},
+        .victory = []() { return VictoryFacts{}; },
+    };
+    ScriptSession session(bridge);
+    const auto empty_blob = session.SerializeModStorage();
+    CHECK(empty_blob.size() == 12UZ);
+    CHECK(session.RestoreModStorage(empty_blob));
+    std::array<std::byte, 4> bad{std::byte{'B'}, std::byte{'A'}, std::byte{'D'}, std::byte{'!'}};
+    CHECK(!session.RestoreModStorage(bad));
+    CHECK(session.RestoreModStorage({}));
 }
 } // namespace

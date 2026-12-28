@@ -1,16 +1,16 @@
 #include "../test_util.h"
-#include "base/text/utf8.h"
-#include "platform/api/handles.h"
-#include "platform/window/host.h"
-#include "runtime/ui_skin.h"
-#include "ui/toolkit/backend.h"
-#include "ui/toolkit/canvas.h"
-#include "ui/toolkit/draw_backend.h"
-#include "ui/toolkit/font_atlas.h"
-#include "ui/toolkit/game_font.h"
-#include "ui/toolkit/localization.h"
-#include "ui/toolkit/theme.h"
-#include "ui/toolkit/widgets.h"
+#include "engine/core/text/utf8.h"
+#include "engine/platform/api/handles.h"
+#include "engine/platform/window/host.h"
+#include "engine/ui/toolkit/backend.h"
+#include "engine/ui/toolkit/canvas.h"
+#include "engine/ui/toolkit/draw_backend.h"
+#include "engine/ui/toolkit/font_atlas.h"
+#include "engine/ui/toolkit/game_font.h"
+#include "engine/ui/toolkit/localization.h"
+#include "engine/ui/toolkit/theme.h"
+#include "engine/ui/toolkit/widgets.h"
+#include "sdk/runtime/ui_skin.h"
 
 #include <algorithm>
 #include <array>
@@ -186,11 +186,12 @@ bool CheckDecoder()
                                        "A𠀀";
     std::size_t pos = 0U;
     std::string_view tail = "A𠀀";
-    core::RemoveLastUTF8Codepoint(tail);
-    return tail == "A" && core::NextUTF8Codepoint(kText, pos) == core::kReplacementCodepoint &&
-           core::NextUTF8Codepoint(kText, pos) == core::kReplacementCodepoint &&
-           core::NextUTF8Codepoint(kText, pos) == U'A' &&
-           core::NextUTF8Codepoint(kText, pos) == U'𠀀' && pos == kText.size();
+    core::string::RemoveLastUTF8Codepoint(tail);
+    return tail == "A" &&
+           core::string::NextUTF8Codepoint(kText, pos) == core::string::kReplacementCodepoint &&
+           core::string::NextUTF8Codepoint(kText, pos) == core::string::kReplacementCodepoint &&
+           core::string::NextUTF8Codepoint(kText, pos) == U'A' &&
+           core::string::NextUTF8Codepoint(kText, pos) == U'𠀀' && pos == kText.size();
 }
 
 bool CheckGameFontCoverage()
@@ -253,8 +254,8 @@ bool CheckThirteenLocaleCorpusCoverage()
         std::size_t pos = 0U;
         while (pos < sample.size())
         {
-            const char32_t cp = core::NextUTF8Codepoint(sample, pos);
-            if (cp == core::kReplacementCodepoint)
+            const char32_t cp = core::string::NextUTF8Codepoint(sample, pos);
+            if (cp == core::string::kReplacementCodepoint)
             {
                 return false;
             }

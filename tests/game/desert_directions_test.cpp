@@ -1,10 +1,9 @@
-#include "console/bus/address_space.h"
-#include "console/cdrom/disc.h"
-#include "game/emi.h"
-#include "game/qol/desert_directions.h"
-
-#include "base/math/endian.h"
-#include "base/os/os.h"
+#include "compat/psx/bus/address_space.h"
+#include "compat/psx/cdrom/disc.h"
+#include "engine/core/math/endian.h"
+#include "engine/platform/os/os.h"
+#include "games/bof3/emi.h"
+#include "games/bof3/qol/desert_directions.h"
 
 #include <algorithm>
 #include <array>
@@ -40,8 +39,8 @@ void CheckUnloadedAndUnrecognizedText(std::span<std::uint8_t> table)
     CHECK(std::ranges::all_of(table, [](std::uint8_t value) { return value == 0U; }));
 
     // The slot and action words alone are insufficient to identify the US record.
-    core::WriteLe16(table.data() + 216U, 6034U);
-    core::WriteLe16(table.data() + 218U, 6339U);
+    core::endian::WriteLe16(table.data() + 216U, 6034U);
+    core::endian::WriteLe16(table.data() + 218U, 6339U);
     for (const auto offset : kActions)
     {
         std::ranges::copy(kWest, table.data() + offset);
@@ -116,7 +115,7 @@ TEST_CASE("desert_directions_test: unloaded, unrecognized, and retail camp text"
     const std::span<std::uint8_t> table(guest_text, kCampTableSize);
     CheckUnloadedAndUnrecognizedText(table);
 
-    const char* const cue = core::GetEnv("BOF3_DISC");
+    const char* const cue = core::os::GetEnv("BOF3_DISC");
     if (cue == nullptr || *cue == '\0')
     {
         MESSAGE("Retail camps skipped (BOF3_DISC is unset)");

@@ -2,8 +2,9 @@ include h3-ambush
 
 step "Clear the return road and line up with the northwest exit"
 hold down left for 196
-hold up left for 310
-press cross every 15 for 6500
+# Release the direction before the command wheel opens, or it selects Ability.
+hold up left for 128
+press cross every 15 for 2640
 shot cleared_road
 hold down left for 25
 
@@ -44,16 +45,14 @@ shot cottage_search
 press cross every 15 for 1200
 shot cottage_party
 
-step "Open Items and select the Plate below the Healing Herb"
+step "Open Items and inspect the Plate"
 wait vblanks 600
 hold square for 12
 wait vblanks 220
+shot items_menu
 hold cross for 12
 wait vblanks 220
 hold cross for 12
-wait vblanks 120
-shot healing_herb
-hold down for 12
 wait vblanks 120
 shot plate_selected
 expect image emi/world00/area008/13 loaded

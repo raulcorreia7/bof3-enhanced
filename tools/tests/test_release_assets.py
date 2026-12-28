@@ -141,6 +141,8 @@ class ReleaseMovieGuardTest(unittest.TestCase):
         self.assertIn("opening-60fps*.pk4", release_yml)
         self.assertIn("opening-*.mpg", release_yml)
         self.assertIn("check_release_assets.py", release_yml)
+        android_yml = (REPO_ROOT / ".github/workflows/android.yml").read_text(encoding="utf-8")
+        self.assertIn("tools/check_release_assets.py", android_yml)
 
     def test_verify_directory_clean_web_shell_and_rejects_disc_images(self) -> None:
         self.assertEqual(check_release_assets.verify_directory(REPO_ROOT / "web"), [])

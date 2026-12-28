@@ -1,23 +1,22 @@
-#include "app/enhanced/session.h"
-#include "console/cdrom/cd.h"
-#include "console/memcard.h"
-
-#include "base/build_info.h"
-#include "base/clock.h"
-#include "base/fs/fs.h"
+#include "compat/psx/cdrom/cd.h"
+#include "compat/psx/memcard.h"
+#include "engine/core/build_info.h"
+#include "engine/core/clock.h"
+#include "engine/core/fs/fs.h"
 #include "engine/input/keybindings.h"
+#include "engine/platform/video/video.h"
+#include "engine/platform/window/host.h"
 #include "engine/saves/saves.h"
 #include "engine/settings/options.h"
 #include "engine/settings/setting_text.h"
 #include "engine/settings/settings_meta.h"
 #include "engine/settings/settings_table.h"
+#include "engine/ui/screens/overlay.h"
 #include "engine_test_common.h"
-#include "platform/video/video.h"
-#include "platform/window/host.h"
-#include "runtime/game.h"
-#include "runtime/gameplay.h"
+#include "hosts/enhanced/session.h"
 #include "scaling/constants.h"
-#include "ui/screens/overlay.h"
+#include "sdk/runtime/game.h"
+#include "sdk/runtime/gameplay.h"
 
 #include <array>
 #include <chrono>
@@ -376,7 +375,7 @@ void CheckFaithfulDefaultsAndPreservation(const fs::path& folder)
         def.post_aa_mode == static_cast<int>(platform::gfx::PostAaMode::Cmaa2) &&
         def.display_effect == 0 && !def.flash_reduction &&
         def.vsync_mode == platform::gfx::kVsyncAuto &&
-        def.frame_limit == core::kFrameLimitFollowVsync && def.decoupled_render &&
+        def.frame_limit == core::clock::kFrameLimitFollowVsync && def.decoupled_render &&
         def.metrics_hud_mode == 0 && def.precise_geometry &&
         def.motion_interpolation ==
             static_cast<int>(platform::gfx::MotionInterpolationMode::Smooth) &&
@@ -398,7 +397,7 @@ void TestCardWriteReportsTheCommit(const fs::path& dir)
 {
     const std::vector<std::uint8_t> card(128U, 0x5AU);
     const fs::path blocker = dir / "not-a-directory";
-    CHECK(core::WriteFileAtomic(blocker, card));
+    CHECK(core::fs::WriteFileAtomic(blocker, card));
     DiskWorker worker;
     worker.Start();
     AsyncCardStore store;
@@ -1138,6 +1137,21 @@ void CheckScenePresetAtmosphereDefaults(const fs::path& folder)
            diorama.depth_fog == 1 && diorama.bloom == 1 && diorama.spell_particles == 1 &&
            diorama.shadow_strength == 100 && diorama.experimental_shadow_mode == 3 &&
            diorama.experimental_spell_aura_mode == 0));
+    CHECK(diorama.base_light == 88);
+    auto changed_look = diorama;
+    CHECK(ApplySettingAssignment(changed_look, "video.look_preset=modern_hd"));
+    CHECK(changed_look.base_light == 100);
+    Settings locked{};
+    ApplyVanillaSettings(locked);
+    CHECK(ApplyCliSettingOverrides(
+        Parse({"bof3", "--vanilla", "--set", "video.scene_preset=diorama", "--set",
+               "video.bloom=subtle", "--set", "audio.music_volume=0"}),
+        locked));
+    CHECK((scene->get_int(locked) == 0 && !locked.diorama_details && locked.bloom == 0));
+    CHECK(locked.music_volume == 0.0F);
+    CHECK(ApplySettingAssignment(diorama, "video.base_light=100"));
+    CHECK(scene->get_int(diorama) == 4);
+    CHECK(ApplySettingAssignment(diorama, "display.wide_boss_framing=false"));
     CHECK(ApplySettingAssignment(diorama, "video.shadow_strength=200"));
     CHECK(diorama.shadow_strength == 200);
     CHECK(ApplySettingAssignment(diorama, "video.scene_preset=diorama"));
@@ -1146,6 +1160,7 @@ void CheckScenePresetAtmosphereDefaults(const fs::path& folder)
     CHECK(SaveSettings(file, diorama));
     const auto saved = ReadSettings(file);
     CHECK((scene->get_int(saved) == 5 && saved.diorama_details && saved.reduced_motion));
+    CHECK((saved.base_light == 88 && !saved.wide_boss_framing));
     CHECK((diorama.weather == 0 && diorama.day_night_cycle == 0));
     diorama.depth_of_field = 1;
     CHECK(scene->get_int(diorama) == 4);
@@ -1385,10 +1400,10 @@ void CheckFrameLimitChoiceTokens(const SettingSpec& frame_limit, const SettingSp
 {
     CHECK(MatchSettingChoiceToken(frame_limit, "adaptive") == kFrameLimitAdaptive);
     CHECK(MatchSettingChoiceToken(frame_limit, "vsync") == kFrameLimitFollowVsync);
-    CHECK(MatchSettingChoiceToken(frame_limit, "144") == core::kFrameLimitFps144);
+    CHECK(MatchSettingChoiceToken(frame_limit, "144") == core::clock::kFrameLimitFps144);
     CHECK(MatchSettingChoiceToken(frame_limit, "unlimited") == kFrameLimitUnlimited);
     CHECK(MatchSettingChoiceToken(frame_limit, "45") < 0);
-    CHECK(MatchSettingChoiceIntValue(frame_limit, 240) == core::kFrameLimitFps240);
+    CHECK(MatchSettingChoiceIntValue(frame_limit, 240) == core::clock::kFrameLimitFps240);
     CHECK(MatchSettingChoiceIntValue(frame_limit, 45) < 0);
     CHECK(MatchSettingChoiceToken(vsync, "auto") == platform::gfx::kVsyncAuto);
     CHECK(MatchSettingChoiceToken(vsync, "off") == platform::gfx::kVsyncOff);
@@ -1399,7 +1414,7 @@ void CheckFrameLimitSaveAndReset(const fs::path& file)
 {
     Settings def{};
     CHECK(ApplySettingAssignment(def, "video.frame_limit=144"));
-    CHECK(def.frame_limit == core::kFrameLimitFps144);
+    CHECK(def.frame_limit == core::clock::kFrameLimitFps144);
     CHECK(ApplySettingAssignment(def, "video.vsync=on"));
     CHECK(def.vsync_mode == platform::gfx::kVsyncOn);
     CHECK(SaveSettings(file, def));
@@ -1409,26 +1424,26 @@ void CheckFrameLimitSaveAndReset(const fs::path& file)
            saved.find("vsync = 'on'") != std::string::npos));
     CHECK(saved.find("[video]") == std::string::npos);
     const Settings reread = ReadSettings(file);
-    CHECK((reread.frame_limit == core::kFrameLimitFps144 &&
+    CHECK((reread.frame_limit == core::clock::kFrameLimitFps144 &&
            reread.vsync_mode == platform::gfx::kVsyncOn));
 
     std::ofstream(file) << "[video]\nvsync = \"auto\"\nframe_limit = 60\n";
     const Settings legacy = ReadSettings(file);
     CHECK((legacy.vsync_mode == platform::gfx::kVsyncAuto &&
-           legacy.frame_limit == core::kFrameLimitFollowVsync));
+           legacy.frame_limit == core::clock::kFrameLimitFollowVsync));
     CHECK(ReadTestText(file).find("[video]") == std::string::npos);
     std::ofstream(file) << "schema_version = 1\n"
                            "[display]\nvsync = \"on\"\nframe_limit = \"90\"\n";
     const Settings canonical = ReadSettings(file);
     CHECK((canonical.vsync_mode == platform::gfx::kVsyncOn &&
-           canonical.frame_limit == core::kFrameLimitFps90));
+           canonical.frame_limit == core::clock::kFrameLimitFps90));
 }
 
 void CheckFrameLimitCliAndPresets()
 {
     Settings cli{};
     CHECK(ApplyCliSettingOverrides(Parse({"bof3", "--frame-limit", "120"}), cli));
-    CHECK(cli.frame_limit == core::kFrameLimitFps120);
+    CHECK(cli.frame_limit == core::clock::kFrameLimitFps120);
     CHECK(ApplyCliSettingOverrides(
         Parse({"bof3", "--set", "video.frame_limit=unlimited", "--set", "video.vsync=auto"}), cli));
     CHECK((cli.frame_limit == kFrameLimitUnlimited && cli.vsync_mode == platform::gfx::kVsyncAuto));
@@ -1453,7 +1468,7 @@ void CheckFrameLimitAndVsync(const fs::path& folder)
 {
     Settings def{};
     CHECK(def.vsync_mode == platform::gfx::kVsyncAuto);
-    CHECK(def.frame_limit == core::kFrameLimitFollowVsync);
+    CHECK(def.frame_limit == core::clock::kFrameLimitFollowVsync);
     CHECK(def.decoupled_render);
     CHECK(def.widescreen_mode == static_cast<int>(WidescreenMode::Auto));
     const SettingSpec* frame_limit = FindSetting("video.frame_limit");

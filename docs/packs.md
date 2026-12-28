@@ -177,18 +177,26 @@ palette and brightness rules. A mask counts as another file toward the archive l
 
 #### Companion PBR maps and render overrides
 
-Texture and hybrid packs can layer companion lighting and PBR maps independently across packs or on
-top of vanilla VRAM without duplicating albedo PNGs:
+With `textures = true`, a pack can supply just one lighting map, a scene settings file or a
+combination. You can keep the original game art or use a replacement from another enabled pack. Each
+channel uses its own file. Use the same `<id>` as the original texture, without the file extension.
+Save maps at their original size or exactly four times as wide and tall, with 8 bits per channel.
 
-- `media/normals/<id>.png`: tangent-space normal map at native (`1x`) or `4x` resolution.
-- `media/orm/<id>.png`: packed material map (R: AO, G: roughness, B: metallic) at `1x` or `4x`.
-- `media/emissive/<id>.png`: native-size grayscale emission mask (alias alongside
-  `media/brightmaps/`).
+| File                      | What to paint                                                                                                 |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `media/normals/<id>.png`  | Surface direction in RGB or RGBA. Flat areas use RGB (128, 128, 255).                                         |
+| `media/orm/<id>.png`      | Occlusion in red, roughness in green and metallic response in blue. White in red leaves the surface unshaded. |
+| `media/emissive/<id>.png` | A grayscale mask. Black stays dark. RGB and RGBA files use the red channel.                                   |
+
+Emission masks can also use `_e.png`, `_brightmap.png` or `_emissive.png` after the ID under
+`media/render/` or `media/emissive/`. The older `media/brightmaps/` and `media/coverage/` files
+still need a matching replacement in the same pack.
 
 For palette-animated textures whose RGBA hash changes per frame, name any albedo or companion file
 with the CLUT-independent raw VRAM hash key `tex-<width>x<height>-<raw_hash>`. Packs may also ship
-`media/materials/render.toml` to supply declarative defaults under `[atmosphere]`, `[area.<id>]`,
-`[[spell_rules]]`, `[[lights]]`, `[[vram_rules]]`, and `[materials.<class>]`. Script calls from the
+`media/materials/render.toml` (up to 256 KiB with optional `schema = 1`) to supply declarative
+defaults under `[atmosphere]`, `[area.<id>]`, `[[spell_rules]]`, `[[lights]]`, `[[vram_rules]]`, and
+`[materials.<class>]`. Script calls from the
 [`render.*` API](mod-api.md#render-lighting-and-material-hooks) layer above pack defaults and clear
 independently.
 
@@ -198,10 +206,19 @@ white pixels preserve the usual response. For pixels with authored occlusion the
 occlusion, roughness and metallic values into the existing material buffer at about five bits per
 channel. White occlusion keeps the original precision.
 
+A normal or ORM map alone keeps the original lamp. An emission mask takes over the light on its
+draw, including an all-black mask that turns it off. Supply a separate light if the replacement
+should also cast local shadows.
+
 With **Diorama Details** on, a `[[vram_rules]]` rectangle selects individual visible texture pixels.
-Use the smallest matching rectangle for a lantern pane or crystal vein. An entire door or wall can
-glow if the rectangle covers the whole tile. With the option off, the original draw-level matching
+Use a small rectangle for a lantern pane or a crystal vein. A partial rectangle or brightness
+threshold changes those pixels and leaves the original lamp in place. A rule covering the whole cell
+with a zero threshold replaces the lamp. With the option off, the original draw-level matching
 remains in use.
+
+The first matching rule wins. Live script rules take priority over pack defaults within the 16
+available slots. Place specific rules before general ones in each list. Clearing the live rules
+restores the pack defaults.
 
 Limitations: canonical 1x VRAM stays unmodified, `--vanilla` disables all texture and render
 overrides, and normal/ORM G-buffer passes allocate only when at least one draw binds authored

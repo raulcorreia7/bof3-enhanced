@@ -1,9 +1,8 @@
-#include "app/enhanced/session_updater.h"
-
 #include "../test_util.h"
-#include "base/fs/fs.h"
-#include "base/os/os.h"
-#include "updater/update.h"
+#include "engine/core/fs/fs.h"
+#include "engine/platform/os/os.h"
+#include "engine/updater/update.h"
+#include "hosts/enhanced/session_updater.h"
 #include <picosha2.h>
 
 #include <algorithm>
@@ -176,7 +175,7 @@ struct ArchiveFixture
         CHECK(zip_file_add(archive, exe_name.c_str(), exe_src, 0) >= 0);
     }
     CHECK(zip_close(archive) == 0);
-    const auto raw = core::ReadFileBytes(zip_path);
+    const auto raw = core::fs::ReadFileBytes(zip_path);
     CHECK(raw.has_value());
     if (raw.has_value())
     {
@@ -213,7 +212,7 @@ struct SessionFixture
     {
         std::filesystem::create_directories(install_dir);
         std::filesystem::create_directories(data_dir);
-        CHECK(core::WriteFileAtomic(executable, ToU8Bytes("old-binary")));
+        CHECK(core::fs::WriteFileAtomic(executable, ToU8Bytes("old-binary")));
     }
 
     ~SessionFixture()
@@ -506,7 +505,7 @@ TEST_CASE("session updater VerifyFilesAsync distinguishes valid and corrupted pe
     CHECK(updater.LifecyclePhase() == runtime::UpdateLifecyclePhase::ReadyToRestart);
 
     const std::filesystem::path pending_path = runtime::PendingUpdatePath(fx.data_dir);
-    CHECK(core::WriteFileAtomic(pending_path, ToU8Bytes("not valid toml {{{")));
+    CHECK(core::fs::WriteFileAtomic(pending_path, ToU8Bytes("not valid toml {{{")));
     updater.VerifyFilesAsync();
     updater.WaitIdle();
     CHECK(updater.StatusSummary().find("corrupted") != std::string::npos);
@@ -540,7 +539,7 @@ TEST_CASE("SelectUpdateHelperExecutable prefers sibling launcher and falls back 
     const std::filesystem::path root = test_util::MakeTempDir("bof3_helper_select");
     const std::filesystem::path fallback = root / runtime::ReleaseExecutableName();
     std::filesystem::create_directories(root);
-    CHECK(core::WriteFileAtomic(fallback, ToU8Bytes("exe")));
+    CHECK(core::fs::WriteFileAtomic(fallback, ToU8Bytes("exe")));
     CHECK(runtime::SelectUpdateHelperExecutable(root, fallback) == fallback);
 
 #if CORE_PLATFORM_WINDOWS
@@ -548,7 +547,7 @@ TEST_CASE("SelectUpdateHelperExecutable prefers sibling launcher and falls back 
 #else
     const std::filesystem::path launcher = root / "bof3-launcher";
 #endif
-    CHECK(core::WriteFileAtomic(launcher, ToU8Bytes("launcher")));
+    CHECK(core::fs::WriteFileAtomic(launcher, ToU8Bytes("launcher")));
     CHECK(runtime::SelectUpdateHelperExecutable(root, fallback) == launcher);
 
     std::error_code ec;

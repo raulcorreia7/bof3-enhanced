@@ -3,9 +3,9 @@ language: cpp
 severity: error
 message: Provider symbol named outside the backend seam; use the PsxBackend_* name from console/psyq/_backend.h.
 ignores:
-  - "src/console/spu/libsnd.c"
-  - "src/console/psyq/_backend.h"
-  - "src/console/kernel/psyz_renames.h"
+  - "src/compat/psx/spu/libsnd.c"
+  - "src/compat/psx/psyq/_backend.h"
+  - "src/compat/psx/kernel/psyz_renames.h"
 rule:
   kind: identifier
   regex: '^(Psyz_|psyz_)'

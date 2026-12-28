@@ -1,18 +1,18 @@
-#include "console/gpu/scene.h"
-#include "console/gpu/video.h"
-#include "console/kernel/vsync.h"
-#include "console/psyq/libgpu.h"
-
+#include "compat/psx/gpu/precision.h"
+#include "compat/psx/gpu/scene.h"
+#include "compat/psx/gpu/video.h"
+#include "compat/psx/kernel/vsync.h"
+#include "compat/psx/psyq/libgpu.h"
+#include "engine/platform/video/gpu_adapter.h"
+#include "engine/platform/video/hdr_color.h"
+#include "engine/platform/video/render_overrides.h"
+#include "engine/platform/video/sdl/internal.h"
+#include "engine/platform/video/tex_upscale.h"
+#include "engine/platform/video/texture_source.h"
+#include "engine/platform/video/video.h"
+#include "engine/platform/video/weather_particles.h"
+#include "engine/platform/video/widescreen.h"
 #include "gpu_conformance_test_common.h"
-#include "platform/video/gpu_adapter.h"
-#include "platform/video/hdr_color.h"
-#include "platform/video/render_overrides.h"
-#include "platform/video/sdl/internal.h"
-#include "platform/video/tex_upscale.h"
-#include "platform/video/texture_source.h"
-#include "platform/video/video.h"
-#include "platform/video/weather_particles.h"
-#include "platform/video/widescreen.h"
 
 #include <algorithm>
 #include <array>
@@ -1432,6 +1432,47 @@ void TestShadowHashInvalidation()
     UploadDiag4bppPageAndCluts(clut_a, clut_b);
     CHECK(capture(clut_a) == original);
     platform::gfx::SetTextureScale(0);
+
+    // A terrain triangle samples only part of an EMI sector. Restoring the
+    // canonical image must preserve its upscaler neighborhood and texture ID.
+    BeginCanvas(4U);
+    platform::gfx::SetTextureScale(4);
+    UploadDiag4bppPageAndCluts(clut_a, clut_b);
+    auto words = ReadVRAM(320, 0, 16, 64);
+    RECT sector{320, 0, 32, 32};
+    LoadImage(&sector, reinterpret_cast<std::uint32_t*>(words.data()));
+    std::vector<std::uint8_t> vram;
+    std::vector<std::uint8_t> gpu;
+    CHECK(platform::gfx::CaptureVRAMAndGPUSnapshot(vram, gpu));
+    const auto triangle = [clut_a]()
+    {
+        auto* p = AllocPrim<POLY_FT3>();
+        SetPolyFT3(p);
+        SetShadeTex(p, 1);
+        p->tpage = getTPage(0, 0, 320, 0);
+        p->clut = clut_a;
+        p->x0 = p->x2 = p->y0 = p->y1 = 16;
+        p->x1 = p->y2 = 80;
+        p->u0 = p->u2 = p->v0 = p->v1 = 8;
+        p->u1 = p->v2 = 23;
+        SubmitPrim(p);
+        int width = 0;
+        int height = 0;
+        return CaptureFrameVec(width, height);
+    };
+    const auto live = triangle();
+    RECT edit{322, 8, 2, 8};
+    ClearImage(&edit, 0, 0, 0);
+    const auto edited = triangle();
+    CHECK((edited != live));
+    const auto misses = platform::gfx::GetVideoStats().tex_scale_cache_misses;
+    CHECK(misses == 2U);
+    CHECK(platform::gfx::RestoreVRAMAndGPUSnapshot(vram, gpu));
+    CHECK((triangle() == live));
+    ClearImage(&edit, 0, 0, 0);
+    CHECK((triangle() == edited));
+    CHECK(platform::gfx::GetVideoStats().tex_scale_cache_misses == misses);
+    platform::gfx::SetTextureScale(0);
 }
 
 void TestGlowPalette()
@@ -1592,16 +1633,18 @@ void TestTextureBrightmap()
 }
 
 const void* g_light_model = nullptr;
+const void* g_raised_effect = nullptr;
+const void* g_anchored_effect = nullptr;
 
 std::uint64_t LightActor(const void* packet, const std::int16_t** anchor)
 {
     static constexpr std::array<std::int16_t, 2> kFeet{186, 114};
-    if (packet == g_light_actor)
+    if (packet == g_light_actor || packet == g_anchored_effect)
     {
         *anchor = kFeet.data();
         return 1U;
     }
-    return packet == g_light_model ? 2U : 0U;
+    return packet == g_light_model || packet == g_raised_effect ? 2U : 0U;
 }
 
 void DrawLightScene(bool emitter, int source_x, int page, std::array<unsigned char, 3> actor_color,
@@ -1627,6 +1670,8 @@ void DrawLightScene(bool emitter, int source_x, int page, std::array<unsigned ch
         return &t->r0;
     };
     tile(layers.data(), {108, 108, 20, 12}, {32, 96, 128}, true);
+    // A small patch of blue roof paint surrounded by dry ground.
+    tile(&layers[1], {131, 46, 2, 2}, {48, 96, 128}, false);
     tile(&layers[1], {128, 0, 8, 240}, {0, 0, 0}, false);
     if (effect.packet)
     {
@@ -1793,6 +1838,119 @@ void CheckParticleSpill()
     SetAspectMode(static_cast<int>(AspectMode::Fit));
 }
 
+// The same page and paint can be a lamp in one room and furniture in another.
+// Only a matching source should illuminate the strip of floor to its left.
+void CheckFieldMaterialSources()
+{
+    enum class Cell
+    {
+        Ground,
+        Wall,
+        Crystal,
+        Party,
+    };
+
+    struct Material
+    {
+        std::uint16_t atlas;
+        std::int16_t page_x;
+        std::int16_t clut_x;
+        std::int16_t clut_y;
+        std::uint8_t u;
+        std::uint8_t v;
+        std::uint16_t color;
+        Cell cell = Cell::Ground;
+        std::int16_t width = 16;
+        std::int16_t height = 16;
+    };
+
+    constexpr auto kWarm = Rgb5551(31, 19, 3);
+    constexpr auto kBlue = Rgb5551(4, 25, 31);
+    constexpr auto kGreen = Rgb5551(7, 29, 11);
+    constexpr std::array kMaterials{
+        Material{SceneAtlasManor, 576, 0, 489, 64, 96, kWarm, Cell::Wall, 16, 48},
+        Material{SceneAtlasHearth, 704, 32, 483, 96, 64, kWarm, Cell::Wall, 32, 16},
+        Material{SceneAtlasMagma, 576, 0, 488, 16, 96, kWarm},
+        Material{SceneAtlasStation, 448, 0, 487, 0, 112, kBlue},
+        Material{SceneAtlasStation, 576, 0, 490, 64, 32, kBlue},
+        Material{SceneAtlasDream, 448, 0, 485, 224, 96, kBlue},
+        Material{SceneAtlasDream, 576, 0, 485, 16, 208, kBlue},
+        Material{SceneAtlasVolcano, 320, 0, 484, 96, 160, kWarm},
+        Material{SceneAtlasMarket, 320, 0, 487, 96, 168, kWarm, Cell::Wall, 16, 32},
+        Material{SceneAtlasBridge, 576, 0, 486, 128, 112, kWarm},
+        Material{SceneAtlasLock, 320, 0, 486, 48, 0, kWarm, Cell::Wall, 16, 48},
+        Material{SceneAtlasLock, 320, 0, 486, 112, 0, kGreen, Cell::Wall, 16, 48},
+        Material{SceneAtlasVolcano, 576, 0, 498, 176, 240, kBlue, Cell::Crystal, 16, 8},
+        Material{SceneAtlasTidal, 576, 64, 498, 176, 240, kBlue, Cell::Crystal, 16, 8},
+        // Peco's bright centre stands beside the red lamps at Caer Xhan.
+        Material{SceneAtlasLock, 320, 32, 495, 16, 80, Rgb5551(31, 29, 13), Cell::Party, 24, 8},
+    };
+    const auto saved = g_field_environment;
+    g_field_environment = MakeFieldEnv(SceneMine, 1U);
+    for (const auto& m : kMaterials)
+    {
+        const bool fire = m.atlas == SceneAtlasHearth;
+        const bool sprite = m.cell == Cell::Crystal || m.cell == Cell::Party;
+        const int depth = fire ? 0 : 1;
+        const int page_y = sprite ? 0 : 256;
+        const int texels_per_word = fire ? 4 : 2;
+        const auto channel = m.color == kBlue ? 2U : (m.color == kGreen ? 1U : 0U);
+        constexpr std::uint16_t kFourTexels = 0x1111U;
+        constexpr std::uint16_t kTwoTexels = 0x0101U;
+        alignas(std::uint32_t) std::array<std::uint16_t, 12 * 48> words{};
+        words.fill(fire ? kFourTexels : kTwoTexels);
+        alignas(std::uint32_t) std::array<std::uint16_t, 256> palette{0U, m.color};
+        RECT tex{static_cast<std::int16_t>(m.page_x + m.u / texels_per_word),
+                 static_cast<std::int16_t>(page_y + m.v),
+                 static_cast<std::int16_t>(m.width / texels_per_word), m.height};
+        RECT clut{m.clut_x, m.clut_y, static_cast<std::int16_t>(fire ? 16 : 256), 1};
+        LoadImage(&tex, reinterpret_cast<std::uint32_t*>(words.data()));
+        LoadImage(&clut, reinterpret_cast<std::uint32_t*>(palette.data()));
+        DrawSync(0);
+        const auto spill = [&](std::uint16_t atlas, std::uint8_t shade, bool details)
+        {
+            platform::gfx::SetSceneLighting(2, 0, {.diorama_details = details});
+            g_field_environment.light_atlas = atlas;
+            auto* p = AllocPrim<SPRT>();
+            SetSprt(p);
+            SetShadeTex(p, 0);
+            p->r0 = p->g0 = p->b0 = shade;
+            p->x0 = p->y0 = 100;
+            p->w = m.width;
+            p->h = m.height;
+            p->u0 = m.u;
+            p->v0 = m.v;
+            p->clut = GetClut(m.clut_x, m.clut_y);
+            g_raised_effect = m.cell == Cell::Wall ? &p->r0 : nullptr;
+            g_anchored_effect = sprite ? &p->r0 : nullptr;
+            DrawLightScene(false, 100, 0, {}, {p, GetTPage(depth, 0, m.page_x, page_y)});
+            g_raised_effect = nullptr;
+            g_anchored_effect = nullptr;
+            const auto image = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+            unsigned value = 0;
+            for (int y = 100; y < 116; ++y)
+            {
+                value += image.at(GridIdx(99, y, kSwapBufferWidth) * 3U + channel);
+            }
+            return value;
+        };
+        CAPTURE(m.atlas);
+        CAPTURE(m.v);
+        const auto plain = spill(SceneAtlasCommon, 128, true);
+        if (m.cell == Cell::Party)
+        {
+            CHECK(spill(m.atlas, 128, true) == plain);
+        }
+        else
+        {
+            CHECK(spill(m.atlas, 128, true) > plain);
+        }
+        CHECK(spill(m.atlas, 8, true) == spill(SceneAtlasCommon, 8, true));
+        CHECK(spill(m.atlas, 128, false) == spill(SceneAtlasCommon, 128, false));
+    }
+    g_field_environment = saved;
+}
+
 void TestEffectLighting()
 {
     CheckParticleSpill();
@@ -1864,9 +2022,94 @@ void TestEffectLighting()
     CHECK(near_strip > base);
     CHECK(near_strip > strip(248));
     CHECK(strip(192) == base);
+    // A live edit to a pane must win over the pack's default for its whole
+    // wall, including when the pack already fills every GPU rule slot.
+    platform::gfx::RenderOverrides pack{};
+    pack.vram_light_rules.push_back({.page = GetTPage(0, 0, 704, 256), .gain = 0.0F});
+    platform::gfx::SetPackRenderOverrides(pack);
+    CHECK(strip(224) == near_strip);
+    CHECK(green(224, 128, 0) == base);
+    pack.vram_light_rules.resize(platform::gfx::kMaxVRAMLightRules);
+    platform::gfx::SetPackRenderOverrides(pack);
+    CHECK(strip(224) == near_strip);
+    CHECK(green(224, 128, 0) == base);
+    platform::gfx::SetPackRenderOverrides({});
+    // A river reflection and a true spell can share the quarter-add page,
+    // tint, palette and UVs. Only a raised field glint should retain the floor.
+    RECT wave{704 + 24, 256 + 16, 8, 32};
+    RECT water_palette{96, 483, 16, 1};
+    LoadImage(&wave, reinterpret_cast<std::uint32_t*>(words.data()));
+    LoadImage(&water_palette, reinterpret_cast<std::uint32_t*>(palette.data()));
+    DrawSync(0);
+    const auto reflection = [](SceneEnvironment region, bool raised, int palette_x)
+    {
+        g_field_environment.region = region;
+        auto* sprite = AllocPrim<SPRT>();
+        SetSprt(sprite);
+        SetSemiTrans(sprite, 1);
+        SetShadeTex(sprite, 0);
+        sprite->r0 = sprite->g0 = sprite->b0 = 128;
+        sprite->x0 = sprite->y0 = 100;
+        sprite->w = sprite->h = 32;
+        sprite->u0 = 96;
+        sprite->v0 = 16;
+        sprite->clut = GetClut(palette_x, 483);
+        g_raised_effect = raised ? &sprite->r0 : nullptr;
+        DrawLightScene(false, 100, 0, {}, {sprite, GetTPage(0, 3, 704, 256)});
+        g_raised_effect = nullptr;
+        const auto image = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+        return image.at((GridIdx(96, 104, kSwapBufferWidth) * 3U) + 1U);
+    };
+    const auto saved = g_field_environment;
+    CHECK(reflection(SceneRoad, true, 96) == base);
+    CHECK(reflection(SceneRoad, false, 96) > base);
+    CHECK(reflection(SceneRoad, true, 80) > base);
+    CHECK(reflection(SceneBattle, true, 96) > base);
+    CHECK(reflection(SceneOutdoorBattle, true, 96) > base);
+    g_field_environment = saved;
+    // Only the violet bed of the broken chrysm should light neighbouring
+    // floor tiles. A shared texture on a different stage remains ordinary paint.
+    alignas(std::uint32_t) std::array<std::uint16_t, 16U * 8U> crystal{};
+    constexpr std::uint16_t kTwoIndexedTexels = 0x0101U;
+    constexpr std::uint16_t kVioletCrystal = 0x7E10U;
+    crystal.fill(kTwoIndexedTexels);
+    alignas(std::uint32_t) std::array<std::uint16_t, 256> colours{0U, kVioletCrystal};
+    RECT bed{448, 256 + 112, 8, 16};
+    RECT seam_palette{0, 488, 256, 1};
+    LoadImage(&bed, reinterpret_cast<std::uint32_t*>(crystal.data()));
+    LoadImage(&seam_palette, reinterpret_cast<std::uint32_t*>(colours.data()));
+    DrawSync(0);
+    const auto seam =
+        [](SceneEnvironment region, bool chrysm, std::uint16_t atlas = SceneAtlasCommon)
+    {
+        g_field_environment.region = region;
+        g_field_environment.light_atlas = atlas;
+        g_field_environment.flags = chrysm ? SceneEnvFlagChrysm : 0;
+        auto* sprite = AllocPrim<SPRT>();
+        SetSprt(sprite);
+        SetShadeTex(sprite, 0);
+        sprite->r0 = sprite->g0 = sprite->b0 = 128;
+        sprite->x0 = sprite->y0 = 100;
+        sprite->w = sprite->h = 16;
+        sprite->u0 = 0;
+        sprite->v0 = 112;
+        sprite->clut = GetClut(0, 488);
+        DrawLightScene(false, 100, 0, {}, {sprite, GetTPage(1, 0, 448, 256)});
+        const auto image = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+        return image.at((GridIdx(99, 104, kSwapBufferWidth) * 3U) + 2U);
+    };
+    const auto plain = seam(SceneMine, false);
+    CHECK(seam(SceneMine, true) > plain);
+    CHECK(seam(SceneBattle, true) == seam(SceneBattle, false));
+    CHECK(seam(SceneBattle, true, SceneAtlasWhelp) == seam(SceneBattle, false));
+    platform::gfx::SetSceneLighting(2, 0, {.battle_modern_fx = 2, .diorama_details = true});
+    CHECK(seam(SceneBattle, true) == seam(SceneBattle, false));
+    CHECK(seam(SceneBattle, true, SceneAtlasWhelp) > seam(SceneBattle, false, SceneAtlasWhelp));
+    platform::gfx::SetSceneLighting(2, 0, {.diorama_details = true});
+    g_field_environment = saved;
     // At night a dark painted window can emit independently from its original albedo.
     const auto dark = green(224, 8, 0, 104, false);
-    const auto lamp = [&](float gain, float threshold)
+    const auto lamp = [&](float gain, float threshold, std::uint8_t shade = 8)
     {
         CHECK(platform::gfx::AddRenderVRAMLightRule({.page = GetTPage(0, 0, 704, 256),
                                                      .clut = GetClut(80, 483),
@@ -1877,7 +2120,7 @@ void TestEffectLighting()
                                                      .color_rgb = 255U << 8U,
                                                      .gain = gain,
                                                      .threshold = threshold}) != 0U);
-        const auto value = green(224, 8, 0, 104, false);
+        const auto value = green(224, shade, 0, 104, false);
         platform::gfx::ClearRenderVRAMLightRules();
         return value;
     };
@@ -1888,6 +2131,30 @@ void TestEffectLighting()
     CHECK(dim > dark);
     CHECK(full > dim);
     CHECK(full > 128U);
+    // Saturated paint shares a palette with lamps. An ordinary surface that
+    // emits no light must follow the same clock as an explicitly dark one.
+    g_field_environment = MakeFieldEnv(SceneRoad, 1U);
+    for (bool details : {false, true})
+    {
+        platform::gfx::SetSceneLighting(2, 0, {.diorama_details = details});
+        platform::gfx::SetFieldEffects({.day_night_cycle = 4});
+        for (auto paint :
+             {Rgb5551(31, 20, 3), Rgb5551(31, 10, 0), Rgb5551(5, 16, 31), Rgb5551(5, 31, 19)})
+        {
+            palette[1] = paint;
+            LoadImage(&clut, reinterpret_cast<std::uint32_t*>(palette.data()));
+            DrawSync(0);
+            const auto painted = green(224, 128, 0, 104, false);
+            CHECK(painted == lamp(0.0F, 0.0F, 128));
+            // The profile threshold is measured on the modulated texel.
+            const auto emitting = lamp(1.0F, 0.0F, 128);
+            CHECK(painted < emitting);
+            CHECK(lamp(1.0F, 0.8F, 128) == emitting);
+        }
+    }
+    platform::gfx::SetFieldEffects({});
+    g_field_environment = saved;
+    CheckFieldMaterialSources();
     platform::gfx::SetSceneLighting(0, 0);
     platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Fit));
 }
@@ -1954,6 +2221,52 @@ void CheckSpellCoreTint()
     g_field_environment = {};
 }
 
+void CheckScrollingSpellRay()
+{
+    const FieldEnvironment saved = g_field_environment;
+    g_field_environment = MakeFieldEnv(SceneBattle, 1U);
+    const auto render = [](bool details, bool reduced, std::uint8_t end_u = 255U)
+    {
+        BeginCanvas(2U);
+        platform::gfx::SetSceneLighting(0, 0, {.spell_impact_fx = 1, .diorama_details = details});
+        platform::gfx::SetFlashReduction(reduced);
+        UploadTexPage16(std::vector<std::uint16_t>(
+            static_cast<std::size_t>(kTexPageSize) * kTexPageSize, Rgb5551(8, 10, 12, true)));
+        auto* ray = AllocPrim<POLY_GT4>();
+        SetPolyGT4(ray);
+        SetSemiTrans(ray, 1);
+        ray->tpage = GetTPage(2, 1, kTexPageX, kTexPageY);
+        ray->clut = 0U;
+        ray->r0 = ray->r1 = ray->r2 = ray->r3 = 128U;
+        ray->g0 = ray->g1 = ray->g2 = ray->g3 = 128U;
+        ray->b0 = ray->b1 = ray->b2 = ray->b3 = 128U;
+        setXY4(ray, 20, 40, 120, 40, 20, 68, 120, 68);
+        setUV4(ray, 0, 63, end_u, 63, 0, 66, end_u, 66);
+        DrawLightScene(false, 100, 0, {}, {ray, ray->tpage});
+        return CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    };
+    const auto original = render(false, false);
+    const auto vram = ReadVRAM(0, 0, kSwapBufferWidth, kSwapBufferHeight);
+    const auto soft = render(true, false);
+    CHECK(ReadVRAM(0, 0, kSwapBufferWidth, kSwapBufferHeight) == vram);
+    const auto reduced = render(true, true);
+    const auto red = [](int x, int y) { return GridIdx(x, y, kSwapBufferWidth) * 3U; };
+    const auto center = red(70, 54);
+    const int backdrop = soft.at(red(16, 54));
+    CHECK(std::abs(soft.at(red(21, 54)) - backdrop) <= 5);
+    CHECK(std::abs(soft.at(red(118, 54)) - backdrop) <= 5);
+    CHECK(soft.at(center) > backdrop + 24);
+    CHECK(soft.at(center) < original.at(center));
+    CHECK(reduced.at(center) < soft.at(center));
+    // The ends along V meet the next strip and must remain as bright as the core.
+    CHECK(std::abs(soft.at(red(70, 41)) - soft.at(center)) <= 2);
+    CHECK(std::abs(soft.at(red(70, 66)) - soft.at(center)) <= 2);
+    const auto partial = render(false, false, 127U);
+    CHECK((render(true, false, 127U) == partial));
+    platform::gfx::SetFlashReduction(false);
+    g_field_environment = saved;
+}
+
 void TestSpellLighting()
 {
     BeginCanvas(1U);
@@ -1999,6 +2312,7 @@ void TestSpellLighting()
     };
     CHECK(beam(0) > base);
     CHECK(beam(64) == base);
+    CheckScrollingSpellRay();
     platform::gfx::SetSceneLighting(0, 0);
     platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Fit));
 }
@@ -2252,19 +2566,50 @@ void TestFieldEffects()
     platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Stretch));
     DrawLightScene(false);
     const auto base = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
-    const auto check =
-        [&](platform::gfx::FieldEffects effects, FieldEnvironment field, bool changed)
+    const auto render = [](platform::gfx::FieldEffects effects, FieldEnvironment field)
     {
         g_field_environment = field;
         platform::gfx::SetFieldEffects(effects);
         DrawLightScene(false);
-        const auto image = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+        return CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    };
+    const auto check =
+        [&](platform::gfx::FieldEffects effects, FieldEnvironment field, bool changed)
+    {
+        const auto image = render(effects, field);
         CHECK((image != base) == changed);
         CHECK(image == CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight));
     };
     check({.ambient_particles = 2}, MakeFieldEnv(SceneMine, 64U), true);
     check({.water_effects = 2}, MakeFieldEnv(SceneWater, 64U), true);
+    const auto map = MakeFieldEnv(SceneMap, 64U);
+    const auto dry = render({}, map);
+    const auto waves = render({.water_effects = 2}, map);
+    const auto roof = GridIdx(131, 46, kSwapBufferWidth) * 3U + 2U;
+    CHECK(waves != dry);
+    CHECK(waves.at(roof) == dry.at(roof));
     check({.weather = 2}, MakeFieldEnv(SceneMine, 64U), false);
+    // An active color grade must never bypass the room's outdoor weather gate.
+    for (const auto room : {SceneDefault, SceneMine, SceneBattle, SceneCamp})
+    {
+        const auto field = MakeFieldEnv(room, 64U);
+        const auto interior = render({.color_grade = 2}, field);
+        CHECK((render({.weather = 5, .color_grade = 2}, field) == interior));
+    }
+    // Chrysm mode 8 used to overwrite the low bit of the palette selection.
+    platform::gfx::SetSceneLighting(0, 0, {.reduced_motion = true});
+    check({.weather = 8}, MakeFieldEnv(SceneRoad, 64U), false);
+    check({.weather = 11}, MakeFieldEnv(SceneRoad, 64U), false);
+    platform::gfx::SetSceneLighting(0, 0);
+    auto paused = MakeFieldEnv(SceneRoad, 64U);
+    paused.flags = SceneEnvFlagHasClock | SceneEnvFlagPaused;
+    paused.clock_tick = 900U;
+    // The clock stops through story scripts while the drops keep falling.
+    const auto shower = render({.weather = 11}, paused);
+    paused.frame += 35U;
+    CHECK((render({.weather = 11}, paused) != shower));
+    paused.clock_tick = 1800U;
+    check({.weather = 11}, paused, false);
     for (int mode : {1, 2, 3, 4})
     {
         check({.weather = mode}, MakeFieldEnv(SceneRoad, 64U), true);
@@ -2273,6 +2618,30 @@ void TestFieldEffects()
     TestWorldAnchoredWeather();
     check({.scene_detail = 2}, MakeFieldEnv(SceneMine, 64U), true);
     check({.water_effects = 2}, MakeFieldEnv(SceneRoad, 64U), false);
+    // Equal blue paint on ground and a raised model must produce two different responses.
+    // The camera stores the projected displacement of the ground, including its sign.
+    const auto still = render({.water_effects = 2}, MakeFieldEnv(SceneWater, 64U));
+    const auto pan =
+        render({.water_effects = 2}, MakeFieldEnv(SceneWater, 64U, 0, 0, 0, 13.0F, 7.0F, 0.0F));
+    int drift = 0;
+    int peak = 0;
+    int model = 0;
+    for (int y = 0; y < 28; ++y)
+    {
+        for (int x = 0; x < 26; ++x)
+        {
+            const auto sea = GridIdx(x + 24, y + 20, kSwapBufferWidth) * 3U + 2U;
+            const auto moved = GridIdx(x + 37, y + 27, kSwapBufferWidth) * 3U + 2U;
+            const auto hull = GridIdx(x + 232, y + 84, kSwapBufferWidth) * 3U + 2U;
+            drift = std::max(drift, std::abs(still.at(sea) - pan.at(moved)));
+            peak = std::max(peak, still.at(sea) - base.at(sea));
+            model = std::max(model, std::abs(still.at(hull) - base.at(hull)));
+        }
+    }
+    CHECK(drift <= 1);
+    CHECK(peak > 2);
+    CHECK(peak <= 26);
+    CHECK(model == 0);
     platform::gfx::SetFieldEffects({});
     g_field_environment = {};
     platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Fit));
@@ -2584,8 +2953,9 @@ constexpr int kSpriteAtlasOffset = 5;
 constexpr int kSpriteAtlasSpan = 12;
 constexpr int kSpriteAtlasPage = 512;
 constexpr int kSpriteAtlasPaletteY = 480;
+constexpr std::array<std::int16_t, 3> kSpriteAtlasOrigins{32, 72, 112};
 
-void UploadSpriteAtlas(std::uint16_t outside, int span)
+void UploadSpriteAtlas(std::uint16_t outside, int span, bool ink_pattern)
 {
     constexpr int kAtlas = 24;
     constexpr int kTexelsPerWord = 4;
@@ -2598,7 +2968,15 @@ void UploadSpriteAtlas(std::uint16_t outside, int span)
         {
             const bool inside = x >= kSpriteAtlasOffset && x < atlas_end &&
                                 y >= kSpriteAtlasOffset && y < atlas_end;
-            const unsigned sprite_color = x > y ? 1U : 2U;
+            unsigned sprite_color = x > y ? 1U : 2U;
+            if (ink_pattern)
+            {
+                // A stepped silhouette with an eye, a one-pixel stroke and a transparent hole.
+                const int u = x - kSpriteAtlasOffset;
+                const int v = y - kSpriteAtlasOffset;
+                const bool ink = (u == 4 && v == 4) || (v == 7 && u >= 3 && u <= 6);
+                sprite_color = u + v >= 20 || (u == 6 && v == 10) ? 0U : (ink ? 2U : 1U);
+            }
             const unsigned idx = inside ? sprite_color : outside;
             const int shift = (x % kTexelsPerWord) * kTexelsPerWord;
             words[GridIdx(x / kTexelsPerWord, y, kWordWidth)] |=
@@ -2615,16 +2993,14 @@ void UploadSpriteAtlas(std::uint16_t outside, int span)
 }
 
 std::vector<std::uint8_t> CaptureSpriteAtlas(std::uint16_t outside, int span = kSpriteAtlasSpan,
-                                             int growth = 0)
+                                             int growth = 0, bool ink_pattern = false)
 {
-    RECT frame{0, 0, kCanvasSize, 240};
+    RECT frame{0, 0, kCanvasSize, kSwapBufferHeight};
     ClearImage(&frame, 0, 0, 0);
-    UploadSpriteAtlas(outside, span);
+    UploadSpriteAtlas(outside, span, ink_pattern);
     constexpr int kOffset = kSpriteAtlasOffset;
     const int size = span + growth;
-    constexpr int kDraw = 32;
-    constexpr int kSecond = 72;
-    constexpr int kThird = 112;
+    constexpr int kDraw = kSpriteAtlasOrigins.front();
     const auto page = getTPage(0, 0, kSpriteAtlasPage, 0);
     const auto clut = getClut(0, kSpriteAtlasPaletteY);
     auto* dr = AllocPrim<DR_TPAGE>();
@@ -2651,12 +3027,273 @@ std::vector<std::uint8_t> CaptureSpriteAtlas(std::uint16_t outside, int span = k
         EmitFt4(x, kDraw, right, kDraw, x, bottom, right, bottom, u0, kOffset, u1, uv_end, page,
                 clut);
     };
-    cell(kSecond, kOffset, uv_end);
-    cell(kThird, static_cast<std::uint8_t>(uv_end - 1), kOffset - 1);
+    cell(kSpriteAtlasOrigins[1], kOffset, uv_end);
+    cell(kSpriteAtlasOrigins.back(), static_cast<std::uint8_t>(uv_end - 1), kOffset - 1);
     DrawSync(0);
     int w = 0;
     int h = 0;
     return CaptureFrameVec(w, h);
+}
+
+// The last four cells in a texture page share a one-dot diagonal stroke.
+// A reversed packet encodes the right and bottom exclusive endpoints as zero.
+void CheckSpriteJoins()
+{
+    using namespace platform::gfx;
+    constexpr int kCell = 8;
+    constexpr int kSpan = kCell * 2;
+    constexpr int kStart = 256 - kSpan;
+    constexpr int kLeft = 32;
+    constexpr int kTop = 32;
+    constexpr int kSpacing = 32;
+    const auto ink = [](int x, int y) { return x == y || (x + y == kSpan - 1 && x > 2); };
+    alignas(std::uint32_t) std::array<std::uint16_t, kSpan * kSpan / 4> words{};
+    for (int y = 0; y < kSpan; ++y)
+    {
+        for (int x = 0; x < kSpan; ++x)
+        {
+            if (ink(x, y))
+            {
+                words[GridIdx(x / 4, y, kSpan / 4)] |=
+                    static_cast<std::uint16_t>(1U << ((x % 4) * 4));
+            }
+        }
+    }
+    alignas(std::uint32_t) std::array<std::uint16_t, 32> palettes{};
+    palettes[1] = Rgb5551(31U, 0U, 0U);
+    palettes[17] = Rgb5551(0U, 0U, 31U);
+    const auto page = getTPage(0, 0, kSpriteAtlasPage, 0);
+    const auto clut = getClut(0, kSpriteAtlasPaletteY);
+    const auto alternate = getClut(16, kSpriteAtlasPaletteY);
+
+    struct Replacement final : ITextureSource
+    {
+        bool Resolve(int, int, const TextureSourceInfo& info, std::span<const std::uint32_t>,
+                     std::span<std::uint32_t> output) override
+        {
+            if (info.clut != getClut(16, kSpriteAtlasPaletteY))
+            {
+                return false;
+            }
+            constexpr auto kGreen = 255U << 8U;
+            std::ranges::fill(output, kGreen);
+            return true;
+        }
+    };
+
+    SetTextureSource(std::make_unique<Replacement>());
+    SetTexturePolicy(static_cast<int>(TexturePolicy::All));
+    SetPixelArtSmoothing(0);
+    for (const int scale : {1, 2, 3, 4})
+    {
+        BeginCanvas(static_cast<unsigned>(scale));
+        RECT atlas{kSpriteAtlasPage + kStart / 4, kStart, kSpan / 4, kSpan};
+        RECT palette{0, kSpriteAtlasPaletteY, 32, 1};
+        LoadImage(&atlas, reinterpret_cast<std::uint32_t*>(words.data()));
+        LoadImage(&palette, reinterpret_cast<std::uint32_t*>(palettes.data()));
+        for (const int upscale : {0, 2, 4})
+        {
+            CAPTURE(scale);
+            CAPTURE(upscale);
+            SetTextureScale(upscale);
+            SetTextureFilter(
+                static_cast<int>(upscale ? TextureFilter::Nearest : TextureFilter::Bilinear));
+            RECT frame{0, 0, kCanvasSize, kSwapBufferHeight};
+            ClearImage(&frame, 0, 0, 0);
+            for (const int y : {0, kCell})
+            {
+                for (const int x : {0, kCell})
+                {
+                    const auto cell = [&](int column, bool mirror, bool reversed)
+                    {
+                        const int left = kLeft + column * kSpacing + (mirror ? kCell - x : x);
+                        const int top = kTop + y;
+                        const int u = kStart + x;
+                        const int v = kStart + y;
+                        const auto x0 = static_cast<std::int16_t>(left + (reversed ? kCell : 0));
+                        const auto x1 = static_cast<std::int16_t>(left + (reversed ? 0 : kCell));
+                        const auto y0 = static_cast<std::int16_t>(top + (reversed ? kCell : 0));
+                        const auto y1 = static_cast<std::int16_t>(top + (reversed ? 0 : kCell));
+                        const auto u0 = static_cast<std::uint8_t>(mirror ? u + kCell - 1 : u);
+                        const auto u1 = static_cast<std::uint8_t>(mirror ? u - 1 : u + kCell);
+                        const auto v0 = static_cast<std::uint8_t>(v);
+                        const auto v1 = static_cast<std::uint8_t>(v + kCell);
+                        EmitFt4(x0, y0, x1, y0, x0, y1, x1, y1, reversed ? u1 : u0,
+                                reversed ? v1 : v0, reversed ? u0 : u1, reversed ? v0 : v1, page,
+                                clut);
+                    };
+                    cell(0, false, false);
+                    cell(1, true, false);
+                    cell(2, false, true);
+                }
+            }
+
+            // The final cell covers 12 screen pixels after camera projection.
+            // Its atlas endpoints still span 8 texels in both directions.
+            constexpr int kEdge = kStart + kCell;
+            EmitFt4(32, 64, 44, 64, 32, 76, 44, 76, kEdge, kEdge, 0, 0, page, clut);
+            EmitFt4(64, 64, 76, 64, 64, 76, 76, 76, 255, kEdge, kEdge - 1, 0, page, clut);
+            EmitFt4(108, 76, 96, 76, 108, 64, 96, 64, 0, 0, kEdge, kEdge, page, clut);
+
+            // Same cell and scale, alternating between MMPX and authored coverage in one batch.
+            auto* dr = AllocPrim<DR_TPAGE>();
+            setDrawTPage(dr, 0, 0, page);
+            SubmitPrim(dr);
+            OT_TYPE ot{};
+            ClearOTagR(&ot, 1);
+            for (const int left : {144, 160, 176})
+            {
+                auto* sprite = MakeTexScaleDiagSprite(left == 160 ? alternate : clut,
+                                                      static_cast<std::int16_t>(left), kStart);
+                sprite->y0 = kTop;
+                sprite->v0 = kStart;
+                sprite->w = sprite->h = kCell;
+                AddPrim(&ot, sprite);
+            }
+            DrawOTag(&ot);
+            DrawSync(0);
+            int w = 0;
+            int h = 0;
+            const auto frame_rgb = CaptureFrameVec(w, h);
+            const bool valid = w == kCanvasSize * scale && h == kSwapBufferHeight * scale &&
+                               frame_rgb.size() == GridIdx(0, h, w) * 3U;
+            CHECK(valid);
+            if (!valid)
+            {
+                continue;
+            }
+            int mismatches = 0;
+            int damaged = 0;
+            for (int y = 0; y < kSpan * scale; ++y)
+            {
+                for (int x = 0; x < kSpan * scale; ++x)
+                {
+                    const int col = kLeft * scale + x;
+                    const int row = kTop * scale + y;
+                    const auto original = SampleRgbPixel(frame_rgb, w, col, row);
+                    const int mirror = (kLeft + kSpacing + kSpan) * scale - 1 - x;
+                    mismatches +=
+                        original != SampleRgbPixel(frame_rgb, w, mirror, row) ||
+                        original != SampleRgbPixel(frame_rgb, w, col + kSpacing * 2 * scale, row);
+                    const int u = x / scale;
+                    const int v = y / scale;
+                    if (u == kCell - 1 || u == kCell || v == kCell - 1 || v == kCell)
+                    {
+                        damaged += (original[0] > 0) != ink(u, v);
+                    }
+                }
+            }
+            if (upscale != 0)
+            {
+                for (int y = 64 * scale; y < 76 * scale; ++y)
+                {
+                    for (int x = 0; x < 12 * scale; ++x)
+                    {
+                        const auto original = SampleRgbPixel(frame_rgb, w, 32 * scale + x, y);
+                        mismatches +=
+                            original != SampleRgbPixel(frame_rgb, w, 76 * scale - 1 - x, y) ||
+                            original != SampleRgbPixel(frame_rgb, w, 96 * scale + x, y);
+                    }
+                }
+            }
+            CHECK(mismatches == 0);
+            CHECK(damaged == 0);
+            if (upscale == 4)
+            {
+                for (const int left : {144, 160, 176})
+                {
+                    const auto pixel = GridIdx(left * scale, kTop * scale, w) * 3U;
+                    CHECK(frame_rgb.at(pixel + (left == 160 ? 1U : 0U)) > 224U);
+                }
+            }
+        }
+    }
+    SetTextureSource(nullptr);
+    SetTextureScale(0);
+}
+
+void CheckSpriteContours()
+{
+    using namespace platform::gfx;
+    const auto saved = GetVideoConfigSnapshot();
+    SetSceneLighting(0, 0, {.diorama_details = true});
+    SetTexturePolicy(static_cast<int>(TexturePolicy::SpritesOnly));
+    for (const int scale : {1, 2, 4})
+    {
+        BeginCanvas(static_cast<std::uint32_t>(scale));
+        SetTextureFilter(static_cast<int>(TextureFilter::PixelArtAA));
+        SetPixelArtSmoothing(0);
+        const auto plain = CaptureSpriteAtlas(3U, 16, 0, true);
+        SetTextureFilter(static_cast<int>(TextureFilter::PixelArtSmooth));
+        CHECK((CaptureSpriteAtlas(3U, 16, 0, true) == plain));
+        SetPixelArtSmoothing(2);
+        const auto smooth = CaptureSpriteAtlas(3U, 16, 0, true);
+        CHECK((CaptureSpriteAtlas(4U, 16, 0, true) == smooth));
+        if (scale == 1)
+        {
+            CHECK((smooth == plain));
+            SetOutputFilter(static_cast<int>(OutputFilter::PixelArtAA));
+            const auto native = CapturePresentVec(kCanvasSize, kSwapBufferHeight);
+            const auto enlarged = CapturePresentVec(kCanvasSize * 3, kSwapBufferHeight * 3);
+            SetOutputFilter(static_cast<int>(OutputFilter::PixelArtSmooth));
+            CHECK((!native.empty() && CapturePresentVec(kCanvasSize, kSwapBufferHeight) == native));
+            CHECK((CapturePresentVec(kCanvasSize * 3, kSwapBufferHeight * 3) != enlarged));
+            SetOutputFilter(static_cast<int>(saved.output_filter));
+            continue;
+        }
+
+        constexpr int kTop = kSpriteAtlasOrigins.front();
+        const int stride = kCanvasSize * scale;
+        const auto frame_bytes = GridIdx(0, kSwapBufferHeight * scale, stride) * 3U;
+        const bool valid = plain.size() == smooth.size() && plain.size() == frame_bytes;
+        CHECK(plain.size() == frame_bytes);
+        CHECK(plain.size() == smooth.size());
+        if (!valid)
+        {
+            continue;
+        }
+        for (const int left : kSpriteAtlasOrigins)
+        {
+            const bool mirror = left == kSpriteAtlasOrigins.back();
+            const auto corner = GridIdx((left + (mirror ? 7 : 9)) * scale - (mirror ? 0 : 1),
+                                        (kTop + 12) * scale - 1, stride) *
+                                3U;
+            CHECK(plain[corner] > 0U);
+            CHECK(smooth[corner] == 0U);
+            // No subpixel in the eye, ink or transparent hole may change.
+            const int start = (left + (mirror ? 9 : 3)) * scale;
+            for (int row = (kTop + 4) * scale; row < (kTop + 11) * scale; ++row)
+            {
+                const auto i = GridIdx(start, row, stride) * 3U;
+                CHECK(std::memcmp(&smooth[i], &plain[i], static_cast<std::size_t>(scale) * 12U) ==
+                      0);
+            }
+        }
+        // Smart keeps native sprites, while the explicit sprite policy uses
+        // MMPX. Neither path should reconstruct a second time at 1:1 density.
+        SetTextureScale(scale);
+        SetTexturePolicy(static_cast<int>(TexturePolicy::Smart));
+        CHECK((CaptureSpriteAtlas(3U, 16, 0, true) == smooth));
+        // A skewed, translucent spell strip is a polygon but never terrain.
+        constexpr int kUv = kSpriteAtlasOffset;
+        EmitFt4(160, 32, 176, 32, 159, 48, 175, 48, kUv, kUv, kUv + 16, kUv + 16,
+                getTPage(0, 1, kSpriteAtlasPage, 0), getClut(0, kSpriteAtlasPaletteY), true);
+        DrawSync(0);
+        SetTexturePolicy(static_cast<int>(TexturePolicy::PolysOnly));
+        CHECK((CaptureSpriteAtlas(3U, 16, 0, true) == plain));
+        CHECK(GetVideoStats().tex_scale_cache_bytes == 0U);
+        SetTexturePolicy(static_cast<int>(TexturePolicy::SpritesOnly));
+        const auto upscaled = CaptureSpriteAtlas(3U, 16, 0, true);
+        CHECK(GetVideoStats().tex_scale_cache_bytes > 0U);
+        SetPixelArtSmoothing(0);
+        CHECK((CaptureSpriteAtlas(4U, 16, 0, true) == upscaled));
+        SetTextureScale(0);
+    }
+    CheckSpriteJoins();
+    SetPixelArtSmoothing(saved.pixel_art_smoothing);
+    SetTextureFilter(static_cast<int>(saved.tex_3d_filter));
+    SetTexturePolicy(static_cast<int>(saved.texture_policy));
+    SetSceneLighting(saved.radiance_cascades, saved.soft_shadows);
 }
 
 void TestSpriteAtlasIsolation()
@@ -2682,6 +3319,7 @@ void TestSpriteAtlasIsolation()
     }
     platform::gfx::SetTextureScale(0);
     platform::gfx::SetTextureScaleAlgo(0);
+    CheckSpriteContours();
 }
 
 void TestTexUpscaleTransparentAndEdgeRules()
@@ -3120,20 +3758,180 @@ void TestDiagonalFieldMotion()
     platform::gfx::SetInternalResolution(1U);
 }
 
+PreciseVertex ProjectedPoint(int x, int y)
+{
+    const auto packed = static_cast<std::uint32_t>(x) | (static_cast<std::uint32_t>(y) << 16U);
+    return PreciseVertex{.x = static_cast<float>(x),
+                         .y = static_cast<float>(y),
+                         .depth = 1000.0F,
+                         .packed = packed,
+                         .source = 0U,
+                         .view_x = static_cast<float>(x),
+                         .view_y = static_cast<float>(y),
+                         .focal = 1000.0F,
+                         .cx = 0.0F,
+                         .cy = 0.0F};
+}
+
+void CheckDecalScroll()
+{
+    using namespace platform::gfx;
+    const auto sample = [](std::uint8_t fraction, bool details)
+    {
+        BeginCanvas(2U);
+        SetSceneLighting(0, 0, {.diorama_details = details});
+        SetMotionInterpolation(true);
+        psx::SetPrecision(true);
+        std::vector<std::uint16_t> texture(static_cast<std::size_t>(kTexPageSize) * kTexPageSize,
+                                           Rgb5551(0, 0, 31, true));
+        std::fill_n(texture.begin() + 18 * kTexPageSize, kTexPageSize, Rgb5551(31, 0, 0, true));
+        UploadTexPage16(texture);
+        const auto draw = [](int page, std::uint8_t amount)
+        {
+            DrawScrollingPage(page, page == 0 ? 10 : 14, page != 0, 24, 0, false);
+            static const std::array corners{ProjectedPoint(20, 50), ProjectedPoint(68, 52),
+                                            ProjectedPoint(20, 98), ProjectedPoint(68, 100)};
+            static std::uint8_t phase;
+            phase = amount;
+            psx::SetProjectionHooks(
+                {.decal = [](const void*, psx::DecalScroll& scroll) -> const PreciseVertex*
+                 {
+                     scroll = {phase, 80};
+                     return corners.data();
+                 }});
+            EmitFt4(20, 50, 68, 52, 20, 98, 68, 100, 0, 16, 8, 24,
+                    GetTPage(2, 1, kTexPageX, kTexPageY), 0, true);
+            psx::SetProjectionHooks({});
+        };
+        draw(0, static_cast<std::uint8_t>(fraction - 80));
+        draw(240, fraction);
+        const auto centroid = []
+        {
+            ConsumeOneVBlank();
+            int w = 0;
+            int h = 0;
+            const auto image = CaptureFrameVec(w, h);
+            CHECK((w == 640 && h == 480));
+            int sum = 0;
+            int mass = 0;
+            if (!image.empty() && w == 640 && h == 480)
+            {
+                for (int y = 100; y < 200; ++y)
+                {
+                    const int red = image[GridIdx(80, y, w) * 3U];
+                    sum += red * y;
+                    mass += red;
+                }
+            }
+            CHECK(mass > 1000);
+            return static_cast<float>(sum) / static_cast<float>(std::max(mass, 1));
+        };
+        const float previous = centroid();
+        const float midpoint = centroid();
+        SetMotionInterpolation(false);
+        if (details)
+        {
+            // At twelve samples per texel, 5/32 of a texel spans 1.875 samples.
+            CHECK(std::abs(midpoint - previous - 1.875F) < 0.6F);
+        }
+        else
+        {
+            CHECK(std::abs(midpoint - previous) < 0.6F);
+        }
+        return std::pair{previous, ReadVRAM(20, 290, 48, 50)};
+    };
+    const auto a = sample(80, true);
+    const auto b = sample(208, true);
+    const auto off = sample(208, false);
+    const auto still = sample(80, false);
+    // Each texel spans twelve output samples. The half-row drift belongs only to presentation.
+    CHECK(std::abs(b.first - a.first - 6.0F) < 0.6F);
+    CHECK(still.first == off.first);
+    CHECK((b.second == a.second));
+    CHECK((off.second == a.second));
+    psx::SetPrecision(false);
+    SetSceneLighting(0, 0);
+}
+
+void CheckProjectedOverlay(psx::DrawBucket layer)
+{
+    using namespace platform::gfx;
+    BeginCanvas(2U);
+    SetSceneLighting(0, 0, {.diorama_details = true});
+    UploadTexPage16(std::vector<std::uint16_t>(
+        static_cast<std::size_t>(kTexPageSize) * kTexPageSize, Rgb5551(31, 0, 0, true)));
+    SetMotionInterpolation(true);
+    psx::SetPrecision(true);
+    static std::array<PreciseVertex, 4> corners{};
+    const auto draw = [&](int page, int x)
+    {
+        DrawScrollingPage(page, page == 0 ? 10 : 14, page != 0, 24, 0, false);
+        corners = {ProjectedPoint(x, 100), ProjectedPoint(x + 40, 102), ProjectedPoint(x, 140),
+                   ProjectedPoint(x + 40, 142)};
+        psx::SetProjectionHooks(
+            {nullptr, [](const void*) -> const PreciseVertex* { return corners.data(); }});
+        psx::SetPrimitiveOwner([](const void*, const std::int16_t**) -> std::uint64_t
+                               { return 1U; });
+        psx::SetOrderingTableWorldEnd([](const void* root, FieldEnvironment*) { return root; });
+        DefaultVideo().SetDrawBucket(layer);
+        const auto left = static_cast<std::int16_t>(x);
+        const auto right = static_cast<std::int16_t>(x + 40);
+        EmitFt4(left, 100, right, 102, left, 140, right, 142, 0, 0, 40, 40,
+                GetTPage(2, 1, kTexPageX, kTexPageY), 0, true);
+        DefaultVideo().SetDrawBucket(psx::DrawBucket::Unknown);
+        psx::SetOrderingTableWorldEnd(nullptr);
+        psx::SetPrimitiveOwner(nullptr);
+        psx::SetProjectionHooks({});
+    };
+    draw(0, 40);
+    draw(240, 48);
+    int w = 0;
+    int h = 0;
+    const auto edge = [&]
+    {
+        ConsumeOneVBlank();
+        const auto image = CaptureFrameVec(w, h);
+        CHECK((w == 640 && h == 480));
+        if (!image.empty() && w == 640 && h == 480)
+        {
+            for (int x = 64; x < 112; ++x)
+            {
+                if (image[GridIdx(x, 240, w) * 3U] > 100U)
+                {
+                    return x;
+                }
+            }
+        }
+        return -1;
+    };
+    const int first = edge();
+    const int second = edge();
+    CHECK(std::abs(first - 80) <= 1);
+    // Map atmosphere follows its actor above the world mask. UI retains integer guest poses.
+    CHECK(std::abs(second - (layer == psx::DrawBucket::GameUI ? 96 : 88)) <= 1);
+    SetMotionInterpolation(false);
+    SetSceneLighting(0, 0);
+    psx::SetPrecision(false);
+}
+
 void CheckScrollingSemiTransRibbonNoTear()
 {
     BeginCanvas(1U);
     UploadTexPage16(std::vector<std::uint16_t>(
-        static_cast<std::size_t>(kTexPageSize) * kTexPageSize, Rgb5551(31, 16, 0)));
+        static_cast<std::size_t>(kTexPageSize) * kTexPageSize, Rgb5551(31, 16, 0, true)));
     platform::gfx::SetMotionInterpolation(true);
+    psx::SetPrecision(true);
+    static std::array<PreciseVertex, 4> corners{};
     const auto add_tpage = GetTPage(2, 1, kTexPageX, kTexPageY);
     auto draw_frame = [&](int page, int bg_start, bool scrolling, int scroll_step)
     {
         DrawScrollingPage(page, bg_start, scrolling, 24, 0, false);
-        for (int i = 0; i < 6; ++i)
+        // The two-segment UV scroll is within the 15-pixel surface matching radius.
+        // Both a screen ribbon and a projected wave must remain joined.
+        for (int i = 0; i < 16; ++i)
         {
-            const auto x0 = static_cast<std::int16_t>(20 + (i * 16));
-            const auto x1 = static_cast<std::int16_t>(x0 + 16);
+            const auto x0 = static_cast<std::int16_t>(20 + (i * 6));
+            const auto x1 = static_cast<std::int16_t>(x0 + 6);
             const auto v0 = static_cast<std::uint8_t>((i * 8) - (scroll_step * 16));
             const auto v1 = static_cast<std::uint8_t>(v0 + 8);
             auto* p = AllocPrim<POLY_GT4>();
@@ -3153,6 +3951,16 @@ void CheckScrollingSemiTransRibbonNoTear()
             p->v0 = p->v1 = v0;
             p->v2 = p->v3 = v1;
             SubmitPrim(p);
+            auto* wave = AllocPrim<POLY_GT4>();
+            *wave = *p;
+            wave->y0 = wave->y1 = 120;
+            wave->y2 = wave->y3 = 136;
+            corners = {ProjectedPoint(x0, 120), ProjectedPoint(x1, 120), ProjectedPoint(x0, 136),
+                       ProjectedPoint(x1, 136)};
+            psx::SetProjectionHooks(
+                {nullptr, [](const void*) -> const PreciseVertex* { return corners.data(); }});
+            SubmitPrim(wave);
+            psx::SetProjectionHooks({});
         }
     };
     draw_frame(0, 10, false, 0);
@@ -3167,11 +3975,17 @@ void CheckScrollingSemiTransRibbonNoTear()
     if (!midpoint.empty() && w == 320 && h == 240)
     {
         CHECK(midpoint[GridIdx(12, 12, w) * 3U] == 255U);
-        for (int x = 24; x <= 108; x += 4)
+        for (int y : {108, 128})
         {
-            CHECK(midpoint[GridIdx(x, 108, w) * 3U] > 180U);
+            for (int x = 20; x < 116; ++x)
+            {
+                const auto pixel = GridIdx(x, y, w) * 3U;
+                CHECK(midpoint[pixel] > 180U);
+                CHECK(midpoint[pixel + 1U] < 160U);
+            }
         }
     }
+    psx::SetPrecision(false);
     platform::gfx::SetMotionInterpolation(false);
 }
 
@@ -3202,6 +4016,10 @@ void TestRepeatedTerrainMotion()
     }
     platform::gfx::SetMotionInterpolation(false);
     CheckScrollingSemiTransRibbonNoTear();
+    CheckDecalScroll();
+    CheckProjectedOverlay(psx::DrawBucket::SceneBack);
+    CheckProjectedOverlay(psx::DrawBucket::BattleScene);
+    CheckProjectedOverlay(psx::DrawBucket::GameUI);
 }
 
 std::uint64_t s_first_surface_name = 0;
@@ -3312,37 +4130,52 @@ void DrawAnchoredPage(int page, int start, int spacing)
     DrawScrollingPage(page, start, true, spacing);
 }
 
-void CheckAnchoredSpriteMotion(int scale)
+void CheckAnchoredSpriteMotion(int scale, int extra = 0)
 {
-    constexpr int kStart = 10;
     constexpr int kStep = 6;
     constexpr int kSpacing = 2 * kStep;
     constexpr int kTileWidth = 4;
+    // At 25% travel the wide case spans -1.5 to +2.5. Opposite rounding
+    // directions at x=0 would stretch this four-pixel tile to five.
+    const int start = extra ? -3 : 10;
+    const int expected = extra ? -1 : start + (kStep / 2);
+    const auto mode = extra ? platform::gfx::MotionInterpolationMode::Smooth
+                            : platform::gfx::MotionInterpolationMode::Standard;
+    platform::gfx::SetWidescreenExtraCols(extra);
     BeginCanvas(static_cast<unsigned>(scale));
     UploadTexPage16(std::vector<std::uint16_t>(
         static_cast<std::size_t>(kTexPageSize) * kTexPageSize, Rgb5551(31, 0, 0)));
-    platform::gfx::SetMotionInterpolation(true);
+    platform::gfx::SetMotionInterpolationMode(static_cast<int>(mode));
     psx::SetPrimitiveOwner(&AnchorEveryPrimitive);
-    DrawAnchoredPage(0, kStart, kSpacing);
-    DrawAnchoredPage(240, kStart + kStep, kSpacing);
+    DrawAnchoredPage(0, start, kSpacing);
+    DrawAnchoredPage(240, start + kStep, kSpacing);
     ConsumeOneVBlank();
-    ConsumeOneVBlank();
+    if (extra)
+    {
+        platform::gfx::SetMotionInterpolationAlpha(0.5F, true);
+    }
+    else
+    {
+        ConsumeOneVBlank();
+    }
     int w = 0;
     int h = 0;
-    const auto midpoint = CaptureFrameVec(w, h);
-    CHECK((w == 320 * scale && h == 240 * scale));
-    if (!midpoint.empty() && w == 320 * scale && h == 240 * scale)
+    const auto frame = CaptureFrameVec(w, h);
+    const bool valid = !frame.empty() && w == (320 + 2 * extra) * scale && h == 240 * scale;
+    CHECK(valid);
+    if (valid)
     {
-        const int half = kStart + (kStep / 2);
-        for (int x = kStart * scale; x < (kStart + kSpacing) * scale; ++x)
+        for (int x = start * scale; x < (start + kSpacing) * scale; ++x)
         {
-            const auto idx = GridIdx(x, 12 * scale, w) * 3U;
-            CHECK(midpoint[idx] ==
-                  (x >= half * scale && x < (half + kTileWidth) * scale ? 255U : 0U));
+            const auto idx = GridIdx(x + extra * scale, 12 * scale, w) * 3U;
+            const bool inside = x >= expected * scale && x < (expected + kTileWidth) * scale;
+            CHECK(frame.at(idx) == (inside ? 255U : 0U));
         }
     }
     psx::SetPrimitiveOwner(nullptr);
-    platform::gfx::SetMotionInterpolation(false);
+    platform::gfx::SetMotionInterpolationMode(0);
+    platform::gfx::SetMotionInterpolationAlpha(0.0F, true);
+    platform::gfx::SetWidescreenExtraCols(0);
 }
 
 void TestAnchoredSpriteMotion()
@@ -3351,6 +4184,7 @@ void TestAnchoredSpriteMotion()
     {
         CheckAnchoredSpriteMotion(scale);
     }
+    CheckAnchoredSpriteMotion(1, 54);
 }
 
 void TestFieldMotionFallbacks()
@@ -3583,6 +4417,141 @@ void CheckFlat2dTightRotationLimit(platform::gfx::detail::FieldMotion& motion,
     CHECK((motion.tracked == 1U && motion.matched == 0U));
 }
 
+void CheckModelCornerOwnership(platform::gfx::detail::FieldMotion& motion,
+                               const RotMotionFixture& fx)
+{
+    using platform::gfx::detail::TrackFieldVertices;
+    // Two instances can reuse all four model-space corners. Face order may
+    // change on the next frame, but the high word still identifies the model.
+    constexpr auto kModel = std::uint64_t{1} << 32U;
+    motion.current.Begin();
+    motion.rendering = false;
+    motion.sources = {1U, 2U, 3U, 4U};
+    motion.owner.name = kModel;
+    TrackFieldVertices(fx.prev_persp.data(), fx.prev_persp.size(), true);
+    motion.owner.name = kModel * 2U;
+    TrackFieldVertices(fx.cur_persp.data(), fx.cur_persp.size(), true);
+    motion.previous = std::move(motion.current);
+    motion.current.Begin();
+    motion.rendering = true;
+    motion.vertices.clear();
+    motion.owner.name = kModel + 32U;
+    TrackFieldVertices(fx.cur_persp.data(), fx.cur_persp.size(), true);
+    for (std::size_t i = 0; i < fx.cur_persp.size(); ++i)
+    {
+        CHECK(motion.vertices.at(i).x == fx.prev_persp[i].x + fx.cur_persp[i].x);
+    }
+    // A detail record and the underlying ground can enter on different
+    // frames. Both use the same tagged field coordinates and previous view.
+    motion.current.Begin();
+    motion.rendering = false;
+    for (auto& id : motion.sources)
+    {
+        id |= psx::kFieldCoordinateTag;
+    }
+    motion.owner.name = 1U;
+    TrackFieldVertices(fx.prev_persp.data(), fx.prev_persp.size(), true);
+    motion.previous = std::move(motion.current);
+    motion.current.Begin();
+    motion.rendering = true;
+    for (const auto name : {std::uint64_t{1}, kModel, kModel * 2U})
+    {
+        motion.vertices.clear();
+        motion.owner.name = name;
+        TrackFieldVertices(fx.cur_persp.data(), fx.cur_persp.size(), true);
+        CHECK(motion.vertices.size() == fx.cur_persp.size());
+        for (std::size_t i = 0; i < fx.cur_persp.size(); ++i)
+        {
+            CHECK(motion.vertices.at(i).x == fx.prev_persp[i].x + fx.cur_persp[i].x);
+            CHECK(motion.vertices.at(i).y == fx.prev_persp[i].y + fx.cur_persp[i].y);
+        }
+    }
+    motion.sources = {};
+    motion.owner = {};
+}
+
+// A projected pose cell and a screen-space attachment share an edge. Their
+// owner supplies a half-pixel origin, a pack offset and eight pixels of travel.
+void CheckMixedCellMotion()
+{
+    auto& gpu = platform::gfx::detail::ActiveGPU();
+    auto& motion = gpu.motion_state.motion;
+    motion.previous.Begin();
+    motion.current.Begin();
+    motion.rendering = true;
+    const auto saved_mode = gpu.motion_state.motion_interpolation_mode;
+    const bool saved_fractional = motion.fractional.valid;
+    gpu.motion_state.motion_interpolation_mode =
+        static_cast<int>(platform::gfx::MotionInterpolationMode::Smooth);
+    motion.fractional.valid = true;
+    constexpr float kDepth = 1024.0F;
+    constexpr float kWorldZ = kDepth - 4500.0F;
+    motion.prev_camera = {.focal = kDepth, .epoch = 7U, .valid = true};
+    motion.cur_camera = motion.prev_camera;
+    motion.cur_camera.x = 16;
+    motion.owner = {.name = 1U,
+                    .anchor_x = 100,
+                    .anchor_y = 80,
+                    .sub_x = 0.5F,
+                    .sub_y = -0.5F,
+                    .world_x = 92.5F,
+                    .world_y = 79.5F,
+                    .world_z = kWorldZ,
+                    .has_world_pos = true,
+                    .anchored = true,
+                    .offset = {2, -1}};
+    motion.previous.anchors.push_back({1U, 92.5F, 79.5F, 92.5F, 79.5F, kWorldZ, true});
+    static std::array<PreciseVertex, 4> corners{};
+    for (std::size_t i = 0; i < corners.size(); ++i)
+    {
+        const auto x = (i % 2U) ? 116U : 100U;
+        const auto y = i < 2U ? 80U : 96U;
+        const float px = static_cast<float>(x) + 0.25F;
+        const float py = static_cast<float>(y) + 0.25F;
+        corners[i] = {px, py, kDepth, x | (y << 16U), 0U, px, py, kDepth, 0.0F, 0.0F};
+    }
+    const auto cell = [](std::int16_t left, std::int16_t right)
+    {
+        auto* q = AllocPrim<POLY_FT4>();
+        SetPolyFT4(q);
+        setXY4(q, left, 80, right, 80, left, 96, right, 96);
+        setUV4(q, 0, 0, 16, 0, 0, 16, 16, 16);
+        q->tpage = GetTPage(2, 0, kTexPageX, kTexPageY);
+        Draw_ResetBuffer();
+        (void)Draw_PushPrim(reinterpret_cast<const std::uint32_t*>(&q->r0), 9, 0U);
+    };
+    psx::SetPrecision(true);
+    psx::SetProjectionHooks(
+        {nullptr, [](const void*) -> const PreciseVertex* { return corners.data(); }});
+    cell(100, 116);
+    const auto base = gpu.batch.vertices[1].projected;
+    const auto mid = motion.vertices.at(1).projected;
+    const auto delta = motion.batch_deltas.at(1);
+    // A tilted face keeps its perspective and the texture pack translation.
+    corners[0].depth += 1.0F;
+    cell(100, 116);
+    CHECK(gpu.batch.vertices[1].projected.x == 118.25F);
+    CHECK(gpu.batch.vertices[1].projected.y == 79.25F);
+    psx::SetProjectionHooks({});
+    cell(116, 132);
+    CHECK(base.x == 118.5F);
+    CHECK(base.y == 78.5F);
+    CHECK(base.depth == kDepth);
+    CHECK(base.x == gpu.batch.vertices[0].projected.x);
+    CHECK(mid.x == 229.0F);
+    CHECK(mid.x == motion.vertices.at(0).projected.x);
+    CHECK(mid.y == motion.vertices.at(0).projected.y);
+    CHECK(delta.has_world_anchor);
+    CHECK(delta.to_depth == base.depth);
+    CHECK(delta.from_x == motion.batch_deltas.at(0).from_x);
+    CHECK(delta.to_x == motion.batch_deltas.at(0).to_x);
+    Draw_ResetBuffer();
+    motion.owner = {};
+    motion.fractional.valid = saved_fractional;
+    gpu.motion_state.motion_interpolation_mode = saved_mode;
+    psx::SetPrecision(false);
+}
+
 } // namespace
 
 void TestRotatingCameraFieldMotion()
@@ -3613,6 +4582,8 @@ void TestRotatingCameraFieldMotion()
     CheckRotMotionMatching(motion, fx);
     CheckStaticRejectAndReproj(motion, fx);
     CheckFlat2dTightRotationLimit(motion, fx);
+    CheckModelCornerOwnership(motion, fx);
+    CheckMixedCellMotion();
 
     motion.prev_camera = saved_prev_cam;
     motion.cur_camera = saved_cur_cam;

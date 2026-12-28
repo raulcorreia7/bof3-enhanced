@@ -1,6 +1,6 @@
-#include "base/fs/fs.h"
 #include "doctest.h"
-#include "platform/window/bundled_packs.h"
+#include "engine/core/fs/fs.h"
+#include "engine/platform/window/bundled_packs.h"
 
 #include <atomic>
 #include <cstdint>
@@ -24,7 +24,7 @@ std::vector<std::uint8_t> Bytes(std::string_view text)
 
 std::string ReadText(const std::filesystem::path& path)
 {
-    const auto data = core::ReadFileBytes(path);
+    const auto data = core::fs::ReadFileBytes(path);
     CHECK(data.has_value());
     if (!data)
     {

@@ -1,10 +1,10 @@
-#include "base/fs/fs.h"
+#include "engine/core/fs/fs.h"
 #include "engine/hud_layout.h"
-#include "features/mods/catalog_provider.h"
-#include "features/mods/mod_catalog.h"
-#include "features/mods/mod_store.h"
-#include "platform/net/http_client.h"
-#include "platform/net/transport.h"
+#include "engine/modding/catalog_provider.h"
+#include "engine/modding/mod_catalog.h"
+#include "engine/modding/mod_store.h"
+#include "engine/platform/net/http_client.h"
+#include "engine/platform/net/transport.h"
 #include <picosha2.h>
 
 #include <atomic>
@@ -1055,7 +1055,7 @@ TEST_CASE("mod_store: failed update keeps installed pack")
     }
     CHECK(worker.Pack("sample-mod").Status() == modding::PackStatus::Installed);
     CHECK(worker.Revision() > rev_after_refresh);
-    const auto original_bytes = core::ReadFileBytes(mods_dir / "sample-mod.pk4");
+    const auto original_bytes = core::fs::ReadFileBytes(mods_dir / "sample-mod.pk4");
     CHECK(original_bytes.has_value());
 
     // Reinstall with matching digest succeeds cleanly.
@@ -1081,7 +1081,7 @@ TEST_CASE("mod_store: failed update keeps installed pack")
         CHECK(failed_update[0].previous_status == modding::PackStatus::Installed);
     }
     CHECK(worker.Pack("sample-mod").IsInstalled());
-    CHECK(core::ReadFileBytes(mods_dir / "sample-mod.pk4") == original_bytes);
+    CHECK(core::fs::ReadFileBytes(mods_dir / "sample-mod.pk4") == original_bytes);
 
     const std::uint64_t rev_before_remove = worker.Revision();
     worker.MarkRemoved("sample-mod");

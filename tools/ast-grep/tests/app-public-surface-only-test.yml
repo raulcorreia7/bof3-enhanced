@@ -1,11 +1,11 @@
 id: app-public-surface-only
 valid:
-  - '#include "app/enhanced/game_main.h"'
-  - '#include "game/sim_setup.h"'
-  - '#include "game/game.h"'
-  - '#include "runtime/game.h"'
+  - '#include "hosts/enhanced/game_main.h"'
+  - '#include "games/bof3/sim_setup.h"'
+  - '#include "games/bof3/game.h"'
+  - '#include "engine/runtime/game.h"'
 invalid:
-  - '#include "features/cheats/cheats.h"'
+  - '#include "engine/cheats/cheats.h"'
   - '#include "engine/saves/save_cli.h"'
   - '#include "engine/settings/options.h"'
-  - '#include "runtime/sim_setup.h"'
+  - '#include "engine/runtime/sim_setup.h"'

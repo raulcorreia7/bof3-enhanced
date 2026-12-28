@@ -1,21 +1,20 @@
 #include "replay_test.h"
 
-#include "console/bus/arena.h"
-#include "console/bus/console.h"
-#include "console/cdrom/cd.h"
-#include "console/cdrom/disc.h"
-#include "console/gpu/video.h"
-#include "console/kernel/vsync.h"
-#include "console/pad_bits.h"
-#include "console/psyq/libetc.h"
-#include "console/snapshot.h"
-#include "console/spu/spu.h"
-
-#include "base/clock.h"
-#include "base/math/hash.h"
-#include "runtime/game.h"
-#include "runtime/machine.h"
-#include "runtime/overlay_registry.h"
+#include "compat/psx/bus/arena.h"
+#include "compat/psx/bus/console.h"
+#include "compat/psx/cdrom/cd.h"
+#include "compat/psx/cdrom/disc.h"
+#include "compat/psx/gpu/video.h"
+#include "compat/psx/kernel/vsync.h"
+#include "compat/psx/pad_bits.h"
+#include "compat/psx/psyq/libetc.h"
+#include "compat/psx/snapshot.h"
+#include "compat/psx/spu/spu.h"
+#include "engine/core/clock.h"
+#include "engine/core/math/hash.h"
+#include "engine/runtime/machine.h"
+#include "sdk/runtime/game.h"
+#include "sdk/runtime/overlay_registry.h"
 
 #include <algorithm>
 #include <array>
@@ -61,7 +60,7 @@ enum class Schedule : std::uint8_t
 struct Pacer
 {
     Schedule schedule;
-    core::FrameClock clock;
+    core::clock::FrameClock clock;
     Clock::time_point deadline = Clock::now();
     std::size_t polls = 0;
 
@@ -114,13 +113,13 @@ bool Observe(const runtime::Machine& machine, runtime::VBlankStep step, Observat
                   static_cast<std::uint64_t>(step.frame),
                   step.presented,
                   console.events.RandSeed(),
-                  core::FastHash64(kernel),
-                  core::FastHash64(cd),
-                  core::FastHash64(images.SerializeImagesChunk()),
+                  core::hash::FastHash64(kernel),
+                  core::hash::FastHash64(cd),
+                  core::hash::FastHash64(images.SerializeImagesChunk()),
                   images.PendingTransferImage().value_or(runtime::OverlayRegistry::kNoExecImage),
-                  core::FastHash64(ram),
-                  core::FastHash64({console.spu.Ram(), psx::kSPURamSize}),
-                  core::Fnv1a64Le16(machine.Audio())};
+                  core::hash::FastHash64(ram),
+                  core::hash::FastHash64({console.spu.Ram(), psx::kSPURamSize}),
+                  core::hash::Fnv1a64Le16(machine.Audio())};
     return true;
 }
 
@@ -134,8 +133,9 @@ bool Replay(psx::IDiscSource& disc, const runtime::Game& game, psx::IVideo& vide
     }
     machine->SetSkipLogo(true);
     psx::SetFastCdLoad(true);
-    const auto standard = game.is_pal ? core::VideoStandard::Pal : core::VideoStandard::Ntsc;
-    Pacer pace{schedule, core::FrameClock(standard)};
+    const auto standard =
+        game.is_pal ? core::clock::VideoStandard::Pal : core::clock::VideoStandard::Ntsc;
+    Pacer pace{schedule, core::clock::FrameClock(standard)};
     pace.clock.SetPaused(schedule == Schedule::Stepped);
     const auto start = pace.deadline;
     trace.clear();

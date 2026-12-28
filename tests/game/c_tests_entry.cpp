@@ -13,15 +13,27 @@ extern "C"
 namespace
 {
 
-template <int (*Fn)()> int Run(int /*argc*/, char** /*argv*/)
+int RunCHandlerTests(int /*argc*/, char** /*argv*/)
 {
-    return Fn();
+    if (const int rc = RunCharacterGrowthTest(); rc != 0)
+    {
+        return rc;
+    }
+    if (const int rc = RunDataTablesTest(); rc != 0)
+    {
+        return rc;
+    }
+    if (const int rc = RunDragonGeneTest(); rc != 0)
+    {
+        return rc;
+    }
+    if (const int rc = RunRetailMechanicsTest(); rc != 0)
+    {
+        return rc;
+    }
+    return RunCalcTest();
 }
 
-const test_suite::Entry kCharacterGrowth{"character_growth_test", Run<RunCharacterGrowthTest>};
-const test_suite::Entry kDataTables{"data_tables_test", Run<RunDataTablesTest>};
-const test_suite::Entry kDragonGene{"dragon_gene_test", Run<RunDragonGeneTest>};
-const test_suite::Entry kRetailMechanics{"retail_mechanics_test", Run<RunRetailMechanicsTest>};
-const test_suite::Entry kCalc{"calc_test", Run<RunCalcTest>};
+const test_suite::Entry kCHandlerTests{"c_handler_tests", RunCHandlerTests};
 
 } // namespace

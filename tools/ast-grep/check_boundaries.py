@@ -43,13 +43,13 @@ _MOD_API_HINTS = (
 
 
 def second_mod_api() -> list[str]:
-    """Every mod API surface lives in src/features/mods/script and src/api/mod/mod_api.h."""
+    """Every mod API surface lives in src/engine/modding/script and src/sdk/mod/mod_api.h."""
     paths = subprocess.check_output(["git", "ls-files", "src", "docs", "tools"], text=True).split()
     found = [
-        f"{path}: outside src/features/mods/script"
+        f"{path}: outside src/engine/modding/script"
         for path in paths
         if path.startswith("src/modding/")
-        or re.match(r"^src/features/mods/(?:v[0-9]+/|(?:manifest|runtime|vm)\.)", path)
+        or re.match(r"^src/engine/modding/(?:v[0-9]+/|(?:manifest|runtime|vm)\.)", path)
     ]
     for path in paths:
         if (
@@ -187,22 +187,31 @@ CANONICAL_NAMESPACES = frozenset(
 )
 CANONICAL_PLATFORM_SUB = frozenset({"gfx", "audio", "input", "net", "media", "memory"})
 CANONICAL_SUBNAMESPACES: dict[str, frozenset[str]] = {
-    "core": frozenset({"cache", "json", "memory", "jobs"}),
+    "core": frozenset(
+        {
+            "cache",
+            "clock",
+            "endian",
+            "fs",
+            "hash",
+            "jobs",
+            "json",
+            "math",
+            "memory",
+            "os",
+            "rng",
+            "string",
+            "toml",
+        }
+    ),
     "platform": CANONICAL_PLATFORM_SUB,
     "runtime": frozenset({"data"}),
 }
 LEGACY_NAMESPACE_LIMITS: dict[str, int] = {}
 GENERIC_LAYER_DIRS = (
-    "src/base/",
-    "src/platform/",
-    "src/runtime/",
-    "src/scaling/",
     "src/engine/",
-    "src/ui/",
-    "src/features/",
-    "src/console/",
-    "src/updater/",
-    "src/launcher/",
+    "src/compat/psx/",
+    "src/hosts/launcher/",
 )
 GENERIC_PREFIX_BASELINE: dict[str, int] = {}
 
@@ -431,42 +440,45 @@ def generic_prefix_errors(
 
 HEADER_SUFFIXES = {".h", ".hh", ".hpp"}
 DIRECTORY_NAMESPACES: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("src/api/hooks/", ("bof3",)),
-    ("src/api/mod/", ("modding",)),
-    ("src/api/runtime/", ("runtime",)),
-    ("src/app/", ("runtime",)),
-    ("src/base/jobs/", ("core::jobs",)),
-    ("src/base/json/", ("core::json",)),
-    ("src/base/memory/cache_pool.h", ("core::cache",)),
-    ("src/base/memory/", ("core::memory",)),
-    ("src/base/os/", ("core", "platform::memory")),
-    ("src/base/", ("core",)),
-    ("src/console/", ("psx",)),
+    ("src/sdk/hooks/", ("bof3",)),
+    ("src/sdk/mod/", ("modding",)),
+    ("src/sdk/runtime/", ("runtime",)),
+    ("src/hosts/", ("runtime",)),
+    ("src/engine/core/jobs/", ("core::jobs",)),
+    ("src/engine/core/json/", ("core::json",)),
+    ("src/engine/core/memory/cache_pool.h", ("core::cache",)),
+    ("src/engine/core/memory/", ("core::memory",)),
+    ("src/engine/platform/os/", ("core", "platform::memory")),
+    ("src/engine/platform/linux/", ("platform", "core")),
+    ("src/engine/platform/macos/", ("platform", "core")),
+    ("src/engine/platform/posix/", ("platform", "core")),
+    ("src/engine/platform/stub/", ("platform", "core")),
+    ("src/engine/platform/wasm/", ("platform", "core")),
+    ("src/engine/platform/win32/", ("platform", "core")),
+    ("src/engine/core/", ("core",)),
+    ("src/compat/psx/", ("psx",)),
     ("src/engine/data/", ("runtime::data",)),
-    ("src/engine/localization.", ("ui",)),
     ("src/engine/media/", ("runtime", "platform::media")),
-    ("src/engine/mod_manifest.", ("modding",)),
+    ("src/engine/modding/", ("modding",)),
     ("src/engine/", ("runtime",)),
-    ("src/features/mods/", ("modding",)),
-    ("src/features/", ("runtime",)),
-    ("src/game/", ("bof3",)),
-    ("src/launcher/", ("runtime",)),
+    ("src/games/bof3/", ("bof3",)),
+    ("src/hosts/launcher/", ("runtime",)),
     (
-        "src/platform/api/",
+        "src/engine/platform/api/",
         ("platform", "platform::gfx", "platform::audio", "platform::input", "platform::net"),
     ),
-    ("src/platform/audio/", ("platform::audio",)),
-    ("src/platform/input/", ("platform::input",)),
-    ("src/platform/net/", ("platform::net",)),
-    ("src/platform/video/mpeg1.", ("platform::media",)),
-    ("src/platform/video/sdl/ui2d.cpp", ("platform::gfx", "platform")),
-    ("src/platform/video/", ("platform::gfx",)),
-    ("src/platform/window/host.cpp", ("platform", "platform::gfx")),
-    ("src/platform/", ("platform",)),
-    ("src/runtime/", ("runtime",)),
-    ("src/scaling/", ("scaling",)),
-    ("src/ui/", ("ui",)),
-    ("src/updater/", ("runtime",)),
+    ("src/engine/platform/audio/", ("platform::audio",)),
+    ("src/engine/platform/input/", ("platform::input",)),
+    ("src/engine/platform/net/", ("platform::net",)),
+    ("src/engine/platform/video/mpeg1.", ("platform::media",)),
+    ("src/engine/platform/video/sdl/ui2d.cpp", ("platform::gfx", "platform")),
+    ("src/engine/platform/video/", ("platform::gfx",)),
+    ("src/engine/platform/window/host.cpp", ("platform", "platform::gfx")),
+    ("src/engine/platform/", ("platform",)),
+    ("src/engine/runtime/", ("runtime",)),
+    ("src/engine/scaling/", ("scaling",)),
+    ("src/engine/ui/", ("ui",)),
+    ("src/engine/updater/", ("runtime",)),
 )
 _FWD_DECL_STMT = re.compile(
     r"^(?:template\s*<[^>]*>\s*)?"
@@ -601,19 +613,19 @@ def header_using_namespace_errors(
 
 MAX_HEADER_LOC = 800
 MAX_SOURCE_LOC = 2000
-SIZE_RATCHET_SKIP = {"src/platform/video/shaders/psx_spv.c"}
+SIZE_RATCHET_SKIP = {"src/engine/platform/video/shaders/psx_spv.c"}
 FILE_SIZE_BASELINE: dict[str, int] = {
-    "src/console/psyq/libgpu.h": 821,
-    "src/platform/android/disc_import.cpp": 2199,
-    "src/platform/video/sdl/device.cpp": 3646,
-    "src/platform/video/sdl/draw.cpp": 2862,
-    "src/platform/video/sdl/motion.cpp": 2092,
-    "src/platform/video/sdl/vram.cpp": 3226,
-    "src/platform/video/software_video.cpp": 2863,
-    "src/platform/window/host.cpp": 2367,
-    "src/ui/screens/overlay.cpp": 2208,
-    "src/ui/screens/settings_pages.cpp": 2288,
-    "src/ui/toolkit/backend.cpp": 2196,
+    "src/compat/psx/psyq/libgpu.h": 821,
+    "src/engine/platform/android/disc_import.cpp": 2171,
+    "src/engine/platform/video/sdl/device.cpp": 3503,
+    "src/engine/platform/video/sdl/draw.cpp": 2862,
+    "src/engine/platform/video/sdl/motion.cpp": 2092,
+    "src/engine/platform/video/sdl/vram.cpp": 3075,
+    "src/engine/platform/video/software_video.cpp": 2858,
+    "src/engine/platform/window/host.cpp": 2125,
+    "src/engine/ui/screens/overlay.cpp": 2208,
+    "src/engine/ui/screens/settings_pages.cpp": 2288,
+    "src/engine/ui/toolkit/backend.cpp": 2196,
 }
 
 
@@ -701,7 +713,7 @@ def forbidden(source: str, name: str) -> bool:
         header
         if header.startswith("third_party/")
         else next(
-            (p for p in ("src/" + header, "src/api/" + header) if Path(p).exists()), "src/" + header
+            (p for p in ("src/" + header, "src/sdk/" + header) if Path(p).exists()), "src/" + header
         )
     )
     targets = path_layers(target)

@@ -41,14 +41,12 @@ Run the small tests after building the native game. They call the compiled game 
 controlled inputs and need no disc.
 
 ```sh
-ctest --preset linux-x64 -R '^(character_growth|dragon_gene|retail_mechanics)_test$' -V
+ctest --preset linux-x64 -R '^c_handler_tests$' -V
 ```
 
-| Test                    | What it checks                                                       |
-| ----------------------- | -------------------------------------------------------------------- |
-| `character_growth_test` | Ryu at 59 and 60 EXP, learning Purify once, and saved Bunyan bonuses |
-| `dragon_gene_test`      | Six gene selections, their AP prices, forms and control flags        |
-| `retail_mechanics_test` | Catch records, lure depletion, fairy jobs and merchant progress      |
+`c_handler_tests` exercises character growth (Ryu at 59 and 60 EXP, learning Purify once, saved
+Bunyan bonuses), data tables, dragon gene selections (AP prices, forms, control flags), retail
+mechanics (catch records, lure depletion, fairy jobs, merchant progress), and damage/calc handlers.
 
 To check a purchase on the US disc, set `BOF3_DISC` to its CUE and configure with
 `-DBOF3_CONTENT_DIR=/path/to/content`. Build and run `shop_stock_test`. The test drives McNeil's Buy
@@ -73,6 +71,34 @@ Choose `title`, `dauna-mine`, `dauna-boss`, or `mcneil-shop`. Generation locates
 captures the state, and records a reference run. A new process must jump to the saved frame and
 match each subsequent digest through the chosen input window. Keep snapshots, memory cards, and
 recordings local, and recreate them after changing builds.
+
+Run `make review` for the 200 area IDs, 55 scripted fights and 12 Dev Room visits. The Debug build
+creates a separate test for each case. Pick cases by ID or glob to start small. Omit `CASES` to
+cover them all.
+
+```sh
+python3 tools/checkpoints.py list --stages
+make review PRESET=linux-x64 DISC="$BOF3_DISC" CASES='area-079 fight-1[89] fight-20 room-12'
+make review PRESET=linux-x64 DISC="$BOF3_DISC" CASES='room-12' VERIFY=1
+```
+
+Open the printed `index.html` path to search by place, opponent or party. Each slider compares a
+reference frame with the same moment after loading. A match in game state still needs a visual
+check. The page and all recordings stay in `~/.local/share/bof3-enhanced/reviews`. Use `REVIEW_DIR`
+to choose a different private directory outside the checkout. Set `REVIEW_JOBS` to change the number
+of parallel replays. The default is two.
+
+The first run records and checks each case. Repeating the command reuses checked files for matching
+builds, media and inputs. `VERIFY=1` runs the selected replays again without changing them. For
+custom tooling, `python3 tools/checkpoints.py stages --help` describes single folders, the review
+library and per-process time limits.
+
+Each case starts from a temporary camp save and uses a chapter preset with the required party, story
+flags and abilities. Open slots use a representative lineup. Optional finds and player choices vary
+in a real playthrough. The test checks the live roster, saves the scene and compares the next 80
+game ticks with a separate run. A saved visit to area 190 tests the return to a normal field over
+300 ticks because the Dev Room requires a menu entry. The room pages show the original visit and
+both guarded returns. Cinematic stages can restrict movement.
 
 ## Observing runs and tracing
 
@@ -172,8 +198,17 @@ expires the key.
 
 - **Scenes** compares two runs at the same game time. Pick a study, adjust either side and choose
   **Render both**. Drag the divider or use **Difference** for a fourfold view of changed RGB values.
-  Shift-click to center a detail and zoom. **12 frames** samples every other VBlank through the
-  chosen frame at up to 1080p. A late battle can take a few minutes to simulate.
+  Shift-click to center a detail and zoom. With the Debug build, search **Fields**, **Battles** and
+  **Dev Room** by name or number to see [staged visits](#replay-a-local-checkpoint). Late battles
+  can take a few minutes to simulate. These lists contain spoilers.
+- **Motion** samples every other game tick through the chosen frame. A clip holds 12 frames at 1080p
+  or up to 48 at smaller sizes. On short lift rides the frame controls and clip length stay within
+  the visit. **Save video** records the visible crop at the selected speed. Wipe sweeps across a
+  still pair. Keep the tab visible until the MP4 or WebM download starts.
+- On a local server, **Export effects audio** includes game effects from B, or A in A only, when the
+  browser supports recording. Music is muted. The preview never uses a microphone, records desktop
+  sound or plays audio while exporting. Shared servers, Vanilla launches, older builds and isolated
+  effect samples export silent video. Keep your captures private.
 - **Settings** reads defaults, choices, ranges and presets from the current engine. Copy A to B to
   isolate a change. **Differences only** shows the resulting values before mods and hardware limits.
   Local comparison fields, including file paths and account details, stay in the browser. **Vanilla

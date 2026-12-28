@@ -3,11 +3,11 @@ language: cpp
 severity: error
 message: UI modules must draw through ui::Canvas instead of calling Backend::Add* directly.
 files:
-  - "src/ui/screens/**"
-  - "src/ui/toolkit/**"
+  - "src/engine/ui/screens/**"
+  - "src/engine/ui/toolkit/**"
 ignores:
-  - "src/ui/toolkit/canvas.cpp"
-  - "src/ui/toolkit/backend.cpp"
+  - "src/engine/ui/toolkit/canvas.cpp"
+  - "src/engine/ui/toolkit/backend.cpp"
 rule:
   kind: call_expression
   has:

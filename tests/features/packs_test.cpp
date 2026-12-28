@@ -1,19 +1,17 @@
-#include "console/cdrom/disc.h"
-
 #include "../suite.h"
+#include "compat/psx/cdrom/disc.h"
 #include "engine/assets/asset_mount.h"
 #include "engine/assets/asset_source.h"
 #include "engine/assets/pack_archive.h"
 #ifdef ENGINE_TEXTURE_PACK
-  #include "console/gpu/video.h"
-
+  #include "compat/psx/gpu/video.h"
   #include "engine/media/textures.h"
-  #include "platform/video/render_overrides.h"
-  #include "platform/video/texture_source.h"
+  #include "engine/platform/video/render_overrides.h"
+  #include "engine/platform/video/texture_source.h"
 #endif
+#include "engine/modding/mod_manager.h"
 #include "engine/settings/options.h"
-#include "features/mods/mod_manager.h"
-#include "runtime/game.h"
+#include "sdk/runtime/game.h"
 
 #include <algorithm>
 #include <array>
@@ -127,15 +125,15 @@ bool CompanionPbrAndRenderTOML()
     bool has_normal = false;
     bool has_orm = false;
     bool companion_only = false;
-    const bool found = mod_only->Resolve(1, 1,
-                                         {.authored_brightmap = &authored,
-                                          .raw_vram_hash = 0xDEADBEEFULL,
-                                          .normal_rgba = &normals,
-                                          .orm_rgba = &orm,
-                                          .has_normal = &has_normal,
-                                          .has_orm = &has_orm,
-                                          .companion_only = &companion_only},
-                                         kOriginal, output);
+    const platform::gfx::TextureSourceInfo channels{.authored_brightmap = &authored,
+                                                    .raw_vram_hash = 0xDEADBEEFULL,
+                                                    .normal_rgba = &normals,
+                                                    .orm_rgba = &orm,
+                                                    .has_normal = &has_normal,
+                                                    .has_orm = &has_orm,
+                                                    .companion_only = &companion_only};
+    const auto resolve = [&]() { return mod_only->Resolve(1, 1, channels, kOriginal, output); };
+    const bool found = resolve();
     const auto atmo = platform::gfx::GetEffectiveRenderAtmosphere();
     const auto spell = platform::gfx::ResolveRenderSpellRule(0x16DU);
     const auto mat =
@@ -145,8 +143,20 @@ bool CompanionPbrAndRenderTOML()
         orm.size() == 16U && (normals.front() & 0x00FFFFFFU) == 0x00FF8080U &&
         atmo.fog_density.has_value() && *atmo.fog_density > 0.2F && spell.has_value() &&
         spell->suppress.has_value() && !*spell->suppress && mat.active && mat.roughness < 0.5F;
-    platform::gfx::SetPackRenderOverrides({});
-    return ok;
+    // A changed stack must drop the previous defaults and any now absent channels.
+    const std::array<std::filesystem::path, 3> layers{"normal.pk4", "metal.pk4", "alias.pk4"};
+    const bool layered = mod_only->SetModPacks(layers) && resolve() && companion_only && authored &&
+                         has_normal && has_orm && (output[0] >> 24U) == 189U &&
+                         (normals.front() & 255U) == 95U && (orm.front() & 255U) == 17U &&
+                         !platform::gfx::GetEffectiveRenderAtmosphere().fog_density;
+    const bool partial = mod_only->SetModPacks(Paths{"metal.pk4"}) && resolve() && companion_only &&
+                         !authored && !has_normal && has_orm && output.front() == kOriginal.front();
+    const bool alias_only = mod_only->SetModPacks(Paths{"alias.pk4"}) && resolve() &&
+                            companion_only && authored && !has_normal && !has_orm &&
+                            (output.front() >> 24U) == 189U;
+    const bool cleared = mod_only->SetModPacks({}) && !resolve() && !companion_only && !authored &&
+                         !has_normal && !has_orm;
+    return ok && layered && partial && alias_only && cleared;
 }
 #endif
 

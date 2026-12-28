@@ -1,7 +1,7 @@
 #include "../test_util.h"
+#include "engine/modding/mod_profile.h"
+#include "engine/platform/video/video.h"
 #include "engine/settings/options.h"
-#include "features/mods/mod_profile.h"
-#include "platform/video/video.h"
 
 #include <array>
 #include <doctest.h>

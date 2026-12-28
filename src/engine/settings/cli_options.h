@@ -1,6 +1,6 @@
 #pragma once
 
-#include "base/clock.h"
+#include "engine/core/clock.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -69,7 +69,7 @@ struct Options
     std::filesystem::path save_io;
     int save_slot = 0;
     std::string save_format;
-    std::vector<core::VBlankAnchor> dump_at;
+    std::vector<core::clock::VBlankAnchor> dump_at;
     std::string dump_path;
     unsigned internal_res = 0;
     bool internal_res_given = false;
@@ -100,7 +100,7 @@ struct Options
     std::string renderer;
     std::int64_t frames = 0;
     std::string until_image;
-    std::vector<core::VBlankAnchor> shots;
+    std::vector<core::clock::VBlankAnchor> shots;
     std::optional<ShotPresentSize> shot_present;
     bool vram_dump = false;
     std::filesystem::path out_dir;

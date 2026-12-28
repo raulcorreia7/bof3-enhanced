@@ -1,5 +1,5 @@
-#include "game/mods/record_name.h"
-#include "game/qol/party_swap.h"
+#include "games/bof3/mods/record_name.h"
+#include "games/bof3/qol/party_swap.h"
 
 #include <array>
 #include <cstdint>

@@ -1,6 +1,6 @@
 #include "doctest.h"
-#include "platform/android/disc_import_abi.h"
-#include "platform/android/disc_import_internal.h"
+#include "engine/platform/android/disc_import_abi.h"
+#include "engine/platform/android/disc_import_internal.h"
 #include "zip.h"
 
 #include <array>

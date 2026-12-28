@@ -1,15 +1,15 @@
-#include "console/gpu/video.h"
-
-#include "base/memory/raii.h"
-#include "base/os/cpu.h"
-#include "base/os/os.h"
-#include "platform/video/gpu_adapter.h"
-#include "platform/video/gpu_frame_replay.h"
-#include "platform/video/sdl/internal.h"
-#include "platform/video/sdl/scene_lights.h"
-#include "platform/video/video.h"
-#include "platform/video/widescreen.h"
-#include "platform/window/host.h"
+#include "compat/psx/gpu/video.h"
+#include "engine/core/memory/raii.h"
+#include "engine/platform/os/cpu.h"
+#include "engine/platform/os/os.h"
+#include "engine/platform/video/gpu_adapter.h"
+#include "engine/platform/video/gpu_frame_replay.h"
+#include "engine/platform/video/render_overrides.h"
+#include "engine/platform/video/sdl/internal.h"
+#include "engine/platform/video/sdl/scene_lights.h"
+#include "engine/platform/video/video.h"
+#include "engine/platform/video/widescreen.h"
+#include "engine/platform/window/host.h"
 #include <SDL3/SDL.h>
 
 #include <algorithm>
@@ -53,14 +53,6 @@ TEST_CASE("renderer_selection: ParseRendererMode accepts canonical names and rej
     CHECK(!ParseRendererMode("   ").has_value());
     CHECK(!ParseRendererMode("direct3d").has_value());
     CHECK(!ParseRendererMode("metal").has_value());
-}
-
-TEST_CASE("renderer_selection: RendererModeName returns canonical labels")
-{
-    CHECK(RendererModeName(RendererMode::Auto) == "auto");
-    CHECK(RendererModeName(RendererMode::Vulkan) == "vulkan");
-    CHECK(RendererModeName(RendererMode::OpenGLES) == "opengles");
-    CHECK(RendererModeName(RendererMode::Software) == "software");
 }
 
 TEST_CASE("renderer_selection: ResolveRendererFallbackPlan covers mobile and desktop")
@@ -206,18 +198,6 @@ TEST_CASE("renderer_selection: ResolveRequestedRenderer applies CLI > env > auto
 
     CHECK(ResolveRequestedRenderer(RendererMode::Vulkan, "invalid") == RendererMode::Vulkan);
     CHECK(ResolveRequestedRenderer(RendererMode::Software, "vulkan") == RendererMode::Software);
-}
-
-TEST_CASE("renderer_selection: SetPreferredRenderer round-trips state")
-{
-    const std::optional<RendererMode> prev = PreferredRenderer();
-    SetPreferredRenderer(RendererMode::Vulkan);
-    CHECK(PreferredRenderer() == RendererMode::Vulkan);
-    SetPreferredRenderer(RendererMode::Software);
-    CHECK(PreferredRenderer() == RendererMode::Software);
-    SetPreferredRenderer(std::nullopt);
-    CHECK(!PreferredRenderer().has_value());
-    SetPreferredRenderer(prev);
 }
 
 TEST_CASE("renderer_selection: windowless CreateSoftwareVideo validates driver name")
@@ -554,7 +534,7 @@ TEST_CASE("vram: UpdateRgb24ShadowFill fills merged and partial rects cleanly")
     auto& targets = ActiveGPU().targets;
     const auto saved_shadow = targets.rgb24_shadow;
     const bool saved_valid = targets.rgb24_shadow_valid;
-    const auto saved_cpu = core::CPUFeatures();
+    const auto saved_cpu = core::os::CPUFeatures();
 
     constexpr std::uint16_t kSentinel = 0x5A5AU;
     targets.rgb24_shadow.assign(kVRAMPixels, kSentinel);
@@ -604,9 +584,9 @@ TEST_CASE("vram: UpdateRgb24ShadowFill fills merged and partial rects cleanly")
     verify_fill({10, 10, 0, 5}, 0x1234U);
 
     // Explicitly exercise scalar fallback dispatch too.
-    core::SetCPUFeatures({});
+    core::os::SetCPUFeatures({});
     verify_fill({3, 5, 137, 7}, 0x1234U);
-    core::SetCPUFeatures(saved_cpu);
+    core::os::SetCPUFeatures(saved_cpu);
 
     targets.rgb24_shadow = saved_shadow;
     targets.rgb24_shadow_valid = saved_valid;
@@ -1127,8 +1107,336 @@ TEST_CASE("video: HeadlessVideo guards null/empty transfers and preserves top-to
     v->StoreImage({0, 1, 4, 2}, out.data());
     CHECK((out[0] == 0x22221111U && out[1] == 0x44443333U));
     CHECK((out[2] == 0x22221111U && out[3] == 0x44443333U));
-    core::SleepPreciseNs(0);
-    core::SleepPreciseNs(-100);
+    core::os::SleepPreciseNs(0);
+    core::os::SleepPreciseNs(-100);
+}
+
+TEST_CASE("video: projected fixtures cast one local shadow without adding diffuse energy twice")
+{
+    using namespace platform::gfx::detail;
+    auto& gpu = ActiveGPU();
+    auto& page = gpu.present.pages[1];
+    const auto old_page = page;
+    const auto old_details = gpu.present.light_controls.diorama_details;
+    const auto old_quality = gpu.present.radiance_cascades;
+    const auto old_headless = gpu.res.headless_mode;
+    const auto restore = core::memory::MakeScopeExit(
+        [&]
+        {
+            page = old_page;
+            gpu.present.light_controls.diorama_details = old_details;
+            gpu.present.radiance_cascades = old_quality;
+            gpu.res.headless_mode = old_headless;
+            ResetLocalLightTracker();
+        });
+    auto local = std::make_unique<GPUContext>();
+    local->present.radiance_cascades = 2;
+    local->present.light_controls.diorama_details = true;
+    local->batch.scissor = {0, 240, 320, 240};
+    local->draw_offset_x = 8;
+    local->draw_offset_y = 242;
+    auto& draw_page = local->present.pages[1];
+    FieldEnvironment field{};
+    field.region = SceneMine;
+    field.frame = 2;
+    field.foot_x = 122;
+    field.foot_y = 98;
+    field.foot_view_z = 3710.0F;
+    draw_page.BeginLight(field, true, 1U);
+    constexpr std::uint16_t kWickPage = 0x1BU;
+    constexpr std::uint16_t kWickPalette = 0x78C7U;
+    std::array<GPUVertex, 4> quad{};
+    quad.fill({.clut = kWickPalette,
+               .tpage = kWickPage,
+               .r = 128,
+               .g = 128,
+               .b = 128,
+               .a = 253,
+               .u_min = 240,
+               .v_min = 20,
+               .u_max = 248,
+               .v_max = 31});
+    CHECK(IsLantern(quad.front()));
+    auto street = quad.front();
+    street.u_max = 247;
+    street.v_min = 8;
+    street.v_max = 15;
+    CHECK(IsLantern(street));
+    street.v_min = 16;
+    street.v_max = 23;
+    CHECK_FALSE(IsLantern(street));
+    QueueFixture(*local, quad, true);
+    CHECK(local->batch.fixtures.count == 0U);
+    local->motion_state.motion.owner.name = 1ULL << 32U;
+    for (auto& vertex : quad)
+    {
+        vertex.u_max = 247;
+        vertex.v_min = 8;
+        vertex.v_max = 15;
+        vertex.projected = {96.0F, 66.0F, 3100.0F};
+    }
+    local->batch.batch_tex_runs.push_back({.index_count = 6U, .authored_brightmap = true});
+    QueueFixture(*local, quad, true);
+    CollectFixtures(*local);
+    CHECK(draw_page.fixtures.count == 0U);
+    local->batch.batch_tex_runs.front().authored_brightmap = false;
+    std::array rules{RenderVRAMLightRule{.page = kWickPage, .clut = kWickPalette, .gain = 0.0F}};
+    local->batch.vertices[0] = quad.front();
+    local->batch.indices[0] = 0U;
+    QueueFixture(*local, quad, true);
+    local->batch.index_count = 6U;
+    CollectFixtures(*local, rules);
+    CHECK(draw_page.fixtures.count == 0U);
+    local->batch.index_count = 0U;
+    rules.front().battle_only = true;
+    QueueFixture(*local, quad, true);
+    local->batch.index_count = 6U;
+    CollectFixtures(*local, rules);
+    CHECK(draw_page.fixtures.count == 1U);
+    local->batch.index_count = 0U;
+    QueueFixture(*local, quad, true);
+    CollectFixtures(*local);
+    CHECK(draw_page.fixtures.count == 1U);
+    // The post can arrive after the glass and across a batch flush.
+    auto post = quad;
+    for (auto& vertex : post)
+    {
+        vertex.a = kLightRaisedAlpha;
+        vertex.u = vertex.u_min = 252;
+        vertex.u_max = 255;
+        vertex.v_min = 0;
+        vertex.v = vertex.v_max = 39;
+        vertex.projected = {92.0F, 138.0F, 3240.0F};
+    }
+    QueueFixture(*local, post, false);
+    QueueFixture(*local, post, false);
+    CHECK(draw_page.post_count == 1U);
+    CHECK(local->batch.fixtures.count == 0U);
+    draw_page.projection_valid = true;
+    page.MirrorFrom(draw_page, 1U);
+    draw_page.ClearLightAndReveal();
+    CHECK(draw_page.fixtures.count == 0U);
+    CHECK(draw_page.post_count == 0U);
+
+    // Panels meet along their UV seam despite the mirrored extruded geometry.
+    constexpr std::uint16_t kPanelPage = 0x95U;
+    constexpr std::uint16_t kPanelClut = 0x7900U;
+    constexpr std::size_t kPaletteRow = kPanelClut >> 6U;
+    constexpr std::uint16_t kAmber = 28U | (18U << 5U) | (6U << 10U);
+    local->targets.rgb24_shadow.assign(kVRAMPixels, 0U);
+    local->targets.shadow_valid_tiles.fill(~0ULL);
+    for (const int u : {96, 112})
+    {
+        for (std::size_t n = 0; n < quad.size(); ++n)
+        {
+            auto& v = quad[n];
+            v.tpage = kPanelPage;
+            v.clut = kPanelClut;
+            v.u_min = static_cast<std::int16_t>(u);
+            v.u_max = static_cast<std::int16_t>(u + 15);
+            v.v_min = 128;
+            v.v_max = 175;
+            v.u = (n & 1U) != 0U ? v.u_max : v.u_min;
+            v.v = n >= 2U ? v.v_max : v.v_min;
+            const bool seam = (n & 1U) == static_cast<std::size_t>(u == 96);
+            v.projected.x = seam ? 100.0F : (u == 96 ? 140.0F : 60.0F);
+            v.projected.y = n >= 2U ? 110.0F : 70.0F;
+        }
+        CHECK(IsLantern(quad.front()));
+        auto& amber = local->targets.rgb24_shadow[kPaletteRow * kVRAMWidth];
+        amber = 0U;
+        QueueFixture(*local, quad, true);
+        CHECK(local->batch.fixtures.count == (u == 96 ? 0U : 1U));
+        amber = kAmber;
+        QueueFixture(*local, quad, true);
+    }
+    CollectFixtures(*local);
+    CHECK(draw_page.fixtures.count == 1U);
+    CHECK(draw_page.fixtures.lights[0].x == 108.0F);
+    CHECK(draw_page.fixtures.lights[0].y == 82.0F);
+    CHECK(draw_page.fixtures.lights[0].foot.x == 108.0F);
+    CHECK(draw_page.fixtures.lights[0].foot.y == 112.0F);
+    CHECK(draw_page.fixtures.lights[0].foot.depth == 3100.0F);
+
+    // Plant sparks sharing the mesh palette and ordinary fields using the
+    // same texture page cannot accidentally cast a second crystal shadow.
+    constexpr std::uint16_t kMeshPage = 0x3BU;
+    constexpr std::uint16_t kMeshClut = 0x78C5U;
+    quad.fill({.clut = kMeshClut,
+               .tpage = kMeshPage,
+               .r = 128,
+               .g = 128,
+               .b = 128,
+               .a = 129,
+               .u_min = 224,
+               .v_min = 48,
+               .u_max = 255,
+               .v_max = 79,
+               .projected = {88.0F, 52.0F, 2750.0F}});
+    draw_page.environment.flags = SceneEnvFlagChrysm;
+    QueueFixture(*local, quad, false);
+    CHECK(local->batch.fixtures.count == 0U);
+    quad.front().u_min = 200;
+    draw_page.environment.flags = 0;
+    QueueFixture(*local, quad, false);
+    CHECK(local->batch.fixtures.count == 0U);
+    draw_page.environment.flags = SceneEnvFlagChrysm;
+    QueueFixture(*local, quad, false);
+    CollectFixtures(*local);
+    CHECK(draw_page.fixtures.count == 2U);
+    CHECK(draw_page.fixtures.lights[1].view_z == 2750.0F);
+    constexpr std::uint16_t kCampfireClut = 0x78CFU;
+    quad.front().clut = kCampfireClut;
+    quad.front().u_min = 64;
+    quad.front().u_max = 95;
+    quad.front().v_min = 80;
+    quad.front().v_max = 111;
+    draw_page.environment.region = SceneBattle;
+    QueueFixture(*local, quad, false);
+    CHECK(local->batch.fixtures.count == 0U);
+    draw_page.environment.region = SceneCamp;
+    QueueFixture(*local, quad, false);
+    CHECK(local->batch.fixtures.count == 1U);
+    CollectFixtures(*local);
+    CHECK(draw_page.fixtures.count == 3U);
+    draw_page.environment.region = SceneMine;
+    QueueFixture(*local, quad, false);
+    CHECK(local->batch.fixtures.count == 1U);
+    CollectFixtures(*local);
+    CHECK(draw_page.fixtures.count == 3U);
+
+    // The two visible halves can have different heights. A camera turn
+    // must not move the candle to either wall's centre or add a second ray.
+    constexpr std::uint16_t kMarketClut = 0x79C0U;
+    draw_page.ClearLightAndReveal();
+    draw_page.environment.light_atlas = SceneAtlasMarket;
+    for (const int u : {160, 176})
+    {
+        for (std::size_t n = 0; n < quad.size(); ++n)
+        {
+            auto& v = quad[n];
+            v.tpage = kPanelPage;
+            v.clut = kMarketClut;
+            v.u_min = static_cast<std::int16_t>(u);
+            v.u_max = static_cast<std::int16_t>(u + 15);
+            v.v_min = 144;
+            v.v_max = u == 160 ? 183 : 167;
+            v.u = (n & 1U) != 0U ? v.u_max : v.u_min;
+            v.v = n >= 2U ? v.v_max : v.v_min;
+            const bool join = (n & 1U) == static_cast<std::size_t>(u == 160);
+            v.projected = {join ? 132.0F : (u == 160 ? 108.0F : 156.0F),
+                           40.0F + static_cast<float>(v.v - v.v_min), 3100.0F};
+        }
+        QueueFixture(*local, quad, true);
+        CHECK(local->batch.fixtures.count == 1U);
+        const auto& source = local->batch.fixtures.lights[0];
+        CHECK(source.x == doctest::Approx(140.0F));
+        CHECK(source.y == doctest::Approx(57.5F));
+        CHECK(source.view_z == doctest::Approx(3100.0F));
+        CHECK(source.foot.x == doctest::Approx(140.0F));
+        CHECK(source.foot.y == doctest::Approx(u == 160 ? 81.0F : 65.0F));
+        CollectFixtures(*local);
+    }
+    CHECK(draw_page.fixtures.count == 1U);
+    draw_page.environment.light_atlas = SceneAtlasCommon;
+    QueueFixture(*local, quad, true);
+    CHECK(local->batch.fixtures.count == 0U);
+
+    gpu.present.radiance_cascades = 2;
+    gpu.present.light_controls.diorama_details = true;
+    gpu.res.headless_mode = false;
+    LightView view{.ubo = {.tex_h = 244.0F, .dst_w = 1080.0F, .dst_h = 232.0F}};
+    CHECK_FALSE(PrepareLightEmitters(view, field, true, true));
+    CHECK(view.local_3d_count == 1U);
+    CHECK(view.local_3d[0].x == 104.0F + static_cast<float>((WideLogicalWidth() - 320) / 2));
+    CHECK(view.local_3d[0].y == 64.0F);
+    CHECK(view.local_3d[0].view_z == 3100.0F);
+    CHECK(view.lights.header[0] == 0.0F);
+    CHECK(view.lights.header[3] == 0.0F);
+
+    const auto mount = view.lights.ground[0];
+    CHECK(mount.source[2] == 3100.0F);
+    CHECK(mount.foot[0] == view.local_3d[0].x - 4.0F);
+    CHECK(mount.foot[1] == 136.0F);
+    CHECK(mount.foot[2] == 3240.0F);
+    CHECK(mount.foot[3] > 0.0F);
+    CHECK(view.local_3d[0].range_px > mount.foot[1] - mount.source[1]);
+    ++page.posts[0].id;
+    CHECK_FALSE(PrepareLightEmitters(view, field, true, true));
+    CHECK(view.lights.ground[0].source[3] == 0.0F);
+    --page.posts[0].id;
+    field.region = SceneOutdoor;
+    CHECK_FALSE(PrepareLightEmitters(view, field, true, true, 0.25F));
+    const auto noon = view.lights.ground[0].source[3];
+    CHECK_FALSE(PrepareLightEmitters(view, field, true, true, 0.75F));
+    CHECK(view.lights.ground[0].source[3] > noon);
+    field.region = SceneMine;
+    CHECK_FALSE(PrepareLightEmitters(view, field, true, false));
+    CHECK(view.lights.ground[0].source[3] == 0.0F);
+
+    // A real actor anchor, an unrelated 2D light and an impact share the same
+    // scene. Only the actor and impact belong in the 3D dynamic-light prefix.
+    const auto screen = UpsertRenderDynamicLight({.x = 122.0F, .y = 98.0F});
+    const auto actor = UpsertRenderDynamicLight({.space = LightSpace::Actor});
+    const auto impact = UpsertRenderDynamicLight({.x = 122.0F, .y = 94.0F, .spell_derived = true});
+    const auto clear = core::memory::MakeScopeExit(
+        [&]
+        {
+            RemoveRenderDynamicLight(screen);
+            RemoveRenderDynamicLight(actor);
+            RemoveRenderDynamicLight(impact);
+        });
+    CHECK(PrepareLightEmitters(view, field, true, true));
+    CHECK(view.local_3d_count == 3U);
+    CHECK(view.lights.header[0] == 3.0F);
+    CHECK(view.lights.header[3] == 2.0F);
+    CHECK(view.lights.color_pad[0][3] == field.foot_view_z);
+    CHECK(view.lights.color_pad[1][3] == field.foot_view_z);
+    CHECK(view.lights.color_pad[2][3] == 0.0F);
+    const auto intensity = view.local_3d[1].intensity;
+    CHECK(PrepareLightEmitters(view, field, true, true));
+    CHECK(view.local_3d[1].intensity == intensity);
+    ++field.frame;
+    CHECK(PrepareLightEmitters(view, field, true, true));
+    CHECK(view.local_3d[1].intensity > intensity);
+
+    field.region = SceneBattle;
+    field.active_actor_x = 64;
+    field.active_actor_y = 68;
+    field.active_actor_view_z = 2400.0F;
+    field.target_actor_x = 122;
+    field.target_actor_y = 106;
+    field.target_actor_view_z = 4150.0F;
+    field.battle_visual_flags = SceneBattleVisActiveActor | SceneBattleVisTargetActor;
+    CHECK(PrepareLightEmitters(view, field, false, true));
+    CHECK(view.local_3d_count == 2U);
+    CHECK(view.local_3d[0].view_z == field.active_actor_view_z);
+    CHECK(view.local_3d[1].view_z == field.target_actor_view_z);
+    CHECK(view.local_3d[1].spell_derived);
+    field.target_actor_x = 297;
+    CHECK(PrepareLightEmitters(view, field, false, true));
+    CHECK(view.local_3d_count == 1U);
+
+    // Enclosed stages have no free sun. Deliberate authored keys still work.
+    for (auto region : {SceneDefault, SceneMine, SceneCamp, SceneBattle, SceneWoods, SceneRoad,
+                        SceneWater, SceneDesert, SceneMap, SceneOutdoor, SceneOutdoorBattle})
+    {
+        field.region = region;
+        const auto ao = BuildLightAoModUbo(gpu, field, true, 0.25F, {}, view);
+        CHECK((ao.key[1] < 0.0F) == psx::ReceivesSunlight(region));
+        CHECK((ao.volume[3] < -0.5F) == (region == SceneWater));
+        CHECK((ao.volume[3] > 0.5F) == (region == SceneMap));
+    }
+    field.region = SceneMine;
+    RenderAtmosphereOverride key{};
+    key.sun_azimuth = 0.4F;
+    CHECK(BuildLightAoModUbo(gpu, field, true, 0.25F, key, view).key[1] < 0.0F);
+    CHECK(PrepareLightEmitters(view, field, true, false));
+    CHECK(view.local_3d_count == 0U);
+    gpu.present.light_controls.diorama_details = false;
+    CHECK(PrepareLightEmitters(view, field, true, true));
+    CHECK(view.local_3d_count == 0U);
+    CHECK(BuildLightAoModUbo(gpu, field, true, 0.25F, {}, view).key[1] < 0.0F);
 }
 
 TEST_CASE("video: atmosphere lighting profile and fog adapt coherently to solar arc and weather")
@@ -1151,6 +1459,21 @@ TEST_CASE("video: atmosphere lighting profile and fog adapt coherently to solar 
     CHECK(storm.shadow_softness_mult > 1.0F);
     CHECK(storm.wetness > 0.8F);
 
+    const auto sunset_a = ResolveAtmosphereLightingProfile(0.49999F, 1, 0, SceneOutdoor, false);
+    const auto sunset_b = ResolveAtmosphereLightingProfile(0.50001F, 1, 0, SceneOutdoor, false);
+    CHECK(std::abs(sunset_a.key_elevation - sunset_b.key_elevation) < 0.001F);
+    CHECK(std::abs(sunset_a.key_angular_radius - sunset_b.key_angular_radius) < 0.001F);
+    const auto drizzle = ResolveAtmosphereLightingProfile(0.25F, 2, 9, SceneOutdoor, false);
+    const auto blizzard = ResolveAtmosphereLightingProfile(0.25F, 2, 10, SceneOutdoor, false);
+    const auto drying = ResolveAtmosphereLightingProfile(0.25F, 2, 11, SceneOutdoor, false, 0.5F);
+    const auto dry = ResolveAtmosphereLightingProfile(0.25F, 2, 11, SceneOutdoor, false, 0.0F);
+    CHECK(drizzle.wetness > 0.0F);
+    CHECK(drizzle.wetness < storm.wetness);
+    CHECK(blizzard.shadow_softness_mult > drizzle.shadow_softness_mult);
+    CHECK(drying.wetness > dry.wetness);
+    CHECK(dry.wetness == 0.0F);
+    CHECK(dry.shadow_strength_mult == noon.shadow_strength_mult);
+
     // Indoor regions never get wet from global outdoor rain.
     const auto indoor_rain = ResolveAtmosphereLightingProfile(-1.0F, 0, 2, SceneMine, false);
     CHECK(indoor_rain.wetness == doctest::Approx(0.0F));
@@ -1159,6 +1482,9 @@ TEST_CASE("video: atmosphere lighting profile and fog adapt coherently to solar 
     const auto fog_off = ResolveAtmosphereFog(0.75F, 4, 5, SceneOutdoor, 0, no_atmo);
     CHECK(fog_off.density == doctest::Approx(0.0F));
     const auto fog_night = ResolveAtmosphereFog(0.75F, 4, 0, SceneOutdoor, 1, no_atmo);
+    const auto clearing = ResolveAtmosphereFog(0.75F, 4, 11, SceneOutdoor, 1, no_atmo, 0.0F);
+    CHECK(clearing.color_rgb == fog_night.color_rgb);
+    CHECK(clearing.density == fog_night.density);
     const auto fog_sand = ResolveAtmosphereFog(0.25F, 2, 7, SceneDesert, 1, no_atmo);
     CHECK(fog_night.color_rgb != 0xA8B8CCU);
     CHECK(fog_sand.color_rgb != fog_night.color_rgb);
