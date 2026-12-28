@@ -36,36 +36,36 @@ struct PaintedShadowRule
 // The sheets that differ, sorted by sprite. No slots means that the entry is part of the body and
 // the sheet has no separate shadow to remove.
 inline constexpr auto kPaintedShadowRules = std::to_array<PaintedShadowRule>({
-    {0x003, {}},                                    // pot
-    {0x01F, {.slots = {17, 17}, .min_y = -11}},     // scarecrow
-    {0x04B, {}},                                    // treasure chest
-    {0x088, {.slots = {15, 15}, .min_y = -4}},      // ghosts
-    {0x0BF, {.slots = {15, 15}, .min_y = -4}},      //
-    {0x0C0, {.slots = {15, 15}, .min_y = -4}},      //
-    {0x0C1, {.slots = {15, 15}, .min_y = -4}},      //
-    {0x0C2, {.slots = {15, 15}, .min_y = -4}},      //
-    {0x0F8, {.slots = {31, 31, 63, 63}}},           // scene pieces with packed palettes
-    {0x115, {.slots = {31, 31, 95, 95}}},           //
-    {0x12F, {}},                                    // small item
-    {0x154, {.slots = {63, 63}}},                   // scene piece with packed palettes
-    {0x159, {.slots = {95, 95}}},                   // dinner scene
-    {0x15E, {}},                                    // beetle
-    {0x163, {.slots = {95, 95}}},                   // dinner scene
-    {0x185, {}},                                    // horned sea boss
-    {0x189, {}},                                    // feast boss
-    {0x18B, {.slots = {95, 95}}},                   // dinner scene
-    {0x1AA, {}},                                    // teal dragon
-    {0x231, {}},                                    // orbs
-    {0x232, {}},                                    //
-    {0x2C0, {}},                                    // pale disc
-    {0x2CE, {}},                                    // orb
-    {0x2D6, {.slots = {37, 39}}},                   // Ryu, with a soft edge
-    {0x2DB, {}},                                    // sword
-    {0x309, {.slots = {33, 35, 37, 39}}},           // Nina, with a soft edge
-    {0x30C, {}},                                    // Myria, body and wings
-    {0x30D, {}},                                    // Myria, coils
-    {0x30F, {.slots = {29, 31}}},                   // Rei, with a soft edge
-    {0x311, {.slots = {44, 46}, .min_y = -26}},     // Momo, with a soft edge
+    {0x003, {}}, // pot
+    {0x01F, {.slots = {17, 17}, .min_y = -11}}, // scarecrow
+    {0x04B, {}}, // treasure chest
+    {0x088, {.slots = {15, 15}, .min_y = -4}}, // ghosts
+    {0x0BF, {.slots = {15, 15}, .min_y = -4}}, //
+    {0x0C0, {.slots = {15, 15}, .min_y = -4}}, //
+    {0x0C1, {.slots = {15, 15}, .min_y = -4}}, //
+    {0x0C2, {.slots = {15, 15}, .min_y = -4}}, //
+    {0x0F8, {.slots = {31, 31, 63, 63}}}, // scene pieces with packed palettes
+    {0x115, {.slots = {31, 31, 95, 95}}}, //
+    {0x12F, {}}, // small item
+    {0x154, {.slots = {63, 63}}}, // scene piece with packed palettes
+    {0x159, {.slots = {95, 95}}}, // dinner scene
+    {0x15E, {}}, // beetle
+    {0x163, {.slots = {95, 95}}}, // dinner scene
+    {0x185, {}}, // horned sea boss
+    {0x189, {}}, // feast boss
+    {0x18B, {.slots = {95, 95}}}, // dinner scene
+    {0x1AA, {}}, // teal dragon
+    {0x231, {}}, // orbs
+    {0x232, {}}, //
+    {0x2C0, {}}, // pale disc
+    {0x2CE, {}}, // orb
+    {0x2D6, {.slots = {37, 39}}}, // Ryu, with a soft edge
+    {0x2DB, {}}, // sword
+    {0x309, {.slots = {33, 35, 37, 39}}}, // Nina, with a soft edge
+    {0x30C, {}}, // Myria, body and wings
+    {0x30D, {}}, // Myria, coils
+    {0x30F, {.slots = {29, 31}}}, // Rei, with a soft edge
+    {0x311, {.slots = {44, 46}, .min_y = -26}}, // Momo, with a soft edge
 });
 static_assert(std::ranges::is_sorted(kPaintedShadowRules, {}, &PaintedShadowRule::sprite));
 
@@ -74,7 +74,7 @@ static_assert(std::ranges::is_sorted(kPaintedShadowRules, {}, &PaintedShadowRule
     const auto it =
         std::ranges::lower_bound(kPaintedShadowRules, sprite, {}, &PaintedShadowRule::sprite);
     return it != kPaintedShadowRules.end() && it->sprite == sprite ? it->shadow
-                                                                  : kDefaultPaintedShadow;
+                                                                   : kDefaultPaintedShadow;
 }
 
 } // namespace bof3

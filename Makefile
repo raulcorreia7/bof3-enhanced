@@ -105,6 +105,12 @@ release-notes: ## Print release notes for VERSION (default unreleased).
 release-prepare: ## Cut [Unreleased] into VERSION=X.Y.Z and update CMakeLists.txt.
 	$(DEV_TASKS) release-prepare --version "$(VERSION)"
 
+##@ Build
+.PHONY: docker-build
+DOCKER_TARGET ?= linux-gcc
+docker-build: ## Cross-platform Docker build (DOCKER_TARGET=linux-gcc|linux-clang|windows-mingw|android|wasm).
+	docker buildx build --target $(DOCKER_TARGET) --output type=local,dest=dist/$(DOCKER_TARGET) .
+
 ##@ Run and test
 .PHONY: run run-dev preview review test test-dev test-ftlc test-asan test-rpi3 test-steamdeck slice sim balance-sim balance-sim-report soak bench
 run: build ## Run the game for PRESET (DISC=<.cue or folder>).

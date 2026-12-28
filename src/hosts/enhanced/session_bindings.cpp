@@ -771,6 +771,8 @@ void ConnectUpdaterOverlay(ui::OverlayConfig& config, Session& app)
     config.updater.verify_files_async = [&app]() { app.updater.VerifyFilesAsync(); };
     config.updater.apply_now_async = [&app]() { app.updater.ApplyNowAsync(false); };
     config.updater.skip_version = [&app](std::string_view v) { app.updater.SkipVersion(v); };
+    config.updater.clear_skip_version = [&app]() { app.updater.ClearSkippedVersion(); };
+    config.updater.on_channel_change = [&app](std::string_view ch) { app.updater.SetChannel(ch); };
     config.updater.poll = [&app]() { return app.updater.PollPrompt(); };
 }
 
