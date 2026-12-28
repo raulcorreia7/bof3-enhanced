@@ -1,5 +1,6 @@
 #include "../formulas/data_encounter_tiers.h"
 #include "../port.h"
+#include "enemy_action_director.h"
 #include "rewards.h"
 #include "rewards_internal.h"
 #include "scaling/formulas.h"
@@ -106,6 +107,12 @@ void ResetEncounterSpawnRuntime()
     s_battle_turns = 0;
     s_battle_is_boss = false;
     s_battle_is_scripted = false;
+    ResetEnemyActionDirector();
+}
+
+int GetEncounterBattleTurns() noexcept
+{
+    return s_battle_turns;
 }
 
 void NoteEncounterTurnEnd() noexcept
@@ -120,6 +127,7 @@ void ResetEncounterBattleState() noexcept
     s_queued_reinforcements_count = 0;
     s_reinforcements_queued_for_battle = false;
     CaptureBattleDirectorMeta();
+    ResetEnemyActionDirector();
 }
 
 sc::EnemyEncounterTier ClassifyEnemyTierForSlot(int enemy_slot) noexcept
@@ -1435,6 +1443,7 @@ void ResetEncounterBattleEndState() noexcept
     ResetEnemyLevelTracking();
     s_reinforcements_queued_for_battle = false;
     s_queued_reinforcements_count = 0;
+    ResetEnemyActionDirector();
 }
 
 } // namespace bof3

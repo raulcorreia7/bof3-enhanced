@@ -43,7 +43,7 @@ cbuffer LightCompositeModUbo
     float4 depthWetParams;     // x=wetness, y=has_depth, z=focal pixels, w=scene_fade
     float4 eyeCandyParams;     // x=contact_shadows, y=pbr_micro_relief, z=impact_motion, w=spell_impact_fx
     float4 eyeCandyTime;       // x=anim_time, y=is_water, z=is_battle, w=flash_reduction
-    float4 modernParams;       // x=pbr_shading, y=diorama_details, z=battle_modern_fx, w=status_aura_fx
+    float4 modernParams;       // x=pbr_shading, y=flags (1=diorama_details, 2=modern_shadows), z=battle_modern_fx, w=status_aura_fx
     float4 battleFocusPos;     // xy=active_actor(mask), zw=target_actor(mask), <-500 unset
     float4 battleImpactPos;    // xy=pos(mask), z=radius, w=signed_progress (neg=shockwave)
     float4 battleImpactColor;  // rgb=linear color, w=intensity
@@ -58,6 +58,16 @@ cbuffer LightCompositeModUbo
     float4 localPosZR[3];      // mask x/y, positive view Z, projected range
     float4 linearRGBI[3];      // linear RGB and intensity, same order as LightVis.gba
 };
+
+bool hasDioramaDetails()
+{
+    return (int(modernParams.y + 0.5) & 1) != 0;
+}
+
+bool hasModernShadows()
+{
+    return (int(modernParams.y + 0.5) & 3) != 0;
+}
 
 #include "light_surface.slang"
 #include "depth_normals.slang"
@@ -76,7 +86,7 @@ bool2 sampleAuthoredMaterial(float2 p, inout float3 outN, inout float outRough, 
                                     max(maskRect.zw - float2(1.0, 1.0), float2(0.0, 0.0)));
     // The logical pixel centre already includes a half texel. Packed channels
     // must use the exact same coverage sample as the albedo.
-    bool details = modernParams.y > 0.5;
+    bool details = hasDioramaDetails();
     float2 pos = details ? mp : mp + 0.5;
     float4 matTex = texMaterial.Load(int3(clamp(int2(pos), 0, int2(matSz) - 1), 0));
     if (matTex.a <= 0.0)
@@ -93,7 +103,7 @@ bool2 sampleAuthoredMaterial(float2 p, inout float3 outN, inout float outRough, 
     {
         uint2 bytes = uint2(round(matTex.ba * 255.0));
         uint orm = bytes.x | (bytes.y << 8u);
-        ambient = modernParams.y > 0.5 ? saturate((float(orm >> 10u) - 1.0) / 30.0) : 1.0;
+        ambient = hasDioramaDetails() ? saturate((float(orm >> 10u) - 1.0) / 30.0) : 1.0;
         outRough = max(float((orm >> 5u) & 31u) / 31.0, 0.05);
         outMetal = float(orm & 31u) / 31.0;
     }
@@ -170,7 +180,7 @@ SharedSurfaceData buildSharedSurfaceData(float2 p, float4 matProfile,
 // still use the authored surface response beneath it.
 bool hasSkyKey()
 {
-    return modernParams.y < 0.5 || any(keyDirRadius.xyz != 0.0);
+    return !hasModernShadows() || any(keyDirRadius.xyz != 0.0);
 }
 
 struct LightReceiver
@@ -256,7 +266,7 @@ float3 evalRadianceGiPass(float2 p, float3 baseLin, float3 litLin, YoshikawaSurf
         exposure *= 1.0 - hiddenLampShare(p, receiver) * projected;
     }
     // The local floor return shares the final highlight limit with the direct response.
-    if (modernParams.y > 0.5 && surf.isSprite && surf.spriteHeight < 12.0 && surf.applicable)
+    if (hasDioramaDetails() && surf.isSprite && surf.spriteHeight < 12.0 && surf.applicable)
         exposure += floorBounce(p, surf.spriteHeight, maskToSrc, radMax, invRadSize) *
                     surf.inkGate * sd.ambient * saturate(params.z);
     return hdrActive ? min(litLin + exposure * lumaGate, float3(hdrHeadroom, hdrHeadroom, hdrHeadroom))
@@ -313,7 +323,7 @@ float3 evalPbrShadingPass(float2 p, float3 baseSrgb, float3 baseLin, float3 litL
     float pbrNormStr = max(pbrProfile.z, 0.72);
     if (!sd.authoredOrm && gainRimAo.w < 0.5)
     {
-        bool details = modernParams.y > 0.5;
+        bool details = hasDioramaDetails();
         bool wet = isWater && (!details || (surf.isGround && !surf.isLuminousSpell &&
                                             evalWaterMask(baseSrgb) > 0.25));
         autoClassifySurfacePbr(baseSrgb, surf.maxBase, surf.isGround, surf.isSprite, wet, details,
@@ -405,19 +415,22 @@ float4 main(FragmentInput input) : SV_Target0
     int expSpellAura = int(expModeParams.z + 0.5);
     int retailElem = int(expModeParams.w + 0.5);
     int anchorCount = isBattle ? clamp(int(styleControlParams.x + 0.5), 0, 6) : 0;
-    bool details = modernParams.y > 0.5;
+    bool details = hasDioramaDetails();
+    bool modernShadows = hasModernShadows();
     bool hasView = details && viewParams.w > 0.5 && viewParams.z > 0.0 && depthWetParams.y > 0.5;
-    bool useVis = hasView && localCtrl.y > 0.5 && !spell;
+    bool hasShadowView =
+        modernShadows && viewParams.w > 0.5 && viewParams.z > 0.0 && depthWetParams.y > 0.5;
+    bool useVis = hasShadowView && localCtrl.y > 0.5 && !spell;
     bool doGi = params.x > 0.0;
     bool doShafts = (expShadow == 2 || expShadow == 3) && !muted &&
-                    (modernParams.y < 0.5 || (doGi && ground && !surf.isLuminousSpell));
+                    (!details || (doGi && ground && !surf.isLuminousSpell));
     bool doPbr = modernParams.x > 0.001 || expPbr > 0;
     bool doBattleModern = modernParams.z > 0.001 && isBattle;
     bool doStatusAura = (modernParams.w > 0.001 || expSpellAura >= 2) && anchorCount > 0 && !spell;
     bool doPresence = details && anchorCount > 0 && (doBattleModern || (flags & 4) != 0);
     bool doContact = eyeCandyParams.x > 0.001 && ground;
-    int localCount = hasView && !spell && (doPbr || (doGi && useVis))
-                         ? clamp(int(localCtrl.x + 0.5), 0, 3) : 0;
+    bool localActive = (hasView && doPbr) || (hasShadowView && doGi && useVis);
+    int localCount = localActive && !spell ? clamp(int(localCtrl.x + 0.5), 0, 3) : 0;
     bool shadePbr = doPbr && (hasSkyKey() || localCtrl.x > 0.0 || hasDirectImpulse());
     float2 radMax = doGi ? (ceil(maskRect.zw / params.x) - 0.5) : float2(0.5, 0.5);
     float2 invRadSize = doGi ? (1.0 / float2(texSize2D(radiance))) : float2(0.0, 0.0);
@@ -577,7 +590,7 @@ float4 main(FragmentInput input) : SV_Target0
                           float3(0.0, 0.0, 0.0), float3(maxOut, maxOut, maxOut));
     // Authored panes are light sources, independent of the pigment's diffuse response.
     // Height-tagged actors and translucent spell ribbons retain their painted values.
-    if (modernParams.y > 0.5 && doGi && (coverage == 254 || coverage == 241) &&
+    if (hasDioramaDetails() && doGi && (coverage == 254 || coverage == 241) &&
         max3(material.rgb) > 0.0)
     {
         float strength = saturate(params.z * hdrShadowParams.w) * (muted ? 0.40 : 1.0);

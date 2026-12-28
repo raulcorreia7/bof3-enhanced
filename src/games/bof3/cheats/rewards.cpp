@@ -3,6 +3,7 @@
 #include "../extended_state.h"
 #include "../qol/party_swap.h"
 #include "../runtime_lifecycle.h"
+#include "enemy_action_director.h"
 #include "rewards_internal.h"
 #include "scaling/director.h"
 #include "scaling/formulas.h"
@@ -143,6 +144,27 @@ static void NormalizeScalingOptions(RewardOptions& out)
     out.monster_level_scaling = diff.monster_level_scaling;
     out.monster_level_offset = diff.monster_level_offset;
     out.monster_level_target = diff.monster_level_target;
+    if (out.explicit_zeros != 0U)
+    {
+        out.enemy_action_tickets = std::clamp<int32_t>(
+            out.enemy_action_tickets, static_cast<int32_t>(EnemyTicketMode::Off),
+            static_cast<int32_t>(EnemyTicketMode::Custom));
+        out.enemy_ticket_attackers = std::clamp<int32_t>(
+            out.enemy_ticket_attackers, kEnemyTicketAttackersMin, kEnemyTicketAttackersMax);
+        out.enemy_ticket_aoe =
+            std::clamp<int32_t>(out.enemy_ticket_aoe, kEnemyTicketAoeMin, kEnemyTicketAoeMax);
+        out.enemy_ticket_support = std::clamp<int32_t>(
+            out.enemy_ticket_support, kEnemyTicketSupportMin, kEnemyTicketSupportMax);
+        out.enemy_ticket_defend = std::clamp<int32_t>(out.enemy_ticket_defend,
+                                                      kEnemyTicketDefendMin, kEnemyTicketDefendMax);
+    }
+    else if (out.enemy_ticket_attackers == 0)
+    {
+        out.enemy_ticket_attackers = kEnemyTicketAttackersDefault;
+        out.enemy_ticket_aoe = kEnemyTicketAoeDefault;
+        out.enemy_ticket_support = kEnemyTicketSupportDefault;
+        out.enemy_ticket_defend = kEnemyTicketDefendDefault;
+    }
     out.field_step_regen =
         std::clamp(out.field_step_regen, static_cast<int32_t>(sc::kFieldStepRegenOff),
                    static_cast<int32_t>(sc::kFieldStepRegenCustom));
@@ -303,6 +325,15 @@ extern "C" void Rewards_Configure(const RewardOptions* options)
         ResetDragonApTurnCache();
     }
     SyncDirectorOptions();
+    ConfigureEnemyActionDirector({
+        .mode = static_cast<EnemyTicketMode>(s_options.enemy_action_tickets),
+        .max_attackers = s_options.enemy_ticket_attackers,
+        .max_aoe = s_options.enemy_ticket_aoe,
+        .max_support = s_options.enemy_ticket_support,
+        .max_defend = s_options.enemy_ticket_defend,
+        .anti_dogpile = s_options.enemy_ticket_anti_dogpile != 0U,
+        .allow_examine = s_options.enemy_ticket_allow_examine != 0U,
+    });
     if (s_options.monster_level_scaling <= sc::kAreaScalingOff &&
         EffectiveWorldTier() == sc::kWorldTierNeutral)
     {

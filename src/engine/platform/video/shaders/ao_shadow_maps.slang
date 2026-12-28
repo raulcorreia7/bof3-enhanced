@@ -65,7 +65,7 @@ float energy(float2 p, float2 radMax, float2 invRadSize)
 bool hasKey()
 {
     // An enclosed set can have a local light without an outdoor sun.
-    return shadowParams.w <= 0.5 || any(keyDirRadius.xyz != 0.0);
+    return !hasModernShadows() || any(keyDirRadius.xyz != 0.0);
 }
 
 static const float kSpellShadowWeight = 0.28;
@@ -129,7 +129,7 @@ float2 shadowDirection(float2 p, float z, int flags, bool projectedActors, out f
     float2 dir = sun ? float2(worldDir.x * cy - worldDir.y * sy,
                              (worldDir.x * sy + worldDir.y * cy) * 0.64) : 0.0;
     spriteCast = float2(dir.x * 0.60, 0.54 * abs(dir.x) + dir.y * 0.87);
-    strength = shadowParams.w > 0.5 ? localShadowDirection(p, z, dir, spriteCast) : 0.0;
+    strength = hasModernShadows() ? localShadowDirection(p, z, dir, spriteCast) : 0.0;
     if (map)
         shadowLen *= 0.56;
     spriteCast *= shadowLen;
@@ -708,7 +708,7 @@ float beamDust(float2 p)
 float3 traceEmitterVolumetrics(float2 p, float centerDepth)
 {
     bool hasDepth = shadowMapParams.y > 0.5 && centerDepth > 0.0;
-    bool details = shadowParams.w > 0.5;
+    bool details = hasDioramaDetails();
     bool local = domLightParams.y > 0.01 &&
                  (!details || distance(p, shadowMapParams.zw) < domLightParams.x);
     float2 target = local ? shadowMapParams.zw : (p + float2(0.0, -18.0));

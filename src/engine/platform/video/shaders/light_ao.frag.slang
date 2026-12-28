@@ -30,7 +30,7 @@ cbuffer LightAoUbo
 cbuffer LightAoModUbo
 {
     float4 modParams;
-    float4 shadowParams;    // x = shadow_strength, y = shadow_softness, z = ao_radius_scale, w = diorama_details
+    float4 shadowParams;    // x = shadow_strength, y = shadow_softness, z = ao_radius_scale, w = flags (1=diorama_details, 2=modern_shadows)
     float4 shadowMapParams; // x = focal pixels, y = has_depth, z = dom_light_x, w = dom_light_y
     float4 domLightParams;  // x = dom_light_radius, y = dom_light_strength, z = is_battle, w = exp_shadow_mode
     float4 volume;          // camera scroll in logical pixels, dust, terrain (map 1, water -1)
@@ -40,6 +40,16 @@ cbuffer LightAoModUbo
     float4 localPosZR[3];   // mask x/y, positive view Z, projected range
     float4 localParams[3];  // intensity, projected emitter radius, spell, reserved
 };
+
+bool hasDioramaDetails()
+{
+    return (int(shadowParams.w + 0.5) & 1) != 0;
+}
+
+bool hasModernShadows()
+{
+    return (int(shadowParams.w + 0.5) & 3) != 0;
+}
 
 #include "light_surface.slang"
 #include "depth_normals.slang"
@@ -86,13 +96,15 @@ LightAoOut main(FragmentInput input)
     float level = params.y > 0.0 ? params.y : (umbra ? 1.0 : 0.0);
     float cast = max(shadowParams.x, 0.0) * level;
     bool wantGroundShadow = ground && fade > 0.0 && (cast > 0.0 || wantAo);
+    bool details = hasDioramaDetails();
+    bool modernShadows = hasModernShadows();
     bool wantVolumetrics = (expShadow == 2 || expShadow == 3) && fade * modParams.y > 0.001;
-    if (shadowParams.w > 0.5)
+    if (details)
         wantVolumetrics = wantVolumetrics && params.x > 0.0 && ground;
     result.gather = 0.0;
     bool wantVisibility = false;
 #if LIGHT_AO_VIS_MRT
-    wantVisibility = shadowParams.w > 0.5 && viewParams.w > 0.5 && viewParams.z > 0.0 &&
+    wantVisibility = modernShadows && viewParams.w > 0.5 && viewParams.z > 0.0 &&
                      budget > 0 && traceParams.w > 0.0 && cast * fade > 0.0 &&
                      (hasKey() || traceParams.x > 0.5) &&
                      !spell && (!isLuminousEmitter || material.a < 0.9);
@@ -116,7 +128,7 @@ LightAoOut main(FragmentInput input)
         bool receiver = viewParams.w <= 0.5 || centerDepth > 0.0;
         if (cast > 0.0 && darkGate > 0.0 && receiver)
         {
-            bool projectedActors = shadowParams.w > 0.5 && all(maskRect.zw >= 2.0) &&
+            bool projectedActors = modernShadows && all(maskRect.zw >= 2.0) &&
                                    (!hasKey() || viewParams.w <= 0.5 || keyDirRadius.y < -0.10);
             float strength, shadowLen;
             float2 spriteCast;
