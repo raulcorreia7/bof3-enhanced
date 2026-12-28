@@ -19,6 +19,7 @@ struct VertexUboData
     float2 polyShift;
     uint canonical;
     uint spriteCells;
+    float motionLag;
 };
 
 [[vk::binding(0, 1)]] ConstantBuffer<VertexUboData> vertexUbo;
@@ -73,12 +74,29 @@ PsxVertStageOut main(PsxVertIn input)
 
     o.v.vertexColor = input.color;
     int2 sampledUV = input.uv;
+    float vShift = 0.0;
+    o.v.uvBounds = input.bounds;
     if ((texWord & kFlagWallSeam) != 0u && !isSpriteQuad)
     {
-        // The high byte holds the wall seam UV for scaled targets.
-        sampledUV = (isScaledTarget ? (input.uv >> 8) : input.uv) & 255;
+        int2 extra = (input.uv >> 8) & 255;
+        sampledUV = input.uv & 255;
+        if ((texWord & kFlagFlipU) != 0u)
+        {
+            // The copied terrain face shares the camera's interpolation time.
+            // Adding back the unelapsed drift also covers a whole-cell wrap.
+            texWord &= ~kFlagFlipU;
+            if (vertexUbo.canonical == 0u)
+            {
+                vShift = (vertexUbo.motionLag * float(extra.y) - float(extra.x)) / 256.0;
+                o.v.uvBounds.y = max(0, input.bounds.y + int(floor(vShift)));
+                o.v.uvBounds.w = min(255, input.bounds.w + int(ceil(vShift)));
+            }
+        }
+        else if (isScaledTarget)
+            sampledUV = extra;
     }
     o.v.rawUV = (isPoly || isScaledTarget) ? float2(sampledUV) : (float2(sampledUV) - vertexUbo.halfPixel);
+    o.v.rawUV.y += vShift;
     o.v.clut = input.tc.x;
     uint spriteFlags = isScaledSpriteQuad
         ? (isClippedSprite ? kTpageClippedSpriteQuad : kTpageScaledSpriteQuad)
@@ -119,7 +137,6 @@ PsxVertStageOut main(PsxVertIn input)
 
     o.v.pageBase = int2(int(o.v.tpage & 0xFu) * 64, int((o.v.tpage >> 4u) & 1u) * 256);
     o.v.texWindow = input.twin;
-    o.v.uvBounds = input.bounds;
     if (isScaledSpriteQuad && !isClippedSprite)
     {
         bool flippedU = (texWord & kFlagFlipU) != 0u;

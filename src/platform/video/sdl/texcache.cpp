@@ -51,9 +51,9 @@ std::uint64_t HashTextureUpload(std::span<const std::uint16_t> words) noexcept
 {
     if constexpr (std::endian::native == std::endian::little)
     {
-        return core::FastHash64(core::AsBytes(words));
+        return core::hash::FastHash64(core::AsBytes(words));
     }
-    return core::Fnv1a64Le16(words);
+    return core::hash::Fnv1a64Le16(words);
 }
 
 namespace

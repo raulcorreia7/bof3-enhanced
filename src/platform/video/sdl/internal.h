@@ -615,6 +615,7 @@ struct BatchTargetSpec
     SDL_GPUGraphicsPipeline* material_normal = nullptr;
     SDL_GPUGraphicsPipeline* battle_actor = nullptr;
     float units_per_pixel = 1.0F;
+    float motion_alpha = 1.0F;
 };
 
 void DispatchBattleActor(SDL_GPUCommandBuffer* cmd, PostSlot slot, Uint32 offset, float units);

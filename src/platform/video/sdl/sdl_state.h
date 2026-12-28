@@ -229,7 +229,8 @@ struct VertexUbo
     float poly_shift_y = 0.0F;
     std::uint32_t canonical = 0U;
     std::uint32_t sprite_cells = 0U;
-    std::array<std::uint32_t, 2> padding{};
+    float motion_lag = 0.0F;
+    std::uint32_t padding = 0U;
 };
 
 struct FragUbo

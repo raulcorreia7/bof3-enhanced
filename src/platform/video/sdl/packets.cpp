@@ -879,7 +879,11 @@ void ApplyProjection(const GPUPacketWord* packets,
         return;
     }
     std::array<PreciseVertex, kQuadVertices> fallback_points{};
-    const PreciseVertex* points = psx::FindProjection(packets);
+    const bool layer = vertices.size() == kQuadVertices && vertices.front().a != kOpaqueAlpha &&
+                       !gpu.motion_state.motion.in_overlay_layer &&
+                       gpu.present.light_controls.diorama_details;
+    psx::DecalScroll scroll{};
+    const PreciseVertex* points = psx::FindProjection(packets, layer ? &scroll : nullptr);
     if (!points &&
         psx::FindProjectedVertices(xy_addrs.data(), vertices.size(), fallback_points.data()))
     {
@@ -925,8 +929,22 @@ void ApplyProjection(const GPUPacketWord* packets,
         }
     }
     auto& motion = gpu.motion_state.motion;
+    // The guest draws integer UVs. The upper bytes carry the missing portion
+    // of the current texel and its advance since the previous field update.
+    const bool scrolling =
+        scroll.step != 0U &&
+        (vertices.front().tpage & (kTpageNoTextureBit | kTpageSpriteQuadBit)) == 0U &&
+        vertices.front().u_max <= static_cast<int>(kByteMask) &&
+        vertices.front().v_max <= static_cast<int>(kByteMask);
     for (std::size_t i = 0; i < vertices.size(); ++i)
     {
+        if (scrolling)
+        {
+            auto& v = vertices[i];
+            v.tpage |= kTpageDecalMask;
+            v.u = static_cast<std::int16_t>(v.u | (scroll.phase << kByteShift));
+            v.v = static_cast<std::int16_t>(v.v | (scroll.step << kByteShift));
+        }
         if (precise)
         {
             vertices[i].projected = {points[i].x, points[i].y, points[i].depth};
@@ -1483,6 +1501,7 @@ int PushPolygon(const GPUPacketWord* packets, int max_len, std::uint8_t code)
     FinalizePolygonAttributes(verts, n_verts, flags, clut, tpage);
     ApplyProjection(packets, xy_addrs, std::span{verts}.first(n_verts));
     if (flags.textured && flags.quad && !flags.gouraud &&
+        (verts.front().tpage & kTpageSpriteQuadFlipUBit) == 0U &&
         (!flags.semi || ActiveGPU().motion_state.motion.sources.front() != 0))
     {
         PackTileSeamUv(verts);

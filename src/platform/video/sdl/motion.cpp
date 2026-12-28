@@ -1809,7 +1809,7 @@ void DispatchFractionalBatchDraw(FrameCommands cmd, GPUContext& gpu, FieldMotion
                             .use_upscaled = batch.use_upscaled,
                             .canonical = !HasDisplayTarget() && !NeedsSceneTarget(frac.extra_cols),
                             .needs_dst = batch.needs_dst,
-                            .units_per_pixel = 1.0F});
+                            .motion_alpha = motion.rendered_alpha});
     DispatchMidpointAuxPasses(cmd, gpu, batch.scene_layer, vbuf_off, 1.0F);
 }
 
@@ -1833,19 +1833,6 @@ bool ReplayFractionalBatch(FrameCommands cmd, GPUContext& gpu, FieldMotion& moti
     return true;
 }
 
-bool IsOverlayLayer(const GPUContext& gpu, const FieldMotion& motion)
-{
-    return gpu.present.scene_layer == psx::SceneLayer::Overlay || motion.in_overlay_layer;
-}
-
-// Opaque flat polygons can back a textured wall tile. They need the same camera motion
-// so the backing stays covered at the midpoint.
-bool IsOpaqueFlatPolygon(const GPUVertex* verts)
-{
-    constexpr auto kFlatPolygonMask = kTpagePolygonBit | kTpageCanDitherBit;
-    return (verts->tpage & kFlatPolygonMask) == kTpagePolygonBit && verts->a == kOpaqueAlpha;
-}
-
 }
 
 void TrackFieldVertices(const GPUVertex* verts, std::size_t count, bool textured)
@@ -1858,7 +1845,17 @@ void TrackFieldVertices(const GPUVertex* verts, std::size_t count, bool textured
         motion.rendering = false;
         return;
     }
-    const bool is_overlay = IsOverlayLayer(gpu, motion);
+    const bool world_poly_3d =
+        (verts->tpage & kTpagePolygonBit) != 0U && motion.pending_preproj[0].valid;
+    // Map clouds share the overlay with the compass, but have a projected actor of their own.
+    const auto bucket = gpu.present.draw_bucket;
+    const bool projected_layer =
+        world_poly_3d && motion.owner.name != 0U && !motion.owner.anchored &&
+        gpu.present.light_controls.diorama_details &&
+        (bucket == psx::DrawBucket::SceneBack || bucket == psx::DrawBucket::BattleScene);
+    const bool is_overlay =
+        !projected_layer &&
+        (gpu.present.scene_layer == psx::SceneLayer::Overlay || motion.in_overlay_layer);
     const bool main_world_offset =
         !is_overlay && gpu.draw_offset_x == 0 && gpu.draw_offset_y == motion.page;
     // An anchor already includes camera travel. Reprojecting individual cells
@@ -1882,15 +1879,17 @@ void TrackFieldVertices(const GPUVertex* verts, std::size_t count, bool textured
         return;
     }
     const bool has_identity = motion.sources.front() != 0U || motion.owner.name != 0U;
-    const bool world_poly_3d =
-        (verts->tpage & kTpagePolygonBit) != 0U && motion.pending_preproj[0].valid;
     if (verts->a != kOpaqueAlpha && !has_identity && (textured || !world_poly_3d))
     {
         // Projected ribbons also reuse adjacent UVs as a spell scrolls. Camera reprojection
         // preserves shared edges without guessing a previous segment from its texture.
         return;
     }
-    if (textured || IsOpaqueFlatPolygon(verts) || world_poly_3d || motion.sources.front() != 0)
+    // A flat backing must follow the textured wall to keep it covered at the midpoint.
+    constexpr auto kFlatPolygonMask = kTpagePolygonBit | kTpageCanDitherBit;
+    const bool backing =
+        (verts->tpage & kFlatPolygonMask) == kTpagePolygonBit && verts->a == kOpaqueAlpha;
+    if (textured || backing || world_poly_3d || motion.sources.front() != 0U)
     {
         TrackFieldSurface(motion, {verts, count});
     }
@@ -1970,7 +1969,8 @@ void DrawFieldMidpoint(FrameCommands cmd, bool needs_dst, bool draw_upscaled)
                             .use_upscaled = draw_upscaled,
                             .canonical = !HasDisplayTarget() && !NeedsSceneTarget(extra),
                             .needs_dst = needs_dst,
-                            .units_per_pixel = kHalfPixelUnits});
+                            .units_per_pixel = kHalfPixelUnits,
+                            .motion_alpha = kMidpointAlpha});
     DispatchMidpointAuxPasses(cmd, gpu, gpu.present.scene_layer, vbuf_off, kHalfPixelUnits);
     motion.rendered_alpha = kMidpointAlpha;
     motion.target_is_midpoint = true;
@@ -2078,12 +2078,12 @@ void PrepareFractionalMotionForPresent(FrameCommands cmd)
     }
     InterpolateFractionalVertices(frac, alpha, motion.scale == 1U, true);
     ClearFractionalTargets(motion);
+    motion.rendered_alpha = alpha;
     if (!ReplayFractionalBatches(cmd, gpu, motion))
     {
         invalidate();
         return;
     }
-    motion.rendered_alpha = alpha;
     motion.target_is_midpoint = false;
     ++gpu.targets.scene_content_gen;
 }

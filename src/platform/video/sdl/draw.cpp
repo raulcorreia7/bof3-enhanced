@@ -186,6 +186,7 @@ void PushVertexUniforms(SDL_GPUCommandBuffer* cmd, const BatchTargetSpec& spec, 
                                 ActiveGPU().present.scene_layer != psx::SceneLayer::Overlay
                             ? 1U
                             : 0U,
+        .motion_lag = 1.0F - spec.motion_alpha,
     };
     SDL_PushGPUVertexUniformData(cmd, 0, &vubo, sizeof(vubo));
 }

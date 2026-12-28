@@ -3759,6 +3759,162 @@ void TestDiagonalFieldMotion()
     platform::gfx::SetInternalResolution(1U);
 }
 
+PreciseVertex ProjectedPoint(int x, int y)
+{
+    const auto packed = static_cast<std::uint32_t>(x) | (static_cast<std::uint32_t>(y) << 16U);
+    return PreciseVertex{.x = static_cast<float>(x),
+                         .y = static_cast<float>(y),
+                         .depth = 1000.0F,
+                         .packed = packed,
+                         .source = 0U,
+                         .view_x = static_cast<float>(x),
+                         .view_y = static_cast<float>(y),
+                         .focal = 1000.0F,
+                         .cx = 0.0F,
+                         .cy = 0.0F};
+}
+
+void CheckDecalScroll()
+{
+    using namespace platform::gfx;
+    const auto sample = [](std::uint8_t fraction, bool details)
+    {
+        BeginCanvas(2U);
+        SetSceneLighting(0, 0, {.diorama_details = details});
+        SetMotionInterpolation(true);
+        psx::SetPrecision(true);
+        std::vector<std::uint16_t> texture(static_cast<std::size_t>(kTexPageSize) * kTexPageSize,
+                                           Rgb5551(0, 0, 31, true));
+        std::fill_n(texture.begin() + 18 * kTexPageSize, kTexPageSize, Rgb5551(31, 0, 0, true));
+        UploadTexPage16(texture);
+        const auto draw = [](int page, std::uint8_t amount)
+        {
+            DrawScrollingPage(page, page == 0 ? 10 : 14, page != 0, 24, 0, false);
+            static const std::array corners{ProjectedPoint(20, 50), ProjectedPoint(68, 52),
+                                            ProjectedPoint(20, 98), ProjectedPoint(68, 100)};
+            static std::uint8_t phase;
+            phase = amount;
+            psx::SetProjectionHooks(
+                {.decal = [](const void*, psx::DecalScroll& scroll) -> const PreciseVertex*
+                 {
+                     scroll = {phase, 80};
+                     return corners.data();
+                 }});
+            EmitFt4(20, 50, 68, 52, 20, 98, 68, 100, 0, 16, 8, 24,
+                    GetTPage(2, 1, kTexPageX, kTexPageY), 0, true);
+            psx::SetProjectionHooks({});
+        };
+        draw(0, static_cast<std::uint8_t>(fraction - 80));
+        draw(240, fraction);
+        const auto centroid = []
+        {
+            ConsumeOneVBlank();
+            int w = 0;
+            int h = 0;
+            const auto image = CaptureFrameVec(w, h);
+            CHECK((w == 640 && h == 480));
+            int sum = 0;
+            int mass = 0;
+            if (!image.empty() && w == 640 && h == 480)
+            {
+                for (int y = 100; y < 200; ++y)
+                {
+                    const int red = image[GridIdx(80, y, w) * 3U];
+                    sum += red * y;
+                    mass += red;
+                }
+            }
+            CHECK(mass > 1000);
+            return static_cast<float>(sum) / static_cast<float>(std::max(mass, 1));
+        };
+        const float previous = centroid();
+        const float midpoint = centroid();
+        SetMotionInterpolation(false);
+        if (details)
+        {
+            // At twelve samples per texel, 5/32 of a texel spans 1.875 samples.
+            CHECK(std::abs(midpoint - previous - 1.875F) < 0.6F);
+        }
+        else
+        {
+            CHECK(std::abs(midpoint - previous) < 0.6F);
+        }
+        return std::pair{previous, ReadVRAM(20, 290, 48, 50)};
+    };
+    const auto a = sample(80, true);
+    const auto b = sample(208, true);
+    const auto off = sample(208, false);
+    const auto still = sample(80, false);
+    // Each texel spans twelve output samples. The half-row drift belongs only to presentation.
+    CHECK(std::abs(b.first - a.first - 6.0F) < 0.6F);
+    CHECK(still.first == off.first);
+    CHECK((b.second == a.second));
+    CHECK((off.second == a.second));
+    psx::SetPrecision(false);
+    SetSceneLighting(0, 0);
+}
+
+void CheckProjectedOverlay(psx::DrawBucket layer)
+{
+    using namespace platform::gfx;
+    BeginCanvas(2U);
+    SetSceneLighting(0, 0, {.diorama_details = true});
+    UploadTexPage16(std::vector<std::uint16_t>(
+        static_cast<std::size_t>(kTexPageSize) * kTexPageSize, Rgb5551(31, 0, 0, true)));
+    SetMotionInterpolation(true);
+    psx::SetPrecision(true);
+    static std::array<PreciseVertex, 4> corners{};
+    const auto draw = [&](int page, int x)
+    {
+        DrawScrollingPage(page, page == 0 ? 10 : 14, page != 0, 24, 0, false);
+        corners = {ProjectedPoint(x, 100), ProjectedPoint(x + 40, 102), ProjectedPoint(x, 140),
+                   ProjectedPoint(x + 40, 142)};
+        psx::SetProjectionHooks(
+            {nullptr, [](const void*) -> const PreciseVertex* { return corners.data(); }});
+        psx::SetPrimitiveOwner([](const void*, const std::int16_t**) -> std::uint64_t
+                               { return 1U; });
+        psx::SetOrderingTableWorldEnd([](const void* root, FieldEnvironment*) { return root; });
+        DefaultVideo().SetDrawBucket(layer);
+        const auto left = static_cast<std::int16_t>(x);
+        const auto right = static_cast<std::int16_t>(x + 40);
+        EmitFt4(left, 100, right, 102, left, 140, right, 142, 0, 0, 40, 40,
+                GetTPage(2, 1, kTexPageX, kTexPageY), 0, true);
+        DefaultVideo().SetDrawBucket(psx::DrawBucket::Unknown);
+        psx::SetOrderingTableWorldEnd(nullptr);
+        psx::SetPrimitiveOwner(nullptr);
+        psx::SetProjectionHooks({});
+    };
+    draw(0, 40);
+    draw(240, 48);
+    int w = 0;
+    int h = 0;
+    const auto edge = [&]
+    {
+        ConsumeOneVBlank();
+        const auto image = CaptureFrameVec(w, h);
+        CHECK((w == 640 && h == 480));
+        if (!image.empty() && w == 640 && h == 480)
+        {
+            for (int x = 64; x < 112; ++x)
+            {
+                if (image[GridIdx(x, 240, w) * 3U] > 100U)
+                {
+                    return x;
+                }
+            }
+        }
+        return -1;
+    };
+    const int first = edge();
+    const int second = edge();
+    CHECK(std::abs(first - 80) <= 1);
+    // Map atmosphere follows its actor above the world mask. UI retains integer guest poses.
+    CHECK(std::abs(second - (layer == psx::DrawBucket::GameUI ? 96 : 88)) <= 1);
+    SetMotionInterpolation(false);
+    SetSceneLighting(0, 0);
+    psx::SetPrecision(false);
+}
+
 void CheckScrollingSemiTransRibbonNoTear()
 {
     BeginCanvas(1U);
@@ -3767,20 +3923,6 @@ void CheckScrollingSemiTransRibbonNoTear()
     platform::gfx::SetMotionInterpolation(true);
     psx::SetPrecision(true);
     static std::array<PreciseVertex, 4> corners{};
-    const auto point = [](int x, int y)
-    {
-        const auto packed = static_cast<std::uint32_t>(x) | (static_cast<std::uint32_t>(y) << 16U);
-        return PreciseVertex{.x = static_cast<float>(x),
-                             .y = static_cast<float>(y),
-                             .depth = 1000.0F,
-                             .packed = packed,
-                             .source = 0U,
-                             .view_x = static_cast<float>(x),
-                             .view_y = static_cast<float>(y),
-                             .focal = 1000.0F,
-                             .cx = 0.0F,
-                             .cy = 0.0F};
-    };
     const auto add_tpage = GetTPage(2, 1, kTexPageX, kTexPageY);
     auto draw_frame = [&](int page, int bg_start, bool scrolling, int scroll_step)
     {
@@ -3814,7 +3956,8 @@ void CheckScrollingSemiTransRibbonNoTear()
             *wave = *p;
             wave->y0 = wave->y1 = 120;
             wave->y2 = wave->y3 = 136;
-            corners = {point(x0, 120), point(x1, 120), point(x0, 136), point(x1, 136)};
+            corners = {ProjectedPoint(x0, 120), ProjectedPoint(x1, 120), ProjectedPoint(x0, 136),
+                       ProjectedPoint(x1, 136)};
             psx::SetProjectionHooks(
                 {nullptr, [](const void*) -> const PreciseVertex* { return corners.data(); }});
             SubmitPrim(wave);
@@ -3874,6 +4017,10 @@ void TestRepeatedTerrainMotion()
     }
     platform::gfx::SetMotionInterpolation(false);
     CheckScrollingSemiTransRibbonNoTear();
+    CheckDecalScroll();
+    CheckProjectedOverlay(psx::DrawBucket::SceneBack);
+    CheckProjectedOverlay(psx::DrawBucket::BattleScene);
+    CheckProjectedOverlay(psx::DrawBucket::GameUI);
 }
 
 std::uint64_t s_first_surface_name = 0;

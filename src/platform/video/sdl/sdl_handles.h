@@ -303,6 +303,9 @@ inline constexpr std::uint16_t kTpageCanDitherBit = 0x1000U;
 inline constexpr std::uint16_t kTpagePolygonBit = 0x2000U;
 // Battle washes and rays share the flip lane only with sprites and extra map cells.
 inline constexpr std::uint16_t kTpageSpellWashMask = kTpagePolygonBit | kTpageSpriteQuadFlipUBit;
+// Texture motion and wall wedges are exclusive. A decal is a regular polygon,
+// never a sprite or an untextured spell wash.
+inline constexpr std::uint16_t kTpageDecalMask = kTpageTileSeamBit | kTpageSpriteQuadFlipUBit;
 inline constexpr std::uint16_t kTpageDitherBit = 0x4000U;
 inline constexpr std::uint16_t kTpageNoTextureBit = 0x8000U;
 inline constexpr std::uint8_t kPrimSemiTrans = 0x02U;

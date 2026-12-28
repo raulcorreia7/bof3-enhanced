@@ -231,6 +231,29 @@ TEST_CASE("A stationary field retains the camera and signed corners of each draw
         gte_stsxy3(&packet.x1, &packet.x2, &packet.x3);
     }
 
+    // A cloud shadow belongs to its source cell even at half-texel drift.
+    const auto* tile = &g_AreaCellPrims[1][g_GfxBufferIndex];
+    const auto cursor = g_GfxPrimCursor;
+    auto* overlay = GFX_PRIM_BUFFER_START(g_GfxBufferIndex);
+    g_GfxPrimCursor = overlay;
+    Port_BeginFieldDecal(tile, 7U * 65536U + 32768U, 2048U * 10U);
+    g_GfxPrimCursor += sizeof(POLY_FT4);
+    Port_EndFieldDraw();
+    g_GfxPrimCursor = cursor;
+    const auto* draw = overlay + offsetof(POLY_FT4, r0);
+    const auto check_decal = [&]()
+    {
+        psx::DecalScroll scroll{};
+        const auto* projection = psx::FindProjection(draw, &scroll);
+        CHECK(projection != nullptr);
+        CHECK(projection == psx::FindProjection(&tile->r0));
+        CHECK(scroll.phase == 128U);
+        CHECK(scroll.step == 80U);
+        CHECK(psx::FindProjection(draw) == nullptr);
+        CHECK(psx::FindProjection(draw + sizeof(POLY_FT4), &scroll) == nullptr);
+        CHECK(scroll.step == 0U);
+    };
+    check_decal();
     SetGeomScreen(256);
     std::vector<std::uint8_t> saved;
     psx::AppendSceneOwners(saved);
@@ -243,6 +266,7 @@ TEST_CASE("A stationary field retains the camera and signed corners of each draw
     psx::RestoreSceneOwners(empty);
     psx::RestoreSceneOwners(saved);
     CHECK(ReadGeomScreen() == 256);
+    check_decal();
     for (unsigned bank = 0; bank < GFX_BUFFER_COUNT; ++bank)
     {
         const auto* points = psx::FindProjection(&g_AreaCellPrims[1][bank].r0);
