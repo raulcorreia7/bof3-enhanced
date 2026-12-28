@@ -150,6 +150,13 @@ void FillCheatFrameScalingAndFlags(runtime::CheatFrame& out, const CheatSettings
     out.monster_level_target = s.monster_level_target;
     out.world_tier = s.world_tier;
     out.dragon_trial_director = s.dragon_trial_director;
+    out.enemy_action_tickets = s.enemy_action_tickets;
+    out.enemy_ticket_attackers = s.enemy_ticket_attackers;
+    out.enemy_ticket_aoe = s.enemy_ticket_aoe;
+    out.enemy_ticket_support = s.enemy_ticket_support;
+    out.enemy_ticket_defend = s.enemy_ticket_defend;
+    out.enemy_ticket_anti_dogpile = s.enemy_ticket_anti_dogpile;
+    out.enemy_ticket_allow_examine = s.enemy_ticket_allow_examine;
     out.field_step_regen = s.field_step_regen;
     out.field_step_regen_percent = s.field_step_regen_percent;
     out.ap_cost_percent = s.ap_cost_percent;
@@ -194,6 +201,9 @@ CheatSettings NeutralCheatSettings() noexcept
     neutral.monster_level_target = 0;
     neutral.world_tier = scaling::kWorldTierNeutral;
     neutral.dragon_trial_director = runtime::kDirectorOff;
+    neutral.enemy_action_tickets = runtime::kEnemyTicketModeOff;
+    neutral.enemy_ticket_anti_dogpile = false;
+    neutral.enemy_ticket_allow_examine = false;
     return neutral;
 }
 

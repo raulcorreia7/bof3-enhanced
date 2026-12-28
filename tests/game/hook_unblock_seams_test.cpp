@@ -1,5 +1,6 @@
 #include "engine/modding/script/runtime.h"
 #include "engine/modding/script/vm.h"
+#include "games/bof3/cheats/enemy_action_director.h"
 #include "games/bof3/extended_state.h"
 #include "games/bof3/hooks.h"
 #include "games/bof3/mods/mod_host_adapter.h"
@@ -803,4 +804,149 @@ TEST_CASE("hook_unblock_seams_test")
     bof3::HookSystem::TableCounts::Clear("items");
     CHECK(!bof3::HookSystem::TableCounts::HasAny());
     bof3::HookSystem::ResetAll();
+}
+
+namespace
+{
+bof3::RoundPlanContext MakeTicketPack(int enemy_count, int round) noexcept
+{
+    bof3::RoundPlanContext ctx{};
+    ctx.round_number = round;
+    for (int p = 0; p < bof3::kMaxPartySlots; ++p)
+    {
+        ctx.party[static_cast<std::size_t>(p)] = {
+            .active = true,
+            .alive = true,
+            .hp = 100,
+            .max_hp = 100,
+        };
+    }
+    for (int i = 0; i < enemy_count; ++i)
+    {
+        ctx.enemies[static_cast<std::size_t>(i)] = {
+            .active = true,
+            .alive = true,
+            .hp = 100,
+            .max_hp = 100,
+            .ap = 50,
+        };
+    }
+    return ctx;
+}
+} // namespace
+
+TEST_CASE("enemy_action_director")
+{
+    // Skill classification + AP gating are handled by ClassifyEnemySkill + usable flags.
+    CHECK(bof3::ClassifyEnemySkill(0x42, 0, 20, 0) == bof3::EnemySkillCategory::Heal);
+    CHECK(bof3::ClassifyEnemySkill(0x32, 2, 30, 0) == bof3::EnemySkillCategory::OffensiveAoE);
+    CHECK(bof3::ClassifyEnemySkill(0x42, 1, 0, 0) == bof3::EnemySkillCategory::Buff);
+    CHECK(bof3::ClassifyEnemySkill(0x62, 1, 0, 0) == bof3::EnemySkillCategory::Debuff);
+
+    bof3::EnemyActionDirector dir;
+
+    // 6-enemy pack in Auto mode: max 3 attackers, 1 AoE, 2 support, 2 defend.
+    // Two AoE casters + two identical buff casters + wounded ally with healer.
+    auto ctx = MakeTicketPack(6, 0);
+    ctx.enemies[0].hp = 40; // wounded -> triggers heal priority + defend preference
+    ctx.enemies[0].skills[0] = {70, 5, bof3::EnemySkillCategory::Heal, true};
+    ctx.enemies[1].skills[0] = {82, 4, bof3::EnemySkillCategory::Buff, true};
+    ctx.enemies[2].skills[0] = {82, 4, bof3::EnemySkillCategory::Buff, true}; // duplicate buff
+    ctx.enemies[3].skills[0] = {92, 6, bof3::EnemySkillCategory::OffensiveAoE, true};
+    ctx.enemies[4].skills[0] = {92, 6, bof3::EnemySkillCategory::OffensiveAoE, true};
+    ctx.enemies[4].skills[1] = {4, 3, bof3::EnemySkillCategory::OffensiveSingle, true};
+
+    dir.Configure(
+        {.mode = bof3::EnemyTicketMode::Auto, .anti_dogpile = true, .allow_examine = true});
+    CHECK(dir.PlanRoundIfNeeded(ctx));
+    CHECK(dir.PlannedAttackers() <= 3);
+    CHECK(dir.PlannedAoe() <= 1);
+    CHECK(dir.PlannedSupport() <= 2);
+    CHECK(dir.PlannedDefend() <= 2);
+    CHECK(dir.GetIntent(0).role == bof3::EnemyTicketRole::Support);
+    CHECK(dir.GetIntent(0).skill_id == 70);
+    CHECK(dir.GetIntent(1).skill_id == 82);
+    CHECK(dir.GetIntent(2).skill_id != 82); // duplicate buff suppressed
+
+    // Anti-dogpile spreads 3 single-target hits across party members 0, 1, 2.
+    CHECK(dir.ResolveTarget(3, 0, true, ctx.party) == 0);
+    CHECK(dir.ResolveTarget(4, 0, true, ctx.party) == 1);
+    CHECK(dir.ResolveTarget(5, 0, true, ctx.party) == 2);
+    // AoE target byte preserved untouched.
+    CHECK(dir.ResolveTarget(3, 0x80, false, ctx.party) == 0x80);
+
+    // 8-enemy pack multi-round rotation debt + Tactical/Aggressive/Custom budgets + examine toggle.
+    dir.Reset();
+    dir.Configure(
+        {.mode = bof3::EnemyTicketMode::Auto, .anti_dogpile = false, .allow_examine = true});
+    auto pack8 = MakeTicketPack(8, 0);
+    CHECK(dir.PlanRoundIfNeeded(pack8));
+    CHECK(dir.PlannedAttackers() == 3);
+    CHECK(dir.PlannedDefend() == 2);
+    CHECK(dir.PlannedExamine() == 3);
+    // anti_dogpile = false preserves retail target untouched.
+    CHECK(dir.ResolveTarget(0, 0, true, pack8.party) == 0);
+    CHECK(dir.ResolveTarget(1, 0, true, pack8.party) == 0);
+
+    std::array<bool, bof3::kMaxEnemySlots> attacked_r0{};
+    for (int i = 0; i < 8; ++i)
+    {
+        attacked_r0[static_cast<std::size_t>(i)] =
+            dir.GetIntent(i).role == bof3::EnemyTicketRole::Attack;
+    }
+    pack8.round_number = 1;
+    CHECK(dir.PlanRoundIfNeeded(pack8));
+    int rotated_in = 0;
+    for (int i = 0; i < 8; ++i)
+    {
+        if (!attacked_r0[static_cast<std::size_t>(i)] &&
+            dir.GetIntent(i).role == bof3::EnemyTicketRole::Attack)
+        {
+            ++rotated_in;
+        }
+    }
+    CHECK(rotated_in == 3);
+
+    // allow_examine = false converts reserve slots to Defend.
+    dir.Reset();
+    dir.Configure({.mode = bof3::EnemyTicketMode::Custom,
+                   .max_attackers = 2,
+                   .max_aoe = 0,
+                   .max_support = 0,
+                   .max_defend = 1,
+                   .anti_dogpile = true,
+                   .allow_examine = false});
+    pack8.round_number = 0;
+    CHECK(dir.PlanRoundIfNeeded(pack8));
+    CHECK(dir.PlannedAttackers() == 2);
+    CHECK(dir.PlannedAoe() == 0);
+    CHECK(dir.PlannedExamine() == 0);
+    CHECK(dir.PlannedDefend() == 6);
+
+    // Confused / charging enemies are bypassed individually and don't consume tickets.
+    dir.Reset();
+    dir.Configure({.mode = bof3::EnemyTicketMode::Tactical});
+    auto cc_pack = MakeTicketPack(6, 0);
+    cc_pack.enemies[0].confused = true;
+    cc_pack.enemies[1].charging = true;
+    CHECK(dir.PlanRoundIfNeeded(cc_pack));
+    CHECK(dir.GetIntent(0).role == bof3::EnemyTicketRole::Bypass);
+    CHECK(dir.GetIntent(1).role == bof3::EnemyTicketRole::Bypass);
+    CHECK(dir.PlannedAttackers() <= 2);
+
+    // Bypass guarantees: <= 3 living, boss, scripted, Off, vanilla.
+    dir.Reset();
+    dir.Configure({.mode = bof3::EnemyTicketMode::Aggressive});
+    CHECK(!dir.PlanRoundIfNeeded(MakeTicketPack(3, 0)));
+    auto boss = MakeTicketPack(6, 0);
+    boss.is_boss = true;
+    CHECK(!dir.PlanRoundIfNeeded(boss));
+    auto scripted = MakeTicketPack(6, 0);
+    scripted.is_scripted = true;
+    CHECK(!dir.PlanRoundIfNeeded(scripted));
+    auto vanilla = MakeTicketPack(6, 0);
+    vanilla.is_vanilla = true;
+    CHECK(!dir.PlanRoundIfNeeded(vanilla));
+    dir.Configure({.mode = bof3::EnemyTicketMode::Off});
+    CHECK(!dir.PlanRoundIfNeeded(MakeTicketPack(6, 0)));
 }

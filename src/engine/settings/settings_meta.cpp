@@ -155,6 +155,21 @@ constexpr SettingMetadata kMeta[] = {
      false},
     {"cheats.dragon_trial_director", "gameplay.balance", "Difficulty Setup", 18, "", "",
      "dragon trial director adaptive gentle standard aggressive cooldown", "", false, false, false},
+    {"gameplay.enemy_action_tickets", "gameplay.balance", "Enemy Action Tickets", 20, "", "",
+     "enemy action tickets large pack swarm director tactical aggressive custom", "", false, false,
+     false},
+    {"gameplay.enemy_ticket_anti_dogpile", "gameplay.balance", "Enemy Action Tickets", 21, "", "",
+     "enemy ticket anti dogpile focus fire spread target", "", false, false, false},
+    {"gameplay.enemy_ticket_allow_examine", "gameplay.balance", "Enemy Action Tickets", 22, "", "",
+     "enemy ticket reserve observe examine defend", "", false, false, false},
+    {"gameplay.enemy_ticket_attackers", "gameplay.balance", "Enemy Action Tickets", 23, "", "",
+     "enemy ticket max attackers offense custom", "", false, false, false},
+    {"gameplay.enemy_ticket_aoe", "gameplay.balance", "Enemy Action Tickets", 24, "", "",
+     "enemy ticket max aoe area skill custom", "", false, false, false},
+    {"gameplay.enemy_ticket_support", "gameplay.balance", "Enemy Action Tickets", 25, "", "",
+     "enemy ticket max support heal buff debuff custom", "", false, false, false},
+    {"gameplay.enemy_ticket_defend", "gameplay.balance", "Enemy Action Tickets", 26, "", "",
+     "enemy ticket max defend guard custom", "", false, false, false},
     {"cheats.learn_rate_mode", "gameplay.rewards", "Skills & Masters", 100, "", "",
      "skill learn enemy examine", "", false, false, false},
     {"cheats.learn_rate_percent", "gameplay.rewards", "Skills & Masters", 105, "", "",
@@ -710,6 +725,16 @@ bool FieldStepRegenOn(const Settings& s, const SettingConditionContext&) noexcep
     return s.cheats.field_step_regen != 0;
 }
 
+bool EnemyTicketsOn(const Settings& s, const SettingConditionContext&) noexcept
+{
+    return s.cheats.enemy_action_tickets != runtime::kEnemyTicketModeOff;
+}
+
+bool EnemyTicketsCustom(const Settings& s, const SettingConditionContext&) noexcept
+{
+    return s.cheats.enemy_action_tickets == runtime::kEnemyTicketModeCustom;
+}
+
 bool UpdatesCheckOn(const Settings& s, const SettingConditionContext&) noexcept
 {
     return s.update_check_automatically;
@@ -790,6 +815,36 @@ constexpr SettingDependencyRule kDependencies[] = {
     {"gameplay.rewind_memory_mb", "gameplay.rewind_enabled", &RewindOn, nullptr, {}},
     {"gameplay.async_rewind", "gameplay.rewind_enabled", &RewindOn, nullptr, {}},
     {"cheats.field_step_regen_percent", "cheats.field_step_regen", &FieldStepRegenOn, nullptr, {}},
+    {"gameplay.enemy_ticket_anti_dogpile",
+     "gameplay.enemy_action_tickets",
+     &EnemyTicketsOn,
+     nullptr,
+     {}},
+    {"gameplay.enemy_ticket_allow_examine",
+     "gameplay.enemy_action_tickets",
+     &EnemyTicketsOn,
+     nullptr,
+     {}},
+    {"gameplay.enemy_ticket_attackers",
+     "gameplay.enemy_action_tickets",
+     &EnemyTicketsCustom,
+     nullptr,
+     {}},
+    {"gameplay.enemy_ticket_aoe",
+     "gameplay.enemy_action_tickets",
+     &EnemyTicketsCustom,
+     nullptr,
+     {}},
+    {"gameplay.enemy_ticket_support",
+     "gameplay.enemy_action_tickets",
+     &EnemyTicketsCustom,
+     nullptr,
+     {}},
+    {"gameplay.enemy_ticket_defend",
+     "gameplay.enemy_action_tickets",
+     &EnemyTicketsCustom,
+     nullptr,
+     {}},
     {"updates.check_frequency_hours", "updates.check_automatically", &UpdatesCheckOn, nullptr, {}},
     {"updates.auto_apply", "updates.check_automatically", &UpdatesCheckOn, nullptr, {}},
     {"updates.prompt_enabled", "updates.check_automatically", &UpdatesPromptVisible, nullptr, {}},

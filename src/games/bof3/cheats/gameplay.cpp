@@ -2,12 +2,14 @@
 
 #include "compat/psx/cdrom/disc.h"
 #include "compat/psx/pad_bits.h"
+#include "games/bof3/cheats/enemy_action_director.h"
 #include "games/bof3/cheats/rewards.h"
 #include "games/bof3/descriptor.h"
 #include "games/bof3/emi.h"
 #include "games/bof3/extended_state.h"
 #include "games/bof3/feedback/feedback_observer.h"
 #include "games/bof3/formulas/calc_abilities.h"
+#include "games/bof3/formulas/game_canonical.h"
 #include "games/bof3/hooks.h"
 #include "games/bof3/party/auto_sort.h"
 #include "games/bof3/party/party_editor.h"
@@ -132,6 +134,13 @@ void FillRewardScalingAndFlags(RewardOptions& out, const runtime::CheatFrame& fr
     out.monster_level_target = frame.monster_level_target;
     out.world_tier = frame.world_tier;
     out.dragon_trial_director = frame.dragon_trial_director;
+    out.enemy_action_tickets = frame.enemy_action_tickets;
+    out.enemy_ticket_attackers = frame.enemy_ticket_attackers;
+    out.enemy_ticket_aoe = frame.enemy_ticket_aoe;
+    out.enemy_ticket_support = frame.enemy_ticket_support;
+    out.enemy_ticket_defend = frame.enemy_ticket_defend;
+    out.enemy_ticket_anti_dogpile = static_cast<std::uint8_t>(frame.enemy_ticket_anti_dogpile);
+    out.enemy_ticket_allow_examine = static_cast<std::uint8_t>(frame.enemy_ticket_allow_examine);
     out.field_step_regen = frame.field_step_regen;
     out.field_step_regen_percent = frame.field_step_regen_percent;
     out.ap_cost_percent = frame.ap_cost_percent;
@@ -237,6 +246,13 @@ void ApplyCheats(const runtime::CheatFrame& raw_frame)
     Rewards_SetAbilityMagicFn(&AbilityIsOffensiveMagic);
     Rewards_SetAbilityCategoryFn(&AbilityScalingCategory);
     Rewards_SetAbilityInfoFn(&CalcAbilityLookup);
+    SetEnemyAbilityQueryFn(
+        [](int ability_id, std::uint8_t* targeting_flags, std::uint8_t* type, std::uint8_t* cost,
+           std::uint8_t* power, std::uint16_t* trait_mask) noexcept -> bool
+        {
+            return GameCanonicalEnemyAbilityInfo(ability_id, targeting_flags, type, cost, power,
+                                                 trait_mask) != 0;
+        });
     Rewards_SetRebuildStatsFn(&Char_RebuildStats);
     Rewards_SetSpellCritVoiceFn(&CheatPlaySpellCritVoice);
     Rewards_SetSpellCritFlashFn(&CheatTriggerSpellCritFlash);

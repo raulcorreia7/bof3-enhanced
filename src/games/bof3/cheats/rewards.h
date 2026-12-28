@@ -50,6 +50,13 @@ extern "C"
         int32_t monster_level_target;
         int32_t world_tier;
         int32_t dragon_trial_director;
+        int32_t enemy_action_tickets;
+        int32_t enemy_ticket_attackers;
+        int32_t enemy_ticket_aoe;
+        int32_t enemy_ticket_support;
+        int32_t enemy_ticket_defend;
+        uint8_t enemy_ticket_anti_dogpile;
+        uint8_t enemy_ticket_allow_examine;
         int32_t field_step_regen;
         int32_t field_step_regen_percent;
         int32_t ap_cost_percent;

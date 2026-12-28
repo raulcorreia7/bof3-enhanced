@@ -33,6 +33,8 @@ extern "C"
     int GameCanonicalLevelGrowthRowSize(void);
     int GameCanonicalAbilityCount(void);
     int GameCanonicalAbilityInfo(int ability_id, GameCanonicalAbility* out);
+    int GameCanonicalEnemyAbilityInfo(int ability_id, uint8_t* targeting_flags, uint8_t* type,
+                                      uint8_t* cost, uint8_t* power, uint16_t* trait_mask);
     uint32_t GameCanonicalAbilityScalingFlags(int ability_id);
     int32_t GameCanonicalPercentFull(void);
 
