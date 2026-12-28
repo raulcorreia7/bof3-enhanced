@@ -1,104 +1,122 @@
-# Quality-of-life design
+# Quality-of-life and balance options
 
-This catalog records the port's design decisions and their effect on faithful play. For controls and
-options you can use now, see [Settings and controls](settings.md) and the [player guide](play.md).
-The verdicts below describe the design plan.
+Breath of Fire III Enhanced includes optional pacing, difficulty, and convenience features that can
+be toggled individually or through curated presets. None of them modify your disc image, and
+`--vanilla` turns every single one off for retail PlayStation 1 rules.
 
-[Picture](#picture) · [Sound](#sound) · [Controls](#controls) · [Time savers](#time-savers) ·
-[Saves and data](#saves-and-data) · [Comfort and access](#comfort-and-access)
+For exact TOML keys and CLI flags, see [Settings and controls](settings.md). For scaling formulas
+and simulator data, see [Scaling and balance](scaling-balance.md).
 
-| Verdict | Meaning                                         |
-| ------- | ----------------------------------------------- |
-| IN      | Planned for the port.                           |
-| OPT     | Optional and off by default.                    |
-| ASK     | Changes gameplay and needs an owner decision.   |
-| LATER   | Deferred until after the initial faithful port. |
-| NO      | Outside the scope of a faithful port.           |
+[Vanilla mode](#vanilla-mode) · [Mode presets](#mode-presets) ·
+[Speed and pacing](#speed-and-pacing) · [Saves and rewind](#saves-and-rewind) ·
+[Scaling and difficulty](#scaling-and-difficulty) · [Enemy action tickets](#enemy-action-tickets) ·
+[Party, field, and world](#party-field-and-world)
 
-Options stay off or neutral unless marked **DEFAULT**. Additions live in adapters unless marked
-**PATCH**, which requires a game-logic change. The 1x faithful comparison runs with optional
-additions off.
+## Vanilla mode
 
-## Picture
+Run `bof3-enhanced --vanilla` (or choose **Look Preset: Vanilla** and **Mode Preset: Off**) for
+faithful PS1 behavior:
 
-The game's C packets carry 16-bit integer screen coordinates. Perspective correction and sub-pixel
-vertices need a separate path from libgte to the GPU adapter to retain fractions. PsyZ's **OFF**
-dither setting renders without the 15-bit dither for 24-bit color output.
+- Disables `bof3.toml` loading, mods, cheats, fast-forward, Enemy Action Tickets, and visual
+  enhancements.
+- Locks 1x internal resolution, nearest sampling, 15-bit color with hardware dithering, 59.826 Hz
+  NTSC pacing, modelled 1x/2x CD timing, and original PS1 RNG.
+- Keeps memory cards in RAM unless you pass `--save-dir DIR`.
 
-| Item                                                                   | Seen in                   | Verdict                      | How / risk                                                                                              |
-| ---------------------------------------------------------------------- | ------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------- |
-| Integer / aspect-correct scaling, borderless fullscreen, hi-DPI, vsync | every port                | IN, DEFAULT                  | SDL3/PsyZ settings                                                                                      |
-| Internal resolution 2x-8x                                              | DuckStation, PC remasters | OPT                          | PsyZ multiplier; VRAM-reading effects must stay correct or fall back to 1x                              |
-| Dithering on/off, 24-bit colour output                                 | emulators                 | OPT                          | PsyZ option; dither on = faithful                                                                       |
-| Texture filtering (bilinear / xBR-style)                               | emulators, some remasters | OPT                          | sprites are pixel art: default nearest; filter can blur text                                            |
-| Perspective-correct texturing, sub-pixel vertices (no wobble)          | PGXP, remasters           | OPT                          | needs precise vertices through libgte → PsyZ; verify per scene                                          |
-| Widescreen 16:9 in 3D scenes                                           | remasters                 | OPT (goal)                   | projection + culling extents; 2D/menus stay 4:3; per-scene fallback; PATCH where the game culls for 4:3 |
-| Ultrawide / arbitrary aspect                                           | modern ports              | LATER                        | after 16:9 is proven                                                                                    |
-| CRT / scanline / LCD shaders                                           | collections               | OPT, low priority            | post-process on the final image only                                                                    |
-| Smooth 60 fps (interpolated)                                           | some remasters            | LATER                        | game logic is 30/60-locked; interpolation needs object tracking (not faithful-cheap)                    |
-| Borders / wallpapers for 4:3                                           | collections               | OPT                          | image file beside the config                                                                            |
-| Screenshot key, photo-clean capture (native + scaled)                  | every port                | IN                           | adapter                                                                                                 |
-| Skip / shorten logo and intro movies                                   | every port                | IN (skip key), DEFAULT plays | Start skips the logo movie; an option to skip it always is open                                         |
+## Mode presets
 
-## Sound
+Under **Gameplay -> Mode Preset** (`--difficulty NAME`), pick a starting bundle or customize
+individual toggles:
 
-| Item                                                | Verdict | How / risk                                 |
-| --------------------------------------------------- | ------- | ------------------------------------------ |
-| Master / music / effects volume, mute on focus loss | IN      | mixer at the adapter (SPU output groups)   |
-| Output device choice, latency setting               | IN      | SDL3                                       |
-| Reverb / interpolation quality options              | OPT     | only what PsyZ exposes; default = faithful |
-| Replacement / remastered music packs                | LATER   | optional asset override                    |
+- **Off:** Retail PS1 rules, original RNG, 1x message speed, no scaling, and all assists off.
+- **Balanced:** Smooth modern RNG, 2x message speed, fast CD loads, 125% run speed, light recovery,
+  halved master penalties, Balanced scaling curve, and Dragon Trial off.
+- **Dynamic:** Balanced QoL plus Dynamic stat scaling, 10% spell crits, Dragon Tier II, Standard AI
+  Director, tiered bosses, and adaptive enemy packs.
+- **Challenge:** Unbiased modern RNG, no free recovery, retail rewards, Challenge scaling curve,
+  Dragon Tier V, and Aggressive AI Director.
+- **Overdrive:** High-powered scaling (150% stat scaling, 15% spell crits, reduced AP and Dragon AP
+  costs), Dragon Tier IV, and Standard AI Director.
+- **Custom:** Automatically shown whenever you tweak individual toggles beyond a preset.
 
-## Controls
+Note that **Leveling Speed** (`cheats.rewards.leveling_speed`, default `150%`) is independent of
+mode presets so you can adjust grind pace separately (`100%` is retail). Only `--vanilla` and
+RetroAchievements Hardcore lock it to `100%`.
 
-| Item                                                                                                | Verdict                | How / risk                                                                                                        |
-| --------------------------------------------------------------------------------------------------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Any gamepad, hot-plug, auto-map, keyboard                                                           | IN, DEFAULT            | SDL3 gamepad API                                                                                                  |
-| Rebinding (config + in-window overlay), multiple pads, per-pad profiles                             | IN                     | settings seam                                                                                                     |
-| Button prompts shown for the connected pad (Xbox/PlayStation/Switch glyphs)                         | OPT                    | the game draws PS glyphs from its own font; replacing them is an asset change: PATCH/asset swap, default original |
-| Analog stick → movement with dead-zone options; right stick → camera rotation (the game uses L1/R1) | OPT                    | input mapping only, no logic change                                                                               |
-| Vibration                                                                                           | IN if the game uses it | SDL3 rumble from libpad calls                                                                                     |
-| Turbo / hold-to-repeat for confirm                                                                  | OPT                    | input adapter                                                                                                     |
-| Mouse support in the original game menus                                                            | NO                     | changes the game's UI model                                                                                       |
+## Speed and pacing
 
-## Time savers
+- **Fast-Forward:** Hold **L3** or press **Tab** (`Shift+Tab` cycles speeds) to run at 2x-32x,
+  custom 1-100x, or uncapped (`0`). Switch between hold and toggle modes, or enable **Battle
+  Fast-Forward** to speed up combat automatically. Fast-forward audio can time-stretch (keeps
+  pitch), pitch-shift, or mute.
+- **Fast Run and Always Run:** **Always Run** keeps the game's built-in run toggle on. **Fast Run**
+  multiplies field and world-map running speed (default `150%`, configurable `10%`-`1000%`) while
+  leaving walking speed unchanged.
+- **Message Speed:** Speeds up dialogue reveal (`1x`, `2x`, `4x`, up to `64x`, or `Instant`).
+  Pressing confirm while a box is revealing completes the current page without skipping the next
+  one.
+- **Loading speed:** **Fast CD Loading** speeds up non-streaming disc reads without changing XA or
+  movie timing. **Fast Loading Turbo** batches VBlanks during pure area/menu loads. **Skip Logo
+  Movie** and **Faster Title Load** shorten startup.
 
-The port delivers CD sectors from its VSync hook at the drive's rate. Faster delivery changes that
-rate for eligible reads. XA and movie timing stay at 1x.
+## Saves and rewind
 
-| Item                                                                | Seen in                               | Verdict     | How / risk                                                                                                                                                                      |
-| ------------------------------------------------------------------- | ------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Fast-forward 2x/3x/4x (hold or toggle), separate battle-only option | FF7/8/9, Chrono Cross, SaGa remasters | OPT         | run more game frames per shown frame; capped audio is selectable time-stretched (default), anti-aliased pitch-shifted, or muted; uncapped fades to silence; never patches logic |
-| Instant loading                                                     | all                                   | IN, DEFAULT | CD timing shortened where the game does not depend on it (measure: some scenes sync to CD/XA)                                                                                   |
-| Faster text / instant text                                          | remasters                             | OPT         | fast-forward bound to dialogue, or the game's own message-speed option at maximum; anything beyond is ASK                                                                       |
-| Skip seen cutscenes                                                 | modern ports                          | ASK         | needs scene knowledge; safe form = fast-forward only                                                                                                                            |
-| Auto-save on area change + suspend/resume on quit                   | remasters                             | OPT         | a save STATE of the port (RAM snapshot), not a game save; cannot corrupt cards                                                                                                  |
-| Save states (several slots), rewind (short buffer)                  | collections, emulators                | OPT         | snapshot of mapped RAM + adapter state; labelled "not a game save"                                                                                                              |
-| Encounter rate off / battle assist / max money                      | FF remaster "boosters"                | ASK         | changes how the game plays; if yes: memory options clearly marked as cheats, never on by default, noted in the save export                                                      |
-| Run by default / always-run toggle                                  | remasters                             | OPT         | input adapter holds the run button                                                                                                                                              |
-| Fishing / minigame assists                                          | none                                  | NO          | gameplay change; out of scope for a faithful port                                                                                                                               |
+- **Memory cards (all builds):** Standard 128 KB `.mcr` files (`card1.mcr`, `card2.mcr`) compatible
+  with emulators and `bof3-classic`. **Play -> Save to Card** opens the save picker on the field, or
+  queues it for the next safe field frame if triggered during a battle, cutscene, or world map.
+- **Save states and rewind (developer builds only):** Release builds compile save states, rewind,
+  suspend-on-quit, and crash backups out (`-DBOF3_SAVE_STATES=OFF`). Developer builds with
+  `-DBOF3_SAVE_STATES=ON` enable 10 manual slots (`F5`/`F7`, `F2`/`F3`), live rewind (`F4`),
+  auto-save on area change, and suspend/resume on quit.
 
-## Saves and data
+## Scaling and difficulty
 
-| Item                                                                 | Verdict     | How / risk                                                     |
-| -------------------------------------------------------------------- | ----------- | -------------------------------------------------------------- |
-| Memory-card images byte-compatible with emulators; import/export     | IN, DEFAULT | Saves seam, .mcr                                               |
-| Friendly text export/import (TOML or JSON), checksums fixed, backups | IN          | generated from the decomp's save record                        |
-| More than 2 cards / unlimited slots, per-profile cards               | OPT         | Saves seam backend                                             |
-| Cloud-folder friendly layout (one folder, atomic writes)             | IN          | atomic rename on write                                         |
-| In-game save anywhere                                                | ASK         | game change; the save-state feature covers the need faithfully |
+- **Dragon Trial (`--dragon-tier 0..20`):** The primary difficulty and reward dial (`0` = Off,
+  `1`-`20` = Dragon Tier I through XX). Pair with the **AI Director** (`off`, `gentle`, `standard`,
+  `aggressive`) to adjust pressure dynamically around your chosen tier.
+- **Area Monster Level Scaling:** Off by default. Scales regular area enemies up or down relative to
+  party level (`under` `P-2`, `close` `P-1`, `equal` `P`, `over` `P+2`, `hard` `P+4`, or a custom
+  offset/target).
+- **Pack and Boss Scaling:** Independently control enemy pack sizes (`off` through `adaptive`) and
+  boss scaling (`native`, `level_matched`, `tiered`).
+- **Random Rolls:** Choose between `original` (retail PS1 LCG), `raw_modern` (unbiased
+  xoshiro256++), `modern` (xoshiro256++ with bad-luck smoothing), and `lucky` (player-favored).
+- **Combat tuning:** Optional sliders for AP cost, Dragon AP cost, end-of-round battle regen,
+  uncapped damage/stats (up to `32767`), max party level (up to `255`), and INT/PWR/AGI stat
+  scaling.
 
-## Comfort and access
+## Enemy action tickets
 
-| Item                                                                           | Verdict           | How / risk                                         |
-| ------------------------------------------------------------------------------ | ----------------- | -------------------------------------------------- |
-| Pause on focus loss, pause key, soft reset, quit confirm                       | IN, DEFAULT       | app                                                |
-| In-window settings overlay (pad or keyboard driven)                            | IN                | drawn above the game image; game never sees it     |
-| Per-user or portable data, zero-setup first run, `--doctor`                    | IN, DEFAULT       | app                                                |
-| Clear error messages, crash file                                               | IN, DEFAULT       | log seam                                           |
-| Language / region: other disc regions (PAL, JP)                                | LATER             | needs those builds matched in the decomp first     |
-| Colour-blind / flashing-effect reduction filters                               | OPT, low priority | post-process; cannot alter game effects faithfully |
-| Speedrun-friendly: frame counter, input display, deterministic RNG seed option | OPT, low priority | overlay only                                       |
-| Achievements                                                                   | LATER             | optional future extension                          |
-| Bestiary / item tracker / missable warnings, new UI                            | LATER             | optional future extension                          |
-| HD textures, new fonts, re-translation, rebalance                              | LATER             | optional future extension                          |
+When enemy pack scaling spawns more than three enemies in a random encounter, retail AI can dogpile
+a single party member or spam AoE spells in the same round. **Enemy Action Tickets**
+(`gameplay.enemy_action_tickets`, default `auto`) coordinates oversized random packs (`> 3` living
+enemies) using per-round action budgets:
+
+- **Modes:** `off` (retail AI), `auto` (scales budgets smoothly with pack size), `tactical` (tighter
+  AoE and attacker caps), `aggressive` (higher offensive pressure), and `custom` (uses your exact
+  limits).
+- **Custom budgets:** Set maximum **Attackers** (`1`-`8`, default `3`), **AoE** skills (`0`-`3`,
+  default `1`), **Support** actions (`0`-`4`, default `2`), and **Defenders** (`0`-`4`, default `2`)
+  per round.
+- **Anti-Dogpile Targeting (`true` by default):** Spreads single-target offensive hits across living
+  party members instead of stacking random focus-fire on one character.
+- **Reserve Enemies Observe (`true` by default):** Lets extra enemies without an action ticket
+  observe/examine instead of defending.
+- **Scope:** Never alters bosses, scripted fights, confused or charging enemies, or normal packs of
+  3 or fewer enemies. Disabled under `--vanilla`.
+
+## Party, field, and world
+
+- **Party and skills:** **Party Change Anywhere** (`off`, `joined`, or `all`), **Bench EXP** share,
+  **Per-character Level Lock**, **Always Sort** for inventory/abilities, **Master Alert** when a
+  master has a skill ready, **Master Learn All** in one conversation, **Free Skill Notes**,
+  configurable **Examine/Steal/Escape** odds, and **Master Penalty/Level** adjustments.
+- **Exploration and encounters:** **Encounter Rate** slider (`0%` to `10000%`), **No Random
+  Encounters** toggle, **Field Step Regen** (default `light` 50%), **Post-Battle Recovery**
+  (`cleanse`, `revive`, `revive + cleanse`, or `full`), **Shop Buy/Sell** price multipliers,
+  **Desert Compass** HUD, and **Desert Water** drain (`retail`, `half`, `none`).
+- **Minigames and Fairy Village:** **Fairy Village Speed** (`0`-`1000x` ticks per battle), **Fish
+  Multiplier**, **Keep Fishing Lure** on line snap, and **Fishing Tension** presets.
+- **Optional game fixes (`[gameplay.fixes]`):** Both default to `false`:
+  - `fix_desert_notes`: fixes two incorrect turns in the USA script's written desert directions.
+  - `fix_item_rollback`: preserves swapped equipment when cancelling a queued battle item.

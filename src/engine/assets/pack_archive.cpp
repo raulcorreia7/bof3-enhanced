@@ -484,6 +484,37 @@ void PackSet::Add(std::unique_ptr<const PackArchive> pack)
     m_index_state->index.reset();
 }
 
+namespace
+{
+template <typename IndexT>
+[[nodiscard]] std::optional<typename IndexT::Entry>
+LookupFastPathFile(const IndexT& snapshot, std::string_view key_view) noexcept
+{
+    const auto it = snapshot.map.find(key_view);
+    if (it == snapshot.map.end() || it->second.file_index == kDirIndex)
+    {
+        return std::nullopt;
+    }
+    return it->second;
+}
+
+template <typename IndexStateT, typename EnsureFn>
+[[nodiscard]] auto SnapshotNonEmptyIndex(IndexStateT& index_state, EnsureFn&& ensure_index)
+{
+    ensure_index();
+    std::shared_ptr<const typename IndexStateT::Index> snapshot;
+    {
+        const std::scoped_lock lock(index_state.mutex);
+        snapshot = index_state.index;
+    }
+    if (!snapshot || snapshot->packs.empty())
+    {
+        snapshot.reset();
+    }
+    return snapshot;
+}
+} // namespace
+
 const PackArchive* PackSet::Resolve(std::string_view path) const
 {
     const NormalizedKey key(path);
@@ -492,24 +523,15 @@ const PackArchive* PackSet::Resolve(std::string_view path) const
         return nullptr;
     }
     const std::string_view key_view = key.View();
-    EnsureIndex();
-    std::shared_ptr<const IndexState::Index> snapshot;
-    {
-        const std::scoped_lock lock(m_index_state->mutex);
-        snapshot = m_index_state->index;
-    }
-    if (!snapshot || snapshot->packs.empty())
+    const auto snapshot = SnapshotNonEmptyIndex(*m_index_state, [this] { EnsureIndex(); });
+    if (!snapshot)
     {
         return nullptr;
     }
     if (!snapshot->has_file_dir_collision && !snapshot->overflow)
     {
-        const auto it = snapshot->map.find(key_view);
-        if (it == snapshot->map.end() || it->second.file_index == kDirIndex)
-        {
-            return nullptr;
-        }
-        return snapshot->packs[it->second.pack_index].get();
+        const auto entry = LookupFastPathFile(*snapshot, key_view);
+        return entry ? snapshot->packs[entry->pack_index].get() : nullptr;
     }
     for (const auto& pack : snapshot->packs | std::views::reverse)
     {
@@ -539,13 +561,8 @@ PackEntry PackSet::Find(std::string_view path) const
         return PackEntry::Missing;
     }
     const std::string_view key_view = key.View();
-    EnsureIndex();
-    std::shared_ptr<const IndexState::Index> snapshot;
-    {
-        const std::scoped_lock lock(m_index_state->mutex);
-        snapshot = m_index_state->index;
-    }
-    if (!snapshot || snapshot->packs.empty())
+    const auto snapshot = SnapshotNonEmptyIndex(*m_index_state, [this] { EnsureIndex(); });
+    if (!snapshot)
     {
         return PackEntry::Missing;
     }
@@ -589,24 +606,19 @@ std::optional<std::uint64_t> PackSet::FileSize(std::string_view path) const
         return std::nullopt;
     }
     const std::string_view key_view = key.View();
-    EnsureIndex();
-    std::shared_ptr<const IndexState::Index> snapshot;
-    {
-        const std::scoped_lock lock(m_index_state->mutex);
-        snapshot = m_index_state->index;
-    }
-    if (!snapshot || snapshot->packs.empty())
+    const auto snapshot = SnapshotNonEmptyIndex(*m_index_state, [this] { EnsureIndex(); });
+    if (!snapshot)
     {
         return std::nullopt;
     }
     if (!snapshot->has_file_dir_collision && !snapshot->overflow)
     {
-        const auto it = snapshot->map.find(key_view);
-        if (it == snapshot->map.end() || it->second.file_index == kDirIndex)
+        const auto entry = LookupFastPathFile(*snapshot, key_view);
+        if (!entry)
         {
             return std::nullopt;
         }
-        return snapshot->packs[it->second.pack_index]->m_state->files[it->second.file_index].size;
+        return snapshot->packs[entry->pack_index]->m_state->files[entry->file_index].size;
     }
     const PackArchive* pack = Resolve(key_view);
     return pack ? pack->FileSize(key_view) : std::nullopt;
@@ -621,25 +633,20 @@ std::optional<std::vector<std::byte>> PackSet::ReadAll(std::string_view path,
         return std::nullopt;
     }
     const std::string_view key_view = key.View();
-    EnsureIndex();
-    std::shared_ptr<const IndexState::Index> snapshot;
-    {
-        const std::scoped_lock lock(m_index_state->mutex);
-        snapshot = m_index_state->index;
-    }
-    if (!snapshot || snapshot->packs.empty())
+    const auto snapshot = SnapshotNonEmptyIndex(*m_index_state, [this] { EnsureIndex(); });
+    if (!snapshot)
     {
         return std::nullopt;
     }
     if (!snapshot->has_file_dir_collision && !snapshot->overflow)
     {
-        const auto it = snapshot->map.find(key_view);
-        if (it == snapshot->map.end() || it->second.file_index == kDirIndex)
+        const auto entry = LookupFastPathFile(*snapshot, key_view);
+        if (!entry)
         {
             return std::nullopt;
         }
-        const auto& state = *snapshot->packs[it->second.pack_index]->m_state;
-        return state.ReadAllFile(state.files[it->second.file_index], limit);
+        const auto& state = *snapshot->packs[entry->pack_index]->m_state;
+        return state.ReadAllFile(state.files[entry->file_index], limit);
     }
     const PackArchive* pack = Resolve(key_view);
     return pack ? pack->ReadAll(key_view, limit) : std::nullopt;
@@ -654,25 +661,20 @@ std::optional<std::size_t> PackSet::Read(std::string_view path, std::uint64_t of
         return std::nullopt;
     }
     const std::string_view key_view = key.View();
-    EnsureIndex();
-    std::shared_ptr<const IndexState::Index> snapshot;
-    {
-        const std::scoped_lock lock(m_index_state->mutex);
-        snapshot = m_index_state->index;
-    }
-    if (!snapshot || snapshot->packs.empty())
+    const auto snapshot = SnapshotNonEmptyIndex(*m_index_state, [this] { EnsureIndex(); });
+    if (!snapshot)
     {
         return std::nullopt;
     }
     if (!snapshot->has_file_dir_collision && !snapshot->overflow)
     {
-        const auto it = snapshot->map.find(key_view);
-        if (it == snapshot->map.end() || it->second.file_index == kDirIndex)
+        const auto entry = LookupFastPathFile(*snapshot, key_view);
+        if (!entry)
         {
             return std::nullopt;
         }
-        const auto& state = *snapshot->packs[it->second.pack_index]->m_state;
-        return state.ReadFile(state.files[it->second.file_index], offset, out);
+        const auto& state = *snapshot->packs[entry->pack_index]->m_state;
+        return state.ReadFile(state.files[entry->file_index], offset, out);
     }
     const PackArchive* pack = Resolve(key_view);
     return pack ? pack->Read(key_view, offset, out) : std::nullopt;

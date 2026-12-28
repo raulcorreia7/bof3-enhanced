@@ -818,19 +818,29 @@ private:
         return {};
     }
 
+    template <typename KeyResolver>
     [[nodiscard]] platform::media::TextureDecodeCache::ImagePtr
-    ResolveCompanionMask(std::string_view folder, int width, int height, std::string_view id,
-                         std::string_view raw_id) const
+    ResolveCompanionAsset(std::string_view folder, int width, int height, std::string_view id,
+                          std::string_view raw_id, KeyResolver&& resolve_key) const
     {
         if (!m_base.HasCompanions() && !m_mods.HasCompanions())
         {
             return {};
         }
-        if (auto img = ResolveCompanionMaskForKey(folder, width, height, id))
+        if (auto img = resolve_key(folder, width, height, id))
         {
             return img;
         }
-        return raw_id.empty() ? nullptr : ResolveCompanionMaskForKey(folder, width, height, raw_id);
+        return raw_id.empty() ? nullptr : resolve_key(folder, width, height, raw_id);
+    }
+
+    [[nodiscard]] platform::media::TextureDecodeCache::ImagePtr
+    ResolveCompanionMask(std::string_view folder, int width, int height, std::string_view id,
+                         std::string_view raw_id) const
+    {
+        return ResolveCompanionAsset(folder, width, height, id, raw_id,
+                                     [this](std::string_view f, int w, int h, std::string_view key)
+                                     { return ResolveCompanionMaskForKey(f, w, h, key); });
     }
 
     [[nodiscard]] platform::media::TextureDecodeCache::ImagePtr
@@ -865,15 +875,9 @@ private:
     ResolveCompanionMap(std::string_view folder, int width, int height, std::string_view id,
                         std::string_view raw_id) const
     {
-        if (!m_base.HasCompanions() && !m_mods.HasCompanions())
-        {
-            return {};
-        }
-        if (auto img = ResolveCompanionMapForKey(folder, width, height, id))
-        {
-            return img;
-        }
-        return raw_id.empty() ? nullptr : ResolveCompanionMapForKey(folder, width, height, raw_id);
+        return ResolveCompanionAsset(folder, width, height, id, raw_id,
+                                     [this](std::string_view f, int w, int h, std::string_view key)
+                                     { return ResolveCompanionMapForKey(f, w, h, key); });
     }
 
     static void NearestUpscale(std::size_t pitch, std::span<const std::uint32_t> original,

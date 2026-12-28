@@ -515,32 +515,33 @@ void Metrics::AddBlockingNs(Subsystem subsystem, std::uint64_t ns, const char* l
     }
 }
 
-void Metrics::AddOps(Subsystem subsystem, std::uint64_t count) noexcept
+namespace
+{
+void RecordSubsystemCounter(Subsystem subsystem, std::uint64_t count,
+                            std::array<std::atomic<std::uint64_t>, kSubsystemCount>& totals,
+                            std::array<std::uint64_t, kSubsystemCount>& frame_counts) noexcept
 {
     const auto index = static_cast<std::size_t>(subsystem);
     if (index >= kSubsystemCount)
     {
         return;
     }
-    s_state.total_ops[index].fetch_add(count, std::memory_order_relaxed);
+    totals[index].fetch_add(count, std::memory_order_relaxed);
     if (s_is_frame_thread && s_state.frame_started)
     {
-        s_state.ops[index] += count;
+        frame_counts[index] += count;
     }
+}
+} // namespace
+
+void Metrics::AddOps(Subsystem subsystem, std::uint64_t count) noexcept
+{
+    RecordSubsystemCounter(subsystem, count, s_state.total_ops, s_state.ops);
 }
 
 void Metrics::AddBytes(Subsystem subsystem, std::uint64_t count) noexcept
 {
-    const auto index = static_cast<std::size_t>(subsystem);
-    if (index >= kSubsystemCount)
-    {
-        return;
-    }
-    s_state.total_bytes[index].fetch_add(count, std::memory_order_relaxed);
-    if (s_is_frame_thread && s_state.frame_started)
-    {
-        s_state.bytes[index] += count;
-    }
+    RecordSubsystemCounter(subsystem, count, s_state.total_bytes, s_state.bytes);
 }
 
 void Metrics::SetBudgetUs(std::uint32_t budget_us) noexcept

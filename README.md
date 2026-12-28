@@ -11,13 +11,15 @@
 [Wiki](https://github.com/raulcorreia7/bof3-wiki) ·
 [Status](https://github.com/raulcorreia7/bof3-status)
 
-A native C++23 port of *Breath of Fire III* (`SLUS-00422`) with true widescreen/ultrawide, 60-240+
-fps motion smoothing, PGXP geometry precision, quality-of-life options, and `.pk4` mod pack support.
+A native C++23 port of *Breath of Fire III* (`SLUS-00422`) with true widescreen and ultrawide,
+60-240+ fps motion smoothing, PGXP geometry precision, quality-of-life and balance options, and
+`.pk4` mod pack support.
 
-Fan project, not affiliated with Capcom; no game data is included.
+Fan project, not affiliated with Capcom; bring your own USA PlayStation disc (`SLUS-00422`). No game
+data is included.
 
-[Quick start](#quick-start) · [CLI flags](#common-cli-flags) · [Gamers](#gamers) ·
-[Modders](#modders) · [Developers](#developers) · [Docs](#docs)
+[Quick start](#quick-start) · [Players](#players) · [Modders](#modders) · [Developers](#developers)
+· [Credits](#credits)
 
 ## Video
 
@@ -28,9 +30,9 @@ Watch [Breath of Fire 3 - Enhanced](https://www.youtube.com/watch?v=ez_YCtzMjKQ)
 
 ## Quick start
 
-1. Download the archive or APK (`linux-x64`, `windows-x64`, `macos-arm64`, Android `arm64-v8a`, or
-   Web) from the [latest release](https://github.com/raulcorreia7/bof3-enhanced/releases/latest)
-   (desktop/Android releases bundle `languages.pk4`), or install in one line:
+1. Install with one command, or download an archive or APK (`linux-x64`, `windows-x64`,
+   `macos-arm64`, Android `arm64-v8a`, or Web) from the
+   [latest release](https://github.com/raulcorreia7/bof3-enhanced/releases/latest):
 
    ```sh
    # Linux x64, macOS arm64
@@ -42,125 +44,77 @@ Watch [Breath of Fire 3 - Enhanced](https://www.youtube.com/watch?v=ez_YCtzMjKQ)
    irm https://raw.githubusercontent.com/raulcorreia7/bof3-enhanced/main/steam/install.ps1 | iex
    ```
 
-1. Extract and run `bof3-launcher` (`bof3-launcher.exe` on Windows) for automatic updates with safe
-   rollback, then point the first-run setup at your USA PlayStation disc (`SLUS-00422`: `.cue`,
-   `.bin`, `.iso`, or extracted folder containing `SYSTEM.CNF` and `SLUS_004.22`).
+1. Run `bof3-launcher` (`bof3-launcher.exe` on Windows) for automatic updates with rollback, then
+   point the first-run window at your USA PlayStation disc (`SLUS-00422`: `.cue`, `.bin`, `.iso`, or
+   extracted folder containing `SYSTEM.CNF` and `SLUS_004.22`).
 
-1. Or launch `bof3-enhanced` directly with friendly CLI flags:
+1. Or launch `bof3-enhanced` directly with CLI flags:
 
    ```sh
-   bof3-enhanced --disc "/path/to/Breath of Fire III (USA).cue" --preset modern_hd --widescreen auto --fps 120 --fullscreen
+   bof3-enhanced --disc "/path/to/Breath of Fire III (USA).cue" \
+     --preset modern_hd --widescreen auto --fps 120 --fullscreen
+   # Pass --vanilla for retail PS1 presentation and rules:
+   bof3-enhanced --disc "/path/to/Breath of Fire III (USA).cue" --vanilla
    ```
 
-If a launch crashes before presenting a frame, a leftover `boot.lock` file triggers safe defaults
-automatically without overwriting `bof3.toml`. Pass `--safe-mode` to force recovery explicitly.
+See [Settings and controls](docs/settings.md) for the full CLI and `bof3.toml` reference. If a
+launch crashes before showing a frame, a leftover `boot.lock` file recovers with safe defaults
+without overwriting `bof3.toml` (pass `--safe-mode` to force recovery).
 
-## Common CLI flags
+## Players
 
-Every common option works directly from the command line without environment variables:
-
-| Flag                | What it does                                                                    |
-| ------------------- | ------------------------------------------------------------------------------- |
-| `--disc PATH`       | Open a `.cue`, `.bin`, `.iso`, or extracted USA disc folder                     |
-| `--save-dir DIR`    | Store memory cards (`card1.mcr`, `card2.mcr`) and screenshots in `DIR`          |
-| `--preset NAME`     | Pick a look preset (`vanilla`, `enhanced`, `smooth`, `steam_deck`, `modern_hd`) |
-| `--difficulty NAME` | Pick a gameplay preset (`off`, `balanced`, `dynamic`, `challenge`, `overdrive`) |
-| `--dragon-tier N`   | Set Dragon Trial tier (`0` to `20`, `0` = Off)                                  |
-| `--widescreen MODE` | Set widescreen viewport (`auto`, `16_10`, `16_9`, `21_9`, `32_9`, `off`)        |
-| `--fps MODE`        | Set frame limit (`vsync`, `adaptive`, `30`-`240`, `unlimited`)                  |
-| `--vsync MODE`      | Set VSync (`auto`, `on`, `off`)                                                 |
-| `--scale N`         | Set internal 3D render scale (`0`/auto or `1`-`8`)                              |
-| `--mute`            | Silence audio output for this run                                               |
-| `--renderer MODE`   | Choose backend (`auto`, `vulkan`, `software`; plus `opengles` on Android)       |
-| `--fullscreen`      | Start in borderless fullscreen (`--windowed` for a window)                      |
-| `--vanilla`         | Play with faithful PS1 console defaults and all mods/enhancements disabled      |
-
-Run `bof3-enhanced --help-all` for developer and diagnostic flags (`--shader-dir`, `--update-dir`,
-`--replay-config-dir`, `--trace-file`, `--frametime-log`, `--gpu-debug`).
-
-## Modern defaults
-
-Enhanced ships ready to play with tuned **Modern** defaults (use `--vanilla` or the **Vanilla**
-preset for original presentation and rules):
-
-- **Display and pacing:** borderless fullscreen, automatic window resolution, Follow VSync frame
-  limit with Auto VSync (Harmonic VSync Lock on 60/90/120/150/180/240 Hz displays), decoupled
-  renderer enabled, pause when unfocused.
-- **Rendering:** Auto render resolution (4x on 800p, 5x on 1080p, 6x on 1440p, 8x on 4K), 4x texture
-  scaling, CMAA2 post-AA, MSAA 2x, translucent battle occlusion, and Smooth high-refresh motion
-  smoothing.
-- **Safety and QoL:** rewind and save states disabled by default; Modern progression defaults to XP
-  125%, Zeny 2x, drops 3x, items 2x, bench XP 25%, and fish 3x.
-
-## Gamers
-
-| If you want to...                                              | Read                                      |
-| -------------------------------------------------------------- | ----------------------------------------- |
-| Start playing, install mods, or solve startup problems         | [Player guide](docs/play.md)              |
-| Find controls, CLI flags, display options, saves, or TOML keys | [Settings and controls](docs/settings.md) |
-| Configure updates, rollback, or install mods                   | [Updates and mods](docs/updates.md)       |
-| Verify a download's checksum, provenance, and SBOM             | [Verifying downloads](docs/verifying.md)  |
-| See what changed between releases                              | [Changelog](CHANGELOG.md)                 |
+| If you want to...                                           | Read                                       |
+| ----------------------------------------------------------- | ------------------------------------------ |
+| Set up your disc, controls, saves, or fix startup issues    | [Player guide](docs/play.md)               |
+| Look up CLI flags, hotkeys, display options, or `bof3.toml` | [Settings and controls](docs/settings.md)  |
+| Understand QoL, difficulty presets, and `--vanilla`         | [Quality-of-life and balance](docs/qol.md) |
+| Configure updates, rollback, or install mods                | [Updates and mods](docs/updates.md)        |
+| Verify a download's checksum, provenance, and SBOM          | [Verifying downloads](docs/verifying.md)   |
+| See what changed between releases                           | [Changelog](CHANGELOG.md)                  |
 
 ## Modders
 
 | If you want to...                       | Read                                 |
 | --------------------------------------- | ------------------------------------ |
 | Make a PK4 theme, asset, or script pack | [PK4 packs](docs/packs.md)           |
+| Use the Luau scripting API              | [Mod API](docs/mod-api.md)           |
 | Build a locale catalog and supply fonts | [Localization](docs/localization.md) |
 
-Optional content is distributed through [mod releases](https://github.com/raulcorreia7/bof3-mods).
+Optional packs are distributed through [mod releases](https://github.com/raulcorreia7/bof3-mods).
 
 ## Developers
 
-| If you want to...                                                 | Read                                                                                               |
-| ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| Build from source and run tests, captures, or graphics checks     | [Building](docs/building.md) and [Testing](docs/testing.md)                                        |
-| Find engine interfaces, hook ABI, or mod API                      | [Architecture](docs/architecture.md), [Hook ABI](docs/hook-abi.md), and [Mod API](docs/mod-api.md) |
-| Understand PGXP, widescreen, 60-240fps smoothing, and RGB24 video | [Rendering](docs/rendering.md)                                                                     |
-| Inspect overlay tabs, boundaries, and navigation                  | [Overlay](docs/overlay.md)                                                                         |
-| Replay routes, crash bundles, and VBlank timing traces            | [Routes and timing](docs/routes.md)                                                                |
-| Measure frame pacing, CPU, and memory locally                     | [Benchmarking](docs/benchmarking.md)                                                               |
-| Prepare release artifacts or check CI runner policy               | [Releasing](docs/releasing.md) and [CI runners](docs/ci.md)                                        |
+| If you want to...                                   | Read                                                                                               |
+| --------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Build from source and run tests                     | [Building](docs/building.md) and [Testing](docs/testing.md)                                        |
+| Explore layers, hook ABI, and rendering pipeline    | [Architecture](docs/architecture.md), [Hook ABI](docs/hook-abi.md), [Rendering](docs/rendering.md) |
+| Inspect overlay tabs, routes, or local benchmarks   | [Overlay](docs/overlay.md), [Routes](docs/routes.md), [Benchmarking](docs/benchmarking.md)         |
+| Check Classic parity, porting, or release workflows | [Classic contract](docs/classic.md), [Porting](docs/porting.md), [Releasing](docs/releasing.md)    |
 
-Start from a clean clone:
+Build from a clean clone (requires CMake 3.28+, Ninja, a C++23 compiler, Python with PyYAML, and
+SDL3 headers on Linux; run `make doctor` to check):
 
 ```sh
-make setup                                              # fetch the pinned submodules
-make build                                              # build the dev preset binaries
-make run DISC="/path/to/Breath of Fire III (USA).cue"   # run the dev preset binary
-make test                                               # run the consolidated domain suites + standalone tests
-make check                                              # full gate: format, build, lint, and tests
+make setup                                              # fetch pinned submodules
+make build                                              # build dev binaries
+make run DISC="/path/to/Breath of Fire III (USA).cue"   # launch dev build
+make test                                               # run unit tests
+make check                                              # full gate: format, build, lint, tests
 ```
 
-Embedded Classic desktop targets have been removed; build Classic from
-[bof3-classic](https://github.com/raulcorreia7/bof3-classic).
+See [docs/README.md](docs/README.md) for the complete documentation index.
 
-## Requirements
+## Credits
 
-To play, you need your USA disc (`SLUS-00422`) and a release for `linux-x64`, `windows-x64`,
-`macos-arm64`, Android `arm64-v8a`, or Web. See the [player guide](docs/play.md) for
-troubleshooting.
+Real human contributors across [bof3-decomp](https://github.com/raulcorreia7/bof3-decomp) and
+`bof3-enhanced`:
 
-To build, you need CMake 3.28+, Ninja, a C++23 compiler (GCC, Clang, or MinGW-w64), Python with
-PyYAML, and on Linux the SDL3 development headers. Run `make doctor` to check your host.
-[Building](docs/building.md#requirements) lists every package and preset.
-
-## Docs
-
-See [docs/README.md](docs/README.md) for the full documentation index, including:
-
-- [Classic and edition contract](docs/classic.md): Classic vs Enhanced, feature modules, and
-  `--vanilla`.
-- [Virtual disc files](docs/virtual-disc.md): how EMI archives reach native modules.
-- [Porting and parity](docs/porting.md): bringing up a new host and lockstep divergence workflows.
-- [Quality-of-life design](docs/qol.md) and [RetroAchievements](docs/retroachievements.md).
-
-## Branches
-
-This repository tracks [Classic](https://github.com/raulcorreia7/bof3-classic) as its upstream.
-Release workflows attach `linux-x64`, `windows-x64`, `macos-arm64` archives, the Android `arm64-v8a`
-APK, and the Web build, with `languages.pk4` bundled on desktop and Android.
+- **Kevin Kline** (`@kerokline`): decompilation matching, `Coord` frame analysis, and Hide Painted
+  Shadows.
+- **masentow** (`@masentow`): decompilation matching and naming across SLUS, battle, menus,
+  scenarios, and areas, plus native port contributions.
+- **Landon Hobbs** (`@landonhobbs9-bit`): battle system reverse engineering, stat and resistance
+  tables, and symbol naming.
 
 ## Provenance
 
@@ -179,4 +133,4 @@ without being merged. That repository is unaffiliated with this project.
 
 ## License
 
-MITNC-1.0; see [LICENSE](LICENSE). [NOTICE](NOTICE) lists the third-party code and its licenses.
+MITNC-1.0; see [LICENSE](LICENSE). [NOTICE](NOTICE) lists third-party code and licenses.

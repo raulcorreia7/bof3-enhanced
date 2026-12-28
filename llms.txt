@@ -53,7 +53,7 @@ Key contracts and limits:
 - [Android cross-build](docs/building.md#android-cross-build): NDK/SDK setup, `make android` ABIs (`arm64-v8a`, `x86_64`), signing, touch controls, and `make android-test`.
 - [Porting and parity](docs/porting.md): adding platform presets and lockstep divergence workflow.
 - [Classic and edition contract](docs/classic.md): Classic vs Enhanced contract, feature modules, `--vanilla` faithful baseline, and `bof3-classic-headless`.
-- [Quality-of-life design](docs/qol.md): design decisions for picture, sound, controls, and saves.
+- [Quality-of-life and balance](docs/qol.md): player guide to mode presets, fast-forward, scaling, Enemy Action Tickets, party/world toggles, and `--vanilla`.
 
 ## Verification, testing, and releases
 
