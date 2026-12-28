@@ -269,6 +269,12 @@ namespace core
 
 [[nodiscard]] const char* GetEnv(const char* name) noexcept;
 
+[[nodiscard]] inline bool EnvFlagTruthy(const char* name) noexcept
+{
+    const char* value = GetEnv(name);
+    return value != nullptr && value[0] != '\0' && std::string_view(value) != "0";
+}
+
 /// Resolve lexical path elements and remove trailing directory separators so sibling paths such
 /// as INSTALL_DIR.update-staging never land inside INSTALL_DIR when SDL_GetBasePath returns one.
 [[nodiscard]] std::filesystem::path NormalizeDirectoryPath(const std::filesystem::path& path);

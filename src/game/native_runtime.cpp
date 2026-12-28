@@ -250,11 +250,16 @@ void OnSlotActivate(std::uint32_t index, bool reset_mutable)
     {
         return;
     }
-    if (reset_mutable && native_images[image].is_resident == 0)
+    if (reset_mutable)
     {
-        native_image_reset(image);
+        native_slot_load(image);
     }
-    native_slot_load(image);
+    else
+    {
+        // A checkpoint already restored the overlay's data and rebased its pointers.
+        // The normal load hook would reset them to their boot values.
+        native_slot_current[native_images[image].slot] = image;
+    }
     if (IsBattleMagicImage(native_images[image]))
     {
         s_active_bmagic_module_id = static_cast<std::uint32_t>(native_images[image].module_id);

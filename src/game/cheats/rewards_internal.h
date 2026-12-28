@@ -58,7 +58,7 @@ enum
     kSkillAgiHalfDivisor = 2,
     kLowHpDivisor = 4U,
     kAllNegativeStatusMask =
-        static_cast<uint16_t>(STATUS_AILMENT_MASK | STATUS_UNK_0 | STATUS_UNK_1),
+        static_cast<uint16_t>(STATUS_AILMENT_MASK | STATUS_REGEN_HALF | STATUS_UNK_1),
     kLearnModePity = 1,
     kLearnModeDouble = 2,
     kLearnModeGuaranteed = 3,

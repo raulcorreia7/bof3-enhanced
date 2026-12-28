@@ -12,9 +12,6 @@ ephemeral scale-to-0 runners without extra resolver jobs or API probe tokens.
   GitHub-hosted runner listed below. Pull requests from forks and `pull_request_target` runs always
   use hosted runners and never reach a self-hosted runner.
 - Linux ARM64 checks prefer `SELF_HOSTED_LINUX_ARM64_RUNNER` and fall back to `ubuntu-26.04-arm`.
-- `windows-msvc-wine` prefers `SELF_HOSTED_MSVC_RUNNER` (running `windows-x64-msvc-wine` on Linux
-  when `/opt/msvc` is mounted) and falls back to GitHub-hosted `windows-2025` running native MSVC
-  (`windows-x64-msvc`).
 - Android check and release jobs prefer `SELF_HOSTED_ANDROID_RUNNER`, then
   `SELF_HOSTED_LINUX_RUNNER`, and otherwise fall back to GitHub-hosted `ubuntu-24.04`.
 - `desktop.yml` jobs prefer `DESKTOP_LINUX_RUNNER` (then `SELF_HOSTED_LINUX_RUNNER`) and
@@ -29,7 +26,6 @@ ephemeral scale-to-0 runners without extra resolver jobs or API probe tokens.
 | `SELF_HOSTED_LINUX_RUNNER`       | Check builds, lint, release prepare/publish, Linux/Windows release, Android fallback | `ubuntu-26.04` (checks), `ubuntu-24.04` (release) |
 | `SELF_HOSTED_LINUX_ARM64_RUNNER` | Linux ARM64 check builds                                                             | `ubuntu-26.04-arm`                                |
 | `SELF_HOSTED_WINDOWS_RUNNER`     | Native Windows MinGW check builds and desktop fallback                               | `windows-2025`                                    |
-| `SELF_HOSTED_MSVC_RUNNER`        | Windows MSVC check builds via Wine                                                   | `windows-2025` (native MSVC)                      |
 | `SELF_HOSTED_ANDROID_RUNNER`     | Android check builds and release APK builds                                          | `SELF_HOSTED_LINUX_RUNNER`, then `ubuntu-24.04`   |
 | `SELF_HOSTED_MACOS_RUNNER`       | macOS check and release builds                                                       | `macos-latest`                                    |
 | `DESKTOP_LINUX_RUNNER`           | Manual `desktop.yml` Linux run                                                       | `SELF_HOSTED_LINUX_RUNNER`, then `ubuntu-24.04`   |
@@ -63,8 +59,8 @@ Local composite actions under `.github/actions/` deduplicate setup and caching a
 - `setup-linux-deps` installs profile-scoped apt packages (`gcc15`, `clang22`, `gcc14-release`,
   `lint-headers`, `windows-x64`, `windows-x86`) with `--no-install-recommends` on GitHub-hosted
   Linux runners and is a no-op on self-hosted runners.
-- `ccache-restore` enables `CCACHE_COMPRESS=1`, `CCACHE_COMPRESSLEVEL=6`,
-  `CCACHE_SLOPPINESS=time_macros,pch_defines,include_file_mtime`, and a configurable
+- `ccache-restore` enables `CCACHE_COMPRESS=1`, `CCACHE_COMPRESSLEVEL=1`,
+  `CCACHE_SLOPPINESS=time_macros,include_file_mtime,include_file_ctime`, and a configurable
   `CCACHE_MAXSIZE` (default `2G`). On self-hosted runners it reuses `/cache/ccache` or
   `$RUNNER_TOOL_CACHE/../ccache`; on GitHub-hosted runners it restores caches keyed on the pinned
   `third_party/bof3-decomp` commit.

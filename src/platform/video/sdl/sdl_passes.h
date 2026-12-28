@@ -98,47 +98,77 @@ struct DisplayPageState
 struct SceneFadeState
 {
     static constexpr std::uint64_t kMaxFadeGap = 60U;
-    static constexpr float kFadePerTick = 0.125F;
+    static constexpr float kFadePerTick = 0.05F;
     static constexpr float kTransitionFadeFloor = 0.25F;
 
-    float value = 1.0F;
+    float progress = 1.0F;
     std::uint64_t last_tick = 0U;
     bool active = false;
+    bool pending_reset_fade = false;
     SceneEnvironment region = SceneDefault;
+    std::uint16_t area_id = 0U;
+
+    [[nodiscard]] static float Smoothstep(float t) noexcept
+    {
+        const float c = std::clamp(t, 0.0F, 1.0F);
+        return c * c * (3.0F - (2.0F * c));
+    }
 
     void Reset() noexcept
     {
-        value = 1.0F;
+        progress = 0.0F;
         active = false;
+        pending_reset_fade = true;
     }
 
-    float Step(SceneEnvironment next_region, std::uint64_t tick, bool prev_outside,
-               bool cur_outside) noexcept
+    float Step(SceneEnvironment next_region, std::uint16_t next_area_id, std::uint64_t tick,
+               bool prev_outside, bool cur_outside, bool headless_mode) noexcept
     {
-        if (!active)
+        if (headless_mode)
         {
-            value = 1.0F;
+            progress = 1.0F;
             region = next_region;
+            area_id = next_area_id;
             last_tick = tick;
             active = true;
+            pending_reset_fade = false;
             return 1.0F;
+        }
+        if (!active)
+        {
+            progress = pending_reset_fade ? 0.0F : 1.0F;
+            pending_reset_fade = false;
+            region = next_region;
+            area_id = next_area_id;
+            last_tick = tick;
+            active = true;
+            return Smoothstep(progress);
         }
         if (tick > last_tick)
         {
             const std::uint64_t dt = tick - last_tick;
             const bool crossed = prev_outside != cur_outside && dt <= kMaxFadeGap;
-            value = crossed ? std::min(value, kTransitionFadeFloor)
-                            : std::min(1.0F, value + (static_cast<float>(dt) * kFadePerTick));
+            const bool area_changed = next_area_id != area_id && dt <= kMaxFadeGap;
+            if (crossed || area_changed)
+            {
+                progress = std::min(progress, kTransitionFadeFloor);
+            }
+            else
+            {
+                progress = std::min(1.0F, progress + (static_cast<float>(dt) * kFadePerTick));
+            }
             last_tick = tick;
             region = next_region;
+            area_id = next_area_id;
         }
         else if (tick < last_tick)
         {
-            value = 1.0F;
+            progress = 1.0F;
             last_tick = tick;
             region = next_region;
+            area_id = next_area_id;
         }
-        return value;
+        return Smoothstep(progress);
     }
 };
 

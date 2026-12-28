@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <span>
 #include <type_traits>
 
 namespace scaling
@@ -58,14 +59,11 @@ struct WorldTierProfile
 [[nodiscard]] WorldTierProfile EvalWorldTierProfile(int raw_tier, int party_avg_level = 1,
                                                     int max_level = kMaxLevelRetail,
                                                     const ScalingConfig* config = nullptr) noexcept;
-
 [[nodiscard]] double EvalEnemyReferenceStat(EnemyStatKind kind, int level,
                                             const ScalingConfig* config = nullptr) noexcept;
-
 [[nodiscard]] double EvalEnemyStatLevelMult(std::int64_t value, EnemyStatKind kind, int base_level,
                                             int effective_level, EnemyEncounterTier eff_tier,
                                             const ScalingConfig* config = nullptr) noexcept;
-
 [[nodiscard]] std::int64_t ScalePlayerLevelUpGain(std::int64_t gain, ScaleCurve curve,
                                                   int world_tier = kWorldTierNeutral,
                                                   const ScalingConfig* config = nullptr) noexcept;
@@ -91,6 +89,8 @@ EffectivePartyEdgeForCurve(ScaleCurve curve, std::int32_t setting_pct,
 [[nodiscard]] int EvalWorldTierLevelBias(int raw_tier, int party_avg_level = 1) noexcept;
 [[nodiscard]] int EvalDragonTrialTargetLevel(int base_level, int party_avg_level,
                                              int world_tier) noexcept;
+// Outlier-safe party level aggregation for retail and modded party sizes (>= 1).
+[[nodiscard]] int EvalEffectivePartyLevel(std::span<const int> member_levels) noexcept;
 
 struct DifficultyScalingState
 {

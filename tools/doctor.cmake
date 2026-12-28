@@ -30,26 +30,6 @@ foreach(_tool IN LISTS _required_tools)
     endif()
 endforeach()
 
-if(CMAKE_HOST_UNIX AND NOT CMAKE_HOST_APPLE)
-    find_program(_cc NAMES cc gcc clang)
-    if(_cc)
-        file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/.bof3_doctor_m32.c" "int main(void){return 0;}\n")
-        execute_process(
-            COMMAND "${_cc}" -m32 "${CMAKE_CURRENT_BINARY_DIR}/.bof3_doctor_m32.c" -o /dev/null
-            RESULT_VARIABLE _m32_rc
-            OUTPUT_QUIET ERROR_QUIET
-        )
-        file(REMOVE "${CMAKE_CURRENT_BINARY_DIR}/.bof3_doctor_m32.c")
-        if(_m32_rc EQUAL 0)
-            _doctor_ok("32-bit C compiler (cc -m32)")
-        else()
-            _doctor_missing("32-bit C compiler" "install multilib GCC (gcc-multilib, lib32-gcc-libs)")
-        endif()
-    else()
-        _doctor_missing("32-bit C compiler" "install multilib GCC (gcc-multilib, lib32-gcc-libs)")
-    endif()
-endif()
-
 find_program(_cargo NAMES cargo)
 if(_cargo)
     _doctor_ok("cargo (reference interpreter)")

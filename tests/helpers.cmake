@@ -2,7 +2,8 @@
 
 # bof3_ctest(<name> COMMAND ... [LABEL l] [TIMEOUT s] [SKIP] [SERIAL] [OFFSCREEN] [ENV k=v...] [PROPS ...])
 function(bof3_ctest name)
-    cmake_parse_arguments(ARG "SKIP;SERIAL;OFFSCREEN" "LABEL;TIMEOUT" "COMMAND;ENV;PROPS" ${ARGN})
+    # Python -c drivers contain semicolons that must stay inside one command argument.
+    cmake_parse_arguments(PARSE_ARGV 1 ARG "SKIP;SERIAL;OFFSCREEN" "LABEL;TIMEOUT" "COMMAND;ENV;PROPS")
     add_test(NAME ${name} COMMAND ${ARG_COMMAND})
     set(_env "SDL_AUDIO_DRIVER=dummy" ${ARG_ENV})
     if(ARG_OFFSCREEN)

@@ -329,84 +329,13 @@ def _quota_to_cpus(cpu_quota: str | None, cores: int) -> str | None:
     return None
 
 
-def detect_container_runtime() -> str | None:
-    for candidate in ("podman", "docker"):
-        if shutil.which(candidate):
-            return candidate
-    return None
-
-
-def _dedupe_mounts(mounts: list[tuple[Path, str]] | None) -> list[tuple[Path, str]]:
-    if not mounts:
-        return []
-    result: list[tuple[Path, str]] = []
-    by_path: dict[Path, int] = {}
-    for src, mode in mounts:
-        resolved = src.resolve()
-        if resolved in by_path:
-            idx = by_path[resolved]
-            if mode == "rw" and result[idx][1] != "rw":
-                result[idx] = (resolved, "rw")
-            continue
-        by_path[resolved] = len(result)
-        result.append((resolved, mode))
-    return result
-
-
-def wrap_container_command(
-    cmd: list[str],
-    profile: Profile,
-    image: str,
-    *,
-    env_overrides: dict[str, str] | None = None,
-    mounts: list[tuple[Path, str]] | None = None,
-    workdir: Path | None = None,
-    runtime: str | None = None,
-) -> tuple[list[str], str]:
-    chosen = runtime or detect_container_runtime()
-    if not chosen:
-        raise RuntimeError("Container runtime not found (need podman or docker for --container)")
-    wrapped = [chosen, "run", "--rm", "--network=none"]
-    notes: list[str] = [f"image={image}"]
-    cpus = _quota_to_cpus(profile.cpu_quota, profile.cores)
-    if cpus:
-        wrapped.extend(["--cpus", cpus])
-        notes.append(f"cpus={cpus}")
-    if profile.memory_max:
-        wrapped.extend(["--memory", profile.memory_max, "--memory-swap", profile.memory_max])
-        notes.append(f"memory={profile.memory_max}")
-    for mount_path, mode in _dedupe_mounts(mounts):
-        wrapped.extend(["-v", f"{mount_path}:{mount_path}:{mode}"])
-    if workdir is not None:
-        wrapped.extend(["-w", str(workdir.resolve())])
-    for key, value in (env_overrides or {}).items():
-        wrapped.extend(["-e", f"{key}={value}"])
-    wrapped.append(image)
-    wrapped.extend(cmd)
-    return wrapped, f"{Path(chosen).name}(" + ",".join(notes) + ")"
-
-
 def wrap_command(
     cmd: list[str],
     profile: Profile,
     *,
     use_affinity: bool = True,
     use_systemd: bool = True,
-    container_image: str | None = None,
-    env_overrides: dict[str, str] | None = None,
-    mounts: list[tuple[Path, str]] | None = None,
-    workdir: Path | None = None,
 ) -> tuple[list[str], list[str]]:
-    if container_image:
-        wrapped_ctr, label = wrap_container_command(
-            cmd,
-            profile,
-            container_image,
-            env_overrides=env_overrides,
-            mounts=mounts,
-            workdir=workdir,
-        )
-        return wrapped_ctr, [label]
     wrapped = list(cmd)
     wrappers: list[str] = []
     if use_affinity and sys.platform.startswith("linux") and shutil.which("taskset"):
@@ -668,8 +597,6 @@ def format_summary(result: dict[str, Any]) -> str:
     ]
     if result.get("single_icd"):
         lines.append(f"- Vulkan single ICD: `{result['single_icd']}`")
-    if result.get("container"):
-        lines.append(f"- Container image: `{result['container']}`")
     lines.extend(
         [
             f"- Wall / CPU: `{run['wall_s']:.3f}s` / `{run['cpu_s']:.3f}s`",
@@ -736,7 +663,6 @@ def run_profile(
     no_affinity: bool = False,
     no_systemd: bool = False,
     single_icd: str | None = None,
-    container: str | None = None,
     extra_args: list[str] | None = None,
 ) -> dict[str, Any]:
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -760,16 +686,6 @@ def run_profile(
         env_overrides["VK_DRIVER_FILES"] = str(icd_path)
         env_overrides["VK_ICD_FILENAMES"] = str(icd_path)
 
-    container_mounts: list[tuple[Path, str]] = []
-    if container:
-        container_mounts.append((resolved_bin.parent, "ro"))
-        container_mounts.append((out_dir.resolve(), "rw"))
-        if resolved_disc is not None:
-            disc_mount = resolved_disc if resolved_disc.is_dir() else resolved_disc.parent
-            container_mounts.append((disc_mount, "ro"))
-        if icd_path is not None:
-            container_mounts.append((icd_path.parent, "ro"))
-
     raw_cmd = build_game_command(
         resolved_bin,
         profile,
@@ -783,10 +699,6 @@ def run_profile(
         profile,
         use_affinity=not no_affinity,
         use_systemd=not no_systemd,
-        container_image=container,
-        env_overrides=env_overrides if container else None,
-        mounts=container_mounts if container else None,
-        workdir=out_dir.resolve() if container else None,
     )
     env = os.environ.copy()
     env.update(env_overrides)
@@ -824,7 +736,6 @@ def run_profile(
         "rss_budget_mib": profile.rss_budget_mib,
         "wrappers": wrappers,
         "single_icd": str(icd_path) if icd_path is not None else None,
-        "container": container,
         "command": wrapped_cmd,
         "run": run_result,
         "frame_metrics": frame_metrics,
@@ -859,12 +770,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         metavar="PATH_OR_NAME",
         help="Pin a single Vulkan ICD JSON (auto or file/name) to avoid multi-GPU RSS inflation.",
     )
-    parser.add_argument(
-        "--container",
-        default=None,
-        metavar="IMAGE",
-        help="Run inside podman/docker with profile --cpus, --memory, and --memory-swap limits.",
-    )
     parser.add_argument("extra", nargs="*")
     return parser.parse_args(argv)
 
@@ -892,7 +797,6 @@ def main(argv: list[str] | None = None) -> int:
             no_affinity=args.no_affinity,
             no_systemd=args.no_systemd,
             single_icd=args.single_icd,
-            container=args.container,
             extra_args=args.extra,
         )
     except (ValueError, RuntimeError) as exc:

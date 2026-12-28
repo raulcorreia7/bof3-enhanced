@@ -1005,6 +1005,7 @@ TEST_CASE("mechanic_catalog and visual_feedback cover all 228 abilities, 18 gene
         .status_flags = 1U << 7U,
         .aura_flags = SceneAuraActive,
         .form_or_stat_hint = 0U,
+        .view_z = 0.0F,
     };
     runtime::EmitSustainedBattleAuras(field_poison, 2, 0U, 0);
     CHECK(platform::gfx::ActiveParticleCount() > 0U);
@@ -1378,6 +1379,7 @@ TEST_CASE("feedback PR 262: elemental weapons, animated motifs, AoE serial, Tiam
         .status_flags = 0U,
         .aura_flags = SceneAuraActive | SceneAuraDragonForm,
         .form_or_stat_hint = 11U,
+        .view_z = 0.0F,
     };
     runtime::EmitSustainedBattleAuras(tiamat_env, 2, 0U, 2);
     platform::gfx::StepWeatherParticles(0.05F);
@@ -1442,6 +1444,40 @@ TEST_CASE("feedback PR 262: elemental weapons, animated motifs, AoE serial, Tiam
     off_hit.screen_y = 120;
     runtime::DispatchVisualFeedbackEvent(off_hit, 2, 0, 0);
     CHECK(platform::gfx::ActiveParticleCount() == 0U);
+
+    // VulnFireDouse vs VulnHolyGloom sustained aura distinction and StatBuff hint preservation.
+    {
+        FieldEnvironment fire_env{};
+        fire_env.region = SceneBattle;
+        fire_env.combatant_count = 1U;
+        fire_env.combatants[0] = {
+            .screen_x = 160,
+            .screen_y = 120,
+            .status_flags = 0U,
+            .aura_flags = static_cast<uint16_t>(SceneAuraActive | SceneAuraVulnFire),
+            .form_or_stat_hint = 0U,
+            .view_z = 1200.0F,
+        };
+        platform::gfx::ClearParticles();
+        runtime::EmitSustainedBattleAuras(fire_env, 2, 0U, 0);
+        CHECK(platform::gfx::ActiveParticleCount() > 0U);
+
+        FieldEnvironment both_env = fire_env;
+        both_env.combatants[0].aura_flags =
+            static_cast<uint16_t>(SceneAuraActive | SceneAuraVulnFire | SceneAuraStatBuff);
+        both_env.combatants[0].form_or_stat_hint = 2U;
+        const auto sig = platform::gfx::ResolveCombatantAuraSignature(both_env.combatants[0]);
+        CHECK(sig.priority > 0);
+        const auto holy_sig = platform::gfx::ResolveCombatantAuraSignature(BattleCombatantVisual{
+            .screen_x = 160,
+            .screen_y = 120,
+            .status_flags = 0U,
+            .aura_flags = static_cast<uint16_t>(SceneAuraActive | SceneAuraVulnCurse),
+            .form_or_stat_hint = 0U,
+            .view_z = 1200.0F,
+        });
+        CHECK(holy_sig.priority > 0);
+    }
 
     platform::gfx::SetActiveVisualViewportWidth(320);
     platform::gfx::SyncVisualFxLightControls({});

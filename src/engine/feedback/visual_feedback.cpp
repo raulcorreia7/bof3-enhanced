@@ -1384,6 +1384,10 @@ SustainedStatusKind PickAuraKind(const BattleCombatantVisual& c, bool& out_found
     {
         return SustainedStatusKind::StanceFocus;
     }
+    if ((c.aura_flags & SceneAuraVulnFire) != 0U)
+    {
+        return SustainedStatusKind::VulnFireDouse;
+    }
     if ((c.aura_flags & SceneAuraVulnCurse) != 0U)
     {
         return SustainedStatusKind::VulnHolyGloom;

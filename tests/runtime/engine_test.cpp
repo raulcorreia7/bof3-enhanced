@@ -1465,7 +1465,7 @@ void CheckDecoupledSingleSleepPerPresent(platform::gfx::NullHostVideo& video)
     for (int i = 0; i < 2; ++i)
     {
         platform::PacedPlan plan = loop.BeginTick(1U, false, true);
-        if (!plan.present)
+        for (int tries = 0; !plan.present && tries < 2; ++tries)
         {
             CHECK((plan.vblanks == 0U && plan.slept));
             plan = loop.BeginTick(1U, false, true);

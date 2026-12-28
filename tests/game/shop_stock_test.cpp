@@ -9,6 +9,7 @@
 #include "base/os/os.h"
 #include "engine/diagnostics/observe.h"
 #include "engine/input/keybindings.h"
+#include "engine/settings/cli_options.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
 #include "runtime/machine.h"
@@ -177,7 +178,7 @@ bool PressShopButton(runtime::Machine& machine, std::uint16_t button)
             {
                 return false;
             }
-            platform::DefaultVideo().Present();
+            platform::gfx::DefaultVideo().Present();
         }
     }
     return true;
@@ -312,13 +313,17 @@ bool CheckPurchasedSave(const ShopPurchaseState& expected)
 bool VisitShop(psx::IDiscSource& disc, const runtime::InputScript& route,
                const ShopTable& definitions)
 {
+    const runtime::Options options{};
     runtime::SessionObserver observer;
-    auto machine = runtime::Machine::Create(disc, bof3::GameDescriptor(), platform::DefaultVideo());
+    observer.Start(options, bof3::GameDescriptor().overlays);
+    auto machine =
+        runtime::Machine::Create(disc, bof3::GameDescriptor(), platform::gfx::DefaultVideo());
     if (!machine || !MatchesStock(definitions))
     {
         return false;
     }
     psx::SetFastCdLoad(true);
+    psx::SetDeterministicMode(true);
     machine->SetOnImagesChanged(
         [](const runtime::OverlayRegistry& images, void* user)
         { static_cast<runtime::SessionObserver*>(user)->OnImagesChanged(images); }, &observer);
@@ -338,7 +343,7 @@ bool VisitShop(psx::IDiscSource& disc, const runtime::InputScript& route,
             std::fprintf(stderr, "McNeil route failed at %d\n", tick);
             return false;
         }
-        platform::DefaultVideo().Present();
+        platform::gfx::DefaultVideo().Present();
         const auto vsync = static_cast<std::int64_t>(machine->VSync());
         observer.OnVBlank(vsync, machine->Frame().display_on);
         const auto opened = observer.EventVBlank("image:emi/etc/shop/00");

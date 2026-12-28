@@ -1567,6 +1567,7 @@ bool EqualsIgnoreCaseAscii(std::string_view a, std::string_view b) noexcept
         .flicker_amp = 0.0F,
         .flicker_hz = 0.0F,
         .enabled = true,
+        .spell_derived = true,
     };
 }
 

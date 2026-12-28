@@ -167,20 +167,11 @@ SDL_GPUDevice* CreateVulkanGpuDevice(bool debug_mode, VulkanDeviceProfile* negot
     return nullptr;
 }
 
-namespace
-{
-[[nodiscard]] bool EnvTruthy(const char* name) noexcept
-{
-    const char* value = core::GetEnv(name);
-    return value != nullptr && value[0] != '\0' && std::string_view(value) != "0";
-}
-} // namespace
-
 bool IsHandheldApuAdapter(const char* name, const char* driver) noexcept
 {
-    constexpr std::array<const char*, 10> kHandheldKeys = {
-        "vangogh", "0405",       "aerith", "sepia", "rembrandt",
-        "phoenix", "hawk point", "780m",   "680m",  "z1 extreme",
+    constexpr std::array<const char*, 11> kHandheldKeys = {
+        "vangogh", "0405",       "0932", "aerith", "sephiroth",  "rembrandt",
+        "phoenix", "hawk point", "780m", "680m",   "z1 extreme",
     };
     for (const char* key : kHandheldKeys)
     {
@@ -256,13 +247,14 @@ bool IsLowPowerIgpuAdapter(const char* name, const char* driver) noexcept
 
 bool IsHandheldGpuHost(const char* name, const char* driver) noexcept
 {
-    return IsHandheldApuAdapter(name, driver) || EnvTruthy("SteamDeck");
+    return IsHandheldApuAdapter(name, driver) || core::EnvFlagTruthy("SteamDeck");
 }
 
 bool IsGamescopeOrHandheldSession() noexcept
 {
-    return EnvTruthy("GAMESCOPE_WAYLAND_DISPLAY") || EnvTruthy("STEAM_GAMEPADUI") ||
-           EnvTruthy("SteamDeck") || EnvTruthy("SteamOS");
+    return core::EnvFlagTruthy("GAMESCOPE_WAYLAND_DISPLAY") ||
+           core::EnvFlagTruthy("STEAM_GAMEPADUI") || core::EnvFlagTruthy("SteamDeck") ||
+           core::EnvFlagTruthy("SteamOS");
 }
 
 } // namespace platform::gfx

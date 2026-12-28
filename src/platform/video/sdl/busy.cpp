@@ -57,12 +57,16 @@ bool ParseCount(std::string_view value, std::uint64_t& out) noexcept
     return std::from_chars(value.data(), value.data() + value.size(), out).ec == std::errc{};
 }
 
-DrmBusyTotals ReadDrmTotals(std::string_view driver)
+struct DrmPollSample
 {
-    DrmBusyTotals totals;
+    DrmBusyTotals busy;
+    DrmBusyTotals total_cycles;
+};
+
 #ifdef __linux__
-    std::vector<std::pair<std::string, std::uint64_t>> seen;
-    seen.reserve(8U);
+void DiscoverDrmFdinfoPaths(std::vector<std::filesystem::path>& out_paths)
+{
+    out_paths.clear();
     std::error_code error;
     for (std::filesystem::directory_iterator it("/proc/self/fd", error), end; !error && it != end;
          it.increment(error))
@@ -73,31 +77,75 @@ DrmBusyTotals ReadDrmTotals(std::string_view driver)
         {
             continue;
         }
-        const core::memory::UniqueFile file = core::OpenFile(
-            std::filesystem::path("/proc/self/fdinfo") / it->path().filename(), "rb");
-        if (!file)
+        out_paths.push_back(std::filesystem::path("/proc/self/fdinfo") / it->path().filename());
+    }
+}
+#endif
+
+DrmPollSample ReadDrmTotals(std::string_view driver, std::vector<std::filesystem::path>& cached)
+{
+    DrmPollSample sample;
+#ifdef __linux__
+    constexpr std::size_t kMaxClients = 16U;
+    std::array<std::pair<std::string, std::uint64_t>, kMaxClients> seen{};
+    std::size_t seen_count = 0U;
+    if (cached.empty())
+    {
+        DiscoverDrmFdinfoPaths(cached);
+    }
+    auto read_all = [&]() -> bool
+    {
+        bool any_opened = false;
+        for (const auto& path : cached)
         {
-            continue;
+            const core::memory::UniqueFile file = core::OpenFile(path, "rb");
+            if (!file)
+            {
+                continue;
+            }
+            any_opened = true;
+            std::array<char, kFdinfoBytes> buffer{};
+            const std::string_view text{buffer.data(),
+                                        std::fread(buffer.data(), 1U, buffer.size(), file.get())};
+            const auto client = ParseDrmFdinfo(text, driver);
+            if (!client)
+            {
+                continue;
+            }
+            bool duplicate = false;
+            for (std::size_t i = 0U; i < seen_count; ++i)
+            {
+                if (seen[i].first == client->device && seen[i].second == client->client)
+                {
+                    duplicate = true;
+                    break;
+                }
+            }
+            if (!duplicate)
+            {
+                if (seen_count < kMaxClients)
+                {
+                    seen[seen_count++] = {client->device, client->client};
+                }
+                sample.busy[client->device] += client->busy_ns;
+                if (client->total_cycles > 0U)
+                {
+                    sample.total_cycles[client->device] += client->total_cycles;
+                }
+            }
         }
-        std::array<char, kFdinfoBytes> buffer{};
-        const std::string_view text{buffer.data(),
-                                    std::fread(buffer.data(), 1U, buffer.size(), file.get())};
-        const auto client = ParseDrmFdinfo(text, driver);
-        if (!client)
-        {
-            continue;
-        }
-        const std::pair<std::string, std::uint64_t> key{client->device, client->client};
-        if (std::ranges::find(seen, key) == seen.end())
-        {
-            seen.push_back(key);
-            totals[client->device] += client->busy_ns;
-        }
+        return any_opened;
+    };
+    if (!cached.empty() && !read_all())
+    {
+        DiscoverDrmFdinfoPaths(cached);
+        (void)read_all();
     }
 #else
     (void)driver;
+    (void)cached;
 #endif
-    return totals;
+    return sample;
 }
 
 struct NvmlUtilization
@@ -215,6 +263,8 @@ struct GPUBusyState
     std::uint64_t last_ns = 0U;
     std::optional<GPUBusy> cached;
     DrmBusyTotals totals;
+    DrmBusyTotals total_cycles;
+    std::vector<std::filesystem::path> cached_fdinfo_paths;
     std::unique_ptr<NvmlDevice> nvml;
 };
 
@@ -241,7 +291,13 @@ std::optional<GPUBusy> SampleNvml(GPUBusyState& state, std::string_view renderer
 
 std::optional<DrmClientBusy> ParseDrmFdinfo(std::string_view text, std::string_view driver)
 {
-    if (driver.empty() || FdinfoValue(text, "drm-driver") != driver)
+    if (driver.empty())
+    {
+        return std::nullopt;
+    }
+    const std::string_view fd_driver = FdinfoValue(text, "drm-driver");
+    const bool driver_match = fd_driver == driver || (driver == "i915" && fd_driver == "xe");
+    if (!driver_match)
     {
         return std::nullopt;
     }
@@ -257,6 +313,12 @@ std::optional<DrmClientBusy> ParseDrmFdinfo(std::string_view text, std::string_v
         {
             return out;
         }
+    }
+    if (ParseCount(FdinfoValue(text, "drm-cycles-rcs"), out.busy_ns) &&
+        ParseCount(FdinfoValue(text, "drm-total-cycles-rcs"), out.total_cycles) &&
+        out.total_cycles > 0U)
+    {
+        return out;
     }
     return std::nullopt;
 }
@@ -292,10 +354,27 @@ std::optional<float> DrmBusyPercent(const DrmBusyTotals& before, const DrmBusyTo
 std::optional<GPUBusy> SampleDrm(GPUBusyState& state, std::string_view driver,
                                  std::uint64_t wall_ns)
 {
-    auto totals = ReadDrmTotals(driver);
+    auto sample = ReadDrmTotals(driver, state.cached_fdinfo_paths);
     const bool fresh = state.last_ns != 0U && wall_ns < kStaleNs;
-    const auto percent = fresh ? DrmBusyPercent(state.totals, totals, wall_ns) : std::nullopt;
-    state.totals = std::move(totals);
+    std::optional<float> percent;
+    if (fresh)
+    {
+        if (sample.total_cycles.size() == 1U && sample.busy.size() == 1U)
+        {
+            const auto& [dev, cur_total] = *sample.total_cycles.begin();
+            const auto prev_total = state.total_cycles.find(dev);
+            if (prev_total != state.total_cycles.end() && cur_total > prev_total->second)
+            {
+                percent = DrmBusyPercent(state.totals, sample.busy, cur_total - prev_total->second);
+            }
+        }
+        else
+        {
+            percent = DrmBusyPercent(state.totals, sample.busy, wall_ns);
+        }
+    }
+    state.totals = std::move(sample.busy);
+    state.total_cycles = std::move(sample.total_cycles);
     if (percent)
     {
         return GPUBusy{.percent = *percent, .whole_device = false};

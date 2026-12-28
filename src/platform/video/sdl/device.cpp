@@ -12,6 +12,7 @@
 #include "platform/video/gpu_frame_replay.h"
 #include "platform/video/hdr_color.h"
 #include "platform/video/quad_geometry.h"
+#include "platform/video/sdl/pass_table.h"
 #include "platform/video/sdl/vulkan_device.h"
 #include "platform/video/shader_hot_reload.h"
 #include "platform/video/shaders/psx_spv.h"
@@ -617,7 +618,7 @@ bool CreateDeviceAndSwapchain(SDL_Window* window, bool headless)
     ActiveGPU().present.feature_caps = caps;
     ActiveGPU().present.render_overrides_any = HasAnyRenderOverrides();
     ActiveGPU().res.linear_light_format = detail::SelectLinearLightFormat(caps.supports_hdr_float);
-    if (caps.is_handheld_apu &&
+    if ((caps.is_handheld_apu || caps.is_low_power_igpu) &&
         ActiveGPU().tex_cache.tex_scale_budget_bytes == kDefaultTexScaleCacheBudgetBytes)
     {
         ActiveGPU().tex_cache.tex_scale_budget_bytes = 32ULL * 1024ULL * 1024ULL;
@@ -786,103 +787,6 @@ SDL_GPUGraphicsPipeline* EnsureCachedFullscreenPipeline(
     }
     return pipe.Get();
 }
-
-void FillWantedLightSlots(std::array<bool, kPostSlotCount>& want, const GPUContext& g) noexcept
-{
-    const bool battle_reveal_active =
-        g.present.BattleRevealActiveFor(g.present.pages[0].environment.region) ||
-        g.present.BattleRevealActiveFor(g.present.pages[1].environment.region);
-    const bool want_light = g.LightingEnabled() || battle_reveal_active;
-    const bool interp = g.motion_state.motion_interpolation_mode > 0;
-    const bool want_depth = want_light && g.targets.scene_depth_mrt_supported;
-    const bool want_mat = g.LightingEnabled() && (g.present.pages[0].material_normal ||
-                                                  g.present.pages[1].material_normal);
-    want[static_cast<std::size_t>(PostSlot::LightMask)] = want_light;
-    want[static_cast<std::size_t>(PostSlot::LightMidpoint)] = want_light && interp;
-    want[static_cast<std::size_t>(PostSlot::SceneDepth)] = want_depth;
-    want[static_cast<std::size_t>(PostSlot::SceneDepthMidpoint)] = want_depth && interp;
-    want[static_cast<std::size_t>(PostSlot::MaterialNormal)] = want_mat;
-    want[static_cast<std::size_t>(PostSlot::MaterialNormalMidpoint)] = want_mat && interp;
-    want[static_cast<std::size_t>(PostSlot::BattleActor)] = battle_reveal_active;
-    want[static_cast<std::size_t>(PostSlot::BattleActorMidpoint)] = battle_reveal_active && interp;
-    want[static_cast<std::size_t>(PostSlot::BattleReveal)] = battle_reveal_active;
-    const bool keep_dedicated = g.res.headless_mode;
-    want[static_cast<std::size_t>(PostSlot::LightAo)] = g.SceneEffectsEnabled();
-    want[static_cast<std::size_t>(PostSlot::LightVis)] = g.SceneEffectsEnabled();
-    want[static_cast<std::size_t>(PostSlot::LightComposite)] =
-        keep_dedicated && g.SceneEffectsEnabled();
-    want[static_cast<std::size_t>(PostSlot::FieldEffects)] =
-        keep_dedicated && (g.present.field_effects.Enabled() || g.present.render_overrides_scene);
-    const bool want_cascade = g.present.radiance_cascades != 0 || g.present.render_overrides_scene;
-    for (auto slot : {PostSlot::LightScene, PostSlot::LightEven, PostSlot::LightOdd})
-    {
-        want[static_cast<std::size_t>(slot)] = want_cascade;
-    }
-}
-
-std::array<bool, kPostSlotCount> ComputeWantedPostSlots() noexcept
-{
-    const GPUContext& g = ActiveGPU();
-    const bool want_smaa = (g.present.post_aa_mode == PostAaMode::Smaa);
-    const bool want_cmaa2 = (g.present.post_aa_mode == PostAaMode::Cmaa2);
-    const bool want_fsr = (g.present.present_shader == static_cast<int>(OutputFilter::Fsr1));
-    const bool keep_dedicated = g.res.headless_mode;
-    std::array<bool, kPostSlotCount> want{};
-    want[static_cast<std::size_t>(PostSlot::Downsample)] =
-        keep_dedicated && (g.present.aa_mode == AntiAliasMode::Ssaa2x);
-    want[static_cast<std::size_t>(PostSlot::Chroma)] = g.present.chroma_smooth;
-    want[static_cast<std::size_t>(PostSlot::Deband)] =
-        keep_dedicated && (g.present.dither_setting == static_cast<int>(DitherMode::Deband));
-    want[static_cast<std::size_t>(PostSlot::Fxaa)] =
-        keep_dedicated && (g.present.post_aa_mode == PostAaMode::Fxaa);
-    want[static_cast<std::size_t>(PostSlot::SmaaEdge)] = want_smaa;
-    want[static_cast<std::size_t>(PostSlot::SmaaWeight)] = want_smaa;
-    want[static_cast<std::size_t>(PostSlot::SmaaBlend)] = keep_dedicated && want_smaa;
-    want[static_cast<std::size_t>(PostSlot::Cmaa2Edge)] = want_cmaa2;
-    want[static_cast<std::size_t>(PostSlot::Cmaa2Blend)] = keep_dedicated && want_cmaa2;
-    for (auto slot :
-         {PostSlot::BloomDown0, PostSlot::BloomDown1, PostSlot::BloomDown2, PostSlot::BloomDown3,
-          PostSlot::BloomUp2, PostSlot::BloomUp1, PostSlot::BloomUp0})
-    {
-        want[static_cast<std::size_t>(slot)] = g.present.post_effects.bloom != 0;
-    }
-    want[static_cast<std::size_t>(PostSlot::BloomUp)] =
-        keep_dedicated && (g.present.post_effects.bloom != 0);
-    want[static_cast<std::size_t>(PostSlot::Dof)] =
-        keep_dedicated && (g.present.post_effects.depth_of_field != 0);
-    want[static_cast<std::size_t>(PostSlot::FsrEasu)] = want_fsr;
-    const auto effect = g.present.display_effect;
-    const bool screen = effect != DisplayEffect::None && !IsWorldStylisticDisplayEffect(effect);
-    want[static_cast<std::size_t>(PostSlot::DisplayPre)] = screen;
-    want[static_cast<std::size_t>(PostSlot::DisplayCoolShadows)] =
-        keep_dedicated && (effect == DisplayEffect::CoolShadows);
-    want[static_cast<std::size_t>(PostSlot::DisplaySelectiveGlow)] =
-        keep_dedicated && (effect == DisplayEffect::SelectiveGlow);
-    want[static_cast<std::size_t>(PostSlot::DisplayMid)] =
-        effect == DisplayEffect::NtscCrt || effect == DisplayEffect::NtscCrtHeavy;
-    // A settings change can be presented while the game's ordering tables are paused.
-    want[static_cast<std::size_t>(PostSlot::GameUIPage0)] = g.present.pages[0].HasGameUI();
-    want[static_cast<std::size_t>(PostSlot::GameUIPage1)] = g.present.pages[1].HasGameUI();
-    want[static_cast<std::size_t>(PostSlot::TopFadePage0)] = g.present.pages[0].HasTopFade();
-    want[static_cast<std::size_t>(PostSlot::TopFadePage1)] = g.present.pages[1].HasTopFade();
-    want[static_cast<std::size_t>(PostSlot::LayerComposite)] =
-        g.present.pages[0].HasOverlayLayers() || g.present.pages[1].HasOverlayLayers() ||
-        g.present.LayerIsolationEligible(g.display_rgb24, true);
-    want[static_cast<std::size_t>(PostSlot::WeatherParticle)] =
-        !g.present.light_controls.reduced_motion && HasActiveWeatherParticles();
-    want[static_cast<std::size_t>(PostSlot::DisplayHdrOut)] =
-        (g.present.HdrActive() || g.present.hdr.tonemap != TonemapMode::None) &&
-        (want_fsr || screen);
-    FillWantedLightSlots(want, g);
-    const bool want_live_pool =
-        !g.res.headless_mode &&
-        (g.SceneEffectsEnabled() || g.present.post_effects.bloom != 0 ||
-         g.present.post_effects.depth_of_field != 0 || g.present.post_aa_mode != PostAaMode::None ||
-         g.present.dither_setting == static_cast<int>(DitherMode::Deband));
-    want[static_cast<std::size_t>(PostSlot::PingPongA)] = want_live_pool;
-    want[static_cast<std::size_t>(PostSlot::PingPongB)] = want_live_pool;
-    return want;
-}
 }
 
 PostPassResource& PostPass(PostSlot slot) noexcept
@@ -932,7 +836,22 @@ void WarmDeferredPipelines()
 #else
     constexpr bool kIsAndroid = false;
 #endif
-    if (!ShouldWarmDeferredPipelines(kIsAndroid, ActiveGPU().present.feature_caps.tier))
+    const auto& gpu = ActiveGPU();
+    if (!ShouldWarmDeferredPipelines(kIsAndroid, gpu.present.feature_caps.tier))
+    {
+        return;
+    }
+    const auto& present = gpu.present;
+    const bool high_tier = present.feature_caps.tier >= GpuFeatureTier::High;
+    const bool lighting_enabled =
+        present.radiance_cascades != 0 || present.soft_shadows != 0 ||
+        present.light_controls.ambient_occlusion != 0 || present.light_controls.pbr_shading != 0 ||
+        present.light_controls.diorama_details || present.render_overrides_any;
+    const bool field_fx_enabled =
+        present.field_effects.depth_fog != 0 || present.field_effects.water_effects != 0 ||
+        present.field_effects.scene_detail != 0 || present.field_effects.weather != 0;
+    const bool reveal_enabled = present.light_controls.battle_modern_fx != 0;
+    if (!high_tier && !lighting_enabled && !field_fx_enabled && !reveal_enabled)
     {
         return;
     }
@@ -945,22 +864,32 @@ void WarmDeferredPipelines()
     constexpr std::uint32_t kLightCascadeSamplers = 2U;
     constexpr std::uint32_t kModUbos = 2U;
     const SDL_GPUTextureFormat light_fmt = LinearLightFormat();
-    (void)EnsurePostPipeline(PostPass(PostSlot::LightScene), kLightSceneSpv, kLightSceneSpvLen,
-                             light_fmt, kLightSceneSamplers, kModUbos);
-    (void)EnsurePostPipeline(PostPass(PostSlot::LightAo), kLightAoSpv, kLightAoSpvLen,
-                             LightAoFormat(), kLightAoSamplers, kModUbos,
-                             SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM);
-    (void)EnsurePostPipeline(PostPass(PostSlot::LightComposite), kLightCompositeSpv,
-                             kLightCompositeSpvLen, post_fmt, kLightCompositeSamplers, kModUbos);
-    (void)EnsurePostPipeline(PostPass(PostSlot::FieldEffects), kFieldEffectsSpv,
-                             kFieldEffectsSpvLen, post_fmt, kFieldEffectsSamplers, kModUbos);
-    constexpr std::uint32_t kBattleRevealSamplers = 3U;
-    (void)EnsurePostPipeline(PostPass(PostSlot::BattleReveal), kBattleRevealSpv,
-                             kBattleRevealSpvLen, post_fmt, kBattleRevealSamplers, 1U);
-    (void)EnsurePostPipeline(PostPass(PostSlot::LightEven), kLightCascadeSpv, kLightCascadeSpvLen,
-                             CascadeFormat(), kLightCascadeSamplers, 1U);
-    (void)EnsurePostPipeline(PostPass(PostSlot::LightOdd), kLightCascadeSpv, kLightCascadeSpvLen,
-                             CascadeFormat(), kLightCascadeSamplers, 1U);
+    if (high_tier || lighting_enabled)
+    {
+        (void)EnsurePostPipeline(PostPass(PostSlot::LightScene), kLightSceneSpv, kLightSceneSpvLen,
+                                 light_fmt, kLightSceneSamplers, kModUbos);
+        (void)EnsurePostPipeline(PostPass(PostSlot::LightAo), kLightAoSpv, kLightAoSpvLen,
+                                 LightAoFormat(), kLightAoSamplers, kModUbos,
+                                 SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM);
+        (void)EnsurePostPipeline(PostPass(PostSlot::LightComposite), kLightCompositeSpv,
+                                 kLightCompositeSpvLen, post_fmt, kLightCompositeSamplers,
+                                 kModUbos);
+        (void)EnsurePostPipeline(PostPass(PostSlot::LightEven), kLightCascadeSpv,
+                                 kLightCascadeSpvLen, CascadeFormat(), kLightCascadeSamplers, 1U);
+        (void)EnsurePostPipeline(PostPass(PostSlot::LightOdd), kLightCascadeSpv,
+                                 kLightCascadeSpvLen, CascadeFormat(), kLightCascadeSamplers, 1U);
+    }
+    if (high_tier || field_fx_enabled)
+    {
+        (void)EnsurePostPipeline(PostPass(PostSlot::FieldEffects), kFieldEffectsSpv,
+                                 kFieldEffectsSpvLen, post_fmt, kFieldEffectsSamplers, kModUbos);
+    }
+    if (high_tier || reveal_enabled)
+    {
+        constexpr std::uint32_t kBattleRevealSamplers = 3U;
+        (void)EnsurePostPipeline(PostPass(PostSlot::BattleReveal), kBattleRevealSpv,
+                                 kBattleRevealSpvLen, post_fmt, kBattleRevealSamplers, 1U);
+    }
 }
 
 SDL_GPUTexture* CreateFrameTexture2D(SDL_GPUDevice* dev, unsigned w, unsigned h,
@@ -1179,10 +1108,10 @@ SDL_GPUTexture* EnsurePostTarget(PostPassResource& slot, unsigned w, unsigned h,
 
 void ReleaseUnusedPostPasses()
 {
-    const std::array<bool, kPostSlotCount> want = ComputeWantedPostSlots();
+    const std::uint64_t want = ComputeWantedPostSlotMask(ActiveGPU());
     for (std::size_t i = 0; i < kPostSlotCount; ++i)
     {
-        if (!want[i] && ActiveGPU().res.post_passes[i].target)
+        if ((want & (std::uint64_t{1U} << i)) == 0U && ActiveGPU().res.post_passes[i].target)
         {
             ActiveGPU().res.post_passes[i].ResetTarget();
         }

@@ -1087,20 +1087,31 @@ public:
         int effective_frame_limit = app.settings.frame_limit;
         if (!m_pacing.uncapped_sim)
         {
-            const auto gpu_caps = platform::gfx::QueryGpuFeatureCapabilities();
-            const bool cap_handheld = platform::gfx::IsGamescopeOrHandheldSession();
-            const bool cap_low_power =
-                gpu_caps.is_low_power_igpu || gpu_caps.tier == platform::gfx::GpuFeatureTier::Basic;
-            if (cap_handheld || cap_low_power)
+            static std::uint64_t s_cached_disp_gen = std::numeric_limits<std::uint64_t>::max();
+            static int s_cached_ceiling = 0;
+            const std::uint64_t disp_gen = platform::gfx::DisplayConfigGeneration();
+            if (disp_gen != s_cached_disp_gen)
             {
-                const int display_hz =
-                    static_cast<int>(std::lround(platform::gfx::DisplayRefreshHz()));
-                const int ceiling = cap_handheld ? display_hz : std::min(display_hz, 60);
-                if (ceiling >= 30 && (effective_frame_limit == core::kFrameLimitUnlimited ||
-                                      effective_frame_limit > ceiling))
+                s_cached_disp_gen = disp_gen;
+                const auto gpu_caps = platform::gfx::QueryGpuFeatureCapabilities();
+                const bool cap_handheld = platform::gfx::IsGamescopeOrHandheldSession();
+                const bool cap_low_power = gpu_caps.is_low_power_igpu ||
+                                           gpu_caps.tier == platform::gfx::GpuFeatureTier::Basic;
+                if (cap_handheld || cap_low_power)
                 {
-                    effective_frame_limit = ceiling;
+                    const int display_hz =
+                        static_cast<int>(std::lround(platform::gfx::DisplayRefreshHz()));
+                    s_cached_ceiling = cap_handheld ? display_hz : std::min(display_hz, 60);
                 }
+                else
+                {
+                    s_cached_ceiling = 0;
+                }
+            }
+            if (s_cached_ceiling >= 30 && (effective_frame_limit == core::kFrameLimitUnlimited ||
+                                           effective_frame_limit > s_cached_ceiling))
+            {
+                effective_frame_limit = s_cached_ceiling;
             }
         }
         m_loop.SetFrameLimit(effective_frame_limit);

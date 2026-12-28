@@ -44,6 +44,7 @@ struct DrmClientBusy
     std::string device;
     std::uint64_t client = 0;
     std::uint64_t busy_ns = 0;
+    std::uint64_t total_cycles = 0;
 };
 
 using DrmBusyTotals = ankerl::unordered_dense::map<std::string, std::uint64_t>;

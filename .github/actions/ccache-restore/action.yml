@@ -41,7 +41,7 @@ runs:
         echo "CCACHE_DEPEND=1" >> "$GITHUB_ENV"
         echo "CCACHE_NOHASHDIR=1" >> "$GITHUB_ENV"
         echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
-        echo "CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime" >> "$GITHUB_ENV"
+        echo "CCACHE_SLOPPINESS=time_macros,include_file_mtime,include_file_ctime" >> "$GITHUB_ENV"
         if [ "${{ runner.environment }}" = "self-hosted" ]; then
           echo "CCACHE_MAXSIZE=16G" >> "$GITHUB_ENV"
           if [ -d /cache/ccache ]; then

@@ -1905,26 +1905,26 @@ static int TestAllMechanicsScalingAndLifecycle(void)
     Rewards_Configure(&opts);
     g_Battle.party_count = 1;
     SeedMirrorMember(0, CHAR_ID_RYU_ADULT, CHAR_ID_RYU_ADULT, 200, 0, 0, 0,
-                     (u16)(STATUS_AILMENT_MASK | STATUS_UNK_0 | STATUS_UNK_1 | STATUS_KO), 5,
+                     (u16)(STATUS_AILMENT_MASK | STATUS_REGEN_HALF | STATUS_UNK_1 | STATUS_KO), 5,
                      PARTY_FLAG_JOINED | 0x04U);
     SeedMirrorMember(1, CHAR_ID_NINA_ADULT, CHAR_ID_NINA_ADULT, 200, 300, 0, 0,
-                     (u16)(STATUS_UNK_0 | STATUS_LOW_HP), 4, PARTY_FLAG_JOINED | 0x04U);
+                     (u16)(STATUS_REGEN_HALF | STATUS_LOW_HP), 4, PARTY_FLAG_JOINED | 0x04U);
     // Defeat (result == 2 or BATTLE_RESULT_DEFEAT) leaves everything untouched
     CHECK(Event(HOOK_BATTLE_END, 2) == 0 && Event(HOOK_BATTLE_END, 4) == 0 &&
-          (g_Game.members[0].chr.status & STATUS_UNK_0) != 0 && s_rebuild_stats_calls == 0);
+          (g_Game.members[0].chr.status & STATUS_REGEN_HALF) != 0 && s_rebuild_stats_calls == 0);
     CHECK(Event(HOOK_BATTLE_START) == 0);
     g_Battle.outcome.result = BATTLE_RESULT_DEFEAT;
-    CHECK(Event(HOOK_BATTLE_END, 4) == 0 && (g_Game.members[0].chr.status & STATUS_UNK_0) != 0 &&
+    CHECK(Event(HOOK_BATTLE_END, 4) == 0 && (g_Game.members[0].chr.status & STATUS_REGEN_HALF) != 0 &&
           s_rebuild_stats_calls == 0);
     g_Battle.outcome.result = 0;
 
     // Victory (result == 1) preserves KO & ailments until result == 4 writeback
     CHECK(Event(HOOK_BATTLE_START) == 0 && Event(HOOK_BATTLE_END, 1) == 0 &&
-          (g_Game.members[0].chr.status & (STATUS_KO | STATUS_UNK_0)) ==
-              (STATUS_KO | STATUS_UNK_0) &&
+          (g_Game.members[0].chr.status & (STATUS_KO | STATUS_REGEN_HALF)) ==
+              (STATUS_KO | STATUS_REGEN_HALF) &&
           s_rebuild_stats_calls == 0);
     CHECK(Event(HOOK_BATTLE_END, 4) == 0 &&
-          (g_Game.members[0].chr.status & (STATUS_AILMENT_MASK | STATUS_UNK_0 | STATUS_UNK_1)) ==
+          (g_Game.members[0].chr.status & (STATUS_AILMENT_MASK | STATUS_REGEN_HALF | STATUS_UNK_1)) ==
               0 &&
           (g_Game.members[0].chr.status & STATUS_KO) != 0 && g_Game.members[0].chr.hp == 0 &&
           (g_Game.members[0].chr.party_flags & 0x04U) != 0 && g_Game.members[0].chr.fatigue == 0 &&
@@ -1952,7 +1952,7 @@ static int TestAllMechanicsScalingAndLifecycle(void)
     Rewards_Configure(&opts);
     g_GameMode = GAME_MODE_BATTLE;
     SeedMirrorMember(0, CHAR_ID_WHELP, CHAR_ID_RYU_ADULT, 400, 200, 0, 0,
-                     (u16)(STATUS_AILMENT_MASK | STATUS_UNK_0 | STATUS_UNK_1), 3,
+                     (u16)(STATUS_AILMENT_MASK | STATUS_REGEN_HALF | STATUS_UNK_1), 3,
                      PARTY_FLAG_JOINED | 0x04U);
     g_Game.members[0].status_counter = 5;
     g_Game.members[0].palette_fade = 2;

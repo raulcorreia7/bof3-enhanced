@@ -46,7 +46,8 @@ enum
     SceneAuraWardBarrier = 1 << 4,
     SceneAuraStatBuff = 1 << 5,
     SceneAuraStatDebuff = 1 << 6,
-    SceneAuraVulnCurse = 1 << 7
+    SceneAuraVulnCurse = 1 << 7,
+    SceneAuraVulnFire = 1 << 8
 };
 
 enum
@@ -60,8 +61,9 @@ typedef struct
     int16_t screen_x;
     int16_t screen_y;
     uint16_t status_flags;
-    uint8_t aura_flags;
+    uint16_t aura_flags;
     uint8_t form_or_stat_hint;
+    float view_z;
 } BattleCombatantVisual;
 
 typedef struct
@@ -70,6 +72,7 @@ typedef struct
     uint32_t frame;
     int16_t foot_x;
     int16_t foot_y;
+    float foot_view_z;
     int walking;
     float cam_x;
     float cam_y;
@@ -80,8 +83,10 @@ typedef struct
     uint16_t active_bmagic_id;
     int16_t active_actor_x;
     int16_t active_actor_y;
+    float active_actor_view_z;
     int16_t target_actor_x;
     int16_t target_actor_y;
+    float target_actor_view_z;
     uint16_t active_ability_id;
     uint16_t active_element_mask;
     uint8_t battle_visual_flags;

@@ -5,6 +5,7 @@
 #include "base/os/os.h"
 #include "engine/diagnostics/observe.h"
 #include "engine/input/keybindings.h"
+#include "engine/settings/cli_options.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
 #include "runtime/machine.h"
@@ -17,6 +18,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 extern "C"
 {
@@ -37,7 +39,9 @@ std::optional<std::int64_t> Event(std::string_view event, const void* user)
 bool VisitBattleCommandMenu(psx::IDiscSource& disc, const runtime::InputScript& route,
                             bool expect_fix)
 {
+    const runtime::Options options{};
     runtime::SessionObserver observer;
+    observer.Start(options, bof3::GameDescriptor().overlays);
     auto machine =
         runtime::Machine::Create(disc, bof3::GameDescriptor(), platform::gfx::DefaultVideo());
     if (!machine)
@@ -49,6 +53,7 @@ bool VisitBattleCommandMenu(psx::IDiscSource& disc, const runtime::InputScript& 
         bof3::GameDescriptor().set_item_rollback_fix(true);
     }
     psx::SetFastCdLoad(true);
+    psx::SetDeterministicMode(true);
     machine->SetOnImagesChanged(
         [](const runtime::OverlayRegistry& images, void* user)
         { static_cast<runtime::SessionObserver*>(user)->OnImagesChanged(images); }, &observer);
@@ -73,6 +78,18 @@ bool VisitBattleCommandMenu(psx::IDiscSource& disc, const runtime::InputScript& 
         {
             std::printf("Battle command menu ready at VBlank %llu\n",
                         static_cast<unsigned long long>(machine->VSync()));
+            // Exercise the fixed command menu through a checkpoint. Its state and selected
+            // party member must survive reinstallation of the battle overlays.
+            if (expect_fix)
+            {
+                std::vector<std::uint8_t> snapshot;
+                if (machine->Snapshot(snapshot) != psx::SnapshotError::Ok ||
+                    machine->Restore(snapshot) != psx::SnapshotError::Ok)
+                {
+                    std::fputs("battle command checkpoint failed\n", stderr);
+                    return false;
+                }
+            }
             return RunBattleRollbackFixture(expect_fix);
         }
     }

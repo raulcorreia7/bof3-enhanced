@@ -102,6 +102,7 @@ struct RenderDynamicLight
     float flicker_amp = 0.0F;
     float flicker_hz = 0.0F;
     bool enabled = true;
+    bool spell_derived = false;
 };
 
 struct RenderLightImpulse

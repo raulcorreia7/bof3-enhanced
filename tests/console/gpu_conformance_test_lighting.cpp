@@ -3707,6 +3707,12 @@ void TestGPUBusyCounters()
     const auto client = detail::ParseDrmFdinfo(kInfo, "amdgpu");
     CHECK((client && client->device == "0000:79:00.0" && client->client == 7U &&
            client->busy_ns == 250U));
+    constexpr std::string_view kXeInfo =
+        "pos:\t0\ndrm-driver:\txe\ndrm-client-id:\t9\ndrm-pdev:\t0000:00:02.0\n"
+        "drm-cycles-rcs:\t400\ndrm-total-cycles-rcs:\t1000\n";
+    const auto xe_client = detail::ParseDrmFdinfo(kXeInfo, "i915");
+    CHECK((xe_client && xe_client->device == "0000:00:02.0" && xe_client->client == 9U &&
+           xe_client->busy_ns == 400U && xe_client->total_cycles == 1000U));
     CHECK(!detail::ParseDrmFdinfo(kInfo, "i915"));
     CHECK(!detail::ParseDrmFdinfo("drm-driver:\tamdgpu\ndrm-engine-gfx:\t1 ns\n", "amdgpu"));
     CHECK(!detail::ParseDrmFdinfo("drm-driver:\tamdgpu\n", "amdgpu"));
@@ -3849,6 +3855,7 @@ void SetupKitchenSinkBattleEnvironment() noexcept
         .status_flags = 0U,
         .aura_flags = SceneAuraActive | SceneAuraDragonForm,
         .form_or_stat_hint = 4U,
+        .view_z = 0.0F,
     };
 }
 
@@ -3934,6 +3941,7 @@ void SetupModernVisualBattleEnvironment() noexcept
         .status_flags = 0U,
         .aura_flags = SceneAuraActive | SceneAuraDragonForm,
         .form_or_stat_hint = 4U,
+        .view_z = 0.0F,
     };
 }
 
@@ -3946,6 +3954,7 @@ void CheckModernVisualYoshikawaAndBoss(const std::vector<std::uint8_t>& baseline
         .status_flags = 0U,
         .aura_flags = 0U,
         .form_or_stat_hint = SceneCombatantEnemyFlag,
+        .view_z = 0.0F,
     };
     g_field_environment.battle_visual_flags |= SceneBattleVisBoss;
     g_field_environment.region = SceneBattle;

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -54,6 +55,86 @@ int EvalDragonTrialTargetLevel(int base_level, int party_avg_level, int world_ti
     const int tier_bias = EvalWorldTierLevelBias(tier, party_avg_level);
     const int target = std::max(base_level, party_avg_level + tier_bias);
     return std::clamp(target, 1, kEnemyLevelCap);
+}
+
+int EvalEffectivePartyLevel(std::span<const int> member_levels) noexcept
+{
+    const std::size_t n = member_levels.size();
+    if (n == 0U)
+    {
+        return 1;
+    }
+    if (n == 1U)
+    {
+        return std::max(1, member_levels[0]);
+    }
+    const std::size_t mid_idx = (n - 1U) / 2U;
+    int median = 1;
+    constexpr std::size_t kStackSortLimit = 64U;
+    if (n <= kStackSortLimit)
+    {
+        std::array<int, kStackSortLimit> buf{};
+        for (std::size_t i = 0U; i < n; ++i)
+        {
+            buf[i] = std::max(1, member_levels[i]);
+        }
+        std::nth_element(buf.begin(), buf.begin() + static_cast<std::ptrdiff_t>(mid_idx),
+                         buf.begin() + static_cast<std::ptrdiff_t>(n));
+        median = buf[mid_idx];
+    }
+    else
+    {
+        int lo = std::max(1, member_levels[0]);
+        int hi = lo;
+        for (const int raw : member_levels)
+        {
+            const int v = std::max(1, raw);
+            lo = std::min(lo, v);
+            hi = std::max(hi, v);
+        }
+        while (lo < hi)
+        {
+            const int mid = lo + ((hi - lo) / 2);
+            std::size_t le_count = 0U;
+            for (const int raw : member_levels)
+            {
+                if (std::max(1, raw) <= mid)
+                {
+                    ++le_count;
+                }
+            }
+            if (le_count > mid_idx)
+            {
+                hi = mid;
+            }
+            else
+            {
+                lo = mid + 1;
+            }
+        }
+        median = lo;
+    }
+
+    const auto med = static_cast<double>(median);
+    const double slack = std::max(6.0, 0.50 * med);
+    const double threshold = med + slack;
+    const double cap_above = std::max(4.0, 0.25 * med);
+    const double half_k = std::max(12.0, 0.75 * med);
+
+    double sum = 0.0;
+    for (const int raw : member_levels)
+    {
+        const auto lvl = static_cast<double>(std::max(1, raw));
+        if (lvl <= threshold)
+        {
+            sum += lvl;
+        }
+        else
+        {
+            sum += threshold + EvalHyperbolicCap(lvl - threshold, cap_above, half_k);
+        }
+    }
+    return std::max(1, static_cast<int>(std::lround(sum / static_cast<double>(n))));
 }
 
 std::int64_t EvalTrueHit2RN(std::int64_t pct) noexcept

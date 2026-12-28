@@ -113,15 +113,15 @@ Optional content is distributed through [mod releases](https://github.com/raulco
 
 ## Developers
 
-| If you want to...                                                    | Read                                                                                               |
-| -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| Build from source and run tests, captures, or graphics checks        | [Building](docs/building.md) and [Testing](docs/testing.md)                                        |
-| Find engine interfaces, hook ABI, or mod API                         | [Architecture](docs/architecture.md), [Hook ABI](docs/hook-abi.md), and [Mod API](docs/mod-api.md) |
-| Understand PGXP, widescreen, 60-240fps smoothing, and RGB24 video    | [Rendering](docs/rendering.md)                                                                     |
-| Inspect overlay tabs, boundaries, and navigation                     | [Overlay](docs/overlay.md)                                                                         |
-| Replay routes, crash bundles, and VBlank timing traces               | [Routes and timing](docs/routes.md)                                                                |
-| Measure frame pacing, CPU, and memory locally or on a remote machine | [Benchmarking](docs/benchmarking.md) and [Remote deployment](docs/deploy.md)                       |
-| Prepare release artifacts or check CI runner policy                  | [Releasing](docs/releasing.md) and [CI runners](docs/ci.md)                                        |
+| If you want to...                                                 | Read                                                                                               |
+| ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Build from source and run tests, captures, or graphics checks     | [Building](docs/building.md) and [Testing](docs/testing.md)                                        |
+| Find engine interfaces, hook ABI, or mod API                      | [Architecture](docs/architecture.md), [Hook ABI](docs/hook-abi.md), and [Mod API](docs/mod-api.md) |
+| Understand PGXP, widescreen, 60-240fps smoothing, and RGB24 video | [Rendering](docs/rendering.md)                                                                     |
+| Inspect overlay tabs, boundaries, and navigation                  | [Overlay](docs/overlay.md)                                                                         |
+| Replay routes, crash bundles, and VBlank timing traces            | [Routes and timing](docs/routes.md)                                                                |
+| Measure frame pacing, CPU, and memory locally                     | [Benchmarking](docs/benchmarking.md)                                                               |
+| Prepare release artifacts or check CI runner policy               | [Releasing](docs/releasing.md) and [CI runners](docs/ci.md)                                        |
 
 Start from a clean clone:
 

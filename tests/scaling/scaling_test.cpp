@@ -12,6 +12,7 @@
 #include <doctest.h>
 #include <limits>
 #include <string>
+#include <vector>
 
 namespace sc = scaling;
 
@@ -891,4 +892,71 @@ TEST_CASE("dynamic randomized enemy pack chances and reinforcements per Dragon T
         sum_dt1 += sc::RollDynamicReinforcementCount(0, 0, 0, 30, 1, sc::kEnemyPackAdaptive, seed);
     }
     CHECK(sum_dt20 > sum_dt1);
+}
+
+TEST_CASE("EvalEffectivePartyLevel: outlier safety, monotonicity, and modded party sizes")
+{
+    // Empty, invalid, solo, uniform, and balanced spread preserve expected baselines.
+    CHECK(sc::EvalEffectivePartyLevel({}) == 1);
+    const std::array<int, 2> zero_neg = {0, -5};
+    CHECK(sc::EvalEffectivePartyLevel(zero_neg) == 1);
+    const std::array<int, 1> solo = {42};
+    CHECK(sc::EvalEffectivePartyLevel(solo) == 42);
+    const std::array<int, 3> uniform = {30, 30, 30};
+    CHECK(sc::EvalEffectivePartyLevel(uniform) == 30);
+    const std::array<int, 3> balanced = {10, 20, 30};
+    CHECK(sc::EvalEffectivePartyLevel(balanced) == 20);
+
+    // One overleveled carry + two underleveled allies never spikes enemies into one-shot range.
+    const std::array<int, 3> carry_50 = {50, 10, 10};
+    CHECK(sc::EvalEffectivePartyLevel(carry_50) >= 10);
+    CHECK(sc::EvalEffectivePartyLevel(carry_50) <= 15);
+    const std::array<int, 3> carry_99 = {99, 10, 10};
+    CHECK(sc::EvalEffectivePartyLevel(carry_99) >= 10);
+    CHECK(sc::EvalEffectivePartyLevel(carry_99) <= 15);
+    const std::array<int, 3> carry_lv1 = {80, 1, 1};
+    CHECK(sc::EvalEffectivePartyLevel(carry_lv1) >= 1);
+    CHECK(sc::EvalEffectivePartyLevel(carry_lv1) <= 6);
+    const std::array<int, 3> carry_255 = {255, 15, 15};
+    CHECK(sc::EvalEffectivePartyLevel(carry_255) >= 15);
+    CHECK(sc::EvalEffectivePartyLevel(carry_255) <= 21);
+
+    // Two-member carry and two-high + one-low recruit.
+    const std::array<int, 2> duo_carry = {10, 50};
+    CHECK(sc::EvalEffectivePartyLevel(duo_carry) >= 10);
+    CHECK(sc::EvalEffectivePartyLevel(duo_carry) <= 16);
+    const std::array<int, 3> two_high_one_low = {10, 50, 50};
+    const int two_high_eff = sc::EvalEffectivePartyLevel(two_high_one_low);
+    CHECK(two_high_eff >= 35);
+    CHECK(two_high_eff <= 40);
+
+    // Modded 4/5/6-member parties and >64-member zero-alloc binary-search path.
+    const std::array<int, 4> mod4 = {99, 12, 14, 15};
+    CHECK(sc::EvalEffectivePartyLevel(mod4) <= 18);
+    const std::array<int, 5> mod5 = {99, 99, 15, 15, 15};
+    CHECK(sc::EvalEffectivePartyLevel(mod5) <= 21);
+    const std::array<int, 6> mod6 = {10, 12, 14, 16, 80, 99};
+    CHECK(sc::EvalEffectivePartyLevel(mod6) <= 19);
+    std::vector<int> mod70(65U, 15);
+    mod70.insert(mod70.end(), 5U, 99);
+    CHECK(sc::EvalEffectivePartyLevel(mod70) >= 15);
+    CHECK(sc::EvalEffectivePartyLevel(mod70) <= 18);
+
+    // Monotonicity: raising any member's level never lowers the effective party level.
+    int prev = 0;
+    for (int mid = 10; mid <= 50; ++mid)
+    {
+        const std::array<int, 3> p = {10, mid, 50};
+        const int cur = sc::EvalEffectivePartyLevel(p);
+        CHECK(cur >= prev);
+        prev = cur;
+    }
+    prev = 0;
+    for (int hi = 10; hi <= 255; hi += 5)
+    {
+        const std::array<int, 3> p = {10, 10, hi};
+        const int cur = sc::EvalEffectivePartyLevel(p);
+        CHECK(cur >= prev);
+        prev = cur;
+    }
 }
