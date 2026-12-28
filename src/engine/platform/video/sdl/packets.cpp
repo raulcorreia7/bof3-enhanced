@@ -304,15 +304,15 @@ FixtureKind WallFixture(const GPUVertex& v, std::uint16_t atlas) noexcept
     return FixtureKind::None;
 }
 
-// Fractions across and down the visible wall face. Both halves of a
+// Fractions across and down the emitting quad. Both halves of a
 // Syn City lamp share the same wick, even where one face ends at the awning.
-struct WallMount
+struct FixtureMount
 {
     float across;
     float down;
 };
 
-WallMount WickPosition(FixtureKind kind, const GPUVertex& v) noexcept
+FixtureMount WickPosition(FixtureKind kind, const GPUVertex& v) noexcept
 {
     if (kind == FixtureKind::SplitSconce)
     {
@@ -329,8 +329,6 @@ FixtureKind IdentifyFixture(const GPUVertex& v, const FieldEnvironment& env, boo
     // distinguish a beacon from a costume, or a crystal from a plant spark.
     constexpr auto kCampPage = 0x9BU;
     constexpr auto kCampClut = 0x7A40U;
-    constexpr auto kFirePage = 0x3BU;
-    constexpr auto kFireClut = 0x78CFU;
     constexpr auto kMeshPage = 0x3BU;
     constexpr auto kMeshClutFirst = 0x78C3U;
     constexpr auto kMeshClutLast = 0x78C5U;
@@ -373,11 +371,7 @@ FixtureKind IdentifyFixture(const GPUVertex& v, const FieldEnvironment& env, boo
     {
         return FixtureKind::Camp;
     }
-    // Campfires and braziers share the same row of animated flame pairs.
-    // Ignore this atlas in battle, where the effects page is repurposed.
-    if (env.region != SceneBattle && env.region != SceneOutdoorBattle && page == kFirePage &&
-        v.clut == kFireClut && v.a == kSemiAlpha + 1U && v.v_min == 80 && v.v_max == 111 &&
-        v.u_min >= 0 && v.u_max <= 255 && v.u_min % 32 == 0 && v.u_max - v.u_min == 31)
+    if (v.a == kLightFlameAlpha)
     {
         return FixtureKind::Brazier;
     }
@@ -535,6 +529,27 @@ void AddFixture(FixtureList& list, const ProjectedFixture& candidate) noexcept
 
 } // namespace
 
+std::uint8_t RaisedEffectTag(const GPUContext& gpu, const GPUVertex& v) noexcept
+{
+    // A fire is two crossing additive cells. The battle effect atlas reuses
+    // this page, so its highlights must keep their spell treatment.
+    constexpr auto kFirePage = 0x3BU;
+    constexpr auto kFireClut = 0x78CFU;
+    if (v.clut == kFireClut && (v.tpage & kTpageMask) == kFirePage &&
+        gpu.present.light_controls.diorama_details &&
+        gpu.present.LightMode() != RadianceLightMode::Off && v.v_min == 80 && v.v_max == 111 &&
+        v.u_min >= 0 && v.u_max <= 255 && v.u_min % 32 == 0 && v.u_max - v.u_min == 31 &&
+        IsMainDisplayScissor(gpu.batch.scissor))
+    {
+        const auto page = DisplayPageIndex(gpu.batch.scissor.y);
+        if (!IsBattleRegion(gpu.present.pages[page].environment.region))
+        {
+            return kLightFlameAlpha;
+        }
+    }
+    return kSemiAlpha + 1U;
+}
+
 bool IsLantern(const GPUVertex& v) noexcept
 {
     if (IsPanelOrWick(v))
@@ -560,7 +575,8 @@ void QueueFixture(GPUContext& gpu, std::span<const GPUVertex> vertices, bool wic
     }
     const auto page = DisplayPageIndex(batch.scissor.y);
     const auto& v = vertices.front();
-    const auto kind = IdentifyFixture(v, gpu.present.pages[page].environment, wick);
+    const auto& env = gpu.present.pages[page].environment;
+    const auto kind = IdentifyFixture(v, env, wick);
     if (kind == FixtureKind::None ||
         (kind == FixtureKind::Lamp && (!IsPanelOrWick(v) || !PanelIsLit(gpu, v))))
     {
@@ -589,8 +605,11 @@ void QueueFixture(GPUContext& gpu, std::span<const GPUVertex> vertices, bool wic
                    ->u;
     }
     const bool candle = kind == FixtureKind::Sconce || kind == FixtureKind::SplitSconce;
-    const bool mounted = kind == FixtureKind::Hearth || candle;
-    const WallMount mount = WickPosition(kind, v);
+    // Only the crossed flames over a campfire meet the ground. A torch
+    // uses this same atlas on a stand with a separate support.
+    const bool campfire = kind == FixtureKind::Brazier && env.region == SceneCamp;
+    const bool mounted = kind == FixtureKind::Hearth || candle || campfire;
+    const auto mount = campfire ? FixtureMount{0.5F, 0.5F} : WickPosition(kind, v);
     ProjectedPoint foot{};
     float x = 0.0F;
     float y = 0.0F;
@@ -690,6 +709,7 @@ void QueueFixture(GPUContext& gpu, std::span<const GPUVertex> vertices, bool wic
         .native_color = color,
         .foot = foot,
         .post_owner = street ? owner : 0U,
+        .campfire = campfire,
     };
 }
 

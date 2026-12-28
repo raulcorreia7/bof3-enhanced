@@ -2046,8 +2046,13 @@ void TestEffectLighting()
     RECT water_palette{96, 483, 16, 1};
     LoadImage(&wave, reinterpret_cast<std::uint32_t*>(words.data()));
     LoadImage(&water_palette, reinterpret_cast<std::uint32_t*>(palette.data()));
+    RECT flame{704 + 24, 256 + 80, 8, 32};
+    RECT flame_palette{240, 483, 16, 1};
+    LoadImage(&flame, reinterpret_cast<std::uint32_t*>(words.data()));
+    LoadImage(&flame_palette, reinterpret_cast<std::uint32_t*>(palette.data()));
     DrawSync(0);
-    const auto reflection = [](SceneEnvironment region, bool raised, int palette_x)
+    const auto raised_cell =
+        [](SceneEnvironment region, bool raised, int palette_x, int top, int blend, int x)
     {
         g_field_environment.region = region;
         auto* sprite = AllocPrim<SPRT>();
@@ -2058,20 +2063,47 @@ void TestEffectLighting()
         sprite->x0 = sprite->y0 = 100;
         sprite->w = sprite->h = 32;
         sprite->u0 = 96;
-        sprite->v0 = 16;
+        sprite->v0 = static_cast<std::uint8_t>(top);
         sprite->clut = GetClut(palette_x, 483);
         g_raised_effect = raised ? &sprite->r0 : nullptr;
-        DrawLightScene(false, 100, 0, {}, {sprite, GetTPage(0, 3, 704, 256)});
+        DrawLightScene(false, 100, 0, {}, {sprite, GetTPage(0, blend, 704, 256)});
         g_raised_effect = nullptr;
         const auto image = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
-        return image.at((GridIdx(96, 104, kSwapBufferWidth) * 3U) + 1U);
+        return image.at((GridIdx(x, 104, kSwapBufferWidth) * 3U) + 1U);
     };
     const auto saved = g_field_environment;
+    const auto reflection = [&](SceneEnvironment region, bool raised, int palette_x)
+    { return raised_cell(region, raised, palette_x, 16, 3, 96); };
     CHECK(reflection(SceneRoad, true, 96) == base);
     CHECK(reflection(SceneRoad, false, 96) > base);
     CHECK(reflection(SceneRoad, true, 80) > base);
     CHECK(reflection(SceneBattle, true, 96) > base);
     CHECK(reflection(SceneOutdoorBattle, true, 96) > base);
+
+    // A fire emitting radiance reserves additive headroom. Spell and
+    // unraised cells that reuse the same pixels retain the native blend.
+    const auto core = [&](SceneEnvironment region, bool raised)
+    { return raised_cell(region, raised, 240, 80, 1, 112); };
+    platform::gfx::SetSceneLighting(0, 0);
+    platform::gfx::SetInternalResolution(2U);
+    platform::gfx::PresentDisplay(true);
+    const auto native_core = core(SceneCamp, true);
+    platform::gfx::SetSceneLighting(0, 1, {.diorama_details = true});
+    CHECK(core(SceneCamp, true) == native_core);
+    platform::gfx::SetSceneLighting(2, 0);
+    CHECK(core(SceneCamp, true) == native_core);
+    platform::gfx::SetSceneLighting(2, 0, {.diorama_details = true});
+    CHECK(core(SceneBattle, true) == native_core);
+    CHECK(core(SceneOutdoorBattle, true) == native_core);
+    CHECK(core(SceneCamp, false) == native_core);
+    const auto fire = core(SceneCamp, true);
+    CHECK(fire > base);
+    CHECK(fire < native_core);
+    platform::gfx::SetFlashReduction(true);
+    CHECK(core(SceneCamp, true) < fire);
+    platform::gfx::SetFlashReduction(false);
+    platform::gfx::SetInternalResolution(1U);
+    platform::gfx::PresentDisplay(true);
     g_field_environment = saved;
     // Only the violet bed of the broken chrysm should light neighbouring
     // floor tiles. A shared texture on a different stage remains ordinary paint.

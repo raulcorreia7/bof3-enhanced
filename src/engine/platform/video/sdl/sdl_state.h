@@ -539,6 +539,7 @@ struct ProjectedFixture
     std::uint32_t native_color = 0;
     detail::ProjectedPoint foot{};
     std::uint32_t post_owner = 0U;
+    bool campfire = false;
 };
 
 struct FixtureList

@@ -1,5 +1,8 @@
 module psx_texel;
 
+// Still a raised additive cell for emission, with a gentler visible core.
+public static const int kLightFlameAlpha = 132;
+
 public struct PsxVertOut
 {
     [[vk::location(0)]] public float4 vertexColor : COLOR0;

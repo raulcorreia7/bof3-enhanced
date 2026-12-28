@@ -1202,12 +1202,11 @@ void TagLightEffect(std::span<GPUVertex> vertices, bool raised)
         return;
     }
     // Keep tags within the semi-transparent range shared with the colour pass.
-    constexpr auto kRaisedEffect = kSemiAlpha + 1;
     constexpr auto kLightGradient = kSemiAlpha + 2;
     RecordLightSource();
     if (raised)
     {
-        SetLightTag(vertices, kRaisedEffect);
+        SetLightTag(vertices, RaisedEffectTag(ActiveGPU(), vertices.front()));
     }
     else if (IsLightGradient(vertices))
     {

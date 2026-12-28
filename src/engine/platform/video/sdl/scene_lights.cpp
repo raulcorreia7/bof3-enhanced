@@ -453,6 +453,12 @@ std::array<float, kVec4Count> ProjectLampFoot(const DisplayPageState& page,
     constexpr std::uint32_t kGlassAmber = 0xFF801CU; // wickLight glass tint in bof3_light_sources.
     // A broad fire can sit low in its hearth. Both the height and the spread of
     // the source constrain the pool of light on the supporting plane.
+    if (lamp.campfire)
+    {
+        // The emitter is halfway up a full flame. Two flame heights let
+        // seated actors catch the light without guessing its size from UVs.
+        light.radius = height * 4.0F;
+    }
     const float spread = std::max(height * 0.72F, light.radius * 0.4F);
     const float radius = std::clamp(spread * view.reach, 4.0F, 80.0F);
     light.radius = std::max(light.radius, std::sqrt(height * height + radius * radius));

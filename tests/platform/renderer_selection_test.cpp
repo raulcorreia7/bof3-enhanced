@@ -1343,17 +1343,40 @@ TEST_CASE("video: projected fixtures cast one local shadow without adding diffus
     quad.front().u_max = 95;
     quad.front().v_min = 80;
     quad.front().v_max = 111;
+    // The full-size flames cross at the firepit. A raised brazier uses the
+    // same atlas but the bottom of its flame sits on a stand, above the floor.
+    for (std::size_t n = 0; n < quad.size(); ++n)
+    {
+        auto& vertex = quad[n];
+        vertex.u = n % 2 == 0 ? 64 : 95;
+        vertex.v = n < 2 ? 80 : 111;
+        vertex.projected = {n % 2 == 0 ? 60.0F : 116.0F, n < 2 ? 40.0F : 96.0F, 4100.0F};
+    }
     draw_page.environment.region = SceneBattle;
+    CHECK(RaisedEffectTag(*local, quad.front()) == quad.front().a);
     QueueFixture(*local, quad, false);
     CHECK(local->batch.fixtures.count == 0U);
     draw_page.environment.region = SceneCamp;
+    local->present.light_controls.diorama_details = false;
+    CHECK(RaisedEffectTag(*local, quad.front()) == quad.front().a);
+    local->present.light_controls.diorama_details = true;
+    ++quad.front().u_min;
+    CHECK(RaisedEffectTag(*local, quad.front()) == quad.front().a);
+    --quad.front().u_min;
+    quad.front().a = RaisedEffectTag(*local, quad.front());
+    CHECK(quad.front().a == kLightFlameAlpha);
     QueueFixture(*local, quad, false);
     CHECK(local->batch.fixtures.count == 1U);
     CollectFixtures(*local);
     CHECK(draw_page.fixtures.count == 3U);
+    const auto fire = draw_page.fixtures.lights[2];
+    CHECK(fire.foot.x == 96.0F);
+    CHECK(fire.foot.y == 98.0F);
+    CHECK(fire.foot.depth == 4100.0F);
     draw_page.environment.region = SceneMine;
     QueueFixture(*local, quad, false);
     CHECK(local->batch.fixtures.count == 1U);
+    CHECK(local->batch.fixtures.lights[0].foot.depth == 0.0F);
     CollectFixtures(*local);
     CHECK(draw_page.fixtures.count == 3U);
 
@@ -1425,6 +1448,17 @@ TEST_CASE("video: projected fixtures cast one local shadow without adding diffus
     field.region = SceneMine;
     CHECK_FALSE(PrepareLightEmitters(view, field, true, false));
     CHECK(view.lights.ground[0].source[3] == 0.0F);
+
+    const auto lantern = page.fixtures;
+    page.fixtures.lights[0] = fire;
+    page.fixtures.count = 1U;
+    CHECK_FALSE(PrepareLightEmitters(view, field, true, true));
+    CHECK(view.local_3d_count == 1U);
+    CHECK(view.local_3d[0].range_px == 112.0F);
+    CHECK(view.lights.ground[0].foot[2] == fire.foot.depth);
+    CHECK(view.lights.ground[0].foot[3] > 0.0F);
+    CHECK(view.lights.header[0] == 0.0F);
+    page.fixtures = lantern;
 
     // A real actor anchor, an unrelated 2D light and an impact share the same
     // scene. Only the actor and impact belong in the 3D dynamic-light prefix.

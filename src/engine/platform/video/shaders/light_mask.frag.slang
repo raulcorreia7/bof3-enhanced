@@ -116,6 +116,8 @@ LightMaskOut main(PsxVertOut v)
         color = min(texel.rgb * color * (255.0 / 128.0), float3(1.0, 1.0, 1.0));
     }
     float tag = v.vertexColor.a * 255.0;
+    if (int(round(tag)) == kLightFlameAlpha)
+        tag = 129.0;
     bool allLighting = (fragUbo.fragCtrl.z & 4u) != 0u;
     bool details = (fragUbo.fragCtrl.z & 16u) != 0u;
     float coverage = tag > 191.5 && tag < 251.5 ? (tag - 160.0) / 128.0 : 1.0;

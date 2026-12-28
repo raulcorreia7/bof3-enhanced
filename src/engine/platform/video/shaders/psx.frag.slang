@@ -454,6 +454,7 @@ float4 main(
     uint texFilter = (fragUbo.fragCtrl.z >> 1u) & 3u;
     uint texScaleShift = (fragUbo.fragCtrl.z >> 3u) & 7u;
     uint ditherOverride = (fragUbo.fragCtrl.z >> 6u) & 3u;
+    bool generated = (fragUbo.fragCtrl.z & (1u << 23u)) != 0u;
     bool useMsaa = (fragUbo.fragCtrl.z & 256u) != 0u;
     int ditherOffX = int((fragUbo.fragCtrl.z >> 9u) & 3u);
     uint texPolicy = (fragUbo.fragCtrl.z >> 11u) & 3u;
@@ -522,7 +523,6 @@ float4 main(
         // A cell has no knowledge of the ink on the other side of a join.
         // Generated pixels and filtered CLUT taps must agree with nearest
         // coverage on that outer texel. Replacement artwork owns its edges.
-        bool generated = (fragUbo.fragCtrl.z & (1u << 23u)) != 0u;
         bool sprite = !polygon && !isOverlay && !isFontPage && !panel && all(v.texWindow.xy == 255u);
         bool nativeBorder = false;
         if (details && sprite && (generated || texScaleShift == 0u))
@@ -787,6 +787,17 @@ float4 main(
     const uint reducedFlash = 1u << 22u;
     bool texStp = (v.textureMode != 0u) && (texColor.a >= 0.5);
     bool doBlend = isSemiTrans && ((v.textureMode == 0u) || texStp);
+    // Two flame quads share the bright center. Preserve the lower
+    // intensities at the edges and reserve additive headroom for the overlap.
+    if (doBlend && (fragUbo.fragCtrl.z & diorama) != 0u &&
+        (generated || texScaleShift == 0u) && int(round(v.vertexColor.a * 255.0)) == kLightFlameAlpha)
+    {
+        float peak = float(max(rgb8.r, max(rgb8.g, rgb8.b))) / 255.0;
+        float3 gain = rcp(1.0 + float3(0.82, 1.34, 1.86) * peak);
+        if ((fragUbo.fragCtrl.z & reducedFlash) != 0u)
+            gain *= 0.76;
+        rgb8 = int3(floor(float3(rgb8) * gain + 0.5));
+    }
     if ((v.tpage & (spellWash | spriteQuad)) == spellWash && (fragUbo.fragCtrl.z & diorama) != 0u && doBlend)
     {
         bool reduced = (fragUbo.fragCtrl.z & reducedFlash) != 0u;
