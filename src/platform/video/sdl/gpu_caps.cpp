@@ -147,7 +147,8 @@ std::uint64_t ComputeGPUMemoryBytes() noexcept
 
 GpuFeatureTier ClassifyGpuTier(const GpuFeatureCapabilities& caps, bool headless) noexcept
 {
-    if (caps.is_constrained_driver || caps.adapter == GpuAdapterClass::Basic)
+    if (caps.is_constrained_driver || (caps.adapter == GpuAdapterClass::Basic &&
+                                       !caps.supports_hdr_float && !caps.supports_scene_depth_mrt))
     {
         return GpuFeatureTier::Basic;
     }

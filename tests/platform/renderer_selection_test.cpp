@@ -1046,6 +1046,28 @@ TEST_CASE("video: adapter profiles bound shared memory and per-frame work")
         CHECK(policy(name).auto_res_cap == 1U);
         CHECK(policy(name).texture_budget < deck.texture_budget);
     }
+    {
+        GpuFeatureCapabilities raphael{};
+        raphael.adapter =
+            ClassifyGpuAdapter("AMD Ryzen 9 9950X3D (RADV RAPHAEL_MENDOCINO)", "radv");
+        CHECK(raphael.adapter == GpuAdapterClass::Basic);
+        raphael.tier = platform::gfx::detail::ClassifyGpuTier(raphael);
+        CHECK(raphael.tier == GpuFeatureTier::Standard);
+        const auto raphael_policy = ResolveGpuExecutionPolicy(raphael, 16384);
+        CHECK(raphael_policy.auto_res_cap == 1U);
+        CHECK(raphael_policy.texture_budget < deck.texture_budget);
+        RequestedRenderFeatures req{};
+        req.radiance_cascades = 1;
+        req.bloom = 1;
+        const EffectiveRenderFeatures eff = ResolveEffectiveRenderFeatures(req, raphael);
+        CHECK(eff.radiance_cascades == 1);
+        CHECK(eff.bloom == 1);
+
+        GpuFeatureCapabilities weak_basic = raphael;
+        weak_basic.supports_hdr_float = false;
+        weak_basic.supports_scene_depth_mrt = false;
+        CHECK(platform::gfx::detail::ClassifyGpuTier(weak_basic) == GpuFeatureTier::Basic);
+    }
     GpuFeatureCapabilities caps{};
     CHECK(ResolveGpuExecutionPolicy(caps, 8192).edge_format ==
           SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM);
