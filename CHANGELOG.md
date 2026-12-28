@@ -6,8 +6,22 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-28
+
 ### Added
 
+- **Unified 5-Bucket Architecture, UI Typography & Modding Hardening**
+  - Reorganized the source tree into shallow 5-bucket layers (`src/sdk/`, `src/engine/`,
+    `src/compat/psx/`, `src/games/bof3/`, `src/hosts/`), separated `engine/platform/<os>/` headless
+    OS adapters from SDL3 host adapters, and enforced zero `features -> ui_toolkit`,
+    `launcher -> engine`, and `engine_core -> upper-layer` edges via `arch_rules.txt` and ast-grep.
+  - Sharpened UI typography and overlay layouts with DPI-aware 2x2 oversampled glyph outlines, pair
+    kerning, pixel-aligned PS1 bitmap text, crisp controller/keyboard prompt badges, and adaptive
+    sizing across 4:3, 16:9, and 21:9 screens.
+  - Added grounded worldmap cloud shadows, aerial cloud interpolation, companion pack discovery
+    (normals, ORM, emissive, `render.toml`), source-lighting & rule-priority fixes, Factorio-style
+    mod lifecycle and unified `ModuleError*` ABI hardening, and canonical `core::<domain>::`
+    primitives with deduplicated math/endian/SPU/JSON helpers.
 - Visit the Dark Lab from the Visual Lab. Choose Drizzle, Blizzard or Changing Skies, adjust Scenery
   Brightness and reveal more of large bosses at their original size on wide screens.
 - Review 200 areas, 55 encounters and 12 Dev Room spaces in the preview dashboard. Compare stages at
@@ -1613,6 +1627,7 @@ All user-visible changes to the port. The format follows
 [0.1.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.1.0...v0.1.1
 [0.10.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.9.0...v0.10.0
 [0.10.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.10.0...v0.10.1
+[0.11.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.10.1...v0.11.0
 [0.2.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.1.1...v0.2.0
 [0.2.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.0...v0.2.1
 [0.2.2]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.1...v0.2.2
@@ -1635,4 +1650,4 @@ All user-visible changes to the port. The format follows
 [0.8.8]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.7...v0.8.8
 [0.8.9]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.8...v0.8.9
 [0.9.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.9...v0.9.0
-[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.10.1...HEAD
+[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.11.0...HEAD
