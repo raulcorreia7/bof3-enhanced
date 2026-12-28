@@ -373,6 +373,7 @@ struct FontAtlas::Impl
     std::vector<std::uint8_t> regular_ttf;
     std::vector<std::uint8_t> semibold_ttf;
     std::vector<std::uint8_t> icons_ttf;
+    std::vector<std::uint8_t> bake_scratch;
     const Localization* localization = nullptr;
 
     int width = 0;
@@ -995,13 +996,14 @@ void FontAtlas::Impl::BakeGlyphBitmap(const void* raw_info, int glyph_idx, const
     {
         return;
     }
-    std::vector<std::uint8_t> bmp(static_cast<std::size_t>(w) * static_cast<std::size_t>(h), 0U);
+    const std::size_t bmp_bytes = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
+    bake_scratch.assign(bmp_bytes, 0U);
     float sub_x = 0.0F;
     float sub_y = 0.0F;
-    stbtt_MakeGlyphBitmapSubpixelPrefilter(info, bmp.data(), w, h, w, raster_scale_x,
+    stbtt_MakeGlyphBitmapSubpixelPrefilter(info, bake_scratch.data(), w, h, w, raster_scale_x,
                                            metrics.scale.y, 0.0F, 0.0F, oversample_h, 1, &sub_x,
                                            &sub_y, glyph_idx);
-    BlitAlphaToAtlas(px, py, w, h, bmp.data());
+    BlitAlphaToAtlas(px, py, w, h, bake_scratch.data());
     constexpr float kBakeHalf = 0.5F;
     const float icon_off_y =
         is_icon ? std::floor((kPromptGlyphOffsetY * (face.size_px / kBaseFontPx)) + kBakeHalf)

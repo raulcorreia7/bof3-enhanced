@@ -71,6 +71,8 @@ struct Row
     bool visible = true;
     bool enabled = true;
     bool advanced = false;
+    std::uint8_t indent = 0U;
+    std::string disabled_reason{};
     std::function<int()> get;
     std::function<void(int)> set;
     std::vector<std::string> options;
@@ -254,7 +256,7 @@ struct MenuState
     struct CachedLayout
     {
         std::shared_ptr<Layout> layout{};
-        const Model* model = nullptr;
+        std::uint64_t theme_revision = 0U;
         const Localization* localization = nullptr;
         std::size_t row_count = 0U;
         int tab_count = 0;
@@ -269,7 +271,9 @@ struct MenuState
         Rect window{};
         Rect safe{};
         float dpi = 0.0F;
-        float ui_scale = 0.0F;
+        float scale_x = 0.0F;
+        float scale_y = 0.0F;
+        float font_scale = 0.0F;
         float scroll = 0.0F;
         bool valid = false;
         bool in_subpage = false;

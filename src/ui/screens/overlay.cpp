@@ -891,6 +891,7 @@ HUDScene BuildHUDScene(OverlayState& ov, const OverlayFramePlan& plan, const Set
         .dragon_tier = plan.dragon_tier,
         .dragon_tier_base = st != nullptr ? st->cheats.world_tier : -1,
         .dragon_tier_pulse = std::clamp(ov.dragon_tier_pulse_sec / 1.6F, 0.0F, 1.0F),
+        .cache = (ov.hud_cache ? ov.hud_cache : (ov.hud_cache = ui::MakeHUDDrawCache())).get(),
     };
 }
 
@@ -1072,30 +1073,21 @@ void DrawForcedBootCapture(OverlayState& ov, std::string_view s)
             ? std::format("{} ({})", ov.cfg.host.game->region, ov.cfg.host.game->serial)
             : std::string("USA (SLUS-00422)");
     ov.boot.drag_over = s == "boot_drag";
-    if (s == "boot_error")
-    {
-        ov.boot.validation = BootValidationKind::Error;
-        ov.boot.validation_heading = "Last disc could not be found";
-        ov.boot.validation_detail = "Last disc could not be found: /games/bof3/old.cue";
-    }
-    else if (s == "boot_success")
-    {
-        ov.boot.validation = BootValidationKind::Success;
-        ov.boot.validation_heading = "Disc verified";
-        ov.boot.validation_detail = "Breath of Fire III (USA, SLUS-00422)";
-    }
-    else
-    {
-        ov.boot.validation = BootValidationKind::Warning;
-        ov.boot.validation_heading = "Disc needed";
-        ov.boot.validation_detail = "No Breath of Fire III disc was found.";
-    }
+    const bool err = s == "boot_error", ok = s == "boot_success";
+    ov.boot.validation = err  ? BootValidationKind::Error
+                         : ok ? BootValidationKind::Success
+                              : BootValidationKind::Warning;
+    ov.boot.validation_heading = err  ? "Last disc could not be found"
+                                 : ok ? "Disc verified"
+                                      : "Disc needed";
+    ov.boot.validation_detail = err  ? "Last disc could not be found: /games/bof3/old.cue"
+                                : ok ? "Breath of Fire III (USA, SLUS-00422)"
+                                     : "No Breath of Fire III disc was found.";
     if (ov.boot.recent_discs.empty())
     {
-        ov.boot.recent_discs.push_back({.path = "/games/bof3/Breath of Fire III (USA).cue",
-                                        .label = "Remembered disc",
-                                        .detail = "/games/bof3/Breath of Fire III (USA).cue",
-                                        .exists = s != "boot_error"});
+        ov.boot.recent_discs.push_back({"/games/bof3/Breath of Fire III (USA).cue",
+                                        "Remembered disc",
+                                        "/games/bof3/Breath of Fire III (USA).cue", !err});
     }
     ui::detail::DrawDiscPickerFrame(ov);
     ov.boot_phase = prev_phase;
@@ -1155,26 +1147,24 @@ bool TryDrawForcedOverlaySurface(OverlayState& ov, std::string_view s)
 {
     if (s == "pocket_guide" || s == "pocket_guide_reader")
     {
-        DrawForcedPocketGuideCapture(ov, s == "pocket_guide_reader");
-        return true;
+        return DrawForcedPocketGuideCapture(ov, s == "pocket_guide_reader"), true;
     }
     if (s == "touch_hud" || s == "touch_hud_analog")
     {
         DrawForcedTouchHUDCapture(ov, s == "touch_hud_analog");
         return true;
     }
-    if (s == "toast")
+    if (s != "toast")
     {
-        if (ov.toasts.empty())
-        {
-            ui::detail::PushToast(ov, "Saved State: Slot 1", ui::detail::ActiveTheme(ov).accent);
-            constexpr float kToastMidLifeFrac = 0.5F;
-            ov.toasts.back().remaining_sec = ov.toasts.back().total_sec * kToastMidLifeFrac;
-        }
-        DrawGameOverlays(ov, BuildOverlayFramePlan(ov));
-        return true;
+        return false;
     }
-    return false;
+    if (ov.toasts.empty())
+    {
+        ui::detail::PushToast(ov, "Saved State: Slot 1", ui::detail::ActiveTheme(ov).accent);
+        ov.toasts.back().remaining_sec = ov.toasts.back().total_sec * 0.5F;
+    }
+    DrawGameOverlays(ov, BuildOverlayFramePlan(ov));
+    return true;
 }
 
 bool TryDrawForcedModeSurface(OverlayState& ov, std::string_view s)
@@ -1984,21 +1974,13 @@ void OverlayController::ShowToast(std::string_view message, std::string_view sty
     {
         return;
     }
-    constexpr ui::Color4 kWarnColor{0.898F, 0.753F, 0.482F, 1.0F};
-    constexpr ui::Color4 kSuccessColor{0.596F, 0.765F, 0.475F, 1.0F};
-    ui::Color4 accent = ui::detail::ActiveTheme(*m_state).accent;
-    if (style == "danger" || style == "error")
-    {
-        accent = ui::detail::ActiveTheme(*m_state).danger;
-    }
-    else if (style == "warn" || style == "warning")
-    {
-        accent = kWarnColor;
-    }
-    else if (style == "success")
-    {
-        accent = kSuccessColor;
-    }
+    constexpr ui::Color4 kWarnColor{0.898F, 0.753F, 0.482F, 1.0F},
+        kSuccessColor{0.596F, 0.765F, 0.475F, 1.0F};
+    const auto& theme = ui::detail::ActiveTheme(*m_state);
+    const ui::Color4 accent = (style == "danger" || style == "error")   ? theme.danger
+                              : (style == "warn" || style == "warning") ? kWarnColor
+                              : (style == "success")                    ? kSuccessColor
+                                                                        : theme.accent;
     ui::detail::PushToast(*m_state, std::string(message), accent);
 }
 
@@ -2016,27 +1998,21 @@ void OverlayController::PlayCue(std::string_view cue)
         return;
     }
 
-    struct CueEntry
+    constexpr std::array<std::pair<std::string_view, runtime::SkinSfxID>, 3> kCues = {{
+        {"confirm", runtime::SkinSfxID::Confirm},
+        {"cancel", runtime::SkinSfxID::Cancel},
+        {"move", runtime::SkinSfxID::Move},
+    }};
+    for (const auto& [name, id] : kCues)
     {
-        std::string_view name;
-        runtime::SkinSfxID id;
-    };
-
-    constexpr std::array kCues = {
-        CueEntry{"confirm", runtime::SkinSfxID::Confirm},
-        CueEntry{"cancel", runtime::SkinSfxID::Cancel},
-        CueEntry{"move", runtime::SkinSfxID::Move},
-    };
-    for (const CueEntry& entry : kCues)
-    {
-        if (entry.name != cue)
+        if (name != cue)
         {
             continue;
         }
         if (EnsureOverlayBackend(ov))
         {
             ui::detail::EnsureSkinAtlasLoaded(ov);
-            ui::detail::PlayUISfx(ov, entry.id);
+            ui::detail::PlayUISfx(ov, id);
         }
         return;
     }
@@ -2174,12 +2150,24 @@ UIHotReloadSnapshot OverlayController::CaptureHotReloadState() const noexcept
     {
         return {};
     }
-    return UIHotReloadSnapshot{
+    const ui::PageFrame& f = m_state->menu.CurrentFrame();
+    UIHotReloadSnapshot snap{
         .menu_open = m_state->mode == OverlayMode::MainMenu,
         .console_open = m_state->mode == OverlayMode::Console,
         .ff_steps = FastForwardSteps(),
         .ff_uncapped = IsUncappedFastForward(),
+        .active_tab = m_state->menu.tab_id,
+        .active_page = f.page_id,
+        .scroll = f.scroll,
+        .focus_index = f.focus_index,
+        .focus_key = f.focus_key,
+        .search_query = f.search_query,
     };
+    for (const OsdToast& t : m_state->toasts)
+    {
+        snap.toasts.emplace_back(t.text, "info");
+    }
+    return snap;
 }
 
 void OverlayController::RestoreHotReloadState(const UIHotReloadSnapshot& state) noexcept
@@ -2188,17 +2176,30 @@ void OverlayController::RestoreHotReloadState(const UIHotReloadSnapshot& state) 
     {
         return;
     }
-    if (state.menu_open)
+    if (state.menu_open || state.console_open)
     {
-        ui::detail::SetMode(*m_state, OverlayMode::MainMenu);
+        ui::detail::SetMode(*m_state,
+                            state.menu_open ? OverlayMode::MainMenu : OverlayMode::Console);
     }
-    else if (state.console_open)
+    if (!state.active_tab.empty())
     {
-        ui::detail::SetMode(*m_state, OverlayMode::Console);
+        m_state->menu.SetTab(state.active_tab, state.active_page);
     }
-    const bool ff_active = state.ff_uncapped || state.ff_steps > 1U;
-    m_state->fast_forward_toggled = ff_active;
-    m_state->fast_forward_active = ff_active;
+    ui::PageFrame& frame = m_state->menu.CurrentFrame();
+    if (!state.active_page.empty())
+    {
+        frame.page_id = state.active_page;
+    }
+    frame.scroll = state.scroll;
+    frame.focus_index = state.focus_index;
+    frame.focus_key = state.focus_key;
+    frame.search_query = state.search_query;
+    for (const auto& [text, style] : state.toasts)
+    {
+        ShowToast(text, style);
+    }
+    const bool has_ff = state.ff_uncapped || state.ff_steps > 1U;
+    m_state->fast_forward_toggled = m_state->fast_forward_active = has_ff;
     m_state->fast_forward_suppress_hold = false;
 }
 

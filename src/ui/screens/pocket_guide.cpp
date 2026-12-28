@@ -1867,16 +1867,16 @@ PocketGuideLayout ComputePocketGuideLayout(const Canvas& c, const PocketGuideSta
     constexpr float kMinContentInnerPx = 60.0F;
     constexpr float kGameFramePadPx = 11.0F;
     PocketGuideLayout lay{};
-    const Rect safe = c.Frame().Safe();
-    lay.ui_scale = std::clamp(std::min(safe.W() / kRefWidthPx, safe.H() / kRefHeightPx),
-                              kMinResponsiveScale, kMaxResponsiveScale);
-    const float m = c.Px(kMarginPx * lay.ui_scale);
-    const float pad = ui_theme.HasGameStyle()
-                          ? std::max(c.Px(kPadPx * lay.ui_scale),
-                                     static_cast<float>(GamePixelScale(c)) * kGameFramePadPx)
-                          : c.Px(kPadPx * lay.ui_scale);
-    lay.font = c.Px(kFontPx * lay.ui_scale);
-    lay.mono_font = c.Px(kMonoFontPx * lay.ui_scale);
+    const UIFrame& fr = c.Frame();
+    const Rect safe = fr.Safe();
+    lay.ui_scale = fr.scale;
+    const float m = c.PxX(kMarginPx);
+    const float pad =
+        ui_theme.HasGameStyle()
+            ? std::max(c.PxY(kPadPx), static_cast<float>(GamePixelScale(c)) * kGameFramePadPx)
+            : c.PxY(kPadPx);
+    lay.font = c.FontPx(kFontPx);
+    lay.mono_font = c.FontPx(kMonoFontPx);
     lay.line_h = std::ceil(lay.mono_font * kLineStepFrac);
     lay.panel = {safe.x0 + m, safe.y0 + m, safe.x1 - m, safe.y1 - m};
     lay.header = {lay.panel.x0 + pad, lay.panel.y0 + pad, lay.panel.x1 - pad,

@@ -34,25 +34,15 @@ namespace ui
 {
 namespace
 {
-constexpr float kHalf = 0.5F;
-constexpr float kTwoPi = 2.0F * std::numbers::pi_v<float>;
-constexpr float kPi = std::numbers::pi_v<float>;
-constexpr float kTessMaxError = 0.3F;
-constexpr float kMinRounding = 0.5F;
-constexpr float kMiterInvLen2Max = 100.0F;
-constexpr float kMinLen2 = 1.0e-12F;
-constexpr Color32 kAlphaMask = 0xFF000000U;
-constexpr Color32 kRgbMask = 0x00FFFFFFU;
-constexpr int kArcTableSize = 48;
-constexpr int kArcQuarter = kArcTableSize / 4;
-constexpr int kMinAutoSegs = 4;
-constexpr int kMaxAutoSegs = 512;
-constexpr std::size_t kTriVerts = 3U;
-constexpr std::size_t kQuadIndices = 6U;
-constexpr std::uint32_t kThickVertsPerPt = 4U;
-constexpr std::size_t kThickIndicesPerSeg = 18U;
-constexpr std::uint32_t kThinVertsPerPt = 3U;
-constexpr std::size_t kThinIndicesPerSeg = 12U;
+constexpr float kHalf = 0.5F, kTwoPi = 2.0F * std::numbers::pi_v<float>,
+                kPi = std::numbers::pi_v<float>, kTessMaxError = 0.3F, kMinRounding = 0.5F,
+                kMiterInvLen2Max = 100.0F, kMinLen2 = 1.0e-12F;
+constexpr Color32 kAlphaMask = 0xFF000000U, kRgbMask = 0x00FFFFFFU;
+constexpr int kArcTableSize = 48, kArcQuarter = kArcTableSize / 4, kMinAutoSegs = 4,
+              kMaxAutoSegs = 512;
+constexpr std::size_t kTriVerts = 3U, kQuadIndices = 6U, kThickIndicesPerSeg = 18U,
+                      kThinIndicesPerSeg = 12U;
+constexpr std::uint32_t kThickVertsPerPt = 4U, kThinVertsPerPt = 3U;
 
 bool IsTransparent(Color32 col) noexcept
 {
@@ -303,10 +293,16 @@ struct ManagedNativeTexture
     int width = 0;
     int height = 0;
     std::vector<std::uint8_t> rgba;
+    const std::vector<std::uint8_t>* external_rgba = nullptr;
     platform::GpuTextureHandle gpu_tex{};
     bool uploaded = false;
     Backend::TexFilter filter = Backend::TexFilter::Linear;
     Backend::TexWrap wrap = Backend::TexWrap::Clamp;
+
+    [[nodiscard]] const std::vector<std::uint8_t>& PixelBytes() const noexcept
+    {
+        return external_rgba != nullptr ? *external_rgba : rgba;
+    }
 };
 
 struct NativeTextureTable
@@ -323,6 +319,7 @@ struct NativeTextureTable
 
     std::vector<Slot> slots;
     std::vector<std::uint32_t> free_indices;
+    std::vector<TextureHandle> dirty_handles;
 
     [[nodiscard]] TextureHandle Allocate(ManagedNativeTexture&& tex)
     {
@@ -340,24 +337,18 @@ struct NativeTextureTable
         Slot& slot = slots[idx];
         slot.tex = std::move(tex);
         slot.alive = true;
-        return (static_cast<TextureHandle>(slot.generation) << kGenShift) |
-               static_cast<TextureHandle>(idx + 1U);
+        const auto handle = (static_cast<TextureHandle>(slot.generation) << kGenShift) |
+                            static_cast<TextureHandle>(idx + 1U);
+        if (!slot.tex.uploaded)
+        {
+            dirty_handles.push_back(handle);
+        }
+        return handle;
     }
 
     [[nodiscard]] ManagedNativeTexture* Find(TextureHandle handle) noexcept
     {
-        if (handle == kInvalidTexture)
-        {
-            return nullptr;
-        }
-        const auto raw_idx = static_cast<std::uint32_t>(handle & kIndexMask);
-        if (raw_idx == 0U || raw_idx > slots.size())
-        {
-            return nullptr;
-        }
-        const auto gen = static_cast<std::uint32_t>(handle >> kGenShift);
-        Slot& slot = slots[raw_idx - 1U];
-        return (slot.alive && slot.generation == gen) ? &slot.tex : nullptr;
+        return const_cast<ManagedNativeTexture*>(std::as_const(*this).Find(handle));
     }
 
     [[nodiscard]] const ManagedNativeTexture* Find(TextureHandle handle) const noexcept
@@ -399,6 +390,7 @@ struct NativeTextureTable
     {
         slots.clear();
         free_indices.clear();
+        dirty_handles.clear();
     }
 };
 
@@ -690,11 +682,9 @@ struct PixelFontAtlas
     explicit PixelFontAtlas(bool is_hq = false) noexcept : hq(is_hq) {}
 
     int height = kInitialHeight;
-    int cursor_x = kPad;
-    int cursor_y = kPad;
-    int row_h = 0;
-    bool dirty = true;
-    bool hq = false;
+    int cursor_x = kPad, cursor_y = kPad, row_h = 0;
+    AtlasDirtyRect dirty_rect{};
+    bool dirty = true, full_dirty = true, hq = false;
     std::uint32_t generation = 0U;
 
     struct NonAsciiGlyphEntry
@@ -721,7 +711,8 @@ struct PixelFontAtlas
         std::ranges::fill(rgba, std::uint8_t{0U});
         cache.clear();
         ascii_state.fill(kAsciiUnknown);
-        dirty = true;
+        dirty = full_dirty = true;
+        dirty_rect = {};
         ++generation;
     }
 
@@ -821,6 +812,17 @@ struct PixelFontAtlas
         out.u1 = static_cast<float>(px + w) * inv_w;
         out.v1 = static_cast<float>(py + h) * inv_h;
         out.visible = true;
+        const int x0 =
+            (!dirty || full_dirty || dirty_rect.Empty()) ? px : std::min(dirty_rect.x, px);
+        const int y0 =
+            (!dirty || full_dirty || dirty_rect.Empty()) ? py : std::min(dirty_rect.y, py);
+        const int x1 = (!dirty || full_dirty || dirty_rect.Empty())
+                           ? (px + w)
+                           : std::max(dirty_rect.x + dirty_rect.w, px + w);
+        const int y1 = (!dirty || full_dirty || dirty_rect.Empty())
+                           ? (py + h)
+                           : std::max(dirty_rect.y + dirty_rect.h, py + h);
+        dirty_rect = {x0, y0, x1 - x0, y1 - y0};
         dirty = true;
         return out;
     }
@@ -1004,13 +1006,13 @@ int RegisterNativeCaptureTex(TextureHandle handle, const NativeTextureTable& tex
         }
     }
     const ManagedNativeTexture* tex = textures.Find(handle);
-    if (tex == nullptr || tex->rgba.empty())
+    if (tex == nullptr || tex->PixelBytes().empty())
     {
         return -1;
     }
     const int idx = static_cast<int>(out.textures.size());
     out.textures.push_back(CPUTextureView{
-        .pixels = tex->rgba.data(),
+        .pixels = tex->PixelBytes().data(),
         .width = tex->width,
         .height = tex->height,
         .alpha8 = false,
@@ -1754,37 +1756,20 @@ struct Backend::Impl
 private:
     void EnsurePixelTexture(PixelFontAtlas& atlas)
     {
+        if (atlas.rgba.empty())
+        {
+            atlas.Reset();
+        }
         if (atlas.tex_handle == kInvalidTexture)
         {
-            if (atlas.rgba.empty())
-            {
-                atlas.Reset();
-            }
             ManagedNativeTexture tex;
             tex.width = PixelFontAtlas::kWidth;
             tex.height = atlas.height;
             tex.filter = Backend::TexFilter::Nearest;
-            tex.rgba = atlas.rgba;
+            tex.external_rgba = &atlas.rgba;
             tex.uploaded = false;
             atlas.tex_handle = m_textures.Allocate(std::move(tex));
-            atlas.dirty = false;
-            return;
         }
-        if (!atlas.dirty)
-        {
-            return;
-        }
-        if (ManagedNativeTexture* tex = m_textures.Find(atlas.tex_handle); tex != nullptr)
-        {
-            if (tex->height != atlas.height)
-            {
-                m_batcher.ReleaseTexture(tex->gpu_tex);
-                tex->height = atlas.height;
-            }
-            tex->rgba = atlas.rgba;
-            tex->uploaded = false;
-        }
-        atlas.dirty = false;
     }
 
     void EmitGameGlyph(NativeDrawList& dl, char32_t cp, float size, float baked_size, bool bold,
@@ -1799,7 +1784,10 @@ private:
             EmitGlyph(dl, cp, baked_size, bold, FontLayout::Game, scale, col, x, y);
             return;
         }
-        EnsurePixelTexture(atlas);
+        if (atlas.tex_handle == kInvalidTexture)
+        {
+            EnsurePixelTexture(atlas);
+        }
         if (atlas.generation != prev_gen && atlas.height > prev_h)
         {
             const float factor = static_cast<float>(prev_h) / static_cast<float>(atlas.height);
@@ -1822,11 +1810,15 @@ private:
                    float scale, Color32 col, float& x, float y)
     {
         const std::uint32_t prev_gen = m_atlas.Generation();
+        const int prev_h = m_atlas.Height();
         const BakedGlyph* g = m_atlas.GetGlyph(cp, baked_size, bold, layout);
-        if (m_atlas.Generation() != prev_gen)
+        if (m_atlas.Generation() != prev_gen && m_atlas.Height() > 0)
         {
-            m_bg.RescaleAtlasV(kHalf);
-            m_fg.RescaleAtlasV(kHalf);
+            const float factor =
+                prev_h > 0 ? static_cast<float>(prev_h) / static_cast<float>(m_atlas.Height())
+                           : kHalf;
+            m_bg.RescaleAtlasV(factor);
+            m_fg.RescaleAtlasV(factor);
         }
         if (g == nullptr)
         {
@@ -1845,21 +1837,22 @@ private:
 
     void UpdateArrowKey(platform::KeyCode key, bool down) noexcept
     {
-        if (key == platform::KeyCode::Up)
+        switch (key)
         {
+        case platform::KeyCode::Up:
             m_arrow_down[static_cast<std::size_t>(ArrowKey::Up)] = down;
-        }
-        else if (key == platform::KeyCode::Down)
-        {
+            break;
+        case platform::KeyCode::Down:
             m_arrow_down[static_cast<std::size_t>(ArrowKey::Down)] = down;
-        }
-        else if (key == platform::KeyCode::Left)
-        {
+            break;
+        case platform::KeyCode::Left:
             m_arrow_down[static_cast<std::size_t>(ArrowKey::Left)] = down;
-        }
-        else if (key == platform::KeyCode::Right)
-        {
+            break;
+        case platform::KeyCode::Right:
             m_arrow_down[static_cast<std::size_t>(ArrowKey::Right)] = down;
+            break;
+        default:
+            break;
         }
     }
 
@@ -1913,30 +1906,45 @@ private:
 
     void SyncManagedTextures(platform::CommandBufferHandle cmd)
     {
-        for (PixelFontAtlas& atlas : m_pixel_atlases)
+        auto upload =
+            [&](ManagedNativeTexture& tex, int target_h, bool resize, const AtlasDirtyRect& sub)
         {
-            if (atlas.dirty && atlas.tex_handle != kInvalidTexture)
+            if (resize || !tex.gpu_tex)
             {
-                EnsurePixelTexture(atlas);
-            }
-        }
-        for (NativeTextureTable::Slot& slot : m_textures.slots)
-        {
-            if (!slot.alive || slot.tex.uploaded)
-            {
-                continue;
-            }
-            ManagedNativeTexture& tex = slot.tex;
-            if (!tex.gpu_tex)
-            {
+                m_batcher.ReleaseTexture(tex.gpu_tex);
+                tex.height = target_h;
                 tex.gpu_tex = m_batcher.CreateRgba8Texture(tex.width, tex.height);
             }
             if (tex.gpu_tex)
             {
-                m_batcher.UploadTextureRgba8(cmd, tex.gpu_tex, tex.width, tex.height, tex.rgba);
+                m_batcher.UploadTextureRgba8(cmd, tex.gpu_tex, tex.width, tex.height,
+                                             tex.PixelBytes(), {sub.x, sub.y, sub.w, sub.h});
                 tex.uploaded = true;
             }
+        };
+        for (PixelFontAtlas& atlas : m_pixel_atlases)
+        {
+            if (atlas.dirty && atlas.tex_handle != kInvalidTexture)
+            {
+                if (ManagedNativeTexture* tex = m_textures.Find(atlas.tex_handle); tex != nullptr)
+                {
+                    const bool resize = tex->height != atlas.height;
+                    upload(*tex, atlas.height, resize,
+                           (resize || atlas.full_dirty) ? AtlasDirtyRect{} : atlas.dirty_rect);
+                }
+                atlas.dirty = atlas.full_dirty = false;
+                atlas.dirty_rect = {};
+            }
         }
+        for (const TextureHandle handle : m_textures.dirty_handles)
+        {
+            if (ManagedNativeTexture* tex = m_textures.Find(handle);
+                tex != nullptr && !tex->uploaded && tex->external_rgba == nullptr)
+            {
+                upload(*tex, tex->height, false, {});
+            }
+        }
+        m_textures.dirty_handles.clear();
     }
 
     const Localization* m_localization = nullptr;
@@ -1956,22 +1964,13 @@ private:
     bool m_ready = false;
     Layer m_layer = Layer::Foreground;
 
-    Vec2 m_display_size{kDefaultDisplayW, kDefaultDisplayH};
-    Vec2 m_cached_fb{0.0F, 0.0F};
-    float m_dpi = 1.0F;
-    bool m_metrics_dirty = true;
-    Vec2 m_mouse_pos{-1.0F, -1.0F};
-    Vec2 m_left_press_pos{-1.0F, -1.0F};
-    Vec2 m_pending_left_press_pos{-1.0F, -1.0F};
-    Vec2 m_frame_left_press_pos{-1.0F, -1.0F};
-    float m_pending_wheel = 0.0F;
-    float m_frame_wheel = 0.0F;
-    bool m_left_pressed = false;
-    bool m_right_pressed = false;
-    bool m_pending_left_click = false;
-    bool m_frame_left_click = false;
-    bool m_pending_right_click = false;
-    bool m_frame_right_click = false;
+    Vec2 m_display_size{kDefaultDisplayW, kDefaultDisplayH}, m_cached_fb{0.0F, 0.0F};
+    float m_dpi = 1.0F, m_pending_wheel = 0.0F, m_frame_wheel = 0.0F;
+    bool m_metrics_dirty = true, m_left_pressed = false, m_right_pressed = false,
+         m_pending_left_click = false, m_frame_left_click = false, m_pending_right_click = false,
+         m_frame_right_click = false;
+    Vec2 m_mouse_pos{-1.0F, -1.0F}, m_left_press_pos{-1.0F, -1.0F},
+        m_pending_left_press_pos{-1.0F, -1.0F}, m_frame_left_press_pos{-1.0F, -1.0F};
     std::optional<std::uint64_t> m_touch_finger_id;
     Vec2 m_touch_start{-1.0F, -1.0F};
     Vec2 m_touch_last{-1.0F, -1.0F};

@@ -182,6 +182,58 @@ std::string_view LocalizedSettingText(const Localization& localization, const Se
 
 } // namespace
 
+bool EvaluateSettingVisibility(const SettingSpec& spec, const Settings* settings,
+                               const SettingConditionContext& conditions,
+                               const DynamicChoicesRegistry* choices)
+{
+    const SettingSpec* cur = &spec;
+    for (int depth = 0; depth < 8 && cur != nullptr; ++depth)
+    {
+        if (!EvaluateSettingCondition(cur->visible_when, conditions) ||
+            (conditions.vanilla && cur->vanilla_off) || (cur->cheat && conditions.assists_locked))
+        {
+            return false;
+        }
+        if (settings != nullptr && cur->is_visible != nullptr &&
+            !cur->is_visible(*settings, conditions))
+        {
+            return false;
+        }
+        if (cur->parent_id.empty())
+        {
+            break;
+        }
+        cur = FindSetting(cur->parent_id);
+    }
+    return settings == nullptr || HasRealChoice(spec, *settings, choices);
+}
+
+bool EvaluateSettingEnabled(const SettingSpec& spec, const Settings* settings,
+                            const SettingConditionContext& conditions)
+{
+    if (!EvaluateSettingCondition(spec.enabled_when, conditions))
+    {
+        return false;
+    }
+    return settings == nullptr || spec.is_enabled == nullptr ||
+           spec.is_enabled(*settings, conditions);
+}
+
+std::uint8_t EvaluateSettingIndent(const SettingSpec& spec) noexcept
+{
+    if (spec.parent_id.empty())
+    {
+        return 0U;
+    }
+    const SettingSpec* parent = FindSetting(spec.parent_id);
+    if (parent == nullptr || parent->menu_group != spec.menu_group ||
+        parent->menu_section != spec.menu_section || parent->menu_order >= spec.menu_order)
+    {
+        return 0U;
+    }
+    return 1U;
+}
+
 bool HasRealChoice(const SettingSpec& spec, const Settings& st,
                    const DynamicChoicesRegistry* choices)
 {
@@ -265,11 +317,29 @@ Row MakeSettingRow(const SettingSpec& spec, Settings& st, const DynamicChoicesRe
     row.id = spec.id;
     row.setting_id = spec.id;
     row.enabled = flags.enabled;
+    row.indent = flags.indent;
+    if (!flags.enabled && !spec.disabled_reason.empty())
+    {
+        row.disabled_reason = std::string(spec.disabled_reason);
+    }
     row.visible = true;
     row.badges = SettingBadges(spec, flags.assists_locked);
     if (!spec.menu_help.empty())
     {
         row.help = spec.menu_help;
+    }
+    if (!row.disabled_reason.empty())
+    {
+        if (!row.help.empty())
+        {
+            row.help.append(" (");
+            row.help.append(row.disabled_reason);
+            row.help.push_back(')');
+        }
+        else
+        {
+            row.help = row.disabled_reason;
+        }
     }
     return row;
 }

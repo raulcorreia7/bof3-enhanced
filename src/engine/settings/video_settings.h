@@ -55,7 +55,7 @@ struct VideoSettings
     int battle_occlusion_reveal = static_cast<int>(platform::gfx::BattleOcclusionMode::Translucent);
     int texture_scale = static_cast<int>(platform::gfx::TextureScale::Scale4x);
     int texture_policy = static_cast<int>(platform::gfx::TexturePolicy::Smart);
-    int aa_mode = static_cast<int>(platform::gfx::AntiAliasMode::Msaa2x);
+    int aa_mode = static_cast<int>(platform::gfx::AntiAliasMode::Off);
     int dither_mode = static_cast<int>(platform::gfx::DitherMode::Deband);
     bool color_24bit = true;
     bool chroma_smooth = true;

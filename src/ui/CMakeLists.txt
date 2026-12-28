@@ -57,39 +57,47 @@ endif()
 bof3_reuse_pch(settings ui_toolkit)
 
 # UI screens: overlay, settings pages, views, pocket guide, and screen-bound text layer.
+set(BOF3_UI_SCREEN_SHARED_SOURCES
+    screens/text_layer.cpp
+    screens/bindings_view.cpp
+    screens/boot.cpp
+    screens/console.cpp
+    screens/dev_hud.cpp
+    screens/dev_room.cpp
+    screens/dev_room_combat_tabs.cpp
+    screens/dev_room_world_tabs.cpp
+    screens/disc_picker.cpp
+    screens/hud.cpp
+    screens/memcard_view.cpp
+    screens/menu.cpp
+    screens/menu_tabs.cpp
+    screens/mods_view.cpp
+    screens/overlay.cpp
+    screens/party_editor_view.cpp
+    screens/pocket_guide.cpp
+    screens/radial.cpp
+    screens/save_overlay.cpp
+    menu/mod_menu_contributor.cpp
+    menu/setting_row.cpp
+    menu/ui_registry.cpp
+    screens/search_view.cpp
+    screens/setting_rows.cpp
+    screens/settings.cpp
+    screens/settings_pages.cpp
+    screens/title_menu.cpp
+    screens/update_prompt.cpp
+    screens/views.cpp
+)
+
+add_library(ui_screens_obj OBJECT ${BOF3_UI_SCREEN_SHARED_SOURCES})
+set_target_properties(ui_screens_obj PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(ui_screens_obj PRIVATE "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/api")
+target_link_libraries(ui_screens_obj PRIVATE ui_toolkit features engine_core video_sdl tomlpp scaling project_warnings)
+
 bof3_add_library(
     ui_screens
     SOURCES
-        screens/text_layer.cpp
-        screens/bindings_view.cpp
-        screens/boot.cpp
-        screens/console.cpp
-        screens/dev_hud.cpp
-        screens/dev_room.cpp
-        screens/dev_room_combat_tabs.cpp
-        screens/dev_room_world_tabs.cpp
-        screens/disc_picker.cpp
-        screens/hud.cpp
-        screens/memcard_view.cpp
-        screens/menu.cpp
-        screens/menu_tabs.cpp
-        screens/mods_view.cpp
-        screens/overlay.cpp
-        screens/party_editor_view.cpp
-        screens/pocket_guide.cpp
-        screens/radial.cpp
-        screens/save_overlay.cpp
-        menu/mod_menu_contributor.cpp
-        menu/setting_row.cpp
-        menu/ui_registry.cpp
-        screens/search_view.cpp
-        screens/setting_rows.cpp
-        screens/settings.cpp
-        screens/settings_pages.cpp
-        screens/title_menu.cpp
         screens/ui_module_entry.cpp
-        screens/update_prompt.cpp
-        screens/views.cpp
     HEADERS
         screens/text_layer.h
         menu/menu_contracts.h
@@ -107,18 +115,16 @@ bof3_add_library(
     PUBLIC_LIBS ui_toolkit features engine_core video_sdl
     PRIVATE_LIBS tomlpp
 )
+target_sources(ui_screens PRIVATE $<TARGET_OBJECTS:ui_screens_obj>)
 bof3_reuse_pch(features ui_screens)
 
 function(bof3_define_shared_ui_module)
     cmake_parse_arguments(ARG "" "ENGINE" "" ${ARGN})
-    get_target_property(_ui_sources ui_screens SOURCES)
     add_library(ui_overlay_module SHARED)
-    target_sources(ui_overlay_module PRIVATE "${PROJECT_SOURCE_DIR}/src/ui/screens/ui_module_entry.cpp")
-    foreach(_src IN LISTS _ui_sources)
-        if(_src MATCHES "\\.cpp$" AND NOT _src MATCHES "ui_module_entry\\.cpp$")
-            target_sources(ui_overlay_module PRIVATE "${PROJECT_SOURCE_DIR}/src/ui/${_src}")
-        endif()
-    endforeach()
+    target_sources(ui_overlay_module PRIVATE
+        "${PROJECT_SOURCE_DIR}/src/ui/screens/ui_module_entry.cpp"
+        $<TARGET_OBJECTS:ui_screens_obj>
+    )
     target_include_directories(ui_overlay_module PRIVATE "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/api")
     target_link_libraries(ui_overlay_module PRIVATE $<COMPILE_ONLY:ui_screens> $<COMPILE_ONLY:tomlpp> scaling project_warnings)
     bof3_strip_release(ui_overlay_module)

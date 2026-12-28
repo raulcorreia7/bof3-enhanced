@@ -1363,12 +1363,13 @@ void CheckMenuPadChanges(const ui::Canvas& canvas, OverlayState& ov, Settings& s
     CHECK(ov.menu.tab_id == "display");
     StepMenuPad(canvas, ov, kTabNext);
     CHECK(ov.menu.tab_id == "audio");
+    FocusRowByPad(canvas, ov, kTabSound, "Master Volume");
     const float vol_before = settings.volume;
     StepMenuPad(canvas, ov, kOk);
     StepMenuPad(canvas, ov, kL);
     StepMenuPad(canvas, ov, kOk);
     CHECK(settings.volume < vol_before);
-    StepMenuPad(canvas, ov, kD);
+    FocusRowByPad(canvas, ov, kTabSound, "Mute");
     StepMenuPad(canvas, ov, kOk);
     CHECK(settings.muted);
     StepMenuPad(canvas, ov, kTabNext);

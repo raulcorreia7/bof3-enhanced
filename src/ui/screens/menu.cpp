@@ -4,6 +4,7 @@
 #include "runtime/ui_skin.h"
 #include "ui/screens/menu_internal.h"
 #include "ui/toolkit/canvas.h"
+#include "ui/toolkit/mod_theme.h"
 #include "ui/toolkit/nav_input.h"
 #include "ui/toolkit/prompts.h"
 #include "ui/toolkit/theme.h"
@@ -1033,7 +1034,7 @@ void StoreCachedLayout(const MenuState& st, const Canvas& c, const Model& model,
 {
     MenuState::CachedLayout& cache = st.cached_layout;
     const UIFrame& f = c.Frame();
-    cache.model = &model;
+    cache.theme_revision = ThemeRevision();
     cache.localization = model.localization;
     cache.row_count = ActiveRows(model, st).size();
     cache.tab_count = model.tab_count;
@@ -1048,7 +1049,9 @@ void StoreCachedLayout(const MenuState& st, const Canvas& c, const Model& model,
     cache.window = f.Window();
     cache.safe = f.Safe();
     cache.dpi = f.dpi;
-    cache.ui_scale = f.scale;
+    cache.scale_x = f.scale_x;
+    cache.scale_y = f.scale_y;
+    cache.font_scale = f.font_scale;
     cache.scroll = ActiveMenuScroll(model, st);
     cache.in_subpage = model.in_subpage;
     cache.dialog = st.dialog;
@@ -1081,7 +1084,7 @@ Layout& EnsureCacheBuffer(const MenuState& st)
 bool CachedLayoutMatches(const MenuState::CachedLayout& cache, const Canvas& c, const Model& model,
                          const MenuState& st, const ui::UITheme& ui_theme) noexcept
 {
-    if (!cache.valid || !cache.layout || cache.model != &model)
+    if (!cache.valid || !cache.layout || cache.theme_revision != ThemeRevision())
     {
         return false;
     }
@@ -1090,7 +1093,8 @@ bool CachedLayoutMatches(const MenuState::CachedLayout& cache, const Canvas& c, 
     const int cursor_w = static_cast<int>(GameCursorWidth(ui_theme));
     const bool has_emblem = ui_theme.emblem.front() != 0;
     return SameRect(cache.window, f.Window()) && SameRect(cache.safe, f.Safe()) &&
-           cache.dpi == f.dpi && cache.ui_scale == f.scale && cache.game_style == gs &&
+           cache.dpi == f.dpi && cache.scale_x == f.scale_x && cache.scale_y == f.scale_y &&
+           cache.font_scale == f.font_scale && cache.game_style == gs &&
            cache.game_skin == ui_theme.game_skin && cache.ui_font == ui_theme.ui_font &&
            cache.cursor_w == cursor_w && cache.has_emblem == has_emblem &&
            cache.localization == model.localization && cache.tab_count == model.tab_count &&

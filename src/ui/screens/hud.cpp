@@ -151,15 +151,9 @@ void DrawHUDBox(const ui::Canvas& c, const Rect& r, const ui::UITheme& ui_theme,
     if (ui_theme.HasGameStyle())
     {
         ui::DrawGameSubBox(c, r, ui_theme, alpha, false, true);
+        return;
     }
-    else if (ui_theme.HasSkin())
-    {
-        ui::DrawThemedPanel(c, r, ui_theme, alpha, radius);
-    }
-    else
-    {
-        c.Fill(r, ui::Color(kHUDBg, alpha), radius);
-    }
+    DrawHUDChrome(c, r, ui_theme, kHUDBg, alpha, 0.0F, radius);
 }
 
 void DrawMetricsBackground(const ui::Canvas& c, const HUD& h, const Rect& r)
@@ -189,17 +183,11 @@ struct MetricRowList
             FormatInto(row.value_buf, fmt, std::forward<Args>(args)...).size());
     }
 
-    [[nodiscard]] MetricRow* begin() noexcept { return items.data(); }
-
-    [[nodiscard]] MetricRow* end() noexcept { return items.data() + count; }
-
-    [[nodiscard]] const MetricRow* begin() const noexcept { return items.data(); }
-
-    [[nodiscard]] const MetricRow* end() const noexcept { return items.data() + count; }
-
-    [[nodiscard]] std::size_t size() const noexcept { return count; }
+    [[nodiscard]] std::span<MetricRow> View() noexcept { return {items.data(), count}; }
 
     [[nodiscard]] bool empty() const noexcept { return count == 0U; }
+
+    [[nodiscard]] std::size_t size() const noexcept { return count; }
 };
 
 void AppendAudioAndStatusRows(MetricRowList& rows, const HUDScene& s) noexcept
@@ -259,17 +247,52 @@ MetricRowList BuildMetricRows(const HUDScene& s) noexcept
     return rows;
 }
 
-float MeasureHUDValueWidth(const ui::Canvas& c, std::string_view value, float fh, bool bold)
+struct HUDDrawCache
 {
-    const float digit_w = c.Measure("0", fh, bold).x;
-    float width = 0.0F;
-    std::size_t i = 0U;
-    while (i < value.size())
+    float digit_fh = 0.0F, digit_w = 0.0F;
+    bool digit_bold = false;
+    std::tuple<float, float, float, float, float, float, float, unsigned, std::uint32_t, bool, bool,
+               bool>
+        metrics_key{};
+    MetricRowList metrics_rows{};
+
+    struct ToastFit
+    {
+        std::string src, fit;
+        float f = 0.0F, max_w = 0.0F, w = 0.0F;
+    };
+
+    std::array<ToastFit, 8U> toasts{};
+};
+
+float TabularDigitWidth(const ui::Canvas& c, float fh, bool bold, HUDDrawCache* cache)
+{
+    if (cache != nullptr && cache->digit_fh == fh && cache->digit_bold == bold)
+    {
+        return cache->digit_w;
+    }
+    const float w = c.Measure("0", fh, bold).x;
+    if (cache != nullptr)
+    {
+        cache->digit_fh = fh;
+        cache->digit_bold = bold;
+        cache->digit_w = w;
+    }
+    return w;
+}
+
+template <typename Fn>
+float WalkTabularRuns(const ui::Canvas& c, std::string_view value, float fh, bool bold,
+                      HUDDrawCache* cache, Fn&& on_run)
+{
+    const float digit_w = TabularDigitWidth(c, fh, bold, cache);
+    float x = 0.0F;
+    for (std::size_t i = 0U; i < value.size();)
     {
         if (value[i] >= '0' && value[i] <= '9')
         {
-            width += digit_w;
-            ++i;
+            on_run(value.substr(i++, 1U), x, digit_w, true);
+            x += digit_w;
             continue;
         }
         const std::size_t start = i;
@@ -277,9 +300,19 @@ float MeasureHUDValueWidth(const ui::Canvas& c, std::string_view value, float fh
         {
             ++i;
         }
-        width += c.Measure(value.substr(start, i - start), fh, bold).x;
+        const std::string_view run = value.substr(start, i - start);
+        const float w = c.Measure(run, fh, bold).x;
+        on_run(run, x, w, false);
+        x += w;
     }
-    return width;
+    return x;
+}
+
+float MeasureHUDValueWidth(const ui::Canvas& c, std::string_view value, float fh, bool bold,
+                           HUDDrawCache* cache = nullptr)
+{
+    return WalkTabularRuns(c, value, fh, bold, cache,
+                           [](std::string_view, float, float, bool) noexcept {});
 }
 
 void DrawHUDText(const ui::Canvas& c, ui::Vec2 pos, float fh, ui::Color4 color,
@@ -289,59 +322,46 @@ void DrawHUDText(const ui::Canvas& c, ui::Vec2 pos, float fh, ui::Color4 color,
 }
 
 void DrawHUDTabularValue(const ui::Canvas& c, ui::Vec2 pos, float fh, ui::Color4 color,
-                         std::string_view value, bool bold)
+                         std::string_view value, bool bold, HUDDrawCache* cache = nullptr)
 {
-    const float digit_w = c.Measure("0", fh, bold).x;
     const ui::Color32 col = ui::Color(color);
-    float x = pos.x;
-    std::size_t i = 0U;
-    while (i < value.size())
-    {
-        if (value[i] >= '0' && value[i] <= '9')
-        {
-            const std::string_view ch = value.substr(i, 1U);
-            const float w = c.Measure(ch, fh, bold).x;
-            const float offset = std::max(0.0F, (digit_w - w) * kHalf);
-            c.Text({x + offset, pos.y}, fh, col, ch, bold, true);
-            x += digit_w;
-            ++i;
-            continue;
-        }
-        const std::size_t start = i;
-        while (i < value.size() && !(value[i] >= '0' && value[i] <= '9'))
-        {
-            ++i;
-        }
-        const std::string_view run = value.substr(start, i - start);
-        c.Text({x, pos.y}, fh, col, run, bold, true);
-        x += c.Measure(run, fh, bold).x;
-    }
+    (void)WalkTabularRuns(c, value, fh, bold, cache,
+                          [&](std::string_view run, float dx, float w, bool digit)
+                          {
+                              const float ox =
+                                  digit ? std::max(0.0F, (w - c.Measure(run, fh, bold).x) * kHalf)
+                                        : 0.0F;
+                              c.Text({pos.x + dx + ox, pos.y}, fh, col, run, bold, true);
+                          });
 }
 
 bool DrawDetailedHUD(const ui::Canvas& c, const HUDScene& s, const HUD& h, ui::Placer& placer,
                      ui::Anchor anchor, float margin, std::span<const Rect> avoid)
 {
     const RuntimeMetrics& m = *s.metrics;
+    auto* cache = static_cast<HUDDrawCache*>(s.cache);
     const auto key =
         std::tuple{m.summary.display_fps, m.summary.avg_ms, m.summary.one_pct_low_fps,
                    m.process_cpu_pct,     m.ram_used_mb,    m.vram_used_mb,
                    m.rewind_seconds,      s.ff_speed,       m.audio.underruns + m.audio.overflows,
                    s.fast_forward,        m.warn_frames,    m.warn_rewind};
-    thread_local std::remove_const_t<decltype(key)> s_last_key{};
-    thread_local MetricRowList s_cached_rows{};
-    if (s_cached_rows.empty() || key != s_last_key)
+    MetricRowList local_rows{};
+    MetricRowList& rows = cache != nullptr ? cache->metrics_rows : local_rows;
+    if (cache == nullptr || rows.empty() || key != cache->metrics_key)
     {
-        s_last_key = key;
-        s_cached_rows = BuildMetricRows(s);
+        rows = BuildMetricRows(s);
+        if (cache != nullptr)
+        {
+            cache->metrics_key = key;
+        }
     }
-    MetricRowList& rows = s_cached_rows;
     const float line = h.fh * kMetricLineEm;
     float label_width = 0.0F;
     float value_width = 0.0F;
-    for (MetricRow& row : rows)
+    for (MetricRow& row : rows.View())
     {
         row.label_width = c.Measure(row.label, h.fh, false).x;
-        row.value_width = MeasureHUDValueWidth(c, row.Value(), h.fh, false);
+        row.value_width = MeasureHUDValueWidth(c, row.Value(), h.fh, false, cache);
         label_width = std::max(label_width, row.label_width);
         value_width = std::max(value_width, row.value_width);
     }
@@ -361,12 +381,12 @@ bool DrawDetailedHUD(const ui::Canvas& c, const HUDScene& s, const HUD& h, ui::P
     const float right = r.x1 - h.pad;
     const float text_off_y = (line - h.fh) * kHalf;
     float y = r.y0 + h.pad;
-    for (const MetricRow& row : rows)
+    for (const MetricRow& row : rows.View())
     {
         const float value_x = right - row.value_width;
         DrawHUDText(c, {left, y + text_off_y}, h.fh, kHUDLabel, row.label, false);
         DrawHUDTabularValue(c, {value_x, y + text_off_y}, h.fh, row.warn ? kWarn : ui::kTextPrimary,
-                            row.Value(), false);
+                            row.Value(), false, cache);
         c.Note(ui::ProbeKind::Label, row.label, {left, y, left + row.label_width, y + line});
         c.Note(ui::ProbeKind::Value, row.label, {value_x, y, right, y + line});
         y += line;
@@ -377,6 +397,7 @@ bool DrawDetailedHUD(const ui::Canvas& c, const HUDScene& s, const HUD& h, ui::P
 void DrawSimpleHUD(const ui::Canvas& c, const HUDScene& s, const HUD& h, ui::Placer& placer,
                    ui::Anchor anchor, float margin, std::span<const Rect> avoid)
 {
+    auto* cache = static_cast<HUDDrawCache*>(s.cache);
     const RuntimeMetrics& m = *s.metrics;
     std::array<char, 96> fps_buf{};
     const std::string_view fps =
@@ -388,7 +409,7 @@ void DrawSimpleHUD(const ui::Canvas& c, const HUDScene& s, const HUD& h, ui::Pla
             : FormatInto(fps_buf, "{:.0f} fps  {:.1f} ms  {}x", m.summary.display_fps,
                          m.summary.avg_ms, s.ff_speed);
     constexpr std::string_view kAudioWarning = "! Audio";
-    const float fps_width = MeasureHUDValueWidth(c, fps, h.fh, true);
+    const float fps_width = MeasureHUDValueWidth(c, fps, h.fh, true, cache);
     const float alert_gap = h.fh * kMetricGapEm;
     const float alert_width =
         m.warn_audio ? alert_gap + c.Measure(kAudioWarning, h.fh, true).x : 0.0F;
@@ -402,7 +423,7 @@ void DrawSimpleHUD(const ui::Canvas& c, const HUDScene& s, const HUD& h, ui::Pla
     DrawMetricsBackground(c, h, r);
     const float x = r.x0 + h.pad;
     const float y = r.y0 + ((box_h - h.fh) * kHalf);
-    DrawHUDTabularValue(c, {x, y}, h.fh, ui::kTextPrimary, fps, true);
+    DrawHUDTabularValue(c, {x, y}, h.fh, ui::kTextPrimary, fps, true, cache);
     c.Note(ui::ProbeKind::Value, fps, {x, y, x + fps_width, y + h.fh});
     if (m.warn_audio)
     {
@@ -425,16 +446,20 @@ void DrawToastSection(const ui::Canvas& c, const HUDScene& s, ui::Placer& placer
 {
     struct Line
     {
-        std::string text;
+        std::string_view text;
+        float text_w;
         ui::Color4 accent;
         float alpha;
     };
 
     constexpr std::size_t kMaxToastLines = 8U;
+    auto* cache = static_cast<HUDDrawCache*>(s.cache);
+    std::array<HUDDrawCache::ToastFit, kMaxToastLines> local_fits{};
+    auto& fits = cache != nullptr ? cache->toasts : local_fits;
     std::array<Line, kMaxToastLines> lines{};
     std::size_t line_count = 0U;
-    float w = 0.0F;
-    float total_h = 0.0F;
+    float w = 0.0F, total_h = 0.0F;
+    const float max_w = (c.Frame().Safe().W() * kHalf) - (pad * kDouble);
     const float row_h = (f * kLineBoxEm) + (pad * kDouble);
     for (const OsdToast& t : s.toasts)
     {
@@ -444,10 +469,18 @@ void DrawToastSection(const ui::Canvas& c, const HUDScene& s, ui::Placer& placer
         }
         if (const float a = Fade(t); a > 0.0F)
         {
-            std::string fit = c.Fit(t.text, f, (c.Frame().Safe().W() * kHalf) - (pad * kDouble));
-            w = std::max(w, c.Measure(fit, f).x + (pad * kDouble));
+            HUDDrawCache::ToastFit& slot = fits[line_count];
+            if (slot.src != t.text || slot.f != f || slot.max_w != max_w)
+            {
+                slot.src = t.text;
+                slot.f = f;
+                slot.max_w = max_w;
+                slot.fit = c.Fit(t.text, f, max_w);
+                slot.w = c.Measure(slot.fit, f).x;
+            }
+            w = std::max(w, slot.w + (pad * kDouble));
             total_h += row_h + (pad * kHalf);
-            lines[line_count++] = {std::move(fit), t.accent, a};
+            lines[line_count++] = {slot.fit, slot.w, t.accent, a};
         }
     }
     if (line_count == 0U)
@@ -465,7 +498,7 @@ void DrawToastSection(const ui::Canvas& c, const HUDScene& s, ui::Placer& placer
     float y = r.y1;
     for (const Line& line : std::views::reverse(std::span(lines.data(), line_count)))
     {
-        const Rect box{r.x0, y - row_h, r.x0 + c.Measure(line.text, f).x + (pad * kDouble), y};
+        const Rect box{r.x0, y - row_h, r.x0 + line.text_w + (pad * kDouble), y};
         DrawHUDChrome(c, box, ui_theme, ui_theme.rail, line.alpha * kToastBgAlpha, 0.0F,
                       f * kSmallRadiusEm);
         c.Fill({box.x0, box.y0, box.x0 + c.Px(kToastAccentBarPx), box.y1},
@@ -598,19 +631,7 @@ void DrawPauseBanner(const ui::Canvas& c, const HUDScene& s, ui::Placer& placer,
     {
         return;
     }
-    if (ui_theme.HasGameStyle())
-    {
-        ui::DrawGameSubBox(c, r, ui_theme, kBannerBgAlpha, false, true);
-    }
-    else if (ui_theme.HasSkin())
-    {
-        ui::DrawThemedPanel(c, r, ui_theme, kBannerBgAlpha, f * kHalf);
-    }
-    else
-    {
-        c.Fill(r, ui::Color(ui_theme.rail, kBannerBgAlpha), f * kHalf);
-        c.Border(r, ui::Color(ui_theme.accent), 1.0F, f * kHalf);
-    }
+    DrawHUDChrome(c, r, ui_theme, ui_theme.rail, kBannerBgAlpha, 1.0F, f * kHalf);
     const float ly = r.y0 + ((r.H() - lsz.y) * kHalf);
     ui::DrawUIText(c, {r.x0 + pad, ly}, f, ui_theme.accent, 1.0F, "PAUSED", ui_theme, true);
     c.Note(ui::ProbeKind::Region, "banner", r);
@@ -1472,45 +1493,24 @@ void DrawCardSaveBanner(const ui::Canvas& c, const HUDScene& s, ui::Placer& plac
            {r.x0 + pad, r.y0 + pad, r.x0 + pad + sz.x, r.y0 + pad + sz.y});
 }
 
-constexpr unsigned kByteMask = 0xFFU;
-constexpr unsigned kRedShift = 24U;
-constexpr unsigned kGreenShift = 16U;
-constexpr unsigned kBlueShift = 8U;
-constexpr float kDevMapWidthPx = 168.0F;
-constexpr float kDevMapHeightPx = 134.0F;
-constexpr float kDevMapGridW = 100.0F;
-constexpr float kDevMapGridH = 80.0F;
-constexpr float kDevMapTitleEm = 1.15F;
-constexpr float kDevMapPadBottomMul = 2.4F;
-constexpr float kDevHUDBgAlpha = 0.88F;
-constexpr float kDevHUDQuickAlpha = 0.84F;
-constexpr float kDevHUDTitleScale = 0.85F;
-constexpr float kDevHUDSubPadMul = 0.75F;
-constexpr float kDevMapWellAlpha = 0.85F;
-constexpr float kDevMapWellRadiusEm = 0.25F;
-constexpr float kDevMapWingAlpha = 0.55F;
-constexpr float kDevMapCorridorAlpha = 0.45F;
-constexpr float kDevMapReturnRadius = 3.5F;
-constexpr float kDevMapReturnRound = 1.5F;
-constexpr float kDevMapModDotRadius = 2.6F;
-constexpr float kDevMapStationDotRadius = 3.2F;
-constexpr float kDevMapPlayerHalo = 5.0F;
-constexpr float kDevMapPlayerDot = 3.0F;
-constexpr float kDevMapPlayerHaloAlpha = 0.35F;
-constexpr float kDevNameplatePadWMul = 2.5F;
-constexpr float kDevNameplatePadHMul = 1.4F;
-constexpr float kDevNameplateTwoLineEm = 2.25F;
-constexpr float kDevNameplateOneLineEm = 1.15F;
-constexpr float kDevNameplateBarInset = 3.0F;
-constexpr float kDevNameplateBarRound = 1.5F;
-constexpr float kDevNameplateTextPadMul = 0.7F;
-constexpr float kDevQuickBarPadWMul = 2.4F;
-constexpr float kDevQuickBarPadHMul = 1.2F;
-constexpr float kDevQuickBarTextXMul = 1.2F;
-constexpr float kDevQuickBarTextYMul = 0.6F;
+constexpr unsigned kByteMask = 0xFFU, kRedShift = 24U, kGreenShift = 16U, kBlueShift = 8U;
+constexpr float kDevMapWidthPx = 168.0F, kDevMapHeightPx = 134.0F, kDevMapGridW = 100.0F,
+                kDevMapGridH = 80.0F, kDevMapTitleEm = 1.15F, kDevMapPadBottomMul = 2.4F;
+constexpr float kDevHUDBgAlpha = 0.88F, kDevHUDQuickAlpha = 0.84F, kDevHUDTitleScale = 0.85F,
+                kDevHUDSubPadMul = 0.75F, kDevMapWellAlpha = 0.85F, kDevMapWellRadiusEm = 0.25F;
+constexpr float kDevMapWingAlpha = 0.55F, kDevMapCorridorAlpha = 0.45F, kDevMapReturnRadius = 3.5F,
+                kDevMapReturnRound = 1.5F, kDevMapModDotRadius = 2.6F,
+                kDevMapStationDotRadius = 3.2F, kDevMapPlayerHalo = 5.0F, kDevMapPlayerDot = 3.0F,
+                kDevMapPlayerHaloAlpha = 0.35F;
+constexpr float kDevNameplatePadWMul = 2.5F, kDevNameplatePadHMul = 1.4F,
+                kDevNameplateTwoLineEm = 2.25F, kDevNameplateOneLineEm = 1.15F,
+                kDevNameplateBarInset = 3.0F, kDevNameplateBarRound = 1.5F,
+                kDevNameplateTextPadMul = 0.7F, kDevQuickBarPadWMul = 2.4F,
+                kDevQuickBarPadHMul = 1.2F, kDevQuickBarTextXMul = 1.2F,
+                kDevQuickBarTextYMul = 0.6F;
 constexpr std::uint32_t kDevDefaultWingRgba = 0x5FA8E0FFU;
-constexpr ui::Color4 kDevMapWellColor{0.05F, 0.06F, 0.09F, kDevMapWellAlpha};
-constexpr ui::Color4 kDevReturnBeaconColor{0.88F, 0.92F, 0.98F, 0.95F};
+constexpr ui::Color4 kDevMapWellColor{0.05F, 0.06F, 0.09F, kDevMapWellAlpha},
+    kDevReturnBeaconColor{0.88F, 0.92F, 0.98F, 0.95F};
 constexpr ui::Color4 kDevModStationColor{0.32F, 0.82F, 0.96F, 1.0F};
 constexpr ui::Color4 kDevBuiltinStationColor{0.96F, 0.72F, 0.24F, 1.0F};
 constexpr ui::Color4 kDevPlayerColor{1.0F, 1.0F, 1.0F, 1.0F};
@@ -1899,14 +1899,11 @@ void DrawDragonTierBadge(const ui::Canvas& c, const HUDScene& s, ui::Placer& pla
                          tier - s.dragon_tier_base, exp_pct, drop_pct)
             : FormatInto(label_buf, "DT {}  +{}% EXP  +{}% DROP", roman, exp_pct, drop_pct);
     constexpr float kDragonBadgeScale = 1.10F;
-    const float bf = f * kHintFontEm;
-    const float pad_x = bf * 0.85F;
-    const float pad_y = bf * 0.48F;
+    const float bf = f * kHintFontEm, pad_x = bf * 0.85F, pad_y = bf * 0.48F;
     const ui::Vec2 tsz = c.Measure(label, bf, true);
-    const float text_h = tsz.y > 0.0F ? tsz.y : bf;
-    const float accent_w = c.Px(kToastAccentBarPx);
-    const float box_w = std::ceil((accent_w + tsz.x + (pad_x * kDouble)) * kDragonBadgeScale);
-    const float box_h = std::ceil((text_h + (pad_y * kDouble)) * kDragonBadgeScale);
+    const float text_h = tsz.y > 0.0F ? tsz.y : bf, accent_w = c.Px(kToastAccentBarPx);
+    const float box_w = std::ceil((accent_w + tsz.x + (pad_x * kDouble)) * kDragonBadgeScale),
+                box_h = std::ceil((text_h + (pad_y * kDouble)) * kDragonBadgeScale);
     const Rect r = placer.Place(ui::Anchor::TopRight, {box_w, box_h}, margin);
     if (r.Empty())
     {
@@ -1928,29 +1925,21 @@ void DrawDragonTierBadge(const ui::Canvas& c, const HUDScene& s, ui::Placer& pla
                                                  tint.b + ((1.0F - tint.b) * (0.45F * pulse)), 1.0F}
                                     : tint;
     c.Fill({r.x0, r.y0, r.x0 + accent_w, r.y1}, ui::Color(bar_tint, 1.0F), 0.0F);
-    const float content_x0 = r.x0 + accent_w;
-    const float text_x = std::round(content_x0 + (((r.x1 - content_x0) - tsz.x) * kHalf));
-    const float text_y = std::round(r.y0 + ((r.H() - text_h) * kHalf));
+    const float content_x0 = r.x0 + accent_w,
+                text_x = std::round(content_x0 + (((r.x1 - content_x0) - tsz.x) * kHalf)),
+                text_y = std::round(r.y0 + ((r.H() - text_h) * kHalf));
     DrawHUDText(c, {text_x, text_y}, bf, tint, label, true);
     c.Note(ui::ProbeKind::Region, "dragon-tier-badge", r);
     c.Note(ui::ProbeKind::Label, "dragon-tier-badge",
            {text_x, text_y, text_x + tsz.x, text_y + text_h});
 }
 
-void DrawHUDStatusBanners(const ui::Canvas& c, const HUDScene& s, ui::Placer& placer, float f,
-                          float pad, float margin)
-{
-    if (s.banner)
-    {
-        DrawPauseBanner(c, s, placer, f, pad, margin);
-    }
-    if (!s.card_save_status.empty())
-    {
-        DrawCardSaveBanner(c, s, placer, f, pad, margin);
-    }
-    DrawDragonTierBadge(c, s, placer, f, margin);
-}
 } // namespace
+
+std::shared_ptr<void> MakeHUDDrawCache()
+{
+    return std::make_shared<HUDDrawCache>();
+}
 
 void DrawHUDScene(const ui::Canvas& c, const HUDScene& s)
 {
@@ -1961,7 +1950,15 @@ void DrawHUDScene(const ui::Canvas& c, const HUDScene& s)
     ui::Placer placer(play_safe, c.Px(kPlacerGapPx));
     const float f = c.Px(kBaseFontPx);
     const float pad = f * kBasePadEm;
-    DrawHUDStatusBanners(c, s, placer, f, pad, margin);
+    if (s.banner)
+    {
+        DrawPauseBanner(c, s, placer, f, pad, margin);
+    }
+    if (!s.card_save_status.empty())
+    {
+        DrawCardSaveBanner(c, s, placer, f, pad, margin);
+    }
+    DrawDragonTierBadge(c, s, placer, f, margin);
     if (s.rewind != nullptr)
     {
         const float w = std::min(fr.Safe().W() - (margin * kDouble),

@@ -665,6 +665,7 @@ void CheckSoundTabPad(const ui::Canvas& canvas, OverlayState& ov, Settings& sett
     // Sound tab (tab 3) is flat: Output Device, Latency Target, and Low-Pass Filter live directly
     // on it.
     ov.dynamic_choices.Register("audio.device", &MockDefaultAudioDeviceOnly);
+    ov.menu.expanders["audio:advanced"] = true;
     ui::detail::BuildMenuModel(ov, model);
     CHECK(!HasRowLabel(model[kTabSound], "Output Device"));
     CHECK(HasRowLabel(model[kTabSound], "Low-Pass Filter"));
@@ -767,10 +768,15 @@ void CheckDisplayAndAudioDevicePad(const ui::Canvas& canvas, OverlayState& ov, S
     CHECK(HasRowLabel(model[kTabDisplay], "Frame Limit"));
     CHECK(has_sub("Edge Smoothing"));
     CHECK(has_sub("Display Effect"));
-    CHECK((has_sub("Texture Filter") && has_sub("Motion Smoothing")));
+    CHECK((has_sub("Texture Filter") && has_sub("Texture Policy") && has_sub("Motion Smoothing")));
     ov.menu.expanders["display.rendering:advanced"] = true;
     ui::detail::BuildMenuModel(ov, model);
-    CHECK((has_sub("Output Filter") && has_sub("Texture Policy") && has_sub("Precise Geometry")));
+    CHECK((has_sub("Output Filter") && has_sub("Precise Geometry")));
+    settings.texture_scale = 0;
+    ui::detail::BuildMenuModel(ov, model);
+    CHECK(!has_sub("Texture Policy"));
+    settings.texture_scale = 2;
+    ui::detail::BuildMenuModel(ov, model);
     CheckChoiceRowFullScroll(canvas, ov, "Output Filter", 9U);
     CheckRenderingChoicesScroll(canvas, ov);
     settings.texture_scale = 0;
@@ -779,7 +785,11 @@ void CheckDisplayAndAudioDevicePad(const ui::Canvas& canvas, OverlayState& ov, S
     StepMenuPad(canvas, ov, kOk);
     ui::detail::BuildMenuModel(ov, model);
     CHECK((has_sub("Scene Preset") && has_sub("Radiance Cascades")));
+    settings.radiance_cascades = 0;
     ov.menu.expanders["display.atmosphere:advanced"] = true;
+    ui::detail::BuildMenuModel(ov, model);
+    CHECK(!has_sub("Light Intensity"));
+    settings.radiance_cascades = 1;
     ui::detail::BuildMenuModel(ov, model);
     CHECK(has_sub("Light Intensity"));
     StepMenuPad(canvas, ov, kBack);

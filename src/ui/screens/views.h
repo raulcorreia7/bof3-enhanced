@@ -12,6 +12,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -169,11 +170,13 @@ struct HUDScene
     int dragon_tier = 0;
     int dragon_tier_base = -1;
     float dragon_tier_pulse = 0.0F;
+    void* cache = nullptr;
 };
 
 [[nodiscard]] runtime::ResolvedHUDLayout ResolveActiveHUDLayout(float aspect) noexcept;
 [[nodiscard]] Rect
 ComputeTouchSafePlayRect(const Rect& safe, const platform::input::TouchPadController& pad) noexcept;
+[[nodiscard]] std::shared_ptr<void> MakeHUDDrawCache();
 void DrawHUDScene(const Canvas& c, const HUDScene& scene);
 
 } // namespace ui

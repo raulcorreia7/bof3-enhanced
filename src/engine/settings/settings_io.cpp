@@ -133,14 +133,7 @@ toml::node_view<const toml::node> FindPathNode(const toml::table& table, std::st
 
 const SettingSpec* FindCanonicalSetting(std::string_view section, std::string_view key)
 {
-    for (const SettingSpec& spec : SettingsTable())
-    {
-        if (SettingConfigSection(spec) == section && SettingConfigKey(spec) == key)
-        {
-            return &spec;
-        }
-    }
-    return nullptr;
+    return FindSettingByKey(section, key);
 }
 
 bool ApplyGlowColorsNode(const toml::node& node, Settings& out)
@@ -568,7 +561,8 @@ bool ValidateCanonicalTable(const toml::table& root)
 Settings DecodeCanonicalTable(const toml::table& table)
 {
     Settings out;
-    for (const std::string_view early_id : {"gameplay.mode_preset", "cheats.scaling_curve"})
+    for (const std::string_view early_id :
+         {"gameplay.mode_preset", "cheats.scaling_curve", "video.ui_scale"})
     {
         if (const SettingSpec* spec = FindSetting(early_id); spec != nullptr)
         {
@@ -582,7 +576,8 @@ Settings DecodeCanonicalTable(const toml::table& table)
     }
     for (const SettingSpec& spec : SettingsTable())
     {
-        if (spec.id == "gameplay.mode_preset" || spec.id == "cheats.scaling_curve")
+        if (spec.id == "gameplay.mode_preset" || spec.id == "cheats.scaling_curve" ||
+            spec.id == "video.ui_scale")
         {
             continue;
         }
@@ -1031,12 +1026,30 @@ bool AssignStringListValue(const SettingSpec& spec, std::string_view raw_val, Se
     return true;
 }
 
+void BackupInvalidSettingsFile(const std::filesystem::path& file) noexcept
+{
+    std::error_code ec;
+    if (file.empty() || !std::filesystem::exists(file, ec))
+    {
+        return;
+    }
+    std::filesystem::path backup = file;
+    backup += ".bak";
+    std::filesystem::copy_file(file, backup, std::filesystem::copy_options::overwrite_existing, ec);
+    if (ec)
+    {
+        core::Log::Warn("settings", "failed to back up invalid \"{}\" to \"{}\": {}", file.string(),
+                        backup.string(), ec.message());
+    }
+}
+
 Settings DecodeSettings(toml::parse_result parsed, const std::filesystem::path& file)
 {
     if (!parsed)
     {
         core::Log::Warn("settings", "cannot read \"{}\": {}; resetting to defaults", file.string(),
                         parsed.error().description());
+        BackupInvalidSettingsFile(file);
         (void)WriteCanonicalDefaults(file);
         return {};
     }
@@ -1045,6 +1058,7 @@ Settings DecodeSettings(toml::parse_result parsed, const std::filesystem::path& 
         core::Log::Warn("settings",
                         "\"{}\" is not valid canonical schema {}; resetting to defaults",
                         file.string(), kSettingsSchemaVersion);
+        BackupInvalidSettingsFile(file);
         (void)WriteCanonicalDefaults(file);
         return {};
     }

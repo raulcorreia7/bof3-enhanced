@@ -10,6 +10,7 @@
 #include "scaling/formulas.h"
 
 #include <algorithm>
+#include <ankerl/unordered_dense.h>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -65,7 +66,7 @@ constexpr std::array<LookPresetSpec, 5> kLookPresets = {{
         .preset = LookPreset::Enhanced,
         .internal_res = kAutoInternalRes,
         .aspect_mode = static_cast<int>(platform::gfx::AspectMode::Fit),
-        .aa_mode = static_cast<int>(platform::gfx::AntiAliasMode::Msaa2x),
+        .aa_mode = static_cast<int>(platform::gfx::AntiAliasMode::Off),
         .texture_scale = static_cast<int>(platform::gfx::TextureScale::Scale2x),
         .pixel_art_smoothing = 1,
         .battle_occlusion_reveal =
@@ -92,7 +93,7 @@ constexpr std::array<LookPresetSpec, 5> kLookPresets = {{
         .battle_occlusion_reveal =
             static_cast<int>(platform::gfx::BattleOcclusionMode::Translucent),
         .present_shader = static_cast<int>(platform::gfx::OutputFilter::Lanczos),
-        .post_aa_mode = static_cast<int>(platform::gfx::PostAaMode::Smaa),
+        .post_aa_mode = static_cast<int>(platform::gfx::PostAaMode::None),
         .dither_mode = static_cast<int>(platform::gfx::DitherMode::Deband),
         .color_24bit = true,
         .chroma_smooth = true,
@@ -125,7 +126,7 @@ constexpr std::array<LookPresetSpec, 5> kLookPresets = {{
         .preset = LookPreset::ModernHd,
         .internal_res = kAutoInternalRes,
         .aspect_mode = static_cast<int>(platform::gfx::AspectMode::Fit),
-        .aa_mode = static_cast<int>(platform::gfx::AntiAliasMode::Msaa2x),
+        .aa_mode = static_cast<int>(platform::gfx::AntiAliasMode::Off),
         .texture_scale = static_cast<int>(platform::gfx::TextureScale::Scale4x),
         .tex_3d_filter = static_cast<int>(platform::gfx::TextureFilter::PixelArtAA),
         .pixel_art_smoothing = 2,
@@ -161,7 +162,6 @@ constexpr int kPresetPercentScalingModern = 125;
 constexpr int kPresetPercentApChallenge = 125;
 constexpr int kPresetPercentScalingOverdrive = 150;
 constexpr int kPresetFastRunSpeedModern = 125;
-constexpr int kPresetVibrationModern = 75;
 constexpr int kPresetSpellCritBalanced = scaling::kSpellCritDefaultModern;
 constexpr int kPresetSpellCritDynamic = 10;
 constexpr int kPresetSpellCritChallenge = scaling::kSpellCritDefaultModern;
@@ -232,13 +232,11 @@ struct GameplayPresetSpec
     int turn_speed_scaling = kPresetPercentOff;
     int spell_crit_percent = kPresetPercentOff;
     int party_change_anywhere = runtime::kPartyChangeOff;
-    std::optional<int> vibration_strength = std::nullopt;
 };
 
 constexpr std::array<GameplayPresetSpec, 5> kGameplayPresets = {{
     {
         .preset = GameplayPreset::Off,
-        .vibration_strength = kPresetPercentOff,
     },
     {
         .preset = GameplayPreset::Balanced,
@@ -277,7 +275,6 @@ constexpr std::array<GameplayPresetSpec, 5> kGameplayPresets = {{
         .turn_speed_scaling = kPresetPercentScalingBalanced,
         .spell_crit_percent = kPresetSpellCritBalanced,
         .party_change_anywhere = runtime::kPartyChangeJoined,
-        .vibration_strength = kPresetVibrationModern,
     },
     {
         .preset = GameplayPreset::Dynamic,
@@ -320,7 +317,6 @@ constexpr std::array<GameplayPresetSpec, 5> kGameplayPresets = {{
         .turn_speed_scaling = kPresetPercentScalingModern,
         .spell_crit_percent = kPresetSpellCritDynamic,
         .party_change_anywhere = runtime::kPartyChangeJoined,
-        .vibration_strength = kPresetVibrationModern,
     },
     {
         .preset = GameplayPreset::Challenge,
@@ -355,7 +351,6 @@ constexpr std::array<GameplayPresetSpec, 5> kGameplayPresets = {{
         .turn_speed_scaling = kPresetPercentScalingModern,
         .spell_crit_percent = kPresetSpellCritChallenge,
         .party_change_anywhere = runtime::kPartyChangeJoined,
-        .vibration_strength = kPresetVibrationModern,
     },
     {
         .preset = GameplayPreset::Overdrive,
@@ -400,7 +395,6 @@ constexpr std::array<GameplayPresetSpec, 5> kGameplayPresets = {{
         .turn_speed_scaling = kPresetPercentScalingOverdrive,
         .spell_crit_percent = kPresetSpellCritOverdrive,
         .party_change_anywhere = runtime::kPartyChangeJoined,
-        .vibration_strength = kPresetVibrationModern,
     },
 }};
 
@@ -458,6 +452,9 @@ constexpr auto kExactConfigLocations = std::to_array<ConfigLocationRule>({
     {"video.hud_corner", "display.hud"},
     {"video.ui_font", "display.hud"},
     {"video.ui_scale", "display.hud"},
+    {"video.ui_scale_x", "display.hud"},
+    {"video.ui_scale_y", "display.hud"},
+    {"video.ui_font_scale", "display.hud"},
     {"video.flash_reduction", "display.accessibility"},
     {"video.reduced_motion", "display.accessibility"},
     {"video.debug_vram", "system.developer"},
@@ -631,30 +628,75 @@ std::span<const SettingSpec> SettingsTable() noexcept
 
 namespace
 {
-template <typename Pred> const SettingSpec* FindSpec(Pred pred) noexcept
+
+struct ConfigKeyPairHash
 {
-    const auto table = SettingsTable();
-    const auto it = std::ranges::find_if(table, pred);
-    return it == table.end() ? nullptr : &*it;
+    [[nodiscard]] std::size_t
+    operator()(const std::pair<std::string_view, std::string_view>& key) const noexcept
+    {
+        const std::size_t h1 = ankerl::unordered_dense::hash<std::string_view>{}(key.first);
+        const std::size_t h2 = ankerl::unordered_dense::hash<std::string_view>{}(key.second);
+        return h1 ^ (h2 + 0x9e3779b97f4a7c15ULL + (h1 << 6U) + (h1 >> 2U));
+    }
+};
+
+struct SettingsIndex
+{
+    ankerl::unordered_dense::map<std::string_view, const SettingSpec*> by_id;
+    ankerl::unordered_dense::map<std::pair<std::string_view, std::string_view>, const SettingSpec*,
+                                 ConfigKeyPairHash>
+        by_key;
+    ankerl::unordered_dense::map<std::string_view, const SettingSpec*> by_cli_flag;
+
+    SettingsIndex()
+    {
+        const auto table = SettingsTable();
+        by_id.reserve(table.size());
+        by_key.reserve(table.size());
+        by_cli_flag.reserve(table.size() / 4U + 8U);
+        for (const SettingSpec& spec : table)
+        {
+            by_id.emplace(spec.id, &spec);
+            by_key.emplace(std::pair{SettingConfigSection(spec), SettingConfigKey(spec)}, &spec);
+            if (!spec.cli_flag.empty())
+            {
+                by_cli_flag.emplace(spec.cli_flag, &spec);
+            }
+        }
+    }
+};
+
+const SettingsIndex& Index() noexcept
+{
+    static const SettingsIndex s_index;
+    return s_index;
 }
+
 } // namespace
 
 const SettingSpec* FindSetting(std::string_view id) noexcept
 {
-    return FindSpec([id](const SettingSpec& s) { return s.id == id; });
+    const auto& map = Index().by_id;
+    const auto it = map.find(id);
+    return it == map.end() ? nullptr : it->second;
 }
 
 const SettingSpec* FindSettingByKey(std::string_view section, std::string_view key) noexcept
 {
-    return FindSpec([section, key](const SettingSpec& s)
-                    { return SettingConfigSection(s) == section && SettingConfigKey(s) == key; });
+    const auto& map = Index().by_key;
+    const auto it = map.find(std::pair{section, key});
+    return it == map.end() ? nullptr : it->second;
 }
 
 const SettingSpec* FindSettingByCliFlag(std::string_view cli_flag) noexcept
 {
-    return cli_flag.empty()
-               ? nullptr
-               : FindSpec([cli_flag](const SettingSpec& s) { return s.cli_flag == cli_flag; });
+    if (cli_flag.empty())
+    {
+        return nullptr;
+    }
+    const auto& map = Index().by_cli_flag;
+    const auto it = map.find(cli_flag);
+    return it == map.end() ? nullptr : it->second;
 }
 
 std::string_view SettingConfigSection(const SettingSpec& spec) noexcept
@@ -720,9 +762,22 @@ bool MatchesLookFilters(const Settings& s, const LookPresetSpec& p) noexcept
            s.chroma_smooth == p.chroma_smooth && s.linear_filter == p.linear_filter;
 }
 
+bool HasActiveSceneVisualEffects(const Settings& s) noexcept
+{
+    return s.diorama_details || s.radiance_cascades != 0 || s.radiance_all_lighting ||
+           s.soft_shadows != 0 || s.ambient_occlusion != 0 || s.water_effects != 0 ||
+           s.scene_detail != 0 || s.area_atmospheres || s.ambient_particles != 0 ||
+           s.day_night_cycle != 0 || s.weather != 0 || s.color_grade != 0 || s.depth_fog != 0 ||
+           s.rim_lighting != 0 || s.surface_sheen != 0 || s.depth_of_field != 0 || s.bloom != 0 ||
+           s.contact_shadows != 0 || s.pbr_micro_relief != 0 || s.spell_impact_fx != 0 ||
+           s.spell_particles != 0 || s.pbr_shading != 0 || s.combat_particles != 0 ||
+           s.status_aura_fx != 0 || s.battle_modern_fx != 0 || s.experimental_pbr_mode != 0 ||
+           s.experimental_shadow_mode != 0 || s.experimental_spell_aura_mode != 0;
+}
+
 bool MatchesLookPreset(const Settings& s, const LookPresetSpec& p) noexcept
 {
-    return MatchesLookDisplay(s, p) && MatchesLookFilters(s, p);
+    return MatchesLookDisplay(s, p) && MatchesLookFilters(s, p) && !HasActiveSceneVisualEffects(s);
 }
 
 bool MatchesGameplayCore(const Settings& s, const GameplayPresetSpec& p) noexcept
@@ -813,6 +868,9 @@ void ClearSceneVisualEffects(Settings& settings) noexcept
     settings.experimental_pbr_mode = 0;
     settings.experimental_shadow_mode = 0;
     settings.experimental_spell_aura_mode = 0;
+    settings.light_intensity = kDefaultLightIntensity;
+    settings.light_reach = kDefaultLightReach;
+    settings.shadow_strength = kDefaultShadowStrength;
 }
 
 void ApplyLookPreset(Settings& settings, int preset) noexcept
@@ -896,10 +954,6 @@ void ApplyGameplayPreset(Settings& settings, int preset) noexcept
     settings.message_speed = p.message_speed;
     settings.fast_cd_load = p.fast_cd_load;
     settings.loading_turbo = p.loading_turbo;
-    if (p.vibration_strength.has_value())
-    {
-        settings.vibration_strength = *p.vibration_strength;
-    }
     c.fast_run = p.fast_run;
     if (p.fast_run_speed)
     {

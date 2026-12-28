@@ -16,7 +16,19 @@ struct SettingRowFlags
 {
     bool enabled = true;
     bool assists_locked = false;
+    std::uint8_t indent = 0U;
 };
+
+[[nodiscard]] bool
+EvaluateSettingVisibility(const runtime::SettingSpec& spec, const runtime::Settings* settings,
+                          const runtime::SettingConditionContext& conditions,
+                          const runtime::DynamicChoicesRegistry* choices = nullptr);
+
+[[nodiscard]] bool EvaluateSettingEnabled(const runtime::SettingSpec& spec,
+                                          const runtime::Settings* settings,
+                                          const runtime::SettingConditionContext& conditions);
+
+[[nodiscard]] std::uint8_t EvaluateSettingIndent(const runtime::SettingSpec& spec) noexcept;
 
 [[nodiscard]] bool HasRealChoice(const runtime::SettingSpec& spec, const runtime::Settings& st,
                                  const runtime::DynamicChoicesRegistry* choices = nullptr);

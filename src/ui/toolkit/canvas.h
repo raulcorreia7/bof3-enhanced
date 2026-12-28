@@ -10,6 +10,13 @@
 namespace ui
 {
 
+struct UIScaleParams
+{
+    float x = 1.0F;
+    float y = 1.0F;
+    float font = 1.0F;
+};
+
 struct UIFrame
 {
     Vec2 size{kDefaultDisplayW, kDefaultDisplayH};
@@ -17,13 +24,24 @@ struct UIFrame
     Rect game{};
     Rect safe{};
     float scale = 1.0F;
+    float scale_x = 1.0F;
+    float scale_y = 1.0F;
+    float font_scale = 1.0F;
 
     [[nodiscard]] Rect Window() const { return {0.0F, 0.0F, size.x, size.y}; }
 
     [[nodiscard]] Rect Safe() const { return safe; }
 
     [[nodiscard]] float Px(float v) const { return v * scale; }
+
+    [[nodiscard]] float PxX(float v) const { return v * scale_x; }
+
+    [[nodiscard]] float PxY(float v) const { return v * scale_y; }
+
+    [[nodiscard]] float FontPx(float v) const { return v * font_scale; }
 };
+
+[[nodiscard]] UIFrame MakeFrame(Vec2 size, float dpi, Rect game, Rect safe, UIScaleParams scales);
 
 [[nodiscard]] UIFrame MakeFrame(Vec2 size, float dpi, Rect game, Rect safe = {},
                                 float ui_scale = 1.0F);
@@ -59,6 +77,12 @@ public:
     [[nodiscard]] const UIFrame& Frame() const { return m_frame; }
 
     [[nodiscard]] float Px(float v) const { return m_frame.Px(v); }
+
+    [[nodiscard]] float PxX(float v) const { return m_frame.PxX(v); }
+
+    [[nodiscard]] float PxY(float v) const { return m_frame.PxY(v); }
+
+    [[nodiscard]] float FontPx(float v) const { return m_frame.FontPx(v); }
 
     [[nodiscard]] InputState Input() const;
 

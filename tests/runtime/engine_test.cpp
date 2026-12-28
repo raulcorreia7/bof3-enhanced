@@ -2099,21 +2099,37 @@ void CheckUIScaleSettingsRoundTrip()
 
     Settings defaults{};
     CHECK(defaults.ui_scale_percent == kDefaultUIScalePercent);
+    CHECK(defaults.ui_scale_x_percent == kDefaultUIScalePercent);
+    CHECK(defaults.ui_scale_y_percent == kDefaultUIScalePercent);
+    CHECK(defaults.ui_font_scale_percent == kDefaultUIScalePercent);
     std::ofstream(file) << "schema_version = 1\n[display.hud]\nui_scale = 125\n";
-    CHECK(ReadSettings(file).ui_scale_percent == 125);
+    const Settings migrated = ReadSettings(file);
+    CHECK(migrated.ui_scale_percent == 125);
+    CHECK(migrated.ui_scale_x_percent == 125);
+    CHECK(migrated.ui_scale_y_percent == 125);
+    CHECK(migrated.ui_font_scale_percent == 125);
     Settings scaled{};
-    CHECK(ApplySettingAssignment(scaled, "video.ui_scale=135"));
-    CHECK(scaled.ui_scale_percent == 135);
+    CHECK(ApplySettingAssignment(scaled, "video.ui_scale_x=120"));
+    CHECK(ApplySettingAssignment(scaled, "video.ui_scale_y=90"));
+    CHECK(ApplySettingAssignment(scaled, "video.ui_font_scale=135"));
     CHECK(SaveSettings(file, scaled));
-    CHECK(ReadSettings(file).ui_scale_percent == 135);
+    const Settings reloaded = ReadSettings(file);
+    CHECK(reloaded.ui_scale_x_percent == 120);
+    CHECK(reloaded.ui_scale_y_percent == 90);
+    CHECK(reloaded.ui_font_scale_percent == 135);
     std::ofstream(file) << "schema_version = 1\n[display.hud]\nui_scale = 50\n";
     CHECK(ReadSettings(file).ui_scale_percent == kDefaultUIScalePercent);
+    CHECK(fs::exists(fs::path(file.string() + ".bak")));
     std::ofstream(file) << "schema_version = 1\n[display.hud]\nui_scale = 300\n";
     CHECK(ReadSettings(file).ui_scale_percent == kDefaultUIScalePercent);
     CHECK(ApplySettingAssignment(scaled, "video.ui_scale=50"));
     CHECK(scaled.ui_scale_percent == kMinUIScalePercent);
     CHECK(ApplySettingAssignment(scaled, "video.ui_scale=300"));
     CHECK(scaled.ui_scale_percent == kMaxUIScalePercent);
+    CHECK(ApplySettingAssignment(scaled, "video.ui_scale_x=25"));
+    CHECK(scaled.ui_scale_x_percent == kHardMinUIAxisScalePercent);
+    CHECK(ApplySettingAssignment(scaled, "video.ui_scale_y=250"));
+    CHECK(scaled.ui_scale_y_percent == kHardMaxUIAxisScalePercent);
     fs::remove_all(folder);
 }
 
