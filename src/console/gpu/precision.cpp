@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 
 namespace
 {
@@ -348,20 +349,28 @@ namespace psx
 {
 void InvalidateTransientProjections() noexcept
 {
-    ++s_gen;
-    if (s_gen == 0U)
+    if (s_gen >= std::numeric_limits<std::uint32_t>::max() - 1U)
     {
-        s_gen = 1U;
+        s_gen = 2U;
         s_cache.fill({});
+        return;
     }
+    ++s_gen;
 }
 
 void InvalidateProjection() noexcept
 {
     s_screen = {};
     s_fifo = {};
-    s_cache.fill({});
-    s_gen = 1U;
+    if (s_gen >= std::numeric_limits<std::uint32_t>::max() - 2U)
+    {
+        s_cache.fill({});
+        s_gen = 2U;
+    }
+    else
+    {
+        s_gen += 2U;
+    }
     if (s_hooks.store)
     {
         s_hooks.store(nullptr, nullptr);

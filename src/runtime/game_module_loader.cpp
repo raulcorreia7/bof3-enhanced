@@ -156,38 +156,21 @@ std::expected<void, GameModuleError> ResolveDescriptor(const std::filesystem::pa
 
 } // namespace
 
-void LoadedGameModule::Release() noexcept
+LoadedGameModule::LoadedGameModule(LoadedDynamicModule<GameModuleDescriptor> inner) noexcept
+    : m_inner(std::move(inner))
 {
-    if (m_library.IsOpen() && m_descriptor.on_shutdown != nullptr)
-    {
-        m_descriptor.on_shutdown();
-    }
-    m_library.Close();
-    m_descriptor = {};
 }
 
-LoadedGameModule::~LoadedGameModule()
+LoadedGameModule::LoadedGameModule(const LoadedDynamicModule<GameModuleDescriptor>* view) noexcept
+    : m_view(view)
 {
-    Release();
 }
 
-LoadedGameModule::LoadedGameModule(LoadedGameModule&& other) noexcept
-    : m_library(std::move(other.m_library)), m_descriptor(other.m_descriptor)
-{
-    other.m_descriptor = {};
-}
+LoadedGameModule::~LoadedGameModule() = default;
 
-LoadedGameModule& LoadedGameModule::operator=(LoadedGameModule&& other) noexcept
-{
-    if (this != &other)
-    {
-        Release();
-        m_library = std::move(other.m_library);
-        m_descriptor = other.m_descriptor;
-        other.m_descriptor = {};
-    }
-    return *this;
-}
+LoadedGameModule::LoadedGameModule(LoadedGameModule&& other) noexcept = default;
+
+LoadedGameModule& LoadedGameModule::operator=(LoadedGameModule&& other) noexcept = default;
 
 std::string DefaultGameModuleFilename(bool android_soname)
 {
@@ -248,10 +231,10 @@ LoadedGameModule::Load(const std::filesystem::path& module_path, const GameModul
     {
         return std::unexpected(std::move(resolved.error()));
     }
-    LoadedGameModule loaded;
-    loaded.m_library = std::move(*lib);
-    loaded.m_descriptor = descriptor;
-    return loaded;
+    LoadedDynamicModule<GameModuleDescriptor> inner;
+    inner.library = std::move(*lib);
+    inner.descriptor = descriptor;
+    return LoadedGameModule(std::move(inner));
 }
 
 std::optional<LoadedGameModule> LoadedGameModule::Load(const std::filesystem::path& module_path,
@@ -287,10 +270,10 @@ LoadedGameModule::LoadShadowCopy(const std::filesystem::path& source_path,
         error_out = std::move(resolved.error().message);
         return std::nullopt;
     }
-    LoadedGameModule loaded;
-    loaded.m_library = std::move(*lib);
-    loaded.m_descriptor = descriptor;
-    return loaded;
+    LoadedDynamicModule<GameModuleDescriptor> inner;
+    inner.library = std::move(*lib);
+    inner.descriptor = descriptor;
+    return LoadedGameModule(std::move(inner));
 }
 
 std::expected<GameModuleProbeInfo, GameModuleError>
@@ -332,41 +315,81 @@ std::optional<GameModuleProbeInfo> LoadedGameModule::Probe(const std::filesystem
     return std::move(*probed);
 }
 
-GameModuleSlot::GameModuleSlot(std::filesystem::path source_path, GameModuleHost host,
-                               SharedLibraryOps ops, std::unique_ptr<LoadedGameModule> initial,
-                               std::uint64_t generation) noexcept
-    : m_source_path(std::move(source_path)), m_host(host), m_ops(ops), m_active(std::move(initial)),
-      m_generation(generation)
+namespace
 {
+ModuleErrorCode ToModuleErrorCode(GameModuleErrorCode code) noexcept
+{
+    switch (code)
+    {
+    case GameModuleErrorCode::InvalidArgument:
+        return ModuleErrorCode::InvalidArgument;
+    case GameModuleErrorCode::OpenFailed:
+        return ModuleErrorCode::OpenFailed;
+    case GameModuleErrorCode::MissingEntrySymbol:
+        return ModuleErrorCode::MissingEntrySymbol;
+    case GameModuleErrorCode::HostABIRejected:
+        return ModuleErrorCode::HostABIRejected;
+    case GameModuleErrorCode::MagicMismatch:
+        return ModuleErrorCode::MagicMismatch;
+    case GameModuleErrorCode::ABIVersionMismatch:
+        return ModuleErrorCode::ABIVersionMismatch;
+    case GameModuleErrorCode::EditionMismatch:
+        return ModuleErrorCode::EditionMismatch;
+    case GameModuleErrorCode::StructSizeMismatch:
+        return ModuleErrorCode::StructSizeMismatch;
+    case GameModuleErrorCode::InvalidDescriptor:
+        return ModuleErrorCode::InvalidDescriptor;
+    }
+    return ModuleErrorCode::OpenFailed;
+}
+
+std::expected<void, ModuleError> ValidateGameDescriptor(const std::filesystem::path& module_path,
+                                                        const GameModuleHost& host,
+                                                        const GameModuleDescriptor& descriptor)
+{
+    auto valid = ValidateDescriptor(module_path, host, descriptor);
+    if (!valid)
+    {
+        return std::unexpected(ModuleError{
+            .code = ToModuleErrorCode(valid.error().code),
+            .message = std::move(valid.error().message),
+        });
+    }
+    return {};
+}
+} // namespace
+
+GameModuleSlot::GameModuleSlot(std::unique_ptr<InnerSlot> slot) : m_slot(std::move(slot))
+{
+    if (m_slot != nullptr && m_slot->ActiveModule() != nullptr)
+    {
+        m_active = std::unique_ptr<LoadedGameModule>(new LoadedGameModule(m_slot->ActiveModule()));
+    }
 }
 
 std::unique_ptr<GameModuleSlot> GameModuleSlot::Create(std::filesystem::path source_path,
                                                        GameModuleHost host, SharedLibraryOps ops,
                                                        std::string& error_out, bool shadow_copy)
 {
-    constexpr std::uint64_t kInitialGeneration = 1U;
-    std::optional<LoadedGameModule> loaded =
-        shadow_copy ? LoadedGameModule::LoadShadowCopy(source_path, host, ops, error_out,
-                                                       kInitialGeneration)
-                    : LoadedGameModule::Load(source_path, host, ops, error_out);
-    if (!loaded)
+    auto slot = InnerSlot::Create(std::move(source_path), "game-reload", kGameModuleEntrySymbol,
+                                  host, ops, &ValidateGameDescriptor, error_out, shadow_copy);
+    if (!slot)
     {
+        error_out = FormatGameModuleErrorMessage(std::move(error_out));
         return nullptr;
     }
-    auto active = std::make_unique<LoadedGameModule>(std::move(*loaded));
-    return std::unique_ptr<GameModuleSlot>(new GameModuleSlot(
-        std::move(source_path), host, ops, std::move(active), kInitialGeneration));
+    return std::unique_ptr<GameModuleSlot>(new GameModuleSlot(std::move(slot)));
 }
 
 std::unique_ptr<LoadedGameModule> GameModuleSlot::LoadReloadCandidate(std::string& error_out) const
 {
-    auto loaded = LoadedGameModule::LoadShadowCopy(m_source_path, m_host, m_ops, error_out,
-                                                   m_generation + 1U);
+    auto loaded = m_slot->LoadReloadCandidate(error_out);
     if (!loaded)
     {
+        error_out = FormatGameModuleErrorMessage(std::move(error_out));
         return nullptr;
     }
-    return std::make_unique<LoadedGameModule>(std::move(*loaded));
+    return std::unique_ptr<LoadedGameModule>(new LoadedGameModule(std::move(*loaded)));
 }
 
 std::unique_ptr<LoadedGameModule>
@@ -376,10 +399,11 @@ GameModuleSlot::SwapActive(std::unique_ptr<LoadedGameModule> next) noexcept
     {
         return nullptr;
     }
-    std::unique_ptr<LoadedGameModule> previous = std::move(m_active);
-    m_active = std::move(next);
-    ++m_generation;
-    return previous;
+    auto previous =
+        m_slot->SwapActive(std::make_unique<InnerSlot::Loaded>(std::move(next->m_inner)));
+    m_active = std::unique_ptr<LoadedGameModule>(new LoadedGameModule(m_slot->ActiveModule()));
+    return previous ? std::unique_ptr<LoadedGameModule>(new LoadedGameModule(std::move(*previous)))
+                    : nullptr;
 }
 
 void GameModuleSlot::Rollback(std::unique_ptr<LoadedGameModule> previous) noexcept
@@ -388,11 +412,8 @@ void GameModuleSlot::Rollback(std::unique_ptr<LoadedGameModule> previous) noexce
     {
         return;
     }
-    m_active = std::move(previous);
-    if (m_generation > 1U)
-    {
-        --m_generation;
-    }
+    m_slot->Rollback(std::make_unique<InnerSlot::Loaded>(std::move(previous->m_inner)));
+    m_active = std::unique_ptr<LoadedGameModule>(new LoadedGameModule(m_slot->ActiveModule()));
 }
 
 bool GameModuleSlot::TryReload(std::string& error_out)

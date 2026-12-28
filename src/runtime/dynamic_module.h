@@ -146,6 +146,8 @@ public:
 
     [[nodiscard]] const DescriptorT& Active() const noexcept { return m_active->descriptor; }
 
+    [[nodiscard]] const Loaded* ActiveModule() const noexcept { return m_active.get(); }
+
     [[nodiscard]] const std::filesystem::path& Path() const noexcept
     {
         return m_active->library.Path();

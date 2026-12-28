@@ -77,11 +77,26 @@ std::size_t CountZeroXorRun(std::span<const std::uint8_t> base,
 std::size_t FindNextZeroRun(std::span<const std::uint8_t> base,
                             std::span<const std::uint8_t> target, std::size_t start)
 {
+    constexpr std::uint64_t kLoBytes = 0x0101010101010101ULL;
+    constexpr std::uint64_t kHiBits = 0x8080808080808080ULL;
     const std::size_t total = base.size();
     std::size_t pos = start;
     std::size_t zero_streak = 0;
     while (pos < total)
     {
+        if (zero_streak == 0U && pos + sizeof(std::uint64_t) <= total)
+        {
+            std::uint64_t lhs = 0;
+            std::uint64_t rhs = 0;
+            std::memcpy(&lhs, base.data() + pos, sizeof(lhs));
+            std::memcpy(&rhs, target.data() + pos, sizeof(rhs));
+            const std::uint64_t diff = lhs ^ rhs;
+            if (((diff - kLoBytes) & ~diff & kHiBits) == 0ULL)
+            {
+                pos += sizeof(std::uint64_t);
+                continue;
+            }
+        }
         if (base[pos] == target[pos])
         {
             ++zero_streak;

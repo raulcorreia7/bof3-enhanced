@@ -89,25 +89,33 @@ void DiskWorker::Flush()
 void DiskWorker::Impl::Shutdown()
 {
     Flush();
+    std::thread to_join;
     {
         std::scoped_lock lock(mutex);
-        if (!running)
+        if (running)
         {
-            return;
+            running = false;
+            stop_requested.store(true, std::memory_order_release);
         }
-        running = false;
-        stop_requested.store(true, std::memory_order_release);
+        if (thread.joinable() && std::this_thread::get_id() != thread.get_id())
+        {
+            to_join = std::move(thread);
+        }
     }
     cv.notify_all();
-    if (thread.joinable())
+    if (to_join.joinable())
     {
-        thread.join();
+        to_join.join();
     }
 }
 
 void DiskWorker::Impl::Flush()
 {
     std::unique_lock lock(mutex);
+    if (std::this_thread::get_id() == thread.get_id())
+    {
+        return;
+    }
     idle_cv.wait(lock, [this]() { return queue.empty() && !in_flight; });
 }
 
@@ -117,34 +125,42 @@ bool DiskWorker::EnqueueAtomicWrite(std::filesystem::path path, std::vector<std:
     {
         return false;
     }
+    bool run_sync = false;
     {
         std::scoped_lock lock(m_impl->mutex);
         if (!m_impl->running)
         {
-            std::string error;
-            if (!core::WriteFileAtomic(path, bytes, &error))
+            run_sync = true;
+        }
+        else
+        {
+            for (Impl::Job& queued : m_impl->queue)
             {
-                core::Log::Warn("disk", "{}", error);
+                if (!queued.atomic_path.empty() && queued.atomic_path == path)
+                {
+                    queued.atomic_bytes = std::move(bytes);
+                    return true;
+                }
+            }
+            if (m_impl->queue.size() >= kMaxQueuedJobs)
+            {
+                core::Log::Warn("disk", "disk worker queue full; dropping write for \"{}\"",
+                                path.string());
                 return false;
             }
-            return true;
+            m_impl->queue.push_back(
+                Impl::Job{.atomic_path = std::move(path), .atomic_bytes = std::move(bytes)});
         }
-        for (Impl::Job& queued : m_impl->queue)
+    }
+    if (run_sync)
+    {
+        std::string error;
+        if (!core::WriteFileAtomic(path, bytes, &error))
         {
-            if (!queued.atomic_path.empty() && queued.atomic_path == path)
-            {
-                queued.atomic_bytes = std::move(bytes);
-                return true;
-            }
-        }
-        if (m_impl->queue.size() >= kMaxQueuedJobs)
-        {
-            core::Log::Warn("disk", "disk worker queue full; dropping write for \"{}\"",
-                            path.string());
+            core::Log::Warn("disk", "{}", error);
             return false;
         }
-        m_impl->queue.push_back(
-            Impl::Job{.atomic_path = std::move(path), .atomic_bytes = std::move(bytes)});
+        return true;
     }
     m_impl->cv.notify_one();
     return true;
@@ -156,19 +172,27 @@ bool DiskWorker::EnqueueTask(std::function<void()> task)
     {
         return false;
     }
+    bool run_sync = false;
     {
         std::scoped_lock lock(m_impl->mutex);
         if (!m_impl->running)
         {
-            task();
-            return true;
+            run_sync = true;
         }
-        if (m_impl->queue.size() >= kMaxQueuedJobs)
+        else
         {
-            core::Log::Warn("disk", "disk worker queue full; dropping async task");
-            return false;
+            if (m_impl->queue.size() >= kMaxQueuedJobs)
+            {
+                core::Log::Warn("disk", "disk worker queue full; dropping async task");
+                return false;
+            }
+            m_impl->queue.push_back(Impl::Job{.task = std::move(task)});
         }
-        m_impl->queue.push_back(Impl::Job{.task = std::move(task)});
+    }
+    if (run_sync)
+    {
+        task();
+        return true;
     }
     m_impl->cv.notify_one();
     return true;

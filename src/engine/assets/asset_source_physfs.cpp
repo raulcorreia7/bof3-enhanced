@@ -1,3 +1,4 @@
+#include "base/memory/string_map.h"
 #include "engine/assets/asset_source_backend.h"
 
 #include <algorithm>
@@ -32,6 +33,7 @@ struct PhysFsRuntime
     std::mutex mutex;
     bool initialized = false;
     std::uint64_t next_instance_id = 1U;
+    core::memory::StringMap<std::size_t> mount_refcounts;
     AndroidInitContext android_ctx{};
 
     bool EnsureInitializedLocked(std::string* error_out)
@@ -176,9 +178,21 @@ void UnmountAll(BackendState& state)
         state.mounted_paths.clear();
         return;
     }
+    auto& refcounts = Runtime().mount_refcounts;
     for (const std::string& path : state.mounted_paths)
     {
-        (void)PHYSFS_unmount(path.c_str());
+        if (const auto it = refcounts.find(path); it != refcounts.end())
+        {
+            if (--it->second == 0U)
+            {
+                refcounts.erase(it);
+                (void)PHYSFS_unmount(path.c_str());
+            }
+        }
+        else
+        {
+            (void)PHYSFS_unmount(path.c_str());
+        }
     }
     state.mounted_paths.clear();
 }
@@ -208,12 +222,14 @@ bool Mount(BackendState& state, const AssetLimits& limits, const std::filesystem
                  std::format(R"(PhysFS failed to mount "{}": {})", *utf8, LastPhysFsError()));
         return false;
     }
+    ++Runtime().mount_refcounts[*utf8];
     state.mounted_paths.push_back(*utf8);
     return true;
 }
 
 std::size_t MountCount(const BackendState& state) noexcept
 {
+    const std::scoped_lock lock(Runtime().mutex);
     return state.mounted_paths.size();
 }
 

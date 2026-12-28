@@ -266,8 +266,8 @@ std::optional<std::string> ReadBoundedFile(const std::filesystem::path& path, st
     {
         return std::nullopt;
     }
-    if (err || !std::filesystem::is_regular_file(status) ||
-        std::filesystem::file_size(path, err) > limit || err)
+    const auto file_size = std::filesystem::file_size(path, err);
+    if (err || !std::filesystem::is_regular_file(status) || file_size > limit)
     {
         core::Log::Warn("localization", "Cannot read {} as a bounded regular file", path.string());
         return std::nullopt;
@@ -278,7 +278,7 @@ std::optional<std::string> ReadBoundedFile(const std::filesystem::path& path, st
         core::Log::Warn("localization", "Cannot open {}", path.string());
         return std::nullopt;
     }
-    std::string data(limit + 1U, '\0');
+    std::string data(std::min<std::size_t>(static_cast<std::size_t>(file_size), limit) + 1U, '\0');
     const auto bytes = std::fread(data.data(), 1U, data.size(), file.get());
     if (bytes > limit || std::ferror(file.get()) != 0)
     {

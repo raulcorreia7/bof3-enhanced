@@ -1,4 +1,5 @@
 #include "base/clock.h"
+#include "base/event_bus.h"
 #include "base/fs/file_watcher.h"
 #include "base/fs/fs.h"
 #include "base/jobs/task_pool.h"
@@ -1702,6 +1703,40 @@ CORE_NOINLINE void TestJson()
     CHECK(!u::json::Parse(deep).has_value());
 }
 
+void TestEventBusLifetimeAndReentrancy()
+{
+    struct Ping
+    {
+        int value = 0;
+    };
+
+    core::EventSubscription dangling_sub;
+    {
+        core::EventBus bus;
+        int hits = 0;
+        core::EventSubscription extra;
+        core::EventSubscription sub1 = bus.Subscribe<Ping>(
+            [&](const Ping& ev)
+            {
+                ++hits;
+                extra = bus.Subscribe<Ping>([&](const Ping&) { ++hits; });
+                if (ev.value == 2)
+                {
+                    bus.Clear();
+                }
+            });
+        core::EventSubscription sub2 = bus.Subscribe<Ping>([&](const Ping&) { ++hits; });
+        dangling_sub = std::move(sub2);
+        bus.Publish(Ping{.value = 1});
+        CHECK(hits == 2);
+        bus.Publish(Ping{.value = 2});
+        CHECK(hits == 3);
+        CHECK(!dangling_sub.Active());
+    }
+    // Destroying subscription after EventBus must not UAF.
+    dangling_sub.Reset();
+}
+
 }
 }
 
@@ -1727,4 +1762,5 @@ TEST_CASE("core_test")
     core::test::TestTaskPool();
     core::test::TestMemory();
     core::test::TestFileWatcher();
+    core::test::TestEventBusLifetimeAndReentrancy();
 }

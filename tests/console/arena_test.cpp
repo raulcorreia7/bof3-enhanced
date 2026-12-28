@@ -484,6 +484,18 @@ void TestGPUTagHostFallback()
     CHECK(HasGPUTagHostFallback());
     ClearGPUTagHostFallback();
     CHECK(!HasGPUTagHostFallback());
+
+    // CanonicalizeScratchpad must not truncate a 64-bit non-guest host pointer into a 32-bit slot.
+    ExternalArenaBuffers ext;
+    MemoryArenas ext_arenas;
+    CHECK(ext_arenas.TryBindExternal(ext.slab->bytes, ext.scratchpad->bytes));
+    const auto non_guest_ptr = reinterpret_cast<std::uintptr_t>(&stack_word);
+    std::memcpy(ext.scratchpad->bytes.data() + 0x10U, &non_guest_ptr, sizeof(non_guest_ptr));
+    std::array<std::uint8_t, kArenaScratchpadBytes> canonical{};
+    CHECK(ext_arenas.CanonicalizeScratchpad(canonical));
+    std::uint32_t packed_slot = 0xDEADBEEFU;
+    std::memcpy(&packed_slot, canonical.data() + 0x10U, sizeof(packed_slot));
+    CHECK(packed_slot == 0U);
     SetActiveConsole(prev);
 #endif
 }

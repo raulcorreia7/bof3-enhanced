@@ -1506,7 +1506,7 @@ private:
 
 void ApplyGameFixes(const Session& app)
 {
-    if (app.game->apply_text_fixes && !SessionAssistsLocked(app))
+    if (app.game != nullptr && app.game->apply_text_fixes && !SessionAssistsLocked(app))
     {
         app.game->apply_text_fixes(app.settings.fix_desert_notes);
     }
@@ -1515,6 +1515,10 @@ void ApplyGameFixes(const Session& app)
 void RunGameLoop(Session& app, platform::gfx::IHostVideo& video,
                  std::chrono::steady_clock::time_point started)
 {
+    if (app.game == nullptr)
+    {
+        return;
+    }
     if (Windowed(app.options))
     {
         WindowHost host(video, app.game->is_pal, started);

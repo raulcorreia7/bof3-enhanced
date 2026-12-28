@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -171,15 +172,19 @@ ResolvedHUDLayout InterpolateProfiles(const HUDLayoutProfile& a, const HUDLayout
 
 bool ParsePositiveFloatToken(std::string_view token, float& out) noexcept
 {
-    if (token.empty() || std::isspace(static_cast<unsigned char>(token.front())) != 0)
+    constexpr std::size_t kMaxTokenLen = 63U;
+    if (token.empty() || token.size() > kMaxTokenLen ||
+        std::isspace(static_cast<unsigned char>(token.front())) != 0)
     {
         return false;
     }
-    const std::string buf(token);
+    std::array<char, kMaxTokenLen + 1U> buf{};
+    std::memcpy(buf.data(), token.data(), token.size());
+    buf[token.size()] = '\0';
     char* end = nullptr;
     errno = 0;
-    const float val = std::strtof(buf.c_str(), &end);
-    if (errno == ERANGE || end != buf.c_str() + buf.size() || !std::isfinite(val) || val <= 0.0F)
+    const float val = std::strtof(buf.data(), &end);
+    if (errno == ERANGE || end != buf.data() + token.size() || !std::isfinite(val) || val <= 0.0F)
     {
         return false;
     }

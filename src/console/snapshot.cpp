@@ -371,7 +371,6 @@ SnapshotError SnapshotWriter::AddChunk(const ChunkID& id, std::span<const std::u
     }
 
     m_chunk_ids.push_back(id);
-    m_payload.reserve(m_payload.size() + record_bytes);
     for (const char ch : id.bytes)
     {
         m_payload.push_back(static_cast<std::uint8_t>(ch));

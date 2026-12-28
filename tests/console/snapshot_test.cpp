@@ -199,6 +199,20 @@ void TestXorRle()
     }
     CHECK((rt(base, base) == 5U && rt(base, sparse) < kFrame / 20U));
     (void)rt(MakeBytes(8192U, 101U), MakeBytes(8192U, 202U));
+    {
+        const std::vector<std::uint8_t> word_base(128U, 0x11U);
+        auto word_target = word_base;
+        for (std::size_t i = 3U; i < 40U; ++i)
+        {
+            word_target[i] = static_cast<std::uint8_t>(0xA0U + i);
+        }
+        // Unaligned 7-byte interior match exercises FindNextZeroRun break after word scan.
+        for (std::size_t i = 20U; i < 27U; ++i)
+        {
+            word_target[i] = word_base[i];
+        }
+        (void)rt(word_base, word_target);
+    }
     const std::vector<std::uint8_t> s(4U, 0U);
     std::vector<std::uint8_t> o;
     CHECK((!XorRleEncode(s, std::vector<std::uint8_t>(5U, 0U), o) &&

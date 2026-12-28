@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <mutex>
 
 namespace scaling
 {
@@ -18,7 +19,10 @@ constexpr std::size_t kEnemyTypeOverrideSlots = 256U;
 constexpr std::size_t kEncounterOverrideSlots = 512U;
 constexpr std::size_t kFamilyOverrideSlots = 8U;
 
+std::mutex s_scaling_config_mutex;
+std::atomic<std::uint64_t> s_scaling_config_gen{1U};
 ScalingConfig s_active_scaling_config = DefaultScalingConfig();
+std::mutex s_enemy_override_mutex;
 EnemyScalingOverride s_global_enemy_override{};
 std::array<EnemyScalingOverride, kEnemyTypeOverrideSlots> s_enemy_type_overrides{};
 std::array<EnemyScalingOverride, kEncounterOverrideSlots> s_encounter_overrides{};
@@ -27,7 +31,7 @@ std::atomic<bool> s_has_enemy_overrides{false};
 
 [[nodiscard]] const ScalingConfig& ResolveConfig(const ScalingConfig* cfg) noexcept
 {
-    return cfg != nullptr ? *cfg : s_active_scaling_config;
+    return cfg != nullptr ? *cfg : ActiveScalingConfig();
 }
 
 [[nodiscard]] constexpr double EvalPercentMult(std::int64_t pct) noexcept
@@ -306,16 +310,18 @@ struct AbilityPlanRatios
     const ScaleCurveProfile& profile = cfg.Curve(req.curve);
     const double curve_offense = profile.enemy_stat_mult;
     const WorldTierProfile wt =
-        req.world_tier > kWorldTierNeutral
+        req.world_tier != kWorldTierNeutral
             ? EvalWorldTierProfile(
                   req.world_tier,
                   ResolvePartyAvgLevelForWorldTier(req.party_avg_level, req.enemy_effective_level),
                   req.max_level, &cfg)
             : WorldTierProfile{};
     const double wt_ability =
-        WorldTierEnemyMult(req.world_tier, req.party_avg_level, req.enemy_effective_level,
-                           req.max_level, req.is_boss || IsBossEncounterTier(req.tier),
-                           req.boss_scaling_mode, EnemyStatKind::Power, cfg, true);
+        req.world_tier != kWorldTierNeutral
+            ? (wt.ability_mult * cfg.BossDtStatMult(req.world_tier,
+                                                    req.is_boss || IsBossEncounterTier(req.tier),
+                                                    EnemyStatKind::Power, req.boss_scaling_mode))
+            : 1.0;
     const double lvl_mult =
         EvalEnemyAbilityLevelMult(req.enemy_base_level, req.enemy_effective_level, req.is_boss,
                                   req.tier, req.boss_scaling_mode, &cfg);
@@ -790,23 +796,37 @@ std::int64_t EvalOpposedRatio(double atk, double def, std::int32_t slider_pct, s
 
 const ScalingConfig& ActiveScalingConfig() noexcept
 {
-    return s_active_scaling_config;
+    thread_local ScalingConfig t_snapshot = DefaultScalingConfig();
+    thread_local std::uint64_t t_gen = 0U;
+    const std::uint64_t cur_gen = s_scaling_config_gen.load(std::memory_order_acquire);
+    if (t_gen != cur_gen)
+    {
+        const std::scoped_lock lock(s_scaling_config_mutex);
+        t_snapshot = s_active_scaling_config;
+        t_gen = s_scaling_config_gen.load(std::memory_order_relaxed);
+    }
+    return t_snapshot;
 }
 
 void SetActiveScalingConfig(const ScalingConfig& config) noexcept
 {
+    const std::scoped_lock lock(s_scaling_config_mutex);
     s_active_scaling_config = config;
+    s_scaling_config_gen.fetch_add(1U, std::memory_order_release);
 }
 
 void ResetActiveScalingConfig() noexcept
 {
+    const std::scoped_lock lock(s_scaling_config_mutex);
     s_active_scaling_config = DefaultScalingConfig();
+    s_scaling_config_gen.fetch_add(1U, std::memory_order_release);
 }
 
 void SetGlobalEnemyScalingOverride(const EnemyScalingOverride& override_cfg) noexcept
 {
     EnemyScalingOverride entry = override_cfg;
     entry.active = true;
+    const std::scoped_lock lock(s_enemy_override_mutex);
     s_global_enemy_override = entry;
     s_has_enemy_overrides.store(true, std::memory_order_release);
 }
@@ -816,6 +836,7 @@ void SetEnemyTypeScalingOverride(std::uint8_t enemy_type,
 {
     EnemyScalingOverride entry = override_cfg;
     entry.active = true;
+    const std::scoped_lock lock(s_enemy_override_mutex);
     s_enemy_type_overrides[enemy_type] = entry;
     s_has_enemy_overrides.store(true, std::memory_order_release);
 }
@@ -829,6 +850,7 @@ void SetEncounterScalingOverride(int encounter_id,
     }
     EnemyScalingOverride entry = override_cfg;
     entry.active = true;
+    const std::scoped_lock lock(s_enemy_override_mutex);
     s_encounter_overrides[static_cast<std::size_t>(encounter_id)] = entry;
     s_has_enemy_overrides.store(true, std::memory_order_release);
 }
@@ -842,12 +864,14 @@ void SetFamilyScalingOverride(EnemyFamily family, const EnemyScalingOverride& ov
     }
     EnemyScalingOverride entry = override_cfg;
     entry.active = true;
+    const std::scoped_lock lock(s_enemy_override_mutex);
     s_family_overrides[idx] = entry;
     s_has_enemy_overrides.store(true, std::memory_order_release);
 }
 
 void ResetEnemyScalingOverrides() noexcept
 {
+    const std::scoped_lock lock(s_enemy_override_mutex);
     s_global_enemy_override = EnemyScalingOverride{};
     s_enemy_type_overrides.fill(EnemyScalingOverride{});
     s_encounter_overrides.fill(EnemyScalingOverride{});
@@ -863,6 +887,7 @@ EnemyScalingOverride ResolveEnemyScalingOverride(int enemy_type, int encounter_i
     {
         return combined;
     }
+    const std::scoped_lock lock(s_enemy_override_mutex);
     combined.Compose(s_global_enemy_override);
     const auto fam_idx = static_cast<std::size_t>(family);
     if (family != EnemyFamily::None && fam_idx < kFamilyOverrideSlots)

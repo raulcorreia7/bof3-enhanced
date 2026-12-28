@@ -191,8 +191,16 @@ void RedactInlineAssignments(std::string& text)
 
 bool HasExactSegment(std::string_view lower_key, std::string_view segment) noexcept
 {
-    return lower_key == segment || lower_key.ends_with("." + std::string(segment)) ||
-           lower_key.ends_with("_" + std::string(segment));
+    if (lower_key == segment)
+    {
+        return true;
+    }
+    if (lower_key.size() <= segment.size() || !lower_key.ends_with(segment))
+    {
+        return false;
+    }
+    const char sep = lower_key[lower_key.size() - segment.size() - 1U];
+    return sep == '.' || sep == '_';
 }
 
 void HashText(std::uint64_t& hash, std::string_view text) noexcept
@@ -204,8 +212,12 @@ void HashText(std::uint64_t& hash, std::string_view text) noexcept
 
 void HashUint64(std::uint64_t& hash, std::uint64_t value) noexcept
 {
-    const std::string text = std::format("{}", value);
-    HashText(hash, text);
+    std::array<char, 24> buf{};
+    const auto [ptr, ec] = std::to_chars(buf.data(), buf.data() + buf.size(), value);
+    if (ec == std::errc{})
+    {
+        HashText(hash, std::string_view(buf.data(), static_cast<std::size_t>(ptr - buf.data())));
+    }
 }
 
 std::string FormatHashHex(std::uint64_t value)

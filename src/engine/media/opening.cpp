@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <span>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -46,13 +47,21 @@ bool TryOpening(const IAssetSource& assets, const Candidate& stream, std::uint64
     {
         return false;
     }
-    const auto raw = assets.ReadAll(stream.path, kMaxBytes);
-    if (!raw || raw->size() != size)
+    std::vector<std::byte> bytes(static_cast<std::size_t>(size));
+    const auto got = assets.ReadAt(
+        stream.path, 0U,
+        std::span<std::uint8_t>(reinterpret_cast<std::uint8_t*>(bytes.data()), bytes.size()));
+    if (!got || *got != size)
     {
-        return false;
+        bytes.clear();
+        const auto raw = assets.ReadAll(stream.path, kMaxBytes);
+        if (!raw || raw->size() != size)
+        {
+            return false;
+        }
+        bytes.resize(raw->size());
+        std::memcpy(bytes.data(), raw->data(), raw->size());
     }
-    std::vector<std::byte> bytes(raw->size());
-    std::memcpy(bytes.data(), raw->data(), raw->size());
     const bool automatic = tier == OpeningTier::Auto;
     const auto exact = automatic ? stream.height : static_cast<int>(tier);
     auto movie = platform::media::OpenMovie(std::move(bytes), exact, automatic, limit, buffered);

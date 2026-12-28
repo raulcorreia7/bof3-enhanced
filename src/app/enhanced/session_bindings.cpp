@@ -315,6 +315,11 @@ bool CanReloadGameModule(const Session& app, std::string& reason)
     }
 }
 
+void BindFeatureCallbacks(Session& app);
+ui::OverlayConfig MakeOverlayConfig(Session& app, psx::IDiscSource& disc,
+                                    platform::gfx::IHostVideo& video);
+void RestoreOverlayWithActiveModule(Session& app, const ui::UIHotReloadSnapshot& snapshot);
+
 ReloadOutcome ReloadGameModuleTarget(Session& app)
 {
     std::string reason;
@@ -330,6 +335,9 @@ ReloadOutcome ReloadGameModuleTarget(Session& app)
     {
         return {false, reason.empty() ? "failed to load game module candidate" : reason};
     }
+    const bool had_overlay = app.overlay.IsInstalled();
+    const ui::UIHotReloadSnapshot overlay_snap =
+        had_overlay ? app.overlay.CaptureHotReloadState() : ui::UIHotReloadSnapshot{};
     app.disk_worker.Flush();
     core::jobs::DrainSharedTaskPool();
     psx::DrainSPUWorker();
@@ -343,11 +351,22 @@ ReloadOutcome ReloadGameModuleTarget(Session& app)
     auto previous = app.game_module_slot->SwapActive(std::move(candidate));
     app.game = &app.game_module_slot->GameDescriptor();
     UpdateModuleInfoFromSlot(*app.game_module_slot);
+    // Rebind feature callbacks and overlay before dropping previous DSO.
+    BindFeatureCallbacks(app);
+    if (had_overlay)
+    {
+        RestoreOverlayWithActiveModule(app, overlay_snap);
+    }
     if (!CreateOrResetMachine(app, *app.active_disc, *app.active_video))
     {
         app.game_module_slot->Rollback(std::move(previous));
         app.game = &app.game_module_slot->GameDescriptor();
         UpdateModuleInfoFromSlot(*app.game_module_slot);
+        BindFeatureCallbacks(app);
+        if (had_overlay)
+        {
+            RestoreOverlayWithActiveModule(app, overlay_snap);
+        }
         if (CreateOrResetMachine(app, *app.active_disc, *app.active_video) && had_snapshot)
         {
             (void)app.machine->Restore(snapshot);
@@ -363,9 +382,6 @@ ReloadOutcome ReloadGameModuleTarget(Session& app)
     }
     return {true, std::format("reloaded game module (gen {})", app.game_module_slot->Generation())};
 }
-
-ui::OverlayConfig MakeOverlayConfig(Session& app, psx::IDiscSource& disc,
-                                    platform::gfx::IHostVideo& video);
 
 [[maybe_unused]] void RestoreOverlayWithActiveModule(Session& app,
                                                      const ui::UIHotReloadSnapshot& snapshot)
@@ -428,6 +444,12 @@ ReloadOutcome ReloadUIModuleTarget(Session& app)
 [[maybe_unused]] ReloadOutcome
 SwapAndRegisterUpscalerModule(Session& app, std::unique_ptr<UpscalerModuleSlot::Loaded> candidate)
 {
+    // Drain background upscaler jobs and flush queued video work before unloading the DSO.
+    core::jobs::DrainSharedTaskPool();
+    if (app.active_video != nullptr)
+    {
+        app.active_video->FlushBuffer();
+    }
     const platform::gfx::UpscalerModuleHost host{
         .register_impl = &platform::gfx::RegisterTextureUpscalerImpl,
     };

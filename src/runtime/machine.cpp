@@ -1282,6 +1282,7 @@ psx::SnapshotError Machine::SnapshotToArena(core::memory::Arena& arena,
                                             std::span<const std::uint8_t>& out_view,
                                             bool skip_crc) const
 {
+    psx::DrainSPUWorker();
     out_view = {};
     if (!CanSnapshot() || (m_impl->game.has_resume_sites && !psx::CurrentResumeSites()))
     {
@@ -1388,6 +1389,7 @@ constexpr RngMode ResolveRestoredRngMode(psx::RngBackend backend, RngMode curren
 
 psx::SnapshotError Machine::Restore(std::span<const std::uint8_t> bytes)
 {
+    psx::DrainSPUWorker();
     if (!CanSnapshot())
     {
         return psx::SnapshotError::NotAtBoundary;
@@ -1497,14 +1499,34 @@ const core::memory::IMemoryView& LiveMemoryView() noexcept
         [[nodiscard]] std::size_t Read(std::uint32_t address,
                                        std::span<std::uint8_t> out) const noexcept override
         {
-            for (std::size_t i = 0U; i < out.size(); ++i)
+            std::size_t offset = 0U;
+            while (offset < out.size())
             {
-                const std::uint8_t* ptr = ResolveHostByte(address + static_cast<std::uint32_t>(i));
+                const std::uint32_t cur = address + static_cast<std::uint32_t>(offset);
+                const std::uint8_t* ptr = ResolveHostByte(cur);
                 if (ptr == nullptr)
                 {
                     return 0U;
                 }
-                out[i] = *ptr;
+                std::size_t chunk = 1U;
+                const std::size_t remaining = out.size() - offset;
+                if (cur >= psx::kArenaRangeBase && cur < psx::kArenaRangeEnd)
+                {
+                    chunk =
+                        std::min(remaining, static_cast<std::size_t>(psx::kArenaRangeEnd - cur));
+                }
+                else
+                {
+                    constexpr std::uint32_t kGuestRamBase = 0x80000000U;
+                    const std::size_t low_size = psx::ConsoleLowGuestRam().size();
+                    if (cur >= kGuestRamBase && cur - kGuestRamBase < low_size)
+                    {
+                        chunk = std::min(remaining,
+                                         low_size - static_cast<std::size_t>(cur - kGuestRamBase));
+                    }
+                }
+                std::memcpy(out.data() + offset, ptr, chunk);
+                offset += chunk;
             }
             return out.size();
         }

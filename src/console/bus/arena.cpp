@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <span>
 #include <vector>
@@ -51,7 +52,12 @@ std::uint32_t PackScratchPointerSlot(const std::uint8_t* slot) noexcept
     {
         return guest;
     }
-    return core::ReadLe32(slot);
+    // Preserve raw 32-bit sentinel values; never truncate a 64-bit host pointer.
+    if (val <= std::numeric_limits<std::uint32_t>::max())
+    {
+        return static_cast<std::uint32_t>(val);
+    }
+    return 0U;
 }
 
 void UnpackScratchPointerSlot(std::uint32_t token, std::uint8_t* slot) noexcept
