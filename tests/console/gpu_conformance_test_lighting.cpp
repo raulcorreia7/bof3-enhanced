@@ -1716,6 +1716,18 @@ void TestRadianceCascades()
         platform::gfx::SetSceneLighting(quality, 0);
         DrawLightScene(true);
         const auto lit = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+        auto& gpu = platform::gfx::detail::ActiveGPU();
+        if (gpu.present.feature_caps.supports_compute)
+        {
+            CHECK(gpu.targets.light_occupancy);
+            // White fallback forces all rays through the original cascade on this same scene.
+            auto& kernel = gpu.res.light_occupancy_pipe;
+            auto available = std::move(kernel.pipeline);
+            DrawLightScene(true);
+            const auto full = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+            kernel.pipeline = std::move(available);
+            CHECK(full == lit);
+        }
         CHECK(ReadVRAM(0, 0, kSwapBufferWidth, kSwapBufferHeight) == original);
         CHECK(platform::gfx::GetVideoStats().vram_used_bytes > bytes);
         const auto near_pixel = GridIdx(96, 104, kSwapBufferWidth) * 3U;

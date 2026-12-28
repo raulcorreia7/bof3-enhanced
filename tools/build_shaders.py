@@ -38,6 +38,7 @@ ENHANCED_SHADERS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("material_normal.frag.slang", "kMaterialNormalSpv", ()),
     ("field_effects.frag.slang", "kFieldEffectsSpv", ()),
     ("light_scene.frag.slang", "kLightSceneSpv", ()),
+    ("light_occupancy.comp.slang", "kLightOccupancySpv", ()),
     ("light_cascade.frag.slang", "kLightCascadeSpv", ()),
     ("light_ao.frag.slang", "kLightAoSpv", ()),
     ("light_ao.frag.slang", "kLightAoSingleSpv", ("-DLIGHT_AO_VIS_MRT=0",)),

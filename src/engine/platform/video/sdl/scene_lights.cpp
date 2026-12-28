@@ -911,6 +911,47 @@ SDL_GPUTexture* EnsureNormalFallbackTex(FrameCommands cmd)
     return EnsureFallbackTex(cmd, ActiveGPU().targets.normal_fallback_tex, kNeutral);
 }
 
+SDL_GPUComputePipeline* EnsureLightOccupancyPipeline()
+{
+    return ActiveGPU().res.light_occupancy_pipe.Resolve(
+        "light_occupancy.comp", {kLightOccupancySpv, kLightOccupancySpvLen}, 16U, 8U, 0U);
+}
+
+SDL_GPUTexture* FindRadianceTiles(FrameCommands cmd, SDL_GPUTexture* scene)
+{
+    // White enables every tile, including when a device cannot run this optional pass.
+    auto* pipeline = EnsureLightOccupancyPipeline();
+    if (!pipeline)
+    {
+        return EnsureWhiteFallbackTex(cmd);
+    }
+    auto& gpu = ActiveGPU();
+    auto& tiles = gpu.targets.light_occupancy;
+    if (!tiles)
+    {
+        auto* dev = gpu.res.device.get();
+        tiles.Reset(dev,
+                    CreateFrameTexture2D(dev, 2U, 2U, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+                                         SDL_GPU_SAMPLECOUNT_1, TextureComputePipeline::kUsage));
+        if (!tiles)
+        {
+            return EnsureWhiteFallbackTex(cmd);
+        }
+    }
+    SDL_GPUStorageTextureReadWriteBinding dst{};
+    dst.texture = tiles.Get();
+    const ScopedComputePass pass(cmd, &dst, 1U);
+    if (!pass)
+    {
+        return EnsureWhiteFallbackTex(cmd);
+    }
+    SDL_BindGPUComputePipeline(pass.Get(), pipeline);
+    const SDL_GPUTextureSamplerBinding src{scene, gpu.res.sampler.Get()};
+    SDL_BindGPUComputeSamplers(pass.Get(), 0U, &src, 1U);
+    SDL_DispatchGPUCompute(pass.Get(), 2U, 2U, 1U);
+    return tiles.Get();
+}
+
 SDL_GPUTexture* EnsureWhiteFallbackTex(FrameCommands cmd)
 {
     constexpr std::array<std::uint8_t, 4> kWhite{255U, 255U, 255U, 255U};

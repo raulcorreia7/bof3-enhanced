@@ -365,6 +365,7 @@ enum class DeviceInitState : std::uint8_t
 struct GPUDeviceResources
 {
     detail::GpuExecutionPolicy policy{};
+    detail::TextureComputePipeline light_occupancy_pipe;
     std::optional<detail::CompiledShaderCache> shader_overrides;
     SDL_Window* window = nullptr;
     platform::gfx::detail::GPUDeviceHandle device;
@@ -469,6 +470,7 @@ struct GPUVramTargets
     bool scene_depth_mrt_supported = false;
     platform::gfx::detail::GPUTextureHandle normal_fallback_tex;
     platform::gfx::detail::GPUTextureHandle white_fallback_tex;
+    platform::gfx::detail::GPUTextureHandle light_occupancy;
     platform::gfx::detail::GPUTextureHandle wide_msaa_target;
     platform::gfx::detail::GPUTextureHandle wide_msaa_dst;
     SDL_Rect wide_msaa_dirty_rect{0, 0, 0, 0};
@@ -641,8 +643,7 @@ struct GPUTexScaleCache
     std::uint64_t tex_scale_evictions = 0U;
     std::uint64_t tex_scale_generation = 0U;
     double tex_scale_upload_us = 0.0;
-    platform::gfx::detail::GPUComputePipelineHandle upscale_compute_pipe;
-    bool upscale_compute_pipe_failed = false;
+    detail::TextureComputePipeline upscale_compute_pipe;
     platform::gfx::detail::UpscaleScratch compute_src;
     platform::gfx::detail::UpscaleScratch compute_mid;
     platform::gfx::detail::UpscaleScratch compute_out;

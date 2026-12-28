@@ -360,8 +360,8 @@ void ResetLazyPipelinesAfterReload()
         slot.pipe_format = SDL_GPU_TEXTUREFORMAT_INVALID;
         slot.pipe_spv = nullptr;
     }
-    ActiveGPU().tex_cache.upscale_compute_pipe.Reset();
-    ActiveGPU().tex_cache.upscale_compute_pipe_failed = false;
+    ActiveGPU().res.light_occupancy_pipe = {};
+    ActiveGPU().tex_cache.upscale_compute_pipe = {};
 }
 
 bool CreatePipelines()
@@ -487,9 +487,10 @@ void ReleasePostAndPresentTargets()
     ActiveGPU().targets.depth_fallback_tex.Reset();
     ActiveGPU().res.clear_depth_pipe.Reset();
     ActiveGPU().targets.normal_fallback_tex.Reset();
+    ActiveGPU().targets.light_occupancy.Reset();
     ActiveGPU().targets.white_fallback_tex.Reset();
-    ActiveGPU().tex_cache.upscale_compute_pipe.Reset();
-    ActiveGPU().tex_cache.upscale_compute_pipe_failed = false;
+    ActiveGPU().res.light_occupancy_pipe = {};
+    ActiveGPU().tex_cache.upscale_compute_pipe = {};
     ActiveGPU().targets.present_tex.Reset();
     ActiveGPU().targets.present_tex_w = 0;
     ActiveGPU().targets.present_tex_h = 0;
@@ -873,7 +874,6 @@ void WarmDeferredPipelines()
     constexpr std::uint32_t kLightAoSamplers = 4U;
     constexpr std::uint32_t kLightCompositeSamplers = 7U;
     constexpr std::uint32_t kFieldEffectsSamplers = 3U;
-    constexpr std::uint32_t kLightCascadeSamplers = 2U;
     constexpr std::uint32_t kModUbos = 2U;
     const SDL_GPUTextureFormat light_fmt = LinearLightFormat();
     if (high_tier || lighting_enabled)
@@ -1116,6 +1116,10 @@ SDL_GPUTexture* EnsurePostTarget(PostPassResource& slot, unsigned w, unsigned h,
 void ReleaseUnusedPostPasses()
 {
     const std::uint64_t want = ComputeWantedPostSlotMask(ActiveGPU());
+    if ((want & (std::uint64_t{1U} << static_cast<unsigned>(PostSlot::LightScene))) == 0U)
+    {
+        ActiveGPU().targets.light_occupancy.Reset();
+    }
     for (std::size_t i = 0; i < kPostSlotCount; ++i)
     {
         if ((want & (std::uint64_t{1U} << i)) == 0U && ActiveGPU().res.post_passes[i].target)

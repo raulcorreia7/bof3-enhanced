@@ -581,59 +581,15 @@ GPUTextureHandle CreateAndUploadUpscaledTexture(unsigned up_w, unsigned up_h,
     return tex;
 }
 
-SDL_GPUComputePipeline* CreateUpscaleComputePipe(SDL_GPUDevice* dev)
-{
-    constexpr SDL_GPUTextureUsageFlags kStorageSamplerUsage =
-        SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE;
-    if (dev == nullptr ||
-        !SDL_GPUTextureSupportsFormat(dev, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
-                                      SDL_GPU_TEXTURETYPE_2D, kStorageSamplerUsage))
-    {
-        return nullptr;
-    }
-    const auto& overrides = ActiveGPU().res.shader_overrides;
-    std::vector<std::uint8_t> bytes;
-    ShaderSpvView spv{};
-    std::string error;
-    if (!ResolveShaderSpv("upscale_mmpx.comp", kUpscaleMmpxCompSpv, kUpscaleMmpxCompSpvLen, bytes,
-                          spv, error, overrides ? &*overrides : nullptr))
-    {
-        return nullptr;
-    }
-    const SDL_GPUComputePipelineCreateInfo info{
-        .code_size = spv.size,
-        .code = spv.data,
-        .entrypoint = "main",
-        .format = SDL_GPU_SHADERFORMAT_SPIRV,
-        .num_samplers = 1U,
-        .num_readonly_storage_textures = 0U,
-        .num_readonly_storage_buffers = 0U,
-        .num_readwrite_storage_textures = 1U,
-        .num_readwrite_storage_buffers = 0U,
-        .num_uniform_buffers = 1U,
-        .threadcount_x = kComputeGroupSize,
-        .threadcount_y = kComputeGroupSize,
-        .threadcount_z = 1U,
-        .props = 0,
-    };
-    return SDL_CreateGPUComputePipeline(dev, &info);
-}
-
 SDL_GPUComputePipeline* EnsureUpscaleComputePipe(UpscalerComputeKind kind)
 {
     if (kind != UpscalerComputeKind::Mmpx)
     {
         return nullptr;
     }
-    auto& gpu = ActiveGPU();
-    auto& cache = gpu.tex_cache;
-    if (!cache.upscale_compute_pipe && !cache.upscale_compute_pipe_failed)
-    {
-        SDL_GPUDevice* dev = gpu.res.device.get();
-        cache.upscale_compute_pipe.Reset(dev, CreateUpscaleComputePipe(dev));
-        cache.upscale_compute_pipe_failed = !cache.upscale_compute_pipe;
-    }
-    return cache.upscale_compute_pipe.Get();
+    return ActiveGPU().tex_cache.upscale_compute_pipe.Resolve(
+        "upscale_mmpx.comp", {kUpscaleMmpxCompSpv, kUpscaleMmpxCompSpvLen}, kComputeGroupSize,
+        kComputeGroupSize, 1U);
 }
 
 SDL_GPUTexture* EnsureComputeScratchTex(UpscaleScratch& slot, unsigned w, unsigned h,
@@ -712,14 +668,14 @@ GPUTextureHandle BuildGPUComputeUpscaledTexture(UpscalerComputeKind kind,
     const auto h = static_cast<unsigned>(src_h);
     const auto up_w = static_cast<unsigned>(src_w * scale);
     const auto up_h = static_cast<unsigned>(src_h * scale);
-    constexpr SDL_GPUTextureUsageFlags kComputeUsage =
-        SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE;
     // Finish allocating before the upload. A texture creation can force a command submission.
     auto* src = EnsureComputeScratchTex(cache.compute_src, w, h, SDL_GPU_TEXTUREUSAGE_SAMPLER);
-    auto* dst = EnsureComputeScratchTex(cache.compute_out, up_w, up_h, kComputeUsage);
-    auto* mid = scale > kScale2x ? EnsureComputeScratchTex(cache.compute_mid, up_w / kScale2x,
-                                                           up_h / kScale2x, kComputeUsage)
-                                 : nullptr;
+    auto* dst =
+        EnsureComputeScratchTex(cache.compute_out, up_w, up_h, TextureComputePipeline::kUsage);
+    auto* mid = scale > kScale2x
+                    ? EnsureComputeScratchTex(cache.compute_mid, up_w / kScale2x, up_h / kScale2x,
+                                              TextureComputePipeline::kUsage)
+                    : nullptr;
     if (!src || !dst || (scale > kScale2x && !mid))
     {
         return {};
@@ -1039,6 +995,51 @@ const TexScaleEntry* ResolveUpscaledTexture(const GPUVertex& v, const SDL_Rect& 
 }
 
 } // namespace
+
+SDL_GPUComputePipeline* TextureComputePipeline::Resolve(std::string_view stem,
+                                                        std::span<const std::uint8_t> shader,
+                                                        Uint32 group_x, Uint32 group_y,
+                                                        Uint32 uniforms)
+{
+    if (attempted)
+    {
+        return pipeline.Get();
+    }
+    attempted = true;
+    const auto& gpu = ActiveGPU();
+    auto* dev = gpu.res.device.get();
+    if (!dev || !gpu.present.feature_caps.supports_compute)
+    {
+        return nullptr;
+    }
+    const auto& overrides = gpu.res.shader_overrides;
+    std::vector<std::uint8_t> bytes;
+    ShaderSpvView spv{};
+    std::string error;
+    if (!ResolveShaderSpv(stem, shader.data(), shader.size(), bytes, spv, error,
+                          overrides ? &*overrides : nullptr))
+    {
+        return nullptr;
+    }
+    const SDL_GPUComputePipelineCreateInfo info{
+        .code_size = spv.size,
+        .code = spv.data,
+        .entrypoint = "main",
+        .format = SDL_GPU_SHADERFORMAT_SPIRV,
+        .num_samplers = 1U,
+        .num_readonly_storage_textures = 0U,
+        .num_readonly_storage_buffers = 0U,
+        .num_readwrite_storage_textures = 1U,
+        .num_readwrite_storage_buffers = 0U,
+        .num_uniform_buffers = uniforms,
+        .threadcount_x = group_x,
+        .threadcount_y = group_y,
+        .threadcount_z = 1U,
+        .props = 0,
+    };
+    pipeline.Reset(dev, SDL_CreateGPUComputePipeline(dev, &info));
+    return pipeline.Get();
+}
 
 void WarmUpscaleComputePipes()
 {

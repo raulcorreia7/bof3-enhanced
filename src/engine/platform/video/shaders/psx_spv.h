@@ -27,6 +27,8 @@ extern const uint8_t kFieldEffectsSpv[];
 extern const size_t kFieldEffectsSpvLen;
 extern const uint8_t kLightSceneSpv[];
 extern const size_t kLightSceneSpvLen;
+extern const uint8_t kLightOccupancySpv[];
+extern const size_t kLightOccupancySpvLen;
 extern const uint8_t kLightCascadeSpv[];
 extern const size_t kLightCascadeSpvLen;
 extern const uint8_t kLightAoSpv[];

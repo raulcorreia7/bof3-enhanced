@@ -96,6 +96,20 @@ using GPUFenceHandle = core::memory::BoundHandle<SDL_GPUDevice, SDL_GPUFence, SD
 using GPUWindowClaimHandle =
     core::memory::BoundHandle<SDL_GPUDevice, SDL_Window, SDL_ReleaseWindowFromGPUDevice>;
 
+// Both texture kernels read a sampled image and write an RGBA8 storage image.
+// An unavailable pipeline keeps its CPU or full-ray fallback until shader reload.
+struct TextureComputePipeline
+{
+    static constexpr SDL_GPUTextureUsageFlags kUsage =
+        SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE;
+    GPUComputePipelineHandle pipeline;
+    bool attempted = false;
+
+    [[nodiscard]] SDL_GPUComputePipeline* Resolve(std::string_view stem,
+                                                  std::span<const std::uint8_t> shader,
+                                                  Uint32 group_x, Uint32 group_y, Uint32 uniforms);
+};
+
 class ScopedCopyPass
 {
 public:

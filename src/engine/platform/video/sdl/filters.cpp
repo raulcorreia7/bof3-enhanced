@@ -697,13 +697,19 @@ SDL_GPUTexture* TraceCascades(FrameCommands cmd, const LightView& view, SDL_GPUT
         align = 1 << (levels - 1);
         atlas_w = static_cast<unsigned>(((width + align - 1) / align) * align * (kBaseRays / 2));
     }
+    auto* occupancy = FindRadianceTiles(cmd, scene);
+    if (!occupancy)
+    {
+        return nullptr;
+    }
     SDL_GPUTexture* farther = scene;
     for (int level = levels - 1; level >= 0; --level)
     {
         auto& slot = PostPass(level % 2 == 0 ? PostSlot::LightEven : PostSlot::LightOdd);
         const int rows = level % 2 == 0 ? height : (height + 1) / 2;
         auto* target = EnsurePostTarget(slot, atlas_w, static_cast<unsigned>(rows), light_fmt);
-        auto* pipe = EnsurePostPipeline(slot, kLightCascadeSpv, kLightCascadeSpvLen, light_fmt, 2U);
+        auto* pipe = EnsurePostPipeline(slot, kLightCascadeSpv, kLightCascadeSpvLen, light_fmt,
+                                        kLightCascadeSamplers);
         if (!pipe || !target)
         {
             return nullptr;
@@ -714,8 +720,8 @@ SDL_GPUTexture* TraceCascades(FrameCommands cmd, const LightView& view, SDL_GPUT
         const SDL_Rect dst{0, 0, grid.w * tiles, grid.h};
         const auto ubo = CascadeUniforms(view, grid, level, tiles, level + 1 < levels);
         auto* sampler = ActiveGPU().res.linear_sampler.Get();
-        const std::array<SDL_GPUTextureSamplerBinding, 2> inputs = {
-            {{scene, sampler}, {farther, sampler}}};
+        const std::array<SDL_GPUTextureSamplerBinding, kLightCascadeSamplers> inputs = {
+            {{scene, sampler}, {farther, sampler}, {occupancy, sampler}}};
         const bool clear_target = (dst.w < static_cast<int>(atlas_w)) || (dst.h < rows);
         DrawFullscreenPassBindings(cmd, pipe, target, clear_target, dst, inputs, ubo);
         farther = target;
@@ -1883,6 +1889,10 @@ void WarmPostFilterPipelines()
     const SDL_GPUTextureFormat screen = ScreenTargetFormat();
     const auto filtered = present.HdrActive() ? intermediate : screen;
     const bool warm_all = !gpu.res.policy.compact_post;
+    if (present.radiance_cascades > 0)
+    {
+        (void)EnsureLightOccupancyPipeline();
+    }
     WarmSelectedPostPipelines(warm_all, present, scene, intermediate);
     for (const DisplayEffect effect :
          {DisplayEffect::Crt, DisplayEffect::CrtHeavy, DisplayEffect::Ntsc, DisplayEffect::Lcd,
