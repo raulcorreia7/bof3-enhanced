@@ -4168,7 +4168,7 @@ void DrawAnchoredPage(int page, int start, int spacing)
     DrawScrollingPage(page, start, true, spacing);
 }
 
-void CheckAnchoredSpriteMotion(int scale, int extra = 0)
+void CheckAnchoredSpriteMotion(int scale, int extra = 0, bool joined = false)
 {
     constexpr int kStep = 6;
     constexpr int kSpacing = 2 * kStep;
@@ -4184,7 +4184,17 @@ void CheckAnchoredSpriteMotion(int scale, int extra = 0)
     UploadTexPage16(std::vector<std::uint16_t>(
         static_cast<std::size_t>(kTexPageSize) * kTexPageSize, Rgb5551(31, 0, 0)));
     platform::gfx::SetMotionInterpolationMode(static_cast<int>(mode));
-    psx::SetPrimitiveOwner(&AnchorEveryPrimitive);
+    psx::SceneOwnerHooks hooks{};
+    if (joined)
+    {
+        platform::gfx::SetSceneLighting(0, 0, {.diorama_details = true});
+        hooks.sprite_placement = [](const void*, psx::PrimitiveOwner* actor)
+        {
+            // Fixed-point stitching extends this cell by one pixel to reach its neighbour.
+            actor->edges.right = 1;
+        };
+    }
+    psx::SetPrimitiveOwner(&AnchorEveryPrimitive, hooks);
     DrawAnchoredPage(0, start, kSpacing);
     DrawAnchoredPage(240, start + kStep, kSpacing);
     ConsumeOneVBlank();
@@ -4206,11 +4216,13 @@ void CheckAnchoredSpriteMotion(int scale, int extra = 0)
         for (int x = start * scale; x < (start + kSpacing) * scale; ++x)
         {
             const auto idx = GridIdx(x + extra * scale, 12 * scale, w) * 3U;
-            const bool inside = x >= expected * scale && x < (expected + kTileWidth) * scale;
+            const bool inside =
+                x >= expected * scale && x < (expected + kTileWidth + (joined ? 1 : 0)) * scale;
             CHECK(frame.at(idx) == (inside ? 255U : 0U));
         }
     }
     psx::SetPrimitiveOwner(nullptr);
+    platform::gfx::SetSceneLighting(0, 0);
     platform::gfx::SetMotionInterpolationMode(0);
     platform::gfx::SetMotionInterpolationAlpha(0.0F, true);
     platform::gfx::SetWidescreenExtraCols(0);
@@ -4223,6 +4235,9 @@ void TestAnchoredSpriteMotion()
         CheckAnchoredSpriteMotion(scale);
     }
     CheckAnchoredSpriteMotion(1, 54);
+    CheckAnchoredSpriteMotion(1, 0, true);
+    CheckAnchoredSpriteMotion(1, 54, true);
+    CheckAnchoredSpriteMotion(2, 0, true);
 }
 
 void TestFieldMotionFallbacks()

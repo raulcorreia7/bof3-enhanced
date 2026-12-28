@@ -654,6 +654,31 @@ struct ProjectedPoint
     float depth = 0;
 };
 
+enum class FixtureKind : std::uint8_t
+{
+    None,
+    Wick,
+    Post,
+    Lamp,
+    Camp,
+    Brazier,
+    Campfire,
+    Hearth,
+    Sconce,
+    SplitSconce,
+    Beacon,
+    Lantern,
+    Chrysm,
+    Shard,
+};
+
+struct FixturePose
+{
+    ProjectedPoint source{};
+    ProjectedPoint foot{};
+    float radius = 0.0F;
+};
+
 struct GPUVertex
 {
     std::int16_t x = 0;

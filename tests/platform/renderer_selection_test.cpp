@@ -1365,7 +1365,20 @@ TEST_CASE("video: projected fixtures cast one local shadow without adding diffus
     --quad.front().u_min;
     quad.front().a = RaisedEffectTag(*local, quad.front());
     CHECK(quad.front().a == kLightFlameAlpha);
+    auto& motion = local->motion_state.motion;
+    motion.rendering = true;
+    motion.vertices.assign(quad.begin(), quad.end());
+    for (auto& vertex : motion.vertices)
+    {
+        // Halfway into a battle zoom the midpoint stores half-pixel XY,
+        // with ordinary camera depth. The mask and light must agree on both.
+        vertex.projected = {(vertex.projected.x + 4.0F) * 2.0F, (vertex.projected.y - 6.0F) * 2.0F,
+                            3972.0F};
+    }
+    motion.fractional.valid = true;
+    motion.fractional.vertices.resize(4);
     QueueFixture(*local, quad, false);
+    motion.rendering = false;
     CHECK(local->batch.fixtures.count == 1U);
     CollectFixtures(*local);
     CHECK(draw_page.fixtures.count == 3U);
@@ -1373,6 +1386,24 @@ TEST_CASE("video: projected fixtures cast one local shadow without adding diffus
     CHECK(fire.foot.x == 96.0F);
     CHECK(fire.foot.y == 98.0F);
     CHECK(fire.foot.depth == 4100.0F);
+    auto& scratch = motion.fractional.scratch_vertices;
+    scratch.resize(motion.fractional.vertices.size());
+    CHECK(SampleFixture(draw_page, motion, fire.motion).source.depth == 0.0F);
+    for (auto vertex : quad)
+    {
+        vertex.projected.x += 8.0F;
+        vertex.projected.y -= 3.0F;
+        vertex.projected.depth = 3844.0F;
+        scratch.push_back(vertex);
+    }
+    const auto moved = SampleFixture(draw_page, motion, fire.motion);
+    CHECK(moved.source.x == 104.0F);
+    CHECK(moved.foot.y == 95.0F);
+    CHECK(moved.foot.depth == 3844.0F);
+    CHECK(moved.radius == 112.0F);
+    ++motion.draw_tick;
+    CHECK(SampleFixture(draw_page, motion, fire.motion).source.depth == 0.0F);
+    --motion.draw_tick;
     draw_page.environment.region = SceneMine;
     QueueFixture(*local, quad, false);
     CHECK(local->batch.fixtures.count == 1U);
@@ -1458,6 +1489,24 @@ TEST_CASE("video: projected fixtures cast one local shadow without adding diffus
     CHECK(view.lights.ground[0].foot[2] == fire.foot.depth);
     CHECK(view.lights.ground[0].foot[3] > 0.0F);
     CHECK(view.lights.header[0] == 0.0F);
+    // The full sample is also what a restored display page retains.
+    CHECK(fire.radius == 112.0F);
+    const auto old_midpoint = gpu.motion_state.motion.target_is_midpoint;
+    const auto old_tick = gpu.motion_state.motion.draw_tick;
+    gpu.motion_state.motion.draw_tick = motion.draw_tick;
+    gpu.motion_state.motion.target_is_midpoint = true;
+    view.interpolated = true;
+    CHECK_FALSE(PrepareLightEmitters(view, field, true, true));
+    CHECK(view.local_3d[0].view_z == 3972.0F);
+    CHECK(view.local_3d[0].x == 100.0F + static_cast<float>((WideLogicalWidth() - 320) / 2));
+    CHECK(view.local_3d[0].y == 60.0F);
+    CHECK(view.lights.ground[0].foot[1] == 88.0F);
+    CHECK(view.lights.ground[0].foot[2] == 3972.0F);
+    gpu.motion_state.motion.target_is_midpoint = old_midpoint;
+    gpu.motion_state.motion.draw_tick = old_tick;
+    view.interpolated = false;
+    CHECK_FALSE(PrepareLightEmitters(view, field, true, true));
+    CHECK(view.local_3d[0].view_z == 4100.0F);
     page.fixtures = lantern;
 
     // A real actor anchor, an unrelated 2D light and an impact share the same

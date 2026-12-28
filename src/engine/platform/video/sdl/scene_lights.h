@@ -161,6 +161,7 @@ struct LightView
     std::size_t dominant = 0U;
     std::size_t local_3d_count = 0U;
     std::array<SelectedLocal3DLight, kMaxLocal3DLights> local_3d{};
+    bool interpolated = false;
 };
 
 struct LinearRgb

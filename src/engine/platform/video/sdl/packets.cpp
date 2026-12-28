@@ -252,23 +252,6 @@ bool IsPanelOrWick(const GPUVertex& v) noexcept
     return v.clut == kLampClut && (bounds == kLeft || bounds == kRight);
 }
 
-enum class FixtureKind : std::uint8_t
-{
-    None,
-    Wick,
-    Post,
-    Lamp,
-    Camp,
-    Brazier,
-    Hearth,
-    Sconce,
-    SplitSconce,
-    Beacon,
-    Lantern,
-    Chrysm,
-    Shard,
-};
-
 // A field fire and the furnace share a row of eight animated cells.
 // Manor candles occupy only the wick in an otherwise opaque wall panel.
 FixtureKind WallFixture(const GPUVertex& v, std::uint16_t atlas) noexcept
@@ -527,69 +510,21 @@ void AddFixture(FixtureList& list, const ProjectedFixture& candidate) noexcept
     }
 }
 
-} // namespace
-
-std::uint8_t RaisedEffectTag(const GPUContext& gpu, const GPUVertex& v) noexcept
+struct MeasuredFixture
 {
-    // A fire is two crossing additive cells. The battle effect atlas reuses
-    // this page, so its highlights must keep their spell treatment.
-    constexpr auto kFirePage = 0x3BU;
-    constexpr auto kFireClut = 0x78CFU;
-    if (v.clut == kFireClut && (v.tpage & kTpageMask) == kFirePage &&
-        gpu.present.light_controls.diorama_details &&
-        gpu.present.LightMode() != RadianceLightMode::Off && v.v_min == 80 && v.v_max == 111 &&
-        v.u_min >= 0 && v.u_max <= 255 && v.u_min % 32 == 0 && v.u_max - v.u_min == 31 &&
-        IsMainDisplayScissor(gpu.batch.scissor))
-    {
-        const auto page = DisplayPageIndex(gpu.batch.scissor.y);
-        if (!IsBattleRegion(gpu.present.pages[page].environment.region))
-        {
-            return kLightFlameAlpha;
-        }
-    }
-    return kSemiAlpha + 1U;
-}
+    FixturePose pose{};
+    float energy = 0.0F;
+};
 
-bool IsLantern(const GPUVertex& v) noexcept
+// Use the exact corners that carry the mask's depth. Midpoint XY is in
+// half pixels, but projection depth stays in camera units at every rate.
+MeasuredFixture MeasureFixture(const DisplayPageState& page, const FixtureMotion& binding,
+                               std::span<const GPUVertex> vertices, float units) noexcept
 {
-    if (IsPanelOrWick(v))
-    {
-        return true;
-    }
-    const auto& gpu = ActiveGPU();
-    if (!gpu.present.light_controls.diorama_details || !IsMainDisplayScissor(gpu.batch.scissor))
-    {
-        return false;
-    }
-    const auto page = DisplayPageIndex(gpu.batch.scissor.y);
-    return WallFixture(v, gpu.present.pages[page].environment.light_atlas) != FixtureKind::None;
-}
-
-void QueueFixture(GPUContext& gpu, std::span<const GPUVertex> vertices, bool wick) noexcept
-{
-    auto& batch = gpu.batch;
-    if (vertices.empty() || vertices.front().a == 0U ||
-        gpu.present.LightMode() == RadianceLightMode::Off || !IsMainDisplayScissor(batch.scissor))
-    {
-        return;
-    }
-    const auto page = DisplayPageIndex(batch.scissor.y);
+    const auto kind = binding.kind;
     const auto& v = vertices.front();
-    const auto& env = gpu.present.pages[page].environment;
-    const auto kind = IdentifyFixture(v, env, wick);
-    if (kind == FixtureKind::None ||
-        (kind == FixtureKind::Lamp && (!IsPanelOrWick(v) || !PanelIsLit(gpu, v))))
-    {
-        return;
-    }
-    constexpr std::uint32_t kFixtureId = 0xC0000000U;
-    constexpr int kPageHeight = kWideBaseHeight / 2;
-    constexpr unsigned kOwnerShift = 32U;
-    const auto owner =
-        static_cast<std::uint32_t>(gpu.motion_state.motion.owner.name >> kOwnerShift);
-    const auto id = owner != 0U ? owner | kFixtureId : 0U;
-    const float ox = static_cast<float>(gpu.draw_offset_x);
-    const float oy = static_cast<float>(gpu.draw_offset_y - static_cast<int>(page) * kPageHeight);
+    const float ox = static_cast<float>(binding.offset_x);
+    const float oy = static_cast<float>(binding.offset_y);
     // A lantern's two mirrored panels meet at the wick. The atlas edge
     // identifies the seam even when the camera rotates behind the model.
     const bool lantern = kind == FixtureKind::Lantern;
@@ -605,9 +540,7 @@ void QueueFixture(GPUContext& gpu, std::span<const GPUVertex> vertices, bool wic
                    ->u;
     }
     const bool candle = kind == FixtureKind::Sconce || kind == FixtureKind::SplitSconce;
-    // Only the crossed flames over a campfire meet the ground. A torch
-    // uses this same atlas on a stand with a separate support.
-    const bool campfire = kind == FixtureKind::Brazier && env.region == SceneCamp;
+    const bool campfire = kind == FixtureKind::Campfire;
     const bool mounted = kind == FixtureKind::Hearth || candle || campfire;
     const auto mount = campfire ? FixtureMount{0.5F, 0.5F} : WickPosition(kind, v);
     ProjectedPoint foot{};
@@ -618,10 +551,12 @@ void QueueFixture(GPUContext& gpu, std::span<const GPUVertex> vertices, bool wic
     float weight = 0.0F;
     for (const auto& vert : vertices)
     {
-        const auto& p = vert.projected;
+        auto p = vert.projected;
+        p.x *= units;
+        p.y *= units;
         if (!(p.depth > 0.0F) || !std::isfinite(p.depth))
         {
-            return;
+            return {};
         }
         if (panel && std::abs(vert.u - seam) > 1)
         {
@@ -663,10 +598,140 @@ void QueueFixture(GPUContext& gpu, std::span<const GPUVertex> vertices, bool wic
     {
         if (vertices.size() != kQuadVertices || foot.depth <= 0.0F)
         {
-            return;
+            return {};
         }
         foot.x /= foot.depth;
         foot.y /= foot.depth;
+    }
+
+    if (kind == FixtureKind::Post)
+    {
+        return {.pose = {.foot = foot}};
+    }
+    if (weight <= 0.0F)
+    {
+        return {};
+    }
+    const ProjectedPoint source{x / weight + ox, y / weight + oy, mounted ? weight : z / weight};
+    const bool small = kind == FixtureKind::Wick || kind == FixtureKind::Shard || candle;
+    float radius = small ? 46.0F : (lantern ? 122.0F : 64.0F);
+    // Two flame heights from the logs. Measure the actual size here so
+    // a restored frame needs only its projected lamp and radius.
+    if (campfire)
+    {
+        const float h = LampHeightPx(source, foot, page.projection_cx, page.projection_cy,
+                                     page.projection_focal);
+        if (h >= 4.0F && h <= static_cast<float>(kWideBaseHeight / 2))
+        {
+            radius = h * 4.0F;
+        }
+    }
+    return {{source, foot, radius},
+            std::min(1.0F, tint / (weight * static_cast<float>(kNeutralTint)))};
+}
+
+} // namespace
+
+std::uint8_t RaisedEffectTag(const GPUContext& gpu, const GPUVertex& v) noexcept
+{
+    // A fire is two crossing additive cells. The battle effect atlas reuses
+    // this page, so its highlights must keep their spell treatment.
+    constexpr auto kFirePage = 0x3BU;
+    constexpr auto kFireClut = 0x78CFU;
+    if (v.clut == kFireClut && (v.tpage & kTpageMask) == kFirePage &&
+        gpu.present.light_controls.diorama_details &&
+        gpu.present.LightMode() != RadianceLightMode::Off && v.v_min == 80 && v.v_max == 111 &&
+        v.u_min >= 0 && v.u_max <= 255 && v.u_min % 32 == 0 && v.u_max - v.u_min == 31 &&
+        IsMainDisplayScissor(gpu.batch.scissor))
+    {
+        const auto page = DisplayPageIndex(gpu.batch.scissor.y);
+        if (!IsBattleRegion(gpu.present.pages[page].environment.region))
+        {
+            return kLightFlameAlpha;
+        }
+    }
+    return kSemiAlpha + 1U;
+}
+
+bool IsLantern(const GPUVertex& v) noexcept
+{
+    if (IsPanelOrWick(v))
+    {
+        return true;
+    }
+    const auto& gpu = ActiveGPU();
+    if (!gpu.present.light_controls.diorama_details || !IsMainDisplayScissor(gpu.batch.scissor))
+    {
+        return false;
+    }
+    const auto page = DisplayPageIndex(gpu.batch.scissor.y);
+    return WallFixture(v, gpu.present.pages[page].environment.light_atlas) != FixtureKind::None;
+}
+
+FixturePose SampleFixture(const DisplayPageState& page, const FieldMotion& frame,
+                          const FixtureMotion& binding) noexcept
+{
+    if (binding.count == 0U || binding.draw_tick != frame.draw_tick)
+    {
+        return {};
+    }
+    if (frame.target_is_midpoint)
+    {
+        return binding.midpoint;
+    }
+    const auto& frac = frame.fractional;
+    const auto first = static_cast<std::size_t>(binding.first_vertex);
+    if (!frac.valid || first + binding.count > frac.scratch_vertices.size())
+    {
+        return {};
+    }
+    const auto corners = std::span{frac.scratch_vertices}.subspan(first, binding.count);
+    return MeasureFixture(page, binding, corners, 1.0F).pose;
+}
+
+void QueueFixture(GPUContext& gpu, std::span<const GPUVertex> vertices, bool wick) noexcept
+{
+    auto& batch = gpu.batch;
+    if (vertices.empty() || vertices.front().a == 0U ||
+        gpu.present.LightMode() == RadianceLightMode::Off || !IsMainDisplayScissor(batch.scissor))
+    {
+        return;
+    }
+    const auto page = DisplayPageIndex(batch.scissor.y);
+    const auto& v = vertices.front();
+    const auto& env = gpu.present.pages[page].environment;
+    auto kind = IdentifyFixture(v, env, wick);
+    // Campfires and raised torches have identical texture cells.
+    if (kind == FixtureKind::Brazier && env.region == SceneCamp)
+    {
+        kind = FixtureKind::Campfire;
+    }
+    if (kind == FixtureKind::None ||
+        (kind == FixtureKind::Lamp && (!IsPanelOrWick(v) || !PanelIsLit(gpu, v))))
+    {
+        return;
+    }
+    constexpr std::uint32_t kFixtureId = 0xC0000000U;
+    constexpr int kPageHeight = kWideBaseHeight / 2;
+    constexpr unsigned kOwnerShift = 32U;
+    const auto owner =
+        static_cast<std::uint32_t>(gpu.motion_state.motion.owner.name >> kOwnerShift);
+    const auto id = owner != 0U ? owner | kFixtureId : 0U;
+    const auto& frame = gpu.motion_state.motion;
+    const auto& display = gpu.present.pages[page];
+    FixtureMotion binding{.draw_tick = frame.draw_tick,
+                          .kind = kind,
+                          .offset_x = gpu.draw_offset_x,
+                          .offset_y = gpu.draw_offset_y - static_cast<int>(page) * kPageHeight};
+    const auto sample = MeasureFixture(display, binding, vertices, 1.0F);
+    const auto& foot = sample.pose.foot;
+    if (frame.rendering && frame.vertices.size() >= batch.vertex_count + vertices.size())
+    {
+        const auto mid = std::span{frame.vertices}.subspan(batch.vertex_count, vertices.size());
+        binding.midpoint = MeasureFixture(display, binding, mid, 0.5F).pose;
+        binding.first_vertex =
+            static_cast<std::uint32_t>(frame.fractional.vertices.size() + batch.vertex_count);
+        binding.count = static_cast<std::uint16_t>(vertices.size());
     }
     if (kind == FixtureKind::Post)
     {
@@ -677,11 +742,11 @@ void QueueFixture(GPUContext& gpu, std::span<const GPUVertex> vertices, bool wic
         if (owner != 0U && foot.depth > 0.0F && dst.post_count < dst.posts.size() &&
             std::ranges::find(posts, owner, &DisplayPageState::LampPost::id) == posts.end())
         {
-            dst.posts[dst.post_count++] = {owner, foot};
+            dst.posts[dst.post_count++] = {owner, foot, binding};
         }
         return;
     }
-    if (weight == 0.0F || tint == 0.0F || batch.fixtures.count == batch.fixtures.lights.size())
+    if (sample.energy == 0.0F || batch.fixtures.count == batch.fixtures.lights.size())
     {
         return;
     }
@@ -690,26 +755,27 @@ void QueueFixture(GPUContext& gpu, std::span<const GPUVertex> vertices, bool wic
     const bool street = kind == FixtureKind::Wick &&
                         std::array<int, 4>{v.u_min, v.v_min, v.u_max, v.v_max} == kStreetWick;
     const bool crystal = kind == FixtureKind::Chrysm || kind == FixtureKind::Shard;
-    const bool small = kind == FixtureKind::Wick || kind == FixtureKind::Shard || candle;
+    const bool lantern = kind == FixtureKind::Lantern;
+    const bool beacon = kind == FixtureKind::Beacon || lantern;
+    const bool candle = kind == FixtureKind::Sconce || kind == FixtureKind::SplitSconce;
     const bool soft = (beacon && !lantern) || candle;
     const float gain = lantern ? 1.10F : (crystal ? 0.68F : (soft ? 0.44F : 0.84F));
     constexpr std::array kGlassColors{0xFFAA4CU, 0xB38DFFU, 0x5DDBFFU, 0x6CE6B2U};
     const auto color = lantern ? kGlassColors[static_cast<std::size_t>(v.u_min) / 16U]
                                : (crystal ? kViolet : (beacon ? kTeal : kWarmFixture));
-    const float energy = std::min(1.0F, tint / (weight * static_cast<float>(kNeutralTint)));
     batch.fixtures.lights[batch.fixtures.count++] = {
         .id = id,
         .first_index = static_cast<std::uint32_t>(batch.index_count),
-        .x = x / weight + ox,
-        .y = y / weight + oy,
-        .view_z = mounted ? weight : z / weight,
-        .radius = small ? 46.0F : (lantern ? 122.0F : 64.0F),
-        .strength = energy * gain,
+        .x = sample.pose.source.x,
+        .y = sample.pose.source.y,
+        .view_z = sample.pose.source.depth,
+        .radius = sample.pose.radius,
+        .strength = sample.energy * gain,
         .color = color,
         .native_color = color,
         .foot = foot,
         .post_owner = street ? owner : 0U,
-        .campfire = campfire,
+        .motion = binding,
     };
 }
 

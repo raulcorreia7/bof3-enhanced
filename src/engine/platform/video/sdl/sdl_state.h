@@ -523,6 +523,19 @@ struct GPUVramTargets
     platform::gfx::detail::VRAMTileMask shadow_valid_tiles{};
 };
 
+// Midpoints are available as soon as the batch is recorded. Fractional
+// frames keep indices into the same vertex stream as the depth mask.
+struct FixtureMotion
+{
+    detail::FixturePose midpoint{};
+    std::uint64_t draw_tick = 0;
+    std::uint32_t first_vertex = 0;
+    std::uint16_t count = 0;
+    detail::FixtureKind kind = detail::FixtureKind::None;
+    int offset_x = 0;
+    int offset_y = 0;
+};
+
 // Only fixture geometry carrying a verified camera-space depth can cast local shadows.
 // A lit panel may also supply a measured lower seam for bounced ground light.
 struct ProjectedFixture
@@ -539,7 +552,7 @@ struct ProjectedFixture
     std::uint32_t native_color = 0;
     detail::ProjectedPoint foot{};
     std::uint32_t post_owner = 0U;
-    bool campfire = false;
+    FixtureMotion motion{};
 };
 
 struct FixtureList

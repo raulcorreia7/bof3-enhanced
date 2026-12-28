@@ -1243,7 +1243,7 @@ psx::FieldCameraSnapshot MakeTestFieldCamera(std::int16_t yaw, std::uint64_t epo
 
 void EmitCameraWorldQuad(std::uint64_t owner, float wx, float wy, float wz, float half,
                          const psx::FieldCameraSnapshot& cam, std::uint8_t r, std::uint8_t g,
-                         std::uint8_t b)
+                         std::uint8_t b, float packet_bias = 0.0F)
 {
     // Matches PsyQ RotMatrix where angle.vz is yaw (Z-axis rotation).
     constexpr double kAngleToRad = (2.0 * std::numbers::pi) / 4096.0;
@@ -1269,8 +1269,8 @@ void EmitCameraWorldQuad(std::uint64_t owner, float wx, float wy, float wz, floa
         const double vz = wz + 4500.0;
         const auto px = static_cast<float>(cam.cx + (vx * cam.focal / vz));
         const auto py = static_cast<float>(cam.cy + (vy * cam.focal / vz));
-        xs[i] = static_cast<std::int16_t>(std::lround(px));
-        ys[i] = static_cast<std::int16_t>(std::lround(py));
+        xs[i] = static_cast<std::int16_t>(std::lround(px + packet_bias));
+        ys[i] = static_cast<std::int16_t>(std::lround(py + packet_bias));
         const auto packed =
             static_cast<std::uint16_t>(xs[i]) | (static_cast<std::uint32_t>(ys[i]) << 16U);
         entry.verts[i] = {px,
@@ -1382,6 +1382,70 @@ void TestFluidCameraRotationBackfill()
         CHECK(q25[(GridIdx((259 * kScale) + 2, (120 * kScale) + 2, w) * 3U) + 1U] == 255U);
         CHECK(q25[(GridIdx((259 * kScale) + 2, (145 * kScale) + 2, w) * 3U) + 1U] == 0U);
     }
+    // The logical lighting mask uses integer XY. Its reciprocal depth must
+    // describe the same rotated corners even when the color target is scaled.
+    const auto check_mask = []()
+    {
+        const auto& frame = platform::gfx::detail::ActiveGPU().motion_state.motion.fractional;
+        CHECK(frame.scratch_vertices.size() == frame.deltas.size());
+        if (frame.scratch_vertices.size() != frame.deltas.size())
+        {
+            return;
+        }
+        std::size_t count = 0;
+        for (std::size_t i = 0; i < frame.deltas.size(); ++i)
+        {
+            if (!frame.deltas[i].to_preproj.valid)
+            {
+                continue;
+            }
+            const auto& vertex = frame.scratch_vertices[i];
+            CHECK(vertex.projected.depth > 0.0F);
+            CHECK(std::abs(vertex.projected.x - static_cast<float>(vertex.x)) <= 0.5F);
+            CHECK(std::abs(vertex.projected.y - static_cast<float>(vertex.y)) <= 0.5F);
+            ++count;
+        }
+        CHECK(count >= 4U);
+    };
+    check_mask();
+    s_rot_entries.clear();
+    BeginCanvas(1U);
+    EmitFluidCameraRotationScene(kPageHeight, kYaw);
+    ConsumeOneVBlank();
+    platform::gfx::SetMotionInterpolationAlpha(0.5F, true);
+    CHECK(!CaptureFrameVec(w, h).empty());
+    check_mask();
+    s_rot_entries.clear();
+
+    // Register truncation can put a stationary corner on the other side of a
+    // half-pixel from the continuous projection. A held wall must stay still.
+    BeginCanvas(1U);
+    const auto fixed = MakeTestFieldCamera(0, 3U);
+    for (int page : {0, kPageHeight})
+    {
+        BeginMotionCameraPage(page, kPageHeight, page != 0, fixed);
+        EmitCameraWorldQuad(5U, 0.25F, 0.25F, -2000.0F, 30.0F, fixed, 200U, 0U, 0U, -0.25F);
+        EmitCameraWorldQuad(6U, page == 0 ? 80.0F : 90.0F, 0.0F, -2000.0F, 20.0F, fixed, 0U, 255U,
+                            0U);
+    }
+    ConsumeOneVBlank();
+    platform::gfx::SetMotionInterpolationAlpha(0.5F, true);
+    CHECK(!CaptureFrameVec(w, h).empty());
+    const auto& fixed_frame = platform::gfx::detail::ActiveGPU().motion_state.motion.fractional;
+    std::size_t wall_count = 0;
+    CHECK(fixed_frame.vertices.size() == fixed_frame.scratch_vertices.size());
+    for (std::size_t i = 0;
+         i < std::min(fixed_frame.vertices.size(), fixed_frame.scratch_vertices.size()); ++i)
+    {
+        if (fixed_frame.vertices[i].g != 0U)
+        {
+            continue;
+        }
+        ++wall_count;
+        CHECK(fixed_frame.vertices[i].x == fixed_frame.scratch_vertices[i].x);
+        CHECK(fixed_frame.vertices[i].y == fixed_frame.scratch_vertices[i].y);
+    }
+    CHECK(wall_count == 4U);
     s_rot_entries.clear();
     psx::SetPrimitiveOwner(nullptr);
     psx::SetProjectionHooks({});

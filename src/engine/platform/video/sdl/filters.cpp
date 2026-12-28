@@ -1494,6 +1494,7 @@ void RunSceneLighting(FrameCommands cmd, PassSource& src)
     const float fade = UpdateSceneFade(gpu, field.region, field.area_id);
     const auto rad_mode = gpu.present.LightMode();
     auto view = MakeLightView(src, field.region, fade, atmo);
+    view.interpolated = midpoint;
     const bool allowed = gpu.present.feature_caps.tier != GpuFeatureTier::Basic;
     const bool use_retail = allowed && rad_mode != RadianceLightMode::Off;
     const bool want_direct_lights =

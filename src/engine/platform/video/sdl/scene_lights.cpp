@@ -421,18 +421,26 @@ struct LocalSelection
 // Ground spread follows the measured mount in camera space. Screen distance
 // alone shortens the shaft as the camera tilts toward the floor.
 std::array<float, kVec4Count> ProjectLampFoot(const DisplayPageState& page,
-                                              const ProjectedFixture& lamp, const LightView& view,
-                                              int margin, RenderDynamicLight& light)
+                                              std::uint32_t post_owner, ProjectedPoint foot,
+                                              const LightView& view, int margin,
+                                              RenderDynamicLight& light)
 {
-    auto foot = lamp.foot;
-    if (lamp.post_owner != 0U)
+    if (post_owner != 0U)
     {
         const auto posts = std::span{page.posts}.first(page.post_count);
-        const auto post =
-            std::ranges::find(posts, lamp.post_owner, &DisplayPageState::LampPost::id);
+        const auto post = std::ranges::find(posts, post_owner, &DisplayPageState::LampPost::id);
         if (post != posts.end())
         {
             foot = post->foot;
+            if (view.interpolated)
+            {
+                const auto pose =
+                    SampleFixture(page, ActiveGPU().motion_state.motion, post->motion);
+                if (pose.foot.depth > 0.0F)
+                {
+                    foot = pose.foot;
+                }
+            }
         }
     }
     if (!(foot.depth > 0.0F) || !(light.view_z > 0.0F))
@@ -441,11 +449,8 @@ std::array<float, kVec4Count> ProjectLampFoot(const DisplayPageState& page,
     }
     const auto xy = ProjectScreenToLightView(foot.x, foot.y, margin, view.ubo);
     const auto& camera = view.lights.view;
-    const float relative = foot.depth / light.view_z;
-    const float dx = light.x - camera[0] - (xy.x - camera[0]) * relative;
-    const float dy = light.y - camera[1] - (xy.y - camera[1]) * relative;
-    const float dz = camera[2] * (1.0F - relative);
-    const float height = std::sqrt(dx * dx + dy * dy + dz * dz);
+    const float height = LampHeightPx({light.x, light.y, light.view_z}, {xy.x, xy.y, foot.depth},
+                                      camera[0], camera[1], camera[2]);
     if (!(height >= 4.0F && height <= view.ubo.dst_h))
     {
         return {};
@@ -453,12 +458,6 @@ std::array<float, kVec4Count> ProjectLampFoot(const DisplayPageState& page,
     constexpr std::uint32_t kGlassAmber = 0xFF801CU; // wickLight glass tint in bof3_light_sources.
     // A broad fire can sit low in its hearth. Both the height and the spread of
     // the source constrain the pool of light on the supporting plane.
-    if (lamp.campfire)
-    {
-        // The emitter is halfway up a full flame. Two flame heights let
-        // seated actors catch the light without guessing its size from UVs.
-        light.radius = height * 4.0F;
-    }
     const float spread = std::max(height * 0.72F, light.radius * 0.4F);
     const float radius = std::clamp(spread * view.reach, 4.0F, 80.0F);
     light.radius = std::max(light.radius, std::sqrt(height * height + radius * radius));
@@ -1038,12 +1037,19 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
             auto next = count;
             for (const auto& lamp : std::span{fixtures.lights}.first(fixtures.count))
             {
+                auto pose = view.interpolated ? SampleFixture(present.pages[page],
+                                                              gpu.motion_state.motion, lamp.motion)
+                                              : FixturePose{};
+                if (!(pose.source.depth > 0.0F))
+                {
+                    pose = {{lamp.x, lamp.y, lamp.view_z}, lamp.foot, lamp.radius};
+                }
                 auto& l = lights[next];
                 l = {.id = lamp.id,
-                     .x = lamp.x,
-                     .y = lamp.y,
-                     .view_z = lamp.view_z,
-                     .radius = lamp.radius,
+                     .x = pose.source.x,
+                     .y = pose.source.y,
+                     .view_z = pose.source.depth,
+                     .radius = pose.radius,
                      .intensity = lamp.strength,
                      .color_rgb = lamp.color};
                 if (query.Project(l))
@@ -1057,8 +1063,8 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
                     l.intensity *= t * t * (3.0F - 2.0F * t);
                     if (l.intensity > kFlickerEpsilon)
                     {
-                        supports[next - count] =
-                            ProjectLampFoot(present.pages[page], lamp, view, margin, l);
+                        supports[next - count] = ProjectLampFoot(
+                            present.pages[page], lamp.post_owner, pose.foot, view, margin, l);
                         selection.Consider(l, next, tracker);
                         ++next;
                     }

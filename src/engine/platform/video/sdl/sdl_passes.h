@@ -22,6 +22,7 @@ struct DisplayPageState
     {
         std::uint32_t id = 0;
         detail::ProjectedPoint foot{};
+        FixtureMotion motion{};
     };
 
     std::array<LampPost, FixtureList::kCapacity> posts{};
