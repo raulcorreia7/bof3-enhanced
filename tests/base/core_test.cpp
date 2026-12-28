@@ -57,13 +57,44 @@ static_assert(u::ReadLe16(kSample.data()) == 0x2301U && u::ReadBe16(kSample.data
 static_assert(
     []
     {
-        std::array<std::uint8_t, 8> b{};
+        std::array<std::uint8_t, 16> b{};
         u::WriteLe16(b.data(), 0xCAFEU);
         u::WriteLe32(b.data() + 2, 0x12345678U);
         u::WriteInt<std::uint16_t, true>(b.data() + 6, 0xABCDU);
+        u::WriteLe64(b.data() + 8, 0x0123456789ABCDEFULL);
         return b[6] == 0xAB && u::TryReadInt<std::uint16_t, true>(b, 6) == 0xABCDU &&
                u::ReadLe16(b.data()) == 0xCAFEU && u::TryReadLe32(b, 2) == 0x12345678U &&
-               !u::TryReadLe32(b, 5).has_value();
+               !u::TryReadLe32(b, 13).has_value() &&
+               u::ReadLe64(b.data() + 8) == 0x0123456789ABCDEFULL &&
+               u::ReadBe24(kSample.data()) == 0x012345U &&
+               u::ReadLe<std::int16_t>(b.data()) == static_cast<std::int16_t>(0xCAFEU) &&
+               u::TryReadLe<std::int16_t>(b, 0) == static_cast<std::int16_t>(0xCAFEU) &&
+               !u::TryReadLe<std::int16_t>(b, 15).has_value();
+    }());
+static_assert(
+    []
+    {
+        std::array<std::uint8_t, 10> buf{};
+        u::WriteLe<std::int16_t>(buf.data(), -1234);
+        u::WriteLe64(buf.data() + 2, 0x1122334455667788ULL);
+        u::ByteReader rd(buf);
+        std::int16_t s = 0;
+        std::uint64_t q = 0;
+        return rd.Position() == 0U && rd.Remaining() == 10U && rd.ReadLe(s) && s == -1234 &&
+               rd.ReadLe(q) && q == 0x1122334455667788ULL && rd.Empty() && !rd.ReadLe(s);
+    }());
+static_assert(u::IsAsciiSpace(' ') && u::IsAsciiSpace('\t') && !u::IsAsciiSpace('a') &&
+              u::IsAsciiDigit('7') && !u::IsAsciiDigit('g') && u::IsAsciiAlpha('Q') &&
+              u::IsAsciiAlnum('9') && u::IsAsciiHex('f') && u::IsAsciiHex('F') &&
+              !u::IsAsciiHex('z') && u::ToLowerAsciiChar('Z') == 'z' &&
+              u::ToUpperAsciiChar('a') == 'A');
+static_assert(u::SplitMix64Mix(0ULL) == 0ULL);
+static_assert(
+    []
+    {
+        std::uint64_t state = 0ULL;
+        const std::uint64_t first = u::NextSplitMix64(state);
+        return state == 0x9E3779B97F4A7C15ULL && first == 0xE220A8397B1DCDAFULL;
     }());
 constexpr std::array<std::int16_t, 4> kSampleWords = {0x2301, 0x6745, -0x5477, -0x1033};
 constexpr std::uint64_t kSampleFnv = 0x9ED00E1AF2C13F65ULL;
@@ -97,12 +128,51 @@ static_assert(u::AlignUp(13U, 4U) == 16U && u::AlignDown(13U, 4U) == 12U &&
 
 CORE_NOINLINE void TestStringsAndFs()
 {
-    CHECK((u::TrimAscii(" \t hi \r\n") == "hi" && u::TrimAscii(" \t ").empty()));
+    CHECK((u::TrimAscii(" \t hi \r\n") == "hi" && u::TrimAscii(" \t ").empty() &&
+           u::TrimRightAscii(" \t hi \r\n") == " \t hi"));
     CHECK((u::LowerAscii("AbC-1_z!") == "abc-1_z!" && u::UpperAscii("AbC-1_z!") == "ABC-1_Z!"));
     CHECK((u::EqualsIgnoreCaseAscii("SLUS_004.22", "slus_004.22") &&
            !u::EqualsIgnoreCaseAscii("abc", "abd") &&
            u::StartsWithIgnoreCaseAscii("BOOT = cdrom:", "boot =") &&
-           !u::StartsWithIgnoreCaseAscii("ab", "abc")));
+           !u::StartsWithIgnoreCaseAscii("ab", "abc") &&
+           u::EndsWithIgnoreCaseAscii("Game.CUE", ".cue") &&
+           !u::EndsWithIgnoreCaseAscii("a", ".cue") &&
+           u::ContainsIgnoreCaseAscii("AlphaBetaGamma", "BETA") &&
+           u::ContainsIgnoreCaseAscii("abc", "") && !u::ContainsIgnoreCaseAscii("ab", "abc")));
+    std::string replaced = "foo/bar/foo";
+    u::ReplaceAll(replaced, "foo", "baz");
+    CHECK(replaced == "baz/bar/baz");
+    CHECK(u::ParseInt<int>("42") == 42);
+    CHECK(u::ParseInt<int>("-17") == -17);
+    CHECK(u::ParseInt<std::uint32_t>("ff", 16) == 255U);
+    CHECK(!u::ParseInt<int>("42x").has_value());
+    CHECK(!u::ParseInt<int>(" 42").has_value());
+    CHECK(!u::ParseInt<int>("").has_value());
+    CHECK(u::ParseFiniteFloat<double>("3.5") == doctest::Approx(3.5));
+    CHECK(u::ParseFiniteFloat<float>("-0.25") == doctest::Approx(-0.25F));
+    CHECK(!u::ParseFiniteFloat<double>("inf").has_value());
+    CHECK(!u::ParseFiniteFloat<double>("nan").has_value());
+    CHECK(!u::ParseFiniteFloat<double>("1.0x").has_value());
+    CHECK(!u::ParseFiniteFloat<double>(" 1.0").has_value());
+    const std::string_view hash_text = "bof3";
+    CHECK(u::Fnv1a64(hash_text) == u::Fnv1a64(u::AsBytes(hash_text)));
+    CHECK(u::FastHash64(hash_text) == u::FastHash64(u::AsBytes(hash_text)));
+    CHECK(u::Fnv1a64Update(u::kFnv1a64OffsetBasis, hash_text) == u::Fnv1a64(hash_text));
+    const std::uint64_t val64 = 0x0102030405060708ULL;
+    CHECK(u::Fnv1a64UpdateLe64(u::kFnv1a64OffsetBasis, val64) == u::Fnv1a64(u::AsBytes(val64)));
+    CHECK(u::HashCombine64(1ULL, 2ULL) != 1ULL);
+    std::vector<std::uint8_t> appended;
+    u::AppendLe<std::int16_t>(appended, -513);
+    CHECK((appended.size() == 2U && u::TryReadLe<std::int16_t>(appended, 0) == -513));
+    std::array<std::uint8_t, 12> br_buf{};
+    u::WriteLe32(br_buf.data(), std::bit_cast<std::uint32_t>(1.5F));
+    u::WriteLe64(br_buf.data() + 4, std::bit_cast<std::uint64_t>(-2.25));
+    u::ByteReader br(br_buf);
+    float f32 = 0.0F;
+    double f64 = 0.0;
+    CHECK((br.ReadF32Le(f32) && f32 == 1.5F && br.ReadF64Le(f64) && f64 == -2.25 && br.Empty()));
+    CHECK((u::AsBytes(std::span<const std::int16_t>(kSampleWords.data(), 0U)).empty()));
+    CHECK((u::AsBytes(val64).size() == sizeof(val64)));
     const auto split = u::SplitTrimmed(" , alpha , , beta , ", ',');
     CHECK((split.size() == 2 && split[0] == "alpha" && split[1] == "beta" &&
            u::SplitTrimmed("A ++ B", '+', false).size() == 3));
@@ -680,9 +750,9 @@ void TestSharedScratchLease()
 
 void TestFastHash()
 {
-    const std::uint64_t empty = u::FastHash64({});
-    CHECK(empty == u::FastHash64({}));
-    CHECK(empty != u::FastHash64({}, 1ULL));
+    const std::uint64_t empty = u::FastHash64(std::span<const std::uint8_t>{});
+    CHECK(empty == u::FastHash64(std::span<const std::uint8_t>{}));
+    CHECK(empty != u::FastHash64(std::span<const std::uint8_t>{}, 1ULL));
     std::vector<std::uint8_t> buf(256U);
     for (std::size_t i = 0U; i < buf.size(); ++i)
     {

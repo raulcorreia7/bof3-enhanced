@@ -87,11 +87,6 @@ std::vector<std::uint8_t> DecodeBase85(const char* src)
     return dst;
 }
 
-std::uint32_t ReadBe24(const std::uint8_t* p) noexcept
-{
-    return (static_cast<std::uint32_t>(p[0]) << kShift16) | core::ReadBe16(p + 1);
-}
-
 struct StbDecompState
 {
     std::span<const std::uint8_t> in;
@@ -189,7 +184,7 @@ bool StepLargeToken(StbDecompState& st, std::uint8_t b0)
             st.error = true;
             return false;
         }
-        st.CopyMatch(static_cast<std::size_t>(ReadBe24(p) - kBase24A) + 1U,
+        st.CopyMatch(static_cast<std::size_t>(core::ReadBe24(p) - kBase24A) + 1U,
                      static_cast<std::size_t>(p[kByteIdx3]) + 1U);
         st.in_pos += kTokLen4;
         return true;
@@ -201,7 +196,7 @@ bool StepLargeToken(StbDecompState& st, std::uint8_t b0)
             st.error = true;
             return false;
         }
-        st.CopyMatch(static_cast<std::size_t>(ReadBe24(p) - kBase24B) + 1U,
+        st.CopyMatch(static_cast<std::size_t>(core::ReadBe24(p) - kBase24B) + 1U,
                      static_cast<std::size_t>(core::ReadBe16(p + kByteIdx3)) + 1U);
         st.in_pos += kTokLen5;
         return true;
@@ -241,7 +236,7 @@ bool StepLargeToken(StbDecompState& st, std::uint8_t b0)
         }
         const std::size_t len =
             (is_a ? static_cast<std::size_t>(p[kByteIdx4]) : core::ReadBe16(p + kByteIdx4)) + 1U;
-        st.CopyMatch(static_cast<std::size_t>(ReadBe24(p + 1)) + 1U, len);
+        st.CopyMatch(static_cast<std::size_t>(core::ReadBe24(p + 1)) + 1U, len);
         st.in_pos += is_a ? kTokLen5 : kTokLen6;
         return true;
     }

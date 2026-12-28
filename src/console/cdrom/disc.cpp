@@ -7,7 +7,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -218,7 +217,7 @@ std::string_view NormalizeDiscPathInto(std::string_view path, core::memory::Aren
     for (std::size_t i = 0; i < path.size(); ++i)
     {
         const char c = path[i];
-        dst[i] = c == '\\' ? '/' : static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        dst[i] = c == '\\' ? '/' : core::ToUpperAsciiChar(c);
     }
     dst[path.size()] = '\0';
     return {dst, path.size()};
@@ -242,8 +241,7 @@ std::string NormalizeDiscPath(std::string_view path)
     out.reserve(path.size());
     for (const char c : path)
     {
-        const auto byte = static_cast<unsigned char>(c);
-        out += c == '\\' ? '/' : static_cast<char>(std::toupper(byte));
+        out += c == '\\' ? '/' : core::ToUpperAsciiChar(c);
     }
 
     out.erase(0, out.find_first_not_of('/'));
@@ -255,14 +253,13 @@ namespace
 
 bool MatchesSerialChar(char ch, char pattern) noexcept
 {
-    const auto uc = static_cast<unsigned char>(ch);
     if (pattern == 'A')
     {
-        return std::isalpha(uc) != 0;
+        return core::IsAsciiAlpha(ch);
     }
     if (pattern == '0')
     {
-        return std::isdigit(uc) != 0;
+        return core::IsAsciiDigit(ch);
     }
     return ch == pattern;
 }

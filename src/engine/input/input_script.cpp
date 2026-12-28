@@ -599,12 +599,12 @@ bool ParseInputScript(std::string_view text, InputScript& out, std::string& erro
         std::size_t pos = 0U;
         while (pos < raw.size())
         {
-            while (pos < raw.size() && std::isspace(static_cast<unsigned char>(raw[pos])) != 0)
+            while (pos < raw.size() && core::IsAsciiSpace(raw[pos]))
             {
                 ++pos;
             }
             const std::size_t start = pos;
-            while (pos < raw.size() && std::isspace(static_cast<unsigned char>(raw[pos])) == 0)
+            while (pos < raw.size() && !core::IsAsciiSpace(raw[pos]))
             {
                 ++pos;
             }

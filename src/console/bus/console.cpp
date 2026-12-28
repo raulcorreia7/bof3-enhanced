@@ -86,23 +86,10 @@ void EventKernel::SeedXoshiro(std::uint32_t seed,
                               std::array<std::uint64_t, kXoshiroStateWords>& state) noexcept
 {
     // Expand 32-bit seed via SplitMix64 (Vigna, recommended seeding for xoshiro256++).
-    constexpr std::uint64_t kSplitMixGamma = 0x9E3779B97F4A7C15ULL;
-    constexpr std::uint64_t kMulShiftA = 0xBF58476D1CE4E5B9ULL;
-    constexpr std::uint64_t kMulShiftB = 0x94D049BB133111EBULL;
-    constexpr unsigned kShiftA = 30U;
-    constexpr unsigned kShiftB = 27U;
-    constexpr unsigned kShiftFinal = 31U;
     std::uint64_t sm = seed;
-    const auto next_sm = [&sm]() noexcept
-    {
-        std::uint64_t z = (sm += kSplitMixGamma);
-        z = (z ^ (z >> kShiftA)) * kMulShiftA;
-        z = (z ^ (z >> kShiftB)) * kMulShiftB;
-        return z ^ (z >> kShiftFinal);
-    };
     for (std::uint64_t& word : state)
     {
-        word = next_sm();
+        word = core::NextSplitMix64(sm);
     }
 }
 

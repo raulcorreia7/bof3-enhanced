@@ -1,5 +1,7 @@
 #include "engine/media/brightmap_rules.h"
 
+#include "base/text/strings.h"
+
 #include <algorithm>
 #include <charconv>
 #include <cmath>
@@ -348,36 +350,10 @@ void ComputeHsvAndLuma(std::uint8_t r, std::uint8_t g, std::uint8_t b, float& ou
     return std::clamp((value - threshold) / std::max(kMinRampSpan, softness), 0.0F, 1.0F);
 }
 
-[[nodiscard]] bool MatchesAsciiIgnoreCaseAt(std::string_view haystack, std::size_t offset,
-                                            std::string_view needle) noexcept
-{
-    const auto lower = [](char ch) noexcept
-    { return (ch >= 'A' && ch <= 'Z') ? static_cast<char>(ch - 'A' + 'a') : ch; };
-    for (std::size_t j = 0U; j < needle.size(); ++j)
-    {
-        if (lower(haystack[offset + j]) != lower(needle[j]))
-        {
-            return false;
-        }
-    }
-    return true;
-}
-
 [[nodiscard]] bool ContainsAsciiIgnoreCase(std::string_view haystack,
                                            std::string_view needle) noexcept
 {
-    if (needle.empty() || needle.size() > haystack.size())
-    {
-        return false;
-    }
-    for (std::size_t i = 0U; i + needle.size() <= haystack.size(); ++i)
-    {
-        if (MatchesAsciiIgnoreCaseAt(haystack, i, needle))
-        {
-            return true;
-        }
-    }
-    return false;
+    return !needle.empty() && core::ContainsIgnoreCaseAscii(haystack, needle);
 }
 
 void PopulateManifestMetadata(const toml::table& root, BrightmapRuleSet& out)

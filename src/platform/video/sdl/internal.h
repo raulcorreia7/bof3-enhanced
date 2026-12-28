@@ -119,20 +119,42 @@ inline std::uint64_t VRAMTileRowMask(int x0, int x1) noexcept
     return ((1ULL << static_cast<unsigned>(count)) - 1ULL) << static_cast<unsigned>(t0);
 }
 
-inline void MarkTileBits(VRAMTileMask& tiles, const SDL_Rect& area) noexcept
+inline void SetTileBits(VRAMTileMask& tiles, const SDL_Rect& c, std::uint64_t mask) noexcept
 {
-    const SDL_Rect c = ClampToVRAM(area);
     if (c.w <= 0 || c.h <= 0)
     {
         return;
     }
-    const std::uint64_t mask = VRAMTileRowMask(c.x, c.x + c.w);
     const int r0 = c.y >> kVRAMTileShift;
     const int r1 = (c.y + c.h - 1) >> kVRAMTileShift;
     for (int row = r0; row <= r1; ++row)
     {
         tiles[static_cast<std::size_t>(row)] |= mask;
     }
+}
+
+inline bool AnyTileBitSet(const VRAMTileMask& tiles, const SDL_Rect& c, std::uint64_t mask) noexcept
+{
+    if (c.w <= 0 || c.h <= 0)
+    {
+        return false;
+    }
+    const int r0 = c.y >> kVRAMTileShift;
+    const int r1 = (c.y + c.h - 1) >> kVRAMTileShift;
+    for (int row = r0; row <= r1; ++row)
+    {
+        if ((tiles[static_cast<std::size_t>(row)] & mask) != 0ULL)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+inline void MarkTileBits(VRAMTileMask& tiles, const SDL_Rect& area) noexcept
+{
+    const SDL_Rect c = ClampToVRAM(area);
+    SetTileBits(tiles, c, VRAMTileRowMask(c.x, c.x + c.w));
 }
 
 inline void ClearTileBits(VRAMTileMask& tiles, const SDL_Rect& area) noexcept
@@ -174,21 +196,7 @@ inline bool AreTileBitsSet(const VRAMTileMask& tiles, const SDL_Rect& area) noex
 inline bool OverlapsTileBits(const VRAMTileMask& tiles, const SDL_Rect& area) noexcept
 {
     const SDL_Rect c = ClampToVRAM(area);
-    if (c.w <= 0 || c.h <= 0)
-    {
-        return false;
-    }
-    const std::uint64_t mask = VRAMTileRowMask(c.x, c.x + c.w);
-    const int r0 = c.y >> kVRAMTileShift;
-    const int r1 = (c.y + c.h - 1) >> kVRAMTileShift;
-    for (int row = r0; row <= r1; ++row)
-    {
-        if ((tiles[static_cast<std::size_t>(row)] & mask) != 0ULL)
-        {
-            return true;
-        }
-    }
-    return false;
+    return AnyTileBitSet(tiles, c, VRAMTileRowMask(c.x, c.x + c.w));
 }
 
 inline constexpr int kWideTileShift = 5;
@@ -218,37 +226,13 @@ inline SDL_Rect ClampToWideCanvas(const SDL_Rect& area) noexcept
 inline void MarkWideTileBits(VRAMTileMask& tiles, const SDL_Rect& area) noexcept
 {
     const SDL_Rect c = ClampToWideCanvas(area);
-    if (c.w <= 0 || c.h <= 0)
-    {
-        return;
-    }
-    const std::uint64_t mask = WideTileRowMask(c.x, c.x + c.w);
-    const int r0 = c.y >> kVRAMTileShift;
-    const int r1 = (c.y + c.h - 1) >> kVRAMTileShift;
-    for (int row = r0; row <= r1; ++row)
-    {
-        tiles[static_cast<std::size_t>(row)] |= mask;
-    }
+    SetTileBits(tiles, c, WideTileRowMask(c.x, c.x + c.w));
 }
 
 inline bool OverlapsWideTileBits(const VRAMTileMask& tiles, const SDL_Rect& area) noexcept
 {
     const SDL_Rect c = ClampToWideCanvas(area);
-    if (c.w <= 0 || c.h <= 0)
-    {
-        return false;
-    }
-    const std::uint64_t mask = WideTileRowMask(c.x, c.x + c.w);
-    const int r0 = c.y >> kVRAMTileShift;
-    const int r1 = (c.y + c.h - 1) >> kVRAMTileShift;
-    for (int row = r0; row <= r1; ++row)
-    {
-        if ((tiles[static_cast<std::size_t>(row)] & mask) != 0ULL)
-        {
-            return true;
-        }
-    }
-    return false;
+    return AnyTileBitSet(tiles, c, WideTileRowMask(c.x, c.x + c.w));
 }
 
 inline bool TilesOverlap(const VRAMTileMask& a, const VRAMTileMask& b) noexcept

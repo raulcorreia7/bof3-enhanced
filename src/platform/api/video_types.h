@@ -136,6 +136,9 @@ enum class BattleOcclusionMode : std::uint8_t
     Off = 0,
     Silhouette = 1,
     Translucent = 2,
+    Contour = 3,
+    Watercolor = 4,
+    SoftWindow = 5,
 };
 
 enum class LayerIsolationDebugMode : std::uint8_t

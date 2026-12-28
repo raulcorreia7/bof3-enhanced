@@ -47,15 +47,12 @@ NormalizeExtensions(const std::vector<std::string>& extensions)
 
 [[nodiscard]] std::uint64_t HashByte(std::uint64_t hash, std::uint8_t byte) noexcept
 {
-    const std::array<std::uint8_t, 1U> buf = {byte};
-    return Fnv1a64Update(hash, buf);
+    return Fnv1a64UpdateByte(hash, byte);
 }
 
 [[nodiscard]] std::uint64_t HashU64(std::uint64_t hash, std::uint64_t value) noexcept
 {
-    std::array<std::uint8_t, sizeof(std::uint64_t)> buf{};
-    WriteInt<std::uint64_t, false>(buf.data(), value);
-    return Fnv1a64Update(hash, buf);
+    return Fnv1a64UpdateLe64(hash, value);
 }
 
 [[nodiscard]] std::uint64_t HashText(std::uint64_t hash, std::string_view text) noexcept
@@ -64,9 +61,7 @@ NormalizeExtensions(const std::vector<std::string>& extensions)
     {
         return hash;
     }
-    const std::span<const std::uint8_t> bytes(reinterpret_cast<const std::uint8_t*>(text.data()),
-                                              text.size());
-    return Fnv1a64Update(hash, bytes);
+    return Fnv1a64Update(hash, text);
 }
 
 struct ProbeResult

@@ -82,6 +82,25 @@ template <typename T, typename U>
     return remainder < 0 ? static_cast<R>(remainder + static_cast<R>(modulus)) : remainder;
 }
 
+[[nodiscard]] constexpr std::uint64_t SplitMix64Mix(std::uint64_t z) noexcept
+{
+    constexpr std::uint64_t kMulA = 0xBF58476D1CE4E5B9ULL;
+    constexpr std::uint64_t kMulB = 0x94D049BB133111EBULL;
+    constexpr unsigned kShiftA = 30U;
+    constexpr unsigned kShiftB = 27U;
+    constexpr unsigned kShiftC = 31U;
+    z = (z ^ (z >> kShiftA)) * kMulA;
+    z = (z ^ (z >> kShiftB)) * kMulB;
+    return z ^ (z >> kShiftC);
+}
+
+[[nodiscard]] constexpr std::uint64_t NextSplitMix64(std::uint64_t& state) noexcept
+{
+    constexpr std::uint64_t kSplitMixGamma = 0x9E3779B97F4A7C15ULL;
+    state += kSplitMixGamma;
+    return SplitMix64Mix(state);
+}
+
 [[nodiscard]] constexpr std::uint64_t NextXoshiro256(std::array<std::uint64_t, 4>& state) noexcept
 {
     constexpr int kRotlOut = 23;

@@ -139,11 +139,8 @@ std::uint64_t& ResidentImageIDCache() noexcept
 std::uint64_t HashBuildID(std::string_view build_id) noexcept
 {
     constexpr std::string_view kBuildIdTag = "build-id:";
-    std::uint64_t hash = core::Fnv1a64Update(
-        core::kFnv1a64OffsetBasis,
-        {reinterpret_cast<const std::uint8_t*>(kBuildIdTag.data()), kBuildIdTag.size()});
-    hash = core::Fnv1a64Update(
-        hash, {reinterpret_cast<const std::uint8_t*>(build_id.data()), build_id.size()});
+    std::uint64_t hash = core::Fnv1a64Update(core::kFnv1a64OffsetBasis, kBuildIdTag);
+    hash = core::Fnv1a64Update(hash, build_id);
     return hash != 0U ? hash : 1U;
 }
 
@@ -186,13 +183,9 @@ bool HashBinaryIdentity(const std::filesystem::path& path, std::uint64_t& out) n
         read_count = std::fread(header.data(), 1U, sample_bytes, in.get());
     }
     constexpr std::string_view kMetaTag = "meta-hdr:";
-    std::uint64_t hash = core::Fnv1a64Update(
-        core::kFnv1a64OffsetBasis,
-        {reinterpret_cast<const std::uint8_t*>(kMetaTag.data()), kMetaTag.size()});
-    hash = core::Fnv1a64Update(
-        hash, {reinterpret_cast<const std::uint8_t*>(&file_size), sizeof(file_size)});
-    hash = core::Fnv1a64Update(
-        hash, {reinterpret_cast<const std::uint8_t*>(&mtime_ticks), sizeof(mtime_ticks)});
+    std::uint64_t hash = core::Fnv1a64Update(core::kFnv1a64OffsetBasis, kMetaTag);
+    hash = core::Fnv1a64Update(hash, core::AsBytes(file_size));
+    hash = core::Fnv1a64Update(hash, core::AsBytes(mtime_ticks));
     hash = core::Fnv1a64Update(hash, {header.data(), read_count});
     out = hash != 0U ? hash : 1U;
     return true;
@@ -223,8 +216,7 @@ std::uint64_t ResidentImageID() noexcept
         {
             return 0U;
         }
-        id = core::Fnv1a64Update(
-            id, {reinterpret_cast<const std::uint8_t*>(&mod_hash), sizeof(mod_hash)});
+        id = core::Fnv1a64Update(id, core::AsBytes(mod_hash));
         if (id == 0U)
         {
             id = 1U;
@@ -243,26 +235,22 @@ ResidentStateGuard ComputeResidentGuard(std::span<const StateRegion> regions,
         return {};
     }
     const auto ptr_width = static_cast<std::uint64_t>(sizeof(void*));
-    layout_hash = core::Fnv1a64Update(
-        layout_hash, {reinterpret_cast<const std::uint8_t*>(&ptr_width), sizeof(ptr_width)});
+    layout_hash = core::Fnv1a64Update(layout_hash, core::AsBytes(ptr_width));
     const auto count = static_cast<std::uint64_t>(regions.size());
-    layout_hash = core::Fnv1a64Update(
-        layout_hash, {reinterpret_cast<const std::uint8_t*>(&count), sizeof(count)});
+    layout_hash = core::Fnv1a64Update(layout_hash, core::AsBytes(count));
     for (const StateRegion& region : regions)
     {
         const auto sz = static_cast<std::uint64_t>(region.ResolvedSize());
-        layout_hash = core::Fnv1a64Update(layout_hash,
-                                          {reinterpret_cast<const std::uint8_t*>(&sz), sizeof(sz)});
+        layout_hash = core::Fnv1a64Update(layout_hash, core::AsBytes(sz));
     }
     const auto span_count = static_cast<std::uint64_t>(pointers.size());
-    layout_hash = core::Fnv1a64Update(
-        layout_hash, {reinterpret_cast<const std::uint8_t*>(&span_count), sizeof(span_count)});
+    layout_hash = core::Fnv1a64Update(layout_hash, core::AsBytes(span_count));
     for (const StatePointerSpan& span : pointers)
     {
         const std::array<std::uint32_t, 5> fields = {span.region_index, span.base_offset,
                                                      span.stride, span.count, span.gpu_tag};
-        layout_hash = core::Fnv1a64Update(
-            layout_hash, {reinterpret_cast<const std::uint8_t*>(fields.data()), sizeof(fields)});
+        layout_hash =
+            core::Fnv1a64Update(layout_hash, core::AsBytes(std::span<const std::uint32_t>(fields)));
     }
     return ResidentStateGuard{.build_id = layout_hash, .reloc_version = kResidentRelocVersion};
 }

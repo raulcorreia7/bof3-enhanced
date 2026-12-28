@@ -1,5 +1,6 @@
 #include "ui/screens/menu.h"
 
+#include "base/math/hash.h"
 #include "base/math/math.h"
 #include "runtime/ui_skin.h"
 #include "ui/screens/menu_internal.h"
@@ -959,36 +960,21 @@ bool SameRect(const Rect& a, const Rect& b) noexcept
     return a.x0 == b.x0 && a.y0 == b.y0 && a.x1 == b.x1 && a.y1 == b.y1;
 }
 
-void MixHashByte(std::uint64_t& h, std::uint8_t b) noexcept
-{
-    constexpr std::uint64_t kFnvPrime = 1099511628211ULL;
-    h ^= b;
-    h *= kFnvPrime;
-}
-
 void MixHashInt(std::uint64_t& h, std::uint64_t v) noexcept
 {
-    for (int i = 0; i < 8; ++i)
-    {
-        MixHashByte(h, static_cast<std::uint8_t>(v));
-        v >>= 8U;
-    }
+    h = core::Fnv1a64UpdateLe64(h, v);
 }
 
 void MixHashString(std::uint64_t& h, std::string_view s) noexcept
 {
     MixHashInt(h, s.size());
-    for (char ch : s)
-    {
-        MixHashByte(h, static_cast<std::uint8_t>(ch));
-    }
+    h = core::Fnv1a64Update(h, s);
 }
 
 std::uint64_t ComputeLayoutContentHash(const Model& model, const MenuState& st,
                                        const Layout& lay) noexcept
 {
-    constexpr std::uint64_t kFnvOffset = 14695981039346656037ULL;
-    std::uint64_t h = kFnvOffset;
+    std::uint64_t h = core::kFnv1a64OffsetBasis;
     const int count = std::min(model.tab_count, static_cast<int>(kMaxMenuTabs));
     for (int i = 0; i < count; ++i)
     {

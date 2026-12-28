@@ -6,6 +6,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string_view>
+#include <type_traits>
 
 namespace core
 {
@@ -13,20 +15,77 @@ namespace core
 inline constexpr std::uint64_t kFnv1a64OffsetBasis = 14695981039346656037ULL;
 inline constexpr std::uint64_t kFnv1a64Prime = 1099511628211ULL;
 
+[[nodiscard]] inline std::span<const std::uint8_t> AsBytes(std::string_view text) noexcept
+{
+    return {reinterpret_cast<const std::uint8_t*>(text.data()), text.size()};
+}
+
+template <typename T>
+    requires std::is_trivially_copyable_v<T>
+[[nodiscard]] inline std::span<const std::uint8_t> AsBytes(std::span<const T> values) noexcept
+{
+    return {reinterpret_cast<const std::uint8_t*>(values.data()), values.size_bytes()};
+}
+
+template <typename T>
+    requires std::has_unique_object_representations_v<T>
+[[nodiscard]] inline std::span<const std::uint8_t> AsBytes(const T& value) noexcept
+{
+    return {reinterpret_cast<const std::uint8_t*>(&value), sizeof(T)};
+}
+
+[[nodiscard]] constexpr std::uint64_t Fnv1a64UpdateByte(std::uint64_t hash,
+                                                        std::uint8_t byte) noexcept
+{
+    hash ^= static_cast<std::uint64_t>(byte);
+    hash *= kFnv1a64Prime;
+    return hash;
+}
+
+[[nodiscard]] constexpr std::uint64_t Fnv1a64UpdateLe64(std::uint64_t hash,
+                                                        std::uint64_t value) noexcept
+{
+    constexpr unsigned kBitsPerByte = 8U;
+    for (std::size_t i = 0; i < sizeof(std::uint64_t); ++i)
+    {
+        hash = Fnv1a64UpdateByte(hash, static_cast<std::uint8_t>(value));
+        value >>= kBitsPerByte;
+    }
+    return hash;
+}
+
 [[nodiscard]] constexpr std::uint64_t Fnv1a64Update(std::uint64_t hash,
                                                     std::span<const std::uint8_t> data) noexcept
 {
     for (const std::uint8_t byte : data)
     {
-        hash ^= static_cast<std::uint64_t>(byte);
-        hash *= kFnv1a64Prime;
+        hash = Fnv1a64UpdateByte(hash, byte);
     }
     return hash;
+}
+
+[[nodiscard]] inline std::uint64_t Fnv1a64Update(std::uint64_t hash, std::string_view text) noexcept
+{
+    return Fnv1a64Update(hash, AsBytes(text));
 }
 
 [[nodiscard]] constexpr std::uint64_t Fnv1a64(std::span<const std::uint8_t> data) noexcept
 {
     return Fnv1a64Update(kFnv1a64OffsetBasis, data);
+}
+
+[[nodiscard]] inline std::uint64_t Fnv1a64(std::string_view text) noexcept
+{
+    return Fnv1a64Update(kFnv1a64OffsetBasis, AsBytes(text));
+}
+
+[[nodiscard]] constexpr std::uint64_t HashCombine64(std::uint64_t seed,
+                                                    std::uint64_t value) noexcept
+{
+    constexpr std::uint64_t kMixGamma = 0x9E3779B97F4A7C15ULL;
+    constexpr unsigned kShiftLeft = 6U;
+    constexpr unsigned kShiftRight = 2U;
+    return seed ^ (value + kMixGamma + (seed << kShiftLeft) + (seed >> kShiftRight));
 }
 
 template <typename T>
@@ -153,6 +212,12 @@ inline constexpr std::uint64_t kLow32Mask = 0xFFFFFFFFULL;
     return detail::MulMix64(a ^ b ^ static_cast<std::uint64_t>(len),
                             detail::MulMix64(a, b) ^ detail::kFastSecret1 ^
                                 static_cast<std::uint64_t>(len));
+}
+
+[[nodiscard]] inline std::uint64_t FastHash64(std::string_view text,
+                                              std::uint64_t seed = 0ULL) noexcept
+{
+    return FastHash64(AsBytes(text), seed);
 }
 
 } // namespace core

@@ -121,8 +121,7 @@ constexpr float kMatchPassiveAlpha = 0.14F;
 
 std::uint64_t HashUTF8(std::string_view text) noexcept
 {
-    const auto* ptr = reinterpret_cast<const std::uint8_t*>(text.data());
-    return core::FastHash64(std::span<const std::uint8_t>(ptr, text.size()));
+    return core::FastHash64(text);
 }
 
 std::uint32_t AppendPool(std::string& pool, std::string_view text)
@@ -1512,15 +1511,10 @@ std::string_view MarkdownLayout::LinePlainText(const MdLayoutLine& line) const n
 std::uint64_t ComputeMarkdownThemeSignature(const ui::UITheme& theme) noexcept
 {
     std::uint64_t h = core::kFnv1a64OffsetBasis;
-    auto mix = [&h](std::uint64_t v) noexcept
-    {
-        h ^= v;
-        h *= core::kFnv1a64Prime;
-    };
-    mix(static_cast<std::uint64_t>(theme.ui_font));
-    mix(theme.HasGameStyle() ? 1ULL : 0ULL);
-    mix(theme.UsesSkinFont() ? 1ULL : 0ULL);
-    mix(theme.game_skin ? 1ULL : 0ULL);
+    h = core::Fnv1a64UpdateLe64(h, static_cast<std::uint64_t>(theme.ui_font));
+    h = core::Fnv1a64UpdateByte(h, theme.HasGameStyle() ? 1U : 0U);
+    h = core::Fnv1a64UpdateByte(h, theme.UsesSkinFont() ? 1U : 0U);
+    h = core::Fnv1a64UpdateByte(h, theme.game_skin ? 1U : 0U);
     return h;
 }
 

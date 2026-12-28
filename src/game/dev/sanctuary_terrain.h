@@ -149,7 +149,7 @@ public:
 private:
     std::array<std::uint16_t, kSanctuaryCells> grid_{};
 
-    std::uint16_t& At(int x, int y) { return grid_[y * kMapWidth + x]; }
+    std::uint16_t& At(int x, int y) { return grid_[static_cast<std::size_t>((y * kMapWidth) + x)]; }
 
     void Fill(int left, int top, int right, int bottom, std::uint16_t tile)
     {

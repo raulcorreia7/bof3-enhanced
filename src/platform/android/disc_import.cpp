@@ -245,8 +245,7 @@ bool EqualsIgnoreCase(std::string_view a, std::string_view b) noexcept
 
 bool EndsWithIgnoreCase(std::string_view name, std::string_view suffix) noexcept
 {
-    return name.size() >= suffix.size() &&
-           core::EqualsIgnoreCaseAscii(name.substr(name.size() - suffix.size()), suffix);
+    return core::EndsWithIgnoreCaseAscii(name, suffix);
 }
 
 bool IsCueFile(std::string_view name) noexcept

@@ -1,5 +1,6 @@
 #include "../formulas/calc_abilities.h"
 #include "../formulas/calc_rules.h"
+#include "base/math/math.h"
 #include "rewards.h"
 #include "rewards_internal.h"
 #include "runtime/encounter_tier_overrides.h"
@@ -40,14 +41,9 @@ namespace
 {
 constexpr uint64_t kSpellCritSeed = 0xD6E8FEB86659FD93ULL;
 constexpr uint64_t kSpellCritWeyl = 0x9E3779B97F4A7C15ULL;
-constexpr uint64_t kSpellCritMul1 = 0xBF58476D1CE4E5B9ULL;
-constexpr uint64_t kSpellCritMul2 = 0x94D049BB133111EBULL;
 constexpr unsigned kSpellCritFrameShift = 32U;
 constexpr unsigned kSpellCritActorShift = 16U;
 constexpr unsigned kSpellCritTargetShift = 8U;
-constexpr unsigned kSpellCritMixShift1 = 30U;
-constexpr unsigned kSpellCritMixShift2 = 27U;
-constexpr unsigned kSpellCritMixShift3 = 31U;
 constexpr uint32_t kPartyFirstSeBank = 3U;
 constexpr uint32_t kPartyCastSeIndex = 5U;
 
@@ -828,10 +824,7 @@ static uint64_t NextSpellCritRoll(int actor, int target) noexcept
                  static_cast<uint64_t>(static_cast<uint32_t>(s_active_action.id)) +
                  (++s_combat.spell_crit_seq);
     s_combat.spell_crit_rng = z;
-    z = (z ^ (z >> kSpellCritMixShift1)) * kSpellCritMul1;
-    z = (z ^ (z >> kSpellCritMixShift2)) * kSpellCritMul2;
-    z = z ^ (z >> kSpellCritMixShift3);
-    return z % static_cast<uint64_t>(sc::kPercent);
+    return core::SplitMix64Mix(z) % static_cast<uint64_t>(sc::kPercent);
 }
 
 static bool RollSpellCritForPair(int actor, int target, int ability_id,

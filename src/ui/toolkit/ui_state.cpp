@@ -35,18 +35,12 @@ std::string_view StripQuotes(std::string_view s) noexcept
 
 bool TryParseDouble(std::string_view s, double& out) noexcept
 {
-    if (s.empty())
+    const auto val = core::ParseFiniteFloat<double>(s);
+    if (!val)
     {
         return false;
     }
-    const std::string copy(s);
-    char* end = nullptr;
-    const double val = std::strtod(copy.c_str(), &end);
-    if (end == copy.c_str() || *end != '\0' || !std::isfinite(val))
-    {
-        return false;
-    }
-    out = val;
+    out = *val;
     return true;
 }
 

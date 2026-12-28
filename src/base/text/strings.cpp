@@ -15,29 +15,6 @@ namespace core
 namespace
 {
 
-constexpr bool IsAsciiSpace(char ch) noexcept
-{
-    return ch == ' ' || (ch >= '\t' && ch <= '\r');
-}
-
-constexpr char ToLowerAsciiChar(char ch) noexcept
-{
-    if (ch >= 'A' && ch <= 'Z')
-    {
-        return static_cast<char>(ch + ('a' - 'A'));
-    }
-    return ch;
-}
-
-constexpr char ToUpperAsciiChar(char ch) noexcept
-{
-    if (ch >= 'a' && ch <= 'z')
-    {
-        return static_cast<char>(ch - ('a' - 'A'));
-    }
-    return ch;
-}
-
 constexpr int HexNibble(char ch, bool allow_upper) noexcept
 {
     constexpr int kHexAlphaBase = 10;
@@ -58,17 +35,22 @@ constexpr int HexNibble(char ch, bool allow_upper) noexcept
 
 } // namespace
 
+std::string_view TrimRightAscii(std::string_view text) noexcept
+{
+    while (!text.empty() && IsAsciiSpace(text.back()))
+    {
+        text.remove_suffix(1);
+    }
+    return text;
+}
+
 std::string_view TrimAscii(std::string_view text) noexcept
 {
     while (!text.empty() && IsAsciiSpace(text.front()))
     {
         text.remove_prefix(1);
     }
-    while (!text.empty() && IsAsciiSpace(text.back()))
-    {
-        text.remove_suffix(1);
-    }
-    return text;
+    return TrimRightAscii(text);
 }
 
 std::string LowerAscii(std::string_view text)
@@ -114,6 +96,61 @@ bool StartsWithIgnoreCaseAscii(std::string_view text, std::string_view prefix) n
         return false;
     }
     return EqualsIgnoreCaseAscii(text.substr(0, prefix.size()), prefix);
+}
+
+bool EndsWithIgnoreCaseAscii(std::string_view text, std::string_view suffix) noexcept
+{
+    if (text.size() < suffix.size())
+    {
+        return false;
+    }
+    return EqualsIgnoreCaseAscii(text.substr(text.size() - suffix.size()), suffix);
+}
+
+bool ContainsIgnoreCaseAscii(std::string_view haystack, std::string_view needle) noexcept
+{
+    if (needle.empty())
+    {
+        return true;
+    }
+    if (needle.size() > haystack.size())
+    {
+        return false;
+    }
+    const std::size_t limit = haystack.size() - needle.size();
+    for (std::size_t i = 0; i <= limit; ++i)
+    {
+        if (EqualsIgnoreCaseAscii(haystack.substr(i, needle.size()), needle))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+void ReplaceAll(std::string& text, std::string_view needle, std::string_view replacement)
+{
+    if (needle.empty() || needle == replacement)
+    {
+        return;
+    }
+    std::size_t pos = text.find(needle);
+    if (pos == std::string::npos)
+    {
+        return;
+    }
+    std::string out;
+    out.reserve(text.size());
+    std::size_t cursor = 0U;
+    while (pos != std::string::npos)
+    {
+        out.append(text, cursor, pos - cursor);
+        out.append(replacement);
+        cursor = pos + needle.size();
+        pos = text.find(needle, cursor);
+    }
+    out.append(text, cursor, text.size() - cursor);
+    text = std::move(out);
 }
 
 std::vector<std::string_view> SplitTrimmed(std::string_view text, char delimiter, bool skip_empty)

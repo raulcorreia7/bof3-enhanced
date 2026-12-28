@@ -1641,7 +1641,8 @@ void CheckDigestLogAndFnv()
     constexpr std::uint64_t kEmptyFnv = 0xcbf29ce484222325ULL;
     constexpr std::uint64_t kFoobarFnv = 0x85944171f73967e8ULL;
     constexpr std::array<std::uint8_t, 6> kFoobar = {'f', 'o', 'o', 'b', 'a', 'r'};
-    CHECK((core::Fnv1a64({}) == kEmptyFnv && core::Fnv1a64(kFoobar) == kFoobarFnv));
+    CHECK((core::Fnv1a64(std::span<const std::uint8_t>{}) == kEmptyFnv &&
+           core::Fnv1a64(kFoobar) == kFoobarFnv));
 
     std::array<std::uint8_t, 16> ram{};
     std::array<std::uint8_t, 8> scratch{};

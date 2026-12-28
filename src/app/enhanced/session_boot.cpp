@@ -13,6 +13,7 @@
 #include "base/jobs/task_pool.h"
 #include "base/log/log.h"
 #include "base/log/metrics.h"
+#include "base/math/math.h"
 #include "base/os/cpu.h"
 #include "base/os/os.h"
 #include "base/text/strings.h"
@@ -969,20 +970,13 @@ std::uint32_t InteractiveLaunchRngSeed() noexcept
 {
     static std::uint64_t s_launch_counter = 0U;
     constexpr std::uint64_t kSplitMixGamma = 0x9E3779B97F4A7C15ULL;
-    constexpr std::uint64_t kMulA = 0xBF58476D1CE4E5B9ULL;
-    constexpr std::uint64_t kMulB = 0x94D049BB133111EBULL;
-    constexpr unsigned kShiftA = 30U;
-    constexpr unsigned kShiftB = 27U;
-    constexpr unsigned kShiftC = 31U;
     constexpr unsigned kHighShift = 32U;
     const auto wall =
         static_cast<std::uint64_t>(std::chrono::system_clock::now().time_since_epoch().count());
     const auto mono =
         static_cast<std::uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count());
-    std::uint64_t z = wall ^ (mono * kSplitMixGamma) ^ (++s_launch_counter);
-    z = (z ^ (z >> kShiftA)) * kMulA;
-    z = (z ^ (z >> kShiftB)) * kMulB;
-    z ^= z >> kShiftC;
+    const std::uint64_t z =
+        core::SplitMix64Mix(wall ^ (mono * kSplitMixGamma) ^ (++s_launch_counter));
     const auto seed = static_cast<std::uint32_t>(z ^ (z >> kHighShift));
     return seed != 0U ? seed : 1U;
 }

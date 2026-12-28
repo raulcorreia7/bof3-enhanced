@@ -619,9 +619,7 @@ void ScriptSession::Impl::SaveStorage()
             continue;
         }
         std::string error;
-        const std::span<const std::uint8_t> bytes(
-            reinterpret_cast<const std::uint8_t*>(encoded.data()), encoded.size());
-        if (!core::WriteFileAtomic(path, bytes, &error))
+        if (!core::WriteFileAtomic(path, core::AsBytes(encoded), &error))
         {
             core::Log::Warn("mods", "pack={} failed to save storage: {}", info.id, error);
         }
@@ -693,9 +691,7 @@ bool ScriptSession::Impl::Add(ModScriptRuntime& next, ModManager& manager, std::
         .paths = {mod.internals.begin(), mod.internals.end()},
         .storage = old != nullptr ? old->SerializeStorage() : LoadStoredData(pack.id),
     };
-    const auto* bytes = reinterpret_cast<const std::uint8_t*>(pack.id.data());
-    const std::uint64_t rng_seed =
-        old != nullptr ? old->RngState() : core::Fnv1a64({bytes, pack.id.size()}) ^ seed;
+    const std::uint64_t rng_seed = old != nullptr ? old->RngState() : core::Fnv1a64(pack.id) ^ seed;
     const bool allow_internals = manager.UnrestrictedMods() || !manager.NeedsConsent(index);
     auto config = MakeModVmConfig(pack, mod, stored, allow_internals, rng_seed, m_specs, this,
                                   m_bridge, m_localization, BindMenu(manager, index));
@@ -773,9 +769,8 @@ void StageLoadRequests(ModManager& manager, const std::vector<std::size_t>& orde
             .paths = {mod.internals.begin(), mod.internals.end()},
             .storage = load_storage(item.pack.id),
         });
-        const auto* bytes = reinterpret_cast<const std::uint8_t*>(item.pack.id.data());
         const bool allow_internals = manager.UnrestrictedMods() || !manager.NeedsConsent(index);
-        const auto rng_seed = core::Fnv1a64({bytes, item.pack.id.size()}) ^ seed;
+        const auto rng_seed = core::Fnv1a64(item.pack.id) ^ seed;
         auto config =
             MakeModVmConfig(item.pack, mod, backings.back(), allow_internals, rng_seed, specs,
                             actions, bridge, localization, BindMenu(manager, index));

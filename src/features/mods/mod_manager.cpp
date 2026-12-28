@@ -192,8 +192,7 @@ bool ValidDisplayPayload(const ModPack& pack)
 
 bool WriteLines(const std::filesystem::path& file, std::string_view contents)
 {
-    const auto* data = reinterpret_cast<const std::uint8_t*>(contents.data());
-    return core::EnsureParentDir(file) && core::WriteFileAtomic(file, {data, contents.size()});
+    return core::EnsureParentDir(file) && core::WriteFileAtomic(file, core::AsBytes(contents));
 }
 
 std::string ValueKey(const ModPack& pack, const modding::Setting& setting)
@@ -1737,8 +1736,7 @@ std::string ModManager::ActiveModSetToken() const
             payload += std::format("{}={}\n", pack.mod->settings[s].key, SettingValue(index, s));
         }
     }
-    const auto* bytes = reinterpret_cast<const std::uint8_t*>(payload.data());
-    const std::uint64_t hash = core::Fnv1a64({bytes, payload.size()});
+    const std::uint64_t hash = core::Fnv1a64(payload);
     return std::format("{}#{:016x}", summary, hash);
 }
 

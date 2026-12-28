@@ -63,8 +63,6 @@ constexpr unsigned kClutShiftY = 6U;
 constexpr int kClutUnitX = 16;
 constexpr int kClut4Count = 16;
 constexpr int kClut8Count = 256;
-constexpr std::uint64_t kFnvPrime = 0x00000100000001B3ULL;
-constexpr std::uint64_t kFnvBasis = 0xCBF29CE484222325ULL;
 
 bool RectContains(const SDL_Rect& outer, const SDL_Rect& inner) noexcept
 {
@@ -88,35 +86,30 @@ SDL_Rect IntersectRect(const SDL_Rect& a, const SDL_Rect& b) noexcept
 std::uint64_t MixRectIntoHash(std::uint64_t base_hash, int rx, int ry, int rw, int rh) noexcept
 {
     const std::array<std::int32_t, 4> dims{rx, ry, rw, rh};
-    std::uint64_t h = base_hash;
-    const auto* bytes = reinterpret_cast<const std::uint8_t*>(dims.data());
-    for (std::size_t i = 0; i < sizeof(dims); ++i)
-    {
-        h ^= bytes[i];
-        h *= kFnvPrime;
-    }
-    return h;
+    return core::Fnv1a64Update(base_hash, core::AsBytes(std::span<const std::int32_t>(dims)));
 }
 
 std::uint64_t HashShadowRect(const SDL_Rect& r) noexcept
 {
     const auto& shadow = ActiveGPU().targets.rgb24_shadow;
-    const std::size_t row_bytes = static_cast<std::size_t>(r.w) * sizeof(std::uint16_t);
+    const auto width = static_cast<std::size_t>(r.w);
     if (r.h == 1)
     {
-        const auto* ptr = reinterpret_cast<const std::uint8_t*>(
+        const std::span<const std::uint16_t> row_span(
             shadow.data() + (static_cast<std::size_t>(r.y) * kVRAMWidth) +
-            static_cast<std::size_t>(r.x));
-        return core::FastHash64({ptr, row_bytes});
+                static_cast<std::size_t>(r.x),
+            width);
+        return core::FastHash64(core::AsBytes(row_span));
     }
-    std::uint64_t h = kFnvBasis;
+    std::uint64_t h = core::kFnv1a64OffsetBasis;
     for (int row = 0; row < r.h; ++row)
     {
-        const auto* ptr = reinterpret_cast<const std::uint8_t*>(
+        const std::span<const std::uint16_t> row_span(
             shadow.data() + (static_cast<std::size_t>(r.y + row) * kVRAMWidth) +
-            static_cast<std::size_t>(r.x));
-        h ^= core::FastHash64({ptr, row_bytes});
-        h *= kFnvPrime;
+                static_cast<std::size_t>(r.x),
+            width);
+        h ^= core::FastHash64(core::AsBytes(row_span));
+        h *= core::kFnv1a64Prime;
     }
     return h;
 }
@@ -177,8 +170,8 @@ bool ComputeClutHash(int bpp, std::uint16_t clut, std::uint64_t& out_hash) noexc
     std::memcpy(words.data(), row + cx, static_cast<std::size_t>(first_w) * sizeof(std::uint16_t));
     std::memcpy(words.data() + first_w, row,
                 static_cast<std::size_t>(count - first_w) * sizeof(std::uint16_t));
-    out_hash = core::FastHash64({reinterpret_cast<const std::uint8_t*>(words.data()),
-                                 static_cast<std::size_t>(count) * sizeof(std::uint16_t)});
+    out_hash = core::FastHash64(core::AsBytes(
+        std::span<const std::uint16_t>(words.data(), static_cast<std::size_t>(count))));
     return true;
 }
 

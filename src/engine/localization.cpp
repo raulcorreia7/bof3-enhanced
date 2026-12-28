@@ -43,15 +43,12 @@ constexpr int kBitsPerHexDigit = 4;
 
 void HashBytes(std::uint64_t& hash, std::string_view bytes) noexcept
 {
-    hash = core::Fnv1a64Update(hash,
-                               {reinterpret_cast<const std::uint8_t*>(bytes.data()), bytes.size()});
+    hash = core::Fnv1a64Update(hash, bytes);
 }
 
 void HashU64(std::uint64_t& hash, std::uint64_t value) noexcept
 {
-    std::array<std::uint8_t, sizeof(value)> bytes{};
-    core::WriteInt<std::uint64_t, false>(bytes.data(), value);
-    hash = core::Fnv1a64Update(hash, bytes);
+    hash = core::Fnv1a64UpdateLe64(hash, value);
 }
 
 void HashFileStat(std::uint64_t& hash, const std::filesystem::path& path)

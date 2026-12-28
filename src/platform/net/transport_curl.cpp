@@ -1,4 +1,5 @@
 #include "base/build_info.h"
+#include "base/text/strings.h"
 #include "platform/net/http_client.h"
 #include "platform/net/transport.h"
 
@@ -236,29 +237,9 @@ struct WriteContext
     }
 };
 
-[[nodiscard]] char ToLowerAscii(char ch) noexcept
-{
-    if (ch >= 'A' && ch <= 'Z')
-    {
-        return static_cast<char>(ch - 'A' + 'a');
-    }
-    return ch;
-}
-
 [[nodiscard]] bool EqualsIgnoreCaseAscii(std::string_view a, std::string_view b) noexcept
 {
-    if (a.size() != b.size())
-    {
-        return false;
-    }
-    for (std::size_t i = 0U; i < a.size(); ++i)
-    {
-        if (ToLowerAscii(a[i]) != ToLowerAscii(b[i]))
-        {
-            return false;
-        }
-    }
-    return true;
+    return core::EqualsIgnoreCaseAscii(a, b);
 }
 
 [[nodiscard]] std::string_view TrimOws(std::string_view text) noexcept

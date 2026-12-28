@@ -237,7 +237,9 @@ constexpr SettingMetadata kMeta[] = {
      "decoupled render rate uncapped present refresh fps independent interpolation", "", false,
      false, false},
     {"display.battle_occlusion_reveal", "display.rendering", "Motion & Battle", 130, "!vanilla", "",
-     "battle occlusion reveal silhouette translucent behind pillar tree", "", false, false, false},
+     "battle occlusion reveal silhouette translucent contour watercolor soft window behind pillar "
+     "tree",
+     "", false, false, false},
     {"video.dither", "display.color", "Color & Video", 10, "", "", "dithering banding", "", false,
      false, false},
     {"video.color_24bit", "display.color", "Color & Video", 20, "", "", "color depth 24 bit rgb555",

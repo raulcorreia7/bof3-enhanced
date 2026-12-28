@@ -26,8 +26,9 @@
   #define DECOMP_GIT_COMMIT_FULL "unknown"
 #endif
 
+#include "base/text/strings.h"
+
 #include <array>
-#include <cctype>
 #include <cstddef>
 #include <format>
 #include <mutex>
@@ -58,20 +59,7 @@ constexpr std::array<PrereleaseLabel, 4> kPrereleaseLabels{{
 
 bool EqualsIgnoreCase(std::string_view a, std::string_view b) noexcept
 {
-    if (a.size() != b.size())
-    {
-        return false;
-    }
-    for (std::size_t i = 0U; i < a.size(); ++i)
-    {
-        const auto ca = static_cast<unsigned char>(a[i]);
-        const auto cb = static_cast<unsigned char>(b[i]);
-        if (std::tolower(ca) != std::tolower(cb))
-        {
-            return false;
-        }
-    }
-    return true;
+    return core::EqualsIgnoreCaseAscii(a, b);
 }
 
 std::string_view TrimLeadingSeparators(std::string_view text) noexcept
@@ -115,7 +103,7 @@ std::string FormatPrereleaseBadge(std::string_view prerelease)
         const bool has_sep =
             !sep_before.empty() &&
             (sep_before.front() == '.' || sep_before.front() == '-' || sep_before.front() == '_');
-        const bool starts_digit = std::isdigit(static_cast<unsigned char>(suffix.front())) != 0;
+        const bool starts_digit = core::IsAsciiDigit(suffix.front());
         if (has_sep || starts_digit)
         {
             return std::format("{} {}", entry.label, suffix);

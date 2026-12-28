@@ -1,5 +1,6 @@
 #include "base/fs/fs.h"
 #include "base/os/os.h"
+#include "base/text/strings.h"
 #include "engine/diagnostics/crash.h"
 
 #include <array>
@@ -308,31 +309,6 @@ constexpr std::array<std::string_view, 3> kShareTextWhitelist = {
     "log.txt",
 };
 
-void ReplaceAll(std::string& text, std::string_view needle, std::string_view repl)
-{
-    if (needle.empty() || needle == repl)
-    {
-        return;
-    }
-    std::size_t pos = text.find(needle);
-    if (pos == std::string::npos)
-    {
-        return;
-    }
-    std::string out;
-    out.reserve(text.size());
-    std::size_t cursor = 0U;
-    while (pos != std::string::npos)
-    {
-        out.append(text, cursor, pos - cursor);
-        out.append(repl);
-        cursor = pos + needle.size();
-        pos = text.find(needle, cursor);
-    }
-    out.append(text, cursor, text.size() - cursor);
-    text = std::move(out);
-}
-
 bool IsPathTokenChar(char c) noexcept
 {
     return c != ' ' && c != '\t' && c != '\r' && c != '\n' && c != '"' && c != '\'' && c != ')' &&
@@ -456,7 +432,7 @@ std::string SanitizeShareText(std::string text, const CrashSharePaths& paths, bo
     }};
     for (const auto& [needle, repl] : pairs)
     {
-        ReplaceAll(text, needle, repl);
+        core::ReplaceAll(text, needle, repl);
     }
     RedactUnrestrictedPaths(text);
     return text;
