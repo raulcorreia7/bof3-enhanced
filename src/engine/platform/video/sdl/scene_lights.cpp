@@ -1082,13 +1082,15 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
     }
     LocalSelection selection{};
     std::array<std::array<float, kVec4Count>, FixtureList::kCapacity> supports{};
-    if (present.light_controls.diorama_details && mod.view[3] > 0.0F)
+    const bool want_local_3d = present.light_controls.diorama_details ||
+                               (present.light_controls.modern_shadows && present.soft_shadows > 0);
+    if (want_local_3d && mod.view[3] > 0.0F)
     {
         for (std::size_t i = 0U; i < count; ++i)
         {
             selection.Consider(lights[i], i, tracker);
         }
-        if (include_particles)
+        if (present.light_controls.diorama_details && include_particles)
         {
             const auto page = DisplayPageIndex(static_cast<int>(view.ubo.tex_h));
             const auto& fixtures = present.pages[page].fixtures;
@@ -1152,7 +1154,8 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
     // The daylight grade follows the RC pass. Retain the indoor exposure when
     // the clock is off and ease the reflected pool down under direct sunlight.
     float adaptation = 1.0F;
-    if (psx::ReceivesSunlight(field.region) && sun_phase >= 0.0F &&
+    if (present.light_controls.diorama_details && psx::ReceivesSunlight(field.region) &&
+        sun_phase >= 0.0F &&
         std::ranges::any_of(selected, [&](std::size_t i)
                             { return i >= count && supports[i - count][2] > 0.0F; }))
     {
@@ -1182,7 +1185,8 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
             .emitter_radius_px = std::clamp(l.radius * 0.14F, 2.5F, 12.0F),
             .spell_derived = l.spell_derived,
         };
-        if (selected[i] >= count && supports[selected[i] - count][2] > 0.0F)
+        if (present.light_controls.diorama_details && selected[i] >= count &&
+            supports[selected[i] - count][2] > 0.0F)
         {
             mod.ground[ground_count++] = {
                 .source = {l.x, l.y, l.view_z, view.local_3d[i].intensity * adaptation},
@@ -1243,7 +1247,11 @@ LightAoModUbo BuildLightAoModUbo(const GPUContext& gpu, const FieldEnvironment& 
         ApplyBoolOverride(gpu.present.field_effects.ambient_particles, atmo.ambient_particles);
     const bool animate = controls.diorama_details && !controls.reduced_motion &&
                          !IsBattleRegion(field.region) && !gpu.present.flash_reduction;
-    const bool trace_3d_active = controls.diorama_details && eff.soft_shadows != 0 && has_depth;
+    const bool modern_shadows_active = controls.modern_shadows && eff.soft_shadows != 0;
+    const bool trace_3d_active =
+        (controls.diorama_details || modern_shadows_active) && eff.soft_shadows != 0 && has_depth;
+    const float shadow_flags =
+        static_cast<float>((controls.diorama_details ? 1 : 0) | (modern_shadows_active ? 2 : 0));
     const float step_budget = trace_3d_active ? gpu.res.policy.trace_steps : 0.0F;
     const auto atmo_prof = SceneLightingProfile(gpu, field, atmo, sun_phase);
     LightAoModUbo mod_ubo{
@@ -1252,7 +1260,7 @@ LightAoModUbo BuildLightAoModUbo(const GPUContext& gpu, const FieldEnvironment& 
                        atmo.sun_azimuth.value_or(0.0F), atmo.sun_azimuth.has_value() ? 1.0F : 0.0F},
         .shadow_params = {atmo.shadow_strength.value_or(1.0F) * atmo_prof.shadow_strength_mult,
                           atmo.shadow_softness.value_or(1.0F) * atmo_prof.shadow_softness_mult,
-                          ao_rad, static_cast<float>(controls.diorama_details)},
+                          ao_rad, shadow_flags},
         .shadow_map_params = {ProjectionFocalPixels(gpu, view.ubo), has_depth ? 1.0F : 0.0F, dom[0],
                               dom[1]},
         .dom_light_params = {dom[2], dom[3], IsBattleRegion(field.region) ? 1.0F : 0.0F,
@@ -1260,7 +1268,8 @@ LightAoModUbo BuildLightAoModUbo(const GPUContext& gpu, const FieldEnvironment& 
         .volume = {field.cam_x, field.cam_y, animate ? EffectIntensityScalar(dust) : 0.0F,
                    field.region == SceneMap ? 1.0F : (field.region == SceneWater ? -1.0F : 0.0F)},
         .view = BuildViewProjectionVec(gpu, view.ubo, has_depth),
-        .key = BuildDirectionalKeyVec(sun_phase, field, controls.diorama_details, atmo, atmo_prof),
+        .key = BuildDirectionalKeyVec(
+            sun_phase, field, controls.diorama_details || modern_shadows_active, atmo, atmo_prof),
         .trace = {static_cast<float>(view.local_3d_count), step_budget, 1.0F,
                   std::clamp(32.0F * view.reach, 24.0F, 72.0F)},
     };
@@ -1329,8 +1338,10 @@ LightCompositeModUbo BuildLightCompositeModUbo(const GPUContext& gpu, const Fiel
     const auto& lc = gpu.present.light_controls;
     const bool muted = gpu.present.flash_reduction;
     const float aura_scalar = EffectIntensityScalar(gpu.present.field_effects.status_aura_fx);
-    ubo.modern_params = {EffectIntensityScalar(lc.pbr_shading),
-                         static_cast<float>(lc.diorama_details),
+    const bool modern_shadows_active = lc.modern_shadows && eff.soft_shadows != 0;
+    const float shadow_flags =
+        static_cast<float>((lc.diorama_details ? 1 : 0) | (modern_shadows_active ? 2 : 0));
+    ubo.modern_params = {EffectIntensityScalar(lc.pbr_shading), shadow_flags,
                          EffectIntensityScalar(lc.battle_modern_fx), aura_scalar};
     ubo.exp_mode_params = {
         static_cast<float>(lc.experimental_pbr_mode),
@@ -1380,7 +1391,8 @@ LightCompositeModUbo BuildLightCompositeModUbo(const GPUContext& gpu, const Fiel
     ubo.direct_light_pos = {dom[0], dom[1], dom[2], spell_dim ? 1.0F : 0.0F};
     ubo.direct_light_color = {color[0], color[1], color[2], dom[3]};
     ubo.view = BuildViewProjectionVec(gpu, view.ubo, has_depth);
-    ubo.key = BuildDirectionalKeyVec(sun_phase, field, lc.diorama_details, atmo, atmo_prof);
+    ubo.key = BuildDirectionalKeyVec(sun_phase, field, lc.diorama_details || modern_shadows_active,
+                                     atmo, atmo_prof);
     const int retained = gpu.present.TrimScenery() ? std::clamp(lc.base_light, 75, 100) : 100;
     constexpr float kUnitPercent = 0.01F;
     const bool gallery = lc.diorama_details && field.light_atlas == SceneAtlasSanctuary;

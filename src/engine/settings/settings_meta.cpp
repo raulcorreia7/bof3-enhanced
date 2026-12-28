@@ -301,6 +301,8 @@ constexpr SettingMetadata kMeta[] = {
      "light distance", "", false, true, false},
     {"video.soft_shadows", "display.atmosphere", "Lighting & Shadows", 40, "!vanilla", "",
      "soft shadow", "", false, true, false},
+    {"video.modern_shadows", "display.atmosphere", "Lighting & Shadows", 45, "!vanilla", "",
+     "modern shadows projected 3d depth raymarch", "", false, false, false},
     {"video.shadow_strength", "display.atmosphere", "Lighting & Shadows", 50, "!vanilla", "",
      "shadow dark", "", false, true, false},
     {"video.contact_shadows", "display.atmosphere", "Lighting & Shadows", 60, "!vanilla", "",

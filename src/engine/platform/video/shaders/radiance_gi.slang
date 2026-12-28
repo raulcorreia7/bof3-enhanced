@@ -220,7 +220,7 @@ float evalFootContactShadow(float2 p, float luma, float strength)
         if (m >= 0.1 && m < 0.9)
         {
             float contact = 1.0;
-            if (modernParams.y > 0.5)
+            if (hasDioramaDetails())
             {
                 // Only a receiver at the foot plane should darken. Uniform sprite
                 // coverage would print a second contour around heads and weapons.

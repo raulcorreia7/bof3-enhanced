@@ -162,6 +162,7 @@ struct ScenePreset
     int depth_of_field = 0;
     int bloom = 0;
     bool radiance_all_lighting = false;
+    bool modern_shadows = false;
     bool diorama_details = false;
     int contact_shadows = 0;
     int pbr_micro_relief = 0;
@@ -179,38 +180,44 @@ struct ScenePreset
 // The final choice denotes individual settings. Its ID stays stable as presets are added.
 constexpr std::array<ScenePreset, kSceneChoices.size() - 1U> kScenePresets = {{
     // 0: Vanilla, all scene lighting and FX off.
-    {.quality = 0, .intensity = 65, .reach = 80, .strength = 80},
+    {.quality = 0, .intensity = 65, .reach = 80, .strength = kDefaultShadowStrength},
     // 1: Crisp HD, restrained in-world light sources with grounded contact shadows and AO.
     {.quality = 1,
      .intensity = 55,
+     .base_light = 100,
      .reach = 75,
-     .strength = 65,
+     .strength = 55,
+     .grade = 0,
      .ambient_occlusion = 1,
+     .modern_shadows = true,
      .contact_shadows = 1},
     // 2: 2D HD, balanced HD-2D remaster look with radiance, PBR, bloom, water, and spell FX.
     {.quality = 2,
      .intensity = 55,
-     .base_light = 96,
+     .base_light = 100,
      .reach = 85,
-     .strength = 75,
+     .strength = 60,
+     .grade = 0,
      .ambient_occlusion = 2,
      .rim_lighting = 1,
      .water_effects = 1,
      .scene_detail = 2,
      .bloom = 1,
+     .modern_shadows = true,
      .contact_shadows = 1,
      .spell_impact_fx = 1,
      .spell_particles = 1,
      .pbr_shading = 1,
      .combat_particles = 1,
      .battle_modern_fx = 1},
-    // 3: 2D HD+, full showcase remaster with all-lighting radiance, sky-tinted umbra, PBR, and
-    //    elemental spell auras (light shafts remain disabled).
+    // 3: 2D HD+, full showcase remaster with all-lighting radiance, PBR, and elemental spell
+    //    auras without forcing scenery dimming or dark grades.
     {.quality = 3,
      .intensity = 60,
-     .base_light = 92,
+     .base_light = 100,
      .reach = 90,
-     .strength = 85,
+     .strength = 65,
+     .grade = 0,
      .ambient_occlusion = 3,
      .rim_lighting = 2,
      .water_effects = 2,
@@ -219,6 +226,7 @@ constexpr std::array<ScenePreset, kSceneChoices.size() - 1U> kScenePresets = {{
      .surface_sheen = 1,
      .bloom = 2,
      .radiance_all_lighting = true,
+     .modern_shadows = true,
      .contact_shadows = 2,
      .pbr_micro_relief = 1,
      .spell_impact_fx = 2,
@@ -228,15 +236,15 @@ constexpr std::array<ScenePreset, kSceneChoices.size() - 1U> kScenePresets = {{
      .status_aura_fx = 2,
      .battle_modern_fx = 2,
      .experimental_pbr_mode = 3,
-     .experimental_shadow_mode = 1,
+     .experimental_shadow_mode = 0,
      .experimental_spell_aura_mode = 3},
-    // Keep landmarks readable on foot. Stronger focus blur remains a separate choice.
+    // 5: Diorama, detailed materials and lighting at original brightness and grade.
     {.quality = 3,
      .intensity = 60,
-     .base_light = 88,
+     .base_light = 100,
      .reach = 90,
-     .strength = 100,
-     .grade = 5,
+     .strength = 70,
+     .grade = 0,
      .ambient_particles = 1,
      .ambient_occlusion = 2,
      .rim_lighting = 1,
@@ -245,6 +253,7 @@ constexpr std::array<ScenePreset, kSceneChoices.size() - 1U> kScenePresets = {{
      .depth_fog = 1,
      .depth_of_field = 0,
      .bloom = 1,
+     .modern_shadows = true,
      .diorama_details = true,
      .contact_shadows = 2,
      .spell_impact_fx = 1,
@@ -253,12 +262,13 @@ constexpr std::array<ScenePreset, kSceneChoices.size() - 1U> kScenePresets = {{
      .combat_particles = 1,
      .status_aura_fx = 1,
      .battle_modern_fx = 1,
-     .experimental_shadow_mode = 3,
+     .experimental_shadow_mode = 0,
      .experimental_spell_aura_mode = 0},
 }};
 
 void ApplyScenePresetExtendedFlags(Settings& s, const ScenePreset& p) noexcept
 {
+    s.modern_shadows = p.modern_shadows;
     s.diorama_details = p.diorama_details;
     s.radiance_all_lighting = p.radiance_all_lighting;
     s.contact_shadows = p.contact_shadows;
@@ -327,9 +337,10 @@ bool MatchesScenePreset(const Settings& s, const ScenePreset& p, bool check_leve
                          s.scene_detail == p.scene_detail && s.depth_fog == p.depth_fog &&
                          s.surface_sheen == p.surface_sheen &&
                          s.depth_of_field == p.depth_of_field && s.bloom == p.bloom;
-    return s.diorama_details == p.diorama_details && same_levels && same_eye_candy && same_fx &&
-           s.radiance_cascades == p.quality && s.soft_shadows == p.quality &&
-           s.day_night_cycle == p.clock && s.weather == p.weather && s.color_grade == p.grade;
+    return s.modern_shadows == p.modern_shadows && s.diorama_details == p.diorama_details &&
+           same_levels && same_eye_candy && same_fx && s.radiance_cascades == p.quality &&
+           s.soft_shadows == p.quality && s.day_night_cycle == p.clock && s.weather == p.weather &&
+           s.color_grade == p.grade;
 }
 
 int GetScenePreset(const Settings& s)
@@ -424,7 +435,7 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .section = "video",
         .key = "diorama_details",
         .menu_page = SettingPage::Display,
-        .menu_tier = SettingTier::Advanced,
+        .menu_tier = SettingTier::Basic,
         .label = "Diorama Details",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
@@ -669,6 +680,22 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .set_int = &SetIntField<&Settings::spell_particles>,
     },
     {
+        .id = "video.modern_shadows",
+        .type = SettingType::Bool,
+        .section = "video",
+        .key = "modern_shadows",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Basic,
+        .label = "Modern Shadows",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Cast depth-aware 3D projected shadows from actors and scenery without enabling "
+                "Diorama Details or darkening the scene.",
+        .default_bool = false,
+        .get_bool = &GetBoolField<&Settings::modern_shadows>,
+        .set_bool = &SetBoolField<&Settings::modern_shadows>,
+    },
+    {
         .id = "video.soft_shadows",
         .type = SettingType::Choice,
         .section = "video",
@@ -711,7 +738,7 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .section = "video",
         .key = "base_light",
         .menu_page = SettingPage::Display,
-        .menu_tier = SettingTier::Advanced,
+        .menu_tier = SettingTier::Basic,
         .label = "Scenery Brightness",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
@@ -751,13 +778,13 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .section = "video",
         .key = "shadow_strength",
         .menu_page = SettingPage::Display,
-        .menu_tier = SettingTier::Advanced,
+        .menu_tier = SettingTier::Basic,
         .label = "Shadow Strength",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
         .help = "Darkness of projected sprite shadows",
-        .default_int = 80,
-        .int_min = 25,
+        .default_int = kDefaultShadowStrength,
+        .int_min = 0,
         .int_max = 200,
         .int_step = 5,
         .unit = "%",
@@ -920,7 +947,7 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .section = "video",
         .key = "experimental_shadow_mode",
         .menu_page = SettingPage::Display,
-        .menu_tier = SettingTier::Advanced,
+        .menu_tier = SettingTier::Basic,
         .label = "Shadow Style",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,

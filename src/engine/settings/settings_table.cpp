@@ -49,6 +49,9 @@ struct LookPresetSpec
     bool precise_geometry = false;
     int motion_interpolation = static_cast<int>(platform::gfx::MotionInterpolationMode::Off);
     bool decoupled_render = false;
+    int soft_shadows = 0;
+    bool modern_shadows = false;
+    int shadow_strength = kDefaultShadowStrength;
 };
 
 constexpr std::array<LookPresetSpec, 5> kLookPresets = {{
@@ -81,6 +84,9 @@ constexpr std::array<LookPresetSpec, 5> kLookPresets = {{
         .precise_geometry = true,
         .motion_interpolation = static_cast<int>(platform::gfx::MotionInterpolationMode::Smooth),
         .decoupled_render = true,
+        .soft_shadows = 1,
+        .modern_shadows = true,
+        .shadow_strength = kDefaultShadowStrength,
     },
     {
         .preset = LookPreset::Smooth,
@@ -102,6 +108,9 @@ constexpr std::array<LookPresetSpec, 5> kLookPresets = {{
         .precise_geometry = true,
         .motion_interpolation = static_cast<int>(platform::gfx::MotionInterpolationMode::Smooth),
         .decoupled_render = true,
+        .soft_shadows = 1,
+        .modern_shadows = true,
+        .shadow_strength = kDefaultShadowStrength,
     },
     {
         .preset = LookPreset::SteamDeck,
@@ -142,6 +151,9 @@ constexpr std::array<LookPresetSpec, 5> kLookPresets = {{
         .precise_geometry = true,
         .motion_interpolation = static_cast<int>(platform::gfx::MotionInterpolationMode::Smooth),
         .decoupled_render = true,
+        .soft_shadows = 1,
+        .modern_shadows = true,
+        .shadow_strength = kDefaultShadowStrength,
     },
 }};
 
@@ -762,22 +774,26 @@ bool MatchesLookFilters(const Settings& s, const LookPresetSpec& p) noexcept
            s.chroma_smooth == p.chroma_smooth && s.linear_filter == p.linear_filter;
 }
 
-bool HasActiveSceneVisualEffects(const Settings& s) noexcept
+bool HasActiveNonShadowSceneVisualEffects(const Settings& s) noexcept
 {
     return s.diorama_details || s.radiance_cascades != 0 || s.radiance_all_lighting ||
-           s.soft_shadows != 0 || s.ambient_occlusion != 0 || s.water_effects != 0 ||
-           s.scene_detail != 0 || s.ambient_particles != 0 || s.day_night_cycle != 0 ||
-           s.weather != 0 || s.color_grade != 0 || s.depth_fog != 0 || s.rim_lighting != 0 ||
-           s.surface_sheen != 0 || s.depth_of_field != 0 || s.bloom != 0 ||
-           s.contact_shadows != 0 || s.pbr_micro_relief != 0 || s.spell_impact_fx != 0 ||
-           s.spell_particles != 0 || s.pbr_shading != 0 || s.combat_particles != 0 ||
-           s.status_aura_fx != 0 || s.battle_modern_fx != 0 || s.experimental_pbr_mode != 0 ||
+           s.ambient_occlusion != 0 || s.water_effects != 0 || s.scene_detail != 0 ||
+           s.ambient_particles != 0 || s.day_night_cycle != 0 || s.weather != 0 ||
+           s.color_grade != 0 || s.depth_fog != 0 || s.rim_lighting != 0 || s.surface_sheen != 0 ||
+           s.depth_of_field != 0 || s.bloom != 0 || s.contact_shadows != 0 ||
+           s.pbr_micro_relief != 0 || s.spell_impact_fx != 0 || s.spell_particles != 0 ||
+           s.pbr_shading != 0 || s.combat_particles != 0 || s.status_aura_fx != 0 ||
+           s.battle_modern_fx != 0 || s.experimental_pbr_mode != 0 ||
            s.experimental_shadow_mode != 0 || s.experimental_spell_aura_mode != 0;
 }
 
 bool MatchesLookPreset(const Settings& s, const LookPresetSpec& p) noexcept
 {
-    return MatchesLookDisplay(s, p) && MatchesLookFilters(s, p) && !HasActiveSceneVisualEffects(s);
+    const bool same_shadows = s.soft_shadows == p.soft_shadows &&
+                              s.modern_shadows == p.modern_shadows &&
+                              (p.soft_shadows == 0 || s.shadow_strength == p.shadow_strength);
+    return MatchesLookDisplay(s, p) && MatchesLookFilters(s, p) && same_shadows &&
+           !HasActiveNonShadowSceneVisualEffects(s);
 }
 
 bool MatchesGameplayCore(const Settings& s, const GameplayPresetSpec& p) noexcept
@@ -871,6 +887,9 @@ void ApplyLookPreset(Settings& settings, int preset) noexcept
     settings.chroma_smooth = p.chroma_smooth;
     settings.linear_filter = p.linear_filter;
     detail::ClearSceneVisualEffects(settings);
+    settings.soft_shadows = p.soft_shadows;
+    settings.modern_shadows = p.modern_shadows;
+    settings.shadow_strength = p.shadow_strength;
 }
 
 namespace
