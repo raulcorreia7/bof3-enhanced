@@ -1,7 +1,7 @@
 #include "features/rewind/rewind.h"
 
 #include "base/memory/arena.h"
-#include "base/snapshot_codec.h"
+#include "features/rewind/snapshot_codec.h"
 
 #include <algorithm>
 #include <atomic>
@@ -55,7 +55,7 @@ struct RewindBuffer::Impl
     RewindConfig config{};
     std::atomic<std::size_t> max_memory_bytes_atomic{0U};
     std::atomic<bool> async_compress_atomic{false};
-    core::Lz4DeltaCodec codec;
+    runtime::Lz4DeltaCodec codec;
     std::deque<Gop> gops;
     std::vector<std::uint8_t> active_keyframe;
     std::size_t frame_count = 0;
@@ -250,7 +250,7 @@ struct RewindBuffer::Impl
             out_bytes = gop.keyframe;
             return true;
         }
-        return core::Lz4DeltaCodec::Decompress(gop.keyframe, out_bytes);
+        return runtime::Lz4DeltaCodec::Decompress(gop.keyframe, out_bytes);
     }
 
     void PushKeyframe(std::uint64_t vsync, std::span<const std::uint8_t> raw_bytes,
@@ -640,7 +640,7 @@ bool RewindBuffer::Pop(std::uint64_t& out_vsync, std::vector<std::uint8_t>& out_
         return false;
     }
     m_impl->RefreshStatsCache();
-    return core::Lz4DeltaCodec::Decode(m_impl->active_keyframe, popped.delta, out_bytes);
+    return runtime::Lz4DeltaCodec::Decode(m_impl->active_keyframe, popped.delta, out_bytes);
 }
 
 bool RewindBuffer::PeekAt(std::size_t index, std::uint64_t& out_vsync,
@@ -679,14 +679,14 @@ bool RewindBuffer::PeekAt(std::size_t index, std::uint64_t& out_vsync,
     if (target_gop == &m_impl->gops.back() &&
         m_impl->active_keyframe.size() == target_gop->keyframe_raw_size)
     {
-        return core::Lz4DeltaCodec::Decode(m_impl->active_keyframe, frame.delta, out_bytes);
+        return runtime::Lz4DeltaCodec::Decode(m_impl->active_keyframe, frame.delta, out_bytes);
     }
     std::vector<std::uint8_t> base;
     if (!Impl::DecodeKeyframe(*target_gop, base))
     {
         return false;
     }
-    return core::Lz4DeltaCodec::Decode(base, frame.delta, out_bytes);
+    return runtime::Lz4DeltaCodec::Decode(base, frame.delta, out_bytes);
 }
 
 std::optional<std::uint64_t> RewindBuffer::VSyncAt(std::size_t index) const

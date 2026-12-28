@@ -427,12 +427,12 @@ bool RunBootModal(const runtime::Game& game, BootPhase phase, std::string title,
     platform::SetHeadlessMode(false);
     const std::string win_title(game.title);
     platform::SetWindowTitle(win_title.c_str());
-    SdlInputController input;
-    input.Install({});
+    auto input = CreateHostInput();
+    input->Install({});
     OverlayController controller;
     OverlayConfig cfg{};
     cfg.host.game = &game;
-    cfg.host.input = &input;
+    cfg.host.input = input.get();
     cfg.host.settings = editable_settings;
     cfg.host.settings_file = std::move(settings_file);
     controller.Install(cfg);
@@ -451,8 +451,8 @@ bool RunBootModal(const runtime::Game& game, BootPhase phase, std::string title,
     while (ov.boot.IsPending() && !platform::QuitRequested())
     {
         platform::PollHostEvents();
-        (void)input.PollRouter();
-        StepBootLoopNav(ov, input.GamepadState());
+        (void)input->PollRouter();
+        StepBootLoopNav(ov, input->GamepadState());
         if (phase == BootPhase::Picker && ov.boot.validation == BootValidationKind::Success &&
             ov.boot.sub_view == DiscPickerSubView::Browse &&
             platform::HostOs().TicksNs() >= ov.boot.success_deadline_ns)

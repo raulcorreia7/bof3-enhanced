@@ -1,5 +1,6 @@
 #include "engine/native_mod_loader.h"
 
+#include "base/feature_flags.h"
 #include "base/fs/fs.h"
 #include "base/math/sha256.h"
 #include "base/os/os.h"
@@ -287,21 +288,7 @@ LoadedNativeMod::Load(const std::filesystem::path& mod_root, std::string_view mo
 
 std::string_view CurrentNativePlatform() noexcept
 {
-#if CORE_PLATFORM_WINDOWS && CORE_ARCH_X64
-    return "windows-x64";
-#elif CORE_PLATFORM_WINDOWS && CORE_ARCH_ARM64
-    return "windows-arm64";
-#elif CORE_PLATFORM_MACOS && CORE_ARCH_ARM64
-    return "macos-arm64";
-#elif CORE_PLATFORM_MACOS && CORE_ARCH_X64
-    return "macos-x64";
-#elif CORE_PLATFORM_LINUX && CORE_ARCH_ARM64
-    return "linux-arm64";
-#elif CORE_PLATFORM_LINUX && CORE_ARCH_X64
-    return "linux-x64";
-#else
-    return "unknown";
-#endif
+    return core::kPlatformTriple.empty() ? "unknown" : core::kPlatformTriple;
 }
 
 std::string_view CurrentNativeExtension() noexcept

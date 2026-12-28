@@ -1,6 +1,7 @@
 #include "updater/update.h"
 
 #include "base/build_info.h"
+#include "base/feature_flags.h"
 #include "base/fs/fs.h"
 #include "base/json/json.h"
 #include "base/math/sha256.h"
@@ -591,19 +592,7 @@ bool ParseChecksumForAsset(std::string_view sums, std::string_view asset, std::s
 
 std::string UpdateTargetTriple()
 {
-#if CORE_PLATFORM_WINDOWS && CORE_ARCH_X64
-    return "windows-x64";
-#elif CORE_PLATFORM_MACOS && CORE_ARCH_ARM64
-    return "macos-arm64";
-#elif CORE_PLATFORM_MACOS && CORE_ARCH_X64
-    return "macos-x64";
-#elif CORE_PLATFORM_LINUX && CORE_ARCH_ARM64
-    return "linux-arm64";
-#elif CORE_PLATFORM_LINUX && CORE_ARCH_X64
-    return "linux-x64";
-#else
-    return {};
-#endif
+    return std::string(core::kPlatformTriple);
 }
 
 std::string ReleaseAssetName(std::string_view version, std::string_view target)
@@ -615,11 +604,7 @@ std::string ReleaseAssetName(std::string_view version, std::string_view target)
 
 std::string_view ReleaseExecutableName() noexcept
 {
-#if CORE_PLATFORM_WINDOWS
-    return "bof3-enhanced.exe";
-#else
-    return "bof3-enhanced";
-#endif
+    return core::kPlatformWindows ? "bof3-enhanced.exe" : "bof3-enhanced";
 }
 
 UpdateFetchFn MakeUpdateFetcher(bool custom_source)

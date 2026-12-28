@@ -42,19 +42,7 @@ struct PhysFsRuntime
         {
             return true;
         }
-#ifdef __ANDROID__
-        PHYSFS_AndroidInit android_init{};
-        const char* init_arg = nullptr;
-        if (android_ctx.jni_env != nullptr && android_ctx.activity != nullptr)
-        {
-            android_init.jnienv = android_ctx.jni_env;
-            android_init.context = android_ctx.activity;
-            init_arg = reinterpret_cast<const char*>(&android_init);
-        }
-        if (PHYSFS_isInit() == 0 && PHYSFS_init(init_arg) == 0)
-#else
-        if (PHYSFS_isInit() == 0 && PHYSFS_init(nullptr) == 0)
-#endif
+        if (!InitPhysFsPlatform(android_ctx))
         {
             if (error_out != nullptr)
             {

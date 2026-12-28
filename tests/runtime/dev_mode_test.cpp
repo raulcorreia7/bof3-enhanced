@@ -62,23 +62,23 @@ TEST_CASE("hot reload debounces file changes and preserves failure status")
     const fs::path dir = test_util::MakeTempDir("bof3-hot-reload-test");
     const fs::path mod_file = dir / "mod.lua";
     WriteText(mod_file, "return 1");
-    HotReloadManager manager;
+    auto manager = CreateHotReloadManager();
     int calls = 0;
     bool should_fail = false;
-    manager.RegisterHandler(ReloadCategory::Mods,
-                            [&]() -> ReloadOutcome
-                            {
-                                ++calls;
-                                return should_fail
-                                           ? ReloadOutcome{.ok = false, .message = "syntax error"}
-                                           : ReloadOutcome{.ok = true, .message = "reloaded"};
-                            });
+    manager->RegisterHandler(ReloadCategory::Mods,
+                             [&]() -> ReloadOutcome
+                             {
+                                 ++calls;
+                                 return should_fail
+                                            ? ReloadOutcome{.ok = false, .message = "syntax error"}
+                                            : ReloadOutcome{.ok = true, .message = "reloaded"};
+                             });
     constexpr std::uint32_t kDebounceMs = 150U;
-    (void)manager.WatchFile(ReloadCategory::Mods, "mod", mod_file, kDebounceMs);
-    CHECK(manager.Poll(100U).empty());
+    (void)manager->WatchFile(ReloadCategory::Mods, "mod", mod_file, kDebounceMs);
+    CHECK(manager->Poll(100U).empty());
     WriteText(mod_file, "return 123");
-    CHECK(manager.Poll(200U).empty());
-    const auto events = manager.Poll(350U);
+    CHECK(manager->Poll(200U).empty());
+    const auto events = manager->Poll(350U);
     CHECK(events.size() == 1U);
     if (events.empty())
     {
@@ -88,32 +88,32 @@ TEST_CASE("hot reload debounces file changes and preserves failure status")
     CHECK(events[0].ok);
     CHECK(events[0].category == ReloadCategory::Mods);
     should_fail = true;
-    const ReloadEvent failed = manager.Reload(ReloadCategory::Mods, 400U);
+    const ReloadEvent failed = manager->Reload(ReloadCategory::Mods, 400U);
     CHECK(!failed.ok);
     CHECK(failed.message == "syntax error");
-    const auto statuses = manager.Status();
+    const auto statuses = manager->Status();
     const auto& mod_status = statuses[static_cast<std::size_t>(ReloadCategory::Mods)];
     CHECK(mod_status.watched);
     CHECK(mod_status.watch_count == 1U);
     CHECK(mod_status.reload_count == 2U);
     CHECK(!mod_status.last_ok);
     CHECK(mod_status.last_message == "syntax error");
-    manager.ClearWatches(ReloadCategory::Mods);
-    CHECK(!manager.Status()[static_cast<std::size_t>(ReloadCategory::Mods)].watched);
+    manager->ClearWatches(ReloadCategory::Mods);
+    CHECK(!manager->Status()[static_cast<std::size_t>(ReloadCategory::Mods)].watched);
     std::error_code ec;
     fs::remove_all(dir, ec);
 }
 
 TEST_CASE("hot reload caps event history and supports ReloadAll")
 {
-    HotReloadManager manager;
-    manager.RegisterHandler(ReloadCategory::Mods,
-                            [] { return ReloadOutcome{.ok = true, .message = "mods ok"}; });
-    manager.RegisterHandler(ReloadCategory::Shaders,
-                            [] { return ReloadOutcome{.ok = true, .message = "shaders ok"}; });
-    manager.SetCategoryEnabled(ReloadCategory::Shaders, false);
+    auto manager = CreateHotReloadManager();
+    manager->RegisterHandler(ReloadCategory::Mods,
+                             [] { return ReloadOutcome{.ok = true, .message = "mods ok"}; });
+    manager->RegisterHandler(ReloadCategory::Shaders,
+                             [] { return ReloadOutcome{.ok = true, .message = "shaders ok"}; });
+    manager->SetCategoryEnabled(ReloadCategory::Shaders, false);
 
-    const auto only_mods = manager.ReloadAll(10U);
+    const auto only_mods = manager->ReloadAll(10U);
     CHECK(only_mods.size() == 1U);
     if (only_mods.empty())
     {
@@ -124,10 +124,10 @@ TEST_CASE("hot reload caps event history and supports ReloadAll")
     constexpr std::uint64_t kTotalReloads = 40U;
     for (std::uint64_t i = 0U; i < kTotalReloads; ++i)
     {
-        const ReloadEvent ev = manager.Reload(ReloadCategory::Mods, 100U + i);
+        const ReloadEvent ev = manager->Reload(ReloadCategory::Mods, 100U + i);
         CHECK(ev.ok);
     }
-    const auto recent = manager.RecentEvents();
+    const auto recent = manager->RecentEvents();
     CHECK(recent.size() == kMaxReloadEvents);
     CHECK(recent.back().timestamp_ms == 100U + kTotalReloads - 1U);
 }

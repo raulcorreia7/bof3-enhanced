@@ -18,4 +18,9 @@ void CloseSharedLibrary(void* handle) noexcept;
 
 void ReportStartupError(std::string_view title, std::string_view message);
 
+namespace detail
+{
+[[nodiscard]] std::filesystem::path ResolveFallbackLibraryPath(const std::filesystem::path& path);
+} // namespace detail
+
 }

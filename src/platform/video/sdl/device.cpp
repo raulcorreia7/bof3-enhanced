@@ -23,6 +23,7 @@
 #include "platform/video/weather_particles.h"
 #include "platform/video/widescreen.h"
 #include "platform/window/host.h"
+#include <SDL3/SDL_cpuinfo.h>
 #include <SDL3/SDL_properties.h>
 #include <SDL3/SDL_stdinc.h>
 #include <SDL3/SDL_timer.h>
@@ -385,13 +386,14 @@ bool CreatePipelines()
 SDL_GPUPresentMode SelectPresentMode(SDL_GPUDevice* dev, SDL_Window* window, bool enable,
                                      bool allow_immediate)
 {
-#ifdef __ANDROID__
-    (void)dev;
-    (void)window;
-    (void)enable;
-    (void)allow_immediate;
-    return SDL_GPU_PRESENTMODE_VSYNC;
-#else
+    if constexpr (kCurrentGpuPlatformPolicy.force_vsync_present_mode)
+    {
+        (void)dev;
+        (void)window;
+        (void)enable;
+        (void)allow_immediate;
+        return SDL_GPU_PRESENTMODE_VSYNC;
+    }
     if (enable)
     {
         return SDL_GPU_PRESENTMODE_VSYNC;
@@ -406,7 +408,6 @@ SDL_GPUPresentMode SelectPresentMode(SDL_GPUDevice* dev, SDL_Window* window, boo
         return SDL_GPU_PRESENTMODE_IMMEDIATE;
     }
     return SDL_GPU_PRESENTMODE_VSYNC;
-#endif
 }
 
 SDL_GPUSwapchainComposition SelectSwapchainComposition(SDL_GPUDevice* dev, SDL_Window* window,
@@ -414,11 +415,9 @@ SDL_GPUSwapchainComposition SelectSwapchainComposition(SDL_GPUDevice* dev, SDL_W
                                                        HdrSwapchainMode& hdr_mode)
 {
     hdr_mode = HdrSwapchainMode::Sdr;
-#ifdef __ANDROID__
-    const bool allow_hdr = hdr_cfg.mode == HdrMode::On;
-#else
-    const bool allow_hdr = hdr_cfg.mode != HdrMode::Off;
-#endif
+    const bool allow_hdr = kCurrentGpuPlatformPolicy.require_explicit_hdr
+                               ? (hdr_cfg.mode == HdrMode::On)
+                               : (hdr_cfg.mode != HdrMode::Off);
     if (!allow_hdr)
     {
         return SDL_GPU_SWAPCHAINCOMPOSITION_SDR;
@@ -575,11 +574,7 @@ namespace
 {
 void ConfigureFramesInFlight(SDL_GPUDevice* dev) noexcept
 {
-#ifdef __ANDROID__
-    constexpr Uint32 kTargetFramesInFlight = 1U;
-#else
-    constexpr Uint32 kTargetFramesInFlight = 2U;
-#endif
+    constexpr Uint32 kTargetFramesInFlight = kCurrentGpuPlatformPolicy.target_frames_in_flight;
     constexpr Uint32 kFallbackFramesInFlight = 1U;
     if (!SDL_SetGPUAllowedFramesInFlight(dev, kTargetFramesInFlight) &&
         kTargetFramesInFlight != kFallbackFramesInFlight)
@@ -857,13 +852,9 @@ SDL_GPUGraphicsPipeline* EnsurePostPipeline(PostPassResource& slot, const std::u
 
 void WarmDeferredPipelines()
 {
-#ifdef __ANDROID__
-    constexpr bool kIsAndroid = true;
-#else
-    constexpr bool kIsAndroid = false;
-#endif
     const auto& gpu = ActiveGPU();
-    if (!ShouldWarmDeferredPipelines(kIsAndroid, gpu.present.feature_caps.tier))
+    if (!ShouldWarmDeferredPipelines(kCurrentGpuPlatformPolicy.is_android,
+                                     gpu.present.feature_caps.tier))
     {
         return;
     }
@@ -2755,11 +2746,6 @@ void SetTextureFilter(int mode)
     ApplyPendingInternalRes();
 }
 
-void SetTexture3DFilter(int mode)
-{
-    SetTextureFilter(mode);
-}
-
 void SetPixelArtSmoothing(int level)
 {
     const int clamped = ClampFxLevel(level, kMaxEffectIntensity);
@@ -3503,7 +3489,6 @@ bool Sdl3VideoBackend::RestoreSnapshot(std::span<const std::uint8_t> vram_in,
 Sdl3VideoBackend& DefaultVideo() noexcept
 {
     static Sdl3VideoBackend s_video;
-    SetTouchOverlayFactory(&MakeTouchOverlay);
     return s_video;
 }
 

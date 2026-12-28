@@ -16,6 +16,7 @@
 #include "engine/assets/perf_loading.h"
 #include "engine/dev/hot_reload.h"
 #include "engine/diagnostics/crash.h"
+#include "engine/diagnostics/digest_log.h"
 #include "engine/diagnostics/metrics.h"
 #include "engine/diagnostics/observe.h"
 #include "engine/input/keybindings.h"
@@ -28,7 +29,6 @@
 #include "platform/video/video.h"
 #include "platform/window/frame_pacer.h"
 #include "platform/window/host.h"
-#include "runtime/diagnostics/digest_log.h"
 #include "runtime/game.h"
 #include "runtime/machine.h"
 #include "runtime/sim_setup_iface.h"
@@ -1041,7 +1041,7 @@ public:
             }
             m_pending_interaction = core::Metrics::Instance().BeginInteraction(input_source_ns);
         }
-        m_router = app.input.PollRouter();
+        m_router = app.input->PollRouter();
         if (m_pending_interaction != 0U)
         {
             (void)core::Metrics::Instance().MarkInteractionMapped(m_pending_interaction);
@@ -1206,7 +1206,7 @@ public:
 private:
     void PollHotReload(Session& app)
     {
-        if (!app.hot_reload.IsWatchingEnabled() ||
+        if (!app.hot_reload->IsWatchingEnabled() ||
             (!app.settings.developer_mode && !app.options.watch_mods))
         {
             return;
@@ -1222,7 +1222,7 @@ private:
             return;
         }
         m_last_hot_reload_poll_ms = now_ms;
-        for (const auto& ev : app.hot_reload.Poll(now_ms))
+        for (const auto& ev : app.hot_reload->Poll(now_ms))
         {
             const std::string text =
                 std::format("[reload:{}] {}", ReloadCategoryName(ev.category), ev.message);
@@ -1308,7 +1308,7 @@ public:
     {
         app.vsyncs = static_cast<std::int64_t>(step.vsync);
         app.frame = step.frame;
-        const RouterOutput router = app.input.PollRouter();
+        const RouterOutput router = app.input->PollRouter();
         app.overlay.AfterVBlank(router, step.presented, sample);
         app.observer.OnTick(sample, step.presented);
         m_pads = {.port1 = router.game_pad};

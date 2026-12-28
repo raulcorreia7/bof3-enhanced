@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ui/screens/overlay.h"
+#include "updater/update.h"
 
 #include <atomic>
 #include <cstdint>
@@ -11,10 +12,6 @@
 #include <string>
 #include <string_view>
 #include <vector>
-
-#ifdef BOF3_HAS_UPDATER
-  #include "updater/update.h"
-#endif
 
 namespace runtime
 {
@@ -90,11 +87,9 @@ struct SessionUpdaterConfig
     std::string skip_version;
     std::function<void(std::string_view)> on_skip_version;
     std::function<void(UpdateLifecyclePhase)> on_phase_change;
-#ifdef BOF3_HAS_UPDATER
     UpdateSourceConfig source{};
     UpdateFetchFn fetch_fn;
     PendingScheduleFn schedule_fn;
-#endif
 };
 
 /// Serialized background updater service owned by a running Session.

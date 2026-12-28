@@ -157,6 +157,35 @@ int OpenWriteFileRaw(const char* path) noexcept
     return _open(path, _O_CREAT | _O_WRONLY | _O_TRUNC | _O_BINARY, _S_IREAD | _S_IWRITE);
 }
 
+int OpenReadFileRaw(const std::filesystem::path& path) noexcept
+{
+    return ::_wopen(path.c_str(), _O_RDONLY | _O_BINARY);
+}
+
+std::ptrdiff_t ReadBytesRaw(int fd, std::span<std::uint8_t> out) noexcept
+{
+    if (fd < 0)
+    {
+        return -1;
+    }
+    constexpr std::size_t kMaxWinRead = static_cast<std::size_t>(INT_MAX);
+    const auto clamped = static_cast<unsigned int>(std::min<std::size_t>(out.size(), kMaxWinRead));
+    return static_cast<std::ptrdiff_t>(::_read(fd, out.data(), clamped));
+}
+
+void RewindFdRaw(int fd) noexcept
+{
+    if (fd >= 0)
+    {
+        (void)::_lseek(fd, 0, SEEK_SET);
+    }
+}
+
+int DupFdRaw(int fd) noexcept
+{
+    return fd >= 0 ? ::_dup(fd) : -1;
+}
+
 void WriteBytesRaw(int fd, std::span<const char> data) noexcept
 {
     if (fd < 0)
@@ -191,6 +220,11 @@ void CloseFileRaw(int fd) noexcept
     }
 }
 
+bool WaitFdReadable(int /*fd*/) noexcept
+{
+    return false;
+}
+
 std::filesystem::file_status LinkStatus(const std::filesystem::path& path, std::error_code& ec)
 {
     // MinGW can report a directory link as its target. Reject junctions as well.
@@ -208,6 +242,8 @@ bool IsExecutableFile(const std::filesystem::path& path) noexcept
     std::error_code ec;
     return !path.empty() && std::filesystem::is_regular_file(path, ec);
 }
+
+void MarkFileExecutable(const std::filesystem::path& /*path*/) noexcept {}
 
 bool ReadRegularFileStamp(const std::filesystem::path& path, RegularFileStamp& out) noexcept
 {
@@ -328,7 +364,7 @@ bool LocalTimePlatform(std::time_t seconds, std::tm& out) noexcept
 
 namespace
 {
-std::string ReadWindowsModulePath(HMODULE module)
+std::wstring ReadWindowsModuleWidePath(HMODULE module)
 {
     constexpr DWORD kPathCapacity = 32768U;
     std::wstring path(kPathCapacity, L'\0');
@@ -337,15 +373,26 @@ std::string ReadWindowsModulePath(HMODULE module)
     {
         return {};
     }
-    const int needed = WideCharToMultiByte(CP_UTF8, 0, path.data(), static_cast<int>(size), nullptr,
-                                           0, nullptr, nullptr);
+    path.resize(size);
+    return path;
+}
+
+std::string ReadWindowsModulePath(HMODULE module)
+{
+    const std::wstring path = ReadWindowsModuleWidePath(module);
+    if (path.empty())
+    {
+        return {};
+    }
+    const int needed = WideCharToMultiByte(CP_UTF8, 0, path.data(), static_cast<int>(path.size()),
+                                           nullptr, 0, nullptr, nullptr);
     if (needed <= 0)
     {
         return {};
     }
     std::string out(static_cast<std::size_t>(needed), '\0');
-    if (WideCharToMultiByte(CP_UTF8, 0, path.data(), static_cast<int>(size), out.data(), needed,
-                            nullptr, nullptr) <= 0)
+    if (WideCharToMultiByte(CP_UTF8, 0, path.data(), static_cast<int>(path.size()), out.data(),
+                            needed, nullptr, nullptr) <= 0)
     {
         return {};
     }
@@ -483,6 +530,74 @@ ProcessBinaryInfo ReadProcessBinaryInfo()
         .executable_path = ReadWindowsModulePath(module),
         .status = "ok",
     };
+}
+
+ProcessImageRange ImageRangeForAddress(const void* address) noexcept
+{
+    if (address == nullptr)
+    {
+        return MainExecutableImageRange();
+    }
+    HMODULE mod_handle = nullptr;
+    if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                               GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           static_cast<LPCWSTR>(address), &mod_handle) != 0 &&
+        mod_handle != nullptr)
+    {
+        MODULEINFO mod{};
+        if (GetModuleInformation(GetCurrentProcess(), mod_handle, &mod, sizeof(mod)) != 0)
+        {
+            const auto base = reinterpret_cast<std::uintptr_t>(mod.lpBaseOfDll);
+            return {.begin = base, .end = base + static_cast<std::uintptr_t>(mod.SizeOfImage)};
+        }
+    }
+    return MainExecutableImageRange();
+}
+
+std::filesystem::path MainExecutablePath()
+{
+    return ReadWindowsModuleWidePath(nullptr);
+}
+
+unsigned int AvailableHardwareThreads() noexcept
+{
+    return std::thread::hardware_concurrency();
+}
+
+std::filesystem::path ModuleDirectoryForAddress(const void* /*address*/)
+{
+    return {};
+}
+
+std::vector<std::string> ReadDrmFdinfoTexts()
+{
+    return {};
+}
+
+std::filesystem::path UserDataDirectory(std::string_view app_name)
+{
+    if (app_name.empty())
+    {
+        return {};
+    }
+    if (const char* appdata = GetEnv("APPDATA"); appdata != nullptr && appdata[0] != '\0')
+    {
+        return std::filesystem::path(appdata) / app_name;
+    }
+    return {};
+}
+
+std::filesystem::path LocalCacheDirectory(std::string_view app_name)
+{
+    if (app_name.empty())
+    {
+        return {};
+    }
+    if (const char* local = GetEnv("LOCALAPPDATA"); local != nullptr && local[0] != '\0')
+    {
+        return std::filesystem::path(local) / app_name;
+    }
+    return {};
 }
 
 } // namespace core
@@ -781,5 +896,17 @@ bool LaunchHelperProcess(const std::filesystem::path& helper_exe,
 }
 
 void CleanupUpdateHelperDir(char** /*argv*/) noexcept {}
+
+ProcessImageRange ComputeMainExecutableImageRange() noexcept
+{
+    MODULEINFO mod{};
+    if (const HMODULE exe = GetModuleHandleW(nullptr);
+        exe != nullptr && GetModuleInformation(GetCurrentProcess(), exe, &mod, sizeof(mod)) != 0)
+    {
+        const auto base = reinterpret_cast<std::uintptr_t>(mod.lpBaseOfDll);
+        return {.begin = base, .end = base + static_cast<std::uintptr_t>(mod.SizeOfImage)};
+    }
+    return {};
+}
 } // namespace detail
 } // namespace core

@@ -282,7 +282,7 @@ if(ENHANCED_BUILD_GAME)
     bof3_add_suite(game_code_suite)
     set(_code_libs bof3_game bof3_code machine ${_engine_psx_link})
     foreach(_lib IN ITEMS bof3_title_menu bof3_dev_room bof3_party_editor bof3_party_swap bof3_party_lineup_sync bof3_game_cheats
-                          bof3_gameplay features modding digest_log SDL3::SDL3)
+                          bof3_gameplay features modding SDL3::SDL3)
         if(TARGET ${_lib})
             list(APPEND _code_libs ${_lib})
         endif()

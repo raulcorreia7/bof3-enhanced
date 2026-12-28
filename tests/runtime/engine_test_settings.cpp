@@ -14,6 +14,7 @@
 #include "engine/settings/settings_table.h"
 #include "engine_test_common.h"
 #include "platform/video/video.h"
+#include "platform/window/host.h"
 #include "runtime/game.h"
 #include "runtime/gameplay.h"
 #include "scaling/constants.h"

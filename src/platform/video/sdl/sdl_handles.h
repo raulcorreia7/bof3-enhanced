@@ -8,6 +8,7 @@
 #include "base/memory/cache_pool.h"
 #include "base/memory/raii.h"
 #include "platform/video/gpu_frame_replay.h"
+#include "platform/video/sdl/gpu_policy.h"
 #include "platform/video/texture_source.h"
 #include "platform/video/video.h"
 #include "platform/video/weather_particles.h"
@@ -240,9 +241,10 @@ inline constexpr unsigned kSwiftShaderMaxTargetDim = 8192U;
 {
     if (is_android)
     {
-        return kAndroidMaxTextureDim;
+        return ResolveGpuPlatformPolicy(true).max_render_target_dim;
     }
-    return swiftshader ? kSwiftShaderMaxTargetDim : kMaxTextureDim;
+    return swiftshader ? kSwiftShaderMaxTargetDim
+                       : ResolveGpuPlatformPolicy(false).max_render_target_dim;
 }
 
 [[nodiscard]] constexpr unsigned ClampWideTargetScale(unsigned requested_scale, int logical_w,

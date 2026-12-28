@@ -1,4 +1,5 @@
 #include "base/build_info.h"
+#include "base/feature_flags.h"
 #include "base/os/os.h"
 #include "launcher/config.h"
 #include "launcher/flow.h"
@@ -536,16 +537,17 @@ bool ApplyPendingStartupUpdate(const Invocation& invocation)
 {
     const std::filesystem::path data_root = invocation.settings_file.parent_path();
     runtime::PendingScheduleFn schedule_fn;
-#if CORE_PLATFORM_WINDOWS
-    schedule_fn = [&invocation, &data_root](const runtime::PendingUpdateManifest& manifest,
-                                            std::string& error_out)
+    if constexpr (core::kRequiresDeferredSelfUpdate)
     {
-        return platform::ScheduleSelfUpdate(invocation.install_dir, manifest.staging_dir,
-                                            manifest.backup_dir, invocation.game_executable,
-                                            invocation.launcher_executable, {}, data_root,
-                                            invocation.game_args, &error_out);
-    };
-#endif
+        schedule_fn = [&invocation, &data_root](const runtime::PendingUpdateManifest& manifest,
+                                                std::string& error_out)
+        {
+            return platform::ScheduleSelfUpdate(invocation.install_dir, manifest.staging_dir,
+                                                manifest.backup_dir, invocation.game_executable,
+                                                invocation.launcher_executable, {}, data_root,
+                                                invocation.game_args, &error_out);
+        };
+    }
     const runtime::PendingApplyResult result =
         runtime::ApplyPendingUpdateIfPresent(data_root, invocation.install_dir, schedule_fn);
     if (result.status != runtime::PendingApplyStatus::None && !result.message.empty())

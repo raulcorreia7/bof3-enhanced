@@ -116,6 +116,8 @@ void WaitHostEventsTimeoutMs(int timeout_ms) noexcept;
 
 namespace detail
 {
+[[nodiscard]] const char* HostExecutableBasePath() noexcept;
+
 struct AdaptiveSleepMargin
 {
     static constexpr std::int64_t kLowPowerCapNs = 150'000;

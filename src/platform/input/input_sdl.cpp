@@ -140,7 +140,7 @@ std::uint64_t InputTicksNs() noexcept
     return SDL_GetTicksNS();
 }
 
-bool AddGamepadAndMerge(GamepadPool& pool, std::uint32_t id, bool log_events,
+bool AddGamepadAndMerge(IGamepadPool& pool, std::uint32_t id, bool log_events,
                         psx::PadDeviceState& out)
 {
     if (const GamepadHandle pad = pool.Add(id, log_events))

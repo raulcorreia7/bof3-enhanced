@@ -196,24 +196,7 @@ std::filesystem::path LoadedGameModule::ResolvePath(const std::filesystem::path&
         return {override_path};
     }
 
-#if defined(__ANDROID__)
-    (void)executable_path;
-    return {DefaultGameModuleFilename(true)};
-#else
-    const std::string filename = DefaultGameModuleFilename(false);
-    if (!executable_path.empty())
-    {
-        std::error_code ec;
-        const std::filesystem::path resolved = std::filesystem::canonical(executable_path, ec);
-        const std::filesystem::path& base = ec ? executable_path : resolved;
-        const std::filesystem::path exe_dir = base.parent_path();
-        if (!exe_dir.empty())
-        {
-            return exe_dir / filename;
-        }
-    }
-    return {filename};
-#endif
+    return core::ResolveBundledSharedLibraryPath(executable_path, kDefaultGameModuleStem);
 }
 
 std::expected<LoadedGameModule, GameModuleError>

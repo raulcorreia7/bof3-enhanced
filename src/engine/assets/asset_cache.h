@@ -1,7 +1,6 @@
 #pragma once
 
 #include "base/math/math.h"
-#include "engine/assets/lru_cache.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -67,6 +66,7 @@ public:
         std::function<std::optional<std::vector<std::uint8_t>>(std::span<const std::uint8_t>)>;
 
     explicit BoundedByteLruCache(AssetCacheConfig config = {});
+    ~BoundedByteLruCache();
 
     BoundedByteLruCache(const BoundedByteLruCache&) = delete;
     BoundedByteLruCache& operator=(const BoundedByteLruCache&) = delete;
@@ -92,20 +92,14 @@ public:
     [[nodiscard]] AssetCacheStats Stats() const;
 
 private:
-    struct ByteSize
-    {
-        [[nodiscard]] std::size_t operator()(const std::vector<std::uint8_t>& v) const noexcept
-        {
-            return v.size();
-        }
-    };
+    struct Impl;
 
     bool PrefetchWith(std::string key, LoaderFn loader,
                       const std::function<bool(std::function<void()>)>& enqueue);
     void CompletePrefetch(const std::string& key, std::uint64_t expected_generation,
                           std::optional<std::vector<std::uint8_t>> loaded);
 
-    BoundedLruCache<std::vector<std::uint8_t>, ByteSize> m_cache;
+    std::unique_ptr<Impl> m_impl;
 };
 
 } // namespace runtime

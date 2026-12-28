@@ -1881,13 +1881,9 @@ void WarmSelectedPostPipelines(bool warm_all, const GPUPresentConfig& present,
 
 void WarmPostFilterPipelines()
 {
-#ifdef __ANDROID__
-    constexpr bool kIsAndroid = true;
-#else
-    constexpr bool kIsAndroid = false;
-#endif
     const auto& gpu = ActiveGPU();
-    if (!gpu.res.device || !ShouldWarmDeferredPipelines(kIsAndroid, gpu.present.feature_caps.tier))
+    if (!gpu.res.device || !ShouldWarmDeferredPipelines(kCurrentGpuPlatformPolicy.is_android,
+                                                        gpu.present.feature_caps.tier))
     {
         return;
     }

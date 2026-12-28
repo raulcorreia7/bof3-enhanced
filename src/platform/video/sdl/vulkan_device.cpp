@@ -2,6 +2,7 @@
 
 #include "base/log/log.h"
 #include "platform/api/video_types.h"
+#include "platform/video/sdl/gpu_policy.h"
 #include "platform/window/host.h"
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_gpu.h>
@@ -153,12 +154,8 @@ std::span<const VulkanDeviceProfile> VulkanFallbackProfiles(bool is_android) noe
 
 SDL_GPUDevice* CreateVulkanGpuDevice(bool debug_mode, VulkanDeviceProfile* negotiated_out)
 {
-#ifdef __ANDROID__
-    constexpr bool kIsAndroid = true;
-#else
-    constexpr bool kIsAndroid = false;
-#endif
-    for (const VulkanDeviceProfile& profile : gfx::detail::VulkanFallbackProfiles(kIsAndroid))
+    for (const VulkanDeviceProfile& profile :
+         gfx::detail::VulkanFallbackProfiles(kCurrentGpuPlatformPolicy.is_android))
     {
         if (SDL_GPUDevice* dev = TryCreateVulkanDeviceWithProfile(debug_mode, profile))
         {

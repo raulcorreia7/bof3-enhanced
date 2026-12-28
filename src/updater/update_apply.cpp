@@ -580,21 +580,7 @@ UpdateApplyResult RollbackUpdate(const std::filesystem::path& install_dir,
 
 void MarkExecutable(const std::filesystem::path& path)
 {
-#if CORE_PLATFORM_WINDOWS
-    (void)path;
-#else
-    std::error_code ec;
-    const auto current = std::filesystem::status(path, ec).permissions();
-    if (ec)
-    {
-        return;
-    }
-    std::filesystem::permissions(path,
-                                 current | std::filesystem::perms::owner_exec |
-                                     std::filesystem::perms::group_exec |
-                                     std::filesystem::perms::others_exec,
-                                 std::filesystem::perm_options::replace, ec);
-#endif
+    core::MarkFileExecutable(path);
 }
 
 } // namespace runtime

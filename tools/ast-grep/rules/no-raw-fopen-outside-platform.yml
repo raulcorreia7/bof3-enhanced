@@ -14,6 +14,7 @@ files:
   - "src/runtime/**"
   - "src/ui/**"
 ignores:
+  - "src/base/os/os_linux.cpp"
   - "src/base/os/os_posix.cpp"
   - "src/base/os/os_wasm.cpp"
 rule:

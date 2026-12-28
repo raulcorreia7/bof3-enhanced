@@ -3,6 +3,8 @@
 // Canonical build-time feature and platform switches normalized once into constexpr flags.
 // Never #define the underlying macros here so existing #ifdef checks remain unaffected.
 
+#include <string_view>
+
 namespace core
 {
 
@@ -78,6 +80,69 @@ inline constexpr bool kPlatformWindows = true;
 inline constexpr bool kPlatformWindows = false;
 #endif
 
+#if defined(__linux__)
+inline constexpr bool kPlatformLinux = true;
+#else
+inline constexpr bool kPlatformLinux = false;
+#endif
+
+#if defined(__APPLE__) && defined(__MACH__)
+inline constexpr bool kPlatformMacos = true;
+#else
+inline constexpr bool kPlatformMacos = false;
+#endif
+
+inline constexpr bool kPlatformDesktopLinux = kPlatformLinux && !kPlatformAndroid;
 inline constexpr bool kPlatformMobile = kPlatformAndroid || kPlatformWasm;
+inline constexpr bool kRequiresDeferredSelfUpdate = kPlatformWindows;
+inline constexpr bool kSupportsGlesRenderer = kPlatformMobile;
+inline constexpr bool kSupportsDynamicModuleReload = !kPlatformAndroid && !kPlatformWasm;
+inline constexpr char kPathListSeparator = kPlatformWindows ? ';' : ':';
+inline constexpr std::string_view kExecutableSuffix = kPlatformWindows ? ".exe" : "";
+
+#if defined(__x86_64__) || defined(_M_X64)
+inline constexpr std::string_view kArchName = "x86_64";
+#elif defined(__aarch64__) || defined(_M_ARM64)
+inline constexpr std::string_view kArchName = "arm64";
+#elif defined(__i386__) || defined(_M_IX86)
+inline constexpr std::string_view kArchName = "x86";
+#elif defined(__wasm__)
+inline constexpr std::string_view kArchName = "wasm";
+#else
+inline constexpr std::string_view kArchName = "unknown";
+#endif
+
+inline constexpr std::string_view kPlatformTriple = []() constexpr -> std::string_view
+{
+    if constexpr (kPlatformWindows && kArchName == "x86_64")
+    {
+        return "windows-x64";
+    }
+    if constexpr (kPlatformWindows && kArchName == "arm64")
+    {
+        return "windows-arm64";
+    }
+    if constexpr (kPlatformMacos && kArchName == "arm64")
+    {
+        return "macos-arm64";
+    }
+    if constexpr (kPlatformMacos && kArchName == "x86_64")
+    {
+        return "macos-x64";
+    }
+    if constexpr (kPlatformAndroid && kArchName == "arm64")
+    {
+        return "android-arm64";
+    }
+    if constexpr (kPlatformDesktopLinux && kArchName == "arm64")
+    {
+        return "linux-arm64";
+    }
+    if constexpr (kPlatformDesktopLinux && kArchName == "x86_64")
+    {
+        return "linux-x64";
+    }
+    return "";
+}();
 
 } // namespace core

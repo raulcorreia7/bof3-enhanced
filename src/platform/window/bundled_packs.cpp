@@ -3,11 +3,6 @@
 #include "base/fs/fs.h"
 #include "base/log/log.h"
 #include "base/text/strings.h"
-#ifdef __ANDROID__
-  #include "base/memory/raii.h"
-  #include <SDL3/SDL_iostream.h>
-  #include <SDL3/SDL_stdinc.h>
-#endif
 
 #include <cstddef>
 #include <cstdint>
@@ -131,34 +126,6 @@ void SyncPackDirectory(const std::filesystem::path& files_dir, std::string_view 
     }
     PruneRemovedPacks(directory, is_pack, bundled);
 }
-
-#ifdef __ANDROID__
-constexpr std::size_t kMaxPackAssetBytes = 128UZ * 1024UZ * 1024UZ;
-
-struct SDLFreeDeleter
-{
-    void operator()(void* ptr) const noexcept { SDL_free(ptr); }
-};
-
-std::optional<std::vector<std::uint8_t>> ReadSdlAsset(std::string_view asset_path,
-                                                      std::size_t max_bytes)
-{
-    const std::string path_str(asset_path);
-    std::size_t size = 0U;
-    void* raw = SDL_LoadFile(path_str.c_str(), &size);
-    if (raw == nullptr)
-    {
-        return std::nullopt;
-    }
-    const core::memory::UniqueHandle<void, SDLFreeDeleter> guard(raw);
-    if (size > max_bytes)
-    {
-        return std::nullopt;
-    }
-    const auto* bytes = static_cast<const std::uint8_t*>(raw);
-    return std::vector<std::uint8_t>(bytes, bytes + size);
-}
-#endif
 } // namespace
 
 bool IsLanguagePackName(std::string_view name) noexcept
@@ -188,46 +155,6 @@ bool SyncBundledPacks(const std::filesystem::path& files_dir, const BundledPackS
     SyncPackDirectory(files_dir, "mods/", "bundled-mods", &IsModPackName, entries, source);
     (void)WriteStamp(stamp_file, stamp);
     return true;
-}
-
-void SyncAndroidBundledPacks([[maybe_unused]] const std::filesystem::path& files_dir)
-{
-#ifdef __ANDROID__
-    if (files_dir.empty())
-    {
-        return;
-    }
-    const BundledPackSource source{
-        .read_stamp = []() -> std::string
-        {
-            const auto bytes = ReadSdlAsset("SOURCE", kMaxStampBytes);
-            if (!bytes)
-            {
-                return {};
-            }
-            return std::string(reinterpret_cast<const char*>(bytes->data()), bytes->size());
-        },
-        .list_packs = []() -> std::vector<std::string>
-        {
-            const auto bytes = ReadSdlAsset("PACKS", kMaxStampBytes);
-            if (!bytes)
-            {
-                return {};
-            }
-            const std::string_view text(reinterpret_cast<const char*>(bytes->data()),
-                                        bytes->size());
-            std::vector<std::string> lines;
-            for (const std::string_view line : core::SplitTrimmed(text, '\n'))
-            {
-                lines.emplace_back(line);
-            }
-            return lines;
-        },
-        .read_pack = [](std::string_view asset_path)
-        { return ReadSdlAsset(asset_path, kMaxPackAssetBytes); },
-    };
-    (void)SyncBundledPacks(files_dir, source);
-#endif
 }
 
 } // namespace platform

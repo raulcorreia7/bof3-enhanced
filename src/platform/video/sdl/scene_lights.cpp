@@ -244,6 +244,7 @@ float ResolveProjectedLightViewZ(const FieldEnvironment& field, LightSpace space
     }
     return 0.0F;
 }
+
 bool ProjectViewLight(const LightViewQuery& query, RenderDynamicLight& light) noexcept
 {
     float sx = light.x;

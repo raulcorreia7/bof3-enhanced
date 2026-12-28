@@ -1,6 +1,7 @@
 #include "launcher/flow.h"
 
 #include "base/build_info.h"
+#include "base/feature_flags.h"
 #include "base/os/os.h"
 #include "launcher/config.h"
 #include "launcher/state.h"
@@ -585,52 +586,55 @@ struct UpdateSession::Shared
 
         void CommitSelfUpdate()
         {
-#if CORE_PLATFORM_WINDOWS
-            std::string schedule_error;
-            if (!platform::ScheduleSelfUpdate(layout.install_dir, layout.staging_dir,
-                                              layout.backup_dir, invocation.game_executable,
-                                              invocation.launcher_executable, {}, data_root,
-                                              invocation.game_args, &schedule_error))
+            if constexpr (core::kRequiresDeferredSelfUpdate)
             {
-                core::RemoveDirectoryQuietly(layout.staging_dir);
-                RollbackContent();
-                const std::string detail = schedule_error;
+                std::string schedule_error;
+                if (!platform::ScheduleSelfUpdate(layout.install_dir, layout.staging_dir,
+                                                  layout.backup_dir, invocation.game_executable,
+                                                  invocation.launcher_executable, {}, data_root,
+                                                  invocation.game_args, &schedule_error))
+                {
+                    core::RemoveDirectoryQuietly(layout.staging_dir);
+                    RollbackContent();
+                    const std::string detail = schedule_error;
+                    CleanupWork();
+                    Fail("The update could not be installed. Your current install is still usable.",
+                         detail);
+                    return;
+                }
+                FinishContentTransaction();
                 CleanupWork();
-                Fail("The update could not be installed. Your current install is still usable.",
-                     detail);
-                return;
+                {
+                    const std::scoped_lock lock(shared->mutex);
+                    shared->snapshot.helper_started = true;
+                    shared->update_busy = false;
+                    (void)EnterPhase(shared->snapshot.phase, Phase::Launching);
+                }
             }
-            FinishContentTransaction();
-            CleanupWork();
+            else
             {
-                const std::scoped_lock lock(shared->mutex);
-                shared->snapshot.helper_started = true;
-                shared->update_busy = false;
-                (void)EnterPhase(shared->snapshot.phase, Phase::Launching);
-            }
-#else
-            const runtime::UpdateApplyResult applied = runtime::CommitPreparedUpdate(
-                layout.install_dir, layout.staging_dir, layout.backup_dir);
-            if (!applied.ok)
-            {
-                core::RemoveDirectoryQuietly(layout.staging_dir);
-                RollbackContent();
-                const std::string detail = applied.message;
+                const runtime::UpdateApplyResult applied = runtime::CommitPreparedUpdate(
+                    layout.install_dir, layout.staging_dir, layout.backup_dir);
+                if (!applied.ok)
+                {
+                    core::RemoveDirectoryQuietly(layout.staging_dir);
+                    RollbackContent();
+                    const std::string detail = applied.message;
+                    CleanupWork();
+                    Fail("The update could not be installed. Your previous install was restored.",
+                         detail);
+                    return;
+                }
+                FinishContentTransaction();
                 CleanupWork();
-                Fail("The update could not be installed. Your previous install was restored.",
-                     detail);
-                return;
+                platform::CleanupStaleUpdateTemps(data_root);
+                {
+                    const std::scoped_lock lock(shared->mutex);
+                    shared->update_busy = false;
+                    (void)EnterPhase(shared->snapshot.phase, Phase::Launching);
+                    shared->snapshot.progress = 1.0F;
+                }
             }
-            FinishContentTransaction();
-            CleanupWork();
-            platform::CleanupStaleUpdateTemps(data_root);
-            {
-                const std::scoped_lock lock(shared->mutex);
-                shared->update_busy = false;
-                (void)EnterPhase(shared->snapshot.phase, Phase::Launching);
-                shared->snapshot.progress = 1.0F;
-            }
-#endif
         }
 
         void ApplyContentOnly()

@@ -18,30 +18,47 @@
 namespace runtime
 {
 
+struct BoundedByteLruCache::Impl
+{
+    struct ByteSize
+    {
+        [[nodiscard]] std::size_t operator()(const std::vector<std::uint8_t>& v) const noexcept
+        {
+            return v.size();
+        }
+    };
+
+    explicit Impl(AssetCacheConfig config) : cache(config.max_bytes, config.max_entries) {}
+
+    BoundedLruCache<std::vector<std::uint8_t>, ByteSize> cache;
+};
+
 BoundedByteLruCache::BoundedByteLruCache(AssetCacheConfig config)
-    : m_cache(config.max_bytes, config.max_entries)
+    : m_impl(std::make_unique<Impl>(config))
 {
 }
 
+BoundedByteLruCache::~BoundedByteLruCache() = default;
+
 void BoundedByteLruCache::SetEnabled(bool enabled) noexcept
 {
-    m_cache.SetEnabled(enabled);
+    m_impl->cache.SetEnabled(enabled);
 }
 
 bool BoundedByteLruCache::IsEnabled() const noexcept
 {
-    return m_cache.IsEnabled();
+    return m_impl->cache.IsEnabled();
 }
 
 BoundedByteLruCache::BytesPtr BoundedByteLruCache::Get(std::string_view key)
 {
-    return m_cache.Get(key);
+    return m_impl->cache.Get(key);
 }
 
 BoundedByteLruCache::BytesPtr BoundedByteLruCache::Put(std::string key,
                                                        std::vector<std::uint8_t> bytes)
 {
-    return m_cache.Put(std::move(key), std::move(bytes));
+    return m_impl->cache.Put(std::move(key), std::move(bytes));
 }
 
 BoundedByteLruCache::BytesPtr
@@ -69,14 +86,14 @@ bool BoundedByteLruCache::PrefetchWith(std::string key, LoaderFn loader,
                                        const std::function<bool(std::function<void()>)>& enqueue)
 {
     std::uint64_t generation = 0U;
-    if (key.empty() || !loader || !m_cache.BeginAsync(key, &generation))
+    if (key.empty() || !loader || !m_impl->cache.BeginAsync(key, &generation))
     {
         return false;
     }
     std::weak_ptr<BoundedByteLruCache> weak_self = weak_from_this();
     if (weak_self.expired())
     {
-        m_cache.CancelAsync(key, generation);
+        m_impl->cache.CancelAsync(key, generation);
         return false;
     }
     const std::string in_flight_key = key;
@@ -92,7 +109,7 @@ bool BoundedByteLruCache::PrefetchWith(std::string key, LoaderFn loader,
         });
     if (!queued)
     {
-        m_cache.CancelAsync(in_flight_key, generation);
+        m_impl->cache.CancelAsync(in_flight_key, generation);
     }
     return queued;
 }
@@ -129,12 +146,12 @@ bool BoundedByteLruCache::PrefetchAsset(std::string_view vfs_path,
 
 void BoundedByteLruCache::Clear()
 {
-    m_cache.Clear();
+    m_impl->cache.Clear();
 }
 
 AssetCacheStats BoundedByteLruCache::Stats() const
 {
-    const BoundedLruStats stats = m_cache.Stats();
+    const BoundedLruStats stats = m_impl->cache.Stats();
     return AssetCacheStats{
         .hits = stats.hits,
         .misses = stats.misses,
@@ -151,7 +168,7 @@ void BoundedByteLruCache::CompletePrefetch(const std::string& key,
                                            std::uint64_t expected_generation,
                                            std::optional<std::vector<std::uint8_t>> loaded)
 {
-    m_cache.CompleteAsync(key, expected_generation, std::move(loaded));
+    m_impl->cache.CompleteAsync(key, expected_generation, std::move(loaded));
 }
 
 } // namespace runtime

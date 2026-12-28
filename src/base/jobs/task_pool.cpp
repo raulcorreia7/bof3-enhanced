@@ -1,6 +1,5 @@
 #include "base/jobs/task_pool.h"
 
-#include "base/fs/fs.h"
 #include "base/os/os.h"
 
 #include <algorithm>
@@ -12,12 +11,6 @@
 #include <thread>
 #include <utility>
 #include <vector>
-
-#if defined(__linux__)
-  #include <cstdio>
-  #include <limits>
-  #include <sched.h>
-#endif
 
 namespace core::jobs
 {
@@ -289,43 +282,6 @@ void CompleteDroppedJob(TaskCounter* counter) noexcept
     }
 }
 
-unsigned int AvailableHardwareThreads() noexcept
-{
-    unsigned int count = std::thread::hardware_concurrency();
-#if defined(__linux__)
-    cpu_set_t mask{};
-    CPU_ZERO(&mask);
-    if (sched_getaffinity(0, sizeof(mask), &mask) == 0)
-    {
-        const int aff = CPU_COUNT(&mask);
-        if (aff > 0)
-        {
-            count = static_cast<unsigned int>(aff);
-        }
-    }
-    // Honor cgroup v2 CPU bandwidth quota when set (e.g. "200000 100000" -> 2 CPUs).
-    if (const core::memory::UniqueFile f = core::OpenFile("/sys/fs/cgroup/cpu.max", "r"); f)
-    {
-        unsigned long long quota = 0ULL;
-        unsigned long long period = 0ULL;
-        const int parsed = std::fscanf(f.get(), "%llu %llu", &quota, &period);
-        if (parsed == 2 && quota > 0ULL && period > 0ULL)
-        {
-            const unsigned long long max_q = std::numeric_limits<unsigned long long>::max();
-            const unsigned long long rounded = quota <= max_q - (period - 1ULL)
-                                                   ? (quota + period - 1ULL) / period
-                                                   : quota / period;
-            const unsigned long long clamped = std::max<unsigned long long>(1ULL, rounded);
-            const unsigned int cgroup_cpus = clamped > std::numeric_limits<unsigned int>::max()
-                                                 ? std::numeric_limits<unsigned int>::max()
-                                                 : static_cast<unsigned int>(clamped);
-            count = count > 0U ? std::min(count, cgroup_cpus) : cgroup_cpus;
-        }
-    }
-#endif
-    return count;
-}
-
 } // namespace
 
 struct TaskPool::Impl
@@ -355,7 +311,7 @@ struct TaskPool::Impl
         }
         if (worker_count == 0U)
         {
-            const unsigned int hardware = AvailableHardwareThreads();
+            const unsigned int hardware = core::AvailableHardwareThreads();
             const std::size_t available =
                 hardware > 1U ? static_cast<std::size_t>(hardware - 1U) : 1U;
             worker_count = std::clamp<std::size_t>(available > 2U ? available - 1U : 1U, 1U,

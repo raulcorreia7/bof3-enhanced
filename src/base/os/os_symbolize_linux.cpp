@@ -1,17 +1,18 @@
-#include "base/memory/raii.h"
 #include "base/os/os.h"
 #include "base/os/os_internal.h"
 
 #include <algorithm>
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <cxxabi.h>
+#include <elf.h>
 #include <filesystem>
 #include <fstream>
 #include <ios>
 #include <limits>
+#include <link.h>
 #include <memory>
 #include <span>
 #include <string>
@@ -20,40 +21,14 @@
 #include <utility>
 #include <vector>
 
-#if CORE_PLATFORM_LINUX
-  #include <cxxabi.h>
-  #include <elf.h>
-  #include <link.h>
-  #include <unistd.h>
-#elif CORE_PLATFORM_MACOS
-  #include <mach-o/dyld.h>
-  #include <mach-o/loader.h>
-#elif CORE_PLATFORM_WINDOWS
-  #ifndef WIN32_LEAN_AND_MEAN
-    #define WIN32_LEAN_AND_MEAN
-  #endif
-  #ifndef NOMINMAX
-    #define NOMINMAX
-  #endif
-// clang-format off
-#include <windows.h>
-#include <psapi.h>
-// clang-format on
-#endif
-
 namespace core
 {
 namespace
 {
 
-#if CORE_PLATFORM_LINUX
-constexpr unsigned kSymHexShiftBits = 4U;
-constexpr unsigned kSymHexNibbleMask = 0xFU;
 constexpr std::size_t kMaxElfNoteBytes = std::size_t{64U} * 1024U;
 constexpr std::size_t kNoteAlignBytes = 4U;
-constexpr std::size_t kGnuNoteNameBytes = 4U;
 constexpr std::uintptr_t kMaxZeroSizeFuncSpan = 0x10000U;
-constexpr std::string_view kLowerHexDigits = "0123456789abcdef";
 
 struct ElfFuncSymbol
 {
@@ -126,16 +101,11 @@ int FindMainModuleCallback(dl_phdr_info* info, [[maybe_unused]] std::size_t size
 
 constexpr unsigned char ElfSymbolType(unsigned char info) noexcept
 {
-  #if CORE_PTR32
+#if CORE_PTR32
     return ELF32_ST_TYPE(info);
-  #else
+#else
     return ELF64_ST_TYPE(info);
-  #endif
-}
-
-constexpr std::size_t AlignUp4(std::size_t n) noexcept
-{
-    return (n + (kNoteAlignBytes - 1U)) & ~(kNoteAlignBytes - 1U);
+#endif
 }
 
 bool ReadFileSlice(std::ifstream& in, std::uint64_t file_size, std::uint64_t offset,
@@ -163,46 +133,6 @@ bool ReadVectorSlice(std::ifstream& in, std::uint64_t file_size, std::uint64_t o
     return ReadFileSlice(
         in, file_size, offset,
         std::span<char>(reinterpret_cast<char*>(out.data()), out.size() * sizeof(T)));
-}
-
-std::string FormatHexLower(std::span<const char> bytes)
-{
-    std::string out;
-    out.reserve(bytes.size() * 2U);
-    for (const char ch : bytes)
-    {
-        const auto byte = static_cast<unsigned>(static_cast<unsigned char>(ch));
-        out.push_back(kLowerHexDigits[(byte >> kSymHexShiftBits) & kSymHexNibbleMask]);
-        out.push_back(kLowerHexDigits[byte & kSymHexNibbleMask]);
-    }
-    return out;
-}
-
-std::string ParseBuildIDNote(std::span<const char> bytes)
-{
-    std::size_t pos = 0U;
-    while (pos + sizeof(ElfW(Nhdr)) <= bytes.size())
-    {
-        ElfW(Nhdr) nhdr{};
-        std::memcpy(&nhdr, bytes.data() + pos, sizeof(nhdr));
-        pos += sizeof(nhdr);
-        const std::size_t name_padded = AlignUp4(static_cast<std::size_t>(nhdr.n_namesz));
-        const std::size_t desc_padded = AlignUp4(static_cast<std::size_t>(nhdr.n_descsz));
-        if (name_padded > bytes.size() - pos || desc_padded > bytes.size() - pos - name_padded)
-        {
-            break;
-        }
-        const bool is_gnu_build_id =
-            nhdr.n_type == NT_GNU_BUILD_ID && nhdr.n_namesz == kGnuNoteNameBytes &&
-            std::memcmp(bytes.data() + pos, "GNU\0", kGnuNoteNameBytes) == 0;
-        if (is_gnu_build_id && nhdr.n_descsz > 0U)
-        {
-            return FormatHexLower(
-                bytes.subspan(pos + name_padded, static_cast<std::size_t>(nhdr.n_descsz)));
-        }
-        pos += name_padded + desc_padded;
-    }
-    return {};
 }
 
 bool ValidateElfHeader(const ElfW(Ehdr) & ehdr) noexcept
@@ -274,12 +204,14 @@ std::string ReadElfBuildIDFromSections(std::ifstream& in, std::uint64_t file_siz
         {
             continue;
         }
-        std::vector<char> note_buf(static_cast<std::size_t>(sh.sh_size));
-        if (!ReadFileSlice(in, file_size, sh.sh_offset, note_buf))
+        std::vector<std::uint8_t> note_buf(static_cast<std::size_t>(sh.sh_size));
+        if (!ReadFileSlice(
+                in, file_size, sh.sh_offset,
+                std::span<char>(reinterpret_cast<char*>(note_buf.data()), note_buf.size())))
         {
             continue;
         }
-        std::string id = ParseBuildIDNote(note_buf);
+        std::string id = detail::ParseInMemoryElfBuildID(note_buf, kNoteAlignBytes);
         if (!id.empty())
         {
             return id;
@@ -407,8 +339,8 @@ std::string DemangleCppSymbol(const char* raw_name)
         return {raw_name};
     }
     int status = 0;
-    const memory::UniqueMalloc<char> demangled(
-        abi::__cxa_demangle(raw_name, nullptr, nullptr, &status));
+    const std::unique_ptr<char, decltype(&std::free)> demangled(
+        abi::__cxa_demangle(raw_name, nullptr, nullptr, &status), &std::free);
     if (status == 0 && demangled)
     {
         return {demangled.get()};
@@ -466,108 +398,24 @@ std::uintptr_t ComputeLoadBias(const ElfImageData& elf, std::uintptr_t module_ba
     }
     return module_base - elf.min_load_vaddr;
 }
-#endif
+
+} // namespace
+
+namespace detail
+{
 
 ProcessImageRange ComputeMainExecutableImageRange() noexcept
 {
-#if CORE_PLATFORM_LINUX
     MainModuleSearch search{};
     dl_iterate_phdr(&FindMainModuleCallback, &search);
     if (search.found && search.module_base < search.module_end)
     {
         return {.begin = search.module_base, .end = search.module_end};
     }
-#elif CORE_PLATFORM_WINDOWS
-    MODULEINFO mod{};
-    if (const HMODULE exe = GetModuleHandleW(nullptr);
-        exe != nullptr && GetModuleInformation(GetCurrentProcess(), exe, &mod, sizeof(mod)) != 0)
-    {
-        const auto base = reinterpret_cast<std::uintptr_t>(mod.lpBaseOfDll);
-        return {.begin = base, .end = base + static_cast<std::uintptr_t>(mod.SizeOfImage)};
-    }
-#elif CORE_PLATFORM_MACOS
-    const auto* header = reinterpret_cast<const mach_header_64*>(_dyld_get_image_header(0U));
-    if (header != nullptr && header->magic == MH_MAGIC_64)
-    {
-        const auto slide = static_cast<std::uintptr_t>(_dyld_get_image_vmaddr_slide(0U));
-        const auto* cmd = reinterpret_cast<const load_command*>(header + 1);
-        std::uintptr_t min_addr = std::numeric_limits<std::uintptr_t>::max();
-        std::uintptr_t max_addr = 0U;
-        for (std::uint32_t i = 0U; i < header->ncmds; ++i)
-        {
-            if (cmd->cmd == LC_SEGMENT_64)
-            {
-                const auto* seg = reinterpret_cast<const segment_command_64*>(cmd);
-                if (seg->vmsize > 0U && std::string_view(seg->segname) != "__PAGEZERO")
-                {
-                    const auto seg_begin = slide + static_cast<std::uintptr_t>(seg->vmaddr);
-                    const auto seg_end = seg_begin + static_cast<std::uintptr_t>(seg->vmsize);
-                    min_addr = std::min(min_addr, seg_begin);
-                    max_addr = std::max(max_addr, seg_end);
-                }
-            }
-            cmd = reinterpret_cast<const load_command*>(reinterpret_cast<const std::uint8_t*>(cmd) +
-                                                        cmd->cmdsize);
-        }
-        if (min_addr < max_addr)
-        {
-            return {.begin = min_addr, .end = max_addr};
-        }
-    }
-#endif
     return {};
 }
 
-}
-
-ProcessImageRange MainExecutableImageRange() noexcept
-{
-    static const ProcessImageRange s_range = ComputeMainExecutableImageRange();
-    return s_range;
-}
-
-#if CORE_PLATFORM_MACOS
-namespace
-{
-ProcessImageRange ComputeMacImageRange(std::uintptr_t target) noexcept
-{
-    const std::uint32_t image_count = _dyld_image_count();
-    for (std::uint32_t idx = 0U; idx < image_count; ++idx)
-    {
-        const auto* header = reinterpret_cast<const mach_header_64*>(_dyld_get_image_header(idx));
-        if (header == nullptr || header->magic != MH_MAGIC_64)
-        {
-            continue;
-        }
-        const auto slide = static_cast<std::uintptr_t>(_dyld_get_image_vmaddr_slide(idx));
-        const auto* cmd = reinterpret_cast<const load_command*>(header + 1);
-        std::uintptr_t min_addr = std::numeric_limits<std::uintptr_t>::max();
-        std::uintptr_t max_addr = 0U;
-        for (std::uint32_t i = 0U; i < header->ncmds; ++i)
-        {
-            if (cmd->cmd == LC_SEGMENT_64)
-            {
-                const auto* seg = reinterpret_cast<const segment_command_64*>(cmd);
-                if (seg->vmsize > 0U && std::string_view(seg->segname) != "__PAGEZERO")
-                {
-                    const auto seg_begin = slide + static_cast<std::uintptr_t>(seg->vmaddr);
-                    const auto seg_end = seg_begin + static_cast<std::uintptr_t>(seg->vmsize);
-                    min_addr = std::min(min_addr, seg_begin);
-                    max_addr = std::max(max_addr, seg_end);
-                }
-            }
-            cmd = reinterpret_cast<const load_command*>(reinterpret_cast<const std::uint8_t*>(cmd) +
-                                                        cmd->cmdsize);
-        }
-        if (min_addr < max_addr && target >= min_addr && target < max_addr)
-        {
-            return {.begin = min_addr, .end = max_addr};
-        }
-    }
-    return {};
-}
-}
-#endif
+} // namespace detail
 
 ProcessImageRange ImageRangeForAddress(const void* address) noexcept
 {
@@ -575,67 +423,23 @@ ProcessImageRange ImageRangeForAddress(const void* address) noexcept
     {
         return MainExecutableImageRange();
     }
-#if CORE_PLATFORM_LINUX
     MainModuleSearch search{.target = reinterpret_cast<std::uintptr_t>(address)};
     dl_iterate_phdr(&FindMainModuleCallback, &search);
     if (search.found && search.module_base < search.module_end)
     {
         return {.begin = search.module_base, .end = search.module_end};
     }
-#elif CORE_PLATFORM_WINDOWS
-    HMODULE mod_handle = nullptr;
-    if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
-                               GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                           static_cast<LPCWSTR>(address), &mod_handle) != 0 &&
-        mod_handle != nullptr)
-    {
-        MODULEINFO mod{};
-        if (GetModuleInformation(GetCurrentProcess(), mod_handle, &mod, sizeof(mod)) != 0)
-        {
-            const auto base = reinterpret_cast<std::uintptr_t>(mod.lpBaseOfDll);
-            return {.begin = base, .end = base + static_cast<std::uintptr_t>(mod.SizeOfImage)};
-        }
-    }
-#elif CORE_PLATFORM_MACOS
-    if (const ProcessImageRange range =
-            ComputeMacImageRange(reinterpret_cast<std::uintptr_t>(address));
-        range.begin < range.end)
-    {
-        return range;
-    }
-#endif
     return MainExecutableImageRange();
 }
 
 std::filesystem::path MainExecutablePath()
 {
-#if CORE_PLATFORM_LINUX
     // Follow the running image even if a build has replaced its original path.
     return "/proc/self/exe";
-#elif CORE_PLATFORM_WINDOWS
-    constexpr DWORD kPathCapacity = 32768U;
-    std::wstring path(kPathCapacity, L'\0');
-    const DWORD size = GetModuleFileNameW(nullptr, path.data(), kPathCapacity);
-    if (size > 0U && size < kPathCapacity)
-    {
-        path.resize(size);
-        return path;
-    }
-#elif CORE_PLATFORM_MACOS
-    std::uint32_t size = 0U;
-    (void)_NSGetExecutablePath(nullptr, &size);
-    std::vector<char> path(size);
-    if (size != 0U && _NSGetExecutablePath(path.data(), &size) == 0)
-    {
-        return path.data();
-    }
-#endif
-    return {};
 }
 
 std::string ReadBinaryBuildID(const std::filesystem::path& binary_path)
 {
-#if CORE_PLATFORM_LINUX
     if (binary_path.empty())
     {
         return {};
@@ -651,10 +455,6 @@ std::string ReadBinaryBuildID(const std::filesystem::path& binary_path)
         return {};
     }
     return std::move(elf.build_id);
-#else
-    (void)binary_path;
-    return {};
-#endif
 }
 
 SymbolizeResult SymbolizeAddressesPlatform(const std::filesystem::path& binary_path,
@@ -662,7 +462,6 @@ SymbolizeResult SymbolizeAddressesPlatform(const std::filesystem::path& binary_p
                                            std::uintptr_t module_base,
                                            std::span<const std::uintptr_t> addresses)
 {
-#if CORE_PLATFORM_LINUX
     SymbolizeResult result{};
     result.supported = true;
     ElfImageData elf{};
@@ -693,15 +492,6 @@ SymbolizeResult SymbolizeAddressesPlatform(const std::filesystem::path& binary_p
     result.ok = true;
     result.status = "ok";
     return result;
-#else
-    (void)binary_path;
-    (void)expected_build_id;
-    (void)module_base;
-    (void)addresses;
-    SymbolizeResult result;
-    result.status = "not supported yet";
-    return result;
-#endif
 }
 
-}
+} // namespace core

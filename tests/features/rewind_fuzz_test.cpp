@@ -1,6 +1,6 @@
 #include "base/memory/scratch_arena.h"
-#include "base/snapshot_codec.h"
 #include "features/rewind/rewind.h"
+#include "features/rewind/snapshot_codec.h"
 
 #include <algorithm>
 #include <array>
@@ -471,7 +471,7 @@ TEST_CASE("rewind_fuzz: owned capture reuse and accounting")
 
 TEST_CASE("rewind_fuzz: delta header validation and tight 8MiB GOP wraps")
 {
-    core::Lz4DeltaCodec codec;
+    runtime::Lz4DeltaCodec codec;
     std::vector<std::uint8_t> out;
 
     // Odd and non-multiple-of-256 sizes round-trip, and unused bitmap tail bits are rejected.
@@ -487,7 +487,7 @@ TEST_CASE("rewind_fuzz: delta header validation and tight 8MiB GOP wraps")
         }
         std::vector<std::uint8_t> delta;
         CHECK(codec.Encode(base, target, delta));
-        CHECK(core::Lz4DeltaCodec::Decode(base, delta, out));
+        CHECK(runtime::Lz4DeltaCodec::Decode(base, delta, out));
         CHECK(out == target);
 
         // Wrong page size (4096B / 512B), corrupt magic, and truncated headers fail cleanly.
@@ -495,14 +495,14 @@ TEST_CASE("rewind_fuzz: delta header validation and tight 8MiB GOP wraps")
         {
             auto bad_magic = delta;
             bad_magic[0] ^= 0x01U;
-            CHECK(!core::Lz4DeltaCodec::Decode(base, bad_magic, out));
+            CHECK(!runtime::Lz4DeltaCodec::Decode(base, bad_magic, out));
 
             auto old_page = delta;
             if (old_page.size() >= 10U)
             {
                 old_page[8] = 0x00U;
                 old_page[9] = 0x10U; // 4096
-                CHECK(!core::Lz4DeltaCodec::Decode(base, old_page, out));
+                CHECK(!runtime::Lz4DeltaCodec::Decode(base, old_page, out));
             }
 
             auto page_512 = delta;
@@ -510,19 +510,19 @@ TEST_CASE("rewind_fuzz: delta header validation and tight 8MiB GOP wraps")
             {
                 page_512[8] = 0x00U;
                 page_512[9] = 0x02U; // 512
-                CHECK(!core::Lz4DeltaCodec::Decode(base, page_512, out));
+                CHECK(!runtime::Lz4DeltaCodec::Decode(base, page_512, out));
             }
 
             auto truncated = delta;
             truncated.resize(delta.size() - 1U);
-            CHECK(!core::Lz4DeltaCodec::Decode(base, truncated, out));
+            CHECK(!runtime::Lz4DeltaCodec::Decode(base, truncated, out));
         }
         if (sz == 257U && delta.size() > 10U)
         {
             // 257 bytes = 2 pages; bits 2..7 in the 1-byte bitmap are out of bounds.
             auto oob_bit = delta;
             oob_bit[10] |= 0x80U;
-            CHECK(!core::Lz4DeltaCodec::Decode(base, oob_bit, out));
+            CHECK(!runtime::Lz4DeltaCodec::Decode(base, oob_bit, out));
         }
     }
 
@@ -530,7 +530,7 @@ TEST_CASE("rewind_fuzz: delta header validation and tight 8MiB GOP wraps")
     const std::vector<std::uint8_t> legacy_base(512U, 0x22U);
     std::vector<std::uint8_t> legacy_blob(16U, 0U);
     legacy_blob[1] = 0x02U; // 512 in little-endian u32
-    CHECK(!core::Lz4DeltaCodec::Decode(legacy_base, legacy_blob, out));
+    CHECK(!runtime::Lz4DeltaCodec::Decode(legacy_base, legacy_blob, out));
 
     // Multiple GOP wraps and budget eviction at tight 8 MiB budget with ~4.38 MiB frames.
     constexpr std::size_t kFrameBytes = (4UZ * 1024UZ * 1024UZ) + 137U;
@@ -598,9 +598,9 @@ void FuzzRandomGarbage(XorShift64& rng, std::span<const std::uint8_t> base)
         {
             b = static_cast<std::uint8_t>(rng.Next() & 0xFFU);
         }
-        (void)core::Lz4DeltaCodec::Decompress(junk, out, 64UZ * 1024UZ);
-        (void)core::Lz4DeltaCodec::Decode(base, junk, out);
-        (void)core::XorRleDecode(base, junk, out);
+        (void)runtime::Lz4DeltaCodec::Decompress(junk, out, 64UZ * 1024UZ);
+        (void)runtime::Lz4DeltaCodec::Decode(base, junk, out);
+        (void)runtime::XorRleDecode(base, junk, out);
     }
 }
 
@@ -635,7 +635,7 @@ void MutatePayload(XorShift64& rng, std::vector<std::uint8_t>& buf, std::size_t 
 TEST_CASE("rewind_fuzz: corrupt codecs")
 {
     XorShift64 rng{0xFEEDFACE12345678ULL};
-    core::Lz4DeltaCodec codec;
+    runtime::Lz4DeltaCodec codec;
     constexpr std::size_t kBaseSize = 8192U;
     std::vector<std::uint8_t> base(kBaseSize);
     for (std::uint8_t& b : base)
@@ -653,7 +653,7 @@ TEST_CASE("rewind_fuzz: corrupt codecs")
     std::vector<std::uint8_t> valid_rle;
     CHECK(codec.Compress(base, valid_comp));
     CHECK(codec.Encode(base, target, valid_delta));
-    CHECK(core::XorRleEncode(base, target, valid_rle));
+    CHECK(runtime::XorRleEncode(base, target, valid_rle));
 
     FuzzRandomGarbage(rng, base);
 
@@ -667,16 +667,16 @@ TEST_CASE("rewind_fuzz: corrupt codecs")
         MutatePayload(rng, mut_comp, mode, false);
         MutatePayload(rng, mut_delta, mode, true);
         MutatePayload(rng, mut_rle, mode, false);
-        (void)core::Lz4DeltaCodec::Decompress(mut_comp, out, 64UZ * 1024UZ);
-        (void)core::Lz4DeltaCodec::Decode(base, mut_delta, out);
-        (void)core::XorRleDecode(base, mut_rle, out);
+        (void)runtime::Lz4DeltaCodec::Decompress(mut_comp, out, 64UZ * 1024UZ);
+        (void)runtime::Lz4DeltaCodec::Decode(base, mut_delta, out);
+        (void)runtime::XorRleDecode(base, mut_rle, out);
     }
 
-    CHECK(core::Lz4DeltaCodec::Decompress(valid_comp, out));
+    CHECK(runtime::Lz4DeltaCodec::Decompress(valid_comp, out));
     CHECK(out == base);
-    CHECK(core::Lz4DeltaCodec::Decode(base, valid_delta, out));
+    CHECK(runtime::Lz4DeltaCodec::Decode(base, valid_delta, out));
     CHECK(out == target);
-    CHECK(core::XorRleDecode(base, valid_rle, out));
+    CHECK(runtime::XorRleDecode(base, valid_rle, out));
     CHECK(out == target);
 }
 } // namespace

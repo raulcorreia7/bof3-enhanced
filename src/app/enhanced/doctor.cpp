@@ -4,6 +4,7 @@
 #include "console/memcard.h"
 
 #include "base/build_info.h"
+#include "base/feature_flags.h"
 #include "base/os/os.h"
 #include "engine/diagnostics/crash.h"
 #include "engine/settings/options.h"
@@ -29,17 +30,9 @@ const char* PlatformName()
     return platform::HostPlatformName();
 }
 
-const char* ArchName()
+const char* ArchName() noexcept
 {
-#if CORE_ARCH_X64
-    return "x86_64";
-#elif CORE_ARCH_ARM64
-    return "arm64";
-#elif CORE_ARCH_X86
-    return "x86";
-#else
-    return "unknown";
-#endif
+    return core::kArchName.data();
 }
 
 bool PrintDiscStatus(const Options& options, const Settings& settings,

@@ -62,8 +62,8 @@
   #include "platform/window/update_process.h"
   #include "updater/update.h"
 #endif
+#include "engine/diagnostics/digest_log.h"
 #include "runtime/dev_room.h"
-#include "runtime/diagnostics/digest_log.h"
 #include "runtime/feedback.h"
 #include "runtime/game.h"
 #include "runtime/game_module.h"
@@ -1077,20 +1077,17 @@ static bool AdoptHostRenderer(Session& app, psx::IDiscSource& disc)
     {
         return false;
     }
-    if constexpr (core::kPlatformMobile)
+    if (platform::ActiveRenderer() == platform::ActiveRendererBackend::HardwareGLES)
     {
-        if (platform::ActiveRenderer() == platform::ActiveRendererBackend::HardwareGLES)
-        {
-            const std::string_view backend = platform::ActiveRendererName();
-            platform::ShowHostInfoDialog(
-                "OpenGL ES compatibility mode",
-                std::format("Running with hardware {} presentation because Vulkan is unavailable "
-                            "or OpenGL ES was selected. Gameplay runs on the GPU, while "
-                            "Vulkan-only features (overlay menu, widescreen, upscaling, shaders, "
-                            "and motion smoothing) are disabled.",
-                            backend.empty() ? "OpenGL ES" : backend));
-            return true;
-        }
+        const std::string_view backend = platform::ActiveRendererName();
+        platform::ShowHostInfoDialog(
+            "OpenGL ES compatibility mode",
+            std::format("Running with hardware {} presentation because Vulkan is unavailable "
+                        "or OpenGL ES was selected. Gameplay runs on the GPU, while "
+                        "Vulkan-only features (overlay menu, widescreen, upscaling, shaders, "
+                        "and motion smoothing) are disabled.",
+                        backend.empty() ? "OpenGL ES" : backend));
+        return true;
     }
     platform::ShowHostWarningDialog(
         "Software rendering",

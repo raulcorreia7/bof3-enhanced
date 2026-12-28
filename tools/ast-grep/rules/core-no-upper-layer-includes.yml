@@ -11,7 +11,7 @@ ignores:
   - "src/base/os/os_internal.h"
   - "src/base/os/os_posix.cpp"
   - "src/base/os/os_win32.cpp"
-  - "src/base/os/os_symbolize.cpp"
+  - "src/base/os/os_symbolize_linux.cpp"
 rule:
   kind: preproc_include
   has:

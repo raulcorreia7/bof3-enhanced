@@ -1,4 +1,4 @@
-#include "runtime/diagnostics/digest_log.h"
+#include "engine/diagnostics/digest_log.h"
 
 #include "console/bus/arena.h"
 #include "console/bus/console.h"

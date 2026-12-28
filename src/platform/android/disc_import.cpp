@@ -1,3 +1,4 @@
+#include "base/os/os.h"
 #include "base/text/strings.h"
 #include "platform/android/disc_import_abi.h"
 #include "platform/android/disc_import_internal.h"
@@ -11,7 +12,6 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
-#include <fcntl.h>
 #include <filesystem>
 #include <fstream>
 #include <ios>
@@ -25,46 +25,20 @@
 #include <string>
 #include <string_view>
 #include <system_error>
-#include <unistd.h>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 #include <zipconf.h>
-#ifdef _WIN32
-  #include <io.h>
-#endif
 
 namespace fs = std::filesystem;
 
 namespace
 {
 
-#if defined(O_CLOEXEC)
-constexpr int kOpenReadFlags = O_RDONLY | O_CLOEXEC;
-#elif defined(_WIN32)
-constexpr int kOpenReadFlags = O_RDONLY | O_BINARY;
-#else
-constexpr int kOpenReadFlags = O_RDONLY;
-#endif
-
-int OpenReadFd(const fs::path& path)
+std::ptrdiff_t ReadChars(int fd, std::span<char> dst) noexcept
 {
-#ifdef _WIN32
-    return ::_wopen(path.c_str(), kOpenReadFlags);
-#else
-    return ::open(path.c_str(), kOpenReadFlags);
-#endif
-}
-
-std::ptrdiff_t ReadFd(int fd, void* dst, std::size_t count) noexcept
-{
-#if defined(_WIN32)
-    constexpr std::size_t kMaxWinRead = static_cast<std::size_t>(std::numeric_limits<int>::max());
-    const auto clamped = static_cast<unsigned int>(std::min<std::size_t>(count, kMaxWinRead));
-    return ::read(fd, dst, clamped);
-#else
-    return ::read(fd, dst, count);
-#endif
+    return core::ReadBytesRaw(
+        fd, std::span<std::uint8_t>(reinterpret_cast<std::uint8_t*>(dst.data()), dst.size()));
 }
 
 } // namespace
@@ -173,7 +147,7 @@ public:
     {
         if (m_owns && m_fd >= 0)
         {
-            ::close(m_fd);
+            core::CloseFileRaw(m_fd);
         }
         m_fd = -1;
         m_owns = false;
@@ -848,8 +822,8 @@ bool CheckTrackDigest(const platform::RedumpTrackSpec& track, int fd, std::uint6
                  " bytes, got " + std::to_string(read_total) + " bytes).");
         return false;
     }
-    char extra = 0;
-    if (::read(fd, &extra, 1) > 0)
+    std::uint8_t extra = 0U;
+    if (core::ReadBytesRaw(fd, std::span<std::uint8_t>(&extra, 1UZ)) > 0)
     {
         err.Fail("Wrong size for " + track_name + " (file is larger than expected " +
                  std::to_string(track.size) + " bytes).");
@@ -869,7 +843,7 @@ bool StreamTrackChunk(int fd, std::vector<char>& buffer, std::size_t want, SHA1&
                       std::ofstream* output, const std::string& track_name, std::size_t& out_count,
                       ErrorOut& err)
 {
-    const auto got = ReadFd(fd, buffer.data(), want);
+    const auto got = ReadChars(fd, std::span<char>(buffer.data(), want));
     if (got < 0)
     {
         err.Fail("Read failed for " + track_name);
@@ -898,7 +872,7 @@ bool VerifyFdAgainstTrack(const platform::RedumpTrackSpec& track, int fd, std::o
         err.Fail("Missing " + std::string(track.name));
         return false;
     }
-    (void)::lseek(fd, 0, SEEK_SET);
+    core::RewindFdRaw(fd);
     SHA1 sha1;
     std::vector<char> buffer(kCopyBufferBytes);
     std::uint64_t read_total = 0ULL;
@@ -945,7 +919,7 @@ bool CopyFdStreamLoop(int fd, std::ofstream& out, int32_t idx, int32_t count,
         {
             return false;
         }
-        const auto got = ReadFd(fd, buffer.data(), buffer.size());
+        const auto got = ReadChars(fd, buffer);
         if (got < 0)
         {
             err.Fail("Read failed for " + label);
@@ -980,7 +954,7 @@ bool CopyFdNonEmpty(int fd, const fs::path& dest, int32_t idx, int32_t count,
         err.Fail("Cannot open " + label);
         return false;
     }
-    (void)::lseek(fd, 0, SEEK_SET);
+    core::RewindFdRaw(fd);
     std::ofstream out(dest, std::ios::binary | std::ios::trunc);
     if (!out.is_open())
     {
@@ -1015,12 +989,12 @@ std::optional<std::string> ReadFdBounded(int fd, std::size_t max_bytes, const st
         err.Fail("Cannot open " + label);
         return std::nullopt;
     }
-    (void)::lseek(fd, 0, SEEK_SET);
+    core::RewindFdRaw(fd);
     std::string out;
     std::array<char, kReadChunkBytes> buf{};
     while (true)
     {
-        const auto got = ReadFd(fd, buf.data(), buf.size());
+        const auto got = ReadChars(fd, buf);
         if (got < 0)
         {
             err.Fail("Read failed for " + label);
@@ -1491,8 +1465,8 @@ struct ZipFileCloser
 
 zip_t* OpenZipDupFd(int fd, ErrorOut& err)
 {
-    (void)::lseek(fd, 0, SEEK_SET);
-    const int open_fd = ::dup(fd);
+    core::RewindFdRaw(fd);
+    const int open_fd = core::DupFdRaw(fd);
     if (open_fd < 0)
     {
         err.Fail("Cannot open zip archive descriptor.");
@@ -1503,7 +1477,7 @@ zip_t* OpenZipDupFd(int fd, ErrorOut& err)
     if (archive == nullptr)
     {
         // zip_fdopen does NOT close open_fd on failure.
-        ::close(open_fd);
+        core::CloseFileRaw(open_fd);
         err.Fail("Cannot read zip archive.");
         return nullptr;
     }
@@ -1618,7 +1592,7 @@ bool RecordExtractedEntry(const fs::path& dest, std::string_view safe_rel, const
     {
         return true;
     }
-    const int file_fd = OpenReadFd(dest);
+    const int file_fd = core::OpenReadFileRaw(dest);
     if (file_fd < 0)
     {
         err.Fail("Cannot reopen extracted file: " + leaf);
@@ -1862,7 +1836,7 @@ bool VerifyRedumpTracks(const fs::path& dir, const ProgressCtx& progress, ErrorO
         }
         const auto& track = s_active_tracks[i];
         const fs::path path = dir / track.name;
-        const FdGuard fd(OpenReadFd(path), true);
+        const FdGuard fd(core::OpenReadFileRaw(path), true);
         if (fd.Get() < 0)
         {
             err.Fail("Missing " + std::string(track.name));

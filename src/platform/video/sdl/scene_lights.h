@@ -4,7 +4,6 @@
 
 #include "platform/video/render_overrides.h"
 #include "platform/video/sdl/sdl_state.h"
-#include <SDL3/SDL.h>
 
 #include <array>
 #include <cstddef>

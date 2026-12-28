@@ -5,12 +5,13 @@
 #include <span>
 #include <vector>
 
-namespace core
-{
-namespace memory
+namespace core::memory
 {
 class Arena;
 }
+
+namespace runtime
+{
 
 [[nodiscard]] bool XorRleEncode(std::span<const std::uint8_t> base,
                                 std::span<const std::uint8_t> target,
@@ -64,4 +65,4 @@ private:
     std::vector<std::uint64_t> m_lz4_state;
 };
 
-} // namespace core
+} // namespace runtime

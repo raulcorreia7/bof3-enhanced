@@ -34,6 +34,7 @@ void SetError(std::string* error_out, std::string message);
 
 [[nodiscard]] BackendPtr Create();
 void SetAndroidInitContext(AndroidInitContext context) noexcept;
+[[nodiscard]] bool InitPhysFsPlatform(const AndroidInitContext& ctx) noexcept;
 void UnmountAll(BackendState& state);
 [[nodiscard]] bool Mount(BackendState& state, const AssetLimits& limits,
                          const std::filesystem::path& path, MountPriority priority,

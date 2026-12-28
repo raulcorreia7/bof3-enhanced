@@ -160,17 +160,6 @@ SDL_AudioDeviceID ResolvePlaybackDeviceID(std::string_view device_name)
     return found;
 }
 
-bool SDLCALL WatchAudioAppEvent(void* userdata, SDL_Event* event)
-{
-    return AudioOut::OnAppEventWatch(userdata, event);
-}
-
-void SdlPullCallback(void* userdata, SDL_AudioStream* stream, int additional_amount,
-                     int total_amount)
-{
-    AudioOut::OnPullCallback(userdata, stream, additional_amount, total_amount);
-}
-
 const SDL_AudioSpec* ResolvePreferredStreamSpec(SDL_AudioDeviceID dev_id,
                                                 SDL_AudioSpec& desired) noexcept
 {
@@ -407,12 +396,52 @@ struct AudioOut::Impl
             [&](std::span<std::int16_t> s) { MixUISfxS16(s, is_muted); }, lp_enabled);
     }
 
-    bool OpenStream(AudioOut* owner)
+    static void SDLCALL OnPullCallback(void* userdata, SDL_AudioStream* sdl_stream,
+                                       int additional_amount, [[maybe_unused]] int total_amount)
+    {
+        if (auto* impl = static_cast<Impl*>(userdata))
+        {
+            impl->PullIntoStream(sdl_stream, additional_amount);
+        }
+    }
+
+    static bool SDLCALL OnAppEventWatch(void* userdata, SDL_Event* event)
+    {
+        if (auto* impl = static_cast<Impl*>(userdata); impl != nullptr && event != nullptr)
+        {
+            return impl->HandleAppEvent(event->type);
+        }
+        return true;
+    }
+
+    void SetPausedState(bool should_pause)
+    {
+        const std::scoped_lock lock(stream_mutex);
+        const bool prev = paused.exchange(should_pause, std::memory_order_acq_rel);
+        if (prev == should_pause)
+        {
+            return;
+        }
+        CORE_TRACE_EVENT("audio_param", "paused={}", should_pause ? 1 : 0);
+        if (!stream)
+        {
+            return;
+        }
+        if (should_pause)
+        {
+            (void)SDL_PauseAudioStreamDevice(static_cast<SDL_AudioStream*>(stream.get()));
+            return;
+        }
+        resampler.RequestRefill();
+        (void)SDL_ResumeAudioStreamDevice(static_cast<SDL_AudioStream*>(stream.get()));
+    }
+
+    bool OpenStream()
     {
         const SDL_AudioDeviceID dev_id = ResolvePlaybackDeviceID(device_name);
         SDL_AudioSpec desired{};
         const SDL_AudioSpec* desired_ptr = ResolvePreferredStreamSpec(dev_id, desired);
-        stream.reset(SDL_OpenAudioDeviceStream(dev_id, desired_ptr, &SdlPullCallback, owner));
+        stream.reset(SDL_OpenAudioDeviceStream(dev_id, desired_ptr, &Impl::OnPullCallback, this));
         if (!stream)
         {
             core::Log::Error("audio", "failed to open SDL audio stream: {}", SDL_GetError());
@@ -485,33 +514,33 @@ struct AudioOut::Impl
         return true;
     }
 
-    void RecoverForegroundStream(AudioOut* owner)
+    void RecoverForegroundStream()
     {
-        owner->SetPaused(false);
+        SetPausedState(false);
         const std::scoped_lock lock(stream_mutex);
         if (initialized && !output_muted.load(std::memory_order_acquire) &&
             (!stream || !SDL_ResumeAudioStreamDevice(static_cast<SDL_AudioStream*>(stream.get()))))
         {
             stream.reset();
-            (void)OpenStream(owner);
+            (void)OpenStream();
         }
     }
 
-    void RecoverDefaultDeviceIfLost(AudioOut* owner)
+    void RecoverDefaultDeviceIfLost()
     {
         const std::scoped_lock lock(stream_mutex);
         if (initialized && device_name.empty() && !output_muted.load(std::memory_order_acquire) &&
             !stream)
         {
-            (void)OpenStream(owner);
+            (void)OpenStream();
         }
     }
 
-    bool HandleAppEvent(AudioOut* owner, std::uint32_t event_type)
+    bool HandleAppEvent(std::uint32_t event_type)
     {
         if (event_type == SDL_EVENT_TERMINATING)
         {
-            owner->SetPaused(true);
+            SetPausedState(true);
             return true;
         }
         if (event_type == SDL_EVENT_WILL_ENTER_BACKGROUND ||
@@ -519,9 +548,10 @@ struct AudioOut::Impl
         {
             if (!in_background.exchange(true, std::memory_order_acq_rel))
             {
-                resume_after_background.store(!owner->IsPaused(), std::memory_order_release);
+                resume_after_background.store(!paused.load(std::memory_order_acquire),
+                                              std::memory_order_release);
             }
-            owner->SetPaused(true);
+            SetPausedState(true);
             return true;
         }
         if (event_type == SDL_EVENT_DID_ENTER_FOREGROUND)
@@ -529,7 +559,7 @@ struct AudioOut::Impl
             in_background.store(false, std::memory_order_release);
             if (resume_after_background.exchange(false, std::memory_order_acq_rel))
             {
-                RecoverForegroundStream(owner);
+                RecoverForegroundStream();
             }
             return true;
         }
@@ -537,7 +567,7 @@ struct AudioOut::Impl
              event_type == SDL_EVENT_AUDIO_DEVICE_ADDED) &&
             !in_background.load(std::memory_order_acquire))
         {
-            RecoverDefaultDeviceIfLost(owner);
+            RecoverDefaultDeviceIfLost();
         }
         return true;
     }
@@ -592,24 +622,6 @@ void AudioOut::PlayUISfx(std::span<const std::int16_t> stereo_pcm, int sample_ra
     }
 }
 
-void AudioOut::OnPullCallback(void* userdata, void* stream, int additional_amount,
-                              [[maybe_unused]] int total_amount)
-{
-    if (auto* self = static_cast<AudioOut*>(userdata))
-    {
-        self->m_impl->PullIntoStream(stream, additional_amount);
-    }
-}
-
-bool AudioOut::OnAppEventWatch(void* userdata, void* event_ptr)
-{
-    if (auto* self = static_cast<AudioOut*>(userdata); self != nullptr && event_ptr != nullptr)
-    {
-        return self->m_impl->HandleAppEvent(self, static_cast<const SDL_Event*>(event_ptr)->type);
-    }
-    return true;
-}
-
 bool AudioOut::Open()
 {
     if (m_impl->initialized)
@@ -629,7 +641,7 @@ bool AudioOut::Open()
         return false;
     }
     SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, "512");
-    if (!m_impl->OpenStream(this))
+    if (!m_impl->OpenStream())
     {
         if (initialized_here)
         {
@@ -637,7 +649,7 @@ bool AudioOut::Open()
         }
         return false;
     }
-    m_impl->event_watch_installed = SDL_AddEventWatch(WatchAudioAppEvent, this);
+    m_impl->event_watch_installed = SDL_AddEventWatch(&Impl::OnAppEventWatch, m_impl.get());
     m_impl->initialized = true;
     return true;
 }
@@ -650,7 +662,7 @@ void AudioOut::Close()
     }
     if (m_impl->event_watch_installed)
     {
-        SDL_RemoveEventWatch(WatchAudioAppEvent, this);
+        SDL_RemoveEventWatch(&Impl::OnAppEventWatch, m_impl.get());
         m_impl->event_watch_installed = false;
     }
     {
@@ -745,24 +757,7 @@ bool AudioOut::IsOutputMuted() const
 
 void AudioOut::SetPaused(bool paused)
 {
-    const std::scoped_lock lock(m_impl->stream_mutex);
-    const bool prev = m_impl->paused.exchange(paused, std::memory_order_acq_rel);
-    if (prev == paused)
-    {
-        return;
-    }
-    CORE_TRACE_EVENT("audio_param", "paused={}", paused ? 1 : 0);
-    if (!m_impl->stream)
-    {
-        return;
-    }
-    if (paused)
-    {
-        (void)SDL_PauseAudioStreamDevice(static_cast<SDL_AudioStream*>(m_impl->stream.get()));
-        return;
-    }
-    m_impl->resampler.RequestRefill();
-    (void)SDL_ResumeAudioStreamDevice(static_cast<SDL_AudioStream*>(m_impl->stream.get()));
+    m_impl->SetPausedState(paused);
 }
 
 bool AudioOut::IsPaused() const
@@ -797,7 +792,7 @@ void AudioOut::SetDeviceName(std::string_view name)
     if (m_impl->initialized && !m_impl->output_muted.load(std::memory_order_acquire))
     {
         m_impl->stream.reset();
-        (void)m_impl->OpenStream(this);
+        (void)m_impl->OpenStream();
     }
 }
 

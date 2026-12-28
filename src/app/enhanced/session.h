@@ -8,6 +8,7 @@
 
 #include "engine/dev/hot_reload.h"
 #include "engine/diagnostics/audio_recorder.h"
+#include "engine/diagnostics/digest_log.h"
 #include "engine/diagnostics/observe.h"
 #include "engine/diagnostics/spu_log.h"
 #include "engine/feedback/feedback_sinks.h"
@@ -20,7 +21,6 @@
 #include "features/registry.h"
 #include "platform/audio/audio_out.h"
 #include "platform/video/upscaler_module_abi.h"
-#include "runtime/diagnostics/digest_log.h"
 #include "runtime/dynamic_module.h"
 #include "runtime/machine.h"
 #include "ui/screens/overlay.h"
@@ -394,7 +394,7 @@ struct Session
     UpscalerModuleSlot* upscaler_module_slot = nullptr;
     psx::IDiscSource* active_disc = nullptr;
     platform::gfx::IHostVideo* active_video = nullptr;
-    HotReloadManager hot_reload;
+    std::unique_ptr<IHotReloadManager> hot_reload = CreateHotReloadManager();
     std::unique_ptr<runtime::Machine> machine;
     std::int64_t frame = 0;
     std::int64_t vsyncs = 0;
@@ -444,7 +444,7 @@ struct Session
     std::shared_ptr<BoundedByteLruCache> asset_cache;
     std::string asset_fingerprint;
     std::string disc_sha256;
-    SdlInputController input;
+    std::unique_ptr<IHostInput> input = CreateHostInput();
     std::uint32_t soak_state = 0;
     core::EventBus event_bus;
     EngineServices services;

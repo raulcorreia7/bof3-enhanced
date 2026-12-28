@@ -514,7 +514,6 @@ void SetChromaSmoothing(bool enabled);
 void SetAntiAliasMode(int mode);
 [[nodiscard]] int GetAntiAliasMode();
 void SetTextureFilter(int mode);
-void SetTexture3DFilter(int mode);
 void SetPixelArtSmoothing(int level);
 void SetTextureScale(int scale);
 void RegisterPostFilters() noexcept;

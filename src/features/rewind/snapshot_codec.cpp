@@ -1,4 +1,4 @@
-#include "base/snapshot_codec.h"
+#include "features/rewind/snapshot_codec.h"
 
 #include "base/math/endian.h"
 #include "base/math/math.h"
@@ -19,7 +19,7 @@
 #include <utility>
 #include <vector>
 
-namespace core
+namespace runtime
 {
 namespace
 {
@@ -658,4 +658,4 @@ bool Lz4DeltaCodec::Decode(std::span<const std::uint8_t> base, std::span<const s
     return true;
 }
 
-} // namespace core
+} // namespace runtime

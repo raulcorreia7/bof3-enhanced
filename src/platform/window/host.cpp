@@ -1,19 +1,11 @@
 #include "platform/window/host.h"
 
-#include "platform/video/sdl/vulkan_device.h"
-#include "platform/window/frame_pacer.h"
-#include "platform/window/sdl_convert.h"
-#ifdef __ANDROID__
-  #include <SDL3/SDL_system.h>
-
-  #include <jni.h>
-#endif
-
 #include "console/backend.h"
 #include "console/gpu/video.h"
 #include "console/kernel/vsync.h"
 
 #include "base/clock.h"
+#include "base/feature_flags.h"
 #include "base/fs/fs.h"
 #include "base/log/log.h"
 #include "base/log/metrics.h"
@@ -28,8 +20,12 @@
 #include "base/text/strings.h"
 #include "platform/api/events.h"
 #include "platform/api/handles.h"
+#include "platform/api/host_os.h"
 #include "platform/input/pad_input.h"
+#include "platform/video/sdl/vulkan_device.h"
 #include "platform/video/video.h"
+#include "platform/window/frame_pacer.h"
+#include "platform/window/sdl_convert.h"
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_cpuinfo.h>
 
@@ -86,27 +82,7 @@ const char* HostPlatformName() noexcept
 
 namespace
 {
-#if defined(__ANDROID__)
-inline constexpr bool kIsAndroid = true;
-#else
-inline constexpr bool kIsAndroid = false;
-#endif
-#if defined(__EMSCRIPTEN__)
-inline constexpr bool kIsWasm = true;
-#else
-inline constexpr bool kIsWasm = false;
-#endif
-inline constexpr bool kSupportsGles = kIsWasm || kIsAndroid;
-inline constexpr bool kSupportsVulkan = !kIsWasm;
-
-const char* HostExecutableBasePath() noexcept
-{
-#ifdef __ANDROID__
-    return SDL_GetAndroidInternalStoragePath();
-#else
-    return SDL_GetBasePath();
-#endif
-}
+inline constexpr bool kSupportsVulkan = !core::kPlatformWasm;
 
 constexpr std::string_view kPsyzMarkers = "DIWE";
 
@@ -509,228 +485,12 @@ HostHardwareInfo ProbeHostHardware() noexcept
     return {
         .logical_cpus = SDL_GetNumLogicalCPUCores(),
         .system_ram_mib = SDL_GetSystemRAM(),
-        .steam_deck =
-            core::EnvFlagTruthy("SteamDeck") || core::EnvFlagTruthy("SteamOS") ||
-            core::EnvFlagTruthy("GAMESCOPE_WAYLAND_DISPLAY") ||
-            core::EnvFlagTruthy("STEAM_GAMEPADUI") ||
-            gfx::QueryGpuFeatureCapabilities().adapter == gfx::GpuAdapterClass::SteamDeck,
+        .steam_deck = core::EnvFlagTruthy("SteamDeck") || core::EnvFlagTruthy("SteamOS") ||
+                      core::EnvFlagTruthy("GAMESCOPE_WAYLAND_DISPLAY") ||
+                      core::EnvFlagTruthy("STEAM_GAMEPADUI") ||
+                      gfx::QueryGpuFeatureCapabilities().adapter == gfx::GpuAdapterClass::SteamDeck,
     };
 }
-
-#ifdef __ANDROID__
-namespace
-{
-jobject CallAndroidSystemService(JNIEnv* env, jobject activity, jmethodID get_service,
-                                 const char* service_name) noexcept
-{
-    jstring name = env->NewStringUTF(service_name);
-    if (name == nullptr)
-    {
-        env->ExceptionClear();
-        return nullptr;
-    }
-    jobject service = env->CallObjectMethod(activity, get_service, name);
-    env->DeleteLocalRef(name);
-    if (env->ExceptionCheck())
-    {
-        env->ExceptionClear();
-        return nullptr;
-    }
-    return service;
-}
-
-jobject AcquireAndroidVibratorFromManager(JNIEnv* env, jobject activity,
-                                          jmethodID get_service) noexcept
-{
-    jobject manager = CallAndroidSystemService(env, activity, get_service, "vibrator_manager");
-    if (manager == nullptr)
-    {
-        return nullptr;
-    }
-    jobject vibrator = nullptr;
-    jclass mgr_cls = env->GetObjectClass(manager);
-    jmethodID get_default = mgr_cls != nullptr ? env->GetMethodID(mgr_cls, "getDefaultVibrator",
-                                                                  "()Landroid/os/Vibrator;")
-                                               : nullptr;
-    if (get_default != nullptr)
-    {
-        vibrator = env->CallObjectMethod(manager, get_default);
-        if (env->ExceptionCheck())
-        {
-            env->ExceptionClear();
-            vibrator = nullptr;
-        }
-    }
-    if (mgr_cls != nullptr)
-    {
-        env->DeleteLocalRef(mgr_cls);
-    }
-    env->DeleteLocalRef(manager);
-    return vibrator;
-}
-
-jobject AcquireAndroidVibrator(JNIEnv* env, jobject activity) noexcept
-{
-    jclass activity_cls = env->GetObjectClass(activity);
-    if (activity_cls == nullptr)
-    {
-        env->ExceptionClear();
-        return nullptr;
-    }
-    jmethodID get_service = env->GetMethodID(activity_cls, "getSystemService",
-                                             "(Ljava/lang/String;)Ljava/lang/Object;");
-    env->DeleteLocalRef(activity_cls);
-    if (get_service == nullptr)
-    {
-        env->ExceptionClear();
-        return nullptr;
-    }
-    if (SDL_GetAndroidSDKVersion() >= 31)
-    {
-        if (jobject vibrator = AcquireAndroidVibratorFromManager(env, activity, get_service);
-            vibrator != nullptr)
-        {
-            return vibrator;
-        }
-    }
-    return CallAndroidSystemService(env, activity, get_service, "vibrator");
-}
-
-bool VibrateWithEffectOrLegacy(JNIEnv* env, jobject vibrator, jclass vib_cls, jlong ms,
-                               int amplitude) noexcept
-{
-    if (SDL_GetAndroidSDKVersion() >= 26)
-    {
-        jclass eff_cls = env->FindClass("android/os/VibrationEffect");
-        jmethodID create_one_shot = eff_cls != nullptr
-                                        ? env->GetStaticMethodID(eff_cls, "createOneShot",
-                                                                 "(JI)Landroid/os/VibrationEffect;")
-                                        : nullptr;
-        jmethodID vibrate_eff =
-            env->GetMethodID(vib_cls, "vibrate", "(Landroid/os/VibrationEffect;)V");
-        bool ok = false;
-        if (create_one_shot != nullptr && vibrate_eff != nullptr)
-        {
-            jobject effect = env->CallStaticObjectMethod(eff_cls, create_one_shot, ms, amplitude);
-            if (!env->ExceptionCheck() && effect != nullptr)
-            {
-                env->CallVoidMethod(vibrator, vibrate_eff, effect);
-                ok = !env->ExceptionCheck();
-                env->DeleteLocalRef(effect);
-            }
-            env->ExceptionClear();
-        }
-        if (eff_cls != nullptr)
-        {
-            env->DeleteLocalRef(eff_cls);
-        }
-        return ok;
-    }
-    jmethodID vibrate_ms = env->GetMethodID(vib_cls, "vibrate", "(J)V");
-    if (vibrate_ms == nullptr)
-    {
-        env->ExceptionClear();
-        return false;
-    }
-    env->CallVoidMethod(vibrator, vibrate_ms, ms);
-    const bool ok = !env->ExceptionCheck();
-    env->ExceptionClear();
-    return ok;
-}
-} // namespace
-
-AndroidPlatformContext GetAndroidPlatformContext() noexcept
-{
-    return {
-        .jni_env = SDL_GetAndroidJNIEnv(),
-        .activity = SDL_GetAndroidActivity(),
-    };
-}
-
-bool VibrateHostDevice(std::uint16_t low_frequency, std::uint16_t high_frequency,
-                       std::uint32_t duration_ms) noexcept
-{
-    if (duration_ms == 0U || (low_frequency == 0U && high_frequency == 0U))
-    {
-        StopHostVibration();
-        return true;
-    }
-    auto* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
-    auto activity = static_cast<jobject>(SDL_GetAndroidActivity());
-    if (env == nullptr || activity == nullptr)
-    {
-        return false;
-    }
-    const auto free_activity =
-        core::memory::MakeScopeExit([env, activity]() noexcept { env->DeleteLocalRef(activity); });
-    jobject vibrator = AcquireAndroidVibrator(env, activity);
-    if (vibrator == nullptr)
-    {
-        return false;
-    }
-    bool ok = false;
-    jclass vib_cls = env->GetObjectClass(vibrator);
-    if (vib_cls != nullptr)
-    {
-        jmethodID has_vib = env->GetMethodID(vib_cls, "hasVibrator", "()Z");
-        const bool supported =
-            has_vib != nullptr && env->CallBooleanMethod(vibrator, has_vib) == JNI_TRUE;
-        env->ExceptionClear();
-        if (supported)
-        {
-            const std::uint32_t peak = std::max(static_cast<std::uint32_t>(low_frequency),
-                                                static_cast<std::uint32_t>(high_frequency));
-            const int amplitude = static_cast<int>(std::clamp((peak * 255U) / 65535U, 1U, 255U));
-            const auto ms = static_cast<jlong>(std::min<std::uint32_t>(duration_ms, 2000U));
-            ok = VibrateWithEffectOrLegacy(env, vibrator, vib_cls, ms, amplitude);
-        }
-        env->DeleteLocalRef(vib_cls);
-    }
-    env->DeleteLocalRef(vibrator);
-    return ok;
-}
-
-void StopHostVibration() noexcept
-{
-    auto* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
-    auto activity = static_cast<jobject>(SDL_GetAndroidActivity());
-    if (env == nullptr || activity == nullptr)
-    {
-        return;
-    }
-    const auto free_activity =
-        core::memory::MakeScopeExit([env, activity]() noexcept { env->DeleteLocalRef(activity); });
-    jobject vibrator = AcquireAndroidVibrator(env, activity);
-    if (vibrator == nullptr)
-    {
-        return;
-    }
-    jclass vib_cls = env->GetObjectClass(vibrator);
-    if (vib_cls != nullptr)
-    {
-        jmethodID cancel = env->GetMethodID(vib_cls, "cancel", "()V");
-        if (cancel != nullptr)
-        {
-            env->CallVoidMethod(vibrator, cancel);
-            env->ExceptionClear();
-        }
-        env->DeleteLocalRef(vib_cls);
-    }
-    env->DeleteLocalRef(vibrator);
-}
-#else
-AndroidPlatformContext GetAndroidPlatformContext() noexcept
-{
-    return {};
-}
-
-bool VibrateHostDevice(std::uint16_t, std::uint16_t, std::uint32_t) noexcept
-{
-    return false;
-}
-
-void StopHostVibration() noexcept {}
-#endif
 
 std::string ProbeGPUDrivers()
 {
@@ -863,7 +623,7 @@ std::optional<RendererMode> ParseRendererMode(std::string_view text) noexcept
     {
         return RendererMode::Vulkan;
     }
-    if constexpr (kSupportsGles)
+    if constexpr (core::kSupportsGlesRenderer)
     {
         if (core::EqualsIgnoreCaseAscii(trimmed, "opengles") ||
             core::EqualsIgnoreCaseAscii(trimmed, "gles") ||
@@ -1100,11 +860,11 @@ bool TryVulkanCandidate(RendererMode mode, bool has_fallback, ActiveRendererBack
 
 bool TryGlesCandidateBackend(RendererMode mode, bool has_fallback, bool& tried_gles)
 {
-    if constexpr (kIsAndroid)
+    if constexpr (core::kPlatformAndroid)
     {
         tried_gles = true;
     }
-    if constexpr (kSupportsGles)
+    if constexpr (core::kSupportsGlesRenderer)
     {
         if (InitHardwareGlesFallback(mode))
         {
@@ -1126,7 +886,7 @@ bool TrySoftwareCandidate(RendererMode mode, bool tried_gles)
     {
         return true;
     }
-    if constexpr (kIsAndroid)
+    if constexpr (core::kPlatformAndroid)
     {
         if (!tried_gles)
         {
@@ -1188,16 +948,17 @@ static bool InitRenderer()
     if (!resolved.has_value())
     {
         s_host.last_init_error =
-            kSupportsGles ? "Renderer must be auto, vulkan, opengles (or gles/opengl), or software."
-                          : "Renderer must be auto, vulkan, or software.";
+            core::kSupportsGlesRenderer
+                ? "Renderer must be auto, vulkan, opengles (or gles/opengl), or software."
+                : "Renderer must be auto, vulkan, or software.";
         return false;
     }
     const RendererMode mode = *resolved;
     const RendererFallbackPlan plan =
-        ResolveRendererFallbackPlan(mode, kSupportsVulkan, kSupportsGles);
+        ResolveRendererFallbackPlan(mode, kSupportsVulkan, core::kSupportsGlesRenderer);
     if (plan.count == 0U)
     {
-        if constexpr (kIsWasm)
+        if constexpr (core::kPlatformWasm)
         {
             if (mode == RendererMode::Vulkan)
             {
@@ -1554,13 +1315,13 @@ bool SaveRgba32PNG(const std::filesystem::path& path, std::span<const std::uint8
 
 std::filesystem::path ExecutableDir()
 {
-    const char* base = HostExecutableBasePath();
+    const char* base = detail::HostExecutableBasePath();
     return base != nullptr ? std::filesystem::path(base) : std::filesystem::path{};
 }
 
 std::filesystem::path BundledModsDir(const std::filesystem::path& exe_dir)
 {
-    return kIsAndroid ? (exe_dir / "bundled-mods") : (exe_dir / "mods");
+    return core::kPlatformAndroid ? (exe_dir / "bundled-mods") : (exe_dir / "mods");
 }
 
 std::filesystem::path ResolveConfigDir(std::string_view config_name, std::string_view extra_marker)
@@ -1575,9 +1336,8 @@ std::filesystem::path ResolveConfigDir(std::string_view config_name, std::string
         return exe_dir;
     }
     const std::string pref_app = std::format("{}-port", config_name);
-    const core::memory::UniqueHandle<char, SdlDeleter<SDL_free>> pref(
-        SDL_GetPrefPath("", pref_app.c_str()));
-    return pref ? std::filesystem::path(pref.get()) : std::filesystem::path{};
+    const std::string pref = HostOs().PrefPath("", pref_app.c_str());
+    return pref.empty() ? std::filesystem::path{} : std::filesystem::path(pref);
 }
 
 bool OpenDirectoryURL(const std::filesystem::path& dir)
@@ -1646,7 +1406,7 @@ constexpr std::int64_t kMinPresentIntervalNs = 1;
 void SleepPacedNs(std::int64_t sleep_ns) noexcept
 {
     // Browser requestAnimationFrame paces the main loop; blocking inside a tick stalls JS.
-    if constexpr (kIsWasm)
+    if constexpr (core::kPlatformWasm)
     {
         return;
     }

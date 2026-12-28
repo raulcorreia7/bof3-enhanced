@@ -1,5 +1,6 @@
 #pragma once
 
+#include "platform/video/sdl/gpu_policy.h"
 #include "platform/video/sdl/sdl_handles.h"
 #include "platform/video/sdl/sdl_passes.h"
 #include "platform/video/sdl/sdl_state.h"
@@ -16,11 +17,7 @@ std::uint64_t ComputeGPUMemoryBytes() noexcept;
 
 [[nodiscard]] inline unsigned EffectiveMaxTextureDim() noexcept
 {
-#ifdef __ANDROID__
-    return MaxRenderTargetDim(true);
-#else
-    return MaxRenderTargetDim(false, ActiveGPU().res.swiftshader);
-#endif
+    return MaxRenderTargetDim(kCurrentGpuPlatformPolicy.is_android, ActiveGPU().res.swiftshader);
 }
 
 struct LightViewQuery
@@ -332,7 +329,8 @@ EnsurePostTarget(PostPassResource& slot, unsigned w, unsigned h,
 [[nodiscard]] constexpr bool ShouldWarmDeferredPipelines(bool is_android,
                                                          GpuFeatureTier tier) noexcept
 {
-    return !is_android && tier != GpuFeatureTier::Basic;
+    return ResolveGpuPlatformPolicy(is_android).warm_deferred_pipelines &&
+           tier != GpuFeatureTier::Basic;
 }
 
 PostPassResource& PostPass(PostSlot slot) noexcept;
