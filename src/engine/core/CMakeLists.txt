@@ -87,7 +87,6 @@ bof3_add_library(
         text/strings.h
         text/utf8.h
         toml/toml.h
-        toml/toml_table.h
     PUBLIC_LIBS platform ankerl::unordered_dense
     PRIVATE_LIBS yyjson::yyjson wuffs::wuffs
 )
