@@ -84,19 +84,19 @@ guarantee; use original hardware or a permitted emulator and check the
 Every Classic default is fixed at hardware behavior and guarded by an automated test or boundary
 check:
 
-| Area                  | Hardware behavior                                                                                                   | Source                                   | Guard                                        |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- | -------------------------------------------- |
-| Resolution & sampling | 1x VRAM (`internal_res = 1`), nearest output & texture sampling, no post filters                                    | PSX-SPX GPU                              | `classic_test`                               |
-| Aspect ratio          | Exact PS1 visible area PAR (`128/105` for NTSC 320x240, `2560/2800 * 4/3`)                                          | PSX-SPX GPU Video Timings + ITU-R BT.601 | `classic_test`                               |
-| Color & dithering     | 15-bit RGB555 output; 4x4 Bayer dithering obeys GP0 `E1h` bit 9 (`PSYZ_DITHER_AUTO`)                                | PSX-SPX GP0 `E1h`                        | `classic_test`, `gpu_conformance_test`       |
-| Frame pacing          | Progressive NTSC `59.826 Hz` (`29913/500`) / PAL `50 Hz`, machine-time paced (`kVsyncOff`)                          | PSX-SPX GPU Video Timings                | `classic_test`, `engine_test`                |
-| HBlank / `VSync(1)`   | Deterministic GPU-cycle HBlank model (`3413` NTSC / `3406` PAL cycles/line, reaches `>= 0xF1`)                      | PSX-SPX GPU Timings                      | `classic_test`, `audio_cd_vsync_test`        |
-| Audio                 | 44.1 kHz stereo SPU (Gaussian interp, reverb, noise, PMON, sweep, capture), no host low-pass                        | PSX-SPX SPU                              | `classic_test`, `audio_test`                 |
-| CD-ROM                | Modelled 1x/2x seek & sector cadence (`fast_cd_load = false`)                                                       | PSX-SPX CD-ROM                           | `classic_test`, `audio_cd_vsync_test`        |
-| Memory cards          | Standard 128 KB raw images (`card1`/`card2`), hardware VBlank latency                                               | PSX-SPX Memory Card                      | `classic_test`, `memcard_test`               |
-| Input                 | Digital pad (`0x41`) on port 1, fixed keyboard + gamepad + mobile touch pad, no turbo                               | PSX-SPX Controllers                      | `classic_test`                               |
-| CLI & config          | Only `[DISC]`, `--fullscreen`, `--version`, `--build-info`, `--help`; only `disc`, `card1`, `card2`, `fullscreen`   | Scope contract                           | `classic_test`                               |
-| Link & layer boundary | No `bof3_engine`/cheats/rewind/UI2D/ImGui; no `<SDL3/...>` above frontend (desktop Classic lives in `bof3-classic`) | `arch_rules.txt`                         | `classic_headless_symbol_check`, `make lint` |
+| Area                  | Hardware behavior                                                                                                   | Source                                   | Guard                                         |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- | --------------------------------------------- |
+| Resolution & sampling | 1x VRAM (`internal_res = 1`), nearest output & texture sampling, no post filters                                    | PSX-SPX GPU                              | `classic_parity_test`                         |
+| Aspect ratio          | Exact PS1 visible area PAR (`128/105` for NTSC 320x240, `2560/2800 * 4/3`)                                          | PSX-SPX GPU Video Timings + ITU-R BT.601 | `classic_parity_test`                         |
+| Color & dithering     | 15-bit RGB555 output; 4x4 Bayer dithering obeys GP0 `E1h` bit 9 (`PSYZ_DITHER_AUTO`)                                | PSX-SPX GP0 `E1h`                        | `classic_parity_test`, `gpu_conformance_test` |
+| Frame pacing          | Progressive NTSC `59.826 Hz` (`29913/500`) / PAL `50 Hz`, machine-time paced (`kVsyncOff`)                          | PSX-SPX GPU Video Timings                | `classic_parity_test`, `engine_test`          |
+| HBlank / `VSync(1)`   | Deterministic GPU-cycle HBlank model (`3413` NTSC / `3406` PAL cycles/line, reaches `>= 0xF1`)                      | PSX-SPX GPU Timings                      | `classic_parity_test`, `audio_cd_vsync_test`  |
+| Audio                 | 44.1 kHz stereo SPU (Gaussian interp, reverb, noise, PMON, sweep, capture), no host low-pass                        | PSX-SPX SPU                              | `classic_parity_test`, `audio_test`           |
+| CD-ROM                | Modelled 1x/2x seek & sector cadence (`fast_cd_load = false`)                                                       | PSX-SPX CD-ROM                           | `classic_parity_test`, `audio_cd_vsync_test`  |
+| Memory cards          | Standard 128 KB raw images (`card1`/`card2`), hardware VBlank latency                                               | PSX-SPX Memory Card                      | `classic_parity_test`, `memcard_test`         |
+| Input                 | Digital pad (`0x41`) on port 1, fixed keyboard + gamepad + mobile touch pad, no turbo                               | PSX-SPX Controllers                      | `classic_parity_test`                         |
+| CLI & config          | Only `[DISC]`, `--fullscreen`, `--version`, `--build-info`, `--help`; only `disc`, `card1`, `card2`, `fullscreen`   | Scope contract                           | `classic_parity_test`                         |
+| Link & layer boundary | No `bof3_engine`/cheats/rewind/UI2D/ImGui; no `<SDL3/...>` above frontend (desktop Classic lives in `bof3-classic`) | `arch_rules.txt`                         | `classic_headless_symbol_check`, `make lint`  |
 
 ## Host policies and porting interfaces
 

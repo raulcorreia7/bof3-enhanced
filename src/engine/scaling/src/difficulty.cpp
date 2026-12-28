@@ -230,35 +230,34 @@ DifficultyScalingState TransitionDifficultyMode(DifficultyScalingState s, int ne
     return s;
 }
 
-DifficultyScalingState TransitionDragonTrialTier(DifficultyScalingState s, int tier) noexcept
+namespace
 {
-    s.world_tier = std::clamp(tier, kWorldTierMin, kWorldTierMax);
-    if (s.world_tier != kWorldTierNeutral)
+DifficultyScalingState ReconcileDragonTrialMode(DifficultyScalingState s) noexcept
+{
+    if (s.world_tier != kWorldTierNeutral || s.director != kDirectorOff)
     {
         s.mode = kDifficultyModeDragonTrial;
         s.monster_level_scaling = kAreaScalingOff;
     }
-    else if (s.director == kDirectorOff && s.mode == kDifficultyModeDragonTrial)
+    else if (s.mode == kDifficultyModeDragonTrial)
     {
         s.mode = kDifficultyModeOff;
     }
     return s;
+}
+} // namespace
+
+DifficultyScalingState TransitionDragonTrialTier(DifficultyScalingState s, int tier) noexcept
+{
+    s.world_tier = std::clamp(tier, kWorldTierMin, kWorldTierMax);
+    return ReconcileDragonTrialMode(s);
 }
 
 DifficultyScalingState TransitionDragonTrialDirector(DifficultyScalingState s,
                                                      int director) noexcept
 {
     s.director = std::clamp(director, kDirectorOff, kMaxDirectorMode);
-    if (s.director != kDirectorOff)
-    {
-        s.mode = kDifficultyModeDragonTrial;
-        s.monster_level_scaling = kAreaScalingOff;
-    }
-    else if (s.world_tier == kWorldTierNeutral && s.mode == kDifficultyModeDragonTrial)
-    {
-        s.mode = kDifficultyModeOff;
-    }
-    return s;
+    return ReconcileDragonTrialMode(s);
 }
 
 DifficultyScalingState TransitionEnemyLevelPreset(DifficultyScalingState s, int preset) noexcept

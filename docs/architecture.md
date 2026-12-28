@@ -61,26 +61,25 @@ flowchart TD
     L1 --> L0
 ```
 
-| If you are changing...                    | Start here                                                                                                                                                                                                     |
-| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Boot, session policy, or `EngineServices` | [`src/hosts/enhanced`](../src/hosts/enhanced), starting at `runtime::GameMain`                                                                                                                                 |
-| Platform HAL contracts (`platform_api`)   | [`src/engine/platform/api`](../src/engine/platform/api) (`IHostVideo`, `IUi2dRenderer`, `IWindowHost`, `ILauncherWindow`, `IHostOs`)                                                                           |
-| Settings domains or `ISettingsRegistry`   | [`src/engine/settings`](../src/engine/settings) (`cli_options.h`, `video_settings.h`, `audio_settings.h`, `gameplay_settings.h`, `ui_settings.h`, `mod_settings.h`, `debug_settings.h`, `settings_registry.h`) |
-| Menu contracts, navigation, or rendering  | [`src/engine/ui/menu/menu_contracts.h`](../src/engine/ui/menu/menu_contracts.h), [Overlay](overlay.md), then [`src/engine/ui`](../src/engine/ui)                                                               |
-| Saves, snapshots, or loaded game images   | [`src/engine/runtime`](../src/engine/runtime), [`src/engine/core/snapshot_codec.h`](../src/engine/core/snapshot_codec.h), and [`src/compat/psx`](../src/compat/psx)                                            |
-| Game callbacks and shared ABI types       | [`src/games/bof3`](../src/games/bof3) and [`src/sdk`](../src/sdk)                                                                                                                                              |
-| Optional runtime data overrides           | [`data/`](../data) and [`src/engine/data/data_loaders.h`](../src/engine/data/data_loaders.h)                                                                                                                   |
+| If you are changing...                   | Start here                                                                                                                                                                                                     |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Boot, session policy, or lifecycle       | [`src/hosts/enhanced`](../src/hosts/enhanced), starting at `runtime::GameMain`                                                                                                                                 |
+| Platform HAL contracts (`platform_api`)  | [`src/engine/platform/api`](../src/engine/platform/api) (`IHostVideo`, `IUi2dRenderer`, `IWindowHost`, `ILauncherWindow`, `IHostOs`)                                                                           |
+| Settings domains or `ISettingsRegistry`  | [`src/engine/settings`](../src/engine/settings) (`cli_options.h`, `video_settings.h`, `audio_settings.h`, `gameplay_settings.h`, `ui_settings.h`, `mod_settings.h`, `debug_settings.h`, `settings_registry.h`) |
+| Menu contracts, navigation, or rendering | [`src/engine/ui/menu/menu_contracts.h`](../src/engine/ui/menu/menu_contracts.h), [Overlay](overlay.md), then [`src/engine/ui`](../src/engine/ui)                                                               |
+| Saves, snapshots, or loaded game images  | [`src/engine/runtime`](../src/engine/runtime), [`src/engine/rewind/snapshot_codec.h`](../src/engine/rewind/snapshot_codec.h), and [`src/compat/psx`](../src/compat/psx)                                        |
+| Game callbacks and shared ABI types      | [`src/games/bof3`](../src/games/bof3) and [`src/sdk`](../src/sdk)                                                                                                                                              |
+| Optional runtime data overrides          | [`data/`](../data) and [`src/engine/data/data_loaders.h`](../src/engine/data/data_loaders.h)                                                                                                                   |
 
 ### Key architectural contracts
 
 - **`platform_api` (`src/engine/platform/api/`)**: pure zero-SDL3 `INTERFACE` target defining opaque
   handles, shared video enums/POD types (`video_types.h`), engine-owned `HostEvent`, `IHostVideo`,
   `IUi2dRenderer`, `IWindowHost`, `ILauncherWindow`, `IHostOs`, and backend factories
-  (`CreateVideoBackend`, `CreateAudioBackend`, `CreateInputBackend`, `CreateWindowHost`,
-  `CreateLauncherWindow`). Upper layers (`src/engine/`, `src/engine/`, `src/engine/ui/`,
-  `src/hosts/launcher/`) have zero `<SDL3/*>` includes, and `src/engine/settings/video_settings.h`
-  plus `src/engine/ui/screens/views.h` depend only on `platform/api/video_types.h` rather than
-  concrete `platform/video/video.h`.
+  (`CreateInputBackend`, `CreateWindowHost`, `CreateLauncherWindow`, `CreateUi2dRenderer`). Upper
+  layers (`src/engine/`, `src/engine/ui/`, `src/hosts/launcher/`) have zero `<SDL3/*>` includes, and
+  `src/engine/settings/video_settings.h` plus `src/engine/ui/screens/views.h` depend only on
+  `platform/api/video_types.h` rather than concrete `platform/video/video.h`.
 - **Deep-module private-header locks & shift-left size ratchet**: `arch_rules.txt` permanently
   forbids cross-module includes of private internal headers (`src/engine/ui/screens/internal.h`,
   `src/engine/modding/script/detail/*`, `src/engine/platform/video/sdl/internal.h`,
@@ -98,8 +97,6 @@ flowchart TD
 - **Menu contracts (`src/engine/ui/menu/menu_contracts.h`)**: pure `IMenuHost` and
   `IMenuContributor` interfaces keep contributors free of `options.h`, `settings_table.h`,
   `OverlayState`, and SDL3.
-- **Subsystem composition (`src/hosts/enhanced/engine_services.h`)**: `EngineServices` and
-  `ISubsystem` organize session initialization, settings notifications, and shutdown hooks.
 - **Game/engine separation and hot-reloadable modules**: `src/games/bof3/CMakeLists.txt` owns
   `bof3_define_shared_game_module` (`game.so` / `game.dll`), keeping `src/hosts/enhanced/` free of
   game-archive sources. Generic shadow-copy loading lives in `src/sdk/runtime/module_abi.h` and
@@ -199,17 +196,16 @@ sequenceDiagram
     Engine->>Mach: runtime::Machine::Create(disc, game, platform::Sdl3VideoBackend)
     Mach->>Game: game.on_boot(disc, overlays) -> InstallEmiLoader
     Mach->>Kernel: psx::AttachDisc + StartGame(RunGameTrampoline)
-    Engine->>Engine: PrepareToRun -> InitHostPlatform + RegisterAndEnableFeatures
+    Engine->>Engine: PrepareToRun -> InitHostPlatform + RegisterFeatures
     Engine->>Mach: EngineApplication::Tick (session_loop.cpp) -> RunVBlank
 ```
 
 - **Functions crossed:** `main` -> `bof3::EnhancedGame` -> `runtime::GameMain` -> `RunSession` ->
   `OpenDisc` (`psx::LocateDisc`, `psx::VerifyDisc`) -> `CreateOrResetMachine` ->
-  `runtime::Machine::Create` -> `bof3::OnBoot` (`BindDefaultArenas`, `RegisterBssSlab`,
-  `RegisterResidentRegion`, `InstallEmiLoader`) -> `psx::AttachDisc` ->
-  `psx::StartGame(RunGameTrampoline)` -> `PrepareToRun` (`platform::InitHostPlatform`,
-  `RegisterAndEnableFeatures`, `InstallWindowedServices`) -> `RunGameLoop` ->
-  `EngineApplication::Run` (`bof3-classic` takes the shorter `bof3::RunApp` ->
+  `runtime::Machine::Create` -> `bof3::OnBoot` (`BindDefaultArenas`, `RegisterResidentRegion`,
+  `InstallEmiLoader`) -> `psx::AttachDisc` -> `psx::StartGame(RunGameTrampoline)` -> `PrepareToRun`
+  (`platform::InitHostPlatform`, feature registration, `InstallWindowedServices`) -> `RunGameLoop`
+  -> `EngineApplication::Run` (`bof3-classic` takes the shorter `bof3::RunApp` ->
   `runtime::Machine::Create` -> `RunPaced` path with no `engine` layer).
 - **Interfaces crossed:** `psx::IDiscSource` (CUE image or `OpenExtractedTree`), `psx::IVideo`
   (`platform::Sdl3VideoBackend`), `runtime::ISaveSlotCodec`, `runtime::IUISkinProvider`,
@@ -217,9 +213,9 @@ sequenceDiagram
 - **Copies:** Disc boot sectors read into `std::vector<uint8_t>` during verification; `bof3::OnBoot`
   binds static PS1 arena and BSS slabs by raw pointer (zero copy).
 - **Ownership:** `RunSession` owns `std::unique_ptr<psx::IDiscSource>` and `Session` (which owns
-  `std::unique_ptr<runtime::Machine>`, `SessionObserver`, `SpuLogger`, and
-  `platform::DigestLogger`); `runtime::Machine` owns `psx::Console`, `runtime::OverlayRegistry`, and
-  the `minicoro` game coroutine, and binds itself as active `Console`/`IVideo` for its lifetime.
+  `std::unique_ptr<runtime::Machine>`, `SessionObserver`, and `platform::DigestLogger`);
+  `runtime::Machine` owns `psx::Console`, `runtime::OverlayRegistry`, and the `minicoro` game
+  coroutine, and binds itself as active `Console`/`IVideo` for its lifetime.
 
 ### 2. One VBlank (`input -> machine step -> audio -> present`)
 
@@ -234,7 +230,7 @@ flowchart TD
 
 - **Functions crossed:** `EngineApplication::Tick` -> `IHost::PlanTicks`
   (`platform::PollHostEvents`, `SdlInputController::PollRouter`, `platform::PacedLoop::BeginTick`)
-  -> `EngineApplication::StepVBlanks` -> `IHost::PollInput` -> `features.OnInputAll` ->
+  -> `EngineApplication::StepVBlanks` -> `IHost::PollInput` -> feature input hooks ->
   `features.OnVBlankAll(before)` -> `runtime::Machine::RunVBlank` (`SetPads`,
   `psx::RefreshPadBuffers`, `psx::ResumeGame` -> game C runs to `VSync` -> `psx::YieldAtVSync`,
   `psx::DeliverCdSectors`, `psx::RunKernelVBlank`, `psx::PumpAudioVBlank`, `psx::ConsumeOneVBlank`)
@@ -244,12 +240,12 @@ flowchart TD
   (`OverlayController::AfterVBlank`).
 - **Interfaces crossed:** `IHost` (`WindowHost`/`HeadlessHost`), `IInput`, `IFeature`, `IVideo`,
   `platform::IOverlayHooks`, `platform::IEventListener`.
-- **Copies:** `PumpAudioVBlank` fills `Machine::m_audio` (`std::vector<int16_t>`, 735 stereo
+- **Copies:** `PumpAudioVBlank` fills the machine's PCM buffer (`std::vector<int16_t>`, 735 stereo
   frames/VBlank); `AudioOut::PushVBlank` copies into `AudioRingResampler`'s lock-free ring, which
   the SDL audio pull thread resamples into the SDL3 audio stream.
-- **Ownership:** `Machine` retains ownership of `m_audio` and exposes a non-owning `std::span` to
-  `AudioOut` and `AudioRecorder`; `Sdl3VideoBackend` owns VRAM and swapchain textures on the main
-  thread.
+- **Ownership:** `Machine` retains ownership of its audio buffer and exposes a non-owning
+  `std::span` to `AudioOut` and `AudioRecorder`; `Sdl3VideoBackend` owns VRAM and swapchain textures
+  on the main thread.
 
 ### 3. Overlay open and a setting change
 
@@ -285,13 +281,12 @@ flowchart TD
 ```
 
 - **Functions crossed:** `Machine::Snapshot` / `Machine::SnapshotToArena` -> `CanSnapshot` ->
-  `AddMachineSnapshotChunks` (`OverlayRegistry::SerializeImagesChunk`,
+  snapshot chunk serialization (`OverlayRegistry::SerializeImagesChunk`,
   `MemoryArenas::CaptureSnapshot`, `CaptureResidentStateInto` with guest-pointer packing,
-  `AppendHardwareChunksTo`: `IVideo::CaptureSnapshot` GPU VRAM readback, `CaptureSpuSnapshot`,
-  `CaptureSndSnapshot`, `CaptureCdSnapshot`, `Console::CaptureMemCardSnapshot`,
-  `CaptureVSyncSnapshot`). For disk saves: `AttachSlotMeta` -> `WriteSnapshotBytes` -> an atomic
-  write. The manual slot command drains the disk queue and reports the result of its synchronous
-  write. Background captures can queue writes through `DiskWorker`. For rewind:
+  `AppendHardwareChunksTo`: `IVideo::CaptureSnapshot` GPU VRAM readback, SPU/libsnd/CD/memory-card
+  snapshots, and `CaptureVSyncSnapshot`). For disk saves: `AttachSlotMeta` -> `WriteSnapshotBytes`
+  -> an atomic write. The manual slot command drains the disk queue and reports the result of its
+  synchronous write. Background captures can queue writes through `DiskWorker`. For rewind:
   `overlay_detail::MaybeCaptureRewindSnapshot` -> `core::RewindBuffer::Push` (`Lz4DeltaCodec`
   keyframe/delta). Restore reverses the path via `Machine::Restore` (`SnapshotReader::Open`, full
   validation before mutation, `RestoreResidentStateFrom`, `RestoreInstalledImages`,

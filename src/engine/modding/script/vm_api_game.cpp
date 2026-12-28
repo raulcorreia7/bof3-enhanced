@@ -282,34 +282,29 @@ int LuaInventoryGrant(lua_State* state)
     return 0;
 }
 
-int LuaGameMessage(lua_State* state)
+template <void (IModActions::*ActionFn)(std::string_view)> int LuaStageActionText(lua_State* state)
 {
     auto& self = VmImpl::Self(state);
     std::string text = VmImpl::Text(state, kMinArgIdx);
     self.Stage(
-        [&self, msg = std::move(text)]
+        [&self, value = std::move(text)]
         {
             if (self.m_actions != nullptr)
             {
-                self.m_actions->Message(msg);
+                (self.m_actions->*ActionFn)(value);
             }
         });
     return 0;
 }
 
+int LuaGameMessage(lua_State* state)
+{
+    return LuaStageActionText<&IModActions::Message>(state);
+}
+
 int LuaGameCue(lua_State* state)
 {
-    auto& self = VmImpl::Self(state);
-    std::string id = VmImpl::Text(state, kMinArgIdx);
-    self.Stage(
-        [&self, cue = std::move(id)]
-        {
-            if (self.m_actions != nullptr)
-            {
-                self.m_actions->Cue(cue);
-            }
-        });
-    return 0;
+    return LuaStageActionText<&IModActions::Cue>(state);
 }
 
 int LuaGameSetFlag(lua_State* state)

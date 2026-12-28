@@ -8,11 +8,11 @@ its owning code, the source wins and this index should be updated.
 
 | Document                     | Purpose                                                                                                   | Owner subsystem                                                                |
 | ---------------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| [play.md](play.md)           | First-run setup, CLI flags, updates, pack installation, saves, and troubleshooting (archive `README.md`). | `src/hosts/launcher/`, `src/hosts/enhanced/`                                   |
-| [settings.md](settings.md)   | CLI flags, controls, display and lighting options, saves, log paths, and TOML reference.                  | `src/engine/settings/`                                                         |
+| [play.md](play.md)           | First-run setup, controls overview, updates, packs, saves, and troubleshooting (archive `README.md`).     | `src/hosts/launcher/`, `src/hosts/enhanced/`                                   |
+| [settings.md](settings.md)   | Canonical CLI flags, controls, display and lighting options, saves, log paths, and `bof3.toml` reference. | `src/engine/settings/`                                                         |
 | [updates.md](updates.md)     | Launcher auto-updates, CLI update tools, rollback, and mod catalog downloads.                             | `src/engine/updater/`, `src/hosts/launcher/`, `src/engine/modding/mod_store.h` |
 | [verifying.md](verifying.md) | SHA-256 checksums, Sigstore build-provenance attestations, and SPDX SBOM verification.                    | `.github/workflows/release.yml`, `tools/check_release_assets.py`               |
-| [qol.md](qol.md)             | Quality-of-life feature design choices and their impact on faithful play.                                 | `src/games/bof3/qol/`, `src/engine/settings/`                                  |
+| [qol.md](qol.md)             | Player guide to QoL toggles, mode presets, scaling, Enemy Action Tickets, and `--vanilla`.                | `src/games/bof3/qol/`, `src/games/bof3/cheats/`, `src/engine/settings/`        |
 
 ## Modding and localization
 

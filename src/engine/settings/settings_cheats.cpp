@@ -89,9 +89,8 @@ void SetDifficultyScalingMode(Settings& s, int v)
     WriteDifficultyState(s, scaling::TransitionDifficultyMode(ReadDifficultyState(s), v));
 }
 
-void SetWorldTier(Settings& s, int v)
+void SyncDragonTrialScalingModes(Settings& s) noexcept
 {
-    WriteDifficultyState(s, scaling::TransitionDragonTrialTier(ReadDifficultyState(s), v));
     if (s.cheats.world_tier > 0 || s.cheats.dragon_trial_director > 0)
     {
         s.cheats.boss_scaling_mode = scaling::kBossScalingTiered;
@@ -104,19 +103,16 @@ void SetWorldTier(Settings& s, int v)
     }
 }
 
+void SetWorldTier(Settings& s, int v)
+{
+    WriteDifficultyState(s, scaling::TransitionDragonTrialTier(ReadDifficultyState(s), v));
+    SyncDragonTrialScalingModes(s);
+}
+
 void SetDragonTrialDirector(Settings& s, int v)
 {
     WriteDifficultyState(s, scaling::TransitionDragonTrialDirector(ReadDifficultyState(s), v));
-    if (s.cheats.dragon_trial_director > 0 || s.cheats.world_tier > 0)
-    {
-        s.cheats.boss_scaling_mode = scaling::kBossScalingTiered;
-        s.cheats.enemy_pack_scaling = scaling::kEnemyPackAdaptive;
-    }
-    else
-    {
-        s.cheats.boss_scaling_mode = scaling::kBossScalingNative;
-        s.cheats.enemy_pack_scaling = scaling::kEnemyPackOff;
-    }
+    SyncDragonTrialScalingModes(s);
 }
 
 void SetScalingCurve(Settings& s, int v)
