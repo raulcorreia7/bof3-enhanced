@@ -293,6 +293,10 @@ TEST_CASE("update_pipeline: version tag and checksum helpers")
     CHECK(runtime::CompareVersions("1.2.0", "1.10.0") < 0);
     CHECK(runtime::CompareVersions("0.3.0-rc.1", "0.3.0") < 0);
     CHECK(runtime::CompareVersions("0.3.0", "0.3.0-rc.1") > 0);
+    CHECK(runtime::CompareVersions("0.13.0-rc.10", "0.13.0-rc.2") > 0);
+    CHECK(runtime::CompareVersions("0.13.0-1", "0.13.0-alpha") < 0);
+    CHECK(runtime::CompareVersions("0.13.0-alpha", "0.13.0-alpha.1") < 0);
+    CHECK(runtime::CompareVersions("0.13.0-RC.1", "0.13.0-rc.1") == 0);
 
     std::string tag;
     CHECK(runtime::ParseLatestReleaseTag(
@@ -934,6 +938,59 @@ TEST_CASE("update_pipeline: build metadata and release array selection")
         runtime::CheckForUpdateWithSourceAndFetcher(custom, fetch_mixed, "0.1.0");
     CHECK(stable_pick.ok);
     CHECK(stable_pick.tag == "v1.5.0");
+
+    // Non-stable channels skip drafts and select the highest SemVer even when an older
+    // prerelease appears earlier in the array.
+    const auto fetch_unsorted = [](std::string_view, std::size_t)
+    {
+        return runtime::UpdateFetchResult{
+            .ok = true,
+            .body = Bytes(R"([{"tag_name":"v3.0.0-draft","draft":true,"prerelease":true},)"
+                          R"({"tag_name":"v1.9.0-rc.2","draft":false,"prerelease":true},)"
+                          R"({"tag_name":"v2.1.0","draft":false,"prerelease":false},)"
+                          R"({"tag_name":"v1.9.0-rc.10","draft":false,"prerelease":true}])"),
+            .error = {},
+        };
+    };
+    for (const std::string_view ch : {"prerelease", "beta", "dev"})
+    {
+        custom.channel = std::string(ch);
+        const runtime::UpdateCheck highest =
+            runtime::CheckForUpdateWithSourceAndFetcher(custom, fetch_unsorted, "1.0.0");
+        CHECK(highest.ok);
+        CHECK(highest.tag == "v2.1.0");
+    }
+
+    // Atom fallback also selects the highest SemVer rather than the first prerelease entry.
+    constexpr std::string_view kAtomHigherStable = R"(<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <entry>
+    <id>tag:github.com,2008:Repository/1/v0.12.0-rc.1</id>
+    <link rel="alternate" href="https://github.com/raulcorreia7/bof3-enhanced/releases/tag/v0.12.0-rc.1"/>
+    <title>Enhanced 0.12.0-rc.1</title>
+  </entry>
+  <entry>
+    <id>tag:github.com,2008:Repository/1/v0.13.0</id>
+    <link rel="alternate" href="https://github.com/raulcorreia7/bof3-enhanced/releases/tag/v0.13.0"/>
+    <title>Enhanced 0.13.0</title>
+  </entry>
+</feed>)";
+    const runtime::UpdateFetchFn atom_highest_fetch = [&](std::string_view url, std::size_t)
+    {
+        if (url == "https://github.com/raulcorreia7/bof3-enhanced/releases.atom")
+        {
+            return runtime::UpdateFetchResult{
+                .ok = true, .body = Bytes(kAtomHigherStable), .error = {}};
+        }
+        return runtime::UpdateFetchResult{
+            .ok = false, .body = {}, .error = "Server returned HTTP 403"};
+    };
+    runtime::UpdateSourceConfig beta_atom{};
+    beta_atom.channel = "beta";
+    const runtime::UpdateCheck atom_pick =
+        runtime::CheckForUpdateWithSourceAndFetcher(beta_atom, atom_highest_fetch, "0.11.0");
+    CHECK(atom_pick.ok);
+    CHECK(atom_pick.tag == "v0.13.0");
 }
 
 TEST_CASE("update_pipeline: stage update")
@@ -1164,7 +1221,7 @@ TEST_CASE("update_pipeline: configurable update sources")
     derived.channel = "prerelease";
     derived.allow_custom = true;
     CHECK(runtime::ResolveUpdateSource(derived, resolved, error));
-    CHECK(resolved.feed_url == "https://api.github.com/repos/someone/port/releases?per_page=1");
+    CHECK(resolved.feed_url == "https://api.github.com/repos/someone/port/releases?per_page=10");
     CHECK(resolved.download_base == "https://github.com/someone/port/releases/download/");
 
     const auto rejected = [](const runtime::UpdateSourceConfig& config)
@@ -1948,18 +2005,26 @@ TEST_CASE("updater: StripVersionBuildMetadata and FormatPlayerChangelog hide SHA
     CHECK(runtime::StripVersionBuildMetadata("0.8.3") == "0.8.3");
 
     const std::string raw = "### Highlights\n"
-                            "- Faster loading (#216) abc1234\n"
+                            "- **Faster loading** with `bof3.toml` (#216) abc1234\n"
                             "- Checksums in SHA256SUMS.txt\n"
                             "- Full Changelog: https://github.com/example/compare/v1...v2\n"
-                            "- Cleaner water reflections.\n";
+                            "- __Cleaner__ water reflections.\n";
     const std::string formatted = runtime::FormatPlayerChangelog(raw);
     CHECK(formatted.find("Highlights") != std::string::npos);
-    CHECK(formatted.find("Faster loading") != std::string::npos);
+    CHECK(formatted.find("Faster loading with bof3.toml") != std::string::npos);
     CHECK(formatted.find("Cleaner water reflections.") != std::string::npos);
+    CHECK(formatted.find("**") == std::string::npos);
+    CHECK(formatted.find("__") == std::string::npos);
+    CHECK(formatted.find('`') == std::string::npos);
     CHECK(formatted.find("SHA256") == std::string::npos);
     CHECK(formatted.find("https://") == std::string::npos);
     CHECK(formatted.find("#216") == std::string::npos);
     CHECK(formatted.find("abc1234") == std::string::npos);
+
+    CHECK(runtime::FormatUpdateSize(0U).empty());
+    CHECK(runtime::FormatUpdateSize(512U) == "512 B");
+    CHECK(runtime::FormatUpdateSize(840UZ * 1024UZ) == "840 KB");
+    CHECK(runtime::FormatUpdateSize(28730982UZ) == "27.4 MB");
 }
 
 }

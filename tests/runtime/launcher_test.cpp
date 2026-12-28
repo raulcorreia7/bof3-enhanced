@@ -660,7 +660,7 @@ TEST_CASE("launcher: card decision, changelog, countdown and content presentatio
     CHECK(card.actions[2] == runtime::CardAction::SkipVersion);
     CHECK(card.actions[3] == runtime::CardAction::Later);
     CHECK(card.title == "Enhanced 0.6.0");
-    CHECK(card.versions == "0.5.0  ->  0.6.0");
+    CHECK(card.versions == "v0.5.0 -> v0.6.0");
     CHECK(card.notes.find("Changelog details for 0.6.0") != std::string::npos);
     CHECK(card.notes.find("Registered content: content 1") != std::string::npos);
     CHECK(card.message.find("7s") != std::string::npos);
@@ -760,7 +760,7 @@ skipped_version = "0.8.0"
     const runtime::UpdateCheck dev_check =
         runtime::CheckForUpdateWithSourceAndFetcher(dev_cfg, array_fetch, "1.0.0");
     CHECK(dev_check.ok);
-    CHECK(dev_check.latest_version == "1.9.0");
+    CHECK(dev_check.latest_version == "2.0.0-beta.1");
 
     std::filesystem::remove_all(root);
 }

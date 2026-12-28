@@ -1286,71 +1286,54 @@ void AppendCompactBuildRows(ui::PageBuilder& builder, std::string_view prefix)
     const core::BuildInfo& build = core::GetBuildInfo();
     const core::RuntimeModuleInfo mod = core::GetActiveGameModuleInfo();
     const core::ResolvedBuildCommits commits = core::ResolveBuildCommits(build, mod);
-    ui::Row version = ui::Header(
-        std::format("Engine {}", core::FormatDisplayVersion(build.version, build.git_commit)));
-    version.id = std::format("{}.version", prefix);
-    version.help = "Current engine version and commit.";
-    builder.Add(std::move(version));
-    ui::Row mod_row = ui::Header(std::format("Game module {} ({}, ABI {})", mod.version,
-                                             commits.module_commit, mod.abi_version));
-    mod_row.id = std::format("{}.game_module", prefix);
-    mod_row.help = "Loaded game module version, commit, and ABI version.";
-    builder.Add(std::move(mod_row));
-    ui::Row decomp_row = ui::Header(std::format("Decomp {}", commits.decomp_commit));
-    decomp_row.id = std::format("{}.decomp", prefix);
-    decomp_row.help = "Pinned PlayStation decompilation commit.";
-    builder.Add(std::move(decomp_row));
-}
-
-void AppendInstalledBuildGroup(ui::PageBuilder& builder, OverlayState& ov)
-{
-    builder.Group("Status & Installed Build", "group:installed_build");
-    ui::Row status_row =
-        ui::Header(ov.cfg.updater.status ? ov.cfg.updater.status()
-                                         : std::string("Use the launcher to update."));
-    status_row.id = "updates.status";
-    status_row.help = "Current updater state and any pending update staged for next launch.";
-    builder.Add(std::move(status_row));
-    AppendCompactBuildRows(builder, "updates");
-    builder.EndGroup();
+    const auto add_info = [&](std::string label, std::string_view suffix, std::string_view help)
+    {
+        ui::Row row = ui::Header(std::move(label));
+        row.id = std::format("{}.{}", prefix, suffix);
+        row.help = std::string(help);
+        builder.Add(std::move(row));
+    };
+    add_info(std::format("Engine {}", core::FormatDisplayVersion(build.version, build.git_commit)),
+             "version", "Current engine version and commit.");
+    add_info(std::format("Game module {} ({}, ABI {})", core::FormatDisplayVersion(mod.version),
+                         commits.module_commit, mod.abi_version),
+             "game_module", "Loaded game module version, commit, and ABI version.");
+    add_info(std::format("Decomp {}", commits.decomp_commit), "decomp",
+             "Pinned PlayStation decompilation commit.");
 }
 
 void AppendUpdateChannelRow(ui::PageBuilder& builder, OverlayState& ov)
 {
     static constexpr std::array<std::string_view, 3> kChannels = {"stable", "beta", "dev"};
-    ui::Row row;
-    row.kind = ui::Row::Kind::Value;
+    ui::Row row = ui::Choice(
+        "Release Channel", {"Stable", "Beta", "Dev"},
+        [&ov]
+        {
+            if (ov.cfg.host.settings == nullptr)
+            {
+                return 0;
+            }
+            const auto it = std::ranges::find(kChannels, ov.cfg.host.settings->update_channel);
+            return it == kChannels.end() ? 0 : static_cast<int>(it - kChannels.begin());
+        },
+        [&ov](int value)
+        {
+            if (ov.cfg.host.settings == nullptr)
+            {
+                return;
+            }
+            const auto idx = static_cast<std::size_t>(
+                core::math::Clamp(value, 0, static_cast<int>(kChannels.size()) - 1));
+            ov.cfg.host.settings->update_channel = std::string(kChannels[idx]);
+            SaveCurrentSettings(ov);
+            if (ov.cfg.updater.on_channel_change)
+            {
+                ov.cfg.updater.on_channel_change(kChannels[idx]);
+            }
+        },
+        "Select update release channel: Stable, Beta, or Dev. Takes effect immediately.");
     row.id = "updates.channel_selector";
     row.setting_id = "updates.channel";
-    row.label = "Release Channel";
-    row.help = "Select update release channel: Stable, Beta, or Dev.";
-    row.min = 0;
-    row.max = static_cast<int>(kChannels.size()) - 1;
-    row.step = 1;
-    row.options = {"Stable", "Beta", "Dev"};
-    row.get = [&ov]
-    {
-        if (ov.cfg.host.settings == nullptr)
-        {
-            return 0;
-        }
-        const auto it = std::ranges::find(std::span<const std::string_view>(kChannels),
-                                          ov.cfg.host.settings->update_channel);
-        return it == std::span<const std::string_view>(kChannels).end()
-                   ? 0
-                   : static_cast<int>(it - std::span<const std::string_view>(kChannels).begin());
-    };
-    row.set = [&ov](int value)
-    {
-        if (ov.cfg.host.settings == nullptr)
-        {
-            return;
-        }
-        const auto idx = static_cast<std::size_t>(
-            core::math::Clamp(value, 0, static_cast<int>(kChannels.size()) - 1));
-        ov.cfg.host.settings->update_channel = std::string(kChannels[idx]);
-        SaveCurrentSettings(ov);
-    };
     builder.Add(std::move(row));
 }
 
@@ -1380,13 +1363,33 @@ void AppendUpdateActionsGroup(ui::PageBuilder& builder, OverlayState& ov)
     AppendUpdateActionRow(builder, ov, "action:updates_check", "Check for Updates",
                           "Check the selected release channel for a newer version.",
                           ov.cfg.updater.check_async, "Checking for updates...");
+    AppendUpdateActionRow(builder, ov, "action:updates_apply_now", "Update Now (Restart)",
+                          "Download, verify, and restart the game to apply the latest update.",
+                          ov.cfg.updater.apply_now_async, "Starting update...",
+                          "Download, verify, and restart to install the update now?");
     AppendUpdateActionRow(builder, ov, "action:updates_stage_next_launch", "Stage for Next Launch",
                           "Download, verify, and prepare an update to apply on the next launch.",
                           ov.cfg.updater.stage_next_launch_async,
                           "Staging update for next launch...");
-    AppendUpdateActionRow(builder, ov, "action:updates_verify_files", "Verify Files",
-                          "Verify installation integrity and any staged next-launch update.",
-                          ov.cfg.updater.verify_files_async, "Verifying files...");
+    if (ov.cfg.host.settings != nullptr && !ov.cfg.host.settings->update_skip_version.empty())
+    {
+        ui::Row clear_skip = ui::Action(
+            "Clear Skipped Version",
+            [&ov]
+            {
+                if (ov.cfg.updater.clear_skip_version)
+                {
+                    ov.cfg.updater.clear_skip_version();
+                }
+                ov.cfg.host.settings->update_skip_version.clear();
+                SaveCurrentSettings(ov);
+                PushToast(ov, "Cleared skipped update version", ActiveTheme(ov).accent);
+            },
+            [&ov] { return core::FormatDisplayVersion(ov.cfg.host.settings->update_skip_version); },
+            {}, "Stop ignoring the skipped release so automatic prompts can show it again.");
+        clear_skip.id = "action:updates_clear_skip";
+        builder.Add(std::move(clear_skip));
+    }
     builder.EndGroup();
 }
 
@@ -1397,38 +1400,44 @@ void BuildUpdatesPage(ui::PageBuilder& builder, ui::MenuContext& context)
         return;
     }
     OverlayState& ov = *context.overlay;
+    builder.Group("Installed Build & Status", "group:installed_build");
+    builder.Header(ov.cfg.updater.status ? ov.cfg.updater.status()
+                                         : std::string("Use the launcher to update."),
+                   "updates.status");
+    AppendCompactBuildRows(builder, "updates");
+    builder.EndGroup();
     AppendUpdateActionsGroup(builder, ov);
-    AppendInstalledBuildGroup(builder, ov);
     builder.Group("Preferences", "group:updates");
     AppendUpdateChannelRow(builder, ov);
-    (void)builder.Setting("updates.check_automatically");
-    (void)builder.Setting("updates.prompt_enabled");
-    (void)builder.Setting("updates.auto_apply");
-    (void)builder.Setting("updates.show_changelog");
-    (void)builder.Setting("content.enabled");
-    (void)builder.Setting("content.auto_update");
+    for (const std::string_view id :
+         {"updates.check_automatically", "updates.prompt_enabled", "updates.auto_apply",
+          "updates.show_changelog", "content.enabled", "content.auto_update"})
+    {
+        (void)builder.Setting(id);
+    }
     builder.EndGroup();
     const bool show_adv =
         context.expander_open ? context.expander_open("system.updates:advanced", false) : false;
     builder.Expander("Recovery & Advanced Sources", "system.updates:advanced", false, {},
-                     [] { return std::string("Repair & custom URLs"); });
-    if (show_adv)
+                     [] { return std::string("Verify, repair & custom URLs"); });
+    if (!show_adv)
     {
-        AppendUpdateActionRow(
-            builder, ov, "action:updates_force_reinstall", "Force Reinstall / Repair",
-            "Re-download and verify even if already on the latest version.",
-            ov.cfg.updater.force_reinstall_async, "Starting force reinstall...",
-            "Re-download and verify this installation? Saves and settings are kept.");
-        (void)builder.Setting("updates.target");
-        (void)builder.Setting("updates.repository");
-        (void)builder.Setting("updates.feed_url");
-        (void)builder.Setting("updates.download_base");
-        (void)builder.Setting("updates.allow_custom_source");
-        (void)builder.Setting("updates.prompt_timeout_seconds");
-        (void)builder.Setting("updates.check_frequency_hours");
-        (void)builder.Setting("content.manifest_url");
-        (void)builder.Setting("content.manifest_file");
-        (void)builder.Setting("content.allow_custom_source");
+        return;
+    }
+    AppendUpdateActionRow(builder, ov, "action:updates_verify_files", "Verify Files",
+                          "Verify installation integrity and any staged next-launch update.",
+                          ov.cfg.updater.verify_files_async, "Verifying files...");
+    AppendUpdateActionRow(builder, ov, "action:updates_force_reinstall", "Force Reinstall / Repair",
+                          "Re-download and verify even if already on the latest version.",
+                          ov.cfg.updater.force_reinstall_async, "Starting force reinstall...",
+                          "Re-download and verify this installation? Saves and settings are kept.");
+    for (const std::string_view id :
+         {"updates.target", "updates.repository", "updates.feed_url", "updates.download_base",
+          "updates.allow_custom_source", "updates.prompt_timeout_seconds",
+          "updates.check_frequency_hours", "content.manifest_url", "content.manifest_file",
+          "content.allow_custom_source"})
+    {
+        (void)builder.Setting(id);
     }
 }
 
@@ -1470,17 +1479,13 @@ void BuildDiagnosticsPage(ui::PageBuilder& builder, ui::MenuContext& context)
     const core::RuntimeModuleInfo mod = core::GetActiveGameModuleInfo();
     const core::ResolvedBuildCommits commits = core::ResolveBuildCommits(build, mod);
     builder.Group("Build & Modules", "group:build_modules");
-    ui::Row eng_row = ui::Header(
-        std::format("Engine {}", core::FormatDisplayVersion(build.version, build.git_commit)));
-    eng_row.id = "diag.engine";
-    builder.Add(std::move(eng_row));
-    ui::Row gm_row = ui::Header(
-        std::format("Module {} ({}, ABI {})", mod.version, commits.module_commit, mod.abi_version));
-    gm_row.id = "diag.game_module";
-    builder.Add(std::move(gm_row));
-    ui::Row dec_row = ui::Header(std::format("Decomp {}", commits.decomp_commit));
-    dec_row.id = "diag.decomp";
-    builder.Add(std::move(dec_row));
+    builder.Header(
+        std::format("Engine {}", core::FormatDisplayVersion(build.version, build.git_commit)),
+        "diag.engine");
+    builder.Header(
+        std::format("Module {} ({}, ABI {})", mod.version, commits.module_commit, mod.abi_version),
+        "diag.game_module");
+    builder.Header(std::format("Decomp {}", commits.decomp_commit), "diag.decomp");
     builder.EndGroup();
     builder.Group("Diagnostics", "group:diagnostics");
     AppendDiagnosticsActions(ov, builder);

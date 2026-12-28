@@ -297,6 +297,7 @@ void CheckUpdatesAndModRootPages(const ui::PageRegistry& registry, ui::MenuConte
     const auto unavailable = registry.BuildPage("system.updates", ctx);
     CHECK(FindRow(unavailable.rows, "action:updates_check") == nullptr);
     updater.check_async = [] {};
+    updater.apply_now_async = [] {};
     updater.stage_next_launch_async = [] {};
     updater.verify_files_async = [] {};
     updater.force_reinstall_async = [] {};
@@ -305,13 +306,16 @@ void CheckUpdatesAndModRootPages(const ui::PageRegistry& registry, ui::MenuConte
     CHECK(FindRow(updates.rows, "updates.channel_selector") != nullptr);
     CHECK(FindRow(updates.rows, "updates.status") != nullptr);
     CHECK(FindRow(updates.rows, "action:updates_check") != nullptr);
+    CHECK(FindRow(updates.rows, "action:updates_apply_now") != nullptr);
     CHECK(FindRow(updates.rows, "action:updates_stage_next_launch") != nullptr);
+    CHECK(FindRow(updates.rows, "action:updates_clear_skip") == nullptr);
     CHECK(FindRow(updates.rows, "action:updates_force_reinstall") == nullptr);
-    CHECK(FindRow(updates.rows, "action:updates_verify_files") != nullptr);
+    CHECK(FindRow(updates.rows, "action:updates_verify_files") == nullptr);
     ui::MenuContext updates_adv_ctx = ctx;
     updates_adv_ctx.expander_open = [](std::string_view key, bool fallback)
     { return key == "system.updates:advanced" ? true : fallback; };
     const ui::BuiltPage updates_adv = registry.BuildPage("system.updates", updates_adv_ctx);
+    CHECK(FindRow(updates_adv.rows, "action:updates_verify_files") != nullptr);
     CHECK(FindRow(updates_adv.rows, "action:updates_force_reinstall") != nullptr);
     const ui::Row* version_row = FindRow(updates.rows, "updates.version");
     CHECK(version_row != nullptr);

@@ -1,3 +1,4 @@
+#include "engine/core/build_info.h"
 #include "engine/ui/toolkit/canvas.h"
 #include "engine/ui/toolkit/components.h"
 #include "engine/ui/toolkit/draw_backend.h"
@@ -660,14 +661,15 @@ void FillAvailableCard(CardModel& model, const SessionSnapshot& snapshot, const 
     {
         model.badge = strings.available_badge;
         model.heading = strings.available_title;
-        model.versions =
-            std::format("{}  ->  {}",
-                        snapshot.check.current_version.empty()
-                            ? "installed"
-                            : StripVersionBuildMetadata(snapshot.check.current_version),
-                        snapshot.check.latest_version.empty()
-                            ? "new"
-                            : StripVersionBuildMetadata(snapshot.check.latest_version));
+        const std::string cur = snapshot.check.current_version.empty()
+                                    ? std::string("installed")
+                                    : core::FormatDisplayVersion(snapshot.check.current_version);
+        const std::string next = snapshot.check.latest_version.empty()
+                                     ? std::string("new")
+                                     : core::FormatDisplayVersion(snapshot.check.latest_version);
+        const std::string size_str = FormatUpdateSize(snapshot.check.asset_size);
+        model.versions = size_str.empty() ? std::format("{} -> {}", cur, next)
+                                          : std::format("{} -> {} ({})", cur, next, size_str);
         model.title = snapshot.check.release_title;
         model.message = strings.available_detail;
         model.notes =
