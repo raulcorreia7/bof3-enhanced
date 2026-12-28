@@ -32,6 +32,7 @@ extern "C"
 // NOLINTNEXTLINE(misc-include-cleaner)
 #include "area/map.h"
 #include "audio/bgm.h"
+#include "battle/handlers.h"
 #include "battle/records.h"
 #include "engine/area/collision/collision.h"
 #include "engine/area/encounter/encounter.h"
@@ -733,6 +734,7 @@ template <typename Entry, typename Key>
 
 void EraseRegistered(std::vector<Entry>& entries, const Key* key)
 {
+    s_runtime.registry_dirty = true;
     std::erase_if(entries,
                   [key](const Entry& entry)
                   {
@@ -745,6 +747,7 @@ void EraseRegistered(std::vector<Entry>& entries, const Key* key)
 template <typename Entry, typename Value>
 bool RegisterEntry(std::vector<Entry>& entries, const Value* extension)
 {
+    s_runtime.registry_dirty = true;
     const auto found =
         std::ranges::find_if(entries, [extension](const Entry& entry)
                              { return std::strcmp(entry.value.name, extension->name) == 0; });
@@ -801,6 +804,7 @@ bool DevRoomRegisterCustomRoom(const runtime::DevRoomCustomRoom* room)
     {
         return false;
     }
+    s_runtime.registry_dirty = true;
     const auto found = std::ranges::find_if(CustomRooms(), [room](const CustomRoomEntry& entry)
                                             { return entry.value.id == room->id; });
     if (found != CustomRooms().end())
@@ -819,6 +823,7 @@ void DevRoomUnregisterCustomRoom(const runtime::DevRoomCustomRoom* room)
     {
         return;
     }
+    s_runtime.registry_dirty = true;
     std::erase_if(CustomRooms(), [room](const CustomRoomEntry& entry)
                   { return entry.key == room || entry.value.id == room->id; });
 }
@@ -830,6 +835,7 @@ bool DevRoomRegisterStation(const runtime::DevRoomCustomStation* station)
     {
         return false;
     }
+    s_runtime.registry_dirty = true;
     const auto found =
         std::ranges::find_if(CustomStations(),
                              [station](const CustomStationEntry& entry)
@@ -854,6 +860,7 @@ void DevRoomUnregisterStation(const runtime::DevRoomCustomStation* station)
     {
         return;
     }
+    s_runtime.registry_dirty = true;
     std::erase_if(CustomStations(),
                   [station](const CustomStationEntry& entry)
                   {
@@ -871,34 +878,39 @@ bool DevRoomReturnToSavedField()
     return ExitWorldRoom();
 }
 
+int CurrentInteraction(layout::DevRoomNpcSpec& spec)
+{
+    if (!s_runtime.state.enabled || g_GameMode != GAME_MODE_FIELD ||
+        !std::cmp_equal(g_GameAreaId, kDevRoomAreaID) ||
+        s_runtime.pending.kind != PendingKind::None ||
+        s_runtime.state.map_state != MapBuildState::Ready ||
+        (s_runtime.fsm.phase != Phase::GrandHall && s_runtime.fsm.phase != Phase::SubRoom))
+    {
+        return -1;
+    }
+    return layout::SanctuaryInteraction(
+        s_runtime.fsm.ctx.active_room_id, g_Game.members[0].pos.x.fixed >> kDevPositionFixedShift,
+        g_Game.members[0].pos.y.fixed >> kDevPositionFixedShift, spec);
+}
+
 bool DevRoomNearbyNpcDialog(runtime::DevRoomNpcDialog& out)
 {
     out = {};
-    if (!s_runtime.state.enabled || g_GameMode != GAME_MODE_FIELD ||
-        !std::cmp_equal(g_GameAreaId, kDevRoomAreaID))
-    {
-        return false;
-    }
-    const int px = g_Game.members[0].pos.x.fixed >> kDevPositionFixedShift;
-    const int py = g_Game.members[0].pos.y.fixed >> kDevPositionFixedShift;
-    const int room_id = s_runtime.fsm.phase == layout::Phase::SubRoom
-                            ? s_runtime.fsm.ctx.active_room_id
-                            : layout::kGrandHallID;
-    const int npc_index = layout::FindNearbyNpc(room_id, px, py);
-    const layout::DevRoomNpcSpec* spec = layout::FindNpcSpec(npc_index);
-    if (spec == nullptr)
+    layout::DevRoomNpcSpec spec{};
+    const int npc_index = CurrentInteraction(spec);
+    if (npc_index < 0)
     {
         return false;
     }
     out.active = true;
     out.npc_index = npc_index;
-    CopyText(out.name, sizeof(out.name), spec->name);
-    CopyText(out.role, sizeof(out.role), spec->role);
-    CopyText(out.greeting, sizeof(out.greeting), spec->greeting);
-    out.choice_count = std::min(spec->choice_count, runtime::kDevRoomMaxNpcChoices);
+    CopyText(out.name, sizeof(out.name), spec.name);
+    CopyText(out.role, sizeof(out.role), spec.role);
+    CopyText(out.greeting, sizeof(out.greeting), spec.greeting);
+    out.choice_count = std::min(spec.choice_count, runtime::kDevRoomMaxNpcChoices);
     for (int i = 0; i < out.choice_count; ++i)
     {
-        const auto& choice = spec->choices[static_cast<std::size_t>(i)];
+        const auto& choice = spec.choices[static_cast<std::size_t>(i)];
         CopyText(out.choice_labels[i], sizeof(out.choice_labels[i]), choice.label);
         out.choice_actions[i] = static_cast<int>(choice.action);
         out.choice_params[i] = choice.param;
@@ -915,7 +927,7 @@ bool ExecuteNpcRoomAction(runtime::DevRoomNpcAction action, int param, char* res
         CopyText(result, cap, "Entering Story Boss Coliseum");
         return DevRoomEnterRoom(layout::kRoomCombatLab);
     case runtime::DevRoomNpcAction::EnterBarracks:
-        CopyText(result, cap, "Entering Barracks & Armory");
+        CopyText(result, cap, "Entering Armory & Shops");
         return DevRoomEnterRoom(layout::kRoomPartyArmoryLab);
     case runtime::DevRoomNpcAction::EnterWorkshop:
         CopyText(result, cap, "Entering Sprite & Animation Gallery");
@@ -950,7 +962,7 @@ bool ExecuteNpcBattleOrAudioAction(runtime::DevRoomNpcAction action, int param, 
             CopyText(result, cap, "Unknown boss encounter");
             return false;
         }
-        const bool ok = LaunchInArenaEncounter(row->id, row->area);
+        const bool ok = QueueEncounter(row->id);
         CopyText(result, cap, ok ? row->label : "Could not launch boss encounter");
         return ok;
     }
@@ -993,6 +1005,12 @@ bool ExecuteNpcUtilityAction(runtime::DevRoomNpcAction action, int param,
 {
     switch (action)
     {
+    case runtime::DevRoomNpcAction::CycleStageWeather:
+        return CycleStageWeather(spec.x, spec.y, result, cap);
+    case runtime::DevRoomNpcAction::InspectStats:
+    case runtime::DevRoomNpcAction::InspectDrops:
+    case runtime::DevRoomNpcAction::InspectResistances:
+        return InspectSanctuaryEnemy(spec.enemy_slot, action, result, cap);
     case runtime::DevRoomNpcAction::SafeReturn:
     {
         const bool ok = DevRoomReturnToSavedField();
@@ -1035,20 +1053,23 @@ bool ExecuteNpcUtilityAction(runtime::DevRoomNpcAction action, int param,
 
 bool DevRoomInvokeNpcChoice(int npc_index, int choice_index, char* result, std::size_t result_cap)
 {
-    const layout::DevRoomNpcSpec* spec = layout::FindNpcSpec(npc_index);
-    if (spec == nullptr || choice_index < 0 || choice_index >= spec->choice_count)
+    layout::DevRoomNpcSpec spec{};
+    if (npc_index < 0 || CurrentInteraction(spec) != npc_index || choice_index < 0 ||
+        choice_index >= spec.choice_count)
     {
         CopyText(result, result_cap, "Invalid NPC choice");
         return false;
     }
-    const auto& choice = spec->choices[static_cast<std::size_t>(choice_index)];
-    return ExecuteNpcUtilityAction(choice.action, choice.param, *spec, result, result_cap);
+    const auto& choice = spec.choices[static_cast<std::size_t>(choice_index)];
+    return ExecuteNpcUtilityAction(choice.action, choice.param, spec, result, result_cap);
 }
 
 void ClearDevRoomSessionState()
 {
     s_runtime.pending = {};
     s_runtime.state.ResetAll();
+    s_runtime.registry_dirty = false;
+    s_runtime.scene_script_bytes = 0;
     ClearSpawnedDevRoomNpcs();
     ClearCatalogCaches();
     ResetPartySnapshot();
@@ -1120,6 +1141,14 @@ void TickBattlePreviewReturn()
     }
     if (g_GameMode == GAME_MODE_BATTLE)
     {
+        // The game-over overlay exits to a scripted scene. Area 190 has no
+        // camera scripts, so a lost practice bout uses the retail field reload.
+        if (std::cmp_equal(g_GameAreaId, kDevRoomAreaID) &&
+            g_Battle.phase.mode == BATTLE_MODE_RESULT && g_Battle.phase.step == 0 &&
+            (g_Battle.outcome.result & BATTLE_RESULT_DEFEAT) != 0)
+        {
+            g_Battle.choose_ending_hook = Battle_EndToArea;
+        }
         Runtime().state.MarkBattlePreviewActive();
         return;
     }
@@ -1137,7 +1166,7 @@ void TickBattlePreviewReturn()
     if (Runtime().fsm.BeginReturnFromBattle())
     {
         QueuePending(PendingKind::Warp, kDevRoomAreaID, 0, 0, 0);
-        core::Log::Info("dev", "Battle preview ended; returning to Dev Room room {}",
+        core::Log::Info("dev", "Battle preview ended, returning to Dev Room {}",
                         Runtime().fsm.ctx.target_room_id);
     }
 }
@@ -1553,15 +1582,7 @@ bool LaunchInArenaEncounter(int encounter, int area)
     {
         return false;
     }
-    if (!LoadEncounterBlockIntoRam(area))
-    {
-        return false;
-    }
-    BookmarkBattlePreviewIfInDevRoom();
-    const auto& leader = g_Game.members[0].pos;
-    Game_BattleStartEncounter(leader.x.fixed, leader.y.fixed, encounter);
-    Game_BattleStartScripted(static_cast<u8>(encounter));
-    return true;
+    return ChallengeSanctuaryBoss(encounter, area);
 }
 
 bool LaunchInArenaFormation(int area, int formation)
@@ -1579,27 +1600,7 @@ bool LaunchInArenaFormation(int area, int formation)
     {
         return false;
     }
-    std::array<u8, kDevFormationSlots> saved_weights{};
-    for (int i = 0; i < kDevFormationSlots; ++i)
-    {
-        saved_weights[i] = ENCOUNTER_FORMATIONS[i].weight;
-        ENCOUNTER_FORMATIONS[i].weight =
-            static_cast<u8>(i == formation ? kDevForcedFormationWeight : 0);
-    }
-    const s32 built = Area_EncounterBuild(4, 0);
-    for (int i = 0; i < kDevFormationSlots; ++i)
-    {
-        ENCOUNTER_FORMATIONS[i].weight = saved_weights[i];
-    }
-    if (built == 0)
-    {
-        return false;
-    }
-    BookmarkBattlePreviewIfInDevRoom();
-    const auto& leader = g_Game.members[0].pos;
-    Game_BattleStartEncounter(leader.x.fixed, leader.y.fixed, 0);
-    Game_BattleStartScripted(0);
-    return true;
+    return LaunchSanctuaryGroup(formation);
 }
 
 bool QueueWarp(int area)

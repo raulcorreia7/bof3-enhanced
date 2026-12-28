@@ -6,6 +6,7 @@
 
 #include "runtime/dev_room.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -24,7 +25,7 @@ inline constexpr int kMapHeight = 80;
 inline constexpr int kGrandHallID = runtime::kDevRoomGrandHallID;
 inline constexpr int kCustomRoomIDBase = runtime::kDevRoomCustomIDBase;
 inline constexpr int kBuiltInWingCount = 9;
-inline constexpr int kBuiltInContentRoomCount = 10;
+inline constexpr int kBuiltInContentRoomCount = 11;
 inline constexpr int kMaxRoomStations = 4;
 
 inline constexpr int kHubX = 50;
@@ -62,10 +63,8 @@ inline constexpr std::uint16_t kTileCarpet = 17;
 inline constexpr std::uint16_t kTileWalkway = 18;
 inline constexpr std::uint16_t kTileColumn = 19;
 inline constexpr std::uint16_t kTileArena = 20;
-inline constexpr std::uint16_t kTileMaxUsed = kTileArena;
-inline constexpr std::uint16_t kTileFloor = kTileWingBase;
 
-// Built-in walk-in content room IDs (1..9 stable; 10 is Enemy Menagerie).
+// Stable IDs for the built-in Sanctuary rooms.
 inline constexpr int kRoomCombatLab = 1;
 inline constexpr int kRoomSpellVfxLab = 2;
 inline constexpr int kRoomPartyArmoryLab = 3;
@@ -76,6 +75,7 @@ inline constexpr int kRoomLocalizationUILab = 7;
 inline constexpr int kRoomModderSandbox = 8;
 inline constexpr int kRoomRetailPreview = 9;
 inline constexpr int kRoomEnemyMenagerie = 10;
+inline constexpr int kRoomDojo = 11;
 
 // ---- Wing colors and tile swatches -------------------------------------------
 
@@ -102,18 +102,13 @@ inline constexpr std::uint32_t kColorMenagerieAccent = 0xD872A4FFU;
 inline constexpr std::uint32_t kColorCorridorSlate = 0x535D6BFFU;
 inline constexpr std::uint32_t kColorReturnBeacon = 0xE0EBF8FFU;
 
-inline constexpr std::uint32_t kSwatchDoorway = 0x02800000U;
 inline constexpr std::uint32_t kSwatchScenario = 0x03800000U;
 inline constexpr std::uint32_t kSwatchCombat = 0x04800000U;
 inline constexpr std::uint32_t kSwatchVisual = 0x05800000U;
-inline constexpr std::uint32_t kSwatchCorridor = 0x06800000U;
-inline constexpr std::uint32_t kSwatchWall = 0x07800000U;
 inline constexpr std::uint32_t kSwatchAudio = 0x08800000U;
 inline constexpr std::uint32_t kSwatchArmory = 0x09800000U;
 inline constexpr std::uint32_t kSwatchWorld = 0x0A800000U;
 inline constexpr std::uint32_t kSwatchTraining = 0x0B800000U;
-inline constexpr std::uint32_t kSwatchStation = 0x0C800000U;
-inline constexpr std::uint32_t kSwatchPad = 0x0D800000U;
 inline constexpr std::uint32_t kSwatchControl = 0x0E800000U;
 inline constexpr std::uint32_t kSwatchModder = 0x0F800000U;
 inline constexpr std::uint32_t kSwatchMenagerie = 0x04800000U;
@@ -207,12 +202,13 @@ struct DevRoomNpcSpec
     int room_id;
     int x;
     int y;
-    std::uint8_t sheet_row;
-    std::uint8_t clut;
+    std::uint16_t scene_id;
+    std::uint8_t animation;
     int workbench_room;
     int default_tab;
     std::array<DevRoomNpcChoiceSpec, runtime::kDevRoomMaxNpcChoices> choices;
     int choice_count;
+    int enemy_slot = -1;
 };
 
 struct DevRoomTestLoadoutSpec
@@ -290,11 +286,6 @@ inline constexpr int kAreaEndGameSaveID = 199;
     return room_id >= kCustomRoomIDBase;
 }
 
-[[nodiscard]] constexpr int ClampInt(int value, int lo, int hi) noexcept
-{
-    return value < lo ? lo : (value > hi ? hi : value);
-}
-
 [[nodiscard]] constexpr int EncodeAreaFormationParam(int area, int formation) noexcept
 {
     return ((area & 0xFF) << 8) | (formation & 0xFF);
@@ -315,10 +306,20 @@ inline constexpr int kAreaEndGameSaveID = 199;
 [[nodiscard]] const DoorwaySpec* FindDoorwayForWing(int wing_index) noexcept;
 [[nodiscard]] const DoorwaySpec* FindDoorwayForRoom(int room_id) noexcept;
 [[nodiscard]] const DoorwaySpec* FindDoorwayAt(int x, int y) noexcept;
+inline constexpr std::size_t kGalleryPageSize = 8;
+inline constexpr GridPoint kGalleryNext{50, 48};
+
+[[nodiscard]] constexpr GridPoint GalleryBay(std::size_t index, bool portal) noexcept
+{
+    const int slot = static_cast<int>(index % kGalleryPageSize);
+    return {34 + slot * 4 + (slot >= 4 ? 4 : 0), portal ? 48 : 36};
+}
+
 [[nodiscard]] GridPoint ResolveModderSlot(int auto_index) noexcept;
 [[nodiscard]] GridPoint ResolveSubRoomModderSlot(int auto_index) noexcept;
 [[nodiscard]] int BuiltInStationNear(int x, int y, int radius) noexcept;
 [[nodiscard]] const DevRoomNpcSpec* FindNpcSpec(int index) noexcept;
+[[nodiscard]] int SanctuaryInteraction(int room_id, int x, int y, DevRoomNpcSpec& out) noexcept;
 [[nodiscard]] int FindNearbyNpc(int room_id, int px, int py,
                                 int radius = kNpcInteractRadius) noexcept;
 [[nodiscard]] GridPoint ClampToWalkableRoomCell(int room_id, int x, int y) noexcept;
@@ -674,8 +675,8 @@ template <typename PassableFn, typename IsExitFn>
     const int hi_x = width > 2 ? (width - 2) : (width - 1);
     const int lo_y = height > 2 ? 1 : 0;
     const int hi_y = height > 2 ? (height - 2) : (height - 1);
-    const int anchor_x = ClampInt(target_x, lo_x, hi_x);
-    const int anchor_y = ClampInt(target_y, lo_y, hi_y);
+    const int anchor_x = std::clamp(target_x, lo_x, hi_x);
+    const int anchor_y = std::clamp(target_y, lo_y, hi_y);
     const int center_x = width / 2;
     const int center_y = height / 2;
 
