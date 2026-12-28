@@ -4280,6 +4280,98 @@ void CheckLinearScenePixel(platform::gfx::detail::PostSlot slot, std::uint8_t bl
           doctest::Approx(std::pow(static_cast<float>(blue) / 255.0F, 2.2F)).epsilon(0.002));
 }
 
+// The last sample in a four-cell interval can be the only real blocker.
+// Three rejected candidates must not hide a thin wall. A depth gap ends the ray.
+void CheckThinWallVisibility(SDL_GPUTexture* clear)
+{
+    namespace gpu = platform::gfx::detail;
+    constexpr int kWidth = 32;
+    constexpr int kHeight = 16;
+    constexpr int kWall = 11;
+    constexpr int kReceiver = kWall + 8;
+    constexpr int kRow = kHeight / 2;
+    constexpr std::uint8_t kActor = 145;
+    constexpr std::uint8_t kSpell = 253;
+    constexpr std::uint8_t kFloor = 255;
+    constexpr std::uint8_t kRaised = 250;
+
+    gpu::PostPassResource masks{}, depths{};
+    auto* mask = gpu::EnsurePostTarget(masks, kWidth, kHeight);
+    auto* depth = gpu::EnsurePostTarget(depths, kWidth, kHeight);
+    CHECK((mask && depth));
+    if (!mask || !depth)
+    {
+        return;
+    }
+    gpu::LightView view{};
+    view.rect = {0, 0, kWidth, kHeight};
+    view.ubo = {.src_w = kWidth,
+                .src_h = kHeight,
+                .dst_w = kWidth,
+                .dst_h = kHeight,
+                .preset = 1,
+                .disp_h = 1,
+                .disp_w = 1};
+    gpu::LightAoModUbo mod{};
+    mod.shadow_params[3] = 1;
+    mod.shadow_map_params = {256, 1, 0, 0};
+    mod.view = {kWidth / 2, kRow, 256, 1};
+    mod.key = {};
+    mod.trace = {1, 8, 0.55F, 56};
+    mod.pos_zr[0] = {3.5F, kRow + 0.5F, 1, 80};
+    mod.local_params[0] = {1, 0.12F, 0, 0};
+
+    const auto visibility = [&](std::uint8_t tag, std::uint8_t strip_z, bool wall)
+    {
+        // Depth is normalized to the flat receiver. Store it in red so the
+        // small fixture can use the same upload format on all adapters.
+        constexpr Uint32 kBytes = kWidth * kHeight * gpu::kRgbaBytesPerPixel;
+        Uint32 offset = 0;
+        auto* data = gpu::MapUploadTransfer(2U * kBytes, offset);
+        if (!data)
+        {
+            return -1;
+        }
+        std::fill_n(data, 2U * kBytes, 0);
+        for (int y = 0; y < kHeight; ++y)
+        {
+            for (int x = 0; x < kWidth; ++x)
+            {
+                const bool strip = x > kWall && x <= kWall + 3;
+                const auto i = GridIdx(x, y, kWidth) * gpu::kRgbaBytesPerPixel;
+                data[i + 3] = strip ? tag : kFloor;
+                data[kBytes + i] = strip ? strip_z : kFloor;
+            }
+            if (wall)
+            {
+                data[kBytes + GridIdx(kWall, y, kWidth) * gpu::kRgbaBytesPerPixel] = kRaised;
+            }
+        }
+        auto& res = gpu::ActiveGPU().res;
+        SDL_UnmapGPUTransferBuffer(res.device.get(), res.upload_transfer.Get());
+        if (!gpu::UploadTransferToTexture(mask, offset, kWidth, view.rect) ||
+            !gpu::UploadTransferToTexture(depth, offset + kBytes, kWidth, view.rect))
+        {
+            return -1;
+        }
+        SDL_GPUTexture* vis = nullptr;
+        gpu::GatherAoShadow(gpu::AcquireCmd(), view, clear, mask, clear, depth, {}, 0.0F, 1.0F, mod,
+                            true, vis);
+        std::array<std::uint8_t, 4> pixel{};
+        return vis && gpu::DownloadTextureRegion(vis, kReceiver, kRow, 1, 1, pixel.data())
+                   ? static_cast<int>(pixel[1])
+                   : -1;
+    };
+    const int blocked = visibility(kFloor, kFloor, true);
+    CHECK(blocked == 0);
+    for (const auto tag : {kSpell, kActor})
+    {
+        CHECK(visibility(tag, kRaised, true) == blocked);
+        CHECK(visibility(tag, kRaised, false) == 255);
+    }
+    CHECK(visibility(0, 0, true) == 255);
+}
+
 // An indoor matte surface sees two lamps through the same neutral cascade field.
 // Only the hidden lamp's channel may dim, even with specular shading disabled.
 void CheckLightReceivers()
@@ -4368,6 +4460,7 @@ void CheckLightReceivers()
     CHECK(edge[3][0] == 112);
     mod.key = {};
     CHECK(render(white, 2)[0] == edge[1]);
+    CheckThinWallVisibility(clear);
 }
 
 void CheckDioramaLighting()
