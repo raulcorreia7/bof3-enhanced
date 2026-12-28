@@ -1008,6 +1008,51 @@ TEST_CASE("video: FrameReplayLog::RecordLoadImage safely copies odd pixel counts
     CHECK(load_count == 1);
 }
 
+TEST_CASE("video: adapter profiles bound shared memory and per-frame work")
+{
+    using platform::gfx::detail::ResolveGpuExecutionPolicy;
+    const auto policy = [](const char* name, const char* driver = "")
+    {
+        GpuFeatureCapabilities caps{};
+        caps.adapter = ClassifyGpuAdapter(name, driver);
+        caps.tier = platform::gfx::detail::ClassifyGpuTier(caps);
+        return ResolveGpuExecutionPolicy(caps, 16384);
+    };
+    for (const auto* name :
+         {"Intel(R) Arc(TM) Graphics (MTL)", "Intel Arc 140V", "Intel Meteor Lake",
+          "Intel Lunar Lake", "Intel Arrow Lake", "Apple M3 Pro", "Apple M4 Max"})
+    {
+        CHECK(ClassifyGpuAdapter(name, "") == GpuAdapterClass::Integrated);
+        CHECK_FALSE(policy(name).cycle_transient_targets);
+    }
+    for (const auto* name : {"Intel(R) Arc(TM) A770", "Intel Arc B580", "Radeon RX 7800 XT"})
+    {
+        CHECK(policy(name).cycle_transient_targets);
+    }
+    const auto deck = policy("AMD Custom GPU 0932", "RADV SEPHIROTH");
+    CHECK(deck.auto_res_cap == 2U);
+    CHECK_FALSE(deck.cycle_transient_targets);
+    for (const auto* name : {"AMD Radeon 780M", "AMD Ryzen Z1 Extreme"})
+    {
+        const auto apu = policy(name);
+        CHECK(apu.auto_res_cap == 4U);
+        CHECK(apu.texture_misses > deck.texture_misses);
+        CHECK(apu.trace_steps > deck.trace_steps);
+        CHECK_FALSE(apu.cycle_transient_targets);
+    }
+    for (const auto* name : {"V3D 7.1", "panfrost", "RADV Mendocino", "AMD Radeon 610M"})
+    {
+        CHECK(ClassifyGpuAdapter(name, "") == GpuAdapterClass::Basic);
+        CHECK(policy(name).auto_res_cap == 1U);
+        CHECK(policy(name).texture_budget < deck.texture_budget);
+    }
+    GpuFeatureCapabilities caps{};
+    CHECK(ResolveGpuExecutionPolicy(caps, 8192).edge_format ==
+          SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM);
+    caps.supports_rg8_target = true;
+    CHECK(ResolveGpuExecutionPolicy(caps, 8192).edge_format == SDL_GPU_TEXTUREFORMAT_R8G8_UNORM);
+}
+
 TEST_CASE("video: handheld APU suppresses redundant MSAA when post-AA is active")
 {
     GpuFeatureCapabilities deck_caps{};

@@ -2,6 +2,7 @@
 
 #include "base/math/hash.h"
 #include "internal.h"
+#include "platform/video/shader_hot_reload.h"
 #include "platform/video/shaders/psx_spv.h"
 #include "platform/video/tex_upscale.h"
 #include "platform/video/texture_source.h"
@@ -16,6 +17,7 @@
 #include <cstring>
 #include <iterator>
 #include <span>
+#include <string>
 #include <utility>
 
 namespace platform::gfx::detail
@@ -550,12 +552,7 @@ GPUTextureHandle CreateAndUploadUpscaledTexture(unsigned up_w, unsigned up_h,
     return tex;
 }
 
-std::span<const std::uint8_t> SelectUpscaleComputeSpv(UpscalerComputeKind /*kind*/) noexcept
-{
-    return {kUpscaleMmpxCompSpv, kUpscaleMmpxCompSpvLen};
-}
-
-SDL_GPUComputePipeline* CreateUpscaleComputePipe(SDL_GPUDevice* dev, UpscalerComputeKind kind)
+SDL_GPUComputePipeline* CreateUpscaleComputePipe(SDL_GPUDevice* dev)
 {
     constexpr SDL_GPUTextureUsageFlags kStorageSamplerUsage =
         SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE;
@@ -565,10 +562,18 @@ SDL_GPUComputePipeline* CreateUpscaleComputePipe(SDL_GPUDevice* dev, UpscalerCom
     {
         return nullptr;
     }
-    const std::span<const std::uint8_t> spv = SelectUpscaleComputeSpv(kind);
+    const auto& overrides = ActiveGPU().res.shader_overrides;
+    std::vector<std::uint8_t> bytes;
+    ShaderSpvView spv{};
+    std::string error;
+    if (!ResolveShaderSpv("upscale_mmpx.comp", kUpscaleMmpxCompSpv, kUpscaleMmpxCompSpvLen, bytes,
+                          spv, error, overrides ? &*overrides : nullptr))
+    {
+        return nullptr;
+    }
     const SDL_GPUComputePipelineCreateInfo info{
-        .code_size = spv.size(),
-        .code = spv.data(),
+        .code_size = spv.size,
+        .code = spv.data,
         .entrypoint = "main",
         .format = SDL_GPU_SHADERFORMAT_SPIRV,
         .num_samplers = 1U,
@@ -606,7 +611,7 @@ SDL_GPUComputePipeline* EnsureUpscaleComputePipe(UpscalerComputeKind kind)
         return nullptr;
     }
     SDL_GPUDevice* dev = gpu.res.device.get();
-    SDL_GPUComputePipeline* pipe = CreateUpscaleComputePipe(dev, kind);
+    SDL_GPUComputePipeline* pipe = CreateUpscaleComputePipe(dev);
     gpu.tex_cache.upscale_compute_pipes[slot].Reset(dev, pipe);
     if (!gpu.tex_cache.upscale_compute_pipes[slot])
     {
@@ -893,21 +898,7 @@ const TexScaleEntry* InsertCacheEntry(GPUContext& gpu, const TexScaleKey& key, G
 
 bool CanBuildUpscaledMiss(GPUContext& gpu) noexcept
 {
-    // Amortize cold-cache upscaling across frames in live windowed play so area transitions do
-    // not stall on dozens of synchronous CPU decodes and GPU compute dispatches in one frame.
-    // Allow a higher ceiling on high-tier GPUs; throttle on handheld/low-power iGPUs to avoid
-    // hitches.
-    const auto& caps = gpu.present.feature_caps;
-    unsigned max_misses = 4U;
-    if (caps.is_handheld_apu || caps.is_low_power_igpu || caps.tier == GpuFeatureTier::Standard ||
-        caps.tier == GpuFeatureTier::Basic)
-    {
-        max_misses = 2U;
-    }
-    else if (gpu.textures != nullptr || caps.supports_compute)
-    {
-        max_misses = caps.tier == GpuFeatureTier::Ultra ? 8U : 4U;
-    }
+    const auto max_misses = gpu.res.policy.texture_misses;
     if (!gpu.res.headless_mode && gpu.res.window_claim &&
         gpu.tex_cache.tex_scale_frame_misses >= max_misses)
     {
@@ -964,7 +955,6 @@ const TexScaleEntry* BuildUpscaledEntry(const SampledPageSpec& spec, const GPUVe
     const TexWindowParams twin_params = BuildTexWindowParams(spec, v, texel_rect);
 
     const auto base_bytes = static_cast<std::uint64_t>(dst_pixels) * sizeof(std::uint32_t);
-    EvictForBudget(base_bytes, pinned_clock);
     auto rep =
         BuildUpscaledTexture(gpu, *upscaler, spec, v, texel_rect, key, twin_params, dst_pixels);
     const std::uint64_t t1 = SDL_GetPerformanceCounter();
@@ -979,6 +969,17 @@ const TexScaleEntry* BuildUpscaledEntry(const SampledPageSpec& spec, const GPUVe
     }
     const std::uint64_t entry_bytes =
         base_bytes * (1ULL + (rep.normal ? 1ULL : 0ULL) + (rep.orm ? 1ULL : 0ULL));
+    auto& cache = gpu.tex_cache;
+    if (entry_bytes <= cache.tex_scale_budget_bytes)
+    {
+        EvictForBudget(entry_bytes, pinned_clock);
+    }
+    if (cache.tex_scale_cache_bytes + entry_bytes > cache.tex_scale_budget_bytes)
+    {
+        // Pending uploads borrow these handles until the copy pass has been recorded.
+        FlushTextureUploadBatch();
+        return nullptr;
+    }
     return InsertCacheEntry(gpu, key, std::move(rep.albedo), std::move(rep.normal),
                             std::move(rep.orm), entry_bytes, rep.authored_brightmap);
 }

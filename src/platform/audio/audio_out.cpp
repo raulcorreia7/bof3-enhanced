@@ -715,6 +715,7 @@ void AudioOut::SetVolume(float volume)
 
 void AudioOut::SetLatencyTargetMs(int target_ms)
 {
+    const std::scoped_lock lock(m_impl->stream_mutex);
     m_impl->latency_target_ms = target_ms;
     m_impl->resampler.SetLatencyTargetMs(target_ms);
     CORE_TRACE_EVENT("audio_param", "latency_ms={} target_fill_ms={:.2f}", target_ms,
@@ -744,14 +745,13 @@ bool AudioOut::IsOutputMuted() const
 
 void AudioOut::SetPaused(bool paused)
 {
+    const std::scoped_lock lock(m_impl->stream_mutex);
     const bool prev = m_impl->paused.exchange(paused, std::memory_order_acq_rel);
     if (prev == paused)
     {
         return;
     }
     CORE_TRACE_EVENT("audio_param", "paused={}", paused ? 1 : 0);
-    m_impl->resampler.RequestRefill();
-    const std::scoped_lock lock(m_impl->stream_mutex);
     if (!m_impl->stream)
     {
         return;
@@ -761,6 +761,7 @@ void AudioOut::SetPaused(bool paused)
         (void)SDL_PauseAudioStreamDevice(static_cast<SDL_AudioStream*>(m_impl->stream.get()));
         return;
     }
+    m_impl->resampler.RequestRefill();
     (void)SDL_ResumeAudioStreamDevice(static_cast<SDL_AudioStream*>(m_impl->stream.get()));
 }
 
@@ -918,8 +919,8 @@ void AudioOut::RequestRefill() noexcept
 
 void AudioOut::Flush()
 {
-    m_impl->resampler.Flush();
     const std::scoped_lock lock(m_impl->stream_mutex);
+    m_impl->resampler.Flush();
     if (m_impl->stream)
     {
         (void)SDL_ClearAudioStream(static_cast<SDL_AudioStream*>(m_impl->stream.get()));

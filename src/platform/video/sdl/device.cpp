@@ -207,6 +207,7 @@ struct ResolvedShaderSpec
     SDL_GPUShaderStage stage = SDL_GPU_SHADERSTAGE_VERTEX;
     std::uint32_t samplers = 0U;
     std::uint32_t uniform_buffers = 0U;
+    std::uint32_t storage_textures = 0U;
 };
 
 GPUShaderHandle CreateResolvedShader(const ResolvedShaderSpec& spec,
@@ -224,13 +225,81 @@ GPUShaderHandle CreateResolvedShader(const ResolvedShaderSpec& spec,
     {
         ++override_count;
     }
-    GPUShaderHandle shader =
-        CreateSpvShader({view.data, view.size, spec.stage, spec.samplers, spec.uniform_buffers});
+    GPUShaderHandle shader = CreateSpvShader({view.data, view.size, spec.stage, spec.samplers,
+                                              spec.uniform_buffers, spec.storage_textures});
     if (!shader)
     {
         error_out = std::format(R"(failed to create shader "{}": {})", spec.stem, SDL_GetError());
     }
     return shader;
+}
+
+GPUShaderHandle CreateLazyShader(const SpvShaderDesc& desc)
+{
+    // Variants with different descriptor or attachment layouts need independent overrides.
+    static constexpr std::pair<const std::uint8_t*, std::string_view> kShaders[] = {
+        {kPsxVertSpv, "psx.vert"},
+        {kPsxFragSpv, "psx.frag"},
+        {kLightMaskSpv, "light_mask.frag"},
+        {kLightMaskNoDepthSpv, "light_mask_no_depth.frag"},
+        {kBattleActorSpv, "battle_actor.frag"},
+        {kBattleRevealSpv, "battle_reveal.frag"},
+        {kMaterialNormalSpv, "material_normal.frag"},
+        {kFieldEffectsSpv, "field_effects.frag"},
+        {kLightSceneSpv, "light_scene.frag"},
+        {kLightCascadeSpv, "light_cascade.frag"},
+        {kLightAoSpv, "light_ao.frag"},
+        {kLightAoSingleSpv, "light_ao_single.frag"},
+        {kLightCompositeSpv, "light_composite.frag"},
+        {kPsxMsaaBlendFragSpv, "psx_msaa_blend.frag"},
+        {kPsxLayerFragSpv, "psx_layer.frag"},
+        {kLayerCompositeFragSpv, "layer_composite.frag"},
+        {kWeatherParticleVertSpv, "weather_particle.vert"},
+        {kWeatherParticleFragSpv, "weather_particle.frag"},
+        {kClearVertSpv, "clear.vert"},
+        {kClearFragSpv, "clear.frag"},
+        {kPresentVertSpv, "present.vert"},
+        {kPresentFragSpv, "present.frag"},
+        {kPostFxaaFragSpv, "post_fxaa.frag"},
+        {kPostCrtFragSpv, "post_crt.frag"},
+        {kPostCrtHeavyFragSpv, "post_crt_heavy.frag"},
+        {kPostNtscFragSpv, "post_ntsc.frag"},
+        {kPostLcdFragSpv, "post_lcd.frag"},
+        {kPostSelectiveGlowFragSpv, "post_selective_glow.frag"},
+        {kPostCoolShadowsFragSpv, "post_cool_shadows.frag"},
+        {kPostDebandFragSpv, "post_deband.frag"},
+        {kPostChromaFragSpv, "post_chroma.frag"},
+        {kPostDownsampleFragSpv, "post_downsample.frag"},
+        {kPostFsrEasuFragSpv, "post_fsr_easu.frag"},
+        {kPostFsrRcasFragSpv, "post_fsr_rcas.frag"},
+        {kPostSmaaEdgeFragSpv, "post_smaa_edge.frag"},
+        {kPostSmaaWeightFragSpv, "post_smaa_weight.frag"},
+        {kPostSmaaBlendFragSpv, "post_smaa_blend.frag"},
+        {kPostCmaa2EdgeFragSpv, "post_cmaa2_edge.frag"},
+        {kPostCmaa2BlendFragSpv, "post_cmaa2_blend.frag"},
+        {kPostBloomDownFragSpv, "post_bloom_down.frag"},
+        {kPostBloomUpFragSpv, "post_bloom_up.frag"},
+        {kPostDofFragSpv, "post_dof.frag"},
+    };
+    const auto& overrides = ActiveGPU().res.shader_overrides;
+    std::size_t count = 0U;
+    std::string error;
+    for (const auto& [bytes, stem] : kShaders)
+    {
+        if (desc.spv == bytes)
+        {
+            auto shader =
+                CreateResolvedShader({stem, bytes, desc.spv_len, desc.stage, desc.samplers,
+                                      desc.uniform_buffers, desc.storage_textures},
+                                     overrides ? &*overrides : nullptr, count, error);
+            if (!shader)
+            {
+                core::Log::Error("psyz", "{}", error);
+            }
+            return shader;
+        }
+    }
+    return CreateSpvShader(desc);
 }
 
 bool BuildCorePipelines(CorePipelinesCandidate& out, const CompiledShaderCache* cache,
@@ -276,6 +345,10 @@ bool BuildCorePipelines(CorePipelinesCandidate& out, const CompiledShaderCache* 
 void ResetLazyPipelinesAfterReload()
 {
     auto& res = ActiveGPU().res;
+    res.psx_layer_pipes = {};
+    res.clear_depth_pipe.Reset();
+    res.weather_pipe.Reset();
+    res.weather_pipe_format = SDL_GPU_TEXTUREFORMAT_INVALID;
     ReleaseMsaaPipelines();
     for (std::size_t i = 0U; i < kPresentPipelineCacheCount; ++i)
     {
@@ -404,6 +477,7 @@ bool SetDriverVsync(bool enable, bool allow_immediate)
 
 void ReleasePostAndPresentTargets()
 {
+    ActiveGPU().lighting_gather.Clear();
     for (PostPassResource& slot : ActiveGPU().res.post_passes)
     {
         slot.Reset();
@@ -479,7 +553,9 @@ void ReleaseGPUResources()
     ReleaseScaledTargets();
     ReleaseTexScaleCache(true);
     ActiveGPU().res.sampler.Reset();
+    ActiveGPU().res.shader_overrides.reset();
     ActiveGPU().res.linear_sampler.Reset();
+    ActiveGPU().res.linear_aniso_sampler.Reset();
     ActiveGPU().res.vbuf.Reset();
     ActiveGPU().res.ibuf.Reset();
     ActiveGPU().res.clear_vbuf.Reset();
@@ -497,56 +573,6 @@ void ReleaseGPUResources()
 
 namespace
 {
-GpuFeatureCapabilities ProbeGpuFeatureCapabilities(SDL_GPUDevice* dev, bool headless) noexcept
-{
-    GpuFeatureCapabilities caps{};
-    if (dev == nullptr)
-    {
-        caps.tier = GpuFeatureTier::Basic;
-        caps.is_constrained_driver = true;
-        return caps;
-    }
-    const char* raw_driver = SDL_GetGPUDeviceDriver(dev);
-    caps.driver = (raw_driver != nullptr && raw_driver[0] != '\0') ? raw_driver : "unknown";
-    const auto backend = [&](const char* key)
-    { return SDL_strcasestr(caps.driver.data(), key) != nullptr; };
-    caps.is_constrained_driver =
-        backend("gles") || backend("opengl") || backend("webgl") || backend("emscripten");
-    // SDL_GetGPUDeviceDriver reports the backend ("vulkan"), even for CPU adapters.
-    const auto props = SDL_GetGPUDeviceProperties(dev);
-    const char* name = SDL_GetStringProperty(props, SDL_PROP_GPU_DEVICE_NAME_STRING, "");
-    const char* driver = SDL_GetStringProperty(props, SDL_PROP_GPU_DEVICE_DRIVER_NAME_STRING, "");
-    const auto adapter = [&](const char* key)
-    { return SDL_strcasestr(name, key) || SDL_strcasestr(driver, key) || backend(key); };
-    ActiveGPU().res.swiftshader = adapter("swiftshader");
-    caps.is_software = ActiveGPU().res.swiftshader || adapter("llvmpipe") || adapter("lavapipe");
-    caps.is_handheld_apu = IsHandheldGpuHost(name, driver);
-    caps.is_low_power_igpu = !caps.is_handheld_apu && IsLowPowerIgpuAdapter(name, driver);
-    core::Log::Info("psyz", "GPU adapter={} driver={} target_limit={}", name, driver,
-                    EffectiveMaxTextureDim());
-    constexpr SDL_GPUTextureUsageFlags kColorSampler =
-        SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
-    constexpr SDL_GPUTextureUsageFlags kComputeSampler =
-        SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE | SDL_GPU_TEXTUREUSAGE_SAMPLER;
-    caps.supports_hdr_float = SDL_GPUTextureSupportsFormat(
-        dev, SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT, SDL_GPU_TEXTURETYPE_2D, kColorSampler);
-    caps.supports_r11g11b10_float = SDL_GPUTextureSupportsFormat(
-        dev, SDL_GPU_TEXTUREFORMAT_R11G11B10_UFLOAT, SDL_GPU_TEXTURETYPE_2D, kColorSampler);
-    caps.supports_scene_depth_mrt =
-        SDL_GPUTextureSupportsFormat(dev, SDL_GPU_TEXTUREFORMAT_R16_FLOAT, SDL_GPU_TEXTURETYPE_2D,
-                                     kColorSampler) ||
-        SDL_GPUTextureSupportsFormat(dev, SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT,
-                                     SDL_GPU_TEXTURETYPE_2D, kColorSampler) ||
-        SDL_GPUTextureSupportsFormat(dev, SDL_GPU_TEXTUREFORMAT_R32_FLOAT, SDL_GPU_TEXTURETYPE_2D,
-                                     kColorSampler);
-    caps.supports_compute = SDL_GPUTextureSupportsFormat(dev, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
-                                                         SDL_GPU_TEXTURETYPE_2D, kComputeSampler);
-    caps.supports_msaa_4x = SDL_GPUTextureSupportsSampleCount(
-        dev, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, SDL_GPU_SAMPLECOUNT_4);
-    caps.tier = ClassifyGpuTier(caps, headless);
-    return caps;
-}
-
 void ConfigureFramesInFlight(SDL_GPUDevice* dev) noexcept
 {
 #ifdef __ANDROID__
@@ -618,10 +644,10 @@ bool CreateDeviceAndSwapchain(SDL_Window* window, bool headless)
     ActiveGPU().present.feature_caps = caps;
     ActiveGPU().present.render_overrides_any = HasAnyRenderOverrides();
     ActiveGPU().res.linear_light_format = detail::SelectLinearLightFormat(caps.supports_hdr_float);
-    if ((caps.is_handheld_apu || caps.is_low_power_igpu) &&
-        ActiveGPU().tex_cache.tex_scale_budget_bytes == kDefaultTexScaleCacheBudgetBytes)
+    ActiveGPU().res.policy = ResolveGpuExecutionPolicy(caps, SDL_GetSystemRAM());
+    if (ActiveGPU().tex_cache.tex_scale_budget_bytes == kDefaultTexScaleCacheBudgetBytes)
     {
-        ActiveGPU().tex_cache.tex_scale_budget_bytes = 32ULL * 1024ULL * 1024ULL;
+        ActiveGPU().tex_cache.tex_scale_budget_bytes = ActiveGPU().res.policy.texture_budget;
     }
     ActiveGPU().res.clear_vbuf_rgb = std::numeric_limits<std::uint32_t>::max();
     const SamplerAnisotropyState linear_aniso =
@@ -768,10 +794,10 @@ SDL_GPUGraphicsPipeline* EnsureCachedFullscreenPipeline(
         return pipe.Get();
     }
     const GPUShaderHandle vs =
-        CreateSpvShader({platform::gfx::kPresentVertSpv, platform::gfx::kPresentVertSpvLen,
-                         SDL_GPU_SHADERSTAGE_VERTEX, 0, 0});
+        CreateLazyShader({platform::gfx::kPresentVertSpv, platform::gfx::kPresentVertSpvLen,
+                          SDL_GPU_SHADERSTAGE_VERTEX, 0, 0});
     const GPUShaderHandle fs =
-        CreateSpvShader({frag_spv, frag_spv_len, SDL_GPU_SHADERSTAGE_FRAGMENT, samplers, ubos});
+        CreateLazyShader({frag_spv, frag_spv_len, SDL_GPU_SHADERSTAGE_FRAGMENT, samplers, ubos});
     pipe = (vs && fs) ? CreateGraphicsPipeline(vs.Get(), fs.Get(), format,
                                                SDL_GPU_PRIMITIVETYPE_TRIANGLELIST, 0U, {},
                                                SDL_GPU_SAMPLECOUNT_1, {}, extra_fmt)
@@ -868,9 +894,15 @@ void WarmDeferredPipelines()
     {
         (void)EnsurePostPipeline(PostPass(PostSlot::LightScene), kLightSceneSpv, kLightSceneSpvLen,
                                  light_fmt, kLightSceneSamplers, kModUbos);
-        (void)EnsurePostPipeline(PostPass(PostSlot::LightAo), kLightAoSpv, kLightAoSpvLen,
-                                 LightAoFormat(), kLightAoSamplers, kModUbos,
-                                 SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM);
+        const auto& g = ActiveGPU();
+        const bool visibility = g.present.light_controls.diorama_details &&
+                                g.present.soft_shadows > 0 &&
+                                g.present.feature_caps.supports_scene_depth_mrt;
+        (void)EnsurePostPipeline(
+            PostPass(PostSlot::LightAo), visibility ? kLightAoSpv : kLightAoSingleSpv,
+            visibility ? kLightAoSpvLen : kLightAoSingleSpvLen, LightAoFormat(), kLightAoSamplers,
+            kModUbos,
+            visibility ? SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM : SDL_GPU_TEXTUREFORMAT_INVALID);
         (void)EnsurePostPipeline(PostPass(PostSlot::LightComposite), kLightCompositeSpv,
                                  kLightCompositeSpvLen, post_fmt, kLightCompositeSamplers,
                                  kModUbos);
@@ -1012,30 +1044,15 @@ struct MsaaShaderSet
 bool LoadMsaaShaderSet(MsaaShaderSet& out)
 {
     constexpr std::uint32_t kPsxFragSamplers = 3U;
-    std::size_t ignored_overrides = 0U;
-    std::string error;
     out.psx_vs =
-        CreateResolvedShader({"psx.vert", platform::gfx::kPsxVertSpv, platform::gfx::kPsxVertSpvLen,
-                              SDL_GPU_SHADERSTAGE_VERTEX, 0U, 1U},
-                             nullptr, ignored_overrides, error);
-    out.psx_fs =
-        CreateResolvedShader({"psx.frag", platform::gfx::kPsxFragSpv, platform::gfx::kPsxFragSpvLen,
-                              SDL_GPU_SHADERSTAGE_FRAGMENT, kPsxFragSamplers, 1U},
-                             nullptr, ignored_overrides, error);
-    out.seed_vs = CreateResolvedShader({"present.vert", platform::gfx::kPresentVertSpv,
-                                        platform::gfx::kPresentVertSpvLen,
-                                        SDL_GPU_SHADERSTAGE_VERTEX, 0U, 0U},
-                                       nullptr, ignored_overrides, error);
-    out.seed_fs = CreateResolvedShader({"present.frag", platform::gfx::kPresentFragSpv,
-                                        platform::gfx::kPresentFragSpvLen,
-                                        SDL_GPU_SHADERSTAGE_FRAGMENT, 1U, 2U},
-                                       nullptr, ignored_overrides, error);
-    if (!out.psx_vs || !out.psx_fs || !out.seed_vs || !out.seed_fs)
-    {
-        core::Log::Error("psyz", "MSAA shader load failed: {}", error);
-        return false;
-    }
-    return true;
+        CreateLazyShader({kPsxVertSpv, kPsxVertSpvLen, SDL_GPU_SHADERSTAGE_VERTEX, 0U, 1U});
+    out.psx_fs = CreateLazyShader(
+        {kPsxFragSpv, kPsxFragSpvLen, SDL_GPU_SHADERSTAGE_FRAGMENT, kPsxFragSamplers, 1U});
+    out.seed_vs =
+        CreateLazyShader({kPresentVertSpv, kPresentVertSpvLen, SDL_GPU_SHADERSTAGE_VERTEX, 0U, 0U});
+    out.seed_fs = CreateLazyShader(
+        {kPresentFragSpv, kPresentFragSpvLen, SDL_GPU_SHADERSTAGE_FRAGMENT, 1U, 2U});
+    return out.psx_vs && out.psx_fs && out.seed_vs && out.seed_fs;
 }
 } // namespace
 
@@ -1058,7 +1075,7 @@ bool EnsureMsaaPipelines(SDL_GPUSampleCount samples)
     const bool pipes_ok = CreatePsxPipelineSet(shaders.psx_vs.Get(), shaders.psx_fs.Get(), samples,
                                                ActiveGPU().res.psx_msaa_pipes);
     // Both color samplers precede the read-only multisample texture in fragment set 2.
-    const GPUShaderHandle psx_msaa_blend_fs = CreateSpvShader(
+    const GPUShaderHandle psx_msaa_blend_fs = CreateLazyShader(
         {platform::gfx::kPsxMsaaBlendFragSpv, platform::gfx::kPsxMsaaBlendFragSpvLen,
          SDL_GPU_SHADERSTAGE_FRAGMENT, 2U, 1U, 1U});
     if (psx_msaa_blend_fs)
@@ -1097,6 +1114,10 @@ SDL_GPUTexture* EnsurePostTarget(PostPassResource& slot, unsigned w, unsigned h,
         return slot.target.Get();
     }
     SDL_GPUDevice* dev = ActiveGPU().res.device.get();
+    if (slot.target)
+    {
+        ActiveGPU().lighting_gather.Clear();
+    }
     slot.target.Reset(dev, CreateFrameTexture2D(dev, w, h, format, SDL_GPU_SAMPLECOUNT_1,
                                                 SDL_GPU_TEXTUREUSAGE_COLOR_TARGET |
                                                     SDL_GPU_TEXTUREUSAGE_SAMPLER));
@@ -1113,6 +1134,7 @@ void ReleaseUnusedPostPasses()
     {
         if ((want & (std::uint64_t{1U} << i)) == 0U && ActiveGPU().res.post_passes[i].target)
         {
+            ActiveGPU().lighting_gather.Clear();
             ActiveGPU().res.post_passes[i].ResetTarget();
         }
     }
@@ -1642,7 +1664,7 @@ void EnsureLightMaskPipeline(PostPassResource& slot, GPUContext& gpu)
         return;
     }
     const auto vs =
-        CreateSpvShader({kPsxVertSpv, kPsxVertSpvLen, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1});
+        CreateLazyShader({kPsxVertSpv, kPsxVertSpvLen, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1});
     gpu.targets.scene_depth_format = SelectSceneDepthFormat();
     gpu.targets.scene_depth_mrt_supported = false;
     if (!vs)
@@ -1651,7 +1673,7 @@ void EnsureLightMaskPipeline(PostPassResource& slot, GPUContext& gpu)
     }
     if (gpu.targets.scene_depth_format != SDL_GPU_TEXTUREFORMAT_INVALID)
     {
-        if (const auto fs_mrt = CreateSpvShader(
+        if (const auto fs_mrt = CreateLazyShader(
                 {kLightMaskSpv, kLightMaskSpvLen, SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 2}))
         {
             slot.pipe = CreatePsxPipeline(vs.Get(), fs_mrt.Get(), SDL_GPU_SAMPLECOUNT_1,
@@ -1661,8 +1683,8 @@ void EnsureLightMaskPipeline(PostPassResource& slot, GPUContext& gpu)
     }
     if (!slot.pipe)
     {
-        if (const auto fs_nomrt = CreateSpvShader({kLightMaskNoDepthSpv, kLightMaskNoDepthSpvLen,
-                                                   SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 2}))
+        if (const auto fs_nomrt = CreateLazyShader({kLightMaskNoDepthSpv, kLightMaskNoDepthSpvLen,
+                                                    SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 2}))
         {
             slot.pipe = CreatePsxPipeline(vs.Get(), fs_nomrt.Get());
         }
@@ -1676,9 +1698,9 @@ void EnsureClearDepthPipeline(GPUContext& gpu)
         return;
     }
     const auto cvs =
-        CreateSpvShader({kClearVertSpv, kClearVertSpvLen, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1});
+        CreateLazyShader({kClearVertSpv, kClearVertSpvLen, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1});
     const auto cfs =
-        CreateSpvShader({kClearFragSpv, kClearFragSpvLen, SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 0});
+        CreateLazyShader({kClearFragSpv, kClearFragSpvLen, SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 0});
     if (cvs && cfs)
     {
         gpu.res.clear_depth_pipe =
@@ -1695,8 +1717,8 @@ void EnsureSimplePsxPassPipeline(PostSlot slot_id, const std::uint8_t* spv, std:
         return;
     }
     const auto vs =
-        CreateSpvShader({kPsxVertSpv, kPsxVertSpvLen, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1});
-    const auto fs = CreateSpvShader({spv, len, SDL_GPU_SHADERSTAGE_FRAGMENT, samplers, ubos});
+        CreateLazyShader({kPsxVertSpv, kPsxVertSpvLen, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1});
+    const auto fs = CreateLazyShader({spv, len, SDL_GPU_SHADERSTAGE_FRAGMENT, samplers, ubos});
     if (vs && fs)
     {
         slot.pipe = CreatePsxPipeline(vs.Get(), fs.Get());
@@ -1720,6 +1742,7 @@ void PrepareLightPipeline(PostPassResource& slot)
 
 void ClearLightPages(bool preserve_overlays) noexcept
 {
+    ActiveGPU().lighting_gather.Clear();
     auto& gpu = ActiveGPU();
     for (auto& page : gpu.present.pages)
     {
@@ -1783,8 +1806,8 @@ bool EnsureLayerPipelines()
         return true;
     }
     const auto vs =
-        CreateSpvShader({kPsxVertSpv, kPsxVertSpvLen, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1});
-    const auto fs = CreateSpvShader(
+        CreateLazyShader({kPsxVertSpv, kPsxVertSpvLen, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1});
+    const auto fs = CreateLazyShader(
         {kPsxLayerFragSpv, kPsxLayerFragSpvLen, SDL_GPU_SHADERSTAGE_FRAGMENT, 3, 2});
     if (!vs || !fs)
     {
@@ -1853,9 +1876,9 @@ bool EnsureWeatherPipeline(SDL_GPUTextureFormat target_fmt)
     {
         return true;
     }
-    const auto vs = CreateSpvShader(
+    const auto vs = CreateLazyShader(
         {kWeatherParticleVertSpv, kWeatherParticleVertSpvLen, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1});
-    const auto fs = CreateSpvShader(
+    const auto fs = CreateLazyShader(
         {kWeatherParticleFragSpv, kWeatherParticleFragSpvLen, SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 0});
     if (!vs || !fs)
     {
@@ -2008,6 +2031,7 @@ bool HasApplicableSceneLightSources(const FieldEnvironment& env) noexcept
 
 void BeginLightPage(FieldEnvironment environment)
 {
+    ActiveGPU().lighting_gather.Clear();
     auto& gpu = ActiveGPU();
     const auto width = static_cast<unsigned>(WideLogicalWidth());
     auto& slot = PostPass(PostSlot::LightMask);
@@ -2050,6 +2074,7 @@ void ActivateWorldLightPage(FieldEnvironment environment)
     if (!want_light_page)
     {
         gpu.present.scene_layer = psx::SceneLayer::Inactive;
+        gpu.lighting_gather.Clear();
         gpu.present.pages[index].ClearLightAndReveal();
         return;
     }
@@ -2070,6 +2095,7 @@ void ClearInactiveLightPageIfNewTick(GPUContext& gpu) noexcept
     const std::uint64_t tick = CurrentVideoTick();
     if (gpu.present.pages[index].light_tick != tick)
     {
+        gpu.lighting_gather.Clear();
         gpu.present.pages[index].ClearLightAndReveal();
     }
 }
@@ -2839,6 +2865,11 @@ int GetTextureScaleAlgo()
 void SetTextureScaleCacheBudgetBytes(std::uint64_t budget_bytes)
 {
     constexpr std::uint64_t kMinBudgetBytes = 64ULL * 1024ULL;
+    const auto& gpu = ActiveGPU();
+    if (gpu.present.feature_caps.UsesSharedMemoryPolicy())
+    {
+        budget_bytes = std::min(budget_bytes, gpu.res.policy.texture_budget);
+    }
     ActiveGPU().tex_cache.tex_scale_budget_bytes = std::max(budget_bytes, kMinBudgetBytes);
     if (ActiveGPU().tex_cache.tex_scale_cache_bytes > ActiveGPU().tex_cache.tex_scale_budget_bytes)
     {
@@ -2949,6 +2980,7 @@ void QueueFieldMotion(std::uint64_t vblank, bool continuous, const psx::FieldCam
 
 void ResetFieldMotion()
 {
+    ActiveGPU().lighting_gather.Clear();
     const float pending_alpha = ActiveGPU().motion_state.motion.pending_alpha;
     const bool fractional_present = ActiveGPU().motion_state.motion.fractional_present;
     ActiveGPU().motion_state.motion = {};
@@ -3025,6 +3057,7 @@ ShaderReloadResult ReloadShaders()
     }
     if (!ActiveGPU().res.IsDeviceReady())
     {
+        ActiveGPU().lighting_gather.Clear();
         BumpShaderReloadGeneration();
         return {.ok = true, .reloaded_count = validated_count, .error = {}};
     }
@@ -3036,8 +3069,11 @@ ShaderReloadResult ReloadShaders()
     WaitGPUIdle();
     ActiveGPU().res.psx_pipes = std::move(candidate.psx_pipes);
     ActiveGPU().res.clear_pipe = std::move(candidate.clear_pipe);
+    ActiveGPU().res.shader_overrides = std::move(compiled_cache);
     ResetLazyPipelinesAfterReload();
+    InvalidatePausedSceneCache();
     ActiveGPU().motion_state.replay_dirty = true;
+    ActiveGPU().lighting_gather.Clear();
     BumpShaderReloadGeneration();
     const std::size_t count =
         dir.empty() ? kCoreShaderCount : std::max(candidate.override_count, validated_count);
@@ -3152,64 +3188,6 @@ VideoConfigSnapshot GetVideoConfigSnapshot() noexcept
     };
 }
 
-namespace
-{
-
-std::uint64_t ComputeGPUMemoryBytes() noexcept
-{
-    constexpr std::uint64_t kRgbaBytes = 4ULL;
-    const auto add_tex = [](const GPUTextureHandle& tex, unsigned w, unsigned h,
-                            unsigned mult = 1U) -> std::uint64_t
-    {
-        return tex ? (static_cast<std::uint64_t>(w) * static_cast<std::uint64_t>(h) * kRgbaBytes *
-                      static_cast<std::uint64_t>(mult))
-                   : 0ULL;
-    };
-    const auto& gpu = ActiveGPU();
-    std::uint64_t bytes = psx::kCanonicalVRAMBytes;
-    bytes += add_tex(gpu.targets.vram_1x, kVRAMWidth, kVRAMHeight);
-    bytes += add_tex(gpu.targets.vram_sample, kVRAMWidth, kVRAMHeight);
-    const unsigned disp_w = static_cast<unsigned>(kVRAMWidth) * gpu.targets.display_nx_scale;
-    const unsigned disp_h = static_cast<unsigned>(kVRAMHeight) * gpu.targets.display_nx_scale;
-    bytes += add_tex(gpu.targets.display_nx, disp_w, disp_h);
-    bytes += add_tex(gpu.targets.dst_nx, disp_w, disp_h);
-    bytes += add_tex(gpu.targets.msaa_target, disp_w, disp_h,
-                     SampleCountMultiplier(gpu.targets.msaa_samples));
-    bytes += add_tex(gpu.targets.wide_target, gpu.targets.wide_target_w, gpu.targets.wide_target_h);
-    bytes += add_tex(gpu.targets.wide_dst, gpu.targets.wide_target_w, gpu.targets.wide_target_h);
-    bytes += add_tex(gpu.targets.wide_msaa_target, gpu.targets.wide_target_w,
-                     gpu.targets.wide_target_h, SampleCountMultiplier(gpu.targets.msaa_samples));
-    const unsigned motion_w = gpu.motion_state.motion.width * gpu.motion_state.motion.scale;
-    const unsigned motion_h = kWideBaseHeight * gpu.motion_state.motion.scale;
-    bytes += add_tex(gpu.motion_state.motion.target, motion_w, motion_h);
-    bytes += add_tex(gpu.motion_state.motion.dst, motion_w, motion_h);
-    bytes += add_tex(gpu.motion_state.motion.msaa_target, motion_w, motion_h,
-                     SampleCountMultiplier(gpu.motion_state.motion.samples));
-    bytes += add_tex(gpu.targets.present_tex, gpu.targets.present_tex_w, gpu.targets.present_tex_h);
-    bytes += add_tex(gpu.targets.rgb24_tex, gpu.targets.rgb24_tex_w, gpu.targets.rgb24_tex_h);
-    bytes += add_tex(gpu.targets.composite_tex, gpu.targets.composite_tex_w,
-                     gpu.targets.composite_tex_h);
-    for (const PostPassResource& slot : gpu.res.post_passes)
-    {
-        const unsigned fmt_mult =
-            slot.target_format == SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT ? 2U : 1U;
-        bytes += add_tex(slot.target, slot.target_w, slot.target_h, fmt_mult);
-    }
-    if (gpu.res.vbuf)
-    {
-        bytes += static_cast<std::uint64_t>(kVbufRingBytes) + kIbufRingBytes;
-    }
-    bytes += gpu.res.upload_transfer ? kVRAMBytes : 0ULL;
-    bytes += gpu.res.download_transfer ? kVRAMBytes : 0ULL;
-    bytes += gpu.tex_cache.tex_scale_cache_bytes;
-    bytes += gpu.tex_cache.tex_scale_transfer
-                 ? static_cast<std::uint64_t>(gpu.tex_cache.tex_scale_transfer_bytes)
-                 : 0ULL;
-    return bytes;
-}
-
-}
-
 VideoStats GetVideoStats()
 {
     const auto& gpu = ActiveGPU();
@@ -3282,6 +3260,7 @@ void ClearTargetsForSoftReset()
 
 void ResetGPUForSoftReset()
 {
+    ActiveGPU().lighting_gather.Clear();
     auto& gpu = ActiveGPU();
     const bool prev_rgb24 = gpu.display_rgb24;
     gpu.motion_state.frame_replay.Clear();

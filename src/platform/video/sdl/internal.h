@@ -11,6 +11,8 @@ struct RenderDynamicLight;
 namespace detail
 {
 GPUContext& ActiveGPU();
+GpuFeatureCapabilities ProbeGpuFeatureCapabilities(SDL_GPUDevice* dev, bool headless) noexcept;
+std::uint64_t ComputeGPUMemoryBytes() noexcept;
 
 [[nodiscard]] inline unsigned EffectiveMaxTextureDim() noexcept
 {
@@ -314,7 +316,6 @@ inline void InvalidatePausedSceneCache() noexcept
     auto& t = ActiveGPU().targets;
     ++t.paused_scene_gen;
     ++t.scene_content_gen;
-    t.running_cache_gen = 0U;
 }
 
 void ResolveAllActiveMsaaTargets(SDL_GPUCommandBuffer* cmd);
@@ -526,6 +527,23 @@ void BlitTexture(SDL_GPUTexture* src, const SDL_Rect& s, SDL_GPUTexture* dst, co
                  bool clear, bool linear = false);
 void CopyTextureRegion(SDL_GPUCopyPass* copy, SDL_GPUTexture* src_tex, SDL_GPUTexture* dst_tex,
                        const SDL_Rect& area);
+
+inline void CopySampleRegions(SDL_GPUCopyPass* copy, const GPUVramTargets& targets,
+                              const SDL_Rect& dirty, const SDL_Rect& dst)
+{
+    const auto copy_rect = [&](const SDL_Rect& rect)
+    { CopyTextureRegion(copy, targets.vram_1x.Get(), targets.vram_sample.Get(), rect); };
+    const SDL_Rect merged = UnionRect(dirty, dst);
+    // A distant texture page and blend destination can span almost all VRAM.
+    if (merged.w * merged.h > 2 * (dirty.w * dirty.h + dst.w * dst.h))
+    {
+        copy_rect(dirty);
+        copy_rect(dst);
+        return;
+    }
+    copy_rect(merged);
+}
+
 void CopyTextureBounced(SDL_GPUCopyPass* copy, SDL_GPUTexture* target, SDL_GPUTexture* staging,
                         const SDL_Rect& src, int dst_x, int dst_y);
 std::uint8_t* MapUploadTransfer(Uint32 bytes, Uint32& out_offset);

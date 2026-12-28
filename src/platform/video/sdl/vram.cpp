@@ -8,6 +8,7 @@
 #include "base/math/simd_dispatch.h"
 #include "base/os/cpu.h"
 #include "internal.h"
+#include "platform/video/sdl/vulkan_device.h"
 #include "platform/video/video.h"
 #include "platform/video/widescreen.h"
 #include "platform/window/host.h"
@@ -132,6 +133,7 @@ void ResetMotionFrameState(FieldMotion& motion)
 void ResetMotionTargets(FieldMotion& motion, unsigned width, unsigned scale,
                         SDL_GPUSampleCount samples) noexcept
 {
+    ActiveGPU().lighting_gather.Clear();
     motion.msaa_target.Reset();
     motion.msaa_dst.Reset();
     motion.msaa_dirty_rect = {0, 0, 0, 0};
@@ -244,24 +246,6 @@ void BeginFieldPage(const SDL_Rect& area, std::uint8_t r, std::uint8_t g, std::u
                   clear_rect);
 }
 
-GPUSamplerHandle CreateClampedSampler(SDL_GPUFilter filter)
-{
-    SDL_GPUDevice* dev = ActiveGPU().res.device.get();
-    const bool aniso_supported = ActiveGPU().present.feature_caps.device_features.anisotropy;
-    const SamplerAnisotropyState aniso =
-        ResolveSamplerAnisotropy(filter == SDL_GPU_FILTER_LINEAR, aniso_supported);
-    SDL_GPUSamplerCreateInfo info{};
-    info.min_filter = filter;
-    info.mag_filter = filter;
-    info.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;
-    info.address_mode_u = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
-    info.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
-    info.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
-    info.enable_anisotropy = aniso.enabled;
-    info.max_anisotropy = aniso.max_anisotropy;
-    return {dev, SDL_CreateGPUSampler(dev, &info)};
-}
-
 bool CreateVRAMAndSampler()
 {
     const SDL_GPUTextureUsageFlags rw_usage =
@@ -269,8 +253,17 @@ bool CreateVRAMAndSampler()
     ActiveGPU().targets.vram_1x = CreateVRAMTexture(kVRAMWidth, kVRAMHeight, rw_usage);
     ActiveGPU().targets.vram_sample =
         CreateVRAMTexture(kVRAMWidth, kVRAMHeight, SDL_GPU_TEXTUREUSAGE_SAMPLER);
-    ActiveGPU().res.sampler = CreateClampedSampler(SDL_GPU_FILTER_NEAREST);
-    ActiveGPU().res.linear_sampler = CreateClampedSampler(SDL_GPU_FILTER_LINEAR);
+    const auto sampler = [](SDL_GPUFilter filter, bool anisotropic = false)
+    {
+        auto* dev = ActiveGPU().res.device.get();
+        return GPUSamplerHandle{dev, CreateClampedSampler(dev, filter, anisotropic)};
+    };
+    ActiveGPU().res.sampler = sampler(SDL_GPU_FILTER_NEAREST);
+    ActiveGPU().res.linear_sampler = sampler(SDL_GPU_FILTER_LINEAR);
+    if (ActiveGPU().present.feature_caps.device_features.anisotropy)
+    {
+        ActiveGPU().res.linear_aniso_sampler = sampler(SDL_GPU_FILTER_LINEAR, true);
+    }
     ReleaseRgb24Shadow();
     ClearUploadCache();
     if (ActiveGPU().present.texture_scale > 0 || ActiveGPU().display_rgb24)
@@ -317,11 +310,9 @@ unsigned ResolveTargetInternalRes()
             }
         }
         const PresentRect safe = DrawableSafeArea(px_w, px_h);
-        const auto& caps = gpu.present.feature_caps;
         const unsigned auto_scale = ResolveAutoInternalResScale(
             safe.w, safe.h, EffectiveDisplayWidth(), gpu.disp_h, gpu.present.present_aspect_mode,
-            AutoInternalResCap(SDL_GetSystemRAM(), caps.is_handheld_apu || caps.is_low_power_igpu,
-                               caps.is_software));
+            gpu.res.policy.auto_res_cap);
         return ClampInternalRes(auto_scale);
     }
     return ClampInternalRes(gpu.present.pending_internal_res);
@@ -1483,6 +1474,7 @@ void ReleaseRgb24Shadow() noexcept
 
 void ReleaseWideTargets()
 {
+    ActiveGPU().lighting_gather.Clear();
     ActiveGPU().targets.wide_target.Reset();
     ActiveGPU().targets.wide_dst.Reset();
     ActiveGPU().targets.wide_msaa_target.Reset();
@@ -1520,6 +1512,7 @@ void RetireWideTargets()
 
 void ReleaseDisplayTargets()
 {
+    ActiveGPU().lighting_gather.Clear();
     ActiveGPU().targets.display_nx.Reset();
     ActiveGPU().targets.dst_nx.Reset();
     ActiveGPU().targets.msaa_target.Reset();
@@ -2053,18 +2046,27 @@ void CopyTextureBounced(SDL_GPUCopyPass* copy, SDL_GPUTexture* target, SDL_GPUTe
 void CopyMoveImageTarget(SDL_GPUCopyPass* copy, SDL_GPUTexture* target, SDL_GPUTexture* staging,
                          const SDL_Rect& src_r, int dst_x, int dst_y, bool overlaps, int scale)
 {
-    if (!overlaps)
+    const int step_y = dst_y - src_r.y;
+    const int step_x = dst_x - src_r.x;
+    const bool propagate = overlaps && step_y > 0;
+    // PSX rows read from top to bottom. Only downward overlaps read previous writes.
+    const auto copy_rect = [&](int x, int y, int w, int h, int dx, int dy)
     {
-        CopyTextureBounced(copy, target, staging,
-                           {src_r.x * scale, src_r.y * scale, src_r.w * scale, src_r.h * scale},
-                           dst_x * scale, dst_y * scale);
+        CopyTextureBounced(copy, target, staging, {x * scale, y * scale, w * scale, h * scale},
+                           dx * scale, dy * scale);
+    };
+    const int rows = propagate && step_x == 0 ? step_y : src_r.h;
+    copy_rect(src_r.x, src_r.y, src_r.w, rows, dst_x, dst_y);
+    if (!propagate)
+    {
         return;
     }
-    for (int row = 0; row < src_r.h; ++row)
+    // Each pass doubles the distance over which prior writes have propagated.
+    for (int dy = step_y, dx = step_x; dy < src_r.h && std::abs(dx) < src_r.w; dy *= 2, dx *= 2)
     {
-        CopyTextureBounced(copy, target, staging,
-                           {src_r.x * scale, (src_r.y + row) * scale, src_r.w * scale, scale},
-                           dst_x * scale, (dst_y + row) * scale);
+        const int h = dx == 0 ? std::min(dy, src_r.h - dy) : src_r.h - dy;
+        copy_rect(dst_x - std::min(0, dx), dst_y, src_r.w - std::abs(dx), h,
+                  dst_x + std::max(0, dx), dst_y + dy);
     }
 }
 
@@ -2416,6 +2418,7 @@ void Sdl3VideoBackend::RestoreScene(std::span<const std::uint8_t> data)
     SDL_UnmapGPUTransferBuffer(ActiveGPU().res.device.get(), ActiveGPU().res.upload_transfer.Get());
     if (UploadTransferToTexture(target, offset, width, {0, 0, WideLogicalWidth(), kWideBaseHeight}))
     {
+        ActiveGPU().lighting_gather.Clear();
         RestorePage(data.data(), 0);
         RestorePage(data.data() + kPageInfoBytes, 1);
         ActiveGPU().present.scene_fade.Reset();

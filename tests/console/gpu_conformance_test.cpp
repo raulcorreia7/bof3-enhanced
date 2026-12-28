@@ -591,6 +591,29 @@ void TestMoveImageOverlapAndSetDrawEnv()
         CHECK((px & ~kStpBit) == cyan);
     }
 
+    // A diagonal move propagates only pixels already written by earlier rows.
+    std::array<std::uint16_t, 64> pattern{};
+    for (std::size_t i = 0; i < pattern.size(); ++i)
+    {
+        pattern[i] = static_cast<std::uint16_t>(i + 1U);
+    }
+    RECT region{32, 32, 8, 8};
+    LoadImage(&region, reinterpret_cast<std::uint32_t*>(pattern.data()));
+    RECT diagonal{32, 32, 7, 7};
+    MoveImage(&diagonal, 33, 33);
+    RECT upward{32, 33, 8, 7};
+    MoveImage(&upward, 32, 32);
+    DrawSync(0);
+    const auto shifted = ReadVRAM(32, 32, 8, 7);
+    for (std::size_t y = 0; y < 7U; ++y)
+    {
+        for (std::size_t x = 0; x < 8U; ++x)
+        {
+            const auto steps = std::min(x, y + 1U);
+            CHECK((shifted[y * 8U + x] & ~kStpBit) == pattern[(y + 1U - steps) * 8U + x - steps]);
+        }
+    }
+
     DRAWENV sub_env{};
     SetDefDrawEnv(&sub_env, 64, 64, 16, 16);
     sub_env.isbg = 1U;

@@ -1,5 +1,6 @@
 #include "platform/window/host.h"
 
+#include "platform/video/sdl/vulkan_device.h"
 #include "platform/window/frame_pacer.h"
 #include "platform/window/sdl_convert.h"
 #ifdef __ANDROID__
@@ -495,9 +496,7 @@ void InstallHostLog()
 
 bool IsHandheldOrGamescopeSession() noexcept
 {
-    if (core::EnvFlagTruthy("GAMESCOPE_WAYLAND_DISPLAY") ||
-        core::EnvFlagTruthy("STEAM_GAMEPADUI") || core::EnvFlagTruthy("SteamDeck") ||
-        core::EnvFlagTruthy("SteamOS"))
+    if (gfx::IsGamescopeOrHandheldSession())
     {
         return true;
     }
@@ -510,9 +509,11 @@ HostHardwareInfo ProbeHostHardware() noexcept
     return {
         .logical_cpus = SDL_GetNumLogicalCPUCores(),
         .system_ram_mib = SDL_GetSystemRAM(),
-        .steam_deck = core::EnvFlagTruthy("SteamDeck") || core::EnvFlagTruthy("SteamOS") ||
-                      core::EnvFlagTruthy("GAMESCOPE_WAYLAND_DISPLAY") ||
-                      core::EnvFlagTruthy("STEAM_GAMEPADUI"),
+        .steam_deck =
+            core::EnvFlagTruthy("SteamDeck") || core::EnvFlagTruthy("SteamOS") ||
+            core::EnvFlagTruthy("GAMESCOPE_WAYLAND_DISPLAY") ||
+            core::EnvFlagTruthy("STEAM_GAMEPADUI") ||
+            gfx::QueryGpuFeatureCapabilities().adapter == gfx::GpuAdapterClass::SteamDeck,
     };
 }
 
@@ -658,10 +659,6 @@ bool VibrateHostDevice(std::uint16_t low_frequency, std::uint16_t high_frequency
     auto activity = static_cast<jobject>(SDL_GetAndroidActivity());
     if (env == nullptr || activity == nullptr)
     {
-        if (env != nullptr && activity != nullptr)
-        {
-            env->DeleteLocalRef(activity);
-        }
         return false;
     }
     const auto free_activity =
@@ -1479,8 +1476,6 @@ void SetHostWindowSizeInPixels(int width, int height)
     {
         return;
     }
-    s_host.win_w = width;
-    s_host.win_h = height;
     float density = SDL_GetWindowPixelDensity(s_host.window.get());
     if (density <= 0.0F)
     {
@@ -1489,7 +1484,11 @@ void SetHostWindowSizeInPixels(int width, int height)
     SDL_SetWindowSize(s_host.window.get(),
                       core::RoundAwayFromZero(static_cast<float>(width) / density),
                       core::RoundAwayFromZero(static_cast<float>(height) / density));
-    platform::gfx::detail::GPUNotifyWindowResized(width, height);
+    SDL_SyncWindow(s_host.window.get());
+    if (SDL_GetWindowSizeInPixels(s_host.window.get(), &s_host.win_w, &s_host.win_h))
+    {
+        platform::gfx::detail::GPUNotifyWindowResized(s_host.win_w, s_host.win_h);
+    }
 }
 
 void SetHeadlessMode(bool headless)

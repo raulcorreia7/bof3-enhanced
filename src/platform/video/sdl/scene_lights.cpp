@@ -1,6 +1,8 @@
 #include "platform/video/sdl/scene_lights.h"
 
 #include "platform/video/hdr_color.h"
+#include "platform/video/sdl/internal.h"
+#include "platform/video/shaders/psx_spv.h"
 #include "platform/video/visual_fx_system.h"
 #include "platform/video/weather_particles.h"
 
@@ -182,16 +184,6 @@ std::array<float, kVec4Count> BuildDirectionalKeyVec(float sun_phase, float cam_
     return {lx * inv, ly * inv, lz * inv, prof.key_angular_radius};
 }
 
-float ResolveTraceStepBudget(const GpuFeatureCapabilities& caps) noexcept
-{
-    if (caps.is_handheld_apu || caps.is_low_power_igpu || caps.tier == GpuFeatureTier::Standard ||
-        caps.tier == GpuFeatureTier::Basic)
-    {
-        return 8.0F;
-    }
-    return caps.tier == GpuFeatureTier::Ultra ? 16.0F : 12.0F;
-}
-
 float ResolveProjectedLightViewZ(const FieldEnvironment& field, LightSpace space, float sx,
                                  float sy, float existing_view_z) noexcept
 {
@@ -252,7 +244,6 @@ float ResolveProjectedLightViewZ(const FieldEnvironment& field, LightSpace space
     }
     return 0.0F;
 }
-
 bool ProjectViewLight(const LightViewQuery& query, RenderDynamicLight& light) noexcept
 {
     float sx = light.x;
@@ -724,9 +715,7 @@ SDL_GPUTextureFormat BloomMipFormat() noexcept
 {
     const auto& caps = ActiveGPU().present.feature_caps;
     const SDL_GPUTextureFormat post_fmt = ScenePostFmt();
-    const bool constrained = caps.is_handheld_apu || caps.is_low_power_igpu ||
-                             caps.tier == GpuFeatureTier::Standard ||
-                             caps.tier == GpuFeatureTier::Basic;
+    const bool constrained = ActiveGPU().res.policy.compact_post;
     if (constrained && caps.supports_r11g11b10_float &&
         post_fmt == SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT)
     {
@@ -1013,8 +1002,7 @@ LightAoModUbo BuildLightAoModUbo(const GPUContext& gpu, const FieldEnvironment& 
     const bool animate = controls.diorama_details && !controls.reduced_motion &&
                          !IsBattleRegion(field.region) && !gpu.present.flash_reduction;
     const bool trace_3d_active = controls.diorama_details && eff.soft_shadows != 0 && has_depth;
-    const float step_budget =
-        trace_3d_active ? ResolveTraceStepBudget(gpu.present.feature_caps) : 0.0F;
+    const float step_budget = trace_3d_active ? gpu.res.policy.trace_steps : 0.0F;
     const int eff_clock = gpu.present.field_effects.day_night_cycle;
     const int eff_weather = atmo.weather.value_or(gpu.present.field_effects.weather);
     const AtmosphereLightingProfile atmo_prof = ResolveAtmosphereLightingProfile(
@@ -1168,124 +1156,59 @@ LightCompositeModUbo BuildLightCompositeModUbo(const GPUContext& gpu, const Fiel
     return ubo;
 }
 
-bool ShouldCyclePostTarget() noexcept
+// Only per-pixel emitter and spell tests remain in the visibility shader.
+bool WantsLightVisibility(const LightView& view, const LightAoModUbo& ao, float fade) noexcept
 {
-    const auto& caps = ActiveGPU().present.feature_caps;
-    return !(caps.is_handheld_apu || caps.is_low_power_igpu || caps.tier == GpuFeatureTier::Basic);
+    const bool umbra = ao.dom_light_params[3] == 1.0F || ao.dom_light_params[3] == 3.0F;
+    return ao.shadow_params[3] > 0.5F && ao.view[3] > 0.5F && ao.view[2] > 0.0F &&
+           ao.trace[1] > 0.0F && ao.trace[3] > 0.0F && ao.shadow_params[0] > 0.0F &&
+           (view.ubo.disp_h > 0.0F || umbra) && fade > 0.0F;
 }
 
-namespace
+SDL_GPUTexture* GatherAoShadow(FrameCommands cmd, const LightView& view, SDL_GPUTexture* src,
+                               SDL_GPUTexture* mask, SDL_GPUTexture* light,
+                               SDL_GPUTexture* depth_tex, const FieldEnvironment& field,
+                               float sun_phase, float fade, const LightAoModUbo& mod_ubo,
+                               bool want_visibility, SDL_GPUTexture*& vis_out)
 {
-struct LightingGatherCacheEntry
-{
-    bool valid = false;
-    std::uint64_t scene_gen = 0U;
-    std::uint64_t upload_clock = 0U;
-    std::uint32_t field_frame = 0U;
-    bool midpoint = false;
-    bool has_depth = false;
-    bool want_vis = false;
-    SDL_GPUTexture* src = nullptr;
-    SDL_GPUTexture* mask = nullptr;
-    SDL_GPUTexture* depth = nullptr;
-    SDL_Rect rect{};
-    int spacing = 0;
-    int levels = 0;
-    float reach = 0.0F;
-    float refine_flag = 0.0F;
-    float sun_phase = 0.0F;
-    float fade = 0.0F;
-    PresentUbo ubo{};
-    LightSceneModUbo lights{};
-    LightAoModUbo ao_ubo{};
-    LightingGatherCacheResult result{};
-};
-
-LightingGatherCacheEntry& ActiveLightingGatherCache() noexcept
-{
-    static LightingGatherCacheEntry s_cache;
-    return s_cache;
-}
-
-bool MatchesTargetAlive(const LightingGatherCacheResult& res, bool want_vis) noexcept
-{
-    if (res.light == nullptr || res.gather == nullptr)
+    vis_out = nullptr;
+    auto& slot = PostPass(PostSlot::LightAo);
+    const auto fmt = LightAoFormat();
+    const auto w = static_cast<unsigned>(view.rect.w);
+    const auto h = static_cast<unsigned>(view.rect.h);
+    auto* target = EnsurePostTarget(slot, w, h, fmt);
+    SDL_GPUTexture* vis_tex = want_visibility
+                                  ? EnsurePostTarget(PostPass(PostSlot::LightVis), w, h,
+                                                     SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM)
+                                  : nullptr;
+    constexpr unsigned kAoSamplers = 4U;
+    const std::uint8_t* ao_spv = vis_tex ? kLightAoSpv : kLightAoSingleSpv;
+    const std::size_t ao_len = vis_tex ? kLightAoSpvLen : kLightAoSingleSpvLen;
+    auto* pipe = EnsurePostPipeline(slot, ao_spv, ao_len, fmt, kAoSamplers, 2U,
+                                    vis_tex ? SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM
+                                            : SDL_GPU_TEXTUREFORMAT_INVALID);
+    if (!pipe || !target || !depth_tex)
     {
-        return false;
+        return nullptr;
     }
-    const bool light_ok = res.light == PostPass(PostSlot::LightEven).target.Get() ||
-                          res.light == PostPass(PostSlot::LightOdd).target.Get();
-    const bool ao_ok = res.gather == PostPass(PostSlot::LightAo).target.Get();
-    const bool vis_ok =
-        !want_vis ? (res.vis == nullptr)
-                  : (res.vis != nullptr && res.vis == PostPass(PostSlot::LightVis).target.Get());
-    return light_ok && ao_ok && vis_ok;
-}
-} // namespace
-
-bool LookupLightingGatherCache(const GPUContext& gpu, const LightView& view,
-                               const LightAoModUbo& ao_ubo, SDL_GPUTexture* src,
-                               SDL_GPUTexture* mask, SDL_GPUTexture* depth_tex, bool midpoint,
-                               bool has_depth, bool want_vis, std::uint32_t field_frame,
-                               float sun_phase, float fade, LightingGatherCacheResult& out) noexcept
-{
-    if (gpu.res.headless_mode)
-    {
-        return false;
-    }
-    const auto& c = ActiveLightingGatherCache();
-    if (!c.valid || c.scene_gen != gpu.targets.scene_content_gen ||
-        c.upload_clock != gpu.targets.upload_cache_clock || c.field_frame != field_frame ||
-        c.midpoint != midpoint || c.has_depth != has_depth || c.want_vis != want_vis ||
-        c.src != src || c.mask != mask || c.depth != depth_tex || c.rect.x != view.rect.x ||
-        c.rect.y != view.rect.y || c.rect.w != view.rect.w || c.rect.h != view.rect.h ||
-        c.spacing != view.spacing || c.levels != view.levels || c.reach != view.reach ||
-        c.refine_flag != view.refine_flag || c.sun_phase != sun_phase || c.fade != fade ||
-        std::memcmp(&c.ubo, &view.ubo, sizeof(PresentUbo)) != 0 ||
-        std::memcmp(&c.lights, &view.lights, sizeof(LightSceneModUbo)) != 0 ||
-        std::memcmp(&c.ao_ubo, &ao_ubo, sizeof(LightAoModUbo)) != 0 ||
-        !MatchesTargetAlive(c.result, want_vis))
-    {
-        return false;
-    }
-    out = c.result;
-    return true;
-}
-
-void StoreLightingGatherCache(const GPUContext& gpu, const LightView& view,
-                              const LightAoModUbo& ao_ubo, SDL_GPUTexture* src,
-                              SDL_GPUTexture* mask, SDL_GPUTexture* depth_tex, bool midpoint,
-                              bool has_depth, bool want_vis, std::uint32_t field_frame,
-                              float sun_phase, float fade,
-                              const LightingGatherCacheResult& res) noexcept
-{
-    if (gpu.res.headless_mode)
-    {
-        return;
-    }
-    ActiveLightingGatherCache() = {
-        .valid = res.light != nullptr && res.gather != nullptr,
-        .scene_gen = gpu.targets.scene_content_gen,
-        .upload_clock = gpu.targets.upload_cache_clock,
-        .field_frame = field_frame,
-        .midpoint = midpoint,
-        .has_depth = has_depth,
-        .want_vis = want_vis,
-        .src = src,
-        .mask = mask,
-        .depth = depth_tex,
-        .rect = view.rect,
-        .spacing = view.spacing,
-        .levels = view.levels,
-        .reach = view.reach,
-        .refine_flag = view.refine_flag,
-        .sun_phase = sun_phase,
-        .fade = fade,
-        .ubo = view.ubo,
-        .lights = view.lights,
-        .ao_ubo = ao_ubo,
-        .result = res,
+    auto* sampler = ActiveGPU().res.sampler.Get();
+    const std::array<SDL_GPUTextureSamplerBinding, 4> inputs = {
+        {{src, sampler},
+         {mask, sampler},
+         {light, ActiveGPU().res.linear_sampler.Get()},
+         {depth_tex, sampler}}};
+    const FieldUbo ubo{
+        .base = view.ubo,
+        .extra_x = sun_phase,
+        .extra_y = field.cam_yaw,
+        .extra_z = static_cast<float>(field.frame),
+        .extra_w = fade,
     };
+    DrawFullscreenPassUbos(cmd, pipe, target, false, view.rect, inputs, &ubo,
+                           static_cast<Uint32>(sizeof(ubo)), &mod_ubo,
+                           static_cast<Uint32>(sizeof(mod_ubo)), true, vis_tex);
+    vis_out = vis_tex;
+    return target;
 }
 
 } // namespace platform::gfx::detail

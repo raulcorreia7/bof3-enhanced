@@ -101,7 +101,7 @@ bool RunSinglePostPass(FrameCommands cmd, PostSlot slot_id, ShaderBlob blob, Pas
 }
 
 SDL_GPUTexture* ResolveSceneDepthTex(FrameCommands cmd, bool midpoint, std::size_t page,
-                                     bool& has_depth);
+                                     bool& has_depth, SDL_GPUTexture* fallback = nullptr);
 
 std::array<float, kVec4Count> BuildDepthRectUbo(const GPUContext& gpu,
                                                 const SDL_Rect& orig_src_rect, bool midpoint,
@@ -133,7 +133,7 @@ constexpr Uint32 kAaBlendSamplers = 3U;
 
 void DrawAaBlend(FrameCommands cmd, PassSource& src, const AaCoverage& coverage,
                  SDL_GPUTextureSamplerBinding weights, SDL_GPUGraphicsPipeline* pipe,
-                 SDL_GPUTexture* target, const SDL_Rect& dst, bool cycle)
+                 SDL_GPUTexture* target, const SDL_Rect& dst)
 {
     auto& gpu = ActiveGPU();
     auto ubo = MakePresentUbo(src.rect, src.tex_w, src.tex_h, dst, 0.0F);
@@ -142,8 +142,16 @@ void DrawAaBlend(FrameCommands cmd, PassSource& src, const AaCoverage& coverage,
         weights,
         coverage.Bind(ubo, src.tex),
     }};
-    DrawFullscreenPassBindings(cmd, pipe, target, false, dst, inputs, ubo, cycle);
+    DrawFullscreenPassBindings(cmd, pipe, target, false, dst, inputs, ubo, true);
     src = {target, dst, static_cast<unsigned>(dst.w), static_cast<unsigned>(dst.h), src.color};
+}
+
+SDL_GPUTextureFormat SmaaEdgeFormat(SDL_GPUTextureFormat output) noexcept
+{
+    // Dedicated RGBA8 output can reuse the edge texture after the weight pass.
+    // Live presentation already shares blend output with the post target pool.
+    const auto& res = ActiveGPU().res;
+    return res.headless_mode && output == kPostFmt ? output : res.policy.edge_format;
 }
 
 void RunSmaaPass(FrameCommands cmd, PassSource& src, int out_w, int out_h,
@@ -154,14 +162,15 @@ void RunSmaaPass(FrameCommands cmd, PassSource& src, int out_w, int out_h,
     const auto h = static_cast<unsigned>(out_h);
     const SDL_Rect dst{0, 0, out_w, out_h};
     const SDL_GPUTextureFormat out_fmt = ScenePostFmt();
-    const bool reuse_edge = (out_fmt == kPostFmt);
-    SDL_GPUTexture* edge_tex = EnsurePostTarget(PostPass(PostSlot::SmaaEdge), w, h);
+    const auto edge_fmt = SmaaEdgeFormat(out_fmt);
+    const bool reuse_edge = out_fmt == edge_fmt;
+    SDL_GPUTexture* edge_tex = EnsurePostTarget(PostPass(PostSlot::SmaaEdge), w, h, edge_fmt);
     SDL_GPUTexture* weight_tex = EnsurePostTarget(PostPass(PostSlot::SmaaWeight), w, h);
     SDL_GPUTexture* blend_tex =
         reuse_edge ? edge_tex : EnsureLivePostTarget(PostSlot::SmaaBlend, src.tex, w, h, out_fmt);
     SDL_GPUGraphicsPipeline* edge_pipe =
         EnsurePostPipeline(PostPass(PostSlot::SmaaEdge), kPostSmaaEdgeFragSpv,
-                           kPostSmaaEdgeFragSpvLen, kPostFmt, 2U, 2U);
+                           kPostSmaaEdgeFragSpvLen, edge_fmt, 2U, 2U);
     SDL_GPUGraphicsPipeline* weight_pipe =
         EnsurePostPipeline(PostPass(PostSlot::SmaaWeight), kPostSmaaWeightFragSpv,
                            kPostSmaaWeightFragSpvLen, kPostFmt);
@@ -169,7 +178,7 @@ void RunSmaaPass(FrameCommands cmd, PassSource& src, int out_w, int out_h,
         EnsurePostPipeline(PostPass(PostSlot::SmaaBlend), kPostSmaaBlendFragSpv,
                            kPostSmaaBlendFragSpvLen, out_fmt, kAaBlendSamplers);
     bool has_depth = false;
-    SDL_GPUTexture* depth_tex = ResolveSceneDepthTex(cmd, midpoint, page, has_depth);
+    SDL_GPUTexture* depth_tex = ResolveSceneDepthTex(cmd, midpoint, page, has_depth, src.tex);
     if (edge_tex == nullptr || weight_tex == nullptr || blend_tex == nullptr ||
         edge_pipe == nullptr || weight_pipe == nullptr || blend_pipe == nullptr ||
         depth_tex == nullptr)
@@ -181,15 +190,17 @@ void RunSmaaPass(FrameCommands cmd, PassSource& src, int out_w, int out_h,
         {depth_tex, ActiveGPU().res.sampler.Get()},
     }};
     const PresentUbo edge_ubo = MakePresentUbo(src.rect, src.tex_w, src.tex_h, dst, 0.0F);
-    const std::array<float, kVec4Count> depth_rect =
-        BuildDepthRectUbo(ActiveGPU(), orig_src_rect, midpoint, page);
+    // A one-texel depth rectangle has no edges and needs no fallback allocation.
+    const auto depth_rect = has_depth
+                                ? BuildDepthRectUbo(ActiveGPU(), orig_src_rect, midpoint, page)
+                                : std::array{0.0F, 0.0F, 1.0F, 1.0F};
     DrawFullscreenPassUbos(cmd, edge_pipe, edge_tex, false, dst, edge_bindings, &edge_ubo,
                            static_cast<Uint32>(sizeof(edge_ubo)), depth_rect.data(),
-                           static_cast<Uint32>(sizeof(depth_rect)));
+                           static_cast<Uint32>(sizeof(depth_rect)), true);
     DrawFullscreenPass(cmd, weight_pipe, weight_tex, false, dst, edge_tex,
-                       MakePresentUbo(dst, w, h, dst, 0.0F));
+                       MakePresentUbo(dst, w, h, dst, 0.0F), true);
     DrawAaBlend(cmd, src, coverage, {weight_tex, ActiveGPU().res.linear_sampler.Get()}, blend_pipe,
-                blend_tex, dst, false);
+                blend_tex, dst);
 }
 
 void RunCmaa2Pass(FrameCommands cmd, PassSource& src, int out_w, int out_h,
@@ -199,10 +210,11 @@ void RunCmaa2Pass(FrameCommands cmd, PassSource& src, int out_w, int out_h,
     const auto h = static_cast<unsigned>(out_h);
     const SDL_Rect dst{0, 0, out_w, out_h};
     const SDL_GPUTextureFormat out_fmt = ScenePostFmt();
-    SDL_GPUTexture* edge_tex = EnsurePostTarget(PostPass(PostSlot::Cmaa2Edge), w, h);
+    const auto edge_fmt = ActiveGPU().res.policy.edge_format;
+    SDL_GPUTexture* edge_tex = EnsurePostTarget(PostPass(PostSlot::Cmaa2Edge), w, h, edge_fmt);
     SDL_GPUTexture* blend_tex = EnsureLivePostTarget(PostSlot::Cmaa2Blend, src.tex, w, h, out_fmt);
     SDL_GPUGraphicsPipeline* edge_pipe = EnsurePostPipeline(
-        PostPass(PostSlot::Cmaa2Edge), kPostCmaa2EdgeFragSpv, kPostCmaa2EdgeFragSpvLen, kPostFmt);
+        PostPass(PostSlot::Cmaa2Edge), kPostCmaa2EdgeFragSpv, kPostCmaa2EdgeFragSpvLen, edge_fmt);
     SDL_GPUGraphicsPipeline* blend_pipe =
         EnsurePostPipeline(PostPass(PostSlot::Cmaa2Blend), kPostCmaa2BlendFragSpv,
                            kPostCmaa2BlendFragSpvLen, out_fmt, kAaBlendSamplers);
@@ -214,7 +226,7 @@ void RunCmaa2Pass(FrameCommands cmd, PassSource& src, int out_w, int out_h,
     DrawFullscreenPass(cmd, edge_pipe, edge_tex, false, dst, src.tex,
                        MakePresentUbo(src.rect, src.tex_w, src.tex_h, dst, 0.0F), true);
     DrawAaBlend(cmd, src, coverage, {edge_tex, ActiveGPU().res.sampler.Get()}, blend_pipe,
-                blend_tex, dst, true);
+                blend_tex, dst);
 }
 
 struct BloomMip
@@ -306,19 +318,17 @@ void RunBloomPass(FrameCommands cmd, PassSource& src, int mip_w, int mip_h, int 
     {
         return;
     }
-    const bool cycle_mip = ShouldCyclePostTarget();
     PresentUbo u0 = MakePresentUbo(src.rect, src.tex_w, src.tex_h, mips[0].rect, 1.0F);
     const bool linear_bloom = fmt != kPostFmt;
     u0.disp_h = linear_bloom ? kLinearBloomThreshold : kBloomThreshold;
     u0.pad = linear_bloom && !src.Linear() ? 1.0F : 0.0F;
     DrawFullscreenPass(cmd, mips[0].down_pipe, mips[0].down, false, mips[0].rect, src.tex, u0,
-                       cycle_mip);
+                       true);
     for (std::size_t i = 1U; i < kBloomMipCount; ++i)
     {
         const auto& prev = mips[i - 1U];
         DrawFullscreenPass(cmd, mips[i].down_pipe, mips[i].down, false, mips[i].rect, prev.down,
-                           MakePresentUbo(prev.rect, prev.w, prev.h, mips[i].rect, 0.0F),
-                           cycle_mip);
+                           MakePresentUbo(prev.rect, prev.w, prev.h, mips[i].rect, 0.0F), true);
     }
     auto* linear = ActiveGPU().res.linear_sampler.Get();
     SDL_GPUTexture* coarse = mips[kBloomMipCount - 1U].down;
@@ -328,7 +338,7 @@ void RunBloomPass(FrameCommands cmd, PassSource& src, int mip_w, int mip_h, int 
         PresentUbo uup = MakePresentUbo(cur.rect, cur.w, cur.h, cur.rect, kMipBlendWeight);
         uup.disp_h = 1.0F;
         DrawFullscreenPassBindings(cmd, cur.up_pipe, cur.up, false, cur.rect,
-                                   {{{cur.down, linear}, {coarse, linear}}}, uup, cycle_mip);
+                                   {{{cur.down, linear}, {coarse, linear}}}, uup, true);
         coarse = cur.up;
     }
     const float scale = EffectIntensityScalar(intensity);
@@ -374,6 +384,7 @@ void RunDofPass(FrameCommands cmd, PassSource& src, int out_w, int out_h,
         return;
     }
     const auto& gpu = ActiveGPU();
+    (void)gpu;
     const auto w = static_cast<unsigned>(out_w);
     const auto h = static_cast<unsigned>(out_h);
     const SDL_Rect dst{0, 0, out_w, out_h};
@@ -729,7 +740,7 @@ SDL_GPUTexture* GatherLighting(FrameCommands cmd, const LightView& view, SDL_GPU
         {{src, sampler}, {mask, sampler}, {depth, sampler}}};
     DrawFullscreenPassUbos(cmd, pipe, scene, false, view.rect, inputs, &view.ubo,
                            static_cast<Uint32>(sizeof(view.ubo)), &view.lights,
-                           static_cast<Uint32>(sizeof(view.lights)), ShouldCyclePostTarget());
+                           static_cast<Uint32>(sizeof(view.lights)), true);
     return TraceCascades(cmd, view, scene, CascadeFormat());
 }
 
@@ -756,7 +767,7 @@ SDL_GPUTexture* EnsureDepthFallbackTex(FrameCommands cmd)
 }
 
 SDL_GPUTexture* ResolveSceneDepthTex(FrameCommands cmd, bool midpoint, std::size_t page,
-                                     bool& has_depth)
+                                     bool& has_depth, SDL_GPUTexture* fallback)
 {
     const auto& gpu = ActiveGPU();
     const bool page_ready = gpu.present.pages[page].HasSceneDepth(midpoint);
@@ -765,49 +776,7 @@ SDL_GPUTexture* ResolveSceneDepthTex(FrameCommands cmd, bool midpoint, std::size
                               ? PostPass(slot).target.Get()
                               : nullptr;
     has_depth = tex != nullptr;
-    return has_depth ? tex : EnsureDepthFallbackTex(cmd);
-}
-
-SDL_GPUTexture* GatherAoShadow(FrameCommands cmd, const LightView& view, SDL_GPUTexture* src,
-                               SDL_GPUTexture* mask, SDL_GPUTexture* light,
-                               SDL_GPUTexture* depth_tex, const FieldEnvironment& field,
-                               float sun_phase, float fade, const LightAoModUbo& mod_ubo,
-                               SDL_GPUTexture*& vis_out)
-{
-    vis_out = nullptr;
-    auto& slot = PostPass(PostSlot::LightAo);
-    const auto fmt = LightAoFormat();
-    const auto w = static_cast<unsigned>(view.rect.w);
-    const auto h = static_cast<unsigned>(view.rect.h);
-    auto* target = EnsurePostTarget(slot, w, h, fmt);
-    SDL_GPUTexture* vis_tex = EnsurePostTarget(PostPass(PostSlot::LightVis), w, h, kPostFmt);
-    constexpr unsigned kAoSamplers = 4U;
-    const std::uint8_t* ao_spv = vis_tex ? kLightAoSpv : kLightAoSingleSpv;
-    const std::size_t ao_len = vis_tex ? kLightAoSpvLen : kLightAoSingleSpvLen;
-    auto* pipe = EnsurePostPipeline(slot, ao_spv, ao_len, fmt, kAoSamplers, 2U,
-                                    vis_tex ? kPostFmt : SDL_GPU_TEXTUREFORMAT_INVALID);
-    if (!pipe || !target || !depth_tex)
-    {
-        return nullptr;
-    }
-    auto* sampler = ActiveGPU().res.sampler.Get();
-    const std::array<SDL_GPUTextureSamplerBinding, 4> inputs = {
-        {{src, sampler},
-         {mask, sampler},
-         {light, ActiveGPU().res.linear_sampler.Get()},
-         {depth_tex, sampler}}};
-    const FieldUbo ubo{
-        .base = view.ubo,
-        .extra_x = sun_phase,
-        .extra_y = field.cam_yaw,
-        .extra_z = static_cast<float>(field.frame),
-        .extra_w = fade,
-    };
-    DrawFullscreenPassUbos(cmd, pipe, target, false, view.rect, inputs, &ubo,
-                           static_cast<Uint32>(sizeof(ubo)), &mod_ubo,
-                           static_cast<Uint32>(sizeof(mod_ubo)), ShouldCyclePostTarget(), vis_tex);
-    vis_out = vis_tex;
-    return target;
+    return has_depth ? tex : (fallback ? fallback : EnsureDepthFallbackTex(cmd));
 }
 
 SDL_Rect LiveCappedPostRect(const GPUContext& gpu, const SDL_Rect& src) noexcept
@@ -844,32 +813,57 @@ void CompositeLighting(FrameCommands cmd, PassSource& src, const LightView& view
     SDL_GPUTexture* depth_tex = ResolveSceneDepthTex(cmd, midpoint, page, has_depth);
     const LightAoModUbo ao_mod_ubo =
         BuildLightAoModUbo(gpu, field, has_depth, sun_phase, atmo, view);
-    LightingGatherCacheResult cached{};
-    SDL_GPUTexture* light = nullptr;
-    SDL_GPUTexture* gather = nullptr;
-    SDL_GPUTexture* vis_tex = nullptr;
-    if (depth_tex &&
-        LookupLightingGatherCache(gpu, view, ao_mod_ubo, src.tex, mask, depth_tex, midpoint,
-                                  has_depth, true, field.frame, sun_phase, fade, cached))
+    if (!depth_tex)
     {
-        light = cached.light;
-        gather = cached.gather;
-        vis_tex = cached.vis;
+        return;
     }
-    else
+    const bool want_visibility = WantsLightVisibility(view, ao_mod_ubo, fade);
+    auto& cache = ActiveGPU().lighting_gather;
+    const LightingGatherKey key{
+        .scene_gen = gpu.targets.scene_content_gen,
+        .upload_clock = gpu.targets.upload_cache_clock,
+        .clear_epoch = cache.clear_epoch,
+        .shader_gen = ShaderReloadGeneration(),
+        .page = page,
+        .field_frame = field.frame,
+        .midpoint = midpoint,
+        .has_depth = has_depth,
+        .want_visibility = want_visibility,
+        .src = src.tex,
+        .mask = mask,
+        .depth = depth_tex,
+        .color = src.color,
+        .scene_format = ScenePostFmt(),
+        .cascade_format = CascadeFormat(),
+        .ao_format = LightAoFormat(),
+        .depth_format = gpu.targets.scene_depth_format,
+        .spacing = view.spacing,
+        .levels = view.levels,
+        .reach = view.reach,
+        .refine_flag = view.refine_flag,
+        .sun_phase = sun_phase,
+        .fade = fade,
+        .cam_yaw = field.cam_yaw,
+        .ubo = view.ubo,
+        .lights = view.lights,
+        .ao_ubo = ao_mod_ubo,
+    };
+    auto [light, gather, vis_tex] = cache.result;
+    if (gpu.res.headless_mode || !gather || cache.key != key)
     {
-        light = depth_tex ? GatherLighting(cmd, view, src.tex, mask, depth_tex) : nullptr;
+        cache.result = {};
+        light = GatherLighting(cmd, view, src.tex, mask, depth_tex);
         if (!light)
         {
             return;
         }
         gather = GatherAoShadow(cmd, view, src.tex, mask, light, depth_tex, field, sun_phase, fade,
-                                ao_mod_ubo, vis_tex);
-        if (gather)
+                                ao_mod_ubo, want_visibility, vis_tex);
+        if (!gpu.res.headless_mode && gather && want_visibility == (vis_tex != nullptr))
         {
-            StoreLightingGatherCache(gpu, view, ao_mod_ubo, src.tex, mask, depth_tex, midpoint,
-                                     has_depth, vis_tex != nullptr, field.frame, sun_phase, fade,
-                                     {light, gather, vis_tex});
+            cache.key = key;
+            cache.key.clear_epoch = cache.clear_epoch;
+            cache.result = {light, gather, vis_tex};
         }
     }
     auto& slot = PostPass(PostSlot::LightComposite);
@@ -1147,7 +1141,7 @@ void RunBattleOcclusionReveal(FrameCommands cmd, PassSource& src, const LightVie
         (gpu.present.pages[page].environment.battle_visual_flags & SceneBattleVisBoss) != 0U ? 1.0F
                                                                                              : 0.0F;
     ubo.pad = gpu.present.HdrActive() ? 1.0F : 0.0F;
-    DrawFullscreenPassBindings(cmd, pipe, dst, false, capped, inputs, ubo);
+    DrawFullscreenPassBindings(cmd, pipe, dst, false, capped, inputs, ubo, true);
     src.tex = dst;
     src.tex_w = static_cast<unsigned>(capped.w);
     src.tex_h = static_cast<unsigned>(capped.h);
@@ -1251,6 +1245,7 @@ bool PrepareWeatherTarget(FrameCommands cmd, GPUContext& gpu, const PassSource& 
         src.tex, 0U, 0U, static_cast<Uint32>(src.rect.x), static_cast<Uint32>(src.rect.y), tw, th};
     blit.destination = {copy_tex, 0U, 0U, 0U, 0U, tw, th};
     blit.load_op = SDL_GPU_LOADOP_DONT_CARE;
+    blit.cycle = gpu.res.policy.cycle_transient_targets;
     blit.filter = SDL_GPU_FILTER_NEAREST;
     SDL_BlitGPUTexture(cmd, &blit);
     target = {copy_tex, {0, 0, src.rect.w, src.rect.h}, tw, th, src.color};
@@ -1742,13 +1737,13 @@ bool RunDisplayEffectPass(FrameCommands cmd, PassSource& cur, SDL_GPUTexture* ta
             ntsc.disp_w = eff_w;
             ntsc.disp_h = eff_h;
             ntsc.pad = details ? 2.0F : 0.0F;
-            DrawFullscreenPass(cmd, ntsc_pipe, mid_tex, false, scaled_rect, pre_tex, ntsc);
+            DrawFullscreenPass(cmd, ntsc_pipe, mid_tex, false, scaled_rect, pre_tex, ntsc, true);
             post_src = mid_tex;
         }
     }
     const SDL_Rect pass_dst = hdr_handoff ? scaled_rect : dst_rect;
     const auto ubo = BuildDisplayEffectUbo(scaled_rect, dw, dh, pass_dst, eff_w, eff_h, effect);
-    DrawFullscreenPass(cmd, post_pipe, out_tex, !hdr_handoff, pass_dst, post_src, ubo);
+    DrawFullscreenPass(cmd, post_pipe, out_tex, !hdr_handoff, pass_dst, post_src, ubo, hdr_handoff);
     if (hdr_handoff)
     {
         cur = {out_tex, scaled_rect, dw, dh, cur.color};
@@ -1847,12 +1842,13 @@ void WarmSelectedPostPipelines(bool warm_all, const GPUPresentConfig& present,
         {warm_all || present.post_aa_mode == PostAaMode::Fxaa, PostSlot::Fxaa, kPostFxaaFragSpv,
          kPostFxaaFragSpvLen, kTwoSamplers, scene},
         {smaa, PostSlot::SmaaEdge, kPostSmaaEdgeFragSpv, kPostSmaaEdgeFragSpvLen, kTwoSamplers,
-         kPostFmt, 2U},
+         SmaaEdgeFormat(scene), 2U},
         {smaa, PostSlot::SmaaWeight, kPostSmaaWeightFragSpv, kPostSmaaWeightFragSpvLen,
          kOneSampler},
         {smaa, PostSlot::SmaaBlend, kPostSmaaBlendFragSpv, kPostSmaaBlendFragSpvLen,
          kAaBlendSamplers, scene},
-        {cmaa2, PostSlot::Cmaa2Edge, kPostCmaa2EdgeFragSpv, kPostCmaa2EdgeFragSpvLen, kOneSampler},
+        {cmaa2, PostSlot::Cmaa2Edge, kPostCmaa2EdgeFragSpv, kPostCmaa2EdgeFragSpvLen, kOneSampler,
+         ActiveGPU().res.policy.edge_format},
         {cmaa2, PostSlot::Cmaa2Blend, kPostCmaa2BlendFragSpv, kPostCmaa2BlendFragSpvLen,
          kAaBlendSamplers, scene},
         {bloom, PostSlot::BloomDown0, kPostBloomDownFragSpv, kPostBloomDownFragSpvLen, kOneSampler,
@@ -1900,9 +1896,7 @@ void WarmPostFilterPipelines()
     const auto intermediate = present.light_controls.diorama_details ? scene : kPostFmt;
     const SDL_GPUTextureFormat screen = ScreenTargetFormat();
     const auto filtered = present.HdrActive() ? intermediate : screen;
-    const bool warm_all = !present.feature_caps.is_handheld_apu &&
-                          !present.feature_caps.is_low_power_igpu &&
-                          present.feature_caps.tier != GpuFeatureTier::Standard;
+    const bool warm_all = !gpu.res.policy.compact_post;
     WarmSelectedPostPipelines(warm_all, present, scene, intermediate);
     for (const DisplayEffect effect :
          {DisplayEffect::Crt, DisplayEffect::CrtHeavy, DisplayEffect::Ntsc, DisplayEffect::Lcd,

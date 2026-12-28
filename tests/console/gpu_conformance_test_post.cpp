@@ -3972,8 +3972,14 @@ void CheckKhronosTonemapCmaa2AndCas()
     DrawLightScene(true, 100, 0);
     const auto aa_cmaa2 = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
     CHECK((!aa_cmaa2.empty() && aa_cmaa2 != aa_off));
-    CHECK(platform::gfx::detail::PostPass(platform::gfx::detail::PostSlot::Cmaa2Edge).pipe.Get() !=
-          nullptr);
+    namespace gpu = platform::gfx::detail;
+    const auto& edge = gpu::PostPass(gpu::PostSlot::Cmaa2Edge);
+    CHECK(edge.pipe.Get() != nullptr);
+    CHECK(edge.target_format == gpu::ActiveGPU().res.policy.edge_format);
+    CHECK(edge.pipe_format == edge.target_format);
+    CHECK(!gpu::PostPass(gpu::PostSlot::LightVis).target);
+    CHECK(gpu::PostPass(gpu::PostSlot::LightAo).pipe_extra_format == SDL_GPU_TEXTUREFORMAT_INVALID);
+    CHECK(!gpu::ActiveGPU().targets.paused_scene_tex);
     CHECK(platform::gfx::detail::PostPass(platform::gfx::detail::PostSlot::Cmaa2Blend).pipe.Get() !=
           nullptr);
     platform::gfx::SetPostAaMode(static_cast<int>(platform::gfx::PostAaMode::None));
@@ -4029,9 +4035,20 @@ void TestShaderHotReloadAtomicSwap()
     std::filesystem::remove_all(dir, ec);
     std::filesystem::create_directories(dir, ec);
     platform::gfx::SetShaderOverrideDirectory(dir);
+    namespace gpu = platform::gfx::detail;
+    auto& context = gpu::ActiveGPU();
+    CHECK(gpu::EnsureLayerPipelines());
+    CHECK(gpu::EnsureWeatherPipeline());
+    const auto epoch = context.lighting_gather.clear_epoch;
     const std::size_t gen_before = platform::gfx::ShaderReloadGeneration();
     const platform::gfx::ShaderReloadResult ok_res = platform::gfx::ReloadShaders();
     CHECK(ok_res.ok);
+    CHECK(context.lighting_gather.clear_epoch > epoch);
+    CHECK(!context.res.psx_layer_pipes[0]);
+    CHECK(!context.res.weather_pipe);
+    CHECK(!context.res.clear_depth_pipe);
+    CHECK(gpu::EnsureLayerPipelines());
+    CHECK(gpu::EnsureWeatherPipeline());
     CHECK(platform::gfx::ShaderReloadGeneration() == gen_before + 1U);
 
     // Corrupt override SPIR-V must fail cleanly and preserve the active generation/pipelines.
@@ -4045,6 +4062,8 @@ void TestShaderHotReloadAtomicSwap()
     const std::size_t gen_mid = platform::gfx::ShaderReloadGeneration();
     const platform::gfx::ShaderReloadResult bad_res = platform::gfx::ReloadShaders();
     CHECK(!bad_res.ok);
+    CHECK(context.res.psx_layer_pipes[0].Get() != nullptr);
+    CHECK(context.res.weather_pipe.Get() != nullptr);
     CHECK(!bad_res.error.empty());
     CHECK(platform::gfx::ShaderReloadGeneration() == gen_mid);
     std::filesystem::remove(bad_spv, ec);
