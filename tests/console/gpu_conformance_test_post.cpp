@@ -2580,9 +2580,12 @@ void VerifyBattleRevealRims(const std::vector<std::uint8_t>& sil_frame,
     CHECK(std::abs(b_minus_r(trn_frame, 180 + sx, 112)) >= kMinTranslucentRimShift);
 }
 
+using BattleRevealViews = std::array<std::vector<std::uint8_t>, 3>;
+
 void VerifyBattleRevealFrame(const std::vector<std::uint8_t>& off_frame,
                              const std::vector<std::uint8_t>& sil_frame,
-                             const std::vector<std::uint8_t>& trn_frame, int out_w, int extra_cols)
+                             const std::vector<std::uint8_t>& trn_frame,
+                             const BattleRevealViews& views, int out_w, int extra_cols)
 {
     const int sx = extra_cols;
     // Occluded party (126, 112), enemy (190, 112), and unanchored/raised combatant (270, 112)
@@ -2594,10 +2597,25 @@ void VerifyBattleRevealFrame(const std::vector<std::uint8_t>& off_frame,
     CHECK(BattlePixelDiff(off_frame, trn_frame, out_w, 190 + sx, 112));
     CHECK(BattlePixelDiff(off_frame, trn_frame, out_w, 270 + sx, 112));
     CHECK(sil_frame != trn_frame);
+    const auto& [contour, watercolor, window] = views;
+    for (const int x : {126, 190, 270})
+    {
+        CHECK(!BattlePixelDiff(off_frame, contour, out_w, x + sx, 112));
+        CHECK(BattlePixelDiff(off_frame, watercolor, out_w, x + sx, 112));
+        CHECK(BattlePixelDiff(off_frame, window, out_w, x + sx, 112));
+        CHECK(BattlePixelDiff(watercolor, window, out_w, x + sx, 112));
+    }
+    for (const int x : {135, 180, 275})
+    {
+        CHECK(BattlePixelDiff(off_frame, contour, out_w, x + sx, 112));
+    }
     // Visible anchored party (106, 112), anchored enemy (206, 112), unanchored/raised visible
     // combatant (250, 112), background (20, 20 / 300, 200), and UI overlay (126, 138) must match
     // Off identically.
-    constexpr std::array<std::pair<int, int>, 6> kUnchangedPoints = {{
+    constexpr std::array<std::pair<int, int>, 8> kUnchangedPoints = {{
+        // Uncovered terrain next to visible sprite edges must never glow.
+        {99, 112},
+        {216, 112},
         {106, 112},
         {206, 112},
         {250, 112},
@@ -2609,6 +2627,10 @@ void VerifyBattleRevealFrame(const std::vector<std::uint8_t>& off_frame,
     {
         CHECK(!BattlePixelDiff(off_frame, sil_frame, out_w, vx + sx, vy));
         CHECK(!BattlePixelDiff(off_frame, trn_frame, out_w, vx + sx, vy));
+        for (const auto& frame : views)
+        {
+            CHECK(!BattlePixelDiff(off_frame, frame, out_w, vx + sx, vy));
+        }
     }
     // Party tint is cooler (higher B-R delta) than enemy tint.
     auto b_minus_r = [out_w](const std::vector<std::uint8_t>& f, int x, int y)
@@ -2618,6 +2640,10 @@ void VerifyBattleRevealFrame(const std::vector<std::uint8_t>& off_frame,
     };
     CHECK(b_minus_r(sil_frame, 126 + sx, 112) > b_minus_r(sil_frame, 190 + sx, 112));
     CHECK(b_minus_r(sil_frame, 126 + sx, 112) > b_minus_r(sil_frame, 270 + sx, 112));
+    // The test texture is red for the party, blue nearer the left of the enemy.
+    // The window retains more of that palette than the desaturated wash.
+    CHECK(b_minus_r(window, 126 + sx, 112) < b_minus_r(watercolor, 126 + sx, 112));
+    CHECK(b_minus_r(window, 184 + sx, 120) > b_minus_r(watercolor, 184 + sx, 120));
     VerifyBattleRevealRims(sil_frame, trn_frame, out_w, sx);
 }
 
@@ -2680,6 +2706,9 @@ void RunBattleRevealCase(const BattleRevealCase& cfg)
     CHECK(platform::gfx::CaptureVRAMAndGPUSnapshot(vram_off, gpu_off));
     const auto sil_frame = render_mode(platform::gfx::BattleOcclusionMode::Silhouette);
     const auto trn_frame = render_mode(platform::gfx::BattleOcclusionMode::Translucent);
+    const BattleRevealViews views{render_mode(platform::gfx::BattleOcclusionMode::Contour),
+                                  render_mode(platform::gfx::BattleOcclusionMode::Watercolor),
+                                  render_mode(platform::gfx::BattleOcclusionMode::SoftWindow)};
     const auto& reveal =
         platform::gfx::detail::PostPass(platform::gfx::detail::PostSlot::BattleReveal);
     if (cfg.hdr_linear)
@@ -2699,7 +2728,7 @@ void RunBattleRevealCase(const BattleRevealCase& cfg)
         gpu.present.active_hdr_mode = prev_hdr_mode;
         platform::gfx::SetHdrConfig(prev_hdr_cfg);
     }
-    VerifyBattleRevealFrame(off_frame, sil_frame, trn_frame, out_w, cfg.extra_cols);
+    VerifyBattleRevealFrame(off_frame, sil_frame, trn_frame, views, out_w, cfg.extra_cols);
 }
 
 void CheckBattleOcclusionMotionReplay(std::uint16_t clut, std::uint16_t unused, std::uint16_t tpage)
@@ -2855,21 +2884,23 @@ void TestBattleForegroundSpellsNotRevealed()
         return CapturePresentVec(kOutW, kOutH);
     };
     const auto off_frame = render_mode(platform::gfx::BattleOcclusionMode::Off);
-    const auto sil_frame = render_mode(platform::gfx::BattleOcclusionMode::Silhouette);
-    const auto trn_frame = render_mode(platform::gfx::BattleOcclusionMode::Translucent);
-    // Terrain pillar covering party right edge (128, 112) must still reveal.
-    CHECK(BattlePixelDiff(off_frame, sil_frame, kOutW, 128, 112));
-    CHECK(BattlePixelDiff(off_frame, trn_frame, kOutW, 128, 112));
-    // Opaque foreground buff gem on page 0x15 (110, 108) and opaque Effect spell (206, 112)
-    // must match Off identically with zero silhouette or translucent bleed-through.
+    // Foreground gem and spell pixels are always in front of the actor.
+    using Mode = platform::gfx::BattleOcclusionMode;
     constexpr std::array<std::pair<int, int>, 2> kSpellPoints = {{
         {110, 108},
         {206, 112},
     }};
-    for (const auto& [sx, sy] : kSpellPoints)
+    for (const auto mode :
+         {Mode::Silhouette, Mode::Translucent, Mode::Contour, Mode::Watercolor, Mode::SoftWindow})
     {
-        CHECK(!BattlePixelDiff(off_frame, sil_frame, kOutW, sx, sy));
-        CHECK(!BattlePixelDiff(off_frame, trn_frame, kOutW, sx, sy));
+        const auto frame = render_mode(mode);
+        CHECK(!BattlePixelDiff(off_frame, frame, kOutW, 135, 112));
+        CHECK(BattlePixelDiff(off_frame, frame, kOutW, 128, 100));
+        CHECK(BattlePixelDiff(off_frame, frame, kOutW, 128, 112) == (mode != Mode::Contour));
+        for (const auto& [sx, sy] : kSpellPoints)
+        {
+            CHECK(!BattlePixelDiff(off_frame, frame, kOutW, sx, sy));
+        }
     }
 }
 
