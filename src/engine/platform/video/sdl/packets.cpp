@@ -1539,6 +1539,14 @@ std::uint16_t ResolveItemIcon(const TileSpec& tile, std::uint16_t item_key)
 void ApplySpriteOffset(std::array<GPUVertex, kQuadVertices>& quad)
 {
     const auto& owner = ActiveGPU().motion_state.motion.owner;
+    // A cast shadow replaces the one painted into the sheet. Without it the paint is all there is.
+    if (const auto& present = ActiveGPU().present; present.HidesPaintedShadows())
+    {
+        for (auto& vertex : quad)
+        {
+            vertex.hidden = owner.painted_shadow;
+        }
+    }
     const auto offset = owner.offset;
     const auto& first = quad.front();
     const float depth = first.projected.depth;

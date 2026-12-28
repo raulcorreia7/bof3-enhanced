@@ -232,6 +232,11 @@ or **Changing Skies** for a two-minute cycle of clouds and rain. Enclosed rooms 
 - Use **Contact Shadows** to ground the party. With **Radiance Cascades** on, nearby light can
   reflect onto the feet of a character. Choose **Light Beams** under **Shadows and Beams** to catch
   dust from **Ambient Particles** in that light.
+- **Hide Painted Shadows** starts off. Turn it on to remove the shadow that the original art draws
+  under each sprite, so it does not double the one from **Soft Shadows**. Enclosed rooms cast new
+  shadows only from nearby lights, so characters there can end up with none. A few sprites keep
+  their painted shadow because it shares its color with the body, and textures from a resource pack
+  are never changed.
 - Edge smoothing leaves sprite outlines alone. **Sharp Bilinear** keeps larger blocks of color.
   **Pixel Art AA** softens uneven pixel edges as the picture grows. TV and LCD patterns fade at
   small sizes to avoid color stripes. Scene brightness adjustments leave menus readable.
@@ -358,6 +363,7 @@ radiance_cascades = "off"  # off, low, medium, high, ultra
 base_light = 100  # Scenery Brightness with Radiance Cascades (75 to 100 percent)
 radiance_all_lighting = false  # Let every bright spell, spark and beam light nearby surfaces when Radiance Cascades is on
 contact_shadows = "off"  # off, subtle, balanced, strong
+hide_painted_shadows = false  # Remove the shadow drawn into each sprite while Soft Shadows is on. Best outdoors, where every character casts a new one
 pbr_micro_relief = "off"  # off, subtle, balanced, strong
 spell_impact_fx = "off"  # off, subtle, balanced, strong
 spell_particles = "off"  # off, subtle, balanced, strong

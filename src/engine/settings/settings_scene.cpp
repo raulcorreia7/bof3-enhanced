@@ -618,6 +618,22 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .set_int = &SetIntField<&Settings::contact_shadows>,
     },
     {
+        .id = "video.hide_painted_shadows",
+        .type = SettingType::Bool,
+        .section = "video",
+        .key = "hide_painted_shadows",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Hide Painted Shadows",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Remove the shadow drawn into each sprite while Soft Shadows is on. Best outdoors, "
+                "where every character casts a new one.",
+        .default_bool = false,
+        .get_bool = &GetBoolField<&Settings::hide_painted_shadows>,
+        .set_bool = &SetBoolField<&Settings::hide_painted_shadows>,
+    },
+    {
         .id = "video.pbr_micro_relief",
         .type = SettingType::Choice,
         .section = "video",

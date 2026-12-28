@@ -7,6 +7,7 @@
 #include "engine/core/math/hash.h"
 #include "games/bof3/field/field_assets.h"
 #include "games/bof3/field/field_environment.h"
+#include "games/bof3/field/painted_shadows.h"
 
 #include <algorithm>
 #include <array>
@@ -152,6 +153,8 @@ extern "C"
         unsigned first_part;
         unsigned part_count;
         SpriteSample sample;
+        bof3::PaintedShadow shadow;
+        bool shadow_known;
     };
 
     static unsigned s_field_owner_count;
@@ -780,6 +783,8 @@ extern "C"
                 .first_part = s_edge_count,
                 .part_count = OwnerEdges(words[kOwnerFlagsWord]),
                 .sample = {},
+                .shadow = {},
+                .shadow_known = false,
             };
             s_edge_count += s_field_owners[i].part_count;
         }
@@ -855,6 +860,8 @@ extern "C"
         entry->first_part = s_part_count;
         entry->part_count = 0;
         entry->sample = {};
+        entry->shadow = {};
+        entry->shadow_known = true;
     }
 
     static double TransformCameraRow(const MATRIX& m, int row, double vx, double vy, double vz)
@@ -947,6 +954,71 @@ extern "C"
         }
     }
 
+    // The actor keeps the sheet cell and palette of its area record, but not the record's id.
+    // A flash or a fade can move the actor to a copied palette, so the palette only breaks ties.
+    static bof3::PaintedShadow AreaSpriteShadow(const Actor& actor)
+    {
+        const AreaActorDef* found = nullptr;
+        const auto count = static_cast<unsigned>(g_AreaSceneRecordCount);
+        for (unsigned i = 0; i < count; ++i)
+        {
+            const AreaActorDef& def = g_SceneActorDefs[i];
+            if (def.texture_page != actor.sheet_page || def.texture_v != actor.sheet_row ||
+                def.texture_mode != actor.palette_8bit ||
+                def.script_section != actor.script_section)
+            {
+                continue;
+            }
+            if (static_cast<u8>(def.clut_select) == actor.clut_select)
+            {
+                return bof3::PaintedShadowFor(def.id);
+            }
+            if (found == nullptr)
+            {
+                found = &def;
+            }
+        }
+        // Spell effects and other private sheets have no record and no known shadow.
+        return found != nullptr ? bof3::PaintedShadowFor(found->id) : bof3::PaintedShadow{};
+    }
+
+    static bof3::PaintedShadow ActorShadow(const Actor& actor)
+    {
+        constexpr unsigned kPartyBank = 1U;
+        constexpr unsigned kOffscreen = 8U;
+        // An off-screen actor becomes a texture for a later draw and casts nothing itself.
+        if ((actor.active_flags & kOffscreen) != 0U)
+        {
+            return {};
+        }
+        auto shadow = (actor.active_flags & kPartyBank) != 0U ? bof3::kDefaultPaintedShadow
+                                                              : AreaSpriteShadow(actor);
+        if (shadow.min_y != bof3::PaintedShadow::kAnyRow && actor.scale_flag != 0)
+        {
+            const auto scaled = (static_cast<s64>(shadow.min_y) * actor.scale.y) >> kHalfWordBits;
+            shadow.min_y = static_cast<s16>(std::clamp<s64>(scaled, INT16_MIN + 1, INT16_MAX));
+        }
+        return shadow;
+    }
+
+    static psx::HiddenSlots CellShadow(const FieldOwner& owner, const void* packet)
+    {
+        const auto shadow =
+            owner.shadow_known ? owner.shadow : ActorShadow(*MEM_PTR(const Actor, owner.address));
+        if (shadow.min_y != bof3::PaintedShadow::kAnyRow)
+        {
+            // The first corner follows the color word in both the sprite and the quad packets.
+            s16 top = 0;
+            memcpy(&top, static_cast<const u8*>(packet) + offsetof(SPRT, y0) - offsetof(SPRT, r0),
+                   sizeof(top));
+            if (top - owner.anchor[1] < shadow.min_y)
+            {
+                return {};
+            }
+        }
+        return shadow.slots;
+    }
+
     // NOLINTNEXTLINE(readability-identifier-naming)
     void Port_BeginFieldSprite(const void* actor)
     {
@@ -955,6 +1027,7 @@ extern "C"
         if (s_field_owner_open)
         {
             FieldOwner* entry = &s_field_owners[s_field_owner_count];
+            entry->shadow = ActorShadow(*sprite);
             constexpr unsigned kOffscreenActorFlag = 8U;
             if ((sprite->active_flags & kOffscreenActorFlag) == 0U)
             {
@@ -1104,6 +1177,7 @@ extern "C"
             if (s_scaled_actor)
             {
                 CaptureScaledCells(owner, *s_scaled_actor);
+                owner.shadow = ActorShadow(*s_scaled_actor);
             }
             s_field_owner_count++;
         }
@@ -1511,6 +1585,7 @@ extern "C"
             placement->world_z = owner->world_z;
             placement->has_world_pos = owner->has_world_pos != 0;
             placement->pose = owner->pose;
+            placement->painted_shadow = CellShadow(*owner, packet);
             if (owner->part_count)
             {
                 const auto offset =

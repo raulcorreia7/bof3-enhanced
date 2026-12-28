@@ -140,26 +140,27 @@ CreateGraphicsPipeline(SDL_GPUShader* vs, SDL_GPUShader* fs, SDL_GPUTextureForma
     return {dev, pipe};
 }
 
+constexpr std::array<SDL_GPUVertexAttribute, 8> kPsxVertexAttribs = {{
+    {0, 0, SDL_GPU_VERTEXELEMENTFORMAT_SHORT2, static_cast<Uint32>(offsetof(GPUVertex, x))},
+    {1, 0, SDL_GPU_VERTEXELEMENTFORMAT_SHORT2, static_cast<Uint32>(offsetof(GPUVertex, u))},
+    {2, 0, SDL_GPU_VERTEXELEMENTFORMAT_USHORT2, static_cast<Uint32>(offsetof(GPUVertex, clut))},
+    {3, 0, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM, static_cast<Uint32>(offsetof(GPUVertex, r))},
+    {4, 0, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4, static_cast<Uint32>(offsetof(GPUVertex, twin))},
+    {5, 0, SDL_GPU_VERTEXELEMENTFORMAT_SHORT4, static_cast<Uint32>(offsetof(GPUVertex, u_min))},
+    {6, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, static_cast<Uint32>(offsetof(GPUVertex, projected))},
+    {7, 0, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4, static_cast<Uint32>(offsetof(GPUVertex, hidden))},
+}};
+
 GPUPipelineHandle
 CreatePsxPipeline(SDL_GPUShader* vs, SDL_GPUShader* fs,
                   SDL_GPUSampleCount sample_count = SDL_GPU_SAMPLECOUNT_1,
                   PsxBlendMode blend = PsxBlendMode::Opaque,
                   SDL_GPUTextureFormat extra_color_format = SDL_GPU_TEXTUREFORMAT_INVALID)
 {
-    static constexpr std::array<SDL_GPUVertexAttribute, 7> kAttribs = {{
-        {0, 0, SDL_GPU_VERTEXELEMENTFORMAT_SHORT2, static_cast<Uint32>(offsetof(GPUVertex, x))},
-        {1, 0, SDL_GPU_VERTEXELEMENTFORMAT_SHORT2, static_cast<Uint32>(offsetof(GPUVertex, u))},
-        {2, 0, SDL_GPU_VERTEXELEMENTFORMAT_USHORT2, static_cast<Uint32>(offsetof(GPUVertex, clut))},
-        {3, 0, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM,
-         static_cast<Uint32>(offsetof(GPUVertex, r))},
-        {4, 0, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4, static_cast<Uint32>(offsetof(GPUVertex, twin))},
-        {5, 0, SDL_GPU_VERTEXELEMENTFORMAT_SHORT4, static_cast<Uint32>(offsetof(GPUVertex, u_min))},
-        {6, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3,
-         static_cast<Uint32>(offsetof(GPUVertex, projected))},
-    }};
     return CreateGraphicsPipeline(vs, fs, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
-                                  SDL_GPU_PRIMITIVETYPE_TRIANGLELIST, sizeof(GPUVertex), kAttribs,
-                                  sample_count, PsxBlendStateFor(blend), extra_color_format);
+                                  SDL_GPU_PRIMITIVETYPE_TRIANGLELIST, sizeof(GPUVertex),
+                                  kPsxVertexAttribs, sample_count, PsxBlendStateFor(blend),
+                                  extra_color_format);
 }
 
 bool CreatePsxPipelineSet(SDL_GPUShader* vs, SDL_GPUShader* fs, SDL_GPUSampleCount sample_count,
@@ -1806,23 +1807,12 @@ bool EnsureLayerPipelines()
     {
         return false;
     }
-    static constexpr std::array<SDL_GPUVertexAttribute, 7> kAttribs = {{
-        {0, 0, SDL_GPU_VERTEXELEMENTFORMAT_SHORT2, static_cast<Uint32>(offsetof(GPUVertex, x))},
-        {1, 0, SDL_GPU_VERTEXELEMENTFORMAT_SHORT2, static_cast<Uint32>(offsetof(GPUVertex, u))},
-        {2, 0, SDL_GPU_VERTEXELEMENTFORMAT_USHORT2, static_cast<Uint32>(offsetof(GPUVertex, clut))},
-        {3, 0, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM,
-         static_cast<Uint32>(offsetof(GPUVertex, r))},
-        {4, 0, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4, static_cast<Uint32>(offsetof(GPUVertex, twin))},
-        {5, 0, SDL_GPU_VERTEXELEMENTFORMAT_SHORT4, static_cast<Uint32>(offsetof(GPUVertex, u_min))},
-        {6, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3,
-         static_cast<Uint32>(offsetof(GPUVertex, projected))},
-    }};
     const SDL_GPUTextureFormat layer_fmt = LinearLightFormat();
     for (std::size_t i = 0; i < res.psx_layer_pipes.size(); ++i)
     {
         res.psx_layer_pipes[i] = CreateGraphicsPipeline(
             vs.Get(), fs.Get(), layer_fmt, SDL_GPU_PRIMITIVETYPE_TRIANGLELIST, sizeof(GPUVertex),
-            kAttribs, SDL_GPU_SAMPLECOUNT_1, PsxLayerBlendState(i));
+            kPsxVertexAttribs, SDL_GPU_SAMPLECOUNT_1, PsxLayerBlendState(i));
         if (!res.psx_layer_pipes[i])
         {
             for (auto& pipe : res.psx_layer_pipes)
@@ -2632,6 +2622,7 @@ void SetSceneLighting(int radiance, int shadows, LightControls controls)
         gpu.present.light_controls.diorama_details != controls.diorama_details;
     const bool changed_motion =
         gpu.present.light_controls.reduced_motion != controls.reduced_motion;
+    const bool hid_paint = gpu.present.HidesPaintedShadows();
     gpu.present.radiance_cascades = radiance;
     gpu.present.soft_shadows = shadows;
     gpu.present.light_controls = controls;
@@ -2643,8 +2634,8 @@ void SetSceneLighting(int radiance, int shadows, LightControls controls)
     InvalidatePausedSceneCache();
     SyncVisualFxLightControls(controls);
     gpu.present.scene_fade.Reset();
-    if (changed_details || changed_motion || was_lighting != gpu.LightingEnabled() ||
-        was_scene_fx != gpu.SceneEffectsEnabled())
+    if (changed_details || changed_motion || hid_paint != gpu.present.HidesPaintedShadows() ||
+        was_lighting != gpu.LightingEnabled() || was_scene_fx != gpu.SceneEffectsEnabled())
     {
         gpu.motion_state.replay_dirty = true;
     }
@@ -3454,7 +3445,8 @@ int Sdl3VideoBackend::PushPrim(const std::uint32_t* packets, int max_len)
                         .battle_role = owner.battle_role,
                         .offset = owner.offset,
                         .pose = owner.pose,
-                        .item_key = item_key},
+                        .item_key = item_key,
+                        .painted_shadow = owner.painted_shadow},
             std::span(packets, static_cast<std::size_t>(std::min(consumed, max_len))));
     }
     return consumed;

@@ -6,6 +6,13 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Hide Painted Shadows** (`video.hide_painted_shadows`, off by default): Leaves out the ground
+  shadow painted into each sprite sheet while Soft Shadows is on, so the two no longer overlap. A
+  per-sprite list covers the sheets that store the paint in other palette entries or use the usual
+  one for the body. The 1x framebuffer and `--vanilla` keep the original art.
+
 ## [0.12.0] - 2026-12-28
 
 ### Added

@@ -19,6 +19,7 @@ public struct PsxVertOut
     [[vk::location(11)]] public nointerpolation uint4 texWindow : TEXCOORD10;
     [[vk::location(12)]] public nointerpolation int4 uvBounds : TEXCOORD11;
     [[vk::location(13)]] public noperspective float vInvViewDepth : TEXCOORD12;
+    [[vk::location(14)]] public nointerpolation uint4 hidden : TEXCOORD13;
 };
 
 public struct FragUboData
@@ -65,6 +66,13 @@ public int2 clampTapToPage(PsxVertOut v, int2 tap, int2 refCoord)
     return clamp(clamped, pageOrigin, pageOrigin + int2(255, 255));
 }
 
+// Two inclusive ranges of palette entries. Zero marks an unused range.
+bool isHiddenSlot(PsxVertOut v, uint slot)
+{
+    return (v.hidden.x != 0u && slot >= v.hidden.x && slot <= v.hidden.y) ||
+           (v.hidden.z != 0u && slot >= v.hidden.z && slot <= v.hidden.w);
+}
+
 public float4 fetchResolvedTexel(PsxVertOut v, int2 texel)
 {
     if (v.textureMode == 1u)
@@ -75,6 +83,10 @@ public float4 fetchResolvedTexel(PsxVertOut v, int2 texel)
     int2 texelPos = int2(texel.x >> v.texelShift, texel.y);
     uint word16 = rgb5551ToU16(texVram.Load(int3(wrapVram(v.pageBase + texelPos), 0)));
     uint colorIdx = (word16 >> (subPixel * v.indexShift)) & v.indexMask;
+    if (isHiddenSlot(v, colorIdx))
+    {
+        return float4(0.0, 0.0, 0.0, 0.0);
+    }
     int2 clutBase = int2(int(v.clut & 63u) * 16, int((v.clut >> 6u) & 511u));
     return texVram.Load(int3(wrapVram(clutBase + int2(int(colorIdx), 0)), 0));
 }

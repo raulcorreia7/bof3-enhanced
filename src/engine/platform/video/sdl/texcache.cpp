@@ -39,10 +39,12 @@ std::size_t TexScaleKeyHash::operator()(const TexScaleKey& k) const noexcept
     constexpr unsigned kMixShift = 13U;
     constexpr unsigned kAlgoShift = 21U;
     constexpr unsigned kItemShift = 29U;
+    constexpr unsigned kHiddenShift = 32U;
     h ^= (static_cast<std::uint64_t>(k.bpp) << 1U) ^
          (static_cast<std::uint64_t>(k.scale) << kMixShift) ^
          (static_cast<std::uint64_t>(k.algo) << kAlgoShift) ^
-         (static_cast<std::uint64_t>(k.item_key) << kItemShift);
+         (static_cast<std::uint64_t>(k.item_key) << kItemShift) ^
+         (static_cast<std::uint64_t>(std::bit_cast<std::uint32_t>(k.hidden)) << kHiddenShift);
     return static_cast<std::size_t>(h);
 }
 
@@ -874,6 +876,36 @@ ReplacementResult BuildUpscaledTexture(GPUContext& gpu, const ITextureUpscaler& 
     return rep;
 }
 
+// Clear the hidden entries before scaling, so their color cannot bleed into the enlarged edges.
+void ClearHiddenTexels(const SampledPageSpec& spec, const SDL_Rect& rect, psx::HiddenSlots hidden,
+                       std::span<const std::uint16_t> vram, std::span<std::uint32_t> pixels)
+{
+    if (hidden.Empty() || spec.texels_per_word <= 1)
+    {
+        return;
+    }
+    constexpr int kWordBits = 16;
+    const int bits = kWordBits / spec.texels_per_word;
+    const unsigned mask = (1U << static_cast<unsigned>(bits)) - 1U;
+    for (int row = 0; row < rect.h; ++row)
+    {
+        const int y = (spec.page_y + rect.y + row) & (kVRAMHeight - 1);
+        const auto line = vram.subspan(static_cast<std::size_t>(y) * kVRAMWidth, kVRAMWidth);
+        const auto out = pixels.subspan(static_cast<std::size_t>(row) * rect.w, rect.w);
+        for (int col = 0; col < rect.w; ++col)
+        {
+            const int u = rect.x + col;
+            const int x = (spec.page_x + (u / spec.texels_per_word)) & (kVRAMWidth - 1);
+            const unsigned word = line[static_cast<std::size_t>(x)];
+            const auto shift = static_cast<unsigned>((u % spec.texels_per_word) * bits);
+            if (hidden.Contains((word >> shift) & mask))
+            {
+                out[static_cast<std::size_t>(col)] = 0U;
+            }
+        }
+    }
+}
+
 const TexScaleEntry* BuildUpscaledEntry(const SampledPageSpec& spec, const GPUVertex& v,
                                         const SDL_Rect& texel_rect, const TexScaleKey& key,
                                         std::uint64_t pinned_clock)
@@ -896,6 +928,8 @@ const TexScaleEntry* BuildUpscaledEntry(const SampledPageSpec& spec, const GPUVe
     gpu.tex_cache.tex_scale_src_scratch.resize(src_pixels);
     gpu.decode_psx_fn(gpu.targets.rgb24_shadow, spec.page_x, spec.page_y, spec.bpp, v.clut,
                       texel_rect.x, texel_rect.y, texel_rect.w, texel_rect.h,
+                      gpu.tex_cache.tex_scale_src_scratch);
+    ClearHiddenTexels(spec, texel_rect, key.hidden, gpu.targets.rgb24_shadow,
                       gpu.tex_cache.tex_scale_src_scratch);
     const TexWindowParams twin_params = BuildTexWindowParams(spec, v, texel_rect);
 
@@ -986,6 +1020,7 @@ const TexScaleEntry* ResolveUpscaledTexture(const GPUVertex& v, const SDL_Rect& 
         .scale = static_cast<std::uint8_t>(gpu.present.texture_scale),
         .algo = static_cast<std::uint8_t>(TextureScaleAlgo::Mmpx),
         .item_key = item_key,
+        .hidden = v.hidden,
     };
     if (const auto* cached = TouchScaledTexture(gpu, key))
     {
@@ -1361,13 +1396,14 @@ struct PrevRunState
     SDL_Rect rect{0, 0, 0, 0};
     bool isolated = false;
     std::uint16_t item_key = 0U;
+    psx::HiddenSlots hidden{};
 };
 
 bool MatchesPrevRun(const GPUVertex& v, std::uint16_t page_key, const SDL_Rect& isolated,
                     const PrevRunState& prev) noexcept
 {
     if (prev.textures.tex == nullptr || page_key != prev.page || v.clut != prev.clut ||
-        v.twin != prev.twin)
+        v.twin != prev.twin || v.hidden != prev.hidden)
     {
         return false;
     }
@@ -1476,15 +1512,16 @@ ResolvedTexScale ResolveRunWithLru(const GPUVertex& v, std::uint64_t pinned_cloc
     const ResolvedTexScale textures{entry->texture.Get(), entry->normal_tex.Get(),
                                     entry->orm_tex.Get(), entry->emission,
                                     entry->generated && isolated.w > 0};
-    lru[next_slot] = {page_key, v.clut, v.twin, textures, out_rect, isolated.w > 0, item_key};
+    lru[next_slot] = {page_key, v.clut,         v.twin,   textures,
+                      out_rect, isolated.w > 0, item_key, v.hidden};
     next_slot = (next_slot + 1U) % lru.size();
     return textures;
 }
 
 bool SameTriangleTexState(const GPUVertex& a, const GPUVertex& b) noexcept
 {
-    return a.tpage == b.tpage && a.clut == b.clut && a.twin == b.twin && a.u_min == b.u_min &&
-           a.v_min == b.v_min && a.u_max == b.u_max && a.v_max == b.v_max &&
+    return a.tpage == b.tpage && a.clut == b.clut && a.twin == b.twin && a.hidden == b.hidden &&
+           a.u_min == b.u_min && a.v_min == b.v_min && a.u_max == b.u_max && a.v_max == b.v_max &&
            OpaqueTexture(a) == OpaqueTexture(b);
 }
 

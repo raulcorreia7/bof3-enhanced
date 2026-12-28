@@ -2090,6 +2090,7 @@ void TestPresentationPipeline()
     TestPausedWidescreenRetainsGeometry();
     TestWidescreenHoldsWhileGuestIdle();
     TestPausedResolutionRedrawsLastFrames();
+    TestHiddenPaletteSlots();
     TestPausedItemIcon();
     TestMmpxScratchMatchesOwned();
 }
