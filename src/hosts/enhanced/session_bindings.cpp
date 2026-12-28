@@ -1095,6 +1095,7 @@ void ApplySceneLightingFilters(const VideoFilterState& state)
             .rim_lighting = v.rim_lighting,
             .radiance_all_lighting = v.radiance_all_lighting,
             .contact_shadows = v.contact_shadows,
+            .hide_painted_shadows = v.hide_painted_shadows,
             .pbr_micro_relief = v.pbr_micro_relief,
             .spell_impact_fx = v.spell_impact_fx,
             .pbr_shading = v.pbr_shading,

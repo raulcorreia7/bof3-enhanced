@@ -299,6 +299,12 @@ struct GPUPresentConfig
                (post_aa_mode != PostAaMode::None || aa_mode == AntiAliasMode::Ssaa2x);
     }
 
+    // A sprite only loses its painted shadow when a cast shadow can take its place.
+    [[nodiscard]] bool HidesPaintedShadows() const noexcept
+    {
+        return light_controls.hide_painted_shadows && soft_shadows != 0;
+    }
+
     [[nodiscard]] bool LightingEnabled() const noexcept
     {
         return SceneEffectsEnabled() || field_effects.Enabled() || render_overrides_any ||

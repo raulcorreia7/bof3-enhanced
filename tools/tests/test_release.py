@@ -167,8 +167,8 @@ class ReleasePackagingTest(unittest.TestCase):
             "PromptFont",
             "libzip",
             "SIL OPEN FONT LICENSE Version 1.1",
-            "Contributors to the native port include masentow.",
-            "Thanks to Kerok.",
+            "Contributors to the Breath of Fire III decompilation and native port include "
+            "Kevin Kline (kerokline), masentow, and Landon Hobbs (landonhobbs9-bit).",
         ):
             self.assertIn(dep, with_default)
         self.assertNotIn("Dear ImGui", with_default)
@@ -188,8 +188,12 @@ class ReleasePackagingTest(unittest.TestCase):
         game_text = notices.render_notices(
             REPO_ROOT, decomp=DECOMP, psyz=PSYZ, include_sdl=False, scope="game"
         )
-        self.assertIn("Thanks to Kerok.", engine_text)
-        self.assertNotIn("Thanks to Kerok.", game_text)
+        contributor_line = (
+            "Contributors to the Breath of Fire III decompilation and native port include "
+            "Kevin Kline (kerokline), masentow, and Landon Hobbs (landonhobbs9-bit)."
+        )
+        self.assertIn(contributor_line, engine_text)
+        self.assertNotIn(contributor_line, game_text)
         self.assertIn("PsyZ", engine_text)
         self.assertNotIn("Breath of Fire III Decompilation", engine_text)
         self.assertIn("Breath of Fire III Decompilation", game_text)

@@ -1262,6 +1262,74 @@ struct ItemSource final : platform::gfx::ITextureSource
     std::uint16_t seen = 0;
 };
 
+// The diagnostic sprite paints entry 1 right of its diagonal and entry 2 left of it.
+void TestHiddenPaletteSlots()
+{
+    BeginCanvas(4U);
+    platform::gfx::SetTextureScale(0);
+    ShowBuffer(0);
+    std::uint16_t clut = 0;
+    std::uint16_t unused = 0;
+    UploadDiag4bppPageAndCluts(clut, unused);
+    static constexpr std::int16_t kAnchor[2] = {32, 48};
+    psx::SetPrimitiveOwner(
+        [](const void*, const std::int16_t** anchor) -> std::uint64_t
+        {
+            *anchor = kAnchor;
+            return 1U;
+        },
+        {.sprite_placement = [](const void*, psx::PrimitiveOwner* owner)
+         { owner->painted_shadow = {.second_first = 2, .second_last = 2}; }});
+    const auto draw = [clut](int shadows, bool hide)
+    {
+        platform::gfx::SetSceneLighting(0, shadows, {.hide_painted_shadows = hide});
+        // Sprites are only identified inside the lit world, on a page of the main display.
+        DRAWENV env{};
+        SetDefDrawEnv(&env, 0, 0, kSwapBufferWidth, kSwapBufferHeight);
+        env.isbg = 1;
+        PutDrawEnv(&env);
+        ShowBuffer(0);
+        std::array<std::uint64_t, 2> layers{};
+        ClearOTagR(layers.data(), static_cast<int>(layers.size()));
+        AddPrim(&layers[1], MakeTexScaleDiagSprite(clut, 16, 0));
+        auto* mode = AllocPrim<DR_MODE>();
+        SetDrawMode(mode, 0, 0, getTPage(0, 0, 320, 0), nullptr);
+        AddPrim(&layers[1], mode);
+        psx::SetOrderingTableWorldEnd(
+            [](const void* root, FieldEnvironment* field) -> const void*
+            {
+                *field = {};
+                return static_cast<const OT_TYPE*>(root) - 1;
+            });
+        DrawOTag(&layers[1]);
+        psx::SetOrderingTableWorldEnd(nullptr);
+        DrawSync(0);
+        return CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    };
+    constexpr auto kBody = std::pair{40, 20};
+    constexpr auto kPaint = std::pair{20, 40};
+    const auto channel = [](const std::vector<std::uint8_t>& frame, std::pair<int, int> at, int c)
+    { return frame.at((GridIdx(at.first, at.second, kSwapBufferWidth) * 3U) + c); };
+    for (const int scale : {0, 4})
+    {
+        platform::gfx::SetTextureScale(scale);
+        const auto shown = draw(1, false);
+        const auto vram = ReadVRAM(0, 0, 128, 128);
+        CHECK(channel(shown, kPaint, 2) > 128);
+        const auto hidden = draw(1, true);
+        CHECK(channel(hidden, kPaint, 2) < 16);
+        CHECK(channel(hidden, kBody, 0) == channel(shown, kBody, 0));
+        // The emulated framebuffer keeps the paint, and so does a scene with no cast shadow.
+        CHECK(ReadVRAM(0, 0, 128, 128) == vram);
+        CHECK(channel(draw(0, true), kPaint, 2) > 128);
+        // Entries can change between two draws that share a page, a palette and a cached scale.
+        CHECK(channel(draw(1, false), kPaint, 2) > 128);
+    }
+    psx::SetPrimitiveOwner(nullptr);
+    platform::gfx::SetTextureScale(0);
+    platform::gfx::SetSceneLighting(0, 0);
+}
+
 void TestPausedItemIcon()
 {
     constexpr std::uint16_t kItem = 0x0102;
