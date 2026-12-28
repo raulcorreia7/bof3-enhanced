@@ -59,6 +59,13 @@ struct CheatSettings
     int monster_level_target = 0;
     int world_tier = scaling::kWorldTierNeutral;
     int dragon_trial_director = runtime::kDirectorOff;
+    int enemy_action_tickets = runtime::kEnemyTicketModeAuto;
+    int enemy_ticket_attackers = runtime::kEnemyTicketAttackersDefault;
+    int enemy_ticket_aoe = runtime::kEnemyTicketAoeDefault;
+    int enemy_ticket_support = runtime::kEnemyTicketSupportDefault;
+    int enemy_ticket_defend = runtime::kEnemyTicketDefendDefault;
+    bool enemy_ticket_anti_dogpile = true;
+    bool enemy_ticket_allow_examine = true;
     int field_step_regen = runtime::kFieldStepRegenDefault;
     int field_step_regen_percent = runtime::kFieldStepRegenDefaultPercent;
     int ap_cost_percent = 100;

@@ -19,7 +19,7 @@ float evalBattleImpactRefraction(float2 p, float2 maskToSrc, float2 invSceneSize
     // Diorama uses the crest for the impact. Keep the underlying pose and its
     // shadow registered to the same pixel, including thin weapon silhouettes.
     float strength = max(wave, 0.0) * battleImpactColor.w * min(modernParams.z, 1.25);
-    if (modernParams.y > 0.5)
+    if (hasDioramaDetails())
         return strength;
     float2 dir = dist > 0.5 ? (dv / dist) : float2(0.0, 0.0);
     float2 disp1x = dir * clamp(wave * 0.18 * min(modernParams.z, 1.0), -0.25, 0.25);
@@ -179,7 +179,7 @@ float3 evalModernBattleArenaFx(float2 p, float3 litLin, float4 material, bool gr
     bool transient = int(material.a * 255.0 + 0.5) == 253;
     if (casting && !actor && !emitter)
         litLin *= 1.0 - 0.07 * min(bmLvl, 1.0);
-    if (!muted && emitter && (modernParams.y < 0.5 || (casting && transient)))
+    if (!muted && emitter && (!hasDioramaDetails() || (casting && transient)))
     {
         float pulse = 0.72 + 0.28 * sin(eyeCandyTime.x * 2.1);
         litLin += (1.0 - min(litLin, float3(0.95, 0.95, 0.95))) *
@@ -225,7 +225,7 @@ float3 evalModernBattleArenaFx(float2 p, float3 litLin, float4 material, bool gr
 bool spellPrismTap(float2 pos, float2 maskToSrc, float2 invSceneSize, out float2 uv)
 {
     float4 tap = surface(pos);
-    bool details = modernParams.y > 0.5;
+    bool details = hasDioramaDetails();
     uv = 0.0;
     if (details)
     {
@@ -244,7 +244,7 @@ bool spellPrismTap(float2 pos, float2 maskToSrc, float2 invSceneSize, out float2
 float3 shadeSpellPrism(float3 baseSrgb, float3 litLin, float3 refracted, bool hdrActive)
 {
     static const float kRefractionMix = 0.12;
-    if (modernParams.y > 0.5)
+    if (hasDioramaDetails())
     {
         // Only the painted color bends. Keep accumulated light, including HDR
         // energy above reference white, and leave the darkest inks intact.
@@ -288,7 +288,7 @@ float3 evalElementalSpellPrism(float2 p, float3 baseSrgb, float3 litLin, float4 
     }
     // A travelling prism passes through zero at each reversal. Switching to
     // a corona there would add an unrelated pulse twice per wave.
-    if (modernParams.y > 0.5 && retailElem != 0 && retailElem != kSpellElemHoly)
+    if (hasDioramaDetails() && retailElem != 0 && retailElem != kSpellElemHoly)
         return litLin;
     float corona =
         kCoronaBase + kCoronaAmp * sin(t * kCoronaSpeed + (p.x - p.y) * kCoronaSpatialFreq);

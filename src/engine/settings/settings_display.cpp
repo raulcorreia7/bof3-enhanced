@@ -253,7 +253,8 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .save_in_bulk = false,
         .help = "Visual preset (vanilla, enhanced, smooth, steam_deck, modern_hd, or custom)",
         .menu_help = "Vanilla matches the original PS1 look. Modern HD gives sharp 4x visuals, "
-                     "smooth edges, widescreen, and cleaner color without altering game lighting.",
+                     "smooth edges, widescreen, modern shadows, and cleaner color at original "
+                     "brightness.",
         .default_int = static_cast<int>(LookPreset::ModernHd),
         .choices = kLookPresetChoices,
         .get_int = &GetLookPresetField,

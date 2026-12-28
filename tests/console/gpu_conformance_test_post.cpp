@@ -4572,6 +4572,44 @@ void CheckDioramaLighting()
     CHECK(RemoveRenderDynamicLight(flickering));
     SetFieldEffects({});
     SetSceneLighting(0, 0);
+
+    // Modern shadows decoupled from diorama_details must cast visible projected shadows while
+    // keeping unshadowed pixels at original brightness (no forced global darkness).
+    const auto saved_env = g_field_environment;
+    g_field_environment = MakeFieldEnv(SceneRoad, 1U);
+    g_field_environment.light_atlas = SceneAtlasSanctuary;
+    const auto draw_shadows = [](int shadows, LightControls controls)
+    {
+        SetSceneLighting(0, shadows, controls);
+        DrawLightScene(false, 100, 0, {96, 112, 112});
+        return CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    };
+    const auto bright_plain = draw_shadows(0, {});
+    const auto modern_shadow =
+        draw_shadows(1, {.base_light = 100, .shadow_strength = 55, .modern_shadows = true});
+    const auto zero_shadow =
+        draw_shadows(1, {.base_light = 100, .shadow_strength = 0, .modern_shadows = true});
+    const auto legacy_shadow =
+        draw_shadows(1, {.base_light = 100, .shadow_strength = 55, .modern_shadows = false});
+    const auto unlit_floor = red(24, 166);
+    for (std::size_t ch = 0; ch < 3U; ++ch)
+    {
+        CHECK(modern_shadow.at(unlit_floor + ch) == bright_plain.at(unlit_floor + ch));
+    }
+    CHECK(zero_shadow == bright_plain);
+    CHECK(modern_shadow != bright_plain);
+    CHECK(modern_shadow != legacy_shadow);
+    std::size_t darkened = 0U;
+    for (std::size_t px = 0; px < bright_plain.size(); px += 3U)
+    {
+        if (modern_shadow.at(px) < bright_plain.at(px))
+        {
+            ++darkened;
+        }
+    }
+    CHECK(darkened > 0U);
+    g_field_environment = saved_env;
+    SetSceneLighting(0, 0);
 }
 
 void CheckModernAtmosphereModes()

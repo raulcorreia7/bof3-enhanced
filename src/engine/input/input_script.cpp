@@ -771,7 +771,7 @@ void ApplyReplayBoolField(std::string_view key, bool val, Options& options, Sett
     }
 }
 
-constexpr std::array<std::pair<std::string_view, int CheatSettings::*>, 38> kReplayCheatInts{{
+constexpr std::array<std::pair<std::string_view, int CheatSettings::*>, 43> kReplayCheatInts{{
     {"fast_run_speed", &CheatSettings::fast_run_speed},
     {"leveling", &CheatSettings::leveling_speed},
     {"zenny", &CheatSettings::zenny_multiplier},
@@ -799,6 +799,11 @@ constexpr std::array<std::pair<std::string_view, int CheatSettings::*>, 38> kRep
     {"monster_level_target", &CheatSettings::monster_level_target},
     {"dragon_trial", &CheatSettings::world_tier},
     {"dragon_trial_director", &CheatSettings::dragon_trial_director},
+    {"enemy_action_tickets", &CheatSettings::enemy_action_tickets},
+    {"enemy_ticket_attackers", &CheatSettings::enemy_ticket_attackers},
+    {"enemy_ticket_aoe", &CheatSettings::enemy_ticket_aoe},
+    {"enemy_ticket_support", &CheatSettings::enemy_ticket_support},
+    {"enemy_ticket_defend", &CheatSettings::enemy_ticket_defend},
     {"step_regen", &CheatSettings::field_step_regen},
     {"step_regen_percent", &CheatSettings::field_step_regen_percent},
     {"ap_cost", &CheatSettings::ap_cost_percent},

@@ -58,6 +58,38 @@ int GameCanonicalAbilityInfo(int ability_id, GameCanonicalAbility* out)
     return 1;
 }
 
+int GameCanonicalEnemyAbilityInfo(int ability_id, uint8_t* targeting_flags, uint8_t* type,
+                                  uint8_t* cost, uint8_t* power, uint16_t* trait_mask)
+{
+    if (ability_id <= 0 || ability_id >= kCounts.ability_count)
+    {
+        return 0;
+    }
+    const volatile Ability& ab = g_Abilities[ability_id];
+    if (targeting_flags != nullptr)
+    {
+        *targeting_flags = ab.targeting_flags;
+    }
+    if (type != nullptr)
+    {
+        *type = ab.type;
+    }
+    if (cost != nullptr)
+    {
+        *cost = ab.cost;
+    }
+    if (power != nullptr)
+    {
+        *power = ab.power;
+    }
+    if (trait_mask != nullptr)
+    {
+        *trait_mask = static_cast<uint16_t>(static_cast<uint16_t>(ab.element) |
+                                            static_cast<uint16_t>(ab.ability_flags) << 8U);
+    }
+    return 1;
+}
+
 uint32_t GameCanonicalAbilityScalingFlags(int ability_id)
 {
     if (ability_id <= 0 || ability_id >= kCounts.ability_count)

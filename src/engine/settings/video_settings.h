@@ -37,7 +37,7 @@ inline constexpr unsigned kDefaultInternalRes = kAutoInternalRes;
 inline constexpr int kDefaultPixelArtSmoothing = 2;
 inline constexpr int kDefaultLightIntensity = 65;
 inline constexpr int kDefaultLightReach = 80;
-inline constexpr int kDefaultShadowStrength = 80;
+inline constexpr int kDefaultShadowStrength = 55;
 inline constexpr std::size_t kGlowColorCount = 4UZ;
 
 struct VideoSettings
@@ -71,7 +71,8 @@ struct VideoSettings
     bool radiance_all_lighting = false;
     bool diorama_details = false;
     bool reduced_motion = false;
-    int soft_shadows = 0;
+    bool modern_shadows = true;
+    int soft_shadows = 1;
     int light_intensity = kDefaultLightIntensity;
     int base_light = 100;
     int light_reach = kDefaultLightReach;

@@ -260,6 +260,7 @@ void HandleBattleStartRecovery() noexcept;
 void HandleBattleEndRecovery(int result);
 
 // Cross-subsystem battle lifecycle hooks.
+int GetEncounterBattleTurns() noexcept;
 void NoteEncounterTurnEnd() noexcept;
 void ResetEncounterBattleState() noexcept;
 void ResetEncounterBattleEndState() noexcept;

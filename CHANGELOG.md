@@ -13,6 +13,36 @@ All user-visible changes to the port. The format follows
   per-sprite list covers the sheets that store the paint in other palette entries or use the usual
   one for the body. The 1x framebuffer and `--vanilla` keep the original art.
 
+## [0.13.0] - 2026-12-28
+
+### Added
+
+- **Decoupled Modern Shadows & Basic-Tier Lighting Toggles**: Decoupled `video.modern_shadows`
+  (projected sprite shadows, 3D raymarched local shadows, and GTAO) from `diorama_details` so modern
+  shadows run cleanly on bright original PS1 visuals. Exposed Basic-tier Settings UI toggles for
+  every lighting, shadow, darkening, and color grading control (all locked off under `--vanilla`).
+- **Enemy Action Ticket Director**: Added a toggleable modern action ticket director
+  (`gameplay.enemy_action_tickets` plus 6 sub-toggles for attackers, AoE, support, defend,
+  anti-dogpile targeting, and examine/observe) wired to `HOOK_FUNC_BATTLE_CHOOSE_ENEMY_ACTION_POST`
+  for oversized (`> 3` living non-boss) enemy formations, with natural rotation debt, anti-dogpile
+  target spreading, duplicate buff/AoE suppression, and strict bypass for `<= 3` enemies, bosses,
+  scripted encounters, and `--vanilla`.
+
+### Changed
+
+- **Bright Original Visual Defaults**: Stopped forcing scenery dimming (`base_light = 100`), Filmic
+  Neutral tone mapping (`color_grade = 0`), or Deep Shadows (`experimental_shadow_mode = 0`) in
+  visual presets so the default presentation preserves Breath of Fire III's bright retail look while
+  keeping every enhancement opt-in.
+
+### Fixed
+
+- **Urkan Tapa, Angel Tower, Steel Beach & Scenario Softlocks**: Synced `third_party/bof3-decomp` to
+  `#4115` and `#4116` (`13bf58181b`), merging split dispatch tables in `scena10` (Urkan Tapa High
+  Priest and Cliff Gaist) and `area075` (Steel Beach `0xDE 8..12`), adding `!MATCHING` dispatch,
+  script, and message bounds guards with single-evaluation `Safety_AreaScriptTest`, and adding
+  `Scene_SetupParty` recovery hooks and missing archive-switch defaults across scenarios and areas.
+
 ## [0.12.0] - 2026-12-28
 
 ### Added
@@ -1678,6 +1708,7 @@ All user-visible changes to the port. The format follows
 [0.11.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.10.1...v0.11.0
 [0.11.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.11.0...v0.11.1
 [0.12.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.11.1...v0.12.0
+[0.13.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.12.0...v0.13.0
 [0.2.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.1.1...v0.2.0
 [0.2.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.0...v0.2.1
 [0.2.2]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.1...v0.2.2
@@ -1700,4 +1731,4 @@ All user-visible changes to the port. The format follows
 [0.8.8]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.7...v0.8.8
 [0.8.9]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.8...v0.8.9
 [0.9.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.9...v0.9.0
-[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.12.0...HEAD
+[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.13.0...HEAD

@@ -882,9 +882,9 @@ void WarmDeferredPipelines()
         (void)EnsurePostPipeline(PostPass(PostSlot::LightScene), kLightSceneSpv, kLightSceneSpvLen,
                                  light_fmt, kLightSceneSamplers, kModUbos);
         const auto& g = ActiveGPU();
-        const bool visibility = g.present.light_controls.diorama_details &&
-                                g.present.soft_shadows > 0 &&
-                                g.present.feature_caps.supports_scene_depth_mrt;
+        const bool visibility =
+            (g.present.light_controls.diorama_details || g.present.light_controls.modern_shadows) &&
+            g.present.soft_shadows > 0 && g.present.feature_caps.supports_scene_depth_mrt;
         (void)EnsurePostPipeline(
             PostPass(PostSlot::LightAo), visibility ? kLightAoSpv : kLightAoSingleSpv,
             visibility ? kLightAoSpvLen : kLightAoSingleSpvLen, LightAoFormat(), kLightAoSamplers,
@@ -2620,6 +2620,8 @@ void SetSceneLighting(int radiance, int shadows, LightControls controls)
     const bool was_scene_fx = gpu.SceneEffectsEnabled();
     const bool changed_details =
         gpu.present.light_controls.diorama_details != controls.diorama_details;
+    const bool changed_modern_shadows =
+        gpu.present.light_controls.modern_shadows != controls.modern_shadows;
     const bool changed_motion =
         gpu.present.light_controls.reduced_motion != controls.reduced_motion;
     const bool hid_paint = gpu.present.HidesPaintedShadows();
@@ -2634,8 +2636,9 @@ void SetSceneLighting(int radiance, int shadows, LightControls controls)
     InvalidatePausedSceneCache();
     SyncVisualFxLightControls(controls);
     gpu.present.scene_fade.Reset();
-    if (changed_details || changed_motion || hid_paint != gpu.present.HidesPaintedShadows() ||
-        was_lighting != gpu.LightingEnabled() || was_scene_fx != gpu.SceneEffectsEnabled())
+    if (changed_details || changed_modern_shadows || changed_motion ||
+        hid_paint != gpu.present.HidesPaintedShadows() || was_lighting != gpu.LightingEnabled() ||
+        was_scene_fx != gpu.SceneEffectsEnabled())
     {
         gpu.motion_state.replay_dirty = true;
     }

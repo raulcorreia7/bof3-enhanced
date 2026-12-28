@@ -262,7 +262,8 @@ int ExpectedVanillaInt(const SettingSpec& spec) noexcept
         return kFrameLimitFollowVsync;
     }
     if (spec.id == "cheats.field_step_regen" || spec.id == "cheats.field_step_regen_percent" ||
-        spec.id == "cheats.monster_level_scaling" || spec.id == "cheats.monster_level_offset")
+        spec.id == "cheats.monster_level_scaling" || spec.id == "cheats.monster_level_offset" ||
+        spec.id == "gameplay.enemy_action_tickets")
     {
         return 0;
     }
@@ -491,10 +492,13 @@ void CheckModernHdCleanScene(const Settings& settings)
            settings.color_grade == 0 && settings.depth_fog == 0 && settings.rim_lighting == 0 &&
            settings.surface_sheen == 0));
     CHECK((settings.radiance_cascades == 0 && !settings.radiance_all_lighting &&
-           settings.soft_shadows == 0 && settings.ambient_occlusion == 0 &&
-           settings.water_effects == 0 && settings.scene_detail == 0 &&
-           settings.contact_shadows == 0 && settings.pbr_micro_relief == 0 &&
-           settings.spell_impact_fx == 0 && settings.spell_particles == 0));
+           settings.soft_shadows == 1 && settings.modern_shadows &&
+           settings.shadow_strength == kDefaultShadowStrength && settings.base_light == 100 &&
+           settings.experimental_shadow_mode == 0 && !settings.diorama_details &&
+           settings.ambient_occlusion == 0 && settings.water_effects == 0 &&
+           settings.scene_detail == 0 && settings.contact_shadows == 0 &&
+           settings.pbr_micro_relief == 0 && settings.spell_impact_fx == 0 &&
+           settings.spell_particles == 0));
 }
 
 void CheckHdPresets(const fs::path& folder)
@@ -1017,7 +1021,8 @@ void VerifySceneLightingVanillaReset(Settings& saved)
 {
     ApplyVanillaSettings(saved);
     CHECK((saved.rim_lighting == 0 && saved.ambient_occlusion == 0));
-    CHECK((saved.radiance_cascades == 0 && saved.soft_shadows == 0));
+    CHECK((saved.radiance_cascades == 0 && saved.soft_shadows == 0 && !saved.modern_shadows));
+    CHECK(saved.base_light == 100);
     CHECK((saved.ambient_particles == 0 && saved.water_effects == 0));
     CHECK((saved.pbr_shading == 0 && saved.combat_particles == 0 && saved.status_aura_fx == 0 &&
            saved.battle_modern_fx == 0));
@@ -1073,7 +1078,10 @@ void CheckSmartPolicyAndMotionModes(const fs::path& folder)
     CHECK(defaults.motion_interpolation ==
           static_cast<int>(platform::gfx::MotionInterpolationMode::Smooth));
     CHECK((defaults.light_intensity == 65 && defaults.light_reach == 80 &&
-           defaults.shadow_strength == 80));
+           defaults.shadow_strength == kDefaultShadowStrength && defaults.soft_shadows == 1 &&
+           defaults.modern_shadows && defaults.base_light == 100 && !defaults.diorama_details &&
+           defaults.radiance_cascades == 0 && defaults.ambient_occlusion == 0 &&
+           defaults.color_grade == 0 && defaults.experimental_shadow_mode == 0));
 
     const auto file = folder / "motion-compat.toml";
     std::ofstream(file) << "schema_version = 1\n[display.rendering]\n"
@@ -1112,14 +1120,23 @@ void CheckScenePresetAtmosphereDefaults(const fs::path& folder)
     {
         Settings s{};
         CHECK(ApplySettingAssignment(s, std::format("video.scene_preset={}", preset)));
-        CHECK((!s.diorama_details && s.ambient_particles == 0 && s.weather == 0 &&
+        CHECK((!s.diorama_details && s.modern_shadows && s.base_light == 100 &&
+               s.experimental_shadow_mode == 0 && s.ambient_particles == 0 && s.weather == 0 &&
                s.day_night_cycle == 0 && s.color_grade == 0 && s.depth_of_field == 0));
         if (preset == "crisp_hd")
         {
             CHECK((s.radiance_cascades == 1 && s.soft_shadows == 1 && s.light_intensity == 55 &&
-                   s.light_reach == 75 && s.shadow_strength == 65 && s.ambient_occlusion == 1 &&
+                   s.light_reach == 75 && s.shadow_strength == 55 && s.ambient_occlusion == 1 &&
                    s.scene_detail == 0 && s.rim_lighting == 0 && s.surface_sheen == 0 &&
                    s.contact_shadows == 1));
+        }
+        else if (preset == "hd2d")
+        {
+            CHECK(s.shadow_strength == 60);
+        }
+        else if (preset == "hd2d_plus")
+        {
+            CHECK(s.shadow_strength == 65);
         }
     }
     Settings diorama{};
@@ -1131,27 +1148,32 @@ void CheckScenePresetAtmosphereDefaults(const fs::path& folder)
     }
     CHECK(ApplySettingAssignment(diorama, "video.scene_preset=diorama"));
     CHECK(scene->get_int(diorama) == 5);
-    CHECK((diorama.diorama_details && diorama.radiance_cascades == 3 &&
+    CHECK((diorama.diorama_details && diorama.modern_shadows && diorama.radiance_cascades == 3 &&
            !diorama.radiance_all_lighting && diorama.contact_shadows == 2 &&
            diorama.ambient_particles == 1 && diorama.depth_of_field == 0 &&
            diorama.depth_fog == 1 && diorama.bloom == 1 && diorama.spell_particles == 1 &&
-           diorama.shadow_strength == 100 && diorama.experimental_shadow_mode == 3 &&
-           diorama.experimental_spell_aura_mode == 0));
-    CHECK(diorama.base_light == 88);
+           diorama.shadow_strength == 70 && diorama.experimental_shadow_mode == 0 &&
+           diorama.color_grade == 0 && diorama.experimental_spell_aura_mode == 0));
+    CHECK(diorama.base_light == 100);
     auto changed_look = diorama;
     CHECK(ApplySettingAssignment(changed_look, "video.look_preset=modern_hd"));
-    CHECK(changed_look.base_light == 100);
+    CHECK((changed_look.base_light == 100 && changed_look.modern_shadows &&
+           changed_look.soft_shadows == 1 && !changed_look.diorama_details));
     Settings locked{};
     ApplyVanillaSettings(locked);
-    CHECK(ApplyCliSettingOverrides(
-        Parse({"bof3", "--vanilla", "--set", "video.scene_preset=diorama", "--set",
-               "video.bloom=subtle", "--set", "audio.music_volume=0"}),
-        locked));
-    CHECK((scene->get_int(locked) == 0 && !locked.diorama_details && locked.bloom == 0));
+    CHECK(
+        ApplyCliSettingOverrides(Parse({"bof3", "--vanilla", "--set", "video.scene_preset=diorama",
+                                        "--set", "video.modern_shadows=true", "--set",
+                                        "video.bloom=subtle", "--set", "audio.music_volume=0"}),
+                                 locked));
+    CHECK((scene->get_int(locked) == 0 && !locked.diorama_details && !locked.modern_shadows &&
+           locked.soft_shadows == 0 && locked.base_light == 100 && locked.bloom == 0));
     CHECK(locked.music_volume == 0.0F);
-    CHECK(ApplySettingAssignment(diorama, "video.base_light=100"));
+    CHECK(ApplySettingAssignment(diorama, "video.base_light=90"));
     CHECK(scene->get_int(diorama) == 4);
     CHECK(ApplySettingAssignment(diorama, "display.wide_boss_framing=false"));
+    CHECK(ApplySettingAssignment(diorama, "video.shadow_strength=0"));
+    CHECK(diorama.shadow_strength == 0);
     CHECK(ApplySettingAssignment(diorama, "video.shadow_strength=200"));
     CHECK(diorama.shadow_strength == 200);
     CHECK(ApplySettingAssignment(diorama, "video.scene_preset=diorama"));
@@ -1159,19 +1181,34 @@ void CheckScenePresetAtmosphereDefaults(const fs::path& folder)
     const auto file = folder / "diorama.toml";
     CHECK(SaveSettings(file, diorama));
     const auto saved = ReadSettings(file);
-    CHECK((scene->get_int(saved) == 5 && saved.diorama_details && saved.reduced_motion));
-    CHECK((saved.base_light == 88 && !saved.wide_boss_framing));
+    CHECK((scene->get_int(saved) == 5 && saved.diorama_details && saved.modern_shadows &&
+           saved.reduced_motion));
+    CHECK((saved.base_light == 100 && !saved.wide_boss_framing));
     CHECK((diorama.weather == 0 && diorama.day_night_cycle == 0));
     diorama.depth_of_field = 1;
     CHECK(scene->get_int(diorama) == 4);
     CHECK(ApplySettingAssignment(diorama, "video.scene_preset=custom"));
     CHECK(diorama.depth_of_field == 1);
     CHECK(ApplySettingAssignment(diorama, "video.scene_preset=vanilla"));
-    CHECK((scene->get_int(diorama) == 0 && !diorama.diorama_details && diorama.reduced_motion));
+    CHECK((scene->get_int(diorama) == 0 && !diorama.diorama_details && !diorama.modern_shadows &&
+           diorama.reduced_motion));
     CHECK(ApplySettingAssignment(diorama, "video.diorama_details=true"));
     CHECK(scene->get_int(diorama) == 4);
     CHECK(ApplySettingAssignment(diorama, "video.look_preset=vanilla"));
-    CHECK((!diorama.diorama_details && diorama.reduced_motion));
+    CHECK((!diorama.diorama_details && !diorama.modern_shadows && diorama.reduced_motion));
+    for (const std::string_view basic_id :
+         {"video.modern_shadows", "video.base_light", "video.shadow_strength",
+          "video.experimental_shadow_mode", "video.diorama_details"})
+    {
+        const auto* spec = FindSetting(basic_id);
+        CHECK(spec != nullptr);
+        if (spec != nullptr)
+        {
+            CHECK((spec->menu_tier == SettingTier::Basic && !spec->advanced && spec->vanilla_off));
+        }
+    }
+    const auto* strength_spec = FindSetting("video.shadow_strength");
+    CHECK((strength_spec != nullptr && strength_spec->int_min == 0));
     Settings legacy_scene{};
     CHECK(!ApplySettingAssignment(legacy_scene, "video.scene_preset=remastered"));
     CHECK(!ApplySettingAssignment(legacy_scene, "video.scene_preset=moonlit"));
@@ -1185,7 +1222,8 @@ void CheckSceneLighting(const fs::path& folder)
     CheckSceneLightingRoundTrip(file);
     std::ofstream(file) << "schema_version = 1\n[display.atmosphere]\n"
                            "radiance_cascades = \"bright\"\nsoft_shadows = \"none\"\n";
-    CHECK((ReadSettings(file).radiance_cascades == 0 && ReadSettings(file).soft_shadows == 0));
+    CHECK((ReadSettings(file).radiance_cascades == 0 && ReadSettings(file).soft_shadows == 1 &&
+           ReadSettings(file).modern_shadows));
     std::ofstream(file) << "schema_version = 1\n[display.atmosphere]\nscene_preset = \"night\"\n";
     const auto defaults = ReadSettings(file);
     CHECK((defaults.day_night_cycle == 0 && defaults.weather == 0));
@@ -1687,6 +1725,32 @@ void CheckCliOverridesAndConfigPath()
         CHECK(!ApplySettingAssignment(movie, "display.opening_movie=900"));
         CHECK(movie.opening_movie_tier == 3);
     }
+
+    // Enemy Action Ticket Director: defaults, TOML round-trip, and --vanilla lock.
+    Settings tickets{};
+    CHECK(tickets.cheats.enemy_action_tickets == runtime::kEnemyTicketModeAuto);
+    CHECK(tickets.cheats.enemy_ticket_anti_dogpile);
+    CHECK(tickets.cheats.enemy_ticket_allow_examine);
+    CHECK(ApplySettingAssignment(tickets, "gameplay.enemy_action_tickets=custom"));
+    CHECK(ApplySettingAssignment(tickets, "gameplay.enemy_ticket_attackers=2"));
+    CHECK(ApplySettingAssignment(tickets, "gameplay.enemy_ticket_aoe=0"));
+    CHECK(ApplySettingAssignment(tickets, "gameplay.enemy_ticket_support=1"));
+    CHECK(ApplySettingAssignment(tickets, "gameplay.enemy_ticket_defend=3"));
+    CHECK(ApplySettingAssignment(tickets, "gameplay.enemy_ticket_anti_dogpile=false"));
+    CHECK(ApplySettingAssignment(tickets, "gameplay.enemy_ticket_allow_examine=false"));
+    const fs::path ticket_file = fs::temp_directory_path() / "bof3_enemy_tickets_roundtrip.toml";
+    CHECK(SaveSettings(ticket_file, tickets));
+    const Settings loaded_tickets = ReadSettings(ticket_file);
+    fs::remove(ticket_file);
+    CHECK((loaded_tickets.cheats.enemy_action_tickets == runtime::kEnemyTicketModeCustom &&
+           loaded_tickets.cheats.enemy_ticket_attackers == 2 &&
+           loaded_tickets.cheats.enemy_ticket_aoe == 0 &&
+           loaded_tickets.cheats.enemy_ticket_support == 1 &&
+           loaded_tickets.cheats.enemy_ticket_defend == 3 &&
+           !loaded_tickets.cheats.enemy_ticket_anti_dogpile &&
+           !loaded_tickets.cheats.enemy_ticket_allow_examine));
+    ApplyVanillaSettings(tickets);
+    CHECK(tickets.cheats.enemy_action_tickets == runtime::kEnemyTicketModeOff);
 }
 
 } // namespace runtime::test
