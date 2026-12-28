@@ -72,18 +72,6 @@ ReadFileBytes(const std::filesystem::path& file_path, std::string* error_out = n
 
 namespace core
 {
-// Compat forwards for untouched t3x8-reserved TUs.
-using fs::EnsureParentDir;
-using fs::Exists;
-using fs::IsDirectory;
-using fs::IsRegularFile;
-using fs::IsSafeRelativePath;
-using fs::MappedFile;
+// Compat forward for untouched t3x8-reserved TUs.
 using fs::OpenFile;
-using fs::PathUTF8;
-using fs::ReadFileBytes;
-using fs::ReadTextFile;
-using fs::SeekFile;
-using fs::WriteFileAtomic;
-using fs::WriteFilePrivateAtomic;
 } // namespace core

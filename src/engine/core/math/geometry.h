@@ -74,11 +74,3 @@ struct Rect
 };
 
 } // namespace core::math
-
-namespace core
-{
-// Compat forwards for untouched t3x8-reserved TUs.
-using math::Insets;
-using math::Rect;
-using math::Vec2;
-} // namespace core

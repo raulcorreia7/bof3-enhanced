@@ -134,17 +134,6 @@ template <typename T, typename U>
 
 namespace core
 {
-// Compat forwards for untouched t3x8-reserved TUs.
-using math::Abs;
-using math::CeilDiv;
+// Compat forward for untouched t3x8-reserved TUs.
 using math::Clamp;
-using math::DivRoundNearest;
-using math::kEpsilon;
-using math::Max;
-using math::Min;
-using math::MoveTowards;
-using math::NearlyEqual;
-using math::NearZero;
-using math::PosMod;
-using math::SystemRamCacheTierScale;
 } // namespace core

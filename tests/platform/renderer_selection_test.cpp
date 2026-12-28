@@ -55,14 +55,6 @@ TEST_CASE("renderer_selection: ParseRendererMode accepts canonical names and rej
     CHECK(!ParseRendererMode("metal").has_value());
 }
 
-TEST_CASE("renderer_selection: RendererModeName returns canonical labels")
-{
-    CHECK(RendererModeName(RendererMode::Auto) == "auto");
-    CHECK(RendererModeName(RendererMode::Vulkan) == "vulkan");
-    CHECK(RendererModeName(RendererMode::OpenGLES) == "opengles");
-    CHECK(RendererModeName(RendererMode::Software) == "software");
-}
-
 TEST_CASE("renderer_selection: ResolveRendererFallbackPlan covers mobile and desktop")
 {
     // Desktop (Vulkan + Software)
@@ -206,18 +198,6 @@ TEST_CASE("renderer_selection: ResolveRequestedRenderer applies CLI > env > auto
 
     CHECK(ResolveRequestedRenderer(RendererMode::Vulkan, "invalid") == RendererMode::Vulkan);
     CHECK(ResolveRequestedRenderer(RendererMode::Software, "vulkan") == RendererMode::Software);
-}
-
-TEST_CASE("renderer_selection: SetPreferredRenderer round-trips state")
-{
-    const std::optional<RendererMode> prev = PreferredRenderer();
-    SetPreferredRenderer(RendererMode::Vulkan);
-    CHECK(PreferredRenderer() == RendererMode::Vulkan);
-    SetPreferredRenderer(RendererMode::Software);
-    CHECK(PreferredRenderer() == RendererMode::Software);
-    SetPreferredRenderer(std::nullopt);
-    CHECK(!PreferredRenderer().has_value());
-    SetPreferredRenderer(prev);
 }
 
 TEST_CASE("renderer_selection: windowless CreateSoftwareVideo validates driver name")

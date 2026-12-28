@@ -454,7 +454,7 @@ void Expand5551ToRgbaScalarLoop(const std::uint8_t* src_le16, std::uint8_t* dst,
     }
     for (; i < pixels; ++i)
     {
-        const std::uint16_t v = core::ReadLe16(src_le16 + (i * sizeof(std::uint16_t)));
+        const std::uint16_t v = core::endian::ReadLe16(src_le16 + (i * sizeof(std::uint16_t)));
         constexpr unsigned kShiftG = 5U;
         constexpr unsigned kShiftB = 10U;
         constexpr unsigned kExpandHi = 3U;
@@ -484,7 +484,7 @@ void PackRgbaTo5551ScalarLoop(const std::uint8_t* src, std::uint8_t* dst_le16,
         {
             v = static_cast<std::uint16_t>(v | kStpMask);
         }
-        core::WriteLe16(dst_le16 + (i * sizeof(std::uint16_t)), v);
+        core::endian::WriteLe16(dst_le16 + (i * sizeof(std::uint16_t)), v);
         src += kRgbaBytesPerPixel;
     }
 }
@@ -840,7 +840,7 @@ struct VRAMSimdKernels
     FillU16Fn fill_u16 = &FillU16ScalarLoop;
 };
 
-constexpr std::array<VRAMSimdKernels, core::kSimdIsaCount> kVRAMSimdTable = {{
+constexpr std::array<VRAMSimdKernels, core::math::kSimdIsaCount> kVRAMSimdTable = {{
     {"scalar", &Expand5551ToRgbaScalarLoop, &PackRgbaTo5551ScalarLoop, &FillU16ScalarLoop},
 #if defined(__SSE2__) && (defined(__GNUC__) || defined(__clang__))
     {"sse2", &Expand5551ToRgbaSse2, &PackRgbaTo5551Sse2, &FillU16Sse2},
@@ -862,7 +862,7 @@ constexpr std::array<VRAMSimdKernels, core::kSimdIsaCount> kVRAMSimdTable = {{
 
 const VRAMSimdKernels& ActiveVRAMSimd() noexcept
 {
-    return core::ActiveSimdKernel(kVRAMSimdTable);
+    return core::math::ActiveSimdKernel(kVRAMSimdTable);
 }
 
 void FillU16(std::uint16_t* dst, std::size_t count, std::uint16_t word) noexcept
@@ -983,9 +983,8 @@ void ConvertRgbaToRgb5551Words(const std::uint8_t* src, GPUPacketWord* dst, std:
         }
         if ((pixels & 1U) != 0U)
         {
-            std::array<std::uint8_t, sizeof(std::uint16_t)> tail{};
-            core::WriteLe16(tail.data(), PackRgbaPixelToRgb5551(src + (even * kRgbaBytesPerPixel)));
-            std::memcpy(&dst[even / 2U], tail.data(), tail.size());
+            const std::uint16_t px = PackRgbaPixelToRgb5551(src + (even * kRgbaBytesPerPixel));
+            core::endian::WriteLe16(reinterpret_cast<std::uint8_t*>(&dst[even / 2U]), px);
         }
         return;
     }
@@ -1000,9 +999,8 @@ void ConvertRgbaToRgb5551Words(const std::uint8_t* src, GPUPacketWord* dst, std:
     }
     if ((pixels & 1U) != 0U)
     {
-        std::array<std::uint8_t, sizeof(std::uint16_t)> tail{};
-        core::WriteLe16(tail.data(), PackRgbaPixelToRgb5551(src));
-        std::memcpy(&dst[pairs], tail.data(), tail.size());
+        core::endian::WriteLe16(reinterpret_cast<std::uint8_t*>(&dst[pairs]),
+                                PackRgbaPixelToRgb5551(src));
     }
 }
 

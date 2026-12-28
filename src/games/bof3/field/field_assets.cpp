@@ -96,7 +96,8 @@ bool CellCode(std::uint8_t code)
 
 std::size_t Section(Bytes map, std::size_t field)
 {
-    return sizeof(std::uint32_t) * static_cast<std::size_t>(core::ReadLe16(map.data() + field));
+    return sizeof(std::uint32_t) *
+           static_cast<std::size_t>(core::endian::ReadLe16(map.data() + field));
 }
 
 // The low twelve descriptor bits select a 16x16 block or a page-local UV record.
@@ -141,8 +142,9 @@ bool ValidCells(Bytes original, Bytes edit, std::size_t cells, std::size_t grid,
             return false;
         }
         const auto at = grid + (i * sizeof(std::uint16_t));
-        const auto tile = core::ReadLe16(edit.data() + at);
-        if (tile != 0 && tile >= descriptors && tile != core::ReadLe16(original.data() + at))
+        const auto tile = core::endian::ReadLe16(edit.data() + at);
+        if (tile != 0 && tile >= descriptors &&
+            tile != core::endian::ReadLe16(original.data() + at))
         {
             return false;
         }
@@ -154,8 +156,8 @@ bool ValidTiles(Bytes original, Bytes edit, std::size_t start, std::size_t end)
 {
     for (std::size_t at = start; at < end; at += sizeof(std::uint32_t))
     {
-        const auto word = core::ReadLe32(edit.data() + at);
-        if (word != core::ReadLe32(original.data() + at) && !TileReference(original, word))
+        const auto word = core::endian::ReadLe32(edit.data() + at);
+        if (word != core::endian::ReadLe32(original.data() + at) && !TileReference(original, word))
         {
             return false;
         }
@@ -230,7 +232,7 @@ bool ValidSceneTable(Bytes table)
     {
         return false;
     }
-    const auto count = core::ReadLe32(table.data());
+    const auto count = core::endian::ReadLe32(table.data());
     return count <= kMaxRecords && kSceneHeader + (count * kSceneSize) == table.size();
 }
 
@@ -239,7 +241,7 @@ bool HasClut(Bytes scenes, std::uint16_t selector)
     constexpr std::size_t kClut = 2;
     for (std::size_t i = kSceneHeader; i < scenes.size(); i += kSceneSize)
     {
-        if (core::ReadLe16(scenes.data() + i + kClut) == selector)
+        if (core::endian::ReadLe16(scenes.data() + i + kClut) == selector)
         {
             return true;
         }
@@ -267,7 +269,7 @@ bool ValidateScenes(Bytes original, Bytes edit)
         if (!Same(original, edit, i, i + kClut) || row[kScript] != original[i + kScript] ||
             !std::ranges::contains(kPages, row[kPage]) || row[kV] % kVStep != 0 ||
             row[kMode] == 0 || row[kMode] > kMaxMode ||
-            !HasClut(original, core::ReadLe16(row.data() + kClut)))
+            !HasClut(original, core::endian::ReadLe16(row.data() + kClut)))
         {
             return false;
         }

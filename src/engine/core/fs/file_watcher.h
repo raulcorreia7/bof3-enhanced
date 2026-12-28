@@ -63,11 +63,3 @@ private:
 };
 
 } // namespace core::fs
-
-namespace core
-{
-// Compat forwards for untouched t3x8-reserved TUs.
-using fs::FileWatcher;
-using fs::kDefaultWatchDebounceMs;
-using fs::WatchEntry;
-} // namespace core

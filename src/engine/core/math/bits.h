@@ -85,11 +85,6 @@ template <unsigned Bits>
 
 namespace core
 {
-// Compat forwards for untouched t3x8-reserved TUs.
-using math::AlignDown;
-using math::AlignUp;
-using math::Clamp16;
-using math::RoundAwayFromZero;
+// Compat forward for untouched t3x8-reserved TUs.
 using math::SignExtend;
-using math::XorChecksum;
 } // namespace core

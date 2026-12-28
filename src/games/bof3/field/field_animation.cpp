@@ -104,11 +104,11 @@ Bytes FoldedWings(Bytes section)
     constexpr std::size_t kAction = 2;
     constexpr std::size_t kPose = 5;
     constexpr std::size_t kEnd = (kAction + 1) * kOffsetWord;
-    if (section.size() < kEnd || core::ReadLe16(section.data()) < kEnd)
+    if (section.size() < kEnd || core::endian::ReadLe16(section.data()) < kEnd)
     {
         return {};
     }
-    const std::size_t record = core::ReadLe16(section.data() + kAction * kOffsetWord);
+    const std::size_t record = core::endian::ReadLe16(section.data() + kAction * kOffsetWord);
     if (record < kEnd || record + kCounts > section.size() || section[record] <= kPose)
     {
         return {};
@@ -118,7 +118,7 @@ Bytes FoldedWings(Bytes section)
     {
         return {};
     }
-    const auto offset = core::ReadLe16(section.data() + table + kPose * kOffsetWord);
+    const auto offset = core::endian::ReadLe16(section.data() + table + kPose * kOffsetWord);
     return PoseCells(section, table + offset);
 }
 
@@ -259,8 +259,8 @@ std::size_t CompleteFieldPose(Bytes scripts, std::uint16_t pose, const psx::Spri
     {
         return 0;
     }
-    const std::size_t start = core::ReadLe32(scripts.data());
-    const std::size_t end = core::ReadLe32(scripts.data() + kDirectoryWord);
+    const std::size_t start = core::endian::ReadLe32(scripts.data());
+    const std::size_t end = core::endian::ReadLe32(scripts.data() + kDirectoryWord);
     if (start < 2 * kDirectoryWord || start > pose || end <= pose || end > scripts.size())
     {
         return 0;

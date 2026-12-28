@@ -41,14 +41,12 @@ Run the small tests after building the native game. They call the compiled game 
 controlled inputs and need no disc.
 
 ```sh
-ctest --preset linux-x64 -R '^(character_growth|dragon_gene|retail_mechanics)_test$' -V
+ctest --preset linux-x64 -R '^c_handler_tests$' -V
 ```
 
-| Test                    | What it checks                                                       |
-| ----------------------- | -------------------------------------------------------------------- |
-| `character_growth_test` | Ryu at 59 and 60 EXP, learning Purify once, and saved Bunyan bonuses |
-| `dragon_gene_test`      | Six gene selections, their AP prices, forms and control flags        |
-| `retail_mechanics_test` | Catch records, lure depletion, fairy jobs and merchant progress      |
+`c_handler_tests` exercises character growth (Ryu at 59 and 60 EXP, learning Purify once, saved
+Bunyan bonuses), data tables, dragon gene selections (AP prices, forms, control flags), retail
+mechanics (catch records, lure depletion, fairy jobs, merchant progress), and damage/calc handlers.
 
 To check a purchase on the US disc, set `BOF3_DISC` to its CUE and configure with
 `-DBOF3_CONTENT_DIR=/path/to/content`. Build and run `shop_stock_test`. The test drives McNeil's Buy

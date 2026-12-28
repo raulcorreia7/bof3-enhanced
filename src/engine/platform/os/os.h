@@ -336,45 +336,9 @@ ResolveBundledSharedLibraryPath(const std::filesystem::path& executable_path,
 namespace core
 {
 // Compat forwards for untouched t3x8-reserved TUs.
-using os::AvailableHardwareThreads;
-using os::ConfigureCurrentThreadForBackground;
-using os::ConfigureCurrentThreadForPacing;
-using os::CreateUniqueDirectory;
-using os::EnsureDirectoryWritable;
-using os::EnvFlagTruthy;
-using os::FlushPersistentSavesPlatform;
 using os::GetEnv;
-using os::InstallCrashHandlers;
-using os::IsStderrTty;
-using os::IsUpdateHelperInvocation;
-using os::LaunchProcessDetached;
-using os::LocalCacheDirectory;
-using os::LocalTimePlatform;
 using os::MainExecutablePath;
-using os::MountPersistentSavesPlatform;
-using os::NormalizeDirectoryPath;
-using os::OpenFilePlatform;
-using os::OpenPrivateWriteFilePlatform;
-using os::PathIsSameOrInside;
 using os::ProcessBinaryInfo;
 using os::ReadBinaryBuildID;
-using os::ReadDrmFdinfoTexts;
 using os::ReadProcessBinaryInfo;
-using os::ReadProcessCountersPlatform;
-using os::ReadRegularFileStamp;
-using os::RecordObservedThread;
-using os::RemoveDirectoryQuietly;
-using os::ReplaceFileAtomicPlatform;
-using os::ResolveBundledSharedLibraryPath;
-using os::RunMainLoopPlatform;
-using os::RunUpdateHelper;
-using os::ScheduleSelfUpdate;
-using os::SeekFilePlatform;
-using os::SelfUpdateRequest;
-using os::SharedLibraryExtension;
-using os::SharedLibraryFilename;
-using os::SleepPreciseNs;
-using os::UninstallCrashHandlers;
-using os::UserDataDirectory;
-using os::WallClockSecondsPlatform;
 } // namespace core

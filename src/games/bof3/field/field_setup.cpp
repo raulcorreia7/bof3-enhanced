@@ -80,7 +80,7 @@ std::optional<std::uint32_t> AreaLoad(psx::IDiscSource& disc, std::uint32_t area
     {
         return {};
     }
-    const auto base = core::ReadLe32(header.data() + psx::kSectorDataOffset + kAddress);
+    const auto base = core::endian::ReadLe32(header.data() + psx::kSectorDataOffset + kAddress);
     if (base > kAreaLoads)
     {
         return {};
@@ -93,17 +93,17 @@ std::optional<std::uint32_t> AreaLoad(psx::IDiscSource& disc, std::uint32_t area
         return {};
     }
     const auto row = disc.SectorView(file->lba + static_cast<std::uint32_t>(sector), scratch);
-    return core::TryReadLe32(row, psx::kSectorDataOffset + (at % psx::kSectorSize));
+    return core::endian::TryReadLe32(row, psx::kSectorDataOffset + (at % psx::kSectorSize));
 }
 
 std::optional<Stream> SetupRegion(psx::IDiscSource& disc, std::uint32_t area, Bytes program)
 {
-    if (core::TryReadLe32(program) != kFirstAreaModule + area)
+    if (core::endian::TryReadLe32(program) != kFirstAreaModule + area)
     {
         return {};
     }
     const auto load = AreaLoad(disc, area).value_or(0) - kFieldSetupProgram;
-    const auto setup = core::TryReadLe32(program, load).value_or(0) - kFieldSetupProgram;
+    const auto setup = core::endian::TryReadLe32(program, load).value_or(0) - kFieldSetupProgram;
     constexpr auto kWord = sizeof(std::uint32_t);
     if (load >= program.size() || setup < kWord || setup >= load || setup % kWord != 0)
     {
@@ -119,7 +119,7 @@ std::optional<std::uint8_t> SceneSection(Bytes table, std::uint16_t id)
     constexpr std::size_t kSection = 7;
     for (std::size_t at = kHeader; at + kSceneBytes <= table.size(); at += kSceneBytes)
     {
-        if (core::ReadLe16(table.data() + at) == id)
+        if (core::endian::ReadLe16(table.data() + at) == id)
         {
             return table[at + kSection];
         }
@@ -130,8 +130,8 @@ std::optional<std::uint8_t> SceneSection(Bytes table, std::uint16_t id)
 // The actor's original script indices must address the same section after a skin change.
 bool CompatibleScene(Bytes table, Bytes before, Bytes after)
 {
-    const auto source = core::ReadBe16(before.data() + 1);
-    const auto target = core::ReadBe16(after.data() + 1);
+    const auto source = core::endian::ReadBe16(before.data() + 1);
+    const auto target = core::endian::ReadBe16(after.data() + 1);
     if (source == target)
     {
         return true;
@@ -213,9 +213,9 @@ bool UsableExit(FieldMap map, std::uint32_t area, Bytes row)
     constexpr auto kFractionBits = 8;
     constexpr auto kDirectionMask = 0x0FU;
     constexpr auto kFacings = 8;
-    const auto target = core::ReadLe16(row.data() + kTarget);
-    const auto x = core::ReadLe16(row.data() + kTargetX);
-    const auto y = core::ReadLe16(row.data() + kTargetY);
+    const auto target = core::endian::ReadLe16(row.data() + kTarget);
+    const auto x = core::endian::ReadLe16(row.data() + kTargetX);
+    const auto y = core::endian::ReadLe16(row.data() + kTargetY);
     const auto width = row[kOrientation] == 0 ? row[kSpan] : 1;
     const auto height = row[kOrientation] == 1 ? row[kSpan] : 1;
     if (row[kOrientation] > 1 || row[kSpan] == 0 || row[0] + width > map.width ||
@@ -284,7 +284,7 @@ bool ResolveExits(FieldMap map, std::uint32_t area, Stream stream, Bytes origina
         return false;
     }
     const auto table =
-        core::ReadLe32(original.data() + stream.limit + kExitTable) - kFieldSetupProgram;
+        core::endian::ReadLe32(original.data() + stream.limit + kExitTable) - kFieldSetupProgram;
     const auto bytes = (original[stream.limit + kLastExit] + 1U) * kFieldExitBytes;
     constexpr auto kWord = sizeof(std::uint32_t);
     // Eight retail pointers are null and three alias the setup stream.
@@ -337,7 +337,7 @@ BattleEntries FieldBattleEntries(psx::IDiscSource& disc, std::uint32_t area, Byt
             const auto pos = kActors[kBattleActor].position;
             const auto axis = [](Bytes pair)
             { return static_cast<std::uint16_t>(pair[1] * 2U + (pair[0] != 0)); };
-            target = {core::ReadBe16(record.data() + 1), axis(record.subspan(pos)),
+            target = {core::endian::ReadBe16(record.data() + 1), axis(record.subspan(pos)),
                       axis(record.subspan(pos + 2))};
         }
         bytes = bytes.subspan(*size);

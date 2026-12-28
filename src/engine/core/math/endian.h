@@ -333,20 +333,6 @@ inline void CopyLe16ToNative(std::span<const std::uint8_t> src_le,
 namespace core
 {
 // Compat forwards for untouched t3x8-reserved TUs.
-using endian::AppendLe;
-using endian::ByteReader;
-using endian::CopyLe16ToNative;
-using endian::ReadBe16;
-using endian::ReadBe24;
-using endian::ReadBe32;
-using endian::ReadLe;
 using endian::ReadLe16;
 using endian::ReadLe32;
-using endian::ReadLe64;
-using endian::TryReadLe;
-using endian::TryReadLe32;
-using endian::WriteLe;
-using endian::WriteLe16;
-using endian::WriteLe32;
-using endian::WriteLe64;
 } // namespace core

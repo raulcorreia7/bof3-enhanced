@@ -75,13 +75,3 @@ ActiveSimdKernel(const std::array<Kernels, kSimdIsaCount>& table) noexcept
 }
 
 } // namespace core::math
-
-namespace core
-{
-// Compat forwards for untouched t3x8-reserved TUs.
-using math::ActiveSimdIsa;
-using math::ActiveSimdKernel;
-using math::kSimdIsaCount;
-using math::SelectSimdIsa;
-using math::SimdIsa;
-} // namespace core

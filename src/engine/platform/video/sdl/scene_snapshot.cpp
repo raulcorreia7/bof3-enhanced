@@ -55,15 +55,15 @@ void SavePage(std::uint8_t* info, std::size_t page)
     info[2] = static_cast<std::uint8_t>(field.region);
     info[kWalkingOffset] = static_cast<std::uint8_t>(
         (field.walking != 0 ? 1U : 0U) | (static_cast<unsigned>(field.light_atlas) << kAtlasShift));
-    core::WriteLe32(info + kFrameOffset, field.frame);
-    core::WriteLe16(info + kFootXOffset, static_cast<std::uint16_t>(field.foot_x));
-    core::WriteLe16(info + kFootYOffset, static_cast<std::uint16_t>(field.foot_y));
-    core::WriteLe32(info + kCamXOffset, std::bit_cast<std::uint32_t>(field.cam_x));
-    core::WriteLe32(info + kCamYOffset, std::bit_cast<std::uint32_t>(field.cam_y));
-    core::WriteLe32(info + kCamYawOffset, std::bit_cast<std::uint32_t>(field.cam_yaw));
-    core::WriteLe32(info + kClockTickOffset, field.clock_tick);
+    core::endian::WriteLe32(info + kFrameOffset, field.frame);
+    core::endian::WriteLe16(info + kFootXOffset, static_cast<std::uint16_t>(field.foot_x));
+    core::endian::WriteLe16(info + kFootYOffset, static_cast<std::uint16_t>(field.foot_y));
+    core::endian::WriteLe32(info + kCamXOffset, std::bit_cast<std::uint32_t>(field.cam_x));
+    core::endian::WriteLe32(info + kCamYOffset, std::bit_cast<std::uint32_t>(field.cam_y));
+    core::endian::WriteLe32(info + kCamYawOffset, std::bit_cast<std::uint32_t>(field.cam_yaw));
+    core::endian::WriteLe32(info + kClockTickOffset, field.clock_tick);
     info[kEnvFlagsOffset] = field.flags;
-    core::WriteLe16(info + kAreaIdOffset, field.area_id);
+    core::endian::WriteLe16(info + kAreaIdOffset, field.area_id);
     info[kSceneryLimitsOffset] = field.scenery_limits;
 }
 
@@ -75,21 +75,21 @@ void DecodePage(const std::uint8_t* info, DisplayPageState& page_state)
     {
         FieldEnvironment env{};
         env.region = static_cast<SceneEnvironment>(info[2]);
-        env.frame = core::ReadLe32(info + kFrameOffset);
-        env.foot_x = static_cast<std::int16_t>(core::ReadLe16(info + kFootXOffset));
-        env.foot_y = static_cast<std::int16_t>(core::ReadLe16(info + kFootYOffset));
+        env.frame = core::endian::ReadLe32(info + kFrameOffset);
+        env.foot_x = static_cast<std::int16_t>(core::endian::ReadLe16(info + kFootXOffset));
+        env.foot_y = static_cast<std::int16_t>(core::endian::ReadLe16(info + kFootYOffset));
         env.walking = info[kWalkingOffset] & 1U;
         const auto atlas = info[kWalkingOffset] >> kAtlasShift;
         if (atlas < SceneAtlasCount)
         {
             env.light_atlas = static_cast<std::uint16_t>(atlas);
         }
-        env.cam_x = std::bit_cast<float>(core::ReadLe32(info + kCamXOffset));
-        env.cam_y = std::bit_cast<float>(core::ReadLe32(info + kCamYOffset));
-        env.cam_yaw = std::bit_cast<float>(core::ReadLe32(info + kCamYawOffset));
-        env.clock_tick = core::ReadLe32(info + kClockTickOffset);
+        env.cam_x = std::bit_cast<float>(core::endian::ReadLe32(info + kCamXOffset));
+        env.cam_y = std::bit_cast<float>(core::endian::ReadLe32(info + kCamYOffset));
+        env.cam_yaw = std::bit_cast<float>(core::endian::ReadLe32(info + kCamYawOffset));
+        env.clock_tick = core::endian::ReadLe32(info + kClockTickOffset);
         env.flags = info[kEnvFlagsOffset];
-        env.area_id = core::ReadLe16(info + kAreaIdOffset);
+        env.area_id = core::endian::ReadLe16(info + kAreaIdOffset);
         env.scenery_limits = info[kSceneryLimitsOffset];
         env.active_actor_x = env.active_actor_y = kNoActorPosition;
         env.target_actor_x = env.target_actor_y = kNoActorPosition;
@@ -275,9 +275,11 @@ bool SaveDepth(std::size_t offset, int width)
             std::memset(head + kDepthHeader + page * page_bytes, 0, page_bytes);
             continue;
         }
-        core::WriteLe32(p, std::bit_cast<std::uint32_t>(view.projection_focal));
-        core::WriteLe32(p + sizeof(float), std::bit_cast<std::uint32_t>(view.projection_cx));
-        core::WriteLe32(p + 2 * sizeof(float), std::bit_cast<std::uint32_t>(view.projection_cy));
+        core::endian::WriteLe32(p, std::bit_cast<std::uint32_t>(view.projection_focal));
+        core::endian::WriteLe32(p + sizeof(float),
+                                std::bit_cast<std::uint32_t>(view.projection_cx));
+        core::endian::WriteLe32(p + 2 * sizeof(float),
+                                std::bit_cast<std::uint32_t>(view.projection_cy));
     }
     return true;
 }
@@ -342,9 +344,10 @@ bool SavePresentation(std::vector<std::uint8_t>& out, std::size_t mask_bytes)
     {
         return false;
     }
-    core::WriteLe32(out.data() + kMaskSizeOffset,
-                    kPackedScene | (depth ? kPackedDepth : 0U) | (full ? kPackedWorld : 0U) |
-                        (anchors ? kPackedAnchors : 0U) | static_cast<std::uint32_t>(width));
+    core::endian::WriteLe32(out.data() + kMaskSizeOffset,
+                            kPackedScene | (depth ? kPackedDepth : 0U) |
+                                (full ? kPackedWorld : 0U) | (anchors ? kPackedAnchors : 0U) |
+                                static_cast<std::uint32_t>(width));
     out.resize(kSceneHeader + static_cast<std::size_t>(used));
     return true;
 }
@@ -399,9 +402,9 @@ void RestoreDepth(std::span<const std::uint8_t> data, int width)
     {
         auto& view = gpu.present.pages[page];
         const auto* p = data.data() + page * kDepthViewBytes;
-        const float focal = std::bit_cast<float>(core::ReadLe32(p));
-        const float cx = std::bit_cast<float>(core::ReadLe32(p + sizeof(float)));
-        const float cy = std::bit_cast<float>(core::ReadLe32(p + 2 * sizeof(float)));
+        const float focal = std::bit_cast<float>(core::endian::ReadLe32(p));
+        const float cx = std::bit_cast<float>(core::endian::ReadLe32(p + sizeof(float)));
+        const float cy = std::bit_cast<float>(core::endian::ReadLe32(p + 2 * sizeof(float)));
         constexpr float kMaxCenter = 32769.0F;
         if (view.light && focal > 0 && focal <= UINT16_MAX && std::abs(cx) <= kMaxCenter &&
             std::abs(cy) <= kMaxCenter)
@@ -482,7 +485,7 @@ void Sdl3VideoBackend::CaptureScene(std::vector<std::uint8_t>& out)
         return;
     }
     out.resize(kSceneHeader + mask_bytes);
-    core::WriteLe32(out.data() + kMaskSizeOffset, static_cast<std::uint32_t>(mask_bytes));
+    core::endian::WriteLe32(out.data() + kMaskSizeOffset, static_cast<std::uint32_t>(mask_bytes));
     std::memcpy(out.data() + kSceneHeader, raw.data(), mask_bytes);
 }
 
@@ -493,7 +496,7 @@ void Sdl3VideoBackend::RestoreScene(std::span<const std::uint8_t> data)
         return;
     }
     auto& gpu = ActiveGPU();
-    const std::uint32_t saved = core::ReadLe32(data.data() + kMaskSizeOffset);
+    const std::uint32_t saved = core::endian::ReadLe32(data.data() + kMaskSizeOffset);
     const int width = WideLogicalWidth();
     const auto bytes = SceneBytes(width);
     PagePair pages{};

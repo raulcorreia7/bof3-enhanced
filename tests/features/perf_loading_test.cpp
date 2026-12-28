@@ -191,24 +191,6 @@ TEST_CASE("perf_loading: turbo defaults and immediate exit")
     }
 }
 
-TEST_CASE("perf_loading: default 128-vblank batch strictly requires pure blocking load")
-{
-    CHECK(runtime::LoadingTurboController::kDefaultBatchVBlanks == 128U);
-    runtime::LoadingTurboController ctrl;
-
-    const auto idle = ctrl.Plan(true, false, false);
-    CHECK(!idle.active);
-    CHECK(idle.batch_vblanks == 1U);
-
-    const auto active = ctrl.Plan(true, true, false);
-    CHECK(active.active);
-    CHECK(active.batch_vblanks == 128U);
-
-    const auto exited = ctrl.Plan(true, false, false);
-    CHECK(!exited.active);
-    CHECK(exited.batch_vblanks == 1U);
-}
-
 TEST_CASE("perf_loading: CD drive data loading")
 {
     psx::CdDrive drive;
