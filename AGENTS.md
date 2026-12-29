@@ -113,14 +113,24 @@
 
 ## Craft, UI, and engineering discipline
 
-- **Visual and lighting craft:** Follow the Black Ship `#136` localized colored bounce north star
-  with strict actor-pigment protection. Keep persistent world lights and world shadows sovereign:
-  spells and weapon/attack particles (such as Momo's attack) must never evict world lights or
-  clear/override world shadows (subtle localized secondary accents only). Prevent shadow jitter and
-  1x squariness; keep water, caustics, refraction, fog, particles, and auras dynamic rather than
-  static. Maintain seamless zero-reset transitions across overworld, field, battle, casting
-  (`bmagic`), camp, and menus, and preserve 0-LSB `--vanilla`/Hardware parity. Align rendering and
-  feel changes with [docs/rendering.md](docs/rendering.md) and the game craft and feel invariants.
+- **Visual and lighting craft:** Follow the **"Nostalgic Invisibility"** north star alongside Black
+  Ship `#136` localized colored bounce and strict actor-pigment protection: every visual, lighting,
+  shadow, water, weather, occlusion, sprite, and UI enhancement must augment and complement the
+  original PS1 art, mood, and readability without ever overriding it ("Wait, the original wasn't
+  like this?", seamless like the game in players' memory, brought to modern standards with zero loud
+  or gaudy shader artifacts). Keep persistent world lights and world shadows sovereign: spells and
+  weapon/attack particles (such as Momo's attack) must never evict world lights or clear/override
+  world shadows (subtle localized secondary accents only). Prevent shadow jitter and 1x squariness;
+  keep water, caustics, refraction, fog, particles, and auras dynamic rather than static. Maintain
+  seamless zero-reset transitions across overworld, field, battle, casting (`bmagic`), camp, and
+  menus, and preserve 0-LSB `--vanilla`/Hardware parity. Align rendering and feel changes with
+  [docs/rendering.md](docs/rendering.md) and the game craft and feel invariants.
+- **Authentic Universal Dev Room Sandbox:** Use real disc assets, characters, enemies, bosses,
+  spells, and retail scenes for previewing, rendering, and testing rather than generic placeholders.
+- **Fast-Track Hotfixes and Game/Engine Decoupling:** Prioritize game-breaking bugfixes at maximum
+  speed, verify thoroughly locally shift-left, consolidate related work into larger clean PRs, and
+  keep game modules cleanly decoupled from the engine over a stable C/POD ABI for independent rapid
+  updates.
 - **Native UI and Live Preview:** Build modern, research-backed layouts (WCAG `>= 4.5:1` with an AAA
   option, XAG 101/102 non-color focus indicators, SMPTE safe zones, `<= 100ms` zero-lockout
   interruptible feel). Never stretchy (1:1 uniform square-pixel aspect, aspect-aware clamped logical
