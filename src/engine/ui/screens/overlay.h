@@ -15,6 +15,7 @@
 namespace modding
 {
 struct Manifest;
+struct ModPack;
 } // namespace modding
 
 namespace platform::audio
@@ -167,6 +168,23 @@ struct OverlayHostConfig
     std::function<bool()> is_hardcore = {};
     std::function<std::string()> achievements_status = {};
     std::function<void()> achievements_logout = {};
+};
+
+// The optional typed target keeps the manifest callback and UI module ABI compatible
+// with hosts that only supply script manifests.
+struct OverlayModLookup
+{
+    struct View
+    {
+        const modding::Manifest* manifest = nullptr;
+        const modding::ModPack* pack = nullptr;
+        bool started = false;
+        bool media_mounted = false;
+    };
+
+    std::function<View(std::size_t)> lookup;
+
+    const modding::Manifest* operator()(std::size_t index) const { return lookup(index).manifest; }
 };
 
 struct OverlayModsConfig

@@ -947,6 +947,7 @@ void ResetLayout(Layout& lay) noexcept
     lay.help_bar = {};
     lay.footer = {};
     lay.back = {};
+    lay.preview = {};
     lay.tabs = {};
     lay.rows.clear();
     lay.grid_cards.clear();
@@ -987,6 +988,7 @@ std::uint64_t ComputeLayoutContentHash(const Model& model, const MenuState& st,
         MixHashString(h, model[static_cast<std::size_t>(i)].name);
     }
     const std::span<const Row> rows = ActiveRows(model, st);
+    MixHashInt(h, st.Previewing() && !st.in_tabs);
     MixHashInt(h, lay.rows.size());
     for (const RowBox& b : lay.rows)
     {
@@ -1434,6 +1436,8 @@ void MenuState::ResetTransientOnClose()
     step_multiplier = 1;
     grid_action = 0;
     modified_only = false;
+    live_preview = false;
+    showing_before = false;
     (void)CloseDialog();
     expanders.clear();
     cached_layout.Invalidate();

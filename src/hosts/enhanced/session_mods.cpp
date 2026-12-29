@@ -1118,14 +1118,36 @@ void ConnectModListCallbacks(OverlayConfig& config, Session& app)
     };
     config.mods.enabled = [&app](std::size_t i)
     { return EnsureMods(app).manager.Items()[i].enabled; };
-    config.mods.info = [&app](std::size_t i)
-    {
-        const auto& mod = EnsureMods(app).manager.Items()[i].pack.mod;
-        return mod ? &*mod : nullptr;
-    };
+    config.mods.info = ui::OverlayModLookup{
+        [&app, media = mods.manager.SessionMediaPaths()](std::size_t i)
+        {
+            const auto& item = EnsureMods(app).manager.Items()[i];
+            const auto& pack = item.pack;
+            return ui::OverlayModLookup::View{
+                .manifest = pack.mod ? &*pack.mod : nullptr,
+                .pack = &pack,
+                .started = item.started,
+                .media_mounted =
+                    pack.session_media && std::ranges::contains(media, pack.source_path),
+            };
+        }};
     config.mods.needs_consent = [&app](std::size_t i)
     { return EnsureMods(app).manager.NeedsConsent(i); };
     config.mods.consent = [&app](std::size_t i) { return EnsureMods(app).manager.Consent(i); };
+}
+
+void ApplyPendingScripts(Session& app)
+{
+    if (!app.mods->manager.TakeStartPending())
+    {
+        return;
+    }
+    if (!app.mods->manager.HasScripts())
+    {
+        app.mods->scripts.reset();
+        return;
+    }
+    (void)ReloadSessionScriptMods(app);
 }
 
 void ConnectModActionCallbacks(OverlayConfig& config, Session& app)
@@ -1155,6 +1177,7 @@ void ConnectModActionCallbacks(OverlayConfig& config, Session& app)
 #ifdef ENGINE_TEXTURE_PACK
         platform::gfx::SetTextureModPacks(mgr.TexturePackPaths());
 #endif
+        ApplyPendingScripts(app);
         return true;
     };
     config.mods.manifest = [&app]() { return SaveModSelection(app); };
@@ -1300,23 +1323,7 @@ void StepSessionScripts(Session& app, std::uint16_t pad_port1)
     {
         return;
     }
-    if (app.mods->manager.TakeStartPending()) [[unlikely]]
-    {
-        if (!app.mods->manager.HasScripts())
-        {
-            app.mods->scripts.reset();
-        }
-        else if (app.game != nullptr && app.game->scripts != nullptr)
-        {
-            if (!app.mods->scripts)
-            {
-                app.mods->scripts =
-                    std::make_unique<ScriptSession>(*app.game->scripts, app.localization.Layers());
-                app.mods->scripts->SetHostCallbacks(MakeScriptHostCallbacks(app, *app.mods));
-            }
-            app.mods->scripts->Load(app.mods->manager, app.options.victory_seed);
-        }
-    }
+    ApplyPendingScripts(app);
     if (app.mods->scripts) [[unlikely]]
     {
         app.mods->scripts->Step(app.mods->manager, pad_port1,

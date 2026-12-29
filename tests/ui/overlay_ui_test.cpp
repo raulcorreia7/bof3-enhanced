@@ -1574,7 +1574,6 @@ void FocusSubRowByPad(const ui::Canvas& canvas, OverlayState& ov, std::string_vi
 void TestModsMenuNavigation()
 {
     constexpr std::size_t kModCount = 24U;
-    constexpr int kLastMod = static_cast<int>(kModCount) - 1;
     std::array<bool, kModCount> enabled{};
     bool allow_toggle = true;
     OverlayState ov;
@@ -1602,10 +1601,12 @@ void TestModsMenuNavigation()
     StepMenuPad(canvas, ov, kOk);
     CHECK((OnPage(ov.menu, "system.mods") && ov.menu.FocusIndex() == 0));
 
+    FocusSubRowByPad(canvas, ov, "Test Mod 1");
     StepMenuPad(canvas, ov, kOk);
     CHECK(enabled.front());
     FocusSubRowByPad(canvas, ov, "Test Mod 24");
-    CHECK((ov.menu.FocusIndex() == kLastMod && ov.menu.CurrentFrame().scroll > 0.0F));
+    CHECK((ov.menu.CurrentFrame().focus_key == "mod.toggle.23" &&
+           ov.menu.CurrentFrame().scroll > 0.0F));
     StepMenuPad(canvas, ov, kOk);
     CHECK((enabled.back() && enabled.front()));
     StepMenuPad(canvas, ov, kOk);
@@ -1614,6 +1615,7 @@ void TestModsMenuNavigation()
     StepMenuPad(canvas, ov, kOk);
     CHECK(!enabled.back());
     CHECK((!ov.toasts.empty() && ov.toasts.back().text == "Could not enable Test Mod 24"));
+    CHECK(ui::detail::DescribeMod(ov, kModCount - 1U).status == ui::PackStatusLabel::Error);
     StepMenuPad(canvas, ov, kBack);
     CHECK((!ov.menu.HasSubPage() && TabFocus(ov.menu, kTabSystem) == parent_focus));
     CHECK(TabScroll(ov.menu, kTabSystem) == parent_scroll);

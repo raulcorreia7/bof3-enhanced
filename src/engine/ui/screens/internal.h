@@ -3,6 +3,8 @@
 #include "engine/input/keybindings.h"
 #include "engine/platform/api/handles.h"
 #include "engine/settings/settings_table.h"
+#include "engine/settings/ui_settings.h"
+#include "engine/settings/video_settings.h"
 #include "engine/ui/screens/console.h"
 #include "engine/ui/screens/dev_hud.h"
 #include "engine/ui/screens/dev_room.h"
@@ -22,6 +24,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -223,6 +226,18 @@ struct RewindCancelPreview
     std::vector<std::uint8_t> snap;
 };
 
+// Only Display-owned values participate in comparison. Game state keeps advancing in Peek.
+struct DisplayDraft
+{
+    runtime::VideoSettings video;
+    runtime::UISettings hud;
+    int movie;
+    bool input;
+    bool info;
+    int window_w;
+    int window_h;
+};
+
 struct OverlayState
 {
     OverlayState();
@@ -255,6 +270,8 @@ struct OverlayState
     bool return_to_menu = false;
     TitleSettingsState title_settings;
     ui::MenuState menu;
+    std::optional<DisplayDraft> display_before;
+    bool compare_held = false;
     std::unique_ptr<ui::IMenuHost> menu_host;
     ui::NavSampler nav_sampler;
     ui::NavInput nav;
@@ -279,6 +296,7 @@ struct OverlayState
     int party_editor_char = 0;
     std::vector<ModStoreItem> mod_store_items;
     std::string mod_store_status;
+    std::set<std::string> failed_mods;
     bool mod_store_loaded = false;
 
     int active_slot = 1;
@@ -355,6 +373,8 @@ void PushToast(OverlayState& ov, std::string text, Color4 accent = kAccent);
 void PollDragonTierTransition(OverlayState& ov);
 void SyncEffectiveAudio(const OverlayState& ov);
 void ApplyOverlayRuntimeSettings(const OverlayState& ov);
+void StartLivePreview(OverlayState& ov);
+void FinishLivePreview(OverlayState& ov, bool apply);
 void SaveCurrentSettings(OverlayState& ov);
 void SaveCurrentKeybindings(OverlayState& ov);
 void SyncOverlayInputLayer(const OverlayState& ov);

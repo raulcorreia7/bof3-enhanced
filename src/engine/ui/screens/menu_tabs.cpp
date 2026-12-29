@@ -78,6 +78,12 @@ constexpr float kGameTabPadPx = 4.0F;
 constexpr float kGameIconSizePx = 8.0F;
 constexpr float kGameCursorClearancePx = 7.0F;
 constexpr float kGameColumnGapFrac = 0.6F;
+constexpr float kPreviewOpacity = 0.83F;
+constexpr float kPreviewWidth = 0.46F;
+constexpr float kPreviewFontColumns = 28.0F;
+constexpr float kSwitchWidth = 3.8F;
+constexpr float kSwitchHeight = 1.36F;
+constexpr float kPackGap = 0.36F;
 constexpr float kBadgeFontScale = 0.72F;
 constexpr float kSliderGapFrac = 0.6F;
 constexpr std::size_t kSearchTypingHintCount = 2U;
@@ -344,6 +350,13 @@ RowBox BuildRowBox(const Canvas& c, const Layout& lay, const Row& r, VisibleRowM
     RowBox b;
     b.index = static_cast<int>(measured.row_idx);
     b.row = ClipRect(measured.full, lay.list);
+    if (!r.pack.type.empty())
+    {
+        const float right = b.row.x1 - f * kHalf;
+        b.value = {right - f * kSwitchWidth, b.row.y0, right, b.row.y1};
+        b.label = {left_x, b.row.y0, b.value.x0 - f * kPackGap, b.row.y1};
+        return b;
+    }
     if (r.kind == Row::Kind::Header)
     {
         return b;
@@ -530,6 +543,10 @@ const char* RowConfirmLabel(const Row& row, bool editing) noexcept
     if (row.kind == Row::Kind::Expander)
     {
         return row.expanded ? "Collapse" : "Expand";
+    }
+    if (!row.pack.type.empty())
+    {
+        return "Toggle";
     }
     if (row.id == "action:search")
     {
@@ -749,6 +766,25 @@ void DrawTabs(const DrawCtx& ctx, const Layout& lay, const Model& model, const M
               std::string_view title)
 {
     const bool gs = ctx.theme.HasGameStyle();
+    if (st.Previewing() && !st.in_tabs)
+    {
+        if (model.in_subpage)
+        {
+            DrawTabBack(ctx, lay.back, st, ctx.canvas.Input().mouse_pos);
+        }
+        const auto text = st.tab_id != "display" ? "LIVE PREVIEW"
+                          : st.showing_before    ? "BEFORE"
+                                                 : "DRAFT   Hold for Before";
+        DrawUIBox(ctx.canvas, lay.preview, ctx.theme, ctx.alpha, ctx.radius, st.showing_before);
+        const auto label =
+            FitUIText(ctx.canvas, text, ctx.font, lay.preview.W() - ctx.font, ctx.theme);
+        DrawUIText(ctx.canvas,
+                   {lay.preview.x0 + ctx.font * kHalf,
+                    ctx.CenterTextY((lay.preview.y0 + lay.preview.y1) * kHalf, label)},
+                   ctx.font, ctx.theme.accent, ctx.alpha, label, ctx.theme);
+        ctx.canvas.Note(ProbeKind::Label, "live-preview", lay.preview);
+        return;
+    }
     if (gs)
     {
         DrawGameWindow(ctx.canvas, lay.rail, ctx.theme, ctx.alpha, 0);
@@ -900,11 +936,95 @@ void DrawRowBackground(const DrawCtx& ctx, const RowBox& b, float sf, bool focus
     }
 }
 
+constexpr Color4 kSwitchOn{0.29F, 0.94F, 0.64F, 1.0F};
+constexpr Color4 kSwitchOff{0.22F, 0.26F, 0.32F, 1.0F};
+constexpr Color4 kSwitchInk{0.025F, 0.095F, 0.085F, 1.0F};
+constexpr Color4 kStatusWarning{1.0F, 0.79F, 0.36F, 1.0F};
+constexpr Color4 kStatusError{1.0F, 0.49F, 0.45F, 1.0F};
+constexpr Color4 kTypeText{0.72F, 0.85F, 1.0F, 1.0F};
+constexpr Color4 kBadgeBackground{0.075F, 0.11F, 0.16F, 0.97F};
+
+struct StatusBadge
+{
+    std::string_view text;
+    Color4 color;
+};
+
+StatusBadge RuntimeBadge(PackSwitch pack)
+{
+    switch (pack.status)
+    {
+    case PackStatusLabel::Active:
+        return {"ACTIVE", kSwitchOn};
+    case PackStatusLabel::PendingDiscovery:
+        return {"NEEDS RESTART", kStatusWarning};
+    case PackStatusLabel::NeedsRestart:
+        return {pack.on ? "RESTART TO ACTIVATE" : "ACTIVE UNTIL RESTART", kStatusWarning};
+    case PackStatusLabel::Conflict:
+        return {"CONFLICT", kStatusWarning};
+    case PackStatusLabel::Error:
+        return {"ERROR", kStatusError};
+    default:
+        return {"DISABLED", kTextPrimary};
+    }
+}
+
+void DrawPackSwitch(const DrawCtx& ctx, Rect box, bool on)
+{
+    constexpr float kKnobScale = 0.69F;
+    constexpr float kSwitchFont = 0.81F;
+    const auto& c = ctx.canvas;
+    const float cy = (box.y0 + box.y1) * kHalf;
+    const float radius = ctx.font * kSwitchHeight * kHalf;
+    box.y0 = cy - radius;
+    box.y1 = cy + radius;
+    const auto ink = ctx.Col(on ? kSwitchInk : kTextPrimary);
+    c.Fill(box, ctx.Col(on ? kSwitchOn : kSwitchOff), radius);
+    c.CircleFilled({on ? box.x1 - radius : box.x0 + radius, cy}, radius * kKnobScale, ink);
+    const auto text = on ? "ON" : "OFF";
+    const float font = ctx.font * kSwitchFont;
+    const Vec2 size = c.Measure(text, font, true);
+    const float mid = (box.x0 + box.x1) * kHalf + (on ? -radius : radius);
+    c.Text({mid - size.x * kHalf, cy - size.y * kHalf}, font, ink, text, true);
+    c.Note(ProbeKind::Value, text, box);
+}
+
+void DrawPackRow(const DrawCtx& ctx, const RowBox& b, const Row& r, float cy)
+{
+    constexpr float kBadgeShare = 0.58F;
+    constexpr float kBadgePadY = 0.18F;
+    const auto& c = ctx.canvas;
+    const auto status = RuntimeBadge(r.pack);
+    const float gap = ctx.font * kPackGap;
+    float font = ctx.font * kBadgeFontScale;
+    const float need =
+        MeasurePillBadge(c, r.pack.type, font) + MeasurePillBadge(c, status.text, font);
+    font *= std::min(1.0F, (b.label.W() * kBadgeShare) / std::max(1.0F, need));
+    float right = b.label.x1;
+    for (const auto& badge : {status, StatusBadge{r.pack.type, kTypeText}})
+    {
+        const float x = right - MeasurePillBadge(c, badge.text, font);
+        const float y = cy - c.Measure(badge.text, font, true).y * kHalf - font * kBadgePadY;
+        const Rect pill =
+            DrawPillBadge(c, {x, y}, badge.text, font, kBadgeBackground, badge.color, ctx.alpha);
+        c.Note(ProbeKind::Value, badge.text, pill);
+        right = x - gap;
+    }
+    Rect label = b.label;
+    label.x1 = std::max(label.x0, right);
+    const float size = FitLabelSize(c, r.label, ctx.font, label.W(), ctx.theme);
+    const auto name = FitUIText(c, r.label, size, label.W(), ctx.theme);
+    DrawUIText(c, {label.x0, ctx.CenterTextY(cy, name, size)}, size, ctx.theme.text_primary,
+               ctx.alpha, name, ctx.theme);
+    c.Note(ProbeKind::Label, r.label, label);
+    DrawPackSwitch(ctx, b.value, r.pack.on);
+}
+
 void DrawSingleRow(const DrawCtx& ctx, const RowBox& b, const Row& r, bool focused, bool hovered,
                    bool editing)
 {
     const float cy = (b.row.y0 + b.row.y1) * kHalf;
-    if (r.kind == Row::Kind::Header)
+    if (r.kind == Row::Kind::Header && r.pack.type.empty())
     {
         DrawHeaderRow(ctx, b, r);
         return;
@@ -917,6 +1037,11 @@ void DrawSingleRow(const DrawCtx& ctx, const RowBox& b, const Row& r, bool focus
     {
         DrawCursorSprite(ctx.canvas, {b.label.x0 - (gs ? kDouble * sf : 0.0F), cy}, ctx.font,
                          ctx.theme, ctx.alpha);
+    }
+    if (!r.pack.type.empty())
+    {
+        DrawPackRow(ctx, b, r, cy);
+        return;
     }
     const float label_size = FitLabelSize(ctx.canvas, r.label, ctx.font, b.label.W(), ctx.theme);
     const std::string label = FitUIText(ctx.canvas, r.label, label_size, b.label.W(), ctx.theme);
@@ -1273,6 +1398,10 @@ std::size_t SetMenuFooterHints(std::span<HintSpec, kMaxMenuFooterHints> hints, c
     {
         hints[count++] = change;
     }
+    if (st.Previewing() && st.tab_id == "display" && focus.secondary == nullptr)
+    {
+        hints[count++] = {.label = "Hold Before", .nav = {NavKey::Secondary, NavKey::Count}};
+    }
     if (focus.secondary != nullptr)
     {
         hints[count++] = {.label = focus.secondary, .nav = {NavKey::Secondary, NavKey::Count}};
@@ -1371,6 +1500,30 @@ float GameCursorWidth(const ui::UITheme& ui_theme)
     return static_cast<float>(std::max(ui_theme.cursor.width, ui_theme.cursor_alt.width));
 }
 
+void LayoutPreview(const Canvas& c, Layout& lay, const Model& model)
+{
+    constexpr float kToolbarHeight = 2.2F;
+    constexpr float kBackWidth = 5.0F;
+    constexpr float kHelpHeight = 2.8F;
+    const Rect safe = c.Frame().Safe();
+    const float width = std::min(lay.panel.W(), safe.W() * kPreviewWidth);
+    const float margin = lay.panel.y0 - safe.y0;
+    lay.panel.x0 = safe.x0 + margin;
+    lay.panel.x1 = lay.panel.x0 + width;
+    lay.font = std::min(lay.font, width / kPreviewFontColumns);
+    const float f = lay.font;
+    const Rect inner = lay.panel.Inset(f * kHalf);
+    const float top = inner.y0 + f * kToolbarHeight;
+    const float split = inner.x0 + (model.in_subpage ? f * kBackWidth : 0.0F);
+    lay.tabs.front() = {inner.x0, inner.y0, split, top};
+    lay.preview = {split, inner.y0, inner.x1, top};
+    lay.footer = {inner.x0, inner.y1 - f * kToolbarHeight, inner.x1, inner.y1};
+    lay.help_bar = {inner.x0, lay.footer.y0 - f * kHelpHeight, inner.x1, lay.footer.y0};
+    lay.list_frame = {inner.x0, top, inner.x1, lay.help_bar.y0};
+    lay.list = lay.list_frame.Inset(f * kHalf);
+    lay.scrollbar = {lay.list.x1, lay.list.y0, inner.x1, lay.list.y1};
+}
+
 void LayoutPanels(const Canvas& c, const Model& model, const MenuState& st, Layout& lay,
                   const ui::UITheme& ui_theme)
 {
@@ -1382,6 +1535,11 @@ void LayoutPanels(const Canvas& c, const Model& model, const MenuState& st, Layo
         gs ? std::max(kGameGlyphBaseH, c.FontPx(kGameGlyphBaseH * kDouble)) : c.FontPx(kFont);
     lay.font = f;
     lay.panel = PanelRect(c, gs);
+    if (st.Previewing() && !st.in_tabs)
+    {
+        LayoutPreview(c, lay, model);
+        return;
+    }
     const int count = std::min(model.tab_count, static_cast<int>(kMaxMenuTabs));
     const bool is_sub = model.in_subpage;
     const int visible_tabs = gs && is_sub ? 1 : count;
@@ -1600,9 +1758,17 @@ void Draw(const Canvas& c, const Model& model, const MenuState& st, Device devic
                       DescribeFocus(model, st),
                       model.localization};
     const bool gs = ui_theme.HasGameStyle();
-    c.Fill(c.Frame().Window(), ctx.Col(Color4(0.0F, 0.0F, 0.0F, MetricsFor(gs).scrim_alpha)));
+    const bool preview = st.Previewing() && !st.in_tabs;
+    if (!preview)
+    {
+        c.Fill(c.Frame().Window(), ctx.Col(Color4(0.0F, 0.0F, 0.0F, MetricsFor(gs).scrim_alpha)));
+    }
     c.Note(ProbeKind::Region, "menu", lay.panel);
-    if (gs)
+    if (preview)
+    {
+        c.Fill(lay.panel, Color(kBadgeBackground, alpha * kPreviewOpacity), ctx.radius);
+    }
+    else if (gs)
     {
         DrawGameWindow(c, lay.list_frame, ui_theme, alpha, 0);
         if (alpha < kGameOpenCutoff)

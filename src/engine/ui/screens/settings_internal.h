@@ -81,6 +81,9 @@ void BuildBindingsPage(ui::PageBuilder& builder, ui::MenuContext& context, bool 
 void BuildMemoryCardsPage(ui::PageBuilder& builder, ui::MenuContext& context);
 void BuildSaveStatesPage(ui::PageBuilder& builder, ui::MenuContext& context);
 void BuildPartyEditorPage(ui::PageBuilder& builder, ui::MenuContext& context);
+[[nodiscard]] std::string ModKey(const OverlayState& ov, std::size_t index);
+[[nodiscard]] PackSwitch DescribeMod(const OverlayState& ov, std::size_t index);
+[[nodiscard]] Row ModToggle(OverlayState& ov, std::size_t index);
 void BuildModsPage(ui::PageBuilder& builder, ui::MenuContext& context);
 void BuildModStorePage(ui::PageBuilder& builder, ui::MenuContext& context);
 void OpenSettingsSearch(OverlayState& ov);
