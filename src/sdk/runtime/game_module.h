@@ -5,14 +5,13 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <filesystem>
-#include <string>
 #include <string_view>
+#include <type_traits>
 
-// ABI contract: the engine executable and its game module (game.so / game.dylib / game.dll) are
-// built as a matched pair by the same toolchain, C++ standard library, and CRT (dynamic CRT on
-// MSVC, shared ucrt/msvcrt heap on MinGW) so standard types in runtime::Game callbacks (save codec,
-// UI skin, text exporter) share layout and heap ownership.
+// ABI contract: the engine executable and its game module (game.so / game.dylib / game.dll) cross
+// the DSO boundary strictly through flat C/POD structs and caller-owned buffer callbacks gated by
+// struct_size, abi_version, and min/max engine ABI compatibility ranges so independent game-module
+// hotfixes ship without matched-CRT or engine lockstep.
 namespace psx
 {
 class IDiscSource;
@@ -23,7 +22,8 @@ namespace runtime
 {
 
 inline constexpr std::uint32_t kGameModuleMagic = 0x474D4F44U;
-inline constexpr std::uint32_t kGameModuleABIVersion = 4U;
+inline constexpr std::uint32_t kGameModuleABIVersion = 5U;
+inline constexpr std::uint32_t kGameModuleMinABIVersion = 5U;
 inline constexpr const char* kGameModuleEntrySymbol = "EngineGameModuleInit";
 inline constexpr std::string_view kDefaultGameModuleStem = "game";
 
@@ -69,19 +69,23 @@ struct GameModuleHost
 {
     std::uint32_t magic = kGameModuleMagic;
     std::uint32_t abi_version = kGameModuleABIVersion;
+    std::uint32_t min_abi_version = kGameModuleMinABIVersion;
     GameModuleEdition edition = GameModuleEdition::kUnknown;
     std::size_t struct_size = sizeof(GameModuleHost);
     std::size_t game_struct_size = sizeof(Game);
     FieldCameraHost field_camera{};
 };
 
-using GameTextExporter = bool (*)(psx::IDiscSource&, psx::DiscCatalog, const std::filesystem::path&,
-                                  std::string&);
+/// Pure C/POD text exporter callback; report text is written into caller-owned report_out sink.
+using GameTextExporter = bool (*)(psx::IDiscSource* disc, const psx::DiscCatalog* catalog,
+                                  const char* output_dir_utf8, AbiBufferSink report_out) noexcept;
 
 struct GameModuleDescriptor
 {
     std::uint32_t magic = 0U;
     std::uint32_t abi_version = 0U;
+    std::uint32_t min_engine_abi = 0U;
+    std::uint32_t max_engine_abi = 0U;
     GameModuleEdition edition = GameModuleEdition::kUnknown;
     std::size_t struct_size = 0U;
     std::size_t game_struct_size = 0U;
@@ -96,6 +100,57 @@ struct GameModuleDescriptor
     void (*on_shutdown)() = nullptr;
 };
 
+inline constexpr std::size_t kMinGameModuleHostSize = sizeof(GameModuleHost);
+inline constexpr std::size_t kMinGameModuleDescriptorSize = sizeof(GameModuleDescriptor);
+inline constexpr std::size_t kMinGameStructSize = sizeof(Game);
+
 using GameModuleInitFn = bool (*)(const GameModuleHost* host, GameModuleDescriptor* out);
 
+[[nodiscard]] constexpr bool
+IsGameModuleHostCompatible(const GameModuleHost& host, GameModuleEdition expected_edition,
+                           std::uint32_t min_engine_abi, std::uint32_t max_engine_abi,
+                           std::size_t min_host_size = kMinGameModuleHostSize,
+                           std::size_t min_game_size = kMinGameStructSize) noexcept
+{
+    if (min_engine_abi == 0U || min_engine_abi > max_engine_abi || host.abi_version == 0U)
+    {
+        return false;
+    }
+    const std::uint32_t host_min =
+        host.min_abi_version != 0U ? host.min_abi_version : host.abi_version;
+    return host.magic == kGameModuleMagic && host.edition == expected_edition &&
+           host_min <= host.abi_version && host.abi_version >= min_engine_abi &&
+           host.abi_version <= max_engine_abi && host_min <= max_engine_abi &&
+           host.struct_size >= min_host_size && host.game_struct_size >= min_game_size;
 }
+
+[[nodiscard]] constexpr bool
+IsGameModuleABICompatible(const GameModuleHost& host,
+                          const GameModuleDescriptor& descriptor) noexcept
+{
+    if (descriptor.abi_version == 0U || descriptor.min_engine_abi == 0U ||
+        descriptor.max_engine_abi == 0U || descriptor.min_engine_abi > descriptor.max_engine_abi)
+    {
+        return false;
+    }
+    const std::uint32_t host_min =
+        host.min_abi_version != 0U ? host.min_abi_version : host.abi_version;
+    if (host.abi_version == 0U || host_min == 0U || host_min > host.abi_version)
+    {
+        return false;
+    }
+    const bool engine_accepts_module =
+        descriptor.abi_version >= host_min && descriptor.abi_version <= host.abi_version;
+    const bool module_accepts_engine = host.abi_version >= descriptor.min_engine_abi &&
+                                       host.abi_version <= descriptor.max_engine_abi;
+    return engine_accepts_module && module_accepts_engine;
+}
+
+static_assert(std::is_standard_layout_v<FieldCameraHost> &&
+              std::is_trivially_copyable_v<FieldCameraHost>);
+static_assert(std::is_standard_layout_v<GameModuleHost> &&
+              std::is_trivially_copyable_v<GameModuleHost>);
+static_assert(std::is_standard_layout_v<GameModuleDescriptor> &&
+              std::is_trivially_copyable_v<GameModuleDescriptor>);
+
+} // namespace runtime

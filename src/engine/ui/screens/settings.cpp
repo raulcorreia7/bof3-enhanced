@@ -1,3 +1,4 @@
+#include "compat/psx/cdrom/disc.h"
 #include "engine/cheats/cheats.h"
 #include "engine/core/feature_flags.h"
 #include "engine/core/math/hash.h"
@@ -106,6 +107,23 @@ private:
     OverlayState& m_ov;
 };
 
+bool ReadDiscFileForSkin(void* user, const char* path, std::size_t path_len,
+                         runtime::AbiBufferSink out_bytes) noexcept
+{
+    auto* disc = static_cast<psx::IDiscSource*>(user);
+    if (disc == nullptr || (path_len > 0U && path == nullptr))
+    {
+        return false;
+    }
+    const auto data =
+        disc->ReadFile(path != nullptr ? std::string_view(path, path_len) : std::string_view{});
+    if (!data)
+    {
+        return false;
+    }
+    return out_bytes.Write(data->data(), data->size());
+}
+
 }
 
 void OpenConfigFolder(OverlayState& ov)
@@ -128,9 +146,13 @@ void EnsureSkinAtlasLoaded(OverlayState& ov)
     }
     const std::filesystem::path base =
         !ExecutableDir().empty() ? ExecutableDir() : ov.cfg.host.data_dir;
-    const runtime::IUISkinProvider* provider =
+    const runtime::UISkinProviderApi* provider =
         ov.cfg.host.game != nullptr ? ov.cfg.host.game->ui_skin : nullptr;
-    (void)ov.skin_atlas.EnsureLoaded(ov.active_backend, ov.cfg.host.disc, provider,
+    const runtime::AbiDiscReader disc_reader{
+        .user = ov.cfg.host.disc,
+        .read_file = ov.cfg.host.disc != nullptr ? &ReadDiscFileForSkin : nullptr,
+    };
+    (void)ov.skin_atlas.EnsureLoaded(ov.active_backend, disc_reader, provider,
                                      base.empty() ? std::filesystem::path{} : (base / "cache"));
 }
 

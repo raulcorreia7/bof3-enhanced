@@ -2,13 +2,13 @@
 
 namespace bof3
 {
-bool HasText(const runtime::TextOutput& /*output*/)
+bool HasText(const runtime::TextOutputApi* /*output*/) noexcept
 {
     return false;
 }
 
 void ConnectText(psx::IDiscSource* /*disc*/, psx::DiscCatalog /*catalog*/,
-                 runtime::TextOutput* /*output*/)
+                 const runtime::TextOutputApi* /*output*/) noexcept
 {
 }
 

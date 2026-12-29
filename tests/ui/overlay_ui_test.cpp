@@ -1073,14 +1073,14 @@ void TestTitleSettingsArtSprite()
     runtime::Game game;
     game.read_title_menu = []
     { return runtime::TitleMenu{.ready = true, .next_choice_y = 0.5F, .opacity = 1.0F}; };
-    game.read_title_settings_art = [](std::span<std::uint32_t> rgba)
+    game.read_title_settings_art = [](std::uint32_t* rgba, std::size_t count) noexcept
     {
-        if (rgba.size() < static_cast<std::size_t>(runtime::kTitleSettingsArtW) *
-                              static_cast<std::size_t>(runtime::kTitleSettingsArtH))
+        if (rgba == nullptr || count < static_cast<std::size_t>(runtime::kTitleSettingsArtW) *
+                                           static_cast<std::size_t>(runtime::kTitleSettingsArtH))
         {
             return false;
         }
-        std::ranges::fill(rgba, 0xFF88CCFFU);
+        std::ranges::fill(std::span<std::uint32_t>(rgba, count), 0xFF88CCFFU);
         return true;
     };
     OverlayController controller;
@@ -1236,30 +1236,51 @@ public:
     [[nodiscard]] std::string Describe() const override { return "dummy"; }
 };
 
-class CFakeSkinProvider final : public runtime::IUISkinProvider
+struct FakeSkinProvider
 {
-public:
-    mutable int bake_calls = 0;
-
-    [[nodiscard]] std::optional<std::uint64_t> SourceHash(psx::IDiscSource& /*disc*/) const override
-    {
-        return 0x123456789ABCDEF0ULL;
-    }
-
-    [[nodiscard]] bool Bake(psx::IDiscSource& /*disc*/, runtime::BakedUISkin& out) const override
-    {
-        ++bake_calls;
-        out = MakeTestBakedSkin();
-        return true;
-    }
+    int bake_calls = 0;
+    runtime::UISkinProviderApi api{
+        .ctx = this,
+        .source_hash = [](const void*, runtime::AbiDiscReader,
+                          std::uint64_t* out_hash) noexcept -> bool
+        {
+            if (out_hash == nullptr)
+            {
+                return false;
+            }
+            *out_hash = 0x123456789ABCDEF0ULL;
+            return true;
+        },
+        .bake = [](const void* ctx, runtime::AbiDiscReader,
+                   runtime::AbiSkinSink out_skin) noexcept -> bool
+        {
+            auto* self = const_cast<FakeSkinProvider*>(static_cast<const FakeSkinProvider*>(ctx));
+            if (self == nullptr)
+            {
+                return false;
+            }
+            ++self->bake_calls;
+            return runtime::EmitBakedSkinToSink(MakeTestBakedSkin(), out_skin);
+        },
+    };
 };
 
-void CheckSkinEvictionCycle(OverlayState& ov, ui::Backend* backend, CDummyDisc& disc,
-                            CFakeSkinProvider& provider, const std::filesystem::path& cache_dir)
+runtime::AbiDiscReader MakeDummyDiscReader(CDummyDisc& disc) noexcept
 {
+    return {
+        .user = &disc,
+        .read_file = [](void*, const char*, std::size_t, runtime::AbiBufferSink) noexcept -> bool
+        { return false; },
+    };
+}
+
+void CheckSkinEvictionCycle(OverlayState& ov, ui::Backend* backend, CDummyDisc& disc,
+                            FakeSkinProvider& provider, const std::filesystem::path& cache_dir)
+{
+    const runtime::AbiDiscReader disc_reader = MakeDummyDiscReader(disc);
     CHECK(
         (ov.skin_atlas.TotalBytes() == 0U && !ov.skin_atlas.Loaded() && provider.bake_calls == 0));
-    CHECK(ov.skin_atlas.EnsureLoaded(backend, &disc, &provider, cache_dir));
+    CHECK(ov.skin_atlas.EnsureLoaded(backend, disc_reader, &provider.api, cache_dir));
     CHECK((ov.skin_atlas.Loaded() && ov.skin_atlas.AtlasBytes() > 0U &&
            ov.skin_atlas.SfxBytes() > 0U));
     CHECK(ov.skin_atlas.TotalBytes() == ov.skin_atlas.AtlasBytes() + ov.skin_atlas.SfxBytes());
@@ -1269,7 +1290,7 @@ void CheckSkinEvictionCycle(OverlayState& ov, ui::Backend* backend, CDummyDisc& 
     ui::detail::TickSkinIdleEviction(ov, 31.0F);
     CHECK((ov.skin_atlas.TotalBytes() == 0U && !ov.skin_atlas.Loaded()));
 
-    CHECK(ov.skin_atlas.EnsureLoaded(backend, &disc, &provider, cache_dir));
+    CHECK(ov.skin_atlas.EnsureLoaded(backend, disc_reader, &provider.api, cache_dir));
     CHECK((ov.skin_atlas.Loaded() && ov.skin_atlas.SfxBytes() > 0U && provider.bake_calls == 1));
 }
 
@@ -1296,9 +1317,9 @@ void TestLazySkinAtlas()
     Gui native;
     Settings settings;
     CDummyDisc disc;
-    CFakeSkinProvider provider;
+    FakeSkinProvider provider;
     runtime::Game game{};
-    game.ui_skin = &provider;
+    game.ui_skin = &provider.api;
     FakeInputController input;
     input.Install({});
     const std::filesystem::path tmp_dir =

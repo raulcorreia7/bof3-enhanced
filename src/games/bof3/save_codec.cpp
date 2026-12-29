@@ -289,67 +289,90 @@ bool ApplyFieldOverrides(const SaveSlotFields& f, std::span<std::uint8_t> block,
     return true;
 }
 
-class SaveSlotCodecImpl final : public runtime::ISaveSlotCodec
+const char* SaveCodecDefaultFilename(const void* /*ctx*/) noexcept
 {
-public:
-    [[nodiscard]] std::string_view DefaultSlotFilename() const noexcept override
-    {
-        return kDefaultSlotFilename;
-    }
+    return kDefaultSlotFilename.data();
+}
 
-    [[nodiscard]] bool MatchesFilename(std::string_view filename) const noexcept override
+bool SaveCodecMatchesFilename(const void* /*ctx*/, const char* filename,
+                              std::size_t filename_len) noexcept
+{
+    if (filename == nullptr || filename_len == 0U)
     {
-        return filename.find("BOF3") != std::string_view::npos;
+        return false;
     }
+    return std::string_view(filename, filename_len).find("BOF3") != std::string_view::npos;
+}
 
-    [[nodiscard]] std::string ExportBlock(std::span<const std::uint8_t> block, int slot,
-                                          std::string_view filename,
-                                          runtime::SaveFormat format) const override
+bool SaveCodecExportBlock(const void* /*ctx*/, const std::uint8_t* block, std::size_t block_size,
+                          int slot, const char* filename, std::size_t filename_len,
+                          runtime::SaveFormat format, runtime::AbiBufferSink out_text) noexcept
+{
+    if ((block_size > 0U && block == nullptr) || (filename_len > 0U && filename == nullptr))
     {
-        const SaveSlotFields fields = ExtractFields(block, slot, filename);
-        return format == runtime::SaveFormat::JSON ? SerializeJSON(fields) : SerializeTOML(fields);
+        return false;
     }
+    const std::string_view name =
+        filename != nullptr ? std::string_view(filename, filename_len) : std::string_view{};
+    const SaveSlotFields fields = ExtractFields({block, block_size}, slot, name);
+    const std::string text =
+        format == runtime::SaveFormat::JSON ? SerializeJSON(fields) : SerializeTOML(fields);
+    return out_text.WriteString(text);
+}
 
-    [[nodiscard]] bool ImportBlock(std::string_view text, runtime::SaveFormat format,
-                                   std::span<std::uint8_t> block, int& io_slot,
-                                   std::string& io_filename, std::string& error_out) const override
+bool SaveCodecImportBlock(const void* /*ctx*/, const char* text, std::size_t text_len,
+                          runtime::SaveFormat format, std::uint8_t* block, std::size_t block_size,
+                          int* io_slot, runtime::AbiBufferSink out_filename,
+                          runtime::AbiBufferSink out_error) noexcept
+{
+    if ((text_len > 0U && text == nullptr) || (block_size > 0U && block == nullptr) ||
+        io_slot == nullptr)
     {
-        SaveSlotFields fields{};
-        const bool parsed = (format == runtime::SaveFormat::JSON)
-                                ? ParseJSONFields(text, fields, error_out)
-                                : ParseTOMLFields(text, fields, error_out);
-        if (!parsed)
+        (void)out_error.WriteString("invalid save slot import arguments");
+        return false;
+    }
+    std::string error_out;
+    SaveSlotFields fields{};
+    const std::string_view input =
+        text != nullptr ? std::string_view(text, text_len) : std::string_view{};
+    const bool parsed = (format == runtime::SaveFormat::JSON)
+                            ? ParseJSONFields(input, fields, error_out)
+                            : ParseTOMLFields(input, fields, error_out);
+    if (!parsed)
+    {
+        (void)out_error.WriteString(error_out);
+        return false;
+    }
+    if (*io_slot < 0)
+    {
+        (void)out_error.WriteString("save slot cannot be negative");
+        return false;
+    }
+    if (*io_slot == 0)
+    {
+        *io_slot = fields.slot > 0 ? fields.slot : 1;
+    }
+    (void)out_filename.WriteString(fields.filename);
+    const std::span<std::uint8_t> block_span(block, block_size);
+    if (!fields.raw_hex.empty())
+    {
+        const auto decoded = core::string::HexDecode(fields.raw_hex);
+        if (!decoded || decoded->size() != block_span.size())
         {
+            (void)out_error.WriteString(
+                "raw_hex must be exactly 16384 hex characters (8192 bytes)");
             return false;
         }
-        if (io_slot < 0)
-        {
-            error_out = "save slot cannot be negative";
-            return false;
-        }
-        if (io_slot == 0)
-        {
-            io_slot = fields.slot > 0 ? fields.slot : 1;
-        }
-        io_filename = fields.filename;
-        if (!fields.raw_hex.empty())
-        {
-            const auto decoded = core::string::HexDecode(fields.raw_hex);
-            if (!decoded || decoded->size() != block.size())
-            {
-                error_out = "raw_hex must be exactly 16384 hex characters (8192 bytes)";
-                return false;
-            }
-            std::ranges::copy(*decoded, block.begin());
-        }
-        if (!ApplyFieldOverrides(fields, block, error_out))
-        {
-            return false;
-        }
-        UpdateSaveChecksum(block);
-        return true;
+        std::ranges::copy(*decoded, block_span.begin());
     }
-};
+    if (!ApplyFieldOverrides(fields, block_span, error_out))
+    {
+        (void)out_error.WriteString(error_out);
+        return false;
+    }
+    UpdateSaveChecksum(block_span);
+    return true;
+}
 
 }
 
@@ -391,9 +414,14 @@ void UpdateSaveChecksum(std::span<std::uint8_t> block)
     core::endian::WriteLe16(block.data() + kChecksumOffset, ComputeSaveChecksum(block));
 }
 
-const runtime::ISaveSlotCodec& SaveSlotCodec() noexcept
+const runtime::SaveSlotCodecApi& SaveSlotCodec() noexcept
 {
-    static const SaveSlotCodecImpl s_codec{};
+    static constexpr runtime::SaveSlotCodecApi s_codec{
+        .default_slot_filename = &SaveCodecDefaultFilename,
+        .matches_filename = &SaveCodecMatchesFilename,
+        .export_block = &SaveCodecExportBlock,
+        .import_block = &SaveCodecImportBlock,
+    };
     return s_codec;
 }
 

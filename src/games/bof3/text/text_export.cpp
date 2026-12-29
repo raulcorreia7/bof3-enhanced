@@ -372,4 +372,21 @@ bool ExportText(psx::IDiscSource& disc, psx::DiscCatalog catalog,
                     exporter.records, exporter.unknown, exporter.invalid_controls);
     return exporter.records != 0;
 }
+
+bool ExportTextAbi(psx::IDiscSource* disc, const psx::DiscCatalog* catalog,
+                   const char* output_dir_utf8, runtime::AbiBufferSink report_out) noexcept
+{
+    if (disc == nullptr || catalog == nullptr || output_dir_utf8 == nullptr ||
+        output_dir_utf8[0] == '\0')
+    {
+        (void)report_out.WriteString("Invalid text export arguments");
+        return false;
+    }
+    std::string report;
+    const std::u8string_view utf8_dir(reinterpret_cast<const char8_t*>(output_dir_utf8),
+                                      std::char_traits<char>::length(output_dir_utf8));
+    const bool ok = ExportText(*disc, *catalog, std::filesystem::path(utf8_dir), report);
+    (void)report_out.WriteString(report);
+    return ok;
+}
 } // namespace bof3

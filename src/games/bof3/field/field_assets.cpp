@@ -317,4 +317,40 @@ bool ResolveFieldAsset(psx::IDiscSource& disc, std::string_view path, std::size_
         return false;
     }
 }
+
+bool ResolveFieldAssetAbi(psx::IDiscSource* disc, const char* path, std::size_t path_len,
+                          std::size_t entry, const std::uint8_t* archive, std::size_t archive_size,
+                          const std::uint8_t* replacement, std::size_t replacement_size,
+                          std::uint32_t* out_offset, std::uint32_t* out_size,
+                          bool (*append_native)(void* user, std::uint32_t key,
+                                                const std::uint8_t* bytes,
+                                                std::size_t size) noexcept,
+                          void* native_user) noexcept
+{
+    if (disc == nullptr || (path_len > 0U && path == nullptr) ||
+        (archive_size > 0U && archive == nullptr) ||
+        (replacement_size > 0U && replacement == nullptr) || out_offset == nullptr ||
+        out_size == nullptr)
+    {
+        return false;
+    }
+    runtime::CheckedAsset local{};
+    if (!ResolveFieldAsset(*disc,
+                           path != nullptr ? std::string_view(path, path_len) : std::string_view{},
+                           entry, {archive, archive_size}, {replacement, replacement_size}, local))
+    {
+        return false;
+    }
+    *out_offset = local.offset;
+    *out_size = local.size;
+    for (const psx::NativeAsset& asset : local.native)
+    {
+        if (append_native == nullptr ||
+            !append_native(native_user, asset.key, asset.bytes.data(), asset.bytes.size()))
+        {
+            return false;
+        }
+    }
+    return true;
+}
 } // namespace bof3

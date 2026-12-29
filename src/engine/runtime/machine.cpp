@@ -1099,7 +1099,7 @@ std::unique_ptr<Machine> Machine::Create(psx::IDiscSource& disc, const Game& gam
     {
         return nullptr;
     }
-    if (!game.boot_exe.empty())
+    if (game.boot_exe != nullptr && game.boot_exe[0] != '\0')
     {
         if (const auto exe = disc.TimingExtent(game.boot_exe))
         {
@@ -1463,7 +1463,8 @@ bool Machine::PlayLogoMovieImpl()
         return true;
     }
     auto* disc = psx::AttachedDisc();
-    if (m_impl->game.logo_movie_path.empty() || disc == nullptr)
+    if (m_impl->game.logo_movie_path == nullptr || m_impl->game.logo_movie_path[0] == '\0' ||
+        disc == nullptr)
     {
         return false;
     }

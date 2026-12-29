@@ -1248,6 +1248,48 @@ UpdateExtractResult ExtractUpdateArchive(const std::filesystem::path& archive_pa
     return ExtractArchiveImpl(archive_path, dest_dir, true);
 }
 
+UpdateExtractResult ExtractGameModuleArchive(const std::filesystem::path& archive_path,
+                                             const std::filesystem::path& dest_dir,
+                                             std::string_view module_filename)
+{
+    const std::string expected_name =
+        module_filename.empty() ? DefaultGameModuleFileName() : std::string(module_filename);
+    if (expected_name.empty() || expected_name.find('/') != std::string::npos ||
+        expected_name.find('\\') != std::string::npos ||
+        expected_name.find("..") != std::string::npos)
+    {
+        return ExtractFailure("invalid expected game module filename");
+    }
+    const UpdateExtractResult raw = ExtractArchiveImpl(archive_path, dest_dir, false);
+    if (!raw.ok)
+    {
+        return raw;
+    }
+    if (auto err = FindForbiddenMovieInTree(raw.payload_dir))
+    {
+        RemoveExtractionDirectory(dest_dir);
+        return ExtractFailure(std::move(*err));
+    }
+    const std::filesystem::path candidate = raw.payload_dir / expected_name;
+    std::error_code ec;
+    const auto status = std::filesystem::symlink_status(candidate, ec);
+    if (ec || std::filesystem::is_symlink(status) || !std::filesystem::is_regular_file(status))
+    {
+        RemoveExtractionDirectory(dest_dir);
+        return ExtractFailure(
+            std::format("game module hotfix archive does not contain {}", expected_name));
+    }
+    const std::uintmax_t size = std::filesystem::file_size(candidate, ec);
+    if (ec || size == 0U)
+    {
+        RemoveExtractionDirectory(dest_dir);
+        return ExtractFailure(
+            std::format("game module hotfix file {} is empty or unreadable", expected_name));
+    }
+    MarkExecutable(candidate);
+    return raw;
+}
+
 UpdateExtractResult ExtractContentArchive(const std::filesystem::path& archive_path,
                                           const std::filesystem::path& dest_dir)
 {

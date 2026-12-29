@@ -860,8 +860,9 @@ void DoScreenshot(OverlayState& ov)
     std::tm tm_val{};
     (void)core::os::LocalTimePlatform(now, tm_val);
     const std::string_view prefix =
-        (ov.cfg.host.game != nullptr && !ov.cfg.host.game->config_name.empty())
-            ? ov.cfg.host.game->config_name
+        (ov.cfg.host.game != nullptr && ov.cfg.host.game->config_name != nullptr &&
+         ov.cfg.host.game->config_name[0] != '\0')
+            ? std::string_view(ov.cfg.host.game->config_name)
             : std::string_view("shot");
     const std::string name = std::format(
         "{}_{:04d}{:02d}{:02d}_{:02d}{:02d}{:02d}.png", prefix, tm_val.tm_year + kTmYearBase,

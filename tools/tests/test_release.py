@@ -289,6 +289,67 @@ class ReleasePackagingTest(unittest.TestCase):
             )
             self.assertNotEqual(bad_game.returncode, 0)
 
+    @unittest.skipIf(SUBMODULES_ABSENT, "bof3-decomp or psyz submodule is absent")
+    def test_package_script_game_only_mode(self) -> None:
+        package_sh = REPO_ROOT / "tools/package.sh"
+        bash = shutil.which("bash")
+        self.assertIsNotNone(bash)
+        assert bash is not None
+        with tempfile.TemporaryDirectory() as tmp:
+            build_dir = Path(tmp) / "build"
+            (build_dir / "bin").mkdir(parents=True)
+            cache_lines = ["BOF3_SDL:BOOL=OFF"]
+            if DECOMP is not None:
+                cache_lines.append(f"BOF3_DECOMP_DIR:PATH={DECOMP}")
+            (build_dir / "CMakeCache.txt").write_text(
+                "\n".join(cache_lines) + "\n", encoding="utf-8", newline="\n"
+            )
+            (build_dir / "CPackConfig.cmake").write_text(
+                'set(CPACK_GENERATOR "TGZ")\n'
+                'set(CPACK_PACKAGE_VERSION "0.15.1")\n'
+                'set(CPACK_PACKAGE_FILE_NAME "bof3-enhanced-0.15.1-linux-x64")\n',
+                encoding="utf-8",
+                newline="\n",
+            )
+            game_notice = notices.render_notices(
+                REPO_ROOT, decomp=DECOMP, psyz=PSYZ, include_sdl=False, scope="game"
+            )
+            (build_dir / "NOTICE-game").write_text(game_notice, encoding="utf-8")
+            (build_dir / "bin/game.so").write_bytes(b"\x7fELFstub-game-module")
+
+            ok = subprocess.run(
+                [bash, package_sh.as_posix(), "--game-only", build_dir.as_posix()],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
+            archive_text = ok.stdout.strip()
+            if os.name == "nt":
+                archive_text = subprocess.check_output(
+                    [bash, "-c", 'cygpath -w "$1"', "bash", archive_text], text=True
+                ).strip()
+            archive = Path(archive_text)
+            self.assertEqual(archive.name, "bof3-game-0.15.1-abi5-linux-x64.tar.gz")
+            self.assertTrue(archive.is_file())
+            with tarfile.open(archive, "r:gz") as tf:
+                names = sorted(tf.getnames())
+            self.assertEqual(
+                names,
+                [
+                    "bof3-game-0.15.1-abi5-linux-x64/NOTICE-game",
+                    "bof3-game-0.15.1-abi5-linux-x64/game.so",
+                ],
+            )
+
+            # Stale NOTICE-game must fail packaging.
+            (build_dir / "NOTICE-game").write_text("stale\n", encoding="utf-8")
+            bad = subprocess.run(
+                [bash, package_sh.as_posix(), "--game-only", build_dir.as_posix()],
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(bad.returncode, 0)
+
     def test_forbidden_disc_entry_detector_and_archives(self) -> None:
         bad = notices.find_forbidden_disc_entries(
             [
@@ -317,6 +378,15 @@ class ReleasePackagingTest(unittest.TestCase):
                 with tarfile.open(archive, "r:gz") as tf:
                     names = tf.getnames()
             base = archive.name.removesuffix(".zip").removesuffix(".tar.gz")
+            if base.startswith("bof3-game-"):
+                self.assertRegex(base, r"^bof3-game-[0-9].*-abi[0-9]+-(linux|windows|macos)-[^-]+$")
+                self.assertEqual({name.split("/", 1)[0] for name in names}, {base})
+                self.assertEqual(
+                    notices.find_forbidden_disc_entries(names), [], f"{archive} contains disc files"
+                )
+                leaves = {Path(name).name for name in names}
+                self.assertIn("NOTICE-game", leaves)
+                continue
             self.assertRegex(base, r"^bof3-enhanced-[0-9].*-(linux|windows|macos)-[^-]+$")
             self.assertEqual({name.split("/", 1)[0] for name in names}, {base})
             self.assertEqual(

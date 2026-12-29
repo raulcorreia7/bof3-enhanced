@@ -392,33 +392,34 @@ bool SkinAtlas::LoadFromBaked(Backend* backend, const runtime::BakedUISkin& bake
     return true;
 }
 
-bool SkinAtlas::EnsureLoaded(Backend* backend, psx::IDiscSource* disc,
-                             const runtime::IUISkinProvider* provider,
+bool SkinAtlas::EnsureLoaded(Backend* backend, runtime::AbiDiscReader disc,
+                             const runtime::UISkinProviderApi* provider,
                              const std::filesystem::path& cache_dir)
 {
     if (m_texture != kInvalidTexture)
     {
         return true;
     }
-    if (m_attempted || backend == nullptr || disc == nullptr || provider == nullptr)
+    if (m_attempted || backend == nullptr || disc.read_file == nullptr || provider == nullptr ||
+        provider->source_hash == nullptr || provider->bake == nullptr)
     {
         return false;
     }
     m_attempted = true;
-    const std::optional<std::uint64_t> hash = provider->SourceHash(*disc);
-    if (!hash)
+    std::uint64_t hash = 0U;
+    if (!provider->source_hash(provider->ctx, disc, &hash))
     {
         return false;
     }
     runtime::BakedUISkin baked;
     const std::filesystem::path cache_file =
-        !cache_dir.empty() ? SkinCachePath(cache_dir, *hash) : std::filesystem::path{};
-    if (!cache_file.empty() && LoadSkinCache(cache_file, *hash, baked))
+        !cache_dir.empty() ? SkinCachePath(cache_dir, hash) : std::filesystem::path{};
+    if (!cache_file.empty() && LoadSkinCache(cache_file, hash, baked))
     {
         core::Log::Info("ui", "loaded cached UI skin atlas ({}x{})", baked.width, baked.height);
         return LoadFromBaked(backend, baked);
     }
-    if (!provider->Bake(*disc, baked))
+    if (!provider->bake(provider->ctx, disc, runtime::MakeBakedSkinSink(baked)))
     {
         core::Log::Warn("ui", "UI skin bake failed; falling back to modern style");
         return false;

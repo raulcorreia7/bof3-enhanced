@@ -13,11 +13,6 @@ namespace platform::audio
 class IAudioOutput;
 } // namespace platform::audio
 
-namespace psx
-{
-class IDiscSource;
-}
-
 namespace ui
 {
 
@@ -30,8 +25,8 @@ public:
     SkinAtlas(const SkinAtlas&) = delete;
     SkinAtlas& operator=(const SkinAtlas&) = delete;
 
-    bool EnsureLoaded(Backend* backend, psx::IDiscSource* disc,
-                      const runtime::IUISkinProvider* provider,
+    bool EnsureLoaded(Backend* backend, runtime::AbiDiscReader disc,
+                      const runtime::UISkinProviderApi* provider,
                       const std::filesystem::path& cache_dir);
     bool LoadFromBaked(Backend* backend, const runtime::BakedUISkin& baked);
     void Release(Backend* backend);

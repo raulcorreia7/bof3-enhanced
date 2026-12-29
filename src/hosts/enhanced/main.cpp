@@ -128,13 +128,21 @@ int RunSharedGameModule(int argc, char** argv)
         .find_function = &platform::FindSharedLibraryFunction,
         .close = &platform::CloseSharedLibrary,
     };
-    std::string error;
-    auto slot = runtime::GameModuleSlot::Create(module_path, host, ops, error);
-    if (!slot || slot->Active() == nullptr)
+    const runtime::GameModuleStartupLoadResult startup =
+        runtime::CreateGameModuleSlotWithRollback(module_path, host, ops);
+    if (!startup.slot || startup.slot->Active() == nullptr)
     {
-        ReportSharedModuleStartupError(error);
+        ReportSharedModuleStartupError(startup.error);
         return 2;
     }
+    if (startup.rolled_back)
+    {
+        std::fprintf(stderr,
+                     "bof3-enhanced: game module failed to load (%s); automatically rolled back "
+                     "to last-known-good backup\n",
+                     startup.primary_error.c_str());
+    }
+    const auto& slot = startup.slot;
     const runtime::LoadedGameModule& module = *slot->Active();
     runtime::Machine::SetResidentImagePath(module.Path());
     auto copy_cstr = [](const char* text) -> std::string
@@ -268,6 +276,6 @@ int main(int argc, char** argv)
     });
     bof3::HookSystem::SetFieldCameraHost(MakeFieldCameraHost());
     const runtime::Game game = bof3::EnhancedGame();
-    return runtime::GameMain(argc, argv, game, &bof3::ExportText);
+    return runtime::GameMain(argc, argv, game, &bof3::ExportTextAbi);
 #endif
 }

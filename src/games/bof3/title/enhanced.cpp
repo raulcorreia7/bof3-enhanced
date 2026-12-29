@@ -90,8 +90,8 @@ void ConnectTitleMenu(runtime::Game& game)
             .brightness = menu.brightness,
         };
     };
-    game.read_title_settings_art = [](std::span<std::uint32_t> rgba)
-    { return TitleMenuReadSettingsArt(rgba.data(), rgba.size()); };
+    game.read_title_settings_art = [](std::uint32_t* rgba, std::size_t count) noexcept
+    { return TitleMenuReadSettingsArt(rgba, count); };
     game.title_menu_action = &ApplyTitleMenuAction;
     game.show_title_settings = &ShowTitleSettingsRow;
 
@@ -114,9 +114,9 @@ runtime::Game EnhancedGame()
 #ifdef GAME_SCRIPT_BRIDGE
     game.scripts = &ScriptServices();
 #endif
-    game.resolve_asset = &ResolveEmiAsset;
-    game.validate_asset = &ValidateEmiAsset;
-    game.resolve_checked_asset = &ResolveFieldAsset;
+    game.resolve_asset = &ResolveEmiAssetAbi;
+    game.validate_asset = &ValidateEmiAssetAbi;
+    game.resolve_checked_asset = &ResolveFieldAssetAbi;
     game.save_codec = &SaveSlotCodec();
     game.has_text = &HasText;
     game.connect_text = &ConnectText;

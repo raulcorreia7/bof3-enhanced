@@ -173,6 +173,15 @@ struct UpdateApplyResult
 
 [[nodiscard]] std::string ReleaseAssetName(std::string_view version, std::string_view target);
 
+[[nodiscard]] bool IsGameModuleTag(std::string_view tag) noexcept;
+
+[[nodiscard]] std::string_view StripGameModuleTagPrefix(std::string_view tag) noexcept;
+
+[[nodiscard]] std::string DefaultGameModuleFileName();
+
+[[nodiscard]] std::string GameModuleAssetName(std::string_view version, std::uint32_t abi_version,
+                                              std::string_view target);
+
 [[nodiscard]] std::string_view ReleaseExecutableName() noexcept;
 
 [[nodiscard]] UpdateFetchFn MakeUpdateFetcher(bool custom_source);
@@ -185,6 +194,14 @@ struct UpdateApplyResult
                                                              const UpdateFetchFn& fetch,
                                                              std::string_view current_version = {});
 
+[[nodiscard]] UpdateCheck
+CheckForGameModuleUpdateWithFetcher(const UpdateFetchFn& fetch, std::uint32_t engine_abi_version,
+                                    std::string_view current_module_version = {});
+
+[[nodiscard]] UpdateCheck CheckForGameModuleUpdateWithSourceAndFetcher(
+    const UpdateSourceConfig& source, const UpdateFetchFn& fetch, std::uint32_t engine_abi_version,
+    std::string_view current_module_version = {});
+
 [[nodiscard]] UpdateDownload DownloadUpdateWithFetcher(const UpdateCheck& check,
                                                        const std::filesystem::path& directory,
                                                        bool redownload_if_current,
@@ -192,6 +209,11 @@ struct UpdateApplyResult
 
 [[nodiscard]] UpdateExtractResult ExtractUpdateArchive(const std::filesystem::path& archive_path,
                                                        const std::filesystem::path& dest_dir);
+
+[[nodiscard]] UpdateExtractResult
+ExtractGameModuleArchive(const std::filesystem::path& archive_path,
+                         const std::filesystem::path& dest_dir,
+                         std::string_view module_filename = {});
 
 [[nodiscard]] UpdateExtractResult ExtractContentArchive(const std::filesystem::path& archive_path,
                                                         const std::filesystem::path& dest_dir);
@@ -201,6 +223,45 @@ struct UpdateApplyResult
                                        const UpdateFetchFn& fetch = {},
                                        const UpdateProgressFn& progress = {},
                                        bool force_update = false);
+
+[[nodiscard]] UpdateStaged
+StageGameModuleUpdate(const UpdateCheck& check, const std::filesystem::path& work_root,
+                      const UpdateFetchFn& fetch = {}, const UpdateProgressFn& progress = {},
+                      bool force_update = false, std::string_view module_filename = {});
+
+/// Validates a staged candidate game module binary before atomic installation beside the engine.
+using GameModuleValidateFn =
+    std::function<bool(const std::filesystem::path& candidate_module_path, std::string& error_out)>;
+
+struct GameModuleHotfixResult
+{
+    bool ok = false;
+    bool installed = false;
+    std::string version;
+    std::string archive_sha256;
+    std::filesystem::path installed_module_path;
+    std::filesystem::path backup_module_path;
+    std::string message;
+};
+
+[[nodiscard]] bool InstallGameModuleFileAtomic(const std::filesystem::path& candidate_module_path,
+                                               const std::filesystem::path& install_dir,
+                                               std::string_view module_filename,
+                                               const std::filesystem::path& notice_source_path,
+                                               std::filesystem::path& backup_path_out,
+                                               std::string& error_out);
+
+[[nodiscard]] GameModuleHotfixResult InstallGameModuleArchive(
+    const std::filesystem::path& archive_path, std::string_view expected_sha256,
+    const std::filesystem::path& install_dir, const std::filesystem::path& work_root,
+    const GameModuleValidateFn& validate_fn, std::string_view module_filename = {});
+
+[[nodiscard]] GameModuleHotfixResult
+InstallGameModuleHotfix(const UpdateCheck& check, const std::filesystem::path& install_dir,
+                        const std::filesystem::path& work_root,
+                        const GameModuleValidateFn& validate_fn, const UpdateFetchFn& fetch = {},
+                        const UpdateProgressFn& progress = {}, bool force_update = false,
+                        std::string_view module_filename = {});
 
 [[nodiscard]] bool IsValidUpdateChannel(std::string_view channel) noexcept;
 

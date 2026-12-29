@@ -357,9 +357,9 @@ TEST_CASE("Malformed area script layouts cannot grant a step edit")
 TEST_CASE("An invalid area animation rejects the complete field pack")
 {
     runtime::Game game;
-    game.resolve_asset = &bof3::ResolveEmiAsset;
-    game.validate_asset = &bof3::ValidateEmiAsset;
-    game.resolve_checked_asset = &bof3::ResolveFieldAsset;
+    game.resolve_asset = &bof3::ResolveEmiAssetAbi;
+    game.validate_asset = &bof3::ValidateEmiAssetAbi;
+    game.resolve_checked_asset = &bof3::ResolveFieldAssetAbi;
     auto setup = Program();
     const auto hash = core::hash::Sha256::Hex(setup);
     CopyTarget(setup, kExit, kDonor);
@@ -537,9 +537,9 @@ TEST_CASE("Null, overlapping and out-of-range exit tables leave actor editing av
 TEST_CASE("The mounted native view carries only hash-checked setup and exit data")
 {
     runtime::Game game;
-    game.resolve_asset = &bof3::ResolveEmiAsset;
-    game.validate_asset = &bof3::ValidateEmiAsset;
-    game.resolve_checked_asset = &bof3::ResolveFieldAsset;
+    game.resolve_asset = &bof3::ResolveEmiAssetAbi;
+    game.validate_asset = &bof3::ValidateEmiAssetAbi;
+    game.resolve_checked_asset = &bof3::ResolveFieldAssetAbi;
     std::unique_ptr<psx::IDiscSource> disc = std::make_unique<Disc>();
     auto setup = Program();
     const auto hash = core::hash::Sha256::Hex(setup);

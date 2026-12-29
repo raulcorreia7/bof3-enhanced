@@ -63,7 +63,7 @@ namespace bof3
 {
 namespace
 {
-constexpr std::string_view kSerial = "SLUS-00422";
+constexpr const char* kSerial = "SLUS-00422";
 constexpr std::uint32_t kLogoMovieSectors = 1155;
 // ScratchPad grows to 0x408 bytes on 64-bit hosts; keep 64 bytes of slack past the 1 KiB PS1 size.
 constexpr std::size_t kScratchpadHostSlack = 64U;

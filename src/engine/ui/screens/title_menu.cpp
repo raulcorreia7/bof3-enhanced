@@ -127,7 +127,7 @@ ui::TextureHandle EnsureTitleArtTexture(OverlayState& ov)
 
     std::vector<std::uint32_t> src(static_cast<std::size_t>(runtime::kTitleSettingsArtW) *
                                    static_cast<std::size_t>(runtime::kTitleSettingsArtH));
-    if (!ov.cfg.host.game->read_title_settings_art(src))
+    if (!ov.cfg.host.game->read_title_settings_art(src.data(), src.size()))
     {
         return ui::kInvalidTexture;
     }

@@ -1,17 +1,16 @@
 #pragma once
 
+#include "sdk/runtime/module_abi.h"
+
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <type_traits>
 #include <vector>
-
-namespace psx
-{
-class IDiscSource;
-}
 
 namespace runtime
 {
@@ -26,6 +25,7 @@ inline constexpr std::size_t kSkinIcon16Count = 21U;
 inline constexpr std::size_t kSkinSfxCount = 7U;
 inline constexpr std::uint32_t kSkinSfxSampleRate = 44100U;
 inline constexpr std::size_t kSkinRgbaBytesPerPixel = 4U;
+inline constexpr std::uint32_t kUISkinProviderABIVersion = 1U;
 
 [[nodiscard]] constexpr std::optional<std::size_t> CheckedSkinRgbaBytes(int width,
                                                                         int height) noexcept
@@ -182,13 +182,193 @@ struct BakedUISkin
     }
 };
 
-class IUISkinProvider
+/// Pure C/POD skin layout metadata safe to copy across DSO boundaries without STL containers.
+struct BakedUISkinMetadata
 {
-public:
-    virtual ~IUISkinProvider() = default;
-
-    [[nodiscard]] virtual std::optional<std::uint64_t> SourceHash(psx::IDiscSource& disc) const = 0;
-    [[nodiscard]] virtual bool Bake(psx::IDiscSource& disc, BakedUISkin& out) const = 0;
+    std::uint32_t struct_size = sizeof(BakedUISkinMetadata);
+    int width = 0;
+    int height = 0;
+    std::uint64_t source_hash = 0U;
+    SkinUvRect panel_tile{};
+    SkinUvRect panel_tiles[kSkinWindowStyleCount]{};
+    std::uint32_t panel_border_rgba[kSkinWindowStyleCount]{};
+    SkinNineSlice frame{};
+    SkinWindowFrame window_frame{};
+    SkinUvRect scrollbar_thumb{};
+    SkinUvRect cursor{};
+    SkinUvRect cursor_alt{};
+    SkinUvRect ps_buttons[kSkinPsButtonCount]{};
+    SkinGlyph font_ascii[kSkinAsciiCount]{};
+    SkinUvRect font_symbols[kSkinSymbolCount]{};
+    SkinUvRect icons8[kSkinIcon8Count]{};
+    SkinUvRect icons16[kSkinIcon16Count]{};
 };
+
+/// Pure C/POD callback for reading disc files into a callee-owned byte sink.
+struct AbiDiscReader
+{
+    void* user = nullptr;
+    bool (*read_file)(void* user, const char* path, std::size_t path_len,
+                      AbiBufferSink out_bytes) noexcept = nullptr;
+
+    [[nodiscard]] bool ReadFileInto(std::string_view path,
+                                    std::vector<std::uint8_t>& out) const noexcept
+    {
+        out.clear();
+        return read_file != nullptr &&
+               read_file(user, path.data(), path.size(), MakeByteVectorSink(out));
+    }
+};
+
+/// Pure C/POD receiver callbacks for baked UI skin metadata, RGBA pixels, and SFX PCM clips.
+struct AbiSkinSink
+{
+    void* user = nullptr;
+    bool (*set_metadata)(void* user, const BakedUISkinMetadata* meta) noexcept = nullptr;
+    AbiBufferSink rgba_sink{};
+    bool (*set_sfx)(void* user, std::uint8_t sfx_id, std::uint32_t sample_rate,
+                    const std::int16_t* pcm, std::size_t sample_count) noexcept = nullptr;
+};
+
+/// Pure C/POD UI skin provider vtable safe to cross DSO boundaries.
+struct UISkinProviderApi
+{
+    std::uint32_t struct_size = sizeof(UISkinProviderApi);
+    std::uint32_t abi_version = kUISkinProviderABIVersion;
+    const void* ctx = nullptr;
+
+    bool (*source_hash)(const void* ctx, AbiDiscReader disc,
+                        std::uint64_t* out_hash) noexcept = nullptr;
+    bool (*bake)(const void* ctx, AbiDiscReader disc, AbiSkinSink out_skin) noexcept = nullptr;
+};
+
+[[nodiscard]] inline BakedUISkinMetadata ExtractSkinMetadata(const BakedUISkin& skin) noexcept
+{
+    BakedUISkinMetadata meta{};
+    meta.width = skin.width;
+    meta.height = skin.height;
+    meta.source_hash = skin.source_hash;
+    meta.panel_tile = skin.panel_tile;
+    std::ranges::copy(skin.panel_tiles, meta.panel_tiles);
+    std::ranges::copy(skin.panel_border_rgba, meta.panel_border_rgba);
+    meta.frame = skin.frame;
+    meta.window_frame = skin.window_frame;
+    meta.scrollbar_thumb = skin.scrollbar_thumb;
+    meta.cursor = skin.cursor;
+    meta.cursor_alt = skin.cursor_alt;
+    std::ranges::copy(skin.ps_buttons, meta.ps_buttons);
+    std::ranges::copy(skin.font_ascii, meta.font_ascii);
+    std::ranges::copy(skin.font_symbols, meta.font_symbols);
+    std::ranges::copy(skin.icons8, meta.icons8);
+    std::ranges::copy(skin.icons16, meta.icons16);
+    return meta;
+}
+
+inline void ApplySkinMetadata(const BakedUISkinMetadata& meta, BakedUISkin& skin) noexcept
+{
+    skin.width = meta.width;
+    skin.height = meta.height;
+    skin.source_hash = meta.source_hash;
+    skin.panel_tile = meta.panel_tile;
+    std::ranges::copy(meta.panel_tiles, skin.panel_tiles.begin());
+    std::ranges::copy(meta.panel_border_rgba, skin.panel_border_rgba.begin());
+    skin.frame = meta.frame;
+    skin.window_frame = meta.window_frame;
+    skin.scrollbar_thumb = meta.scrollbar_thumb;
+    skin.cursor = meta.cursor;
+    skin.cursor_alt = meta.cursor_alt;
+    std::ranges::copy(meta.ps_buttons, skin.ps_buttons.begin());
+    std::ranges::copy(meta.font_ascii, skin.font_ascii.begin());
+    std::ranges::copy(meta.font_symbols, skin.font_symbols.begin());
+    std::ranges::copy(meta.icons8, skin.icons8.begin());
+    std::ranges::copy(meta.icons16, skin.icons16.begin());
+}
+
+[[nodiscard]] inline bool EmitBakedSkinToSink(const BakedUISkin& skin,
+                                              const AbiSkinSink& sink) noexcept
+{
+    if (sink.set_metadata == nullptr || sink.rgba_sink.write == nullptr)
+    {
+        return false;
+    }
+    const BakedUISkinMetadata meta = ExtractSkinMetadata(skin);
+    if (!sink.set_metadata(sink.user, &meta) ||
+        !sink.rgba_sink.Write(skin.rgba.data(), skin.rgba.size()))
+    {
+        return false;
+    }
+    if (sink.set_sfx != nullptr)
+    {
+        for (std::size_t i = 0U; i < skin.sfx.size(); ++i)
+        {
+            const SkinSfxClip& clip = skin.sfx[i];
+            if (!clip.Valid())
+            {
+                continue;
+            }
+            if (!sink.set_sfx(sink.user, static_cast<std::uint8_t>(i), clip.sample_rate,
+                              clip.pcm.data(), clip.pcm.size()))
+            {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+[[nodiscard]] inline AbiSkinSink MakeBakedSkinSink(BakedUISkin& out) noexcept
+{
+    return AbiSkinSink{
+        .user = &out,
+        .set_metadata = [](void* user, const BakedUISkinMetadata* meta) noexcept -> bool
+        {
+            auto* dst = static_cast<BakedUISkin*>(user);
+            if (dst == nullptr || meta == nullptr ||
+                meta->struct_size < sizeof(BakedUISkinMetadata))
+            {
+                return false;
+            }
+            *dst = {};
+            ApplySkinMetadata(*meta, *dst);
+            return true;
+        },
+        .rgba_sink = MakeByteVectorSink(out.rgba),
+        .set_sfx = [](void* user, std::uint8_t sfx_id, std::uint32_t sample_rate,
+                      const std::int16_t* pcm, std::size_t sample_count) noexcept -> bool
+        {
+            auto* dst = static_cast<BakedUISkin*>(user);
+            if (dst == nullptr || sfx_id >= dst->sfx.size() ||
+                (sample_count > 0U && pcm == nullptr))
+            {
+                return false;
+            }
+            SkinSfxClip& clip = dst->sfx[sfx_id];
+            clip.sample_rate = sample_rate;
+            if (sample_count == 0U)
+            {
+                clip.pcm.clear();
+            }
+            else
+            {
+                clip.pcm.assign(pcm, pcm + sample_count);
+            }
+            return true;
+        },
+    };
+}
+
+static_assert(std::is_standard_layout_v<SkinUvRect> && std::is_trivially_copyable_v<SkinUvRect>);
+static_assert(std::is_standard_layout_v<SkinGlyph> && std::is_trivially_copyable_v<SkinGlyph>);
+static_assert(std::is_standard_layout_v<SkinNineSlice> &&
+              std::is_trivially_copyable_v<SkinNineSlice>);
+static_assert(std::is_standard_layout_v<SkinWindowFrame> &&
+              std::is_trivially_copyable_v<SkinWindowFrame>);
+static_assert(std::is_standard_layout_v<BakedUISkinMetadata> &&
+              std::is_trivially_copyable_v<BakedUISkinMetadata>);
+static_assert(std::is_standard_layout_v<AbiDiscReader> &&
+              std::is_trivially_copyable_v<AbiDiscReader>);
+static_assert(std::is_standard_layout_v<AbiSkinSink> && std::is_trivially_copyable_v<AbiSkinSink>);
+static_assert(std::is_standard_layout_v<UISkinProviderApi> &&
+              std::is_trivially_copyable_v<UISkinProviderApi>);
 
 } // namespace runtime

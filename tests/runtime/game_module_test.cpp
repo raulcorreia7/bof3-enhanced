@@ -71,14 +71,15 @@ bool TestValidModule(const std::filesystem::path& valid_path, const runtime::Gam
         return false;
     }
     const runtime::Game& desc = loaded->GameDescriptor();
-    if (desc.title != "Fixture Game" || desc.main == nullptr || desc.on_boot == nullptr)
+    if (std::string_view(desc.title) != "Fixture Game" || desc.main == nullptr ||
+        desc.on_boot == nullptr)
     {
         std::fprintf(stderr, "FAIL [valid]: unexpected descriptor fields\n");
         return false;
     }
     const runtime::LoadedGameModule moved = std::move(*loaded);
-    return moved.GameDescriptor().title == "Fixture Game" && moved.Path() == valid_path &&
-           moved.SourcePath() == valid_path;
+    return std::string_view(moved.GameDescriptor().title) == "Fixture Game" &&
+           moved.Path() == valid_path && moved.SourcePath() == valid_path;
 }
 
 bool TestShadowCopyLoad(const std::filesystem::path& valid_path,
@@ -125,7 +126,7 @@ bool TestSlotReloadFailures(runtime::GameModuleSlot& slot,
     }
     std::string error;
     if (slot.TryReload(error) || error.find("ABI version mismatch") == std::string::npos ||
-        slot.Generation() != 1U || slot.GameDescriptor().title != "Fixture Game")
+        slot.Generation() != 1U || std::string_view(slot.GameDescriptor().title) != "Fixture Game")
     {
         std::fprintf(stderr, "FAIL [slot-bad-abi]: expected preserved active module (%s)\n",
                      error.c_str());
@@ -134,7 +135,7 @@ bool TestSlotReloadFailures(runtime::GameModuleSlot& slot,
     std::filesystem::remove(staging_path, ec);
     error.clear();
     if (slot.TryReload(error) || slot.Generation() != 1U ||
-        slot.GameDescriptor().title != "Fixture Game")
+        std::string_view(slot.GameDescriptor().title) != "Fixture Game")
     {
         std::fprintf(stderr, "FAIL [slot-missing]: expected preserved active module\n");
         return false;
@@ -194,6 +195,12 @@ struct MockModuleState
     int token = 0;
     std::string image_name = "field";
     runtime::ProgramImage image{};
+    std::uint32_t abi_version = runtime::kGameModuleABIVersion;
+    std::uint32_t min_engine_abi = runtime::kGameModuleMinABIVersion;
+    std::uint32_t max_engine_abi = runtime::kGameModuleABIVersion;
+    std::size_t struct_size = sizeof(runtime::GameModuleDescriptor);
+    std::size_t game_struct_size = sizeof(runtime::Game);
+    const char* module_version = "1.0.0";
 };
 
 MockModuleState s_mock_state;
@@ -222,12 +229,14 @@ bool MockInit([[maybe_unused]] const runtime::GameModuleHost* host,
     s_mock_state.image.name = s_mock_state.image_name.c_str();
     *out = runtime::GameModuleDescriptor{
         .magic = runtime::kGameModuleMagic,
-        .abi_version = runtime::kGameModuleABIVersion,
+        .abi_version = s_mock_state.abi_version,
+        .min_engine_abi = s_mock_state.min_engine_abi,
+        .max_engine_abi = s_mock_state.max_engine_abi,
         .edition = runtime::GameModuleEdition::kEnhanced,
-        .struct_size = sizeof(runtime::GameModuleDescriptor),
-        .game_struct_size = sizeof(runtime::Game),
+        .struct_size = s_mock_state.struct_size,
+        .game_struct_size = s_mock_state.game_struct_size,
         .module_id = "mock-game",
-        .module_version = "1.0.0",
+        .module_version = s_mock_state.module_version,
         .game = {.title = "Mock Game",
                  .overlays = {&s_mock_state.image, 1U},
                  .on_boot = &MockBoot,
@@ -319,6 +328,271 @@ bool TestDefaultModuleFilename()
 #endif
     return true;
 }
+
+bool TestAbiRangeNegotiation(const std::filesystem::path& dir)
+{
+    const std::filesystem::path dummy = dir / "mock_abi_range_module.tmp";
+    {
+        std::ofstream out(dummy, std::ios::binary | std::ios::trunc);
+        out << "mock";
+    }
+    const runtime::SharedLibraryOps mock_ops{
+        .open = &MockOpen,
+        .find_function = &MockFindFunction,
+        .close = &MockClose,
+    };
+
+    // Newer engine (min=5, abi=6) loads an ABI 5 module declaring range [5, 6].
+    s_mock_state = {};
+    s_mock_state.abi_version = runtime::kGameModuleABIVersion;
+    s_mock_state.min_engine_abi = runtime::kGameModuleABIVersion;
+    s_mock_state.max_engine_abi = runtime::kGameModuleABIVersion + 1U;
+    runtime::GameModuleHost newer_host{
+        .abi_version = runtime::kGameModuleABIVersion + 1U,
+        .min_abi_version = runtime::kGameModuleABIVersion,
+        .edition = runtime::GameModuleEdition::kEnhanced,
+    };
+    const auto probed_compat = runtime::LoadedGameModule::Probe(dummy, newer_host, mock_ops);
+    if (!probed_compat || probed_compat->abi_version != runtime::kGameModuleABIVersion ||
+        probed_compat->min_engine_abi != runtime::kGameModuleABIVersion ||
+        probed_compat->max_engine_abi != runtime::kGameModuleABIVersion + 1U)
+    {
+        std::fprintf(stderr, "FAIL [abi-range]: compatible ABI range was rejected\n");
+        std::error_code ec;
+        std::filesystem::remove(dummy, ec);
+        return false;
+    }
+
+    // Module requiring min_engine_abi > host.abi_version is rejected.
+    s_mock_state = {};
+    s_mock_state.abi_version = runtime::kGameModuleABIVersion;
+    s_mock_state.min_engine_abi = runtime::kGameModuleABIVersion + 1U;
+    s_mock_state.max_engine_abi = runtime::kGameModuleABIVersion + 2U;
+    const runtime::GameModuleHost base_host{
+        .edition = runtime::GameModuleEdition::kEnhanced,
+    };
+    const auto too_new = runtime::LoadedGameModule::Probe(dummy, base_host, mock_ops);
+    if (too_new.has_value() ||
+        too_new.error().code != runtime::GameModuleErrorCode::ABIVersionMismatch)
+    {
+        std::fprintf(stderr,
+                     "FAIL [abi-range]: expected ABIVersionMismatch for min_engine_abi > host\n");
+        std::error_code ec;
+        std::filesystem::remove(dummy, ec);
+        return false;
+    }
+
+    // Module with inverted or zero ABI range is rejected.
+    s_mock_state = {};
+    s_mock_state.min_engine_abi = runtime::kGameModuleABIVersion + 1U;
+    s_mock_state.max_engine_abi = runtime::kGameModuleABIVersion;
+    const auto inverted = runtime::LoadedGameModule::Probe(dummy, base_host, mock_ops);
+    if (inverted.has_value() ||
+        inverted.error().code != runtime::GameModuleErrorCode::ABIVersionMismatch)
+    {
+        std::fprintf(stderr, "FAIL [abi-range]: expected ABIVersionMismatch for inverted range\n");
+        std::error_code ec;
+        std::filesystem::remove(dummy, ec);
+        return false;
+    }
+
+    // Module whose abi_version is below host.min_abi_version is rejected.
+    s_mock_state = {};
+    s_mock_state.abi_version = runtime::kGameModuleABIVersion - 1U;
+    s_mock_state.min_engine_abi = runtime::kGameModuleABIVersion - 1U;
+    s_mock_state.max_engine_abi = runtime::kGameModuleABIVersion;
+    const auto too_old = runtime::LoadedGameModule::Probe(dummy, base_host, mock_ops);
+    if (too_old.has_value() ||
+        too_old.error().code != runtime::GameModuleErrorCode::ABIVersionMismatch)
+    {
+        std::fprintf(stderr, "FAIL [abi-range]: expected ABIVersionMismatch for old module ABI\n");
+        std::error_code ec;
+        std::filesystem::remove(dummy, ec);
+        return false;
+    }
+
+    // Struct size mismatch is rejected.
+    s_mock_state = {};
+    s_mock_state.struct_size = sizeof(runtime::GameModuleDescriptor) - 8U;
+    const auto bad_size = runtime::LoadedGameModule::Probe(dummy, base_host, mock_ops);
+    if (bad_size.has_value() ||
+        bad_size.error().code != runtime::GameModuleErrorCode::StructSizeMismatch)
+    {
+        std::fprintf(stderr,
+                     "FAIL [abi-range]: expected StructSizeMismatch for bad descriptor size\n");
+        std::error_code ec;
+        std::filesystem::remove(dummy, ec);
+        return false;
+    }
+
+    std::error_code ec;
+    std::filesystem::remove(dummy, ec);
+    return true;
+}
+
+bool TestHotfixValidationAndStartupRollback(const std::filesystem::path& valid_path,
+                                            const std::filesystem::path& bad_abi_path,
+                                            const runtime::GameModuleHost& host,
+                                            const runtime::SharedLibraryOps& ops)
+{
+    // Candidate validation checks ABI, edition, module_id, and semver progression.
+    const auto ok_newer = runtime::ValidateGameModuleHotfixCandidate(
+        valid_path, host, ops,
+        {.current_module_version = "0.9.0", .expected_module_id = "bof3-fixture-game"});
+    if (!ok_newer || ok_newer->module_version != "1.0.0" ||
+        ok_newer->abi_version != runtime::kGameModuleABIVersion)
+    {
+        std::fprintf(stderr, "FAIL [hotfix-validate]: expected newer candidate to pass\n");
+        return false;
+    }
+    const auto reject_downgrade = runtime::ValidateGameModuleHotfixCandidate(
+        valid_path, host, ops, {.current_module_version = "2.0.0"});
+    if (reject_downgrade.has_value())
+    {
+        std::fprintf(stderr, "FAIL [hotfix-validate]: downgrade should be rejected\n");
+        return false;
+    }
+    const auto reject_same = runtime::ValidateGameModuleHotfixCandidate(
+        valid_path, host, ops, {.current_module_version = "1.0.0", .allow_same_version = false});
+    if (reject_same.has_value())
+    {
+        std::fprintf(stderr,
+                     "FAIL [hotfix-validate]: same version should be rejected by default\n");
+        return false;
+    }
+    const auto reject_id = runtime::ValidateGameModuleHotfixCandidate(
+        valid_path, host, ops, {.expected_module_id = "wrong-module"});
+    if (reject_id.has_value())
+    {
+        std::fprintf(stderr, "FAIL [hotfix-validate]: wrong module ID should be rejected\n");
+        return false;
+    }
+    const auto reject_abi = runtime::ValidateGameModuleHotfixCandidate(bad_abi_path, host, ops);
+    if (reject_abi.has_value() ||
+        reject_abi.error().code != runtime::GameModuleErrorCode::ABIVersionMismatch)
+    {
+        std::fprintf(stderr, "FAIL [hotfix-validate]: bad ABI candidate should be rejected\n");
+        return false;
+    }
+
+    // Atomic install + automatic rollback when active module is corrupted on startup.
+    const std::filesystem::path work_dir =
+        valid_path.parent_path() / "game_module_hotfix_rollback_test";
+    std::error_code ec;
+    std::filesystem::remove_all(work_dir, ec);
+    std::filesystem::create_directories(work_dir, ec);
+    const std::filesystem::path installed = work_dir / runtime::DefaultGameModuleFilename(false);
+
+    const auto first_install = runtime::InstallValidatedGameModule(
+        valid_path, installed, host, ops, {.current_module_version = "0.8.0"});
+    if (!first_install.ok || first_install.had_previous || !std::filesystem::exists(installed, ec))
+    {
+        std::fprintf(stderr, "FAIL [hotfix-install]: initial install failed (%s)\n",
+                     first_install.message.c_str());
+        std::filesystem::remove_all(work_dir, ec);
+        return false;
+    }
+
+    // Second install creates last-known-good .previous backup.
+    const auto second_install = runtime::InstallValidatedGameModule(
+        valid_path, installed, host, ops,
+        {.current_module_version = "1.0.0", .allow_same_version = true});
+    const std::filesystem::path backup = runtime::GameModuleBackupPath(installed);
+    if (!second_install.ok || !second_install.had_previous ||
+        second_install.backup_path != backup || !std::filesystem::exists(backup, ec))
+    {
+        std::fprintf(stderr, "FAIL [hotfix-install]: second install backup failed (%s)\n",
+                     second_install.message.c_str());
+        std::filesystem::remove_all(work_dir, ec);
+        return false;
+    }
+
+    // Bad-ABI install is rejected without overwriting the active module.
+    const auto bad_install =
+        runtime::InstallValidatedGameModule(bad_abi_path, installed, host, ops);
+    if (bad_install.ok)
+    {
+        std::fprintf(stderr, "FAIL [hotfix-install]: bad ABI candidate should not install\n");
+        std::filesystem::remove_all(work_dir, ec);
+        return false;
+    }
+
+    // Corrupt the active module on disk; startup loader must automatically roll back to .previous.
+    {
+        std::ofstream corrupt(installed, std::ios::binary | std::ios::trunc);
+        corrupt << "corrupted game module bytes";
+    }
+    const auto recovered = runtime::CreateGameModuleSlotWithRollback(installed, host, ops, true);
+    if (!recovered.slot || !recovered.rolled_back || recovered.primary_error.empty() ||
+        std::string_view(recovered.slot->GameDescriptor().title) != "Fixture Game")
+    {
+        std::fprintf(stderr, "FAIL [rollback-corrupt]: expected automatic rollback (%s)\n",
+                     recovered.error.c_str());
+        std::filesystem::remove_all(work_dir, ec);
+        return false;
+    }
+
+    // Subsequent normal startup load succeeds directly from restored active module.
+    const auto clean_boot = runtime::CreateGameModuleSlotWithRollback(installed, host, ops, true);
+    if (!clean_boot.slot || clean_boot.rolled_back)
+    {
+        std::fprintf(stderr, "FAIL [rollback-reboot]: restored active module failed to boot\n");
+        std::filesystem::remove_all(work_dir, ec);
+        return false;
+    }
+
+    // Corrupt both active and backup -> clean failure without rollback claim.
+    {
+        std::ofstream corrupt_a(installed, std::ios::binary | std::ios::trunc);
+        corrupt_a << "corrupt active";
+        std::ofstream corrupt_b(backup, std::ios::binary | std::ios::trunc);
+        corrupt_b << "corrupt backup";
+    }
+    const auto both_bad = runtime::CreateGameModuleSlotWithRollback(installed, host, ops, true);
+    if (both_bad.slot != nullptr || both_bad.rolled_back || both_bad.error.empty())
+    {
+        std::fprintf(stderr,
+                     "FAIL [rollback-both-bad]: expected clean failure when backup is corrupt\n");
+        std::filesystem::remove_all(work_dir, ec);
+        return false;
+    }
+
+    std::filesystem::remove_all(work_dir, ec);
+    return true;
+}
+
+bool TestPureCPodBufferCallbacks()
+{
+    std::string out_str;
+    const runtime::AbiBufferSink str_sink = runtime::MakeStringSink(out_str);
+    if (!str_sink.WriteString("pure-c-pod-abi") || out_str != "pure-c-pod-abi")
+    {
+        std::fprintf(stderr, "FAIL [pod-sink]: string sink mismatch\n");
+        return false;
+    }
+    bool freed = false;
+    int dummy_val = 7;
+    runtime::AbiOwnedBuffer owned{
+        .data = &dummy_val,
+        .size = sizeof(dummy_val),
+        .user = &freed,
+        .free_fn =
+            [](void* user, void* ptr) noexcept
+        {
+            if (user != nullptr && ptr != nullptr)
+            {
+                *static_cast<bool*>(user) = true;
+            }
+        },
+    };
+    owned.Release();
+    if (!freed || owned.data != nullptr || owned.size != 0U)
+    {
+        std::fprintf(stderr, "FAIL [pod-owned]: explicit free callback did not run\n");
+        return false;
+    }
+    return true;
+}
 }
 
 namespace
@@ -360,7 +634,10 @@ int RunTest(int argc, char** argv)
                           "wrong_edition") &&
         TestValidModule(valid_path, host, ops) && TestShadowCopyLoad(valid_path, host, ops) &&
         TestSlotReloadLifecycle(valid_path, bad_abi_path, host, ops) &&
-        TestSlotShutdownOrder(valid_path.parent_path(), host) && TestDefaultModuleFilename();
+        TestSlotShutdownOrder(valid_path.parent_path(), host) && TestDefaultModuleFilename() &&
+        TestAbiRangeNegotiation(valid_path.parent_path()) &&
+        TestHotfixValidationAndStartupRollback(valid_path, bad_abi_path, host, ops) &&
+        TestPureCPodBufferCallbacks();
     if (!ok)
     {
         return 1;

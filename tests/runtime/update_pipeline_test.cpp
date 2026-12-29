@@ -2,9 +2,12 @@
 #include "engine/core/fs/fs.h"
 #include "engine/core/math/sha256.h"
 #include "engine/platform/os/os.h"
+#include "engine/platform/window/shared_library.h"
 #include "engine/platform/window/update_process.h"
+#include "engine/runtime/game_module_loader.h"
 #include "engine/updater/content.h"
 #include "engine/updater/update.h"
+#include "sdk/runtime/game_module.h"
 
 #include <algorithm>
 #include <array>
@@ -2025,5 +2028,280 @@ TEST_CASE("updater: StripVersionBuildMetadata and FormatPlayerChangelog hide SHA
     CHECK(runtime::FormatUpdateSize(840UZ * 1024UZ) == "840 KB");
     CHECK(runtime::FormatUpdateSize(28730982UZ) == "27.4 MB");
 }
+
+namespace
+{
+FixtureArchive MakeGameModuleArchiveFixture(const std::filesystem::path& module_source_path,
+                                            std::string_view root_dir,
+                                            std::string_view module_filename)
+{
+    const auto raw_mod = core::fs::ReadFileBytes(module_source_path);
+    CHECK(raw_mod.has_value());
+    const std::string mod_bytes = raw_mod ? TextU8(*raw_mod) : std::string{};
+#if CORE_PLATFORM_WINDOWS
+    const std::filesystem::path work = MakeTempDir("gamemod_zipfixture");
+    const std::filesystem::path archive_path = work / "game_module.zip";
+    zip_t* archive = OpenZipForWrite(archive_path);
+    CHECK(archive != nullptr);
+    if (archive != nullptr)
+    {
+        const std::string dir_prefix =
+            root_dir.empty() ? std::string{} : (std::string(root_dir) + "/");
+        if (!dir_prefix.empty())
+        {
+            CHECK(zip_dir_add(archive, dir_prefix.c_str(), 0) >= 0);
+        }
+        AddZipEntry(archive, dir_prefix + std::string(module_filename), mod_bytes);
+        AddZipEntry(archive, dir_prefix + "NOTICE-game", "Breath of Fire III Decompilation\n");
+        CHECK(zip_close(archive) == 0);
+    }
+    const auto bytes = core::fs::ReadFileBytes(archive_path);
+    FixtureArchive out;
+    if (bytes)
+    {
+        out.bytes.resize(bytes->size());
+        std::ranges::transform(*bytes, out.bytes.begin(),
+                               [](std::uint8_t value) { return static_cast<std::byte>(value); });
+        out.sha = SHA256Bytes(out.bytes);
+    }
+    std::filesystem::remove_all(work);
+    return out;
+#else
+    std::vector<std::byte> tar;
+    const std::string dir_prefix = root_dir.empty() ? std::string{} : (std::string(root_dir) + "/");
+    if (!dir_prefix.empty())
+    {
+        AppendTarEntry(tar, dir_prefix, '5', kModeDir, {});
+    }
+    AppendTarEntry(tar, dir_prefix + std::string(module_filename), '0', kModeExec, mod_bytes);
+    AppendTarEntry(tar, dir_prefix + "NOTICE-game", '0', kModeFile,
+                   "Breath of Fire III Decompilation\n");
+    tar.resize(tar.size() + (2U * kTarBlock), std::byte{0});
+    FixtureArchive out;
+    out.bytes = GzipCompress(tar);
+    out.sha = SHA256Bytes(out.bytes);
+    return out;
+#endif
+}
+} // namespace
+
+TEST_CASE("update_pipeline: game module hotfix discovery, ABI filtering, and archive extraction")
+{
+    CHECK(runtime::IsGameModuleTag("game-v0.15.1"));
+    CHECK(runtime::IsGameModuleTag("game-v0.15.1-rc.1"));
+    CHECK_FALSE(runtime::IsGameModuleTag("v0.15.1"));
+    CHECK_FALSE(runtime::IsGameModuleTag("game-../evil"));
+    CHECK(runtime::StripGameModuleTagPrefix("game-v0.15.1") == "0.15.1");
+    CHECK(runtime::GameModuleAssetName("0.15.1", 5U, "linux-x64") ==
+          "bof3-game-0.15.1-abi5-linux-x64.tar.gz");
+    CHECK(runtime::GameModuleAssetName("game-v0.15.1", 5U, "macos-arm64") ==
+          "bof3-game-0.15.1-abi5-macos-arm64.tar.gz");
+    CHECK(runtime::GameModuleAssetName("0.15.1", 5U, "windows-x64") ==
+          "bof3-game-0.15.1-abi5-windows-x64.zip");
+
+    const std::string target = runtime::UpdateTargetTriple();
+    const std::string matching_asset =
+        runtime::GameModuleAssetName("1.0.0", runtime::kGameModuleABIVersion, target);
+    const std::string future_abi_asset =
+        runtime::GameModuleAssetName("2.0.0", runtime::kGameModuleABIVersion + 1U, target);
+    const std::string releases_json = std::format(
+        R"([
+            {{"tag_name":"v0.16.0","name":"Full Engine 0.16.0","draft":false,"prerelease":false,"assets":[]}},
+            {{"tag_name":"game-v2.0.0","name":"Future ABI 2.0.0","draft":false,"prerelease":false,"assets":[{{"name":"{}","size":999}}]}},
+            {{"tag_name":"game-v1.0.0","name":"Game Hotfix 1.0.0","draft":false,"prerelease":false,"assets":[{{"name":"{}","size":4321}}]}}
+        ])",
+        future_abi_asset, matching_asset);
+
+    const runtime::UpdateFetchFn fetch_list = [&](std::string_view, std::size_t)
+    { return runtime::UpdateFetchResult{.ok = true, .body = Bytes(releases_json), .error = {}}; };
+
+    const runtime::UpdateCheck game_check = runtime::CheckForGameModuleUpdateWithFetcher(
+        fetch_list, runtime::kGameModuleABIVersion, "0.9.0");
+    CHECK(game_check.ok);
+    CHECK(game_check.update_available);
+    CHECK(game_check.tag == "game-v1.0.0");
+    CHECK(game_check.latest_version == "1.0.0");
+    CHECK(game_check.asset_name == matching_asset);
+    CHECK(game_check.asset_size == 4321U);
+
+    // Atom fallback finds game-v* releases when the GitHub API is rate-limited.
+    constexpr std::string_view kGameAtom = R"(<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <entry>
+    <id>tag:github.com,2008:Repository/1/v0.16.0</id>
+    <link rel="alternate" href="https://github.com/raulcorreia7/bof3-enhanced/releases/tag/v0.16.0"/>
+    <title>Enhanced 0.16.0</title>
+  </entry>
+  <entry>
+    <id>tag:github.com,2008:Repository/1/game-v1.2.0</id>
+    <link rel="alternate" href="https://github.com/raulcorreia7/bof3-enhanced/releases/tag/game-v1.2.0"/>
+    <title>Game Module 1.2.0</title>
+  </entry>
+</feed>)";
+    const runtime::UpdateFetchFn atom_fetch = [&](std::string_view url, std::size_t)
+    {
+        if (url.find("releases.atom") != std::string_view::npos)
+        {
+            return runtime::UpdateFetchResult{.ok = true, .body = Bytes(kGameAtom), .error = {}};
+        }
+        return runtime::UpdateFetchResult{
+            .ok = false, .body = {}, .error = "Server returned HTTP 403"};
+    };
+    const runtime::UpdateCheck atom_check = runtime::CheckForGameModuleUpdateWithFetcher(
+        atom_fetch, runtime::kGameModuleABIVersion, "1.0.0");
+    CHECK(atom_check.ok);
+    CHECK(atom_check.update_available);
+    CHECK(atom_check.tag == "game-v1.2.0");
+    CHECK(atom_check.latest_version == "1.2.0");
+
+    // Full engine release check must ignore game-v* tags in atom feed.
+    const runtime::UpdateCheck engine_check =
+        runtime::CheckForUpdateWithFetcher(atom_fetch, "0.15.0");
+    CHECK(engine_check.ok);
+    CHECK(engine_check.tag == "v0.16.0");
+}
+
+#if defined(TEST_VALID_GAME_MODULE_PATH) && defined(TEST_BAD_ABI_GAME_MODULE_PATH)
+TEST_CASE("update_pipeline: game module hotfix SHA-256, Probe gate, atomic install, and rollback")
+{
+    const std::filesystem::path valid_mod(TEST_VALID_GAME_MODULE_PATH);
+    const std::filesystem::path bad_abi_mod(TEST_BAD_ABI_GAME_MODULE_PATH);
+    const std::string mod_name = runtime::DefaultGameModuleFileName();
+    const std::string target = runtime::UpdateTargetTriple();
+    const std::string asset =
+        runtime::GameModuleAssetName("1.0.0", runtime::kGameModuleABIVersion, target);
+    const std::string root_dir =
+        std::format("bof3-game-1.0.0-abi{}-{}", runtime::kGameModuleABIVersion, target);
+
+    const FixtureArchive valid_archive =
+        MakeGameModuleArchiveFixture(valid_mod, root_dir, mod_name);
+    const FixtureArchive bad_abi_archive =
+        MakeGameModuleArchiveFixture(bad_abi_mod, root_dir, mod_name);
+    CHECK_FALSE(valid_archive.bytes.empty());
+    CHECK_FALSE(bad_abi_archive.bytes.empty());
+
+    const std::filesystem::path work = MakeTempDir("game_hotfix_e2e");
+    const std::filesystem::path install_dir = work / "install";
+    const std::filesystem::path stage_root = work / "stage";
+    std::filesystem::create_directories(install_dir);
+    std::filesystem::create_directories(stage_root);
+
+    // Seed install_dir with an existing working game module (0.9.0 baseline).
+    const std::filesystem::path installed_mod = install_dir / mod_name;
+    std::filesystem::copy_file(valid_mod, installed_mod,
+                               std::filesystem::copy_options::overwrite_existing);
+
+    const runtime::SharedLibraryOps ops{
+        .open = &platform::OpenSharedLibrary,
+        .find_function = &platform::FindSharedLibraryFunction,
+        .close = &platform::CloseSharedLibrary,
+    };
+    const runtime::GameModuleHost host{
+        .edition = runtime::GameModuleEdition::kEnhanced,
+    };
+
+    const auto make_validator = [&](std::string current_ver) -> runtime::GameModuleValidateFn
+    {
+        return [host, ops, current_ver = std::move(current_ver)](
+                   const std::filesystem::path& candidate, std::string& error_out)
+        {
+            const auto probed = runtime::ValidateGameModuleHotfixCandidate(
+                candidate, host, ops,
+                {.current_module_version = current_ver, .expected_module_id = "bof3-fixture-game"});
+            if (!probed)
+            {
+                error_out = probed.error().message;
+                return false;
+            }
+            return true;
+        };
+    };
+
+    runtime::UpdateCheck check{};
+    check.ok = true;
+    check.update_available = true;
+    check.current_version = "0.9.0";
+    check.latest_version = "1.0.0";
+    check.tag = "game-v1.0.0";
+    check.asset_name = asset;
+    check.asset_url = std::format("{}game-v1.0.0/{}", runtime::kUpdateReleaseDownloadBase, asset);
+    check.checksum_url =
+        std::format("{}game-v1.0.0/SHA256SUMS.txt", runtime::kUpdateReleaseDownloadBase);
+
+    // 1. Tampered SHA-256 fails before extraction or install.
+    const runtime::UpdateFetchFn bad_sha_fetch = [&](std::string_view url, std::size_t)
+    {
+        if (url == check.checksum_url)
+        {
+            return runtime::UpdateFetchResult{
+                .ok = true,
+                .body = Bytes(MakeCheckSums(asset, std::string(64U, '0'))),
+                .error = {}};
+        }
+        return runtime::UpdateFetchResult{.ok = true, .body = valid_archive.bytes, .error = {}};
+    };
+    const runtime::GameModuleHotfixResult bad_sha = runtime::InstallGameModuleHotfix(
+        check, install_dir, stage_root, make_validator("0.9.0"), bad_sha_fetch);
+    CHECK_FALSE(bad_sha.ok);
+    CHECK(bad_sha.message.find("SHA-256") != std::string::npos);
+
+    // 2. Incompatible ABI module inside valid-SHA archive is rejected by LoadedGameModule::Probe().
+    const runtime::UpdateFetchFn bad_abi_fetch = [&](std::string_view url, std::size_t)
+    {
+        if (url == check.checksum_url)
+        {
+            return runtime::UpdateFetchResult{
+                .ok = true, .body = Bytes(MakeCheckSums(asset, bad_abi_archive.sha)), .error = {}};
+        }
+        return runtime::UpdateFetchResult{.ok = true, .body = bad_abi_archive.bytes, .error = {}};
+    };
+    const runtime::GameModuleHotfixResult bad_abi_res = runtime::InstallGameModuleHotfix(
+        check, install_dir, stage_root, make_validator("0.9.0"), bad_abi_fetch);
+    CHECK_FALSE(bad_abi_res.ok);
+    CHECK(bad_abi_res.message.find("ABI version mismatch") != std::string::npos);
+    CHECK_FALSE(std::filesystem::exists(runtime::GameModuleBackupPath(installed_mod)));
+
+    // 3. Downgrade version (installed 2.0.0 vs archive 1.0.0) is rejected by validator.
+    const runtime::UpdateFetchFn good_fetch = [&](std::string_view url, std::size_t)
+    {
+        if (url == check.checksum_url)
+        {
+            return runtime::UpdateFetchResult{
+                .ok = true, .body = Bytes(MakeCheckSums(asset, valid_archive.sha)), .error = {}};
+        }
+        return runtime::UpdateFetchResult{.ok = true, .body = valid_archive.bytes, .error = {}};
+    };
+    const runtime::GameModuleHotfixResult downgrade_res = runtime::InstallGameModuleHotfix(
+        check, install_dir, stage_root, make_validator("2.0.0"), good_fetch);
+    CHECK_FALSE(downgrade_res.ok);
+    CHECK(downgrade_res.message.find("not newer") != std::string::npos);
+
+    // 4. Valid newer hotfix passes SHA-256 + Probe, installs atomically, and backs up .previous.
+    const runtime::GameModuleHotfixResult good_res = runtime::InstallGameModuleHotfix(
+        check, install_dir, stage_root, make_validator("0.9.0"), good_fetch);
+    CHECK(good_res.ok);
+    CHECK(good_res.installed);
+    CHECK(good_res.installed_module_path == installed_mod);
+    CHECK(good_res.backup_module_path == runtime::GameModuleBackupPath(installed_mod));
+    CHECK(std::filesystem::exists(good_res.backup_module_path));
+    CHECK(std::filesystem::exists(install_dir / "NOTICE-game"));
+
+    // 5. Simulate post-install corruption on active module; startup automatically rolls back.
+    CHECK(core::fs::WriteFileAtomic(
+        installed_mod,
+        std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>("corrupt"), 7U)));
+    const runtime::GameModuleStartupLoadResult startup =
+        runtime::CreateGameModuleSlotWithRollback(installed_mod, host, ops, true);
+    CHECK(startup.slot != nullptr);
+    CHECK(startup.rolled_back);
+    if (startup.slot != nullptr)
+    {
+        CHECK(std::string_view(startup.slot->Active()->ModuleID()) == "bof3-fixture-game");
+        CHECK(std::string_view(startup.slot->Active()->ModuleVersion()) == "1.0.0");
+    }
+
+    std::filesystem::remove_all(work);
+}
+#endif
 
 }

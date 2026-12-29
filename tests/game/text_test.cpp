@@ -471,7 +471,8 @@ TEST_CASE("text: end-to-end localization pack with game_data.toml and UTF-8 name
         }
     } output(locale);
 
-    CHECK(bof3::HasText(output));
+    const runtime::TextOutputApi output_api = runtime::MakeTextOutputApi(output);
+    CHECK(bof3::HasText(&output_api));
 
     constexpr std::array<std::uint8_t, 5> kSlotBytes{'H', 'e', 'r', 'b', 0};
     constexpr std::array<std::string_view, 4> kTables{

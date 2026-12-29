@@ -37,7 +37,8 @@ add_custom_command(OUTPUT "${_generated_game_notice}"
     DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tools/notices.py" "${CMAKE_CURRENT_SOURCE_DIR}/third_party/vendor.toml"
         "${_bof3_decomp_resolved}/LICENSE" "${_bof3_decomp_resolved}/NOTICE"
     COMMENT "Generating game-module NOTICE" VERBATIM)
-add_custom_target(bof3_notice ALL DEPENDS "${_generated_notice}" "${_generated_game_notice}")
+add_custom_target(bof3_game_notice DEPENDS "${_generated_game_notice}")
+add_custom_target(bof3_notice ALL DEPENDS "${_generated_notice}" bof3_game_notice)
 
 if(TARGET bof3-enhanced)
     add_dependencies(bof3-enhanced bof3_notice)

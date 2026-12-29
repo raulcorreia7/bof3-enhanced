@@ -80,6 +80,14 @@ struct EmiTocEntry
 [[nodiscard]] bool ValidateEmiAsset(std::span<const std::uint8_t> original,
                                     std::span<const std::uint8_t> replacement);
 
+[[nodiscard]] bool ResolveEmiAssetAbi(const char* path, std::size_t path_len, std::size_t entry,
+                                      const std::uint8_t* archive, std::size_t archive_size,
+                                      std::uint32_t* out_offset, std::uint32_t* out_size) noexcept;
+
+[[nodiscard]] bool ValidateEmiAssetAbi(const std::uint8_t* original, std::size_t original_size,
+                                       const std::uint8_t* replacement,
+                                       std::size_t replacement_size) noexcept;
+
 struct EmiEntryReplacement
 {
     std::size_t entry = 0U;

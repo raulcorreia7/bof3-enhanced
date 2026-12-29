@@ -24,6 +24,11 @@ public:
 
     [[nodiscard]] bool HasRuns() const noexcept { return !m_runs.empty(); }
 
+    [[nodiscard]] runtime::TextOutputApi Api() noexcept
+    {
+        return runtime::MakeTextOutputApi(*this);
+    }
+
 private:
     struct Run
     {

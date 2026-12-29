@@ -404,12 +404,13 @@ void RefreshText(OverlayState& ov)
     {
         ov.text_layer = std::make_unique<TextLayer>(ov);
     }
-    if (game->has_text != nullptr && game->has_text(*ov.text_layer) && !EnsureOverlayBackend(ov))
+    const runtime::TextOutputApi text_api = ov.text_layer->Api();
+    if (game->has_text != nullptr && game->has_text(&text_api) && !EnsureOverlayBackend(ov))
     {
         return;
     }
     ov.text_revision = revision;
-    game->connect_text(ov.cfg.host.disc, game->catalog, ov.text_layer.get());
+    game->connect_text(ov.cfg.host.disc, game->catalog, &text_api);
 }
 
 void OnGPUInit(OverlayState& ov, platform::WindowHandle window, platform::GpuDeviceHandle device)

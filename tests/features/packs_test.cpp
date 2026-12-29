@@ -417,13 +417,14 @@ bool PackSetEdgeCasesAndConcurrency()
 runtime::Game AssetGame()
 {
     runtime::Game game;
-    game.resolve_asset = [](std::string_view path, std::size_t entry, std::span<const std::uint8_t>,
-                            std::uint32_t& offset, std::uint32_t& size)
+    game.resolve_asset = [](const char* path, std::size_t path_len, std::size_t entry,
+                            const std::uint8_t*, std::size_t, std::uint32_t* offset,
+                            std::uint32_t* size) noexcept
     {
-        offset = psx::kSectorSize;
+        *offset = psx::kSectorSize;
         constexpr std::uint32_t kPayloadSize = 3;
-        size = kPayloadSize;
-        return path == "BIN/PAGE" && entry == 1;
+        *size = kPayloadSize;
+        return path != nullptr && std::string_view(path, path_len) == "BIN/PAGE" && entry == 1;
     };
     return game;
 }
@@ -464,11 +465,11 @@ bool VirtualReads()
     }
     entries.push_back(entries.front());
     entries.back().entry = 2;
-    game.resolve_asset = [](std::string_view, std::size_t, std::span<const std::uint8_t>,
-                            std::uint32_t& offset, std::uint32_t& size)
+    game.resolve_asset = [](const char*, std::size_t, std::size_t, const std::uint8_t*, std::size_t,
+                            std::uint32_t* offset, std::uint32_t* size) noexcept
     {
-        offset = psx::kSectorSize;
-        size = 3;
+        *offset = psx::kSectorSize;
+        *size = 3;
         return true;
     };
     return !mount() && disc->ReadSector(file->lba + 1U, after.data()) && before == after;
@@ -489,11 +490,11 @@ bool CheckBatch(psx::IDiscSource& disc, std::span<const runtime::AssetReplacemen
 bool BatchAssets()
 {
     auto game = AssetGame();
-    game.resolve_asset = [](std::string_view, std::size_t entry, std::span<const std::uint8_t>,
-                            std::uint32_t& offset, std::uint32_t& size)
+    game.resolve_asset = [](const char*, std::size_t, std::size_t entry, const std::uint8_t*,
+                            std::size_t, std::uint32_t* offset, std::uint32_t* size) noexcept
     {
-        offset = static_cast<std::uint32_t>(entry + 1U) * psx::kSectorSize;
-        size = 1;
+        *offset = static_cast<std::uint32_t>(entry + 1U) * psx::kSectorSize;
+        *size = 1;
         return true;
     };
     std::vector<runtime::AssetReplacement> entries;

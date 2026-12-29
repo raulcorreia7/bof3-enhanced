@@ -26,7 +26,7 @@ namespace
 
 constexpr std::size_t kMaxSaveTextBytes = 1024UZ * 1024UZ;
 
-int FindAutoExportSlot(std::span<const std::uint8_t> card, const runtime::ISaveSlotCodec& codec)
+int FindAutoExportSlot(std::span<const std::uint8_t> card, const runtime::SaveSlotCodecApi& codec)
 {
     int first_occupied = 0;
     for (int s = 1; std::cmp_less_equal(s, psx::kMemCardSlotCount); ++s)
@@ -48,7 +48,7 @@ int FindAutoExportSlot(std::span<const std::uint8_t> card, const runtime::ISaveS
 }
 
 int ResolveExportSlot(std::span<const std::uint8_t> card, int requested_slot,
-                      const runtime::ISaveSlotCodec& codec)
+                      const runtime::SaveSlotCodecApi& codec)
 {
     if (requested_slot == 0)
     {
@@ -104,7 +104,7 @@ bool LoadOrFormatCard(const std::filesystem::path& mcr_path, std::vector<std::ui
 
 }
 
-bool ExportMcrSlot(const runtime::ISaveSlotCodec& codec, const std::filesystem::path& mcr_path,
+bool ExportMcrSlot(const runtime::SaveSlotCodecApi& codec, const std::filesystem::path& mcr_path,
                    const std::filesystem::path& out_path, int slot, runtime::SaveFormat format,
                    std::string& error_out)
 {
@@ -137,7 +137,7 @@ bool ExportMcrSlot(const runtime::ISaveSlotCodec& codec, const std::filesystem::
     return core::fs::WriteFileAtomic(out_path, bytes, &error_out);
 }
 
-bool ImportMcrSlot(const runtime::ISaveSlotCodec& codec, const std::filesystem::path& mcr_path,
+bool ImportMcrSlot(const runtime::SaveSlotCodecApi& codec, const std::filesystem::path& mcr_path,
                    const std::filesystem::path& in_path, int slot, runtime::SaveFormat format,
                    std::string& error_out)
 {
@@ -182,7 +182,7 @@ bool ImportMcrSlot(const runtime::ISaveSlotCodec& codec, const std::filesystem::
     return core::fs::WriteFileAtomic(mcr_path, card, &error_out);
 }
 
-int RunSaveCli(const Options& options, const runtime::ISaveSlotCodec* codec,
+int RunSaveCli(const Options& options, const runtime::SaveSlotCodecApi* codec,
                const std::string& command)
 {
     const std::string cmd = core::string::LowerAscii(options.save_cmd);

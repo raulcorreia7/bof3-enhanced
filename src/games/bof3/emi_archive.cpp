@@ -244,6 +244,30 @@ bool ResolveEmiAsset(std::string_view path, std::size_t entry,
     return size != 0;
 }
 
+bool ResolveEmiAssetAbi(const char* path, std::size_t path_len, std::size_t entry,
+                        const std::uint8_t* archive, std::size_t archive_size,
+                        std::uint32_t* out_offset, std::uint32_t* out_size) noexcept
+{
+    if ((path_len > 0U && path == nullptr) || (archive_size > 0U && archive == nullptr) ||
+        out_offset == nullptr || out_size == nullptr)
+    {
+        return false;
+    }
+    return ResolveEmiAsset(path != nullptr ? std::string_view(path, path_len) : std::string_view{},
+                           entry, {archive, archive_size}, *out_offset, *out_size);
+}
+
+bool ValidateEmiAssetAbi(const std::uint8_t* original, std::size_t original_size,
+                         const std::uint8_t* replacement, std::size_t replacement_size) noexcept
+{
+    if ((original_size > 0U && original == nullptr) ||
+        (replacement_size > 0U && replacement == nullptr))
+    {
+        return false;
+    }
+    return ValidateEmiAsset({original, original_size}, {replacement, replacement_size});
+}
+
 namespace
 {
 bool ApplyVemiOverrides(std::vector<EmiTocEntry>& toc,

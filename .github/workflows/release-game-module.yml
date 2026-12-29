@@ -1,0 +1,340 @@
+name: release-game-module
+# Fast-track workflow that builds and packages ONLY the standalone game shared library
+# (game.so, game.dll, game.dylib) plus NOTICE-game and SHA256SUMS.txt without rebuilding the
+# full engine, launcher, or Android APK. Triggers on game-v* tag pushes or workflow_dispatch
+# and always stages a DRAFT GitHub Release for maintainer sign-off.
+on:
+  push:
+    tags: ["game-v[0-9]*"]
+  workflow_dispatch:
+    inputs:
+      publish_draft:
+        description: Stage the game-module hotfix release as a draft when running on a game-v* tag
+        type: boolean
+        default: false
+      version:
+        description: Optional game-module version override for manual builds (e.g. 0.15.1)
+        type: string
+        default: ""
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      abi_version: ${{ steps.meta.outputs.abi_version }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+      stage_draft: ${{ steps.meta.outputs.stage_draft }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: false
+      - name: Resolve game-module hotfix version and ABI
+        id: meta
+        env:
+          PUBLISH_DRAFT: ${{ inputs.publish_draft || 'false' }}
+          VERSION_OVERRIDE: ${{ inputs.version || '' }}
+        run: |
+          abi_version="$(sed -n 's/.*kGameModuleABIVersion[[:space:]]*=[[:space:]]*\([0-9][0-9]*\)U.*/\1/p' src/sdk/runtime/game_module.h | head -n 1)"
+          if [ -z "$abi_version" ]; then
+            echo "Could not resolve kGameModuleABIVersion from src/sdk/runtime/game_module.h" >&2
+            exit 1
+          fi
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            tag="$GITHUB_REF_NAME"
+            if [[ ! "$tag" =~ ^game-v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9]+([.-][A-Za-z0-9]+)*)?$ ]]; then
+              echo "Invalid game-module tag: $tag" >&2
+              exit 1
+            fi
+            version="${tag#game-v}"
+            stage_draft="$PUBLISH_DRAFT"
+            if [ "$GITHUB_EVENT_NAME" = push ]; then stage_draft=true; fi
+          elif [ -n "$VERSION_OVERRIDE" ]; then
+            if [[ ! "$VERSION_OVERRIDE" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9]+([.-][A-Za-z0-9]+)*)?$ ]]; then
+              echo "Invalid game-module version: $VERSION_OVERRIDE" >&2
+              exit 1
+            fi
+            tag=""
+            version="$VERSION_OVERRIDE"
+            stage_draft=false
+          else
+            tag=""
+            base_version="$(sed -n 's/^project(bof3-port VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)"
+            version="${base_version}-game.${GITHUB_SHA::7}"
+            stage_draft=false
+          fi
+          case "$version" in *-*) prerelease=true ;; *) prerelease=false ;; esac
+          {
+            echo "version=$version"
+            echo "tag=$tag"
+            echo "abi_version=$abi_version"
+            echo "prerelease=$prerelease"
+            echo "stage_draft=$stage_draft"
+          } | tee -a "$GITHUB_OUTPUT"
+
+  build:
+    needs: prepare
+    name: game-module (${{ matrix.target }})
+    runs-on: >-
+      ${{
+        (github.event_name != 'pull_request_target'
+          && github.actor == github.repository_owner
+          && (github.event_name != 'pull_request'
+            || github.event.pull_request.head.repo.full_name == github.repository)
+          && vars.USE_GITHUB_HOSTED_RUNNERS != 'true'
+          && vars.SELF_HOSTED_LINUX_RUNNER != '')
+        && vars.SELF_HOSTED_LINUX_RUNNER
+        || (matrix.target == 'windows-x64' && 'ubuntu-26.04' || 'ubuntu-24.04')
+      }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-x64
+            preset: linux-x64-release
+          - target: windows-x64
+            preset: windows-x64-mingw
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: false
+      - name: Fetch port submodules
+        run: git submodule update --init --depth 1 third_party/psyz third_party/SDL third_party/bof3-decomp
+      - uses: ./.github/actions/setup-linux-deps
+        with:
+          profile: ${{ matrix.target == 'linux-x64' && 'gcc14-release' || matrix.target }}
+      - id: ccache
+        uses: ./.github/actions/ccache-restore
+        with:
+          prefix: game-module-${{ matrix.target }}
+      - name: Build and package game module only
+        env:
+          BOF3_PACKAGE_VERSION: ${{ needs.prepare.outputs.version }}
+          BOF3_PACKAGE_TARGET: ${{ matrix.target }}
+          TARGET: ${{ matrix.target }}
+          PRESET: ${{ matrix.preset }}
+          ABI_VERSION: ${{ needs.prepare.outputs.abi_version }}
+        run: |
+          set -euo pipefail
+          common_args=(
+            -DBUILD_TESTING=OFF
+            -DBOF3_GAME=ON
+            -DBOF3_PK4=ON
+            -DCMAKE_BUILD_TYPE=Release
+            -DBOF3_LTO_JOBS="${BOF3_LTO_JOBS:-auto}"
+            -DBOF3_LINK_JOBS="${BOF3_LINK_JOBS:-2}"
+            -DBOF3_PACKAGE_VERSION="$BOF3_PACKAGE_VERSION"
+            -DCMAKE_C_FLAGS="-march=x86-64 -mtune=generic"
+            -DCMAKE_CXX_FLAGS="-march=x86-64 -mtune=generic"
+          )
+          if [ "$TARGET" = "windows-x64" ]; then
+            build="build/mingw-game"
+            triple="x86_64-w64-mingw32"
+            cmake -S . -B "$build" -G Ninja \
+              -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_SYSTEM_PROCESSOR=x86_64 \
+              -DCMAKE_C_COMPILER="$triple-gcc" -DCMAKE_CXX_COMPILER="$triple-g++" \
+              -DCMAKE_RC_COMPILER="$triple-windres" \
+              -DCMAKE_FIND_ROOT_PATH="/usr/$triple" -DCMAKE_FIND_ROOT_PATH_MODE_PROGRAM=NEVER \
+              -DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=ONLY -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY \
+              -DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=ONLY "${common_args[@]}"
+            cmake --build "$build" --target bof3_game_module bof3_game_notice
+            python3 tools/check_release_assets.py --check-pe "$build/bin/game.dll"
+          else
+            build="build/$PRESET"
+            cmake --preset "$PRESET" "${common_args[@]}"
+            cmake --build --preset "$PRESET" --target bof3_game_module bof3_game_notice
+            if readelf -S "$build/bin/game.so" | grep -qE '[[:space:]](\.symtab|\.debug_)'; then
+              echo "game.so contains symbols or debug sections" >&2
+              exit 1
+            fi
+            notes="$(LC_ALL=C readelf --notes "$build/bin/game.so" || true)"
+            if grep -Eq 'ISA needed:.*x86-64-v[2-9]' <<<"$notes"; then
+              echo "game.so requires more than baseline x86-64" >&2
+              exit 1
+            fi
+            newest_glibc="$(LC_ALL=C readelf --version-info "$build/bin/game.so" 2>/dev/null |
+              grep -oE 'GLIBC_[0-9]+\.[0-9]+' | sed 's/^GLIBC_//' | sort -Vu | tail -n 1 || true)"
+            if [ -n "$newest_glibc" ] &&
+              [ "$(printf '%s\n2.41\n' "$newest_glibc" | sort -V | tail -n 1)" != "2.41" ]; then
+              echo "game.so requires GLIBC_$newest_glibc (ceiling is GLIBC_2.41)" >&2
+              exit 1
+            fi
+          fi
+          mkdir -p out
+          archive="$(tools/package.sh --game-only "$build")"
+          expected_ext="$( [ "$TARGET" = "windows-x64" ] && echo zip || echo tar.gz )"
+          expected_name="bof3-game-${BOF3_PACKAGE_VERSION}-abi${ABI_VERSION}-${TARGET}.${expected_ext}"
+          test "$(basename "$archive")" = "$expected_name"
+          test -s "$archive"
+          cp "$archive" out/
+          cmake -E sha256sum "out/$expected_name"
+      - uses: ./.github/actions/ccache-save
+        if: ${{ !cancelled() }}
+        with:
+          key: ${{ steps.ccache.outputs.primary-key }}
+          save: ${{ github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/') }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bof3-game-${{ matrix.target }}
+          path: out/*
+          if-no-files-found: error
+          retention-days: ${{ needs.prepare.outputs.stage_draft == 'true' && 30 || 7 }}
+
+  build-macos:
+    needs: prepare
+    name: game-module (macos-arm64)
+    runs-on: >-
+      ${{
+        (github.event_name != 'pull_request_target'
+          && github.actor == github.repository_owner
+          && (github.event_name != 'pull_request'
+            || github.event.pull_request.head.repo.full_name == github.repository)
+          && vars.USE_GITHUB_HOSTED_RUNNERS != 'true'
+          && vars.SELF_HOSTED_MACOS_RUNNER != '')
+        && vars.SELF_HOSTED_MACOS_RUNNER
+        || 'macos-latest'
+      }}
+    timeout-minutes: 20
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: false
+      - name: Fetch port submodules
+        run: git submodule update --init --depth 1 third_party/psyz third_party/SDL third_party/bof3-decomp
+      - name: Check macOS host
+        id: macos_host
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then
+            echo "native=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "native=false" >> "$GITHUB_OUTPUT"
+            echo "::warning title=macOS host required::macOS game-module preset requires a Darwin host; skipping macOS artifact."
+          fi
+      - name: Install macOS build tools
+        if: steps.macos_host.outputs.native == 'true'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: brew install ninja ccache bash
+      - id: ccache
+        if: steps.macos_host.outputs.native == 'true'
+        uses: ./.github/actions/ccache-restore
+        with:
+          prefix: game-module-macos-arm64
+      - name: Install Python packages
+        if: steps.macos_host.outputs.native == 'true'
+        run: |
+          python3 -m venv build/py
+          build/py/bin/python -m pip install --no-warn-script-location pyyaml
+      - name: Build and package macOS game module only
+        if: steps.macos_host.outputs.native == 'true'
+        env:
+          BOF3_PACKAGE_VERSION: ${{ needs.prepare.outputs.version }}
+          BOF3_PACKAGE_TARGET: macos-arm64
+          ABI_VERSION: ${{ needs.prepare.outputs.abi_version }}
+        run: |
+          set -euo pipefail
+          cmake --preset macos-arm64 -DBUILD_TESTING=OFF -DBOF3_GAME=ON -DBOF3_PK4=ON \
+            -DCMAKE_BUILD_TYPE=Release -DBOF3_PACKAGE_VERSION="$BOF3_PACKAGE_VERSION" \
+            -DPython3_EXECUTABLE="$PWD/build/py/bin/python"
+          cmake --build --preset macos-arm64 --target bof3_game_module bof3_game_notice
+          test "$(lipo -archs build/macos-arm64/bin/game.dylib)" = "arm64"
+          mkdir -p out
+          archive="$(tools/package.sh --game-only build/macos-arm64)"
+          expected_name="bof3-game-${BOF3_PACKAGE_VERSION}-abi${ABI_VERSION}-macos-arm64.tar.gz"
+          test "$(basename "$archive")" = "$expected_name"
+          test -s "$archive"
+          cp "$archive" out/
+          cmake -E sha256sum "out/$expected_name"
+      - uses: ./.github/actions/ccache-save
+        if: ${{ !cancelled() && steps.macos_host.outputs.native == 'true' }}
+        with:
+          key: ${{ steps.ccache.outputs.primary-key }}
+          save: ${{ github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/') }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.macos_host.outputs.native == 'true'
+        with:
+          name: bof3-game-macos-arm64
+          path: out/*
+          if-no-files-found: error
+          retention-days: ${{ needs.prepare.outputs.stage_draft == 'true' && 30 || 7 }}
+
+  publish:
+    needs: [prepare, build, build-macos]
+    if: >-
+      ${{
+        !cancelled()
+        && needs.prepare.result == 'success'
+        && needs.prepare.outputs.stage_draft == 'true'
+        && needs.build.result == 'success'
+        && (needs.build-macos.result == 'success' || needs.build-macos.result == 'skipped')
+      }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: bof3-game-*
+          path: dist
+          merge-multiple: true
+      - name: Verify game-module archives
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          ABI_VERSION: ${{ needs.prepare.outputs.abi_version }}
+        run: |
+          for target in linux-x64 windows-x64; do
+            ext="$( [ "$target" = "windows-x64" ] && echo zip || echo tar.gz )"
+            archive="dist/bof3-game-${VERSION}-abi${ABI_VERSION}-${target}.${ext}"
+            test -s "$archive" || {
+              echo "Missing game-module archive: $archive" >&2
+              exit 1
+            }
+          done
+          python3 tools/check_release_assets.py dist/bof3-game-*
+      - name: Write SHA256SUMS.txt
+        working-directory: dist
+        run: sha256sum bof3-game-* | tee SHA256SUMS.txt
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*
+      - name: Create Draft Game-Module Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          ABI_VERSION: ${{ needs.prepare.outputs.abi_version }}
+          PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
+        run: |
+          cat > notes.md <<EOF
+          Standalone game-module hotfix \`$VERSION\` (ABI \`$ABI_VERSION\`).
+
+          Install by replacing \`game.so\`, \`game.dll\`, or \`game.dylib\` beside \`bof3-enhanced\` or via the built-in game-module updater. Verify downloads with \`SHA256SUMS.txt\`.
+          EOF
+          flags=(--draft --verify-tag --title "Game Module $VERSION (ABI $ABI_VERSION)" --notes-file notes.md)
+          if [ "$PRERELEASE" = true ]; then flags+=(--prerelease); fi
+          gh release create "$TAG" "${flags[@]}" dist/*
