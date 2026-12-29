@@ -14,9 +14,10 @@
   `cmake --build --preset linux-x64 --target all_verify_interface_header_sets -j`,
   `ctest --preset linux-x64 --output-on-failure`, and `make lint` before reporting done.
 - When touching rendering, overlays, input, or boot/gameplay paths, capture and visually inspect
-  offscreen Vulkan screenshots (`--headless --shot ...`) against a real disc image, and embed
-  before/after visual previews in the pull request description. Structured preview bundles for the
-  public `bof3-status` `/previews/` dashboard follow the `schema = 1` `manifest.json` contract.
+  offscreen Vulkan screenshots (`--headless --shot ...`) against a real disc image, and link
+  before/after visual previews from `bof3-previews` (`Shorts`, `Matrix`, `Tracks`, `<1.5 MB` silent
+  `+faststart` H.264 shorts, shareable URLs, and one-click in-game repro snippets) in the pull
+  request description. Keep `bof3-status` strictly status-only.
 - Code comments and docstrings (C, C++, Luau, Python) must explain **what** a symbol or invariant
   does in domain terms (and **why** where non-obvious), never narrating **how** the code works
   step-by-step.
@@ -109,3 +110,38 @@
 - **Limitations:** Release desktop and Android archives never bundle opening movie videos or game
   data. `--vanilla` disables mods and scripts. PR CI in `.github/workflows/check.yml` is gated on
   `ci` or `full-ci` labels, so run the local gates listed above before opening or updating a PR.
+
+## Craft, UI, and engineering discipline
+
+- **Visual and lighting craft:** Follow the Black Ship `#136` localized colored bounce north star
+  with strict actor-pigment protection. Keep persistent world lights and world shadows sovereign:
+  spells and weapon/attack particles (such as Momo's attack) must never evict world lights or
+  clear/override world shadows (subtle localized secondary accents only). Prevent shadow jitter and
+  1x squariness; keep water, caustics, refraction, fog, particles, and auras dynamic rather than
+  static. Maintain seamless zero-reset transitions across overworld, field, battle, casting
+  (`bmagic`), camp, and menus, and preserve 0-LSB `--vanilla`/Hardware parity. Align rendering and
+  feel changes with [docs/rendering.md](docs/rendering.md) and the game craft and feel invariants.
+- **Native UI and Live Preview:** Build modern, research-backed layouts (WCAG `>= 4.5:1` with an AAA
+  option, XAG 101/102 non-color focus indicators, SMPTE safe zones, `<= 100ms` zero-lockout
+  interruptible feel). Never stretchy (1:1 uniform square-pixel aspect, aspect-aware clamped logical
+  bounds across `4:3` through `32:9`) and never boxy (soft radii, layered translucent surfaces,
+  delicate hairlines, generous whitespace, crisp focus pills). Offer iterative selectable options
+  for layout density (`Modern`, `Compact`, `Handheld`, `Classic`), themes, motion feel (`Instant`,
+  `Crisp`, `Fluid`), and compare behaviors. Keep Live Preview compact (`<= 27%` drawer, A/B split
+  compare, dirty-draft "Apply display changes? [Yes / No]" confirmation).
+- **Library-first, zero sprawl:** Prefer battle-tested libraries and native tools (`Dear ImGui`,
+  `SDL3`, `Wuffs`, `md4c`, `rg`, `fd`, `ast-grep`, `CMake`, `Makefile`) over custom
+  wheel-reinvention. Actively delete dead wrappers, duplicate tests, and bloat when touching an
+  area.
+- **Shift-left verification:** Turn every escaped bug or visual defect into a permanent automated
+  regression test, lint rule, or checklist item. Verify claims empirically (format, lint, `-Werror`,
+  CTest, Vulkan 0 VUIDs, 0-LSB `--vanilla` parity, real-disc captures) and report caveats honestly.
+  Avoid em/en dashes, spaced double-hyphen separators, and private runner names in code and prose.
+- **Visual, asset, and UI PR evidence:** Every PR touching visuals, shaders, lighting, shadows,
+  water, particles, assets, or native UI must use `## Summary` / `## Visual Proof` /
+  `## Verification`, publish allowlisted visual proof to `raulcorreia7/bof3-previews` (never
+  `bof3-status`) with HTTP-200 verified raw URLs in the PR body, include before/after lossless WebP
+  comparisons (with 2x crops and shareable track links), cover setting/aspect/quality permutations
+  (`4:3`, `16:10`, `16:9`, `21:9`/`4:1`, presets, Vanilla 0-LSB control checks), and include silent
+  looping MP4/GIF shorts (`<= 1.5 MB`, `-an -movflags +faststart`) for animated, motion, water,
+  battle, or UI-feel changes.
