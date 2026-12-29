@@ -1,5 +1,6 @@
 /* Calm, low-noise, responsive overlay modal using density-independent (dp) units. */
 body {
+    display: block;
     width: 100%;
     height: 100%;
     margin: 0dp;
@@ -9,6 +10,7 @@ body {
 }
 
 .ui-safe-zone {
+    display: block;
     position: fixed;
     left: 48dp;
     top: 32dp;
@@ -17,8 +19,12 @@ body {
 }
 
 .ui-confirm-modal {
+    display: block;
+    box-sizing: border-box;
     width: 400dp;
     max-width: 92%;
+    margin-left: auto;
+    margin-right: auto;
     padding: 18dp 20dp;
     background-color: #1a1d22f0;
     border-width: 1dp;
@@ -42,6 +48,7 @@ body {
 }
 
 .ui-modal-body {
+    display: block;
     font-size: 13dp;
     color: #949aa6;
     margin-top: 0dp;

@@ -1239,8 +1239,7 @@ struct Backend::Impl
     void AddIndexedTriangles(std::span<const DrawVertex> verts,
                              std::span<const std::uint32_t> indices, TextureHandle texture)
     {
-        constexpr std::size_t kTriVerts = 3U;
-        if (!m_ready || verts.empty() || indices.size() < kTriVerts)
+        if (!m_ready || verts.empty() || indices.size() < detail::kTriVerts)
         {
             return;
         }
@@ -1258,11 +1257,11 @@ struct Backend::Impl
             }
             dl.vertices.push_back(v);
         }
-        const std::size_t tri_indices = (indices.size() / kTriVerts) * kTriVerts;
+        const std::size_t tri_indices = (indices.size() / detail::kTriVerts) * detail::kTriVerts;
         const auto vert_count = static_cast<std::uint32_t>(verts.size());
         std::uint32_t emitted = 0U;
         dl.indices.reserve(dl.indices.size() + tri_indices);
-        for (std::size_t i = 0U; i < tri_indices; i += kTriVerts)
+        for (std::size_t i = 0U; i < tri_indices; i += detail::kTriVerts)
         {
             const std::uint32_t a = indices[i];
             const std::uint32_t b = indices[i + 1U];

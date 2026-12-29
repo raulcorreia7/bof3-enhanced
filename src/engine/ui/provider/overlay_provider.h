@@ -41,10 +41,11 @@ struct OverlayReplacementGate
     std::uint32_t replaced_screen_mask = 0U;
     bool native_draw_suppressed = false;
     bool game_state_bound = false;
+    bool vanilla_mode = false;
 
     [[nodiscard]] constexpr bool AllowsRmlUiRender(UILayoutStyle layout_style) const noexcept
     {
-        return authority == OverlayRenderAuthority::RmlUiExclusive &&
+        return !vanilla_mode && authority == OverlayRenderAuthority::RmlUiExclusive &&
                layout_style != UILayoutStyle::Classic && replaced_screen_mask != 0U &&
                native_draw_suppressed && game_state_bound;
     }
@@ -123,8 +124,10 @@ struct OverlayFrameOutput
                                        float dp_ratio, bool has_focus,
                                        std::uint64_t content_generation) const noexcept
     {
+        const float dp_delta = cached_dp_ratio >= dp_ratio ? (cached_dp_ratio - dp_ratio)
+                                                           : (dp_ratio - cached_dp_ratio);
         return valid && cached_viewport_width == viewport_width &&
-               cached_viewport_height == viewport_height && cached_dp_ratio == dp_ratio &&
+               cached_viewport_height == viewport_height && dp_delta <= 1e-4F &&
                cached_has_focus == has_focus && cached_content_generation == content_generation;
     }
 
@@ -175,6 +178,8 @@ struct OverlayStyleBinding
 };
 
 [[nodiscard]] OverlayResolutionSpec ResolveOverlayResolution(const UIFrame& frame) noexcept;
+[[nodiscard]] bool RefreshOverlayBindingForFrame(OverlayStyleBinding& binding,
+                                                 const UIFrame& frame) noexcept;
 [[nodiscard]] OverlayStyleBinding BuildOverlayStyleBinding(const runtime::UISettings& settings,
                                                            const UIFrame& frame);
 [[nodiscard]] std::string BuildThemeTokensRcss(const OverlayStyleBinding& binding);
@@ -211,6 +216,10 @@ public:
     virtual void SetReplacementGate(OverlayReplacementGate gate) noexcept { (void)gate; }
 
     virtual void ClearReplacementGate() noexcept {}
+
+    virtual void SetVanillaMode(bool enabled) noexcept { (void)enabled; }
+
+    [[nodiscard]] virtual bool IsVanillaMode() const noexcept { return false; }
 
     [[nodiscard]] virtual bool Initialize(std::int32_t viewport_width, std::int32_t viewport_height,
                                           std::string_view context_name = "main") = 0;
@@ -259,6 +268,10 @@ public:
 
     virtual void ClearReplacementGate() noexcept {}
 
+    virtual void SetVanillaMode(bool enabled) noexcept { (void)enabled; }
+
+    [[nodiscard]] virtual bool IsVanillaMode() const noexcept { return false; }
+
     [[nodiscard]] virtual bool Initialize(const UIFrame& frame) = 0;
     virtual void Shutdown() noexcept = 0;
     [[nodiscard]] virtual bool IsInitialized() const noexcept = 0;
@@ -295,6 +308,10 @@ public:
     void SetFileLoader(OverlayFileLoader loader) noexcept override;
     void SetReplacementGate(OverlayReplacementGate gate) noexcept override;
     void ClearReplacementGate() noexcept override;
+    void SetVanillaMode(bool enabled) noexcept override;
+
+    [[nodiscard]] bool IsVanillaMode() const noexcept override { return m_vanilla_mode; }
+
     [[nodiscard]] bool Initialize(const UIFrame& frame) override;
     void Shutdown() noexcept override;
 
@@ -328,6 +345,7 @@ private:
     OverlayFileLoader m_loader{};
     OverlayReplacementGate m_replacement_gate{};
     bool m_replacement_gate_active = false;
+    bool m_vanilla_mode = false;
     OverlayStyleBinding m_binding{};
     OverlayStack m_stack{};
     OverlayFrameOutput m_last_frame{};

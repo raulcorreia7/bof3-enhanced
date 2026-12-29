@@ -149,6 +149,7 @@ public:
     void SetTextureBridge(GameUiTextureBridge* bridge) noexcept override
     {
         m_external_texture_bridge = bridge;
+        m_last_bridge_revision = 0U;
         ++m_content_generation;
         if (m_initialized && m_context != nullptr)
         {
@@ -171,6 +172,18 @@ public:
         m_replacement_gate_active = false;
         ++m_content_generation;
     }
+
+    void SetVanillaMode(bool enabled) noexcept override
+    {
+        if (m_vanilla_mode == enabled)
+        {
+            return;
+        }
+        m_vanilla_mode = enabled;
+        ++m_content_generation;
+    }
+
+    [[nodiscard]] bool IsVanillaMode() const noexcept override { return m_vanilla_mode; }
 
     [[nodiscard]] bool Initialize(std::int32_t viewport_width, std::int32_t viewport_height,
                                   std::string_view context_name) override
@@ -203,6 +216,7 @@ public:
         m_context_name = std::move(name);
         m_viewport_width = w;
         m_viewport_height = h;
+        m_last_bridge_revision = ActiveTextureBridge()->Revision();
         m_context->SetDensityIndependentPixelRatio(m_dp_ratio);
         m_initialized = true;
         ++m_content_generation;
@@ -255,7 +269,11 @@ public:
 
     void SetDensityIndependentPixelRatio(float dp_ratio) override
     {
-        const float clamped = (dp_ratio > 0.0F && std::isfinite(dp_ratio)) ? dp_ratio : 1.0F;
+        constexpr float kMinDpRatio = 0.25F;
+        constexpr float kMaxDpRatio = 8.0F;
+        const float clamped = (dp_ratio > 0.0F && std::isfinite(dp_ratio))
+                                  ? std::clamp(dp_ratio, kMinDpRatio, kMaxDpRatio)
+                                  : 1.0F;
         if (std::fabs(m_dp_ratio - clamped) <= 1e-4F)
         {
             return;
@@ -288,7 +306,7 @@ public:
 
     [[nodiscard]] std::uint64_t ContentGeneration() const noexcept override
     {
-        return m_content_generation;
+        return EffectiveContentGeneration();
     }
 
     [[nodiscard]] bool LoadFontFace(std::string_view font_path, bool fallback_face) override
@@ -414,12 +432,16 @@ public:
 
     [[nodiscard]] std::string ActiveBodyClasses() const override
     {
-        if (!m_initialized || m_context == nullptr || m_context->GetNumDocuments() == 0)
+        if (!m_initialized || m_context == nullptr)
         {
             return m_binding.body_classes;
         }
         auto& runtime = GlobalRmlRuntime();
         std::scoped_lock lock{runtime.mutex};
+        if (m_context->GetNumDocuments() == 0)
+        {
+            return m_binding.body_classes;
+        }
         Rml::ElementDocument* doc = m_context->GetDocument(0);
         if (doc == nullptr)
         {
@@ -444,25 +466,46 @@ public:
         {
             return;
         }
-        if (m_replacement_gate_active &&
-            !m_replacement_gate.AllowsRmlUiRender(m_binding.layout_style))
+        const std::uint64_t effective_gen = EffectiveContentGeneration();
+        const bool bypass_authority =
+            m_vanilla_mode || m_binding.layout_style == UILayoutStyle::Classic ||
+            (m_replacement_gate_active &&
+             !m_replacement_gate.AllowsRmlUiRender(m_binding.layout_style));
+        if (bypass_authority)
         {
             // Strict zero-pixel bypass: native game UI owns the screen or Vanilla/Classic is
             // active, so RmlUi must emit zero commands and zero pixels.
             out_frame.cached_viewport_width = m_viewport_width;
             out_frame.cached_viewport_height = m_viewport_height;
-            out_frame.cached_content_generation = m_content_generation;
+            out_frame.cached_dp_ratio = m_dp_ratio;
+            out_frame.cached_content_generation = effective_gen;
             out_frame.valid = true;
             return;
         }
         auto& runtime = GlobalRmlRuntime();
         std::scoped_lock lock{runtime.mutex};
-        ScopedHostBindings bindings{runtime, m_file_loader, ActiveTextureBridge(),
-                                    m_theme_tokens_rcss, m_elapsed};
+        if (m_context->GetNumDocuments() == 0)
+        {
+            out_frame.cached_viewport_width = m_viewport_width;
+            out_frame.cached_viewport_height = m_viewport_height;
+            out_frame.cached_dp_ratio = m_dp_ratio;
+            out_frame.cached_content_generation = effective_gen;
+            out_frame.valid = true;
+            return;
+        }
+        GameUiTextureBridge* bridge = ActiveTextureBridge();
+        const std::uint64_t bridge_rev = bridge->Revision();
+        if (bridge_rev != m_last_bridge_revision)
+        {
+            m_last_bridge_revision = bridge_rev;
+            Rml::ReleaseTextures();
+        }
+        ScopedHostBindings bindings{runtime, m_file_loader, bridge, m_theme_tokens_rcss, m_elapsed};
         m_context->Update();
         runtime.render.BeginFrame(out_frame);
         m_context->Render();
-        runtime.render.EndFrame(m_viewport_width, m_viewport_height, m_content_generation);
+        runtime.render.EndFrame(m_viewport_width, m_viewport_height, effective_gen);
+        out_frame.cached_dp_ratio = m_dp_ratio;
         runtime.font.PurgeRetiredTextures(m_context->GetRenderManager());
     }
 
@@ -473,11 +516,23 @@ private:
                                                     : &m_default_texture_bridge;
     }
 
+    [[nodiscard]] const GameUiTextureBridge* ActiveTextureBridgeConst() const noexcept
+    {
+        return m_external_texture_bridge != nullptr ? m_external_texture_bridge
+                                                    : &m_default_texture_bridge;
+    }
+
+    [[nodiscard]] std::uint64_t EffectiveContentGeneration() const noexcept
+    {
+        return m_content_generation + ActiveTextureBridgeConst()->Revision();
+    }
+
     OverlayFileLoader m_file_loader{};
     GameUiTextureBridge m_default_texture_bridge{};
     GameUiTextureBridge* m_external_texture_bridge = nullptr;
     OverlayReplacementGate m_replacement_gate{};
     bool m_replacement_gate_active = false;
+    bool m_vanilla_mode = false;
     OverlayStyleBinding m_binding{};
     std::string m_theme_tokens_rcss;
     Rml::String m_context_name;
@@ -487,6 +542,7 @@ private:
     std::int32_t m_viewport_height = 0;
     float m_dp_ratio = 1.0F;
     std::uint64_t m_content_generation = 0U;
+    std::uint64_t m_last_bridge_revision = 0U;
     bool m_initialized = false;
 };
 
@@ -528,6 +584,14 @@ public:
         m_host->ClearReplacementGate();
         m_frame_cache.InvalidateCache();
     }
+
+    void SetVanillaMode(bool enabled) noexcept override
+    {
+        m_host->SetVanillaMode(enabled);
+        m_frame_cache.InvalidateCache();
+    }
+
+    [[nodiscard]] bool IsVanillaMode() const noexcept override { return m_host->IsVanillaMode(); }
 
     [[nodiscard]] bool Initialize(const UIFrame& frame) override
     {
@@ -600,9 +664,22 @@ public:
             }
             m_tex_cache_backend = &backend;
         }
-        // Always derive platform_res & dp_ratio from client_res -> platform_res, never game_res.
-        const OverlayResolutionSpec res = ResolveOverlayResolution(frame);
-        m_binding.resolution = res;
+        // Always derive platform_res, dp_ratio, and safe_panel from client_res/safe, never
+        // game_res.
+        if (RefreshOverlayBindingForFrame(m_binding, frame))
+        {
+            m_host->SetDensityIndependentPixelRatio(m_binding.resolution.dp_ratio);
+            m_host->ApplyStyleBinding(m_binding);
+            m_frame_cache.InvalidateCache();
+        }
+        if (!m_stack.Empty() && m_stack.FocusedOverlay() == nullptr)
+        {
+            // Every stacked overlay is hidden: strict zero-pixel bypass and prune textures.
+            m_frame_cache.ClearFrame();
+            m_tex_cache.PruneMissing(backend, m_frame_cache);
+            return;
+        }
+        const OverlayResolutionSpec& res = m_binding.resolution;
         EmitOverlayFrame(*m_host, m_frame_cache, backend, m_tex_cache, res.platform_width,
                          res.platform_height, res.dp_ratio, has_focus);
     }
