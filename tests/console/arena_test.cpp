@@ -424,8 +424,22 @@ void TestCAbiAndAddressSpace()
 
     static const std::uint8_t s_static_data[4] = {1, 2, 3, 4};
     const std::uint32_t guest = PackableGuestAddress(&s_static_data[2]);
-    CHECK(guest != 0U);
+    CHECK(guest >= 0x20000000U);
+    CHECK(guest < 0x40000000U);
     CHECK(HostPointer(guest) == &s_static_data[2]);
+
+    static std::uint8_t s_static_bss[4]{};
+    const std::uint32_t bss_guest = PackableGuestAddress(&s_static_bss[1]);
+    CHECK(bss_guest >= 0x20000000U);
+    CHECK(bss_guest < 0x40000000U);
+    CHECK(HostPointer(bss_guest) == &s_static_bss[1]);
+
+    const auto* const text_fn = reinterpret_cast<const void*>(&TestCAbiAndAddressSpace);
+    const std::uint32_t text_guest = PackableGuestAddress(text_fn);
+    CHECK(text_guest >= 0x20000000U);
+    CHECK(text_guest < 0x40000000U);
+    CHECK(HostPointer(text_guest) == text_fn);
+
     CHECK(PackableGuestAddress(nullptr) == 0U);
 
     std::array<std::uint8_t, 64> res_region{};

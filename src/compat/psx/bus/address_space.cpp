@@ -23,11 +23,9 @@ constexpr std::size_t kMaxResidentRegions = 16384U;
 constexpr std::uint32_t kResidentWindowBase = 0x40000000U;
 constexpr std::uint32_t kResidentWindowSize = 0x40000000U;
 constexpr std::size_t kResidentAlign = 16U;
-constexpr std::uint32_t kMainStaticBase = 0x28000000U;
-constexpr std::uint32_t kModuleStaticBase = 0x38000000U;
-constexpr std::uint32_t kStaticWindowHalf = 0x08000000U;
-constexpr std::uint32_t kStaticWindowCount = 2U;
-constexpr std::uint32_t kStaticCombinedSpan = kStaticWindowCount * 2U * kStaticWindowHalf;
+constexpr std::uint32_t kMainStaticBase = 0x20000000U;
+constexpr std::uint32_t kModuleStaticBase = 0xC0000000U;
+constexpr std::uint32_t kStaticWindowSize = 0x20000000U;
 constexpr std::uint64_t kGPUTagTermAddr = 0x00FFFFFFFFFFFFFFULL;
 constexpr unsigned kHighWordShift = 32U;
 
@@ -99,6 +97,12 @@ bool InImageRange(core::os::ProcessImageRange img, std::uintptr_t addr) noexcept
     return img.begin < img.end && addr >= img.begin && addr < img.end;
 }
 
+bool IsStaticWindowAddress(std::uint32_t address) noexcept
+{
+    return (address - kMainStaticBase < kStaticWindowSize) ||
+           (address - kModuleStaticBase < kStaticWindowSize);
+}
+
 std::uint32_t PackWindowAddress(core::os::ProcessImageRange img, const std::uint8_t* anchor,
                                 std::uint32_t base, std::uintptr_t addr) noexcept
 {
@@ -106,12 +110,10 @@ std::uint32_t PackWindowAddress(core::os::ProcessImageRange img, const std::uint
     {
         return 0U;
     }
-    const auto delta = static_cast<std::int64_t>(addr) -
-                       static_cast<std::int64_t>(reinterpret_cast<std::uintptr_t>(anchor));
-    constexpr auto kWindowHalfSigned = static_cast<std::int64_t>(kStaticWindowHalf);
-    if (delta > -kWindowHalfSigned && delta < kWindowHalfSigned)
+    const std::uintptr_t offset = addr - img.begin;
+    if (offset < kStaticWindowSize)
     {
-        return base + static_cast<std::uint32_t>(delta);
+        return base + static_cast<std::uint32_t>(offset);
     }
     return 0U;
 }
@@ -123,20 +125,21 @@ std::uint8_t* UnpackWindowAddress(core::os::ProcessImageRange img, const std::ui
     {
         return nullptr;
     }
-    const auto anchor_addr = reinterpret_cast<std::uintptr_t>(anchor);
-    const std::uint32_t min_addr = base - kStaticWindowHalf;
-    const std::uint32_t rel = address - min_addr;
-    if (rel >= 2U * kStaticWindowHalf)
+    const std::uint32_t rel = address - base;
+    if (rel >= kStaticWindowSize)
     {
         return nullptr;
     }
-    const std::uintptr_t target = (anchor_addr - kStaticWindowHalf) + rel;
+    const std::uintptr_t target = img.begin + rel;
     if (target < img.begin || target >= img.end)
     {
         return nullptr;
     }
-    return const_cast<std::uint8_t*>(anchor) +
-           (static_cast<std::ptrdiff_t>(rel) - static_cast<std::ptrdiff_t>(kStaticWindowHalf));
+    const auto anchor_addr = reinterpret_cast<std::uintptr_t>(anchor);
+    const std::ptrdiff_t delta = target >= anchor_addr
+                                     ? static_cast<std::ptrdiff_t>(target - anchor_addr)
+                                     : -static_cast<std::ptrdiff_t>(anchor_addr - target);
+    return const_cast<std::uint8_t*>(anchor) + delta;
 }
 
 std::uint32_t PackStaticAddress(std::uintptr_t addr) noexcept
@@ -153,17 +156,17 @@ std::uint32_t PackStaticAddress(std::uintptr_t addr) noexcept
 
 std::uint8_t* UnpackStaticAddress(std::uint32_t address) noexcept
 {
-    if (address - (kMainStaticBase - kStaticWindowHalf) < 2U * kStaticWindowHalf)
+    if (!IsStaticWindowAddress(address))
+    {
+        return nullptr;
+    }
+    if (address - kMainStaticBase < kStaticWindowSize)
     {
         return UnpackWindowAddress(core::os::MainExecutableImageRange(), &s_static_anchor,
                                    kMainStaticBase, address);
     }
-    if (address - (kModuleStaticBase - kStaticWindowHalf) < 2U * kStaticWindowHalf)
-    {
-        return UnpackWindowAddress(s_static_image_range, s_static_anchor_override,
-                                   kModuleStaticBase, address);
-    }
-    return nullptr;
+    return UnpackWindowAddress(s_static_image_range, s_static_anchor_override, kModuleStaticBase,
+                               address);
 }
 }
 
@@ -243,7 +246,7 @@ std::uint8_t* HostPointer(std::uint32_t address) noexcept
         const auto* region = FindResident(address);
         return region ? region->host_base + (address - region->guest_base) : nullptr;
     }
-    if (address - (kMainStaticBase - kStaticWindowHalf) < kStaticCombinedSpan)
+    if (IsStaticWindowAddress(address))
     {
         return UnpackStaticAddress(address);
     }
