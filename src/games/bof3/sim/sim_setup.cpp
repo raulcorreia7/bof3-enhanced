@@ -5,6 +5,7 @@
 #include "engine/runtime/sim_setup.h"
 #include "games/bof3/descriptor.h"
 #include "games/bof3/dev/dev_room_layout.h"
+#include "games/bof3/feedback/feedback_queue.h"
 #include "games/bof3/field/field_assets.h"
 #include "games/bof3/sim/sim_save.h"
 #include "sdk/runtime/game.h"
@@ -48,6 +49,8 @@ void ApplyInventory(const std::string& mode)
 
 void ApplySaveMutations(const runtime::SimSetup& setup)
 {
+    const std::uint32_t saved_feedback_mask = Bof3FeedbackEnabledMask();
+    Bof3FeedbackSetEnabled(0U);
     if (setup.video_mode == "pal")
     {
         SimSetVideoMode(1);
@@ -86,6 +89,8 @@ void ApplySaveMutations(const runtime::SimSetup& setup)
     {
         SimApplyMagic(setup.magic);
     }
+    Bof3FeedbackReset();
+    Bof3FeedbackSetEnabled(saved_feedback_mask);
 }
 
 void ApplyRequests(const runtime::SimSetup& setup)

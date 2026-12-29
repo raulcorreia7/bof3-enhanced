@@ -483,15 +483,39 @@ bool StageFormation(int encounter, SimStage& stage)
 }
 } // namespace
 
+namespace
+{
+class ScopedFeedbackSuppress
+{
+public:
+    ScopedFeedbackSuppress() noexcept : m_saved_mask(Bof3FeedbackEnabledMask())
+    {
+        Bof3FeedbackSetEnabled(0U);
+    }
+
+    ~ScopedFeedbackSuppress() noexcept
+    {
+        Bof3FeedbackReset();
+        Bof3FeedbackSetEnabled(m_saved_mask);
+    }
+
+    ScopedFeedbackSuppress(const ScopedFeedbackSuppress&) = delete;
+    ScopedFeedbackSuppress& operator=(const ScopedFeedbackSuppress&) = delete;
+
+private:
+    uint32_t m_saved_mask;
+};
+} // namespace
+
 static void SeedStage(int area, int encounter)
 {
+    const ScopedFeedbackSuppress suppress_feedback;
     const Visit visit = StageVisit(area, encounter);
     // The title overlay owns the EXP curves, quest flags, inventory and spell grants.
     // It may wait for a character archive and must run on the game worker.
     SimClearInventory();
     Party_InitDefaults();
     Menu_StartSeedNewGame(visit.chapter);
-    Bof3FeedbackReset();
     if (encounter <= 0 && (area == AREA_ID_FISHING_YRAAL || area == AREA_ID_FISHING_RHAPALA ||
                            area == AREA_ID_FISHING_DAUNA))
     {
@@ -621,7 +645,6 @@ static void SeedStage(int area, int encounter)
     {
         Party_BattlersBuild(PARTY_ORDER_FIELD);
     }
-    Bof3FeedbackReset();
 }
 
 int SimStartStage(int area, int encounter)
