@@ -384,29 +384,129 @@ int WingLimit(float room, float other) noexcept
     return std::max(1, static_cast<int>(std::ceil(extra / static_cast<float>(SceneWingUnit))));
 }
 
-// Each pair bounds one inclusive scanline above an exposed joint. The
-// texture coordinates follow the same rib as the underlying sprite.
+// Inclusive runs are ordered from the attachment joint toward the tip.
+// Bend moves the highlight sideways, depth selects a row from the donor.
 struct OutlineRow
 {
     int left;
     int right;
+    int bend;
+    int depth;
 };
 
-template <std::size_t Rows>
-consteval auto Outline(int base, int u_origin, std::uint8_t v, const OutlineRow (&bounds)[Rows])
+struct OutlineOrigin
 {
-    std::array<psx::SpriteCell, Rows> result{};
-    for (std::size_t i = 0; i < Rows; ++i)
+    int x;
+    int y;
+    int u;
+    int v;
+};
+
+// Shorter stances expose only the outer part of the same rib. An adjacent
+// membrane can supply the inner part of a run without drawing it twice.
+template <std::size_t Covered = 0, std::size_t Rows>
+consteval auto Outline(OutlineOrigin origin, const OutlineRow (&bounds)[Rows],
+                       psx::SpriteCell membrane = {})
+{
+    static_assert(Covered < Rows);
+    std::array<psx::SpriteCell, Rows - Covered> result{};
+    for (std::size_t i = 0; i < result.size(); ++i)
     {
-        const auto [left, right] = bounds[i];
-        result[i] = {static_cast<std::int16_t>(left),
-                     static_cast<std::int16_t>(base - static_cast<int>(i)),
-                     static_cast<std::uint8_t>(left + u_origin),
-                     v,
-                     static_cast<std::uint8_t>(right - left + 1),
+        const auto [left, right, bend, depth] = bounds[i + Covered];
+        const int y = origin.y - static_cast<int>(i);
+        const int skip = y >= membrane.y && y < membrane.y + membrane.h
+                             ? std::max(0, membrane.x + membrane.w - origin.x - left)
+                             : 0;
+        result[i] = {static_cast<std::int16_t>(origin.x + left + skip),
+                     static_cast<std::int16_t>(y),
+                     static_cast<std::uint8_t>(origin.u + left + skip - bend),
+                     static_cast<std::uint8_t>(origin.v + depth),
+                     static_cast<std::uint8_t>(right - left + 1 - skip),
                      1};
     }
     return result;
+}
+
+constexpr std::span<const SpriteContour> GuardianWings() noexcept
+{
+    // Each run samples the actor's current page and CLUT. The two ribs move
+    // independently and the raised stance already includes the outer strip.
+    static constexpr psx::SpriteCell kSpur[] = {
+        {-6, 8, 0, 24, 8, 32},  {-7, 29, 0, 43, 1, 12}, {-8, 31, 0, 43, 1, 10},
+        {-9, 33, 0, 44, 1, 9},  {-10, 35, 0, 45, 1, 7}, {-11, 37, 0, 45, 1, 6},
+        {-12, 39, 0, 46, 1, 5}, {-13, 41, 0, 46, 1, 3}, {-14, 43, 0, 53, 1, 2},
+    };
+    // Open, raised and bent wings expose the same curled tip at different joints.
+    static constexpr OutlineRow kTipRows[] = {
+        {-25, 15, 0, 1}, {-24, 15, 0, 2},  {-22, 15, 0, 3},  {-20, 15, 0, 4},  {-18, 15, 0, 5},
+        {-15, 15, 0, 6}, {-13, 15, 0, 7},  {-10, 15, 0, 8},  {-7, 15, 0, 9},   {-5, 15, 0, 10},
+        {-2, 15, 0, 11}, {1, 15, 0, 12},   {3, 15, 1, 13},   {5, 15, 2, 14},   {6, 15, 3, 15},
+        {7, 16, 4, 16},  {8, 16, 5, 17},   {9, 17, 6, 18},   {10, 17, 7, 19},  {12, 18, 8, 20},
+        {13, 18, 9, 21}, {14, 19, 10, 22}, {16, 19, 11, 23}, {18, 20, 12, 23}, {20, 20, 13, 23},
+    };
+    static constexpr psx::SpriteCell kVeins[] = {{-23, 0, 216, 0, 27, 6}};
+    static constexpr auto kCrest = Outline({0, 5, 46, 0}, kTipRows, kVeins[0]);
+    static constexpr auto kRaised = Outline<4>({-6, -1, 46, 0}, kTipRows);
+    static constexpr auto kBent = Outline<2>({5, -1, 46, 0}, kTipRows);
+    static constexpr OutlineRow kRimRows[] = {
+        {16, 24, 0, 0},  {16, 24, 0, 1},  {16, 23, 0, 2},  {16, 23, 0, 3},
+        {16, 22, 0, 4},  {16, 22, 0, 5},  {16, 21, 0, 6},  {16, 21, 0, 7},
+        {16, 20, 0, 8},  {16, 20, 0, 9},  {16, 19, 0, 10}, {16, 19, 0, 11},
+        {16, 18, 0, 12}, {16, 18, 0, 13}, {16, 17, 0, 11}, {16, 16, 0, 10},
+    };
+    static constexpr auto kRim = Outline({0, 6, 137, 120}, kRimRows);
+    // The tattered edge follows the spar. Only the raised and bent stances
+    // open a gap between the fringe and the inner membrane.
+    static constexpr psx::SpriteCell kWeb[] = {
+        {2, -1, 64, 1, 8, 1}, {3, -2, 64, 2, 8, 1},  {4, -3, 64, 3, 8, 1}, {6, -4, 64, 4, 6, 1},
+        {8, -5, 64, 5, 4, 1}, {10, -6, 64, 6, 2, 1}, {-1, 0, 66, 2, 6, 1}, {-1, 1, 64, 0, 1, 9},
+        {0, 10, 64, 0, 1, 3}, {1, 13, 64, 0, 1, 1},
+    };
+    static constexpr psx::SpriteCell kFringe[] = {
+        {-2, -41, 2, 22, 3, 1},   {-5, -40, 1, 23, 6, 1},   {-8, -39, 1, 22, 9, 1},
+        {-10, -38, 1, 14, 11, 1}, {-12, -37, 1, 15, 13, 1}, {-13, -36, 1, 16, 14, 1},
+        {-14, -35, 1, 16, 1, 1},  {-9, -35, 6, 17, 10, 1},  {-8, -34, 7, 18, 9, 1},
+        {-7, -33, 7, 19, 8, 1},   {-5, -32, 8, 20, 6, 1},   {-4, -31, 6, 21, 5, 1},
+        {-3, -30, 4, 22, 5, 1},   {-2, -29, 1, 23, 4, 1},   {0, -28, 64, 0, 2, 1},
+        {2, -27, 64, 1, 1, 1},
+    };
+    // The far wing has its own moving hinge and a darker membrane.
+    static constexpr OutlineRow kSpineRows[] = {
+        {1, 41, -1, 0},  {2, 41, -1, 1},  {3, 40, 0, 2},   {4, 40, 0, 3},   {6, 39, 1, 4},
+        {8, 39, 2, 5},   {10, 38, 3, 6},  {13, 38, 3, 7},  {15, 37, 3, 6},  {17, 37, 4, 5},
+        {19, 36, 4, 4},  {21, 36, 4, 3},  {23, 35, 5, 2},  {24, 35, 5, 1},  {25, 34, 5, 0},
+        {26, 34, 6, 1},  {27, 34, 6, 2},  {28, 34, 7, 3},  {29, 34, 8, 4},  {30, 34, 9, 5},
+        {31, 34, 10, 6}, {32, 34, 11, 7}, {33, 35, 12, 7}, {34, 35, 13, 7}, {35, 35, 14, 7},
+    };
+    static constexpr auto kSpine = Outline({0, -1, 4, 80}, kSpineRows);
+    static constexpr psx::SpriteCell kShoulder[] = {{30, 0, 74, 83, 12, 2}};
+    static constexpr auto kRaisedSpine = Outline({5, -1, 4, 80}, kSpineRows);
+    static constexpr SpriteJoint kFoldJoint{40, 0, 10};
+    static constexpr SpriteJoint kWebJoint{104, 152, 0};
+    static constexpr SpriteJoint kSpar{160, 0, 7};
+    static constexpr SpriteJoint kWingBase{0, 0, 0};
+    static constexpr SpriteJoint kOpenJoint{64, 16, 1};
+    static constexpr SpriteJoint kRaisedJoint{192, 16, 0};
+    static constexpr SpriteJoint kBackJoint{168, 64, 11};
+    static constexpr SpriteJoint kRaisedBack{0, 80, 3};
+    static constexpr SpriteContour kWings[] = {
+        {kSpar, kSpur},
+        {kSpar, kFringe},
+        {kOpenJoint, kCrest},
+        {kOpenJoint, kRim},
+        {kOpenJoint, kVeins},
+        {kRaisedJoint, kRaised},
+        {kFoldJoint, kBent, kWingBase},
+        {kWebJoint, kWeb},
+        {kBackJoint, kSpine, kRaisedBack},
+        {kBackJoint, kShoulder, kRaisedBack},
+        {kRaisedBack, kRaisedSpine},
+    };
+    // The open stance is the largest combination of simultaneous pieces.
+    static_assert(std::size(kSpur) + std::size(kFringe) + kCrest.size() + kRim.size() +
+                      std::size(kVeins) + kSpine.size() + std::size(kShoulder) <=
+                  psx::kMaxSpriteAttachments);
+    return kWings;
 }
 
 } // namespace
@@ -508,62 +608,6 @@ const WideBossFraming* BossFraming(std::uint16_t area) noexcept
         {{64, 200, 14}, {0, 200, 1}},
         {{64, 232, 6}, {32, 232, 7}},
     };
-    // Each run samples the actor's current page and CLUT. The two ribs move
-    // independently and the raised stance already includes the outer strip.
-    static constexpr psx::SpriteCell kSpur[] = {
-        {-6, 8, 0, 24, 8, 32},  {-7, 29, 0, 43, 1, 12}, {-8, 31, 0, 43, 1, 10},
-        {-9, 33, 0, 44, 1, 9},  {-10, 35, 0, 45, 1, 7}, {-11, 37, 0, 45, 1, 6},
-        {-12, 39, 0, 46, 1, 5}, {-13, 41, 0, 46, 1, 3}, {-14, 43, 0, 53, 1, 2},
-    };
-    static constexpr auto kCrest = Outline(
-        5, 46, 0, {{-25, 15}, {-23, 15}, {-21, 15}, {-18, 15}, {-15, 15}, {-12, 15}, {-9, 15},
-                   {-6, 15},  {-3, 15},  {-1, 15},  {1, 15},   {3, 15},   {5, 15},   {6, 15},
-                   {7, 15},   {8, 15},   {9, 14},   {10, 13},  {11, 12},  {12, 12}});
-    static constexpr OutlineRow kRimRows[] = {
-        {16, 24}, {16, 24}, {16, 23}, {16, 23}, {16, 22}, {16, 22}, {16, 22}, {16, 21}, {16, 21},
-        {16, 20}, {16, 20}, {16, 19}, {16, 19}, {16, 18}, {16, 18}, {16, 17}, {16, 16},
-    };
-    static constexpr auto kRim = Outline(6, 137, 120, kRimRows);
-    static constexpr auto kWeb =
-        Outline(-1, 62, 0, {{2, 11}, {3, 11}, {4, 11}, {6, 11}, {8, 11}, {10, 11}});
-    static constexpr OutlineRow kRaisedRows[] = {
-        {-23, 11}, {-21, 11}, {-19, 10}, {-17, 10}, {-14, 10}, {-11, 9}, {-8, 9}, {-5, 9}, {-3, 9},
-        {-1, 9},   {1, 9},    {2, 9},    {3, 9},    {4, 8},    {5, 8},   {6, 7},  {7, 7},
-    };
-    static constexpr auto kRaised = Outline(-1, 50, 0, kRaisedRows);
-    static constexpr OutlineRow kBentRows[] = {
-        {-21, 20}, {-19, 20}, {-17, 20}, {-15, 20}, {-12, 20}, {-9, 20}, {-6, 20},
-        {-3, 20},  {0, 20},   {3, 20},   {6, 20},   {8, 20},   {10, 20}, {12, 20},
-        {13, 19},  {14, 19},  {15, 18},  {16, 17},  {17, 17},
-    };
-    static constexpr auto kBent = Outline(-1, 40, 0, kBentRows);
-    static constexpr OutlineRow kSpineRows[] = {
-        {1, 41},  {2, 41},  {3, 40},  {5, 40},  {7, 39},  {9, 39},  {12, 38}, {15, 38}, {18, 37},
-        {21, 36}, {23, 35}, {25, 35}, {26, 34}, {27, 34}, {28, 33}, {29, 32}, {30, 30},
-    };
-    static constexpr auto kSpine = Outline(-1, 5, 80, kSpineRows);
-    static constexpr psx::SpriteCell kShoulder[] = {{30, 0, 74, 83, 12, 2}};
-    static constexpr OutlineRow kRaisedSpineRows[] = {
-        {7, 43},  {8, 43},  {9, 42},  {11, 42}, {13, 41}, {15, 41}, {18, 40}, {21, 40},
-        {24, 39}, {27, 38}, {29, 37}, {31, 37}, {32, 36}, {33, 36}, {34, 35}, {35, 35},
-    };
-    static constexpr auto kRaisedSpine = Outline(-1, 0, 80, kRaisedSpineRows);
-    static constexpr SpriteJoint kWingBase{0, 0, 0};
-    static constexpr SpriteJoint kOpenJoint{64, 16, 1};
-    static constexpr SpriteJoint kRaisedJoint{192, 16, 0};
-    static constexpr SpriteJoint kBackJoint{168, 64, 11};
-    static constexpr SpriteJoint kRaisedBack{0, 80, 3};
-    static constexpr SpriteContour kWings[] = {
-        {{160, 0, 7}, kSpur},
-        {kOpenJoint, kCrest},
-        {kOpenJoint, kRim},
-        {kRaisedJoint, kRaised},
-        {{40, 0, 10}, kBent, kWingBase},
-        {{104, 152, 0}, kWeb},
-        {kBackJoint, kSpine, kRaisedBack},
-        {kBackJoint, kShoulder, kRaisedBack},
-        {kRaisedBack, kRaisedSpine},
-    };
     static constexpr auto kStages = []
     {
         std::array<WideBossFraming, kFieldAreas> entries{};
@@ -573,8 +617,8 @@ const WideBossFraming* BossFraming(std::uint16_t area) noexcept
 
         // Bounds include the lunge and the two highest poses of the fire attack.
         constexpr WideBossFraming kGuardian{
-            .sprite = {.bank = SpriteBank::Field, .contours = kWings},
-            .top_extent = 134,
+            .sprite = {.bank = SpriteBank::Field, .contours = GuardianWings()},
+            .top_extent = 139,
             .left_extent = 144};
         entries[AREA_ID_CLIFF_GAIST] = kGuardian;
         entries[AREA_ID_BOSS_LOOKALIKE_SAMPLE_9] = kGuardian;
