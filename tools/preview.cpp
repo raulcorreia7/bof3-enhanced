@@ -330,6 +330,7 @@ bool Emit(std::string_view kind, unsigned slot, unsigned power, unsigned mask, b
                                .aura_flags =
                                    static_cast<std::uint16_t>(SceneAuraActive | aura.flags),
                                .form_or_stat_hint = aura.hint,
+                               .surface = {},
                                .view_z = 0.0F};
         runtime::EmitSustainedBattleAuras(field, level, 0U, style);
         return true;

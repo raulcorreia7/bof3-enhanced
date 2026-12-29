@@ -37,6 +37,7 @@ extern "C"
 
 #include <game/ability.h>
 #include <game/character.h>
+#include <game/enemy.h>
 #include <game/item.h>
 #include <game/records.h>
 #include <libgpu.h>
@@ -473,6 +474,7 @@ extern "C"
             .aura_flags =
                 static_cast<uint16_t>(SceneAuraActive | (poisoned ? 0U : SceneAuraStatBuff)),
             .form_or_stat_hint = kChrysmOrPoisonHint,
+            .surface = {},
             .view_z = environment->foot_view_z,
         };
         environment->combatant_count = 1U;
@@ -580,6 +582,67 @@ extern "C"
                (eb.status & STATUS_KO) == 0U && ValidBattleScreenPos(eb.screen_x, eb.screen_y);
     }
 
+    // The contest's floor belongs to the carrier sprite. Its standing,
+    // lowered and collapsed frames share the same 78 by 38 stone slab.
+    // The riders and the collision grid change elevation together.
+    static void PopulateContestSurfaces(FieldEnvironment& field) noexcept
+    {
+        constexpr int kCoordScale = 1 << 16;
+        constexpr int kStanding = 512;
+        constexpr int kLowered = 320;
+        constexpr int kCollapsed = 192;
+        std::size_t slot = field.combatant_count;
+        for (const EnemyBattler& enemy : g_BattleEnemyBattlers)
+        {
+            const auto id = enemy.enemy_id.byte.type;
+            if ((id != ENEMY_ID_DODAI_1 && id != ENEMY_ID_DODAI_2) ||
+                (enemy.header.flags & (ACTOR_FLAG_IN_USE | ACTOR_FLAG_HIDDEN)) !=
+                    ACTOR_FLAG_IN_USE ||
+                !ValidBattleScreenPos(enemy.screen_x, enemy.screen_y))
+            {
+                continue;
+            }
+
+            const auto x = enemy.pos.x.fixed;
+            const auto y = enemy.pos.y.fixed;
+            const auto height = Area_HeightSample(x, y);
+            if (height != kStanding && height != kLowered && height != kCollapsed)
+            {
+                continue;
+            }
+            const float base = ComputeWorldPosViewZ(x, y, enemy.pos.z.fixed);
+            const float top = ComputeWorldPosViewZ(x, y, height * kCoordScale);
+            const float dz = base - top;
+            if (top <= 0.0F || dz < 1.0F || dz > UINT8_MAX)
+            {
+                continue;
+            }
+
+            // Defeat removes a combatant, but the platform stays under its rider.
+            // Spare visual slots hold scenery separately from the live roster.
+            if (slot >= SCENE_MAX_BATTLE_COMBATANTS)
+            {
+                break;
+            }
+            const bool mirror =
+                reinterpret_cast<const unsigned char*>(&enemy)[offsetof(Actor, mirror)] != 0;
+            const int dx = height == kLowered ? 5 : 4;
+            const int rise = height == kStanding ? 53 : (height == kLowered ? 33 : 20);
+            field.combatants[slot] = {
+                .screen_x = static_cast<int16_t>(enemy.screen_x + (mirror ? dx : -dx)),
+                .screen_y = static_cast<int16_t>(enemy.screen_y - rise),
+                .status_flags = 0U,
+                .aura_flags = 0U,
+                .form_or_stat_hint = 0U,
+                .surface = {.half_width = 37,
+                            .half_height = 18,
+                            .depth_delta = static_cast<uint8_t>(std::lround(dz))},
+                .view_z = base,
+            };
+            ++slot;
+        }
+    }
+
     static void PopulateBattleCombatants(FieldEnvironment* environment) noexcept
     {
         constexpr int kPartyStatSlotCount = 8;
@@ -608,6 +671,7 @@ extern "C"
                 .status_flags = pm.chr.status,
                 .aura_flags = aura,
                 .form_or_stat_hint = static_cast<uint8_t>(hint & SceneCombatantHintMask),
+                .surface = {},
                 .view_z = pm_vz > 0.0F ? pm_vz : bof3::FallbackDepthViewZ(pm.depth),
             };
         }
@@ -633,10 +697,19 @@ extern "C"
                 .aura_flags = aura,
                 .form_or_stat_hint =
                     static_cast<uint8_t>((hint & SceneCombatantHintMask) | SceneCombatantEnemyFlag),
+                .surface = {},
                 .view_z = eb_vz > 0.0F ? eb_vz : bof3::FallbackDepthViewZ(eb.depth),
             };
         }
         environment->combatant_count = out_count;
+        for (auto& scenery : std::span{environment->combatants}.subspan(out_count))
+        {
+            scenery.surface = {};
+        }
+        if (environment->area_id == AREA_ID_CONTEST_FIRST_FIGHT)
+        {
+            PopulateContestSurfaces(*environment);
+        }
     }
 
     static uint16_t ResolveActiveAbilityId(uint32_t active_bmagic) noexcept

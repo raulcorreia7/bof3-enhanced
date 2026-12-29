@@ -6,6 +6,7 @@
 #include "engine/platform/video/sdl/sdl_passes.h"
 #include "engine/platform/video/sdl/sdl_state.h"
 
+#include <array>
 #include <cmath>
 
 namespace platform::gfx
@@ -28,6 +29,23 @@ inline constexpr auto kEnamelClut = 0x7AC0U;
 inline constexpr std::uint32_t kWarmFixture = 0xFFBD6AU;
 [[nodiscard]] std::uint8_t RaisedEffectTag(const GPUContext& gpu, const GPUVertex& v) noexcept;
 [[nodiscard]] bool IsLantern(const GPUVertex& v) noexcept;
+
+// A sprite can carry a walkable diamond. Each entry identifies one carrier
+// by its depth and supplies the support plane for the rider.
+struct alignas(16) SpriteFloorUbo
+{
+    std::array<std::array<float, 4>, 2> planes{};
+    std::array<float, 4> inv_axes{};
+};
+
+struct alignas(16) BattleActorUbo
+{
+    std::array<float, 4> role{};
+    SpriteFloorUbo floors{};
+};
+
+[[nodiscard]] SpriteFloorUbo BuildSpriteFloorUbo(const FieldEnvironment& field) noexcept;
+
 [[nodiscard]] FixturePose SampleFixture(const DisplayPageState& page, const FieldMotion& frame,
                                         const FixtureMotion& binding) noexcept;
 

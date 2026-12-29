@@ -1762,7 +1762,11 @@ void DrawLightScene(bool emitter, int source_x, int page, std::array<unsigned ch
             *field = g_field_environment;
             return static_cast<const OT_TYPE*>(root) - 1;
         });
-    psx::SetPrimitiveOwner(&LightActor, {.raised = [](std::uint64_t name) { return name == 2U; }});
+    psx::SetPrimitiveOwner(
+        &LightActor,
+        {.raised = [](std::uint64_t name) { return name == 2U; },
+         .battle_role = [](std::uint64_t name) -> std::uint8_t
+         { return g_field_environment.region == SceneBattle && name == 1U ? 2U : 0U; }});
     DrawOTag(&layers[1]);
     psx::SetPrimitiveOwner(nullptr);
     g_light_actor = nullptr;
@@ -2640,9 +2644,6 @@ void TestSoftShadows()
     setXY4(limb, 152, 84, 168, 84, 152, 122, 168, 122);
     g_anchored_effect = &limb->r0;
     DrawLightScene(false, 100, 0, {}, {limb, 0});
-    g_anchored_effect = nullptr;
-    psx::SetProjectionHooks({});
-    psx::SetPrecision(false);
     const auto shaded = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
     const auto& mask = gpu::PostPass(gpu::PostSlot::LightMask);
     constexpr int kTop = 84;
@@ -2659,6 +2660,75 @@ void TestSoftShadows()
         CHECK(height == std::max(kFoot - y, 0));
         CHECK(shaded.at(GridIdx(160, y, kSwapBufferWidth) * 3U) > 160U);
     }
+
+    // A visible carrier can supply a floor even after it has left the
+    // combat roster. Only that sprite's top face receives the rider's shade.
+    static_assert(sizeof(BattleCombatantVisual) == 16);
+    static_assert(offsetof(FieldEnvironment, combatants) == 68);
+    const auto previous = g_field_environment;
+    g_field_environment = {};
+    g_field_environment.region = SceneBattle;
+    g_field_environment.combatant_count = 1U;
+    auto& slab = g_field_environment.combatants[1];
+    slab = {.screen_x = 160,
+            .screen_y = 104,
+            .status_flags = 0U,
+            .aura_flags = 0U,
+            .form_or_stat_hint = 0U,
+            .surface = {.half_width = 7U, .half_height = 4U, .depth_delta = 128U},
+            .view_z = 4500.0F};
+    // The top face belongs to scenery in both masks. Treating its owner
+    // as a hidden enemy would paint the reveal outline around the rider.
+    platform::gfx::SetBattleOcclusionReveal(platform::gfx::BattleOcclusionMode::Silhouette);
+    constexpr std::int16_t kSide = 16;
+    constexpr std::uint16_t kStone = 18U | (17U << 5U) | (15U << 10U);
+    RECT atlas{704, 256, kSide, kSide};
+    alignas(std::uint32_t) std::array<std::uint16_t, kSide * kSide> stone{};
+    stone.fill(kStone);
+    LoadImage(&atlas, reinterpret_cast<std::uint32_t*>(stone.data()));
+    auto* carrier = AllocPrim<SPRT>();
+    SetSprt(carrier);
+    setRGB0(carrier, 128, 128, 128);
+    setXY0(carrier, 152, 96);
+    setWH(carrier, kSide, kSide);
+    carrier->u0 = carrier->v0 = 0;
+    g_anchored_effect = &carrier->r0;
+    const LightPrimitive slabCell{carrier, GetTPage(2, 0, atlas.x, atlas.y)};
+    const auto& reveal = gpu::PostPass(gpu::PostSlot::BattleActor);
+    const auto coverage = [](const auto& layer, int x, int y)
+    {
+        std::array<std::uint8_t, gpu::kRgbaBytesPerPixel> pixel{};
+        CHECK(gpu::DownloadTextureRegion(layer.target.Get(), x, y, 1, 1, pixel.data()));
+        return pixel.back();
+    };
+    DrawLightScene(false, 100, 0, {}, slabCell);
+    CHECK(coverage(mask, 160, 104) == 255U);
+    CHECK(reveal.target.Get() != nullptr);
+    if (reveal.target.Get())
+    {
+        CHECK(coverage(reveal, 160, 104) == 0U);
+        CHECK(coverage(reveal, 155, 101) == 255U);
+    }
+    CHECK(coverage(mask, 155, 104) == 255U);
+    CHECK(coverage(mask, 155, 101) < 220U);
+    CHECK(coverage(mask, 160, 110) < 220U);
+    if (gpu::ActiveGPU().present.pages[0].HasSceneDepth(false))
+    {
+        auto* depth = gpu::PostPass(gpu::PostSlot::SceneDepth).target.Get();
+        std::uint16_t z{};
+        CHECK(gpu::DownloadTextureRegion(depth, 160, 104, 1, 1, reinterpret_cast<std::uint8_t*>(&z),
+                                         sizeof(z)));
+        // Binary16 at this distance has a four-unit step.
+        constexpr std::uint16_t kTopDepth = (27U << 10U) + (4372U - 4096U) / 4U;
+        CHECK(z == kTopDepth);
+    }
+    slab.view_z += 64.0F;
+    DrawLightScene(false, 100, 0, {}, slabCell);
+    CHECK(coverage(mask, 160, 104) < 220U);
+    g_field_environment = previous;
+    g_anchored_effect = nullptr;
+    psx::SetProjectionHooks({});
+    psx::SetPrecision(false);
     platform::gfx::SetSceneLighting(0, 0);
     platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Fit));
 }
@@ -5208,6 +5278,7 @@ void SetupKitchenSinkBattleEnvironment() noexcept
         .status_flags = 0U,
         .aura_flags = SceneAuraActive | SceneAuraDragonForm,
         .form_or_stat_hint = 4U,
+        .surface = {},
         .view_z = 0.0F,
     };
 }
@@ -5294,6 +5365,7 @@ void SetupModernVisualBattleEnvironment() noexcept
         .status_flags = 0U,
         .aura_flags = SceneAuraActive | SceneAuraDragonForm,
         .form_or_stat_hint = 4U,
+        .surface = {},
         .view_z = 0.0F,
     };
 }
@@ -5307,6 +5379,7 @@ void CheckModernVisualYoshikawaAndBoss(const std::vector<std::uint8_t>& baseline
         .status_flags = 0U,
         .aura_flags = 0U,
         .form_or_stat_hint = SceneCombatantEnemyFlag,
+        .surface = {},
         .view_z = 0.0F,
     };
     g_field_environment.battle_visual_flags |= SceneBattleVisBoss;
