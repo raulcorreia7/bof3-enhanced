@@ -17,6 +17,7 @@ All user-visible changes to the port. The format follows
 
 ### Fixed
 
+- Stopped lift textures and riders from shimmering as the camera moves with them.
 - Kept sprite colors and reflected light from spilling across character outlines and depth edges
   when changing lighting, time of day, or internal resolution.
 - Restored Gaist and both torch flames in the Cliff preview. The battle preview now plays his

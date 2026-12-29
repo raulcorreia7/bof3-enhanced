@@ -924,6 +924,81 @@ extern "C"
         return dst;
     }
 
+    // Camera_Update truncates the rotated view origin before adding the
+    // camera offsets. That fraction varies even for a rider moving exactly
+    // with the camera. Keep the same signed half-unit origin as the GTE.
+    static double CameraFraction(const MATRIX& m, int row)
+    {
+        if (!Port_HasRecentFieldCameraFrame(g_FrameCount))
+        {
+            return 0.0;
+        }
+        const auto half = [](u32 value) { return static_cast<s16>(value >> 1U); };
+        const double t = TransformCameraRow(m, row, half(g_AreaCameraX), half(g_AreaCameraY),
+                                            half(g_AreaCameraHeight));
+        return t - std::floor(t);
+    }
+
+    // Actor_BuildTransformMatrix truncates a second time at the model origin.
+    // Every panel on the same actor needs the same correction before projection.
+    static std::array<float, 3> PanelTranslationError(const Actor& actor)
+    {
+        const MATRIX m = CopyVolatileMatrix(g_CameraMatrix);
+        double x = 0.0;
+        double y = 0.0;
+        double z = 0.0;
+        ActorWorldPosition(&actor, x, y, z);
+        const int guest_z = -COORD_INT(actor.pos.z) / 2;
+        const auto residual = [&](int row)
+        {
+            const double guest = TransformCameraRow(m, row, std::floor(x), std::floor(y), guest_z);
+            return static_cast<float>(TransformCameraRow(m, row, x, y, z) - std::floor(guest) +
+                                      CameraFraction(m, row));
+        };
+        return {residual(0), residual(1), residual(2)};
+    }
+
+    // SYS_ProjectPanelQuads emits individual RTPS results in primitive order.
+    // Keep them with their owner before the ordering table sorts the faces.
+    static void CapturePanel(FieldOwner& owner)
+    {
+        if (owner.anchored || owner.part_count || !psx::PrecisionEnabled() ||
+            !Port_HasRecentFieldCameraFrame(g_FrameCount) || !g_Self ||
+            owner.address != PSX_GUEST_ADDR(g_Self) ||
+            !(SELF(Actor)->active_flags & ACTOR_ACTIVE_READY))
+        {
+            return;
+        }
+        const auto bytes = static_cast<size_t>(owner.end - owner.begin);
+        const auto count = bytes / sizeof(POLY_FT4);
+        if (bytes % sizeof(POLY_FT4) || count > std::size(s_parts) - s_part_count)
+        {
+            return;
+        }
+
+        const auto [dx, dy, dz] = PanelTranslationError(*SELF(Actor));
+        for (size_t i = 0; i < count; ++i)
+        {
+            const auto* q = reinterpret_cast<const POLY_FT4*>(owner.begin + i * sizeof(POLY_FT4));
+            const void* xy[] = {&q->x0, &q->x1, &q->x2, &q->x3};
+            auto& corners = s_parts[s_part_count + i].corners;
+            if (!psx::FindProjectedVertices(xy, kQuadCornerCount, corners))
+            {
+                return;
+            }
+            for (auto& v : corners)
+            {
+                v.view_x += dx;
+                v.view_y += dy;
+                v.depth += dz;
+                v.x = v.cx + v.focal * v.view_x / v.depth;
+                v.y = v.cy + v.focal * v.view_y / v.depth;
+            }
+        }
+        owner.part_count = static_cast<unsigned>(count);
+        s_part_count += owner.part_count;
+    }
+
     static bool ProjectActorToScreen(const Actor* sprite, double& out_fx, double& out_fy)
     {
         const MATRIX m = CopyVolatileMatrix(g_CameraMatrix);
@@ -940,15 +1015,15 @@ extern "C"
         double vy = 0.0;
         double vz = 0.0;
         ActorWorldPosition(sprite, vx, vy, vz);
-        const double view_z = TransformCameraRow(m, 2, vx, vy, vz);
+        const double view_z = TransformCameraRow(m, 2, vx, vy, vz) + CameraFraction(m, 2);
         if (view_z <= focal * kCenter)
         {
             return false;
         }
         out_fx = (static_cast<double>(cx) - kCenter) +
-                 (TransformCameraRow(m, 0, vx, vy, vz) * focal / view_z);
+                 ((TransformCameraRow(m, 0, vx, vy, vz) + CameraFraction(m, 0)) * focal / view_z);
         out_fy = (static_cast<double>(cy) - kCenter) +
-                 (TransformCameraRow(m, 1, vx, vy, vz) * focal / view_z);
+                 ((TransformCameraRow(m, 1, vx, vy, vz) + CameraFraction(m, 1)) * focal / view_z);
         return true;
     }
 
@@ -1220,6 +1295,7 @@ extern "C"
         if (owner.begin != g_GfxPrimCursor)
         {
             owner.end = g_GfxPrimCursor;
+            CapturePanel(owner);
             CaptureMapSprite(owner);
             if (s_scaled_actor)
             {
