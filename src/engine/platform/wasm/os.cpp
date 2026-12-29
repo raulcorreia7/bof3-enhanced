@@ -350,9 +350,14 @@ bool ReadFdExact(int fd, std::uint8_t* dst, std::size_t size) noexcept
 } // namespace
 
 bool MapReadOnlyFile(const std::filesystem::path& file_path, MappedFileView& out,
-                     bool /*sequential*/) noexcept
+                     bool sequential) noexcept
 {
     out = {};
+    // Browser disc tracks may be sparse. Keep them on the seekable stdio path.
+    if (sequential && core::os::IsBrowserRuntime() && file_path.string().starts_with("/disc/"))
+    {
+        return false;
+    }
     const int fd = ::open(file_path.c_str(), O_RDONLY);
     if (fd < 0)
     {
