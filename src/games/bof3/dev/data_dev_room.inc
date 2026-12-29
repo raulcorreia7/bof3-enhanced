@@ -5,7 +5,7 @@
 // call. Angler is triggered from the Steel Beach actor script; Shroom and Huge
 // Slug both run from the Hidden Factory huge-slug area.
 
-static const char* const kDevAreaNames[AREA_COUNT] = {
+constexpr const char* kDevAreaNames[] = {
     "McNeil", // 0
     "Dauna Mine Adult", // 1
     "Dauna Mine Worker", // 2
@@ -360,7 +360,7 @@ static constexpr ScriptedEncounterRef kDevScriptedEncounters[BATTLE_ENC_COUNT - 
     {55, 198, "Myria", 23, 18, 230, BATTLE_ENC_MIKBA},
 };
 
-static const char* const kDevShopNames[SHOP_COUNT] = {
+constexpr const char* kDevShopNames[] = {
     "McNeil Equipment",
     "McNeil General",
     "Wyndia Lower Weapons",
@@ -406,12 +406,15 @@ static const char* const kDevShopNames[SHOP_COUNT] = {
 struct DevMasterCatalog
 {
     const char* name;
-    int bonus[6];
+    struct Growth
+    {
+        int hp, ap, power, defense, agility, intelligence;
+    } bonus;
     int skill_level[kDevRoomMasterSkillCount];
     int skill_ability[kDevRoomMasterSkillCount];
 };
 
-static const DevMasterCatalog kDevMasters[MASTER_COUNT] = {
+constexpr DevMasterCatalog kDevMasters[] = {
     {"Bunyan", {2, -2, 2, 1, 0, -3}, {2, 5, 8, 10, 0, 0}, {170, 39, 3, 20, 0, 0}},
     {"Mygas", {0, 1, -1, -1, 0, 2}, {1, 4, 6, 8, 0, 0}, {196, 163, 172, 203, 0, 0}},
     {"Yggdrasil", {-1, 1, -2, 1, 0, 2}, {2, 5, 8, 0, 0, 0}, {58, 36, 185, 0, 0, 0}},

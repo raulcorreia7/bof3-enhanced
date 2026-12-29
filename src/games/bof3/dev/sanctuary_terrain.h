@@ -17,23 +17,47 @@ inline constexpr std::uint16_t kTileRunner = kTileCoping + 1;
 inline constexpr std::uint16_t kTileInlay = kTileRunner + 1;
 inline constexpr std::uint16_t kTileGateway = kTileInlay + 1;
 
-// Two rows at the end of terrain page 1 are reserved by the Sanctuary map.
-// The first eight background rows belong to the castle or station. The next
-// is reserved for enamel, before the weather and party palettes.
+// Area 190 owns six rows on page 1. The Sanctuary light mask samples
+// the first twelve cells at V=192 and the nine seal cells at V=208.
 inline constexpr unsigned kGlassPalette = 8;
+inline constexpr unsigned kCellPixels = 16;
+inline constexpr unsigned kTrimWidth = 256;
+inline constexpr unsigned kTrimTop = 128;
 inline constexpr unsigned kLampCell = 192;
-inline constexpr unsigned kReturnSeal = kLampCell + 16;
+inline constexpr unsigned kReturnSeal = kLampCell + kCellPixels;
+inline constexpr unsigned kTrimHeight = kReturnSeal + kCellPixels - kTrimTop;
+inline constexpr int kReactorRadius = 3;
+inline constexpr int kReactorSide = kReactorRadius * 2 + 1;
+inline constexpr int kSealSide = 3;
+inline constexpr int kSealCells = kSealSide * kSealSide;
+
 inline constexpr std::uint16_t kTileSeal = kTileGateway + 1;
-inline constexpr std::uint16_t kTileLantern = kTileSeal + 9;
+inline constexpr std::uint16_t kTileLantern = kTileSeal + kSealCells;
 inline constexpr std::uint16_t kTileTablet = kTileLantern + 1;
 inline constexpr std::uint16_t kTileLectern = kTileTablet + 1;
 inline constexpr std::uint16_t kTileVault = kTileLectern + 1;
 inline constexpr std::uint16_t kTileStud = kTileVault + 1;
+inline constexpr std::uint16_t kTilePod = kTileStud + 1;
+inline constexpr std::uint16_t kTilePylon = kTilePod + 1;
+inline constexpr std::uint16_t kTileConsole = kTilePylon + 1;
+inline constexpr std::uint16_t kTileCyanX = kTileConsole + 1;
+inline constexpr std::uint16_t kTileCyanY = kTileCyanX + 1;
+inline constexpr std::uint16_t kTileVioletX = kTileCyanY + 1;
+inline constexpr std::uint16_t kTileVioletY = kTileVioletX + 1;
+inline constexpr std::uint16_t kTileReactor = kTileVioletY + 1;
+inline constexpr std::uint16_t kTileSign = kTileReactor + kReactorSide * kReactorSide;
+inline constexpr int kSignOffset = kStationPadHalfExtent + 1;
+inline constexpr unsigned kSignCount = 6;
+inline constexpr std::uint16_t kTileReflection = kTileSign + kSignCount;
+inline constexpr unsigned kPoolColors = 3;
+inline constexpr unsigned kPoolFaces = 3;
+inline constexpr unsigned kPoolShades = 16;
+inline constexpr unsigned kBaseColors = 32;
+inline constexpr unsigned kPaletteSize = kBaseColors + kPoolColors * kPoolShades;
+inline constexpr std::uint16_t kTileCount = kTileReflection + kPoolColors * kPoolFaces;
 
-inline constexpr unsigned kTrimWidth = 256;
-inline constexpr unsigned kTrimHeight = 32;
 inline constexpr std::uint16_t kFaceStride = 3;
-inline constexpr std::size_t kSanctuaryTileWords = (kTileStud + 1U) * kFaceStride;
+inline constexpr std::size_t kSanctuaryTileWords = kTileCount * kFaceStride;
 inline constexpr int kSanctuaryCells = kMapWidth * kMapHeight;
 
 using TrimSheet = std::array<std::uint8_t, kTrimWidth * kTrimHeight>;
@@ -54,11 +78,11 @@ struct SanctuaryTile
     std::uint8_t height = 0;
 };
 
-using SanctuaryTileSet = std::array<SanctuaryTile, kTileStud + 1>;
+using SanctuaryTileSet = std::array<SanctuaryTile, kTileCount>;
 
 // A shared basalt and brass ramp keeps the floor engraving, capitals and glass
 // readable in the indexed field pass, including with modern lighting disabled.
-extern const std::array<std::uint16_t, 32> kEnamels;
+extern const std::array<std::uint16_t, kPaletteSize> kEnamels;
 
 [[nodiscard]] int SanctuaryTerrainArea(int room) noexcept;
 [[nodiscard]] int SanctuaryActorArea(int room) noexcept;
@@ -83,27 +107,32 @@ public:
 
     [[nodiscard]] std::uint16_t operator[](std::size_t index) const noexcept
     {
-        return grid_[index];
+        return m_grid[index];
     }
 
     void Gate(int x, int y, bool horizontal = true);
     void Station(int x, int y, int radius, bool pager = false);
 
 private:
-    std::array<std::uint16_t, kSanctuaryCells> grid_{};
+    std::array<std::uint16_t, kSanctuaryCells> m_grid{};
 
     std::uint16_t& At(int x, int y) noexcept
     {
-        return grid_[static_cast<std::size_t>((y * kMapWidth) + x)];
+        return m_grid[static_cast<std::size_t>((y * kMapWidth) + x)];
     }
 
     void Fill(int left, int top, int right, int bottom, std::uint16_t tile);
+    void Dial(int x, int y, int side, std::uint16_t first);
+    void Reactor(int x, int y);
+    void Catwalk(const RoomRect& corridor);
+    void Terminal(const StationSpec& station, std::size_t index);
+    void ReflectFixtures();
     void BuildHub();
     void BuildDarkLab();
     void Border(int x0, int y0, int x1, int y1, std::uint16_t tile);
     void Panel(int x0, int y0, int x1, int y1, std::uint16_t edge, std::uint16_t field);
     void Diamond(int cx, int cy, int radius, std::uint16_t tile);
-    void Aisle(int start, std::uint16_t edge, std::uint16_t surface);
+    void Aisle(int start, std::uint16_t surface);
     void Chamber(const DevRoomNpcSpec& npc);
     void BuildWingFloor(int room);
     void BuildWing(int room);

@@ -15,7 +15,7 @@ namespace
 // four corner labs linked by outer corridors so every wing is reachable with
 // zero dead ends.
 constexpr std::array<RoomRect, 17> kRoomsData = {{
-    {42, 34, 58, 46, kTileWingBase + 0, 0, "Grand Hub", kColorControlBlue},
+    {42, 34, 58, 46, kTileWingBase + 0, 0, "Dark Chrysm Lab", kColorControlBlue},
     {42, 14, 58, 26, kTileWingBase + 1, 1, "World Hall", kColorWorldEmerald},
     {66, 32, 84, 48, kTileWingBase + 2, 2, "Bestiary Hall", kColorCombatRed},
     {16, 32, 34, 48, kTileWingBase + 3, 3, "Inventory Hall", kColorArmoryAmber},
@@ -41,24 +41,27 @@ constexpr std::array<RoomRect, 4> kOuterSouthCorridorsData = {{
     {58, 59, 66, 63, kTileCorridor, -1, "Southeast Corridor", kColorCorridorSlate},
 }};
 
-constexpr std::array<StationSpec, 9> kBuiltInStationsData = {{
-    {"control", 0, 50, 36, "Control Room", "Battle, actors, sprites, flags, and diagnostics.",
+constexpr std::array<StationSpec, kBuiltInWingCount> kBuiltInStationsData = {{
+    {"control", 50, 36, 1, static_cast<int>(runtime::DevRoomTab::Diagnostics),
+     "Stress/Benchmark Console", "Check diagnostics under the reactor lights.",
      kColorControlAccent},
-    {"world", 1, 50, 20, "World Hall", "All 200 areas, encounters, assets, and mods.",
-     kColorWorldAccent},
-    {"bestiary", 2, 75, 40, "Bestiary Hall", "Scripted bosses and area enemy templates.",
-     kColorCombatAccent},
-    {"inventory", 3, 25, 40, "Inventory Hall", "Items, equipment, and shop stocks.",
-     kColorArmoryAccent},
-    {"training", 4, 50, 61, "Training Hall", "Abilities, masters, lessons, party, and genes.",
+    {"world", 50, 20, 1, static_cast<int>(runtime::DevRoomTab::Areas), "Area Warp Gate",
+     "Choose a destination from the area catalog.", kColorWorldAccent},
+    {"bestiary", 75, 40, 2, static_cast<int>(runtime::DevRoomTab::Bosses), "Boss Arena Pod",
+     "Scripted bosses and area enemy templates.", kColorCombatAccent},
+    {"inventory", 25, 40, 3, static_cast<int>(runtime::DevRoomTab::Items), "Item & Shop Vault",
+     "Items, equipment, and shop stocks.", kColorArmoryAccent},
+    {"training", 50, 61, 4, static_cast<int>(runtime::DevRoomTab::Party),
+     "Character & Dragon Chamber", "Party, abilities, master lessons and genes.",
      kColorTrainingAccent},
-    {"visual_lab", 0, 25, 20, "Visual Lab", "Sprites, camera, display diagnostics, and overlays.",
+    {"visual_lab", 25, 20, 1, static_cast<int>(runtime::DevRoomTab::Diagnostics),
+     "Lighting/VFX Calibration Bay", "North doors lead to light and effect tests.",
      kColorVisualAccent},
-    {"audio_lab", 1, 75, 20, "Audio Lab", "BGM audition, diagnostics, and opening movie checks.",
-     kColorAudioAccent},
-    {"scenario_lab", 0, 75, 61, "Scenario Lab", "Scenario steps, chests, search spots, and flags.",
-     kColorScenarioAccent},
-    {"mod_wing", 1, 25, 61, "Modder Wing", "Luau and native extension rows and stations.",
+    {"audio_lab", 75, 20, 1, -1, "Audio Lab",
+     "BGM audition, diagnostics, and opening movie checks.", kColorAudioAccent},
+    {"scenario_lab", 75, 61, 0, -1, "Scenario Lab",
+     "Scenario steps, chests, search spots, and flags.", kColorScenarioAccent},
+    {"mod_wing", 25, 61, 1, -1, "Modder Wing", "Luau and native extension rows and stations.",
      kColorModderAccent},
 }};
 
@@ -400,7 +403,7 @@ constexpr std::array<RoomSpec, kBuiltInContentRoomCount> kContentRoomsData = {{
     {kRoomDarkLab,
      "dark_lab",
      "Dark Lab",
-     "Myria Station lamps and metal walkways",
+     "Chrysm Observatory and twin-reactor catwalk",
      5,
      1,
      static_cast<int>(runtime::DevRoomTab::Diagnostics),
@@ -409,7 +412,7 @@ constexpr std::array<RoomSpec, kBuiltInContentRoomCount> kContentRoomsData = {{
      false,
      {{
          {"dark_sprites", 38, 39, 0, static_cast<int>(runtime::DevRoomTab::Sprites), "Sprite Bench",
-          "Inspect character colors against the steel floor.", kColorVisualAccent},
+          "Inspect sprite colors against steel.", kColorVisualAccent},
          {"dark_camera", 50, 31, 1, static_cast<int>(runtime::DevRoomTab::Diagnostics),
           "Camera Console", "Check the camera position and angle.", kColorAudioAccent},
          {"dark_assets", 62, 39, 1, static_cast<int>(runtime::DevRoomTab::Assets), "Asset Console",
@@ -449,7 +452,7 @@ constexpr std::array<DevRoomNpcSpec, 36> kSanctuaryNpcsData = {{
     {"bunyan",
      "Sanctuary Guide",
      "Sanctuary Host",
-     "Welcome! The tablets beside the doors describe each wing.",
+     "Welcome to the Dark Chrysm Lab. Read the lit terminals to find your station.",
      kGrandHallID,
      45,
      36,
@@ -937,7 +940,7 @@ constexpr std::array<DevRoomNpcSpec, 36> kSanctuaryNpcsData = {{
     {"lab_technician",
      "Lab Technician",
      "Lighting",
-     "Follow the blue rails. Try the same party on the grating and the smooth steel.",
+     "Compare the amber pools with the cyan pylons. Turn the camera on the bridge.",
      kRoomDarkLab,
      50,
      41,
@@ -1014,18 +1017,14 @@ std::span<const DevRoomTestLoadoutSpec> TestLoadouts() noexcept
 
 const RoomRect* RoomAt(int x, int y) noexcept
 {
-    for (const RoomRect& room : kRoomsData)
+    for (const auto rooms : {Rooms(), OuterSouthCorridors()})
     {
-        if (InRect(x, y, room.x0, room.y0, room.x1, room.y1))
+        for (const auto& room : rooms)
         {
-            return &room;
-        }
-    }
-    for (const RoomRect& room : kOuterSouthCorridorsData)
-    {
-        if (InRect(x, y, room.x0, room.y0, room.x1, room.y1))
-        {
-            return &room;
+            if (InRect(x, y, room.x0, room.y0, room.x1, room.y1))
+            {
+                return &room;
+            }
         }
     }
     return nullptr;
@@ -1033,14 +1032,23 @@ const RoomRect* RoomAt(int x, int y) noexcept
 
 const RoomSpec* FindRoomSpec(int room_id) noexcept
 {
-    for (const RoomSpec& spec : kContentRoomsData)
-    {
-        if (spec.id == room_id)
+    static_assert(
+        []
         {
-            return &spec;
-        }
-    }
-    return nullptr;
+            int id = 1;
+            for (const auto& room : kContentRoomsData)
+            {
+                if (room.id != id++ || room.station_count < 0 ||
+                    room.station_count > kMaxRoomStations)
+                {
+                    return false;
+                }
+            }
+            return true;
+        }());
+    return room_id > kGrandHallID && room_id <= kBuiltInContentRoomCount
+               ? &kContentRoomsData[static_cast<std::size_t>(room_id - 1)]
+               : nullptr;
 }
 
 const DoorwaySpec* FindDoorwayForWing(int wing_index) noexcept
@@ -1148,46 +1156,35 @@ int SanctuaryInteraction(int room_id, int x, int y, DevRoomNpcSpec& out) noexcep
         out = *spec;
         return npc;
     }
-    const int base = static_cast<int>(SanctuaryNpcs().size());
-    if (room_id == kGrandHallID)
+    const auto* room = FindRoomSpec(room_id);
+    if (!room && room_id != kGrandHallID)
     {
-        const int i = BuiltInStationNear(x, y, kStationPadHalfExtent);
-        if (i < 0)
-        {
-            return -1;
-        }
-        const auto& st = BuiltInStations()[static_cast<std::size_t>(i)];
-        out = {st.id,   st.label, "Workbench", st.detail,
-               room_id, st.x,     st.y,        0,
-               0,       st.room,  -1,          {{{"Open workbench", Act::OpenWorkbench, 0}}},
-               1};
-        return base + i;
+        return -1;
     }
-    if (const auto* room = FindRoomSpec(room_id))
+    const auto stations = room ? room->Stations() : BuiltInStations();
+    for (std::size_t i = 0; i < stations.size(); ++i)
     {
-        for (int i = 0; i < room->station_count; ++i)
+        const auto& st = stations[i];
+        if (!StationPadContains(st, x, y))
         {
-            const auto& st = room->stations[static_cast<std::size_t>(i)];
-            if (!RoomStationPadContains(st, x, y))
-            {
-                continue;
-            }
-            out = {st.id,
-                   st.label,
-                   "Workbench",
-                   st.detail,
-                   room_id,
-                   st.x,
-                   st.y,
-                   0,
-                   0,
-                   st.workbench_room,
-                   st.default_tab,
-                   {{{"Open workbench", Act::OpenWorkbench, 0}}},
-                   1};
-            return base + static_cast<int>(BuiltInStations().size()) + room_id * kMaxRoomStations +
-                   i;
+            continue;
         }
+        out = {st.id,
+               st.label,
+               "Workbench",
+               st.detail,
+               room_id,
+               st.x,
+               st.y,
+               0,
+               0,
+               st.workbench_room,
+               st.default_tab,
+               {{{"Open workbench", Act::OpenWorkbench, 0}}},
+               1};
+        const int offset =
+            room ? static_cast<int>(BuiltInStations().size()) + room_id * kMaxRoomStations : 0;
+        return static_cast<int>(SanctuaryNpcs().size() + i) + offset;
     }
     return -1;
 }

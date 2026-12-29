@@ -1,20 +1,16 @@
 # Dev Room
 
-The Dev Room (Developer Sanctuary) is a developer-mode-only physical sanctuary and optional
-workbench built into Enhanced. It drives live game state and retail area data, so every action
-affects the current save immediately. Use a disposable save; the Dev Room never writes a save by
-itself.
+The Dev Room includes the Dark Chrysm Lab in Area 190 and the Workbench overlay. Both affect live
+game state. Use a disposable save. The Dev Room never saves automatically.
 
-It is available when `gameplay.developer_mode` is enabled; assist locks do not hide it. Enter it
-only from safe idle gameplay via:
+Enable `gameplay.developer_mode` and enter from safe idle gameplay. Assist locks do not hide the Dev
+Room.
 
-- Developer settings -> **Enter Dev Room** (warps directly into the physical Sanctuary Plaza; shows
-  **Leave Dev Room** while inside)
-- Developer settings -> **Open Dev Room Workbench** (opens the optional overlay without warping)
-- `F9` from the field or main menu (opens the optional workbench overlay)
-- Console command `devroom` (warps into the hall; `devroom menu` opens the workbench, `devroom exit`
-  returns, `devroom hall` returns to the Grand Hall from a content room, `devroom hall <0..4>` jumps
-  straight to a workbench hall, `devroom room <id>` enters a built-in or registered content room)
+- In Developer settings, choose **Enter Dev Room** to visit the lab or **Leave Dev Room** to return.
+- Choose **Open Dev Room Workbench** or press **F9** to use the overlay from the field or main menu.
+- In the console, use `devroom` to enter, `devroom menu` to open the Workbench and `devroom exit` to
+  return. Use `devroom hall` to return to the hub, `devroom hall <0..4>` to select a Workbench hall
+  or `devroom room <id>` to visit a built-in or registered content room.
 
 The header always shows `DEV ROOM - live save edits. Use a disposable save.`
 
@@ -28,21 +24,31 @@ requests). `GuardUnauthorizedDevRoomEntry()` blocks any unauthorized Area 190 lo
 `DevRoomTick()` clamps `g_EncounterSteps = 0` every tick inside Area 190 so walking in the Sanctuary
 never triggers random encounters.
 
-## Physical Sanctuary and talking characters
+## Dark Chrysm Lab
 
-Sanctuary Plaza connects 12 rooms. Walk up to the tablet beside a door to see its destination, then
-step through. Press **Confirm** near a guide, an open book or an exhibit to see its choices. The
-Workbench is available with **F9** or from a guide.
+Follow the cyan and violet conduits from the reactor to a station. Stand on the pad in front of its
+sign and press **Confirm** to open the indicated Workbench tab. The same button lets you talk to a
+guide or inspect a book or exhibit. The tablets beside the doors name the 12 rooms.
 
-The middle of the plaza is the return pad. Step away and back onto it, talk to the Sanctuary Guide
-or press **R** to return to the field at the position and facing you left.
+| Sign | Station                      | Position | Workbench tab |
+| ---- | ---------------------------- | -------- | ------------- |
+| TEST | Stress/Benchmark Console     | (50, 36) | Diagnostics   |
+| GATE | Area Warp Gate               | (50, 20) | Areas         |
+| BOSS | Boss Arena Pod               | (75, 40) | Bosses        |
+| ITEM | Item & Shop Vault            | (25, 40) | Items         |
+| GENE | Character & Dragon Chamber   | (50, 61) | Party         |
+| VFX  | Lighting/VFX Calibration Bay | (25, 20) | Diagnostics   |
+
+The two Diagnostics stations let you inspect the scene under load. For lighting comparisons, use the
+two doors north of VFX. To return to the field, step off the reactor and back onto its central seal,
+talk to the Sanctuary Guide or press **R**.
 
 ### Explicit state machine
 
 All Dev Room navigation flows through `bof3::detail::Fsm` using `runtime::DevRoomPhase`:
 
 - `Inactive`: party is in normal retail play outside area 190.
-- `GrandHall`: party is inside the 3x3 Sanctuary Plaza (`active_room_id = 0`).
+- `GrandHall`: party is inside the Dark Chrysm Lab hub (`active_room_id = 0`).
 - `SubRoom`: party is inside a walk-in content room (`active_room_id > 0`) with a bookmarked
   `return_wing`, `return_position`, and `return_facing`.
 - `BattlePreview`: in-arena battle launched from the Grand Hall or a SubRoom with zero area warp;
@@ -78,17 +84,20 @@ chamber and press **Confirm** to inspect its stats, drops and resistances or sta
 The books in the Sanctum and Menagerie list more encounters. Select a guide or a book to see the
 choices. The Workbench's Bosses tab has the full list of story fights.
 
-### Visit the Dark Lab
+In the Gaist duel (Bosses entry 35), the two tripods are battle targets. The Cliff forge supplies
+their flames. The hidden torch actors keep their target slots.
 
-Take the second doorway in the Visual Lab at `(30, 15)`, next to the Visual & Weather Stage. From
-inside the Sanctuary, you can also enter `devroom room 12` in the console.
+### Visit the Dark Lab observatory
 
-Follow the blue rails onto the steel floor. With the Diorama scene selected, walk between the blue
-lamps and turn the camera to check the light on the grating and the shadows at the party's feet. The
-room uses floor panels, rails and lamps from Myria Station on your mounted disc. It stays in the
-Sanctuary, so the story events at Myria Station never run. Talk to the Lab Technician to check the
-camera or visit the Sprite Gallery or Visual & Weather Stage. The south doorway at `(50, 53)`
-returns you to the Grand Hall.
+Take the Visual Lab doorway at `(30, 15)` or enter `devroom room 12`. The observatory uses the Myria
+Station grating from the mounted disc while staying in Area 190. Its room ID and `dark_lab` slug are
+unchanged.
+
+Rotate the camera over the service shafts to compare the amber pool lights with the cyan pylons. The
+polished panels use painted reflections. The glass, conduits and central seals also supply light to
+presets with Radiance Cascades. The drifting motes share the weather stage's field actor slot. Talk
+to the Lab Technician to check the camera or visit the Sprite Gallery or Visual & Weather Stage. The
+south doorway at `(50, 53)` returns to the hub.
 
 ### Custom rooms and stations
 
@@ -107,7 +116,8 @@ Use the native C++ hooks to register custom rooms and stations.
 | `src/sdk/runtime/dev_room.h`              | Fixed-layout `runtime::DevRoom` ABI, `DevRoomNpcAction`, and extension registration   |
 | `src/games/bof3/dev/dev_room_layout.h`    | Pure-C++ geometry constants, entry-gate predicate, `Fsm`, and `std::span` accessors   |
 | `src/games/bof3/dev/dev_room_layout.cpp`  | Static room/doorway/station/NPC/loadout tables, lookups, and `Fsm` method definitions |
-| `src/games/bof3/dev/sanctuary_terrain.h`  | Disc tiles, room floor plans, raised surfaces and walkable paths                      |
+| `src/games/bof3/dev/sanctuary_terrain.*`  | Tile descriptors, floor plans, raised fixtures, walkable paths and service shafts     |
+| `src/games/bof3/dev/dark_lab.h`           | Indexed glass, station stencils, reactor dials, reflections and emitter coordinates   |
 | `src/games/bof3/dev/dev_room_internal.h`  | Private cross-TU declarations shared by the Dev Room game TUs                         |
 | `src/games/bof3/dev/dev_room.cpp`         | Runtime lifecycle, safe entry/unauthorized guards, battle launch, NPC choices, tick   |
 | `src/games/bof3/dev/dev_room_world.cpp`   | Area 190 map painting, NPC actor spawning/facing, doorways, bounds, and HUD snapshots |
