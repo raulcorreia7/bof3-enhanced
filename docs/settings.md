@@ -229,14 +229,14 @@ Preset (applying a Look can reset scene controls).
 
 All scene presets preserve the game's original bright palette by default (`base_light = 100`,
 `color_grade = "off"`, `experimental_shadow_mode = "off"`). Lower **Scenery Brightness**
-(`video.base_light`, `75`-`100%`) or choose a **Color Grade** manually if you want a darker or
+(`video.base_light`, `50`-`100%`) or choose a **Color Grade** manually if you want a darker or
 stylized look for lamps and spells.
 
 - **Vanilla:** turns all scene lighting and effects off.
 - **Crisp HD:** subtle in-world lights, Modern Shadows, contact shadows, and low ambient occlusion.
 - **2D HD:** radiance cascades, water effects, subtle bloom, PBR shading, and spell/combat effects.
 - **2D HD+:** high-detail radiance with All Spell Lights, stronger materials, and spell auras.
-- **Diorama:** high radiance, medium ambient occlusion, subtle bloom, and **Diorama Details**
+- **Diorama:** high radiance, medium ambient occlusion, balanced bloom, and **Diorama Details**
   enabled at original brightness and color grade. **Depth of Field** starts off so the whole scene
   stays sharp; turn it on to soften distant backgrounds while keeping actors and menus sharp.
 
@@ -372,7 +372,7 @@ surface_sheen = "off"  # off, subtle, balanced, strong
 depth_of_field = "off"  # off, subtle, balanced, strong
 bloom = "off"  # off, subtle, balanced, strong
 radiance_cascades = "off"  # off, low, medium, high, ultra
-base_light = 100  # Scenery Brightness with Radiance Cascades (75 to 100 percent; 100 preserves original brightness)
+base_light = 100  # Scenery Brightness with Radiance Cascades (50 to 100 percent; 100 preserves original brightness)
 radiance_all_lighting = false  # Let every bright spell, spark and beam light nearby surfaces when Radiance Cascades is on
 contact_shadows = "off"  # off, subtle, balanced, strong
 pbr_micro_relief = "off"  # off, subtle, balanced, strong
@@ -381,9 +381,9 @@ spell_particles = "off"  # off, subtle, balanced, strong
 modern_shadows = true  # Cast depth-aware 3D projected shadows from actors and scenery without darkening the scene
 hide_painted_shadows = false  # Hide baked-in PS1 painted ground shadows on field maps
 soft_shadows = "low"  # off, low, medium, high, ultra
-light_intensity = 65  # Brightness of colored light and shafts
-light_reach = 80  # Distance traveled by light from fires and spells
-shadow_strength = 55  # Darkness of projected sprite shadows
+light_intensity = 65  # Brightness of colored light and shafts (25 to 300 percent)
+light_reach = 80  # Distance traveled by light from fires and spells (25 to 250 percent)
+shadow_strength = 55  # Darkness of projected sprite shadows (0 to 250 percent)
 ambient_occlusion = "off"  # off, low, medium, high, ultra
 rim_lighting = "off"  # off, subtle, balanced, strong
 ambient_particles = "off"  # off, subtle, balanced, strong

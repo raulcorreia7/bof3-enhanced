@@ -159,15 +159,6 @@ public void autoClassifySurfacePbr(float3 baseSrgb, float maxBase, bool ground, 
     }
 }
 
-public float2 microReliefGradient(Sampler2D sceneTex, int2 fragPx, int2 srcMin, int2 srcMax)
-{
-    float lR = luma709(sceneTex.Load(int3(clamp(fragPx + int2(1, 0), srcMin, srcMax), 0)).rgb);
-    float lL = luma709(sceneTex.Load(int3(clamp(fragPx + int2(-1, 0), srcMin, srcMax), 0)).rgb);
-    float lD = luma709(sceneTex.Load(int3(clamp(fragPx + int2(0, 1), srcMin, srcMax), 0)).rgb);
-    float lU = luma709(sceneTex.Load(int3(clamp(fragPx + int2(0, -1), srcMin, srcMax), 0)).rgb);
-    return float2(lR - lL, lD - lU);
-}
-
 public float evalMicroReliefFactor(float2 gMicro, float strength, float2 sunDir)
 {
     float edgeAtten = 1.0 / (1.0 + length(gMicro) * 3.0);

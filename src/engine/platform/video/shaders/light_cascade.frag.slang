@@ -26,7 +26,17 @@ bool endsRay(float2 uv, float4 s, float dt, float attenStep,
 {
     if (any(uv < float2(0.0, 0.0)) || any(uv >= float2(1.0, 1.0)))
         return true;
-    if (s.a >= 0.995)
+    // The logical field encodes depth breaks as opaque cells. A filtered tap
+    // straddling a break must not carry a far corner through its solid half.
+    static const float kOpaque = 0.995;
+    static const float kHalfCoverage = 0.5;
+    if (s.a >= kHalfCoverage && s.a < kOpaque)
+    {
+        float4 cell = field.Load(int3(int2(uv * float2(texSize2D(field))), 0));
+        if (cell.a >= kOpaque)
+            s = cell;
+    }
+    if (s.a >= kOpaque)
     {
         sum += transmission * s.rgb;
         return true;
@@ -293,7 +303,7 @@ float4 main(FragmentInput input) : SV_Target0
     float farStride = grid.z * 2.0;
     bool hasSource = nearEmission(probe, invFieldSize, tiles);
     // Quality changes probe spacing, never absorption per logical pixel.
-    static const float decayRate = 0.020;
+    static const float decayRate = 0.013;
 
     float3 sum = float3(0.0, 0.0, 0.0);
     if (isC0)

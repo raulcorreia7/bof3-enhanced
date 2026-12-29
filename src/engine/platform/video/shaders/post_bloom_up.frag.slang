@@ -1,4 +1,5 @@
 import post_common;
+import light_coverage;
 import color_space;
 
 [[vk::binding(1, 2)]]
@@ -28,7 +29,24 @@ float4 main([[vk::location(0)]] float2 vUv : TEXCOORD0) : SV_Target0
     float3 zero = float3(0.0, 0.0, 0.0);
     float3 gamma = float3(2.2, 2.2, 2.2);
     if (params.w > 1.5)
-        return float4(pow(max(base, zero), gamma) + glow, 1.0);
+        base = pow(max(base, zero), gamma);
+    if (params.z > 0.0)
+    {
+        float alpha = texSrc.Load(int3(int2(clamp(b.pos, b.minTexel, b.maxTexel)), 0)).a;
+        if (!matchesSceneSample(alpha, false))
+            glow = 0.0;
+        // SDR bloom follows the lighting shoulder. Limit only the added light
+        // by the brightest channel's remaining range so the hue stays stable.
+        static const float kSdrProtection = 2.0;
+        if (params.z == kSdrProtection)
+        {
+            float room = saturate(1.0 - max3(base));
+            static const float kMinRange = 1e-5;
+            glow *= room / max(room + max3(glow), kMinRange);
+        }
+    }
+    if (params.w > 1.5)
+        return float4(base + glow, 1.0);
     float3 color = params.w > 0.5 ? pow(pow(max(base, zero), gamma) + glow, 1.0 / gamma)
                                   : max(base + glow, zero);
     return float4(color, 1.0);

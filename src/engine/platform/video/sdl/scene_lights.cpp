@@ -425,6 +425,10 @@ std::array<float, kVec4Count> ProjectLampFoot(const DisplayPageState& page,
                                               const LightView& view, int margin,
                                               RenderDynamicLight& light)
 {
+    // Wall wicks can lack a separate floor anchor. Scale their direct range
+    // even when there is no support plane for a reflected pool.
+    const float native_radius = light.radius;
+    light.radius *= view.reach;
     if (post_owner != 0U)
     {
         const auto posts = std::span{page.posts}.first(page.post_count);
@@ -458,7 +462,7 @@ std::array<float, kVec4Count> ProjectLampFoot(const DisplayPageState& page,
     constexpr std::uint32_t kGlassAmber = 0xFF801CU; // wickLight glass tint in bof3_light_sources.
     // A broad fire can sit low in its hearth. Both the height and the spread of
     // the source constrain the pool of light on the supporting plane.
-    const float spread = std::max(height * 0.72F, light.radius * 0.4F);
+    const float spread = std::max(height * 0.72F, native_radius * 0.4F);
     const float radius = std::clamp(spread * view.reach, 4.0F, 80.0F);
     light.radius = std::max(light.radius, std::sqrt(height * height + radius * radius));
     if (light.color_rgb == kWarmFixture)
@@ -1068,10 +1072,18 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
                                animate, &ProjectViewLight};
     std::array<RenderDynamicLight, kMaxDynamicLights + FixtureList::kCapacity> lights{};
     const auto count = FillViewLights(lights.data(), kMaxDynamicLights, &query);
-    if (HasRenderMaterialOverrides())
+    const auto mat = HasRenderMaterialOverrides()
+                         ? ResolveRenderMaterialForClass(MaterialSurfaceClass::Ground)
+                         : RenderMaterialProfile{};
+    mod.header[1] = mat.active ? mat.emissive_gain : 1.0F;
+
+    // Only the radiance field receives extra emission. The visible lamp retains
+    // its original palette and the composite shoulder limits reflected energy.
+    constexpr float kWorldEmissionGain = 3.0F;
+    const bool world_lights = HasModernWorldLights(present.light_controls);
+    if (world_lights && !present.flash_reduction)
     {
-        const auto mat = ResolveRenderMaterialForClass(MaterialSurfaceClass::Ground);
-        mod.header[1] = mat.active ? mat.emissive_gain : 1.0F;
+        mod.header[1] *= kWorldEmissionGain;
     }
 
     auto& tracker = LocalLightTracker();
@@ -1082,7 +1094,6 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
     }
     LocalSelection selection{};
     std::array<std::array<float, kVec4Count>, FixtureList::kCapacity> supports{};
-    const bool world_lights = HasModernWorldLights(present.light_controls);
     const bool want_local_3d =
         world_lights || (present.light_controls.modern_shadows && present.soft_shadows > 0);
     if (want_local_3d && mod.view[3] > 0.0F)
@@ -1160,7 +1171,9 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
                             { return i >= count && supports[i - count][2] > 0.0F; }))
     {
         const float night = std::clamp(0.5F - std::sin(sun_phase * kTwoPi), 0.0F, 1.0F);
-        adaptation = std::lerp(0.20F, 1.60F, night * night * (3.0F - 2.0F * night));
+        constexpr float kDayReturn = 0.30F;
+        constexpr float kNightReturn = 2.10F;
+        adaptation = std::lerp(kDayReturn, kNightReturn, night * night * (3.0F - 2.0F * night));
     }
     for (std::size_t i = 0U; i < selection.count; ++i)
     {
@@ -1404,12 +1417,16 @@ LightCompositeModUbo BuildLightCompositeModUbo(const GPUContext& gpu, const Fiel
     ubo.view = BuildViewProjectionVec(gpu, view.ubo, has_depth);
     ubo.key = BuildDirectionalKeyVec(sun_phase, field, lc.diorama_details || modern_shadows_active,
                                      atmo, atmo_prof);
-    const int retained = gpu.present.TrimScenery() ? std::clamp(lc.base_light, 75, 100) : 100;
+    const int retained =
+        gpu.present.TrimScenery()
+            ? std::clamp(lc.base_light, kMinSceneryBrightness, kFullSceneryBrightness)
+            : kFullSceneryBrightness;
     constexpr float kUnitPercent = 0.01F;
     const bool gallery = lc.diorama_details && field.light_atlas == SceneAtlasSanctuary;
     const float ground_profile = field.region == SceneMap ? 1.0F : (gallery ? -1.0F : 0.0F);
     ubo.local_ctrl = {static_cast<float>(view.local_3d_count), has_light_vis ? 1.0F : 0.0F,
-                      ground_profile, static_cast<float>(100 - retained) * kUnitPercent};
+                      ground_profile,
+                      static_cast<float>(kFullSceneryBrightness - retained) * kUnitPercent};
     for (std::size_t i = 0U; i < view.local_3d_count; ++i)
     {
         const auto& l = view.local_3d[i];

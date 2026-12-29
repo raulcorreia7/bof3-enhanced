@@ -42,7 +42,7 @@ float4 main(PsxVertOut v) : SV_Target0
     bool overlay = fragUbo.fragCtrl.z == 0u;
     if (v.textureMode != 0u)
     {
-        int2 resolved = int2(resolveTexelAt(v, int2(floor(resolveAuxStableUV(v)))));
+        int2 resolved = int2(resolveTexelAt(v, int2(floor(resolveAuxStableUV(v, details)))));
         float4 texel = fetchResolvedTexel(v, resolved);
         if (!isTexelOpaque(texel))
             discard;

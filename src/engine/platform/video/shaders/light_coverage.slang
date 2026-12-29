@@ -37,3 +37,33 @@ public float actorHeight(float tag)
         return float(code - 184 + 38);
     return tag * 128.0 - 32.0;
 }
+
+// Presentation alpha carries the visible sample's owner on either side of the PS1 STP
+// threshold. Canonical VRAM, blended fragments and untagged samples keep their own alpha.
+public static const uint kWorldCoverageBit = 1u << 24u;
+public static const float kActorSample = 0.375;
+public static const float kScenerySample = 0.125;
+public static const float kAlphaTolerance = 1.0 / 255.0;
+public static const float kFirstActorTag = 191.5;
+public static const float kActorTagEnd = 251.5;
+public static const float kSemiActorOffset = 128.0;
+public bool isActorTag(float tag)
+{
+    return tag > kFirstActorTag && tag < kActorTagEnd;
+}
+
+public static const float kFirstReceiver = 0.1;
+public static const float kRaisedCoverage = 0.9;
+public static const float kGroundCoverage = 253.5 / 255.0;
+public static const int kSpellCoverage = 253;
+
+public bool actorCoverage(float tag)
+{
+    return tag >= kFirstReceiver && tag < kRaisedCoverage;
+}
+
+public bool matchesSceneSample(float alpha, bool actor)
+{
+    float marker = min(alpha, 1.0 - alpha);
+    return abs(marker - (actor ? kScenerySample : kActorSample)) > kAlphaTolerance;
+}

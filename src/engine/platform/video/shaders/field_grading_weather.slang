@@ -409,7 +409,10 @@ float3 detail(int2 fragPx, int2 srcMin, int2 srcMax, float3 base)
     static const int2 offsets[4] = {int2(1, 0), int2(-1, 0), int2(0, 1), int2(0, -1)};
     float3 sum = 0.0;
     for (int i = 0; i < 4; ++i)
-        sum += fieldRgb(scene.Load(int3(clamp(fragPx + offsets[i], srcMin, srcMax), 0)).rgb);
+    {
+        float4 tap = scene.Load(int3(clamp(fragPx + offsets[i], srcMin, srcMax), 0));
+        sum += matchesSceneSample(tap.a, false) ? fieldRgb(tap.rgb) : base;
+    }
     return base + clamp((base - sum * 0.25) * 0.22, float3(-0.028, -0.028, -0.028),
                         float3(0.028, 0.028, 0.028));
 }
@@ -553,17 +556,18 @@ float3 gradeAndDaylight(float3 base, int palette, float sunPhase, float sunSin, 
                         lerp(float3(1.0, 1.0, 1.0), kelvinTint, dayMix));
 }
 
-float sampleEmitLin(float2 p)
+float sampleEmitLin(float2 p, float tag, float depth, float2 q)
 {
-    float4 s = surfaceClamped(p);
-    if (s.a < 0.1)
+    if (!sameReceiver(p, tag, depth, q))
         return -1.0;
+    float4 s = surface(q);
     float pk = max3(s.rgb);
     return pk * pk;
 }
 
-float smoothEmitEnergy(float2 p)
+float smoothEmitEnergy(float2 p, float tag)
 {
+    float depth = sampleViewDepth(p);
     float2 base = floor(p - 0.5) + 0.5;
     float2 f = clamp(p - 0.5 - floor(p - 0.5), float2(0.0, 0.0), float2(1.0, 1.0));
     float bSum = 0.0;
@@ -577,7 +581,7 @@ float smoothEmitEnergy(float2 p)
     };
     for (int i = 0; i < 4; ++i)
     {
-        float e = sampleEmitLin(base + bo[i]);
+        float e = sampleEmitLin(p, tag, depth, base + bo[i]);
         if (e >= 0.0)
         {
             bSum += e * bw[i];
@@ -597,7 +601,7 @@ float smoothEmitEnergy(float2 p)
     };
     for (int i = 0; i < 4; ++i)
     {
-        float e = sampleEmitLin(p + cardinals[i]);
+        float e = sampleEmitLin(p, tag, depth, p + cardinals[i]);
         if (e >= 0.0)
         {
             sum += e * 0.11;

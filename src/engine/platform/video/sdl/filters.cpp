@@ -302,7 +302,7 @@ void RunBloomPass(FrameCommands cmd, PassSource& src, int mip_w, int mip_h, int 
 {
     constexpr float kBloomThreshold = 0.85F;
     constexpr float kLinearBloomThreshold = 0.70F;
-    constexpr float kBloomStrength = 0.09F;
+    constexpr float kBloomStrength = 0.115F;
     constexpr float kBloomRadius = 1.15F;
     constexpr float kMipBlendWeight = 0.65F;
     constexpr float kBloomRadiusBase = 0.80F;
@@ -318,14 +318,18 @@ void RunBloomPass(FrameCommands cmd, PassSource& src, int mip_w, int mip_h, int 
     SDL_GPUGraphicsPipeline* pup =
         EnsurePostPipeline(PostPass(PostSlot::BloomUp), kPostBloomUpFragSpv, kPostBloomUpFragSpvLen,
                            fmt, kTwoSamplers);
-    if (!up || !pup ||
-        !PrepareBloomMips(mips, static_cast<unsigned>(mip_w), static_cast<unsigned>(mip_h),
-                          mip_fmt))
+    if (!up || !pup || !PrepareBloomMips(mips, full_w, full_h, mip_fmt))
     {
         return;
     }
     PresentUbo u0 = MakePresentUbo(src.rect, src.tex_w, src.tex_h, mips[0].rect, 1.0F);
     const bool linear_bloom = fmt != kPostFmt;
+    // Only scene passes need coverage and headroom. The inner mips carry light.
+    const auto& present = ActiveGPU().present;
+    constexpr float kProtectActors = 1.0F;
+    constexpr float kProtectActorsAndSdr = 2.0F;
+    const bool protect = HasModernWorldLights(present.light_controls);
+    u0.disp_w = protect ? kProtectActors : 0.0F;
     u0.disp_h = linear_bloom ? kLinearBloomThreshold : kBloomThreshold;
     u0.pad = linear_bloom && !src.Linear() ? 1.0F : 0.0F;
     DrawFullscreenPass(cmd, mips[0].down_pipe, mips[0].down, false, mips[0].rect, src.tex, u0,
@@ -342,6 +346,7 @@ void RunBloomPass(FrameCommands cmd, PassSource& src, int mip_w, int mip_h, int 
     {
         auto& cur = mips[idx - 1U];
         PresentUbo uup = MakePresentUbo(cur.rect, cur.w, cur.h, cur.rect, kMipBlendWeight);
+        uup.disp_w = 0.0F;
         uup.disp_h = 1.0F;
         DrawFullscreenPassBindings(cmd, cur.up_pipe, cur.up, false, cur.rect,
                                    {{{cur.down, linear}, {coarse, linear}}}, uup, true);
@@ -350,6 +355,7 @@ void RunBloomPass(FrameCommands cmd, PassSource& src, int mip_w, int mip_h, int 
     const float scale = EffectIntensityScalar(intensity);
     PresentUbo uup =
         MakePresentUbo(src.rect, src.tex_w, src.tex_h, dst, kBloomStrength * scale * bloom_damp);
+    uup.disp_w = protect && !present.HdrActive() ? kProtectActorsAndSdr : u0.disp_w;
     uup.disp_h = kBloomRadius * (kBloomRadiusBase + (kBloomRadiusGain * scale));
     const auto color = WorldColor(fmt);
     uup.pad = color == SceneColor::Linear && !src.Linear() ? 2.0F : u0.pad;
@@ -612,14 +618,15 @@ struct CascadeQualitySpec
     int spacing;
     int levels;
     float refine_flag;
+    float energy;
 };
 
 constexpr std::array<CascadeQualitySpec, 5> kCascadeQualitySpecs = {{
-    {4, 4, 0.5F}, // 0: No retail sources, explicit pack lights only
-    {4, 4, 0.5F}, // 1: Short reach, keep the same near-field occlusion as Medium
-    {4, 5, 0.5F}, // 2: Medium, refine through the 8-pixel grid
-    {2, 6, 0.5F}, // 3: High, same physical reach with a denser grid
-    {2, 6, 1.0F}, // 4: Ultra
+    {4, 4, 0.5F, 1.0F}, // 0: No retail sources, explicit pack lights only
+    {4, 4, 0.5F, 0.85F}, // 1: Short reach, keep the same near-field occlusion as Medium
+    {4, 5, 0.5F, 1.10F}, // 2: Medium, refine through the 8-pixel grid
+    {2, 6, 0.5F, 1.35F}, // 3: High, same physical reach with a denser grid
+    {2, 6, 1.0F, 1.60F}, // 4: Ultra
 }};
 
 constexpr CascadeQualitySpec ResolveCascadeQuality(int quality) noexcept
@@ -658,8 +665,8 @@ LightView MakeLightView(const PassSource& src, SceneEnvironment region, float fa
             ? static_cast<float>(gpu.present.light_controls.shadow_strength) * kPercent
             : 0.0F;
     ubo.disp_h = base_shadow;
-    ubo.disp_w =
-        static_cast<float>(gpu.present.light_controls.light_intensity) * kPercent * fade * rad_mul;
+    ubo.disp_w = static_cast<float>(gpu.present.light_controls.light_intensity) * kPercent * fade *
+                 rad_mul * spec.energy;
     ubo.pad = CompositeFlags(gpu, region, eff.soft_shadows);
     constexpr float kBattleReach = 0.65F;
     const float reach =

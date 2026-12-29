@@ -134,6 +134,10 @@ void PushFragUniforms(SDL_GPUCommandBuffer* cmd, unsigned dither_scale, bool can
     {
         ++tex_scale_shift;
     }
+    constexpr std::uint32_t kWorldCoverageBit = 1U << 24U;
+    const auto& present = ActiveGPU().present;
+    const bool world_coverage = present.scene_layer == psx::SceneLayer::World &&
+                                (present.SceneEffectsEnabled() || present.field_effects.Enabled());
     const std::uint32_t base_flags =
         canonical ? 0U
                   : ((ActiveGPU().present.color_24bit ? 1U : 0U) | (encoded_filter << 1U) |
@@ -141,6 +145,7 @@ void PushFragUniforms(SDL_GPUCommandBuffer* cmd, unsigned dither_scale, bool can
                      (DitherOverrideBits() << kDitherShift) | (use_msaa ? kMsaaFlagBit : 0U) |
                      (dither_off_x << kDitherOffShift) | (tex_policy << kTexPolicyShift) |
                      (is_overlay ? kOverlayLayerFlagBit : 0U) | pixel_smooth_bits |
+                     (world_coverage ? kWorldCoverageBit : 0U) |
                      (ActiveGPU().present.flash_reduction ? kReducedFlashBit : 0U) |
                      (run && run->generated ? kGeneratedTextureBit : 0U) | DioramaFragFlagBits());
     const std::uint32_t shader_flags =
@@ -1227,12 +1232,13 @@ constexpr auto kLightLampAlpha = kLightRaisedAlpha - 1;
 constexpr auto kLightOpaqueEffectAlpha = kLightLampAlpha - 1;
 constexpr int kLightMaxHeight = kLightOpaqueEffectAlpha - kLightActorAlpha - 1;
 
-void TagAnchoredVertices(std::span<GPUVertex> vertices, int anchor_y) noexcept
+void TagAnchoredVertices(std::span<GPUVertex> vertices, int anchor_y,
+                         int base = kLightActorAlpha) noexcept
 {
     for (auto& vertex : vertices)
     {
         const int height = std::clamp(anchor_y - vertex.y, 0, kLightMaxHeight);
-        vertex.a = static_cast<std::uint8_t>(kLightActorAlpha + height);
+        vertex.a = static_cast<std::uint8_t>(base + height);
     }
 }
 
@@ -1283,6 +1289,12 @@ void TagLightVertices(std::span<GPUVertex> vertices, bool semi, const SDL_Rect& 
         }
         else
         {
+            if (owner.anchored && !owner.raised)
+            {
+                // In mixed STP cells only opaque texels own the actor mask.
+                constexpr int kSemiActorAlpha = kLightActorAlpha - kSemiAlpha;
+                TagAnchoredVertices(vertices, owner.anchor_y, kSemiActorAlpha);
+            }
             TagLightEffect(vertices, owner.raised);
         }
         return;

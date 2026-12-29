@@ -1700,6 +1700,7 @@ void TestTextureBrightmap()
     platform::gfx::SetTextureScale(0);
 }
 
+constexpr SDL_Rect kLightActorRect{180, 90, 12, 24};
 const void* g_light_model = nullptr;
 const void* g_raised_effect = nullptr;
 const void* g_anchored_effect = nullptr;
@@ -1749,7 +1750,7 @@ void DrawLightScene(bool emitter, int source_x, int page, std::array<unsigned ch
     {
         tile(&layers[1], {source_x, 100, 10, 10}, {192, 64, 0}, emitter);
     }
-    g_light_actor = tile(&layers[1], {180, 90, 12, 24}, actor_color, false);
+    g_light_actor = tile(&layers[1], kLightActorRect, actor_color, false);
     g_light_model = tile(&layers[1], {230, 82, 30, 32}, {48, 96, 128}, false);
     tile(&layers[1], {0, 0, 320, 240}, {48, 96, 128}, false);
     auto* mode = AllocPrim<DR_MODE>();
@@ -2457,14 +2458,15 @@ void TestSpellLighting()
 
 void TestSpriteLightResponse()
 {
+    constexpr int kLampX = 169;
     BeginCanvas(1U);
     platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Stretch));
     const auto sample = [](int quality, unsigned char shade)
     {
         platform::gfx::SetSceneLighting(quality, 0);
-        DrawLightScene(true, 169, 0, {shade, shade, shade});
+        DrawLightScene(true, kLampX, 0, {shade, shade, shade});
         const auto image = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
-        return image.at(GridIdx(180, 104, kSwapBufferWidth) * 3U);
+        return image.at(GridIdx(kLightActorRect.x, 104, kSwapBufferWidth) * 3U);
     };
     const auto outline = sample(0, 8);
     const auto fabric = sample(0, 112);
@@ -2473,6 +2475,49 @@ void TestSpriteLightResponse()
         CHECK(sample(quality, 8) <= outline + 1);
         CHECK(sample(quality, 112) > fabric);
     }
+    // Repainting a non-emitting actor must leave the adjacent lit floor byte-identical.
+    constexpr int kMedium = 2;
+    for (const int scale : {1, 2, 4})
+    {
+        BeginCanvas(static_cast<unsigned>(scale));
+        platform::gfx::SetPostEffects({.bloom = platform::gfx::kMaxEffectIntensity});
+        platform::gfx::SetSceneLighting(kMedium, kMedium,
+                                        {.hide_painted_shadows = true,
+                                         .pbr_shading = 1,
+                                         .modern_shadows = true,
+                                         .modern_lighting = true});
+        const int width = kSwapBufferWidth * scale;
+        const int height = kSwapBufferHeight * scale;
+        DrawLightScene(true, kLampX, 0, {8, 8, 8});
+        const auto dark = CapturePresentVec(width, height);
+        DrawLightScene(true, kLampX, 0, {240, 80, 48});
+        const auto warm = CapturePresentVec(width, height);
+        const int left = kLightActorRect.x * scale;
+        const int top = kLightActorRect.y * scale;
+        const int right = left + kLightActorRect.w * scale;
+        const int bottom = top + kLightActorRect.h * scale;
+        const auto differs = [&](int x, int y)
+        {
+            constexpr auto kRgbBytes = 3U;
+            const auto offset = GridIdx(x, y, width) * kRgbBytes;
+            return std::memcmp(dark.data() + offset, warm.data() + offset, kRgbBytes) != 0;
+        };
+        CAPTURE(scale);
+        CHECK(differs(left, top));
+        unsigned changed = 0;
+        for (int y = top; y < bottom; ++y)
+        {
+            changed += differs(left - 1, y);
+            changed += differs(right, y);
+        }
+        for (int x = left - 1; x <= right; ++x)
+        {
+            changed += differs(x, top - 1);
+            changed += differs(x, bottom);
+        }
+        CHECK(changed == 0U);
+    }
+    platform::gfx::SetPostEffects({});
     platform::gfx::SetSceneLighting(0, 0);
     platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Fit));
 }

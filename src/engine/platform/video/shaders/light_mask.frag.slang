@@ -67,6 +67,7 @@ LightMaskOut main(PsxVertOut v)
     if (v.vertexColor.a < 0.25)
         discard;
     bool overlay = fragUbo.fragCtrl.z == 0u;
+    bool details = (fragUbo.fragCtrl.z & kMaskFlagDiorama) != 0u;
     uint pageKey = v.tpage & 0x1ffu;
     if (overlay)
     {
@@ -79,7 +80,7 @@ LightMaskOut main(PsxVertOut v)
     int2 resolved = int2(0, 0);
     if (v.textureMode != 0u)
     {
-        resolved = int2(resolveTexelAt(v, int2(floor(resolveAuxStableUV(v)))));
+        resolved = int2(resolveTexelAt(v, int2(floor(resolveAuxStableUV(v, details)))));
         texel = fetchResolvedTexel(v, resolved);
         if (!isTexelOpaque(texel))
             discard;
@@ -117,12 +118,18 @@ LightMaskOut main(PsxVertOut v)
         color = min(texel.rgb * color * (255.0 / 128.0), float3(1.0, 1.0, 1.0));
     }
     float tag = v.vertexColor.a * 255.0;
+    // PS1 mixed cells blend only texels carrying STP. The rest replace the
+    // backdrop and must use the same height as a fully opaque actor.
+    if (semi && v.textureMode != 0u && texel.a < 0.5 && isActorTag(tag + kSemiActorOffset))
+    {
+        tag += kSemiActorOffset;
+        semi = false;
+    }
     if (int(round(tag)) == kLightFlameAlpha)
         tag = 129.0;
     bool allLighting = (fragUbo.fragCtrl.z & kMaskFlagAllLighting) != 0u;
-    bool details = (fragUbo.fragCtrl.z & kMaskFlagDiorama) != 0u;
     bool shadowMask = (fragUbo.fragCtrl.z & kMaskFlagShadowMask) != 0u;
-    float coverage = tag > 191.5 && tag < 251.5 ? (tag - 160.0) / 128.0 : 1.0;
+    float coverage = isActorTag(tag) ? (tag - 160.0) / 128.0 : 1.0;
     // Both mask encodings must agree on the foot row. Hardware UNORM8
     // rounding at a half step can differ from the shader's own rounding.
     if (shadowMask && coverage < 0.9)
@@ -132,8 +139,8 @@ LightMaskOut main(PsxVertOut v)
     // The Dauna plank floor shares a spell atlas page. A projected, opaque
     // arena surface keeps its depth. Authored effect draws still take priority.
     bool arenaSurface = !semi && !isOpaqueEffect && v.vInvViewDepth > 0.0;
-    bool isBattleFxPage = battle && isBattleSpellAtlasPage(pageKey) &&
-                          (!shadowMask || (coverage >= 0.9 && !arenaSurface));
+    bool isBattleFxPage = battle && !actorCoverage(coverage) && isBattleSpellAtlasPage(pageKey) &&
+                          (!shadowMask || !arenaSurface);
     if (lightMaskModUbo.ruleHeader.z < 0 && isBattleFxPage && (semi || isOpaqueEffect))
         discard;
     if (tag > 252.5 && tag < 254.5)

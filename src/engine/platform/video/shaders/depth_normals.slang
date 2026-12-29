@@ -92,6 +92,32 @@ float spriteFootRow(float y, float height)
     return floor(y) + floor(height) + 1.0;
 }
 
+// An actor's interpolated height changes every row, but its foot row is stable.
+// Unknown depth and projected geometry cannot share a reconstruction footprint.
+static const float kReceiverDepthBreak = 0.024;
+
+bool sameReceiver(float2 p, float tag, float depth, float2 q)
+{
+    if (!inLightView(q))
+        return false;
+    float other = surface(q).a;
+    if (other < kFirstReceiver)
+        return false;
+    if (actorCoverage(tag))
+    {
+        if (!actorCoverage(other) ||
+            spriteFootRow(p.y, actorHeight(tag)) != spriteFootRow(q.y, actorHeight(other)))
+            return false;
+        // Two actors may share a screen row on opposite sides of a ledge.
+        float actorZ = sampleActorDepth(p);
+        return abs(sampleActorDepth(q) - actorZ) <= actorZ * kReceiverDepthBreak;
+    }
+    if (actorCoverage(other) || (tag >= kGroundCoverage) != (other >= kGroundCoverage) ||
+        (int(round(tag * 255.0)) == kSpellCoverage) != (int(round(other * 255.0)) == kSpellCoverage))
+        return false;
+    return abs(sampleViewDepth(q) - depth) <= depth * kReceiverDepthBreak;
+}
+
 float2 spriteSupport(float2 p, float height)
 {
     return float2(floor(p.x) + 0.5, spriteFootRow(p.y, height) + 0.5);
@@ -277,18 +303,45 @@ float3 reconstructDepthNormal(float2 p, float dC, float focal, float2 principal,
                          float3(0.0, 0.0, 1.0));
 }
 
+struct SurfacePaint
+{
+    int2 pixel;
+    float2 position;
+    float tag;
+    float depth;
+    float luma;
+};
+
+// At a cutout the normal kernel extends the receiver's own paint. Source taps
+// are measured in rendered pixels, while the depth and ownership maps are logical.
+float receiverLuma(SurfacePaint paint, int2 offset)
+{
+    int2 texel = paint.pixel + offset;
+    float2 q = (float2(texel) + 0.5 - srcRect.xy) * (maskRect.zw / srcRect.zw);
+    if (!sameReceiver(paint.position, paint.tag, paint.depth, q))
+        return paint.luma;
+    float4 sample = scene.Load(int3(texel, 0));
+    return matchesSceneSample(sample.a, actorCoverage(paint.tag)) ? luma709(sample.rgb) : paint.luma;
+}
+
+float2 microReliefGradient(SurfacePaint paint)
+{
+    return float2(receiverLuma(paint, int2(1, 0)) - receiverLuma(paint, int2(-1, 0)),
+                  receiverLuma(paint, int2(0, 1)) - receiverLuma(paint, int2(0, -1)));
+}
+
 // Edge-preserving 3x3 Scharr luminance normal synthesis (eliminates duplicate kernels).
-float3 synthesizeScharrNormal(Sampler2D sceneTex, int2 fragPx, int2 srcMin, int2 srcMax,
+float3 synthesizeScharrNormal(SurfacePaint paint,
                               float attenMul, out float outNormVar, out float2 reliefGradient)
 {
-    float tl = luma709(sceneTex.Load(int3(clamp(fragPx + int2(-1, -1), srcMin, srcMax), 0)).rgb);
-    float tc = luma709(sceneTex.Load(int3(clamp(fragPx + int2(0, -1), srcMin, srcMax), 0)).rgb);
-    float tr = luma709(sceneTex.Load(int3(clamp(fragPx + int2(1, -1), srcMin, srcMax), 0)).rgb);
-    float ml = luma709(sceneTex.Load(int3(clamp(fragPx + int2(-1, 0), srcMin, srcMax), 0)).rgb);
-    float mr = luma709(sceneTex.Load(int3(clamp(fragPx + int2(1, 0), srcMin, srcMax), 0)).rgb);
-    float bl = luma709(sceneTex.Load(int3(clamp(fragPx + int2(-1, 1), srcMin, srcMax), 0)).rgb);
-    float bc = luma709(sceneTex.Load(int3(clamp(fragPx + int2(0, 1), srcMin, srcMax), 0)).rgb);
-    float br = luma709(sceneTex.Load(int3(clamp(fragPx + int2(1, 1), srcMin, srcMax), 0)).rgb);
+    float tl = receiverLuma(paint, int2(-1, -1));
+    float tc = receiverLuma(paint, int2(0, -1));
+    float tr = receiverLuma(paint, int2(1, -1));
+    float ml = receiverLuma(paint, int2(-1, 0));
+    float mr = receiverLuma(paint, int2(1, 0));
+    float bl = receiverLuma(paint, int2(-1, 1));
+    float bc = receiverLuma(paint, int2(0, 1));
+    float br = receiverLuma(paint, int2(1, 1));
     reliefGradient = float2(mr - ml, bc - tc);
     float gx = (3.0 * tl + 10.0 * ml + 3.0 * bl) - (3.0 * tr + 10.0 * mr + 3.0 * br);
     float gy = (3.0 * tl + 10.0 * tc + 3.0 * tr) - (3.0 * bl + 10.0 * bc + 3.0 * br);
@@ -298,12 +351,12 @@ float3 synthesizeScharrNormal(Sampler2D sceneTex, int2 fragPx, int2 srcMin, int2
     return safeNormalize(float3(float2(gx, gy) * (0.28 * edgeAtten), 1.0), float3(0.0, 0.0, 1.0));
 }
 
-float3 synthesizeWideMacroNormal(Sampler2D sceneTex, int2 fragPx, int2 srcMin, int2 srcMax)
+float3 synthesizeWideMacroNormal(SurfacePaint paint)
 {
-    float wl = luma709(sceneTex.Load(int3(clamp(fragPx + int2(-3, 0), srcMin, srcMax), 0)).rgb);
-    float wr = luma709(sceneTex.Load(int3(clamp(fragPx + int2(3, 0), srcMin, srcMax), 0)).rgb);
-    float wu = luma709(sceneTex.Load(int3(clamp(fragPx + int2(0, -3), srcMin, srcMax), 0)).rgb);
-    float wd = luma709(sceneTex.Load(int3(clamp(fragPx + int2(0, 3), srcMin, srcMax), 0)).rgb);
+    float wl = receiverLuma(paint, int2(-3, 0));
+    float wr = receiverLuma(paint, int2(3, 0));
+    float wu = receiverLuma(paint, int2(0, -3));
+    float wd = receiverLuma(paint, int2(0, 3));
     return safeNormalize(float3(float2(wl - wr, wu - wd) * 1.4, 1.0), float3(0.0, 0.0, 1.0));
 }
 

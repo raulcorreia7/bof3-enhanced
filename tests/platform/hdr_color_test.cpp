@@ -209,8 +209,8 @@ TEST_CASE("gpu feature capability gating across Basic, Standard, High, and Ultra
     CHECK(eff_ultra.compute_upscale);
     CHECK(platform::gfx::EffectIntensityScalar(0) == doctest::Approx(0.0F));
     CHECK(platform::gfx::EffectIntensityScalar(1) == doctest::Approx(0.55F));
-    CHECK(platform::gfx::EffectIntensityScalar(2) == doctest::Approx(1.0F));
-    CHECK(platform::gfx::EffectIntensityScalar(3) == doctest::Approx(1.45F));
+    CHECK(platform::gfx::EffectIntensityScalar(2) == doctest::Approx(1.15F));
+    CHECK(platform::gfx::EffectIntensityScalar(3) == doctest::Approx(1.85F));
 }
 
 TEST_CASE("gpu_capabilities: MakeVulkanApiVersion and profile capability fields")

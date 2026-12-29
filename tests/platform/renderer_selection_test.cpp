@@ -1549,7 +1549,7 @@ TEST_CASE("video: projected fixtures cast one local shadow without adding diffus
     page.fixtures.count = 1U;
     CHECK_FALSE(PrepareLightEmitters(view, field, true, true));
     CHECK(view.local_3d_count == 1U);
-    CHECK(view.local_3d[0].range_px == 112.0F);
+    CHECK(view.local_3d[0].range_px == doctest::Approx(fire.radius * view.reach));
     CHECK(view.lights.ground[0].foot[2] == fire.foot.depth);
     CHECK(view.lights.ground[0].foot[3] > 0.0F);
     CHECK(view.lights.header[0] == 0.0F);

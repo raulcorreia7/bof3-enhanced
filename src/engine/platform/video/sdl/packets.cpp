@@ -789,7 +789,12 @@ void QueueFixture(GPUContext& gpu, std::span<const GPUVertex> vertices, bool wic
     const bool beacon = kind == FixtureKind::Beacon || lantern;
     const bool candle = kind == FixtureKind::Sconce || kind == FixtureKind::SplitSconce;
     const bool soft = (beacon && !lantern) || candle;
-    const float gain = lantern ? 1.10F : (crystal ? 0.68F : (soft ? 0.44F : 0.84F));
+    constexpr float kLanternGain = 1.45F;
+    constexpr float kCrystalGain = 1.05F;
+    constexpr float kCandleGain = 0.76F;
+    constexpr float kFireGain = 1.25F;
+    const float gain =
+        lantern ? kLanternGain : (crystal ? kCrystalGain : (soft ? kCandleGain : kFireGain));
     constexpr std::array kGlassColors{0xFFAA4CU, 0xB38DFFU, 0x5DDBFFU, 0x6CE6B2U};
     const auto color = lantern ? kGlassColors[static_cast<std::size_t>(v.u_min) / 16U]
                                : (crystal ? kViolet : (beacon ? kTeal : kWarmFixture));

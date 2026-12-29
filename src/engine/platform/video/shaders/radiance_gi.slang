@@ -2,102 +2,82 @@
 // Requires LightUbo/LightCompositeModUbo, scene/mask/radiance/gather/texDepth,
 // color_space, light_surface.slang, and depth_normals.slang.
 
-float3 lightAtSingle(float2 p, float2 radMax, float2 invRadSize)
+struct ProbeLight
 {
-    float2 c0 = clamp(p / params.x, float2(0.5, 0.5), radMax) * invRadSize;
-    return radiance.SampleLevel(c0, 0.0).rgb;
-}
+    float3 incident;
+    float3 bounce;
+    float2 gradient;
+};
 
-float3 lightAt(float2 p, float2 radMax, float2 invRadSize, float3 centerLight,
-               float surfaceZ = 0.0)
+static const float kIndirectGain = 0.32;
+static const float kIndirectTint = 0.72;
+static const float kMinReflectance = 0.10;
+static const float kMinProbeWeight = 1e-4;
+
+// The four C0 corners share visibility for diffuse, specular and bounced light.
+// Hardware bilinear filtering would mix the opposite side of a wall before rejection.
+ProbeLight lightAt(float2 p, float tag, float depth, float2 maskToSrc, bool reflect)
 {
-    float2 center = p / params.x;
-    if (params.x < 2.0)
-        return centerLight;
-    if (!hasModernLighting())
-    {
-        float2 c1 = clamp(center + float2(0.5, 0.0), float2(0.5, 0.5), radMax) * invRadSize;
-        float2 c2 = clamp(center + float2(-0.5, 0.0), float2(0.5, 0.5), radMax) * invRadSize;
-        float2 c3 = clamp(center + float2(0.0, 0.5), float2(0.5, 0.5), radMax) * invRadSize;
-        float2 c4 = clamp(center + float2(0.0, -0.5), float2(0.5, 0.5), radMax) * invRadSize;
-        return centerLight * 0.44 +
-               (radiance.SampleLevel(c1, 0.0).rgb + radiance.SampleLevel(c2, 0.0).rgb +
-                radiance.SampleLevel(c3, 0.0).rgb + radiance.SampleLevel(c4, 0.0).rgb) *
-                   0.14;
-    }
-    static const float2 kCross[4] = {
-        float2(0.5, 0.0), float2(-0.5, 0.0), float2(0.0, 0.5), float2(0.0, -0.5)
-    };
-    float3 sum = centerLight * 0.44;
-    float wSum = 0.44;
+    ProbeLight light = {};
+    float2 last = ceil(maskRect.zw / params.x) - 1.0;
+    float2 grid = clamp(p / params.x - 0.5, 0.0, last);
+    float2 f = frac(grid);
+    float2 moment = 0.0;
+    float energy = 0.0;
+    float total = 0.0;
     [unroll]
     for (int i = 0; i < 4; ++i)
     {
-        float2 q = p + kCross[i] * params.x;
-        float w = (surfaceZ > 0.0) ? receiverWeight(q, surfaceZ)
-                                   : (inLightView(q) && surface(q).a >= 0.1 ? 1.0 : 0.0);
-        if (w <= 0.0)
+        float2 corner = float2(i & 1, i >> 1);
+        float2 weights = lerp(1.0 - f, f, corner);
+        float w = weights.x * weights.y;
+        float2 cell = floor(grid) + corner;
+        float2 q = min((cell + 0.5) * params.x, maskRect.zw - 0.5);
+        if (w <= 0.0 || !sameReceiver(p, tag, depth, q) ||
+            !sameReceiver(p, tag, depth, (p + q) * 0.5))
             continue;
-        float2 uv = clamp(center + kCross[i], float2(0.5, 0.5), radMax) * invRadSize;
-        sum += radiance.SampleLevel(uv, 0.0).rgb * (0.14 * w);
-        wSum += 0.14 * w;
-    }
-    return sum / wSum;
-}
-
-float3 bounce(float2 p, bool actor, float2 maskToSrc, float2 radMax, float2 invRadSize,
-              float surfaceZ = 0.0)
-{
-    float3 reflected = float3(0.0, 0.0, 0.0);
-    bool modern = hasModernLighting();
-    for (int i = 0; i < 4; ++i)
-    {
-        float2 q = p + float2(i < 2 ? -2.0 : 2.0, (i & 1) == 0 ? -2.0 : 2.0);
-        // A dark probe has no energy to return, even across a bright material.
-        float3 incidentLin = lightAtSingle(q, radMax, invRadSize);
-        if (all(incidentLin == 0.0))
-            continue;
-        float neighbor = surface(q).a;
-        if (neighbor < 0.1 || surface((p + q) * 0.5).a < 0.1)
-            continue;
-        float3 albedo = colorAt(q, maskToSrc);
-        if (modern)
+        float3 incident = radiance.Load(int3(int2(cell), 0)).rgb;
+        light.incident += w * incident;
+        total += w;
+        float peak = max3(incident);
+        energy += w * peak;
+        moment += w * corner;
+        light.gradient += w * peak * corner;
+        if (reflect && peak > 0.0)
         {
-            float depthW = (surfaceZ > 0.0 && !actor) ? receiverWeight(q, surfaceZ) : 1.0;
-            if (depthW <= 0.0)
+            float4 paint = scene.Load(int3(int2(srcRect.xy + q * maskToSrc), 0));
+            if (!matchesSceneSample(paint.a, false))
                 continue;
-            float3 kIncident = incidentLin * karisWeight(incidentLin);
-            float3 albedoLin = srgbToLinear(albedo);
-            float maxAlb = max(max3(albedoLin), 0.10);
-            float3 tint = lerp(float3(1.0, 1.0, 1.0), albedoLin / maxAlb, 0.55);
-            reflected += kIncident * maxAlb * tint * depthW;
-            if (actor && neighbor > 0.9)
-                reflected += kIncident * lerp(float3(1.0, 1.0, 1.0), albedoLin, 0.45) * (0.12 * depthW);
-            continue;
+            float3 albedo = srgbToLinear(paint.rgb);
+            float value = max(max3(albedo), kMinReflectance);
+            light.bounce += w * incident * karisWeight(incident) * lerp(value, albedo, kIndirectTint);
         }
-        float3 albedoLin = albedo * albedo;
-        float3 tint = lerp(float3(1.0, 1.0, 1.0), albedoLin * 1.35, 0.55);
-        reflected += incidentLin * albedoLin * tint;
-        if (actor && neighbor > 0.9)
-            reflected += incidentLin * lerp(float3(1.0, 1.0, 1.0), albedoLin, 0.35) * 0.12;
     }
-    return reflected * 0.04;
+    float inv = rcp(max(total, kMinProbeWeight));
+    light.incident *= inv;
+    light.bounce *= inv * kIndirectGain;
+    // A constant field has zero gradient even with missing corners.
+    light.gradient = (light.gradient - moment * (energy * inv)) * inv;
+    return light;
 }
 
 static const float kFloorBounceSpreadPx = 1.5;
 static const float kFloorBounceDepthTol = 0.035;
 static const float kFloorBounceNeutralFloor = 0.14;
 static const float kFloorBouncePigmentWeight = 0.86;
-static const float kFloorBounceGain = 0.22;
+static const float kFloorBounceGain = 0.40;
 
 // Sample the lit receiver below the sprite's anchor. A bright floor can return
 // coloured light onto a boot, even when the sprite blocks its own probe.
-float3 floorBounce(float2 p, float height, float2 maskToSrc, float2 radMax, float2 invRadSize)
+float3 floorBounce(float2 p, float height, float2 maskToSrc)
 {
     float2 foot = resolveSpriteFloorSupport(spriteSupport(p, height));
     if (!inLightView(foot))
         return 0.0;
     float supportZ = floorSupportDepth(foot);
+    float actorZ = sampleActorDepth(p);
+    if (actorZ > 0.0 && abs(supportZ - actorZ) > actorZ * kReceiverDepthBreak)
+        return 0.0;
     float3 sum = 0.0;
     float wSum = 0.0;
     [unroll]
@@ -111,8 +91,11 @@ float3 floorBounce(float2 p, float height, float2 maskToSrc, float2 radMax, floa
             continue;
         if (supportZ > 0.0 && abs(sampleViewDepth(q) - supportZ) > supportZ * kFloorBounceDepthTol)
             continue;
-        float3 pigment = srgbToLinear(colorAt(q, maskToSrc));
-        float3 incident = lightAtSingle(q, radMax, invRadSize);
+        float4 paint = scene.Load(int3(int2(srcRect.xy + q * maskToSrc), 0));
+        if (!matchesSceneSample(paint.a, false))
+            continue;
+        float3 pigment = srgbToLinear(paint.rgb);
+        float3 incident = lightAt(q, surface(q).a, sampleViewDepth(q), maskToSrc, false).incident;
         sum += incident * (kFloorBounceNeutralFloor + kFloorBouncePigmentWeight * pigment) /
                (1.0 + 2.0 * max3(incident));
         wSum += 1.0;
@@ -123,38 +106,17 @@ float3 floorBounce(float2 p, float height, float2 maskToSrc, float2 radMax, floa
     return (sum / wSum) * (kFloorBounceGain * fade);
 }
 
-float3 rim(float2 p, int2 fragPx, int2 srcMin, int2 srcMax, float3 baseSrgb, float2 radMax,
-           float2 invRadSize)
+float3 rim(float2 p, float3 incident)
 {
-    static const float2 taps[3] = { float2(-1.0, 0.0), float2(0.0, -1.0), float2(1.0, 0.0) };
-    static const int2 itaps[3] = { int2(-1, 0), int2(0, -1), int2(1, 0) };
-    bool nearBoundary = surface(p + float2(0.0, 1.0)).a > 0.9;
-    for (int i = 0; i < 3; ++i)
-        nearBoundary = nearBoundary || surface(p + taps[i]).a > 0.9;
-    if (!nearBoundary)
-        return float3(0.0, 0.0, 0.0);
-
-    float3 edge = float3(0.0, 0.0, 0.0);
-    for (int i = 0; i < 3; ++i)
-    {
-        if (surface(p + taps[i]).a <= 0.9)
-            continue;
-        int2 nPx = clamp(fragPx + itaps[i], srcMin, srcMax);
-        float3 nCol = scene.Load(int3(nPx, 0)).rgb;
-        float contrast = max3(abs(baseSrgb - nCol));
-        float sil = smoothstep(0.10, 0.28, contrast);
-        if (sil <= 0.0)
-            continue;
-        float3 sky = float3(0.020, 0.026, 0.035) * (i == 1 ? 1.0 : 0.55);
-        float3 local = 0.0;
-        if (params.x > 0.0)
-        {
-            float2 q = p + taps[i] * 5.0;
-            local = lightAt(q, radMax, invRadSize, lightAtSingle(q, radMax, invRadSize)) * params.z;
-        }
-        edge = max(edge, (sky + local * 0.18) * sil);
-    }
-    return min(edge, float3(0.035, 0.035, 0.035));
+    static const float3 kSkyRim = float3(0.020, 0.026, 0.035);
+    static const float kSideRim = 0.55;
+    static const float kRimResponse = 0.24;
+    static const float kRimLimit = 0.045;
+    bool top = surface(p - float2(0.0, 1.0)).a >= kRaisedCoverage;
+    bool side = max(surface(p - float2(1.0, 0.0)).a, surface(p + float2(1.0, 0.0)).a) >= kRaisedCoverage;
+    if (!top && !side)
+        return 0.0;
+    return min(kSkyRim * (top ? 1.0 : kSideRim) + incident * (params.z * kRimResponse), kRimLimit);
 }
 
 float fetchShadowSample(int2 coord, int2 gatherMax)

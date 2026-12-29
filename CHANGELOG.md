@@ -6,8 +6,16 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Increased the reach and color of lamps, windows, and spells. Scene presets now step up light,
+  shadow, and material effects while keeping scenery brightness at 100%. Expanded the ranges for
+  light intensity, reach, shadow strength, and scenery brightness.
+
 ### Fixed
 
+- Kept sprite colors and reflected light from spilling across character outlines and depth edges
+  when changing lighting, time of day, or internal resolution.
 - Restored Gaist and both torch flames in the Cliff preview. The battle preview now plays his
   transformation and uses the duel camera.
 
