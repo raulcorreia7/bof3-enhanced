@@ -33,6 +33,7 @@ struct PacedPlan
     bool driver_vsync = false;
     // Whether idle interpolated presents are enabled between simulation VBlanks.
     bool idle_present = false;
+    bool sampled_deadline = false;
     core::clock::StepPlan clock_plan{};
     std::int64_t present_interval_ns = 0;
     std::chrono::steady_clock::time_point sim_start{};
@@ -46,6 +47,19 @@ struct PacedPlan
 [[nodiscard]] bool ShouldLockVsyncTick(bool driver_vsync, bool idle_present, unsigned speed,
                                        int frame_limit, double display_hz, double console_hz,
                                        std::int64_t dt_ns, std::int64_t vblank_ns) noexcept;
+
+// Separates display phase from CPU wake-up jitter while VSync is stable.
+class DisplayCadence
+{
+public:
+    [[nodiscard]] std::int64_t Step(std::int64_t elapsed_ns, std::int64_t period_ns,
+                                    std::int64_t vblank_ns, int half_ratio) noexcept;
+
+private:
+    std::int64_t m_phase_error_ns = 0;
+    std::int64_t m_remainder = 0;
+    unsigned m_settling = 0;
+};
 
 class PacedLoop
 {
@@ -100,7 +114,7 @@ private:
     std::uint64_t m_display_hz_gen = 0U;
     int m_frame_limit = 0;
     bool m_decoupled_render = false;
-    std::int64_t m_harmonic_rem_ns = 0;
+    DisplayCadence m_cadence;
     unsigned m_pending_vblanks = 0U;
     float m_pending_sim_ms = 0.0F;
     float m_pending_input_step_ms = 0.0F;

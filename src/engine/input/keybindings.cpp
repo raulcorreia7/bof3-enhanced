@@ -561,7 +561,8 @@ void InputRouter::SuppressCurrentHeld(ActionMask keyboard_action_mask, const Pad
     const std::uint16_t raw_game =
         EvalRawGameButtons(m_pad_chords, tokens, hidden, keyboard_action_mask);
     m_suppressed_game_bits = static_cast<std::uint16_t>(m_suppressed_game_bits | raw_game);
-    m_prev_shell |= shell_active;
+    m_suppressed_shell |= shell_active;
+    m_recovery_spent = true;
 }
 
 bool InputRouter::MenuRecoveryFired(const PadDeviceState& pad, bool consumed, std::uint64_t now_ms)
@@ -602,8 +603,12 @@ RouterOutput InputRouter::Update(ActionMask keyboard_action_mask, const PadDevic
     CollectShellAndHidden(m_pad_chords, tokens, m_layer, shell_active, hidden);
 
     std::uint16_t raw_game = EvalRawGameButtons(m_pad_chords, tokens, hidden, keyboard_action_mask);
-    raw_game = CancelOpposites(raw_game);
 
+    // Held input at reconnect or focus gain stays muted across layers until release.
+    m_suppressed_shell &= shell_active;
+    shell_active &= ~m_suppressed_shell;
+    m_suppressed_game_bits = static_cast<std::uint16_t>(m_suppressed_game_bits & raw_game);
+    raw_game = CancelOpposites(static_cast<std::uint16_t>(raw_game & ~m_suppressed_game_bits));
     ActionMask shell_triggers = shell_active & ~m_prev_shell;
     shell_triggers &= ~m_suppress_shell_on_switch;
     m_suppress_shell_on_switch = 0U;
@@ -628,11 +633,10 @@ RouterOutput InputRouter::Update(ActionMask keyboard_action_mask, const PadDevic
     if (m_suppress_next_game)
     {
         m_suppress_next_game = false;
-        m_suppressed_game_bits = raw_game;
+        m_suppressed_game_bits |= raw_game;
+        raw_game = 0;
     }
-    m_suppressed_game_bits = static_cast<std::uint16_t>(m_suppressed_game_bits & raw_game);
-    const auto effective = static_cast<std::uint16_t>(raw_game & ~m_suppressed_game_bits);
-    const std::uint16_t ps1_pad = psx::detail::FromPsyqMask(effective);
+    const std::uint16_t ps1_pad = psx::detail::FromPsyqMask(raw_game);
     return RouterOutput{
         .game_pad = ps1_pad,
         .overlay_actions = 0,

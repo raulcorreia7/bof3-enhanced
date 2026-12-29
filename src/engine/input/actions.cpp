@@ -156,6 +156,7 @@ public:
         m_last_pad_state = PadDeviceState{};
         m_last_pad_poll_us = 0.0F;
         m_touch.Release();
+        m_suppress_on_focus = false;
         m_active = false;
     }
 
@@ -231,8 +232,9 @@ public:
         }
         DrainHotplug();
         MaybeReloadFile();
-        if (!platform::IsWindowFocused())
+        if (!platform::IsWindowFocused() || platform::IsHostInBackground())
         {
+            m_suppress_on_focus = true;
             m_touch.Release();
             m_last_pad_state = PadDeviceState{};
             return m_router.Update(0U, m_last_pad_state);
@@ -240,6 +242,11 @@ public:
         m_last_pad_state = ReadGamepadState();
         ActionMask keys = ReadKeyboardActions();
         const PadDeviceState physical = m_last_pad_state;
+        if (m_suppress_on_focus)
+        {
+            m_router.SuppressCurrentHeld(keys, physical);
+            m_suppress_on_focus = false;
+        }
         if (m_touch.Active() && m_layer == InputLayer::Game)
         {
             m_touch.ConfigureFromHostWindow();
@@ -346,6 +353,8 @@ private:
         {
             StopRumble();
             m_pads->ResetCachedStates();
+            m_last_pad_state = {};
+            m_suppress_on_focus = true;
         }
     }
 
@@ -354,6 +363,7 @@ private:
         if (m_active)
         {
             m_pads->MarkDirty();
+            m_suppress_on_focus = true;
         }
     }
 
@@ -433,7 +443,9 @@ private:
                 return;
             }
         }
-        else if (m_pads->HasID(id) || HasPendingHotplug(id, true))
+        // A queued removal retires the old handle before a same-ID reconnect opens.
+        else if (HasPendingHotplug(id, true) ||
+                 (m_pads->HasID(id) && !HasPendingHotplug(id, false)))
         {
             return;
         }
@@ -574,6 +586,7 @@ private:
     DiskWorker* m_worker = nullptr;
     std::filesystem::path m_file;
     bool m_active = false;
+    bool m_suppress_on_focus = false;
     bool m_registered_listener = false;
     bool m_watching_file = false;
     Keybindings m_current_bindings = DefaultKeybindings();
