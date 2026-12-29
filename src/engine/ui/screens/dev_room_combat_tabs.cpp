@@ -1,5 +1,6 @@
 #include "compat/psx/pad/pad_bits.h"
 #include "engine/core/math/geometry.h"
+#include "engine/feedback/mechanic_catalog.h"
 #include "engine/input/keybindings.h"
 #include "engine/platform/api/events.h"
 #include "engine/platform/api/host_os.h"
@@ -252,13 +253,23 @@ void RefreshAbilityRows(DevRoomState& st, [[maybe_unused]] const runtime::DevRoo
 {
     for (const runtime::DevRoomAbility& ability : st.abilities)
     {
-        if (ability.name[0] == '\0')
+        if (ability.name[0] == '\0' ||
+            LookupAbilityVisualProfile(static_cast<std::uint16_t>(ability.id)).family ==
+                MechanicFamily::Placeholder)
         {
             continue;
         }
         DevRoomRow row{};
         row.id = ability.id;
         row.label = std::format("{:03d}  {}", ability.id, ability.name);
+        AppendRow(st, std::move(row));
+    }
+    for (std::size_t i = 0; i < kPreviewAuras.size(); ++i)
+    {
+        DevRoomRow row{};
+        row.synthetic = true;
+        row.id = static_cast<int>(i);
+        row.label = std::format("Aura {:02d}  {}", i, kPreviewAuras[i].label);
         AppendRow(st, std::move(row));
     }
 }
@@ -488,6 +499,12 @@ void SelectMasterRow(DevRoomState& st, const runtime::DevRoom& svc, const DevRoo
 
 void SelectAbilityRow(DevRoomState& st, const runtime::DevRoom& svc, const DevRoomRow& row)
 {
+    AddAction(st, kActPreviewEffect, "Preview effect");
+    if (row.synthetic)
+    {
+        st.details.push_back(row.label);
+        return;
+    }
     runtime::DevRoomAbility ability{};
     if (svc.ability != nullptr && svc.ability(row.id, ability))
     {

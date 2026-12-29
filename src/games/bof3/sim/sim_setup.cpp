@@ -8,9 +8,11 @@
 #include "games/bof3/feedback/feedback_queue.h"
 #include "games/bof3/field/field_assets.h"
 #include "games/bof3/sim/sim_save.h"
+#include "sdk/runtime/dev_room.h"
 #include "sdk/runtime/game.h"
 #include "sdk/runtime/sim_setup_iface.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
@@ -124,6 +126,21 @@ public:
         {
             return false;
         }
+        if (m_setup.preview_aura >= static_cast<int>(runtime::kPreviewAuras.size()))
+        {
+            error = "preview_aura is outside the aura catalog";
+            return false;
+        }
+        if (m_setup.preview_ability > 0 && !SimPreviewAbilityValid(m_setup.preview_ability))
+        {
+            error = "preview_ability requires a named ability";
+            return false;
+        }
+        if (m_setup.preview_bmagic > 0 && !SimBattleEffectSelection(m_setup.preview_bmagic))
+        {
+            error = "preview_bmagic requires a standalone overlay";
+            return false;
+        }
         if (m_setup.preview_area >= static_cast<std::int32_t>(kFieldAreas))
         {
             error = "preview_area is outside the field catalog";
@@ -183,6 +200,29 @@ public:
 
     void Observe()
     {
+        if (m_saved_selection >= 0)
+        {
+            SimRestorePreviewSelection(&m_saved_selection);
+        }
+        if (m_setup.preview_aura >= 0)
+        {
+            const auto& aura =
+                runtime::kPreviewAuras[static_cast<std::size_t>(m_setup.preview_aura)];
+            if (SimPreviewAura(aura.status, aura.flags, aura.hint))
+            {
+                core::Log::Info("sim", "Preview aura={} in Dauna Mine", aura.label);
+                m_setup.preview_aura = -1;
+            }
+        }
+        if ((m_setup.preview_ability > 0 || m_setup.preview_bmagic > 0) &&
+            SimPreviewAbility(m_setup.preview_ability, m_setup.preview_bmagic, &m_saved_selection))
+        {
+            core::Log::Info("sim", "Preview {}={} in Dauna Mine",
+                            m_setup.preview_bmagic > 0 ? "bmagic" : "ability",
+                            std::max(m_setup.preview_ability, m_setup.preview_bmagic));
+            m_setup.preview_bmagic = -1;
+            m_setup.preview_ability = -1;
+        }
         if (m_observe_area < 0)
         {
             return;
@@ -253,6 +293,7 @@ private:
     runtime::SimSetup m_setup;
     bof3::ScopedFeedbackSuppress m_preview_suppress{false};
     int m_observe_area = -1;
+    int m_saved_selection = -1;
     int m_stage_area = -1;
 };
 

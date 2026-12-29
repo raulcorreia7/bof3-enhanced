@@ -52,10 +52,11 @@ void ReadPartyField(const toml::table& table, std::vector<std::uint8_t>& out)
 
 bool SimSetup::Active() const noexcept
 {
-    return area >= 0 || preview_area >= 0 || preview_encounter > 0 || preview_room > 0 ||
-           scenario >= 0 || battle_group >= 0 || magic >= 0 || menu >= 0 || level >= 0 ||
-           zenny >= 0 || !party.empty() || !inventory.empty() || !counters.empty() ||
-           !video_mode.empty() || has_rng_seed;
+    return preview_bmagic > 0 || preview_aura >= 0 || preview_ability > 0 || area >= 0 ||
+           preview_area >= 0 || preview_encounter > 0 || preview_room > 0 || scenario >= 0 ||
+           battle_group >= 0 || magic >= 0 || menu >= 0 || level >= 0 || zenny >= 0 ||
+           !party.empty() || !inventory.empty() || !counters.empty() || !video_mode.empty() ||
+           has_rng_seed;
 }
 
 bool LoadSimSetupTOML(const std::filesystem::path& path, SimSetup& out, std::string& error)
@@ -69,6 +70,29 @@ bool LoadSimSetupTOML(const std::filesystem::path& path, SimSetup& out, std::str
         return false;
     }
     const toml::table& table = parsed.table();
+    for (const char* key : {"preview_ability", "preview_aura", "preview_bmagic"})
+    {
+        if (!table.contains(key))
+        {
+            continue;
+        }
+        const auto id = table[key].value<std::int32_t>();
+        const bool aura = table.contains("preview_aura");
+        if (table.size() != 1 || !table[key].is_integer() || !id || *id < (aura ? 0 : 1))
+        {
+            error = "Specify one preview ability, aura or battle effect by integer ID";
+            return false;
+        }
+        if (table.contains("preview_bmagic"))
+        {
+            out.preview_bmagic = *id;
+        }
+        else
+        {
+            (aura ? out.preview_aura : out.preview_ability) = *id;
+        }
+        return true;
+    }
     if (table.contains("preview_room"))
     {
         const auto room = table["preview_room"].value<std::int32_t>();

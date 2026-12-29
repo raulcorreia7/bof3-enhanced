@@ -1314,8 +1314,7 @@ void EmitOneSustainedMote(const NormPos& pos, platform::gfx::ParticleKind kind, 
     auto motif = platform::gfx::MakeSustainedMoteMotif(pos, kind, {c0, c1}, grav, speed, life_sec,
                                                        alpha_scale, emissive);
     motif.primary.world_anchored = !battle;
-    constexpr float kAuraMoteSize = 1.24F;
-    motif.primary.size = kAuraMoteSize;
+    motif.primary.size = kind == platform::gfx::ParticleKind::VenomBubble ? 1.65F : 1.24F;
     motif.primary.animated_lifetime = true;
     (void)platform::gfx::DispatchVisualMotif(motif, gates);
 }
@@ -1841,7 +1840,8 @@ void EmitCombatantAura(const FieldEnvironment& field, std::uint8_t idx, int stat
 void IlluminateActiveCast(const FieldEnvironment& field, int level) noexcept
 {
     if (level <= 0 || !field.active_bmagic_id ||
-        field.active_bmagic_id == platform::gfx::kInfernoModule)
+        field.active_bmagic_id == platform::gfx::kInfernoModule ||
+        field.active_bmagic_id == platform::gfx::kFirebreathModule)
     {
         return;
     }
@@ -1887,14 +1887,12 @@ void DispatchSpellImpactRing(const FeedbackEvent& ev, int level) noexcept
     const bool crit =
         ev.cue == FeedbackCueID::IncomingCrit || ev.cue == FeedbackCueID::OutgoingCrit;
     if (level <= 0 || ev.screen_x == kFeedbackCoordUnset || ev.screen_y == kFeedbackCoordUnset ||
-        (!crit && profile.family == MechanicFamily::Placeholder) ||
+        (!crit && (profile.family == MechanicFamily::Placeholder || !profile.impact_wave)) ||
         platform::gfx::IsWeatherVanillaDisabled() ||
         platform::gfx::ResolveActiveVisualFxPolicy().flash_reduction)
     {
         return;
     }
-    constexpr float kRingSize = 5.2F;
-    constexpr float kRingAlpha = 0.72F;
     constexpr float kRingDuration = 0.20F;
     const bool self = profile.anchor_role == SpellAnchorRole::SelfOrigin &&
                       ev.origin_x != kFeedbackCoordUnset && ev.origin_y != kFeedbackCoordUnset;
@@ -1914,8 +1912,8 @@ void DispatchSpellImpactRing(const FeedbackEvent& ev, int level) noexcept
     ring.velocity_aligned = false;
     ring.kind = platform::gfx::ParticleKind::ImpactRing;
     ring.spread_x = ring.spread_y = ring.speed = ring.gravity = 0.0F;
-    ring.size = kRingSize * LevelScale(level);
-    ring.alpha_scale = kRingAlpha;
+    ring.size = (crit ? 5.2F : 3.2F) * LevelScale(level);
+    ring.alpha_scale = crit ? 1.36F : 0.38F;
     ring.life_sec = kRingDuration;
     (void)platform::gfx::DispatchVisualMotif(
         platform::gfx::MakeBurstMotif(target, ring),
