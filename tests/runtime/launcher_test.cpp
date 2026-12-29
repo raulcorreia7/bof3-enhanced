@@ -1,5 +1,6 @@
 #include "../test_util.h"
 #include "engine/core/build_info.h"
+#include "engine/core/math/sha256.h"
 #include "engine/platform/os/os.h"
 #include "engine/ui/toolkit/backend.h"
 #include "engine/ui/toolkit/canvas.h"
@@ -12,7 +13,6 @@
 #include "hosts/launcher/state.h"
 #include "hosts/launcher/ui/card.h"
 #include <SDL3/SDL_process.h>
-#include <picosha2.h>
 
 #include <array>
 #include <chrono>
@@ -53,9 +53,9 @@ std::string ReadText(const std::filesystem::path& path)
 std::string SHA256File(const std::filesystem::path& path)
 {
     std::ifstream in(path, std::ios::binary);
-    std::vector<unsigned char> bytes((std::istreambuf_iterator<char>(in)),
-                                     std::istreambuf_iterator<char>());
-    return picosha2::hash256_hex_string(bytes);
+    std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(in)),
+                                    std::istreambuf_iterator<char>());
+    return core::hash::Sha256::Hex(bytes);
 }
 #endif
 

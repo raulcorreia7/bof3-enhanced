@@ -1,11 +1,11 @@
 #include "engine/core/fs/fs.h"
+#include "engine/core/math/sha256.h"
 #include "engine/layout/hud_layout.h"
 #include "engine/modding/catalog_provider.h"
 #include "engine/modding/mod_catalog.h"
 #include "engine/modding/mod_store.h"
 #include "engine/platform/net/http_client.h"
 #include "engine/platform/net/transport.h"
-#include <picosha2.h>
 
 #include <atomic>
 #include <chrono>
@@ -82,8 +82,7 @@ std::vector<std::byte> BuildTestPk4(std::string_view id)
 
 std::string HashBytesHex(const std::vector<std::byte>& data)
 {
-    const auto* begin = reinterpret_cast<const unsigned char*>(data.data());
-    return picosha2::hash256_hex_string(begin, begin + data.size());
+    return core::hash::Sha256::Hex(data);
 }
 
 std::vector<std::byte> ToByteVector(std::string_view text)
@@ -343,8 +342,7 @@ TEST_CASE("mod_store: offline install and remove")
 {
     const std::vector<std::byte> pk4 = BuildTestPk4("second-wind");
     CHECK(!pk4.empty());
-    const auto* begin = reinterpret_cast<const unsigned char*>(pk4.data());
-    const std::string digest = picosha2::hash256_hex_string(begin, begin + pk4.size());
+    const std::string digest = core::hash::Sha256::Hex(pk4);
 
     const std::filesystem::path mods_dir =
         std::filesystem::temp_directory_path() / "bof3_mod_store_test_dir";
@@ -369,10 +367,9 @@ TEST_CASE("mod_store: offline install and remove")
     CHECK(!modding::InstallModFromBytes(wrong_sha, pk4, mods_dir).ok);
 
     const std::vector<std::byte> garbage(32U, std::byte{0x41});
-    const auto* g_begin = reinterpret_cast<const unsigned char*>(garbage.data());
     modding::StorePackEntry bad_zip = entry;
     bad_zip.bytes = garbage.size();
-    bad_zip.sha256 = picosha2::hash256_hex_string(g_begin, g_begin + garbage.size());
+    bad_zip.sha256 = core::hash::Sha256::Hex(garbage);
     CHECK(!modding::InstallModFromBytes(bad_zip, garbage, mods_dir).ok);
 
     const auto installed = modding::InstallModFromBytes(entry, pk4, mods_dir);

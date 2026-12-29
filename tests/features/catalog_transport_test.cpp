@@ -1,9 +1,9 @@
 #include "../test_util.h"
+#include "engine/core/math/sha256.h"
 #include "engine/modding/catalog_provider.h"
 #include "engine/modding/mod_store.h"
 #include "engine/platform/net/http_client.h"
 #include "engine/platform/net/transport.h"
-#include <picosha2.h>
 
 #include <atomic>
 #include <chrono>
@@ -79,8 +79,7 @@ std::vector<std::byte> BuildSamplePk4(std::string_view id)
 
 std::string SHA256Hex(const std::vector<std::byte>& bytes)
 {
-    const auto* begin = reinterpret_cast<const unsigned char*>(bytes.data());
-    return picosha2::hash256_hex_string(begin, begin + bytes.size());
+    return core::hash::Sha256::Hex(bytes);
 }
 
 void WriteBytes(const std::filesystem::path& path, const std::vector<std::byte>& bytes)

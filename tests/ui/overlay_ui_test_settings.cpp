@@ -423,27 +423,32 @@ void CheckPocketGuideResponsiveViewports()
 
 void CheckGuideWrapping()
 {
-    const std::vector<std::string> raw = {
-        "Short line",
-        "One two three four five six seven eight nine ten eleven twelve",
-        "SupercalifragilisticexpialidociousTokenWithoutSpaces",
-    };
-    const auto wrapped = ui::WrapMonospaceLines(raw, 24U);
-    CHECK(wrapped.size() >= 5U);
-    CHECK(std::ranges::all_of(wrapped, [](const ui::WrappedGuideLine& wl)
-                              { return wl.text.size() <= 24U; }));
+    const std::string_view styled = "# Heading\n\n- bullet item\n\nBody text\n\n-----\n";
+    const ui::MarkdownDocument doc = ui::ParseMarkdown(styled);
+    CHECK(doc.blocks.size() == 4U);
+    if (doc.blocks.size() == 4U)
+    {
+        CHECK((doc.blocks[0].kind == ui::MdBlockKind::Heading &&
+               doc.BlockPlainText(0U) == "Heading"));
+        CHECK((doc.blocks[1].kind == ui::MdBlockKind::ListItem &&
+               doc.BlockPlainText(1U) == "bullet item"));
+        CHECK((doc.blocks[2].kind == ui::MdBlockKind::Paragraph &&
+               doc.BlockPlainText(2U) == "Body text"));
+        CHECK(doc.blocks[3].kind == ui::MdBlockKind::ThematicBreak);
+    }
 
-    const std::vector<std::string> styled = {
-        "# Heading", "- bullet item", "Header", "------  ------", "Body text", "-----",
-    };
-    const auto marked = ui::WrapMonospaceLines(styled, 72U);
-    CHECK(marked.size() == styled.size());
-    CHECK((marked[0].kind == ui::GuideLineKind::Heading && marked[0].text == "Heading"));
-    CHECK((marked[1].kind == ui::GuideLineKind::Bullet && marked[1].text == "- bullet item"));
-    CHECK(marked[2].kind == ui::GuideLineKind::TableHeader);
-    CHECK(marked[3].kind == ui::GuideLineKind::TableRule);
-    CHECK(marked[4].kind == ui::GuideLineKind::Body);
-    CHECK(marked[5].kind == ui::GuideLineKind::Rule);
+    Gui gui;
+    const ui::Vec2 size{640.0F, 480.0F};
+    gui.Begin(size);
+    const ui::Canvas canvas(gui.backend.get(), ui::MakeFrame(size, 1.0F, {}));
+    const ui::UITheme ui_theme = ui::MakeNeutralTheme();
+    ui::MarkdownLayoutCache cache;
+    const ui::MarkdownLayout& lay =
+        cache.EnsureLayout("One two three four five six seven eight nine ten eleven twelve\n\n"
+                           "SupercalifragilisticexpialidociousTokenWithoutSpaces\n",
+                           140.0F, ui::kGuideDefaultMonoFontPx, canvas, ui_theme);
+    CHECK(lay.lines.size() >= 4U);
+    gui.End();
 }
 
 void CheckBuiltInCodexAndWrap()
@@ -503,8 +508,7 @@ int CheckPocketGuideSession(const ui::Canvas& canvas, const Keybindings& binding
     const ui::Vec2 mid{(lay.content.x0 + lay.content.x1) * 0.5F,
                        (lay.content.y0 + lay.content.y1) * 0.5F};
     CHECK(!ui::UpdatePocketGuide(canvas, *guide, {}, 0U, {mid, false, false, -3.0F}, ui_theme));
-    const int saved_scroll = guide->CurrentScroll();
-    CHECK(saved_scroll > 0);
+    CHECK(guide->CurrentScroll() > 0);
     ui::DrawPocketGuide(canvas, *guide, ui::Device::Keyboard, bindings, ui_theme);
 
     guide->search_active = true;
@@ -517,6 +521,7 @@ int CheckPocketGuideSession(const ui::Canvas& canvas, const Keybindings& binding
     esc_ev.escape = true;
     CHECK((!ui::UpdatePocketGuide(canvas, *guide, esc_ev, 0U, {}, ui_theme) &&
            !guide->search_active));
+    const int saved_scroll = guide->CurrentScroll();
     CHECK((!ui::UpdatePocketGuide(canvas, *guide, {}, ui::Bit(ui::NavKey::Back), {}, ui_theme) &&
            !guide->in_reader && guide->file_index == 1));
     CHECK(ui::UpdatePocketGuide(canvas, *guide, {}, ui::Bit(ui::NavKey::Back), {}, ui_theme));

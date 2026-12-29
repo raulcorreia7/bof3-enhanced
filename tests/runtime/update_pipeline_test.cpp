@@ -1,10 +1,10 @@
 #include "../test_util.h"
 #include "engine/core/fs/fs.h"
+#include "engine/core/math/sha256.h"
 #include "engine/platform/os/os.h"
 #include "engine/platform/window/update_process.h"
 #include "engine/updater/content.h"
 #include "engine/updater/update.h"
-#include <picosha2.h>
 
 #include <algorithm>
 #include <array>
@@ -103,8 +103,7 @@ std::string TextU8(const std::vector<std::uint8_t>& bytes)
 
 std::string SHA256Bytes(std::span<const std::byte> bytes)
 {
-    const auto* begin = reinterpret_cast<const unsigned char*>(bytes.data());
-    return picosha2::hash256_hex_string(begin, begin + bytes.size());
+    return core::hash::Sha256::Hex(bytes);
 }
 
 void WriteOctal(char* field, std::size_t width, std::uint64_t value)

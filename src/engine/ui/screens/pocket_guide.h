@@ -60,24 +60,6 @@ struct LocalGuideEntry
     std::size_t byte_size = 0U;
 };
 
-enum class GuideLineKind : std::uint8_t
-{
-    Body = 0,
-    Heading,
-    Subheading,
-    Bullet,
-    TableHeader,
-    TableRule,
-    Rule,
-};
-
-struct WrappedGuideLine
-{
-    std::size_t source_line = 0U;
-    std::string text;
-    GuideLineKind kind = GuideLineKind::Body;
-};
-
 struct GuideBookmarks
 {
     int last_tab = 0;
@@ -89,7 +71,6 @@ struct GuideBookmarks
 inline constexpr float kGuideDefaultFontPx = 15.0F;
 inline constexpr float kGuideDefaultMonoFontPx = 13.0F;
 inline constexpr float kGuideDefaultLineHeightPx = 18.0F;
-inline constexpr std::size_t kGuideDefaultWrapCols = 72U;
 
 struct PocketGuideLayout
 {
@@ -112,7 +93,6 @@ struct PocketGuideLayout
     float mono_font = kGuideDefaultMonoFontPx;
     float line_h = kGuideDefaultLineHeightPx;
     int visible_lines = 1;
-    std::size_t wrap_cols = kGuideDefaultWrapCols;
 };
 
 struct PocketGuideState
@@ -131,11 +111,7 @@ struct PocketGuideState
     int search_cursor = -1;
     std::vector<std::filesystem::path> search_dirs;
     std::vector<LocalGuideEntry> files;
-    std::vector<std::string> raw_lines;
-    std::vector<WrappedGuideLine> wrapped_lines;
-    std::size_t wrapped_cols = 0U;
     std::string raw_markdown;
-    bool use_markdown = false;
     ::ui::MarkdownLayoutCache md_cache;
     std::string loaded_key;
     std::filesystem::path bookmarks_path;
@@ -154,7 +130,6 @@ struct PocketGuideState
     void CloseReader();
     void SetSearchQuery(std::string query, bool jump_to_first = true);
     void StepSearchMatch(int delta);
-    void EnsureWrapped(std::size_t cols);
     void ScrollBy(int delta_lines);
     [[nodiscard]] int CurrentScroll() const noexcept;
     void SetCurrentScroll(int line);
@@ -167,8 +142,6 @@ struct PocketGuideState
                                             const ui::UITheme& ui_theme) noexcept;
 [[nodiscard]] std::vector<LocalGuideEntry>
 ScanLocalGuides(std::span<const std::filesystem::path> dirs);
-[[nodiscard]] std::vector<WrappedGuideLine>
-WrapMonospaceLines(std::span<const std::string> raw_lines, std::size_t max_cols);
 [[nodiscard]] GuideBookmarks LoadGuideBookmarks(const std::filesystem::path& file);
 bool SaveGuideBookmarks(const std::filesystem::path& file, const GuideBookmarks& bookmarks);
 

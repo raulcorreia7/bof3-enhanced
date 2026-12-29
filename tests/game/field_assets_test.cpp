@@ -3,10 +3,10 @@
 #include "engine/assets/asset_mount.h"
 #include "engine/assets/asset_source.h"
 #include "engine/core/math/endian.h"
+#include "engine/core/math/sha256.h"
 #include "games/bof3/emi.h"
 #include "games/bof3/field/field_assets.h"
 #include "sdk/runtime/game.h"
-#include <picosha2.h>
 
 #include <algorithm>
 #include <array>
@@ -344,7 +344,7 @@ TEST_CASE("An invalid area animation rejects the complete field pack")
     game.validate_asset = &bof3::ValidateEmiAsset;
     game.resolve_checked_asset = &bof3::ResolveFieldAsset;
     auto setup = Program();
-    const auto hash = picosha2::hash256_hex_string(setup);
+    const auto hash = core::hash::Sha256::Hex(setup);
     CopyTarget(setup, kExit, kDonor);
     const auto original = Animations();
     auto source = std::make_unique<Disc>();
@@ -352,7 +352,7 @@ TEST_CASE("An invalid area animation rejects the complete field pack")
     std::unique_ptr<psx::IDiscSource> disc = std::move(source);
     std::array entries = {
         runtime::AssetReplacement{std::string(kPath), kProgramEntry, hash, setup},
-        runtime::AssetReplacement{std::string(kPath), 5, picosha2::hash256_hex_string(original),
+        runtime::AssetReplacement{std::string(kPath), 5, core::hash::Sha256::Hex(original),
                                   original},
     };
     std::string fingerprint;
@@ -525,7 +525,7 @@ TEST_CASE("The mounted native view carries only hash-checked setup and exit data
     game.resolve_checked_asset = &bof3::ResolveFieldAsset;
     std::unique_ptr<psx::IDiscSource> disc = std::make_unique<Disc>();
     auto setup = Program();
-    const auto hash = picosha2::hash256_hex_string(setup);
+    const auto hash = core::hash::Sha256::Hex(setup);
     CopyTarget(setup, kExit, kDonor);
     setup[kActor + 7] = 2;
     std::array entries = {runtime::AssetReplacement{std::string(kPath), kProgramEntry, "", setup}};

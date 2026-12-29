@@ -132,12 +132,6 @@ COMPONENTS: tuple[NoticeComponent, ...] = (
         license_file="third_party/zlib/LICENSE",
     ),
     NoticeComponent(
-        name="PicoSHA2",
-        location="third_party/picosha2, included in Enhanced builds with BOF3_PK4",
-        license_name="MIT",
-        license_file="third_party/picosha2/LICENSE",
-    ),
-    NoticeComponent(
         name="Luau",
         location="third_party/luau, statically linked into Enhanced builds with BOF3_PK4",
         license_name="MIT",

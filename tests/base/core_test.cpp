@@ -19,7 +19,6 @@
 #include "engine/core/memory/scratch_arena.h"
 #include "engine/core/text/strings.h"
 #include "engine/platform/os/os.h"
-#include <picosha2.h>
 
 #include <array>
 #include <atomic>
@@ -832,7 +831,6 @@ void TestSha256()
     {
         const std::string one_shot = core::hash::Sha256::Hex(v.input);
         CHECK(one_shot == v.expected);
-        CHECK(one_shot == picosha2::hash256_hex_string(v.input.begin(), v.input.end()));
 
         core::hash::Sha256 stream;
         CHECK(stream.Ok());
@@ -867,15 +865,20 @@ void TestSha256()
         const std::span<const std::uint8_t> u8_span(buf.data(), len);
         const std::span<const std::byte> byte_span(reinterpret_cast<const std::byte*>(buf.data()),
                                                    len);
-        const std::string ref = picosha2::hash256_hex_string(u8_span.begin(), u8_span.end());
-        CHECK(core::hash::Sha256::Hex(u8_span) == ref);
-        CHECK(core::hash::Sha256::Hex(byte_span) == ref);
+        const std::string hex = core::hash::Sha256::Hex(u8_span);
+        CHECK(hex.size() == core::hash::kSha256HexChars);
+        CHECK(core::hash::Sha256::Hex(byte_span) == hex);
         const auto digest = core::hash::Sha256::Digest(u8_span);
         CHECK(digest.has_value());
         if (digest)
         {
-            CHECK(core::hash::Sha256::FormatHex(*digest) == ref);
+            CHECK(core::hash::Sha256::FormatHex(*digest) == hex);
         }
+        core::hash::Sha256 split;
+        const std::size_t half = len / 2U;
+        split.Update(u8_span.first(half));
+        split.Update(u8_span.subspan(half));
+        CHECK(split.FinalizeHex() == hex);
     }
 }
 

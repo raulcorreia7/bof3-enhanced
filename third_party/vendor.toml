@@ -42,14 +42,6 @@ url = "https://github.com/lz4/lz4"
 kept = "lz4.h, lz4.c and LICENSE"
 tree_sha256 = "5e18ebb2c5e963d91ef83aa5d2a42992ff9a6f4d12aabaac351f100d6cba3b38"
 
-[picosha2]
-version = "1.0.1"
-url = "https://github.com/okdshin/PicoSHA2"
-commit = "161cb3fc4170fa7a3eca9e582cebd27cc4d1fe29"
-archive_sha256 = "9983136544234e573fe07cc1a22fdf978ad7979043e7be2e9082f6d4991ff8a8"
-kept = "picosha2.h, LICENSE and UPSTREAM"
-tree_sha256 = "3d599e0c305b4fc583543cbcf419532a01c17399929e26dde3c58361f607bc52"
-
 [sha1]
 version = "3f8a4aa032d144309d00dbfe972906a49b3631b9"
 url = "https://github.com/vog/sha1"

@@ -43,7 +43,6 @@ namespace
 {
 
 constexpr std::size_t kMaxGuideFileBytes = 8UZ * 1024UZ * 1024UZ;
-constexpr std::size_t kMinWrapCols = 24U;
 constexpr std::size_t kTabSpaces = 4U;
 constexpr int kWheelLines = 3;
 constexpr int kPageStepMin = 6;
@@ -69,30 +68,16 @@ constexpr float kPillBgAlpha = 0.22F;
 constexpr float kBannerBgAlpha = 0.14F;
 constexpr float kPercentScale = 100.0F;
 constexpr float kScrollbarWidthPx = 8.0F;
-constexpr float kMonoAdvanceRatio = 0.58F;
 constexpr unsigned char kAsciiPrintableMin = 0x20U;
-constexpr std::size_t kWrapThirdDivisor = 3U;
 constexpr float kSidebarInsetPx = 4.0F;
 constexpr float kSidebarActiveAlpha = 0.9F;
 constexpr float kSidebarFocusBorderPx = 1.5F;
 constexpr float kSidebarRadiusScale = 0.35F;
-constexpr float kMatchPadPx = 4.0F;
-constexpr float kMatchRadiusPx = 3.0F;
-constexpr float kMatchActiveAlpha = 0.28F;
-constexpr float kMatchPassiveAlpha = 0.14F;
 constexpr float kScrollbarTrackAlpha = 0.35F;
 constexpr float kScrollbarThumbAlpha = 0.85F;
 constexpr float kScrollbarRadiusPx = 4.0F;
 constexpr float kFooterHintFontScale = 0.88F;
-constexpr std::size_t kMinRuleChars = 3U;
-constexpr float kRuleThicknessPx = 1.5F;
-constexpr float kRuleAlpha = 0.35F;
-constexpr float kTableRuleThicknessPx = 1.0F;
-constexpr float kTableRuleAlpha = 0.55F;
-constexpr float kRuleOffsetFrac = 0.45F;
-constexpr float kTableRuleOffsetFrac = 0.42F;
-constexpr float kHeadingFillAlpha = 0.12F;
-constexpr float kHeadingFillRadiusPx = 2.0F;
+constexpr float kMinWrapWidthPx = 40.0F;
 
 constexpr Color4 kCategoryDragonViolet{0.68F, 0.50F, 0.94F, 1.0F};
 constexpr Color4 kCategoryCombatCrimson{0.90F, 0.42F, 0.40F, 1.0F};
@@ -174,40 +159,34 @@ std::string NormalizeRawLine(std::string_view line)
     return out;
 }
 
-std::vector<std::string> SplitTextToLines(std::string_view text)
+std::string NormalizePlainTextToMarkdown(std::string_view text)
 {
-    std::vector<std::string> lines;
+    std::string out;
+    out.reserve(text.size() + 32U);
     std::size_t pos = 0U;
     while (pos <= text.size())
     {
         const std::size_t nl = text.find('\n', pos);
         const std::size_t end = nl == std::string_view::npos ? text.size() : nl;
-        lines.push_back(NormalizeRawLine(text.substr(pos, end - pos)));
+        const std::string line = NormalizeRawLine(text.substr(pos, end - pos));
+        out.append(line);
+        if (!line.empty())
+        {
+            out.append("  ");
+        }
+        out.push_back('\n');
         if (nl == std::string_view::npos)
         {
             break;
         }
         pos = nl + 1U;
     }
-    if (lines.empty())
-    {
-        lines.emplace_back();
-    }
-    return lines;
+    return out;
 }
 
 std::string LowerCaseCopy(std::string_view s)
 {
     return core::string::LowerAscii(s);
-}
-
-bool LineMatchesQuery(std::string_view line, std::string_view lower_query)
-{
-    if (lower_query.empty())
-    {
-        return false;
-    }
-    return LowerCaseCopy(line).contains(lower_query);
 }
 
 std::string ActiveDocKey(const PocketGuideState& st)
@@ -229,35 +208,29 @@ std::string ActiveDocKey(const PocketGuideState& st)
 
 void LoadEmptyLocalGuideHelp(PocketGuideState& st)
 {
-    st.raw_lines = {
-        "No local guides found.",
-        "",
-        "Place .txt or .md walkthroughs/guides inside a 'guides/' folder",
-        "next to the executable, your working directory, or your data folder.",
-        "",
-        "Searched folders:",
-    };
+    st.raw_markdown = "No local guides found.\n\n"
+                      "Place `.txt` or `.md` walkthroughs/guides inside a `guides/` folder\n"
+                      "next to the executable, your working directory, or your data folder.\n\n"
+                      "Searched folders:\n";
     for (const auto& dir : st.search_dirs)
     {
-        st.raw_lines.push_back("  - " + dir.string());
+        st.raw_markdown.append("- ");
+        st.raw_markdown.append(dir.string());
+        st.raw_markdown.push_back('\n');
     }
 }
 
 void ResetGuideBuffers(PocketGuideState& st, std::string key)
 {
     st.loaded_key = std::move(key);
-    st.raw_lines.clear();
-    st.wrapped_lines.clear();
-    st.wrapped_cols = 0U;
     st.raw_markdown.clear();
-    st.use_markdown = false;
     st.md_cache.Clear();
 }
 
 void LoadActiveRawLines(PocketGuideState& st)
 {
     std::string key = ActiveDocKey(st);
-    if (st.loaded_key == key && !st.raw_lines.empty())
+    if (st.loaded_key == key && !st.raw_markdown.empty())
     {
         return;
     }
@@ -267,14 +240,11 @@ void LoadActiveRawLines(PocketGuideState& st)
         const int idx =
             core::math::Clamp(st.codex_section, 0, static_cast<int>(kCodexSections.size()) - 1);
         const auto& sec = kCodexSections[static_cast<std::size_t>(idx)];
-        st.raw_lines.reserve(sec.lines.size());
         for (const std::string_view line : sec.lines)
         {
-            st.raw_lines.emplace_back(line);
             st.raw_markdown.append(line);
             st.raw_markdown.push_back('\n');
         }
-        st.use_markdown = true;
         return;
     }
     if (st.files.empty())
@@ -287,20 +257,22 @@ void LoadActiveRawLines(PocketGuideState& st)
     const auto bytes = core::fs::ReadFileBytes(entry.path);
     if (!bytes)
     {
-        st.raw_lines = {"Could not read guide file:", entry.path.string()};
+        st.raw_markdown = "Could not read guide file:\n\n" + entry.path.string() + "\n";
         return;
     }
     if (bytes->size() > kMaxGuideFileBytes)
     {
-        st.raw_lines = {"Guide file exceeds 8 MiB safety limit:", entry.path.string()};
+        st.raw_markdown = "Guide file exceeds 8 MiB safety limit:\n\n" + entry.path.string() + "\n";
         return;
     }
     const std::string_view text(reinterpret_cast<const char*>(bytes->data()), bytes->size());
-    st.raw_lines = SplitTextToLines(text);
     if (IsMarkdownExtension(entry.path))
     {
         st.raw_markdown.assign(text);
-        st.use_markdown = true;
+    }
+    else
+    {
+        st.raw_markdown = NormalizePlainTextToMarkdown(text);
     }
 }
 
@@ -312,16 +284,18 @@ void RebuildMatchesInternal(PocketGuideState& st, bool jump_to_first)
     {
         return;
     }
-    if (st.use_markdown && !st.md_cache.Layout().lines.empty())
+    const bool has_layout = !st.md_cache.Layout().lines.empty();
+    if (has_layout)
     {
         st.search_matches = ::ui::FindMarkdownMatches(st.md_cache.Layout(), st.search_query);
     }
     else
     {
         const std::string lower = LowerCaseCopy(st.search_query);
-        for (std::size_t i = 0U; i < st.wrapped_lines.size(); ++i)
+        const ::ui::MarkdownDocument doc = ::ui::ParseMarkdown(st.raw_markdown);
+        for (std::uint32_t i = 0U; i < static_cast<std::uint32_t>(doc.blocks.size()); ++i)
         {
-            if (LineMatchesQuery(st.wrapped_lines[i].text, lower))
+            if (LowerCaseCopy(doc.BlockPlainText(i)).contains(lower))
             {
                 st.search_matches.push_back(static_cast<int>(i));
             }
@@ -330,7 +304,7 @@ void RebuildMatchesInternal(PocketGuideState& st, bool jump_to_first)
     if (!st.search_matches.empty())
     {
         st.search_cursor = 0;
-        if (jump_to_first)
+        if (jump_to_first && has_layout)
         {
             st.SetCurrentScroll(std::max(0, st.search_matches.front() - 2));
         }
@@ -429,191 +403,6 @@ void ScanGuideDirectory(const std::filesystem::path& dir, std::set<std::filesyst
     }
 }
 
-std::size_t LeadingSpaces(std::string_view text) noexcept
-{
-    std::size_t count = 0U;
-    while (count < text.size() && text[count] == ' ')
-    {
-        ++count;
-    }
-    return count;
-}
-
-std::string_view TrimSpaces(std::string_view text)
-{
-    while (!text.empty() && text.front() == ' ')
-    {
-        text.remove_prefix(1U);
-    }
-    while (!text.empty() && text.back() == ' ')
-    {
-        text.remove_suffix(1U);
-    }
-    return text;
-}
-
-bool IsRepeatedRule(std::string_view text) noexcept
-{
-    text = TrimSpaces(text);
-    if (text.size() < kMinRuleChars)
-    {
-        return false;
-    }
-    return std::ranges::all_of(text, [c = text.front()](char ch) { return ch == c; }) &&
-           (text.front() == '-' || text.front() == '=' || text.front() == '_');
-}
-
-bool IsTableRule(std::string_view text) noexcept
-{
-    if (text.find('-') == std::string_view::npos ||
-        !std::ranges::all_of(
-            text,
-            [](char ch) { return ch == ' ' || ch == '-' || ch == '|' || ch == '+' || ch == ':'; }))
-    {
-        return false;
-    }
-    std::size_t groups = 0U;
-    bool in_group = false;
-    for (const char ch : text)
-    {
-        if (ch == '-')
-        {
-            if (!in_group)
-            {
-                ++groups;
-                in_group = true;
-            }
-        }
-        else if (ch != '|')
-        {
-            in_group = false;
-        }
-    }
-    return groups >= 2U;
-}
-
-struct RawGuideLine
-{
-    std::string text;
-    GuideLineKind kind = GuideLineKind::Body;
-};
-
-RawGuideLine ParseRawGuideLine(std::string_view normalized, bool next_is_table_rule)
-{
-    const std::string_view trimmed = TrimSpaces(normalized);
-    if (trimmed.empty())
-    {
-        return {};
-    }
-    if (trimmed.starts_with("## ") || trimmed.starts_with("### "))
-    {
-        const std::size_t prefix = trimmed.starts_with("## ") ? 3U : 4U;
-        return {std::string(TrimSpaces(trimmed.substr(prefix))), GuideLineKind::Subheading};
-    }
-    if (trimmed.starts_with("# "))
-    {
-        return {std::string(TrimSpaces(trimmed.substr(2U))), GuideLineKind::Heading};
-    }
-    if (IsRepeatedRule(trimmed))
-    {
-        return {"", GuideLineKind::Rule};
-    }
-    if (IsTableRule(normalized))
-    {
-        return {"", GuideLineKind::TableRule};
-    }
-    if (trimmed.starts_with("- ") || trimmed.starts_with("* "))
-    {
-        const std::size_t indent = LeadingSpaces(normalized);
-        return {std::string(indent, ' ') + "- " + std::string(TrimSpaces(trimmed.substr(2U))),
-                GuideLineKind::Bullet};
-    }
-    if (next_is_table_rule)
-    {
-        return {std::string(normalized), GuideLineKind::TableHeader};
-    }
-    return {std::string(normalized), GuideLineKind::Body};
-}
-
-std::size_t MeasureWrapIndent(const std::string& normalized, std::size_t cols) noexcept
-{
-    std::size_t indent = 0U;
-    const std::size_t limit = cols / kWrapThirdDivisor;
-    while (indent < normalized.size() && indent < limit && normalized[indent] == ' ')
-    {
-        ++indent;
-    }
-    return indent;
-}
-
-std::size_t FindWrapCut(std::string_view normalized, std::size_t pos, std::size_t avail) noexcept
-{
-    const std::size_t cut = pos + avail;
-    const std::size_t space = normalized.rfind(' ', cut);
-    if (space != std::string::npos && space > pos + (avail / kWrapThirdDivisor))
-    {
-        return space;
-    }
-    return cut;
-}
-
-std::size_t SkipSpaces(std::string_view text, std::size_t pos) noexcept
-{
-    while (pos < text.size() && text[pos] == ' ')
-    {
-        ++pos;
-    }
-    return pos;
-}
-
-WrappedGuideLine MakeWrappedChunk(std::size_t idx, std::string_view line, std::size_t pos,
-                                  std::size_t prefix, std::size_t cut, GuideLineKind kind)
-{
-    std::string chunk(prefix, ' ');
-    chunk.append(line.data() + pos, cut - pos);
-    return {idx, std::move(chunk), kind};
-}
-
-std::size_t NextWrapCut(std::string_view line, std::size_t pos, std::size_t available) noexcept
-{
-    if (line.size() - pos <= available)
-    {
-        return line.size();
-    }
-    return FindWrapCut(line, pos, available);
-}
-
-void WrapSingleLine(std::size_t idx, const RawGuideLine& raw, std::size_t cols,
-                    std::vector<WrappedGuideLine>& out)
-{
-    if (raw.kind == GuideLineKind::TableRule || raw.kind == GuideLineKind::Rule ||
-        raw.text.empty() || raw.text.size() <= cols)
-    {
-        out.push_back(raw.kind == GuideLineKind::TableRule || raw.kind == GuideLineKind::Rule ||
-                              raw.text.empty()
-                          ? WrappedGuideLine{idx, {}, raw.kind}
-                          : WrappedGuideLine{idx, raw.text, raw.kind});
-        return;
-    }
-    const std::string& line = raw.text;
-    const std::size_t indent = raw.kind == GuideLineKind::Bullet ? LeadingSpaces(line) + 2U
-                                                                 : MeasureWrapIndent(line, cols);
-    const std::size_t first_cut = FindWrapCut(line, 0U, cols);
-    out.push_back(MakeWrappedChunk(idx, line, 0U, 0U, first_cut, raw.kind));
-    std::size_t pos = first_cut;
-    while (true)
-    {
-        pos = SkipSpaces(line, pos);
-        if (pos >= line.size())
-        {
-            return;
-        }
-        const std::size_t available = indent < cols ? cols - indent : cols;
-        const std::size_t cut = NextWrapCut(line, pos, available);
-        out.push_back(MakeWrappedChunk(idx, line, pos, indent, cut, raw.kind));
-        pos = cut;
-    }
-}
 } // namespace
 
 std::span<const CodexSection> BuiltInCodexSections() noexcept
@@ -636,29 +425,6 @@ std::vector<LocalGuideEntry> ScanLocalGuides(std::span<const std::filesystem::pa
                           const std::string lb = LowerCaseCopy(b.name);
                           return la != lb ? la < lb : a.path < b.path;
                       });
-    return out;
-}
-
-std::vector<WrappedGuideLine> WrapMonospaceLines(std::span<const std::string> raw_lines,
-                                                 std::size_t max_cols)
-{
-    const std::size_t cols = std::max(max_cols, kMinWrapCols);
-    std::vector<std::string> normalized;
-    normalized.reserve(raw_lines.size());
-    for (const std::string& line : raw_lines)
-    {
-        normalized.push_back(NormalizeRawLine(line));
-    }
-    std::vector<WrappedGuideLine> out;
-    for (std::size_t idx = 0U; idx < normalized.size(); ++idx)
-    {
-        const bool next_rule = idx + 1U < normalized.size() && IsTableRule(normalized[idx + 1U]);
-        WrapSingleLine(idx, ParseRawGuideLine(normalized[idx], next_rule), cols, out);
-    }
-    if (out.empty())
-    {
-        out.push_back({0U, "", GuideLineKind::Body});
-    }
     return out;
 }
 
@@ -822,7 +588,6 @@ void PocketGuideState::SelectTab(PocketGuideTab next)
     }
     loaded_key.clear();
     LoadActiveRawLines(*this);
-    wrapped_cols = 0U;
     RecordBookmarkState(*this);
 }
 
@@ -833,7 +598,6 @@ void PocketGuideState::OpenReader()
     search_active = false;
     loaded_key.clear();
     LoadActiveRawLines(*this);
-    wrapped_cols = 0U;
     RecordBookmarkState(*this);
 }
 
@@ -856,7 +620,6 @@ void PocketGuideState::SelectCodexSection(int index)
     codex_scroll = 0;
     loaded_key.clear();
     LoadActiveRawLines(*this);
-    wrapped_cols = 0U;
     RecordBookmarkState(*this);
 }
 
@@ -875,7 +638,6 @@ void PocketGuideState::SelectFile(int index)
     file_scroll = FindFileScroll(bookmarks.file_scroll, name);
     loaded_key.clear();
     LoadActiveRawLines(*this);
-    wrapped_cols = 0U;
     RecordBookmarkState(*this);
 }
 
@@ -886,10 +648,7 @@ void PocketGuideState::SetSearchQuery(std::string query, bool jump_to_first)
         return;
     }
     search_query = std::move(query);
-    if (wrapped_cols == 0U)
-    {
-        EnsureWrapped(kGuideDefaultWrapCols);
-    }
+    LoadActiveRawLines(*this);
     RebuildMatchesInternal(*this, jump_to_first);
 }
 
@@ -909,19 +668,6 @@ void PocketGuideState::StepSearchMatch(int delta)
         search_cursor = core::math::PosMod(search_cursor + delta, count);
     }
     SetCurrentScroll(std::max(0, search_matches[static_cast<std::size_t>(search_cursor)] - 2));
-}
-
-void PocketGuideState::EnsureWrapped(std::size_t cols)
-{
-    LoadActiveRawLines(*this);
-    const std::size_t target = std::max(cols, kMinWrapCols);
-    if (wrapped_cols == target && !wrapped_lines.empty())
-    {
-        return;
-    }
-    wrapped_cols = target;
-    wrapped_lines = WrapMonospaceLines(raw_lines, target);
-    RebuildMatchesInternal(*this, false);
 }
 
 int PocketGuideState::CurrentScroll() const noexcept
@@ -948,9 +694,7 @@ void PocketGuideState::SetCurrentScroll(int line)
 
 int PocketGuideState::MaxScroll(int visible_lines) const noexcept
 {
-    const int total = (use_markdown && !md_cache.Layout().lines.empty())
-                          ? static_cast<int>(md_cache.Layout().lines.size())
-                          : static_cast<int>(wrapped_lines.size());
+    const int total = static_cast<int>(md_cache.Layout().lines.size());
     return std::max(0, total - std::max(1, visible_lines));
 }
 
@@ -1033,7 +777,7 @@ void LayoutPocketGuideSidebarRows(PocketGuideLayout& lay, const PocketGuideState
     }
 }
 
-void SelectSidebarItem(PocketGuideState& st, int index, std::size_t wrap_cols)
+void SelectSidebarItem(PocketGuideState& st, int index)
 {
     if (st.tab == PocketGuideTab::Codex)
     {
@@ -1043,7 +787,6 @@ void SelectSidebarItem(PocketGuideState& st, int index, std::size_t wrap_cols)
     {
         st.SelectFile(index);
     }
-    st.EnsureWrapped(wrap_cols);
 }
 
 bool ApplySearchEdits(PocketGuideState& st, const TextInputEvent& text_ev)
@@ -1130,14 +873,14 @@ void HandleIndexMouseAndWheel(PocketGuideState& st, const PocketGuideLayout& lay
         const int idx = side_start + static_cast<int>(i);
         if (mouse.ClickedIn(lay.sidebar_rows[i]))
         {
-            SelectSidebarItem(st, idx, lay.wrap_cols);
+            SelectSidebarItem(st, idx);
             st.OpenReader();
             EmitSfx(sfx_out, runtime::SkinSfxID::Open);
             return;
         }
         if (moved && lay.sidebar_rows[i].Contains(mouse.pos))
         {
-            SelectSidebarItem(st, idx, lay.wrap_cols);
+            SelectSidebarItem(st, idx);
         }
     }
 }
@@ -1161,7 +904,7 @@ void HandleIndexNav(PocketGuideState& st, const PocketGuideLayout& lay, NavMask 
     if (const int dir = NavDelta(nav_fired, NavKey::Up, NavKey::Down); dir != 0)
     {
         const int cur = core::math::PosMod(SidebarSelectedIndex(st) + dir, side_count);
-        SelectSidebarItem(st, cur, lay.wrap_cols);
+        SelectSidebarItem(st, cur);
         st.sidebar_scroll = core::math::Clamp(st.sidebar_scroll, std::max(0, cur - side_vis + 1),
                                               std::min(cur, std::max(0, side_count - side_vis)));
         EmitSfx(sfx_out, runtime::SkinSfxID::Move);
@@ -1608,75 +1351,37 @@ void DrawGuideScrollbar(const Canvas& c, const PocketGuideLayout& lay, int scrol
            Color(ui_theme.accent, kScrollbarThumbAlpha), kScrollbarRadiusPx);
 }
 
-void DrawGuideContentLine(const Canvas& c, const PocketGuideLayout& lay,
-                          const WrappedGuideLine& wrapped, float y, float pad, bool is_active,
-                          const std::string& lower_q, const ui::UITheme& ui_theme)
+const ::ui::MarkdownLayout& EnsureGuideMarkdownLayout(const Canvas& c, PocketGuideState& st,
+                                                      const PocketGuideLayout& lay, float pad,
+                                                      const ui::UITheme& ui_theme)
 {
-    const std::string& line = wrapped.text;
-    const float x0 = lay.content.x0 + pad;
-    const float x1 = lay.content.x1 - pad;
-    if (wrapped.kind == GuideLineKind::Rule)
-    {
-        const float rule_y = y + (lay.line_h * kRuleOffsetFrac);
-        c.Fill({x0, rule_y, x1, rule_y + kRuleThicknessPx}, Color(ui_theme.accent, kRuleAlpha),
-               1.0F);
-        return;
-    }
-    if (wrapped.kind == GuideLineKind::TableRule)
-    {
-        const float rule_y = y + (lay.line_h * kTableRuleOffsetFrac);
-        c.Fill({x0, rule_y, x1, rule_y + kTableRuleThicknessPx},
-               Color(ui_theme.border, kTableRuleAlpha), 1.0F);
-        return;
-    }
-    const bool matched = !lower_q.empty() && LineMatchesQuery(line, lower_q);
-    if (is_active || matched)
-    {
-        const float alpha = is_active ? kMatchActiveAlpha : kMatchPassiveAlpha;
-        c.Fill({lay.content.x0 + kMatchPadPx, y - 1.0F, lay.content.x1 - kMatchPadPx,
-                y + lay.line_h - 1.0F},
-               Color(ui_theme.accent, alpha), kMatchRadiusPx);
-    }
-    if (wrapped.kind == GuideLineKind::Heading)
-    {
-        const float inset = pad * kHalf;
-        c.Fill({lay.content.x0 + inset, y, lay.content.x1 - inset, y + lay.line_h},
-               Color(ui_theme.accent, kHeadingFillAlpha), kHeadingFillRadiusPx);
-        c.Text({x0, y}, lay.mono_font, Color(ui_theme.accent), line, true);
-        return;
-    }
-    if (wrapped.kind == GuideLineKind::Subheading)
-    {
-        c.Text({x0, y}, lay.mono_font, Color(ui_theme.accent), line, true);
-        return;
-    }
-    if (wrapped.kind == GuideLineKind::TableHeader)
-    {
-        c.Text({x0, y}, lay.mono_font, Color(ui_theme.text_secondary), line, true);
-        return;
-    }
-    if (wrapped.kind == GuideLineKind::Bullet)
-    {
-        c.Text({x0, y}, lay.mono_font, Color(ui_theme.text_primary), line, false);
-        return;
-    }
-    c.Text({x0, y}, lay.mono_font, Color(ui_theme.text_primary), line, false);
-}
-
-void DrawPocketGuideMarkdown(const Canvas& c, PocketGuideState& st, const PocketGuideLayout& lay,
-                             int scroll, int active_match_line, float pad,
-                             const ui::UITheme& ui_theme)
-{
-    constexpr float kMinWrapWidthPx = 40.0F;
-    const Rect inner{lay.content.x0 + pad, lay.content.y0 + pad, lay.content.x1 - pad,
-                     lay.content.y1 - (pad * kHalf)};
-    const ::ui::MarkdownLayout& md_lay = st.md_cache.EnsureLayout(
-        st.raw_markdown, std::max(kMinWrapWidthPx, inner.W()), lay.mono_font, c, ui_theme);
-    if (!st.search_query.empty() && st.search_matches.empty())
+    LoadActiveRawLines(st);
+    const float inner_w = std::max(kMinWrapWidthPx, lay.content.W() - (pad * kDouble));
+    const std::uint64_t prev_builds = st.md_cache.LayoutBuildCount();
+    const ::ui::MarkdownLayout& md_lay =
+        st.md_cache.EnsureLayout(st.raw_markdown, inner_w, lay.mono_font, c, ui_theme);
+    if (!st.search_query.empty() && st.md_cache.LayoutBuildCount() != prev_builds)
     {
         st.search_matches = ::ui::FindMarkdownMatches(md_lay, st.search_query);
-        st.search_cursor = st.search_matches.empty() ? -1 : std::max(0, st.search_cursor);
+        st.search_cursor = st.search_matches.empty()
+                               ? -1
+                               : core::math::Clamp(st.search_cursor, 0,
+                                                   static_cast<int>(st.search_matches.size()) - 1);
     }
+    return md_lay;
+}
+
+void DrawPocketGuideContent(const Canvas& c, PocketGuideState& st, const PocketGuideLayout& lay,
+                            int scroll, float pad, float radius, const ui::UITheme& ui_theme)
+{
+    DrawUIBox(c, lay.content, ui_theme, kPanelAlpha, radius * kHalf, !st.search_active);
+    const int active_match_line =
+        (st.search_cursor >= 0 && std::cmp_less(st.search_cursor, st.search_matches.size()))
+            ? st.search_matches[static_cast<std::size_t>(st.search_cursor)]
+            : -1;
+    const Rect inner{lay.content.x0 + pad, lay.content.y0 + pad, lay.content.x1 - pad,
+                     lay.content.y1 - (pad * kHalf)};
+    const ::ui::MarkdownLayout& md_lay = EnsureGuideMarkdownLayout(c, st, lay, pad, ui_theme);
     const int md_total = static_cast<int>(md_lay.lines.size());
     const int md_max = st.MaxScroll(lay.visible_lines);
     const int md_scroll = core::math::Clamp(scroll, 0, md_max);
@@ -1685,34 +1390,6 @@ void DrawPocketGuideMarkdown(const Canvas& c, PocketGuideState& st, const Pocket
                                : 0.0F;
     ::ui::DrawMarkdown(c, inner, scroll_y, md_lay, ui_theme, st.search_query, active_match_line);
     DrawGuideScrollbar(c, lay, md_scroll, md_max, md_total, ui_theme);
-}
-
-void DrawPocketGuideContent(const Canvas& c, PocketGuideState& st, const PocketGuideLayout& lay,
-                            int scroll, int max_scroll, float pad, float radius,
-                            const ui::UITheme& ui_theme)
-{
-    DrawUIBox(c, lay.content, ui_theme, kPanelAlpha, radius * kHalf, !st.search_active);
-    const int active_match_line =
-        (st.search_cursor >= 0 && std::cmp_less(st.search_cursor, st.search_matches.size()))
-            ? st.search_matches[static_cast<std::size_t>(st.search_cursor)]
-            : -1;
-    if (st.use_markdown)
-    {
-        DrawPocketGuideMarkdown(c, st, lay, scroll, active_match_line, pad, ui_theme);
-        return;
-    }
-    c.PushClipRect(lay.content, true);
-    const std::string lower_q = LowerCaseCopy(st.search_query);
-    const int total = static_cast<int>(st.wrapped_lines.size());
-    float y = lay.content.y0 + pad;
-    for (int i = scroll; i < total && y + lay.line_h <= lay.content.y1 - (pad * kHalf); ++i)
-    {
-        DrawGuideContentLine(c, lay, st.wrapped_lines[static_cast<std::size_t>(i)], y, pad,
-                             i == active_match_line, lower_q, ui_theme);
-        y += lay.line_h;
-    }
-    c.PopClipRect();
-    DrawGuideScrollbar(c, lay, scroll, max_scroll, total, ui_theme);
 }
 
 bool UpdatePocketGuideIndex(PocketGuideState& st, const PocketGuideLayout& lay, NavMask nav_fired,
@@ -1732,11 +1409,11 @@ bool UpdatePocketGuideIndex(PocketGuideState& st, const PocketGuideLayout& lay, 
     return false;
 }
 
-bool UpdatePocketGuideReader(PocketGuideState& st, const PocketGuideLayout& lay,
+bool UpdatePocketGuideReader(const Canvas& c, PocketGuideState& st, const PocketGuideLayout& lay,
                              const TextInputEvent& text_ev, NavMask nav_fired, const Mouse& mouse,
-                             runtime::SkinSfxID* sfx_out)
+                             float pad, const ui::UITheme& ui_theme, runtime::SkinSfxID* sfx_out)
 {
-    st.EnsureWrapped(lay.wrap_cols);
+    (void)EnsureGuideMarkdownLayout(c, st, lay, pad, ui_theme);
     const int max_scroll = st.MaxScroll(lay.visible_lines);
     if (st.search_active)
     {
@@ -1782,11 +1459,11 @@ GuideFooterInfo DrawPocketGuideBody(const Canvas& c, PocketGuideState& st,
                                                              : std::format("{} guides", count);
         return {std::move(status), std::span(kGuideIndexHints).subspan(count == 0 ? 2U : 0U)};
     }
-    st.EnsureWrapped(lay.wrap_cols);
+    const ::ui::MarkdownLayout& md_lay = EnsureGuideMarkdownLayout(c, st, lay, pad, ui_theme);
     const int max_scroll = st.MaxScroll(lay.visible_lines);
     const int scroll = core::math::Clamp(st.CurrentScroll(), 0, max_scroll);
     DrawGuideReaderHeader(c, st, lay, pad, radius, ui_theme);
-    DrawPocketGuideContent(c, st, lay, scroll, max_scroll, pad, radius, ui_theme);
+    DrawPocketGuideContent(c, st, lay, scroll, pad, radius, ui_theme);
     if (st.search_active)
     {
         return {{}, std::span(kGuideSearchHints).subspan(st.search_matches.empty() ? 2U : 0U)};
@@ -1795,9 +1472,7 @@ GuideFooterInfo DrawPocketGuideBody(const Canvas& c, PocketGuideState& st,
     {
         return {{}, std::span(kGuideHints).subspan(2U, 2U)};
     }
-    const int line_count = std::max(1, (st.use_markdown && !st.md_cache.Layout().lines.empty())
-                                           ? static_cast<int>(st.md_cache.Layout().lines.size())
-                                           : static_cast<int>(st.wrapped_lines.size()));
+    const int line_count = std::max(1, static_cast<int>(md_lay.lines.size()));
     const int progress_pct =
         max_scroll > 0
             ? static_cast<int>(std::lround(
@@ -1897,7 +1572,6 @@ PocketGuideLayout ComputePocketGuideLayout(const Canvas& c, const PocketGuideSta
 {
     constexpr float kHeaderEm = 2.1F;
     constexpr float kFooterEm = 1.65F;
-    constexpr float kMinContentInnerPx = 60.0F;
     constexpr float kGameFramePadPx = 11.0F;
     PocketGuideLayout lay{};
     const UIFrame& fr = c.Frame();
@@ -1920,11 +1594,6 @@ PocketGuideLayout ComputePocketGuideLayout(const Canvas& c, const PocketGuideSta
     const float body_y0 = lay.header.y1 + pad;
     const float body_y1 = std::max(body_y0 + lay.line_h, lay.footer.y0 - pad);
     LayoutPocketGuideBody(lay, st, pad, body_y0, body_y1);
-    const float content_w = st.in_reader ? lay.content.W() : lay.sidebar.W();
-    const float inner_w = std::max(kMinContentInnerPx, content_w - (pad * kDouble));
-    const float measured_m = c.Measure("M", lay.mono_font).x;
-    const float cell_w = measured_m > 1.0F ? measured_m : lay.mono_font * kMonoAdvanceRatio;
-    lay.wrap_cols = std::max(kMinWrapCols, static_cast<std::size_t>(inner_w / cell_w));
     const float body_h = std::max(lay.line_h, body_y1 - body_y0);
     lay.visible_lines = std::max(1, static_cast<int>((body_h - (pad * kDouble)) / lay.line_h));
     (void)ui_theme;
@@ -1935,7 +1604,12 @@ bool UpdatePocketGuide(const Canvas& c, PocketGuideState& st, const TextInputEve
                        NavMask nav_fired, const Mouse& mouse, const ui::UITheme& ui_theme,
                        runtime::SkinSfxID* sfx_out)
 {
+    constexpr float kGameFramePadPx = 11.0F;
     const PocketGuideLayout lay = ComputePocketGuideLayout(c, st, ui_theme);
+    const float pad =
+        ui_theme.HasGameStyle()
+            ? std::max(c.Px(kPadPx), static_cast<float>(GamePixelScale(c)) * kGameFramePadPx)
+            : c.Px(kPadPx);
     const bool moved = mouse.pos.x != st.last_mouse.x || mouse.pos.y != st.last_mouse.y;
     st.last_mouse = mouse.pos;
     if (ClickedOutsidePanel(lay.panel, mouse))
@@ -1949,7 +1623,7 @@ bool UpdatePocketGuide(const Canvas& c, PocketGuideState& st, const TextInputEve
     {
         return UpdatePocketGuideIndex(st, lay, nav_fired, mouse, moved, sfx_out);
     }
-    return UpdatePocketGuideReader(st, lay, text_ev, nav_fired, mouse, sfx_out);
+    return UpdatePocketGuideReader(c, st, lay, text_ev, nav_fired, mouse, pad, ui_theme, sfx_out);
 }
 
 void DrawPocketGuide(const Canvas& c, PocketGuideState& st, Device device,
