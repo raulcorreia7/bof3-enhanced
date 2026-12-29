@@ -4385,7 +4385,7 @@ void CheckReceiverVisibility(SDL_GPUTexture* scene, SDL_GPUTexture* clear)
         SDL_GPUTexture* vis = nullptr;
         auto* gather =
             gpu::GatherAoShadow(gpu::AcquireCmd(), view, scene, mask, cones ? mask : clear, cones,
-                                depth, {}, phase, 1.0F, mod, !ambient, vis);
+                                depth, {}, phase, 1.0F, mod, !ambient || mod.trace[0] > 0.0F, vis);
         auto* target = ambient ? gather : vis;
         std::array<std::uint8_t, 4> pixel{};
         return target && gpu::DownloadTextureRegion(target, px, py, 1, 1, pixel.data())
@@ -4443,6 +4443,7 @@ void CheckReceiverVisibility(SDL_GPUTexture* scene, SDL_GPUTexture* clear)
     constexpr std::uint16_t kUnit = 15U << 10U; // Binary16 1.0
     constexpr std::uint16_t kOnFloor = (1U << 15U) | kUnit;
     constexpr std::uint16_t kBehind = kOnFloor + 64U; // Negative Z at 1.0625
+    int partition = -1;
     const auto foot = [&](std::uint16_t actor_z, std::uint8_t surface, int rise = 0,
                           int toe_distance = 0, int offset_x = 0, int offset_y = 1,
                           bool toe_only = false)
@@ -4461,7 +4462,9 @@ void CheckReceiverVisibility(SDL_GPUTexture* scene, SDL_GPUTexture* clear)
                                            y >= 2 && y < kFeet;
                         const auto i = GridIdx(x, y, kWidth);
                         const auto plane =
-                            pose ? actor_z : static_cast<std::uint16_t>(kUnit + (kFeet - y) * rise);
+                            pose ? actor_z
+                                 : static_cast<std::uint16_t>(
+                                       x == partition ? kUnit - 64 : kUnit + (kFeet - y) * rise);
                         std::memcpy(z + i * sizeof(plane), &plane, sizeof(plane));
                         data[i * gpu::kRgbaBytesPerPixel] = incident;
                         data[i * gpu::kRgbaBytesPerPixel + 3] =
@@ -4620,6 +4623,28 @@ void CheckReceiverVisibility(SDL_GPUTexture* scene, SDL_GPUTexture* clear)
     {
         CHECK(east[pose][0] > east[pose][1] + 30);
         CHECK(west[pose][1] > west[pose][0] + 30);
+    }
+
+    // A window beyond the direct pool still orients the pose. A thin
+    // partition stops that cue, as does replacing the window with a spell.
+    view.ubo.preset = 0;
+    incident = 0;
+    const auto edge = [&](int dx) { return foot(kOnFloor, kFloor, 0, 1, dx); };
+    constexpr int kBesideBoot = 4;
+    const int soft = edge(-kBesideBoot);
+    mod.trace[0] = 1;
+    for (const int side : {-1, 1})
+    {
+        mod.pos_zr[0] = {kCenter + 0.5F + static_cast<float>(14 * side), 0.5F, 1, 7.25F};
+        mod.local_params[0] = {1, 0.12F, 0, 0};
+        const int behind = -kBesideBoot * side;
+        CHECK(edge(behind) > soft + 10);
+        CHECK(edge(behind) > edge(-behind) + 10);
+        partition = kCenter + 9 * side;
+        CHECK(edge(behind) == soft);
+        partition = -1;
+        mod.local_params[0][2] = 1;
+        CHECK(edge(behind) == soft);
     }
 }
 

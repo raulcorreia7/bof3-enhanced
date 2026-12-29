@@ -98,6 +98,28 @@ float2 awayFromEmitter(float3 delta)
     return float2(-delta.x, 0.55 * delta.z - 0.38 * delta.y);
 }
 
+static const float kRoomKeyLiftPx = 14.0;
+static const int kRoomKeyGroups = 4;
+
+// An indoor fixture can still be the room's key beyond its bright pool.
+// Its angular weight fades before the depth search runs out of cells.
+// This never extends the illumination radius or the lifetime of a spell.
+float roomKeyWeight(float2 toLamp, float range2, float spell)
+{
+#if LIGHT_AO_VIS_MRT
+    if (hasKey() || spell > 0.5 || domLightParams.z > 0.5 || traceParams.y < 1.0)
+        return 0.0;
+    // Four groups of four adjacent depth cells per refinement cover
+    // a distant fixture without skipping narrow walls.
+    float reach = min(traceParams.y * (4 * kRoomKeyGroups), 152.0);
+    float d = max(abs(toLamp.x), abs(toLamp.y) + kRoomKeyLiftPx) / reach;
+    return (0.50 / (1.0 + 0.06 * range2)) * (1.0 - smoothstep(8.0, 16.0, range2)) *
+           (1.0 - smoothstep(0.80, 1.0, d));
+#else
+    return 0.0;
+#endif
+}
+
 // A single weighted direction keeps all limbs in one silhouette. The analytic
 // emitter radius softens rotation near a source and during handoffs between lights.
 float localShadowDirection(float2 p, float z, inout float2 dir, inout float2 cast,
@@ -116,8 +138,11 @@ float localShadowDirection(float2 p, float z, inout float2 dir, inout float2 cas
         if (light.z <= 0.0 || light.w <= 0.0 || localParams[i].x <= 0.0)
             continue;
         float3 delta = toLocalLight(p, z, light, viewParams);
-        float falloff = saturate(1.0 - dot(delta, delta) / (light.w * light.w));
-        float w = saturate(localParams[i].x) * falloff * falloff * (1.0 - blocked[i]);
+        float range2 = dot(delta, delta) / (light.w * light.w);
+        float falloff = saturate(1.0 - range2);
+        float room = roomKeyWeight(light.xy - p, range2, localParams[i].z);
+        float response = max(falloff * falloff, room);
+        float w = saturate(localParams[i].x) * response * (1.0 - blocked[i]);
         // A brief spell can steer the shadow but should never reverse the sun.
         w *= lerp(1.0, kSpellShadowWeight, localParams[i].z);
         float2 away = awayFromEmitter(delta);
@@ -162,10 +187,15 @@ float coneSteering(float2 p, inout float2 dir, inout float2 cast, float scale)
     // the whole fan even when its outer segments contain a bright source.
     float2 logicalSize = ceil(maskRect.zw / params.x);
     float incident = energy(p, logicalSize - 0.5, 1.0 / radSize);
-    if (incident <= 0.00015)
+    float low = hasKey() ? 0.00015 : 0.00003;
+    if (incident <= low)
         return 0.0;
     float2 grid = ceil(logicalSize * 0.5);
-    float2 uv = clamp(p / (2.0 * params.x), 0.5, grid - 0.5);
+    float2 uv = p / (2.0 * params.x);
+    // The inner sample looks back across the missing first interval.
+    // Bright lights already give a stable direction at that distance.
+    float aperture = hasKey() ? 0.0 : 1.0 - smoothstep(0.002, 0.012, incident);
+    float spread = hasKey() ? 0.0 : -2.5 / params.x;
     static const float2 axes[4] = {
         float2(0.92387953, 0.38268343), float2(0.38268343, 0.92387953),
         float2(-0.38268343, 0.92387953), float2(-0.92387953, 0.38268343)
@@ -176,18 +206,34 @@ float coneSteering(float2 p, inout float2 dir, inout float2 cast, float scale)
     [unroll]
     for (int i = 0; i < 4; ++i)
     {
-        float2 forwardUv = uv + float2(grid.x * float(i), 0.0);
-        float2 oppositeUv = forwardUv + float2(grid.x * 4.0, 0.0);
+        float2 delta = axes[i] * spread;
+        float2 forwardUv = clamp(uv + delta, 0.5, grid - 0.5) + float2(grid.x * float(i), 0.0);
+        float2 oppositeUv = clamp(uv - delta, 0.5, grid - 0.5) + float2(grid.x * float(i + 4), 0.0);
         float a = max3(cones.SampleLevel(forwardUv * invSize, 0.0).rgb);
         float b = max3(cones.SampleLevel(oppositeUv * invSize, 0.0).rgb);
+        if (aperture > 0.0)
+        {
+            float2 outer = axes[i] * (8.0 / params.x);
+            float2 left = clamp(uv + outer, 0.5, grid - 0.5) + float2(grid.x * float(i), 0.0);
+            float2 right = clamp(uv - outer, 0.5, grid - 0.5) + float2(grid.x * float(i + 4), 0.0);
+            float2 local = float2(a, b);
+            float2 distant = float2(max3(cones.SampleLevel(left * invSize, 0.0).rgb),
+                                    max3(cones.SampleLevel(right * invSize, 0.0).rgb));
+            // The outer footprint steadies a dim window. Its contribution
+            // vanishes when the same sector is blocked at the receiver.
+            float2 transport = sqrt(local * distant);
+            float2 pair = lerp(local, sqrt(transport * distant), aperture);
+            a = pair.x;
+            b = pair.y;
+        }
         moment += axes[i] * (a - b);
         total += a + b;
     }
     // Require local transmission as well as a coherent incoming direction.
     // A weak remnant beside an occluder cannot turn the whole silhouette.
-    float confidence = smoothstep(0.10, 0.55, length(moment) / (total + 0.006));
-    float transport = smoothstep(0.06, 0.46, 8.0 * incident / max(total, 1e-5));
-    float weight = scale * confidence * transport * smoothstep(0.00015, 0.0025, incident);
+    float confidence = smoothstep(0.10, 0.55, length(moment) / (total + (hasKey() ? 0.006 : 0.001)));
+    float transport = smoothstep(0.06, hasKey() ? 0.46 : 0.25, 8.0 * incident / max(total, 1e-5));
+    float weight = scale * confidence * transport * smoothstep(low, hasKey() ? 0.0025 : 0.0002, incident);
     float2 away = -moment * float2(1.0, 0.65);
     away *= rsqrt(max(dot(away, away), 1e-8));
     dir = lerp(dir, away, weight);
@@ -292,33 +338,50 @@ float indoorContact(float2 p, float receiverZ)
     float2 support = p;
     float2 caster = p;
     float best = 0.0;
-    // A gather covers both texels on either side of an integer corner.
-    // Tile the full ellipse, including the four rows just above each sole.
-    for (int i = 0; i < 80; ++i)
+    // Gather a contiguous row before decoding the boot heights. Both
+    // authored and ordinary codes for the first five rows fit below this limit.
+    static const float kAboveBoot = 37.0 / 128.0;
+    static const int kSpan = 10;
+    for (int row = 0; row < 8; ++row)
     {
-        float2 corner = center + float2(float((i % 10) * 2 - 8), float((i / 10) * 2 - 9));
-        corner = clamp(corner, 1.0, maskRect.zw - 1.0);
-        float4 tags = gatherCoverage(mask, (maskRect.xy + corner) * invMask);
-        if (all(tags >= kRaisedCoverage))
-            continue;
+        float2 start = center + float2(-8.0, float(row * 2 - 9));
+        float4 group[kSpan];
+        float4 minimum = 1.0;
         [unroll]
-        for (int j = 0; j < 4; ++j)
+        for (int col = 0; col < kSpan; ++col)
         {
-            if (!actorCoverage(tags[j]))
+            float2 c = clamp(start + float2(float(2 * col), 0.0), 1.0, maskRect.zw - 1.0);
+            group[col] = gatherCoverage(mask, (maskRect.xy + c) * invMask);
+            minimum = min(minimum, group[col]);
+        }
+        if (all(minimum >= kAboveBoot))
+            continue;
+        [loop]
+        for (int col = 0; col < kSpan; ++col)
+        {
+            float2 corner = clamp(start + float2(float(2 * col), 0.0), 1.0, maskRect.zw - 1.0);
+            float4 tags = group[col];
+            if (all(tags >= kAboveBoot))
                 continue;
-            float h = floor(actorHeight(tags[j]));
-            if (h > 4.0)
-                continue;
-            float2 q = corner + float2((j == 0 || j == 3) ? -0.5 : 0.5, j < 2 ? 0.5 : -0.5);
-            float2 foot = spriteSupport(q, h);
-            float2 d = (p - foot) / extent;
-            float a = saturate(1.0 - dot(d, d));
-            float w = a * a * a * (1.0 - smoothstep(1.0, 5.0, h));
-            if (w > best)
+            [unroll]
+            for (int j = 0; j < 4; ++j)
             {
-                best = w;
-                support = foot;
-                caster = q;
+                if (tags[j] < 0.1 || tags[j] >= kAboveBoot)
+                    continue;
+                float h = floor(actorHeight(tags[j]));
+                if (h > 4.0)
+                    continue;
+                float2 q = corner + float2((j == 0 || j == 3) ? -0.5 : 0.5, j < 2 ? 0.5 : -0.5);
+                float2 foot = spriteSupport(q, h);
+                float2 d = (p - foot) / extent;
+                float a = saturate(1.0 - dot(d, d));
+                float w = a * a * a * (1.0 - smoothstep(1.0, 5.0, h));
+                if (w > best)
+                {
+                    best = w;
+                    support = foot;
+                    caster = q;
+                }
             }
         }
     }
@@ -682,11 +745,12 @@ struct LightRay
 };
 
 static const uint kEndOfRay = 1u << 4u;
+static const uint kMissingSurface = 1u << 5u;
 
 // Four adjacent depth cells form one broad-phase test. March along the dominant
 // image axis so a narrow wall cannot fall between equally spaced ray centres.
 // A depth candidate still needs the mask, slope and penumbra checks below.
-uint solidStepMask(float2 p, LightRay ray, float invZ, float planeSlope, float first, float stride)
+uint solidStepMask(float2 p, LightRay ray, float invZ, float planeSlope, float first, float stride, float width)
 {
     float4 t = first + stride * float4(0.0, 1.0, 2.0, 3.0);
     float4 x = p.x + t * ray.axis.x;
@@ -697,7 +761,7 @@ uint solidStepMask(float2 p, LightRay ray, float invZ, float planeSlope, float f
     float4 testInvZ = max(rayInvZ, invZ + planeSlope * t);
     float4 dz = (1.0 - z * testInvZ) * rayInvZ;
     float4 bias = testInvZ * max(traceParams.z / viewParams.z, 0.001);
-    float4 limit = testInvZ * 0.06;
+    float4 limit = testInvZ * width;
     if (all(z > 0.0) && all((dz <= bias) | (dz >= limit)))
         return t.w >= ray.lengthPx ? kEndOfRay : 0u;
     uint4 hits = select((t < ray.lengthPx) & (z > 0.0) & (dz > bias) & (dz < limit),
@@ -711,7 +775,7 @@ uint solidStepMask(float2 p, LightRay ray, float invZ, float planeSlope, float f
             if (z[j] <= 0.0 && t[j] < ray.lengthPx)
             {
                 if (surface(float2(x[j], y[j])).a < 0.1)
-                    return (mask & ((1u << uint(j)) - 1u)) | kEndOfRay;
+                    return (mask & ((1u << uint(j)) - 1u)) | kMissingSurface;
             }
         }
     }
@@ -719,15 +783,16 @@ uint solidStepMask(float2 p, LightRay ray, float invZ, float planeSlope, float f
 }
 
 float traceLightRay(float2 p, float z, float receiverFoot, float2 slope, LightRay ray, int budget,
-                    bool solidReceiver, bool water)
+                    bool solidReceiver, bool water, bool steering = false)
 {
     if (ray.lengthPx < 1.0)
         return 0.0;
     float major = max(abs(ray.axis.x), abs(ray.axis.y));
     float cell = 1.0 / major;
-    // At most three four-cell intervals per detailed test cover the longest
-    // supported ray. A flat stretch of ground consumes no refinement budget.
-    int steps = solidReceiver ? min(3 * budget, int(ceil(ray.lengthPx * major * 0.25)))
+    // Each group checks four adjacent cells. Flat floor spends no
+    // refinement budget. Only a distant indoor key needs the extra reach.
+    int steps = solidReceiver ? min((steering ? kRoomKeyGroups : 3) * budget,
+                                     int(ceil(ray.lengthPx * major * 0.25)))
                               : min(budget, int(ceil(ray.lengthPx)));
     float stride = ray.lengthPx / float(steps);
     float invZ = 1.0 / z;
@@ -740,6 +805,11 @@ float traceLightRay(float2 p, float z, float receiverFoot, float2 slope, LightRa
     float2 edge = min(p, maskRect.zw - p);
     float2 span = select(edge < 2.0, float2(2.0), float2(4.0));
     float quantization = dot(abs(ray.axis), 1.0 / span) * (1.0 / 1024.0);
+    // The lifted room key can cross many more cells than a contact ray.
+    // Bound the fit error so it cannot hide a wall at the far end of that path.
+    if (steering)
+        quantization = min(quantization, 0.004 / ray.lengthPx);
+    float widthLimit = steering ? 0.18 : 0.06;
     float planeSlope = (quantization - dot(slope, ray.axis)) * invZ;
     float previous = z;
     for (int i = 0; i < steps; ++i)
@@ -751,12 +821,14 @@ float traceLightRay(float2 p, float z, float receiverFoot, float2 slope, LightRa
             if (budget <= 0)
                 break;
             base = (float(i * 4) + 1.0) * cell;
-            mask = solidStepMask(p, ray, invZ, planeSlope, base, cell);
+            mask = solidStepMask(p, ray, invZ, planeSlope, base, cell, widthLimit);
         }
         // Visit candidates in ray order. A gap terminates the search after
         // all valid samples on the near side have been considered.
         while (mask != 0u)
         {
+            if (mask == kMissingSurface)
+                return steering ? 1.0 : 0.0;
             if (mask == kEndOfRay || (solidReceiver && budget <= 0))
                 return 0.0;
             uint j = uint(firstbitlow(mask));
@@ -768,7 +840,9 @@ float traceLightRay(float2 p, float z, float receiverFoot, float2 slope, LightRa
                 return 0.0;
             float rayZ = 1.0 / invRayZ;
             float pixelZ = rayZ * invFocal;
-            float thickness = min(rayZ * 0.06, max(12.0 * pixelZ, abs(rayZ - previous) + 3.0 * pixelZ));
+            float thickness = steering
+                ? rayZ * widthLimit
+                : min(rayZ * 0.06, max(12.0 * pixelZ, abs(rayZ - previous) + 3.0 * pixelZ));
             previous = rayZ;
             float tag = surface(q).a;
             if (tag < 0.1)
@@ -787,6 +861,10 @@ float traceLightRay(float2 p, float z, float receiverFoot, float2 slope, LightRa
             if (water && waveBlocker(q, tag))
                 continue;
 
+            // The broad indoor key has no direct penumbra beyond the lamp pool.
+            // Keep the entire depth path valid up to the face of the emitter.
+            if (steering)
+                return hit * smoothstep(0.0, 2.0, ray.lengthPx - travel);
             // Projected blocker search. The local radius grows with receiver-to-blocker
             // distance divided by blocker-to-light distance. The sun uses its angular size.
             float width = ray.emitterDistance > 0.0
@@ -809,8 +887,10 @@ float traceLightRay(float2 p, float z, float receiverFoot, float2 slope, LightRa
 
 // Blockers are independent of shadow opacity and of the caster pose.
 // The same depth rays attenuate the steering weights and the final lamp light.
-float4 traceLightBlockers(float2 p, float z, float tag, int budget, bool water)
+float4 traceLightBlockers(float2 p, float z, float tag, int budget, bool water,
+                          out float3 steeringBlockers)
 {
+    steeringBlockers = 0.0;
     float receiverFoot = -1000.0;
     if (tag < 0.9)
     {
@@ -849,22 +929,35 @@ float4 traceLightBlockers(float2 p, float z, float tag, int budget, bool water)
             continue;
         float3 delta = toLocalLight(p, z, light, viewParams);
         float range2 = dot(delta, delta) / (light.w * light.w);
-        if (range2 >= 1.0)
-            continue;
         float2 toSource = light.xy - p;
+        bool room = tag >= 0.9 && roomKeyWeight(toSource, range2, localParams[i].z) > 0.0;
+        if (range2 >= 1.0 && !room)
+            continue;
+        bool steering = room && range2 >= 1.0;
+        // A table can shadow the floor without hiding its candle from the
+        // standing actor. Probe the room key at the lower part of the torso.
+        float2 start = p;
+        if (steering)
+        {
+            float lift = min(min(p.y - 0.5, kRoomKeyLiftPx), 0.2 * length(toSource));
+            start.y -= lift * smoothstep(1.0, 2.0, range2);
+            toSource = light.xy - start;
+        }
         float dist = length(toSource);
         if (dist < 1.0)
             continue;
         LightRay ray;
         ray.axis = toSource / dist;
-        ray.lengthPx = min(dist, reach);
+        ray.lengthPx = steering ? dist : min(dist, reach);
         ray.invZSlope = (1.0 / light.z - 1.0 / z) / dist;
         ray.spread = max(localParams[i].y, 0.0);
         ray.emitterDistance = dist;
         // Solid receivers share the grounded silhouette. Tracing a billboard
         // again would paint a second upright shape across walls and ledges.
-        float hit = traceLightRay(p, z, receiverFoot, slope, ray, budget, tag >= 0.9, water);
+        float hit = traceLightRay(start, z, receiverFoot, slope, ray, budget, tag >= 0.9,
+                                  water, steering);
         blocked[i + 1] = hit * (1.0 - smoothstep(0.70, 1.0, range2));
+        steeringBlockers[i] = room ? hit : blocked[i + 1];
     }
     return blocked;
 }
