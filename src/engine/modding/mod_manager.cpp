@@ -1,5 +1,6 @@
 #include "engine/modding/mod_manager.h"
 
+#include "engine/assets/pack_archive.h"
 #include "engine/core/fs/fs.h"
 #include "engine/core/log/log.h"
 #include "engine/core/math/hash.h"
@@ -965,13 +966,26 @@ bool ModManager::Install(std::string_view id, std::span<const std::uint8_t> byte
     const auto existing =
         std::ranges::find(m_impl->items, id, [](const auto& item) { return item.pack.id; });
     const bool replacing = existing != m_impl->items.end();
-    const auto file = replacing ? existing->pack.source_path
-                                : (m_impl->directory / std::format("bof3-{}.pk4", id));
+    const std::filesystem::path old_path =
+        replacing ? existing->pack.source_path : std::filesystem::path{};
+    const bool replacing_legacy =
+        replacing && !runtime::IsPrimaryPackExtension(old_path.extension().string());
+    const auto file =
+        (replacing && !replacing_legacy)
+            ? old_path
+            : (m_impl->directory /
+               std::format("{}{}", replacing ? std::string(id) : std::format("bof3-{}", id),
+                           runtime::kPackExtension));
     auto pack = StageAndCommitPack(m_impl->directory, file, id, bytes, replacing, m_impl->selection,
                                    [this] { return SaveSelection(); });
     if (!pack)
     {
         return false;
+    }
+    if (replacing && !old_path.empty() && old_path != file)
+    {
+        std::error_code ec;
+        std::filesystem::remove(old_path, ec);
     }
     pack->source_path = file;
     pack->filename = file.filename();
@@ -1022,12 +1036,18 @@ bool ModManager::Remove(std::string_view id, Settings& settings, LaunchOverrides
         }
         return !ec;
     }
-    const auto fallback_a = m_impl->directory / std::format("{}.pk4", id);
-    const auto fallback_b = m_impl->directory / std::format("bof3-{}.pk4", id);
+    bool removed_any = false;
     std::error_code ec;
-    const bool removed_a = std::filesystem::remove(fallback_a, ec);
-    const bool removed_b = std::filesystem::remove(fallback_b, ec);
-    return removed_a || removed_b;
+    for (const std::string_view ext : {runtime::kPackExtension, runtime::kLegacyPackExtension})
+    {
+        removed_any =
+            std::filesystem::remove(m_impl->directory / std::format("{}{}", id, ext), ec) ||
+            removed_any;
+        removed_any =
+            std::filesystem::remove(m_impl->directory / std::format("bof3-{}{}", id, ext), ec) ||
+            removed_any;
+    }
+    return removed_any;
 }
 
 std::set<std::string> ParseOptedOutIDs(const std::set<std::string>& saved)

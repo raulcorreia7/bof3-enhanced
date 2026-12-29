@@ -126,11 +126,11 @@ id = "language-pack"
 type = "pk4"                    # immutable file: pk4, file, archive, or files/loose list
 revision = "2026-12-21"        # "version" is accepted as an alias
 channel = "stable"              # optional filter matching updates.channel ("any" or omitted = all)
-url = "https://github.com/raulcorreia7/bof3-mods/releases/download/languages/languages.pk4"
+url = "https://github.com/raulcorreia7/bof3-mods/releases/download/languages/languages.zip"
 size = 1048576
 sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 target_root = "install"         # install = game folder, data = settings/user data folder
-target = "languages/languages.pk4"
+target = "languages/languages.zip"
 
 [[entries]]
 id = "extra-guides"
@@ -185,9 +185,9 @@ game self-update is also selected, content is applied first, the self-update sta
 updated tree, and a self-update failure rolls content back too; user data is preserved throughout.
 Selected content sources/archives and downloadable mod packs (including optional 60fps opening movie
 packs) are capped at 256 MiB, 4096 installed files and 1 GiB extracted bytes. Mod store updates
-atomically replace installed `.pk4` files (cleaning any stale `bof3-<id>.pk4` copy) after SHA-256
-and manifest validation. Custom mod catalogs support `https://`, `sftp://` (no embedded password),
-`file://` (or local folder/file paths), and loopback `http://` sources through
+atomically replace installed `.zip` packs (cleaning any stale `bof3-<id>.zip` or legacy `.pk4` copy)
+after SHA-256 and manifest validation. Custom mod catalogs support `https://`, `sftp://` (no
+embedded password), `file://` (or local folder/file paths), and loopback `http://` sources through
 `platform::net::ITransport` (`CURL::libcurl` where enabled, with platform fallbacks). Remote
 plaintext `http://` sources, embedded SFTP passwords, symlinks, and path traversal are rejected.
 
@@ -273,10 +273,10 @@ toasts. The in-game **System → Mod Store** uses the same HTTP client and allow
 1. Lists compatible packs with version state: `NotInstalled`, `UpToDate`, `UpdateAvailable`,
    `Incompatible` (based on semver, API version and installed SHA-256).
 1. **Install/Reinstall** downloads the pack from its catalog URL, verifies the catalog's SHA-256 and
-   byte size, writes a temporary `.pk4`, validates its manifest/archive, and atomically swaps it
+   byte size, writes a temporary `.zip`, validates its manifest/archive, and atomically swaps it
    into `mods/`.
-1. **Remove** deletes the installed `.pk4`; **Update All** installs every compatible update in one
-   step.
+1. **Remove** deletes the installed `.zip` (and any legacy `.pk4`); **Update All** installs every
+   compatible update in one step.
 
 ### Custom mod places
 
@@ -294,19 +294,19 @@ catalog_urls = [
 Custom catalogs must be a TOML array of strings; a single string is rejected. Custom catalogs and
 their pack URLs must be HTTPS; the URL policy rejects credentials, traversal and fragments, while
 any HTTPS host is accepted because the user explicitly supplied the source. Custom catalogs still
-require every pack to match its declared size and SHA-256 before the same PK4 manifest validation
+require every pack to match its declared size and SHA-256 before the same ZIP manifest validation
 and atomic install run. Built-in catalog entries remain restricted to the project's GitHub release
 hosts.
 
-Manual installation is still supported: copy a trusted `.pk4` beside the settings file or the
-executable. Mods and settings are never replaced by a game update; the update backup/rollback only
-swaps the installed game files.
+Manual installation is still supported: copy a trusted `.zip` (or legacy `.pk4`) pack beside the
+settings file or the executable. Mods and settings are never replaced by a game update; the update
+backup/rollback only swaps the installed game files.
 
 ## Universal component updater
 
 The component updater (`src/engine/updater/component_updater.h`) uses the shared
 `platform::net::ITransport` interface to update engine binaries, game modules (`game.so` /
-`game.dylib` / `game.dll`), engine assets (fonts, shaders, locales), and `.pk4` mod packs either
+`game.dylib` / `game.dll`), engine assets (fonts, shaders, locales), and `.zip` mod packs either
 independently or in one atomic transaction.
 
 ### Component manifest format
@@ -346,8 +346,8 @@ sha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 id = "example-mod"
 kind = "mod"
 version = "1.0.0"
-url = "mods/example-mod.pk4"
-destination = "example-mod.pk4"
+url = "mods/example-mod.zip"
+destination = "example-mod.zip"
 sha256 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 ```
 
@@ -363,10 +363,10 @@ Custom sources support `https://`, loopback `http://`, `sftp://` (without embedd
 - Engine and asset updates reject protected user paths (`saves/`, `mods/`, `mod-storage/`,
   `guides/`, `states/`, `crashes/`, `cache/`, `bof3.toml`, `portable.txt`, logs, and state files).
 - Engine and asset updates and `ExtractUpdateArchive` reject bundled 60fps opening movie assets
-  (`opening-60fps*.pk4`, `bof3-opening-60fps*.pk4`, `opening-*.mpg`, `media/movies/*.mpg`), matching
-  `tools/check_release_assets.py`.
-- Overwritten files and stale `bof3-<id>.pk4` packs are backed up before replacement. Any failure
-  during apply rolls back every file and restores `components-state.toml`.
+  (`opening-60fps*.zip`, `bof3-opening-60fps*.zip`, `opening-60fps*.pk4`, `bof3-opening-60fps*.pk4`,
+  `opening-*.mpg`, `media/movies/*.mpg`), matching `tools/check_release_assets.py`.
+- Overwritten files and stale `bof3-<id>.zip` / `.pk4` packs are backed up before replacement. Any
+  failure during apply rolls back every file and restores `components-state.toml`.
 
 ## Build and module version metadata
 

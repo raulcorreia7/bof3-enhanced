@@ -56,8 +56,8 @@ bool ResolveTexture(platform::gfx::ITextureSource& source, std::uint32_t expecte
 bool MotionLayers()
 {
     using Paths = std::array<std::filesystem::path, 1>;
-    const Paths mixed{"mixed.pk4"};
-    auto audio = Parse({"game", "--pack", "audio.pk4"});
+    const Paths mixed{"mixed.zip"};
+    auto audio = Parse({"game", "--pack", "audio.zip"});
     auto source = runtime::CreateTextureSource(audio, false);
     if (!audio.pack_files || audio.pack_files->Archives().front().use_count() != 1 ||
         source->HasItemIcons() || !ResolveTexture(*source, 0U))
@@ -65,7 +65,7 @@ bool MotionLayers()
         return false;
     }
 
-    auto base = Parse({"game", "--pack", "motion.pk4", "--pack", "audio.pk4"});
+    auto base = Parse({"game", "--pack", "motion.zip", "--pack", "audio.zip"});
     source = runtime::CreateTextureSource(base, false, mixed);
     constexpr std::uint32_t kMixed = 0xC0332211U;
     if (!source->HasItemIcons() || source->SpriteOffsetFor(nullptr).x != -5 ||
@@ -79,7 +79,7 @@ bool MotionLayers()
     {
         return false;
     }
-    if (!source->SetModPacks(Paths{"changed.pk4"}) || source->HasItemIcons() ||
+    if (!source->SetModPacks(Paths{"changed.zip"}) || source->HasItemIcons() ||
         source->SpriteOffsetFor(nullptr).x != -5 || !ResolveTexture(*source, 0xFF010203U))
     {
         return false;
@@ -92,7 +92,7 @@ bool TextureLayers()
 {
     using Paths = std::array<std::filesystem::path, 1>;
     constexpr std::uint32_t kMixed = 0xC0332211U;
-    auto explicit_pack = Parse({"game", "--pack", "mixed.pk4"});
+    auto explicit_pack = Parse({"game", "--pack", "mixed.zip"});
     auto source = runtime::CreateTextureSource(explicit_pack, false);
     if (!explicit_pack.pack_files ||
         explicit_pack.pack_files->Archives().front().use_count() != 2 ||
@@ -101,14 +101,14 @@ bool TextureLayers()
         return false;
     }
     explicit_pack = {};
-    for (const auto* path : {"directory.pk4", "blocked.pk4"})
+    for (const auto* path : {"directory.zip", "blocked.zip"})
     {
         if (!source->SetModPacks(Paths{path}) || !ResolveTexture(*source, 0U))
         {
             return false;
         }
     }
-    return source->SetModPacks(Paths{"raw.pk4"}) && ResolveTexture(*source, 0xFF070605U) &&
+    return source->SetModPacks(Paths{"raw.zip"}) && ResolveTexture(*source, 0xFF070605U) &&
            source->SetModPacks({}) && source->SpriteOffsetFor(nullptr).x == 7 &&
            ResolveTexture(*source, kMixed, true);
 }
@@ -119,7 +119,7 @@ bool CompanionPbrAndRenderTOML()
     runtime::Options capture{};
     capture.texture_dump = "texture-captures";
     std::filesystem::create_directories(capture.texture_dump);
-    auto mod_only = runtime::CreateTextureSource(capture, false, Paths{"companion.pk4"});
+    auto mod_only = runtime::CreateTextureSource(capture, false, Paths{"companion.zip"});
     constexpr std::array<std::uint32_t, 1> kOriginal{0xFF030201U};
     std::array<std::uint32_t, 16> output{};
     std::vector<std::uint32_t> normals;
@@ -147,14 +147,14 @@ bool CompanionPbrAndRenderTOML()
         atmo.fog_density.has_value() && *atmo.fog_density > 0.2F && spell.has_value() &&
         spell->suppress.has_value() && !*spell->suppress && mat.active && mat.roughness < 0.5F;
     // A changed stack must drop the previous defaults and any now absent channels.
-    const std::array<std::filesystem::path, 3> layers{"normal.pk4", "metal.pk4", "alias.pk4"};
+    const std::array<std::filesystem::path, 3> layers{"normal.zip", "metal.zip", "alias.zip"};
     const bool layered = mod_only->SetModPacks(layers) && resolve() && companion_only && authored &&
                          has_normal && has_orm && (output[0] >> 24U) == 189U &&
                          (normals.front() & 255U) == 95U && (orm.front() & 255U) == 17U &&
                          !platform::gfx::GetEffectiveRenderAtmosphere().fog_density;
-    const bool partial = mod_only->SetModPacks(Paths{"metal.pk4"}) && resolve() && companion_only &&
+    const bool partial = mod_only->SetModPacks(Paths{"metal.zip"}) && resolve() && companion_only &&
                          !authored && !has_normal && has_orm && output.front() == kOriginal.front();
-    const bool alias_only = mod_only->SetModPacks(Paths{"alias.pk4"}) && resolve() &&
+    const bool alias_only = mod_only->SetModPacks(Paths{"alias.zip"}) && resolve() &&
                             companion_only && authored && !has_normal && !has_orm &&
                             (output.front() >> 24U) == 189U;
     const bool cleared = mod_only->SetModPacks({}) && !resolve() && !companion_only && !authored &&
@@ -166,9 +166,16 @@ bool CompanionPbrAndRenderTOML()
 bool Profiles()
 {
     const auto options = Parse(
-        {"game", "--config", "pack:profile.toml", "--pack", "base.pk4", "--pack=override.pk4"});
+        {"game", "--config", "pack:profile.toml", "--pack", "base.zip", "--pack=override.zip"});
     if (!options.parse_error.empty() || !options.pack_files ||
         !runtime::ResolveConfigPath(options, "user", "settings").empty())
+    {
+        return false;
+    }
+    const auto legacy_options =
+        Parse({"game", "--config", "pack:profile.toml", "--pack", "legacy.pk4"});
+    if (!legacy_options.parse_error.empty() || !legacy_options.pack_files ||
+        !legacy_options.packed_config)
     {
         return false;
     }
@@ -188,7 +195,7 @@ bool Profiles()
 
 bool PackSetVfsParity()
 {
-    const auto options = Parse({"game", "--pack", "base.pk4", "--pack", "override.pk4"});
+    const auto options = Parse({"game", "--pack", "base.zip", "--pack", "override.zip"});
     if (!options.parse_error.empty() || !options.pack_files)
     {
         return false;
@@ -268,7 +275,7 @@ bool PackSetVfsParity()
 
     // File-over-directory shadowing across 3 packs (later dir does not revive earlier hidden file).
     const auto shadow =
-        Parse({"game", "--pack", "directory.pk4", "--pack", "blocked.pk4", "--pack", "raw.pk4"});
+        Parse({"game", "--pack", "directory.zip", "--pack", "blocked.zip", "--pack", "raw.zip"});
     if (!shadow.pack_files)
     {
         return false;
@@ -295,7 +302,7 @@ bool PackSetVfsParity()
 bool PackSetEdgeCasesAndConcurrency()
 {
     // Empty archive and empty PackSet behavior.
-    const auto empty_opts = Parse({"game", "--pack", "empty.pk4"});
+    const auto empty_opts = Parse({"game", "--pack", "empty.zip"});
     if (!empty_opts.parse_error.empty() || !empty_opts.pack_files)
     {
         return false;
@@ -316,7 +323,7 @@ bool PackSetEdgeCasesAndConcurrency()
     }
 
     // max_mounts enforcement across PackSet + Mount.
-    const auto two_packs = Parse({"game", "--pack", "base.pk4", "--pack", "override.pk4"});
+    const auto two_packs = Parse({"game", "--pack", "base.zip", "--pack", "override.zip"});
     if (!two_packs.pack_files)
     {
         return false;
@@ -328,14 +335,14 @@ bool PackSetEdgeCasesAndConcurrency()
     }
     runtime::AssetSource exact_vfs(runtime::AssetLimits{.max_mounts = 2U});
     if (!exact_vfs.MountPackSet(two_packs.pack_files) || exact_vfs.MountCount() != 2U ||
-        exact_vfs.Mount("empty.pk4", runtime::MountPriority::Append))
+        exact_vfs.Mount("empty.zip", runtime::MountPriority::Append))
     {
         return false;
     }
 
     // Leading, trailing, double slashes and traversal rejection.
     for (const std::string_view bad : {"/profile.toml", "profile.toml/", "data//file.emi",
-                                       "data/../profile.toml", "data/./file.emi", "../base.pk4"})
+                                       "data/../profile.toml", "data/./file.emi", "../base.zip"})
     {
         if (two_packs.pack_files->Find(bad) != runtime::PackEntry::Missing ||
             two_packs.pack_files->Resolve(bad) != nullptr ||
@@ -349,8 +356,8 @@ bool PackSetEdgeCasesAndConcurrency()
 
     // Concurrent Find/Resolve/Read/Enumerate racing on initial lazy index build.
     auto fresh_set = std::make_shared<runtime::PackSet>();
-    fresh_set->Add(runtime::PackArchive::Open("base.pk4"));
-    fresh_set->Add(runtime::PackArchive::Open("override.pk4"));
+    fresh_set->Add(runtime::PackArchive::Open("base.zip"));
+    fresh_set->Add(runtime::PackArchive::Open("override.zip"));
     std::atomic<bool> start{false};
     std::atomic<bool> ok{true};
     constexpr std::size_t kThreads = 8U;
@@ -472,7 +479,7 @@ bool BatchAssets()
     };
     std::vector<runtime::AssetReplacement> entries;
     constexpr std::size_t kBatchCount = 65;
-    if (!runtime::ReadAssets("batch.pk4", entries) || entries.size() != kBatchCount)
+    if (!runtime::ReadAssets("batch.zip", entries) || entries.size() != kBatchCount)
     {
         return false;
     }
@@ -499,7 +506,7 @@ bool BatchAssets()
 
 bool Assets()
 {
-    const auto options = Parse({"game", "--asset-pack", "assets.pk4"});
+    const auto options = Parse({"game", "--asset-pack", "assets.zip"});
     auto disc = psx::OpenExtractedTree("disc", "BOOT");
     std::vector<runtime::AssetReplacement> entries;
     if (!disc || !runtime::ReadAssets(options.asset_pack, entries) || entries.size() != 1)
@@ -550,7 +557,7 @@ bool Assets()
 
 bool Rejections()
 {
-    for (const auto* pack : {"clash.pk4", "escape.pk4", "missing.pk4", "profile.toml"})
+    for (const auto* pack : {"clash.zip", "escape.zip", "missing.zip", "profile.toml"})
     {
         if (Parse({"game", "--pack", pack}).parse_error.empty())
         {
@@ -567,16 +574,16 @@ bool Rejections()
              "pack:",
          })
     {
-        if (Parse({"game", "--pack", "base.pk4", "--config", path}).parse_error.empty())
+        if (Parse({"game", "--pack", "base.zip", "--config", path}).parse_error.empty())
         {
             return false;
         }
     }
-    const auto bomb = Parse({"game", "--pack", "bomb.pk4", "--config", "pack:profile.toml"});
+    const auto bomb = Parse({"game", "--pack", "bomb.zip", "--config", "pack:profile.toml"});
     const auto bad = Parse(
-        {"game", "--pack", "base.pk4", "--pack", "damaged.pk4", "--config", "pack:profile.toml"});
+        {"game", "--pack", "base.zip", "--pack", "damaged.zip", "--config", "pack:profile.toml"});
     const auto vanilla =
-        Parse({"game", "--vanilla", "--pack", "missing.pk4", "--config", "pack:profile.toml"});
+        Parse({"game", "--vanilla", "--pack", "missing.zip", "--config", "pack:profile.toml"});
     return !bomb.parse_error.empty() && !bad.parse_error.empty() && vanilla.parse_error.empty() &&
            !vanilla.packed_config &&
            !Parse({"game", "--config", "pack:profile.toml"}).parse_error.empty();

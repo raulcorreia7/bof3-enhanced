@@ -39,8 +39,8 @@ namespace
 
 std::vector<std::byte> BuildSamplePk4(std::string_view id)
 {
-    const std::filesystem::path tmp =
-        std::filesystem::temp_directory_path() / ("bof3_transport_pk4_" + std::string(id) + ".pk4");
+    const std::filesystem::path tmp = std::filesystem::temp_directory_path() /
+                                      ("bof3_transport_pack_" + std::string(id) + ".zip");
     std::error_code ec;
     std::filesystem::remove(tmp, ec);
 
@@ -222,7 +222,7 @@ TEST_CASE("catalog_transport: local file directory and relative pack install")
     std::filesystem::remove_all(root, ec);
 
     const auto pk4 = BuildSamplePk4("local-sample");
-    WriteBytes(source_dir / "packs" / "local-sample.pk4", pk4);
+    WriteBytes(source_dir / "packs" / "local-sample.zip", pk4);
     const std::string good_hash = SHA256Hex(pk4);
     WriteText(source_dir / "catalog.toml", std::format("schema = 1\n"
                                                        "[[packs]]\n"
@@ -230,7 +230,7 @@ TEST_CASE("catalog_transport: local file directory and relative pack install")
                                                        "name = \"Local Sample\"\n"
                                                        "version = \"1.0.0\"\n"
                                                        "category = \"example\"\n"
-                                                       "url = \"packs/local-sample.pk4\"\n"
+                                                       "url = \"packs/local-sample.zip\"\n"
                                                        "sha256 = \"{}\"\n"
                                                        "bytes = {}\n",
                                                        good_hash, pk4.size()));
@@ -252,7 +252,7 @@ TEST_CASE("catalog_transport: local file directory and relative pack install")
         if (installed.size() == 1U)
         {
             CHECK(installed[0].ok);
-            CHECK(std::filesystem::exists(mods_dir / "local-sample.pk4"));
+            CHECK(std::filesystem::exists(mods_dir / "local-sample.zip"));
         }
     }
 
@@ -261,7 +261,7 @@ TEST_CASE("catalog_transport: local file directory and relative pack install")
                                                        "[[packs]]\n"
                                                        "id = \"local-sample\"\n"
                                                        "name = \"Local Sample\"\n"
-                                                       "url = \"packs/local-sample.pk4\"\n"
+                                                       "url = \"packs/local-sample.zip\"\n"
                                                        "sha256 = \"{}\"\n"
                                                        "bytes = {}\n",
                                                        std::string(64U, '0'), pk4.size()));

@@ -33,7 +33,7 @@ def language_packs(root: Path) -> None:
     base.mkdir(parents=True)
     user.mkdir(parents=True)
     write_pack(
-        base / "languages.pk4",
+        base / "languages.zip",
         'api_version = 1\nid = "languages"\nname = "Languages"\n'
         '\n[[languages]]\nid = "locale-de-de"\nname = "German"\n'
         '\n[[languages]]\nid = "locale-fr-fr"\nname = "French"\n',
@@ -43,7 +43,7 @@ def language_packs(root: Path) -> None:
         },
     )
     write_pack(
-        user / "languages.pk4",
+        user / "languages.zip",
         'api_version = 1\nid = "languages"\nname = "Languages"\n'
         '\n[[languages]]\nid = "locale-de-de"\nname = "German (updated)"\n',
         **{
@@ -62,7 +62,7 @@ def localization_packs(root: Path) -> None:
             .replace(THEME_FILE, LOCALIZATION)
         )
         catalog = f'version = {version}\n[strings]\n"tab.game.label" = "{label}"\n'
-        write_pack(directory / f"{key}.pk4", manifest, **{LOCALIZATION: catalog})
+        write_pack(directory / f"{key}.zip", manifest, **{LOCALIZATION: catalog})
 
 
 def media_packs(root: Path) -> None:
@@ -76,7 +76,7 @@ def media_packs(root: Path) -> None:
         (root, "chosen", "media/xa/pcm16-v1", "D"),
     ):
         write_pack(
-            folder / f"{key}.pk4",
+            folder / f"{key}.zip",
             f'api_version = 1\nid = "{key}"\nname = "{key}"\ntextures = true\n',
             **{
                 "media/render/8x8-0123456789abcdef.png": b"png-data",
@@ -95,7 +95,7 @@ def texture_packs(root: Path) -> None:
         'profile = "profile.toml"\ntextures = true\n'
     )
     write_pack(
-        directory / "ui-fonts.pk4",
+        directory / "ui-fonts.zip",
         manifest,
         **{
             "profile.toml": PROFILE,
@@ -104,7 +104,7 @@ def texture_packs(root: Path) -> None:
     )
 
     write_pack(
-        directory / "world.pk4",
+        directory / "world.zip",
         'api_version = 1\nid = "world"\nname = "World"\ntextures = true\n',
         **{"media/render/8x8-0123456789abcdef.png": b"png-data"},
     )
@@ -121,7 +121,7 @@ def scripted_packs(root: Path) -> None:
         ("zeta", ""),
     ):
         manifest = f'api_version = 1\napi = 1\nid = "{key}"\nname = "{key}"\n{extra}'
-        write_pack(directory / f"{key}.pk4", manifest, **{"scripts/control.luau": "return"})
+        write_pack(directory / f"{key}.zip", manifest, **{"scripts/control.luau": "return"})
 
 
 def default_asset_packs(root: Path) -> None:
@@ -133,7 +133,7 @@ def default_asset_packs(root: Path) -> None:
     )
     hud_layout = 'schema = 1\n[profiles."16:9"]\ndialog_max_width = 0.66\n'
     write_pack(
-        directory / "widescreen-hud.pk4",
+        directory / "widescreen-hud.zip",
         hud_manifest,
         **{"hud_layout.toml": hud_layout},
     )
@@ -142,7 +142,7 @@ def default_asset_packs(root: Path) -> None:
         'name = "Script Default"\ndefault_enabled = true\n'
     )
     write_pack(
-        directory / "script-default.pk4",
+        directory / "script-default.zip",
         script_manifest,
         **{"scripts/control.luau": "return\n"},
     )
@@ -167,12 +167,12 @@ def main() -> None:
             target.mkdir(parents=True, exist_ok=True)
             manifest = MANIFEST.replace('id = "zulu"', f'id = "{key}"')
             manifest = manifest.replace('name = "First theme"', f'name = "{label}"')
-            write_pack(target / f"{key}.pk4", manifest, **{THEME_FILE: THEME})
+            write_pack(target / f"{key}.zip", manifest, **{THEME_FILE: THEME})
         for directory in ("mods", "updated/mods"):
             target = root / directory
             target.mkdir(parents=True)
             write_pack(
-                target / "ignored-script.pk4",
+                target / "ignored-script.zip",
                 'api_version = 1\nid = "alpha"\nname = "Ignored script"\nscript = "scripts/plugin.luau"\n',
                 **{SCRIPT: MODULE},
             )
@@ -182,7 +182,7 @@ def main() -> None:
                 .replace(THEME_FILE, "profile.toml")
             )
             write_pack(
-                target / "fast-profile.pk4",
+                target / "fast-profile.zip",
                 profile_manifest,
                 **{"profile.toml": PROFILE + ("\n" if directory == "mods" else "")},
             )
@@ -190,13 +190,13 @@ def main() -> None:
                 manifest = MANIFEST.replace("zulu", key)
                 asset = "assets/ui/emblem.txt"
                 write_pack(
-                    target / f"{key}.pk4",
+                    target / f"{key}.zip",
                     manifest + f'emblem = "{asset}"\n',
                     **{"theme.toml": THEME, asset: pixels},
                 )
             for key, path in (("absent", "assets/ui/emblem.txt"), ("external", "../outside")):
                 write_pack(
-                    target / f"{key}.pk4",
+                    target / f"{key}.zip",
                     manifest.replace("void", key) + f'emblem = "{path}"\n',
                     **{"theme.toml": THEME},
                 )

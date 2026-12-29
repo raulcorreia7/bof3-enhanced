@@ -1,4 +1,4 @@
-"""Generate disposable PK4s with the standard library, independently of libzip."""
+"""Generate disposable ZIP (and legacy PK4) packs with the standard library, independently of libzip."""
 
 import hashlib
 import json
@@ -39,10 +39,10 @@ def texture_packs(root: Path) -> None:
         key = ((key ^ byte) * 1099511628211) & 0xFFFFFFFFFFFFFFFF
     stem = f"1x1-{key:016x}"
     image = f"MEDIA/Render/{stem}.PNG"
-    write_zip(root / "motion.pk4", {motion: struct.pack("<Qbb", 1, -5, 2)})
-    write_zip(root / "audio.pk4", {"media/xa/track.xa": b"audio"})
+    write_zip(root / "motion.zip", {motion: struct.pack("<Qbb", 1, -5, 2)})
+    write_zip(root / "audio.zip", {"media/xa/track.xa": b"audio"})
     write_zip(
-        root / "mixed.pk4",
+        root / "mixed.zip",
         {
             motion: struct.pack("<Qbb", 1, 7, 3),
             image: png(4, bytes([17, 34, 51, 255]) * 16),
@@ -52,22 +52,22 @@ def texture_packs(root: Path) -> None:
             "media/xa/track.xa": b"audio",
         },
     )
-    write_zip(root / "changed.pk4", {image: png(4, bytes([3, 2, 1, 255]) * 16), motion: b"broken"})
-    write_zip(root / "raw.pk4", {f"media/render/{stem}.rgba": bytes([5, 6, 7, 255]) * 16})
-    write_zip(root / "directory.pk4", {f"{image}/nested": "hidden"})
-    write_zip(root / "blocked.pk4", {"media/render": "hidden"})
+    write_zip(root / "changed.zip", {image: png(4, bytes([3, 2, 1, 255]) * 16), motion: b"broken"})
+    write_zip(root / "raw.zip", {f"media/render/{stem}.rgba": bytes([5, 6, 7, 255]) * 16})
+    write_zip(root / "directory.zip", {f"{image}/nested": "hidden"})
+    write_zip(root / "blocked.zip", {"media/render": "hidden"})
     raw_stem = "tex-1x1-00000000deadbeef"
     write_zip(
-        root / "normal.pk4", {f"media/normals/{raw_stem}.png": png(1, bytes([95, 128, 255, 255]))}
+        root / "normal.zip", {f"media/normals/{raw_stem}.png": png(1, bytes([95, 128, 255, 255]))}
     )
     write_zip(
-        root / "metal.pk4", {f"media/orm/{raw_stem}.png": png(4, bytes([17, 74, 128, 255]) * 16)}
+        root / "metal.zip", {f"media/orm/{raw_stem}.png": png(4, bytes([17, 74, 128, 255]) * 16)}
     )
     write_zip(
-        root / "alias.pk4", {f"media/render/{raw_stem}_e.png": png(4, bytes([122, 0, 0, 255]) * 16)}
+        root / "alias.zip", {f"media/render/{raw_stem}_e.png": png(4, bytes([122, 0, 0, 255]) * 16)}
     )
     write_zip(
-        root / "companion.pk4",
+        root / "companion.zip",
         {
             f"media/normals/{raw_stem}.png": png(1, bytes([128, 128, 255, 255])),
             f"media/orm/{raw_stem}.png": png(1, bytes([255, 180, 64, 255])),
@@ -92,9 +92,9 @@ def main() -> None:
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
         texture_packs(root)
-        write_zip(root / "empty.pk4", {})
+        write_zip(root / "empty.zip", {})
         write_zip(
-            root / "base.pk4",
+            root / "base.zip",
             {
                 "profile.toml": "schema_version = 1\n[display.window]\nwidth = 640\n",
                 "data/file.emi": b"\x00\x01\xff",
@@ -105,31 +105,37 @@ def main() -> None:
             },
         )
         write_zip(
-            root / "override.pk4",
+            root / "legacy.pk4",
+            {
+                "profile.toml": "schema_version = 1\n[display.window]\nwidth = 720\n",
+            },
+        )
+        write_zip(
+            root / "override.zip",
             {
                 "PROFILE.toml": "schema_version = 1\n[display.window]\nwidth = 800\n"
                 '[disc]\npath = "disc"\n[saves]\ncard1 = "other"\n'
             },
             compression=zipfile.ZIP_DEFLATED,
         )
-        write_zip(root / "clash.pk4", {"data/x": "first", "DATA\\X": "second"})
-        write_zip(root / "escape.pk4", {"data/../x": "bad"})
+        write_zip(root / "clash.zip", {"data/x": "first", "DATA\\X": "second"})
+        write_zip(root / "escape.zip", {"data/../x": "bad"})
         write_zip(
-            root / "bomb.pk4",
+            root / "bomb.zip",
             {"profile.toml": b"\x00" * (4 * 1024 * 1024)},
             compression=zipfile.ZIP_DEFLATED,
         )
         (root / "disc/BIN").mkdir(parents=True)
         (root / "disc/BIN/PAGE").write_bytes(bytes(2048) + b"abc!")
         write_zip(
-            root / "assets.pk4",
+            root / "assets.zip",
             {
                 "assets/entries.toml": '[[entries]]\narchive="BIN/PAGE"\nentry=1\n'
                 f'file="assets/page"\nsha256="{hashlib.sha256(b"abc").hexdigest()}"\n',
                 "assets/page": b"xyz",
             },
         )
-        with zipfile.ZipFile(root / "assets.pk4") as archive:
+        with zipfile.ZipFile(root / "assets.zip") as archive:
             archive.extractall(root / "loose")
             manifest = archive.read("assets/entries.toml")
         (root / "outside").write_bytes(b"xyz")
@@ -151,9 +157,9 @@ def main() -> None:
                 f'file="{path}"\nsha256="{digest}"\n'
             )
         batch["assets/entries.toml"] = "".join(rows)
-        write_zip(root / "batch.pk4", batch)
-        damaged = (root / "base.pk4").read_bytes().replace(b"640", b"641")
-        (root / "damaged.pk4").write_bytes(damaged)
+        write_zip(root / "batch.zip", batch)
+        damaged = (root / "base.zip").read_bytes().replace(b"640", b"641")
+        (root / "damaged.zip").write_bytes(damaged)
         (root / "profile.toml").write_text("bad")
         subprocess.run(sys.argv[1:], cwd=root, check=True)
         captures = root / "texture-captures"

@@ -1,3 +1,4 @@
+#include "engine/assets/pack_archive.h"
 #include "engine/core/fs/fs.h"
 #include "engine/core/memory/string_map.h"
 #include "engine/core/text/strings.h"
@@ -1147,7 +1148,7 @@ void RemoveExtractionDirectory(const std::filesystem::path& dest_dir)
                                       ? std::string_view(normalized)
                                       : std::string_view(normalized).substr(slash + 1U);
     if ((name.starts_with("opening-60fps") || name.starts_with("bof3-opening-60fps")) &&
-        name.ends_with(".pk4"))
+        HasPackSuffix(name))
     {
         return true;
     }

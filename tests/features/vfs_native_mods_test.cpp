@@ -264,26 +264,55 @@ void TestAssetSourceLooseAndPk4Overrides()
         {"data/config.txt", "from-base-pk4"},
         {"emi/bin/area001.emi/0", "pk4-emi-entry"},
     }};
-    WriteStoredPk4(mods_dir / "01-base.pk4", base_files);
+    WriteStoredPk4(mods_dir / "01-base.zip", base_files);
 
     const std::array<std::pair<std::string_view, std::string_view>, 1> patch_files{{
         {"data/config.txt", "from-patch-pk4"},
     }};
     WriteStoredPk4(mods_dir / "02-patch.pk4", patch_files);
 
-    // Loose file in mods/ overrides both .pk4 archives.
+    // Loose file in mods/ overrides both .zip and legacy .pk4 archives.
     WriteText(mods_dir / "data/config.txt", "from-loose-mods");
 
-    // Languages pack mounted cleanly.
+    // Languages pack mounted cleanly (.zip takes precedence over legacy .pk4).
     const std::array<std::pair<std::string_view, std::string_view>, 1> lang_files{{
         {"assets/localizations/pt.toml", "locale = \"pt\""},
     }};
-    WriteStoredPk4(langs_dir / "languages.pk4", lang_files);
+    const std::array<std::pair<std::string_view, std::string_view>, 1> legacy_lang_files{{
+        {"assets/localizations/pt.toml", "locale = \"pt-legacy\""},
+    }};
+    WriteStoredPk4(langs_dir / "languages.zip", lang_files);
+    WriteStoredPk4(langs_dir / "languages.pk4", legacy_lang_files);
+
+    const std::array<std::pair<std::string_view, std::string_view>, 1> locale_zip_files{{
+        {"assets/localizations/es.toml", "locale = \"es-zip\""},
+    }};
+    const std::array<std::pair<std::string_view, std::string_view>, 1> locale_pk4_files{{
+        {"assets/localizations/es.toml", "locale = \"es-legacy\""},
+    }};
+    const std::array<std::pair<std::string_view, std::string_view>, 1> legacy_only_locale{{
+        {"assets/localizations/fr.toml", "locale = \"fr-legacy\""},
+    }};
+    WriteStoredPk4(langs_dir / "bof3-locale-es.zip", locale_zip_files);
+    WriteStoredPk4(langs_dir / "bof3-locale-es.pk4", locale_pk4_files);
+    WriteStoredPk4(langs_dir / "bof3-locale-fr.pk4", legacy_only_locale);
 
     runtime::AssetSource vfs(runtime::AssetLimits{.max_file_size = 1024U, .max_mounts = 32U});
     CHECK(vfs.MountModsDirectory(mods_dir) == 3U);
     CHECK(vfs.MountLanguages(langs_dir));
     CheckLooseAndPk4Reads(vfs);
+    const auto es = vfs.ReadAll("assets/localizations/es.toml");
+    CHECK(es.has_value());
+    if (es)
+    {
+        CHECK(AsString(*es) == "locale = \"es-zip\"");
+    }
+    const auto fr = vfs.ReadAll("assets/localizations/fr.toml");
+    CHECK(fr.has_value());
+    if (fr)
+    {
+        CHECK(AsString(*fr) == "locale = \"fr-legacy\"");
+    }
 
     // Bounded read (zip-bomb / size cap protection).
     WriteText(mods_dir / "data/oversize.bin", std::string(2048U, 'X'));
@@ -300,14 +329,14 @@ void TestDisabledModsNotMountedByEnabledPacks()
         {"data/active.txt", "enabled-value"},
         {"emi/bin/area001.emi/0", "enabled-emi"},
     }};
-    const fs::path enabled_pk4 = mods_dir / "enabled.pk4";
+    const fs::path enabled_pk4 = mods_dir / "enabled.zip";
     WriteStoredPk4(enabled_pk4, enabled_files);
 
     const std::array<std::pair<std::string_view, std::string_view>, 2> disabled_files{{
         {"data/disabled.txt", "disabled-secret"},
         {"emi/bin/area001.emi/0", "disabled-override"},
     }};
-    WriteStoredPk4(mods_dir / "disabled.pk4", disabled_files);
+    WriteStoredPk4(mods_dir / "disabled.zip", disabled_files);
 
     // Loose override file sitting in mods/ must NOT leak when mounting only enabled packs.
     WriteText(mods_dir / "emi/bin/area001.emi/0", "loose-disabled-override");
@@ -377,7 +406,7 @@ void TestSharedXaAndEmiMount()
             {"emi/bin/area001.emi/0", graphic},
         },
     };
-    const auto path = temp.path / "media.pk4";
+    const auto path = temp.path / "media.zip";
     WriteStoredPk4(path, files);
     auto vfs = std::make_shared<runtime::AssetSource>();
     CHECK(vfs->Mount(path));
@@ -773,7 +802,7 @@ void TestPk4NativeExtractionAndHardcoreGate()
     }
     const auto& native_spec = *parsed_spec;
 
-    const fs::path pk4 = tmp.path / "pk4-hook.pk4";
+    const fs::path pk4 = tmp.path / "pk4-hook.zip";
     const std::array<std::pair<std::string_view, std::string_view>, 2> files{{
         {"mod.toml", manifest},
         {entry, payload},

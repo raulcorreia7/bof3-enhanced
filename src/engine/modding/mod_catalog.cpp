@@ -68,8 +68,7 @@ std::set<std::filesystem::path> Candidates(const std::filesystem::path& director
     for (std::filesystem::directory_iterator it(directory, ec), end; it != end; it.increment(ec))
     {
         const auto status = core::os::LinkStatus(it->path(), ec);
-        const bool archive =
-            it->path().extension() == ".pk4" && std::filesystem::is_regular_file(status);
+        const bool archive = IsPackFilePath(it->path()) && std::filesystem::is_regular_file(status);
         if (!archive && !(development && std::filesystem::is_directory(status)))
         {
             continue;
@@ -1308,28 +1307,66 @@ bool CanAddMod(const std::filesystem::path& directory, std::string_view id)
                                                   });
 }
 
+bool IsLegacyPackPath(const std::filesystem::path& path)
+{
+    const std::string ext = path.extension().string();
+    return IsPackExtension(ext) && !IsPrimaryPackExtension(ext);
+}
+
 std::vector<ModPack> DiscoverMods(const std::filesystem::path& directory, bool development)
 {
     std::vector<ModPack> mods;
-    std::set<std::string> ids;
-    std::set<std::string> duplicates;
-    for (const auto& path : Candidates(directory, development))
+    std::set<std::string> primary_ids;
+    std::set<std::string> primary_duplicates;
+    std::set<std::string> legacy_ids;
+    std::set<std::string> legacy_duplicates;
+    const auto candidates = Candidates(directory, development);
+
+    // Primary pass: .zip packs and development directories.
+    for (const auto& path : candidates)
     {
         std::error_code ec;
         if (development && std::filesystem::is_directory(core::os::LinkStatus(path, ec)))
         {
             if (auto mod = ReadDevelopmentPack(path))
             {
-                AppendPack(mods, ids, duplicates, std::move(*mod));
+                AppendPack(mods, primary_ids, primary_duplicates, std::move(*mod));
             }
+            continue;
+        }
+        if (IsLegacyPackPath(path))
+        {
             continue;
         }
         for (auto& mod : ReadCatalogFile(path, CatalogFile::Any))
         {
-            AppendPack(mods, ids, duplicates, std::move(mod));
+            AppendPack(mods, primary_ids, primary_duplicates, std::move(mod));
         }
     }
-    std::erase_if(mods, [&](const ModPack& mod) { return duplicates.contains(mod.id); });
+
+    // Legacy pass: .pk4 packs, skipped when a .zip (or dev directory) owns the same ID.
+    for (const auto& path : candidates)
+    {
+        std::error_code ec;
+        if ((development && std::filesystem::is_directory(core::os::LinkStatus(path, ec))) ||
+            !IsLegacyPackPath(path))
+        {
+            continue;
+        }
+        for (auto& mod : ReadCatalogFile(path, CatalogFile::Any))
+        {
+            if (primary_ids.contains(mod.id))
+            {
+                continue;
+            }
+            AppendPack(mods, legacy_ids, legacy_duplicates, std::move(mod));
+        }
+    }
+
+    std::erase_if(
+        mods, [&](const ModPack& mod)
+        { return primary_duplicates.contains(mod.id) || legacy_duplicates.contains(mod.id); });
+    std::ranges::stable_sort(mods, {}, &ModPack::filename);
     return mods;
 }
 } // namespace modding

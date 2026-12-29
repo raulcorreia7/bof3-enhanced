@@ -1449,7 +1449,7 @@ void RegisterSystemModPages(ui::PageRegistry& registry)
         .label_key = "submenu.mods.label",
         .title = "Mods",
         .help_key = "submenu.mods.help",
-        .help = "Enable or disable external .pk4 mod packs.",
+        .help = "Enable or disable external .zip mod packs.",
         .layout = ui::PageLayoutKind::List,
         .order = kMenuOrderFirst,
         .apply_changes_on_action = false,

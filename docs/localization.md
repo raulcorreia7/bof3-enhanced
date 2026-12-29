@@ -10,7 +10,7 @@ Open **Gameplay > Language**. **Auto** follows the system language and region an
 English. Selecting a language switches the overlay and resident game text immediately. Enhanced
 remembers the choice in `language.txt` beside your settings file.
 
-Language packs ship in `languages.pk4` from the
+Language packs ship in `languages.zip` (legacy `languages.pk4` also supported) from the
 [Mod Packs release](https://github.com/raulcorreia7/bof3-mods/releases). Place the archive in a
 `languages/` folder beside the executable and restart. Pack sources live in
 [bof3-modpacks](https://github.com/raulcorreia7/bof3-modpacks).
@@ -60,7 +60,7 @@ Catalog limits protect parser memory while leaving room for full-game scripts:
 
 - 16 MiB per TOML file (`Localization::kMaxCatalogBytes`)
 - 64 MiB total across merged table files (`Localization::kMaxTotalTableBytes`)
-- 8,192 table files per directory or `.pk4` archive
+- 8,192 table files per directory or `.zip` archive
 - 256 bytes per flattened lowercase key (`a-z`, `0-9`, `.`, `_`, `-`)
 - 8,192 bytes per UTF-8 translation value
 
@@ -76,7 +76,7 @@ For each key, Enhanced checks layers in this order:
 1. Active mod script catalog (`text.patch`)
 1. Active mod pack catalog
 1. Local `localization.toml` and `localization/*.toml`
-1. Selected language pack (`languages.pk4` and `locales/<language-id>/*.toml`)
+1. Selected language pack (`languages.zip` and `locales/<language-id>/*.toml`)
 1. Shipped English fallback
 
 ### Semantic game keys
@@ -199,11 +199,11 @@ language pack.
 user-supplied official regional PS1/PSP disc images (`.bin`/`.iso`), extracted text dumps, or 2001
 PC-port localization files (`US`, `UK`, `DE`, `FR`, `ES`, `IT`, `JP`, `ZH-CN`, `ZH-TW`) at runtime,
 validates `version = 1` TOML rules and control-code parity against an optional reference export, and
-writes a deterministic `bof3-locale-<lang>.pk4` archive.
+writes a deterministic `bof3-locale-<lang>.zip` archive.
 
 ```sh
-python3 tools/l10n_tool.py import --source "$HOME/bof3-de-text" --region DE --lang de-DE --reference "$HOME/bof3-translations" --out "$HOME/bof3-locale-de-de.pk4"
-python3 tools/l10n_tool.py import --source "$HOME/bof3-pc-zhcn" --region ZH-CN --font "$HOME/zh-cn.hex" --out "$HOME/bof3-locale-zh-cn.pk4"
+python3 tools/l10n_tool.py import --source "$HOME/bof3-de-text" --region DE --lang de-DE --reference "$HOME/bof3-translations" --out "$HOME/bof3-locale-de-de.zip"
+python3 tools/l10n_tool.py import --source "$HOME/bof3-pc-zhcn" --region ZH-CN --font "$HOME/zh-cn.hex" --out "$HOME/bof3-locale-zh-cn.zip"
 python3 tools/l10n_tool.py import --source "$HOME/bof3-eu.bin" --validate-only
 ```
 
@@ -219,11 +219,11 @@ python3 tools/l10n_tool.py extract-overlay --repo . --out /tmp/overlay-en.toml
 python3 tools/l10n_tool.py validate /tmp/my-locale
 python3 tools/l10n_tool.py validate /tmp/my-locale --source "$HOME/bof3-translations" --font /tmp/ja.hex
 python3 tools/l10n_tool.py coverage --source "$HOME/bof3-translations" --translation /tmp/my-locale
-python3 tools/l10n_tool.py pack --id locale-pt-br --name "Português (BR)" --input /tmp/my-locale --out /tmp/locale-pt-br.pk4
+python3 tools/l10n_tool.py pack --id locale-pt-br --name "Português (BR)" --input /tmp/my-locale --out /tmp/locale-pt-br.zip
 ```
 
 `pack` validates all catalogs (and optional `--source` marker parity and `--font` coverage) before
-writing a deterministic `api_version = 1` `.pk4` archive containing `mod.toml`,
+writing a deterministic `api_version = 1` `.zip` archive containing `mod.toml`,
 `assets/localization.toml`, any additional `assets/localizations/*.toml` tables, and optional
 `assets/localization.hex`.
 

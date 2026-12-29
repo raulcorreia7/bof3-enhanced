@@ -13,7 +13,9 @@ import tomllib
 import zipfile
 from pathlib import Path
 
-FORBIDDEN_PK4_PREFIXES = ("opening-60fps", "bof3-opening-60fps")
+FORBIDDEN_PACK_PREFIXES = ("opening-60fps", "bof3-opening-60fps")
+FORBIDDEN_PK4_PREFIXES = FORBIDDEN_PACK_PREFIXES
+PACK_EXTENSIONS = (".zip", ".pk4")
 FORBIDDEN_DISC_EXTENSIONS = (".bin", ".cue", ".iso", ".emi")
 PE_MACHINE_AMD64 = 0x8664
 PE32_PLUS_MAGIC = 0x020B
@@ -31,7 +33,9 @@ def is_forbidden_asset_name(name: str) -> bool:
     """Return True if an archive entry path names an opening movie pack or video stream."""
     norm = _normalize(name)
     base = posixpath.basename(norm)
-    if base.endswith(".pk4") and any(base.startswith(prefix) for prefix in FORBIDDEN_PK4_PREFIXES):
+    if base.endswith(PACK_EXTENSIONS) and any(
+        base.startswith(prefix) for prefix in FORBIDDEN_PACK_PREFIXES
+    ):
         return True
     if base.startswith("opening-") and base.endswith(".mpg"):
         return True
@@ -84,7 +88,7 @@ def verify_archive(path: Path) -> list[str]:
                     continue
                 if is_forbidden_asset_name(member.name):
                     violations.append(f"{path.name}:{member.name}")
-                if member.name.lower().endswith(".pk4"):
+                if member.name.lower().endswith(PACK_EXTENSIONS):
                     extracted = archive.extractfile(member)
                     if extracted is not None:
                         violations.extend(
@@ -94,13 +98,15 @@ def verify_archive(path: Path) -> list[str]:
         return violations
 
     if lower.endswith((".zip", ".apk")):
+        if is_forbidden_asset_name(path.name):
+            violations.append(f"{path.name}: forbidden opening movie pack filename")
         with zipfile.ZipFile(path, "r") as archive:
             for info in archive.infolist():
                 if info.is_dir():
                     continue
                 if is_forbidden_asset_name(info.filename):
                     violations.append(f"{path.name}:{info.filename}")
-                if info.filename.lower().endswith(".pk4"):
+                if info.filename.lower().endswith(PACK_EXTENSIONS):
                     violations.extend(
                         f"{path.name}:{hit}"
                         for hit in check_pk4_bytes(archive.read(info), info.filename)
@@ -121,7 +127,7 @@ def verify_directory(path: Path) -> list[str]:
             violations.append(f"{path.name}/{rel}: forbidden opening movie asset")
         if is_forbidden_disc_name(rel):
             violations.append(f"{path.name}/{rel}: forbidden retail disc image")
-        if entry.suffix.lower() == ".pk4":
+        if entry.suffix.lower() in PACK_EXTENSIONS:
             violations.extend(
                 f"{path.name}/{hit}" for hit in check_pk4_bytes(entry.read_bytes(), rel)
             )

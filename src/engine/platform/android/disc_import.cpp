@@ -1,3 +1,4 @@
+#include "engine/core/fs/fs.h"
 #include "engine/core/memory/string_map.h"
 #include "engine/core/text/strings.h"
 #include "engine/platform/android/disc_import_abi.h"
@@ -479,7 +480,8 @@ void InspectImpl(const fs::path& files_dir, AndroidDiscStatus& out)
 {
     std::memset(&out, 0, sizeof(out));
     constexpr std::array<std::string_view, 2> kSaveExts = {".mcr", ".sav"};
-    constexpr std::array<std::string_view, 1> kModExts = {".pk4"};
+    constexpr std::array<std::string_view, 2> kModExts = {core::fs::kPackExtension,
+                                                          core::fs::kLegacyPackExtension};
     out.save_count = CountFilesWithExts(files_dir / kSavesDir, kSaveExts);
     out.mod_count = CountFilesWithExts(files_dir / kModsDir, kModExts);
 

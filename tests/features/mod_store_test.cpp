@@ -36,7 +36,7 @@ BuildTestPk4WithFiles(std::string_view id,
                       const std::vector<std::pair<std::string, std::string>>& files)
 {
     const std::filesystem::path tmp =
-        std::filesystem::temp_directory_path() / ("bof3_store_test_" + std::string(id) + ".pk4");
+        std::filesystem::temp_directory_path() / ("bof3_store_test_" + std::string(id) + ".zip");
     std::error_code ec;
     std::filesystem::remove(tmp, ec);
 
@@ -206,7 +206,7 @@ version = 1
 id = "custom-pack"
 name = "Custom Pack"
 description = "Hosted by a user-added source."
-url = "https://example.org/mods/custom-pack.pk4"
+url = "https://example.org/mods/custom-pack.zip"
 sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 bytes = 512
 )";
@@ -227,7 +227,7 @@ TEST_CASE("mod_store: url allowlist")
     CHECK(platform::net::IsAllowedModStoreURL(modding::kDefaultModCatalogURL));
     CHECK(platform::net::IsAllowedReleaseURL(modding::kDefaultModCatalogURL));
     CHECK(platform::net::IsAllowedModStoreURL(
-        "https://github.com/raulcorreia7/bof3-mods/releases/download/v0.2.1/second-wind.pk4"));
+        "https://github.com/raulcorreia7/bof3-mods/releases/download/v0.2.1/second-wind.zip"));
     CHECK(platform::net::IsAllowedReleaseURL(
         "https://github.com/raulcorreia7/bof3-enhanced/releases/latest/download/SHA256SUMS.txt"));
     CHECK(platform::net::IsAllowedReleaseURL(
@@ -377,12 +377,25 @@ TEST_CASE("mod_store: offline install and remove")
 
     const auto installed = modding::InstallModFromBytes(entry, pk4, mods_dir);
     CHECK(installed.ok);
-    CHECK(std::filesystem::exists(mods_dir / "second-wind.pk4"));
-    CHECK(!std::filesystem::exists(mods_dir / ".second-wind.pk4.tmp"));
+    CHECK(std::filesystem::exists(mods_dir / "second-wind.zip"));
+    CHECK(!std::filesystem::exists(mods_dir / ".second-wind.zip.tmp"));
+
+    // Installing over legacy .pk4 / bof3-*.pk4 / bof3-*.zip cleans them up.
+    {
+        std::ofstream(mods_dir / "second-wind.pk4", std::ios::binary) << "legacy";
+        std::ofstream(mods_dir / "bof3-second-wind.pk4", std::ios::binary) << "legacy-prefixed";
+        std::ofstream(mods_dir / "bof3-second-wind.zip", std::ios::binary) << "prefixed";
+    }
+    const auto reinstalled_clean = modding::InstallModFromBytes(entry, pk4, mods_dir);
+    CHECK(reinstalled_clean.ok);
+    CHECK(std::filesystem::exists(mods_dir / "second-wind.zip"));
+    CHECK(!std::filesystem::exists(mods_dir / "second-wind.pk4"));
+    CHECK(!std::filesystem::exists(mods_dir / "bof3-second-wind.pk4"));
+    CHECK(!std::filesystem::exists(mods_dir / "bof3-second-wind.zip"));
 
     const auto removed = modding::RemoveInstalledMod("second-wind", mods_dir);
     CHECK(removed.ok);
-    CHECK(!std::filesystem::exists(mods_dir / "second-wind.pk4"));
+    CHECK(!std::filesystem::exists(mods_dir / "second-wind.zip"));
 
     std::filesystem::remove_all(mods_dir, ec);
 }
@@ -477,15 +490,22 @@ TEST_CASE("mod_store: remove prefixed pack name")
     std::error_code ec;
     std::filesystem::remove_all(mods_dir, ec);
     std::filesystem::create_directories(mods_dir, ec);
-    const std::filesystem::path prefixed = mods_dir / "bof3-sample-pack.pk4";
+    const std::filesystem::path prefixed = mods_dir / "bof3-sample-pack.zip";
+    const std::filesystem::path legacy = mods_dir / "sample-pack.pk4";
+    const std::filesystem::path legacy_prefixed = mods_dir / "bof3-sample-pack.pk4";
     {
-        std::ofstream out(prefixed, std::ios::binary);
-        out << "stub";
+        std::ofstream(prefixed, std::ios::binary) << "stub";
+        std::ofstream(legacy, std::ios::binary) << "legacy";
+        std::ofstream(legacy_prefixed, std::ios::binary) << "legacy-prefixed";
     }
     CHECK(std::filesystem::exists(prefixed));
+    CHECK(std::filesystem::exists(legacy));
+    CHECK(std::filesystem::exists(legacy_prefixed));
     const auto removed = modding::RemoveInstalledMod("sample-pack", mods_dir);
     CHECK(removed.ok);
     CHECK_FALSE(std::filesystem::exists(prefixed));
+    CHECK_FALSE(std::filesystem::exists(legacy));
+    CHECK_FALSE(std::filesystem::exists(legacy_prefixed));
     std::filesystem::remove_all(mods_dir, ec);
 }
 
@@ -583,7 +603,7 @@ TEST_CASE("mod_store: worker refresh, install, and reload")
                                             "[[packs]]\n"
                                             "id = \"script-default\"\n"
                                             "name = \"Script Default\"\n"
-                                            "url = \"script-default.pk4\"\n"
+                                            "url = \"script-default.zip\"\n"
                                             "sha256 = \"{}\"\n"
                                             "bytes = {}\n"
                                             "version = \"1.0.0\"\n"
@@ -591,7 +611,7 @@ TEST_CASE("mod_store: worker refresh, install, and reload")
                                             "[[packs]]\n"
                                             "id = \"widescreen-hud\"\n"
                                             "name = \"Widescreen HUD\"\n"
-                                            "url = \"widescreen-hud.pk4\"\n"
+                                            "url = \"widescreen-hud.zip\"\n"
                                             "sha256 = \"{}\"\n"
                                             "bytes = {}\n"
                                             "version = \"1.0.0\"\n"
@@ -601,8 +621,8 @@ TEST_CASE("mod_store: worker refresh, install, and reload")
 
     auto transport = std::make_shared<MockStoreTransport>();
     transport->files[catalog_uri] = ToByteVector(catalog);
-    transport->files["https://example.org/bof3/script-default.pk4"] = script_pk4;
-    transport->files["https://example.org/bof3/widescreen-hud.pk4"] = asset_pk4;
+    transport->files["https://example.org/bof3/script-default.zip"] = script_pk4;
+    transport->files["https://example.org/bof3/widescreen-hud.zip"] = asset_pk4;
 
     auto provider = std::make_shared<modding::TransportCatalogProvider>(
         modding::CatalogSource{.uri = catalog_uri, .label = "mock", .official = false}, transport);
@@ -633,7 +653,7 @@ TEST_CASE("mod_store: worker refresh, install, and reload")
 
         {
             std::lock_guard lock(transport->gate_mutex);
-            transport->gate_uri = "https://example.org/bof3/script-default.pk4";
+            transport->gate_uri = "https://example.org/bof3/script-default.zip";
             transport->gate_entered = false;
             transport->gate_released = false;
         }
@@ -662,8 +682,8 @@ TEST_CASE("mod_store: worker refresh, install, and reload")
             CHECK(res.ok);
             CHECK(res.default_enabled);
             CHECK(res.pack_status == modding::PackStatus::Installed);
-            CHECK(std::filesystem::exists(mods_dir / std::format("{}.pk4", res.id)));
-            CHECK_FALSE(std::filesystem::exists(mods_dir / std::format(".{}.pk4.tmp", res.id)));
+            CHECK(std::filesystem::exists(mods_dir / std::format("{}.zip", res.id)));
+            CHECK_FALSE(std::filesystem::exists(mods_dir / std::format(".{}.zip.tmp", res.id)));
         }
         CHECK_FALSE(worker.Busy());
     }
@@ -701,15 +721,15 @@ TEST_CASE("mod_store: worker refresh, install, and reload")
         CHECK(saw_script);
     }
 
-    // Staging invariant: CanAddMod rejects <id>.pk4 while present, allows once staged,
-    // and renaming to bof3-<id>.pk4 preserves exactly two unique discovered packs.
+    // Staging invariant: CanAddMod rejects <id>.zip while present, allows once staged,
+    // and renaming to bof3-<id>.zip preserves exactly two unique discovered packs.
     {
         CHECK_FALSE(modding::CanAddMod(mods_dir, "widescreen-hud"));
         for (const std::string_view id : {"script-default", "widescreen-hud"})
         {
-            const auto raw_pk4 = mods_dir / std::format("{}.pk4", id);
-            const auto staged = mods_dir / std::format(".{}.pk4.staging", id);
-            std::filesystem::rename(raw_pk4, staged, ec);
+            const auto raw_zip = mods_dir / std::format("{}.zip", id);
+            const auto staged = mods_dir / std::format(".{}.zip.staging", id);
+            std::filesystem::rename(raw_zip, staged, ec);
             CHECK_FALSE(ec);
             CHECK(modding::CanAddMod(mods_dir, id));
             const auto pack = modding::ReadModFile(staged);
@@ -718,10 +738,10 @@ TEST_CASE("mod_store: worker refresh, install, and reload")
             {
                 CHECK(pack->id == id);
             }
-            const auto prefixed = mods_dir / std::format("bof3-{}.pk4", id);
+            const auto prefixed = mods_dir / std::format("bof3-{}.zip", id);
             std::filesystem::rename(staged, prefixed, ec);
             CHECK_FALSE(ec);
-            CHECK_FALSE(std::filesystem::exists(raw_pk4));
+            CHECK_FALSE(std::filesystem::exists(raw_zip));
             CHECK(std::filesystem::exists(prefixed));
         }
         CHECK(modding::DiscoverMods(mods_dir).size() == 2U);
@@ -790,8 +810,8 @@ TEST_CASE("mod_store: worker rejects corrupted sha256")
         CHECK(installed[0].pack_status == modding::PackStatus::Failed);
         CHECK(installed[0].previous_status == modding::PackStatus::NotInstalled);
         CHECK(installed[0].message.contains("SHA-256"));
-        CHECK_FALSE(std::filesystem::exists(mods_dir / "corrupt-pack.pk4"));
-        CHECK_FALSE(std::filesystem::exists(mods_dir / ".corrupt-pack.pk4.tmp"));
+        CHECK_FALSE(std::filesystem::exists(mods_dir / "corrupt-pack.zip"));
+        CHECK_FALSE(std::filesystem::exists(mods_dir / ".corrupt-pack.zip.tmp"));
         CHECK_FALSE(worker.Busy());
     }
 
@@ -1055,7 +1075,7 @@ TEST_CASE("mod_store: failed update keeps installed pack")
     }
     CHECK(worker.Pack("sample-mod").Status() == modding::PackStatus::Installed);
     CHECK(worker.Revision() > rev_after_refresh);
-    const auto original_bytes = core::fs::ReadFileBytes(mods_dir / "sample-mod.pk4");
+    const auto original_bytes = core::fs::ReadFileBytes(mods_dir / "sample-mod.zip");
     CHECK(original_bytes.has_value());
 
     // Reinstall with matching digest succeeds cleanly.
@@ -1081,7 +1101,7 @@ TEST_CASE("mod_store: failed update keeps installed pack")
         CHECK(failed_update[0].previous_status == modding::PackStatus::Installed);
     }
     CHECK(worker.Pack("sample-mod").IsInstalled());
-    CHECK(core::fs::ReadFileBytes(mods_dir / "sample-mod.pk4") == original_bytes);
+    CHECK(core::fs::ReadFileBytes(mods_dir / "sample-mod.zip") == original_bytes);
 
     const std::uint64_t rev_before_remove = worker.Revision();
     worker.MarkRemoved("sample-mod");

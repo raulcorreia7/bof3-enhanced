@@ -72,18 +72,18 @@ def texture_packs(root: Path) -> None:
     ]:
         dest = root / folder
         dest.mkdir()
-        write_pack(dest / "art.pk4", TEXTURES, **files)
+        write_pack(dest / "art.zip", TEXTURES, **files)
 
 
 def valid_packs(root: Path) -> None:
     valid = root / "valid"
     valid.mkdir()
     write_pack(
-        valid / "z.pk4",
+        valid / "z.zip",
         MANIFEST.replace("zulu", "alpha-test").replace("First", "Last"),
         **{THEME_FILE: "color = 2"},
     )
-    write_pack(valid / "a.pk4", MANIFEST, **{THEME_FILE: THEME_SOURCE})
+    write_pack(valid / "a.zip", MANIFEST, **{THEME_FILE: THEME_SOURCE})
     for key, text in [
         ("theme", "color = 1"),
         ("profile", "schema_version = 1\n[display.resolution]\ninternal_res = 2"),
@@ -94,7 +94,27 @@ def valid_packs(root: Path) -> None:
             .replace("theme =", f"{key} =")
             .replace(THEME_FILE, filename)
         )
-        write_pack(valid / ("b.pk4" if key == "theme" else "c.pk4"), manifest, **{filename: text})
+        write_pack(valid / ("b.zip" if key == "theme" else "c.pk4"), manifest, **{filename: text})
+
+
+def precedence_packs(root: Path) -> None:
+    prec = root / "precedence"
+    prec.mkdir()
+    write_pack(
+        prec / "shared.zip",
+        MANIFEST.replace("zulu", "shared-mod").replace("First theme", "ZIP Wins"),
+        **{THEME_FILE: "color = 10"},
+    )
+    write_pack(
+        prec / "shared.pk4",
+        MANIFEST.replace("zulu", "shared-mod").replace("First theme", "Legacy PK4"),
+        **{THEME_FILE: "color = 99"},
+    )
+    write_pack(
+        prec / "legacy-only.pk4",
+        MANIFEST.replace("zulu", "legacy-only").replace("First theme", "Legacy Only"),
+        **{THEME_FILE: "color = 20"},
+    )
 
 
 THEMES_MANIFEST = (
@@ -113,7 +133,7 @@ def bundle_packs(root: Path) -> None:
     bundle = root / "bundle"
     bundle.mkdir()
     write_pack(
-        bundle / "themes.pk4",
+        bundle / "themes.zip",
         THEMES_MANIFEST,
         **{
             "assets/themes/lagoon.toml": "backdrop = 1",
@@ -122,7 +142,7 @@ def bundle_packs(root: Path) -> None:
         },
     )
     write_pack(
-        bundle / "languages.pk4",
+        bundle / "languages.zip",
         LANGUAGES_MANIFEST,
         **{
             "assets/localizations/en.toml": 'tab.game.label = "Game"',
@@ -252,7 +272,7 @@ def invalid_packs(root: Path) -> None:
     def reject(label: str, manifest: str, **files: str) -> None:
         case = invalid / label
         case.mkdir()
-        write_pack(case / "mod.pk4", manifest, **files)
+        write_pack(case / "mod.zip", manifest, **files)
 
     for i, manifest in enumerate(
         [
@@ -331,7 +351,7 @@ def invalid_packs(root: Path) -> None:
     def reject_bundle(label: str, manifest: str, **files: str) -> None:
         case = invalid / label
         case.mkdir()
-        write_pack(case / "bundle.pk4", manifest, **files)
+        write_pack(case / "bundle.zip", manifest, **files)
 
     reject_bundle(
         "bundle-payload",
@@ -400,20 +420,20 @@ def invalid_packs(root: Path) -> None:
     reject("unsafe", MANIFEST, **{THEME_FILE: THEME_SOURCE, "../bad": "x"})
     reject("missing", MANIFEST)
     reject("corrupt", MANIFEST, **{THEME_FILE: THEME_SOURCE})
-    damaged = invalid / "corrupt" / "mod.pk4"
+    damaged = invalid / "corrupt" / "mod.zip"
     damaged.write_bytes(damaged.read_bytes().replace(b"color = 1", b"color = 9"))
     wrong = invalid / "extensions"
     wrong.mkdir()
-    write_pack(wrong / "ignored.zip", MANIFEST, **{THEME_FILE: THEME_SOURCE})
+    write_pack(wrong / "ignored.tar", MANIFEST, **{THEME_FILE: THEME_SOURCE})
     (wrong / "nested").mkdir()
     write_pack(
-        wrong / "nested" / "hidden.pk4",
+        wrong / "nested" / "hidden.zip",
         MANIFEST.replace("zulu", "nested"),
         **{THEME_FILE: THEME_SOURCE},
     )
-    (wrong / "broken.pk4").write_bytes(b"bad")
+    (wrong / "broken.zip").write_bytes(b"bad")
     try:
-        (wrong / "symlink.pk4").symlink_to(root / "valid" / "z.pk4")
+        (wrong / "symlink.zip").symlink_to(root / "valid" / "z.zip")
         (root / "linked").symlink_to(root / "valid", target_is_directory=True)
     except OSError:
         if sys.platform != "win32":
@@ -424,12 +444,12 @@ def script_entry_packs(root: Path) -> None:
     entries = root / "script-entries"
     entries.mkdir()
     write_pack(
-        entries / "alias.pk4",
+        entries / "alias.zip",
         'schema = 1\napi = 1\nid = "alias-mod"\nname = "Alias"\n',
         **{"scripts/mod.luau": SOURCE},
     )
     write_pack(
-        entries / "updates.pk4",
+        entries / "updates.zip",
         'schema = 1\napi = 1\nid = "updates-mod"\nname = "Updates"\n',
         **{"scripts/data-updates.luau": SOURCE},
     )
@@ -439,18 +459,19 @@ def main() -> None:
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
         valid_packs(root)
+        precedence_packs(root)
         texture_packs(root)
         bundle_packs(root)
         script_entry_packs(root)
         invalid_packs(root)
         (root / "conflict").mkdir()
         for name in ("one", "two", "three"):
-            write_pack(root / "conflict" / f"{name}.pk4", MANIFEST, **{THEME_FILE: THEME_SOURCE})
+            write_pack(root / "conflict" / f"{name}.zip", MANIFEST, **{THEME_FILE: THEME_SOURCE})
         (root / "limit").mkdir()
         for i in reversed(range(260)):
             key = chr(97 + i // 26) + chr(97 + i % 26)
             write_pack(
-                root / "limit" / f"{key}.pk4",
+                root / "limit" / f"{key}.zip",
                 MANIFEST.replace("zulu", key),
                 **{THEME_FILE: THEME_SOURCE},
             )
@@ -460,7 +481,7 @@ def main() -> None:
                 "conflict",
                 "absent",
                 "linked",
-                "valid/a.pk4",
+                "valid/a.zip",
                 *(root / "invalid").iterdir(),
             ],
             cwd=root,

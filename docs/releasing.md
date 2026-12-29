@@ -5,7 +5,7 @@ verify Linux x64, Windows x64, macOS arm64 archives, and Android arm64-v8a APKs 
 [android workflow](../.github/workflows/android.yml). Android is a default release target: the job
 uses `SELF_HOSTED_ANDROID_RUNNER` when configured and otherwise GitHub-hosted `ubuntu-26.04`, where
 `setup-android` installs SDK 36 and the workflow resolves NDK r30. Desktop and Android releases
-bundle `languages.pk4`. The workflow prefers self-hosted runners selected by repository variables
+bundle `languages.zip`. The workflow prefers self-hosted runners selected by repository variables
 and falls back to GitHub-hosted runners when a variable is empty; see [CI runners](ci.md). It
 attaches checksums, build provenance and an attested SPDX SBOM, then stages a draft in the
 repository where it runs; published releases are immutable. Linux ARM64 and macOS x64 are not
@@ -22,7 +22,7 @@ Keep versions, tags, changelogs, and release notes coherent per repository.
 | [Classic](https://github.com/raulcorreia7/bof3-classic)     | Public Classic desktop source and its CI builds.                                                                                    |
 | [Decomp](https://github.com/raulcorreia7/bof3-decomp)       | Matching source and PS1 build tooling. Submit changes through a pull request, then refresh the pin in the port.                     |
 | [Downloads](https://github.com/raulcorreia7/bof3-downloads) | Tested player archives, checksums, and release notes.                                                                               |
-| [Mods](https://github.com/raulcorreia7/bof3-mods)           | Optional pack releases: updated `languages.pk4` overrides, nine script `.pk4` packs, `remaster.zip`, and Faithful 4× texture packs. |
+| [Mods](https://github.com/raulcorreia7/bof3-mods)           | Optional pack releases: updated `languages.zip` overrides, nine script `.zip` packs, `remaster.zip`, and Faithful 4× texture packs. |
 
 Enhanced source and its staging workflow live in this repository. The maintainer pushes routine
 changes directly to the owned repositories outside the Decomp review flow.
@@ -36,7 +36,7 @@ changes directly to the owned repositories outside the Decomp review flow.
 Classic (`bof3-classic`) is built and released separately from the `bof3-classic` repository.
 
 Archives are `.tar.gz` on Linux and macOS and `.zip` on Windows; Android APKs (`arm64-v8a`) are
-always built and attached to release drafts. Desktop and Android packages bundle `languages.pk4`,
+always built and attached to release drafts. Desktop and Android packages bundle `languages.zip`,
 and none contains game data; `tools/verify_release.sh` fails a package that does, or one whose
 Windows binary needs MinGW DLLs. Each archive also carries the flat `steam/` directory (icons,
 desktop entry and Steam artwork, see [steam/README.md](../steam/README.md)); Windows embeds

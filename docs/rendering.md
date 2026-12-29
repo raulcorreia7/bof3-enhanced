@@ -143,7 +143,7 @@ interpolation, $\\mathrm{SE}(3)$ camera SLERP, and explicit discontinuity epochs
 | Offline neural optical flow (RIFE, FILM, IFRNet)                            | Fixed offline multiplier (e.g. 2x FMV)          | Multi-frame offline batch (non-interactive) | Learned warping; melts text and small sprites                | Destroys crisp UI glyphs               | Unsuitable for live play; good for FMV packs |
 
 Offline neural optical flow is reserved strictly for optional offline opening movie packs (such as
-`opening-60fps.pk4` in [packs.md](packs.md)).
+`opening-60fps.zip` in [packs.md](packs.md)).
 
 ### Enhanced motion pipeline
 

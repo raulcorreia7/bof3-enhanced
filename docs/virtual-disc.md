@@ -14,7 +14,7 @@ directory provider uses the same adapter. The raw CUE source remains unchanged; 
 retain their sector semantics.
 
 The extracted-directory provider ships today. ZIP and generated-file providers are proposed.
-Enhanced [PK4 packs](packs.md) use a separate content path. Do not bind arbitrary new file names by
+Enhanced [ZIP packs](packs.md) use a separate content path. Do not bind arbitrary new file names by
 sorted position: the game's compiled slot table assumes the retail file order. Use a verified base
 manifest with explicit slot identities before adding mounts. Reject overlapping extents and
 initially require replacement archives to fit their original allocation. Variable-sized files need a

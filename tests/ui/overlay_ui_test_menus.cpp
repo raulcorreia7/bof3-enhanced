@@ -484,7 +484,7 @@ void TestModsMenuAvailability()
     {
         const ui::Row& empty = model.sub_rows.front();
         CHECK((empty.label == "No mods installed" && !empty.Focusable()));
-        CHECK(empty.help.find(".pk4") != std::string::npos);
+        CHECK(empty.help.find(".zip") != std::string::npos);
     }
 
     ov.cfg.host.vanilla = true;

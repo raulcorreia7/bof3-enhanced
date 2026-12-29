@@ -51,7 +51,7 @@ Inside the overlay, six top-level tabs organize every option:
   Frame Limit, Motion Smoothing, Modern Shadows, and Atmosphere & Lighting.
 - **Audio:** volume, output latency, mixer quality, and fast-forward audio mode.
 - **Controls:** keyboard/gamepad rebinding, vibration, screen shake, and touch controls.
-- **System:** Accessibility presets, Mods, Language & Packs (`languages.pk4` is bundled on desktop
+- **System:** Accessibility presets, Mods, Language & Packs (`languages.zip` is bundled on desktop
   and Android), Updates, and Diagnostics.
 
 See [Settings and controls](settings.md) for the complete default keymap and option list.
@@ -63,10 +63,10 @@ See [Settings and controls](settings.md) for the complete default keymap and opt
   saves, mods, `bof3.toml`, guides, and languages, and keeps the previous install in
   `INSTALL_DIR.previous` for rollback. Configure under **System -> Updates** or see
   [Updates and mods](updates.md).
-- **Mod packs (`.pk4`):** Copy trusted `.pk4` packs into `mods/` beside the executable, restart, and
+- **Mod packs (`.zip`):** Copy trusted `.zip` packs into `mods/` beside the executable, restart, and
   enable them under **System -> Mods**. You can combine script packs freely with one theme and one
   display profile. See
-  [PK4 packs](https://github.com/raulcorreia7/bof3-enhanced/blob/main/docs/packs.md).
+  [ZIP packs](https://github.com/raulcorreia7/bof3-enhanced/blob/main/docs/packs.md).
 
 ## Files and saves
 
