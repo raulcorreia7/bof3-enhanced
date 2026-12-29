@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/assets/pack_archive.h"
 #include "engine/modding/script/manifest.h"
 
 #include <cstddef>
@@ -55,7 +56,8 @@ struct ModPack
                                                       std::string_view prefix = {});
 
 inline constexpr std::size_t kMaxCatalogPacks = 256;
-inline constexpr std::size_t kArchiveLimit = 256UZ * 1024 * 1024;
+inline constexpr std::size_t kArchiveLimit =
+    static_cast<std::size_t>(runtime::kModArchiveMaxTotalBytes);
 [[nodiscard]] bool ValidModID(std::string_view id) noexcept;
 [[nodiscard]] bool ValidModLabel(std::string_view name) noexcept;
 [[nodiscard]] std::optional<ModPack> ReadModFile(const std::filesystem::path& path);

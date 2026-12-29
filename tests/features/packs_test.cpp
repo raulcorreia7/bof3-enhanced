@@ -109,6 +109,7 @@ bool TextureLayers()
         }
     }
     return source->SetModPacks(Paths{"raw.zip"}) && ResolveTexture(*source, 0xFF070605U) &&
+           source->SetModPacks(Paths{"large_mod.zip"}) && ResolveTexture(*source, 0xFF070809U) &&
            source->SetModPacks({}) && source->SpriteOffsetFor(nullptr).x == 7 &&
            ResolveTexture(*source, kMixed, true);
 }

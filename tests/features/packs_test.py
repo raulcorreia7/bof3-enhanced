@@ -54,6 +54,9 @@ def texture_packs(root: Path) -> None:
     )
     write_zip(root / "changed.zip", {image: png(4, bytes([3, 2, 1, 255]) * 16), motion: b"broken"})
     write_zip(root / "raw.zip", {f"media/render/{stem}.rgba": bytes([5, 6, 7, 255]) * 16})
+    large_entries = {f"media/meta/e{i:04d}.txt": b"x" for i in range(1100)}
+    large_entries[image] = png(4, bytes([9, 8, 7, 255]) * 16)
+    write_zip(root / "large_mod.zip", large_entries)
     write_zip(root / "directory.zip", {f"{image}/nested": "hidden"})
     write_zip(root / "blocked.zip", {"media/render": "hidden"})
     raw_stem = "tex-1x1-00000000deadbeef"

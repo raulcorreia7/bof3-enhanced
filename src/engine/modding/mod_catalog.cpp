@@ -152,8 +152,7 @@ std::unique_ptr<const PackArchive> OpenArchive(const std::filesystem::path& path
     {
         return nullptr;
     }
-    constexpr PackLimits kLimits{.max_entries = 8192, .max_total_size = kArchiveLimit};
-    return PackArchive::Open(path, kLimits);
+    return PackArchive::Open(path, runtime::kModArchiveLimits);
 }
 
 class PackArchiveHandleCache
@@ -194,8 +193,7 @@ public:
                 }
             }
         }
-        constexpr PackLimits kLimits{.max_entries = 8192, .max_total_size = kArchiveLimit};
-        auto opened = PackArchive::Open(path, kLimits);
+        auto opened = PackArchive::Open(path, runtime::kModArchiveLimits);
         if (!opened)
         {
             return nullptr;
