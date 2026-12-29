@@ -1563,11 +1563,7 @@ SDL_GPUTexture* GatherAoShadow(FrameCommands cmd, const LightView& view, SDL_GPU
                                   ? EnsurePostTarget(PostPass(PostSlot::LightVis), w, h,
                                                      SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM)
                                   : nullptr;
-    const std::uint8_t* ao_spv = vis_tex ? kLightAoSpv : kLightAoSingleSpv;
-    const std::size_t ao_len = vis_tex ? kLightAoSpvLen : kLightAoSingleSpvLen;
-    auto* pipe = EnsurePostPipeline(slot, ao_spv, ao_len, fmt, kLightAoSamplers, 2U,
-                                    vis_tex ? SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM
-                                            : SDL_GPU_TEXTUREFORMAT_INVALID);
+    auto* pipe = EnsureLightAoPipeline(vis_tex != nullptr);
     if (!pipe || !target || !depth_tex)
     {
         return nullptr;

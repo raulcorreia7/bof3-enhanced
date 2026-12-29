@@ -2583,6 +2583,31 @@ void TestSoftShadows()
     // extend past the anchor. The color pass must keep those texels opaque.
     namespace gpu = platform::gfx::detail;
     platform::gfx::SetSceneLighting(0, 3, {.modern_shadows = true});
+    platform::gfx::WarmConfiguredPipelines();
+    const auto& active = gpu::ActiveGPU();
+    if (gpu::ShouldWarmDeferredPipelines(platform::gfx::kCurrentGpuPlatformPolicy.is_android,
+                                         active.present.feature_caps.tier))
+    {
+        CHECK(gpu::PostPass(gpu::PostSlot::LightAo).pipe);
+        if (active.targets.scene_depth_mrt_supported)
+        {
+            CHECK(gpu::PostPass(gpu::PostSlot::LightVis).pipe);
+        }
+        CHECK(gpu::PostPass(gpu::PostSlot::LayerComposite).pipe);
+        CHECK(active.res.psx_layer_pipes[0]);
+    }
+    // A depthless transition must not evict the next room's visibility pipeline.
+    if (gpu::ActiveGPU().targets.scene_depth_mrt_supported)
+    {
+        auto* single = gpu::EnsureLightAoPipeline(false);
+        auto* dual = gpu::EnsureLightAoPipeline(true);
+        CHECK(single != nullptr);
+        CHECK(dual != nullptr);
+        CHECK(gpu::PostPass(gpu::PostSlot::LightAo).pipe.Get() == single);
+        CHECK(gpu::PostPass(gpu::PostSlot::LightVis).pipe.Get() == dual);
+        CHECK(gpu::EnsureLightAoPipeline(false) == single);
+        CHECK(gpu::EnsureLightAoPipeline(true) == dual);
+    }
     psx::SetPrecision(false, true);
     psx::SetProjectionHooks(
         {.field = [](const void* packet, psx::FieldProjection& projection) -> const PreciseVertex*

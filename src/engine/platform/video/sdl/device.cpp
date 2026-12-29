@@ -813,6 +813,13 @@ PostPassResource& PostPass(PostSlot slot) noexcept
     return ActiveGPU().res.post_passes[static_cast<std::size_t>(slot)];
 }
 
+SDL_GPUGraphicsPipeline* EnsureLayerCompositePipeline(SDL_GPUTextureFormat format)
+{
+    constexpr Uint32 kLayerCompositeSamplers = 3U;
+    return EnsurePostPipeline(PostPass(PostSlot::LayerComposite), kLayerCompositeFragSpv,
+                              kLayerCompositeFragSpvLen, format, kLayerCompositeSamplers);
+}
+
 SDL_GPUGraphicsPipeline* EnsurePresentPipeline(SDL_GPUTextureFormat format)
 {
     auto& res = ActiveGPU().res;
@@ -848,67 +855,15 @@ SDL_GPUGraphicsPipeline* EnsurePostPipeline(PostPassResource& slot, const std::u
                                           extra_color_format);
 }
 
-void WarmDeferredPipelines()
+// Fading or depthless frames use one output. A second output adds direct-light
+// visibility. Each variant keeps its own pipeline across camera and scene cuts.
+SDL_GPUGraphicsPipeline* EnsureLightAoPipeline(bool visibility)
 {
-    const auto& gpu = ActiveGPU();
-    if (!ShouldWarmDeferredPipelines(kCurrentGpuPlatformPolicy.is_android,
-                                     gpu.present.feature_caps.tier))
-    {
-        return;
-    }
-    const auto& present = gpu.present;
-    const bool high_tier = present.feature_caps.tier >= GpuFeatureTier::High;
-    const bool lighting_enabled =
-        present.radiance_cascades != 0 || present.soft_shadows != 0 ||
-        present.light_controls.ambient_occlusion != 0 || present.light_controls.pbr_shading != 0 ||
-        present.light_controls.diorama_details || present.render_overrides_any;
-    const bool field_fx_enabled =
-        present.field_effects.depth_fog != 0 || present.field_effects.water_effects != 0 ||
-        present.field_effects.scene_detail != 0 || present.field_effects.weather != 0;
-    const bool reveal_enabled = present.light_controls.battle_modern_fx != 0;
-    if (!high_tier && !lighting_enabled && !field_fx_enabled && !reveal_enabled)
-    {
-        return;
-    }
-    // Scene lighting and field effects are optional, so these pipelines would otherwise compile
-    // during the first gameplay frame that enables them.
-    const SDL_GPUTextureFormat post_fmt = ScenePostFmt();
-    constexpr std::uint32_t kLightCompositeSamplers = 7U;
-    constexpr std::uint32_t kFieldEffectsSamplers = 3U;
-    constexpr std::uint32_t kModUbos = 2U;
-    const SDL_GPUTextureFormat light_fmt = LinearLightFormat();
-    if (high_tier || lighting_enabled)
-    {
-        (void)EnsurePostPipeline(PostPass(PostSlot::LightScene), kLightSceneSpv, kLightSceneSpvLen,
-                                 light_fmt, kLightSceneSamplers, kModUbos);
-        const auto& g = ActiveGPU();
-        const bool visibility =
-            (g.present.light_controls.diorama_details || g.present.light_controls.modern_shadows) &&
-            g.present.soft_shadows > 0 && g.present.feature_caps.supports_scene_depth_mrt;
-        (void)EnsurePostPipeline(
-            PostPass(PostSlot::LightAo), visibility ? kLightAoSpv : kLightAoSingleSpv,
-            visibility ? kLightAoSpvLen : kLightAoSingleSpvLen, LightAoFormat(), kLightAoSamplers,
-            kModUbos,
-            visibility ? SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM : SDL_GPU_TEXTUREFORMAT_INVALID);
-        (void)EnsurePostPipeline(PostPass(PostSlot::LightComposite), kLightCompositeSpv,
-                                 kLightCompositeSpvLen, post_fmt, kLightCompositeSamplers,
-                                 kModUbos);
-        (void)EnsurePostPipeline(PostPass(PostSlot::LightEven), kLightCascadeSpv,
-                                 kLightCascadeSpvLen, CascadeFormat(), kLightCascadeSamplers, 1U);
-        (void)EnsurePostPipeline(PostPass(PostSlot::LightOdd), kLightCascadeSpv,
-                                 kLightCascadeSpvLen, CascadeFormat(), kLightCascadeSamplers, 1U);
-    }
-    if (high_tier || field_fx_enabled)
-    {
-        (void)EnsurePostPipeline(PostPass(PostSlot::FieldEffects), kFieldEffectsSpv,
-                                 kFieldEffectsSpvLen, post_fmt, kFieldEffectsSamplers, kModUbos);
-    }
-    if (high_tier || reveal_enabled)
-    {
-        constexpr std::uint32_t kBattleRevealSamplers = 3U;
-        (void)EnsurePostPipeline(PostPass(PostSlot::BattleReveal), kBattleRevealSpv,
-                                 kBattleRevealSpvLen, post_fmt, kBattleRevealSamplers, 1U);
-    }
+    auto& pass = PostPass(visibility ? PostSlot::LightVis : PostSlot::LightAo);
+    return EnsurePostPipeline(
+        pass, visibility ? kLightAoSpv : kLightAoSingleSpv,
+        visibility ? kLightAoSpvLen : kLightAoSingleSpvLen, LightAoFormat(), kLightAoSamplers, 2U,
+        visibility ? SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM : SDL_GPU_TEXTUREFORMAT_INVALID);
 }
 
 SDL_GPUTexture* CreateFrameTexture2D(SDL_GPUDevice* dev, unsigned w, unsigned h,
@@ -1311,11 +1266,6 @@ bool InitGPUDevice(SDL_Window* window, bool headless)
     if (ActiveGPU().present.texture_scale > 1)
     {
         WarmUpscaleComputePipes();
-    }
-    WarmDeferredPipelines();
-    if (auto warm_post = ActiveGPU().post_warm_fn; warm_post != nullptr)
-    {
-        warm_post();
     }
     ActiveGPU().res.init_state = DeviceInitState::Ready;
     if (ActiveGPU().overlay_hooks != nullptr)
@@ -1733,15 +1683,14 @@ void EnsureWeatherVertexBuffers(GPUDeviceResources& res)
     }
 }
 
-bool EnsureWeatherPipeline(SDL_GPUTextureFormat target_fmt)
+static bool EnsureParticlePipeline(SDL_GPUTextureFormat target_fmt)
 {
     auto& res = ActiveGPU().res;
     if (!res.device)
     {
         return false;
     }
-    if (res.weather_pipe && res.weather_pipe_format == target_fmt && res.weather_vbuf &&
-        res.weather_ibuf && res.weather_vtx_transfer)
+    if (res.weather_pipe && res.weather_pipe_format == target_fmt)
     {
         return true;
     }
@@ -1775,8 +1724,18 @@ bool EnsureWeatherPipeline(SDL_GPUTextureFormat target_fmt)
         vs.Get(), fs.Get(), target_fmt, SDL_GPU_PRIMITIVETYPE_TRIANGLELIST,
         sizeof(WeatherParticleVertex), kAttribs, SDL_GPU_SAMPLECOUNT_1, blend);
     res.weather_pipe_format = res.weather_pipe ? target_fmt : SDL_GPU_TEXTUREFORMAT_INVALID;
+    return static_cast<bool>(res.weather_pipe);
+}
+
+bool EnsureWeatherPipeline(SDL_GPUTextureFormat target_fmt)
+{
+    if (!EnsureParticlePipeline(target_fmt))
+    {
+        return false;
+    }
+    auto& res = ActiveGPU().res;
     EnsureWeatherVertexBuffers(res);
-    return res.weather_pipe && res.weather_vbuf && res.weather_ibuf && res.weather_vtx_transfer;
+    return res.weather_vbuf && res.weather_ibuf && res.weather_vtx_transfer;
 }
 
 bool ClearLayerTargetPage(PostSlot slot, unsigned width, unsigned height, FrameCommands cmd)
@@ -1806,6 +1765,73 @@ std::uint64_t DisplayConfigGenerationValue() noexcept
 }
 
 } // namespace detail
+
+void WarmConfiguredPipelines()
+{
+    using namespace platform::gfx::detail;
+    const auto& gpu = ActiveGPU();
+    const auto& present = gpu.present;
+    if (!gpu.res.IsDeviceReady() ||
+        !ShouldWarmDeferredPipelines(kCurrentGpuPlatformPolicy.is_android,
+                                     present.feature_caps.tier))
+    {
+        return;
+    }
+    if (gpu.post_warm_fn)
+    {
+        gpu.post_warm_fn();
+    }
+    // Warm the render formats selected by the session. Targets and particle
+    // buffers remain lazy until the corresponding draws have real work.
+    const SDL_GPUTextureFormat post_fmt = ScenePostFmt();
+    constexpr std::uint32_t kLightCompositeSamplers = 7U;
+    constexpr std::uint32_t kFieldEffectsSamplers = 3U;
+    constexpr std::uint32_t kModUbos = 2U;
+    if (present.LayerIsolationEligible(false, true))
+    {
+        (void)EnsureLayerPipelines();
+        (void)EnsureLayerCompositePipeline(post_fmt);
+    }
+    if (present.LightingEnabled() || present.BattleRevealEnabled())
+    {
+        PrepareLightPipeline(PostPass(PostSlot::LightMask));
+    }
+    if (present.SceneEffectsEnabled() || present.render_overrides_any)
+    {
+        (void)EnsurePostPipeline(PostPass(PostSlot::LightScene), kLightSceneSpv, kLightSceneSpvLen,
+                                 LinearLightFormat(), kLightSceneSamplers, kModUbos);
+        (void)EnsureLightAoPipeline(false);
+        if ((present.light_controls.diorama_details || present.light_controls.modern_shadows) &&
+            present.soft_shadows > 0 && gpu.targets.scene_depth_mrt_supported)
+        {
+            (void)EnsureLightAoPipeline(true);
+        }
+        (void)EnsurePostPipeline(PostPass(PostSlot::LightComposite), kLightCompositeSpv,
+                                 kLightCompositeSpvLen, post_fmt, kLightCompositeSamplers,
+                                 kModUbos);
+        if (present.radiance_cascades > 0)
+        {
+            (void)EnsurePostPipeline(PostPass(PostSlot::LightEven), kLightCascadeSpv,
+                                     kLightCascadeSpvLen, CascadeFormat(), kLightCascadeSamplers);
+        }
+    }
+    const auto& field = present.field_effects;
+    if (field.Enabled() || present.render_overrides_any)
+    {
+        (void)EnsurePostPipeline(PostPass(PostSlot::FieldEffects), kFieldEffectsSpv,
+                                 kFieldEffectsSpvLen, post_fmt, kFieldEffectsSamplers, kModUbos);
+    }
+    if (field.ambient_particles || field.weather || field.combat_particles || field.spell_particles)
+    {
+        (void)EnsureParticlePipeline(post_fmt);
+    }
+    if (present.BattleRevealEnabled())
+    {
+        constexpr std::uint32_t kBattleRevealSamplers = 3U;
+        (void)EnsurePostPipeline(PostPass(PostSlot::BattleReveal), kBattleRevealSpv,
+                                 kBattleRevealSpvLen, post_fmt, kBattleRevealSamplers, 1U);
+    }
+}
 
 ShaderReloadResult ReloadShaders()
 {

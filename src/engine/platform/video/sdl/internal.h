@@ -320,6 +320,8 @@ void SubmitCmdAndWait();
 void WaitGPUIdle();
 void SubmitFrame();
 SDL_GPUGraphicsPipeline* EnsurePresentPipeline(SDL_GPUTextureFormat format);
+SDL_GPUGraphicsPipeline* EnsureLayerCompositePipeline(SDL_GPUTextureFormat format);
+SDL_GPUGraphicsPipeline* EnsureLightAoPipeline(bool visibility);
 inline constexpr std::uint32_t kLightSceneSamplers = 3U;
 inline constexpr std::uint32_t kLightCascadeSamplers = 3U;
 inline constexpr std::uint32_t kLightAoSamplers = 5U;

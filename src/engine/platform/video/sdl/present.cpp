@@ -733,10 +733,7 @@ void RunLayerCompositePass(FrameCommands cmd, PassSource& cur, const SDL_Rect& o
     const SDL_GPUTextureFormat post_fmt = ScenePostFmt();
     auto& comp_slot = PostPass(PostSlot::LayerComposite);
     SDL_GPUTexture* out_tex = EnsurePostTarget(comp_slot, dst_w, dst_h, post_fmt);
-    constexpr Uint32 kLayerCompositeSamplers = 3U;
-    SDL_GPUGraphicsPipeline* pipe =
-        EnsurePostPipeline(comp_slot, kLayerCompositeFragSpv, kLayerCompositeFragSpvLen, post_fmt,
-                           kLayerCompositeSamplers);
+    auto* pipe = EnsureLayerCompositePipeline(post_fmt);
     if (out_tex == nullptr || pipe == nullptr)
     {
         return;
