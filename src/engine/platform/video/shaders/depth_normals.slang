@@ -96,26 +96,38 @@ float spriteFootRow(float y, float height)
 // Unknown depth and projected geometry cannot share a reconstruction footprint.
 static const float kReceiverDepthBreak = 0.024;
 
+// The viewport can start between mask texels. Clamp a tap in the
+// physical image so its last column keeps the same owner as surface().
+float receiverTag(float2 p)
+{
+    float2 at = maskRect.xy + p;
+    int2 size = texSize2D(mask);
+    int2 cell = clamp(int2(at), 0, size - 1);
+    bool valid = all(bool4(at >= 0.0, at < float2(size)));
+    return select(valid, mask.Load(int3(cell, 0)).a, 0.0);
+}
+
 bool sameReceiver(float2 p, float tag, float depth, float2 q)
 {
-    if (!inLightView(q))
-        return false;
-    float other = surface(q).a;
-    if (other < kFirstReceiver)
-        return false;
+    // The mask and signed depth are independent reads. Clamped taps are
+    // safe to issue together, but a tap outside the view owns no surface.
+    float other = receiverTag(q);
+    float z = layerDepth(q);
+    bool valid = inLightView(q);
     if (actorCoverage(tag))
     {
-        if (!actorCoverage(other) ||
-            spriteFootRow(p.y, actorHeight(tag)) != spriteFootRow(q.y, actorHeight(other)))
-            return false;
-        // Two actors may share a screen row on opposite sides of a ledge.
+        // Two actors on the same scanline can stand on separate ledges.
         float actorZ = sampleActorDepth(p);
-        return abs(sampleActorDepth(q) - actorZ) <= actorZ * kReceiverDepthBreak;
+        return all(bool4(valid, actorCoverage(other),
+                         spriteFootRow(p.y, actorHeight(tag)) == spriteFootRow(q.y, actorHeight(other)),
+                         abs(max(-z, 0.0) - actorZ) <= actorZ * kReceiverDepthBreak));
     }
-    if (actorCoverage(other) || (tag >= kGroundCoverage) != (other >= kGroundCoverage) ||
-        (int(round(tag * 255.0)) == kSpellCoverage) != (int(round(other * 255.0)) == kSpellCoverage))
-        return false;
-    return abs(sampleViewDepth(q) - depth) <= depth * kReceiverDepthBreak;
+    bool solid = all(bool2(valid, other >= kRaisedCoverage));
+    bool floorMatch = (tag >= kGroundCoverage) == (other >= kGroundCoverage);
+    bool spellMatch = (int(round(tag * 255.0)) == kSpellCoverage) ==
+                      (int(round(other * 255.0)) == kSpellCoverage);
+    bool samePlane = abs(max(z, 0.0) - depth) <= depth * kReceiverDepthBreak;
+    return all(bool4(solid, floorMatch, spellMatch, samePlane));
 }
 
 float2 spriteSupport(float2 p, float height)
@@ -220,10 +232,10 @@ float planeDerivative(float lo, float center, float hi, float span)
 float2 planeGradient(float2 p, float z, float span = 1.0)
 {
     // A clamped edge tap repeats the centre and invents a flat gradient.
-    float left = p.x >= span ? sampleViewDepth(p - float2(span, 0.0)) : 0.0;
-    float right = p.x + span < maskRect.z ? sampleViewDepth(p + float2(span, 0.0)) : 0.0;
-    float above = p.y >= span ? sampleViewDepth(p - float2(0.0, span)) : 0.0;
-    float below = p.y + span < maskRect.w ? sampleViewDepth(p + float2(0.0, span)) : 0.0;
+    float left = select(p.x >= span, sampleViewDepth(p - float2(span, 0.0)), 0.0);
+    float right = select(p.x + span < maskRect.z, sampleViewDepth(p + float2(span, 0.0)), 0.0);
+    float above = select(p.y >= span, sampleViewDepth(p - float2(0.0, span)), 0.0);
+    float below = select(p.y + span < maskRect.w, sampleViewDepth(p + float2(0.0, span)), 0.0);
     return float2(planeDerivative(left, z, right, span), planeDerivative(above, z, below, span)) / span;
 }
 
@@ -333,10 +345,10 @@ float receiverLuma(SurfacePaint paint, int2 offset)
 {
     int2 texel = paint.pixel + offset;
     float2 q = (float2(texel) + 0.5 - srcRect.xy) * (maskRect.zw / srcRect.zw);
-    if (!sameReceiver(paint.position, paint.tag, paint.depth, q))
-        return paint.luma;
-    float4 sample = scene.Load(int3(texel, 0));
-    return matchesSceneSample(sample.a, actorCoverage(paint.tag)) ? luma709(sample.rgb) : paint.luma;
+    float4 sample = scene.Load(int3(clamp(texel, 0, texSize2D(scene) - 1), 0));
+    bool valid = all(bool2(sameReceiver(paint.position, paint.tag, paint.depth, q),
+                           matchesSceneSample(sample.a, actorCoverage(paint.tag))));
+    return valid ? luma709(sample.rgb) : paint.luma;
 }
 
 float2 microReliefGradient(SurfacePaint paint)

@@ -22,6 +22,19 @@ ProbeLight lightAt(float2 p, float tag, float depth, float2 maskToSrc, bool refl
     float2 last = ceil(maskRect.zw / params.x) - 1.0;
     float2 grid = clamp(p / params.x - 0.5, 0.0, last);
     float2 f = frac(grid);
+    // A black footprint contributes no flux or gradient. When any corner
+    // carries light, even its unlit neighbors count toward normalization.
+    float3 corners[4];
+    float3 peakFlux = 0.0;
+    [unroll]
+    for (int j = 0; j < 4; ++j)
+    {
+        int2 texel = min(int2(grid) + int2(j & 1, j >> 1), int2(last));
+        corners[j] = radiance.Load(int3(texel, 0)).rgb;
+        peakFlux = max(peakFlux, abs(corners[j]));
+    }
+    if (!any(peakFlux > 0.0))
+        return light;
     float2 moment = 0.0;
     float energy = 0.0;
     float total = 0.0;
@@ -36,7 +49,7 @@ ProbeLight lightAt(float2 p, float tag, float depth, float2 maskToSrc, bool refl
         if (w <= 0.0 || !sameReceiver(p, tag, depth, q) ||
             !sameReceiver(p, tag, depth, (p + q) * 0.5))
             continue;
-        float3 incident = radiance.Load(int3(int2(cell), 0)).rgb;
+        float3 incident = corners[i];
         light.incident += w * incident;
         total += w;
         float peak = max3(incident);
@@ -138,7 +151,7 @@ float2 shadowSampleCenter(float2 p)
 float receiverWeight(float2 q, float depth, float2 slope = float2(0.0, 0.0),
                      float2 refP = float2(0.0, 0.0), bool deck = false)
 {
-    if (!inLightView(q) || !supportTexel(surface(q).a, deck))
+    if (!all(bool2(inLightView(q), supportTexel(receiverTag(q), deck))))
         return 0.0;
     if (depth <= 0.0)
         return 1.0;
@@ -169,8 +182,11 @@ float filteredShadow(float2 p, float baseLuma, float2 maskToSrc, int2 gatherMax,
     float invSoft2 = 1.0 / max(soft * soft, 0.0625);
     if (depthWetParams.y > 0.5 && viewParams.w > 0.5 && dCenter <= 0.0)
         return 0.0;
-    float2 slope = dCenter > 0.0 ? planeGradient(p, dCenter, 1.0) : float2(0.0, 0.0);
     bool upsample = srcRect.z > maskRect.z * 1.25;
+    if (!upsample && centerShadow == 0.0 &&
+        !coverageNearby(gather, p, float4(0.0, 0.0, maskRect.zw), false))
+        return 0.0;
+    float2 slope = dCenter > 0.0 ? planeGradient(p, dCenter, 1.0) : float2(0.0, 0.0);
     if (upsample)
     {
         p = shadowSampleCenter(p);
@@ -212,9 +228,6 @@ float filteredShadow(float2 p, float baseLuma, float2 maskToSrc, int2 gatherMax,
         return raw * darkGate;
     }
 
-    if (centerShadow == 0.0 &&
-        !coverageNearby(gather, p, float4(0.0, 0.0, maskRect.zw), false))
-        return 0.0;
     float2 center = floor(p) + 0.5;
     float kSpatialLog2 = -0.5 * invSoft2 * kLog2E;
     static const float kLumaLog2 = -28.0 * kLog2E;
