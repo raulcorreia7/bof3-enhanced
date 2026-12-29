@@ -245,11 +245,11 @@ bool MatchesFilter(const ModStoreItem& item, const PackState& lc, PackCategory c
 
 OverlayModLookup::View ModView(const OverlayState& ov, std::size_t index)
 {
-    const auto& info = ov.cfg.mods.info;
-    if (const auto* source = info.target<OverlayModLookup>())
+    if (ov.cfg.mods.lookup)
     {
-        return source->lookup(index);
+        return ov.cfg.mods.lookup(index);
     }
+    const auto& info = ov.cfg.mods.info;
     return {.manifest = info ? info(index) : nullptr};
 }
 
@@ -332,7 +332,7 @@ void RebuildModIndex(const OverlayState& ov, ModIndex& index)
         return;
     }
     index.total = ov.cfg.mods.count();
-    index.keyed_by_id = ov.cfg.mods.info.target<OverlayModLookup>() != nullptr;
+    index.keyed_by_id = static_cast<bool>(ov.cfg.mods.lookup);
     index.by_key.reserve(index.total);
     for (std::size_t i = 0U; i < index.total; ++i)
     {

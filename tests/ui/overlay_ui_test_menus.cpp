@@ -785,15 +785,15 @@ TEST_CASE("Mod switches reflect runtime state independently of saved selection")
         selected.at(i) = !selected.at(i);
         return true;
     };
-    ov.cfg.mods.info = OverlayModLookup{
-        [&](std::size_t i)
-        {
-            const auto& pack = packs.at(i);
-            return OverlayModLookup::View{.manifest = pack.mod ? &*pack.mod : nullptr,
-                                          .pack = &pack,
-                                          .started = started,
-                                          .media_mounted = pack.session_media};
-        }};
+    ov.cfg.mods.lookup = [&](std::size_t i)
+    {
+        const auto& pack = packs.at(i);
+        return OverlayModLookup::View{.manifest = pack.mod ? &*pack.mod : nullptr,
+                                      .pack = &pack,
+                                      .started = started,
+                                      .media_mounted = pack.session_media};
+    };
+    ov.cfg.mods.info = OverlayModLookup{ov.cfg.mods.lookup};
     const auto script = ui::detail::DescribeMod(ov, 0U);
     CHECK((script.on && script.type == "Scripts" && script.status == PackStatusLabel::Error));
     const auto media = ui::detail::DescribeMod(ov, 1U);

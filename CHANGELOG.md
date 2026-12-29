@@ -6,6 +6,18 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+## [0.14.1] - 2026-12-29
+
+### Fixed
+
+- Removed RTTI-dependent `std::function::target<OverlayModLookup>()` calls from `mods_view.cpp` in
+  favor of a direct typed `OverlayModsConfig::lookup` callback so macOS (`macos-arm64`) and Android
+  (`arm64-v8a`) `libc++` `-fno-rtti` release builds compile cleanly. This is the first public
+  4-platform release carrying all `0.14.0` improvements (modern directional shadows and indoor boot
+  grounding, radiance bleed fix, built-in `BOF3-Modern` fonts, Mods UI v2 Live Preview, Dark Chrysm
+  Lab v2, elevator shimmer fix, Gaist forge and typed widescreen boss framing, Camera Interp v2, and
+  plain `.zip` / 1,024-pack support).
+
 ## [0.14.0] - 2026-12-29
 
 ### Added
@@ -1750,6 +1762,7 @@ All user-visible changes to the port. The format follows
 [0.12.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.11.1...v0.12.0
 [0.13.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.12.0...v0.13.0
 [0.14.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.13.0...v0.14.0
+[0.14.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.14.0...v0.14.1
 [0.2.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.1.1...v0.2.0
 [0.2.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.0...v0.2.1
 [0.2.2]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.1...v0.2.2
@@ -1772,4 +1785,4 @@ All user-visible changes to the port. The format follows
 [0.8.8]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.7...v0.8.8
 [0.8.9]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.8...v0.8.9
 [0.9.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.9...v0.9.0
-[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.14.0...HEAD
+[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.14.1...HEAD

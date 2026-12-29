@@ -170,8 +170,7 @@ struct OverlayHostConfig
     std::function<void()> achievements_logout = {};
 };
 
-// The optional typed target keeps the manifest callback and UI module ABI compatible
-// with hosts that only supply script manifests.
+// Optional typed view adapter for hosts that also expose pack metadata alongside script manifests.
 struct OverlayModLookup
 {
     struct View
@@ -196,6 +195,7 @@ struct OverlayModsConfig
     std::function<std::string(std::size_t)> help = {};
     std::function<bool(std::size_t)> enabled = {};
     std::function<const modding::Manifest*(std::size_t)> info = {};
+    std::function<OverlayModLookup::View(std::size_t)> lookup = {};
     std::function<bool(std::size_t)> needs_consent = {};
     std::function<bool(std::size_t)> consent = {};
     std::function<int(std::size_t, std::size_t)> setting = {};
