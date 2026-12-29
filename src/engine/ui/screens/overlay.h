@@ -119,11 +119,26 @@ struct UpdatePromptInfo
     std::string latest_version;
     std::string title;
     std::string summary;
+    std::string release_notes;
     std::size_t asset_size = 0U;
     bool forced = false;
     bool pending_ready = false;
     bool user_initiated = false;
     std::uint64_t prompt_id = 0U;
+};
+
+struct UpdateProgressInfo
+{
+    std::string phase;
+    std::string version;
+    std::string error;
+    std::size_t downloaded_bytes = 0U;
+    std::size_t total_bytes = 0U;
+    float fraction = 0.0F;
+    bool active = false;
+    bool indeterminate = false;
+    bool ready_to_restart = false;
+    bool failed = false;
 };
 
 struct OverlayHostConfig
@@ -236,10 +251,12 @@ struct OverlayUpdaterConfig
     std::function<void()> force_reinstall_async = {};
     std::function<void()> verify_files_async = {};
     std::function<void()> apply_now_async = {};
+    std::function<void()> cancel = {};
     std::function<void(std::string_view)> skip_version = {};
     std::function<void()> clear_skip_version = {};
     std::function<void(std::string_view)> on_channel_change = {};
     std::function<std::optional<UpdatePromptInfo>()> poll = {};
+    std::function<UpdateProgressInfo()> progress = {};
 };
 
 struct OverlayConfig

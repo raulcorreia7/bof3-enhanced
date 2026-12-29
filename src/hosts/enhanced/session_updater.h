@@ -50,15 +50,17 @@ enum class UpdateLifecyclePhase : std::uint8_t
         return to == UpdateLifecyclePhase::Downloading || to == UpdateLifecyclePhase::Applying ||
                to == UpdateLifecyclePhase::Idle || to == UpdateLifecyclePhase::Failed;
     case UpdateLifecyclePhase::Downloading:
-        return to == UpdateLifecyclePhase::Verifying || to == UpdateLifecyclePhase::Failed;
+        return to == UpdateLifecyclePhase::Verifying || to == UpdateLifecyclePhase::Idle ||
+               to == UpdateLifecyclePhase::Failed;
     case UpdateLifecyclePhase::Verifying:
         return to == UpdateLifecyclePhase::Extracting || to == UpdateLifecyclePhase::Idle ||
                to == UpdateLifecyclePhase::ReadyToRestart || to == UpdateLifecyclePhase::Failed;
     case UpdateLifecyclePhase::Extracting:
-        return to == UpdateLifecyclePhase::Staging || to == UpdateLifecyclePhase::Failed;
+        return to == UpdateLifecyclePhase::Staging || to == UpdateLifecyclePhase::Idle ||
+               to == UpdateLifecyclePhase::Failed;
     case UpdateLifecyclePhase::Staging:
         return to == UpdateLifecyclePhase::Applying || to == UpdateLifecyclePhase::ReadyToRestart ||
-               to == UpdateLifecyclePhase::Failed;
+               to == UpdateLifecyclePhase::Idle || to == UpdateLifecyclePhase::Failed;
     case UpdateLifecyclePhase::Applying:
         return to == UpdateLifecyclePhase::ReadyToRestart || to == UpdateLifecyclePhase::Failed;
     case UpdateLifecyclePhase::ReadyToRestart:
@@ -110,6 +112,7 @@ public:
     void ApplyNowAsync(bool force = false);
     void ForceReinstallAsync();
     void VerifyFilesAsync();
+    void Cancel();
     void SkipVersion(std::string_view version);
     void ClearSkippedVersion();
     void SetChannel(std::string_view channel);
@@ -117,6 +120,7 @@ public:
 
     [[nodiscard]] std::string StatusSummary() const;
     [[nodiscard]] std::optional<ui::UpdatePromptInfo> PollPrompt();
+    [[nodiscard]] ui::UpdateProgressInfo Progress() const;
     [[nodiscard]] UpdateLifecyclePhase LifecyclePhase() const noexcept;
     [[nodiscard]] bool QuitRequested() const noexcept;
 

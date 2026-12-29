@@ -366,11 +366,12 @@ private:
     std::optional<int> HandleCard(const SessionSnapshot& snapshot)
     {
         const CardModel model = BuildCard(snapshot, m_strings, m_invocation.settings.show_changelog,
-                                          m_countdown_seconds);
+                                          m_countdown_seconds, m_notes_expanded);
         if (model.page != m_last_page)
         {
             m_last_page = model.page;
             m_focus = 0;
+            m_notes_expanded = false;
         }
         const WindowInput input = m_window.PollEvents();
         if (input.quit)
@@ -445,6 +446,11 @@ private:
         }
         if (input.clicked)
         {
+            if (!layout.notes_toggle.Empty() && layout.notes_toggle.Contains(input.mouse))
+            {
+                m_notes_expanded = !m_notes_expanded;
+                return;
+            }
             const int hit = ActionAt(layout, input.mouse);
             if (hit >= 0 && static_cast<std::size_t>(hit) < model.actions.size())
             {
@@ -476,6 +482,7 @@ private:
     bool m_window_attempted = false;
     int m_focus = 0;
     Page m_last_page = Page::None;
+    bool m_notes_expanded = false;
     Phase m_last_phase = Phase::Checking;
     bool m_phase_initialized = false;
     bool m_update_choice_made = false;

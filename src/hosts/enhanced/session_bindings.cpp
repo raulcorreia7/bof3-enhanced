@@ -782,10 +782,12 @@ void ConnectUpdaterOverlay(ui::OverlayConfig& config, Session& app)
     config.updater.force_reinstall_async = [&app]() { app.updater.ForceReinstallAsync(); };
     config.updater.verify_files_async = [&app]() { app.updater.VerifyFilesAsync(); };
     config.updater.apply_now_async = [&app]() { app.updater.ApplyNowAsync(false); };
+    config.updater.cancel = [&app]() { app.updater.Cancel(); };
     config.updater.skip_version = [&app](std::string_view v) { app.updater.SkipVersion(v); };
     config.updater.clear_skip_version = [&app]() { app.updater.ClearSkippedVersion(); };
     config.updater.on_channel_change = [&app](std::string_view ch) { app.updater.SetChannel(ch); };
     config.updater.poll = [&app]() { return app.updater.PollPrompt(); };
+    config.updater.progress = [&app]() { return app.updater.Progress(); };
 }
 
 ui::OverlayConfig MakeOverlayConfig(Session& app, psx::IDiscSource& disc,
