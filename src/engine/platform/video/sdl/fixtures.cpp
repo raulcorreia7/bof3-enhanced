@@ -232,45 +232,76 @@ FixtureKind IdentifyFixture(const GPUVertex& v, const FieldEnvironment& env, boo
     return FixtureKind::None;
 }
 
-// The same 8-bit panel geometry is reused for timber, lit pillars and unlit
-// pillars. Test the actual indexed glass, never just the palette or UV range.
-// Unknown or GPU-written tiles retain per-pixel mask lighting only.
-bool PanelIsLit(const GPUContext& gpu, const GPUVertex& v) noexcept
+int FixtureTexel(int coordinate, std::uint32_t window) noexcept
 {
+    return static_cast<int>(
+        ((static_cast<unsigned>(coordinate) & window) | (window >> kHalfWordShift)) & kByteMask);
+}
+
+// A pack mask or rule may relight an extinguished face. Without overrides,
+// reject it before it can consume one of the batch's fixture slots.
+bool LampNeedsMaterial(const GPUContext& gpu) noexcept
+{
+    return gpu.present.render_overrides_any || gpu.textures != nullptr;
+}
+
+// Unlit cages and lit wicks share the same 4-bit palette. The 8-bit glass
+// panels also occur on timber. Only texels used by the face can cast light.
+bool NativeLampIsLit(const GPUContext& gpu, const GPUVertex& v, FixtureKind kind) noexcept
+{
+    constexpr int kWickPageX = 11 * 64;
     constexpr int kPanelPageX = 5 * 64;
-    constexpr int kPanelPageY = 256;
-    constexpr int kWordsPerPanel = 8;
-    constexpr int kGlassHeight = 16;
-    constexpr int kPaletteSize = 256;
+    constexpr int kPageY = 256;
+    constexpr int kPanelGlassRows = 16;
     constexpr unsigned kClutShiftY = 6U;
+    constexpr unsigned kClutMaskX = 63U;
     constexpr unsigned kGreenShift = 5U;
     constexpr unsigned kBlueShift = 10U;
-    constexpr unsigned kMinLitSamples = 3U;
+    const bool wick = kind == FixtureKind::Wick;
     const auto& targets = gpu.targets;
-    const SDL_Rect glass{kPanelPageX + v.u_min / 2, kPanelPageY + v.v_min, kWordsPerPanel,
-                         kGlassHeight};
-    const SDL_Rect palette{0, v.clut >> kClutShiftY, kPaletteSize, 1};
+    const SDL_Rect palette{static_cast<int>(v.clut & kClutMaskX) * 16, v.clut >> kClutShiftY,
+                           wick ? 16 : 256, 1};
     if (targets.rgb24_shadow.size() != kVRAMPixels ||
-        !AreTileBitsSet(targets.shadow_valid_tiles, glass) ||
         !AreTileBitsSet(targets.shadow_valid_tiles, palette))
     {
         return false;
     }
+
+    // Sample every tiny flame texel. The panel test retains its sparse
+    // three-sample threshold over the glass above the wooden base.
     const auto* words = targets.rgb24_shadow.data();
-    const auto* colors = words + palette.y * kVRAMWidth;
-    unsigned lit = 0U;
-    for (int y = 1; y < glass.h; y += 2)
+    const auto* colors = words + palette.y * kVRAMWidth + palette.x;
+    const int page = wick ? kWickPageX : kPanelPageX;
+    const int step = wick ? 1 : 2;
+    const int end = wick ? v.v_max + 1 : v.v_min + kPanelGlassRows;
+    const int first = page + FixtureTexel(v.u_min, v.twin) / (wick ? 4 : 2);
+    // RGB555 lower bounds of the warm and white ramps in the light mask.
+    const int minRed = wick ? 19 : 23;
+    const int minGreen = wick ? 9 : 12;
+    const int minAmber = wick ? 4 : 8;
+    const int minWhite = wick ? 26 : 27;
+    int needed = wick ? 1 : 3;
+    for (int y = v.v_min + step - 1; y < end; y += step)
     {
-        const auto* row = words + (glass.y + y) * kVRAMWidth + glass.x;
-        for (int x = 0; x < glass.w; ++x)
+        const int row = kPageY + FixtureTexel(y, v.twin >> kByteShift);
+        // All recognized faces fit in one horizontal VRAM tile, even
+        // when a texture window redirects the lamp to a neighbouring cell.
+        if (!AreTileBitsSet(targets.shadow_valid_tiles, {first, row, 1, 1}))
         {
-            const auto color = colors[row[x] & kByteMask];
-            const int red = color & kChannel5Max;
-            const int green = (color >> kGreenShift) & kChannel5Max;
-            const int blue = (color >> kBlueShift) & kChannel5Max;
-            if (((red >= 23 && green >= 12 && red - blue >= 8) ||
-                 std::min({red, green, blue}) >= 27) &&
-                ++lit >= kMinLitSamples)
+            continue;
+        }
+        const auto* line = words + row * kVRAMWidth + page;
+        for (int x = v.u_min; x <= v.u_max; x += step)
+        {
+            const unsigned u = static_cast<unsigned>(FixtureTexel(x, v.twin));
+            const auto idx = wick ? (line[u / 4U] >> (4U * (u % 4U))) & 15U
+                                  : (line[u / 2U] >> (8U * (u % 2U))) & kByteMask;
+            const auto color = colors[idx];
+            const int r = color & kChannel5Max;
+            const int g = (color >> kGreenShift) & kChannel5Max;
+            const int b = (color >> kBlueShift) & kChannel5Max;
+            const bool warm = r >= minRed && g >= minGreen && r - b >= minAmber;
+            if ((warm || std::min({r, g, b}) >= minWhite) && --needed == 0)
             {
                 return true;
             }
@@ -290,11 +321,7 @@ bool ApplyFixtureEmission(ProjectedFixture& source, const GPUVertex& v, const Ba
         return false;
     }
     const auto address = [](int coordinate, std::uint32_t window, int origin, int extent)
-    {
-        const auto texel =
-            ((static_cast<unsigned>(coordinate) & window) | (window >> kHalfWordShift)) & kByteMask;
-        return std::clamp(static_cast<int>(texel) - origin, 0, extent - 1);
-    };
+    { return std::clamp(FixtureTexel(coordinate, window) - origin, 0, extent - 1); };
     constexpr unsigned kFullMask = 127U;
     constexpr unsigned kPeak = kFullMask * kByteMask * kByteMask;
     unsigned peak = 0;
@@ -569,10 +596,16 @@ void QueueFixture(GPUContext& gpu, std::span<const GPUVertex> vertices, bool wic
     {
         kind = FixtureKind::Campfire;
     }
-    if (kind == FixtureKind::None ||
-        (kind == FixtureKind::Lamp && (!IsPanelOrWick(v) || !PanelIsLit(gpu, v))))
+    if (kind == FixtureKind::None)
     {
         return;
+    }
+    if (kind == FixtureKind::Wick || kind == FixtureKind::Lamp)
+    {
+        if (!IsPanelOrWick(v) || (!LampNeedsMaterial(gpu) && !NativeLampIsLit(gpu, v, kind)))
+        {
+            return;
+        }
     }
     constexpr std::uint32_t kFixtureId = 0xC0000000U;
     constexpr int kPageHeight = kWideBaseHeight / 2;
@@ -733,6 +766,13 @@ void CollectFixtures(GPUContext& gpu, std::span<const RenderVRAMLightRule> rules
                 }
                 continue;
             }
+        }
+        const auto kind = source.motion.kind;
+        if ((kind == FixtureKind::Wick || kind == FixtureKind::Lamp) && LampNeedsMaterial(gpu) &&
+            (source.first_index >= batch.index_count ||
+             !NativeLampIsLit(gpu, batch.vertices[batch.indices[source.first_index]], kind)))
+        {
+            continue;
         }
         AddFixture(page.fixtures, source);
     }

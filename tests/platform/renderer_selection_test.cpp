@@ -1175,6 +1175,24 @@ TEST_CASE("video: projected fixtures cast one local shadow without adding diffus
         vertex.v_max = 15;
         vertex.projected = {96.0F, 66.0F, 3100.0F};
     }
+    // The Whelp and Garr views share the brass cage and warm palette entries.
+    // The extinguished cage no longer addresses any of those entries.
+    constexpr std::uint16_t kAmber = 28U | (18U << 5U) | (6U << 10U);
+    constexpr int kWickPaletteX = 7 * 16;
+    constexpr int kWickPaletteY = kWickPalette >> 6U;
+    constexpr int kGlassX = 11 * 64 + 240 / 4;
+    constexpr int kGlassY = 256 + 8;
+    constexpr int kGlassRow = (kGlassY + 7) * kVRAMWidth + kGlassX;
+    constexpr std::uint16_t kLastAmber = 3U << 12U;
+    auto& targets = local->targets;
+    targets.rgb24_shadow.assign(kVRAMPixels, 0U);
+    targets.shadow_valid_tiles.fill(~0ULL);
+    targets.rgb24_shadow[kWickPaletteY * kVRAMWidth + kWickPaletteX + 3] = kAmber;
+    targets.rgb24_shadow[kGlassRow + 2] = 3U;
+    QueueFixture(*local, quad, true);
+    CHECK(local->batch.fixtures.count == 0U);
+
+    local->present.render_overrides_any = true;
     // Two neighboring wicks share a replacement. Only the exact native
     // window under this face may feed its projected light.
     constexpr std::uint32_t kBlueMask = 0x7FFF0000U;
@@ -1192,17 +1210,17 @@ TEST_CASE("video: projected fixtures cast one local shadow without adding diffus
     local->batch.vertices[0] = quad.front();
     local->batch.indices[0] = 0U;
     std::array rules{RenderVRAMLightRule{.page = kWickPage, .clut = kWickPalette, .gain = 0.0F}};
-    const auto sample_wick = [&]()
+    const auto sample_lamp = [&]()
     {
         local->batch.index_count = 0U;
         QueueFixture(*local, quad, true);
         local->batch.index_count = 6U;
         CollectFixtures(*local, rules);
     };
-    sample_wick();
+    sample_lamp();
     CHECK(draw_page.fixtures.count == 0U);
     mask[7 * 16 + 7] = kRedMask;
-    sample_wick();
+    sample_lamp();
     CHECK(draw_page.fixtures.count == 1U);
     const auto red_wick = draw_page.fixtures.lights[0];
     CHECK(red_wick.color == kRed);
@@ -1210,21 +1228,21 @@ TEST_CASE("video: projected fixtures cast one local shadow without adding diffus
     constexpr std::uint32_t kMirrorOffset = 0x0008FFF7U;
     local->batch.vertices[0].twin = kMirrorOffset;
     // Different paint on the two halves of one wick must not spend two shadow slots.
-    sample_wick();
+    sample_lamp();
     CHECK(draw_page.fixtures.count == 1U);
     const auto blue_wick = draw_page.fixtures.lights[0];
     CHECK(blue_wick.color == kBlue);
     CHECK(blue_wick.view_z == red_wick.view_z);
     CHECK(blue_wick.strength == doctest::Approx(red_wick.strength * (127.0 / 64.0)));
     local->batch.vertices[0].twin = kDefaultTwin;
-    sample_wick();
+    sample_lamp();
     CHECK(draw_page.fixtures.count == 1U);
     CHECK(draw_page.fixtures.lights[0].color == kBlue);
     for (auto& vertex : quad)
     {
         vertex.projected.depth += 300.0F;
     }
-    sample_wick();
+    sample_lamp();
     CHECK(draw_page.fixtures.count == 2U);
     for (auto& vertex : quad)
     {
@@ -1241,7 +1259,7 @@ TEST_CASE("video: projected fixtures cast one local shadow without adding diffus
     CHECK(draw_page.fixtures.count == 0U);
     rules.front().color_rgb = kBlue;
     rules.front().gain = 0.5F;
-    sample_wick();
+    sample_lamp();
     CHECK(draw_page.fixtures.count == 1U);
     CHECK(draw_page.fixtures.lights[0].color == kBlue);
     CHECK(draw_page.fixtures.lights[0].strength == doctest::Approx(blue_wick.strength * 0.5F));
@@ -1249,6 +1267,26 @@ TEST_CASE("video: projected fixtures cast one local shadow without adding diffus
     rules.front().gain = 0.0F;
     local->batch.index_count = 0U;
     rules.front().battle_only = true;
+    sample_lamp();
+    CHECK(draw_page.fixtures.count == 0U);
+    // A window can address the adjacent flame even on a dark native face.
+    local->batch.vertices[0].twin = kMirrorOffset;
+    sample_lamp();
+    CHECK(draw_page.fixtures.count == 1U);
+    draw_page.fixtures.count = 0U;
+    local->batch.vertices[0].twin = kDefaultTwin;
+    targets.rgb24_shadow[kGlassRow + 1] = kLastAmber;
+    constexpr SDL_Rect palette{kWickPaletteX, kWickPaletteY, 16, 1};
+    ClearTileBits(targets.shadow_valid_tiles, palette);
+    sample_lamp();
+    CHECK(draw_page.fixtures.count == 0U);
+    MarkTileBits(targets.shadow_valid_tiles, palette);
+    constexpr SDL_Rect glass{kGlassX, kGlassY, 2, 8};
+    ClearTileBits(targets.shadow_valid_tiles, glass);
+    sample_lamp();
+    CHECK(draw_page.fixtures.count == 0U);
+    MarkTileBits(targets.shadow_valid_tiles, glass);
+    local->batch.index_count = 0U;
     QueueFixture(*local, quad, true);
     local->batch.index_count = 6U;
     CollectFixtures(*local, rules);
@@ -1257,6 +1295,7 @@ TEST_CASE("video: projected fixtures cast one local shadow without adding diffus
     QueueFixture(*local, quad, true);
     CollectFixtures(*local);
     CHECK(draw_page.fixtures.count == 1U);
+    local->present.render_overrides_any = false;
     // The post can arrive after the glass and across a batch flush.
     auto post = quad;
     for (auto& vertex : post)
@@ -1282,9 +1321,7 @@ TEST_CASE("video: projected fixtures cast one local shadow without adding diffus
     constexpr std::uint16_t kPanelPage = 0x95U;
     constexpr std::uint16_t kPanelClut = 0x7900U;
     constexpr std::size_t kPaletteRow = kPanelClut >> 6U;
-    constexpr std::uint16_t kAmber = 28U | (18U << 5U) | (6U << 10U);
-    local->targets.rgb24_shadow.assign(kVRAMPixels, 0U);
-    local->targets.shadow_valid_tiles.fill(~0ULL);
+    auto& pane = local->batch.batch_tex_runs.front();
     for (const int u : {96, 112})
     {
         for (std::size_t n = 0; n < quad.size(); ++n)
@@ -1303,14 +1340,30 @@ TEST_CASE("video: projected fixtures cast one local shadow without adding diffus
             v.projected.y = n >= 2U ? 110.0F : 70.0F;
         }
         CHECK(IsLantern(quad.front()));
-        auto& amber = local->targets.rgb24_shadow[kPaletteRow * kVRAMWidth];
+        local->batch.vertices[0] = quad.front();
+        auto& amber = targets.rgb24_shadow[kPaletteRow * kVRAMWidth];
         amber = 0U;
         QueueFixture(*local, quad, true);
-        CHECK(local->batch.fixtures.count == (u == 96 ? 0U : 1U));
+        CHECK(local->batch.fixtures.count == 0U);
+        if (u == 96)
+        {
+            local->present.render_overrides_any = true;
+            // A painted mask may light an otherwise dark eight-bit panel.
+            pane.texel_rect = {u, 128, 16, 8};
+            mask.fill(kBlueMask);
+            pane.emission = mask;
+            sample_lamp();
+            CHECK(draw_page.fixtures.count == 1U);
+            CHECK(draw_page.fixtures.lights[0].color == kBlue);
+            pane.emission = {};
+            local->present.render_overrides_any = false;
+            draw_page.fixtures.count = 0U;
+        }
         amber = kAmber;
-        QueueFixture(*local, quad, true);
+        sample_lamp();
+        CHECK(draw_page.fixtures.count == 1U);
     }
-    CollectFixtures(*local);
+    local->batch.index_count = 0U;
     CHECK(draw_page.fixtures.count == 1U);
     CHECK(draw_page.fixtures.lights[0].x == 108.0F);
     CHECK(draw_page.fixtures.lights[0].y == 82.0F);
