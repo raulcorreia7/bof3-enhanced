@@ -1510,6 +1510,53 @@ TEST_CASE("video: projected fixtures cast one local shadow without adding diffus
     CHECK(candle.view_z == doctest::Approx(3903.5F));
     CHECK(candle.x == doctest::Approx(74.0F));
     CHECK(candle.foot.y == doctest::Approx(184.0F));
+
+    // The same cell and palette hold a candle at an inn and a shorter oil lamp at the tower.
+    constexpr auto kTableClut = 0x7A00U;
+    constexpr auto kSharedClut = 0x7A80U;
+
+    struct Mount
+    {
+        std::int16_t left, top, right, bottom;
+        float wick_y;
+        std::uint16_t clut = kTableClut;
+        std::uint16_t atlas = SceneAtlasTableLights;
+    };
+
+    constexpr std::array mounts{
+        Mount{128, 232, 143, 255, 162.292F},
+        Mount{128, 192, 159, 231, 163.48F},
+        Mount{192, 232, 207, 255, 170.5F},
+        Mount{128, 232, 143, 255, 162.292F, kSharedClut, SceneAtlasHearth},
+        Mount{128, 232, 143, 255, 170.5F, kSharedClut, SceneAtlasOilLamp},
+    };
+    for (const auto& m : mounts)
+    {
+        draw_page.environment.light_atlas = m.atlas;
+        local->batch.fixtures.count = 0;
+        for (std::size_t n = 0; n < quad.size(); ++n)
+        {
+            auto& v = quad[n];
+            v.u_min = m.left;
+            v.u_max = m.right;
+            v.v_min = m.top;
+            v.v_max = m.bottom;
+            v.u = (n & 1U) != 0U ? v.u_max : v.u_min;
+            v.v = n >= 2U ? v.v_max : v.v_min;
+            v.clut = kCandleClut;
+        }
+        QueueFixture(*local, quad, false);
+        CHECK(local->batch.fixtures.count == 0U);
+        for (auto& v : quad)
+        {
+            v.clut = m.clut;
+        }
+        QueueFixture(*local, quad, false);
+        CHECK(local->batch.fixtures.count == 1U);
+        const auto& mount = local->batch.fixtures.lights[0];
+        CHECK(mount.view_z == doctest::Approx(3903.5F));
+        CHECK(mount.y == doctest::Approx(m.wick_y));
+    }
     local->motion_state.motion.pending_sprite_depth = 0.0F;
 
     gpu.present.radiance_cascades = 2;

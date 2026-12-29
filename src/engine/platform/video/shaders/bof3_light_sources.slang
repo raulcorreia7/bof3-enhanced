@@ -127,6 +127,64 @@ static const int kTidalAtlas = 12;
 static const int kSanctuaryAtlas = 13;
 static const int kPlantAtlas = 14;
 static const int kWyndiaAtlas = 15;
+static const int kTableLightsAtlas = 16;
+static const int kRelayAtlas = 17;
+static const int kOilLampAtlas = 18;
+
+// Relay plinths share their ochre pigment and even one VRAM cell with the Plant's straw.
+// Only the illuminated inset belongs to the mounted relay set.
+bool relayInset(int atlas, uint page, uint clut, int4 b)
+{
+    if (!all(b.zw - b.xy == 15))
+        return false;
+    if (atlas == kWyndiaAtlas)
+        return page == 0x97u && clut == 0x7a40u && all(b.xy == int2(80, 48));
+    if (atlas == kHearthAtlas)
+        return page == 0x95u && clut == 0x7a00u && all(b.xy == int2(160, 224));
+    if (atlas != kRelayAtlas)
+        return false;
+    if (page == 0x97u && b.x == 160)
+        return (clut == 0x79c0u && b.y == 224) || (clut == 0x7a00u && b.y == 144);
+    return page == 0x99u &&
+           ((clut == 0x7a80u && (b.x == 112 || b.x == 160) && b.y == 224) ||
+            (clut == 0x7a40u && b.x == 32 && b.y == 240));
+}
+
+// Active status glass keeps its painted hue. A dark switch, silver bezel or green
+// floor plate must remain a receiver even when it shares the cabinet's palette.
+float3 instrumentLight(int atlas, uint page, uint clut, int4 b, float3 paint, float threshold)
+{
+    if (b.z - b.x != 15)
+        return 0.0;
+    bool bridge = atlas == kBridgeAtlas && page == 0x99u && clut == 0x7980u &&
+                  ((b.y == 64 && b.w == 79 && (b.x == 176 || b.x == 192 || b.x == 208)) ||
+                   (b.x == 224 && b.y == 32 && b.w == 55));
+    bool hub = atlas == kLockAtlas && page == 0x99u;
+    bool switchLamp = hub && ((clut == 0x7a80u && b.x == 128 && b.y == 112 && b.w == 159) ||
+                              (clut == 0x7a40u && ((b.x == 176 && b.y == 112 && b.w == 159) ||
+                                                  (b.x == 112 && b.y == 0 && b.w == 35))) ||
+                              (clut == 0x7a00u && (b.x == 176 || b.x == 192) && b.y == 0 && b.w == 47));
+    bool inset = atlas == kLockAtlas && page == 0x97u && clut == 0x79c0u &&
+                 b.x == 16 && b.y == 240 && b.w == 255;
+    if (bridge || switchLamp || inset)
+    {
+        float green = smoothstep(0.15, 0.55, paint.g) *
+                      smoothstep(0.11, 0.20, paint.g - max(paint.r, paint.b));
+        if (green > 0.01)
+            return float3(0.32, 1.0, 0.59) * (threshold + 0.15 * green);
+    }
+    bool display = hub &&
+                   ((clut == 0x7a80u && b.x == 208 && b.y == 0 && b.w == 47) ||
+                    (clut == 0x7a40u && b.w - b.y == 15 &&
+                     ((b.x == 48 && (b.y == 144 || b.y == 208)) || (b.x == 192 && b.y == 192))));
+    if (display)
+    {
+        float blue = smoothstep(0.51, 0.94, paint.b) * smoothstep(0.18, 0.40, paint.b - paint.r);
+        if (blue > 0.01)
+            return float3(0.32, 0.72, 1.0) * (threshold + 0.25 * blue);
+    }
+    return 0.0;
+}
 
 float3 paintedEmitter(PsxVertOut v, uint page, float3 pigment)
 {
@@ -134,11 +192,40 @@ float3 paintedEmitter(PsxVertOut v, uint page, float3 pigment)
     int4 b = v.uvBounds;
     bool battle = fragUbo.texScaleRect.y != 0;
     float threshold = battle ? 0.72 : 0.62;
-    bool arena = atlas == kMagmaAtlas && page == 0x99u && v.clut == 0x7a00u &&
+    if (atlas == kLockAtlas || atlas == kBridgeAtlas)
+    {
+        float3 indicator = instrumentLight(atlas, page, v.clut, b, pigment, threshold);
+        if (any(indicator > 0.0))
+            return indicator;
+    }
+    // Door readers have a red indicator beside a much brighter metal rim.
+    // The amber lever in its resting state stays below the red separation gate.
+    bool keypad = atlas == kStationAtlas && page == 0x97u && v.clut == 0x79c0u &&
+                  all(b == int4(192, 112, 207, 127));
+    bool lever = atlas == kRelayAtlas && page == 0x97u && v.clut == 0x7980u &&
+                 all(b == int4(96, 32, 111, 47));
+    if (keypad || lever)
+    {
+        float hot = smoothstep(0.54, 0.79, pigment.r) *
+                    smoothstep(0.29, 0.49, pigment.r - max(pigment.g, pigment.b));
+        if (hot > 0.01)
+            return float3(1.0, 0.24, 0.10) * (threshold + 0.17 * hot);
+    }
+    if (relayInset(atlas, page, v.clut, b))
+    {
+        float amber = smoothstep(0.73, 0.95, pigment.r) * smoothstep(0.40, 0.68, pigment.g) *
+                      smoothstep(0.34, 0.62, pigment.r - pigment.b);
+        if (amber > 0.01)
+            return float3(1.0, 0.65, 0.25) * (threshold + 0.21 * amber);
+    }
+    bool furnace = atlas == kMagmaAtlas && page == 0x97u && v.clut == 0x7940u &&
+                   (b.x == 0 || b.x == 16) && (b.y == 128 || b.y == 144);
+    bool arena = atlas == kMagmaAtlas && page == 0x99u &&
+                 (v.clut == 0x7a00u || v.clut == 0x79c0u) &&
                  (b.x == 0 || b.x == 16) && (b.y == 80 || b.y == 96);
     bool volcano = atlas == kVolcanoAtlas && page == 0x95u && v.clut == 0x7900u &&
                    (b.x == 96 || b.x == 112) && (b.y == 160 || b.y == 176);
-    if ((arena || volcano) && all(b.zw - b.xy == 15))
+    if ((arena || furnace || volcano) && all(b.zw - b.xy == 15))
     {
         // The molten bed is one diffuse source, including the ground below
         // the platforms. Casting a separate shadow from each cell would flicker.
@@ -167,6 +254,30 @@ float3 paintedEmitter(PsxVertOut v, uint page, float3 pigment)
     }
     if (atlas == kStationAtlas || atlas == kSanctuaryAtlas)
     {
+        // A bank of small amber indicators spans both the upright and sloping faces.
+        bool controls = page == 0x97u && v.clut == 0x7940u && b.z - b.x == 15 &&
+                        ((b.x == 96 && ((b.y == 0 && b.w == 23) || (b.y == 24 && b.w == 31))) ||
+                         ((b.x == 64 || b.x == 80) && ((b.y == 16 && b.w == 39) ||
+                                                       (b.y == 40 && b.w == 47))));
+        bool vent = page == 0x99u && v.clut == 0x7b00u && b.y == 64 &&
+                    (b.x == 208 || b.x == 224 || b.x == 240) && all(b.zw - b.xy == 15);
+        if (controls || vent)
+        {
+            float amber = smoothstep(0.75, 0.95, pigment.r) * smoothstep(0.32, 0.66, pigment.g) *
+                          smoothstep(0.27, 0.52, pigment.r - pigment.b);
+            if (amber > 0.01)
+                return float3(1.0, 0.60, 0.22) * (threshold + 0.15 * amber);
+        }
+        bool bay = page == 0x99u && v.clut == 0x7980u && b.z - b.x == 15 &&
+                   b.x >= 112 && b.x <= 160 && b.x % 16 == 0 &&
+                   (((b.y == 48 || b.y == 64) && b.w - b.y == 15) || (b.y == 80 && b.w == 91));
+        if (bay)
+        {
+            float cyan = min(pigment.g, pigment.b);
+            float energy = smoothstep(0.42, 0.71, cyan) * smoothstep(0.17, 0.33, cyan - pigment.r);
+            if (energy > 0.01)
+                return float3(0.32, 1.0, 0.92) * (threshold + 0.09 * energy);
+        }
         bool rail = page == 0x97u && v.clut == 0x79c0u && all(b == int4(0, 112, 15, 127));
         bool column = page == 0x99u && v.clut == 0x7a80u && b.x == 64 &&
                       (b.y == 16 || b.y == 32) && all(b.zw - b.xy == 15);
@@ -265,11 +376,28 @@ static const float kIndoorMagicHeadroom = 0.34;
 static const float kIndoorMaxWindowPeak = 0.98;
 static const float kIndoorMaxMagicPeak = 0.96;
 
-// Spectral + PS1 vertex-brightness extraction for unmapped indoor architectural emitters
-// (sunlit windows, hanging lanterns, braziers, golden pedestals, cyan/blue tech consoles,
-// and magic runes). Strictly indoor opaque scenery only; rejects neutral bedsheets, stone,
-// carpets, actors, UI, and outdoor areas.
-float3 indoorArchitecturalEmitter(PsxVertOut v, float3 pigment)
+// Pale linen and varnished wood pass the same brightness tests as a flame.
+// Require a lamp or a fire cell before giving warm pigment any light or flicker.
+bool paintedFire(int atlas, uint page, uint clut, int4 b)
+{
+    if (page == 0x1bu)
+        return clut == 0x78c7u && all(b == int4(240, 0, 247, 7));
+    if (page == 0x97u)
+        return atlas == kCampAtlas && clut == 0x7980u && b.x == 144 &&
+               (b.y == 96 || b.y == 112) && all(b.zw - b.xy == 15);
+    if (page != 0x99u)
+        return false;
+    bool sconce = clut == 0x7ac0u && all(b == int4(128, 192, 143, 239));
+    bool lantern = clut == 0x7b00u && b.x == 0 && b.z == 7 &&
+                   (b.y == 232 || b.y == 244) && b.w - b.y == 11;
+    bool brazier = clut == 0x7a40u && (b.x == 48 || b.x == 56) && b.y == 248 &&
+                   all(b.zw - b.xy == 7);
+    bool stove = atlas == kHearthAtlas && clut == 0x7a00u &&
+                 (b.x == 96 || b.x == 112) && b.y == 160 && all(b.zw - b.xy == 15);
+    return sconce || lantern || brazier || stove;
+}
+
+float3 indoorArchitecturalEmitter(PsxVertOut v, uint page, float3 pigment)
 {
     float peak = max(pigment.r, max(pigment.g, pigment.b));
     float minC = min(pigment.r, min(pigment.g, pigment.b));
@@ -284,12 +412,16 @@ float3 indoorArchitecturalEmitter(PsxVertOut v, float3 pigment)
     // rugs, dark wood, and trim never self-emit.
     float vGate = smoothstep(kIndoorVertGateMin, kIndoorVertGateMax, vertPeak);
 
-    // 1. Warm flame / hanging lantern / brazier / golden pedestal core.
+    // Only real flames flicker. Gold glints in the dream path keep a steady glow.
     float flame = smoothstep(0.80, 0.96, pigment.r) * smoothstep(0.38, 0.68, pigment.g) *
                   smoothstep(0.34, 0.62, pigment.r - pigment.b) * smoothstep(0.36, 0.62, chroma) *
                   vGate;
     if (flame > kIndoorMinEmitterWeight)
     {
+        if (fragUbo.texScaleRect.x == kDreamAtlas)
+            return kIndoorWindowTint * min(threshold + 0.18 * flame, kIndoorMaxWindowPeak);
+        if (!paintedFire(fragUbo.texScaleRect.x, page, v.clut, v.uvBounds))
+            return 0.0;
         float phase = float(v.uvBounds.x * 37 + v.uvBounds.y * 17) * 0.13;
         float flicker =
             time > 0.0
@@ -299,14 +431,14 @@ float3 indoorArchitecturalEmitter(PsxVertOut v, float3 pigment)
         return kIndoorFlameTint * min(threshold + kIndoorFlameHeadroom * flame * flicker, 1.0);
     }
 
-    // 2. Sunlit indoor windows & warm bright openings (full-bright PS1 vertex brightness).
+    // The dream path has pale highlights as well as saturated gold.
     float win = smoothstep(0.85, 0.98, peak) * smoothstep(0.76, 0.90, luma) *
                 smoothstep(0.09, 0.22, pigment.r - pigment.b) *
                 smoothstep(0.03, 0.12, pigment.g - pigment.b) * vGate;
-    if (win > kIndoorMinEmitterWeight)
+    if (fragUbo.texScaleRect.x == kDreamAtlas && win > kIndoorMinEmitterWeight)
         return kIndoorWindowTint * min(threshold + kIndoorWindowHeadroom * win, kIndoorMaxWindowPeak);
 
-    // 3. Cool cyan / electric blue tech panels, gauges, and consoles.
+    // Cool cyan / electric blue tech panels, gauges, and consoles.
     float cyan = min(pigment.g, pigment.b);
     float cyanGlow = smoothstep(0.68, 0.94, cyan) * smoothstep(0.24, 0.50, cyan - pigment.r);
     float blueGlow = smoothstep(0.82, 0.97, pigment.b) *
@@ -316,7 +448,7 @@ float3 indoorArchitecturalEmitter(PsxVertOut v, float3 pigment)
         return lerp(kIndoorTechBlueTint, kIndoorTechCyanTint, smoothstep(0.45, 0.82, pigment.g)) *
                min(threshold + kIndoorTechHeadroom * tech, kIndoorMaxWindowPeak);
 
-    // 4. Vivid emerald / violet magic runes, crystals, and shrines.
+    // Vivid emerald / violet magic runes, crystals, and shrines.
     float emGlow = smoothstep(0.80, 0.96, pigment.g) *
                    smoothstep(0.32, 0.58, pigment.g - max(pigment.r, pigment.b)) * vGate;
     if (emGlow > kIndoorMinEmitterWeight)
@@ -354,16 +486,49 @@ public void applyFieldSources(PsxVertOut v, uint pageKey, float tag, bool transi
         color = float3(0.77, 0.65, 0.46);
         return;
     }
-    if (worldLights && fragUbo.texScaleRect.y == 0 && fragUbo.texScaleRect.x == kWyndiaAtlas &&
-        pageKey == 0x9bu && v.clut == 0x7b00u && int(round(tag)) == 128 &&
-        all(v.uvBounds == int4(128, 232, 143, 255)))
+    if (worldLights && fragUbo.texScaleRect.y == 0 && pageKey == 0x9bu && int(round(tag)) == 128)
     {
-        // Only the wick is hot. Keep the gold base and the tabletop as receivers.
-        float tip = 1.0 - smoothstep(239.0, 243.0, float(resolved.y));
-        float hot = smoothstep(0.66, 0.94, pigment.r) * smoothstep(0.22, 0.52, pigment.g);
-        additive = true;
-        color = wickLight(pigment, hot, float3(1.0, 0.55, 0.21), 0.95 * tip);
-        return;
+        int atlas = fragUbo.texScaleRect.x;
+        bool wall = (atlas == kWyndiaAtlas || atlas == kMagmaAtlas) && v.clut == 0x7b00u;
+        bool tower = atlas == kOilLampAtlas && v.clut == 0x7a80u;
+        bool bank = v.clut >= 0x79c0u && v.clut <= 0x7ac0u && v.clut % 64u == 0;
+        bool table = atlas == kTableLightsAtlas && bank;
+        bool inn = bank && (atlas == kHearthAtlas || atlas == kRelayAtlas);
+        bool candle = all(v.uvBounds == int4(128, 232, 143, 255));
+        float tip = -1.0;
+        if ((table || inn || wall) && candle)
+            tip = 1.0 - smoothstep(239.0, 243.0, float(resolved.y));
+        else if (table && v.clut == 0x7a00u && all(v.uvBounds == int4(128, 192, 159, 231)))
+        {
+            // The three flames sit at different heights on a shared brass stand.
+            float wick = resolved.x < 139 ? 207.0 : (resolved.x < 149 ? 202.0 : 200.0);
+            tip = 1.0 - smoothstep(wick, wick + 2.0, float(resolved.y));
+        }
+        else if ((tower && candle) || (table && all(v.uvBounds == int4(192, 232, 207, 255))))
+            tip = 1.0 - smoothstep(2.0, 4.0, abs(float(resolved.y) - 243.5));
+        if (tip >= 0.0)
+        {
+            float hot = smoothstep(0.66, 0.94, pigment.r) * smoothstep(0.22, 0.52, pigment.g);
+            additive = true;
+            color = wickLight(pigment, hot, float3(1.0, 0.55, 0.21), 0.95 * tip);
+            return;
+        }
+    }
+    // The hall's glass partitions carry small green indicators. Leave the panes
+    // translucent so they do not erase the party's depth or cast as a solid wall.
+    if (worldLights && fragUbo.texScaleRect.x == kStationAtlas && fragUbo.texScaleRect.y == 0 &&
+        pageKey == 0xb9u && v.clut == 0x7ac0u && (round(tag) == 128.0 || round(tag) == 129.0) &&
+        v.uvBounds.y == 208 && v.uvBounds.w == 255 && v.uvBounds.z - v.uvBounds.x == 15 &&
+        (v.uvBounds.x == 0 || v.uvBounds.x == 48 || v.uvBounds.x == 80 || v.uvBounds.x == 160))
+    {
+        float led = smoothstep(0.55, 0.86, pigment.g) *
+                    smoothstep(0.14, 0.30, pigment.g - max(pigment.r, pigment.b));
+        if (led > 0.01)
+        {
+            additive = true;
+            color = float3(0.34, 1.0, 0.54) * (0.62 + 0.19 * led);
+            return;
+        }
     }
     // The camp lantern uses an averaged sprite, with the flame on a dedicated atlas cell.
     if (fragUbo.texScaleRect.x == kCampAtlas && pageKey == 0x9bu && v.clut == 0x7a40u &&
@@ -402,7 +567,8 @@ public void applyFieldSources(PsxVertOut v, uint pageKey, float tag, bool transi
             color = float3(1.0, 0.65, 0.29) * (flame * flicker * smoothstep(0.27, 0.58, pigment.r));
             return;
         }
-        if (worldLights && fragUbo.texScaleRect.x == kHearthAtlas && v.clut == 0x78c2u)
+        if (worldLights && v.clut == 0x78c2u &&
+            (fragUbo.texScaleRect.x == kHearthAtlas || fragUbo.texScaleRect.x == kTableLightsAtlas))
         {
             // The retail fire already has an eight-frame exposure cycle.
             color = wickLight(pigment, wick, float3(1.0, 0.47, 0.12), 0.90);
@@ -455,7 +621,7 @@ public void applyFieldSources(PsxVertOut v, uint pageKey, float tag, bool transi
                 color = paintedEmitter(v, pageKey, pigment);
                 if (!any(color > 0.0) && indoor && (fragUbo.fragCtrl.z & kMaskFlagModernLighting) != 0u &&
                     fragUbo.texScaleRect.x != kSanctuaryAtlas)
-                    color = indoorArchitecturalEmitter(v, pigment);
+                    color = indoorArchitecturalEmitter(v, pageKey, pigment);
                 additive = any(color > 0.0);
             }
             return;
