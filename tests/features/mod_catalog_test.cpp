@@ -1,6 +1,15 @@
 #include "../suite.h"
+#include "engine/assets/asset_source.h"
 #include "engine/modding/mod_catalog.h"
 
+#ifdef ENGINE_MOD_MANAGER
+  #include "engine/modding/mod_manager.h"
+  #include "engine/modding/script/runtime.h"
+  #include "engine/modding/script_session.h"
+  #include "engine/settings/options.h"
+#endif
+
+#include <array>
 #include <cstddef>
 #include <cstdio>
 #include <string>
@@ -111,11 +120,59 @@ bool PrecedencePacks()
            mods[1].name == "ZIP Wins" && mods[1].theme == "color = 10";
 }
 
-bool Limited()
+bool CustomData()
+{
+    runtime::AssetSource assets;
+    if (assets.Mount("invalid/unsafe/mod.zip") ||
+        assets.Mount("invalid/unsafe-directory/mod.zip") || !assets.Mount("data-packs/packed.zip"))
+    {
+        return false;
+    }
+    const auto entry = assets.FindEmiOverride("bin/area.emi", 0);
+    if (!entry || entry->size() != 512UZ * 1024 + 1)
+    {
+        return false;
+    }
+    const auto pack = modding::ReadModFile("data-packs/packed.zip");
+    constexpr std::size_t kTailOffset = 65UZ * 1024 * 1024;
+    std::array<std::byte, 3> tail{};
+    if (!pack || pack->scripts.size() != 130U ||
+        modding::ListPackAssets(*pack, "extras/").size() != 65537U ||
+        modding::ReadPackAssetAt(*pack, "large.bin", kTailOffset, tail) != tail.size() ||
+        std::string_view(reinterpret_cast<const char*>(tail.data()), tail.size()) != "end" ||
+        modding::ReadPackAsset(*pack, "large.bin", 1U) ||
+        modding::ReadPackAsset(*pack, "../outside"))
+    {
+        return false;
+    }
+#ifdef ENGINE_MOD_MANAGER
+    runtime::Options options;
+    options.mods_dir = "data-packs";
+    options.mod_ids = {"packed", "loose"};
+    options.offscreen = true;
+    runtime::Settings settings;
+    runtime::LaunchOverrides overrides{settings, settings};
+    modding::ModManager manager;
+    if (!manager.Open(options, ".", "settings", settings, overrides) ||
+        manager.SessionMediaPaths().size() != 2U || manager.TexturePackPaths().size() != 2U)
+    {
+        return false;
+    }
+    modding::ScriptBridge bridge{};
+    bridge.specs = [] { return std::vector<modding::HookSpec>{}; };
+    bridge.bind = [](modding::IModRuntime*) { return true; };
+    modding::ScriptSession session(bridge);
+    session.Load(manager, 1U);
+    return session.LoadedMods().size() == 2U;
+#else
+    return true;
+#endif
+}
+
+bool AllCandidates()
 {
     const auto mods = modding::DiscoverMods("limit");
-    return mods.size() == modding::kMaxCatalogPacks && mods.front().id == "m0000" &&
-           mods.back().id == "m1023";
+    return mods.size() == 1028U && mods.front().id == "m0000" && mods.back().id == "m1027";
 }
 }
 
@@ -123,8 +180,13 @@ namespace
 {
 int RunTest(int argc, char** argv)
 {
+    if (!CustomData())
+    {
+        std::fputs("Pack-local data access failed\n", stderr);
+        return 1;
+    }
     if (!IsolatedPacks() || !BundledPacks() || !TexturePacks() || !ExtraTexturePacks() ||
-        !CompanionPacks() || !ScriptEntryPacks() || !PrecedencePacks() || !Limited())
+        !CompanionPacks() || !ScriptEntryPacks() || !PrecedencePacks() || !AllCandidates())
     {
         std::fputs("Pack order, isolation, content or limit failed\n", stderr);
         return 1;

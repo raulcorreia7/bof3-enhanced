@@ -390,7 +390,7 @@ export type CoreMethods = {
     mods: () -> ModSummaryList,
     export: (name: string, callback: ExportCallback) -> (),
     call: (modId: string, name: string, ...unknown) -> unknown,
-    read_asset: (path: string) -> string?,
+    read_asset: (path: string, offset: number?, length: number?) -> string?,
     list_assets: (prefix: string?) -> StringList,
     log: (message: string, severity: LogSeverity?) -> (),
     rng: RngFn,

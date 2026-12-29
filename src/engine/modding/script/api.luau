@@ -245,7 +245,6 @@ local tick, held, pressed, released = 0, 0, 0, 0
 local timers, nextId = {}, 0
 local function schedule(delay, callback, repeating)
     assert(delay >= 1 and delay <= 2147483647 and delay%1==0 and type(callback)=="function","invalid timer")
-    assert(#timers < 1024,"timer limit reached")
     nextId += 1
     table.insert(timers, {id=nextId, due=tick+delay, period=if repeating then delay else 0, run=callback})
     return nextId
@@ -314,7 +313,7 @@ local domains = {["text"]=native.text, ["game.party"]=native.read, ["game.battle
     ["ui.overlay_layers"]=hostUI and hostUI.layer_set,
     ["mod.emit"]=mods.emit, ["mod.on_custom"]=mods.on_custom, ["mod.export"]=mods.export,
     ["mod.call"]=mods.call, ["mod.has_export"]=mods.has_export, ["mod.list_exports"]=mods.list_exports,
-    ["mod.read_asset"]=mods.read_asset, ["mod.off"]=mods.off,
+    ["mod.read_asset"]=mods.read_asset, ["mod.list_assets"]=mods.list_assets, ["mod.off"]=mods.off,
     ["host.settings"]=host and host.setting_get, ["console.register"]=console and console.register,
     ["render"]=render, ["render.lighting"]=render and render.set_spell_rule,
     ["render.atmosphere"]=render and render.override_atmosphere,

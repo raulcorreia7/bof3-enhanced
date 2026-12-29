@@ -42,14 +42,11 @@ using namespace runtime;
 namespace
 {
 constexpr std::size_t kSHA256HexLength = 64UZ;
-constexpr std::size_t kMaxManifestBytes = 64UZ * 1024UZ;
-constexpr std::size_t kMaxStoreDescriptionBytes = 512UZ;
 
 [[nodiscard]] bool ValidStoreDescription(std::string_view text) noexcept
 {
     constexpr unsigned char kDelete = 0x7FU;
-    return text.size() <= kMaxStoreDescriptionBytes &&
-           std::ranges::none_of(text,
+    return std::ranges::none_of(text,
                                 [](char c) noexcept
                                 {
                                     return static_cast<unsigned char>(c) < ' ' ||
@@ -65,7 +62,7 @@ constexpr std::size_t kMaxStoreDescriptionBytes = 512UZ;
     {
         return false;
     }
-    const auto manifest_bytes = archive->ReadAll("mod.toml", kMaxManifestBytes);
+    const auto manifest_bytes = archive->ReadAll("mod.toml");
     if (!manifest_bytes || manifest_bytes->empty())
     {
         return false;
@@ -312,7 +309,7 @@ StoreCatalogResult ParseModCatalog(std::string_view toml_text, bool custom_sourc
                                    std::string_view base_uri)
 {
     StoreCatalogResult result{};
-    if (toml_text.size() > kMaxModCatalogBytes || toml_text.contains('\0'))
+    if (toml_text.contains('\0'))
     {
         result.error = "Invalid catalog TOML";
         return result;
@@ -340,11 +337,6 @@ StoreCatalogResult ParseModCatalog(std::string_view toml_text, bool custom_sourc
         result.error = "Catalog contains no packs";
         return result;
     }
-    if (packs->size() > kMaxStoreCatalogEntries)
-    {
-        result.error = "Catalog exceeds maximum entry limit";
-        return result;
-    }
     result.entries = ParseCatalogEntries(*packs, custom_source, base_uri);
     result.ok = true;
     return result;
@@ -362,7 +354,7 @@ StoreActionResult InstallModFromBytes(const StorePackEntry& entry, std::span<con
     {
         progress(PackTransferPhase::Verifying);
     }
-    if (data.size() != entry.bytes || entry.bytes == 0U || entry.bytes > kMaxModPackBytes)
+    if (data.size() != entry.bytes || entry.bytes == 0U)
     {
         return {.ok = false, .message = "Downloaded size does not match catalog"};
     }
@@ -620,10 +612,6 @@ void MergeProviderCatalog(const std::shared_ptr<const CatalogProvider>& provider
     }
     for (StorePackEntry& entry : fetched.entries)
     {
-        if (merged.size() >= kMaxStoreCatalogEntries)
-        {
-            return;
-        }
         if (seen.insert(entry.id).second)
         {
             owners.emplace(entry.id, provider);

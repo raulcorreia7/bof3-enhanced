@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -35,12 +36,8 @@ struct AndroidInitContext
 
 struct AssetLimits
 {
-    static constexpr std::uint64_t kMiB = 1024ULL * 1024ULL;
-    static constexpr std::uint64_t kDefaultMaxFileSize = 64ULL * kMiB;
-    static constexpr std::size_t kDefaultMaxMounts = 1024UZ;
-
-    std::uint64_t max_file_size = kDefaultMaxFileSize;
-    std::size_t max_mounts = kDefaultMaxMounts;
+    std::uint64_t max_file_size = std::numeric_limits<std::uint64_t>::max();
+    std::size_t max_mounts = std::numeric_limits<std::size_t>::max();
 };
 
 enum class MountPriority : std::uint8_t
@@ -52,7 +49,7 @@ enum class MountPriority : std::uint8_t
 class IAssetSource
 {
 public:
-    static constexpr std::size_t kDefaultMaxEmiEntryBytes = 512UZ * 1024UZ;
+    static constexpr std::size_t kDefaultMaxEmiEntryBytes = 0U;
 
     virtual ~IAssetSource() = default;
 
@@ -108,6 +105,8 @@ public:
     void SetCache(std::shared_ptr<BoundedByteLruCache> cache);
     [[nodiscard]] std::shared_ptr<BoundedByteLruCache> Cache() const noexcept;
 
+    [[nodiscard]] static std::optional<std::filesystem::path>
+    ResolveLooseFile(const std::filesystem::path& root, std::string_view path);
     [[nodiscard]] static std::optional<std::string> NormalizePath(std::string_view path);
 
     [[nodiscard]] static std::optional<std::string> EmiOverridePath(std::string_view archive,

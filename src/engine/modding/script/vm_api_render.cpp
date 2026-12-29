@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <lua.h>
 #include <lualib.h>
 #include <numbers>
@@ -510,16 +511,8 @@ int LuaEventsOn(lua_State* state)
     {
         luaL_error(state, "events.on requires a non-empty event kind");
     }
-    std::size_t slot_idx = VmImpl::kMaxStructuredListeners;
-    for (std::size_t i = 0U; i < VmImpl::kMaxStructuredListeners; ++i)
-    {
-        if (!self.m_structured_listeners[i].active)
-        {
-            slot_idx = i;
-            break;
-        }
-    }
-    if (slot_idx >= VmImpl::kMaxStructuredListeners)
+    if (self.m_structured_listener_count >= self.m_limits.max_registered_funcs ||
+        self.m_next_event_handle == std::numeric_limits<int>::max())
     {
         luaL_error(state, "events.on listener limit reached");
     }
@@ -527,11 +520,12 @@ int LuaEventsOn(lua_State* state)
     const int ref = lua_ref(state, -1);
     lua_pop(state, 1);
     const int handle = self.m_next_event_handle++;
-    if (self.m_next_event_handle <= 0)
-    {
-        self.m_next_event_handle = 1;
-    }
-    auto& slot = self.m_structured_listeners[slot_idx];
+    auto& listeners = self.m_structured_listeners;
+    const auto free_slot =
+        self.m_structured_listener_count == listeners.size()
+            ? listeners.end()
+            : std::ranges::find_if(listeners, [](const auto& slot) { return !slot.active; });
+    auto& slot = free_slot == listeners.end() ? listeners.emplace_back() : *free_slot;
     slot.handle = handle;
     slot.ref = ref;
     slot.kind.assign(kind);

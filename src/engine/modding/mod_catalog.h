@@ -4,9 +4,11 @@
 #include "engine/modding/script/manifest.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -49,15 +51,17 @@ struct ModPack
 };
 
 [[nodiscard]] bool IsSafeAssetPath(std::string_view rel_path) noexcept;
-[[nodiscard]] std::optional<std::string> ReadPackAsset(const ModPack& pack,
-                                                       std::string_view rel_path,
-                                                       std::size_t max_bytes = 1024UZ * 1024UZ);
+[[nodiscard]] std::optional<std::uint64_t> PackAssetSize(const ModPack& pack,
+                                                         std::string_view path);
+[[nodiscard]] std::optional<std::size_t> ReadPackAssetAt(const ModPack& pack, std::string_view path,
+                                                         std::uint64_t offset,
+                                                         std::span<std::byte> out);
+[[nodiscard]] std::optional<std::string>
+ReadPackAsset(const ModPack& pack, std::string_view rel_path,
+              std::size_t max_bytes = std::string{}.max_size());
 [[nodiscard]] std::vector<std::string> ListPackAssets(const ModPack& pack,
                                                       std::string_view prefix = {});
 
-inline constexpr std::size_t kMaxCatalogPacks = 1024;
-inline constexpr std::size_t kArchiveLimit =
-    static_cast<std::size_t>(runtime::kModArchiveMaxTotalBytes);
 [[nodiscard]] bool ValidModID(std::string_view id) noexcept;
 [[nodiscard]] bool ValidModLabel(std::string_view name) noexcept;
 [[nodiscard]] std::optional<ModPack> ReadModFile(const std::filesystem::path& path);

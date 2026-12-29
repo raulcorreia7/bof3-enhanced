@@ -4,12 +4,15 @@
 #include "engine/core/fs/fs.h"
 #include "engine/core/memory/string_map.h"
 #include "engine/core/text/strings.h"
+#include "engine/platform/os/os.h"
 
 #include <algorithm>
 #include <ankerl/unordered_dense.h>
+#include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <filesystem>
 #include <functional>
 #include <iterator>
@@ -21,6 +24,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 #include <zip.h>
@@ -31,8 +35,6 @@ namespace runtime
 namespace
 {
 constexpr std::uint32_t kDirIndex = std::numeric_limits<std::uint32_t>::max();
-constexpr std::size_t kMaxPathBytes = 4096U;
-constexpr std::size_t kMaxComponentBytes = 255U;
 
 // The canonical key of a file: relative, '/' separated, ASCII lowercase, no empty, "." or ".."
 // components, and no version suffix. Delegates traversal and character checks to AssetSource.
@@ -48,7 +50,7 @@ std::optional<std::string> Normalize(std::string_view path)
 
 bool IsAlreadyNormalized(std::string_view path) noexcept
 {
-    if (path.empty() || path.size() > kMaxPathBytes || path.front() == '/' || path.back() == '/')
+    if (path.empty() || path.front() == '/' || path.back() == '/')
     {
         return false;
     }
@@ -58,7 +60,7 @@ bool IsAlreadyNormalized(std::string_view path) noexcept
         if (i == path.size() || path[i] == '/')
         {
             const std::size_t len = i - component_start;
-            if (len == 0U || len > kMaxComponentBytes)
+            if (len == 0U)
             {
                 return false;
             }
@@ -135,10 +137,19 @@ struct PackArchive::State
     State(const State&) = delete;
     State& operator=(const State&) = delete;
 
-    ~State() { zip_discard(archive); }
+    ~State()
+    {
+        stream.reset();
+        if (archive)
+        {
+            zip_discard(archive);
+        }
+    }
 
     [[nodiscard]] bool Index(const PackLimits& limits);
     [[nodiscard]] bool AddFile(zip_uint64_t index, const PackLimits& limits, std::uint64_t& total,
+                               core::memory::StringSet& directory_set);
+    [[nodiscard]] bool AddPath(std::string_view name, zip_uint64_t index, std::uint64_t size,
                                core::memory::StringSet& directory_set);
     [[nodiscard]] bool SortAndCheck(core::memory::StringSet& directory_set);
 
@@ -148,15 +159,18 @@ struct PackArchive::State
         return it != files.end() && it->path == path ? &*it : nullptr;
     }
 
-    [[nodiscard]] std::optional<std::vector<std::byte>> Load(const File& file) const;
     [[nodiscard]] std::optional<std::vector<std::byte>> ReadAllFile(const File& file,
                                                                     std::size_t limit) const;
     [[nodiscard]] std::optional<std::size_t> ReadFile(const File& file, std::uint64_t offset,
                                                       std::span<std::byte> out) const;
 
-    mutable const File* partial_file = nullptr;
-    mutable std::vector<std::byte> partial;
+    // Sequential range reads share the inflater while this archive is locked.
+    mutable std::unique_ptr<zip_file_t, decltype(&zip_fclose)> stream{nullptr, zip_fclose};
+    mutable const File* current = nullptr;
+    mutable std::uint64_t position = 0;
     zip_t* archive;
+    std::filesystem::path root;
+    std::vector<std::string> loose_paths;
     std::vector<File> files;
     std::vector<std::string> directories;
     mutable std::mutex mutex;
@@ -165,7 +179,7 @@ struct PackArchive::State
 bool PackArchive::State::Index(const PackLimits& limits)
 {
     const auto count = zip_get_num_entries(archive, 0);
-    if (count < 0 || std::cmp_greater(count, limits.max_entries))
+    if (count < 0 || std::cmp_greater(count, std::min(files.max_size(), limits.max_entries)))
     {
         return false;
     }
@@ -196,33 +210,34 @@ bool PackArchive::State::AddFile(zip_uint64_t index, const PackLimits& limits, s
     const std::string_view name = status.name;
     if (name.ends_with('/'))
     {
-        return true;
+        return Normalize(name.substr(0, name.size() - 1U)).has_value();
     }
     if (!Acceptable(status, limits, total))
     {
         return false;
     }
     total += status.size;
+    return AddPath(name, index, status.size, directory_set);
+}
+
+bool PackArchive::State::AddPath(std::string_view name, zip_uint64_t index, std::uint64_t size,
+                                 core::memory::StringSet& directory_set)
+{
     auto path = Normalize(name);
     if (!path)
     {
         return false;
     }
-    constexpr std::size_t kMaxDirectories = 65536;
     for (auto slash = path->find('/'); slash != std::string::npos;
          slash = path->find('/', slash + 1))
     {
         const std::string_view dir(path->data(), slash);
         if (!directory_set.contains(dir))
         {
-            if (directory_set.size() >= kMaxDirectories)
-            {
-                return false;
-            }
             directory_set.emplace(dir);
         }
     }
-    files.push_back({.path = std::move(*path), .index = index, .size = status.size});
+    files.push_back({.path = std::move(*path), .index = index, .size = size});
     return true;
 }
 
@@ -245,6 +260,11 @@ PackArchive::~PackArchive() = default;
 std::unique_ptr<const PackArchive> PackArchive::Open(const std::filesystem::path& path,
                                                      const PackLimits& limits)
 {
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(core::os::LinkStatus(path, ec)))
+    {
+        return nullptr;
+    }
     // libzip's file source takes UTF-8 on Windows.
     const std::string name = core::fs::PathUTF8(path);
     zip_error_t error;
@@ -255,7 +275,10 @@ std::unique_ptr<const PackArchive> PackArchive::Open(const std::filesystem::path
     zip_error_fini(&error);
     if (!archive)
     {
-        zip_source_free(source);
+        if (source)
+        {
+            zip_source_free(source);
+        }
         return nullptr;
     }
     auto state = std::make_unique<State>(archive);
@@ -264,6 +287,49 @@ std::unique_ptr<const PackArchive> PackArchive::Open(const std::filesystem::path
         return nullptr;
     }
     return std::unique_ptr<const PackArchive>(new PackArchive(std::move(state)));
+}
+
+std::unique_ptr<const PackArchive> PackArchive::OpenDirectory(const std::filesystem::path& root)
+{
+    std::error_code ec;
+    if (!std::filesystem::is_directory(core::os::LinkStatus(root, ec)))
+    {
+        return nullptr;
+    }
+    auto state = std::make_unique<State>(nullptr);
+    state->root = root;
+    core::memory::StringSet dirs;
+    for (std::filesystem::recursive_directory_iterator it(root, ec), end; !ec && it != end;
+         it.increment(ec))
+    {
+        const auto status = core::os::LinkStatus(it->path(), ec);
+        if (ec)
+        {
+            return nullptr;
+        }
+        if (!std::filesystem::is_regular_file(status))
+        {
+            continue;
+        }
+        auto name = it->path().lexically_relative(root).generic_string();
+        const auto size = it->file_size(ec);
+        if (ec || !core::fs::IsSafeRelativePath(name) ||
+            !state->AddPath(name, state->loose_paths.size(), size, dirs))
+        {
+            return nullptr;
+        }
+        state->loose_paths.push_back(std::move(name));
+    }
+    if (ec || !state->SortAndCheck(dirs))
+    {
+        return nullptr;
+    }
+    return std::unique_ptr<const PackArchive>(new PackArchive(std::move(state)));
+}
+
+bool PackArchive::IsDirectory() const noexcept
+{
+    return m_state->archive == nullptr;
 }
 
 std::vector<std::string_view> PackArchive::Files() const
@@ -309,31 +375,20 @@ std::optional<std::uint64_t> PackArchive::FileSize(std::string_view path) const
     return file ? std::optional(file->size) : std::nullopt;
 }
 
-std::optional<std::vector<std::byte>> PackArchive::State::Load(const File& file) const
+std::optional<std::vector<std::byte>> PackArchive::State::ReadAllFile(const File& file,
+                                                                      std::size_t limit) const
 {
-    std::vector<std::byte> bytes(static_cast<std::size_t>(file.size));
-    const std::unique_ptr<zip_file_t, int (*)(zip_file_t*)> entry(
-        zip_fopen_index(archive, file.index, 0), zip_fclose);
-    std::byte extra{};
-    if (!entry ||
-        zip_fread(entry.get(), bytes.data(), bytes.size()) !=
-            static_cast<zip_int64_t>(bytes.size()) ||
-        zip_fread(entry.get(), &extra, 1) != 0)
+    std::vector<std::byte> bytes;
+    if (file.size > limit || file.size > bytes.max_size())
+    {
+        return std::nullopt;
+    }
+    bytes.resize(static_cast<std::size_t>(file.size));
+    if (ReadFile(file, 0, bytes) != bytes.size())
     {
         return std::nullopt;
     }
     return bytes;
-}
-
-std::optional<std::vector<std::byte>> PackArchive::State::ReadAllFile(const File& file,
-                                                                      std::size_t limit) const
-{
-    if (file.size > limit)
-    {
-        return std::nullopt;
-    }
-    const std::scoped_lock lock(mutex);
-    return Load(file);
 }
 
 std::optional<std::size_t> PackArchive::State::ReadFile(const File& file, std::uint64_t offset,
@@ -343,25 +398,73 @@ std::optional<std::size_t> PackArchive::State::ReadFile(const File& file, std::u
     {
         return std::nullopt;
     }
-    const std::scoped_lock lock(mutex);
-    const auto count = std::min(out.size(), static_cast<std::size_t>(file.size - offset));
-    const auto pos = static_cast<std::ptrdiff_t>(offset);
-    if (partial_file == &file)
+    const auto count =
+        static_cast<std::size_t>(std::min<std::uint64_t>(out.size(), file.size - offset));
+    if (!archive)
     {
-        std::copy_n(partial.begin() + pos, count, out.begin());
+        const auto path =
+            AssetSource::ResolveLooseFile(root, loose_paths[static_cast<std::size_t>(file.index)]);
+        if (!path || !std::in_range<std::int64_t>(offset))
+        {
+            return std::nullopt;
+        }
+        auto input = core::fs::OpenFile(*path, "rb");
+        if (!input || !core::fs::SeekFile(input.get(), static_cast<std::int64_t>(offset)) ||
+            (count && std::fread(out.data(), 1, count, input.get()) != count))
+        {
+            return std::nullopt;
+        }
         return count;
     }
-    auto bytes = Load(file);
-    if (!bytes)
+    const std::scoped_lock lock(mutex);
+    if (!stream || current != &file || offset < position)
     {
-        return std::nullopt;
+        stream.reset(zip_fopen_index(archive, file.index, 0));
+        if (!stream)
+        {
+            return std::nullopt;
+        }
+        current = &file;
+        position = 0;
     }
-    std::copy_n(bytes->begin() + pos, count, out.begin());
-    constexpr std::size_t kMaxPartialBytes = 1024UZ * 1024;
-    if (count < bytes->size() && bytes->size() <= kMaxPartialBytes)
+    if (offset != position && std::in_range<zip_int64_t>(offset) &&
+        zip_file_is_seekable(stream.get()) == 1)
     {
-        partial_file = &file;
-        partial = std::move(*bytes);
+        if (zip_fseek(stream.get(), static_cast<zip_int64_t>(offset), SEEK_SET) != 0)
+        {
+            stream.reset();
+            return std::nullopt;
+        }
+        position = offset;
+    }
+    constexpr std::size_t kChunk = 16UZ * 1024;
+    std::array<std::byte, kChunk> skip;
+    const auto end = offset + count;
+    while (position < end)
+    {
+        const auto dest = position < offset
+                              ? std::span<std::byte>(skip)
+                              : out.subspan(static_cast<std::size_t>(position - offset));
+        const auto remaining = (position < offset ? offset : end) - position;
+        const auto got =
+            zip_fread(stream.get(), dest.data(),
+                      std::min<std::uint64_t>(remaining, std::min(dest.size(), kChunk)));
+        if (got <= 0)
+        {
+            stream.reset();
+            return std::nullopt;
+        }
+        position += static_cast<std::uint64_t>(got);
+    }
+    if (end == file.size)
+    {
+        std::byte extra{};
+        const auto eof = zip_fread(stream.get(), &extra, 1);
+        stream.reset();
+        if (eof != 0)
+        {
+            return std::nullopt;
+        }
     }
     return count;
 }

@@ -230,7 +230,6 @@ struct ScriptSession::Impl final : public modding::IModActions
 {
     struct PackAssetSource
     {
-        std::string id;
         std::filesystem::path source_path;
         bool from_archive = false;
     };
@@ -352,6 +351,10 @@ struct ScriptSession::Impl final : public modding::IModActions
                                                       bool bold) const override;
     [[nodiscard]] std::optional<std::string> ReadAsset(std::string_view mod_id,
                                                        std::string_view path) const override;
+    [[nodiscard]] std::optional<std::string> ReadAssetRange(std::string_view mod_id,
+                                                            std::string_view path,
+                                                            std::uint64_t offset,
+                                                            std::size_t length) const override;
     [[nodiscard]] std::vector<std::string> ListAssets(std::string_view mod_id,
                                                       std::string_view prefix) const override;
     [[nodiscard]] std::optional<std::string> HostSettingGet(std::string_view id) const override;
@@ -606,8 +609,6 @@ namespace
 constexpr std::array<std::byte, 4> kSlotStorageMagic{std::byte{'M'}, std::byte{'S'}, std::byte{'T'},
                                                      std::byte{'R'}};
 constexpr std::uint32_t kSlotStorageVersion = 1U;
-constexpr std::uint32_t kMaxSlotStorageEntries = 1024U;
-constexpr std::size_t kMaxSlotStorageBytes = 16UZ * 1024UZ * 1024UZ;
 
 void AppendBytes(std::vector<std::byte>& out, std::string_view text)
 {
@@ -633,11 +634,20 @@ std::vector<std::byte> ScriptSession::Impl::SerializeModStorage() const
             entries.insert_or_assign(info.id, std::move(encoded));
         }
     }
+    // Slot storage v1 uses 32-bit entry counts and string lengths.
+    if (!std::in_range<std::uint32_t>(entries.size()))
+    {
+        return {};
+    }
     std::vector<std::byte> out(kSlotStorageMagic.begin(), kSlotStorageMagic.end());
     core::endian::AppendLe(out, kSlotStorageVersion);
     core::endian::AppendLe(out, static_cast<std::uint32_t>(entries.size()));
     for (const auto& [id, data] : entries)
     {
+        if (!std::in_range<std::uint32_t>(id.size()) || !std::in_range<std::uint32_t>(data.size()))
+        {
+            return {};
+        }
         AppendBytes(out, id);
         AppendBytes(out, data);
     }
@@ -652,7 +662,7 @@ bool ScriptSession::Impl::RestoreModStorage(std::span<const std::byte> blob)
         m_slot_storage.clear();
         return true;
     }
-    if (blob.size() < 12UZ || blob.size() > kMaxSlotStorageBytes ||
+    if (blob.size() < 12UZ ||
         std::memcmp(blob.data(), kSlotStorageMagic.data(), kSlotStorageMagic.size()) != 0)
     {
         return false;
@@ -660,8 +670,7 @@ bool ScriptSession::Impl::RestoreModStorage(std::span<const std::byte> blob)
     core::endian::ByteReader reader(blob.subspan(kSlotStorageMagic.size()));
     std::uint32_t version = 0U;
     std::uint32_t count = 0U;
-    if (!reader.ReadLe(version) || version != kSlotStorageVersion || !reader.ReadLe(count) ||
-        count > kMaxSlotStorageEntries)
+    if (!reader.ReadLe(version) || version != kSlotStorageVersion || !reader.ReadLe(count))
     {
         return false;
     }
@@ -763,16 +772,18 @@ VmConfig MakeModVmConfig(const ModPack& pack, const Manifest& mod, const GrantBa
                          MenuBindings menu)
 {
     constexpr std::size_t kMiB = 1024UZ * 1024;
+    const auto heap =
+        mod.heap_mb == 0 ? Limits::kUnlimited : static_cast<std::size_t>(mod.heap_mb) * kMiB;
     const bool unrestricted = allow_internals && HasUnrestrictedCap(mod);
     const int failure_limit = unrestricted ? 0 : Vm::kMaxFailures;
     const Limits limits =
-        unrestricted ? Limits::Unblocked(static_cast<std::size_t>(mod.heap_mb) * kMiB,
-                                         static_cast<std::uint32_t>(mod.interrupts), failure_limit)
-                     : Limits{
-                           .heap_bytes = static_cast<std::size_t>(mod.heap_mb) * kMiB,
-                           .interrupts = static_cast<std::uint32_t>(mod.interrupts),
-                           .max_failures = failure_limit,
-                       };
+        unrestricted
+            ? Limits::Unblocked(heap, static_cast<std::uint32_t>(mod.interrupts), failure_limit)
+            : Limits{
+                  .heap_bytes = heap,
+                  .interrupts = static_cast<std::uint32_t>(mod.interrupts),
+                  .max_failures = failure_limit,
+              };
     return VmConfig{
         .limits = limits,
         .grants = {stored.grants, !stored.paths.empty() && allow_internals, stored.paths},
@@ -817,7 +828,6 @@ bool ScriptSession::Impl::Add(ModScriptRuntime& next, ModManager& manager, std::
     auto& mod = *item.pack.mod;
     mod.settings.resize(mod.declared);
     m_pack_assets[pack.id] = PackAssetSource{
-        .id = pack.id,
         .source_path = pack.source_path,
         .from_archive = pack.from_archive,
     };
@@ -939,7 +949,6 @@ void ScriptSession::Impl::Load(ModManager& manager, std::uint32_t seed)
         [this](const ModPack& pack)
         {
             m_pack_assets[pack.id] = PackAssetSource{
-                .id = pack.id,
                 .source_path = pack.source_path,
                 .from_archive = pack.from_archive,
             };
@@ -1063,11 +1072,7 @@ std::uint16_t ScriptSession::Impl::ApplyInputOverrides(std::uint16_t raw_buttons
 
 void ScriptSession::Impl::Draw(const DrawCommand& command)
 {
-    constexpr std::size_t kDrawLimit = 4096U;
-    if (m_draw.size() < kDrawLimit)
-    {
-        m_draw.push_back(command);
-    }
+    m_draw.push_back(command);
 }
 
 void ScriptSession::Impl::Render(const runtime::IModCanvas& canvas) const
@@ -1181,7 +1186,6 @@ void ScriptSession::Impl::UpsertToast(std::string_view key, std::string_view tex
         return;
     }
     constexpr int kDefaultToastTicks = 180;
-    constexpr std::size_t kMaxActiveToasts = 8U;
     const int ttl = duration_ticks > 0 ? duration_ticks : kDefaultToastTicks;
     const std::uint32_t color = FallbackToastColor(style);
     const std::int64_t until = m_tick + ttl;
@@ -1194,10 +1198,6 @@ void ScriptSession::Impl::UpsertToast(std::string_view key, std::string_view tex
             existing.until = until;
             return;
         }
-    }
-    if (m_toasts.size() >= kMaxActiveToasts)
-    {
-        m_toasts.erase(m_toasts.begin());
     }
     m_toasts.push_back(KeyedToast{
         .key = std::string(key),
@@ -1219,7 +1219,6 @@ void ScriptSession::Impl::SetOverlayLayer(std::string_view mod_id, std::string_v
     {
         return;
     }
-    constexpr std::size_t kMaxLayersPerMod = 16U;
     for (auto& existing : m_retained_layers)
     {
         if (existing.mod_id == mod_id && existing.layer_id == layer_id)
@@ -1229,12 +1228,6 @@ void ScriptSession::Impl::SetOverlayLayer(std::string_view mod_id, std::string_v
             std::ranges::stable_sort(m_retained_layers, {}, &RetainedLayer::z_order);
             return;
         }
-    }
-    const auto mod_count = static_cast<std::size_t>(std::ranges::count_if(
-        m_retained_layers, [mod_id](const RetainedLayer& l) { return l.mod_id == mod_id; }));
-    if (mod_count >= kMaxLayersPerMod)
-    {
-        return;
     }
     m_retained_layers.push_back(RetainedLayer{
         .mod_id = std::string(mod_id),
@@ -1285,16 +1278,38 @@ std::pair<float, float> ScriptSession::Impl::MeasureText(std::string_view text, 
 std::optional<std::string> ScriptSession::Impl::ReadAsset(std::string_view mod_id,
                                                           std::string_view path) const
 {
+    return ReadAssetRange(mod_id, path, 0, Limits::kUnlimited);
+}
+
+std::optional<std::string> ScriptSession::Impl::ReadAssetRange(std::string_view mod_id,
+                                                               std::string_view path,
+                                                               std::uint64_t offset,
+                                                               std::size_t length) const
+{
     const auto it = m_pack_assets.find(mod_id);
     if (it == m_pack_assets.end())
     {
         return std::nullopt;
     }
-    ModPack stub;
-    stub.id = it->second.id;
-    stub.source_path = it->second.source_path;
-    stub.from_archive = it->second.from_archive;
-    return ReadPackAsset(stub, path);
+    ModPack pack;
+    pack.source_path = it->second.source_path;
+    pack.from_archive = it->second.from_archive;
+    const auto size = PackAssetSize(pack, path);
+    if (!size || offset > *size)
+    {
+        return std::nullopt;
+    }
+    const auto count = std::min<std::uint64_t>(*size - offset, length);
+    if (count > std::string{}.max_size())
+    {
+        return std::nullopt;
+    }
+    std::string data(static_cast<std::size_t>(count), '\0');
+    if (ReadPackAssetAt(pack, path, offset, std::as_writable_bytes(std::span(data))) != count)
+    {
+        return std::nullopt;
+    }
+    return data;
 }
 
 std::vector<std::string> ScriptSession::Impl::ListAssets(std::string_view mod_id,
@@ -1306,7 +1321,6 @@ std::vector<std::string> ScriptSession::Impl::ListAssets(std::string_view mod_id
         return {};
     }
     ModPack stub;
-    stub.id = it->second.id;
     stub.source_path = it->second.source_path;
     stub.from_archive = it->second.from_archive;
     return ListPackAssets(stub, prefix);

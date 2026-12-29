@@ -1297,7 +1297,6 @@ bool IsSafePresetName(std::string_view name) noexcept
            name.find('\\') == std::string_view::npos && name.find("..") == std::string_view::npos;
 }
 
-constexpr std::size_t kMaxProfileBytes = 1024UZ * 1024UZ;
 constexpr std::size_t kMaxProfileSectionDepth = 2U;
 
 struct ProfileLeaf
@@ -1439,7 +1438,7 @@ bool LoadPresetToml(std::string_view toml_text, std::string_view preset_name, Se
 bool ApplyProfileToml(std::string_view toml_text, Settings& settings,
                       ProfileSettingFilter allow_setting, bool allow_glow_colors)
 {
-    if (toml_text.empty() || toml_text.size() > kMaxProfileBytes || toml_text.contains('\0'))
+    if (toml_text.empty() || toml_text.contains('\0'))
     {
         return false;
     }

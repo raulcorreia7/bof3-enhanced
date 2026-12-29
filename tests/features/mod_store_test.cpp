@@ -309,6 +309,23 @@ bytes = 128
         CHECK(parsed.entries.front().bytes == 1024U);
     }
 
+    std::string catalog = "schema = 1\n";
+    for (std::size_t i = 0; i < 513U; ++i)
+    {
+        catalog += std::format(R"([[packs]]
+id = "entry-{}"
+name = "Tables"
+description = "{}"
+url = "https://example.org/tables.zip"
+sha256 = "{}"
+bytes = 268435457
+)",
+                               i, std::string(512, 'x'), std::string(64, 'a'));
+    }
+    const auto many = modding::ParseModCatalog(catalog, true);
+    CHECK(many.ok);
+    CHECK(many.entries.size() == 513U);
+
     const auto bad_ver = modding::ParseModCatalog("version = 2\npacks = []\n");
     CHECK(!bad_ver.ok);
 

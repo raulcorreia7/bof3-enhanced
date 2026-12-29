@@ -6,6 +6,7 @@
 #include "engine/core/fs/fs.h"
 #include "engine/core/math/sha256.h"
 #include "engine/core/text/strings.h"
+#include "engine/modding/mod_catalog.h"
 #include "engine/modding/script/manifest.h"
 #include "engine/platform/os/os.h"
 #include "engine/runtime/game_module_loader.h"
@@ -15,6 +16,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <format>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -27,7 +29,6 @@ namespace modding
 {
 namespace
 {
-constexpr std::size_t kMaxNativeBinaryBytes = 64UZ * 1024UZ * 1024UZ;
 
 std::optional<std::filesystem::path> ResolveSafeLibraryPath(const std::filesystem::path& mod_root,
                                                             std::string_view relative_lib,
@@ -107,15 +108,14 @@ bool VerifyLibrarySHA256(const std::filesystem::path& library_path,
     {
         return true;
     }
-    std::string read_err;
-    const auto bytes = core::fs::ReadFileBytes(library_path, &read_err, kMaxNativeBinaryBytes);
-    if (!bytes)
+    const auto bytes = core::fs::MappedFile::Open(library_path, true);
+    if (!bytes.IsOpen())
     {
-        error_out = std::format(R"(cannot hash native library "{}": {})",
-                                core::fs::PathUTF8(library_path), read_err);
+        error_out = std::format(R"(cannot map native library "{}" for verification)",
+                                core::fs::PathUTF8(library_path));
         return false;
     }
-    if (core::hash::Sha256::Hex(*bytes) != *expected_sha256)
+    if (core::hash::Sha256::Hex(bytes.Bytes()) != *expected_sha256)
     {
         error_out = std::format(R"(native library "{}" SHA-256 mismatch)",
                                 core::fs::PathUTF8(library_path));
@@ -124,10 +124,44 @@ bool VerifyLibrarySHA256(const std::filesystem::path& library_path,
     return true;
 }
 
+#ifdef ENHANCED_PK4
+bool NativeAssetSize(const void* context, const char* path, std::uint64_t* size) noexcept
+{
+    if (!context || !path || !size)
+    {
+        return false;
+    }
+    const auto result = PackAssetSize(*static_cast<const ModPack*>(context), path);
+    if (!result)
+    {
+        return false;
+    }
+    *size = *result;
+    return true;
+}
+
+bool NativeReadAsset(const void* context, const char* path, std::uint64_t offset, void* buffer,
+                     std::size_t capacity, std::size_t* bytes_read) noexcept
+{
+    if (!context || !path || !bytes_read || (!buffer && capacity != 0))
+    {
+        return false;
+    }
+    const auto result = ReadPackAssetAt(*static_cast<const ModPack*>(context), path, offset,
+                                        {static_cast<std::byte*>(buffer), capacity});
+    if (!result)
+    {
+        return false;
+    }
+    *bytes_read = *result;
+    return true;
+}
+#endif
+
 bool InitializeNativePlugin(const std::filesystem::path& library_path, std::string_view mod_id,
                             std::string_view entry_symbol, void* handle,
                             const runtime::SharedLibraryOps& ops,
-                            const runtime::NativeHookSeamOps* hooks,
+                            const runtime::NativeHookSeamOps* hooks, const ModPack* assets,
                             NativeModDescriptor& descriptor_out, std::string& error_out)
 {
     std::string loader_error;
@@ -145,6 +179,11 @@ bool InitializeNativePlugin(const std::filesystem::path& library_path, std::stri
     const NativeModHost host{
         .mod_id = mod_id_str.c_str(),
         .hooks = hooks,
+        .asset_context = assets,
+#ifdef ENHANCED_PK4
+        .asset_size = NativeAssetSize,
+        .read_asset = NativeReadAsset,
+#endif
     };
     const auto init_fn = reinterpret_cast<NativeModInitFn>(raw_symbol);
     if (!init_fn(&host, &descriptor_out))
@@ -174,8 +213,8 @@ LoadedNativeMod::~LoadedNativeMod()
 }
 
 LoadedNativeMod::LoadedNativeMod(LoadedNativeMod&& other) noexcept
-    : m_handle(other.m_handle), m_ops(other.m_ops), m_descriptor(other.m_descriptor),
-      m_path(std::move(other.m_path))
+    : m_assets(std::move(other.m_assets)), m_handle(other.m_handle), m_ops(other.m_ops),
+      m_descriptor(other.m_descriptor), m_path(std::move(other.m_path))
 {
     other.m_handle = nullptr;
     other.m_ops = {};
@@ -187,6 +226,7 @@ LoadedNativeMod& LoadedNativeMod::operator=(LoadedNativeMod&& other) noexcept
     if (this != &other)
     {
         Release();
+        m_assets = std::move(other.m_assets);
         m_handle = other.m_handle;
         m_ops = other.m_ops;
         m_descriptor = other.m_descriptor;
@@ -244,6 +284,14 @@ LoadedNativeMod::Load(const std::filesystem::path& mod_root, std::string_view mo
                       const runtime::SharedLibraryOps& ops, std::string& error_out,
                       const runtime::NativeHookSeamOps* hooks)
 {
+    return LoadImpl(mod_root, mod_id, spec, policy, ops, error_out, hooks, {});
+}
+
+std::optional<LoadedNativeMod> LoadedNativeMod::LoadImpl(
+    const std::filesystem::path& mod_root, std::string_view mod_id, const NativePluginSpec& spec,
+    const NativeModPolicy& policy, const runtime::SharedLibraryOps& ops, std::string& error_out,
+    const runtime::NativeHookSeamOps* hooks, const std::filesystem::path& archive)
+{
     error_out.clear();
     if (!IsAllowed(policy, error_out))
     {
@@ -270,15 +318,18 @@ LoadedNativeMod::Load(const std::filesystem::path& mod_root, std::string_view mo
         return std::nullopt;
     }
 
+    LoadedNativeMod loaded;
+    loaded.m_assets = std::make_shared<ModPack>();
+    loaded.m_assets->source_path = archive.empty() ? mod_root : archive;
+    loaded.m_assets->from_archive = !archive.empty();
     NativeModDescriptor descriptor{};
-    if (!InitializeNativePlugin(*library_path, mod_id, spec.entry, handle, ops, hooks, descriptor,
-                                error_out))
+    if (!InitializeNativePlugin(*library_path, mod_id, spec.entry, handle, ops, hooks,
+                                loaded.m_assets.get(), descriptor, error_out))
     {
         ops.close(handle);
         return std::nullopt;
     }
 
-    LoadedNativeMod loaded;
     loaded.m_handle = handle;
     loaded.m_ops = ops;
     loaded.m_descriptor = descriptor;
@@ -400,7 +451,7 @@ std::optional<std::vector<std::byte>> ReadVerifiedPk4Native(const NativeExtractR
                                 core::fs::PathUTF8(request.archive_path));
         return std::nullopt;
     }
-    auto bytes = archive->ReadAll(normalized, kMaxNativeBinaryBytes);
+    auto bytes = archive->ReadAll(normalized);
     if (!bytes || bytes->empty())
     {
         error_out = std::format(R"(missing native binary "{}" in "{}")", normalized,
@@ -515,7 +566,8 @@ LoadedNativeMod::LoadFromPk4(const std::filesystem::path& archive_path,
         .sha256 = sha,
         .platforms = {},
     };
-    return Load(extracted->parent_path(), mod_id, extracted_spec, policy, ops, error_out, hooks);
+    return LoadImpl(extracted->parent_path(), mod_id, extracted_spec, policy, ops, error_out, hooks,
+                    archive_path);
 }
 
 } // namespace runtime

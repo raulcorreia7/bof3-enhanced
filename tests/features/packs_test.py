@@ -232,7 +232,7 @@ def main() -> None:
         (root / "bad/assets/entries.toml").write_bytes(
             manifest.replace(b"assets/page", b"assets/../../outside")
         )
-        count = 65
+        count = 4097
         (root / "batch/BIN").mkdir(parents=True)
         (root / "batch/BIN/BATCH").write_bytes(bytes((count + 1) * 2048))
         rows = []
@@ -240,7 +240,7 @@ def main() -> None:
         batch = {}
         for index in range(count):
             path = f"assets/{index}"
-            batch[path] = bytes([index + 1])
+            batch[path] = bytes([index % 255 + 1])
             rows.append(
                 f'[[entries]]\narchive="BIN/BATCH"\nentry={index}\n'
                 f'file="{path}"\nsha256="{digest}"\n'

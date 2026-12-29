@@ -14,10 +14,9 @@ Enhanced desktop releases do not bundle optional packs. Installed packs appear i
 Mods** and start disabled. To install, copy a trusted `.zip` pack into `mods/` beside your settings
 file or beside the Enhanced executable and launch the game. The
 [public mod releases](https://github.com/raulcorreia7/bof3-mods/releases) provide script packs and
-the language bundle. The game scans the first 256 regular `.zip` (and legacy `.pk4`) files per
-folder in filename order and skips duplicate IDs within a folder. A pack beside your settings takes
-precedence over one with the same ID beside the executable. A changed payload requires enabling it
-again.
+the language bundle. The game scans regular `.zip` (and legacy `.pk4`) files per folder in filename
+order and skips duplicate IDs within a folder. A pack beside your settings takes precedence over one
+with the same ID beside the executable. A changed payload requires enabling it again.
 
 - You can combine scripts with one theme and one display profile. Selecting a new theme or profile
   replaces the active one of that kind. Menu languages are not mods: install the optional
@@ -174,7 +173,7 @@ intensity and preserves the original transparency and PS1 blend flag.
 
 Enable 4x replacements and select radiance cascades or Selective Glow to see the effect. Only world
 draws contribute. Paint each animation frame separately. Draws without a mask retain the usual
-palette and brightness rules. A mask counts as another file toward the archive limits.
+palette and brightness rules.
 
 #### Companion PBR maps and render overrides
 
@@ -196,8 +195,8 @@ still need a matching replacement in the same pack.
 For palette-animated textures whose RGBA hash changes per frame, name any albedo or companion file
 with the palette-independent key `tex-<width>x<height>-<raw_hash>`. Each new `--dump-textures` JSON
 file lists this key as `raw_id` when available, alongside the usual `id`. Packs may also ship
-`media/materials/render.toml` (up to 256 KiB with optional `schema = 1`) to supply declarative
-defaults under `[atmosphere]`, `[area.<id>]`, `[[spell_rules]]`, `[[lights]]`, `[[vram_rules]]`, and
+`media/materials/render.toml` (with optional `schema = 1`) to supply declarative defaults under
+`[atmosphere]`, `[area.<id>]`, `[[spell_rules]]`, `[[lights]]`, `[[vram_rules]]`, and
 `[materials.<class>]`. Script calls from the
 [`render.*` API](mod-api.md#render-lighting-and-material-hooks) layer above pack defaults and clear
 independently.
@@ -235,12 +234,9 @@ accent, primary text and danger colors. For an emblem in its own file, omit the 
 `emblem = "assets/ui/emblem.txt"` to `mod.toml`. Store the 256 digits without a newline. The emblem
 resolves inside its own pack.
 
-Selectable packs allow up to 1,024 entries, a 256 MiB archive and 256 MiB total uncompressed (raised
-to accommodate optional 60fps opening movie packs). The manifest allows 4 KiB for assets and 64 KiB
-for scripts. Profiles and themes allow 64 KiB. A script pack allows 128 files under `scripts/`, 256
-KiB per source and 2 MiB combined. Payload text must be nonempty and contain no NUL bytes. A
-language bundle allows up to 32 catalogs, each at most 256 KiB, with at most 256 KiB of bitmap
-glyphs per catalog.
+Payload text must be nonempty and contain no NUL bytes. Custom data files may contain arbitrary
+bytes. Put them alongside your scripts, for example in `data/`. See the [mod API](mod-api.md) for
+whole-file and range reads from Luau and native plugins.
 
 Optional self-describing pack metadata fields are accepted on all packs: `version`, `author`,
 `category`, and `min_engine_version`.
@@ -293,8 +289,7 @@ Pass extra catalog sources with `--mod-source URI` or `[system.mods] catalog_url
 official catalog is provided through the thin `GitHubReleasesProvider` adapter; `ModStore` and
 `ModStoreWorker` depend only on `CatalogProvider` and `platform::net::ITransport`.
 
-Each catalog allows up to 128 packs and 128 KiB. Pack IDs must be unique within the catalog and
-match the archive manifests. The merged store list holds up to 128 entries. On Linux, run
+Pack IDs must be unique within the catalog and match the archive manifests. On Linux, run
 `sha256sum first-look.zip` and `wc -c < first-look.zip` for the listing. On macOS, use
 `shasum -a 256 first-look.zip` for the hash. Use 64 lowercase hexadecimal digits in `sha256`.
 
@@ -317,7 +312,7 @@ the original. Vanilla skips it. Keep disc-derived files private. Enhanced accept
 and the field data below (type 0). Both audio formats require a matching bank header in the same BIN
 archive. Keep the original size, texture layout, sample boundaries and loop flags. Put each
 converted file under `assets/` and repeat this table in `assets/entries.toml` for each zero-based
-entry. The limits are 2,048 entries, 512 KiB per file and 128 MiB of replacement data.
+entry.
 
 ```toml
 [[entries]]
@@ -377,9 +372,9 @@ Structural checks cannot guarantee a reachable route or a particular story outco
 
 ## Direct file access
 
-Use `--pack` to mount a ZIP pack for explicit `pack:` paths. A regular path still opens a local
-file. Repeat `--pack` in order from lowest to highest priority. Mounting a pack by itself leaves
-code and settings inactive. A missing, damaged or oversized entry fails launch.
+Use `--pack` to mount a ZIP or directory for explicit `pack:` paths. A regular path still opens a
+local file. Repeat `--pack` in order from lowest to highest priority. Mounting a pack by itself
+leaves code and settings inactive. A missing, damaged or oversized entry fails launch.
 
 ```sh
 ./bof3-enhanced "/path/to/game.cue" --pack visuals.zip --config pack:profiles/bright.toml
@@ -398,9 +393,9 @@ The read-only pack reader normalizes ASCII case, slash direction and ISO version
 names in one archive. Later packs override earlier ones, including across differences in case.
 Enhanced reads entries in place. The original game continues to load assets from the disc.
 
-You can mount up to 256 packs. Each supports up to 65,536 entries, 64 MiB per file, 1 GiB total
-uncompressed and a maximum compression ratio of 1,000. The loader checks text sizes before reading
-entries. Packed settings allow 1 MiB.
+The loader imposes no fixed pack count, ZIP entry count, compression ratio or payload size budget by
+default. Available memory and file format constraints still apply. Range reads stream ZIP data.
+Whole-file reads, parsed settings and replacement batches must fit in memory.
 
 At session startup an enabled mod archive carrying XA, opening media or EMI entries can supply those
 files from its original directory. Profiles, scripts and ordinary texture packs load through their

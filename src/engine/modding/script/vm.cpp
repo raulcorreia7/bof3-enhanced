@@ -381,7 +381,7 @@ const char* VmImpl::Text(lua_State* state, int index)
     const std::size_t limit = Self(state).m_limits.max_text_bytes;
     if (size > limit || std::string_view(text, size).contains('\0'))
     {
-        luaL_error(state, "expected at most %u bytes without NUL", static_cast<unsigned>(limit));
+        luaL_error(state, "invalid text length or embedded NUL");
     }
     return text;
 }
@@ -1324,7 +1324,8 @@ std::size_t Vm::DispatchStructuredEvent(const StructuredEvent& event)
 
     bool counted_event = false;
     std::size_t invoked = 0U;
-    for (std::size_t i = 0U; i < Impl::kMaxStructuredListeners; ++i)
+    const auto count = m_impl->m_structured_listeners.size();
+    for (std::size_t i = 0U; i < count; ++i)
     {
         if (m_impl->m_mem_failed || m_impl->m_depth >= m_impl->m_limits.max_depth)
         {

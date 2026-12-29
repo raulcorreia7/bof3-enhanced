@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -14,12 +15,6 @@ namespace modding
 {
 
 inline constexpr std::size_t kXoshiroWords = 4U;
-inline constexpr std::size_t kDefaultMaxStorageEntries = 16384U;
-inline constexpr std::size_t kDefaultMaxStorageBytes = 2UZ * 1024UZ * 1024UZ;
-inline constexpr std::size_t kUnblockedMaxStorageEntries = 65536U;
-inline constexpr std::size_t kUnblockedMaxStorageBytes = 16UZ * 1024UZ * 1024UZ;
-inline constexpr std::size_t kDefaultMaxCustomPayloadBytes = 4096U;
-inline constexpr std::size_t kUnblockedMaxCustomPayloadBytes = 256UZ * 1024UZ;
 
 struct Xoshiro256PlusPlus
 {
@@ -48,22 +43,24 @@ struct StorageLine
 [[nodiscard]] std::string UnescapeToken(std::string_view input);
 
 [[nodiscard]] bool EncodeValue(lua_State* state, int index, std::string& out,
-                               std::size_t max_bytes = kUnblockedMaxCustomPayloadBytes);
+                               std::size_t max_bytes = std::numeric_limits<std::size_t>::max());
 bool DecodeValue(lua_State* state, std::string_view payload);
 [[nodiscard]] std::string FormatLuaValue(lua_State* state, int index);
 
 [[nodiscard]] bool IsValidCustomEvent(std::string_view name) noexcept;
 [[nodiscard]] std::string
 EncodeCustomPayload(lua_State* state, int index,
-                    std::size_t max_bytes = kDefaultMaxCustomPayloadBytes);
+                    std::size_t max_bytes = std::numeric_limits<std::size_t>::max());
 void DecodeCustomPayload(lua_State* state, std::string_view payload);
 
-[[nodiscard]] std::string SerializeStorageTable(lua_State* thread, int storage_ref,
-                                                std::size_t max_entries = kDefaultMaxStorageEntries,
-                                                std::size_t max_bytes = kDefaultMaxStorageBytes);
-[[nodiscard]] bool ParseStorageBlob(std::string_view encoded, std::vector<StorageLine>& entries,
-                                    std::size_t max_entries = kDefaultMaxStorageEntries,
-                                    std::size_t max_bytes = kDefaultMaxStorageBytes);
+[[nodiscard]] std::string
+SerializeStorageTable(lua_State* thread, int storage_ref,
+                      std::size_t max_entries = std::numeric_limits<std::size_t>::max(),
+                      std::size_t max_bytes = std::numeric_limits<std::size_t>::max());
+[[nodiscard]] bool
+ParseStorageBlob(std::string_view encoded, std::vector<StorageLine>& entries,
+                 std::size_t max_entries = std::numeric_limits<std::size_t>::max(),
+                 std::size_t max_bytes = std::numeric_limits<std::size_t>::max());
 void PushStorageValue(lua_State* state, const StorageValue& value);
 
 }

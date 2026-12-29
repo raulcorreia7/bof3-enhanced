@@ -151,10 +151,7 @@ std::size_t ExpandedRowCount(const DataTable& dt, std::span<const modding::RowOv
         }
         max_count = std::max<std::size_t>(max_count, static_cast<std::size_t>(entry.index) + 1U);
     }
-    constexpr std::size_t kMaxExpandedRows = 4096U;
-    constexpr std::size_t kMaxExpandedBytes = 4UZ * 1024UZ * 1024UZ;
-    if (max_count <= dt.count || max_count > kMaxExpandedRows ||
-        dt.size > kMaxExpandedBytes / max_count)
+    if (max_count <= dt.count || dt.size > std::vector<std::uint8_t>{}.max_size() / max_count)
     {
         return 0U;
     }

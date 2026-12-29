@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <expected>
 #include <functional>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -28,41 +29,33 @@ inline constexpr int kAPIVersion = 1;
 
 struct Limits
 {
-    std::size_t heap_bytes = 16UZ * 1024 * 1024;
-    std::uint32_t interrupts = 10000;
+    static constexpr std::size_t kUnlimited = std::numeric_limits<std::size_t>::max();
+
+    std::size_t heap_bytes = kUnlimited;
+    std::uint32_t interrupts = 0;
     int max_failures = 3;
-    std::size_t max_hooks_per_api = 64U;
-    std::size_t max_registered_funcs = 256U;
-    std::size_t max_actions = 1024U;
-    std::size_t max_writes = 1024U;
-    std::size_t max_transfer = 4096U;
-    std::size_t max_text_bytes = 1024U;
-    std::size_t max_storage_entries = 16384U;
-    std::size_t max_storage_bytes = 2UZ * 1024 * 1024;
-    std::size_t max_custom_payload_bytes = 4096U;
-    std::size_t max_events_per_frame = 64U;
+    std::size_t max_hooks_per_api = kUnlimited;
+    std::size_t max_registered_funcs = kUnlimited;
+    std::size_t max_actions = kUnlimited;
+    std::size_t max_writes = kUnlimited;
+    std::size_t max_transfer = kUnlimited;
+    std::size_t max_text_bytes = kUnlimited;
+    std::size_t max_storage_entries = kUnlimited;
+    std::size_t max_storage_bytes = kUnlimited;
+    std::size_t max_custom_payload_bytes = kUnlimited;
+    std::size_t max_events_per_frame = kUnlimited;
     unsigned max_depth = 8U;
     unsigned max_custom_depth = 8U;
     bool allow_runtime_hooks = false;
     bool allow_runtime_data_override = false;
 
-    [[nodiscard]] static constexpr Limits Unblocked(std::size_t heap = 32UZ * 1024 * 1024,
-                                                    std::uint32_t interp = 1000000U,
-                                                    int failures = 0) noexcept
+    [[nodiscard]] static constexpr Limits
+    Unblocked(std::size_t heap = kUnlimited, std::uint32_t interp = 0U, int failures = 0) noexcept
     {
         return Limits{
             .heap_bytes = heap,
             .interrupts = interp,
             .max_failures = failures,
-            .max_hooks_per_api = 256U,
-            .max_registered_funcs = 1024U,
-            .max_actions = 16384U,
-            .max_writes = 16384U,
-            .max_transfer = 65536U,
-            .max_text_bytes = 16384U,
-            .max_storage_entries = 65536U,
-            .max_storage_bytes = 16UZ * 1024 * 1024,
-            .max_custom_payload_bytes = 256UZ * 1024,
             .max_depth = 16U,
             .max_custom_depth = 16U,
             .allow_runtime_hooks = true,
@@ -442,6 +435,12 @@ public:
 
     [[nodiscard]] virtual std::optional<std::string> ReadAsset(std::string_view /*mod_id*/,
                                                                std::string_view /*path*/) const
+    {
+        return std::nullopt;
+    }
+
+    [[nodiscard]] virtual std::optional<std::string>
+    ReadAssetRange(std::string_view, std::string_view, std::uint64_t, std::size_t) const
     {
         return std::nullopt;
     }

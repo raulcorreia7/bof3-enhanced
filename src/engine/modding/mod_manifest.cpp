@@ -27,26 +27,20 @@ namespace modding
 {
 namespace
 {
-constexpr std::size_t kMaxList = 1024;
-constexpr std::size_t kMaxSettings = 2048;
-constexpr std::size_t kMaxKey = 64;
-constexpr std::size_t kMaxText = 1024;
-constexpr std::size_t kMaxHelp = 4096;
-constexpr std::size_t kMaxSection = 64;
 constexpr int kMinSettingOrder = -100000;
 constexpr int kMaxSettingOrder = 100000;
 
-bool Text(std::string_view text, std::size_t limit)
+bool Text(std::string_view text)
 {
     constexpr auto kDelete = 0x7f;
-    return !text.empty() && text.size() <= limit &&
+    return !text.empty() &&
            std::ranges::none_of(text, [](char c)
                                 { return static_cast<unsigned char>(c) < ' ' || c == kDelete; });
 }
 
-bool Name(std::string_view text, std::string_view extra, std::size_t limit)
+bool Name(std::string_view text, std::string_view extra)
 {
-    return !text.empty() && text.size() <= limit &&
+    return !text.empty() &&
            std::ranges::all_of(
                text, [extra](char c)
                { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || extra.contains(c); });
@@ -64,7 +58,7 @@ bool ValidPlacement(std::string_view text)
             break;
         }
     }
-    return Name(text, "._-", kMaxKey);
+    return Name(text, "._-");
 }
 
 bool ReadPlacement(const toml::table& table, Setting& setting)
@@ -81,7 +75,7 @@ bool ReadPlacement(const toml::table& table, Setting& setting)
     }
     const std::string_view key = has_placement ? "placement" : "menu_group";
     const auto value = table[key].value_exact<std::string>();
-    if (!value || (has_placement ? !ValidPlacement(*value) : !Name(*value, "._-", kMaxKey)))
+    if (!value || (has_placement ? !ValidPlacement(*value) : !Name(*value, "._-")))
     {
         return false;
     }
@@ -97,14 +91,15 @@ std::optional<std::vector<std::string>> Strings(const toml::table& table, std::s
         return values;
     }
     const auto* array = table[key].as_array();
-    if (array == nullptr || array->size() > kMaxList)
+    if (array == nullptr)
     {
         return std::nullopt;
     }
+    core::memory::StringSet seen;
     for (const auto& node : *array)
     {
         const auto value = node.value_exact<std::string>();
-        if (!value || std::ranges::find(values, *value) != values.end())
+        if (!value || !seen.insert(*value).second)
         {
             return std::nullopt;
         }
@@ -115,7 +110,6 @@ std::optional<std::vector<std::string>> Strings(const toml::table& table, std::s
 
 bool ReadDependencies(const toml::table& root, Manifest& manifest)
 {
-    constexpr std::size_t kMaxID = 128;
     constexpr std::string_view kPrefixes = "?!~";
     constexpr std::array kKinds{DependencyKind::Optional, DependencyKind::Incompatible,
                                 DependencyKind::Unordered};
@@ -132,9 +126,8 @@ bool ReadDependencies(const toml::table& root, Manifest& manifest)
             dependency.kind = kKinds.at(kPrefixes.find(entry[0]));
             entry.remove_prefix(2);
         }
-        if (!Name(entry, "-", kMaxID) ||
-            std::ranges::find(manifest.dependencies, entry, &Dependency::id) !=
-                manifest.dependencies.end())
+        if (!Name(entry, "-") || std::ranges::find(manifest.dependencies, entry, &Dependency::id) !=
+                                     manifest.dependencies.end())
         {
             return false;
         }
@@ -146,11 +139,9 @@ bool ReadDependencies(const toml::table& root, Manifest& manifest)
 
 bool ReadInternals(const toml::table& root, Manifest& manifest)
 {
-    constexpr std::size_t kMaxPath = 128;
     auto paths = Strings(root, "internals");
     if (!paths || (root.contains("internals") && paths->empty()) ||
-        !std::ranges::all_of(*paths,
-                             [](const std::string& path) { return Name(path, "._", kMaxPath); }))
+        !std::ranges::all_of(*paths, [](const std::string& path) { return Name(path, "._"); }))
     {
         return false;
     }
@@ -247,8 +238,8 @@ bool ReadChoice(const toml::table& table, Setting& setting)
 {
     auto choices = Strings(table, table.contains("options") ? "options" : "choices");
     const auto initial = table["default"].value_exact<std::string>();
-    if (!choices || choices->empty() || !initial ||
-        !std::ranges::all_of(*choices, [](const auto& c) { return Text(c, kMaxText); }))
+    if (!choices || choices->empty() || !std::in_range<int>(choices->size()) || !initial ||
+        !std::ranges::all_of(*choices, [](const auto& c) { return Text(c); }))
     {
         return false;
     }
@@ -319,7 +310,7 @@ bool ReadOptions(const toml::table& table, Setting& setting, std::size_t remaini
     return remaining == 2U + static_cast<std::size_t>(table.contains("labels")) &&
            (!table.contains("labels") ||
             (labels->size() == setting.choices.size() &&
-             std::ranges::all_of(*labels, [](const auto& text) { return Text(text, kMaxText); })));
+             std::ranges::all_of(*labels, [](const auto& text) { return Text(text); })));
 }
 
 bool ReadWidget(const toml::table& table, Setting& setting, std::size_t remaining)
@@ -335,7 +326,7 @@ bool ReadWidget(const toml::table& table, Setting& setting, std::size_t remainin
         setting.unit = table["unit"].value_or(std::string{});
         const auto range = 3UZ + static_cast<std::size_t>(table.contains("step")) +
                            static_cast<std::size_t>(table.contains("unit"));
-        return remaining == range && (!table.contains("unit") || Text(setting.unit, kMaxKey)) &&
+        return remaining == range && (!table.contains("unit") || Text(setting.unit)) &&
                ReadInt(table, setting);
     }
     if (type == "choice" || type == "enum")
@@ -377,9 +368,8 @@ bool ReadSettingHeader(const toml::table& table, const std::vector<Setting>& row
     setting.label = table["label"].value_or(std::string{});
     setting.help = table["help"].value_or(std::string{});
     setting.parent = table["parent"].value_or(std::string{});
-    return rows.size() < kMaxSettings && Name(setting.key, "_", kMaxKey) &&
-           Text(setting.label, kMaxText) &&
-           (!table.contains("help") || Text(setting.help, kMaxHelp)) &&
+    return std::in_range<int>(rows.size()) && Name(setting.key, "_") && Text(setting.label) &&
+           (!table.contains("help") || Text(setting.help)) &&
            std::ranges::find(rows, setting.key, &Setting::key) == rows.end();
 }
 
@@ -424,7 +414,7 @@ bool ReadSettingSection(const toml::table& table, Setting& setting)
         return true;
     }
     const auto section = table["section"].value_exact<std::string>();
-    if (!section || !Text(*section, kMaxSection))
+    if (!section || !Text(*section))
     {
         return false;
     }
@@ -534,7 +524,7 @@ bool HasScriptSection(const toml::table& root)
 
 bool ValidRelativePath(std::string_view path)
 {
-    return core::fs::IsSafeRelativePath(path, kMaxText);
+    return core::fs::IsSafeRelativePath(path);
 }
 
 bool OptionalSafePath(const toml::table& root, std::string_view key,
@@ -572,7 +562,7 @@ bool ReadOptionalPackMeta(const toml::table& root, PackManifest& pack)
 
 bool ValidSymbolName(std::string_view sym)
 {
-    if (sym.empty() || sym.size() > kMaxKey)
+    if (sym.empty())
     {
         return false;
     }
@@ -606,7 +596,6 @@ bool ReadNativePlatforms(const toml::table& table, NativePluginSpec& spec)
         return true;
     }
     const auto* plat = table["platforms"].as_table();
-    constexpr std::size_t kMaxPlatformKey = 32U;
     if (plat == nullptr)
     {
         return false;
@@ -614,14 +603,13 @@ bool ReadNativePlatforms(const toml::table& table, NativePluginSpec& spec)
     for (const auto& [k, v] : *plat)
     {
         const std::string_view key = k.str();
-        const bool key_ok = !key.empty() && key.size() <= kMaxPlatformKey &&
-                            std::ranges::all_of(key,
-                                                [](char c)
-                                                {
-                                                    return (c >= 'a' && c <= 'z') ||
-                                                           (c >= '0' && c <= '9') || c == '-' ||
-                                                           c == '_';
-                                                });
+        const bool key_ok = !key.empty() && std::ranges::all_of(key,
+                                                                [](char c)
+                                                                {
+                                                                    return (c >= 'a' && c <= 'z') ||
+                                                                           (c >= '0' && c <= '9') ||
+                                                                           c == '-' || c == '_';
+                                                                });
         auto digest = v.value_exact<std::string>();
         if (!key_ok || !digest || !ValidSHA256Hex(*digest))
         {
@@ -709,19 +697,22 @@ std::optional<Manifest> ReadScript(const toml::table& root)
     {
         return std::nullopt;
     }
-    constexpr int kMaxHeap = 512;
-    constexpr int kMinHeap = 1;
-    constexpr int kMaxInterrupts = 100000000;
+    constexpr std::size_t kMiB = 1024UZ * 1024;
     if (root.contains("heap_mb"))
     {
-        manifest.heap_mb = Integer(root, "heap_mb").value_or(0);
+        const auto heap = Integer(root, "heap_mb");
+        if (!heap || *heap < 1 ||
+            std::cmp_greater(*heap, std::numeric_limits<std::size_t>::max() / kMiB))
+        {
+            return std::nullopt;
+        }
+        manifest.heap_mb = *heap;
     }
     if (root.contains("interrupts"))
     {
         manifest.interrupts = Integer(root, "interrupts").value_or(-1);
     }
-    if (manifest.heap_mb < kMinHeap || manifest.heap_mb > kMaxHeap || manifest.interrupts < 0 ||
-        manifest.interrupts > kMaxInterrupts)
+    if (manifest.interrupts < 0)
     {
         return std::nullopt;
     }
@@ -879,14 +870,6 @@ std::expected<DependencyGraph, std::string> BuildDependencyGraph(std::span<const
     return graph;
 }
 
-bool HasPayloadKeys(const toml::table& root)
-{
-    constexpr std::array<std::string_view, 10> kPayloadKeys{
-        "theme",    "profile",   "localization",  "emblem",     "font",
-        "textures", "ui_layout", "scaling_rules", "brightmaps", "mapping"};
-    return std::ranges::any_of(kPayloadKeys, [&](const auto key) { return root.contains(key); });
-}
-
 bool ReadOptionalTrueFlag(const toml::table& root, std::string_view key, bool& out)
 {
     if (!root.contains(key))
@@ -903,10 +886,11 @@ bool ReadOptionalTrueFlag(const toml::table& root, std::string_view key, bool& o
 
 bool ReadHybridPayload(const toml::table& root, PackManifest& pack)
 {
-    const bool ok =
-        OptionalText(root, "theme", pack.theme) && OptionalText(root, "profile", pack.profile) &&
-        OptionalText(root, "localization", pack.localization) &&
-        OptionalText(root, "emblem", pack.emblem) && OptionalText(root, "font", pack.font);
+    const bool ok = OptionalSafePath(root, "theme", pack.theme) &&
+                    OptionalSafePath(root, "profile", pack.profile) &&
+                    OptionalSafePath(root, "localization", pack.localization) &&
+                    OptionalSafePath(root, "emblem", pack.emblem) &&
+                    OptionalSafePath(root, "font", pack.font);
     if (!ok || (root.contains("emblem") && !root.contains("theme")) ||
         (root.contains("font") && !root.contains("localization")))
     {
@@ -921,19 +905,16 @@ bool ReadPackPayload(const toml::table& root, PackManifest& pack)
 {
     if (pack.native)
     {
-        const std::size_t expected = 4UZ + static_cast<std::size_t>(root.contains("description")) +
-                                     static_cast<std::size_t>(root.contains("version")) +
-                                     static_cast<std::size_t>(root.contains("author")) +
-                                     static_cast<std::size_t>(root.contains("category")) +
-                                     static_cast<std::size_t>(root.contains("min_engine_version")) +
-                                     static_cast<std::size_t>(root.contains("default_enabled")) +
-                                     static_cast<std::size_t>(root.contains("scripts"));
-        return root.size() == expected;
+        return KnownKeys(root) && !root.contains("capabilities") && !root.contains("internals") &&
+               !root.contains("dependencies") && !root.contains("settings") &&
+               !root.contains("heap_mb") && !root.contains("interrupts") &&
+               ReadHybridPayload(root, pack);
     }
-    const bool payload =
-        OptionalText(root, "theme", pack.theme) && OptionalText(root, "profile", pack.profile) &&
-        OptionalText(root, "localization", pack.localization) &&
-        OptionalText(root, "emblem", pack.emblem) && OptionalText(root, "font", pack.font);
+    const bool payload = OptionalSafePath(root, "theme", pack.theme) &&
+                         OptionalSafePath(root, "profile", pack.profile) &&
+                         OptionalSafePath(root, "localization", pack.localization) &&
+                         OptionalSafePath(root, "emblem", pack.emblem) &&
+                         OptionalSafePath(root, "font", pack.font);
     if (!payload || !PackShape(root))
     {
         return false;
@@ -972,7 +953,7 @@ std::optional<PackManifest> ReadPack(const toml::table& root)
     if (HasScriptSection(root))
     {
         pack.script = ReadScript(root);
-        if (!pack.script || (HasPayloadKeys(root) && !ReadHybridPayload(root, pack)))
+        if (!pack.script || !ReadHybridPayload(root, pack))
         {
             return std::nullopt;
         }

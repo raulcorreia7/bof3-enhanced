@@ -416,8 +416,8 @@ constexpr OptionSpec kOptionSpecs[] = {
     {"--opening-tier", "", "--opening-tier auto|native|720|1080|1440", "Play",
      "Select the opening movie resolution for this run", 1, ApplyOpeningTierOption,
      core::kPk4Enabled},
-    {"--pack", "", "--pack FILE", "Settings",
-     "Mount a read-only ZIP pack for pack:NAME paths (repeatable, later packs win)", 1,
+    {"--pack", "", "--pack PATH", "Settings",
+     "Mount a read-only ZIP or folder for pack:NAME paths (repeatable, later packs win)", 1,
      [](Options& o, std::span<const char* const> a) { o.packs.emplace_back(a[0]); },
      core::kPk4Enabled},
     {"--config", "", "--config FILE", "Settings",
@@ -1005,7 +1005,7 @@ Options ParseOptions(int argc, char** argv)
 #endif
     if (options.config.string().starts_with("pack:"))
     {
-        options.parse_error = "a pack: path requires --pack FILE in a pack-enabled build";
+        options.parse_error = "a pack: path requires --pack PATH in a pack-enabled build";
     }
     return options;
 }

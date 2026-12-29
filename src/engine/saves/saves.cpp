@@ -558,8 +558,6 @@ namespace
 {
 constexpr std::uint32_t kIsoPvdLba = 16U;
 constexpr std::uint32_t kDiscHashMaxSectors = 4U;
-constexpr std::size_t kMaxEnvelopeMods = 1024U;
-constexpr std::size_t kMaxEnvelopeBytes = 128UZ * 1024UZ;
 
 std::string StripLineBreaks(std::string_view text)
 {
@@ -639,7 +637,7 @@ bool ApplyEnvelopeLine(std::string_view line, SaveStateEnvelope& out, bool& saw_
     {
         out.toggles_digest = std::string(val);
     }
-    else if (key == "mod" && out.enabled_mods.size() < kMaxEnvelopeMods)
+    else if (key == "mod")
     {
         out.enabled_mods.emplace_back(val);
     }
@@ -648,7 +646,7 @@ bool ApplyEnvelopeLine(std::string_view line, SaveStateEnvelope& out, bool& saw_
 
 bool ParseEnvelopeText(std::string_view text, SaveStateEnvelope& out)
 {
-    if (text.empty() || text.size() > kMaxEnvelopeBytes || text.contains('\0'))
+    if (text.empty() || text.contains('\0'))
     {
         return false;
     }
