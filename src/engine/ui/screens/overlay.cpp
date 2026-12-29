@@ -930,6 +930,11 @@ void ConfigureForcedMenuCapture(OverlayState& ov, std::string_view s)
     {
         ov.cfg.host.settings->developer_mode = true;
     }
+    if (s == "mods_focus")
+    {
+        ui::detail::NavigateMenuPage(ov, "system.mods", "mod.toggle.0");
+        return;
+    }
     const auto it = std::ranges::find(kCaptureRoutes, s, &CaptureRoute::name);
     ui::detail::NavigateMenuPage(ov, it == kCaptureRoutes.end() ? s : it->page);
 }
@@ -1195,7 +1200,22 @@ ui::NavMask CoarseNavMask(ui::NavMask held)
 ui::NavSample SampleHeldNav(OverlayState& ov)
 {
     const auto key_state = platform::HostOs().KeyboardState();
-    ui::NavSample held = ov.nav_sampler.Sample(ui::detail::ActivePadState(ov), key_state);
+    const auto pad = ui::detail::ActivePadState(ov);
+    ui::NavSample held = ov.nav_sampler.Sample(pad, key_state);
+    ov.compare_held = false;
+    if (ov.display_before && !ov.menu.dialog)
+    {
+        static const int space = platform::HostOs().ResolveKeyScancode(ui::kCompareKey);
+        const bool keyboard = space > 0 && std::cmp_less(space, key_state.size()) &&
+                              key_state[static_cast<std::size_t>(space)];
+        const bool controller = pad.buttons[static_cast<std::size_t>(psx::PadToken::North)];
+        ov.compare_held = keyboard || controller;
+        // Space and North normally confirm and search. Neither action may escape a comparison.
+        if (ov.compare_held)
+        {
+            return {};
+        }
+    }
     const bool shift =
         platform::HasKeyMod(platform::HostOs().CurrentKeyMod(), platform::KeyMod::Shift);
     const bool tab_nav_mode =
@@ -1242,7 +1262,6 @@ void UpdateNav(OverlayState& ov, float dt)
         ov.nav.Rearm(held.Held());
         return;
     }
-    ov.compare_held = (held.Held() & ui::Bit(ui::NavKey::Secondary)) != 0U;
     ov.nav_fired = ov.nav.Update(held, dt);
     ov.menu.step_multiplier = ov.nav.StepMultiplier(ov.nav_fired);
     if (!ui::detail::IsInteractiveMode(ov.mode) && ov.dev_hud.inspector_visible)

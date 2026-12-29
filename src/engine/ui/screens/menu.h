@@ -29,6 +29,7 @@ using NavMask = std::uint16_t;
 inline constexpr std::size_t kMaxMenuTabs = 6U;
 inline constexpr std::size_t kDefaultGridColumns = 5U;
 inline constexpr std::size_t kMaxMenuFooterHints = 6U;
+inline constexpr char kCompareKey[] = "Space";
 
 enum class PageLayoutKind : std::uint8_t
 {

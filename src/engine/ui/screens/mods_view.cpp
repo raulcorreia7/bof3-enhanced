@@ -11,6 +11,7 @@
 #include "engine/ui/toolkit/draw_backend.h"
 #include "engine/ui/toolkit/theme.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -1224,12 +1225,168 @@ std::vector<const ModStoreItem*> InstalledStorePacks(const OverlayState& ov, con
     return installed_store;
 }
 
+namespace
+{
+
+std::string OverrideSummary(const ModPack& pack, bool on)
+{
+    std::string targets;
+    const auto add = [&](bool present, std::string_view name)
+    {
+        if (present)
+        {
+            if (!targets.empty())
+            {
+                targets += ", ";
+            }
+            targets += name;
+        }
+    };
+    add(pack.textures, "textures");
+    add(!pack.profile.empty(), "saved settings");
+    add(!pack.brightmaps.empty(), "lighting");
+    add(!pack.theme.empty(), "theme");
+    add(!pack.ui_layout.empty(), "UI layout");
+    add(!pack.scaling_rules.empty(), "scaling");
+    add(!pack.localization.empty(), "language");
+    add(!pack.font_hex.empty() || !pack.font_ui_ttf.empty(), "fonts");
+    add(!pack.scripts.empty(), "scripts");
+    add(pack.native.has_value(), "native code");
+    add(pack.session_media, "media");
+    if (targets.empty())
+    {
+        targets = pack.category.empty() ? "assets" : pack.category;
+    }
+    return (on ? "Overrides " : "Would override ") + targets;
+}
+
+// A bulk change must not silently replace another selected profile, theme or layer.
+bool ReplacesSelection(const ModPack& pack, const ModPack& other)
+{
+    return (!pack.profile.empty() && !other.profile.empty()) ||
+           (!pack.brightmaps.empty() && !other.brightmaps.empty()) ||
+           (!pack.theme.empty() && !other.theme.empty()) ||
+           (!pack.scaling_rules.empty() && !other.scaling_rules.empty()) ||
+           (!pack.localization.empty() && !other.localization.empty()) ||
+           (!pack.ui_layout.empty() && !other.ui_layout.empty());
+}
+
+bool WaitForPack(const OverlayState& ov, std::size_t index, bool enable)
+{
+    const auto view = ModView(ov, index);
+    if (!view.pack)
+    {
+        return false;
+    }
+    if (enable && HasConflict(ov, view))
+    {
+        return true;
+    }
+    const auto count = ov.cfg.mods.count();
+    for (std::size_t i = 0; i < count; ++i)
+    {
+        if (i == index || !ov.cfg.mods.enabled(i))
+        {
+            continue;
+        }
+        const auto other = ModView(ov, i);
+        if (enable && other.pack && ReplacesSelection(*view.pack, *other.pack))
+        {
+            return true;
+        }
+        if (other.manifest)
+        {
+            for (const auto& dep : other.manifest->dependencies)
+            {
+                if (dep.id == view.pack->id &&
+                    dep.kind == (enable ? DependencyKind::Incompatible : DependencyKind::Required))
+                {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+void SetAllMods(OverlayState& ov, bool enable)
+{
+    if (!CanManageMods(ov))
+    {
+        return;
+    }
+    const auto count = ov.cfg.mods.count();
+    std::vector<std::size_t> pending;
+    for (std::size_t i = 0; i < count; ++i)
+    {
+        if (ov.cfg.mods.enabled(i) != enable)
+        {
+            pending.push_back(i);
+        }
+    }
+    // Visit prerequisites first when enabling, dependents first when disabling.
+    const auto apply_ready = [&](std::size_t i)
+    {
+        if (WaitForPack(ov, i, enable))
+        {
+            return false;
+        }
+        const auto row = ModToggle(ov, i);
+        if (row.enabled && row.confirm.empty() && row.pack.on != enable)
+        {
+            row.run();
+        }
+        return true;
+    };
+    while (!pending.empty())
+    {
+        if (std::erase_if(pending, apply_ready) == 0U)
+        {
+            break;
+        }
+    }
+    std::size_t selected = 0;
+    for (std::size_t i = 0; i < count; ++i)
+    {
+        selected += ov.cfg.mods.enabled(i) == enable ? 1U : 0U;
+    }
+    std::string result =
+        std::format("{} of {} packs {}", selected, count, enable ? "enabled" : "disabled");
+    if (selected < count)
+    {
+        result += ". Check individual packs for consent or conflicts.";
+    }
+    PushToast(ov, std::move(result),
+              selected == count ? ActiveTheme(ov).accent : ActiveTheme(ov).danger);
+}
+
+void AddBulkActions(OverlayState& ov, PageBuilder& builder)
+{
+    for (const bool enable : {true, false})
+    {
+        Row row = Action(
+            enable ? "Enable All" : "Disable All", [&ov, enable] { SetAllMods(ov, enable); }, {},
+            {},
+            enable ? "Enable compatible packs. Approve restricted mods individually."
+                   : "Turn off all selected packs. Your mod settings are kept.");
+        row.id = enable ? "mods.enable_all" : "mods.disable_all";
+        builder.Add(std::move(row));
+    }
+}
+
+} // namespace
+
 void AddInstalledSection(OverlayState& ov, const StoreView& vm, PageBuilder& builder,
                          const std::vector<const ModStoreItem*>& installed_store)
 {
     for (std::size_t i = 0; i < vm.mod_index.total; ++i)
     {
-        builder.Add(ModToggle(ov, i));
+        auto row = ModToggle(ov, i);
+        if (const auto* pack = ModView(ov, i).pack)
+        {
+            row.help = OverrideSummary(*pack, row.pack.on) + "\n" + row.help;
+        }
+        builder.Add(std::move(row));
         AddSettingsLink(ov, builder, ov.cfg.mods.name(i), i);
     }
     for (const auto* item : installed_store)
@@ -1289,6 +1446,10 @@ void BuildModsPage(ui::PageBuilder& builder, ui::MenuContext& context)
     std::size_t installed_updates = 0U;
     const auto installed_store = InstalledStorePacks(ov, vm, installed_updates);
     AppendModsHeroHeader(builder, vm, installed_store, installed_updates);
+    if (vm.mod_index.total > 0U)
+    {
+        AddBulkActions(ov, builder);
+    }
     AddInstalledSection(ov, vm, builder, installed_store);
     AppendUpdateAllRow(ov, builder, installed_updates, "mods.store.update_all");
     if (vm.mod_index.total == 0U && installed_store.empty())
