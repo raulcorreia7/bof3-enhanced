@@ -26,7 +26,6 @@
             id="canvas"
             width="640"
             height="480"
-            oncontextmenu="event.preventDefault()"
             tabindex="-1"
           ></canvas>
           <div id="drop-overlay" class="drop-overlay">
@@ -106,9 +105,7 @@
       </aside>
     </main>
 
-    <script src="sources.js"></script>
-    <script src="archive_extractor.js"></script>
-    <script src="shell.js"></script>
-    {{{ SCRIPT }}}
+    <template id="engine">{{{ SCRIPT }}}</template>
+    <script type="module" src="shell.js"></script>
   </body>
 </html>

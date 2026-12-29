@@ -1,0 +1,218 @@
+import type { Bytes } from "./sources.js";
+import type { VFS } from "./archive_extractor.js";
+
+export const blockSize = 256 * 1024;
+type Read = (offset: number, length: number) => Promise<Bytes>;
+export interface Source {
+  size: number;
+  read: Read;
+}
+export interface StreamFS extends VFS {
+  create(path: string, mode: number): { usedBytes: number; bof3Read?: Read };
+}
+
+export function local(file: Blob): Source {
+  return {
+    size: file.size,
+    read: async (start, length) => new Uint8Array(await file.slice(start, start + length).arrayBuffer()),
+  };
+}
+
+export function httpURL(value: string, base = globalThis.location?.href) {
+  const url = new URL(value, base);
+  if (!/^https?:$/.test(url.protocol) || url.username || url.password) {
+    throw new Error("Expected an HTTP(S) source without credentials");
+  }
+  return url.href;
+}
+
+export async function remote(
+  url: string,
+  signal: AbortSignal,
+  size = 0,
+  etag?: string,
+): Promise<Source> {
+  const target = httpURL(url);
+  const options = { signal, credentials: "omit", redirect: "error" } as const;
+  if (!size) {
+    const head = await fetch(target, { ...options, method: "HEAD" });
+    size = Number(head.headers.get("Content-Length"));
+    if (!head.ok || !size || head.headers.get("Accept-Ranges") !== "bytes") {
+      throw new Error("Byte ranges unavailable");
+    }
+    etag = head.headers.get("ETag") ?? undefined;
+  }
+  return {
+    size,
+    async read(offset, length) {
+      const end = offset + length - 1;
+      const headers = new Headers({ Range: `bytes=${offset}-${end}` });
+      if (etag && !etag.startsWith("W/")) headers.set("If-Range", etag);
+      const response = await fetch(target, { ...options, headers });
+      const tag = response.headers.get("ETag");
+      const declared = response.headers.get("Content-Length");
+      if (
+        response.status !== 206 ||
+        response.headers.get("Content-Range") !== `bytes ${offset}-${end}/${size}` ||
+        (etag && tag !== etag) || (declared !== null && Number(declared) !== length) || !response.body
+      ) {
+        await response.body?.cancel();
+        throw new Error("Disc range or ETag changed");
+      }
+      etag ??= tag ?? undefined;
+      const bytes = new Uint8Array(length);
+      let received = 0;
+      const reader = response.body.getReader();
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        if (received + value.length > length) {
+          await reader.cancel();
+          throw new Error("Oversized HTTP range");
+        }
+        bytes.set(value, received);
+        received += value.length;
+      }
+      if (received !== length) throw new Error("Truncated HTTP range");
+      return bytes;
+    },
+  };
+}
+
+export function fromPort(
+  port: MessagePort,
+  resource: string,
+  name: string,
+  size: number,
+  signal: AbortSignal,
+): Source {
+  port.start();
+  return {
+    size,
+    async read(offset, length) {
+      signal.throwIfAborted();
+      const requestId = crypto.randomUUID();
+      return new Promise<Bytes>((resolve, reject) => {
+        function cleanup() {
+          port.removeEventListener("message", receive);
+          signal.removeEventListener("abort", cancel);
+          clearTimeout(timer);
+        }
+        function cancel() {
+          cleanup();
+          reject(new Error("Studio read cancelled or timed out"));
+        }
+        function receive({ data }: MessageEvent) {
+          if (data?.requestId !== requestId || data.type !== "bof3:read-range-result") return;
+          cleanup();
+          if (
+            !data.ok || data.offset !== offset || data.length !== length ||
+            !(data.buffer instanceof ArrayBuffer) || data.buffer.byteLength !== length
+          ) {
+            reject(new Error("Invalid Studio range"));
+          } else resolve(new Uint8Array(data.buffer));
+        }
+        const timer = setTimeout(cancel, 15000);
+        port.addEventListener("message", receive);
+        signal.addEventListener("abort", cancel, { once: true });
+        try {
+          port.postMessage({ type: "bof3:read-range", requestId, resource, name, offset, length });
+        } catch (error) {
+          cleanup();
+          reject(error);
+        }
+      });
+    },
+  };
+}
+
+export class BlockCache {
+  private blocks = new Map<string, Bytes>();
+  private pending = new Map<string, Promise<Bytes>>();
+  private bytesStreamed = 0;
+  private totalBytes = 0;
+  private requests = 0;
+  private hits = 0;
+  private next = 0;
+  private resident = 0;
+  private closed = false;
+
+  constructor(private limit = 24 * 1024 * 1024) {}
+
+  close() {
+    this.closed = true;
+    this.blocks.clear();
+    this.pending.clear();
+    this.resident = 0;
+  }
+
+  telemetry() {
+    const { bytesStreamed, totalBytes, requests, hits } = this;
+    return { bytesStreamed, totalBytes, requests, cacheHitRate: hits / (requests + hits || 1) };
+  }
+
+  private async block(source: Source, key: number, start: number) {
+    if (this.closed) throw new Error("Stream closed");
+    const id = key + ":" + start;
+    const cached = this.blocks.get(id);
+    if (cached) {
+      this.hits++;
+      this.blocks.delete(id);
+      this.blocks.set(id, cached);
+      return cached;
+    }
+    const pending = this.pending.get(id);
+    if (pending) return pending;
+    const length = Math.min(source.size - start, blockSize);
+    this.requests++;
+    const request = source.read(start, length).then((bytes) => {
+      if (this.closed || bytes.length !== length) throw new Error("Incomplete stream read");
+      this.bytesStreamed += length;
+      this.resident += length;
+      this.blocks.set(id, bytes);
+      while (this.resident > this.limit && this.blocks.size) {
+        const [old, block] = this.blocks.entries().next().value!;
+        this.resident -= block.length;
+        this.blocks.delete(old);
+      }
+      return bytes;
+    }).finally(() => this.pending.delete(id));
+    this.pending.set(id, request);
+    return request;
+  }
+
+  open(source: Source): Read {
+    const size = source.size;
+    if (!Number.isSafeInteger(size) || size <= 0) throw new Error("Invalid stream size");
+    const key = ++this.next;
+    this.totalBytes += size;
+    return async (position, length) => {
+      if (
+        !Number.isSafeInteger(position) || position < 0 || !Number.isSafeInteger(length) || length < 0
+      ) {
+        throw new RangeError("Invalid byte range");
+      }
+      const count = Math.max(0, Math.min(size - position, length));
+      let copied = 0;
+      let output: Bytes | undefined;
+      while (copied < count) {
+        const at = position + copied;
+        const start = at - at % blockSize;
+        const bytes = await this.block(source, key, start);
+        const part = bytes.subarray(at - start, at - start + count - copied);
+        if (part.length === count) return part;
+        output ??= new Uint8Array(count);
+        output.set(part, copied);
+        copied += part.length;
+      }
+      return output ?? new Uint8Array();
+    };
+  }
+
+  mount(fs: StreamFS, path: string, source: Source) {
+    const read = this.open(source);
+    const node = fs.create(path, 0o444);
+    node.usedBytes = source.size;
+    node.bof3Read = read;
+  }
+}
