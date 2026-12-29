@@ -419,6 +419,7 @@ public:
             .drag = spec.drag,
             .velocity_aligned = spec.velocity_aligned,
             .world_anchored = spec.world_anchored,
+            .animated_lifetime = spec.animated_lifetime,
         });
     }
 

@@ -2,6 +2,21 @@
 // Requires LightUbo/LightCompositeModUbo, scene/mask/texDepth, color_space,
 // light_surface.slang, depth_normals.slang, yoshikawa_stylize, and radiance_gi.slang.
 
+// These gains are linear-light contributions, scaled by the selected effect level.
+static const float kBeamEdge = 0.145;
+static const float kBeamFill = 0.058;
+static const float kBeamGround = 0.105;
+static const float kPresenceFill = 0.032;
+static const float kPresenceRim = 0.083;
+static const float kCrestGain = 0.23;
+static const float kCrestLimit = 0.22;
+static const float kFocusGain = 0.085;
+static const float kArenaRim = 0.072;
+static const float kAuraHalo = 0.115;
+static const float kAuraRays = 0.098;
+static const float kEchoWidth = 1.65;
+static const float kEchoIntensity = 0.42;
+
 float evalBattleImpactRefraction(float2 p, float2 maskToSrc, float2 invSceneSize,
                                  inout float3 baseSrgb)
 {
@@ -16,6 +31,11 @@ float evalBattleImpactRefraction(float2 p, float2 maskToSrc, float2 invSceneSize
                      ? exp(-crest * crest) * (1.0 - prog)
                      : exp(-(dist * dist) / max(rad * rad * 0.45, 16.0)) * (1.0 - prog) *
                            sin(dist * 0.45 - prog * 9.0);
+    if (battleImpactPos.w < 0.0)
+    {
+        float echo = crest + kEchoWidth;
+        wave += kEchoIntensity * exp(-echo * echo) * (1.0 - prog);
+    }
     // Diorama uses the crest for the impact. Keep the underlying pose and its
     // shadow registered to the same pixel, including thin weapon silhouettes.
     float strength = max(wave, 0.0) * battleImpactColor.w * min(modernParams.z, 1.25);
@@ -83,8 +103,8 @@ float3 combatantPresence(float3 silhouette, float3 key, float team, float visibi
     // shift lives on the lit edge, leaving the original interior palette intact.
     float side = saturate(dot(silhouette.xy, key.xy) * 2.0);
     float3 pigment = lerp(float3(0.85, 0.94, 1.0), float3(1.0, 0.93, 0.82), saturate(0.5 + team * 0.5));
-    float keyFill = 0.012 * saturate(dot(silhouette, key)) * min(modernParams.z, 1.0);
-    float rim = min(0.038 * side * rimStrength, 0.045);
+    float keyFill = kPresenceFill * saturate(dot(silhouette, key)) * min(modernParams.z, 1.0);
+    float rim = kPresenceRim * saturate(side * rimStrength);
     return (keyFill + pigment * rim) * (visibility * ink * saturate(depthWetParams.w));
 }
 
@@ -117,11 +137,11 @@ float3 evalCharacterAuraAndBeam(float2 pos, float4 anchorPos, float4 anchorCol, 
         float beam = colX * envY * wave * anchorCol.w * str;
         if (actor)
         {
-            add += beamCol * min(beam * (edge ? 0.052 : 0.020), 0.052) * inkGate;
+            add += beamCol * min(beam * (edge ? kBeamEdge : kBeamFill), kBeamEdge) * inkGate;
         }
         else
         {
-            add += beamCol * min(beam * 0.036, 0.038) * inkGate;
+            add += beamCol * kBeamGround * saturate(beam) * inkGate;
         }
     }
 
@@ -130,12 +150,12 @@ float3 evalCharacterAuraAndBeam(float2 pos, float4 anchorPos, float4 anchorCol, 
         float torso = torsoWeight(float2(dx, dy), 24.0) * inkGate;
         float breathe = 0.82 + 0.18 * sin(animTime * 1.35 + dy * 0.04);
         if (edge)
-            add += col * min(0.036 * breathe * str, 0.038) * torso;
+            add += col * kBeamGround * saturate(breathe * str) * torso;
         if (!muted && maxBase > 0.40)
         {
             float2 d = float2(dx * 0.06, (dy + 14.0) * 0.045);
             float body = exp(-dot(d, d)) * smoothstep(0.40, 0.56, maxBase);
-            add += lerp(col, 1.0, 0.25) * (0.020 * breathe * body * str * torso);
+            add += lerp(col, 1.0, 0.25) * (kBeamFill * breathe * body * str * torso);
         }
     }
     return add;
@@ -154,14 +174,14 @@ float3 evalModernBattleArenaFx(float2 p, float3 litLin, float4 material, bool gr
             float ed = length(float2(af.x / 22.0, af.y / 10.5));
             float pool = exp(-ed * ed * 2.1);
             litLin += (1.0 - min(litLin, float3(0.95, 0.95, 0.95))) *
-                      float3(1.0, 0.90, 0.68) * min(pool * 0.030 * bmLvl, 0.036) * lumaGate;
+                      float3(1.0, 0.90, 0.68) * kFocusGain * saturate(pool * bmLvl) * lumaGate;
         }
         else if (actor && edge)
         {
             float footGap = abs(af.y + actorHeight(material.a));
             float focus = torsoWeight(af, 22.0) * (1.0 - smoothstep(6.0, 12.0, footGap));
             litLin += (1.0 - min(litLin, float3(0.95, 0.95, 0.95))) *
-                      float3(1.0, 0.92, 0.72) * min(0.030 * bmLvl, 0.034) * bmInk * focus;
+                      float3(1.0, 0.92, 0.72) * kFocusGain * saturate(bmLvl) * bmInk * focus;
         }
     }
     if (ground && !muted && battleFocusPos.z > -500.0)
@@ -171,7 +191,7 @@ float3 evalModernBattleArenaFx(float2 p, float3 litLin, float4 material, bool gr
         float breath = 0.80 + 0.20 * sin(eyeCandyTime.x * 2.6);
         float ring = (1.0 - smoothstep(0.04, 0.18, abs(ed - 1.0))) * breath;
         litLin += (1.0 - min(litLin, float3(0.95, 0.95, 0.95))) *
-                  float3(1.0, 0.84, 0.56) * min(ring * 0.024 * bmLvl, 0.026) * lumaGate;
+                  float3(1.0, 0.84, 0.56) * kArenaRim * saturate(ring * bmLvl) * lumaGate;
     }
     // A lantern, crystal or authored brightmap can emit without being a spell.
     bool emitter = max3(material.rgb) > 0.04;
@@ -179,12 +199,12 @@ float3 evalModernBattleArenaFx(float2 p, float3 litLin, float4 material, bool gr
     bool transient = int(material.a * 255.0 + 0.5) == 253;
     if (casting && !actor && !emitter)
         litLin *= 1.0 - 0.07 * min(bmLvl, 1.0);
-    if (!muted && emitter && (!hasDioramaDetails() || (casting && transient)))
+    if (!muted && emitter && (!transient || casting))
     {
         float pulse = 0.72 + 0.28 * sin(eyeCandyTime.x * 2.1);
         litLin += (1.0 - min(litLin, float3(0.95, 0.95, 0.95))) *
                   (material.rgb * 0.6 + float3(0.4, 0.4, 0.4)) *
-                  min(0.024 * pulse * bmLvl, 0.028);
+                  kArenaRim * saturate(pulse * bmLvl);
     }
     if (actor && edge && doGi && !muted && bmInk > 0.001)
     {
@@ -197,12 +217,12 @@ float3 evalModernBattleArenaFx(float2 p, float3 litLin, float4 material, bool gr
         float3 bossRim = lerp(float3(0.76, 0.54, 1.00), float3(1.00, 0.80, 0.44),
                               clamp(toweringWeight, 0.0, 1.0));
         litLin += (1.0 - min(litLin, float3(0.95, 0.95, 0.95))) * bossRim *
-                  min(0.030 * bmLvl * toweringWeight, 0.032) * breathe * bmInk;
+                  kArenaRim * saturate(bmLvl * toweringWeight) * breathe * bmInk;
     }
     if (impactCrest > 0.001)
     {
         litLin += (1.0 - min(litLin, float3(0.95, 0.95, 0.95))) *
-                  battleImpactColor.rgb * min(impactCrest * 0.015, 0.018) * bmInk;
+                  battleImpactColor.rgb * min(impactCrest * kCrestGain, kCrestLimit) * bmInk;
     }
     if (depthWetParams.y > 0.5 && ground && !emitter && lumaGate > 0.0)
     {
@@ -225,17 +245,12 @@ float3 evalModernBattleArenaFx(float2 p, float3 litLin, float4 material, bool gr
 bool spellPrismTap(float2 pos, float2 maskToSrc, float2 invSceneSize, out float2 uv)
 {
     float4 tap = surface(pos);
-    bool details = hasDioramaDetails();
     uv = 0.0;
-    if (details)
-    {
-        if (int(tap.a * 255.0 + 0.5) != 253 || max3(tap.rgb) <= 0.04)
-            return false;
-        float2 inset = 0.5 / max(maskToSrc, 1.0);
-        pos = floor(pos) + clamp(frac(pos), inset, 1.0 - inset);
-    }
-    else if (tap.a < 0.10)
+    if (int(tap.a * 255.0 + 0.5) != 253 || max3(tap.rgb) <= 0.04)
         return false;
+    float2 inset = 0.5 / max(maskToSrc, 1.0);
+    pos = floor(pos) + clamp(frac(pos), inset, 1.0 - inset);
+
     uv = clamp(srcRect.xy + pos * maskToSrc, srcRect.xy + 0.5,
                srcRect.xy + srcRect.zw - 0.5) * invSceneSize;
     return true;
@@ -243,14 +258,15 @@ bool spellPrismTap(float2 pos, float2 maskToSrc, float2 invSceneSize, out float2
 
 float3 shadeSpellPrism(float3 baseSrgb, float3 litLin, float3 refracted, bool hdrActive)
 {
-    static const float kRefractionMix = 0.12;
+    static const float kRefractionMix = 0.32;
+    static const float kRefractionLimit = 0.115;
     if (hasDioramaDetails())
     {
         // Only the painted color bends. Keep accumulated light, including HDR
         // energy above reference white, and leave the darkest inks intact.
         float3 base = sceneLinear(baseSrgb);
         float3 change = (sceneLinear(refracted) - base) * kRefractionMix;
-        float3 limit = min(0.045, base * 0.25);
+        float3 limit = min(kRefractionLimit, base * kRefractionMix);
         return max(0.0, litLin + clamp(change, -limit, limit));
     }
     float3 sampleLin = hdrActive ? pow(max(refracted, 0.0), 2.2) : srgbToLinear(refracted);
@@ -262,34 +278,39 @@ float3 evalElementalSpellPrism(float2 p, float3 baseSrgb, float3 litLin, float4 
                                bool hdrActive)
 {
     static const float kMinDispSq = 0.01;
-    static const float kFrostPrismOffsetX = 0.40;
+    static const float kFrostPrismOffsetX = 0.85;
     static const float kCoronaBase = 0.75;
     static const float kCoronaAmp = 0.25;
     static const float kCoronaSpeed = 2.9;
     static const float kCoronaSpatialFreq = 0.35;
-    static const float kCoronaGain = 0.038;
-    static const float kHolyCoronaGain = 0.048;
+    static const float kCoronaGain = 0.125;
+    static const float kHolyCoronaGain = 0.165;
     static const float kHighlightCap = 0.95;
 
-    float2 disp = yoshikawaSpellPrismOffset(retailElem, p, t);
+    static const float kHeatScale = 2.45;
+    static const float kWarmBias = 1.35;
+    static const float kTransientMask = 253.0;
+    if (int(material.a * 255.0 + 0.5) != int(kTransientMask))
+        return litLin;
+    // Unaspected breaths still carry the flame pigment of the retail ribbon.
+    bool warm = material.r > kWarmBias * material.b;
+    int element = retailElem == 0 && warm ? kSpellElemFire : retailElem;
+    float2 disp = kHeatScale * yoshikawaSpellPrismOffset(element, p, t);
     float2 uv;
     if (dot(disp, disp) > kMinDispSq && spellPrismTap(p + disp, maskToSrc, invSceneSize, uv))
-        return shadeSpellPrism(baseSrgb, litLin, scene.SampleLevel(uv, 0.0).rgb, hdrActive);
-    if (retailElem == kSpellElemFrost)
+        litLin = shadeSpellPrism(baseSrgb, litLin, scene.SampleLevel(uv, 0.0).rgb, hdrActive);
+    if (element == kSpellElemFrost)
     {
         float2 off = float2(kFrostPrismOffsetX, 0.0);
         float2 uvB;
-        if (!spellPrismTap(p + off, maskToSrc, invSceneSize, uv) ||
-            !spellPrismTap(p - off, maskToSrc, invSceneSize, uvB))
-            return litLin;
-        float3 prism = float3(scene.SampleLevel(uv, 0.0).r, baseSrgb.g,
-                              scene.SampleLevel(uvB, 0.0).b);
-        return shadeSpellPrism(baseSrgb, litLin, prism, hdrActive);
+        if (spellPrismTap(p + off, maskToSrc, invSceneSize, uv) &&
+            spellPrismTap(p - off, maskToSrc, invSceneSize, uvB))
+        {
+            float3 prism = float3(scene.SampleLevel(uv, 0.0).r, baseSrgb.g,
+                                  scene.SampleLevel(uvB, 0.0).b);
+            litLin = shadeSpellPrism(baseSrgb, litLin, prism, hdrActive);
+        }
     }
-    // A travelling prism passes through zero at each reversal. Switching to
-    // a corona there would add an unrelated pulse twice per wave.
-    if (hasDioramaDetails() && retailElem != 0 && retailElem != kSpellElemHoly)
-        return litLin;
     float corona =
         kCoronaBase + kCoronaAmp * sin(t * kCoronaSpeed + (p.x - p.y) * kCoronaSpatialFreq);
     float gain = (retailElem == kSpellElemHoly) ? kHolyCoronaGain : kCoronaGain;
@@ -328,11 +349,22 @@ float3 evalCombatantAuras(float2 p, float3 litLin, YoshikawaSurfaceInfo surf, bo
         float4 ac = combatants[a].anchorCol;
         add += evalCharacterAuraAndBeam(p, ap, ac, surf.isSprite, ink, surf.maxBase, time, muted, edge);
         if (!sacred)
+        {
+            if (surf.isGround && !muted)
+            {
+                static const float2 kFootprint = float2(14.0, 6.0);
+                static const float kInnerEdge = 0.04;
+                static const float kOuterEdge = 0.23;
+                float distance = abs(length(float2(dx, dy) / kFootprint) - 1.0);
+                float outline = 1.0 - smoothstep(kInnerEdge, kOuterEdge, distance);
+                add += ac.rgb * (kAuraHalo * outline * ap.w * ink);
+            }
             continue;
+        }
         if (surf.isGround && dy > -12.0 && dy < 16.0)
         {
             float halo = yoshikawaSacredCrestHalo(dx, dy, time);
-            add += ac.rgb * min(halo * 0.040 * ap.w, 0.042) * ink;
+            add += ac.rgb * kAuraHalo * saturate(halo * ap.w) * ink;
         }
         if (!muted && dy < 10.0 && dy > -46.0)
         {
@@ -340,7 +372,7 @@ float3 evalCombatantAuras(float2 p, float3 litLin, YoshikawaSurfaceInfo surf, bo
             float2 offset = dx + float2(6.5, -6.5);
             float2 beams = exp(-offset * offset / 14.0);
             float rays = (beams.x + beams.y) * envY * (0.76 + 0.24 * sin(time * 2.5 - dy * 0.14));
-            add += ac.rgb * min(rays * 0.036 * ap.w, 0.044) * ink;
+            add += ac.rgb * kAuraRays * saturate(rays * ap.w) * ink;
         }
     }
     return litLin + (1.0 - min(litLin, float3(0.95, 0.95, 0.95))) * add * saturate(depthWetParams.w);

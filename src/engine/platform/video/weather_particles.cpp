@@ -2,6 +2,7 @@
 
 #include "engine/core/text/strings.h"
 #include "engine/platform/video/render_overrides.h"
+#include "engine/platform/video/video.h"
 
 #include <algorithm>
 #include <array>
@@ -167,7 +168,7 @@ constexpr Range kFireflyVy{-0.03F, 0.02F};
 constexpr Range kFireflyLife{3.5F, 6.5F};
 constexpr float kFireflyG = 0.92F;
 constexpr float kFireflyB = 0.42F;
-constexpr float kFireflyAlpha = 0.64F;
+constexpr float kFireflyAlpha = 0.80F;
 constexpr float kFireflyEmissive = 0.68F;
 
 constexpr Range kEmberSize{3.5F, 7.2F};
@@ -198,7 +199,7 @@ constexpr Range kSandYRange{0.05F, 0.95F};
 constexpr SandSpec kSandstormSpec{{0.85F, 1.45F}, {-0.04F, 0.09F}, 22.0F, 2.8F, {0.85F, 1.35F},
                                   0.86F,          0.69F,           0.42F, 0.42F};
 constexpr SandSpec kDustSpec{{0.05F, 0.14F}, {-0.02F, 0.03F}, 7.0F,  3.2F, {2.8F, 5.2F},
-                             0.84F,          0.78F,           0.64F, 0.28F};
+                             0.84F,          0.78F,           0.64F, 0.50F};
 
 constexpr Range kChrysmSize{5.5F, 10.0F};
 constexpr float kChrysmCyanChance = 0.65F;
@@ -211,7 +212,7 @@ constexpr float kChrysmCyanR = 0.45F;
 constexpr float kChrysmCyanG = 0.95F;
 constexpr float kChrysmGoldG = 0.86F;
 constexpr float kChrysmGoldB = 0.48F;
-constexpr float kChrysmAlpha = 0.68F;
+constexpr float kChrysmAlpha = 0.84F;
 constexpr float kChrysmEmissive = 0.65F;
 
 constexpr Range kLeafSize{5.5F, 9.0F};
@@ -228,19 +229,19 @@ constexpr float kPetalB = 0.74F;
 constexpr float kLeafR = 0.62F;
 constexpr float kLeafG = 0.80F;
 constexpr float kLeafB = 0.36F;
-constexpr float kLeafAlpha = 0.58F;
+constexpr float kLeafAlpha = 0.78F;
 
 // Base ambient spawn rates (particles/sec at intensity = 1.0).
 constexpr float kRateRain = 140.0F;
 constexpr float kRateStorm = 260.0F;
 constexpr float kRateSnow = 42.0F;
 constexpr float kRateBlizzard = 125.0F;
-constexpr float kRateDust = 16.0F;
-constexpr float kRateFireflies = 10.0F;
+constexpr float kRateDust = 44.0F;
+constexpr float kRateFireflies = 30.0F;
 constexpr float kRateEmbers = 36.0F;
 constexpr float kRateSandstorm = 165.0F;
-constexpr float kRateChrysm = 24.0F;
-constexpr float kRateLeaves = 14.0F;
+constexpr float kRateChrysm = 46.0F;
+constexpr float kRateLeaves = 36.0F;
 
 struct ParticleSOA
 {
@@ -345,6 +346,7 @@ struct WeatherState
     bool has_global_override = false;
     float logical_view_w = kBaseViewWidth;
     WeatherConfig global_override{};
+    WeatherConfig builtin_config{};
     std::array<std::optional<WeatherConfig>, kAreaOverrideCount> area_overrides{};
     ParticleSOA pool{};
     std::array<std::size_t, kMaxWeatherParticles> light_candidates{};
@@ -497,7 +499,7 @@ WeatherConfig ResolveConfigLocked(const WeatherState& st, std::uint16_t area_id)
     {
         return st.global_override;
     }
-    return WeatherConfig{};
+    return st.builtin_config;
 }
 
 void PushOneLocked(ParticleSOA& pool, ParticleKind kind, ParticleLayer layer, float px, float py,
@@ -719,6 +721,14 @@ float SpawnRateFor(const WeatherConfig& cfg) noexcept
 float EffectiveAlpha(const ParticleSOA& pool, std::size_t i) noexcept
 {
     const float t = std::clamp(pool.life[i] / pool.max_life[i], 0.0F, 1.0F);
+    if ((pool.flags[i] & kParticleFlagAnimatedLifetime) != 0U)
+    {
+        // Keep a readable silhouette through the first third, then fade into the trail.
+        constexpr float kAttack = 0.08F;
+        constexpr float kDecay = 0.68F;
+        const float fade = std::min(1.0F, (1.0F - t) / kDecay);
+        return pool.a[i] * std::min(1.0F, t / kAttack) * fade * fade;
+    }
     const auto kind = static_cast<ParticleKind>(pool.kind[i]);
     if (kind == ParticleKind::Firefly || kind == ParticleKind::ChrysmSparkle ||
         kind == ParticleKind::ArcaneSpark || kind == ParticleKind::HolyMote ||
@@ -1163,7 +1173,8 @@ bool IsWeatherConfigActive(const WeatherConfig& cfg) noexcept
 
 void RefreshHasWeatherConfigLocked(WeatherState& st) noexcept
 {
-    bool active = st.has_global_override && IsWeatherConfigActive(st.global_override);
+    bool active = IsWeatherConfigActive(st.builtin_config) ||
+                  (st.has_global_override && IsWeatherConfigActive(st.global_override));
     if (!active)
     {
         for (const auto& ov : st.area_overrides)
@@ -1230,7 +1241,59 @@ void ClearWeatherModOverrides() noexcept
     }
     st.pool.Reset();
     st.active_count.store(0U, std::memory_order_release);
-    st.has_weather_config.store(false, std::memory_order_release);
+    RefreshHasWeatherConfigLocked(st);
+}
+
+void SetBuiltinWeather(const FieldEnvironment& field, int weather_mode,
+                       int ambient_particles_level) noexcept
+{
+    auto& st = State();
+    // Indexed by the saved weather choice. Script preset numbers have a different order.
+    using enum WeatherPreset;
+    constexpr int kDrizzleMode = 9;
+    constexpr float kDrizzleRate = 0.55F;
+    constexpr auto kPresets =
+        std::to_array<WeatherPreset>({Clear, Fireflies, Rain, Snow, Leaves, Storm, Embers,
+                                      Sandstorm, Chrysm, Rain, Blizzard, Rain});
+    static_assert(kPresets.size() == kShowersMode + 1U);
+    const int mode = std::clamp(weather_mode, 0, kShowersMode);
+    const float rate = mode == kDrizzleMode ? kDrizzleRate : WeatherStrength(field, mode);
+    const auto preset = kPresets[static_cast<std::size_t>(mode)];
+    const auto cfg = MakeDefaultWeatherConfig(
+        preset, rate * (ambient_particles_level > 0 ? EffectIntensityScalar(ambient_particles_level)
+                                                    : 1.0F));
+    const WeatherLockGuard lock(st.mutex);
+    if (st.builtin_config == cfg)
+    {
+        return;
+    }
+    st.builtin_config = cfg;
+    RefreshHasWeatherConfigLocked(st);
+}
+
+bool UsesWeatherParticlePool(std::uint16_t area_id) noexcept
+{
+    auto& st = State();
+    const WeatherLockGuard lock(st.mutex);
+    // An explicit clear also overrides shader precipitation. Before the first simulation
+    // step, previews and paused frames still need the procedural sky particles.
+    if (st.has_global_override ||
+        (area_id < st.area_overrides.size() && st.area_overrides[area_id]))
+    {
+        return true;
+    }
+    if (st.pool.ambient_area != area_id || st.pool.ambient_preset != st.builtin_config.preset)
+    {
+        return false;
+    }
+    for (std::size_t i = 0; i < st.pool.count; ++i)
+    {
+        if ((st.pool.flags[i] & kParticleFlagAmbient) != 0U)
+        {
+            return true;
+        }
+    }
+    return false;
 }
 
 WeatherConfig GetEffectiveWeather(std::uint16_t area_id) noexcept
@@ -1351,7 +1414,7 @@ EmitMotion ResolveEmitMotion(ParticleSOA& pool, const ParticleEmitParams& params
         motion = {kEmitRainVx, std::max(kEmitRainMinSpeed, params.speed),
                   kEmitRainWidth * size_scale, kEmitRainHeight * size_scale};
     }
-    else if (params.kind == ParticleKind::DesertSand)
+    else if (params.kind == ParticleKind::DesertSand && !params.animated_lifetime)
     {
         motion.vx = std::max(kEmitSandMinSpeed, params.speed);
         motion.vy = pool.NextRange(kEmitSandVyMin, kEmitSandVyMax);

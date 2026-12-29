@@ -116,8 +116,16 @@ TEST_CASE("weather_particles: wind scales consistently and only ambient drops re
     StepWeatherParticles(0.05F, 9U);
     CHECK(ActiveParticleCount() == 1U);
 
-    // Reject unsupported schema version.
+    // Scripted weather takes priority over the built-in setting, including an explicit clear.
+    SetBuiltinWeather({}, kShowersMode, 2);
+    CHECK(GetEffectiveWeather(9U).preset == WeatherPreset::Clear);
     ClearWeatherModOverrides();
+    CHECK(GetEffectiveWeather().preset == WeatherPreset::Rain);
+    StepWeatherParticles(0.1F);
+    CHECK(ActiveParticleCount() > 0U);
+    SetBuiltinWeather({}, 0, 0);
+    StepWeatherParticles(0.1F);
+    CHECK(ActiveParticleCount() == 0U);
 }
 
 TEST_CASE("weather_particles: fixed SOA pool cap, swap-remove, depth sort, and RC lights")

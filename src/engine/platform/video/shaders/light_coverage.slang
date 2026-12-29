@@ -17,6 +17,7 @@ public static const uint kMaskFlagDiorama = 1u << 4u;
 public static const uint kMaskFlagModernShadows = 1u << 5u;
 public static const uint kMaskFlagModernLighting = 1u << 6u;
 public static const uint kMaskFlagIndoorScene = 1u << 7u;
+public static const uint kMaskFlagSpellImpact = 1u << 8u;
 public static const uint kMaskFlagWorldLights = kMaskFlagDiorama | kMaskFlagModernLighting;
 public static const uint kMaskFlagShadowMask = kMaskFlagDiorama | kMaskFlagModernShadows;
 

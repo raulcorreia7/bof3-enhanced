@@ -282,7 +282,9 @@ struct GPUPresentConfig
     [[nodiscard]] bool SceneEffectsEnabled() const noexcept
     {
         return radiance_cascades != 0 || soft_shadows != 0 || light_controls.Enabled() ||
-               field_effects.surface_sheen != 0 || render_overrides_scene;
+               field_effects.surface_sheen != 0 || field_effects.status_aura_fx != 0 ||
+               field_effects.spell_particles != 0 || field_effects.combat_particles != 0 ||
+               render_overrides_scene;
     }
 
     [[nodiscard]] bool PostNeedsDepth() const noexcept

@@ -141,7 +141,7 @@ float4 shadeField(FragmentInput input)
     float yaw = camera.z;
     int mode = int(styleParams.x + 0.5);
 
-    if ((flags & 16) != 0 && !(mode == 4 && region == 2) && (fxScale.x < 0.5 || ground))
+    if ((flags & 16) != 0)
         base += particles(p, t, region, cam, yaw, aa, sizeScale) * fxScale.w;
     if (mode != 0 && !spellEmit)
     {

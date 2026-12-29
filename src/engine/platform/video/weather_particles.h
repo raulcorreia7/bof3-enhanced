@@ -96,6 +96,8 @@ struct WeatherConfig
     std::uint32_t tint_rgb = 0xFFFFFFU;
     float light_gain = 1.0F; // Radiance Cascades emissive spark multiplier
     bool enabled = false;
+
+    bool operator==(const WeatherConfig&) const = default;
 };
 
 struct ParticleEmitParams
@@ -155,6 +157,12 @@ void ClearAreaWeatherOverride(std::uint16_t area_id) noexcept;
 void ClearWeatherModOverrides() noexcept;
 
 [[nodiscard]] WeatherConfig GetEffectiveWeather(std::uint16_t area_id = 0U) noexcept;
+
+// Feeds built-in Weather and Ambient Particles settings into the CPU pool as the
+// fallback for areas without a mod override. Mod overrides always take precedence.
+[[nodiscard]] bool UsesWeatherParticlePool(std::uint16_t area_id) noexcept;
+void SetBuiltinWeather(const FieldEnvironment& field, int weather_mode,
+                       int ambient_particles_level) noexcept;
 
 // Pre-allocated SOA particle pool operations (zero heap allocations per frame).
 void SeedWeatherParticles(std::uint32_t seed) noexcept;

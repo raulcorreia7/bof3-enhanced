@@ -1,11 +1,13 @@
 #pragma once
 
 #include "engine/platform/video/render_overrides.h"
+#include "engine/platform/video/visual_fx_system.h"
 #include "engine/platform/video/weather_particles.h"
 
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 
 namespace runtime
 {
@@ -152,6 +154,18 @@ struct SustainedStatusVisualProfile
     float emissive = 0.0F;
     std::uint32_t cadence_ticks = 96U;
 };
+
+inline constexpr int kAuraAnchorLiftPx = 14;
+
+[[nodiscard]] float ResolveProfileEmissive(LuminanceClass lum) noexcept;
+[[nodiscard]] bool IsVelocityAlignedFamily(MechanicFamily family) noexcept;
+[[nodiscard]] platform::gfx::VisualMotifDesc
+BuildAbilityBurst(const AbilityVisualProfile& prof,
+                  const platform::gfx::VisualViewportCoord& target,
+                  const platform::gfx::VisualViewportCoord& origin, bool has_origin, bool is_hit,
+                  bool crit_boost, std::size_t count) noexcept;
+[[nodiscard]] std::optional<platform::gfx::VisualMotifDesc>
+BuildActiveSpellTrail(const FieldEnvironment& field, std::uint64_t tick, int level) noexcept;
 
 [[nodiscard]] const AbilityVisualProfile&
 LookupAbilityVisualProfile(std::uint16_t ability_id) noexcept;

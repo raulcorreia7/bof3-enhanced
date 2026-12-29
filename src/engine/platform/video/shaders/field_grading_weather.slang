@@ -21,6 +21,11 @@ float weatherCover(int mode)
 
 float3 particles(float2 p, float t, int region, float2 cam, float yaw, float aa, float sizeScale)
 {
+    static const float kLeafRadius = 1.65;
+    static const float kEmberRadius = 1.42;
+    static const float kDustRadius = 1.12;
+    static const float kDustHalo = 0.40;
+    static const float kHaloRadius = 2.4;
     bool leaf = region == 2;
     bool camp = region == 4;
     if (camp)
@@ -33,7 +38,7 @@ float3 particles(float2 p, float t, int region, float2 cam, float yaw, float aa,
         float x = 0.5 + 0.28 * sin(seed * 41.0 + age * 5.0);
         float2 center = (cell + float2(x, 1.0 - age)) * size;
         float d = length(p - center);
-        float rad = 1.05 * sizeScale;
+        float rad = kEmberRadius * sizeScale;
         if (d > rad + aa)
             return float3(0.0, 0.0, 0.0);
         float2 origin = float2(center.x, (cell.y + 1.0) * size + 8.0);
@@ -59,17 +64,18 @@ float3 particles(float2 p, float t, int region, float2 cam, float yaw, float aa,
         float ang = t * 1.5 + rnd.y * kTwoPi;
         float2 rot = float2(diff.x * cos(ang) - diff.y * sin(ang),
                             diff.x * sin(ang) + diff.y * cos(ang));
-        float rad = 1.15 * sizeScale;
+        float rad = kLeafRadius * sizeScale;
         float d = length(float2(rot.x * 0.7, rot.y * 1.45));
         float shapeLo = max(rad * 0.15, rad - aa);
         float shape = 1.0 - smoothstep(shapeLo, max(shapeLo + 1e-4, rad + aa), d);
         return float3(0.14, 0.12, 0.02) * shape * fade;
     }
-    float rad = 0.90 * sizeScale;
+    float rad = kDustRadius * sizeScale;
     float dotLo = max(rad * 0.15, rad - aa);
     float dotShape = 1.0 - smoothstep(dotLo, max(dotLo + 1e-4, rad + aa), length(diff));
     float3 tint = region == 6 ? float3(0.18, 0.15, 0.10) : float3(0.13, 0.12, 0.09);
-    return tint * dotShape * fade;
+    float halo = 1.0 - smoothstep(0.0, kHaloRadius * rad, length(diff));
+    return tint * (dotShape + kDustHalo * halo) * fade;
 }
 
 // The camera stores the projected displacement of the scenery. Subtract that

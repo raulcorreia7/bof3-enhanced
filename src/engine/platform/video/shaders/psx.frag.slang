@@ -807,10 +807,11 @@ float4 main(
     }
 
     // Marker bit 11 is also used for mirrored sprites and extra map cells.
-    // Canonical VRAM always renders without the Diorama flag.
+    // Canonical VRAM never receives presentation flags.
     const uint spellWash = (1u << 13u) | (1u << 11u);
     const uint spriteQuad = 1u << 10u;
     const uint diorama = 1u << 20u;
+    const uint softenSpellWash = 1u << 25u;
     const uint reducedFlash = 1u << 22u;
     bool texStp = (v.textureMode != 0u) && (texColor.a >= 0.5);
     bool doBlend = isSemiTrans && ((v.textureMode == 0u) || texStp);
@@ -825,7 +826,8 @@ float4 main(
             gain *= 0.76;
         rgb8 = int3(floor(float3(rgb8) * gain + 0.5));
     }
-    if ((v.tpage & (spellWash | spriteQuad)) == spellWash && (fragUbo.fragCtrl.z & diorama) != 0u && doBlend)
+    if ((v.tpage & (spellWash | spriteQuad)) == spellWash &&
+        (fragUbo.fragCtrl.z & softenSpellWash) != 0u && doBlend)
     {
         bool reduced = (fragUbo.fragCtrl.z & reducedFlash) != 0u;
         float gain;

@@ -705,10 +705,11 @@ void CheckBattleSpellWash()
         DrawLightScene(false, 100, 0, {}, {wash, GetTPage(0, 1, 320, 256)});
         return CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
     };
-    const auto original = render(false, true, false);
+    const auto original = render(false, false, false);
     const auto vram = ReadVRAM(0, 0, kSwapBufferWidth, kSwapBufferHeight);
     CHECK((render(true, false, false) == original));
     const auto soft = render(true, true, false);
+    CHECK((render(false, true, false) == soft));
     CHECK(ReadVRAM(0, 0, kSwapBufferWidth, kSwapBufferHeight) == vram);
     const auto reduced = render(true, true, true);
     CHECK(ReadVRAM(0, 0, kSwapBufferWidth, kSwapBufferHeight) == vram);
@@ -718,6 +719,8 @@ void CheckBattleSpellWash()
     // Traditional presentation uses the peak across all four corners. A wash
     // reduced at the source must leave the global HUD damping inactive.
     const auto& present = platform::gfx::detail::ActiveGPU().present;
+    CHECK(present.frame_flash_peak == 0.0F);
+    CHECK((render(false, true, true) == reduced));
     CHECK(present.frame_flash_peak == 0.0F);
     CHECK((render(false, false, true) == original));
     CHECK(present.frame_flash_peak == doctest::Approx(224.0F / 255.0F));

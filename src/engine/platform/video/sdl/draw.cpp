@@ -120,6 +120,8 @@ void PushFragUniforms(SDL_GPUCommandBuffer* cmd, unsigned dither_scale, bool can
     constexpr std::uint32_t kOverlayLayerFlagBit = 1U << 15U;
     constexpr std::uint32_t kReducedFlashBit = 1U << 22U;
     constexpr std::uint32_t kGeneratedTextureBit = 1U << 23U;
+    constexpr std::uint32_t kWorldCoverageBit = 1U << 24U;
+    constexpr std::uint32_t kSpellWashBit = 1U << 25U;
     const std::uint32_t dither_off_x = static_cast<std::uint32_t>(offset_x_extra) & kTwoBitMask;
     const std::uint32_t tex_policy =
         static_cast<std::uint32_t>(ActiveGPU().present.texture_policy) & kTwoBitMask;
@@ -134,10 +136,11 @@ void PushFragUniforms(SDL_GPUCommandBuffer* cmd, unsigned dither_scale, bool can
     {
         ++tex_scale_shift;
     }
-    constexpr std::uint32_t kWorldCoverageBit = 1U << 24U;
     const auto& present = ActiveGPU().present;
     const bool world_coverage = present.scene_layer == psx::SceneLayer::World &&
                                 (present.SceneEffectsEnabled() || present.field_effects.Enabled());
+    const bool spell_wash = present.scene_layer == psx::SceneLayer::World &&
+                            (present.light_controls.spell_impact_fx > 0 || present.flash_reduction);
     const std::uint32_t base_flags =
         canonical ? 0U
                   : ((ActiveGPU().present.color_24bit ? 1U : 0U) | (encoded_filter << 1U) |
@@ -145,7 +148,7 @@ void PushFragUniforms(SDL_GPUCommandBuffer* cmd, unsigned dither_scale, bool can
                      (DitherOverrideBits() << kDitherShift) | (use_msaa ? kMsaaFlagBit : 0U) |
                      (dither_off_x << kDitherOffShift) | (tex_policy << kTexPolicyShift) |
                      (is_overlay ? kOverlayLayerFlagBit : 0U) | pixel_smooth_bits |
-                     (world_coverage ? kWorldCoverageBit : 0U) |
+                     (world_coverage ? kWorldCoverageBit : 0U) | (spell_wash ? kSpellWashBit : 0U) |
                      (ActiveGPU().present.flash_reduction ? kReducedFlashBit : 0U) |
                      (run && run->generated ? kGeneratedTextureBit : 0U) | DioramaFragFlagBits());
     const std::uint32_t shader_flags =
@@ -464,6 +467,7 @@ FragUbo LightMaskUniforms(const FieldEnvironment& field, bool world, bool keyed,
     constexpr Uint32 kModernShadowMask = 1U << 5U;
     constexpr Uint32 kModernLightingSources = 1U << 6U;
     constexpr Uint32 kIndoorScene = 1U << 7U;
+    constexpr Uint32 kSpellImpact = 1U << 8U;
     const auto& present = ActiveGPU().present;
     const bool modern_shadows = present.light_controls.modern_shadows && present.soft_shadows != 0;
     const bool modern_lighting = present.light_controls.modern_lighting;
@@ -475,6 +479,8 @@ FragUbo LightMaskUniforms(const FieldEnvironment& field, bool world, bool keyed,
             kWorld | ((field.flags & SceneEnvFlagChrysm) != 0U ? kChrysm : 0U) |
             (all_lighting ? kAllLighting : 0U) | (battle_arena_sources ? kBattleArenaSources : 0U) |
             (present.light_controls.diorama_details ? kDioramaMaterialSources : 0U) |
+            (present.light_controls.spell_impact_fx && !present.flash_reduction ? kSpellImpact
+                                                                                : 0U) |
             (modern_shadows ? kModernShadowMask : 0U) |
             (modern_lighting ? kModernLightingSources : 0U) | (indoor_scene ? kIndoorScene : 0U);
     }

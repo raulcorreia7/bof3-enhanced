@@ -428,6 +428,7 @@ inline int ComputeRenderExtraCols(int present_extra, bool keep_overscan, bool so
 void ClearLightPages(bool preserve_overlays = false) noexcept;
 void PrepareLightPipeline(PostPassResource& slot);
 void ClearPostPage(PostSlot slot, unsigned width, const SDL_Rect& clear);
+void StepSceneParticles(GPUContext& gpu, const FieldEnvironment& field, int logical_w) noexcept;
 void ActivateWorldLightPage(FieldEnvironment environment);
 void SetSceneLayerNow(psx::SceneLayer layer, FieldEnvironment environment);
 void SetDrawBucketNow(psx::DrawBucket bucket);

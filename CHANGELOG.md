@@ -11,6 +11,9 @@ All user-visible changes to the port. The format follows
 - Increased the reach and color of lamps, windows, and spells. Scene presets now step up light,
   shadow, and material effects while keeping scenery brightness at 100%. Expanded the ranges for
   light intensity, reach, shadow strength, and scenery brightness.
+- Spell particles follow active casts and dragon breaths. Combat hits, impact rings, status auras
+  and elemental lighting now work independently of Diorama. Scripted particles can opt into animated
+  shapes with `animated_lifetime`.
 
 ### Fixed
 

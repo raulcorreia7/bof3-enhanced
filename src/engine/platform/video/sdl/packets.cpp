@@ -935,7 +935,7 @@ bool IsSpellWash(const std::array<GPUVertex, kQuadVertices>& verts, const Polygo
     const auto& gpu = ActiveGPU();
     const auto& present = gpu.present;
     const auto& light = present.light_controls;
-    if (!light.diorama_details || (light.spell_impact_fx <= 0 && !present.flash_reduction) ||
+    if ((light.spell_impact_fx <= 0 && !present.flash_reduction) ||
         present.scene_layer != psx::SceneLayer::World ||
         !IsBattleRegion(present.pages[DisplayPageIndex(gpu.batch.scissor.y)].environment.region))
     {

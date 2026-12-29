@@ -801,7 +801,24 @@ TEST_CASE("mechanic_catalog and visual_feedback cover all 228 abilities, 18 gene
     CHECK((s_last_mask & runtime::kFeedbackMaskCombat) != 0U);
     CHECK(particles_for(runtime::FeedbackCueID::SpellImpact) > 0U);
     CHECK(particles_for(runtime::FeedbackCueID::OutgoingCrit) == 0U);
+    feat.SetAllowed(false);
+    for (const auto cue :
+         {runtime::FeedbackCueID::Heal, runtime::FeedbackCueID::Revive,
+          runtime::FeedbackCueID::StatusInflict, runtime::FeedbackCueID::StatusRecover})
+    {
+        CHECK(particles_for(cue) > 0U);
+    }
     settings.spell_particles = 0;
+    settings.spell_impact_fx = 2;
+    CHECK(particles_for(runtime::FeedbackCueID::SpellCast) == 0U);
+    CHECK(particles_for(runtime::FeedbackCueID::SpellImpact) == 1U);
+    CHECK(particles_for(runtime::FeedbackCueID::OutgoingCrit) == 1U);
+    settings.spell_impact_fx = 0;
+    settings.experimental_spell_aura_mode = 2;
+    CHECK(particles_for(runtime::FeedbackCueID::SpellImpact) > 0U);
+    settings.experimental_spell_aura_mode = 0;
+    CHECK(particles_for(runtime::FeedbackCueID::SpellImpact) == 0U);
+    feat.SetAllowed(true);
     settings.combat_particles = 2;
     CHECK(particles_for(runtime::FeedbackCueID::OutgoingCrit) > 0U);
     CHECK(particles_for(runtime::FeedbackCueID::SpellImpact) == 0U);
@@ -872,7 +889,9 @@ TEST_CASE("mechanic_catalog and visual_feedback cover all 228 abilities, 18 gene
             mote{};
         CHECK(platform::gfx::FillParticleVertices(mote.data(), mote.size(), 320.0F, 240.0F) ==
               mote.size());
-        CHECK(mote[0].kind == std::floor(mote[0].kind));
+        CHECK(static_cast<int>(mote[0].kind) ==
+              static_cast<int>(platform::gfx::ParticleKind::VenomBubble));
+        CHECK(mote[0].kind > std::floor(mote[0].kind));
         return mote[0].x;
     };
     const float still = field_mote_x(0.0F);
@@ -1058,12 +1077,12 @@ TEST_CASE("data_loaders load TOML overrides and fall back cleanly on missing or 
     std::filesystem::remove_all(tmp_root, ec);
 }
 
-TEST_CASE("feedback combat bursts enable animated_lifetime while field bursts stay integer")
+TEST_CASE("feedback combat and field bursts carry animated lifetime")
 {
     platform::gfx::ClearWeatherModOverrides();
     platform::gfx::SetWeatherVanillaDisabled(false);
 
-    auto check_all_frac = [](bool expect_animated)
+    auto check_all_frac = []()
     {
         platform::gfx::StepWeatherParticles(0.05F);
         std::array<platform::gfx::WeatherParticleVertex, 256> verts{};
@@ -1073,15 +1092,8 @@ TEST_CASE("feedback combat bursts enable animated_lifetime while field bursts st
         for (std::size_t i = 0U; i < n; i += platform::gfx::kVerticesPerWeatherParticle)
         {
             const float frac = verts[i].kind - std::floor(verts[i].kind);
-            if (expect_animated)
-            {
-                CHECK(frac >= 0.124F);
-                CHECK(frac <= 0.376F);
-            }
-            else
-            {
-                CHECK(frac == doctest::Approx(0.0F));
-            }
+            CHECK(frac >= 0.125F);
+            CHECK(frac <= 0.375F);
         }
     };
 
@@ -1090,7 +1102,7 @@ TEST_CASE("feedback combat bursts enable animated_lifetime while field bursts st
     hit.screen_x = 160;
     hit.screen_y = 120;
     runtime::DispatchVisualFeedbackEvent(hit, 2, 0, 0);
-    check_all_frac(true);
+    check_all_frac();
 
     platform::gfx::ClearParticles();
     runtime::FeedbackEvent parry{};
@@ -1098,7 +1110,7 @@ TEST_CASE("feedback combat bursts enable animated_lifetime while field bursts st
     parry.screen_x = 160;
     parry.screen_y = 120;
     runtime::DispatchVisualFeedbackEvent(parry, 2, 0, 0);
-    check_all_frac(true);
+    check_all_frac();
 
     runtime::FeedbackEvent spell{};
     spell.cue = runtime::FeedbackCueID::SpellImpact;
@@ -1111,7 +1123,7 @@ TEST_CASE("feedback combat bursts enable animated_lifetime while field bursts st
     {
         platform::gfx::ClearParticles();
         runtime::DispatchVisualFeedbackEvent(spell, 2, 0, aura_mode);
-        check_all_frac(true);
+        check_all_frac();
     }
 
     platform::gfx::ClearParticles();
@@ -1120,7 +1132,7 @@ TEST_CASE("feedback combat bursts enable animated_lifetime while field bursts st
     chest.screen_x = 160;
     chest.screen_y = 120;
     runtime::DispatchVisualFeedbackEvent(chest, 2, 0, 0);
-    check_all_frac(false);
+    check_all_frac();
 
     // SelfOrigin spells (e.g. Weretiger ID 64) anchor both burst and afterglow at origin.
     platform::gfx::ClearParticles();
@@ -1185,6 +1197,29 @@ TEST_CASE("feedback PR 262: elemental weapons, animated motifs, AoE serial, Tiam
         }
     }
     CHECK(saw_flame_accent);
+
+    // A real overlay can stay active long after anticipation and before any damage cue.
+    FieldEnvironment casting{};
+    casting.region = SceneBattle;
+    casting.active_bmagic_id = 1U;
+    casting.active_actor_x = 240;
+    casting.active_actor_y = 90;
+    casting.target_actor_x = 80;
+    casting.target_actor_y = 140;
+    casting.battle_visual_flags = SceneBattleVisActiveActor | SceneBattleVisTargetActor;
+    platform::gfx::SyncVisualFxFieldControls({.spell_particles = 2});
+    for (const auto ability :
+         std::to_array<std::uint16_t>({93, 96, 99, 100, 102, 105, 106, 70, 85, 107, 120, 126, 151}))
+    {
+        casting.active_ability_id = ability;
+        platform::gfx::ClearParticles();
+        runtime::EmitSustainedBattleAuras(casting, 0, 0U);
+        CHECK(platform::gfx::ActiveParticleCount() == 2U);
+    }
+    platform::gfx::SyncVisualFxFieldControls({});
+    platform::gfx::ClearParticles();
+    runtime::EmitSustainedBattleAuras(casting, 0, 0U);
+    CHECK(platform::gfx::ActiveParticleCount() == 0U);
 
     // Remaining combat motifs emit animated_lifetime fractional kinds.
     for (const auto cue :

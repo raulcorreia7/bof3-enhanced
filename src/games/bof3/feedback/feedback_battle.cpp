@@ -198,9 +198,10 @@ uint8_t FlavorFromElementMask(uint32_t mask)
     return FB_FLAVOR_DEFAULT;
 }
 
-constexpr std::array<int, 6> kNamedBreathOrBeamAbilities = {
-    ABILITY_FIREBREATH,  ABILITY_ICEBREATH,   ABILITY_KAISER_BREATH,
-    ABILITY_DOOM_BREATH, ABILITY_MAIN_CANNON, ABILITY_EYE_BEAM,
+constexpr std::array<int, 9> kNamedBreathOrBeamAbilities = {
+    ABILITY_DREAM_BREATH, ABILITY_VENOM_BREATH, ABILITY_ROTTEN_BREATH,
+    ABILITY_FIREBREATH,   ABILITY_ICEBREATH,    ABILITY_KAISER_BREATH,
+    ABILITY_DOOM_BREATH,  ABILITY_MAIN_CANNON,  ABILITY_EYE_BEAM,
 };
 
 bool IsBreathOrBeamAbility(int ability_id)

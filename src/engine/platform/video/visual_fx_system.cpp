@@ -29,7 +29,24 @@ constexpr float kIntensityBalanced = 1.0F;
 constexpr float kIntensityStrong = 1.28F;
 constexpr float kMaxCustomImpulsePeak = 0.24F;
 constexpr float kMaxPresetImpulseScale = 1.35F;
-constexpr std::uint16_t kStatusPoisonedBit = 1U << 7U;
+
+// Character status bits, in the same display priority as the sustained motes.
+struct AilmentColor
+{
+    std::uint16_t mask;
+    PigmentPair pigment;
+};
+
+constexpr AilmentColor kAilmentColors[] = {
+    {1U << 7U, {0x9BC44EU, 0x4E6828U}}, // Poison
+    {1U << 6U, {0xC4B8F0U, 0x6E64A8U}}, // Sleep
+    {1U << 2U, {0xFFE87AU, 0xB89A3CU}}, // Paralysis
+    {1U << 5U, {0xE8A8D8U, 0x8C5898U}}, // Confusion
+    {1U << 3U, {0x7A7488U, 0x3A3446U}}, // Blindness
+    {1U << 4U, {0x98A2B8U, 0x525C72U}}, // Silence
+    {1U << 8U, {0xB8B4ACU, 0x5E5A54U}}, // Petrification
+    {1U << 11U, {0xF0E4B8U, 0xB8A472U}}, // Egg
+};
 
 // Screen to normalized viewport mapping.
 constexpr float kNormXMin = 0.04F;
@@ -123,7 +140,7 @@ constexpr float kHintThunder = 3.0F;
 constexpr float kHintWind = 4.0F;
 constexpr float kHintEarth = 5.0F;
 constexpr float kHintHoly = 6.0F;
-constexpr float kHintChrysm = 3.0F;
+constexpr float kHintChrysm = 7.0F;
 constexpr float kHintNone = 0.0F;
 
 constexpr std::array<ElementRule, 7> kElementRules = {{
@@ -176,7 +193,7 @@ constexpr std::uint8_t kStanceLearningHint = 11U;
 constexpr PigmentPair kWardPigment{0x8CE4FFU, 0x5C98E8U};
 constexpr PigmentPair kStanceExamPigment{0x7CEBFFU, 0x6280E8U};
 constexpr PigmentPair kStanceDefaultPigment{0xFFE694U, 0xF08C34U};
-constexpr PigmentPair kPoisonPigment{0x9BC44EU, 0x4E6828U};
+constexpr PigmentPair kDousePigment{0x8EC8F0U, 0x4A6E96U};
 constexpr PigmentPair kCursePigment{0x9480B8U, 0x463864U};
 
 CombatantAuraSignature MakeAura(const AuraTier& tier, float beam_strength,
@@ -576,12 +593,18 @@ ResolveCombatantAuraSignature(const BattleCombatantVisual& combatant) noexcept
         return MakeAura(kStatBuffAuraTier, kStatBuffAuraTier.beam_strength,
                         ResolveStatBuffPigment(hint));
     }
-    if ((combatant.status_flags & kStatusPoisonedBit) != 0U)
+    for (const auto& ailment : kAilmentColors)
     {
-        return MakeAura(kAilmentAuraTier, kAilmentAuraTier.beam_strength, kPoisonPigment);
+        if ((combatant.status_flags & ailment.mask) != 0U)
+        {
+            return MakeAura(kAilmentAuraTier, kAilmentAuraTier.beam_strength, ailment.pigment);
+        }
     }
-    if ((combatant.aura_flags & (SceneAuraVulnFire | SceneAuraVulnCurse | SceneAuraStatDebuff)) !=
-        0U)
+    if ((combatant.aura_flags & SceneAuraVulnFire) != 0U)
+    {
+        return MakeAura(kAilmentAuraTier, kAilmentAuraTier.beam_strength, kDousePigment);
+    }
+    if ((combatant.aura_flags & (SceneAuraVulnCurse | SceneAuraStatDebuff)) != 0U)
     {
         return MakeAura(kAilmentAuraTier, kAilmentAuraTier.beam_strength, kCursePigment);
     }

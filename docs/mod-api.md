@@ -424,12 +424,14 @@ are read-only. Active script overrides clear automatically when a script session
 - `particles`: `emit(spec)`, `clear()`, and `count()`. Supported kinds: `"rain"`, `"rain_splash"`,
   `"snow"`, `"firefly"`, `"ember"`, `"desert_sand"`, `"chrysm_sparkle"`, `"leaf_petal"`,
   `"flame_cinder"`, `"frost_shard"`, `"arcane_spark"`, `"holy_mote"`, `"aura_mote"`,
-  `"shimmer_glint"`, `"light_beam"`, and `"star_glimmer"`. Layer values `"effect"` and
-  `"effect_front"` sort strictly behind `GameUI`. Optional fields: `count`, `origin_x`, `origin_y`,
-  `spread_x`, `spread_y`, `speed`, `size`, `life_sec`, `emissive`, `color_rgb` / `color`,
-  `end_color_rgb` / `end_color` (Oklab lifetime color blend), `alpha_scale`, `dir_angle_rad` /
-  `angle`, `cone_half_angle_rad` / `cone`, `gravity`, `drag`, `velocity_aligned`, and
-  `world_anchored`.
+  `"shimmer_glint"`, `"light_beam"`, `"star_glimmer"`, `"slash_arc"`, `"impact_ring"`,
+  `"claw_rend"`, `"lightning_bolt"`, `"venom_bubble"`, `"void_wisp"`, `"rock_debris"`,
+  `"water_droplet"`, `"sacred_sigil"`, `"status_spiral"`, `"sound_wave"`, and `"shield_hex"`. Layer
+  values `"effect"` and `"effect_front"` sort strictly behind `GameUI`. Optional fields: `count`,
+  `origin_x`, `origin_y`, `spread_x`, `spread_y`, `speed`, `size`, `life_sec`, `emissive`,
+  `color_rgb` / `color`, `end_color_rgb` / `end_color` (Oklab lifetime color blend), `alpha_scale`,
+  `dir_angle_rad` / `angle`, `cone_half_angle_rad` / `cone`, `gravity`, `drag`, `velocity_aligned`,
+  `world_anchored`, and `animated_lifetime`.
 
 Limits and invariants:
 

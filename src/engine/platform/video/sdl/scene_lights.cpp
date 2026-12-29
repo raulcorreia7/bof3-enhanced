@@ -570,11 +570,10 @@ void FillBattleImpactFields(LightCompositeModUbo& ubo, int margin,
 }
 
 bool WantsAuraAnchors(const FieldEnvironment& field, float aura_scalar, int aura_mode,
-                      bool diorama_details) noexcept
+                      bool presence) noexcept
 {
     return field.region != SceneMap && field.combatant_count > 0U &&
-           (diorama_details || aura_scalar > kAuraVisibleMin ||
-            aura_mode >= kExperimentalAuraMinMode);
+           (presence || aura_scalar > kAuraVisibleMin || aura_mode >= kExperimentalAuraMinMode);
 }
 
 void FillAnchorRecord(const BattleCombatantVisual& c, int margin, const PresentUbo& view_ubo,
@@ -701,10 +700,15 @@ void FillEyeCandyUboFields(LightCompositeModUbo& ubo, const GPUContext& gpu,
     const auto& lc = gpu.present.light_controls;
     const bool muted = gpu.present.flash_reduction;
     ubo.depth_wet_params[3U] = std::clamp(fade, 0.0F, 1.0F);
+    constexpr float kActiveSpellGlow = 2.25F;
+    const bool active_spell = field.active_bmagic_id != 0U && IsBattleRegion(field.region);
+    const float glow = active_spell ? kActiveSpellGlow : 1.0F;
     ubo.eye_candy_params = {
         EffectIntensityScalar(lc.contact_shadows), EffectIntensityScalar(lc.pbr_micro_relief),
-        static_cast<float>(!lc.reduced_motion && (!lc.diorama_details || lc.impact_motion)),
-        muted ? 0.0F : EffectIntensityScalar(lc.spell_impact_fx)};
+        static_cast<float>(!muted && !lc.reduced_motion &&
+                           (lc.impact_motion || lc.spell_impact_fx || lc.battle_modern_fx ||
+                            lc.experimental_spell_aura_mode)),
+        muted ? 0.0F : glow * EffectIntensityScalar(lc.spell_impact_fx)};
     ubo.eye_candy_time = {
         lc.reduced_motion ? 0.0F : static_cast<float>(field.frame) * kEyeCandyFrameTimeScale,
         field.region == SceneWater ? 1.0F : 0.0F, IsBattleRegion(field.region) ? 1.0F : 0.0F,
@@ -1056,7 +1060,7 @@ void ResetLocalLightTracker() noexcept
     LocalLightTracker().prev_count = 0U;
 }
 
-bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool include_particles,
+bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool include_retail,
                           bool has_depth, float sun_phase)
 {
     auto& mod = view.lights;
@@ -1068,8 +1072,7 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
     mod.view = BuildViewProjectionVec(gpu, view.ubo, has_depth);
     const int margin = (WideLogicalWidth() - kWideBaseWidth) / 2;
     const bool animate = !present.light_controls.reduced_motion && !present.flash_reduction;
-    const LightViewQuery query{field,   view.ubo,         margin, include_particles && animate,
-                               animate, &ProjectViewLight};
+    const LightViewQuery query{field, view.ubo, margin, animate, animate, &ProjectViewLight};
     std::array<RenderDynamicLight, kMaxDynamicLights + FixtureList::kCapacity> lights{};
     const auto count = FillViewLights(lights.data(), kMaxDynamicLights, &query);
     const auto mat = HasRenderMaterialOverrides()
@@ -1102,7 +1105,7 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
         {
             selection.Consider(lights[i], i, tracker);
         }
-        if (want_local_3d && include_particles)
+        if (include_retail)
         {
             const auto page = DisplayPageIndex(static_cast<int>(view.ubo.tex_h));
             const auto& fixtures = present.pages[page].fixtures;
@@ -1271,8 +1274,8 @@ LightAoModUbo BuildLightAoModUbo(const GPUContext& gpu, const FieldEnvironment& 
     const auto& controls = gpu.present.light_controls;
     const auto dust =
         ApplyBoolOverride(gpu.present.field_effects.ambient_particles, atmo.ambient_particles);
-    const bool animate = controls.diorama_details && !controls.reduced_motion &&
-                         !IsBattleRegion(field.region) && !gpu.present.flash_reduction;
+    const bool animate = dust > 0 && !controls.reduced_motion && !IsBattleRegion(field.region) &&
+                         !gpu.present.flash_reduction;
     const bool modern_shadows_active = controls.modern_shadows && eff.soft_shadows != 0;
     const bool trace_3d_active =
         (controls.diorama_details || modern_shadows_active) && eff.soft_shadows != 0 && has_depth;
@@ -1367,16 +1370,21 @@ LightCompositeModUbo BuildLightCompositeModUbo(const GPUContext& gpu, const Fiel
     const float shadow_flags = PackSceneLightFlags(lc, modern_shadows_active);
     ubo.modern_params = {EffectIntensityScalar(lc.pbr_shading), shadow_flags,
                          EffectIntensityScalar(lc.battle_modern_fx), aura_scalar};
+    constexpr int kPrismBit = 1;
+    const bool spell_prism =
+        !muted && !lc.reduced_motion && lc.spell_impact_fx > 0 && field.active_bmagic_id != 0U;
+    const int aura_mode = lc.experimental_spell_aura_mode | (spell_prism ? kPrismBit : 0);
     ubo.exp_mode_params = {
         static_cast<float>(lc.experimental_pbr_mode),
         static_cast<float>(EffectiveExperimentalShadowMode(gpu, field.region)),
-        static_cast<float>(lc.experimental_spell_aura_mode),
+        static_cast<float>(aura_mode),
         ResolveElementalSignature(field.active_element_mask).shader_element_hint};
     const int margin = (WideLogicalWidth() - kWideBaseWidth) / 2;
     const bool battle = IsBattleRegion(field.region);
     const BattleSplit split = battle ? ComputeBattleSplit(field, margin, view.ubo) : BattleSplit{};
     std::size_t active_anchors = 0U;
-    if (WantsAuraAnchors(field, aura_scalar, lc.experimental_spell_aura_mode, lc.diorama_details))
+    if (WantsAuraAnchors(field, aura_scalar, lc.experimental_spell_aura_mode,
+                         lc.diorama_details || lc.battle_modern_fx > 0))
     {
         const bool emit_aura = aura_scalar > kAuraVisibleMin ||
                                lc.experimental_spell_aura_mode >= kExperimentalAuraMinMode;

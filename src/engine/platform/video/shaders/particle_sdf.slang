@@ -351,7 +351,14 @@ float2 impactParticle(int kind, float2 p, float aa, float t)
         float spokes = min(min(q.x, q.y), abs(q.x - q.y) * 0.81);
         float ring = stroke(r - front, 0.14 - 0.09 * t, aa);
         float rays = stroke(spokes, 0.06, aa) * plate(abs(r - front - 0.07) - 0.17, aa);
-        return float2(max(ring, rays) * (1.0 - smoothstep(0.88, 1.0, r)), rays - 0.38 * ring);
+        static const float kEchoOffset = 0.19;
+        static const float kEchoWidth = 0.038;
+        static const float kEchoWeight = 0.58;
+        static const float kWakeFalloff = 32.0;
+        float echo = stroke(r - front + kEchoOffset, kEchoWidth, aa);
+        float wake = exp2(-kWakeFalloff * (r - front) * (r - front));
+        float shell = max(ring, rays) + kEchoWeight * max(echo, wake * (1.0 - t));
+        return float2(shell * (1.0 - smoothstep(0.88, 1.0, r)), rays + ring - echo);
     }
     if (kind == 19) // LightningBolt: one travelling front, no repeated flashes.
     {
@@ -362,6 +369,10 @@ float2 impactParticle(int kind, float2 p, float aa, float t)
         stem = min(stem, segmentDistance(p, a, b));
         float fork = min(segmentDistance(p, b, float2(0.25, 0.45)),
                          segmentDistance(p, float2(0.25, 0.45), float2(0.36, 0.74)));
+        static const float2 kLeaderElbow = float2(-0.40, -0.44);
+        static const float2 kLeaderTip = float2(-0.54, -0.77);
+        fork = min(fork, min(segmentDistance(p, a, kLeaderElbow),
+                             segmentDistance(p, kLeaderElbow, kLeaderTip)));
         float head = min(1.14, 0.02 + t * 2.45);
         float core = stroke(stem, 0.082, aa);
         float edge = 0.29 * stroke(stem, 0.18, aa);
@@ -459,6 +470,18 @@ public float2 evalCombatParticle(int kind, float2 p, float aa, float age, float2
         float falloff = smoothstep(-0.88, 0.10, p.x) * (1.0 - smoothstep(0.08, 0.27, p.x));
         float haze = saturate(1.0 - dot(p * p, float2(1.28, 1.65)));
         ink.x = max(ink.x, 0.58 * tail * falloff + 0.32 * haze * haze);
+    }
+    if (stretched && !roundHead)
+    {
+        // A narrow inner filament and a wider wake share the particle's velocity axis.
+        static const float kWakeWidth = 0.34;
+        static const float kWakeGain = 0.56;
+        static const float kFilamentWidth = 0.072;
+        float taper = saturate(1.0 - dot(p, p));
+        float trail = stroke(p.y, taper * kWakeWidth, aa) * taper;
+        float filament = stroke(p.y, kFilamentWidth, aa) * taper;
+        ink.x = max(ink.x, kWakeGain * trail + filament * (1.0 - t));
+        ink.y += filament;
     }
     float small = smoothstep(0.10, 0.235, max(invSize.x, invSize.y));
     float border = smoothstep(0.87, 0.985, max(abs(p.x), abs(p.y)));

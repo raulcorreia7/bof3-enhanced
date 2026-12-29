@@ -917,6 +917,7 @@ void FeedbackSystem::Disable()
     m_enabled = false;
     m_combat_particles = 0;
     m_spell_particles = 0;
+    m_spell_impact_fx = 0;
     m_battle_modern_fx = 0;
     m_experimental_spell_aura_mode = 0;
     StopAll();
@@ -934,10 +935,11 @@ void FeedbackSystem::OnSettings(const Settings& settings)
         .audio_ducking = settings.feedback_audio_ducking,
     });
     const bool calm = settings.reduced_motion || settings.flash_reduction;
+    m_spell_impact_fx = calm ? 0 : settings.spell_impact_fx;
     m_spell_particles = calm ? 0 : settings.spell_particles;
     SetVisualEffectsLevels(settings.reduced_motion ? 0 : settings.combat_particles,
                            calm ? 0 : settings.battle_modern_fx,
-                           settings.experimental_spell_aura_mode);
+                           calm ? 0 : settings.experimental_spell_aura_mode);
 }
 
 namespace
@@ -1038,7 +1040,7 @@ void FeedbackSystem::OnVBlank(const FeatureVBlankContext& ctx)
     {
         return;
     }
-    if (!m_enabled || !m_allowed || (m_is_focused != nullptr && !m_is_focused()))
+    if (!m_enabled || (m_is_focused != nullptr && !m_is_focused()))
     {
         if (m_mixer.IsActive())
         {
@@ -1055,12 +1057,25 @@ void FeedbackSystem::OnVBlank(const FeatureVBlankContext& ctx)
         {
 #if defined(ENGINE_HAS_SDL)
             const auto cue = events[i].cue;
-            const bool spell = cue == FeedbackCueID::SpellCast || cue == FeedbackCueID::SpellImpact;
+            const bool spell =
+                cue == FeedbackCueID::SpellCast || cue == FeedbackCueID::SpellImpact ||
+                (events[i].spell_id != 0U &&
+                 (cue == FeedbackCueID::Heal || cue == FeedbackCueID::Revive ||
+                  cue == FeedbackCueID::StatusInflict || cue == FeedbackCueID::StatusRecover));
+            const bool crit =
+                cue == FeedbackCueID::IncomingCrit || cue == FeedbackCueID::OutgoingCrit;
+            if (m_spell_impact_fx > 0 && (crit || (spell && cue != FeedbackCueID::SpellCast)))
+            {
+                DispatchSpellImpactRing(events[i], m_spell_impact_fx);
+            }
             const int particles = spell ? m_spell_particles : m_combat_particles;
             runtime::DispatchVisualFeedbackEvent(events[i], particles, m_battle_modern_fx,
                                                  m_experimental_spell_aura_mode);
 #endif
-            (void)m_mixer.Trigger(events[i], now_ms);
+            if (m_allowed)
+            {
+                (void)m_mixer.Trigger(events[i], now_ms);
+            }
         }
     }
     m_mixer.Step(now_ms);
@@ -1133,13 +1148,14 @@ void FeedbackSystem::SyncEnabledMask() noexcept
     if (m_set_enabled != nullptr)
     {
         const std::uint32_t visual_mask =
-            (m_combat_particles > 0 || m_spell_particles > 0 || m_battle_modern_fx > 0)
+            (m_combat_particles > 0 || m_spell_particles > 0 || m_spell_impact_fx > 0 ||
+             m_battle_modern_fx > 0 || m_experimental_spell_aura_mode >= 2)
                 ? (runtime::kFeedbackMaskCombat | runtime::kFeedbackMaskField |
                    runtime::kFeedbackMaskMinigame | runtime::kFeedbackMaskMenuUI)
                 : 0U;
-        const std::uint32_t mask =
-            (m_enabled && m_allowed) ? (m_mixer.ActiveCategoryMask() | visual_mask) : 0U;
-        m_set_enabled(mask);
+        // Scripted and headless replays need visual cues without haptics, shake or ducking.
+        const auto mixer_mask = m_allowed ? m_mixer.ActiveCategoryMask() : 0U;
+        m_set_enabled(m_enabled ? mixer_mask | visual_mask : 0U);
     }
 }
 

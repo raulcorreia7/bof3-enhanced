@@ -2364,10 +2364,11 @@ void CheckScrollingSpellRay()
 {
     const FieldEnvironment saved = g_field_environment;
     g_field_environment = MakeFieldEnv(SceneBattle, 1U);
-    const auto render = [](bool details, bool reduced, std::uint8_t end_u = 255U)
+    const auto render = [](bool details, bool reduced, std::uint8_t end_u = 255U, int level = 1)
     {
         BeginCanvas(2U);
-        platform::gfx::SetSceneLighting(0, 0, {.spell_impact_fx = 1, .diorama_details = details});
+        platform::gfx::SetSceneLighting(0, 0,
+                                        {.spell_impact_fx = level, .diorama_details = details});
         platform::gfx::SetFlashReduction(reduced);
         UploadTexPage16(std::vector<std::uint16_t>(
             static_cast<std::size_t>(kTexPageSize) * kTexPageSize, Rgb5551(8, 10, 12, true)));
@@ -2384,11 +2385,13 @@ void CheckScrollingSpellRay()
         DrawLightScene(false, 100, 0, {}, {ray, ray->tpage});
         return CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
     };
-    const auto original = render(false, false);
+    const auto original = render(false, false, 255U, 0);
     const auto vram = ReadVRAM(0, 0, kSwapBufferWidth, kSwapBufferHeight);
     const auto soft = render(true, false);
     CHECK(ReadVRAM(0, 0, kSwapBufferWidth, kSwapBufferHeight) == vram);
+    CHECK((render(false, false) == soft));
     const auto reduced = render(true, true);
+    CHECK((render(false, true) == reduced));
     const auto red = [](int x, int y) { return GridIdx(x, y, kSwapBufferWidth) * 3U; };
     const auto center = red(70, 54);
     const int backdrop = soft.at(red(16, 54));

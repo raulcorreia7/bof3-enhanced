@@ -201,7 +201,8 @@ LightMaskOut main(PsxVertOut v)
     bool hasSpellMod = battle && lightMaskModUbo.ruleHeader.y != 0;
     int activeLuminous = battle ? max(lightMaskModUbo.ruleHeader.z, 0) : 0;
     int elementHint = battle ? lightMaskModUbo.ruleHeader.w : 0;
-    bool tintCore = details && activeLuminous > 0 && elementHint > 0 && isBattleFxPage;
+    bool spellStyle = details || (fragUbo.fragCtrl.z & kMaskFlagSpellImpact) != 0u;
+    bool tintCore = spellStyle && activeLuminous > 0 && elementHint > 0 && isBattleFxPage;
     // The projected river and sea glints are reflected light. Keep the underlying
     // surface for local shadows and let authored keys or rules override the water.
     bool glint = details && !battle && additive && v.textureMode != 0u &&
@@ -209,7 +210,7 @@ LightMaskOut main(PsxVertOut v)
                  all(v.uvBounds.xy >= int2(96, 16)) && all(v.uvBounds.zw <= int2(191, 63));
     if (additive && !keyed && !glint)
     {
-        if (details && battle && v.textureMode == 0u && flatBattleFlash(v.tpage, v.dither))
+        if (spellStyle && battle && v.textureMode == 0u && flatBattleFlash(v.tpage, v.dither))
             discard;
         float gain;
         if (blend == 3u)

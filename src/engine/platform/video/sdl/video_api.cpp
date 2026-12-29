@@ -298,15 +298,84 @@ void BeginLightPage(FieldEnvironment environment)
     ClearAuxLightPages(gpu, index, width, clear, environment, gpu.motion_state.motion.rendering);
 }
 
+void StepSceneParticles(GPUContext& gpu, const FieldEnvironment& field, int logical_w) noexcept
+{
+    SetWeatherLogicalViewWidth(static_cast<float>(logical_w));
+    SetActiveVisualViewportWidth(logical_w);
+    const auto& effects = gpu.present.field_effects;
+    const std::uint64_t tick = CurrentVideoTick();
+    auto& previous = gpu.present.last_weather_tick;
+    if (IsWeatherVanillaDisabled() || previous == tick)
+    {
+        return;
+    }
+    // Effects advance on guest VBlanks. Cuts and restored saves cannot cause a spawn backlog.
+    constexpr std::uint64_t kMaxSteps = 6U;
+    const auto delta = previous && tick > *previous ? tick - *previous : 1U;
+    const auto steps = delta <= kMaxSteps ? delta : 1U;
+    previous = tick;
+    const float dt_sec = gpu.present.display_pal ? 1.0F / 50.0F : 1.0F / 60.0F;
+
+    float cam_dx_norm = 0.0F;
+    float cam_dy_norm = 0.0F;
+    constexpr float kMaxCamDelta = 48.0F;
+    const float logical_h = static_cast<float>(std::max(1, gpu.disp_h));
+    if (!IsBattleRegion(field.region) && gpu.present.cam_delta_valid &&
+        gpu.present.last_weather_area_id == field.area_id)
+    {
+        const float raw_dx = field.cam_x - gpu.present.last_weather_cam_x;
+        const float raw_dy = field.cam_y - gpu.present.last_weather_cam_y;
+        if (std::abs(raw_dx) < kMaxCamDelta && std::abs(raw_dy) < kMaxCamDelta)
+        {
+            cam_dx_norm = raw_dx / static_cast<float>(std::max(1, logical_w));
+            cam_dy_norm = raw_dy / logical_h;
+        }
+    }
+    gpu.present.last_weather_cam_x = field.cam_x;
+    gpu.present.last_weather_cam_y = field.cam_y;
+    gpu.present.last_weather_area_id = field.area_id;
+    gpu.present.cam_delta_valid = true;
+
+    // A guest tick may have several interpolated presents. Each owns the same motes.
+    const auto& present = gpu.present;
+    const bool casting = field.active_bmagic_id != 0U && effects.spell_particles > 0;
+    const bool sustained = present.sustained_aura_cb && !present.light_controls.reduced_motion &&
+                           (effects.status_aura_fx > 0 || casting ||
+                            present.light_controls.experimental_spell_aura_mode >= 2);
+    for (std::uint64_t i = 0; i < steps; ++i)
+    {
+        StepWeatherParticles(dt_sec, field.area_id, cam_dx_norm / static_cast<float>(steps),
+                             cam_dy_norm / static_cast<float>(steps));
+        StepRenderLightImpulses(dt_sec);
+        StepBattleImpactPulses(dt_sec);
+        if (sustained)
+        {
+            present.sustained_aura_cb(field, effects.status_aura_fx, tick - (steps - i - 1U),
+                                      present.light_controls.experimental_spell_aura_mode);
+        }
+    }
+}
+
 void ActivateWorldLightPage(FieldEnvironment environment)
 {
     auto& gpu = ActiveGPU();
     constexpr int kPageHeight = kWideBaseHeight / 2;
     const auto index = static_cast<std::size_t>(gpu.batch.scissor.y / kPageHeight);
+    const auto& effects = gpu.present.field_effects;
+    const auto& lights = gpu.present.light_controls;
+    const bool battle_fx = IsBattleRegion(environment.region) &&
+                           (effects.spell_particles || effects.combat_particles ||
+                            effects.status_aura_fx || lights.experimental_spell_aura_mode >= 2 ||
+                            lights.spell_impact_fx || lights.battle_modern_fx);
+    // Headless captures can skip hundreds of presents between two battle frames.
+    if (battle_fx && gpu.res.headless_mode)
+    {
+        StepSceneParticles(gpu, environment, EffectiveDisplayWidth());
+    }
     const bool want_light_page =
         gpu.SceneEffectsEnabled() || gpu.present.PostNeedsDepth() || gpu.present.TerrainAa() ||
         EnvironmentFlags(environment, gpu.present.field_effects) != 0U ||
-        gpu.present.render_overrides_any ||
+        gpu.present.render_overrides_any || battle_fx ||
         (gpu.present.BattleRevealEnabled() && IsBattleRegion(environment.region));
     if (!want_light_page)
     {

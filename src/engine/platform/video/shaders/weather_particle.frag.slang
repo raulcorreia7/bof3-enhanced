@@ -25,11 +25,16 @@ float4 main(FragmentInput input) : SV_Target0
         float age = (phase - 0.125) * 4.0;
         float2 invSize = 0.5 * sqrt(dx * dx + dy * dy);
         float2 ink = evalCombatParticle(kind, p, aa, age, invSize);
-        mask = ink.x;
+        static const float kCoronaGain = 0.65;
+        static const float kCoronaFalloff = 3.8;
+        static const float kFacetLight = 0.74;
+        float radial = saturate(1.0 - dot(p, p));
+        float corona = radial * exp2(-kCoronaFalloff * dot(p, p));
+        mask = lerp(ink.x, 1.0, corona * kCoronaGain * saturate(input.vEmissive) * (1.0 - age));
         // A facet catches only the brightest value already in the pigment.
         // Dark effects and authored pigments must never become white flashes.
         float peak = max(pigment.r, max(pigment.g, pigment.b));
-        pigment = lerp(pigment, peak, 0.46 * saturate(ink.y));
+        pigment = lerp(pigment, peak, kFacetLight * saturate(ink.y));
         pigment *= 1.0 - 0.32 * saturate(-ink.y);
     }
     else
