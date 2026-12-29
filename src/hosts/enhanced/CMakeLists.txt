@@ -144,16 +144,12 @@ if(ENHANCED_SHARED_GAME_MODULE)
         bof3_define_shared_upscaler_module(ENGINE bof3-enhanced)
     endif()
 elseif(IOS OR EMSCRIPTEN)
+    bof3_link_static_game_module(bof3-enhanced)
     target_link_libraries(
         bof3-enhanced
         PRIVATE
-            bof3_game bof3_code_enhanced app_session machine
-            video_sdl host_io ${_bof3_psx_link} SDL3::SDL3 project_warnings
+            app_session machine video_sdl host_io ${_bof3_psx_link} SDL3::SDL3 project_warnings
     )
-    if(BOF3_SIM)
-        target_compile_definitions(bof3-enhanced PRIVATE ENHANCED_WITH_SIM=1)
-        target_link_libraries(bof3-enhanced PRIVATE bof3_game_sim bof3_sim_glue)
-    endif()
     if(EMSCRIPTEN)
         bof3_configure_wasm_executable(bof3-enhanced BROWSER)
     endif()

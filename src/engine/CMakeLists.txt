@@ -193,12 +193,15 @@ bof3_enable_stl_pch(
     "engine/core/log/log.h"
 )
 
+if(ENHANCED_HAS_SDL OR BOF3_PK4)
+    target_sources(engine_core PRIVATE assets/asset_mount.cpp)
+endif()
+
 if(BOF3_PK4 AND BOF3_ENHANCED)
     target_sources(
         engine_core
         PRIVATE
             assets/pack_archive.cpp
-            assets/asset_mount.cpp
     )
     if(ENHANCED_HAS_SDL)
         target_sources(

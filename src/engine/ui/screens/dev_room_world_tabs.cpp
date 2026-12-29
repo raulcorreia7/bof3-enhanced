@@ -6,7 +6,9 @@
 #include "engine/core/memory/raii.h"
 #include "engine/core/text/strings.h"
 #include "engine/diagnostics/crash.h"
-#include "engine/modding/mod_catalog.h"
+#ifdef ENHANCED_PK4
+  #include "engine/modding/mod_catalog.h"
+#endif
 #include "engine/platform/audio/null_audio.h"
 #include "engine/platform/os/os.h"
 #include "engine/platform/video/video.h"
@@ -348,6 +350,7 @@ void ReadSandboxControls(OverlayState& ov)
     }
     st.sprite_packs.clear();
     st.active_extensions = 0;
+#ifdef ENHANCED_PK4
     const auto& mods = ov.cfg.mods;
     if (!mods.count || !mods.lookup || !mods.enabled)
     {
@@ -365,6 +368,7 @@ void ReadSandboxControls(OverlayState& ov)
                 i, std::format("{}   {}", pack->name, mods.enabled(i) ? "Extended" : "Original"));
         }
     }
+#endif
 }
 
 namespace
