@@ -25,12 +25,14 @@ public:
         {
             slot = m_free.back();
             m_free.pop_back();
-            m_slots[slot] = Slot{T(std::forward<Args>(args)...), kInvalid, kInvalid, 0U};
+            m_slots[slot] =
+                Slot{T(std::forward<Args>(args)...), kInvalid, kInvalid, AtomicByte{0U}};
         }
         else
         {
             slot = static_cast<std::uint32_t>(m_slots.size());
-            m_slots.push_back(Slot{T(std::forward<Args>(args)...), kInvalid, kInvalid, 0U});
+            m_slots.push_back(
+                Slot{T(std::forward<Args>(args)...), kInvalid, kInvalid, AtomicByte{0U}});
         }
         LinkFront(slot);
         ++m_size;
@@ -44,7 +46,7 @@ public:
         {
             return;
         }
-        std::atomic_ref<std::uint8_t>(m_slots[slot].visited).store(1U, std::memory_order_relaxed);
+        m_slots[slot].visited.raw.store(1U, std::memory_order_relaxed);
     }
 
     // SIEVE hand scan: advances from m_hand (wrapping to m_tail), clearing visited bits until an
@@ -58,7 +60,7 @@ public:
         std::uint32_t cursor = (m_hand != kInvalid) ? m_hand : m_tail;
         while (cursor != kInvalid)
         {
-            auto visited = std::atomic_ref<std::uint8_t>(m_slots[cursor].visited);
+            auto& visited = m_slots[cursor].visited.raw;
             if (visited.load(std::memory_order_relaxed) == 0U)
             {
                 m_hand = m_slots[cursor].prev;
@@ -81,7 +83,7 @@ public:
             m_hand = m_slots[slot].prev;
         }
         Unlink(slot);
-        std::atomic_ref<std::uint8_t>(m_slots[slot].visited).store(0U, std::memory_order_relaxed);
+        m_slots[slot].visited.raw.store(0U, std::memory_order_relaxed);
         m_slots[slot].value = T{};
         m_free.push_back(slot);
         --m_size;
@@ -93,8 +95,7 @@ public:
         {
             return false;
         }
-        return std::atomic_ref<std::uint8_t>(m_slots[slot].visited)
-                   .load(std::memory_order_relaxed) != 0U;
+        return m_slots[slot].visited.raw.load(std::memory_order_relaxed) != 0U;
     }
 
     [[nodiscard]] std::uint32_t FrontIndex() const noexcept { return m_head; }
@@ -120,13 +121,40 @@ public:
     }
 
 private:
+    struct AtomicByte
+    {
+        std::atomic<std::uint8_t> raw{0U};
+
+        constexpr AtomicByte() noexcept = default;
+
+        explicit constexpr AtomicByte(std::uint8_t value) noexcept : raw(value) {}
+
+        AtomicByte(const AtomicByte& other) noexcept
+            : raw(other.raw.load(std::memory_order_relaxed))
+        {
+        }
+
+        AtomicByte(AtomicByte&& other) noexcept : raw(other.raw.load(std::memory_order_relaxed)) {}
+
+        AtomicByte& operator=(const AtomicByte& other) noexcept
+        {
+            raw.store(other.raw.load(std::memory_order_relaxed), std::memory_order_relaxed);
+            return *this;
+        }
+
+        AtomicByte& operator=(AtomicByte&& other) noexcept
+        {
+            raw.store(other.raw.load(std::memory_order_relaxed), std::memory_order_relaxed);
+            return *this;
+        }
+    };
+
     struct Slot
     {
         T value{};
         std::uint32_t prev = kInvalid;
         std::uint32_t next = kInvalid;
-        alignas(std::atomic_ref<std::uint8_t>::required_alignment) mutable std::uint8_t visited =
-            0U;
+        mutable AtomicByte visited{};
     };
 
     void LinkFront(std::uint32_t slot) noexcept

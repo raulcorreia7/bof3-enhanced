@@ -593,8 +593,18 @@ void AppendActivePartySwapRows(OverlayState& ov, const runtime::PartyEditor& pe,
     {
         const int slot = static_cast<int>(idx);
         const int cur_id = pe.read_party_slot(slot);
-        std::vector<int> slot_ids = choices.indices;
-        std::vector<std::string> slot_labels = choices.labels;
+        std::vector<int> slot_ids;
+        slot_ids.reserve(choices.indices.size() + 2U);
+        for (const int id : choices.indices)
+        {
+            slot_ids.push_back(id);
+        }
+        std::vector<std::string> slot_labels;
+        slot_labels.reserve(choices.labels.size() + 2U);
+        for (const std::string& label : choices.labels)
+        {
+            slot_labels.push_back(label);
+        }
         if (slot > 0)
         {
             slot_ids.push_back(-1);

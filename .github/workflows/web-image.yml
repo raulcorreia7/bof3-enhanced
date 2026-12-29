@@ -49,5 +49,9 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          # Persist layer and mount cache metadata in GHCR across ephemeral runners;
+          # GHA cache remains available as a secondary local fallback.
+          cache-from: |
+            type=registry,ref=ghcr.io/raulcorreia7/bof3-enhanced-web:buildcache
+            type=gha,scope=bof3-enhanced-web
+          cache-to: type=registry,ref=ghcr.io/raulcorreia7/bof3-enhanced-web:buildcache,mode=max
