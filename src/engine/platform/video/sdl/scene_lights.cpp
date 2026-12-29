@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <cstring>
 #include <span>
+#include <utility>
 
 namespace platform::gfx::detail
 {
@@ -357,7 +358,6 @@ struct LightSelectionTracker
     std::size_t prev_count = 0U;
     std::uint32_t prev_frame = 0U;
     std::uint16_t area = 0U;
-    SceneEnvironment region = SceneDefault;
 
     [[nodiscard]] bool WasSelected(std::uint32_t id) const noexcept
     {
@@ -406,7 +406,7 @@ LightSelectionTracker& LocalLightTracker() noexcept
 struct LocalSelection
 {
     std::array<std::size_t, kMaxLocal3DLights> indices{};
-    std::array<float, kMaxLocal3DLights> scores{};
+    std::array<std::pair<bool, float>, kMaxLocal3DLights> scores{};
     std::size_t count = 0U;
 
     void Consider(const RenderDynamicLight& light, std::size_t index,
@@ -417,7 +417,8 @@ struct LocalSelection
             return;
         }
         const float stick = tracker.WasSelected(light.id) ? 1.18F : 1.0F;
-        const float score = light.intensity * std::max(12.0F, light.radius) * stick;
+        const auto score = std::pair{!light.spell_derived,
+                                     light.intensity * std::max(12.0F, light.radius) * stick};
         if (count == indices.size() && score <= scores.back())
         {
             return;
@@ -763,15 +764,12 @@ void FillEyeCandyUboFields(LightCompositeModUbo& ubo, const GPUContext& gpu,
     const auto& lc = gpu.present.light_controls;
     const bool muted = gpu.present.flash_reduction;
     ubo.depth_wet_params[3U] = std::clamp(fade, 0.0F, 1.0F);
-    constexpr float kActiveSpellGlow = 2.25F;
-    const bool active_spell = field.active_bmagic_id != 0U && IsBattleRegion(field.region);
-    const float glow = active_spell ? kActiveSpellGlow : 1.0F;
     ubo.eye_candy_params = {
         EffectIntensityScalar(lc.contact_shadows), EffectIntensityScalar(lc.pbr_micro_relief),
         static_cast<float>(!muted && !lc.reduced_motion &&
                            (lc.impact_motion || lc.spell_impact_fx || lc.battle_modern_fx ||
                             lc.experimental_spell_aura_mode)),
-        muted ? 0.0F : glow * EffectIntensityScalar(lc.spell_impact_fx)};
+        muted ? 0.0F : EffectIntensityScalar(lc.spell_impact_fx)};
     ubo.eye_candy_time = {
         lc.reduced_motion ? 0.0F : static_cast<float>(field.frame) * kEyeCandyFrameTimeScale,
         field.region == SceneWater ? 1.0F : 0.0F, IsBattleRegion(field.region) ? 1.0F : 0.0F,
@@ -863,11 +861,10 @@ AtmosphereLightingProfile ResolveAtmosphereLightingProfile(float sun_phase, int 
                                                            float weather_strength) noexcept
 {
     const bool outdoor = psx::ReceivesSunlight(region);
-    const bool indoor = !outdoor && !IsBattleRegion(region);
     const float rain = std::clamp(weather_strength, 0.0F, 1.0F);
     AtmosphereLightingProfile prof{
-        .key_elevation = IsBattleRegion(region) ? 0.86F : (indoor ? 0.92F : 0.78F),
-        .key_angular_radius = indoor ? 0.11F : 0.075F,
+        .key_elevation = outdoor ? 0.78F : 0.92F,
+        .key_angular_radius = outdoor ? 0.075F : 0.11F,
         .shadow_strength_mult = 1.0F,
         .shadow_softness_mult = 1.0F,
         .wetness = WeatherWetnessForRegion(weather_mode, region) * rain,
@@ -1214,7 +1211,8 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
     const bool animate = !present.light_controls.reduced_motion && !present.flash_reduction;
     const LightViewQuery query{field, view.ubo, margin, animate, animate, &ProjectViewLight};
     std::array<RenderDynamicLight, kMaxDynamicLights + FixtureList::kCapacity> lights{};
-    const auto count = FillViewLights(lights.data(), kMaxDynamicLights, &query);
+    std::size_t before_particles = 0U;
+    const auto count = FillViewLights(lights.data(), kMaxDynamicLights, &query, &before_particles);
     const auto mat = HasRenderMaterialOverrides()
                          ? ResolveRenderMaterialForClass(MaterialSurfaceClass::Ground)
                          : RenderMaterialProfile{};
@@ -1230,8 +1228,10 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
     }
 
     auto& tracker = LocalLightTracker();
-    if (tracker.area != field.area_id || tracker.region != field.region ||
-        tracker.prev_frame > field.frame)
+    // Shadow weights belong to stable emitter IDs in this area, including during
+    // a battle. An empty depth pass can miss a lamp without extinguishing it.
+    constexpr std::uint32_t kMaxMissingFrames = 4U;
+    if (tracker.area != field.area_id || field.frame < tracker.prev_frame)
     {
         tracker.prev_count = 0U;
     }
@@ -1308,10 +1308,8 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
     // Depth-aware sources precede planar lights in the radiance pass.
     std::array<std::size_t, kMaxDynamicLights> order{};
     std::size_t dynamic_3d = 0U;
-    LightSelectionTracker next_tracker{.prev_count = selection.count,
-                                       .prev_frame = field.frame,
-                                       .area = field.area_id,
-                                       .region = field.region};
+    LightSelectionTracker next_tracker{
+        .prev_count = selection.count, .prev_frame = field.frame, .area = field.area_id};
     view.local_3d_count = selection.count;
     std::size_t ground_count = 0U;
     mod.ground = {};
@@ -1363,7 +1361,10 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
             };
         }
     }
-    tracker = next_tracker;
+    if (selection.count != 0U || field.frame - tracker.prev_frame > kMaxMissingFrames)
+    {
+        tracker = next_tracker;
+    }
     // The lab glass and dial also inject coloured light into the cascades.
     // Append their measured positions to the depth-aware prefix, preserving
     // capacity for every registered mod light and impulse.
@@ -1393,6 +1394,7 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
     }
 
     view.dominant = 0U;
+    view.shadow_source = {};
     float best_intensity = -1.0F;
     for (std::size_t i = 0U; i < emitted; ++i)
     {
@@ -1401,6 +1403,13 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
         const float view_z = i < dynamic_3d ? light.view_z : 0.0F;
         mod.pos_radius[i] = {light.x, light.y, light.radius, light.intensity};
         mod.color_pad[i] = {lin.r, lin.g, lin.b, view_z};
+        // The strongest flash can light an actor, but it cannot redirect the
+        // scene's projected shadows. Screen particles have no world position.
+        if (order[i] < before_particles && !light.spell_derived &&
+            light.intensity > view.shadow_source[3])
+        {
+            view.shadow_source = mod.pos_radius[i];
+        }
         if (light.intensity > best_intensity)
         {
             best_intensity = light.intensity;
@@ -1440,7 +1449,7 @@ LightAoModUbo BuildLightAoModUbo(const GPUContext& gpu, const FieldEnvironment& 
         gpu.present.feature_caps);
     const float ao_mul = AmbientOcclusionStrengthScalar(eff.ambient_occlusion);
     const float ao_rad = AmbientOcclusionRadiusScalar(eff.ambient_occlusion);
-    const auto& dom = view.lights.pos_radius[view.dominant];
+    const auto& dom = view.shadow_source;
     const float exp_shadow_mode =
         static_cast<float>(EffectiveExperimentalShadowMode(gpu, field.region));
     const auto& controls = gpu.present.light_controls;
@@ -1596,7 +1605,11 @@ LightCompositeModUbo BuildLightCompositeModUbo(const GPUContext& gpu, const Fiel
                          (field.battle_visual_flags & SceneBattleVisSpellActive) != 0U;
     const bool impulse = !muted && !lc.reduced_motion && battle && field.active_bmagic_id != 0U &&
                          ActiveRenderLightImpulseCount() != 0U && dom[3] > 0.0F;
-    const float state = impulse ? kCastingWithImpulse : casting ? kCasting : 0.0F;
+    // The composite's casting bit also attenuates contact shadows and caps
+    // world opacity. Keep it exclusive to scenes without shadow receivers.
+    const bool shadows = has_light_vis || eff.soft_shadows != 0 || lc.contact_shadows != 0 ||
+                         eff.ambient_occlusion != 0;
+    const float state = shadows ? 0.0F : impulse ? kCastingWithImpulse : casting ? kCasting : 0.0F;
     ubo.direct_light_pos = {dom[0], dom[1], dom[2], state};
     ubo.direct_light_color = {color[0], color[1], color[2], dom[3]};
     ubo.view = BuildViewProjectionVec(gpu, view.ubo, has_depth);

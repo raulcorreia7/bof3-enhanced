@@ -8,6 +8,7 @@
 #include "engine/platform/video/sdl/internal.h"
 #include "engine/platform/video/sdl/scene_lights.h"
 #include "engine/platform/video/video.h"
+#include "engine/platform/video/weather_particles.h"
 #include "engine/platform/video/widescreen.h"
 #include "engine/platform/window/host.h"
 #include <SDL3/SDL.h>
@@ -1111,6 +1112,36 @@ TEST_CASE("video: HeadlessVideo guards null/empty transfers and preserves top-to
     core::os::SleepPreciseNs(-100);
 }
 
+TEST_CASE("video: gameplay keeps lighting and weather across phase changes")
+{
+    using namespace platform::gfx::detail;
+    auto gpu = std::make_unique<GPUContext>();
+    auto& fade = gpu->present.scene_fade;
+    CHECK(fade.Step(10U, false) == 1.0F);
+    ResetTransientSceneEffects(*gpu);
+    CHECK(fade.Step(12U, false) == 0.0F);
+    const auto halfway = fade.Step(22U, false);
+    CHECK(halfway == doctest::Approx(0.5F));
+    CHECK(fade.Step(22U, false) == halfway);
+    CHECK(fade.Step(32U, false) == 1.0F);
+
+    SetWeatherVanillaDisabled(false);
+    CHECK(EmitParticles({.count = 1U, .speed = 0.0F, .life_sec = 2.0F}) == 1U);
+    FieldEnvironment field{};
+    for (const auto region : {SceneRoad, SceneOutdoorBattle, SceneRoad, SceneMap, SceneCamp})
+    {
+        field.region = region;
+        gpu->present.last_weather_tick.reset();
+        StepSceneParticles(*gpu, field, 320);
+        CHECK(ActiveParticleCount() == 1U);
+        CHECK(fade.Step(34U + field.frame++, false) == 1.0F);
+    }
+    ResetTransientSceneEffects(*gpu);
+    CHECK(ActiveParticleCount() == 0U);
+    CHECK_FALSE(gpu->present.cam_delta_valid);
+    CHECK_FALSE(gpu->present.last_weather_tick);
+}
+
 TEST_CASE("video: projected fixtures cast one local shadow without adding diffuse energy twice")
 {
     using namespace platform::gfx::detail;
@@ -1640,6 +1671,15 @@ TEST_CASE("video: projected fixtures cast one local shadow without adding diffus
     const auto noon = view.lights.ground[0].source[3];
     CHECK_FALSE(PrepareLightEmitters(view, field, true, true, 0.75F));
     CHECK(view.lights.ground[0].source[3] > noon);
+    ++field.frame;
+    CHECK_FALSE(PrepareLightEmitters(view, field, true, true));
+    const auto lamp_intensity = view.local_3d[0].intensity;
+    ++field.frame;
+    CHECK_FALSE(PrepareLightEmitters(view, field, true, false));
+    ++field.frame;
+    field.region = SceneOutdoorBattle;
+    CHECK_FALSE(PrepareLightEmitters(view, field, true, true));
+    CHECK(view.local_3d[0].intensity > lamp_intensity);
     field.region = SceneMine;
     CHECK_FALSE(PrepareLightEmitters(view, field, true, false));
     CHECK(view.lights.ground[0].source[3] == 0.0F);
@@ -1712,6 +1752,34 @@ TEST_CASE("video: projected fixtures cast one local shadow without adding diffus
     CHECK(view.local_3d[0].view_z == field.active_actor_view_z);
     CHECK(view.local_3d[1].view_z == field.target_actor_view_z);
     CHECK(view.local_3d[1].spell_derived);
+    {
+        // A barrage can occupy free shadow channels without displacing either
+        // the actor lamp or the fixture. The projected world key stays fixed.
+        CHECK(PrepareLightEmitters(view, field, true, true));
+        const auto source = view.shadow_source;
+        const auto old_fade = gpu.present.scene_fade;
+        gpu.present.scene_fade.progress = 1.0F;
+        field.battle_visual_flags |= SceneBattleVisSpellActive;
+        field.active_bmagic_id = 1U;
+        for (int i = 0; i < 4; ++i)
+        {
+            CHECK(TriggerRenderLightImpulse({.x = 122.0F, .y = 94.0F, .peak_intensity = 5.0F}) !=
+                  0U);
+        }
+        StepRenderLightImpulses(0.03F);
+        CHECK(PrepareLightEmitters(view, field, true, true));
+        CHECK(view.shadow_source == source);
+        CHECK(view.local_3d_count == 3U);
+        CHECK(std::ranges::count(view.local_3d, false, &SelectedLocal3DLight::spell_derived) == 2);
+        const auto composite =
+            BuildLightCompositeModUbo(gpu, field, 0.25F, 1.0F, true, true, true, {}, view);
+        CHECK(composite.direct_light_pos[3] == 0.0F);
+        ClearRenderLightImpulses();
+        CHECK(gpu.present.scene_fade.progress == 1.0F);
+        gpu.present.scene_fade = old_fade;
+        field.battle_visual_flags = SceneBattleVisActiveActor | SceneBattleVisTargetActor;
+        field.active_bmagic_id = 0U;
+    }
     field.target_actor_x = 297;
     CHECK(PrepareLightEmitters(view, field, false, true));
     CHECK(view.local_3d_count == 1U);
@@ -1746,6 +1814,13 @@ TEST_CASE("video: atmosphere lighting profile and fog adapt coherently to solar 
     CHECK(base.key_angular_radius == doctest::Approx(0.075F));
     CHECK(base.shadow_strength_mult == doctest::Approx(1.0F));
     CHECK(base.wetness == doctest::Approx(0.0F));
+
+    const auto encounter = ResolveAtmosphereLightingProfile(-1.0F, 0, 0, SceneOutdoorBattle, false);
+    CHECK(encounter.key_elevation == base.key_elevation);
+    const auto room = ResolveAtmosphereLightingProfile(-1.0F, 0, 0, SceneMine, false);
+    const auto battle = ResolveAtmosphereLightingProfile(-1.0F, 0, 0, SceneBattle, false);
+    CHECK(battle.key_elevation == room.key_elevation);
+    CHECK(battle.key_angular_radius == room.key_angular_radius);
 
     const auto dawn = ResolveAtmosphereLightingProfile(0.02F, 1, 0, SceneOutdoor, false);
     const auto noon = ResolveAtmosphereLightingProfile(0.25F, 2, 0, SceneOutdoor, false);

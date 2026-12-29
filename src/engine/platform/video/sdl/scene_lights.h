@@ -179,6 +179,7 @@ struct LightView
     float refine_flag = 0.5F;
     LightSceneModUbo lights{};
     std::size_t dominant = 0U;
+    std::array<float, 4> shadow_source{};
     std::size_t local_3d_count = 0U;
     std::array<SelectedLocal3DLight, kMaxLocal3DLights> local_3d{};
     bool interpolated = false;

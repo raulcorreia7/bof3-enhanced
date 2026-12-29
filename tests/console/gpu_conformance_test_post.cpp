@@ -119,6 +119,14 @@ void TestPausedLightAndSecondaryOt()
     DrawSync(0);
     CHECK(CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight) == lit);
 
+    // A graph register reset and a secondary table can precede the next
+    // world draw while this same page is still on screen.
+    ConsumeOneVBlank();
+    ResetGraph(3);
+    DrawOTag(secondary.data());
+    DrawSync(0);
+    CHECK(CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight) == lit);
+
     // An Inactive DrawOTag on page 1 on a new tick must not wipe displayed page 0.
     ConsumeOneVBlank();
     DRAWENV draw1{};
@@ -5136,6 +5144,20 @@ void CheckModernAtmosphereModes()
         platform::gfx::SetFieldEffects({.weather = weather_mode});
         DrawLightScene(false, 100, 0);
         CHECK(CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight) != baseline);
+    }
+    // A provisional indoor classification on a page without projected
+    // terrain must not clear the rain between two outdoor areas.
+    if (platform::gfx::detail::ActiveGPU().present.pages[0].scene_depth)
+    {
+        const auto weather = platform::gfx::GetEffectiveWeather();
+        CHECK(weather.preset == platform::gfx::WeatherPreset::Rain);
+        g_field_environment = MakeFieldEnv(SceneDefault, 2U);
+        g_field_environment.flags = SceneEnvFlagPaused;
+        DrawLightScene(false, 100, 0);
+        const auto loading = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+        CHECK_FALSE(loading.empty());
+        CHECK(platform::gfx::GetEffectiveWeather() == weather);
+        g_field_environment = MakeFieldEnv(SceneOutdoor, 3U);
     }
     for (int grade_mode : {5, 6, 7, 8})
     {

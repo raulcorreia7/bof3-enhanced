@@ -2386,8 +2386,6 @@ extern "C"
         platform::gfx::ResetFieldMotion();
         ActiveGPU().batch.clip_to_viewport = false;
         ActiveGPU().present.scene_layer = psx::SceneLayer::Inactive;
-        ClearLightPages();
-        ActiveGPU().present.scene_fade.Reset();
         ActiveGPU().motion_state.replay_world_layer = false;
         ActiveGPU().present.pending_world_env.reset();
         ActiveGPU().motion_state.replay_dirty = false;

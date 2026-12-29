@@ -115,78 +115,31 @@ struct DisplayPageState
 
 struct SceneFadeState
 {
-    static constexpr std::uint64_t kMaxFadeGap = 60U;
+    // Retail window effects already fade the scene between rooms. Only a fresh
+    // session or restored timeline needs a separate lighting warm-up.
     static constexpr float kFadePerTick = 0.05F;
-    static constexpr float kTransitionFadeFloor = 0.25F;
-
     float progress = 1.0F;
-    std::uint64_t last_tick = 0U;
-    bool active = false;
-    bool pending_reset_fade = false;
-    SceneEnvironment region = SceneDefault;
-    std::uint16_t area_id = 0U;
-
-    [[nodiscard]] static float Smoothstep(float t) noexcept
-    {
-        const float c = std::clamp(t, 0.0F, 1.0F);
-        return c * c * (3.0F - (2.0F * c));
-    }
+    std::optional<std::uint64_t> last_tick;
 
     void Reset() noexcept
     {
         progress = 0.0F;
-        active = false;
-        pending_reset_fade = true;
+        last_tick.reset();
     }
 
-    float Step(SceneEnvironment next_region, std::uint16_t next_area_id, std::uint64_t tick,
-               bool prev_outside, bool cur_outside, bool headless_mode) noexcept
+    float Step(std::uint64_t tick, bool headless_mode) noexcept
     {
-        if (headless_mode)
+        if (headless_mode || (last_tick && tick < *last_tick))
         {
             progress = 1.0F;
-            region = next_region;
-            area_id = next_area_id;
-            last_tick = tick;
-            active = true;
-            pending_reset_fade = false;
-            return 1.0F;
         }
-        if (!active)
+        else if (last_tick)
         {
-            progress = pending_reset_fade ? 0.0F : 1.0F;
-            pending_reset_fade = false;
-            region = next_region;
-            area_id = next_area_id;
-            last_tick = tick;
-            active = true;
-            return Smoothstep(progress);
+            const auto dt = static_cast<float>(tick - *last_tick);
+            progress = std::min(1.0F, progress + dt * kFadePerTick);
         }
-        if (tick > last_tick)
-        {
-            const std::uint64_t dt = tick - last_tick;
-            const bool crossed = prev_outside != cur_outside && dt <= kMaxFadeGap;
-            const bool area_changed = next_area_id != area_id && dt <= kMaxFadeGap;
-            if (crossed || area_changed)
-            {
-                progress = std::min(progress, kTransitionFadeFloor);
-            }
-            else
-            {
-                progress = std::min(1.0F, progress + (static_cast<float>(dt) * kFadePerTick));
-            }
-            last_tick = tick;
-            region = next_region;
-            area_id = next_area_id;
-        }
-        else if (tick < last_tick)
-        {
-            progress = 1.0F;
-            last_tick = tick;
-            region = next_region;
-            area_id = next_area_id;
-        }
-        return Smoothstep(progress);
+        last_tick = tick;
+        return progress * progress * (3.0F - 2.0F * progress);
     }
 };
 
@@ -559,16 +512,16 @@ struct GPUContext : psx::GPURegisters
     void (*flatten_layer_pages_fn)(detail::FrameCommands, std::size_t) = nullptr;
     platform::gfx::detail::PostFilterFn post_filter_fn = nullptr;
     void (*post_warm_fn)() = nullptr;
-    void (*clear_lighting_gather)() noexcept = nullptr;
+    void (*clear_lighting_gather)(SDL_GPUTexture*) noexcept = nullptr;
     void (*gpu_rebuild_fn)(void*) noexcept = nullptr;
     void* gpu_rebuild_user = nullptr;
 };
 
-inline void ClearLightingGatherCache(GPUContext& gpu) noexcept
+inline void ClearLightingGatherCache(GPUContext& gpu, SDL_GPUTexture* retiring = nullptr) noexcept
 {
     if (gpu.clear_lighting_gather != nullptr)
     {
-        gpu.clear_lighting_gather();
+        gpu.clear_lighting_gather(retiring);
     }
 }
 
