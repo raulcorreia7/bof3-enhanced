@@ -957,6 +957,12 @@ struct Backend::Impl
         return m_pixel_atlases[m_pixel_hq ? 1U : 0U];
     }
 
+    // Outline metrics and glyph masks share the same integer framebuffer height.
+    [[nodiscard]] float FontPixels(float size) const noexcept
+    {
+        return FontAtlas::QuantizeSize(size * m_pixel_ratio);
+    }
+
     [[nodiscard]] Vec2 MeasureText(std::string_view text, float size, bool bold,
                                    FontLayout layout) const
     {
@@ -968,7 +974,8 @@ struct Backend::Impl
         {
             return MeasureGameText(text, size, bold);
         }
-        return m_atlas.MeasureText(text, size, bold, layout);
+        const Vec2 pixels = m_atlas.MeasureText(text, FontPixels(size), bold, layout);
+        return {pixels.x / m_pixel_ratio, pixels.y / m_pixel_ratio};
     }
 
     [[nodiscard]] Vec2 MeasureGameText(std::string_view text, float size, bool bold) const
@@ -1019,15 +1026,16 @@ struct Backend::Impl
         return {std::max(max_w, line_w), total_h};
     }
 
-    [[nodiscard]] std::string FitText(std::string_view text, float size, float max_w, bool bold,
-                                      FontLayout layout) const
+    [[nodiscard]] std::string FitText(std::string_view text, float size, float max_w,
+                                      bool bold) const
     {
         if (text.empty() || size <= 0.0F || !EnsureAtlas())
         {
             constexpr float kRoundingSlack = 0.5F;
             return 0.0F <= max_w + kRoundingSlack ? std::string(text) : std::string("...");
         }
-        return m_atlas.FitText(text, size, max_w, bold, layout);
+        return m_atlas.FitText(text, FontPixels(size), max_w * m_pixel_ratio, bold,
+                               FontLayout::Default);
     }
 
     [[nodiscard]] DrawFrameData CaptureDrawData()
@@ -1172,8 +1180,9 @@ struct Backend::Impl
         }
         NativeDrawList& dl = ActiveList();
         char32_t previous = 0;
-        const float baked_size = FontAtlas::QuantizeSize(size * m_pixel_ratio);
-        const float scale = size / baked_size;
+        const float baked_size = FontPixels(size);
+        const float pixel = 1.0F / m_pixel_ratio;
+        const float line_height = layout == FontLayout::Game ? size : baked_size * pixel;
         const float origin_x = Snap(pos.x);
         float x = origin_x;
         float y = Snap(pos.y);
@@ -1189,17 +1198,17 @@ struct Backend::Impl
             {
                 previous = 0;
                 x = origin_x;
-                y += size;
+                y += line_height;
                 continue;
             }
             if (layout == FontLayout::Game)
             {
-                EmitGameGlyph(dl, cp, size, baked_size, bold, scale, col, x, y);
+                EmitGameGlyph(dl, cp, size, baked_size, bold, col, x, y);
             }
             else
             {
-                x += m_atlas.Kerning(previous, cp, size, bold);
-                EmitGlyph(dl, cp, baked_size, bold, layout, scale, col, x, y);
+                x += m_atlas.Kerning(previous, cp, baked_size, bold) * pixel;
+                EmitGlyph(dl, cp, baked_size, bold, layout, pixel, col, x, y);
                 previous = cp;
             }
         }
@@ -1274,7 +1283,7 @@ private:
     }
 
     void EmitGameGlyph(NativeDrawList& dl, char32_t cp, float size, float baked_size, bool bold,
-                       float scale, Color32 col, float& x, float y)
+                       Color32 col, float& x, float y)
     {
         PixelFontAtlas& atlas = ActivePixelAtlas();
         const std::uint32_t prev_gen = atlas.generation;
@@ -1282,7 +1291,7 @@ private:
         const auto* pg = atlas.LookupOrPack(cp, m_localization);
         if (pg == nullptr)
         {
-            EmitGlyph(dl, cp, baked_size, bold, FontLayout::Game, scale, col, x, y);
+            EmitGlyph(dl, cp, baked_size, bold, FontLayout::Game, size / baked_size, col, x, y);
             return;
         }
         if (atlas.tex_handle == kInvalidTexture)
@@ -1603,7 +1612,7 @@ Vec2 Backend::MeasureGameTextFallback(std::string_view text, float size, bool bo
 
 std::string Backend::FitText(std::string_view text, float size, float max_w, bool bold) const
 {
-    return m_impl->FitText(text, size, max_w, bold, FontLayout::Default);
+    return m_impl->FitText(text, size, max_w, bold);
 }
 
 DrawFrameData Backend::CaptureDrawData()
