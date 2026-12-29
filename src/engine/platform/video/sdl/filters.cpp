@@ -712,7 +712,10 @@ SDL_GPUTexture* TraceCascades(FrameCommands cmd, const LightView& view, SDL_GPUT
         atlas_w = static_cast<unsigned>(((width + align - 1) / align) * align * (kBaseRays / 2));
     }
     auto* occupancy = FindRadianceTiles(cmd, scene);
-    if (!occupancy)
+    // Even and odd levels ping-pong between two targets with a single format.
+    auto* pipe = EnsurePostPipeline(PostPass(PostSlot::LightEven), kLightCascadeSpv,
+                                    kLightCascadeSpvLen, light_fmt, kLightCascadeSamplers);
+    if (!occupancy || !pipe)
     {
         return nullptr;
     }
@@ -722,9 +725,7 @@ SDL_GPUTexture* TraceCascades(FrameCommands cmd, const LightView& view, SDL_GPUT
         auto& slot = PostPass(level % 2 == 0 ? PostSlot::LightEven : PostSlot::LightOdd);
         const int rows = level % 2 == 0 ? height : (height + 1) / 2;
         auto* target = EnsurePostTarget(slot, atlas_w, static_cast<unsigned>(rows), light_fmt);
-        auto* pipe = EnsurePostPipeline(slot, kLightCascadeSpv, kLightCascadeSpvLen, light_fmt,
-                                        kLightCascadeSamplers);
-        if (!pipe || !target)
+        if (!target)
         {
             return nullptr;
         }
@@ -1860,11 +1861,6 @@ void WarmSelectedPostPipelines(bool warm_all, const GPUPresentConfig& present,
 void WarmPostFilterPipelines()
 {
     const auto& gpu = ActiveGPU();
-    if (!gpu.res.device || !ShouldWarmDeferredPipelines(kCurrentGpuPlatformPolicy.is_android,
-                                                        gpu.present.feature_caps.tier))
-    {
-        return;
-    }
     const auto& present = gpu.present;
     const auto scene = ScenePostFmt();
     const auto intermediate = present.light_controls.diorama_details ? scene : kPostFmt;

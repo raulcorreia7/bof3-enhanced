@@ -1272,6 +1272,10 @@ bool PrepareToRun(Session& app, psx::IDiscSource& disc)
     BindSessionServices(app);
     if (Windowed(app.options))
     {
+        if (!app.options.vanilla)
+        {
+            platform::gfx::WarmConfiguredPipelines();
+        }
         InstallWindowedServices(app, disc, platform::gfx::HostVideo());
         SyncEffectiveMotion(app);
     }

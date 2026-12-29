@@ -522,6 +522,8 @@ void SetTextureFilter(int mode);
 void SetPixelArtSmoothing(int level);
 void SetTextureScale(int scale);
 void RegisterPostFilters() noexcept;
+// Prepare optional GPU programs once the session has applied all visual settings.
+void WarmConfiguredPipelines();
 // Packed 0xRRGGBB swatches. Negative entries end the optional screen-color mask.
 using GlowColors = std::array<int, 4>;
 void SetGlowColors(const GlowColors& colors) noexcept;
