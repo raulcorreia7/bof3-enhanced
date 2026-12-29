@@ -1351,6 +1351,40 @@ TEST_CASE("video: projected fixtures cast one local shadow without adding diffus
     CHECK_FALSE(UsesChrysmGlass(*local, nullptr));
     draw_page.BeginLight(field, true);
 
+    // Both panes of the suspended cage locate the same centre, without a post.
+    auto panes = quad;
+    draw_page.environment.light_atlas = SceneAtlasWhelp;
+    draw_page.projection_focal = 1000.0F;
+    draw_page.projection_valid = true;
+    targets.rgb24_shadow[kGlassRow + 12 * kVRAMWidth] = 3U;
+    for (const bool side : {false, true})
+    {
+        for (std::size_t n = 0; n < panes.size(); ++n)
+        {
+            auto& v = panes[n];
+            v.u_max = 248;
+            v.v_min = side ? 8 : 20;
+            v.v_max = side ? 19 : 31;
+            const float edge = (n & 1U) != 0U ? 48.0F : 0.0F;
+            const float z = side ? 3976.0F + edge : 3976.0F;
+            const float x = side ? 168.0F : 168.0F + edge;
+            const float scale = draw_page.projection_focal / z;
+            v.projected = {x * scale - 8.0F, (n < 2 ? 56.0F : 104.0F) * scale - 2.0F, z};
+        }
+        QueueFixture(*local, panes, true);
+        CHECK(local->batch.fixtures.count == 1U);
+        const auto& cage = local->batch.fixtures.lights[0];
+        CHECK(cage.motion.kind == FixtureKind::Cage);
+        CHECK(cage.x == doctest::Approx(48.0F));
+        CHECK(cage.y == doctest::Approx(20.0F));
+        CHECK(cage.view_z == doctest::Approx(4000.0F));
+        CHECK(cage.radius == doctest::Approx(6.0F * kCageRange));
+        local->batch.fixtures.count = 0;
+    }
+    draw_page.environment.light_atlas = field.light_atlas;
+    draw_page.projection_focal = 0.0F;
+    draw_page.projection_valid = false;
+
     // Panels meet along their UV seam despite the mirrored extruded geometry.
     constexpr std::uint16_t kPanelPage = 0x95U;
     constexpr std::uint16_t kPanelClut = 0x7900U;

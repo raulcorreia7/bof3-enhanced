@@ -726,7 +726,12 @@ enum class FixtureKind : std::uint8_t
     Chrysm,
     Shard,
     Seal,
+    Cage,
 };
+
+// Radius of the light in units of the glass half-width. A cage reaches
+// the landing below it even when the adjacent timber wall has no post.
+inline constexpr float kCageRange = 15.0F;
 
 struct FixturePose
 {

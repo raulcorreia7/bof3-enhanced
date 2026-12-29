@@ -1237,6 +1237,7 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
     }
     LocalSelection selection{};
     std::array<std::array<float, kVec4Count>, FixtureList::kCapacity> supports{};
+    std::array<float, FixtureList::kCapacity> glass_radii{};
     const bool want_local_3d =
         world_lights || (present.light_controls.modern_shadows && present.soft_shadows > 0);
     const bool lab = field.light_atlas == SceneAtlasSanctuary && !IsBattleRegion(field.region);
@@ -1280,8 +1281,19 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
                     l.intensity *= t * t * (3.0F - 2.0F * t);
                     if (l.intensity > kFlickerEpsilon)
                     {
-                        supports[next - count] = ProjectLampFoot(
-                            present.pages[page], lamp.post_owner, pose.foot, view, margin, l);
+                        if (lamp.motion.kind == FixtureKind::Cage)
+                        {
+                            // A suspended lamp has no measured post. Its volume intersects
+                            // the actual stair treads, beams and landing at their own depth.
+                            glass_radii[next - count] = l.radius / kCageRange;
+                            l.radius *= view.reach;
+                            supports[next - count] = {l.x, l.y, l.view_z, l.radius};
+                        }
+                        else
+                        {
+                            supports[next - count] = ProjectLampFoot(
+                                present.pages[page], lamp.post_owner, pose.foot, view, margin, l);
+                        }
                         if (!lab)
                         {
                             selection.Consider(l, next, tracker);
@@ -1339,6 +1351,7 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
         next_tracker.prev_weights[i] =
             tracker.AdvanceWeight(l.id, gpu.res.headless_mode, field.frame);
         const LinearRgb lin = Rgb24ToLinear(l.color_rgb);
+        const float glass = selected[i] >= count ? glass_radii[selected[i] - count] : 0.0F;
         view.local_3d[i] = {
             .x = l.x,
             .y = l.y,
@@ -1349,15 +1362,16 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
             .b = lin.b,
             .intensity = l.intensity * next_tracker.prev_weights[i],
             .emitter_radius_px =
-                std::clamp(l.radius * 0.14F, 2.5F,
+                std::clamp(glass > 0.0F ? glass : l.radius * 0.14F, 2.5F,
                            lab && selected[i] >= count ? kLabEmitterRadius : kMaxEmitterRadius),
+            .glass = glass > 0.0F,
         };
         if (world_lights && selected[i] >= count && supports[selected[i] - count][2] > 0.0F)
         {
             mod.ground[ground_count++] = {
                 .source = {l.x, l.y, l.view_z, view.local_3d[i].intensity * adaptation},
                 .foot = supports[selected[i] - count],
-                .color = {lin.r, lin.g, lin.b, 0.0F},
+                .color = {lin.r, lin.g, lin.b, glass},
             };
         }
     }
@@ -1450,12 +1464,21 @@ constexpr int kLightFlagModernShadows = 2;
 constexpr int kLightFlagModernLighting = 4;
 constexpr int kLightFlagModernShadowMask = kLightFlagDiorama | kLightFlagModernShadows;
 
-[[nodiscard]] float PackSceneLightFlags(const LightControls& lc,
-                                        bool modern_shadows_active) noexcept
+[[nodiscard]] float PackSceneLightFlags(const LightControls& lc, bool modern_shadows_active,
+                                        std::span<const SelectedLocal3DLight> lights = {}) noexcept
 {
-    const int flags = (lc.diorama_details ? kLightFlagDiorama : 0) |
-                      (modern_shadows_active ? kLightFlagModernShadows : 0) |
-                      (HasModernWorldLights(lc) ? kLightFlagModernLighting : 0);
+    int flags = (lc.diorama_details ? kLightFlagDiorama : 0) |
+                (modern_shadows_active ? kLightFlagModernShadows : 0) |
+                (HasModernWorldLights(lc) ? kLightFlagModernLighting : 0);
+    // Bits 3 through 5 describe the same ordered lights as pos_zr in the composite.
+    constexpr int kFirstGlassBit = 3;
+    for (std::size_t i = 0; i < lights.size(); ++i)
+    {
+        if (lights[i].glass)
+        {
+            flags |= 1 << (kFirstGlassBit + i);
+        }
+    }
     return static_cast<float>(flags);
 }
 
@@ -1571,7 +1594,8 @@ LightCompositeModUbo BuildLightCompositeModUbo(const GPUContext& gpu, const Fiel
     const bool muted = gpu.present.flash_reduction;
     const float aura_scalar = EffectIntensityScalar(gpu.present.field_effects.status_aura_fx);
     const bool modern_shadows_active = lc.modern_shadows && eff.soft_shadows != 0;
-    const float shadow_flags = PackSceneLightFlags(lc, modern_shadows_active);
+    const float shadow_flags = PackSceneLightFlags(
+        lc, modern_shadows_active, std::span{view.local_3d}.first(view.local_3d_count));
     ubo.modern_params = {EffectIntensityScalar(lc.pbr_shading), shadow_flags,
                          EffectIntensityScalar(lc.battle_modern_fx), aura_scalar};
     constexpr int kPrismBit = 1;
