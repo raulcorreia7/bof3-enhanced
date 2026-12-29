@@ -127,6 +127,30 @@ void SyncEffectiveMotion(const Session& app) noexcept
 
 namespace
 {
+// A replay has no window service to register shader watches. Only an explicit
+// override may replace the packaged shaders there, regardless of the save path.
+std::filesystem::path ResolveShaderOverrideDir(const Session& app)
+{
+    if (SessionAssistsLocked(app))
+    {
+        return {};
+    }
+    if (!app.options.shader_dir.empty())
+    {
+        return app.options.shader_dir;
+    }
+    if (const char* env_dir = core::os::GetEnv("BOF3_SHADER_DIR");
+        env_dir != nullptr && env_dir[0] != '\0')
+    {
+        return {env_dir};
+    }
+    if (Windowed(app.options) && !app.data_dir.empty())
+    {
+        return app.data_dir / "shaders";
+    }
+    return {};
+}
+
 std::string VerifyDiscOrSentence(psx::IDiscSource& disc, const runtime::Game& game,
                                  const ui::UIModuleDescriptor* ui)
 {
@@ -1202,6 +1226,8 @@ void ConfigurePreHostRuntime(Session& app)
     (void)runtime::data::LoadEncounterTierOverrides(install_dir);
     (void)runtime::data::LoadScalingConfigOverrides(install_dir);
     (void)runtime::data::LoadMechanicCatalogOverrides(install_dir);
+    // Boot, pipeline warmup and later reloads share the same source directory.
+    platform::gfx::SetShaderOverrideDirectory(ResolveShaderOverrideDir(app));
     platform::gfx::RegisterPostFilters();
     platform::gfx::RegisterTextureUpscaler();
     ApplyRuntimeCliHints(app);

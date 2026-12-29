@@ -258,6 +258,10 @@ headless Auto mode.
 | Turbo / fast-forward    | `1x`, `2x`, `4x`, `8x`          | Zero black shimmer, zero widescreen toggle, zero black borders          |
 | Mode parity             | Enhanced, `--vanilla`           | `--vanilla` disables all host shaders, widescreen, and FX cleanly       |
 
+For both headless and windowed runs, compare the first rendered frame using two distinct shader
+overrides. Check that `--shader-dir` wins over `BOF3_SHADER_DIR`, missing files use packaged
+shaders, and Vanilla and Hardcore ignore both sources.
+
 ### High-priority combined permutations
 
 1. **Default Modern (16:9, 1080p):** Auto/4x internal, 4x textures, CMAA2, 2x MSAA, translucent
