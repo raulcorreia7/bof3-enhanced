@@ -414,6 +414,18 @@ void NativeCanvasOverlayProvider::SetFileLoader(OverlayFileLoader loader) noexce
     m_loader = loader;
 }
 
+void NativeCanvasOverlayProvider::SetReplacementGate(OverlayReplacementGate gate) noexcept
+{
+    m_replacement_gate = gate;
+    m_replacement_gate_active = true;
+}
+
+void NativeCanvasOverlayProvider::ClearReplacementGate() noexcept
+{
+    m_replacement_gate = OverlayReplacementGate{};
+    m_replacement_gate_active = false;
+}
+
 bool NativeCanvasOverlayProvider::Initialize(const UIFrame& frame)
 {
     m_binding = BuildOverlayStyleBinding(runtime::UISettings{}, frame);
@@ -483,6 +495,11 @@ void NativeCanvasOverlayProvider::Render(Backend& backend, const UIFrame& frame,
     (void)has_focus;
     if (!m_initialized || m_documents.empty())
     {
+        return;
+    }
+    if (m_replacement_gate_active && !m_replacement_gate.AllowsRmlUiRender(m_binding.layout_style))
+    {
+        m_last_frame.ClearFrame();
         return;
     }
     Canvas canvas(&backend, frame);

@@ -175,6 +175,8 @@ public:
     void Reset() noexcept { m_elapsed = 0.0; }
 
     double GetElapsedTime() override;
+    void JoinPath(Rml::String& translated_path, const Rml::String& document_path,
+                  const Rml::String& path) override;
     bool LogMessage(Rml::Log::Type type, const Rml::String& message) override;
 
 private:
@@ -184,6 +186,8 @@ private:
 class RmlRenderBackend final : public Rml::RenderInterface
 {
 public:
+    void SetTextureBridge(GameUiTextureBridge* bridge) noexcept { m_texture_bridge = bridge; }
+
     void BeginFrame(OverlayFrameOutput& out_frame) noexcept;
     void EndFrame(std::int32_t viewport_w, std::int32_t viewport_h,
                   std::uint64_t content_generation);
@@ -207,6 +211,7 @@ private:
     void CollectReferencedTextures(OverlayFrameOutput& out_frame) const;
 
     OverlayFrameOutput* m_frame = nullptr;
+    GameUiTextureBridge* m_texture_bridge = nullptr;
     OverlayScissorRect m_scissor{};
     std::uint64_t m_next_geometry_id = 1U;
     std::uint64_t m_next_texture_id = 1U;
