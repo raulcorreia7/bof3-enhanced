@@ -1789,6 +1789,22 @@ void TestRadianceCascades()
         if (gpu.present.feature_caps.supports_compute)
         {
             CHECK(gpu.targets.light_occupancy);
+            // The lamp at (100, 100) reaches column 10 and rows 13 and 14.
+            // A solid wall without emission contributes no occupied columns.
+            const auto occupied = [&](int first, int last)
+            {
+                std::array<std::uint8_t, 4> cell{};
+                CHECK(platform::gfx::detail::DownloadTextureRegion(
+                    gpu.targets.light_occupancy.Get(), first, last, 1, 1, cell.data()));
+                return cell;
+            };
+            constexpr std::array<std::uint8_t, 4> kEmpty{};
+            constexpr std::array<std::uint8_t, 4> kLamp{0U, 4U, 0U, 0U};
+            CHECK(occupied(0, 12) == kEmpty);
+            CHECK(occupied(13, 13) == kLamp);
+            CHECK(occupied(14, 31) == kLamp);
+            CHECK(occupied(15, 31) == kEmpty);
+            CHECK(occupied(0, 31) == kLamp);
             // White fallback forces all rays through the original cascade on this same scene.
             auto& kernel = gpu.res.light_occupancy_pipe;
             auto available = std::move(kernel.pipeline);
