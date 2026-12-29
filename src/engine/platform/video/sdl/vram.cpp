@@ -127,7 +127,10 @@ void ResetMotionFrameState(FieldMotion& motion)
 void ResetMotionTargets(FieldMotion& motion, unsigned width, unsigned scale,
                         SDL_GPUSampleCount samples) noexcept
 {
-    ClearLightingGatherCache(ActiveGPU());
+    if (motion.target)
+    {
+        ClearLightingGatherCache(ActiveGPU(), motion.target.Get());
+    }
     motion.msaa_target.Reset();
     motion.msaa_dst.Reset();
     motion.msaa_dirty_rect = {0, 0, 0, 0};
@@ -2338,7 +2341,7 @@ void ResetRestoredSceneState(GPUContext& gpu) noexcept
     gpu.present.scene_aspect.Reset();
     gpu.present.scene_layer = psx::SceneLayer::Inactive;
     ClearLightPages();
-    gpu.present.scene_fade.Reset();
+    ResetTransientSceneEffects(gpu);
     gpu.motion_state.replay_world_layer = false;
     gpu.motion_state.replay_dirty = false;
 }

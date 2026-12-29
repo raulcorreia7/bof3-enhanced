@@ -109,8 +109,11 @@ TEST_CASE("weather_particles: wind scales consistently and only ambient drops re
     { return 0.5F * (quad[kQuadCornerTL].y + quad[kQuadCornerBR].y); };
     CHECK(center_y(normal) - center_y(still) == doctest::Approx(0.85F * 0.1F * 240.0F));
 
-    // Room changes retire ambient weather and preserve independent combat bursts.
+    // A matching sky continues across the seam even before the next spawn.
+    StepWeatherParticles(0.0001F, 8U);
     CHECK(ActiveParticleCount() > 0U);
+
+    // Indoor rooms retire ambient weather and preserve independent combat bursts.
     CHECK(EmitParticles({.kind = ParticleKind::HolyMote, .count = 1U, .life_sec = 2.0F}) == 1U);
     SetAreaWeatherOverride(9U, {});
     StepWeatherParticles(0.05F, 9U);

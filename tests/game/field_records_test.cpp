@@ -3,6 +3,7 @@
 #include "engine/modding/script/records.h"
 #include "games/bof3/feedback/feedback_queue.h"
 #include "games/bof3/field/field_camera.h"
+#include "games/bof3/field/field_environment.h"
 #include "games/bof3/field/field_owners.h"
 #include "games/bof3/formulas/data_encounter_tiers.h"
 #include "games/bof3/mods/mod_records.h"
@@ -29,6 +30,7 @@ extern "C"
 #include <common/fixed.h>
 #include <common/util.h>
 #include <engine/slus/slus.h>
+#include <engine/state/mode/mode.h>
 #include <game/ability.h>
 #include <game/character.h>
 #include <game/enemy.h>
@@ -41,6 +43,8 @@ extern "C"
 #include <platform/native/types.h>
 #include <sys/actor.h>
 #include <sys/sched.h>
+
+    const void* WorldEnd(const void* root, FieldEnvironment* environment);
 }
 
 namespace
@@ -417,6 +421,91 @@ TEST_CASE("A stationary field retains the camera and signed corners of each draw
     g_AreaCells[0][0] = cell;
     std::memcpy(g_AreaCellPrims[1], packets.data(), sizeof(g_AreaCellPrims[1]));
     CHECK(psx::RestoreGPUGlobalsSnapshot(registers));
+}
+
+TEST_CASE("The main ordering table retains its viewport through menu and battle steps")
+{
+    const auto thread = g_SysThreads[0];
+    const auto view = CaptureFieldView();
+    const auto flags = g_GameArea.request_flags;
+    const auto buffer = g_GfxCurrentBuffer;
+    const auto index = g_GfxBufferIndex;
+    const auto head = g_GfxOTHeads[GFX_LAYER_BACKDROP];
+    const auto refresh = g_AreaCameraRefreshCount;
+    g_GfxBufferIndex = 0;
+    g_GfxCurrentBuffer = &g_GfxBuffers[0];
+    const auto& ot = g_GfxCurrentBuffer->ot;
+    g_SysThreads[0].entry = Game_UpdateMain;
+    g_GameArea.request_flags = AREA_LOAD_FLAG_WORLD_MAP;
+    FieldEnvironment env{};
+    const auto draw = [&](GameMode mode, u16 step)
+    {
+        g_GameMode = mode;
+        g_GameEntrySubstate = step;
+        env = {};
+        const auto* end = WorldEnd(&ot[GFX_LAYER_BACKDROP], &env);
+        CHECK((env.flags & SceneEnvFlagWidescreenScene) != 0U);
+        return end;
+    };
+    for (auto mode : {GAME_MODE_FIELD, GAME_MODE_AREA_LOAD, GAME_MODE_MESSAGE,
+                      GAME_MODE_CAMERA_LOOK, GAME_MODE_SHOP, GAME_MODE_SCENE_CAMERA})
+    {
+        CHECK(draw(mode, 0) == &ot[GFX_LAYER_SCENE_BACK]);
+        CHECK(env.region == SceneMap);
+    }
+    for (auto mode : {GAME_MODE_MENU, GAME_MODE_ABILITY_MENU, GAME_MODE_SHISU})
+    {
+        for (u16 step = 0; step < GAME_MENU_STEP_COUNT; ++step)
+        {
+            g_GfxOTHeads[GFX_LAYER_BACKDROP] = &g_GfxLayerLinks[0][GFX_LAYER_BACKDROP];
+            CHECK(draw(mode, step) == nullptr);
+            g_GfxOTHeads[GFX_LAYER_BACKDROP] = &g_GfxCurrentBuffer->ot[GFX_LAYER_BACKDROP];
+            CHECK(draw(mode, step) == &ot[GFX_LAYER_SCENE_BACK]);
+            CHECK((env.flags & SceneEnvFlagPaused) != 0U);
+        }
+    }
+    CHECK(draw(GAME_MODE_FISHING, 1) == &ot[GFX_LAYER_BATTLE_SCENE]);
+    CHECK(env.region == SceneWater);
+    for (u16 step = 0; step < GAME_BATTLE_STEP_COUNT; ++step)
+    {
+        CHECK(draw(GAME_MODE_BATTLE, step) == &ot[GFX_LAYER_UI]);
+        CHECK(env.region == SceneOutdoorBattle);
+    }
+    const auto battle = g_Battle;
+    g_Battle.phase.mode = BATTLE_MODE_TURNS;
+    g_Battle.phase.step = 2;
+    g_Battle.action_type = BATTLE_ACTION_ABILITY;
+    g_Battle.action_id = ABILITY_WHELP_BREATH;
+    g_Battle.flags = BATTLE_STATE_EFFECT_LOADING;
+    const auto draw_turn = [&]
+    {
+        CHECK(draw(GAME_MODE_BATTLE, 5) == &ot[GFX_LAYER_UI]);
+        CHECK(env.region == SceneOutdoorBattle);
+    };
+    draw_turn();
+    CHECK(env.active_ability_id == 0U);
+    g_Battle.flags |= BATTLE_STATE_AP_PAID;
+    draw_turn();
+    CHECK(env.active_ability_id == ABILITY_WHELP_BREATH);
+    g_Battle.flags |= BATTLE_STATE_EFFECT_PLAYING;
+    draw_turn();
+    CHECK(env.active_ability_id == 0U);
+    CHECK(env.active_bmagic_id == 0U);
+    g_Battle = battle;
+    env = {};
+    CHECK(WorldEnd(&ot[GFX_LAYER_UI], &env) == nullptr);
+    CHECK(env.flags == 0U);
+    g_SysThreads[0].entry = Game_UpdateCampMenu;
+    CHECK(WorldEnd(&ot[GFX_LAYER_BACKDROP], &env) == nullptr);
+    CHECK(env.flags == SceneEnvFlagStandard4x3Scene);
+    CHECK_FALSE(CaptureFieldView().valid);
+    g_GfxOTHeads[GFX_LAYER_BACKDROP] = head;
+    g_GfxBufferIndex = index;
+    g_GfxCurrentBuffer = buffer;
+    g_AreaCameraRefreshCount = refresh;
+    g_GameArea.request_flags = flags;
+    g_SysThreads[0] = thread;
+    RestoreFieldView(&view);
 }
 
 TEST_CASE("Field controls cannot write through live battle slots")
