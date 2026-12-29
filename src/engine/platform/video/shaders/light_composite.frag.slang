@@ -43,7 +43,7 @@ cbuffer LightCompositeModUbo
     float4 depthWetParams;     // x=wetness, y=has_depth, z=focal pixels, w=scene_fade
     float4 eyeCandyParams;     // x=contact_shadows, y=pbr_micro_relief, z=impact_motion, w=spell_impact_fx
     float4 eyeCandyTime;       // x=anim_time, y=is_water, z=is_battle, w=flash_reduction
-    float4 modernParams;       // x=pbr_shading, y=flags (1=diorama_details, 2=modern_shadows, 4=modern_lighting), z=battle_modern_fx, w=status_aura_fx
+    float4 modernParams;       // PBR, scene flags and three glass bits, battle effects, status aura
     float4 battleFocusPos;     // xy=active_actor(mask), zw=target_actor(mask), <-500 unset
     float4 battleImpactPos;    // xy=pos(mask), z=radius, w=signed_progress (neg=shockwave)
     float4 battleImpactColor;  // rgb=linear color, w=intensity
@@ -238,6 +238,38 @@ struct LightReceiver
     float z;
     int count;
 };
+
+// Integrate a finite cloud of illuminated dust up to the nearest visible
+// surface. A foreground beam cuts the path short, even beside the glass.
+float3 glassScatter(float2 p, float z, int glass)
+{
+    float3 light = 0.0;
+    for (int i = 0; i < 3; ++i)
+    {
+        if ((glass & (1 << i)) == 0)
+            continue;
+        float4 lamp = localPosZR[i];
+        static const float kDustReach = 0.30;
+        float radius = lamp.w * kDustReach;
+        float2 offset = p - lamp.xy;
+        float d2 = dot(offset, offset);
+        if (d2 >= radius * radius || lamp.z <= 0.0)
+            continue;
+        // The near corner of the cage may be closer than the optical centre.
+        // A foreground wall in front of the entire cage hides its corona.
+        static const float kFrameDepth = 0.012;
+        float front = sampleViewDepth(lamp.xy);
+        float open = front > 0.0 ? smoothstep(1.0 - 2.0 * kFrameDepth, 1.0 - kFrameDepth,
+                                             front / lamp.z) : 1.0;
+        float r2 = d2 / (radius * radius);
+        float span = radius * sqrt(1.0 - r2);
+        float path = (z / lamp.z - 1.0) * viewParams.z;
+        float transmission = smoothstep(-span, span, path);
+        float amount = transmission * (1.0 - r2) * (1.0 - r2) / (1.0 + 14.0 * r2);
+        light += linearRGBI[i].rgb * (linearRGBI[i].w * amount * open);
+    }
+    return light * (0.12 * max(params.z, 0.0));
+}
 
 // A cascade probe mixes the projected fixtures with untracked and reflected light.
 // Reserve one share for that indirect field. A blocked lamp can remove only its
@@ -691,6 +723,11 @@ float4 main(FragmentInput input) : SV_Target0
         motion && (!details || spell))
         litLin = evalElementalSpellPrism(p, baseSrgb, litLin, material, retailElem, eyeCandyTime.x,
                                          maskToSrc, invSceneSize, hdrActive);
+    // Bits above the scene flags identify finite glass sources by local slot.
+    static const int kFirstGlassBit = 3;
+    int glass = (int(modernParams.y + 0.5) >> kFirstGlassBit) & 7;
+    if (glass != 0 && modernLighting && doGi && !actor && !spell && surfaceZ > 0.0)
+        litLin += glassScatter(p, surfaceZ, glass);
     // Ground and walkable decks receive all reflected light through the same
     // shadow. Bound their combined spill against the paint, including in HDR.
     bool shadedFloor = (isBattle || modernShadows) && (ground || deck);

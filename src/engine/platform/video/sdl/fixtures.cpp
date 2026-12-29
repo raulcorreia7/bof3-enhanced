@@ -16,7 +16,8 @@ namespace
 constexpr auto kFlamePage = 0x1BU;
 constexpr std::array<int, 4> kStreetWick{240, 8, 247, 15};
 
-bool IsPanelOrWick(const GPUVertex& v) noexcept
+// Only these atlas windows read their light state from the active lamp palette.
+FixtureKind LampPanel(const GPUVertex& v) noexcept
 {
     constexpr auto kLampPage = 0x95U;
     constexpr auto kLampClut = 0x7900U;
@@ -30,21 +31,36 @@ bool IsPanelOrWick(const GPUVertex& v) noexcept
     const auto page = v.tpage & kTpageMask;
     if (page != kFlamePage && page != kLampPage)
     {
-        return false;
+        return FixtureKind::None;
     }
     const std::array<int, 4> bounds{v.u_min, v.v_min, v.u_max, v.v_max};
     if (page == kFlamePage)
     {
         // The small street lamp has one front wick. Its adjacent side and
         // metal cap must not reserve additional shadow slots.
-        return v.clut == kFlameClut &&
-               (bounds == kFlameFront || bounds == kFlameSide || bounds == kStreetWick);
+        if (v.clut != kFlameClut)
+        {
+            return FixtureKind::None;
+        }
+        if (bounds == kStreetWick)
+        {
+            return FixtureKind::Wick;
+        }
+        return (bounds == kFlameFront || bounds == kFlameSide) ? FixtureKind::Cage
+                                                               : FixtureKind::None;
     }
     if (v.clut == kPlatformClut)
     {
-        return bounds == kPlatformLeft || bounds == kPlatformRight;
+        return bounds == kPlatformLeft || bounds == kPlatformRight ? FixtureKind::Lamp
+                                                                   : FixtureKind::None;
     }
-    return v.clut == kLampClut && (bounds == kLeft || bounds == kRight);
+    return v.clut == kLampClut && (bounds == kLeft || bounds == kRight) ? FixtureKind::Lamp
+                                                                        : FixtureKind::None;
+}
+
+bool UsesLampPalette(FixtureKind kind) noexcept
+{
+    return kind == FixtureKind::Lamp || kind == FixtureKind::Wick || kind == FixtureKind::Cage;
 }
 
 // A field fire and the furnace share a row of eight animated cells.
@@ -142,7 +158,7 @@ FixtureKind IdentifyFixture(const GPUVertex& v, const FieldEnvironment& env, boo
         {
             return wall;
         }
-        return v.clut == kFlameClut ? FixtureKind::Wick : FixtureKind::Lamp;
+        return LampPanel(v);
     }
     const auto page = v.tpage & kTpageMask;
     using Bounds = std::array<int, 4>;
@@ -269,7 +285,7 @@ bool NativeLampIsLit(const GPUContext& gpu, const GPUVertex& v, FixtureKind kind
     constexpr unsigned kClutMaskX = 63U;
     constexpr unsigned kGreenShift = 5U;
     constexpr unsigned kBlueShift = 10U;
-    const bool wick = kind == FixtureKind::Wick;
+    const bool wick = kind == FixtureKind::Wick || kind == FixtureKind::Cage;
     const auto& targets = gpu.targets;
     const SDL_Rect palette{static_cast<int>(v.clut & kClutMaskX) * 16, v.clut >> kClutShiftY,
                            wick ? 16 : 256, 1};
@@ -412,20 +428,58 @@ struct MeasuredFixture
     float energy = 0.0F;
 };
 
-// All faces of the seal share one light on its vertical axis. A projected
-// triangle centroid would orbit Deis and jump whenever a face turns away.
-// In view space the apothem of the square base is half its edge and the
-// apex height is 3/2 of that apothem (Area_AngelTowerSpinDrawImage).
-MeasuredFixture MeasureSeal(const DisplayPageState& page, const FixtureMotion& binding,
-                            std::span<const GPUVertex> vertices, float units) noexcept
+using ViewPoint = std::array<float, 3>;
+using Face = std::array<ViewPoint, kQuadVertices>;
+
+// The two visible panes of a hanging glass cube share an optical centre.
+// The inward normal points away from the eye on either visible face.
+MeasuredFixture MeasureCage(const Face& face, const DisplayPageState& page,
+                            std::span<const GPUVertex> vertices) noexcept
+{
+    ViewPoint centre{}, side{}, down{};
+    float tint = 0.0F;
+    for (std::size_t j = 0; j < centre.size(); ++j)
+    {
+        centre[j] = (face[0][j] + face[1][j] + face[2][j] + face[3][j]) * 0.25F;
+        side[j] = face[1][j] - face[0][j];
+        down[j] = face[2][j] - face[0][j];
+    }
+    const ViewPoint normal{side[1] * down[2] - side[2] * down[1],
+                           side[2] * down[0] - side[0] * down[2],
+                           side[0] * down[1] - side[1] * down[0]};
+    const auto dot = [](const ViewPoint& a, const ViewPoint& b)
+    { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; };
+    const float area2 = dot(normal, normal);
+    if (!(area2 > 0.0F))
+    {
+        return {};
+    }
+    const float half = std::sqrt(dot(side, side)) * 0.5F;
+    const float scale = std::copysign(half / std::sqrt(area2), dot(centre, normal));
+    for (std::size_t j = 0; j < centre.size(); ++j)
+    {
+        centre[j] += scale * normal[j];
+    }
+    for (const auto& v : vertices)
+    {
+        tint += static_cast<float>(std::max({v.r, v.g, v.b}));
+    }
+    const float focal = page.projection_focal / centre[2];
+    const ProjectedPoint source{page.projection_cx + centre[0] * focal,
+                                page.projection_cy + centre[1] * focal, centre[2]};
+    return {{source, {}, kCageRange * half * focal},
+            std::min(1.0F, tint / static_cast<float>(kQuadVertices * kNeutralTint))};
+}
+
+MeasuredFixture MeasureSolid(const DisplayPageState& page, const FixtureMotion& binding,
+                             std::span<const GPUVertex> vertices, float units) noexcept
 {
     const float focal = page.projection_focal;
     if (!page.projection_valid || !(focal > 0) || vertices.size() != kQuadVertices)
     {
         return {};
     }
-    using Point = std::array<float, 3>;
-    std::array<Point, kQuadVertices> face{};
+    Face face{};
     for (std::size_t i = 0; i < vertices.size(); ++i)
     {
         const auto& p = vertices[i].projected;
@@ -439,6 +493,14 @@ MeasuredFixture MeasureSeal(const DisplayPageState& page, const FixtureMotion& b
                        p.depth / focal,
                    p.depth};
     }
+    if (binding.kind == FixtureKind::Cage)
+    {
+        return MeasureCage(face, page, vertices);
+    }
+    // The seal's faces share one light on its vertical axis. A projected
+    // triangle centroid would orbit Deis and jump whenever a face turns away.
+    // The apex height is 3/2 of the apothem (Area_AngelTowerSpinDrawImage).
+    using Point = ViewPoint;
     const bool strip = vertices.front().a != kSemiAlpha;
     Point apex{}, mid{}, axis{}, toTip{};
     for (std::size_t j = 0; j < apex.size(); ++j)
@@ -491,9 +553,9 @@ MeasuredFixture MeasureFixture(const DisplayPageState& page, const FixtureMotion
                                std::span<const GPUVertex> vertices, float units) noexcept
 {
     const auto kind = binding.kind;
-    if (kind == FixtureKind::Seal)
+    if (kind == FixtureKind::Seal || kind == FixtureKind::Cage)
     {
-        return MeasureSeal(page, binding, vertices, units);
+        return MeasureSolid(page, binding, vertices, units);
     }
     const auto& v = vertices.front();
     const float ox = static_cast<float>(binding.offset_x);
@@ -648,7 +710,7 @@ bool UsesChrysmGlass(const GPUContext& gpu, const BatchTexRun* run) noexcept
 
 bool IsLantern(const GPUVertex& v) noexcept
 {
-    if (IsPanelOrWick(v))
+    if (LampPanel(v) != FixtureKind::None)
     {
         return true;
     }
@@ -718,11 +780,18 @@ void QueueFixture(GPUContext& gpu, std::span<const GPUVertex> vertices, bool wic
     {
         return;
     }
-    if (kind == FixtureKind::Wick || kind == FixtureKind::Lamp)
+    if (UsesLampPalette(kind))
     {
-        if (!IsPanelOrWick(v) || (!LampNeedsMaterial(gpu) && !NativeLampIsLit(gpu, v, kind)))
+        if (!LampNeedsMaterial(gpu) && !NativeLampIsLit(gpu, v, kind))
         {
             return;
+        }
+        // A 2D capture has no glass volume. Keep its original point wick.
+        if (kind == FixtureKind::Cage && (env.light_atlas != SceneAtlasWhelp ||
+                                          !HasModernWorldLights(gpu.present.light_controls) ||
+                                          !gpu.present.pages[page].projection_valid))
+        {
+            kind = FixtureKind::Wick;
         }
     }
     constexpr std::uint32_t kFixtureId = 0xC0000000U;
@@ -791,7 +860,12 @@ void QueueFixture(GPUContext& gpu, std::span<const GPUVertex> vertices, bool wic
     constexpr float kFireGain = 1.25F;
     float gain = crystal ? kCrystalGain : (soft ? kCandleGain : kFireGain);
     auto color = crystal ? kViolet : (beacon ? kTeal : kWarmFixture);
-    if (kind == FixtureKind::Seal)
+    if (kind == FixtureKind::Cage)
+    {
+        constexpr std::uint32_t kAmberGlass = 0xFFA449U;
+        color = kAmberGlass;
+    }
+    else if (kind == FixtureKind::Seal)
     {
         constexpr std::uint32_t kTurquoise = 0x4FFFE6U;
         constexpr float kSealGain = 0.94F;
@@ -898,7 +972,7 @@ void CollectFixtures(GPUContext& gpu, std::span<const RenderVRAMLightRule> rules
             }
         }
         const auto kind = source.motion.kind;
-        if ((kind == FixtureKind::Wick || kind == FixtureKind::Lamp) && LampNeedsMaterial(gpu) &&
+        if (UsesLampPalette(kind) && LampNeedsMaterial(gpu) &&
             (source.first_index >= batch.index_count ||
              !NativeLampIsLit(gpu, batch.vertices[batch.indices[source.first_index]], kind)))
         {

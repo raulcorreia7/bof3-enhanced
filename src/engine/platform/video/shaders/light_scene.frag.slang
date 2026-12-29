@@ -21,8 +21,8 @@ cbuffer LightUbo
 struct GroundLight
 {
     float4 source; // glass XY, view Z, selected intensity
-    float4 foot;   // measured mount XY, view Z, spread
-    float4 color;  // linear RGB
+    float4 foot;   // centre of the receiving plane or volume, view Z, spread
+    float4 color;  // linear RGB and glass half-width in logical pixels (zero for a mount)
 };
 
 [[vk::binding(1, 3)]]
@@ -100,9 +100,9 @@ float sourceVisibility(float2 receiver, float2 source, float distancePx, float d
     return visibility;
 }
 
-// Reflected light enters the cascade field at the mount, never on a sprite
-// or directly on the glass. The true 3D distance rejects disconnected floors.
-float3 groundBounce(float2 p, float z, float opacity)
+// The mount defines a plane. Suspended glass instead lights the nearby
+// geometry inside a finite volume, including beams above ground level.
+float3 groundBounce(float2 p, float z, float opacity, bool raised)
 {
     float3 bounce = 0.0;
     for (int i = 0; i < 3; ++i)
@@ -110,18 +110,35 @@ float3 groundBounce(float2 p, float z, float opacity)
         GroundLight lamp = ground[i];
         if (lamp.source.w <= 0.0)
             break;
+        bool suspended = lamp.color.w > 0.0;
+        if (raised && !suspended)
+            continue;
         float3 delta = toLocalLight(p, z, lamp.foot, viewParams);
         float radius = lamp.foot.w;
         float r2 = dot(delta, delta) / (radius * radius);
         if (r2 >= 1.0)
             continue;
-        float3 axis = toLocalLight(lamp.foot.xy, lamp.foot.z, lamp.source, viewParams);
-        float plane = abs(dot(delta, safeNormalize(axis, float3(0.0, 1.0, 0.0)))) / radius;
-        float weight = (1.0 - r2) * (1.0 - r2) * (1.0 - smoothstep(0.20, 0.44, plane));
+        float weight = (1.0 - r2) * (1.0 - r2);
+        float3 end = lamp.source.xyz;
+        if (suspended)
+        {
+            // Stop the visibility segment at the outside of the glass.
+            // A ray to the centre would hit the lantern's own opaque frame.
+            static const float kCornerDistance = 1.7320508; // half-diagonal of a cube
+            float outside = saturate(kCornerDistance * lamp.color.w / max(length(delta), 0.001));
+            end.z = lerp(end.z, z, outside);
+            end.xy = lerp(end.xy, p, outside * z / end.z);
+            weight *= 1.0 / (1.0 + 4.0 * r2);
+        }
+        else
+        {
+            float3 axis = toLocalLight(lamp.foot.xy, lamp.foot.z, lamp.source, viewParams);
+            float plane = abs(dot(delta, safeNormalize(axis, float3(0.0, 1.0, 0.0)))) / radius;
+            weight *= 1.0 - smoothstep(0.20, 0.44, plane);
+        }
         if (weight <= 0.0)
             continue;
-        float visibility = sourceVisibility(p, lamp.source.xy, length(p - lamp.source.xy),
-                                             z, lamp.source.z);
+        float visibility = sourceVisibility(p, end.xy, length(p - end.xy), z, end.z);
         float density = lerp(min(1.0, 3.0 / radius), 1.0, opacity);
         bounce = max(bounce, lamp.color.rgb * (weight * visibility * lamp.source.w * density));
     }
@@ -152,8 +169,9 @@ float4 main(FragmentInput input) : SV_Target0
     float emission = baseThresh * chromaGate;
     if (weightedEmission(material.a))
         emission = peak > 0.0 ? 1.0 : 0.0;
+    bool glass = ground[0].color.w > 0.0 || ground[1].color.w > 0.0 || ground[2].color.w > 0.0;
     bool has3D = header.w > 0.5 && viewParams.w > 0.5 && viewParams.z > 0.0;
-    float z = (material.a > 0.98 || (has3D && material.a > 0.9))
+    float z = (material.a > 0.98 || ((glass || has3D) && material.a > 0.9))
                   ? sampleViewDepth(input.fragCoord.xy) : 0.0;
     // Dark wood and stone still transport light along the same surface.
     // Black voids and depth breaks remain opaque even beside an emitter.
@@ -190,7 +208,8 @@ float4 main(FragmentInput input) : SV_Target0
         emitLinear *= (battle ? 1.0 + 0.65 * header.z : 1.0) * 0.25;
     }
     float outOpacity = spell ? opacity : max(opacity, emission);
-    if (ground[0].source.w > 0.0 && material.a == 1.0 && peak == 0.0 && z > 0.0 && opacity < 0.995)
+    if (ground[0].source.w > 0.0 && (material.a == 1.0 || (glass && mounted)) &&
+        peak == 0.0 && z > 0.0 && opacity < 0.995)
     {
         static const float kRsmAlbedoFloor = 0.12;
         static const float kRsmAlbedoTintWeight = 0.65;
@@ -201,7 +220,7 @@ float4 main(FragmentInput input) : SV_Target0
             lerp(float3(1.0, 1.0, 1.0), floorAlb / max(floorPeak, kRsmAlbedoFloor),
                  kRsmAlbedoTintWeight) *
             (kRsmMinReflectance + (1.0 - kRsmMinReflectance) * floorPeak);
-        emitLinear = groundBounce(input.fragCoord.xy, z, opacity) * bounceTint;
+        emitLinear = groundBounce(input.fragCoord.xy, z, opacity, mounted) * bounceTint;
     }
     if (header.x > 0.5 && opacity < 0.995)
     {
