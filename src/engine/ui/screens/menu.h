@@ -49,6 +49,13 @@ enum class MenuInteraction : std::uint8_t
     Rows,
 };
 
+enum class CompareMode : std::uint8_t
+{
+    Off = 0,
+    HoldFlip = 1,
+    Split = 2,
+};
+
 enum class PackStatusLabel : std::uint8_t
 {
     Active,
@@ -267,6 +274,10 @@ struct MenuState
     bool modified_only = false;
     bool live_preview = false;
     bool showing_before = false;
+    CompareMode compare_mode = CompareMode::Off;
+    float compare_split_x = 0.5F;
+    std::string compare_ref_label{};
+    std::string compare_draft_label{};
 
     [[nodiscard]] bool SupportsPreview() const noexcept
     {
@@ -279,8 +290,11 @@ struct MenuState
 
     bool dialog = false;
     int dialog_btn = 0;
+    bool dialog_primary_confirm = false;
+    std::array<std::string, 2> dialog_labels{};
     std::string dialog_text;
     std::function<void()> dialog_run;
+    std::function<void()> dialog_cancel;
     Vec2 last_mouse{-1.0F, -1.0F};
 
     struct ExpanderMap
@@ -370,15 +384,34 @@ struct MenuState
     {
         dialog = true;
         dialog_btn = 0;
+        dialog_primary_confirm = false;
+        dialog_labels = {};
         dialog_text = std::move(text);
         dialog_run = std::move(run);
+        dialog_cancel = {};
+    }
+
+    void OpenConfirmChoiceDialog(std::string text, std::array<std::string, 2> labels,
+                                 bool primary_confirm, std::function<void()> on_confirm,
+                                 std::function<void()> on_cancel) noexcept
+    {
+        dialog = true;
+        dialog_btn = 0;
+        dialog_primary_confirm = primary_confirm;
+        dialog_labels = std::move(labels);
+        dialog_text = std::move(text);
+        dialog_run = std::move(on_confirm);
+        dialog_cancel = std::move(on_cancel);
     }
 
     std::function<void()> CloseDialog() noexcept
     {
         dialog = false;
         dialog_btn = 0;
+        dialog_primary_confirm = false;
+        dialog_labels = {};
         dialog_text.clear();
+        dialog_cancel = {};
         return std::exchange(dialog_run, {});
     }
 

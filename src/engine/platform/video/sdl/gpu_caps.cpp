@@ -117,6 +117,7 @@ std::uint64_t ComputeGPUMemoryBytes() noexcept
     add(t.rgb24_tex, t.rgb24_tex_w, t.rgb24_tex_h);
     add(t.composite_tex, t.composite_tex_w, t.composite_tex_h, t.composite_tex_format);
     add(t.paused_scene_tex, t.paused_scene_w, t.paused_scene_h, t.paused_scene_fmt);
+    add(t.compare_ref_tex, t.compare_ref_w, t.compare_ref_h, t.compare_ref_fmt);
     for (const auto& slot : r.post_passes)
     {
         add(slot.target, slot.target_w, slot.target_h, slot.target_format);

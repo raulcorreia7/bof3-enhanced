@@ -712,6 +712,181 @@ TEST_CASE("Live preview runs the scene and compares display changes without comm
     controller.Close();
 }
 
+TEST_CASE("Live preview prompts before closing dirty drafts and closes clean drafts immediately")
+{
+    Gui gui;
+    Settings settings;
+    OverlayController controller;
+    OverlayConfig cfg;
+    cfg.host.settings = &settings;
+    cfg.host.offscreen = true;
+    controller.Install(cfg);
+    OverlayState& ov = controller.State();
+    ov.active_backend = gui.backend.get();
+    ov.menu_alpha = 1.0F;
+    constexpr ui::Vec2 kSize{1280.0F, 720.0F};
+    const auto step = [&](ui::NavMask nav)
+    {
+        gui.Begin(kSize);
+        ov.nav_fired = nav;
+        ui::detail::DrawMainMenuShell(ov);
+        gui.End();
+    };
+    const auto kRight = ui::Bit(ui::NavKey::Right);
+
+    // Clean draft closes immediately with zero prompt.
+    ui::detail::OpenMenuOnTab(ov, "display");
+    ui::detail::StartLivePreview(ov);
+    CHECK(ov.display_before.has_value());
+    CHECK_FALSE(ui::detail::HasUnsavedDisplayDraft(ov));
+    step(kBack);
+    CHECK_FALSE(ov.menu.dialog);
+    CHECK_FALSE(ov.display_before.has_value());
+    CHECK(ov.mode == OverlayMode::Hidden);
+
+    // Dirty draft: Back opens confirmation modal; Back on modal returns to preview keeping draft.
+    ui::detail::OpenMenuOnTab(ov, "display");
+    ui::detail::StartLivePreview(ov);
+    const bool original = settings.fullscreen;
+    settings.fullscreen = !original;
+    CHECK(ui::detail::HasUnsavedDisplayDraft(ov));
+    step(kBack);
+    CHECK(ov.menu.dialog);
+    CHECK(ov.menu.dialog_text == "Apply display changes?");
+    CHECK(ov.menu.dialog_labels[0] == "No");
+    CHECK(ov.menu.dialog_labels[1] == "Yes");
+    CHECK(ov.menu.dialog_primary_confirm);
+    // Modal centers on the full viewport, not inside the compact left preview drawer.
+    step(0U);
+    CHECK(ov.menu.cached_layout.layout != nullptr);
+    if (ov.menu.cached_layout.layout != nullptr)
+    {
+        const ui::Rect& dlg = ov.menu.cached_layout.layout->dialog;
+        CHECK(std::abs(((dlg.x0 + dlg.x1) * 0.5F) - (kSize.x * 0.5F)) <= 2.0F);
+    }
+    step(kBack);
+    CHECK_FALSE(ov.menu.dialog);
+    CHECK(ov.mode == OverlayMode::MainMenu);
+    CHECK(ov.display_before.has_value());
+    CHECK(settings.fullscreen != original);
+
+    // Choose No (button 0): reverts draft and closes cleanly without persisting.
+    ov.settings_save_deadline_ns.reset();
+    step(kBack);
+    CHECK(ov.menu.dialog);
+    step(kOk);
+    CHECK_FALSE(ov.display_before.has_value());
+    CHECK(ov.mode == OverlayMode::Hidden);
+    CHECK(settings.fullscreen == original);
+    CHECK_FALSE(ov.settings_save_deadline_ns.has_value());
+
+    // Choose Yes (button 1): commits & persists draft and closes cleanly.
+    ui::detail::OpenMenuOnTab(ov, "display");
+    ui::detail::StartLivePreview(ov);
+    settings.fullscreen = !original;
+    step(kBack);
+    CHECK(ov.menu.dialog);
+    step(kRight);
+    CHECK(ov.menu.dialog_btn == 1);
+    step(kOk);
+    CHECK_FALSE(ov.display_before.has_value());
+    CHECK(ov.mode == OverlayMode::Hidden);
+    CHECK(settings.fullscreen != original);
+    CHECK(ov.settings_save_deadline_ns.has_value());
+
+    ov.active_backend = nullptr;
+    controller.Close();
+}
+
+TEST_CASE("Live preview supports CompareMode Split, preset cycling, and compact viewport ratios")
+{
+    Gui gui;
+    Settings settings;
+    OverlayController controller;
+    OverlayConfig cfg;
+    cfg.host.settings = &settings;
+    cfg.host.offscreen = true;
+    controller.Install(cfg);
+    OverlayState& ov = controller.State();
+    ov.active_backend = gui.backend.get();
+    ov.menu_alpha = 1.0F;
+    ui::detail::OpenMenuOnTab(ov, "display");
+    ui::detail::StartLivePreview(ov);
+
+    CHECK(ov.compare_mode == ui::CompareMode::HoldFlip);
+    ui::detail::CycleCompareMode(ov);
+    CHECK(ov.compare_mode == ui::CompareMode::Split);
+    CHECK(ov.menu.compare_mode == ui::CompareMode::Split);
+    ui::detail::SetCompareSplitX(ov, 0.01F);
+    CHECK(ov.compare_split_x == doctest::Approx(0.05F));
+    ui::detail::SetCompareSplitX(ov, 0.99F);
+    CHECK(ov.compare_split_x == doctest::Approx(0.95F));
+    ui::detail::SetCompareSplitX(ov, 0.40F);
+
+    ui::Model model;
+    ui::detail::BuildMenuModel(ov, model);
+    const auto* disp_tab = model.TabIndex("display") >= 0
+                               ? &model[static_cast<std::size_t>(model.TabIndex("display"))]
+                               : nullptr;
+    CHECK(disp_tab != nullptr);
+    if (disp_tab != nullptr)
+    {
+        CHECK(FindRow(disp_tab->rows, "preview.compare") != nullptr);
+        CHECK(FindRow(disp_tab->rows, "preview.split") != nullptr);
+        CHECK(FindRow(disp_tab->rows, "preview.preset") != nullptr);
+    }
+
+    // 5-step preset cycling wraps cleanly and marks the draft dirty.
+    ui::detail::ApplyPreviewPreset(ov, 0);
+    CHECK(ov.preview_preset_index == 0);
+    CHECK(ov.compare_draft_label == "After: Vanilla");
+    for (int expected = 1; expected < 5; ++expected)
+    {
+        ui::detail::CyclePreviewPreset(ov, +1);
+        CHECK(ov.preview_preset_index == expected);
+        CHECK(ov.compare_draft_label ==
+              ("After: " +
+               std::string(ui::detail::kPreviewPresetLabels[static_cast<std::size_t>(expected)])));
+    }
+    ui::detail::CyclePreviewPreset(ov, +1);
+    CHECK(ov.preview_preset_index == 0);
+    ui::detail::CyclePreviewPreset(ov, -1);
+    CHECK(ov.preview_preset_index == 4);
+    CHECK(ov.compare_draft_label == "After: Diorama");
+
+    // Verify compact Live Preview drawer (<= 28% width) and balanced regular menu ratios.
+    const ui::UITheme theme = ui::MakeNeutralTheme();
+    for (const ui::Vec2 size : {ui::Vec2{1024.0F, 768.0F}, ui::Vec2{1280.0F, 800.0F},
+                                ui::Vec2{1280.0F, 720.0F}, ui::Vec2{2560.0F, 1080.0F}})
+    {
+        gui.Begin(size);
+        const ui::Rect full{0.0F, 0.0F, size.x, size.y};
+        const ui::Canvas canvas(gui.backend.get(), ui::MakeFrame(size, 1.0F, full, full, 1.0F));
+        const ui::Layout preview_lay = ui::ComputeLayout(canvas, model, ov.menu, theme);
+        CHECK(preview_lay.panel.W() <= size.x * 0.281F);
+        gui.End();
+    }
+
+    ui::detail::CycleCompareMode(ov);
+    CHECK(ov.compare_mode == ui::CompareMode::Off);
+    ui::detail::FinishLivePreview(ov, false);
+    CHECK(ov.compare_mode == ui::CompareMode::Off);
+
+    for (const ui::Vec2 size : {ui::Vec2{1280.0F, 720.0F}, ui::Vec2{1920.0F, 1080.0F}})
+    {
+        gui.Begin(size);
+        const ui::Rect full{0.0F, 0.0F, size.x, size.y};
+        const ui::Canvas canvas(gui.backend.get(), ui::MakeFrame(size, 1.0F, full, full, 1.0F));
+        const ui::Layout regular_lay = ui::ComputeLayout(canvas, model, ov.menu, theme);
+        CHECK(regular_lay.panel.W() <= size.x * 0.78F);
+        CHECK(regular_lay.panel.H() <= size.y * 0.86F);
+        gui.End();
+    }
+
+    ov.active_backend = nullptr;
+    controller.Close();
+}
+
 TEST_CASE("Visual FX and weather actions emit live particles without a battle")
 {
     OverlayState ov;

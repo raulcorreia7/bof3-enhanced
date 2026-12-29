@@ -507,6 +507,12 @@ void ReleasePostAndPresentTargets()
     ActiveGPU().targets.paused_scene_h = 0U;
     ActiveGPU().targets.paused_scene_fmt = SDL_GPU_TEXTUREFORMAT_INVALID;
     ActiveGPU().targets.paused_scene_cached_gen = 0U;
+    ActiveGPU().targets.compare_ref_tex.Reset();
+    ActiveGPU().targets.compare_ref_w = 0U;
+    ActiveGPU().targets.compare_ref_h = 0U;
+    ActiveGPU().targets.compare_ref_fmt = SDL_GPU_TEXTUREFORMAT_INVALID;
+    ActiveGPU().targets.compare_ref_capture_pending = false;
+    ActiveGPU().targets.compare_split_active = false;
     InvalidatePausedSceneCache();
     ActiveGPU().targets.composite_tex_format = SDL_GPU_TEXTUREFORMAT_INVALID;
 }

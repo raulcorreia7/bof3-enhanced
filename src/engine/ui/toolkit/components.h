@@ -92,6 +92,7 @@ struct ConfirmDialogSpec
     std::span<const std::string> lines;
     std::array<std::string_view, 2> labels{"Cancel", "Confirm"};
     int selected = 0;
+    bool primary_confirm = false;
     float font = kComponentDefaultFontPx;
     float radius = kComponentDefaultDialogRadiusPx;
     float alpha = 1.0F;

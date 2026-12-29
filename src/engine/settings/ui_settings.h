@@ -29,6 +29,8 @@ struct UISettings
     int ui_scale_x_percent = kDefaultUIScalePercent;
     int ui_scale_y_percent = kDefaultUIScalePercent;
     int ui_font_scale_percent = kDefaultUIScalePercent;
+
+    bool operator==(const UISettings&) const = default;
 };
 
 } // namespace runtime

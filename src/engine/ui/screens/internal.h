@@ -272,6 +272,13 @@ struct OverlayState
     ui::MenuState menu;
     std::optional<DisplayDraft> display_before;
     bool compare_held = false;
+    ui::CompareMode compare_mode = ui::CompareMode::Off;
+    float compare_split_x = 0.5F;
+    int preview_preset_index = -1;
+    std::string compare_ref_label{};
+    std::string compare_draft_label{};
+    bool prev_preset_prev_held = false;
+    bool prev_preset_next_held = false;
     std::unique_ptr<ui::IMenuHost> menu_host;
     ui::NavSampler nav_sampler;
     ui::NavInput nav;
@@ -373,8 +380,20 @@ void PushToast(OverlayState& ov, std::string text, Color4 accent = kAccent);
 void PollDragonTierTransition(OverlayState& ov);
 void SyncEffectiveAudio(const OverlayState& ov);
 void ApplyOverlayRuntimeSettings(const OverlayState& ov);
+inline constexpr std::array<std::string_view, 5> kPreviewPresetLabels = {
+    "Vanilla", "Crisp HD", "2D HD", "Modern HD", "Diorama",
+};
+
 void StartLivePreview(OverlayState& ov);
 void FinishLivePreview(OverlayState& ov, bool apply);
+[[nodiscard]] bool HasUnsavedDisplayDraft(const OverlayState& ov) noexcept;
+[[nodiscard]] bool RequestExitLivePreview(OverlayState& ov, std::function<void()> on_done = {});
+void SetCompareMode(OverlayState& ov, ui::CompareMode mode);
+void CycleCompareMode(OverlayState& ov);
+void SetCompareSplitX(OverlayState& ov, float split_x) noexcept;
+void ApplyPreviewPreset(OverlayState& ov, int preset_index);
+void CyclePreviewPreset(OverlayState& ov, int delta);
+[[nodiscard]] int DetectPreviewPresetIndex(const runtime::Settings& settings) noexcept;
 void SaveCurrentSettings(OverlayState& ov);
 void SaveCurrentKeybindings(OverlayState& ov);
 void SyncOverlayInputLayer(const OverlayState& ov);

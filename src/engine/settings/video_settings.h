@@ -107,6 +107,8 @@ struct VideoSettings
     bool decoupled_render = true;
     bool precise_geometry = true;
     int motion_interpolation = static_cast<int>(platform::gfx::MotionInterpolationMode::Smooth);
+
+    bool operator==(const VideoSettings&) const = default;
 };
 
 } // namespace runtime

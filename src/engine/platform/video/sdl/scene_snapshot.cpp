@@ -581,4 +581,101 @@ void Sdl3VideoBackend::RestoreScene(std::span<const std::uint8_t> data)
     }
 }
 
+namespace detail
+{
+
+bool EnsureCompareRefTarget(Uint32 sc_w, Uint32 sc_h, SDL_GPUTextureFormat fmt)
+{
+    auto& t = ActiveGPU().targets;
+    if (t.compare_ref_tex && t.compare_ref_w == sc_w && t.compare_ref_h == sc_h &&
+        t.compare_ref_fmt == fmt)
+    {
+        return true;
+    }
+    SDL_GPUDevice* dev = ActiveGPU().res.device.get();
+    t.compare_ref_tex.Reset(dev, CreateFrameTexture2D(dev, sc_w, sc_h, fmt, SDL_GPU_SAMPLECOUNT_1,
+                                                      SDL_GPU_TEXTUREUSAGE_COLOR_TARGET |
+                                                          SDL_GPU_TEXTUREUSAGE_SAMPLER));
+    if (!t.compare_ref_tex)
+    {
+        t.compare_ref_w = 0U;
+        t.compare_ref_h = 0U;
+        t.compare_ref_fmt = SDL_GPU_TEXTUREFORMAT_INVALID;
+        return false;
+    }
+    t.compare_ref_w = sc_w;
+    t.compare_ref_h = sc_h;
+    t.compare_ref_fmt = fmt;
+    return true;
+}
+
+void BlitCompareRefLeftSlice(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain, Uint32 sc_w,
+                             Uint32 sc_h) noexcept
+{
+    const GPUContext& gpu = ActiveGPU();
+    const auto& t = gpu.targets;
+    if (!t.compare_split_active || !t.compare_ref_tex || t.compare_ref_w != sc_w ||
+        t.compare_ref_h != sc_h || sc_w == 0U || sc_h == 0U)
+    {
+        return;
+    }
+    const SDL_Rect& dst = gpu.present.last_dst_rect;
+    const int vx = dst.w > 0 ? std::clamp(dst.x, 0, static_cast<int>(sc_w)) : 0;
+    const int vw =
+        dst.w > 0 ? std::min(dst.w, static_cast<int>(sc_w) - vx) : static_cast<int>(sc_w);
+    const int vy = dst.h > 0 ? std::clamp(dst.y, 0, static_cast<int>(sc_h)) : 0;
+    const int vh =
+        dst.h > 0 ? std::min(dst.h, static_cast<int>(sc_h) - vy) : static_cast<int>(sc_h);
+    const float clamped_split = std::clamp(t.compare_split_x, 0.05F, 0.95F);
+    const int split_px = std::clamp(
+        vx + static_cast<int>(std::lround(clamped_split * static_cast<float>(vw))), vx, vx + vw);
+    if (split_px <= vx || vh <= 0)
+    {
+        return;
+    }
+    SDL_GPUBlitInfo blit{};
+    blit.source.texture = t.compare_ref_tex.Get();
+    blit.source.x = static_cast<Uint32>(vx);
+    blit.source.y = static_cast<Uint32>(vy);
+    blit.source.w = static_cast<Uint32>(split_px - vx);
+    blit.source.h = static_cast<Uint32>(vh);
+    blit.destination.texture = swapchain;
+    blit.destination.x = static_cast<Uint32>(vx);
+    blit.destination.y = static_cast<Uint32>(vy);
+    blit.destination.w = static_cast<Uint32>(split_px - vx);
+    blit.destination.h = static_cast<Uint32>(vh);
+    blit.load_op = SDL_GPU_LOADOP_LOAD;
+    blit.filter = SDL_GPU_FILTER_NEAREST;
+    SDL_BlitGPUTexture(cmd, &blit);
+}
+
+} // namespace detail
+
+void CaptureCompareRefFrame() noexcept
+{
+    auto& t = ActiveGPU().targets;
+    if (ActiveGPU().res.device)
+    {
+        t.compare_ref_capture_pending = true;
+    }
+}
+
+void SetCompareSplitOverlay(bool active, float split_x) noexcept
+{
+    auto& t = ActiveGPU().targets;
+    t.compare_split_active = active;
+    t.compare_split_x = std::clamp(split_x, 0.05F, 0.95F);
+}
+
+void ReleaseCompareRefFrame() noexcept
+{
+    auto& t = ActiveGPU().targets;
+    t.compare_split_active = false;
+    t.compare_ref_capture_pending = false;
+    t.compare_ref_tex.Reset();
+    t.compare_ref_w = 0U;
+    t.compare_ref_h = 0U;
+    t.compare_ref_fmt = SDL_GPU_TEXTUREFORMAT_INVALID;
+}
+
 } // namespace platform::gfx
