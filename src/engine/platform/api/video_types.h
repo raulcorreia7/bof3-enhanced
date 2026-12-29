@@ -142,6 +142,8 @@ enum class BattleOcclusionMode : std::uint8_t
     Contour = 3,
     Watercolor = 4,
     SoftWindow = 5,
+    FresnelGlass = 6,
+    ChrysmEcho = 7,
 };
 
 enum class LayerIsolationDebugMode : std::uint8_t

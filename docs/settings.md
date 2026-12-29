@@ -210,7 +210,10 @@ Key display controls:
 - **Battle Occlusion Reveal** helps you follow fighters behind scenery. **Silhouette** uses a muted
   tint, **Translucent** shows more sprite detail and **Contour** draws the outer edge.
   **Watercolor** blends the figure into the scenery. **Soft Window** keeps the original colors with
-  a soft border. Choose **Off** to let scenery cover the fighters.
+  a soft border. **Fresnel Glass** draws a fine glass edge and keeps the texture of the wall
+  visible. **Chrysm Echo** adds a few rising glints inside the hidden part of the fighter. **Reduced
+  Motion** and **Flash Reduction** keep the outline and turn off the glints. Choose **Off** to let
+  scenery cover the fighters.
 - **Pixel Art Smoothing** keeps single-pixel details visible while softening stepped diagonals.
   Choose **Subtle** for a light touch, or **Off** for the original corners.
 - **Screen Scaling (`aspect`):** `fit`, `fit_crt`, `integer`, `zoom_fill`, or `stretch`.
@@ -311,7 +314,8 @@ look_preset = "modern_hd"  # vanilla, enhanced, smooth, steam_deck, modern_hd. M
 vsync = "auto"  # auto, off, on
 frame_limit = "vsync"  # vsync, adaptive, 30, 60, 90, 120, 144, 240, unlimited
 decoupled_render = true  # Draw frames at your frame limit or monitor refresh rate for smoother motion while keeping original game speed
-battle_occlusion_reveal = "translucent"  # off, silhouette, translucent, contour, watercolor, soft_window
+# off, silhouette, translucent, contour, watercolor, soft_window, fresnel_glass, chrysm_echo
+battle_occlusion_reveal = "translucent"
 wide_boss_framing = true  # Show more of large bosses with widescreen and Diorama Details
 
 [display.window]
