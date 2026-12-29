@@ -393,7 +393,7 @@ PacedPlan PacedLoop::BeginTick(unsigned speed, bool uncapped, bool allow_idle_pr
     m_first_frame = false;
 
     CORE_ZONE_SCOPED_N("PacedLoop::BeginTick");
-    const unsigned mult = core::math::Max(1U, speed);
+    const unsigned mult = std::clamp(speed, 1U, kMaxBatchVBlanks);
     if (uncapped)
     {
         m_clock.Reset();
@@ -505,7 +505,6 @@ void PacedLoop::PlanExplicitRate(PacedPlan& out, bool allow_idle_present, bool d
 PacedPlan PacedLoop::PlanCappedTick(PacedPlan out, unsigned speed, unsigned mult,
                                     std::int64_t dt_ns, bool allow_idle_present)
 {
-    m_clock.SetSpeedRatio(1, 1);
     const std::int64_t vblank_ns = m_clock.VBlankDurationNs();
     const double console_hz = vblank_ns > 0
                                   ? static_cast<double>(core::clock::FrameClock::kNsPerSecond) /

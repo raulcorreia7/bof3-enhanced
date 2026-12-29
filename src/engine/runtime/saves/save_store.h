@@ -153,6 +153,16 @@ public:
     SaveSlot(const SaveRecord& record) = 0;
     [[nodiscard]] virtual std::expected<void, SaveStoreError>
     DeleteSlot(std::string_view slot_id) = 0;
+
+protected:
+    explicit ISaveStore(std::filesystem::path location = {}) : m_location(std::move(location)) {}
+
+    std::filesystem::path m_location;
+
+private:
+    friend std::expected<void, SaveStoreError> MoveSaveSlot(ISaveStore&, std::string_view,
+                                                            ISaveStore&, std::string_view,
+                                                            const BackupOptions&);
 };
 
 class ClassicMemCardSaveStore final : public ISaveStore
@@ -160,7 +170,7 @@ class ClassicMemCardSaveStore final : public ISaveStore
 public:
     explicit ClassicMemCardSaveStore(std::filesystem::path memcard_path);
 
-    [[nodiscard]] const std::filesystem::path& Path() const noexcept { return m_memcard_path; }
+    [[nodiscard]] const std::filesystem::path& Path() const noexcept { return m_location; }
 
     [[nodiscard]] SaveBackendKind Kind() const noexcept override
     {
@@ -177,9 +187,6 @@ public:
     LoadSlot(std::string_view slot_id) const override;
     [[nodiscard]] std::expected<void, SaveStoreError> SaveSlot(const SaveRecord& record) override;
     [[nodiscard]] std::expected<void, SaveStoreError> DeleteSlot(std::string_view slot_id) override;
-
-private:
-    std::filesystem::path m_memcard_path;
 };
 
 class ModernSaveStore final : public ISaveStore
@@ -187,7 +194,7 @@ class ModernSaveStore final : public ISaveStore
 public:
     explicit ModernSaveStore(std::filesystem::path root_dir);
 
-    [[nodiscard]] const std::filesystem::path& RootDir() const noexcept { return m_root_dir; }
+    [[nodiscard]] const std::filesystem::path& RootDir() const noexcept { return m_location; }
 
     [[nodiscard]] SaveBackendKind Kind() const noexcept override
     {
@@ -207,9 +214,6 @@ public:
     LoadSlot(std::string_view slot_id) const override;
     [[nodiscard]] std::expected<void, SaveStoreError> SaveSlot(const SaveRecord& record) override;
     [[nodiscard]] std::expected<void, SaveStoreError> DeleteSlot(std::string_view slot_id) override;
-
-private:
-    std::filesystem::path m_root_dir;
 };
 
 [[nodiscard]] std::unique_ptr<ISaveStore> MakeSaveStore(SaveBackendKind kind,

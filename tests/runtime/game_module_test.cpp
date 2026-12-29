@@ -11,6 +11,7 @@
 #include <fstream>
 #include <ios>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <utility>
 
@@ -191,6 +192,8 @@ struct MockModuleState
     bool fail_init = false;
     std::string events;
     int token = 0;
+    std::string image_name = "field";
+    runtime::ProgramImage image{};
 };
 
 MockModuleState s_mock_state;
@@ -216,6 +219,7 @@ bool MockInit([[maybe_unused]] const runtime::GameModuleHost* host,
     {
         return false;
     }
+    s_mock_state.image.name = s_mock_state.image_name.c_str();
     *out = runtime::GameModuleDescriptor{
         .magic = runtime::kGameModuleMagic,
         .abi_version = runtime::kGameModuleABIVersion,
@@ -224,7 +228,10 @@ bool MockInit([[maybe_unused]] const runtime::GameModuleHost* host,
         .game_struct_size = sizeof(runtime::Game),
         .module_id = "mock-game",
         .module_version = "1.0.0",
-        .game = {.title = "Mock Game", .on_boot = &MockBoot, .main = &MockMain},
+        .game = {.title = "Mock Game",
+                 .overlays = {&s_mock_state.image, 1U},
+                 .on_boot = &MockBoot,
+                 .main = &MockMain},
         .on_shutdown = &MockShutdown,
     };
     return true;
@@ -271,8 +278,13 @@ bool TestSlotShutdownOrder(const std::filesystem::path& dir, const runtime::Game
     s_mock_state.fail_init = true;
     const bool fail_ok = slot && !slot->TryReload(error) && s_mock_state.events == "OIOIC";
     s_mock_state.fail_init = false;
-    const bool reload_ok = fail_ok && slot->TryReload(error) && slot->Generation() == 2U &&
-                           s_mock_state.events == "OIOICOISC";
+    const char* first_name = fail_ok ? slot->GameDescriptor().overlays.front().name : nullptr;
+    s_mock_state.image_name[0] = 'F';
+    const bool reload_ok =
+        fail_ok && slot->TryReload(error) && slot->Generation() == 2U &&
+        std::string_view(first_name) == "field" &&
+        std::string_view(slot->GameDescriptor().overlays.front().name) == "Field" &&
+        s_mock_state.events == "OIOICOISC";
     slot.reset();
     std::error_code ec;
     std::filesystem::remove(dummy, ec);

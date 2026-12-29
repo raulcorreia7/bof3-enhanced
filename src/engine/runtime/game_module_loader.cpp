@@ -295,8 +295,23 @@ GameModuleSlot::GameModuleSlot(std::unique_ptr<InnerSlot> slot) : m_slot(std::mo
 {
     if (m_slot != nullptr && m_slot->ActiveModule() != nullptr)
     {
-        m_active = std::unique_ptr<LoadedGameModule>(new LoadedGameModule(m_slot->ActiveModule()));
+        RefreshActive();
     }
+}
+
+void GameModuleSlot::RefreshActive()
+{
+    m_active = std::unique_ptr<LoadedGameModule>(new LoadedGameModule(m_slot->ActiveModule()));
+    m_game = m_active->GameDescriptor();
+    m_overlays.assign(m_game.overlays.begin(), m_game.overlays.end());
+    for (auto& image : m_overlays)
+    {
+        if (image.name != nullptr)
+        {
+            image.name = m_image_names.emplace(image.name).first->c_str();
+        }
+    }
+    m_game.overlays = m_overlays;
 }
 
 std::unique_ptr<GameModuleSlot> GameModuleSlot::Create(std::filesystem::path source_path,
@@ -333,7 +348,7 @@ GameModuleSlot::SwapActive(std::unique_ptr<LoadedGameModule> next) noexcept
     }
     auto previous =
         m_slot->SwapActive(std::make_unique<InnerSlot::Loaded>(std::move(next->m_inner)));
-    m_active = std::unique_ptr<LoadedGameModule>(new LoadedGameModule(m_slot->ActiveModule()));
+    RefreshActive();
     return previous ? std::unique_ptr<LoadedGameModule>(new LoadedGameModule(std::move(*previous)))
                     : nullptr;
 }
@@ -345,7 +360,7 @@ void GameModuleSlot::Rollback(std::unique_ptr<LoadedGameModule> previous) noexce
         return;
     }
     m_slot->Rollback(std::make_unique<InnerSlot::Loaded>(std::move(previous->m_inner)));
-    m_active = std::unique_ptr<LoadedGameModule>(new LoadedGameModule(m_slot->ActiveModule()));
+    RefreshActive();
 }
 
 bool GameModuleSlot::TryReload(std::string& error_out)

@@ -139,9 +139,10 @@ bool BoundedByteLruCache::PrefetchAsset(std::string_view vfs_path,
     {
         return false;
     }
+    // Only the generation-checked completion may publish prefetched bytes.
     return Prefetch(
         *normalized, [vfs = std::move(vfs), path = *normalized, max_bytes]
-        { return vfs->ReadAll(path, max_bytes); }, worker);
+        { return vfs->ReadNormalized(path, max_bytes, nullptr); }, worker);
 }
 
 void BoundedByteLruCache::Clear()

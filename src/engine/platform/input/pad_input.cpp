@@ -197,10 +197,14 @@ public:
     bool OpenConnected(bool log_events = false) override
     {
         ConfigureGamepadHints();
-        const bool ok = SDL_WasInit(SDL_INIT_GAMEPAD) != 0U || SDL_InitSubSystem(SDL_INIT_GAMEPAD);
+        if (!m_initialized && !SDL_InitSubSystem(SDL_INIT_GAMEPAD))
+        {
+            return false;
+        }
+        m_initialized = true;
         ForEachGamepadID([&](SDL_JoystickID id)
                          { (void)Add(static_cast<std::uint32_t>(id), log_events); });
-        return ok;
+        return true;
     }
 
     void Close() override
@@ -208,6 +212,11 @@ public:
         StopRumble();
         m_last_active_id = 0U;
         m_pads.clear();
+        if (m_initialized)
+        {
+            SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
+            m_initialized = false;
+        }
     }
 
     [[nodiscard]] bool HasID(std::uint32_t id) const noexcept override
@@ -497,26 +506,18 @@ private:
 
     [[nodiscard]] bool SampleSlot(const Slot& slot, psx::PadDeviceState& out) const
     {
-        if (!slot.pad)
+        SDL_Gamepad* sdl_pad = slot.pad.get();
+        if (!sdl_pad || !SDL_GamepadConnected(sdl_pad))
         {
             return false;
         }
-        SDL_Gamepad* sdl_pad = slot.pad.get();
         if (!m_event_driven)
         {
-            if (!SDL_GamepadConnected(sdl_pad))
-            {
-                return false;
-            }
             MergeGamepadState(GamepadHandle{sdl_pad}, out);
             return true;
         }
         if (slot.dirty)
         {
-            if (!SDL_GamepadConnected(sdl_pad))
-            {
-                return false;
-            }
             slot.state = {};
             MergeGamepadState(GamepadHandle{sdl_pad}, slot.state);
             slot.dirty = false;
@@ -528,6 +529,7 @@ private:
     std::vector<Slot> m_pads;
     std::uint32_t m_last_active_id = 0U;
     bool m_rumbling = false;
+    bool m_initialized = false;
     bool m_event_driven = false;
     bool m_triggers_rumbling = false;
 };

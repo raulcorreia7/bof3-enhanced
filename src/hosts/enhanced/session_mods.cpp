@@ -1344,24 +1344,33 @@ std::uint16_t ApplySessionScriptInputs(Session& app, std::uint16_t pad_port1)
 
 std::pair<bool, std::string> ReloadSessionScriptMods(Session& app)
 {
-    if (app.game == nullptr || app.game->scripts == nullptr)
+    auto* scripts = EnsureScriptSession(app);
+    if (!scripts)
     {
         return {false, "script bridge unavailable"};
     }
-    SessionMods& mods = EnsureMods(app);
-    if (!mods.scripts)
-    {
-        mods.scripts =
-            std::make_unique<ScriptSession>(*app.game->scripts, app.localization.Layers());
-        mods.scripts->SetHostCallbacks(MakeScriptHostCallbacks(app, mods));
-    }
-    mods.scripts->Load(mods.manager, app.options.victory_seed);
-    return {true, std::format("reloaded {} script mod(s)", mods.scripts->LoadedMods().size())};
+    scripts->Load(app.mods->manager, app.options.victory_seed);
+    return {true, std::format("reloaded {} script mod(s)", scripts->LoadedMods().size())};
 }
 
 std::vector<std::filesystem::path> SessionTexturePackPaths(const Session& app)
 {
     return app.mods ? app.mods->manager.TexturePackPaths() : std::vector<std::filesystem::path>{};
+}
+
+void RebindSessionMods(Session& app)
+{
+    if (!app.mods)
+    {
+        return;
+    }
+    auto& manager = app.mods->manager;
+    manager.SetNativeHooks(app.game->native_hooks);
+    if (manager.HasScripts())
+    {
+        (void)manager.TakeStartPending();
+        (void)ReloadSessionScriptMods(app);
+    }
 }
 
 void ResetSessionScripts(Session& app)

@@ -69,5 +69,7 @@ std::vector<std::filesystem::path> SessionTexturePackPaths(const Session& /*app*
     return {};
 }
 
+void RebindSessionMods(Session& /*app*/) {}
+
 void ResetSessionScripts(Session& /*app*/) {}
 } // namespace runtime

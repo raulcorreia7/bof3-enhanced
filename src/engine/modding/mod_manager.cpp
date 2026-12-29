@@ -200,29 +200,31 @@ std::string ValueKey(const ModPack& pack, const modding::Setting& setting)
     return std::format("{} {}", pack.id, setting.key);
 }
 
-bool HasSlot(const ModPack& pack) noexcept
-{
-    return !pack.theme.empty() || !pack.profile.empty() || !pack.localization.empty() ||
-           !pack.ui_layout.empty() || !pack.brightmaps.empty();
-}
-
-bool SameSlot(const ModPack& lhs, const ModPack& rhs)
-{
-    return (!lhs.theme.empty() && !rhs.theme.empty()) ||
-           (!lhs.profile.empty() && !rhs.profile.empty()) ||
-           (!lhs.localization.empty() && !rhs.localization.empty()) ||
-           (!lhs.ui_layout.empty() && !rhs.ui_layout.empty()) ||
-           (!lhs.scaling_rules.empty() && !rhs.scaling_rules.empty()) ||
-           (!lhs.brightmaps.empty() && !rhs.brightmaps.empty());
-}
-
 constexpr std::size_t kNoEdge = std::numeric_limits<std::size_t>::max();
-constexpr std::size_t kSlotCount = 5U;
+constexpr std::array kExclusivePayloads{
+    &ModPack::theme,     &ModPack::profile,    &ModPack::localization,
+    &ModPack::ui_layout, &ModPack::brightmaps, &ModPack::scaling_rules,
+};
+constexpr std::size_t kSlotCount = kExclusivePayloads.size();
 
 std::array<bool, kSlotCount> PackSlots(const ModPack& pack) noexcept
 {
-    return {!pack.theme.empty(), !pack.profile.empty(), !pack.localization.empty(),
-            !pack.ui_layout.empty(), !pack.brightmaps.empty()};
+    std::array<bool, kSlotCount> slots{};
+    std::ranges::transform(kExclusivePayloads, slots.begin(),
+                           [&pack](auto field) { return !(pack.*field).empty(); });
+    return slots;
+}
+
+bool HasSlot(const ModPack& pack) noexcept
+{
+    return std::ranges::any_of(kExclusivePayloads,
+                               [&pack](auto field) { return !(pack.*field).empty(); });
+}
+
+bool SameSlot(const ModPack& lhs, const ModPack& rhs) noexcept
+{
+    return std::ranges::any_of(kExclusivePayloads, [&](auto field)
+                               { return !(lhs.*field).empty() && !(rhs.*field).empty(); });
 }
 
 struct AdjacencyList
@@ -669,7 +671,19 @@ ModManager::ModManager() : m_impl(std::make_unique<Impl>()) {}
 
 void ModManager::SetNativeHooks(const runtime::NativeHookSeamOps* native_hooks) noexcept
 {
+    if (m_impl->native_hooks == native_hooks)
+    {
+        return;
+    }
     m_impl->native_hooks = native_hooks;
+    // Plugin shutdown still needs the old module's hook table during a hot swap.
+    for (const auto& item : m_impl->items)
+    {
+        if (m_impl->native_mods.erase(item.pack.id) != 0U && item.enabled && item.pack.native)
+        {
+            (void)LoadNativePlugin(item.pack);
+        }
+    }
 }
 
 void ModManager::SetAllowNativeMods(bool allow) noexcept
@@ -996,10 +1010,12 @@ bool ModManager::Install(std::string_view id, std::span<const std::uint8_t> byte
         m_impl->items.insert(pos, InstalledMod{std::move(*pack)});
         return true;
     }
+    if (existing->enabled && (!existing->pack.scripts.empty() || !pack->scripts.empty()))
+    {
+        m_impl->start_pending = true;
+    }
     existing->pack = std::move(*pack);
     existing->started = false;
-    m_impl->start_pending =
-        m_impl->start_pending || (existing->enabled && !existing->pack.scripts.empty());
     m_impl->has_scripts = std::ranges::any_of(m_impl->items, [](const auto& mod)
                                               { return mod.enabled && !mod.pack.scripts.empty(); });
     if (!m_impl->selection.empty())
@@ -1283,11 +1299,13 @@ bool ModManager::ConflictsWithActive(const ModPack& pack) const
 
 bool ModManager::DependenciesAllow(std::size_t index) const
 {
+    const auto& target = m_impl->items[index];
     std::vector<modding::Node> nodes;
     for (std::size_t i = 0; i < m_impl->items.size(); ++i)
     {
         const auto& item = m_impl->items[i];
-        if (item.pack.mod && item.enabled != (i == index))
+        const bool displaced = !target.enabled && item.enabled && SameSlot(target.pack, item.pack);
+        if (item.pack.mod && !displaced && item.enabled != (i == index))
         {
             nodes.push_back({item.pack.id, &*item.pack.mod});
         }
@@ -1436,18 +1454,8 @@ void ModManager::UnloadNativeMods() noexcept
     m_impl->native_mods.clear();
 }
 
-bool ModManager::ApplyNativePlugin(const InstalledMod& item)
+bool ModManager::LoadNativePlugin(const ModPack& pack)
 {
-    const auto& pack = item.pack;
-    if (!pack.native)
-    {
-        return true;
-    }
-    if (item.enabled)
-    {
-        m_impl->native_mods.erase(pack.id);
-        return true;
-    }
     const bool has_pinned_sha = pack.native->sha256.has_value() || !pack.native->platforms.empty();
     const bool use_pk4 = pack.from_archive && has_pinned_sha && !m_impl->native_cache_dir.empty();
     const modding::NativeModPolicy policy{
@@ -1475,30 +1483,6 @@ bool ModManager::ApplyNativePlugin(const InstalledMod& item)
     }
     core::Log::Info("mods", "loaded native mod {} ({})", pack.id, loaded->PluginName());
     m_impl->native_mods.insert_or_assign(pack.id, std::move(*loaded));
-    return true;
-}
-
-bool ModManager::ApplyPayload(const InstalledMod& item, Settings& settings,
-                              LaunchOverrides& overrides)
-{
-    const auto& pack = item.pack;
-    if (!item.enabled)
-    {
-        if (!pack.scaling_rules.empty() && (m_impl->vanilla || m_impl->hardcore))
-        {
-            return false;
-        }
-        if (!ValidDisplayPayload(pack))
-        {
-            return false;
-        }
-    }
-    if (pack.native && !ApplyNativePlugin(item))
-    {
-        return false;
-    }
-    (void)settings;
-    (void)overrides;
     return true;
 }
 
@@ -1620,7 +1604,9 @@ bool ModManager::Change(std::size_t index, Settings& settings, LaunchOverrides& 
 {
     auto& item = m_impl->items[index];
     const auto& pack = item.pack;
-    if (!ApplyPayload(item, settings, overrides))
+    const bool allow_scaling = !m_impl->vanilla && !m_impl->hardcore;
+    if (!item.enabled &&
+        ((!allow_scaling && !pack.scaling_rules.empty()) || !ValidDisplayPayload(pack)))
     {
         return false;
     }
@@ -1640,7 +1626,6 @@ bool ModManager::Change(std::size_t index, Settings& settings, LaunchOverrides& 
     item.enabled = !prev_enabled;
 
     const auto order = ActivePayloadOrder(m_impl->items, LoadOrder());
-    const bool allow_scaling = !m_impl->vanilla && !m_impl->hardcore;
     const ModPack* active_profile = nullptr;
     for (const std::size_t idx : order)
     {
@@ -1658,6 +1643,10 @@ bool ModManager::Change(std::size_t index, Settings& settings, LaunchOverrides& 
         {
             applied_ok = m_impl->profile.Enable(active_profile->profile, settings, overrides);
         }
+    }
+    if (applied_ok && item.enabled && pack.native)
+    {
+        applied_ok = LoadNativePlugin(pack);
     }
     if (!applied_ok)
     {
@@ -1680,8 +1669,21 @@ bool ModManager::Change(std::size_t index, Settings& settings, LaunchOverrides& 
         return false;
     }
 
-    item.started = false;
-    m_impl->start_pending = m_impl->start_pending || !pack.scripts.empty();
+    // Displaced packs keep their callbacks until the new selection has committed.
+    const auto refresh = [this](InstalledMod& changed)
+    {
+        if (!changed.enabled)
+        {
+            m_impl->native_mods.erase(changed.pack.id);
+        }
+        changed.started = false;
+        m_impl->start_pending = m_impl->start_pending || !changed.pack.scripts.empty();
+    };
+    refresh(item);
+    for (const std::size_t i : displaced)
+    {
+        refresh(m_impl->items[i]);
+    }
     if (item.enabled && displaced.empty())
     {
         m_impl->has_scripts = m_impl->has_scripts || !pack.scripts.empty();

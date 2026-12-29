@@ -29,7 +29,7 @@ struct BoundedLruStats
     std::size_t in_flight_count = 0U;
 };
 
-// Thread-safe byte- and entry-bounded SIEVE cache with shared_mutex lock-free read hits and
+// Thread-safe byte- and entry-bounded SIEVE cache with shared-lock read hits and
 // in-flight async deduplication.
 template <typename Payload, typename SizeFn> class BoundedLruCache
 {
@@ -52,9 +52,7 @@ public:
         m_enabled = enabled;
         if (!m_enabled)
         {
-            m_lru.Clear();
-            m_index.clear();
-            m_bytes_used = 0U;
+            ClearLocked();
         }
     }
 
@@ -152,11 +150,7 @@ public:
     void Clear()
     {
         const std::unique_lock lock(m_mutex);
-        ++m_generation;
-        m_lru.Clear();
-        m_index.clear();
-        m_in_flight.clear();
-        m_bytes_used = 0U;
+        ClearLocked();
     }
 
     [[nodiscard]] BoundedLruStats Stats() const
@@ -184,6 +178,15 @@ private:
 
     using LruPool = core::cache::CachePool<Entry>;
     using IndexMap = core::memory::StringMap<std::uint32_t>;
+
+    void ClearLocked() noexcept
+    {
+        ++m_generation;
+        m_lru.Clear();
+        m_index.clear();
+        m_in_flight.clear();
+        m_bytes_used = 0U;
+    }
 
     void PutLocked(std::string key, ValuePtr payload, std::size_t size)
     {

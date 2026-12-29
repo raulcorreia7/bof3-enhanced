@@ -796,7 +796,7 @@ void MountSessionPacks(const Session& app, AssetSource& vfs)
     }
 }
 
-void MountSessionVFS(Session& app, const std::filesystem::path& exe_dir, const runtime::Game& game,
+void MountSessionVFS(Session& app, const std::filesystem::path& exe_dir,
                      std::unique_ptr<psx::IDiscSource>& disc)
 {
     if (app.options.vanilla)
@@ -822,7 +822,9 @@ void MountSessionVFS(Session& app, const std::filesystem::path& exe_dir, const r
             vfs->SetCache(app.asset_cache);
         }
         app.asset_vfs = vfs;
-        disc = WrapDiscWithEmiOverrides(std::move(disc), game, std::move(vfs), app.options.vanilla);
+        disc = WrapDiscWithEmiOverrides(
+            std::move(disc), [&app]() -> const Game& { return *app.game; }, std::move(vfs),
+            app.options.vanilla);
     }
 }
 

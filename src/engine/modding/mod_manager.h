@@ -128,9 +128,7 @@ private:
     [[nodiscard]] bool
     ReportUnresolved(std::span<const std::pair<std::size_t, bool>> pending) const;
     bool ConflictsWithActive(const ModPack& pack) const;
-    bool ApplyNativePlugin(const InstalledMod& item);
-    bool ApplyPayload(const InstalledMod& item, runtime::Settings& settings,
-                      runtime::LaunchOverrides& overrides);
+    bool LoadNativePlugin(const ModPack& pack);
     bool Change(std::size_t index, runtime::Settings& settings,
                 runtime::LaunchOverrides& overrides);
     bool SaveSelection() const;

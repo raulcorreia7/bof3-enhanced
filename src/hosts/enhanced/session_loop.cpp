@@ -1222,10 +1222,8 @@ private:
     {
         m_user_vsync_mode = app.settings.vsync_mode;
         const int target = ResolveEffectiveVsyncMode(app, allow_override);
-        if (m_applied_vsync_mode && *m_applied_vsync_mode == target)
-        {
-            return;
-        }
+        // Settings can update the GPU while a pacing override is active. The GPU
+        // compares against its effective mode, including pending changes.
         m_applied_vsync_mode = target;
         platform::gfx::SetVsyncMode(target);
     }

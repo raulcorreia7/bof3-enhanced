@@ -9,7 +9,9 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
+#include <vector>
 
 namespace runtime
 {
@@ -154,7 +156,7 @@ public:
 
     [[nodiscard]] std::uint64_t Generation() const noexcept { return m_slot->Generation(); }
 
-    [[nodiscard]] const Game& GameDescriptor() const noexcept { return m_slot->Active().game; }
+    [[nodiscard]] const Game& GameDescriptor() const noexcept { return m_game; }
 
     [[nodiscard]] GameTextExporter TextExporter() const noexcept
     {
@@ -174,6 +176,12 @@ public:
 private:
     explicit GameModuleSlot(std::unique_ptr<InnerSlot> slot);
 
+    void RefreshActive();
+
+    // Observers keep image names for the entire session, across module unloads.
+    std::set<std::string> m_image_names;
+    std::vector<ProgramImage> m_overlays;
+    Game m_game{};
     std::unique_ptr<InnerSlot> m_slot;
     std::unique_ptr<LoadedGameModule> m_active;
 };

@@ -45,5 +45,6 @@ void StepSessionScripts(Session& app, std::uint16_t pad_port1);
 [[nodiscard]] std::uint16_t ApplySessionScriptInputs(Session& app, std::uint16_t pad_port1);
 [[nodiscard]] std::pair<bool, std::string> ReloadSessionScriptMods(Session& app);
 [[nodiscard]] std::vector<std::filesystem::path> SessionTexturePackPaths(const Session& app);
+void RebindSessionMods(Session& app);
 void ResetSessionScripts(Session& app);
 } // namespace runtime

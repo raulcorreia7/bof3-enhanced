@@ -413,43 +413,47 @@ ReloadOutcome ReloadGameModuleTarget(Session& app)
     const bool had_overlay = app.overlay.IsInstalled();
     const ui::UIHotReloadSnapshot overlay_snap =
         had_overlay ? app.overlay.CaptureHotReloadState() : ui::UIHotReloadSnapshot{};
+    app.overlay.Close();
     app.disk_worker.Flush();
     core::jobs::DrainSharedTaskPool();
     psx::DrainSPUWorker();
+    ResetSessionScripts(app);
     app.logo_skip.BindMachine(nullptr);
     app.machine.reset();
-    ResetSessionScripts(app);
     if (app.game != nullptr && app.game->dev_room.reset != nullptr)
     {
         app.game->dev_room.reset();
     }
     auto previous = app.game_module_slot->SwapActive(std::move(candidate));
-    app.game = &app.game_module_slot->GameDescriptor();
-    UpdateModuleInfoFromSlot(*app.game_module_slot);
-    // Rebind feature callbacks and overlay before dropping previous DSO.
-    BindFeatureCallbacks(app);
+    const auto recreate = [&app]
+    {
+        app.game = &app.game_module_slot->GameDescriptor();
+        UpdateModuleInfoFromSlot(*app.game_module_slot);
+        BindFeatureCallbacks(app);
+        return CreateOrResetMachine(app, *app.active_disc, *app.active_video);
+    };
+    const bool swapped = recreate();
+    if (!swapped)
+    {
+        app.game_module_slot->Rollback(std::move(previous));
+        if (!recreate())
+        {
+            return {false, "failed to recreate machine after both module swap and rollback"};
+        }
+    }
+
+    const bool restored = !had_snapshot || app.machine->Restore(snapshot) == psx::SnapshotError::Ok;
+    RebindSessionMods(app);
     if (had_overlay)
     {
         RestoreOverlayWithActiveModule(app, overlay_snap);
     }
-    if (!CreateOrResetMachine(app, *app.active_disc, *app.active_video))
+    if (!swapped)
     {
-        app.game_module_slot->Rollback(std::move(previous));
-        app.game = &app.game_module_slot->GameDescriptor();
-        UpdateModuleInfoFromSlot(*app.game_module_slot);
-        BindFeatureCallbacks(app);
-        if (had_overlay)
-        {
-            RestoreOverlayWithActiveModule(app, overlay_snap);
-        }
-        if (CreateOrResetMachine(app, *app.active_disc, *app.active_video) && had_snapshot)
-        {
-            (void)app.machine->Restore(snapshot);
-        }
         app.overlay.ShowToast("Game module reload failed; rolled back to previous build", "error");
         return {false, "failed to recreate machine after module swap; rolled back"};
     }
-    if (had_snapshot && app.machine->Restore(snapshot) != psx::SnapshotError::Ok)
+    if (!restored)
     {
         return {true, std::format("reloaded game module (gen {}); state reset",
                                   app.game_module_slot->Generation())};
@@ -788,7 +792,6 @@ ui::OverlayConfig MakeOverlayConfig(Session& app, psx::IDiscSource& disc,
 {
     app.active_disc = &disc;
     app.active_video = &video;
-    SetupHotReload(app);
     ui::OverlayConfig config{
         .host = {
             .game = app.game,
@@ -948,6 +951,7 @@ void InstallWindowedServices(Session& app, psx::IDiscSource& disc, platform::gfx
     // The overlay draws only through SDL_GPU; installed without it, it would take input unseen.
     if (!platform::UsesSdlRendererFallback())
     {
+        SetupHotReload(app);
         app.overlay.Install(MakeOverlayConfig(app, disc, video));
     }
     ConfigureAndStartSessionUpdater(app);

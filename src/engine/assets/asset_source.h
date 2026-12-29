@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -129,6 +130,11 @@ public:
                     std::size_t max_bytes = kDefaultMaxEmiEntryBytes) const override;
 
 private:
+    friend class BoundedByteLruCache;
+    [[nodiscard]] std::optional<std::vector<std::uint8_t>>
+    ReadNormalized(const std::string& normalized, std::size_t max_bytes,
+                   BoundedByteLruCache* cache) const;
+
     struct State;
     std::unique_ptr<State> m_state;
 };
@@ -136,6 +142,12 @@ private:
 // Returns disc untouched when vanilla=true so raw 2352-byte PS1 XA/STR sectors stay bit-exact.
 [[nodiscard]] std::unique_ptr<psx::IDiscSource>
 WrapDiscWithEmiOverrides(std::unique_ptr<psx::IDiscSource> disc, const runtime::Game& game,
+                         std::shared_ptr<const AssetSource> vfs, bool vanilla);
+
+// A reloadable host supplies the active descriptor for the lifetime of the disc.
+[[nodiscard]] std::unique_ptr<psx::IDiscSource>
+WrapDiscWithEmiOverrides(std::unique_ptr<psx::IDiscSource> disc,
+                         std::function<const Game&()> current_game,
                          std::shared_ptr<const AssetSource> vfs, bool vanilla);
 
 } // namespace runtime

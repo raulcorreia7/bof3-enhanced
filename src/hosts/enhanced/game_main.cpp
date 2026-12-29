@@ -133,7 +133,7 @@ std::unique_ptr<psx::IDiscSource> PrepareSessionDisc(Session& app)
         app.observer.WriteReport(kUsageExitCode, "invalid mod selection");
         return nullptr;
     }
-    MountSessionVFS(app, ExecutableDir(), *app.game, disc);
+    MountSessionVFS(app, ExecutableDir(), disc);
     return disc;
 }
 

@@ -411,6 +411,18 @@ BackupIfExists(const ISaveStore& store, std::string_view slot_id, const BackupOp
     return {};
 }
 
+std::expected<void, SaveStoreError> SaveToDestination(SaveRecord& record, ISaveStore& store,
+                                                      std::string_view slot_id,
+                                                      const BackupOptions& options)
+{
+    if (auto backup = BackupIfExists(store, slot_id, options); !backup)
+    {
+        return backup;
+    }
+    record.meta.slot_id = slot_id;
+    return store.SaveSlot(record);
+}
+
 bool IsValidModernCardName(std::string_view name) noexcept
 {
     if (name.empty() || name == "." || name == "..")
@@ -654,7 +666,7 @@ std::expected<SaveRecord, SaveStoreError> DeserializeModernSave(std::span<const 
 }
 
 ClassicMemCardSaveStore::ClassicMemCardSaveStore(std::filesystem::path memcard_path)
-    : m_memcard_path(std::move(memcard_path))
+    : ISaveStore(std::move(memcard_path))
 {
 }
 
@@ -666,11 +678,11 @@ std::optional<std::size_t> ClassicMemCardSaveStore::MaxSlots() const noexcept
 std::expected<std::vector<SaveSlotInfo>, SaveStoreError> ClassicMemCardSaveStore::ListSlots() const
 {
     std::error_code ec;
-    if (!std::filesystem::exists(m_memcard_path, ec))
+    if (!std::filesystem::exists(m_location, ec))
     {
         return std::vector<SaveSlotInfo>{};
     }
-    auto card = ReadValidatedMemCard(m_memcard_path);
+    auto card = ReadValidatedMemCard(m_location);
     if (!card)
     {
         return std::unexpected(std::move(card.error()));
@@ -701,7 +713,7 @@ std::expected<std::vector<SaveSlotInfo>, SaveStoreError> ClassicMemCardSaveStore
 std::expected<SaveRecord, SaveStoreError>
 ClassicMemCardSaveStore::LoadSlot(std::string_view slot_id) const
 {
-    auto card = ReadValidatedMemCard(m_memcard_path);
+    auto card = ReadValidatedMemCard(m_location);
     if (!card)
     {
         return std::unexpected(std::move(card.error()));
@@ -753,7 +765,7 @@ std::expected<void, SaveStoreError> ClassicMemCardSaveStore::SaveSlot(const Save
         return MakeError(SaveStoreErrorCode::CapacityExceeded,
                          "save payload exceeds 15-block PS1 memory card capacity");
     }
-    auto card = LoadOrCreateMemCard(m_memcard_path);
+    auto card = LoadOrCreateMemCard(m_location);
     if (!card)
     {
         return std::unexpected(std::move(card.error()));
@@ -771,12 +783,12 @@ std::expected<void, SaveStoreError> ClassicMemCardSaveStore::SaveSlot(const Save
         return MakeError(SaveStoreErrorCode::CapacityExceeded,
                          std::format("insufficient free blocks or invalid slot {}", *slot));
     }
-    return WriteMemCardAtomic(m_memcard_path, *card);
+    return WriteMemCardAtomic(m_location, *card);
 }
 
 std::expected<void, SaveStoreError> ClassicMemCardSaveStore::DeleteSlot(std::string_view slot_id)
 {
-    auto card = ReadValidatedMemCard(m_memcard_path);
+    auto card = ReadValidatedMemCard(m_location);
     if (!card)
     {
         return std::unexpected(std::move(card.error()));
@@ -787,10 +799,10 @@ std::expected<void, SaveStoreError> ClassicMemCardSaveStore::DeleteSlot(std::str
         return MakeError(SaveStoreErrorCode::NotFound,
                          std::format("memory card slot not found: {}", slot_id));
     }
-    return WriteMemCardAtomic(m_memcard_path, *card);
+    return WriteMemCardAtomic(m_location, *card);
 }
 
-ModernSaveStore::ModernSaveStore(std::filesystem::path root_dir) : m_root_dir(std::move(root_dir))
+ModernSaveStore::ModernSaveStore(std::filesystem::path root_dir) : ISaveStore(std::move(root_dir))
 {
 }
 
@@ -950,11 +962,11 @@ std::expected<std::vector<SaveSlotInfo>, SaveStoreError> ModernSaveStore::ListSl
 {
     std::vector<SaveSlotInfo> out;
     std::error_code ec;
-    if (m_root_dir.empty() || !std::filesystem::is_directory(m_root_dir, ec))
+    if (m_location.empty() || !std::filesystem::is_directory(m_location, ec))
     {
         return out;
     }
-    for (const auto& entry : std::filesystem::directory_iterator(m_root_dir, ec))
+    for (const auto& entry : std::filesystem::directory_iterator(m_location, ec))
     {
         if (ec)
         {
@@ -971,7 +983,8 @@ std::expected<std::vector<SaveSlotInfo>, SaveStoreError> ModernSaveStore::ListSl
         {
             continue;
         }
-        if (auto info = ReadModernSaveSlotInfo(entry.path(), file_size))
+        if (auto info = ReadModernSaveSlotInfo(entry.path(), file_size);
+            info && entry.path().filename() == EncodeSlotFilename(info->meta.slot_id))
         {
             out.push_back(std::move(*info));
         }
@@ -986,7 +999,7 @@ std::expected<SaveRecord, SaveStoreError> ModernSaveStore::LoadSlot(std::string_
     {
         return MakeError(SaveStoreErrorCode::InvalidArgument, "slot_id must not be empty");
     }
-    const std::filesystem::path path = m_root_dir / EncodeSlotFilename(slot_id);
+    const std::filesystem::path path = m_location / EncodeSlotFilename(slot_id);
     std::error_code ec;
     if (!std::filesystem::exists(path, ec))
     {
@@ -1000,12 +1013,17 @@ std::expected<SaveRecord, SaveStoreError> ModernSaveStore::LoadSlot(std::string_
         return MakeError(SaveStoreErrorCode::IOError,
                          io_err.empty() ? "failed to read save file" : std::move(io_err));
     }
-    return DeserializeModernSave(*bytes);
+    auto record = DeserializeModernSave(*bytes);
+    if (record && record->meta.slot_id != slot_id)
+    {
+        return MakeError(SaveStoreErrorCode::CorruptData, "save slot_id does not match filename");
+    }
+    return record;
 }
 
 std::expected<void, SaveStoreError> ModernSaveStore::SaveSlot(const SaveRecord& record)
 {
-    if (m_root_dir.empty())
+    if (m_location.empty())
     {
         return MakeError(SaveStoreErrorCode::InvalidArgument, "save root directory is empty");
     }
@@ -1014,7 +1032,7 @@ std::expected<void, SaveStoreError> ModernSaveStore::SaveSlot(const SaveRecord& 
     {
         return std::unexpected(std::move(encoded.error()));
     }
-    const std::filesystem::path path = m_root_dir / EncodeSlotFilename(record.meta.slot_id);
+    const std::filesystem::path path = m_location / EncodeSlotFilename(record.meta.slot_id);
     std::string io_err;
     if (!core::fs::WriteFileAtomic(path, *encoded, &io_err))
     {
@@ -1030,7 +1048,7 @@ std::expected<void, SaveStoreError> ModernSaveStore::DeleteSlot(std::string_view
     {
         return MakeError(SaveStoreErrorCode::InvalidArgument, "slot_id must not be empty");
     }
-    const std::filesystem::path path = m_root_dir / EncodeSlotFilename(slot_id);
+    const std::filesystem::path path = m_location / EncodeSlotFilename(slot_id);
     std::error_code ec;
     if (!std::filesystem::remove(path, ec))
     {
@@ -1160,12 +1178,7 @@ CopySaveSlot(const ISaveStore& src_store, std::string_view src_slot_id, ISaveSto
     {
         return std::unexpected(std::move(record.error()));
     }
-    if (auto backup = BackupIfExists(dst_store, dst_slot_id, options); !backup)
-    {
-        return std::unexpected(std::move(backup.error()));
-    }
-    record->meta.slot_id = std::string(dst_slot_id);
-    return dst_store.SaveSlot(*record);
+    return SaveToDestination(*record, dst_store, dst_slot_id, options);
 }
 
 std::expected<void, SaveStoreError>
@@ -1177,21 +1190,38 @@ MoveSaveSlot(ISaveStore& src_store, std::string_view src_slot_id, ISaveStore& ds
         return MakeError(SaveStoreErrorCode::InvalidArgument,
                          "source and destination slot_id must not be empty");
     }
-    if (&src_store == &dst_store && src_slot_id == dst_slot_id)
+    auto record = src_store.LoadSlot(src_slot_id);
+    if (!record)
     {
-        auto existing = src_store.LoadSlot(src_slot_id);
-        if (!existing)
+        return std::unexpected(std::move(record.error()));
+    }
+    // A card can be open through multiple handles. Classic filenames also alias block numbers.
+    const std::string source_id = std::move(record->meta.slot_id);
+    std::error_code ec;
+    const bool same_store =
+        &src_store == &dst_store ||
+        (src_store.Kind() == dst_store.Kind() && !src_store.m_location.empty() &&
+         std::filesystem::equivalent(src_store.m_location, dst_store.m_location, ec));
+    if (same_store)
+    {
+        if (source_id == dst_slot_id)
         {
-            return std::unexpected(std::move(existing.error()));
+            return {};
         }
-        return {};
+        if (src_store.Kind() == SaveBackendKind::ClassicMemCard)
+        {
+            const auto destination = dst_store.LoadSlot(dst_slot_id);
+            if (destination && destination->meta.slot_id == source_id)
+            {
+                return {};
+            }
+        }
     }
-    if (auto copied = CopySaveSlot(src_store, src_slot_id, dst_store, dst_slot_id, options);
-        !copied)
+    if (auto saved = SaveToDestination(*record, dst_store, dst_slot_id, options); !saved)
     {
-        return std::unexpected(std::move(copied.error()));
+        return saved;
     }
-    return src_store.DeleteSlot(src_slot_id);
+    return src_store.DeleteSlot(source_id);
 }
 
 std::expected<void, SaveStoreError> BackupSwapPair(ISaveStore& store_a, std::string_view slot_a,

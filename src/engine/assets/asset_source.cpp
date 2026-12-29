@@ -18,6 +18,7 @@
 #include <cstring>
 #include <filesystem>
 #include <format>
+#include <functional>
 #include <iterator>
 #include <limits>
 #include <map>
@@ -107,16 +108,17 @@ std::set<std::filesystem::path> CollectLocalePacks(const std::filesystem::path& 
 class VFSEmiDiscDecorator final : public psx::IDiscSource
 {
 public:
-    VFSEmiDiscDecorator(std::unique_ptr<psx::IDiscSource> source, const runtime::Game& game,
+    VFSEmiDiscDecorator(std::unique_ptr<psx::IDiscSource> source,
+                        std::function<const Game&()> current_game,
                         std::shared_ptr<const AssetSource> vfs)
-        : m_source(std::move(source)), m_resolve_asset(game.resolve_asset),
-          m_validate_asset(game.validate_asset), m_vfs(std::move(vfs))
+        : m_source(std::move(source)), m_current_game(std::move(current_game)),
+          m_vfs(std::move(vfs))
     {
         if (!m_vfs->Exists("media/xa/pcm16-v1"))
         {
             return;
         }
-        for (const auto& item : game.catalog.files)
+        for (const auto& item : m_current_game().catalog.files)
         {
             if (item.raw_xa && item.path.ends_with(".STR"))
             {
@@ -170,7 +172,7 @@ public:
     std::optional<psx::DiscFile> Find(std::string_view path) override
     {
         const auto file = m_source->Find(path);
-        if (file && m_resolve_asset != nullptr && m_vfs != nullptr)
+        if (file && m_current_game().resolve_asset != nullptr)
         {
             const std::string canonical = psx::NormalizeDiscPath(path);
             if (canonical.starts_with("BIN/") && canonical.ends_with(".EMI"))
@@ -286,7 +288,8 @@ private:
         }
         std::uint32_t offset = 0U;
         std::uint32_t size = 0U;
-        if (!m_resolve_asset(canonical, *entry_idx, archive_data, offset, size) ||
+        const auto& game = m_current_game();
+        if (!game.resolve_asset(canonical, *entry_idx, archive_data, offset, size) ||
             offset % psx::kSectorSize != 0U || offset > archive_data.size() || size == 0U ||
             size > archive_data.size() - offset)
         {
@@ -294,8 +297,8 @@ private:
         }
         auto replacement = m_vfs->FindEmiOverride(canonical, *entry_idx, size);
         if (!replacement || replacement->size() != size ||
-            (m_validate_asset &&
-             !m_validate_asset(archive_data.subspan(offset, size), *replacement)))
+            (game.validate_asset &&
+             !game.validate_asset(archive_data.subspan(offset, size), *replacement)))
         {
             return;
         }
@@ -352,8 +355,7 @@ private:
     }
 
     std::unique_ptr<psx::IDiscSource> m_source;
-    decltype(runtime::Game::resolve_asset) m_resolve_asset = nullptr;
-    decltype(runtime::Game::validate_asset) m_validate_asset = nullptr;
+    std::function<const Game&()> m_current_game;
     std::shared_ptr<const AssetSource> m_vfs;
     std::set<std::string> m_scanned_archives;
     std::vector<OverrideRange> m_ranges;
@@ -401,6 +403,27 @@ struct AssetSource::State
 #endif
         }
         return total;
+    }
+
+    void InvalidateOverrides(MountPriority priority)
+    {
+        if (priority == MountPriority::Prepend && cache)
+        {
+            cache->Clear();
+        }
+    }
+
+    void AddLayer(Layer layer, MountPriority priority)
+    {
+        if (priority == MountPriority::Prepend)
+        {
+            layers.insert(layers.begin(), std::move(layer));
+        }
+        else
+        {
+            layers.push_back(std::move(layer));
+        }
+        InvalidateOverrides(priority);
     }
 
     void UnmountAll()
@@ -507,8 +530,12 @@ bool AssetSource::Mount(const std::filesystem::path& path, MountPriority priorit
         auto& edge = prepend ? m_state->layers.front() : m_state->layers.back();
         if (edge.backend)
         {
-            return runtime::detail::Mount(*edge.backend, m_state->limits, path, priority,
-                                          error_out);
+            if (!runtime::detail::Mount(*edge.backend, m_state->limits, path, priority, error_out))
+            {
+                return false;
+            }
+            m_state->InvalidateOverrides(priority);
+            return true;
         }
     }
     runtime::detail::BackendPtr backend = runtime::detail::Create();
@@ -518,14 +545,7 @@ bool AssetSource::Mount(const std::filesystem::path& path, MountPriority priorit
     }
     State::Layer layer{};
     layer.backend = std::move(backend);
-    if (prepend)
-    {
-        m_state->layers.insert(m_state->layers.begin(), std::move(layer));
-    }
-    else
-    {
-        m_state->layers.push_back(std::move(layer));
-    }
+    m_state->AddLayer(std::move(layer), priority);
     return true;
 }
 
@@ -546,14 +566,7 @@ bool AssetSource::MountPackSet(std::shared_ptr<const PackSet> packs, MountPriori
         return false;
     }
     State::Layer layer{.backend = {}, .packs = std::move(packs)};
-    if (priority == MountPriority::Prepend)
-    {
-        m_state->layers.insert(m_state->layers.begin(), std::move(layer));
-    }
-    else
-    {
-        m_state->layers.push_back(std::move(layer));
-    }
+    m_state->AddLayer(std::move(layer), priority);
     return true;
 }
 #endif
@@ -731,9 +744,16 @@ std::optional<std::uint64_t> AssetSource::FileSize(std::string_view path) const
 std::optional<std::vector<std::uint8_t>> AssetSource::ReadAll(std::string_view path,
                                                               std::size_t max_bytes) const
 {
-    const auto normalized =
-        m_state && !m_state->layers.empty() ? NormalizePath(path) : std::nullopt;
-    if (!normalized)
+    const auto normalized = NormalizePath(path);
+    return normalized && m_state ? ReadNormalized(*normalized, max_bytes, m_state->cache.get())
+                                 : std::nullopt;
+}
+
+std::optional<std::vector<std::uint8_t>>
+AssetSource::ReadNormalized(const std::string& normalized, std::size_t max_bytes,
+                            BoundedByteLruCache* cache) const
+{
+    if (!m_state || m_state->layers.empty())
     {
         return std::nullopt;
     }
@@ -744,11 +764,10 @@ std::optional<std::vector<std::uint8_t>> AssetSource::ReadAll(std::string_view p
     {
         return std::nullopt;
     }
-    const bool use_cache = m_state->cache && m_state->cache->IsEnabled();
+    const bool use_cache = cache && cache->IsEnabled();
     if (use_cache)
     {
-        if (const auto cached = m_state->cache->Get(*normalized);
-            cached && cached->size() <= effective_limit)
+        if (const auto cached = cache->Get(normalized); cached && cached->size() <= effective_limit)
         {
             return *cached;
         }
@@ -760,11 +779,11 @@ std::optional<std::vector<std::uint8_t>> AssetSource::ReadAll(std::string_view p
 #ifdef ENHANCED_PK4
         if (layer.packs)
         {
-            const PackEntry entry = layer.packs->Find(*normalized);
+            const PackEntry entry = layer.packs->Find(normalized);
             if (entry == PackEntry::File)
             {
-                if (const auto bytes = layer.packs->ReadAll(
-                        *normalized, static_cast<std::size_t>(effective_limit)))
+                if (const auto bytes =
+                        layer.packs->ReadAll(normalized, static_cast<std::size_t>(effective_limit)))
                 {
                     result.emplace(bytes->size());
                     if (!bytes->empty())
@@ -783,8 +802,8 @@ std::optional<std::vector<std::uint8_t>> AssetSource::ReadAll(std::string_view p
 #endif
         if (layer.backend)
         {
-            result = runtime::detail::ReadEntry(*layer.backend, *normalized, effective_limit);
-            if (result || runtime::detail::Exists(*layer.backend, *normalized))
+            result = runtime::detail::ReadEntry(*layer.backend, normalized, effective_limit);
+            if (result || runtime::detail::Exists(*layer.backend, normalized))
             {
                 break;
             }
@@ -792,7 +811,7 @@ std::optional<std::vector<std::uint8_t>> AssetSource::ReadAll(std::string_view p
     }
     if (result && use_cache)
     {
-        (void)m_state->cache->Put(*normalized, *result);
+        (void)cache->Put(normalized, *result);
     }
     return result;
 }
@@ -943,11 +962,21 @@ std::unique_ptr<psx::IDiscSource> WrapDiscWithEmiOverrides(std::unique_ptr<psx::
                                                            std::shared_ptr<const AssetSource> vfs,
                                                            bool vanilla)
 {
-    if (vanilla || !disc || !vfs || game.resolve_asset == nullptr)
+    return WrapDiscWithEmiOverrides(
+        std::move(disc), [game]() -> const Game& { return game; }, std::move(vfs), vanilla);
+}
+
+std::unique_ptr<psx::IDiscSource>
+WrapDiscWithEmiOverrides(std::unique_ptr<psx::IDiscSource> disc,
+                         std::function<const Game&()> current_game,
+                         std::shared_ptr<const AssetSource> vfs, bool vanilla)
+{
+    if (vanilla || !disc || !vfs || !current_game || !current_game().resolve_asset)
     {
         return disc;
     }
-    return std::make_unique<VFSEmiDiscDecorator>(std::move(disc), game, std::move(vfs));
+    return std::make_unique<VFSEmiDiscDecorator>(std::move(disc), std::move(current_game),
+                                                 std::move(vfs));
 }
 
 } // namespace runtime
