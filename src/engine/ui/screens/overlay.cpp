@@ -1076,10 +1076,15 @@ bool TryDrawForcedOverlaySurface(OverlayState& ov, std::string_view s)
     {
         ui::detail::EnsureSkinAtlasLoaded(ov);
         ui::detail::UpdatePromptState preview;
-        preview.Show({.current_version = "0.10.0",
-                      .latest_version = "0.10.1",
-                      .title = "Update available",
-                      .summary = "Includes fixes for menus and controller prompts.",
+        preview.Show({.current_version = "0.14.1",
+                      .latest_version = "0.15.0",
+                      .title = "Release 0.15.0",
+                      .summary = "Includes readability and updater polish.",
+                      .release_notes = "- Improved Steam Deck readability at 1280x800.\n"
+                                       "- Added calm 3-bullet release highlights.\n"
+                                       "- Added live progress bar and non-blocking cancel.\n"
+                                       "- Preserves all saves, mods, and settings safely.",
+                      .asset_size = 28U * 1024U * 1024U,
                       .pending_ready = s == "update_ready"});
         ui::detail::DrawUpdatePromptBanner(
             ui::Canvas(ov.active_backend, ui::detail::CurrentFrame(ov)), preview,

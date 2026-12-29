@@ -22,75 +22,79 @@ namespace runtime
 namespace
 {
 
-constexpr float kMinFontPx = 10.5F;
-constexpr float kBaseFontPx = 14.0F;
-constexpr float kMinBaseFontPx = 8.4F;
-constexpr float kHeadingFontScale = 1.5F;
-constexpr float kHeadingFontOffsetPx = 4.0F;
-constexpr float kTitleFontScale = 1.08F;
-constexpr float kBodyFontScale = 0.95F;
-constexpr float kBodyFontOffsetPx = 0.5F;
-constexpr float kNoteFontScale = 0.88F;
-constexpr float kNoteFontOffsetPx = 1.5F;
-constexpr float kBadgeFontScale = 0.82F;
-constexpr float kActionFontScale = 0.92F;
-constexpr float kRadiusScale = 0.6F;
-constexpr float kMinRadiusPx = 8.0F;
-constexpr float kCardMaxWidthPx = 640.0F;
-constexpr float kCardMaxWidthScale = 38.0F;
-constexpr float kCardMinHeightPx = 220.0F;
-constexpr float kCardMinHeightFloorPx = 240.0F;
-constexpr float kEdgeMarginPx = 12.0F;
-constexpr float kEdgeMarginScale = 0.8F;
-constexpr float kInnerPadMinPx = 14.0F;
-constexpr float kInnerPadScale = 1.05F;
-constexpr float kButtonMinHeightPx = 44.0F;
-constexpr float kButtonMinWidthPx = 112.0F;
-constexpr float kButtonHeightScale = 2.5F;
-constexpr float kButtonGapScale = 0.8F;
-constexpr float kButtonTextPadScale = 2.4F;
-constexpr float kGapMinPx = 8.0F;
-constexpr float kGapScale = 0.55F;
-constexpr float kSectionGapScale = 0.65F;
-constexpr float kBadgeHeightScale = 1.9F;
-constexpr float kBadgeMinHeightPx = 18.0F;
-constexpr float kProgressBarMinPx = 8.0F;
-constexpr float kProgressBarHeightScale = 0.75F;
-constexpr float kProgressFraction = 0.45F;
-constexpr float kNoteGapScale = 0.4F;
-constexpr float kProgressGapScale = 0.7F;
-constexpr float kBodyTopGapScale = 0.35F;
-constexpr float kActionBodyGapScale = 0.6F;
-constexpr float kMinBodyHeightScale = 3.0F;
-constexpr float kMinBodyHeightPx = 34.0F;
-constexpr float kLineHeightFactor = 1.32F;
-constexpr float kDrawLineGapScale = 0.32F;
-constexpr float kTextFitTolerancePx = 0.5F;
-constexpr float kActionRadiusScale = 0.8F;
 constexpr float kHalf = 0.5F;
-constexpr float kDoubleScale = 2.0F;
+constexpr float kDouble = 2.0F;
+constexpr float kHandheldWidthMin = 1100.0F;
+constexpr float kHandheldWidthMax = 1360.0F;
+constexpr float kHandheldHeightMin = 700.0F;
+constexpr float kHandheldHeightMax = 860.0F;
+constexpr float kHandheldMaxAspect = 1.65F;
+constexpr float kHandheldSafeInsetFrac = 0.05F; // SMPTE ST 2046-1 90% Title Safe.
+constexpr float kDesktopSafeInsetFrac = 0.035F; // SMPTE ST 2046-1 93% Action Safe.
+constexpr float kLineHeightFactor = 1.38F;
+constexpr float kCompactLineHeightFactor = 1.24F;
+constexpr float kProgressBarHeightPx = 12.0F;
+constexpr float kProgressBarMinPx = 8.0F;
+constexpr float kProgressFraction = 0.45F;
+constexpr float kBadgeGapPx = 8.0F;
+constexpr float kBulletIndentEm = 1.05F;
+constexpr float kBulletRadiusFactor = 0.17F;
+constexpr float kNotesBoxPadPx = 10.0F;
+constexpr float kNotesMaxHeightFrac = 0.24F;
+constexpr float kButtonMinWidthPx = 112.0F;
+constexpr float kTextFitTolerancePx = 0.5F;
+constexpr std::size_t kMaxHighlights = 3U;
+constexpr std::size_t kMaxHighlightChars = 96U;
 constexpr ui::Color4 kScrimColor{0.035F, 0.042F, 0.052F, 0.96F};
 
-float FontPx(float base, float f) noexcept
+[[nodiscard]] bool IsHandheldViewport(const ui::UIFrame& frame, const ui::UITheme& theme) noexcept
 {
-    return std::max(base, f);
+    if (theme.layout_style == ui::UILayoutStyle::Handheld)
+    {
+        return true;
+    }
+    const float w = frame.size.x;
+    const float h = frame.size.y;
+    return h > 0.0F && w >= kHandheldWidthMin && w <= kHandheldWidthMax &&
+           h >= kHandheldHeightMin && h <= kHandheldHeightMax && (w / h) <= kHandheldMaxAspect;
 }
 
-std::string FitLine(const ui::Canvas& c, std::string_view text, float size, float max_w,
-                    const ui::UITheme& theme, bool bold)
+[[nodiscard]] ui::Rect ComputeClientSafeArea(const ui::UIFrame& frame, bool handheld) noexcept
+{
+    // Strictly derived from client/platform resolution (never frame.game / internal_res).
+    const ui::Rect base_safe = frame.Safe();
+    const float inset_frac = handheld ? kHandheldSafeInsetFrac : kDesktopSafeInsetFrac;
+    const ui::Rect smpte{frame.size.x * inset_frac, frame.size.y * inset_frac,
+                         frame.size.x * (1.0F - inset_frac), frame.size.y * (1.0F - inset_frac)};
+    const float x0 = std::max(base_safe.x0, smpte.x0);
+    const float y0 = std::max(base_safe.y0, smpte.y0);
+    const float x1 = std::min(base_safe.x1, smpte.x1);
+    const float y1 = std::min(base_safe.y1, smpte.y1);
+    if (x1 - x0 > 1.0F && y1 - y0 > 1.0F)
+    {
+        return {x0, y0, x1, y1};
+    }
+    return base_safe;
+}
+
+[[nodiscard]] std::string FitLine(const ui::Canvas& c, std::string_view text, float size,
+                                  float max_w, const ui::UITheme& theme, bool bold)
 {
     return ui::FitUIText(c, text, size, max_w, theme, bold);
 }
 
-float WrappedHeight(const ui::Canvas& c, const std::vector<std::string>& lines, float size,
-                    const ui::UITheme& theme)
+[[nodiscard]] float LineStep(float font_px, bool tiny) noexcept
+{
+    return font_px * (tiny ? kCompactLineHeightFactor : kLineHeightFactor);
+}
+
+[[nodiscard]] float WrappedHeight(const std::vector<std::string>& lines, float size, bool tiny)
 {
     if (lines.empty())
     {
         return 0.0F;
     }
-    return ui::MeasureUIText(c, lines.back(), size, theme).y +
-           (size * static_cast<float>(lines.size() - 1U) * kLineHeightFactor);
+    return static_cast<float>(lines.size()) * LineStep(size, tiny);
 }
 
 struct ButtonPlan
@@ -99,17 +103,26 @@ struct ButtonPlan
     float height = 0.0F;
 };
 
+[[nodiscard]] std::string_view DisplayActionLabel(const CardModel& model, CardAction action,
+                                                  const Strings& strings) noexcept
+{
+    if (model.page == Page::Progress && action == CardAction::Later)
+    {
+        return strings.cancel;
+    }
+    return ActionLabel(action, strings);
+}
+
 ButtonPlan PlanButtons(const ui::Canvas& c, const CardModel& model, const Strings& strings,
-                       float font, float inner_w, float button_h, float button_gap)
+                       float font, float inner_w, float button_h, float button_gap,
+                       const ui::UITheme& theme)
 {
     ButtonPlan plan;
-    const ui::UITheme& neutral = ui::NeutralTheme();
     for (const CardAction action : model.actions)
     {
-        const std::string_view label = ActionLabel(action, strings);
-        const float text_w = ui::MeasureUIText(c, label, font, neutral, true).x;
-        const float want =
-            std::min(inner_w, std::max(text_w + (font * kButtonTextPadScale), kButtonMinWidthPx));
+        const std::string_view label = DisplayActionLabel(model, action, strings);
+        const float text_w = ui::MeasureUIText(c, label, font, theme, true).x;
+        const float want = std::min(inner_w, std::max(text_w + (font * 2.4F), kButtonMinWidthPx));
         plan.sizes.emplace_back(want, button_h);
     }
     float row_x = 0.0F;
@@ -135,7 +148,8 @@ ButtonPlan PlanButtons(const ui::Canvas& c, const CardModel& model, const String
 struct CardMetrics
 {
     ui::Rect safe{};
-    float f = 0.0F;
+    bool handheld = false;
+    bool tiny = false;
     float avail_h = 0.0F;
     float card_w = 0.0F;
     float pad = 0.0F;
@@ -145,45 +159,106 @@ struct CardMetrics
     float button_gap = 0.0F;
 };
 
-CardMetrics ComputeCardMetrics(const ui::Canvas& c, const ui::UIFrame& frame)
+CardMetrics ComputeCardMetrics(const ui::UIFrame& frame, const ui::UITheme& theme)
 {
     CardMetrics m;
-    m.safe = frame.Safe();
-    m.f = std::max(c.Px(kBaseFontPx), kMinBaseFontPx);
-    const float margin = std::max(m.f * kEdgeMarginScale, kEdgeMarginPx);
-    const float avail_w = std::max(1.0F, m.safe.W() - (margin * kDoubleScale));
-    m.avail_h = std::max(1.0F, m.safe.H() - (margin * kDoubleScale));
-    m.card_w = std::min(avail_w, std::max(kCardMaxWidthPx, m.f * kCardMaxWidthScale));
-    m.pad = std::max(m.f * kInnerPadScale, kInnerPadMinPx);
-    m.inner_w = std::max(1.0F, m.card_w - (m.pad * kDoubleScale));
-    m.gap = std::max(m.f * kGapScale, kGapMinPx);
-    m.button_h = std::max(m.f * kButtonHeightScale, kButtonMinHeightPx);
-    m.button_gap = m.gap * kButtonGapScale;
+    m.handheld = IsHandheldViewport(frame, theme);
+    m.safe = ComputeClientSafeArea(frame, m.handheld);
+    m.tiny = m.safe.H() < 520.0F;
+    // Uniform client-resolution scale only (frame.scale); never stretched on 21:9/32:9 and never
+    // coupled to frame.game / internal_res.
+    const float s = frame.scale;
+    if (m.handheld && !m.tiny)
+    {
+        m.pad = std::clamp(theme.space_lg * s, 22.0F, 32.0F);
+        m.gap = std::clamp(theme.space_md * s, 12.0F, 20.0F);
+        m.button_h = std::clamp(46.0F * s, 48.0F, 60.0F);
+        m.card_w = std::min(m.safe.W(), std::clamp(660.0F * s, 600.0F, 880.0F));
+    }
+    else if (!m.tiny)
+    {
+        m.pad = std::clamp(theme.space_lg * s, 18.0F, 28.0F);
+        m.gap = std::clamp(theme.space_md * s, 10.0F, 18.0F);
+        m.button_h = std::clamp(44.0F * s, 44.0F, 54.0F);
+        m.card_w = std::min(m.safe.W(), std::clamp(580.0F * s, 540.0F, 840.0F));
+    }
+    else
+    {
+        m.pad = std::max(12.0F, 14.0F * s);
+        m.gap = std::max(6.0F, 8.0F * s);
+        m.button_h = 44.0F; // Preserve generous hit target even at 640x360.
+        m.card_w = std::min(m.safe.W(), std::max(400.0F, 580.0F * s));
+    }
+    m.avail_h = std::max(1.0F, m.safe.H());
+    m.inner_w = std::max(1.0F, m.card_w - (m.pad * kDouble));
+    m.button_gap = std::max(8.0F, m.gap * 0.75F);
     return m;
 }
 
-void ApplyCardFonts(CardLayout& out, float f)
+void ApplyCardFonts(CardLayout& out, const ui::UIFrame& frame, const CardMetrics& m,
+                    const ui::UITheme& theme)
 {
-    out.heading_font = FontPx(f * kHeadingFontScale, f + kHeadingFontOffsetPx);
-    out.title_font = FontPx(f * kTitleFontScale, f);
-    out.body_font = FontPx(f * kBodyFontScale, f - kBodyFontOffsetPx);
-    out.note_font = FontPx(f * kNoteFontScale, f - kNoteFontOffsetPx);
-    out.badge_font = FontPx(f * kBadgeFontScale, kMinFontPx);
-    out.action_font = FontPx(f * kActionFontScale, f - 1.0F);
-    out.radius = std::max(f * kRadiusScale, kMinRadiusPx);
+    const float s = frame.scale;
+    out.handheld = m.handheld;
+    out.button_height = m.button_h;
+    if (m.handheld && !m.tiny)
+    {
+        out.heading_font = std::clamp(24.0F * s, 26.0F, 36.0F);
+        out.title_font = std::clamp(17.0F * s, 18.5F, 25.0F);
+        out.body_font = std::clamp(16.5F * s, 18.0F, 24.0F);
+        out.note_font = std::clamp(16.0F * s, 18.0F, 22.0F);
+        out.badge_font = std::clamp(13.0F * s, 14.0F, 18.0F);
+        out.action_font = std::clamp(15.0F * s, 16.0F, 21.0F);
+    }
+    else if (!m.tiny)
+    {
+        out.heading_font = std::clamp(21.0F * s, 22.0F, 32.0F);
+        out.title_font = std::clamp(16.0F * s, 16.0F, 22.0F);
+        out.body_font = std::clamp(15.0F * s, 15.0F, 21.0F);
+        out.note_font = std::clamp(13.5F * s, 13.5F, 19.0F);
+        out.badge_font = std::clamp(12.0F * s, 12.0F, 16.0F);
+        out.action_font = std::clamp(14.0F * s, 14.0F, 19.0F);
+    }
+    else
+    {
+        out.heading_font = std::max(15.0F, 18.0F * s);
+        out.title_font = std::max(12.0F, 14.0F * s);
+        out.body_font = std::max(11.0F, 12.5F * s);
+        out.note_font = std::max(10.5F, 11.5F * s);
+        out.badge_font = std::max(10.0F, 11.0F * s);
+        out.action_font = std::max(11.5F, 12.5F * s);
+    }
+    out.radius =
+        theme.layout_style == ui::UILayoutStyle::Classic ? theme.radius_sm : (theme.radius_lg * s);
 }
 
 struct SectionMetrics
 {
     bool has_versions = false;
     bool has_title = false;
+    bool has_toggle = false;
+    bool show_notes_box = false;
     float badge_h = 0.0F;
     float heading_h = 0.0F;
     float versions_h = 0.0F;
     float title_h = 0.0F;
     float body_gap = 0.0F;
     float bar_h = 0.0F;
+    float toggle_h = 0.0F;
+    float notes_box_h = 0.0F;
     float button_area_h = 0.0F;
+};
+
+struct BodyPlan
+{
+    std::vector<std::string> highlight_lines;
+    std::vector<std::size_t> bullet_line_counts;
+    std::vector<std::string> message_lines;
+    std::vector<std::string> note_lines;
+    float highlights_h = 0.0F;
+    float message_h = 0.0F;
+    float progress_text_h = 0.0F;
+    float height = 0.0F;
 };
 
 SectionMetrics MeasureSections(const ui::Canvas& c, const CardModel& model,
@@ -191,7 +266,7 @@ SectionMetrics MeasureSections(const ui::Canvas& c, const CardModel& model,
                                float button_area_h, const ui::UITheme& theme)
 {
     SectionMetrics s;
-    s.badge_h = std::max(layout.badge_font * kBadgeHeightScale, kBadgeMinHeightPx);
+    s.badge_h = std::max(layout.badge_font * 2.0F, metrics.handheld ? 28.0F : 22.0F);
     s.heading_h = ui::MeasureUIText(c, "Ag", layout.heading_font, theme, true).y;
     s.has_versions = !model.versions.empty();
     s.versions_h =
@@ -199,44 +274,84 @@ SectionMetrics MeasureSections(const ui::Canvas& c, const CardModel& model,
     s.has_title = !model.title.empty();
     s.title_h =
         s.has_title ? ui::MeasureUIText(c, model.title, layout.title_font, theme, true).y : 0.0F;
-    s.body_gap = (s.has_versions || s.has_title) ? metrics.gap * kSectionGapScale : 0.0F;
+    s.body_gap = (s.has_versions || s.has_title) ? metrics.gap * 0.5F : 0.0F;
     s.bar_h = (model.page == Page::Progress || model.indeterminate)
-                  ? std::max(metrics.f * kProgressBarHeightScale, kProgressBarMinPx)
+                  ? std::max(c.Frame().scale * kProgressBarHeightPx, kProgressBarMinPx)
                   : 0.0F;
+    s.has_toggle = model.has_expandable_notes && !model.notes.empty() &&
+                   model.page == Page::Available && !metrics.tiny;
+    s.toggle_h = s.has_toggle ? std::max(layout.note_font * 1.7F, 30.0F) : 0.0F;
+    s.show_notes_box = !model.notes.empty() && (model.notes_expanded || !s.has_toggle);
     s.button_area_h = button_area_h;
     return s;
 }
 
-struct BodyPlan
-{
-    std::vector<std::string> message_lines;
-    std::vector<std::string> note_lines;
-    float message_h = 0.0F;
-    float height = 0.0F;
-};
-
 BodyPlan PlanBody(const ui::Canvas& c, const CardModel& model, const CardLayout& layout,
-                  const CardMetrics& metrics, const SectionMetrics& sections,
-                  const ui::UITheme& theme)
+                  const CardMetrics& metrics, SectionMetrics& sections, const ui::UITheme& theme)
 {
     BodyPlan plan;
-    plan.message_lines =
-        ui::WrapTextLines(c, model.message, layout.body_font, metrics.inner_w, theme);
-    plan.note_lines = ui::WrapTextLines(c, model.notes, layout.note_font, metrics.inner_w, theme);
-    plan.message_h = WrappedHeight(c, plan.message_lines, layout.body_font, theme);
-    const float max_body_h = std::max(
-        1.0F, metrics.avail_h - (metrics.pad * kDoubleScale) - sections.badge_h - metrics.gap -
-                  sections.heading_h - sections.body_gap - sections.versions_h - sections.title_h -
-                  metrics.gap - sections.button_area_h);
-    const float note_height = plan.note_lines.empty()
-                                  ? 0.0F
-                                  : (metrics.gap * kNoteGapScale) +
-                                        WrappedHeight(c, plan.note_lines, layout.note_font, theme);
-    const float bar_height =
-        sections.bar_h > 0.0F ? (metrics.gap * kProgressGapScale) + sections.bar_h : 0.0F;
-    const float min_body = std::max(metrics.f * kMinBodyHeightScale, kMinBodyHeightPx);
-    plan.height = std::clamp(plan.message_h + note_height + bar_height, min_body,
-                             std::max(min_body, max_body_h));
+    const float line_step = LineStep(layout.body_font, metrics.tiny);
+    const float bullet_w = std::max(1.0F, metrics.inner_w - (layout.body_font * kBulletIndentEm));
+    for (const std::string& bullet : model.highlights)
+    {
+        std::vector<std::string> wrapped = ui::WrapTextLines(
+            c, bullet, layout.body_font, bullet_w, theme,
+            {.preserve_newlines = false, .collapse_overflow = true, .max_lines = 2U});
+        if (wrapped.empty())
+        {
+            wrapped.push_back(ui::FitUIText(c, bullet, layout.body_font, bullet_w, theme));
+        }
+        plan.bullet_line_counts.push_back(wrapped.size());
+        for (std::string& line : wrapped)
+        {
+            plan.highlight_lines.push_back(std::move(line));
+        }
+    }
+    plan.highlights_h = static_cast<float>(plan.highlight_lines.size()) * line_step;
+    if (!plan.bullet_line_counts.empty())
+    {
+        plan.highlights_h +=
+            static_cast<float>(plan.bullet_line_counts.size()) * (metrics.gap * 0.2F);
+    }
+
+    if (model.highlights.empty() || model.page == Page::Failed || model.page == Page::Progress)
+    {
+        plan.message_lines =
+            ui::WrapTextLines(c, model.message, layout.body_font, metrics.inner_w, theme,
+                              {.preserve_newlines = false,
+                               .collapse_overflow = true,
+                               .max_lines = metrics.tiny ? 2U : 3U});
+        plan.message_h = WrappedHeight(plan.message_lines, layout.body_font, metrics.tiny);
+    }
+
+    if (sections.show_notes_box && !model.notes.empty())
+    {
+        const float note_pad = metrics.tiny ? 6.0F : kNotesBoxPadPx;
+        plan.note_lines =
+            ui::WrapTextLines(c, model.notes, layout.note_font,
+                              std::max(1.0F, metrics.inner_w - (note_pad * kDouble)), theme,
+                              {.preserve_newlines = true, .collapse_overflow = false});
+        const float raw_h =
+            WrappedHeight(plan.note_lines, layout.note_font, metrics.tiny) + (note_pad * kDouble);
+        sections.notes_box_h = std::min(metrics.safe.H() * kNotesMaxHeightFrac, raw_h);
+    }
+
+    const float toggle_h = sections.has_toggle ? (sections.toggle_h + metrics.gap * 0.45F) : 0.0F;
+    const float notes_h =
+        sections.show_notes_box ? (sections.notes_box_h + metrics.gap * 0.5F) : 0.0F;
+    plan.progress_text_h = (sections.bar_h > 0.0F && !model.progress_text.empty())
+                               ? LineStep(layout.note_font, metrics.tiny)
+                               : 0.0F;
+    const float bar_h =
+        sections.bar_h > 0.0F ? (metrics.gap * 0.5F) + sections.bar_h + plan.progress_text_h : 0.0F;
+
+    const float max_body_h =
+        std::max(1.0F, metrics.avail_h - (metrics.pad * kDouble) - sections.badge_h - metrics.gap -
+                           sections.heading_h - sections.body_gap - sections.versions_h -
+                           sections.title_h - metrics.gap - sections.button_area_h);
+    const float raw_body = plan.highlights_h + plan.message_h + toggle_h + notes_h + bar_h;
+    const float min_body = metrics.tiny ? 24.0F : 40.0F;
+    plan.height = std::clamp(raw_body, min_body, std::max(min_body, max_body_h));
     return plan;
 }
 
@@ -245,7 +360,7 @@ float PlaceHeaderSections(CardLayout& out, const SectionMetrics& sections,
 {
     float y = out.inner.y0;
     out.badge = {out.inner.x0, y, out.inner.x1, y + sections.badge_h};
-    y += sections.badge_h + metrics.gap;
+    y += sections.badge_h + (metrics.gap * 0.85F);
     out.heading = {out.inner.x0, y, out.inner.x1, y + sections.heading_h};
     y += sections.heading_h;
     if (sections.has_versions)
@@ -268,24 +383,37 @@ void PlaceBodySections(CardLayout& out, const CardModel& model, const CardMetric
                        float header_bottom)
 {
     const float actions_top = out.inner.y1 - sections.button_area_h;
-    const float body_top = std::min(header_bottom + (metrics.gap * kBodyTopGapScale),
-                                    std::max(out.inner.y1, actions_top));
-    const float body_bottom = std::max(
-        body_top, actions_top - (model.actions.empty() ? 0.0F : metrics.gap * kActionBodyGapScale));
+    const float body_top =
+        std::min(header_bottom + (metrics.gap * 0.65F), std::max(out.inner.y1, actions_top));
+    const float body_bottom =
+        std::max(body_top, actions_top - (model.actions.empty() ? 0.0F : metrics.gap * 0.7F));
     out.body = {out.inner.x0, body_top, out.inner.x1, body_bottom};
 
     const float bar_reserve =
-        sections.bar_h > 0.0F ? sections.bar_h + (metrics.gap * kProgressGapScale) : 0.0F;
+        sections.bar_h > 0.0F ? sections.bar_h + body_plan.progress_text_h + (metrics.gap * 0.5F)
+                              : 0.0F;
     const float text_bottom = std::max(body_top, body_bottom - bar_reserve);
-    const float message_h = std::min(body_plan.message_h, std::max(0.0F, text_bottom - body_top));
-    out.message = {out.body.x0, body_top, out.body.x1, body_top + message_h};
-    const float notes_top = std::min(
-        text_bottom, body_top + message_h +
-                         (body_plan.message_lines.empty() ? 0.0F : metrics.gap * kNoteGapScale));
-    out.notes = {out.body.x0, notes_top, out.body.x1, text_bottom};
+    const float primary_h = std::min(body_plan.highlights_h + body_plan.message_h,
+                                     std::max(0.0F, text_bottom - body_top));
+    out.message = {out.body.x0, body_top, out.body.x1, body_top + primary_h};
+
+    float cursor_y = out.message.y1;
+    if (sections.has_toggle)
+    {
+        cursor_y = std::min(text_bottom, cursor_y + (metrics.gap * 0.25F));
+        out.notes_toggle = {out.body.x0, cursor_y, out.body.x1,
+                            std::min(text_bottom, cursor_y + sections.toggle_h)};
+        cursor_y = out.notes_toggle.y1 + (metrics.gap * 0.35F);
+    }
+    if (sections.show_notes_box)
+    {
+        out.notes = {out.body.x0, std::min(text_bottom, cursor_y), out.body.x1, text_bottom};
+    }
     if (sections.bar_h > 0.0F)
     {
-        out.progress = {out.body.x0, body_bottom - sections.bar_h, out.body.x1, body_bottom};
+        const float bar_y = body_bottom - body_plan.progress_text_h - sections.bar_h;
+        out.progress = {out.body.x0, std::max(body_top, bar_y), out.body.x1,
+                        std::max(body_top, bar_y) + sections.bar_h};
     }
 }
 
@@ -310,21 +438,20 @@ CardLayout ComputeLayout(const ui::Canvas& c, const ui::UIFrame& frame, const Ca
                          const Strings& strings, const ui::UITheme& theme)
 {
     CardLayout out;
-    const CardMetrics metrics = ComputeCardMetrics(c, frame);
-    ApplyCardFonts(out, metrics.f);
+    const CardMetrics metrics = ComputeCardMetrics(frame, theme);
+    ApplyCardFonts(out, frame, metrics, theme);
     const ButtonPlan button_plan = PlanButtons(c, model, strings, out.action_font, metrics.inner_w,
-                                               metrics.button_h, metrics.button_gap);
-    const SectionMetrics sections =
-        MeasureSections(c, model, out, metrics, button_plan.height, theme);
+                                               metrics.button_h, metrics.button_gap, theme);
+    SectionMetrics sections = MeasureSections(c, model, out, metrics, button_plan.height, theme);
     const BodyPlan body_plan = PlanBody(c, model, out, metrics, sections, theme);
 
     const float desired_h =
-        (metrics.pad * kDoubleScale) + sections.badge_h + metrics.gap + sections.heading_h +
-        sections.body_gap + sections.versions_h + sections.title_h + metrics.gap +
+        (metrics.pad * kDouble) + sections.badge_h + (metrics.gap * 0.85F) + sections.heading_h +
+        sections.body_gap + sections.versions_h + sections.title_h + (metrics.gap * 0.65F) +
         body_plan.height +
-        (sections.button_area_h > 0.0F ? (metrics.gap + sections.button_area_h) : 0.0F);
+        (sections.button_area_h > 0.0F ? ((metrics.gap * 0.7F) + sections.button_area_h) : 0.0F);
     const float card_h =
-        std::min(metrics.avail_h, std::max({desired_h, kCardMinHeightPx, kCardMinHeightFloorPx}));
+        std::min(metrics.avail_h, std::max(desired_h, metrics.tiny ? 200.0F : 250.0F));
     const float card_x = metrics.safe.x0 + ((metrics.safe.W() - metrics.card_w) * kHalf);
     const float card_y = metrics.safe.y0 + ((metrics.safe.H() - card_h) * kHalf);
     out.card = {card_x, card_y, card_x + metrics.card_w, card_y + card_h};
@@ -338,14 +465,15 @@ CardLayout ComputeLayout(const ui::Canvas& c, const ui::UIFrame& frame, const Ca
 }
 
 void DrawWrapped(const ui::Canvas& c, const ui::Rect& area, std::string_view text, float size,
-                 ui::Color4 color, float alpha, const ui::UITheme& theme, std::string_view probe)
+                 ui::Color4 color, float alpha, const ui::UITheme& theme, std::string_view probe,
+                 bool tiny)
 {
     if (area.Empty() || text.empty())
     {
         return;
     }
     const std::vector<std::string> lines = ui::WrapTextLines(c, text, size, area.W(), theme);
-    const float line_gap = size * kDrawLineGapScale;
+    const float line_step = LineStep(size, tiny);
     float y = area.y0;
     std::size_t drawn = 0U;
     float used_w = 0.0F;
@@ -358,19 +486,64 @@ void DrawWrapped(const ui::Canvas& c, const ui::Rect& area, std::string_view tex
         }
         const bool more = i + 1U < lines.size();
         const std::string line =
-            more && (y + measured.y + line_gap + measured.y > area.y1 + kTextFitTolerancePx)
+            more && (y + line_step + measured.y > area.y1 + kTextFitTolerancePx)
                 ? ui::FitUIText(c, lines[i] + "...", size, area.W(), theme)
                 : lines[i];
         ui::DrawUIText(c, {area.x0, y}, size, color, alpha, line, theme);
         used_w = std::max(used_w, ui::MeasureUIText(c, line, size, theme).x);
-        y += measured.y + line_gap;
+        y += line_step;
         ++drawn;
     }
-    if (drawn > 0U)
+    if (drawn > 0U && !probe.empty())
     {
         c.Note(ui::ProbeKind::Label, probe,
                {area.x0, area.y0, std::min(area.x1, area.x0 + used_w), std::min(area.y1, y)});
     }
+}
+
+void DrawHighlights(const ui::Canvas& c, const CardModel& model, const CardLayout& layout,
+                    const ui::UITheme& ui_theme, bool tiny)
+{
+    if (model.highlights.empty() || layout.message.Empty())
+    {
+        return;
+    }
+    const float indent = layout.body_font * kBulletIndentEm;
+    const float dot_r = std::max(2.5F, layout.body_font * kBulletRadiusFactor);
+    const float text_w = std::max(1.0F, layout.message.W() - indent);
+    const float step = LineStep(layout.body_font, tiny);
+    float y = layout.message.y0;
+    float used_w = 0.0F;
+    for (const std::string& bullet : model.highlights)
+    {
+        const std::vector<std::string> lines = ui::WrapTextLines(
+            c, bullet, layout.body_font, text_w, ui_theme,
+            {.preserve_newlines = false, .collapse_overflow = true, .max_lines = 2U});
+        for (std::size_t i = 0U; i < lines.size(); ++i)
+        {
+            if (y + layout.body_font > layout.message.y1 + kTextFitTolerancePx)
+            {
+                break;
+            }
+            if (i == 0U)
+            {
+                c.CircleFilled({layout.message.x0 + (dot_r * 1.4F), y + (layout.body_font * 0.60F)},
+                               dot_r, ui::Color(ui_theme.accent, 0.92F));
+            }
+            const std::string fitted =
+                ui::FitUIText(c, lines[i], layout.body_font, text_w, ui_theme);
+            ui::DrawUIText(c, {layout.message.x0 + indent, y}, layout.body_font,
+                           ui_theme.text_primary, 0.96F, fitted, ui_theme);
+            used_w = std::max(used_w,
+                              indent + ui::MeasureUIText(c, fitted, layout.body_font, ui_theme).x);
+            y += step;
+        }
+        y += tiny ? 2.0F : 4.0F;
+    }
+    c.Note(ui::ProbeKind::Label, "update-message",
+           {layout.message.x0, layout.message.y0,
+            std::min(layout.message.x1, layout.message.x0 + used_w),
+            std::min(layout.message.y1, y)});
 }
 
 void DrawCardChrome(const ui::Canvas& c, const ui::UIFrame& frame, const CardLayout& layout,
@@ -378,7 +551,6 @@ void DrawCardChrome(const ui::Canvas& c, const ui::UIFrame& frame, const CardLay
 {
     c.Fill(frame.Window(), ui::Color(kScrimColor));
     ui::DrawThemedPanel(c, layout.card, ui_theme, 1.0F, layout.radius);
-    c.Border(layout.card, ui::Color(ui_theme.border, 1.0F), 1.0F, layout.radius);
     c.Note(ui::ProbeKind::Region, "update-card", layout.card);
 }
 
@@ -396,10 +568,25 @@ void DrawCardHeader(const ui::Canvas& c, const CardModel& model, const CardLayou
     c.Note(ui::ProbeKind::Region, "update-badge",
            {layout.badge.x0, layout.badge.y0, layout.badge.x0 + badge_w, layout.badge.y1});
 
+    if (!model.verified_badge.empty())
+    {
+        const float verify_w =
+            ui::MeasureStatusBadge(c, model.verified_badge, layout.badge_font, ui_theme);
+        if (badge_w + kBadgeGapPx + verify_w <= layout.inner.W())
+        {
+            (void)ui::DrawStatusBadge(c,
+                                      {.pos = {layout.inner.x1 - verify_w, layout.badge.y0},
+                                       .text = model.verified_badge,
+                                       .tone = ui::StatusTone::Success,
+                                       .font = layout.badge_font},
+                                      ui_theme);
+        }
+    }
+
     const std::string heading =
         FitLine(c, model.heading, layout.heading_font, layout.inner.W(), ui_theme, true);
-    ui::DrawUIText(c, {layout.heading.x0, layout.heading.y0}, layout.heading_font, ui_theme.accent,
-                   1.0F, heading, ui_theme, true);
+    ui::DrawUIText(c, {layout.heading.x0, layout.heading.y0}, layout.heading_font,
+                   ui_theme.text_primary, 1.0F, heading, ui_theme, true);
     c.Note(
         ui::ProbeKind::Label, "update-heading",
         {layout.heading.x0, layout.heading.y0,
@@ -415,7 +602,7 @@ void DrawCardTitles(const ui::Canvas& c, const CardModel& model, const CardLayou
         const std::string versions =
             FitLine(c, model.versions, layout.title_font, layout.versions.W(), ui_theme, false);
         ui::DrawUIText(c, {layout.versions.x0, layout.versions.y0}, layout.title_font,
-                       ui_theme.text_secondary, 1.0F, versions, ui_theme);
+                       ui_theme.accent, 1.0F, versions, ui_theme);
         c.Note(ui::ProbeKind::Label, "update-versions",
                {layout.versions.x0, layout.versions.y0,
                 layout.versions.x0 + ui::MeasureUIText(c, versions, layout.title_font, ui_theme).x,
@@ -453,11 +640,22 @@ void DrawCardProgress(const ui::Canvas& c, const CardModel& model, const CardLay
                          .indeterminate = model.indeterminate,
                          .probe_name = "update-progress"},
                         ui_theme);
+    if (!model.progress_text.empty())
+    {
+        ui::DrawUIText(
+            c, {layout.progress.x0, layout.progress.y1 + 4.0F}, layout.note_font,
+            ui_theme.text_secondary, 1.0F,
+            FitLine(c, model.progress_text, layout.note_font, layout.progress.W(), ui_theme, false),
+            ui_theme);
+    }
 }
 
 void DrawCardActions(const ui::Canvas& c, const CardModel& model, const CardLayout& layout,
                      const Strings& strings, int focus, ui::Vec2 mouse, const ui::UITheme& ui_theme)
 {
+    const float pill_radius = ui_theme.layout_style == ui::UILayoutStyle::Classic
+                                  ? ui_theme.radius_sm
+                                  : (layout.button_height * kHalf);
     for (std::size_t i = 0U; i < model.actions.size() && i < layout.actions.size(); ++i)
     {
         const ui::Rect& rect = layout.actions[i];
@@ -465,19 +663,21 @@ void DrawCardActions(const ui::Canvas& c, const CardModel& model, const CardLayo
         const bool focused = std::cmp_equal(i, focus);
         const bool primary =
             model.actions[i] == CardAction::UpdateNow || model.actions[i] == CardAction::TryAgain;
-        const std::string label(ActionLabel(model.actions[i], strings));
-        ui::DrawActionButton(c,
-                             {.rect = rect,
-                              .label = label,
-                              .probe_name = "update-action-" + std::to_string(i),
-                              .font = layout.action_font,
-                              .radius = layout.radius * kActionRadiusScale,
-                              .alpha = 1.0F,
-                              .focused = focused,
-                              .hovered = hovered,
-                              .primary = primary,
-                              .disabled = false},
-                             ui_theme);
+        const bool tertiary = model.actions[i] == CardAction::SkipVersion;
+        const std::string label(DisplayActionLabel(model, model.actions[i], strings));
+        ui::DrawActionButton(
+            c,
+            {.rect = rect,
+             .label = label,
+             .probe_name = "update-action-" + std::to_string(i),
+             .font = layout.action_font,
+             .radius = pill_radius,
+             .alpha = (primary || focused || hovered) ? 1.0F : (tertiary ? 0.80F : 0.92F),
+             .focused = focused,
+             .hovered = hovered,
+             .primary = primary,
+             .disabled = false},
+            ui_theme);
     }
 }
 
@@ -542,16 +742,50 @@ void DrawCard(const ui::Canvas& c, const ui::UIFrame& frame, const CardModel& mo
               const Strings& strings, int focus, ui::Vec2 mouse, const ui::UITheme& ui_theme)
 {
     const CardLayout layout = LayoutCard(c, frame, model, strings, ui_theme);
+    const bool tiny = frame.Safe().H() < 520.0F;
     DrawCardChrome(c, frame, layout, ui_theme);
     DrawCardHeader(c, model, layout, ui_theme);
     DrawCardTitles(c, model, layout, ui_theme);
 
-    DrawWrapped(c, layout.message, model.message, layout.body_font, ui_theme.text_primary, 1.0F,
-                ui_theme, "update-message");
-    if (!layout.notes.Empty() && !model.notes.empty())
+    if (!model.highlights.empty() && model.page == Page::Available)
     {
-        DrawWrapped(c, layout.notes, model.notes, layout.note_font, ui_theme.text_secondary, 1.0F,
-                    ui_theme, "update-notes");
+        DrawHighlights(c, model, layout, ui_theme, tiny);
+    }
+    else
+    {
+        DrawWrapped(c, layout.message, model.message, layout.body_font, ui_theme.text_primary, 1.0F,
+                    ui_theme, "update-message", tiny);
+    }
+
+    if (!layout.notes_toggle.Empty() && model.has_expandable_notes)
+    {
+        const std::string_view label =
+            model.notes_expanded ? strings.hide_notes : strings.view_notes;
+        const bool hovered = layout.notes_toggle.Contains(mouse);
+        const float text_h = ui::MeasureUIText(c, label, layout.note_font, ui_theme, true).y;
+        ui::DrawUIText(c,
+                       {layout.notes_toggle.x0,
+                        layout.notes_toggle.y0 + ((layout.notes_toggle.H() - text_h) * kHalf)},
+                       layout.note_font, hovered ? ui_theme.accent : ui_theme.text_secondary, 1.0F,
+                       FitLine(c, label, layout.note_font, layout.notes_toggle.W(), ui_theme, true),
+                       ui_theme, true);
+        c.Note(ui::ProbeKind::Region, "update-notes-toggle", layout.notes_toggle);
+    }
+
+    if (!layout.notes.Empty() && !model.notes.empty() &&
+        (model.notes_expanded || layout.notes_toggle.Empty()))
+    {
+        const float pad = tiny ? 6.0F : kNotesBoxPadPx;
+        if (!layout.notes_toggle.Empty())
+        {
+            c.Fill(layout.notes, ui::Color(ui_theme.code_bg, 0.94F),
+                   std::min(layout.radius, ui_theme.radius_md));
+            c.Border(layout.notes, ui::Color(ui_theme.border, 0.55F), 1.0F,
+                     std::min(layout.radius, ui_theme.radius_md));
+        }
+        const ui::Rect inset = layout.notes_toggle.Empty() ? layout.notes : layout.notes.Inset(pad);
+        DrawWrapped(c, inset, model.notes, layout.note_font, ui_theme.text_secondary, 1.0F,
+                    ui_theme, "update-notes", tiny);
     }
 
     DrawCardProgress(c, model, layout, ui_theme);
@@ -592,8 +826,10 @@ void AppendRegisteredContent(std::string& notes, const std::string& summary)
 }
 
 void FillAvailableCard(CardModel& model, const SessionSnapshot& snapshot, const Strings& strings,
-                       bool show_changelog)
+                       bool show_changelog, bool notes_expanded)
 {
+    model.verified_badge = strings.verified_badge;
+    model.notes_expanded = notes_expanded;
     if (snapshot.self_update_available)
     {
         model.badge = strings.available_badge;
@@ -606,15 +842,22 @@ void FillAvailableCard(CardModel& model, const SessionSnapshot& snapshot, const 
                                      : core::FormatDisplayVersion(snapshot.check.latest_version);
         const std::string size_str = FormatUpdateSize(snapshot.check.asset_size);
         model.versions = size_str.empty() ? std::format("{} -> {}", cur, next)
-                                          : std::format("{} -> {} ({})", cur, next, size_str);
+                                          : std::format("{} -> {}  ·  {}", cur, next, size_str);
         model.title = snapshot.check.release_title;
         model.message = strings.available_detail;
-        model.notes =
-            show_changelog ? FormatPlayerChangelog(snapshot.check.release_notes) : std::string{};
+        if (show_changelog)
+        {
+            const ReleaseHighlightSummary summary = ExtractReleaseHighlights(
+                snapshot.check.release_notes, kMaxHighlights, kMaxHighlightChars);
+            model.highlights = summary.highlights;
+            model.notes = summary.full_notes;
+            model.has_expandable_notes = !model.notes.empty() && summary.has_more;
+        }
         if (snapshot.content_update_available)
         {
             AppendRegisteredContent(model.notes, snapshot.content_summary);
         }
+        model.actions = {CardAction::UpdateNow, CardAction::Later, CardAction::SkipVersion};
     }
     else
     {
@@ -623,29 +866,25 @@ void FillAvailableCard(CardModel& model, const SessionSnapshot& snapshot, const 
         model.versions = "Registered content";
         model.title = snapshot.content_summary;
         model.message = strings.content_available_detail;
-    }
-    if (snapshot.self_update_available)
-    {
-        model.actions = {CardAction::UpdateNow, CardAction::ApplyOnNextLaunch,
-                         CardAction::SkipVersion, CardAction::Later};
-    }
-    else
-    {
         model.actions = {CardAction::UpdateNow, CardAction::Later};
     }
 }
 
-void FillDownloadingCard(CardModel& model, const SessionSnapshot& snapshot, const Strings& strings,
-                         bool show_changelog)
+void FillProgressCard(CardModel& model, const SessionSnapshot& snapshot, std::string_view heading,
+                      const Strings& strings)
 {
     model.badge = strings.progress_badge;
-    model.heading = strings.downloading;
+    model.verified_badge = strings.verified_badge;
+    model.heading.assign(heading);
     model.message = snapshot.self_update_available ? snapshot.check.release_title
                                                    : strings.content_progress_title;
-    if (show_changelog && snapshot.self_update_available)
-    {
-        model.notes = FormatPlayerChangelog(snapshot.check.release_notes);
-    }
+    const std::size_t total = snapshot.check.asset_size;
+    const std::size_t dl = total > 0U
+                               ? static_cast<std::size_t>(
+                                     static_cast<double>(total) *
+                                     static_cast<double>(std::clamp(snapshot.progress, 0.0F, 1.0F)))
+                               : 0U;
+    model.progress_text = FormatUpdateProgressText(dl, total, snapshot.progress);
     if (!snapshot.self_update_available && !snapshot.content_summary.empty())
     {
         model.notes = snapshot.content_summary;
@@ -657,25 +896,12 @@ void FillDownloadingCard(CardModel& model, const SessionSnapshot& snapshot, cons
     model.actions = {CardAction::Later};
 }
 
-void FillProgressCard(CardModel& model, const SessionSnapshot& snapshot, std::string_view heading,
-                      const Strings& strings)
-{
-    model.badge = strings.progress_badge;
-    model.heading.assign(heading);
-    model.message = snapshot.self_update_available ? snapshot.check.release_title
-                                                   : strings.content_progress_title;
-    if (!snapshot.self_update_available && !snapshot.content_summary.empty())
-    {
-        model.notes = snapshot.content_summary;
-    }
-    model.actions = {CardAction::Later};
-}
-
 void FillFailedCard(CardModel& model, const SessionSnapshot& snapshot, const Strings& strings)
 {
     model.badge = strings.failed_badge;
     model.heading = strings.failed_title;
     model.message = snapshot.error.empty() ? strings.failed_title : snapshot.error;
+    model.notes = strings.failed_fallback;
     model.actions = {CardAction::TryAgain, CardAction::Later};
 }
 
@@ -691,7 +917,7 @@ void AppendCountdown(CardModel& model, const Strings& strings, int countdown_sec
 } // namespace
 
 CardModel BuildCard(const SessionSnapshot& snapshot, const Strings& strings, bool show_changelog,
-                    int countdown_seconds)
+                    int countdown_seconds, bool notes_expanded)
 {
     CardModel model;
     model.page = PageForPhase(snapshot.phase);
@@ -702,10 +928,10 @@ CardModel BuildCard(const SessionSnapshot& snapshot, const Strings& strings, boo
         FillCheckingCard(model, strings);
         break;
     case Phase::UpdateAvailable:
-        FillAvailableCard(model, snapshot, strings, show_changelog);
+        FillAvailableCard(model, snapshot, strings, show_changelog, notes_expanded);
         break;
     case Phase::Downloading:
-        FillDownloadingCard(model, snapshot, strings, show_changelog);
+        FillProgressCard(model, snapshot, strings.downloading, strings);
         break;
     case Phase::Verifying:
         FillProgressCard(model, snapshot, strings.verifying, strings);

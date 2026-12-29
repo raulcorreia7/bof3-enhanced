@@ -307,17 +307,56 @@ TEST_CASE("launcher: update card layout is contained with generous hit targets")
     localized.later = "Später";
     localized.try_again = "Erneut versuchen";
 
-    const std::array<std::pair<const char*, ui::Vec2>, 4> sizes = {{
+    const std::array<std::pair<const char*, ui::Vec2>, 7> sizes = {{
         {"640x360", {640.0F, 360.0F}},
+        {"1024x768", {1024.0F, 768.0F}},
         {"1280x720", {1280.0F, 720.0F}},
         {"1280x800", {1280.0F, 800.0F}},
         {"1920x1080", {1920.0F, 1080.0F}},
+        {"2560x1080", {2560.0F, 1080.0F}},
+        {"3840x1080", {3840.0F, 1080.0F}},
     }};
+    float card_w_1080 = 0.0F;
     for (const auto& [name, size] : sizes)
     {
         CheckCardLayout(std::string(name) + " available", size, available);
         CheckCardLayout(std::string(name) + " failed", size, failed);
         CheckCardLayout(std::string(name) + " localized", size, available, localized);
+
+        ui::Backend backend;
+        backend.InitHeadless();
+        backend.BeginFrame(size);
+        const ui::UITheme ui_theme = ui::MakeNeutralTheme();
+        const ui::UIFrame f_lo = ui::MakeFrame(size, 1.0F, {0.0F, 0.0F, 320.0F, 240.0F});
+        const ui::Canvas c_lo(&backend, f_lo);
+        const runtime::CardLayout l_lo = runtime::LayoutCard(c_lo, f_lo, available, {}, ui_theme);
+        if (size.x == 1280.0F && size.y == 800.0F)
+        {
+            CHECK(l_lo.handheld);
+            CHECK(l_lo.heading_font >= 26.0F);
+            CHECK(l_lo.body_font >= 18.0F);
+            CHECK(l_lo.action_font >= 16.0F);
+            CHECK(l_lo.button_height >= 48.0F);
+            const ui::UIFrame f_hi = ui::MakeFrame(size, 1.0F, {0.0F, 0.0F, 2560.0F, 1920.0F});
+            const ui::Canvas c_hi(&backend, f_hi);
+            const runtime::CardLayout l_hi =
+                runtime::LayoutCard(c_hi, f_hi, available, {}, ui_theme);
+            CHECK(l_lo.card.x0 == doctest::Approx(l_hi.card.x0));
+            CHECK(l_lo.card.y0 == doctest::Approx(l_hi.card.y0));
+            CHECK(l_lo.card.x1 == doctest::Approx(l_hi.card.x1));
+            CHECK(l_lo.card.y1 == doctest::Approx(l_hi.card.y1));
+            CHECK(l_lo.body_font == doctest::Approx(l_hi.body_font));
+        }
+        if (size.x == 1920.0F && size.y == 1080.0F)
+        {
+            card_w_1080 = l_lo.card.W();
+        }
+        if (size.x >= 2560.0F)
+        {
+            CHECK(l_lo.card.W() == doctest::Approx(card_w_1080));
+        }
+        backend.EndFrame();
+        backend.Shutdown();
     }
 }
 
@@ -654,13 +693,13 @@ TEST_CASE("launcher: card decision, changelog, countdown and content presentatio
 
     runtime::CardModel card = runtime::BuildCard(snapshot, strings, true, 7);
     CHECK(card.page == runtime::Page::Available);
-    CHECK(card.actions.size() == 4U);
+    CHECK(card.actions.size() == 3U);
     CHECK(card.actions[0] == runtime::CardAction::UpdateNow);
-    CHECK(card.actions[1] == runtime::CardAction::ApplyOnNextLaunch);
+    CHECK(card.actions[1] == runtime::CardAction::Later);
     CHECK(card.actions[2] == runtime::CardAction::SkipVersion);
-    CHECK(card.actions[3] == runtime::CardAction::Later);
     CHECK(card.title == "Enhanced 0.6.0");
     CHECK(card.versions == "v0.5.0 -> v0.6.0");
+    CHECK(card.verified_badge == strings.verified_badge);
     CHECK(card.notes.find("Changelog details for 0.6.0") != std::string::npos);
     CHECK(card.notes.find("Registered content: content 1") != std::string::npos);
     CHECK(card.message.find("7s") != std::string::npos);
@@ -688,7 +727,7 @@ TEST_CASE("launcher: card decision, changelog, countdown and content presentatio
     CHECK(card.actions.size() == 2U);
     CHECK(card.actions[0] == runtime::CardAction::TryAgain);
     CHECK(card.actions[1] == runtime::CardAction::Later);
-    CHECK(card.notes.empty());
+    CHECK(card.notes == strings.failed_fallback);
     CHECK(card.message.find("3s") != std::string::npos);
 }
 
