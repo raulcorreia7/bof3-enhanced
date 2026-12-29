@@ -418,12 +418,12 @@ bool IsSpellWash(const std::array<GPUVertex, kQuadVertices>& verts, const Polygo
     const auto& gpu = ActiveGPU();
     const auto& present = gpu.present;
     const auto& light = present.light_controls;
-    if (present.scene_layer != psx::SceneLayer::World ||
-        !IsBattleRegion(present.pages[DisplayPageIndex(gpu.batch.scissor.y)].environment.region))
+    if (!IsBattleRegion(present.pages[DisplayPageIndex(gpu.batch.scissor.y)].environment.region))
     {
         return false;
     }
-    if (flags.textured && IsBreathSurface(verts, clut, tpage))
+    if (present.scene_layer == psx::SceneLayer::World && flags.textured &&
+        IsBreathSurface(verts, clut, tpage))
     {
         return true;
     }
@@ -432,6 +432,18 @@ bool IsSpellWash(const std::array<GPUVertex, kQuadVertices>& verts, const Polygo
         return false;
     }
     const auto& [a, b, c, d] = verts;
+    if (present.scene_layer != psx::SceneLayer::World)
+    {
+        // Strike flashes share the HUD layer. Their lower panel extends a half-screen
+        // past the display so the gradient continues below the battle menu.
+        constexpr int kMiddle = kWideBaseHeight / 4;
+        constexpr int kBottom = 3 * kMiddle - 1;
+        return present.scene_layer == psx::SceneLayer::Overlay &&
+               present.draw_bucket == psx::DrawBucket::GameUI && !flags.textured && a.x == c.x &&
+               b.x == d.x && a.y == b.y && c.y == d.y && a.x <= 0 &&
+               b.x == kWideBaseWidth - 1 - a.x &&
+               ((a.y == 0 && c.y == kMiddle) || (a.y == kMiddle && c.y == kBottom));
+    }
     if (flags.textured)
     {
         // Chill and Corona span the entire page across the beam. Their strips

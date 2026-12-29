@@ -752,6 +752,62 @@ void CheckBattleSpellWash()
     CHECK(present.frame_flash_peak == 0.0F);
     CHECK((render(false, false, true) == original));
     CHECK(present.frame_flash_peak == doctest::Approx(224.0F / 255.0F));
+    // Thunder Strike draws two additive panels in front of the world on the UI layer.
+    const auto split = [](int strength, bool reduce, std::int16_t right = 319)
+    {
+        BeginCanvas(2U);
+        platform::gfx::SetSceneLighting(0, 0,
+                                        {.spell_impact_fx = strength, .diorama_details = true});
+        platform::gfx::SetFlashReduction(reduce);
+        DRAWENV draw{};
+        SetDefDrawEnv(&draw, 0, 0, kSwapBufferWidth, kSwapBufferHeight);
+        draw.isbg = 1;
+        PutDrawEnv(&draw);
+        ShowBuffer(0);
+        std::array<std::uint64_t, 2> ot{};
+        ClearOTagR(ot.data(), 2);
+        for (const bool lower : {false, true})
+        {
+            auto* panel = AllocPrim<POLY_G4>();
+            SetPolyG4(panel);
+            SetSemiTrans(panel, 1);
+            const std::int16_t top = lower ? 120 : 0;
+            const std::int16_t bottom = lower ? 359 : 120;
+            setXY4(panel, 0, top, right, top, 0, bottom, right, bottom);
+            const std::uint8_t start = lower ? 64 : 128;
+            const std::uint8_t end = lower ? 128 : 64;
+            setRGB0(panel, start, start, start);
+            setRGB1(panel, start, start, start);
+            setRGB2(panel, end, end, end);
+            setRGB3(panel, end, end, end);
+            AddPrim(ot.data(), panel);
+        }
+        auto* mode = AllocPrim<DR_MODE>();
+        SetDrawMode(mode, 0, 1, GetTPage(0, 1, 320, 256), nullptr);
+        AddPrim(ot.data(), mode);
+        psx::SetOrderingTableBuckets(
+            [](const void* root, psx::OrderingTableBuckets* buckets)
+            {
+                buckets->heads[static_cast<std::size_t>(psx::DrawBucket::GameUI)] =
+                    static_cast<const OT_TYPE*>(root) - 1;
+                return true;
+            });
+        DrawWorldOt(&ot[1], nullptr);
+        psx::SetOrderingTableBuckets(nullptr);
+        return CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    };
+    const auto full = split(0, false);
+    const auto canonical = ReadVRAM(0, 0, kSwapBufferWidth, kSwapBufferHeight);
+    const auto filtered = split(1, false);
+    const auto dimmed = split(1, true);
+    for (const int row : {60, 180})
+    {
+        const auto channel = GridIdx(100, row, kSwapBufferWidth) * 3U;
+        CHECK(dimmed.at(channel) < filtered.at(channel));
+        CHECK(filtered.at(channel) < full.at(channel));
+    }
+    CHECK(ReadVRAM(0, 0, kSwapBufferWidth, kSwapBufferHeight) == canonical);
+    CHECK((split(1, false, 280) == split(0, false, 280)));
     const auto local = render(false, true, false, 80);
     CHECK((render(true, true, false, 80) == local));
     g_field_environment = MakeFieldEnv(SceneOutdoor, 1U);
