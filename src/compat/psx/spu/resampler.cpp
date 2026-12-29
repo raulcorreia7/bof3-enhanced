@@ -93,8 +93,9 @@ void WriteStereoFrame(std::int16_t* dst, const std::array<float, 2>& frame, bool
 void WriteStereoFrame(float* dst, const std::array<float, 2>& frame, bool float_mode)
 {
     const float scale = float_mode ? 1.0F : kInvSample16Scale;
-    dst[0] = core::math::Clamp(frame[0] * scale, -1.0F, 1.0F);
-    dst[1] = core::math::Clamp(frame[1] * scale, -1.0F, 1.0F);
+    // Keep FIR overshoot for Studio mastering. Hardware clamps at the sink.
+    dst[0] = frame[0] * scale;
+    dst[1] = frame[1] * scale;
 }
 
 using ResampleFirDotFn = std::array<float, 2> (*)(const float* samples, const float* c0,

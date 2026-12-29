@@ -8,6 +8,7 @@
 #include "engine/core/log/profile.h"
 #include "engine/core/memory/memory.h"
 
+#include <algorithm>
 #include <atomic>
 #include <condition_variable>
 #include <cstddef>
@@ -33,10 +34,25 @@ extern "C"
 
 // NOLINTEND(readability-identifier-naming)
 
+namespace psx
+{
+void PullStudioSamples(SPU& spu, std::span<std::int16_t> out, SPUCdPullFn cd_pull,
+                       float music_volume, float& depth, int& hold, bool& armed);
+}
+
 namespace
 {
 constexpr std::size_t kChannels = 2U;
 constexpr std::uint64_t kSampleRate = psx::kSPUSampleRate;
+
+struct MusicDuck
+{
+    // A short hold bridges successive hits. Hysteresis prevents sustained or
+    // fluttering effects from repeatedly restarting the attack.
+    float depth = 0.0F;
+    int hold = 0;
+    bool armed = true;
+};
 
 struct AudioState
 {
@@ -45,9 +61,25 @@ struct AudioState
     psx::SndValidateSnapshotFn snd_snap_validate = nullptr;
     psx::SndRestoreSnapshotFn snd_snap_restore = nullptr;
     std::uint64_t rate_remainder = 0;
+    float music_volume = 1.0F;
+    MusicDuck duck;
 };
 
 AudioState s_audio;
+
+void RenderVBlank(std::int16_t* out, int frames)
+{
+    auto& spu = psx::GlobalSPU();
+    if (spu.GetMixQuality() != psx::MixQuality::StudioFloat32)
+    {
+        spu.PullSamples(out, frames, psx::XaPullSamples);
+        return;
+    }
+    auto& duck = s_audio.duck;
+    psx::PullStudioSamples(spu, {out, static_cast<std::size_t>(frames) * kChannels},
+                           psx::XaPullSamples, s_audio.music_volume, duck.depth, duck.hold,
+                           duck.armed);
+}
 
 void DrainActiveWorker() noexcept;
 
@@ -141,7 +173,7 @@ private:
             if (out != nullptr && frames > 0)
             {
                 CORE_ZONE_SCOPED_N("SPU::WorkerPull");
-                psx::GlobalSPU().PullSamples(out->data(), frames, psx::XaPullSamples);
+                RenderVBlank(out->data(), frames);
                 if (on_ready != nullptr)
                 {
                     on_ready(*out, factor, user);
@@ -208,12 +240,14 @@ void InitSPU()
     ActiveConsole()->events.SetVideoModeSource(
         []() -> std::int32_t { return static_cast<std::int32_t>(GetVideoMode()); });
     GlobalSPU().Init();
+    s_audio.duck = {};
 }
 
 void ResetAudioClock() noexcept
 {
     DrainSPUWorker();
     s_audio.rate_remainder = 0;
+    s_audio.duck = {};
 }
 
 void PumpAudioVBlank(std::vector<std::int16_t>& out)
@@ -222,7 +256,7 @@ void PumpAudioVBlank(std::vector<std::int16_t>& out)
     DrainSPUWorker();
     const int frames = FramesForOneVBlank();
     out.resize(static_cast<std::size_t>(frames) * kChannels);
-    GlobalSPU().PullSamples(out.data(), frames, XaPullSamples);
+    RenderVBlank(out.data(), frames);
 }
 
 void PumpAudioVBlankAsync(std::vector<std::int16_t>& out, SPUAudioReadyFn on_ready, void* user,
@@ -236,6 +270,7 @@ void PumpAudioVBlankAsync(std::vector<std::int16_t>& out, SPUAudioReadyFn on_rea
 void SetAudioMusicVolume(float volume)
 {
     DrainSPUWorker();
+    s_audio.music_volume = std::clamp(volume, 0.0F, 1.0F);
     GlobalSPU().SetMusicVolume(volume);
 }
 
@@ -254,7 +289,14 @@ void SetAudioVoiceInterpolation(VoiceInterpolation mode) noexcept
 void SetAudioMixQuality(MixQuality quality) noexcept
 {
     DrainSPUWorker();
-    GlobalSPU().SetMixQuality(quality);
+    auto& spu = GlobalSPU();
+    if (quality != spu.GetMixQuality())
+    {
+        s_audio.duck = {};
+        spu.SetReverbQuality(quality == MixQuality::StudioFloat32 ? ReverbQuality::StudioHd
+                                                                  : ReverbQuality::Hardware);
+        spu.SetMixQuality(quality);
+    }
 }
 
 void SetAudioStereoWidth(float width) noexcept
