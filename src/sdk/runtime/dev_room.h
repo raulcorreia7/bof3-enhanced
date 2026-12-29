@@ -1,7 +1,11 @@
 #pragma once
 
+#include "compat/psx/gpu/scene.h"
+
+#include <array>
 #include <cstddef>
 #include <cstdint>
+#include <string_view>
 
 namespace psx
 {
@@ -20,6 +24,37 @@ inline constexpr int kDevRoomGrandHallID = 0;
 inline constexpr int kDevRoomCustomIDBase = 100;
 inline constexpr std::uint32_t kDevRoomDefaultAccentRgba = 0x52B5D9FFU;
 inline constexpr std::uint32_t kDevRoomDefaultTileSwatch = 0x0F800000U;
+
+// The Dev Room, filmstrip probe and disc replay share the same aura indices.
+struct PreviewAura
+{
+    std::string_view label;
+    std::uint16_t status = 0;
+    std::uint16_t flags = 0;
+    std::uint8_t hint = 0;
+};
+
+inline constexpr std::array kPreviewAuras{
+    PreviewAura{"Paralysis", 1U << 2U},
+    PreviewAura{"Blind", 1U << 3U},
+    PreviewAura{"Silence", 1U << 4U},
+    PreviewAura{"Confusion", 1U << 5U},
+    PreviewAura{"Sleep", 1U << 6U},
+    PreviewAura{"Poison", 1U << 7U},
+    PreviewAura{"Petrified", 1U << 8U},
+    PreviewAura{"Egg", 1U << 11U},
+    PreviewAura{"Barrier", 0, SceneAuraWardBarrier},
+    PreviewAura{"Focus", 0, SceneAuraStanceFocus},
+    PreviewAura{"Examine", 0, SceneAuraStanceFocus, 10},
+    PreviewAura{"Learn", 0, SceneAuraStanceFocus, 11},
+    PreviewAura{"Offense up", 0, SceneAuraStatBuff},
+    PreviewAura{"Defense up", 0, SceneAuraStatBuff, 1},
+    PreviewAura{"Speed up", 0, SceneAuraStatBuff, 2},
+    PreviewAura{"Mind up", 0, SceneAuraStatBuff, 3},
+    PreviewAura{"Stat down", 0, SceneAuraStatDebuff},
+    PreviewAura{"Holy vulnerability", 0, SceneAuraVulnCurse},
+    PreviewAura{"Fire vulnerability", 0, SceneAuraVulnFire},
+};
 
 enum class DevRoomPhase : std::uint8_t
 {

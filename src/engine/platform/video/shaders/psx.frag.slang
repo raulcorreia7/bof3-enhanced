@@ -840,6 +840,11 @@ float4 main(
             float peak = float(max(rgb8.r, max(rgb8.g, rgb8.b))) / 255.0;
             gain = (reduced ? 0.20 : 0.48) * rcp(1.0 + 1.50 * peak);
         }
+        else if (v.uvBounds.x == 1 && v.uvBounds.z == 31)
+        {
+            // The overlapping Firebreath and Icebreath motes share one additive budget.
+            gain = reduced ? 0.18 : 0.36;
+        }
         else if (v.uvBounds.z - v.uvBounds.x == kBreathHalfSpan)
         {
             // Whelp and Flame meet at U=64. Only the two far edges taper.

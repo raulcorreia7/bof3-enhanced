@@ -374,6 +374,8 @@ bool IsBreathSurface(const std::array<GPUVertex, kQuadVertices>& verts, std::uin
         return false;
     }
     constexpr auto kWhelp = 0x198U;
+    constexpr int kMoteStart = 1;
+    constexpr int kMoteEnd = 31;
     constexpr auto kFlame = 0x19AU;
     constexpr auto kShadow = 0x19EU;
     constexpr auto kKaiser = 0x1A1U;
@@ -388,6 +390,10 @@ bool IsBreathSurface(const std::array<GPUVertex, kQuadVertices>& verts, std::uin
     const auto page = tpage & kTpageMask;
     switch (present.pages[DisplayPageIndex(gpu.batch.scissor.y)].environment.active_bmagic_id)
     {
+    case kFirebreathModule:
+        // Firebreath and Icebreath share a scrolling stack of diamond motes.
+        return page == kShadowPage && a.u == kMoteStart && b.u == kMoteEnd && a.v == kMoteStart &&
+               c.v == kMoteEnd;
     case kWhelp:
     case kFlame:
         return page == kBreathPage && (a.u == 0 || a.u == kHalfWidth) && b.u - a.u == kHalfWidth &&
@@ -411,24 +417,58 @@ bool IsSpellWash(const std::array<GPUVertex, kQuadVertices>& verts, const Polygo
 {
     constexpr unsigned kAbrShift = 5U;
     constexpr unsigned kAbrAdd = 1U;
-    if (!flags.quad || !flags.semi || ((tpage >> kAbrShift) & kTwoBitMask) != kAbrAdd)
+    if (!flags.semi || ((tpage >> kAbrShift) & kTwoBitMask) != kAbrAdd)
     {
         return false;
     }
     const auto& gpu = ActiveGPU();
     const auto& present = gpu.present;
     const auto& light = present.light_controls;
-    if (present.scene_layer == psx::SceneLayer::Inactive ||
-        !IsBattleRegion(present.pages[DisplayPageIndex(gpu.batch.scissor.y)].environment.region))
+    const auto& field = present.pages[DisplayPageIndex(gpu.batch.scissor.y)].environment;
+    if (present.scene_layer == psx::SceneLayer::Inactive || !IsBattleRegion(field.region))
     {
         return false;
     }
-    if (present.scene_layer == psx::SceneLayer::World && flags.textured &&
+    if (present.scene_layer == psx::SceneLayer::World && flags.quad && flags.textured &&
         IsBreathSurface(verts, clut, tpage))
     {
         return true;
     }
     if (light.spell_impact_fx <= 0 && !present.flash_reduction && !BattleNeedsShadowMask(gpu))
+    {
+        return false;
+    }
+    // The bolt cores use quads. Their additive ground flashes use fans.
+    // Blizzard, Divine Breath and Combustion layer both over the receivers.
+    constexpr auto kRagnarok = 0x190U;
+    constexpr auto kJolt = 0x183U;
+    constexpr auto kLightning = 0x184U;
+    constexpr auto kMyollnir = 0x185U;
+    constexpr auto kDivineBreath = 0x19DU;
+    constexpr auto kKaiser = 0x1A1U;
+    constexpr auto kCombustion = 0x1BBU;
+    constexpr auto kFanPage = 0x35U;
+    const auto module = field.active_bmagic_id;
+    const bool screen_tint = module == kRagnarok && present.scene_layer == psx::SceneLayer::Overlay;
+    if (!flags.textured && (tpage & kTpageMask) == kFanPage &&
+        (present.scene_layer == psx::SceneLayer::World || screen_tint))
+    {
+        const bool bolt = module == kJolt || module == kLightning || module == kMyollnir;
+        if (flags.gouraud && ((bolt && !flags.quad) || module == kBlizzardModule ||
+                              module == kDivineBreath || module == kCombustion))
+        {
+            return true;
+        }
+        // Ragnarok covers the screen with two uniform half-height quads.
+        const auto& [a, b, c, d] = verts;
+        if ((module == kRagnarok || module == kKaiser) && flags.quad && a.x == c.x && b.x == d.x &&
+            a.y == b.y && c.y == d.y && b.x - a.x >= kWideBaseWidth - 1 &&
+            c.y - a.y >= kWideBaseHeight / 4)
+        {
+            return true;
+        }
+    }
+    if (!flags.quad)
     {
         return false;
     }
@@ -1134,6 +1174,16 @@ void EmitTileQuad(const TileSpec& tile, bool extra_cell = false)
     tmpl.tpage = tile.textured
                      ? static_cast<std::uint16_t>(tile.tpage & kTpageMask)
                      : static_cast<std::uint16_t>((tile.tpage & kTpageMask) | kTpageNoTextureBit);
+    // Disembowel flashes with a full-screen tile instead of a polygon.
+    constexpr auto kDisembowel = 0x150U;
+    constexpr auto kFlashPage = 0x35U;
+    if (!tile.textured && tile.semi && tile.w >= kWideBaseWidth && tile.h >= kWideBaseHeight / 2 &&
+        (tile.tpage & kTpageMask) == kFlashPage &&
+        gpu.present.pages[DisplayPageIndex(gpu.batch.scissor.y)].environment.active_bmagic_id ==
+            kDisembowel)
+    {
+        tmpl.tpage |= kTpageSpellWashMask;
+    }
     if (extra_cell)
     {
         tmpl.tpage |= kTpageExtraCellBit;
