@@ -439,6 +439,7 @@ constexpr auto kExactConfigLocations = std::to_array<ConfigLocationRule>({
     {"video.widescreen", "display.resolution"},
     {"video.tex_3d_filter", "display.rendering", "texture_filter"},
     {"video.pixel_art_smoothing", "display.rendering"},
+    {"video.sprite_contours", "display.rendering"},
     {"video.aa_mode", "display.rendering", "aa"},
     {"video.texture_scale", "display.rendering"},
     {"video.texture_policy", "display.rendering"},
@@ -779,7 +780,7 @@ bool HasActiveNonShadowSceneVisualEffects(const Settings& s) noexcept
            s.radiance_all_lighting || s.ambient_occlusion != 0 || s.water_effects != 0 ||
            s.scene_detail != 0 || s.ambient_particles != 0 || s.day_night_cycle != 0 ||
            s.weather != 0 || s.color_grade != 0 || s.depth_fog != 0 || s.rim_lighting != 0 ||
-           s.surface_sheen != 0 || s.depth_of_field != 0 || s.bloom != 0 ||
+           s.surface_sheen != 0 || s.depth_of_field != 0 || s.bloom != 0 || s.sprite_contours ||
            s.contact_shadows != 0 || s.pbr_micro_relief != 0 || s.spell_impact_fx != 0 ||
            s.spell_particles != 0 || s.pbr_shading != 0 || s.combat_particles != 0 ||
            s.status_aura_fx != 0 || s.battle_modern_fx != 0 || s.experimental_pbr_mode != 0 ||
@@ -1239,6 +1240,7 @@ void ApplyVanillaSettings(Settings& settings) noexcept
     settings.texture_scale = static_cast<int>(platform::gfx::TextureScale::Off);
     settings.tex_3d_filter = static_cast<int>(platform::gfx::TextureFilter::Nearest);
     settings.pixel_art_smoothing = 0;
+    settings.sprite_contours = false;
     settings.battle_occlusion_reveal = static_cast<int>(platform::gfx::BattleOcclusionMode::Off);
     settings.present_shader = static_cast<int>(platform::gfx::OutputFilter::Nearest);
     settings.post_aa_mode = static_cast<int>(platform::gfx::PostAaMode::None);

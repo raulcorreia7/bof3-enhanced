@@ -217,6 +217,9 @@ Key display controls:
   outline and turn off the glints). Choose **Off** to let scenery cover the fighters.
 - **Pixel Art Smoothing** keeps single-pixel details visible while softening stepped diagonals.
   Choose **Subtle** for a light touch, or **Off** for the original corners.
+- **Smooth Sprite Outlines** softens the steps where a character meets the scenery at 2x internal
+  resolution or higher. It uses the color of the painted outline around hair, boots and hems. This
+  option defaults to off. Pick a Look and Scene first, then turn it on under **Textures**.
 - **Screen Scaling (`aspect`):** `fit`, `fit_crt`, `integer`, `zoom_fill`, or `stretch`.
 - **VSync & Frame Limit (`--vsync`, `--fps`):** `vsync = auto` engages Harmonic VSync Lock on
   60/90/120/150/180/240 Hz displays when Motion Smoothing is `smooth` or `fluid`. `frame_limit`
@@ -334,6 +337,7 @@ opening_movie = "auto"  # auto, native, 720, 1080, 1440
 [display.rendering]
 texture_filter = "pixel_art_aa"  # nearest, bilinear, sharp_bilinear, pixel_art_aa, pixel_art_smooth
 pixel_art_smoothing = "balanced"  # off, subtle, balanced, strong
+sprite_contours = false
 texture_scale = "4x"  # off, 2x, 4x, 8x, 16x
 aa = "msaa_2x"  # off, msaa_2x, msaa_4x, ssaa_2x
 texture_policy = "smart"  # all, polys_only, sprites_only, smart

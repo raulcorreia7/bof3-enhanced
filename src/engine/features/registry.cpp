@@ -228,9 +228,9 @@ HudController::~HudController() = default;
 bool VideoFiltersSystem::IsEnabled() const noexcept
 {
     const VideoSettings& v = m_state.video;
-    return v.tex_3d_filter != 0 || v.pixel_art_smoothing != 0 || v.texture_policy != 0 ||
-           v.present_shader != kDefaultOutputFilter || v.post_aa_mode != 0 ||
-           v.display_effect != 0 || v.diorama_details || v.reduced_motion ||
+    return v.tex_3d_filter != 0 || v.pixel_art_smoothing != 0 || v.sprite_contours ||
+           v.texture_policy != 0 || v.present_shader != kDefaultOutputFilter ||
+           v.post_aa_mode != 0 || v.display_effect != 0 || v.diorama_details || v.reduced_motion ||
            m_state.flash_reduction || v.radiance_cascades != 0 || v.soft_shadows != 0 ||
            v.ambient_occlusion != 0 || v.rim_lighting != 0 || v.ambient_particles != 0 ||
            v.water_effects != 0 || v.day_night_cycle != 0 || v.weather != 0 || v.color_grade != 0 ||

@@ -242,10 +242,24 @@ struct GPUPresentConfig
                render_overrides_scene;
     }
 
-    // A standalone halo filter needs sprite ownership, without a light or depth pass.
+    [[nodiscard]] bool SpriteContours() const noexcept
+    {
+        return post_effects.sprite_contours && internal_res > 1U;
+    }
+
+    [[nodiscard]] bool Deband() const noexcept
+    {
+        return dither_setting == static_cast<int>(DitherMode::Deband);
+    }
+
+    // Both operations read assembled world colors before any halos or interface layers.
+    [[nodiscard]] bool FilterPaint() const noexcept { return Deband() || SpriteContours(); }
+
+    // Standalone outline and halo filters need coverage without a lighting or depth pass.
     [[nodiscard]] bool PostNeedsCoverage() const noexcept
     {
-        return post_effects.bloom != 0 || display_effect == DisplayEffect::SelectiveGlow;
+        return post_effects.bloom != 0 || display_effect == DisplayEffect::SelectiveGlow ||
+               SpriteContours();
     }
 
     [[nodiscard]] bool PostNeedsDepth() const noexcept
@@ -283,8 +297,7 @@ struct GPUPresentConfig
         }
         return (light_controls.diorama_details && hdr.tonemap != TonemapMode::None) ||
                LightingEnabled() || post_aa_mode != PostAaMode::None || post_effects.Enabled() ||
-               dither_setting == static_cast<int>(DitherMode::Deband) ||
-               layer_isolation_debug != LayerIsolationDebugMode::Composite ||
+               FilterPaint() || layer_isolation_debug != LayerIsolationDebugMode::Composite ||
                HasActiveWeatherParticles(pages[0].environment.area_id) ||
                HasActiveWeatherParticles(pages[1].environment.area_id);
     }

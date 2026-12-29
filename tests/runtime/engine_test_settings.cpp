@@ -1120,7 +1120,10 @@ void CheckScenePresetAtmosphereDefaults(const fs::path& folder)
     for (const std::string_view preset : {"crisp_hd", "hd2d", "hd2d_plus"})
     {
         Settings s{};
+        CHECK(ApplySettingAssignment(s, "video.sprite_contours=true"));
+        CHECK(s.sprite_contours);
         CHECK(ApplySettingAssignment(s, std::format("video.scene_preset={}", preset)));
+        CHECK_FALSE(s.sprite_contours);
         CHECK((!s.diorama_details && s.modern_shadows && s.modern_lighting && s.base_light == 100 &&
                s.experimental_shadow_mode == 0 && s.ambient_particles == 0 && s.weather == 0 &&
                s.day_night_cycle == 0 && s.color_grade == 0 && s.depth_of_field == 0));
@@ -1195,7 +1198,9 @@ void CheckScenePresetAtmosphereDefaults(const fs::path& folder)
     CHECK(scene->get_int(diorama) == 4);
     CHECK(ApplySettingAssignment(diorama, "video.scene_preset=custom"));
     CHECK(diorama.depth_of_field == 1);
+    diorama.sprite_contours = true;
     CHECK(ApplySettingAssignment(diorama, "video.scene_preset=vanilla"));
+    CHECK_FALSE(diorama.sprite_contours);
     CHECK((scene->get_int(diorama) == 0 && !diorama.diorama_details && !diorama.modern_shadows &&
            diorama.reduced_motion));
     CHECK(ApplySettingAssignment(diorama, "video.diorama_details=true"));

@@ -19,6 +19,7 @@
 #include "engine/platform/video/weather_particles.h"
 #include "engine/platform/window/host.h"
 #include <SDL3/SDL_hints.h>
+#include <SDL3/SDL_rect.h>
 
 #include <algorithm>
 #include <array>
@@ -51,6 +52,7 @@ inline constexpr std::uint16_t kChanMask = 0x1FU;
 inline constexpr int kRuleCanvas = 64;
 inline constexpr int kSwapBufferWidth = 320;
 inline constexpr int kSwapBufferHeight = 240;
+inline constexpr SDL_Rect kLightActorRect{180, 90, 12, 24};
 inline constexpr std::array<std::array<int, 4>, 4> kPs1Dither = {{
     {-4, 0, -3, 1},
     {2, -2, 3, -1},

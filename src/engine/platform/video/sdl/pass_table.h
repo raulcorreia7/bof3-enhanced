@@ -77,8 +77,7 @@ static_assert(kPostSlotCount <= 64U, "PostSlot bitmask fits in uint64_t");
     };
     set(PostSlot::Downsample, keep_dedicated && (g.present.aa_mode == AntiAliasMode::Ssaa2x));
     set(PostSlot::Chroma, g.present.chroma_smooth);
-    set(PostSlot::Deband,
-        keep_dedicated && (g.present.dither_setting == static_cast<int>(DitherMode::Deband)));
+    set(PostSlot::Deband, keep_dedicated && g.present.FilterPaint());
     set(PostSlot::Fxaa, keep_dedicated && (g.present.post_aa_mode == PostAaMode::Fxaa));
     set(PostSlot::SmaaEdge, want_smaa);
     set(PostSlot::SmaaWeight, want_smaa);
@@ -114,8 +113,7 @@ static_assert(kPostSlotCount <= 64U, "PostSlot bitmask fits in uint64_t");
     const bool want_live_pool =
         !g.res.headless_mode &&
         (g.SceneEffectsEnabled() || want_bloom || g.present.post_effects.depth_of_field != 0 ||
-         g.present.post_aa_mode != PostAaMode::None ||
-         g.present.dither_setting == static_cast<int>(DitherMode::Deband));
+         g.present.post_aa_mode != PostAaMode::None || g.present.FilterPaint());
     set(PostSlot::PingPongA, want_live_pool);
     set(PostSlot::PingPongB, want_live_pool);
     return mask;

@@ -344,6 +344,7 @@ void SetScenePreset(Settings& s, int value)
     s.surface_sheen = p.surface_sheen;
     s.depth_of_field = p.depth_of_field;
     s.bloom = p.bloom;
+    s.sprite_contours = false;
     ApplyScenePresetExtendedFlags(s, p);
 }
 
@@ -363,12 +364,12 @@ bool MatchesScenePreset(const Settings& s, const ScenePreset& p, bool check_leve
         s.experimental_pbr_mode == p.experimental_pbr_mode &&
         s.experimental_shadow_mode == p.experimental_shadow_mode &&
         s.experimental_spell_aura_mode == p.experimental_spell_aura_mode;
-    const bool same_fx = s.ambient_particles == p.ambient_particles &&
-                         s.ambient_occlusion == p.ambient_occlusion &&
-                         s.rim_lighting == p.rim_lighting && s.water_effects == p.water_effects &&
-                         s.scene_detail == p.scene_detail && s.depth_fog == p.depth_fog &&
-                         s.surface_sheen == p.surface_sheen &&
-                         s.depth_of_field == p.depth_of_field && s.bloom == p.bloom;
+    const bool same_fx =
+        s.ambient_particles == p.ambient_particles && s.ambient_occlusion == p.ambient_occlusion &&
+        s.rim_lighting == p.rim_lighting && s.water_effects == p.water_effects &&
+        s.scene_detail == p.scene_detail && s.depth_fog == p.depth_fog &&
+        s.surface_sheen == p.surface_sheen && s.depth_of_field == p.depth_of_field &&
+        s.bloom == p.bloom && !s.sprite_contours;
     return s.modern_shadows == p.modern_shadows && s.modern_lighting == p.modern_lighting &&
            s.diorama_details == p.diorama_details && same_levels && same_eye_candy && same_fx &&
            s.radiance_cascades == p.quality && s.soft_shadows == p.quality &&

@@ -330,6 +330,7 @@ struct PostEffects
     int bloom = 0;
     int depth_of_field = 0;
     int cas_sharpness = 0;
+    bool sprite_contours = false;
 
     [[nodiscard]] bool Enabled() const noexcept { return bloom != 0 || depth_of_field != 0; }
 

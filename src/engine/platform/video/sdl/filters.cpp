@@ -95,6 +95,9 @@ bool RunSinglePostPass(FrameCommands cmd, PostSlot slot_id, ShaderBlob blob, Pas
     auto ubo = MakePresentUbo(src.rect, src.tex_w, src.tex_h, dst, param0);
     if (slot_id == PostSlot::Deband)
     {
+        const auto& present = ActiveGPU().present;
+        ubo.disp_h = static_cast<float>(present.Deband());
+        ubo.disp_w = static_cast<float>(present.SpriteContours());
         ubo.pad = static_cast<float>(src.Linear());
     }
     if (coverage)
@@ -1673,7 +1676,9 @@ void RunPreScalePostPasses(FrameCommands cmd, PassSource& cur, const SDL_Rect& o
     if (plan.run_deband)
     {
         RunSinglePostPass(cmd, PostSlot::Deband, {kPostDebandFragSpv, kPostDebandFragSpvLen}, cur,
-                          post_w, post_h, static_cast<float>(pres_scale), ScenePostFmt());
+                          g.present.Deband() ? post_w : cur.rect.w,
+                          g.present.Deband() ? post_h : cur.rect.h, static_cast<float>(pres_scale),
+                          ScenePostFmt());
     }
     if (plan.bloom_level != 0)
     {
@@ -1789,8 +1794,7 @@ bool ApplyPostFilters(FrameCommands cmd, PassSource& cur, SDL_GPUTexture* target
         .can_ssaa_downsample = !g.display_rgb24 && g.present.aa_mode == AntiAliasMode::Ssaa2x &&
                                pres_scale > g.present.internal_res,
         .chroma_smooth = g.present.chroma_smooth && g.movie.phase != MoviePhase::Playing,
-        .deband =
-            !g.display_rgb24 && g.present.dither_setting == static_cast<int>(DitherMode::Deband),
+        .deband = !g.display_rgb24 && g.present.FilterPaint(),
         .features = ResolveActiveRenderFeatures(g, post_aa),
         .radiance_mode = g.present.LightMode(),
         .battle_occlusion_mode = g.present.battle_occlusion_mode,
@@ -1826,7 +1830,6 @@ void WarmSelectedPostPipelines(bool warm_all, const GPUPresentConfig& present,
     constexpr std::uint32_t kTwoSamplers = 2U;
     constexpr std::uint32_t kThreeSamplers = 3U;
     const auto mip_fmt = BloomMipFormat();
-    const bool deband = present.dither_setting == static_cast<int>(DitherMode::Deband);
     const bool smaa = warm_all || present.post_aa_mode == PostAaMode::Smaa;
     const bool cmaa2 = warm_all || present.post_aa_mode == PostAaMode::Cmaa2;
     const bool fsr = warm_all || present.present_shader == static_cast<int>(OutputFilter::Fsr1);
@@ -1849,8 +1852,8 @@ void WarmSelectedPostPipelines(bool warm_all, const GPUPresentConfig& present,
          kTwoSamplers, scene},
         {warm_all || present.chroma_smooth, PostSlot::Chroma, kPostChromaFragSpv,
          kPostChromaFragSpvLen, kOneSampler},
-        {warm_all || deband, PostSlot::Deband, kPostDebandFragSpv, kPostDebandFragSpvLen,
-         kOneSampler, scene},
+        {warm_all || present.FilterPaint(), PostSlot::Deband, kPostDebandFragSpv,
+         kPostDebandFragSpvLen, kOneSampler, scene},
         {warm_all || present.post_aa_mode == PostAaMode::Fxaa, PostSlot::Fxaa, kPostFxaaFragSpv,
          kPostFxaaFragSpvLen, kTwoSamplers, scene},
         {smaa, PostSlot::SmaaEdge, kPostSmaaEdgeFragSpv, kPostSmaaEdgeFragSpvLen, kTwoSamplers,

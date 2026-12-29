@@ -153,6 +153,7 @@ void ApplyRuntimeSettings(const Session& app, bool locked, platform::audio::IAud
                                                .bloom = settings.bloom,
                                                .depth_of_field = settings.depth_of_field,
                                                .cas_sharpness = settings.cas_sharpness,
+                                               .sprite_contours = settings.sprite_contours,
                                            });
     psx::SetPrecision(!locked && settings.precise_geometry,
                       !locked && settings.motion_interpolation > 0);
@@ -1129,6 +1130,7 @@ void ApplyVideoFilters(const VideoFilterState& state)
         .bloom = v.bloom,
         .depth_of_field = v.depth_of_field,
         .cas_sharpness = v.cas_sharpness,
+        .sprite_contours = v.sprite_contours,
     });
     platform::gfx::SetPresentLinearFilter(v.linear_filter);
     platform::gfx::SetAntiAliasMode(v.aa_mode);

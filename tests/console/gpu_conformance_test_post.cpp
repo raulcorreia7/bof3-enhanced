@@ -5131,7 +5131,7 @@ void CheckStandaloneGlow()
     SetSceneLighting(0, 0);
     SetFieldEffects({});
     SetGlowColors({-1, -1, -1, -1});
-    for (int scale : {1, 2, 4})
+    for (int scale : {1, 2, 3, 4})
     {
         CAPTURE(scale);
         BeginCanvas(static_cast<unsigned>(scale));
@@ -5141,9 +5141,9 @@ void CheckStandaloneGlow()
         setXY0(lamp, 80, 90);
         setWH(lamp, 12, 24);
         const int width = kSwapBufferWidth * scale;
-        const auto capture = [&](int bloom, DisplayEffect effect)
+        const auto capture = [&](int bloom, DisplayEffect effect, bool outlines = false)
         {
-            SetPostEffects({.bloom = bloom});
+            SetPostEffects({.bloom = bloom, .sprite_contours = outlines});
             SetDisplayEffect(static_cast<int>(effect));
             DrawLightScene(false, 80, 0, {255, 255, 255}, {lamp});
             const auto& page = detail::ActiveGPU().present.pages[0];
@@ -5155,13 +5155,46 @@ void CheckStandaloneGlow()
         const auto vram = ReadVRAM(0, 0, kSwapBufferWidth, kSwapBufferHeight);
         const auto halo = capture(0, DisplayEffect::SelectiveGlow);
         const auto bloom = capture(3, DisplayEffect::None);
-        const auto actor_edge = GridIdx(180 * scale - 1, 103 * scale, width) * 3U;
+        const int left = kLightActorRect.x * scale;
+        const int top = kLightActorRect.y * scale;
+        const int right = left + kLightActorRect.w * scale - 1;
+        const int bottom = top + kLightActorRect.h * scale - 1;
+        const auto actor_edge = GridIdx(left - 1, 103 * scale, width) * 3U;
         const auto lamp_edge = GridIdx(80 * scale - 1, 103 * scale, width) * 3U;
         for (const auto* lit : {&halo, &bloom})
         {
             CHECK(std::memcmp(&plain.at(actor_edge), &lit->at(actor_edge), 3U) == 0);
             CHECK(lit->at(lamp_edge) > plain.at(lamp_edge));
         }
+        const auto outlines = capture(0, DisplayEffect::None, true);
+        const auto corner = GridIdx(left, top, width) * 3U;
+        if (scale == 1)
+        {
+            CHECK((outlines == plain));
+        }
+        else
+        {
+            CHECK(outlines.at(corner) < plain.at(corner));
+            CHECK(outlines.at(corner) > plain.at(corner - 3U));
+            // Only the perimeter of the actor can change. The equally bright lamp,
+            // the actor's interior and every background sample remain exact.
+            int stray = 0;
+            for (std::size_t i = 0; i < plain.size(); i += 3U)
+            {
+                if (std::memcmp(&plain.at(i), &outlines.at(i), 3U) != 0)
+                {
+                    const int x = static_cast<int>(i / 3U) % width;
+                    const int y = static_cast<int>(i / 3U) / width;
+                    if (std::min({x - left, right - x, y - top, bottom - y}) != 0)
+                    {
+                        ++stray;
+                    }
+                }
+            }
+            CHECK(stray == 0);
+            CHECK(std::memcmp(&plain.at(actor_edge), &outlines.at(actor_edge), 6U) == 0);
+        }
+        CHECK((capture(0, DisplayEffect::None) == plain));
         CHECK(ReadVRAM(0, 0, kSwapBufferWidth, kSwapBufferHeight) == vram);
         SetPostEffects({});
     }
