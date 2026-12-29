@@ -156,6 +156,7 @@ bof3_add_library(
         video/sdl/gpu_caps.cpp
         video/sdl/motion.cpp
         video/sdl/packets.cpp
+        video/sdl/fixtures.cpp
         video/sdl/present.cpp
         video/sdl/scene_snapshot.cpp
         video/sdl/software_video.cpp
