@@ -220,6 +220,38 @@ ProjectedCellKind ProjectedCellAxis(int pixels, int texels) noexcept
 
 } // namespace
 
+SpriteFloorUbo BuildSpriteFloorUbo(const FieldEnvironment& field) noexcept
+{
+    SpriteFloorUbo result{};
+    if (!IsBattleRegion(field.region) || field.combatant_count >= SCENE_MAX_BATTLE_COMBATANTS)
+    {
+        return result;
+    }
+    const auto& gpu = ActiveGPU();
+    if (!gpu.present.light_controls.modern_shadows || gpu.present.soft_shadows == 0)
+    {
+        return result;
+    }
+    const int origin_x = gpu.draw_offset_x + psx::WidescreenHostExtraCols();
+    const auto visible = std::span{field.combatants}.subspan(field.combatant_count);
+    const auto count = std::min(visible.size(), result.planes.size());
+    for (std::size_t i = 0; i < count; ++i)
+    {
+        const auto& carrier = visible[i];
+        if (!carrier.surface.half_width || !carrier.surface.half_height ||
+            !carrier.surface.depth_delta || carrier.view_z <= carrier.surface.depth_delta)
+        {
+            break;
+        }
+        result.planes[i] = {static_cast<float>(carrier.screen_x + origin_x),
+                            static_cast<float>(carrier.screen_y + gpu.draw_offset_y),
+                            carrier.view_z, carrier.view_z - carrier.surface.depth_delta};
+        result.inv_axes[i * 2U] = 1.0F / carrier.surface.half_width;
+        result.inv_axes[i * 2U + 1U] = 1.0F / carrier.surface.half_height;
+    }
+    return result;
+}
+
 std::uint16_t SpriteQuadFlags(const std::array<GPUVertex, kQuadVertices>& verts,
                               std::uint16_t tpage) noexcept
 {

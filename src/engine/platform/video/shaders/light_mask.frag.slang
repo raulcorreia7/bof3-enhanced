@@ -17,6 +17,7 @@ struct LightMaskModUboData
     int4 ruleMatch[16];
     float4 ruleEmit[16];
     float4 ruleExtra[16];
+    SpriteFloorData floors;
 };
 
 [[vk::binding(1, 3)]] ConstantBuffer<LightMaskModUboData> lightMaskModUbo;
@@ -60,7 +61,7 @@ float authoredCoverage(float tag, float coverage)
 }
 
 [shader("fragment")]
-LightMaskOut main(PsxVertOut v)
+LightMaskOut main(PsxVertOut v, float4 pixel : SV_Position)
 {
     // Pass-through translucent fades, tints, and screen dims (tagged a == 0) preserve the
     // underlying world light, height, and emission mask across transitions.
@@ -152,7 +153,18 @@ LightMaskOut main(PsxVertOut v)
     bool transient = semi || isOpaqueEffect || isBattleFxPage;
     float invZ = !semi && coverage >= 0.9 && !(shadowMask && transient) ? max(v.vInvViewDepth, 0.0) : 0.0;
     if (shadowMask && coverage < 0.9 && !semi)
+    {
         invZ = min(v.vInvViewDepth, 0.0);
+        if (battle && (fragUbo.fragCtrl.z & kMaskFlagModernShadows) != 0u)
+        {
+            float plane = spriteFloor(lightMaskModUbo.floors, pixel.xy, invZ);
+            if (plane > 0.0)
+            {
+                coverage = 1.0;
+                invZ = 1.0 / plane;
+            }
+        }
+    }
     // Authored masks replace automatic lamps and thresholds, including explicitly dark texels.
     if (v.textureMode != 0u && fragUbo.texScaleRect.w > 0)
     {

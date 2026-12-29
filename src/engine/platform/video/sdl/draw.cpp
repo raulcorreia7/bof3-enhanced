@@ -356,7 +356,7 @@ SDL_GPUViewport MakeBatchViewport(const BatchTargetSpec& spec) noexcept
 }
 
 constexpr std::size_t kUboVec4Lanes = 4U;
-constexpr std::size_t kLightMaskModUboBytes = 800U;
+constexpr std::size_t kLightMaskModUboBytes = 848U;
 constexpr std::size_t kRuleHeaderCount = 0U;
 constexpr std::size_t kRuleHeaderSpellMod = 1U;
 constexpr std::size_t kRuleHeaderSpellState = 2U;
@@ -370,6 +370,7 @@ struct LightMaskModUbo
     std::array<std::array<std::int32_t, kUboVec4Lanes>, kMaxVRAMLightRules> rule_match{};
     std::array<std::array<float, kUboVec4Lanes>, kMaxVRAMLightRules> rule_emit{};
     std::array<std::array<float, kUboVec4Lanes>, kMaxVRAMLightRules> rule_extra{};
+    SpriteFloorUbo floors{};
 };
 
 static_assert(sizeof(LightMaskModUbo) == kLightMaskModUboBytes);
@@ -377,7 +378,7 @@ static_assert(sizeof(LightMaskModUbo) == kLightMaskModUboBytes);
 LightMaskModUbo BuildLightMaskModUbo(const FieldEnvironment& field,
                                      std::span<const RenderVRAMLightRule> rules)
 {
-    LightMaskModUbo mod{};
+    LightMaskModUbo mod{.floors = BuildSpriteFloorUbo(field)};
     const bool has_overrides = ActiveGPU().present.render_overrides_any;
     const bool battle = IsBattleRegion(field.region);
     bool suppressed = (field.flags & SceneEnvFlagNoEffectLight) != 0U;
@@ -693,13 +694,14 @@ void EmitBattleActor(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
     SDL_PushGPUFragmentUniformData(cmd, 0, &base, sizeof(base));
     constexpr std::uint8_t kNoPushedRole = 0xFFU;
     std::uint8_t pushed_role = kNoPushedRole;
+    const auto page = DisplayPageIndex(gpu.batch.scissor.y);
+    BattleActorUbo actor{.floors = BuildSpriteFloorUbo(gpu.present.pages[page].environment)};
     for (const auto& run : gpu.batch.ActiveActorRuns())
     {
         if (run.role != pushed_role)
         {
-            const float role_alpha = run.role == 1U ? 0.6F : 1.0F;
-            const std::array<float, 4> role_ubo{role_alpha, 0.0F, 0.0F, 0.0F};
-            SDL_PushGPUFragmentUniformData(cmd, 1, role_ubo.data(), sizeof(role_ubo));
+            actor.role[0] = run.role == 1U ? 0.6F : 1.0F;
+            SDL_PushGPUFragmentUniformData(cmd, 1, &actor, sizeof(actor));
             pushed_role = run.role;
         }
         SDL_DrawGPUIndexedPrimitives(pass, run.index_count, 1, run.first_index, 0, 0);

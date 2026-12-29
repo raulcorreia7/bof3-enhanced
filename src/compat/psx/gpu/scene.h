@@ -106,6 +106,14 @@ enum
     SceneCombatantEnemyFlag = 0x80
 };
 
+// Projected footprint of a walkable sprite. Zero axes indicate an ordinary actor.
+typedef struct
+{
+    uint8_t half_width;
+    uint8_t half_height;
+    uint8_t depth_delta;
+} SceneSpriteSurface;
+
 typedef struct
 {
     int16_t screen_x;
@@ -113,6 +121,7 @@ typedef struct
     uint16_t status_flags;
     uint16_t aura_flags;
     uint8_t form_or_stat_hint;
+    SceneSpriteSurface surface;
     float view_z;
 } BattleCombatantVisual;
 
@@ -150,6 +159,8 @@ typedef struct
     uint16_t active_ability_id;
     uint16_t active_element_mask;
     uint8_t battle_visual_flags;
+    // Live actors lead the array. Walkable scenery, if any, follows them
+    // and ends at the first entry without a surface.
     uint8_t combatant_count;
     int8_t stage_anchor;
     uint8_t stage_top;

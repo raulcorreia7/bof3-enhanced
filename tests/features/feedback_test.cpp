@@ -877,6 +877,7 @@ TEST_CASE("mechanic_catalog and visual_feedback cover all 228 abilities, 18 gene
         .status_flags = 1U << 7U,
         .aura_flags = SceneAuraActive,
         .form_or_stat_hint = 0U,
+        .surface = {},
         .view_z = 0.0F,
     };
     const auto field_mote_x = [&field_poison](float camera_dx)
@@ -1332,6 +1333,7 @@ TEST_CASE("feedback PR 262: elemental weapons, animated motifs, AoE serial, Tiam
         .status_flags = 0U,
         .aura_flags = SceneAuraActive | SceneAuraDragonForm,
         .form_or_stat_hint = 11U,
+        .surface = {},
         .view_z = 0.0F,
     };
     runtime::EmitSustainedBattleAuras(tiamat_env, 2, 0U, 2);
@@ -1443,6 +1445,7 @@ TEST_CASE("feedback PR 262: elemental weapons, animated motifs, AoE serial, Tiam
             .status_flags = 0U,
             .aura_flags = static_cast<uint16_t>(SceneAuraActive | SceneAuraVulnFire),
             .form_or_stat_hint = 0U,
+            .surface = {},
             .view_z = 1200.0F,
         };
         platform::gfx::ClearParticles();
@@ -1461,6 +1464,7 @@ TEST_CASE("feedback PR 262: elemental weapons, animated motifs, AoE serial, Tiam
             .status_flags = 0U,
             .aura_flags = static_cast<uint16_t>(SceneAuraActive | SceneAuraVulnCurse),
             .form_or_stat_hint = 0U,
+            .surface = {},
             .view_z = 1200.0F,
         });
         CHECK(holy_sig.priority > 0);

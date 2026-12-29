@@ -81,3 +81,29 @@ public bool matchesSceneSample(float alpha, bool actor)
     float marker = min(alpha, 1.0 - alpha);
     return abs(marker - (actor ? kScenerySample : kActorSample)) > kAlphaTolerance;
 }
+
+public struct SpriteFloorData
+{
+    public float4 planes[2]; // centre in mask pixels, carrier Z, support Z
+    public float4 invAxes;
+};
+
+// The slab is part of the carrier's image. Only the opaque texels of
+// that sprite inside the footprint can receive shadows from a rider.
+// The console stores sprite Z in units of four and truncates low bits.
+public float spriteFloor(SpriteFloorData floors, float2 p, float invZ)
+{
+    if (floors.planes[0].w <= 0.0 || invZ >= 0.0)
+        return 0.0;
+    float carrierZ = -1.0 / invZ;
+    [unroll]
+    for (int i = 0; i < 2; ++i)
+    {
+        float4 plane = floors.planes[i];
+        float2 axes = i == 0 ? floors.invAxes.xy : floors.invAxes.zw;
+        if (plane.w > 0.0 && abs(carrierZ - plane.z) <= 5.0 &&
+            dot(abs(p - plane.xy), axes) < 1.0)
+            return plane.w;
+    }
+    return 0.0;
+}
