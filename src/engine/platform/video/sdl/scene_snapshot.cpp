@@ -576,8 +576,7 @@ void Sdl3VideoBackend::RestoreScene(std::span<const std::uint8_t> data)
         gpu.present.pending_world_env.reset();
         gpu.present.pages = pages;
         RestoreDepth(depth, width);
-        gpu.present.scene_fade.Reset();
-        ResetTransientSceneEffects(gpu, true);
+        ResetTransientSceneEffects(gpu);
     }
 }
 

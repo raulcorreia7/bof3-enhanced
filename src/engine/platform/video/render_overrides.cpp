@@ -379,7 +379,6 @@ void MarkRenderOverridesDirty() noexcept
     gpu.present.render_overrides_scene = scene_active;
     gpu.present.render_overrides_any = any_active;
     gpu.motion_state.replay_dirty = true;
-    gpu.present.scene_fade.Reset();
 }
 
 [[nodiscard]] std::optional<float> AsFloat(const toml::node& node) noexcept
@@ -1529,7 +1528,8 @@ void ForEachActiveLightLocked(auto&& fn)
 } // namespace
 
 std::size_t detail::FillViewLights(RenderDynamicLight* out, std::size_t capacity,
-                                   const LightViewQuery* query) noexcept
+                                   const LightViewQuery* query,
+                                   std::size_t* before_particles) noexcept
 {
     if (!out || capacity == 0U)
     {
@@ -1553,13 +1553,19 @@ std::size_t detail::FillViewLights(RenderDynamicLight* out, std::size_t capacity
                     out[count++] = light;
                     return;
                 }
-                const auto weakest = std::ranges::min_element(std::span{out, count}, {},
-                                                              &RenderDynamicLight::intensity);
-                if (light.intensity > weakest->intensity)
+                // Impacts may compete with one another, but never evict a world lamp.
+                const auto priority = [](const RenderDynamicLight& l)
+                { return std::pair{!l.spell_derived, l.intensity}; };
+                const auto weakest = std::ranges::min_element(std::span{out, count}, {}, priority);
+                if (priority(light) > priority(*weakest))
                 {
                     *weakest = light;
                 }
             });
+    }
+    if (before_particles)
+    {
+        *before_particles = count;
     }
     // Authored and event lights take priority. Motes use spare slots only.
     if (count < capacity && (!query || query->include_particles))

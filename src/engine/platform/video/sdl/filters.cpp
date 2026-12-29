@@ -40,9 +40,16 @@ constexpr std::size_t kVec4Count = 4U;
 
 LightingGatherCache s_lighting_gather;
 
-void ClearLightingGatherCacheImpl() noexcept
+void ClearLightingGatherCacheImpl(SDL_GPUTexture* retiring) noexcept
 {
-    s_lighting_gather.Clear();
+    // Resizing an unrelated effect target cannot invalidate the world gather.
+    const auto& [light, ao, visibility] = s_lighting_gather.result;
+    const auto& key = s_lighting_gather.key;
+    if (!retiring || retiring == light || retiring == ao || retiring == visibility ||
+        retiring == key.src || retiring == key.mask || retiring == key.depth)
+    {
+        s_lighting_gather.Clear();
+    }
 }
 
 struct AaCoverage
@@ -668,15 +675,10 @@ LightView MakeLightView(const PassSource& src, SceneEnvironment region, float fa
     ubo.disp_w = static_cast<float>(gpu.present.light_controls.light_intensity) * kPercent * fade *
                  rad_mul * spec.energy;
     ubo.pad = CompositeFlags(gpu, region, eff.soft_shadows);
-    constexpr float kBattleReach = 0.65F;
+    // The encounter uses the same scenery and lamp falloff as the field.
     const float reach =
         static_cast<float>(gpu.present.light_controls.light_reach) * kPercent * reach_mul;
-    return {dst,
-            ubo,
-            spacing,
-            spec.levels,
-            IsBattleRegion(region) ? reach * kBattleReach : reach,
-            spec.refine_flag};
+    return {dst, ubo, spacing, spec.levels, reach, spec.refine_flag};
 }
 
 PresentUbo CascadeUniforms(const LightView& view, SDL_Rect grid, int level, int tiles, bool has_far)
@@ -877,10 +879,10 @@ void CompositeLighting(FrameCommands cmd, PassSource& src, const LightView& view
     auto [light, gather, vis_tex] = cache.result;
     if (gpu.res.headless_mode || !gather || cache.key != key)
     {
-        cache.result = {};
         light = GatherLighting(cmd, view, src.tex, mask, depth_tex);
         if (!light)
         {
+            cache.result = {};
             return;
         }
         // A completed C0 pass leaves its eight incident sectors in the odd atlas.
@@ -895,6 +897,10 @@ void CompositeLighting(FrameCommands cmd, PassSource& src, const LightView& view
             cache.key = key;
             cache.key.clear_epoch = cache.clear_epoch;
             cache.result = {light, gather, vis_tex};
+        }
+        else
+        {
+            cache.result = {};
         }
     }
     auto& slot = PostPass(PostSlot::LightComposite);
@@ -1112,14 +1118,6 @@ void RunFieldEffects(FrameCommands cmd, PassSource& src, const LightView& view,
                            static_cast<Uint32>(sizeof(field_ubo)), &mod_ubo,
                            static_cast<Uint32>(sizeof(mod_ubo)), true);
     src = {target, capped, w, h, WorldColor(post_fmt)};
-}
-
-float UpdateSceneFade(GPUContext& gpu, SceneEnvironment region, std::uint16_t area_id) noexcept
-{
-    const bool prev_out = psx::ReceivesSunlight(gpu.present.scene_fade.region);
-    const bool cur_out = psx::ReceivesSunlight(region);
-    return gpu.present.scene_fade.Step(region, area_id, CurrentVideoTick(), prev_out, cur_out,
-                                       gpu.res.headless_mode);
 }
 
 void RunBattleOcclusionReveal(FrameCommands cmd, PassSource& src, const LightView& view,
@@ -1446,8 +1444,11 @@ void ExecuteSceneLightingPasses(FrameCommands cmd, PassSource& src, const SDL_Re
 void RunWeatherOnlyFallback(FrameCommands cmd, PassSource& src, GPUContext& gpu, std::size_t page,
                             bool midpoint)
 {
-    gpu.present.scene_fade.Reset();
-    if (!gpu.display_rgb24 && !gpu.present.debug_show_vram)
+    // A full-screen menu or a missing draw page has no weather of its own.
+    // Standalone particle previews have no explicit scene aspect.
+    if (!gpu.display_rgb24 && !gpu.present.debug_show_vram &&
+        (gpu.present.pages[page].light ||
+         gpu.present.scene_aspect.mode == GPUPresentConfig::SceneAspectMode::Unscoped))
     {
         const auto env = SampleFieldEnvironment(gpu, page, midpoint);
         StepWeatherForCurrentTick(gpu, env, src.rect, midpoint, {});
@@ -1466,7 +1467,6 @@ void RunSceneLighting(FrameCommands cmd, PassSource& src)
     const auto& slot = PostPass(midpoint ? PostSlot::LightMidpoint : PostSlot::LightMask);
     if (!CanLightScene(slot, page_y))
     {
-        ResetLocalLightTracker();
         RunWeatherOnlyFallback(cmd, src, gpu, page, midpoint);
         return;
     }
@@ -1475,8 +1475,19 @@ void RunSceneLighting(FrameCommands cmd, PassSource& src)
                                               ? ResolveAtmosphereForArea(field.area_id)
                                               : RenderAtmosphereOverride{};
     field.region = atmo.region.value_or(field.region);
-    StepWeatherForCurrentTick(gpu, field, orig_src_rect, midpoint, atmo);
-    const float fade = UpdateSceneFade(gpu, field.region, field.area_id);
+    const auto& display = gpu.present.pages[page];
+    const bool has_page_depth =
+        gpu.targets.scene_depth_mrt_supported && display.HasSceneDepth(midpoint);
+    // Area loading can report a default room before its camera has projected
+    // any terrain. That blank page cannot establish an indoor weather change.
+    const bool awaiting_camera = field.region == SceneDefault && has_page_depth &&
+                                 !display.projection_valid &&
+                                 (field.flags & SceneEnvFlagPaused) != 0U;
+    if (!awaiting_camera)
+    {
+        StepWeatherForCurrentTick(gpu, field, orig_src_rect, midpoint, atmo);
+    }
+    const float fade = gpu.present.scene_fade.Step(CurrentVideoTick(), gpu.res.headless_mode);
     const auto rad_mode = gpu.present.LightMode();
     auto view = MakeLightView(src, field.region, fade, atmo);
     view.interpolated = midpoint;
@@ -1489,19 +1500,18 @@ void RunSceneLighting(FrameCommands cmd, PassSource& src)
         allowed && (particle_lights || use_retail || gpu.present.render_overrides_any ||
                     gpu.present.soft_shadows != 0 || gpu.present.light_controls.pbr_shading != 0 ||
                     gpu.present.light_controls.diorama_details);
-    const bool has_page_depth =
-        gpu.targets.scene_depth_mrt_supported && gpu.present.pages[page].HasSceneDepth(midpoint);
     const float user_sun = DayPhaseNorm(field, gpu.present.field_effects);
     const float sun_phase =
         (atmo.builtin_only && user_sun >= 0.0F) ? user_sun : atmo.day_phase.value_or(user_sun);
-    const bool has_dyn_lights = want_direct_lights ? PrepareLightEmitters(view, field, use_retail,
-                                                                          has_page_depth, sun_phase)
-                                                   : (ResetLocalLightTracker(), false);
+    const bool has_dyn_lights =
+        want_direct_lights && !awaiting_camera &&
+        PrepareLightEmitters(view, field, use_retail, has_page_depth, sun_phase);
     const bool sources =
         (has_dyn_lights && (particle_lights || use_retail || gpu.present.render_overrides_any)) ||
         (use_retail &&
          (rad_mode == RadianceLightMode::AllLighting || gpu.present.pages[page].light_sources));
-    const auto plan = BuildSceneLightingPlan(gpu, field, sources, has_dyn_lights, midpoint, page);
+    auto plan = BuildSceneLightingPlan(gpu, field, sources, has_dyn_lights, midpoint, page);
+    plan.run_weather_particles &= !awaiting_camera;
     if (sources)
     {
         view.ubo.preset = static_cast<float>(view.spacing);

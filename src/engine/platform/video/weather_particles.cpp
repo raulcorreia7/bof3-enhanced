@@ -792,9 +792,8 @@ void StepWeatherSpawnerLocked(ParticleSOA& pool, const WeatherConfig& cfg, std::
 {
     const float rate = SpawnRateFor(cfg);
     const auto preset = rate > 0.0F ? cfg.preset : WeatherPreset::Clear;
-    // Ambient particles belong to the current room and weather. World-anchored bursts
-    // (such as door warps) belong to the previous room's coordinate space and must not
-    // persist across area transitions, while surviving same-room weather changes.
+    // Rain and snow can cross an outdoor area seam. World-anchored bursts
+    // belong to the old coordinate space, and a new sky retires the old weather.
     const bool had_area = pool.ambient_area != ParticleSOA::kUnsetArea;
     const bool area_changed = had_area && pool.ambient_area != area_id;
     const bool preset_changed = pool.ambient_preset != preset;
@@ -802,10 +801,8 @@ void StepWeatherSpawnerLocked(ParticleSOA& pool, const WeatherConfig& cfg, std::
     {
         if (area_changed || preset_changed)
         {
-            const std::uint8_t evict_mask =
-                area_changed
-                    ? static_cast<std::uint8_t>(kParticleFlagAmbient | kParticleFlagWorldAnchored)
-                    : kParticleFlagAmbient;
+            const auto evict_mask = (area_changed ? kParticleFlagWorldAnchored : 0U) |
+                                    (preset_changed ? kParticleFlagAmbient : 0U);
             for (auto i = pool.count; i != 0U; --i)
             {
                 if ((pool.flags[i - 1U] & evict_mask) != 0U)
@@ -814,7 +811,10 @@ void StepWeatherSpawnerLocked(ParticleSOA& pool, const WeatherConfig& cfg, std::
                 }
             }
         }
-        pool.spawn_accum = 0.0F;
+        if (preset_changed)
+        {
+            pool.spawn_accum = 0.0F;
+        }
         pool.ambient_area = area_id;
         pool.ambient_preset = preset;
     }

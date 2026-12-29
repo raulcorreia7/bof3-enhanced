@@ -268,7 +268,6 @@ bool HasApplicableSceneLightSources(const FieldEnvironment& env) noexcept
 
 void BeginLightPage(FieldEnvironment environment)
 {
-    ClearLightingGatherCache(ActiveGPU());
     auto& gpu = ActiveGPU();
     const auto width = static_cast<unsigned>(WideLogicalWidth());
     auto& slot = PostPass(PostSlot::LightMask);
@@ -289,6 +288,9 @@ void BeginLightPage(FieldEnvironment environment)
     {
         return;
     }
+    // A rewritten mask needs a new gather, even for an empty ordering table.
+    // Keep the published shadow textures valid until their replacement is drawn.
+    ++gpu.targets.scene_content_gen;
     FillTargetRect(slot.target.Get(), width, kWideBaseHeight, clear, 0, 0, 0);
     const RadianceLightMode rad_mode = gpu.present.LightMode();
     const bool has_sources =
@@ -317,18 +319,12 @@ void StepSceneParticles(GPUContext& gpu, const FieldEnvironment& field, int logi
     const float dt_sec = gpu.present.display_pal ? 1.0F / 50.0F : 1.0F / 60.0F;
 
     const bool in_battle = IsBattleRegion(field.region);
-    if (gpu.present.cam_delta_valid)
+    if (gpu.present.cam_delta_valid && gpu.present.last_weather_area_id != field.area_id)
     {
-        if (gpu.present.last_weather_in_battle != in_battle)
-        {
-            ResetTransientSceneEffects(gpu, true);
-            previous = tick;
-        }
-        else if (gpu.present.last_weather_area_id != field.area_id)
-        {
-            ResetTransientSceneEffects(gpu, false);
-            previous = tick;
-        }
+        // Impact anchors belong to the old room. Weather owns its own area and
+        // preset lifetime, including field battles on the same map.
+        ClearBattleImpactPulses();
+        ClearRenderLightImpulses();
     }
 
     float cam_dx_norm = 0.0F;
@@ -397,7 +393,6 @@ void ActivateWorldLightPage(FieldEnvironment environment)
     {
         gpu.present.scene_layer =
             gpu.present.PostNeedsCoverage() ? psx::SceneLayer::World : psx::SceneLayer::Inactive;
-        ClearLightingGatherCache(gpu);
         gpu.present.pages[index].ClearLightAndReveal();
         return;
     }
@@ -407,7 +402,7 @@ void ActivateWorldLightPage(FieldEnvironment environment)
 
 namespace
 {
-void ClearInactiveLightPageIfNewTick(GPUContext& gpu) noexcept
+void RetireInactiveLightPage(GPUContext& gpu, bool menu) noexcept
 {
     if (!IsFullWidthMainDisplayScissor(gpu.batch.scissor))
     {
@@ -416,11 +411,16 @@ void ClearInactiveLightPageIfNewTick(GPUContext& gpu) noexcept
     constexpr int kPageHeight = kWideBaseHeight / 2;
     const auto index = static_cast<std::size_t>(gpu.batch.scissor.y / kPageHeight);
     const std::uint64_t tick = CurrentVideoTick();
-    if (gpu.present.pages[index].light_tick != tick)
+    auto& page = gpu.present.pages[index];
+    // Two alternating 30 Hz pages can be four VBlanks apart. Secondary
+    // ordering tables do not replace their pixels. A panel-only menu does.
+    constexpr auto kPageLifetime = GPUPresentConfig::SceneAspectState::kWorldFrameLifetime;
+    if (page.light_tick &&
+        (tick == *page.light_tick || (!menu && tick - *page.light_tick <= kPageLifetime)))
     {
-        ClearLightingGatherCache(gpu);
-        gpu.present.pages[index].ClearLightAndReveal();
+        return;
     }
+    page.ClearLightAndReveal();
 }
 }
 
@@ -433,7 +433,10 @@ void SetSceneLayerNow(psx::SceneLayer layer, FieldEnvironment environment)
     const auto limits = (environment.flags & SceneEnvFlagBoundedStage) != 0U
                             ? kStageLimits
                             : environment.scenery_limits;
-    if (gpu.present.scenery_limits != limits)
+    const bool owns_viewport =
+        layer == psx::SceneLayer::World ||
+        (environment.flags & (SceneEnvFlagWidescreenScene | SceneEnvFlagStandard4x3Scene)) != 0U;
+    if (owns_viewport && gpu.present.scenery_limits != limits)
     {
         Draw_FlushBuffer();
         gpu.present.scenery_limits = limits;
@@ -464,9 +467,7 @@ void SetSceneLayerNow(psx::SceneLayer layer, FieldEnvironment environment)
     }
     if (layer != psx::SceneLayer::World)
     {
-        // Only clear the target page on a new tick; secondary DrawOTags and offscreen scissors
-        // preserve the rendered light mask and the other double-buffer page.
-        ClearInactiveLightPageIfNewTick(gpu);
+        RetireInactiveLightPage(gpu, (environment.flags & SceneEnvFlagWidescreenScene) != 0U);
         return;
     }
     if (!IsMainDisplayScissor(gpu.batch.scissor) || gpu.batch.scissor.h > kWideBaseHeight / 2)
@@ -872,7 +873,6 @@ void SetFieldEffects(FieldEffects effects)
     gpu.present.field_effects = effects;
     InvalidatePausedSceneCache();
     SyncVisualFxFieldControls(effects);
-    gpu.present.scene_fade.Reset();
     gpu.motion_state.replay_dirty = true;
     if (!gpu.LightingEnabled())
     {
@@ -998,7 +998,6 @@ void SetSceneLighting(int radiance, int shadows, LightControls controls)
     }
     InvalidatePausedSceneCache();
     SyncVisualFxLightControls(controls);
-    gpu.present.scene_fade.Reset();
     if (changed_details || changed_modern_shadows || changed_modern_lighting || changed_motion ||
         hid_paint != gpu.present.HidesPaintedShadows() || was_lighting != gpu.LightingEnabled() ||
         was_scene_fx != gpu.SceneEffectsEnabled())
@@ -1329,7 +1328,10 @@ void QueueFieldMotion(std::uint64_t vblank, bool continuous, const psx::FieldCam
 
 void ResetFieldMotion()
 {
-    ClearLightingGatherCache(ActiveGPU());
+    if (auto* target = ActiveGPU().motion_state.motion.target.Get())
+    {
+        ClearLightingGatherCache(ActiveGPU(), target);
+    }
     const float pending_alpha = ActiveGPU().motion_state.motion.pending_alpha;
     const bool fractional_present = ActiveGPU().motion_state.motion.fractional_present;
     ActiveGPU().motion_state.motion = {};
@@ -1567,6 +1569,8 @@ void ResetGPUForSoftReset()
     const bool prev_rgb24 = gpu.display_rgb24;
     gpu.motion_state.frame_replay.Clear();
     Draw_Reset();
+    ClearLightPages();
+    ResetTransientSceneEffects(gpu);
     gpu.present.scene_aspect.Reset();
     gpu.present.last_src_w = gpu.present.last_src_h = 0.0F;
     gpu.present.guest_draw_tick = 0;
@@ -1649,6 +1653,13 @@ void Sdl3VideoBackend::SetTextureWindow(unsigned int mask_x, unsigned int mask_y
 void Sdl3VideoBackend::SetSceneLayer(psx::SceneLayer layer, FieldEnvironment environment)
 {
     auto& gpu = ActiveGPU();
+    if ((environment.flags & SceneEnvFlagStandard4x3Scene) != 0U &&
+        gpu.present.scene_aspect.mode != GPUPresentConfig::SceneAspectMode::Explicit4x3)
+    {
+        Draw_FlushBuffer();
+        ClearLightPages();
+        ResetTransientSceneEffects(gpu);
+    }
     if (gpu.present.scene_aspect.OnSceneLayer(environment.flags, layer, gpu.display_rgb24,
                                               CurrentVideoTick()))
     {
