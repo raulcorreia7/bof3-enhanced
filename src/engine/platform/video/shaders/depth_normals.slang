@@ -35,14 +35,6 @@ bool inLightView(float2 p)
     return all(p >= 0.0) && all(p < maskRect.zw);
 }
 
-// Offset-free alpha gather is core Vulkan. The Slang GatherAlpha overload
-// also requests the optional extended gather capability.
-float4 gatherCoverage(Sampler2D source, float2 uv)
-{
-    const int channel = 3;
-    return spirv_asm { result:$$float4 = OpImageGather $source $uv $channel; };
-}
-
 // Four gathers cover a clamped 3x3 neighbourhood. The AO mask tests for
 // uncovered UI pixels, while the bilateral filter tests for any shadow.
 bool coverageNearby(Sampler2D source, float2 p, float4 rect, bool checkGuard)
