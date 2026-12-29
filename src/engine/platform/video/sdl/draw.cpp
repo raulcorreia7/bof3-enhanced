@@ -141,7 +141,8 @@ void PushFragUniforms(SDL_GPUCommandBuffer* cmd, unsigned dither_scale, bool can
                                 (present.SceneEffectsEnabled() || present.field_effects.Enabled() ||
                                  present.PostNeedsCoverage());
     const bool spell_wash =
-        present.scene_layer == psx::SceneLayer::World &&
+        (present.scene_layer == psx::SceneLayer::World ||
+         (is_overlay && present.draw_bucket == psx::DrawBucket::GameUI)) &&
         (present.light_controls.spell_impact_fx > 0 || present.flash_reduction ||
          present.field_effects.spell_particles > 0 || present.light_controls.battle_modern_fx > 0);
     const std::uint32_t base_flags =
