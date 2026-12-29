@@ -2,6 +2,7 @@
 #include "engine/core/log/log.h"
 #include "games/bof3/descriptor.h"
 #include "games/bof3/dev/dev_room_internal.h"
+#include "games/bof3/feedback/feedback_queue.h"
 #include "games/bof3/mods/record_name.h"
 #include "games/bof3/runtime_lifecycle.h"
 #include "games/bof3/sim/sim_setup.h"
@@ -1876,6 +1877,7 @@ void DevRoomTick()
     {
         return;
     }
+    const bof3::ScopedFeedbackSuppress preview_suppress(Runtime().pending.stage_preview);
     if (StepPendingAction())
     {
         ClearPending();

@@ -864,4 +864,54 @@ TEST_CASE("battle item feedback routes handle 0x7D ink blindness, proxies, and A
     g_Game.members[0] = saved_member0;
     g_BattleEnemyBattlers[0] = saved_enemy0;
 }
+
+TEST_CASE("ScopedFeedbackSuppress nests cleanly and preserves enabled mask updates")
+{
+    const uint32_t saved_mask = Bof3FeedbackEnabledMask();
+    constexpr uint32_t kFieldMask = 1U << static_cast<uint32_t>(FB_CAT_FIELD);
+    constexpr uint32_t kCombatMask = 1U << static_cast<uint32_t>(FB_CAT_COMBAT);
+
+    Bof3FeedbackReset();
+    Bof3FeedbackSetEnabled(kFieldMask);
+
+    {
+        bof3::ScopedFeedbackSuppress outer(false);
+        CHECK(!outer.Active());
+        outer.Engage();
+        CHECK(outer.Active());
+
+        Bof3FeedbackPush(FB_CUE_DOOR_WARP, FB_CAT_FIELD, 0.85F);
+        Bof3FeedbackPush(FB_CUE_AREA_TRANSITION, FB_CAT_FIELD, 1.0F);
+        CHECK(DrainFeedbackForTest().empty());
+
+        {
+            const bof3::ScopedFeedbackSuppress inner;
+            CHECK(inner.Active());
+            Bof3FeedbackSetEnabled(kFieldMask | kCombatMask);
+            Bof3FeedbackPush(FB_CUE_DOOR_WARP, FB_CAT_FIELD, 0.85F);
+            CHECK(DrainFeedbackForTest().empty());
+        }
+
+        // Outer guard is still active after inner releases.
+        Bof3FeedbackPush(FB_CUE_DOOR_WARP, FB_CAT_FIELD, 0.85F);
+        CHECK(DrainFeedbackForTest().empty());
+        CHECK(Bof3FeedbackEnabledMask() == (kFieldMask | kCombatMask));
+
+        outer.Release();
+        CHECK(!outer.Active());
+    }
+
+    // Enabled mask updated while suppressed is preserved and normal gameplay events flow again.
+    CHECK(Bof3FeedbackEnabledMask() == (kFieldMask | kCombatMask));
+    Bof3FeedbackPush(FB_CUE_DOOR_WARP, FB_CAT_FIELD, 0.85F);
+    const auto events = DrainFeedbackForTest();
+    CHECK(events.size() == 1U);
+    if (!events.empty())
+    {
+        CHECK(events[0].cue == FB_CUE_DOOR_WARP);
+    }
+
+    Bof3FeedbackReset();
+    Bof3FeedbackSetEnabled(saved_mask);
+}
 } // namespace

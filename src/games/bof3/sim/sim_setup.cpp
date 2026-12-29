@@ -49,8 +49,7 @@ void ApplyInventory(const std::string& mode)
 
 void ApplySaveMutations(const runtime::SimSetup& setup)
 {
-    const std::uint32_t saved_feedback_mask = Bof3FeedbackEnabledMask();
-    Bof3FeedbackSetEnabled(0U);
+    const bof3::ScopedFeedbackSuppress suppress_feedback;
     if (setup.video_mode == "pal")
     {
         SimSetVideoMode(1);
@@ -89,8 +88,6 @@ void ApplySaveMutations(const runtime::SimSetup& setup)
     {
         SimApplyMagic(setup.magic);
     }
-    Bof3FeedbackReset();
-    Bof3FeedbackSetEnabled(saved_feedback_mask);
 }
 
 void ApplyRequests(const runtime::SimSetup& setup)
@@ -122,6 +119,7 @@ public:
     bool Load(const std::filesystem::path& path, std::string& error) override
     {
         m_stage_area = m_observe_area = -1;
+        m_preview_suppress.Release();
         if (!runtime::LoadSimSetupTOML(path, m_setup, error))
         {
             return false;
@@ -173,8 +171,13 @@ public:
         }
         const int area = std::exchange(m_stage_area, -1);
         const int encounter = m_setup.preview_encounter;
+        m_preview_suppress.Engage();
         const bool ok = SimStartStage(area, encounter) != 0;
         m_observe_area = ok ? area : -1;
+        if (!ok)
+        {
+            m_preview_suppress.Release();
+        }
         core::Log::Info("sim", "Preview area={} encounter={} queued={}", area, encounter, ok);
     }
 
@@ -196,6 +199,7 @@ public:
                 {
                     core::Log::Warn("sim", "Unable to enter room {}", m_setup.preview_room);
                     m_observe_area = -1;
+                    m_preview_suppress.Release();
                 }
                 return;
             }
@@ -212,6 +216,7 @@ public:
                 core::Log::Info("sim", "Loaded room id={}", m_setup.preview_room);
             }
             m_observe_area = -1;
+            m_preview_suppress.Release();
         }
     }
 
@@ -246,6 +251,7 @@ private:
     }
 
     runtime::SimSetup m_setup;
+    bof3::ScopedFeedbackSuppress m_preview_suppress{false};
     int m_observe_area = -1;
     int m_stage_area = -1;
 };

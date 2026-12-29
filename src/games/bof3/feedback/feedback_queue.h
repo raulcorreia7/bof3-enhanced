@@ -193,6 +193,8 @@ extern "C"
 
     void Bof3FeedbackSetEnabled(uint32_t mask);
     uint32_t Bof3FeedbackEnabledMask(void);
+    void Bof3FeedbackPushSuppress(void);
+    void Bof3FeedbackPopSuppress(void);
     void Bof3FeedbackPush(uint16_t cue, uint8_t category, float intensity);
     void Bof3FeedbackPushStyled(uint16_t cue, uint8_t category, float intensity, uint8_t style);
     void Bof3FeedbackPushRich(const Bof3FeedbackEvent* ev);
@@ -217,6 +219,49 @@ extern "C"
 }
 
 void Bof3FeedbackFillLeaderCoords(Bof3FeedbackEvent& ev) noexcept;
+
+namespace bof3
+{
+class ScopedFeedbackSuppress
+{
+public:
+    explicit ScopedFeedbackSuppress(bool engage = true) noexcept
+    {
+        if (engage)
+        {
+            Engage();
+        }
+    }
+
+    ~ScopedFeedbackSuppress() noexcept { Release(); }
+
+    void Engage() noexcept
+    {
+        if (!m_active)
+        {
+            Bof3FeedbackPushSuppress();
+            m_active = true;
+        }
+    }
+
+    void Release() noexcept
+    {
+        if (m_active)
+        {
+            Bof3FeedbackPopSuppress();
+            m_active = false;
+        }
+    }
+
+    [[nodiscard]] bool Active() const noexcept { return m_active; }
+
+    ScopedFeedbackSuppress(const ScopedFeedbackSuppress&) = delete;
+    ScopedFeedbackSuppress& operator=(const ScopedFeedbackSuppress&) = delete;
+
+private:
+    bool m_active = false;
+};
+} // namespace bof3
 #endif
 
 #endif
