@@ -468,8 +468,8 @@ def main() -> None:
         for name in ("one", "two", "three"):
             write_pack(root / "conflict" / f"{name}.zip", MANIFEST, **{THEME_FILE: THEME_SOURCE})
         (root / "limit").mkdir()
-        for i in reversed(range(260)):
-            key = chr(97 + i // 26) + chr(97 + i % 26)
+        for i in reversed(range(1028)):
+            key = f"m{i:04d}"
             write_pack(
                 root / "limit" / f"{key}.zip",
                 MANIFEST.replace("zulu", key),

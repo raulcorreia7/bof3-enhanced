@@ -114,8 +114,8 @@ bool PrecedencePacks()
 bool Limited()
 {
     const auto mods = modding::DiscoverMods("limit");
-    return mods.size() == modding::kMaxCatalogPacks && mods.front().id == "aa" &&
-           mods.back().id == "jv";
+    return mods.size() == modding::kMaxCatalogPacks && mods.front().id == "m0000" &&
+           mods.back().id == "m1023";
 }
 }
 

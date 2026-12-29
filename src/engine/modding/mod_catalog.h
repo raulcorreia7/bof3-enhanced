@@ -55,7 +55,7 @@ struct ModPack
 [[nodiscard]] std::vector<std::string> ListPackAssets(const ModPack& pack,
                                                       std::string_view prefix = {});
 
-inline constexpr std::size_t kMaxCatalogPacks = 256;
+inline constexpr std::size_t kMaxCatalogPacks = 1024;
 inline constexpr std::size_t kArchiveLimit =
     static_cast<std::size_t>(runtime::kModArchiveMaxTotalBytes);
 [[nodiscard]] bool ValidModID(std::string_view id) noexcept;
