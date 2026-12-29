@@ -11,6 +11,7 @@
 #include "engine/settings/setting_text.h"
 #include "engine/settings/settings_table.h"
 #include "engine/ui/screens/dev_hud.h"
+#include "engine/ui/screens/dev_room_internal.h"
 #include "engine/ui/screens/internal.h"
 #include "engine/ui/toolkit/canvas.h"
 #include "engine/ui/toolkit/components.h"
@@ -431,6 +432,32 @@ bool TryHandleDevRoomSub(ConsoleCommandContext& ctx, const runtime::DevRoom& svc
 {
     const std::string sub =
         ctx.args.size() > 1U ? core::string::LowerAscii(ctx.args[1]) : std::string{};
+    if (sub == "stage" || sub == "formation" || sub == "boss" || sub == "spell" || sub == "aura")
+    {
+        const auto stage = detail::ParseSandboxStage(ctx.raw_args);
+        if (!stage || !detail::StageSandbox(ov, *stage))
+        {
+            AddLine(
+                ctx, ConsoleSeverity::Error,
+                stage
+                    ? ov.dev_room.result
+                    : "Use stage <scene>, boss <id>, spell|aura <id> [caster] [encounter] [loop]");
+        }
+        return true;
+    }
+    if (sub == "return" || sub == "compare" || sub == "capture" || sub == "refill")
+    {
+        const auto* api = Sandbox(svc);
+        const bool ok = sub == "capture"
+                            ? ctx.args.size() == 3 && detail::CaptureSandbox(ov, ctx.args[2])
+                            : ctx.args.size() == 2 &&
+                                  (sub == "return"    ? detail::ReturnSandbox(ov)
+                                   : sub == "compare" ? detail::CompareSandbox(ov)
+                                                      : api && api->refill && api->refill());
+        AddLine(ctx, ok ? ConsoleSeverity::Success : ConsoleSeverity::Error,
+                ok ? "Sandbox action complete." : "Check arguments and active stage.");
+        return true;
+    }
     if (sub == "menu" || sub == "overlay")
     {
         ui::detail::OpenDevRoom(ov);
@@ -459,14 +486,23 @@ bool TryHandleDevRoomSub(ConsoleCommandContext& ctx, const runtime::DevRoom& svc
 
 void CmdDevRoom(ConsoleCommandContext& ctx, OverlayState& ov)
 {
-    if (!IsDevEnabled(ov) || ov.cfg.host.game == nullptr ||
+    if (!IsDevEnabled(ov) || detail::AssistsLocked(ov) || ov.cfg.host.game == nullptr ||
         ov.cfg.host.game->dev_room.area_count == nullptr)
     {
         AddLine(ctx, ConsoleSeverity::Error, "Developer mode required");
         return;
     }
     const runtime::DevRoom& svc = ov.cfg.host.game->dev_room;
-    if (TryHandleDevRoomSub(ctx, svc, ov) || TryEnterDevRoomHall(svc, ov))
+    if (TryHandleDevRoomSub(ctx, svc, ov))
+    {
+        return;
+    }
+    if (ctx.args.size() > 1)
+    {
+        AddLine(ctx, ConsoleSeverity::Warn, "Unknown Dev Room command.");
+        return;
+    }
+    if (TryEnterDevRoomHall(svc, ov))
     {
         return;
     }
@@ -758,14 +794,15 @@ void RegisterDevReloadAndHUDCommands(ConsoleRegistry& reg, OverlayState& ov)
 void RegisterDevAndModCommands(ConsoleRegistry& reg, OverlayState& ov)
 {
     static constexpr std::array<std::string_view, 1> kModSub = {"reload"};
-    reg.Register({"devroom",
-                  "devroom [menu|exit|room <id>|hall [n]]",
-                  "Open or warp to Dev Room",
-                  "dev",
-                  false,
-                  false,
-                  {},
-                  [&ov](ConsoleCommandContext& ctx) { CmdDevRoom(ctx, ov); }});
+    reg.Register(
+        {"devroom",
+         "devroom [menu|exit|room|hall|stage|boss|spell|aura|compare|capture|refill|return]",
+         "Open or warp to Dev Room",
+         "dev",
+         false,
+         false,
+         {},
+         [&ov](ConsoleCommandContext& ctx) { CmdDevRoom(ctx, ov); }});
     reg.Register({"mods", "mods [reload]", "List or reload script mods", "mods", false, false,
                   [](std::string_view p) { return CompleteChoiceList(kModSub, p); },
                   [&ov](ConsoleCommandContext& ctx) { CmdMods(ctx, ov); }});
@@ -1091,6 +1128,97 @@ void DrawConsoleInputBox(const Canvas& c, const ConsoleState& st, const Rect& in
 }
 
 } // namespace
+
+std::optional<SandboxStage> detail::ParseSandboxStage(std::string_view text)
+{
+    auto args = core::string::SplitTrimmed(text, ' ');
+    if (args.size() < 2)
+    {
+        return {};
+    }
+    const auto action = core::string::LowerAscii(args.front());
+    if (action == "stage" && args.size() == 2)
+    {
+        for (const auto& scene : detail::kScenes)
+        {
+            if (core::string::EqualsIgnoreCaseAscii(args[1], scene.key))
+            {
+                return scene.stage;
+            }
+        }
+        for (const auto& caster : detail::kCasters)
+        {
+            if (caster.id >= 0 && core::string::EqualsIgnoreCaseAscii(args[1], caster.name))
+            {
+                return SandboxStage{SandboxKind::Field, 13, -1, -1, caster.id};
+            }
+        }
+        return {};
+    }
+    const auto id = ParseDecimalInt(args[1]);
+    if (!id || *id < 0)
+    {
+        return {};
+    }
+    if (action == "boss" && args.size() == 2 && *id > 0)
+    {
+        return SandboxStage{SandboxKind::Battle, -1, *id};
+    }
+    if (action == "formation" && args.size() == 3)
+    {
+        return SandboxStage{SandboxKind::Battle, *id, -1, ParseDecimalInt(args[2]).value_or(-1)};
+    }
+    if (action != "spell" && action != "aura")
+    {
+        return {};
+    }
+    const bool loop = action == "spell" && args.back() == "loop";
+    if (loop)
+    {
+        args.pop_back();
+    }
+    if (args.size() > 4)
+    {
+        return {};
+    }
+    SandboxStage stage{action == "spell" ? SandboxKind::Ability : SandboxKind::Aura,
+                       -1,
+                       47,
+                       -1,
+                       kSandboxParty,
+                       *id,
+                       loop};
+    if (args.size() == 4)
+    {
+        const std::string_view arena = args[3];
+        const auto separator = arena.find(':');
+        const auto index = ParseDecimalInt(arena.substr(0, separator));
+        if (!index || *index < 0)
+        {
+            return {};
+        }
+        if (separator == std::string_view::npos)
+        {
+            stage.encounter = *index;
+        }
+        else
+        {
+            stage.encounter = -1;
+            stage.area = *index;
+            stage.formation = ParseDecimalInt(arena.substr(separator + 1)).value_or(-1);
+        }
+    }
+    const auto name = args.size() > 2 ? args[2] : "Leader";
+    for (const auto& caster : detail::kCasters)
+    {
+        if (core::string::EqualsIgnoreCaseAscii(name, caster.name))
+        {
+            stage.caster = caster.id;
+            return stage;
+        }
+    }
+    return {};
+}
 
 void ExecuteConsoleCommand(ConsoleState& st, std::string_view raw_line, OverlayState& ov)
 {

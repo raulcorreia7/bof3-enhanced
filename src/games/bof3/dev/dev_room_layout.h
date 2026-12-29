@@ -18,6 +18,7 @@ namespace bof3::detail
 {
 
 using Phase = runtime::DevRoomPhase;
+bool ValidSandboxStage(const runtime::SandboxStage&, int areas, int encounters) noexcept;
 
 // ---- Map geometry and room identifiers ---------------------------------------
 

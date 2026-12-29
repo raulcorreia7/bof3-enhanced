@@ -1,9 +1,11 @@
 #include "engine/ui/screens/dev_room.h"
 
+#include "engine/core/log/log.h"
 #include "engine/core/math/geometry.h"
 #include "engine/core/math/math.h"
 #include "engine/input/keybindings.h"
 #include "engine/platform/api/events.h"
+#include "engine/runtime/machine.h"
 #include "engine/settings/options.h"
 #include "engine/ui/screens/dev_room_internal.h"
 #include "engine/ui/screens/internal.h"
@@ -22,6 +24,7 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cstddef>
 #include <cstdint>
 #include <format>
@@ -282,203 +285,6 @@ void DrawTabStrip(const Canvas& c, const DevRoomState& st, const Rect& area,
     }
 }
 
-void DrawRoomGlyph(const Canvas& c, int room, const Rect& r, const ui::UITheme& ui_theme,
-                   float font)
-{
-    const float s = std::min(r.W(), r.H());
-    const Color32 ink = Color(ui_theme.accent, 0.95F);
-    const Color32 paper = Color(ui_theme.card, 1.0F);
-    const float cx = (r.x0 + r.x1) * 0.5F;
-    const float cy = (r.y0 + r.y1) * 0.5F;
-    const float th = std::max(c.Px(1.2F), font * 0.08F);
-    switch (static_cast<DevRoomRoom>(room))
-    {
-    case DevRoomRoom::World:
-        c.Border({cx - s * 0.34F, cy - s * 0.26F, cx + s * 0.34F, cy + s * 0.26F}, ink, th * 0.8F,
-                 s * 0.04F);
-        c.Line({cx - s * 0.12F, cy - s * 0.26F}, {cx - s * 0.12F, cy + s * 0.26F}, ink, th * 0.7F);
-        c.Line({cx + s * 0.12F, cy - s * 0.26F}, {cx + s * 0.12F, cy + s * 0.26F}, ink, th * 0.7F);
-        c.CircleFilled({cx, cy}, s * 0.07F, ink);
-        break;
-    case DevRoomRoom::Bestiary:
-        c.CircleFilled({cx, cy}, s * 0.34F, ink);
-        c.CircleFilled({cx, cy}, s * 0.24F, paper);
-        c.CircleFilled({cx + s * 0.06F, cy - s * 0.02F}, s * 0.09F, ink);
-        break;
-    case DevRoomRoom::Inventory:
-        c.Border({cx - s * 0.26F, cy - s * 0.14F, cx + s * 0.26F, cy + s * 0.32F}, ink, th,
-                 s * 0.1F);
-        c.Line({cx - s * 0.17F, cy - s * 0.15F}, {cx - s * 0.09F, cy - s * 0.34F}, ink, th);
-        c.Line({cx + s * 0.17F, cy - s * 0.15F}, {cx + s * 0.09F, cy - s * 0.34F}, ink, th);
-        c.Line({cx - s * 0.09F, cy - s * 0.34F}, {cx + s * 0.09F, cy - s * 0.34F}, ink, th);
-        c.CircleFilled({cx, cy + s * 0.09F}, s * 0.07F, ink);
-        break;
-    case DevRoomRoom::Training:
-        c.Border({cx - s * 0.3F, cy - s * 0.3F, cx + s * 0.3F, cy + s * 0.3F}, ink, th, s * 0.04F);
-        c.Line({cx, cy - s * 0.3F}, {cx, cy + s * 0.3F}, ink, th * 0.8F);
-        c.Line({cx - s * 0.18F, cy - s * 0.12F}, {cx - s * 0.06F, cy - s * 0.12F}, ink, th * 0.7F);
-        c.Line({cx + s * 0.06F, cy - s * 0.12F}, {cx + s * 0.18F, cy - s * 0.12F}, ink, th * 0.7F);
-        break;
-    case DevRoomRoom::Arena:
-    default:
-        c.Border({cx - s * 0.34F, cy - s * 0.28F, cx + s * 0.34F, cy + s * 0.16F}, ink, th,
-                 s * 0.06F);
-        c.Fill({cx - s * 0.25F, cy - s * 0.19F, cx + s * 0.25F, cy + s * 0.06F},
-               Color(ui_theme.accent_tint, 0.85F), s * 0.03F);
-        c.Line({cx - s * 0.16F, cy + s * 0.18F}, {cx + s * 0.16F, cy + s * 0.18F}, ink, th);
-        c.Line({cx, cy + s * 0.16F}, {cx, cy + s * 0.26F}, ink, th);
-        c.Line({cx - s * 0.18F, cy + s * 0.28F}, {cx + s * 0.18F, cy + s * 0.28F}, ink, th);
-        break;
-    }
-}
-
-void DrawCozyDeskCorner(const Canvas& c, const Rect& cell, const ui::UITheme& ui_theme, float font,
-                        float th, float radius)
-{
-    const Color4 accent = ui_theme.accent;
-    const Color4 tint = ui_theme.accent_tint;
-    const Color4 muted = ui_theme.text_secondary;
-    const Color4 card_active = ui_theme.card_active;
-    c.Fill(cell, Color(tint, 0.18F), radius);
-    c.Border(cell, Color(ui_theme.border, 0.45F), th * 0.7F, radius);
-    const float dx0 = cell.x0 + cell.W() * 0.12F;
-    const float dx1 = cell.x1 - cell.W() * 0.12F;
-    c.Fill({dx0, cell.y0 + cell.H() * 0.58F, dx1, cell.y0 + cell.H() * 0.72F}, Color(muted, 0.55F),
-           font * 0.25F);
-    const Rect mon{cell.x0 + cell.W() * 0.22F, cell.y0 + cell.H() * 0.26F,
-                   cell.x0 + cell.W() * 0.66F, cell.y0 + cell.H() * 0.53F};
-    c.Fill(mon, Color(ui_theme.card, 0.98F), font * 0.2F);
-    c.Border(mon, Color(accent, 0.95F), th, font * 0.2F);
-    c.Fill({mon.x0 + mon.W() * 0.12F, mon.y0 + mon.H() * 0.24F, mon.x1 - mon.W() * 0.12F,
-            mon.y0 + mon.H() * 0.68F},
-           Color(tint, 0.9F), font * 0.12F);
-    c.Line({(mon.x0 + mon.x1) * 0.5F, mon.y1},
-           {(mon.x0 + mon.x1) * 0.5F, cell.y0 + cell.H() * 0.58F}, Color(accent, 0.9F), th);
-    const Vec2 mug{cell.x0 + cell.W() * 0.78F, cell.y0 + cell.H() * 0.56F};
-    c.Fill({mug.x - cell.W() * 0.07F, mug.y, mug.x + cell.W() * 0.07F, mug.y + cell.H() * 0.1F},
-           Color(accent, 0.85F), font * 0.18F);
-    c.CircleFilled({mug.x + cell.W() * 0.08F, mug.y + cell.H() * 0.05F}, cell.W() * 0.045F,
-                   Color(accent, 0.85F));
-    c.CircleFilled({mug.x + cell.W() * 0.08F, mug.y + cell.H() * 0.05F}, cell.W() * 0.03F,
-                   Color(card_active, 1.0F));
-    c.Line({cell.x0 + cell.W() * 0.14F, cell.y0 + cell.H() * 0.25F},
-           {cell.x0 + cell.W() * 0.14F, cell.y0 + cell.H() * 0.63F}, Color(muted, 0.7F), th * 0.9F);
-    c.TriangleFilled({cell.x0 + cell.W() * 0.05F, cell.y0 + cell.H() * 0.25F},
-                     {cell.x0 + cell.W() * 0.14F, cell.y0 + cell.H() * 0.12F},
-                     {cell.x0 + cell.W() * 0.23F, cell.y0 + cell.H() * 0.25F}, Color(accent, 0.7F));
-}
-
-void DrawCozyTeaCorner(const Canvas& c, const Rect& cell, const ui::UITheme& ui_theme, float font,
-                       float th, float radius)
-{
-    const Color4 card_active = ui_theme.card_active;
-    const Color4 accent = ui_theme.accent;
-    const Color4 tint = ui_theme.accent_tint;
-    c.Fill(cell, Color(card_active, 0.35F), radius);
-    c.Border(cell, Color(ui_theme.border, 0.35F), th * 0.7F, radius);
-    const Vec2 cup{cell.x0 + cell.W() * 0.48F, cell.y0 + cell.H() * 0.58F};
-    c.Fill({cup.x - cell.W() * 0.16F, cup.y - cell.H() * 0.11F, cup.x + cell.W() * 0.16F,
-            cup.y + cell.H() * 0.14F},
-           Color(tint, 0.9F), font * 0.35F);
-    c.Border({cup.x - cell.W() * 0.16F, cup.y - cell.H() * 0.11F, cup.x + cell.W() * 0.16F,
-              cup.y + cell.H() * 0.14F},
-             Color(accent, 0.9F), th, font * 0.35F);
-    c.Border({cup.x + cell.W() * 0.12F, cup.y - cell.H() * 0.03F, cup.x + cell.W() * 0.27F,
-              cup.y + cell.H() * 0.07F},
-             Color(accent, 0.9F), th * 0.9F, font * 0.25F);
-    for (int i = 0; i < 3; ++i)
-    {
-        const float sx = cell.x0 + cell.W() * (0.24F + 0.17F * static_cast<float>(i));
-        c.Line({sx, cell.y0 + cell.H() * 0.30F},
-               {sx + cell.W() * 0.03F, cell.y0 + cell.H() * 0.21F}, Color(accent, 0.55F),
-               th * 0.8F);
-    }
-    for (int i = 0; i < 3; ++i)
-    {
-        const Vec2 star{cell.x0 + cell.W() * (0.18F + 0.29F * static_cast<float>(i)),
-                        cell.y0 + cell.H() * (0.22F + (i % 2 == 0 ? 0.0F : 0.16F))};
-        c.CircleFilled(star, std::max(c.Px(1.3F), font * 0.11F), Color(accent, 0.75F));
-    }
-}
-
-void DrawCozyArmchairCorner(const Canvas& c, const Rect& cell, const ui::UITheme& ui_theme,
-                            float font, float th, float radius)
-{
-    const Color4 accent = ui_theme.accent;
-    const Color4 tint = ui_theme.accent_tint;
-    const Color4 muted = ui_theme.text_secondary;
-    c.Fill(cell, Color(tint, 0.16F), radius);
-    c.Border(cell, Color(ui_theme.border, 0.4F), th * 0.7F, radius);
-    const Rect chair{cell.x0 + cell.W() * 0.22F, cell.y0 + cell.H() * 0.3F,
-                     cell.x0 + cell.W() * 0.78F, cell.y0 + cell.H() * 0.76F};
-    c.Fill(chair, Color(ui_theme.card, 0.98F), font * 0.45F);
-    c.Border(chair, Color(accent, 0.8F), th, font * 0.45F);
-    c.Fill({chair.x0 + chair.W() * 0.16F, chair.y0 + chair.H() * 0.1F, chair.x1 - chair.W() * 0.16F,
-            chair.y0 + chair.H() * 0.52F},
-           Color(tint, 0.85F), font * 0.35F);
-    c.Fill({chair.x0 - chair.W() * 0.07F, chair.y0 + chair.H() * 0.42F, chair.x0 + chair.W() * 0.1F,
-            chair.y1},
-           Color(accent, 0.65F), font * 0.3F);
-    c.Fill({chair.x1 - chair.W() * 0.1F, chair.y0 + chair.H() * 0.42F, chair.x1 + chair.W() * 0.07F,
-            chair.y1},
-           Color(accent, 0.65F), font * 0.3F);
-    c.CircleFilled({cell.x0 + cell.W() * 0.82F, cell.y0 + cell.H() * 0.78F}, cell.W() * 0.09F,
-                   Color(muted, 0.45F));
-}
-
-void DrawCozyBookshelfCorner(const Canvas& c, const Rect& cell, const ui::UITheme& ui_theme,
-                             float font, float th, float radius)
-{
-    const Color4 card_active = ui_theme.card_active;
-    const Color4 accent = ui_theme.accent;
-    const Color4 tint = ui_theme.accent_tint;
-    const Color4 muted = ui_theme.text_secondary;
-    c.Fill(cell, Color(card_active, 0.3F), radius);
-    c.Border(cell, Color(ui_theme.border, 0.35F), th * 0.7F, radius);
-    const float bx0 = cell.x0 + cell.W() * 0.16F;
-    const float bx1 = cell.x0 + cell.W() * 0.58F;
-    for (int i = 0; i < 3; ++i)
-    {
-        const float by0 = cell.y0 + cell.H() * (0.3F + 0.17F * static_cast<float>(i));
-        c.Fill({bx0, by0, bx1, by0 + cell.H() * 0.1F}, Color(i == 1 ? accent : tint, 0.8F),
-               font * 0.12F);
-    }
-    c.Fill({cell.x0 + cell.W() * 0.66F, cell.y0 + cell.H() * 0.64F, cell.x0 + cell.W() * 0.88F,
-            cell.y0 + cell.H() * 0.82F},
-           Color(muted, 0.6F), font * 0.2F);
-    c.Line({cell.x0 + cell.W() * 0.77F, cell.y0 + cell.H() * 0.64F},
-           {cell.x0 + cell.W() * 0.77F, cell.y0 + cell.H() * 0.36F}, Color(accent, 0.8F), th);
-    for (int i = 0; i < 4; ++i)
-    {
-        const float leaf_x = cell.x0 + cell.W() * (0.64F + 0.09F * static_cast<float>(i));
-        const float leaf_y = cell.y0 + cell.H() * (0.42F - 0.06F * static_cast<float>(i % 2));
-        c.CircleFilled({leaf_x, leaf_y}, cell.W() * 0.075F, Color(accent, 0.65F));
-    }
-}
-
-// Small vector vignettes in the empty corners of the plus-shaped map keep the
-// screen feeling like a den without competing with the room cards.
-void DrawCozyCornerArt(const Canvas& c, const Rect& map_rect, float cell, float gap,
-                       const ui::UITheme& ui_theme, float font)
-{
-    const float gx = map_rect.x0 + (map_rect.W() - cell * 3.0F) * 0.5F;
-    const float gy = map_rect.y0 + (map_rect.H() - cell * 3.0F) * 0.5F;
-    const float half = gap * 0.5F;
-    const float radius = font * 0.5F;
-    const auto cell_rect = [&](int col, int row)
-    {
-        return Rect{gx + static_cast<float>(col) * cell + half,
-                    gy + static_cast<float>(row) * cell + half,
-                    gx + static_cast<float>(col + 1) * cell - half,
-                    gy + static_cast<float>(row + 1) * cell - half};
-    };
-    const float th = std::max(c.Px(1.0F), font * 0.08F);
-    DrawCozyDeskCorner(c, cell_rect(0, 0), ui_theme, font, th, radius);
-    DrawCozyTeaCorner(c, cell_rect(2, 0), ui_theme, font, th, radius);
-    DrawCozyArmchairCorner(c, cell_rect(0, 2), ui_theme, font, th, radius);
-    DrawCozyBookshelfCorner(c, cell_rect(2, 2), ui_theme, font, th, radius);
-}
-
 Rect RoomRect(const Rect& map_rect, float cell, int room)
 {
     const float gap = cell * 0.08F;
@@ -507,11 +313,7 @@ void DrawMapRoomCard(const Canvas& c, const DevRoomState& st, const Rect& rect, 
     c.Border(rect, Color(selected ? ui_theme.accent : ui_theme.border, 1.0F),
              c.Px(selected ? 2.6F : 1.1F), radius);
     const float inset = font * 0.55F;
-    const Rect glyph_rect{rect.x0 + inset, rect.y0 + inset, rect.x0 + inset + font * 1.55F,
-                          rect.y0 + inset + font * 1.55F};
-    c.Fill(glyph_rect, Color(selected ? ui_theme.card : ui_theme.accent_tint, 0.85F), font * 0.35F);
-    DrawRoomGlyph(c, room, glyph_rect, ui_theme, font);
-    const float tx = glyph_rect.x1 + font * 0.35F;
+    const float tx = rect.x0 + inset;
     float ty = rect.y0 + inset + font * 0.05F;
     std::string_view name = info.title;
     if (name.ends_with(" Hall"))
@@ -618,7 +420,6 @@ void DrawMapView(const Canvas& c, const DevRoomState& st, const Rect& body,
     c.Fill(horizontal, Color(ui_theme.accent_tint, 0.42F), corridor * 0.25F);
     c.Border(vertical, Color(ui_theme.border, 0.35F), c.Px(1.0F), corridor * 0.25F);
     c.Border(horizontal, Color(ui_theme.border, 0.35F), c.Px(1.0F), corridor * 0.25F);
-    DrawCozyCornerArt(c, map_rect, cell, cell * 0.08F, ui_theme, font);
     for (int room = 0; room < static_cast<int>(DevRoomRoom::Count); ++room)
     {
         DrawMapRoomCard(c, st, RoomRect(map_rect, cell, room), room, ui_theme, font);
@@ -865,10 +666,16 @@ void LoadIndexedCatalog(int (*count_fn)(), bool (*get_fn)(int, T&), std::vector<
 void DevRoomInitState(DevRoomState& st, const runtime::DevRoom& svc)
 {
     const Localization* saved_localization = st.localization;
+    auto preview = std::move(st.preview);
     st = DevRoomState{};
+    st.preview = std::move(preview);
     st.localization = saved_localization;
     LoadIndexedCatalog(svc.area_count, svc.area, st.areas);
     LoadIndexedCatalog(svc.scripted_count, svc.scripted, st.encounters, 1);
+    if (static_cast<std::size_t>(st.preview.encounter) >= st.encounters.size())
+    {
+        st.preview.encounter = 0;
+    }
     LoadIndexedCatalog(svc.enemy_count, svc.enemy, st.enemies);
     LoadIndexedCatalog(svc.flag_count, svc.flag, st.flags);
     LoadIndexedCatalog(svc.asset_count, svc.asset, st.assets);
@@ -1400,12 +1207,22 @@ void OpenDevRoom(OverlayState& ov, int room, int tab)
         PushToast(ov, "Dev Room unavailable (developer mode required)", ActiveTheme(ov).danger);
         return;
     }
+    if (room == runtime::kSandboxReturnRequest)
+    {
+        (void)ReturnSandbox(ov);
+        return;
+    }
     if (svc->load_catalog != nullptr && ov.cfg.host.disc != nullptr)
     {
         svc->load_catalog(ov.cfg.host.disc);
     }
     ov.dev_room.localization = &ov.localization;
     ui::DevRoomInitState(ov.dev_room, *svc);
+    ReadSandboxControls(ov);
+    if (room < 0 && !ov.dev_room.preview.bookmark.empty())
+    {
+        tab = static_cast<int>(DevRoomTab::Sandbox);
+    }
     if (tab >= 0)
     {
         ui::DevRoomOpenRoomAtTab(ov.dev_room, room, tab, *svc);
@@ -1424,10 +1241,73 @@ void OpenDevRoom(OverlayState& ov, int room, int tab)
 
 void DrawForcedDevRoomCapture(OverlayState& ov, std::string_view surface)
 {
+    // Each timed take starts from the same boundary. A restored clock must
+    // never cause an earlier command in the sequence to run again.
+    if (surface.contains(' '))
+    {
+        auto& preview = ov.dev_room.preview;
+        const auto& host = ov.cfg.host;
+        if (!host.game || !host.machine || !host.settings || !host.settings->developer_mode ||
+            AssistsLocked(ov))
+        {
+            return;
+        }
+        while (preview.replay_offset < surface.size())
+        {
+            auto take = surface.substr(preview.replay_offset);
+            const auto next = take.find('|');
+            take = take.substr(0, next);
+            std::uint64_t delay = 0;
+            if (const auto split = take.find('@'); split != std::string_view::npos)
+            {
+                const auto arg = take.substr(split + 1);
+                const auto end = arg.data() + arg.size();
+                const auto [ptr, error] = std::from_chars(arg.data(), end, delay);
+                if (ptr != end || error != std::errc{} || delay == 0)
+                {
+                    return;
+                }
+                take = take.substr(0, split);
+            }
+            if (!preview.replay_started)
+            {
+                if (auto stage = ParseSandboxStage(take); stage && StageSandbox(ov, *stage))
+                {
+                    preview.replay_started = true;
+                    core::Log::Info("dev", "Sandbox staged {} at {}", take, preview.started);
+                }
+                return;
+            }
+            const auto now = host.machine->VSync();
+            if (!delay || preview.bookmark.empty() || now < preview.started ||
+                now - preview.started < delay)
+            {
+                return;
+            }
+            const auto folder = preview.replay_index == 0
+                                    ? "devroom"
+                                    : std::format("devroom-{}", preview.replay_index);
+            // The capture presents the overlay again at the same clock tick.
+            const auto offset = preview.replay_offset;
+            preview.replay_offset = surface.size();
+            const bool captured = CaptureSandbox(ov, folder);
+            const bool restored = ReturnSandbox(ov);
+            core::Log::Info("dev", "Sandbox pair saved={} restored={}", captured, restored);
+            if (!restored || next == std::string_view::npos)
+            {
+                return;
+            }
+            preview.replay_offset = offset + next + 1;
+            ++preview.replay_index;
+            preview.replay_started = false;
+        }
+        return;
+    }
     ov.dev_room.localization = &ov.localization;
     if (ov.cfg.host.game != nullptr && ov.cfg.host.game->dev_room.area_count != nullptr)
     {
         ui::DevRoomInitState(ov.dev_room, ov.cfg.host.game->dev_room);
+        ReadSandboxControls(ov);
         const auto& names = kTabNames;
         const auto tab = std::ranges::find(names, surface);
         if (tab != names.end())

@@ -83,6 +83,7 @@ enum class DevRoomTab : std::uint8_t
     Assets,
     Diagnostics,
     Extensions,
+    Sandbox,
     Count,
 };
 
@@ -465,6 +466,57 @@ struct DevRoomHUDSnapshot
     char nearby_npc_role[kDevRoomNameMax]{};
 };
 
+// DevRoom is embedded in Game. The reserved query keeps all subsequent ABI offsets stable.
+// Older modules reject negative extension indices.
+inline constexpr int kSandboxQuery = -2;
+inline constexpr int kSandboxReturnRequest = 0x7FFF;
+inline constexpr int kSandboxEnemy = -2;
+inline constexpr int kSandboxParty = -1;
+inline constexpr int kSandboxAttack = 0;
+
+enum class SandboxKind : std::uint8_t
+{
+    Field,
+    Battle,
+    Ability,
+    Aura,
+    Menu,
+    Shop
+};
+
+struct SandboxStage
+{
+    SandboxKind kind = SandboxKind::Field;
+    int area = -1;
+    int encounter = -1;
+    int formation = -1;
+    int caster = kSandboxParty;
+    int effect = -1;
+    bool loop = false;
+    int dragon = -1;
+};
+
+[[nodiscard]] constexpr bool SandboxAbility(int id) noexcept
+{
+    // Empty "Noting" records have no retail command. Some have a standalone effect archive.
+    for (int reserved : {25, 80, 111, 112, 113, 127, 145, 146, 147, 148, 213, 214})
+    {
+        if (id == reserved)
+        {
+            return false;
+        }
+    }
+    return id >= kSandboxAttack && id <= 227;
+}
+
+struct SandboxServices
+{
+    bool (*stage)(const SandboxStage&) = nullptr;
+    bool (*active)() = nullptr;
+    bool (*refill)() = nullptr;
+    void (*finish)() = nullptr;
+};
+
 struct DevRoom
 {
     int (*area_count)();
@@ -578,5 +630,16 @@ struct DevRoom
                                int hp_override) = nullptr;
     bool (*return_to_saved_field)() = nullptr;
 };
+
+[[nodiscard]] inline const SandboxServices* Sandbox(const DevRoom& room) noexcept
+{
+    DevRoomExtension extension{};
+    if (!room.extension || !room.extension(kSandboxQuery, extension) || !extension.name ||
+        std::string_view(extension.name) != "sandbox.1")
+    {
+        return nullptr;
+    }
+    return static_cast<const SandboxServices*>(extension.context);
+}
 
 } // namespace runtime

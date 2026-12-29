@@ -1,19 +1,32 @@
+#include "compat/psx/state/snapshot.h"
 #include "engine/core/build_info.h"
+#include "engine/core/fs/fs.h"
+#include "engine/core/log/log.h"
 #include "engine/core/math/math.h"
+#include "engine/core/memory/raii.h"
 #include "engine/core/text/strings.h"
-#include "engine/feedback/visual_feedback.h"
+#include "engine/diagnostics/crash.h"
+#include "engine/modding/mod_catalog.h"
+#include "engine/platform/audio/null_audio.h"
+#include "engine/platform/os/os.h"
+#include "engine/platform/video/video.h"
+#include "engine/platform/window/host.h"
+#include "engine/runtime/machine.h"
 #include "engine/settings/options.h"
+#include "engine/settings/setting_text.h"
 #include "engine/settings/settings_table.h"
 #include "engine/ui/screens/dev_room_internal.h"
 #include "engine/ui/screens/internal.h"
+#include "engine/ui/screens/overlay.h"
 #include "engine/ui/toolkit/localization.h"
 #include "sdk/runtime/dev_room.h"
-#include "sdk/runtime/feedback.h"
+#include "sdk/runtime/game.h"
 
 #include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <format>
 #include <string>
 #include <string_view>
@@ -23,6 +36,440 @@
 namespace ui::detail
 {
 using namespace runtime;
+
+namespace
+{
+constexpr std::array kControls{
+    "video.scene_preset",   "video.modern_lighting", "video.radiance_cascades",
+    "video.modern_shadows", "video.soft_shadows",    "display.battle_occlusion_reveal",
+    "video.water_effects",  "video.weather",         "video.widescreen",
+    "video.ui_font",        "video.look_preset"};
+
+bool NextSetting(OverlayState& ov, std::size_t index)
+{
+    auto* settings = ov.cfg.host.settings;
+    const auto* spec = FindSetting(kControls[index]);
+    if (!settings || !spec)
+    {
+        return false;
+    }
+    if (spec->get_bool && spec->set_bool)
+    {
+        spec->set_bool(*settings, !spec->get_bool(*settings));
+    }
+    else if (spec->get_int && spec->set_int && !spec->choices.empty())
+    {
+        const auto next =
+            static_cast<std::size_t>(ChoiceIndexForValue(*spec, spec->get_int(*settings)) + 1);
+        const auto& choice = spec->choices[next % spec->choices.size()];
+        spec->set_int(*settings,
+                      choice.config_name == "custom" ? spec->choices.front().value : choice.value);
+    }
+    else
+    {
+        return false;
+    }
+    ApplyOverlayRuntimeSettings(ov);
+    return true;
+}
+
+std::string StageSetup(const SandboxStage& stage, std::uint64_t elapsed)
+{
+    // Simulator preview keys are mutually exclusive. The replay comment preserves
+    // caster, formation and timing that a single catalog index cannot encode.
+    const auto* actor = std::ranges::find(kCasters, stage.caster, &SandboxCaster::id);
+    const auto* name = actor == std::end(kCasters) ? "Leader" : actor->name;
+    std::string command;
+    std::string setup;
+    if (stage.kind == SandboxKind::Ability || stage.kind == SandboxKind::Aura)
+    {
+        const bool aura = stage.kind == SandboxKind::Aura;
+        const auto arena = stage.encounter > 0 ? std::to_string(stage.encounter)
+                                               : std::format("{}:{}", stage.area, stage.formation);
+        command = std::format("{} {} {} {}{}", aura ? "aura" : "spell", stage.effect, name, arena,
+                              stage.loop ? " loop" : "");
+        if (stage.dragon >= 0)
+        {
+            for (const auto& scene : kScenes)
+            {
+                if (scene.stage.dragon == stage.dragon)
+                {
+                    command = std::format("stage {}", scene.key);
+                }
+            }
+        }
+        if (aura || (stage.effect > 0 && stage.effect != 151))
+        {
+            setup = std::format("preview_{} = {}", aura ? "aura" : "ability", stage.effect);
+        }
+    }
+    else if (stage.encounter > 0)
+    {
+        command = std::format("boss {}", stage.encounter);
+    }
+    else if (stage.formation >= 0)
+    {
+        command = std::format("formation {} {}", stage.area, stage.formation);
+    }
+    else if (stage.caster >= 0)
+    {
+        command = std::format("stage {}", name);
+    }
+    else
+    {
+        for (const auto& scene : kScenes)
+        {
+            if (stage.kind == scene.stage.kind && stage.area == scene.stage.area)
+            {
+                command = std::format("stage {}", scene.key);
+                break;
+            }
+        }
+    }
+    if (setup.empty())
+    {
+        setup = stage.encounter > 0 ? std::format("preview_encounter = {}", stage.encounter)
+                : stage.area >= 0   ? std::format("preview_area = {}", stage.area)
+                : stage.kind == SandboxKind::Menu ? "menu = 1"
+                                                  : "preview_room = 4";
+    }
+    return std::format("# devroom {}\n# --offscreen --ui-open \"dev_room.{}@{}\"\n{}\n", command,
+                       command, elapsed, setup);
+}
+
+std::string SimulationSuite(const SandboxStage& stage, std::uint64_t now)
+{
+    // The suite runner accepts save mutations and requests. The live turn
+    // and its exact timing belong to the offscreen replay in setup.toml.
+    std::string suite = "[[cases]]\nid = \"devroom\"\nsuite = \"devroom\"\nstart = \"snapshot\"\n"
+                        "needs = [\"disc\", \"snapshot\"]\nunthrottled = true\n";
+    // The limit counts from boot, including the wait for a compatible restore boundary.
+    suite += std::format("frames = {}\n", std::max<std::uint64_t>(5000, now + 480));
+    if (stage.encounter > 0)
+    {
+        suite += std::format("battle_group = {}\n", stage.encounter);
+    }
+    else if (stage.area >= 0)
+    {
+        suite += std::format("area = {}\n", stage.area);
+    }
+    else if (stage.kind == SandboxKind::Menu)
+    {
+        suite += "menu = 1\n";
+    }
+    if (stage.kind == SandboxKind::Ability && stage.effect > 0)
+    {
+        suite += std::format("magic = {}\n", stage.effect);
+    }
+    return suite;
+}
+
+bool CaptureLook(OverlayState& ov, const std::filesystem::path& path)
+{
+    constexpr int width = 1280;
+    constexpr int height = 720;
+    ApplyOverlayRuntimeSettings(ov);
+    const core::memory::UniqueMalloc<unsigned char> pixels(
+        platform::gfx::AllocCapturedPresentFrame(width, height));
+    return pixels && platform::SaveRgb24PNG(path, {pixels.get(), width * height * 3}, width, 0, 0,
+                                            width, height);
+}
+}
+
+bool StageSandbox(OverlayState& ov, SandboxStage stage)
+{
+    auto& preview = ov.dev_room.preview;
+    auto* machine = ov.cfg.host.machine;
+    const auto* api = Sandbox(ov.cfg.host.game->dev_room);
+    if (!api || !api->stage || !api->active || api->active() || !machine || AssistsLocked(ov))
+    {
+        ov.dev_room.result = "Return from the current stage first.";
+        return false;
+    }
+    std::vector<std::uint8_t> bookmark;
+    if (machine->Snapshot(bookmark) != psx::SnapshotError::Ok)
+    {
+        ov.dev_room.result = "No safe snapshot yet. Resume the field and retry.";
+        return false;
+    }
+    if (!api->stage(stage))
+    {
+        ov.dev_room.result = "Check the actor, action and field state.";
+        return false;
+    }
+    preview.started = machine->VSync();
+    preview.stage = stage;
+    preview.bookmark = std::move(bookmark);
+    CloseAllMenus(ov);
+    return true;
+}
+
+bool ReturnSandbox(OverlayState& ov)
+{
+    const auto* api = Sandbox(ov.cfg.host.game->dev_room);
+    auto& preview = ov.dev_room.preview;
+    auto* machine = ov.cfg.host.machine;
+    if (!api || !api->active || !api->active() || !api->finish || !machine ||
+        preview.bookmark.empty() || machine->Restore(preview.bookmark) != psx::SnapshotError::Ok)
+    {
+        ov.dev_room.result = "No restorable bookmark at this frame.";
+        return false;
+    }
+    api->finish();
+    const auto& room = ov.cfg.host.game->dev_room;
+    DevRoomHUDSnapshot hud{};
+    if (room.hud_snapshot && room.hud_snapshot(hud))
+    {
+        core::Log::Info("dev", "Sandbox restored room {} cell {},{} at {}", hud.active_room_id,
+                        hud.player_x, hud.player_y, machine->VSync());
+    }
+    DevRoomDiagnostics diagnostics{};
+    if (room.diagnostics && room.diagnostics(diagnostics))
+    {
+        core::Log::Info("dev", "Sandbox restored actors={} party={}", diagnostics.actors_active,
+                        diagnostics.party_size);
+    }
+    std::vector<std::uint8_t>{}.swap(preview.bookmark);
+    preview.stage = {};
+    ov.dev_room.actors.clear();
+    ov.dev_room.enemies.clear();
+    SyncRestoredRng(*machine, ov.cfg.host.settings, ov.cfg.host.vanilla);
+    ClearRewindHistory(ov, machine->VSync());
+    if (auto* reporter = ov.cfg.host.crash_reporter ? ov.cfg.host.crash_reporter() : nullptr)
+    {
+        reporter->MarkRestoredTimeline();
+    }
+    if (preview.comparison)
+    {
+        (void)CompareSandbox(ov);
+    }
+    else
+    {
+        ApplyOverlayRuntimeSettings(ov);
+    }
+    if (ov.cfg.host.audio)
+    {
+        ov.cfg.host.audio->Flush();
+        ov.cfg.host.audio->ArmSmoothRamp();
+    }
+    CloseAllMenus(ov);
+    return true;
+}
+
+bool CompareSandbox(OverlayState& ov)
+{
+    auto* settings = ov.cfg.host.settings;
+    const auto* scene = FindSetting("video.scene_preset");
+    if (!settings || !scene || !scene->set_int || AssistsLocked(ov))
+    {
+        return false;
+    }
+    auto& saved = ov.dev_room.preview.comparison;
+    if (saved)
+    {
+        static_cast<VideoSettings&>(*settings) = *saved;
+        saved.reset();
+    }
+    else
+    {
+        saved = *settings;
+        scene->set_int(*settings, scene->get_int && scene->get_int(*settings) == 0 ? 3 : 0);
+    }
+    ApplyOverlayRuntimeSettings(ov);
+    return true;
+}
+
+bool CaptureSandbox(OverlayState& ov, std::string_view name)
+{
+    auto* settings = ov.cfg.host.settings;
+    const auto* scene = FindSetting("video.scene_preset");
+    const auto& preview = ov.dev_room.preview;
+    const auto* api = Sandbox(ov.cfg.host.game->dev_room);
+    if (!settings || !ov.cfg.host.machine || !api || !api->active || !api->active() ||
+        preview.bookmark.empty() || !scene || !scene->set_int || AssistsLocked(ov) ||
+        OverlayDataDir(ov).empty() || !core::fs::IsSafeRelativePath(name) ||
+        name.find_first_of("/\\") != std::string_view::npos)
+    {
+        return false;
+    }
+    const auto folder = OverlayDataDir(ov) / "screenshots" / name;
+    const auto now = ov.cfg.host.machine->VSync();
+    const auto spec = StageSetup(preview.stage, now > preview.started ? now - preview.started : 1);
+    const auto write = [&folder](const char* file, const std::string& body)
+    {
+        const auto path = folder / file;
+        return core::fs::EnsureParentDir(path) &&
+               core::fs::WriteFileAtomic(
+                   path, {reinterpret_cast<const std::uint8_t*>(body.data()), body.size()});
+    };
+    if (!write("setup.toml", spec) || !write("suite.toml", SimulationSuite(preview.stage, now)))
+    {
+        return false;
+    }
+    // Both presents sample the same game tick. Never toggle the process-wide vanilla lock.
+    VideoSettings& video = *settings;
+    const auto original = video;
+    scene->set_int(*settings, 0);
+    const bool reference = CaptureLook(ov, folder / "vanilla.png");
+    video = preview.comparison.value_or(original);
+    if (scene->get_int && scene->get_int(*settings) == 0)
+    {
+        scene->set_int(*settings, 3);
+    }
+    const bool enhanced = CaptureLook(ov, folder / "enhanced.png");
+    video = original;
+    ApplyOverlayRuntimeSettings(ov);
+    return reference && enhanced;
+}
+
+void ReadSandboxControls(OverlayState& ov)
+{
+    auto& st = ov.dev_room;
+    const auto* api = Sandbox(ov.cfg.host.game->dev_room);
+    if (!api || !api->active || !api->active())
+    {
+        st.preview.bookmark.clear();
+    }
+    st.render_controls.clear();
+    if (const auto* settings = ov.cfg.host.settings)
+    {
+        for (const auto* key : kControls)
+        {
+            const auto* spec = FindSetting(key);
+            st.render_controls.push_back(std::format("{}   {}", spec ? spec->label : key,
+                                                     FormatSettingValue(*settings, key)));
+        }
+    }
+    st.sprite_packs.clear();
+    st.active_extensions = 0;
+    const auto& mods = ov.cfg.mods;
+    if (!mods.count || !mods.lookup || !mods.enabled)
+    {
+        return;
+    }
+    const auto count = mods.count();
+    for (std::size_t i = 0; i < count; ++i)
+    {
+        const auto* pack = mods.lookup(i).pack;
+        if (pack && (pack->textures || pack->media) && !pack->native && pack->scripts.empty() &&
+            !modding::ListPackAssets(*pack, "media/sprite_extensions/").empty())
+        {
+            st.active_extensions += mods.enabled(i) ? 1U : 0U;
+            st.sprite_packs.emplace_back(
+                i, std::format("{}   {}", pack->name, mods.enabled(i) ? "Extended" : "Original"));
+        }
+    }
+}
+
+namespace
+{
+enum SandboxRow
+{
+    Session,
+    Showcase,
+    ActorStage,
+    Render,
+    Pack
+};
+
+void RefreshSandboxRows(DevRoomState& st, const DevRoom&)
+{
+    AppendRow(st, {.category = Session, .label = "Live session"});
+    int id = 0;
+    for (const auto& scene : kScenes)
+    {
+        AppendRow(st,
+                  {.id = id++, .category = Showcase, .label = scene.label, .search = scene.key});
+    }
+    for (const auto& caster : kCasters)
+    {
+        if (caster.id >= 0)
+        {
+            AppendRow(st, {.id = caster.id,
+                           .category = ActorStage,
+                           .label = std::format("Character   {}", caster.name)});
+        }
+    }
+    id = 0;
+    for (const auto& label : st.render_controls)
+    {
+        AppendRow(st, {.id = id++, .category = Render, .label = label});
+    }
+    for (const auto& [index, label] : st.sprite_packs)
+    {
+        AppendRow(st, {.id = static_cast<int>(index), .category = Pack, .label = label});
+    }
+}
+
+void SelectSandboxRow(DevRoomState& st, const DevRoom& svc, const DevRoomRow& row)
+{
+    const bool active = !st.preview.bookmark.empty();
+    st.details.push_back(row.label);
+    switch (row.category)
+    {
+    case Session:
+    {
+        DevRoomDiagnostics diagnostics{};
+        if (svc.diagnostics && svc.diagnostics(diagnostics))
+        {
+            st.details.push_back(std::format("Area {:03}   {} actors   BGM {}", diagnostics.area,
+                                             diagnostics.actors_active, diagnostics.bgm));
+        }
+        const auto stats = platform::gfx::GetVideoStats();
+        st.details.push_back(std::format("{:.2f} ms   {:.2f} ms draw   {}x", stats.frame_time_ms,
+                                         stats.draw_time_ms, stats.internal_res));
+        st.details.push_back(
+            std::format("{} batches   {} triangles", stats.gpu_batches, stats.gpu_triangles));
+        st.details.push_back(std::format("{} of {} sprite packs enabled", st.active_extensions,
+                                         st.sprite_packs.size()));
+        st.details.emplace_back("Training > Abilities for casts and attacks");
+        st.details.emplace_back("Bestiary > Bosses or Enemies for fights");
+        AddAction(st, kActReturn, "Return to bookmark", false, !active);
+        AddAction(st, kActCompare,
+                  st.preview.comparison ? "Restore scene" : "Compare Vanilla and HD");
+        AddAction(st, kActRefill, "Refill battle HP and AP", false, !active);
+        AddAction(st, kActCapture, "Capture pair and setup", false, !active);
+        break;
+    }
+    case Render:
+        AddAction(st, kActRender, "Next setting");
+        break;
+    case Pack:
+        st.details.emplace_back("Changes the whole texture pack.");
+        AddAction(st, kActPack, "Toggle sprite pack");
+        break;
+    default:
+        st.details.emplace_back(active ? "Return to the bookmark before staging again."
+                                       : "F9 opens the return and capture controls.");
+        AddAction(st, kActStage, "Stage on disc", false, active);
+        break;
+    }
+}
+
+SandboxStage SelectedStage(const DevRoomState& st, const DevRoomRow& row)
+{
+    switch (static_cast<DevRoomTab>(st.tab))
+    {
+    case DevRoomTab::Bosses:
+        return {SandboxKind::Battle, row.area, row.id};
+    case DevRoomTab::Enemies:
+        return {SandboxKind::Battle, row.area, -1, row.formation};
+    case DevRoomTab::Abilities:
+        return {row.synthetic ? SandboxKind::Aura : SandboxKind::Ability,
+                st.preview.area,
+                st.preview.formation >= 0 || st.encounters.empty()
+                    ? -1
+                    : st.encounters[static_cast<std::size_t>(st.preview.encounter)].id,
+                st.preview.formation,
+                kCasters[st.preview.caster].id,
+                row.id,
+                !row.synthetic && st.preview.loop};
+    default:
+        return row.category == ActorStage ? SandboxStage{SandboxKind::Field, 13, -1, -1, row.id}
+                                          : kScenes[row.id].stage;
+    }
+}
+}
 
 // ---- Shared UI helpers --------------------------------------------------------
 
@@ -43,7 +490,8 @@ int BytesToKiB(int bytes)
 
 int RoomForTab(int tab)
 {
-    static constexpr std::array<std::pair<DevRoomTab, DevRoomRoom>, 16> kTabRooms{{
+    static constexpr std::array<std::pair<DevRoomTab, DevRoomRoom>, 17> kTabRooms{{
+        {DevRoomTab::Sandbox, DevRoomRoom::Arena},
         {DevRoomTab::Battle, DevRoomRoom::Arena},
         {DevRoomTab::Actors, DevRoomRoom::Arena},
         {DevRoomTab::Sprites, DevRoomRoom::Arena},
@@ -91,8 +539,9 @@ std::array<int, static_cast<std::size_t>(kRoomSubCapacity)> TabsForRoom(int room
                 static_cast<int>(DevRoomTab::Party), -1, -1};
     case DevRoomRoom::Arena:
     default:
-        return {static_cast<int>(DevRoomTab::Battle), static_cast<int>(DevRoomTab::Actors),
-                static_cast<int>(DevRoomTab::Sprites), static_cast<int>(DevRoomTab::Flags), -1};
+        return {static_cast<int>(DevRoomTab::Sandbox), static_cast<int>(DevRoomTab::Battle),
+                static_cast<int>(DevRoomTab::Actors), static_cast<int>(DevRoomTab::Sprites),
+                static_cast<int>(DevRoomTab::Flags)};
     }
 }
 
@@ -192,7 +641,7 @@ std::string CharacterNameFor(const runtime::DevRoom& svc, int index)
 
 void AppendRow(DevRoomState& st, DevRoomRow row)
 {
-    row.search = Lower(row.label);
+    row.search = row.search.empty() ? Lower(row.label) : Lower(row.label) + " " + row.search;
     st.rows.push_back(std::move(row));
 }
 
@@ -1084,7 +1533,8 @@ bool ExecuteImmediateAction(DevRoomState& st, const runtime::DevRoom& svc, const
 
 void RefreshRows(DevRoomState& st, const runtime::DevRoom& svc)
 {
-    static constexpr std::array<std::pair<DevRoomTab, RefreshTabRowsFn>, 15> kBuilders{{
+    static constexpr std::array<std::pair<DevRoomTab, RefreshTabRowsFn>, 16> kBuilders{{
+        {DevRoomTab::Sandbox, RefreshSandboxRows},
         {DevRoomTab::Areas, RefreshAreaRows},
         {DevRoomTab::Battles, RefreshBattleFormationRows},
         {DevRoomTab::Bosses, RefreshBossRows},
@@ -1121,7 +1571,8 @@ void RefreshRows(DevRoomState& st, const runtime::DevRoom& svc)
 
 void RefreshSelection(DevRoomState& st, const runtime::DevRoom& svc)
 {
-    static constexpr std::array<std::pair<DevRoomTab, SelectTabRowFn>, 15> kSelectors{{
+    static constexpr std::array<std::pair<DevRoomTab, SelectTabRowFn>, 16> kSelectors{{
+        {DevRoomTab::Sandbox, SelectSandboxRow},
         {DevRoomTab::Areas, SelectAreaRow},
         {DevRoomTab::Battles, SelectBattleFormationRow},
         {DevRoomTab::Bosses, SelectBossRow},
@@ -1227,7 +1678,23 @@ void EnterRoom(DevRoomState& st, int room, const runtime::DevRoom& svc)
 void CycleChoice(DevRoomState& st, const DevRoomActionView& action, int delta,
                  const runtime::DevRoom& svc)
 {
-    if (action.id == kActChoiceFormation)
+    if (action.id == kActCaster)
+    {
+        constexpr int count = static_cast<int>(std::size(kCasters));
+        st.preview.caster = (st.preview.caster + delta + count) % count;
+    }
+    else if (action.id == kActArena && !st.encounters.empty())
+    {
+        const int count = static_cast<int>(st.encounters.size());
+        st.preview.area = -1;
+        st.preview.formation = -1;
+        st.preview.encounter = (st.preview.encounter + delta + count) % count;
+    }
+    else if (action.id == kActLoop)
+    {
+        st.preview.loop = !st.preview.loop;
+    }
+    else if (action.id == kActChoiceFormation)
     {
         st.formation_choice =
             (st.formation_choice + delta + kFormationSlotCount) % kFormationSlotCount;
@@ -1251,56 +1718,56 @@ void CycleChoice(DevRoomState& st, const DevRoomActionView& action, int delta,
         core::math::Clamp(action_cursor, 0, std::max(0, static_cast<int>(st.actions.size()) - 1));
 }
 
-static ActionResult PreviewEffect(const runtime::DevRoom& svc, const DevRoomRow& row)
-{
-    constexpr int kLevel = 3;
-    constexpr std::int16_t kOriginX = 102;
-    constexpr std::int16_t kTargetX = 200;
-    constexpr std::int16_t kStageY = 120;
-    if (row.synthetic)
-    {
-        const auto& aura = kPreviewAuras[static_cast<std::size_t>(row.id)];
-        FieldEnvironment field{};
-        field.region = SceneBattle;
-        field.combatant_count = 1U;
-        field.combatants[0] = {.screen_x = kTargetX,
-                               .screen_y = kStageY,
-                               .status_flags = aura.status,
-                               .aura_flags =
-                                   static_cast<std::uint16_t>(SceneAuraActive | aura.flags),
-                               .form_or_stat_hint = aura.hint,
-                               .surface = {},
-                               .view_z = 0.0F};
-        EmitSustainedBattleAuras(field, kLevel, 0U);
-        return ActionResult::Close;
-    }
-    runtime::DevRoomAbility ability{};
-    if (svc.ability == nullptr || !svc.ability(row.id, ability))
-    {
-        return ActionResult::Failed;
-    }
-    FeedbackEvent ev{};
-    ev.cue = FeedbackCueID::SpellCast;
-    ev.spell_id = static_cast<std::uint16_t>(ability.id);
-    ev.power = static_cast<std::uint8_t>(ability.power);
-    ev.element_mask = static_cast<std::uint16_t>(ability.element);
-    ev.origin_x = kOriginX;
-    ev.origin_y = kStageY;
-    ev.screen_x = kTargetX;
-    ev.screen_y = kStageY;
-    DispatchVisualFeedbackEvent(ev, kLevel, kLevel);
-    ev.cue = FeedbackCueID::SpellImpact;
-    DispatchVisualFeedbackEvent(ev, kLevel, kLevel);
-    return ActionResult::Close;
-}
-
 ActionResult ExecuteAction(DevRoomState& st, const runtime::DevRoom& svc, const DevRoomRow& row,
                            const DevRoomActionView& action, OverlayState& ov)
 {
     const int id = action.id;
-    if (id == kActPreviewEffect)
+    if (id == kActCastHere)
     {
-        return PreviewEffect(svc, row);
+        st.preview.area = row.area;
+        st.preview.formation = row.formation;
+        DevRoomOpenRoomAtTab(st, 0, static_cast<int>(DevRoomTab::Abilities), svc);
+        return ActionResult::Done;
+    }
+    if (id == kActPreviewEffect || id == kActStage)
+    {
+        return StageSandbox(ov, SelectedStage(st, row)) ? ActionResult::Close
+                                                        : ActionResult::Failed;
+    }
+    if (id == kActReturn)
+    {
+        return ReturnSandbox(ov) ? ActionResult::Close : ActionResult::Failed;
+    }
+    if (id == kActCompare || id == kActCapture || id == kActRefill || id == kActRender ||
+        id == kActPack)
+    {
+        bool changed = false;
+        const auto* api = Sandbox(svc);
+        const auto index = static_cast<std::size_t>(row.id);
+        switch (id)
+        {
+        case kActCompare:
+            changed = CompareSandbox(ov);
+            break;
+        case kActCapture:
+            changed = CaptureSandbox(ov, "devroom");
+            break;
+        case kActRefill:
+            changed = api && api->refill && api->refill();
+            break;
+        case kActRender:
+            changed = NextSetting(ov, index);
+            break;
+        case kActPack:
+            changed = ov.cfg.mods.toggle && ov.cfg.mods.count && index < ov.cfg.mods.count() &&
+                      ov.cfg.mods.toggle(index);
+            break;
+        }
+        st.result = changed ? (id == kActCapture ? "Saved screenshots/devroom" : "Applied.")
+                            : "Unavailable in this scene.";
+        ReadSandboxControls(ov);
+        RefreshAll(st, svc);
+        return changed ? ActionResult::Done : ActionResult::Failed;
     }
     if (id == kActExtension)
     {

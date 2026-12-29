@@ -40,6 +40,7 @@ extern "C"
 #include "engine/area/collision/collision.h"
 #include "engine/area/encounter/encounter.h"
 #include "engine/area/map/map.h"
+#include "engine/emi/loader/emi.h"
 #include "engine/game/00/data.h"
 #include "engine/party/character/character.h"
 #include "engine/party/item/item.h"
@@ -124,6 +125,62 @@ int WrapCycle(int value, int delta, int count)
     return ((value + delta) % count + count) % count;
 }
 
+bool CanSafelyEnterDevRoomFromField() noexcept;
+
+using runtime::SandboxStage;
+
+bool SandboxActive()
+{
+    return Runtime().sandbox.step != SandboxStep::Idle;
+}
+
+void FinishSandbox()
+{
+    if (SandboxActive())
+    {
+        s_runtime.state = Runtime().sandbox.bookmark;
+        s_runtime.active_bgm_id = Runtime().sandbox.bgm;
+        ClearCatalogCaches();
+        s_runtime.pending = {};
+        Runtime().sandbox = {};
+    }
+}
+
+bool StartSandbox(const SandboxStage& request)
+{
+    if (SandboxActive() || !s_runtime.state.enabled || !FieldIdle() ||
+        s_runtime.pending.kind != PendingKind::None || !EMI_IsReady() ||
+        !ValidSandboxStage(request, AREA_COUNT, BATTLE_ENC_COUNT))
+    {
+        return false;
+    }
+    const bool lab = g_GameAreaId == kDevRoomAreaID && s_runtime.fsm.IsInDevRoom();
+    if (!lab && !CanSafelyEnterDevRoomFromField())
+    {
+        return false;
+    }
+    auto stage = request;
+    if (stage.encounter > 0)
+    {
+        const auto row = ScriptedCatalogEntry(stage.encounter);
+        if (!row)
+        {
+            return false;
+        }
+        stage.area = row->area;
+    }
+    if (stage.encounter == BATTLE_ENC_GAIST && stage.caster == runtime::kSandboxParty)
+    {
+        stage.caster = CHAR_ID_RYU_ADULT;
+    }
+    Runtime().sandbox = {stage, SandboxStep::Chapter, s_runtime.state, s_runtime.active_bgm_id};
+    ClearCatalogCaches();
+    BookmarkBattlePreviewIfInDevRoom();
+    return true;
+}
+
+runtime::SandboxServices s_services{StartSandbox, SandboxActive, RefillSandbox, FinishSandbox};
+
 int DevRoomExtensionCount()
 {
     return static_cast<int>(s_runtime.registry.extensions.size());
@@ -131,6 +188,11 @@ int DevRoomExtensionCount()
 
 bool DevRoomExtensionAt(int index, runtime::DevRoomExtension& out)
 {
+    if (index == runtime::kSandboxQuery)
+    {
+        out = {.name = "sandbox.1", .context = &s_services};
+        return true;
+    }
     if (index < 0 || std::cmp_greater_equal(index, s_runtime.registry.extensions.size()))
     {
         return false;
@@ -1079,6 +1141,7 @@ bool DevRoomInvokeNpcChoice(int npc_index, int choice_index, char* result, std::
 
 void ClearDevRoomSessionState()
 {
+    Runtime().sandbox = {};
     s_runtime.pending = {};
     s_runtime.state.ResetAll();
     s_runtime.registry.dirty = false;
@@ -1182,7 +1245,7 @@ void TickBattlePreviewReturn()
 
 bool EnsurePendingFormationLoaded()
 {
-    if (std::cmp_equal(g_GameAreaId, kDevRoomAreaID) &&
+    if (!SandboxActive() && std::cmp_equal(g_GameAreaId, kDevRoomAreaID) &&
         LoadEncounterBlockIntoRam(Runtime().pending.area))
     {
         return true;
@@ -1212,8 +1275,12 @@ bool StepPendingFormation()
     {
         core::Log::Warn("dev", "formation {} in area {} could not be built",
                         Runtime().pending.formation, Runtime().pending.area);
-        if (Runtime().fsm.phase == layout::Phase::BattlePreview &&
-            Runtime().fsm.BeginReturnFromBattle())
+        if (SandboxActive())
+        {
+            Runtime().sandbox.step = SandboxStep::Return;
+        }
+        else if (Runtime().fsm.phase == layout::Phase::BattlePreview &&
+                 Runtime().fsm.BeginReturnFromBattle())
         {
             (void)Runtime().fsm.CompleteTransition();
         }
@@ -1346,7 +1413,7 @@ bool StepPendingEncounter()
     {
         return false;
     }
-    if (Runtime().pending.stage_preview &&
+    if (!SandboxActive() && Runtime().pending.stage_preview &&
         (fight->id == BATTLE_ENC_BULLY || fight->id == BATTLE_ENC_GAZER ||
          fight->id == BATTLE_ENC_AMMONITE || fight->id == BATTLE_ENC_WORKER_OPERATOR))
     {
@@ -1383,7 +1450,7 @@ bool StepPendingAction()
         const bool fishing =
             g_GameMode == GAME_MODE_FISHING && std::cmp_equal(g_GameAreaId, Runtime().pending.area);
         const bool done = fishing || StepAreaWarp(Runtime().pending.area);
-        if (done && Runtime().pending.area != kDevRoomAreaID)
+        if (done && !SandboxActive() && Runtime().pending.area != kDevRoomAreaID)
         {
             ResetWorldRoomState();
         }
@@ -1407,6 +1474,9 @@ bool StepPendingAction()
 
 void OnDevRoomStateRestored()
 {
+    // Actor slots and the field camera are part of the restored image. Only
+    // host-side preview state and transient enemy records need unwinding.
+    FinishSandbox();
     if (!std::cmp_equal(g_GameAreaId, kDevRoomAreaID))
     {
         ClearDevRoomSessionState();
@@ -1646,7 +1716,7 @@ bool LaunchInArenaFormation(int area, int formation)
 
 bool QueueWarp(int area)
 {
-    if (g_GameMode != GAME_MODE_FIELD || area < 0 || area >= AREA_COUNT)
+    if (SandboxActive() || g_GameMode != GAME_MODE_FIELD || area < 0 || area >= AREA_COUNT)
     {
         return false;
     }
@@ -1661,7 +1731,8 @@ bool QueueWarp(int area)
 
 bool QueueEncounter(int encounter)
 {
-    if (g_GameMode != GAME_MODE_FIELD || encounter <= 0 || encounter >= BATTLE_ENC_COUNT)
+    if (SandboxActive() || g_GameMode != GAME_MODE_FIELD || encounter <= 0 ||
+        encounter >= BATTLE_ENC_COUNT)
     {
         return false;
     }
@@ -1682,8 +1753,8 @@ bool QueueEncounter(int encounter)
 
 bool QueueFormation(int area, int formation)
 {
-    if (g_GameMode != GAME_MODE_FIELD || area < 0 || area >= AREA_COUNT || formation < 0 ||
-        formation >= kDevFormationSlots)
+    if (SandboxActive() || g_GameMode != GAME_MODE_FIELD || area < 0 || area >= AREA_COUNT ||
+        formation < 0 || formation >= kDevFormationSlots)
     {
         return false;
     }
@@ -1698,7 +1769,7 @@ bool QueueFormation(int area, int formation)
 
 bool QueueCharacter(int index, PendingKind kind)
 {
-    if (g_GameMode != GAME_MODE_FIELD || index < 0 || index >= CHAR_INDEX_COUNT)
+    if (SandboxActive() || g_GameMode != GAME_MODE_FIELD || index < 0 || index >= CHAR_INDEX_COUNT)
     {
         return false;
     }
@@ -1708,7 +1779,8 @@ bool QueueCharacter(int index, PendingKind kind)
 
 bool EnterWorldRoom()
 {
-    if (s_runtime.pending.kind != PendingKind::None || !CanSafelyEnterDevRoomFromField())
+    if (SandboxActive() || s_runtime.pending.kind != PendingKind::None ||
+        !CanSafelyEnterDevRoomFromField())
     {
         core::Log::Warn("dev", "Refused Dev Room entry outside safe idle field (area={}, mode={})",
                         static_cast<int>(g_GameAreaId), static_cast<int>(g_GameMode));
@@ -1729,7 +1801,8 @@ bool EnterWorldRoom()
 
 bool ExitWorldRoom()
 {
-    if (g_GameMode != GAME_MODE_FIELD || s_runtime.pending.kind != PendingKind::None ||
+    if (SandboxActive() || g_GameMode != GAME_MODE_FIELD ||
+        s_runtime.pending.kind != PendingKind::None ||
         std::cmp_not_equal(g_GameAreaId, kDevRoomAreaID) || !s_runtime.fsm.IsInDevRoom())
     {
         return false;
@@ -1758,6 +1831,10 @@ bool ExitWorldRoom()
 
 int TakeDevRoomOpenRequest()
 {
+    if (Runtime().sandbox.step == SandboxStep::Return)
+    {
+        return runtime::kSandboxReturnRequest;
+    }
     return s_runtime.state.workbench_request.TakeRoom();
 }
 
@@ -1861,9 +1938,17 @@ void DevRoomTick()
     {
         g_EncounterSteps = 0U;
     }
-    TickBattlePreviewReturn();
-    TickWorldRoomInit();
-    if (g_GameMode == GAME_MODE_FIELD && std::cmp_equal(g_GameAreaId, kDevRoomAreaID))
+    if (SandboxActive())
+    {
+        TickSandbox();
+    }
+    else
+    {
+        TickBattlePreviewReturn();
+        TickWorldRoomInit();
+    }
+    if (!SandboxActive() && g_GameMode == GAME_MODE_FIELD &&
+        std::cmp_equal(g_GameAreaId, kDevRoomAreaID))
     {
         if (Runtime().pending.kind == PendingKind::None)
         {
@@ -1888,6 +1973,10 @@ void DevRoomTick()
     {
         core::Log::Warn("dev", "queued action timed out in area {} mode {}",
                         static_cast<int>(g_GameAreaId), static_cast<int>(g_GameMode));
+        if (SandboxActive())
+        {
+            Runtime().sandbox.step = SandboxStep::Return;
+        }
         RollbackPendingAction();
     }
 }
