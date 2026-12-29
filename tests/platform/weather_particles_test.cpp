@@ -445,6 +445,15 @@ TEST_CASE("weather_particles: Oklab shift, rotated quads, camera anchor, empty-p
         0.5F * (verts[kVerticesPerWeatherParticle].x + verts[kVerticesPerWeatherParticle + 1].x);
     CHECK(anchored_cx < 140.0F);
     CHECK(screen_cx == doctest::Approx(160.0F).epsilon(0.01));
+    // World-anchored bursts survive same-area weather changes but clear on area transitions,
+    // while screen-space particles persist.
+    SetWeatherOverride(MakeDefaultWeatherConfig(WeatherPreset::Rain, 1.0F));
+    StepWeatherParticles(0.05F, 0U);
+    ClearWeatherOverride();
+    StepWeatherParticles(0.05F, 0U);
+    CHECK(ActiveParticleCount() == 2U);
+    StepWeatherParticles(0.05F, 5U);
+    CHECK(ActiveParticleCount() == 1U);
     ClearParticles();
 
     // Top-8 brightest selection and widescreen logical X alignment.

@@ -509,7 +509,6 @@ private:
 
 static void SeedStage(int area, int encounter)
 {
-    const ScopedFeedbackSuppress suppress_feedback;
     const Visit visit = StageVisit(area, encounter);
     // The title overlay owns the EXP curves, quest flags, inventory and spell grants.
     // It may wait for a character archive and must run on the game worker.
@@ -653,6 +652,7 @@ int SimStartStage(int area, int encounter)
     {
         return false;
     }
+    const ScopedFeedbackSuppress suppress_feedback;
     SeedStage(area, encounter);
     if (area == AREA_ID_CLIFF_GAIST)
     {

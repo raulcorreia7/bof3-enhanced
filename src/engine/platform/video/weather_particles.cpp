@@ -271,13 +271,15 @@ struct ParticleSOA
     std::size_t count = 0U;
     std::uint32_t rng = kDefaultSeed;
     std::uint32_t light_serial = 0U;
-    std::uint16_t ambient_area = 0U;
+    static constexpr std::uint16_t kUnsetArea = 0xFFFFU;
+    std::uint16_t ambient_area = kUnsetArea;
     WeatherPreset ambient_preset = WeatherPreset::Clear;
     float spawn_accum = 0.0F;
 
     void Reset() noexcept
     {
         count = 0U;
+        ambient_area = kUnsetArea;
         spawn_accum = 0.0F;
     }
 
@@ -789,15 +791,26 @@ void StepWeatherSpawnerLocked(ParticleSOA& pool, const WeatherConfig& cfg, std::
 {
     const float rate = SpawnRateFor(cfg);
     const auto preset = rate > 0.0F ? cfg.preset : WeatherPreset::Clear;
-    // Ambient particles and their lights belong to a room. Spell and script bursts
-    // have independent lifetimes even when a room changes its weather.
-    if (pool.ambient_area != area_id || pool.ambient_preset != preset)
+    // Ambient particles belong to the current room and weather. World-anchored bursts
+    // (such as door warps) belong to the previous room's coordinate space and must not
+    // persist across area transitions, while surviving same-room weather changes.
+    const bool had_area = pool.ambient_area != ParticleSOA::kUnsetArea;
+    const bool area_changed = had_area && pool.ambient_area != area_id;
+    const bool preset_changed = pool.ambient_preset != preset;
+    if (area_changed || preset_changed || !had_area)
     {
-        for (auto i = pool.count; i != 0U; --i)
+        if (area_changed || preset_changed)
         {
-            if ((pool.flags[i - 1U] & kParticleFlagAmbient) != 0U)
+            const std::uint8_t evict_mask =
+                area_changed
+                    ? static_cast<std::uint8_t>(kParticleFlagAmbient | kParticleFlagWorldAnchored)
+                    : kParticleFlagAmbient;
+            for (auto i = pool.count; i != 0U; --i)
             {
-                pool.RemoveAt(i - 1U);
+                if ((pool.flags[i - 1U] & evict_mask) != 0U)
+                {
+                    pool.RemoveAt(i - 1U);
+                }
             }
         }
         pool.spawn_accum = 0.0F;
