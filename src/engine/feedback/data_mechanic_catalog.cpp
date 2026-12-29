@@ -1451,12 +1451,12 @@ constexpr float kHitCone = 1.15F;
 constexpr float kCritSpeedMul = 1.25F;
 constexpr float kCritSizeMul = 1.15F;
 constexpr float kCritLifeMul = 1.12F;
-constexpr float kHighTierSpreadX = 0.08F;
+constexpr float kHighTierRadiusPx = 20.0F;
 constexpr float kHighTierSpreadY = 0.06F;
-constexpr float kLowTierSpreadX = 0.045F;
+constexpr float kLowTierRadiusPx = 12.0F;
 constexpr float kLowTierSpreadY = 0.035F;
-constexpr float kProfileSizeBase = 1.10F;
-constexpr float kProfileSizePerTier = 0.26F;
+constexpr float kProfileSizeBase = 0.90F;
+constexpr float kProfileSizePerTier = 0.18F;
 constexpr float kEmissiveSubtle = 0.35F;
 constexpr float kEmissiveElemental = 0.68F;
 constexpr float kEmissiveRadiant = 0.90F;
@@ -1551,7 +1551,8 @@ platform::gfx::ParticleEmitParams MakeProfileEmit(const AbilityVisualProfile& pr
         .count = std::max<std::size_t>(1U, ctx.count),
         .origin_x = target.norm_x,
         .origin_y = target.norm_y,
-        .spread_x = (high_tier ? kHighTierSpreadX : kLowTierSpreadX),
+        .spread_x = (high_tier ? kHighTierRadiusPx : kLowTierRadiusPx) /
+                    static_cast<float>(platform::gfx::ActiveVisualViewportWidth()),
         .spread_y = (high_tier ? kHighTierSpreadY : kLowTierSpreadY),
         .speed = prof.speed * (ctx.crit ? kCritSpeedMul : 1.0F),
         .size = (kProfileSizeBase + (kProfileSizePerTier * static_cast<float>(prof.tier))) *
@@ -1792,18 +1793,15 @@ BuildActiveSpellTrail(const FieldEnvironment& field, std::uint64_t tick, int lev
     constexpr std::uint64_t kStrongTicks = 2U;
     constexpr float kMoteSize = 0.39F;
     constexpr float kMoteLife = 0.21F;
-    constexpr float kMoteOpacity = 0.78F;
+    constexpr float kMoteOpacity = 0.54F;
     constexpr float kRadiusPx = 5.0F;
     constexpr float kSpreadY = 0.018F;
     constexpr float kMoteSpeed = 0.21F;
     constexpr float kMoteCone = 0.76F;
     constexpr float kMoteEmission = 0.32F;
     const auto period = level == 1 ? kSubtleTicks : level == 2 ? kBalancedTicks : kStrongTicks;
-    // Inferno columns and Firebreath/Icebreath motes have their own moving
-    // sources. The cached command panel position is above the caster's back.
     if (level <= 0 || !field.active_bmagic_id ||
-        field.active_bmagic_id == platform::gfx::kInfernoModule ||
-        field.active_bmagic_id == platform::gfx::kFirebreathModule || tick % period != 0U)
+        platform::gfx::HasMovingCastSource(field.active_bmagic_id) || tick % period != 0U)
     {
         return std::nullopt;
     }
@@ -1853,21 +1851,11 @@ BuildActiveSpellTrail(const FieldEnvironment& field, std::uint64_t tick, int lev
     plume.speed = std::min(plume.speed, kMoteSpeed);
     plume.alpha_scale *= kMoteOpacity;
     plume.size *= kMoteSize * platform::gfx::VisualIntensityScale(level);
-    // Kyrie and its learned variant alternate shafts with diamond highlights
-    // over the receivers. Generic holy motes lose both parts of the silhouette.
+    // Keep alternating accents at mote scale when another archive reuses this profile.
     if (prof.primary_kind == PK::SacredSigil && prof.secondary_kind == PK::LightBeam &&
         prof.family == MF::SummonUltimate)
     {
-        constexpr float kShaftSize = 1.65F;
-        constexpr float kSigilSize = 1.12F;
-        constexpr float kColumnWidth = 12.0F;
-        constexpr float kLife = 0.34F;
-        const bool beam = (tick / period) % 2U == 0U;
-        plume.kind = beam ? prof.secondary_kind : prof.primary_kind;
-        plume.size = beam ? kShaftSize : kSigilSize;
-        plume.life_sec = kLife;
-        plume.spread_x =
-            kColumnWidth / static_cast<float>(platform::gfx::ActiveVisualViewportWidth());
+        plume.kind = (tick / period) % 2U == 0U ? prof.secondary_kind : prof.primary_kind;
     }
     return platform::gfx::MakeBurstMotif(anchor, plume);
 }
