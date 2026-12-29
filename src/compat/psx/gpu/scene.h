@@ -130,7 +130,8 @@ enum
 {
     SceneAnchorCenter = 0,
     SceneAnchorLeft = -1,
-    SceneAnchorRight = 1
+    SceneAnchorRight = 1,
+    SceneFullMargin = INT8_MAX
 };
 
 typedef struct
@@ -162,6 +163,7 @@ typedef struct
     // Live actors lead the array. Walkable scenery, if any, follows them
     // and ends at the first entry without a surface.
     uint8_t combatant_count;
+    // Signed pan in pixels. The two limits reserve an entire visible margin.
     int8_t stage_anchor;
     uint8_t stage_top;
     BattleCombatantVisual combatants[SCENE_MAX_BATTLE_COMBATANTS];
