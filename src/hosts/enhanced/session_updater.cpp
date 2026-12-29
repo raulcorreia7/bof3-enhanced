@@ -93,11 +93,17 @@ struct SessionUpdater::Impl
 
     SessionUpdaterConfig cfg;
     std::string status = "Ready to check for updates";
+    std::string progress_version;
+    std::string last_error;
+    std::size_t downloaded_bytes = 0U;
+    std::size_t total_bytes = 0U;
+    float progress_fraction = 0.0F;
     core::StateMachine<UpdateLifecyclePhase, CanTransitionUpdateLifecycle> phase{
         UpdateLifecyclePhase::Idle};
     std::optional<UpdateCheck> cached_check;
     std::optional<ui::UpdatePromptInfo> pending_prompt;
     std::atomic<bool> has_pending_prompt{false};
+    std::atomic<bool> cancel_requested{false};
     std::uint64_t next_prompt_id = 1U;
     std::atomic<bool>& quit_requested;
 
@@ -202,6 +208,28 @@ struct SessionUpdater::Impl
         status = std::move(next);
     }
 
+    void SetProgress(std::size_t downloaded, std::size_t total, float fraction,
+                     std::string version = {})
+    {
+        const std::lock_guard<std::mutex> lock(state_mutex);
+        downloaded_bytes = downloaded;
+        total_bytes = total;
+        progress_fraction = fraction;
+        if (!version.empty())
+        {
+            progress_version = std::move(version);
+        }
+    }
+
+    void ClearProgress()
+    {
+        const std::lock_guard<std::mutex> lock(state_mutex);
+        downloaded_bytes = 0U;
+        total_bytes = 0U;
+        progress_fraction = 0.0F;
+        last_error.clear();
+    }
+
     void Fail(std::string next_status)
     {
         std::function<void(UpdateLifecyclePhase)> observer;
@@ -209,6 +237,7 @@ struct SessionUpdater::Impl
         {
             const std::lock_guard<std::mutex> lock(state_mutex);
             status = std::move(next_status);
+            last_error = status;
             transitioned = phase.Transition(UpdateLifecyclePhase::Failed, status);
             if (transitioned)
             {
@@ -218,6 +247,21 @@ struct SessionUpdater::Impl
         if (transitioned && observer)
         {
             observer(UpdateLifecyclePhase::Failed);
+        }
+    }
+
+    void CancelActive()
+    {
+        cancel_requested.store(true, std::memory_order_release);
+        const UpdateLifecyclePhase current = LifecyclePhaseLocked();
+        if (current == UpdateLifecyclePhase::Checking ||
+            current == UpdateLifecyclePhase::Downloading ||
+            current == UpdateLifecyclePhase::Verifying ||
+            current == UpdateLifecyclePhase::Extracting || current == UpdateLifecyclePhase::Staging)
+        {
+            SetPhase(UpdateLifecyclePhase::Idle);
+            SetStatus("Update canceled");
+            ClearProgress();
         }
     }
 
@@ -357,6 +401,7 @@ struct SessionUpdater::Impl
             .latest_version = pending.version,
             .title = "Update Ready for Next Launch",
             .summary = "A verified update is staged and will apply automatically on restart.",
+            .release_notes = {},
             .forced = pending.forced,
             .pending_ready = true,
         });
@@ -402,24 +447,46 @@ struct SessionUpdater::Impl
         const std::filesystem::path temp_root =
             platform::ResolveWritableUpdateTempRoot(snap.data_dir);
         const std::string ver_label = DisplayVersion(check.latest_version);
-        const UpdateProgressFn progress = [this, ver_label](UpdatePhase p)
+        ClearProgress();
+        SetProgress(0U, check.asset_size, 0.1F, ver_label);
+        const UpdateFetchFn cancellable_fetch =
+            [this, &fetch, &check, ver_label](std::string_view url,
+                                              std::size_t max_bytes) -> UpdateFetchResult
+        {
+            if (cancel_requested.load(std::memory_order_acquire))
+            {
+                return {.ok = false, .body = {}, .error = "Update canceled"};
+            }
+            UpdateFetchResult res = fetch(url, max_bytes);
+            if (res.ok && url == check.asset_url)
+            {
+                SetProgress(res.body.size(), std::max(check.asset_size, res.body.size()), 0.55F,
+                            ver_label);
+            }
+            return res;
+        };
+        const UpdateProgressFn progress = [this, ver_label, total = check.asset_size](UpdatePhase p)
         {
             switch (p)
             {
             case UpdatePhase::Downloading:
                 SetPhase(UpdateLifecyclePhase::Downloading);
+                SetProgress(0U, total, 0.25F, ver_label);
                 SetStatus(std::format("Downloading update {}...", ver_label));
                 break;
             case UpdatePhase::Verifying:
                 SetPhase(UpdateLifecyclePhase::Verifying);
-                SetStatus(std::format("Verifying update {}...", ver_label));
+                SetProgress(total, total, 0.65F, ver_label);
+                SetStatus(std::format("Verifying SHA-256 for {}...", ver_label));
                 break;
             case UpdatePhase::Extracting:
                 SetPhase(UpdateLifecyclePhase::Extracting);
+                SetProgress(total, total, 0.80F, ver_label);
                 SetStatus(std::format("Extracting update {}...", ver_label));
                 break;
             case UpdatePhase::Ready:
                 SetPhase(UpdateLifecyclePhase::Staging);
+                SetProgress(total, total, 0.92F, ver_label);
                 SetStatus(std::format("Staging update {}...", ver_label));
                 break;
             case UpdatePhase::Idle:
@@ -429,7 +496,19 @@ struct SessionUpdater::Impl
                 break;
             }
         };
-        const UpdateStaged staged = StageUpdate(check, temp_root, fetch, progress, force);
+        const UpdateStaged staged =
+            StageUpdate(check, temp_root, cancellable_fetch, progress, force);
+        if (cancel_requested.load(std::memory_order_acquire))
+        {
+            if (!staged.work_dir.empty())
+            {
+                core::os::RemoveDirectoryQuietly(staged.work_dir);
+            }
+            ClearProgress();
+            SetStatus("Update canceled");
+            SetPhase(UpdateLifecyclePhase::Idle);
+            return false;
+        }
         if (!staged.ok)
         {
             Fail("Update stage failed: " + staged.message);
@@ -475,6 +554,7 @@ struct SessionUpdater::Impl
             return;
         }
         SetStatus(std::format("Ready to restart: {}", DisplayVersion(staged.version)));
+        SetProgress(check.asset_size, check.asset_size, 1.0F, DisplayVersion(staged.version));
         SetPhase(UpdateLifecyclePhase::ReadyToRestart);
         PushPrompt(ui::UpdatePromptInfo{
             .current_version = current,
@@ -482,6 +562,7 @@ struct SessionUpdater::Impl
             .title = "Update Ready for Next Launch",
             .summary = MakePromptSummary(check.release_notes,
                                          "A verified update will apply on next launch."),
+            .release_notes = check.release_notes,
             .asset_size = check.asset_size,
             .forced = false,
             .pending_ready = true,
@@ -506,6 +587,7 @@ struct SessionUpdater::Impl
                 .title = title,
                 .summary = MakePromptSummary(check.release_notes,
                                              "A verified update is ready to download."),
+                .release_notes = check.release_notes,
                 .asset_size = check.asset_size,
                 .forced = false,
                 .pending_ready = false,
@@ -516,6 +598,8 @@ struct SessionUpdater::Impl
 
     void RunCheckJob(bool startup, bool ignore_skip)
     {
+        cancel_requested.store(false, std::memory_order_release);
+        ClearProgress();
         const SessionUpdaterConfig snap = SnapshotConfig();
         const std::string current = ResolveCurrentVersion(snap);
         if (startup && TrySurfacePendingManifest(snap, current))
@@ -572,6 +656,7 @@ struct SessionUpdater::Impl
 
     void RunStageJob(bool force)
     {
+        cancel_requested.store(false, std::memory_order_release);
         const SessionUpdaterConfig snap = SnapshotConfig();
         const std::string current = ResolveCurrentVersion(snap);
         SetPhase(UpdateLifecyclePhase::Checking);
@@ -595,6 +680,7 @@ struct SessionUpdater::Impl
             .latest_version = staged.version,
             .title = "Update Ready for Next Launch",
             .summary = "A verified update is staged and will apply on next launch.",
+            .release_notes = {},
             .asset_size = check.asset_size,
             .forced = force,
             .pending_ready = true,
@@ -618,6 +704,7 @@ struct SessionUpdater::Impl
 
     void RunApplyNowJob(bool force)
     {
+        cancel_requested.store(false, std::memory_order_release);
         const SessionUpdaterConfig snap = SnapshotConfig();
         const std::string current = ResolveCurrentVersion(snap);
         const UpdateFetchFn fetch = MakeFetcher(snap);
@@ -742,6 +829,11 @@ void SessionUpdater::VerifyFilesAsync()
     m_impl->Enqueue([impl = m_impl.get()]() { impl->RunVerifyJob(); });
 }
 
+void SessionUpdater::Cancel()
+{
+    m_impl->CancelActive();
+}
+
 void SessionUpdater::SkipVersion(std::string_view version)
 {
     std::function<void(std::string_view)> persist_cb;
@@ -816,6 +908,61 @@ std::optional<ui::UpdatePromptInfo> SessionUpdater::PollPrompt()
     std::optional<ui::UpdatePromptInfo> out = std::move(m_impl->pending_prompt);
     m_impl->pending_prompt.reset();
     m_impl->has_pending_prompt.store(false, std::memory_order_release);
+    return out;
+}
+
+ui::UpdateProgressInfo SessionUpdater::Progress() const
+{
+    const std::lock_guard<std::mutex> lock(m_impl->state_mutex);
+    const UpdateLifecyclePhase current = m_impl->phase.Current();
+    ui::UpdateProgressInfo out;
+    out.version = m_impl->progress_version;
+    out.downloaded_bytes = m_impl->downloaded_bytes;
+    out.total_bytes = m_impl->total_bytes;
+    out.fraction = m_impl->progress_fraction;
+    out.error = m_impl->last_error;
+    switch (current)
+    {
+    case UpdateLifecyclePhase::Checking:
+        out.phase = "Checking";
+        out.active = true;
+        out.indeterminate = true;
+        break;
+    case UpdateLifecyclePhase::Downloading:
+        out.phase = "Downloading";
+        out.active = true;
+        out.indeterminate = out.total_bytes == 0U && out.fraction <= 0.0F;
+        break;
+    case UpdateLifecyclePhase::Verifying:
+        out.phase = "Verifying SHA-256";
+        out.active = true;
+        break;
+    case UpdateLifecyclePhase::Extracting:
+        out.phase = "Extracting";
+        out.active = true;
+        break;
+    case UpdateLifecyclePhase::Staging:
+        out.phase = "Staging";
+        out.active = true;
+        break;
+    case UpdateLifecyclePhase::Applying:
+        out.phase = "Applying";
+        out.active = true;
+        break;
+    case UpdateLifecyclePhase::ReadyToRestart:
+        out.phase = "Ready to Restart";
+        out.fraction = 1.0F;
+        out.ready_to_restart = true;
+        break;
+    case UpdateLifecyclePhase::Failed:
+        out.phase = "Failed";
+        out.failed = true;
+        break;
+    case UpdateLifecyclePhase::Idle:
+    case UpdateLifecyclePhase::Stopping:
+        out.phase = "Idle";
+        break;
+    }
     return out;
 }
 

@@ -717,3 +717,62 @@ TEST_CASE("session updater caches verified check, syncs channel live, and clears
     CHECK(release_feed_hits == 2);
     CHECK(last_feed_url.find("releases?per_page=10") != std::string::npos);
 }
+
+TEST_CASE("ExtractReleaseHighlights produces calm 3-bullet summary and strips markdown noise")
+{
+    const std::string_view raw =
+        "<!-- internal release note -->\n"
+        "## What's Changed\n"
+        "- Improved **Steam Deck** readability (`1280x800`) (#306).\n"
+        "* Faster [asset loader](https://example.com/a) commit deadbeef1234.\n"
+        "1. Added quiet staged updates.\n"
+        "- Fourth item triggers disclosure.\n"
+        "SHA256SUMS.txt attached below\n"
+        "Full Changelog: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.14...v0.15\n";
+
+    const runtime::ReleaseHighlightSummary summary =
+        runtime::ExtractReleaseHighlights(raw, 3U, 96U);
+    CHECK(summary.highlights.size() == 3U);
+    if (summary.highlights.size() == 3U)
+    {
+        CHECK(summary.highlights[0] == "Improved Steam Deck readability (1280x800)");
+        CHECK(summary.highlights[1] == "Faster asset loader commit");
+        CHECK(summary.highlights[2] == "Added quiet staged updates.");
+    }
+    CHECK(summary.has_more);
+    CHECK(summary.full_notes.find("internal release note") == std::string::npos);
+    CHECK(summary.full_notes.find("SHA256SUMS") == std::string::npos);
+    CHECK(summary.full_notes.find("Fourth item") != std::string::npos);
+
+    CHECK(runtime::FormatUpdateProgressText(14U * 1024U * 1024U, 28U * 1024U * 1024U, 0.5F) ==
+          "14.0 MB / 28.0 MB (50%)");
+    CHECK(runtime::FormatUpdateProgressText(0U, 0U, 0.42F) == "42%");
+    CHECK(runtime::FormatUpdateProgressText(0U, 0U, 0.0F).empty());
+}
+
+TEST_CASE("session updater Cancel safely aborts active stage and resets progress state")
+{
+    SessionFixture fx("cancel_stage");
+    runtime::SessionUpdater updater;
+    runtime::SessionUpdaterConfig cfg = fx.MakeConfig();
+    const auto base_fetch = fx.MakeMockFetch();
+    cfg.fetch_fn = [&](std::string_view url, std::size_t max_bytes) -> runtime::UpdateFetchResult
+    {
+        if (url.ends_with(fx.archive.asset_name))
+        {
+            updater.Cancel();
+        }
+        return base_fetch(url, max_bytes);
+    };
+    updater.Configure(std::move(cfg));
+    updater.StageNextLaunchAsync(false);
+    updater.WaitIdle();
+
+    CHECK(updater.LifecyclePhase() == runtime::UpdateLifecyclePhase::Idle);
+    CHECK(updater.StatusSummary() == "Update canceled");
+    CHECK_FALSE(std::filesystem::exists(runtime::PendingUpdatePath(fx.data_dir)));
+    const ui::UpdateProgressInfo prog = updater.Progress();
+    CHECK_FALSE(prog.active);
+    CHECK_FALSE(prog.failed);
+    CHECK(prog.phase == "Idle");
+}

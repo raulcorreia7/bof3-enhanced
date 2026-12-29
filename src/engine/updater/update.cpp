@@ -1233,6 +1233,28 @@ constexpr std::size_t kPrTagAffixLen = 3U;
     return true;
 }
 
+[[nodiscard]] bool TryStripMarkdownLink(std::string_view text, std::size_t& pos, std::string& out)
+{
+    if (text[pos] != '[')
+    {
+        return false;
+    }
+    const std::size_t close_bracket = text.find(']', pos + 1U);
+    if (close_bracket == std::string_view::npos || close_bracket + 1U >= text.size() ||
+        text[close_bracket + 1U] != '(')
+    {
+        return false;
+    }
+    const std::size_t close_paren = text.find(')', close_bracket + 2U);
+    if (close_paren == std::string_view::npos)
+    {
+        return false;
+    }
+    out.append(text.substr(pos + 1U, close_bracket - (pos + 1U)));
+    pos = close_paren + 1U;
+    return true;
+}
+
 [[nodiscard]] std::string StripInlineMarkdown(std::string_view text)
 {
     std::string out;
@@ -1242,7 +1264,7 @@ constexpr std::size_t kPrTagAffixLen = 3U;
     {
         if (TryStripDelimitedSpan(text, pos, "**", out) ||
             TryStripDelimitedSpan(text, pos, "__", out) ||
-            TryStripDelimitedSpan(text, pos, "`", out))
+            TryStripDelimitedSpan(text, pos, "`", out) || TryStripMarkdownLink(text, pos, out))
         {
             continue;
         }
@@ -1251,14 +1273,49 @@ constexpr std::size_t kPrTagAffixLen = 3U;
     return out;
 }
 
+[[nodiscard]] std::string StripMarkdownLinks(std::string_view text)
+{
+    std::string out;
+    out.reserve(text.size());
+    std::size_t pos = 0U;
+    while (pos < text.size())
+    {
+        if (TryStripMarkdownLink(text, pos, out))
+        {
+            continue;
+        }
+        out.push_back(text[pos++]);
+    }
+    return out;
+}
+
+[[nodiscard]] bool StripNumberedListPrefix(std::string_view& line) noexcept
+{
+    std::size_t idx = 0U;
+    while (idx < line.size() && IsAsciiDigit(line[idx]))
+    {
+        ++idx;
+    }
+    if (idx > 0U && idx + 1U < line.size() && line[idx] == '.' && line[idx + 1U] == ' ')
+    {
+        line.remove_prefix(idx + 2U);
+        return true;
+    }
+    return false;
+}
+
 [[nodiscard]] std::string CleanChangelogLine(std::string_view line, bool& had_bullet)
 {
     had_bullet = false;
     line = TrimTrailingSpace(TrimLeadingSpace(line));
-    if (line.starts_with("- ") || line.starts_with("* "))
+    if (line.starts_with("- ") || line.starts_with("* ") || line.starts_with("+ "))
     {
         had_bullet = true;
         line.remove_prefix(2U);
+    }
+    else if (StripNumberedListPrefix(line))
+    {
+        had_bullet = true;
     }
     const std::string unstyled = StripInlineMarkdown(line);
     std::string_view rest(unstyled);
@@ -1278,6 +1335,71 @@ constexpr std::size_t kPrTagAffixLen = 3U;
         cleaned.append(tok);
     }
     return cleaned;
+}
+
+[[nodiscard]] std::string TruncateUtf8WordEllipsis(std::string_view src, std::size_t max_chars,
+                                                   bool& was_truncated)
+{
+    if (src.size() <= max_chars)
+    {
+        was_truncated = false;
+        return std::string(src);
+    }
+    was_truncated = true;
+    const std::size_t max_prefix = max_chars > kEllipsisLen ? max_chars - kEllipsisLen : 0U;
+    std::size_t pos = 0U;
+    std::size_t cut = 0U;
+    std::size_t last_space = 0U;
+    while (pos < src.size())
+    {
+        std::size_t probe = pos;
+        const char32_t cp = core::string::NextUTF8Codepoint(src, probe);
+        if (cp == 0U || probe > max_prefix)
+        {
+            break;
+        }
+        if (cp == U' ')
+        {
+            last_space = pos;
+        }
+        cut = probe;
+        pos = probe;
+    }
+    if (last_space > 0U && last_space >= (max_prefix / 2U))
+    {
+        cut = last_space;
+    }
+    std::string out(src.substr(0U, cut));
+    while (!out.empty() && out.back() == ' ')
+    {
+        out.pop_back();
+    }
+    if (max_chars > kEllipsisLen)
+    {
+        out.append("...");
+    }
+    return out;
+}
+
+[[nodiscard]] bool ShouldSkipHtmlCommentLine(std::string_view line, bool& in_comment) noexcept
+{
+    if (in_comment)
+    {
+        if (line.find("-->") != std::string_view::npos)
+        {
+            in_comment = false;
+        }
+        return true;
+    }
+    if (line.starts_with("<!--"))
+    {
+        if (line.find("-->") == std::string_view::npos)
+        {
+            in_comment = true;
+        }
+        return true;
+    }
+    return false;
 }
 
 [[nodiscard]] std::string FormatChangelogLine(std::string_view line)
@@ -1360,15 +1482,21 @@ std::string FormatPlayerChangelog(std::string_view raw_notes, std::size_t max_ch
     std::string out;
     std::size_t pos = 0U;
     bool in_fence = false;
+    bool in_comment = false;
     while (pos < raw_notes.size())
     {
         const std::string_view line = TakeNextChangelogLine(raw_notes, pos);
+        if (ShouldSkipHtmlCommentLine(line, in_comment))
+        {
+            continue;
+        }
         if (line.starts_with("```"))
         {
             in_fence = !in_fence;
             continue;
         }
-        if (in_fence || line.empty() || line == "---" || ContainsTechnicalNoise(line))
+        if (in_fence || line.empty() || line == "---" ||
+            ContainsTechnicalNoise(StripMarkdownLinks(line)))
         {
             continue;
         }
@@ -1379,6 +1507,62 @@ std::string FormatPlayerChangelog(std::string_view raw_notes, std::size_t max_ch
         }
     }
     return out;
+}
+
+ReleaseHighlightSummary ExtractReleaseHighlights(std::string_view raw_notes,
+                                                 std::size_t max_bullets,
+                                                 std::size_t max_bullet_chars)
+{
+    ReleaseHighlightSummary summary;
+    summary.full_notes = FormatPlayerChangelog(raw_notes);
+    std::size_t pos = 0U;
+    bool in_fence = false;
+    bool in_comment = false;
+    while (pos < raw_notes.size())
+    {
+        const std::string_view line = TakeNextChangelogLine(raw_notes, pos);
+        if (ShouldSkipHtmlCommentLine(line, in_comment))
+        {
+            continue;
+        }
+        if (line.starts_with("```"))
+        {
+            in_fence = !in_fence;
+            continue;
+        }
+        if (in_fence || line.empty() || line == "---" || line.starts_with('#') ||
+            ContainsTechnicalNoise(StripMarkdownLinks(line)))
+        {
+            continue;
+        }
+        bool had_bullet = false;
+        const std::string cleaned = CleanChangelogLine(line, had_bullet);
+        if (cleaned.empty())
+        {
+            continue;
+        }
+        if (summary.highlights.size() >= max_bullets)
+        {
+            summary.has_more = true;
+            break;
+        }
+        if (std::ranges::find(summary.highlights, cleaned) != summary.highlights.end())
+        {
+            continue;
+        }
+        bool truncated = false;
+        summary.highlights.push_back(
+            TruncateUtf8WordEllipsis(cleaned, max_bullet_chars, truncated));
+        if (truncated)
+        {
+            summary.has_more = true;
+        }
+    }
+    if (!summary.has_more && !summary.full_notes.empty() && summary.highlights.empty())
+    {
+        summary.has_more = true;
+    }
+    return summary;
 }
 
 std::string FormatUpdateSize(std::size_t bytes)
@@ -1403,6 +1587,28 @@ std::string FormatUpdateSize(std::size_t bytes)
         return std::format("{} KB", (bytes + (kKiB / 2U)) / kKiB);
     }
     return std::format("{} B", bytes);
+}
+
+std::string FormatUpdateProgressText(std::size_t downloaded_bytes, std::size_t total_bytes,
+                                     float fraction)
+{
+    const float clamped = std::clamp(fraction, 0.0F, 1.0F);
+    const int pct = static_cast<int>((clamped * 100.0F) + 0.5F);
+    if (total_bytes > 0U)
+    {
+        const std::size_t shown_dl = std::min(downloaded_bytes, total_bytes);
+        return std::format("{} / {} ({}%)", FormatUpdateSize(shown_dl),
+                           FormatUpdateSize(total_bytes), pct);
+    }
+    if (downloaded_bytes > 0U)
+    {
+        return FormatUpdateSize(downloaded_bytes);
+    }
+    if (clamped > 0.0F)
+    {
+        return std::format("{}%", pct);
+    }
+    return {};
 }
 
 } // namespace runtime
