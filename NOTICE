@@ -134,6 +134,9 @@ third_party/bof3-decomp/NOTICE
 bof3-decomp is released under CC0 1.0 Universal (see LICENSE). Contributors dedicate
 their own work to the public domain under CC0, to the extent they own the rights.
 
+Contributors to bof3-decomp include Kevin Kline (kerokline), masentow, and
+Landon Hobbs (landonhobbs9-bit).
+
 Breath of Fire III, its code, data and marks belong to Capcom. This project
 claims no rights over them. The source holds decompiled C code and data tables
 (item names, parameters, raw byte gaps) recovered from the retail game, and
