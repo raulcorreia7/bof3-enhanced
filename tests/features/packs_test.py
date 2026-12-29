@@ -89,6 +89,92 @@ def texture_packs(root: Path) -> None:
             ),
         },
     )
+    ext_manifest = {
+        "schema": 1,
+        "areas": [120, 165],
+        "tiles": [
+            {
+                "id": "open_front",
+                "stance": "open",
+                "side": "front",
+                "parent_joint": {"u": 64, "v": 16, "size": 1},
+                "unless_present": None,
+                "rel_x": -10,
+                "rel_y": -5,
+                "w": 2,
+                "h": 2,
+                "file_1x": "media/sprite_extensions/demo/open_front_1x.png",
+                "file_4x": "media/sprite_extensions/demo/open_front_4x.png",
+            },
+            {
+                "id": "open_back",
+                "stance": "open",
+                "side": "back",
+                "parent_joint": {"u": 168, "v": 64, "size": 11},
+                "unless_present": {"u": 0, "v": 80, "size": 3},
+                "rel_x": -4,
+                "rel_y": -6,
+                "w": 2,
+                "h": 2,
+                "file_1x": "media/sprite_extensions/demo/open_back_1x.png",
+                "file_4x": "media/sprite_extensions/demo/open_back_4x.png",
+            },
+            {
+                "id": "bent_front",
+                "stance": "bent",
+                "side": "front",
+                "parent_joint": {"u": 40, "v": 0, "size": 10},
+                "unless_present": {"u": 0, "v": 0, "size": 0},
+                "rel_x": -8,
+                "rel_y": -3,
+                "w": 2,
+                "h": 2,
+                "file_1x": "media/sprite_extensions/demo/bent_front_1x.png",
+                "file_4x": "media/sprite_extensions/demo/bent_front_4x.png",
+            },
+            {
+                "id": "bent_back",
+                "stance": "bent",
+                "side": "back",
+                "parent_joint": {"u": 168, "v": 64, "size": 11},
+                "unless_present": {"u": 0, "v": 80, "size": 3},
+                "rel_x": -9,
+                "rel_y": -7,
+                "w": 2,
+                "h": 2,
+                "file_1x": "media/sprite_extensions/demo/bent_back_1x.png",
+                "file_4x": "media/sprite_extensions/demo/bent_back_4x.png",
+            },
+        ],
+    }
+    write_zip(
+        root / "sprite_ext.zip",
+        {
+            "media/sprite_extensions/demo/extensions.json": json.dumps(ext_manifest),
+            "media/sprite_extensions/demo/open_front_1x.png": png(
+                2, bytes([255, 0, 0, 255, 10, 20, 30, 0, 0, 255, 0, 255, 0, 0, 255, 255])
+            ),
+            "media/sprite_extensions/demo/open_front_4x.png": png(
+                8, bytes([0, 128, 255, 255]) * 64
+            ),
+            "media/sprite_extensions/demo/open_back_1x.png": png(
+                2, bytes([11, 22, 33, 255]) * 4
+            ),
+            "media/sprite_extensions/demo/open_back_4x.png": png(
+                8, bytes([44, 55, 66, 255]) * 64
+            ),
+            "media/sprite_extensions/demo/bent_front_1x.png": png(
+                2, bytes([77, 88, 99, 255]) * 4
+            ),
+            "media/sprite_extensions/demo/bent_front_4x.png": png(
+                8, bytes([77, 88, 99, 255]) * 64
+            ),
+            "media/sprite_extensions/demo/bent_back_1x.png": png(
+                2, bytes([100, 110, 120, 255]) * 4
+            ),
+            # Intentionally omit bent_back_4x.png to verify fallback to file_1x.
+        },
+    )
 
 
 def main() -> None:

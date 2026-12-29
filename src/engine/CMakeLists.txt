@@ -198,7 +198,7 @@ if(BOF3_PK4 AND BOF3_ENHANCED)
             PRIVATE media/opening.cpp
         )
         if(BOF3_TEXTURE_PACK)
-            target_sources(engine_core PRIVATE media/textures.cpp)
+            target_sources(engine_core PRIVATE media/textures.cpp media/sprite_extensions.cpp)
             target_compile_definitions(engine_core PUBLIC ENGINE_TEXTURE_PACK=1)
         endif()
         target_compile_definitions(engine_core PUBLIC ENGINE_MOD_MANAGER=1)

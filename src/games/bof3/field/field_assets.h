@@ -20,6 +20,7 @@ class IDiscSource;
 struct NativeAsset;
 struct ScenePackets;
 struct SpriteCell;
+struct SpritePoseView;
 struct SpriteEdges;
 }
 
@@ -98,6 +99,7 @@ struct SpriteContour
     SpriteJoint parent;
     std::span<const psx::SpriteCell> cells;
     std::optional<SpriteJoint> unless_present{};
+    std::uint8_t side = 0; // 0 = unspecified, 1 = front, 2 = back
 };
 
 // Select a pose in the mounted bank. A staged battle slot holds a single
@@ -132,10 +134,17 @@ void FrameBossStage(FieldEnvironment& environment) noexcept;
 // A frame-relative attachment keeps the actor's current palette, tint and motion.
 [[nodiscard]] std::size_t FieldSpriteCells(std::uint16_t pose, const psx::SpriteCell& parent,
                                            std::span<psx::SpriteCell> cells) noexcept;
+[[nodiscard]] std::size_t FieldSpriteCellsFiltered(std::uint16_t pose,
+                                                   const psx::SpriteCell& parent,
+                                                   std::span<psx::SpriteCell> cells,
+                                                   std::uint8_t suppress_sides) noexcept;
+[[nodiscard]] psx::SpritePoseView QueryFieldSpritePose(std::uint16_t pose,
+                                                       const psx::SpriteCell& parent) noexcept;
 [[nodiscard]] std::size_t CompleteSpritePose(const SpriteCompletion& rule,
                                              std::span<const std::uint8_t> scripts,
                                              std::uint16_t pose, const psx::SpriteCell& parent,
-                                             std::span<psx::SpriteCell> cells) noexcept;
+                                             std::span<psx::SpriteCell> cells,
+                                             std::uint8_t suppress_sides = 0U) noexcept;
 
 // Only normal animation steps can change timing or select another existing pose.
 [[nodiscard]] bool ValidateFieldAnimations(std::span<const std::uint8_t> original,

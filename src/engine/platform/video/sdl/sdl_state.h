@@ -562,6 +562,7 @@ struct GPUBatchState
     std::size_t index_count = 0;
     bool draw_wide = false;
     bool batch_has_texture = false;
+    bool batch_has_sprite_ext = false;
     bool batch_has_semitrans = false;
     bool batch_has_textured_sub = false;
     bool batch_needs_dst = false;
@@ -605,8 +606,8 @@ struct GPUBatchState
         batch_tex_runs.clear();
         battle_actor_runs.clear();
         vertex_count = index_count = fixtures.count = 0;
-        draw_wide = batch_has_texture = batch_has_semitrans = batch_has_textured_sub =
-            batch_needs_dst = false;
+        draw_wide = batch_has_texture = batch_has_sprite_ext = batch_has_semitrans =
+            batch_has_textured_sub = batch_needs_dst = false;
         pending_box = wide_pending_box = {};
         batch_sample_tiles.fill(0ULL);
         pending_tiles.fill(0ULL);
@@ -647,6 +648,11 @@ struct GPUTexScaleCache
     std::vector<std::uint32_t> tex_scale_dst_scratch;
     std::vector<std::uint32_t> tex_scale_normal_scratch;
     std::vector<std::uint32_t> tex_scale_orm_scratch;
+    ankerl::unordered_dense::map<platform::gfx::detail::SpriteExtCacheKey,
+                                 platform::gfx::detail::SpriteExtCacheEntry,
+                                 platform::gfx::detail::SpriteExtCacheKeyHash>
+        sprite_ext_cache;
+    std::uint64_t sprite_ext_revision = 0U;
 };
 
 enum class RadianceLightMode : std::uint8_t

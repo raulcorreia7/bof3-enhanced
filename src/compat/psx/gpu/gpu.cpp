@@ -807,6 +807,23 @@ std::size_t CompleteSprite(std::uint16_t pose, const SpriteCell& parent,
                : 0U;
 }
 
+SpritePoseView QuerySpritePose(std::uint16_t pose, const SpriteCell& parent) noexcept
+{
+    return s_owner_hooks.sprite_pose ? s_owner_hooks.sprite_pose(pose, parent) : SpritePoseView{};
+}
+
+std::size_t CompleteSpriteFiltered(std::uint16_t pose, const SpriteCell& parent,
+                                   std::span<SpriteCell> cells,
+                                   std::uint8_t suppress_sides) noexcept
+{
+    if (s_owner_hooks.sprite_cells_filtered)
+    {
+        return std::min(cells.size(),
+                        s_owner_hooks.sprite_cells_filtered(pose, parent, cells, suppress_sides));
+    }
+    return suppress_sides == 0U ? CompleteSprite(pose, parent, cells) : 0U;
+}
+
 PrimitiveOwner FindPrimitiveOwner(const void* packet) noexcept
 {
     PrimitiveOwner owner{};

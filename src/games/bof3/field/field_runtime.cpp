@@ -3,6 +3,7 @@
 #include "compat/psx/gpu/scene.h"
 #include "compat/psx/gpu/video.h"
 #include "compat/psx/psyq/libgte.h"
+#include "engine/core/math/endian.h"
 #include "games/bof3/field/field_assets.h"
 #include "games/bof3/field/field_environment.h"
 
@@ -489,18 +490,20 @@ constexpr std::span<const SpriteContour> GuardianWings() noexcept
     static constexpr SpriteJoint kRaisedJoint{192, 16, 0};
     static constexpr SpriteJoint kBackJoint{168, 64, 11};
     static constexpr SpriteJoint kRaisedBack{0, 80, 3};
+    static constexpr std::uint8_t kFrontSide = 1U;
+    static constexpr std::uint8_t kBackSide = 2U;
     static constexpr SpriteContour kWings[] = {
-        {kSpar, kSpur},
-        {kSpar, kFringe},
-        {kOpenJoint, kCrest},
-        {kOpenJoint, kRim},
-        {kOpenJoint, kVeins},
-        {kRaisedJoint, kRaised},
-        {kFoldJoint, kBent, kWingBase},
-        {kWebJoint, kWeb},
-        {kBackJoint, kSpine, kRaisedBack},
-        {kBackJoint, kShoulder, kRaisedBack},
-        {kRaisedBack, kRaisedSpine},
+        {kSpar, kSpur, {}, kFrontSide},
+        {kSpar, kFringe, {}, kFrontSide},
+        {kOpenJoint, kCrest, {}, kFrontSide},
+        {kOpenJoint, kRim, {}, kFrontSide},
+        {kOpenJoint, kVeins, {}, kFrontSide},
+        {kRaisedJoint, kRaised, {}, kFrontSide},
+        {kFoldJoint, kBent, kWingBase, kFrontSide},
+        {kWebJoint, kWeb, {}, kFrontSide},
+        {kBackJoint, kSpine, kRaisedBack, kBackSide},
+        {kBackJoint, kShoulder, kRaisedBack, kBackSide},
+        {kRaisedBack, kRaisedSpine, {}, kBackSide},
     };
     // The open stance is the largest combination of simultaneous pieces.
     static_assert(std::size(kSpur) + std::size(kFringe) + kCrest.size() + kRim.size() +
@@ -647,13 +650,67 @@ std::span<const std::uint8_t> SpriteScripts(SpriteBank bank) noexcept
 std::size_t FieldSpriteCells(std::uint16_t pose, const psx::SpriteCell& parent,
                              std::span<psx::SpriteCell> cells) noexcept
 {
+    return FieldSpriteCellsFiltered(pose, parent, cells, 0U);
+}
+
+std::size_t FieldSpriteCellsFiltered(std::uint16_t pose, const psx::SpriteCell& parent,
+                                     std::span<psx::SpriteCell> cells,
+                                     std::uint8_t suppress_sides) noexcept
+{
     const auto* stage = BossFraming(g_GameArea.area_id);
     if (!stage)
     {
         return 0;
     }
     const auto& rule = stage->sprite;
-    return CompleteSpritePose(rule, SpriteScripts(rule.bank), pose, parent, cells);
+    return CompleteSpritePose(rule, SpriteScripts(rule.bank), pose, parent, cells, suppress_sides);
+}
+
+psx::SpritePoseView QueryFieldSpritePose(std::uint16_t pose, const psx::SpriteCell& parent) noexcept
+{
+    const auto* stage = BossFraming(g_GameArea.area_id);
+    if (!stage || stage->sprite.contours.empty())
+    {
+        return {};
+    }
+    const auto key = stage->sprite.contours.front().parent;
+    constexpr std::uint8_t kUnit = 8U;
+    constexpr std::uint8_t kRow = 4U;
+    const std::uint8_t w = static_cast<std::uint8_t>(kUnit * (1U + key.size % kRow));
+    const std::uint8_t h = static_cast<std::uint8_t>(kUnit * (1U + key.size / kRow));
+    if (key.u != parent.u || key.v != parent.v || w != parent.w || h != parent.h)
+    {
+        return {};
+    }
+    const auto scripts = SpriteScripts(stage->sprite.bank);
+    constexpr std::size_t kDirectoryWord = sizeof(std::uint32_t);
+    const std::size_t entry = static_cast<std::size_t>(stage->sprite.section) * kDirectoryWord;
+    const std::size_t header = entry + 2U * kDirectoryWord;
+    if (scripts.size() < header)
+    {
+        return {};
+    }
+    const std::size_t start = core::endian::ReadLe32(scripts.data() + entry);
+    const std::size_t end = core::endian::ReadLe32(scripts.data() + entry + kDirectoryWord);
+    if (start < header || start > pose || end <= pose || end > scripts.size())
+    {
+        return {};
+    }
+    const std::size_t at = pose;
+    constexpr std::size_t kCellBytes = 5U;
+    if (at >= end || kCellBytes * scripts[at] > end - at - 1U)
+    {
+        return {};
+    }
+    const auto cells = scripts.subspan(at + 1U, kCellBytes * scripts[at]);
+    for (std::size_t i = 0U; i + kCellBytes <= cells.size(); i += kCellBytes)
+    {
+        if (cells[i] == key.size && cells[i + 3U] == key.u && cells[i + 4U] == key.v)
+        {
+            return {.area = g_GameArea.area_id, .cells = cells, .origin_index = i};
+        }
+    }
+    return {};
 }
 
 psx::ScenePackets FieldPackets() noexcept
