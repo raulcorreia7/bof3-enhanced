@@ -841,7 +841,7 @@ ui::OverlayConfig MakeOverlayConfig(Session& app, psx::IDiscSource& disc,
 
 void PrefetchHotVFSAssets(Session& app)
 {
-    if (!app.asset_cache || !app.asset_vfs ||
+    if (!app.asset_cache || !app.asset_vfs || app.asset_vfs->HasStream() ||
         !PerfRuntimePolicy::Resolve(app.options, app.settings).asset_cache)
     {
         return;

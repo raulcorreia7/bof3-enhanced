@@ -204,6 +204,9 @@ public:
         m_source->BindSlotLbas(slots);
         m_ranges.clear();
         m_scanned_archives.clear();
+        m_stream_archives.clear();
+        m_active_archive = nullptr;
+        m_archive_data.clear();
     }
 
     std::span<const std::uint8_t>
@@ -249,15 +252,25 @@ private:
         std::string path;
     };
 
+    struct StreamArchive
+    {
+        std::string path;
+        psx::DiscFile file;
+        std::vector<std::string> entries;
+    };
+
     struct OverrideRange
     {
         std::uint64_t first_sector = 0U;
-        std::vector<std::uint8_t> bytes;
+        std::uint32_t offset = 0;
+        std::uint32_t size = 0;
+        std::size_t entry = 0;
+        std::vector<std::uint8_t> bytes{};
     };
 
     static std::optional<std::size_t> ParseEntryIndex(std::string_view name)
     {
-        if (name.empty())
+        if (name.empty() || (name.size() > 1 && name.front() == '0'))
         {
             return std::nullopt;
         }
@@ -269,7 +282,12 @@ private:
             {
                 return std::nullopt;
             }
-            entry_idx = (entry_idx * kDecimalBase) + static_cast<std::size_t>(c - '0');
+            const auto digit = static_cast<std::size_t>(c - '0');
+            if (entry_idx > (std::numeric_limits<std::size_t>::max() - digit) / kDecimalBase)
+            {
+                return std::nullopt;
+            }
+            entry_idx = entry_idx * kDecimalBase + digit;
         }
         return entry_idx;
     }
@@ -291,17 +309,30 @@ private:
         {
             return;
         }
-        auto replacement = m_vfs->FindEmiOverride(canonical, *entry_idx, size);
-        if (!replacement || replacement->size() != size ||
-            (game.validate_asset &&
-             !game.validate_asset(archive_data.subspan(offset, size), *replacement)))
+        OverrideRange range{.first_sector =
+                                static_cast<std::uint64_t>(file.lba) + (offset / psx::kSectorSize),
+                            .offset = offset,
+                            .size = size,
+                            .entry = *entry_idx};
+        if (!m_active_archive && !LoadEntry(range, canonical, archive_data))
         {
             return;
         }
-        const std::uint64_t first_sector =
-            static_cast<std::uint64_t>(file.lba) + (offset / psx::kSectorSize);
-        m_ranges.push_back(
-            OverrideRange{.first_sector = first_sector, .bytes = std::move(*replacement)});
+        m_ranges.push_back(std::move(range));
+    }
+
+    bool LoadEntry(OverrideRange& range, const std::string& path,
+                   std::span<const std::uint8_t> archive)
+    {
+        auto replacement = m_vfs->FindEmiOverride(path, range.entry, range.size);
+        const auto validate = m_current_game().validate_asset;
+        if (!replacement || replacement->size() != range.size ||
+            (validate && !validate(archive.subspan(range.offset, range.size), *replacement)))
+        {
+            return false;
+        }
+        range.bytes = std::move(*replacement);
+        return true;
     }
 
     void CacheArchiveOverrides(const std::string& canonical, const psx::DiscFile& file)
@@ -310,9 +341,15 @@ private:
         {
             return;
         }
-        const auto entries = m_vfs->Enumerate("emi/" + core::string::LowerAscii(canonical));
+        auto entries = m_vfs->Enumerate("emi/" + core::string::LowerAscii(canonical));
         if (entries.empty())
         {
+            return;
+        }
+        // Disc directory scans must not download archive contents or their replacement entries.
+        if (m_vfs->HasStream())
+        {
+            m_stream_archives.emplace(file.lba, StreamArchive{canonical, file, std::move(entries)});
             return;
         }
         const auto archive_data = m_source->ReadFile(canonical);
@@ -327,8 +364,42 @@ private:
         std::ranges::sort(m_ranges, {}, &OverrideRange::first_sector);
     }
 
-    [[nodiscard]] std::span<const std::uint8_t> OverridePayload(std::uint32_t lba) const
+    // The title validates entries against the original archive. Keep only the active archive
+    // and its touched entries resident, even if the index covers every archive on the disc.
+    void SelectArchive(std::uint32_t lba)
     {
+        const auto next = m_stream_archives.upper_bound(lba);
+        if (next == m_stream_archives.begin())
+        {
+            return;
+        }
+        const auto& archive = std::prev(next)->second;
+        if (&archive == m_active_archive ||
+            std::uint64_t{lba - archive.file.lba} * psx::kSectorSize >= archive.file.size)
+        {
+            return;
+        }
+        auto data = m_source->ReadFile(archive.path);
+        if (!data || !m_current_game().resolve_asset)
+        {
+            return;
+        }
+        m_active_archive = &archive;
+        m_archive_data = std::move(*data);
+        m_ranges.clear();
+        for (const auto& name : archive.entries)
+        {
+            TryCacheEntryOverride(archive.path, archive.file, m_archive_data, name);
+        }
+        std::ranges::sort(m_ranges, {}, &OverrideRange::first_sector);
+    }
+
+    [[nodiscard]] std::span<const std::uint8_t> OverridePayload(std::uint32_t lba)
+    {
+        if (!m_stream_archives.empty())
+        {
+            SelectArchive(lba);
+        }
         if (m_ranges.empty())
         {
             return {};
@@ -338,10 +409,17 @@ private:
         {
             return {};
         }
-        const auto& range = *std::prev(next);
+        auto& range = *std::prev(next);
         const std::uint64_t offset = (lba - range.first_sector) * psx::kSectorSize;
-        if (offset >= range.bytes.size())
+        if (offset >= range.size)
         {
+            return {};
+        }
+        if (range.bytes.empty() &&
+            (!m_active_archive || !LoadEntry(range, m_active_archive->path, m_archive_data)))
+        {
+            // A failed entry must not switch from original to replacement mid-read.
+            range.size = 0;
             return {};
         }
         const auto tail = std::span(range.bytes).subspan(static_cast<std::size_t>(offset));
@@ -353,6 +431,9 @@ private:
     std::shared_ptr<const AssetSource> m_vfs;
     std::set<std::string> m_scanned_archives;
     std::vector<OverrideRange> m_ranges;
+    std::map<std::uint32_t, StreamArchive> m_stream_archives;
+    const StreamArchive* m_active_archive = nullptr;
+    std::vector<std::uint8_t> m_archive_data;
     std::vector<XaStream> m_streams;
     core::memory::StringSet m_xa_overrides;
 };
@@ -364,6 +445,7 @@ struct AssetSource::State
     struct Layer
     {
         runtime::detail::BackendPtr backend;
+        std::unique_ptr<IAssetSource> source{};
 #ifdef ENHANCED_PK4
         std::shared_ptr<const PackSet> packs;
 #endif
@@ -388,6 +470,10 @@ struct AssetSource::State
             if (layer.backend)
             {
                 total += runtime::detail::MountCount(*layer.backend);
+            }
+            else if (layer.source)
+            {
+                ++total;
             }
 #ifdef ENHANCED_PK4
             else if (layer.packs)
@@ -525,6 +611,24 @@ std::optional<std::string> AssetSource::EmiOverridePath(std::string_view archive
         return std::nullopt;
     }
     return std::format("emi/{}/{}", core::string::LowerAscii(*normalized), entry);
+}
+
+bool AssetSource::HasStream() const noexcept
+{
+    return m_state && std::ranges::any_of(m_state->layers, [](const auto& layer)
+                                          { return layer.source != nullptr; });
+}
+
+bool AssetSource::MountStream(std::unique_ptr<IAssetSource> source, MountPriority priority)
+{
+    if (!m_state || !source || m_state->MountCount() >= m_state->limits.max_mounts)
+    {
+        return false;
+    }
+    State::Layer layer{};
+    layer.source = std::move(source);
+    m_state->AddLayer(std::move(layer), priority);
+    return true;
 }
 
 bool AssetSource::Mount(const std::filesystem::path& path, MountPriority priority,
@@ -712,6 +816,10 @@ bool AssetSource::Exists(std::string_view path) const
     }
     for (const auto& layer : m_state->layers)
     {
+        if (layer.source && layer.source->Exists(*normalized))
+        {
+            return true;
+        }
 #ifdef ENHANCED_PK4
         if (layer.packs)
         {
@@ -745,6 +853,10 @@ std::optional<std::uint64_t> AssetSource::FileSize(std::string_view path) const
     }
     for (const auto& layer : m_state->layers)
     {
+        if (layer.source && layer.source->Exists(*normalized))
+        {
+            return layer.source->FileSize(*normalized);
+        }
 #ifdef ENHANCED_PK4
         if (layer.packs)
         {
@@ -802,6 +914,10 @@ AssetSource::ReadNormalized(const std::string& normalized, std::size_t max_bytes
     std::optional<std::vector<std::uint8_t>> result;
     for (const auto& layer : m_state->layers)
     {
+        if (layer.source && layer.source->Exists(normalized))
+        {
+            return layer.source->ReadAll(normalized, static_cast<std::size_t>(effective_limit));
+        }
 #ifdef ENHANCED_PK4
         if (layer.packs)
         {
@@ -869,6 +985,10 @@ std::optional<std::size_t> AssetSource::ReadAt(std::string_view path, std::uint6
     }
     for (const auto& layer : m_state->layers)
     {
+        if (layer.source && layer.source->Exists(*normalized))
+        {
+            return layer.source->ReadAt(*normalized, offset, out);
+        }
 #ifdef ENHANCED_PK4
         if (layer.packs)
         {
@@ -932,6 +1052,12 @@ std::vector<std::string> AssetSource::Enumerate(std::string_view directory) cons
     std::vector<std::string> entries;
     for (const auto& layer : m_state->layers)
     {
+        if (layer.source)
+        {
+            auto listed = layer.source->Enumerate(normalized_dir);
+            entries.insert(entries.end(), std::make_move_iterator(listed.begin()),
+                           std::make_move_iterator(listed.end()));
+        }
 #ifdef ENHANCED_PK4
         if (layer.packs)
         {

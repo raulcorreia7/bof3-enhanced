@@ -37,6 +37,8 @@ struct Options
     OpeningTier opening_tier = OpeningTier::Auto;
     bool opening_tier_given = false;
     std::filesystem::path disc;
+    std::string disc_url{};
+    std::string vfs_url{};
     std::filesystem::path config;
     std::filesystem::path save_dir;
     std::filesystem::path shader_dir;

@@ -38,6 +38,33 @@ struct TransferResult
     std::string error;
 };
 
+/// A single HTTP GET. With an offset, max_bytes is also the exact requested range length.
+struct StreamRequest
+{
+    std::size_t max_bytes;
+    std::optional<std::uint64_t> offset{};
+    std::string_view if_match{};
+
+    [[nodiscard]] std::string Range() const;
+};
+
+struct StreamResponse
+{
+    int status = 0;
+    std::string etag{};
+    std::string content_range{};
+    std::vector<std::byte> body{};
+    std::string error{};
+
+    [[nodiscard]] std::string_view Text() const noexcept;
+    [[nodiscard]] bool MatchesRange(std::uint64_t start, std::uint64_t count,
+                                    std::uint64_t total) const;
+};
+
+[[nodiscard]] std::string QuoteETag(std::string_view tag);
+[[nodiscard]] bool IsStrongETag(std::string_view tag) noexcept;
+[[nodiscard]] std::string EncodePath(std::string_view path);
+
 /// Abstract byte-transfer contract for catalog and pack consumers.
 class ITransport
 {
@@ -54,6 +81,12 @@ public:
     [[nodiscard]] virtual TransferResult
     Fetch(std::string_view uri, std::size_t max_bytes = kDefaultMaxTransferBytes,
           TransferPolicy policy = TransferPolicy::ReleaseOnly) const = 0;
+
+    /// Explicit stream endpoints only. No redirects or whole-file retry on a failed range.
+    [[nodiscard]] virtual StreamResponse GetStream(std::string_view, StreamRequest) const
+    {
+        return {.error = "HTTP streaming unavailable"};
+    }
 };
 
 [[nodiscard]] TransportScheme DetectScheme(std::string_view uri) noexcept;

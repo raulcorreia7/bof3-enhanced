@@ -28,6 +28,10 @@
     <string name="disc_desc_empty">Choose the folder containing your Breath of Fire III disc, or select individual files. Exact Redump US dumps are SHA-1 verified automatically.</string>
     <string name="disc_desc_installed">Installed (%1$s): %2$s. Redump US discs receive exact SHA-1 verification.</string>
     <string name="disc_formats_hint">.cue+.bin · .iso · .bfs · .zip (also .img; scans folders 3 levels deep)</string>
+    <string name="btn_stream">Stream from server</string>
+    <string name="stream_disc">Disc URL (server, .bin or .iso)</string>
+    <string name="stream_vfs">Optional asset server URL</string>
+    <string name="stream_help">Use HTTPS or a trusted local network. Leave the disc URL blank to use an installed disc.</string>
     <string name="btn_select_folder">Select Folder</string>
     <string name="btn_select_files">Select Files</string>
     <string name="btn_verify">Verify</string>

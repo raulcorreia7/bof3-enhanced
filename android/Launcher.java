@@ -1,6 +1,7 @@
 package org.bof3.port;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -13,6 +14,8 @@ import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 
@@ -141,6 +144,7 @@ public final class Launcher extends Activity {
         settingsBtn.setOnClickListener(v -> openGame("settings"));
         modsBtn.setOnClickListener(v -> openGame("mods"));
         savesBtn.setOnClickListener(v -> openGame("saves"));
+        findViewById(R.id.stream_button).setOnClickListener(v -> streamGame());
         folderBtn.setOnClickListener(v -> startFolderPicker());
         filesBtn.setOnClickListener(v -> startFilesPicker(false));
         replaceBtn.setOnClickListener(v -> startFolderPicker());
@@ -178,6 +182,7 @@ public final class Launcher extends Activity {
         boolean canLaunch = disc.installed && !busy;
         launchBtn.setText(disc.installed ? R.string.btn_play : R.string.btn_select_disc_to_play);
         for (Button b : new Button[] {launchBtn, settingsBtn, modsBtn, savesBtn}) b.setEnabled(canLaunch);
+        findViewById(R.id.stream_button).setEnabled(!busy);
         folderBtn.setEnabled(!busy);
         filesBtn.setEnabled(!busy);
         verifyBtn.setEnabled(disc.presentTracks > 0 && !busy);
@@ -257,10 +262,35 @@ public final class Launcher extends Activity {
         return pm.hasSystemFeature(PackageManager.FEATURE_VULKAN_HARDWARE_LEVEL) ? "Vulkan" : null;
     }
 
+    private void streamGame() {
+        LinearLayout fields = new LinearLayout(this);
+        fields.setOrientation(LinearLayout.VERTICAL);
+        EditText disc = new EditText(this);
+        EditText vfs = new EditText(this);
+        disc.setHint(R.string.stream_disc);
+        vfs.setHint(R.string.stream_vfs);
+        for (EditText field : new EditText[] {disc, vfs}) {
+            field.setSingleLine();
+            field.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
+            fields.addView(field);
+        }
+        new AlertDialog.Builder(this).setTitle(R.string.btn_stream).setMessage(R.string.stream_help)
+            .setView(fields).setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.btn_play, (dialog, which) ->
+                openGame(null, disc.getText().toString().trim(), vfs.getText().toString().trim()))
+            .show();
+    }
+
     private void openGame(String menu) {
-        if (busy || !NativeDisc.inspect(getFilesDir()).installed) return;
+        openGame(menu, "", "");
+    }
+
+    private void openGame(String menu, String discUrl, String vfsUrl) {
+        if (busy || (discUrl.isEmpty() && !NativeDisc.inspect(getFilesDir()).installed)) return;
         Intent intent = new Intent(this, Game.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
         intent.putExtra(Game.EXTRA_RENDERER, selectedRenderer);
+        intent.putExtra(Game.EXTRA_DISC_URL, discUrl);
+        intent.putExtra(Game.EXTRA_VFS_URL, vfsUrl);
         if (menu != null) intent.putExtra(Game.EXTRA_OPEN_MENU, menu);
         try {
             startActivity(intent);

@@ -146,6 +146,14 @@ bof3_add_library(
     PUBLIC_LIBS settings machine psx core rewind build_info image_decode scaling_toml
     PRIVATE_LIBS tomlpp
 )
+if(TARGET net_http)
+    target_sources(
+        engine_core
+        PRIVATE assets/http_vfs_backend.cpp console/cdrom/http_disc_source.cpp
+        PUBLIC FILE_SET HEADERS BASE_DIRS "${PROJECT_SOURCE_DIR}/src" FILES assets/http_vfs_backend.h console/cdrom/http_disc_source.h
+    )
+    target_link_libraries(engine_core PRIVATE net_http)
+endif()
 if(ENHANCED_HAS_PHYSFS)
     if(TARGET PhysFS::PhysFS-static)
         target_link_libraries(engine_core PRIVATE PhysFS::PhysFS-static)

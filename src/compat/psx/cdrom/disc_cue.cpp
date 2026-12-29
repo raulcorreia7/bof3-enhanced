@@ -229,7 +229,10 @@ public:
 
     [[nodiscard]] std::uint32_t TotalSectors() const override { return m_total_sectors; }
 
-    [[nodiscard]] std::string Describe() const override { return "disc image " + m_image.string(); }
+    [[nodiscard]] std::string Describe() const override
+    {
+        return m_source ? m_source->Describe() : "disc image " + m_image.string();
+    }
 
 private:
     std::optional<DiscFile> FindInDirectory(const DiscFile& directory, std::string_view name)

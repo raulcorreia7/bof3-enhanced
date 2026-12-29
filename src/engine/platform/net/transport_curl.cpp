@@ -179,6 +179,7 @@ struct WriteContext
     std::vector<std::byte>* body = nullptr;
     std::size_t max_bytes = 0U;
     std::size_t resume_base = 0U;
+    StreamResponse* stream = nullptr;
     bool sent_range = false;
     bool overflow = false;
     bool range_mismatch = false;
@@ -362,6 +363,11 @@ std::size_t HeaderCallback(char* buffer, std::size_t size, std::size_t nitems, v
     if (line.starts_with("HTTP/"))
     {
         ctx->ResetResponseHeaders();
+        if (ctx->stream)
+        {
+            ctx->stream->etag.clear();
+            ctx->stream->content_range.clear();
+        }
         if (const auto status = ParseHTTPStatusLine(line))
         {
             ctx->header_status = *status;
@@ -370,7 +376,7 @@ std::size_t HeaderCallback(char* buffer, std::size_t size, std::size_t nitems, v
     }
     if (line.empty())
     {
-        return FinalizeResponseHeaders(*ctx) ? total : 0U;
+        return ctx->stream || FinalizeResponseHeaders(*ctx) ? total : 0U;
     }
     const std::size_t colon = line.find(':');
     if (colon == std::string_view::npos)
@@ -379,7 +385,15 @@ std::size_t HeaderCallback(char* buffer, std::size_t size, std::size_t nitems, v
     }
     const std::string_view name = TrimOws(line.substr(0U, colon));
     const std::string_view value = TrimOws(line.substr(colon + 1U));
-    if (core::string::EqualsIgnoreCaseAscii(name, "Content-Length"))
+    if (ctx->stream && core::string::EqualsIgnoreCaseAscii(name, "ETag"))
+    {
+        ctx->stream->etag = value;
+    }
+    else if (ctx->stream && core::string::EqualsIgnoreCaseAscii(name, "Content-Range"))
+    {
+        ctx->stream->content_range = value;
+    }
+    else if (core::string::EqualsIgnoreCaseAscii(name, "Content-Length"))
     {
         ctx->content_length = core::string::ParseInt<std::size_t>(value);
     }
@@ -411,6 +425,10 @@ std::size_t WriteBodyCallback(const char* ptr, std::size_t size, std::size_t nme
 {
     auto* ctx = static_cast<WriteContext*>(userdata);
     if (ctx == nullptr || ctx->body == nullptr || size == 0U || nmemb == 0U)
+    {
+        return 0U;
+    }
+    if (ctx->stream && ctx->header_status != (ctx->sent_range ? kHTTPPartialContent : kHTTPOk))
     {
         return 0U;
     }
@@ -714,6 +732,50 @@ public:
 
 namespace detail
 {
+StreamResponse GetStreamBackend(const std::string& url, StreamRequest request)
+{
+    CURL* handle = AcquireThreadCurlHandle();
+    if (!handle)
+    {
+        return {.error = "Failed to initialize libcurl"};
+    }
+    StreamResponse result;
+    result.body.reserve(std::min(request.max_bytes, kMaxEagerReserveBytes));
+    WriteContext ctx{.body = &result.body,
+                     .max_bytes = request.max_bytes,
+                     .stream = &result,
+                     .sent_range = request.offset.has_value()};
+    const auto scheme = DetectScheme(url);
+    ConfigureCurlHandle(handle, url, ProtocolName(scheme), scheme, request.max_bytes, ctx);
+    CurlSlist headers{};
+    if (request.offset)
+    {
+        const auto range = request.Range();
+        if (curl_easy_setopt(handle, CURLOPT_RANGE, range.c_str() + sizeof("bytes=") - 1U) !=
+            CURLE_OK)
+        {
+            return {.error = "Cannot set HTTP byte range"};
+        }
+    }
+    if (!request.if_match.empty())
+    {
+        headers.head =
+            curl_slist_append(nullptr, std::format("If-Match: {}", request.if_match).c_str());
+        if (!headers.head || curl_easy_setopt(handle, CURLOPT_HTTPHEADER, headers.head) != CURLE_OK)
+        {
+            return {.error = "Cannot set HTTP validator"};
+        }
+    }
+    const auto rc = curl_easy_perform(handle);
+    result.status = static_cast<int>(ctx.header_status);
+    if (rc != CURLE_OK)
+    {
+        result.error = curl_easy_strerror(rc);
+        result.body.clear();
+    }
+    return result;
+}
+
 std::shared_ptr<const ITransport> TryMakeCurlLibraryTransport()
 {
     return std::make_shared<CurlLibraryTransport>();

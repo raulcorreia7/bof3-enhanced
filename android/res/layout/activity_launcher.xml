@@ -222,6 +222,15 @@
                     android:text="@string/btn_select_files" />
             </LinearLayout>
 
+            <Button
+                android:id="@+id/stream_button"
+                style="@style/Bof3SecondaryButton"
+                android:layout_width="match_parent"
+                android:layout_height="@dimen/touch_target_md"
+                android:layout_weight="0"
+                android:layout_marginTop="8dp"
+                android:text="@string/btn_stream" />
+
             <TextView
                 style="@style/Bof3HintText"
                 android:layout_marginTop="8dp"
