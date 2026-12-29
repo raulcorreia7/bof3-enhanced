@@ -152,7 +152,7 @@ constexpr std::array<ChoiceOption, 3> kMetricsHUDChoices = {{
     {"detailed", "Detailed", kMetricsHUDDetailed},
 }};
 
-constexpr std::array<ChoiceOption, 6> kBattleOcclusionChoices = {{
+constexpr auto kBattleOcclusionChoices = std::to_array<ChoiceOption>({
     {"off", "Off", static_cast<int>(platform::gfx::BattleOcclusionMode::Off)},
     {"silhouette", "Silhouette", static_cast<int>(platform::gfx::BattleOcclusionMode::Silhouette)},
     {"translucent", "Translucent",
@@ -161,7 +161,11 @@ constexpr std::array<ChoiceOption, 6> kBattleOcclusionChoices = {{
     {"watercolor", "Watercolor", static_cast<int>(platform::gfx::BattleOcclusionMode::Watercolor)},
     {"soft_window", "Soft Window",
      static_cast<int>(platform::gfx::BattleOcclusionMode::SoftWindow)},
-}};
+    {"fresnel_glass", "Fresnel Glass",
+     static_cast<int>(platform::gfx::BattleOcclusionMode::FresnelGlass)},
+    {"chrysm_echo", "Chrysm Echo",
+     static_cast<int>(platform::gfx::BattleOcclusionMode::ChrysmEcho)},
+});
 
 constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
     {
@@ -546,11 +550,10 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .label = "Battle Occlusion Reveal",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Reveal battle combatants behind foreground pillars, trees, or walls "
-                "(off, silhouette, translucent, contour, watercolor, or soft_window).",
-        .menu_help = "Silhouette draws an outline. Translucent makes the hidden character show "
-                     "through obstacles. Contour, Watercolor, and Soft Window offer stylized "
-                     "visibility modes.",
+        .help = "Show fighters behind scenery (off, silhouette, translucent, contour, watercolor, "
+                "soft_window, fresnel_glass, chrysm_echo).",
+        .menu_help = "Choose how fighters appear behind scenery. Contour draws a fine outline. "
+                     "Fresnel Glass keeps the wall visible. Chrysm Echo adds a gentle shimmer.",
         .default_int = static_cast<int>(platform::gfx::BattleOcclusionMode::Translucent),
         .choices = kBattleOcclusionChoices,
         .get_int = &GetIntField<&Settings::battle_occlusion_reveal>,

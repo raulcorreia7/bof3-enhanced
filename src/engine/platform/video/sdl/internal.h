@@ -346,6 +346,7 @@ SDL_GPUGraphicsPipeline* EnsureLightAoPipeline(bool visibility);
 inline constexpr std::uint32_t kLightSceneSamplers = 3U;
 inline constexpr std::uint32_t kLightCascadeSamplers = 3U;
 inline constexpr std::uint32_t kLightAoSamplers = 5U;
+inline constexpr std::uint32_t kBattleRevealSamplers = 4U;
 SDL_GPUGraphicsPipeline*
 EnsurePostPipeline(PostPassResource& slot, const std::uint8_t* spv, std::size_t spv_len,
                    SDL_GPUTextureFormat format, std::uint32_t samplers = 1U,

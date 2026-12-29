@@ -1,4 +1,6 @@
 import color_space;
+import light_coverage;
+import shader_noise;
 
 struct BattleRevealIn
 {
@@ -8,12 +10,13 @@ struct BattleRevealIn
 [[vk::binding(0, 2)]] Sampler2D scene;
 [[vk::binding(1, 2)]] Sampler2D mask;
 [[vk::binding(2, 2)]] Sampler2D texBattleActor;
+[[vk::binding(3, 2)]] Sampler2D texDepth;
 
 struct BattleRevealUboData
 {
     float4 srcRect;
     float4 maskRect;
-    float4 params;
+    float4 params; // mode, linear input, glass depth valid or echo phase, HDR output
 };
 
 [[vk::binding(0, 3)]] ConstantBuffer<BattleRevealUboData> battleRevealUbo;
@@ -101,7 +104,7 @@ float2 innerPair(int2 p, int2 maxPx, bool party)
 
 // Four rows cover the complete bilinear Scharr footprint. The central samples
 // are shared with the actor color, leaving twelve additional mask reads.
-float2 outlineAt(int2 p, float2 f, int2 hi, bool party, float4 side, float footprint)
+float4 outlineAt(int2 p, float2 f, int2 hi, bool party, float4 side, float footprint)
 {
     int2 dy = int2(0, 1);
     float3 a = sideRow(p - dy, hi, party, innerPair(p - dy, hi, party), f.x);
@@ -120,7 +123,59 @@ float2 outlineAt(int2 p, float2 f, int2 hi, bool party, float4 side, float footp
     float aa = 0.12 + 0.18 * footprint;
     float line = smoothstep(0.50 - aa, 0.50 + aa, edge);
     float surround = dot(weights, top + bottom + 2.0 * mid) * 0.25;
-    return float2(line, smoothstep(0.46, 1.0, surround));
+    return float4(line, smoothstep(0.46, 1.0, surround), gx, gy);
+}
+
+// Keep the grain of the covering wall. A frost tap cannot cross a depth break,
+// a bright fixture or the edge of the hidden actor, even on a cropped page.
+float3 paneTap(int2 offset, int2 px, int2 hi, bool party, float z, float2 sceneUv,
+               float2 stepUv, float3 center, bool linearIn)
+{
+    int2 q = px + offset;
+    float4 rect = battleRevealUbo.maskRect;
+    // At fractional wide-view edges only full texels own a complete scene footprint.
+    if (any(float2(q) < rect.xy) || any(float2(q) + 1.0 > rect.xy + rect.zw) ||
+        any(q < 0) || any(q > hi) || sideAt(q, hi, party) == 0.0 || blocksActor(q, hi) == 0.0)
+        return center;
+    float dz = abs(texDepth.Load(int3(q, 0)).r - z);
+    float w = 1.0 - smoothstep(0.003 * z, 0.012 * z, dz);
+    float4 tap = scene.SampleLevel(sceneUv + float2(offset) * stepUv, 0.0);
+    if (!matchesSceneSample(tap.a, false))
+        return center;
+    return lerp(center, linearIn ? sceneRgb(tap.rgb) : tap.rgb, w);
+}
+
+float3 frost(int2 px, int2 hi, bool party, float2 sceneUv, float2 invSize,
+             float3 center, bool linearIn)
+{
+    if (battleRevealUbo.params.z < 0.5)
+        return center;
+    float z = texDepth.Load(int3(px, 0)).r;
+    if (z <= 0.0)
+        return center;
+    float2 stepUv = invSize * battleRevealUbo.srcRect.zw / battleRevealUbo.maskRect.zw;
+    float3 taps = paneTap(int2(-1, 0), px, hi, party, z, sceneUv, stepUv, center, linearIn) +
+                  paneTap(int2( 1, 0), px, hi, party, z, sceneUv, stepUv, center, linearIn) +
+                  paneTap(int2( 0,-1), px, hi, party, z, sceneUv, stepUv, center, linearIn) +
+                  paneTap(int2( 0, 1), px, hi, party, z, sceneUv, stepUv, center, linearIn);
+    return lerp(center, taps * 0.25, 0.34);
+}
+
+// One soft facet per cell. The phase wraps only while that facet is invisible.
+// Centered logical coordinates preserve its size and position across aspect ratios.
+float echoGlint(float2 p, float phase, float aa)
+{
+    if (phase < 0.0)
+        return 0.0;
+    float2 span = float2(9.0, 13.0);
+    float2 cell = floor(p / span);
+    float2 seed = hash22(cell);
+    float age = frac(phase * 2.0 + seed.y);
+    float lift = age * (1.0 - age) * 4.0;
+    float2 center = (cell + float2(0.25 + 0.5 * seed.x, 0.85 - 0.70 * age)) * span;
+    float2 q = abs(p - center);
+    float spark = 1.0 - smoothstep(0.38, 1.04 + aa * 0.45, q.x + 0.62 * q.y);
+    return spark * lift * lift;
 }
 
 [shader("fragment")]
@@ -171,7 +226,7 @@ float4 main(BattleRevealIn input) : SV_Target0
     if (cov < 0.01)
         return result;
 
-    float2 shape = outlineAt(cell, f, actorMax, party, side, footprint);
+    float4 shape = outlineAt(cell, f, actorMax, party, side, footprint);
     float rim = shape.x;
     float interior = shape.y;
     if (mode == 3 && rim == 0.0)
@@ -209,9 +264,38 @@ float4 main(BattleRevealIn input) : SV_Target0
         float3 pigment = lerp(paper, sprite, 0.24);
         reveal = lerp(behind, lerp(pigment, wash, 0.24 + 0.32 * rim), 0.53 + 0.14 * bright);
     }
-    else // Soft Window
+    else if (mode == 5) // Soft Window
     {
         reveal = lerp(behind, sprite, lerp(0.23, 0.94, interior));
+    }
+    else
+    {
+        // The glints and glass live strictly inside the hidden silhouette.
+        if (sideAt(px, actorMax, party) == 0.0 || !matchesSceneSample(base.a, false))
+            return result;
+        if (mode == 6) // Fresnel Glass
+        {
+            float3 pane = frost(px, maskMax, party, sceneUv, invSceneSize, behind, linearIn);
+            float3 n = normalize(float3(-shape.zw, max(interior, 0.08)));
+            float grazing = 1.0 - n.z;
+            float square = grazing * grazing;
+            float fresnel = square * square * grazing;
+            float bevel = saturate(dot(n.xy, float2(-0.56, -0.83)));
+            float3 glint = lerp(ink, float3(1.0, 0.97, 0.86), 0.58 * bevel);
+            float3 edge = lerp(glint, dark, 0.85 * bright);
+            float3 body = lerp(pane, lerp(wash, sprite, 0.32), 0.22);
+            reveal = lerp(body, edge, rim * (0.50 + 0.32 * fresnel + 0.14 * bevel));
+        }
+        else // Chrysm Echo
+        {
+            float2 centered = p - 0.5 * battleRevealUbo.maskRect.zw;
+            float spark = echoGlint(centered, battleRevealUbo.params.z, footprint);
+            float3 facet = party ? float3(0.63, 0.91, 0.96) : float3(0.99, 0.77, 0.53);
+            float3 body = lerp(behind, lerp(wash, sprite, 0.25), 0.42);
+            float3 edge = lerp(facet, dark, 0.84 * bright);
+            float3 enamel = lerp(body, edge, 0.82 * rim);
+            reveal = lerp(enamel, facet, spark * 0.54 * interior);
+        }
     }
     float3 outRgb = lerp(behind, reveal, weight);
     if (linearIn)
