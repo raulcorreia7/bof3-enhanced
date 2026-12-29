@@ -4079,11 +4079,11 @@ void CheckDecalScroll()
     SetSceneLighting(0, 0);
 }
 
-void CheckProjectedOverlay(psx::DrawBucket layer)
+void CheckProjectedOverlay(psx::DrawBucket layer, bool details)
 {
     using namespace platform::gfx;
     BeginCanvas(2U);
-    SetSceneLighting(0, 0, {.diorama_details = true});
+    SetSceneLighting(0, 0, {.diorama_details = details});
     UploadTexPage16(std::vector<std::uint16_t>(
         static_cast<std::size_t>(kTexPageSize) * kTexPageSize, Rgb5551(31, 0, 0, true)));
     SetMotionInterpolation(true);
@@ -4243,9 +4243,12 @@ void TestRepeatedTerrainMotion()
     platform::gfx::SetMotionInterpolation(false);
     CheckScrollingSemiTransRibbonNoTear();
     CheckDecalScroll();
-    CheckProjectedOverlay(psx::DrawBucket::SceneBack);
-    CheckProjectedOverlay(psx::DrawBucket::BattleScene);
-    CheckProjectedOverlay(psx::DrawBucket::GameUI);
+    for (const bool details : {false, true})
+    {
+        CheckProjectedOverlay(psx::DrawBucket::SceneBack, details);
+        CheckProjectedOverlay(psx::DrawBucket::BattleScene, details);
+        CheckProjectedOverlay(psx::DrawBucket::GameUI, details);
+    }
 }
 
 std::uint64_t s_first_surface_name = 0;

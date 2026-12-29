@@ -1844,11 +1844,11 @@ void TrackFieldVertices(const GPUVertex* verts, std::size_t count, bool textured
     }
     const bool world_poly_3d =
         (verts->tpage & kTpagePolygonBit) != 0U && motion.pending_preproj[0].valid;
-    // Map clouds share the overlay with the compass, but have a projected actor of their own.
+    // Map clouds share the overlay with the compass. Only projected models in scene
+    // buckets follow the camera, regardless of whether scene lighting is enabled.
     const auto bucket = gpu.present.draw_bucket;
     const bool projected_layer =
         world_poly_3d && motion.owner.name != 0U && !motion.owner.anchored &&
-        gpu.present.light_controls.diorama_details &&
         (bucket == psx::DrawBucket::SceneBack || bucket == psx::DrawBucket::BattleScene);
     const bool is_overlay =
         !projected_layer &&
