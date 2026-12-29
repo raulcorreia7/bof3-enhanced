@@ -41,19 +41,28 @@ cbuffer LightAoModUbo
     float4 localParams[3];  // intensity, projected emitter radius, spell, reserved
 };
 
+static const float kLegacyDarkGateLo = 0.04;
+static const float kLegacyDarkGateHi = 0.20;
+static const float kModernDarkGateLo = 0.025;
+static const float kModernDarkGateHi = 0.11;
+static const float kIndoorSilhouetteMin = 0.76;
+static const float kIndoorSilhouetteMax = 0.96;
+static const float kProjectedShadowShortDensity = 0.68;
+static const float kProjectedShadowLongDensity = 0.78;
+
 bool hasDioramaDetails()
 {
-    return (int(shadowParams.w + 0.5) & 1) != 0;
+    return (int(shadowParams.w + 0.5) & kLightFlagDiorama) != 0;
 }
 
 bool hasModernShadows()
 {
-    return (int(shadowParams.w + 0.5) & 3) != 0;
+    return (int(shadowParams.w + 0.5) & kLightFlagModernShadowMask) != 0;
 }
 
 bool hasModernLighting()
 {
-    return (int(shadowParams.w + 0.5) & 5) != 0;
+    return (int(shadowParams.w + 0.5) & kLightFlagWorldLightsMask) != 0;
 }
 
 #include "light_surface.slang"
@@ -127,7 +136,8 @@ LightAoOut main(FragmentInput input)
         float3 base = colorAt(p, maskToSrc);
         water = volume.w < -0.5 && waveSurface(material.a, base);
         float baseLuma = luma709(base);
-        float darkGate = smoothstep(0.04, 0.20, baseLuma);
+        float darkGate = modernShadows ? smoothstep(kModernDarkGateLo, kModernDarkGateHi, baseLuma)
+                                       : smoothstep(kLegacyDarkGateLo, kLegacyDarkGateHi, baseLuma);
         // A mask-only scene still receives contact shading. A missing depth
         // inside a projected room is a hole, not a continuation of its floor.
         bool receiver = viewParams.w <= 0.5 || centerDepth > 0.0;
@@ -147,8 +157,10 @@ LightAoOut main(FragmentInput input)
                 {
                     silhouette = projectedSprite(p, spriteCast, centerDepth, budget, strength);
                     if (!hasKey())
-                        silhouette *= lerp(0.52, 0.85, strength);
-                    shadow = max(shadow, silhouette * ((flags & 1) != 0 ? 0.56 : 0.42));
+                        silhouette *= lerp(kIndoorSilhouetteMin, kIndoorSilhouetteMax, strength);
+                    float density = (flags & 1) != 0 ? kProjectedShadowLongDensity
+                                                     : kProjectedShadowShortDensity;
+                    shadow = max(shadow, silhouette * density);
                 }
             }
             if (umbra && hasKey() && !(wantVisibility && centerDepth > 0.0))

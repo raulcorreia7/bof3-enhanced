@@ -172,11 +172,15 @@ float4 main(FragmentInput input) : SV_Target0
     float outOpacity = spell ? opacity : max(opacity, emission);
     if (ground[0].source.w > 0.0 && material.a == 1.0 && peak == 0.0 && z > 0.0 && opacity < 0.995)
     {
+        static const float kRsmAlbedoFloor = 0.12;
+        static const float kRsmAlbedoTintWeight = 0.65;
+        static const float kRsmMinReflectance = 0.35;
         float3 floorAlb = srgbToLinear(base);
         float floorPeak = max3(floorAlb);
         float3 bounceTint =
-            lerp(float3(1.0, 1.0, 1.0), floorAlb / max(floorPeak, 0.12), 0.65) *
-            (0.35 + 0.65 * floorPeak);
+            lerp(float3(1.0, 1.0, 1.0), floorAlb / max(floorPeak, kRsmAlbedoFloor),
+                 kRsmAlbedoTintWeight) *
+            (kRsmMinReflectance + (1.0 - kRsmMinReflectance) * floorPeak);
         emitLinear = groundBounce(input.fragCoord.xy, z, opacity) * bounceTint;
     }
     if (header.x > 0.5 && opacity < 0.995)

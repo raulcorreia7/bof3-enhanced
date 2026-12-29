@@ -292,10 +292,12 @@ float3 synthesizeWideMacroNormal(Sampler2D sceneTex, int2 fragPx, int2 srcMin, i
 
 float3 sampleSpriteSilhouetteNormal(float2 p, float sx, float sy)
 {
-    float aL = surface(p + float2(-1.25, 0.0)).a;
-    float aR = surface(p + float2(1.25, 0.0)).a;
-    float aU = surface(p + float2(0.0, -1.5)).a;
-    float aD = surface(p + float2(0.0, 1.5)).a;
+    static const float kSilhouetteTapX = 1.25;
+    static const float kSilhouetteTapY = 1.5;
+    float aL = surface(p + float2(-kSilhouetteTapX, 0.0)).a;
+    float aR = surface(p + float2(kSilhouetteTapX, 0.0)).a;
+    float aU = surface(p + float2(0.0, -kSilhouetteTapY)).a;
+    float aD = surface(p + float2(0.0, kSilhouetteTapY)).a;
     float sL = (aL >= 0.1 && aL < 0.9) ? 1.0 : 0.0;
     float sR = (aR >= 0.1 && aR < 0.9) ? 1.0 : 0.0;
     float sU = (aU >= 0.1 && aU < 0.9) ? 1.0 : 0.0;

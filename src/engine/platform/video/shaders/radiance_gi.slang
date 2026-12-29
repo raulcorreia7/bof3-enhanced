@@ -84,6 +84,12 @@ float3 bounce(float2 p, bool actor, float2 maskToSrc, float2 radMax, float2 invR
     return reflected * 0.04;
 }
 
+static const float kFloorBounceSpreadPx = 1.5;
+static const float kFloorBounceDepthTol = 0.035;
+static const float kFloorBounceNeutralFloor = 0.14;
+static const float kFloorBouncePigmentWeight = 0.86;
+static const float kFloorBounceGain = 0.22;
+
 // Sample the lit receiver below the sprite's anchor. A bright floor can return
 // coloured light onto a boot, even when the sprite blocks its own probe.
 float3 floorBounce(float2 p, float height, float2 maskToSrc, float2 radMax, float2 invRadSize)
@@ -97,20 +103,24 @@ float3 floorBounce(float2 p, float height, float2 maskToSrc, float2 radMax, floa
     [unroll]
     for (int i = 0; i < 2; ++i)
     {
-        float2 q = float2(clamp(foot.x + (i == 0 ? -1.5 : 1.5), 0.5, maskRect.z - 0.5), foot.y);
+        float2 q = float2(
+            clamp(foot.x + (i == 0 ? -kFloorBounceSpreadPx : kFloorBounceSpreadPx), 0.5,
+                  maskRect.z - 0.5),
+            foot.y);
         if (surface(q).a < 253.5 / 255.0)
             continue;
-        if (supportZ > 0.0 && abs(sampleViewDepth(q) - supportZ) > supportZ * 0.035)
+        if (supportZ > 0.0 && abs(sampleViewDepth(q) - supportZ) > supportZ * kFloorBounceDepthTol)
             continue;
         float3 pigment = srgbToLinear(colorAt(q, maskToSrc));
         float3 incident = lightAtSingle(q, radMax, invRadSize);
-        sum += incident * (0.14 + 0.86 * pigment) / (1.0 + 2.0 * max3(incident));
+        sum += incident * (kFloorBounceNeutralFloor + kFloorBouncePigmentWeight * pigment) /
+               (1.0 + 2.0 * max3(incident));
         wSum += 1.0;
     }
     if (wSum <= 0.0)
         return 0.0;
     float fade = 1.0 - smoothstep(0.0, 12.0, height);
-    return (sum / wSum) * (0.22 * fade);
+    return (sum / wSum) * (kFloorBounceGain * fade);
 }
 
 float3 rim(float2 p, int2 fragPx, int2 srcMin, int2 srcMax, float3 baseSrgb, float2 radMax,

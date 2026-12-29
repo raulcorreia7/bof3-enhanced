@@ -302,11 +302,18 @@ FixtureMount WickPosition(FixtureKind kind, const GPUVertex& v) noexcept
         const float wick = v.v_min == 168 ? 174.5F : 159.5F;
         return {u, (wick - static_cast<float>(v.v_min)) / static_cast<float>(v.v_max - v.v_min)};
     }
+    constexpr float kFixtureCenterAcross = 0.5F;
+    constexpr int kWyndiaCandleVMin = 232;
+    constexpr float kWyndiaCandleWickDown = 0.196F;
+    constexpr float kManorSconceWickDown = 0.277F;
+    constexpr float kDefaultFixtureWickDown = 0.62F;
     if (kind == FixtureKind::Sconce)
     {
-        return {0.5F, v.v_min == 232 ? 0.196F : 0.277F};
+        const float down =
+            v.v_min == kWyndiaCandleVMin ? kWyndiaCandleWickDown : kManorSconceWickDown;
+        return {kFixtureCenterAcross, down};
     }
-    return {0.5F, 0.62F};
+    return {kFixtureCenterAcross, kDefaultFixtureWickDown};
 }
 
 FixtureKind IdentifyFixture(const GPUVertex& v, const FieldEnvironment& env, bool wick) noexcept

@@ -1,5 +1,25 @@
 module light_coverage;
 
+// Shared bitflags for LightAoModUbo.shadowParams.w / LightCompositeModUbo.modernParams.y
+// (kept in sync with scene_lights.cpp PackSceneLightFlags).
+public static const int kLightFlagDiorama = 1;
+public static const int kLightFlagModernShadows = 2;
+public static const int kLightFlagModernLighting = 4;
+public static const int kLightFlagModernShadowMask = kLightFlagDiorama | kLightFlagModernShadows;
+public static const int kLightFlagWorldLightsMask = kLightFlagDiorama | kLightFlagModernLighting;
+
+// Shared bitflags for FragUbo.fragCtrl.z (kept in sync with draw.cpp LightMaskUniforms).
+public static const uint kMaskFlagWorld = 1u << 0u;
+public static const uint kMaskFlagChrysm = 1u << 1u;
+public static const uint kMaskFlagAllLighting = 1u << 2u;
+public static const uint kMaskFlagBattleArena = 1u << 3u;
+public static const uint kMaskFlagDiorama = 1u << 4u;
+public static const uint kMaskFlagModernShadows = 1u << 5u;
+public static const uint kMaskFlagModernLighting = 1u << 6u;
+public static const uint kMaskFlagIndoorScene = 1u << 7u;
+public static const uint kMaskFlagWorldLights = kMaskFlagDiorama | kMaskFlagModernLighting;
+public static const uint kMaskFlagShadowMask = kMaskFlagDiorama | kMaskFlagModernShadows;
+
 // See the reserved LightMask coverage codes in light_mask.frag.slang.
 public bool weightedEmission(float coverage)
 {

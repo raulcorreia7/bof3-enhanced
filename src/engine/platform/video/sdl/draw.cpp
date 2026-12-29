@@ -451,14 +451,14 @@ void EmitLightRun(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, FragUbo ub
 FragUbo LightMaskUniforms(const FieldEnvironment& field, bool world, bool keyed, bool all_lighting,
                           bool battle_arena_sources = false) noexcept
 {
-    constexpr Uint32 kWorld = 1U;
-    constexpr Uint32 kChrysm = 2U;
-    constexpr Uint32 kAllLighting = 4U;
-    constexpr Uint32 kBattleArenaSources = 8U;
-    constexpr Uint32 kDioramaMaterialSources = 16U;
-    constexpr Uint32 kModernShadowMask = 32U;
-    constexpr Uint32 kModernLightingSources = 64U;
-    constexpr Uint32 kIndoorScene = 128U;
+    constexpr Uint32 kWorld = 1U << 0U;
+    constexpr Uint32 kChrysm = 1U << 1U;
+    constexpr Uint32 kAllLighting = 1U << 2U;
+    constexpr Uint32 kBattleArenaSources = 1U << 3U;
+    constexpr Uint32 kDioramaMaterialSources = 1U << 4U;
+    constexpr Uint32 kModernShadowMask = 1U << 5U;
+    constexpr Uint32 kModernLightingSources = 1U << 6U;
+    constexpr Uint32 kIndoorScene = 1U << 7U;
     const auto& present = ActiveGPU().present;
     const bool modern_shadows = present.light_controls.modern_shadows && present.soft_shadows != 0;
     const bool modern_lighting = present.light_controls.modern_lighting;

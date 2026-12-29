@@ -59,19 +59,31 @@ cbuffer LightCompositeModUbo
     float4 linearRGBI[3];      // linear RGB and intensity, same order as LightVis.gba
 };
 
+static const float kDepthGiNormalFloor = 0.45;
+static const float kBattleGiCeiling = 0.09;
+static const float kIndoorGiCeiling = 0.28;
+static const float kOutdoorGiCeiling = 0.15;
+static const float kBurleyDiffuseMix = 0.35;
+static const float kAgxShoulderStart = 0.82;
+static const float kAgxShoulderRange = 0.18;
+static const float kAgxOverflowMargin = 0.02;
+static const float kAgxDesatScale = 0.72;
+static const float kAgxDesatMax = 0.45;
+static const float kMultiBounceShadowMix = 0.18;
+
 bool hasDioramaDetails()
 {
-    return (int(modernParams.y + 0.5) & 1) != 0;
+    return (int(modernParams.y + 0.5) & kLightFlagDiorama) != 0;
 }
 
 bool hasModernShadows()
 {
-    return (int(modernParams.y + 0.5) & 3) != 0;
+    return (int(modernParams.y + 0.5) & kLightFlagModernShadowMask) != 0;
 }
 
 bool hasModernLighting()
 {
-    return (int(modernParams.y + 0.5) & 5) != 0;
+    return (int(modernParams.y + 0.5) & kLightFlagWorldLightsMask) != 0;
 }
 
 #include "light_surface.slang"
@@ -235,8 +247,9 @@ float3 evalRadianceGiPass(float2 p, float3 baseLin, float3 litLin, YoshikawaSurf
     float3 rawLight = incomingLin * reflectance * max(params.z, 0.0);
     float normalStrength =
         sd.authoredNormal ? max(matProfile.z, 0.85)
-                          : (hasModernLighting() && surfaceZ > 0.0 ? max(matProfile.z, 0.45)
-                                                                   : matProfile.z);
+                          : (hasModernLighting() && surfaceZ > 0.0
+                                 ? max(matProfile.z, kDepthGiNormalFloor)
+                                 : matProfile.z);
     float specStrength = matProfile.w;
     float roughness = sd.roughness;
     float metallic = sd.metallic;
@@ -274,7 +287,9 @@ float3 evalRadianceGiPass(float2 p, float3 baseLin, float3 litLin, YoshikawaSurf
     if (surf.isGround && lumaGate < 1.0 && surfaceZ > 0.0)
         lumaGate = smoothstep(0.008, 0.075, surf.luma);
     float baseCeiling =
-        (flags & 16) != 0 ? 0.09 : (hasModernLighting() && !hasSkyKey() ? 0.28 : 0.15);
+        (flags & 16) != 0 ? kBattleGiCeiling
+                          : (hasModernLighting() && !hasSkyKey() ? kIndoorGiCeiling
+                                                                 : kOutdoorGiCeiling);
     float ceiling = baseCeiling * (hdrActive ? hdrHeadroom : 1.0);
     float3 exposure = rawLight * ((peak * ceiling) / max((peak + ceiling) * peak, 1e-5));
     if (receiver.count > 0 && any(receiver.visibility.yzw < 1.0))
@@ -353,7 +368,8 @@ float3 evalPbrShadingPass(float2 p, float3 baseSrgb, float3 baseLin, float3 litL
     }
     if (modern && depthWetParams.x > 0.01 && surf.isGround)
         pbrRough = lerp(pbrRough, 0.22, clamp(depthWetParams.x, 0.0, 1.0));
-    float alpha2 = filterGgxAlpha2(pbrRough, sd.normVar, modern ? 0.004 : 0.036);
+    float alpha2 = filterGgxAlpha2(pbrRough, sd.normVar,
+                                   modern ? kModernMinGgxAlpha2 : kDefaultMinGgxAlpha2);
     float3 F0 = lerp(float3(0.04, 0.04, 0.04), baseLin, pbrMetal);
     float3 V = float3(0.0, 0.0, 1.0);
     float ndv = max(dot(pbrN, V), 1e-3);
@@ -378,7 +394,7 @@ float3 evalPbrShadingPass(float2 p, float3 baseSrgb, float3 baseLin, float3 litL
         modern ? lerp(1.0,
                       evalBurleyDiffuse(max(dot(pbrN, Lkey), 0.0), max(dot(pbrN, V), 0.0),
                                         max(dot(V, safeNormalize(Lkey + V, V)), 0.0), pbrRough),
-                      0.35)
+                      kBurleyDiffuseMix)
                : 1.0;
     float3 neutralDiff = lerp(float3(1.0, 1.0, 1.0),
                               hemiHarmony * lerp(0.90, 1.08, ndlWrap) * burleyMod,
@@ -637,12 +653,14 @@ float4 main(FragmentInput input) : SV_Target0
     if (modernLighting && !hdrActive)
     {
         float peakLin = max3(litLin);
-        if (peakLin > 0.82 && peakLin > max3(pigment) + 0.02)
+        if (peakLin > kAgxShoulderStart && peakLin > max3(pigment) + kAgxOverflowMargin)
         {
-            float over = peakLin - 0.82;
-            float comp = 0.82 + 0.18 * (over / (over + 0.18));
+            float over = peakLin - kAgxShoulderStart;
+            float comp =
+                kAgxShoulderStart + kAgxShoulderRange * (over / (over + kAgxShoulderRange));
             litLin *= comp / peakLin;
-            litLin = lerp(litLin, float3(comp, comp, comp), (over / (over + 0.72)) * 0.45);
+            litLin = lerp(litLin, float3(comp, comp, comp),
+                          (over / (over + kAgxDesatScale)) * kAgxDesatMax);
         }
     }
     float maxOut = hdrActive ? hdrHeadroom : 1.0;
@@ -653,7 +671,8 @@ float4 main(FragmentInput input) : SV_Target0
     if (modernLighting && shadow > 0.0)
     {
         float3 mbVis = evalMultiBounceAo(saturate(1.0 - shadow), clamp(baseLin, 0.0, 1.0));
-        shadowFactor = lerp(shadowFactor, yoshikawaShadowGlaze(expShadow) * (1.0 - mbVis), 0.35);
+        shadowFactor = lerp(shadowFactor, yoshikawaShadowGlaze(expShadow) * (1.0 - mbVis),
+                            kMultiBounceShadowMix);
     }
     float3 outLin = clamp(litLin - shaded * shadowFactor,
                           float3(0.0, 0.0, 0.0), float3(maxOut, maxOut, maxOut));

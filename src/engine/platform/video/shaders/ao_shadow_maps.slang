@@ -17,6 +17,20 @@ float horizonOccluder(float d, float center, float radius, float span, bool mode
     return dz * rsqrt(dz * dz + span * span) * atten;
 }
 
+static const float kGtaoWaterSlopeTol = 0.018;
+static const float kGtaoSolidSlopeTol = 0.002;
+static const float kRadianceInnerRingPx = 10.0;
+static const float kRadianceOuterRingPx = 20.0;
+static const float kRadianceFluxBias = 0.04;
+static const float kRadianceMaxSteerBlend = 0.85;
+static const float2 kRadianceDefaultDir = float2(0.32, 0.46);
+static const float2 kIndoorDefaultDir = float2(0.32, 0.46);
+static const float2 kIndoorDefaultSpriteCast = float2(0.28, 0.44);
+static const float kIndoorShadowLenMin = 0.76;
+static const float kIndoorShadowLenMax = 1.05;
+static const float kIndoorAmbientSoftnessBoost = 1.38;
+static const float kUmbraMinDepthFrac = 0.90;
+
 // Opposing-slice horizon visibility in linear view depth.
 float horizonGtao(float2 p, float centerDepth, bool water)
 {
@@ -31,7 +45,7 @@ float horizonGtao(float2 p, float centerDepth, bool water)
     bool modern = hasModernLighting();
     // Animated wave facets form shallow valleys, not occlusion creases.
     float continuity = water ? 1.982 : 1.998;
-    float slopeTol = water ? 0.018 : 0.002;
+    float slopeTol = water ? kGtaoWaterSlopeTol : kGtaoSolidSlopeTol;
     float radiusScale = max(centerDepth * 0.08 * aoRadiusMul, 1e-3);
     for (int i = 0; i < 4; ++i)
     {
@@ -138,20 +152,20 @@ float radianceShadowDirection(float2 p, float2 radMax, float2 invRadSize, inout 
     [unroll]
     for (int i = 0; i < 8; ++i)
     {
-        float r = i < 4 ? 10.0 : 20.0;
+        float r = i < 4 ? kRadianceInnerRingPx : kRadianceOuterRingPx;
         float e = energy(p + dirs[i] * r, radMax, invRadSize);
         flux += dirs[i] * e;
         totalE += e;
     }
-    float coherence = length(flux) / (totalE + 0.04);
+    float coherence = length(flux) / (totalE + kRadianceFluxBias);
     float radInf = smoothstep(0.08, 0.34, coherence) * smoothstep(0.010, 0.075, totalE) *
                    (1.0 - existingStrength);
     if (radInf > 0.001)
     {
         float2 rawAway = float2(-flux.x, -flux.y * 0.65);
         float rawLen = length(rawAway);
-        float2 away = rawLen > 1e-4 ? (rawAway / rawLen) : float2(0.14, 0.36);
-        float blend = radInf * 0.85;
+        float2 away = rawLen > 1e-4 ? (rawAway / rawLen) : kRadianceDefaultDir;
+        float blend = radInf * kRadianceMaxSteerBlend;
         dir = lerp(dir, away, blend);
         float2 radCast = float2(0.58 * away.x, 0.46 * abs(away.x) + 0.66 * away.y);
         cast = lerp(cast, radCast, blend);
@@ -180,9 +194,9 @@ float2 shadowDirection(float2 p, float z, int flags, bool projectedActors, out f
     float sy = sin(yaw);
     float2 dir = sun ? float2(worldDir.x * cy - worldDir.y * sy,
                               (worldDir.x * sy + worldDir.y * cy) * 0.64)
-                     : float2(0.14, 0.36);
+                     : kIndoorDefaultDir;
     spriteCast = sun ? float2(dir.x * 0.60, 0.54 * abs(dir.x) + dir.y * 0.87)
-                     : float2(0.12, 0.34);
+                     : kIndoorDefaultSpriteCast;
     strength = hasModernShadows() ? localShadowDirection(p, z, dir, spriteCast) : 0.0;
     if (!sun && !map && params.x > 0.0 && hasModernShadows() && strength < 0.85)
     {
@@ -193,7 +207,7 @@ float2 shadowDirection(float2 p, float z, int flags, bool projectedActors, out f
         strength = max(strength, radStrength);
     }
     if (!sun)
-        shadowLen *= lerp(0.54, 1.0, strength);
+        shadowLen *= lerp(kIndoorShadowLenMin, kIndoorShadowLenMax, strength);
     if (map)
         shadowLen *= 0.56;
     spriteCast *= shadowLen;
@@ -324,7 +338,7 @@ float projectedSprite(float2 p, float2 cast, float receiverZ, int budget, float 
     // thin shoulders, weapons and tails survive the vertical compression.
     float softness = clamp(shadowParams.y > 0.0 ? shadowParams.y : 1.0, 0.25, 3.0);
     if (!hasKey())
-        softness *= lerp(1.38, 1.0, clamp(lightStrength, 0.0, 1.0));
+        softness *= lerp(kIndoorAmbientSoftnessBoost, 1.0, clamp(lightStrength, 0.0, 1.0));
     float radius = min(0.24 + height * (0.012 * softness), 1.35);
     float2 across = float2(radius, 0.0);
     float2 along = axis * (radius * 0.68 / max(castMag, 0.25));
@@ -508,8 +522,8 @@ float traceRaymarchUmbra(float2 p, float centerDepth, float2 baseDir, float shad
             if (!hit && hasDepth)
             {
                 float dS = sampleViewDepth(q);
-                if (dS > 0.0 && dS < centerDepth * (1.0 - 0.010) && dS > centerDepth * 0.90 &&
-                    !(water && waveBlocker(q, tag)))
+                if (dS > 0.0 && dS < centerDepth * (1.0 - 0.010) &&
+                    dS > centerDepth * kUmbraMinDepthFrac && !(water && waveBlocker(q, tag)))
                     hit = true;
             }
             if (hit)

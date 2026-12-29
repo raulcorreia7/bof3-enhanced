@@ -18,8 +18,12 @@ public float normalVariance(float3 normal, float extraVar, bool covered)
     return vx + vy + extraVar;
 }
 
+public static const float kDefaultMinGgxAlpha2 = 0.036;
+public static const float kModernMinGgxAlpha2 = 0.004;
+
 // Tokuyoshi & Kaplanyan (JCGT 2021) projected-space NDF filtering for specular AA.
-public float filterGgxAlpha2(float roughness, float variance, float minAlpha2 = 0.036)
+public float filterGgxAlpha2(float roughness, float variance,
+                             float minAlpha2 = kDefaultMinGgxAlpha2)
 {
     float a2 = clamp(roughness * roughness * roughness * roughness, 0.002, 0.999);
     float proj = a2 / max(1.0 - a2, 1e-4);
@@ -74,32 +78,46 @@ public float3 evalGGXSpecular(float3 N, float3 L, float3 V, float alpha2, float3
 }
 
 // Jimenez et al. (Activision, SIGGRAPH 2016) multi-bounce colored indirect occlusion fit.
+static const float2 kMultiBounceFitA = float2(2.0404, -0.3324);
+static const float2 kMultiBounceFitB = float2(-4.7951, 0.6417);
+static const float2 kMultiBounceFitC = float2(2.7552, 0.6903);
+
 public float3 evalMultiBounceAo(float visibility, float3 albedo)
 {
-    float3 a = 2.0404 * albedo - 0.3324;
-    float3 b = -4.7951 * albedo + 0.6417;
-    float3 c = 2.7552 * albedo + 0.6903;
+    float3 a = kMultiBounceFitA.x * albedo + kMultiBounceFitA.y;
+    float3 b = kMultiBounceFitB.x * albedo + kMultiBounceFitB.y;
+    float3 c = kMultiBounceFitC.x * albedo + kMultiBounceFitC.y;
     return clamp(max(float3(visibility, visibility, visibility),
                      ((visibility * a + b) * visibility + c) * visibility),
                  0.0, 1.0);
 }
 
 // Turquin (ILM 2019) / Fdez-Aguera analytic microfacet multiple-scattering energy boost.
+static const float kMultiScatterBase = 0.28;
+static const float kMultiScatterQuad = 0.22;
+static const float kMultiScatterFresnel = 0.45;
+static const float kMultiScatterMinEss = 0.35;
+
 public float3 evalGgxMultiScatterComp(float ndv, float roughness, float3 F0)
 {
     float r = clamp(roughness, 0.05, 1.0);
     float fresnel = pow(1.0 - clamp(ndv, 0.0, 1.0), 5.0);
-    float ess = clamp(1.0 - r * (0.28 + 0.22 * r) * (1.0 - 0.45 * fresnel), 0.35, 1.0);
+    float ess = clamp(
+        1.0 - r * (kMultiScatterBase + kMultiScatterQuad * r) * (1.0 - kMultiScatterFresnel * fresnel),
+        kMultiScatterMinEss, 1.0);
     return 1.0 + F0 * ((1.0 / ess) - 1.0);
 }
 
 // Burley (Disney, SIGGRAPH 2012) diffuse retro-reflection factor, bounded for stylized 2D-HD.
+static const float kBurleyMin = 0.82;
+static const float kBurleyMax = 1.18;
+
 public float evalBurleyDiffuse(float ndl, float ndv, float vdh, float roughness)
 {
     float fd90 = 0.5 + 2.0 * vdh * vdh * roughness;
     float fl = 1.0 + (fd90 - 1.0) * pow(1.0 - clamp(ndl, 0.0, 1.0), 5.0);
     float fv = 1.0 + (fd90 - 1.0) * pow(1.0 - clamp(ndv, 0.0, 1.0), 5.0);
-    return clamp(fl * fv, 0.82, 1.18);
+    return clamp(fl * fv, kBurleyMin, kBurleyMax);
 }
 
 public void autoClassifySurfacePbr(float3 baseSrgb, float maxBase, bool ground, bool actor,
