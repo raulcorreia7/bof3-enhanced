@@ -6,6 +6,15 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+## [0.15.3] - 2026-12-29
+
+### Fixed
+
+- **Android Release Build & NDK Compatibility**: Ensured Android release builds always select
+  Android NDK r30 instead of an older preinstalled NDK and added portable floating-point number
+  parsing and formatting fallbacks so Android builds compile and ship reliably alongside Linux,
+  Windows, and macOS.
+
 ## [0.15.2] - 2026-12-29
 
 ### Fixed
@@ -1845,6 +1854,7 @@ All user-visible changes to the port. The format follows
 [0.15.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.14.1...v0.15.0
 [0.15.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.15.0...v0.15.1
 [0.15.2]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.15.1...v0.15.2
+[0.15.3]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.15.2...v0.15.3
 [0.2.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.1.1...v0.2.0
 [0.2.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.0...v0.2.1
 [0.2.2]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.1...v0.2.2
@@ -1867,4 +1877,4 @@ All user-visible changes to the port. The format follows
 [0.8.8]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.7...v0.8.8
 [0.8.9]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.8...v0.8.9
 [0.9.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.9...v0.9.0
-[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.15.2...HEAD
+[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.15.3...HEAD

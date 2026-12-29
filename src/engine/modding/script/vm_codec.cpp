@@ -1,11 +1,15 @@
 #include "engine/modding/script/vm_codec.h"
 
 #include <algorithm>
+#include <array>
 #include <bit>
+#include <cerrno>
 #include <charconv>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
+#include <cstring>
 #include <format>
 #include <lua.h>
 #include <lualib.h>
@@ -172,6 +176,8 @@ bool ParseFiniteDouble(std::string_view text, double& out) noexcept
         return false;
     }
     double val = 0.0;
+#if defined(__cpp_lib_to_chars) && __cpp_lib_to_chars >= 201611L &&                                \
+    (!defined(_LIBCPP_VERSION) || _LIBCPP_VERSION >= 200000)
     const char* const begin = text.data();
     const char* const end = begin + text.size();
     const auto [ptr, ec] = std::from_chars(begin, end, val);
@@ -179,6 +185,34 @@ bool ParseFiniteDouble(std::string_view text, double& out) noexcept
     {
         return false;
     }
+#else
+    const char first = text.front();
+    if (first == ' ' || (first >= '\t' && first <= '\r') || first == '+')
+    {
+        return false;
+    }
+    const std::size_t sign_offset = (first == '-') ? 1U : 0U;
+    if (text.size() >= sign_offset + 2U && text[sign_offset] == '0' &&
+        (text[sign_offset + 1U] == 'x' || text[sign_offset + 1U] == 'X'))
+    {
+        return false;
+    }
+    constexpr std::size_t kStackBufSize = 256U;
+    if (text.size() >= kStackBufSize)
+    {
+        return false;
+    }
+    std::array<char, kStackBufSize> buf{};
+    std::memcpy(buf.data(), text.data(), text.size());
+    buf[text.size()] = '\0';
+    errno = 0;
+    char* end = nullptr;
+    val = std::strtod(buf.data(), &end);
+    if (errno == ERANGE || end != buf.data() + text.size() || !std::isfinite(val))
+    {
+        return false;
+    }
+#endif
     out = val;
     return true;
 }
