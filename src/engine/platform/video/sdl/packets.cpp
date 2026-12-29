@@ -4,6 +4,8 @@
 #include "engine/core/math/bits.h"
 #include "engine/core/math/math.h"
 #include "engine/platform/video/render_overrides.h"
+#include "engine/platform/video/visual_fx_system.h"
+#include "engine/platform/video/weather_particles.h"
 #include "internal.h"
 
 #include <algorithm>
@@ -920,6 +922,55 @@ std::uint16_t SpriteQuadFlags(const std::array<GPUVertex, kQuadVertices>& verts,
 namespace
 {
 
+// Inferno uses one 8-bit atlas rectangle for the rising body and a separate
+// 16-row cap. Only the body meets the floor (BMagic_InfernoFlameSparkDraw).
+bool IsInfernoColumn(const std::array<GPUVertex, kQuadVertices>& verts, const PolygonFlags& flags,
+                     std::uint16_t clut, std::uint16_t tpage) noexcept
+{
+    constexpr auto kColumnPage = 0xBDU;
+    constexpr auto kColumnClut = 0x7E80U;
+    constexpr int kLeft = 64;
+    constexpr int kRight = 192;
+    constexpr int kTop = 64;
+    constexpr int kFloor = 255;
+    if (clut != kColumnClut || (tpage & kTpageMask) != kColumnPage || !flags.textured ||
+        !flags.quad || !flags.semi || !flags.gouraud)
+    {
+        return false;
+    }
+    const auto& gpu = ActiveGPU();
+    const auto& env = gpu.present.pages[DisplayPageIndex(gpu.batch.scissor.y)].environment;
+    const auto& [a, b, c, d] = verts;
+    return gpu.present.scene_layer == psx::SceneLayer::World && IsBattleRegion(env.region) &&
+           env.active_bmagic_id == kInfernoModule && a.u == kLeft && b.u == kRight && a.v == kTop &&
+           c.v == kFloor && a.u == c.u && b.u == d.u && c.v == d.v && a.v == b.v && a.y < c.y;
+}
+
+// A column can comprise many overlapping quads. Limit light and ember emission
+// to one floor contact per guest frame, independent of the number of layers.
+void IlluminateColumn(const std::array<GPUVertex, kQuadVertices>& verts) noexcept
+{
+    auto& gpu = ActiveGPU();
+    auto& present = gpu.present;
+    auto& page = present.pages[DisplayPageIndex(gpu.batch.scissor.y)];
+    const auto particles = present.field_effects.spell_particles;
+    const int level = std::max<int>(particles, present.light_controls.spell_impact_fx);
+    if (!level || present.flash_reduction || present.light_controls.reduced_motion ||
+        page.column_emitted || IsWeatherVanillaDisabled())
+    {
+        return;
+    }
+    constexpr float kHalf = 0.5F;
+    const auto& [a, b, c, d] = verts;
+    const auto foot = MapScreenToVisualCoord(kHalf * (c.x + d.x), c.y);
+    if (!foot.in_view)
+    {
+        return;
+    }
+    page.column_emitted = true;
+    EmitInfernoColumn(foot, c.y - a.y, a.r, level, particles);
+}
+
 // Full-field glare and scrolling rays are independent passes in the battle
 // renderer. Neither the actor palette nor the HUD is part of the effect.
 bool IsSpellWash(const std::array<GPUVertex, kQuadVertices>& verts, const PolygonFlags& flags,
@@ -987,7 +1038,12 @@ void FinalizePolygonAttributes(std::array<GPUVertex, kQuadVertices>& verts, std:
     const bool sprite_candidate =
         flags.textured && flags.quad && ActiveGPU().cur_twin == kDefaultTwin;
     const auto sprite_flags = sprite_candidate ? SpriteQuadFlags(verts, tpage) : 0U;
-    const auto wash = IsSpellWash(verts, flags, tpage) ? kTpageSpellWashMask : 0U;
+    const bool column = IsInfernoColumn(verts, flags, clut, tpage);
+    if (column)
+    {
+        IlluminateColumn(verts);
+    }
+    const auto wash = column || IsSpellWash(verts, flags, tpage) ? kTpageSpellWashMask : 0U;
     const auto packed_tpage =
         static_cast<std::uint16_t>(PackPolygonTpage(flags, tpage) | sprite_flags | wash);
     for (std::size_t i = 0; i < n_verts; ++i)

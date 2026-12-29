@@ -28,6 +28,7 @@ struct DisplayPageState
     std::size_t post_count = 0U;
     bool light = false;
     bool light_sources = false;
+    bool column_emitted = false;
     bool material_normal = false;
     bool battle_reveal = false;
     bool battle_reveal_midpoint = false;
@@ -85,6 +86,7 @@ struct DisplayPageState
         light = true;
         light_sources = has_sources;
         light_tick = tick;
+        column_emitted = false;
         ClearAuxAttachments();
     }
 

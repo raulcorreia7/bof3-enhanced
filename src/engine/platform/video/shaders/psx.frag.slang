@@ -837,6 +837,17 @@ float4 main(
             float peak = float(max(rgb8.r, max(rgb8.g, rgb8.b))) / 255.0;
             gain = (reduced ? 0.20 : 0.48) * rcp(1.0 + 1.50 * peak);
         }
+        else if (v.uvBounds.x > 0)
+        {
+            // The column cap shares its top edge. Keep that join bright and
+            // ease the sides and floor over a small fraction of the atlas.
+            static const float kSideFeather = 0.12;
+            static const float kFootFeather = 0.14;
+            float2 uv = (v.rawUV - float2(v.uvBounds.xy)) /
+                        max(float2(v.uvBounds.zw - v.uvBounds.xy), 1.0);
+            gain = smoothstep(0.0, kSideFeather, min(uv.x, 1.0 - uv.x)) *
+                   smoothstep(0.0, kFootFeather, 1.0 - uv.y);
+        }
         else
         {
             // Only U reaches the outside of a scrolling beam. A V taper

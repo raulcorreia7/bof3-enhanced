@@ -161,6 +161,25 @@ float3 evalCharacterAuraAndBeam(float2 pos, float4 anchorPos, float4 anchorCol, 
     return add;
 }
 
+// Dark painted decks have little diffuse return. A spell's direct light and
+// the incident cascade field share the same albedo and highlight budget.
+float3 spellSurfaceReturn(float2 p, float3 paint, float3 incident, float level)
+{
+    static const float kReachScale = 2.10;
+    static const float kDirectGain = 0.17;
+    static const float kBounceGain = 0.085;
+    static const float kMinPaint = 0.15;
+    static const float kMaxEnergy = 1.7;
+    static const float kHeadroom = 0.92;
+    float distance = length(p - directLightPos.xy);
+    float falloff = 1.0 - smoothstep(0.0, kReachScale * directLightPos.z, distance);
+    float energy = min(directLightColor.w, kMaxEnergy) * falloff;
+    float3 light = directLightColor.rgb * (energy * kDirectGain) +
+                   saturate(incident) * kBounceGain;
+    float3 reflectance = lerp(kMinPaint, 1.0, sqrt(saturate(paint)));
+    return light * reflectance * max(0.0, kHeadroom - paint) * level;
+}
+
 float3 evalModernBattleArenaFx(float2 p, float3 litLin, float4 material, bool ground, bool actor,
                                bool doGi, bool muted, float bmLvl, float bmInk, float lumaGate,
                                float impactCrest, float toweringWeight, bool isBossBattle,
@@ -197,8 +216,19 @@ float3 evalModernBattleArenaFx(float2 p, float3 litLin, float4 material, bool gr
     bool emitter = max3(material.rgb) > 0.04;
     bool casting = directLightPos.w > 0.5 && !muted;
     bool transient = int(material.a * 255.0 + 0.5) == 253;
-    if (casting && !actor && !emitter)
-        litLin *= 1.0 - 0.07 * min(bmLvl, 1.0);
+    // The mine crystals and the retail full-screen darkening pass also use
+    // translucent polygons. Protect the hot core and the black backdrop by value.
+    if (casting && !actor && directLightPos.w > 1.0)
+    {
+        static const float kBlackInk = 0.001;
+        static const float kLitWood = 0.022;
+        static const float kCoreStart = 0.60;
+        static const float kCoreWhite = 0.97;
+        float value = max3(litLin);
+        float receiver = smoothstep(kBlackInk, kLitWood, value) *
+                         (1.0 - smoothstep(kCoreStart, kCoreWhite, value));
+        litLin += spellSurfaceReturn(p, litLin, radianceHere, bmLvl * receiver);
+    }
     if (!muted && emitter && (!transient || casting))
     {
         float pulse = 0.72 + 0.28 * sin(eyeCandyTime.x * 2.1);

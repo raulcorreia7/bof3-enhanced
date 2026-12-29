@@ -1795,6 +1795,85 @@ void EmitCombatantAura(const FieldEnvironment& field, std::uint8_t idx, int stat
     }
 }
 
+// Retail animation supplies the silhouettes and the white-hot cores. Broad colored
+// impulses reach nearby receivers without stretching a second sprite over the cast.
+void IlluminateActiveCast(const FieldEnvironment& field, std::uint64_t tick, int level) noexcept
+{
+    if (level <= 0 || !field.active_bmagic_id ||
+        field.active_bmagic_id == platform::gfx::kInfernoModule)
+    {
+        return;
+    }
+    const auto& profile = LookupAbilityVisualProfile(field.active_ability_id);
+    using Preset = platform::gfx::LightImpulsePreset;
+    constexpr std::uint32_t kFire = 0xFF9338U;
+    constexpr std::uint32_t kIce = 0x78E5FFU;
+    constexpr std::uint32_t kBolt = 0xB4D8FFU;
+    constexpr std::uint32_t kHoly = 0xFFE593U;
+    constexpr std::uint32_t kSpectral = 0xC48CFFU;
+    const auto preset = profile.impulse_preset;
+    std::uint32_t color = profile.start_rgb;
+    switch (preset)
+    {
+    case Preset::Thunder:
+        color = kBolt;
+        break;
+    case Preset::Frost:
+        color = kIce;
+        break;
+    case Preset::Holy:
+        color = kHoly;
+        break;
+    case Preset::Fire:
+        color = kFire;
+        break;
+    default:
+        if (profile.family == MechanicFamily::ShadowCurse)
+        {
+            color = kSpectral;
+        }
+        else if (profile.luminance < LuminanceClass::ElementalGlow)
+        {
+            return;
+        }
+        break;
+    }
+    const bool source = profile.anchor_role == SpellAnchorRole::SelfOrigin ||
+                        profile.anchor_role == SpellAnchorRole::OriginToTarget ||
+                        (field.battle_visual_flags & SceneBattleVisTargetActor) == 0U;
+    if (source && (field.battle_visual_flags & SceneBattleVisActiveActor) == 0U)
+    {
+        return;
+    }
+    // A short impulse follows the current projection. Sample the guest clock
+    // directly so sparse captures and interpolated frames share the same pulse.
+    constexpr float kReach = 210.0F;
+    constexpr float kPeak = 1.65F;
+    constexpr float kAfterglowSec = 0.045F;
+    constexpr std::uint64_t kFireTicks = 11U;
+    constexpr std::uint64_t kBoltTicks = 30U;
+    constexpr std::uint64_t kSoftTicks = 48U;
+    constexpr float kMinimum = 0.72F;
+    constexpr float kBoltGain = 1.55F;
+    constexpr float kHalf = 0.5F;
+    const bool bolt = preset == Preset::Thunder;
+    const auto period = bolt ? kBoltTicks : preset == Preset::Fire ? kFireTicks : kSoftTicks;
+    const float phase = static_cast<float>(tick % period) / static_cast<float>(period);
+    const float wave = kHalf + kHalf * std::cos(2.0F * kPi * phase);
+    const float energy =
+        bolt ? kMinimum + kBoltGain * wave * wave * wave * wave : std::lerp(kMinimum, 1.0F, wave);
+    const float scale = platform::gfx::VisualIntensityScale(level);
+    (void)platform::gfx::TriggerRenderLightImpulse({
+        .x = static_cast<float>(source ? field.active_actor_x : field.target_actor_x),
+        .y = static_cast<float>(source ? field.active_actor_y : field.target_actor_y),
+        .radius = kReach,
+        .peak_intensity = kPeak * energy * scale,
+        .color_rgb = color,
+        .duration_sec = kAfterglowSec,
+        .attack_sec = 0.0F,
+    });
+}
+
 } // namespace
 
 void DispatchSpellImpactRing(const FeedbackEvent& ev, int level) noexcept
@@ -1885,6 +1964,7 @@ void EmitSustainedBattleAuras(const FieldEnvironment& field, int status_aura_lev
     if (!policy.flash_reduction &&
         (field.region == SceneBattle || field.region == SceneOutdoorBattle))
     {
+        IlluminateActiveCast(field, tick, policy.spell_particles);
         if (const auto trail = BuildActiveSpellTrail(field, tick, policy.spell_particles))
         {
             (void)platform::gfx::DispatchVisualMotif(*trail, aura_gates);

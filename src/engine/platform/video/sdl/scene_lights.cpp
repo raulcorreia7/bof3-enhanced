@@ -1418,9 +1418,14 @@ LightCompositeModUbo BuildLightCompositeModUbo(const GPUContext& gpu, const Fiel
     }
     const auto& dom = view.lights.pos_radius[view.dominant];
     const auto& color = view.lights.color_pad[view.dominant];
-    const bool spell_dim =
-        !muted && battle && (field.battle_visual_flags & SceneBattleVisSpellActive) != 0U;
-    ubo.direct_light_pos = {dom[0], dom[1], dom[2], spell_dim ? 1.0F : 0.0F};
+    constexpr float kCasting = 1.0F;
+    constexpr float kCastingWithImpulse = 2.0F;
+    const bool casting = !muted && !lc.reduced_motion && battle &&
+                         (field.battle_visual_flags & SceneBattleVisSpellActive) != 0U;
+    const bool impulse = !muted && !lc.reduced_motion && battle && field.active_bmagic_id != 0U &&
+                         ActiveRenderLightImpulseCount() != 0U && dom[3] > 0.0F;
+    const float state = impulse ? kCastingWithImpulse : casting ? kCasting : 0.0F;
+    ubo.direct_light_pos = {dom[0], dom[1], dom[2], state};
     ubo.direct_light_color = {color[0], color[1], color[2], dom[3]};
     ubo.view = BuildViewProjectionVec(gpu, view.ubo, has_depth);
     ubo.key = BuildDirectionalKeyVec(sun_phase, field, lc.diorama_details || modern_shadows_active,

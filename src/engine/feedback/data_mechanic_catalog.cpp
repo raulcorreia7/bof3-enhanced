@@ -1545,7 +1545,7 @@ platform::gfx::ParticleEmitParams MakeProfileEmit(const AbilityVisualProfile& pr
 // The overlay can run for several seconds between the cast and the damage callback.
 // Sample its projected anchors each tick so camera pans also move the source of the trail.
 void ShapeSpellTrail(platform::gfx::ParticleEmitParams& plume, MechanicFamily family,
-                     const NormPos& origin, bool has_origin, std::uint64_t sample) noexcept
+                     std::uint64_t sample) noexcept
 {
     using enum MechanicFamily;
     using Kind = platform::gfx::ParticleKind;
@@ -1553,37 +1553,35 @@ void ShapeSpellTrail(platform::gfx::ParticleEmitParams& plume, MechanicFamily fa
     constexpr std::uint64_t kOrbitPeriod = 144U;
     constexpr float kOrbitRadius = 34.0F;
     constexpr float kOrbitDepth = 0.042F;
-    constexpr float kBarrageHeight = 0.19F;
-    constexpr float kBarrageWidth = 0.14F;
+    constexpr float kBarrageHeight = 0.08F;
+    constexpr float kSparkScale = 0.36F;
+    constexpr float kSparkLifetime = 0.21F;
+    constexpr float kBarrageWidth = 0.065F;
     constexpr float kFallSpeed = 0.86F;
-    constexpr float kBoltScale = 1.65F;
-    constexpr float kJetCone = 0.18F;
-    constexpr float kJetSpeed = 0.92F;
-    constexpr float kJetDrag = 1.6F;
-    constexpr float kJetRadius = 0.085F;
-    constexpr float kJetStart = 0.10F;
-    constexpr float kJetStep = 0.16F;
-    constexpr std::uint64_t kJetSamples = 6U;
+    constexpr float kSwirlCone = 0.18F;
+    constexpr float kBarrageDrag = 1.6F;
+    constexpr float kBreathRadiusPx = 5.0F;
+    constexpr float kBreathSpreadY = 0.018F;
+    constexpr float kBreathCone = 0.76F;
+    constexpr float kBreathSpeed = 0.19F;
+    constexpr float kBreathLifetime = 0.24F;
+    constexpr float kBreathScale = 0.72F;
     constexpr float kRockSpeed = 0.56F;
     constexpr float kRockGravity = 1.95F;
     constexpr float kFountainCone = 0.78F;
-    constexpr float kColumnWidth = 0.084F;
+    constexpr float kColumnWidth = 0.036F;
     const bool accent = (sample & 1U) != 0U;
     switch (family)
     {
     case DragonBreath:
     case MonsterBreath:
-        if (has_origin)
-        {
-            const float distance = kJetStart + kJetStep * static_cast<float>(sample % kJetSamples);
-            plume.origin_x = std::lerp(origin.norm_x, plume.origin_x, distance);
-            plume.origin_y = std::lerp(origin.norm_y, plume.origin_y, distance);
-            plume.spread_x = plume.spread_y = kJetRadius * distance;
-            plume.velocity_aligned = true;
-            plume.speed = kJetSpeed;
-            plume.cone_half_angle_rad = kJetCone;
-            plume.drag = kJetDrag;
-        }
+        plume.spread_x =
+            kBreathRadiusPx / static_cast<float>(platform::gfx::ActiveVisualViewportWidth());
+        plume.spread_y = kBreathSpreadY;
+        plume.speed = kBreathSpeed;
+        plume.cone_half_angle_rad = kBreathCone;
+        plume.life_sec = kBreathLifetime;
+        plume.size *= kBreathScale;
         break;
     case FrostSpell:
     case ThunderSpell:
@@ -1591,12 +1589,13 @@ void ShapeSpellTrail(platform::gfx::ParticleEmitParams& plume, MechanicFamily fa
         plume.spread_x = kBarrageWidth;
         plume.dir_angle_rad = -kUpAngle;
         plume.speed = kFallSpeed;
-        plume.drag = kJetDrag;
+        plume.drag = kBarrageDrag;
         plume.velocity_aligned = true;
-        if (family == ThunderSpell && !accent)
+        plume.size *= kSparkScale;
+        plume.life_sec = kSparkLifetime;
+        if (family == ThunderSpell)
         {
-            plume.kind = Kind::LightningBolt;
-            plume.size *= kBoltScale;
+            plume.kind = accent ? Kind::ShimmerGlint : Kind::ArcaneSpark;
         }
         break;
     case ShadowCurse:
@@ -1609,11 +1608,16 @@ void ShapeSpellTrail(platform::gfx::ParticleEmitParams& plume, MechanicFamily fa
                           static_cast<float>(platform::gfx::ActiveVisualViewportWidth());
         plume.origin_y += kOrbitDepth * std::sin(phase);
         plume.dir_angle_rad = phase + (wind ? kUpAngle : kPi);
-        plume.cone_half_angle_rad = kJetCone;
+        plume.cone_half_angle_rad = kSwirlCone;
         plume.velocity_aligned = true;
         if (wind && !accent)
         {
             plume.kind = Kind::SlashArc;
+        }
+        if (!wind)
+        {
+            plume.size *= kSparkScale;
+            plume.life_sec = kSparkLifetime;
         }
         break;
     }
@@ -1623,6 +1627,12 @@ void ShapeSpellTrail(platform::gfx::ParticleEmitParams& plume, MechanicFamily fa
             plume.spread_x = kColumnWidth;
             plume.dir_angle_rad = kUpAngle;
             plume.cone_half_angle_rad = kFountainCone;
+        }
+        if (family == FireSpell || family == HolyDivine || family == SummonUltimate)
+        {
+            plume.kind = family == FireSpell ? Kind::Ember : Kind::HolyMote;
+            plume.size *= kSparkScale;
+            plume.life_sec = kSparkLifetime;
         }
         if (family == EarthSpell)
         {
@@ -1693,7 +1703,9 @@ BuildActiveSpellTrail(const FieldEnvironment& field, std::uint64_t tick, int lev
     constexpr float kTrailSize = 1.24F;
     constexpr float kTrailAlpha = 1.28F;
     const auto period = level == 1 ? kSubtleTicks : level == 2 ? kBalancedTicks : kStrongTicks;
-    if (level <= 0 || !field.active_bmagic_id || tick % period != 0U)
+    // Inferno owns multiple moving columns. Their draw packets provide the actual bases.
+    if (level <= 0 || !field.active_bmagic_id ||
+        field.active_bmagic_id == platform::gfx::kInfernoModule || tick % period != 0U)
     {
         return std::nullopt;
     }
@@ -1705,13 +1717,15 @@ BuildActiveSpellTrail(const FieldEnvironment& field, std::uint64_t tick, int lev
     }
     const bool has_origin = (field.battle_visual_flags & SceneBattleVisActiveActor) != 0U;
     const bool has_target = (field.battle_visual_flags & SceneBattleVisTargetActor) != 0U;
-    if (!has_target && !has_origin)
+    const bool breath =
+        prof.family == MechanicFamily::DragonBreath || prof.family == MechanicFamily::MonsterBreath;
+    if (!has_origin && (breath || !has_target))
     {
         return std::nullopt;
     }
     const auto origin = platform::gfx::MapScreenToVisualCoord(
         static_cast<float>(field.active_actor_x),
-        static_cast<float>(field.active_actor_y - kAuraAnchorLiftPx));
+        static_cast<float>(field.active_actor_y - (breath ? 0 : kAuraAnchorLiftPx)));
     const auto target = has_target
                             ? platform::gfx::MapScreenToVisualCoord(
                                   static_cast<float>(field.target_actor_x),
@@ -1722,6 +1736,12 @@ BuildActiveSpellTrail(const FieldEnvironment& field, std::uint64_t tick, int lev
     float cone = kPi;
     ResolveBurstAnchorAndDirection(prof, target, origin, has_origin, false,
                                    IsDrainFamily(prof.family), anchor, dir, cone);
+    // The retail breath strips sweep independently of the selected target. Keep the
+    // charge at the caster and let the overlay draw the full path to the impact.
+    if (breath)
+    {
+        anchor = origin;
+    }
     if (!anchor.in_view)
     {
         return std::nullopt;
@@ -1741,7 +1761,7 @@ BuildActiveSpellTrail(const FieldEnvironment& field, std::uint64_t tick, int lev
                                 prof.impulse_preset == platform::gfx::LightImpulsePreset::Thunder
                             ? MechanicFamily::ThunderSpell
                             : prof.family;
-    ShapeSpellTrail(plume, family, origin, has_origin && origin.in_view, sample);
+    ShapeSpellTrail(plume, family, sample);
     return platform::gfx::MakeBurstMotif(anchor, plume);
 }
 

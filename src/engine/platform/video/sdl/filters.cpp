@@ -1482,7 +1482,8 @@ void RunSceneLighting(FrameCommands cmd, PassSource& src)
     const bool allowed = gpu.present.feature_caps.tier != GpuFeatureTier::Basic;
     const bool use_retail = allowed && rad_mode != RadianceLightMode::Off;
     const bool particle_lights =
-        allowed && !gpu.present.flash_reduction && HasActiveParticleLights();
+        allowed && !gpu.present.flash_reduction &&
+        (HasActiveParticleLights() || ActiveRenderLightImpulseCount() != 0U);
     const bool want_direct_lights =
         allowed && (particle_lights || use_retail || gpu.present.render_overrides_any ||
                     gpu.present.soft_shadows != 0 || gpu.present.light_controls.pbr_shading != 0 ||

@@ -1216,6 +1216,53 @@ TEST_CASE("feedback PR 262: elemental weapons, animated motifs, AoE serial, Tiam
         runtime::EmitSustainedBattleAuras(casting, 0, 0U);
         CHECK(platform::gfx::ActiveParticleCount() == 2U);
     }
+    // A sparse present between regular particle ticks still receives the current spell light.
+    platform::gfx::ClearRenderLightImpulses();
+    platform::gfx::ClearParticles();
+    casting.active_ability_id = 96;
+    runtime::EmitSustainedBattleAuras(casting, 0, 1U);
+    CHECK(platform::gfx::ActiveRenderLightImpulseCount() == 1U);
+    CHECK(platform::gfx::ActiveParticleCount() == 0U);
+    platform::gfx::StepRenderLightImpulses(0.1F);
+    CHECK(platform::gfx::ActiveRenderLightImpulseCount() == 0U);
+    platform::gfx::SetVisualFxFlashReduction(true);
+    runtime::EmitSustainedBattleAuras(casting, 0, 0U);
+    CHECK(platform::gfx::ActiveRenderLightImpulseCount() == 0U);
+    CHECK(platform::gfx::ActiveParticleCount() == 0U);
+    platform::gfx::SetVisualFxFlashReduction(false);
+
+    // Inferno's column packets own their embers and light, even with no visible target.
+    casting.active_ability_id = 93;
+    casting.active_bmagic_id = platform::gfx::kInfernoModule;
+    runtime::EmitSustainedBattleAuras(casting, 0, 0U);
+    CHECK(platform::gfx::ActiveParticleCount() == 0U);
+    CHECK(platform::gfx::ActiveRenderLightImpulseCount() == 0U);
+    const auto foot = platform::gfx::MapScreenToVisualCoord(100.0F, 160.0F);
+    platform::gfx::EmitInfernoColumn(foot, 192.0F, 128.0F, 2, 2);
+    CHECK(platform::gfx::ActiveParticleCount() == 2U);
+    CHECK(platform::gfx::ActiveRenderLightImpulseCount() == 1U);
+    platform::gfx::ClearRenderLightImpulses();
+    casting.active_bmagic_id = 1U;
+
+    // A sweeping breath can point away from the party for most of the cast.
+    const auto source =
+        platform::gfx::MapScreenToVisualCoord(casting.active_actor_x, casting.active_actor_y);
+    for (const auto breath : std::to_array<std::uint16_t>({46, 120, 122, 126}))
+    {
+        casting.active_ability_id = breath;
+        const auto charge = runtime::BuildActiveSpellTrail(casting, 0U, 2);
+        CHECK(charge.has_value());
+        if (!charge)
+        {
+            continue;
+        }
+        CHECK(charge->primary.origin_x == doctest::Approx(source.norm_x));
+        CHECK(charge->primary.origin_y == doctest::Approx(source.norm_y));
+        CHECK_FALSE(charge->primary.velocity_aligned);
+    }
+    casting.battle_visual_flags = SceneBattleVisTargetActor;
+    CHECK_FALSE(runtime::BuildActiveSpellTrail(casting, 0U, 2).has_value());
+    casting.battle_visual_flags |= SceneBattleVisActiveActor;
     platform::gfx::SyncVisualFxFieldControls({});
     platform::gfx::ClearParticles();
     runtime::EmitSustainedBattleAuras(casting, 0, 0U);
