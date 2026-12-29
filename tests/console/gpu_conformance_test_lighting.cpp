@@ -1308,7 +1308,8 @@ void TestHiddenPaletteSlots()
     };
     constexpr auto kBody = std::pair{40, 20};
     constexpr auto kPaint = std::pair{20, 40};
-    const auto channel = [](const std::vector<std::uint8_t>& frame, std::pair<int, int> at, int c)
+    const auto channel =
+        [](const std::vector<std::uint8_t>& frame, std::pair<int, int> at, std::size_t c)
     { return frame.at((GridIdx(at.first, at.second, kSwapBufferWidth) * 3U) + c); };
     for (const int scale : {0, 4})
     {
@@ -4773,6 +4774,15 @@ void CheckRotMotionMatching(platform::gfx::detail::FieldMotion& motion, const Ro
     TrackFieldVertices(fx.prev_gouraud.data(), fx.prev_gouraud.size(), false);
     TrackFieldVertices(fx.prev_semi.data(), fx.prev_semi.size(), false);
     CHECK((motion.tracked == 3U && motion.matched == 3U));
+    // A projected spell band follows the camera without joining the terrain matches.
+    auto& spell = platform::gfx::detail::ActiveGPU().present.pages[0].environment.active_bmagic_id;
+    const auto saved_spell = spell;
+    spell = 0x1A5U;
+    const auto previous_count = motion.vertices.size();
+    TrackFieldVertices(fx.prev_semi.data(), fx.prev_semi.size(), false);
+    CHECK(motion.vertices.size() == previous_count + fx.prev_semi.size());
+    CHECK(motion.tracked == 3U);
+    spell = saved_spell;
     motion.pending_preproj = {};
     const std::uint16_t fade_tp = kTpageNoTextureBit | kTpagePolygonBit;
     const std::array<GPUVertex, 4> fade_2d = {{

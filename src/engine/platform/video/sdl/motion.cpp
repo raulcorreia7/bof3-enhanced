@@ -1876,10 +1876,13 @@ void TrackFieldVertices(const GPUVertex* verts, std::size_t count, bool textured
         return;
     }
     const bool has_identity = motion.sources.front() != 0U || motion.owner.name != 0U;
-    if (verts->a != kOpaqueAlpha && !has_identity && (textured || !world_poly_3d))
+    const bool spell_band =
+        !textured && world_poly_3d &&
+        gpu.present.pages[DisplayPageIndex(gpu.batch.scissor.y)].environment.active_bmagic_id != 0U;
+    if (verts->a != kOpaqueAlpha && (spell_band || (!has_identity && (textured || !world_poly_3d))))
     {
-        // Projected ribbons also reuse adjacent UVs as a spell scrolls. Camera reprojection
-        // preserves shared edges without guessing a previous segment from its texture.
+        // Scrolling ribbons reuse UVs and lightning rebuilds its bands each tick.
+        // Camera reprojection alone keeps adjacent segments joined at the midpoint.
         return;
     }
     // A flat backing must follow the textured wall to keep it covered at the midpoint.

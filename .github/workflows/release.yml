@@ -43,11 +43,10 @@ jobs:
         with:
           persist-credentials: false
           submodules: false
-      - if: runner.environment != 'self-hosted'
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
-          cache-dependency-glob: ".github/workflows/check.yml"
+          cache-dependency-glob: "tools/dev_tasks.py"
       - name: Resolve version and check the changelog
         id: meta
         env:
@@ -136,9 +135,7 @@ jobs:
       matrix:
         include:
           - target: linux-x64
-            preset: linux-x64-release
           - target: windows-x64
-            preset: windows-x64-mingw
     env:
       SDL_VIDEO_DRIVER: offscreen
       SDL_AUDIO_DRIVER: dummy
@@ -204,18 +201,11 @@ jobs:
       matrix:
         include:
           - target: macos-arm64
-            preset: macos-arm64
     env:
       CCACHE_DIR: ${{ github.workspace }}/.ccache
       SDL_VIDEO_DRIVER: offscreen
       SDL_AUDIO_DRIVER: dummy
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          submodules: false
-      - name: Fetch port submodules
-        run: git submodule update --init --depth 1 third_party/psyz third_party/SDL third_party/bof3-decomp
       - name: Check macOS host
         id: macos_host
         run: |
@@ -225,13 +215,26 @@ jobs:
             echo "native=false" >> "$GITHUB_OUTPUT"
             echo "::warning title=macOS cross-compile pending::The self-hosted macOS runner is Linux/osxcross, but this port's macOS presets still require a Darwin host; no macOS archive was built."
           fi
+      - if: steps.macos_host.outputs.native == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: false
+      - name: Fetch port submodules
+        if: steps.macos_host.outputs.native == 'true'
+        run: git submodule update --init --depth 1 third_party/psyz third_party/SDL third_party/bof3-decomp
       - name: Install macOS build tools
         if: steps.macos_host.outputs.native == 'true'
         env:
           HOMEBREW_NO_AUTO_UPDATE: "1"
           HOMEBREW_NO_INSTALL_CLEANUP: "1"
         run: |
-          brew install ninja ccache bash
+          for tool in ninja ccache; do
+            if ! command -v "$tool" >/dev/null 2>&1; then
+              brew install "$tool"
+            fi
+          done
+          brew install bash
           # Use Chrome's software Vulkan driver for offscreen tests on virtual Macs.
           libs="/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/Current/Libraries"
           test -f "$libs/vk_swiftshader_icd.json"
@@ -325,11 +328,10 @@ jobs:
           pattern: bof3-*
           path: dist
           merge-multiple: true
-      - if: runner.environment != 'self-hosted'
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
-          cache-dependency-glob: ".github/workflows/check.yml"
+          cache-dependency-glob: "Makefile"
       - name: Generate SBOM
         uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:

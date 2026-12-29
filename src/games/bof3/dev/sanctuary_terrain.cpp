@@ -283,7 +283,8 @@ void SanctuaryFloor::ReflectFixtures()
             {
                 continue;
             }
-            const auto base = kTileReflection + (source - kPoolSources.begin()) * kPoolFaces;
+            const auto base = kTileReflection +
+                              static_cast<std::size_t>(source - kPoolSources.begin()) * kPoolFaces;
             for (std::size_t i = 0; i < offsets.size(); ++i)
             {
                 auto& tile = At(x + offsets[i].x, y + offsets[i].y);
