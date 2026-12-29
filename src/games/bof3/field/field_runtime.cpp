@@ -134,10 +134,14 @@ constexpr auto kLightZones = []
     set({AREA_ID_NO_SCRIPT_36, AREA_ID_GARR_DEIS_SCENE}, {.region = SceneOutdoor, .right = 42});
     zones[AREA_ID_WYNDIA_LOWER] = {.region = SceneOutdoor, .right = 61};
     zones[AREA_ID_WYNDIA_UPPER] = {.region = SceneOutdoor, .right = 51};
+    zones[AREA_ID_WYNDIA_CASTLE] = {
+        .region = SceneOutdoor, .left = 21, .top = 8, .right = 44, .bottom = 32};
     zones[AREA_ID_MOMO_TOWER_OUTSIDE] = {.region = SceneOutdoor, .right = 47};
     zones[AREA_ID_MIKBA_CHECKPOINT] = {.region = SceneOutdoor, .right = 50};
     zones[AREA_ID_RHAPALA_CHECKPOINT] = {.region = SceneOutdoor, .right = 37};
-    zones[AREA_ID_WYNDIA_HONEY_BALCONY] = {.region = SceneOutdoor, .right = 48};
+    // The west garden and northeast balcony share the sky. Only the southeast store is enclosed.
+    zones[AREA_ID_WYNDIA_HONEY_BALCONY] = {
+        .region = SceneDefault, .elsewhere = SceneOutdoor, .left = 80, .top = 36};
     zones[AREA_ID_MOMO_TOWER_TOP] = {.region = SceneOutdoor, .left = 122};
     zones[AREA_ID_PLANT] = {.region = SceneOutdoor, .bottom = 70};
     zones[AREA_ID_GENMEL] = {.region = SceneOutdoor, .bottom = 77};
@@ -157,8 +161,11 @@ constexpr auto kLightZones = []
     zones[AREA_ID_URKAN_TAPA] = {.region = SceneOutdoor, .right = 64};
     zones[AREA_ID_STEEL_BEACH] = {.region = SceneOutdoor, .bottom = 75};
     zones[AREA_ID_ANGEL_TOWER_OUTSIDE] = {.region = SceneOutdoor, .bottom = 81};
+    zones[AREA_ID_LIGHTHOUSE_INSIDE] = {.region = SceneOutdoor, .left = 88, .bottom = 34};
+    // Both halves of the climb are outside. The west storeroom and quarters are sheltered.
     zones[AREA_ID_MOUNT_BOUMORE_FIRST] = {
-        .region = SceneOutdoor, .elsewhere = SceneMine, .top = 105};
+        .region = SceneMine, .elsewhere = SceneOutdoor, .right = 23, .bottom = 60};
+    zones[AREA_ID_RELAY_POINT_A_PLATFORM] = {.region = SceneOutdoor, .bottom = 32};
     zones[AREA_ID_WYNDIA_BASEMENT_TELEPORTER] = {
         .region = SceneOutdoor, .elsewhere = SceneMine, .right = 56};
     zones[AREA_ID_LEGENDARY_MARINER_HUT] = {.region = SceneWater, .right = 50};
@@ -171,7 +178,7 @@ constexpr auto kLightZones = []
     set({AREA_ID_ZIG_BOAT, AREA_ID_BOAT_FROM_JUNK_TOWN, AREA_ID_BOAT_AFTER_BLACK_SHIP,
          AREA_ID_ADULT_CAMP},
         {.region = SceneWater, .bottom = 64});
-    zones[AREA_ID_FACTORY_OUTSIDE_SECOND] = {.region = SceneOutdoor, .right = 72, .bottom = 41};
+    zones[AREA_ID_FACTORY_OUTSIDE_SECOND] = {.region = SceneOutdoor, .right = 88, .bottom = 52};
     zones[AREA_ID_DRAGNIER_SURFACE] = {.region = SceneOutdoor, .bottom = 63};
     zones[AREA_ID_COLONY_OUTSIDE] = {.region = SceneOutdoor, .bottom = 52};
     zones[AREA_ID_CONTAINER_YARD] = {.region = SceneOutdoor, .right = 46};
@@ -187,6 +194,22 @@ constexpr auto kLightZones = []
     return zones;
 }();
 
+constexpr SceneEnvironment LightRegionAt(std::size_t area, int x, int y) noexcept
+{
+    // The factory path bends around a pair of roofed machine rooms. Its east
+    // spur is open to the sky even though it lies beyond the main canyon.
+    if (area == AREA_ID_FACTORY_OUTSIDE_SECOND && y < 17)
+    {
+        return x < 24 ? SceneOutdoor : SceneDefault;
+    }
+    return area < kLightZones.size() ? kLightZones[area].At(x, y) : SceneDefault;
+}
+
+static_assert(LightRegionAt(AREA_ID_FACTORY_OUTSIDE_SECOND, 20, 10) == SceneOutdoor &&
+              LightRegionAt(AREA_ID_FACTORY_OUTSIDE_SECOND, 36, 11) == SceneDefault &&
+              LightRegionAt(AREA_ID_FACTORY_OUTSIDE_SECOND, 55, 9) == SceneDefault &&
+              LightRegionAt(AREA_ID_FACTORY_OUTSIDE_SECOND, 77, 43) == SceneOutdoor &&
+              LightRegionAt(AREA_ID_FACTORY_OUTSIDE_SECOND, 64, 73) == SceneDefault);
 static_assert(kLightZones[AREA_ID_MCNEIL].At(27, 21) == SceneOutdoor &&
               kLightZones[AREA_ID_MCNEIL].At(31, 76) == SceneDefault);
 static_assert(kLightZones[AREA_ID_KOMBINAT].At(36, 46) == SceneWater &&
@@ -194,6 +217,19 @@ static_assert(kLightZones[AREA_ID_KOMBINAT].At(36, 46) == SceneWater &&
 static_assert(kLightZones[AREA_ID_ZIG_BOAT].At(36, 44) == SceneWater &&
               kLightZones[AREA_ID_ZIG_BOAT].At(33, 93) == SceneDefault);
 static_assert(kLightZones[AREA_ID_CEDAR_WOODS_HOUSE_BEFORE_NUE].At(77, 7) == SceneDefault);
+static_assert(kLightZones[AREA_ID_WYNDIA_CASTLE].At(31, 20) == SceneOutdoor &&
+              kLightZones[AREA_ID_WYNDIA_CASTLE].At(27, 34) == SceneDefault &&
+              kLightZones[AREA_ID_WYNDIA_CASTLE].At(18, 8) == SceneDefault);
+static_assert(kLightZones[AREA_ID_WYNDIA_HONEY_BALCONY].At(38, 54) == SceneOutdoor &&
+              kLightZones[AREA_ID_WYNDIA_HONEY_BALCONY].At(113, 9) == SceneOutdoor &&
+              kLightZones[AREA_ID_WYNDIA_HONEY_BALCONY].At(127, 56) == SceneDefault);
+static_assert(kLightZones[AREA_ID_LIGHTHOUSE_INSIDE].At(117, 16) == SceneOutdoor &&
+              kLightZones[AREA_ID_LIGHTHOUSE_INSIDE].At(99, 54) == SceneDefault);
+static_assert(kLightZones[AREA_ID_MOUNT_BOUMORE_FIRST].At(35, 81) == SceneOutdoor &&
+              kLightZones[AREA_ID_MOUNT_BOUMORE_FIRST].At(45, 7) == SceneOutdoor &&
+              kLightZones[AREA_ID_MOUNT_BOUMORE_FIRST].At(8, 39) == SceneMine);
+static_assert(kLightZones[AREA_ID_RELAY_POINT_A_PLATFORM].At(13, 14) == SceneOutdoor &&
+              kLightZones[AREA_ID_RELAY_POINT_A_PLATFORM].At(13, 58) == SceneDefault);
 
 struct NativeField
 {
@@ -435,9 +471,7 @@ SceneEnvironment FieldRegion() noexcept
         return SceneWater;
     }
     const auto area = static_cast<std::size_t>(g_GameArea.area_id);
-    return area < kLightZones.size() ? kLightZones[area].At(COORD_INT(g_AreaCamera.scroll_x),
-                                                            COORD_INT(g_AreaCamera.scroll_y))
-                                     : SceneDefault;
+    return LightRegionAt(area, COORD_INT(g_AreaCamera.scroll_x), COORD_INT(g_AreaCamera.scroll_y));
 }
 
 const WideBossFraming* BossFraming(std::uint16_t area) noexcept
