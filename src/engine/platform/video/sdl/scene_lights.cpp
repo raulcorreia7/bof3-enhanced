@@ -406,19 +406,19 @@ LightSelectionTracker& LocalLightTracker() noexcept
 struct LocalSelection
 {
     std::array<std::size_t, kMaxLocal3DLights> indices{};
-    std::array<std::pair<bool, float>, kMaxLocal3DLights> scores{};
+    std::array<float, kMaxLocal3DLights> scores{};
     std::size_t count = 0U;
 
     void Consider(const RenderDynamicLight& light, std::size_t index,
                   const LightSelectionTracker& tracker) noexcept
     {
-        if (!(light.view_z > 0.0F) || !std::isfinite(light.view_z) || light.radius <= 0.0F)
+        if (light.spell_derived || !(light.view_z > 0.0F) || !std::isfinite(light.view_z) ||
+            light.radius <= 0.0F)
         {
             return;
         }
         const float stick = tracker.WasSelected(light.id) ? 1.18F : 1.0F;
-        const auto score = std::pair{!light.spell_derived,
-                                     light.intensity * std::max(12.0F, light.radius) * stick};
+        const float score = light.intensity * std::max(12.0F, light.radius) * stick;
         if (count == indices.size() && score <= scores.back())
         {
             return;
@@ -1243,7 +1243,8 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
     auto next = count;
     if (want_local_3d && mod.view[3] > 0.0F)
     {
-        for (std::size_t i = 0U; i < count; ++i)
+        // Screen motes have no persistent mount, even if a projection supplies depth.
+        for (std::size_t i = 0U; i < before_particles; ++i)
         {
             selection.Consider(lights[i], i, tracker);
         }
@@ -1350,7 +1351,6 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
             .emitter_radius_px =
                 std::clamp(l.radius * 0.14F, 2.5F,
                            lab && selected[i] >= count ? kLabEmitterRadius : kMaxEmitterRadius),
-            .spell_derived = l.spell_derived,
         };
         if (world_lights && selected[i] >= count && supports[selected[i] - count][2] > 0.0F)
         {
@@ -1384,10 +1384,21 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
             ++emitted;
         }
     }
+    // A spell may borrow a recipient's depth for radiance only. It never
+    // owns a shadow channel or participates in fixture hysteresis.
+    const auto depth_impact = [&](std::size_t i)
+    { return mod.view[3] > 0.0F && lights[i].spell_derived && lights[i].view_z > 0.0F; };
+    for (std::size_t i = 0U; i < count; ++i)
+    {
+        if (depth_impact(i))
+        {
+            order[dynamic_3d++] = i;
+        }
+    }
     auto write = dynamic_3d;
     for (std::size_t i = 0U; i < count; ++i)
     {
-        if (!std::ranges::contains(selected, i))
+        if (!depth_impact(i) && !std::ranges::contains(selected, i))
         {
             order[write++] = i;
         }
@@ -1395,13 +1406,23 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
 
     view.dominant = 0U;
     view.shadow_source = {};
+    view.dominant_spell = false;
     float best_intensity = -1.0F;
     for (std::size_t i = 0U; i < emitted; ++i)
     {
         const auto& light = lights[order[i]];
         const LinearRgb lin = Rgb24ToLinear(light.color_rgb);
         const float view_z = i < dynamic_3d ? light.view_z : 0.0F;
-        mod.pos_radius[i] = {light.x, light.y, light.radius, light.intensity};
+        // Screen-space impacts are secondary accents. Limit their reach before
+        // cascade integration so overlapping flashes cannot flood the arena.
+        const bool transient =
+            light.spell_derived || (order[i] >= before_particles && order[i] < count);
+        const bool accent = transient && IsBattleRegion(field.region);
+        constexpr float kImpactReach = 48.0F;
+        constexpr float kImpactGain = 0.35F;
+        mod.pos_radius[i] = {light.x, light.y,
+                             accent ? std::min(light.radius, kImpactReach) : light.radius,
+                             accent ? light.intensity * kImpactGain : light.intensity};
         mod.color_pad[i] = {lin.r, lin.g, lin.b, view_z};
         // The strongest flash can light an actor, but it cannot redirect the
         // scene's projected shadows. Screen particles have no world position.
@@ -1410,9 +1431,12 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
         {
             view.shadow_source = mod.pos_radius[i];
         }
-        if (light.intensity > best_intensity)
+        const bool spell = light.spell_derived && IsBattleRegion(field.region);
+        if ((spell && !view.dominant_spell) ||
+            (spell == view.dominant_spell && mod.pos_radius[i][3] > best_intensity))
         {
-            best_intensity = light.intensity;
+            view.dominant_spell = spell;
+            best_intensity = mod.pos_radius[i][3];
             view.dominant = i;
         }
     }
@@ -1486,8 +1510,7 @@ LightAoModUbo BuildLightAoModUbo(const GPUContext& gpu, const FieldEnvironment& 
     {
         const auto& l = view.local_3d[i];
         mod_ubo.pos_zr[i] = {l.x, l.y, l.view_z, l.range_px};
-        mod_ubo.local_params[i] = {l.intensity, l.emitter_radius_px, l.spell_derived ? 1.0F : 0.0F,
-                                   0.0F};
+        mod_ubo.local_params[i] = {l.intensity, l.emitter_radius_px, 0.0F, 0.0F};
     }
     return mod_ubo;
 }
@@ -1604,12 +1627,8 @@ LightCompositeModUbo BuildLightCompositeModUbo(const GPUContext& gpu, const Fiel
     const bool casting = !muted && !lc.reduced_motion && battle &&
                          (field.battle_visual_flags & SceneBattleVisSpellActive) != 0U;
     const bool impulse = !muted && !lc.reduced_motion && battle && field.active_bmagic_id != 0U &&
-                         ActiveRenderLightImpulseCount() != 0U && dom[3] > 0.0F;
-    // The composite's casting bit also attenuates contact shadows and caps
-    // world opacity. Keep it exclusive to scenes without shadow receivers.
-    const bool shadows = has_light_vis || eff.soft_shadows != 0 || lc.contact_shadows != 0 ||
-                         eff.ambient_occlusion != 0;
-    const float state = shadows ? 0.0F : impulse ? kCastingWithImpulse : casting ? kCasting : 0.0F;
+                         view.dominant_spell && dom[3] > 0.0F;
+    const float state = impulse ? kCastingWithImpulse : casting ? kCasting : 0.0F;
     ubo.direct_light_pos = {dom[0], dom[1], dom[2], state};
     ubo.direct_light_color = {color[0], color[1], color[2], dom[3]};
     ubo.view = BuildViewProjectionVec(gpu, view.ubo, has_depth);

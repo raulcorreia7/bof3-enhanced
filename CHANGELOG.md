@@ -8,6 +8,7 @@ All user-visible changes to the port. The format follows
 
 ### Fixed
 
+- Battle shadows and aura highlights stay grounded during spell flashes and cannon attacks.
 - Lighting, weather and widescreen framing stay steady through battles, menus and area changes.
 - Thunder Strike and other split-screen flashes now respect Spell Impact FX and Flash Reduction
   across both halves of the battle screen.

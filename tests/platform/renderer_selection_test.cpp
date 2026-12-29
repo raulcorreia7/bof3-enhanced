@@ -1726,7 +1726,7 @@ TEST_CASE("video: projected fixtures cast one local shadow without adding diffus
             RemoveRenderDynamicLight(impact);
         });
     CHECK(PrepareLightEmitters(view, field, true, true));
-    CHECK(view.local_3d_count == 3U);
+    CHECK(view.local_3d_count == 2U);
     CHECK(view.lights.header[0] == 3.0F);
     CHECK(view.lights.header[3] == 2.0F);
     CHECK(view.lights.color_pad[0][3] == field.foot_view_z);
@@ -1748,32 +1748,39 @@ TEST_CASE("video: projected fixtures cast one local shadow without adding diffus
     field.target_actor_view_z = 4150.0F;
     field.battle_visual_flags = SceneBattleVisActiveActor | SceneBattleVisTargetActor;
     CHECK(PrepareLightEmitters(view, field, false, true));
-    CHECK(view.local_3d_count == 2U);
+    CHECK(view.local_3d_count == 1U);
     CHECK(view.local_3d[0].view_z == field.active_actor_view_z);
-    CHECK(view.local_3d[1].view_z == field.target_actor_view_z);
-    CHECK(view.local_3d[1].spell_derived);
+    CHECK(view.lights.header[3] == 2.0F);
+    CHECK(view.lights.color_pad[1][3] == field.target_actor_view_z);
     {
-        // A barrage can occupy free shadow channels without displacing either
-        // the actor lamp or the fixture. The projected world key stays fixed.
+        // Even a full buffer of co-located impacts must leave the three
+        // persistent shadow channels and their visibility rays unchanged.
+        page.fixtures.count = 2U;
+        page.fixtures.lights[1] = page.fixtures.lights[0];
+        page.fixtures.lights[1].id += 1U;
+        page.fixtures.lights[1].x += 40.0F;
         CHECK(PrepareLightEmitters(view, field, true, true));
-        const auto source = view.shadow_source;
+        CHECK(view.local_3d_count == 3U);
+        const auto ao = BuildLightAoModUbo(gpu, field, true, 0.25F, {}, view);
         const auto old_fade = gpu.present.scene_fade;
         gpu.present.scene_fade.progress = 1.0F;
         field.battle_visual_flags |= SceneBattleVisSpellActive;
         field.active_bmagic_id = 1U;
-        for (int i = 0; i < 4; ++i)
+        for (std::size_t i = 0; i < kMaxActiveLightImpulses; ++i)
         {
             CHECK(TriggerRenderLightImpulse({.x = 122.0F, .y = 94.0F, .peak_intensity = 5.0F}) !=
                   0U);
         }
         StepRenderLightImpulses(0.03F);
         CHECK(PrepareLightEmitters(view, field, true, true));
-        CHECK(view.shadow_source == source);
+        CHECK(view.lights.header[0] == static_cast<float>(kMaxDynamicLights));
         CHECK(view.local_3d_count == 3U);
-        CHECK(std::ranges::count(view.local_3d, false, &SelectedLocal3DLight::spell_derived) == 2);
+        CHECK(BuildLightAoModUbo(gpu, field, true, 0.25F, {}, view) == ao);
         const auto composite =
             BuildLightCompositeModUbo(gpu, field, 0.25F, 1.0F, true, true, true, {}, view);
-        CHECK(composite.direct_light_pos[3] == 0.0F);
+        CHECK(composite.direct_light_pos[3] == 2.0F);
+        CHECK(composite.pos_zr == ao.pos_zr);
+        page.fixtures = lantern;
         ClearRenderLightImpulses();
         CHECK(gpu.present.scene_fade.progress == 1.0F);
         gpu.present.scene_fade = old_fade;

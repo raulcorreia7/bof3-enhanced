@@ -166,7 +166,6 @@ struct SelectedLocal3DLight
     float b = 0.0F;
     float intensity = 0.0F;
     float emitter_radius_px = 4.0F;
-    bool spell_derived = false;
 };
 
 struct LightView
@@ -179,6 +178,7 @@ struct LightView
     float refine_flag = 0.5F;
     LightSceneModUbo lights{};
     std::size_t dominant = 0U;
+    bool dominant_spell = false;
     std::array<float, 4> shadow_source{};
     std::size_t local_3d_count = 0U;
     std::array<SelectedLocal3DLight, kMaxLocal3DLights> local_3d{};

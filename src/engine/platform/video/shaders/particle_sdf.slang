@@ -30,7 +30,7 @@ float battleParticle(int kind, float2 p, float aa)
         float r = length(p);
         float spokes = min(min(q.x, q.y), abs(q.x - q.y) * 0.85);
         float burst = stroke(spokes, 0.063, aa) * smoothstep(0.28, 0.58, r);
-        return max(stroke(r - 0.56, 0.095, aa), burst * (1.0 - smoothstep(0.62, 0.96, r)));
+        return max(0.52 * exp(-4.0 * r * r), burst * (1.0 - smoothstep(0.62, 0.96, r)));
     }
     if (kind == 18) // ClawRend
     {
@@ -395,16 +395,11 @@ float2 impactParticle(int kind, float2 p, float aa, float t)
         float r = length(p);
         float front = 0.24 + 0.56 * t;
         float spokes = min(min(q.x, q.y), abs(q.x - q.y) * 0.81);
-        float ring = stroke(r - front, 0.14 - 0.09 * t, aa);
+        // A hit is a brief burst on the target. Ground markings belong to
+        // the depth-tested combatant pass, never to a camera-facing particle.
         float rays = stroke(spokes, 0.06, aa) * plate(abs(r - front - 0.07) - 0.17, aa);
-        static const float kEchoOffset = 0.19;
-        static const float kEchoWidth = 0.038;
-        static const float kEchoWeight = 0.58;
-        static const float kWakeFalloff = 32.0;
-        float echo = stroke(r - front + kEchoOffset, kEchoWidth, aa);
-        float wake = exp2(-kWakeFalloff * (r - front) * (r - front));
-        float shell = max(ring, rays) + kEchoWeight * max(echo, wake * (1.0 - t));
-        return float2(shell * (1.0 - smoothstep(0.88, 1.0, r)), rays + ring - echo);
+        float wash = exp(-4.0 * r * r) * (1.0 - t);
+        return float2(max(wash, rays) * (1.0 - smoothstep(0.88, 1.0, r)), rays);
     }
     if (kind == 19) // LightningBolt: one travelling front, no repeated flashes.
     {
