@@ -919,6 +919,28 @@ bool IsTargetDefending(int target)
     return false;
 }
 
+uint16_t ResolveDefenseStatusMask(int target) noexcept
+{
+    uint32_t flags = 0U;
+    if (target >= 0 && target < kPartyMemberCount)
+    {
+        flags = g_Game.members[target].u.turn.damage_flags.value;
+    }
+    else if (target >= kPartyMemberCount && target < kMaxBattlerSlots)
+    {
+        flags = ENEMY_COMBATANT(target).turn.damage_flags.value;
+    }
+    if ((flags & BATTLER_DAMAGE_REPRISAL) != 0U)
+    {
+        return 2U; // Counter tacton (L->R)
+    }
+    if ((flags & BATTLER_DAMAGE_IMMUNE) != 0U)
+    {
+        return 0U; // Metallic high-motor parry
+    }
+    return 1U; // Dull low-motor block
+}
+
 void EmitZeroDamageFeedback(const HitFeedback& hit)
 {
     const bool defending = IsTargetDefending(hit.target);
@@ -928,6 +950,10 @@ void EmitZeroDamageFeedback(const HitFeedback& hit)
                         origin, defending ? kParryBlockIntensity : kMissIntensity);
     ev.element_mask = static_cast<uint16_t>(hit.element_mask & kElementMask16);
     ev.ability_category = FB_ABILITY_CAT_PHYSICAL;
+    if (defending)
+    {
+        ev.status_mask = ResolveDefenseStatusMask(hit.target);
+    }
     Bof3FeedbackPushRich(&ev);
 }
 
@@ -1184,6 +1210,7 @@ void HandleTurnRegen(int hook_id, int64_t value, va_list context)
     if (value > 0)
     {
         Bof3FeedbackEvent ev = MakeCombatEvent(FB_CUE_POISON_TICK, slot, slot, slot);
+        ev.status_mask = (hook_id == HOOK_TURN_REGEN_AP) ? 2U : 0U;
         Bof3FeedbackPushRich(&ev);
     }
     else if (value < 0)
