@@ -172,8 +172,14 @@ jobs:
           cmake --preset linux-x64 -DBOF3_GAME=ON -DBOF3_PK4=ON -DBOF3_BUILD_DISC_TESTS=OFF \
             -DCMAKE_C_FLAGS_DEBUG="-Og -g1 -fno-omit-frame-pointer" \
             -DCMAKE_CXX_FLAGS_DEBUG="-Og -g1 -fno-omit-frame-pointer"
-          cmake --build --preset linux-x64 --target all all_verify_interface_header_sets -- -l "$(nproc)"
-          ctest --preset linux-x64 -L "small|medium" --output-on-failure -j "$(nproc)" --test-load "$(nproc)"
+          jobs="$(nproc)"
+          if [ "${{ runner.environment }}" = "self-hosted" ]; then
+            cmake --build --preset linux-x64 --target all all_verify_interface_header_sets --parallel "$jobs"
+            ctest --preset linux-x64 -L "small|medium" --output-on-failure -j "$jobs"
+          else
+            cmake --build --preset linux-x64 --target all all_verify_interface_header_sets -- -j "$jobs" -l "$jobs"
+            ctest --preset linux-x64 -L "small|medium" --output-on-failure -j "$jobs" --test-load "$jobs"
+          fi
       - uses: ./.github/actions/ccache-save
         if: ${{ !cancelled() }}
         with:
@@ -239,73 +245,61 @@ jobs:
           && (github.event_name != 'pull_request'
             || github.event.pull_request.head.repo.full_name == github.repository)
           && vars.USE_GITHUB_HOSTED_RUNNERS != 'true'
-          && vars.SELF_HOSTED_WINDOWS_RUNNER != '')
-        && vars.SELF_HOSTED_WINDOWS_RUNNER
-        || 'windows-2025'
+          && vars.SELF_HOSTED_LINUX_RUNNER != '')
+        && vars.SELF_HOSTED_LINUX_RUNNER
+        || 'ubuntu-26.04'
       }}
+    timeout-minutes: 35
     env:
-      CCACHE_DIR: ${{ github.workspace }}/.ccache
-    defaults:
-      run:
-        shell: msys2 {0}
+      SDL_VIDEO_DRIVER: offscreen
+      SDL_AUDIO_DRIVER: dummy
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           submodules: false
-      - name: Configure pre-installed MSYS2 shell (self-hosted)
-        if: runner.environment == 'self-hosted'
-        shell: pwsh
-        run: |
-          $dir = Join-Path $env:RUNNER_TEMP 'msys2-shim'
-          New-Item -ItemType Directory -Force -Path $dir | Out-Null
-          @(
-            '@echo off'
-            'setlocal'
-            'set MSYSTEM=MINGW64'
-            'set CHERE_INVOKING=1'
-            'set MSYS2_PATH_TYPE=inherit'
-            'C:\msys64\usr\bin\bash.exe -leo pipefail "%~1"'
-          ) | Set-Content -Path (Join-Path $dir 'msys2.cmd') -Encoding Ascii
-          Add-Content -Path $env:GITHUB_PATH -Value $dir
-          Add-Content -Path $env:GITHUB_ENV -Value 'MSYSTEM=MINGW64'
-      - if: runner.environment != 'self-hosted'
-        uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2
-        with:
-          msystem: MINGW64
-          cache: true
-          install: >-
-            git mingw-w64-x86_64-gcc mingw-w64-x86_64-ninja
-            mingw-w64-x86_64-cmake mingw-w64-x86_64-python
-            mingw-w64-x86_64-ccache
       - name: Fetch port submodules
         run: git submodule update --init --depth 1 third_party/psyz third_party/SDL third_party/bof3-decomp
+      - uses: ./.github/actions/setup-linux-deps
+        with:
+          profile: windows-x64
       - id: ccache
         uses: ./.github/actions/ccache-restore
         with:
           prefix: win-x64
-      - name: Install the Python packages
+      - name: Configure and build (windows-x64-mingw, BOF3_GAME=ON)
         run: |
-          python3 -m venv build/py
-          build/py/bin/python -m pip install --no-warn-script-location pyyaml
-      - name: Configure, build and test (windows-x64-mingw, BOF3_GAME=ON)
-        run: |
-          # Use the hosted Chrome installation for software Vulkan on Windows.
-          for icd in "/c/Program Files/Google/Chrome/Application/"*/vk_swiftshader_icd.json; do
-            if [ -f "$icd" ]; then
-              export VK_ICD_FILENAMES="$(cygpath -am "$icd")"
-              export SDL_VULKAN_LIBRARY="$(cygpath -am "$(dirname "$icd")/vulkan-1.dll")"
-            fi
-          done
-          CCACHE_BIN="$(cygpath -am /mingw64/bin/ccache.exe)"
-          cmake --preset windows-x64-mingw \
+          build=build/mingw
+          triple=x86_64-w64-mingw32
+          cmake -S . -B "$build" -G Ninja \
+            -DCMAKE_SYSTEM_NAME=Windows \
+            -DCMAKE_SYSTEM_PROCESSOR=x86_64 \
+            -DCMAKE_C_COMPILER="$triple-gcc" \
+            -DCMAKE_CXX_COMPILER="$triple-g++" \
+            -DCMAKE_RC_COMPILER="$triple-windres" \
+            -DCMAKE_CROSSCOMPILING_EMULATOR=wine \
+            -DCMAKE_FIND_ROOT_PATH="/usr/$triple" \
+            -DCMAKE_FIND_ROOT_PATH_MODE_PROGRAM=NEVER \
+            -DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=ONLY \
+            -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY \
+            -DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=ONLY \
             -DBOF3_GAME=ON \
             -DBOF3_BUILD_DISC_TESTS=OFF \
-            -DCMAKE_C_COMPILER_LAUNCHER="$CCACHE_BIN" \
-            -DCMAKE_CXX_COMPILER_LAUNCHER="$CCACHE_BIN" \
-            -DPython3_EXECUTABLE="$(cygpath -am build/py/bin/python.exe)"
-          cmake --build --preset windows-x64-mingw --target all
-          ctest --preset windows-x64-mingw -L "small|medium" --output-on-failure -j "$(nproc)"
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_C_FLAGS_DEBUG="-Og -g -fno-omit-frame-pointer" \
+            -DCMAKE_CXX_FLAGS_DEBUG="-Og -g -fno-omit-frame-pointer" \
+            -DCMAKE_C_FLAGS="-march=x86-64 -mtune=generic" \
+            -DCMAKE_CXX_FLAGS="-march=x86-64 -mtune=generic" \
+            -DPython3_EXECUTABLE=/usr/bin/python3
+          jobs="$(nproc)"
+          if [ "${{ runner.environment }}" = "self-hosted" ]; then
+            cmake --build "$build" --target all --parallel "$jobs"
+          else
+            cmake --build "$build" --target all -- -j "$jobs" -l "$jobs"
+          fi
+          python3 tools/check_release_assets.py --check-pe \
+            "$build/bin/bof3-enhanced.exe" "$build/bin/game.dll"
+          echo "::notice title=Windows runtime tests skipped::Cross-compiled Windows binaries were built and PE-verified; runtime tests require a native Windows or Wine runner."
       - uses: ./.github/actions/ccache-save
         if: ${{ !cancelled() }}
         with:

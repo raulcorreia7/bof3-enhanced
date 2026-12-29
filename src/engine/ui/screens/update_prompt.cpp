@@ -53,9 +53,10 @@ constexpr float kHandheldHeightMax = 860.0F;
 constexpr float kHandheldMaxAspect = 1.65F;
 constexpr float kHandheldSafeInsetFrac = 0.05F; // SMPTE ST 2046-1 90% Title Safe.
 constexpr float kDesktopSafeInsetFrac = 0.035F; // SMPTE ST 2046-1 93% Action Safe.
+#ifdef BOF3_HAS_UPDATER
 constexpr std::size_t kMaxHighlights = 3U;
 constexpr std::size_t kMaxHighlightChars = 96U;
-#ifndef BOF3_HAS_UPDATER
+#else
 constexpr std::size_t kMaxFallbackHighlights = 3U;
 #endif
 

@@ -6,6 +6,18 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+## [0.15.2] - 2026-12-29
+
+### Fixed
+
+- **Zig's Boat, Caer Xhan & Myria Station Progression Fixes**: Fixed a progression stall during
+  Zig's ocean voyage and Shisu arrival, guarded busy scenes in Caer Xhan, Dragnier, and Myria
+  Station so full character pools cannot freeze cutscenes, and protected field interactions and
+  chapter scripts against out-of-bounds table lookups.
+- **Android & Windows Release Builds**: Updated the internal cache pool and party swap editor for
+  strict Android and Windows compiler compatibility so Linux, Windows, macOS, and Android builds all
+  ship cleanly together.
+
 ## [0.15.1] - 2026-12-29
 
 ### Fixed
@@ -1832,6 +1844,7 @@ All user-visible changes to the port. The format follows
 [0.14.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.14.0...v0.14.1
 [0.15.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.14.1...v0.15.0
 [0.15.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.15.0...v0.15.1
+[0.15.2]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.15.1...v0.15.2
 [0.2.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.1.1...v0.2.0
 [0.2.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.0...v0.2.1
 [0.2.2]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.1...v0.2.2
@@ -1854,4 +1867,4 @@ All user-visible changes to the port. The format follows
 [0.8.8]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.7...v0.8.8
 [0.8.9]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.8...v0.8.9
 [0.9.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.9...v0.9.0
-[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.15.1...HEAD
+[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.15.2...HEAD

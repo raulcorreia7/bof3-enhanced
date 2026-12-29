@@ -21,25 +21,25 @@ ephemeral scale-to-0 runners without extra resolver jobs or API probe tokens.
 
 ## Variables
 
-| Variable                         | Used by                                                                              | Hosted fallback                                   |
-| -------------------------------- | ------------------------------------------------------------------------------------ | ------------------------------------------------- |
-| `SELF_HOSTED_LINUX_RUNNER`       | Check builds, lint, release prepare/publish, Linux/Windows release, Android fallback | `ubuntu-26.04` (checks), `ubuntu-24.04` (release) |
-| `SELF_HOSTED_LINUX_ARM64_RUNNER` | Linux ARM64 check builds                                                             | `ubuntu-26.04-arm`                                |
-| `SELF_HOSTED_WINDOWS_RUNNER`     | Native Windows MinGW check builds and desktop fallback                               | `windows-2025`                                    |
-| `SELF_HOSTED_ANDROID_RUNNER`     | Android check builds and release APK builds                                          | `SELF_HOSTED_LINUX_RUNNER`, then `ubuntu-24.04`   |
-| `SELF_HOSTED_MACOS_RUNNER`       | macOS check and release builds                                                       | `macos-latest`                                    |
-| `DESKTOP_LINUX_RUNNER`           | Manual `desktop.yml` Linux run                                                       | `SELF_HOSTED_LINUX_RUNNER`, then `ubuntu-24.04`   |
-| `DESKTOP_WINDOWS_RUNNER`         | Manual `desktop.yml` Windows run                                                     | `SELF_HOSTED_WINDOWS_RUNNER`, then `windows-2025` |
-| `vars.USE_GITHUB_HOSTED_RUNNERS` | Set to `'true'` to force GitHub-hosted runners across all workflows                  | Routes all jobs directly to hosted fallbacks      |
+| Variable                         | Used by                                                                                                            | Hosted fallback                                   |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------- |
+| `SELF_HOSTED_LINUX_RUNNER`       | Check builds, lint, release prepare/publish, Linux/Windows release and Windows MinGW cross-check, Android fallback | `ubuntu-26.04` (checks), `ubuntu-24.04` (release) |
+| `SELF_HOSTED_LINUX_ARM64_RUNNER` | Linux ARM64 check builds                                                                                           | `ubuntu-26.04-arm`                                |
+| `SELF_HOSTED_WINDOWS_RUNNER`     | Explicit native Windows/MSVC builds (optional; check.yml cross-compiles on Linux)                                  | `windows-2025`                                    |
+| `SELF_HOSTED_ANDROID_RUNNER`     | Android check builds and release APK builds                                                                        | `SELF_HOSTED_LINUX_RUNNER`, then `ubuntu-24.04`   |
+| `SELF_HOSTED_MACOS_RUNNER`       | macOS check and release builds                                                                                     | `macos-latest`                                    |
+| `DESKTOP_LINUX_RUNNER`           | Manual `desktop.yml` Linux run                                                                                     | `SELF_HOSTED_LINUX_RUNNER`, then `ubuntu-24.04`   |
+| `DESKTOP_WINDOWS_RUNNER`         | Manual `desktop.yml` Windows run                                                                                   | `SELF_HOSTED_WINDOWS_RUNNER`, then `windows-2025` |
+| `vars.USE_GITHUB_HOSTED_RUNNERS` | Set to `'true'` to force GitHub-hosted runners across all workflows                                                | Routes all jobs directly to hosted fallbacks      |
 
 ## Jobs
 
-| Workflow      | Runner selection                                                            | Coverage                                      |
-| ------------- | --------------------------------------------------------------------------- | --------------------------------------------- |
-| `check.yml`   | Linux x64/arm64, Windows MinGW, MSVC (gated), Android, macOS                | format, static checks, ASan, builds and tests |
-| `release.yml` | Linux x64, Windows x86/x64 cross-builds, macOS arm64 (Darwin host), Android | release builds, verification, draft release   |
-| `android.yml` | `SELF_HOSTED_ANDROID_RUNNER` or `ubuntu-24.04`; called by `release.yml`     | arm64-v8a and x86_64 APKs on release/dispatch |
-| `desktop.yml` | `DESKTOP_LINUX_RUNNER` / `DESKTOP_WINDOWS_RUNNER` or hosted fallback        | manual desktop checks                         |
+| Workflow      | Runner selection                                                            | Coverage                                         |
+| ------------- | --------------------------------------------------------------------------- | ------------------------------------------------ |
+| `check.yml`   | Linux x64/arm64, Windows MinGW cross-compile, Android, macOS                | format, static checks, ASan, cross-builds, tests |
+| `release.yml` | Linux x64, Windows x86/x64 cross-builds, macOS arm64 (Darwin host), Android | release builds, verification, draft release      |
+| `android.yml` | `SELF_HOSTED_ANDROID_RUNNER` or `ubuntu-24.04`; called by `release.yml`     | arm64-v8a and x86_64 APKs on release/dispatch    |
+| `desktop.yml` | `DESKTOP_LINUX_RUNNER` / `DESKTOP_WINDOWS_RUNNER` or hosted fallback        | manual desktop checks                            |
 
 The Linux x64 and arm64 images already provide CMake 4.5.2, Ninja 1.13.2, ccache 4.14.4, mold 3.0.0,
 Clang 22.1, GCC 14.2, Python with PyYAML, `uv`/`uvx` 0.14.0, Rust 1.100.1 and the documentation
@@ -61,8 +61,9 @@ Local composite actions under `.github/actions/` deduplicate setup and caching a
   Linux runners and is a no-op on self-hosted runners.
 - `ccache-restore` enables `CCACHE_COMPRESS=1`, `CCACHE_COMPRESSLEVEL=1`,
   `CCACHE_SLOPPINESS=time_macros,include_file_mtime,include_file_ctime`, and a configurable
-  `CCACHE_MAXSIZE` (default `2G`). On self-hosted runners it reuses `/cache/ccache` or
-  `$RUNNER_TOOL_CACHE/../ccache`; on GitHub-hosted runners it restores caches keyed on the pinned
+  `CCACHE_MAXSIZE` (default `4G`, `16G` on self-hosted runners). On self-hosted runners it reuses
+  `/cache/ccache` (or a sibling ccache directory) and exposes `/cache/native-emit` for shared
+  decompiler output; on GitHub-hosted runners it restores caches keyed on the pinned
   `third_party/bof3-decomp` commit.
 - `ccache-save` prints `ccache -s` on every run and saves caches on GitHub-hosted runners when
   `save` is `true` (default: `refs/heads/main`, plus release tags in `release.yml`).
@@ -99,8 +100,10 @@ ASan and UBSan in the consolidated 7-job `check.yml` workflow.
   `libbof3-enhanced.so`, and `libgame.so`, and `android/Game.java` loads `c++_shared` first.
 - `android.yml` and `release.yml` run `tools/check_release_assets.py` to reject any optional 60fps
   opening movie pack or video file from release artifacts and APKs.
-- Windows x64 and Windows x86 are covered by MinGW (native and Linux cross-compile) and MSVC via
-  Wine.
+- Windows x64 and Windows x86 are covered by MinGW (native and Linux cross-compile). `check.yml`
+  cross-compiles `windows-build` with `x86_64-w64-mingw32-g++` on Linux and verifies the produced
+  PE32+ runtime imports statically; native Windows MSVC presets remain available for Windows hosts.
+  Runtime tests for the cross-compiled binaries require a native Windows or Wine runner.
 - Android APKs (arm64-v8a and x86_64) are built by the reusable `android.yml` workflow during every
   release and verified by the publish job; Linux ARM64 and macOS x64 releases are not produced.
 - The self-hosted runners default to 2 CPUs and 3.2 GiB of memory; macOS/Android/MSVC jobs are

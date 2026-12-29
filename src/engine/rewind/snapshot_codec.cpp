@@ -361,7 +361,7 @@ bool Lz4DeltaCodec::Compress(std::span<const std::uint8_t> raw,
     out_compressed.clear();
     if (raw.empty())
     {
-        out_compressed.resize(kCodecHeaderBytes, 0U);
+        out_compressed.assign(kCodecHeaderBytes, 0U);
         return true;
     }
     if (raw.size() > static_cast<std::size_t>(LZ4_MAX_INPUT_SIZE))

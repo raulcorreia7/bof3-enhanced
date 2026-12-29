@@ -416,7 +416,11 @@ void PackSet::EnsureIndex() const
         return;
     }
     auto index = std::make_shared<IndexState::Index>();
-    index->packs = m_packs;
+    index->packs.reserve(m_packs.size());
+    for (const auto& pack : m_packs)
+    {
+        index->packs.push_back(pack);
+    }
     std::size_t total = 0U;
     for (const auto& pack : index->packs)
     {
