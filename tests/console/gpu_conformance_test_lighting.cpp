@@ -1701,7 +1701,6 @@ void TestTextureBrightmap()
     platform::gfx::SetTextureScale(0);
 }
 
-constexpr SDL_Rect kLightActorRect{180, 90, 12, 24};
 const void* g_light_model = nullptr;
 const void* g_raised_effect = nullptr;
 const void* g_anchored_effect = nullptr;

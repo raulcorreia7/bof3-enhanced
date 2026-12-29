@@ -234,6 +234,8 @@ constexpr SettingMetadata kMeta[] = {
      "", false, false, false},
     {"video.pixel_art_smoothing", "display.rendering", "Textures", 40, "", "",
      "pixel art smoothing diagonal corner rounding sprite smooth", "", false, false, false},
+    {"video.sprite_contours", "display.rendering", "Textures", 45, "", "",
+     "sprites smooth outline silhouette ink edges antialiasing", "", false, false, false},
     {"video.precise_geometry", "display.rendering", "Geometry & Anti-Aliasing", 50, "", "",
      "precision vertices", "", false, false, false},
     {"video.aa_mode", "display.rendering", "Geometry & Anti-Aliasing", 60, "", "",

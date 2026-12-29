@@ -477,6 +477,22 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .set_int = &SetIntField<&Settings::pixel_art_smoothing>,
     },
     {
+        .id = "video.sprite_contours",
+        .type = SettingType::Bool,
+        .section = "video",
+        .key = "sprite_contours",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Smooth Sprite Outlines",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Soften the steps along character outlines at 2x resolution or higher. "
+                "Leaves faces, patterns and menus sharp.",
+        .default_bool = false,
+        .get_bool = &GetBoolField<&Settings::sprite_contours>,
+        .set_bool = &SetBoolField<&Settings::sprite_contours>,
+    },
+    {
         .id = "video.texture_scale",
         .type = SettingType::Choice,
         .section = "video",
