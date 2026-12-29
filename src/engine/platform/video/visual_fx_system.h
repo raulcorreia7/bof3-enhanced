@@ -12,6 +12,8 @@
 namespace platform::gfx
 {
 
+inline constexpr std::uint16_t kFirebreathModule = 0x15AU;
+inline constexpr std::uint16_t kBlizzardModule = 0x182U;
 inline constexpr std::uint16_t kInfernoModule = 0x17FU;
 inline constexpr std::size_t kDragonFormPaletteCount = 26U;
 inline constexpr std::size_t kStatBuffPaletteCount = 4U;

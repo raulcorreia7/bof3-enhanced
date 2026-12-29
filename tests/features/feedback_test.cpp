@@ -1473,6 +1473,32 @@ TEST_CASE("feedback PR 262: elemental weapons, animated motifs, AoE serial, Tiam
     platform::gfx::ClearRenderLightImpulses();
     casting.active_bmagic_id = 1U;
 
+    casting.active_bmagic_id = platform::gfx::kFirebreathModule;
+    for (const auto breath : std::to_array<std::uint16_t>({46, 47}))
+    {
+        casting.active_ability_id = breath;
+        CHECK_FALSE(runtime::BuildActiveSpellTrail(casting, 0U, 2).has_value());
+        runtime::EmitSustainedBattleAuras(casting, 0, 0U);
+        CHECK(platform::gfx::ActiveRenderLightImpulseCount() == 0U);
+    }
+    casting.active_bmagic_id = 1U;
+    casting.battle_visual_flags |= SceneBattleVisTargetActor;
+    casting.target_actor_x = 78;
+    casting.target_actor_y = 140;
+    for (const auto kyrie : std::to_array<std::uint16_t>({105, 207}))
+    {
+        casting.active_ability_id = kyrie;
+        const auto shaft = runtime::BuildActiveSpellTrail(casting, 0U, 2);
+        const auto glint = runtime::BuildActiveSpellTrail(casting, 4U, 2);
+        CHECK(shaft.has_value());
+        CHECK(glint.has_value());
+        if (!shaft || !glint)
+        {
+            continue;
+        }
+        CHECK(shaft->primary.kind == platform::gfx::ParticleKind::LightBeam);
+        CHECK(glint->primary.kind == platform::gfx::ParticleKind::SacredSigil);
+    }
     // A sweeping breath can point away from the party for most of the cast.
     const auto source =
         platform::gfx::MapScreenToVisualCoord(casting.active_actor_x, casting.active_actor_y);

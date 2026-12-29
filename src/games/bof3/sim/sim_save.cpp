@@ -1,5 +1,6 @@
 #include "sim_save.h"
 
+#include "compat/psx/gpu/scene.h"
 #include "games/bof3/feedback/feedback_queue.h"
 #include "games/bof3/sim/sim_setup.h"
 
@@ -21,6 +22,7 @@ extern "C"
 #include "game/gene.h"
 #include "game/item.h"
 #include "game/records.h"
+#include "game/state.h"
 
 #include "area/area.h"
 #include "area/map.h"
@@ -32,6 +34,10 @@ extern "C"
 #include "engine/state/mode/mode.h"
 #include "engine/state/scene/scene.h"
 #include "match/bss_aliases.h"
+#ifndef NDEBUG
+  #include "overlays/battle/battle.h"
+  #include "overlays/bmagic/magic151/03/magic151_03.h"
+#endif
 #include "menu/gameui.h"
 #include "menu/inventory.h"
 #include "menu/save_data.h"
@@ -786,6 +792,168 @@ int SimStartStage(int area, int encounter)
         g_ScenarioState.sub_step = 0;
     }
     return true;
+}
+
+// Pause on the command panel with a single receiver. The normal battle
+// renderer reads its status, stance and stat changes on every subsequent tick.
+int SimPreviewAura(uint16_t status, uint16_t flags, uint8_t hint)
+{
+    if (g_GameMode != GAME_MODE_BATTLE || g_Battle.encounter != BATTLE_ENC_GARY_MOGU ||
+        g_Battle.phase.mode != BATTLE_MODE_COMMANDS || g_Battle.phase.step < 2)
+    {
+        return 0;
+    }
+    auto& receiver = g_BattleEnemyBattlers[0];
+    receiver.status |= status;
+    switch (flags)
+    {
+    case SceneAuraWardBarrier:
+        receiver.turn.damage_flags.value |= BATTLER_DAMAGE_DEFENDING;
+        break;
+    case SceneAuraStanceFocus:
+        if (hint == 0)
+        {
+            receiver.focus_counter = 1;
+        }
+        else
+        {
+            constexpr uint8_t kLearningHint = 11;
+            receiver.turn.damage_flags.value |=
+                hint == kLearningHint ? BATTLER_DAMAGE_LEARNING : BATTLER_DAMAGE_EXAMINING;
+        }
+        break;
+    case SceneAuraStatBuff:
+        receiver.stat_multipliers[hint] = 1;
+        break;
+    case SceneAuraStatDebuff:
+        receiver.stat_multipliers[0] = -1;
+        break;
+    case SceneAuraVulnCurse:
+        receiver.turn.action_flags.value |= BATTLER_ACTION_HOLY_RESIST_ZERO;
+        break;
+    case SceneAuraVulnFire:
+        receiver.turn.action_flags.value |= BATTLER_ACTION_FIRE_RESIST_ZERO;
+        break;
+    default:
+        break;
+    }
+    return 1;
+}
+
+int SimPreviewAbilityValid(int ability)
+{
+    constexpr auto kReserved = std::to_array<int>(
+        {ABILITY_NOTING_25, ABILITY_NOTING_80, ABILITY_NOTING_111, ABILITY_NOTING_112,
+         ABILITY_NOTING_113, ABILITY_NOTING_127, ABILITY_NOTING_145, ABILITY_NOTING_146,
+         ABILITY_NOTING_147, ABILITY_NOTING_148, ABILITY_NOTING_213, ABILITY_NOTING_214});
+    return ability > 0 && ability < ABILITY_COUNT &&
+           std::ranges::find(kReserved, ability) == kReserved.end();
+}
+
+// The seven overlays without a named cast have independent battle selections.
+int SimBattleEffectSelection(int magic)
+{
+    switch (magic)
+    {
+    case 2:
+        return 2;
+    case 80:
+        return 27;
+    case 111:
+        return 119;
+    case 113:
+        return 10;
+    case 145:
+        return 149;
+    case 146:
+        return 150;
+    case 213:
+        return 148;
+    default:
+        return 0;
+    }
+}
+
+// Standalone effects borrow an unused action only until the preview turn ends.
+void SimRestorePreviewSelection(int* saved_selection)
+{
+    if (*saved_selection >= 0 &&
+        (g_GameMode != GAME_MODE_BATTLE || g_Battle.phase.mode != BATTLE_MODE_TURNS ||
+         g_Battle.action == nullptr || g_Battle.action->ability_id != ABILITY_NOTING_111))
+    {
+        g_BattleActionSelection[ABILITY_NOTING_111] = static_cast<u8>(*saved_selection);
+        *saved_selection = -1;
+    }
+}
+
+// The miners script queues Whelp Breath as a reprisal. Selection, loading and
+// effect playback still belong to the battle overlay, including shared archives.
+int SimPreviewAbility(int ability, int magic, int* saved_selection)
+{
+    if (magic > 0)
+    {
+        ability = ABILITY_NOTING_111;
+    }
+    if (g_GameMode != GAME_MODE_BATTLE || g_Battle.encounter != BATTLE_ENC_GARY_MOGU ||
+        g_Battle.phase.mode != BATTLE_MODE_TURNS || g_Battle.phase.step != 0 ||
+        g_Battle.phase.sub_step != 1 || g_Battle.action == nullptr || ability <= 0 ||
+        ability >= ABILITY_COUNT)
+    {
+        return 0;
+    }
+    // Stomp drives an enemy animation script and requires a live enemy slot.
+    if (ability == ABILITY_NUE_STOMP)
+    {
+        if (g_Battle.active_battler < BATTLE_PARTY_CHARACTERS_COUNT ||
+            g_Battle.action_type != BATTLE_ACTION_ATTACK)
+        {
+            return 0;
+        }
+        g_Battle.action_type = BATTLE_ACTION_ABILITY;
+        g_Battle.action->type = BATTLE_ACTION_ABILITY;
+        g_Battle.action->ability_id = ABILITY_NUE_STOMP;
+        return 1;
+    }
+    if (g_Battle.active_battler != 0 || g_Battle.action_type != BATTLE_ACTION_ABILITY ||
+        g_Battle.action->ability_id != ABILITY_WHELP_BREATH)
+    {
+        return 0;
+    }
+    if (magic > 0)
+    {
+        *saved_selection = g_BattleActionSelection[ABILITY_NOTING_111];
+        g_BattleActionSelection[ABILITY_NOTING_111] =
+            static_cast<u8>(SimBattleEffectSelection(magic));
+    }
+    auto& caster = g_Game.members[0];
+    const auto flags = g_Abilities[ability].targeting_flags;
+    const bool enemy = (flags & ABILITY_TARGET_FLAG_OPPONENT) != 0;
+    const bool both =
+        (flags & ABILITY_TARGET_FLAG_BOTH_SIDES) != 0 && (flags & ABILITY_TARGET_FLAG_SELECT) == 0;
+    int target = enemy ? BATTLE_PARTY_CHARACTERS_COUNT : 0;
+    if ((flags & ABILITY_TARGET_FLAG_ALL) != 0)
+    {
+        target = both    ? BATTLE_TARGET_BOTH_SIDES
+                 : enemy ? BATTLE_TARGET_ENEMY_SIDE
+                         : BATTLE_TARGET_PARTY_SIDE;
+    }
+
+    // The mine begins in dragon form, bypassing the usual Accession backup.
+    // Restore Form and AP exhaustion both need a valid return template.
+    s_BattleBattlerTemplates[0] = caster;
+    g_Battle.saved_party_count = g_Battle.party_count;
+    if (ability == ABILITY_RAISE_DEAD || ability == ABILITY_RESURRECT ||
+        ability == ABILITY_RAISE_DEAD_SKILL || ability == ABILITY_RESURRECT_SKILL)
+    {
+        target = BATTLE_PARTY_CHARACTERS_COUNT;
+        g_BattleEnemyBattlers[0].status |= STATUS_KO;
+        g_BattleEnemyBattlers[0].hp = 0;
+    }
+    caster.chr.ap = static_cast<u16>(caster.chr.ap + g_Abilities[ability].cost);
+    caster.u.turn.command.id = static_cast<u8>(ability);
+    caster.u.turn.command.target = static_cast<u8>(target);
+    g_Battle.target_selector = caster.u.turn.command.target;
+    return 1;
 }
 
 int SimReadStage(int area, int encounter, SimStage* stage)

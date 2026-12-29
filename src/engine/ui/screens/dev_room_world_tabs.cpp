@@ -1,12 +1,14 @@
 #include "engine/core/build_info.h"
 #include "engine/core/math/math.h"
 #include "engine/core/text/strings.h"
+#include "engine/feedback/visual_feedback.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_table.h"
 #include "engine/ui/screens/dev_room_internal.h"
 #include "engine/ui/screens/internal.h"
 #include "engine/ui/toolkit/localization.h"
 #include "sdk/runtime/dev_room.h"
+#include "sdk/runtime/feedback.h"
 
 #include <algorithm>
 #include <array>
@@ -1249,10 +1251,57 @@ void CycleChoice(DevRoomState& st, const DevRoomActionView& action, int delta,
         core::math::Clamp(action_cursor, 0, std::max(0, static_cast<int>(st.actions.size()) - 1));
 }
 
+static ActionResult PreviewEffect(const runtime::DevRoom& svc, const DevRoomRow& row)
+{
+    constexpr int kLevel = 3;
+    constexpr std::int16_t kOriginX = 102;
+    constexpr std::int16_t kTargetX = 200;
+    constexpr std::int16_t kStageY = 120;
+    if (row.synthetic)
+    {
+        const auto& aura = kPreviewAuras[static_cast<std::size_t>(row.id)];
+        FieldEnvironment field{};
+        field.region = SceneBattle;
+        field.combatant_count = 1U;
+        field.combatants[0] = {.screen_x = kTargetX,
+                               .screen_y = kStageY,
+                               .status_flags = aura.status,
+                               .aura_flags =
+                                   static_cast<std::uint16_t>(SceneAuraActive | aura.flags),
+                               .form_or_stat_hint = aura.hint,
+                               .surface = {},
+                               .view_z = 0.0F};
+        EmitSustainedBattleAuras(field, kLevel, 0U);
+        return ActionResult::Close;
+    }
+    runtime::DevRoomAbility ability{};
+    if (svc.ability == nullptr || !svc.ability(row.id, ability))
+    {
+        return ActionResult::Failed;
+    }
+    FeedbackEvent ev{};
+    ev.cue = FeedbackCueID::SpellCast;
+    ev.spell_id = static_cast<std::uint16_t>(ability.id);
+    ev.power = static_cast<std::uint8_t>(ability.power);
+    ev.element_mask = static_cast<std::uint16_t>(ability.element);
+    ev.origin_x = kOriginX;
+    ev.origin_y = kStageY;
+    ev.screen_x = kTargetX;
+    ev.screen_y = kStageY;
+    DispatchVisualFeedbackEvent(ev, kLevel, kLevel);
+    ev.cue = FeedbackCueID::SpellImpact;
+    DispatchVisualFeedbackEvent(ev, kLevel, kLevel);
+    return ActionResult::Close;
+}
+
 ActionResult ExecuteAction(DevRoomState& st, const runtime::DevRoom& svc, const DevRoomRow& row,
                            const DevRoomActionView& action, OverlayState& ov)
 {
     const int id = action.id;
+    if (id == kActPreviewEffect)
+    {
+        return PreviewEffect(svc, row);
+    }
     if (id == kActExtension)
     {
         return ExecuteExtensionAction(st, svc, row, ov);

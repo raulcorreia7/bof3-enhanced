@@ -97,6 +97,7 @@ enum ActionID : std::uint8_t
     kActWarpHub,
     kActReturnToHall,
     kActCycleBattleReveal,
+    kActPreviewEffect,
 };
 
 enum class ActionResult : std::uint8_t
