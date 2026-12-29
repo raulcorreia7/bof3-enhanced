@@ -91,8 +91,6 @@ bool hasKey()
     return !hasModernShadows() || any(keyDirRadius.xyz != 0.0);
 }
 
-static const float kSpellShadowWeight = 0.28;
-
 float2 awayFromEmitter(float3 delta)
 {
     return float2(-delta.x, 0.55 * delta.z - 0.38 * delta.y);
@@ -143,8 +141,6 @@ float localShadowDirection(float2 p, float z, inout float2 dir, inout float2 cas
         float room = roomKeyWeight(light.xy - p, range2, localParams[i].z);
         float response = max(falloff * falloff, room);
         float w = saturate(localParams[i].x) * response * (1.0 - blocked[i]);
-        // A brief spell can steer the shadow but should never reverse the sun.
-        w *= lerp(1.0, kSpellShadowWeight, localParams[i].z);
         float2 away = awayFromEmitter(delta);
         float radius = max(8.0, light.w * 0.22);
         float2 heading = away * rsqrt(dot(away, away) + radius * radius);
@@ -274,7 +270,9 @@ float2 shadowDirection(float2 p, float z, int flags, bool projectedActors, float
     {
         float blend = localShadowDirection(p, z, dir, spriteCast, blocked, day, strength);
         float coneWeight = (1.0 - day) * (1.0 - blend) * 0.85;
-        if (!map && params.x > 0.0 && coneWeight > 0.0)
+        // Battle cascades include attack particles, even between spell casts.
+        // Only the stable key and mounted lamps can aim the arena silhouette.
+        if (!map && domLightParams.z < 0.5 && params.x > 0.0 && coneWeight > 0.0)
             strength = max(strength, coneSteering(p, dir, spriteCast, coneWeight));
     }
     if (!sun)
@@ -983,7 +981,7 @@ float4 lightVisibility(float4 blocked, float2 p, float z, float cast, float fade
             float2 away = awayFromEmitter(delta);
             float norm2 = dot(away, away) * dot(direction, direction);
             float alignment = saturate(dot(away, direction) * rsqrt(max(norm2, 1e-4)));
-            float hit = silhouette * alignment * lerp(1.0, kSpellShadowWeight, localParams[i].z);
+            float hit = silhouette * alignment;
             blocked[i + 1] = max(blocked[i + 1], hit * (1.0 - smoothstep(0.70, 1.0, range2)));
         }
     }

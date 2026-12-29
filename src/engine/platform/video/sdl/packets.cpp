@@ -418,7 +418,8 @@ bool IsSpellWash(const std::array<GPUVertex, kQuadVertices>& verts, const Polygo
     const auto& gpu = ActiveGPU();
     const auto& present = gpu.present;
     const auto& light = present.light_controls;
-    if (!IsBattleRegion(present.pages[DisplayPageIndex(gpu.batch.scissor.y)].environment.region))
+    if (present.scene_layer == psx::SceneLayer::Inactive ||
+        !IsBattleRegion(present.pages[DisplayPageIndex(gpu.batch.scissor.y)].environment.region))
     {
         return false;
     }
@@ -427,7 +428,7 @@ bool IsSpellWash(const std::array<GPUVertex, kQuadVertices>& verts, const Polygo
     {
         return true;
     }
-    if (!flags.gouraud || (light.spell_impact_fx <= 0 && !present.flash_reduction))
+    if (light.spell_impact_fx <= 0 && !present.flash_reduction && !BattleNeedsShadowMask(gpu))
     {
         return false;
     }
@@ -449,16 +450,20 @@ bool IsSpellWash(const std::array<GPUVertex, kQuadVertices>& verts, const Polygo
         // Chill and Corona span the entire page across the beam. Their strips
         // advance by three or four rows along it, sharing the interior edges.
         constexpr int kMaxRayRows = 4;
-        return gpu.cur_twin == kDefaultTwin && a.u == c.u && b.u == d.u && a.v == b.v &&
-               c.v == d.v && std::abs(a.u - b.u) == static_cast<int>(kByteMask) && a.v != c.v &&
+        return present.scene_layer == psx::SceneLayer::World && gpu.cur_twin == kDefaultTwin &&
+               a.u == c.u && b.u == d.u && a.v == b.v && c.v == d.v &&
+               std::abs(a.u - b.u) == static_cast<int>(kByteMask) && a.v != c.v &&
                std::abs(a.v - c.v) <= kMaxRayRows;
     }
     constexpr int kHeight = kWideBaseHeight / 2;
+    // Elemental strikes split the UI flash at row 120. The lower half
+    // extends beyond the viewport and both halves can be flat at the peak.
+    constexpr int kMiddle = kHeight / 2;
+    const int top = std::min(a.y, c.y);
+    const int bottom = std::max(a.y, c.y);
     return a.x == c.x && b.x == d.x && a.y == b.y && c.y == d.y && std::min(a.x, b.x) <= 0 &&
-           std::max(a.x, b.x) >= kWideBaseWidth - 1 && std::min(a.y, c.y) <= 0 &&
-           std::max(a.y, c.y) >= kHeight - 1 &&
-           std::ranges::any_of(verts, [&a](const GPUVertex& v)
-                               { return v.r != a.r || v.g != a.g || v.b != a.b; });
+           std::max(a.x, b.x) >= kWideBaseWidth - 1 &&
+           ((top <= 0 && bottom >= kMiddle - 1) || (top == kMiddle && bottom >= kHeight - 1));
 }
 
 void FinalizePolygonAttributes(std::array<GPUVertex, kQuadVertices>& verts, std::size_t n_verts,

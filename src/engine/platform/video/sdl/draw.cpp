@@ -141,10 +141,10 @@ void PushFragUniforms(SDL_GPUCommandBuffer* cmd, unsigned dither_scale, bool can
                                 (present.SceneEffectsEnabled() || present.field_effects.Enabled() ||
                                  present.PostNeedsCoverage());
     const bool spell_wash =
-        (present.scene_layer == psx::SceneLayer::World ||
-         (is_overlay && present.draw_bucket == psx::DrawBucket::GameUI)) &&
-        (present.light_controls.spell_impact_fx > 0 || present.flash_reduction ||
-         present.field_effects.spell_particles > 0 || present.light_controls.battle_modern_fx > 0);
+        present.scene_layer != psx::SceneLayer::Inactive &&
+        (BattleNeedsShadowMask(ActiveGPU()) || present.light_controls.spell_impact_fx > 0 ||
+         present.flash_reduction || present.field_effects.spell_particles > 0 ||
+         present.light_controls.battle_modern_fx > 0);
     const std::uint32_t base_flags =
         canonical ? 0U
                   : ((ActiveGPU().present.color_24bit ? 1U : 0U) | (encoded_filter << 1U) |
@@ -1257,25 +1257,28 @@ bool ApplyLightLayerTag(psx::SceneLayer layer, std::span<GPUVertex> verts, bool 
                         bool is_semi, const SDL_Rect& box, bool force_passthrough)
 {
     constexpr std::uint8_t kLightMaskPassThroughAlpha = 0U;
-    if (layer == psx::SceneLayer::World)
+    if (layer == psx::SceneLayer::Inactive)
     {
-        if (force_passthrough)
-        {
-            SetLightTag(verts, kLightMaskPassThroughAlpha);
-        }
-        else
-        {
-            TagLightVertices(verts, is_semi, box);
-        }
-        return true;
+        return false;
     }
-    if (layer == psx::SceneLayer::Overlay &&
-        (force_passthrough || IsScreenFadeOverlay(is_textured, is_semi, box)))
+    const bool world = layer == psx::SceneLayer::World;
+    const auto& gpu = ActiveGPU();
+    const auto& owner = gpu.motion_state.motion.owner;
+    constexpr unsigned kAdditiveBit = 1U << 5U;
+    // Translucent attacks paint colour but cannot own the receiver or its depth.
+    const bool attack =
+        is_semi && BattleNeedsShadowMask(gpu) && !IsUILightSprite(verts.front()) &&
+        (world ? !owner.anchored && !owner.raised : (verts.front().tpage & kAdditiveBit) != 0U);
+    if (force_passthrough || attack || (!world && IsScreenFadeOverlay(is_textured, is_semi, box)))
     {
         SetLightTag(verts, kLightMaskPassThroughAlpha);
         return true;
     }
-    return false;
+    if (world)
+    {
+        TagLightVertices(verts, is_semi, box);
+    }
+    return world;
 }
 
 void PrepareLightVertices(std::size_t n_verts, bool is_textured, bool is_semi, const SDL_Rect& box,

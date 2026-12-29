@@ -26,7 +26,9 @@ float4 main(FragmentInput input) : SV_Target0
         float age = (phase - 0.125) * 4.0;
         float2 invSize = 0.5 * sqrt(dx * dx + dy * dy);
         float2 ink = evalCombatParticle(kind, p, aa, age, invSize);
-        static const float kCoronaGain = 0.65;
+        // The corona is composited after lighting. Keep the floor visible
+        // through overlapping halos while retaining the sharp particle core.
+        static const float kCoronaGain = 0.18;
         static const float kCoronaFalloff = 3.8;
         static const float kFacetLight = 0.74;
         float radial = saturate(1.0 - dot(p, p));
