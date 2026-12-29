@@ -85,6 +85,28 @@ float2 spriteSupport(float2 p, float height)
     return float2(floor(p.x) + 0.5, spriteFootRow(p.y, height) + 0.5);
 }
 
+// Character boots and painted ground shadows extend 1-4 logical rows below
+// anchor_y with clamped height 0. Step past only those low-foot sprite rows
+// onto the floor beneath the sole without crossing solid geometry or tall actors.
+float2 resolveSpriteFloorSupport(float2 support)
+{
+    float2 cur = support;
+    [unroll]
+    for (int dy = 0; dy < 5; ++dy)
+    {
+        if (!inLightView(cur))
+            break;
+        float m = surface(cur).a;
+        if (m >= 253.5 / 255.0)
+            return cur;
+        if (m >= 0.1 && m < 0.9 && actorHeight(m) <= 2.5)
+            cur.y += 1.0;
+        else
+            break;
+    }
+    return cur;
+}
+
 // Two consecutive floor texels below the feet distinguish a supporting
 // surface from a missing tile, another actor, or the edge of a prop.
 float floorSupportDepth(float2 support)
@@ -100,7 +122,7 @@ float floorSupportDepth(float2 support)
 
 float spriteSupportDepth(float2 p, float height)
 {
-    return floorSupportDepth(spriteSupport(p, height));
+    return floorSupportDepth(resolveSpriteFloorSupport(spriteSupport(p, height)));
 }
 
 float lightViewFade(float2 p, float width)
@@ -161,7 +183,34 @@ float floorVisibility(float2 p, float receiverZ, float2 support, float focal)
 {
     if (receiverZ <= 0.0)
         return 0.0;
+    float2 origSupport = support;
+    support = resolveSpriteFloorSupport(support);
     float footZ = floorSupportDepth(support);
+    if (footZ <= 0.0)
+    {
+        // An outstretched limb or weapon can overhang a single boot or narrow seam.
+        // Fall back laterally only when still beneath the same actor's silhouette.
+        [unroll]
+        for (int s = 0; s < 2; ++s)
+        {
+            float dx = s == 0 ? -3.0 : 3.0;
+            float2 probe = origSupport + float2(dx, 0.0);
+            float above = inLightView(probe - float2(0.0, 1.0))
+                              ? surface(probe - float2(0.0, 1.0)).a
+                              : 1.0;
+            if (above >= 0.1 && above < 0.9)
+            {
+                float2 cand = resolveSpriteFloorSupport(probe);
+                float candZ = floorSupportDepth(cand);
+                if (candZ > 0.0)
+                {
+                    support = cand;
+                    footZ = candZ;
+                    break;
+                }
+            }
+        }
+    }
     if (footZ <= 0.0)
         return 0.0;
     p = floor(p) + 0.5;
@@ -185,7 +234,16 @@ float floorVisibility(float2 p, float receiverZ, float2 support, float focal)
     for (int i = 1; i < steps; ++i)
     {
         float t = float(i) * stride;
-        float z = sampleViewDepth(p + span * t);
+        float2 sampleP = p + span * t;
+        float z = sampleViewDepth(sampleP);
+        if (z <= 0.0)
+        {
+            float m = surface(sampleP).a;
+            // A sprite or transient spell standing on continuous floor writes depth 0
+            // without creating a void or cliff beneath it.
+            if ((m >= 0.1 && m < 0.9) || int(m * 255.0 + 0.5) == 253)
+                continue;
+        }
         float error = abs(z * lerp(invZ.x, invZ.y, t) - 1.0);
         visible = min(visible, 1.0 - smoothstep(0.010, 0.024, error));
     }

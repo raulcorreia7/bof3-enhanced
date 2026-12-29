@@ -127,9 +127,13 @@ float2 shadowDirection(float2 p, float z, int flags, bool projectedActors, out f
     float cy = cos(yaw);
     float sy = sin(yaw);
     float2 dir = sun ? float2(worldDir.x * cy - worldDir.y * sy,
-                             (worldDir.x * sy + worldDir.y * cy) * 0.64) : 0.0;
-    spriteCast = float2(dir.x * 0.60, 0.54 * abs(dir.x) + dir.y * 0.87);
+                              (worldDir.x * sy + worldDir.y * cy) * 0.64)
+                     : float2(0.14, 0.36);
+    spriteCast = sun ? float2(dir.x * 0.60, 0.54 * abs(dir.x) + dir.y * 0.87)
+                     : float2(0.12, 0.34);
     strength = hasModernShadows() ? localShadowDirection(p, z, dir, spriteCast) : 0.0;
+    if (!sun)
+        shadowLen *= lerp(0.54, 1.0, strength);
     if (map)
         shadowLen *= 0.56;
     spriteCast *= shadowLen;
@@ -183,16 +187,17 @@ float floorContinuity(float2 p, float receiverZ, float2 support)
 // invert the shear to sample the opaque pose, including holes between limbs.
 float projectedSprite(float2 p, float2 cast, float receiverZ, int budget)
 {
-    // At grazing angles a billboard collapses to a line. Keep only the
-    // toe kernel there instead of abruptly falling back to a solid extrusion.
-    if (abs(cast.y) < 0.04)
+    float castMag = length(cast);
+    if (castMag < 0.012)
         return 0.0;
+    bool solveByY = abs(cast.y) >= 0.20;
     float2 axis = float2(cast.x, 1.0 + cast.y);
     float reach = volume.w > 0.5 ? 24.0 : 60.0;
     int steps = budget > 0 ? min(budget, 16) : (volume.w > 0.5 ? 6 : 10);
     float stride = reach / float(steps);
-    float best = abs(cast.y) * stride + 1.0;
+    float best = (solveByY ? abs(cast.y) : 0.65) * stride + 1.0;
     float foot = -1.0;
+    float bestH = -1.0;
     float2 invMask = 1.0 / float2(texSize2D(mask));
     // Two small footprints per interval retain thin horizontal weapons
     // without extending the ray budget or jittering the contour each frame.
@@ -207,27 +212,48 @@ float projectedSprite(float2 p, float2 cast, float receiverZ, int budget)
         {
             float h = h0 + float(j) * (0.5 * stride);
             float2 q = p - axis * h;
+            if (!inLightView(q))
+                continue;
             float2 corner = clamp(floor(q + 0.5), 1.0, maskRect.zw - 1.0);
             float4 tags = gatherCoverage(mask, (maskRect.xy + corner) * invMask);
             if (all(tags >= 0.9))
                 continue;
             float4 hits = select(tags < 0.9, tags, 0.0);
             float lower = max(hits.x, hits.y);
-            float tag = lower >= 0.1 ? lower : max(hits.z, hits.w);
-            float row = spriteFootRow(corner.y, actorHeight(tag)) - (lower >= 0.1 ? 0.0 : 1.0);
-            float error = abs(p.y - cast.y * h - row);
-            if (tag >= 0.1 && error < best && inLightView(q))
+            float upper = max(hits.z, hits.w);
+            if (lower >= 0.1)
             {
-                foot = row;
-                best = error;
+                float sh = actorHeight(lower);
+                float row = spriteFootRow(corner.y, sh);
+                float error = solveByY ? abs(p.y - cast.y * h - row)
+                                       : abs(sh - h) * 0.5 + abs(p.y - cast.y * sh - row);
+                if (error < best)
+                {
+                    foot = row;
+                    best = error;
+                    bestH = sh;
+                }
+            }
+            if (upper >= 0.1)
+            {
+                float sh = actorHeight(upper);
+                float row = spriteFootRow(corner.y, sh) - 1.0;
+                float error = solveByY ? abs(p.y - cast.y * h - row)
+                                       : abs(sh - h) * 0.5 + abs(p.y - cast.y * sh - row);
+                if (error < best)
+                {
+                    foot = row;
+                    best = error;
+                    bestH = sh;
+                }
             }
         }
-        if (best <= abs(cast.y) * stride * 0.25)
+        if (best <= (solveByY ? abs(cast.y) : 0.5) * stride * 0.25)
             break;
     }
     if (foot < 0.0)
         return 0.0;
-    float height = (p.y - foot) / cast.y;
+    float height = solveByY ? (p.y - foot) / cast.y : bestH;
     if (height < 0.0 || height >= reach)
         return 0.0;
     float2 q = p - axis * height;
@@ -239,13 +265,13 @@ float projectedSprite(float2 p, float2 cast, float receiverZ, int budget)
     float softness = clamp(shadowParams.y > 0.0 ? shadowParams.y : 1.0, 0.25, 3.0);
     float radius = min(0.24 + height * (0.012 * softness), 1.35);
     float2 across = float2(radius, 0.0);
-    float2 along = axis * (radius * 0.68 / abs(cast.y));
+    float2 along = axis * (radius * 0.68 / max(castMag, 0.25));
     float cover = casterCoverage(q, foot) * 0.36;
     cover += 0.16 * (casterCoverage(q + along, foot) + casterCoverage(q - along, foot) +
                      casterCoverage(q + across, foot) + casterCoverage(q - across, foot));
     float falloff = (1.0 - 0.24 * smoothstep(3.0, reach, height)) *
-                    (1.0 - smoothstep(0.78 * reach, reach, height));
-    return cover * visibility * falloff * smoothstep(0.04, 0.16, abs(cast.y));
+                    (1.0 - smoothstep(0.84 * reach, reach, height));
+    return cover * visibility * falloff * smoothstep(0.012, 0.10, castMag);
 }
 
 float contact(float2 p, float receiverZ, int flags, float2 baseDir, float strength,

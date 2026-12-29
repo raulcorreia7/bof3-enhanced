@@ -1090,7 +1090,7 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
         {
             selection.Consider(lights[i], i, tracker);
         }
-        if (present.light_controls.diorama_details && include_particles)
+        if (want_local_3d && include_particles)
         {
             const auto page = DisplayPageIndex(static_cast<int>(view.ubo.tex_h));
             const auto& fixtures = present.pages[page].fixtures;

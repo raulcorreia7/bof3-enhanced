@@ -142,7 +142,7 @@ LightAoOut main(FragmentInput input)
                 {
                     silhouette = projectedSprite(p, spriteCast, centerDepth, budget);
                     if (!hasKey())
-                        silhouette *= strength * 0.75;
+                        silhouette *= lerp(0.52, 0.85, strength);
                     shadow = max(shadow, silhouette * ((flags & 1) != 0 ? 0.56 : 0.42));
                 }
             }

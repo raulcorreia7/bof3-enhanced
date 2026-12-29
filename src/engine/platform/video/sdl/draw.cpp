@@ -456,14 +456,17 @@ FragUbo LightMaskUniforms(const FieldEnvironment& field, bool world, bool keyed,
     constexpr Uint32 kAllLighting = 4U;
     constexpr Uint32 kBattleArenaSources = 8U;
     constexpr Uint32 kDioramaMaterialSources = 16U;
+    constexpr Uint32 kModernShadowMask = 32U;
     const auto& present = ActiveGPU().present;
+    const bool modern_shadows = present.light_controls.modern_shadows && present.soft_shadows != 0;
     Uint32 flags = 0U;
     if (world)
     {
         flags = kWorld | ((field.flags & SceneEnvFlagChrysm) != 0U ? kChrysm : 0U) |
                 (all_lighting ? kAllLighting : 0U) |
                 (battle_arena_sources ? kBattleArenaSources : 0U) |
-                (present.light_controls.diorama_details ? kDioramaMaterialSources : 0U);
+                (present.light_controls.diorama_details ? kDioramaMaterialSources : 0U) |
+                (modern_shadows ? kModernShadowMask : 0U);
     }
     return {
         .flags = flags,
@@ -1326,7 +1329,10 @@ void PrepareLightVertices(std::size_t n_verts, bool is_textured, bool is_semi, c
     {
         return;
     }
-    if (is_textured && n_verts > 0 && gpu.present.light_controls.diorama_details &&
+    const bool collect_fixtures =
+        gpu.present.light_controls.diorama_details ||
+        (gpu.present.light_controls.modern_shadows && gpu.present.soft_shadows != 0);
+    if (is_textured && n_verts > 0 && collect_fixtures &&
         gpu.present.scene_layer == psx::SceneLayer::World &&
         (is_semi || verts.front().a == kLightLampAlpha ||
          (verts.front().a == kLightRaisedAlpha &&
