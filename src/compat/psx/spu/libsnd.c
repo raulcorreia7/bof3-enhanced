@@ -1283,7 +1283,18 @@ size_t Psx_SndSnapshotSize(void)
     return sizeof(PsxSndSnapshotPod);
 }
 
-static void SyncSndSnapshot(PsxSndSnapshotPod* pod, int restore)
+static int PackSndAddr(const void* ptr, uint32_t* out)
+{
+    if (ptr == NULL)
+    {
+        *out = 0U;
+        return 1;
+    }
+    *out = psx_guest_addr(ptr);
+    return *out != 0U;
+}
+
+static int SyncSndSnapshot(PsxSndSnapshotPod* pod, int restore)
 {
 #define SYNC_VAL(f, v)                                                                             \
     do                                                                                             \
@@ -1316,9 +1327,9 @@ static void SyncSndSnapshot(PsxSndSnapshotPod* pod, int restore)
         {                                                                                          \
             (v) = (f) ? (T)psx_host_ptr(f) : NULL;                                                 \
         }                                                                                          \
-        else                                                                                       \
+        else if (!PackSndAddr((v), &(f)))                                                          \
         {                                                                                          \
-            (f) = psx_guest_addr(v);                                                               \
+            return 0;                                                                              \
         }                                                                                          \
     } while (0)
 #define SYNC_TICK_FN(f, v)                                                                         \
@@ -1330,9 +1341,9 @@ static void SyncSndSnapshot(PsxSndSnapshotPod* pod, int restore)
             ResolveSndTickCallback((f), &fn);                                                      \
             (v) = fn;                                                                              \
         }                                                                                          \
-        else                                                                                       \
+        else if (!PackSndAddr((const void*)(uintptr_t)(v), &(f)))                                  \
         {                                                                                          \
-            (f) = psx_guest_addr((const void*)(uintptr_t)(v));                                     \
+            return 0;                                                                              \
         }                                                                                          \
     } while (0)
 #define SYNC_MARK_FN(f, v)                                                                         \
@@ -1344,9 +1355,9 @@ static void SyncSndSnapshot(PsxSndSnapshotPod* pod, int restore)
             ResolveSndMarkCallback((f), &fn);                                                      \
             (v) = fn;                                                                              \
         }                                                                                          \
-        else                                                                                       \
+        else if (!PackSndAddr((const void*)(uintptr_t)(v), &(f)))                                  \
         {                                                                                          \
-            (f) = psx_guest_addr((const void*)(uintptr_t)(v));                                     \
+            return 0;                                                                              \
         }                                                                                          \
     } while (0)
 #define SYNC_FCALL(f, v)                                                                           \
@@ -1358,9 +1369,9 @@ static void SyncSndSnapshot(PsxSndSnapshotPod* pod, int restore)
             ResolveSndFcall((f), &fn);                                                             \
             (v) = fn;                                                                              \
         }                                                                                          \
-        else                                                                                       \
+        else if (!PackSndAddr((const void*)(uintptr_t)(v), &(f)))                                  \
         {                                                                                          \
-            (f) = psx_guest_addr((const void*)(uintptr_t)(v));                                     \
+            return 0;                                                                              \
         }                                                                                          \
     } while (0)
 #define SYNC_VOICE_FN(f, v, a)                                                                     \
@@ -1372,9 +1383,9 @@ static void SyncSndSnapshot(PsxSndSnapshotPod* pod, int restore)
             ResolveSndVoiceFn((f), (a), &fn);                                                      \
             (v) = fn;                                                                              \
         }                                                                                          \
-        else                                                                                       \
+        else if (!PackSndAddr((const void*)(uintptr_t)(v), &(f)))                                  \
         {                                                                                          \
-            (f) = psx_guest_addr((const void*)(uintptr_t)(v));                                     \
+            return 0;                                                                              \
         }                                                                                          \
     } while (0)
 
@@ -1471,6 +1482,7 @@ static void SyncSndSnapshot(PsxSndSnapshotPod* pod, int restore)
 #undef SYNC_PTR
 #undef SYNC_MEM
 #undef SYNC_VAL
+    return 1;
 }
 
 static int ValidBankTransfer(const PsxSndSnapshotPod* pod)
@@ -1601,8 +1613,7 @@ int Psx_SndCaptureSnapshot(void* dst, size_t size)
         return 0;
     }
     CoreMemorySet(&pod, 0, sizeof(pod));
-    SyncSndSnapshot(&pod, 0);
-    if (!ValidBankTransfer(&pod))
+    if (!SyncSndSnapshot(&pod, 0) || !ValidBankTransfer(&pod))
     {
         return 0;
     }
@@ -1619,6 +1630,6 @@ int Psx_SndRestoreSnapshot(const void* src, size_t size)
     }
     _svm_sreg = (SPU_RXX*)_spu_RXX;
     Psyz_SpuBindExternalRegs((unsigned short*)_spu_RXX);
-    SyncSndSnapshot(&pod, 1);
+    (void)SyncSndSnapshot(&pod, 1);
     return 1;
 }
