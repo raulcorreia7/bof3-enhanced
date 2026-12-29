@@ -567,4 +567,39 @@ TEST_CASE("The mounted native view carries only hash-checked setup and exit data
     CHECK(assets[1].key == 0);
     CHECK(std::ranges::equal(assets[1].bytes, std::span(setup).subspan(kScript, 22)));
 }
+
+TEST_CASE("Contour completion suppresses only sides covered by active sprite extensions")
+{
+    static constexpr psx::SpriteCell kFrontCell{.x = -4, .y = 2, .u = 0, .v = 0, .w = 4, .h = 4};
+    static constexpr psx::SpriteCell kBackCell{.x = 6, .y = -3, .u = 8, .v = 0, .w = 4, .h = 4};
+    static constexpr std::array<psx::SpriteCell, 1> kFrontCells{kFrontCell};
+    static constexpr std::array<psx::SpriteCell, 1> kBackCells{kBackCell};
+    static constexpr std::array<bof3::SpriteContour, 2> kContours{{
+        {.parent = {.u = 160, .v = 0, .size = 7}, .cells = kFrontCells, .side = 1U},
+        {.parent = {.u = 168, .v = 64, .size = 11}, .cells = kBackCells, .side = 2U},
+    }};
+    std::vector<std::uint8_t> scripts(64, 0U);
+    core::endian::WriteLe32(scripts.data(), 8U);
+    core::endian::WriteLe32(scripts.data() + 4U, 32U);
+    scripts[8] = 2U;
+    scripts[9] = 7U;
+    scripts[10] = 10;
+    scripts[11] = 20;
+    scripts[12] = 160;
+    scripts[13] = 0;
+    scripts[14] = 11U;
+    scripts[15] = 12;
+    scripts[16] = 22;
+    scripts[17] = 168;
+    scripts[18] = 64;
+    const bof3::SpriteCompletion rule{.bank = bof3::SpriteBank::Field, .contours = kContours};
+    const psx::SpriteCell parent{.u = 160, .v = 0, .w = 32, .h = 16};
+    std::array<psx::SpriteCell, 8> out{};
+    CHECK(bof3::CompleteSpritePose(rule, scripts, 8U, parent, out, 0U) == 2U);
+    CHECK(bof3::CompleteSpritePose(rule, scripts, 8U, parent, out, 1U) == 1U);
+    CHECK(out[0].u == 8U);
+    CHECK(bof3::CompleteSpritePose(rule, scripts, 8U, parent, out, 2U) == 1U);
+    CHECK(out[0].u == 0U);
+    CHECK(bof3::CompleteSpritePose(rule, scripts, 8U, parent, out, 3U) == 0U);
+}
 } // namespace

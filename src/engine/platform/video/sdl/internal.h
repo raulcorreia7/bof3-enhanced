@@ -732,10 +732,19 @@ void FlushForHazard(bool is_textured, PsxBlendMode blend, const SDL_Rect& box,
 void AppendVertices(const GPUVertex* verts, std::size_t n_verts, const std::uint16_t* idx,
                     std::size_t n_idx, bool is_textured, bool is_semi, PsxBlendMode blend,
                     const SDL_Rect& box, const SDL_Rect& wide_box, std::uint16_t item_key = 0U,
-                    bool force_passthrough = false);
+                    bool force_passthrough = false, std::uint32_t sprite_ext_id = 0U);
 void CommitPrimitive(const std::array<GPUVertex, kQuadVertices>& vertices, std::size_t n_verts,
                      const std::uint16_t* idx, std::size_t n_idx, bool textured, bool semi,
-                     std::uint16_t tpage, std::uint16_t clut, std::uint16_t item_key = 0U);
+                     std::uint16_t tpage, std::uint16_t clut, std::uint16_t item_key = 0U,
+                     std::uint32_t sprite_ext_id = 0U);
+std::size_t MatchActiveSpriteExtensions(const psx::SpriteCell& parent_cell,
+                                        std::span<psx::SpriteExtensionTile> out,
+                                        std::uint8_t& suppress_sides) noexcept;
+void EmitLightMaskNonExtRuns(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
+                             const void* base_ubo, std::size_t base_size, const void* mod_ubo,
+                             std::size_t mod_size);
+void AppendBatchRun(std::uint32_t first_index, std::uint32_t index_count, PsxBlendMode blend,
+                    std::uint16_t item_key, std::uint32_t sprite_ext_id = 0U);
 void PlanSingleDstCopy(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* target, SDL_GPUTexture* dst_tex,
                        SDL_GPUTexture* msaa_target, SDL_GPUTexture* msaa_dst, unsigned tw,
                        unsigned th, const SDL_Rect& copy_rect, SDL_Rect& msaa_dirty_rect,

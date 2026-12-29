@@ -169,7 +169,7 @@ void TrimOverlap(psx::SpriteCell& cell, Bytes active, std::size_t parent)
 // A pose is submitted once at its stable joint. Other joints may already be
 // outside the original viewport and have no corresponding GPU packet.
 std::size_t CompleteContours(std::span<const SpriteContour> contours, Bytes active,
-                             std::span<psx::SpriteCell> cells)
+                             std::span<psx::SpriteCell> cells, std::uint8_t suppress_sides)
 {
     const auto origin = FindJoint(active, contours.front().parent);
     if (origin == active.size())
@@ -184,6 +184,10 @@ std::size_t CompleteContours(std::span<const SpriteContour> contours, Bytes acti
     std::size_t count = 0;
     for (const auto& outline : contours)
     {
+        if (outline.side != 0U && (suppress_sides & outline.side) != 0U)
+        {
+            continue;
+        }
         const auto at = FindJoint(active, outline.parent);
         if (at == active.size() ||
             (outline.unless_present && FindJoint(active, *outline.unless_present) != active.size()))
@@ -314,8 +318,8 @@ psx::SpriteEdges SharedSpriteEdges(const psx::SpriteCell& cell, std::int32_t sca
 }
 
 std::size_t CompleteSpritePose(const SpriteCompletion& rule, Bytes scripts, std::uint16_t pose,
-                               const psx::SpriteCell& parent,
-                               std::span<psx::SpriteCell> cells) noexcept
+                               const psx::SpriteCell& parent, std::span<psx::SpriteCell> cells,
+                               std::uint8_t suppress_sides) noexcept
 {
     const auto matches = [&](const auto& group)
     {
@@ -326,7 +330,7 @@ std::size_t CompleteSpritePose(const SpriteCompletion& rule, Bytes scripts, std:
     if (!rule.contours.empty() && matches(rule.contours.front()))
     {
         const auto active = ResolvePose(rule, scripts, pose).active;
-        return CompleteContours(rule.contours, active, cells);
+        return CompleteContours(rule.contours, active, cells, suppress_sides);
     }
     const auto joint = std::ranges::find_if(rule.groups, matches);
     if (joint == rule.groups.end())

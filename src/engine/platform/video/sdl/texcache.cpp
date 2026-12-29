@@ -1376,6 +1376,7 @@ void ReleaseTexScaleCache(bool /*gpu_already_idle*/)
     gpu.tex_cache.tex_scale_normal_scratch.shrink_to_fit();
     gpu.tex_cache.tex_scale_orm_scratch.clear();
     gpu.tex_cache.tex_scale_orm_scratch.shrink_to_fit();
+    gpu.tex_cache.sprite_ext_cache.clear();
     gpu.batch.batch_tex_runs.clear();
     gpu.batch.batch_tex_runs.shrink_to_fit();
 }
@@ -1538,6 +1539,74 @@ void AppendDrawRunTexScales(const BatchDrawRun& draw_run, std::uint64_t pinned_c
                             std::array<PrevRunState, kRunLruSlots>& lru, std::size_t& next_slot)
 {
     auto& gpu = ActiveGPU();
+    if (draw_run.sprite_ext_id != 0U && gpu.textures != nullptr)
+    {
+        const std::uint64_t rev = gpu.textures->SpriteExtensionRevision();
+        if (rev != gpu.tex_cache.sprite_ext_revision)
+        {
+            gpu.tex_cache.sprite_ext_cache.clear();
+            gpu.tex_cache.sprite_ext_revision = rev;
+        }
+        const bool use_4x = ActiveRenderScale() > 1U || gpu.present.texture_scale > 1;
+        const SpriteExtCacheKey ext_key{.id = draw_run.sprite_ext_id, .use_4x = use_4x};
+        auto it = gpu.tex_cache.sprite_ext_cache.find(ext_key);
+        if (it == gpu.tex_cache.sprite_ext_cache.end())
+        {
+            SpriteExtCacheEntry entry{};
+            if (auto img = gpu.textures->DecodeSpriteExtension(draw_run.sprite_ext_id, use_4x))
+            {
+                if (img->scale == 1)
+                {
+                    // Pixel-double 1x assets so psx.frag always executes the upscaled sampler path.
+                    const int up_w = img->width * 2;
+                    const int up_h = img->height * 2;
+                    std::vector<std::uint32_t> doubled(static_cast<std::size_t>(up_w) * up_h);
+                    for (int y = 0; y < img->height; ++y)
+                    {
+                        for (int x = 0; x < img->width; ++x)
+                        {
+                            const std::uint32_t px =
+                                img->rgba[static_cast<std::size_t>(y) * img->width + x];
+                            const std::size_t r0 = static_cast<std::size_t>(y * 2) * up_w + x * 2;
+                            const std::size_t r1 = r0 + up_w;
+                            doubled[r0] = px;
+                            doubled[r0 + 1UZ] = px;
+                            doubled[r1] = px;
+                            doubled[r1 + 1UZ] = px;
+                        }
+                    }
+                    entry.texture = CreateAndUploadUpscaledTexture(
+                        static_cast<unsigned>(up_w), static_cast<unsigned>(up_h), doubled);
+                    entry.tex_scale = 2;
+                    entry.logical_w = img->width;
+                    entry.logical_h = img->height;
+                }
+                else if (img->scale == kScale4x)
+                {
+                    entry.texture = CreateAndUploadUpscaledTexture(
+                        static_cast<unsigned>(img->width), static_cast<unsigned>(img->height),
+                        img->rgba);
+                    entry.tex_scale = kScale4x;
+                    entry.logical_w = img->width / kScale4x;
+                    entry.logical_h = img->height / kScale4x;
+                }
+            }
+            it = gpu.tex_cache.sprite_ext_cache.emplace(ext_key, std::move(entry)).first;
+        }
+        const auto& ext = it->second;
+        if (ext.texture)
+        {
+            const ResolvedTexScale textures{ext.texture.Get(), nullptr, nullptr, {}, false};
+            const SDL_Rect rect{0, 0, ext.logical_w, ext.logical_h};
+            const std::size_t end =
+                static_cast<std::size_t>(draw_run.first_index) + draw_run.index_count;
+            for (std::size_t i = draw_run.first_index; i + kTriIndices <= end; i += kTriIndices)
+            {
+                AppendBatchTexRun(i, textures, rect, ext.tex_scale, draw_run.blend);
+            }
+        }
+        return;
+    }
     const bool overlay = gpu.present.scene_layer == psx::SceneLayer::Overlay;
     const TexturePolicy policy = gpu.present.texture_policy;
     const bool details = gpu.present.light_controls.diorama_details;
@@ -1577,6 +1646,58 @@ void PrepareBatchTexScaleRuns()
         AppendDrawRunTexScales(draw_run, pinned_clock, lru, next_slot);
     }
     FlushTextureUploadBatch();
+}
+
+std::size_t MatchActiveSpriteExtensions(const psx::SpriteCell& parent_cell,
+                                        std::span<psx::SpriteExtensionTile> out,
+                                        std::uint8_t& suppress_sides) noexcept
+{
+    suppress_sides = 0U;
+    const GPUContext& gpu = ActiveGPU();
+    const auto& owner = gpu.motion_state.motion.owner;
+    if (!gpu.textures || !owner.pose)
+    {
+        return 0U;
+    }
+    const auto pose_view = psx::QuerySpritePose(owner.pose, parent_cell);
+    return pose_view.cells.empty()
+               ? 0U
+               : gpu.textures->MatchSpriteExtensions(pose_view.area, pose_view.cells,
+                                                     pose_view.origin_index, out, &suppress_sides);
+}
+
+void AppendBatchRun(std::uint32_t first_index, std::uint32_t index_count, PsxBlendMode blend,
+                    std::uint16_t item_key, std::uint32_t sprite_ext_id)
+{
+    auto& runs = ActiveGPU().batch.batch_runs;
+    if (!runs.empty() && runs.back().blend == blend && runs.back().item_key == item_key &&
+        runs.back().sprite_ext_id == sprite_ext_id)
+    {
+        runs.back().index_count += index_count;
+        return;
+    }
+    runs.push_back(BatchDrawRun{first_index, index_count, blend, item_key, sprite_ext_id});
+}
+
+void EmitLightMaskNonExtRuns(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
+                             const void* base_ubo, std::size_t base_size, const void* mod_ubo,
+                             std::size_t mod_size)
+{
+    const auto& gpu = ActiveGPU();
+    const std::array bindings{
+        SDL_GPUTextureSamplerBinding{gpu.targets.vram_sample.Get(), gpu.res.sampler.Get()},
+        SDL_GPUTextureSamplerBinding{gpu.targets.vram_sample.Get(), gpu.res.sampler.Get()},
+    };
+    SDL_BindGPUFragmentSamplers(pass, 0, bindings.data(), static_cast<Uint32>(bindings.size()));
+    SDL_PushGPUFragmentUniformData(cmd, 0, base_ubo, static_cast<Uint32>(base_size));
+    SDL_PushGPUFragmentUniformData(cmd, 1, mod_ubo, static_cast<Uint32>(mod_size));
+    for (const auto& r : gpu.batch.ActiveRuns())
+    {
+        if (r.sprite_ext_id == 0U)
+        {
+            SDL_DrawGPUIndexedPrimitives(pass, r.index_count, 1, r.first_index, 0, 0);
+        }
+    }
 }
 
 bool UploadMoviePixels(SDL_GPUTexture* texture, const MovieFrame& frame)

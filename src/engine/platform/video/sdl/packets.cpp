@@ -1158,20 +1158,47 @@ void CompleteSpritePose(const TileSpec& parent)
 {
     const auto& gpu = ActiveGPU();
     const auto& owner = gpu.motion_state.motion.owner;
-    if (!owner.pose || !parent.textured || gpu.tex_flip_x || gpu.tex_flip_y ||
-        gpu.present.scene_layer != psx::SceneLayer::World ||
+    if (!owner.pose || !parent.textured || gpu.present.scene_layer != psx::SceneLayer::World ||
         !gpu.present.light_controls.wide_boss_framing || psx::WidescreenVisibleExtraCols() <= 0 ||
         !gpu.present.pages[DisplayPageIndex(gpu.batch.scissor.y)].light)
     {
         return;
     }
+    const psx::SpriteCell parent_cell{.u = static_cast<std::uint8_t>(parent.tu),
+                                      .v = static_cast<std::uint8_t>(parent.tv),
+                                      .w = static_cast<std::uint8_t>(parent.w),
+                                      .h = static_cast<std::uint8_t>(parent.h)};
+    std::array<psx::SpriteExtensionTile, psx::kMaxSpriteExtensions> exts{};
+    std::uint8_t suppress = 0U;
+    const auto ext_count = MatchActiveSpriteExtensions(parent_cell, exts, suppress);
+    for (const auto& ext : std::span(exts).first(ext_count))
+    {
+        GPUVertex tmpl{};
+        tmpl.clut = parent.clut;
+        tmpl.tpage = static_cast<std::uint16_t>((parent.tpage & kTpageMask) | kTpageExtraCellBit);
+        tmpl.twin = kDefaultTwin;
+        tmpl.u_max = static_cast<std::int16_t>(ext.w - 1);
+        tmpl.v_max = static_cast<std::int16_t>(ext.h - 1);
+        SetVertexColor(tmpl, parent.color_word, parent.shade, parent.semi);
+        std::array<GPUVertex, kQuadVertices> q = {tmpl, tmpl, tmpl, tmpl};
+        const int x0 = gpu.tex_flip_x ? (parent.x - ext.rel_x - ext.w) : (parent.x + ext.rel_x);
+        const int y0 = gpu.tex_flip_y ? (parent.y - ext.rel_y - ext.h) : (parent.y + ext.rel_y);
+        FillQuadCorners(q, x0, x0 + ext.w, y0, y0 + ext.h, gpu.tex_flip_x ? ext.w : 0,
+                        gpu.tex_flip_x ? 0 : ext.w, gpu.tex_flip_y ? ext.h : 0,
+                        gpu.tex_flip_y ? 0 : ext.h);
+        constexpr std::array<std::uint16_t, kQuadIndices> kIdx = {0, 1, 2, 2, 1, 3};
+        ApplySpriteOffset(q);
+        CommitPrimitive(q, q.size(), kIdx.data(), kIdx.size(), true, parent.semi, parent.tpage,
+                        parent.clut, 0U, ext.id);
+    }
+    if (gpu.tex_flip_x || gpu.tex_flip_y || (ext_count > 0U && (suppress & 3U) == 3U))
+    {
+        return;
+    }
     std::array<psx::SpriteCell, psx::kMaxSpriteAttachments> cells;
-    const auto count = psx::CompleteSprite(owner.pose,
-                                           {.u = static_cast<std::uint8_t>(parent.tu),
-                                            .v = static_cast<std::uint8_t>(parent.tv),
-                                            .w = static_cast<std::uint8_t>(parent.w),
-                                            .h = static_cast<std::uint8_t>(parent.h)},
-                                           cells);
+    const auto count = ext_count > 0U
+                           ? psx::CompleteSpriteFiltered(owner.pose, parent_cell, cells, suppress)
+                           : psx::CompleteSprite(owner.pose, parent_cell, cells);
     for (const auto& cell : std::span(cells).first(count))
     {
         auto tile = parent;

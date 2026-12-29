@@ -1822,6 +1822,8 @@ void bof3::RegisterFieldOwners() noexcept
         .sprite_key = &SpriteStepPacketKey,
         .sprite_placement = &SpritePlacement,
         .sprite_cells = &FieldSpriteCells,
+        .sprite_pose = &QueryFieldSpritePose,
+        .sprite_cells_filtered = &FieldSpriteCellsFiltered,
         .packets = &FieldPackets,
     };
     RestoreOwners(nullptr, 0);

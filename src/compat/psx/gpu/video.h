@@ -191,6 +191,26 @@ struct FieldCameraSnapshot
 
 // Upper bound for the pieces submitted by one sprite joint.
 inline constexpr std::size_t kMaxSpriteAttachments = 96;
+inline constexpr std::size_t kMaxSpriteExtensions = 16;
+
+// A mod-pack sprite extension rendered in place of or alongside procedural cells.
+struct SpriteExtensionTile
+{
+    std::uint32_t id = 0;
+    std::int16_t rel_x = 0;
+    std::int16_t rel_y = 0;
+    std::uint16_t w = 0;
+    std::uint16_t h = 0;
+    std::uint8_t side = 0; // 0 = unspecified, 1 = front, 2 = back
+};
+
+// Raw 5-byte cell array for the active pose of a framed sprite.
+struct SpritePoseView
+{
+    std::uint16_t area = 0;
+    std::span<const std::uint8_t> cells{};
+    std::size_t origin_index = 0;
+};
 
 // A presentation cell uses the same texture page and palette as its parent.
 // The complete pose can extend past the signed byte offsets in the original cells.
@@ -287,11 +307,19 @@ struct SceneOwnerHooks
     void (*sprite_placement)(const void* packet, PrimitiveOwner* placement) = nullptr;
     std::size_t (*sprite_cells)(std::uint16_t pose, const SpriteCell& parent,
                                 std::span<SpriteCell> cells) noexcept = nullptr;
+    SpritePoseView (*sprite_pose)(std::uint16_t pose, const SpriteCell& parent) noexcept = nullptr;
+    std::size_t (*sprite_cells_filtered)(std::uint16_t pose, const SpriteCell& parent,
+                                         std::span<SpriteCell> cells,
+                                         std::uint8_t suppress_sides) noexcept = nullptr;
     ScenePackets (*packets)() noexcept = nullptr;
 };
 
 [[nodiscard]] std::size_t CompleteSprite(std::uint16_t pose, const SpriteCell& parent,
                                          std::span<SpriteCell> cells) noexcept;
+[[nodiscard]] SpritePoseView QuerySpritePose(std::uint16_t pose, const SpriteCell& parent) noexcept;
+[[nodiscard]] std::size_t CompleteSpriteFiltered(std::uint16_t pose, const SpriteCell& parent,
+                                                 std::span<SpriteCell> cells,
+                                                 std::uint8_t suppress_sides) noexcept;
 void SetPrimitiveOwner(PrimitiveOwnerFn query, SceneOwnerHooks hooks = {}) noexcept;
 void AppendSceneOwners(std::vector<std::uint8_t>& data);
 [[nodiscard]] bool ValidateSceneOwners(std::span<const std::uint8_t> data);

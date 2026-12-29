@@ -32,6 +32,14 @@ struct TextureSourceInfo
     bool* companion_only = nullptr;
 };
 
+struct SpriteExtensionImage
+{
+    int width = 0;
+    int height = 0;
+    int scale = 0; // 4 when file_4x is selected, 1 when file_1x is selected
+    std::vector<std::uint32_t> rgba;
+};
+
 class ITextureSource
 {
 public:
@@ -54,6 +62,26 @@ public:
     }
 
     [[nodiscard]] virtual std::optional<std::string> ReadRenderOverridesTOML() const
+    {
+        return std::nullopt;
+    }
+
+    [[nodiscard]] virtual std::uint64_t SpriteExtensionRevision() const noexcept { return 0U; }
+
+    [[nodiscard]] virtual std::size_t
+    MatchSpriteExtensions(std::uint16_t /*area*/, std::span<const std::uint8_t> /*active_cells*/,
+                          std::size_t /*origin_index*/, std::span<psx::SpriteExtensionTile> /*out*/,
+                          std::uint8_t* covered_sides = nullptr) const noexcept
+    {
+        if (covered_sides != nullptr)
+        {
+            *covered_sides = 0U;
+        }
+        return 0U;
+    }
+
+    [[nodiscard]] virtual std::optional<SpriteExtensionImage>
+    DecodeSpriteExtension(std::uint32_t /*id*/, bool /*prefer_4x*/) const
     {
         return std::nullopt;
     }
