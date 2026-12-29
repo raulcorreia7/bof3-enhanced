@@ -38,7 +38,8 @@ float3 contourPaint(PostBounds b, float2 pixel, float3 rgb, bool linearIn)
 {
     // At non-integral scales a triangle's interpolated UV can round a tie to
     // either side. Use the same pixel-center convention across both triangles.
-    int2 p = int2(srcRect.xy + (pixel * srcRect.zw) / texSize.zw);
+    float2 pos = srcRect.xy + (pixel * srcRect.zw) / texSize.zw;
+    int2 p = int2(pos);
     int radius = params.x >= 3.0 ? 2 : 1;
     if (any(p - radius < int2(b.minTexel)) || any(p + radius > int2(b.maxTexel)))
         return rgb;
@@ -57,6 +58,12 @@ float3 contourPaint(PostBounds b, float2 pixel, float3 rgb, bool linearIn)
     int2 n = contourDirection(float4(nw.x, se.z, nw.z, se.x), other);
     if (all(n == 0))
         return rgb;
+    // Debanding can already interpolate across the nearest silhouette edge.
+    // Fade the extra coverage from full at the texel center to zero at the
+    // halfway point, where both sides already contribute equally.
+    float2 towardEdge = (pos - float2(p) - 0.5) * float2(n);
+    float remaining = 1.0 - saturate(2.0 * max(towardEdge.x, towardEdge.y));
+
     if (radius > 1)
     {
         int2 dx = int2(radius, 0);
@@ -126,7 +133,7 @@ float3 contourPaint(PostBounds b, float2 pixel, float3 rgb, bool linearIn)
         rgb = sceneRgb(rgb);
         donor = sceneRgb(donor);
     }
-    float3 mixed = lerp(rgb, min(donor, 1.0), area);
+    float3 mixed = lerp(rgb, min(donor, 1.0), area * remaining);
     return linearIn ? sceneLinear(mixed) : mixed;
 }
 
