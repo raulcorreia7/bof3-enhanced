@@ -152,7 +152,8 @@ SanctuaryTileSet SanctuaryTiles(int room, std::uint32_t custom_color, LabLightin
         if (lighting != LabLighting::Mixed && lighting != bank)
         {
             tiles[source] = fixture(LabCell::Plate, LabCell::Ribs, tiles[source].height);
-            std::fill_n(tiles.begin() + start, kPoolFaces, SanctuaryTile{trim(LabCell::Plate)});
+            std::fill_n(tiles.begin() + static_cast<std::ptrdiff_t>(start), kPoolFaces,
+                        SanctuaryTile{trim(LabCell::Plate)});
             continue;
         }
         const auto cell = LabCell::Reflection + kReflectionCells * i;
