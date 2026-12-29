@@ -379,8 +379,9 @@ StoreActionResult InstallModFromBytes(const StorePackEntry& entry, std::span<con
     {
         return {.ok = false, .message = "Failed to create mods directory"};
     }
-    const std::filesystem::path tmp_path = mods_dir / std::format(".{}.pk4.tmp", entry.id);
-    const std::filesystem::path dst_path = mods_dir / std::format("{}.pk4", entry.id);
+    const std::filesystem::path tmp_path =
+        mods_dir / std::format(".{}{}.tmp", entry.id, kPackExtension);
+    const std::filesystem::path dst_path = mods_dir / std::format("{}{}", entry.id, kPackExtension);
     const std::span<const std::uint8_t> raw_bytes(
         reinterpret_cast<const std::uint8_t*>(data.data()), data.size());
     if (!core::fs::WriteFileAtomic(tmp_path, raw_bytes))
@@ -391,7 +392,7 @@ StoreActionResult InstallModFromBytes(const StorePackEntry& entry, std::span<con
     if (!ValidatePackArchiveFile(tmp_path, entry.id))
     {
         std::filesystem::remove(tmp_path, ec);
-        return {.ok = false, .message = "Downloaded archive failed PK4 manifest validation"};
+        return {.ok = false, .message = "Downloaded archive failed ZIP manifest validation"};
     }
     if (progress)
     {
@@ -403,10 +404,15 @@ StoreActionResult InstallModFromBytes(const StorePackEntry& entry, std::span<con
         std::filesystem::remove(tmp_path, ec);
         return {.ok = false, .message = "Failed to install pack into mods directory"};
     }
-    const std::filesystem::path prefixed = mods_dir / std::format("bof3-{}.pk4", entry.id);
-    if (std::filesystem::exists(prefixed, ec))
+    for (const std::filesystem::path& obsolete :
+         {mods_dir / std::format("bof3-{}{}", entry.id, kPackExtension),
+          mods_dir / std::format("{}{}", entry.id, kLegacyPackExtension),
+          mods_dir / std::format("bof3-{}{}", entry.id, kLegacyPackExtension)})
     {
-        std::filesystem::remove(prefixed, ec);
+        if (std::filesystem::exists(obsolete, ec))
+        {
+            std::filesystem::remove(obsolete, ec);
+        }
     }
     return {.ok = true, .message = std::format("Installed {}", entry.name)};
 }
@@ -442,29 +448,32 @@ StoreActionResult RemoveInstalledMod(std::string_view id, const std::filesystem:
     {
         return {.ok = false, .message = "Invalid mod ID or mods directory"};
     }
-    const std::filesystem::path primary = mods_dir / std::format("{}.pk4", id);
-    const std::filesystem::path prefixed = mods_dir / std::format("bof3-{}.pk4", id);
+    const std::array<std::filesystem::path, 4> candidates = {
+        mods_dir / std::format("{}{}", id, kPackExtension),
+        mods_dir / std::format("bof3-{}{}", id, kPackExtension),
+        mods_dir / std::format("{}{}", id, kLegacyPackExtension),
+        mods_dir / std::format("bof3-{}{}", id, kLegacyPackExtension),
+    };
     std::error_code ec;
-    const bool has_primary = std::filesystem::exists(primary, ec);
-    const bool has_prefixed = std::filesystem::exists(prefixed, ec);
-    if (!has_primary && !has_prefixed)
+    bool found_any = false;
+    bool ok = true;
+    for (const auto& candidate : candidates)
+    {
+        if (std::filesystem::exists(candidate, ec))
+        {
+            found_any = true;
+            ok = std::filesystem::remove(candidate, ec) && !ec && ok;
+        }
+    }
+    if (!found_any)
     {
         return {.ok = false, .message = "Pack is not installed"};
-    }
-    bool ok = true;
-    if (has_primary)
-    {
-        ok = std::filesystem::remove(primary, ec) && !ec && ok;
-    }
-    if (has_prefixed)
-    {
-        ok = std::filesystem::remove(prefixed, ec) && !ec && ok;
     }
     if (!ok)
     {
         return {.ok = false, .message = "Failed to remove installed pack"};
     }
-    return {.ok = true, .message = std::format("Removed {}.pk4", id)};
+    return {.ok = true, .message = std::format("Removed {}{}", id, kPackExtension)};
 }
 
 namespace

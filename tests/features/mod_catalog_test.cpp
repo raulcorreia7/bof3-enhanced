@@ -32,7 +32,7 @@ bool BundledPacks()
     {
         return false;
     }
-    // Bundles expand in filename order: languages.pk4, then themes.pk4.
+    // Bundles expand in filename order: languages.zip, then themes.zip.
     std::string emblem(256, '0');
     for (std::size_t i = 0; i < emblem.size(); i += 4)
     {
@@ -99,6 +99,18 @@ bool ScriptEntryPacks()
            mods[1].id == "updates-mod" && mods[1].scripts.contains("data-updates.luau");
 }
 
+bool PrecedencePacks()
+{
+    const auto mods = modding::DiscoverMods("precedence");
+    if (mods.size() != 2)
+    {
+        return false;
+    }
+    return mods[0].id == "legacy-only" && mods[0].name == "Legacy Only" &&
+           mods[0].theme == "color = 20" && mods[1].id == "shared-mod" &&
+           mods[1].name == "ZIP Wins" && mods[1].theme == "color = 10";
+}
+
 bool Limited()
 {
     const auto mods = modding::DiscoverMods("limit");
@@ -112,7 +124,7 @@ namespace
 int RunTest(int argc, char** argv)
 {
     if (!IsolatedPacks() || !BundledPacks() || !TexturePacks() || !ExtraTexturePacks() ||
-        !CompanionPacks() || !ScriptEntryPacks() || !Limited())
+        !CompanionPacks() || !ScriptEntryPacks() || !PrecedencePacks() || !Limited())
     {
         std::fputs("Pack order, isolation, content or limit failed\n", stderr);
         return 1;

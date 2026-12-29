@@ -4,6 +4,7 @@
 #include "compat/psx/gpu/scene.h"
 #include "engine/assets/asset_mount.h"
 #include "engine/assets/asset_source.h"
+#include "engine/assets/pack_archive.h"
 #include "engine/core/build_info.h"
 #include "engine/core/clock.h"
 #include "engine/core/fs/fs.h"
@@ -602,15 +603,18 @@ std::filesystem::path FindInstalledPackPath(const ModManager& mods,
             return item.pack.source_path;
         }
     }
-    std::filesystem::path primary = dir / std::format("{}.pk4", id);
-    if (core::fs::Exists(primary))
+    for (const std::string_view ext : {kPackExtension, kLegacyPackExtension})
     {
-        return primary;
-    }
-    std::filesystem::path prefixed = dir / std::format("bof3-{}.pk4", id);
-    if (core::fs::Exists(prefixed))
-    {
-        return prefixed;
+        std::filesystem::path primary = dir / std::format("{}{}", id, ext);
+        if (core::fs::Exists(primary))
+        {
+            return primary;
+        }
+        std::filesystem::path prefixed = dir / std::format("bof3-{}{}", id, ext);
+        if (core::fs::Exists(prefixed))
+        {
+            return prefixed;
+        }
     }
     return {};
 }
@@ -752,7 +756,8 @@ ModStoreUpdate MakeCatalogUpdate(Session& app, const ModStoreResult& result)
                                    const std::filesystem::path& pk4,
                                    std::span<const std::uint8_t> bytes, ModStoreUpdate& update)
 {
-    const std::filesystem::path staged = mgr.Directory() / std::format(".{}.pk4.staging", id);
+    const std::filesystem::path staged =
+        mgr.Directory() / std::format(".{}{}.staging", id, kPackExtension);
     std::error_code ec;
     std::filesystem::remove(staged, ec);
     ec.clear();
@@ -858,8 +863,9 @@ ModStoreUpdate MakeInstallUpdate(Session& app, ModStoreWorker& worker, const Mod
         return update;
     }
     ModManager& mgr = app.mods->manager;
-    const std::filesystem::path pk4 = mgr.Directory() / std::format("{}.pk4", result.id);
-    const auto bytes = core::fs::ReadFileBytes(pk4);
+    const std::filesystem::path pack_path =
+        mgr.Directory() / std::format("{}{}", result.id, kPackExtension);
+    const auto bytes = core::fs::ReadFileBytes(pack_path);
     if (!bytes)
     {
         update.ok = false;
@@ -871,8 +877,8 @@ ModStoreUpdate MakeInstallUpdate(Session& app, ModStoreWorker& worker, const Mod
     const auto existing_index = FindModIndex(mgr, result.id);
     const bool was_present = existing_index.has_value();
     const bool reloaded =
-        was_present ? ReloadExistingPack(mgr, *existing_index, result.id, pk4, *bytes, update)
-                    : ReloadFreshPack(mgr, result.id, pk4, *bytes, update);
+        was_present ? ReloadExistingPack(mgr, *existing_index, result.id, pack_path, *bytes, update)
+                    : ReloadFreshPack(mgr, result.id, pack_path, *bytes, update);
     if (reloaded)
     {
         EnableDefaultPack(app, result.id, was_present, result.default_enabled);
@@ -964,7 +970,7 @@ void ConnectModStore(OverlayConfig& config, Session& app)
             platform::gfx::SetTextureModPacks(mgr.TexturePackPaths());
 #endif
             worker->MarkRemoved(id);
-            return {true, res.ok ? res.message : std::format("Removed {}.pk4", id)};
+            return {true, res.ok ? res.message : std::format("Removed {}{}", id, kPackExtension)};
         }
         return {false, res.message};
     };

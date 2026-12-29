@@ -42,7 +42,7 @@ SCRIPT_KEYS = {
 
 def validate(path: Path) -> None:
     if path.is_symlink() or not path.is_file() or path.stat().st_size > ARCHIVE_LIMIT:
-        raise ValueError("expected a regular PK4 file of at most 256 MiB")
+        raise ValueError("expected a regular ZIP pack file of at most 256 MiB")
     with zipfile.ZipFile(path) as archive:
         entries = archive.infolist()
         if len(entries) > 1024 or sum(entry.file_size for entry in entries) > ARCHIVE_LIMIT:
@@ -115,7 +115,13 @@ def validate_payload(archive: zipfile.ZipFile, manifest: dict, path: Path) -> No
         not isinstance(pack_id, str)
         or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", pack_id)
         or pack_id.startswith("locale-")
-        or path.name not in {f"{pack_id}.pk4", f"bof3-{pack_id}.pk4"}
+        or path.name
+        not in {
+            f"{pack_id}.zip",
+            f"bof3-{pack_id}.zip",
+            f"{pack_id}.pk4",
+            f"bof3-{pack_id}.pk4",
+        }
     ):
         raise ValueError("expected a v1 selectable mod whose ID matches the archive name")
 

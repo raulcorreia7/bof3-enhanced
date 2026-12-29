@@ -397,7 +397,7 @@ constexpr OptionSpec kOptionSpecs[] = {
      "Grant script mods full unrestricted access outside --vanilla/Hardcore (UNTRUSTED CODE)", 0,
      SetFlag<&Options::unrestricted_mods>, core::kModManagerEnabled},
     {"--mods-dir", "", "--mods-dir DIR", "Play",
-     "Find selectable PK4 mods here for this run (default: mods beside the executable)", 1,
+     "Find selectable ZIP pack mods here for this run (default: mods beside the executable)", 1,
      SetPath<&Options::mods_dir>, core::kModManagerEnabled},
     {"--mod", "", "--mod ID", "Play",
      "Enable a trusted mod by ID for this run (repeatable, replaces the saved selection)", 1,
@@ -411,13 +411,13 @@ constexpr OptionSpec kOptionSpecs[] = {
      "Capture decoded textures on 4x cache misses in a fresh directory", 1,
      SetPath<&Options::texture_dump>, core::kPk4Enabled && core::kTexturePackEnabled},
     {"--asset-pack", "", "--asset-pack PATH", "Play",
-     "Apply verified local replacements from a PK4 or folder", 1, SetPath<&Options::asset_pack>,
-     core::kPk4Enabled},
+     "Apply verified local replacements from a ZIP pack or folder", 1,
+     SetPath<&Options::asset_pack>, core::kPk4Enabled},
     {"--opening-tier", "", "--opening-tier auto|native|720|1080|1440", "Play",
      "Select the opening movie resolution for this run", 1, ApplyOpeningTierOption,
      core::kPk4Enabled},
     {"--pack", "", "--pack FILE", "Settings",
-     "Mount a read-only PK4 for pack:NAME paths (repeatable, later packs win)", 1,
+     "Mount a read-only ZIP pack for pack:NAME paths (repeatable, later packs win)", 1,
      [](Options& o, std::span<const char* const> a) { o.packs.emplace_back(a[0]); },
      core::kPk4Enabled},
     {"--config", "", "--config FILE", "Settings",
@@ -1005,7 +1005,7 @@ Options ParseOptions(int argc, char** argv)
 #endif
     if (options.config.string().starts_with("pack:"))
     {
-        options.parse_error = "a pack: path requires --pack FILE in a PK4-enabled build";
+        options.parse_error = "a pack: path requires --pack FILE in a pack-enabled build";
     }
     return options;
 }

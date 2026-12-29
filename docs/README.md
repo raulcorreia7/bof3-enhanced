@@ -18,7 +18,7 @@ its owning code, the source wins and this index should be updated.
 
 | Document                           | Purpose                                                                                           | Owner subsystem                                                    |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| [packs.md](packs.md)               | Selectable `.pk4` packs: scripts, themes, profiles, textures, XA audio, and 60fps opening movies. | `src/engine/modding/`, `tools/mods/validate_bundle.py`             |
+| [packs.md](packs.md)               | Selectable `.zip` packs: scripts, themes, profiles, textures, XA audio, and 60fps opening movies. | `src/engine/modding/`, `tools/mods/validate_bundle.py`             |
 | [mod-api.md](mod-api.md)           | Luau scripting API, manifest settings, capabilities, data tables, hooks, and SDK modules.         | `src/engine/modding/script/`, `src/sdk/mod/mod_api.h`, `sdk/luau/` |
 | [localization.md](localization.md) | Overlay menu languages, disc text export, `l10n_tool.py import`, catalog schema, and fonts.       | `src/engine/modding/languages.cpp`, `src/games/bof3/text/`         |
 

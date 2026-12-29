@@ -4,14 +4,12 @@
 #include "compat/psx/cdrom/disc_catalog.h"
 #include "engine/assets/asset_cache.h"
 #include "engine/assets/asset_source_backend.h"
+#include "engine/assets/pack_archive.h"
 #include "engine/core/fs/fs.h"
 #include "engine/core/math/hash.h"
 #include "engine/core/memory/string_map.h"
 #include "engine/core/text/strings.h"
 #include "engine/platform/os/os.h"
-#ifdef ENHANCED_PK4
-  #include "engine/assets/pack_archive.h"
-#endif
 #include "sdk/runtime/game.h"
 
 #include <algorithm>
@@ -22,6 +20,7 @@
 #include <format>
 #include <iterator>
 #include <limits>
+#include <map>
 #include <memory>
 #include <optional>
 #include <set>
@@ -78,24 +77,29 @@ bool ValidComponent(std::string_view component) noexcept
            std::ranges::none_of(component, IsForbiddenChar);
 }
 
-bool IsPk4File(const std::filesystem::path& path)
-{
-    return core::string::LowerAscii(path.extension().string()) == ".pk4";
-}
-
 std::set<std::filesystem::path> CollectLocalePacks(const std::filesystem::path& dir)
 {
-    std::set<std::filesystem::path> locale_packs;
+    std::map<std::string, std::filesystem::path> by_stem;
     std::error_code ec;
     for (std::filesystem::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec))
     {
         const auto entry_status = core::os::LinkStatus(it->path(), ec);
         const std::string name = core::string::LowerAscii(it->path().filename().string());
         if (!ec && std::filesystem::is_regular_file(entry_status) &&
-            name.starts_with("bof3-locale-") && name.ends_with(".pk4"))
+            name.starts_with("bof3-locale-") && HasPackSuffix(name))
         {
-            locale_packs.insert(it->path());
+            const std::string stem = core::string::LowerAscii(it->path().stem().string());
+            const bool is_primary = IsPrimaryPackExtension(it->path().extension().string());
+            if (is_primary || !by_stem.contains(stem))
+            {
+                by_stem[stem] = it->path();
+            }
         }
+    }
+    std::set<std::filesystem::path> locale_packs;
+    for (auto& [stem, path] : by_stem)
+    {
+        locale_packs.insert(std::move(path));
     }
     return locale_packs;
 }
@@ -583,14 +587,14 @@ std::size_t AssetSource::MountModsDirectory(const std::filesystem::path& mods_di
          it.increment(ec))
     {
         const auto entry_status = core::os::LinkStatus(it->path(), ec);
-        if (!ec && std::filesystem::is_regular_file(entry_status) && IsPk4File(it->path()))
+        if (!ec && std::filesystem::is_regular_file(entry_status) && IsPackFilePath(it->path()))
         {
             packs.insert(it->path());
         }
     }
 
     std::size_t mounted = 0U;
-    // Mount .pk4 packs in sorted order so later packs override earlier ones.
+    // Mount pack archives in sorted order so later packs override earlier ones.
     for (const auto& pack : packs)
     {
         if (Mount(pack, MountPriority::Prepend, error_out))
@@ -625,10 +629,14 @@ bool AssetSource::MountLanguages(const std::filesystem::path& languages_path,
     }
 
     bool any = false;
-    const auto bundled = languages_path / "languages.pk4";
-    if (std::filesystem::is_regular_file(core::os::LinkStatus(bundled, ec)) && !ec)
+    for (const std::string_view ext : {kPackExtension, kLegacyPackExtension})
     {
-        any = Mount(bundled, MountPriority::Append, error_out) || any;
+        const auto bundled = languages_path / std::format("languages{}", ext);
+        if (std::filesystem::is_regular_file(core::os::LinkStatus(bundled, ec)) && !ec)
+        {
+            any = Mount(bundled, MountPriority::Append, error_out) || any;
+            break;
+        }
     }
     for (const auto& pack : CollectLocalePacks(languages_path))
     {

@@ -586,7 +586,7 @@ constexpr auto kCodexEnhanced = std::to_array<std::string_view>({
     "| Dragon Trial | 0 (primary dial) | Single knob for difficulty (`-5` to `+16`) |",
     "| Experimental Scaling | Off by default | Mob leveling, boss modes, pack scaling |",
     "| Party Swap Anywhere | On in Modern | Rotate party members outside combat |",
-    "| Localization | 13 languages | Bundled `languages.pk4` with live reload |",
+    "| Localization | 13 languages | Bundled `languages.zip` with live reload |",
     "| Developer Sanctuary | `F9` (dev mode) | Interactive NPCs, loadouts & custom arena |",
     "| Local Guides | `guides/` folder | Add custom `.txt` or `.md` walkthroughs |",
     "",

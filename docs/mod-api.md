@@ -408,7 +408,7 @@ Limits and invariants:
   linear).
 - Pack-level declarative defaults and companion PBR textures (`media/normals/`, `media/orm/`,
   `media/emissive/`, and `media/materials/render.toml`) are documented in
-  [Enhanced mods and PK4 packs](packs.md#companion-pbr-maps-and-render-overrides).
+  [Enhanced mods and ZIP packs](packs.md#companion-pbr-maps-and-render-overrides).
 
 ## Weather and particle hooks
 
@@ -448,7 +448,7 @@ Limits and invariants:
 
 Mods can customize difficulty curves, Dragon Tier progression, director pacing, combat bounds, and
 per-enemy overrides without writing Luau by pointing `mod.toml` at an optional TOML file (packaged
-inside a `.pk4` or loose mod directory):
+inside a `.zip` pack or loose mod directory):
 
 ```toml
 schema = 1

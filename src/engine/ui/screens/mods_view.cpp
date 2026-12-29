@@ -587,7 +587,7 @@ std::string FormatStoreHelp(const ModStoreItem& item, const PackState& lc)
         return std::format("Last error: {}. Select to retry.", lc.Error());
     }
     std::string help =
-        item.description.empty() ? std::string("Verified official PK4 pack.") : item.description;
+        item.description.empty() ? std::string("Verified official ZIP pack.") : item.description;
     if (!item.version.empty())
     {
         help += item.installed && !item.installed_version.empty() &&
@@ -758,10 +758,10 @@ void AddUninstallRow(OverlayState& ov, ui::PageBuilder& builder, const ModStoreI
     ui::Row remove = ui::Action(
         std::format("  Remove {}", item.name), [&ov, id] { RunAction(ov, id, PackAction::Remove); },
         {},
-        std::format("Remove {}.pk4 from the mods folder? You can reinstall it later from the "
+        std::format("Remove {}.zip from the mods folder? You can reinstall it later from the "
                     "catalog.",
                     id),
-        "Delete the downloaded .pk4 file from the mods folder.");
+        "Delete the downloaded .zip file from the mods folder.");
     remove.id = std::format("{}.remove:{}", id_prefix, id);
     builder.Add(std::move(remove));
 }
@@ -1262,7 +1262,7 @@ void BuildModsPage(ui::PageBuilder& builder, ui::MenuContext& context)
     if (vm.mod_index.total == 0U && installed_store.empty())
     {
         builder.Empty("No mods installed",
-                      "Place .pk4 files in the mods folder next to the executable.");
+                      "Place .zip pack files in the mods folder next to the executable.");
         if (HasModStore(ov))
         {
             builder.Link("Browse Official Catalog", "system.mod_store", {},

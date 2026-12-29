@@ -20,15 +20,15 @@ On Linux, install the host development headers used by SDL3 for desktop video an
 
 For a localized build, configure with `-DBOF3_LOCALES_DIR=/path/to/language-packs`; for Android pass
 `--locales-dir /path/to/language-packs` to `android/build.py`. The directory must contain
-`languages.pk4` (or `bof3-locale-*.pk4` packs). The package installs the language bundle under
-`languages/` beside the executable. Language assets live in the separate pack project; official
-Enhanced desktop releases do not currently bundle a language pack, and players can install
-`languages.pk4` from the Mod Packs release.
+`languages.zip` (or `bof3-locale-*.zip` packs; legacy `.pk4` packs remain readable). The package
+installs the language bundle under `languages/` beside the executable. Language assets live in the
+separate pack project; official Enhanced desktop releases do not currently bundle a language pack,
+and players can install `languages.zip` from the Mod Packs release.
 
 To include selectable mod packs in a local package, configure with
 `-DBOF3_MODS_DIR=/path/to/mod-packs`; for Android pass `--mods-dir /path/to/mod-packs` to
 `android/build.py`. Both variables can point at the same release directory. The package installs
-validated selectable `.pk4` packs under `mods/` beside the executable; enable them under **Gameplay
+validated selectable `.zip` packs under `mods/` beside the executable; enable them under **Gameplay
 → Mods**.
 
 ## Source layout
@@ -60,9 +60,9 @@ game module DSO). The notices and tests still use the pinned checkout. Enhanced 
 the pinned public `bof3-core`, `bof3-sdk` and `bof3-formats` repositories. Set `BOF3_SHARED_ROOT`,
 `BOF3_FORMATS_DIR`, or `CMAKE_PREFIX_PATH` to choose a local package.
 
-Desktop Enhanced builds enable [PK4 pack](packs.md) support by default. Install zlib development
-headers. Set `-DBOF3_PK4=OFF` to omit PK4 pack support. See [Packs](packs.md) for installation and
-[Overlay](overlay.md) for UI boundaries.
+Desktop Enhanced builds enable [ZIP pack](packs.md) support by default. Install zlib development
+headers. Set `-DBOF3_PK4=OFF` to omit pack archive support. See [Packs](packs.md) for installation
+and [Overlay](overlay.md) for UI boundaries.
 
 Release builds use `linux-x64-release`, `windows-x64-mingw` and `macos-arm64` on native runners with
 `CMAKE_BUILD_TYPE=Release`. Each `bof3-<edition>-<version>-<os>-<arch>` archive includes the

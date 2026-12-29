@@ -133,7 +133,7 @@ if [ -n "$DISC_HITS" ]; then
     exit 1
 fi
 
-MOVIE_HITS="$(find "$ROOT_DIR" \( -iname 'opening-60fps*.pk4' -o -iname 'bof3-opening-60fps*.pk4' -o -iname 'opening-*.mpg' \))"
+MOVIE_HITS="$(find "$ROOT_DIR" \( -iname 'opening-60fps*.zip' -o -iname 'bof3-opening-60fps*.zip' -o -iname 'opening-60fps*.pk4' -o -iname 'bof3-opening-60fps*.pk4' -o -iname 'opening-*.mpg' \))"
 if [ -n "$MOVIE_HITS" ]; then
     echo "Forbidden optional opening movie asset found in package:" >&2
     echo "$MOVIE_HITS" >&2

@@ -68,6 +68,63 @@ ReadFileBytes(const std::filesystem::path& file_path, std::string* error_out = n
                                           std::string* error_out = nullptr);
 [[nodiscard]] bool IsSafeRelativePath(std::string_view path, std::size_t max_chars = 0U) noexcept;
 
+inline constexpr std::string_view kPackExtension = ".zip";
+inline constexpr std::string_view kLegacyPackExtension = ".pk4";
+
+namespace detail
+{
+[[nodiscard]] constexpr char LowerPackAscii(char c) noexcept
+{
+    return (c >= 'A' && c <= 'Z') ? static_cast<char>(c + ('a' - 'A')) : c;
+}
+
+[[nodiscard]] constexpr bool EqualsPackAsciiIgnoreCase(std::string_view lhs,
+                                                       std::string_view rhs) noexcept
+{
+    if (lhs.size() != rhs.size())
+    {
+        return false;
+    }
+    for (std::size_t i = 0U; i < lhs.size(); ++i)
+    {
+        if (LowerPackAscii(lhs[i]) != LowerPackAscii(rhs[i]))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+[[nodiscard]] constexpr bool EndsWithPackAsciiIgnoreCase(std::string_view text,
+                                                         std::string_view suffix) noexcept
+{
+    return text.size() >= suffix.size() &&
+           EqualsPackAsciiIgnoreCase(text.substr(text.size() - suffix.size()), suffix);
+}
+} // namespace detail
+
+[[nodiscard]] constexpr bool IsPrimaryPackExtension(std::string_view ext) noexcept
+{
+    return detail::EqualsPackAsciiIgnoreCase(ext, kPackExtension);
+}
+
+[[nodiscard]] constexpr bool IsPackExtension(std::string_view ext) noexcept
+{
+    return detail::EqualsPackAsciiIgnoreCase(ext, kPackExtension) ||
+           detail::EqualsPackAsciiIgnoreCase(ext, kLegacyPackExtension);
+}
+
+[[nodiscard]] constexpr bool HasPackSuffix(std::string_view lower_name) noexcept
+{
+    return detail::EndsWithPackAsciiIgnoreCase(lower_name, kPackExtension) ||
+           detail::EndsWithPackAsciiIgnoreCase(lower_name, kLegacyPackExtension);
+}
+
+[[nodiscard]] inline bool IsPackFilePath(const std::filesystem::path& path)
+{
+    return IsPackExtension(path.extension().string());
+}
+
 } // namespace core::fs
 
 namespace core

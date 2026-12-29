@@ -276,7 +276,8 @@ TEST_CASE("android_disc: custom cue case mismatch, iso, bfs, saves/mods, and cle
     WriteBytes(app / "saves/slot1.mcr", "save1");
     WriteBytes(app / "saves/slot2.sav", "save2");
     WriteBytes(app / "saves/readme.txt", "ignore");
-    WriteBytes(app / "mods/hd.pk4", "mod1");
+    WriteBytes(app / "mods/hd.zip", "mod1");
+    WriteBytes(app / "mods/legacy.pk4", "mod2");
     WriteBytes(app / "mods/notes.md", "ignore");
 
     // Custom .cue + .bin with mismatched casing preserves CUE casing on disk.
@@ -300,7 +301,7 @@ TEST_CASE("android_disc: custom cue case mismatch, iso, bfs, saves/mods, and cle
     CHECK(std::string_view(status.format_label) == "CUE + BIN");
     CHECK(std::string_view(status.primary_name) == "my_bof3.cue");
     CHECK(status.save_count == 2);
-    CHECK(status.mod_count == 1);
+    CHECK(status.mod_count == 2);
     CHECK(fs::is_regular_file(app / "disc/Custom Track.BIN"));
     CHECK(android_disc_verify(app.c_str(), nullptr, nullptr, nullptr, &status, err.data(),
                               err.size()) == ANDROID_DISC_OK);
@@ -343,7 +344,7 @@ TEST_CASE("android_disc: custom cue case mismatch, iso, bfs, saves/mods, and cle
     CHECK(android_disc_inspect(app.c_str(), &status) == ANDROID_DISC_OK);
     CHECK(status.installed == 0);
     CHECK(status.save_count == 2);
-    CHECK(status.mod_count == 1);
+    CHECK(status.mod_count == 2);
 }
 
 TEST_CASE("android_disc: libzip custom cue, redump zip, and zip-slip rejection")

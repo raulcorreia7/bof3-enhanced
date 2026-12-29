@@ -133,12 +133,13 @@ void SyncPackDirectory(const std::filesystem::path& files_dir, std::string_view 
 
 bool IsLanguagePackName(std::string_view name) noexcept
 {
-    return name == "languages.pk4";
+    constexpr std::string_view kStem = "languages";
+    return name.starts_with(kStem) && core::fs::IsPackExtension(name.substr(kStem.size()));
 }
 
 bool IsModPackName(std::string_view name) noexcept
 {
-    return name.ends_with(".pk4") && !IsLanguagePackName(name);
+    return core::fs::HasPackSuffix(name) && !IsLanguagePackName(name);
 }
 
 bool SyncBundledPacks(const std::filesystem::path& files_dir, const BundledPackSource& source)

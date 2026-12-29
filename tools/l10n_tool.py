@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Localization extraction, validation, coverage, and .pk4 packaging CLI."""
+"""Localization extraction, validation, coverage, and .zip pack CLI."""
 
 from __future__ import annotations
 
@@ -919,7 +919,7 @@ def cmd_import(args: argparse.Namespace) -> int:
         print(f"Validated {len(entries)} entries for {pack_id} (region={region}).")
         return 0
 
-    out_path = Path(args.out) if args.out else Path(f"bof3-{pack_id}.pk4")
+    out_path = Path(args.out) if args.out else Path(f"bof3-{pack_id}.zip")
     _write_locale_pack(out_path, pack_id, pack_name, lang, entries, font_bytes)
     print(f"Packed {len(entries)} entries into {out_path} ({pack_id}).")
     return 0
@@ -950,19 +950,19 @@ def build_parser() -> argparse.ArgumentParser:
     cov.set_defaults(func=cmd_coverage)
 
     pk = sub.add_parser(
-        "pack", help="Validate and package a language directory into a .pk4 archive."
+        "pack", help="Validate and package a language directory into a .zip archive."
     )
     pk.add_argument("--id", required=True, help="Mod ID (for example, locale-pt-br).")
     pk.add_argument("--name", required=True, help="Display name (for example, Português (BR)).")
     pk.add_argument("--input", required=True, help="Directory with localization TOML files.")
-    pk.add_argument("--out", required=True, help="Output .pk4 path.")
+    pk.add_argument("--out", required=True, help="Output .zip path.")
     pk.add_argument("--source", help="Optional reference export directory for marker checks.")
     pk.add_argument("--font", help="Optional Unifont .hex bitmap font file.")
     pk.set_defaults(func=cmd_pack)
 
     imp = sub.add_parser(
         "import",
-        help="Import user-supplied regional BOF3 disc or PC-port text into a .pk4 locale pack.",
+        help="Import user-supplied regional BOF3 disc or PC-port text into a .zip locale pack.",
     )
     imp.add_argument(
         "--source", required=True, help="Regional disc image (.bin/.iso) or extracted text dir/file"
@@ -981,9 +981,9 @@ def build_parser() -> argparse.ArgumentParser:
         "--reference", help="Reference US exported TOML directory for control-code parity checks"
     )
     imp.add_argument("--font", help="Optional Unifont .hex bitmap font to bundle")
-    imp.add_argument("--out", help="Output .pk4 path (default: bof3-locale-<lang>.pk4)")
+    imp.add_argument("--out", help="Output .zip path (default: bof3-locale-<lang>.zip)")
     imp.add_argument(
-        "--validate-only", action="store_true", help="Validate inputs without writing a .pk4"
+        "--validate-only", action="store_true", help="Validate inputs without writing a .zip"
     )
     imp.set_defaults(func=cmd_import)
 

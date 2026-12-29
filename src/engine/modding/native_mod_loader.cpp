@@ -231,7 +231,7 @@ bool LoadedNativeMod::IsAllowed(const NativeModPolicy& policy, std::string& reas
     }
     if (policy.from_untrusted_pack)
     {
-        reason_out = "untrusted .pk4 packs cannot auto-load native binaries";
+        reason_out = "untrusted pack archives cannot auto-load native binaries";
         return false;
     }
     reason_out.clear();
@@ -355,14 +355,14 @@ std::optional<std::string> ValidateNativeEntry(const NativeExtractRequest& reque
     if (request.cache_root.empty() ||
         !core::string::IsHexDigest(request.expected_sha256, kNativeSHA256HexLen, false))
     {
-        error_out = "PK4 native extraction requires a cache directory and pinned SHA-256";
+        error_out = "pack archive native extraction requires a cache directory and pinned SHA-256";
         return std::nullopt;
     }
     auto normalized = runtime::AssetSource::NormalizePath(request.entry_path);
     if (!normalized || !normalized->starts_with("native/") ||
         !HasAllowedNativeExtension(*normalized))
     {
-        error_out = std::format(R"(unsafe PK4 native entry "{}")", request.entry_path);
+        error_out = std::format(R"(unsafe pack archive native entry "{}")", request.entry_path);
         return std::nullopt;
     }
     return normalized;
@@ -396,7 +396,7 @@ std::optional<std::vector<std::byte>> ReadVerifiedPk4Native(const NativeExtractR
     const auto archive = runtime::PackArchive::Open(request.archive_path);
     if (!archive)
     {
-        error_out = std::format(R"(cannot open PK4 archive "{}")",
+        error_out = std::format(R"(cannot open pack archive "{}")",
                                 core::fs::PathUTF8(request.archive_path));
         return std::nullopt;
     }
@@ -409,7 +409,7 @@ std::optional<std::vector<std::byte>> ReadVerifiedPk4Native(const NativeExtractR
     }
     if (core::hash::Sha256::Hex(*bytes) != request.expected_sha256)
     {
-        error_out = std::format(R"(PK4 native binary "{}" SHA-256 mismatch)", normalized);
+        error_out = std::format(R"(pack archive native binary "{}" SHA-256 mismatch)", normalized);
         return std::nullopt;
     }
     return bytes;
@@ -450,7 +450,7 @@ std::optional<std::filesystem::path> ExtractNativeModFromPk4(const NativeExtract
     }
 #ifndef ENHANCED_PK4
     (void)request;
-    error_out = "PK4 support is disabled in this build";
+    error_out = "pack archive support is disabled in this build";
     return std::nullopt;
 #else
     const auto normalized = ValidateNativeEntry(request, error_out);
@@ -495,7 +495,7 @@ LoadedNativeMod::LoadFromPk4(const std::filesystem::path& archive_path,
     const auto sha = ResolvePlatformSha(spec);
     if (!sha)
     {
-        error_out = "PK4 native mod requires a pinned SHA-256 digest for this platform";
+        error_out = "pack archive native mod requires a pinned SHA-256 digest for this platform";
         return std::nullopt;
     }
     const std::string entry = spec.library.empty() ? DefaultPk4NativeEntryPath() : spec.library;

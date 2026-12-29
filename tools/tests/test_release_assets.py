@@ -47,20 +47,23 @@ class ReleaseMovieGuardTest(unittest.TestCase):
             )
             tgz = root / "bof3-enhanced-1.0.0-linux-x64.tar.gz"
             with tarfile.open(tgz, "w:gz") as tar:
-                info = tarfile.TarInfo("pkg/mods/demo.pk4")
-                info.size = len(normal_pk4)
-                tar.addfile(info, io.BytesIO(normal_pk4))
+                for member_name in ("pkg/mods/demo.zip", "pkg/mods/legacy.pk4"):
+                    info = tarfile.TarInfo(member_name)
+                    info.size = len(normal_pk4)
+                    tar.addfile(info, io.BytesIO(normal_pk4))
             self.assertEqual(check_release_assets.verify_archive(tgz), [])
 
-            zpath = root / "bof3-enhanced-1.0.0-windows-x64.zip"
+            zpath = root / "bof3-enhanced-v0.14.0-windows-x64.zip"
             with zipfile.ZipFile(zpath, "w") as zf:
                 zf.writestr("pkg/bof3-enhanced.exe", b"mz")
-                zf.writestr("pkg/mods/demo.pk4", normal_pk4)
+                zf.writestr("pkg/mods/demo.zip", normal_pk4)
+                zf.writestr("pkg/mods/legacy.pk4", normal_pk4)
             self.assertEqual(check_release_assets.verify_archive(zpath), [])
 
             apk = root / "bof3-enhanced-arm64-v8a-release.apk"
             with zipfile.ZipFile(apk, "w") as zf:
-                zf.writestr("assets/mods/demo.pk4", normal_pk4)
+                zf.writestr("assets/mods/demo.zip", normal_pk4)
+                zf.writestr("assets/mods/legacy.pk4", normal_pk4)
             self.assertEqual(check_release_assets.verify_archive(apk), [])
 
     def test_rejects_opening_pack_and_mpg_in_tar_zip_apk(self) -> None:
@@ -84,6 +87,19 @@ class ReleaseMovieGuardTest(unittest.TestCase):
                 zf.writestr("assets/mods/opening-60fps-v1.pk4", b"stub")
             self.assertTrue(check_release_assets.verify_archive(apk))
 
+            zip_movie_tgz = root / "bof3-enhanced-linux-x64-zipmovie.tar.gz"
+            with tarfile.open(zip_movie_tgz, "w:gz") as tar:
+                payload = b"stub"
+                info = tarfile.TarInfo("pkg/mods/opening-60fps.zip")
+                info.size = len(payload)
+                tar.addfile(info, io.BytesIO(payload))
+            self.assertTrue(check_release_assets.verify_archive(zip_movie_tgz))
+
+            standalone_movie_zip = root / "bof3-opening-60fps.zip"
+            with zipfile.ZipFile(standalone_movie_zip, "w") as zf:
+                zf.writestr("mod.toml", b'schema = 1\nid = "opening-60fps"\n')
+            self.assertTrue(check_release_assets.verify_archive(standalone_movie_zip))
+
     def test_rejects_renamed_movie_pk4_by_manifest_or_member(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -99,11 +115,12 @@ class ReleaseMovieGuardTest(unittest.TestCase):
                 }
             )
             for label, payload in (("manifest", by_manifest), ("member", by_member)):
-                apk = root / f"{label}.apk"
-                with zipfile.ZipFile(apk, "w") as zf:
-                    zf.writestr("assets/mods/renamed.pk4", payload)
-                hits = check_release_assets.verify_archive(apk)
-                self.assertTrue(hits, f"expected violation for {label}")
+                for ext in (".zip", ".pk4"):
+                    apk = root / f"{label}{ext}.apk"
+                    with zipfile.ZipFile(apk, "w") as zf:
+                        zf.writestr(f"assets/mods/renamed{ext}", payload)
+                    hits = check_release_assets.verify_archive(apk)
+                    self.assertTrue(hits, f"expected violation for {label}{ext}")
 
     def test_android_collect_mod_packs_excludes_movie_packs(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -131,6 +148,7 @@ class ReleaseMovieGuardTest(unittest.TestCase):
 
     def test_packaging_entrypoints_wire_guard(self) -> None:
         verify_sh = (REPO_ROOT / "tools/verify_release.sh").read_text(encoding="utf-8")
+        self.assertIn("opening-60fps*.zip", verify_sh)
         self.assertIn("opening-60fps*.pk4", verify_sh)
         self.assertIn("opening-*.mpg", verify_sh)
         self.assertIn("check_release_assets.py", verify_sh)
@@ -151,9 +169,15 @@ class ReleaseMovieGuardTest(unittest.TestCase):
             (root / "game.bin").write_bytes(b"disc")
             (root / "game.cue").write_text("FILE game.bin BINARY\n", encoding="utf-8")
             (root / "opening-60fps.pk4").write_bytes(b"movie")
+            (root / "bof3-opening-60fps.zip").write_bytes(b"movie")
             violations = check_release_assets.verify_directory(root)
             joined = "\n".join(violations)
-            for forbidden in ("game.bin", "game.cue", "opening-60fps.pk4"):
+            for forbidden in (
+                "game.bin",
+                "game.cue",
+                "opening-60fps.pk4",
+                "bof3-opening-60fps.zip",
+            ):
                 self.assertIn(forbidden, joined)
 
     def test_verify_archive_allows_bundled_languages_pk4(self) -> None:
@@ -166,6 +190,7 @@ class ReleaseMovieGuardTest(unittest.TestCase):
                 }
             )
             with zipfile.ZipFile(archive, "w") as zf:
+                zf.writestr("languages/languages.zip", lang_pk4)
                 zf.writestr("languages/languages.pk4", lang_pk4)
             self.assertEqual(check_release_assets.verify_archive(archive), [])
 

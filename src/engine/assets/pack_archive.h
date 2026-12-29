@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine/core/fs/fs.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -12,6 +14,14 @@
 
 namespace runtime
 {
+inline constexpr std::string_view kPackExtension = core::fs::kPackExtension;
+inline constexpr std::string_view kLegacyPackExtension = core::fs::kLegacyPackExtension;
+
+using core::fs::HasPackSuffix;
+using core::fs::IsPackExtension;
+using core::fs::IsPackFilePath;
+using core::fs::IsPrimaryPackExtension;
+
 struct PackLimits
 {
     static constexpr std::size_t kDefaultMaxEntries = 65536UZ;
