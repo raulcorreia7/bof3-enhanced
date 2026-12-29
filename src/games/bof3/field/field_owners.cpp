@@ -63,6 +63,54 @@ extern "C"
     static u32 s_panel_frame;
     static u8 s_panel_buffer;
 
+    static bool WrapBattleGauges(void)
+    {
+        if (!psx::WideBossFraming() || psx::WidescreenVisibleExtraCols() <= 0)
+        {
+            return false;
+        }
+        const auto* stage = bof3::BossFraming(g_GameArea.area_id);
+        return stage && stage->wrap_party_panel;
+    }
+
+    // The full wing reserves 60 columns on the left. Stack the enemy card and
+    // third gauge below its tip and left of the item and ability lists. Only
+    // the bottom row extends under the sword arc.
+    constexpr int kPartyLeft = -50;
+    constexpr int kEnemyTop = 160;
+    constexpr int kRowGap = 2;
+    constexpr int kEnemyHeight = 21;
+    constexpr int kGaugeHeight = 26;
+    constexpr int kPartyTop = kEnemyTop + kEnemyHeight + kRowGap;
+    constexpr int kRowPitch = kGaugeHeight + kRowGap;
+
+    int Port_WrapPartyPanel(s16* x, s16* y, s16* last_x, s16* last_y)
+    {
+        if (!WrapBattleGauges())
+        {
+            return 0;
+        }
+        // Both rows enter from below in the same time as the single retail row.
+        constexpr int kRestY = 200;
+        constexpr int kSlideStep = 4;
+        constexpr int kExtraStep = 3;
+        const int slide = *y - kRestY;
+        *last_x = kPartyLeft;
+        *last_y = static_cast<s16>(kPartyTop + slide + slide * kExtraStep / kSlideStep);
+        *x = kPartyLeft;
+        *y = static_cast<s16>(*last_y + kRowPitch);
+        return 1;
+    }
+
+    void Port_FixedEnemyCard(s32* x, s32* y)
+    {
+        if (WrapBattleGauges())
+        {
+            *x = kPartyLeft;
+            *y = kEnemyTop;
+        }
+    }
+
     void Port_UIPanelUpdateBegin(void)
     {
         s_panel_tail = g_GfxOTHeads[GFX_LAYER_UI];

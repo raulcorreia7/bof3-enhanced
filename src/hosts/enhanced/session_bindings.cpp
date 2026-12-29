@@ -1164,6 +1164,7 @@ void ApplyVideoFilters(const VideoFilterState& state)
     platform::gfx::SetChromaSmoothing(v.chroma_smooth);
     platform::gfx::SetBattleOcclusionReveal(
         static_cast<platform::gfx::BattleOcclusionMode>(v.battle_occlusion_reveal));
+    psx::SetWideBossFraming(platform::gfx::UsesWideStage(SceneBattle));
     platform::gfx::SetGlowColors(v.glow_colors);
     platform::gfx::SetHdrConfig({
         .mode = static_cast<platform::gfx::HdrMode>(v.hdr_mode),

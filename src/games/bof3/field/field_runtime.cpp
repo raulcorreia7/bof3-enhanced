@@ -622,6 +622,7 @@ const WideBossFraming* BossFraming(std::uint16_t area) noexcept
             .left_extent = 144};
         entries[AREA_ID_CLIFF_GAIST] = kGuardian;
         entries[AREA_ID_BOSS_LOOKALIKE_SAMPLE_9] = kGuardian;
+        entries[AREA_ID_BOSS_LOOKALIKE_SAMPLE_9].wrap_party_panel = true;
         return entries;
     }();
     if (area >= kStages.size())
