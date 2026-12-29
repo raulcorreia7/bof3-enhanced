@@ -22,7 +22,8 @@ float4 main([[vk::location(0)]] float2 vUv : TEXCOORD0, float4 fragCoord : SV_Po
     float2 stepPx = float2(max(params.x, 1.0), max(params.x, 1.0));
     // Compare the original five-bit steps in game RGB, including on linear targets.
     bool linearIn = params.w > 0.5;
-    float3 center = SampleClamped(b, float2(0.0, 0.0));
+    float4 paint = SamplePaint(b);
+    float3 center = paint.rgb;
     if (linearIn)
         center = sceneRgb(center);
 
@@ -55,5 +56,5 @@ float4 main([[vk::location(0)]] float2 vUv : TEXCOORD0, float4 fragCoord : SV_Po
         outColor += float3(d, d, d);
     }
 
-    return float4(linearIn ? sceneLinear(outColor) : max(outColor, 0.0), 1.0);
+    return float4(linearIn ? sceneLinear(outColor) : max(outColor, 0.0), paint.a);
 }

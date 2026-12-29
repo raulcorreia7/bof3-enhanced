@@ -38,7 +38,7 @@ float4 main([[vk::location(0)]] float2 vUv : TEXCOORD0) : SV_Target0
     if (params.z > 0.0)
     {
         if (!matchesSceneSample(paint.a, false))
-            glow = 0.0;
+            return float4(base, paint.a);
         // SDR bloom follows the lighting shoulder. Limit only the added light
         // by the brightest channel's remaining range so the hue stays stable.
         static const float kSdrProtection = 2.0;

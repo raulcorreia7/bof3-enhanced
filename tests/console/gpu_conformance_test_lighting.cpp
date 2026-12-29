@@ -1921,6 +1921,40 @@ void CheckParticleSpill()
     const auto crowded = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
     CHECK(crowded.at(exposed) > unlit.at(exposed));
     SetPackRenderOverrides({});
+    // A passing particle changes color, but the actor still owns the
+    // texel seen by bloom and palette glow.
+    constexpr int kCenter = 186;
+    constexpr int kChest = 102;
+    SetSceneLighting(2, 0, {.modern_lighting = true});
+    DrawLightScene(false, 100, 0, {48, 96, 128});
+    const auto coat = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    CHECK(EmitParticles({.kind = ParticleKind::ChrysmSparkle,
+                         .count = 1U,
+                         .origin_x = static_cast<float>(kCenter) / kSwapBufferWidth,
+                         .origin_y = static_cast<float>(kChest) / kSwapBufferHeight,
+                         .spread_x = 0,
+                         .spread_y = 0,
+                         .speed = 0,
+                         .size = 6.0F,
+                         .life_sec = 2,
+                         .emissive = 0,
+                         .color_rgb = 255U << 16U}) == 1U);
+    StepWeatherParticles(0.4F);
+    DrawLightScene(false, 100, 0, {48, 96, 128});
+    const auto flare = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    const auto& composite = detail::PostPass(detail::PostSlot::LightComposite);
+    CHECK(composite.target);
+    CHECK(composite.target_format == SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM);
+    if (composite.target && composite.target_format == SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM)
+    {
+        std::array<std::uint8_t, 4> hit{};
+        CHECK(detail::DownloadTextureRegion(composite.target.Get(), kCenter, kChest, 1, 1,
+                                            hit.data()));
+        const auto red = GridIdx(kCenter, kChest, kSwapBufferWidth) * 3U;
+        CHECK(flare.at(red) > coat.at(red));
+        CHECK(hit[3] == 96);
+    }
+    ClearParticles();
     CHECK(RemoveRenderDynamicLight(id));
     CHECK(EmitParticles({.count = 1U, .speed = 0.0F, .life_sec = 0.08F}) == 1U);
     for (int repeat = 0; repeat < 6; ++repeat)
@@ -2569,6 +2603,34 @@ void TestSpriteLightResponse()
             changed += differs(x, bottom);
         }
         CHECK(changed == 0U);
+        // A selected costume color must neither seed a halo nor collect one.
+        // On the 2x and 4x paths the marker also crosses intervening post effects.
+        namespace gfx = platform::gfx;
+        constexpr int kGlow = static_cast<int>(gfx::DisplayEffect::SelectiveGlow);
+        constexpr int kNone = static_cast<int>(gfx::DisplayEffect::None);
+        constexpr gfx::GlowColors kRedCoat{(240 << 16) | (80 << 8) | 48, -1, -1, -1};
+        constexpr gfx::GlowColors kBlueFloor{(48 << 16) | (96 << 8) | 128, -1, -1, -1};
+        gfx::SetDitherMode(
+            static_cast<int>(scale == 2 ? gfx::DitherMode::Deband : gfx::DitherMode::Auto));
+        gfx::SetPostEffects(scale == 1 ? gfx::PostEffects{}
+                                       : gfx::PostEffects{.bloom = 2, .depth_of_field = 2});
+        DrawLightScene(false, 80, 0, {240, 80, 48});
+        // Both views use identical bloom damping. The first key is absent from the scene.
+        gfx::SetGlowColors({255 << 8, -1, -1, -1});
+        gfx::SetDisplayEffect(kGlow);
+        const auto plain = CapturePresentVec(width, height);
+        gfx::SetGlowColors(kRedCoat);
+        const auto coat = CapturePresentVec(width, height);
+        CHECK(std::equal(plain.begin(), plain.end(), coat.begin(), coat.end()));
+        gfx::SetGlowColors(kBlueFloor);
+        const auto floor = CapturePresentVec(width, height);
+        const auto actor_pixel = GridIdx(left, top + scale, width) * 3U;
+        CHECK(std::memcmp(&plain.at(actor_pixel), &floor.at(actor_pixel), 3U) == 0);
+        const auto floor_pixel = GridIdx(left - 8 * scale, top, width) * 3U;
+        CHECK(std::memcmp(&plain.at(floor_pixel), &floor.at(floor_pixel), 3U) != 0);
+        gfx::SetDisplayEffect(kNone);
+        gfx::SetGlowColors({-1, -1, -1, -1});
+        gfx::SetDitherMode(static_cast<int>(gfx::DitherMode::Auto));
     }
     platform::gfx::SetPostEffects({});
     platform::gfx::SetSceneLighting(0, 0);

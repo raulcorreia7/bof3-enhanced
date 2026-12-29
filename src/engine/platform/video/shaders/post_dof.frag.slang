@@ -1,5 +1,6 @@
 import post_common;
 import color_space;
+import light_coverage;
 import shader_noise;
 
 [[vk::binding(1, 2)]]
@@ -55,22 +56,23 @@ float computeCoc(float z, float focusDepth, float band)
 float4 main([[vk::location(0)]] float2 vUv : TEXCOORD0, float4 fragCoord : SV_Position) : SV_Target0
 {
     PostBounds b = ComputePostBounds(vUv);
-    float3 center = SampleClamped(b, float2(0.0, 0.0));
+    float4 paint = SamplePaint(b);
+    float3 center = paint.rgb;
     int2 depthMax = texSize2D(texDepth) - 1;
     int2 maskMax = texSize2D(texMask) - 1;
     float zC = terrainDepth(vUv, depthMax, maskMax);
-    if (zC <= 0.0)
-        return float4(center, 1.0);
+    if (zC <= 0.0 || !matchesSceneSample(paint.a, false))
+        return paint;
 
     float focusDepth = probeAutoFocusDepth(params.xy, depthMax, maskMax);
     if (focusDepth <= 0.0)
-        return float4(center, 1.0);
+        return paint;
 
     float band = max(params.z, 0.02);
     float coc = computeCoc(zC, focusDepth, band);
     float radius = coc * params.w;
     if (radius <= 0.5)
-        return float4(center, 1.0);
+        return paint;
 
     float3 acc = center;
     float wSum = 1.0;
@@ -94,5 +96,5 @@ float4 main([[vk::location(0)]] float2 vUv : TEXCOORD0, float4 fragCoord : SV_Po
         acc += s * w;
         wSum += w;
     }
-    return float4(lerp(center, acc / wSum, smoothstep(0.5, 1.0, radius)), 1.0);
+    return float4(lerp(center, acc / wSum, smoothstep(0.5, 1.0, radius)), paint.a);
 }

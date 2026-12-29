@@ -300,7 +300,13 @@ float3 evalRadianceGiPass(float2 p, float3 baseLin, float3 litLin, YoshikawaSurf
         float3 projected = incident / max(incomingLin, 1e-5);
         exposure *= 1.0 - hiddenLampShare(p, receiver) * projected;
     }
-    // The local floor return shares the final highlight limit with the direct response.
+    // Diffuse return is reflected through the painted dye. Leave room
+    // for the local floor under the same combined highlight limit.
+    if (surf.isSprite)
+    {
+        static const float kDiffuseShare = 0.025;
+        exposure = min(exposure, baseLin * kDiffuseShare);
+    }
     if (hasModernLighting() && surf.isSprite && surf.spriteHeight < 12.0 && surf.applicable)
         exposure += floorBounce(p, surf.spriteHeight, maskToSrc) *
                     surf.inkGate * sd.ambient * saturate(params.z);
@@ -542,7 +548,7 @@ float4 main(FragmentInput input) : SV_Target0
         return result;
 
     bool motion = eyeCandyParams.z > 0.5 && !muted;
-    bool refract = doBattleModern && motion && abs(battleImpactPos.w) > 0.001;
+    bool refract = doBattleModern && motion && !actor && abs(battleImpactPos.w) > 0.001;
     float impactCrest = refract ? evalBattleImpactRefraction(p, maskToSrc, invSceneSize, baseSrgb)
                                 : 0.0;
     float hdrHeadroom = max(hdrShadowParams.x, 1.0);
@@ -660,8 +666,10 @@ float4 main(FragmentInput input) : SV_Target0
         litLin = evalElementalSpellPrism(p, baseSrgb, litLin, material, retailElem, eyeCandyTime.x,
                                          maskToSrc, invSceneSize, hdrActive);
     float additiveLimit = isBattle ? kBattleAdditiveLimit : kWorldAdditiveLimit;
-    litLin = applySoftKneeAdditiveLimit(pigment, litLin, additiveLimit, hdrHeadroom, hdrActive);
-    if (modernLighting && !hdrActive)
+    litLin = actor
+        ? boundActorLight(surf, pigment, litLin, edge, shadow)
+        : applySoftKneeAdditiveLimit(pigment, litLin, additiveLimit, hdrHeadroom, hdrActive);
+    if (modernLighting && !actor && !hdrActive)
     {
         float peakLin = max3(litLin);
         if (peakLin > kAgxShoulderStart && peakLin > max3(pigment) + kAgxOverflowMargin)

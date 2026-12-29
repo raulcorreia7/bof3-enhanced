@@ -291,6 +291,12 @@ struct GPUPresentConfig
                render_overrides_scene;
     }
 
+    // A standalone halo filter needs sprite ownership, without a light or depth pass.
+    [[nodiscard]] bool PostNeedsCoverage() const noexcept
+    {
+        return post_effects.bloom != 0 || display_effect == DisplayEffect::SelectiveGlow;
+    }
+
     [[nodiscard]] bool PostNeedsDepth() const noexcept
     {
         return (post_effects.depth_of_field != 0 || field_effects.depth_fog != 0 ||

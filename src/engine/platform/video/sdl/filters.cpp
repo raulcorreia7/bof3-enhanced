@@ -328,8 +328,7 @@ void RunBloomPass(FrameCommands cmd, PassSource& src, int mip_w, int mip_h, int 
     const auto& present = ActiveGPU().present;
     constexpr float kProtectActors = 1.0F;
     constexpr float kProtectActorsAndSdr = 2.0F;
-    const bool protect = HasModernWorldLights(present.light_controls);
-    u0.disp_w = protect ? kProtectActors : 0.0F;
+    u0.disp_w = kProtectActors;
     u0.disp_h = linear_bloom ? kLinearBloomThreshold : kBloomThreshold;
     u0.pad = linear_bloom && !src.Linear() ? 1.0F : 0.0F;
     DrawFullscreenPass(cmd, mips[0].down_pipe, mips[0].down, false, mips[0].rect, src.tex, u0,
@@ -355,7 +354,8 @@ void RunBloomPass(FrameCommands cmd, PassSource& src, int mip_w, int mip_h, int 
     const float scale = EffectIntensityScalar(intensity);
     PresentUbo uup =
         MakePresentUbo(src.rect, src.tex_w, src.tex_h, dst, kBloomStrength * scale * bloom_damp);
-    uup.disp_w = protect && !present.HdrActive() ? kProtectActorsAndSdr : u0.disp_w;
+    const bool sdr = HasModernWorldLights(present.light_controls) && !present.HdrActive();
+    uup.disp_w = sdr ? kProtectActorsAndSdr : kProtectActors;
     uup.disp_h = kBloomRadius * (kBloomRadiusBase + (kBloomRadiusGain * scale));
     const auto color = WorldColor(fmt);
     uup.pad = color == SceneColor::Linear && !src.Linear() ? 2.0F : u0.pad;

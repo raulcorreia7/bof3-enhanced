@@ -395,7 +395,8 @@ void ActivateWorldLightPage(FieldEnvironment environment)
         (gpu.present.BattleRevealEnabled() && IsBattleRegion(environment.region));
     if (!want_light_page)
     {
-        gpu.present.scene_layer = psx::SceneLayer::Inactive;
+        gpu.present.scene_layer =
+            gpu.present.PostNeedsCoverage() ? psx::SceneLayer::World : psx::SceneLayer::Inactive;
         ClearLightingGatherCache(gpu);
         gpu.present.pages[index].ClearLightAndReveal();
         return;
@@ -440,7 +441,8 @@ void SetSceneLayerNow(psx::SceneLayer layer, FieldEnvironment environment)
     const bool reveal_transition =
         gpu.present.BattleRevealActiveFor(environment.region) ||
         (gpu.present.scene_layer != psx::SceneLayer::Inactive && gpu.present.BattleRevealEnabled());
-    if ((!gpu.LightingEnabled() && !reveal_transition) || !gpu.res.device)
+    if ((!gpu.LightingEnabled() && !reveal_transition && !gpu.present.PostNeedsCoverage()) ||
+        !gpu.res.device)
     {
         return;
     }
@@ -817,6 +819,25 @@ void SetPostAaMode(int mode)
     ReleaseUnusedPostPasses();
 }
 
+namespace
+{
+void RefreshPostCoverage(bool had_coverage)
+{
+    auto& gpu = ActiveGPU();
+    if (had_coverage == gpu.present.PostNeedsCoverage())
+    {
+        return;
+    }
+    if (!gpu.LightingEnabled() && !gpu.present.BattleRevealEnabled())
+    {
+        gpu.present.scene_layer = psx::SceneLayer::Inactive;
+    }
+    // A 1x display can use canonical VRAM until a filter needs per-pixel ownership.
+    gpu.motion_state.replay_dirty = true;
+    ApplyPendingInternalRes();
+}
+}
+
 void SetDisplayEffect(int mode)
 {
     const auto next = static_cast<DisplayEffect>(core::math::Clamp(mode, 0, kDisplayEffectMax));
@@ -824,7 +845,10 @@ void SetDisplayEffect(int mode)
     {
         return;
     }
+    Draw_FlushBuffer();
+    const bool had_coverage = ActiveGPU().present.PostNeedsCoverage();
     ActiveGPU().present.display_effect = next;
+    RefreshPostCoverage(had_coverage);
     InvalidatePausedSceneCache();
     ReleaseUnusedPostPasses();
 }
@@ -871,7 +895,10 @@ void SetPostEffects(PostEffects effects)
     }
     const bool depth_changed =
         (gpu.present.post_effects.depth_of_field != 0) != (effects.depth_of_field != 0);
+    Draw_FlushBuffer();
+    const bool had_coverage = gpu.present.PostNeedsCoverage();
     gpu.present.post_effects = effects;
+    RefreshPostCoverage(had_coverage);
     InvalidatePausedSceneCache();
     if (depth_changed)
     {

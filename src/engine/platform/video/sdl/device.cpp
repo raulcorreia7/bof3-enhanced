@@ -960,7 +960,8 @@ bool NeedsDisplayTarget(unsigned logical_res) noexcept
     const GPUContext& g = ActiveGPU();
     return logical_res > 1U || g.present.aa_mode != AntiAliasMode::Off || g.present.color_24bit ||
            g.present.tex_3d_filter != 0 || g.present.pixel_art_smoothing != 0 ||
-           g.present.dither_setting != 0 || g.present.texture_scale > 1;
+           g.present.dither_setting != 0 || g.present.texture_scale > 1 ||
+           g.present.PostNeedsCoverage();
 }
 
 unsigned TargetRenderScaleFor(unsigned logical_res) noexcept
@@ -1723,8 +1724,8 @@ static bool EnsureParticlePipeline(SDL_GPUTextureFormat target_fmt)
     blend.src_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
     blend.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
     blend.color_blend_op = SDL_GPU_BLENDOP_ADD;
-    blend.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
-    blend.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+    blend.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ZERO;
+    blend.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
     blend.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
     res.weather_pipe = CreateGraphicsPipeline(
         vs.Get(), fs.Get(), target_fmt, SDL_GPU_PRIMITIVETYPE_TRIANGLELIST,

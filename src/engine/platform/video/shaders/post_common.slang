@@ -1,5 +1,7 @@
 module post_common;
 
+import light_coverage;
+
 [[vk::binding(0, 2)]]
 public Sampler2D texSrc;
 
@@ -29,6 +31,25 @@ public PostBounds ComputePostBounds(float2 vUv)
     return b;
 }
 
+// Alpha carries world ownership until the last light-producing filter.
+// Background and STP bits are not opacity in this intermediate surface.
+public float4 SamplePaint(PostBounds b, float2 offset = float2(0.0))
+{
+    return texSrc.SampleLevel(clamp(b.pos + offset, b.minTexel, b.maxTexel) * b.invTexSize, 0.0);
+}
+
+public bool ContainsActor(float4 alpha)
+{
+    return any(abs(min(alpha, 1.0 - alpha) - kActorSample) <= kAlphaTolerance);
+}
+
+// Test the full bilinear footprint before treating a bright tap as a lamp.
+public bool ActorFootprint(PostBounds b, float2 offset)
+{
+    float2 uv = clamp(b.pos + offset, b.minTexel, b.maxTexel) * b.invTexSize;
+    return ContainsActor(texSrc.GatherAlpha(uv));
+}
+
 public float3 SampleClamped(float2 pos, float2 minTexel, float2 maxTexel, float2 invTexSize)
 {
     return texSrc.SampleLevel(clamp(pos, minTexel, maxTexel) * invTexSize, 0.0).rgb;
@@ -36,7 +57,7 @@ public float3 SampleClamped(float2 pos, float2 minTexel, float2 maxTexel, float2
 
 public float3 SampleClamped(PostBounds b, float2 offset)
 {
-    return SampleClamped(b.pos + offset, b.minTexel, b.maxTexel, b.invTexSize);
+    return SamplePaint(b, offset).rgb;
 }
 
 public float3 SampleClampedPos(PostBounds b, float2 pos)
