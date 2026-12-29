@@ -731,9 +731,9 @@ TEST_CASE("dev room ResolveSafeFieldCell handles oob, walls, exits, 2x2 maps, an
     const auto open = layout::ResolveFieldLine({5, 6}, kW, kH, 3, flat);
     CHECK(open.lead == layout::GridPoint{5, 6});
     CHECK(open.step == layout::GridPoint{-1, 1});
-    const auto corridor = [=](int x, int y) -> std::optional<int>
+    const auto corridor = [](int x, int y) -> std::optional<int>
     {
-        if (!flat(x, y) || y != 5 || x < 3 || x > 6)
+        if (y != 5 || x < 3 || x > 6)
         {
             return {};
         }
@@ -742,6 +742,27 @@ TEST_CASE("dev room ResolveSafeFieldCell handles oob, walls, exits, 2x2 maps, an
     const auto path = layout::ResolveFieldLine({3, 5}, kW, kH, 3, corridor);
     CHECK(path.lead == layout::GridPoint{4, 5});
     CHECK(path.step == layout::GridPoint{1, 0});
+    // A walkable buttress can hold a center but clips a follower's boots.
+    // Stay on this deck even when the drop also has walkable cells.
+    const auto landing = [](int x, int y) -> std::optional<int>
+    {
+        if (x < 0 || x >= 9 || y < 0 || y >= 7)
+        {
+            return {};
+        }
+        return y == 0 || (y >= 5 && x >= 3) || (x == 4 && y == 4) ? -256 : 0;
+    };
+    constexpr layout::FieldLine edge{{5, 2}, {-1, 1}};
+    const auto clear = layout::ClearStageLine(edge, 3, landing, landing);
+    CHECK(clear.lead == layout::GridPoint{4, 2});
+    CHECK(clear.step == edge.step);
+    const auto flat_prop = layout::ClearStageLine(edge, 3, landing, flat);
+    CHECK(flat_prop.lead == edge.lead);
+    CHECK(flat_prop.step == edge.step);
+    CHECK(layout::ClearStageLine(edge, 1, landing, landing).lead == edge.lead);
+    CHECK(layout::ClearStageLine(open, 3, flat, flat).lead == open.lead);
+    CHECK(layout::ClearStageLine(path, 3, corridor, corridor).lead == path.lead);
+
     const auto islands = [](int x, int y) -> std::optional<int>
     { return x + y == 5 && x >= 0 && y >= 0 ? std::optional{0} : std::nullopt; };
     CHECK(layout::ResolveFieldLine({2, 3}, kW, kH, 2, islands).lead.x == -1);
