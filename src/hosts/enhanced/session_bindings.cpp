@@ -33,6 +33,7 @@
 #include "engine/diagnostics/metrics.h"
 #include "engine/features/feature_registry.h"
 #include "engine/features/registry.h"
+#include "engine/feedback/mechanic_catalog.h"
 #include "engine/feedback/visual_feedback.h"
 #include "engine/input/keybindings.h"
 #include "engine/io/worker.h"
@@ -1203,6 +1204,10 @@ void BindVideoAudioFeatureCallbacks(Session& app)
     platform::gfx::KeepWidescreenOverscan(!app.options.headless);
     platform::gfx::SetWeatherVanillaDisabled(app.options.vanilla);
     platform::gfx::SetRenderImpulsesEnabled(!app.options.vanilla);
+    platform::gfx::SetSpellRadianceCallback(
+        app.options.vanilla ? nullptr : +[](std::uint16_t ability) noexcept {
+            return runtime::ResolveCastResponse(runtime::LookupAbilityVisualProfile(ability)).radiance_gain;
+        });
     platform::gfx::SetSustainedAuraCallback(
         app.options.vanilla ? nullptr : &runtime::EmitSustainedBattleAuras);
     if (app.options.vanilla)

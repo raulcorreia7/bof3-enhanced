@@ -835,14 +835,18 @@ constexpr auto kDragonBossEntries = std::to_array<AbilityVisualProfile>({
                  0x4A88FFU, 0.05F, LP::Thunder),
     DragonBreath(125, LC::RadiantUltimate, 3U, PK::HolyMote, PK::ShimmerGlint, 0xFFF8D0U, 0x8CF2B8U,
                  -0.28F, LP::Holy, true),
-    MonsterBreath(126, PK::VoidWisp, 0x7E6EA8U, 0x2E2448U, -0.06F, PK::ChrysmSparkle),
+    MonsterBreath(126, PK::VoidWisp, 0xFF61EAU, 0x63185AU, -0.06F, PK::ChrysmSparkle),
     MakePhys(128, MF::PhysicalStrike, 1U, 0xF0D8B2U, 0xB0804CU, kDefaultPhysicalSpeed,
              kDefaultPhysicalGravity, PK::ClawRend, PK::ShimmerGlint),
-    Summon(129, 0xFFB060U, 0x9C1C2CU, PK::FlameCinder, PK::Ember, LP::Fire, -0.30F),
-    Ailment(130, PK::VenomBubble, 0x94C04CU, 0x4E6826U),
+    // Holocaust's beam is white at the center and 12:6:15 at the rim.
+    // Venom uses the pink cloud atlas, distinct from green Venom Breath.
+    MakeElem(129, MF::SummonUltimate, LC::RadiantUltimate, 3U, PK::ChrysmSparkle, PK::ArcaneSpark,
+             0xCC66FFU, 0xFFFFFFU, -0.30F, 3.4F, 0.44F, 0.32F, LP::Custom, true, true, 0.84F,
+             AR::OriginToTarget),
+    Ailment(130, PK::VenomBubble, 0xFF99F0U, 0xA83086U),
     DragonBreath(131, LC::RadiantUltimate, 3U, PK::FlameCinder, PK::SacredSigil, 0xFFF6C0U,
                  0xE85828U, -0.24F, LP::Dragon, true),
-    MonsterBreath(132, PK::SoundWave, 0x8A7898U, 0x36243CU, 0.04F, PK::ImpactRing),
+    MonsterBreath(132, PK::SoundWave, 0xFF604CU, 0x9C1838U, 0.04F, PK::ImpactRing),
     Fire(133, 1U, true),
     Frost(134, 1U, true),
     Thunder(135, 1U, true),
@@ -903,14 +907,14 @@ constexpr auto kUltimateEntries = std::to_array<AbilityVisualProfile>({
     MakeElem(217, MF::DragonTransform, LC::SubtleGlint, 1U, PK::AuraMote, PK::ShimmerGlint,
              0xD8E8FFU, 0x7FA6D8U, -0.18F, 3.6F, 0.24F, 0.28F, LP::Custom, false, false, 0.70F,
              AR::SelfOrigin),
-    DragonBreath(218, LC::ElementalGlow, 2U, PK::HolyMote, PK::ChrysmSparkle, 0xE6F8FFU, 0x76D8FFU,
+    DragonBreath(218, LC::ElementalGlow, 2U, PK::HolyMote, PK::ChrysmSparkle, 0xFFF9B0U, 0xF58A18U,
                  -0.22F, LP::Holy),
     DragonBreath(219, LC::RadiantUltimate, 3U, PK::FlameCinder, PK::Ember, 0xFFCE6CU, 0xD82C18U,
                  -0.26F, LP::Fire, true),
     DragonBreath(220, LC::ElementalGlow, 3U, PK::DesertSand, PK::Ember, 0xF0C878U, 0xB0682CU, 0.56F,
                  LP::Earth, true),
-    DragonBreath(221, LC::RadiantUltimate, 3U, PK::HolyMote, PK::LeafPetal, 0xE0FFB8U, 0x48C884U,
-                 -0.24F, LP::Holy, true),
+    DragonBreath(221, LC::RadiantUltimate, 3U, PK::DesertSand, PK::RockDebris, 0xF0C878U, 0xB0682CU,
+                 0.56F, LP::Earth, true),
     MakeElem(222, MF::FireSpell, LC::RadiantUltimate, 3U, PK::FlameCinder, PK::Ember, 0xFFE07AU,
              0xDC2C14U, 0.55F, 3.2F, 0.52F, 0.38F, LP::Fire, false, true, 0.92F, AR::RisingColumn),
     Wind(223, 3U),
@@ -1542,109 +1546,118 @@ platform::gfx::ParticleEmitParams MakeProfileEmit(const AbilityVisualProfile& pr
     };
 }
 
-// The overlay can run for several seconds between the cast and the damage callback.
-// Sample its projected anchors each tick so camera pans also move the source of the trail.
-void ShapeSpellTrail(platform::gfx::ParticleEmitParams& plume, MechanicFamily family,
-                     std::uint64_t sample) noexcept
+// A cast can reuse a different ability's archive (Icebreath uses Firebreath).
+// Choose its response by the current action and leave the archive RGB untouched.
+constexpr CastResponse ElementResponse(const AbilityVisualProfile& profile) noexcept
 {
-    using enum MechanicFamily;
-    using Kind = platform::gfx::ParticleKind;
-    constexpr float kOrbitStep = 2.40F;
-    constexpr std::uint64_t kOrbitPeriod = 144U;
-    constexpr float kOrbitRadius = 34.0F;
-    constexpr float kOrbitDepth = 0.042F;
-    constexpr float kBarrageHeight = 0.08F;
-    constexpr float kSparkScale = 0.36F;
-    constexpr float kSparkLifetime = 0.21F;
-    constexpr float kBarrageWidth = 0.065F;
-    constexpr float kFallSpeed = 0.86F;
-    constexpr float kSwirlCone = 0.18F;
-    constexpr float kBarrageDrag = 1.6F;
-    constexpr float kBreathRadiusPx = 5.0F;
-    constexpr float kBreathSpreadY = 0.018F;
-    constexpr float kBreathCone = 0.76F;
-    constexpr float kBreathSpeed = 0.19F;
-    constexpr float kBreathLifetime = 0.24F;
-    constexpr float kBreathScale = 0.72F;
-    constexpr float kRockSpeed = 0.56F;
-    constexpr float kRockGravity = 1.95F;
-    constexpr float kFountainCone = 0.78F;
-    constexpr float kColumnWidth = 0.036F;
-    const bool accent = (sample & 1U) != 0U;
-    switch (family)
+    switch (profile.family)
     {
-    case DragonBreath:
-    case MonsterBreath:
-        plume.spread_x =
-            kBreathRadiusPx / static_cast<float>(platform::gfx::ActiveVisualViewportWidth());
-        plume.spread_y = kBreathSpreadY;
-        plume.speed = kBreathSpeed;
-        plume.cone_half_angle_rad = kBreathCone;
-        plume.life_sec = kBreathLifetime;
-        plume.size *= kBreathScale;
-        break;
-    case FrostSpell:
-    case ThunderSpell:
-        plume.origin_y -= kBarrageHeight;
-        plume.spread_x = kBarrageWidth;
-        plume.dir_angle_rad = -kUpAngle;
-        plume.speed = kFallSpeed;
-        plume.drag = kBarrageDrag;
-        plume.velocity_aligned = true;
-        plume.size *= kSparkScale;
-        plume.life_sec = kSparkLifetime;
-        if (family == ThunderSpell)
+    case MF::Placeholder:
+    case MF::TacticalTrick:
+    case MF::PhysicalStrike:
+    case MF::HeavySlam:
+    case MF::PrecisionBlade:
+        return {};
+    case MF::SummonUltimate:
+        if (profile.impulse_preset == LP::Custom)
         {
-            plume.kind = accent ? Kind::ShimmerGlint : Kind::ArcaneSpark;
+            return {PK::ChrysmSparkle, 1.18F, 168.0F, 1.18F};
         }
         break;
-    case ShadowCurse:
-    case WindSpell:
-    case DarkFlame:
-    {
-        const float phase = kOrbitStep * static_cast<float>(sample % kOrbitPeriod);
-        const bool wind = family == WindSpell;
-        plume.origin_x += kOrbitRadius * std::cos(phase) /
-                          static_cast<float>(platform::gfx::ActiveVisualViewportWidth());
-        plume.origin_y += kOrbitDepth * std::sin(phase);
-        plume.dir_angle_rad = phase + (wind ? kUpAngle : kPi);
-        plume.cone_half_angle_rad = kSwirlCone;
-        plume.velocity_aligned = true;
-        if (wind && !accent)
-        {
-            plume.kind = Kind::SlashArc;
-        }
-        if (!wind)
-        {
-            plume.size *= kSparkScale;
-            plume.life_sec = kSparkLifetime;
-        }
-        break;
-    }
+    case MF::DarkFlame:
+        return {PK::VoidWisp, 1.16F, 132.0F, 0.83F};
+    case MF::ShadowCurse:
+    case MF::VulnCurse:
+        return {PK::ChrysmSparkle, 0.82F, 116.0F, 0.56F};
+    case MF::WaterTidal:
+        return {PK::WaterDroplet, 0.94F, 145.0F, 0.48F};
+    case MF::MonsterBreath:
+        return {profile.primary_kind == PK::SoundWave ? PK::AuraMote : profile.primary_kind, 0.68F,
+                74.0F, 0.0F};
+    case MF::AilmentInflict:
+        return {profile.primary_kind == PK::VenomBubble ? PK::VenomBubble : PK::AuraMote, 0.64F,
+                64.0F, 0.0F};
+    case MF::DrainLife:
+    case MF::DrainMana:
+        return {PK::ChrysmSparkle, 0.90F, 80.0F, 0.42F};
+    case MF::DebuffStat:
+        return {PK::AuraMote, 0.72F, 70.0F, 0.28F};
+    case MF::BuffDefense:
+    case MF::WardBarrier:
+        return {PK::ShimmerGlint, 1.08F, 90.0F, 0.45F};
+    case MF::BuffOffense:
+    case MF::BuffSpeed:
+    case MF::BuffMind:
+    case MF::StanceFocus:
+        return {PK::StarGlimmer, 1.06F, 78.0F, 0.40F};
+    case MF::DispelSanctuary:
+    case MF::CleansePurify:
+        return {PK::ShimmerGlint, 1.12F, 134.0F, 0.68F};
+    case MF::HealHP:
+    case MF::RestoreAP:
+        return {PK::HolyMote, 1.14F, 98.0F, 0.58F};
+    case MF::ReviveBless:
+        return {PK::StarGlimmer, 1.16F, 132.0F, 0.80F};
+    case MF::DragonTransform:
+    case MF::WeretigerTransform:
+        return {PK::ChrysmSparkle, 1.18F, 152.0F, 0.92F};
     default:
-        if (!IsDrainFamily(family))
-        {
-            plume.spread_x = kColumnWidth;
-            plume.dir_angle_rad = kUpAngle;
-            plume.cone_half_angle_rad = kFountainCone;
-        }
-        if (family == FireSpell || family == HolyDivine || family == SummonUltimate)
-        {
-            plume.kind = family == FireSpell ? Kind::Ember : Kind::HolyMote;
-            plume.size *= kSparkScale;
-            plume.life_sec = kSparkLifetime;
-        }
-        if (family == EarthSpell)
-        {
-            plume.kind = accent ? Kind::RockDebris : Kind::DesertSand;
-            plume.gravity = kRockGravity;
-            plume.speed = kRockSpeed;
-        }
         break;
     }
+
+    // Strikes, breaths and summons inherit their actual element. Scorching
+    // wind and ordinary earth share debris but have different light sources.
+    switch (profile.impulse_preset)
+    {
+    case LP::Fire:
+        return {PK::Ember, 1.22F, 160.0F, 1.28F};
+    case LP::Frost:
+        return {PK::FrostShard, 1.15F, 162.0F, 1.14F};
+    case LP::Thunder:
+        return {PK::ArcaneSpark, 1.26F, 166.0F, 1.36F};
+    case LP::Holy:
+        return {PK::HolyMote, 1.13F, 154.0F, 1.02F};
+    case LP::Earth:
+        return {PK::DesertSand, 0.93F, 132.0F, 0.66F};
+    case LP::Wind:
+        return {PK::LeafPetal, 0.86F, 132.0F, 0.53F};
+    case LP::Dragon:
+        return {PK::ChrysmSparkle, 1.24F, 174.0F, 1.32F};
+    case LP::Heal:
+        return {PK::HolyMote, 1.10F, 96.0F, 0.55F};
+    case LP::Custom:
+        return {PK::ShimmerGlint, 0.96F, 96.0F, 0.50F};
+    }
+    return {};
 }
 
 } // namespace
+
+CastResponse ResolveCastResponse(const AbilityVisualProfile& profile) noexcept
+{
+    struct Tier
+    {
+        float gain;
+        float reach;
+        float energy;
+    };
+
+    constexpr std::array<Tier, 3> kTiers{{
+        {0.88F, 0.76F, 0.65F},
+        {1.00F, 1.00F, 1.00F},
+        {1.14F, 1.25F, 1.18F},
+    }};
+    const auto& tier = kTiers[std::clamp<std::size_t>(profile.tier, 1U, kTiers.size()) - 1U];
+    auto response = ElementResponse(profile);
+    response.radiance_gain *= tier.gain;
+    response.radius *= tier.reach;
+    response.intensity *= tier.energy;
+    if (profile.luminance == LC::NonLuminous)
+    {
+        response.intensity = 0.0F;
+    }
+    return response;
+}
 
 float ResolveProfileEmissive(LuminanceClass lum) noexcept
 {
@@ -1699,9 +1712,14 @@ BuildActiveSpellTrail(const FieldEnvironment& field, std::uint64_t tick, int lev
     constexpr std::uint64_t kSubtleTicks = 6U;
     constexpr std::uint64_t kBalancedTicks = 4U;
     constexpr std::uint64_t kStrongTicks = 2U;
-    constexpr float kTrailLife = 0.44F;
-    constexpr float kTrailSize = 1.24F;
-    constexpr float kTrailAlpha = 1.28F;
+    constexpr float kMoteSize = 0.39F;
+    constexpr float kMoteLife = 0.21F;
+    constexpr float kMoteOpacity = 0.78F;
+    constexpr float kRadiusPx = 5.0F;
+    constexpr float kSpreadY = 0.018F;
+    constexpr float kMoteSpeed = 0.21F;
+    constexpr float kMoteCone = 0.76F;
+    constexpr float kMoteEmission = 0.32F;
     const auto period = level == 1 ? kSubtleTicks : level == 2 ? kBalancedTicks : kStrongTicks;
     // Inferno owns multiple moving columns. Their draw packets provide the actual bases.
     if (level <= 0 || !field.active_bmagic_id ||
@@ -1710,58 +1728,51 @@ BuildActiveSpellTrail(const FieldEnvironment& field, std::uint64_t tick, int lev
         return std::nullopt;
     }
     const auto& prof = LookupAbilityVisualProfile(field.active_ability_id);
-    if (prof.family == MechanicFamily::Placeholder ||
-        prof.family == MechanicFamily::TacticalTrick || IsVelocityAlignedFamily(prof.family))
+    const auto response = ResolveCastResponse(prof);
+    if (response.radiance_gain <= 0.0F)
     {
         return std::nullopt;
     }
     const bool has_origin = (field.battle_visual_flags & SceneBattleVisActiveActor) != 0U;
     const bool has_target = (field.battle_visual_flags & SceneBattleVisTargetActor) != 0U;
-    const bool breath =
-        prof.family == MechanicFamily::DragonBreath || prof.family == MechanicFamily::MonsterBreath;
-    if (!has_origin && (breath || !has_target))
+    const bool breath = prof.family == MF::DragonBreath || prof.family == MF::MonsterBreath;
+    const bool source = breath || prof.anchor_role == AR::SelfOrigin ||
+                        prof.anchor_role == AR::OriginToTarget || !has_target;
+    if (source && !has_origin)
     {
         return std::nullopt;
     }
-    const auto origin = platform::gfx::MapScreenToVisualCoord(
-        static_cast<float>(field.active_actor_x),
-        static_cast<float>(field.active_actor_y - (breath ? 0 : kAuraAnchorLiftPx)));
-    const auto target = has_target
-                            ? platform::gfx::MapScreenToVisualCoord(
-                                  static_cast<float>(field.target_actor_x),
-                                  static_cast<float>(field.target_actor_y - kAuraAnchorLiftPx))
-                            : origin;
-    NormPos anchor{};
-    float dir = kUpAngle;
-    float cone = kPi;
-    ResolveBurstAnchorAndDirection(prof, target, origin, has_origin, false,
-                                   IsDrainFamily(prof.family), anchor, dir, cone);
-    // The retail breath strips sweep independently of the selected target. Keep the
-    // charge at the caster and let the overlay draw the full path to the impact.
-    if (breath)
-    {
-        anchor = origin;
-    }
+    // Breath strips already begin at the projected mouth. Barrages originate
+    // above their receiver. Neither needs an invented path across the arena.
+    const bool falling = prof.anchor_role == AR::FallingBarrage;
+    const int lift = breath ? 0 : falling ? 2 * kAuraAnchorLiftPx : kAuraAnchorLiftPx;
+    const auto anchor = platform::gfx::MapScreenToVisualCoord(
+        static_cast<float>(source ? field.active_actor_x : field.target_actor_x),
+        static_cast<float>((source ? field.active_actor_y : field.target_actor_y) - lift));
     if (!anchor.in_view)
     {
         return std::nullopt;
     }
-    const auto sample = tick / period;
+    const bool drain = IsDrainFamily(prof.family);
+    float dir = falling ? -kUpAngle : kUpAngle;
+    if ((drain || source) && has_origin && has_target && prof.anchor_role != AR::SelfOrigin)
+    {
+        const auto other = platform::gfx::MapScreenToVisualCoord(
+            static_cast<float>(source ? field.target_actor_x : field.active_actor_x),
+            static_cast<float>(source ? field.target_actor_y : field.active_actor_y));
+        dir = platform::gfx::ComputeVisualTrajectoryAngle(anchor, other, dir);
+    }
     auto plume = MakeProfileEmit(prof, anchor,
                                  {static_cast<std::size_t>(level),
-                                  ResolveProfileEmissive(prof.luminance), dir, cone, false, false});
-    plume.life_sec = kTrailLife;
-    plume.alpha_scale *= kTrailAlpha;
-    plume.size *= kTrailSize * platform::gfx::VisualIntensityScale(level);
-    if ((sample & 1U) != 0U)
-    {
-        plume.kind = prof.secondary_kind;
-    }
-    const auto family = prof.family == MechanicFamily::SummonUltimate &&
-                                prof.impulse_preset == platform::gfx::LightImpulsePreset::Thunder
-                            ? MechanicFamily::ThunderSpell
-                            : prof.family;
-    ShapeSpellTrail(plume, family, sample);
+                                  std::min(kMoteEmission, ResolveProfileEmissive(prof.luminance)),
+                                  dir, kMoteCone, false, falling || drain});
+    plume.kind = response.mote;
+    plume.spread_x = kRadiusPx / static_cast<float>(platform::gfx::ActiveVisualViewportWidth());
+    plume.spread_y = kSpreadY;
+    plume.life_sec = std::min(plume.life_sec, kMoteLife);
+    plume.speed = std::min(plume.speed, kMoteSpeed);
+    plume.alpha_scale *= kMoteOpacity;
+    plume.size *= kMoteSize * platform::gfx::VisualIntensityScale(level);
     return platform::gfx::MakeBurstMotif(anchor, plume);
 }
 

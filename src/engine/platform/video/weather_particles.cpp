@@ -91,7 +91,8 @@ constexpr float kHalf = 0.5F;
 constexpr float kTwinkleBase = 0.55F;
 constexpr float kTwinkleAmp = 0.45F;
 constexpr float kTwinkleFreq = 7.5F;
-constexpr float kLightIntensityScale = 0.20F;
+constexpr float kAmbientLightGain = 0.31F;
+constexpr float kEffectLightGain = 0.20F;
 constexpr float kLightIntensityMax = 0.42F;
 constexpr float kLightIntensityMin = 0.02F;
 constexpr float kBaseViewWidth = 320.0F;
@@ -1604,19 +1605,25 @@ std::size_t FillParticleVertices(WeatherParticleVertex* out, std::size_t capacit
 
 namespace
 {
-// Collects emissive particles above the light threshold and records their intensities.
+// Visible energy follows the same lifetime and twinkle envelope as the drawn
+// mote. A fading ember cannot reserve a light or keep the lighting pass alive.
+float ParticleLightEnergy(const ParticleSOA& pool, std::size_t i) noexcept
+{
+    if (pool.emissive[i] < kMinEmissiveForLight)
+    {
+        return 0.0F;
+    }
+    const bool ambient = (pool.flags[i] & kParticleFlagAmbient) != 0U;
+    const float gain = ambient ? kAmbientLightGain : kEffectLightGain;
+    return std::clamp(EffectiveAlpha(pool, i) * pool.emissive[i] * gain, 0.0F, kLightIntensityMax);
+}
+
 std::size_t CollectLightCandidatesLocked(WeatherState& st) noexcept
 {
     std::size_t cand_count = 0U;
     for (std::size_t i = 0U; i < st.pool.count; ++i)
     {
-        if (st.pool.emissive[i] < kMinEmissiveForLight)
-        {
-            continue;
-        }
-        const float alpha = EffectiveAlpha(st.pool, i);
-        const float intensity = std::clamp(alpha * st.pool.emissive[i] * kLightIntensityScale, 0.0F,
-                                           kLightIntensityMax);
+        const float intensity = ParticleLightEnergy(st.pool, i);
         if (intensity <= kLightIntensityMin)
         {
             continue;
@@ -1672,6 +1679,7 @@ std::size_t FillParticleLights(RenderDynamicLight* out, std::size_t capacity,
                                          : st.pool.light_id[a] < st.pool.light_id[b];
                           });
     }
+    constexpr float kMaxEmitterWidth = 12.0F;
     const float logical_w = logical_view_w >= kBaseViewWidth ? logical_view_w : st.logical_view_w;
     const float margin = 0.5F * (logical_w - kBaseViewWidth);
     std::size_t n = 0U;
@@ -1684,7 +1692,9 @@ std::size_t FillParticleLights(RenderDynamicLight* out, std::size_t capacity,
             .space = LightSpace::Screen,
             .x = (st.pool.pos_x[i] * logical_w) - margin,
             .y = st.pool.pos_y[i] * kBaseViewHeight,
-            .radius = kLightRadiusBase + (st.pool.size_x[i] * kLightRadiusSizeScale),
+            // An elongated slash casts from its core, not the length of its trail.
+            .radius = kLightRadiusBase +
+                      std::min(st.pool.size_x[i], kMaxEmitterWidth) * kLightRadiusSizeScale,
             .intensity = st.light_intensities[i],
             .color_rgb = PackLightColor(rgb),
             .flicker_amp = 0.0F,
@@ -1710,7 +1720,7 @@ bool HasActiveParticleLights() noexcept
     }
     for (std::size_t i = 0U; i < st.pool.count; ++i)
     {
-        if (st.pool.emissive[i] >= kMinEmissiveForLight)
+        if (ParticleLightEnergy(st.pool, i) > kLightIntensityMin)
         {
             return true;
         }

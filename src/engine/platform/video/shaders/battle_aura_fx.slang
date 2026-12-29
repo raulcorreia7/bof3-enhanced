@@ -3,8 +3,6 @@
 // light_surface.slang, depth_normals.slang, yoshikawa_stylize, and radiance_gi.slang.
 
 // These gains are linear-light contributions, scaled by the selected effect level.
-static const float kBeamEdge = 0.145;
-static const float kBeamFill = 0.058;
 static const float kBeamGround = 0.105;
 static const float kPresenceFill = 0.032;
 static const float kPresenceRim = 0.083;
@@ -108,12 +106,15 @@ float3 combatantPresence(float3 silhouette, float3 key, float team, float visibi
     return (keyFill + pigment * rim) * (visibility * ink * saturate(depthWetParams.w));
 }
 
-// Shared torso falloff keeps the active-turn highlight and aura from stepping
-// across a neighboring actor as the party shifts formation.
-float torsoWeight(float2 offset, float radius)
+// A projected combatant receives shadow, but its painted palette is the
+// upper bound for spell spill. Use the same source rectangle as the scene pass.
+float3 limitActorLight(float2 pos, float3 lit)
 {
-    float2 d = float2(offset.x, (offset.y + 14.0) * 0.72) / radius;
-    return 1.0 - smoothstep(0.56, 1.0, dot(d, d));
+    float2 uv = pos / maskRect.zw;
+    int2 lo = int2(srcRect.xy);
+    int2 hi = max(int2(srcRect.xy + srcRect.zw) - int2(1, 1), lo);
+    int2 texel = clamp(int2(srcRect.xy + uv * srcRect.zw), lo, hi);
+    return min(lit, sceneLinear(scene.Load(int3(texel, 0)).rgb));
 }
 
 // Two slow currents rise from the same foot. Their combined range is
@@ -125,52 +126,19 @@ float2 auraFlow(float2 offset, float time)
     return 0.65 * sin(phase) + 0.35 * sin(phase.yx + float2(1.2, 0.6));
 }
 
-float3 evalCharacterAuraAndBeam(float2 pos, float4 anchorPos, float4 anchorCol, bool actor,
-                                float inkGate, float maxBase, float animTime, float2 flow,
-                                bool muted, bool edge)
+float3 groundAuraBeam(float2 pos, float4 anchorPos, float4 anchorCol, float ink, float time,
+                      float2 flow)
 {
-    if (anchorPos.x < -500.0 || anchorPos.w <= 0.001)
-        return float3(0.0, 0.0, 0.0);
     float dx = pos.x - anchorPos.x;
     float dy = pos.y - anchorPos.y;
-    float kind = anchorPos.z;
-    float3 col = anchorCol.rgb;
-    float str = clamp(anchorPos.w, 0.0, 1.45);
-    float3 add = float3(0.0, 0.0, 0.0);
-
-    if (!muted && anchorCol.w > 0.01 && abs(dx) < 28.0 && dy < 12.0 && dy > -50.0)
-    {
-        float plume = dx + flow.x * smoothstep(0.0, 30.0, -dy) * 2.4;
-        float colX = exp(-(plume * plume) / (128.0 + 14.0 * flow.y));
-        float envY = (1.0 - smoothstep(-2.0, 10.0, dy)) * smoothstep(-46.0, -22.0, dy);
-        float3 beamCol = col;
-        float wave = yoshikawaArchetypeBeamWave(float2(plume, dy), plume, dy, kind,
-                                                 animTime + 0.12 * flow.y, col, beamCol);
-        float beam = colX * envY * wave * anchorCol.w * str;
-        if (actor)
-        {
-            add += beamCol * min(beam * (edge ? kBeamEdge : kBeamFill), kBeamEdge) * inkGate;
-        }
-        else
-        {
-            add += beamCol * kBeamGround * saturate(beam) * inkGate;
-        }
-    }
-
-    if (actor && inkGate > 0.001)
-    {
-        float torso = torsoWeight(float2(dx, dy), 24.0) * inkGate;
-        float breathe = 0.82 + 0.18 * flow.y;
-        if (edge)
-            add += col * kBeamGround * saturate(breathe * str) * torso;
-        if (!muted && maxBase > 0.40)
-        {
-            float2 d = float2(dx * 0.06, (dy + 14.0) * 0.045);
-            float body = exp(-dot(d, d)) * smoothstep(0.40, 0.56, maxBase);
-            add += lerp(col, 1.0, 0.25) * (kBeamFill * breathe * body * str * torso);
-        }
-    }
-    return add;
+    float plume = dx + flow.x * smoothstep(0.0, 30.0, -dy) * 2.4;
+    float colX = exp(-(plume * plume) / (128.0 + 14.0 * flow.y));
+    float envY = (1.0 - smoothstep(-2.0, 10.0, dy)) * smoothstep(-46.0, -22.0, dy);
+    float3 beamCol = anchorCol.rgb;
+    float wave = yoshikawaArchetypeBeamWave(float2(plume, dy), plume, dy, anchorPos.z,
+                                             time + 0.12 * flow.y, anchorCol.rgb, beamCol);
+    float beam = colX * envY * wave * anchorCol.w * clamp(anchorPos.w, 0.0, 1.45);
+    return beamCol * kBeamGround * saturate(beam) * ink;
 }
 
 // Dark painted decks have little diffuse return. A spell's direct light and
@@ -197,6 +165,8 @@ float3 evalModernBattleArenaFx(float2 p, float3 litLin, float4 material, bool gr
                                float impactCrest, float toweringWeight, bool isBossBattle,
                                bool edge, float3 radianceHere, float surfaceZ)
 {
+    if (actor)
+        return limitActorLight(p, litLin);
     if (battleFocusPos.x > -500.0)
     {
         float2 af = p - battleFocusPos.xy;
@@ -207,13 +177,6 @@ float3 evalModernBattleArenaFx(float2 p, float3 litLin, float4 material, bool gr
             float pool = exp(-ed * ed * (2.1 + 0.24 * flow.x)) * (0.92 + 0.08 * flow.y);
             litLin += (1.0 - min(litLin, float3(0.95, 0.95, 0.95))) *
                       float3(1.0, 0.90, 0.68) * kFocusGain * saturate(pool * bmLvl) * lumaGate;
-        }
-        else if (actor && edge)
-        {
-            float footGap = abs(af.y + actorHeight(material.a));
-            float focus = torsoWeight(af, 22.0) * (1.0 - smoothstep(6.0, 12.0, footGap));
-            litLin += (1.0 - min(litLin, float3(0.95, 0.95, 0.95))) *
-                      float3(1.0, 0.92, 0.72) * kFocusGain * saturate(bmLvl) * bmInk * focus;
         }
     }
     if (ground && !muted && battleFocusPos.z > -500.0)
@@ -233,7 +196,7 @@ float3 evalModernBattleArenaFx(float2 p, float3 litLin, float4 material, bool gr
     bool transient = int(material.a * 255.0 + 0.5) == 253;
     // The mine crystals and the retail full-screen darkening pass also use
     // translucent polygons. Protect the hot core and the black backdrop by value.
-    if (casting && !actor && directLightPos.w > 1.0)
+    if (casting && directLightPos.w > 1.0)
     {
         static const float kBlackInk = 0.001;
         static const float kLitWood = 0.022;
@@ -250,19 +213,6 @@ float3 evalModernBattleArenaFx(float2 p, float3 litLin, float4 material, bool gr
         litLin += (1.0 - min(litLin, float3(0.95, 0.95, 0.95))) *
                   (material.rgb * 0.6 + float3(0.4, 0.4, 0.4)) *
                   kArenaRim * saturate(pulse * bmLvl);
-    }
-    if (actor && edge && doGi && !muted && bmInk > 0.001)
-    {
-        litLin += (1.0 - min(litLin, float3(0.95, 0.95, 0.95))) *
-                  min(radianceHere * 0.24 * bmLvl, float3(0.048, 0.048, 0.048)) * bmInk;
-    }
-    if (actor && edge && isBossBattle && toweringWeight > 0.15 && !muted && bmInk > 0.001)
-    {
-        float breathe = 0.82 + 0.18 * auraFlow(float2(0, actorHeight(material.a)), eyeCandyTime.x).y;
-        float3 bossRim = lerp(float3(0.76, 0.54, 1.00), float3(1.00, 0.80, 0.44),
-                              clamp(toweringWeight, 0.0, 1.0));
-        litLin += (1.0 - min(litLin, float3(0.95, 0.95, 0.95))) * bossRim *
-                  kArenaRim * saturate(bmLvl * toweringWeight) * breathe * bmInk;
     }
     if (impactCrest > 0.001)
     {
@@ -365,14 +315,14 @@ float3 evalCombatantAuras(float2 p, float3 litLin, YoshikawaSurfaceInfo surf, bo
                          float lumaGate, float floorZ, int count, int match, bool edge, bool sacred)
 {
     // Keep beams off black oval shadows, raised props, and authored emitters.
-    if (!surf.applicable || (!surf.isSprite && (!surf.isGround || surf.isLuminousSpell)))
+    if (surf.isSprite)
+        return limitActorLight(p, litLin);
+    if (!surf.applicable || !surf.isGround || surf.isLuminousSpell)
         return litLin;
     float3 add = 0.0;
     float time = muted ? 0.0 : eyeCandyTime.x;
     for (int a = 0; a < count; ++a)
     {
-        if (surf.isSprite && match != a)
-            continue;
         float4 ap = combatants[a].anchorPos;
         if (ap.x < -500.0 || ap.w <= 0.001)
             continue;
@@ -380,7 +330,7 @@ float3 evalCombatantAuras(float2 p, float3 litLin, YoshikawaSurfaceInfo surf, bo
         float dy = p.y - ap.y;
         if (abs(dx) >= 28.0 || dy <= -50.0 || dy >= 20.0)
             continue;
-        float ink = surf.isSprite ? surf.inkGate : lumaGate;
+        float ink = lumaGate;
         float footZ = combatants[a].footXY_viewZ_teamSign.z;
         if (floorZ > 0.0 && footZ > 0.0)
         {
@@ -392,11 +342,11 @@ float3 evalCombatantAuras(float2 p, float3 litLin, YoshikawaSurfaceInfo surf, bo
         float4 ac = combatants[a].anchorCol;
         float phase = muted ? 0.0 : time + float(a) * 1.73;
         float2 flow = muted ? 0.0 : auraFlow(float2(dx, dy), phase);
-        add += evalCharacterAuraAndBeam(p, ap, ac, surf.isSprite, ink, surf.maxBase, phase,
-                                        flow, muted, edge);
+        if (!muted && ac.w > 0.01)
+            add += groundAuraBeam(p, ap, ac, ink, phase, flow);
         if (!sacred)
         {
-            if (surf.isGround && !muted)
+            if (!muted)
             {
                 static const float2 kFootprint = float2(14.0, 6.0);
                 static const float kInnerEdge = 0.04;
@@ -407,7 +357,7 @@ float3 evalCombatantAuras(float2 p, float3 litLin, YoshikawaSurfaceInfo surf, bo
             }
             continue;
         }
-        if (surf.isGround && dy > -12.0 && dy < 16.0)
+        if (dy > -12.0 && dy < 16.0)
         {
             float halo = yoshikawaSacredCrestHalo(dx * (1.0 + 0.034 * flow.x),
                                                   dy * (1.0 - 0.043 * flow.y), phase);

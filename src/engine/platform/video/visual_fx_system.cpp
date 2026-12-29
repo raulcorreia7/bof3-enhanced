@@ -91,9 +91,9 @@ struct CascadeLayerTuning
 };
 
 constexpr CascadeLayerTuning kBeamTuning{
-    ParticleKind::LightBeam, 0.032F, 0.016F, 0.12F, 0.34F, 0.18F, -0.16F, 1.8F};
+    ParticleKind::LightBeam, 0.018F, 0.008F, 0.14F, 0.22F, 0.14F, -0.16F, 1.8F};
 constexpr CascadeLayerTuning kGlimmerTuning{
-    ParticleKind::StarGlimmer, 0.044F, 0.034F, 0.22F, 0.28F, 0.95F, -0.18F, 2.8F};
+    ParticleKind::StarGlimmer, 0.032F, 0.016F, 0.30F, 0.26F, 0.88F, -0.18F, 2.8F};
 constexpr float kGlimmerEmissiveScale = 0.90F;
 constexpr float kGlimmerAlpha = 0.76F;
 constexpr float kPillarBeamSize = 0.95F;
@@ -245,6 +245,10 @@ std::size_t EmitCascadeLayer(const VisualMotifDesc& motif, const CascadeLayerTun
                              std::size_t count, float size, float emissive,
                              float alpha_scale) noexcept
 {
+    // A cluster shares a single light budget. Extra glints add detail, not
+    // multiple full-strength lamps on the same actor.
+    constexpr float kClusterBudget = 1.45F;
+    const float per_mote = kClusterBudget / static_cast<float>(std::max<std::size_t>(1U, count));
     return EmitParticles({
         .kind = tuning.kind,
         .layer = ParticleLayer::EffectFront,
@@ -256,7 +260,7 @@ std::size_t EmitCascadeLayer(const VisualMotifDesc& motif, const CascadeLayerTun
         .speed = tuning.speed,
         .size = size,
         .life_sec = tuning.life_sec,
-        .emissive = emissive,
+        .emissive = std::min(per_mote, emissive),
         .color_rgb = motif.cascade_pigment.start_rgb,
         .end_color_rgb = motif.cascade_pigment.end_rgb,
         .alpha_scale = alpha_scale,
@@ -707,7 +711,7 @@ void EmitInfernoColumn(const VisualViewportCoord& foot, float height, float shad
         constexpr float kSize = 0.43F;
         constexpr float kEmberLife = 0.26F;
         constexpr float kCone = 0.42F;
-        constexpr float kUp = -std::numbers::pi_v<float> * kHalf;
+        constexpr float kEmberEmission = 0.40F;
         (void)EmitParticles({.kind = ParticleKind::Ember,
                              .layer = ParticleLayer::Effect,
                              .count = static_cast<std::size_t>(particles),
@@ -718,10 +722,11 @@ void EmitInfernoColumn(const VisualViewportCoord& foot, float height, float shad
                              .speed = kRise,
                              .size = kSize,
                              .life_sec = kEmberLife,
+                             .emissive = kEmberEmission,
                              .color_rgb = kInfernoGold,
                              .end_color_rgb = kInfernoRim,
                              .alpha_scale = energy,
-                             .dir_angle_rad = kUp,
+                             .dir_angle_rad = kUpAngle,
                              .cone_half_angle_rad = kCone,
                              .animated_lifetime = true});
     }
