@@ -47,7 +47,7 @@ cbuffer LightCompositeModUbo
     float4 battleFocusPos;     // xy=active_actor(mask), zw=target_actor(mask), <-500 unset
     float4 battleImpactPos;    // xy=pos(mask), z=radius, w=signed_progress (neg=shockwave)
     float4 battleImpactColor;  // rgb=linear color, w=intensity
-    float4 directLightPos;     // xy=pos(mask), z=radius, w=spell_cast_dim
+    float4 directLightPos;     // xy=pos(mask), z=radius, w=spell surface glow
     float4 directLightColor;   // rgb=linear color, w=strength
     CombatantAnchor combatants[6];
     float4 expModeParams;      // x=exp_pbr, y=exp_shadow, z=exp_spell_aura, w=retail_elem_hint
@@ -604,14 +604,11 @@ float4 main(FragmentInput input) : SV_Target0
     }
     if (!hasSkyKey())
         receiver.visibility.x = 0.0;
-    bool casting = isBattle && directLightPos.w > 0.5;
     if (doContact)
     {
         float strength = eyeCandyParams.x * saturate(depthWetParams.w);
         if (!modernShadows && details && params.y > 0.0)
             strength *= params.y * max(hdrShadowParams.y, 0.0);
-        if (casting)
-            strength *= 0.72;
         float contact = gatheredFeet ? 0.0 : evalFootContactShadow(p, surf.luma, strength);
         if (match >= 0)
             contact = max(contact, combatantFootShadow(p, foot.xyz, surfaceZ, strength) * lumaGate);
@@ -620,7 +617,7 @@ float4 main(FragmentInput input) : SV_Target0
         shadow = max(shadow, contact);
     }
     float limit = modernShadows ? (isBattle ? 0.74 : kMaxProjectedOpacity) : (isBattle ? 0.45 : 0.58);
-    shadow = clamp(shadow, 0.0, casting ? 0.34 : limit);
+    shadow = clamp(shadow, 0.0, limit);
     // Keep ink, paper white, authored emission and sprite palettes intact.
     // The trim affects reflected scene paint, never the incoming lamp energy.
     float trim = trimPaint ? localCtrl.w * saturate(depthWetParams.w) *
@@ -682,7 +679,7 @@ float4 main(FragmentInput input) : SV_Target0
         float rimGain = (flags & 4) != 0 ? max(gainRimAo.x, 0.0) : 0.0;
         litLin += combatantPresence(silhouette, key, foot.w, receiver.visibility.x, surf.inkGate, rimGain);
     }
-    if (doStatusAura)
+    if (doStatusAura || (doBattleModern && ground && anchorCount > 0))
         litLin = evalCombatantAuras(p, litLin, surf, muted, lumaGate, surfaceZ, anchorCount, match,
                                     edge, expSpellAura == 2 || expSpellAura == 3);
     if (doBattleModern)
@@ -694,7 +691,16 @@ float4 main(FragmentInput input) : SV_Target0
         motion && (!details || spell))
         litLin = evalElementalSpellPrism(p, baseSrgb, litLin, material, retailElem, eyeCandyTime.x,
                                          maskToSrc, invSceneSize, hdrActive);
+    // Ground and walkable decks receive all reflected light through the same
+    // shadow. Bound their combined spill against the paint, including in HDR.
+    bool shadedFloor = (isBattle || modernShadows) && (ground || deck);
     float additiveLimit = isBattle ? kBattleAdditiveLimit : kWorldAdditiveLimit;
+    if (isBattle && shadedFloor)
+    {
+        static const float kFloorSpill = 0.30;
+        float paintLimit = kFloorSpill * max3(pigment) / hdrHeadroom;
+        additiveLimit = min(additiveLimit, paintLimit) * (1.0 - shadow);
+    }
     litLin = actor
         ? boundActorLight(surf, pigment, litLin, edge, shadow)
         : applySoftKneeAdditiveLimit(pigment, litLin, additiveLimit, hdrHeadroom, hdrActive);
@@ -703,7 +709,6 @@ float4 main(FragmentInput input) : SV_Target0
     float maxOut = hdrActive ? hdrHeadroom : 1.0;
     // Contact shadows attenuate reflected floor light along with its paint.
     // Otherwise an illuminated floor loses contrast directly under the boots.
-    bool shadedFloor = modernLighting && modernShadows && ground && !any(material.rgb > 0.0);
     float3 shaded = shadedFloor ? litLin : min(litLin, pigment);
     float3 shadowFactor = yoshikawaShadowGlaze(expShadow) * shadow;
     if (modernLighting && shadow > 0.0)
