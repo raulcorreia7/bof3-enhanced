@@ -62,6 +62,9 @@ enum
     SceneAtlasSanctuary = 13,
     SceneAtlasPlant = 14,
     SceneAtlasWyndia = 15,
+    SceneAtlasTableLights = 16,
+    SceneAtlasRelay = 17,
+    SceneAtlasOilLamp = 18,
     SceneAtlasCount
 };
 

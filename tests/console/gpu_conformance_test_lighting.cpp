@@ -1952,6 +1952,19 @@ void CheckFieldMaterialSources()
         Material{SceneAtlasManor, 576, 0, 489, 64, 96, kWarm, Cell::Wall, 16, 48},
         Material{SceneAtlasHearth, 704, 32, 483, 96, 64, kWarm, Cell::Wall, 32, 16},
         Material{SceneAtlasMagma, 576, 0, 488, 16, 96, kWarm},
+        Material{SceneAtlasMagma, 576, 0, 487, 0, 80, kWarm},
+        Material{SceneAtlasMagma, 448, 0, 485, 16, 144, kWarm},
+        Material{SceneAtlasStation, 576, 0, 486, 128, 48, Rgb5551(9, 23, 21)},
+        Material{SceneAtlasStation, 448, 0, 485, 96, 0, kWarm, Cell::Wall, 16, 24},
+        Material{SceneAtlasStation, 448, 0, 487, 192, 112, Rgb5551(22, 4, 4)},
+        Material{SceneAtlasRelay, 448, 0, 486, 96, 32, Rgb5551(24, 7, 7), Cell::Wall},
+        Material{SceneAtlasBridge, 576, 0, 486, 192, 64, Rgb5551(16, 28, 21)},
+        Material{SceneAtlasBridge, 576, 0, 486, 224, 32, kGreen, Cell::Wall, 16, 24},
+        Material{SceneAtlasLock, 576, 0, 490, 128, 112, Rgb5551(3, 13, 3), Cell::Wall, 16, 48},
+        Material{SceneAtlasLock, 448, 0, 487, 16, 240, Rgb5551(0, 18, 10)},
+        Material{SceneAtlasLock, 576, 0, 489, 48, 208, Rgb5551(10, 19, 25)},
+        Material{SceneAtlasRelay, 448, 0, 488, 160, 144, kWarm},
+        Material{SceneAtlasRelay, 576, 0, 489, 32, 240, kWarm},
         Material{SceneAtlasStation, 448, 0, 487, 0, 112, kBlue},
         Material{SceneAtlasStation, 576, 0, 490, 64, 32, kBlue},
         Material{SceneAtlasSanctuary, 448, 0, 491, 0, 192, kWarm, Cell::Wall},
@@ -1974,14 +1987,20 @@ void CheckFieldMaterialSources()
     };
     const auto saved = g_field_environment;
     g_field_environment = MakeFieldEnv(SceneMine, 1U);
+    // Each material's last readback retires all of its primitive packets.
+    const auto packet_start = g_prim_pool_used;
     for (const auto& m : kMaterials)
     {
+        g_prim_pool_used = packet_start;
         const bool fire = m.atlas == SceneAtlasHearth;
         const bool sprite = m.cell == Cell::Crystal || m.cell == Cell::Party;
         const int depth = fire ? 0 : 1;
         const int page_y = sprite ? 0 : 256;
         const int texels_per_word = fire ? 4 : 2;
-        const auto channel = m.color == kBlue ? 2U : (m.color == kGreen ? 1U : 0U);
+        const auto red = m.color & 31U;
+        const auto green = (m.color >> 5U) & 31U;
+        const auto blue = (m.color >> 10U) & 31U;
+        const auto channel = blue > std::max(red, green) ? 2U : (green > red ? 1U : 0U);
         constexpr std::uint16_t kFourTexels = 0x1111U;
         constexpr std::uint16_t kTwoTexels = 0x0101U;
         alignas(std::uint32_t) std::array<std::uint16_t, 12 * 48> words{};
@@ -1994,9 +2013,11 @@ void CheckFieldMaterialSources()
         LoadImage(&tex, reinterpret_cast<std::uint32_t*>(words.data()));
         LoadImage(&clut, reinterpret_cast<std::uint32_t*>(palette.data()));
         DrawSync(0);
-        const auto spill = [&](std::uint16_t atlas, std::uint8_t shade, bool details)
+        const auto spill =
+            [&](std::uint16_t atlas, std::uint8_t shade, bool details, bool modern = false)
         {
-            platform::gfx::SetSceneLighting(2, 0, {.diorama_details = details});
+            platform::gfx::SetSceneLighting(
+                2, 0, {.modern_lighting = modern, .diorama_details = details});
             g_field_environment.light_atlas = atlas;
             auto* p = AllocPrim<SPRT>();
             SetSprt(p);
@@ -2022,7 +2043,16 @@ void CheckFieldMaterialSources()
             return value;
         };
         CAPTURE(m.atlas);
+        CAPTURE(m.u);
         CAPTURE(m.v);
+        // Emitai's glowing plinth shares its texture address with straw at the Plant.
+        // The same ochre should emit only in the mounted relay set.
+        if (m.atlas == SceneAtlasRelay && m.u == 160)
+        {
+            const auto hay = spill(SceneAtlasPlant, 128, false, true);
+            CHECK(hay == spill(SceneAtlasPlant, 128, false));
+            CHECK(spill(m.atlas, 128, false, true) > hay);
+        }
         const auto plain = spill(SceneAtlasCommon, 128, true);
         if (m.cell == Cell::Party)
         {

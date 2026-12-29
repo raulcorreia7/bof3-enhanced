@@ -55,9 +55,9 @@ FixtureKind WallFixture(const GPUVertex& v, std::uint16_t atlas) noexcept
     constexpr auto kManorPage = 0x99U;
     constexpr auto kSconceClut = 0x7A40U;
     const auto page = v.tpage & kTpageMask;
-    if (atlas == SceneAtlasHearth && page == kFlamePage && v.clut == kHearthClut && v.u_min >= 0 &&
-        v.u_max <= 255 && v.u_min % 32 == 0 && v.u_max - v.u_min == 31 && v.v_min == 64 &&
-        v.v_max == 79)
+    if ((atlas == SceneAtlasHearth || atlas == SceneAtlasTableLights) && page == kFlamePage &&
+        v.clut == kHearthClut && v.u_min >= 0 && v.u_max <= 255 && v.u_min % 32 == 0 &&
+        v.u_max - v.u_min == 31 && v.v_min == 64 && v.v_max == 79)
     {
         return FixtureKind::Hearth;
     }
@@ -90,7 +90,7 @@ struct FixtureMount
     float down;
 };
 
-FixtureMount WickPosition(FixtureKind kind, const GPUVertex& v) noexcept
+FixtureMount WickPosition(FixtureKind kind, const GPUVertex& v, std::uint16_t atlas) noexcept
 {
     if (kind == FixtureKind::SplitSconce)
     {
@@ -99,15 +99,25 @@ FixtureMount WickPosition(FixtureKind kind, const GPUVertex& v) noexcept
         return {u, (wick - static_cast<float>(v.v_min)) / static_cast<float>(v.v_max - v.v_min)};
     }
     constexpr float kFixtureCenterAcross = 0.5F;
-    constexpr int kWyndiaCandleVMin = 232;
-    constexpr float kWyndiaCandleWickDown = 0.196F;
+    constexpr int kSingleWickRow = 232;
+    constexpr int kGlassLampColumn = 192;
+    constexpr float kCandleWick = 0.196F;
+    constexpr float kOilFlame = 0.50F;
+    constexpr float kThreeWickCenter = 0.24F;
     constexpr float kManorSconceWickDown = 0.277F;
     constexpr float kDefaultFixtureWickDown = 0.62F;
     if (kind == FixtureKind::Sconce)
     {
-        const float down =
-            v.v_min == kWyndiaCandleVMin ? kWyndiaCandleWickDown : kManorSconceWickDown;
-        return {kFixtureCenterAcross, down};
+        if (v.v_min == kSingleWickRow)
+        {
+            // Momo's tower mounts a short oil lamp in the ordinary candle cell.
+            const bool oil = v.u_min == kGlassLampColumn || atlas == SceneAtlasOilLamp;
+            return {kFixtureCenterAcross, oil ? kOilFlame : kCandleWick};
+        }
+        // Three wicks share a mount so a turning camera never splits the cast.
+        constexpr int kCandelabraRow = 192;
+        return {kFixtureCenterAcross,
+                v.v_min == kCandelabraRow ? kThreeWickCenter : kManorSconceWickDown};
     }
     return {kFixtureCenterAcross, kDefaultFixtureWickDown};
 }
@@ -135,10 +145,29 @@ FixtureKind IdentifyFixture(const GPUVertex& v, const FieldEnvironment& env, boo
     const auto page = v.tpage & kTpageMask;
     using Bounds = std::array<int, 4>;
     const Bounds bounds{v.u_min, v.v_min, v.u_max, v.v_max};
-    if (env.light_atlas == SceneAtlasWyndia && v.a == kSemiAlpha && page == kPropPage &&
-        v.clut == kPropClut && bounds == Bounds{128, 232, 143, 255})
+    if (v.a == kSemiAlpha && page == kPropPage && !IsBattleRegion(env.region))
     {
-        return FixtureKind::Sconce;
+        constexpr auto kFirstTableClut = 0x79C0U;
+        constexpr auto kLastTableClut = 0x7AC0U;
+        constexpr auto kTableBankStride = 64U;
+        constexpr auto kCastleClut = 0x7A00U;
+        constexpr auto kTowerClut = 0x7A80U;
+        constexpr Bounds kCandle{128, 232, 143, 255};
+        constexpr Bounds kCandelabra{128, 192, 159, 231};
+        constexpr Bounds kGlassLamp{192, 232, 207, 255};
+        const auto atlas = env.light_atlas;
+        const bool wall =
+            (atlas == SceneAtlasWyndia || atlas == SceneAtlasMagma) && v.clut == kPropClut;
+        const bool tower = atlas == SceneAtlasOilLamp && v.clut == kTowerClut;
+        const bool bank =
+            v.clut >= kFirstTableClut && v.clut <= kLastTableClut && v.clut % kTableBankStride == 0;
+        const bool table = atlas == SceneAtlasTableLights && bank;
+        const bool inn = bank && (atlas == SceneAtlasHearth || atlas == SceneAtlasRelay);
+        if (((wall || tower || table || inn) && bounds == kCandle) ||
+            (table && (bounds == kGlassLamp || (v.clut == kCastleClut && bounds == kCandelabra))))
+        {
+            return FixtureKind::Sconce;
+        }
     }
     // The solid shell also emits, but the two intersecting planes alone
     // give a stable point at the centre of the Plant's crystal.
@@ -370,7 +399,8 @@ MeasuredFixture MeasureFixture(const DisplayPageState& page, const FixtureMotion
     const bool candle = kind == FixtureKind::Sconce || kind == FixtureKind::SplitSconce;
     const bool campfire = kind == FixtureKind::Campfire;
     const bool mounted = kind == FixtureKind::Hearth || candle || campfire;
-    const auto mount = campfire ? FixtureMount{0.5F, 0.5F} : WickPosition(kind, v);
+    const auto mount =
+        campfire ? FixtureMount{0.5F, 0.5F} : WickPosition(kind, v, page.environment.light_atlas);
     ProjectedPoint foot{};
     float x = 0.0F;
     float y = 0.0F;

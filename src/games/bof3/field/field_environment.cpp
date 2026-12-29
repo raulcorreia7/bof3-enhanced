@@ -213,9 +213,30 @@ extern "C"
             return SceneAtlasManor;
         case AREA_ID_PLANT:
             return SceneAtlasPlant;
+        case AREA_ID_WYNDIA_LOWER:
+        case AREA_ID_WYNDIA_CASTLE:
+        case AREA_ID_RHAPALA_CHECKPOINT:
+        case AREA_ID_BANDIT_HIDEOUT:
+        case AREA_ID_EYGNOCK_ROAD:
+        case AREA_ID_MOUNT_BOUMORE_FIRST:
+        case AREA_ID_MASTER_FISHERMAN_HUT:
+        case AREA_ID_PARCH:
+        case AREA_ID_OASIS:
+        case AREA_ID_KOMBINAT:
+            return SceneAtlasTableLights;
+        case AREA_ID_MOMO_TOWER_TOP:
+            return SceneAtlasOilLamp;
+        case AREA_ID_DURANDAL:
+        case AREA_ID_RELAY_POINT_A_PORTAL:
+        case AREA_ID_EMITAI_HOUSE:
+        case AREA_ID_COLONY_OUTSIDE:
+        case AREA_ID_CONTAINER_YARD:
+            return SceneAtlasRelay;
         case AREA_ID_WYNDIA_CASTLE_BASEMENT:
         case AREA_ID_WYNDIA_BASEMENT_TELEPORTER:
             return SceneAtlasWyndia;
+        case AREA_ID_MCNEIL:
+        case AREA_ID_MCNEIL_BEFORE_NUE:
         case AREA_ID_CEDAR_WOODS_HOUSE:
         case AREA_ID_CEDAR_WOODS_HOUSE_BEFORE_NUE:
         case AREA_ID_CEDAR_WOODS_HOUSE_BALIO_SUNDER:
@@ -224,6 +245,8 @@ extern "C"
         case AREA_ID_GARR_DEIS_SCENE:
         case AREA_ID_CLIFF_GAIST:
             return SceneAtlasHearth;
+        case AREA_ID_DUMP:
+        case AREA_ID_CONTEST_OUTER:
         case AREA_ID_CONTEST_FIRST_FIGHT:
         case AREA_ID_CONTEST_GARR_FIGHT:
         case AREA_ID_CONTEST_EMITAI_FIGHT:
@@ -256,6 +279,8 @@ extern "C"
             return SceneAtlasVolcano;
         case AREA_ID_SYN_CITY:
             return SceneAtlasMarket;
+        case AREA_ID_CAER_XHAN_HONEY_ROOM:
+        case AREA_ID_CAER_XHAN_LIFT_AREA:
         case AREA_ID_CAER_XHAN_LOCK:
             return SceneAtlasLock;
         case AREA_ID_BLACK_SHIP_EARLY:
