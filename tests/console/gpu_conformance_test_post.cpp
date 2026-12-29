@@ -4608,6 +4608,25 @@ void CheckDioramaLighting()
         }
     }
     CHECK(darkened > 0U);
+    // Indoor rooms without a nearby local lamp still cast a grounded modern actor shadow
+    // while keeping unshadowed floor pixels at original brightness.
+    g_field_environment = MakeFieldEnv(SceneDefault, 1U);
+    const auto indoor_plain = draw_shadows(0, {});
+    const auto indoor_modern =
+        draw_shadows(1, {.base_light = 100, .shadow_strength = 55, .modern_shadows = true});
+    for (std::size_t ch = 0; ch < 3U; ++ch)
+    {
+        CHECK(indoor_modern.at(unlit_floor + ch) == indoor_plain.at(unlit_floor + ch));
+    }
+    std::size_t indoor_darkened = 0U;
+    for (std::size_t px = 0; px < indoor_plain.size(); px += 3U)
+    {
+        if (indoor_modern.at(px) < indoor_plain.at(px))
+        {
+            ++indoor_darkened;
+        }
+    }
+    CHECK(indoor_darkened > 0U);
     g_field_environment = saved_env;
     SetSceneLighting(0, 0);
 }

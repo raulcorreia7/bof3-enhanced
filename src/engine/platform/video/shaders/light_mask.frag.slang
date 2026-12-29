@@ -53,8 +53,8 @@ float authoredCoverage(float tag, float coverage)
 {
     if (coverage >= 0.9)
         return (coverage > 0.98 ? 254.0 : 241.0) / 255.0;
-    float height = (fragUbo.fragCtrl.z & 16u) != 0u ? floor(coverage * 128.0 - 32.0)
-                                                   : round(tag) - 192.0;
+    float height = (fragUbo.fragCtrl.z & 48u) != 0u ? floor(coverage * 128.0 - 32.0)
+                                                    : round(tag) - 192.0;
     return (height < 38.0 ? 26.0 + height : 184.0 + (height - 38.0)) / 255.0;
 }
 
@@ -120,10 +120,11 @@ LightMaskOut main(PsxVertOut v)
         tag = 129.0;
     bool allLighting = (fragUbo.fragCtrl.z & 4u) != 0u;
     bool details = (fragUbo.fragCtrl.z & 16u) != 0u;
+    bool shadowMask = details || ((fragUbo.fragCtrl.z & 32u) != 0u);
     float coverage = tag > 191.5 && tag < 251.5 ? (tag - 160.0) / 128.0 : 1.0;
     // Both mask encodings must agree on the foot row. Hardware UNORM8
     // rounding at a half step can differ from the shader's own rounding.
-    if (details && coverage < 0.9)
+    if (shadowMask && coverage < 0.9)
         coverage = round(coverage * 255.0) / 255.0;
     bool isOpaqueEffect = int(round(tag)) == 252;
     bool battle = fragUbo.texScaleRect.y != 0;
@@ -131,13 +132,13 @@ LightMaskOut main(PsxVertOut v)
     // arena surface keeps its depth. Authored effect draws still take priority.
     bool arenaSurface = !semi && !isOpaqueEffect && v.vInvViewDepth > 0.0;
     bool isBattleFxPage = battle && isBattleSpellAtlasPage(pageKey) &&
-                          (!details || (coverage >= 0.9 && !arenaSurface));
+                          (!shadowMask || (coverage >= 0.9 && !arenaSurface));
     if (lightMaskModUbo.ruleHeader.z < 0 && isBattleFxPage && (semi || isOpaqueEffect))
         discard;
     if (tag > 252.5 && tag < 254.5)
         coverage = 0.94;
     bool transient = semi || isOpaqueEffect || isBattleFxPage;
-    float invZ = !semi && coverage >= 0.9 && !(details && transient) ? v.vInvViewDepth : 0.0;
+    float invZ = !semi && coverage >= 0.9 && !(shadowMask && transient) ? v.vInvViewDepth : 0.0;
     // Authored masks replace automatic lamps and thresholds, including explicitly dark texels.
     if (v.textureMode != 0u && fragUbo.texScaleRect.w > 0)
     {

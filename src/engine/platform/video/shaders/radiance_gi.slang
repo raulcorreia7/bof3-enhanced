@@ -203,6 +203,49 @@ float filteredShadow(float2 p, float baseLuma, float2 maskToSrc, int2 gatherMax,
     return raw * darkGate;
 }
 
+// Depth- and luma-aware 2x2 bilateral upsample for 1x logical texLightVis on HD targets.
+float4 filteredLightVis(float2 p, float baseLuma, float2 maskToSrc, int2 visMax, float dCenter)
+{
+    float2 sp = shadowSampleCenter(p);
+    float2 base = floor(sp - 0.5) + 0.5;
+    int2 b0 = int2(base);
+    float4 v00 = texLightVis.Load(int3(clamp(b0, int2(0, 0), visMax), 0));
+    float4 v10 = texLightVis.Load(int3(clamp(b0 + int2(1, 0), int2(0, 0), visMax), 0));
+    float4 v01 = texLightVis.Load(int3(clamp(b0 + int2(0, 1), int2(0, 0), visMax), 0));
+    float4 v11 = texLightVis.Load(int3(clamp(b0 + int2(1, 1), int2(0, 0), visMax), 0));
+    if (all(min(min(v00, v10), min(v01, v11)) >= 0.999))
+        return float4(1.0, 1.0, 1.0, 1.0);
+
+    float soft = clamp(hdrShadowParams.z > 0.0 ? hdrShadowParams.z : 1.0, 0.25, 3.0);
+    float invSoft2 = 1.0 / max(soft * soft, 0.0625);
+    float kSpatialLog2 = -(1.0 / 1.45) * invSoft2 * kLog2E;
+    static const float kLumaLog2 = -28.0 * kLog2E;
+    float4 samples[4] = { v00, v10, v01, v11 };
+    static const float2 offsets[4] = {
+        float2(0.0, 0.0), float2(1.0, 0.0), float2(0.0, 1.0), float2(1.0, 1.0)
+    };
+    float4 sum = 0.0;
+    float wSum = 0.0;
+    [unroll]
+    for (int i = 0; i < 4; ++i)
+    {
+        float2 q = base + offsets[i];
+        float weight = receiverWeight(q, dCenter);
+        if (weight <= 0.0)
+            continue;
+        float2 spDelta = q - sp;
+        float qLuma = luma709(colorAt(q, maskToSrc));
+        float dl = qLuma - baseLuma;
+        float expTerm = dot(spDelta, spDelta) * kSpatialLog2 + (dl * dl) * kLumaLog2;
+        float w = exp2(expTerm) * weight;
+        sum += samples[i] * w;
+        wSum += w;
+    }
+    if (wSum > 1e-4)
+        return sum / wSum;
+    return texLightVis.Load(int3(clamp(int2(p), int2(0, 0), visMax), 0));
+}
+
 float evalFootContactShadow(float2 p, float luma, float strength)
 {
     p = shadowSampleCenter(p);
@@ -220,7 +263,7 @@ float evalFootContactShadow(float2 p, float luma, float strength)
         if (m >= 0.1 && m < 0.9)
         {
             float contact = 1.0;
-            if (hasDioramaDetails())
+            if (hasModernShadows())
             {
                 // Only a receiver at the foot plane should darken. Uniform sprite
                 // coverage would print a second contour around heads and weapons.

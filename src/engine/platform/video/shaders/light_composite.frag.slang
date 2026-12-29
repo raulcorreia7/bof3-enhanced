@@ -490,8 +490,13 @@ float4 main(FragmentInput input) : SV_Target0
     receiver.visibility = 1.0;
     if (useVis)
     {
-        float2 uv = clamp(p, float2(0.5, 0.5), float2(gatherSize) - 0.5) / float2(gatherSize);
-        receiver.visibility = texLightVis.SampleLevel(uv, 0.0);
+        if (!actor && surfaceZ > 0.0 && srcRect.z > maskRect.z * 1.25)
+            receiver.visibility = filteredLightVis(p, surf.luma, maskToSrc, gatherMax, surfaceZ);
+        else
+        {
+            float2 uv = clamp(p, float2(0.5, 0.5), float2(gatherSize) - 0.5) / float2(gatherSize);
+            receiver.visibility = texLightVis.SampleLevel(uv, 0.0);
+        }
         float shade = (1.0 - receiver.visibility.x) * (actor ? 0.28 * surf.inkGate : 0.54);
         shadow = max(shadow, shade * lumaGate);
     }
