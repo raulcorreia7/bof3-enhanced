@@ -98,6 +98,17 @@ enum ActionID : std::uint8_t
     kActReturnToHall,
     kActCycleBattleReveal,
     kActPreviewEffect,
+    kActStage,
+    kActCastHere,
+    kActCaster,
+    kActArena,
+    kActLoop,
+    kActCompare,
+    kActCapture,
+    kActReturn,
+    kActRefill,
+    kActRender,
+    kActPack,
 };
 
 enum class ActionResult : std::uint8_t
@@ -156,20 +167,21 @@ struct RoomInfo
 
 inline constexpr std::array<const char*, static_cast<std::size_t>(runtime::DevRoomTab::Count)>
     kTabNames = {
-        "Areas", "Battles", "Bosses", "Enemies", "Items", "Shops",  "Abilities",   "Masters",
-        "Party", "Battle",  "Actors", "Sprites", "Flags", "Assets", "Diagnostics", "Mods",
+        "Areas",     "Battles", "Bosses",      "Enemies", "Items",   "Shops",
+        "Abilities", "Masters", "Party",       "Battle",  "Actors",  "Sprites",
+        "Flags",     "Assets",  "Diagnostics", "Mods",    "Sandbox",
 };
 
 inline constexpr std::array<RoomInfo, static_cast<std::size_t>(DevRoomRoom::Count)> kRoomInfo = {{
     {"Control Room",
-     "Battle · Actors · Sprites · Flags",
-     "The cozy debugging den: live battles, area actors, sprite sheets and world flags all within "
-     "arm's reach.",
-     {{{"Battle", "Inspect live party and enemy slots; edit HP and restore the party."},
+     "Sandbox · Battle · Actors · Sprites · Flags",
+     "Stage a retail scene, inspect a live battle or compare display settings.",
+     {{{"Sandbox", "Showcase, cast controls, capture and return."},
+       {"Battle", "Inspect live party and enemy slots; edit HP and restore the party."},
        {"Actors", "Active area NPCs and objects; inspect, hide, move and interact."},
        {"Sprites", "Party and field sprite sheets; cycle page, row, palette and facing."},
        {"Flags", "Scenario, event, search and chest flags for puzzle debugging."}}},
-     4},
+     5},
     {"World Hall",
      "Areas · Battles · Assets · Diagnostics · Mods",
      "Visit every retail area, launch local encounter formations, inspect disc assets and read "
@@ -203,6 +215,66 @@ inline constexpr std::array<RoomInfo, static_cast<std::size_t>(DevRoomRoom::Coun
 
 inline constexpr std::array<int, 5> kRoomCol = {1, 1, 2, 1, 0};
 inline constexpr std::array<int, 5> kRoomRow = {1, 0, 1, 2, 1};
+
+struct SandboxScene
+{
+    const char* key;
+    const char* label;
+    runtime::SandboxStage stage;
+};
+
+using runtime::SandboxKind;
+inline constexpr SandboxScene kScenes[] = {
+    {"mine", "002  Dauna Mine lamps", {SandboxKind::Field, 2}},
+    {"chrysm", "024  Dauna Mine chrysm", {SandboxKind::Field, 24}},
+    {"deis", "082  Angel Tower seal", {SandboxKind::Field, 82}},
+    {"hall", "079  Hall of Fire", {SandboxKind::Battle, 79, 18}},
+    {"zublo", "103  Mount Zublo lava", {SandboxKind::Field, 103}},
+    {"ship", "136  Black Ship", {SandboxKind::Field, 136}},
+    {"sea", "156  Middle Sea voyage", {SandboxKind::Field, 156}},
+    {"farm", "013  Farm", {SandboxKind::Field, 13}},
+    {"cedar", "003  Cedar Woods", {SandboxKind::Field, 3}},
+    {"gaist", "120  Gaist and tripods", {SandboxKind::Battle, 120, 35}},
+    {"sample9", "165  Sample 9", {SandboxKind::Battle, 165, 47}},
+    {"camp", "053  Camp before Angel Tower", {SandboxKind::Field, 53}},
+    {"kaiser", "Dragon   True Kaiser", {SandboxKind::Ability, 165, 47, -1, 7, 151, false, 4}},
+    {"trygon", "Dragon   Trygon", {SandboxKind::Ability, 165, 47, -1, 7, 151, false, 5}},
+    {"wildfire", "Dragon   Wildfire", {SandboxKind::Ability, 165, 47, -1, 7, 151, false, 6}},
+    {"tiamat", "Dragon   Tiamat", {SandboxKind::Ability, 165, 47, -1, 7, 151, false, 11}},
+    {"myrmidon", "Dragon   Myrmidon", {SandboxKind::Ability, 165, 47, -1, 7, 151, false, 12}},
+    {"mammoth", "Dragon   Mammoth", {SandboxKind::Ability, 165, 47, -1, 7, 151, false, 13}},
+    {"pygmy", "Dragon   Pygmy", {SandboxKind::Ability, 165, 47, -1, 7, 151, false, 14}},
+    {"shop", "Shop transition", {SandboxKind::Shop}},
+    {"menu", "Menu transition", {SandboxKind::Menu}},
+};
+
+struct SandboxCaster
+{
+    const char* name;
+    int id;
+};
+
+inline constexpr SandboxCaster kCasters[] = {
+    {"Leader", runtime::kSandboxParty},
+    {"Enemy", runtime::kSandboxEnemy},
+    {"Ryu", 0},
+    {"Adult", 7},
+    {"Nina", 1},
+    {"Nina-adult", 8},
+    {"Garr", 2},
+    {"Teepo", 3},
+    {"Rei", 4},
+    {"Momo", 5},
+    {"Peco", 6},
+    {"Whelp", 10},
+};
+
+[[nodiscard]] std::optional<runtime::SandboxStage> ParseSandboxStage(std::string_view text);
+[[nodiscard]] bool StageSandbox(OverlayState& ov, runtime::SandboxStage stage);
+[[nodiscard]] bool ReturnSandbox(OverlayState& ov);
+[[nodiscard]] bool CompareSandbox(OverlayState& ov);
+[[nodiscard]] bool CaptureSandbox(OverlayState& ov, std::string_view name);
+void ReadSandboxControls(OverlayState& ov);
 
 // ---- Shared helpers (dev_room_world_tabs.cpp) --------------------------------
 

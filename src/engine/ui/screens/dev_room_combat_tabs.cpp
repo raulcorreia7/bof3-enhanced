@@ -1,6 +1,5 @@
 #include "compat/psx/pad/pad_bits.h"
 #include "engine/core/math/geometry.h"
-#include "engine/feedback/mechanic_catalog.h"
 #include "engine/input/keybindings.h"
 #include "engine/platform/api/events.h"
 #include "engine/platform/api/host_os.h"
@@ -251,17 +250,13 @@ void RefreshShopRows(DevRoomState& st, [[maybe_unused]] const runtime::DevRoom& 
 
 void RefreshAbilityRows(DevRoomState& st, [[maybe_unused]] const runtime::DevRoom& svc)
 {
+    AppendRow(st, {.label = "000  Physical attack"});
     for (const runtime::DevRoomAbility& ability : st.abilities)
     {
-        if (ability.name[0] == '\0' ||
-            LookupAbilityVisualProfile(static_cast<std::uint16_t>(ability.id)).family ==
-                MechanicFamily::Placeholder)
-        {
-            continue;
-        }
         DevRoomRow row{};
         row.id = ability.id;
-        row.label = std::format("{:03d}  {}", ability.id, ability.name);
+        row.label = std::format("{:03d}  {}", ability.id,
+                                SandboxAbility(ability.id) ? ability.name : "Reserved");
         AppendRow(st, std::move(row));
     }
     for (std::size_t i = 0; i < kPreviewAuras.size(); ++i)
@@ -384,7 +379,8 @@ void SelectBossRow(DevRoomState& st, const runtime::DevRoom& svc, const DevRoomR
         st.details.push_back(std::format("Area: {:03d} {}", enc.area, AreaNameFor(st, enc.area)));
         st.details.push_back(std::format("Boss slot: {}", enc.boss_slot));
     }
-    AddAction(st, kActFightEncounter, "Load area & fight");
+    AddAction(st, kActStage, "Stage retail encounter");
+    AddAction(st, kActFightEncounter, "Fight in this room");
     AddAction(st, kActWarpEncounterArea, "Warp to area");
 }
 
@@ -409,7 +405,9 @@ void SelectEnemyRow(DevRoomState& st, const runtime::DevRoom& svc, const DevRoom
     if (enemy.formation >= 0)
     {
         st.details.push_back(std::format("First formation: {}", enemy.formation));
-        AddAction(st, kActFightEnemyFormation, "Load area & fight formation");
+        AddAction(st, kActStage, "Stage retail formation");
+        AddAction(st, kActCastHere, "Use for ability tests");
+        AddAction(st, kActFightEnemyFormation, "Fight in this room");
     }
     else
     {
@@ -499,8 +497,29 @@ void SelectMasterRow(DevRoomState& st, const runtime::DevRoom& svc, const DevRoo
 
 void SelectAbilityRow(DevRoomState& st, const runtime::DevRoom& svc, const DevRoomRow& row)
 {
-    AddAction(st, kActPreviewEffect, "Preview effect");
-    if (row.synthetic)
+    if (!row.synthetic && !SandboxAbility(row.id))
+    {
+        st.details.emplace_back("Reserved disc record. No retail command.");
+        return;
+    }
+    AddAction(st, kActPreviewEffect, row.synthetic ? "Stage aura" : "Stage action");
+    AddAction(st, kActCaster, std::format("Caster  {}", kCasters[st.preview.caster].name), true);
+    if (st.preview.formation >= 0)
+    {
+        AddAction(st, kActArena,
+                  std::format("Area {}  Formation {}", st.preview.area, st.preview.formation),
+                  true);
+    }
+    else if (!st.encounters.empty())
+    {
+        const auto& arena = st.encounters[static_cast<std::size_t>(st.preview.encounter)];
+        AddAction(st, kActArena, std::format("Arena  {:02d} {}", arena.id, arena.name), true);
+    }
+    if (!row.synthetic)
+    {
+        AddAction(st, kActLoop, st.preview.loop ? "Repeat full rounds" : "Cast once", true);
+    }
+    if (row.synthetic || row.id == 0)
     {
         st.details.push_back(row.label);
         return;

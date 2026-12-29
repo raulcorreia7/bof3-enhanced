@@ -8,6 +8,43 @@
 
 namespace bof3::detail
 {
+bool ValidSandboxStage(const runtime::SandboxStage& stage, int areas, int encounters) noexcept
+{
+    using enum runtime::SandboxKind;
+    const bool field = stage.area >= 0 && stage.area < areas && stage.area != kAreaID;
+    const bool boss = stage.encounter > 0 && stage.encounter < encounters && stage.formation == -1;
+    const bool group = field && stage.encounter == -1 && stage.formation >= 0 &&
+                       stage.formation < runtime::kDevRoomFormationCount;
+    if (stage.caster < runtime::kSandboxEnemy || stage.caster > 10 || stage.caster == 9)
+    {
+        return false;
+    }
+    if (stage.dragon != -1 && (stage.kind != Ability || stage.effect != 151 || stage.dragon < 4 ||
+                               stage.dragon > 14 || stage.dragon == 10))
+    {
+        return false;
+    }
+    switch (stage.kind)
+    {
+    case Menu:
+    case Shop:
+        return stage.area == -1 && stage.encounter == -1 && stage.formation == -1;
+    case Field:
+        return field && stage.encounter == -1 && stage.formation == -1;
+    case Battle:
+        return boss || group;
+    case Ability:
+        return (boss || group) && runtime::SandboxAbility(stage.effect) &&
+               (stage.effect != 1 || stage.caster == runtime::kSandboxEnemy) &&
+               (stage.effect != 151 || (!stage.loop && (stage.caster == 0 || stage.caster == 7))) &&
+               (stage.effect != 217 || stage.caster == 10);
+    case Aura:
+        return (boss || group) && stage.effect >= 0 &&
+               static_cast<std::size_t>(stage.effect) < runtime::kPreviewAuras.size();
+    }
+    return false;
+}
+
 namespace
 {
 

@@ -1,8 +1,10 @@
 #pragma once
 
+#include "engine/settings/video_settings.h"
 #include "sdk/runtime/dev_room.h"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -51,7 +53,7 @@ struct DevRoomRow
     int extension = -1;
     int extension_record = -1;
     std::string label;
-    std::string search;
+    std::string search{};
 };
 
 struct DevRoomActionView
@@ -77,8 +79,28 @@ enum class DevRoomUIFocusState : std::uint8_t
     ActionPane,
 };
 
+struct SandboxPreview
+{
+    runtime::SandboxStage stage{};
+    std::vector<std::uint8_t> bookmark;
+    std::optional<runtime::VideoSettings> comparison;
+    int caster = 0;
+    int encounter = 0;
+    int area = -1;
+    int formation = -1;
+    std::uint64_t started = 0;
+    bool loop = false;
+    std::size_t replay_offset = 0;
+    unsigned replay_index = 0;
+    bool replay_started = false;
+};
+
 struct DevRoomState
 {
+    SandboxPreview preview;
+    std::vector<std::pair<std::size_t, std::string>> sprite_packs;
+    std::size_t active_extensions = 0;
+    std::vector<std::string> render_controls;
     bool initialized = false;
     DevRoomUIFocusState focus_state = DevRoomUIFocusState::MapView;
     int map_room = static_cast<int>(DevRoomRoom::Arena);

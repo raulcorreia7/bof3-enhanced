@@ -3,8 +3,8 @@
 The Dev Room includes the Dark Chrysm Lab in Area 190 and the Workbench overlay. Both affect live
 game state. Use a disposable save. The Dev Room never saves automatically.
 
-Enable `gameplay.developer_mode` and enter from safe idle gameplay. Assist locks do not hide the Dev
-Room.
+Enable `gameplay.developer_mode` and enter from safe idle gameplay. The Workbench respects the
+Vanilla and Hardcore assist locks.
 
 - In Developer settings, choose **Enter Dev Room** to visit the lab or **Leave Dev Room** to return.
 - Choose **Open Dev Room Workbench** or press **F9** to use the overlay from the field or main menu.
@@ -13,6 +13,86 @@ Room.
   or `devroom room <id>` to visit a built-in or registered content room.
 
 The header always shows `DEV ROOM - live save edits. Use a disposable save.`
+
+## Sandbox
+
+Open **F9 > Control Room > Sandbox** from the lab or an idle field. Pick a scene or character and
+choose **Stage on disc**. Open F9 again for **Live session**. Use **Return to bookmark** before
+starting another take. The bookmark holds a machine snapshot in memory, including the field, party,
+battle overlays, video and sound state. Return restores the room and position, flushes host audio
+and clears rewind history. Battle results also trigger return. Save files and mod settings are
+outside this snapshot. Use a disposable save and avoid saving during a take.
+
+Use **Bestiary Hall > Bosses** to stage scripted fights in their home areas. Encounters include
+Stallion (24), Dragon Zombie (32), Gaist and both torches (35), Angler (36), Sample 9 (47) and Myria
+(55). Advance any opening dialogue normally. **Enemies** lists disc records and offers **Use for
+ability tests** when the enemy belongs to a formation. The whole formation enters battle. Use
+**Training Hall > Abilities** to choose an action, caster and arena. Left and right cycle choices.
+Changing the arena switches back to scripted encounters.
+
+| Console command                  | Action                                                                  |
+| -------------------------------- | ----------------------------------------------------------------------- |
+| `devroom stage ship`             | Visit the Black Ship. Substitute any key below.                         |
+| `devroom stage Nina-adult`       | Load a party member and their field art at the farm.                    |
+| `devroom boss 35`                | Fight Gaist as adult Ryu.                                               |
+| `devroom formation 3 0`          | Stage Cedar Woods formation 0.                                          |
+| `devroom spell 91 Adult 47 loop` | Repeat Flare against Sample 9.                                          |
+| `devroom spell 93 Enemy 47`      | Have the first enemy cast Inferno.                                      |
+| `devroom spell 0 Momo 3:0`       | Use a physical attack against a field formation.                        |
+| `devroom aura 5 Leader 47`       | Apply Poison to the first enemy.                                        |
+| `devroom refill`                 | Refill the current battle's HP and AP.                                  |
+| `devroom compare`                | Switch to the Vanilla scene preset or back to the saved video settings. |
+| `devroom capture forge`          | Save a pair and setup files under `screenshots/forge`.                  |
+| `devroom return`                 | Restore the bookmark.                                                   |
+
+The spell syntax is `devroom spell <id> [caster] [encounter] [loop]`. The console defaults to
+`Leader` and encounter 47. Substitute `area:formation` for the encounter to use a retail group. The
+action list covers attack 0 and the named ability records through 227. Empty disc records stay
+reserved. Stomp (1) requires `Enemy`, Accession (151) requires `Ryu` or `Adult` and a single cast,
+and Restore Form (217) requires `Whelp`. Loops use a single action per round and raise preview HP
+limits to survive ordinary damage. Scripted events and lethal effects can end a take.
+
+- Field keys include `mine`, `chrysm`, `deis`, `zublo`, `ship`, `sea`, `farm`, `cedar` and `camp`.
+  Use `hall`, `gaist` or `sample9` for fights and `shop` or `menu` for transitions.
+- Character keys include `Ryu`, `Adult`, `Nina`, `Nina-adult`, `Garr`, `Teepo`, `Rei`, `Momo`,
+  `Peco` and `Whelp`. These also work as caster names. `Leader` keeps the current party.
+- Dragon keys include `kaiser`, `trygon`, `wildfire`, `tiamat`, `myrmidon`, `mammoth` and `pygmy`.
+  Each starts Accession with a disc gene recipe against Sample 9.
+
+The Sandbox also lists display settings for lighting, shadows, water, weather, battle reveal,
+viewport (4:3 through 32:9) and UI font. The session view samples frame and draw time, batches,
+triangles and enabled sprite packs. Toggling a sprite extension affects its entire asset pack.
+Manage packs containing scripts or native code through Mods. The comparison uses 2D HD+ when
+starting from the Vanilla scene preset. Only a separate `--vanilla` run tests process parity.
+
+### Replaying a take
+
+Capture writes `vanilla.png` and `enhanced.png` at 1280x720 on one game tick. Reusing an output name
+replaces the previous files. The Workbench uses the name `devroom`. The two TOML files serve
+different purposes.
+
+- `setup.toml` contains a single simulator preview key in the format used by `tools/preview.py` or a
+  menu request. The comments preserve the full command and delay. A single key can replay only the
+  base effect, encounter, room or area.
+- `suite.toml` is a `tools/simulate.py` smoke case. Run with
+  `--suite-file suite.toml --suite devroom` and `--snapshot` pointing to a compatible field
+  snapshot. It uses the supported area, battle group, learned magic or menu fields. The suite cannot
+  inject a specific battle turn.
+
+For the full sequence, start with the same game build, disc, field snapshot, settings, packs and
+input. Use a separate setup file containing `preview_room = 4` to enter the lab. For example,
+
+```sh
+bof3-enhanced --disc "$BOF3_DISC" --offscreen --renderer vulkan --fast-cd-load \
+  --load-snapshot field.b3s --sim-setup room.toml --set gameplay.developer_mode=true \
+  --set video.scene_preset=hd2d_plus --frames 5000 \
+  --ui-open "dev_room.stage ship@450|spell 91 Adult 47 loop@530"
+```
+
+The delay after `@` counts VBlanks from a successful start. Each timed take captures and restores
+before the next one starts. Outputs use `devroom`, `devroom-1` and so on. Omit the delay for a
+single live take with ordinary `--shot` frame selection. This route needs the offscreen UI pass. A
+headless run can still use the simulator keys directly.
 
 ## Menu-only safe entry and zero random encounters
 

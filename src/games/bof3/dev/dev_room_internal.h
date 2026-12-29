@@ -71,9 +71,33 @@ struct PendingAction
     std::uint8_t saved_last_cell_type = 0U;
 };
 
+enum class SandboxStep : std::uint8_t
+{
+    Idle,
+    Chapter,
+    PartyCode,
+    PartyArt,
+    Launch,
+    Watching,
+    Armed,
+    Playing,
+    Finished,
+    Return
+};
+
+struct SandboxSession
+{
+    runtime::SandboxStage stage{};
+    SandboxStep step = SandboxStep::Idle;
+    DevRoomStateMachine bookmark{};
+    int bgm = 0;
+    bool entered_battle = false;
+};
+
 struct DevRoomRuntime
 {
     DevRoomStateMachine state{};
+    SandboxSession sandbox{};
     Fsm& fsm = state.fsm;
     PendingAction pending{};
     int active_bgm_id = 1;
@@ -170,6 +194,8 @@ void EnforceDevRoomBounds();
 void UpdateWorldRoomStations();
 [[nodiscard]] bool DevRoomEnterRoom(int room_id);
 [[nodiscard]] bool DevRoomReturnToHall();
+void TickSandbox();
+[[nodiscard]] bool RefillSandbox();
 void BindWorldServices(runtime::DevRoom& services);
 
 // ---- Catalog, disc scan, and state editors (dev_room_catalog.cpp) ------------

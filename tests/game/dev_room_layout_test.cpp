@@ -1156,3 +1156,58 @@ TEST_CASE("dev room safe entry gate blocks title, credits, scripts, transitions,
     bad.area_request_id = 12;
     CHECK_FALSE(layout::CanSafelyEnterDevRoomFromField(bad));
 }
+
+TEST_CASE("Sandbox validates disc action, side and arena before a preview can mutate the party")
+{
+    using enum runtime::SandboxKind;
+    const auto valid = [](runtime::SandboxStage stage)
+    { return layout::ValidSandboxStage(stage, 199, 56); };
+    CHECK(valid({Field, 136}));
+    CHECK_FALSE(valid({Field, layout::kAreaID}));
+    CHECK_FALSE(valid({Field, 199}));
+    CHECK(valid({Battle, -1, 35}));
+    CHECK(valid({Battle, -1, 55}));
+    CHECK_FALSE(valid({Battle, -1, 56}));
+    CHECK_FALSE(valid({Battle, 120, 35, 0}));
+    CHECK(valid({Battle, 24, -1, 7}));
+    CHECK_FALSE(valid({Battle, 24, -1, 8}));
+    CHECK(valid({Ability, -1, 47, -1, 7, 0}));
+    CHECK(valid({Ability, -1, 35, -1, runtime::kSandboxEnemy, 1}));
+    CHECK_FALSE(valid({Ability, -1, 35, -1, 0, 1}));
+    CHECK(valid({Ability, 13, -1, 0, 10, 215, true}));
+    CHECK(valid({Ability, -1, 55, -1, runtime::kSandboxEnemy, 227}));
+    CHECK_FALSE(valid({Ability, -1, 55, -1, 0, 228}));
+    CHECK_FALSE(valid({Ability, -1, 55, -1, 11, 91}));
+    CHECK_FALSE(valid({Ability, -1, 55, -1, 1, 111}));
+    CHECK(valid({Ability, -1, 47, -1, 7, 151, false, 5}));
+    CHECK_FALSE(valid({Ability, -1, 47, -1, 1, 151}));
+    CHECK_FALSE(valid({Ability, -1, 47, -1, 7, 151, true}));
+    CHECK_FALSE(valid({Ability, -1, 47, -1, 7, 151, false, 15}));
+    CHECK_FALSE(valid({Ability, -1, 47, -1, 7, 217}));
+    CHECK_FALSE(valid({Aura, -1, 35, -1, 0, -1}));
+    constexpr int count = static_cast<int>(runtime::kPreviewAuras.size());
+    for (int i = 0; i < count; ++i)
+    {
+        CHECK(valid({Aura, -1, 35, -1, 0, i}));
+    }
+    CHECK_FALSE(valid({Aura, -1, 35, -1, 0, count}));
+}
+
+TEST_CASE("Sandbox query is optional and does not enumerate as a mod")
+{
+    runtime::DevRoom services{};
+    CHECK(runtime::Sandbox(services) == nullptr);
+    services.extension = [](int index, runtime::DevRoomExtension& out)
+    {
+        static runtime::SandboxServices api{.active = [] { return true; }};
+        out = {.name = "sandbox.1", .context = &api};
+        return index == runtime::kSandboxQuery;
+    };
+    CHECK(runtime::Sandbox(services) != nullptr);
+    if (const auto* api = runtime::Sandbox(services))
+    {
+        CHECK(api->active());
+    }
+    runtime::DevRoomExtension record{};
+    CHECK_FALSE(services.extension(0, record));
+}
