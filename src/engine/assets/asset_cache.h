@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -25,13 +26,13 @@ class DiskWorker;
 
 struct AssetCacheConfig
 {
-    static constexpr std::size_t kDefaultMaxBytes = 16UZ * 1024UZ * 1024UZ;
-    static constexpr std::size_t kDefaultMaxEntries = 256UZ;
+    static constexpr std::size_t kDefaultMaxBytes = std::numeric_limits<std::size_t>::max();
+    static constexpr std::size_t kDefaultMaxEntries = std::numeric_limits<std::size_t>::max();
 
     std::size_t max_bytes = kDefaultMaxBytes;
     std::size_t max_entries = kDefaultMaxEntries;
 
-    // Scales default LRU cache caps to host RAM (RPi3 <=2 GiB friendly).
+    // Host RAM guides retention only. Eviction never limits asset reads.
     [[nodiscard]] static constexpr AssetCacheConfig ForSystemRamMiB(int system_ram_mib) noexcept
     {
         constexpr std::size_t kBaseBytes = 4UZ * 1024UZ * 1024UZ;

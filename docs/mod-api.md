@@ -78,20 +78,20 @@ function hooks are host-specific.
 
 ## Settings and buttons
 
-Use up to 128 rows per pack, counting rows added in Luau. Each needs a unique `key` of 1 to 32
-lowercase letters, digits or underscores and a `label` of 1 to 64 bytes. Optional `help` takes up to
-256 bytes. Declare parents and condition inputs before their children. `parent` names a page.
-`visible_when` and `enabled_when` each compare one earlier setting with a typed literal, for example
-`enabled_when = { mode = "custom" }`. Hidden rows disappear. Disabled rows stay visible.
+Give each row a unique `key` using lowercase letters, digits or underscores and a nonempty `label`.
+Use `help` for longer explanations. Declare parents and condition inputs before their children.
+`parent` names a page. `visible_when` and `enabled_when` each compare one earlier setting with a
+typed literal, for example `enabled_when = { mode = "custom" }`. Hidden rows disappear. Disabled
+rows stay visible.
 
-| Type                         | Additional fields                                                                                       |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `bool` or `toggle`           | `default` as a Boolean                                                                                  |
-| `int` or `slider`            | Integer `default`, `min`, `max`, optional positive `step` and display `unit`                            |
-| `choice` or `enum`           | `options` or `choices` as up to 32 unique strings, `default` as a string and optional parallel `labels` |
-| `action` or `button`         | Bind the key with `ui.menu.action(key, callback)`                                                       |
-| `section`                    | Heading                                                                                                 |
-| `page`, `group` or `submenu` | Nested page                                                                                             |
+| Type                         | Additional fields                                                                              |
+| ---------------------------- | ---------------------------------------------------------------------------------------------- |
+| `bool` or `toggle`           | `default` as a Boolean                                                                         |
+| `int` or `slider`            | Integer `default`, `min`, `max`, optional positive `step` and display `unit`                   |
+| `choice` or `enum`           | `options` or `choices` as unique strings, `default` as a string and optional parallel `labels` |
+| `action` or `button`         | Bind the key with `ui.menu.action(key, callback)`                                              |
+| `section`                    | Heading                                                                                        |
+| `page`, `group` or `submenu` | Nested page                                                                                    |
 
 Read and change values with `mod.settings.get(key)` and `mod.settings.set(key, value)`. Choices use
 option IDs even if labels change. Reads see changes in the same callback. The host persists
@@ -178,9 +178,8 @@ Cycles and missing modules raise an error. There is no host file, shell, network
 With `--mods-dir DIR`, the loader also accepts `DIR/id/mod.toml` and a sibling `scripts/` directory.
 Add `--watch-mods` to check every 60 VBlanks. Only the changed pack reloads. A failed edit leaves
 the previous VM running. Manifest changes require a restart. Reload preserves the per-pack RNG and
-flat `mod.storage` string keys with string, number or Boolean values. Keep storage below 16,384
-entries and 2 MiB of keys and values. Timers, module caches and callbacks start fresh. Already
-applied gameplay changes survive. Use absolute patches on reload. Restart to return to stock data.
+the contents of `mod.storage`. Timers, module caches and callbacks start fresh. Already applied
+gameplay changes survive. Use absolute patches on reload. Restart to return to stock data.
 
 | Capability        | Grants                                                                       |
 | ----------------- | ---------------------------------------------------------------------------- |
@@ -190,14 +189,14 @@ applied gameplay changes survive. Use absolute patches on reload. Restart to ret
 | `battle.write`    | Live battlers, encounter requests and turn swaps                             |
 | `data.write`      | Named data patches outside the data stage                                    |
 | `text.read`       | `text.get(key, fallback)` for Enhanced localization strings                  |
-| `text.write`      | `text.patch(key, value)` at load, up to 256 valid catalog entries            |
+| `text.write`      | `text.patch(key, value)` for valid catalog entries                           |
 | `internals`       | Only declared paths after consent to this exact pack                         |
 
 Use `mod.log`, `mod.warn` and `mod.error` with `--log-level info --log-file mod.log`. Errors include
-pack and failure count. Three failed calls disable that VM. Exhausting its heap disables it
-immediately. `heap_mb` defaults to 16 (1-64), `interrupts` to 100000 (1-1000000) per call.
-Interrupts are Luau safepoints. Per invocation the host allows 1024 staged actions and 1024 writes.
-A hook accepts 64 handlers. Text arguments are limited to 512 bytes without NUL.
+pack and failure count. Ordinary VMs stop after three failed calls. Set a positive `heap_mb` to
+limit the heap or a positive `interrupts` to limit Luau safepoints per call. Omit these fields for
+no budget. Setting `interrupts = 0` also disables that budget. A runaway script can stall the game
+or exhaust system memory. Only enable packs you trust. Text arguments must be free of NUL bytes.
 
 ## Data tables
 
@@ -290,9 +289,9 @@ to the built-in Dev Room through `runtime::DevRoomRegisterExtension` and
   masks on changes. `input.bind(mask, fn)` reacts to presses. `input.held`, `pressed` and `released`
   return the mask, or a Boolean when passed a mask.
 - `ui.hud(fn)` registers a frame callback. Draw `ui.text`, `ui.rect`, `ui.panel` and `ui.bar` in a
-  centered 1280 × 720 safe frame using RGB integers. The queue holds 256 draws per frame across
-  packs. Use `ui.toast` for a short message. Use `--offscreen --shot 120 --out build/hud` to capture
-  the overlay. Headless screenshots show the game layer.
+  centered 1280 × 720 safe frame using RGB integers. Use `ui.toast` for a short message. Use
+  `--offscreen --shot 120 --out build/hud` to capture the overlay. Headless screenshots show the
+  game layer.
 - `audio.sfx(id)` plays section sounds 0-23. `audio.cue("cancel")` and `audio.cue("confirm")` play
   menu cues. `audio.bgm()` reads the saved track ID.
 
@@ -308,29 +307,31 @@ express the change. The player must approve the exact manifest and script payloa
 Changing a module invalidates that approval. Consent cannot be granted by a script.
 
 `mem.sym("g_Items")` resolves an allowed data table. `mem.read_bytes(address, size)` and
-`mem.write_bytes(address, bytes)` transfer 1-4096 bytes within one validated span (up to 65536 bytes
-with `api = 1` unrestricted budgets). Integer helpers use `u8`, `u16`, `u32`, `i16` and `i32`
-suffixes in little-endian order. Under `internals = ["memory"]` alone, only the low 64 KiB of guest
-RAM and selected pointer-free resident tables are exposed. Under `internals = ["ram"]` (or
-`["unrestricted"]`), the full 2 MiB PS1 RAM, 1 KiB scratchpad and 15 named resident globals are
-available via `mem.symbols()` and `mem.sym(name)`. Prefer `data.patch` for validated edits.
+`mem.write_bytes(address, bytes)` transfer bytes within one validated span. Integer helpers use
+`u8`, `u16`, `u32`, `i16` and `i32` suffixes in little-endian order. Under `internals = ["memory"]`
+alone, only the low 64 KiB of guest RAM and selected pointer-free resident tables are exposed. Under
+`internals = ["ram"]` (or `["unrestricted"]`), the full 2 MiB PS1 RAM, 1 KiB scratchpad and 15 named
+resident globals are available via `mem.symbols()` and `mem.sym(name)`. Prefer `data.patch` for
+validated edits.
 
 ## Unblocked SDK additions (`api = 1`)
 
 - **Hybrid packs:** A single `mod.toml` may combine `api = 1` scripts with `theme`, `profile`,
-  `localization`, `emblem`, `font`, `textures = true`, and native plugin payloads. Read pack-local
-  files safely with `mod.read_asset(path)` and `mod.list_assets(prefix?)` (rejects `..`, absolute
-  paths, NUL bytes, and symlinks).
+  `localization`, `emblem`, `font`, `textures = true`, and native plugin payloads. Use the same pack
+  layout in a ZIP or a development directory.
+- With `asset.read`, call `mod.list_assets("data/")` to discover files.
+  `mod.read_asset("data/rules.json")` returns the file as a binary-safe string. Parse JSON, TOML or
+  binary tables in your mod. For large files, `mod.read_asset("data/table.bin", offset, length)`
+  reads up to `length` bytes from a zero-based byte offset. It returns an empty string at EOF and
+  `nil` for invalid paths, offsets beyond EOF or read errors. Paths are relative to the pack.
+  Absolute paths, traversal, NUL bytes and loose symlinks are rejected.
+- Native plugins can query `asset_size` and call `read_asset` with a caller-owned buffer. Check
+  `NativeModHost.struct_size` and the callback pointers at initialization, then retain the callbacks
+  and `asset_context` through shutdown. Normal native plugin consent and digest checks apply.
 - **Capabilities & developer override:** Manifest capabilities now include `field.write`,
   `audio.write`, `settings.write`, `input.write`, `render.write`, `dev.write`, `asset.read`, and
   `unrestricted` (or `"*"`). Launch with `--unrestricted-mods` to bypass per-mod consent prompts
   outside `--vanilla` and RetroAchievements Hardcore.
-- **Lifted ceilings & defaults:** Default script budgets are 32 MiB heap (configurable 1-512 MiB),
-  1,000,000 interrupts (0 disables the interrupt limit), 1024 settings/lists, 2048 settings rows,
-  4096 draw commands per frame, 1024 timers per pack, 256 hooks/API, 1024 registered functions,
-  65536 bytes per memory transfer, 16 MiB persistent `mod.storage`, and 256 KiB custom event
-  payloads. Direct `Vm::Create` callers retain strict defaults unless they opt into
-  `Limits::Unblocked(...)`.
 - **Dynamic hooks & chained replacements:** `mod.on`, `mod.filter`, `mod.func`, `mod.opcode`, and
   `mod.on_custom` return integer handles that can be unregistered with `mod.off(handle)`. Runtime
   hook registration and `data.override` / `text.patch` are allowed in live sessions. Multiple mods

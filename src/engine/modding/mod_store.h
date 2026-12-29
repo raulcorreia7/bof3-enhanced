@@ -25,9 +25,8 @@ class CatalogProvider;
 
 inline constexpr std::string_view kDefaultModCatalogURL =
     "https://github.com/raulcorreia7/bof3-mods/releases/latest/download/catalog.toml";
-inline constexpr std::size_t kMaxModCatalogBytes = 256UZ * 1024UZ;
-inline constexpr std::size_t kMaxModPackBytes = 256UZ * 1024UZ * 1024UZ;
-inline constexpr std::size_t kMaxStoreCatalogEntries = 512UZ;
+inline constexpr std::size_t kMaxModCatalogBytes = std::vector<std::byte>{}.max_size();
+inline constexpr std::size_t kMaxModPackBytes = std::vector<std::byte>{}.max_size();
 
 struct StorePackEntry
 {

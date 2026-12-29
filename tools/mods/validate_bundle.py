@@ -7,14 +7,7 @@ import tomllib
 import zipfile
 from pathlib import Path
 
-ARCHIVE_LIMIT = 256 * 1024 * 1024
-PAYLOAD_LIMITS = {
-    "theme": 64 * 1024,
-    "profile": 64 * 1024,
-    "ui_layout": 64 * 1024,
-    "brightmaps": 64 * 1024,
-    "mapping": 64 * 1024,
-}
+PAYLOAD_FILES = {"theme", "profile", "ui_layout", "scaling_rules", "brightmaps", "mapping"}
 BOOL_PAYLOAD_KEYS = {"scripts", "textures", "movie", "media"}
 COMMON_KEYS = {
     "schema",
@@ -41,12 +34,10 @@ SCRIPT_KEYS = {
 
 
 def validate(path: Path) -> None:
-    if path.is_symlink() or not path.is_file() or path.stat().st_size > ARCHIVE_LIMIT:
-        raise ValueError("expected a regular ZIP pack file of at most 256 MiB")
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("expected a regular ZIP pack file")
     with zipfile.ZipFile(path) as archive:
         entries = archive.infolist()
-        if len(entries) > 1024 or sum(entry.file_size for entry in entries) > ARCHIVE_LIMIT:
-            raise ValueError("archive exceeds the entry or uncompressed size limit")
         names = set()
         for entry in entries:
             name = entry.filename.rstrip("/")
@@ -61,11 +52,8 @@ def validate(path: Path) -> None:
                 raise ValueError(f"unsupported archive entry {entry.filename!r}")
             names.add(name)
 
-        document = read_text(archive, "mod.toml", 64 * 1024)
+        document = read_text(archive, "mod.toml")
         manifest = tomllib.loads(document)
-        has_scripts = "api" in manifest or manifest.get("scripts") is True
-        if not has_scripts and len(document.encode()) > 4096:
-            raise ValueError("oversized asset manifest")
         validate_payload(archive, manifest, path)
         if bad_entry := archive.testzip():
             raise ValueError(f"corrupt archive entry {bad_entry!r}")
@@ -93,7 +81,9 @@ def _check_manifest_metadata(manifest: dict) -> None:
     for key in ("id", "name", "description", "version", "author", "category", "min_engine_version"):
         value = manifest.get(key)
         if value is not None and (
-            not isinstance(value, str) or not 1 <= len(value.encode()) <= 128
+            not isinstance(value, str)
+            or not value
+            or any(ord(char) < 32 or ord(char) == 127 for char in value)
         ):
             raise ValueError(f"invalid {key} in mod.toml")
 
@@ -127,13 +117,13 @@ def validate_payload(archive: zipfile.ZipFile, manifest: dict, path: Path) -> No
 
     has_scripts = "api" in manifest or manifest.get("scripts") is True
     active_bools = {key for key in BOOL_PAYLOAD_KEYS if manifest.get(key) is True}
-    active_files = {key for key in PAYLOAD_LIMITS if key in manifest}
+    active_files = {key for key in PAYLOAD_FILES if key in manifest}
     if not has_scripts and not active_bools and not active_files:
         raise ValueError(
             "expected at least one payload (scripts, textures, movie, media, theme, or profile)"
         )
 
-    allowed = COMMON_KEYS | set(PAYLOAD_LIMITS) | BOOL_PAYLOAD_KEYS
+    allowed = COMMON_KEYS | PAYLOAD_FILES | BOOL_PAYLOAD_KEYS
     if has_scripts:
         allowed |= SCRIPT_KEYS
     if "theme" in active_files:
@@ -146,9 +136,9 @@ def validate_payload(archive: zipfile.ZipFile, manifest: dict, path: Path) -> No
     if has_scripts:
         validate_scripts(archive, manifest)
     for key in active_files:
-        read_text(archive, manifest[key], PAYLOAD_LIMITS[key])
-    if "emblem" in manifest:
-        read_text(archive, manifest["emblem"], 256)
+        read_text(archive, manifest[key])
+    if "emblem" in manifest and len(read_text(archive, manifest["emblem"]).encode()) != 256:
+        raise ValueError("expected a 16 by 16 emblem")
     if manifest.get("movie") is True:
         _check_movie_entries(archive)
 
@@ -173,18 +163,16 @@ def validate_scripts(archive: zipfile.ZipFile, manifest: dict) -> None:
         for entry in files
     ):
         raise ValueError("missing script entry point")
-    if len(files) > 128 or sum(entry.file_size for entry in files) > 2 * 1024 * 1024:
-        raise ValueError("too many scripts or too much source")
     for entry in files:
         name = entry.filename.removeprefix("scripts/")
-        if ".." in name or not re.fullmatch(r"[a-z0-9_./-]{1,128}", name):
+        if ".." in name or not re.fullmatch(r"[a-z0-9_./-]+", name):
             raise ValueError(f"invalid script path {name!r}")
-        read_text(archive, entry.filename, 256 * 1024)
+        read_text(archive, entry.filename)
 
 
-def read_text(archive: zipfile.ZipFile, entry: str, limit: int) -> str:
-    if not isinstance(entry, str) or not 1 <= archive.getinfo(entry).file_size <= limit:
-        raise ValueError(f"missing, empty or oversized entry {entry!r}")
+def read_text(archive: zipfile.ZipFile, entry: str) -> str:
+    if not isinstance(entry, str) or not archive.getinfo(entry).file_size:
+        raise ValueError(f"missing or empty entry {entry!r}")
     text = archive.read(entry).decode("utf-8")
     if "\x00" in text:
         raise ValueError(f"NUL in text entry {entry!r}")
@@ -195,8 +183,6 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("packs", nargs="+", type=Path)
     packs = parser.parse_args().packs
-    if len(packs) > 32:
-        parser.error("the bundle exceeds the 32-pack discovery limit")
     for path in packs:
         try:
             validate(path)

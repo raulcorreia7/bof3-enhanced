@@ -251,6 +251,15 @@ TEST_CASE("mod_manifest: save envelope")
     CHECK(check.status == SaveEnvelopeStatus::Match);
     CHECK(check.warning.empty());
 
+    SaveStateEnvelope many = env;
+    for (std::size_t i = 0; i < 2049U; ++i)
+    {
+        many.enabled_mods.push_back(std::format("mod-{} script {}", i, many.disc_sha256));
+    }
+    CHECK(WriteSaveSlotAtomic(slot, raw, many, err));
+    CHECK(ReadSaveSlotWithEnvelope(slot, many, loaded, check, err));
+    CHECK(check.status == SaveEnvelopeStatus::Match);
+
     SaveStateEnvelope diff = env;
     diff.disc_sha256 = std::string(64U, 'b');
     diff.toggles_digest = ComputeTogglesDigest("vanilla=false leveling=400");
@@ -281,7 +290,7 @@ profile = "profile.toml"
 localization = "lang.toml"
 capabilities = ["field.write", "audio.write", "settings.write", "input.write", "render.write",
                 "dev.write", "asset.read", "unrestricted"]
-heap_mb = 64
+heap_mb = 1024
 interrupts = 0
 )";
     const auto parsed = modding::ParseCatalogManifest(kHybridManifest);
@@ -310,7 +319,7 @@ interrupts = 0
     CHECK(pack->version.value_or("") == "1.2.3");
     CHECK(pack->category.value_or("") == "hybrid");
     CHECK(pack->min_engine_version.value_or("") == "0.6.0");
-    CHECK(pack->script->heap_mb == 64);
+    CHECK(pack->script->heap_mb == 1024);
     CHECK(pack->script->interrupts == 0);
     const auto caps = pack->script->capabilities;
     using Cap = modding::Capability;

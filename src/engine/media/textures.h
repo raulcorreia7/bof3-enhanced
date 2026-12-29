@@ -19,7 +19,6 @@ struct Options;
 struct Settings;
 
 inline constexpr std::string_view kRenderSettingsPath = "media/materials/render.toml";
-inline constexpr std::size_t kMaxRenderTOMLBytes = 256UZ * 1024;
 inline constexpr std::array<std::string_view, 4> kBrightmapSuffixes = {
     "",
     "_e",

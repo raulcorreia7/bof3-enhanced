@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <cstring>
 #include <format>
+#include <limits>
 #include <lua.h>
 #include <lualib.h>
 #include <optional>
@@ -139,7 +140,6 @@ int LuaUIToastDismiss(lua_State* state)
 
 int LuaUILayerSet(lua_State* state)
 {
-    constexpr std::size_t kMaxLayerCommands = 512U;
     constexpr int kMinLayerZ = -1000;
     constexpr int kMaxLayerZ = 1000;
     auto& self = VmImpl::Self(state);
@@ -148,8 +148,7 @@ int LuaUILayerSet(lua_State* state)
     const int z_order = lua_isnoneornil(state, kThirdArgIdx)
                             ? 0
                             : VmImpl::Integer(state, kThirdArgIdx, kMinLayerZ, kMaxLayerZ);
-    const std::size_t count = std::min<std::size_t>(
-        static_cast<std::size_t>(lua_objlen(state, kSecondArgIdx)), kMaxLayerCommands);
+    const std::size_t count = static_cast<std::size_t>(lua_objlen(state, kSecondArgIdx));
     std::vector<DrawCommand> commands;
     commands.reserve(count);
     for (std::size_t i = 1U; i <= count; ++i)
@@ -1541,7 +1540,9 @@ int LuaMemory(lua_State* state)
     auto& self = VmImpl::Self(state);
     const auto address = CheckExactInt(state, 1, 0, UINT32_MAX);
     const auto size = static_cast<std::uint32_t>(
-        VmImpl::Integer(state, 2, 1, static_cast<int>(self.m_limits.max_transfer)));
+        VmImpl::Integer(state, 2, 1,
+                        static_cast<int>(std::min<std::size_t>(self.m_limits.max_transfer,
+                                                               std::numeric_limits<int>::max()))));
     const int full_ram = (self.HasInternal("ram") || self.HasInternal("unrestricted")) ? 1 : 0;
     std::uint8_t* ptr = nullptr;
     if (address)
@@ -1576,7 +1577,7 @@ int LuaMenuRegister(lua_State* state)
     auto& self = VmImpl::Self(state);
     std::size_t length = 0;
     const char* text = luaL_checklstring(state, 1, &length);
-    if (!self.m_in_load || !self.m_menu.append || length > VmImpl::kMaxTransfer ||
+    if (!self.m_in_load || !self.m_menu.append || length > self.m_limits.max_transfer ||
         !self.m_menu.append({text, length}))
     {
         luaL_error(state, "invalid, duplicate or late menu registration");
@@ -1700,10 +1701,9 @@ int LuaText(lua_State* state)
     {
         luaL_error(state, "text.patch requires text.write during load");
     }
-    constexpr std::size_t kMaxScriptTextEntries = 65536U;
-    if (!self.m_valid_text(key, value) || self.m_text.size() >= kMaxScriptTextEntries)
+    if (!self.m_valid_text(key, value))
     {
-        luaL_error(state, "invalid translation or catalog limit reached");
+        luaL_error(state, "invalid translation");
     }
     self.m_text[key] = value;
     return 0;

@@ -102,8 +102,8 @@ struct Manifest
     std::optional<std::string> author;
     std::uint32_t capabilities = 0;
     std::vector<std::string> grants;
-    int heap_mb = 32;
-    int interrupts = 1000000;
+    int heap_mb = 0;
+    int interrupts = 0;
     std::vector<Dependency> dependencies;
     std::vector<Setting> settings;
     std::size_t declared = 0;

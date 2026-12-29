@@ -38,8 +38,6 @@ constexpr std::uint64_t kFnvPrime = 0x100000001B3ULL;
 constexpr int kXoshiroRotA = 23;
 constexpr unsigned kXoshiroShiftB = 17U;
 constexpr int kXoshiroRotC = 45;
-constexpr std::size_t kMaxCustomEventLen = 128U;
-constexpr std::size_t kMaxCustomKeys = 256U;
 constexpr int kMaxEncodeDepth = 16;
 constexpr int kCodecThirdArgIdx = 3;
 
@@ -58,7 +56,6 @@ bool AppendChecked(std::string& out, std::string_view chunk, std::size_t max_byt
 
 constexpr std::size_t kTableEncodeOverhead = 16U;
 constexpr std::size_t kDecimalBase = 10U;
-constexpr std::size_t kMaxTableCount = 65536U;
 
 bool EncodeTableEntry(lua_State* state, std::string& key_enc, std::string& val_enc,
                       std::size_t max_bytes, std::size_t& total, int depth,
@@ -259,7 +256,7 @@ bool DecodeBoolPayload(lua_State* state, std::string_view& rest)
 
 bool DecodeTableInner(lua_State* state, std::string_view& rest, std::size_t len, int depth)
 {
-    if (len > kMaxTableCount)
+    if (len > rest.size() / 2U)
     {
         return false;
     }
@@ -369,7 +366,7 @@ std::optional<std::string> EncodeScalar(lua_State* state, int index, std::size_t
 bool AppendCustomTableEntry(lua_State* state, std::vector<std::pair<std::string, std::string>>& out,
                             std::size_t& bytes, std::size_t max_bytes)
 {
-    if (out.size() >= kMaxCustomKeys || lua_type(state, -2) != LUA_TSTRING)
+    if (lua_type(state, -2) != LUA_TSTRING)
     {
         return false;
     }
@@ -377,7 +374,7 @@ bool AppendCustomTableEntry(lua_State* state, std::vector<std::pair<std::string,
     const char* key_ptr = lua_tolstring(state, -2, &key_len);
     std::string key = EscapeToken({key_ptr, key_len});
     const auto val = EncodeScalar(state, -1, max_bytes);
-    if (!val || key.size() + val->size() + 2U > max_bytes - bytes)
+    if (!val || bytes > max_bytes || key.size() + val->size() + 2U > max_bytes - bytes)
     {
         return false;
     }
@@ -427,7 +424,7 @@ std::size_t FindUnescapedEquals(std::string_view line) noexcept
     return eq;
 }
 
-void DecodeCustomTableLine(lua_State* state, std::string_view line, std::size_t& count)
+void DecodeCustomTableLine(lua_State* state, std::string_view line)
 {
     const std::size_t eq = FindUnescapedEquals(line);
     if (eq >= line.size())
@@ -441,7 +438,6 @@ void DecodeCustomTableLine(lua_State* state, std::string_view line, std::size_t&
         lua_pushnil(state);
     }
     lua_rawset(state, -kCodecThirdArgIdx);
-    ++count;
 }
 
 std::optional<std::string> EncodeStorageValue(lua_State* state, std::size_t max_bytes)
@@ -699,7 +695,7 @@ std::string FormatLuaValue(lua_State* state, int index)
 
 bool IsValidCustomEvent(std::string_view name) noexcept
 {
-    if (name.empty() || name.size() > kMaxCustomEventLen)
+    if (name.empty())
     {
         return false;
     }
@@ -779,19 +775,18 @@ void DecodeCustomPayload(lua_State* state, std::string_view payload)
     }
     lua_newtable(state);
     std::string_view rest = payload.substr(2);
-    std::size_t count = 0U;
-    while (!rest.empty() && count < kMaxCustomKeys)
+    while (!rest.empty())
     {
         const std::string_view line = rest.substr(0, rest.find('\n'));
         rest.remove_prefix(std::min(line.size() + 1U, rest.size()));
-        DecodeCustomTableLine(state, line, count);
+        DecodeCustomTableLine(state, line);
     }
 }
 
 std::string SerializeStorageTable(lua_State* thread, int storage_ref, std::size_t max_entries,
                                   std::size_t max_bytes)
 {
-    std::size_t remaining = max_bytes;
+    std::size_t remaining = std::min(max_bytes, std::string{}.max_size());
     lua_getref(thread, storage_ref);
     std::vector<std::pair<std::string, std::string>> entries;
     lua_pushnil(thread);

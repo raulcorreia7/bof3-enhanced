@@ -6,6 +6,11 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Large ZIP packs and development directories can supply custom data, scripts and replacement assets
+  without fixed pack or file quotas. Luau and native mods can read data in chunks.
+
 ## [0.15.3] - 2026-12-29
 
 ### Fixed

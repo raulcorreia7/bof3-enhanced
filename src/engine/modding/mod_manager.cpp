@@ -47,14 +47,14 @@ using namespace runtime;
 
 namespace
 {
-std::vector<std::filesystem::path> ArchivePaths(std::span<const InstalledMod> items,
+std::vector<std::filesystem::path> EnabledPaths(std::span<const InstalledMod> items,
                                                 bool ModPack::* payload)
 {
     std::vector<std::filesystem::path> paths;
     for (const auto& item : items)
     {
         const auto& pack = item.pack;
-        if (item.enabled && pack.*payload && pack.from_archive && !pack.source_path.empty())
+        if (item.enabled && pack.*payload && !pack.source_path.empty())
         {
             paths.push_back(pack.source_path);
         }
@@ -138,22 +138,20 @@ std::string SelectionKey(const ModPack& pack)
     return std::format("{} {} {}", pack.id, kind, digest);
 }
 
-std::set<std::string> ReadSelection(const std::filesystem::path& file,
-                                    std::size_t max_lines = 4U * kMaxCatalogPacks)
+std::set<std::string> ReadSelection(const std::filesystem::path& file)
 {
-    constexpr std::size_t kMaxSelectionBytes = 4UZ * 1024UZ * 1024UZ;
     std::set<std::string> keys;
     if (file.empty())
     {
         return keys;
     }
-    const auto bytes = core::fs::ReadFileBytes(file, nullptr, kMaxSelectionBytes);
+    const auto bytes = core::fs::ReadFileBytes(file);
     if (!bytes)
     {
         return keys;
     }
     std::string_view remaining(reinterpret_cast<const char*>(bytes->data()), bytes->size());
-    while (!remaining.empty() && keys.size() < max_lines)
+    while (!remaining.empty())
     {
         const std::size_t nl = remaining.find('\n');
         std::string_view line = nl == std::string_view::npos ? remaining : remaining.substr(0U, nl);
@@ -811,8 +809,7 @@ namespace
 {
 void LoadSavedValues(const std::filesystem::path& file, std::map<std::string, std::string>& out)
 {
-    constexpr std::size_t kMaxValues = 16384;
-    for (const auto& line : ReadSelection(file, kMaxValues))
+    for (const auto& line : ReadSelection(file))
     {
         const auto first = line.find(' ');
         if (first == std::string::npos)
@@ -850,7 +847,6 @@ bool ModManager::Open(const Options& options, const std::filesystem::path& exe_d
     }
     if (!settings_dir.empty())
     {
-        constexpr std::size_t kMaxConsent = 16384;
         m_impl->consent_file = settings_dir / "mods.internals";
         m_impl->values_file = settings_dir / "mods.settings";
         m_impl->storage_dir = settings_dir / "mod-storage";
@@ -858,7 +854,7 @@ bool ModManager::Open(const Options& options, const std::filesystem::path& exe_d
         {
             m_impl->native_cache_dir = settings_dir / "cache" / "native-mods";
         }
-        m_impl->consent = ReadSelection(m_impl->consent_file, kMaxConsent);
+        m_impl->consent = ReadSelection(m_impl->consent_file);
         LoadSavedValues(m_impl->values_file, m_impl->values);
     }
     Discover(options.mods_dir, exe_dir, settings_dir);
@@ -973,7 +969,7 @@ std::optional<ModPack> StageAndCommitPack(const std::filesystem::path& directory
 
 bool ModManager::Install(std::string_view id, std::span<const std::uint8_t> bytes)
 {
-    if (!CanInstall() || !ValidModID(id) || bytes.empty() || bytes.size() > kArchiveLimit)
+    if (!CanInstall() || !ValidModID(id) || bytes.empty())
     {
         return false;
     }
@@ -1488,12 +1484,12 @@ bool ModManager::LoadNativePlugin(const ModPack& pack)
 
 std::vector<std::filesystem::path> ModManager::SessionMediaPaths() const
 {
-    return ArchivePaths(m_impl->items, &ModPack::session_media);
+    return EnabledPaths(m_impl->items, &ModPack::session_media);
 }
 
 std::vector<std::filesystem::path> ModManager::TexturePackPaths() const
 {
-    return ArchivePaths(m_impl->items, &ModPack::textures);
+    return EnabledPaths(m_impl->items, &ModPack::textures);
 }
 
 namespace

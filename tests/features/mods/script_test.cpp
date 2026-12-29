@@ -121,7 +121,8 @@ TEST_CASE("mods script: storage")
 TEST_CASE("mods script: allocation limits")
 {
     constexpr auto kQuota = 512UZ * 1024;
-    const VmConfig config{.limits = {kQuota, 10000}};
+    const VmConfig config{
+        .limits = {.heap_bytes = kQuota, .interrupts = 10000, .max_hooks_per_api = 64U}};
     const std::string large(kQuota * 2, 'A');
     auto global = Vm::Create(config);
     auto restore = Vm::Create(config);

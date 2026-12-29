@@ -20,7 +20,6 @@
 #include <format>
 #include <functional>
 #include <iterator>
-#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -36,8 +35,6 @@ namespace runtime
 {
 namespace
 {
-constexpr std::size_t kMaxPathBytes = 4096U;
-constexpr std::size_t kMaxComponentBytes = 255U;
 
 bool IsSeparator(char c) noexcept
 {
@@ -74,7 +71,6 @@ std::string_view StripIsoVersion(std::string_view name) noexcept
 bool ValidComponent(std::string_view component) noexcept
 {
     return !component.empty() && component != "." && component != ".." &&
-           component.size() <= kMaxComponentBytes &&
            std::ranges::none_of(component, IsForbiddenChar);
 }
 
@@ -310,9 +306,7 @@ private:
 
     void CacheArchiveOverrides(const std::string& canonical, const psx::DiscFile& file)
     {
-        constexpr std::uint32_t kMaxArchiveBytes = 8U * 1024U * 1024U;
-        if (!m_scanned_archives.insert(canonical).second || file.size == 0U ||
-            file.size > kMaxArchiveBytes)
+        if (!m_scanned_archives.insert(canonical).second || file.size == 0U)
         {
             return;
         }
@@ -455,10 +449,32 @@ AssetSource::~AssetSource() = default;
 AssetSource::AssetSource(AssetSource&& other) noexcept = default;
 AssetSource& AssetSource::operator=(AssetSource&& other) noexcept = default;
 
+// A regular leaf can still escape a loose mod through a linked parent directory.
+std::optional<std::filesystem::path>
+AssetSource::ResolveLooseFile(const std::filesystem::path& root, std::string_view path)
+{
+    if (!core::fs::IsSafeRelativePath(path))
+    {
+        return std::nullopt;
+    }
+    std::error_code ec;
+    auto target = root;
+    for (const auto& part : std::filesystem::path(path))
+    {
+        if (!std::filesystem::is_directory(core::os::LinkStatus(target, ec)))
+        {
+            return std::nullopt;
+        }
+        target /= part;
+    }
+    return std::filesystem::is_regular_file(core::os::LinkStatus(target, ec))
+               ? std::optional(target)
+               : std::nullopt;
+}
+
 std::optional<std::string> AssetSource::NormalizePath(std::string_view path)
 {
-    if (path.empty() || path.size() > kMaxPathBytes || IsSeparator(path.front()) ||
-        IsSeparator(path.back()))
+    if (path.empty() || IsSeparator(path.front()) || IsSeparator(path.back()))
     {
         return std::nullopt;
     }
@@ -524,6 +540,20 @@ bool AssetSource::Mount(const std::filesystem::path& path, MountPriority priorit
         runtime::detail::SetError(error_out, "mount limit exceeded");
         return false;
     }
+#ifdef ENHANCED_PK4
+    if (IsPackFilePath(path) && core::fs::IsRegularFile(path))
+    {
+        auto archive = PackArchive::Open(path);
+        if (!archive)
+        {
+            runtime::detail::SetError(error_out, "invalid asset archive");
+            return false;
+        }
+        auto packs = std::make_shared<PackSet>();
+        packs->Add(std::move(archive));
+        return MountPackSet(std::move(packs), priority, error_out);
+    }
+#endif
     const bool prepend = priority == MountPriority::Prepend;
     if (!m_state->layers.empty())
     {
@@ -757,13 +787,9 @@ AssetSource::ReadNormalized(const std::string& normalized, std::size_t max_bytes
     {
         return std::nullopt;
     }
-    const std::uint64_t effective_limit =
-        max_bytes == 0U ? m_state->limits.max_file_size
-                        : std::min<std::uint64_t>(max_bytes, m_state->limits.max_file_size);
-    if (effective_limit > std::numeric_limits<std::size_t>::max())
-    {
-        return std::nullopt;
-    }
+    const auto capacity = std::vector<std::uint8_t>{}.max_size();
+    const auto effective_limit = std::min<std::uint64_t>(
+        m_state->limits.max_file_size, max_bytes == 0U ? capacity : std::min(max_bytes, capacity));
     const bool use_cache = cache && cache->IsEnabled();
     if (use_cache)
     {
@@ -782,13 +808,15 @@ AssetSource::ReadNormalized(const std::string& normalized, std::size_t max_bytes
             const PackEntry entry = layer.packs->Find(normalized);
             if (entry == PackEntry::File)
             {
-                if (const auto bytes =
-                        layer.packs->ReadAll(normalized, static_cast<std::size_t>(effective_limit)))
+                const auto size = layer.packs->FileSize(normalized);
+                if (size && *size <= effective_limit)
                 {
-                    result.emplace(bytes->size());
-                    if (!bytes->empty())
+                    result.emplace(static_cast<std::size_t>(*size));
+                    if (layer.packs->Read(normalized, 0,
+                                          std::as_writable_bytes(std::span(*result))) !=
+                        result->size())
                     {
-                        std::memcpy(result->data(), bytes->data(), bytes->size());
+                        return std::nullopt;
                     }
                 }
                 break;

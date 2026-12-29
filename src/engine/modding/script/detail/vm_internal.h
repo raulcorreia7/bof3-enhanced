@@ -185,9 +185,6 @@ struct VmImpl
     static constexpr int kFourth = 4;
     static constexpr int kFifth = 5;
     static constexpr int kSixth = 6;
-    static constexpr int kMaxTransfer = 4096;
-    static constexpr std::size_t kMaxWrites = 1024;
-    static constexpr std::size_t kMaxStructuredListeners = 64U;
 
     struct Call
     {
@@ -498,7 +495,7 @@ struct VmImpl
     std::string m_id;
     Limits m_limits;
     IModActions* m_actions = nullptr;
-    std::array<StructuredListener, kMaxStructuredListeners> m_structured_listeners{};
+    std::vector<StructuredListener> m_structured_listeners;
     std::size_t m_structured_listener_count = 0U;
     std::size_t m_events_dispatched_this_frame = 0U;
     int m_next_event_handle = 1;

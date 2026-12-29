@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -24,24 +25,13 @@ using core::fs::IsPrimaryPackExtension;
 
 struct PackLimits
 {
-    static constexpr std::size_t kDefaultMaxEntries = 65536UZ;
-    static constexpr std::uint64_t kMiB = 1024ULL * 1024ULL;
-    static constexpr std::uint64_t kDefaultMaxFileBytes = 64ULL * kMiB;
-    static constexpr std::uint64_t kDefaultMaxTotalBytes = 1024ULL * kMiB;
-    static constexpr std::uint64_t kDefaultMaxRatio = 1000ULL;
-
-    std::size_t max_entries = kDefaultMaxEntries;
-    std::uint64_t max_file_size = kDefaultMaxFileBytes; // uncompressed, per entry
-    std::uint64_t max_total_size = kDefaultMaxTotalBytes; // uncompressed, whole archive
-    std::uint64_t max_ratio = kDefaultMaxRatio; // uncompressed / compressed, per entry
+    std::size_t max_entries = std::numeric_limits<std::size_t>::max();
+    std::uint64_t max_file_size = std::numeric_limits<std::uint64_t>::max();
+    std::uint64_t max_total_size = std::numeric_limits<std::uint64_t>::max();
+    std::uint64_t max_ratio = std::numeric_limits<std::uint64_t>::max();
 };
 
-inline constexpr std::size_t kModArchiveMaxEntries = 8192UZ;
-inline constexpr std::uint64_t kModArchiveMaxTotalBytes = 256ULL * PackLimits::kMiB;
-inline constexpr PackLimits kModArchiveLimits{
-    .max_entries = kModArchiveMaxEntries,
-    .max_total_size = kModArchiveMaxTotalBytes,
-};
+inline constexpr PackLimits kModArchiveLimits{};
 
 enum class PackEntry : std::uint8_t
 {
@@ -64,12 +54,16 @@ public:
     [[nodiscard]] static std::unique_ptr<const PackArchive> Open(const std::filesystem::path& path,
                                                                  const PackLimits& limits = {});
 
+    [[nodiscard]] static std::unique_ptr<const PackArchive>
+    OpenDirectory(const std::filesystem::path& root);
+    [[nodiscard]] bool IsDirectory() const noexcept;
     [[nodiscard]] std::vector<std::string_view> Files() const;
     [[nodiscard]] PackEntry Find(std::string_view path) const;
     // Size of a file; nullopt for a directory, a missing file or an invalid path.
     [[nodiscard]] std::optional<std::uint64_t> FileSize(std::string_view path) const;
-    [[nodiscard]] std::optional<std::vector<std::byte>> ReadAll(std::string_view path,
-                                                                std::size_t limit) const;
+    [[nodiscard]] std::optional<std::vector<std::byte>>
+    ReadAll(std::string_view path,
+            std::size_t limit = std::numeric_limits<std::size_t>::max()) const;
     [[nodiscard]] std::optional<std::size_t> Read(std::string_view path, std::uint64_t offset,
                                                   std::span<std::byte> out) const;
 
@@ -102,8 +96,9 @@ public:
     [[nodiscard]] const PackArchive* Resolve(std::string_view path) const;
     [[nodiscard]] PackEntry Find(std::string_view path) const;
     [[nodiscard]] std::optional<std::uint64_t> FileSize(std::string_view path) const;
-    [[nodiscard]] std::optional<std::vector<std::byte>> ReadAll(std::string_view path,
-                                                                std::size_t limit) const;
+    [[nodiscard]] std::optional<std::vector<std::byte>>
+    ReadAll(std::string_view path,
+            std::size_t limit = std::numeric_limits<std::size_t>::max()) const;
     [[nodiscard]] std::optional<std::size_t> Read(std::string_view path, std::uint64_t offset,
                                                   std::span<std::byte> out) const;
     [[nodiscard]] std::vector<std::string> Enumerate(std::string_view directory = {}) const;

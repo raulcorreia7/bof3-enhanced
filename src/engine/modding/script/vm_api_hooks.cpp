@@ -477,7 +477,23 @@ int LuaModsReadAsset(lua_State* state)
         lua_pushnil(state);
         return 1;
     }
-    const auto data = self.m_actions->ReadAsset(self.m_id, path);
+    std::optional<std::string> data;
+    if (lua_isnoneornil(state, kSecondArgIdx))
+    {
+        data = self.m_actions->ReadAsset(self.m_id, path);
+    }
+    else
+    {
+        constexpr std::int64_t kMaxExactOffset = (1LL << 53) - 1;
+        const auto offset = CheckExactInt(state, kSecondArgIdx, 0, kMaxExactOffset);
+        const int length = VmImpl::Integer(state, kThirdArgIdx, 0);
+        if (!offset)
+        {
+            luaL_error(state, "expected a nonnegative integer file offset");
+        }
+        data = self.m_actions->ReadAssetRange(self.m_id, path, static_cast<std::uint64_t>(*offset),
+                                              static_cast<std::size_t>(length));
+    }
     if (!data)
     {
         lua_pushnil(state);
@@ -830,8 +846,7 @@ int VmImpl::LuaDataOverride(lua_State* state)
     {
         luaL_error(state, "unknown data table: %s", table);
     }
-    constexpr int kMaxExpandedRows = 4096;
-    if (len > self.m_limits.max_transfer || idx < 0 || idx >= kMaxExpandedRows)
+    if (len > self.m_limits.max_transfer || !std::in_range<std::uint16_t>(idx))
     {
         luaL_error(state, "row index out of range");
     }

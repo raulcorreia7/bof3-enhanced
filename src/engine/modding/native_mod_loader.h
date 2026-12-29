@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -14,6 +15,7 @@ namespace modding
 {
 
 struct NativePluginSpec;
+struct ModPack;
 
 inline constexpr std::uint32_t kNativeModMagic = 0x424F4E4DU; // "BONM"
 inline constexpr std::uint32_t kNativeModABIVersion = 1U;
@@ -25,6 +27,12 @@ struct NativeModHost
     std::uint32_t struct_size = sizeof(NativeModHost);
     const char* mod_id = nullptr;
     const runtime::NativeHookSeamOps* hooks = nullptr;
+
+    // Check struct_size before using this extension. Context remains valid through on_shutdown.
+    const void* asset_context = nullptr;
+    bool (*asset_size)(const void*, const char* path, std::uint64_t* size) noexcept = nullptr;
+    bool (*read_asset)(const void*, const char* path, std::uint64_t offset, void* buffer,
+                       std::size_t capacity, std::size_t* bytes_read) noexcept = nullptr;
 };
 
 struct NativeModDescriptor
@@ -100,7 +108,13 @@ public:
     [[nodiscard]] const std::filesystem::path& Path() const noexcept { return m_path; }
 
 private:
+    static std::optional<LoadedNativeMod>
+    LoadImpl(const std::filesystem::path& mod_root, std::string_view mod_id,
+             const NativePluginSpec& spec, const NativeModPolicy& policy,
+             const runtime::SharedLibraryOps& ops, std::string& error_out,
+             const runtime::NativeHookSeamOps* hooks, const std::filesystem::path& archive);
     void Release() noexcept;
+    std::shared_ptr<ModPack> m_assets;
 
     void* m_handle = nullptr;
     runtime::SharedLibraryOps m_ops{};

@@ -530,6 +530,8 @@ void TestGameModuleCliValidation()
     CHECK(resolved == "/tmp/custom_game.so");
 }
 
+constexpr std::size_t kTableOffset = 1024UZ * 1024;
+const std::string kTableData = std::string(kTableOffset, 'x') + std::string("a\0b", 3);
 bool s_mock_open_called = false;
 bool s_mock_shutdown_called = false;
 
@@ -540,6 +542,22 @@ bool MockNativeModInit(const modding::NativeModHost* host, modding::NativeModDes
     {
         return false;
     }
+#ifdef ENHANCED_PK4
+    std::uint64_t size = 0;
+    std::size_t read = 0;
+    std::array<char, 4> tail{};
+    const auto* context = host->asset_context;
+    if (host->struct_size < sizeof(*host) || !host->asset_size || !host->read_asset ||
+        !host->asset_size(context, "data/table.bin", &size) || size != kTableData.size() ||
+        !host->read_asset(context, "data/table.bin", kTableOffset, tail.data(), tail.size(),
+                          &read) ||
+        read != 3U || std::string_view(tail.data(), read) != std::string_view("a\0b", 3) ||
+        host->asset_size(context, "../table.bin", &size) ||
+        host->read_asset(context, "/data/table.bin", 0, tail.data(), tail.size(), &read))
+    {
+        return false;
+    }
+#endif
     out->magic = modding::kNativeModMagic;
     out->abi_version = modding::kNativeModABIVersion;
     out->struct_size = sizeof(modding::NativeModDescriptor);
@@ -706,6 +724,7 @@ void TestAllowNativeModsTrustGate()
     const TempDir tmp("native-mod");
     const fs::path mod_root = tmp.path / "custom-hook";
     WriteText(mod_root / "native/hook.so", "fake-elf-binary");
+    WriteText(mod_root / "data/table.bin", kTableData);
 
     const runtime::SharedLibraryOps mock_ops{
         .open = [](const fs::path&, std::string&) -> void*
@@ -810,9 +829,10 @@ void TestPk4NativeExtractionAndHardcoreGate()
     const auto& native_spec = *parsed_spec;
 
     const fs::path pk4 = tmp.path / "pk4-hook.zip";
-    const std::array<std::pair<std::string_view, std::string_view>, 2> files{{
+    const std::array<std::pair<std::string_view, std::string_view>, 3> files{{
         {"mod.toml", manifest},
         {entry, payload},
+        {"data/table.bin", kTableData},
     }};
     WriteStoredPk4(pk4, files);
     const modding::NativeExtractRequest req{

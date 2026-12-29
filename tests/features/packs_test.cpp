@@ -330,6 +330,23 @@ bool PackSetEdgeCasesAndConcurrency()
     {
         return false;
     }
+    const auto loose = Parse({"game", "--pack", "loose", "--config", "pack:ASSETS/entries.toml"});
+    if (!loose.packed_config || !loose.packed_config->contains("BIN/PAGE"))
+    {
+        return false;
+    }
+    runtime::AssetSource unbounded;
+    for (std::size_t i = 0; i < 513U; ++i)
+    {
+        if (!unbounded.MountPackSet(two_packs.pack_files, runtime::MountPriority::Append))
+        {
+            return false;
+        }
+    }
+    if (unbounded.MountCount() != 1026U || !unbounded.Exists("profile.toml"))
+    {
+        return false;
+    }
     runtime::AssetSource tight_vfs(runtime::AssetLimits{.max_mounts = 1U});
     if (tight_vfs.MountPackSet(two_packs.pack_files) || tight_vfs.MountCount() != 0U)
     {
@@ -480,7 +497,7 @@ bool BatchAssets()
         return true;
     };
     std::vector<runtime::AssetReplacement> entries;
-    constexpr std::size_t kBatchCount = 65;
+    constexpr std::size_t kBatchCount = 4097;
     if (!runtime::ReadAssets("batch.zip", entries) || entries.size() != kBatchCount)
     {
         return false;
@@ -692,7 +709,6 @@ bool Rejections()
              "pack:/profile.toml",
              "pack:C:/profile.toml",
              "pack:nul.toml",
-             "pack:large.toml",
              "pack:missing",
              "pack:",
          })
@@ -702,12 +718,14 @@ bool Rejections()
             return false;
         }
     }
+    const auto large = Parse({"game", "--pack", "base.zip", "--config", "pack:large.toml"});
     const auto bomb = Parse({"game", "--pack", "bomb.zip", "--config", "pack:profile.toml"});
     const auto bad = Parse(
         {"game", "--pack", "base.zip", "--pack", "damaged.zip", "--config", "pack:profile.toml"});
     const auto vanilla =
         Parse({"game", "--vanilla", "--pack", "missing.zip", "--config", "pack:profile.toml"});
-    return !bomb.parse_error.empty() && !bad.parse_error.empty() && vanilla.parse_error.empty() &&
+    return large.packed_config && large.packed_config->size() == 1024UZ * 1024 + 1U &&
+           !bomb.parse_error.empty() && !bad.parse_error.empty() && vanilla.parse_error.empty() &&
            !vanilla.packed_config &&
            !Parse({"game", "--config", "pack:profile.toml"}).parse_error.empty();
 }

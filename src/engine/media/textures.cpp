@@ -21,6 +21,7 @@
 #include <ankerl/unordered_dense.h>
 #include <array>
 #include <bit>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -76,8 +77,7 @@ OffsetTable ReadOffsets(const PackArchive& pack)
     constexpr std::size_t kKeyBytes = sizeof(std::uint64_t);
     constexpr std::size_t kRow = kKeyBytes + 2;
     constexpr int kMaxOffset = 32;
-    constexpr std::size_t kMaxSamples = 65536;
-    const auto bytes = pack.ReadAll("media/motion/offsets.v1", kMaxSamples * kRow);
+    const auto bytes = pack.ReadAll("media/motion/offsets.v1");
     if (!bytes || bytes->size() % kRow != 0)
     {
         return {};
@@ -333,7 +333,7 @@ public:
         {
             return std::nullopt;
         }
-        const auto bytes = pack->ReadAll(kRenderSettingsPath, kMaxRenderTOMLBytes);
+        const auto bytes = pack->ReadAll(kRenderSettingsPath);
         if (!bytes || bytes->empty())
         {
             return std::nullopt;
@@ -410,7 +410,8 @@ public:
         }
         for (const auto& path : m_mod_paths)
         {
-            if (auto archive = PackArchive::Open(path, runtime::kModArchiveLimits))
+            if (auto archive = core::fs::IsDirectory(path) ? PackArchive::OpenDirectory(path)
+                                                           : PackArchive::Open(path))
             {
                 std::shared_ptr<const PackArchive> shared(std::move(archive));
                 m_sprite_ext.MountArchive(shared);
@@ -418,9 +419,8 @@ public:
             }
             else
             {
-                core::Log::Warn(
-                    "disc", "Skipped mod texture pack '{}': failed archive validation or limits",
-                    core::fs::PathUTF8(path));
+                core::Log::Warn("disc", "Skipped mod texture pack '{}': failed pack validation",
+                                core::fs::PathUTF8(path));
             }
         }
         if (m_decode_cache)
@@ -678,7 +678,6 @@ public:
 
 private:
     static constexpr int kScale = 4;
-    static constexpr std::size_t kMaxEncodedPNGBytes = 16UZ * 1024UZ * 1024UZ;
 
     [[nodiscard]] std::pair<const PackArchive*, std::string> RenderFile(std::string_view id) const
     {
@@ -746,7 +745,7 @@ private:
     [[nodiscard]] static std::optional<std::vector<std::uint8_t>>
     ReadEncodedTexture(const PackArchive& pack, std::string_view path)
     {
-        const auto encoded = pack.ReadAll(path, kMaxEncodedPNGBytes);
+        const auto encoded = pack.ReadAll(path);
         if (!encoded)
         {
             return std::nullopt;

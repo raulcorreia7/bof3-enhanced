@@ -30,10 +30,6 @@ namespace runtime
 {
 namespace
 {
-constexpr std::size_t kMaxEntries = 2048;
-constexpr std::size_t kMaxArchive = 8UZ * 1024 * 1024;
-constexpr std::size_t kMaxPayload = 512UZ * 1024;
-constexpr std::size_t kMaxBatchBytes = 128UZ * 1024 * 1024;
 constexpr std::string_view kManifest = "assets/entries.toml";
 
 struct AssetManifestEntry
@@ -51,7 +47,7 @@ std::vector<AssetManifestEntry> ParseSources(std::string_view text)
         return {};
     }
     const auto* rows = parsed["entries"].as_array();
-    if (!rows || rows->empty() || rows->size() > kMaxEntries)
+    if (!rows || rows->empty())
     {
         return {};
     }
@@ -245,8 +241,7 @@ bool Resolve(const runtime::Game& game, psx::IDiscSource& disc, const AssetRepla
         return false;
     }
     const auto file = disc.Find(entry.archive);
-    if (!game.resolve_asset || !file || file->size > kMaxArchive || entry.bytes.empty() ||
-        entry.bytes.size() > kMaxPayload)
+    if (!game.resolve_asset || !file || entry.bytes.empty())
     {
         error = "unsupported archive or payload size";
         return false;
@@ -284,14 +279,12 @@ bool Resolve(const runtime::Game& game, psx::IDiscSource& disc, const AssetRepla
 
 bool ReadAssets(const std::filesystem::path& path, std::vector<AssetReplacement>& entries)
 {
-    constexpr std::size_t kManifestLimit = 512UZ * 1024;
-    AssetSource vfs(
-        AssetLimits{.max_file_size = std::max(kManifestLimit, kMaxPayload), .max_mounts = 1U});
+    AssetSource vfs;
     if (!vfs.Mount(path, MountPriority::Prepend))
     {
         return false;
     }
-    const auto manifest = vfs.ReadAll(kManifest, kManifestLimit);
+    const auto manifest = vfs.ReadAll(kManifest);
     if (!manifest || manifest->empty())
     {
         return false;
@@ -303,16 +296,14 @@ bool ReadAssets(const std::filesystem::path& path, std::vector<AssetReplacement>
         return false;
     }
     std::vector<AssetReplacement> result;
-    std::size_t remaining = kMaxBatchBytes;
+    result.reserve(sources.size());
     for (auto& source : sources)
     {
-        const std::size_t limit = std::min(kMaxPayload, remaining);
-        auto bytes = limit > 0 ? vfs.ReadAll(source.file, limit) : std::nullopt;
+        auto bytes = vfs.ReadAll(source.file);
         if (!bytes || bytes->empty())
         {
             return false;
         }
-        remaining -= bytes->size();
         source.target.bytes = std::move(*bytes);
         result.push_back(std::move(source.target));
     }
@@ -320,35 +311,13 @@ bool ReadAssets(const std::filesystem::path& path, std::vector<AssetReplacement>
     return true;
 }
 
-namespace
-{
-bool ValidBatch(std::span<const AssetReplacement> entries, std::string& error)
-{
-    if (entries.empty() || entries.size() > kMaxEntries)
-    {
-        error = "invalid replacement count";
-        return false;
-    }
-    std::size_t remaining = kMaxBatchBytes;
-    for (const auto& entry : entries)
-    {
-        if (entry.bytes.size() > kMaxPayload || entry.bytes.size() > remaining)
-        {
-            error = "asset batch exceeds size limit";
-            return false;
-        }
-        remaining -= entry.bytes.size();
-    }
-    return true;
-}
-}
-
 bool MountAssets(const runtime::Game& game, std::unique_ptr<psx::IDiscSource>& disc,
                  std::span<const AssetReplacement> entries, std::string& fingerprint,
                  std::string& error)
 {
-    if (!disc || !ValidBatch(entries, error))
+    if (!disc || entries.empty())
     {
+        error = "missing disc or asset replacements";
         return false;
     }
     return MountAssets(game, disc, std::vector<AssetReplacement>(entries.begin(), entries.end()),
@@ -359,8 +328,9 @@ bool MountAssets(const runtime::Game& game, std::unique_ptr<psx::IDiscSource>& d
                  std::vector<AssetReplacement>&& entries, std::string& fingerprint,
                  std::string& error)
 {
-    if (!disc || !ValidBatch(entries, error))
+    if (!disc || entries.empty())
     {
+        error = "missing disc or asset replacements";
         return false;
     }
     std::map<std::pair<std::string_view, std::size_t>, std::size_t> ordered;

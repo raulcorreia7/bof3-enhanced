@@ -4,6 +4,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import zipfile
 import zlib
 from collections.abc import Callable
 from pathlib import Path
@@ -234,7 +235,6 @@ def invalid_texture_packs(reject: Callable[..., None]) -> None:
             (lighting, "[broken"),
             (lighting, bad_version),
             (lighting, 'schema = "unsupported"'),
-            (lighting, "schema = 1" + " " * (256 * 1024)),
         ]
     ):
         reject(f"material-{i}", TEXTURES, **{RENDER: b"png-data", name: payload})
@@ -291,7 +291,6 @@ def invalid_packs(root: Path) -> None:
             MANIFEST + 'id = "other"\n',
             MANIFEST + "[options]\n",
             "[mod]\n" + MANIFEST,
-            MANIFEST + "#" * 65536,
             MANIFEST.replace('"theme.toml"', "5"),
             MANIFEST.replace('"zulu"', "7"),
             MANIFEST + "description = 3\n",
@@ -417,6 +416,7 @@ def invalid_packs(root: Path) -> None:
             "assets/localizations/ja-jp.hex": "glyphs",
         },
     )
+    reject("unsafe-directory", MANIFEST, **{THEME_FILE: THEME_SOURCE, "../bad/": ""})
     reject("unsafe", MANIFEST, **{THEME_FILE: THEME_SOURCE, "../bad": "x"})
     reject("missing", MANIFEST)
     reject("corrupt", MANIFEST, **{THEME_FILE: THEME_SOURCE})
@@ -455,10 +455,58 @@ def script_entry_packs(root: Path) -> None:
     )
 
 
+def data_packs(root: Path) -> None:
+    directory = root / "data-packs"
+    loose = directory / "loose"
+    manifest = 'schema = 1\nid = "{}"\nname = "Tables"\ntextures = true\nscripts = true\ncapabilities = ["asset.read"]\n'
+    control = r"""
+assert(mod.read_asset("data/rules.json") == '{"exp":3}')
+assert(mod.read_asset("data/config.toml") == "gold = 2")
+assert(mod.read_asset("../outside") == nil and mod.read_asset("link/outside") == nil)
+assert(#mod.read_asset("data/table.bin") == 1048579)
+assert(mod.read_asset("data/table.bin", 1048576, 8) == "a\0b")
+assert(mod.read_asset("data/table.bin", 1048580, 1) == nil)
+assert(#mod.list_assets("data/") == 3)
+for i = 1, 257 do mod.on("frame", function() end) end
+"""
+    files = {
+        "data/rules.json": b'{"exp":3}',
+        "data/config.toml": b"gold = 2",
+        "data/table.bin": bytes(1024 * 1024) + b"a\0b",
+        "scripts/control.luau": control.encode() + b" " * (256 * 1024),
+        "emi/bin/area.emi/0": bytes(512 * 1024 + 1),
+        "media/materials/render.toml": b"schema = 1" + b" " * (256 * 1024),
+    }
+    for name, body in files.items():
+        target = loose / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(body)
+    (loose / "mod.toml").write_text(manifest.format("loose"))
+    (directory / "outside").write_text("private")
+    try:
+        (loose / "link").symlink_to(directory, target_is_directory=True)
+    except OSError:
+        pass
+    with zipfile.ZipFile(directory / "packed.zip", "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("mod.toml", manifest.format("packed") + "#" * 65536)
+        for name, body in files.items():
+            archive.writestr(name, body)
+        for i in range(129):
+            archive.writestr(f"scripts/lib/{i}.luau", b"return 1" + b" " * 16384)
+        for i in range(65537):
+            archive.writestr(f"extras/{i}/info", "x")
+        with archive.open("large.bin", "w") as stream:
+            block = bytes(1024 * 1024)
+            for _ in range(65):
+                stream.write(block)
+            stream.write(b"end")
+
+
 def main() -> None:
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
         valid_packs(root)
+        data_packs(root)
         precedence_packs(root)
         texture_packs(root)
         bundle_packs(root)

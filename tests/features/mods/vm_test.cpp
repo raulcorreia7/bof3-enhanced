@@ -322,7 +322,7 @@ TEST_CASE("modding vm: heap cap")
 
 TEST_CASE("modding vm: runaway loop interrupted")
 {
-    auto vm = Vm::Create({});
+    auto vm = Vm::Create(VmConfig{.limits = {.interrupts = 10000}});
     CHECK(vm.has_value());
     CHECK((*vm)
               ->Load("loop", "function spin(v) while true do pcall(function() end) end end\n"
@@ -734,7 +734,7 @@ TEST_CASE("modding vm: trampoline validation and reentrancy")
     }
 }
 
-TEST_CASE("modding vm: storage cap and log severity")
+TEST_CASE("modding vm: large storage and log severity")
 {
     CFakeActions actions;
     auto vm = Vm::Create(VmConfig{.specs = kDefaultSpecs, .actions = &actions, .id = "logtest"});
@@ -743,9 +743,12 @@ TEST_CASE("modding vm: storage cap and log severity")
     {
         return;
     }
-    constexpr std::size_t kOversizedStorage = (2UZ * 1024UZ * 1024UZ) + 16UZ;
-    const std::string huge_blob(kOversizedStorage, 'a');
+    constexpr std::size_t kStorageSize = (2UZ * 1024UZ * 1024UZ) + 16UZ;
+    const std::string huge_blob(kStorageSize, 'a');
     CHECK(!(*vm)->RestoreStorage(huge_blob));
+    const auto encoded = "key=s:" + huge_blob + "\n";
+    CHECK((*vm)->RestoreStorage(encoded));
+    CHECK((*vm)->SerializeStorage() == encoded);
 
     CHECK((*vm)
               ->Load("logtest", "mods.on('field.interact', function()\n"
