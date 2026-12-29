@@ -1,4 +1,5 @@
 #include "engine/core/log/log.h"
+#include "engine/ui/provider/game_ui_texture_bridge.h"
 #include "engine/ui/provider/overlay_rml_internal.h"
 
 #include <algorithm>
@@ -12,6 +13,17 @@ namespace ui::detail
 double RmlSystemBackend::GetElapsedTime()
 {
     return m_elapsed;
+}
+
+void RmlSystemBackend::JoinPath(Rml::String& translated_path, const Rml::String& document_path,
+                                const Rml::String& path)
+{
+    if (std::string_view{path}.starts_with(kGameUiUriPrefix))
+    {
+        translated_path = path;
+        return;
+    }
+    Rml::SystemInterface::JoinPath(translated_path, document_path, path);
 }
 
 bool RmlSystemBackend::LogMessage(Rml::Log::Type type, const Rml::String& message)
@@ -53,6 +65,7 @@ void RmlRenderBackend::EndFrame(std::int32_t viewport_w, std::int32_t viewport_h
 void RmlRenderBackend::Reset()
 {
     m_frame = nullptr;
+    m_texture_bridge = nullptr;
     m_scissor = OverlayScissorRect{};
     m_next_geometry_id = 1U;
     m_next_texture_id = 1U;
@@ -125,8 +138,24 @@ void RmlRenderBackend::ReleaseGeometry(Rml::CompiledGeometryHandle geometry)
 }
 
 Rml::TextureHandle RmlRenderBackend::LoadTexture(Rml::Vector2i& texture_dimensions,
-                                                 const Rml::String&)
+                                                 const Rml::String& source)
 {
+    if (m_texture_bridge != nullptr)
+    {
+        if (auto resolved = m_texture_bridge->ResolveUri(source); resolved && resolved->Valid())
+        {
+            texture_dimensions = Rml::Vector2i{resolved->width, resolved->height};
+            StoredTexture tex{
+                .width = resolved->width,
+                .height = resolved->height,
+                .revision = m_next_texture_revision++,
+                .rgba = std::move(resolved->rgba),
+            };
+            const std::uint64_t id = m_next_texture_id++;
+            m_textures.emplace(id, std::move(tex));
+            return static_cast<Rml::TextureHandle>(id);
+        }
+    }
     texture_dimensions = Rml::Vector2i{1, 1};
     StoredTexture tex{
         .width = 1,

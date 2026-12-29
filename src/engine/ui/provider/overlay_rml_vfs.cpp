@@ -1,3 +1,4 @@
+#include "engine/ui/provider/game_ui_texture_bridge.h"
 #include "engine/ui/provider/overlay_rml_internal.h"
 
 #include <algorithm>
@@ -162,6 +163,11 @@ bool RmlFileBackend::ReadVirtualFile(std::string_view normalized, std::string& o
     if (normalized == kConfirmModalRmlPath)
     {
         out_bytes.assign(BuiltinConfirmModalRml());
+        return !out_bytes.empty();
+    }
+    if (normalized == kNativeThemesRcssPath)
+    {
+        out_bytes.assign(BuiltinNativeThemesRcss());
         return !out_bytes.empty();
     }
     return false;

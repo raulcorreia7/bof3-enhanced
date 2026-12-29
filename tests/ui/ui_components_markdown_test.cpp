@@ -1,5 +1,6 @@
 #include "engine/core/math/geometry.h"
 #include "engine/core/text/utf8.h"
+#include "engine/ui/provider/game_ui_texture_bridge.h"
 #include "engine/ui/provider/overlay_provider.h"
 #include "engine/ui/provider/overlay_stack.h"
 #include "engine/ui/toolkit/backend.h"
@@ -569,6 +570,287 @@ void TestOverlayProviderAndRmlUiSeam()
     }
 }
 
+[[nodiscard]] runtime::BakedUISkin MakeSyntheticBakedSkin()
+{
+    runtime::BakedUISkin skin{};
+    skin.width = 64;
+    skin.height = 64;
+    skin.source_hash = 0x123456789ABCDEF0ULL;
+    skin.rgba.assign(
+        static_cast<std::size_t>(skin.width) * static_cast<std::size_t>(skin.height) * 4U, 0U);
+    auto fill_rect = [&](int rx, int ry, int rw, int rh, std::uint8_t r, std::uint8_t g,
+                         std::uint8_t b, std::uint8_t a) -> runtime::SkinUvRect
+    {
+        for (int y = ry; y < ry + rh; ++y)
+        {
+            for (int x = rx; x < rx + rw; ++x)
+            {
+                const std::size_t off =
+                    (static_cast<std::size_t>(y) * static_cast<std::size_t>(skin.width) +
+                     static_cast<std::size_t>(x)) *
+                    4U;
+                skin.rgba[off] = r;
+                skin.rgba[off + 1U] = g;
+                skin.rgba[off + 2U] = b;
+                skin.rgba[off + 3U] = a;
+            }
+        }
+        return runtime::SkinUvRect{
+            .u0 = static_cast<float>(rx) / static_cast<float>(skin.width),
+            .v0 = static_cast<float>(ry) / static_cast<float>(skin.height),
+            .u1 = static_cast<float>(rx + rw) / static_cast<float>(skin.width),
+            .v1 = static_cast<float>(ry + rh) / static_cast<float>(skin.height),
+            .width = rw,
+            .height = rh,
+        };
+    };
+
+    skin.frame = runtime::SkinNineSlice{
+        .u0 = 0.0F,
+        .v0 = 0.0F,
+        .u1 = 0.5F,
+        .v1 = 0.5F,
+        .inner_u0 = 0.125F,
+        .inner_v0 = 0.125F,
+        .inner_u1 = 0.375F,
+        .inner_v1 = 0.375F,
+        .border_l = 8.0F,
+        .border_t = 8.0F,
+        .border_r = 8.0F,
+        .border_b = 8.0F,
+    };
+    skin.window_frame.tl = fill_rect(0, 0, 8, 8, 224U, 196U, 112U, 255U);
+    skin.window_frame.t = fill_rect(8, 0, 8, 8, 180U, 160U, 104U, 255U);
+    skin.window_frame.tr = fill_rect(16, 0, 8, 8, 224U, 196U, 112U, 255U);
+    skin.window_frame.l = fill_rect(0, 8, 8, 8, 140U, 132U, 96U, 255U);
+    skin.window_frame.fill = fill_rect(8, 8, 8, 8, 32U, 48U, 96U, 240U);
+    skin.window_frame.r = fill_rect(16, 8, 8, 8, 140U, 132U, 96U, 255U);
+    skin.window_frame.bl = fill_rect(0, 16, 8, 8, 224U, 196U, 112U, 255U);
+    skin.window_frame.b = fill_rect(8, 16, 8, 8, 180U, 160U, 104U, 255U);
+    skin.window_frame.br = fill_rect(16, 16, 8, 8, 224U, 196U, 112U, 255U);
+    skin.panel_tile = skin.window_frame.fill;
+    skin.cursor = fill_rect(24, 0, 16, 12, 248U, 228U, 120U, 255U);
+    // Inject a low-alpha fringe pixel to verify clean alpha matte suppression.
+    skin.rgba[(0U * 64U + 24U) * 4U + 3U] = 4U;
+    skin.icons16[0] = fill_rect(0, 32, 16, 16, 72U, 200U, 136U, 255U);
+    skin.icons16[1] = fill_rect(16, 32, 16, 16, 88U, 144U, 236U, 255U);
+    skin.scrollbar_thumb = fill_rect(40, 0, 8, 16, 196U, 188U, 164U, 255U);
+    return skin;
+}
+
+void TestGameUiTextureBridgeAndNativeThemes()
+{
+    // 1. URI parsing and traversal rejection.
+    CHECK(ui::ParseGameUiTextureUri("game://ui/window_frame") ==
+          ui::GameUiTextureToken::WindowFrame);
+    CHECK(ui::ParseGameUiTextureUri("game://ui/corner_ornament?v=1") ==
+          ui::GameUiTextureToken::CornerOrnament);
+    CHECK(ui::ParseGameUiTextureUri("game://ui/cursor#active") == ui::GameUiTextureToken::Cursor);
+    CHECK(ui::ParseGameUiTextureUri("game://ui/hp_bar") == ui::GameUiTextureToken::HpBar);
+    CHECK(ui::ParseGameUiTextureUri("game://ui/ap_bar") == ui::GameUiTextureToken::ApBar);
+    CHECK(ui::ParseGameUiTextureUri("game://ui/icon_item") == ui::GameUiTextureToken::IconItem);
+    CHECK(ui::ParseGameUiTextureUri("game://ui/icon_magic") == ui::GameUiTextureToken::IconMagic);
+    CHECK(ui::ParseGameUiTextureUri("game://ui/divider") == ui::GameUiTextureToken::Divider);
+    CHECK(!ui::ParseGameUiTextureUri("game://ui/").has_value());
+    CHECK(!ui::ParseGameUiTextureUri("game://ui/unknown_token").has_value());
+    CHECK(!ui::ParseGameUiTextureUri("game://ui/../cursor").has_value());
+    CHECK(!ui::ParseGameUiTextureUri("http://example.com/cursor.png").has_value());
+
+    // 2. Disc-free procedural fallback is 100% deterministic across all tokens.
+    ui::GameUiTextureBridge bridge;
+    for (std::size_t i = 0U; i < static_cast<std::size_t>(ui::GameUiTextureToken::Count); ++i)
+    {
+        const auto token = static_cast<ui::GameUiTextureToken>(i);
+        const ui::GameUiTextureData tex = bridge.ResolveToken(token);
+        CHECK(tex.Valid());
+        CHECK(tex.source == ui::GameUiTextureSource::ProceduralFallback);
+        const bool any_opaque =
+            std::ranges::any_of(tex.rgba, [](std::uint8_t byte) noexcept { return byte > 0U; });
+        CHECK(any_opaque);
+    }
+    const auto wf_proc = bridge.ResolveUri("game://ui/window_frame");
+    CHECK(wf_proc.has_value());
+    CHECK(wf_proc->width == 64);
+    CHECK(wf_proc->height == 64);
+
+    // 3. Live disc BakedUISkin extraction + 2x/4x modernization + alpha matte cleanup.
+    const runtime::BakedUISkin synthetic_skin = MakeSyntheticBakedSkin();
+    CHECK(synthetic_skin.Valid());
+    bridge.SetBakedSkin(&synthetic_skin);
+    const auto wf_disc_2x = bridge.ResolveUri("game://ui/window_frame");
+    CHECK(wf_disc_2x.has_value());
+    CHECK(wf_disc_2x->source == ui::GameUiTextureSource::DiscExtracted);
+    CHECK(wf_disc_2x->width == 64);
+    CHECK(wf_disc_2x->height == 64);
+    const auto cursor_disc = bridge.ResolveToken(ui::GameUiTextureToken::Cursor);
+    CHECK(cursor_disc.Valid());
+    CHECK(cursor_disc.source == ui::GameUiTextureSource::DiscExtracted);
+    CHECK(cursor_disc.width == 32);
+    CHECK(cursor_disc.height == 24);
+    CHECK(cursor_disc.rgba[3U] == 0U); // Fringe alpha pixel was matted to 0.
+
+    ui::GameUiTextureBridgeConfig cfg4x = bridge.Config();
+    cfg4x.upscale = ui::GameUiModernizeScale::Scale4x;
+    bridge.SetConfig(cfg4x);
+    const auto wf_disc_4x = bridge.ResolveToken(ui::GameUiTextureToken::WindowFrame);
+    CHECK(wf_disc_4x.Valid());
+    CHECK(wf_disc_4x.width == 128);
+    CHECK(wf_disc_4x.height == 128);
+
+    // 4. Pack override precedence (PNG decoded via Wuffs beats disc extraction & fallback).
+    static constexpr std::array<std::uint8_t, 74U> kTestPng2x2 = {
+        0x89U, 0x50U, 0x4EU, 0x47U, 0x0DU, 0x0AU, 0x1AU, 0x0AU, 0x00U, 0x00U, 0x00U, 0x0DU, 0x49U,
+        0x48U, 0x44U, 0x52U, 0x00U, 0x00U, 0x00U, 0x02U, 0x00U, 0x00U, 0x00U, 0x02U, 0x08U, 0x06U,
+        0x00U, 0x00U, 0x00U, 0x72U, 0xB6U, 0x0DU, 0x24U, 0x00U, 0x00U, 0x00U, 0x11U, 0x49U, 0x44U,
+        0x41U, 0x54U, 0x78U, 0x9CU, 0x63U, 0xB8U, 0xA3U, 0x61U, 0xF3U, 0x1FU, 0x84U, 0x19U, 0x60U,
+        0x0CU, 0x00U, 0x4FU, 0xF4U, 0x08U, 0xFDU, 0xA3U, 0xACU, 0x5CU, 0x36U, 0x00U, 0x00U, 0x00U,
+        0x00U, 0x49U, 0x45U, 0x4EU, 0x44U, 0xAEU, 0x42U, 0x60U, 0x82U};
+    auto pack_reader = [](void*, std::string_view path, std::string& out) -> bool
+    {
+        if (path == "media/ui_textures/hd_pack/cursor.png")
+        {
+            out.assign(reinterpret_cast<const char*>(kTestPng2x2.data()), kTestPng2x2.size());
+            return true;
+        }
+        return false;
+    };
+    bridge.SetFileLoader(ui::OverlayFileLoader{.ctx = nullptr, .read = pack_reader});
+    ui::GameUiTextureBridgeConfig pack_cfg{};
+    pack_cfg.active_pack = "hd_pack";
+    pack_cfg.upscale = ui::GameUiModernizeScale::Scale2x;
+    bridge.SetConfig(pack_cfg);
+    const auto cursor_pack = bridge.ResolveUri("game://ui/cursor");
+    CHECK(cursor_pack.has_value());
+    CHECK(cursor_pack->source == ui::GameUiTextureSource::PackOverride);
+    CHECK(cursor_pack->width == 2);
+    CHECK(cursor_pack->height == 2);
+    CHECK(cursor_pack->rgba[0U] == 220U);
+    CHECK(cursor_pack->rgba[1U] == 40U);
+    CHECK(cursor_pack->rgba[2U] == 60U);
+    CHECK(cursor_pack->rgba[3U] == 255U);
+
+    // Disabling pack overrides falls cleanly back to disc extraction.
+    pack_cfg.allow_pack_overrides = false;
+    bridge.SetConfig(pack_cfg);
+    CHECK(bridge.ResolveToken(ui::GameUiTextureToken::Cursor).source ==
+          ui::GameUiTextureSource::DiscExtracted);
+
+    // 5. Builtin native_themes.rcss contains all 4 themes, ninepatch, and >=18dp handheld body.
+    const std::string_view native_rcss = ui::BuiltinNativeThemesRcss();
+    CHECK(native_rcss.find("game://ui/window_frame") != std::string_view::npos);
+    CHECK(native_rcss.find("decorator: ninepatch(") != std::string_view::npos);
+    CHECK(native_rcss.find("theme-classic-chrome") != std::string_view::npos);
+    CHECK(native_rcss.find("theme-parchment-brass") != std::string_view::npos);
+    CHECK(native_rcss.find("theme-translucent-obsidian") != std::string_view::npos);
+    CHECK(native_rcss.find("theme-compact-handheld") != std::string_view::npos);
+    CHECK(native_rcss.find("font-size: 18dp;") != std::string_view::npos);
+
+    // 6. RmlUi LoadTexture wiring + ninepatch + strict single-authority zero-pixel bypass.
+    if (ui::IsRmlUiOverlayAvailable())
+    {
+        HeadlessGui gui;
+        std::unique_ptr<ui::IUIOverlayProvider> provider = ui::CreateOverlayProvider(true);
+        CHECK(provider != nullptr);
+        if (provider == nullptr)
+        {
+            return;
+        }
+        const ui::UIFrame frame =
+            ui::MakeFrame({1280.0F, 800.0F}, 1.0F, {0.0F, 0.0F, 320.0F, 240.0F});
+        CHECK(provider->Initialize(frame));
+        provider->SetTextureBridge(&bridge);
+
+        constexpr std::string_view kNativePanelRml = R"rml(
+<rml>
+<head>
+    <title>Native Panel</title>
+    <link type="text/rcss" href="ui/theme_tokens.rcss" />
+    <link type="text/rcss" href="ui/native_themes.rcss" />
+</head>
+<body class="ui-root theme-classic-chrome">
+    <div id="overlay-safe-zone" class="ui-safe-zone">
+        <div class="ui-native-panel">
+            <span class="ui-native-corner"></span>
+            <span class="ui-native-cursor"></span>
+            <span class="ui-native-title">Status</span>
+            <div class="ui-native-divider"></div>
+            <div class="ui-native-body">
+                <span class="ui-native-icon-item"></span>
+                <span class="ui-native-hp-bar"></span>
+                <span class="ui-native-icon-magic"></span>
+                <span class="ui-native-ap-bar"></span>
+            </div>
+        </div>
+    </div>
+</body>
+</rml>
+)rml";
+        CHECK(provider->LoadDocumentFromMemory(kNativePanelRml));
+
+        // Strict zero-pixel bypass when GameNativeOnly (default replacement gate).
+        provider->SetReplacementGate(ui::OverlayReplacementGate{
+            .authority = ui::OverlayRenderAuthority::GameNativeOnly,
+            .replaced_screen_mask = 0U,
+            .native_draw_suppressed = false,
+            .game_state_bound = false,
+        });
+        gui.backend->BeginFrame(frame.size);
+        provider->Render(*gui.backend, frame, true);
+        gui.backend->EndFrame();
+        CHECK(provider->LastFrame().commands.empty());
+        CHECK(provider->LastFrame().vertices.empty());
+        CHECK(gui.backend->CaptureDrawData().cmds.empty());
+
+        // Strict zero-pixel bypass when native draw is NOT suppressed (prevents double HUD).
+        provider->SetReplacementGate(ui::OverlayReplacementGate{
+            .authority = ui::OverlayRenderAuthority::RmlUiExclusive,
+            .replaced_screen_mask = 1U,
+            .native_draw_suppressed = false,
+            .game_state_bound = true,
+        });
+        gui.backend->BeginFrame(frame.size);
+        provider->Render(*gui.backend, frame, true);
+        gui.backend->EndFrame();
+        CHECK(provider->LastFrame().commands.empty());
+        CHECK(gui.backend->CaptureDrawData().cmds.empty());
+
+        // Strict zero-pixel bypass when in Vanilla / Classic layout mode.
+        runtime::UISettings classic_settings{};
+        classic_settings.layout_style = runtime::kUILayoutClassic;
+        provider->ApplySettings(classic_settings, frame);
+        provider->SetReplacementGate(ui::OverlayReplacementGate{
+            .authority = ui::OverlayRenderAuthority::RmlUiExclusive,
+            .replaced_screen_mask = 1U,
+            .native_draw_suppressed = true,
+            .game_state_bound = true,
+        });
+        gui.backend->BeginFrame(frame.size);
+        provider->Render(*gui.backend, frame, true);
+        gui.backend->EndFrame();
+        CHECK(provider->LastFrame().commands.empty());
+        CHECK(gui.backend->CaptureDrawData().cmds.empty());
+
+        // Authorized exclusive RmlUi render (native suppressed + game state bound +
+        // Modern/Handheld).
+        runtime::UISettings handheld_settings{};
+        handheld_settings.layout_style = runtime::kUILayoutHandheld;
+        handheld_settings.theme_style = runtime::kUIThemeWarmPaper;
+        provider->ApplySettings(handheld_settings, frame);
+        gui.backend->BeginFrame(frame.size);
+        provider->Render(*gui.backend, frame, true);
+        gui.backend->EndFrame();
+        CHECK(!provider->LastFrame().commands.empty());
+        CHECK(!provider->LastFrame().vertices.empty());
+        const bool has_ninepatch_frame_tex = std::ranges::any_of(
+            provider->LastFrame().textures,
+            [](const ui::OverlayTexture& t) noexcept { return t.width == 64 && t.height == 64; });
+        CHECK(has_ninepatch_frame_tex);
+        CHECK(!gui.backend->CaptureDrawData().cmds.empty());
+
+        provider->Shutdown();
+    }
+}
+
 } // namespace
 } // namespace ui_test_suite
 
@@ -579,4 +861,5 @@ TEST_CASE("ui_components_markdown_test: markdown and schema1 theme")
     ui_test_suite::TestModernUIThemesLayoutsAndMotion();
     ui_test_suite::TestOverlayStackAndNotifications();
     ui_test_suite::TestOverlayProviderAndRmlUiSeam();
+    ui_test_suite::TestGameUiTextureBridgeAndNativeThemes();
 }

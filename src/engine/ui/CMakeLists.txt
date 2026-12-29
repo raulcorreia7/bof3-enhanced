@@ -72,12 +72,14 @@ function(bof3_embed_text input_file output_file symbol)
 endfunction()
 bof3_embed_text("${CMAKE_CURRENT_SOURCE_DIR}/provider/confirm_modal.rml" "${CMAKE_CURRENT_BINARY_DIR}/confirm_modal_rml.inc" kBuiltinConfirmModalRml)
 bof3_embed_text("${CMAKE_CURRENT_SOURCE_DIR}/provider/confirm_modal.rcss" "${CMAKE_CURRENT_BINARY_DIR}/confirm_modal_rcss.inc" kBuiltinConfirmModalRcss)
+bof3_embed_text("${CMAKE_CURRENT_SOURCE_DIR}/provider/native_themes.rcss" "${CMAKE_CURRENT_BINARY_DIR}/native_themes_rcss.inc" kBuiltinNativeThemesRcss)
 
 # Pluggable overlay provider seam: 7-band stack, style/theme/safe-zone binding,
 # native canvas fallback, and optional RmlUi declarative backend.
 bof3_add_library(
     ui_provider
     SOURCES
+        provider/game_ui_texture_bridge.cpp
         provider/overlay_stack.cpp
         provider/overlay_quad_emit.cpp
         provider/overlay_host_rml.cpp
@@ -85,10 +87,11 @@ bof3_add_library(
         provider/overlay_rml_font.cpp
         provider/overlay_rml_vfs.cpp
     HEADERS
+        provider/game_ui_texture_bridge.h
         provider/overlay_stack.h
         provider/overlay_provider.h
     PUBLIC_LIBS ui_toolkit
-    PRIVATE_LIBS ankerl::unordered_dense
+    PRIVATE_LIBS image_decode ankerl::unordered_dense
 )
 target_include_directories(ui_provider PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 if(TARGET stb)
