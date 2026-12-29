@@ -477,6 +477,10 @@ void EmitLightMask(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
         ActiveGPU().present.pages[page].light_sources = true;
     }
     const auto base = LightMaskUniforms(field, world, keyed, all_lighting, battle_arena);
+    if (gpu.batch.batch_has_sprite_ext)
+    {
+        return EmitLightMaskNonExtRuns(pass, cmd, &base, sizeof(base), &mod_ubo, sizeof(mod_ubo));
+    }
     // Preserve occlusion order and keep adjacent unmasked triangles in one draw.
     const Uint32 first = radiance ? EmitAuthoredBrightmapRuns(pass, cmd, base, mod_ubo, page) : 0U;
     EmitLightRun(pass, cmd, base, mod_ubo, first,
@@ -1066,18 +1070,6 @@ void LogGeometry(std::span<const GPUVertex> input)
         std::fprintf(s_trace.get(), "%s\n", row.c_str());
         std::fflush(s_trace.get());
     }
-}
-
-void AppendBatchRun(std::uint32_t first_index, std::uint32_t index_count, PsxBlendMode blend,
-                    std::uint16_t item_key)
-{
-    auto& runs = ActiveGPU().batch.batch_runs;
-    if (!runs.empty() && runs.back().blend == blend && runs.back().item_key == item_key)
-    {
-        runs.back().index_count += index_count;
-        return;
-    }
-    runs.push_back(BatchDrawRun{first_index, index_count, blend, item_key});
 }
 
 void RecordLightSource()
@@ -2038,7 +2030,7 @@ void RecordBattleActorRun(GPUContext& gpu, bool is_textured, bool is_semi,
 void AppendVertices(const GPUVertex* verts, std::size_t n_verts, const std::uint16_t* idx,
                     std::size_t n_idx, bool is_textured, bool is_semi, PsxBlendMode blend,
                     const SDL_Rect& box, const SDL_Rect& wide_box, std::uint16_t item_key,
-                    bool force_passthrough)
+                    bool force_passthrough, std::uint32_t sprite_ext_id)
 {
     auto& batch = ActiveGPU().batch;
     if (batch.vertex_count == 0U)
@@ -2068,14 +2060,18 @@ void AppendVertices(const GPUVertex* verts, std::size_t n_verts, const std::uint
     gpu.batch.vertex_count += n_verts;
     gpu.batch.index_count += n_idx;
     const auto index_count = static_cast<std::uint32_t>(n_idx);
-    AppendBatchRun(first_index, index_count, blend, item_key);
-    RecordBattleActorRun(gpu, is_textured, is_semi, first_index, index_count);
+    AppendBatchRun(first_index, index_count, blend, item_key, sprite_ext_id);
+    if (sprite_ext_id == 0U)
+    {
+        RecordBattleActorRun(gpu, is_textured, is_semi, first_index, index_count);
+    }
     constexpr unsigned kAbrShift = 5U;
     constexpr unsigned kAbrSub = 2U;
     const bool is_textured_sub =
         is_textured && is_semi && n_verts > 0U &&
         (((static_cast<unsigned>(verts[0].tpage) >> kAbrShift) & kTwoBitMask) == kAbrSub);
     gpu.batch.batch_has_texture = gpu.batch.batch_has_texture || is_textured;
+    gpu.batch.batch_has_sprite_ext = gpu.batch.batch_has_sprite_ext || sprite_ext_id != 0U;
     gpu.batch.batch_has_semitrans = gpu.batch.batch_has_semitrans || is_semi;
     gpu.batch.batch_has_textured_sub = gpu.batch.batch_has_textured_sub || is_textured_sub;
     gpu.batch.batch_needs_dst = gpu.batch.batch_needs_dst || (blend == PsxBlendMode::Software);
@@ -2156,7 +2152,8 @@ bool RectIsEmpty(const SDL_Rect& r) noexcept
 
 void CommitPrimitive(const std::array<GPUVertex, kQuadVertices>& vertices, std::size_t n_verts,
                      const std::uint16_t* idx, std::size_t n_idx, bool textured, bool semi,
-                     std::uint16_t tpage, std::uint16_t clut, std::uint16_t item_key)
+                     std::uint16_t tpage, std::uint16_t clut, std::uint16_t item_key,
+                     std::uint32_t sprite_ext_id)
 {
     const auto stretched = StretchWidescreenSpellOverlay(vertices, n_verts, textured, semi);
     const auto& active_vertices = stretched.has_value() ? *stretched : vertices;
@@ -2188,7 +2185,8 @@ void CommitPrimitive(const std::array<GPUVertex, kQuadVertices>& vertices, std::
     {
         RecordHwBlendDepth(box, wide_box);
     }
-    AppendVertices(verts, n_verts, idx, n_idx, textured, semi, blend, box, wide_box, item_key);
+    AppendVertices(verts, n_verts, idx, n_idx, textured, semi, blend, box, wide_box, item_key,
+                   false, sprite_ext_id);
     AppendWidescreenBackdropWings(verts, n_verts, textured, semi);
     if (bypass_clip)
     {
@@ -2719,8 +2717,10 @@ extern "C"
 
     bool ShouldDrawUpscaledBatch(bool draw_wide) noexcept
     {
-        return ActiveGPU().present.texture_scale > 1 && ActiveGPU().batch.batch_has_texture &&
-               ((HasDisplayTarget() && ActiveRenderScale() > 1U) || draw_wide);
+        const auto& gpu = ActiveGPU();
+        return gpu.batch.batch_has_sprite_ext ||
+               (gpu.present.texture_scale > 1 && gpu.batch.batch_has_texture &&
+                ((HasDisplayTarget() && ActiveRenderScale() > 1U) || draw_wide));
     }
 
     void RecordFlushStats()
