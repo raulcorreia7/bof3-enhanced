@@ -64,7 +64,7 @@ LightMaskOut main(PsxVertOut v)
 {
     // Pass-through translucent fades, tints, and screen dims (tagged a == 0) preserve the
     // underlying world light, height, and emission mask across transitions.
-    if (v.vertexColor.a < 0.25)
+    if (passThroughTag(v.vertexColor.a))
         discard;
     bool overlay = fragUbo.fragCtrl.z == 0u;
     bool details = (fragUbo.fragCtrl.z & kMaskFlagDiorama) != 0u;
@@ -90,7 +90,7 @@ LightMaskOut main(PsxVertOut v)
         return makeOutput(float4(0.0, 0.0, 0.0, 0.0), 0.0);
 
     float3 color = v.vertexColor.rgb;
-    bool semi = v.vertexColor.a > 0.25 && v.vertexColor.a < 0.75;
+    bool semi = semiTransparentTag(v.vertexColor.a);
     uint blend = (v.tpage >> 5u) & 3u;
     bool additive = (blend == 1u || blend == 3u) && semi;
     float3 keyedLight = float3(0.0, 0.0, 0.0);
@@ -125,6 +125,10 @@ LightMaskOut main(PsxVertOut v)
         tag += kSemiActorOffset;
         semi = false;
     }
+    // Keep the entire cell on one foot plane, including a mixed cell's
+    // opaque texels. Clamp the signed height only after rasterization.
+    if (!semi && v.vInvViewDepth < 0.0 && isActorTag(tag))
+        tag = 192.0 + clamp(tag - kLightActorOrigin, 0.0, 59.0);
     if (int(round(tag)) == kLightFlameAlpha)
         tag = 129.0;
     bool allLighting = (fragUbo.fragCtrl.z & kMaskFlagAllLighting) != 0u;

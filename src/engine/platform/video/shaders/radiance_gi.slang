@@ -136,9 +136,9 @@ float2 shadowSampleCenter(float2 p)
 // A tap with no geometric support must not import a shadow from the
 // opposite side of a depth break, even at native resolution.
 float receiverWeight(float2 q, float depth, float2 slope = float2(0.0, 0.0),
-                     float2 refP = float2(0.0, 0.0))
+                     float2 refP = float2(0.0, 0.0), bool deck = false)
 {
-    if (!inLightView(q) || surface(q).a < 253.5 / 255.0)
+    if (!inLightView(q) || !supportTexel(surface(q).a, deck))
         return 0.0;
     if (depth <= 0.0)
         return 1.0;
@@ -148,9 +148,11 @@ float receiverWeight(float2 q, float depth, float2 slope = float2(0.0, 0.0),
 }
 
 float filteredShadow(float2 p, float baseLuma, float2 maskToSrc, int2 gatherMax,
-                     float centerShadow, float dCenter)
+                     float centerShadow, float dCenter, bool deck)
 {
-    float darkGate = smoothstep(0.02, 0.08, baseLuma);
+    // The gather already attenuated the cast on dark paint. A second
+    // luma gate erases it from steel grates and stained wood.
+    float darkGate = hasModernShadows() ? 1.0 : smoothstep(0.02, 0.08, baseLuma);
     if (darkGate <= 0.001)
         return 0.0;
 
@@ -183,7 +185,7 @@ float filteredShadow(float2 p, float baseLuma, float2 maskToSrc, int2 gatherMax,
         for (int i = 0; i < 4; ++i)
         {
             float2 q = base + offsets[i];
-            float weight = receiverWeight(q, dCenter, slope, p);
+            float weight = receiverWeight(q, dCenter, slope, p, deck);
             if (weight <= 0.0)
                 continue;
             float2 spDelta = q - p;
@@ -212,7 +214,7 @@ float filteredShadow(float2 p, float baseLuma, float2 maskToSrc, int2 gatherMax,
         {
             float2 off = float2(float(dx), float(dy));
             float2 q = center + off;
-            float weight = receiverWeight(q, dCenter, slope, center);
+            float weight = receiverWeight(q, dCenter, slope, center, deck);
             if (weight <= 0.0)
                 continue;
             float exponent = dot(off, off) * kSpatialLog2;
@@ -317,5 +319,6 @@ float evalFootContactShadow(float2 p, float luma, float strength)
         depthWeight = floorVisibility(p, sampleViewDepth(p), support, viewParams.z, sampleActorDepth(caster));
     if (localCtrl.z > 0.5)
         strength *= 0.58;
-    return clamp(footOcc * 0.38 * strength * depthWeight * smoothstep(0.03, 0.14, luma), 0.0, 0.38);
+    float lumaGate = hasModernShadows() ? 1.0 : smoothstep(0.03, 0.14, luma);
+    return clamp(footOcc * 0.38 * strength * depthWeight * lumaGate, 0.0, 0.38);
 }

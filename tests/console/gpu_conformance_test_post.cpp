@@ -4438,32 +4438,44 @@ void CheckReceiverVisibility(SDL_GPUTexture* scene, SDL_GPUTexture* clear)
     constexpr std::uint16_t kUnit = 15U << 10U; // Binary16 1.0
     constexpr std::uint16_t kOnFloor = (1U << 15U) | kUnit;
     constexpr std::uint16_t kBehind = kOnFloor + 64U; // Negative Z at 1.0625
-    const auto foot = [&](std::uint16_t actor_z)
+    const auto foot = [&](std::uint16_t actor_z, std::uint8_t surface, int rise = 0)
     {
-        return sample(kCenter, kFeet + 1,
-                      [&](auto* data, auto* z)
-                      {
-                          for (int y = 0; y < kHeight; ++y)
-                          {
-                              for (int x = 0; x < kWidth; ++x)
-                              {
-                                  const bool pose =
-                                      x >= kCenter - 2 && x <= kCenter + 2 && y >= 2 && y < kFeet;
-                                  const auto i = GridIdx(x, y, kWidth);
-                                  const std::uint16_t plane = pose ? actor_z : kUnit;
-                                  std::memcpy(z + i * sizeof(plane), &plane, sizeof(plane));
-                                  data[i * gpu::kRgbaBytesPerPixel + 3] =
-                                      pose ? static_cast<std::uint8_t>(64 + 2 * (kFeet - y))
-                                           : kFloor;
-                              }
-                          }
-                      });
+        return sample(
+            kCenter, kFeet + 1,
+            [&](auto* data, auto* z)
+            {
+                for (int y = 0; y < kHeight; ++y)
+                {
+                    for (int x = 0; x < kWidth; ++x)
+                    {
+                        const bool pose =
+                            x >= kCenter - 2 && x <= kCenter + 2 && y >= 2 && y < kFeet;
+                        const auto i = GridIdx(x, y, kWidth);
+                        const auto plane =
+                            pose ? actor_z : static_cast<std::uint16_t>(kUnit + (kFeet - y) * rise);
+                        std::memcpy(z + i * sizeof(plane), &plane, sizeof(plane));
+                        data[i * gpu::kRgbaBytesPerPixel + 3] =
+                            pose ? static_cast<std::uint8_t>(64 + 2 * (kFeet - y)) : surface;
+                    }
+                }
+            });
     };
-    const int on_floor = foot(kOnFloor);
+    const int on_floor = foot(kOnFloor, kFloor);
     CHECK(on_floor >= 0);
     CHECK(on_floor < 200);
-    CHECK(foot(0) == on_floor);
-    CHECK(foot(kBehind) == 255);
+    CHECK(foot(0, kFloor) == on_floor);
+    CHECK(foot(kBehind, kFloor) == 255);
+
+    // Deck and rail share a material. The deck recedes towards the top
+    // of the view and supports only an actor at its own depth.
+    constexpr std::uint8_t kDeck = 240;
+    constexpr int kReceding = 8;
+    const auto aboard = foot(kOnFloor, kDeck, kReceding);
+    CHECK(aboard >= 0);
+    CHECK(aboard < 200);
+    CHECK(foot(kBehind, kDeck, kReceding) == 255);
+    CHECK(foot(kOnFloor, kDeck, -kReceding) == 255);
+    CHECK(foot(kOnFloor, kDeck) == 255);
 
     // A ray between painted limbs must not shadow the same billboard.
     // A nearer sprite can still cast even when their feet share one row.
@@ -4746,6 +4758,28 @@ void CheckDioramaLighting()
         }
     }
     CHECK(indoor_darkened > 0U);
+    // Compare the same indoor sprite against the same floor across the
+    // full strength range. Saturation used to collapse the upper settings.
+    std::uint64_t prior_drop = 0U;
+    for (const int strength : {25, 75, 100, 125, 135, 200, 250})
+    {
+        CAPTURE(strength);
+        const auto frame = draw_shadows(
+            1, {.base_light = 100, .shadow_strength = strength, .modern_shadows = true});
+        std::uint64_t drop = 0U;
+        for (std::size_t px = 0; px < frame.size(); px += 3U)
+        {
+            if (frame.at(px) < indoor_plain.at(px))
+            {
+                drop += static_cast<unsigned>(indoor_plain.at(px) - frame.at(px));
+            }
+        }
+        CHECK(frame.at(unlit_floor) == indoor_plain.at(unlit_floor));
+        // Require a visible difference even between the two closest presets.
+        CHECK(drop > 0U);
+        CHECK(drop * 100U >= prior_drop * 103U);
+        prior_drop = drop;
+    }
     g_field_environment = saved_env;
     SetSceneLighting(0, 0);
 }

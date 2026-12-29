@@ -1236,15 +1236,23 @@ void TagLightEffect(std::span<GPUVertex> vertices, bool raised)
 constexpr int kLightActorAlpha = 192;
 constexpr auto kLightLampAlpha = kLightRaisedAlpha - 1;
 constexpr auto kLightOpaqueEffectAlpha = kLightLampAlpha - 1;
-constexpr int kLightMaxHeight = kLightOpaqueEffectAlpha - kLightActorAlpha - 1;
+// The opaque and mixed STP bands share a signed height encoding.
+// Codes below the anchor preserve rows under the boot during interpolation.
+constexpr int kLightActorMin = 136;
+constexpr int kLightActorOrigin = 168;
+static_assert(kLightActorMin > kLightFlameAlpha);
+static_assert(kLightActorMin > kSemiAlpha);
 
-void TagAnchoredVertices(std::span<GPUVertex> vertices, int anchor_y,
-                         int base = kLightActorAlpha) noexcept
+void TagAnchoredVertices(std::span<GPUVertex> vertices, int anchor_y, int blend_offset = 0) noexcept
 {
     for (auto& vertex : vertices)
     {
-        const int height = std::clamp(anchor_y - vertex.y, 0, kLightMaxHeight);
-        vertex.a = static_cast<std::uint8_t>(base + height);
+        const bool measured = vertex.projected.depth < -1.0F;
+        const int origin = measured ? kLightActorOrigin : kLightActorAlpha;
+        const int lower = measured ? kLightActorMin : kLightActorAlpha;
+        const auto tag =
+            std::clamp(origin + anchor_y - vertex.y, lower, kLightOpaqueEffectAlpha - 1);
+        vertex.a = static_cast<std::uint8_t>(tag - blend_offset);
     }
 }
 
@@ -1298,8 +1306,7 @@ void TagLightVertices(std::span<GPUVertex> vertices, bool semi, const SDL_Rect& 
             if (owner.anchored && !owner.raised)
             {
                 // In mixed STP cells only opaque texels own the actor mask.
-                constexpr int kSemiActorAlpha = kLightActorAlpha - kSemiAlpha;
-                TagAnchoredVertices(vertices, owner.anchor_y, kSemiActorAlpha);
+                TagAnchoredVertices(vertices, owner.anchor_y, kSemiAlpha);
             }
             TagLightEffect(vertices, owner.raised);
         }

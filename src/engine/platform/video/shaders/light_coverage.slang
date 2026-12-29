@@ -45,9 +45,22 @@ public static const uint kWorldCoverageBit = 1u << 24u;
 public static const float kActorSample = 0.375;
 public static const float kScenerySample = 0.125;
 public static const float kAlphaTolerance = 1.0 / 255.0;
-public static const float kFirstActorTag = 191.5;
+// Raw alpha stores a signed height for actors with measured depth.
+// Opaque codes 136..251 correspond to mixed STP codes 8..123.
+public static const float kFirstActorTag = 135.5;
+public static const float kLightActorOrigin = 168.0;
 public static const float kActorTagEnd = 251.5;
 public static const float kSemiActorOffset = 128.0;
+public bool passThroughTag(float alpha)
+{
+    return alpha * 255.0 < kFirstActorTag - kSemiActorOffset;
+}
+
+public bool semiTransparentTag(float alpha)
+{
+    return alpha * 255.0 < kFirstActorTag;
+}
+
 public bool isActorTag(float tag)
 {
     return tag > kFirstActorTag && tag < kActorTagEnd;

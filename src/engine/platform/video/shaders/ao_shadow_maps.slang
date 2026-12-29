@@ -25,8 +25,8 @@ static const float kRadianceFluxBias = 0.04;
 static const float kRadianceMaxSteerBlend = 0.85;
 static const float2 kRadianceDefaultDir = float2(0.32, 0.46);
 static const float2 kIndoorDefaultDir = float2(0.32, 0.46);
-static const float2 kIndoorDefaultSpriteCast = float2(0.28, 0.44);
-static const float kIndoorShadowLenMin = 0.76;
+static const float2 kIndoorDefaultSpriteCast = float2(0.40, 0.52);
+static const float kIndoorShadowLenMin = 0.84;
 static const float kIndoorShadowLenMax = 1.05;
 static const float kIndoorAmbientSoftnessBoost = 1.38;
 static const float kUmbraMinDepthFrac = 0.90;
@@ -130,10 +130,14 @@ float localShadowDirection(float2 p, float z, inout float2 dir, inout float2 cas
     float2 local = sum / max(power, 0.001);
     float influence = saturate(power) * (volume.w > 0.5 ? 0.2 : 1.0);
     float blend = hasKey() ? 0.82 * influence : smoothstep(0.0, 0.2, influence);
+    // Equally strong lamps on opposite sides have no dominant direction.
+    // Keep the room light in that limit instead of collapsing the cast.
+    if (!hasKey())
+        blend *= smoothstep(0.0, 0.25, dot(local, local));
     dir = lerp(dir, local, blend);
     float2 localCast = float2(0.58 * local.x, 0.46 * abs(local.x) + 0.66 * local.y);
     cast = lerp(cast, localCast, blend);
-    return influence;
+    return hasKey() ? influence : min(blend, influence);
 }
 
 // Two-ring smooth radiance flux steering for indoor rooms without a direct sun key.
@@ -353,8 +357,9 @@ float projectedSprite(float2 p, float2 cast, float receiverZ, int budget, float 
     return cover * visibility * falloff * smoothstep(0.012, 0.10, castMag);
 }
 
-float contact(float2 p, float receiverZ, int flags, float2 baseDir, float strength,
-              float shadowLen, int budget, bool projectedActors)
+// X holds boot coverage. Y holds the relief cast by raised objects.
+float2 contact(float2 p, float receiverZ, int flags, float2 baseDir, float strength,
+               float shadowLen, int budget, bool projectedActors)
 {
     bool longShadow = (flags & 1) != 0;
     float shadowSoftness = clamp(shadowParams.y > 0.0 ? shadowParams.y : 1.0, 0.25, 3.0);
@@ -438,7 +443,7 @@ float contact(float2 p, float receiverZ, int flags, float2 baseDir, float streng
         silhouette *= floorContinuity(p, receiverZ, support, caster);
     if (!hasKey())
         density = 0.24;
-    return (density + 0.08 * strength) * max(silhouette, 0.55 * smoothstep(0.0, 3.2, relief));
+    return (density + 0.08 * strength) * float2(silhouette, 0.55 * smoothstep(0.0, 3.2, relief));
 }
 
 float occlusion(float2 p, float3 base, float2 maskToSrc)

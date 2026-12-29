@@ -539,7 +539,7 @@ float4 main(
         return float4(snapped, dst.a);
     }
 
-    bool isSemiTrans = v.vertexColor.a < 0.75;
+    bool isSemiTrans = semiTransparentTag(v.vertexColor.a);
     float4 texColor = float4(1.0, 1.0, 1.0, 0.0);
     float3 emissive = float3(0.0, 0.0, 0.0);
     if (v.textureMode != 0u)

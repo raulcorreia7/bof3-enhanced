@@ -2549,6 +2549,46 @@ void TestSoftShadows()
         CHECK(CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight) == base);
         CHECK(platform::gfx::GetVideoStats().vram_used_bytes == bytes);
     }
+    // Each covered texel must project back to row 114 even when the boots
+    // extend past the anchor. The color pass must keep those texels opaque.
+    namespace gpu = platform::gfx::detail;
+    platform::gfx::SetSceneLighting(0, 3, {.modern_shadows = true});
+    psx::SetPrecision(false, true);
+    psx::SetProjectionHooks(
+        {.field = [](const void* packet, psx::FieldProjection& projection) -> const PreciseVertex*
+         {
+             if (packet == g_anchored_effect)
+             {
+                 projection.sprite_depth = 4500.0F;
+             }
+             return nullptr;
+         }});
+    auto* limb = AllocPrim<POLY_F4>();
+    SetPolyF4(limb);
+    setRGB0(limb, 200, 200, 200);
+    setXY4(limb, 152, 84, 168, 84, 152, 122, 168, 122);
+    g_anchored_effect = &limb->r0;
+    DrawLightScene(false, 100, 0, {}, {limb, 0});
+    g_anchored_effect = nullptr;
+    psx::SetProjectionHooks({});
+    psx::SetPrecision(false);
+    const auto shaded = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    const auto& mask = gpu::PostPass(gpu::PostSlot::LightMask);
+    constexpr int kTop = 84;
+    constexpr int kFoot = 114;
+    constexpr int kEnd = 122;
+    std::array<std::uint8_t, (kEnd - kTop) * gpu::kRgbaBytesPerPixel> samples{};
+    CHECK(gpu::DownloadTextureRegion(mask.target.Get(), 160, kTop, 1, kEnd - kTop, samples.data()));
+    for (int y = kTop; y < kEnd; ++y)
+    {
+        CAPTURE(y);
+        const auto code =
+            samples[static_cast<std::size_t>(y - kTop) * gpu::kRgbaBytesPerPixel + 3U];
+        const int height = (code * 128) / 255 - 32;
+        CHECK(height == std::max(kFoot - y, 0));
+        CHECK(shaded.at(GridIdx(160, y, kSwapBufferWidth) * 3U) > 160U);
+    }
+    platform::gfx::SetSceneLighting(0, 0);
     platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Fit));
 }
 

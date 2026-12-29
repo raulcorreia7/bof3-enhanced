@@ -123,19 +123,31 @@ float2 spriteSupport(float2 p, float height)
     return float2(floor(p.x) + 0.5, spriteFootRow(p.y, height) + 0.5);
 }
 
-// Character boots and painted ground shadows extend 1-4 logical rows below
+bool raisedSurface(float tag)
+{
+    // Raised scenery and its authored material counterpart. Effects and
+    // actor heights use separate codes even when they share the same atlas.
+    int code = int(tag * 255.0 + 0.5);
+    return code == 240 || code == 241;
+}
+
+bool supportTexel(float tag, bool deck)
+{
+    return deck ? raisedSurface(tag) : tag >= 253.5 / 255.0;
+}
+
+// The soles on taller poses can extend several logical rows below
 // anchor_y with clamped height 0. Step past only those low-foot sprite rows
 // onto the floor beneath the sole without crossing solid geometry or tall actors.
-float2 resolveSpriteFloorSupport(float2 support)
+float2 resolveSpriteFloorSupport(float2 support, bool deck = false)
 {
     float2 cur = support;
-    [unroll]
-    for (int dy = 0; dy < 5; ++dy)
+    for (int dy = 0; dy < 8; ++dy)
     {
         if (!inLightView(cur))
             break;
         float m = surface(cur).a;
-        if (m >= 253.5 / 255.0)
+        if (supportTexel(m, deck))
             return cur;
         if (m >= 0.1 && m < 0.9 && actorHeight(m) <= 2.5)
             cur.y += 1.0;
@@ -147,11 +159,11 @@ float2 resolveSpriteFloorSupport(float2 support)
 
 // Two consecutive floor texels below the feet distinguish a supporting
 // surface from a missing tile, another actor, or the edge of a prop.
-float floorSupportDepth(float2 support)
+float floorSupportDepth(float2 support, bool deck = false)
 {
     float2 next = support + float2(0.0, 1.0);
     if (!inLightView(support) || !inLightView(next) ||
-        min(surface(support).a, surface(next).a) < 253.5 / 255.0)
+        !supportTexel(surface(support).a, deck) || !supportTexel(surface(next).a, deck))
         return 0.0;
     float z = sampleViewDepth(support);
     float nextZ = sampleViewDepth(next);
@@ -222,9 +234,12 @@ float floorVisibility(float2 p, float receiverZ, float2 support, float focal, fl
 {
     if (receiverZ <= 0.0)
         return 0.0;
+    bool deck = raisedSurface(surface(p).a);
+    if (deck && actorZ <= 0.0)
+        return 0.0;
     float2 origSupport = support;
-    support = resolveSpriteFloorSupport(support);
-    float footZ = floorSupportDepth(support);
+    support = resolveSpriteFloorSupport(support, deck);
+    float footZ = floorSupportDepth(support, deck);
     if (footZ <= 0.0)
     {
         // An outstretched limb or weapon can overhang a single boot or narrow seam.
@@ -239,8 +254,8 @@ float floorVisibility(float2 p, float receiverZ, float2 support, float focal, fl
                               : 1.0;
             if (above >= 0.1 && above < 0.9)
             {
-                float2 cand = resolveSpriteFloorSupport(probe);
-                float candZ = floorSupportDepth(cand);
+                float2 cand = resolveSpriteFloorSupport(probe, deck);
+                float candZ = floorSupportDepth(cand, deck);
                 if (candZ > 0.0)
                 {
                     support = cand;
@@ -373,4 +388,14 @@ float3 sampleSpriteSilhouetteNormal(float2 p, float sx, float sy)
     float sU = (aU >= 0.1 && aU < 0.9) ? 1.0 : 0.0;
     float sD = (aD >= 0.1 && aD < 0.9) ? 1.0 : 0.0;
     return safeNormalize(float3((sL - sR) * sx, (sU - sD) * sy, 1.0), float3(0.0, 0.0, 1.0));
+}
+
+// Projected coverage is optical depth. A soft shoulder preserves the
+// strength control on dense silhouettes and leaves room for bounced light.
+static const float kMaxProjectedOpacity = 0.87;
+float projectedOpacity(float coverage, float strength)
+{
+    float density = coverage * strength * (1.75 + 3.50 * strength);
+    float shoulder = lerp(0.76, kMaxProjectedOpacity, smoothstep(0.65, 1.90, strength));
+    return shoulder * density / (1.0 + density);
 }

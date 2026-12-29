@@ -522,8 +522,9 @@ float4 main(FragmentInput input) : SV_Target0
         return result;
 
     float shadow = 0.0;
-    if (ground && (params.y > 0.0 || (flags & 2) != 0 || expModeParams.y > 0.5))
-        shadow = filteredShadow(p, surf.luma, maskToSrc, gatherMax, centerGatherA, surfaceZ);
+    bool deck = modernShadows && raisedSurface(material.a) && centerGatherA > 0.0;
+    if (deck || (ground && (params.y > 0.0 || (flags & 2) != 0 || expModeParams.y > 0.5)))
+        shadow = filteredShadow(p, surf.luma, maskToSrc, gatherMax, centerGatherA, surfaceZ, deck);
 
     bool trimPaint = localCtrl.w > 0.0 && coverage == 255 && !any(material.rgb > 0.0);
     if (!trimPaint && shadow <= 0.0 && !doGi && !((flags & 4) != 0 && actor) && !doShafts &&
@@ -570,15 +571,19 @@ float4 main(FragmentInput input) : SV_Target0
     if (doContact)
     {
         float strength = eyeCandyParams.x * saturate(depthWetParams.w);
-        if (details && params.y > 0.0)
+        if (!modernShadows && details && params.y > 0.0)
             strength *= params.y * max(hdrShadowParams.y, 0.0);
         if (casting)
             strength *= 0.72;
-        shadow = max(shadow, evalFootContactShadow(p, surf.luma, strength));
+        float contact = evalFootContactShadow(p, surf.luma, strength);
         if (match >= 0)
-            shadow = max(shadow, combatantFootShadow(p, foot.xyz, surfaceZ, strength) * lumaGate);
+            contact = max(contact, combatantFootShadow(p, foot.xyz, surfaceZ, strength) * lumaGate);
+        if (modernShadows && params.y > 0.0)
+            contact = projectedOpacity(contact, params.y * max(hdrShadowParams.y, 0.0));
+        shadow = max(shadow, contact);
     }
-    shadow = clamp(shadow, 0.0, isBattle ? (casting ? 0.34 : 0.45) : 0.58);
+    float limit = modernShadows ? (isBattle ? 0.74 : kMaxProjectedOpacity) : (isBattle ? 0.45 : 0.58);
+    shadow = clamp(shadow, 0.0, casting ? 0.34 : limit);
     // Keep ink, paper white, authored emission and sprite palettes intact.
     // The trim affects reflected scene paint, never the incoming lamp energy.
     float trim = trimPaint ? localCtrl.w * saturate(depthWetParams.w) *
