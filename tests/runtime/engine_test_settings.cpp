@@ -1120,7 +1120,7 @@ void CheckScenePresetAtmosphereDefaults(const fs::path& folder)
     {
         Settings s{};
         CHECK(ApplySettingAssignment(s, std::format("video.scene_preset={}", preset)));
-        CHECK((!s.diorama_details && s.modern_shadows && s.base_light == 100 &&
+        CHECK((!s.diorama_details && s.modern_shadows && s.modern_lighting && s.base_light == 100 &&
                s.experimental_shadow_mode == 0 && s.ambient_particles == 0 && s.weather == 0 &&
                s.day_night_cycle == 0 && s.color_grade == 0 && s.depth_of_field == 0));
         if (preset == "crisp_hd")
@@ -1148,12 +1148,13 @@ void CheckScenePresetAtmosphereDefaults(const fs::path& folder)
     }
     CHECK(ApplySettingAssignment(diorama, "video.scene_preset=diorama"));
     CHECK(scene->get_int(diorama) == 5);
-    CHECK((diorama.diorama_details && diorama.modern_shadows && diorama.radiance_cascades == 3 &&
-           !diorama.radiance_all_lighting && diorama.contact_shadows == 2 &&
-           diorama.ambient_particles == 1 && diorama.depth_of_field == 0 &&
-           diorama.depth_fog == 1 && diorama.bloom == 1 && diorama.spell_particles == 1 &&
-           diorama.shadow_strength == 70 && diorama.experimental_shadow_mode == 0 &&
-           diorama.color_grade == 0 && diorama.experimental_spell_aura_mode == 0));
+    CHECK((diorama.diorama_details && diorama.modern_shadows && diorama.modern_lighting &&
+           diorama.radiance_cascades == 3 && !diorama.radiance_all_lighting &&
+           diorama.contact_shadows == 2 && diorama.ambient_particles == 1 &&
+           diorama.depth_of_field == 0 && diorama.depth_fog == 1 && diorama.bloom == 1 &&
+           diorama.spell_particles == 1 && diorama.shadow_strength == 70 &&
+           diorama.experimental_shadow_mode == 0 && diorama.color_grade == 0 &&
+           diorama.experimental_spell_aura_mode == 0));
     CHECK(diorama.base_light == 100);
     auto changed_look = diorama;
     CHECK(ApplySettingAssignment(changed_look, "video.look_preset=modern_hd"));
@@ -1197,8 +1198,8 @@ void CheckScenePresetAtmosphereDefaults(const fs::path& folder)
     CHECK(ApplySettingAssignment(diorama, "video.look_preset=vanilla"));
     CHECK((!diorama.diorama_details && !diorama.modern_shadows && diorama.reduced_motion));
     for (const std::string_view basic_id :
-         {"video.modern_shadows", "video.base_light", "video.shadow_strength",
-          "video.experimental_shadow_mode", "video.diorama_details"})
+         {"video.modern_lighting", "video.modern_shadows", "video.base_light",
+          "video.shadow_strength", "video.experimental_shadow_mode", "video.diorama_details"})
     {
         const auto* spec = FindSetting(basic_id);
         CHECK(spec != nullptr);

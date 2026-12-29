@@ -163,6 +163,7 @@ struct ScenePreset
     int bloom = 0;
     bool radiance_all_lighting = false;
     bool modern_shadows = false;
+    bool modern_lighting = false;
     bool diorama_details = false;
     int contact_shadows = 0;
     int pbr_micro_relief = 0;
@@ -190,6 +191,7 @@ constexpr std::array<ScenePreset, kSceneChoices.size() - 1U> kScenePresets = {{
      .grade = 0,
      .ambient_occlusion = 1,
      .modern_shadows = true,
+     .modern_lighting = true,
      .contact_shadows = 1},
     // 2: 2D HD, balanced HD-2D remaster look with radiance, PBR, bloom, water, and spell FX.
     {.quality = 2,
@@ -204,6 +206,7 @@ constexpr std::array<ScenePreset, kSceneChoices.size() - 1U> kScenePresets = {{
      .scene_detail = 2,
      .bloom = 1,
      .modern_shadows = true,
+     .modern_lighting = true,
      .contact_shadows = 1,
      .spell_impact_fx = 1,
      .spell_particles = 1,
@@ -227,6 +230,7 @@ constexpr std::array<ScenePreset, kSceneChoices.size() - 1U> kScenePresets = {{
      .bloom = 2,
      .radiance_all_lighting = true,
      .modern_shadows = true,
+     .modern_lighting = true,
      .contact_shadows = 2,
      .pbr_micro_relief = 1,
      .spell_impact_fx = 2,
@@ -254,6 +258,7 @@ constexpr std::array<ScenePreset, kSceneChoices.size() - 1U> kScenePresets = {{
      .depth_of_field = 0,
      .bloom = 1,
      .modern_shadows = true,
+     .modern_lighting = true,
      .diorama_details = true,
      .contact_shadows = 2,
      .spell_impact_fx = 1,
@@ -269,6 +274,7 @@ constexpr std::array<ScenePreset, kSceneChoices.size() - 1U> kScenePresets = {{
 void ApplyScenePresetExtendedFlags(Settings& s, const ScenePreset& p) noexcept
 {
     s.modern_shadows = p.modern_shadows;
+    s.modern_lighting = p.modern_lighting;
     s.diorama_details = p.diorama_details;
     s.radiance_all_lighting = p.radiance_all_lighting;
     s.contact_shadows = p.contact_shadows;
@@ -337,10 +343,10 @@ bool MatchesScenePreset(const Settings& s, const ScenePreset& p, bool check_leve
                          s.scene_detail == p.scene_detail && s.depth_fog == p.depth_fog &&
                          s.surface_sheen == p.surface_sheen &&
                          s.depth_of_field == p.depth_of_field && s.bloom == p.bloom;
-    return s.modern_shadows == p.modern_shadows && s.diorama_details == p.diorama_details &&
-           same_levels && same_eye_candy && same_fx && s.radiance_cascades == p.quality &&
-           s.soft_shadows == p.quality && s.day_night_cycle == p.clock && s.weather == p.weather &&
-           s.color_grade == p.grade;
+    return s.modern_shadows == p.modern_shadows && s.modern_lighting == p.modern_lighting &&
+           s.diorama_details == p.diorama_details && same_levels && same_eye_candy && same_fx &&
+           s.radiance_cascades == p.quality && s.soft_shadows == p.quality &&
+           s.day_night_cycle == p.clock && s.weather == p.weather && s.color_grade == p.grade;
 }
 
 int GetScenePreset(const Settings& s)
@@ -694,6 +700,22 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .choices = kIntensityChoices,
         .get_int = &GetIntField<&Settings::spell_particles>,
         .set_int = &SetIntField<&Settings::spell_particles>,
+    },
+    {
+        .id = "video.modern_lighting",
+        .type = SettingType::Bool,
+        .section = "video",
+        .key = "modern_lighting",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Basic,
+        .label = "Modern World Lighting",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Enable indoor and world light sources, floor bounce, and 3D local lamp shading "
+                "at original brightness without requiring Diorama Details.",
+        .default_bool = false,
+        .get_bool = &GetBoolField<&Settings::modern_lighting>,
+        .set_bool = &SetBoolField<&Settings::modern_lighting>,
     },
     {
         .id = "video.modern_shadows",

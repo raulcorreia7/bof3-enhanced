@@ -4503,7 +4503,9 @@ void CheckDioramaLighting()
     const auto id = UpsertRenderDynamicLight(
         {.x = 193.0F, .y = 120.0F, .radius = 55.0F, .intensity = 0.8F, .color_rgb = 255U << 16U});
     const auto direct = draw({}, 3);
+    const auto modern_bounce = draw({.modern_lighting = true}, 3);
     const auto bounce = draw({.diorama_details = true}, 3);
+    CHECK(modern_bounce.at(red(186, 111)) > direct.at(red(186, 111)));
     CHECK(bounce.at(red(186, 111)) > direct.at(red(186, 111)));
     CHECK(bounce.at(red(186, 111) + 2U) == direct.at(red(186, 111) + 2U));
     CHECK(bounce.at(red(186, 91)) == direct.at(red(186, 91)));

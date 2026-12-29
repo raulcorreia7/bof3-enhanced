@@ -71,6 +71,7 @@ struct VideoSettings
     bool diorama_details = false;
     bool reduced_motion = false;
     bool modern_shadows = true;
+    bool modern_lighting = false;
     int soft_shadows = 1;
     int light_intensity = kDefaultLightIntensity;
     int base_light = 100;

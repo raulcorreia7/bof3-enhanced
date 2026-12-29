@@ -776,14 +776,14 @@ bool MatchesLookFilters(const Settings& s, const LookPresetSpec& p) noexcept
 
 bool HasActiveNonShadowSceneVisualEffects(const Settings& s) noexcept
 {
-    return s.diorama_details || s.radiance_cascades != 0 || s.radiance_all_lighting ||
-           s.ambient_occlusion != 0 || s.water_effects != 0 || s.scene_detail != 0 ||
-           s.ambient_particles != 0 || s.day_night_cycle != 0 || s.weather != 0 ||
-           s.color_grade != 0 || s.depth_fog != 0 || s.rim_lighting != 0 || s.surface_sheen != 0 ||
-           s.depth_of_field != 0 || s.bloom != 0 || s.contact_shadows != 0 ||
-           s.pbr_micro_relief != 0 || s.spell_impact_fx != 0 || s.spell_particles != 0 ||
-           s.pbr_shading != 0 || s.combat_particles != 0 || s.status_aura_fx != 0 ||
-           s.battle_modern_fx != 0 || s.experimental_pbr_mode != 0 ||
+    return s.diorama_details || s.modern_lighting || s.radiance_cascades != 0 ||
+           s.radiance_all_lighting || s.ambient_occlusion != 0 || s.water_effects != 0 ||
+           s.scene_detail != 0 || s.ambient_particles != 0 || s.day_night_cycle != 0 ||
+           s.weather != 0 || s.color_grade != 0 || s.depth_fog != 0 || s.rim_lighting != 0 ||
+           s.surface_sheen != 0 || s.depth_of_field != 0 || s.bloom != 0 ||
+           s.contact_shadows != 0 || s.pbr_micro_relief != 0 || s.spell_impact_fx != 0 ||
+           s.spell_particles != 0 || s.pbr_shading != 0 || s.combat_particles != 0 ||
+           s.status_aura_fx != 0 || s.battle_modern_fx != 0 || s.experimental_pbr_mode != 0 ||
            s.experimental_shadow_mode != 0 || s.experimental_spell_aura_mode != 0;
 }
 

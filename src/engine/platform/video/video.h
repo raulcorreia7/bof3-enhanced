@@ -248,6 +248,7 @@ struct LightControls
     int experimental_shadow_mode = 0;
     int experimental_spell_aura_mode = 0;
     bool modern_shadows = false;
+    bool modern_lighting = false;
     bool diorama_details = false;
     bool wide_boss_framing = true;
     bool reduced_motion = false;

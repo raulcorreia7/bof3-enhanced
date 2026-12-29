@@ -43,7 +43,7 @@ cbuffer LightCompositeModUbo
     float4 depthWetParams;     // x=wetness, y=has_depth, z=focal pixels, w=scene_fade
     float4 eyeCandyParams;     // x=contact_shadows, y=pbr_micro_relief, z=impact_motion, w=spell_impact_fx
     float4 eyeCandyTime;       // x=anim_time, y=is_water, z=is_battle, w=flash_reduction
-    float4 modernParams;       // x=pbr_shading, y=flags (1=diorama_details, 2=modern_shadows), z=battle_modern_fx, w=status_aura_fx
+    float4 modernParams;       // x=pbr_shading, y=flags (1=diorama_details, 2=modern_shadows, 4=modern_lighting), z=battle_modern_fx, w=status_aura_fx
     float4 battleFocusPos;     // xy=active_actor(mask), zw=target_actor(mask), <-500 unset
     float4 battleImpactPos;    // xy=pos(mask), z=radius, w=signed_progress (neg=shockwave)
     float4 battleImpactColor;  // rgb=linear color, w=intensity
@@ -67,6 +67,11 @@ bool hasDioramaDetails()
 bool hasModernShadows()
 {
     return (int(modernParams.y + 0.5) & 3) != 0;
+}
+
+bool hasModernLighting()
+{
+    return (int(modernParams.y + 0.5) & 5) != 0;
 }
 
 #include "light_surface.slang"
@@ -156,7 +161,8 @@ SharedSurfaceData buildSharedSurfaceData(float2 p, float4 matProfile,
                 float3(0.0, 0.0, 1.0));
         d.hasNormal = true;
     }
-    if (surfaceZ > 0.0 && d.hasNormal && (!d.authoredNormal || hasView))
+    if (surfaceZ > 0.0 && (d.hasNormal || (hasModernLighting() && doGi)) &&
+        (!d.authoredNormal || hasView))
     {
         float2 principal = hasView ? viewParams.xy : maskRect.zw * 0.5;
         float focal = hasView ? viewParams.z : depthWetParams.z;
@@ -170,8 +176,13 @@ SharedSurfaceData buildSharedSurfaceData(float2 p, float4 matProfile,
             if (axis.z > 0.001)
                 d.normal = axis * (dot(axis, detail) / axis.z) - detail;
         }
-        else
+        else if (d.hasNormal)
             d.normal = safeNormalize(lerp(d.normal, n, 0.66), float3(0.0, 0.0, 1.0));
+        else
+        {
+            d.normal = n;
+            d.hasNormal = true;
+        }
     }
     return d;
 }
@@ -216,11 +227,16 @@ float3 evalRadianceGiPass(float2 p, float3 baseLin, float3 litLin, YoshikawaSurf
                           float2 invRadSize, float lumaGate, float hdrHeadroom, bool hdrActive,
                           int flags, float surfaceZ, LightReceiver receiver)
 {
-    float3 incident = lightAt(p, radMax, invRadSize, sd.radSingle) * lerp(0.55, 1.0, sd.ambient);
-    float3 incomingLin = incident + bounce(p, surf.isSprite, maskToSrc, radMax, invRadSize) * sd.ambient;
+    float3 incident =
+        lightAt(p, radMax, invRadSize, sd.radSingle, surfaceZ) * lerp(0.55, 1.0, sd.ambient);
+    float3 incomingLin =
+        incident + bounce(p, surf.isSprite, maskToSrc, radMax, invRadSize, surfaceZ) * sd.ambient;
     float3 reflectance = surf.isGround ? 0.34 + 0.52 * baseLin : 0.22 + 0.64 * baseLin;
     float3 rawLight = incomingLin * reflectance * max(params.z, 0.0);
-    float normalStrength = sd.authoredNormal ? max(matProfile.z, 0.85) : matProfile.z;
+    float normalStrength =
+        sd.authoredNormal ? max(matProfile.z, 0.85)
+                          : (hasModernLighting() && surfaceZ > 0.0 ? max(matProfile.z, 0.45)
+                                                                   : matProfile.z);
     float specStrength = matProfile.w;
     float roughness = sd.roughness;
     float metallic = sd.metallic;
@@ -257,7 +273,9 @@ float3 evalRadianceGiPass(float2 p, float3 baseLin, float3 litLin, YoshikawaSurf
     float peak = max3(rawLight);
     if (surf.isGround && lumaGate < 1.0 && surfaceZ > 0.0)
         lumaGate = smoothstep(0.008, 0.075, surf.luma);
-    float ceiling = ((flags & 16) != 0 ? 0.09 : 0.15) * (hdrActive ? hdrHeadroom : 1.0);
+    float baseCeiling =
+        (flags & 16) != 0 ? 0.09 : (hasModernLighting() && !hasSkyKey() ? 0.28 : 0.15);
+    float ceiling = baseCeiling * (hdrActive ? hdrHeadroom : 1.0);
     float3 exposure = rawLight * ((peak * ceiling) / max((peak + ceiling) * peak, 1e-5));
     if (receiver.count > 0 && any(receiver.visibility.yzw < 1.0))
     {
@@ -266,7 +284,7 @@ float3 evalRadianceGiPass(float2 p, float3 baseLin, float3 litLin, YoshikawaSurf
         exposure *= 1.0 - hiddenLampShare(p, receiver) * projected;
     }
     // The local floor return shares the final highlight limit with the direct response.
-    if (hasDioramaDetails() && surf.isSprite && surf.spriteHeight < 12.0 && surf.applicable)
+    if (hasModernLighting() && surf.isSprite && surf.spriteHeight < 12.0 && surf.applicable)
         exposure += floorBounce(p, surf.spriteHeight, maskToSrc, radMax, invRadSize) *
                     surf.inkGate * sd.ambient * saturate(params.z);
     return hdrActive ? min(litLin + exposure * lumaGate, float3(hdrHeadroom, hdrHeadroom, hdrHeadroom))
@@ -282,7 +300,8 @@ float3 shadingKey(bool hasView)
 // Each projected source owns its own visibility. The key can go behind a wall
 // without turning off a lantern on the camera side of that wall.
 float3 localLighting(float2 p, LightReceiver receiver, float3 diffuse, float3 n, float alpha2,
-                     float3 f0, float specular, float3 edgeNormal)
+                     float3 f0, float specular, float3 edgeNormal, float3 multiScatter,
+                     float specOcc, bool modern)
 {
     float3 light = 0.0;
     for (int i = 0; i < receiver.count; ++i)
@@ -298,7 +317,9 @@ float3 localLighting(float2 p, LightReceiver receiver, float3 diffuse, float3 n,
         float3 V = float3(0.0, 0.0, 1.0);
         float3 L = safeNormalize(float3(delta.xy, -delta.z), V);
         float3 response = diffuse * saturate(dot(n, L) * 0.75 + 0.25);
-        response += min(evalGGXSpecular(n, L, V, alpha2, f0), 0.32) * (0.28 * specular);
+        float3 specTerm = modern ? evalGGXSpecularCorrelated(n, L, V, alpha2, f0) * multiScatter
+                                 : evalGGXSpecular(n, L, V, alpha2, f0);
+        response += min(specTerm, 0.32) * (0.28 * specular * specOcc);
         // The gallery lamps light only the outward-facing contour.
         // Visibility is shared with the floor shadow, even at grazing angles.
         if (localCtrl.z < -0.5)
@@ -316,8 +337,9 @@ bool hasDirectImpulse()
 float3 evalPbrShadingPass(float2 p, float3 baseSrgb, float3 baseLin, float3 litLin,
                           YoshikawaSurfaceInfo surf, float4 pbrProfile, SharedSurfaceData sd,
                           float lumaGate, bool doGi, bool isWater, int expPbr, float3 silhouette,
-                          float3 Lkey, LightReceiver receiver, float3 pbrN)
+                          float3 Lkey, LightReceiver receiver, float3 pbrN, float aoVis)
 {
+    bool modern = hasModernLighting();
     float pbrRough = sd.roughness;
     float pbrMetal = sd.metallic;
     float pbrNormStr = max(pbrProfile.z, 0.72);
@@ -329,15 +351,22 @@ float3 evalPbrShadingPass(float2 p, float3 baseSrgb, float3 baseLin, float3 litL
         autoClassifySurfacePbr(baseSrgb, surf.maxBase, surf.isGround, surf.isSprite, wet, details,
                                surf.isLuminousSpell, pbrRough, pbrMetal);
     }
-    float alpha2 = filterGgxAlpha2(pbrRough, sd.normVar);
+    if (modern && depthWetParams.x > 0.01 && surf.isGround)
+        pbrRough = lerp(pbrRough, 0.22, clamp(depthWetParams.x, 0.0, 1.0));
+    float alpha2 = filterGgxAlpha2(pbrRough, sd.normVar, modern ? 0.004 : 0.036);
     float3 F0 = lerp(float3(0.04, 0.04, 0.04), baseLin, pbrMetal);
     float3 V = float3(0.0, 0.0, 1.0);
+    float ndv = max(dot(pbrN, V), 1e-3);
+    float3 multiScatter = modern ? evalGgxMultiScatterComp(ndv, pbrRough, F0) : float3(1.0, 1.0, 1.0);
+    float specOcc = modern ? evalSpecOcclusion(ndv, aoVis, pbrRough) : 1.0;
     if ((expPbr == 2 || expPbr == 3) && (surf.chroma > 0.15 || pbrMetal > 0.35))
         F0 = lerp(F0, yoshikawaChrysmInterference(max(dot(pbrN, V), 0.0), surf.maxBase), 0.44);
     float3 pbrLightCol = doGi ? (sd.radSingle + float3(0.055, 0.052, 0.048))
                               : float3(0.11, 0.105, 0.095);
     pbrLightCol *= receiver.visibility.x;
-    float3 pbrSpec = evalGGXSpecular(pbrN, Lkey, V, alpha2, F0) * pbrLightCol;
+    float3 pbrSpec = (modern ? evalGGXSpecularCorrelated(pbrN, Lkey, V, alpha2, F0)
+                             : evalGGXSpecular(pbrN, Lkey, V, alpha2, F0)) *
+                     pbrLightCol;
     float pbrStr = max(modernParams.x, expPbr > 0 ? 0.85 : 0.0);
     if (expPbr == 1 || expPbr == 3)
         pbrSpec += yoshikawaAnisoCelAndVelvet(pbrN, Lkey, V, F0, pbrLightCol, pbrMetal,
@@ -345,7 +374,14 @@ float3 evalPbrShadingPass(float2 p, float3 baseSrgb, float3 baseLin, float3 litL
     float ndlWrap = clamp(0.5 * dot(pbrN, Lkey) + 0.5, 0.0, 1.0);
     float pbrStyleMix = expPbr > 0 ? 1.0 : 0.0;
     float3 hemiHarmony = lerp(float3(0.92, 0.96, 1.04), float3(1.03, 1.00, 0.96), ndlWrap);
-    float3 neutralDiff = lerp(float3(1.0, 1.0, 1.0), hemiHarmony * lerp(0.90, 1.08, ndlWrap),
+    float burleyMod =
+        modern ? lerp(1.0,
+                      evalBurleyDiffuse(max(dot(pbrN, Lkey), 0.0), max(dot(pbrN, V), 0.0),
+                                        max(dot(V, safeNormalize(Lkey + V, V)), 0.0), pbrRough),
+                      0.35)
+               : 1.0;
+    float3 neutralDiff = lerp(float3(1.0, 1.0, 1.0),
+                              hemiHarmony * lerp(0.90, 1.08, ndlWrap) * burleyMod,
                               clamp(pbrStr * 0.45, 0.0, 0.75) * clamp(pbrNormStr, 0.0, 1.2));
     float3 pbrDiffTint = lerp(neutralDiff, yoshikawaPbrDiffuseTint(ndlWrap, pbrStr, pbrNormStr),
                               clamp(pbrStyleMix, 0.0, 1.0));
@@ -354,9 +390,14 @@ float3 evalPbrShadingPass(float2 p, float3 baseSrgb, float3 baseLin, float3 litL
         float2 dlv = directLightPos.xy - p;
         float dAtten = 1.0 - smoothstep(0.0, directLightPos.z, length(dlv));
         if (dAtten > 0.001)
-            pbrSpec += evalGGXSpecular(pbrN, safeNormalize(float3(dlv, 18.0), V), V, alpha2, F0) *
-                       directLightColor.rgb * (dAtten * dAtten * min(directLightColor.w, 1.1));
+        {
+            float3 Ldir = safeNormalize(float3(dlv, 18.0), V);
+            float3 dSpec = modern ? evalGGXSpecularCorrelated(pbrN, Ldir, V, alpha2, F0)
+                                  : evalGGXSpecular(pbrN, Ldir, V, alpha2, F0);
+            pbrSpec += dSpec * directLightColor.rgb * (dAtten * dAtten * min(directLightColor.w, 1.1));
+        }
     }
+    pbrSpec *= multiScatter * specOcc;
     float pbrGate = surf.isSprite ? (surf.inkGate * lumaGate) : lumaGate;
     float3 shadedPbr = litLin * lerp(float3(1.0, 1.0, 1.0), pbrDiffTint,
                                       pbrGate * receiver.visibility.x);
@@ -369,7 +410,9 @@ float3 evalPbrShadingPass(float2 p, float3 baseSrgb, float3 baseLin, float3 litL
         // Cascades already integrate each lamp's diffuse energy. Only a
         // standalone PBR pass needs the analytic diffuse term.
         float3 diffuse = doGi ? float3(0.0, 0.0, 0.0) : baseLin * ((1.0 - pbrMetal) * 0.32);
-        shadedPbr += localLighting(p, receiver, diffuse, pbrN, alpha2, F0, pbrStr, silhouette) * pbrGate;
+        shadedPbr += localLighting(p, receiver, diffuse, pbrN, alpha2, F0, pbrStr, silhouette,
+                                   multiScatter, specOcc, modern) *
+                     pbrGate;
     }
     return shadedPbr + min(pbrSpec * (0.28 * pbrStr * pbrGate), float3(0.075, 0.075, 0.075));
 }
@@ -417,7 +460,10 @@ float4 main(FragmentInput input) : SV_Target0
     int anchorCount = isBattle ? clamp(int(styleControlParams.x + 0.5), 0, 6) : 0;
     bool details = hasDioramaDetails();
     bool modernShadows = hasModernShadows();
-    bool hasView = details && viewParams.w > 0.5 && viewParams.z > 0.0 && depthWetParams.y > 0.5;
+    bool modernLighting = hasModernLighting();
+    bool hasView =
+        (details || modernLighting) && viewParams.w > 0.5 && viewParams.z > 0.0 &&
+        depthWetParams.y > 0.5;
     bool hasShadowView =
         modernShadows && viewParams.w > 0.5 && viewParams.z > 0.0 && depthWetParams.y > 0.5;
     bool useVis = hasShadowView && localCtrl.y > 0.5 && !spell;
@@ -567,7 +613,8 @@ float4 main(FragmentInput input) : SV_Target0
     }
     if (shadePbr)
         litLin = evalPbrShadingPass(p, baseSrgb, baseLin, litLin, surf, matProfile, sd, lumaGate,
-                                    doGi, isWater, expPbr, silhouette, key, receiver, pbrN);
+                                    doGi, isWater, expPbr, silhouette, key, receiver, pbrN,
+                                    modernLighting ? saturate(1.0 - shadow) : 1.0);
     if (actor && match >= 0 && doPresence && surf.applicable)
     {
         float rimGain = (flags & 4) != 0 ? max(gainRimAo.x, 0.0) : 0.0;
@@ -587,15 +634,32 @@ float4 main(FragmentInput input) : SV_Target0
                                          maskToSrc, invSceneSize, hdrActive);
     litLin = applySoftKneeAdditiveLimit(pigment, litLin, isBattle ? 0.11 : 0.18, hdrHeadroom,
                                         hdrActive);
+    if (modernLighting && !hdrActive)
+    {
+        float peakLin = max3(litLin);
+        if (peakLin > 0.82 && peakLin > max3(pigment) + 0.02)
+        {
+            float over = peakLin - 0.82;
+            float comp = 0.82 + 0.18 * (over / (over + 0.18));
+            litLin *= comp / peakLin;
+            litLin = lerp(litLin, float3(comp, comp, comp), (over / (over + 0.72)) * 0.45);
+        }
+    }
     float maxOut = hdrActive ? hdrHeadroom : 1.0;
     // Visibility has already attenuated direct light. Preserve emission and
     // indirect bounce even on devices using the single-target shadow pass.
     float3 shaded = min(litLin, pigment);
-    float3 outLin = clamp(litLin - shaded * (yoshikawaShadowGlaze(expShadow) * shadow),
+    float3 shadowFactor = yoshikawaShadowGlaze(expShadow) * shadow;
+    if (modernLighting && shadow > 0.0)
+    {
+        float3 mbVis = evalMultiBounceAo(saturate(1.0 - shadow), clamp(baseLin, 0.0, 1.0));
+        shadowFactor = lerp(shadowFactor, yoshikawaShadowGlaze(expShadow) * (1.0 - mbVis), 0.35);
+    }
+    float3 outLin = clamp(litLin - shaded * shadowFactor,
                           float3(0.0, 0.0, 0.0), float3(maxOut, maxOut, maxOut));
     // Authored panes are light sources, independent of the pigment's diffuse response.
     // Height-tagged actors and translucent spell ribbons retain their painted values.
-    if (hasDioramaDetails() && doGi && (coverage == 254 || coverage == 241) &&
+    if (modernLighting && doGi && (coverage == 254 || coverage == 241) &&
         max3(material.rgb) > 0.0)
     {
         float strength = saturate(params.z * hdrShadowParams.w) * (muted ? 0.40 : 1.0);

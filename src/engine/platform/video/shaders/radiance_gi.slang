@@ -8,24 +8,48 @@ float3 lightAtSingle(float2 p, float2 radMax, float2 invRadSize)
     return radiance.SampleLevel(c0, 0.0).rgb;
 }
 
-float3 lightAt(float2 p, float2 radMax, float2 invRadSize, float3 centerLight)
+float3 lightAt(float2 p, float2 radMax, float2 invRadSize, float3 centerLight,
+               float surfaceZ = 0.0)
 {
     float2 center = p / params.x;
     if (params.x < 2.0)
         return centerLight;
-    float2 c1 = clamp(center + float2(0.5, 0.0), float2(0.5, 0.5), radMax) * invRadSize;
-    float2 c2 = clamp(center + float2(-0.5, 0.0), float2(0.5, 0.5), radMax) * invRadSize;
-    float2 c3 = clamp(center + float2(0.0, 0.5), float2(0.5, 0.5), radMax) * invRadSize;
-    float2 c4 = clamp(center + float2(0.0, -0.5), float2(0.5, 0.5), radMax) * invRadSize;
-    return centerLight * 0.44 +
-           (radiance.SampleLevel(c1, 0.0).rgb + radiance.SampleLevel(c2, 0.0).rgb +
-            radiance.SampleLevel(c3, 0.0).rgb + radiance.SampleLevel(c4, 0.0).rgb) *
-               0.14;
+    if (!hasModernLighting())
+    {
+        float2 c1 = clamp(center + float2(0.5, 0.0), float2(0.5, 0.5), radMax) * invRadSize;
+        float2 c2 = clamp(center + float2(-0.5, 0.0), float2(0.5, 0.5), radMax) * invRadSize;
+        float2 c3 = clamp(center + float2(0.0, 0.5), float2(0.5, 0.5), radMax) * invRadSize;
+        float2 c4 = clamp(center + float2(0.0, -0.5), float2(0.5, 0.5), radMax) * invRadSize;
+        return centerLight * 0.44 +
+               (radiance.SampleLevel(c1, 0.0).rgb + radiance.SampleLevel(c2, 0.0).rgb +
+                radiance.SampleLevel(c3, 0.0).rgb + radiance.SampleLevel(c4, 0.0).rgb) *
+                   0.14;
+    }
+    static const float2 kCross[4] = {
+        float2(0.5, 0.0), float2(-0.5, 0.0), float2(0.0, 0.5), float2(0.0, -0.5)
+    };
+    float3 sum = centerLight * 0.44;
+    float wSum = 0.44;
+    [unroll]
+    for (int i = 0; i < 4; ++i)
+    {
+        float2 q = p + kCross[i] * params.x;
+        float w = (surfaceZ > 0.0) ? receiverWeight(q, surfaceZ)
+                                   : (inLightView(q) && surface(q).a >= 0.1 ? 1.0 : 0.0);
+        if (w <= 0.0)
+            continue;
+        float2 uv = clamp(center + kCross[i], float2(0.5, 0.5), radMax) * invRadSize;
+        sum += radiance.SampleLevel(uv, 0.0).rgb * (0.14 * w);
+        wSum += 0.14 * w;
+    }
+    return sum / wSum;
 }
 
-float3 bounce(float2 p, bool actor, float2 maskToSrc, float2 radMax, float2 invRadSize)
+float3 bounce(float2 p, bool actor, float2 maskToSrc, float2 radMax, float2 invRadSize,
+              float surfaceZ = 0.0)
 {
     float3 reflected = float3(0.0, 0.0, 0.0);
+    bool modern = hasModernLighting();
     for (int i = 0; i < 4; ++i)
     {
         float2 q = p + float2(i < 2 ? -2.0 : 2.0, (i & 1) == 0 ? -2.0 : 2.0);
@@ -37,6 +61,20 @@ float3 bounce(float2 p, bool actor, float2 maskToSrc, float2 radMax, float2 invR
         if (neighbor < 0.1 || surface((p + q) * 0.5).a < 0.1)
             continue;
         float3 albedo = colorAt(q, maskToSrc);
+        if (modern)
+        {
+            float depthW = (surfaceZ > 0.0 && !actor) ? receiverWeight(q, surfaceZ) : 1.0;
+            if (depthW <= 0.0)
+                continue;
+            float3 kIncident = incidentLin * karisWeight(incidentLin);
+            float3 albedoLin = srgbToLinear(albedo);
+            float maxAlb = max(max3(albedoLin), 0.10);
+            float3 tint = lerp(float3(1.0, 1.0, 1.0), albedoLin / maxAlb, 0.55);
+            reflected += kIncident * maxAlb * tint * depthW;
+            if (actor && neighbor > 0.9)
+                reflected += kIncident * lerp(float3(1.0, 1.0, 1.0), albedoLin, 0.45) * (0.12 * depthW);
+            continue;
+        }
         float3 albedoLin = albedo * albedo;
         float3 tint = lerp(float3(1.0, 1.0, 1.0), albedoLin * 1.35, 0.55);
         reflected += incidentLin * albedoLin * tint;
@@ -50,14 +88,29 @@ float3 bounce(float2 p, bool actor, float2 maskToSrc, float2 radMax, float2 invR
 // coloured light onto a boot, even when the sprite blocks its own probe.
 float3 floorBounce(float2 p, float height, float2 maskToSrc, float2 radMax, float2 invRadSize)
 {
-    float2 q = float2(p.x, floor(p.y + height) + 1.5);
-    if (q.y >= maskRect.w || surface(q).a < 253.5 / 255.0)
+    float2 foot = resolveSpriteFloorSupport(spriteSupport(p, height));
+    if (!inLightView(foot))
         return 0.0;
-    float3 pigment = srgbToLinear(colorAt(q, maskToSrc));
-    float3 incident = lightAtSingle(q, radMax, invRadSize);
-    float3 reflected = incident * (0.32 + 0.68 * pigment);
+    float supportZ = floorSupportDepth(foot);
+    float3 sum = 0.0;
+    float wSum = 0.0;
+    [unroll]
+    for (int i = 0; i < 2; ++i)
+    {
+        float2 q = float2(clamp(foot.x + (i == 0 ? -1.5 : 1.5), 0.5, maskRect.z - 0.5), foot.y);
+        if (surface(q).a < 253.5 / 255.0)
+            continue;
+        if (supportZ > 0.0 && abs(sampleViewDepth(q) - supportZ) > supportZ * 0.035)
+            continue;
+        float3 pigment = srgbToLinear(colorAt(q, maskToSrc));
+        float3 incident = lightAtSingle(q, radMax, invRadSize);
+        sum += incident * (0.14 + 0.86 * pigment) / (1.0 + 2.0 * max3(incident));
+        wSum += 1.0;
+    }
+    if (wSum <= 0.0)
+        return 0.0;
     float fade = 1.0 - smoothstep(0.0, 12.0, height);
-    return reflected * (0.18 * fade / (1.0 + 2.0 * max3(incident)));
+    return (sum / wSum) * (0.22 * fade);
 }
 
 float3 rim(float2 p, int2 fragPx, int2 srcMin, int2 srcMax, float3 baseSrgb, float2 radMax,
@@ -110,13 +163,15 @@ float2 shadowSampleCenter(float2 p)
 
 // A tap with no geometric support must not import a shadow from the
 // opposite side of a depth break, even at native resolution.
-float receiverWeight(float2 q, float depth)
+float receiverWeight(float2 q, float depth, float2 slope = float2(0.0, 0.0),
+                     float2 refP = float2(0.0, 0.0))
 {
     if (!inLightView(q) || surface(q).a < 253.5 / 255.0)
         return 0.0;
     if (depth <= 0.0)
         return 1.0;
-    float dz = abs(sampleViewDepth(q) - depth) / depth;
+    float expectedZ = depth / max(1.0 - dot(slope, q - refP), 0.25);
+    float dz = abs(sampleViewDepth(q) - expectedZ) / max(expectedZ, 1e-4);
     return 1.0 - smoothstep(0.008, 0.024, dz);
 }
 
@@ -131,6 +186,7 @@ float filteredShadow(float2 p, float baseLuma, float2 maskToSrc, int2 gatherMax,
     float invSoft2 = 1.0 / max(soft * soft, 0.0625);
     if (depthWetParams.y > 0.5 && viewParams.w > 0.5 && dCenter <= 0.0)
         return 0.0;
+    float2 slope = dCenter > 0.0 ? planeGradient(p, dCenter, 1.0) : float2(0.0, 0.0);
     bool upsample = srcRect.z > maskRect.z * 1.25;
     if (upsample)
     {
@@ -155,7 +211,7 @@ float filteredShadow(float2 p, float baseLuma, float2 maskToSrc, int2 gatherMax,
         for (int i = 0; i < 4; ++i)
         {
             float2 q = base + offsets[i];
-            float weight = receiverWeight(q, dCenter);
+            float weight = receiverWeight(q, dCenter, slope, p);
             if (weight <= 0.0)
                 continue;
             float2 spDelta = q - p;
@@ -184,7 +240,7 @@ float filteredShadow(float2 p, float baseLuma, float2 maskToSrc, int2 gatherMax,
         {
             float2 off = float2(float(dx), float(dy));
             float2 q = center + off;
-            float weight = receiverWeight(q, dCenter);
+            float weight = receiverWeight(q, dCenter, slope, center);
             if (weight <= 0.0)
                 continue;
             float exponent = dot(off, off) * kSpatialLog2;
@@ -216,6 +272,7 @@ float4 filteredLightVis(float2 p, float baseLuma, float2 maskToSrc, int2 visMax,
     if (all(min(min(v00, v10), min(v01, v11)) >= 0.999))
         return float4(1.0, 1.0, 1.0, 1.0);
 
+    float2 slope = dCenter > 0.0 ? planeGradient(sp, dCenter, 1.0) : float2(0.0, 0.0);
     float soft = clamp(hdrShadowParams.z > 0.0 ? hdrShadowParams.z : 1.0, 0.25, 3.0);
     float invSoft2 = 1.0 / max(soft * soft, 0.0625);
     float kSpatialLog2 = -(1.0 / 1.45) * invSoft2 * kLog2E;
@@ -230,7 +287,7 @@ float4 filteredLightVis(float2 p, float baseLuma, float2 maskToSrc, int2 visMax,
     for (int i = 0; i < 4; ++i)
     {
         float2 q = base + offsets[i];
-        float weight = receiverWeight(q, dCenter);
+        float weight = receiverWeight(q, dCenter, slope, sp);
         if (weight <= 0.0)
             continue;
         float2 spDelta = q - sp;

@@ -306,6 +306,8 @@ constexpr SettingMetadata kMeta[] = {
     // Clean player-facing 2D-HD & hybrid 3D lighting/atmosphere stack.
     {"video.radiance_cascades", "display.atmosphere", "Lighting & Shadows", 10, "!vanilla", "",
      "global illumination light", "", false, true, false},
+    {"video.modern_lighting", "display.atmosphere", "Lighting & Shadows", 15, "!vanilla", "",
+     "modern world indoor lights windows lanterns bounce 3d", "", false, false, false},
     {"video.radiance_all_lighting", "display.atmosphere", "Experimental Visuals", 290,
      "!vanilla,developer", "", "radiance all spells fx lighting", "", false, true, false},
     {"video.light_intensity", "display.atmosphere", "Lighting & Shadows", 20, "!vanilla", "",

@@ -200,11 +200,19 @@ extern "C"
         case AREA_ID_PLANT:
             return SceneAtlasPlant;
         case AREA_ID_WYNDIA_CASTLE_BASEMENT:
+        case AREA_ID_WYNDIA_BASEMENT_TELEPORTER:
             return SceneAtlasWyndia;
+        case AREA_ID_CEDAR_WOODS_HOUSE:
+        case AREA_ID_CEDAR_WOODS_HOUSE_BEFORE_NUE:
+        case AREA_ID_CEDAR_WOODS_HOUSE_BALIO_SUNDER:
+        case AREA_ID_CEDAR_WOODS_HOUSE_AFTER_BALIO_SUNDER:
         case AREA_ID_NO_SCRIPT_36:
+        case AREA_ID_GARR_DEIS_SCENE:
         case AREA_ID_CLIFF_GAIST:
             return SceneAtlasHearth;
         case AREA_ID_CONTEST_FIRST_FIGHT:
+        case AREA_ID_CONTEST_GARR_FIGHT:
+        case AREA_ID_CONTEST_EMITAI_FIGHT:
             return SceneAtlasMagma;
         case AREA_ID_MYRIA_STATION_WORKERS:
         case AREA_ID_MYRIA_STATION_MAIN_HALL:
@@ -213,14 +221,23 @@ extern "C"
         case AREA_ID_MYRIA_STATION_PLANT_ROOM:
         case AREA_ID_MYRIA_STATION_AFTER_SAMPLES:
         case AREA_ID_MYRIA_STATION_MYRIA_ROOM:
+        case AREA_ID_MYRIA_STATION_CHIMERA:
+        case AREA_ID_MYRIA_STATION_MYRIA_FIGHT:
             return SceneAtlasStation;
         case AREA_ID_UNUSED_190:
             return SceneAtlasSanctuary;
         case AREA_ID_RYU_DREAM_FIRST:
         case AREA_ID_RYU_DREAM_LAST:
             return SceneAtlasDream;
+        case AREA_ID_DAUNA_MINE_INTRO:
+        case AREA_ID_DAUNA_MINE_WORKER:
         case AREA_ID_DAUNA_MINE_WHELP:
+        case AREA_ID_DAUNA_MINE_GARR:
+        case AREA_ID_DAUNA_MINE_BAIS:
+        case AREA_ID_DAUNA_MINE_ZOMBIE_DRAGON:
+        case AREA_ID_DAUNA_MINE_NO_TEXT:
             return SceneAtlasWhelp;
+        case AREA_ID_MOUNT_ZUBLO_EARLY:
         case AREA_ID_MOUNT_ZUBLO_GISSHAN:
             return SceneAtlasVolcano;
         case AREA_ID_SYN_CITY:
@@ -228,8 +245,14 @@ extern "C"
         case AREA_ID_CAER_XHAN_LOCK:
             return SceneAtlasLock;
         case AREA_ID_BLACK_SHIP_EARLY:
+        case AREA_ID_BLACK_SHIP:
+        case AREA_ID_BLACK_SHIP_AMMONITE:
+        case AREA_ID_BLACK_SHIP_BOOST_COUNTER:
+        case AREA_ID_BLACK_SHIP_NO_TEXT:
             return SceneAtlasBridge;
         case AREA_ID_TIDAL_CAVES_OUTSIDE:
+        case AREA_ID_TIDAL_CAVES_INNER:
+        case AREA_ID_TIDAL_CAVES_INNER_TIDAL:
             return SceneAtlasTidal;
         default:
             return SceneAtlasCommon;

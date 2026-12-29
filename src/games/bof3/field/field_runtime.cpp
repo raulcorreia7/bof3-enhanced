@@ -102,7 +102,6 @@ constexpr auto kLightZones = []
          AREA_ID_MYGAS,
          AREA_ID_WYNDIA_CENTRAL_BATTLEFIELD,
          AREA_ID_WYNDIA_EASTERN_BATTLEFIELD,
-         AREA_ID_GARR_DEIS_SCENE,
          AREA_ID_MOUNT_BOUMORE_SECOND,
          AREA_ID_RHAPALA_BATTLEFIELD,
          AREA_ID_URKAN_BATTLEFIELD,
@@ -119,7 +118,7 @@ constexpr auto kLightZones = []
         {.region = SceneOutdoor});
     set({AREA_ID_MCNEIL, AREA_ID_MCNEIL_BEFORE_NUE},
         {.region = SceneOutdoor, .right = 40, .bottom = 39});
-    zones[AREA_ID_DAUNA_MINE_ADULT] = {.region = SceneOutdoor, .right = 58};
+    zones[AREA_ID_DAUNA_MINE_ADULT] = {.region = SceneOutdoor, .elsewhere = SceneMine, .right = 58};
     set({AREA_ID_CEDAR_WOODS_BUNYAN, AREA_ID_CEDAR_WOODS_BUNYAN_BEFORE_NUE},
         {.region = SceneWoods, .right = 58});
     set({AREA_ID_CEDAR_WOODS_HOUSE, AREA_ID_CEDAR_WOODS_HOUSE_BEFORE_NUE,
@@ -132,7 +131,7 @@ constexpr auto kLightZones = []
         .region = SceneDefault, .elsewhere = SceneOutdoor, .left = 68, .bottom = 13};
     zones[AREA_ID_MCNEIL_MANOR_COURTYARD] = {.region = SceneOutdoor, .left = 21};
     zones[AREA_ID_MCNEIL_MANOR_ROOF] = {.region = SceneOutdoor, .bottom = 63};
-    zones[AREA_ID_NO_SCRIPT_36] = {.region = SceneOutdoor, .right = 42};
+    set({AREA_ID_NO_SCRIPT_36, AREA_ID_GARR_DEIS_SCENE}, {.region = SceneOutdoor, .right = 42});
     zones[AREA_ID_WYNDIA_LOWER] = {.region = SceneOutdoor, .right = 61};
     zones[AREA_ID_WYNDIA_UPPER] = {.region = SceneOutdoor, .right = 51};
     zones[AREA_ID_MOMO_TOWER_OUTSIDE] = {.region = SceneOutdoor, .right = 47};

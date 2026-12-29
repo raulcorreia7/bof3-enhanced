@@ -42,7 +42,7 @@ public float effectGain(PsxVertOut v, uint page, int tag, int activeLuminous, in
     {
         // Six tiles form the rotating prism in the Plant. The glass itself
         // supplies the variation, so a second oscillation would beat against it.
-        if (tag == 129 && (fragUbo.fragCtrl.z & 16u) != 0u &&
+        if (tag == 129 && (fragUbo.fragCtrl.z & (16u | 64u)) != 0u &&
             fragUbo.texScaleRect.x == kPlantAtlas && page == 0xb5u && v.clut == 0x79c0u)
         {
             int2 cell = v.uvBounds.xy;
@@ -246,10 +246,78 @@ float3 geneEmitter(PsxVertOut v, uint page, float3 pigment)
     return 0.0;
 }
 
+// Spectral + PS1 vertex-brightness extraction for unmapped indoor architectural emitters
+// (sunlit windows, hanging lanterns, braziers, golden pedestals, cyan/blue tech consoles,
+// and magic runes). Strictly indoor opaque scenery only; rejects neutral bedsheets, stone,
+// carpets, actors, UI, and outdoor areas.
+float3 indoorArchitecturalEmitter(PsxVertOut v, float3 pigment)
+{
+    float peak = max(pigment.r, max(pigment.g, pigment.b));
+    float minC = min(pigment.r, min(pigment.g, pigment.b));
+    float chroma = peak - minC;
+    float luma = dot(pigment, float3(0.2126, 0.7152, 0.0722));
+    float vertPeak = max(v.vertexColor.r, max(v.vertexColor.g, v.vertexColor.b));
+    bool battle = fragUbo.texScaleRect.y != 0;
+    float threshold = battle ? 0.72 : 0.62;
+    float time = float(fragUbo.fragCtrl.w);
+
+    // Gate automatic indoor architectural emitters by PS1 vertex brightness so shaded
+    // rugs, dark wood, and trim never self-emit.
+    float vGate = smoothstep(0.42, 0.49, vertPeak);
+
+    // 1. Warm flame / hanging lantern / brazier / golden pedestal core.
+    float flame = smoothstep(0.80, 0.96, pigment.r) * smoothstep(0.38, 0.68, pigment.g) *
+                  smoothstep(0.34, 0.62, pigment.r - pigment.b) * smoothstep(0.36, 0.62, chroma) *
+                  vGate;
+    if (flame > 0.08)
+    {
+        float phase = float(v.uvBounds.x * 37 + v.uvBounds.y * 17) * 0.13;
+        float flicker =
+            time > 0.0
+                ? (0.93 + 0.040 * sin(time * 0.193 + phase) +
+                   0.025 * sin(time * 0.431 + phase * 1.7 + 1.1))
+                : 1.0;
+        return float3(1.0, 0.62, 0.20) * min(threshold + 0.38 * flame * flicker, 1.0);
+    }
+
+    // 2. Sunlit indoor windows & warm bright openings (full-bright PS1 vertex brightness).
+    float win = smoothstep(0.85, 0.98, peak) * smoothstep(0.76, 0.90, luma) *
+                smoothstep(0.09, 0.22, pigment.r - pigment.b) *
+                smoothstep(0.03, 0.12, pigment.g - pigment.b) * vGate;
+    if (win > 0.08)
+        return float3(1.0, 0.88, 0.62) * min(threshold + 0.36 * win, 0.98);
+
+    // 3. Cool cyan / electric blue tech panels, gauges, and consoles.
+    float cyan = min(pigment.g, pigment.b);
+    float cyanGlow = smoothstep(0.68, 0.94, cyan) * smoothstep(0.24, 0.50, cyan - pigment.r);
+    float blueGlow = smoothstep(0.82, 0.97, pigment.b) *
+                     smoothstep(0.44, 0.68, pigment.b - pigment.r) * smoothstep(0.42, 0.65, chroma);
+    float tech = max(cyanGlow, blueGlow) * vGate;
+    if (tech > 0.08)
+        return lerp(float3(0.32, 0.72, 1.0), float3(0.24, 0.94, 1.0),
+                    smoothstep(0.45, 0.82, pigment.g)) *
+               min(threshold + 0.36 * tech, 0.98);
+
+    // 4. Vivid emerald / violet magic runes, crystals, and shrines.
+    float emGlow = smoothstep(0.80, 0.96, pigment.g) *
+                   smoothstep(0.32, 0.58, pigment.g - max(pigment.r, pigment.b)) * vGate;
+    if (emGlow > 0.08)
+        return float3(0.36, 1.0, 0.64) * min(threshold + 0.34 * emGlow, 0.96);
+
+    float vioGlow = smoothstep(0.80, 0.96, pigment.b) * smoothstep(0.45, 0.72, pigment.r) *
+                    smoothstep(0.28, 0.52, pigment.b - pigment.g) * smoothstep(0.36, 0.60, chroma) *
+                    vGate;
+    if (vioGlow > 0.08)
+        return float3(0.76, 0.52, 1.0) * min(threshold + 0.34 * vioGlow, 0.96);
+
+    return 0.0;
+}
+
 public void applyFieldSources(PsxVertOut v, uint pageKey, float tag, bool transient, int2 resolved,
                               inout bool additive, inout float3 color)
 {
-    bool details = (fragUbo.fragCtrl.z & 16u) != 0u;
+    bool worldLights = (fragUbo.fragCtrl.z & (16u | 64u)) != 0u;
+    bool indoor = (fragUbo.fragCtrl.z & 128u) != 0u;
     float3 pigment = color;
     bool steam =
         pageKey == 0x3bu && v.clut == 0x78cau && all(v.uvBounds == int4(224, 48, 255, 79));
@@ -259,7 +327,7 @@ public void applyFieldSources(PsxVertOut v, uint pageKey, float tag, bool transi
         float chroma = peak - min(color.r, min(color.g, color.b));
         color *= smoothstep(0.06, 0.18, chroma);
     }
-    if (details && v.textureMode == 0u && tag > 253.5 && tag < 254.5 &&
+    if (worldLights && v.textureMode == 0u && tag > 253.5 && tag < 254.5 &&
         pageKey == 0x95u && all(round(255.0 * color) == float3(208.0, 184.0, 152.0)))
     {
         // The warm backplane sits behind a separate cutout. The window
@@ -268,7 +336,7 @@ public void applyFieldSources(PsxVertOut v, uint pageKey, float tag, bool transi
         color = float3(0.77, 0.65, 0.46);
         return;
     }
-    if (details && fragUbo.texScaleRect.y == 0 && fragUbo.texScaleRect.x == kWyndiaAtlas &&
+    if (worldLights && fragUbo.texScaleRect.y == 0 && fragUbo.texScaleRect.x == kWyndiaAtlas &&
         pageKey == 0x9bu && v.clut == 0x7b00u && int(round(tag)) == 128 &&
         all(v.uvBounds == int4(128, 232, 143, 255)))
     {
@@ -289,7 +357,7 @@ public void applyFieldSources(PsxVertOut v, uint pageKey, float tag, bool transi
         float flame = 0.90 + 0.048 * sin(time * 0.193) + 0.030 * sin(time * 0.431 + 1.1) +
                       0.018 * sin(time * 0.719 + 2.4) + 0.010 * sin(time * 1.13 + 0.5);
         float3 amber = float3(1.0, 0.54, 0.14);
-        color = details ? wickLight(pigment, wick, amber, flame) : amber * wick * flame;
+        color = worldLights ? wickLight(pigment, wick, amber, flame) : amber * wick * flame;
     }
     if (tag > 252.5 && tag < 253.5)
     {
@@ -300,7 +368,7 @@ public void applyFieldSources(PsxVertOut v, uint pageKey, float tag, bool transi
         float flicker = 0.91 + 0.044 * sin(time * 0.211) + 0.028 * sin(time * 0.487 + 0.9) +
                         0.016 * sin(time * 0.823 + 2.1);
         float3 amber = float3(1.0, 0.50, 0.11);
-        if (details && fragUbo.texScaleRect.x == kManorAtlas && v.clut == 0x7a40u)
+        if (worldLights && fragUbo.texScaleRect.x == kManorAtlas && v.clut == 0x7a40u)
         {
             // The tiny flame is painted directly on the wallpaper.
             float2 d = (float2(resolved) - float2(71.5, 109.0)) / float2(1.8, 3.2);
@@ -308,7 +376,7 @@ public void applyFieldSources(PsxVertOut v, uint pageKey, float tag, bool transi
             color = float3(1.0, 0.63, 0.21) * (core * flicker * smoothstep(0.45, 0.88, color.r));
             return;
         }
-        if (details && fragUbo.texScaleRect.x == kMarketAtlas && v.clut == 0x79c0u)
+        if (worldLights && fragUbo.texScaleRect.x == kMarketAtlas && v.clut == 0x79c0u)
         {
             float2 centre = v.uvBounds.y == 168 ? float2(95.5, 174.5) : float2(175.5, 159.5);
             float2 d = (float2(resolved) - centre) / float2(1.9, 3.2);
@@ -316,14 +384,14 @@ public void applyFieldSources(PsxVertOut v, uint pageKey, float tag, bool transi
             color = float3(1.0, 0.65, 0.29) * (flame * flicker * smoothstep(0.27, 0.58, pigment.r));
             return;
         }
-        if (details && fragUbo.texScaleRect.x == kHearthAtlas && v.clut == 0x78c2u)
+        if (worldLights && fragUbo.texScaleRect.x == kHearthAtlas && v.clut == 0x78c2u)
         {
             // The retail fire already has an eight-frame exposure cycle.
             color = wickLight(pigment, wick, float3(1.0, 0.47, 0.12), 0.90);
             return;
         }
         float level = v.clut == 0x78c7u ? flicker : 0.86;
-        color = details ? wickLight(pigment, wick, amber, level) : amber * wick * level;
+        color = worldLights ? wickLight(pigment, wick, amber, level) : amber * wick * level;
     }
     // Spectral brightmap extraction for textured campfires, braziers, torches, hearths,
     // volcanic magma/lava, chrysm crystals/teleporters/consoles, save diaries,
@@ -334,7 +402,7 @@ public void applyFieldSources(PsxVertOut v, uint pageKey, float tag, bool transi
     {
         // Bright cloth and hair are receivers. Enemy cores come from an explicit
         // lamp, a pack mask, or an active spell rather than a costume colour.
-        if (details && tag > 191.5 && tag < 251.5)
+        if (worldLights && tag > 191.5 && tag < 251.5)
         {
             if (!battleArena)
             {
@@ -345,7 +413,7 @@ public void applyFieldSources(PsxVertOut v, uint pageKey, float tag, bool transi
         }
         // After the crystal breaks, the luminous seam is painted into the
         // pit walls and bed. The broad source needs diffuse bounce only.
-        if (details && tag > 254.5 && (fragUbo.fragCtrl.z & 2u) != 0u &&
+        if (worldLights && tag > 254.5 && (fragUbo.fragCtrl.z & 2u) != 0u &&
             (!battleArena || fragUbo.texScaleRect.x == kWhelpAtlas) &&
             pageKey == 0x97u && v.clut == 0x7a00u)
         {
@@ -364,9 +432,12 @@ public void applyFieldSources(PsxVertOut v, uint pageKey, float tag, bool transi
         }
         if (!transient)
         {
-            if (details && tag > 253.5)
+            if (worldLights && tag > 253.5)
             {
                 color = paintedEmitter(v, pageKey, pigment);
+                if (!any(color > 0.0) && indoor && (fragUbo.fragCtrl.z & 64u) != 0u &&
+                    fragUbo.texScaleRect.x != kSanctuaryAtlas)
+                    color = indoorArchitecturalEmitter(v, pigment);
                 additive = any(color > 0.0);
             }
             return;

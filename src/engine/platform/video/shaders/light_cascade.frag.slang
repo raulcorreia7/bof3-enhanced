@@ -265,7 +265,7 @@ float3 mergeC0Pair(float2 probe, int direction, float invCount, float2 invFieldS
         float3 sum = float3(0.0, 0.0, 0.0);
         for (int i = 0; i < 4; ++i)
         {
-            if (weights[i] <= 0.0)
+            if (weights[i] <= 0.0 || (!hasSource && max3(farLights[i]) <= 0.0))
                 continue;
             float2 delta = cornerOffsets[i] + offset;
             sum += weights[i] * march(probe, 0.0, delta, farLights[i], invFieldSize, decayRate);

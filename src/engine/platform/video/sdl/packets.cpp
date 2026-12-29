@@ -123,7 +123,7 @@ void UnwrapAxisUv(std::array<GPUVertex, kQuadVertices>& verts, std::size_t n_ver
         // Only accept descending, rectangular cells on an unwindowed page.
         if (uv_min != 0 || uv_max < kUvWrapPeriod - kMaxCellSize || n_verts != kQuadVertices ||
             ActiveGPU().cur_twin != kDefaultTwin ||
-            !ActiveGPU().present.light_controls.diorama_details)
+            !HasModernWorldLights(ActiveGPU().present.light_controls))
         {
             return;
         }
@@ -302,7 +302,11 @@ FixtureMount WickPosition(FixtureKind kind, const GPUVertex& v) noexcept
         const float wick = v.v_min == 168 ? 174.5F : 159.5F;
         return {u, (wick - static_cast<float>(v.v_min)) / static_cast<float>(v.v_max - v.v_min)};
     }
-    return {0.5F, kind == FixtureKind::Sconce ? 0.30F : 0.62F};
+    if (kind == FixtureKind::Sconce)
+    {
+        return {0.5F, v.v_min == 232 ? 0.196F : 0.277F};
+    }
+    return {0.5F, 0.62F};
 }
 
 FixtureKind IdentifyFixture(const GPUVertex& v, const FieldEnvironment& env, bool wick) noexcept
@@ -656,7 +660,7 @@ std::uint8_t RaisedEffectTag(const GPUContext& gpu, const GPUVertex& v) noexcept
     constexpr auto kFirePage = 0x3BU;
     constexpr auto kFireClut = 0x78CFU;
     if (v.clut == kFireClut && (v.tpage & kTpageMask) == kFirePage &&
-        gpu.present.light_controls.diorama_details &&
+        HasModernWorldLights(gpu.present.light_controls) &&
         gpu.present.LightMode() != RadianceLightMode::Off && v.v_min == 80 && v.v_max == 111 &&
         v.u_min >= 0 && v.u_max <= 255 && v.u_min % 32 == 0 && v.u_max - v.u_min == 31 &&
         IsMainDisplayScissor(gpu.batch.scissor))
@@ -677,7 +681,8 @@ bool IsLantern(const GPUVertex& v) noexcept
         return true;
     }
     const auto& gpu = ActiveGPU();
-    if (!gpu.present.light_controls.diorama_details || !IsMainDisplayScissor(gpu.batch.scissor))
+    if (!HasModernWorldLights(gpu.present.light_controls) ||
+        !IsMainDisplayScissor(gpu.batch.scissor))
     {
         return false;
     }
@@ -868,7 +873,7 @@ std::uint16_t SpriteQuadFlags(const std::array<GPUVertex, kQuadVertices>& verts,
     // Bottom-first packets retain top-to-bottom UV orientation when
     // both axes descend. The exclusive bottom row is still outside the cell.
     const bool bottom_first =
-        bl.y < tl.y && bl.v < tl.v && ActiveGPU().present.light_controls.diorama_details;
+        bl.y < tl.y && bl.v < tl.v && HasModernWorldLights(ActiveGPU().present.light_controls);
     const int dy = bottom_first ? tl.y - bl.y : bl.y - tl.y;
     const int dv = bottom_first ? tl.v - bl.v : bl.v - tl.v;
     if (tl.x != bl.x || tr.x != br.x || tl.y != tr.y || bl.y != br.y || tl.u != bl.u ||

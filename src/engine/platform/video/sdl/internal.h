@@ -378,6 +378,11 @@ void SyncLiveWidescreenForSwapchain(int sc_w, int sc_h);
     return extra_cols > 0 || ActiveGPU().present.light_controls.diorama_details;
 }
 
+[[nodiscard]] inline bool HasModernWorldLights(const LightControls& lc) noexcept
+{
+    return lc.diorama_details || lc.modern_lighting;
+}
+
 [[nodiscard]] inline bool SceneTargetAllocationFailed(const GPUContext& gpu) noexcept
 {
     return !gpu.targets.wide_target && gpu.targets.wide_requested_w != 0U;
