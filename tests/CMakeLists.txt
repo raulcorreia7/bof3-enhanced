@@ -45,7 +45,6 @@ target_link_libraries(base_suite PRIVATE core build_info scaling_toml)
 target_include_directories(
     base_suite PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated" "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/sdk"
 )
-target_include_directories(base_suite SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/picosha2")
 bof3_reuse_pch(stl_pch base_suite)
 bof3_suite_add(base_suite core_test DOCTEST SOURCES base/core_test.cpp base/build_info_test.cpp TIMEOUT 60)
 bof3_suite_add(
@@ -151,7 +150,6 @@ endif()
 if(BOF3_ENHANCED AND TARGET engine_core)
     bof3_add_suite(engine_suite)
     target_link_libraries(engine_suite PRIVATE features engine_core bof3_game_save core ${_engine_psx_link})
-    target_include_directories(engine_suite SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/picosha2")
     bof3_enable_stl_pch(engine_suite <chrono>)
     set(_host_cases base/disk_worker_test.cpp runtime/save_cli_test.cpp features/feedback_test.cpp features/flight_recorder_test.cpp)
     set(_feature_cases runtime/dev_mode_test.cpp)
@@ -232,9 +230,7 @@ endif()
 if(_sdl AND TARGET bof3_game)
     bof3_add_suite(game_light_suite)
     target_link_libraries(game_light_suite PRIVATE bof3_game bof3_game_ui_skin ${_engine_psx_link} SDL3::SDL3)
-    target_include_directories(
-        game_light_suite SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/picosha2" "${_decomp_include}"
-    )
+    target_include_directories(game_light_suite SYSTEM PRIVATE "${_decomp_include}")
     set(_light_cases game/text_test.cpp console/ot_abi_test.cpp)
     if(TARGET bof3_party_swap)
         list(APPEND _light_cases game/party_swap_test.cpp game/runtime_lifecycle_test.cpp)

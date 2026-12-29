@@ -10,7 +10,7 @@ set(_notice_engine_deps
     "${CMAKE_CURRENT_SOURCE_DIR}/third_party/tomlplusplus/LICENSE" "${CMAKE_CURRENT_SOURCE_DIR}/third_party/minicoro/LICENSE"
     "${CMAKE_CURRENT_SOURCE_DIR}/third_party/lz4/LICENSE" "${CMAKE_CURRENT_SOURCE_DIR}/third_party/pl_mpeg/LICENSE"
     "${CMAKE_CURRENT_SOURCE_DIR}/third_party/libzip/LICENSE" "${CMAKE_CURRENT_SOURCE_DIR}/third_party/physfs/LICENSE.txt"
-    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/zlib/LICENSE" "${CMAKE_CURRENT_SOURCE_DIR}/third_party/picosha2/LICENSE"
+    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/zlib/LICENSE"
     "${CMAKE_CURRENT_SOURCE_DIR}/third_party/luau/LICENSE.txt" "${CMAKE_CURRENT_SOURCE_DIR}/third_party/luau/lua_LICENSE.txt"
     "${CMAKE_CURRENT_SOURCE_DIR}/third_party/doctest/LICENSE.txt" "${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb/LICENSE"
     "${CMAKE_CURRENT_SOURCE_DIR}/third_party/unordered_dense/LICENSE" "${CMAKE_CURRENT_SOURCE_DIR}/third_party/yyjson/LICENSE"
