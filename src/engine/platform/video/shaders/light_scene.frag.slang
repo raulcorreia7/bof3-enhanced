@@ -44,7 +44,7 @@ float depthBarrier(float2 p, float z)
 {
     float4 n = float4(sampleViewDepth(p + float2(1.0, 0.0)), sampleViewDepth(p - float2(1.0, 0.0)),
                   sampleViewDepth(p + float2(0.0, 1.0)), sampleViewDepth(p - float2(0.0, 1.0)));
-    float4 dz = abs(n - z) * step(0.001, n);
+    float4 dz = max(n - z, 0.0) * step(0.001, n);
     float jump = max(max(dz.x, dz.y), max(dz.z, dz.w));
     return smoothstep(0.028, 0.080, jump / z);
 }
@@ -113,7 +113,7 @@ float3 groundBounce(float2 p, float z, float opacity)
         if (r2 >= 1.0)
             continue;
         float3 axis = toLocalLight(lamp.foot.xy, lamp.foot.z, lamp.source, viewParams);
-        float plane = abs(dot(delta, normalize(axis))) / radius;
+        float plane = abs(dot(delta, safeNormalize(axis, float3(0.0, 1.0, 0.0)))) / radius;
         float weight = (1.0 - r2) * (1.0 - r2) * (1.0 - smoothstep(0.20, 0.44, plane));
         if (weight <= 0.0)
             continue;
@@ -171,7 +171,18 @@ float4 main(FragmentInput input) : SV_Target0
     }
     float outOpacity = spell ? opacity : max(opacity, emission);
     if (ground[0].source.w > 0.0 && material.a == 1.0 && peak == 0.0 && z > 0.0 && opacity < 0.995)
-        emitLinear = groundBounce(input.fragCoord.xy, z, opacity);
+    {
+        static const float kRsmAlbedoFloor = 0.12;
+        static const float kRsmAlbedoTintWeight = 0.65;
+        static const float kRsmMinReflectance = 0.35;
+        float3 floorAlb = srgbToLinear(base);
+        float floorPeak = max3(floorAlb);
+        float3 bounceTint =
+            lerp(float3(1.0, 1.0, 1.0), floorAlb / max(floorPeak, kRsmAlbedoFloor),
+                 kRsmAlbedoTintWeight) *
+            (kRsmMinReflectance + (1.0 - kRsmMinReflectance) * floorPeak);
+        emitLinear = groundBounce(input.fragCoord.xy, z, opacity) * bounceTint;
+    }
     if (header.x > 0.5 && opacity < 0.995)
     {
         float2 maskPos = input.fragCoord.xy;

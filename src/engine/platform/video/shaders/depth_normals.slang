@@ -252,7 +252,7 @@ float floorVisibility(float2 p, float receiverZ, float2 support, float focal)
 
 float3 reconstructDepthNormal(float2 p, float dC, float focal, float2 principal, bool cameraFacing)
 {
-    float2 slope = relativeDepthGradient(p, dC, 1.0);
+    float2 slope = cameraFacing ? planeGradient(p, dC, 1.0) : relativeDepthGradient(p, dC, 1.0);
     // Lighting normals face the viewer (+Z in the shading frame), while camera
     // depth increases away from the viewer. Keep the original frame for flat lights.
     float signedFocal = cameraFacing ? focal : -focal;
@@ -292,9 +292,15 @@ float3 synthesizeWideMacroNormal(Sampler2D sceneTex, int2 fragPx, int2 srcMin, i
 
 float3 sampleSpriteSilhouetteNormal(float2 p, float sx, float sy)
 {
-    float sL = surface(p + float2(-2.0, 0.0)).a < 0.9 ? 1.0 : 0.0;
-    float sR = surface(p + float2(2.0, 0.0)).a < 0.9 ? 1.0 : 0.0;
-    float sU = surface(p + float2(0.0, -2.5)).a < 0.9 ? 1.0 : 0.0;
-    float sD = surface(p + float2(0.0, 2.5)).a < 0.9 ? 1.0 : 0.0;
+    static const float kSilhouetteTapX = 1.25;
+    static const float kSilhouetteTapY = 1.5;
+    float aL = surface(p + float2(-kSilhouetteTapX, 0.0)).a;
+    float aR = surface(p + float2(kSilhouetteTapX, 0.0)).a;
+    float aU = surface(p + float2(0.0, -kSilhouetteTapY)).a;
+    float aD = surface(p + float2(0.0, kSilhouetteTapY)).a;
+    float sL = (aL >= 0.1 && aL < 0.9) ? 1.0 : 0.0;
+    float sR = (aR >= 0.1 && aR < 0.9) ? 1.0 : 0.0;
+    float sU = (aU >= 0.1 && aU < 0.9) ? 1.0 : 0.0;
+    float sD = (aD >= 0.1 && aD < 0.9) ? 1.0 : 0.0;
     return safeNormalize(float3((sL - sR) * sx, (sU - sD) * sy, 1.0), float3(0.0, 0.0, 1.0));
 }

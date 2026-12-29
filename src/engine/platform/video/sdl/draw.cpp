@@ -451,22 +451,27 @@ void EmitLightRun(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, FragUbo ub
 FragUbo LightMaskUniforms(const FieldEnvironment& field, bool world, bool keyed, bool all_lighting,
                           bool battle_arena_sources = false) noexcept
 {
-    constexpr Uint32 kWorld = 1U;
-    constexpr Uint32 kChrysm = 2U;
-    constexpr Uint32 kAllLighting = 4U;
-    constexpr Uint32 kBattleArenaSources = 8U;
-    constexpr Uint32 kDioramaMaterialSources = 16U;
-    constexpr Uint32 kModernShadowMask = 32U;
+    constexpr Uint32 kWorld = 1U << 0U;
+    constexpr Uint32 kChrysm = 1U << 1U;
+    constexpr Uint32 kAllLighting = 1U << 2U;
+    constexpr Uint32 kBattleArenaSources = 1U << 3U;
+    constexpr Uint32 kDioramaMaterialSources = 1U << 4U;
+    constexpr Uint32 kModernShadowMask = 1U << 5U;
+    constexpr Uint32 kModernLightingSources = 1U << 6U;
+    constexpr Uint32 kIndoorScene = 1U << 7U;
     const auto& present = ActiveGPU().present;
     const bool modern_shadows = present.light_controls.modern_shadows && present.soft_shadows != 0;
+    const bool modern_lighting = present.light_controls.modern_lighting;
+    const bool indoor_scene = !psx::ReceivesSunlight(field.region);
     Uint32 flags = 0U;
     if (world)
     {
-        flags = kWorld | ((field.flags & SceneEnvFlagChrysm) != 0U ? kChrysm : 0U) |
-                (all_lighting ? kAllLighting : 0U) |
-                (battle_arena_sources ? kBattleArenaSources : 0U) |
-                (present.light_controls.diorama_details ? kDioramaMaterialSources : 0U) |
-                (modern_shadows ? kModernShadowMask : 0U);
+        flags =
+            kWorld | ((field.flags & SceneEnvFlagChrysm) != 0U ? kChrysm : 0U) |
+            (all_lighting ? kAllLighting : 0U) | (battle_arena_sources ? kBattleArenaSources : 0U) |
+            (present.light_controls.diorama_details ? kDioramaMaterialSources : 0U) |
+            (modern_shadows ? kModernShadowMask : 0U) |
+            (modern_lighting ? kModernLightingSources : 0U) | (indoor_scene ? kIndoorScene : 0U);
     }
     return {
         .flags = flags,
@@ -527,7 +532,7 @@ void EmitLightMask(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
     }
     const LightMaskModUbo mod_ubo = BuildLightMaskModUbo(field, active);
     if (keyed || all_lighting || battle_arena || (world && !active.empty()) ||
-        (world && radiance && gpu.present.light_controls.diorama_details) ||
+        (world && radiance && HasModernWorldLights(gpu.present.light_controls)) ||
         (world && mod_ubo.rule_header[kRuleHeaderSpellState] > 0))
     {
         ActiveGPU().present.pages[page].light_sources = true;
@@ -1330,7 +1335,7 @@ void PrepareLightVertices(std::size_t n_verts, bool is_textured, bool is_semi, c
         return;
     }
     const bool collect_fixtures =
-        gpu.present.light_controls.diorama_details ||
+        HasModernWorldLights(gpu.present.light_controls) ||
         (gpu.present.light_controls.modern_shadows && gpu.present.soft_shadows != 0);
     if (is_textured && n_verts > 0 && collect_fixtures &&
         gpu.present.scene_layer == psx::SceneLayer::World &&

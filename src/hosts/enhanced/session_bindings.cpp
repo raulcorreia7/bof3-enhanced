@@ -1113,6 +1113,7 @@ void ApplySceneLightingFilters(const VideoFilterState& state)
             .experimental_shadow_mode = v.experimental_shadow_mode,
             .experimental_spell_aura_mode = v.experimental_spell_aura_mode,
             .modern_shadows = v.modern_shadows,
+            .modern_lighting = v.modern_lighting,
             .diorama_details = v.diorama_details,
             .wide_boss_framing = v.wide_boss_framing,
             .reduced_motion = v.reduced_motion,

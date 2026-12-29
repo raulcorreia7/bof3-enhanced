@@ -2,15 +2,34 @@
 // Requires LightAoUbo/LightAoModUbo, radiance/mask/scene/texDepth, light_coverage,
 // color_space, shader_noise, light_surface.slang, and depth_normals.slang.
 
-float horizonOccluder(float d, float center, float radius, float span)
+float horizonOccluder(float d, float center, float radius, float span, bool modern)
 {
     if (d <= 0.0)
         return 0.0;
     // One half-float quantisation step of bias prevents flat surfaces from self-shadowing.
     float dz = max(center - d - center * 0.001, 0.0);
     float atten = 1.0 - smoothstep(radius, radius * 3.5, dz);
+    if (modern)
+    {
+        float dz2 = dz * dz;
+        return (dz2 / max(dz2 + span * span, 1e-8)) * atten;
+    }
     return dz * rsqrt(dz * dz + span * span) * atten;
 }
+
+static const float kGtaoWaterSlopeTol = 0.018;
+static const float kGtaoSolidSlopeTol = 0.002;
+static const float kRadianceInnerRingPx = 10.0;
+static const float kRadianceOuterRingPx = 20.0;
+static const float kRadianceFluxBias = 0.04;
+static const float kRadianceMaxSteerBlend = 0.85;
+static const float2 kRadianceDefaultDir = float2(0.32, 0.46);
+static const float2 kIndoorDefaultDir = float2(0.32, 0.46);
+static const float2 kIndoorDefaultSpriteCast = float2(0.28, 0.44);
+static const float kIndoorShadowLenMin = 0.76;
+static const float kIndoorShadowLenMax = 1.05;
+static const float kIndoorAmbientSoftnessBoost = 1.38;
+static const float kUmbraMinDepthFrac = 0.90;
 
 // Opposing-slice horizon visibility in linear view depth.
 float horizonGtao(float2 p, float centerDepth, bool water)
@@ -23,8 +42,10 @@ float horizonGtao(float2 p, float centerDepth, bool water)
     };
     float occ = 0.0;
     float aoRadiusMul = shadowParams.z > 0.0 ? clamp(shadowParams.z, 0.5, 2.0) : 1.0;
+    bool modern = hasModernLighting();
     // Animated wave facets form shallow valleys, not occlusion creases.
     float continuity = water ? 1.982 : 1.998;
+    float slopeTol = water ? kGtaoWaterSlopeTol : kGtaoSolidSlopeTol;
     float radiusScale = max(centerDepth * 0.08 * aoRadiusMul, 1e-3);
     for (int i = 0; i < 4; ++i)
     {
@@ -34,17 +55,24 @@ float horizonGtao(float2 p, float centerDepth, bool water)
         for (int s = 1; s <= 2; ++s)
         {
             float dist = float(s) * 2.0 * aoRadiusMul;
-            float span = dist * centerDepth / max(shadowMapParams.x, 1.0);
             float2 offset = round(dir * dist);
+            float realDist = modern ? length(offset) : dist;
+            if (modern && realDist < 0.5)
+                continue;
+            float span = realDist * centerDepth / max(shadowMapParams.x, 1.0);
             if (water && (!inLightView(p + offset) || !inLightView(p - offset)))
                 continue;
             float dPos = sampleViewDepth(p + offset);
             float dNeg = sampleViewDepth(p - offset);
             // A continuous incline produces equal and opposite depth changes.
-            if (dPos > 0.0 && dNeg > 0.0 && dPos + dNeg >= centerDepth * continuity)
-                continue;
-            maxSinPos = max(maxSinPos, horizonOccluder(dPos, centerDepth, radiusScale, span));
-            maxSinNeg = max(maxSinNeg, horizonOccluder(dNeg, centerDepth, radiusScale, span));
+            if (dPos > 0.0 && dNeg > 0.0)
+            {
+                if (modern ? (abs(centerDepth / dPos + centerDepth / dNeg - 2.0) <= slopeTol)
+                           : (dPos + dNeg >= centerDepth * continuity))
+                    continue;
+            }
+            maxSinPos = max(maxSinPos, horizonOccluder(dPos, centerDepth, radiusScale, span, modern));
+            maxSinNeg = max(maxSinNeg, horizonOccluder(dNeg, centerDepth, radiusScale, span, modern));
         }
         occ += 0.5 * (maxSinPos + maxSinNeg);
     }
@@ -108,6 +136,44 @@ float localShadowDirection(float2 p, float z, inout float2 dir, inout float2 cas
     return influence;
 }
 
+// Two-ring smooth radiance flux steering for indoor rooms without a direct sun key.
+// Wide offsets avoid single-probe jitter while steering shadows away from windows,
+// consoles, pedestals, hanging lanterns, and spells.
+float radianceShadowDirection(float2 p, float2 radMax, float2 invRadSize, inout float2 dir,
+                              inout float2 cast, float existingStrength)
+{
+    static const float2 dirs[8] = {
+        float2(1.0, 0.0), float2(-1.0, 0.0), float2(0.0, 1.0), float2(0.0, -1.0),
+        float2(0.707107, 0.707107), float2(-0.707107, 0.707107),
+        float2(0.707107, -0.707107), float2(-0.707107, -0.707107)
+    };
+    float2 flux = float2(0.0, 0.0);
+    float totalE = 0.0;
+    [unroll]
+    for (int i = 0; i < 8; ++i)
+    {
+        float r = i < 4 ? kRadianceInnerRingPx : kRadianceOuterRingPx;
+        float e = energy(p + dirs[i] * r, radMax, invRadSize);
+        flux += dirs[i] * e;
+        totalE += e;
+    }
+    float coherence = length(flux) / (totalE + kRadianceFluxBias);
+    float radInf = smoothstep(0.08, 0.34, coherence) * smoothstep(0.010, 0.075, totalE) *
+                   (1.0 - existingStrength);
+    if (radInf > 0.001)
+    {
+        float2 rawAway = float2(-flux.x, -flux.y * 0.65);
+        float rawLen = length(rawAway);
+        float2 away = rawLen > 1e-4 ? (rawAway / rawLen) : kRadianceDefaultDir;
+        float blend = radInf * kRadianceMaxSteerBlend;
+        dir = lerp(dir, away, blend);
+        float2 radCast = float2(0.58 * away.x, 0.46 * abs(away.x) + 0.66 * away.y);
+        cast = lerp(cast, radCast, blend);
+        return blend;
+    }
+    return 0.0;
+}
+
 float2 shadowDirection(float2 p, float z, int flags, bool projectedActors, out float strength,
                        out float shadowLen, out float2 spriteCast)
 {
@@ -128,12 +194,20 @@ float2 shadowDirection(float2 p, float z, int flags, bool projectedActors, out f
     float sy = sin(yaw);
     float2 dir = sun ? float2(worldDir.x * cy - worldDir.y * sy,
                               (worldDir.x * sy + worldDir.y * cy) * 0.64)
-                     : float2(0.14, 0.36);
+                     : kIndoorDefaultDir;
     spriteCast = sun ? float2(dir.x * 0.60, 0.54 * abs(dir.x) + dir.y * 0.87)
-                     : float2(0.12, 0.34);
+                     : kIndoorDefaultSpriteCast;
     strength = hasModernShadows() ? localShadowDirection(p, z, dir, spriteCast) : 0.0;
+    if (!sun && !map && params.x > 0.0 && hasModernShadows() && strength < 0.85)
+    {
+        float2 radMax = ceil(maskRect.zw / params.x) - 0.5;
+        float2 invRadSize = 1.0 / float2(texSize2D(radiance));
+        float radStrength =
+            radianceShadowDirection(p, radMax, invRadSize, dir, spriteCast, strength);
+        strength = max(strength, radStrength);
+    }
     if (!sun)
-        shadowLen *= lerp(0.54, 1.0, strength);
+        shadowLen *= lerp(kIndoorShadowLenMin, kIndoorShadowLenMax, strength);
     if (map)
         shadowLen *= 0.56;
     spriteCast *= shadowLen;
@@ -185,7 +259,7 @@ float floorContinuity(float2 p, float receiverZ, float2 support)
 // A sprite texel at q, h rows above its feet, projects to
 // q + (cast.x, 1 + cast.y) * h. Find the caster row on that line, then
 // invert the shear to sample the opaque pose, including holes between limbs.
-float projectedSprite(float2 p, float2 cast, float receiverZ, int budget)
+float projectedSprite(float2 p, float2 cast, float receiverZ, int budget, float lightStrength)
 {
     float castMag = length(cast);
     if (castMag < 0.012)
@@ -263,6 +337,8 @@ float projectedSprite(float2 p, float2 cast, float receiverZ, int budget)
     // The penumbra grows away from the boot. Sample in receiver space so
     // thin shoulders, weapons and tails survive the vertical compression.
     float softness = clamp(shadowParams.y > 0.0 ? shadowParams.y : 1.0, 0.25, 3.0);
+    if (!hasKey())
+        softness *= lerp(kIndoorAmbientSoftnessBoost, 1.0, clamp(lightStrength, 0.0, 1.0));
     float radius = min(0.24 + height * (0.012 * softness), 1.35);
     float2 across = float2(radius, 0.0);
     float2 along = axis * (radius * 0.68 / max(castMag, 0.25));
@@ -447,7 +523,7 @@ float traceRaymarchUmbra(float2 p, float centerDepth, float2 baseDir, float shad
             {
                 float dS = sampleViewDepth(q);
                 if (dS > 0.0 && dS < centerDepth * (1.0 - 0.010) &&
-                    !(water && waveBlocker(q, tag)))
+                    dS > centerDepth * kUmbraMinDepthFrac && !(water && waveBlocker(q, tag)))
                     hit = true;
             }
             if (hit)

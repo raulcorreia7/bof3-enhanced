@@ -871,6 +871,8 @@ void SetSceneLighting(int radiance, int shadows, LightControls controls)
         gpu.present.light_controls.diorama_details != controls.diorama_details;
     const bool changed_modern_shadows =
         gpu.present.light_controls.modern_shadows != controls.modern_shadows;
+    const bool changed_modern_lighting =
+        gpu.present.light_controls.modern_lighting != controls.modern_lighting;
     const bool changed_motion =
         gpu.present.light_controls.reduced_motion != controls.reduced_motion;
     const bool hid_paint = gpu.present.HidesPaintedShadows();
@@ -885,7 +887,7 @@ void SetSceneLighting(int radiance, int shadows, LightControls controls)
     InvalidatePausedSceneCache();
     SyncVisualFxLightControls(controls);
     gpu.present.scene_fade.Reset();
-    if (changed_details || changed_modern_shadows || changed_motion ||
+    if (changed_details || changed_modern_shadows || changed_modern_lighting || changed_motion ||
         hid_paint != gpu.present.HidesPaintedShadows() || was_lighting != gpu.LightingEnabled() ||
         was_scene_fx != gpu.SceneEffectsEnabled())
     {

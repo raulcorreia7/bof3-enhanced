@@ -1082,8 +1082,9 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
     }
     LocalSelection selection{};
     std::array<std::array<float, kVec4Count>, FixtureList::kCapacity> supports{};
-    const bool want_local_3d = present.light_controls.diorama_details ||
-                               (present.light_controls.modern_shadows && present.soft_shadows > 0);
+    const bool world_lights = HasModernWorldLights(present.light_controls);
+    const bool want_local_3d =
+        world_lights || (present.light_controls.modern_shadows && present.soft_shadows > 0);
     if (want_local_3d && mod.view[3] > 0.0F)
     {
         for (std::size_t i = 0U; i < count; ++i)
@@ -1154,8 +1155,7 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
     // The daylight grade follows the RC pass. Retain the indoor exposure when
     // the clock is off and ease the reflected pool down under direct sunlight.
     float adaptation = 1.0F;
-    if (present.light_controls.diorama_details && psx::ReceivesSunlight(field.region) &&
-        sun_phase >= 0.0F &&
+    if (world_lights && psx::ReceivesSunlight(field.region) && sun_phase >= 0.0F &&
         std::ranges::any_of(selected, [&](std::size_t i)
                             { return i >= count && supports[i - count][2] > 0.0F; }))
     {
@@ -1185,8 +1185,7 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
             .emitter_radius_px = std::clamp(l.radius * 0.14F, 2.5F, 12.0F),
             .spell_derived = l.spell_derived,
         };
-        if (present.light_controls.diorama_details && selected[i] >= count &&
-            supports[selected[i] - count][2] > 0.0F)
+        if (world_lights && selected[i] >= count && supports[selected[i] - count][2] > 0.0F)
         {
             mod.ground[ground_count++] = {
                 .source = {l.x, l.y, l.view_z, view.local_3d[i].intensity * adaptation},
@@ -1225,6 +1224,20 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
     return count != 0U;
 }
 
+constexpr int kLightFlagDiorama = 1;
+constexpr int kLightFlagModernShadows = 2;
+constexpr int kLightFlagModernLighting = 4;
+constexpr int kLightFlagModernShadowMask = kLightFlagDiorama | kLightFlagModernShadows;
+
+[[nodiscard]] float PackSceneLightFlags(const LightControls& lc,
+                                        bool modern_shadows_active) noexcept
+{
+    const int flags = (lc.diorama_details ? kLightFlagDiorama : 0) |
+                      (modern_shadows_active ? kLightFlagModernShadows : 0) |
+                      (HasModernWorldLights(lc) ? kLightFlagModernLighting : 0);
+    return static_cast<float>(flags);
+}
+
 LightAoModUbo BuildLightAoModUbo(const GPUContext& gpu, const FieldEnvironment& field,
                                  bool has_depth, float sun_phase,
                                  const RenderAtmosphereOverride& atmo, const LightView& view)
@@ -1250,8 +1263,7 @@ LightAoModUbo BuildLightAoModUbo(const GPUContext& gpu, const FieldEnvironment& 
     const bool modern_shadows_active = controls.modern_shadows && eff.soft_shadows != 0;
     const bool trace_3d_active =
         (controls.diorama_details || modern_shadows_active) && eff.soft_shadows != 0 && has_depth;
-    const float shadow_flags =
-        static_cast<float>((controls.diorama_details ? 1 : 0) | (modern_shadows_active ? 2 : 0));
+    const float shadow_flags = PackSceneLightFlags(controls, modern_shadows_active);
     const float step_budget = trace_3d_active ? gpu.res.policy.trace_steps : 0.0F;
     const auto atmo_prof = SceneLightingProfile(gpu, field, atmo, sun_phase);
     LightAoModUbo mod_ubo{
@@ -1339,8 +1351,7 @@ LightCompositeModUbo BuildLightCompositeModUbo(const GPUContext& gpu, const Fiel
     const bool muted = gpu.present.flash_reduction;
     const float aura_scalar = EffectIntensityScalar(gpu.present.field_effects.status_aura_fx);
     const bool modern_shadows_active = lc.modern_shadows && eff.soft_shadows != 0;
-    const float shadow_flags =
-        static_cast<float>((lc.diorama_details ? 1 : 0) | (modern_shadows_active ? 2 : 0));
+    const float shadow_flags = PackSceneLightFlags(lc, modern_shadows_active);
     ubo.modern_params = {EffectIntensityScalar(lc.pbr_shading), shadow_flags,
                          EffectIntensityScalar(lc.battle_modern_fx), aura_scalar};
     ubo.exp_mode_params = {
@@ -1412,9 +1423,10 @@ LightCompositeModUbo BuildLightCompositeModUbo(const GPUContext& gpu, const Fiel
 bool WantsLightVisibility(const LightView& view, const LightAoModUbo& ao, float fade) noexcept
 {
     const bool umbra = ao.dom_light_params[3] == 1.0F || ao.dom_light_params[3] == 3.0F;
-    return ao.shadow_params[3] > 0.5F && ao.view[3] > 0.5F && ao.view[2] > 0.0F &&
-           ao.trace[1] > 0.0F && ao.trace[3] > 0.0F && ao.shadow_params[0] > 0.0F &&
-           (view.ubo.disp_h > 0.0F || umbra) && fade > 0.0F;
+    const int light_flags = static_cast<int>(ao.shadow_params[3] + 0.5F);
+    return (light_flags & kLightFlagModernShadowMask) != 0 && ao.view[3] > 0.5F &&
+           ao.view[2] > 0.0F && ao.trace[1] > 0.0F && ao.trace[3] > 0.0F &&
+           ao.shadow_params[0] > 0.0F && (view.ubo.disp_h > 0.0F || umbra) && fade > 0.0F;
 }
 
 SDL_GPUTexture* GatherAoShadow(FrameCommands cmd, const LightView& view, SDL_GPUTexture* src,

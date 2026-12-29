@@ -30,7 +30,7 @@ cbuffer LightAoUbo
 cbuffer LightAoModUbo
 {
     float4 modParams;
-    float4 shadowParams;    // x = shadow_strength, y = shadow_softness, z = ao_radius_scale, w = flags (1=diorama_details, 2=modern_shadows)
+    float4 shadowParams;    // x = shadow_strength, y = shadow_softness, z = ao_radius_scale, w = flags (1=diorama_details, 2=modern_shadows, 4=modern_lighting)
     float4 shadowMapParams; // x = focal pixels, y = has_depth, z = dom_light_x, w = dom_light_y
     float4 domLightParams;  // x = dom_light_radius, y = dom_light_strength, z = is_battle, w = exp_shadow_mode
     float4 volume;          // camera scroll in logical pixels, dust, terrain (map 1, water -1)
@@ -41,14 +41,28 @@ cbuffer LightAoModUbo
     float4 localParams[3];  // intensity, projected emitter radius, spell, reserved
 };
 
+static const float kLegacyDarkGateLo = 0.04;
+static const float kLegacyDarkGateHi = 0.20;
+static const float kModernDarkGateLo = 0.025;
+static const float kModernDarkGateHi = 0.11;
+static const float kIndoorSilhouetteMin = 0.76;
+static const float kIndoorSilhouetteMax = 0.96;
+static const float kProjectedShadowShortDensity = 0.68;
+static const float kProjectedShadowLongDensity = 0.78;
+
 bool hasDioramaDetails()
 {
-    return (int(shadowParams.w + 0.5) & 1) != 0;
+    return (int(shadowParams.w + 0.5) & kLightFlagDiorama) != 0;
 }
 
 bool hasModernShadows()
 {
-    return (int(shadowParams.w + 0.5) & 3) != 0;
+    return (int(shadowParams.w + 0.5) & kLightFlagModernShadowMask) != 0;
+}
+
+bool hasModernLighting()
+{
+    return (int(shadowParams.w + 0.5) & kLightFlagWorldLightsMask) != 0;
 }
 
 #include "light_surface.slang"
@@ -122,7 +136,8 @@ LightAoOut main(FragmentInput input)
         float3 base = colorAt(p, maskToSrc);
         water = volume.w < -0.5 && waveSurface(material.a, base);
         float baseLuma = luma709(base);
-        float darkGate = smoothstep(0.04, 0.20, baseLuma);
+        float darkGate = modernShadows ? smoothstep(kModernDarkGateLo, kModernDarkGateHi, baseLuma)
+                                       : smoothstep(kLegacyDarkGateLo, kLegacyDarkGateHi, baseLuma);
         // A mask-only scene still receives contact shading. A missing depth
         // inside a projected room is a hole, not a continuation of its floor.
         bool receiver = viewParams.w <= 0.5 || centerDepth > 0.0;
@@ -140,10 +155,12 @@ LightAoOut main(FragmentInput input)
                                  projectedActors);
                 if (projectedActors)
                 {
-                    silhouette = projectedSprite(p, spriteCast, centerDepth, budget);
+                    silhouette = projectedSprite(p, spriteCast, centerDepth, budget, strength);
                     if (!hasKey())
-                        silhouette *= lerp(0.52, 0.85, strength);
-                    shadow = max(shadow, silhouette * ((flags & 1) != 0 ? 0.56 : 0.42));
+                        silhouette *= lerp(kIndoorSilhouetteMin, kIndoorSilhouetteMax, strength);
+                    float density = (flags & 1) != 0 ? kProjectedShadowLongDensity
+                                                     : kProjectedShadowShortDensity;
+                    shadow = max(shadow, silhouette * density);
                 }
             }
             if (umbra && hasKey() && !(wantVisibility && centerDepth > 0.0))

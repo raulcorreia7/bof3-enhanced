@@ -117,14 +117,17 @@ public float3 yoshikawaAnisoCelAndVelvet(float3 pbrN, float3 Lkey, float3 V, flo
     {
         float3 Hk = safeNormalize(Lkey + V, float3(0.0, 0.0, 1.0));
         float3 T = safeNormalize(float3(-pbrN.y, pbrN.x, 0.0), float3(1.0, 0.0, 0.0));
-        float sinTH = sqrt(max(1.0 - pow(dot(T, Hk), 2.0), 0.0));
+        float tdh = dot(T, Hk);
+        float sinTH = sqrt(max(1.0 - tdh * tdh, 0.0));
         float aniso = pow(sinTH, 18.0);
-        float celBand = floor(aniso * 3.0 + 0.35) / 3.0;
+        float celBand = floor(aniso * 3.0 + 0.35) / 3.0 *
+                        smoothstep(0.0, 0.25, max(dot(pbrN, Lkey), 0.0));
         return lightCol * F0 * (celBand * 0.42);
     }
     if (actor)
     {
-        float velvet = pow(clamp(1.0 - max(dot(pbrN, V), 0.0), 0.0, 1.0), 3.0);
+        float m = clamp(1.0 - max(dot(pbrN, V), 0.0), 0.0, 1.0);
+        float velvet = m * m * m;
         float3 velvetTint = lerp(float3(0.88, 0.95, 1.08), float3(1.06, 0.95, 0.80),
                                  clamp(0.5 * pbrN.y + 0.5, 0.0, 1.0));
         return lightCol * velvetTint * (velvet * 0.046 * inkG);
