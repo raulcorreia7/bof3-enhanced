@@ -216,6 +216,22 @@ float reflectiveCoverage(float4 tag)
     return tag.a > 253.5 / 255.0 ? 1.0 - smoothstep(0.01, 0.14, max3(tag.rgb)) : 0.0;
 }
 
+// Blended texels retain the console STP bit. Opaque samples carry their
+// scenery or actor marker instead.
+bool blendedMapSample(float alpha)
+{
+    return (int(params.x) & 15) == 8 && alpha > 1.0 - kAlphaTolerance;
+}
+
+// The map cloud subtracts from all three channels. Classify the darkened
+// sea at a common exposure so the shadow cannot turn a wave into a bank.
+float waterCoverage(float3 paint, float alpha)
+{
+    if (blendedMapSample(alpha))
+        paint *= max(1.0, 0.32 / max(min(paint.g, paint.b), 0.05));
+    return evalWaterMask(paint);
+}
+
 // A logical cell can contain both a sprite and scenery at high resolutions.
 // Check the exact source texel as well as the mask before admitting any color.
 float waterTap(float2 q, float2 maskToSrc, out float3 color)
@@ -227,7 +243,7 @@ float waterTap(float2 q, float2 maskToSrc, out float3 color)
     if (!matchesSceneSample(tap.a, false))
         return 0.0;
     color = fieldRgb(tap.rgb);
-    return evalWaterMask(color);
+    return waterCoverage(color, tap.a);
 }
 
 // Fractional bilinear displacement in logical pixels. A diagonal cannot cut
@@ -248,20 +264,23 @@ float3 refractWater(float2 p, float2 maskToSrc, float3 base, float2 delta)
     return clamp(shifted - base, -0.09, 0.09);
 }
 
-float3 shadeWater(float2 p, float2 maskToSrc, float3 base, WaterSurface w, float solarHeight,
+float3 shadeWater(float2 p, float2 maskToSrc, float4 source, WaterSurface w, float solarHeight,
                   float coverage, bool mapScale, inout float strength)
 {
+    float3 base = source.rgb;
     static const float2 taps[4] = {
         float2(1.0, 0.0), float2(-1.0, 0.0), float2(0.0, 1.0), float2(0.0, -1.0)
     };
     float bank = 0.0;
     float connected = 0.0;
+    float exposure = 2.0 * max3(base);
     for (int i = 0; i < 4; ++i)
     {
         float2 q = p + taps[i] * (mapScale ? 3.0 : 1.5);
         float3 neighbor;
         float support = smoothstep(0.0, 0.24, waterTap(q, maskToSrc, neighbor));
         connected += support;
+        exposure += support * max3(neighbor);
         // A missing receiver, hull or fishing silhouette never makes foam.
         bank += (1.0 - support) * smoothstep(0.13, 0.32, luma709(neighbor));
     }
@@ -272,7 +291,11 @@ float3 shadeWater(float2 p, float2 maskToSrc, float3 base, WaterSurface w, float
 
     float day = smoothstep(-0.35, 0.55, solarHeight);
     float cloud = saturate(6.0 * weatherCover(int(styleParams.x + 0.5)) * abs(styleParams.y));
-    float direct = (1.0 - cloud) * lerp(0.35, 1.0, day);
+    // The projected cloud shades direct light. Diffuse sky remains visible
+    // through the penumbra, even where the console blend clipped a channel.
+    float shade = blendedMapSample(source.a)
+        ? 1.0 - smoothstep(0.10, 0.30, exposure / (2.0 + connected)) : 0.0;
+    float direct = (1.0 - cloud) * (1.0 - shade) * lerp(0.35, 1.0, day);
     float3 sky = lerp(float3(0.32, 0.52, 0.94), float3(0.65, 0.86, 1.0), day);
     float3 sun = lerp(sky, float3(1.0, 0.72, 0.43), 1.0 - smoothstep(0.0, 0.62, abs(solarHeight)));
     float lap = smoothstep(-0.64, 0.6, w.height + w.slope.y * 0.45);
@@ -284,7 +307,8 @@ float3 shadeWater(float2 p, float2 maskToSrc, float3 base, WaterSurface w, float
         offset = refractWater(p, maskToSrc, base, w.slope * float2(0.91, 0.68));
     float headroom = saturate(2.0 * (1.0 - max3(base)));
     float3 change = offset * (0.46 * (1.0 - saturate(bank))) + sheen * headroom;
-    return base + clamp(change * strength, -0.072, 0.10) * coverage;
+    float3 diffuse = sky * float3(0.055, 0.115, 0.12) * shade;
+    return base + (diffuse * saturate(strength) + clamp(change * strength, -0.072, 0.10)) * coverage;
 }
 
 // The fishing backdrop shares translucent coverage with spell ribbons. Only
@@ -402,30 +426,35 @@ float3 surfaceReflection(float2 p, float2 maskToSrc, float3 base, float2 slope, 
     return lerp(base, image, saturate(weight));
 }
 
-float3 fieldSurface(float2 p, float2 maskToSrc, float3 base, float coverage,
+float3 fieldSurface(float2 p, float2 maskToSrc, float4 source, float coverage,
                     float solarHeight, float waterScale)
 {
-    float wet = evalWaterMask(base);
+    float3 base = source.rgb;
+    bool mapScale = (int(params.x) & 15) == 8;
+    float wet = waterCoverage(base, source.a);
     bool water = wet > 0.25;
     int zones = int(reflectParams.z + 0.5);
     float luma = luma709(base);
     bool zone = water ? (zones & 1) != 0 : (zones & 2) != 0 && luma >= 0.08 && luma <= 0.72;
     float authored = zone ? reflectParams.x * (water ? wet : 0.65) : 0.0;
-    float strength = water ? waterScale * wet : 0.0;
+    // At full subtraction even blue can clip. Only a blended sample with
+    // surrounding water support in shadeWater can inherit the sky reflection.
+    if (blendedMapSample(source.a))
+        wet = max(wet, 1.0 - smoothstep(0.14, 0.24, max3(base)));
+    float strength = waterScale * wet * smoothstep(0.25, 0.40, wet);
     if (coverage <= 0.0 || max(strength, authored) < 0.002)
         return base;
 
-    bool mapScale = (int(params.x) & 15) == 8;
     WaterSurface w = waterWaves(p, solarHeight, mapScale);
     float3 shaded = strength > 0.002
-        ? shadeWater(p, maskToSrc, base, w, solarHeight, coverage, mapScale, strength)
+        ? shadeWater(p, maskToSrc, source, w, solarHeight, coverage, mapScale, strength)
         : base;
     float actor = max((0.12 + 0.12 * w.fresnel) * strength, min(0.36 * authored, 0.70));
     float raised = min((water ? 0.24 : 0.22) * authored, 0.60);
     if (max(actor, raised) <= 0.0)
         return shaded;
     return surfaceReflection(p, maskToSrc, shaded, w.slope, actor * coverage, raised * coverage,
-                             water);
+                             water || strength > 0.0);
 }
 
 // The cloud veil acts on reflected light only. Its strength follows the same

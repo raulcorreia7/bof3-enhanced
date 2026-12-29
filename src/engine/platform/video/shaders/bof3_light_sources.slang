@@ -133,7 +133,11 @@ public bool isInterfaceSprite(PsxVertOut v, uint page)
 
 public bool isTransparentOverlay(PsxVertOut v, uint page)
 {
-    return page == 0x3bu && v.clut == 0x78cbu && all(v.uvBounds == int4(0, 160, 79, 239));
+    // Both sizes of the Middle Sea cloud pair share a palette. Neither the
+    // additive cloud nor its subtractive shadow replaces the surface below.
+    return (page == 0x3bu || page == 0x5bu) && v.clut == 0x78cbu &&
+           (all(v.uvBounds == int4(0, 160, 79, 239)) ||
+            all(v.uvBounds == int4(80, 192, 127, 239)));
 }
 
 // Pure white is meaningful only on a known wick. Metal, pale stone, smoke and
