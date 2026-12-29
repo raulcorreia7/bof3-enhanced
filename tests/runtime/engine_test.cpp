@@ -2330,6 +2330,78 @@ void CheckUIFontSettingsRoundTrip()
     fs::remove_all(folder);
 }
 
+void CheckModernUIOptionsRoundTrip()
+{
+    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    const fs::path folder = fs::temp_directory_path() / ("bof3-uiopts-" + std::to_string(stamp));
+    fs::create_directories(folder);
+    const fs::path file = folder / "ui-opts.toml";
+
+    Settings defaults{};
+    CHECK(defaults.layout_style == kUILayoutModern);
+    CHECK(defaults.theme_style == kUIThemeMidnightSlate);
+    CHECK(defaults.motion_feel == kUIMotionCrisp);
+
+    constexpr std::array<std::pair<std::string_view, int>, 4> kLayouts = {{
+        {"modern", kUILayoutModern},
+        {"compact", kUILayoutCompact},
+        {"handheld", kUILayoutHandheld},
+        {"classic", kUILayoutClassic},
+    }};
+    for (const auto& [name, value] : kLayouts)
+    {
+        Settings s{};
+        CHECK(ApplySettingAssignment(s, std::format("ui.layout_style={}", name)));
+        CHECK(s.layout_style == value);
+        CHECK(SaveSettings(file, s));
+        CHECK(ReadSettings(file).layout_style == value);
+    }
+
+    constexpr std::array<std::pair<std::string_view, int>, 4> kThemes = {{
+        {"midnight_slate", kUIThemeMidnightSlate},
+        {"chrysm_azure", kUIThemeChrysmAzure},
+        {"warm_paper", kUIThemeWarmPaper},
+        {"high_contrast", kUIThemeHighContrast},
+    }};
+    for (const auto& [name, value] : kThemes)
+    {
+        Settings s{};
+        CHECK(ApplySettingAssignment(s, std::format("ui.theme_style={}", name)));
+        CHECK(s.theme_style == value);
+        CHECK(SaveSettings(file, s));
+        CHECK(ReadSettings(file).theme_style == value);
+    }
+
+    constexpr std::array<std::pair<std::string_view, int>, 3> kMotions = {{
+        {"instant", kUIMotionInstant},
+        {"crisp", kUIMotionCrisp},
+        {"fluid", kUIMotionFluid},
+    }};
+    for (const auto& [name, value] : kMotions)
+    {
+        Settings s{};
+        CHECK(ApplySettingAssignment(s, std::format("ui.motion_feel={}", name)));
+        CHECK(s.motion_feel == value);
+        CHECK(SaveSettings(file, s));
+        CHECK(ReadSettings(file).motion_feel == value);
+    }
+
+    std::ofstream(file) << "schema_version = 1\n[display.hud]\n"
+                        << "layout_style = \"invalid\"\n"
+                        << "theme_style = \"invalid\"\n"
+                        << "motion_feel = \"invalid\"\n";
+    const Settings fallback = ReadSettings(file);
+    CHECK(fallback.layout_style == kUILayoutModern);
+    CHECK(fallback.theme_style == kUIThemeMidnightSlate);
+    CHECK(fallback.motion_feel == kUIMotionCrisp);
+
+    Settings invalid{};
+    CHECK(!ApplySettingAssignment(invalid, "ui.layout_style=bogus"));
+    CHECK(!ApplySettingAssignment(invalid, "ui.theme_style=bogus"));
+    CHECK(!ApplySettingAssignment(invalid, "ui.motion_feel=bogus"));
+    fs::remove_all(folder);
+}
+
 void CheckUIScaleSettingsRoundTrip()
 {
     const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
@@ -2456,6 +2528,7 @@ int RunEngineTest()
     TestProgramImages();
     TestOptions();
     CheckUIFontSettingsRoundTrip();
+    CheckModernUIOptionsRoundTrip();
     CheckUIScaleSettingsRoundTrip();
     CheckEmiRegistryOverrides();
     CheckResidentImageID();

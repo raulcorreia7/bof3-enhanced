@@ -32,6 +32,7 @@
 #include "engine/ui/toolkit/draw_backend.h"
 #include "engine/ui/toolkit/font_atlas.h"
 #include "engine/ui/toolkit/localization.h"
+#include "engine/ui/toolkit/mod_theme.h"
 #include "engine/ui/toolkit/nav_input.h"
 #include "engine/ui/toolkit/prompts.h"
 #include "engine/ui/toolkit/skin_atlas.h"
@@ -793,6 +794,52 @@ TEST_CASE("Live preview prompts before closing dirty drafts and closes clean dra
     CHECK(ov.mode == OverlayMode::Hidden);
     CHECK(settings.fullscreen != original);
     CHECK(ov.settings_save_deadline_ns.has_value());
+
+    // UI layout / theme / motion edits participate in DisplayDraft dirty check & Yes/No confirm.
+    const int orig_layout = settings.layout_style;
+    const int orig_theme = settings.theme_style;
+    const int orig_motion = settings.motion_feel;
+    ui::detail::OpenMenuOnTab(ov, "display");
+    ui::detail::StartLivePreview(ov);
+    CHECK_FALSE(ui::detail::HasUnsavedDisplayDraft(ov));
+    settings.layout_style = runtime::kUILayoutCompact;
+    settings.theme_style = runtime::kUIThemeHighContrast;
+    settings.motion_feel = runtime::kUIMotionInstant;
+    CHECK(ui::detail::HasUnsavedDisplayDraft(ov));
+    // ActiveTheme reflects new selections immediately when no mod theme is active.
+    const ui::UITheme hc_theme = ui::detail::ActiveTheme(ov);
+    CHECK(hc_theme.layout_style == ui::UILayoutStyle::Compact);
+    CHECK(hc_theme.theme_style == ui::UIThemeStyle::HighContrast);
+    CHECK(hc_theme.motion_feel == ui::UIMotionFeel::Instant);
+    CHECK(hc_theme.strong_focus_outline);
+    // Explicit mod theme override retains palette precedence over theme_style.
+    constexpr std::string_view kModTheme = R"toml(
+[ui]
+style = "modern"
+backdrop = 0x111111
+rail = 0x121212
+card = 0x131313
+card_active = 0x141414
+border = 0x222222
+accent = 0x336699
+text_primary = 0xEEEEEE
+text_secondary = 0xCCCCCC
+text_muted = 0x999999
+danger = 0xCC4444
+)toml";
+    CHECK(ui::ApplyModTheme(kModTheme));
+    const ui::UITheme mod_active = ui::detail::ActiveTheme(ov);
+    CHECK(mod_active.mod_theme_active);
+    CHECK(std::abs(mod_active.accent.r - (0x33 / 255.0F)) < 0.01F);
+    CHECK(ui::ApplyModTheme(""));
+    // Choosing No reverts all three UI axes cleanly.
+    step(kBack);
+    CHECK(ov.menu.dialog);
+    CHECK(ov.menu.dialog_text == "Apply display changes?");
+    step(kOk);
+    CHECK(settings.layout_style == orig_layout);
+    CHECK(settings.theme_style == orig_theme);
+    CHECK(settings.motion_feel == orig_motion);
 
     ov.active_backend = nullptr;
     controller.Close();

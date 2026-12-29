@@ -212,10 +212,18 @@ void PlayUISfx(OverlayState& ov, runtime::SkinSfxID id)
 
 ui::UITheme ActiveTheme(const OverlayState& ov)
 {
-    const int mode = ov.cfg.host.settings != nullptr ? ov.cfg.host.settings->ui_font : 0;
+    const Settings* st = ov.cfg.host.settings;
+    const int mode = st != nullptr ? st->ui_font : 0;
     const auto font_mode = (mode >= 0 && mode <= static_cast<int>(ui::UIFontMode::GameHQ))
                                ? static_cast<ui::UIFontMode>(mode)
                                : ui::UIFontMode::Game;
+    const auto layout_style =
+        ui::ClampUILayoutStyle(st != nullptr ? st->layout_style : runtime::kDefaultUILayoutStyle);
+    const auto theme_style =
+        ui::ClampUIThemeStyle(st != nullptr ? st->theme_style : runtime::kDefaultUIThemeStyle);
+    const auto motion_feel =
+        ui::ClampUIMotionFeel(st != nullptr ? st->motion_feel : runtime::kDefaultUIMotionFeel);
+    const bool flash_reduction = st != nullptr && st->flash_reduction;
     ui::UITheme base = ui::MakeGameTheme(&ov.skin_atlas, true, ov.ui_anim_sec);
     if (const auto mod = ui::ActiveModTheme())
     {
@@ -223,7 +231,7 @@ ui::UITheme ActiveTheme(const OverlayState& ov)
         if (base.HasSkin())
         {
             out.game_skin = true;
-            out.game_style = true;
+            out.game_style = out.game_style || (layout_style == ui::UILayoutStyle::Classic);
             out.anim_time_sec = base.anim_time_sec;
             out.skin_tex = base.skin_tex;
             out.frame = base.frame;
@@ -240,10 +248,19 @@ ui::UITheme ActiveTheme(const OverlayState& ov)
             out.icons8 = base.icons8;
             out.icons16 = base.icons16;
         }
+        out.mod_theme_active = true;
         out.ui_font = font_mode;
+        out.layout_style = layout_style;
+        out.motion_feel = motion_feel;
+        out.flash_reduction = flash_reduction;
         return out;
     }
+    ui::ApplyThemeStyle(base, theme_style);
+    ui::ApplyLayoutStyle(base, layout_style);
+    base.game_style = (layout_style == ui::UILayoutStyle::Classic) && base.HasSkin();
     base.ui_font = font_mode;
+    base.motion_feel = motion_feel;
+    base.flash_reduction = flash_reduction;
     return base;
 }
 

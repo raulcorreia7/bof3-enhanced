@@ -62,7 +62,6 @@ using detail::HandleOverlayHotkeys;
 using detail::LiveMetricsTracker;
 using detail::ReleaseGPUResources;
 
-constexpr float kGameWindowStepSpeedPerSec = 12.0F;
 constexpr float kToastDurationSec = 2.55F;
 constexpr std::size_t kMaxToasts = 3U;
 constexpr float kBytesPerMb = 1024.0F * 1024.0F;
@@ -649,8 +648,13 @@ void TickTimersAndToasts(OverlayState& ov, float dt_sec)
 {
     ov.ui_anim_sec += dt_sec;
     const float target = ov.mode == OverlayMode::MainMenu ? 1.0F : 0.0F;
-    const float step = kGameWindowStepSpeedPerSec * dt_sec;
-    ov.menu_alpha = core::math::MoveTowards(ov.menu_alpha, target, step);
+    const Settings* st = ov.cfg.host.settings;
+    const auto feel =
+        ui::ClampUIMotionFeel(st != nullptr ? st->motion_feel : runtime::kDefaultUIMotionFeel);
+    const bool flash_reduction = st != nullptr && st->flash_reduction;
+    const float speed = ui::MotionFadeSpeedPerSec(feel, flash_reduction);
+    ov.menu_alpha =
+        speed <= 0.0F ? target : core::math::MoveTowards(ov.menu_alpha, target, speed * dt_sec);
     if (ov.intro_fade_active)
     {
         ov.intro_fade_elapsed_sec += dt_sec;

@@ -338,6 +338,8 @@ struct MenuState
         bool game_style = false;
         bool game_skin = false;
         UIFontMode ui_font = UIFontMode::Game;
+        UILayoutStyle layout_style = UILayoutStyle::Modern;
+        UIThemeStyle theme_style = UIThemeStyle::MidnightSlate;
         bool has_emblem = false;
         int cursor_w = 0;
         PageLayoutKind page_layout = PageLayoutKind::List;
@@ -656,6 +658,7 @@ struct Layout
     std::vector<Rect> grid_action_btns;
     Rect focused_rect{};
     float font = 16.0F;
+    float row_scale = 1.0F;
     float content_h = 0.0F;
     float value_col_w = 0.0F;
     float slider_track_w = 0.0F;

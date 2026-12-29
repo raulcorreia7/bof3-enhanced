@@ -60,7 +60,8 @@ inline constexpr StyleMetrics kModernMetrics = {2.4F,
     return game_style ? kGameMetrics : kModernMetrics;
 }
 
-[[nodiscard]] inline float RowHeight(const Row& r, float f, bool game_style) noexcept
+[[nodiscard]] inline float RowHeight(const Row& r, float f, bool game_style,
+                                     float row_scale = 1.0F) noexcept
 {
     if (!r.visible)
     {
@@ -69,7 +70,7 @@ inline constexpr StyleMetrics kModernMetrics = {2.4F,
     const StyleMetrics& sm = MetricsFor(game_style);
     constexpr float kPackRowEm = 1.75F;
     const float row_h = game_style && !r.pack.type.empty() ? kPackRowEm : sm.row_h;
-    const float h = (r.kind == Row::Kind::Header ? sm.header_h : row_h) * f;
+    const float h = (r.kind == Row::Kind::Header ? sm.header_h : row_h) * f * row_scale;
     return game_style ? std::ceil(h) : h;
 }
 
@@ -136,7 +137,7 @@ template <typename ModelT> [[nodiscard]] auto& ActiveRows(ModelT& model, const M
     float top = 0.0F;
     for (int i = 0; i < index && top + lay.row_area.H() + kRowBoundaryEpsilon < bottom; ++i)
     {
-        top += RowHeight(rows[static_cast<std::size_t>(i)], lay.font, game_style);
+        top += RowHeight(rows[static_cast<std::size_t>(i)], lay.font, game_style, lay.row_scale);
     }
     return top;
 }
