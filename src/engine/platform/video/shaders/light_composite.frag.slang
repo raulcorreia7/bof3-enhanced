@@ -66,11 +66,9 @@ static const float kBattleGiCeiling = 0.10;
 static const float kIndoorGiCeiling = 0.38;
 static const float kOutdoorGiCeiling = 0.22;
 static const float kBurleyDiffuseMix = 0.35;
-static const float kAgxShoulderStart = 0.82;
-static const float kAgxShoulderRange = 0.18;
-static const float kAgxOverflowMargin = 0.02;
-static const float kAgxDesatScale = 0.72;
-static const float kAgxDesatMax = 0.45;
+static const float kPaperShoulder = 0.72;
+static const float kCavityAbsorption = 0.30;
+static const float kWetStoneAbsorption = 0.16;
 static const float kMultiBounceShadowMix = 0.18;
 
 bool hasDioramaDetails()
@@ -202,6 +200,31 @@ SharedSurfaceData buildSharedSurfaceData(SurfacePaint paint, float4 matProfile, 
     return d;
 }
 
+// Painted ambient light survives even without a cascade input. Only the
+// diffuse underpaint darkens in cavities and porous wet ground. Direct
+// reflections and emissive paint keep their own exposure.
+float surfaceAbsorption(SharedSurfaceData sd, bool ground)
+{
+    float cavity = kCavityAbsorption * (1.0 - sd.ambient);
+    float rain = ground ? smoothstep(0.22, 1.0, depthWetParams.x) : 0.0;
+    float pores = sd.roughness * sd.roughness * (1.0 - sd.metallic);
+    return cavity + (1.0 - cavity) * kWetStoneAbsorption * rain * pores;
+}
+
+// Compress only the added light above paper white's shoulder. One gain
+// retains the hue of a lantern and cannot darken an already bright wall.
+float3 rollPaperHighlights(float3 pigment, float3 lit)
+{
+    float paint = max3(pigment);
+    float peak = max3(lit);
+    float start = max(kPaperShoulder, paint);
+    if (peak <= start)
+        return lit;
+    float over = peak - start;
+    float roll = over * over / max((1.0 - start + over) * (peak - paint), 1e-6);
+    return lit - max(lit - pigment, 0.0) * roll;
+}
+
 // A zero view direction represents a ceiling. Local and reflected light
 // still use the authored surface response beneath it.
 bool hasSkyKey()
@@ -258,7 +281,7 @@ float3 evalRadianceGiPass(float2 p, float3 baseLin, float3 litLin, YoshikawaSurf
     float wetness = clamp(depthWetParams.x, 0.0, 1.0);
     if (wetness > 0.01 && surf.isGround)
     {
-        roughness = lerp(roughness, 0.22, wetness);
+        roughness = wetRoughness(roughness, wetness);
         specStrength = max(specStrength, 0.34 * wetness);
         float fresnel = fresnelSchlick(max(surfNormal.z, 0.0), 0.04);
         rawLight +=
@@ -375,7 +398,7 @@ float3 evalPbrShadingPass(float2 p, float3 baseSrgb, float3 baseLin, float3 litL
                                surf.isLuminousSpell, pbrRough, pbrMetal);
     }
     if (modern && depthWetParams.x > 0.01 && surf.isGround)
-        pbrRough = lerp(pbrRough, 0.22, clamp(depthWetParams.x, 0.0, 1.0));
+        pbrRough = wetRoughness(pbrRough, depthWetParams.x);
     float alpha2 = filterGgxAlpha2(pbrRough, sd.normVar,
                                    modern ? kModernMinGgxAlpha2 : kDefaultMinGgxAlpha2);
     float3 F0 = lerp(float3(0.04, 0.04, 0.04), baseLin, pbrMetal);
@@ -605,6 +628,12 @@ float4 main(FragmentInput input) : SV_Target0
                                 (1.0 - smoothstep(0.70, 0.96, surf.maxBase))
                           : 0.0;
     float3 pigment = baseLin * (1.0 - trim);
+    if (modernLighting && doPbr && !actor && !spell && !any(material.rgb > 0.0))
+    {
+        float absorb = surfaceAbsorption(sd, ground);
+        float diffuse = lumaGate * (1.0 - smoothstep(0.74, 0.96, surf.maxBase));
+        pigment *= 1.0 - absorb * diffuse * saturate(depthWetParams.w);
+    }
     // Cool the gallery stone in shade, leaving the glass, sprites and
     // display white alone. Full scenery brightness restores the native paint.
     if (localCtrl.z < -0.5 && trim > 0.0 && doGi)
@@ -670,18 +699,7 @@ float4 main(FragmentInput input) : SV_Target0
         ? boundActorLight(surf, pigment, litLin, edge, shadow)
         : applySoftKneeAdditiveLimit(pigment, litLin, additiveLimit, hdrHeadroom, hdrActive);
     if (modernLighting && !actor && !hdrActive)
-    {
-        float peakLin = max3(litLin);
-        if (peakLin > kAgxShoulderStart && peakLin > max3(pigment) + kAgxOverflowMargin)
-        {
-            float over = peakLin - kAgxShoulderStart;
-            float comp =
-                kAgxShoulderStart + kAgxShoulderRange * (over / (over + kAgxShoulderRange));
-            litLin *= comp / peakLin;
-            litLin = lerp(litLin, float3(comp, comp, comp),
-                          (over / (over + kAgxDesatScale)) * kAgxDesatMax);
-        }
-    }
+        litLin = rollPaperHighlights(pigment, litLin);
     float maxOut = hdrActive ? hdrHeadroom : 1.0;
     // Contact shadows attenuate reflected floor light along with its paint.
     // Otherwise an illuminated floor loses contrast directly under the boots.

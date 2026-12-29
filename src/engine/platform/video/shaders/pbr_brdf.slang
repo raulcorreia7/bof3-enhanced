@@ -5,6 +5,14 @@ import color_space;
 // Pure PBR BRDF, surface material classification, and micro-relief helpers.
 // Zero uniform dependencies.
 
+// A rain film narrows the reflected lobe without turning polished metal
+// and porous stone into the same material at full saturation.
+public float wetRoughness(float roughness, float wetness)
+{
+    const float kRainRoughnessScale = 0.57;
+    return lerp(roughness, max(0.05, roughness * kRainRoughnessScale), saturate(wetness));
+}
+
 // Derivatives require a complete pixel quad. A missing neighbor has no surface
 // normal and cannot widen the specular lobe of the visible receiver.
 public float normalVariance(float3 normal, float extraVar, bool covered)
