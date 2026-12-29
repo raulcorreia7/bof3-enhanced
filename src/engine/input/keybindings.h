@@ -254,6 +254,7 @@ private:
     InputLayer m_layer = InputLayer::Game;
     std::uint16_t m_suppressed_game_bits = 0;
     ActionMask m_prev_shell = 0;
+    ActionMask m_suppressed_shell = 0;
     std::uint64_t m_recovery_since_ms = 0;
     bool m_recovery_timing = false;
     bool m_recovery_spent = false;

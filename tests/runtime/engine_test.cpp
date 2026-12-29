@@ -13,7 +13,9 @@
 #include "engine/diagnostics/metrics.h"
 #include "engine/features/feature_registry.h"
 #include "engine/features/registry.h"
+#include "engine/input/host_input.h"
 #include "engine/input/keybindings.h"
+#include "engine/platform/api/events.h"
 #include "engine/platform/audio/audio_out.h"
 #include "engine/platform/input/pad_input.h"
 #include "engine/platform/os/os.h"
@@ -784,6 +786,10 @@ void CheckChordsAndLayers()
     const RouterOutput suppressed = router.Update(0U, wake_pad);
     CHECK(suppressed.game_pad == 0U);
     CHECK(suppressed.shell_triggers == 0U);
+    CHECK(suppressed.shell_active == 0U);
+    router.SetLayer(InputLayer::Overlay);
+    CHECK(router.Update(0U, wake_pad).overlay_actions == 0U);
+    router.SetLayer(InputLayer::Game);
     CHECK(router.Update(0U, PadDeviceState{}).game_pad == 0U);
     const RouterOutput after_release = router.Update(0U, pad);
     CHECK(after_release.game_pad == Ps1Bit(PadButton::Cross));
@@ -1473,7 +1479,7 @@ void CheckDecoupledUnlimitedAndSmooth(platform::gfx::NullHostVideo& video)
     vblank_plan.sim_start = std::chrono::steady_clock::now();
     (void)smooth.EndTick(video, vblank_plan, false, false);
     const float smooth_alpha = platform::gfx::MotionInterpolationAlphaValue();
-    CHECK((smooth_alpha >= 0.37F && smooth_alpha <= 1.0F));
+    CHECK(smooth_alpha == 0.37F);
 
     // Driver VSync fixes the sample phase even when a simulation tick costs more than an
     // idle present. Both must use the planned phase without adding host work time.
@@ -1583,18 +1589,51 @@ void CheckVsyncLock()
     for (const int k : {3, 4})
     {
         core::clock::FrameClock clk(core::clock::VideoStandard::Ntsc);
-        std::int64_t rem = 0;
+        platform::DisplayCadence cadence;
+        const auto period_ns = (kTick60HzNs * 2) / k;
+        std::int64_t sampled_ns = 0;
         std::uint64_t total_vblanks = 0U;
         const int frames = k * 300;
         for (int i = 0; i < frames; ++i)
         {
-            const std::int64_t num = (2 * vblank_ns) + rem;
-            const std::int64_t step = num / k;
-            rem = num % k;
-            total_vblanks += clk.Advance(step).vblanks;
+            const auto dt = cadence.Step(period_ns, period_ns, vblank_ns, k);
+            sampled_ns += dt;
+            total_vblanks += clk.Advance(dt).vblanks;
         }
-        CHECK(rem == 0);
         CHECK(total_vblanks == static_cast<std::uint64_t>(2 * 300));
+        CHECK(sampled_ns == 2 * 300 * vblank_ns);
+    }
+
+    // Alternating wake-up error cancels without changing the displayed motion phase.
+    constexpr std::int64_t kWakeErrorNs = 600'000;
+    for (const double hz : {59.94, 60.0, 120.0, 144.0})
+    {
+        const auto period = std::llround(core::clock::FrameClock::kNsPerSecond / hz);
+        const int ratio = platform::ResolveHarmonicVsyncHalfRatio(hz, ntsc_hz);
+        platform::DisplayCadence cadence;
+        const auto late = cadence.Step(period + kWakeErrorNs, period, vblank_ns, ratio);
+        const auto early = cadence.Step(period - kWakeErrorNs, period, vblank_ns, ratio);
+        CHECK(std::abs(late - early) <= 1);
+        CHECK(late + early == (ratio == 0 ? 2 * period : 4 * vblank_ns / ratio));
+    }
+
+    // A sustained variable refresh must repay any phase error and follow elapsed time.
+    platform::DisplayCadence variable;
+    constexpr std::int64_t kPeriodNs = 6'944'444;
+    std::int64_t elapsed = 0;
+    std::int64_t sampled = 0;
+    for (const auto extra : {kWakeErrorNs, 2 * kWakeErrorNs, 3 * kWakeErrorNs, kWakeErrorNs})
+    {
+        elapsed += kPeriodNs + extra;
+        sampled += variable.Step(kPeriodNs + extra, kPeriodNs, vblank_ns, 0);
+    }
+    CHECK(sampled == elapsed);
+    // A lower sustained VRR rate must not keep re-locking to the advertised maximum.
+    constexpr int kSustainedIntervals = 60;
+    const auto slower = kPeriodNs + kWakeErrorNs;
+    for (int i = 0; i < kSustainedIntervals; ++i)
+    {
+        CHECK(variable.Step(slower, kPeriodNs, vblank_ns, 0) == slower);
     }
 
     // Hardware VSync must never skip idle presents even when next VBlank is within 1.5 ms.
@@ -1810,6 +1849,40 @@ void CheckDeviceLifecycle()
     CHECK(pads->Add(id).value != nullptr);
     psx::PadDeviceState state{};
     CHECK(pads->Sample(state) == 1);
+    {
+        auto input = runtime::CreateHostInput();
+        input->Install({});
+        const auto dispatch = [&](SDL_EventType type)
+        {
+            SDL_Event event{};
+            event.type = type;
+            event.gdevice.which = id;
+            input->EventListener()->OnEvent({.native = &event});
+        };
+        SDL_Joystick* stick = SDL_GetJoystickFromID(id);
+        const auto hold = [&](bool down)
+        {
+            CHECK(SDL_SetJoystickVirtualButton(stick, SDL_GAMEPAD_BUTTON_SOUTH, down));
+            SDL_UpdateJoysticks();
+            platform::PollHostEvents();
+            return input->PollRouter().game_pad;
+        };
+        CHECK(hold(true) != 0U);
+        dispatch(SDL_EVENT_WINDOW_FOCUS_LOST);
+        CHECK(input->PollRouter().game_pad == 0U);
+        dispatch(SDL_EVENT_WINDOW_FOCUS_GAINED);
+        CHECK(input->PollRouter().game_pad == 0U);
+        CHECK(hold(false) == 0U);
+        CHECK(hold(true) != 0U);
+
+        // A reconnect in the same event batch must open the replacement after removal.
+        dispatch(SDL_EVENT_GAMEPAD_REMOVED);
+        dispatch(SDL_EVENT_GAMEPAD_ADDED);
+        CHECK(input->PollRouter().game_pad == 0U);
+        CHECK(input->ConnectedGamepadCount() == 1);
+        CHECK(hold(false) == 0U);
+        CHECK(hold(true) != 0U);
+    }
     CHECK(SDL_DetachVirtualJoystick(id));
     // The device can disappear before the queued removal is dispatched.
     CHECK(pads->Sample(state) == 0);

@@ -1030,7 +1030,14 @@ public:
 
     unsigned PlanTicks(Session& app, bool& should_sleep) override
     {
+        const int connected = app.input->ConnectedGamepadCount();
         m_router = app.input->PollRouter();
+        // A partial guest frame must not retain an input from a lost device or window.
+        if (app.input->ConnectedGamepadCount() < connected || !platform::IsWindowFocused() ||
+            platform::IsHostInBackground())
+        {
+            m_latched_port1 = 0U;
+        }
         const auto input_done = std::chrono::steady_clock::now();
         if (!SessionAssistsLocked(app))
         {
