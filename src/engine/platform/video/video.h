@@ -278,6 +278,9 @@ struct BattleImpactPulse
     bool shockwave = false;
 };
 
+using SpellRadianceCallback = float (*)(std::uint16_t ability_id) noexcept;
+void SetSpellRadianceCallback(SpellRadianceCallback fn) noexcept;
+
 using SustainedAuraCallback = void (*)(const FieldEnvironment& field, int level, std::uint64_t tick,
                                        int experimental_mode) noexcept;
 

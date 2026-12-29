@@ -253,6 +253,7 @@ struct GPUPresentConfig
     bool render_overrides_any = false;
     BattleOcclusionMode battle_occlusion_mode = BattleOcclusionMode::Silhouette;
     PendingBattleReveal pending_battle_reveal{};
+    SpellRadianceCallback spell_radiance_cb = nullptr;
     SustainedAuraCallback sustained_aura_cb = nullptr;
     std::optional<std::uint64_t> last_weather_tick;
     float last_weather_cam_x = 0.0F;

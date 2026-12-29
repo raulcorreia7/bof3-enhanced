@@ -2,11 +2,13 @@
 
 #include "compat/psx/gpu/scene.h"
 #include "engine/platform/video/render_overrides.h"
+#include "engine/platform/video/sdl/internal.h"
 #include "engine/platform/video/sdl/sdl_state.h"
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 
 namespace platform::gfx
 {
@@ -27,6 +29,24 @@ inline constexpr std::size_t kLightSceneModUboBytes = 688U;
 inline constexpr std::size_t kLightAoModUboBytes = 224U;
 inline constexpr std::size_t kLightCompositeModUboBytes = 704U;
 inline constexpr std::size_t kFieldModUboBytes = 112U;
+
+inline constexpr std::size_t kLightMaskModUboBytes = 848U;
+inline constexpr std::size_t kRuleHeaderSpellState = 2U;
+
+struct LightMaskModUbo
+{
+    std::array<float, kVec4Count> spell_mod{1.0F, 1.0F, 1.0F, 1.0F};
+    std::array<std::int32_t, kVec4Count> rule_header{0, 0, 0, 0};
+    std::array<std::array<std::int32_t, kVec4Count>, kMaxVRAMLightRules> rule_match{};
+    std::array<std::array<float, kVec4Count>, kMaxVRAMLightRules> rule_emit{};
+    std::array<std::array<float, kVec4Count>, kMaxVRAMLightRules> rule_extra{};
+    SpriteFloorUbo floors{};
+};
+
+static_assert(sizeof(LightMaskModUbo) == kLightMaskModUboBytes);
+
+LightMaskModUbo BuildLightMaskModUbo(const FieldEnvironment& field,
+                                     std::span<const RenderVRAMLightRule> rules);
 
 struct alignas(16) GroundLight
 {

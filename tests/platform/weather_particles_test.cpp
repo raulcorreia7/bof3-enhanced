@@ -148,6 +148,8 @@ TEST_CASE("weather_particles: fixed SOA pool cap, swap-remove, depth sort, and R
     CHECK(emitted == kMaxWeatherParticles);
     CHECK(ActiveParticleCount() == kMaxWeatherParticles);
 
+    // A fully transparent spawn has no light until its first visible frame.
+    CHECK_FALSE(HasActiveParticleLights());
     // Advance a frame so fade-in begins, then verify RC light extraction is capped at 8.
     StepWeatherParticles(0.05F, 0U);
     std::array<RenderDynamicLight, 16> lights{};

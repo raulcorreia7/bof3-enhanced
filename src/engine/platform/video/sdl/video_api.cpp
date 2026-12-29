@@ -1804,6 +1804,11 @@ Sdl3VideoBackend& DefaultVideo() noexcept
     return s_video;
 }
 
+void SetSpellRadianceCallback(SpellRadianceCallback fn) noexcept
+{
+    platform::gfx::detail::ActiveGPU().present.spell_radiance_cb = fn;
+}
+
 void SetSustainedAuraCallback(SustainedAuraCallback fn) noexcept
 {
     platform::gfx::detail::ActiveGPU().present.sustained_aura_cb = fn;

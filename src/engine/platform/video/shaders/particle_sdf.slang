@@ -141,32 +141,48 @@ public float evalParticleKindMask(int kind, float2 p, float aa)
 {
     if (kind == 0)
     {
-        // Crisp slanted rain streak
-        float core = 1.0 - smoothstep(0.15, 0.95, abs(p.x));
-        float tail = smoothstep(-1.0, 0.2, p.y) * (1.0 - smoothstep(0.65, 1.0, p.y));
-        return core * tail;
+        // A drop travels down local Y. The tapered wake remains aligned
+        // with wind even when the drop is narrower than one output pixel.
+        static const float kTip = 0.58;
+        static const float kWakeWidth = 0.24;
+        static const float kTipRadius = 0.48;
+        static const float kTipAspect = 2.4;
+        float wake = smoothstep(-1.0, kTip, p.y);
+        float tip = length(float2(p.x, (p.y - kTip) * kTipAspect));
+        float filament = stroke(p.x, kWakeWidth + wake * kWakeWidth, aa);
+        return max(stroke(tip, kTipRadius, aa), filament * wake * (1.0 - smoothstep(kTip, 1.0, p.y)));
     }
     if (kind == 1)
     {
-        // Expanding water splash ring
+        static const float kCrown = 0.64;
+        static const float kRingWidth = 0.10;
+        static const float kReflection = 0.46;
         float d = length(float2(p.x, p.y * 1.8));
-        float ring = 1.0 - smoothstep(0.08, 0.34, abs(d - 0.62));
-        return ring * (1.0 - smoothstep(0.3, 1.0, d));
+        float rim = stroke(d - kCrown, kRingWidth, aa);
+        float echo = stroke(d - kCrown * kReflection, kRingWidth * kReflection, aa);
+        return max(rim, echo * kReflection) * saturate(1.0 - p.y);
     }
     if (kind == 2)
     {
-        // Soft snowflake disc
-        float d = length(p);
-        float m = 1.0 - smoothstep(0.15, 1.0, d);
-        return m * m;
+        // Six facets resolve to a soft core on distant flakes.
+        static const float2 kDiagonal = float2(0.5, 0.8660254);
+        static const float kArmWidth = 0.10;
+        static const float kFlakeCore = 0.36;
+        float2 q = abs(p);
+        float arm = min(q.x, abs(dot(q, kDiagonal * float2(1.0, -1.0))));
+        float radius = length(p);
+        float flake = stroke(arm, kArmWidth, aa) * (1.0 - smoothstep(kFlakeCore, 1.0, radius));
+        return max(flake, stroke(radius, kFlakeCore, aa));
     }
     if (kind == 3 || kind == 4)
     {
-        // Glowing firefly / volcanic ember core + halo
-        float d = length(p);
-        float halo = exp(-d * d * 3.4);
-        float core = 1.0 - smoothstep(0.0, 0.35, d);
-        return clamp(core * 0.85 + halo * 0.65, 0.0, 1.0);
+        static const float kCoreRadius = 0.32;
+        static const float kHaloGain = 0.74;
+        static const float kHaloFalloff = 3.8;
+        float d2 = dot(p,p);
+        float halo = saturate(1.0 - d2) * exp2(-kHaloFalloff * d2);
+        float core = stroke(length(p), kCoreRadius, aa);
+        return lerp(core, 1.0, kHaloGain * halo);
     }
     if (kind == 5)
     {
@@ -364,8 +380,15 @@ float2 impactParticle(int kind, float2 p, float aa, float t)
         }
         else
             echo = 0.56 * stroke(line - 0.23, 0.048, aa) * saturate(0.66 - p.x);
+        // The glint moves with the cutting edge and leaves a fading wake.
+        static const float kTipWidth = 0.095;
+        static const float kTipLift = 0.26;
+        static const float kTrailFalloff = 3.5;
+        float tip = stroke(length(float2(p.x - head, line)), kTipWidth, aa);
+        float wake = exp2(-kTrailFalloff * abs(line)) * taper * (1.0 - t);
         float ink = max(blade, echo) * sweep * smoothstep(0.0, 0.18, taper);
-        return float2(ink, max(nick, stroke(head - p.x, 0.12, aa)) - 0.48 * echo);
+        ink = max(ink, max(tip * taper, kTipLift * wake * sweep));
+        return float2(ink, max(nick, tip) - 0.48 * echo);
     }
     if (kind == 17) // ImpactRing
     {

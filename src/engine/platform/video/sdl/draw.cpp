@@ -6,8 +6,8 @@
 #include "engine/core/math/bits.h"
 #include "engine/platform/os/os.h"
 #include "engine/platform/video/render_overrides.h"
+#include "engine/platform/video/sdl/scene_lights.h"
 #include "engine/platform/video/video.h"
-#include "engine/platform/video/visual_fx_system.h"
 #include "engine/platform/window/host.h"
 #include "internal.h"
 
@@ -354,83 +354,6 @@ SDL_GPUViewport MakeBatchViewport(const BatchTargetSpec& spec) noexcept
         .min_depth = 0.0F,
         .max_depth = 1.0F,
     };
-}
-
-constexpr std::size_t kUboVec4Lanes = 4U;
-constexpr std::size_t kLightMaskModUboBytes = 848U;
-constexpr std::size_t kRuleHeaderCount = 0U;
-constexpr std::size_t kRuleHeaderSpellMod = 1U;
-constexpr std::size_t kRuleHeaderSpellState = 2U;
-constexpr std::size_t kRuleHeaderElementHint = 3U;
-constexpr float kColorByteMax = 255.0F;
-
-struct LightMaskModUbo
-{
-    std::array<float, kUboVec4Lanes> spell_mod{1.0F, 1.0F, 1.0F, 1.0F};
-    std::array<std::int32_t, kUboVec4Lanes> rule_header{0, 0, 0, 0};
-    std::array<std::array<std::int32_t, kUboVec4Lanes>, kMaxVRAMLightRules> rule_match{};
-    std::array<std::array<float, kUboVec4Lanes>, kMaxVRAMLightRules> rule_emit{};
-    std::array<std::array<float, kUboVec4Lanes>, kMaxVRAMLightRules> rule_extra{};
-    SpriteFloorUbo floors{};
-};
-
-static_assert(sizeof(LightMaskModUbo) == kLightMaskModUboBytes);
-
-LightMaskModUbo BuildLightMaskModUbo(const FieldEnvironment& field,
-                                     std::span<const RenderVRAMLightRule> rules)
-{
-    LightMaskModUbo mod{.floors = BuildSpriteFloorUbo(field)};
-    const bool has_overrides = ActiveGPU().present.render_overrides_any;
-    const bool battle = IsBattleRegion(field.region);
-    bool suppressed = (field.flags & SceneEnvFlagNoEffectLight) != 0U;
-    bool luminous = (field.battle_visual_flags & SceneBattleVisSpellActive) != 0U;
-    if (battle && has_overrides)
-    {
-        if (const auto rule = ResolveRenderSpellRule(field.active_bmagic_id))
-        {
-            if (rule->suppress.has_value())
-            {
-                suppressed = *rule->suppress;
-                luminous = !suppressed;
-            }
-            const std::uint32_t c = rule->color_tint.value_or(0xFFFFFFU);
-            mod.spell_mod = {static_cast<float>((c >> kHalfWordShift) & kByteMask) / kColorByteMax,
-                             static_cast<float>((c >> kByteShift) & kByteMask) / kColorByteMax,
-                             static_cast<float>(c & kByteMask) / kColorByteMax, rule->gain};
-            mod.rule_header[kRuleHeaderSpellMod] = 1;
-        }
-    }
-    const int count = static_cast<int>(rules.size());
-    mod.rule_header[kRuleHeaderCount] = count;
-    if (battle && suppressed)
-    {
-        mod.rule_header[kRuleHeaderSpellState] = -1;
-    }
-    else if (battle && luminous && field.active_bmagic_id != 0U)
-    {
-        const auto signature = ResolveElementalSignature(field.active_element_mask);
-        mod.rule_header[kRuleHeaderSpellState] = 1;
-        mod.rule_header[kRuleHeaderElementHint] =
-            static_cast<std::int32_t>(signature.shader_element_hint);
-    }
-    for (int i = 0; i < count; ++i)
-    {
-        const auto idx = static_cast<std::size_t>(i);
-        const auto& r = rules[idx];
-        mod.rule_match[idx] = {
-            static_cast<std::int32_t>(r.page), r.clut,
-            static_cast<std::int32_t>(static_cast<std::uint32_t>(r.u0) |
-                                      (static_cast<std::uint32_t>(r.v0) << kHalfWordShift)),
-            static_cast<std::int32_t>(static_cast<std::uint32_t>(r.u1) |
-                                      (static_cast<std::uint32_t>(r.v1) << kHalfWordShift))};
-        mod.rule_emit[idx] = {
-            static_cast<float>((r.color_rgb >> kHalfWordShift) & kByteMask) / kColorByteMax,
-            static_cast<float>((r.color_rgb >> kByteShift) & kByteMask) / kColorByteMax,
-            static_cast<float>(r.color_rgb & kByteMask) / kColorByteMax, r.gain};
-        mod.rule_extra[idx] = {r.threshold, r.battle_only ? 1.0F : 0.0F, r.field_only ? 1.0F : 0.0F,
-                               ActiveGPU().present.light_controls.diorama_details ? 1.0F : 0.0F};
-    }
-    return mod;
 }
 
 void EmitLightRun(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, FragUbo ubo,
