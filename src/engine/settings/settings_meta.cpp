@@ -255,7 +255,7 @@ constexpr SettingMetadata kMeta[] = {
      "large boss view wide camera wing", "", false, true, false},
     {"display.battle_occlusion_reveal", "display.rendering", "Motion & Battle", 130, "!vanilla", "",
      "battle occlusion reveal silhouette translucent contour watercolor soft window behind pillar "
-     "tree",
+     "tree fresnel glass chrysm echo shimmer",
      "", false, false, false},
     {"video.dither", "display.color", "Color & Video", 10, "", "", "dithering banding", "", false,
      false, false},

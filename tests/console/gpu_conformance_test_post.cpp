@@ -2923,7 +2923,7 @@ void VerifyBattleRevealRims(const std::vector<std::uint8_t>& sil_frame,
     CHECK(std::abs(b_minus_r(trn_frame, 180 + sx, 112)) >= kMinTranslucentRimShift);
 }
 
-using BattleRevealViews = std::array<std::vector<std::uint8_t>, 3>;
+using BattleRevealViews = std::array<std::vector<std::uint8_t>, 5>;
 
 void VerifyBattleRevealFrame(const std::vector<std::uint8_t>& off_frame,
                              const std::vector<std::uint8_t>& sil_frame,
@@ -2940,17 +2940,23 @@ void VerifyBattleRevealFrame(const std::vector<std::uint8_t>& off_frame,
     CHECK(BattlePixelDiff(off_frame, trn_frame, out_w, 190 + sx, 112));
     CHECK(BattlePixelDiff(off_frame, trn_frame, out_w, 270 + sx, 112));
     CHECK(sil_frame != trn_frame);
-    const auto& [contour, watercolor, window] = views;
+    const auto& [contour, watercolor, window, glass, echo] = views;
     for (const int x : {126, 190, 270})
     {
         CHECK(!BattlePixelDiff(off_frame, contour, out_w, x + sx, 112));
         CHECK(BattlePixelDiff(off_frame, watercolor, out_w, x + sx, 112));
         CHECK(BattlePixelDiff(off_frame, window, out_w, x + sx, 112));
         CHECK(BattlePixelDiff(watercolor, window, out_w, x + sx, 112));
+        CHECK(BattlePixelDiff(off_frame, glass, out_w, x + sx, 112));
+        CHECK(BattlePixelDiff(off_frame, echo, out_w, x + sx, 112));
+        CHECK(BattlePixelDiff(glass, window, out_w, x + sx, 112));
+        CHECK(BattlePixelDiff(echo, glass, out_w, x + sx, 112));
     }
     for (const int x : {135, 180, 275})
     {
         CHECK(BattlePixelDiff(off_frame, contour, out_w, x + sx, 112));
+        CHECK(BattlePixelDiff(off_frame, glass, out_w, x + sx, 112));
+        CHECK(BattlePixelDiff(off_frame, echo, out_w, x + sx, 112));
     }
     // Visible anchored party (106, 112), anchored enemy (206, 112), unanchored/raised visible
     // combatant (250, 112), background (20, 20 / 300, 200), and UI overlay (126, 138) must match
@@ -3015,6 +3021,47 @@ void ConfigureBattleRevealState(const BattleRevealCase& cfg)
     platform::gfx::SetFieldEffects(fx);
 }
 
+void CheckChrysmEcho(const auto& render, const std::vector<std::uint8_t>& off, int out_w)
+{
+    using Mode = platform::gfx::BattleOcclusionMode;
+    const auto tick = g_field_environment.frame;
+    const auto echo = [&] { return render(Mode::ChrysmEcho); };
+    const auto first = echo();
+    g_field_environment.frame += 17U;
+    const auto later = echo();
+    int coverage = 0;
+    int animated = 0;
+    int outside = 0;
+    for (int y = 0; y < 240; ++y)
+    {
+        for (int x = 0; x < out_w; ++x)
+        {
+            const bool hidden = BattlePixelDiff(first, off, out_w, x, y);
+            coverage += hidden;
+            if (BattlePixelDiff(first, later, out_w, x, y))
+            {
+                ++animated;
+                outside += !hidden;
+            }
+        }
+    }
+    CHECK(animated > 0);
+    CHECK(animated * 5 < coverage);
+    CHECK(outside == 0);
+    g_field_environment.frame = tick;
+    CHECK((echo() == first));
+    platform::gfx::SetFlashReduction(true);
+    const auto quiet = echo();
+    g_field_environment.frame += 31U;
+    CHECK((echo() == quiet));
+    platform::gfx::SetFlashReduction(false);
+    platform::gfx::SetSceneLighting(0, 0, {.reduced_motion = true});
+    CHECK((echo() == quiet));
+    g_field_environment.frame = tick;
+    CHECK((echo() == quiet));
+    platform::gfx::SetSceneLighting(0, 0);
+}
+
 void RunBattleRevealCase(const BattleRevealCase& cfg)
 {
     CAPTURE(cfg.scale);
@@ -3051,7 +3098,13 @@ void RunBattleRevealCase(const BattleRevealCase& cfg)
     const auto trn_frame = render_mode(platform::gfx::BattleOcclusionMode::Translucent);
     const BattleRevealViews views{render_mode(platform::gfx::BattleOcclusionMode::Contour),
                                   render_mode(platform::gfx::BattleOcclusionMode::Watercolor),
-                                  render_mode(platform::gfx::BattleOcclusionMode::SoftWindow)};
+                                  render_mode(platform::gfx::BattleOcclusionMode::SoftWindow),
+                                  render_mode(platform::gfx::BattleOcclusionMode::FresnelGlass),
+                                  render_mode(platform::gfx::BattleOcclusionMode::ChrysmEcho)};
+    if (cfg.scale == 1U && cfg.page_y == 0 && !cfg.lighting && !cfg.field_fx)
+    {
+        CheckChrysmEcho(render_mode, off_frame, out_w);
+    }
     const auto& reveal =
         platform::gfx::detail::PostPass(platform::gfx::detail::PostSlot::BattleReveal);
     if (cfg.hdr_linear)
@@ -3233,8 +3286,8 @@ void TestBattleForegroundSpellsNotRevealed()
         {110, 108},
         {206, 112},
     }};
-    for (const auto mode :
-         {Mode::Silhouette, Mode::Translucent, Mode::Contour, Mode::Watercolor, Mode::SoftWindow})
+    for (const auto mode : {Mode::Silhouette, Mode::Translucent, Mode::Contour, Mode::Watercolor,
+                            Mode::SoftWindow, Mode::FresnelGlass, Mode::ChrysmEcho})
     {
         const auto frame = render_mode(mode);
         CHECK(!BattlePixelDiff(off_frame, frame, kOutW, 135, 112));
