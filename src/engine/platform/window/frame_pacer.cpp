@@ -238,7 +238,9 @@ void RefreshLiveMotionAlpha(const PacedPlan& plan, bool uncapped, bool paused,
     const bool interp_fractional =
         !uncapped && (IsHighHzInterpolationEnabled() ||
                       (platform::gfx::MotionInterpolationModeValue() > 0 && decoupled_render));
-    const bool refresh_alpha = interp_fractional && !paused && vblank_ns > 0;
+    // Driver VSync presents on the display clock. Adding CPU time here would advance
+    // simulation frames farther along the arc than the intervening idle presents.
+    const bool refresh_alpha = interp_fractional && !plan.driver_vsync && !paused && vblank_ns > 0;
     const double live_alpha =
         refresh_alpha ? core::math::Clamp(plan.clock_plan.alpha + (static_cast<double>(elapsed_ns) /
                                                                    static_cast<double>(vblank_ns)),

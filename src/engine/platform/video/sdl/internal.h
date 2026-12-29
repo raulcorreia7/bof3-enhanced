@@ -663,6 +663,8 @@ void PlanSingleDstCopy(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* target, SDL_GP
 void DispatchLightMask(SDL_GPUCommandBuffer* cmd, PostSlot slot, Uint32 offset, float units);
 void DispatchMaterialNormal(FrameCommands cmd, PostSlot slot, Uint32 offset, float units);
 
+[[nodiscard]] FieldEnvironment SampleFieldEnvironment(const GPUContext& gpu, std::size_t page,
+                                                      bool interpolated);
 void TrackFieldVertices(const GPUVertex* verts, std::size_t count, bool textured);
 void DrawFieldMidpoint(FrameCommands cmd, bool needs_dst, bool draw_upscaled);
 [[nodiscard]] bool CanPresentFieldMotion(const GPUContext& gpu, float& out_alpha) noexcept;

@@ -73,8 +73,8 @@ SurfaceLimits ComputeSurfaceLimits(bool flat_2d, bool camera_rotating,
                                    int travel_boost = 0) noexcept
 {
     // Flat 2D tiles keep tight thresholds for 16 px disambiguation at 1x speed; non-axis-aligned
-    // 3D perspective polygons scale allowed travel and warp with widescreen orbit width (clamped
-    // 2x). High-speed camera translation (150%-300% fast run) widens limits dynamically.
+    // 3D perspective polygons scale allowed travel and warp with the viewport. Rotation travel
+    // applies only to perspective surfaces so neighboring flat tiles stay distinct.
     constexpr int kFlatMaxTravel = 15;
     constexpr int kFlatMaxWarp = 3;
     constexpr int kPerspBaseTravel = 22;
@@ -82,7 +82,7 @@ SurfaceLimits ComputeSurfaceLimits(bool flat_2d, bool camera_rotating,
     constexpr int kPerspBaseWarp = 6;
     constexpr int kPerspRotWarp = 10;
     constexpr int kWarpBoostDiv = 4;
-    const int boost = std::max(0, travel_boost);
+    const int boost = flat_2d && camera_rotating ? 0 : std::max(0, travel_boost);
     const int warp_boost = boost / kWarpBoostDiv;
     if (flat_2d)
     {
@@ -152,8 +152,11 @@ struct Quatd
 
 struct CameraTransform
 {
+    Quatd orientation{};
     Mat3d r{};
     Vec3d t{};
+    Vec3d origin{};
+    Vec3d offset{};
     float focal = 0.0F;
     float cx = 0.0F;
     float cy = 0.0F;
@@ -165,22 +168,8 @@ constexpr double kPsxAngleToRad = (2.0 * std::numbers::pi) / kPsxTurn;
 constexpr double kFieldCameraBaseZ = 4500.0; // camera_update.c adds 0x1194 to t[2]
 constexpr double kHalf = 0.5;
 constexpr double kTwo = 2.0;
-constexpr double kQuatScale = 4.0;
 constexpr float kHalfPixelScale = 2.0F;
 constexpr unsigned kModelOwnerShift = 32U;
-
-Mat3d BuildPsxRotMatrix(std::int16_t vx, std::int16_t vy, std::int16_t vz) noexcept
-{
-    const double sx = std::sin(static_cast<double>(vx) * kPsxAngleToRad);
-    const double cx = std::cos(static_cast<double>(vx) * kPsxAngleToRad);
-    const double sy = std::sin(static_cast<double>(vy) * kPsxAngleToRad);
-    const double cy = std::cos(static_cast<double>(vy) * kPsxAngleToRad);
-    const double sz = std::sin(static_cast<double>(vz) * kPsxAngleToRad);
-    const double cz = std::cos(static_cast<double>(vz) * kPsxAngleToRad);
-    return Mat3d{{{{cy * cz, -cy * sz, sy},
-                   {(cx * sz) + (sx * sy * cz), (cx * cz) - (sx * sy * sz), -sx * cy},
-                   {(sx * sz) - (cx * sy * cz), (sx * cz) + (cx * sy * sz), cx * cy}}}};
-}
 
 Vec3d MulMatVec(const Mat3d& m, Vec3d v) noexcept
 {
@@ -200,32 +189,6 @@ Vec3d MulMatTransposeVec(const Mat3d& m, Vec3d v) noexcept
     };
 }
 
-CameraTransform BuildCameraTransform(const psx::FieldCameraSnapshot& cam) noexcept
-{
-    if (!cam.valid || cam.focal <= 0.0F)
-    {
-        return {};
-    }
-    // PsyQ RotMatrix maps vx=pitch, vy=roll, vz=yaw.
-    const Mat3d r = BuildPsxRotMatrix(cam.pitch, cam.roll, cam.yaw);
-    const Vec3d view{
-        static_cast<double>(static_cast<std::int16_t>(static_cast<std::uint32_t>(cam.x) >> 1U)),
-        static_cast<double>(static_cast<std::int16_t>(cam.y >> 1U)),
-        static_cast<double>(
-            static_cast<std::int16_t>(static_cast<std::uint32_t>(cam.height) >> 1U)),
-    };
-    const Vec3d rv = MulMatVec(r, view);
-    return CameraTransform{
-        .r = r,
-        .t = {rv.x + static_cast<double>(cam.offset_x), rv.y + static_cast<double>(cam.offset_y),
-              rv.z + static_cast<double>(cam.offset_z) + kFieldCameraBaseZ},
-        .focal = cam.focal,
-        .cx = cam.cx,
-        .cy = cam.cy,
-        .valid = true,
-    };
-}
-
 Quatd NormalizeQuat(Quatd q) noexcept
 {
     const double len = std::sqrt((q.w * q.w) + (q.x * q.x) + (q.y * q.y) + (q.z * q.z));
@@ -235,33 +198,6 @@ Quatd NormalizeQuat(Quatd q) noexcept
     }
     const double inv = 1.0 / len;
     return {q.w * inv, q.x * inv, q.y * inv, q.z * inv};
-}
-
-Quatd Mat3ToQuat(const Mat3d& mat) noexcept
-{
-    const auto& m = mat.m;
-    const double trace = m[0][0] + m[1][1] + m[2][2];
-    if (trace > 0.0)
-    {
-        const double s = std::sqrt(trace + 1.0) * kTwo;
-        return NormalizeQuat({s / kQuatScale, (m[2][1] - m[1][2]) / s, (m[0][2] - m[2][0]) / s,
-                              (m[1][0] - m[0][1]) / s});
-    }
-    if (m[0][0] > m[1][1] && m[0][0] > m[2][2])
-    {
-        const double s = std::sqrt(1.0 + m[0][0] - m[1][1] - m[2][2]) * kTwo;
-        return NormalizeQuat({(m[2][1] - m[1][2]) / s, s / kQuatScale, (m[0][1] + m[1][0]) / s,
-                              (m[0][2] + m[2][0]) / s});
-    }
-    if (m[1][1] > m[2][2])
-    {
-        const double s = std::sqrt(1.0 + m[1][1] - m[0][0] - m[2][2]) * kTwo;
-        return NormalizeQuat({(m[0][2] - m[2][0]) / s, (m[0][1] + m[1][0]) / s, s / kQuatScale,
-                              (m[1][2] + m[2][1]) / s});
-    }
-    const double s = std::sqrt(1.0 + m[2][2] - m[0][0] - m[1][1]) * kTwo;
-    return NormalizeQuat({(m[1][0] - m[0][1]) / s, (m[0][2] + m[2][0]) / s, (m[1][2] + m[2][1]) / s,
-                          s / kQuatScale});
 }
 
 Mat3d QuatToMat3(Quatd q) noexcept
@@ -280,6 +216,55 @@ Mat3d QuatToMat3(Quatd q) noexcept
                    {kTwo * (xz - wy), kTwo * (yz + wx), 1.0 - (kTwo * (xx + yy))}}}};
 }
 
+Quatd CameraOrientation(const psx::FieldCameraSnapshot& cam) noexcept
+{
+    // PsyQ RotMatrix composes Rx(pitch) * Ry(roll) * Rz(yaw).
+    constexpr double kHalfAngle = kPsxAngleToRad * kHalf;
+    const double sx = std::sin(cam.pitch * kHalfAngle);
+    const double cx = std::cos(cam.pitch * kHalfAngle);
+    const double sy = std::sin(cam.roll * kHalfAngle);
+    const double cy = std::cos(cam.roll * kHalfAngle);
+    const double sz = std::sin(cam.yaw * kHalfAngle);
+    const double cz = std::cos(cam.yaw * kHalfAngle);
+    return NormalizeQuat({cx * cy * cz - sx * sy * sz, sx * cy * cz + cx * sy * sz,
+                          cx * sy * cz - sx * cy * sz, cx * cy * sz + sx * sy * cz});
+}
+
+Vec3d CameraTranslation(const Mat3d& rotation, Vec3d origin, Vec3d offset) noexcept
+{
+    const Vec3d rotated = MulMatVec(rotation, origin);
+    return {rotated.x + offset.x, rotated.y + offset.y, rotated.z + offset.z};
+}
+
+CameraTransform BuildCameraTransform(const psx::FieldCameraSnapshot& cam) noexcept
+{
+    if (!cam.valid || cam.focal <= 0.0F)
+    {
+        return {};
+    }
+    const auto orientation = CameraOrientation(cam);
+    const Mat3d r = QuatToMat3(orientation);
+    const Vec3d view{
+        static_cast<double>(static_cast<std::int16_t>(static_cast<std::uint32_t>(cam.x) >> 1U)),
+        static_cast<double>(static_cast<std::int16_t>(cam.y >> 1U)),
+        static_cast<double>(
+            static_cast<std::int16_t>(static_cast<std::uint32_t>(cam.height) >> 1U)),
+    };
+    const Vec3d offset{static_cast<double>(cam.offset_x), static_cast<double>(cam.offset_y),
+                       static_cast<double>(cam.offset_z) + kFieldCameraBaseZ};
+    return CameraTransform{
+        .orientation = orientation,
+        .r = r,
+        .t = CameraTranslation(r, view, offset),
+        .origin = view,
+        .offset = offset,
+        .focal = cam.focal,
+        .cx = cam.cx,
+        .cy = cam.cy,
+        .valid = true,
+    };
+}
+
 Quatd SlerpQuat(Quatd a, Quatd b, double alpha) noexcept
 {
     double dot = (a.w * b.w) + (a.x * b.x) + (a.y * b.y) + (a.z * b.z);
@@ -288,7 +273,7 @@ Quatd SlerpQuat(Quatd a, Quatd b, double alpha) noexcept
         dot = -dot;
         b = {-b.w, -b.x, -b.y, -b.z};
     }
-    constexpr double kLinearThresh = 0.9995;
+    constexpr double kLinearThresh = 1.0 - std::numeric_limits<double>::epsilon();
     if (dot > kLinearThresh)
     {
         return NormalizeQuat({a.w + ((b.w - a.w) * alpha), a.x + ((b.x - a.x) * alpha),
@@ -302,15 +287,27 @@ Quatd SlerpQuat(Quatd a, Quatd b, double alpha) noexcept
                           (wa * a.z) + (wb * b.z)});
 }
 
+Vec3d InterpolateVector(Vec3d a, Vec3d b, double t) noexcept
+{
+    return {a.x + ((b.x - a.x) * t), a.y + ((b.y - a.y) * t), a.z + ((b.z - a.z) * t)};
+}
+
 CameraTransform InterpolateCamera(const CameraTransform& a, const CameraTransform& b,
                                   float alpha) noexcept
 {
+    // Camera_Update rotates the world origin around the look target. A chord between
+    // the two rotated translations would move that target by an origin-dependent amount.
     const auto t = static_cast<double>(alpha);
-    const Quatd q = SlerpQuat(Mat3ToQuat(a.r), Mat3ToQuat(b.r), t);
+    const auto orientation = SlerpQuat(a.orientation, b.orientation, t);
+    const Mat3d rotation = QuatToMat3(orientation);
+    const Vec3d origin = InterpolateVector(a.origin, b.origin, t);
+    const Vec3d offset = InterpolateVector(a.offset, b.offset, t);
     return CameraTransform{
-        .r = QuatToMat3(q),
-        .t = {a.t.x + ((b.t.x - a.t.x) * t), a.t.y + ((b.t.y - a.t.y) * t),
-              a.t.z + ((b.t.z - a.t.z) * t)},
+        .orientation = orientation,
+        .r = rotation,
+        .t = CameraTranslation(rotation, origin, offset),
+        .origin = origin,
+        .offset = offset,
         .focal = a.focal + ((b.focal - a.focal) * alpha),
         .cx = a.cx + ((b.cx - a.cx) * alpha),
         .cy = a.cy + ((b.cy - a.cy) * alpha),
@@ -372,7 +369,7 @@ struct CameraPairContext
     bool valid = false;
 };
 
-int CameraTranslationTravelBoost(const CameraPairContext& cam) noexcept;
+int CameraTravelBoost(const CameraPairContext& cam) noexcept;
 
 CameraPairContext BuildCameraPair(const psx::FieldCameraSnapshot& prev_snap,
                                   const psx::FieldCameraSnapshot& cur_snap, float alpha) noexcept
@@ -399,7 +396,7 @@ CameraPairContext BuildCameraPair(const psx::FieldCameraSnapshot& prev_snap,
         .camera_rotating = IsCameraRotating(prev_snap, cur_snap),
         .valid = true,
     };
-    pair.travel_boost = CameraTranslationTravelBoost(pair);
+    pair.travel_boost = CameraTravelBoost(pair);
     return pair;
 }
 
@@ -452,7 +449,7 @@ PredictPreviousSurface(const CameraPairContext& cam, std::span<const GPUVertex> 
     return out;
 }
 
-int CameraTranslationTravelBoost(const CameraPairContext& cam) noexcept
+int CameraTravelBoost(const CameraPairContext& cam) noexcept
 {
     if (!cam.valid || cam.cur.focal <= 0.0F)
     {
@@ -461,25 +458,43 @@ int CameraTranslationTravelBoost(const CameraPairContext& cam) noexcept
     constexpr double kForegroundDepthScale = 0.65;
     const double ref_z =
         std::max(static_cast<double>(cam.cur.focal), kFieldCameraBaseZ * kForegroundDepthScale);
-    const Vec3d world = WorldFromView(cam.cur, {0.0, 0.0, ref_z});
-    const Vec3d prev_view = ViewFromWorld(cam.prev, world);
-    float px = 0.0F;
-    float py = 0.0F;
-    float pz = 0.0F;
-    if (!ProjectViewPoint(prev_view, cam.prev.focal, cam.prev.cx, cam.prev.cy, px, py, pz))
+    // A turn around the optical axis can leave the center stationary. Include the
+    // guard columns where new terrain first enters the rendered viewport.
+    const double half_width = WideLogicalWidth() * kHalf;
+    constexpr double kHalfHeight = (kWideBaseHeight / 2) * kHalf;
+    const auto travel = [&](double x, double y)
     {
-        return 0;
+        const double scale = ref_z / cam.cur.focal;
+        const Vec3d world = WorldFromView(cam.cur, {x * scale, y * scale, ref_z});
+        const Vec3d prev_view = ViewFromWorld(cam.prev, world);
+        float px = 0.0F;
+        float py = 0.0F;
+        float pz = 0.0F;
+        if (!ProjectViewPoint(prev_view, cam.prev.focal, cam.prev.cx, cam.prev.cy, px, py, pz))
+        {
+            return 0.0;
+        }
+        return std::max(std::abs(px - cam.cur.cx - x), std::abs(py - cam.cur.cy - y));
+    };
+    double screen_travel = travel(0.0, 0.0);
+    if (cam.camera_rotating)
+    {
+        for (const double x : {-half_width, half_width})
+        {
+            for (const double y : {-kHalfHeight, kHalfHeight})
+            {
+                screen_travel = std::max(screen_travel, travel(x, y));
+            }
+        }
     }
-    const double dx = std::abs(static_cast<double>(px) - static_cast<double>(cam.cur.cx));
-    const double dy = std::abs(static_cast<double>(py) - static_cast<double>(cam.cur.cy));
-    const int screen_travel = static_cast<int>(std::ceil(std::max(dx, dy)));
     constexpr int kNormalWalkThresholdPx = 12;
-    constexpr int kMaxTranslationBoostPx = 48;
+    constexpr int kMaxTravelBoostPx = 48;
     if (screen_travel <= kNormalWalkThresholdPx)
     {
         return 0;
     }
-    return std::min(screen_travel - kNormalWalkThresholdPx, kMaxTranslationBoostPx);
+    return static_cast<int>(std::min(std::ceil(screen_travel) - kNormalWalkThresholdPx,
+                                     static_cast<double>(kMaxTravelBoostPx)));
 }
 
 const CameraPairContext& GetCachedMidpointCamera(const FieldMotion& motion) noexcept
@@ -489,23 +504,24 @@ const CameraPairContext& GetCachedMidpointCamera(const FieldMotion& motion) noex
         psx::FieldCameraSnapshot prev{};
         psx::FieldCameraSnapshot cur{};
         CameraPairContext pair{};
-        bool init = false;
+        unsigned width = 0;
     };
 
     static thread_local Cache s_cache{};
-    if (!s_cache.init || s_cache.prev != motion.prev_camera || s_cache.cur != motion.cur_camera)
+    if (s_cache.width != motion.width || s_cache.prev != motion.prev_camera ||
+        s_cache.cur != motion.cur_camera)
     {
         s_cache.prev = motion.prev_camera;
         s_cache.cur = motion.cur_camera;
         s_cache.pair = BuildCameraPair(motion.prev_camera, motion.cur_camera, kMidpointAlpha);
-        s_cache.init = true;
+        s_cache.width = motion.width;
     }
     return s_cache.pair;
 }
 
 bool EvaluatePreProjPoint(const FieldMotion::MotionDelta& d, float alpha,
-                          const CameraPairContext& cam, bool reproject_unmatched, float& out_x,
-                          float& out_y, float& out_depth) noexcept
+                          const CameraPairContext& cam, float& out_x, float& out_y,
+                          float& out_depth) noexcept
 {
     if (d.matched && d.from_preproj.valid && d.to_preproj.valid)
     {
@@ -516,21 +532,19 @@ bool EvaluatePreProjPoint(const FieldMotion::MotionDelta& d, float alpha,
             const Vec3d wa = WorldFromView(cam.prev, va);
             const Vec3d wb = WorldFromView(cam.cur, vb);
             const auto t = static_cast<double>(alpha);
-            const Vec3d wi{wa.x + ((wb.x - wa.x) * t), wa.y + ((wb.y - wa.y) * t),
-                           wa.z + ((wb.z - wa.z) * t)};
+            const Vec3d wi = InterpolateVector(wa, wb, t);
             return ProjectViewPoint(ViewFromWorld(cam.interp, wi), cam.interp.focal, cam.interp.cx,
                                     cam.interp.cy, out_x, out_y, out_depth);
         }
         const auto t = static_cast<double>(alpha);
-        const Vec3d vi{va.x + ((vb.x - va.x) * t), va.y + ((vb.y - va.y) * t),
-                       va.z + ((vb.z - va.z) * t)};
+        const Vec3d vi = InterpolateVector(va, vb, t);
         const float focal =
             d.from_preproj.focal + ((d.to_preproj.focal - d.from_preproj.focal) * alpha);
         const float cx = d.from_preproj.cx + ((d.to_preproj.cx - d.from_preproj.cx) * alpha);
         const float cy = d.from_preproj.cy + ((d.to_preproj.cy - d.from_preproj.cy) * alpha);
         return ProjectViewPoint(vi, focal, cx, cy, out_x, out_y, out_depth);
     }
-    if (!d.matched && reproject_unmatched && cam.valid && d.to_preproj.valid)
+    if (!d.matched && cam.valid && d.to_preproj.valid)
     {
         const Vec3d w =
             WorldFromView(cam.cur, {d.to_preproj.view_x, d.to_preproj.view_y, d.to_preproj.view_z});
@@ -574,8 +588,8 @@ bool EvaluateAnchorPoint(const FieldMotion::MotionDelta& d, float alpha,
 }
 
 bool EvaluateMotionPoint(const FieldMotion::MotionDelta& d, float alpha,
-                         const CameraPairContext& cam, bool reproject_unmatched, float& out_x,
-                         float& out_y, float& out_depth) noexcept
+                         const CameraPairContext& cam, float& out_x, float& out_y,
+                         float& out_depth) noexcept
 {
     if (d.is_overlay)
     {
@@ -586,7 +600,7 @@ bool EvaluateMotionPoint(const FieldMotion::MotionDelta& d, float alpha,
         out_depth = d.to_depth < -1.0F ? -out_depth : d.to_depth;
         return true;
     }
-    if (EvaluatePreProjPoint(d, alpha, cam, reproject_unmatched, out_x, out_y, out_depth))
+    if (EvaluatePreProjPoint(d, alpha, cam, out_x, out_y, out_depth))
     {
         return true;
     }
@@ -719,8 +733,7 @@ bool WriteMidpointVertex(FieldMotion& motion, std::size_t index, const GPUVertex
     float mx = 0.0F;
     float my = 0.0F;
     float mz = -1.0F;
-    if (use_preproj &&
-        EvaluatePreProjPoint(delta, kMidpointAlpha, cam, !corner_matched, mx, my, mz))
+    if (use_preproj && EvaluatePreProjPoint(delta, kMidpointAlpha, cam, mx, my, mz))
     {
         StoreMotionPoint(vertex, current, mx, my, mz, snap, kHalfPixelScale);
     }
@@ -745,7 +758,7 @@ void SetFieldMidpoint(FieldMotion& motion, std::span<const GPUVertex> origin,
     // to avoid filtering sprites. Scaled targets can represent half pixels.
     const bool snap = motion.scale == 1U;
     const bool record_frac = motion.fractional.valid && FractionalModeActive();
-    const CameraPairContext cam = GetCachedMidpointCamera(motion);
+    const auto& cam = GetCachedMidpointCamera(motion);
     const std::size_t base = ActiveGPU().batch.vertex_count;
     bool moved = false;
     for (std::size_t i = 0; i < origin.size(); ++i)
@@ -875,53 +888,16 @@ FieldMotion::Surface* FindNamedSurface(FieldMotion::Page& previous, std::size_t 
                                                                                : nearest_match;
 }
 
-void ComputeWorldAnchorShift(const FieldMotion::Anchor& prev_anchor,
-                             const psx::PrimitiveOwner& cur_owner, const CameraPairContext& cam,
-                             float& shift_x, float& shift_y, float& depth) noexcept
+void BindWorldAnchor(FieldMotion::MotionDelta& delta, const FieldMotion::Anchor& prev_anchor,
+                     const psx::PrimitiveOwner& cur_owner) noexcept
 {
-    if (!prev_anchor.has_world_pos || !cur_owner.has_world_pos || !cam.valid)
-    {
-        return;
-    }
-    FieldMotion::MotionDelta world_delta{};
-    world_delta.to_x = static_cast<float>(cur_owner.anchor_x) + cur_owner.sub_x;
-    world_delta.to_y = static_cast<float>(cur_owner.anchor_y) + cur_owner.sub_y;
-    world_delta.anchor_from_wx = prev_anchor.world_x;
-    world_delta.anchor_from_wy = prev_anchor.world_y;
-    world_delta.anchor_from_wz = prev_anchor.world_z;
-    world_delta.anchor_to_wx = cur_owner.world_x;
-    world_delta.anchor_to_wy = cur_owner.world_y;
-    world_delta.anchor_to_wz = cur_owner.world_z;
-    world_delta.has_world_anchor = true;
-    float mx = 0.0F;
-    float my = 0.0F;
-    if (EvaluateAnchorPoint(world_delta, kMidpointAlpha, cam, mx, my, depth))
-    {
-        shift_x = (world_delta.to_x - mx) * kHalfPixelScale;
-        shift_y = (world_delta.to_y - my) * kHalfPixelScale;
-    }
-}
-
-void WriteAnchoredDelta(FieldMotion& motion, std::size_t idx, float raw_dx, float raw_dy,
-                        const FieldMotion::Anchor& prev_anchor,
-                        const psx::PrimitiveOwner& cur_owner, bool has_world) noexcept
-{
-    if (idx >= motion.batch_deltas.size())
-    {
-        return;
-    }
-    auto& delta = motion.batch_deltas[idx];
-    delta.from_x = delta.to_x - raw_dx;
-    delta.from_y = delta.to_y - raw_dy;
-    delta.from_depth = delta.to_depth;
     delta.anchor_from_wx = prev_anchor.world_x;
     delta.anchor_from_wy = prev_anchor.world_y;
     delta.anchor_from_wz = prev_anchor.world_z;
     delta.anchor_to_wx = cur_owner.world_x;
     delta.anchor_to_wy = cur_owner.world_y;
     delta.anchor_to_wz = cur_owner.world_z;
-    delta.has_world_anchor = has_world;
-    delta.matched = true;
+    delta.has_world_anchor = prev_anchor.has_world_pos && cur_owner.has_world_pos;
 }
 
 void ShiftAnchoredMotionVertex(FieldMotion& motion, std::size_t idx, float raw_dx, float raw_dy,
@@ -930,7 +906,6 @@ void ShiftAnchoredMotionVertex(FieldMotion& motion, std::size_t idx, float raw_d
                                const psx::PrimitiveOwner& cur_owner) noexcept
 {
     auto& vertex = motion.vertices[idx];
-    const bool has_world = prev_anchor.has_world_pos && cur_owner.has_world_pos;
     if (!snap && vertex.projected.depth == 0.0F)
     {
         vertex.projected = {static_cast<float>(vertex.x), static_cast<float>(vertex.y), -1.0F};
@@ -940,9 +915,14 @@ void ShiftAnchoredMotionVertex(FieldMotion& motion, std::size_t idx, float raw_d
     vertex.projected.y -= snap ? static_cast<float>(dy) : shift_y;
     vertex.x = static_cast<std::int16_t>(vertex.x - dx);
     vertex.y = static_cast<std::int16_t>(vertex.y - dy);
-    if (record_frac)
+    if (record_frac && idx < motion.batch_deltas.size())
     {
-        WriteAnchoredDelta(motion, idx, raw_dx, raw_dy, prev_anchor, cur_owner, has_world);
+        auto& delta = motion.batch_deltas[idx];
+        delta.from_x = delta.to_x - raw_dx;
+        delta.from_y = delta.to_y - raw_dy;
+        delta.from_depth = delta.to_depth;
+        delta.matched = true;
+        BindWorldAnchor(delta, prev_anchor, cur_owner);
     }
 }
 
@@ -952,26 +932,37 @@ void TrackAnchoredVertices(FieldMotion& motion, std::size_t count)
     const auto& owner = motion.owner;
     const float cur_x = static_cast<float>(owner.anchor_x) + owner.sub_x;
     const float cur_y = static_cast<float>(owner.anchor_y) + owner.sub_y;
+    const FieldMotion::Anchor current{
+        owner.name, cur_x, cur_y, owner.world_x, owner.world_y, owner.world_z, owner.has_world_pos};
     const auto named = [&owner](const FieldMotion::Anchor& anchor)
     { return anchor.name == owner.name; };
     if (std::ranges::none_of(motion.current.anchors, named))
     {
-        motion.current.anchors.push_back({owner.name, cur_x, cur_y, owner.world_x, owner.world_y,
-                                          owner.world_z, owner.has_world_pos});
+        motion.current.anchors.push_back(current);
     }
     ++motion.tracked;
-    const auto origin = std::ranges::find_if(motion.previous.anchors, named);
-    if (!motion.rendering || origin == motion.previous.anchors.end())
+    if (!motion.rendering)
     {
         return;
     }
-    ++motion.matched;
-    const float raw_dx = cur_x - origin->x;
-    const float raw_dy = cur_y - origin->y;
-    const bool world_moved = origin->has_world_pos && owner.has_world_pos &&
-                             (std::fabs(owner.world_x - origin->world_x) > kAnchorMoveEps ||
-                              std::fabs(owner.world_y - origin->world_y) > kAnchorMoveEps ||
-                              std::fabs(owner.world_z - origin->world_z) > kAnchorMoveEps);
+    const auto& cam = GetCachedMidpointCamera(motion);
+    const auto previous = std::ranges::find_if(motion.previous.anchors, named);
+    const bool matched = previous != motion.previous.anchors.end();
+    if (!matched && !(cam.camera_rotating && owner.has_world_pos))
+    {
+        return;
+    }
+    // A newly visible billboard has no earlier cel. Its world position still defines
+    // a rigid camera arc for every part of the sprite, including the painted shadow.
+    const auto& origin = matched ? *previous : current;
+    motion.matched += static_cast<std::size_t>(matched);
+    const float raw_dx = cur_x - origin.x;
+    const float raw_dy = cur_y - origin.y;
+    const bool world_moved =
+        origin.has_world_pos && owner.has_world_pos &&
+        (cam.camera_rotating || std::fabs(owner.world_x - origin.world_x) > kAnchorMoveEps ||
+         std::fabs(owner.world_y - origin.world_y) > kAnchorMoveEps ||
+         std::fabs(owner.world_z - origin.world_z) > kAnchorMoveEps);
     if (!world_moved && std::fabs(raw_dx) <= kAnchorMoveEps && std::fabs(raw_dy) <= kAnchorMoveEps)
     {
         return;
@@ -980,11 +971,18 @@ void TrackAnchoredVertices(FieldMotion& motion, std::size_t count)
     const std::size_t base = ActiveGPU().batch.vertex_count;
     const bool record_frac = motion.fractional.valid && FractionalModeActive();
     const bool snap = motion.scale == 1U;
-    const auto& cam = GetCachedMidpointCamera(motion);
     float shift_x = raw_dx;
     float shift_y = raw_dy;
     float depth = 0.0F;
-    ComputeWorldAnchorShift(*origin, owner, cam, shift_x, shift_y, depth);
+    FieldMotion::MotionDelta anchor{.to_x = cur_x, .to_y = cur_y};
+    BindWorldAnchor(anchor, origin, owner);
+    float mx = 0.0F;
+    float my = 0.0F;
+    if (EvaluateAnchorPoint(anchor, kMidpointAlpha, cam, mx, my, depth))
+    {
+        shift_x = (cur_x - mx) * kHalfPixelScale;
+        shift_y = (cur_y - my) * kHalfPixelScale;
+    }
     const int unit = snap ? 2 : 1;
     const int dx = static_cast<int>(std::lround(shift_x)) / unit * unit;
     const int dy = static_cast<int>(std::lround(shift_y)) / unit * unit;
@@ -996,7 +994,7 @@ void TrackAnchoredVertices(FieldMotion& motion, std::size_t count)
             z = -depth;
         }
         ShiftAnchoredMotionVertex(motion, base + i, raw_dx, raw_dy, dx, dy, shift_x, shift_y, snap,
-                                  record_frac, *origin, owner);
+                                  record_frac, origin, owner);
     }
 }
 
@@ -1105,9 +1103,8 @@ void TrackFieldSurface(FieldMotion& motion, std::span<const GPUVertex> points)
     {
         return;
     }
-    const CameraPairContext cam = GetCachedMidpointCamera(motion);
-    const bool camera_rotating =
-        cam.valid ? cam.camera_rotating : IsCameraRotating(motion.prev_camera, motion.cur_camera);
+    const auto& cam = GetCachedMidpointCamera(motion);
+    const bool camera_rotating = cam.camera_rotating;
     const PredictedSurface pred = PredictPreviousSurface(cam, points, cur_pre);
     const int travel_boost = cam.travel_boost;
     FieldMotion::Surface* match = nullptr;
@@ -1158,8 +1155,7 @@ void AppendHalfPixelVertices(FieldMotion& motion, std::span<const GPUVertex> ver
 {
     const bool record_frac = motion.fractional.valid && FractionalModeActive();
     const bool snap = motion.scale == 1U;
-    const CameraPairContext cam =
-        allow_reproj ? GetCachedMidpointCamera(motion) : CameraPairContext{};
+    const auto& cam = GetCachedMidpointCamera(motion);
     // Signed 11-bit positions fit in half-pixel units. Matched vertices overwrite their
     // slot later; unmatched 3D world vertices with pre-projection data reproject to cam.interp.
     for (std::size_t i = 0; i < verts.size(); ++i)
@@ -1174,7 +1170,7 @@ void AppendHalfPixelVertices(FieldMotion& motion, std::span<const GPUVertex> ver
         float my = 0.0F;
         float mz = -1.0F;
         if (allow_reproj && cam.valid && pre.valid &&
-            EvaluatePreProjPoint(static_delta, kMidpointAlpha, cam, true, mx, my, mz))
+            EvaluatePreProjPoint(static_delta, kMidpointAlpha, cam, mx, my, mz))
         {
             StoreMotionPoint(vertex, source, mx, my, mz, snap, kHalfPixelScale);
         }
@@ -1428,8 +1424,8 @@ bool MotionTargetReady(const GPUContext& gpu) noexcept
     const unsigned scale =
         WidePresentActive() ? gpu.targets.wide_target_scale : ActiveRenderScale();
     const auto& motion = gpu.motion_state.motion;
-    const bool camera_reproj =
-        FractionalModeActive() && motion.fractional.valid && motion.fractional.has_camera_pair;
+    const auto& cam = GetCachedMidpointCamera(motion);
+    const bool camera_reproj = cam.valid && (cam.camera_rotating || motion.fractional.valid);
     const std::size_t misses = motion.tracked - motion.matched;
     const bool match_ok =
         camera_reproj
@@ -1493,100 +1489,32 @@ bool ResolveFractionalAlpha(const GPUContext& gpu, int mode, std::uint64_t dt,
 }
 
 void InterpolateSingleVertex(GPUVertex& v, const FieldMotion::MotionDelta& d, float alpha,
-                             bool snap, bool reproject_unmatched,
-                             const CameraPairContext& cam) noexcept
+                             bool snap, const CameraPairContext& cam) noexcept
 {
     float ix = 0.0F;
     float iy = 0.0F;
     float depth = -1.0F;
-    if (!EvaluateMotionPoint(d, alpha, cam, reproject_unmatched, ix, iy, depth))
+    if (!EvaluateMotionPoint(d, alpha, cam, ix, iy, depth))
     {
         return;
     }
     StoreMotionPoint(v, v, ix, iy, depth, snap, 1.0F);
 }
 
-CameraTransform FromCachedXform(const FieldMotion::FractionalCameraXform& c) noexcept
+CameraPairContext SampleCamera(const FieldMotion& motion, float alpha) noexcept
 {
-    return CameraTransform{
-        .r = Mat3d{c.r},
-        .t = {c.tx, c.ty, c.tz},
-        .focal = c.focal,
-        .cx = c.cx,
-        .cy = c.cy,
-        .valid = c.valid,
-    };
+    auto cam = GetCachedMidpointCamera(motion);
+    if (cam.valid && alpha != kMidpointAlpha)
+    {
+        cam.interp = InterpolateCamera(cam.prev, cam.cur, alpha);
+    }
+    return cam;
 }
 
-FieldMotion::FractionalCameraXform ToCachedXform(const CameraTransform& c) noexcept
+void InterpolateFractionalVertices(FieldMotion& motion, float alpha, bool snap)
 {
-    return FieldMotion::FractionalCameraXform{
-        .r = c.r.m,
-        .tx = c.t.x,
-        .ty = c.t.y,
-        .tz = c.t.z,
-        .focal = c.focal,
-        .cx = c.cx,
-        .cy = c.cy,
-        .valid = c.valid,
-    };
-}
-
-CameraPairContext BuildCachedFractionalCameraPair(FieldMotion::FractionalFrame& frac,
-                                                  float alpha) noexcept
-{
-    if (!frac.has_camera_pair)
-    {
-        return {};
-    }
-    if (!frac.cam_pair_cached)
-    {
-        const CameraTransform prev = BuildCameraTransform(frac.prev_camera);
-        const CameraTransform cur = BuildCameraTransform(frac.cur_camera);
-        frac.prev_cam_xform = ToCachedXform(prev);
-        frac.cur_cam_xform = ToCachedXform(cur);
-        if (prev.valid && cur.valid)
-        {
-            const Quatd pq = Mat3ToQuat(prev.r);
-            const Quatd cq = Mat3ToQuat(cur.r);
-            frac.prev_cam_quat = {pq.w, pq.x, pq.y, pq.z};
-            frac.cur_cam_quat = {cq.w, cq.x, cq.y, cq.z};
-        }
-        frac.cam_pair_cached = true;
-    }
-    if (!frac.prev_cam_xform.valid || !frac.cur_cam_xform.valid)
-    {
-        return {};
-    }
-    const CameraTransform prev = FromCachedXform(frac.prev_cam_xform);
-    const CameraTransform cur = FromCachedXform(frac.cur_cam_xform);
-    const Quatd pq{frac.prev_cam_quat[0], frac.prev_cam_quat[1], frac.prev_cam_quat[2],
-                   frac.prev_cam_quat[3]};
-    const Quatd cq{frac.cur_cam_quat[0], frac.cur_cam_quat[1], frac.cur_cam_quat[2],
-                   frac.cur_cam_quat[3]};
-    const auto t = static_cast<double>(alpha);
-    const Quatd q = SlerpQuat(pq, cq, t);
-    return CameraPairContext{
-        .prev = prev,
-        .cur = cur,
-        .interp =
-            CameraTransform{
-                .r = QuatToMat3(q),
-                .t = {prev.t.x + ((cur.t.x - prev.t.x) * t), prev.t.y + ((cur.t.y - prev.t.y) * t),
-                      prev.t.z + ((cur.t.z - prev.t.z) * t)},
-                .focal = prev.focal + ((cur.focal - prev.focal) * alpha),
-                .cx = prev.cx + ((cur.cx - prev.cx) * alpha),
-                .cy = prev.cy + ((cur.cy - prev.cy) * alpha),
-                .valid = true,
-            },
-        .valid = true,
-    };
-}
-
-void InterpolateFractionalVertices(FieldMotion::FractionalFrame& frac, float alpha, bool snap,
-                                   bool reproject_unmatched)
-{
-    const CameraPairContext cam = BuildCachedFractionalCameraPair(frac, alpha);
+    auto& frac = motion.fractional;
+    const auto cam = SampleCamera(motion, alpha);
     const std::size_t vertex_count = frac.vertices.size();
     frac.scratch_vertices.resize(vertex_count);
     if (vertex_count == 0U)
@@ -1598,15 +1526,13 @@ void InterpolateFractionalVertices(FieldMotion::FractionalFrame& frac, float alp
     for (std::size_t i = 0; i < vertex_count; ++i)
     {
         const auto& delta = frac.deltas[i];
-        const bool can_move =
-            !delta.is_overlay && (delta.matched || delta.has_world_anchor ||
-                                  (reproject_unmatched && cam.valid && delta.to_preproj.valid));
+        const bool can_move = !delta.is_overlay && (delta.matched || delta.has_world_anchor ||
+                                                    (cam.valid && delta.to_preproj.valid));
         if (!can_move)
         {
             continue;
         }
-        InterpolateSingleVertex(frac.scratch_vertices[i], delta, alpha, snap, reproject_unmatched,
-                                cam);
+        InterpolateSingleVertex(frac.scratch_vertices[i], delta, alpha, snap, cam);
     }
 }
 
@@ -1834,6 +1760,76 @@ bool ReplayFractionalBatch(FrameCommands cmd, GPUContext& gpu, FieldMotion& moti
     return true;
 }
 
+// Battle lights, auras and focus points use the actor's foot depth. Their draw-page
+// coordinates belong to the current camera even when the sprite is between poses.
+void ReprojectFoot(const CameraPairContext& cam, std::int16_t& x, std::int16_t& y, float& depth)
+{
+    if (depth <= 0.0F)
+    {
+        return;
+    }
+    const double scale = static_cast<double>(depth) / cam.cur.focal;
+    const Vec3d view{(x - cam.cur.cx) * scale, (y - cam.cur.cy) * scale, depth};
+    const auto point = ViewFromWorld(cam.interp, WorldFromView(cam.cur, view));
+    float px = 0.0F;
+    float py = 0.0F;
+    float z = 0.0F;
+    if (ProjectViewPoint(point, cam.interp.focal, cam.interp.cx, cam.interp.cy, px, py, z))
+    {
+        x = SnapMotionPixel(px);
+        y = SnapMotionPixel(py);
+        depth = z;
+    }
+}
+}
+
+FieldEnvironment SampleFieldEnvironment(const GPUContext& gpu, std::size_t page, bool interpolated)
+{
+    const auto& motion = gpu.motion_state.motion;
+    auto field = gpu.present.pages[page].environment;
+    if (!motion.tracking)
+    {
+        return field;
+    }
+    // The map skips the field weather integrator. Its draw page still has a camera.
+    const auto& pose =
+        page == DisplayPageIndex(motion.page) ? motion.cur_camera : motion.prev_camera;
+    if (field.region == SceneMap && pose.valid)
+    {
+        field.cam_yaw = static_cast<float>(pose.yaw * kPsxAngleToRad);
+    }
+    if (!interpolated || motion.rendered_alpha < 0.0F)
+    {
+        return field;
+    }
+    const float alpha = motion.rendered_alpha;
+    const auto cam = SampleCamera(motion, alpha);
+    if (!cam.valid)
+    {
+        return field;
+    }
+    const auto& previous = gpu.present.pages[1U - page].environment;
+    if (previous.area_id == field.area_id && previous.frame + 1U == field.frame)
+    {
+        field.cam_x = std::lerp(previous.cam_x, field.cam_x, alpha);
+        field.cam_y = std::lerp(previous.cam_y, field.cam_y, alpha);
+    }
+    if (!cam.camera_rotating)
+    {
+        return field;
+    }
+    const double delta = (motion.cur_camera.yaw - motion.prev_camera.yaw) * kPsxAngleToRad;
+    field.cam_yaw -=
+        static_cast<float>(std::remainder(delta, kTwo * std::numbers::pi) * (1.0 - alpha));
+    ReprojectFoot(cam, field.foot_x, field.foot_y, field.foot_view_z);
+    ReprojectFoot(cam, field.active_actor_x, field.active_actor_y, field.active_actor_view_z);
+    ReprojectFoot(cam, field.target_actor_x, field.target_actor_y, field.target_actor_view_z);
+    for (auto& actor : std::span{field.combatants}.first(
+             std::min<std::size_t>(field.combatant_count, std::size(field.combatants))))
+    {
+        ReprojectFoot(cam, actor.screen_x, actor.screen_y, actor.view_z);
+    }
+    return field;
 }
 
 void TrackFieldVertices(const GPUVertex* verts, std::size_t count, bool textured)
@@ -2077,7 +2073,7 @@ void PrepareFractionalMotionForPresent(FrameCommands cmd)
     {
         PrepareLightPipeline(PostPass(PostSlot::LightMask));
     }
-    InterpolateFractionalVertices(frac, alpha, motion.scale == 1U, true);
+    InterpolateFractionalVertices(motion, alpha, motion.scale == 1U);
     ClearFractionalTargets(motion);
     motion.rendered_alpha = alpha;
     if (!ReplayFractionalBatches(cmd, gpu, motion))

@@ -413,7 +413,7 @@ void RunDofPass(FrameCommands cmd, PassSource& src, int out_w, int out_h,
     {
         return;
     }
-    const auto& field = gpu.present.pages[page].environment;
+    const auto field = SampleFieldEnvironment(gpu, page, midpoint);
     const auto depth_rect = BuildDepthRectUbo(gpu, orig_src_rect, midpoint, page);
     const auto anchor = GroundFocusAnchor(field, depth_rect, page);
     PresentUbo ubo = MakePresentUbo(src.rect, src.tex_w, src.tex_h, dst, anchor[0]);
@@ -1472,7 +1472,7 @@ void RunWeatherOnlyFallback(FrameCommands cmd, PassSource& src, GPUContext& gpu,
     gpu.present.scene_fade.Reset();
     if (!gpu.display_rgb24 && !gpu.present.debug_show_vram)
     {
-        const FieldEnvironment& env = gpu.present.pages[page].environment;
+        const auto env = SampleFieldEnvironment(gpu, page, midpoint);
         StepWeatherForCurrentTick(gpu, env, src.rect, midpoint);
         RunWeatherParticlesPass(cmd, src, env.area_id);
     }
@@ -1504,7 +1504,7 @@ void RunSceneLighting(FrameCommands cmd, PassSource& src)
         RunWeatherOnlyFallback(cmd, src, gpu, page, midpoint);
         return;
     }
-    FieldEnvironment field = gpu.present.pages[page].environment;
+    FieldEnvironment field = SampleFieldEnvironment(gpu, page, midpoint);
     const RenderAtmosphereOverride atmo = gpu.present.render_overrides_any
                                               ? ResolveAtmosphereForArea(field.area_id)
                                               : RenderAtmosphereOverride{};

@@ -126,35 +126,15 @@ struct FieldMotion
         bool check_mask = false;
     };
 
-    struct FractionalCameraXform
-    {
-        std::array<std::array<double, 3U>, 3U> r{};
-        double tx = 0.0;
-        double ty = 0.0;
-        double tz = 0.0;
-        float focal = 0.0F;
-        float cx = 0.0F;
-        float cy = 0.0F;
-        bool valid = false;
-    };
-
     struct FractionalFrame
     {
         bool valid = false;
         bool has_light_mask = false;
-        bool has_camera_pair = false;
-        bool cam_pair_cached = false;
         std::uint8_t clear_r = 0;
         std::uint8_t clear_g = 0;
         std::uint8_t clear_b = 0;
         int extra_cols = 0;
         std::uint64_t tex_cache_gen = 0;
-        psx::FieldCameraSnapshot prev_camera{};
-        psx::FieldCameraSnapshot cur_camera{};
-        FractionalCameraXform prev_cam_xform{};
-        FractionalCameraXform cur_cam_xform{};
-        std::array<double, 4U> prev_cam_quat{1.0, 0.0, 0.0, 0.0};
-        std::array<double, 4U> cur_cam_quat{1.0, 0.0, 0.0, 0.0};
         std::vector<GPUVertex> vertices;
         std::vector<MotionDelta> deltas;
         std::vector<std::uint16_t> indices;

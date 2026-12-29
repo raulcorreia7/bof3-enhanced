@@ -159,11 +159,14 @@ psyq/psx (precision sideband + FieldCameraSnapshot)
    `view_y`, `depth`) and GTE projection intrinsics (`focal`, `cx`, `cy`) captured directly inside
    `ProjectVec`.
 1. **Camera pose and discontinuity epochs (`src/compat/psx/gpu/video.h`,
-   `src/games/bof3/camera_history.h`, `src/games/bof3/hooks/hook_camera.cpp`):**
+   `src/games/bof3/field/camera_history.h`, `src/games/bof3/hooks/hook_camera.cpp`):**
    `Port_OnFieldCamera` records a pure-value `psx::FieldCameraSnapshot` matching `camera_update.c`
-   `RotMatrix` ($R_x R_y R_z$) and view translation. `CameraHistory` increments a monotonic `epoch`
-   counter on every reset, area change, scene change, non-consecutive frame, jump larger than one
-   `0x200` tile refill, or angle jump larger than a sixteenth turn (`4096 / 16`).
+   `RotMatrix` ($R_x R_y R_z$) and view translation. Field, World Map and Battle all use this path.
+   Both midpoint and fractional frames interpolate the origin and offsets separately, then rotate
+   the origin with the interpolated orientation. This keeps the orbit target fixed even far from the
+   world origin. Lighting and fog sample the same presentation phase. `CameraHistory` increments a
+   monotonic `epoch` counter on every reset, area change, scene change, non-consecutive frame, jump
+   larger than one `0x200` tile refill, or angle jump larger than a sixteenth turn (`4096 / 16`).
 1. **Rigid billboard world anchors (`src/games/bof3/native_bindings.cpp`,
    `src/games/bof3/game.cpp`):** `Port_BeginFieldSprite` stores each actor's continuous 3D world
    coordinates (`world_x`, `world_y`, `world_z`), exposed via `SceneOwnerHooks::sprite_world_pos`
@@ -179,12 +182,12 @@ psyq/psx (precision sideband + FieldCameraSnapshot)
      $M(\\alpha)$ and $M_t$, and translate the sprite quad rigidly by the 2D screen delta.
    - **Matched 3D world polygons:** unproject both endpoints via $M\_{t-1}^{-1}$ and $M_t^{-1}$,
      lerp in 3D world space, transform via quaternion-SLERPed $M(\\alpha)$, and divide once.
-   - **Newly visible ring-refill polygons (`Smooth` and `Fluid`):** unproject frame-$t$ view space
-     via $M_t^{-1}$ and reproject through $M(\\alpha)$.
+   - **Newly visible ring-refill polygons:** unproject frame-$t$ view space via $M_t^{-1}$ and
+     reproject through $M(\\alpha)$.
    - **2D fallback:** matched 2D surfaces interpolate linearly without altering depth.
-1. **High-Hz VRR pacing and Harmonic VSync Lock (`src/engine/platform/window/host.cpp`):** In `Off`
-   and `Standard` modes, presentation locks to the console VBlank rate (60 Hz NTSC / 50 Hz PAL). In
-   `Smooth` and `Fluid` modes with hardware VSync active in Follow VSync or Adaptive mode,
+1. **High-Hz VRR pacing and Harmonic VSync Lock (`src/engine/platform/window/frame_pacer.cpp`):** In
+   `Off` and `Standard` modes, presentation locks to the console VBlank rate (60 Hz NTSC / 50 Hz
+   PAL). In `Smooth` and `Fluid` modes with hardware VSync active in Follow VSync or Adaptive mode,
    `PacedLoop` engages Harmonic VSync Lock on exact half-integer multiples of the console refresh
    rate (`k` in `{2, 3, 4, 5, 6, 8}`, covering NTSC 60/90/120/150/180/240 Hz and PAL
    50/75/100/125/150/200 Hz within 0.45% skew). Each refresh advances the simulation clock by exact
@@ -231,9 +234,8 @@ Set `TEST_GPU_MOTION_SHOTS=/path/to/dir` to capture offscreen Vulkan motion comp
 
 Known limitations:
 
-- Battle scenes, menus, and areas that do not invoke `Camera_Update` do not emit
-  `FieldCameraSnapshot`; they fall back to view-space or 2D surface matching, or stay at native
-  console poses.
+- Menus and areas that do not invoke `Camera_Update` do not emit `FieldCameraSnapshot`; they fall
+  back to view-space or 2D surface matching, or stay at native console poses.
 - Flipbook sprite animations advance at retail cel timing; only spatial position interpolates.
 - Two-pose interpolation adds one simulation interval (33.3 ms at 30 Hz field updates) of visual
   latency compared to `motion_interpolation = "off"`.

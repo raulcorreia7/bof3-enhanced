@@ -5,6 +5,7 @@
 #include "compat/psx/psyq/libgpu.h"
 #include "compat/psx/psyq/libgte.h"
 #include "compat/psx/psyq/precision.h"
+#include "engine/core/math/math.h"
 #include "engine/platform/os/cpu.h"
 #include "engine/platform/video/hdr_color.h"
 #include "engine/platform/video/mpeg1.h"
@@ -1334,8 +1335,15 @@ void EmitDepthQuad(std::uint64_t owner, float view_x, float view_y, float view_z
 
 void EmitFluidCameraRotationScene(int page_height, std::int16_t yaw)
 {
-    const auto cam0 = MakeTestFieldCamera(0, 1U);
-    const auto cam1 = MakeTestFieldCamera(yaw, 1U);
+    // The quads are relative to the orbit target. Moving the entire scene far from the
+    // world origin must leave their screen positions unchanged throughout the turn.
+    constexpr int kYraallX = 27135;
+    constexpr unsigned kYraallY = 26624U;
+    auto cam0 = MakeTestFieldCamera(0, 1U);
+    cam0.x = kYraallX;
+    cam0.y = kYraallY;
+    auto cam1 = cam0;
+    cam1.yaw = yaw;
     BeginMotionCameraPage(0, page_height, false, cam0);
     EmitCameraWorldQuad(1U, -160.0F, -120.0F, -2000.0F, 30.0F, cam0, 200U, 0U, 0U);
     EmitCameraWorldQuad(2U, -160.0F, 120.0F, -2000.0F, 30.0F, cam0, 200U, 0U, 0U);
@@ -1408,7 +1416,35 @@ void TestFluidCameraRotationBackfill()
         }
         CHECK(count >= 4U);
     };
+    // Map yaw bypasses the weather camera accumulator. Light direction and foot
+    // positions must sample the same quarter turn as the rendered geometry.
+    auto& gpu = platform::gfx::detail::ActiveGPU();
+    auto& env = gpu.present.pages[1].environment;
+    const auto saved_env = env;
+    env.region = SceneMap;
+    constexpr int kFootX = 260;
+    constexpr int kFootY = kPageHeight / 2;
+    constexpr float kFootDepth = 2500.0F;
+    env.foot_x = kFootX;
+    env.foot_y = kFootY;
+    env.foot_view_z = kFootDepth;
+    const auto sample = platform::gfx::detail::SampleFieldEnvironment(gpu, 1U, true);
+    constexpr float kQuarterYaw = std::numbers::pi_v<float> / 64.0F;
+    CHECK(core::math::NearlyEqual(sample.cam_yaw, kQuarterYaw));
+    // From the current page the foot rotates back through 3/4 of 11.25 degrees.
+    constexpr int kQuarterFootY = 105;
+    CHECK(sample.foot_y == kQuarterFootY);
+    CHECK(env.foot_y == kFootY);
+    env = saved_env;
     check_mask();
+    ConsumeOneVBlank();
+    platform::gfx::SetMotionInterpolationAlpha(0.0F, true);
+    const auto mid = CaptureFrameVec(w, h);
+    // The center of the outer quad follows a 100 px radius at half the turn angle.
+    constexpr int kMidX = 259;
+    constexpr int kMidY = 129;
+    CHECK((!mid.empty() && mid.size() == q25.size() &&
+           mid[GridIdx(kMidX * kScale, kMidY * kScale, w) * 3U + 1U] == 255U));
     s_rot_entries.clear();
     BeginCanvas(1U);
     EmitFluidCameraRotationScene(kPageHeight, kYaw);

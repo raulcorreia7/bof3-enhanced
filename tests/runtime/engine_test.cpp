@@ -1466,6 +1466,16 @@ void CheckDecoupledUnlimitedAndSmooth(platform::gfx::NullHostVideo& video)
     (void)smooth.EndTick(video, vblank_plan, false, false);
     const float smooth_alpha = platform::gfx::MotionInterpolationAlphaValue();
     CHECK((smooth_alpha >= 0.37F && smooth_alpha <= 1.0F));
+
+    // Driver VSync fixes the sample phase even when a simulation tick costs more than an
+    // idle present. Both must use the planned phase without adding host work time.
+    vblank_plan.driver_vsync = true;
+    for (const unsigned ticks : {1U, 0U})
+    {
+        vblank_plan.vblanks = ticks;
+        (void)smooth.EndTick(video, vblank_plan, false, false);
+        CHECK(platform::gfx::MotionInterpolationAlphaValue() == 0.37F);
+    }
 }
 
 void CheckDecoupledSingleSleepPerPresent(platform::gfx::NullHostVideo& video)

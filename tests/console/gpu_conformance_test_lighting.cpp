@@ -4743,6 +4743,17 @@ void CheckMixedCellMotion()
     CHECK(delta.to_depth == base.depth);
     CHECK(delta.from_x == motion.batch_deltas.at(0).from_x);
     CHECK(delta.to_x == motion.batch_deltas.at(0).to_x);
+
+    // An actor crossing the viewport boundary has only its current world anchor.
+    motion.previous.Begin();
+    constexpr std::int16_t kEnteringYaw = 128;
+    motion.cur_camera.yaw = kEnteringYaw;
+    cell(116, 132);
+    const auto& entering = motion.batch_deltas.at(0);
+    CHECK(entering.has_world_anchor);
+    CHECK(entering.anchor_from_wx == motion.owner.world_x);
+    CHECK(entering.anchor_from_wy == motion.owner.world_y);
+    CHECK(motion.vertices.at(0).projected.x != 2.0F * entering.to_x);
     Draw_ResetBuffer();
     motion.owner = {};
     motion.fractional.valid = saved_fractional;
@@ -4779,6 +4790,24 @@ void TestRotatingCameraFieldMotion()
     SeedPreviousRotMotionPage(motion, fx);
     CheckRotMotionMatching(motion, fx);
     CheckStaticRejectAndReproj(motion, fx);
+
+    // Pure yaw about the optical axis leaves the screen center fixed. A peripheral
+    // polygon without PGXP data can still travel beyond the normal rotation limit.
+    motion.pending_preproj = {};
+    motion.prev_camera.pitch = 0;
+    motion.cur_camera = motion.prev_camera;
+    constexpr std::int16_t kPeripheralYaw = 192;
+    constexpr std::int16_t kEdgeTravelPx = 40;
+    motion.cur_camera.yaw += kPeripheralYaw;
+    motion.vertices.clear();
+    motion.tracked = motion.matched = 0U;
+    auto edge = fx.prev_persp;
+    for (auto& vertex : edge)
+    {
+        vertex.x += kEdgeTravelPx;
+    }
+    platform::gfx::detail::TrackFieldVertices(edge.data(), edge.size(), true);
+    CHECK(motion.matched == 1U);
     CheckFlat2dTightRotationLimit(motion, fx);
     CheckModelCornerOwnership(motion, fx);
     CheckMixedCellMotion();
