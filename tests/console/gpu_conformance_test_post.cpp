@@ -3041,7 +3041,7 @@ void VerifyBattleRevealRims(const std::vector<std::uint8_t>& sil_frame,
     CHECK(std::abs(b_minus_r(trn_frame, 180 + sx, 112)) >= kMinTranslucentRimShift);
 }
 
-using BattleRevealViews = std::array<std::vector<std::uint8_t>, 5>;
+using BattleRevealViews = std::array<std::vector<std::uint8_t>, 8>;
 
 void VerifyBattleRevealFrame(const std::vector<std::uint8_t>& off_frame,
                              const std::vector<std::uint8_t>& sil_frame,
@@ -3058,7 +3058,7 @@ void VerifyBattleRevealFrame(const std::vector<std::uint8_t>& off_frame,
     CHECK(BattlePixelDiff(off_frame, trn_frame, out_w, 190 + sx, 112));
     CHECK(BattlePixelDiff(off_frame, trn_frame, out_w, 270 + sx, 112));
     CHECK(sil_frame != trn_frame);
-    const auto& [contour, watercolor, window, glass, echo] = views;
+    const auto& [contour, watercolor, window, glass, echo, backlit, stipple, cutaway] = views;
     for (const int x : {126, 190, 270})
     {
         CHECK(!BattlePixelDiff(off_frame, contour, out_w, x + sx, 112));
@@ -3069,10 +3069,14 @@ void VerifyBattleRevealFrame(const std::vector<std::uint8_t>& off_frame,
         CHECK(BattlePixelDiff(off_frame, echo, out_w, x + sx, 112));
         CHECK(BattlePixelDiff(glass, window, out_w, x + sx, 112));
         CHECK(BattlePixelDiff(echo, glass, out_w, x + sx, 112));
+        CHECK(BattlePixelDiff(off_frame, backlit, out_w, x + sx, 112));
     }
     for (const int x : {135, 180, 275})
     {
         CHECK(BattlePixelDiff(off_frame, contour, out_w, x + sx, 112));
+        CHECK(BattlePixelDiff(off_frame, backlit, out_w, x + sx, 112));
+        CHECK(BattlePixelDiff(off_frame, stipple, out_w, x + sx, 112));
+        CHECK(BattlePixelDiff(off_frame, cutaway, out_w, x + sx, 112));
         CHECK(BattlePixelDiff(off_frame, glass, out_w, x + sx, 112));
         CHECK(BattlePixelDiff(off_frame, echo, out_w, x + sx, 112));
     }
@@ -3221,10 +3225,33 @@ void RunBattleRevealCase(const BattleRevealCase& cfg)
                                   render_mode(platform::gfx::BattleOcclusionMode::Watercolor),
                                   render_mode(platform::gfx::BattleOcclusionMode::SoftWindow),
                                   render_mode(platform::gfx::BattleOcclusionMode::FresnelGlass),
-                                  render_mode(platform::gfx::BattleOcclusionMode::ChrysmEcho)};
+                                  render_mode(platform::gfx::BattleOcclusionMode::ChrysmEcho),
+                                  render_mode(platform::gfx::BattleOcclusionMode::BacklitRim),
+                                  render_mode(platform::gfx::BattleOcclusionMode::DitherStipple),
+                                  render_mode(platform::gfx::BattleOcclusionMode::SoftCutaway)};
     if (cfg.scale == 1U && cfg.page_y == 0 && !cfg.lighting && !cfg.field_fx)
     {
         CheckChrysmEcho(render_mode, off_frame, out_w);
+        // Flat quads have no projected wall depth. Only the rim survives a cutaway.
+        const auto& backlit = views[5];
+        const auto& stipple = views[6];
+        const auto& cutaway = views[7];
+        int holes = 0;
+        for (int y = 112; y < 116; ++y)
+        {
+            for (int x = 120; x < 124; ++x)
+            {
+                const auto offset = GridIdx(x, y, out_w) * 3U;
+                for (std::size_t channel = offset; channel < offset + 3U; ++channel)
+                {
+                    CHECK(std::abs(backlit[channel] - off_frame[channel]) <= 31);
+                }
+                CHECK(!BattlePixelDiff(off_frame, cutaway, out_w, x, y));
+                holes += BattlePixelDiff(off_frame, stipple, out_w, x, y);
+            }
+        }
+        CHECK(holes > 0);
+        CHECK(holes < 16);
     }
     const auto& reveal =
         platform::gfx::detail::PostPass(platform::gfx::detail::PostSlot::BattleReveal);
@@ -3408,12 +3435,14 @@ void TestBattleForegroundSpellsNotRevealed()
         {206, 112},
     }};
     for (const auto mode : {Mode::Silhouette, Mode::Translucent, Mode::Contour, Mode::Watercolor,
-                            Mode::SoftWindow, Mode::FresnelGlass, Mode::ChrysmEcho})
+                            Mode::SoftWindow, Mode::FresnelGlass, Mode::ChrysmEcho,
+                            Mode::BacklitRim, Mode::DitherStipple, Mode::SoftCutaway})
     {
         const auto frame = render_mode(mode);
         CHECK(!BattlePixelDiff(off_frame, frame, kOutW, 135, 112));
         CHECK(BattlePixelDiff(off_frame, frame, kOutW, 128, 100));
-        CHECK(BattlePixelDiff(off_frame, frame, kOutW, 128, 112) == (mode != Mode::Contour));
+        CHECK(BattlePixelDiff(off_frame, frame, kOutW, 128, 112) ==
+              (mode != Mode::Contour && mode != Mode::SoftCutaway));
         for (const auto& [sx, sy] : kSpellPoints)
         {
             CHECK(!BattlePixelDiff(off_frame, frame, kOutW, sx, sy));

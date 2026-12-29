@@ -52,7 +52,7 @@ struct VideoSettings
     int tex_3d_filter = static_cast<int>(platform::gfx::TextureFilter::PixelArtAA);
     int pixel_art_smoothing = kDefaultPixelArtSmoothing;
     bool wide_boss_framing = true;
-    int battle_occlusion_reveal = static_cast<int>(platform::gfx::BattleOcclusionMode::Translucent);
+    int battle_occlusion_reveal = static_cast<int>(platform::gfx::BattleOcclusionMode::BacklitRim);
     int texture_scale = static_cast<int>(platform::gfx::TextureScale::Scale4x);
     int texture_policy = static_cast<int>(platform::gfx::TexturePolicy::Smart);
     int aa_mode = static_cast<int>(platform::gfx::AntiAliasMode::Off);

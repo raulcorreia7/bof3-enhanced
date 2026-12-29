@@ -382,7 +382,7 @@ void CheckFaithfulDefaultsAndPreservation(const fs::path& folder)
         def.motion_interpolation ==
             static_cast<int>(platform::gfx::MotionInterpolationMode::Smooth) &&
         def.battle_occlusion_reveal ==
-            static_cast<int>(platform::gfx::BattleOcclusionMode::Translucent) &&
+            static_cast<int>(platform::gfx::BattleOcclusionMode::BacklitRim) &&
         def.texture_policy == static_cast<int>(platform::gfx::TexturePolicy::Smart) &&
         !def.audio_low_pass && !def.mute_on_focus_loss && def.pause_on_focus_loss &&
         !def.rewind_enabled && def.crash_backup_minutes == 0 && !def.fast_cd_load &&
@@ -524,7 +524,7 @@ void CheckHdPresets(const fs::path& folder)
            settings.texture_scale == static_cast<int>(platform::gfx::TextureScale::Scale4x) &&
            settings.aa_mode == static_cast<int>(platform::gfx::AntiAliasMode::Off)));
     CHECK(settings.battle_occlusion_reveal ==
-          static_cast<int>(platform::gfx::BattleOcclusionMode::Translucent));
+          static_cast<int>(platform::gfx::BattleOcclusionMode::BacklitRim));
     CHECK((settings.texture_policy == static_cast<int>(platform::gfx::TexturePolicy::Smart) &&
            settings.widescreen_mode == static_cast<int>(WidescreenMode::Auto) &&
            settings.motion_interpolation == 2 && settings.decoupled_render &&
@@ -544,7 +544,7 @@ void CheckHdPresets(const fs::path& folder)
     settings.battle_occlusion_reveal = static_cast<int>(platform::gfx::BattleOcclusionMode::Off);
     CHECK(DetectLookPreset(settings) == static_cast<int>(LookPreset::Custom));
     settings.battle_occlusion_reveal =
-        static_cast<int>(platform::gfx::BattleOcclusionMode::Translucent);
+        static_cast<int>(platform::gfx::BattleOcclusionMode::BacklitRim);
     settings.texture_policy = 1;
     CHECK(DetectLookPreset(settings) == static_cast<int>(LookPreset::Custom));
     std::ofstream(file) << "schema_version = 1\n"

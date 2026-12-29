@@ -1161,12 +1161,11 @@ void RunBattleOcclusionReveal(FrameCommands cmd, PassSource& src, const LightVie
     auto* linear_sampler = gpu.res.linear_sampler.Get();
     auto* scene_sampler =
         (capped.w < src.rect.w || capped.h < src.rect.h) ? linear_sampler : sampler;
-    // Ordering determines which parts are hidden. Only glass needs wall depth to
-    // restrict its frost to the same face. A depthless page keeps the dry edge.
+    // Draw order identifies hidden fighters. Frost and cutaways also need the wall face.
+    const bool needs_depth =
+        mode == BattleOcclusionMode::FresnelGlass || mode == BattleOcclusionMode::SoftCutaway;
     bool has_depth = false;
-    auto* depth = mode == BattleOcclusionMode::FresnelGlass
-                      ? ResolveSceneDepthTex(cmd, midpoint, page, has_depth, mask)
-                      : mask;
+    auto* depth = needs_depth ? ResolveSceneDepthTex(cmd, midpoint, page, has_depth, mask) : mask;
     const std::array<SDL_GPUTextureSamplerBinding, kBattleRevealSamplers> inputs = {{
         {src.tex, scene_sampler},
         {mask, sampler},

@@ -72,8 +72,7 @@ constexpr std::array<LookPresetSpec, 5> kLookPresets = {{
         .aa_mode = static_cast<int>(platform::gfx::AntiAliasMode::Off),
         .texture_scale = static_cast<int>(platform::gfx::TextureScale::Scale2x),
         .pixel_art_smoothing = 1,
-        .battle_occlusion_reveal =
-            static_cast<int>(platform::gfx::BattleOcclusionMode::Translucent),
+        .battle_occlusion_reveal = static_cast<int>(platform::gfx::BattleOcclusionMode::BacklitRim),
         .present_shader = static_cast<int>(platform::gfx::OutputFilter::PixelArtAA),
         .post_aa_mode = static_cast<int>(platform::gfx::PostAaMode::Cmaa2),
         .dither_mode = static_cast<int>(platform::gfx::DitherMode::Deband),
@@ -96,8 +95,7 @@ constexpr std::array<LookPresetSpec, 5> kLookPresets = {{
         .texture_scale = static_cast<int>(platform::gfx::TextureScale::Scale4x),
         .tex_3d_filter = static_cast<int>(platform::gfx::TextureFilter::SharpBilinear),
         .pixel_art_smoothing = 2,
-        .battle_occlusion_reveal =
-            static_cast<int>(platform::gfx::BattleOcclusionMode::Translucent),
+        .battle_occlusion_reveal = static_cast<int>(platform::gfx::BattleOcclusionMode::BacklitRim),
         .present_shader = static_cast<int>(platform::gfx::OutputFilter::Lanczos),
         .post_aa_mode = static_cast<int>(platform::gfx::PostAaMode::None),
         .dither_mode = static_cast<int>(platform::gfx::DitherMode::Deband),
@@ -118,8 +116,7 @@ constexpr std::array<LookPresetSpec, 5> kLookPresets = {{
         .aspect_mode = static_cast<int>(platform::gfx::AspectMode::Fit),
         .aa_mode = static_cast<int>(platform::gfx::AntiAliasMode::Off),
         .texture_scale = static_cast<int>(platform::gfx::TextureScale::Off),
-        .battle_occlusion_reveal =
-            static_cast<int>(platform::gfx::BattleOcclusionMode::Translucent),
+        .battle_occlusion_reveal = static_cast<int>(platform::gfx::BattleOcclusionMode::BacklitRim),
         .present_shader = static_cast<int>(platform::gfx::OutputFilter::PixelArtAA),
         .post_aa_mode = static_cast<int>(platform::gfx::PostAaMode::None),
         .dither_mode = static_cast<int>(platform::gfx::DitherMode::Auto),
@@ -139,8 +136,7 @@ constexpr std::array<LookPresetSpec, 5> kLookPresets = {{
         .texture_scale = static_cast<int>(platform::gfx::TextureScale::Scale4x),
         .tex_3d_filter = static_cast<int>(platform::gfx::TextureFilter::PixelArtAA),
         .pixel_art_smoothing = 2,
-        .battle_occlusion_reveal =
-            static_cast<int>(platform::gfx::BattleOcclusionMode::Translucent),
+        .battle_occlusion_reveal = static_cast<int>(platform::gfx::BattleOcclusionMode::BacklitRim),
         .present_shader = static_cast<int>(platform::gfx::OutputFilter::PixelArtAA),
         .post_aa_mode = static_cast<int>(platform::gfx::PostAaMode::Cmaa2),
         .dither_mode = static_cast<int>(platform::gfx::DitherMode::Deband),
