@@ -56,6 +56,8 @@
 #include "engine/settings/settings_table.h"
 #include "sdk/runtime/gameplay.h"
 #ifdef BOF3_HAS_HTTP
+  #include "engine/assets/http_vfs_backend.h"
+  #include "engine/console/cdrom/http_disc_source.h"
   #include "engine/platform/net/http_client.h"
 #endif
 #ifdef BOF3_HAS_UPDATER
@@ -223,6 +225,27 @@ std::unique_ptr<psx::IDiscSource> LocateVerifiedDisc(const Session& app,
                                                      const runtime::Game& game,
                                                      std::string& problem)
 {
+    if (!app.options.disc_url.empty())
+    {
+#ifdef BOF3_HAS_HTTP
+        auto remote =
+            runtime::OpenHttpDiscSource(app.options.disc_url, platform::net::DefaultTransport());
+        problem = remote ? VerifyDiscOrSentence(**remote, game, app.overlay.Descriptor())
+                         : remote.error();
+        if (problem.empty())
+        {
+            return std::move(*remote);
+        }
+#else
+        problem = "HTTP streaming unavailable in this build";
+#endif
+        core::Log::Error("disc", "--disc-url failed: {}", problem);
+        if (app.options.disc.empty())
+        {
+            return nullptr;
+        }
+        core::Log::Warn("disc", "Falling back to --disc");
+    }
     std::error_code cwd_error;
     const auto candidates =
         DiscCandidates(app.settings, exe_dir, std::filesystem::current_path(cwd_error));
@@ -809,6 +832,19 @@ void MountSessionVFS(Session& app, const std::filesystem::path& exe_dir,
 
     auto vfs = std::make_shared<AssetSource>();
     MountSessionPacks(app, *vfs);
+    if (!app.options.vfs_url.empty())
+    {
+#ifdef BOF3_HAS_HTTP
+        auto remote = OpenHttpVfsBackend(app.options.vfs_url, platform::net::DefaultTransport());
+        if (!remote || !vfs->MountStream(std::move(*remote)))
+        {
+            core::Log::Warn("vfs", "--vfs-url failed: {}. Using local assets.",
+                            remote ? "mount limit reached" : remote.error());
+        }
+#else
+        core::Log::Warn("vfs", "HTTP streaming unavailable in this build. Using local assets.");
+#endif
+    }
     (void)vfs->MountLanguages(exe_dir / "languages");
     if (vfs->MountCount() > 0U)
     {

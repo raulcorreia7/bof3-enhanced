@@ -79,6 +79,11 @@ public:
 
     static void SetAndroidInitContext(AndroidInitContext context) noexcept;
 
+    [[nodiscard]] bool MountStream(std::unique_ptr<IAssetSource> source,
+                                   MountPriority priority = MountPriority::Prepend);
+
+    [[nodiscard]] bool HasStream() const noexcept;
+
     [[nodiscard]] bool Mount(const std::filesystem::path& path,
                              MountPriority priority = MountPriority::Prepend,
                              std::string* error_out = nullptr);

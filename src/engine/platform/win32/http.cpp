@@ -87,18 +87,18 @@ struct WinHttpHandle
     return result;
 }
 
-[[nodiscard]] std::string ReadWinHTTPLocation(HINTERNET request)
+[[nodiscard]] std::string ReadWinHTTPHeader(HINTERNET request, DWORD field)
 {
     DWORD size_bytes = 0U;
-    WinHttpQueryHeaders(request, WINHTTP_QUERY_LOCATION, WINHTTP_HEADER_NAME_BY_INDEX,
-                        WINHTTP_NO_OUTPUT_BUFFER, &size_bytes, WINHTTP_NO_HEADER_INDEX);
+    WinHttpQueryHeaders(request, field, WINHTTP_HEADER_NAME_BY_INDEX, WINHTTP_NO_OUTPUT_BUFFER,
+                        &size_bytes, WINHTTP_NO_HEADER_INDEX);
     if (GetLastError() != ERROR_INSUFFICIENT_BUFFER || size_bytes < sizeof(wchar_t))
     {
         return {};
     }
     std::wstring wide(size_bytes / sizeof(wchar_t), L'\0');
-    if (WinHttpQueryHeaders(request, WINHTTP_QUERY_LOCATION, WINHTTP_HEADER_NAME_BY_INDEX,
-                            wide.data(), &size_bytes, WINHTTP_NO_HEADER_INDEX) == FALSE)
+    if (WinHttpQueryHeaders(request, field, WINHTTP_HEADER_NAME_BY_INDEX, wide.data(), &size_bytes,
+                            WINHTTP_NO_HEADER_INDEX) == FALSE)
     {
         return {};
     }
@@ -121,7 +121,9 @@ struct WinHttpHandle
 }
 
 [[nodiscard]] HTTPResult HTTPGetWindowsHop(std::string_view url, std::size_t max_bytes,
-                                           std::string& redirect_out)
+                                           std::string& redirect_out,
+                                           const StreamRequest* stream = nullptr,
+                                           StreamResponse* response = nullptr)
 {
     HTTPResult result{};
     const std::wstring wurl = ToWideAscii(url);
@@ -159,9 +161,10 @@ struct WinHttpHandle
         return result;
     }
 
-    const WinHttpHandle req{WinHttpOpenRequest(conn.handle, L"GET", path_buf.data(), nullptr,
-                                               WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
-                                               WINHTTP_FLAG_SECURE)};
+    const WinHttpHandle req{WinHttpOpenRequest(
+        conn.handle, L"GET", path_buf.data(), nullptr, WINHTTP_NO_REFERER,
+        WINHTTP_DEFAULT_ACCEPT_TYPES,
+        stream && comps.nScheme == INTERNET_SCHEME_HTTP ? 0U : WINHTTP_FLAG_SECURE)};
     if (req.handle == nullptr)
     {
         result.error = "Failed to create HTTPS request";
@@ -170,7 +173,18 @@ struct WinHttpHandle
     // GitHub's API requires a User-Agent and returns JSON for the release endpoint.
     // Scope GitHub API headers strictly to api.github.com so asset redirects stay clean.
     std::wstring req_headers = L"User-Agent: " + wide_agent + L"\r\n";
-    if (IsGitHubApiUrl(url))
+    if (stream)
+    {
+        if (stream->offset)
+        {
+            req_headers += L"Range: " + ToWideAscii(stream->Range()) + L"\r\n";
+        }
+        if (!stream->if_match.empty())
+        {
+            req_headers += L"If-Match: " + ToWideAscii(stream->if_match) + L"\r\n";
+        }
+    }
+    else if (IsGitHubApiUrl(url))
     {
         req_headers += L"Accept: application/vnd.github+json\r\n"
                        L"X-GitHub-Api-Version: 2022-11-28\r\n";
@@ -201,9 +215,21 @@ struct WinHttpHandle
         result.error = "Failed to read HTTP status from GitHub";
         return result;
     }
+    if (stream && response)
+    {
+        response->status = static_cast<int>(status);
+        response->etag = ReadWinHTTPHeader(req.handle, WINHTTP_QUERY_ETAG);
+        response->content_range = ReadWinHTTPHeader(req.handle, WINHTTP_QUERY_CONTENT_RANGE);
+        if (status != (stream->offset ? 206U : 200U))
+        {
+            result.error = std::format("Unexpected HTTP status {}", status);
+            return result;
+        }
+        return ReadWinHTTPBody(req.handle, max_bytes);
+    }
     if (IsRedirectStatus(static_cast<int>(status)))
     {
-        redirect_out = ReadWinHTTPLocation(req.handle);
+        redirect_out = ReadWinHTTPHeader(req.handle, WINHTTP_QUERY_LOCATION);
         if (redirect_out.empty())
         {
             result.error = "GitHub redirect missing Location header";
@@ -249,6 +275,16 @@ public:
 };
 
 } // namespace
+
+StreamResponse GetStreamBackend(const std::string& url, StreamRequest request)
+{
+    StreamResponse response;
+    std::string redirect;
+    auto result = HTTPGetWindowsHop(url, request.max_bytes, redirect, &request, &response);
+    response.body = std::move(result.body);
+    response.error = std::move(result.error);
+    return response;
+}
 
 HTTPResult HTTPGetHop(std::string_view url, std::size_t max_bytes, std::string& redirect_out)
 {

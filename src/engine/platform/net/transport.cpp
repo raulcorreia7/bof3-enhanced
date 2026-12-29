@@ -11,6 +11,7 @@
 #include <cstring>
 #include <filesystem>
 #include <format>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -32,33 +33,6 @@ constexpr std::string_view kFilePrefix = "file://";
 [[nodiscard]] bool HasTraversalSegment(std::string_view path) noexcept
 {
     return path.contains("..") || detail::HasEncodedPathTraversal(path);
-}
-
-[[nodiscard]] std::string PercentEncodePath(std::string_view path)
-{
-    constexpr std::string_view kHex = "0123456789ABCDEF";
-    constexpr unsigned kNibbleShift = 4U;
-    constexpr unsigned kNibbleMask = 0x0FU;
-    std::string out;
-    out.reserve(path.size());
-    for (const char ch : path)
-    {
-        const auto uch = static_cast<unsigned char>(ch);
-        const bool safe = (uch >= 'a' && uch <= 'z') || (uch >= 'A' && uch <= 'Z') ||
-                          (uch >= '0' && uch <= '9') || ch == '/' || ch == '-' || ch == '_' ||
-                          ch == '.' || ch == '~' || ch == ':';
-        if (safe)
-        {
-            out.push_back(ch);
-        }
-        else
-        {
-            out.push_back('%');
-            out.push_back(kHex[(uch >> kNibbleShift) & kNibbleMask]);
-            out.push_back(kHex[uch & kNibbleMask]);
-        }
-    }
-    return out;
 }
 
 [[nodiscard]] bool DecodePercentByte(std::string_view encoded, std::size_t& index, char& out)
@@ -187,6 +161,9 @@ public:
         return {.ok = false, .body = {}, .error = "No transport registered for URI scheme"};
     }
 
+    [[nodiscard]] StreamResponse GetStream(std::string_view uri,
+                                           StreamRequest request) const override;
+
 private:
     std::vector<std::shared_ptr<const ITransport>> m_backends;
 };
@@ -235,6 +212,83 @@ struct UriParts
     }
     out = {.authority = rest.substr(0U, slash), .raw_path = rest.substr(slash)};
     return true;
+}
+
+[[nodiscard]] std::string EncodePath(std::string_view path)
+{
+    constexpr std::string_view kHex = "0123456789ABCDEF";
+    constexpr unsigned kNibbleShift = 4U;
+    constexpr unsigned kNibbleMask = 0x0FU;
+    std::string out;
+    out.reserve(path.size());
+    for (const char ch : path)
+    {
+        const auto uch = static_cast<unsigned char>(ch);
+        const bool safe = (uch >= 'a' && uch <= 'z') || (uch >= 'A' && uch <= 'Z') ||
+                          (uch >= '0' && uch <= '9') || ch == '/' || ch == '-' || ch == '_' ||
+                          ch == '.' || ch == '~' || ch == ':';
+        if (safe)
+        {
+            out.push_back(ch);
+        }
+        else
+        {
+            out.push_back('%');
+            out.push_back(kHex[(uch >> kNibbleShift) & kNibbleMask]);
+            out.push_back(kHex[uch & kNibbleMask]);
+        }
+    }
+    return out;
+}
+
+std::string_view StreamResponse::Text() const noexcept
+{
+    return {reinterpret_cast<const char*>(body.data()), body.size()};
+}
+
+bool StreamResponse::MatchesRange(std::uint64_t start, std::uint64_t count,
+                                  std::uint64_t total) const
+{
+    return status == 206 && error.empty() && count != 0 && body.size() == count &&
+           content_range == std::format("bytes {}-{}/{}", start, start + count - 1U, total);
+}
+
+std::string QuoteETag(std::string_view tag)
+{
+    if (tag.empty() || tag.starts_with('"') || tag.starts_with("W/") || tag == "*")
+    {
+        return std::string(tag);
+    }
+    return std::format("\"{}\"", tag);
+}
+
+bool IsStrongETag(std::string_view tag) noexcept
+{
+    return tag.size() >= 2U && tag.front() == '"' && tag.back() == '"' &&
+           std::ranges::all_of(tag.substr(1, tag.size() - 2),
+                               [](char c) { return c > ' ' && c <= '~' && c != '"'; });
+}
+
+std::string StreamRequest::Range() const
+{
+    return offset ? std::format("bytes={}-{}", *offset, *offset + max_bytes - 1U) : "";
+}
+
+StreamResponse CompositeTransport::GetStream(std::string_view uri, StreamRequest request) const
+{
+    UriParts parts{};
+    std::string_view host;
+    const auto prefix = uri.starts_with(kHTTPPrefix) ? kHTTPPrefix : kTransportHttpsPrefix;
+    if (!SplitUriAuthorityAndPath(uri, prefix, parts) || parts.authority.contains('@') ||
+        !detail::SplitHostAndPort(parts.authority, host) || uri.find_first_of("?#") != uri.npos ||
+        HasTraversalSegment(parts.raw_path) || request.max_bytes == 0U ||
+        (request.offset &&
+         *request.offset > std::numeric_limits<std::uint64_t>::max() - (request.max_bytes - 1U)) ||
+        (!request.if_match.empty() && !IsStrongETag(request.if_match)))
+    {
+        return {.error = "Invalid HTTP stream URL, range or validator"};
+    }
+    return detail::GetStreamBackend(std::string(uri), request);
 }
 
 bool IsLoopbackHTTPURL(std::string_view uri) noexcept
@@ -332,9 +386,9 @@ std::string NormalizeSourceUri(std::string_view raw)
         const std::string generic = candidate.lexically_normal().generic_string();
         if (generic.starts_with('/'))
         {
-            return "file://" + PercentEncodePath(generic);
+            return "file://" + EncodePath(generic);
         }
-        return "file:///" + PercentEncodePath(generic);
+        return "file:///" + EncodePath(generic);
     }
     if (core::fs::Exists(candidate))
     {
@@ -345,9 +399,9 @@ std::string NormalizeSourceUri(std::string_view raw)
             const std::string generic = abs.lexically_normal().generic_string();
             if (generic.starts_with('/'))
             {
-                return "file://" + PercentEncodePath(generic);
+                return "file://" + EncodePath(generic);
             }
-            return "file:///" + PercentEncodePath(generic);
+            return "file:///" + EncodePath(generic);
         }
     }
     return std::string(raw);

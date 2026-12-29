@@ -39,9 +39,8 @@ namespace
     return ec == std::errc{} ? code : 0;
 }
 
-[[nodiscard]] std::string ExtractLocationHeader(std::string_view headers)
+[[nodiscard]] std::string ExtractHeader(std::string_view headers, std::string_view prefix)
 {
-    constexpr std::string_view kLocationPrefix = "location:";
     std::size_t pos = 0U;
     while (pos < headers.size())
     {
@@ -52,9 +51,9 @@ namespace
         {
             line.remove_suffix(1U);
         }
-        if (core::string::StartsWithIgnoreCaseAscii(line, kLocationPrefix))
+        if (core::string::StartsWithIgnoreCaseAscii(line, prefix))
         {
-            line.remove_prefix(kLocationPrefix.size());
+            line.remove_prefix(prefix.size());
             return std::string(core::string::TrimAscii(line));
         }
         pos = end == std::string_view::npos ? headers.size() : end + 1U;
@@ -237,7 +236,7 @@ public:
 } // namespace
 
 bool ParseCurlHTTPResponse(std::vector<std::byte>& raw, std::size_t max_bytes, int& status_out,
-                           std::string& location_out)
+                           std::string& location_out, StreamResponse* stream)
 {
     constexpr std::string_view kHeaderSep = "\r\n\r\n";
     const std::string_view view(reinterpret_cast<const char*>(raw.data()), raw.size());
@@ -262,7 +261,12 @@ bool ParseCurlHTTPResponse(std::vector<std::byte>& raw, std::size_t max_bytes, i
             continue;
         }
         status_out = code;
-        location_out = ExtractLocationHeader(block);
+        location_out = ExtractHeader(block, "location:");
+        if (stream)
+        {
+            stream->etag = ExtractHeader(block, "etag:");
+            stream->content_range = ExtractHeader(block, "content-range:");
+        }
         if (raw.size() - offset > max_bytes)
         {
             return false;
@@ -271,6 +275,51 @@ bool ParseCurlHTTPResponse(std::vector<std::byte>& raw, std::size_t max_bytes, i
         return true;
     }
 }
+
+#ifdef ENGINE_STREAM_CURL_CLI
+StreamResponse GetStreamBackend(const std::string& url, StreamRequest request)
+{
+    const auto limit = std::to_string(request.max_bytes);
+    const auto range = "Range: " + request.Range();
+    const auto match = std::format("If-Match: {}", request.if_match);
+    for (const auto& exe : CurlCandidates())
+    {
+        std::vector<const char*> args{
+            exe.c_str(), "--disable",      "--globoff",         "--silent", "--include",
+            "--proto",   "=http,https",    "--connect-timeout", "10",       "--max-time",
+            "30",        "--max-filesize", limit.c_str()};
+        if (request.offset)
+        {
+            args.insert(args.end(), {"--header", range.c_str()});
+        }
+        if (!request.if_match.empty())
+        {
+            args.insert(args.end(), {"--header", match.c_str()});
+        }
+        args.insert(args.end(), {"--", url.c_str(), nullptr});
+        auto* proc = SpawnCurlProcessRaw(args);
+        if (!proc)
+        {
+            continue;
+        }
+        StreamResponse response;
+        bool exited = false;
+        int code = -1;
+        std::string location;
+        if (!ReadAndWaitCurlProcess(proc, PipeCapBytes(request.max_bytes), response.body,
+                                    response.error, exited, code) ||
+            !ParseCurlHTTPResponse(response.body, request.max_bytes, response.status, location,
+                                   &response) ||
+            !exited || code != 0)
+        {
+            response.error = "Invalid or oversized curl stream";
+            response.body.clear();
+        }
+        return response;
+    }
+    return {.error = "curl unavailable"};
+}
+#endif
 
 HTTPResult HTTPGetHop(std::string_view url, std::size_t max_bytes, std::string& redirect_out)
 {

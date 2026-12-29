@@ -106,6 +106,18 @@ void SetDisc(Options& options, std::string_view path)
     options.disc = path;
 }
 
+template <std::string Options::* Field>
+void SetStreamURL(Options& options, std::span<const char* const> args)
+{
+    const std::string_view url = args.front();
+    if (!url.starts_with("http://") && !url.starts_with("https://"))
+    {
+        options.parse_error = "streaming requires an http:// or https:// URL";
+        return;
+    }
+    options.*Field = url;
+}
+
 void ApplySettingOverride(Options& options, std::span<const char* const> args)
 {
     const std::string_view assignment = args[0];
@@ -410,6 +422,11 @@ constexpr OptionSpec kOptionSpecs[] = {
     {"--dump-textures", "", "--dump-textures DIR", "Developer",
      "Capture decoded textures on 4x cache misses in a fresh directory", 1,
      SetPath<&Options::texture_dump>, core::kPk4Enabled && core::kTexturePackEnabled},
+    {"--disc-url", "", "--disc-url URL", "Play",
+     "Stream a server disc or .bin/.iso via HTTP Range (optional --disc fallback)", 1,
+     SetStreamURL<&Options::disc_url>},
+    {"--vfs-url", "", "--vfs-url URL", "Play", "Stream indexed asset overrides from an HTTP server",
+     1, SetStreamURL<&Options::vfs_url>},
     {"--asset-pack", "", "--asset-pack PATH", "Play",
      "Apply verified local replacements from a ZIP pack or folder", 1,
      SetPath<&Options::asset_pack>, core::kPk4Enabled},

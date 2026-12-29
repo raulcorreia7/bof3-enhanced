@@ -50,6 +50,8 @@ inline constexpr int kHTTPRedirectPerm = 308;
 [[nodiscard]] bool IsGitHubApiUrl(std::string_view url) noexcept;
 [[nodiscard]] bool IsRedirectStatus(int status) noexcept;
 
+[[nodiscard]] StreamResponse GetStreamBackend(const std::string& url, StreamRequest request);
+
 [[nodiscard]] HTTPResult HTTPGetHop(std::string_view url, std::size_t max_bytes,
                                     std::string& redirect_out);
 [[nodiscard]] HTTPResult HTTPGetBackend(std::string_view url, std::size_t max_bytes,
@@ -73,6 +75,7 @@ FetchHttpsViaHTTPGet(std::string_view uri, std::size_t max_bytes, TransferPolicy
 [[nodiscard]] std::shared_ptr<const ITransport> MakePlatformFallbackTransport();
 
 [[nodiscard]] bool ParseCurlHTTPResponse(std::vector<std::byte>& raw, std::size_t max_bytes,
-                                         int& status_out, std::string& location_out);
+                                         int& status_out, std::string& location_out,
+                                         StreamResponse* stream = nullptr);
 
 } // namespace platform::net::detail
