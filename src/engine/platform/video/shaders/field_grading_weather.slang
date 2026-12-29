@@ -180,7 +180,7 @@ float3 surfaceReflection(float2 p, float2 maskToSrc, float3 base, float slope, f
         // Field UBO has no focal length. Test the entire wet path in depth
         // and leave projection-specific normal rejection to the lighting pass.
         float2 support = spriteSupport(q, actorHeight(tag));
-        weight *= floorVisibility(p, sampleViewDepth(p), support, 0.0);
+        weight *= floorVisibility(p, sampleViewDepth(p), support, 0.0, sampleActorDepth(q));
     }
     // Modulate reflectance instead of snapping the silhouette to a new column.
     weight *= 1.0 - (water ? 0.35 : 0.10) * saturate(abs(slope) * reflectParams.y);

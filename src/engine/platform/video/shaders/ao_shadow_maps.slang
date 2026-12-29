@@ -249,10 +249,10 @@ float casterCoverage(float2 q, float foot)
            lightViewFade(q, 3.0);
 }
 
-float floorContinuity(float2 p, float receiverZ, float2 support)
+float floorContinuity(float2 p, float receiverZ, float2 support, float2 caster)
 {
     if (shadowMapParams.y > 0.5 && (viewParams.w > 0.5 || receiverZ > 0.0))
-        return floorVisibility(p, receiverZ, support, shadowMapParams.x);
+        return floorVisibility(p, receiverZ, support, shadowMapParams.x, sampleActorDepth(caster));
     return lightViewFade(support, 3.0);
 }
 
@@ -271,6 +271,7 @@ float projectedSprite(float2 p, float2 cast, float receiverZ, int budget, float 
     float stride = reach / float(steps);
     float best = (solveByY ? abs(cast.y) : 0.65) * stride + 1.0;
     float foot = -1.0;
+    float2 caster = p;
     float bestH = -1.0;
     float2 invMask = 1.0 / float2(texSize2D(mask));
     // Two small footprints per interval retain thin horizontal weapons
@@ -303,6 +304,7 @@ float projectedSprite(float2 p, float2 cast, float receiverZ, int budget, float 
                                        : abs(sh - h) * 0.5 + abs(p.y - cast.y * sh - row);
                 if (error < best)
                 {
+                    caster = corner + float2(hits.x >= hits.y ? -0.5 : 0.5, 0.5);
                     foot = row;
                     best = error;
                     bestH = sh;
@@ -319,6 +321,7 @@ float projectedSprite(float2 p, float2 cast, float receiverZ, int budget, float 
                     foot = row;
                     best = error;
                     bestH = sh;
+                    caster = corner + float2(hits.w >= hits.z ? -0.5 : 0.5, -0.5);
                 }
             }
         }
@@ -331,7 +334,7 @@ float projectedSprite(float2 p, float2 cast, float receiverZ, int budget, float 
     if (height < 0.0 || height >= reach)
         return 0.0;
     float2 q = p - axis * height;
-    float visibility = floorContinuity(p, receiverZ, float2(floor(q.x) + 0.5, foot + 0.5));
+    float visibility = floorContinuity(p, receiverZ, float2(floor(q.x) + 0.5, foot + 0.5), caster);
     if (visibility <= 0.0)
         return 0.0;
     // The penumbra grows away from the boot. Sample in receiver space so
@@ -369,6 +372,7 @@ float contact(float2 p, float receiverZ, int flags, float2 baseDir, float streng
     float stepStride = (shortCast ? 0.85 : (longShadow ? 1.35 : 1.05)) * stride;
     float strongest = 0.0;
     float2 support = p;
+    float2 caster = p;
     float coverage = 0.0;
     float relief = 0.0;
 
@@ -413,6 +417,7 @@ float contact(float2 p, float receiverZ, int flags, float2 baseDir, float streng
                 if (weight > strongest)
                 {
                     support = spriteSupport(q, height);
+                    caster = q;
                     strongest = weight;
                 }
                 rayCov += weight;
@@ -430,7 +435,7 @@ float contact(float2 p, float receiverZ, int flags, float2 baseDir, float streng
     // unprojected sprite pixel itself always reads zero.
     float silhouette = smoothstep(0.0, shortCast ? 1.7 : 2.8, coverage);
     if (silhouette > 0.0)
-        silhouette *= floorContinuity(p, receiverZ, support);
+        silhouette *= floorContinuity(p, receiverZ, support, caster);
     if (!hasKey())
         density = 0.24;
     return (density + 0.08 * strength) * max(silhouette, 0.55 * smoothstep(0.0, 3.2, relief));
@@ -538,7 +543,7 @@ float traceRaymarchUmbra(float2 p, float centerDepth, float2 baseDir, float shad
 // A depth buffer measures the front surface only. Bound its thickness to keep a
 // foreground ledge from extending indefinitely behind a ray through another floor.
 float shadowBlocker(float2 q, float tag, float rayZ, float pixelZ, float thickness,
-                    float receiverFoot, float planeInvZ, inout int budget)
+                    float receiverFoot, float receiverZ, float planeInvZ, inout int budget)
 {
     if (int(tag * 255.0 + 0.5) == 253)
         return 0.0;
@@ -546,9 +551,13 @@ float shadowBlocker(float2 q, float tag, float rayZ, float pixelZ, float thickne
     {
         float height = clamp(actorHeight(tag), 0.0, 60.0);
         float2 center = floor(q) + 0.5;
-        if (abs(center.y + height - receiverFoot) < 1.5)
+        // A ray may leave and reenter a painted limb. Parts of one flat
+        // billboard share an exact R16 depth, even when their foot rows differ.
+        float support = sampleActorDepth(center);
+        if (support > 0.0 ? support == receiverZ : abs(center.y + height - receiverFoot) < 1.5)
             return 0.0;
-        float support = spriteSupportDepth(center, height);
+        if (support <= 0.0)
+            support = floorSupportDepth(resolveSpriteFloorSupport(spriteSupport(center, height)));
         if (support <= 0.0)
             return 0.0;
         // A billboard has coverage up to its painted silhouette and a thin foot plane.
@@ -694,7 +703,7 @@ float traceLightRay(float2 p, float z, float receiverFoot, float2 slope, LightRa
                 receiverFoot = -1000.0;
             float compareZ = tag < 0.9 ? rayZ : 1.0 / max(invRayZ, invZ + planeSlope * travel);
             float nearestPlane = invZ * (1.0 - dot(slope, floor(q) + 0.5 - p) + quantization * travel);
-            float hit = shadowBlocker(q, tag, compareZ, pixelZ, thickness, receiverFoot, nearestPlane, budget);
+            float hit = shadowBlocker(q, tag, compareZ, pixelZ, thickness, receiverFoot, z, nearestPlane, budget);
             if (hit <= 0.0)
                 continue;
             if (water && waveBlocker(q, tag))

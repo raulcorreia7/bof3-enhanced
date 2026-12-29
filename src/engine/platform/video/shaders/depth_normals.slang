@@ -1,12 +1,24 @@
 // Shared view-depth sampling and multi-scale surface normal reconstruction.
 // Requires Sampler2D texDepth, float4 maskRect, color_space, and light_surface.slang.
 
-float sampleViewDepth(float2 p)
+// Positive Z belongs to terrain. A negative value stores a billboard's
+// projected foot plane without turning the sprite into a solid surface.
+float layerDepth(float2 p)
 {
     int2 sz = texSize2D(texDepth);
     float2 local = clamp(p, float2(0.0, 0.0), max(maskRect.zw - 1.0, float2(0.0, 0.0)));
     int2 c = clamp(int2(maskRect.xy + local), int2(0, 0), sz - int2(1, 1));
     return texDepth.Load(int3(c, 0)).r;
+}
+
+float sampleViewDepth(float2 p)
+{
+    return max(0.0, layerDepth(p));
+}
+
+float sampleActorDepth(float2 p)
+{
+    return max(0.0, -layerDepth(p));
 }
 
 // Both points are expressed in logical pixels at the emitter's depth. The last
@@ -122,7 +134,8 @@ float floorSupportDepth(float2 support)
 
 float spriteSupportDepth(float2 p, float height)
 {
-    return floorSupportDepth(resolveSpriteFloorSupport(spriteSupport(p, height)));
+    float z = sampleActorDepth(p);
+    return z > 0.0 ? z : floorSupportDepth(resolveSpriteFloorSupport(spriteSupport(p, height)));
 }
 
 float lightViewFade(float2 p, float width)
@@ -179,7 +192,7 @@ float2 planeGradient(float2 p, float z, float span = 1.0)
 // A boot print can cross a continuous incline but cannot jump a ledge or
 // paint a wall. Even coplanar endpoints can straddle a hole in the depth map.
 // This check is only needed after finding a caster, never for empty ground.
-float floorVisibility(float2 p, float receiverZ, float2 support, float focal)
+float floorVisibility(float2 p, float receiverZ, float2 support, float focal, float actorZ = 0.0)
 {
     if (receiverZ <= 0.0)
         return 0.0;
@@ -220,6 +233,10 @@ float floorVisibility(float2 p, float receiverZ, float2 support, float focal)
     float2 tilt = slope * focal;
     float wall = max(tilt.y, abs(tilt.x) - max(-tilt.y, 0.0));
     float visible = 1.0 - smoothstep(0.85, 1.85, wall);
+    // A desk or ledge can hide the boots and look continuous in screen space.
+    // Fade as the supporting surface separates from the actor's own plane.
+    if (actorZ > 0.0)
+        visible *= 1.0 - smoothstep(0.01, 0.025, abs(footZ - actorZ) / actorZ);
     float planeError = abs((1.0 - dot(slope, span)) * (footZ / receiverZ) - 1.0);
     // R16 rounding in the local slope is amplified over a long shadow.
     float tolerance = 0.008 + min(extent, 48.0) * 0.001;

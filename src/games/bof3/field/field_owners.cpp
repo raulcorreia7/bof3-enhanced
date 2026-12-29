@@ -5,6 +5,7 @@
 #include "compat/psx/gpu/video.h"
 #include "engine/core/math/endian.h"
 #include "engine/core/math/hash.h"
+#include "games/bof3/field/combatant_visuals.h"
 #include "games/bof3/field/field_assets.h"
 #include "games/bof3/field/field_environment.h"
 #include "games/bof3/field/painted_shadows.h"
@@ -544,6 +545,10 @@ extern "C"
 
     // Unanchored billboards use the placement word for the original view depth.
     constexpr u32 kMapSpriteOwner = 4U;
+    // Anchored owners also need the placement word for XY and the pose word
+    // for the original cell list. A grounded span stores its byte count and Z
+    // in the two halves of the range end. Other records keep absolute offsets.
+    constexpr u8 kGroundedOwner = kMapSpriteOwner | 1U;
 
     static bool MapCommandAddress(u32 address)
     {
@@ -570,7 +575,7 @@ extern "C"
                              << (kHalfWordBits + BYTE_WIDTH);
             return {owner.decal_slot | phase | step, kDecalOwner};
         }
-        if (owner.projection.sprite_depth > 0.0F)
+        if (!owner.anchored && owner.projection.sprite_depth > 0.0F)
         {
             return {std::bit_cast<u32>(owner.projection.sprite_depth), kMapSpriteOwner};
         }
@@ -594,13 +599,18 @@ extern "C"
             for (unsigned i = 0; i < s_field_owner_count; ++i)
             {
                 const FieldOwner* owner = &s_field_owners[i];
-                const auto placement = EncodePlacement(*owner);
+                auto placement = EncodePlacement(*owner);
+                const auto begin =
+                    static_cast<u32>(reinterpret_cast<uintptr_t>(owner->begin) - base);
+                auto end = static_cast<u32>(reinterpret_cast<uintptr_t>(owner->end) - base);
+                const auto depth = owner->projection.sprite_depth;
+                if (owner->anchored && ValidSpriteDepth(depth) && end - begin <= UINT16_MAX)
+                {
+                    placement.flags |= kGroundedOwner;
+                    end = (end - begin) | (static_cast<u32>(depth) << kHalfWordBits);
+                }
                 const u32 words[kOwnerWords] = {
-                    (u32)((uintptr_t)owner->begin - base),
-                    (u32)((uintptr_t)owner->end - base),
-                    owner->address,
-                    placement.value,
-                    placement.flags,
+                    begin, end, owner->address, placement.value, placement.flags,
                 };
                 memcpy(out + sizeof(header) + (static_cast<size_t>(i) * kOwnerBytes), words,
                        sizeof(words));
@@ -616,6 +626,17 @@ extern "C"
         return static_cast<u8>(flags >> BYTE_WIDTH);
     }
 
+    static u32 DecodeOwnerRange(u32 (&words)[kOwnerWords])
+    {
+        if (static_cast<u8>(words[kOwnerFlagsWord]) != kGroundedOwner)
+        {
+            return 0U;
+        }
+        const u32 depth = words[1] >> kHalfWordBits;
+        words[1] = words[0] + static_cast<u16>(words[1]);
+        return depth;
+    }
+
     static bool ValidOwnerRanges(const u8* entries, size_t count, size_t edges)
     {
         u32 previous = 0;
@@ -625,7 +646,9 @@ extern "C"
             memcpy(words, entries + i * kOwnerBytes, sizeof(words));
             const auto cells = OwnerEdges(words[kOwnerFlagsWord]);
             const auto flags = words[kOwnerFlagsWord];
-            const auto anchored = static_cast<u8>(flags);
+            const auto kind = static_cast<u8>(flags);
+            const auto depth = DecodeOwnerRange(words);
+            const bool grounded = kind == kGroundedOwner && depth != 0U && depth % 4U == 0U;
             if (words[0] < previous || words[0] >= words[1] || words[1] > 2 * kPrimPageBytes)
             {
                 return false;
@@ -647,8 +670,8 @@ extern "C"
                     return false;
                 }
             }
-            else if ((!words[2] && flags) || anchored > 1U || cells > edges ||
-                     (cells && (!anchored || words[1] - words[0] != cells * sizeof(POLY_FT4))))
+            else if ((!words[2] && flags) || (kind > 1U && !grounded) || cells > edges ||
+                     (cells && (!kind || words[1] - words[0] != cells * sizeof(POLY_FT4))))
             {
                 return false;
             }
@@ -751,9 +774,11 @@ extern "C"
         {
             u32 words[kOwnerWords];
             memcpy(words, data + static_cast<size_t>(i) * kOwnerBytes, sizeof(words));
+            const auto depth = DecodeOwnerRange(words);
             const auto placement = words[kOwnerAnchorWord];
             const bool decal = words[kOwnerFlagsWord] == kDecalOwner;
             psx::FieldProjection projection{};
+            projection.sprite_depth = static_cast<float>(depth);
             if (decal)
             {
                 projection.phase = static_cast<u8>(placement >> kHalfWordBits);
@@ -1054,6 +1079,14 @@ extern "C"
                 entry->world_y = static_cast<float>(wy);
                 entry->world_z = static_cast<float>(wz);
                 entry->has_world_pos = 1U;
+                // The same RotTransPers that positioned these cells returned SZ3 / 4.
+                // The floor visible beneath a hidden boot can be a table or railing.
+                constexpr int kMaxOtz = UINT16_MAX / 4;
+                if (sprite->screen_depth > 0 && sprite->screen_depth <= kMaxOtz)
+                {
+                    entry->projection.sprite_depth =
+                        bof3::FallbackDepthViewZ(static_cast<s16>(sprite->screen_depth));
+                }
                 // Capture the pose that owns the submitted packets. By presentation
                 // the live battler can already have advanced to a different cell list.
                 if (g_GameArea.area_id == AREA_ID_EDEN_TEEPO_FIGHT && sprite->script_section == 0 &&
@@ -1158,8 +1191,8 @@ extern "C"
     // without classifying the sprite as a perspective-mapped terrain polygon.
     static void CaptureMapSprite(FieldOwner& owner)
     {
-        if (owner.part_count != 0 || owner.end - owner.begin != sizeof(POLY_FT4) ||
-            !MapCommandAddress(owner.address))
+        if (owner.anchored || owner.part_count != 0 ||
+            owner.end - owner.begin != sizeof(POLY_FT4) || !MapCommandAddress(owner.address))
         {
             return;
         }
@@ -1416,6 +1449,11 @@ extern "C"
                                                       psx::FieldProjection& projection)
     {
         const auto* owner = FindFieldOwner(static_cast<const u8*>(packet));
+        if (owner && owner->anchored)
+        {
+            projection = owner->projection;
+            return nullptr;
+        }
         if (!owner || owner->begin + offsetof(POLY_FT4, r0) != packet ||
             owner->end - owner->begin != sizeof(POLY_FT4))
         {

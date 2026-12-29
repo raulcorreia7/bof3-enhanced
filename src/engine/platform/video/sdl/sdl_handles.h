@@ -666,6 +666,8 @@ struct ProjectedPoint
 {
     float x = 0;
     float y = 0;
+    // On a draw vertex, positive values enable perspective. Zero keeps integer
+    // XY, -1 selects subpixel XY and values below -1 carry a flat actor's foot Z.
     float depth = 0;
 };
 

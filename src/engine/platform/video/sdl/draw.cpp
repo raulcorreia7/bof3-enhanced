@@ -2589,7 +2589,15 @@ extern "C"
         auto& motion = ActiveGPU().motion_state.motion;
         motion.sources = {};
         motion.pending_preproj = {};
-        motion.pending_sprite_depth = 0.0F;
+        psx::FieldProjection projection{};
+        const auto& present = ActiveGPU().present;
+        const auto& lights = present.light_controls;
+        if (motion.owner.anchored && present.scene_layer == psx::SceneLayer::World &&
+            (lights.diorama_details || (lights.modern_shadows && present.soft_shadows != 0)))
+        {
+            psx::FindProjection(packets, &projection);
+        }
+        motion.pending_sprite_depth = projection.sprite_depth;
         motion.owner_part = 0;
         const auto code = static_cast<std::uint8_t>((packets[0] >> kTopByteShift) & kByteMask);
         if ((code & kPrimLineFlag) == 0 && (code & kPrimTriangle) != 0)

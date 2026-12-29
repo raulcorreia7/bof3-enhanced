@@ -750,7 +750,7 @@ void QueueFixture(GPUContext& gpu, std::span<const GPUVertex> vertices, bool wic
     const auto& display = gpu.present.pages[page];
     FixtureMotion binding{.draw_tick = frame.draw_tick,
                           .kind = kind,
-                          .sprite_depth = frame.pending_sprite_depth,
+                          .sprite_depth = frame.owner.anchored ? 0.0F : frame.pending_sprite_depth,
                           .offset_x = gpu.draw_offset_x,
                           .offset_y = gpu.draw_offset_y - static_cast<int>(page) * kPageHeight};
     const auto sample = MeasureFixture(display, binding, vertices, 1.0F);
@@ -1088,7 +1088,8 @@ void ApplyProjection(const GPUPacketWord* packets,
         return;
     }
     std::array<PreciseVertex, kQuadVertices> fallback_points{};
-    const bool layer = vertices.size() == kQuadVertices && vertices.front().a != kOpaqueAlpha &&
+    const bool layer = !gpu.motion_state.motion.owner.anchored &&
+                       vertices.size() == kQuadVertices && vertices.front().a != kOpaqueAlpha &&
                        !gpu.motion_state.motion.in_overlay_layer &&
                        gpu.present.light_controls.diorama_details;
     psx::FieldProjection projection{};
@@ -1572,7 +1573,9 @@ void ApplySpriteOffset(std::array<GPUVertex, kQuadVertices>& quad)
     const bool joined = !owner.edges.Empty() &&
                         ActiveGPU().present.light_controls.diorama_details &&
                         ActiveGPU().present.scene_layer != psx::SceneLayer::Overlay;
-    if (!joined && !pose && offset.x == 0 && offset.y == 0)
+    const float footZ = ActiveGPU().motion_state.motion.pending_sprite_depth;
+    const bool foot = owner.anchored && footZ > 1.0F && depth == 0.0F;
+    if (!joined && !pose && !foot && offset.x == 0 && offset.y == 0)
     {
         return;
     }
@@ -1581,15 +1584,16 @@ void ApplySpriteOffset(std::array<GPUVertex, kQuadVertices>& quad)
         auto& vertex = quad[i];
         vertex.x = static_cast<std::int16_t>(vertex.x + offset.x);
         vertex.y = static_cast<std::int16_t>(vertex.y + offset.y);
-        if (pose || joined)
+        if (pose || joined || foot)
         {
             // FT4 corners are ordered top-left, top-right, bottom-left, bottom-right.
             // Keep the command's integer coordinates for the canonical VRAM draw.
             const float dx = joined ? ((i & 1U) ? owner.edges.right : owner.edges.left) : 0;
             const float dy = joined && i >= 2U ? owner.edges.bottom : 0;
+            const float z = foot ? -footZ : -1.0F;
             vertex.projected = {static_cast<float>(vertex.x) + owner.sub_x + dx,
                                 static_cast<float>(vertex.y) + owner.sub_y + dy,
-                                depth > 0.0F ? depth : -1.0F};
+                                depth > 0.0F ? depth : z};
         }
         else if (vertex.projected.depth != 0.0F)
         {

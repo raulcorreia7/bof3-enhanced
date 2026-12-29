@@ -4283,7 +4283,7 @@ void CheckLinearScenePixel(platform::gfx::detail::PostSlot slot, std::uint8_t bl
 
 // The last sample in a four-cell interval can be the only real blocker.
 // Three rejected candidates must not hide a thin wall. A depth gap ends the ray.
-void CheckThinWallVisibility(SDL_GPUTexture* clear)
+void CheckReceiverVisibility(SDL_GPUTexture* scene, SDL_GPUTexture* clear)
 {
     namespace gpu = platform::gfx::detail;
     constexpr int kWidth = 32;
@@ -4306,8 +4306,8 @@ void CheckThinWallVisibility(SDL_GPUTexture* clear)
     }
     gpu::LightView view{};
     view.rect = {0, 0, kWidth, kHeight};
-    view.ubo = {.src_w = kWidth,
-                .src_h = kHeight,
+    view.ubo = {.src_w = 1,
+                .src_h = 1,
                 .dst_w = kWidth,
                 .dst_h = kHeight,
                 .preset = 1,
@@ -4322,10 +4322,8 @@ void CheckThinWallVisibility(SDL_GPUTexture* clear)
     mod.pos_zr[0] = {3.5F, kRow + 0.5F, 1, 80};
     mod.local_params[0] = {1, 0.12F, 0, 0};
 
-    const auto visibility = [&](std::uint8_t tag, std::uint8_t strip_z, bool wall, int columns = 3)
+    const auto sample = [&](int px, int py, const auto& paint)
     {
-        // Depth is normalized to the flat receiver. Store it in red so the
-        // small fixture can use the same upload format on all adapters.
         constexpr Uint32 kBytes = kWidth * kHeight * gpu::kRgbaBytesPerPixel;
         Uint32 offset = 0;
         auto* data = gpu::MapUploadTransfer(2U * kBytes, offset);
@@ -4334,20 +4332,7 @@ void CheckThinWallVisibility(SDL_GPUTexture* clear)
             return -1;
         }
         std::fill_n(data, 2U * kBytes, 0);
-        for (int y = 0; y < kHeight; ++y)
-        {
-            for (int x = 0; x < kWidth; ++x)
-            {
-                const bool strip = x > kWall && x <= kWall + columns;
-                const auto i = GridIdx(x, y, kWidth) * gpu::kRgbaBytesPerPixel;
-                data[i + 3] = strip ? tag : kFloor;
-                data[kBytes + i] = strip ? strip_z : kFloor;
-            }
-            if (wall)
-            {
-                data[kBytes + GridIdx(kWall, y, kWidth) * gpu::kRgbaBytesPerPixel] = kRaised;
-            }
-        }
+        paint(data, data + kBytes);
         auto& res = gpu::ActiveGPU().res;
         SDL_UnmapGPUTransferBuffer(res.device.get(), res.upload_transfer.Get());
         if (!gpu::UploadTransferToTexture(mask, offset, kWidth, view.rect) ||
@@ -4356,12 +4341,35 @@ void CheckThinWallVisibility(SDL_GPUTexture* clear)
             return -1;
         }
         SDL_GPUTexture* vis = nullptr;
-        gpu::GatherAoShadow(gpu::AcquireCmd(), view, clear, mask, clear, depth, {}, 0.0F, 1.0F, mod,
+        gpu::GatherAoShadow(gpu::AcquireCmd(), view, scene, mask, clear, depth, {}, 0.0F, 1.0F, mod,
                             true, vis);
         std::array<std::uint8_t, 4> pixel{};
-        return vis && gpu::DownloadTextureRegion(vis, kReceiver, kRow, 1, 1, pixel.data())
+        return vis && gpu::DownloadTextureRegion(vis, px, py, 1, 1, pixel.data())
                    ? static_cast<int>(pixel[1])
                    : -1;
+    };
+    const auto visibility = [&](std::uint8_t tag, std::uint8_t strip_z, bool wall, int columns = 3)
+    {
+        // Depth is normalized to the flat receiver. Store it in red so the
+        // small fixture can use the same upload format on all adapters.
+        return sample(kReceiver, kRow,
+                      [&](auto* data, auto* z)
+                      {
+                          for (int y = 0; y < kHeight; ++y)
+                          {
+                              for (int x = 0; x < kWidth; ++x)
+                              {
+                                  const bool strip = x > kWall && x <= kWall + columns;
+                                  const auto i = GridIdx(x, y, kWidth) * gpu::kRgbaBytesPerPixel;
+                                  data[i + 3] = strip ? tag : kFloor;
+                                  z[i] = strip ? strip_z : kFloor;
+                              }
+                              if (wall)
+                              {
+                                  z[GridIdx(kWall, y, kWidth) * gpu::kRgbaBytesPerPixel] = kRaised;
+                              }
+                          }
+                      });
     };
     const int blocked = visibility(kFloor, kFloor, true);
     CHECK(blocked == 0);
@@ -4376,6 +4384,76 @@ void CheckThinWallVisibility(SDL_GPUTexture* clear)
         }
     }
     CHECK(visibility(0, 0, true) == 255);
+
+    // The projected foot is on the floor, then hidden behind a tabletop.
+    // The same sprite outline must cast only on the support at its own depth.
+    depth = gpu::EnsurePostTarget(depths, kWidth, kHeight, SDL_GPU_TEXTUREFORMAT_R16_FLOAT);
+    CHECK(depth != nullptr);
+    if (!depth)
+    {
+        return;
+    }
+    mod.shadow_params[0] = 1.0F;
+    constexpr int kCenter = kWidth / 2;
+    constexpr int kFeet = kRow + 2;
+    constexpr std::uint16_t kUnit = 15U << 10U; // Binary16 1.0
+    constexpr std::uint16_t kOnFloor = (1U << 15U) | kUnit;
+    constexpr std::uint16_t kBehind = kOnFloor + 64U; // Negative Z at 1.0625
+    const auto foot = [&](std::uint16_t actor_z)
+    {
+        return sample(kCenter, kFeet + 1,
+                      [&](auto* data, auto* z)
+                      {
+                          for (int y = 0; y < kHeight; ++y)
+                          {
+                              for (int x = 0; x < kWidth; ++x)
+                              {
+                                  const bool pose =
+                                      x >= kCenter - 2 && x <= kCenter + 2 && y >= 2 && y < kFeet;
+                                  const auto i = GridIdx(x, y, kWidth);
+                                  const std::uint16_t plane = pose ? actor_z : kUnit;
+                                  std::memcpy(z + i * sizeof(plane), &plane, sizeof(plane));
+                                  data[i * gpu::kRgbaBytesPerPixel + 3] =
+                                      pose ? static_cast<std::uint8_t>(64 + 2 * (kFeet - y))
+                                           : kFloor;
+                              }
+                          }
+                      });
+    };
+    const int on_floor = foot(kOnFloor);
+    CHECK(on_floor >= 0);
+    CHECK(on_floor < 200);
+    CHECK(foot(0) == on_floor);
+    CHECK(foot(kBehind) == 255);
+
+    // A ray between painted limbs must not shadow the same billboard.
+    // A nearer sprite can still cast even when their feet share one row.
+    mod.pos_zr[0][2] = 63.0F / 64.0F;
+    const auto limb = [&](std::uint16_t blocker, int gap, int height)
+    {
+        return sample(
+            kReceiver, kRow,
+            [&](auto* data, auto* z)
+            {
+                for (int y = 0; y < kHeight; ++y)
+                {
+                    for (int x = 0; x < kWidth; ++x)
+                    {
+                        const bool left = x >= kWall && x <= kCenter;
+                        const bool right = x > kCenter + gap && x <= kReceiver + 1;
+                        const auto i = GridIdx(x, y, kWidth);
+                        const std::uint16_t plane = left ? blocker : (right ? kOnFloor : kUnit);
+                        std::memcpy(z + i * sizeof(plane), &plane, sizeof(plane));
+                        data[i * gpu::kRgbaBytesPerPixel + 3] =
+                            left ? 70 : (right ? static_cast<std::uint8_t>(70 + height) : kFloor);
+                    }
+                }
+            });
+    };
+    constexpr std::uint16_t kNearer = kOnFloor - 16U; // Negative Z at 127/128
+    CHECK(limb(kOnFloor, 3, 0) == 255);
+    CHECK(limb(kOnFloor, 0, 6) == 255);
+    CHECK(limb(kNearer, 0, 0) == blocked);
 }
 
 // An indoor matte surface sees two lamps through the same neutral cascade field.
@@ -4466,7 +4544,7 @@ void CheckLightReceivers()
     CHECK(edge[3][0] == 112);
     mod.key = {};
     CHECK(render(white, 2)[0] == edge[1]);
-    CheckThinWallVisibility(clear);
+    CheckReceiverVisibility(scene, clear);
 }
 
 void CheckDioramaLighting()

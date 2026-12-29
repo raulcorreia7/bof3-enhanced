@@ -541,7 +541,8 @@ bool EvaluatePreProjPoint(const FieldMotion::MotionDelta& d, float alpha,
 }
 
 bool EvaluateAnchorPoint(const FieldMotion::MotionDelta& d, float alpha,
-                         const CameraPairContext& cam, float& out_x, float& out_y) noexcept
+                         const CameraPairContext& cam, float& out_x, float& out_y,
+                         float& out_depth) noexcept
 {
     if (!d.has_world_anchor || !cam.valid)
     {
@@ -566,6 +567,7 @@ bool EvaluateAnchorPoint(const FieldMotion::MotionDelta& d, float alpha,
         return false;
     }
     constexpr float kSubpixelQuant = 16.0F;
+    out_depth = iz;
     out_x = d.to_x + (std::round((ix - tx) * kSubpixelQuant) / kSubpixelQuant);
     out_y = d.to_y + (std::round((iy - ty) * kSubpixelQuant) / kSubpixelQuant);
     return true;
@@ -579,9 +581,9 @@ bool EvaluateMotionPoint(const FieldMotion::MotionDelta& d, float alpha,
     {
         return false;
     }
-    if (EvaluateAnchorPoint(d, alpha, cam, out_x, out_y))
+    if (EvaluateAnchorPoint(d, alpha, cam, out_x, out_y, out_depth))
     {
-        out_depth = d.to_depth;
+        out_depth = d.to_depth < -1.0F ? -out_depth : d.to_depth;
         return true;
     }
     if (EvaluatePreProjPoint(d, alpha, cam, reproject_unmatched, out_x, out_y, out_depth))
@@ -596,7 +598,7 @@ bool EvaluateMotionPoint(const FieldMotion::MotionDelta& d, float alpha,
     out_y = d.from_y + ((d.to_y - d.from_y) * alpha);
     out_depth = (d.from_depth > 0.0F && d.to_depth > 0.0F)
                     ? (d.from_depth + ((d.to_depth - d.from_depth) * alpha))
-                    : -1.0F;
+                    : std::min(-1.0F, d.to_depth);
     return true;
 }
 
@@ -624,10 +626,10 @@ FieldMotion::MotionDelta MakeStaticDelta(const GPUVertex& source,
                                          bool is_overlay) noexcept
 {
     const bool has_sub = source.projected.depth != 0.0F;
-    const bool has_persp = source.projected.depth > 0.0F;
+    const bool has_depth = source.projected.depth > 0.0F || source.projected.depth < -1.0F;
     const float px = has_sub ? source.projected.x : static_cast<float>(source.x);
     const float py = has_sub ? source.projected.y : static_cast<float>(source.y);
-    const float depth = has_persp ? source.projected.depth : 0.0F;
+    const float depth = has_depth ? source.projected.depth : 0.0F;
     return FieldMotion::MotionDelta{
         .from_x = px,
         .from_y = py,
@@ -671,7 +673,8 @@ void StoreMotionPoint(GPUVertex& vertex, const GPUVertex& current, float x, floa
     };
     vertex.x = pixel(x, current.projected.x, current.x);
     vertex.y = pixel(y, current.projected.y, current.y);
-    vertex.projected = {x * units, y * units, depth > 0.0F ? depth : (snap ? 0.0F : -1.0F)};
+    vertex.projected = {x * units, y * units,
+                        depth > 0.0F || depth < -1.0F ? depth : (snap ? 0.0F : -1.0F)};
 }
 
 void ApplyFallbackMidpoint(GPUVertex& vertex, const GPUVertex& origin, const GPUVertex& current,
@@ -874,7 +877,7 @@ FieldMotion::Surface* FindNamedSurface(FieldMotion::Page& previous, std::size_t 
 
 void ComputeWorldAnchorShift(const FieldMotion::Anchor& prev_anchor,
                              const psx::PrimitiveOwner& cur_owner, const CameraPairContext& cam,
-                             float& shift_x, float& shift_y) noexcept
+                             float& shift_x, float& shift_y, float& depth) noexcept
 {
     if (!prev_anchor.has_world_pos || !cur_owner.has_world_pos || !cam.valid)
     {
@@ -892,7 +895,7 @@ void ComputeWorldAnchorShift(const FieldMotion::Anchor& prev_anchor,
     world_delta.has_world_anchor = true;
     float mx = 0.0F;
     float my = 0.0F;
-    if (EvaluateAnchorPoint(world_delta, kMidpointAlpha, cam, mx, my))
+    if (EvaluateAnchorPoint(world_delta, kMidpointAlpha, cam, mx, my, depth))
     {
         shift_x = (world_delta.to_x - mx) * kHalfPixelScale;
         shift_y = (world_delta.to_y - my) * kHalfPixelScale;
@@ -980,12 +983,18 @@ void TrackAnchoredVertices(FieldMotion& motion, std::size_t count)
     const auto& cam = GetCachedMidpointCamera(motion);
     float shift_x = raw_dx;
     float shift_y = raw_dy;
-    ComputeWorldAnchorShift(*origin, owner, cam, shift_x, shift_y);
+    float depth = 0.0F;
+    ComputeWorldAnchorShift(*origin, owner, cam, shift_x, shift_y, depth);
     const int unit = snap ? 2 : 1;
     const int dx = static_cast<int>(std::lround(shift_x)) / unit * unit;
     const int dy = static_cast<int>(std::lround(shift_y)) / unit * unit;
     for (std::size_t i = 0; i < count; ++i)
     {
+        auto& z = motion.vertices[base + i].projected.depth;
+        if (z < -1.0F && depth > 1.0F)
+        {
+            z = -depth;
+        }
         ShiftAnchoredMotionVertex(motion, base + i, raw_dx, raw_dy, dx, dy, shift_x, shift_y, snap,
                                   record_frac, *origin, owner);
     }

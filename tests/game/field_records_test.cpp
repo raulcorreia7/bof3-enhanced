@@ -260,9 +260,26 @@ TEST_CASE("A stationary field retains the camera and signed corners of each draw
     g_GfxPrimCursor += sizeof(POLY_FT4);
     Port_EndFieldDraw();
     record[3] = previous_type;
+    // Each cell must retain the depth used when this pose was projected,
+    // even after the guest advances the actor or a checkpoint is restored.
+    static Actor actor{};
+    // Eden's wing stitch also needs the submitted pose after the frame changes.
+    constexpr std::uint16_t kPose = 24;
+    const auto area = g_GameArea.area_id;
+    g_GameArea.area_id = AREA_ID_EDEN_TEEPO_FIGHT;
+    actor.range_54.table = MEM_PTR(s8, AREA_SCRIPT_TABLE);
+    actor.frame_cells = kPose;
+    actor.screen_depth = 1125;
+    Port_BeginFieldSprite(&actor);
+    g_GfxPrimCursor += 2 * sizeof(POLY_FT4);
+    Port_EndFieldDraw();
+    actor.range_54.table = nullptr;
+    actor.frame_cells = 0;
+    actor.screen_depth = 0;
+    g_GameArea.area_id = area;
     g_GfxPrimCursor = cursor;
     const auto* draw = overlay + offsetof(POLY_FT4, r0);
-    const auto check_decal = [&]()
+    const auto check_placements = [&]()
     {
         psx::FieldProjection scroll{};
         const auto* projection = psx::FindProjection(draw, &scroll);
@@ -274,10 +291,16 @@ TEST_CASE("A stationary field retains the camera and signed corners of each draw
         CHECK(psx::FindProjection(draw + sizeof(POLY_FT4), &scroll) == nullptr);
         CHECK(scroll.step == 0U);
         CHECK(scroll.sprite_depth == 3285.0F);
-        CHECK(psx::FindProjection(draw + 2 * sizeof(POLY_FT4), &scroll) == nullptr);
+        for (const int part : {2, 3})
+        {
+            CHECK(psx::FindProjection(draw + part * sizeof(POLY_FT4), &scroll) == nullptr);
+            CHECK(scroll.sprite_depth == 4500.0F);
+            CHECK(psx::FindPrimitiveOwner(draw + part * sizeof(POLY_FT4)).pose == kPose);
+        }
+        CHECK(psx::FindProjection(draw + 4 * sizeof(POLY_FT4), &scroll) == nullptr);
         CHECK(scroll.sprite_depth == 0.0F);
     };
-    check_decal();
+    check_placements();
     SetGeomScreen(256);
     std::vector<std::uint8_t> saved;
     psx::AppendSceneOwners(saved);
@@ -290,7 +313,7 @@ TEST_CASE("A stationary field retains the camera and signed corners of each draw
     psx::RestoreSceneOwners(empty);
     psx::RestoreSceneOwners(saved);
     CHECK(ReadGeomScreen() == 256);
-    check_decal();
+    check_placements();
     for (unsigned bank = 0; bank < GFX_BUFFER_COUNT; ++bank)
     {
         const auto* points = psx::FindProjection(&g_AreaCellPrims[1][bank].r0);

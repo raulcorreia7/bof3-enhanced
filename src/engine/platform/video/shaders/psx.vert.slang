@@ -71,7 +71,9 @@ PsxVertStageOut main(PsxVertIn input)
     if (!isPoly && (texWord & kFlagExtraCell) != 0u && vertexUbo.canonical != 0u)
         o.position = float4(0.0, 0.0, -1.0, 1.0);
     // Reciprocal Z is affine on screen, even for the logical mask with affine PS1 UVs.
-    o.v.vInvViewDepth = input.projected.z > 0.0 ? 1.0 / input.projected.z : 0.0;
+    // Flat actors use negative depths below the subpixel sentinel (-1).
+    bool measured = input.projected.z > 0.0 || input.projected.z < -1.0;
+    o.v.vInvViewDepth = measured ? 1.0 / input.projected.z : 0.0;
 
     o.v.vertexColor = input.color;
     int2 sampledUV = input.uv;

@@ -32,7 +32,7 @@ LightMaskOut makeOutput(float4 color, float invZ)
 {
     LightMaskOut o;
     o.fragColor = color;
-    o.outSceneDepth = float4(invZ > 0.0 ? min(1.0 / invZ, 65504.0) : 0.0, 0.0, 0.0, 1.0);
+    o.outSceneDepth = float4(invZ != 0.0 ? clamp(1.0 / invZ, -65504.0, 65504.0) : 0.0, 0.0, 0.0, 1.0);
     return o;
 }
 #else
@@ -139,7 +139,9 @@ LightMaskOut main(PsxVertOut v)
     if (tag > 252.5 && tag < 254.5)
         coverage = 0.94;
     bool transient = semi || isOpaqueEffect || isBattleFxPage;
-    float invZ = !semi && coverage >= 0.9 && !(shadowMask && transient) ? v.vInvViewDepth : 0.0;
+    float invZ = !semi && coverage >= 0.9 && !(shadowMask && transient) ? max(v.vInvViewDepth, 0.0) : 0.0;
+    if (shadowMask && coverage < 0.9 && !semi)
+        invZ = min(v.vInvViewDepth, 0.0);
     // Authored masks replace automatic lamps and thresholds, including explicitly dark texels.
     if (v.textureMode != 0u && fragUbo.texScaleRect.w > 0)
     {

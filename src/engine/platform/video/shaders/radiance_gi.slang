@@ -319,6 +319,7 @@ float evalFootContactShadow(float2 p, float luma, float strength)
     float footOcc = 0.0;
     float nearest = 0.0;
     float2 support = p;
+    float2 caster = p;
     static const float2 cTaps[5] = {
         float2(0.0, -1.5), float2(-1.5, -2.5), float2(1.5, -2.5),
         float2(0.0, -3.5), float2(0.0, -5.0)
@@ -340,7 +341,8 @@ float evalFootContactShadow(float2 p, float luma, float strength)
             float weight = cWeights[i] * contact;
             if (weight > nearest)
             {
-                support = spriteSupport(p + cTaps[i], actorHeight(m));
+                caster = p + cTaps[i];
+                support = spriteSupport(caster, actorHeight(m));
                 nearest = weight;
             }
             footOcc += weight;
@@ -350,7 +352,7 @@ float evalFootContactShadow(float2 p, float luma, float strength)
         return 0.0;
     float depthWeight = lightViewFade(support, 3.0);
     if (depthWetParams.y > 0.5 && viewParams.w > 0.5)
-        depthWeight = floorVisibility(p, sampleViewDepth(p), support, viewParams.z);
+        depthWeight = floorVisibility(p, sampleViewDepth(p), support, viewParams.z, sampleActorDepth(caster));
     if (localCtrl.z > 0.5)
         strength *= 0.58;
     return clamp(footOcc * 0.38 * strength * depthWeight * smoothstep(0.03, 0.14, luma), 0.0, 0.38);

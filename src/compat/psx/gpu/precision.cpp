@@ -401,7 +401,8 @@ const PreciseVertex* FindProjection(const void* packet, FieldProjection* field) 
         *field = {};
         if (s_tracking && s_hooks.field)
         {
-            if (const auto* corners = s_hooks.field(packet, *field))
+            if (const auto* corners = s_hooks.field(packet, *field);
+                corners || field->sprite_depth > 0.0F)
             {
                 return corners;
             }
