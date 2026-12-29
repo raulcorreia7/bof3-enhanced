@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["fonttools==4.69.1", "pillow==13.0.0", "skia-pathops==0.9.2"]
+# dependencies = ["fonttools==4.69.1", "freetype-py==2.5.1", "skia-pathops==0.9.2"]
 # ///
 """Build both BOF3 Modern weights and, optionally, a private 4x dialogue pack.
 
@@ -12,10 +12,14 @@ For Enhanced builds that scan PK4, copy modern-font.zip to mods/modern-font.pk4.
 
 import argparse
 import io
+import struct
+import sys
 import unicodedata
 import zipfile
+import zlib
 from pathlib import Path
 
+import freetype
 import pathops
 from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.cu2quPen import Cu2QuPen
@@ -23,7 +27,9 @@ from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.svgLib.path import parse_path
 from fontTools.ttLib import newTable
 from fontTools.ttLib.tables._k_e_r_n import KernTable_format_0
-from PIL import Image, ImageChops, ImageFont
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from media import parse_png  # noqa: E402
 
 # Hand-drawn stroke masters in tenths of a dialogue texel, y down. The narrow
 # shoulders, barred I, high M vertex, upright W and double-loop g follow the
@@ -372,63 +378,166 @@ DIALOGUE = (
 SCALE = 4
 
 
-def texture_name(cell, palette):
+def encode_png(width: int, height: int, color_type: int, raw: bytes) -> bytes:
+    stride = width * (3 if color_type == 2 else 1)
+    scanlines = b"".join(b"\x00" + raw[y * stride : (y + 1) * stride] for y in range(height))
+
+    def chunk(tag: bytes, payload: bytes) -> bytes:
+        crc = zlib.crc32(tag + payload) & 0xFFFFFFFF
+        return struct.pack(">I4s", len(payload), tag) + payload + struct.pack(">I", crc)
+
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, color_type, 0, 0, 0)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", ihdr)
+        + chunk(b"IDAT", zlib.compress(scanlines, level=9))
+        + chunk(b"IEND", b"")
+    )
+
+
+def crop_gray(buf: bytes, stride: int, x: int, y: int, w: int, h: int) -> bytes:
+    return b"".join(buf[(y + row) * stride + x : (y + row) * stride + x + w] for row in range(h))
+
+
+def bbox_gray(
+    buf: bytes, width: int, height: int, threshold: int = 1
+) -> tuple[int, int, int, int] | None:
+    min_x, min_y = width, height
+    max_x, max_y = -1, -1
+    for py in range(height):
+        row = buf[py * width : (py + 1) * width]
+        for px, val in enumerate(row):
+            if val >= threshold:
+                if px < min_x:
+                    min_x = px
+                if px > max_x:
+                    max_x = px
+                if py < min_y:
+                    min_y = py
+                if py > max_y:
+                    max_y = py
+    if max_x < min_x:
+        return None
+    return (min_x, min_y, max_x + 1, max_y + 1)
+
+
+def resample_gray(src: bytes, sw: int, sh: int, dw: int, dh: int) -> bytes:
+    out = bytearray(dw * dh)
+    for dy in range(dh):
+        sy0 = dy * sh / dh
+        sy1 = (dy + 1) * sh / dh
+        iy0 = int(sy0)
+        iy1 = min(sh - 1, int(sy1))
+        for dx in range(dw):
+            sx0 = dx * sw / dw
+            sx1 = (dx + 1) * sw / dw
+            ix0 = int(sx0)
+            ix1 = min(sw - 1, int(sx1))
+            total = 0.0
+            weight = 0.0
+            for sy in range(iy0, iy1 + 1):
+                wy = min(sy + 1.0, sy1) - max(float(sy), sy0)
+                if wy <= 0.0:
+                    continue
+                row_off = sy * sw
+                for sx in range(ix0, ix1 + 1):
+                    wx = min(sx + 1.0, sx1) - max(float(sx), sx0)
+                    if wx <= 0.0:
+                        continue
+                    w = wx * wy
+                    total += src[row_off + sx] * w
+                    weight += w
+            out[dy * dw + dx] = min(255, max(0, round(total / weight))) if weight > 0.0 else 0
+    return bytes(out)
+
+
+def texture_name(width: int, height: int, cell: bytes, palette):
     value = 14695981039346656037
-    for level in cell.tobytes():
+    for level in cell:
         for byte in palette[level] + b"\0":
             value = ((value ^ byte) * 1099511628211) & 0xFFFFFFFFFFFFFFFF
-    return f"{cell.width}x{cell.height}-{value:016x}.png"
+    return f"{width}x{height}-{value:016x}.png"
 
 
-def raster_cell(cell, char, face):
+def raster_cell(width: int, height: int, cell: bytes, char: str, face):
     # The disc positions cells, so each outline must preserve the ink anchor,
     # including punctuation above or below the normal alphabet.
-    bounds = cell.point(lambda p: 255 if p >= 104 else 0).getbbox()
+    bounds = bbox_gray(cell, width, height, threshold=104)
     if not bounds:
         raise ValueError(f"No ink for {char!r}")
     x, y, r, b = bounds
-    mask = face.getmask(char, mode="L")
-    stamp = Image.frombytes("L", mask.size, bytes(mask)).crop(mask.getbbox())
-    ink = Image.new("L", (cell.width * SCALE, cell.height * SCALE))
-    stamp = stamp.resize(((r - x) * SCALE, (b - y) * SCALE), Image.Resampling.LANCZOS)
-    ink.paste(stamp, (x * SCALE, y * SCALE))
-    shadow = Image.new("L", ink.size)
-    shadow.paste(ink, (3, 3))
-    return ink, ImageChops.screen(ink, shadow)
+    face.load_char(char, freetype.FT_LOAD_RENDER)
+    bm = face.glyph.bitmap
+    bm_w, bm_h = bm.width, bm.rows
+    bm_buf = bytes(bm.buffer)
+    bm_box = bbox_gray(bm_buf, bm_w, bm_h, threshold=1)
+    if not bm_box:
+        raise ValueError(f"Empty raster for {char!r}")
+    bx0, by0, bx1, by1 = bm_box
+    cropped = crop_gray(bm_buf, bm_w, bx0, by0, bx1 - bx0, by1 - by0)
+    dst_w, dst_h = (r - x) * SCALE, (b - y) * SCALE
+    stamp = resample_gray(cropped, bx1 - bx0, by1 - by0, dst_w, dst_h)
+
+    out_w, out_h = width * SCALE, height * SCALE
+    ink = bytearray(out_w * out_h)
+    ox, oy = x * SCALE, y * SCALE
+    for sy in range(dst_h):
+        dy = oy + sy
+        if 0 <= dy < out_h:
+            ink[dy * out_w + ox : dy * out_w + ox + dst_w] = stamp[sy * dst_w : (sy + 1) * dst_w]
+
+    coverage = bytearray(ink)
+    for sy in range(out_h - 3):
+        src_off = sy * out_w
+        dst_off = (sy + 3) * out_w + 3
+        for sx in range(out_w - 3):
+            a = coverage[dst_off + sx]
+            s = ink[src_off + sx]
+            coverage[dst_off + sx] = 255 - ((255 - a) * (255 - s)) // 255
+    return bytes(ink), bytes(coverage)
 
 
 def add_entry(archive, name, data):
-    if isinstance(data, Image.Image):
-        stream = io.BytesIO()
-        data.save(stream, format="PNG")
-        data = stream.getvalue()
     entry = zipfile.ZipInfo(name)
     entry.create_system = 3
     entry.external_attr = 0o100644 << 16
     archive.writestr(entry, data, compress_type=zipfile.ZIP_DEFLATED)
 
 
-def add_alphabet(archive, sheet, face, *, height, top, alphabet, palettes, left=0):
+def add_alphabet(archive, sheet: bytes, face, *, height, top, alphabet, palettes, left=0):
+    out_w, out_h = 8 * SCALE, height * SCALE
     for i, char in enumerate(alphabet):
         if char == " ":
             continue
         x, y = left + i % 31 * 8, top + i // 31 * height
-        cell = sheet.crop((x, y, x + 8, y + height))
-        ink, coverage = raster_cell(cell, char, face)
+        cell = crop_gray(sheet, 256, x, y, 8, height)
+        ink, coverage = raster_cell(8, height, cell, char, face)
+        cov_png = encode_png(out_w, out_h, 0, coverage)
         for palette in palettes:
-            name = texture_name(cell, palette)
-            render = Image.new("RGB", ink.size, tuple(palette[32]))
-            render.paste(tuple(palette[200]), (0, 0, *ink.size), ink)
-            add_entry(archive, "media/render/" + name, render)
-            add_entry(archive, "media/coverage/" + name, coverage)
+            name = texture_name(8, height, cell, palette)
+            bg_r, bg_g, bg_b = palette[32]
+            fg_r, fg_g, fg_b = palette[200]
+            rgb = bytearray(out_w * out_h * 3)
+            for idx, a in enumerate(ink):
+                inv = 255 - a
+                base = idx * 3
+                rgb[base] = (bg_r * inv + fg_r * a + 127) // 255
+                rgb[base + 1] = (bg_g * inv + fg_g * a + 127) // 255
+                rgb[base + 2] = (bg_b * inv + fg_b * a + 127) // 255
+            add_entry(archive, "media/render/" + name, encode_png(out_w, out_h, 2, bytes(rgb)))
+            add_entry(archive, "media/coverage/" + name, cov_png)
 
 
 def make_pack(output, font, bold, sheet_path):
-    with Image.open(sheet_path) as source:
-        if source.size != (256, 256):
-            raise ValueError("Expected the 256x256 US VRAM font sheet")
-        sheet = source.convert("L")
-    face = ImageFont.truetype(io.BytesIO(font), 240)
+    source = parse_png(sheet_path)
+    if (source.width, source.height) != (256, 256):
+        raise ValueError("Expected the 256x256 US VRAM font sheet")
+    px = source.pixels
+    sheet = bytes(
+        (px[i] * 77 + px[i + 1] * 150 + px[i + 2] * 29) >> 8 for i in range(0, len(px), 3)
+    )
+    face = freetype.Face(io.BytesIO(font))
+    face.set_pixel_sizes(0, 240)
     with zipfile.ZipFile(output, "w") as archive:
         add_entry(
             archive,
