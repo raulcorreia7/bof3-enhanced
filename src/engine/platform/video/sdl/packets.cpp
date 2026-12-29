@@ -1165,8 +1165,7 @@ void CompleteSpritePose(const TileSpec& parent)
     {
         return;
     }
-    constexpr std::size_t kMaxAttachments = 64;
-    std::array<psx::SpriteCell, kMaxAttachments> cells;
+    std::array<psx::SpriteCell, psx::kMaxSpriteAttachments> cells;
     const auto count = psx::CompleteSprite(owner.pose,
                                            {.u = static_cast<std::uint8_t>(parent.tu),
                                             .v = static_cast<std::uint8_t>(parent.tv),

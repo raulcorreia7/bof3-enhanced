@@ -187,6 +187,9 @@ struct FieldCameraSnapshot
     bool operator==(const FieldCameraSnapshot&) const noexcept = default;
 };
 
+// Upper bound for the pieces submitted by one sprite joint.
+inline constexpr std::size_t kMaxSpriteAttachments = 96;
+
 // A presentation cell uses the same texture page and palette as its parent.
 // The complete pose can extend past the signed byte offsets in the original cells.
 struct SpriteCell
