@@ -265,6 +265,7 @@ struct LightControls
     bool operator==(const LightControls&) const = default;
 };
 
+[[nodiscard]] bool UsesWideStage(SceneEnvironment region) noexcept;
 void SetSceneLighting(int radiance, int shadows, LightControls controls = {});
 
 struct BattleImpactPulse

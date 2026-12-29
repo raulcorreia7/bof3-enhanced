@@ -368,6 +368,15 @@ void StepSceneParticles(GPUContext& gpu, const FieldEnvironment& field, int logi
     }
 }
 
+// The CPU builds battle panels before the draw list reaches the renderer.
+// The same page decision must enable both the stage pan and its UI layout.
+static bool NeedsScenePage(const GPUPresentConfig& present, const FieldEnvironment& field)
+{
+    return present.SceneEffectsEnabled() || present.PostNeedsDepth() || present.TerrainAa() ||
+           EnvironmentFlags(field, present.field_effects) != 0U || present.render_overrides_any ||
+           present.BattleRevealActiveFor(field.region);
+}
+
 void ActivateWorldLightPage(FieldEnvironment environment)
 {
     auto& gpu = ActiveGPU();
@@ -384,12 +393,7 @@ void ActivateWorldLightPage(FieldEnvironment environment)
     {
         StepSceneParticles(gpu, environment, EffectiveDisplayWidth());
     }
-    const bool want_light_page =
-        gpu.SceneEffectsEnabled() || gpu.present.PostNeedsDepth() || gpu.present.TerrainAa() ||
-        EnvironmentFlags(environment, gpu.present.field_effects) != 0U ||
-        gpu.present.render_overrides_any || battle_fx ||
-        (gpu.present.BattleRevealEnabled() && IsBattleRegion(environment.region));
-    if (!want_light_page)
+    if (!battle_fx && !NeedsScenePage(gpu.present, environment))
     {
         gpu.present.scene_layer =
             gpu.present.PostNeedsCoverage() ? psx::SceneLayer::World : psx::SceneLayer::Inactive;
@@ -964,6 +968,14 @@ LightControls ClampLightControls(LightControls controls)
     return controls;
 }
 } // namespace
+
+bool UsesWideStage(SceneEnvironment region) noexcept
+{
+    const auto& present = ActiveGPU().present;
+    FieldEnvironment field{};
+    field.region = region;
+    return present.light_controls.wide_boss_framing && NeedsScenePage(present, field);
+}
 
 void SetSceneLighting(int radiance, int shadows, LightControls controls)
 {
