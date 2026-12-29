@@ -183,17 +183,12 @@ public float yoshikawaArchetypeBeamWave(float2 pos, float dx, float dy, float ki
     return 0.78 + 0.22 * sin(pos.x * 0.42 + animTime * 2.1 - pos.y * 0.11);
 }
 
-public float yoshikawaSacredCrestHalo(float dx, float dy, float animTime)
+public float yoshikawaSacredCrestHalo(float2 offset, float animTime)
 {
-    float ed = length(float2(dx / 19.0, (dy - 2.0) / 8.5));
-    if (ed < 0.5 || ed > 1.48)
-        return 0.0;
-    float runeMod = 0.74 + 0.26 * cos(atan2(dy - 2.0, dx) * 8.0 + animTime * 1.85);
-    float offset = (ed - 1.0) / 0.16;
-    float washRing = exp(-offset * offset) * 0.58;
-    float outerRing = max(1.0 - smoothstep(0.04, 0.14, abs(ed - 1.0)), washRing);
-    float innerRing = (1.0 - smoothstep(0.025, 0.095, abs(ed - 0.68))) * 0.72;
-    return max(outerRing, innerRing) * runeMod;
+    float radius = length(offset);
+    float petals = cos(atan2(offset.y, offset.x + 0.0001) * 8.0 + animTime * 1.85);
+    float wash = 1.0 - smoothstep(0.0, 0.65, abs(radius - 0.79 - 0.04 * petals));
+    return wash * (0.50 + 0.12 * petals);
 }
 
 public float3 yoshikawaShadowGlaze(int expShadow)

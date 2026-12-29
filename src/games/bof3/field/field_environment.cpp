@@ -845,9 +845,7 @@ extern "C"
     {
         environment->active_actor_view_z = 0.0F;
         environment->target_actor_view_z = 0.0F;
-        if (!ValidBattleScreenPos(environment->active_actor_x, environment->active_actor_y) &&
-            !ResolveBattleSlotScreenPos(static_cast<int>(g_Battle.active_battler),
-                                        environment->active_actor_x, environment->active_actor_y))
+        if (!ValidBattleScreenPos(environment->active_actor_x, environment->active_actor_y))
         {
             (void)ResolveFirstPartyCombatantPos(*environment, environment->active_actor_x,
                                                 environment->active_actor_y);
@@ -861,12 +859,6 @@ extern "C"
                 vz > 0.0F ? vz : bof3::FallbackDepthViewZ(g_Battle.active_screen_depth);
         }
         PopulateAoeTargetCentroid(environment);
-        if (!ValidBattleScreenPos(environment->target_actor_x, environment->target_actor_y))
-        {
-            (void)ResolveBattleSlotScreenPos(static_cast<int>(g_Battle.target),
-                                             environment->target_actor_x,
-                                             environment->target_actor_y);
-        }
         if (ValidBattleScreenPos(environment->target_actor_x, environment->target_actor_y))
         {
             environment->battle_visual_flags |= SceneBattleVisTargetActor;
@@ -924,10 +916,20 @@ extern "C"
             (g_Battle.flags & (kActiveSpell | BATTLE_STATE_EFFECT_PLAYING)) == kActiveSpell;
         const uint32_t active_bmagic = spell_fx ? NativeActiveBattleMagicModuleID() : 0U;
         environment->active_bmagic_id = static_cast<uint16_t>(active_bmagic);
-        environment->active_actor_x = g_Battle.active_screen_x;
-        environment->active_actor_y = g_Battle.active_screen_y;
-        environment->target_actor_x = g_Battle.target_screen_x;
-        environment->target_actor_y = g_Battle.target_screen_y;
+        // Command panels include character-specific offsets and can trail a lunge.
+        // Prefer live feet, retaining script coordinates for non-combatant effects.
+        if (!ResolveBattleSlotScreenPos(g_Battle.active_battler, environment->active_actor_x,
+                                        environment->active_actor_y))
+        {
+            environment->active_actor_x = g_Battle.active_screen_x;
+            environment->active_actor_y = g_Battle.active_screen_y;
+        }
+        if (!ResolveBattleSlotScreenPos(g_Battle.target, environment->target_actor_x,
+                                        environment->target_actor_y))
+        {
+            environment->target_actor_x = g_Battle.target_screen_x;
+            environment->target_actor_y = g_Battle.target_screen_y;
+        }
         environment->active_ability_id = spell_fx ? ResolveActiveAbilityId(active_bmagic) : 0U;
         environment->active_element_mask = ResolveActiveElementMask(environment->active_ability_id);
         uint8_t vis_flags = (g_Battle.boss_flags != 0U || g_Battle.boss_event_hook != nullptr)

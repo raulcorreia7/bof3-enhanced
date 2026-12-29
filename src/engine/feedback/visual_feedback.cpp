@@ -1894,12 +1894,16 @@ void DispatchSpellImpactRing(const FeedbackEvent& ev, int level) noexcept
         return;
     }
     constexpr float kRingSize = 5.2F;
-    constexpr float kRingAlpha = 1.36F;
-    constexpr float kRingDuration = 0.42F;
+    constexpr float kRingAlpha = 0.72F;
+    constexpr float kRingDuration = 0.20F;
     const bool self = profile.anchor_role == SpellAnchorRole::SelfOrigin &&
                       ev.origin_x != kFeedbackCoordUnset && ev.origin_y != kFeedbackCoordUnset;
     const auto target =
         self ? ToNormPos(ev.origin_x, ev.origin_y) : ToNormPos(ev.screen_x, ev.screen_y);
+    if (!target.in_view)
+    {
+        return;
+    }
     auto ring = MakeEmit(target, kBasicCritBurst, 1U);
     if (!crit)
     {

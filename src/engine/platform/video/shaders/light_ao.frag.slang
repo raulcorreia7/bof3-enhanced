@@ -39,7 +39,7 @@ cbuffer LightAoModUbo
     float4 keyDirRadius;    // view direction toward the key, angular radius in radians
     float4 traceParams;     // local count, step budget, bias and reach in logical pixels
     float4 localPosZR[3];   // mask x/y, positive view Z, projected range
-    float4 localParams[3];  // intensity, projected emitter radius, spell, reserved
+    float4 localParams[3];  // intensity, projected emitter radius, reserved, reserved
 };
 
 static const float kLegacyDarkGateLo = 0.04;

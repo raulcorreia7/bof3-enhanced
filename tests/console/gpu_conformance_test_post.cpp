@@ -429,6 +429,32 @@ void TestSemiTransOverlayPreservesActorShadow()
     ShowBuffer(0);
     const auto feet = GridIdx(186, 115, kSwapBufferWidth) * 3U;
     CHECK(CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight).at(feet) < unlit.at(feet));
+
+    // A bright additive cell spans both the caster and its contact patch.
+    // The mask and the unlit green channel must survive both ordering layers.
+    platform::gfx::SetSceneLighting(0, 2, {.shadow_strength = 140, .modern_shadows = true});
+    for (const int layer : {1, 0})
+    {
+        CAPTURE(layer);
+        ClearOTagR(ot.data(), 2);
+        (void)AddTestTile(&ot[layer], 170, 86, 38, 48, 240, 0, 0, true);
+        auto* mode = AllocPrim<DR_MODE>();
+        SetDrawMode(mode, 0, 0, GetTPage(0, 1, 320, 256), nullptr);
+        AddPrim(&ot[layer], mode);
+        const auto* body = AddTestTile(&ot[1], 180, 90, 12, 24, 200, 200, 200);
+        (void)AddTestTile(&ot[1], 0, 0, 320, 240, 48, 96, 128);
+        DrawWorldOt(&ot[1], &body->r0);
+        const auto lit = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+        CHECK(lit.at(feet) > unlit.at(feet));
+        CHECK(lit.at(feet + 1U) < unlit.at(feet + 1U));
+        namespace gpu = platform::gfx::detail;
+        const auto& mask = gpu::PostPass(gpu::PostSlot::LightMask);
+        std::array<std::uint8_t, 4 * gpu::kRgbaBytesPerPixel> samples{};
+        CHECK(gpu::DownloadTextureRegion(mask.target.Get(), 186, 112, 1, 4, samples.data()));
+        CHECK(samples[3] >= 26U);
+        CHECK(samples[3] < 230U);
+        CHECK(samples.back() == 255U);
+    }
     platform::gfx::SetSceneLighting(0, 0);
     g_field_environment = {};
     platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Fit));

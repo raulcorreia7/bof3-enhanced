@@ -126,6 +126,11 @@ LightMaskOut main(PsxVertOut v, float4 pixel : SV_Position)
         tag += kSemiActorOffset;
         semi = false;
     }
+    // Mixed cells keep the opaque actor above. Their blended texels
+    // transmit the existing receiver, including its signed depth.
+    if (semi && fragUbo.texScaleRect.y != 0 && (fragUbo.fragCtrl.z & kMaskFlagShadowMask) != 0u &&
+        isActorTag(tag + kSemiActorOffset))
+        discard;
     // Keep the entire cell on one foot plane, including a mixed cell's
     // opaque texels. Clamp the signed height only after rasterization.
     if (!semi && v.vInvViewDepth < 0.0 && isActorTag(tag))
@@ -143,7 +148,7 @@ LightMaskOut main(PsxVertOut v, float4 pixel : SV_Position)
     bool battle = fragUbo.texScaleRect.y != 0;
     // The Dauna plank floor shares a spell atlas page. A projected, opaque
     // arena surface keeps its depth. Authored effect draws still take priority.
-    bool arenaSurface = !semi && !isOpaqueEffect && v.vInvViewDepth > 0.0;
+    bool arenaSurface = !semi && !isOpaqueEffect && (v.vInvViewDepth > 0.0 || v.textureMode == 0u);
     bool isBattleFxPage = battle && !actorCoverage(coverage) && isBattleSpellAtlasPage(pageKey) &&
                           (!shadowMask || !arenaSurface);
     if (lightMaskModUbo.ruleHeader.z < 0 && isBattleFxPage && (semi || isOpaqueEffect))

@@ -145,17 +145,16 @@ float3 groundAuraBeam(float2 pos, float4 anchorPos, float4 anchorCol, float ink,
 // the incident cascade field share the same albedo and highlight budget.
 float3 spellSurfaceReturn(float2 p, float3 paint, float3 incident, float level)
 {
-    static const float kReachScale = 2.10;
     static const float kDirectGain = 0.17;
     static const float kBounceGain = 0.085;
     static const float kMinPaint = 0.15;
     static const float kMaxEnergy = 1.7;
     static const float kHeadroom = 0.92;
     float distance = length(p - directLightPos.xy);
-    float falloff = 1.0 - smoothstep(0.0, kReachScale * directLightPos.z, distance);
+    float falloff = 1.0 - smoothstep(0.0, directLightPos.z, distance);
     float energy = min(directLightColor.w, kMaxEnergy) * falloff;
     float3 light = directLightColor.rgb * (energy * kDirectGain) +
-                   saturate(incident) * kBounceGain;
+                   saturate(incident) * (kBounceGain * falloff);
     float3 reflectance = lerp(kMinPaint, 1.0, sqrt(saturate(paint)));
     return light * reflectance * max(0.0, kHeadroom - paint) * level;
 }
@@ -167,29 +166,6 @@ float3 evalModernBattleArenaFx(float2 p, float3 litLin, float4 material, bool gr
 {
     if (actor)
         return limitActorLight(p, litLin);
-    if (battleFocusPos.x > -500.0)
-    {
-        float2 af = p - battleFocusPos.xy;
-        if (ground)
-        {
-            float ed = length(float2(af.x / 22.0, af.y / 10.5));
-            float2 flow = muted ? 0.0 : auraFlow(af, eyeCandyTime.x);
-            float pool = exp(-ed * ed * (2.1 + 0.24 * flow.x)) * (0.92 + 0.08 * flow.y);
-            litLin += (1.0 - min(litLin, float3(0.95, 0.95, 0.95))) *
-                      float3(1.0, 0.90, 0.68) * kFocusGain * saturate(pool * bmLvl) * lumaGate;
-        }
-    }
-    if (ground && !muted && battleFocusPos.z > -500.0)
-    {
-        float2 tf = p - battleFocusPos.zw;
-        float ed = length(float2(tf.x / 20.0, tf.y / 9.5));
-        float2 flow = auraFlow(tf, eyeCandyTime.x);
-        ed += 0.045 * flow.x;
-        float breath = 0.80 + 0.20 * flow.y;
-        float ring = (1.0 - smoothstep(0.04, 0.18, abs(ed - 1.0))) * breath;
-        litLin += (1.0 - min(litLin, float3(0.95, 0.95, 0.95))) *
-                  float3(1.0, 0.84, 0.56) * kArenaRim * saturate(ring * bmLvl) * lumaGate;
-    }
     // A lantern, crystal or authored brightmap can emit without being a spell.
     bool emitter = max3(material.rgb) > 0.04;
     bool casting = directLightPos.w > 0.5 && !muted;
@@ -311,6 +287,31 @@ float3 evalElementalSpellPrism(float2 p, float3 baseSrgb, float3 litLin, float4 
                         material.rgb * (gain * corona);
 }
 
+// A floor mark needs a visible stance and a supporting surface at the same
+// depth. Test both the foot and the receiver so a jump cannot paint a wall.
+float groundedAura(float3 foot, float floorZ, out float radius)
+{
+    radius = 1.0;
+    if (floorZ <= 0.0 || foot.z <= 0.0 || viewParams.w <= 0.5)
+        return 0.0;
+    float2 contact = foot.xy + float2(0.0, 2.0);
+    if (surface(contact).a < kGroundCoverage)
+        return 0.0;
+    float support = sampleViewDepth(contact);
+    float error = max(abs(floorZ - foot.z), abs(support - foot.z)) / foot.z;
+    if (error >= 0.04)
+        return 0.0;
+    float2 stance = foot.xy - float2(0.0, 5.0);
+    bool left = actorCoverage(surface(stance - float2(7.0, 0.0)).a);
+    bool right = actorCoverage(surface(stance + float2(7.0, 0.0)).a);
+    if (!left && !right && !actorCoverage(surface(stance).a))
+        return 0.0;
+    // Project the stance in world units, bounded by the retail sprite size.
+    float halfWidth = left && right ? 85.0 : 60.0;
+    radius = clamp(halfWidth * viewParams.z / foot.z, 7.0, 22.0);
+    return 1.0 - smoothstep(0.015, 0.04, error);
+}
+
 float3 evalCombatantAuras(float2 p, float3 litLin, YoshikawaSurfaceInfo surf, bool muted,
                          float lumaGate, float floorZ, int count, int match, bool edge, bool sacred)
 {
@@ -324,50 +325,47 @@ float3 evalCombatantAuras(float2 p, float3 litLin, YoshikawaSurfaceInfo surf, bo
     for (int a = 0; a < count; ++a)
     {
         float4 ap = combatants[a].anchorPos;
-        if (ap.x < -500.0 || ap.w <= 0.001)
+        float3 foot = combatants[a].footXY_viewZ_teamSign.xyz;
+        bool active = all(abs(foot.xy - battleFocusPos.xy) < 0.5);
+        bool target = !muted && all(abs(foot.xy - battleFocusPos.zw) < 0.5);
+        if (ap.w <= 0.001 && !active && !target)
             continue;
-        float dx = p.x - ap.x;
-        float dy = p.y - ap.y;
-        if (abs(dx) >= 28.0 || dy <= -50.0 || dy >= 20.0)
+        float2 offset = p - (surf.isSprite ? ap.xy : foot.xy);
+        float dx = offset.x;
+        float dy = offset.y;
+        if (abs(dx) >= 34.0 || dy <= -50.0 || dy >= 20.0)
             continue;
         float ink = lumaGate;
-        float footZ = combatants[a].footXY_viewZ_teamSign.z;
-        if (floorZ > 0.0 && footZ > 0.0)
-        {
-            // A foreground wall in front of this foot blocks its projected ribbon.
-            ink *= smoothstep(0.94, 0.985, floorZ / footZ);
-            if (ink <= 0.001)
-                continue;
-        }
         float4 ac = combatants[a].anchorCol;
+        float radius;
+        ink *= groundedAura(foot, floorZ, radius);
+        if (ink <= 0.001)
+            continue;
         float phase = muted ? 0.0 : time + float(a) * 1.73;
         float2 flow = muted ? 0.0 : auraFlow(float2(dx, dy), phase);
-        if (!muted && ac.w > 0.01)
-            add += groundAuraBeam(p, ap, ac, ink, phase, flow);
-        if (!sacred)
+        float2 uv = offset / (radius * float2(1.0, 0.42));
+        float pool = 1.0 - smoothstep(0.0, 1.5, length(uv));
+        if (active || target)
         {
-            if (!muted)
-            {
-                static const float2 kFootprint = float2(14.0, 6.0);
-                static const float kInnerEdge = 0.04;
-                static const float kOuterEdge = 0.23;
-                float distance = abs(length(float2(dx, dy) / kFootprint) - 1.0 + 0.05 * flow.x);
-                float outline = 1.0 - smoothstep(kInnerEdge, kOuterEdge, distance);
-                add += ac.rgb * (kAuraHalo * outline * ap.w * ink * (0.84 + 0.16 * flow.y));
-            }
+            float gain = target ? kArenaRim : kFocusGain;
+            add += float3(1.0, 0.86, 0.62) * gain * pool * (0.92 + 0.08 * flow.y) *
+                   saturate(modernParams.z) * ink;
+        }
+        if (ap.w <= 0.001)
             continue;
-        }
-        if (dy > -12.0 && dy < 16.0)
-        {
-            float halo = yoshikawaSacredCrestHalo(dx * (1.0 + 0.034 * flow.x),
-                                                  dy * (1.0 - 0.043 * flow.y), phase);
-            add += ac.rgb * kAuraHalo * saturate(halo * ap.w) * ink;
-        }
+        ap.xy = foot.xy;
+        if (!muted)
+            add += groundAuraBeam(p, ap, ac, ink, phase, flow);
+        float halo = sacred ? yoshikawaSacredCrestHalo(uv * (1.0 + 0.03 * flow.x), phase)
+                            : (muted ? 0.0 : pool * (0.84 + 0.16 * flow.y));
+        add += ac.rgb * (kAuraHalo * halo * ap.w * ink);
+        if (!sacred)
+            continue;
         if (!muted && dy < 10.0 && dy > -46.0)
         {
             float envY = (1.0 - smoothstep(-2.0, 8.0, dy)) * smoothstep(-44.0, -24.0, dy);
-            float2 offset = dx + float2(6.5, -6.5) + flow * smoothstep(0.0, 24.0, -dy) * 1.8;
-            float2 beams = exp(-offset * offset / 14.0);
+            float2 rayOffset = dx + float2(6.5, -6.5) + flow * smoothstep(0.0, 24.0, -dy) * 1.8;
+            float2 beams = exp(-rayOffset * rayOffset / 14.0);
             float rays = (beams.x + beams.y) * envY * (0.76 + 0.24 * flow.y);
             add += ac.rgb * kAuraRays * saturate(rays * ap.w) * ink;
         }

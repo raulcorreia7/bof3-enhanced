@@ -435,6 +435,16 @@ inline std::size_t DisplayPageIndex(int y) noexcept
     return static_cast<std::size_t>(std::clamp(y / (kWideBaseHeight / 2), 0, 1));
 }
 
+// A battle receiver may be needed even with radiance and spell effects off.
+inline bool BattleNeedsShadowMask(const GPUContext& gpu) noexcept
+{
+    const auto& present = gpu.present;
+    const auto& light = present.light_controls;
+    return (present.soft_shadows || light.contact_shadows || light.ambient_occlusion ||
+            light.experimental_shadow_mode) &&
+           IsBattleRegion(present.pages[DisplayPageIndex(gpu.batch.scissor.y)].environment.region);
+}
+
 inline int ComputeRenderExtraCols(int present_extra, bool keep_overscan, bool software) noexcept
 {
     if (software)
