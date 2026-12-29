@@ -55,9 +55,9 @@ FixtureKind WallFixture(const GPUVertex& v, std::uint16_t atlas) noexcept
     constexpr auto kManorPage = 0x99U;
     constexpr auto kSconceClut = 0x7A40U;
     const auto page = v.tpage & kTpageMask;
-    if ((atlas == SceneAtlasHearth || atlas == SceneAtlasTableLights) && page == kFlamePage &&
-        v.clut == kHearthClut && v.u_min >= 0 && v.u_max <= 255 && v.u_min % 32 == 0 &&
-        v.u_max - v.u_min == 31 && v.v_min == 64 && v.v_max == 79)
+    if ((atlas == SceneAtlasHearth || atlas == SceneAtlasForge || atlas == SceneAtlasTableLights) &&
+        page == kFlamePage && v.clut == kHearthClut && v.u_min >= 0 && v.u_max <= 255 &&
+        v.u_min % 32 == 0 && v.u_max - v.u_min == 31 && v.v_min == 64 && v.v_max == 79)
     {
         return FixtureKind::Hearth;
     }
@@ -133,6 +133,8 @@ FixtureKind IdentifyFixture(const GPUVertex& v, const FieldEnvironment& env, boo
     constexpr auto kMeshClutLast = 0x78C5U;
     constexpr auto kStationPage = 0x99U;
     constexpr auto kShardPage = 0xBBU;
+    constexpr auto kSealPage = 0xB7U;
+    constexpr auto kSealClut = 0x7980U;
     constexpr auto kPropClut = 0x7B00U;
     if (wick)
     {
@@ -145,6 +147,15 @@ FixtureKind IdentifyFixture(const GPUVertex& v, const FieldEnvironment& env, boo
     const auto page = v.tpage & kTpageMask;
     using Bounds = std::array<int, 4>;
     const Bounds bounds{v.u_min, v.v_min, v.u_max, v.v_max};
+    // The sealed pyramid uses mirrored strips. During the awakening its
+    // rotating faces alternate between the full facet and a flash cell.
+    if (env.light_atlas == SceneAtlasAngelTower && page == kSealPage && v.clut == kSealClut &&
+        ((v.a == kSemiAlpha + 1U && bounds == Bounds{96, 64, 111, 95}) ||
+         (v.a == kSemiAlpha &&
+          (bounds == Bounds{0, 0, 95, 95} || bounds == Bounds{240, 0, 255, 15}))))
+    {
+        return FixtureKind::Seal;
+    }
     if (v.a == kSemiAlpha && page == kPropPage && !IsBattleRegion(env.region))
     {
         constexpr auto kFirstTableClut = 0x79C0U;
@@ -162,7 +173,8 @@ FixtureKind IdentifyFixture(const GPUVertex& v, const FieldEnvironment& env, boo
         const bool bank =
             v.clut >= kFirstTableClut && v.clut <= kLastTableClut && v.clut % kTableBankStride == 0;
         const bool table = atlas == SceneAtlasTableLights && bank;
-        const bool inn = bank && (atlas == SceneAtlasHearth || atlas == SceneAtlasRelay);
+        const bool inn = bank && (atlas == SceneAtlasHearth || atlas == SceneAtlasForge ||
+                                  atlas == SceneAtlasRelay);
         if (((wall || tower || table || inn) && bounds == kCandle) ||
             (table && (bounds == kGlassLamp || (v.clut == kCastleClut && bounds == kCandelabra))))
         {
@@ -400,12 +412,89 @@ struct MeasuredFixture
     float energy = 0.0F;
 };
 
+// All faces of the seal share one light on its vertical axis. A projected
+// triangle centroid would orbit Deis and jump whenever a face turns away.
+// In view space the apothem of the square base is half its edge and the
+// apex height is 3/2 of that apothem (Area_AngelTowerSpinDrawImage).
+MeasuredFixture MeasureSeal(const DisplayPageState& page, const FixtureMotion& binding,
+                            std::span<const GPUVertex> vertices, float units) noexcept
+{
+    const float focal = page.projection_focal;
+    if (!page.projection_valid || !(focal > 0) || vertices.size() != kQuadVertices)
+    {
+        return {};
+    }
+    using Point = std::array<float, 3>;
+    std::array<Point, kQuadVertices> face{};
+    for (std::size_t i = 0; i < vertices.size(); ++i)
+    {
+        const auto& p = vertices[i].projected;
+        if (!(p.depth > 0.0F) || !std::isfinite(p.depth))
+        {
+            return {};
+        }
+        face[i] = {(p.x * units + static_cast<float>(binding.offset_x) - page.projection_cx) *
+                       p.depth / focal,
+                   (p.y * units + static_cast<float>(binding.offset_y) - page.projection_cy) *
+                       p.depth / focal,
+                   p.depth};
+    }
+    const bool strip = vertices.front().a != kSemiAlpha;
+    Point apex{}, mid{}, axis{}, toTip{};
+    for (std::size_t j = 0; j < apex.size(); ++j)
+    {
+        // The lowest strip spans one third of the ridge and one sixth of the base.
+        const float corner = strip ? face[0][j] : face[2][j];
+        apex[j] = strip ? 3.0F * face[1][j] - 2.0F * corner : face[0][j];
+        axis[j] = (face[3][j] - corner) * (strip ? 3.0F : 0.5F);
+        mid[j] = corner + axis[j];
+        toTip[j] = apex[j] - mid[j];
+    }
+    const float halfEdge = std::sqrt(axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]);
+    if (!(halfEdge > 0.0F))
+    {
+        return {};
+    }
+    const Point normal{axis[1] * toTip[2] - axis[2] * toTip[1],
+                       axis[2] * toTip[0] - axis[0] * toTip[2],
+                       axis[0] * toTip[1] - axis[1] * toTip[0]};
+    // Rotate the slant height toward the floor in the section perpendicular
+    // to the base edge. The mirrored strips have opposite winding.
+    constexpr float kSlope = 1.5F;
+    constexpr float kCoreHeight = 0.40F;
+    const float scale = (strip && normal[1] < 0.0F ? -kSlope : kSlope) / halfEdge;
+    Point base{}, core{};
+    for (std::size_t j = 0; j < base.size(); ++j)
+    {
+        base[j] = mid[j] + (toTip[j] + scale * normal[j]) / (1.0F + kSlope * kSlope);
+        core[j] = std::lerp(base[j], apex[j], kCoreHeight);
+    }
+    if (!(core[2] > 0.0F && base[2] > 0.0F))
+    {
+        return {};
+    }
+    const auto project = [&](const Point& p)
+    {
+        return ProjectedPoint{page.projection_cx + p[0] * focal / p[2],
+                              page.projection_cy + p[1] * focal / p[2], p[2]};
+    };
+    // The seal's faces rotate through half to full tint. Only the scripted
+    // dissolve drops below half tint. Reflections should not pulse the room.
+    constexpr float kFacetFloor = 0.5F * kNeutralTint;
+    const float energy = vertices.front().r / kFacetFloor;
+    return {{project(core), project(base), halfEdge * focal / core[2]}, std::min(energy, 1.0F)};
+}
+
 // Use the exact corners that carry the mask's depth. Midpoint XY is in
 // half pixels, but projection depth stays in camera units at every rate.
 MeasuredFixture MeasureFixture(const DisplayPageState& page, const FixtureMotion& binding,
                                std::span<const GPUVertex> vertices, float units) noexcept
 {
     const auto kind = binding.kind;
+    if (kind == FixtureKind::Seal)
+    {
+        return MeasureSeal(page, binding, vertices, units);
+    }
     const auto& v = vertices.front();
     const float ox = static_cast<float>(binding.offset_x);
     const float oy = static_cast<float>(binding.offset_y);
@@ -542,6 +631,21 @@ std::uint8_t RaisedEffectTag(const GPUContext& gpu, const GPUVertex& v) noexcept
     return kSemiAlpha + 1U;
 }
 
+bool UsesChrysmGlass(const GPUContext& gpu, const BatchTexRun* run) noexcept
+{
+    const auto& present = gpu.present;
+    if (!HasModernWorldLights(present.light_controls) ||
+        present.LightMode() == RadianceLightMode::Off ||
+        (run && ((run->tex && !run->generated) || !run->emission.empty())))
+    {
+        return false;
+    }
+    // The light page owns the environment during both draw and interpolation.
+    // A replacement albedo or emissive mask owns its own crystal palette.
+    const auto& page = present.pages[DisplayPageIndex(gpu.batch.scissor.y)];
+    return page.light && (page.environment.flags & SceneEnvFlagChrysm) != 0U;
+}
+
 bool IsLantern(const GPUVertex& v) noexcept
 {
     if (IsPanelOrWick(v))
@@ -556,6 +660,20 @@ bool IsLantern(const GPUVertex& v) noexcept
     }
     const auto page = DisplayPageIndex(gpu.batch.scissor.y);
     return WallFixture(v, gpu.present.pages[page].environment.light_atlas) != FixtureKind::None;
+}
+
+bool IsProjectedLightMesh(const GPUContext& gpu, const GPUVertex& v) noexcept
+{
+    // A rotating face can cross the size limit for a fullscreen wash. Only
+    // a known material on measured geometry can claim the larger footprint.
+    if (!(v.projected.depth > 0.0F) || !IsMainDisplayScissor(gpu.batch.scissor) ||
+        !HasModernWorldLights(gpu.present.light_controls))
+    {
+        return false;
+    }
+    const auto& page = gpu.present.pages[DisplayPageIndex(gpu.batch.scissor.y)];
+    return page.projection_valid && page.light &&
+           IdentifyFixture(v, page.environment, false) == FixtureKind::Seal;
 }
 
 FixturePose SampleFixture(const DisplayPageState& page, const FieldMotion& frame,
@@ -673,7 +791,19 @@ void QueueFixture(GPUContext& gpu, std::span<const GPUVertex> vertices, bool wic
     constexpr float kFireGain = 1.25F;
     float gain = crystal ? kCrystalGain : (soft ? kCandleGain : kFireGain);
     auto color = crystal ? kViolet : (beacon ? kTeal : kWarmFixture);
-    if (lantern)
+    if (kind == FixtureKind::Seal)
+    {
+        constexpr std::uint32_t kTurquoise = 0x4FFFE6U;
+        constexpr float kSealGain = 0.94F;
+        color = kTurquoise;
+        gain = kSealGain;
+    }
+    else if (crystal && (env.flags & SceneEnvFlagChrysm) != 0U)
+    {
+        constexpr std::uint32_t kSapphire = 0x5CBFFFU;
+        color = kSapphire;
+    }
+    else if (lantern)
     {
         // One 16px cell per bank, in lamp, vessel, pylon, terminal order.
         struct Glass

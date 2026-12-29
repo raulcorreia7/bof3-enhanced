@@ -1,5 +1,6 @@
 import psx_texel;
 import light_coverage;
+import bof3_light_sources;
 
 #ifdef PSX_MSAA_DST
 // SDL binds the read-only multisample image after both combined samplers.
@@ -824,6 +825,16 @@ float4 main(
     const uint reducedFlash = 1u << 22u;
     bool texStp = (v.textureMode != 0u) && (texColor.a >= 0.5);
     bool doBlend = isSemiTrans && ((v.textureMode == 0u) || texStp);
+    // Filter the light transmitted by the glass before its additive layers
+    // overlap. Reflections, the dragon within, and the original VRAM stay intact.
+    const uint chrysmGlass = 1u << 27u;
+    if ((fragUbo.fragCtrl.z & chrysmGlass) != 0u && doBlend && v.textureMode != 0u &&
+        int(round(v.vertexColor.a * 255.0)) == 129 && chrysmFacet(v, v.tpage & 0x1ffu))
+    {
+        float3 c = float3(rgb8);
+        float3 transmitted = float3(c.r * 0.40 + c.g * 0.13, c.g * 0.72 + c.b * 0.23, c.b * 0.91);
+        rgb8 = int3(lerp(transmitted, c, smoothstep(116.0, 205.0, c.g)) + 0.5);
+    }
     // Two flame quads share the bright center. Preserve the lower
     // intensities at the edges and reserve additive headroom for the overlap.
     if (doBlend && (fragUbo.fragCtrl.z & diorama) != 0u &&

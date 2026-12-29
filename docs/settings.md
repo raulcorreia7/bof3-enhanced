@@ -255,7 +255,8 @@ Key shadow and effect toggles:
   baked-in PS1 painted ground shadows on field maps when you prefer modern dynamic shadows instead.
 - **Contact Shadows & Light Beams:** use **Contact Shadows** to ground characters on the floor, or
   choose **Light Beams** under **Shadows and Beams** (`experimental_shadow_mode`) to catch dust from
-  **Ambient Particles**.
+  **Ambient Particles**. With modern lighting and Radiance Cascades, this setting also controls
+  rising sparks above molten rock and faint glints around the chrysm in Dauna Mine.
 - **Time & Weather:** choose your scene before setting time of day or weather (`Drizzle`,
   `Blizzard`, `Changing Skies`, etc.). Enclosed rooms stay sheltered.
 - **Spell & Combat Particles:** **Spell Particles** controls casts and impacts; **Combat Particles**

@@ -26,6 +26,61 @@ float2 groundPlane(float2 p, float2 axis)
     return float2(dot(d, axis), dot(d, float2(-axis.y, axis.x)));
 }
 
+// Warm pigments alone include brick and clay. Only the visible emission mask
+// can release an ember or a glint from its parent surface.
+float luminousSeed(float4 m, bool glass)
+{
+    bool facet = glass && int(round(m.a * 255.0)) == kSpellCoverage;
+    if (m.a < kGroundCoverage && !facet)
+        return 0.0;
+    if (glass)
+        return smoothstep(0.17, 0.56, m.b) * smoothstep(0.06, 0.24, m.b - m.r);
+    return smoothstep(0.56, 0.78, m.r) * smoothstep(0.22, 0.48, m.r - max(m.g, m.b));
+}
+
+float3 surfaceMote(float2 p, float t, bool glass, float aa, float sizeScale)
+{
+    // The projected base follows the ground through camera turns. Center the
+    // cell half a rise above it so even a tilted glint stays within its cell.
+    float2 axis = float2(cos(camera.z), sin(camera.z));
+    float2 halfRise = float2(0.0, 6.0);
+    float2 q = groundPlane(p + halfRise, axis);
+    float2 cell = floor(q / 28.0);
+    float2 seed = hash22(cell + 17.0);
+    float2 delta = q - (cell + 0.5) * 28.0 - (seed - 0.5) * 5.0;
+    float2 fromBase = float2(dot(delta, float2(axis.x, -axis.y)), dot(delta.yx, axis) / 1.4) - halfRise;
+    float age = frac(t * (glass ? 0.31 : 0.48) + seed.y);
+    float2 lift = float2((seed.y - 0.5) * 4.0, -8.0 - 4.0 * seed.x) * age;
+    float2 d = abs(fromBase - lift);
+    float r = glass ? d.x + 0.72 * d.y : length(d * float2(1.0, 0.82));
+    float extent = sizeScale + 0.52 * aa;
+    if (r >= extent)
+        return 0.0;
+    float2 origin = p - fromBase;
+    if (any(origin < 1.0) || any(origin > maskRect.zw - 1.0))
+        return 0.0;
+    // Filter the four source strengths, never the material IDs themselves.
+    float2 f = frac(origin + maskRect.xy - 0.5);
+    float2 a = origin - f;
+    float power = lerp(lerp(luminousSeed(surface(a), glass),
+                             luminousSeed(surface(a + float2(1, 0)), glass), f.x),
+                       lerp(luminousSeed(surface(a + float2(0, 1)), glass),
+                             luminousSeed(surface(a + 1.0), glass), f.x), f.y);
+    if (power <= 0.0)
+        return 0.0;
+    if (styleParams.w >= 0.0)
+    {
+        float z = sampleViewDepth(origin);
+        float front = sampleViewDepth(p);
+        if (z > 0.0 && front > 0.0)
+            power *= smoothstep(0.92, 0.99, front / z);
+    }
+    float envelope = 4.0 * age * (1.0 - age);
+    float shape = 1.0 - smoothstep(0.12, extent, r);
+    float3 tint = glass ? float3(0.39, 0.74, 0.90) : float3(0.94, 0.49, 0.17);
+    return tint * (0.50 * shape * power * envelope * envelope);
+}
+
 // Two crossing shear flows bend the paths of nearby motes together. Each
 // displacement is perpendicular to its phase gradient to avoid dense bands.
 float2 windCurl(float2 p, float t)

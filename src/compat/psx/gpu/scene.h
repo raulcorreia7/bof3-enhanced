@@ -65,6 +65,8 @@ enum
     SceneAtlasTableLights = 16,
     SceneAtlasRelay = 17,
     SceneAtlasOilLamp = 18,
+    SceneAtlasForge = 19,
+    SceneAtlasAngelTower = 20,
     SceneAtlasCount
 };
 

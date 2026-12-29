@@ -1984,6 +1984,7 @@ void CheckFieldMaterialSources()
         Wall,
         Crystal,
         Party,
+        Inert,
     };
 
     struct Material
@@ -2009,6 +2010,16 @@ void CheckFieldMaterialSources()
         Material{SceneAtlasMagma, 576, 0, 488, 16, 96, kWarm},
         Material{SceneAtlasMagma, 576, 0, 487, 0, 80, kWarm},
         Material{SceneAtlasMagma, 448, 0, 485, 16, 144, kWarm},
+        Material{SceneAtlasMagma, 576, 0, 488, 16, 96, Rgb5551(22, 0, 0)},
+        Material{SceneAtlasMagma, 448, 0, 486, 64, 112, Rgb5551(18, 22, 12)},
+        Material{SceneAtlasVolcano, 448, 0, 486, 48, 96, Rgb5551(23, 11, 0)},
+        Material{SceneAtlasForge, 576, 0, 489, 192, 176, Rgb5551(17, 6, 1)},
+        // Clay next to the lava, the seal's red trim and the slate enclosing a
+        // vein do not glow. Neither do adjacent planks in Gaist's workshop.
+        Material{SceneAtlasMagma, 576, 0, 488, 32, 96, kWarm, Cell::Inert},
+        Material{SceneAtlasMagma, 448, 0, 486, 64, 112, kWarm, Cell::Inert},
+        Material{SceneAtlasVolcano, 448, 0, 486, 48, 96, Rgb5551(7, 6, 5), Cell::Inert},
+        Material{SceneAtlasForge, 576, 0, 489, 176, 176, kWarm, Cell::Inert},
         Material{SceneAtlasStation, 576, 0, 486, 128, 48, Rgb5551(9, 23, 21)},
         Material{SceneAtlasStation, 448, 0, 485, 96, 0, kWarm, Cell::Wall, 16, 24},
         Material{SceneAtlasStation, 448, 0, 487, 192, 112, Rgb5551(22, 4, 4)},
@@ -2109,7 +2120,7 @@ void CheckFieldMaterialSources()
             CHECK(spill(m.atlas, 128, false, true) > hay);
         }
         const auto plain = spill(SceneAtlasCommon, 128, true);
-        if (m.cell == Cell::Party)
+        if (m.cell == Cell::Party || m.cell == Cell::Inert)
         {
             CHECK(spill(m.atlas, 128, true) == plain);
         }
