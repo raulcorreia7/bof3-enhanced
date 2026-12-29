@@ -260,6 +260,52 @@ float floorContinuity(float2 p, float receiverZ, float2 support, float2 caster)
     return lightViewFade(support, 3.0);
 }
 
+// The last opaque rows of each shoe spread ambient occlusion in every
+// direction. The closest sole owns the sample, so a two-foot stance has
+// one continuous contact patch without double-darkening the centre.
+float indoorContact(float2 p, float receiverZ)
+{
+    static const float2 extent = float2(10.0, 6.0);
+    float2 invMask = 1.0 / float2(texSize2D(mask));
+    float2 center = floor(p);
+    float2 support = p;
+    float2 caster = p;
+    float best = 0.0;
+    // Six pairs across the stance and three rows above and below its contact plane.
+    for (int i = 0; i < 18; ++i)
+    {
+        float2 corner = center + float2(float((i % 6) * 3 - 7), float((i / 6) * 3 - 5));
+        if (any(corner < 1.0) || any(corner >= maskRect.zw))
+            continue;
+        float4 tags = gatherCoverage(mask, (maskRect.xy + corner) * invMask);
+        if (all(tags >= kRaisedCoverage))
+            continue;
+        [unroll]
+        for (int j = 0; j < 4; ++j)
+        {
+            if (!actorCoverage(tags[j]))
+                continue;
+            float h = floor(actorHeight(tags[j]));
+            if (h > 4.0)
+                continue;
+            float2 q = corner + float2((j == 0 || j == 3) ? -0.5 : 0.5, j < 2 ? 0.5 : -0.5);
+            float2 foot = spriteSupport(q, h);
+            float2 d = (p - foot) / extent;
+            float a = saturate(1.0 - dot(d, d));
+            float w = a * a * a * (1.0 - smoothstep(1.0, 5.0, h));
+            if (w > best)
+            {
+                best = w;
+                support = foot;
+                caster = q;
+            }
+        }
+    }
+    if (best <= 0.0)
+        return 0.0;
+    return best * floorContinuity(p, receiverZ, support, caster);
+}
+
 // A sprite texel at q, h rows above its feet, projects to
 // q + (cast.x, 1 + cast.y) * h. Find the caster row on that line, then
 // invert the shear to sample the opaque pose, including holes between limbs.

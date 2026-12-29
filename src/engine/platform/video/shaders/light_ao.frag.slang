@@ -172,7 +172,11 @@ LightAoOut main(FragmentInput input)
                         silhouette *= lerp(kIndoorSilhouetteMin, kIndoorSilhouetteMax, strength);
                     float density = (flags & 1) != 0 ? kProjectedShadowLongDensity
                                                      : kProjectedShadowShortDensity;
-                    actorShadow = projectedOpacity(max(hit.x, silhouette * density), cast);
+                    float coverage = max(hit.x, silhouette * density);
+                    if (!hasKey() && volume.w <= 0.5 &&
+                        (int(shadowParams.w + 0.5) & kLightFlagModernShadows) != 0)
+                        coverage = max(coverage, 0.42 * indoorContact(p, centerDepth));
+                    actorShadow = projectedOpacity(coverage, cast);
                 }
             }
             if (!deck && umbra && hasKey() && !(wantVisibility && centerDepth > 0.0))

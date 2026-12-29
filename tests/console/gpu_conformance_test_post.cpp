@@ -4361,7 +4361,7 @@ void CheckReceiverVisibility(SDL_GPUTexture* scene, SDL_GPUTexture* clear)
     mod.pos_zr[0] = {3.5F, kRow + 0.5F, 1, 80};
     mod.local_params[0] = {1, 0.12F, 0, 0};
 
-    const auto sample = [&](int px, int py, const auto& paint)
+    const auto sample = [&](int px, int py, const auto& paint, bool ambient = false)
     {
         constexpr Uint32 kBytes = kWidth * kHeight * gpu::kRgbaBytesPerPixel;
         Uint32 offset = 0;
@@ -4380,11 +4380,12 @@ void CheckReceiverVisibility(SDL_GPUTexture* scene, SDL_GPUTexture* clear)
             return -1;
         }
         SDL_GPUTexture* vis = nullptr;
-        gpu::GatherAoShadow(gpu::AcquireCmd(), view, scene, mask, clear, depth, {}, 0.0F, 1.0F, mod,
-                            true, vis);
+        auto* gather = gpu::GatherAoShadow(gpu::AcquireCmd(), view, scene, mask, clear, depth, {},
+                                           0.0F, 1.0F, mod, !ambient, vis);
+        auto* target = ambient ? gather : vis;
         std::array<std::uint8_t, 4> pixel{};
-        return vis && gpu::DownloadTextureRegion(vis, px, py, 1, 1, pixel.data())
-                   ? static_cast<int>(pixel[1])
+        return target && gpu::DownloadTextureRegion(target, px, py, 1, 1, pixel.data())
+                   ? static_cast<int>(pixel[ambient ? 3 : 1])
                    : -1;
     };
     const auto visibility = [&](std::uint8_t tag, std::uint8_t strip_z, bool wall, int columns = 3)
@@ -4438,18 +4439,19 @@ void CheckReceiverVisibility(SDL_GPUTexture* scene, SDL_GPUTexture* clear)
     constexpr std::uint16_t kUnit = 15U << 10U; // Binary16 1.0
     constexpr std::uint16_t kOnFloor = (1U << 15U) | kUnit;
     constexpr std::uint16_t kBehind = kOnFloor + 64U; // Negative Z at 1.0625
-    const auto foot = [&](std::uint16_t actor_z, std::uint8_t surface, int rise = 0)
+    const auto foot = [&](std::uint16_t actor_z, std::uint8_t surface, int rise = 0,
+                          int toe_distance = 0, int offset_x = 0)
     {
         return sample(
-            kCenter, kFeet + 1,
+            kCenter + offset_x, kFeet + 1,
             [&](auto* data, auto* z)
             {
                 for (int y = 0; y < kHeight; ++y)
                 {
                     for (int x = 0; x < kWidth; ++x)
                     {
-                        const bool pose =
-                            x >= kCenter - 2 && x <= kCenter + 2 && y >= 2 && y < kFeet;
+                        const bool pose = std::abs(std::abs(x - kCenter) - toe_distance) <= 2 &&
+                                          y >= 2 && y < kFeet;
                         const auto i = GridIdx(x, y, kWidth);
                         const auto plane =
                             pose ? actor_z : static_cast<std::uint16_t>(kUnit + (kFeet - y) * rise);
@@ -4458,7 +4460,8 @@ void CheckReceiverVisibility(SDL_GPUTexture* scene, SDL_GPUTexture* clear)
                             pose ? static_cast<std::uint8_t>(64 + 2 * (kFeet - y)) : surface;
                     }
                 }
-            });
+            },
+            toe_distance > 0);
     };
     const int on_floor = foot(kOnFloor, kFloor);
     CHECK(on_floor >= 0);
@@ -4505,6 +4508,29 @@ void CheckReceiverVisibility(SDL_GPUTexture* scene, SDL_GPUTexture* clear)
     CHECK(limb(kOnFloor, 3, 0) == 255);
     CHECK(limb(kOnFloor, 0, 6) == 255);
     CHECK(limb(kNearer, 0, 0) == blocked);
+
+    // In a room without directional or local light the two boots still
+    // share soft shade across their stance, including on moving decks.
+    constexpr int kBootOffset = 6;
+    constexpr int kModernShadowsOnly = 2;
+    mod.shadow_params[3] = kModernShadowsOnly;
+    mod.trace[0] = 0;
+    view.ubo.preset = 0;
+    CHECK(gpu::LightAoFormat() == SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM);
+    const int middle = foot(kOnFloor, kFloor, 0, kBootOffset);
+    CHECK(middle > 45);
+    CHECK(foot(kOnFloor, kDeck, kReceding, kBootOffset) > 45);
+    CHECK(foot(kBehind, kFloor, 0, kBootOffset) == 0);
+    CHECK(foot(kOnFloor, kDeck, -kReceding, kBootOffset) == 0);
+    for (const int side : {-1, 1})
+    {
+        const int heel = side * kBootOffset;
+        const int core = foot(kOnFloor, kFloor, 0, kBootOffset, heel);
+        const int rim = foot(kOnFloor, kFloor, 0, kBootOffset, heel + side * 8);
+        CHECK(core > middle);
+        CHECK(rim > 0);
+        CHECK(rim < middle);
+    }
 }
 
 // An indoor matte surface sees two lamps through the same neutral cascade field.
