@@ -575,6 +575,88 @@ bool Assets()
     return patched == expected && BatchAssets() && VirtualReads();
 }
 
+bool SpriteComposition()
+{
+    using enum psx::SpriteLayer;
+    constexpr psx::SpriteCell dial{.u = 32, .v = 56, .w = 24, .h = 16};
+    constexpr psx::SpriteCell pin{.u = 64, .w = 8, .h = 8};
+    constexpr std::array<std::uint8_t, 5> cells{6, 0, 0, 32, 56};
+    psx::SpriteState state{.area = 7,
+                           .section = 2,
+                           .pose = 19,
+                           .encounter = 12,
+                           .action = 4,
+                           .actor_state = 3,
+                           .active = true,
+                           .cells = cells};
+    auto source = runtime::CreateTextureSource(Parse({"game", "--pack", "incomplete.zip"}), false);
+    if (source->ComposeSprite(state, pin).suppress ||
+        !source->SetModPacks(std::array{std::filesystem::path{"clock.zip"}}))
+    {
+        return false;
+    }
+    const auto plan = source->ComposeSprite(state, dial);
+    if (!plan.suppress || plan.tiles.size() != 3 || plan.tiles[0].layer != Behind ||
+        plan.tiles[1].layer != Replace || plan.tiles[2].layer != Overlay)
+    {
+        return false;
+    }
+    const auto& strap = plan.tiles.front();
+    if (!strap.indexed || psx::SpriteAnchor(dial.w, strap.rel_x, strap.w, false) != -3 ||
+        psx::SpriteAnchor(dial.w, strap.rel_x, strap.w, true) != 25 ||
+        psx::SpriteAnchor(dial.h, strap.rel_y, strap.h, true) != 9)
+    {
+        return false;
+    }
+    const auto hidden = source->ComposeSprite(state, pin);
+    if (!hidden.suppress || !hidden.tiles.empty())
+    {
+        return false;
+    }
+    const auto first = plan.tiles.back().id;
+    for (const auto step : std::array<std::uint8_t, 6>{0, 1, 2, 2, 3, 4})
+    {
+        state.step_tick = step;
+        ++state.tick;
+        const auto frame = source->ComposeSprite(state, dial);
+        if (frame.tiles.size() != 3 || frame.tiles.back().id != first + (step / 2) % 2)
+        {
+            return false;
+        }
+    }
+    const auto next = source->DecodeSpriteExtension(first + 1U, true);
+    if (!next || next->rgba.front() != 0xff000002U)
+    {
+        return false;
+    }
+    state.pose = 20;
+    state.action = 5;
+    state.cells = {};
+    const auto changed = source->ComposeSprite(state, dial);
+    if (changed.suppress || changed.tiles.size() != 1 || source->ComposeSprite(state, pin).suppress)
+    {
+        return false;
+    }
+    state.area = 8;
+    if (!source->ComposeSprite(state, dial).tiles.empty())
+    {
+        return false;
+    }
+    state.area = 7;
+    auto vanilla =
+        runtime::CreateTextureSource(Parse({"game", "--vanilla", "--pack", "clock.zip"}), false);
+    if (vanilla->SetModPacks(std::array{std::filesystem::path{"clock.zip"}}))
+    {
+        return false;
+    }
+    const auto untouched = vanilla->ComposeSprite(state, dial);
+    return !untouched.suppress && untouched.tiles.empty() &&
+           !runtime::ParseSpriteExtensionsJson(
+               R"({"schema":2,"areas":[7],"rules":[{"op":"attach","id":"bad","parent_joint":{"u":0,"v":0,"size":0},"file_1x":"../bad.png","w":1,"h":1}]})") &&
+           !runtime::ParseSpriteExtensionsJson(
+               R"({"schema":2,"areas":[7],"rules":[{"op":"suppress","id":"bad","parent_joint":{"u":0,"v":0,"size":0},"when":{"pose":-1}}]})");
+}
+
 bool SpriteExtensions()
 {
     // Schema validation and path traversal rejection.
@@ -741,8 +823,8 @@ int RunTest(int /*argc*/, char** /*argv*/)
 #ifdef ENGINE_TEXTURE_PACK
     psx::SetPrimitiveOwner(nullptr,
                            {.sprite_key = [](const void*, bool*) -> std::uint64_t { return 1U; }});
-    const bool textures =
-        MotionLayers() && TextureLayers() && CompanionPbrAndRenderTOML() && SpriteExtensions();
+    const bool textures = MotionLayers() && TextureLayers() && CompanionPbrAndRenderTOML() &&
+                          SpriteExtensions() && SpriteComposition();
     psx::SetPrimitiveOwner(nullptr);
     if (!textures)
     {

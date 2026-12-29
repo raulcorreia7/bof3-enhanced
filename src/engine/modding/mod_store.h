@@ -43,6 +43,17 @@ struct StorePackEntry
     bool restart_required = false;
     bool default_enabled = false;
     bool custom_source = false;
+
+    // Texture catalogs declare the exact transfer budget. The ZIP index still
+    // charges every non-sprite member against the ordinary archive limits.
+    [[nodiscard]] std::size_t TransferLimit() const noexcept
+    {
+        if (category == "textures" && bytes <= SIZE_MAX)
+        {
+            return static_cast<std::size_t>(bytes);
+        }
+        return kMaxModPackBytes;
+    }
 };
 
 struct SemVer

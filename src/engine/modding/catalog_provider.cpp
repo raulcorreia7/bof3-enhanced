@@ -82,7 +82,7 @@ platform::net::TransferResult TransportCatalogProvider::FetchPack(const StorePac
     {
         return {.ok = false, .body = {}, .error = "Pack URL is not allowed"};
     }
-    return m_transport->Fetch(entry.url, kMaxModPackBytes, policy);
+    return m_transport->Fetch(entry.url, entry.TransferLimit(), policy);
 }
 
 std::shared_ptr<const CatalogProvider>

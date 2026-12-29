@@ -32,6 +32,25 @@ public struct FragUboData
 [[vk::binding(0, 2)]] public Sampler2D texVram;
 [[vk::binding(0, 3)]] public ConstantBuffer<FragUboData> fragUbo;
 
+// Composition masks share child coverage and the parent material's normalized coordinates.
+public bool spriteArt()
+{
+    return (fragUbo.fragCtrl.z & (1u << 26u)) != 0u;
+}
+
+public int2 spriteSample(PsxVertOut v, int2 resolved, int2 extent)
+{
+    float2 uv = (float2(resolved) + 0.5) / float2(v.uvBounds.zw + 1);
+    return clamp(int2(uv * float2(extent)), int2(0, 0), extent - 1);
+}
+
+public float4 spriteTexel(PsxVertOut v, int2 resolved)
+{
+    uint width, height;
+    texVram.GetDimensions(width, height);
+    return texVram.Load(int3(spriteSample(v, resolved, int2(width, height)), 0));
+}
+
 public uint rgb5551ToU16(float4 c)
 {
     uint r = uint(c.r * 31.0 + 0.5);
@@ -55,6 +74,7 @@ public int2 wrapVram(int2 pos)
 public uint2 resolveTexelAt(PsxVertOut v, int2 coord)
 {
     int2 snapped = clamp(coord, v.uvBounds.xy, v.uvBounds.zw);
+    if (spriteArt()) return uint2(snapped);
     uint2 wrapped = uint2(snapped) & 255u;
     return (wrapped & v.texWindow.xy) | v.texWindow.zw;
 }

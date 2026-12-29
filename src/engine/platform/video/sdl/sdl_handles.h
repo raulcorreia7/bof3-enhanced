@@ -482,19 +482,28 @@ enum class PsxBlendMode : std::uint8_t
 
 inline constexpr std::size_t kPsxBlendPipeCount = 5U;
 
+struct SpriteDraw
+{
+    std::uint32_t id = 0;
+    psx::SpriteCell parent{};
+    bool indexed = false;
+};
+
 struct BatchDrawRun
 {
     std::uint32_t first_index = 0U;
     std::uint32_t index_count = 0U;
     PsxBlendMode blend = PsxBlendMode::Opaque;
     std::uint16_t item_key = 0U;
-    std::uint32_t sprite_ext_id = 0U;
+    SpriteDraw sprite{};
 };
 
 struct SpriteExtCacheKey
 {
     std::uint32_t id = 0U;
     bool use_4x = false;
+    std::uint64_t palette = 0;
+    psx::HiddenSlots hidden{};
 
     [[nodiscard]] bool operator==(const SpriteExtCacheKey&) const noexcept = default;
 };
@@ -503,7 +512,8 @@ struct SpriteExtCacheKeyHash
 {
     [[nodiscard]] std::size_t operator()(const SpriteExtCacheKey& k) const noexcept
     {
-        return (static_cast<std::size_t>(k.id) << 1U) | (k.use_4x ? 1UZ : 0UZ);
+        return ((static_cast<std::size_t>(k.id) << 1U) | (k.use_4x ? 1UZ : 0UZ)) ^
+               static_cast<std::size_t>(k.palette);
     }
 };
 
@@ -569,6 +579,8 @@ struct BatchTexRun
     PsxBlendMode blend = PsxBlendMode::Opaque;
     std::span<const std::uint32_t> emission{};
     bool generated = false;
+    bool sprite = false;
+    SDL_GPUTexture* parent_emission = nullptr;
 };
 
 struct BattleActorRun
@@ -576,6 +588,7 @@ struct BattleActorRun
     std::uint32_t first_index = 0U;
     std::uint32_t index_count = 0U;
     std::uint8_t role = 0U;
+    bool sprite = false;
 };
 
 enum class PostSlot : std::size_t

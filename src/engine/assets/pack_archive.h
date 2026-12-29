@@ -23,12 +23,15 @@ using core::fs::IsPackExtension;
 using core::fs::IsPackFilePath;
 using core::fs::IsPrimaryPackExtension;
 
+inline constexpr std::string_view kSpriteExtensionsPrefix = "media/sprite_extensions/";
+
 struct PackLimits
 {
     std::size_t max_entries = std::numeric_limits<std::size_t>::max();
     std::uint64_t max_file_size = std::numeric_limits<std::uint64_t>::max();
     std::uint64_t max_total_size = std::numeric_limits<std::uint64_t>::max();
     std::uint64_t max_ratio = std::numeric_limits<std::uint64_t>::max();
+    bool separate_sprite_assets = false;
 };
 
 inline constexpr PackLimits kModArchiveLimits{};
@@ -51,8 +54,9 @@ public:
     PackArchive& operator=(const PackArchive&) = delete;
     ~PackArchive();
 
-    [[nodiscard]] static std::unique_ptr<const PackArchive> Open(const std::filesystem::path& path,
-                                                                 const PackLimits& limits = {});
+    [[nodiscard]] static std::unique_ptr<const PackArchive>
+    Open(const std::filesystem::path& path,
+         const PackLimits& limits = {.separate_sprite_assets = true});
 
     [[nodiscard]] static std::unique_ptr<const PackArchive>
     OpenDirectory(const std::filesystem::path& root);

@@ -14,6 +14,7 @@
 namespace runtime
 {
 class PackArchive;
+struct SpriteRule;
 
 struct SpriteJointKey
 {
@@ -39,6 +40,8 @@ struct SpriteExtensionTileDef
     std::string file_1x;
     std::string file_4x;
     std::shared_ptr<const PackArchive> archive;
+    std::shared_ptr<const SpriteRule> rule;
+    bool indexed = false;
 };
 
 struct SpriteExtensionPack
@@ -56,10 +59,7 @@ struct SpriteExtensionPixels
     std::vector<std::uint32_t> rgba;
 };
 
-inline constexpr std::string_view kSpriteExtensionsPrefix = "media/sprite_extensions/";
 inline constexpr std::string_view kSpriteExtensionsFilename = "extensions.json";
-inline constexpr std::size_t kMaxSpriteExtensionsJsonBytes = 256UZ * 1024UZ;
-inline constexpr std::size_t kMaxSpriteExtensionImageBytes = 8UZ * 1024UZ * 1024UZ;
 inline constexpr std::uint8_t kSpriteSideUnspecified = 0U;
 inline constexpr std::uint8_t kSpriteSideFront = 1U;
 inline constexpr std::uint8_t kSpriteSideBack = 2U;
@@ -87,6 +87,9 @@ public:
                                     std::size_t origin_index,
                                     std::span<psx::SpriteExtensionTile> out,
                                     std::uint8_t* covered_sides = nullptr) const noexcept;
+
+    [[nodiscard]] psx::SpriteComposition Compose(const psx::SpriteState& state,
+                                                 const psx::SpriteCell& cell) const noexcept;
 
     [[nodiscard]] std::optional<SpriteExtensionPixels> Decode(std::uint32_t id,
                                                               bool prefer_4x) const;

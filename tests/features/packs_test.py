@@ -89,6 +89,59 @@ def texture_packs(root: Path) -> None:
             ),
         },
     )
+    folder = "media/sprite_extensions/clock/"
+    joint = {"u": 32, "v": 56, "size": 6}
+    art = {"parent_joint": joint, "w": 2, "h": 2, "file_1x": folder + "a.png"}
+    clip = {
+        "schema": 2,
+        "areas": [7],
+        "editor": {"notes": "x" * (257 * 1024)},
+        "rules": [
+            {
+                **art,
+                "op": "attach",
+                "id": "strap",
+                "layer": "behind",
+                "rel_x": -3,
+                "rel_y": 5,
+                "palette": "parent",
+                "artist": {"revision": 9},
+            },
+            {**art, "op": "replace", "id": "dial", "when": {"action": 4, "encounter": 12}},
+            {
+                "op": "suppress",
+                "id": "pin",
+                "parent_joint": {"u": 64, "v": 0, "size": 0},
+                "when": {"present": joint},
+            },
+            {
+                "op": "animate",
+                "id": "hand",
+                "parent_joint": joint,
+                "layer": "overlay",
+                "when": {"pose": 19, "actor_state": 3, "section": 2},
+                "w": 2,
+                "h": 2,
+                "ticks": 2,
+                "clock": "step",
+                "frames": [{"file_1x": folder + name} for name in ("a.png", "b.png")],
+            },
+        ],
+    }
+    write_zip(
+        root / "clock.zip",
+        {
+            folder + "extensions.json": json.dumps(clip),
+            folder + "a.png": png(2, bytes([1, 0, 0, 255]) * 4),
+            folder + "b.png": png(2, bytes([2, 0, 0, 255]) * 4),
+            **{folder + f"frames/{i}": b"" for i in range(8192)},
+        },
+        compression=zipfile.ZIP_DEFLATED,
+    )
+    write_zip(
+        root / "incomplete.zip",
+        {folder + "extensions.json": json.dumps(clip)},
+    )
     ext_manifest = {
         "schema": 1,
         "areas": [120, 165],
@@ -157,18 +210,10 @@ def texture_packs(root: Path) -> None:
             "media/sprite_extensions/demo/open_front_4x.png": png(
                 8, bytes([0, 128, 255, 255]) * 64
             ),
-            "media/sprite_extensions/demo/open_back_1x.png": png(
-                2, bytes([11, 22, 33, 255]) * 4
-            ),
-            "media/sprite_extensions/demo/open_back_4x.png": png(
-                8, bytes([44, 55, 66, 255]) * 64
-            ),
-            "media/sprite_extensions/demo/bent_front_1x.png": png(
-                2, bytes([77, 88, 99, 255]) * 4
-            ),
-            "media/sprite_extensions/demo/bent_front_4x.png": png(
-                8, bytes([77, 88, 99, 255]) * 64
-            ),
+            "media/sprite_extensions/demo/open_back_1x.png": png(2, bytes([11, 22, 33, 255]) * 4),
+            "media/sprite_extensions/demo/open_back_4x.png": png(8, bytes([44, 55, 66, 255]) * 64),
+            "media/sprite_extensions/demo/bent_front_1x.png": png(2, bytes([77, 88, 99, 255]) * 4),
+            "media/sprite_extensions/demo/bent_front_4x.png": png(8, bytes([77, 88, 99, 255]) * 64),
             "media/sprite_extensions/demo/bent_back_1x.png": png(
                 2, bytes([100, 110, 120, 255]) * 4
             ),

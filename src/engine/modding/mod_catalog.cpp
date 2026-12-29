@@ -190,7 +190,7 @@ public:
                 }
             }
         }
-        auto opened = PackArchive::Open(path, runtime::kModArchiveLimits);
+        auto opened = OpenArchive(path);
         if (!opened)
         {
             return nullptr;
@@ -521,6 +521,19 @@ bool ReadTextures(const PackArchive& pack, ModPack& mod)
     bool any = false;
     for (const auto path : pack.Files())
     {
+        if (path.starts_with(kSpriteExtensionsPrefix))
+        {
+            const auto payload = pack.ReadAll(path, SIZE_MAX);
+            if (!payload)
+            {
+                return false;
+            }
+            hasher.Update(path);
+            hasher.Update(std::span<const std::uint8_t>(
+                reinterpret_cast<const std::uint8_t*>(payload->data()), payload->size()));
+            any |= path.ends_with("/extensions.json");
+            continue;
+        }
         const auto prefix = TexturePrefix(path);
         if (prefix.empty())
         {

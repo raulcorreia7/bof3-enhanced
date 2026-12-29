@@ -193,6 +193,29 @@ struct FieldCameraSnapshot
 inline constexpr std::size_t kMaxSpriteAttachments = 96;
 inline constexpr std::size_t kMaxSpriteExtensions = 16;
 
+enum class SpriteLayer : std::uint8_t
+{
+    Behind,
+    Replace,
+    Front,
+    Overlay,
+};
+
+// Guest state sampled when the actor submits its cells. Host presents never advance a track.
+struct SpriteState
+{
+    std::uint32_t tick = 0;
+    std::uint16_t area = 0;
+    std::uint16_t section = 0;
+    std::uint16_t pose = 0;
+    std::uint16_t encounter = 0;
+    std::uint8_t action = 0;
+    std::uint8_t actor_state = 0;
+    std::uint8_t step_tick = 0;
+    bool active = false;
+    std::span<const std::uint8_t> cells{};
+};
+
 // A mod-pack sprite extension rendered in place of or alongside procedural cells.
 struct SpriteExtensionTile
 {
@@ -202,7 +225,22 @@ struct SpriteExtensionTile
     std::uint16_t w = 0;
     std::uint16_t h = 0;
     std::uint8_t side = 0; // 0 = unspecified, 1 = front, 2 = back
+    SpriteLayer layer = SpriteLayer::Front;
+    bool indexed = false;
 };
+
+struct SpriteComposition
+{
+    std::vector<SpriteExtensionTile> tiles;
+    bool suppress = false;
+    std::uint8_t covered_sides = 0;
+};
+
+// Anchor offsets use unflipped cell space, with the far edge exclusive.
+[[nodiscard]] constexpr int SpriteAnchor(int extent, int offset, int width, bool flipped) noexcept
+{
+    return flipped ? extent - offset - width : offset;
+}
 
 // Raw 5-byte cell array for the active pose of a framed sprite.
 struct SpritePoseView
@@ -279,6 +317,7 @@ struct PrimitiveOwner
     std::uint16_t pose = 0;
     SpriteEdges edges{};
     HiddenSlots painted_shadow{};
+    SpriteState sprite{};
 };
 
 using PrimitiveOwnerFn = std::uint64_t (*)(const void* packet, const std::int16_t** anchor);

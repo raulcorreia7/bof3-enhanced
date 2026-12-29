@@ -44,7 +44,7 @@ float4 main(PsxVertOut v) : SV_Target0
     if (v.textureMode != 0u)
     {
         int2 resolved = int2(resolveTexelAt(v, int2(floor(resolveAuxStableUV(v, details)))));
-        float4 texel = fetchResolvedTexel(v, resolved);
+        float4 texel = spriteArt() ? spriteTexel(v, resolved) : fetchResolvedTexel(v, resolved);
         if (!isTexelOpaque(texel))
             discard;
         if (overlay)
@@ -61,6 +61,7 @@ float4 main(PsxVertOut v) : SV_Target0
             {
                 int2 extent = texSize2D(texNormal) / scale;
                 int2 pos = clamp(local, int2(0, 0), max(extent - 1, int2(0, 0))) * scale + scale / 2;
+                if (spriteArt()) pos = spriteSample(v, resolved, texSize2D(texNormal));
                 nxy = texNormal.Load(int3(pos, 0)).xy;
                 if (details)
                 {
@@ -75,6 +76,7 @@ float4 main(PsxVertOut v) : SV_Target0
                 int2 oExtent = texSize2D(texOrm) / scale;
                 int2 oPos =
                     clamp(local, int2(0, 0), max(oExtent - 1, int2(0, 0))) * scale + scale / 2;
+                if (spriteArt()) oPos = spriteSample(v, resolved, texSize2D(texOrm));
                 float4 oTex = texOrm.Load(int3(oPos, 0));
                 roughness = oTex.g;
                 metallic = oTex.b;

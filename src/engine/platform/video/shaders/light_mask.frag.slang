@@ -82,7 +82,7 @@ LightMaskOut main(PsxVertOut v, float4 pixel : SV_Position)
     if (v.textureMode != 0u)
     {
         resolved = int2(resolveTexelAt(v, int2(floor(resolveAuxStableUV(v, details)))));
-        texel = fetchResolvedTexel(v, resolved);
+        texel = spriteArt() ? spriteTexel(v, resolved) : fetchResolvedTexel(v, resolved);
         if (!isTexelOpaque(texel))
             discard;
     }
@@ -104,6 +104,7 @@ LightMaskOut main(PsxVertOut v, float4 pixel : SV_Position)
             int2 local = resolved - int2(fragUbo.fragCtrl.xy);
             int2 extent = texSize2D(texEmission) / scale;
             int2 pos = clamp(local, int2(0, 0), extent - 1) * scale + scale / 2;
+            if (spriteArt()) pos = spriteSample(v, resolved, texSize2D(texEmission));
             float4 source = texEmission.Load(int3(pos, 0));
             // The radiance passes decode sRGB, but the mask is linear intensity.
             keyedLight = source.rgb * pow(maskIntensity(source.a), 1.0 / 2.2);

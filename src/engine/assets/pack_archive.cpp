@@ -172,6 +172,7 @@ struct PackArchive::State
     std::filesystem::path root;
     std::vector<std::string> loose_paths;
     std::vector<File> files;
+    std::size_t ordinary_entries = 0;
     std::vector<std::string> directories;
     mutable std::mutex mutex;
 };
@@ -179,11 +180,12 @@ struct PackArchive::State
 bool PackArchive::State::Index(const PackLimits& limits)
 {
     const auto count = zip_get_num_entries(archive, 0);
-    if (count < 0 || std::cmp_greater(count, std::min(files.max_size(), limits.max_entries)))
+    if (count < 0 || std::cmp_greater(count, files.max_size()) ||
+        (!limits.separate_sprite_assets && std::cmp_greater(count, limits.max_entries)))
     {
         return false;
     }
-    files.reserve(static_cast<std::size_t>(count));
+    files.reserve(std::min(static_cast<std::size_t>(count), limits.max_entries));
     core::memory::StringSet directory_set;
     std::uint64_t total = 0;
     for (zip_uint64_t i = 0; std::cmp_less(i, count); ++i)
@@ -208,15 +210,40 @@ bool PackArchive::State::AddFile(zip_uint64_t index, const PackLimits& limits, s
         return false;
     }
     const std::string_view name = status.name;
-    if (name.ends_with('/'))
-    {
-        return Normalize(name.substr(0, name.size() - 1U)).has_value();
-    }
-    if (!Acceptable(status, limits, total))
+    const bool directory = name.ends_with('/');
+    const auto path = Normalize(directory ? name.substr(0, name.size() - 1U) : name);
+    if (!path)
     {
         return false;
     }
-    total += status.size;
+    const bool sprite = limits.separate_sprite_assets && path->starts_with(kSpriteExtensionsPrefix);
+    if (!sprite && ++ordinary_entries > limits.max_entries)
+    {
+        return false;
+    }
+    if (directory)
+    {
+        return true;
+    }
+    // Sprite banks may contain entire animation libraries. Their resources are loaded
+    // individually, outside the budget for scripts and other conventional pack entries.
+    if (sprite)
+    {
+        if (status.encryption_method != ZIP_EM_NONE ||
+            zip_compression_method_supported(status.comp_method, 0) == 0 ||
+            status.size > std::vector<std::byte>().max_size() || (status.size && !status.comp_size))
+        {
+            return false;
+        }
+    }
+    else
+    {
+        if (!Acceptable(status, limits, total))
+        {
+            return false;
+        }
+        total += status.size;
+    }
     return AddPath(name, index, status.size, directory_set);
 }
 
@@ -383,10 +410,18 @@ std::optional<std::vector<std::byte>> PackArchive::State::ReadAllFile(const File
     {
         return std::nullopt;
     }
-    bytes.resize(static_cast<std::size_t>(file.size));
-    if (ReadFile(file, 0, bytes) != bytes.size())
+    // Grow on successful reads. An untrusted directory size alone cannot commit the allocation.
+    constexpr std::size_t kChunk = 1024UZ * 1024UZ;
+    const auto size = static_cast<std::size_t>(file.size);
+    while (bytes.size() < size)
     {
-        return std::nullopt;
+        const auto offset = bytes.size();
+        const auto count = std::min(kChunk, size - offset);
+        bytes.resize(offset + count);
+        if (ReadFile(file, offset, std::span(bytes).subspan(offset, count)) != count)
+        {
+            return std::nullopt;
+        }
     }
     return bytes;
 }

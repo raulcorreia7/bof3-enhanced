@@ -293,10 +293,14 @@ class TexturePack final : public platform::gfx::ITextureSource
 public:
     TexturePack(const Options& options, bool use_decode_cache,
                 std::span<const std::filesystem::path> mod_packs)
-        : m_dump(options.texture_dump),
+        : m_dump(options.texture_dump), m_vanilla(options.vanilla),
           m_async_decode(use_decode_cache && !PerfRuntimePolicy::IsDeterministicMode(options) &&
                          !options.headless && !options.offscreen)
     {
+        if (m_vanilla)
+        {
+            return;
+        }
         if (use_decode_cache)
         {
             const platform::HostHardwareInfo hw = platform::ProbeHostHardware();
@@ -378,6 +382,13 @@ public:
         return m_sprite_ext.Match(area, active_cells, origin_index, out, covered_sides);
     }
 
+    [[nodiscard]] psx::SpriteComposition
+    ComposeSprite(const psx::SpriteState& state,
+                  const psx::SpriteCell& cell) const noexcept override
+    {
+        return m_sprite_ext.Compose(state, cell);
+    }
+
     [[nodiscard]] std::optional<platform::gfx::SpriteExtensionImage>
     DecodeSpriteExtension(std::uint32_t id, bool prefer_4x) const override
     {
@@ -397,7 +408,7 @@ public:
     [[nodiscard]] bool SetModPacks(std::span<const std::filesystem::path> packs) override
     {
         std::vector<std::filesystem::path> next(packs.begin(), packs.end());
-        if (next == m_mod_paths)
+        if (m_vanilla || next == m_mod_paths)
         {
             return false;
         }
@@ -1122,6 +1133,7 @@ private:
     std::filesystem::path m_dump;
     static constexpr std::size_t kCaptureBudget = 256UZ * 1024 * 1024;
     std::size_t m_remaining = kCaptureBudget;
+    bool m_vanilla = false;
     bool m_async_decode = false;
     bool m_reported = false;
     OffsetTable m_offsets;
