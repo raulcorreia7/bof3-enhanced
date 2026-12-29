@@ -6,10 +6,58 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-29
+
+### Added
+
+- **Optional Smooth Sprite Outlines**: Added an optional Smooth Sprite Outlines toggle under
+  Advanced Display > Textures to gently soften jagged pixel edges on upscaled sprites while
+  preserving crisp pixel-art character detail.
+- **11-Mode Character Occlusion Reveal**: Expanded silhouette visibility behind foreground scenery
+  to 11 selectable reveal styles, including Backlit Rim (now the default), Dithered Stipple, and
+  Soft Cutaway.
+- **Luminous Regional Materials & Atmospheric Wind**: Added warm material glows for chrysm ore, the
+  Angel Tower seal, the Hall of Fire, and Emitai's jade, alongside subtle drifting wind wisps,
+  sunlit dust motes, and refined weather particles.
+- **Alive-World Field & Battle Cues**: Added subtle visual feedback for personal field actions,
+  contact bursts, EX turns, and victory moments.
+- **Authentic Dev Room Sandbox & Disc-Free Showcase**: Upgraded the Dev Room into an interactive
+  sandbox featuring real retail characters, bosses, spells, battle encounters, scene staging, and
+  live before-and-after comparisons, alongside a disc-free showcase mode.
+- **Seamless Sprite Composition & Unlimited Mod Packs**: Added a unified sprite composition format
+  for seamless multi-part replacement art, enabled chunked custom-data streaming for mods, and
+  lifted fixed pack, archive, and file-size quotas while retaining strict path-traversal and
+  zip-slip protection.
+- **On-Demand Network Disc & Asset Streaming**: Added partial on-demand HTTP disc and virtual
+  filesystem streaming for desktop (`--disc-url` and `--vfs-url`), Android (with a new launcher
+  stream setup dialog), and WebAssembly, allowing instant boot and play over the network without
+  downloading an entire disc image upfront.
+- **Fast-Track Gameplay Hotfix Updates**: Decoupled the game module cleanly from the engine and
+  added lightweight gameplay-only hotfix updates with automatic rollback protection.
+
 ### Changed
 
-- Large ZIP packs and development directories can supply custom data, scripts and replacement assets
-  without fixed pack or file quotas. Luau and native mods can read data in chunks.
+- **Unified Modern Overlay UI & Resolution Independence**: Consolidated the overlay menu system on a
+  single hardware-accelerated layout host with authentic game-extracted textures and crisp
+  three-tier scaling across Steam Deck, 1080p, 4K, and Retina displays, while enforcing a strict
+  zero-pixel bypass in Classic and Vanilla modes so original gameplay stays completely untouched.
+- **Linux-First CI & Web Container Publishing**: Streamlined release builds and web container
+  publishing on Linux hosts with persistent registry build caching and optional manual macOS skip
+  handling for emergency multi-platform releases.
+
+### Fixed
+
+- **Universal Grounded Character Shadows**: Grounded character shadows cleanly beneath actors across
+  all elevations and cameras with smooth subtexel soft edges, fixing floating and detached shadows
+  in areas such as Myria Station.
+- **Dauna Mine Suspended Lantern Pools**: Restored warm lantern light pools cast beneath the
+  suspended lantern cages in Dauna Mine.
+- **Middle Sea Water & Cloud Depth**: Properly separated paired Middle Sea sky and cloud layers so
+  water reflections and ocean depth remain intact day and night.
+- **Kyrie Shine & Spell Particle Cohesion**: Removed stray enemy specular shine during Kyrie and
+  tightened spell particle alignment during casts.
+- **Seamless Scene & Weather Transitions**: Tightened transition page ownership so lighting, sky
+  tone, and weather stay steady across area changes, menus, and battles.
 
 ## [0.15.3] - 2026-12-29
 
@@ -1860,6 +1908,7 @@ All user-visible changes to the port. The format follows
 [0.15.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.15.0...v0.15.1
 [0.15.2]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.15.1...v0.15.2
 [0.15.3]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.15.2...v0.15.3
+[0.16.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.15.3...v0.16.0
 [0.2.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.1.1...v0.2.0
 [0.2.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.0...v0.2.1
 [0.2.2]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.1...v0.2.2
@@ -1882,4 +1931,4 @@ All user-visible changes to the port. The format follows
 [0.8.8]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.7...v0.8.8
 [0.8.9]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.8...v0.8.9
 [0.9.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.9...v0.9.0
-[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.15.3...HEAD
+[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.16.0...HEAD

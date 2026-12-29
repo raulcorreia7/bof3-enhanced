@@ -16,6 +16,10 @@ on:
         description: Stage the Enhanced release as a draft when running on a version tag
         type: boolean
         default: false
+      skip_macos:
+        description: Skip macOS build when GitHub macOS runner pool is unavailable
+        type: boolean
+        default: false
       version:
         description: Optional release version override for manual builds (e.g. 0.2.2)
         type: string
@@ -182,7 +186,7 @@ jobs:
 
   build-macos:
     needs: prepare
-    if: needs.prepare.outputs.should_run == 'true'
+    if: needs.prepare.outputs.should_run == 'true' && inputs.skip_macos != true
     name: build (${{ matrix.target }})
     runs-on: >-
       ${{
@@ -344,8 +348,13 @@ jobs:
       - name: Verify expected platform archives
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
+          SKIP_MACOS: ${{ inputs.skip_macos || 'false' }}
         run: |
-          for target in linux-x64 windows-x64 macos-arm64; do
+          targets=(linux-x64 windows-x64)
+          if [ "$SKIP_MACOS" != "true" ]; then
+            targets+=(macos-arm64)
+          fi
+          for target in "${targets[@]}"; do
             case "$target" in
               windows-x64) ext=zip ;;
               *) ext=tar.gz ;;
