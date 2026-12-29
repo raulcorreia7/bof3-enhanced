@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -131,11 +132,9 @@ void PushFragUniforms(SDL_GPUCommandBuffer* cmd, unsigned dither_scale, bool can
     EncodeTexFilterAndSmooth(ActiveGPU().present.tex_3d_filter,
                              ActiveGPU().present.pixel_art_smoothing, encoded_filter,
                              pixel_smooth_bits);
-    std::uint32_t tex_scale_shift = 0U;
-    for (auto s = static_cast<unsigned>(std::max(0, tex_scale)); s > 1U; s >>= 1U)
-    {
-        ++tex_scale_shift;
-    }
+    const auto tex_scale_u = static_cast<unsigned>(std::max(0, tex_scale));
+    const std::uint32_t tex_scale_shift =
+        tex_scale_u > 1U ? static_cast<std::uint32_t>(std::bit_width(tex_scale_u) - 1) : 0U;
     const auto& present = ActiveGPU().present;
     const bool world_coverage = present.scene_layer == psx::SceneLayer::World &&
                                 (present.SceneEffectsEnabled() || present.field_effects.Enabled() ||
@@ -357,9 +356,8 @@ SDL_GPUViewport MakeBatchViewport(const BatchTargetSpec& spec) noexcept
     };
 }
 
-void EmitLightRun(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, FragUbo ubo,
-                  const LightMaskModUbo& mod_ubo, Uint32 first, Uint32 count,
-                  const BatchTexRun* run)
+void EmitLightRun(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, FragUbo ubo, Uint32 first,
+                  Uint32 count, const BatchTexRun* run, SDL_GPUTexture*& bound_tex)
 {
     if (count == 0U)
     {
@@ -374,13 +372,17 @@ void EmitLightRun(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, FragUbo ub
         ubo.check_mask = static_cast<Uint32>(run->texel_rect.y);
         ubo.tex_height = run->scale;
     }
-    const std::array bindings{
-        SDL_GPUTextureSamplerBinding{vram, gpu.res.sampler.Get()},
-        SDL_GPUTextureSamplerBinding{run ? run->tex : vram, gpu.res.sampler.Get()},
-    };
-    SDL_BindGPUFragmentSamplers(pass, 0, bindings.data(), static_cast<Uint32>(bindings.size()));
+    SDL_GPUTexture* tex = run ? run->tex : vram;
+    if (tex != bound_tex)
+    {
+        const std::array bindings{
+            SDL_GPUTextureSamplerBinding{vram, gpu.res.sampler.Get()},
+            SDL_GPUTextureSamplerBinding{tex, gpu.res.sampler.Get()},
+        };
+        SDL_BindGPUFragmentSamplers(pass, 0, bindings.data(), static_cast<Uint32>(bindings.size()));
+        bound_tex = tex;
+    }
     SDL_PushGPUFragmentUniformData(cmd, 0, &ubo, sizeof(ubo));
-    SDL_PushGPUFragmentUniformData(cmd, 1, &mod_ubo, sizeof(mod_ubo));
     SDL_DrawGPUIndexedPrimitives(pass, count, 1, first, 0, 0);
 }
 
@@ -427,8 +429,7 @@ FragUbo LightMaskUniforms(const FieldEnvironment& field, bool world, bool keyed,
 
 // Splits authored brightmap runs out of the batch and returns the first index left to draw.
 Uint32 EmitAuthoredBrightmapRuns(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
-                                 const FragUbo& base, const LightMaskModUbo& mod_ubo,
-                                 std::size_t page)
+                                 const FragUbo& base, std::size_t page, SDL_GPUTexture*& bound_tex)
 {
     auto& gpu = ActiveGPU();
     Uint32 first = 0;
@@ -437,8 +438,8 @@ Uint32 EmitAuthoredBrightmapRuns(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* 
         if (!run.emission.empty())
         {
             gpu.present.pages[page].light_sources = true;
-            EmitLightRun(pass, cmd, base, mod_ubo, first, run.first_index - first, nullptr);
-            EmitLightRun(pass, cmd, base, mod_ubo, run.first_index, run.index_count, &run);
+            EmitLightRun(pass, cmd, base, first, run.first_index - first, nullptr, bound_tex);
+            EmitLightRun(pass, cmd, base, run.first_index, run.index_count, &run, bound_tex);
             first = run.first_index + run.index_count;
         }
     }
@@ -481,10 +482,13 @@ void EmitLightMask(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
     {
         return EmitLightMaskNonExtRuns(pass, cmd, &base, sizeof(base), &mod_ubo, sizeof(mod_ubo));
     }
+    SDL_PushGPUFragmentUniformData(cmd, 1, &mod_ubo, sizeof(mod_ubo));
+    SDL_GPUTexture* bound_tex = nullptr;
     // Preserve occlusion order and keep adjacent unmasked triangles in one draw.
-    const Uint32 first = radiance ? EmitAuthoredBrightmapRuns(pass, cmd, base, mod_ubo, page) : 0U;
-    EmitLightRun(pass, cmd, base, mod_ubo, first,
-                 static_cast<Uint32>(gpu.batch.index_count) - first, nullptr);
+    const Uint32 first =
+        radiance ? EmitAuthoredBrightmapRuns(pass, cmd, base, page, bound_tex) : 0U;
+    EmitLightRun(pass, cmd, base, first, static_cast<Uint32>(gpu.batch.index_count) - first,
+                 nullptr, bound_tex);
 }
 
 void EmitMaterialRun(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, FragUbo ubo, Uint32 first,

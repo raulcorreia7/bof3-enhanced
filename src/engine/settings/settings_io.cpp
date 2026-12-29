@@ -61,21 +61,6 @@ int MatchChoiceInt(std::int64_t raw, const SettingSpec& spec)
     return -1;
 }
 
-std::optional<std::int64_t> ParseStrictInt64(std::string_view text) noexcept
-{
-    if (text.empty())
-    {
-        return std::nullopt;
-    }
-    std::int64_t num = 0;
-    const auto [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), num);
-    if (ec != std::errc{} || ptr != text.data() + text.size())
-    {
-        return std::nullopt;
-    }
-    return num;
-}
-
 int ChoiceValueFromString(const SettingSpec& spec, std::string_view raw)
 {
     const std::string trimmed = core::string::LowerAscii(core::string::TrimAscii(raw));
@@ -87,7 +72,7 @@ int ChoiceValueFromString(const SettingSpec& spec, std::string_view raw)
     {
         return -1;
     }
-    const auto num = ParseStrictInt64(trimmed);
+    const auto num = core::string::ParseInt<std::int64_t>(trimmed);
     return (num && *num >= spec.hard_int_min && *num <= spec.hard_int_max) ? static_cast<int>(*num)
                                                                            : -1;
 }
@@ -953,7 +938,7 @@ bool AssignChoiceValue(const SettingSpec& spec, std::string_view trimmed, Settin
         spec.set_int(settings, value);
         return true;
     }
-    if (const auto num = ParseStrictInt64(trimmed))
+    if (const auto num = core::string::ParseInt<std::int64_t>(trimmed))
     {
         return AssignChoiceIntValue(spec, *num, trimmed, settings, error_out);
     }
@@ -991,7 +976,7 @@ bool AssignScalarValue(const SettingSpec& spec, std::string_view trimmed, Settin
     }
     if (spec.type == SettingType::IntRange && spec.set_int != nullptr)
     {
-        const auto num = ParseStrictInt64(trimmed);
+        const auto num = core::string::ParseInt<std::int64_t>(trimmed);
         if (!num)
         {
             return SetAssignmentError(

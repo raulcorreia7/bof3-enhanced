@@ -488,31 +488,44 @@ ReloadOutcome ReloadGameModuleTarget(Session& app)
     return {true, std::format("reloaded ui module (gen {})", app.ui_module_slot->Generation())};
 }
 
-ReloadOutcome ReloadUIModuleTarget(Session& app)
+template <typename Slot, typename SwapFn>
+ReloadOutcome ReloadDynamicModuleTarget(Slot* slot, std::string_view label, SwapFn swap_fn)
 {
     if constexpr (!core::kSupportsDynamicModuleReload)
     {
-        (void)app;
-        return {false, "ui module hot-reload is unavailable on this platform"};
+        (void)slot;
+        (void)swap_fn;
+        return {false, std::format("{} module hot-reload is unavailable on this platform", label)};
     }
     else
     {
-        if (app.ui_module_slot == nullptr || !app.ui_module_slot->IsDynamic())
+        if (slot == nullptr || !slot->IsDynamic())
         {
-            return {false, "ui module is statically linked"};
+            return {false, std::format("{} module is statically linked", label)};
         }
-        if (app.active_disc == nullptr || app.active_video == nullptr)
+        std::string reason;
+        auto candidate = slot->LoadReloadCandidate(reason);
+        if (!candidate)
+        {
+            return {false, reason.empty() ? std::format("failed to load {} module candidate", label)
+                                          : reason};
+        }
+        return swap_fn(std::move(candidate));
+    }
+}
+
+ReloadOutcome ReloadUIModuleTarget(Session& app)
+{
+    if constexpr (core::kSupportsDynamicModuleReload)
+    {
+        if (app.ui_module_slot != nullptr && app.ui_module_slot->IsDynamic() &&
+            (app.active_disc == nullptr || app.active_video == nullptr))
         {
             return {false, "active runtime session is unavailable"};
         }
-        std::string reason;
-        auto candidate = app.ui_module_slot->LoadReloadCandidate(reason);
-        if (!candidate)
-        {
-            return {false, reason.empty() ? "failed to load ui module candidate" : reason};
-        }
-        return SwapAndBindUIModule(app, std::move(candidate));
     }
+    return ReloadDynamicModuleTarget(app.ui_module_slot, "ui", [&app](auto candidate)
+                                     { return SwapAndBindUIModule(app, std::move(candidate)); });
 }
 
 [[maybe_unused]] ReloadOutcome
@@ -551,25 +564,9 @@ SwapAndRegisterUpscalerModule(Session& app, std::unique_ptr<UpscalerModuleSlot::
 
 ReloadOutcome ReloadUpscalerModuleTarget(Session& app)
 {
-    if constexpr (!core::kSupportsDynamicModuleReload)
-    {
-        (void)app;
-        return {false, "upscaler module hot-reload is unavailable on this platform"};
-    }
-    else
-    {
-        if (app.upscaler_module_slot == nullptr || !app.upscaler_module_slot->IsDynamic())
-        {
-            return {false, "upscaler module is statically linked"};
-        }
-        std::string reason;
-        auto candidate = app.upscaler_module_slot->LoadReloadCandidate(reason);
-        if (!candidate)
-        {
-            return {false, reason.empty() ? "failed to load upscaler module candidate" : reason};
-        }
-        return SwapAndRegisterUpscalerModule(app, std::move(candidate));
-    }
+    return ReloadDynamicModuleTarget(
+        app.upscaler_module_slot, "upscaler", [&app](auto candidate)
+        { return SwapAndRegisterUpscalerModule(app, std::move(candidate)); });
 }
 
 void RegisterHotReloadWatches(Session& app)

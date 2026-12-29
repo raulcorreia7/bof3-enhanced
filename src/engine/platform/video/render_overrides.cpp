@@ -768,27 +768,34 @@ void ApplyDynamicLightField(RenderDynamicLight& l, std::string_view key,
     }
 }
 
-void ParseLightArray(const toml::array* lights, RenderOverrides& out)
+template <typename T, typename ApplyFn, typename SanitizeFn>
+void ParseOverrideArray(const toml::array* entries, std::vector<T>& out, ApplyFn apply_field,
+                        SanitizeFn sanitize)
 {
-    if (lights == nullptr)
+    if (entries == nullptr)
     {
         return;
     }
-    for (const toml::node& entry : *lights)
+    for (const toml::node& entry : *entries)
     {
         const auto* tbl = entry.as_table();
         if (tbl == nullptr)
         {
             continue;
         }
-        RenderDynamicLight light{};
+        T item{};
         for (const auto& [k, v] : *tbl)
         {
-            ApplyDynamicLightField(light, k.str(), v);
+            apply_field(item, k.str(), v);
         }
-        SanitizeDynamicLight(light);
-        out.dynamic_lights.push_back(light);
+        sanitize(item);
+        out.push_back(item);
     }
+}
+
+void ParseLightArray(const toml::array* lights, RenderOverrides& out)
+{
+    ParseOverrideArray(lights, out.dynamic_lights, ApplyDynamicLightField, SanitizeDynamicLight);
 }
 
 void ApplyVRAMRuleIntField(RenderVRAMLightRule& r, std::string_view key, std::int64_t iv) noexcept
@@ -852,25 +859,7 @@ void ApplyVRAMRuleField(RenderVRAMLightRule& r, std::string_view key,
 
 void ParseVRAMRuleArray(const toml::array* rules, RenderOverrides& out)
 {
-    if (rules == nullptr)
-    {
-        return;
-    }
-    for (const toml::node& entry : *rules)
-    {
-        const auto* tbl = entry.as_table();
-        if (tbl == nullptr)
-        {
-            continue;
-        }
-        RenderVRAMLightRule rule{};
-        for (const auto& [k, v] : *tbl)
-        {
-            ApplyVRAMRuleField(rule, k.str(), v);
-        }
-        SanitizeVRAMRule(rule);
-        out.vram_light_rules.push_back(rule);
-    }
+    ParseOverrideArray(rules, out.vram_light_rules, ApplyVRAMRuleField, SanitizeVRAMRule);
 }
 
 void ApplyMaterialField(RenderMaterialProfile& m, std::string_view key,

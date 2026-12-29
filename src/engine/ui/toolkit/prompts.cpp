@@ -366,45 +366,6 @@ std::string_view EncodeUtf8Stack(char32_t cp, std::array<char, 4>& buf) noexcept
     return {buf.data(), 4U};
 }
 
-std::string_view TrimAscii(std::string_view s) noexcept
-{
-    while (!s.empty() && (s.front() == ' ' || s.front() == '\t'))
-    {
-        s.remove_prefix(1U);
-    }
-    while (!s.empty() && (s.back() == ' ' || s.back() == '\t'))
-    {
-        s.remove_suffix(1U);
-    }
-    return s;
-}
-
-bool EqualsAsciiIgnoreCase(std::string_view a, std::string_view b) noexcept
-{
-    if (a.size() != b.size())
-    {
-        return false;
-    }
-    for (std::size_t i = 0U; i < a.size(); ++i)
-    {
-        unsigned char ca = static_cast<unsigned char>(a[i]);
-        unsigned char cb = static_cast<unsigned char>(b[i]);
-        if (ca >= 'A' && ca <= 'Z')
-        {
-            ca = static_cast<unsigned char>(ca - 'A' + 'a');
-        }
-        if (cb >= 'A' && cb <= 'Z')
-        {
-            cb = static_cast<unsigned char>(cb - 'A' + 'a');
-        }
-        if (ca != cb)
-        {
-            return false;
-        }
-    }
-    return true;
-}
-
 struct ChipView
 {
     std::string_view text;
@@ -449,7 +410,7 @@ struct ChipStack
         }};
         for (const KeyAlias& a : kArrows)
         {
-            if (EqualsAsciiIgnoreCase(name, a.lower))
+            if (core::string::EqualsIgnoreCaseAscii(name, a.lower))
             {
                 chips[count] =
                     ChipView{EncodeUtf8Stack(a.glyph, utf8[count]), kNeutral, true, a.sym, {}};
@@ -458,9 +419,9 @@ struct ChipStack
             }
         }
         const std::string_view label =
-            EqualsAsciiIgnoreCase(name, "return")   ? std::string_view("Enter")
-            : EqualsAsciiIgnoreCase(name, "escape") ? std::string_view("Esc")
-                                                    : name;
+            core::string::EqualsIgnoreCaseAscii(name, "return")   ? std::string_view("Enter")
+            : core::string::EqualsIgnoreCaseAscii(name, "escape") ? std::string_view("Esc")
+                                                                  : name;
         chips[count] = ChipView{label, kNeutral, true, -1, label};
         ++count;
     }
@@ -519,7 +480,7 @@ struct ChipStack
             const std::string_view raw = plus == std::string_view::npos
                                              ? spec.substr(start)
                                              : spec.substr(start, plus - start);
-            const std::string_view part = TrimAscii(raw);
+            const std::string_view part = core::string::TrimAscii(raw);
             if (!part.empty())
             {
                 if (device == Device::Keyboard)

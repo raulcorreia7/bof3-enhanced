@@ -216,21 +216,6 @@ struct WriteContext
     return text;
 }
 
-[[nodiscard]] std::optional<std::size_t> ParseSize(std::string_view text) noexcept
-{
-    if (text.empty())
-    {
-        return std::nullopt;
-    }
-    std::size_t value = 0U;
-    const auto [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
-    if (ec != std::errc{} || ptr != text.data() + text.size())
-    {
-        return std::nullopt;
-    }
-    return value;
-}
-
 [[nodiscard]] std::optional<long> ParseHTTPStatusLine(std::string_view line) noexcept
 {
     const std::size_t space = line.find(' ');
@@ -268,8 +253,8 @@ void ParseContentRangeHeader(std::string_view value, WriteContext& ctx) noexcept
     {
         return;
     }
-    const auto start = ParseSize(spec.substr(0U, dash));
-    const auto end = ParseSize(spec.substr(dash + 1U, slash - dash - 1U));
+    const auto start = core::string::ParseInt<std::size_t>(spec.substr(0U, dash));
+    const auto end = core::string::ParseInt<std::size_t>(spec.substr(dash + 1U, slash - dash - 1U));
     if (!start || !end || *start > *end)
     {
         return;
@@ -278,7 +263,7 @@ void ParseContentRangeHeader(std::string_view value, WriteContext& ctx) noexcept
     std::optional<std::size_t> total;
     if (total_text != "*")
     {
-        total = ParseSize(total_text);
+        total = core::string::ParseInt<std::size_t>(total_text);
         if (!total || *end >= *total)
         {
             return;
@@ -396,7 +381,7 @@ std::size_t HeaderCallback(char* buffer, std::size_t size, std::size_t nitems, v
     const std::string_view value = TrimOws(line.substr(colon + 1U));
     if (core::string::EqualsIgnoreCaseAscii(name, "Content-Length"))
     {
-        ctx->content_length = ParseSize(value);
+        ctx->content_length = core::string::ParseInt<std::size_t>(value);
     }
     else if (core::string::EqualsIgnoreCaseAscii(name, "Content-Range"))
     {
@@ -413,7 +398,7 @@ std::size_t HeaderCallback(char* buffer, std::size_t size, std::size_t nitems, v
     }
     else if (core::string::EqualsIgnoreCaseAscii(name, "Retry-After"))
     {
-        if (const auto secs = ParseSize(value))
+        if (const auto secs = core::string::ParseInt<std::size_t>(value))
         {
             ctx->retry_after_seconds =
                 static_cast<int>(std::min(*secs, static_cast<std::size_t>(kMaxRetryAfterSeconds)));
