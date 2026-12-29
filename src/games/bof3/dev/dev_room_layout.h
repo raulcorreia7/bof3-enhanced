@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <optional>
 #include <span>
 
 namespace bof3::detail
@@ -617,8 +618,13 @@ struct FieldLine
     GridPoint step;
 };
 
-// A follower can wait one tile behind its predecessor. The two diagonals
-// perpendicular to the camera give each sprite the most horizontal room.
+inline constexpr int kMaxFieldStep = 64; // Area_IsStepTooHighAt
+inline constexpr GridPoint kCardinalSteps[]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+using FieldSample = std::optional<int> (*)(int, int);
+[[nodiscard]] FieldLine ClearStageLine(FieldLine line, int count, FieldSample floor,
+                                       FieldSample height) noexcept;
+
+// The two diagonals perpendicular to the camera leave the most room between sprites.
 template <typename Floor>
 [[nodiscard]] FieldLine ResolveFieldLine(GridPoint anchor, int width, int height, int count,
                                          Floor&& floor, bool fixed_lead = false) noexcept
@@ -630,11 +636,10 @@ template <typename Floor>
         fixed_lead ? GridPoint{anchor.x + 1, anchor.y + 1} : GridPoint{width, height};
     const int side = fixed_lead ? 1 : -1;
     const GridPoint steps[]{{side, -side}, {-side, side}, {-1, 0}, {0, 1}, {1, 0}, {0, -1}};
-    constexpr int kMaxStep = 64; // Area_IsStepTooHighAt
     auto reachable = [&](GridPoint p, int z)
     {
         const auto next = floor(p.x, p.y);
-        return next && std::abs(*next - z) <= kMaxStep;
+        return next && std::abs(*next - z) <= kMaxFieldStep;
     };
     FieldLine best;
     int score = width + height + 32;
@@ -643,17 +648,13 @@ template <typename Floor>
         for (int x = start.x; x < end.x; ++x)
         {
             int cost = std::abs(x - anchor.x) + std::abs(y - anchor.y);
-            if (cost >= score)
-            {
-                continue;
-            }
-            const auto base = floor(x, y);
+            const auto base = cost < score ? floor(x, y) : std::nullopt;
             if (!base)
             {
                 continue;
             }
             // Avoid an edge or a wall when a nearby clear patch exists.
-            for (const GridPoint n : {GridPoint{1, 0}, {-1, 0}, {0, 1}, {0, -1}})
+            for (const GridPoint n : kCardinalSteps)
             {
                 cost += reachable({x + n.x, y + n.y}, *base) ? 0 : 4;
             }
@@ -671,7 +672,7 @@ template <typename Floor>
                 {
                     const GridPoint p{x + step.x * slot, y + step.y * slot};
                     const auto next = floor(p.x, p.y);
-                    if (!next || std::abs(*next - z) > kMaxStep ||
+                    if (!next || std::abs(*next - z) > kMaxFieldStep ||
                         (diagonal && !reachable({p.x - step.x, p.y}, z) &&
                          !reachable({p.x, p.y - step.y}, z)))
                     {
@@ -697,8 +698,7 @@ template <typename PassableFn>
 [[nodiscard]] constexpr bool HasPassableNeighbor(int x, int y, int width, int height,
                                                  PassableFn&& passable_fn) noexcept
 {
-    constexpr std::array<GridPoint, 4> kDirs = {{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}};
-    for (const GridPoint d : kDirs)
+    for (const GridPoint d : kCardinalSteps)
     {
         const int nx = x + d.x;
         const int ny = y + d.y;

@@ -1212,6 +1212,63 @@ int SanctuaryInteraction(int room_id, int x, int y, DevRoomNpcSpec& out) noexcep
     return -1;
 }
 
+FieldLine ClearStageLine(FieldLine line, int count, FieldSample floor, FieldSample height) noexcept
+{
+    if (count < 2 || line.lead.x < 0)
+    {
+        return line;
+    }
+    const auto base = floor(line.lead.x, line.lead.y);
+    if (!base)
+    {
+        return line;
+    }
+    // A tile center can be walkable even when a boot extends over a buttress.
+    // Keep the entire row on this landing or retain the original narrow path.
+    const auto fits = [&](GridPoint lead, GridPoint step)
+    {
+        // A wall or prop on flat ground is not a drop. Only displace a
+        // valid party line for a ledge, then demand full clearance at its new position.
+        const bool original = lead == line.lead && step == line.step;
+        const auto neighbor = original ? height : floor;
+        int z = *base;
+        for (int i = 0; i < count; ++i)
+        {
+            const GridPoint p{lead.x + i * step.x, lead.y + i * step.y};
+            const auto next = floor(p.x, p.y);
+            if (!next || std::abs(*next - z) > kMaxFieldStep)
+            {
+                return false;
+            }
+            z = *next;
+            for (const GridPoint side : kCardinalSteps)
+            {
+                const auto edge = neighbor(p.x + side.x, p.y + side.y);
+                if (original ? (edge && z - *edge > kMaxFieldStep)
+                             : (!edge || std::abs(*edge - z) > kMaxFieldStep))
+                {
+                    return false;
+                }
+            }
+        }
+        return true;
+    };
+    // Preserve the camera anchor where possible. One walkable step bounds
+    // the correction even when a different room shares the same map.
+    for (const GridPoint offset : {GridPoint{}, {1, 0}, {-1, 0}, {0, 1}, {0, -1}})
+    {
+        const GridPoint lead{line.lead.x + offset.x, line.lead.y + offset.y};
+        for (const GridPoint step : {line.step, {-line.step.x, -line.step.y}})
+        {
+            if (fits(lead, step))
+            {
+                return {lead, step};
+            }
+        }
+    }
+    return line;
+}
+
 GridPoint ClampToWalkableRoomCell(int room_id, int x, int y) noexcept
 {
     if (room_id > kGrandHallID)

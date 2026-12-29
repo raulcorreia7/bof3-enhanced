@@ -216,6 +216,16 @@ struct FieldView
     bool scene = false;
 };
 
+// Stills need a clear view of the last party member. These overlooks never
+// change a warp, an entrance scene or the coordinates of a scripted fight.
+constexpr FieldView kStageOverlooks[]{
+    {AREA_ID_MCNEIL, 32, 22},
+    {AREA_ID_MCNEIL_BEFORE_NUE, 32, 22},
+    {AREA_ID_DAUNA_MINE_BAIS, 46, 32},
+    {AREA_ID_LIGHTHOUSE_OUTSIDE, 37, 46},
+    {AREA_ID_CONTEST_FIRST_FIGHT, 206, 24},
+};
+
 // One archive often holds unrelated interiors or a cinematic backdrop.
 // Prefer the story entrance or a nearby clearing with an unobstructed view of the party.
 constexpr FieldView kFieldViews[]{

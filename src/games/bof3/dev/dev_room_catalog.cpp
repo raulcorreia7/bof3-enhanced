@@ -1524,14 +1524,23 @@ void PlacePartyForWarp()
     {
         anchor = {view->x, view->y};
     }
+    if (staged)
+    {
+        const auto* stage = std::ranges::find(kStageOverlooks, g_GameAreaId, &FieldView::area);
+        if (stage != std::end(kStageOverlooks))
+        {
+            anchor = {stage->x, stage->y};
+        }
+    }
     if (g_GameAreaId >= AREA_ID_FAIRY_VILLAGE_DOLPHIN && g_GameAreaId <= AREA_ID_FAIRY_VILLAGE_185)
     {
         anchor = {36, 30};
     }
-    const auto center = [](int cell) { return cell * kCell + kDevAreaSafeCellFraction; };
-    const auto floor = [=](int x, int y) -> std::optional<int>
+    static constexpr auto center = [](int cell) { return cell * kCell + kDevAreaSafeCellFraction; };
+    const auto floor = [](int x, int y) -> std::optional<int>
     {
-        if (!SafeCellPassable(x, y, width, height) || AREA_MAP_GRID_ROW(y)[x] == 0)
+        if (!SafeCellPassable(x, y, g_AreaMapBundle.width, g_AreaMapBundle.height) ||
+            AREA_MAP_GRID_ROW(y)[x] == 0)
         {
             return {};
         }
@@ -1539,8 +1548,20 @@ void PlacePartyForWarp()
     };
     const int count = std::clamp<int>(g_Game.party_size, 1, PARTY_SLOT_COUNT);
     const bool cinematic = staged && view != std::end(kFieldViews) && view->scene;
-    const auto line =
-        cinematic ? FieldLine{} : ResolveFieldLine(anchor, width, height, count, floor);
+    auto line = cinematic ? FieldLine{} : ResolveFieldLine(anchor, width, height, count, floor);
+    if (staged)
+    {
+        const auto height_at = [](int x, int y) -> std::optional<int>
+        {
+            // Height interpolation needs the neighboring row and column.
+            if (x < 0 || y < 0 || x + 1 >= g_AreaMapBundle.width || y + 1 >= g_AreaMapBundle.height)
+            {
+                return {};
+            }
+            return Area_HeightRead(center(x), center(y));
+        };
+        line = ClearStageLine(line, count, floor, height_at);
+    }
     if (line.lead.x >= 0)
     {
         for (int i = 0; i < count; ++i)
