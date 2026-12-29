@@ -1197,6 +1197,10 @@ void HandleTurnRegen(int hook_id, int64_t value, va_list context)
 
 void HandleLevelUp(va_list context)
 {
+    if (g_GameMode != GAME_MODE_BATTLE)
+    {
+        return;
+    }
     const int char_id = va_arg(context, int);
     const int level = va_arg(context, int);
     if (char_id == s_state.last_level_char && level == s_state.last_level_val)

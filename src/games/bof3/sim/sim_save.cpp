@@ -1,5 +1,6 @@
 #include "sim_save.h"
 
+#include "games/bof3/feedback/feedback_queue.h"
 #include "games/bof3/sim/sim_setup.h"
 
 #include <algorithm>
@@ -490,6 +491,7 @@ static void SeedStage(int area, int encounter)
     SimClearInventory();
     Party_InitDefaults();
     Menu_StartSeedNewGame(visit.chapter);
+    Bof3FeedbackReset();
     if (encounter <= 0 && (area == AREA_ID_FISHING_YRAAL || area == AREA_ID_FISHING_RHAPALA ||
                            area == AREA_ID_FISHING_DAUNA))
     {
@@ -619,6 +621,7 @@ static void SeedStage(int area, int encounter)
     {
         Party_BattlersBuild(PARTY_ORDER_FIELD);
     }
+    Bof3FeedbackReset();
 }
 
 int SimStartStage(int area, int encounter)
