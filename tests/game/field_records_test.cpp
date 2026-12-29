@@ -11,6 +11,7 @@
 #include "hooks/mods.h"
 #include "scaling/formulas.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdarg>
 #include <cstddef>
@@ -270,6 +271,71 @@ TEST_CASE("A camera tracking a moving field model keeps the deck and rider align
     psx::SetProjectionHooks({});
     psx::SetPrimitiveOwner(nullptr);
     CHECK(psx::RestoreGPUGlobalsSnapshot(registers));
+}
+
+TEST_CASE("Sample 9 clears the party and sword arc with a two-row status panel")
+{
+    const auto area = g_GameArea.area_id;
+    const auto width = psx::WidescreenVisibleExtraCols();
+    const auto enabled = psx::WideBossFraming();
+    auto panel = [](int columns, bool framed, s16 y, int wrap)
+    {
+        psx::SetWidescreenVisibleExtraCols(columns);
+        psx::SetWideBossFraming(framed);
+        std::array<s16, 4> p{18, y, 0, 0};
+        CHECK(Port_WrapPartyPanel(&p[0], &p[1], &p[2], &p[3]) == wrap);
+        s32 card_x = 8;
+        s32 card_y = 177;
+        Port_FixedEnemyCard(&card_x, &card_y);
+        if (!wrap)
+        {
+            CHECK(card_x == 8);
+            CHECK(card_y == 177);
+        }
+        else if (y == 200)
+        {
+            // The open list starts at x=84. The wing's lowest edge here is y=158.
+            CHECK(card_x == p[2]);
+            CHECK(card_x + 76 < 84);
+            CHECK(card_y >= 160);
+            CHECK(card_y + 21 < p[3]);
+        }
+        return p;
+    };
+
+    constexpr std::array<s16, 4> kOriginal{18, 200, 0, 0};
+    g_GameArea.area_id = AREA_ID_CLIFF_GAIST;
+    CHECK(panel(53, true, 200, 0) == kOriginal);
+    g_GameArea.area_id = AREA_ID_EDEN_TEEPO_FIGHT;
+    CHECK(panel(53, true, 200, 0) == kOriginal);
+    g_GameArea.area_id = AREA_ID_BOSS_LOOKALIKE_SAMPLE_9;
+    CHECK(panel(0, true, 200, 0) == kOriginal);
+    CHECK(panel(53, false, 200, 0) == kOriginal);
+    for (int extra : {1, 8, 20, 32, 53, 120, 267, 320})
+    {
+        const auto [x, y, last_x, last_y] = panel(extra, true, 200, 1);
+        // The wing uses up to 60 columns, including the horizontal guard band.
+        const int room = std::min(60, 2 * extra + psx::kWidescreenRenderGuardCols);
+        CHECK(x + room >= 0);
+        CHECK(x == last_x);
+        CHECK(last_x + 96 < 84);
+        CHECK(x + 190 <= 141);
+        CHECK(last_y + 26 < y);
+        CHECK(y >= 210);
+        CHECK(y + 26 <= 240);
+    }
+    auto row = panel(53, true, 236, 1);
+    CHECK(row[3] >= 240);
+    for (s16 step = 232; step >= 200; step -= 4)
+    {
+        const auto next = panel(53, true, step, 1);
+        CHECK(next[1] < row[1]);
+        CHECK(next[1] - next[3] == row[1] - row[3]);
+        row = next;
+    }
+    psx::SetWideBossFraming(enabled);
+    psx::SetWidescreenVisibleExtraCols(width);
+    g_GameArea.area_id = area;
 }
 
 // The last GTE command at a save can belong to a spell or menu. Terrain

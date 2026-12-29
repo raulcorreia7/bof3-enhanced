@@ -3169,6 +3169,9 @@ void RunBattleRevealCase(const BattleRevealCase& cfg)
     auto render_mode = [&](platform::gfx::BattleOcclusionMode mode)
     {
         platform::gfx::SetBattleOcclusionReveal(mode);
+        const bool staged =
+            cfg.lighting || cfg.field_fx || mode != platform::gfx::BattleOcclusionMode::Off;
+        CHECK(platform::gfx::UsesWideStage(SceneBattle) == staged);
         EmitBattleTestScene(cfg.page_y, clut, tpage);
         return CapturePresentVec(out_w, 240);
     };
