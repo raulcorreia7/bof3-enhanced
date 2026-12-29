@@ -1119,19 +1119,18 @@ void ConnectModListCallbacks(OverlayConfig& config, Session& app)
     };
     config.mods.enabled = [&app](std::size_t i)
     { return EnsureMods(app).manager.Items()[i].enabled; };
-    config.mods.info = ui::OverlayModLookup{
-        [&app, media = mods.manager.SessionMediaPaths()](std::size_t i)
-        {
-            const auto& item = EnsureMods(app).manager.Items()[i];
-            const auto& pack = item.pack;
-            return ui::OverlayModLookup::View{
-                .manifest = pack.mod ? &*pack.mod : nullptr,
-                .pack = &pack,
-                .started = item.started,
-                .media_mounted =
-                    pack.session_media && std::ranges::contains(media, pack.source_path),
-            };
-        }};
+    config.mods.lookup = [&app, media = mods.manager.SessionMediaPaths()](std::size_t i)
+    {
+        const auto& item = EnsureMods(app).manager.Items()[i];
+        const auto& pack = item.pack;
+        return ui::OverlayModLookup::View{
+            .manifest = pack.mod ? &*pack.mod : nullptr,
+            .pack = &pack,
+            .started = item.started,
+            .media_mounted = pack.session_media && std::ranges::contains(media, pack.source_path),
+        };
+    };
+    config.mods.info = ui::OverlayModLookup{config.mods.lookup};
     config.mods.needs_consent = [&app](std::size_t i)
     { return EnsureMods(app).manager.NeedsConsent(i); };
     config.mods.consent = [&app](std::size_t i) { return EnsureMods(app).manager.Consent(i); };
