@@ -136,7 +136,15 @@ void SetFeedbackEnabled(std::uint32_t mask) noexcept
 
 bool PollFeedback(runtime::FeedbackEvent& out) noexcept
 {
-    Bof3FeedbackBattlePollEarlyCast();
+    const auto mask = Bof3FeedbackEnabledMask();
+    if ((mask & runtime::kFeedbackMaskCombat) != 0U)
+    {
+        Bof3FeedbackBattlePoll();
+    }
+    if ((mask & runtime::kFeedbackMaskField) != 0U)
+    {
+        Bof3FeedbackFieldPoll();
+    }
     Bof3FeedbackEvent raw{};
     if (!Bof3FeedbackPoll(&raw))
     {

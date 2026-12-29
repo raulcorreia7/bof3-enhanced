@@ -8,6 +8,7 @@
 #include "games/bof3/formulas/data_encounter_tiers.h"
 #include "games/bof3/mods/mod_records.h"
 #include "games/bof3/party/party_lineup_sync.h"
+#include "games/bof3/qol/auto_battle.h"
 #include "hooks/mods.h"
 #include "scaling/formulas.h"
 
@@ -30,6 +31,7 @@ extern "C"
 #include <battle/records.h>
 #include <common/fixed.h>
 #include <common/util.h>
+#include <engine/input/pad/pad.h>
 #include <engine/slus/slus.h>
 #include <engine/state/mode/mode.h>
 #include <game/ability.h>
@@ -599,7 +601,7 @@ TEST_CASE("The main ordering table retains its viewport through menu and battle 
         CHECK(env.active_actor_x == 60);
         CHECK(env.target_actor_x == expected_x);
         CHECK(env.target_actor_y == expected_y);
-        Bof3FeedbackBattlePollEarlyCast();
+        Bof3FeedbackBattlePoll();
         Bof3FeedbackEvent event{};
         CHECK(Bof3FeedbackPoll(&event) != 0);
         CHECK(event.cue == FB_CUE_SPELL_CAST);
@@ -818,6 +820,93 @@ std::vector<Bof3FeedbackEvent> DrainFeedbackForTest()
         out.push_back(ev);
     }
     return out;
+}
+
+TEST_CASE("feedback follows personal actions, EX recipients and victory edges")
+{
+    const auto thread = g_SysThreads[0];
+    const auto battle = g_Battle;
+    const auto leader = g_Game.members[0];
+    const auto mask = Bof3FeedbackEnabledMask();
+    Bof3FeedbackSetEnabled((1U << FB_CAT_COMBAT) | (1U << FB_CAT_FIELD));
+    Bof3FeedbackReset();
+
+    g_GameMode = GAME_MODE_FIELD;
+    g_Game.members[0].chr.character_id = CHAR_ID_RYU_YOUNG;
+    g_Game.members[0].header.mode = FIELD_TASK_MODE_PERSONAL_ACTION;
+    Bof3FeedbackFieldPoll();
+    Bof3FeedbackFieldPoll();
+    auto events = DrainFeedbackForTest();
+    CHECK(events.size() == 1U);
+    if (!events.empty())
+    {
+        CHECK(events.front().cue == FB_CUE_INTERACT);
+        CHECK(events.front().style == FB_FLAVOR_WIND);
+    }
+
+    const auto flags = g_Game.flags;
+    const auto pressed = g_PadStates[0].pressed;
+    const auto interact = g_InputMasks[FIELD_INPUT_INTERACT];
+    g_Game.members[0].chr.character_id = CHAR_ID_REI;
+    g_Game.members[0].header.mode = 1U;
+    g_Game.flags = 0U;
+    g_InputMasks[FIELD_INPUT_INTERACT] = 64U;
+    g_PadStates[0].pressed = 0U;
+    Bof3FeedbackFieldPoll();
+    g_Game.flags = GAME_FLAG_SCRIPT_ACTIVE;
+    Bof3FeedbackFieldPoll();
+    CHECK(DrainFeedbackForTest().empty());
+    g_Game.flags = 0U;
+    Bof3FeedbackFieldPoll();
+    g_PadStates[0].pressed = g_InputMasks[FIELD_INPUT_INTERACT];
+    g_Game.flags = GAME_FLAG_SCRIPT_ACTIVE;
+    Bof3FeedbackFieldPoll();
+    Bof3FeedbackFieldPoll();
+    events = DrainFeedbackForTest();
+    CHECK(events.size() == 1U);
+    if (!events.empty())
+    {
+        CHECK(events.front().style == FB_FLAVOR_ELECTRIC);
+    }
+    g_Game.flags = flags;
+    g_PadStates[0].pressed = pressed;
+    g_InputMasks[FIELD_INPUT_INTERACT] = interact;
+
+    g_GameMode = GAME_MODE_BATTLE;
+    g_GameEntrySubstate = kBattleUpdateStep;
+    g_Battle = {};
+    DispatchBattleValueForTest(HOOK_PREEMPTIVE_TURN, 1, -1);
+    DispatchBattleValueForTest(HOOK_PREEMPTIVE_TURN, 1, 2);
+    DispatchBattleValueForTest(HOOK_PREEMPTIVE_TURN, 1, 2);
+    DispatchBattleValueForTest(HOOK_PREEMPTIVE_TURN, 1, 3);
+    ++g_Battle.round;
+    DispatchBattleValueForTest(HOOK_PREEMPTIVE_TURN, 1, 2);
+    events = DrainFeedbackForTest();
+    CHECK(events.size() == 3U);
+    if (events.size() == 3U)
+    {
+        CHECK(events[0].actor_slot == 2U);
+        CHECK(events[1].actor_slot == 3U);
+        CHECK(events[2].actor_slot == 2U);
+    }
+
+    g_Battle.phase.mode = BATTLE_MODE_RESULT;
+    g_Battle.phase.step = 1;
+    Bof3FeedbackBattlePoll();
+    DispatchBattleEventForTest(HOOK_BATTLE_END, 1);
+    Bof3FeedbackBattlePoll();
+    events = DrainFeedbackForTest();
+    CHECK(events.size() == 1U);
+    if (!events.empty())
+    {
+        CHECK(events.front().cue == FB_CUE_VICTORY);
+    }
+
+    Bof3FeedbackReset();
+    Bof3FeedbackSetEnabled(mask);
+    g_Game.members[0] = leader;
+    g_Battle = battle;
+    g_SysThreads[0] = thread;
 }
 
 TEST_CASE("battle item feedback routes handle 0x7D ink blindness, proxies, and AP items")

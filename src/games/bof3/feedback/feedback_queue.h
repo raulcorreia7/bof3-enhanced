@@ -202,7 +202,8 @@ extern "C"
     void Bof3FeedbackReset(void);
 
     void Bof3FeedbackBattleReset(void);
-    void Bof3FeedbackBattlePollEarlyCast(void);
+    void Bof3FeedbackBattlePoll(void);
+    void Bof3FeedbackFieldPoll(void);
     void Bof3FeedbackBattleValue(int id, int64_t value, va_list context);
     void Bof3FeedbackBattleEvent(int id, va_list context);
 

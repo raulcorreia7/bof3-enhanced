@@ -167,6 +167,10 @@ struct CastResponse
     float intensity;
 };
 
+struct FeedbackEvent;
+[[nodiscard]] std::optional<platform::gfx::VisualMotifDesc>
+BuildContactBurst(const FeedbackEvent& ev, int level) noexcept;
+
 [[nodiscard]] CastResponse ResolveCastResponse(const AbilityVisualProfile& profile) noexcept;
 [[nodiscard]] float ResolveProfileEmissive(LuminanceClass lum) noexcept;
 [[nodiscard]] bool IsVelocityAlignedFamily(MechanicFamily family) noexcept;
