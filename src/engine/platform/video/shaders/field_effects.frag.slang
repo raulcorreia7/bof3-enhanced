@@ -109,7 +109,13 @@ float4 shadeField(FragmentInput input)
         base = translucentWater(p, maskToSrc, base, sunSin);
     if (ground && matchesSceneSample(result.a, false) &&
         (waterScale > 0.0 || reflectParams.x > 0.001))
-        base = fieldSurface(p, maskToSrc, base, reflectiveCoverage(tag), sunSin, waterScale);
+    {
+        base = fieldSurface(p, maskToSrc, result, reflectiveCoverage(tag), sunSin, waterScale);
+        // A cloud can darken the underlying sea below the ink threshold.
+        // The reflected sky must still receive the same grade as open water.
+        if (blendedMapSample(result.a))
+            visibility = max(visibility, smoothstep(0.04, 0.20, max3(base)));
+    }
 
     bool interiorGround = ground && minNeighborA >= kGroundCoverage &&
                           pCell.x >= 1.0 && pCell.y >= 1.0 &&
