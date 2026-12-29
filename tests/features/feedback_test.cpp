@@ -636,15 +636,40 @@ TEST_CASE("mechanic_catalog and visual_feedback cover all 228 abilities, 18 gene
     {
         const auto& p = runtime::LookupAbilityVisualProfile(id);
         CHECK(p.ability_id == id);
+        const auto response = runtime::ResolveCastResponse(p);
+        if (p.luminance == runtime::LuminanceClass::NonLuminous)
+        {
+            CHECK(response.intensity == 0.0F);
+        }
         if (p.family == runtime::MechanicFamily::Placeholder)
         {
             continue;
+        }
+        using enum runtime::MechanicFamily;
+        if (p.family != PhysicalStrike && p.family != HeavySlam && p.family != PrecisionBlade &&
+            p.family != TacticalTrick)
+        {
+            CHECK(response.radiance_gain > 0.0F);
+            CHECK(response.radius > 0.0F);
+            CHECK(response.mote != PK::LightBeam);
+            CHECK(response.mote != PK::LightningBolt);
         }
         CHECK(static_cast<std::uint8_t>(p.primary_kind) < platform::gfx::kParticleKindCount);
         CHECK(static_cast<std::uint8_t>(p.secondary_kind) < platform::gfx::kParticleKindCount);
         CHECK(p.life_sec > 0.0F);
         CHECK(p.alpha_scale >= 0.1F);
     }
+    const auto cast = [](std::uint16_t id)
+    { return runtime::ResolveCastResponse(runtime::LookupAbilityVisualProfile(id)); };
+    // Archive copies share their native shape. The action chooses element and tier.
+    CHECK(cast(46).mote == PK::Ember);
+    CHECK(cast(47).mote == PK::FrostShard);
+    CHECK(cast(91).radius < cast(92).radius);
+    CHECK(cast(92).radius < cast(93).radius);
+    CHECK(cast(93).radiance_gain == cast(195).radiance_gain);
+    CHECK(cast(129).mote == PK::ChrysmSparkle);
+    CHECK(cast(130).mote == PK::VenomBubble);
+    CHECK(cast(220).mote == cast(221).mote);
     // Non-luminous spells remain strictly non-luminous.
     for (const std::uint16_t non_lum :
          {std::uint16_t{27U}, std::uint16_t{87U}, std::uint16_t{81U}, std::uint16_t{126U},

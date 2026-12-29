@@ -214,7 +214,11 @@ LightMaskOut main(PsxVertOut v, float4 pixel : SV_Position)
         }
     }
     bool keyed = any(keyedLight > float3(0.0, 0.0, 0.0));
-    bool hasSpellMod = battle && lightMaskModUbo.ruleHeader.y != 0;
+    static const int kAuthoredRule = 1;
+    static const int kNativePalette = 2;
+    bool hasSpellMod = battle && lightMaskModUbo.ruleHeader.y == kAuthoredRule;
+    bool nativeSpell = battle && lightMaskModUbo.ruleHeader.y == kNativePalette &&
+                       !actorCoverage(coverage) && (isBattleFxPage || v.textureMode == 0u);
     int activeLuminous = battle ? max(lightMaskModUbo.ruleHeader.z, 0) : 0;
     int elementHint = battle ? lightMaskModUbo.ruleHeader.w : 0;
     bool spellStyle = details || (fragUbo.fragCtrl.z & kMaskFlagSpellImpact) != 0u;
@@ -226,7 +230,8 @@ LightMaskOut main(PsxVertOut v, float4 pixel : SV_Position)
                  all(v.uvBounds.xy >= int2(96, 16)) && all(v.uvBounds.zw <= int2(191, 63));
     if (additive && !keyed && !glint)
     {
-        if (spellStyle && battle && v.textureMode == 0u && flatBattleFlash(v.tpage, v.dither))
+        float3 retailColor = color;
+        if ((spellStyle || nativeSpell) && battle && v.textureMode == 0u && flatBattleFlash(v.tpage, v.dither))
             discard;
         float gain;
         if (blend == 3u)
@@ -244,7 +249,14 @@ LightMaskOut main(PsxVertOut v, float4 pixel : SV_Position)
             gain = 0.75 * smoothstep(0.14, 0.72, aPeak) *
                    (0.45 + 0.55 * smoothstep(0.08, 0.30, aChroma));
         }
-        if (tintCore && gain >= 0.0)
+        // Classification chooses energy only. Keep the native hue and animated
+        // fade even when a neutral core shares an atlas with a colored strip.
+        if (nativeSpell && gain >= 0.0)
+        {
+            color = retailColor;
+            gain *= lightMaskModUbo.spellMod.a;
+        }
+        else if (tintCore && gain >= 0.0)
             color = tintSpellCore(color, elementHint);
         if (hasSpellMod && gain >= 0.0)
         {
@@ -269,7 +281,12 @@ LightMaskOut main(PsxVertOut v, float4 pixel : SV_Position)
                                      spColor);
         if (spGain >= 0.0)
         {
-            if (tintCore)
+            if (nativeSpell)
+            {
+                spColor = color;
+                spGain *= lightMaskModUbo.spellMod.a;
+            }
+            else if (tintCore)
                 spColor = tintSpellCore(spColor, elementHint);
             if (hasSpellMod)
             {

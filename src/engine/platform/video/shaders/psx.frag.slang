@@ -830,12 +830,35 @@ float4 main(
         (fragUbo.fragCtrl.z & softenSpellWash) != 0u && doBlend)
     {
         bool reduced = (fragUbo.fragCtrl.z & reducedFlash) != 0u;
+        static const int kBreathHalfSpan = 64;
+        static const int kKaiserPanelSpan = 63;
+        static const int kDarkStripInset = 8;
         float gain;
         if (v.textureMode == 0u)
         {
             // Compress the additive glare without changing its hue.
             float peak = float(max(rgb8.r, max(rgb8.g, rgb8.b))) / 255.0;
             gain = (reduced ? 0.20 : 0.48) * rcp(1.0 + 1.50 * peak);
+        }
+        else if (v.uvBounds.z - v.uvBounds.x == kBreathHalfSpan)
+        {
+            // Whelp and Flame meet at U=64. Only the two far edges taper.
+            static const float kBreathWidth = 2.0 * kBreathHalfSpan;
+            static const float kBreathFeather = 7.0;
+            gain = smoothstep(0.0, kBreathFeather, min(v.rawUV.x, kBreathWidth - v.rawUV.x));
+        }
+        else if (v.uvBounds.z - v.uvBounds.x == kKaiserPanelSpan)
+        {
+            // Kaiser is a cylinder of adjacent panels. Preserve both side joins.
+            static const float kKaiserFeather = 12.0;
+            gain = smoothstep(0.0, kKaiserFeather, float(v.uvBounds.w) - v.rawUV.y);
+        }
+        else if (v.uvBounds.x == kDarkStripInset)
+        {
+            // Shadow and Doom use the same inset and scroll along V.
+            static const float kShoulder = 0.065;
+            float u = (v.rawUV.x - float(v.uvBounds.x)) / float(v.uvBounds.z - v.uvBounds.x);
+            gain = smoothstep(0.0, kShoulder, min(u, 1.0 - u));
         }
         else if (v.uvBounds.x > 0)
         {

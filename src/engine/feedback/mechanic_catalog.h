@@ -157,6 +157,17 @@ struct SustainedStatusVisualProfile
 
 inline constexpr int kAuraAnchorLiftPx = 14;
 
+// Emitted texels drive the cascade field. The short local impulse covers nearby
+// receivers between samples of a thin or fast-moving source.
+struct CastResponse
+{
+    platform::gfx::ParticleKind mote;
+    float radiance_gain;
+    float radius;
+    float intensity;
+};
+
+[[nodiscard]] CastResponse ResolveCastResponse(const AbilityVisualProfile& profile) noexcept;
 [[nodiscard]] float ResolveProfileEmissive(LuminanceClass lum) noexcept;
 [[nodiscard]] bool IsVelocityAlignedFamily(MechanicFamily family) noexcept;
 [[nodiscard]] platform::gfx::VisualMotifDesc
