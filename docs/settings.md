@@ -204,7 +204,9 @@ Key display controls:
   through 16:10, 16:9, 21:9, 32:10, 32:9 and up to 4:1. **Off** restores 4:3.
 - **Wide Boss Framing** (`display.wide_boss_framing`) requires widescreen and **Diorama Details**.
   It gives Myria more space at the edge and completes Dragon Lord's wing from the original poses.
-  Bosses keep their size. Turn this off to compare the original framing.
+  Gaist and Sample 9 share a wing that ends at the original frame. Their arena opens on the opposite
+  side so the cut stays at the screen edge. Bosses keep their size. Turn this off to compare the
+  original framing.
 - **Battle Occlusion Reveal** helps you follow fighters behind scenery. **Silhouette** uses a muted
   tint, **Translucent** shows more sprite detail and **Contour** draws the outer edge.
   **Watercolor** blends the figure into the scenery. **Soft Window** keeps the original colors with

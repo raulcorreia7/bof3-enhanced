@@ -467,7 +467,7 @@ extern "C"
             environment->foot_view_z = 0.0F;
             return &g_GfxCurrentBuffer->ot[GFX_LAYER_SCENE_BACK];
         }
-        environment->scenery_limits = bof3::FieldSceneryLimits();
+        environment->scenery_limits = bof3::FieldSceneryLimits(psx::WidescreenVisibleExtraCols());
         environment->foot_x = leader->screen_x.signed_value;
         environment->foot_y = leader->screen_y.signed_value;
         environment->foot_view_z =
@@ -965,6 +965,10 @@ extern "C"
                     result = PopulateBattleEnvironment(environment);
                 }
             }
+        }
+        if (result && environment)
+        {
+            bof3::FrameBossStage(*environment);
         }
         ApplySceneAspectFlag(environment);
         return result;

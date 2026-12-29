@@ -1164,14 +1164,17 @@ extern "C"
                 }
                 // Capture the pose that owns the submitted packets. By presentation
                 // the live battler can already have advanced to a different cell list.
-                if (g_GameArea.area_id == AREA_ID_EDEN_TEEPO_FIGHT && sprite->script_section == 0 &&
-                    !sprite->scale_flag && !sprite->mirror && (sprite->active_flags & 1U) == 0)
+                const auto* stage = bof3::BossFraming(g_GameArea.area_id);
+                if (stage && !sprite->mirror &&
+                    (!sprite->scale_flag || stage->anchor != SceneAnchorCenter) &&
+                    (stage->sprite.slot_bytes ? sprite->vars[2] == stage->sprite.section
+                                              : sprite->script_section == stage->sprite.section &&
+                                                    (sprite->active_flags & 1U) == 0))
                 {
-                    constexpr auto kScripts =
-                        psx::kArenaTable[static_cast<size_t>(psx::ArenaID::AreaScripts)];
-                    const auto base = reinterpret_cast<uintptr_t>(MEM_PTR(u8, kScripts.ps1_base));
+                    const auto scripts = bof3::SpriteScripts(stage->sprite.bank);
+                    const auto base = reinterpret_cast<uintptr_t>(scripts.data());
                     const auto table = reinterpret_cast<uintptr_t>(sprite->range_54.table) - base;
-                    if (table < kScripts.size && table + sprite->frame_cells < kScripts.size)
+                    if (table < scripts.size() && table + sprite->frame_cells < scripts.size())
                     {
                         entry->pose = static_cast<u16>(table + sprite->frame_cells);
                     }
@@ -1723,6 +1726,34 @@ extern "C"
         }
     }
 } // extern "C"
+
+void bof3::FrameBossStage(FieldEnvironment& environment) noexcept
+{
+    const auto* stage = BossFraming(environment.area_id);
+    const int extra = psx::WidescreenVisibleExtraCols();
+    if (!stage || stage->anchor == SceneAnchorCenter || extra <= 0 || !HasRecentFieldOwners())
+    {
+        return;
+    }
+    // The projected actor exists only after its transformation, even when
+    // dialogue and battle share the same area and camera.
+    for (const auto& owner : std::span(s_field_owners).first(s_field_owner_count))
+    {
+        if (owner.pose)
+        {
+            environment.stage_anchor = stage->anchor;
+            // Both the transformation and the ensuing battle expose the full
+            // width on the open side, beyond the centered camera's guard band.
+            environment.scenery_limits = FieldSceneryLimits(extra + extra);
+            if (stage->top_extent)
+            {
+                environment.stage_top = static_cast<u8>(
+                    std::clamp<int>(owner.anchor[1] - stage->top_extent, 0, UINT8_MAX));
+            }
+            return;
+        }
+    }
+}
 
 void bof3::RegisterFieldOwners() noexcept
 {

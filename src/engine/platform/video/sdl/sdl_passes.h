@@ -225,23 +225,24 @@ struct GPUPresentConfig
                pages[page].light && (pages[page].environment.flags & SceneEnvFlagLeftStage) != 0U;
     }
 
-    void ClipScenery(SDL_Rect& clip, int extra) const noexcept
+    void ClipScenery(SDL_Rect& clip, int extra, int pan) const noexcept
     {
-        const bool scenery =
-            draw_bucket == psx::DrawBucket::FieldScene || draw_bucket == psx::DrawBucket::SceneBack;
+        const bool scenery = draw_bucket == psx::DrawBucket::FieldScene ||
+                             draw_bucket == psx::DrawBucket::SceneBack ||
+                             (pan && draw_bucket == psx::DrawBucket::BattleScene);
         if (!scenery || scenery_limits == 0 || extra <= 0 || clip.x != 0 ||
             clip.w != psx::kRetailViewportWidth + 2 * extra)
         {
             return;
         }
-        const auto inset = [extra](int units)
+        const auto inset = [](int units, int margin)
         {
             const int limit = units * SceneWingUnit;
-            return limit > 0 && limit < extra ? extra - limit : 0;
+            return limit > 0 && limit < margin ? margin - limit : 0;
         };
-        const int left = inset(scenery_limits & SceneWingMask);
+        const int left = inset(scenery_limits & SceneWingMask, extra + pan);
         clip.x += left;
-        clip.w -= left + inset(scenery_limits >> SceneWingBits);
+        clip.w -= left + inset(scenery_limits >> SceneWingBits, extra - pan);
     }
 
     LayerIsolationDebugMode layer_isolation_debug = LayerIsolationDebugMode::Composite;

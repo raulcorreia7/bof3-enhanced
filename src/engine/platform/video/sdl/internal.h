@@ -643,7 +643,49 @@ void DrawBatchToTarget(SDL_GPUCommandBuffer* cmd, const BatchTargetSpec& spec);
 [[nodiscard]] SDL_Rect VerticesBoundsInClip(const GPUVertex* verts, std::size_t count,
                                             int offset_x_extra, const SDL_Rect& clip,
                                             int units = 1);
-[[nodiscard]] SDL_Rect BatchWideClip(int extra) noexcept;
+
+// Keep the battle menu, its target markers, the world and the intermediate
+// passes on one horizontal origin. Only the world can extend above the frame.
+[[nodiscard]] inline SDL_Point StageOffset(int extra) noexcept
+{
+    const auto& gpu = ActiveGPU();
+    const auto& present = gpu.present;
+    if (extra <= 0 || !present.light_controls.wide_boss_framing ||
+        !present.light_controls.diorama_details || present.scene_layer == psx::SceneLayer::Inactive)
+    {
+        return {};
+    }
+    const auto& env = present.pages[DisplayPageIndex(gpu.batch.scissor.y)].environment;
+    if (env.stage_anchor == SceneAnchorCenter || present.present_widescreen_extra_cols <= 0)
+    {
+        return {};
+    }
+    return {env.stage_anchor * present.present_widescreen_extra_cols,
+            present.scene_layer == psx::SceneLayer::World ? -env.stage_top : 0};
+}
+
+[[nodiscard]] inline SDL_Rect BatchWideClip(int extra) noexcept
+{
+    const auto& gpu = ActiveGPU();
+    const int margin = gpu.batch.clip_to_viewport ? 0 : extra;
+    SDL_Rect clip = WideScissorRect(gpu.batch.scissor, margin);
+    const auto pan = StageOffset(extra);
+    const auto& env = gpu.present.pages[DisplayPageIndex(gpu.batch.scissor.y)].environment;
+    // Battle limits describe the open side of an anchored arena only.
+    if (pan.x || env.stage_anchor == SceneAnchorCenter || !IsBattleRegion(env.region))
+    {
+        gpu.present.ClipScenery(clip, margin, pan.x);
+    }
+    clip.x += extra - margin;
+    if (!margin || !IsFullWidthMainDisplayScissor(gpu.batch.scissor))
+    {
+        clip.x += pan.x;
+    }
+    // A translated stage cannot sample geometry from the adjacent page.
+    clip.h = std::max(0, clip.h + pan.y);
+    return clip;
+}
+
 void RecordHwBlendDepth(const SDL_Rect& box, const SDL_Rect& wide_box) noexcept;
 [[nodiscard]] PsxBlendMode ResolveBlendMode(bool is_textured, bool is_semi, std::uint16_t tpage,
                                             std::uint16_t clut, const SDL_Rect& box,

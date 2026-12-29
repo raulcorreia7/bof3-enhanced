@@ -350,9 +350,8 @@ int WingLimit(float room, float other) noexcept
 
 } // namespace
 
-std::uint8_t FieldSceneryLimits() noexcept
+std::uint8_t FieldSceneryLimits(int extra) noexcept
 {
-    const int extra = psx::WidescreenVisibleExtraCols();
     if (extra <= SceneWingUnit || !HasAdjacentRooms(g_GameArea.area_id))
     {
         return 0;
@@ -441,11 +440,56 @@ SceneEnvironment FieldRegion() noexcept
                                      : SceneDefault;
 }
 
+const WideBossFraming* BossFraming(std::uint16_t area) noexcept
+{
+    // Dragon Lord's folded pose contains the crest and both membranes.
+    static constexpr SpriteGroup kFolded[] = {
+        {{160, 216, 5}, {152, 200, 4}},
+        {{8, 224, 1}, {0, 200, 1}},
+        {{64, 200, 14}, {0, 200, 1}},
+        {{64, 232, 6}, {32, 232, 7}},
+    };
+    static constexpr auto kStages = []
+    {
+        std::array<WideBossFraming, kFieldAreas> entries{};
+        constexpr SpriteCompletion kDragonLord{
+            .bank = SpriteBank::Field, .action = 2, .pose = 5, .groups = kFolded};
+        entries[AREA_ID_EDEN_TEEPO_FIGHT] = {.sprite = kDragonLord};
+
+        // Both arenas mount the same truncated wing. The duel places the
+        // actor origin 86 rows below the top of the original viewport.
+        constexpr WideBossFraming kClippedWing{
+            .sprite = {.bank = SpriteBank::Field}, .anchor = SceneAnchorLeft, .top_extent = 86};
+        entries[AREA_ID_CLIFF_GAIST] = kClippedWing;
+        entries[AREA_ID_BOSS_LOOKALIKE_SAMPLE_9] = kClippedWing;
+        return entries;
+    }();
+    if (area >= kStages.size())
+    {
+        return nullptr;
+    }
+    const auto& stage = kStages[area];
+    return stage.anchor != SceneAnchorCenter || !stage.sprite.groups.empty() ? &stage : nullptr;
+}
+
+std::span<const std::uint8_t> SpriteScripts(SpriteBank bank) noexcept
+{
+    const auto id =
+        bank == SpriteBank::Battle ? psx::ArenaID::BattleScripts : psx::ArenaID::AreaScripts;
+    const auto& arena = psx::kArenaTable[static_cast<std::size_t>(id)];
+    return {MEM_PTR(u8, arena.ps1_base), arena.size};
+}
+
 std::size_t FieldSpriteCells(std::uint16_t pose, const psx::SpriteCell& parent,
                              std::span<psx::SpriteCell> cells) noexcept
 {
-    constexpr auto kScripts = psx::kArenaTable[static_cast<std::size_t>(psx::ArenaID::AreaScripts)];
-    return CompleteFieldPose({MEM_PTR(u8, kScripts.ps1_base), kScripts.size}, pose, parent, cells);
+    const auto* stage = BossFraming(g_GameArea.area_id);
+    if (!stage || stage->sprite.groups.empty())
+    {
+        return 0;
+    }
+    const auto& rule = stage->sprite;
+    return CompleteSpritePose(rule, SpriteScripts(rule.bank), pose, parent, cells);
 }
 
 psx::ScenePackets FieldPackets() noexcept

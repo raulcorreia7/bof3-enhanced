@@ -40,28 +40,6 @@ bool ValidPoses(Bytes table, std::size_t count)
     return cursor <= table.size();
 }
 
-// The folded pose contains the complete membranes. Extended poses omit groups
-// whose local coordinates exceed a signed byte or the original camera window.
-struct Joint
-{
-    std::uint8_t u;
-    std::uint8_t v;
-    std::uint8_t size;
-};
-
-struct Wing
-{
-    Joint parent;
-    Joint first;
-};
-
-constexpr std::array kWings{
-    Wing{{160, 216, 5}, {152, 200, 4}}, // crest
-    Wing{{8, 224, 1}, {0, 200, 1}}, // outstretched wing
-    Wing{{64, 200, 14}, {0, 200, 1}}, // raised wing without its outer joint
-    Wing{{64, 232, 6}, {32, 232, 7}}, // lower edge
-};
-
 constexpr std::size_t kCellUnit = 8;
 constexpr std::size_t kSizesPerRow = 4;
 constexpr std::size_t kSizeCount = kSizesPerRow * kSizesPerRow;
@@ -85,7 +63,7 @@ Bytes PoseCells(Bytes bytes, std::size_t at)
     return bytes.subspan(at + 1, kCell * bytes[at]);
 }
 
-std::size_t FindJoint(Bytes cells, Joint joint)
+std::size_t FindJoint(Bytes cells, SpriteJoint joint)
 {
     for (std::size_t i = 0; i < cells.size(); i += kCell)
     {
@@ -97,19 +75,27 @@ std::size_t FindJoint(Bytes cells, Joint joint)
     return cells.size();
 }
 
-// Section zero contains the transformed actor. Action two, pose five is
-// the first complete wing in the animation bank mounted for this area.
-Bytes FoldedWings(Bytes section)
+Bytes DonorPose(Bytes section, const SpriteCompletion& rule)
 {
-    constexpr std::size_t kAction = 2;
-    constexpr std::size_t kPose = 5;
-    constexpr std::size_t kEnd = (kAction + 1) * kOffsetWord;
-    if (section.size() < kEnd || core::endian::ReadLe16(section.data()) < kEnd)
+    if (!rule.donor_override.empty())
     {
-        return {};
+        return PoseCells(rule.donor_override, 0);
     }
-    const std::size_t record = core::endian::ReadLe16(section.data() + kAction * kOffsetWord);
-    if (record < kEnd || record + kCounts > section.size() || section[record] <= kPose)
+    std::size_t record = 0;
+    if (!rule.slot_bytes)
+    {
+        const auto end = (rule.action + 1U) * kOffsetWord;
+        if (section.size() < end || core::endian::ReadLe16(section.data()) < end)
+        {
+            return {};
+        }
+        record = core::endian::ReadLe16(section.data() + rule.action * kOffsetWord);
+        if (record < end)
+        {
+            return {};
+        }
+    }
+    if (record + kCounts > section.size() || section[record] <= rule.pose)
     {
         return {};
     }
@@ -118,8 +104,41 @@ Bytes FoldedWings(Bytes section)
     {
         return {};
     }
-    const auto offset = core::endian::ReadLe16(section.data() + table + kPose * kOffsetWord);
+    const auto offset = core::endian::ReadLe16(section.data() + table + rule.pose * kOffsetWord);
     return PoseCells(section, table + offset);
+}
+
+struct PosePair
+{
+    Bytes active;
+    Bytes donor;
+};
+
+PosePair ResolvePoses(const SpriteCompletion& rule, Bytes scripts, std::uint16_t pose)
+{
+    std::size_t start = static_cast<std::size_t>(rule.section) * rule.slot_bytes;
+    std::size_t end = start + rule.slot_bytes;
+    if (!rule.slot_bytes)
+    {
+        const auto entry = rule.section * kDirectoryWord;
+        const auto header = entry + 2 * kDirectoryWord;
+        if (scripts.size() < header || core::endian::ReadLe32(scripts.data()) < header)
+        {
+            return {};
+        }
+        start = core::endian::ReadLe32(scripts.data() + entry);
+        end = core::endian::ReadLe32(scripts.data() + entry + kDirectoryWord);
+        if (start < header)
+        {
+            return {};
+        }
+    }
+    if (start > pose || end <= pose || end > scripts.size())
+    {
+        return {};
+    }
+    const Bytes section = scripts.subspan(start, end - start);
+    return {PoseCells(section, pose - start), DonorPose(section, rule)};
 }
 
 // Several authored pieces overlap identical texels in the folded pose. Trim shared
@@ -244,35 +263,28 @@ psx::SpriteEdges SharedSpriteEdges(const psx::SpriteCell& cell, std::int32_t sca
     return edges;
 }
 
-std::size_t CompleteFieldPose(Bytes scripts, std::uint16_t pose, const psx::SpriteCell& parent,
-                              std::span<psx::SpriteCell> cells) noexcept
+std::size_t CompleteSpritePose(const SpriteCompletion& rule, Bytes scripts, std::uint16_t pose,
+                               const psx::SpriteCell& parent,
+                               std::span<psx::SpriteCell> cells) noexcept
 {
-    const auto joint = std::ranges::find_if(kWings,
-                                            [&](const Wing& wing)
+    const auto joint = std::ranges::find_if(rule.groups,
+                                            [&](const SpriteGroup& group)
                                             {
-                                                const auto key = wing.parent;
+                                                const auto key = group.parent;
                                                 return key.u == parent.u && key.v == parent.v &&
                                                        Width(key.size) == parent.w &&
                                                        Height(key.size) == parent.h;
                                             });
-    if (joint == kWings.end() || scripts.size() < 2 * kDirectoryWord)
+    if (joint == rule.groups.end())
     {
         return 0;
     }
-    const std::size_t start = core::endian::ReadLe32(scripts.data());
-    const std::size_t end = core::endian::ReadLe32(scripts.data() + kDirectoryWord);
-    if (start < 2 * kDirectoryWord || start > pose || end <= pose || end > scripts.size())
-    {
-        return 0;
-    }
-    const Bytes section = scripts.subspan(start, end - start);
-    const Bytes active = PoseCells(section, pose - start);
+    const auto [active, donor] = ResolvePoses(rule, scripts, pose);
     const auto at = FindJoint(active, joint->parent);
     if (at == active.size())
     {
         return 0;
     }
-    const auto donor = FoldedWings(section);
     const auto root = FindJoint(donor, joint->parent);
     const auto first = FindJoint(donor, joint->first);
     if (root == donor.size() || first >= root || (root - first) / kCell > cells.size())

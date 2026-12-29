@@ -1540,11 +1540,11 @@ void AppendWidescreenBackdropWings(const GPUVertex* vertices, std::size_t vertex
         return;
     }
     constexpr std::size_t kCornerBR = 3U;
-    EmitWideWingQuad(-extra - quad->extents.draw_offset_x, quad->extents.min_x, quad->extents.min_y,
-                     quad->extents.max_y, *quad->corners[0], *quad->corners[2], is_semi);
-    EmitWideWingQuad(quad->extents.max_x, kWideBaseWidth + extra - quad->extents.draw_offset_x,
-                     quad->extents.min_y, quad->extents.max_y, *quad->corners[1],
-                     *quad->corners[kCornerBR], is_semi);
+    const int origin = quad->extents.draw_offset_x + StageOffset(extra).x;
+    EmitWideWingQuad(-extra - origin, quad->extents.min_x, quad->extents.min_y, quad->extents.max_y,
+                     *quad->corners[0], *quad->corners[2], is_semi);
+    EmitWideWingQuad(quad->extents.max_x, kWideBaseWidth + extra - origin, quad->extents.min_y,
+                     quad->extents.max_y, *quad->corners[1], *quad->corners[kCornerBR], is_semi);
 }
 
 template <typename Point>
@@ -1792,8 +1792,12 @@ bool IsHwBlendMode(PsxBlendMode mode) noexcept
            mode == PsxBlendMode::HwSub || mode == PsxBlendMode::HwMix50;
 }
 
-void DrawBatchToTarget(SDL_GPUCommandBuffer* cmd, const BatchTargetSpec& spec)
+void DrawBatchToTarget(SDL_GPUCommandBuffer* cmd, const BatchTargetSpec& target)
 {
+    auto spec = target;
+    const auto pan = StageOffset(spec.offset_x_extra);
+    spec.offset_x_extra += pan.x;
+    spec.offset_y_extra += pan.y;
     const bool use_msaa = spec.msaa_target != nullptr && ActiveGPU().res.psx_msaa_pipes[0];
     const bool use_msaa_blend = use_msaa && spec.needs_dst && spec.msaa_dst_tex != nullptr &&
                                 static_cast<bool>(ActiveGPU().res.psx_msaa_blend_pipe);
@@ -1896,20 +1900,11 @@ SDL_Rect VerticesBoundsInClip(const GPUVertex* verts, std::size_t count, int off
         AccumulateVertexBounds<0>({verts, count}, units, min_x, max_x, min_y, max_y);
     }
     const auto& gpu = ActiveGPU();
-    const SDL_Rect raw{min_x + gpu.draw_offset_x + offset_x_extra, min_y + gpu.draw_offset_y,
-                       max_x - min_x + 1, max_y - min_y + 1};
+    const auto pan = StageOffset(offset_x_extra);
+    const SDL_Rect raw{min_x + gpu.draw_offset_x + offset_x_extra + pan.x,
+                       min_y + gpu.draw_offset_y + pan.y, max_x - min_x + 1, max_y - min_y + 1};
     SDL_Rect clipped{};
     return SDL_GetRectIntersection(&raw, &clip, &clipped) ? clipped : SDL_Rect{0, 0, 0, 0};
-}
-
-SDL_Rect BatchWideClip(int extra) noexcept
-{
-    const auto& gpu = ActiveGPU();
-    const int margin = gpu.batch.clip_to_viewport ? 0 : extra;
-    SDL_Rect clip = WideScissorRect(gpu.batch.scissor, margin);
-    gpu.present.ClipScenery(clip, margin);
-    clip.x += extra - margin;
-    return clip;
 }
 
 bool NeedsHwBlendSnap5(const GPUContext& gpu) noexcept;
@@ -2190,8 +2185,9 @@ StretchWidescreenSpellOverlay(const std::array<GPUVertex, kQuadVertices>& vertic
         return std::nullopt;
     }
     std::array<GPUVertex, kQuadVertices> stretched = vertices;
-    const auto left_x = static_cast<std::int16_t>(-extra - extents.draw_offset_x);
-    const auto right_x = static_cast<std::int16_t>(kWideBaseWidth + extra - extents.draw_offset_x);
+    const int origin = extents.draw_offset_x + StageOffset(extra).x;
+    const auto left_x = static_cast<std::int16_t>(-extra - origin);
+    const auto right_x = static_cast<std::int16_t>(kWideBaseWidth + extra - origin);
     for (GPUVertex& v : stretched)
     {
         if (v.x == extents.min_x)

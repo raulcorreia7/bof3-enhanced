@@ -21,7 +21,8 @@ All user-visible changes to the port. The format follows
 - Kept sprite colors and reflected light from spilling across character outlines and depth edges
   when changing lighting, time of day, or internal resolution.
 - Restored Gaist and both torch flames in the Cliff preview. The battle preview now plays his
-  transformation and uses the duel camera.
+  transformation and uses the duel camera. Wide Boss Framing keeps the cropped wing of Gaist and
+  Sample 9 at the edge of the screen.
 - Camera turns in the field, on the world map and in battle keep scenery, sprites and lighting
   aligned between frames, including at the edges of ultrawide displays.
 
