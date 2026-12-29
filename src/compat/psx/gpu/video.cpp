@@ -15,6 +15,7 @@ namespace
 std::atomic<int> s_widescreen_host_extra_cols{0};
 std::atomic<int> s_widescreen_visible_extra_cols{0};
 std::atomic<bool> s_world_map_depth_culling{false};
+std::atomic<bool> s_wide_boss_framing{false};
 } // namespace
 
 void SetWidescreenHostExtraCols(int extra_cols) noexcept
@@ -26,6 +27,16 @@ void SetWidescreenHostExtraCols(int extra_cols) noexcept
 int WidescreenHostExtraCols() noexcept
 {
     return s_widescreen_host_extra_cols.load(std::memory_order_relaxed);
+}
+
+void SetWideBossFraming(bool enabled) noexcept
+{
+    s_wide_boss_framing.store(enabled, std::memory_order_relaxed);
+}
+
+bool WideBossFraming() noexcept
+{
+    return s_wide_boss_framing.load(std::memory_order_relaxed);
 }
 
 void SetWorldMapDepthCulling(bool enabled) noexcept

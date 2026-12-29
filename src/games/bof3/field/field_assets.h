@@ -122,6 +122,7 @@ struct WideBossFraming
     std::int8_t anchor = SceneAnchorCenter;
     std::uint8_t top_extent = 0;
     std::uint8_t left_extent = 0;
+    bool wrap_party_panel = false;
 };
 
 [[nodiscard]] const WideBossFraming* BossFraming(std::uint16_t area) noexcept;

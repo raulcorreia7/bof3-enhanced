@@ -205,7 +205,8 @@ Key display controls:
 - **Wide Boss Framing** (`display.wide_boss_framing`) requires widescreen and a non-Vanilla look. It
   gives Myria more space at the edge and completes Dragon Lord's wing from the original poses. Gaist
   and Sample 9 use new wing outlines drawn from their own sprite sheets. The camera makes room for
-  the tips during the transformation and fight. Bosses keep their size. Turn this off to compare the
+  the tips during the transformation and fight. Bosses keep their size. In the Sample 9 fight, the
+  party gauges sit in two rows so you can see all three fighters. Turn this off to compare the
   original framing.
 - **Battle Occlusion Reveal** helps you follow fighters behind scenery. **Silhouette** uses a muted
   tint, **Translucent** shows more sprite detail and **Contour** draws the outer edge.
