@@ -258,40 +258,75 @@ float filteredShadow(float2 p, float baseLuma, float2 maskToSrc, int2 gatherMax,
     return raw * darkGate;
 }
 
-// The visibility pass supplies only receivers with measured view depth.
-float4 filteredLightVis(float2 p, int2 visMax, float dCenter)
+// A quadratic B-spline keeps the penumbra and its first derivative continuous
+// at pixel boundaries. Positive weights preserve the range of the shadow map.
+float3 receiverKernel(float d)
 {
-    float2 sp = shadowSampleCenter(p);
-    float2 base = floor(sp - 0.5) + 0.5;
-    int2 b0 = int2(base);
-    float4 v00 = texLightVis.Load(int3(clamp(b0, int2(0, 0), visMax), 0));
-    float4 v10 = texLightVis.Load(int3(clamp(b0 + int2(1, 0), int2(0, 0), visMax), 0));
-    float4 v01 = texLightVis.Load(int3(clamp(b0 + int2(0, 1), int2(0, 0), visMax), 0));
-    float4 v11 = texLightVis.Load(int3(clamp(b0 + int2(1, 1), int2(0, 0), visMax), 0));
-    if (all(min(min(v00, v10), min(v01, v11)) >= 0.999))
-        return float4(1.0, 1.0, 1.0, 1.0);
+    float2 w = float2(0.5 - d, 0.5 + d);
+    w *= 0.5 * w;
+    return float3(w.x, 1.0 - w.x - w.y, w.y);
+}
 
-    float2 slope = planeGradient(sp, dCenter, 1.0);
-    float4 samples[4] = { v00, v10, v01, v11 };
-    static const float2 offsets[4] = {
-        float2(0.0, 0.0), float2(1.0, 0.0), float2(0.0, 1.0), float2(1.0, 1.0)
-    };
-    float4 sum = 0.0;
-    float wSum = 0.0;
+// One AO fragment owns the mask texel at floor(maskRect.xy + i + 0.5).
+// Restore the same centre on an odd-width or cropped high-resolution view.
+float2 receiverPosition(float2 p)
+{
+    return p + (maskRect.xy - floor(maskRect.xy + 0.5));
+}
+
+// Projected pose and direct occlusion share one receiver plane. A diagonal
+// sample must have at least one path to the owner across a supported edge.
+void reconstructShadows(float2 p, int2 hi, float z, bool deck, bool useVis,
+                        inout float shadow, inout float4 visibility)
+{
+    float2 at = receiverPosition(p);
+    int2 cell = clamp(int2(at), 0, hi);
+    float2 center = float2(cell) + 0.5;
+    if (!useVis && shadow == 0.0 &&
+        !coverageNearby(gather, center, float4(0.0, 0.0, maskRect.zw), false))
+        return;
+    float2 phase = clamp(at - center, -0.5, 0.5);
+    float3 wx = receiverKernel(phase.x);
+    float3 wy = receiverKernel(phase.y);
+    float2 slope = planeGradient(center, z);
+    float4 edge;
+    static const int2 axes[4] = {int2(-1, 0), int2(1, 0), int2(0, -1), int2(0, 1)};
     [unroll]
     for (int i = 0; i < 4; ++i)
+        edge[i] = receiverWeight(center + float2(axes[i]), z, slope, center, deck);
+
+    float sum = 0.0;
+    float4 vis = 0.0;
+    float weight = 0.0;
+    [unroll]
+    for (int y = -1; y <= 1; ++y)
     {
-        float2 q = base + offsets[i];
-        float weight = receiverWeight(q, dCenter, slope, sp);
-        if (weight <= 0.0)
-            continue;
-        float w = shadowTent(q - sp) * weight;
-        sum += samples[i] * w;
-        wSum += w;
+        [unroll]
+        for (int x = -1; x <= 1; ++x)
+        {
+            int2 atCell = cell + int2(x, y);
+            float across = edge[int(x > 0)];
+            float along = edge[2 + int(y > 0)];
+            float w = wx[x + 1] * wy[y + 1];
+            if (x != 0 && y != 0)
+                w *= max(across, along) *
+                     receiverWeight(center + float2(x, y), z, slope, center, deck);
+            else if (x != 0 || y != 0)
+                w *= x != 0 ? across : along;
+            float tap = gather.Load(int3(clamp(atCell, 0, hi), 0)).a;
+            w *= float(tap <= 0.9);
+            sum += tap * w;
+            if (useVis)
+                vis += texLightVis.Load(int3(clamp(atCell, 0, hi), 0)) * w;
+            weight += w;
+        }
     }
-    if (wSum > 1e-4)
-        return sum / wSum;
-    return texLightVis.Load(int3(clamp(int2(p), int2(0, 0), visMax), 0));
+    if (weight > 1e-4)
+    {
+        shadow = sum / weight;
+        if (useVis)
+            visibility = vis / weight;
+    }
 }
 
 float evalFootContactShadow(float2 p, float luma, float strength)

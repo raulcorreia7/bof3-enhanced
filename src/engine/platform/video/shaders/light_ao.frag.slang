@@ -94,7 +94,10 @@ LightAoOut main(FragmentInput input)
     {
         return result;
     }
-    if (coverageNearby(mask, p, maskRect, true))
+    float4 footprint = maskRect;
+    if (hasModernShadows())
+        footprint.xy = floor(maskRect.xy + 0.5);
+    if (coverageNearby(mask, p, footprint, true))
         return result;
 
     int flags = int(params.w);
@@ -157,7 +160,7 @@ LightAoOut main(FragmentInput input)
         // A mask-only scene still receives contact shading. A missing depth
         // inside a projected room is a hole, not a continuation of its floor.
         bool receiver = viewParams.w <= 0.5 || centerDepth > 0.0;
-        if (cast > 0.0 && darkGate > 0.0 && receiver)
+        if (cast > 0.0 && (modernShadows || darkGate > 0.0) && receiver)
         {
             bool projectedActors = modernShadows && all(maskRect.zw >= 2.0) &&
                                    (!hasKey() || viewParams.w <= 0.5 || keyDirRadius.y < -0.10);
@@ -173,22 +176,27 @@ LightAoOut main(FragmentInput input)
                 shadow = deck ? 0.0 : (projectedActors ? hit.y : max(hit.x, hit.y));
                 if (projectedActors)
                 {
-                    silhouette = projectedSprite(p, spriteCast, centerDepth, budget, strength);
+                    silhouette = projectedSprite(p, spriteCast, centerDepth, strength);
                     if (!hasKey())
                         silhouette *= lerp(kIndoorSilhouetteMin, kIndoorSilhouetteMax, strength);
                     float density = (flags & 1) != 0 ? kProjectedShadowLongDensity
                                                      : kProjectedShadowShortDensity;
                     float coverage = max(hit.x, silhouette * density);
-                    if (!hasKey() && volume.w <= 0.5 &&
-                        (int(shadowParams.w + 0.5) & kLightFlagModernShadows) != 0)
-                        coverage = max(coverage, 0.42 * indoorContact(p, centerDepth));
-                    actorShadow = projectedOpacity(coverage, cast);
+                    // Ambient contact stays beneath the stance through a change
+                    // of key, even when both shoes lie past the pose anchor.
+                    if (volume.w <= 0.5)
+                        coverage = max(coverage, 0.42 * soleContact(p, centerDepth));
+                    // A black gap in a grate still belongs to the same floor.
+                    // Keep coverage across it and preserve contrast in the
+                    // few available dark tones without lifting black paint.
+                    float darkPaint = 1.0 - smoothstep(0.035, 0.18, baseLuma);
+                    actorShadow = projectedOpacity(coverage, cast) * (1.0 + 0.16 * darkPaint);
                 }
             }
             if (!deck && umbra && hasKey() && !(wantVisibility && centerDepth > 0.0))
                 shadow = max(shadow, traceRaymarchUmbra(p, centerDepth, dir, shadowLen, budget,
                                                         projectedActors, water));
-            shadow = max(shadow * cast, actorShadow) * darkGate;
+            shadow = max(shadow * cast * darkGate, actorShadow);
         }
         // Depth horizons replace mask AO when geometry is available. The AO
         // control owns this contribution independently of the shadow slider.
