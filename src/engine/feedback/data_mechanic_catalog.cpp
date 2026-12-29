@@ -1047,7 +1047,7 @@ constexpr std::array<SustainedStatusVisualProfile,
                      static_cast<std::size_t>(SustainedStatusKind::Count)>
     kStatusProfiles = {{
         {SustainedStatusKind::Poison, LC::NonLuminous, PK::VenomBubble, 0x9BC44EU, 0x4E6828U,
-         -0.14F, 0.04F, 0.58F, 0.44F, 0.0F, 96U},
+         -0.10F, 0.035F, 0.64F, 0.68F, 0.0F, 96U},
         {SustainedStatusKind::Sleep, LC::NonLuminous, PK::AuraMote, 0xC4B8F0U, 0x6E64A8U, -0.16F,
          0.04F, 0.64F, 0.42F, 0.0F, 108U},
         {SustainedStatusKind::Paralysis, LC::NonLuminous, PK::ArcaneSpark, 0xFFE87AU, 0xB89A3CU,
@@ -1721,9 +1721,11 @@ BuildActiveSpellTrail(const FieldEnvironment& field, std::uint64_t tick, int lev
     constexpr float kMoteCone = 0.76F;
     constexpr float kMoteEmission = 0.32F;
     const auto period = level == 1 ? kSubtleTicks : level == 2 ? kBalancedTicks : kStrongTicks;
-    // Inferno owns multiple moving columns. Their draw packets provide the actual bases.
+    // Inferno columns and Firebreath/Icebreath motes have their own moving
+    // sources. The cached command panel position is above the caster's back.
     if (level <= 0 || !field.active_bmagic_id ||
-        field.active_bmagic_id == platform::gfx::kInfernoModule || tick % period != 0U)
+        field.active_bmagic_id == platform::gfx::kInfernoModule ||
+        field.active_bmagic_id == platform::gfx::kFirebreathModule || tick % period != 0U)
     {
         return std::nullopt;
     }
@@ -1773,6 +1775,22 @@ BuildActiveSpellTrail(const FieldEnvironment& field, std::uint64_t tick, int lev
     plume.speed = std::min(plume.speed, kMoteSpeed);
     plume.alpha_scale *= kMoteOpacity;
     plume.size *= kMoteSize * platform::gfx::VisualIntensityScale(level);
+    // Kyrie and its learned variant alternate shafts with diamond highlights
+    // over the receivers. Generic holy motes lose both parts of the silhouette.
+    if (prof.primary_kind == PK::SacredSigil && prof.secondary_kind == PK::LightBeam &&
+        prof.family == MF::SummonUltimate)
+    {
+        constexpr float kShaftSize = 1.65F;
+        constexpr float kSigilSize = 1.12F;
+        constexpr float kColumnWidth = 12.0F;
+        constexpr float kLife = 0.34F;
+        const bool beam = (tick / period) % 2U == 0U;
+        plume.kind = beam ? prof.secondary_kind : prof.primary_kind;
+        plume.size = beam ? kShaftSize : kSigilSize;
+        plume.life_sec = kLife;
+        plume.spread_x =
+            kColumnWidth / static_cast<float>(platform::gfx::ActiveVisualViewportWidth());
+    }
     return platform::gfx::MakeBurstMotif(anchor, plume);
 }
 

@@ -2203,6 +2203,18 @@ void CheckAreaPreviewSetup()
         std::ofstream(file) << text;
         return runtime::LoadSimSetupTOML(file, setup, error);
     };
+    CHECK(load("preview_bmagic = 111"));
+    CHECK((setup.Active() && setup.preview_bmagic == 111 && setup.preview_ability == -1));
+    CHECK_FALSE(load("preview_bmagic = 0"));
+    CHECK(load("preview_aura = 0"));
+    CHECK((setup.Active() && setup.preview_aura == 0 && setup.preview_ability == -1));
+    CHECK_FALSE(load("preview_aura = -1"));
+    CHECK_FALSE(load("preview_aura = 5\npreview_ability = 120"));
+    CHECK(load("preview_ability = 227"));
+    CHECK((setup.Active() && setup.preview_ability == 227 && setup.magic == -1));
+    CHECK_FALSE(load("preview_ability = 0"));
+    CHECK_FALSE(load("preview_ability = 1.0"));
+    CHECK_FALSE(load("preview_ability = 1\nmagic = 2"));
     CHECK(load("preview_area = 0"));
     CHECK((setup.Active() && setup.preview_area == 0 && setup.area == -1));
     CHECK_FALSE(load("preview_area = -1"));

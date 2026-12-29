@@ -1,17 +1,17 @@
 // Optional desktop probe for tools/preview.py. The app supplies the settings and the particle pass.
 #include "compat/psx/psyq/libgpu.h"
-
 #include "engine/core/json/json.h"
 #include "engine/feedback/mechanic_catalog.h"
 #include "engine/feedback/visual_feedback.h"
-#include "engine/settings/options.h"
-#include "engine/settings/setting_text.h"
-#include "engine/settings/settings_meta.h"
-#include "engine/settings/settings_table.h"
 #include "engine/platform/video/video.h"
 #include "engine/platform/video/visual_fx_system.h"
 #include "engine/platform/video/widescreen.h"
 #include "engine/platform/window/host.h"
+#include "engine/settings/options.h"
+#include "engine/settings/setting_text.h"
+#include "engine/settings/settings_meta.h"
+#include "engine/settings/settings_table.h"
+#include "sdk/runtime/dev_room.h"
 #include "sdk/runtime/feedback.h"
 
 #include <algorithm>
@@ -74,36 +74,6 @@ void WriteSetting(Writer& out, const runtime::SettingSpec& spec)
     }
     out.EndObject();
 }
-
-struct Aura
-{
-    std::string_view label;
-    std::uint16_t status = 0;
-    std::uint16_t flags = 0;
-    std::uint8_t hint = 0;
-};
-
-constexpr std::array kAuras{
-    Aura{"Paralysis", 1U << 2U},
-    Aura{"Blind", 1U << 3U},
-    Aura{"Silence", 1U << 4U},
-    Aura{"Confusion", 1U << 5U},
-    Aura{"Sleep", 1U << 6U},
-    Aura{"Poison", 1U << 7U},
-    Aura{"Petrified", 1U << 8U},
-    Aura{"Egg", 1U << 11U},
-    Aura{"Barrier", 0, SceneAuraWardBarrier},
-    Aura{"Focus", 0, SceneAuraStanceFocus},
-    Aura{"Examine", 0, SceneAuraStanceFocus, 10},
-    Aura{"Learn", 0, SceneAuraStanceFocus, 11},
-    Aura{"Offense up", 0, SceneAuraStatBuff},
-    Aura{"Defense up", 0, SceneAuraStatBuff, 1},
-    Aura{"Speed up", 0, SceneAuraStatBuff, 2},
-    Aura{"Mind up", 0, SceneAuraStatBuff, 3},
-    Aura{"Stat down", 0, SceneAuraStatDebuff},
-    Aura{"Holy vulnerability", 0, SceneAuraVulnCurse},
-    Aura{"Fire vulnerability", 0, SceneAuraVulnFire},
-};
 
 // Sample the native viewport mapping at one percent intervals, including both visible edges.
 void Anchors(Writer& out)
@@ -190,7 +160,7 @@ void Catalog(Writer& out)
     out.EndArray();
     Anchors(out);
     out.Key("auras").BeginArray();
-    for (const auto& aura : kAuras)
+    for (const auto& aura : runtime::kPreviewAuras)
     {
         out.Value(aura.label);
     }
@@ -316,12 +286,13 @@ bool Film(Writer& out, const char* file, const FieldEnvironment& field, int leve
 bool Emit(std::string_view kind, unsigned slot, unsigned power, unsigned mask, bool area, int level,
           int style, FieldEnvironment& field)
 {
-    if ((kind == "aura" && slot < kAuras.size()) ||
+    if ((kind == "aura" && slot < runtime::kPreviewAuras.size()) ||
         (kind == "crest" && slot < runtime::kMechanicDragonFormCount))
     {
-        const Aura aura = kind == "aura"
-                              ? kAuras[slot]
-                              : Aura{"", 0, SceneAuraDragonForm, static_cast<std::uint8_t>(slot)};
+        const runtime::PreviewAura aura =
+            kind == "aura"
+                ? runtime::kPreviewAuras[slot]
+                : runtime::PreviewAura{"", 0, SceneAuraDragonForm, static_cast<std::uint8_t>(slot)};
         field.region = SceneBattle;
         field.combatant_count = 1U;
         field.combatants[0] = {.screen_x = 160,
@@ -358,6 +329,13 @@ bool Emit(std::string_view kind, unsigned slot, unsigned power, unsigned mask, b
             }
         }
         return gfx::EmitParticles(sample) != 0;
+    }
+    if ((kind == "cast" || kind == "impact") &&
+        (slot >= runtime::kMechanicAbilityCount ||
+         runtime::LookupAbilityVisualProfile(static_cast<std::uint16_t>(slot)).family ==
+             runtime::MechanicFamily::Placeholder))
+    {
+        return false;
     }
     runtime::FeedbackEvent ev{};
     ev.actor_slot = 1;

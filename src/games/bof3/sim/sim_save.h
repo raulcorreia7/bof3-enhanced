@@ -27,6 +27,11 @@ extern "C"
         uint32_t genes;
     } SimStage;
 
+    int SimPreviewAura(uint16_t status, uint16_t flags, uint8_t hint);
+    int SimPreviewAbilityValid(int ability);
+    int SimBattleEffectSelection(int magic);
+    void SimRestorePreviewSelection(int* saved_selection);
+    int SimPreviewAbility(int ability, int magic, int* saved_selection);
     int SimStartStage(int area, int encounter);
     int SimReadStage(int area, int encounter, SimStage* stage);
 #endif
