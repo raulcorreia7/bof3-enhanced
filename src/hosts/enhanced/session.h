@@ -476,7 +476,7 @@ struct Session
 [[nodiscard]] bool LoadInputScript(Session& app);
 [[nodiscard]] std::unique_ptr<psx::IDiscSource> OpenDisc(Session& app,
                                                          const std::filesystem::path& settings_dir);
-void MountSessionVFS(Session& app, const std::filesystem::path& exe_dir, const runtime::Game& game,
+void MountSessionVFS(Session& app, const std::filesystem::path& exe_dir,
                      std::unique_ptr<psx::IDiscSource>& disc);
 [[nodiscard]] bool PrepareFeatures(Session& app, const psx::IDiscSource& disc);
 [[nodiscard]] bool CreateOrResetMachine(Session& app, psx::IDiscSource& disc,

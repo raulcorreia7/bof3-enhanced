@@ -410,6 +410,10 @@ TEST_CASE("save_store: modern checksum, truncation, and lossless memcard interop
     }
     CHECK(*imported == 2U);
 
+    runtime::ClassicMemCardSaveStore classic(src_mcr);
+    CHECK(runtime::MoveSaveSlot(classic, "2", classic, "BASLUS-00422MULTI").has_value());
+    CHECK(classic.LoadSlot("2").has_value());
+
     auto rec = modern.LoadSlot("mcr-1");
     CHECK(rec.has_value());
     if (!rec)
@@ -593,6 +597,10 @@ TEST_CASE("save_store: copy, move, swap with rollback, and delete with backup")
     CHECK_FALSE(store_a.LoadSlot("slot-a").has_value());
     CHECK(runtime::MoveSaveSlot(store_a, "slot-moved", store_a, "slot-a", backup).has_value());
 
+    runtime::ModernSaveStore reopened(store_a.RootDir() / ".");
+    CHECK(runtime::MoveSaveSlot(store_a, "slot-a", reopened, "slot-a").has_value());
+    CHECK(store_a.LoadSlot("slot-a").has_value());
+
     VerifySwapAndRollback(store_a, store_b, dir, backup);
 
     const auto bak_path = runtime::DeleteSaveSlotWithBackup(store_b, "slot-b", backup);
@@ -654,6 +662,10 @@ TEST_CASE("save_store: ListSlots reads header only and NextBackupPath tracks max
     large.UpsertSection({.id = "mod.a", .schema_version = 1U, .payload = {1U, 2U}});
     large.UpsertSection({.id = "mod.b", .schema_version = 2U, .payload = {3U}});
     CHECK(store.SaveSlot(large).has_value());
+    const std::string stem = "slot_6c61726765"; // hex("large")
+    CHECK(fs::copy_file(store_dir / (stem + ".bof3save"), store_dir / "slot_78.bof3save"));
+    const auto wrong_slot = store.LoadSlot("x");
+    CHECK((!wrong_slot && wrong_slot.error().code == runtime::SaveStoreErrorCode::CorruptData));
 
     runtime::SaveRecord bad_hash = MakeRichPreviewRecord("bad-hash", "Desert", 99);
     bad_hash.retail_payload.assign(16U * 1024U, 0x33U);
@@ -704,6 +716,7 @@ TEST_CASE("save_store: ListSlots reads header only and NextBackupPath tracks max
         CHECK(core::fs::WriteFileAtomic(store_dir / "truncated_payload.bof3save", *bad_len));
     }
 
+    CHECK(runtime::BackupSaveSlot(store, "large", {.backup_dir = store_dir}).has_value());
     const auto listed = store.ListSlots();
     CHECK(listed.has_value());
     if (listed)
@@ -725,7 +738,6 @@ TEST_CASE("save_store: ListSlots reads header only and NextBackupPath tracks max
     }
 
     // Sparse backup indices plus malformed and unrelated names must advance past max numeric index.
-    const std::string stem = "slot_6c61726765"; // hex("large")
     const std::vector<std::uint8_t> stub = {0U};
     CHECK(core::fs::WriteFileAtomic(bak_dir / (stem + ".bak.1.bof3save"), stub));
     CHECK(core::fs::WriteFileAtomic(bak_dir / (stem + ".bak.1000.bof3save"), stub));

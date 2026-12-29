@@ -37,9 +37,20 @@ bool Select()
     constexpr auto kProfile = 0U;
     constexpr auto kSky = 1U;
     constexpr auto kSun = 2U;
-    return h.Open() && h.manager.Items().size() == kCount && h.manager.Manifest().empty() &&
-           !h.Toggle(kCount) && h.Toggle(kProfile) && !h.manager.HasScripts() && h.Toggle(kSky) &&
-           h.Toggle(kSun) && !h.manager.Items()[kSky].enabled && h.manager.Items()[kSun].enabled &&
+    if (!h.Open() || h.manager.Items().size() != kCount || !h.manager.Manifest().empty() ||
+        h.Toggle(kCount) || !h.Toggle(kProfile) || h.manager.HasScripts())
+    {
+        return false;
+    }
+    auto& sky = h.manager.Items()[kSky];
+    sky.pack.scripts.emplace("control.luau", "return");
+    if (!h.Toggle(kSky) || !h.manager.TakeStartPending())
+    {
+        return false;
+    }
+    sky.started = true;
+    return h.Toggle(kSun) && !sky.enabled && !sky.started && !h.manager.HasScripts() &&
+           h.manager.TakeStartPending() && h.manager.Items()[kSun].enabled &&
            ui::ActiveModTheme() && ui::ActiveModTheme()->emblem.front() == '1' &&
            h.manager.Manifest().contains("fast-profile profile ") &&
            h.manager.Manifest().contains("sun2 theme ");

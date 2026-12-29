@@ -655,6 +655,11 @@ struct SessionUpdater::Impl
             core::Log::Warn("updater", "Failed to schedule update: {}", sched_err);
             return;
         }
+        // The helper now owns the staging directory. A second launch must not schedule it again.
+        if (!ClearPendingUpdate(snap.data_dir, &sched_err))
+        {
+            core::Log::Warn("updater", "Failed to clear scheduled update marker: {}", sched_err);
+        }
         SetPhase(UpdateLifecyclePhase::ReadyToRestart);
         quit_requested.store(true, std::memory_order_release);
     }

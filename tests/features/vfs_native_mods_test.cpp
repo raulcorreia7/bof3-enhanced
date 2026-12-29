@@ -422,7 +422,8 @@ void TestSharedXaAndEmiMount()
         size = psx::kSectorSize;
         return true;
     };
-    auto disc = runtime::WrapDiscWithEmiOverrides(std::move(raw), game, vfs, false);
+    auto disc = runtime::WrapDiscWithEmiOverrides(
+        std::move(raw), [&game]() -> const runtime::Game& { return game; }, vfs, false);
     CHECK(AsString(disc->XaPcm(14U, sector)) == audio);
     CHECK(disc->XaPcm(13U, sector).empty());
     sector.back() ^= 1U;
@@ -432,6 +433,12 @@ void TestSharedXaAndEmiMount()
     CHECK(disc->Find("BIN/AREA001.EMI").has_value());
     CHECK(disc->ReadSector(10U, sector.data()));
     CHECK(sector[psx::kSectorDataOffset] == 'b');
+
+    game.resolve_asset = nullptr;
+    disc->BindSlotLbas({});
+    CHECK(disc->Find("BIN/AREA001.EMI").has_value());
+    CHECK(disc->ReadSector(10U, sector.data()));
+    CHECK(sector[psx::kSectorDataOffset] == 0x5AU);
 }
 
 void TestVanillaDiscDeterminismBypass()

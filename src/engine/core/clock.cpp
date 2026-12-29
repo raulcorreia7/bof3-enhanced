@@ -69,6 +69,10 @@ void FrameClock::SetVideoStandard(VideoStandard standard) noexcept
 
 void FrameClock::SetTickRate(TickRate rate) noexcept
 {
+    if (m_rate == rate)
+    {
+        return;
+    }
     if (rate.num <= 0 || rate.den <= 0 || rate.num > kMaxRateNum || rate.den > kMaxRateDen)
     {
         rate = TickRateFor(VideoStandard::Ntsc);
@@ -90,6 +94,10 @@ void FrameClock::SetSpeedScale(double scale) noexcept
 
 void FrameClock::SetSpeedRatio(std::int64_t num, std::int64_t den) noexcept
 {
+    if (m_speed == SpeedRatio{num, den})
+    {
+        return;
+    }
     m_speed = NormalizeSpeed(num, den);
     UpdateEffectiveRate();
 }

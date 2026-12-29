@@ -263,7 +263,6 @@ TEST_CASE("perf_loading: asset source disk worker prefetch")
     worker.Start();
     CHECK(vfs_cache->PrefetchAsset("emi/bin/0", vfs, worker));
     worker.Flush();
-    worker.Shutdown();
 
     CHECK(vfs_cache->Stats().prefetch_completed == 1U);
     CHECK(vfs_cache->Stats().entry_count == 1U);
@@ -276,7 +275,24 @@ TEST_CASE("perf_loading: asset source disk worker prefetch")
     }
     CHECK(vfs_cache->Stats().hits >= 1U);
 
+    const TempDirGuard overrides("asset_override");
+    std::filesystem::create_directories(overrides.path / "emi" / "bin");
+    std::ofstream(overrides.path / "emi" / "bin" / "0") << "new";
+    CHECK(vfs->Mount(overrides.path));
+    CHECK((vfs->ReadAll("emi/bin/0") == std::vector<std::uint8_t>{'n', 'e', 'w'}));
+
     vfs_cache->SetEnabled(false);
+    CHECK(vfs_cache->Stats().entry_count == 0U);
+    vfs_cache->SetEnabled(true);
+    std::atomic<bool> release{false};
+    CHECK(worker.EnqueueTask([&release] { release.wait(false); }));
+    CHECK(vfs_cache->PrefetchAsset("emi/bin/0", vfs, worker));
+    vfs_cache->SetEnabled(false);
+    CHECK(vfs_cache->Stats().in_flight_count == 0U);
+    vfs_cache->SetEnabled(true);
+    release.store(true);
+    release.notify_one();
+    worker.Shutdown();
     CHECK(vfs_cache->Stats().entry_count == 0U);
     CHECK(vfs_cache->Get("emi/bin/0") == nullptr);
 }

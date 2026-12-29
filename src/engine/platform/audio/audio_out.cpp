@@ -255,7 +255,13 @@ struct AudioOut::Impl
     std::uint32_t out_rate = psx::kAudioSampleRate;
     bool use_float = false;
     bool event_watch_installed = false;
-    bool initialized = false;
+    enum class Playback
+    {
+        Closed,
+        Deferred,
+        Open,
+    };
+    Playback playback = Playback::Closed;
 
     std::mutex ui_sfx_mutex;
     std::array<UISfxState, kMaxUISfxVoices> ui_sfx{};
@@ -271,8 +277,8 @@ struct AudioOut::Impl
     std::atomic<bool> low_pass{false};
     std::atomic<int> character{0};
     ToneFilter tone;
-    std::atomic<bool> in_background{false};
-    std::atomic<bool> resume_after_background{false};
+    bool in_background = false;
+    bool pause_requested = false;
     std::atomic<float> last_step_us{0.0F};
     std::atomic<std::uint32_t> active_voices{0U};
 
@@ -413,17 +419,23 @@ struct AudioOut::Impl
         return true;
     }
 
-    void SetPausedState(bool should_pause)
+    // Foregrounding must honor pause changes made while the app was suspended.
+    void ApplyPauseLocked()
     {
-        const std::scoped_lock lock(stream_mutex);
+        const bool should_pause = in_background || pause_requested;
         const bool prev = paused.exchange(should_pause, std::memory_order_acq_rel);
-        if (prev == should_pause)
+        // UI sound effects can resume the device while gameplay stays paused.
+        if (prev == should_pause && !in_background)
         {
             return;
         }
         CORE_TRACE_EVENT("audio_param", "paused={}", should_pause ? 1 : 0);
         if (!stream)
         {
+            if (!should_pause && playback == Playback::Open)
+            {
+                (void)OpenStream();
+            }
             return;
         }
         if (should_pause)
@@ -432,7 +444,11 @@ struct AudioOut::Impl
             return;
         }
         resampler.RequestRefill();
-        (void)SDL_ResumeAudioStreamDevice(static_cast<SDL_AudioStream*>(stream.get()));
+        if (!SDL_ResumeAudioStreamDevice(static_cast<SDL_AudioStream*>(stream.get())))
+        {
+            stream.reset();
+            (void)OpenStream();
+        }
     }
 
     bool OpenStream()
@@ -513,60 +529,33 @@ struct AudioOut::Impl
         return true;
     }
 
-    void RecoverForegroundStream()
-    {
-        SetPausedState(false);
-        const std::scoped_lock lock(stream_mutex);
-        if (initialized && !output_muted.load(std::memory_order_acquire) &&
-            (!stream || !SDL_ResumeAudioStreamDevice(static_cast<SDL_AudioStream*>(stream.get()))))
-        {
-            stream.reset();
-            (void)OpenStream();
-        }
-    }
-
-    void RecoverDefaultDeviceIfLost()
-    {
-        const std::scoped_lock lock(stream_mutex);
-        if (initialized && device_name.empty() && !output_muted.load(std::memory_order_acquire) &&
-            !stream)
-        {
-            (void)OpenStream();
-        }
-    }
-
     bool HandleAppEvent(std::uint32_t event_type)
     {
-        if (event_type == SDL_EVENT_TERMINATING)
+        switch (event_type)
         {
-            SetPausedState(true);
-            return true;
+        case SDL_EVENT_TERMINATING:
+        case SDL_EVENT_WILL_ENTER_BACKGROUND:
+        case SDL_EVENT_DID_ENTER_BACKGROUND:
+        case SDL_EVENT_DID_ENTER_FOREGROUND:
+        {
+            const std::scoped_lock lock(stream_mutex);
+            in_background = event_type != SDL_EVENT_DID_ENTER_FOREGROUND;
+            ApplyPauseLocked();
+            break;
         }
-        if (event_type == SDL_EVENT_WILL_ENTER_BACKGROUND ||
-            event_type == SDL_EVENT_DID_ENTER_BACKGROUND)
+        case SDL_EVENT_AUDIO_DEVICE_REMOVED:
+        case SDL_EVENT_AUDIO_DEVICE_ADDED:
         {
-            if (!in_background.exchange(true, std::memory_order_acq_rel))
+            const std::scoped_lock lock(stream_mutex);
+            if (!in_background && playback == Playback::Open && device_name.empty() && !stream &&
+                !output_muted.load(std::memory_order_acquire))
             {
-                resume_after_background.store(!paused.load(std::memory_order_acquire),
-                                              std::memory_order_release);
+                (void)OpenStream();
             }
-            SetPausedState(true);
-            return true;
+            break;
         }
-        if (event_type == SDL_EVENT_DID_ENTER_FOREGROUND)
-        {
-            in_background.store(false, std::memory_order_release);
-            if (resume_after_background.exchange(false, std::memory_order_acq_rel))
-            {
-                RecoverForegroundStream();
-            }
-            return true;
-        }
-        if ((event_type == SDL_EVENT_AUDIO_DEVICE_REMOVED ||
-             event_type == SDL_EVENT_AUDIO_DEVICE_ADDED) &&
-            !in_background.load(std::memory_order_acquire))
-        {
-            RecoverDefaultDeviceIfLost();
+        default:
+            break;
         }
         return true;
     }
@@ -586,6 +575,11 @@ void AudioOut::PlayUISfx(std::span<const std::int16_t> stereo_pcm, int sample_ra
         return;
     }
     std::vector<std::int16_t> staged(stereo_pcm.begin(), stereo_pcm.end());
+    const std::scoped_lock stream_lock(m_impl->stream_mutex);
+    if (!m_impl->stream || m_impl->in_background)
+    {
+        return;
+    }
     {
         const std::scoped_lock lock(m_impl->ui_sfx_mutex);
         std::size_t slot = m_impl->ui_sfx_next;
@@ -615,41 +609,33 @@ void AudioOut::PlayUISfx(std::span<const std::int16_t> stereo_pcm, int sample_ra
         }
         m_impl->ui_sfx_active_count.store(active, std::memory_order_release);
     }
-    if (m_impl->stream && !m_impl->in_background.load(std::memory_order_acquire))
-    {
-        (void)SDL_ResumeAudioStreamDevice(static_cast<SDL_AudioStream*>(m_impl->stream.get()));
-    }
+    (void)SDL_ResumeAudioStreamDevice(static_cast<SDL_AudioStream*>(m_impl->stream.get()));
 }
 
 bool AudioOut::Open()
 {
-    if (m_impl->initialized)
+    if (m_impl->playback == Impl::Playback::Open)
     {
         return true;
     }
     if (m_impl->output_muted.load(std::memory_order_acquire))
     {
-        m_impl->initialized = true;
+        m_impl->playback = Impl::Playback::Deferred;
         return true;
     }
-    const bool initialized_here =
-        SDL_WasInit(SDL_INIT_AUDIO) == 0U && SDL_InitSubSystem(SDL_INIT_AUDIO);
-    if (SDL_WasInit(SDL_INIT_AUDIO) == 0U)
+    if (!SDL_InitSubSystem(SDL_INIT_AUDIO))
     {
         core::Log::Error("audio", "failed to init SDL audio: {}", SDL_GetError());
         return false;
     }
-    SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, "512");
+    SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, std::to_string(kDefaultDevFrames).c_str());
     if (!m_impl->OpenStream())
     {
-        if (initialized_here)
-        {
-            SDL_QuitSubSystem(SDL_INIT_AUDIO);
-        }
+        SDL_QuitSubSystem(SDL_INIT_AUDIO);
         return false;
     }
+    m_impl->playback = Impl::Playback::Open;
     m_impl->event_watch_installed = SDL_AddEventWatch(&Impl::OnAppEventWatch, m_impl.get());
-    m_impl->initialized = true;
     return true;
 }
 
@@ -671,11 +657,17 @@ void AudioOut::Close()
     m_impl->use_float = false;
     m_impl->paused.store(false, std::memory_order_release);
     m_impl->speed_muted.store(false, std::memory_order_release);
-    m_impl->in_background.store(false, std::memory_order_release);
-    m_impl->resume_after_background.store(false, std::memory_order_release);
+    m_impl->in_background = false;
+    m_impl->pause_requested = false;
+    m_impl->ui_sfx = {};
+    m_impl->ui_sfx_active_count.store(0U, std::memory_order_release);
     m_impl->last_step_us.store(0.0F, std::memory_order_release);
     m_impl->active_voices.store(0U, std::memory_order_release);
-    m_impl->initialized = false;
+    if (m_impl->playback == Impl::Playback::Open)
+    {
+        SDL_QuitSubSystem(SDL_INIT_AUDIO);
+    }
+    m_impl->playback = Impl::Playback::Closed;
 }
 
 void AudioOut::PushVBlank(std::span<const std::int16_t> stereo_samples, double ff_substeps)
@@ -746,12 +738,18 @@ void AudioOut::SetOutputMuted(bool muted)
     if (m_impl->output_muted.exchange(muted, std::memory_order_acq_rel) != muted)
     {
         CORE_TRACE_EVENT("audio_param", "output_muted={}", muted ? 1 : 0);
+        if (!muted && m_impl->playback == Impl::Playback::Deferred)
+        {
+            (void)Open();
+        }
     }
 }
 
 void AudioOut::SetPaused(bool paused)
 {
-    m_impl->SetPausedState(paused);
+    const std::scoped_lock lock(m_impl->stream_mutex);
+    m_impl->pause_requested = paused;
+    m_impl->ApplyPauseLocked();
 }
 
 bool AudioOut::IsPaused() const
@@ -778,7 +776,7 @@ void AudioOut::SetDeviceName(std::string_view name)
     }
     m_impl->device_name.assign(name);
     CORE_TRACE_EVENT("audio_param", "device={}", name);
-    if (m_impl->initialized && !m_impl->output_muted.load(std::memory_order_acquire))
+    if (m_impl->playback == Impl::Playback::Open)
     {
         m_impl->stream.reset();
         (void)m_impl->OpenStream();
@@ -861,6 +859,10 @@ template <typename Sample> void ToneFilter::Apply(std::span<Sample> stereo, int 
     {
         m_low_mix = core::math::MoveTowards(m_low_mix, low_target, kStep);
         m_high_mix = core::math::MoveTowards(m_high_mix, high_target, kStep);
+        if (m_low_mix == 0.0F && m_high_mix == 0.0F)
+        {
+            break;
+        }
         for (std::size_t ch = 0; ch < kChannels; ++ch)
         {
             stereo[i + ch] = StudioShelfSample(stereo[i + ch], m_low_state[ch], m_high_state[ch],

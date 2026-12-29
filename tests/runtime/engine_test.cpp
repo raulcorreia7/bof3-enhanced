@@ -15,6 +15,7 @@
 #include "engine/features/registry.h"
 #include "engine/input/keybindings.h"
 #include "engine/platform/audio/audio_out.h"
+#include "engine/platform/input/pad_input.h"
 #include "engine/platform/os/os.h"
 #include "engine/platform/video/null_video.h"
 #include "engine/platform/video/video.h"
@@ -39,6 +40,11 @@
 #ifdef ENHANCED_WITH_SIM
   #include "engine/runtime/sim_setup.h"
 #endif
+
+#include <SDL3/SDL_events.h>
+#include <SDL3/SDL_gamepad.h>
+#include <SDL3/SDL_init.h>
+#include <SDL3/SDL_joystick.h>
 
 #include <algorithm>
 #include <array>
@@ -1255,6 +1261,8 @@ void CheckPacedLoopExplicitRateNoSpinAndPresentTiming()
     CHECK(loop.BeginTick(4U, true).vblanks == 0U);
     loop.SetPaused(false);
     CHECK(loop.BeginTick(4U, true).vblanks == 4U);
+    CHECK(loop.BeginTick(platform::PacedLoop::kMaxBatchVBlanks + 1U, true).vblanks ==
+          platform::PacedLoop::kMaxBatchVBlanks);
 
     // The game can run at 59.826 Hz while a software-paced display requests 60 Hz.
     for (const int hz : {60, 90, 120, 144, 240})
@@ -1771,10 +1779,84 @@ template <typename Sample> void CheckTone(Sample peak)
     stereo.fill(peak);
     filter.Apply(std::span<Sample>(stereo), 2);
     CHECK((stereo.front() <= peak && stereo.back() <= peak && stereo.front() > 0));
-    apply(0);
+    stereo = dry;
+    stereo.back() = peak;
+    filter.Apply(std::span<Sample>(stereo), 0);
     CHECK(stereo[kSamples - 2U] == -level);
+    CHECK(stereo.back() == peak);
     apply(0);
     CHECK(stereo == dry);
+}
+
+void CheckDeviceLifecycle()
+{
+    const auto initial_gamepad = SDL_WasInit(SDL_INIT_GAMEPAD);
+    auto pads = platform::input::CreateGamepadPool();
+    CHECK(pads->OpenConnected());
+    CHECK(pads->OpenConnected());
+    auto second = platform::input::CreateGamepadPool();
+    CHECK(second->OpenConnected());
+    pads->Close();
+    CHECK(SDL_WasInit(SDL_INIT_GAMEPAD) != 0U);
+
+    SDL_VirtualJoystickDesc desc{};
+    SDL_INIT_INTERFACE(&desc);
+    desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+    desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
+    desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+    const auto id = SDL_AttachVirtualJoystick(&desc);
+    CHECK(id != 0U);
+    pads->SetEventDriven(true);
+    CHECK(pads->Add(id).value != nullptr);
+    psx::PadDeviceState state{};
+    CHECK(pads->Sample(state) == 1);
+    CHECK(SDL_DetachVirtualJoystick(id));
+    // The device can disappear before the queued removal is dispatched.
+    CHECK(pads->Sample(state) == 0);
+    CHECK(pads->Remove(id));
+    CHECK(!pads->HasID(id));
+
+    SDL_Event restored{};
+    restored.type = SDL_EVENT_WINDOW_RESTORED;
+    CHECK(SDL_PushEvent(&restored));
+    platform::PollHostEvents();
+    for (const auto consumer :
+         {platform::TimingResetConsumer::Pacer, platform::TimingResetConsumer::GPU})
+    {
+        CHECK(platform::ConsumeHostTimingReset(consumer));
+        CHECK(!platform::ConsumeHostTimingReset(consumer));
+    }
+    second.reset();
+    CHECK(SDL_WasInit(SDL_INIT_GAMEPAD) == initial_gamepad);
+}
+
+void CheckAudioLifecycle()
+{
+    const auto event = [](std::uint32_t type)
+    {
+        SDL_Event app_event{};
+        app_event.type = type;
+        CHECK(SDL_PushEvent(&app_event));
+    };
+    const auto initial_audio = SDL_WasInit(SDL_INIT_AUDIO);
+    platform::audio::AudioOut output;
+    output.SetOutputMuted(true);
+    CHECK(output.Open());
+    output.SetOutputMuted(false);
+    CHECK(output.Stats().hardware_period_ms > 0.0F);
+
+    event(SDL_EVENT_WILL_ENTER_BACKGROUND);
+    output.SetPaused(true);
+    event(SDL_EVENT_DID_ENTER_FOREGROUND);
+    CHECK(output.IsPaused());
+
+    event(SDL_EVENT_DID_ENTER_BACKGROUND);
+    output.SetPaused(false);
+    CHECK(output.IsPaused());
+    event(SDL_EVENT_DID_ENTER_FOREGROUND);
+    CHECK(!output.IsPaused());
+    output.Close();
+    CHECK(SDL_WasInit(SDL_INIT_AUDIO) == initial_audio);
 }
 
 void CheckAudioLowPass()
@@ -2116,6 +2198,8 @@ void TestOptions()
     CheckDigestLogStartFailure();
     CheckFeatureBehaviors();
     CheckGameplayPresets();
+    CheckDeviceLifecycle();
+    CheckAudioLifecycle();
     CheckAudioLowPass();
     CheckTone<float>(1.0F);
     CheckTone<std::int16_t>(std::numeric_limits<std::int16_t>::max());

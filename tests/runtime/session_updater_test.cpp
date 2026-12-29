@@ -485,6 +485,8 @@ TEST_CASE("session updater ApplyNowAsync stages, invokes scheduler, and requests
 
     CHECK(scheduled);
     CHECK(scheduled_version == "0.5.0");
+    CHECK_FALSE(std::filesystem::exists(runtime::PendingUpdatePath(fx.data_dir)));
+    CHECK(std::filesystem::exists(runtime::ResolveUpdateDirectories(fx.install_dir).staging_dir));
     CHECK(updater.LifecyclePhase() == runtime::UpdateLifecyclePhase::ReadyToRestart);
     CHECK(updater.QuitRequested());
 }

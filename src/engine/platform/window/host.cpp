@@ -264,6 +264,12 @@ void ApplyFullscreenState(bool fullscreen)
     platform::gfx::detail::GPUNotifyWindowResized(s_host.win_w, s_host.win_h);
 }
 
+void RequestTimingReset() noexcept
+{
+    SDL_SetAtomicInt(&s_host.timing_reset, static_cast<int>(TimingResetConsumer::Pacer) |
+                                               static_cast<int>(TimingResetConsumer::GPU));
+}
+
 bool SDLCALL OnAppEvent([[maybe_unused]] void* userdata, SDL_Event* event)
 {
     if (event->type == SDL_EVENT_TERMINATING)
@@ -287,8 +293,7 @@ bool SDLCALL OnAppEvent([[maybe_unused]] void* userdata, SDL_Event* event)
         {
             (void)SDL_DisableScreenSaver();
         }
-        SDL_SetAtomicInt(&s_host.timing_reset, static_cast<int>(TimingResetConsumer::Pacer) |
-                                                   static_cast<int>(TimingResetConsumer::GPU));
+        RequestTimingReset();
         platform::gfx::detail::GPUNotifyLifecycleEvent(false);
     }
     return true;
@@ -321,7 +326,15 @@ void HandleSystemEvent(const SDL_Event& event)
             (void)SDL_EnableScreenSaver();
         }
         break;
+    case SDL_EVENT_WINDOW_ENTER_FULLSCREEN:
+    case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
+        s_host.fullscreen = event.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN;
+        RefreshHostWindowPixels(true);
+        RequestTimingReset();
+        break;
     case SDL_EVENT_WINDOW_RESTORED:
+        RequestTimingReset();
+        RefreshHostWindowPixels(true);
         if (!s_host.headless_mode)
         {
             (void)SDL_DisableScreenSaver();
@@ -1052,6 +1065,12 @@ void ShutdownHostPlatform()
     platform::gfx::detail::ShutdownGPUDevice();
     s_host.window.reset();
     s_host.window_visible = false;
+    s_host.fullscreen = false;
+    s_host.pending_fullscreen.reset();
+    s_host.cursor_seen_ns = 0U;
+    SDL_SetAtomicInt(&s_host.quit_requested, 0);
+    SDL_SetAtomicInt(&s_host.in_background, 0);
+    SDL_SetAtomicInt(&s_host.timing_reset, 0);
     SDL_Quit();
     s_host.lifecycle.Reset(HostLifecycle::Uninitialized);
     s_host.active_renderer = ActiveRendererBackend::None;
