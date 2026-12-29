@@ -24,13 +24,6 @@ namespace
 
 constexpr float kHalf = 0.5F;
 constexpr float kDouble = 2.0F;
-constexpr float kHandheldWidthMin = 1100.0F;
-constexpr float kHandheldWidthMax = 1360.0F;
-constexpr float kHandheldHeightMin = 700.0F;
-constexpr float kHandheldHeightMax = 860.0F;
-constexpr float kHandheldMaxAspect = 1.65F;
-constexpr float kHandheldSafeInsetFrac = 0.05F; // SMPTE ST 2046-1 90% Title Safe.
-constexpr float kDesktopSafeInsetFrac = 0.035F; // SMPTE ST 2046-1 93% Action Safe.
 constexpr float kLineHeightFactor = 1.38F;
 constexpr float kCompactLineHeightFactor = 1.24F;
 constexpr float kProgressBarHeightPx = 12.0F;
@@ -46,36 +39,6 @@ constexpr float kTextFitTolerancePx = 0.5F;
 constexpr std::size_t kMaxHighlights = 3U;
 constexpr std::size_t kMaxHighlightChars = 96U;
 constexpr ui::Color4 kScrimColor{0.035F, 0.042F, 0.052F, 0.96F};
-
-[[nodiscard]] bool IsHandheldViewport(const ui::UIFrame& frame, const ui::UITheme& theme) noexcept
-{
-    if (theme.layout_style == ui::UILayoutStyle::Handheld)
-    {
-        return true;
-    }
-    const float w = frame.size.x;
-    const float h = frame.size.y;
-    return h > 0.0F && w >= kHandheldWidthMin && w <= kHandheldWidthMax &&
-           h >= kHandheldHeightMin && h <= kHandheldHeightMax && (w / h) <= kHandheldMaxAspect;
-}
-
-[[nodiscard]] ui::Rect ComputeClientSafeArea(const ui::UIFrame& frame, bool handheld) noexcept
-{
-    // Strictly derived from client/platform resolution (never frame.game / internal_res).
-    const ui::Rect base_safe = frame.Safe();
-    const float inset_frac = handheld ? kHandheldSafeInsetFrac : kDesktopSafeInsetFrac;
-    const ui::Rect smpte{frame.size.x * inset_frac, frame.size.y * inset_frac,
-                         frame.size.x * (1.0F - inset_frac), frame.size.y * (1.0F - inset_frac)};
-    const float x0 = std::max(base_safe.x0, smpte.x0);
-    const float y0 = std::max(base_safe.y0, smpte.y0);
-    const float x1 = std::min(base_safe.x1, smpte.x1);
-    const float y1 = std::min(base_safe.y1, smpte.y1);
-    if (x1 - x0 > 1.0F && y1 - y0 > 1.0F)
-    {
-        return {x0, y0, x1, y1};
-    }
-    return base_safe;
-}
 
 [[nodiscard]] std::string FitLine(const ui::Canvas& c, std::string_view text, float size,
                                   float max_w, const ui::UITheme& theme, bool bold)
@@ -162,8 +125,8 @@ struct CardMetrics
 CardMetrics ComputeCardMetrics(const ui::UIFrame& frame, const ui::UITheme& theme)
 {
     CardMetrics m;
-    m.handheld = IsHandheldViewport(frame, theme);
-    m.safe = ComputeClientSafeArea(frame, m.handheld);
+    m.handheld = ui::IsHandheldViewport(frame, theme);
+    m.safe = ui::ComputeClientSafeArea(frame, m.handheld);
     m.tiny = m.safe.H() < 520.0F;
     // Uniform client-resolution scale only (frame.scale); never stretched on 21:9/32:9 and never
     // coupled to frame.game / internal_res.

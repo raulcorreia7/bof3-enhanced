@@ -128,30 +128,34 @@ struct UpdateSession::Shared
     runtime::ContentPlan content_plan;
     runtime::ResolvedContentSource content_source;
 
-    void FailCheck(std::string plain, std::string detail)
+    void FailPhase(bool& busy_flag, std::string plain, std::string detail, bool checked_enter)
     {
         const std::scoped_lock lock(mutex);
-        check_busy = false;
+        busy_flag = false;
         if (snapshot.phase == Phase::Launching)
         {
             return;
         }
-        snapshot.phase = Phase::Failed;
+        if (checked_enter)
+        {
+            (void)EnterPhase(snapshot.phase, Phase::Failed);
+        }
+        else
+        {
+            snapshot.phase = Phase::Failed;
+        }
         snapshot.error = std::move(plain);
         snapshot.technical_detail = std::move(detail);
     }
 
+    void FailCheck(std::string plain, std::string detail)
+    {
+        FailPhase(check_busy, std::move(plain), std::move(detail), false);
+    }
+
     void FailUpdate(std::string plain, std::string detail)
     {
-        const std::scoped_lock lock(mutex);
-        update_busy = false;
-        if (snapshot.phase == Phase::Launching)
-        {
-            return;
-        }
-        (void)EnterPhase(snapshot.phase, Phase::Failed);
-        snapshot.error = std::move(plain);
-        snapshot.technical_detail = std::move(detail);
+        FailPhase(update_busy, std::move(plain), std::move(detail), true);
     }
 
     bool CheckForSelfUpdate(const LauncherSettings& settings, runtime::UpdateCheck& check)
@@ -427,6 +431,15 @@ struct UpdateSession::Shared
             return true;
         }
 
+        bool FailStage(std::string detail)
+        {
+            CleanupWork();
+            std::string plain = PlainFailure(detail, LooksLikeVerificationFailure(detail),
+                                             LooksLikeExtractionFailure(detail));
+            Fail(std::move(plain), std::move(detail));
+            return false;
+        }
+
         bool StageContent(const std::filesystem::path& temp_root)
         {
             if (!content_requested)
@@ -437,16 +450,7 @@ struct UpdateSession::Shared
                 runtime::MakeUpdateFetcher(content_source.custom);
             staged_content =
                 runtime::StageContentUpdates(content_plan, temp_root, content_fetch, progress);
-            if (staged_content.ok)
-            {
-                return true;
-            }
-            const std::string detail = staged_content.error;
-            CleanupWork();
-            Fail(PlainFailure(detail, LooksLikeVerificationFailure(detail),
-                              LooksLikeExtractionFailure(detail)),
-                 detail);
-            return false;
+            return staged_content.ok || FailStage(staged_content.error);
         }
 
         bool StageSelf(const std::filesystem::path& temp_root)
@@ -457,16 +461,7 @@ struct UpdateSession::Shared
             }
             staged_self =
                 runtime::StageUpdate(check, temp_root, self_fetch, progress, force_update);
-            if (staged_self.ok)
-            {
-                return true;
-            }
-            const std::string detail = staged_self.message;
-            CleanupWork();
-            Fail(PlainFailure(detail, LooksLikeVerificationFailure(detail),
-                              LooksLikeExtractionFailure(detail)),
-                 detail);
-            return false;
+            return staged_self.ok || FailStage(staged_self.message);
         }
 
         bool ApplyContentTransaction()
@@ -485,61 +480,22 @@ struct UpdateSession::Shared
             return true;
         }
 
-        bool BeginPreparing()
+        template <typename OnAbortFn>
+        bool TransitionOrAbort(std::optional<Phase> target_phase, float target_progress,
+                               OnAbortFn on_abort)
         {
             const std::scoped_lock lock(shared->mutex);
             if (shared->snapshot.phase == Phase::Launching)
             {
+                on_abort();
                 CleanupWork();
                 shared->update_busy = false;
                 return false;
             }
-            if (EnterPhase(shared->snapshot.phase, Phase::Preparing))
+            if (target_phase && EnterPhase(shared->snapshot.phase, *target_phase))
             {
-                shared->snapshot.progress = kPrepareProgress;
+                shared->snapshot.progress = target_progress;
                 shared->snapshot.indeterminate = false;
-            }
-            return true;
-        }
-
-        bool BeginContentOnlyApply()
-        {
-            const std::scoped_lock lock(shared->mutex);
-            if (shared->snapshot.phase == Phase::Launching)
-            {
-                CleanupWork();
-                shared->update_busy = false;
-                return false;
-            }
-            if (EnterPhase(shared->snapshot.phase, Phase::Applying))
-            {
-                shared->snapshot.progress = kApplyProgress;
-                shared->snapshot.indeterminate = false;
-            }
-            return true;
-        }
-
-        bool BeginSelfContentApply()
-        {
-            const std::scoped_lock lock(shared->mutex);
-            if (shared->snapshot.phase == Phase::Launching)
-            {
-                CleanupWork();
-                shared->update_busy = false;
-                return false;
-            }
-            return true;
-        }
-
-        bool AfterSelfContentApply()
-        {
-            const std::scoped_lock lock(shared->mutex);
-            if (shared->snapshot.phase == Phase::Launching)
-            {
-                FinishContentTransaction();
-                CleanupWork();
-                shared->update_busy = false;
-                return false;
             }
             return true;
         }
@@ -563,25 +519,6 @@ struct UpdateSession::Shared
             Fail("The prepared update is incomplete. Your current install was not changed.",
                  detail);
             return false;
-        }
-
-        bool BeginSelfApply()
-        {
-            const std::scoped_lock lock(shared->mutex);
-            if (shared->snapshot.phase == Phase::Launching)
-            {
-                core::os::RemoveDirectoryQuietly(layout.staging_dir);
-                RollbackContent();
-                CleanupWork();
-                shared->update_busy = false;
-                return false;
-            }
-            if (EnterPhase(shared->snapshot.phase, Phase::Applying))
-            {
-                shared->snapshot.progress = kApplyProgress;
-                shared->snapshot.indeterminate = false;
-            }
-            return true;
         }
 
         void CommitSelfUpdate()
@@ -639,7 +576,7 @@ struct UpdateSession::Shared
 
         void ApplyContentOnly()
         {
-            if (!BeginContentOnlyApply())
+            if (!TransitionOrAbort(Phase::Applying, kApplyProgress, [] {}))
             {
                 return;
             }
@@ -701,8 +638,8 @@ struct UpdateSession::Shared
         {
             if (content_requested)
             {
-                if (!BeginSelfContentApply() || !ApplyContentTransaction() ||
-                    !AfterSelfContentApply())
+                if (!TransitionOrAbort(std::nullopt, 0.0F, [] {}) || !ApplyContentTransaction() ||
+                    !TransitionOrAbort(std::nullopt, 0.0F, [this] { FinishContentTransaction(); }))
                 {
                     return;
                 }
@@ -716,7 +653,12 @@ struct UpdateSession::Shared
                 WriteDeferredManifest();
                 return;
             }
-            if (!BeginSelfApply())
+            if (!TransitionOrAbort(Phase::Applying, kApplyProgress,
+                                   [this]
+                                   {
+                                       core::os::RemoveDirectoryQuietly(layout.staging_dir);
+                                       RollbackContent();
+                                   }))
             {
                 return;
             }
@@ -725,7 +667,7 @@ struct UpdateSession::Shared
 
         void Apply()
         {
-            if (!BeginPreparing())
+            if (!TransitionOrAbort(Phase::Preparing, kPrepareProgress, [] {}))
             {
                 return;
             }

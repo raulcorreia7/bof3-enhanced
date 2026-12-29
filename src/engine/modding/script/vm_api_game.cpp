@@ -64,6 +64,27 @@ int LuaAudioPlaySe(lua_State* state)
 
 DrawCommand ParseDrawCommand(lua_State* state, int idx);
 
+void StageToastUpsert(VmImpl& self, std::string key, std::string text, std::string style,
+                      int duration)
+{
+    self.Stage(
+        [&self, k = std::move(key), msg = std::move(text), kind = std::move(style), duration]
+        {
+            if (self.m_actions != nullptr && !self.m_actions->AssistsLocked())
+            {
+                self.m_actions->UpsertToast(k, msg, kind, duration);
+            }
+        });
+}
+
+int ReadToastDuration(lua_State* state, int arg_idx)
+{
+    constexpr int kDefaultToastTicks = 180;
+    constexpr int kMaxToastTicks = 60 * 60;
+    return lua_isnoneornil(state, arg_idx) ? kDefaultToastTicks
+                                           : VmImpl::Integer(state, arg_idx, 1, kMaxToastTicks);
+}
+
 int LuaUIToast(lua_State* state)
 {
     auto& self = VmImpl::Self(state);
@@ -73,20 +94,8 @@ int LuaUIToast(lua_State* state)
                             : std::string(VmImpl::Text(state, kSecondArgIdx));
     if (!lua_isnoneornil(state, kThirdArgIdx))
     {
-        constexpr int kDefaultToastTicks = 180;
-        constexpr int kMaxToastTicks = 60 * 60;
-        std::string key = VmImpl::Text(state, kThirdArgIdx);
-        const int duration = lua_isnoneornil(state, VmImpl::kFourth)
-                                 ? kDefaultToastTicks
-                                 : VmImpl::Integer(state, VmImpl::kFourth, 1, kMaxToastTicks);
-        self.Stage(
-            [&self, k = std::move(key), msg = std::move(text), kind = std::move(style), duration]
-            {
-                if (self.m_actions != nullptr && !self.m_actions->AssistsLocked())
-                {
-                    self.m_actions->UpsertToast(k, msg, kind, duration);
-                }
-            });
+        StageToastUpsert(self, VmImpl::Text(state, kThirdArgIdx), std::move(text), std::move(style),
+                         ReadToastDuration(state, VmImpl::kFourth));
         return 0;
     }
     self.Stage(
@@ -102,25 +111,14 @@ int LuaUIToast(lua_State* state)
 
 int LuaUIToastUpsert(lua_State* state)
 {
-    constexpr int kDefaultToastTicks = 180;
-    constexpr int kMaxToastTicks = 60 * 60;
     auto& self = VmImpl::Self(state);
     std::string key = VmImpl::Text(state, kMinArgIdx);
     std::string text = VmImpl::Text(state, kSecondArgIdx);
     std::string style = lua_isnoneornil(state, kThirdArgIdx)
                             ? std::string("info")
                             : std::string(VmImpl::Text(state, kThirdArgIdx));
-    const int duration = lua_isnoneornil(state, VmImpl::kFourth)
-                             ? kDefaultToastTicks
-                             : VmImpl::Integer(state, VmImpl::kFourth, 1, kMaxToastTicks);
-    self.Stage(
-        [&self, k = std::move(key), msg = std::move(text), kind = std::move(style), duration]
-        {
-            if (self.m_actions != nullptr && !self.m_actions->AssistsLocked())
-            {
-                self.m_actions->UpsertToast(k, msg, kind, duration);
-            }
-        });
+    StageToastUpsert(self, std::move(key), std::move(text), std::move(style),
+                     ReadToastDuration(state, VmImpl::kFourth));
     return 0;
 }
 

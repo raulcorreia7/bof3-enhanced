@@ -46,54 +46,12 @@ constexpr float kNotesBoxPadPx = 12.0F;
 constexpr float kNotesMaxHeightFrac = 0.24F;
 constexpr float kProgressBarHeightPx = 12.0F;
 constexpr float kProgressBarMinHeightPx = 8.0F;
-constexpr float kHandheldWidthMin = 1100.0F;
-constexpr float kHandheldWidthMax = 1360.0F;
-constexpr float kHandheldHeightMin = 700.0F;
-constexpr float kHandheldHeightMax = 860.0F;
-constexpr float kHandheldMaxAspect = 1.65F;
-constexpr float kHandheldSafeInsetFrac = 0.05F; // SMPTE ST 2046-1 90% Title Safe.
-constexpr float kDesktopSafeInsetFrac = 0.035F; // SMPTE ST 2046-1 93% Action Safe.
 #ifdef BOF3_HAS_UPDATER
 constexpr std::size_t kMaxHighlights = 3U;
 constexpr std::size_t kMaxHighlightChars = 96U;
 #else
 constexpr std::size_t kMaxFallbackHighlights = 3U;
 #endif
-
-[[nodiscard]] bool IsHandheldViewport(const ui::UIFrame& frame, const ui::UITheme& theme) noexcept
-{
-    if (theme.layout_style == ui::UILayoutStyle::Handheld)
-    {
-        return true;
-    }
-    const float w = frame.size.x;
-    const float h = frame.size.y;
-    return h > 0.0F && w >= kHandheldWidthMin && w <= kHandheldWidthMax &&
-           h >= kHandheldHeightMin && h <= kHandheldHeightMax && (w / h) <= kHandheldMaxAspect;
-}
-
-[[nodiscard]] ui::Rect ComputeClientSafeArea(const ui::UIFrame& frame, bool handheld) noexcept
-{
-    // Strictly derived from client/platform frame dimensions (never frame.game / internal_res).
-    const ui::Rect base_safe = frame.Safe();
-    const float inset_frac = handheld ? kHandheldSafeInsetFrac : kDesktopSafeInsetFrac;
-    const float inset_x = base_safe.W() * inset_frac;
-    const float inset_y = base_safe.H() * inset_frac;
-    const ui::Rect smpte{frame.size.x * inset_frac, frame.size.y * inset_frac,
-                         frame.size.x * (1.0F - inset_frac), frame.size.y * (1.0F - inset_frac)};
-    const float x0 = std::max(base_safe.x0, smpte.x0);
-    const float y0 = std::max(base_safe.y0, smpte.y0);
-    const float x1 = std::min(base_safe.x1, smpte.x1);
-    const float y1 = std::min(base_safe.y1, smpte.y1);
-    if (x1 - x0 > 1.0F && y1 - y0 > 1.0F)
-    {
-        return {x0, y0, x1, y1};
-    }
-    return {base_safe.x0 + std::min(inset_x, base_safe.W() * 0.1F),
-            base_safe.y0 + std::min(inset_y, base_safe.H() * 0.1F),
-            base_safe.x1 - std::min(inset_x, base_safe.W() * 0.1F),
-            base_safe.y1 - std::min(inset_y, base_safe.H() * 0.1F)};
-}
 
 [[nodiscard]] UpdatePromptMetrics
 ComputePromptMetrics(const ui::Canvas& c, const ui::UITheme& theme, const ui::Rect& safe) noexcept

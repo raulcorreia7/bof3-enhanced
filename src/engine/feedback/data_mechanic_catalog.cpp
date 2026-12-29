@@ -1278,7 +1278,9 @@ void ReadBool(const toml::table& tbl, std::string_view key, bool& out) noexcept
     }
 }
 
-bool ApplyAbilityOverrides(const toml::array* entries) noexcept
+template <typename Table, typename ResolveIndexFn, typename ApplyFn>
+bool ApplyTableOverrides(const toml::array* entries, Table& table, ResolveIndexFn resolve_index,
+                         ApplyFn apply_fn) noexcept
 {
     if (entries == nullptr)
     {
@@ -1292,129 +1294,103 @@ bool ApplyAbilityOverrides(const toml::array* entries) noexcept
         {
             continue;
         }
-        const auto id = (*tbl)["id"].value<std::int64_t>();
-        if (!id || *id < 0 || static_cast<std::size_t>(*id) >= s_ability_profiles.size())
+        const std::optional<std::size_t> idx = resolve_index(*tbl);
+        if (!idx || *idx >= table.size())
         {
             continue;
         }
-        auto& dst = s_ability_profiles[static_cast<std::size_t>(*id)];
-        ReadEnum(*tbl, "family", kFamilyNames, dst.family);
-        ReadEnum(*tbl, "luminance", kLuminanceNames, dst.luminance);
-        ReadU8(*tbl, "tier", dst.tier);
-        ReadEnum(*tbl, "primary", kParticleNames, dst.primary_kind);
-        ReadEnum(*tbl, "secondary", kParticleNames, dst.secondary_kind);
-        ReadRgb(*tbl, "start_rgb", dst.start_rgb);
-        ReadRgb(*tbl, "end_rgb", dst.end_rgb);
-        ReadFloat(*tbl, "gravity", dst.gravity);
-        ReadFloat(*tbl, "drag", dst.drag);
-        ReadFloat(*tbl, "speed", dst.speed);
-        ReadFloat(*tbl, "life_sec", dst.life_sec);
-        ReadFloat(*tbl, "alpha_scale", dst.alpha_scale);
-        ReadEnum(*tbl, "impulse", kImpulseNames, dst.impulse_preset);
-        ReadBool(*tbl, "directional", dst.directional);
-        ReadBool(*tbl, "impact_wave", dst.impact_wave);
-        ReadEnum(*tbl, "anchor_role", kAnchorRoleNames, dst.anchor_role);
+        apply_fn(*tbl, table[*idx]);
         applied = true;
     }
     return applied;
+}
+
+std::optional<std::size_t> ReadTableIdIndex(const toml::table& tbl) noexcept
+{
+    const auto id = tbl["id"].value<std::int64_t>();
+    if (!id || *id < 0)
+    {
+        return std::nullopt;
+    }
+    return static_cast<std::size_t>(*id);
+}
+
+bool ApplyAbilityOverrides(const toml::array* entries) noexcept
+{
+    return ApplyTableOverrides(entries, s_ability_profiles, ReadTableIdIndex,
+                               [](const toml::table& tbl, AbilityVisualProfile& dst) noexcept
+                               {
+                                   ReadEnum(tbl, "family", kFamilyNames, dst.family);
+                                   ReadEnum(tbl, "luminance", kLuminanceNames, dst.luminance);
+                                   ReadU8(tbl, "tier", dst.tier);
+                                   ReadEnum(tbl, "primary", kParticleNames, dst.primary_kind);
+                                   ReadEnum(tbl, "secondary", kParticleNames, dst.secondary_kind);
+                                   ReadRgb(tbl, "start_rgb", dst.start_rgb);
+                                   ReadRgb(tbl, "end_rgb", dst.end_rgb);
+                                   ReadFloat(tbl, "gravity", dst.gravity);
+                                   ReadFloat(tbl, "drag", dst.drag);
+                                   ReadFloat(tbl, "speed", dst.speed);
+                                   ReadFloat(tbl, "life_sec", dst.life_sec);
+                                   ReadFloat(tbl, "alpha_scale", dst.alpha_scale);
+                                   ReadEnum(tbl, "impulse", kImpulseNames, dst.impulse_preset);
+                                   ReadBool(tbl, "directional", dst.directional);
+                                   ReadBool(tbl, "impact_wave", dst.impact_wave);
+                                   ReadEnum(tbl, "anchor_role", kAnchorRoleNames, dst.anchor_role);
+                               });
 }
 
 bool ApplyGeneOverrides(const toml::array* entries) noexcept
 {
-    if (entries == nullptr)
-    {
-        return false;
-    }
-    bool applied = false;
-    for (const auto& node : *entries)
-    {
-        const auto* tbl = node.as_table();
-        if (tbl == nullptr)
-        {
-            continue;
-        }
-        const auto id = (*tbl)["id"].value<std::int64_t>();
-        if (!id || *id < 0 || static_cast<std::size_t>(*id) >= s_gene_profiles.size())
-        {
-            continue;
-        }
-        auto& dst = s_gene_profiles[static_cast<std::size_t>(*id)];
-        ReadEnum(*tbl, "luminance", kLuminanceNames, dst.luminance);
-        ReadEnum(*tbl, "kind", kParticleNames, dst.kind);
-        ReadRgb(*tbl, "start_rgb", dst.start_rgb);
-        ReadRgb(*tbl, "end_rgb", dst.end_rgb);
-        applied = true;
-    }
-    return applied;
+    return ApplyTableOverrides(entries, s_gene_profiles, ReadTableIdIndex,
+                               [](const toml::table& tbl, GeneVisualProfile& dst) noexcept
+                               {
+                                   ReadEnum(tbl, "luminance", kLuminanceNames, dst.luminance);
+                                   ReadEnum(tbl, "kind", kParticleNames, dst.kind);
+                                   ReadRgb(tbl, "start_rgb", dst.start_rgb);
+                                   ReadRgb(tbl, "end_rgb", dst.end_rgb);
+                               });
 }
 
 bool ApplyDragonFormOverrides(const toml::array* entries) noexcept
 {
-    if (entries == nullptr)
-    {
-        return false;
-    }
-    bool applied = false;
-    for (const auto& node : *entries)
-    {
-        const auto* tbl = node.as_table();
-        if (tbl == nullptr)
-        {
-            continue;
-        }
-        const auto id = (*tbl)["id"].value<std::int64_t>();
-        if (!id || *id < 0 || static_cast<std::size_t>(*id) >= s_dragon_form_profiles.size())
-        {
-            continue;
-        }
-        auto& dst = s_dragon_form_profiles[static_cast<std::size_t>(*id)];
-        ReadEnum(*tbl, "luminance", kLuminanceNames, dst.luminance);
-        ReadEnum(*tbl, "primary", kParticleNames, dst.primary_kind);
-        ReadEnum(*tbl, "secondary", kParticleNames, dst.secondary_kind);
-        ReadRgb(*tbl, "start_rgb", dst.start_rgb);
-        ReadRgb(*tbl, "end_rgb", dst.end_rgb);
-        ReadFloat(*tbl, "gravity", dst.gravity);
-        ReadFloat(*tbl, "emissive", dst.emissive);
-        ReadU32(*tbl, "cadence_ticks", dst.cadence_ticks);
-        applied = true;
-    }
-    return applied;
+    return ApplyTableOverrides(entries, s_dragon_form_profiles, ReadTableIdIndex,
+                               [](const toml::table& tbl, DragonFormVisualProfile& dst) noexcept
+                               {
+                                   ReadEnum(tbl, "luminance", kLuminanceNames, dst.luminance);
+                                   ReadEnum(tbl, "primary", kParticleNames, dst.primary_kind);
+                                   ReadEnum(tbl, "secondary", kParticleNames, dst.secondary_kind);
+                                   ReadRgb(tbl, "start_rgb", dst.start_rgb);
+                                   ReadRgb(tbl, "end_rgb", dst.end_rgb);
+                                   ReadFloat(tbl, "gravity", dst.gravity);
+                                   ReadFloat(tbl, "emissive", dst.emissive);
+                                   ReadU32(tbl, "cadence_ticks", dst.cadence_ticks);
+                               });
 }
 
 bool ApplyStatusOverrides(const toml::array* entries) noexcept
 {
-    if (entries == nullptr)
-    {
-        return false;
-    }
-    bool applied = false;
-    for (const auto& node : *entries)
-    {
-        const auto* tbl = node.as_table();
-        if (tbl == nullptr)
+    return ApplyTableOverrides(
+        entries, s_status_profiles,
+        [](const toml::table& tbl) noexcept -> std::optional<std::size_t>
         {
-            continue;
-        }
-        const auto name = (*tbl)["status"].value<std::string_view>();
-        const auto parsed = name ? ParseEnumName(*name, kStatusNames) : std::nullopt;
-        if (!parsed)
+            const auto name = tbl["status"].value<std::string_view>();
+            const auto parsed = name ? ParseEnumName(*name, kStatusNames) : std::nullopt;
+            return parsed ? std::optional<std::size_t>(static_cast<std::size_t>(*parsed))
+                          : std::nullopt;
+        },
+        [](const toml::table& tbl, SustainedStatusVisualProfile& dst) noexcept
         {
-            continue;
-        }
-        auto& dst = s_status_profiles[static_cast<std::size_t>(*parsed)];
-        ReadEnum(*tbl, "luminance", kLuminanceNames, dst.luminance);
-        ReadEnum(*tbl, "kind", kParticleNames, dst.kind);
-        ReadRgb(*tbl, "start_rgb", dst.start_rgb);
-        ReadRgb(*tbl, "end_rgb", dst.end_rgb);
-        ReadFloat(*tbl, "gravity", dst.gravity);
-        ReadFloat(*tbl, "speed", dst.speed);
-        ReadFloat(*tbl, "life_sec", dst.life_sec);
-        ReadFloat(*tbl, "alpha_scale", dst.alpha_scale);
-        ReadFloat(*tbl, "emissive", dst.emissive);
-        ReadU32(*tbl, "cadence_ticks", dst.cadence_ticks);
-        applied = true;
-    }
-    return applied;
+            ReadEnum(tbl, "luminance", kLuminanceNames, dst.luminance);
+            ReadEnum(tbl, "kind", kParticleNames, dst.kind);
+            ReadRgb(tbl, "start_rgb", dst.start_rgb);
+            ReadRgb(tbl, "end_rgb", dst.end_rgb);
+            ReadFloat(tbl, "gravity", dst.gravity);
+            ReadFloat(tbl, "speed", dst.speed);
+            ReadFloat(tbl, "life_sec", dst.life_sec);
+            ReadFloat(tbl, "alpha_scale", dst.alpha_scale);
+            ReadFloat(tbl, "emissive", dst.emissive);
+            ReadU32(tbl, "cadence_ticks", dst.cadence_ticks);
+        });
 }
 
 using NormPos = platform::gfx::VisualViewportCoord;

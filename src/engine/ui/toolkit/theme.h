@@ -279,6 +279,8 @@ void ApplyThemeStyle(UITheme& theme, UIThemeStyle style) noexcept;
                                      UIMotionFeel feel, bool flash_reduction) noexcept;
 [[nodiscard]] float RelativeLuminance(Color4 c) noexcept;
 [[nodiscard]] float ContrastRatio(Color4 a, Color4 b) noexcept;
+[[nodiscard]] bool IsHandheldViewport(const UIFrame& frame, const UITheme& theme) noexcept;
+[[nodiscard]] Rect ComputeClientSafeArea(const UIFrame& frame, bool handheld) noexcept;
 [[nodiscard]] Rect ComputeMenuPanelRect(const UIFrame& frame, UILayoutStyle style, bool game_style,
                                         float game_pixel_scale,
                                         float layout_frame_width_frac) noexcept;

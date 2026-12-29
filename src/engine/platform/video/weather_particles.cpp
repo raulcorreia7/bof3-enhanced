@@ -461,14 +461,19 @@ inline RgbFloat OklabToSrgb(LabFloat lab) noexcept
     };
 }
 
-inline RgbFloat SampleParticleColor(const ParticleSOA& pool, std::size_t i) noexcept
+inline float ParticleAgeFrac(const ParticleSOA& pool, std::size_t i) noexcept
+{
+    const float max_life = pool.max_life[i];
+    return max_life > 0.0F ? std::clamp(pool.life[i] / max_life, 0.0F, 1.0F) : 0.0F;
+}
+
+inline RgbFloat SampleParticleColor(const ParticleSOA& pool, std::size_t i, float t) noexcept
 {
     const RgbFloat start{pool.r[i], pool.g[i], pool.b[i]};
     if ((pool.flags[i] & kParticleFlagOklabShift) == 0U)
     {
         return start;
     }
-    const float t = std::clamp(pool.life[i] / std::max(kMinLifeSec, pool.max_life[i]), 0.0F, 1.0F);
     return OklabToSrgb({
         start.r + ((pool.end_r[i] - start.r) * t),
         start.g + ((pool.end_g[i] - start.g) * t),
@@ -721,9 +726,8 @@ float SpawnRateFor(const WeatherConfig& cfg) noexcept
     return 0.0F;
 }
 
-float EffectiveAlpha(const ParticleSOA& pool, std::size_t i) noexcept
+float EffectiveAlpha(const ParticleSOA& pool, std::size_t i, float t) noexcept
 {
-    const float t = std::clamp(pool.life[i] / pool.max_life[i], 0.0F, 1.0F);
     if ((pool.flags[i] & kParticleFlagAnimatedLifetime) != 0U)
     {
         // Keep a readable silhouette through the first third, then fade into the trail.
@@ -892,6 +896,7 @@ void EmitParticleLayer(const ParticleSOA& pool, std::uint8_t layer, WeatherParti
                        std::size_t capacity, std::size_t& written, float view_w,
                        float view_h) noexcept
 {
+    const float scaled_factor = std::max(1.0F, view_h / kBaseViewHeight);
     for (std::size_t i = 0U; i < pool.count; ++i)
     {
         if (pool.layer[i] != layer)
@@ -902,7 +907,8 @@ void EmitParticleLayer(const ParticleSOA& pool, std::uint8_t layer, WeatherParti
         {
             return;
         }
-        const float alpha = EffectiveAlpha(pool, i);
+        const float t = ParticleAgeFrac(pool, i);
+        const float alpha = EffectiveAlpha(pool, i, t);
         if (alpha <= kMinVisibleAlpha)
         {
             continue;
@@ -911,18 +917,14 @@ void EmitParticleLayer(const ParticleSOA& pool, std::uint8_t layer, WeatherParti
         const float cy = pool.pos_y[i] * view_h;
         const bool animated = (pool.flags[i] & kParticleFlagAnimatedLifetime) != 0U;
         const bool ambient = (pool.flags[i] & kParticleFlagAmbient) != 0U;
-        const float size_scale =
-            animated || ambient ? std::max(1.0F, view_h / kBaseViewHeight) : 1.0F;
+        const float size_scale = animated || ambient ? scaled_factor : 1.0F;
         const float hw = pool.size_x[i] * kHalf * size_scale;
         const float hh = pool.size_y[i] * kHalf * size_scale;
-        const RgbFloat rgb = SampleParticleColor(pool, i);
+        const RgbFloat rgb = SampleParticleColor(pool, i, t);
         float encoded_kind = static_cast<float>(pool.kind[i]);
         if (animated)
         {
-            const float age = pool.max_life[i] > 0.0F
-                                  ? std::clamp(pool.life[i] / pool.max_life[i], 0.0F, 1.0F)
-                                  : 0.0F;
-            encoded_kind += kAnimatedKindFracBase + (kAnimatedKindFracSpan * age);
+            encoded_kind += kAnimatedKindFracBase + (kAnimatedKindFracSpan * t);
         }
         const bool drop = ambient && static_cast<ParticleKind>(pool.kind[i]) == ParticleKind::Rain;
         if (drop || (pool.flags[i] & kParticleFlagVelocityAligned) != 0U)
@@ -949,34 +951,26 @@ void EmitParticleLayer(const ParticleSOA& pool, std::uint8_t layer, WeatherParti
 struct PresetAlias
 {
     std::string_view name;
-    WeatherPreset preset;
+    WeatherPreset value;
 };
 
 struct KindAlias
 {
     std::string_view name;
-    ParticleKind kind;
+    ParticleKind value;
 };
 
-constexpr std::array<PresetAlias, 18U> kPresetAliases = {{
-    {"clear", WeatherPreset::Clear},
-    {"none", WeatherPreset::Clear},
-    {"off", WeatherPreset::Clear},
-    {"rain", WeatherPreset::Rain},
-    {"storm", WeatherPreset::Storm},
-    {"snow", WeatherPreset::Snow},
-    {"blizzard", WeatherPreset::Blizzard},
-    {"dust", WeatherPreset::Dust},
-    {"fireflies", WeatherPreset::Fireflies},
-    {"firefly", WeatherPreset::Fireflies},
-    {"embers", WeatherPreset::Embers},
-    {"ember", WeatherPreset::Embers},
-    {"ash", WeatherPreset::Embers},
-    {"sandstorm", WeatherPreset::Sandstorm},
-    {"sand", WeatherPreset::Sandstorm},
-    {"chrysm", WeatherPreset::Chrysm},
-    {"sparkles", WeatherPreset::Chrysm},
-    {"leaves", WeatherPreset::Leaves},
+constexpr std::array<PresetAlias, 19U> kPresetAliases = {{
+    {"clear", WeatherPreset::Clear},         {"none", WeatherPreset::Clear},
+    {"off", WeatherPreset::Clear},           {"rain", WeatherPreset::Rain},
+    {"storm", WeatherPreset::Storm},         {"snow", WeatherPreset::Snow},
+    {"blizzard", WeatherPreset::Blizzard},   {"dust", WeatherPreset::Dust},
+    {"fireflies", WeatherPreset::Fireflies}, {"firefly", WeatherPreset::Fireflies},
+    {"embers", WeatherPreset::Embers},       {"ember", WeatherPreset::Embers},
+    {"ash", WeatherPreset::Embers},          {"sandstorm", WeatherPreset::Sandstorm},
+    {"sand", WeatherPreset::Sandstorm},      {"chrysm", WeatherPreset::Chrysm},
+    {"sparkles", WeatherPreset::Chrysm},     {"leaves", WeatherPreset::Leaves},
+    {"petals", WeatherPreset::Leaves},
 }};
 
 constexpr auto kKindAliases = std::to_array<KindAlias>({
@@ -1021,23 +1015,21 @@ constexpr auto kKindAliases = std::to_array<KindAlias>({
     {"sound_wave", ParticleKind::SoundWave},
     {"shield_hex", ParticleKind::ShieldHex},
 });
+
+template <typename Entry, std::size_t N>
+[[nodiscard]] auto LookupAlias(const std::array<Entry, N>& table, std::string_view name) noexcept
+    -> std::optional<decltype(Entry::value)>
+{
+    const auto it =
+        std::ranges::find_if(table, [name](const Entry& entry) noexcept
+                             { return core::string::EqualsIgnoreCaseAscii(name, entry.name); });
+    return it == table.end() ? std::nullopt : std::optional{it->value};
+}
 } // namespace
 
 std::optional<WeatherPreset> FindWeatherPreset(std::string_view name) noexcept
 {
-    const std::string lower = core::string::LowerAscii(name);
-    if (lower == "petals")
-    {
-        return WeatherPreset::Leaves;
-    }
-    for (const auto& entry : kPresetAliases)
-    {
-        if (lower == entry.name)
-        {
-            return entry.preset;
-        }
-    }
-    return std::nullopt;
+    return LookupAlias(kPresetAliases, name);
 }
 
 std::string_view WeatherPresetName(WeatherPreset preset) noexcept
@@ -1072,15 +1064,7 @@ std::string_view WeatherPresetName(WeatherPreset preset) noexcept
 
 std::optional<ParticleKind> FindParticleKind(std::string_view name) noexcept
 {
-    const std::string lower = core::string::LowerAscii(name);
-    for (const auto& entry : kKindAliases)
-    {
-        if (lower == entry.name)
-        {
-            return entry.kind;
-        }
-    }
-    return std::nullopt;
+    return LookupAlias(kKindAliases, name);
 }
 
 // Indexed by the contiguous ParticleKind enumerator values.
@@ -1615,7 +1599,8 @@ float ParticleLightEnergy(const ParticleSOA& pool, std::size_t i) noexcept
     }
     const bool ambient = (pool.flags[i] & kParticleFlagAmbient) != 0U;
     const float gain = ambient ? kAmbientLightGain : kEffectLightGain;
-    return std::clamp(EffectiveAlpha(pool, i) * pool.emissive[i] * gain, 0.0F, kLightIntensityMax);
+    return std::clamp(EffectiveAlpha(pool, i, ParticleAgeFrac(pool, i)) * pool.emissive[i] * gain,
+                      0.0F, kLightIntensityMax);
 }
 
 std::size_t CollectLightCandidatesLocked(WeatherState& st) noexcept
@@ -1686,7 +1671,7 @@ std::size_t FillParticleLights(RenderDynamicLight* out, std::size_t capacity,
     for (std::size_t c = 0U; c < limit; ++c)
     {
         const std::size_t i = st.light_candidates[c];
-        const RgbFloat rgb = SampleParticleColor(st.pool, i);
+        const RgbFloat rgb = SampleParticleColor(st.pool, i, ParticleAgeFrac(st.pool, i));
         out[n++] = RenderDynamicLight{
             .id = st.pool.light_id[i],
             .space = LightSpace::Screen,

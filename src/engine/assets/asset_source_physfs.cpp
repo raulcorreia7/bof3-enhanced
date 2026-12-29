@@ -270,21 +270,30 @@ bool Exists(const BackendState& state, std::string_view normalized)
     return PHYSFS_stat(vfs_path.c_str(), &stat) != 0 && stat.filetype == PHYSFS_FILETYPE_REGULAR;
 }
 
-std::optional<std::uint64_t> FileSize(const BackendState& state, std::string_view normalized)
+std::optional<PHYSFS_Stat> StatRegularFileLocked(const VfsPathBuffer& vfs_path) noexcept
 {
-    const VfsPathBuffer vfs_path = state.FullVFSPath(normalized);
-    const std::shared_lock lock(Runtime().mutex);
     if (!Runtime().initialized)
     {
         return std::nullopt;
     }
     PHYSFS_Stat stat{};
-    if (PHYSFS_stat(vfs_path.c_str(), &stat) == 0 || stat.filetype != PHYSFS_FILETYPE_REGULAR ||
-        stat.filesize < 0)
+    if (PHYSFS_stat(vfs_path.c_str(), &stat) == 0 || stat.filetype != PHYSFS_FILETYPE_REGULAR)
     {
         return std::nullopt;
     }
-    return static_cast<std::uint64_t>(stat.filesize);
+    return stat;
+}
+
+std::optional<std::uint64_t> FileSize(const BackendState& state, std::string_view normalized)
+{
+    const VfsPathBuffer vfs_path = state.FullVFSPath(normalized);
+    const std::shared_lock lock(Runtime().mutex);
+    const auto stat = StatRegularFileLocked(vfs_path);
+    if (!stat || stat->filesize < 0)
+    {
+        return std::nullopt;
+    }
+    return static_cast<std::uint64_t>(stat->filesize);
 }
 
 std::optional<std::vector<std::uint8_t>>
@@ -292,13 +301,8 @@ ReadEntry(const BackendState& state, std::string_view normalized, std::uint64_t 
 {
     const VfsPathBuffer vfs_path = state.FullVFSPath(normalized);
     const std::shared_lock lock(Runtime().mutex);
-    if (!Runtime().initialized)
-    {
-        return std::nullopt;
-    }
-    PHYSFS_Stat stat{};
-    if (PHYSFS_stat(vfs_path.c_str(), &stat) == 0 || stat.filetype != PHYSFS_FILETYPE_REGULAR ||
-        std::cmp_greater(stat.filesize, effective_limit))
+    const auto stat = StatRegularFileLocked(vfs_path);
+    if (!stat || std::cmp_greater(stat->filesize, effective_limit))
     {
         return std::nullopt;
     }
@@ -307,7 +311,7 @@ ReadEntry(const BackendState& state, std::string_view normalized, std::uint64_t 
     {
         return std::nullopt;
     }
-    return ReadBoundedPhysFs(handle.get(), stat.filesize, effective_limit);
+    return ReadBoundedPhysFs(handle.get(), stat->filesize, effective_limit);
 }
 
 std::optional<std::size_t> ReadAt(const BackendState& state, const AssetLimits& limits,
@@ -316,14 +320,9 @@ std::optional<std::size_t> ReadAt(const BackendState& state, const AssetLimits& 
 {
     const VfsPathBuffer vfs_path = state.FullVFSPath(normalized);
     const std::shared_lock lock(Runtime().mutex);
-    if (!Runtime().initialized)
-    {
-        return std::nullopt;
-    }
-    PHYSFS_Stat stat{};
-    if (PHYSFS_stat(vfs_path.c_str(), &stat) == 0 || stat.filetype != PHYSFS_FILETYPE_REGULAR ||
-        stat.filesize < 0 || std::cmp_greater(stat.filesize, limits.max_file_size) ||
-        std::cmp_greater(offset, stat.filesize))
+    const auto stat = StatRegularFileLocked(vfs_path);
+    if (!stat || stat->filesize < 0 || std::cmp_greater(stat->filesize, limits.max_file_size) ||
+        std::cmp_greater(offset, stat->filesize))
     {
         return std::nullopt;
     }
@@ -337,7 +336,7 @@ std::optional<std::size_t> ReadAt(const BackendState& state, const AssetLimits& 
         return std::nullopt;
     }
     const std::size_t to_read = std::min<std::size_t>(
-        out.size(), static_cast<std::size_t>(static_cast<std::uint64_t>(stat.filesize) - offset));
+        out.size(), static_cast<std::size_t>(static_cast<std::uint64_t>(stat->filesize) - offset));
     const PHYSFS_sint64 got = PHYSFS_readBytes(handle.get(), out.data(), to_read);
     return got < 0 ? std::nullopt : std::optional<std::size_t>(static_cast<std::size_t>(got));
 }
