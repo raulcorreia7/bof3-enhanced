@@ -6,6 +6,11 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Restored Gaist and both torch flames in the Cliff preview. The battle preview now plays his
+  transformation and uses the duel camera.
+
 ## [0.13.0] - 2026-12-28
 
 ### Added
