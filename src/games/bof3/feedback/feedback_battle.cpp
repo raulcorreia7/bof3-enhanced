@@ -10,6 +10,7 @@ extern "C" uint16_t NativeActiveBattleMagicAbilityID(void);
 
 #include "../cheats/rewards.h"
 #include "../formulas/data_encounter_tiers.h"
+#include "../qol/auto_battle.h"
 #include "audio/se.h"
 #include "battle/records.h"
 #include "common/util.h"
@@ -133,7 +134,9 @@ struct CastSerialKey
 
 struct BattleFeedbackState
 {
-    bool preemptive_emitted = false;
+    int preemptive_round = -1;
+    uint16_t preemptive_slots = 0U;
+    bool victory_emitted = false;
     bool boss_roar_emitted = false;
     int last_level_char = -1;
     int last_level_val = -1;
@@ -1375,17 +1378,23 @@ void HandleEscapeResult(va_list context)
                         1.0F, 0U, false);
 }
 
+void EmitVictory()
+{
+    if (!s_state.victory_emitted)
+    {
+        s_state.victory_emitted = true;
+        PushSideAnchoredCue(FB_CUE_VICTORY, FB_CAT_COMBAT, 1.0F, BossFlag(), false);
+    }
+}
+
 void HandleBattleEnd(va_list context)
 {
     const int outcome = va_arg(context, int);
     switch (outcome)
     {
     case kBattleVictory:
-    {
-        Bof3FeedbackEvent ev = MakeCombatEvent(FB_CUE_VICTORY, 0, 0, 0, 1.0F, BossFlag());
-        Bof3FeedbackPushRich(&ev);
-        break;
-    }
+        EmitVictory();
+        return;
     case kBattleDefeat:
         PushSideAnchoredCue(FB_CUE_DEFEAT, FB_CAT_COMBAT, 1.0F, 0U, false);
         break;
@@ -1431,14 +1440,21 @@ void HandleStatusRecovery(int64_t value, va_list context)
     Bof3FeedbackPushRich(&ev);
 }
 
-void HandlePreemptiveTurn(int64_t value)
+void HandlePreemptiveTurn(int64_t value, int slot)
 {
-    if (value == 0 || s_state.preemptive_emitted)
+    // Agility is tested for each battler every round, including enemy EX turns.
+    if (s_state.preemptive_round != g_Battle.round)
+    {
+        s_state.preemptive_round = g_Battle.round;
+        s_state.preemptive_slots = 0U;
+    }
+    const auto bit = BattlerTargetBit(slot);
+    if (value == 0 || bit == 0U || (s_state.preemptive_slots & bit) != 0U)
     {
         return;
     }
-    s_state.preemptive_emitted = true;
-    Bof3FeedbackEvent ev = MakeCombatEvent(FB_CUE_PREEMPTIVE, 0, 0, 0);
+    s_state.preemptive_slots |= bit;
+    Bof3FeedbackEvent ev = MakeCombatEvent(FB_CUE_PREEMPTIVE, slot, slot, slot);
     Bof3FeedbackPushRich(&ev);
 }
 
@@ -1528,8 +1544,14 @@ void Bof3FeedbackBattleReset(void)
     s_state = {};
 }
 
-void Bof3FeedbackBattlePollEarlyCast(void)
+void Bof3FeedbackBattlePoll(void)
 {
+    // Random encounters enter the victory step directly, bypassing Battle_EndVictory.
+    if (g_GameMode == GAME_MODE_BATTLE && g_GameEntrySubstate == kBattleUpdateStep &&
+        g_Battle.phase.mode == BATTLE_MODE_RESULT && g_Battle.phase.step == kBattleVictory)
+    {
+        EmitVictory();
+    }
     if (g_GameMode != GAME_MODE_BATTLE || g_Battle.phase.mode != BATTLE_MODE_TURNS ||
         g_Battle.action_type != BATTLE_ACTION_ABILITY)
     {
@@ -1624,7 +1646,7 @@ void Bof3FeedbackBattleValue(int id, int64_t value, va_list context)
         HandleStatusRecovery(value, context);
         break;
     case HOOK_PREEMPTIVE_TURN:
-        HandlePreemptiveTurn(value);
+        HandlePreemptiveTurn(value, va_arg(context, int));
         break;
     case HOOK_LEVEL_UP:
         HandleLevelUp(context);

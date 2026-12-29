@@ -288,25 +288,6 @@ constexpr BurstTuning kCampBurst{platform::gfx::ParticleKind::HolyMote,
 constexpr CascadeTuning kCampCascade{{0xA4FFD0U, 0xFFF2A8U}, 2U, 0.36F, 0.52F};
 constexpr float kCampImpulseScale = 0.65F;
 
-constexpr BurstTuning kDoorBurst{platform::gfx::ParticleKind::AuraMote,
-                                 platform::gfx::ParticleLayer::Effect,
-                                 0.045F,
-                                 0.045F,
-                                 0.16F,
-                                 0.76F,
-                                 0.38F,
-                                 0.38F,
-                                 0xB8F2FFU,
-                                 0x8A64F8U,
-                                 0.56F,
-                                 kUpAngle,
-                                 kPi,
-                                 -0.14F,
-                                 2.6F,
-                                 false,
-                                 true};
-constexpr CascadeTuning kDoorCascade{{0xB8F2FFU, 0x8A64F8U}, 1U, 0.32F, 0.55F};
-
 constexpr BurstTuning kFloorDamageBurst{platform::gfx::ParticleKind::FlameCinder,
                                         platform::gfx::ParticleLayer::Effect,
                                         0.03F,
@@ -1199,14 +1180,6 @@ void HandleCampOrInn(const NormPos& target, int level, float scale, const Gates&
     (void)platform::gfx::DispatchVisualMotif(motif, gates);
 }
 
-void HandleDoorWarp(const NormPos& target, int level, const Gates& gates) noexcept
-{
-    const std::size_t count = LevelPlus(level, 2U);
-    platform::gfx::VisualMotifDesc motif = MakeBurst(target, kDoorBurst, count);
-    ApplyWorldCascade(motif, kDoorCascade, count);
-    (void)platform::gfx::DispatchVisualMotif(motif, gates);
-}
-
 void HandleFloorDamageCue(const NormPos& target, float scale, const Gates& gates) noexcept
 {
     DispatchBurst(target, kFloorDamageBurst, ScaledCount(kFloorCountMul, scale), gates);
@@ -1235,9 +1208,6 @@ bool HandleFieldWorldCue(const FeedbackEvent& ev, const NormPos& target, int lev
     case FeedbackCueID::CampInn:
     case FeedbackCueID::PartyRest:
         HandleCampOrInn(target, level, scale, gates);
-        return true;
-    case FeedbackCueID::DoorWarp:
-        HandleDoorWarp(target, level, gates);
         return true;
     case FeedbackCueID::FloorDamage:
         HandleFloorDamageCue(target, scale, gates);
@@ -1658,20 +1628,18 @@ bool DispatchOutcomeCue(const FeedbackEvent& ev, const NormPos& target, const No
         DispatchLevelUpCue(target, plevel, gates);
         return true;
     case FeedbackCueID::Preemptive:
-    {
-        ResetAoeDedupe();
-        platform::gfx::VisualMotifDesc motif =
-            MakePillar(target, kPreemptivePillar, LevelPlus(plevel, kOutcomeStarBonus));
-        motif.cascade_animated_lifetime = true;
-        (void)platform::gfx::DispatchVisualMotif(motif, gates);
-        return true;
-    }
     case FeedbackCueID::Victory:
     {
         ResetAoeDedupe();
-        platform::gfx::VisualMotifDesc motif =
-            MakePillar(target, kVictoryPillar, LevelPlus(plevel, kOutcomeStarBonus));
+        if (!has_target)
+        {
+            return true;
+        }
+        const auto& pillar = ev.cue == FeedbackCueID::Victory ? kVictoryPillar : kPreemptivePillar;
+        auto motif = MakePillar(target, pillar, LevelPlus(plevel, kOutcomeStarBonus));
         motif.cascade_animated_lifetime = true;
+        AttachCustomImpulse(motif, LuminanceClass::SubtleGlint,
+                            {pillar.pigment.start_rgb, 32.0F, 0.08F, 0.24F});
         (void)platform::gfx::DispatchVisualMotif(motif, gates);
         return true;
     }
@@ -1946,6 +1914,11 @@ void DispatchVisualFeedbackEvent(const FeedbackEvent& ev, int combat_particles_l
     const bool has_origin =
         ev.origin_x != kFeedbackCoordUnset && ev.origin_y != kFeedbackCoordUnset;
     const int plevel = std::max(0, combat_particles_level);
+    if (const auto contact = BuildContactBurst(ev, plevel))
+    {
+        (void)platform::gfx::DispatchVisualMotif(*contact, gates);
+        return;
+    }
     if (DispatchCombatCue(ev, target, origin, has_target, has_origin, plevel,
                           battle_modern_fx_level, experimental_spell_aura_mode, gates))
     {

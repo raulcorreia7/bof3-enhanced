@@ -1523,12 +1523,13 @@ TEST_CASE("feedback PR 262: elemental weapons, animated motifs, AoE serial, Tiam
     runtime::EmitSustainedBattleAuras(casting, 0, 0U);
     CHECK(platform::gfx::ActiveParticleCount() == 0U);
 
-    // Remaining combat motifs emit animated_lifetime fractional kinds.
-    for (const auto cue :
-         {runtime::FeedbackCueID::DragonShift, runtime::FeedbackCueID::DragonRevert,
-          runtime::FeedbackCueID::PartyKO, runtime::FeedbackCueID::EnemyDefeat,
-          runtime::FeedbackCueID::StatusInflict, runtime::FeedbackCueID::Victory,
-          runtime::FeedbackCueID::Preemptive, runtime::FeedbackCueID::LevelUp})
+    // Contact and combat motifs emit animated_lifetime fractional kinds.
+    for (const auto cue : {runtime::FeedbackCueID::Miss, runtime::FeedbackCueID::DoorWarp,
+                           runtime::FeedbackCueID::Interact, runtime::FeedbackCueID::DragonShift,
+                           runtime::FeedbackCueID::DragonRevert, runtime::FeedbackCueID::PartyKO,
+                           runtime::FeedbackCueID::EnemyDefeat,
+                           runtime::FeedbackCueID::StatusInflict, runtime::FeedbackCueID::Victory,
+                           runtime::FeedbackCueID::Preemptive, runtime::FeedbackCueID::LevelUp})
     {
         platform::gfx::ClearParticles();
         runtime::FeedbackEvent ev{};
@@ -1548,6 +1549,19 @@ TEST_CASE("feedback PR 262: elemental weapons, animated motifs, AoE serial, Tiam
             CHECK(frac <= 0.376F);
         }
     }
+
+    platform::gfx::ClearParticles();
+    platform::gfx::ClearRenderLightImpulses();
+    runtime::FeedbackEvent contact{};
+    contact.cue = runtime::FeedbackCueID::Interact;
+    runtime::DispatchVisualFeedbackEvent(contact, 2, 0, 0);
+    CHECK(platform::gfx::ActiveParticleCount() == 0U);
+    contact.screen_x = 160;
+    contact.screen_y = 120;
+    contact.style = static_cast<std::uint8_t>(runtime::FeedbackFlavor::Earth);
+    runtime::DispatchVisualFeedbackEvent(contact, 2, 0, 0);
+    CHECK(platform::gfx::ActiveParticleCount() > 0U);
+    CHECK(platform::gfx::ActiveRenderLightImpulseCount() == 0U);
 
     // Deterministic AoE serial dedupe: same serial deduplicates, new serial fires again.
     platform::gfx::ClearParticles();

@@ -1,12 +1,20 @@
+#include "game/game.h"
 #include "game/state.h"
 
+#include "area/area.h"
+#include "engine/input/pad/pad.h"
 #include "feedback_queue.h"
 #include "hooks/mods.h"
+#include "match/bss_aliases.h"
 #include "menu/save_data.h"
+#include "sys/actor.h"
+#include "sys/sched.h"
 
 #include <algorithm>
 #include <cstdarg>
 #include <cstdint>
+#include <iterator>
+#include <utility>
 
 namespace
 {
@@ -23,6 +31,31 @@ constexpr unsigned kFootstepStride = 4U;
 
 int s_desert_water_low_sent = 0;
 unsigned s_step_counter = 0U;
+uint8_t s_field_task = 0U;
+bool s_script_active = false;
+bool s_actor_interaction = false;
+bool s_warp_pending = false;
+
+// Game_RequestInteract enters this task for an accepted tile examination.
+// Actor conversations instead report their target through HOOK_INTERACT.
+constexpr uint8_t kExamineTile = 7U;
+
+struct FieldAction
+{
+    uint8_t task;
+    CharacterId character;
+    Bof3FeedbackFlavor flavor;
+};
+
+constexpr FieldAction kFieldActions[] = {
+    {kExamineTile, CHAR_ID_REI, FB_FLAVOR_ELECTRIC},
+    {FIELD_TASK_MODE_PERSONAL_ACTION, CHAR_ID_RYU_YOUNG, FB_FLAVOR_WIND},
+    {FIELD_TASK_MODE_PERSONAL_ACTION, CHAR_ID_RYU_ADULT, FB_FLAVOR_WIND},
+    {FIELD_TASK_MODE_PERSONAL_ACTION, CHAR_ID_MOMO, FB_FLAVOR_FIRE},
+    {FIELD_TASK_MODE_PERSONAL_ACTION, CHAR_ID_PECO, FB_FLAVOR_EARTH},
+    {FIELD_TASK_MODE_PERSONAL_ACTION, CHAR_ID_TEEPO, FB_FLAVOR_EARTH},
+    {FIELD_TASK_MODE_PERSONAL_ACTION, CHAR_ID_GARR, FB_FLAVOR_HEAVY_VISUAL},
+};
 
 uint8_t InferSurfaceType(unsigned area_id)
 {
@@ -67,7 +100,8 @@ void Bof3FeedbackFillLeaderCoords(Bof3FeedbackEvent& ev) noexcept
 namespace
 {
 
-void PushFieldSurfaceCue(uint16_t cue, float intensity)
+void PushFieldSurfaceCue(uint16_t cue, float intensity, uint8_t flavor = FB_FLAVOR_DEFAULT,
+                         int target = -1)
 {
     Bof3FeedbackEvent ev{};
     ev.cue = cue;
@@ -75,7 +109,19 @@ void PushFieldSurfaceCue(uint16_t cue, float intensity)
     ev.intensity = intensity;
     ev.actor_slot = 0U;
     ev.surface_type = InferSurfaceType(static_cast<unsigned>(g_GameArea.area_id));
+    ev.style = flavor;
     Bof3FeedbackFillLeaderCoords(ev);
+    if (target >= 0 && target < ACTOR_COUNT)
+    {
+        const auto& actor = g_Actors[target];
+        const auto x = static_cast<int16_t>(actor.screen_x);
+        if (x > FB_VALID_MIN_SCREEN_X && x < FB_VALID_MAX_SCREEN_X && actor.screen_y > 0 &&
+            actor.screen_y < FB_VALID_MAX_SCREEN_Y)
+        {
+            ev.screen_x = x;
+            ev.screen_y = actor.screen_y;
+        }
+    }
     Bof3FeedbackPushRich(&ev);
 }
 
@@ -116,6 +162,41 @@ void Bof3FeedbackFieldReset(void)
 {
     s_desert_water_low_sent = 0;
     s_step_counter = 0U;
+    s_field_task = 0U;
+    s_script_active = false;
+    s_actor_interaction = false;
+    s_warp_pending = false;
+}
+
+void Bof3FeedbackFieldPoll(void)
+{
+    // A tile can start a scenario directly. Require a fresh interaction
+    // and let an actor's more precise contact point take precedence.
+    const bool scripted = GAME_SCRIPT_ACTIVE() != 0;
+    const bool started = !std::exchange(s_script_active, scripted) && scripted;
+    const bool actor = std::exchange(s_actor_interaction, false);
+    const bool examine =
+        started && !actor && (g_PadStates[0].pressed & g_InputMasks[FIELD_INPUT_INTERACT]) != 0;
+    // Task changes also catch automatic kicks and pushes without replaying
+    // the opening beat on each queue drain.
+    const auto& leader = g_Game.members[0];
+    const uint8_t task =
+        g_GameMode == GAME_MODE_FIELD ? (examine ? kExamineTile : leader.header.mode) : 0U;
+    if (std::exchange(s_field_task, task) == task || task == 0U)
+    {
+        return;
+    }
+    const auto* rule = std::ranges::find_if(
+        kFieldActions, [&](const FieldAction& entry)
+        { return entry.task == task && entry.character == leader.chr.character_id; });
+    if (rule != std::end(kFieldActions))
+    {
+        PushFieldSurfaceCue(FB_CUE_INTERACT, 1.0F, rule->flavor);
+    }
+    else if (task == kExamineTile)
+    {
+        PushFieldSurfaceCue(FB_CUE_INTERACT, 1.0F);
+    }
 }
 
 void Bof3FeedbackFieldValue(int id, int64_t value, va_list context)
@@ -167,7 +248,8 @@ void Bof3FeedbackFieldEvent(int id, va_list context)
         PushFieldSurfaceCue(FB_CUE_CHEST_OPEN, 1.0F);
         break;
     case HOOK_INTERACT:
-        PushFieldSurfaceCue(FB_CUE_INTERACT, 1.0F);
+        s_actor_interaction = true;
+        PushFieldSurfaceCue(FB_CUE_INTERACT, 1.0F, FB_FLAVOR_DEFAULT, va_arg(context, int));
         break;
     case HOOK_PARTY_REST:
     {
@@ -176,13 +258,18 @@ void Bof3FeedbackFieldEvent(int id, va_list context)
         break;
     }
     case HOOK_WARP_REQUEST:
-        PushFieldSurfaceCue(FB_CUE_DOOR_WARP, kDoorWarpIntensity);
+        // A held exit repeats its request throughout the outgoing fade.
+        if (g_GameMode == GAME_MODE_FIELD && !std::exchange(s_warp_pending, true))
+        {
+            PushFieldSurfaceCue(FB_CUE_DOOR_WARP, kDoorWarpIntensity);
+        }
         break;
     case HOOK_KEY_ITEM_GAINED:
         PushFieldSurfaceCue(FB_CUE_KEY_ITEM, 1.0F);
         break;
     case HOOK_AREA_ENTER:
     case HOOK_WORLD_MAP_ENTER:
+        s_warp_pending = false;
         if (g_GameArea.area_id != kDesertAreaID)
         {
             s_desert_water_low_sent = 0;

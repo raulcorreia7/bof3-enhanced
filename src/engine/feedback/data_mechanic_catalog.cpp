@@ -3,6 +3,7 @@
 #include "engine/platform/video/render_overrides.h"
 #include "engine/platform/video/visual_fx_system.h"
 #include "engine/platform/video/weather_particles.h"
+#include "sdk/runtime/feedback.h"
 #include <toml++/toml.hpp>
 
 #include <algorithm>
@@ -30,6 +31,54 @@ using AR = SpellAnchorRole;
 constexpr std::uint8_t kGlintTier = 2U;
 constexpr std::uint8_t kElementWaveTier = 2U;
 constexpr std::uint8_t kWaveTier = 3U;
+
+// A contact can scatter debris without emitting light. Only reflective or hot
+// material contributes a short secondary glint to the existing world lighting.
+struct Contact
+{
+    FeedbackCueID cue;
+    FeedbackFlavor flavor;
+    platform::gfx::ParticleKind kind;
+    platform::gfx::PigmentPair pigment;
+    float speed;
+    float gravity;
+    float peak;
+    float offset_y;
+};
+
+using FC = FeedbackCueID;
+using FF = FeedbackFlavor;
+constexpr Contact kContacts[] = {
+    {FC::Miss, FF::Default, PK::DesertSand, {0xD6C6ABU, 0x8B7663U}, 0.16F, 0.72F, 0.0F, 12.0F},
+    {FC::DoorWarp, FF::Default, PK::AuraMote, {0xB8E6FFU, 0x7188BAU}, 0.13F, -0.12F, 0.06F, 7.0F},
+    {FC::Interact,
+     FF::Default,
+     PK::ShimmerGlint,
+     {0xFFF1B8U, 0xC58D50U},
+     0.08F,
+     0.08F,
+     0.04F,
+     -4.0F},
+    {FC::Interact,
+     FF::Electric,
+     PK::StarGlimmer,
+     {0xFFEAB0U, 0xCE934AU},
+     0.11F,
+     0.44F,
+     0.07F,
+     -5.0F},
+    {FC::Interact, FF::Wind, PK::ShimmerGlint, {0xDBF6FFU, 0x779BC0U}, 0.27F, 0.48F, 0.08F, 4.0F},
+    {FC::Interact, FF::Fire, PK::FlameCinder, {0xFFD692U, 0xB8532CU}, 0.22F, 0.34F, 0.12F, 1.0F},
+    {FC::Interact, FF::Earth, PK::RockDebris, {0xCDB493U, 0x725947U}, 0.22F, 1.45F, 0.0F, 9.0F},
+    {FC::Interact,
+     FF::HeavyVisual,
+     PK::DesertSand,
+     {0xDAC29AU, 0x92725AU},
+     0.14F,
+     0.88F,
+     0.0F,
+     9.0F},
+};
 
 struct Style
 {
@@ -1655,6 +1704,59 @@ bool IsVelocityAlignedFamily(MechanicFamily family) noexcept
 {
     return family == MechanicFamily::PhysicalStrike || family == MechanicFamily::PrecisionBlade ||
            family == MechanicFamily::HeavySlam || family == MechanicFamily::ElementalStrike;
+}
+
+std::optional<platform::gfx::VisualMotifDesc> BuildContactBurst(const FeedbackEvent& ev,
+                                                                int level) noexcept
+{
+    if (ev.screen_x == kFeedbackCoordUnset || ev.screen_y == kFeedbackCoordUnset)
+    {
+        return std::nullopt;
+    }
+    const auto flavor = static_cast<FeedbackFlavor>(ev.style & kFeedbackStyleFlavorMask);
+    const auto* rule =
+        std::ranges::find_if(kContacts, [&](const Contact& entry)
+                             { return entry.cue == ev.cue && entry.flavor == flavor; });
+    if (rule == std::end(kContacts))
+    {
+        return std::nullopt;
+    }
+    const auto target = platform::gfx::MapScreenToVisualCoord(
+        static_cast<float>(ev.screen_x), static_cast<float>(ev.screen_y) + rule->offset_y);
+    constexpr float kLifetime = 0.26F;
+    constexpr float kRadius = 26.0F;
+    auto motif = platform::gfx::MakeBurstMotif(
+        target, {
+                    .kind = rule->kind,
+                    .count = static_cast<std::size_t>(std::clamp(level + 1, 2, 4)),
+                    .origin_x = target.norm_x,
+                    .origin_y = target.norm_y,
+                    .spread_x = 0.018F,
+                    .spread_y = 0.008F,
+                    .speed = rule->speed,
+                    .size = 0.82F,
+                    .life_sec = kLifetime,
+                    .emissive = 0.0F,
+                    .color_rgb = rule->pigment.start_rgb,
+                    .end_color_rgb = rule->pigment.end_rgb,
+                    .alpha_scale = 0.72F,
+                    .dir_angle_rad = kUpAngle,
+                    .cone_half_angle_rad = 1.28F,
+                    .gravity = rule->gravity,
+                    .drag = 2.8F,
+                    .velocity_aligned = true,
+                    .world_anchored = true,
+                    .animated_lifetime = true,
+                });
+    if (rule->peak > 0.0F)
+    {
+        motif.luminance = platform::gfx::VisualLuminanceTier::SubtleGlint;
+        motif.custom_impulse_rgb = rule->pigment.start_rgb;
+        motif.custom_impulse_radius = kRadius;
+        motif.custom_impulse_peak = rule->peak;
+        motif.custom_impulse_duration_sec = kLifetime;
+    }
+    return motif;
 }
 
 platform::gfx::VisualMotifDesc BuildAbilityBurst(const AbilityVisualProfile& prof,
