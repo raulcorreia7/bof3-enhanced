@@ -83,7 +83,8 @@ struct LightViewQuery
 };
 
 [[nodiscard]] std::size_t FillViewLights(RenderDynamicLight* out, std::size_t capacity,
-                                         const LightViewQuery* query) noexcept;
+                                         const LightViewQuery* query,
+                                         std::size_t* before_particles = nullptr) noexcept;
 
 void ResetGPUBusy();
 
@@ -451,7 +452,7 @@ inline int ComputeRenderExtraCols(int present_extra, bool keep_overscan, bool so
     return 0;
 }
 
-void ResetTransientSceneEffects(GPUContext& gpu, bool clear_particles) noexcept;
+void ResetTransientSceneEffects(GPUContext& gpu) noexcept;
 void ClearLightPages(bool preserve_overlays = false) noexcept;
 void PrepareLightPipeline(PostPassResource& slot);
 void ClearPostPage(PostSlot slot, unsigned width, const SDL_Rect& clear);

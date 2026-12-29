@@ -3,7 +3,6 @@
 #include "compat/psx/gpu/video.h"
 #include "games/bof3/field/combatant_visuals.h"
 #include "games/bof3/field/field_assets.h"
-#include "games/bof3/field/field_owners.h"
 
 #include <algorithm>
 #include <array>
@@ -25,12 +24,12 @@ extern "C"
 #include "engine/area/map/map.h"
 #include "engine/slus/slus.h"
 #include "engine/state/mode/mode.h"
-#include "games/bof3/field/field_camera.h"
 #include "games/bof3/port.h"
 #include "games/bof3/qol/auto_battle.h"
 #include "gfx/prim.h"
 #include "overlays/battle/battle.h"
 #include "slus/data.h"
+#include "slus/system.h"
 #include "sys/actor.h"
 #include "sys/math.h"
 #include "sys/sched.h"
@@ -909,7 +908,17 @@ extern "C"
         environment->region =
             psx::ReceivesSunlight(bof3::FieldRegion()) ? SceneOutdoorBattle : SceneBattle;
         UpdateWeatherAndClock(environment, 0, 1);
+        // The encounter turn, walk-in and return scroll share the battle camera.
+        // Only Battle_Update owns the overlay's combatants and spell records.
+        if (g_GameEntrySubstate != kBattleUpdateStep)
+        {
+            return &g_GfxCurrentBuffer->ot[GFX_LAYER_UI];
+        }
+        // The effect overlay can remain resident through the results screen.
+        // Battle_RunTurnEffect marks completion with EFFECT_PLAYING before unload.
+        constexpr u8 kTurnEffectStep = 2;
         const bool spell_fx =
+            g_Battle.phase.mode == BATTLE_MODE_TURNS && g_Battle.phase.step == kTurnEffectStep &&
             (g_Battle.action_type == BATTLE_ACTION_ABILITY ||
              g_Battle.action_type == BATTLE_ACTION_ITEM) &&
             (g_Battle.flags & (kActiveSpell | BATTLE_STATE_EFFECT_PLAYING)) == kActiveSpell;
@@ -919,7 +928,7 @@ extern "C"
         environment->active_actor_y = g_Battle.active_screen_y;
         environment->target_actor_x = g_Battle.target_screen_x;
         environment->target_actor_y = g_Battle.target_screen_y;
-        environment->active_ability_id = ResolveActiveAbilityId(active_bmagic);
+        environment->active_ability_id = spell_fx ? ResolveActiveAbilityId(active_bmagic) : 0U;
         environment->active_element_mask = ResolveActiveElementMask(environment->active_ability_id);
         uint8_t vis_flags = (g_Battle.boss_flags != 0U || g_Battle.boss_event_hook != nullptr)
                                 ? SceneBattleVisBoss
@@ -956,39 +965,6 @@ extern "C"
         return true;
     }
 
-    static bool IsWorldBackdropRoot(const void* root)
-    {
-        return g_SysThreads[0].entry == Game_UpdateMain && g_GfxCurrentBuffer &&
-               root == &g_GfxCurrentBuffer->ot[GFX_LAYER_BACKDROP];
-    }
-
-    static bool HasFieldFrame()
-    {
-        return (HasRecentFieldOwners() != 0) || (Port_HasRecentFieldCameraFrame(g_FrameCount) != 0);
-    }
-
-    static bool IsMenuModeOverField()
-    {
-        return g_GameMode == GAME_MODE_MENU || g_GameMode == GAME_MODE_ABILITY_MENU ||
-               g_GameMode == GAME_MODE_SHISU;
-    }
-
-    static bool IsFieldRenderMode()
-    {
-        switch (g_GameMode)
-        {
-        case GAME_MODE_FIELD:
-        case GAME_MODE_MESSAGE:
-        case GAME_MODE_CAMERA_LOOK:
-        case GAME_MODE_SHOP:
-        case GAME_MODE_SCENE_CAMERA:
-        case GAME_MODE_AREA_LOAD:
-            return true;
-        default:
-            return false;
-        }
-    }
-
     static const void* PopulateFishingEnvironment(FieldEnvironment* environment)
     {
         environment->region = SceneWater;
@@ -998,19 +974,40 @@ extern "C"
         return &g_GfxCurrentBuffer->ot[GFX_LAYER_BATTLE_SCENE];
     }
 
-    static void ApplySceneAspectFlag(FieldEnvironment* environment) noexcept
+    static bool HasFieldPackets()
     {
-        if (environment == nullptr)
+        // SYS_PrepareFrame seeds each empty bucket with its page's link. A menu
+        // fade can submit a map without refreshing either the camera or actors.
+        const auto layer = (g_GameArea.request_flags & AREA_LOAD_FLAG_WORLD_MAP)
+                               ? GFX_LAYER_BACKDROP
+                               : GFX_LAYER_FIELD_SCENE;
+        return g_GfxBufferIndex < GFX_BUFFER_COUNT && g_GfxOTHeads[layer] &&
+               g_GfxOTHeads[layer] != &g_GfxLayerLinks[g_GfxBufferIndex][layer];
+    }
+
+    static const void* PopulateGameplayEnvironment(FieldEnvironment* environment)
+    {
+        switch (g_GameMode)
         {
-            return;
+        case GAME_MODE_BATTLE:
+            return PopulateBattleEnvironment(environment);
+        case GAME_MODE_FISHING:
+            return PopulateFishingEnvironment(environment);
+        case GAME_MODE_MENU:
+        case GAME_MODE_ABILITY_MENU:
+        case GAME_MODE_SHISU:
+            // The same load and return handlers draw both panel-only and field frames.
+            return HasFieldPackets() ? PopulateFieldEnvironment(environment, true) : nullptr;
+        case GAME_MODE_AREA_LOAD:
+        case GAME_MODE_FIELD:
+        case GAME_MODE_MESSAGE:
+        case GAME_MODE_CAMERA_LOOK:
+        case GAME_MODE_SHOP:
+        case GAME_MODE_SCENE_CAMERA:
+            return PopulateFieldEnvironment(environment, false);
+        default:
+            return nullptr;
         }
-        const bool wide_gameplay =
-            g_SysThreads[0].entry == Game_UpdateMain && g_GameMode != GAME_MODE_NEW_GAME;
-        constexpr uint8_t kAspectMask =
-            static_cast<uint8_t>(SceneEnvFlagWidescreenScene | SceneEnvFlagStandard4x3Scene);
-        environment->flags = static_cast<uint8_t>(
-            (environment->flags & ~kAspectMask) |
-            (wide_gameplay ? SceneEnvFlagWidescreenScene : SceneEnvFlagStandard4x3Scene));
     }
 
     int FieldViewportChanged(void)
@@ -1040,35 +1037,35 @@ extern "C"
 
     const void* WorldEnd(const void* root, FieldEnvironment* environment)
     {
-        RefreshAreaCameraOnWidescreenChange();
-        const void* result = nullptr;
-        if (IsWorldBackdropRoot(root))
+        if (!environment || !g_GfxCurrentBuffer ||
+            root != &g_GfxCurrentBuffer->ot[GFX_LAYER_BACKDROP])
         {
-            if (g_GameMode == GAME_MODE_FISHING)
-            {
-                result = PopulateFishingEnvironment(environment);
-            }
-            else
-            {
-                const int world_menu_fade =
-                    IsMenuModeOverField() && g_GameEntrySubstate != 1 && HasFieldFrame();
-                const int battle_transition =
-                    g_GameMode == GAME_MODE_BATTLE && g_GameEntrySubstate != kBattleUpdateStep;
-                if (IsFieldRenderMode() || world_menu_fade || battle_transition)
-                {
-                    result = PopulateFieldEnvironment(environment, world_menu_fade);
-                }
-                else if (g_GameMode == GAME_MODE_BATTLE)
-                {
-                    result = PopulateBattleEnvironment(environment);
-                }
-            }
+            return nullptr;
         }
-        if (result && environment)
+        // Only the main backdrop owns the viewport. Game_UpdateCampMenu is the
+        // title/load frontend. An in-game camp is an ordinary area under Game_UpdateMain.
+        const auto entry = g_SysThreads[0].entry;
+        if (entry == SYS_StartFrontend || entry == Game_UpdateCampMenu)
+        {
+            if (s_field_view.valid)
+            {
+                ResetFieldEnvironmentCache();
+            }
+            environment->flags = SceneEnvFlagStandard4x3Scene;
+            return nullptr;
+        }
+        if (entry != Game_UpdateMain || g_GameMode == GAME_MODE_NEW_GAME ||
+            g_GameMode >= GAME_MODE_COUNT)
+        {
+            return nullptr;
+        }
+        RefreshAreaCameraOnWidescreenChange();
+        const void* result = PopulateGameplayEnvironment(environment);
+        if (result)
         {
             bof3::FrameBossStage(*environment);
         }
-        ApplySceneAspectFlag(environment);
+        environment->flags |= SceneEnvFlagWidescreenScene;
         return result;
     }
 } // extern "C"

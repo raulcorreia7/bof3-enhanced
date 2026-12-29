@@ -1065,7 +1065,7 @@ SDL_GPUTexture* EnsurePostTarget(PostPassResource& slot, unsigned w, unsigned h,
     SDL_GPUDevice* dev = ActiveGPU().res.device.get();
     if (slot.target)
     {
-        ClearLightingGatherCache(ActiveGPU());
+        ClearLightingGatherCache(ActiveGPU(), slot.target.Get());
     }
     slot.target.Reset(dev, CreateFrameTexture2D(dev, w, h, format, SDL_GPU_SAMPLECOUNT_1,
                                                 SDL_GPU_TEXTUREUSAGE_COLOR_TARGET |
@@ -1087,8 +1087,9 @@ void ReleaseUnusedPostPasses()
     {
         if ((want & (std::uint64_t{1U} << i)) == 0U && ActiveGPU().res.post_passes[i].target)
         {
-            ClearLightingGatherCache(ActiveGPU());
-            ActiveGPU().res.post_passes[i].ResetTarget();
+            auto& slot = ActiveGPU().res.post_passes[i];
+            ClearLightingGatherCache(ActiveGPU(), slot.target.Get());
+            slot.ResetTarget();
         }
     }
 }
@@ -1565,15 +1566,13 @@ void PrepareLightPipeline(PostPassResource& slot)
                                 kBattleActorSamplers, kBattleActorUbos);
 }
 
-void ResetTransientSceneEffects(GPUContext& gpu, bool clear_particles) noexcept
+void ResetTransientSceneEffects(GPUContext& gpu) noexcept
 {
     ClearBattleImpactPulses();
     ClearRenderLightImpulses();
     ResetLocalLightTracker();
-    if (clear_particles)
-    {
-        ClearParticles();
-    }
+    ClearParticles();
+    gpu.present.scene_fade.Reset();
     gpu.present.cam_delta_valid = false;
     gpu.present.last_weather_tick.reset();
 }
@@ -1595,7 +1594,6 @@ void ClearLightPages(bool preserve_overlays) noexcept
         }
     }
     gpu.present.pending_world_env.reset();
-    ResetTransientSceneEffects(gpu, !preserve_overlays);
 }
 
 SDL_GPUColorTargetBlendState PsxLayerBlendState(std::size_t mode) noexcept
