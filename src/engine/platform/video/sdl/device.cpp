@@ -1832,7 +1832,6 @@ void WarmConfiguredPipelines()
     }
     if (present.BattleRevealEnabled())
     {
-        constexpr std::uint32_t kBattleRevealSamplers = 3U;
         (void)EnsurePostPipeline(PostPass(PostSlot::BattleReveal), kBattleRevealSpv,
                                  kBattleRevealSpvLen, post_fmt, kBattleRevealSamplers, 1U);
     }

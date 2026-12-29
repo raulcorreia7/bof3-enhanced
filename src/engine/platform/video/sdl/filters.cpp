@@ -1141,7 +1141,6 @@ void RunBattleOcclusionReveal(FrameCommands cmd, PassSource& src, const LightVie
     const SDL_GPUTextureFormat post_fmt = ScenePostFmt();
     auto* dst = EnsurePostTarget(slot, static_cast<unsigned>(capped.w),
                                  static_cast<unsigned>(capped.h), post_fmt);
-    constexpr Uint32 kBattleRevealSamplers = 3U;
     auto* pipe = EnsurePostPipeline(slot, kBattleRevealSpv, kBattleRevealSpvLen, post_fmt,
                                     kBattleRevealSamplers);
     if (dst == nullptr || pipe == nullptr)
@@ -1152,8 +1151,18 @@ void RunBattleOcclusionReveal(FrameCommands cmd, PassSource& src, const LightVie
     auto* linear_sampler = gpu.res.linear_sampler.Get();
     auto* scene_sampler =
         (capped.w < src.rect.w || capped.h < src.rect.h) ? linear_sampler : sampler;
-    const std::array<SDL_GPUTextureSamplerBinding, 3> inputs = {
-        {{src.tex, scene_sampler}, {mask, sampler}, {actor_slot.target.Get(), linear_sampler}}};
+    // Ordering determines which parts are hidden. Only glass needs wall depth to
+    // restrict its frost to the same face. A depthless page keeps the dry edge.
+    bool has_depth = false;
+    auto* depth = mode == BattleOcclusionMode::FresnelGlass
+                      ? ResolveSceneDepthTex(cmd, midpoint, page, has_depth, mask)
+                      : mask;
+    const std::array<SDL_GPUTextureSamplerBinding, kBattleRevealSamplers> inputs = {{
+        {src.tex, scene_sampler},
+        {mask, sampler},
+        {actor_slot.target.Get(), linear_sampler},
+        {depth, sampler},
+    }};
     PresentUbo ubo = view.ubo;
     ubo.src_x = static_cast<float>(src.rect.x);
     ubo.src_y = static_cast<float>(src.rect.y);
@@ -1161,9 +1170,14 @@ void RunBattleOcclusionReveal(FrameCommands cmd, PassSource& src, const LightVie
     ubo.src_h = static_cast<float>(src.rect.h);
     ubo.preset = static_cast<float>(mode);
     ubo.disp_h = static_cast<float>(src.Linear());
-    ubo.disp_w =
-        (gpu.present.pages[page].environment.battle_visual_flags & SceneBattleVisBoss) != 0U ? 1.0F
-                                                                                             : 0.0F;
+    ubo.disp_w = has_depth ? 1.0F : 0.0F;
+    if (mode == BattleOcclusionMode::ChrysmEcho)
+    {
+        constexpr unsigned kGlintPeriod = 120U;
+        const auto frame = gpu.present.pages[page].environment.frame;
+        const bool still = gpu.present.light_controls.reduced_motion || gpu.present.flash_reduction;
+        ubo.disp_w = still ? -1.0F : static_cast<float>(frame % kGlintPeriod) / kGlintPeriod;
+    }
     ubo.pad = gpu.present.HdrActive() ? 1.0F : 0.0F;
     DrawFullscreenPassBindings(cmd, pipe, dst, false, capped, inputs, ubo, true);
     src.tex = dst;

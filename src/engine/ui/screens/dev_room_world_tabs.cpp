@@ -2,6 +2,7 @@
 #include "engine/core/math/math.h"
 #include "engine/core/text/strings.h"
 #include "engine/settings/options.h"
+#include "engine/settings/settings_table.h"
 #include "engine/ui/screens/dev_room_internal.h"
 #include "engine/ui/screens/internal.h"
 #include "engine/ui/toolkit/localization.h"
@@ -1258,22 +1259,18 @@ ActionResult ExecuteAction(DevRoomState& st, const runtime::DevRoom& svc, const 
     }
     if (id == kActCycleBattleReveal)
     {
-        if (ov.cfg.host.settings == nullptr)
+        const auto* reveal = FindSetting("display.battle_occlusion_reveal");
+        if (ov.cfg.host.settings == nullptr || !reveal || reveal->choices.empty())
         {
             st.result = "Settings unavailable.";
             ui::detail::PlayUISfx(ov, runtime::SkinSfxID::Error);
             return ActionResult::Failed;
         }
-        static constexpr std::array<const char*, 6> kRevealLabels = {
-            "Off", "Silhouette", "Translucent", "Contour", "Watercolor", "Soft Window",
-        };
-        const int count = static_cast<int>(kRevealLabels.size());
-        const int current =
-            core::math::Clamp(ov.cfg.host.settings->battle_occlusion_reveal, 0, count - 1);
-        const int next = (current + 1) % count;
-        ov.cfg.host.settings->battle_occlusion_reveal = next;
-        st.result = std::format("Battle occlusion reveal: {}",
-                                kRevealLabels[static_cast<std::size_t>(next)]);
+        auto& mode = ov.cfg.host.settings->battle_occlusion_reveal;
+        const auto next = static_cast<std::size_t>(ChoiceIndexForValue(*reveal, mode) + 1);
+        const auto& choice = reveal->choices[next % reveal->choices.size()];
+        mode = choice.value;
+        st.result = std::format("Battle occlusion reveal: {}", choice.label);
         ui::detail::PlayUISfx(ov, runtime::SkinSfxID::Confirm);
         return ActionResult::Done;
     }
