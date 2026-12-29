@@ -63,6 +63,26 @@ void TestDaylight()
     CHECK(RenderDaylightScene(1, 0, SceneMine) == RenderDaylightScene(4, 0, SceneMine));
     const auto ui_pixel = GridIdx(110, 110, kSwapBufferWidth) * 3U;
     CHECK(noon.at(ui_pixel) == night.at(ui_pixel));
+    // Warm sky light must preserve the cool channel of pigmented greens.
+    auto* leaf = AllocPrim<TILE>();
+    SetTile(leaf);
+    setRGB0(leaf, 115, 178, 38);
+    setXY0(leaf, 80, 100);
+    setWH(leaf, 24, 16);
+    g_field_environment = MakeFieldEnv(SceneRoad, 0);
+    platform::gfx::SetFieldEffects({.day_night_cycle = 7});
+    DrawLightScene(false, 100, 0, {}, {leaf});
+    const auto leaves = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    const auto grass = GridIdx(90, 108, kSwapBufferWidth) * 3U;
+    CHECK(leaves.at(grass + 1U) > leaves.at(grass));
+    CHECK(leaves.at(grass + 2U) > 0);
+    platform::gfx::SetFieldEffects({.color_grade = 5});
+    DrawLightScene(false);
+    const auto film = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    const auto edge = GridIdx(5, 12, kSwapBufferWidth) * 3U;
+    const auto middle = GridIdx(145, 117, kSwapBufferWidth) * 3U;
+    CHECK(film.at(edge + 1U) < film.at(middle + 1U));
+    CHECK(film.at(ui_pixel) == noon.at(ui_pixel));
     platform::gfx::SetSceneLighting(0, 2);
     const auto dawn = RenderDaylightScene(1, 0, SceneRoad);
     const auto dusk = RenderDaylightScene(3, 0, SceneRoad);
@@ -2646,9 +2666,9 @@ std::uint32_t ApplyCompanionPbrSceneOverrides()
 void CheckCompanionOcclusion(std::uint16_t clut)
 {
     using namespace platform::gfx;
-    const auto sample = [clut](std::optional<std::uint8_t> ao, bool details, int page)
+    const auto sample = [clut](std::optional<std::uint8_t> ao, bool details, int page, int gi = 2)
     {
-        SetSceneLighting(2, 0, {.diorama_details = details});
+        SetSceneLighting(gi, 0, {.pbr_shading = gi == 0 ? 1 : 0, .diorama_details = details});
         auto source = std::make_unique<CompanionPbrSource>();
         auto* current = source.get();
         source->occlusion = ao;
@@ -2674,6 +2694,8 @@ void CheckCompanionOcclusion(std::uint16_t clut)
     {
         CAPTURE(page);
         CHECK(sample(0U, true, page) < neutral);
+        // Crevices also shade the baked ambient light when GI is disabled.
+        CHECK(sample(0U, true, page, 0) < sample(255U, true, page, 0));
     }
     CHECK(sample(0U, false, 0) == sample(255U, false, 0));
 }
@@ -4364,21 +4386,25 @@ void CheckReceiverVisibility(SDL_GPUTexture* scene, SDL_GPUTexture* clear)
     SDL_GPUTexture* cones = nullptr;
     float phase = 0.0F;
     std::uint8_t incident = 0;
-    const auto sample = [&](int px, int py, const auto& paint, bool ambient = false)
+    const auto upload = [&](const auto& paint)
     {
         constexpr Uint32 kBytes = kWidth * kHeight * gpu::kRgbaBytesPerPixel;
         Uint32 offset = 0;
         auto* data = gpu::MapUploadTransfer(2U * kBytes, offset);
         if (!data)
         {
-            return -1;
+            return false;
         }
         std::fill_n(data, 2U * kBytes, 0);
         paint(data, data + kBytes);
         auto& res = gpu::ActiveGPU().res;
         SDL_UnmapGPUTransferBuffer(res.device.get(), res.upload_transfer.Get());
-        if (!gpu::UploadTransferToTexture(mask, offset, kWidth, view.rect) ||
-            !gpu::UploadTransferToTexture(depth, offset + kBytes, kWidth, view.rect))
+        return gpu::UploadTransferToTexture(mask, offset, kWidth, view.rect) &&
+               gpu::UploadTransferToTexture(depth, offset + kBytes, kWidth, view.rect);
+    };
+    const auto sample = [&](int px, int py, const auto& paint, bool ambient = false)
+    {
+        if (!upload(paint))
         {
             return -1;
         }
@@ -4646,6 +4672,54 @@ void CheckReceiverVisibility(SDL_GPUTexture* scene, SDL_GPUTexture* clear)
         mod.local_params[0][2] = 1;
         CHECK(edge(behind) == soft);
     }
+
+    // A half-pixel widescreen crop must keep a lamp centered. An uncovered
+    // column keeps its own paint without a bright halo on the night floor.
+    constexpr int kSpan = 2 * (kWidth - 1);
+    gpu::PostPassResource pass{};
+    auto* out = gpu::EnsurePostTarget(pass, kSpan, 1);
+    auto* shader = gpu::EnsurePostPipeline(pass, platform::gfx::kFieldEffectsSpv,
+                                           platform::gfx::kFieldEffectsSpvLen,
+                                           SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, 3U, 2U);
+    const bool ready = shader && out &&
+                       upload(
+                           [&](auto* data, auto*)
+                           {
+                               for (int i = 0; i < kWidth * kHeight; ++i)
+                               {
+                                   const int x = i % kWidth;
+                                   data[4 * i] = x == kReceiver ? kFloor : 0;
+                                   data[4 * i + 3] = x == kWall ? 0 : kFloor;
+                               }
+                           });
+    CHECK(ready);
+    if (!ready)
+    {
+        return;
+    }
+    auto* sampler = gpu::ActiveGPU().res.sampler.Get();
+    const std::array<SDL_GPUTextureSamplerBinding, 3> inputs = {
+        {{scene, sampler}, {mask, sampler}, {depth, sampler}}};
+    constexpr unsigned kDaylight = 1U << 16U;
+    gpu::FieldUbo field{.base = {.src_w = 1,
+                                 .src_h = 1,
+                                 .tex_w = 0.5F,
+                                 .dst_w = kWidth - 1,
+                                 .dst_h = kHeight,
+                                 .preset = kDaylight},
+                        .extra_w = 0.75F};
+    const gpu::FieldModUbo sky{.tint_params = {1, 1, 1, 0}};
+    gpu::DrawFullscreenPassUbos(gpu::AcquireCmd(), shader, out, true, {0, 0, kSpan, 1}, inputs,
+                                &field, sizeof(field), &sky, sizeof(sky));
+    std::array<std::uint8_t, kSpan * gpu::kRgbaBytesPerPixel> row{};
+    CHECK(gpu::DownloadTextureRegion(out, 0, 0, kSpan, 1, row.data()));
+    const auto red = [&](int x)
+    { return row.at(static_cast<std::size_t>(x) * gpu::kRgbaBytesPerPixel); };
+    CHECK(red(2 * kWall) == 112);
+    CHECK(red(2 * kWall - 2) == red(4));
+    CHECK(red(2 * kWall + 1) == red(4));
+    CHECK(red(2 * kReceiver) > red(4));
+    CHECK(red(2 * kReceiver - 1) == red(2 * kReceiver));
 }
 
 // An indoor matte surface sees two lamps through the same neutral cascade field.
@@ -4740,6 +4814,17 @@ void CheckLightReceivers()
     mod.key = {};
     CHECK(render(white, 2)[0] == edge[1]);
     CheckReceiverVisibility(scene, clear);
+
+    // A fully wet porous floor and a polished tile must remain distinct.
+    gpu::GPUTextureHandle polished, stone;
+    mod.key = {0, 0, -1, 0};
+    mod.depth_wet_params = {1, 0, 1, 1};
+    ubo.dst_w = 1;
+    normal = gpu::EnsureFallbackTex(gpu::AcquireCmd(), polished, {128, 128, 45, 128});
+    const auto glaze = sample(white);
+    normal = gpu::EnsureFallbackTex(gpu::AcquireCmd(), stone, {128, 128, 240, 128});
+    CHECK(glaze[0] > sample(white)[0]);
+    normal = normals.Get();
 
     // A one-texel swatch receives uniform incident light. The actor owns the
     // combined reflected and decorative highlight budget even on an HDR target.

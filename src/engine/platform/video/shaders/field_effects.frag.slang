@@ -61,17 +61,19 @@ float4 shadeField(FragmentInput input)
     float4 result = scene.SampleLevel(sceneUv, 0.0);
     result.rgb = fieldRgb(result.rgb);
     float4 tag = visibleSurface(p, result.a);
-    float2 pCell = floor(p) + 0.5;
-    if (tag.a < 0.1)
+    // At fractional widescreen offsets a logical center can lie on a
+    // whole pixel. Use the same physical cell as the resolved mask.
+    float2 pCell = floor(maskRect.xy + p) + 0.5 - maskRect.xy;
+    // Uncovered texels cannot suppress the sky grade on adjacent scenery.
+    // Only effects that travel across the surface need an interior guard.
+    if (tag.a < kFirstReceiver)
         return result;
 
-    float aR = surfaceClamped(pCell + float2( 1.0,  0.0)).a;
-    float aL = surfaceClamped(pCell + float2(-1.0,  0.0)).a;
-    float aD = surfaceClamped(pCell + float2( 0.0,  1.0)).a;
-    float aU = surfaceClamped(pCell + float2( 0.0, -1.0)).a;
-    float minNeighborA = min(min(aR, aL), min(aD, aU));
-    if (minNeighborA < 0.1)
-        return result;
+    float4 right = surfaceClamped(pCell + float2( 1.0,  0.0));
+    float4 left = surfaceClamped(pCell + float2(-1.0,  0.0));
+    float4 down = surfaceClamped(pCell + float2( 0.0,  1.0));
+    float4 up = surfaceClamped(pCell + float2( 0.0, -1.0));
+    float minNeighborA = min(min(right.a, left.a), min(down.a, up.a));
 
     float3 base = result.rgb;
     float visibility = smoothstep(0.04, 0.20, max3(base));
@@ -81,9 +83,9 @@ float4 shadeField(FragmentInput input)
     int palette = (flags >> 11) & 15;
     float sunPhase = camera.w;
     float sunSin = sunPhase >= 0.0 ? sin(sunPhase * kTwoPi) : 1.0;
-    bool spellEmit = abs(tag.a - (253.0 / 255.0)) <= 0.003;
-    bool actor = tag.a < 0.9;
-    bool ground = tag.a > 0.98 && !spellEmit;
+    bool spellEmit = int(round(tag.a * 255.0)) == kSpellCoverage;
+    bool actor = actorCoverage(tag.a);
+    bool ground = tag.a >= kGroundCoverage;
     float2 maskToSrc = srcRect.zw / max(maskRect.zw, float2(1.0, 1.0));
     float outScale = max(maskToSrc.y, 1.0);
     float aa = 1.0 / outScale;
@@ -93,11 +95,11 @@ float4 shadeField(FragmentInput input)
     // Refraction and reflection sample the same ungraded scene as the receiver.
     // Daylight, color grades and tint apply once to the complete surface.
     // Keep wave glints inside the opaque surface.
-    float waterScale = (flags & 64) != 0 && minNeighborA > 253.5 / 255.0 ? fxScale.z : 0.0;
+    float waterScale = (flags & 64) != 0 && minNeighborA >= kGroundCoverage ? fxScale.z : 0.0;
     if (ground && (waterScale > 0.0 || reflectParams.x > 0.001))
         base = fieldSurface(p, t, maskToSrc, base, reflectiveCoverage(tag), sunSin, waterScale);
 
-    bool interiorGround = ground && minNeighborA > 0.98 &&
+    bool interiorGround = ground && minNeighborA >= kGroundCoverage &&
                           pCell.x >= 1.0 && pCell.y >= 1.0 &&
                           pCell.x < maskRect.z - 1.0 && pCell.y < maskRect.w - 1.0;
     if ((flags & 32768) != 0 && interiorGround)
@@ -109,7 +111,7 @@ float4 shadeField(FragmentInput input)
         float dayMix = 0.0;
         if (doDaylight)
         {
-            float emitLin = smoothEmitEnergy(p, tag.a);
+            float emitLin = smoothEmitEnergy(p, pCell, tag, left, right, up, down);
             float pixelGlow = smoothstep(0.28, 0.85, max3(base));
             float protect = smoothstep(0.05, 0.55, emitLin) * pixelGlow;
             float coreGlow =
@@ -137,6 +139,9 @@ float4 shadeField(FragmentInput input)
                                : linearToSrgb(srgbToLinear(base) * multiplier);
     }
 
+    if (palette == kFilmicNeutral && !spellEmit)
+        base *= filmFalloff(vUv, base, max3(tag.rgb));
+
     float2 cam = camera.xy;
     float yaw = camera.z;
     int mode = int(styleParams.x + 0.5);
@@ -161,7 +166,9 @@ float4 shadeField(FragmentInput input)
         float heightBias = exp(-max(1.0 - vUv.y, 0.0) * 1.15);
         float fogAmt = fogParams.a * clamp(0.25 + 0.75 * heightBias, 0.25, 1.0);
         float depth = sampleViewDepth(p);
-        if (fxScale.x > 0.5 && styleParams.w >= 0.0)
+        if (fxScale.x > 0.5 && (styleParams.w < 0.0 || depth <= 0.0))
+            fogAmt = 0.0;
+        else if (fxScale.x > 0.5)
         {
             // Prefer a stable world anchor. Camera-only scenes can still supply a visible floor.
             float floorZ = styleParams.w;
@@ -173,7 +180,11 @@ float4 shadeField(FragmentInput input)
                                      sampleViewDepth(at + dx));
             }
             float relativeZ = floorZ > 0.0 ? depth / floorZ - 1.0 : 0.0;
-            float optical = max(relativeZ - 0.025, 0.0) * fogParams.a * (0.95 + 0.55 * heightBias);
+            // The interval behind the party starts clear and gains density
+            // continuously, even as the camera crosses a step.
+            float travel = max(relativeZ - 0.025, 0.0);
+            float optical = travel * smoothstep(0.0, 0.075, travel) *
+                            fogParams.a * (1.07 + 0.58 * heightBias);
             fogAmt = (1.0 - exp2(-optical * kLog2E)) * (1.0 - smoothstep(0.01, 0.22, max3(tag.rgb)));
         }
         else if (depth > 0.0 && styleParams.w >= 0.0)
@@ -186,10 +197,12 @@ float4 shadeField(FragmentInput input)
         if (doDaylight)
         {
             float sunHorizon = pow(clamp(1.0 - abs(vUv.y - 0.18) * 1.8, 0.0, 1.0), 4.0);
-            float twilight = smoothstep(-0.30, 0.05, sunSin);
-            float3 scatterCol = lerp(float3(0.55, 0.66, 0.88), float3(1.0, 0.86, 0.62), twilight);
-            float scatterGain = lerp(0.16, 0.28, twilight);
-            fogCol = lerp(fogCol, scatterCol, sunHorizon * scatterGain);
+            float twilight = 1.0 - smoothstep(0.0, 0.80, abs(sunSin));
+            float day = smoothstep(-0.65, 0.5, sunSin);
+            float3 sky = lerp(float3(0.34, 0.42, 0.66), float3(0.72, 0.83, 0.98), day);
+            float cloud = saturate(6.0 * weatherCover(mode) * abs(styleParams.y));
+            float3 scatter = lerp(sky, float3(1.0, 0.78, 0.58), twilight * (1.0 - cloud));
+            fogCol = lerp(fogCol, scatter, sunHorizon * (0.18 + 0.14 * twilight));
         }
         float dither = (interleavedGradientNoise(input.fragCoord.xy) - 0.5) * (1.0 / 255.0);
         if (fxScale.x > 0.5)

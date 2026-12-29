@@ -423,6 +423,20 @@ float3 detail(int2 fragPx, int2 srcMin, int2 srcMax, float3 base)
                         float3(0.028, 0.028, 0.028));
 }
 
+float filmFalloff(float2 uv, float3 color, float emission)
+{
+    // Edge width follows image height. A panorama keeps the same width
+    // of shade at each side instead of stretching it across the field.
+    float2 margin = min(uv, 1.0 - uv) * maskRect.zw;
+    float2 edge = 1.0 - smoothstep(float2(0.0), float2(0.53, 0.32) * maskRect.w, margin);
+    float frame = 0.44 * edge.x + 0.29 * edge.y + 0.27 * edge.x * edge.y;
+    float subject = (1.0 - smoothstep(0.60, 0.95, max3(color))) *
+                    (1.0 - smoothstep(0.0, 0.18, emission));
+    return 1.0 - 0.095 * frame * subject;
+}
+
+static const int kFilmicNeutral = 5;
+
 float3 applyGradeOklab(float3 lab, int mode)
 {
     float lWeight = smoothstep(0.03, 0.35, lab.x);
@@ -445,10 +459,15 @@ float3 applyGradeOklab(float3 lab, int mode)
         lab.yz *= 0.86;
         lab.x = lerp(lab.x, 0.04 + lab.x * 0.93, lWeight);
     }
-    else if (mode == 5)
+    else if (mode == kFilmicNeutral)
     {
-        lab.x = clamp(lerp(lab.x, lab.x * lab.x * (3.0 - 2.0 * lab.x), 0.10), 0.0, 1.0);
-        lab.yz *= 0.98;
+        // Cool ink and warm paper meet at a neutral midtone. The extremes
+        // stay anchored so black outlines and chalk white remain legible.
+        float key = smoothstep(0.27, 0.85, lab.x);
+        float dye = lWeight * (1.0 - smoothstep(0.88, 1.0, lab.x));
+        float2 tint = lerp(float2(-0.003, -0.009), float2(0.004, 0.011), key);
+        lab.yz = lab.yz * 0.98 + tint * dye;
+        lab.x = lerp(lab.x, smoothstep(0.0, 1.0, lab.x), 0.14);
     }
     else if (mode == 6)
     {
@@ -468,151 +487,159 @@ float3 applyGradeOklab(float3 lab, int mode)
     return lab;
 }
 
-void computeDaylightParams(float phaseNorm, float alt, out float3 kelvinTint,
-                           out float lScale, out float chromaScale,
-                           out float2 nightDawnGoldenTint, out float duskW)
+// The directional key and the color pass share one solar arc. Blend
+// linear white points rather than temperatures, so the two branches of
+// the Kelvin fit never introduce a step as the clock crosses twilight.
+struct SkyGrade
 {
-    float cosA = cos(phaseNorm * kTwoPi);
-    float dayW = smoothstep(-0.22, 0.58, alt);
-    float nightW = 1.0 - smoothstep(-0.62, 0.14, alt);
-    float horizonW = exp2(-(alt * alt) * (kLog2E / 0.13));
-    float dawnW = horizonW * smoothstep(-0.25, 0.65, cosA);
-    duskW = horizonW * smoothstep(-0.25, 0.65, -cosA);
-    float goldenDelta = phaseNorm - 0.41;
-    goldenDelta -= round(goldenDelta);
-    float goldenW = exp2(-(goldenDelta * goldenDelta) * (kLog2E / 0.0085));
+    float3 white;
+    float2 shade;
+    float2 sun;
+    float lightness;
+    float chroma;
+};
 
-    float kelvin = lerp(9400.0, 6350.0, dayW);
-    kelvin = lerp(kelvin, 3850.0, goldenW * 0.78);
-    kelvin = lerp(kelvin, 4200.0, dawnW * 0.72);
-    kelvin = lerp(kelvin, 3150.0, duskW * 0.80);
-    kelvinTint = lerp(float3(1.0, 1.0, 1.0), kelvinBalance(kelvin), 0.48);
+SkyGrade skyGrade(float phase, float altitude)
+{
+    float morning = smoothstep(-0.2, 0.2, cos(phase * kTwoPi));
+    float horizon = 1.0 - smoothstep(0.0, 0.64, abs(altitude));
+    float dawn = horizon * morning;
+    float dusk = horizon - dawn;
+    float day = smoothstep(-0.45, 0.65, altitude);
+    float night = 1.0 - smoothstep(-0.65, 0.04, altitude);
+    float golden = (1.0 - morning) * smoothstep(0.02, 0.46, altitude) *
+                   (1.0 - smoothstep(0.60, 0.98, altitude));
 
-    lScale = lerp(0.58, 1.01, dayW);
-    lScale = lerp(lScale, 0.94, dawnW * 0.55);
-    lScale = lerp(lScale, 0.99, goldenW * 0.45);
-    lScale = lerp(lScale, 0.85, duskW * 0.65);
+    SkyGrade grade;
+    float3 neutral = float3(1.0);
+    grade.white = lerp(neutral, kelvinBalance(9400.0), 0.42 * night);
+    grade.white = lerp(grade.white, kelvinBalance(4950.0), 0.31 * dawn);
+    grade.white = lerp(grade.white, kelvinBalance(4050.0), 0.40 * golden);
+    grade.white = lerp(grade.white, kelvinBalance(3650.0), 0.38 * dusk);
+    grade.lightness = lerp(0.605, 1.0, day);
+    grade.lightness = lerp(grade.lightness, 0.87, dawn);
+    grade.lightness = lerp(grade.lightness, 0.82, dusk);
+    grade.lightness = lerp(grade.lightness, 0.98, golden);
+    grade.chroma = lerp(0.73, 1.0, day);
+    // Warm faces of the scenery keep a cooler reflected sky in their crevices.
+    grade.shade = float2(-0.007, -0.031) * night + float2(0.004, -0.012) * dawn +
+                  float2(0.011, -0.024) * dusk + float2(-0.002, -0.010) * golden;
+    grade.sun = float2(-0.006, -0.030) * night + float2(0.018, 0.012) * dawn +
+                float2(0.032, 0.022) * dusk + float2(0.012, 0.025) * golden;
 
-    chromaScale = lerp(0.74, 1.02, dayW);
-    chromaScale = lerp(chromaScale, 1.08, goldenW * 0.5);
-
-    nightDawnGoldenTint = float2(-0.011, -0.042) * nightW + float2(0.018, 0.010) * dawnW +
-                          float2(0.014, 0.032) * goldenW;
-
-    int timeVariant = int(styleParams.z + 0.5);
-    if (timeVariant == 1)
+    int variant = int(styleParams.z + 0.5);
+    if (variant == 1)
     {
-        kelvinTint = lerp(float3(1.0, 1.0, 1.0), kelvinBalance(10800.0), 0.62);
-        lScale = 0.72;
-        chromaScale = 0.86;
-        nightDawnGoldenTint = float2(-0.012, -0.052);
-        duskW = 0.0;
+        grade.white = lerp(neutral, kelvinBalance(10800.0), 0.62);
+        grade.lightness = 0.72;
+        grade.chroma = 0.86;
+        grade.shade = float2(-0.010, -0.037);
+        grade.sun = float2(0.006, -0.022);
     }
-    else if (timeVariant == 2)
+    else if (variant == 2)
     {
-        kelvinTint = lerp(float3(1.0, 1.0, 1.0), kelvinBalance(7400.0), 0.36);
-        lScale = 0.90;
-        chromaScale = 0.78;
-        nightDawnGoldenTint = float2(-0.004, -0.014);
-        duskW = 0.0;
+        grade.white = lerp(neutral, kelvinBalance(7400.0), 0.36);
+        grade.lightness = 0.90;
+        grade.chroma = 0.78;
+        grade.shade = float2(-0.004, -0.014);
+        grade.sun = float2(0.0, -0.006);
     }
-    else if (timeVariant == 3)
+    else if (variant == 3)
     {
-        kelvinTint = lerp(float3(1.0, 1.0, 1.0), float3(1.24, 0.68, 0.72), 0.55);
-        lScale = 0.64;
-        chromaScale = 0.94;
-        nightDawnGoldenTint = float2(0.036, 0.010);
-        duskW = 0.0;
+        grade.white = float3(1.132, 0.824, 0.846);
+        grade.lightness = 0.64;
+        grade.chroma = 0.94;
+        grade.shade = float2(0.020, -0.012);
+        grade.sun = float2(0.041, 0.014);
     }
+    return grade;
 }
 
-float3 applyDaylightOklab(float3 lab, float lScale, float chromaScale,
-                          float2 nightDawnGoldenTint, float duskW)
+// Compress chroma just before a channel would go negative. Component
+// clipping otherwise turns different painted greens into one yellow at dusk.
+float3 fitPaintGamut(float3 rgb, float3 paint)
 {
-    float midGate = smoothstep(0.035, 0.42, lab.x);
-    float2 tint =
-        nightDawnGoldenTint + lerp(float2(0.006, -0.022), float2(0.030, 0.024), lab.x) * duskW;
-    lab.x = clamp(lab.x * lScale, 0.0, 1.0);
-    lab.yz = lab.yz * chromaScale + tint * midGate;
-    return lab;
+    float y = max(luma709(rgb), 0.0);
+    float3 knee = min(0.08 * y, 0.4 * paint);
+    float3 over = max(knee - rgb, 0.0);
+    float3 loss = over * over / max(1e-10, (y - rgb) * (knee + over));
+    float3 mapped = lerp(rgb, float3(y), saturate(max3(loss)));
+    // A colored highlight rolls towards white without dropping the weaker
+    // channels. The knee never catches a channel in the original paint.
+    float3 start = max(0.82, paint);
+    float3 excess = max(mapped - start, 0.0);
+    float3 roll = excess * excess / max(1e-8, mapped * (1.0 - start + excess));
+    return mapped * (1.0 - max3(roll));
 }
 
-float3 gradeAndDaylight(float3 base, int palette, float sunPhase, float sunSin, float dayMix)
+float3 gradeAndDaylight(float3 base, int palette, float phase, float altitude, float dayMix)
 {
-    float3 lin = srgbToLinear(base);
-    if (palette != 0 && dayMix <= 0.0)
+    if (dayMix <= 0.0 && palette == 0)
+        return base;
+    float3 paint = srgbToLinear(base);
+    float3 lab = linearToOklab(paint);
+    if (palette != 0)
+        lab = applyGradeOklab(lab, palette);
+    float3 white = 1.0;
+    if (dayMix > 0.0)
     {
-        return linearToSrgb(oklabToLinear(applyGradeOklab(linearToOklab(lin), palette)));
+        SkyGrade grade = skyGrade(phase, altitude);
+        // Weather trades direct warmth for diffuse skylight. Use the same
+        // strength when particles are suppressed by the accessibility settings.
+        float clouds = saturate(5.5 * weatherCover(int(styleParams.x + 0.5)) * abs(styleParams.y));
+        float key = smoothstep(0.24, 0.74, lab.x);
+        float ink = smoothstep(0.03, 0.36, lab.x);
+        // White paper reflects daylight without taking the full sunset dye.
+        float paper = smoothstep(0.86, 1.0, lab.x) * smoothstep(0.74, 0.98, grade.lightness);
+        float warmth = (1.0 - 0.56 * paper) * dayMix;
+        float2 tint = lerp(grade.shade, grade.sun, key);
+        tint = lerp(tint, float2(-0.004, -0.012), clouds);
+        lab.yz *= lerp(1.0, grade.chroma * (1.0 - 0.12 * clouds), dayMix);
+        lab.yz += tint * (ink * warmth);
+        lab.x *= lerp(1.0, grade.lightness, dayMix);
+        float balance = lerp(0.20, 1.0, key) * (1.0 - clouds) * warmth;
+        white = lerp(white, grade.white, balance);
     }
-    float3 kelvinTint;
-    float lScale;
-    float chromaScale;
-    float2 baseTint;
-    float duskW;
-    computeDaylightParams(sunPhase, sunSin, kelvinTint, lScale, chromaScale, baseTint, duskW);
-    if (palette == 0)
-    {
-        float3 lab = applyDaylightOklab(linearToOklab(lin * kelvinTint), lScale, chromaScale,
-                                        baseTint, duskW);
-        return lerp(base, linearToSrgb(oklabToLinear(lab)), dayMix);
-    }
-    float3 lab = applyGradeOklab(linearToOklab(lin), palette);
-    float3 dayLab = applyDaylightOklab(lab, lScale, chromaScale, baseTint, duskW);
-    return linearToSrgb(oklabToLinear(lerp(lab, dayLab, dayMix)) *
-                        lerp(float3(1.0, 1.0, 1.0), kelvinTint, dayMix));
+    float3 color = oklabToLinear(lab) * white;
+    return linearToSrgb(fitPaintGamut(color, paint));
 }
 
-float sampleEmitLin(float2 p, float tag, float depth, float2 q)
+float emitterTap(float2 center, float tag, float depth, float2 offset, float3 rgb)
 {
-    if (!sameReceiver(p, tag, depth, q))
-        return -1.0;
-    float4 s = surface(q);
-    float pk = max3(s.rgb);
-    return pk * pk;
+    float peak = max3(rgb);
+    return sameReceiver(center, tag, depth, center + offset) ? peak * peak : -1.0;
 }
 
-float smoothEmitEnergy(float2 p, float tag)
+// The bilinear footprint shares two of its taps with the axial filter.
+// All offsets start at logical centers. Adding one to a fractional coordinate
+// just below a texel boundary can otherwise land two cells away.
+float smoothEmitEnergy(float2 p, float2 center, float4 tag, float4 left, float4 right,
+                       float4 up, float4 down)
 {
-    float depth = sampleViewDepth(p);
-    float2 base = floor(p - 0.5) + 0.5;
-    float2 f = clamp(p - 0.5 - floor(p - 0.5), float2(0.0, 0.0), float2(1.0, 1.0));
-    float bSum = 0.0;
-    float bW = 0.0;
-    float bw[4] = {
-        (1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y),
-        (1.0 - f.x) * f.y, f.x * f.y
-    };
-    static const float2 bo[4] = {
-        float2(0.0, 0.0), float2(1.0, 0.0), float2(0.0, 1.0), float2(1.0, 1.0)
-    };
-    for (int i = 0; i < 4; ++i)
-    {
-        float e = sampleEmitLin(p, tag, depth, base + bo[i]);
-        if (e >= 0.0)
-        {
-            bSum += e * bw[i];
-            bW += bw[i];
-        }
-    }
-    float sum = 0.0;
-    float wSum = 0.0;
-    if (bW > 1e-4)
-    {
-        sum += (bSum / bW) * 0.56;
-        wSum += 0.56;
-    }
-    static const float2 cardinals[4] = {
-        float2(1.0, 0.0), float2(-1.0, 0.0),
-        float2(0.0, 1.0), float2(0.0, -1.0)
-    };
-    for (int i = 0; i < 4; ++i)
-    {
-        float e = sampleEmitLin(p, tag, depth, p + cardinals[i]);
-        if (e >= 0.0)
-        {
-            sum += e * 0.11;
-            wSum += 0.11;
-        }
-    }
-    return wSum > 1e-4 ? (sum / wSum) : 0.0;
+    float2 delta = clamp(p - center, -0.5, 0.5);
+    // The logical center may change at a cutout edge. visibleSurface
+    // deliberately leaves its RGB empty to avoid borrowing a fixture.
+    float2 diagonal = sign(delta);
+    float3 corner = surfaceClamped(center + diagonal).rgb;
+    float3 nearby = max(max(left.rgb, right.rgb), max(up.rgb, down.rgb));
+    if (!any(max(nearby, max(tag.rgb, corner)) > 0.0))
+        return 0.0;
+
+    float z = sampleViewDepth(center);
+    float4 axial = float4(emitterTap(center, tag.a, z, float2(-1, 0), left.rgb),
+                          emitterTap(center, tag.a, z, float2( 1, 0), right.rgb),
+                          emitterTap(center, tag.a, z, float2( 0,-1), up.rgb),
+                          emitterTap(center, tag.a, z, float2( 0, 1), down.rgb));
+    float peak = max3(tag.rgb);
+    float4 taps = float4(peak * peak, delta.x < 0.0 ? axial.x : axial.y,
+                         delta.y < 0.0 ? axial.z : axial.w,
+                         emitterTap(center, tag.a, z, diagonal, corner));
+    float2 f = abs(delta);
+    float4 weight = float4(1.0 - f.x, f.x, 1.0 - f.x, f.x) *
+                    float4(1.0 - f.y, 1.0 - f.y, f.y, f.y);
+    // The center always belongs to this receiver and weighs at least one quarter.
+    float local = dot(max(taps, 0.0), weight) / dot(step(0.0, taps), weight);
+    const float4 side = float4(0.11);
+    return (0.56 * local + dot(max(axial, 0.0), side)) /
+           (0.56 + dot(step(0.0, axial), side));
 }
