@@ -138,8 +138,25 @@ void CheckRealDiscSkin(const char* disc_env)
         return;
     }
     CheckRetailArchive(*disc);
+    const runtime::AbiDiscReader disc_reader{
+        .user = disc.get(),
+        .read_file = [](void* user, const char* path, std::size_t path_len,
+                        runtime::AbiBufferSink out) noexcept -> bool
+        {
+            auto* d = static_cast<psx::IDiscSource*>(user);
+            if (d == nullptr || (path_len > 0U && path == nullptr))
+            {
+                return false;
+            }
+            const auto bytes = d->ReadFile(path != nullptr ? std::string_view(path, path_len)
+                                                           : std::string_view{});
+            return bytes.has_value() && out.Write(bytes->data(), bytes->size());
+        },
+    };
+    const runtime::UISkinProviderApi& skin_api = bof3::UISkinProvider();
     runtime::BakedUISkin real_skin;
-    CHECK(bof3::UISkinProvider().Bake(*disc, real_skin));
+    CHECK(skin_api.bake != nullptr);
+    CHECK(skin_api.bake(skin_api.ctx, disc_reader, runtime::MakeBakedSkinSink(real_skin)));
     CHECK(real_skin.Valid());
     CHECK(real_skin.window_frame.Valid());
     CHECK(real_skin.scrollbar_thumb.Valid());

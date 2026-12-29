@@ -415,11 +415,11 @@ void TestSharedXaAndEmiMount()
         psx::DiscCatalogEntry{"LOGO/MOVIE.STR", 13U, psx::kXaSectorSize * 2U, "", true},
     };
     game.catalog.files = kCatalog;
-    game.resolve_asset = [](std::string_view, std::size_t, std::span<const std::uint8_t>,
-                            std::uint32_t& offset, std::uint32_t& size)
+    game.resolve_asset = [](const char*, std::size_t, std::size_t, const std::uint8_t*, std::size_t,
+                            std::uint32_t* offset, std::uint32_t* size) noexcept
     {
-        offset = 0;
-        size = psx::kSectorSize;
+        *offset = 0;
+        *size = psx::kSectorSize;
         return true;
     };
     auto disc = runtime::WrapDiscWithEmiOverrides(
@@ -445,11 +445,11 @@ void TestVanillaDiscDeterminismBypass()
 {
     auto vfs = std::make_shared<runtime::AssetSource>();
     runtime::Game game{};
-    game.resolve_asset = [](std::string_view, std::size_t, std::span<const std::uint8_t>,
-                            std::uint32_t& offset, std::uint32_t& size) -> bool
+    game.resolve_asset = [](const char*, std::size_t, std::size_t, const std::uint8_t*, std::size_t,
+                            std::uint32_t* offset, std::uint32_t* size) noexcept -> bool
     {
-        offset = psx::kSectorSize;
-        size = psx::kSectorSize;
+        *offset = psx::kSectorSize;
+        *size = psx::kSectorSize;
         return true;
     };
 

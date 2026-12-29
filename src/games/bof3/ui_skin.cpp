@@ -918,35 +918,41 @@ std::uint64_t CombineSkinHashes(std::uint64_t first_hash,
     return core::hash::HashCombine64(first_hash, core::hash::Fnv1a64(start_emi));
 }
 
-class UISkinProviderImpl final : public runtime::IUISkinProvider
+bool UISkinSourceHash(const void* /*ctx*/, runtime::AbiDiscReader disc,
+                      std::uint64_t* out_hash) noexcept
 {
-public:
-    [[nodiscard]] std::optional<std::uint64_t> SourceHash(psx::IDiscSource& disc) const override
+    if (out_hash == nullptr)
     {
-        const auto first = disc.ReadFile(kFirstEmiPath);
-        if (!first || first->empty())
-        {
-            return std::nullopt;
-        }
-        const auto start = disc.ReadFile(kStartEmiPath);
-        const std::span<const std::uint8_t> start_span =
-            start ? std::span<const std::uint8_t>(*start) : std::span<const std::uint8_t>{};
-        return CombineSkinHashes(core::hash::Fnv1a64(*first), start_span);
+        return false;
     }
+    std::vector<std::uint8_t> first;
+    if (!disc.ReadFileInto(kFirstEmiPath, first) || first.empty())
+    {
+        return false;
+    }
+    std::vector<std::uint8_t> start;
+    (void)disc.ReadFileInto(kStartEmiPath, start);
+    *out_hash = CombineSkinHashes(core::hash::Fnv1a64(first), start);
+    return true;
+}
 
-    [[nodiscard]] bool Bake(psx::IDiscSource& disc, runtime::BakedUISkin& out) const override
+bool UISkinBake(const void* /*ctx*/, runtime::AbiDiscReader disc,
+                runtime::AbiSkinSink out_skin) noexcept
+{
+    std::vector<std::uint8_t> first;
+    if (!disc.ReadFileInto(kFirstEmiPath, first) || first.empty())
     {
-        const auto first = disc.ReadFile(kFirstEmiPath);
-        if (!first || first->empty())
-        {
-            return false;
-        }
-        const auto start = disc.ReadFile(kStartEmiPath);
-        const std::span<const std::uint8_t> start_span =
-            start ? std::span<const std::uint8_t>(*start) : std::span<const std::uint8_t>{};
-        return bof3::BakeUISkin(*first, start_span, out);
+        return false;
     }
-};
+    std::vector<std::uint8_t> start;
+    (void)disc.ReadFileInto(kStartEmiPath, start);
+    runtime::BakedUISkin baked;
+    if (!bof3::BakeUISkin(first, start, baked))
+    {
+        return false;
+    }
+    return runtime::EmitBakedSkinToSink(baked, out_skin);
+}
 
 }
 
@@ -1022,9 +1028,12 @@ bool BakeFirstEmiSkin(std::span<const std::uint8_t> first_emi, runtime::BakedUIS
     return BakeUISkin(first_emi, {}, out);
 }
 
-const runtime::IUISkinProvider& UISkinProvider()
+const runtime::UISkinProviderApi& UISkinProvider() noexcept
 {
-    static const UISkinProviderImpl s_provider;
+    static constexpr runtime::UISkinProviderApi s_provider{
+        .source_hash = &UISkinSourceHash,
+        .bake = &UISkinBake,
+    };
     return s_provider;
 }
 

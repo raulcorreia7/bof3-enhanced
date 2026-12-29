@@ -89,8 +89,8 @@ int RunDoctor(const Options& options, const runtime::Game& game)
     const core::RuntimeModuleInfo mod_info = core::GetActiveGameModuleInfo();
     const core::os::ProcessBinaryInfo bin_info = core::os::ReadProcessBinaryInfo();
 
-    std::printf("%.*s (%.*s) Diagnostics\n", static_cast<int>(game.title.size()), game.title.data(),
-                static_cast<int>(game.serial.size()), game.serial.data());
+    std::printf("%s (%s) Diagnostics\n", game.title != nullptr ? game.title : "",
+                game.serial != nullptr ? game.serial : "");
     std::printf("Engine:        %s (%s, %s, %s)\n", build.version, build.git_commit,
                 build.build_type, build.compiler);
     std::printf("Game module:   %s %s (%s, ABI %u)\n", mod_info.id.c_str(),

@@ -25,13 +25,60 @@ struct GameModuleProbeInfo
     std::string decomp_git_commit;
     std::string decomp_git_commit_full;
     std::uint32_t abi_version = 0U;
+    std::uint32_t min_engine_abi = 0U;
+    std::uint32_t max_engine_abi = 0U;
     GameModuleEdition edition = GameModuleEdition::kUnknown;
     std::filesystem::path path;
 };
 
+struct GameModuleHotfixValidationOptions
+{
+    std::string current_module_version{};
+    std::string expected_module_id{};
+    bool allow_same_version = false;
+};
+
+struct GameModuleInstallResult
+{
+    bool ok = false;
+    bool had_previous = false;
+    GameModuleProbeInfo probed{};
+    std::filesystem::path installed_path;
+    std::filesystem::path backup_path;
+    std::string message;
+};
+
 [[nodiscard]] std::string DefaultGameModuleFilename(bool android_soname);
 
+[[nodiscard]] std::filesystem::path GameModuleBackupPath(const std::filesystem::path& module_path);
+
+[[nodiscard]] std::expected<GameModuleProbeInfo, GameModuleError>
+ValidateGameModuleHotfixCandidate(const std::filesystem::path& candidate_path,
+                                  const GameModuleHost& host, const SharedLibraryOps& ops,
+                                  const GameModuleHotfixValidationOptions& options = {});
+
+[[nodiscard]] GameModuleInstallResult
+InstallValidatedGameModule(const std::filesystem::path& candidate_path,
+                           const std::filesystem::path& target_module_path,
+                           const GameModuleHost& host, const SharedLibraryOps& ops,
+                           const GameModuleHotfixValidationOptions& options = {});
+
+[[nodiscard]] bool RollbackGameModule(const std::filesystem::path& module_path,
+                                      std::string& error_out);
+
 class GameModuleSlot;
+
+struct GameModuleStartupLoadResult
+{
+    std::unique_ptr<GameModuleSlot> slot;
+    bool rolled_back = false;
+    std::string primary_error;
+    std::string error;
+};
+
+[[nodiscard]] GameModuleStartupLoadResult
+CreateGameModuleSlotWithRollback(std::filesystem::path source_path, GameModuleHost host,
+                                 SharedLibraryOps ops, bool shadow_copy = false);
 
 class LoadedGameModule
 {
@@ -83,6 +130,16 @@ public:
     [[nodiscard]] std::uint32_t ABIVersion() const noexcept
     {
         return Inner().descriptor.abi_version;
+    }
+
+    [[nodiscard]] std::uint32_t MinEngineABI() const noexcept
+    {
+        return Inner().descriptor.min_engine_abi;
+    }
+
+    [[nodiscard]] std::uint32_t MaxEngineABI() const noexcept
+    {
+        return Inner().descriptor.max_engine_abi;
     }
 
     [[nodiscard]] GameModuleEdition Edition() const noexcept { return Inner().descriptor.edition; }

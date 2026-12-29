@@ -1,4 +1,6 @@
 #include "engine/core/fs/fs.h"
+#include "engine/core/math/sha256.h"
+#include "engine/core/text/strings.h"
 #include "engine/platform/os/os.h"
 #include "engine/updater/update.h"
 
@@ -640,6 +642,315 @@ UpdateApplyResult RollbackUpdate(const std::filesystem::path& install_dir,
 void MarkExecutable(const std::filesystem::path& path)
 {
     core::os::MarkFileExecutable(path);
+}
+
+namespace
+{
+[[nodiscard]] bool IsRegularFileNonSymlink(const std::filesystem::path& path) noexcept
+{
+    std::error_code ec;
+    const auto status = std::filesystem::symlink_status(path, ec);
+    if (ec || std::filesystem::is_symlink(status) || !std::filesystem::is_regular_file(status))
+    {
+        return false;
+    }
+    const std::uintmax_t size = std::filesystem::file_size(path, ec);
+    return !ec && size > 0U;
+}
+
+[[nodiscard]] bool AtomicSwapRegularFile(const std::filesystem::path& staged_file,
+                                         const std::filesystem::path& target_file,
+                                         std::string& error_out)
+{
+    std::error_code ec;
+    std::filesystem::rename(staged_file, target_file, ec);
+    if (!ec)
+    {
+        return true;
+    }
+    const std::filesystem::path displaced =
+        target_file.parent_path() / (target_file.filename().string() + ".hotfix-old");
+    RemoveQuietly(displaced);
+    std::error_code move_ec;
+    const bool had_target = std::filesystem::exists(target_file, move_ec) && !move_ec;
+    if (had_target)
+    {
+        std::filesystem::rename(target_file, displaced, move_ec);
+        if (move_ec)
+        {
+            error_out = std::format(R"(could not move active file "{}" aside: {})",
+                                    core::fs::PathUTF8(target_file), move_ec.message());
+            return false;
+        }
+    }
+    ec.clear();
+    std::filesystem::rename(staged_file, target_file, ec);
+    if (ec)
+    {
+        if (had_target)
+        {
+            std::error_code restore_ec;
+            std::filesystem::rename(displaced, target_file, restore_ec);
+        }
+        error_out = std::format(R"(could not install staged file "{}": {})",
+                                core::fs::PathUTF8(target_file), ec.message());
+        return false;
+    }
+    RemoveQuietly(displaced);
+    return true;
+}
+
+[[nodiscard]] GameModuleHotfixResult HotfixFailure(std::string message, std::string version = {},
+                                                   std::string sha256 = {})
+{
+    return GameModuleHotfixResult{
+        .ok = false,
+        .installed = false,
+        .version = std::move(version),
+        .archive_sha256 = std::move(sha256),
+        .installed_module_path = {},
+        .backup_module_path = {},
+        .message = std::move(message),
+    };
+}
+} // namespace
+
+bool InstallGameModuleFileAtomic(const std::filesystem::path& candidate_module_path,
+                                 const std::filesystem::path& install_dir,
+                                 std::string_view module_filename,
+                                 const std::filesystem::path& notice_source_path,
+                                 std::filesystem::path& backup_path_out, std::string& error_out)
+{
+    backup_path_out.clear();
+    error_out.clear();
+    const std::string target_name =
+        module_filename.empty() ? DefaultGameModuleFileName() : std::string(module_filename);
+    if (candidate_module_path.empty() || install_dir.empty() || target_name.empty() ||
+        target_name.find('/') != std::string::npos || target_name.find('\\') != std::string::npos ||
+        target_name.find("..") != std::string::npos)
+    {
+        error_out = "invalid game module hotfix install arguments";
+        return false;
+    }
+    if (!IsRegularFileNonSymlink(candidate_module_path))
+    {
+        error_out = "staged game module candidate is missing or invalid";
+        return false;
+    }
+    const std::filesystem::path clean_install = core::os::NormalizeDirectoryPath(install_dir);
+    std::error_code ec;
+    std::filesystem::create_directories(clean_install, ec);
+    if (ec)
+    {
+        error_out = std::format(R"(could not prepare install directory "{}": {})",
+                                core::fs::PathUTF8(clean_install), ec.message());
+        return false;
+    }
+    const std::filesystem::path target_path = clean_install / target_name;
+    const std::filesystem::path staging_path = clean_install / (target_name + ".hotfix-new");
+    const std::filesystem::path backup_path = clean_install / (target_name + ".previous");
+    RemoveQuietly(staging_path);
+    std::filesystem::copy_file(candidate_module_path, staging_path,
+                               std::filesystem::copy_options::overwrite_existing, ec);
+    if (ec)
+    {
+        error_out = std::format(R"(could not copy game module hotfix into install folder: {})",
+                                ec.message());
+        return false;
+    }
+    MarkExecutable(staging_path);
+
+    const bool had_previous = IsRegularFileNonSymlink(target_path);
+    if (had_previous)
+    {
+        const std::filesystem::path backup_tmp = clean_install / (target_name + ".previous.tmp");
+        RemoveQuietly(backup_tmp);
+        std::filesystem::copy_file(target_path, backup_tmp,
+                                   std::filesystem::copy_options::overwrite_existing, ec);
+        if (ec)
+        {
+            RemoveQuietly(staging_path);
+            error_out = std::format("could not back up active game module: {}", ec.message());
+            return false;
+        }
+        MarkExecutable(backup_tmp);
+        if (!AtomicSwapRegularFile(backup_tmp, backup_path, error_out))
+        {
+            RemoveQuietly(backup_tmp);
+            RemoveQuietly(staging_path);
+            return false;
+        }
+    }
+    if (!AtomicSwapRegularFile(staging_path, target_path, error_out))
+    {
+        RemoveQuietly(staging_path);
+        return false;
+    }
+    if (!notice_source_path.empty() && IsRegularFileNonSymlink(notice_source_path))
+    {
+        const std::filesystem::path notice_tmp = clean_install / "NOTICE-game.hotfix-new";
+        RemoveQuietly(notice_tmp);
+        std::error_code notice_ec;
+        std::filesystem::copy_file(notice_source_path, notice_tmp,
+                                   std::filesystem::copy_options::overwrite_existing, notice_ec);
+        if (!notice_ec)
+        {
+            std::string notice_err;
+            if (!AtomicSwapRegularFile(notice_tmp, clean_install / "NOTICE-game", notice_err))
+            {
+                RemoveQuietly(notice_tmp);
+            }
+        }
+    }
+    if (had_previous)
+    {
+        backup_path_out = backup_path;
+    }
+    return true;
+}
+
+GameModuleHotfixResult InstallGameModuleArchive(const std::filesystem::path& archive_path,
+                                                std::string_view expected_sha256,
+                                                const std::filesystem::path& install_dir,
+                                                const std::filesystem::path& work_root,
+                                                const GameModuleValidateFn& validate_fn,
+                                                std::string_view module_filename)
+{
+    if (!validate_fn)
+    {
+        return HotfixFailure("game module hotfix install requires a probe validator");
+    }
+    if (archive_path.empty() || install_dir.empty() || work_root.empty())
+    {
+        return HotfixFailure("missing game module hotfix archive, install, or work path");
+    }
+    std::string read_error;
+    const auto raw_bytes = core::fs::ReadFileBytes(archive_path, &read_error);
+    if (!raw_bytes)
+    {
+        return HotfixFailure(read_error.empty() ? "could not read game module hotfix archive"
+                                                : std::move(read_error));
+    }
+    const auto byte_span = std::span<const std::byte>(
+        reinterpret_cast<const std::byte*>(raw_bytes->data()), raw_bytes->size());
+    if (!VerifySHA256(byte_span, expected_sha256))
+    {
+        return HotfixFailure("game module hotfix archive failed SHA-256 verification");
+    }
+    std::filesystem::path work_dir;
+    std::string dir_error;
+    if (!core::os::CreateUniqueDirectory(work_root, "bof3-game-hotfix-", work_dir, &dir_error))
+    {
+        return HotfixFailure(dir_error.empty() ? "could not create hotfix staging directory"
+                                               : std::move(dir_error));
+    }
+    auto cleanup = core::memory::MakeScopeExit([&work_dir]() noexcept { RemoveQuietly(work_dir); });
+    const std::string target_name =
+        module_filename.empty() ? DefaultGameModuleFileName() : std::string(module_filename);
+    const UpdateExtractResult extracted =
+        ExtractGameModuleArchive(archive_path, work_dir / "extracted", target_name);
+    if (!extracted.ok)
+    {
+        return HotfixFailure(extracted.message);
+    }
+    const std::filesystem::path candidate = extracted.payload_dir / target_name;
+    std::string probe_error;
+    if (!validate_fn(candidate, probe_error))
+    {
+        return HotfixFailure(probe_error.empty() ? "game module hotfix failed probe validation"
+                                                 : std::move(probe_error));
+    }
+    std::filesystem::path backup_path;
+    std::string install_error;
+    if (!InstallGameModuleFileAtomic(candidate, install_dir, target_name,
+                                     extracted.payload_dir / "NOTICE-game", backup_path,
+                                     install_error))
+    {
+        return HotfixFailure(std::move(install_error));
+    }
+    const std::filesystem::path installed_path =
+        core::os::NormalizeDirectoryPath(install_dir) / target_name;
+    return GameModuleHotfixResult{
+        .ok = true,
+        .installed = true,
+        .version = {},
+        .archive_sha256 = core::string::LowerAscii(expected_sha256),
+        .installed_module_path = installed_path,
+        .backup_module_path = backup_path,
+        .message = std::format("Installed game module hotfix {}", target_name),
+    };
+}
+
+GameModuleHotfixResult InstallGameModuleHotfix(const UpdateCheck& check,
+                                               const std::filesystem::path& install_dir,
+                                               const std::filesystem::path& work_root,
+                                               const GameModuleValidateFn& validate_fn,
+                                               const UpdateFetchFn& fetch,
+                                               const UpdateProgressFn& progress, bool force_update,
+                                               std::string_view module_filename)
+{
+    if (!validate_fn)
+    {
+        return HotfixFailure("game module hotfix install requires a probe validator",
+                             check.latest_version);
+    }
+    if (install_dir.empty())
+    {
+        return HotfixFailure("game module hotfix install directory is empty", check.latest_version);
+    }
+    const std::string target_name =
+        module_filename.empty() ? DefaultGameModuleFileName() : std::string(module_filename);
+    const UpdateStaged staged =
+        StageGameModuleUpdate(check, work_root, fetch, progress, force_update, target_name);
+    if (!staged.ok)
+    {
+        return HotfixFailure(staged.message, check.latest_version);
+    }
+    auto cleanup =
+        core::memory::MakeScopeExit([&staged]() noexcept { RemoveQuietly(staged.work_dir); });
+    const std::filesystem::path candidate = staged.payload_dir / target_name;
+    if (progress)
+    {
+        progress(UpdatePhase::Applying);
+    }
+    std::string probe_error;
+    if (!validate_fn(candidate, probe_error))
+    {
+        if (progress)
+        {
+            progress(UpdatePhase::Failed);
+        }
+        return HotfixFailure(probe_error.empty() ? "game module hotfix failed probe validation"
+                                                 : std::move(probe_error),
+                             staged.version, staged.archive_sha256);
+    }
+    std::filesystem::path backup_path;
+    std::string install_error;
+    if (!InstallGameModuleFileAtomic(candidate, install_dir, target_name,
+                                     staged.payload_dir / "NOTICE-game", backup_path,
+                                     install_error))
+    {
+        if (progress)
+        {
+            progress(UpdatePhase::Failed);
+        }
+        return HotfixFailure(std::move(install_error), staged.version, staged.archive_sha256);
+    }
+    if (progress)
+    {
+        progress(UpdatePhase::Ready);
+    }
+    const std::filesystem::path installed_path =
+        core::os::NormalizeDirectoryPath(install_dir) / target_name;
+    return GameModuleHotfixResult{
+        .ok = true,
+        .installed = true,
+        .version = staged.version,
+        .archive_sha256 = staged.archive_sha256,
+        .installed_module_path = installed_path,
+        .backup_module_path = backup_path,
+        .message = std::format("Installed game module hotfix {}", staged.version),
+    };
 }
 
 } // namespace runtime

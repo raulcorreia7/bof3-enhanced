@@ -12,6 +12,9 @@ extern "C" CORE_EXPORT bool EngineGameModuleInit(const runtime::GameModuleHost* 
     *out = runtime::GameModuleDescriptor{
         .magic = runtime::kGameModuleMagic,
         .abi_version = runtime::kGameModuleABIVersion + 99U,
+        .min_engine_abi = runtime::kGameModuleABIVersion + 99U,
+        .max_engine_abi = runtime::kGameModuleABIVersion + 99U,
+        .edition = runtime::GameModuleEdition::kEnhanced,
         .struct_size = sizeof(runtime::GameModuleDescriptor),
         .game_struct_size = sizeof(runtime::Game),
     };

@@ -84,7 +84,7 @@ class WorkflowValidationTest(unittest.TestCase):
 
     def test_every_workflow_job_uses_garm_native_runs_on_expression(self) -> None:
         wf_dir = REPO_ROOT / ".github/workflows"
-        for wf_name in ("check.yml", "release.yml", "android.yml"):
+        for wf_name in ("check.yml", "release.yml", "release-game-module.yml", "android.yml"):
             text = (wf_dir / wf_name).read_text(encoding="utf-8")
             self.assertNotIn("resolve-runners", text, wf_name)
             self.assertNotIn("RUNNER_PROBE_TOKEN", text, wf_name)

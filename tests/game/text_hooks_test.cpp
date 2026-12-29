@@ -115,16 +115,17 @@ void TestSelection(Disc& disc, const std::uint8_t* source)
     const std::array files{
         psx::DiscCatalogEntry{"BIN/TEMP.EMI", 0, psx::kSectorSize * 2, {}, false}};
     Layer layer;
+    const runtime::TextOutputApi layer_api = runtime::MakeTextOutputApi(layer);
     const auto draw = [source]()
     { return Port_HookEvent(HOOK_TEXT_DRAW, 8, 16, 'X', HOOK_TEXT_NORMAL, 3, source, 7); };
-    bof3::ConnectText(&disc, {"SLUS-00422", files}, &layer);
+    bof3::ConnectText(&disc, {"SLUS-00422", files}, &layer_api);
     bof3::TextTransfer(0x80010000U, 7, 0, 0);
     CHECK(draw() == 0);
     layer.localized = "QP{END}";
-    bof3::ConnectText(&disc, {"SLUS-00422", files}, &layer);
+    bof3::ConnectText(&disc, {"SLUS-00422", files}, &layer_api);
     CHECK((draw() == 1 && layer.rendered == "Q"));
     layer.localized = "R{END}";
-    bof3::ConnectText(&disc, {"SLUS-00422", files}, &layer);
+    bof3::ConnectText(&disc, {"SLUS-00422", files}, &layer_api);
     CHECK((draw() == 1 && layer.rendered == "QR"));
     bof3::TextTransfer(0x80010000U, 7, 1, 0);
     CHECK(draw() == 0);

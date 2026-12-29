@@ -1611,4 +1611,360 @@ std::string FormatUpdateProgressText(std::size_t downloaded_bytes, std::size_t t
     return {};
 }
 
+namespace
+{
+constexpr std::string_view kGameModuleTagPrefix = "game-";
+
+[[nodiscard]] bool ReleaseHasAssetNamed(const core::json::Value& release,
+                                        std::string_view asset_name) noexcept
+{
+    const core::json::Value* assets_val = release.Find("assets");
+    const auto* assets = assets_val != nullptr ? assets_val->AsArray() : nullptr;
+    if (assets == nullptr || assets->empty())
+    {
+        return true;
+    }
+    return std::ranges::any_of(*assets,
+                               [asset_name](const core::json::Value& asset) noexcept
+                               {
+                                   const auto name = JSONStringField(asset, "name");
+                                   return name.has_value() && *name == asset_name;
+                               });
+}
+
+[[nodiscard]] const core::json::Value*
+SelectGameModuleReleaseObject(const core::json::Value& root, std::string_view channel,
+                              std::uint32_t engine_abi_version, std::string_view target)
+{
+    auto matches = [&](const core::json::Value& obj) -> std::optional<std::string_view>
+    {
+        if (!obj.IsObject() || JSONBoolField(obj, "draft"))
+        {
+            return std::nullopt;
+        }
+        if (channel == "stable" && JSONBoolField(obj, "prerelease"))
+        {
+            return std::nullopt;
+        }
+        const auto tag = JSONStringField(obj, "tag_name");
+        if (!tag || !IsGameModuleTag(*tag))
+        {
+            return std::nullopt;
+        }
+        const std::string_view ver = StripGameModuleTagPrefix(*tag);
+        if (!ReleaseHasAssetNamed(obj, GameModuleAssetName(ver, engine_abi_version, target)))
+        {
+            return std::nullopt;
+        }
+        return tag;
+    };
+
+    if (root.IsObject())
+    {
+        return matches(root).has_value() ? &root : nullptr;
+    }
+    const auto* arr = root.AsArray();
+    if (arr == nullptr)
+    {
+        return nullptr;
+    }
+    const core::json::Value* best = nullptr;
+    std::string_view best_ver;
+    for (const core::json::Value& obj : *arr)
+    {
+        const auto tag = matches(obj);
+        if (!tag)
+        {
+            continue;
+        }
+        const std::string_view ver = StripGameModuleTagPrefix(*tag);
+        if (best == nullptr || CompareVersions(ver, best_ver) > 0)
+        {
+            best = &obj;
+            best_ver = ver;
+        }
+    }
+    return best;
+}
+
+[[nodiscard]] std::optional<std::string_view>
+ExtractAtomGameModuleTag(std::string_view entry) noexcept
+{
+    constexpr std::string_view kTagMarker = "/releases/tag/";
+    if (const std::size_t marker = entry.find(kTagMarker); marker != std::string_view::npos)
+    {
+        const std::size_t start = marker + kTagMarker.size();
+        const std::size_t end = entry.find_first_of("\"'<>?# \t\r\n", start);
+        const std::string_view tag =
+            entry.substr(start, end == std::string_view::npos ? entry.size() - start : end - start);
+        if (IsGameModuleTag(tag))
+        {
+            return tag;
+        }
+    }
+    if (const auto id = ExtractXmlElement(entry, "<id>", "</id>"))
+    {
+        const std::size_t slash = id->rfind('/');
+        if (slash != std::string_view::npos && slash + 1U < id->size())
+        {
+            const std::string_view tag = id->substr(slash + 1U);
+            if (IsGameModuleTag(tag))
+            {
+                return tag;
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+[[nodiscard]] bool ParseGameModuleReleasesAtom(std::string_view xml, std::string_view channel,
+                                               std::string& tag_out, std::string& title_out)
+{
+    constexpr std::size_t kMaxAtomEntries = 64U;
+    std::string best_tag;
+    std::string best_ver;
+    std::string best_title;
+    std::size_t pos = 0U;
+    for (std::size_t count = 0U; count < kMaxAtomEntries; ++count)
+    {
+        const std::size_t start = xml.find("<entry>", pos);
+        if (start == std::string_view::npos)
+        {
+            break;
+        }
+        const std::size_t end = xml.find("</entry>", start + 7U);
+        if (end == std::string_view::npos)
+        {
+            break;
+        }
+        const std::string_view entry = xml.substr(start + 7U, end - (start + 7U));
+        pos = end + 8U;
+
+        const auto tag = ExtractAtomGameModuleTag(entry);
+        if (!tag)
+        {
+            continue;
+        }
+        const std::string_view ver = StripGameModuleTagPrefix(*tag);
+        const auto parsed_ver = core::ParseSemVer(ver, kUpdaterSemVerParse);
+        if (!parsed_ver)
+        {
+            continue;
+        }
+        if (channel == "stable" && !parsed_ver->prerelease.empty())
+        {
+            continue;
+        }
+        if (best_tag.empty() || CompareVersions(ver, best_ver) > 0)
+        {
+            const auto raw_title = ExtractXmlElement(entry, "<title>", "</title>");
+            best_tag = std::string(*tag);
+            best_ver = std::string(ver);
+            best_title = raw_title ? UnescapeBasicXml(*raw_title) : std::string{};
+        }
+    }
+    if (best_tag.empty())
+    {
+        return false;
+    }
+    tag_out = std::move(best_tag);
+    title_out = std::move(best_title);
+    return true;
+}
+
+[[nodiscard]] bool PopulateGameModuleCheckFromTag(const ResolvedUpdateSource& resolved,
+                                                  std::string_view tag,
+                                                  std::uint32_t engine_abi_version,
+                                                  UpdateCheck& out)
+{
+    out.tag = std::string(tag);
+    out.latest_version = std::string(StripGameModuleTagPrefix(out.tag));
+    out.custom_source = resolved.custom;
+    out.asset_name = GameModuleAssetName(out.latest_version, engine_abi_version, resolved.target);
+    out.asset_url = ReleaseTagURL(resolved.download_base, out.tag, out.asset_name);
+    out.checksum_url = ReleaseTagURL(resolved.download_base, out.tag, "SHA256SUMS.txt");
+    if (!IsAllowedUpdateURL(out.asset_url, resolved.custom) ||
+        !IsAllowedUpdateURL(out.checksum_url, resolved.custom))
+    {
+        out.error = resolved.custom ? "game module asset URL is not a valid HTTPS source"
+                                    : "game module asset URL is outside the HTTPS allowlist";
+        return false;
+    }
+    out.update_available = CompareVersions(out.latest_version, out.current_version) > 0;
+    out.ok = true;
+    return true;
+}
+} // namespace
+
+bool IsGameModuleTag(std::string_view tag) noexcept
+{
+    if (tag.size() <= kGameModuleTagPrefix.size() + 1U || tag.size() > kMaxTagChars)
+    {
+        return false;
+    }
+    if (!tag.starts_with(kGameModuleTagPrefix))
+    {
+        return false;
+    }
+    return ValidTag(tag.substr(kGameModuleTagPrefix.size()));
+}
+
+std::string_view StripGameModuleTagPrefix(std::string_view tag) noexcept
+{
+    if (tag.starts_with(kGameModuleTagPrefix))
+    {
+        tag.remove_prefix(kGameModuleTagPrefix.size());
+    }
+    return StripTagPrefix(tag);
+}
+
+std::string DefaultGameModuleFileName()
+{
+    return core::os::SharedLibraryFilename("game");
+}
+
+std::string GameModuleAssetName(std::string_view version, std::uint32_t abi_version,
+                                std::string_view target)
+{
+    version = StripGameModuleTagPrefix(version);
+    const std::string_view extension = target.starts_with("windows") ? ".zip" : ".tar.gz";
+    return std::format("bof3-game-{}-abi{}-{}{}", version, abi_version, target, extension);
+}
+
+UpdateCheck CheckForGameModuleUpdateWithSourceAndFetcher(const UpdateSourceConfig& source,
+                                                         const UpdateFetchFn& fetch,
+                                                         std::uint32_t engine_abi_version,
+                                                         std::string_view current_module_version)
+{
+    UpdateCheck out{};
+    out.current_version = current_module_version.empty() ? core::GetActiveGameModuleInfo().version
+                                                         : std::string(current_module_version);
+    if (engine_abi_version == 0U)
+    {
+        out.error = "engine ABI version must be non-zero";
+        return out;
+    }
+    ResolvedUpdateSource resolved;
+    std::string source_error;
+    if (!ResolveUpdateSource(source, resolved, source_error))
+    {
+        out.error = std::move(source_error);
+        return out;
+    }
+    std::string feed_url = resolved.feed_url;
+    if (source.feed_url.empty())
+    {
+        feed_url = std::format("https://api.github.com/repos/{}/releases?per_page=20",
+                               resolved.repository);
+    }
+    const UpdateFetchFn active_fetch = fetch ? fetch : MakeUpdateFetcher(resolved.custom);
+    if (!active_fetch)
+    {
+        out.error = "game module update check has no transport";
+        return out;
+    }
+    const UpdateFetchResult response = active_fetch(feed_url, kMaxReleaseMetadataBytes);
+    if (!response.ok)
+    {
+        if (source.feed_url.empty())
+        {
+            const std::string atom_url = DefaultAtomFeedURL(resolved.repository);
+            const UpdateFetchResult atom_resp =
+                IsAllowedUpdateURL(atom_url, resolved.custom)
+                    ? active_fetch(atom_url, kMaxReleaseMetadataBytes)
+                    : UpdateFetchResult{};
+            if (atom_resp.ok)
+            {
+                const std::string_view xml(reinterpret_cast<const char*>(atom_resp.body.data()),
+                                           atom_resp.body.size());
+                std::string tag;
+                std::string title;
+                if (ParseGameModuleReleasesAtom(xml, resolved.channel, tag, title) &&
+                    PopulateGameModuleCheckFromTag(resolved, tag, engine_abi_version, out))
+                {
+                    out.release_title = std::move(title);
+                    return out;
+                }
+            }
+        }
+        out.error = response.error.empty() ? "game module release check failed" : response.error;
+        return out;
+    }
+    const std::string_view raw_body(reinterpret_cast<const char*>(response.body.data()),
+                                    response.body.size());
+    const auto parsed = core::json::Parse(raw_body);
+    const core::json::Value* release =
+        parsed ? SelectGameModuleReleaseObject(*parsed, resolved.channel, engine_abi_version,
+                                               resolved.target)
+               : nullptr;
+    const auto tag = release != nullptr ? JSONStringField(*release, "tag_name") : std::nullopt;
+    if (!tag || !IsGameModuleTag(*tag))
+    {
+        out.error = "no compatible game module hotfix release found";
+        return out;
+    }
+    if (!PopulateGameModuleCheckFromTag(resolved, *tag, engine_abi_version, out))
+    {
+        return out;
+    }
+    ParseReleaseMetadata(*release, out);
+    return out;
+}
+
+UpdateCheck CheckForGameModuleUpdateWithFetcher(const UpdateFetchFn& fetch,
+                                                std::uint32_t engine_abi_version,
+                                                std::string_view current_module_version)
+{
+    return CheckForGameModuleUpdateWithSourceAndFetcher(UpdateSourceConfig{}, fetch,
+                                                        engine_abi_version, current_module_version);
+}
+
+UpdateStaged StageGameModuleUpdate(const UpdateCheck& check, const std::filesystem::path& work_root,
+                                   const UpdateFetchFn& fetch, const UpdateProgressFn& progress,
+                                   bool force_update, std::string_view module_filename)
+{
+    const UpdateFetchFn active_fetch = fetch ? fetch : MakeUpdateFetcher(check.custom_source);
+    const bool allow_current = force_update && check.ok &&
+                               CompareVersions(check.latest_version, check.current_version) == 0;
+    if (!check.update_available && !allow_current)
+    {
+        return StageFailure(check, progress,
+                            check.ok ? "game module already up to date"
+                                     : "game module update check did not succeed");
+    }
+    if (work_root.empty())
+    {
+        return StageFailure(check, progress, "no update staging directory");
+    }
+    std::string dir_error;
+    const auto staged_dir = CreateUpdateStagingDirectory(work_root, dir_error);
+    if (!staged_dir)
+    {
+        return StageFailure(check, progress, std::move(dir_error));
+    }
+    const UpdateDownload download =
+        DownloadUpdateImpl(check, *staged_dir, true, active_fetch, progress);
+    if (!download.ok)
+    {
+        return StageFailure(check, progress, download.message, *staged_dir);
+    }
+    if (progress)
+    {
+        progress(UpdatePhase::Extracting);
+    }
+    const std::filesystem::path extract_dir = *staged_dir / "extracted";
+    const UpdateExtractResult extracted =
+        ExtractGameModuleArchive(download.path, extract_dir, module_filename);
+    if (!extracted.ok)
+    {
+        return StageFailure(check, progress, extracted.message, *staged_dir);
+    }
+    if (progress)
+    {
+        progress(UpdatePhase::Ready);
+    }
+    return StagedUpdateSuccess(check, *staged_dir, download.path, extracted.payload_dir,
+                               download.archive_sha256);
+}
+
 } // namespace runtime

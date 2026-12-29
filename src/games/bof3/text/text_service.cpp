@@ -40,11 +40,40 @@ struct Resident
     std::size_t entry;
 };
 
+class TextOutputApiBridge final : public runtime::TextOutput
+{
+public:
+    explicit TextOutputApiBridge(runtime::TextOutputApi api) noexcept : m_api(api) {}
+
+    [[nodiscard]] bool Contains(std::string_view prefix) const override
+    {
+        return m_api.Contains(prefix);
+    }
+
+    [[nodiscard]] std::string_view Lookup(std::string_view key) const override
+    {
+        return m_api.Lookup(key);
+    }
+
+    [[nodiscard]] runtime::TextCluster MeasureNext(std::string_view text) const override
+    {
+        return m_api.MeasureNext(text);
+    }
+
+    bool Draw(std::string_view text, int x, int y, int width, int height, int palette = 0) override
+    {
+        return m_api.Draw(text, x, y, width, height, palette);
+    }
+
+private:
+    runtime::TextOutputApi m_api;
+};
+
 class Service final
 {
 public:
-    Service(psx::IDiscSource& disc, psx::DiscCatalog catalog, runtime::TextOutput& output)
-        : m_disc(disc), m_catalog(catalog), m_output(output), m_runtime(output)
+    Service(psx::IDiscSource& disc, psx::DiscCatalog catalog, runtime::TextOutputApi output)
+        : m_disc(disc), m_catalog(catalog), m_output(output), m_runtime(m_output)
     {
     }
 
@@ -132,7 +161,7 @@ private:
 
     psx::IDiscSource& m_disc;
     psx::DiscCatalog m_catalog;
-    runtime::TextOutput& m_output;
+    TextOutputApiBridge m_output;
     TextRuntime m_runtime;
     std::list<CachedArchive> m_cache_lru;
     core::memory::StringMap<std::list<CachedArchive>::iterator> m_cache_index;
@@ -194,12 +223,13 @@ std::unique_ptr<Service> s_service;
 std::vector<Resident> s_entries;
 }
 
-bool HasText(const runtime::TextOutput& output)
+bool HasText(const runtime::TextOutputApi* output) noexcept
 {
-    return output.Contains("slus-00422.") || output.Contains("game.");
+    return output != nullptr && (output->Contains("slus-00422.") || output->Contains("game."));
 }
 
-void ConnectText(psx::IDiscSource* disc, psx::DiscCatalog catalog, runtime::TextOutput* output)
+void ConnectText(psx::IDiscSource* disc, psx::DiscCatalog catalog,
+                 const runtime::TextOutputApi* output) noexcept
 {
     HookSystem::SetTextPresentation(nullptr);
     s_service.reset();
@@ -208,7 +238,7 @@ void ConnectText(psx::IDiscSource* disc, psx::DiscCatalog catalog, runtime::Text
         s_entries.clear();
         return;
     }
-    if (!HasText(*output))
+    if (!HasText(output))
     {
         return;
     }

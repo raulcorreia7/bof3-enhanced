@@ -57,6 +57,15 @@ struct FieldMap
                                      std::span<const std::uint8_t> replacement,
                                      runtime::CheckedAsset& result);
 
+[[nodiscard]] bool
+ResolveFieldAssetAbi(psx::IDiscSource* disc, const char* path, std::size_t path_len,
+                     std::size_t entry, const std::uint8_t* archive, std::size_t archive_size,
+                     const std::uint8_t* replacement, std::size_t replacement_size,
+                     std::uint32_t* out_offset, std::uint32_t* out_size,
+                     bool (*append_native)(void* user, std::uint32_t key, const std::uint8_t* bytes,
+                                           std::size_t size) noexcept,
+                     void* native_user) noexcept;
+
 [[nodiscard]] SceneEnvironment FieldRegion() noexcept;
 
 // Only bounded record arrays can reach native consumers of g_AreaLoads[area].

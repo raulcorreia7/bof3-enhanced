@@ -304,7 +304,14 @@ int RunTextExport(const Options& options, const runtime::Game& game, TextExporte
         return kUsageExitCode;
     }
     std::string report;
-    const bool success = export_text(*disc, game.catalog, options.export_text, report);
+    const std::string output_dir_utf8 = core::fs::PathUTF8(options.export_text);
+    const bool success =
+        export_text != nullptr && export_text(disc.get(), &game.catalog, output_dir_utf8.c_str(),
+                                              runtime::MakeStringSink(report));
+    if (export_text == nullptr && report.empty())
+    {
+        report = "Game module does not provide a text exporter";
+    }
     std::fprintf(success ? stdout : stderr, "%s\n", report.c_str());
     return success ? 0 : 1;
 }

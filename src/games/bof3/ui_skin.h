@@ -12,6 +12,6 @@ namespace bof3
                                     runtime::BakedUISkin& out);
 [[nodiscard]] bool BakeUISkin(std::span<const std::uint8_t> first_emi,
                               std::span<const std::uint8_t> start_emi, runtime::BakedUISkin& out);
-[[nodiscard]] const runtime::IUISkinProvider& UISkinProvider();
+[[nodiscard]] const runtime::UISkinProviderApi& UISkinProvider() noexcept;
 
 } // namespace bof3
