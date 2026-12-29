@@ -138,6 +138,7 @@ void FinishSandbox()
 {
     if (SandboxActive())
     {
+        RestoreSandboxSelection();
         s_runtime.state = Runtime().sandbox.bookmark;
         s_runtime.active_bgm_id = Runtime().sandbox.bgm;
         ClearCatalogCaches();

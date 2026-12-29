@@ -47,6 +47,7 @@ struct DevRoomRow
     int max_hp = 0;
     int max_ap = 0;
     bool synthetic = false;
+    bool module = false;
     bool disabled = false;
     bool enemy = false;
     bool party = false;

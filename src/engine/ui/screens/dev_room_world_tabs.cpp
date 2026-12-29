@@ -81,13 +81,15 @@ std::string StageSetup(const SandboxStage& stage, std::uint64_t elapsed)
     const auto* name = actor == std::end(kCasters) ? "Leader" : actor->name;
     std::string command;
     std::string setup;
-    if (stage.kind == SandboxKind::Ability || stage.kind == SandboxKind::Aura)
+    if (stage.kind == SandboxKind::Ability || stage.kind == SandboxKind::EffectModule ||
+        stage.kind == SandboxKind::Aura)
     {
         const bool aura = stage.kind == SandboxKind::Aura;
+        const bool module = stage.kind == SandboxKind::EffectModule;
         const auto arena = stage.encounter > 0 ? std::to_string(stage.encounter)
                                                : std::format("{}:{}", stage.area, stage.formation);
-        command = std::format("{} {} {} {}{}", aura ? "aura" : "spell", stage.effect, name, arena,
-                              stage.loop ? " loop" : "");
+        command = std::format("{} {} {} {}{}", aura ? "aura" : (module ? "bmagic" : "spell"),
+                              stage.effect, name, arena, stage.loop ? " loop" : "");
         if (stage.dragon >= 0)
         {
             for (const auto& scene : kScenes)
@@ -98,7 +100,11 @@ std::string StageSetup(const SandboxStage& stage, std::uint64_t elapsed)
                 }
             }
         }
-        if (aura || (stage.effect > 0 && stage.effect != 151))
+        if (module)
+        {
+            setup = std::format("preview_bmagic = {}", stage.effect);
+        }
+        else if (aura || (stage.effect > 0 && stage.effect != 151))
         {
             setup = std::format("preview_{} = {}", aura ? "aura" : "ability", stage.effect);
         }
@@ -455,7 +461,9 @@ SandboxStage SelectedStage(const DevRoomState& st, const DevRoomRow& row)
     case DevRoomTab::Enemies:
         return {SandboxKind::Battle, row.area, -1, row.formation};
     case DevRoomTab::Abilities:
-        return {row.synthetic ? SandboxKind::Aura : SandboxKind::Ability,
+        return {row.module      ? SandboxKind::EffectModule
+                : row.synthetic ? SandboxKind::Aura
+                                : SandboxKind::Ability,
                 st.preview.area,
                 st.preview.formation >= 0 || st.encounters.empty()
                     ? -1
@@ -1773,20 +1781,50 @@ ActionResult ExecuteAction(DevRoomState& st, const runtime::DevRoom& svc, const 
     {
         return ExecuteExtensionAction(st, svc, row, ov);
     }
-    if (id == kActCycleBattleReveal)
+    if (id == kActCycleBattleReveal || id == kActLighting || id == kActLookPreset)
     {
-        const auto* reveal = FindSetting("display.battle_occlusion_reveal");
-        if (ov.cfg.host.settings == nullptr || !reveal || reveal->choices.empty())
+        auto* settings = ov.cfg.host.settings;
+        if (settings == nullptr)
         {
             st.result = "Settings unavailable.";
             ui::detail::PlayUISfx(ov, runtime::SkinSfxID::Error);
             return ActionResult::Failed;
         }
-        auto& mode = ov.cfg.host.settings->battle_occlusion_reveal;
-        const auto next = static_cast<std::size_t>(ChoiceIndexForValue(*reveal, mode) + 1);
-        const auto& choice = reveal->choices[next % reveal->choices.size()];
-        mode = choice.value;
-        st.result = std::format("Battle occlusion reveal: {}", choice.label);
+        if (id == kActLighting)
+        {
+            settings->modern_lighting = !settings->modern_lighting;
+            st.result = settings->modern_lighting ? "Lighting on" : "Lighting off";
+        }
+        else
+        {
+            const bool look = id == kActLookPreset;
+            const auto* spec =
+                FindSetting(look ? "video.look_preset" : "display.battle_occlusion_reveal");
+            if (!spec || spec->choices.empty())
+            {
+                st.result = "Settings unavailable.";
+                ui::detail::PlayUISfx(ov, runtime::SkinSfxID::Error);
+                return ActionResult::Failed;
+            }
+            const int current =
+                look ? DetectLookPreset(*settings) : settings->battle_occlusion_reveal;
+            const auto next = static_cast<std::size_t>(ChoiceIndexForValue(*spec, current) + 1);
+            const auto count =
+                look ? std::min(spec->choices.size(), static_cast<std::size_t>(LookPreset::Custom))
+                     : spec->choices.size();
+            const auto& choice = spec->choices[next % count];
+            if (look)
+            {
+                ApplyLookPreset(*settings, choice.value);
+            }
+            else
+            {
+                settings->battle_occlusion_reveal = choice.value;
+            }
+            st.result =
+                std::format("{}  {}", look ? "Preset" : "Battle occlusion reveal", choice.label);
+        }
+        ApplyOverlayRuntimeSettings(ov);
         ui::detail::PlayUISfx(ov, runtime::SkinSfxID::Confirm);
         return ActionResult::Done;
     }

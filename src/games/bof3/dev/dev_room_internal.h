@@ -92,6 +92,7 @@ struct SandboxSession
     DevRoomStateMachine bookmark{};
     int bgm = 0;
     bool entered_battle = false;
+    int saved_selection = -1;
 };
 
 struct DevRoomRuntime
@@ -195,6 +196,7 @@ void UpdateWorldRoomStations();
 [[nodiscard]] bool DevRoomEnterRoom(int room_id);
 [[nodiscard]] bool DevRoomReturnToHall();
 void TickSandbox();
+void RestoreSandboxSelection();
 [[nodiscard]] bool RefillSandbox();
 void BindWorldServices(runtime::DevRoom& services);
 

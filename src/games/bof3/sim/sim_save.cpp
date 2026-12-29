@@ -1,8 +1,13 @@
 #include "sim_save.h"
 
 #include "compat/psx/gpu/scene.h"
+#include "compat/psx/kernel/vsync.h"
+#include "engine/core/log/log.h"
+#include "games/bof3/descriptor.h"
 #include "games/bof3/feedback/feedback_queue.h"
+#include "games/bof3/qol/auto_battle.h"
 #include "games/bof3/sim/sim_setup.h"
+#include "sdk/runtime/dev_room.h"
 
 #include <algorithm>
 #include <array>
@@ -27,6 +32,7 @@ extern "C"
 #include "area/area.h"
 #include "area/map.h"
 #include "common/facing.h"
+#include "engine/area/encounter/encounter.h"
 #include "engine/game/00/data.h"
 #include "engine/party/character/character.h"
 #include "engine/party/party/party.h"
@@ -35,8 +41,12 @@ extern "C"
 #include "engine/state/scene/scene.h"
 #include "match/bss_aliases.h"
 #ifndef NDEBUG
+  #include "battle/functions.h"
   #include "overlays/battle/battle.h"
   #include "overlays/bmagic/magic151/03/magic151_03.h"
+
+    extern BattleEffect g_BattleEffects__emi_battle_battle_03[BATTLE_EFFECT_COUNT];
+    extern u8 g_BattleMessageReadIndex;
 #endif
 #include "menu/gameui.h"
 #include "menu/inventory.h"
@@ -232,9 +242,8 @@ u32 StageGenes(int area, const Visit& visit)
     return g_NewGamePresets[visit.chapter].found_genes;
 }
 
-void SetStageParty(Lineup party)
+void JoinStageParty(Lineup party)
 {
-    EMI_PartyLoadArchives(party[0], party[1], party[2], EMI_FAMILY_PL);
     g_Game.party_size = 0;
     for (auto& order : g_SaveData.party.order)
     {
@@ -248,6 +257,12 @@ void SetStageParty(Lineup party)
         }
     }
     Party_LoadPalettes();
+}
+
+void SetStageParty(Lineup party)
+{
+    EMI_PartyLoadArchives(party[0], party[1], party[2], EMI_FAMILY_PL);
+    JoinStageParty(party);
 }
 
 auto StageAbilityCount(u8 character, u8 ability)
@@ -840,7 +855,7 @@ int SimPreviewAura(uint16_t status, uint16_t flags, uint8_t hint)
     return 1;
 }
 
-int SimPreviewAbilityValid(int ability)
+static bool NamedAbility(int ability)
 {
     constexpr auto kReserved = std::to_array<int>(
         {ABILITY_NOTING_25, ABILITY_NOTING_80, ABILITY_NOTING_111, ABILITY_NOTING_112,
@@ -848,6 +863,14 @@ int SimPreviewAbilityValid(int ability)
          ABILITY_NOTING_147, ABILITY_NOTING_148, ABILITY_NOTING_213, ABILITY_NOTING_214});
     return ability > 0 && ability < ABILITY_COUNT &&
            std::ranges::find(kReserved, ability) == kReserved.end();
+}
+
+// The miners' Whelp cannot open a different boss or transformation archive.
+int SimPreviewAbilityValid(int ability)
+{
+    return NamedAbility(ability) && ability != ABILITY_WERETIGER &&
+           ability != ABILITY_HEAD_CRACKER && ability != ABILITY_PARALYZER &&
+           ability != ABILITY_RESTORE_FORM;
 }
 
 // The seven overlays without a named cast have independent battle selections.
@@ -886,8 +909,184 @@ void SimRestorePreviewSelection(int* saved_selection)
     }
 }
 
-// The miners script queues Whelp Breath as a reprisal. Selection, loading and
-// effect playback still belong to the battle overlay, including shared archives.
+namespace
+{
+using runtime::PreviewCaster;
+
+// The sandbox shares the game's one resident party. Keep the staging copy
+// separate from the Dev Room's manual party-edit undo slot.
+SaveData s_preview_save{};
+constexpr std::array<u8, runtime::kPreviewCasters.size()> kCasterIDs{
+    kAdult,       kAdult,       kAdult, CHAR_ID_NINA_ADULT, CHAR_ID_MOMO, CHAR_ID_REI,
+    CHAR_ID_PECO, CHAR_ID_GARR, kAdult};
+
+u8 FirstEnemy()
+{
+    for (u8 i = 0; i < BATTLE_ENEMY_SLOT_COUNT; ++i)
+    {
+        const auto& enemy = g_BattleEnemyBattlers[i];
+        if (enemy.header.flags != 0 && enemy.hp != 0 && !(enemy.status & STATUS_KO))
+        {
+            return static_cast<u8>(i + BATTLE_PARTY_CHARACTERS_COUNT);
+        }
+    }
+    return GAME_NONE;
+}
+
+u8 PreviewTarget(int ability, u8 actor, u8 enemy)
+{
+    const auto flags = g_Abilities[ability].targeting_flags;
+    const bool opponent = (flags & ABILITY_TARGET_FLAG_OPPONENT) != 0;
+    const bool enemy_side = opponent == BATTLER_IS_PLAYER(actor);
+    if ((flags & ABILITY_TARGET_FLAG_ALL) == 0)
+    {
+        return enemy_side ? enemy : 0;
+    }
+    if ((flags & ABILITY_TARGET_FLAG_BOTH_SIDES) && !(flags & ABILITY_TARGET_FLAG_SELECT))
+    {
+        return BATTLE_TARGET_BOTH_SIDES;
+    }
+    return enemy_side ? BATTLE_TARGET_ENEMY_SIDE : BATTLE_TARGET_PARTY_SIDE;
+}
+
+bool RevivesAlly(int ability)
+{
+    return ability == ABILITY_RAISE_DEAD || ability == ABILITY_RESURRECT ||
+           ability == ABILITY_RAISE_DEAD_SKILL || ability == ABILITY_RESURRECT_SKILL;
+}
+
+// Text and inspection panels normally wait for the player. A replay uses
+// the panel's own timed close and keeps the original closing animation.
+void AdvancePreviewPanels(int action, int& hold)
+{
+    constexpr u8 kWaitInput = 1;
+    constexpr u8 kTimed = 2;
+    constexpr u8 kReadFrames = 45;
+    if (g_BattleMessageReadIndex != g_BattleMessageWriteIndex)
+    {
+        auto& message = g_BattleMessages[g_BattleMessageReadIndex];
+        if ((message.flags & (kWaitInput | kTimed)) == kWaitInput)
+        {
+            message.flags |= kTimed;
+            message.record_type = kReadFrames;
+        }
+    }
+    if (action != ABILITY_IDENTIFY && action != ABILITY_FORETELL)
+    {
+        return;
+    }
+    constexpr u8 kInspect = 3;
+    constexpr u8 kCloseTimer = 131;
+    for (auto& effect : g_BattleEffects__emi_battle_battle_03)
+    {
+        if (effect.header.flags && effect.slot_mode == BATTLE_EFFECT_MODE_ACTION &&
+            effect.effect_type == g_BattleActionSelection[action] &&
+            effect.header.mode == kInspect && ++hold >= kReadFrames)
+        {
+            if (action == ABILITY_IDENTIFY)
+            {
+                effect.param.timer = kCloseTimer;
+            }
+            ++effect.header.mode;
+        }
+    }
+}
+
+void PrepareCast(int ability, int magic, int& selection)
+{
+    const auto actor = g_Battle.active_battler;
+    const auto enemy = FirstEnemy();
+    if (magic > 0 && ability == ABILITY_NOTING_111)
+    {
+        selection = g_BattleActionSelection[ABILITY_NOTING_111];
+        g_BattleActionSelection[ABILITY_NOTING_111] =
+            static_cast<u8>(SimBattleEffectSelection(magic));
+    }
+    u8 target = PreviewTarget(ability, actor, enemy);
+    if (RevivesAlly(ability))
+    {
+        if (g_Battle.party_count > 1)
+        {
+            target = 1;
+            g_Game.members[target].chr.status |= STATUS_KO;
+            g_Game.members[target].chr.hp = 0;
+        }
+        else
+        {
+            target = enemy;
+            ENEMY_COMBATANT(enemy).status |= STATUS_KO;
+            ENEMY_COMBATANT(enemy).hp = 0;
+        }
+    }
+    const bool party = BATTLER_IS_PLAYER(actor);
+    auto& turn = party ? g_Game.members[actor].u.turn : ENEMY_COMBATANT(actor).turn;
+    auto& ap = party ? g_Game.members[actor].chr.ap : ENEMY_COMBATANT(actor).ap;
+    ap = std::max<u16>(ap, g_Abilities[ability].cost);
+    turn.command.id = static_cast<u16>(ability);
+    turn.command.type = BATTLE_COMMAND_ABILITY;
+    turn.command.target = target;
+    g_Battle.action_type = BATTLE_ACTION_ABILITY;
+    g_Battle.target_selector = target;
+    // Group selectors describe a side. Hit sounds still need a live turn record.
+    const u8 receiver = (target & BATTLE_TARGET_BOTH_SIDES) == 0 ? target
+                        : target == BATTLE_TARGET_ENEMY_SIDE     ? enemy
+                                                                 : 0;
+    g_Battle.active_turn = BATTLER_IS_PLAYER(receiver) ? &g_Game.members[receiver].u.turn
+                                                       : &ENEMY_COMBATANT(receiver).turn;
+    g_Battle.selected_actor = BATTLER_IS_PLAYER(receiver)
+                                  ? &g_Game.members[receiver]
+                                  : reinterpret_cast<PartyMember*>(&ENEMY_COMBATANT(receiver));
+}
+
+// Use the area's own graphics and let retail placement check footprints,
+// reachability and camera bounds before committing to a battle.
+bool StartFieldFormation(int formation)
+{
+    const auto& enemies = ENCOUNTER_FORMATIONS[formation].enemies;
+    if (std::ranges::any_of(enemies,
+                            [](u8 id) { return id != GAME_NONE && id >= ENCOUNTER_ENEMY_COUNT; }) ||
+        std::ranges::all_of(enemies, [](u8 id) { return id == GAME_NONE; }))
+    {
+        return false;
+    }
+    // The game draws one of sixteen tickets across all formation weights.
+    constexpr u8 kFormationWeight = 16;
+    std::array<u8, runtime::kDevRoomFormationCount> weights{};
+    for (int i = 0; i < runtime::kDevRoomFormationCount; ++i)
+    {
+        weights[i] = ENCOUNTER_FORMATIONS[i].weight;
+        ENCOUNTER_FORMATIONS[i].weight = i == formation ? kFormationWeight : 0;
+    }
+    bool built = false;
+    for (const auto offset : s_EncounterOriginNudges)
+    {
+        for (u8 direction = 0; direction < 4 && !built; ++direction)
+        {
+            g_EncounterOriginX = g_AreaCamera.scroll_x.fixed + offset.x;
+            g_EncounterOriginY = g_AreaCamera.scroll_y.fixed + offset.y;
+            built = Area_EncounterBuild(direction, 1) != 0;
+        }
+    }
+    for (int i = 0; i < runtime::kDevRoomFormationCount; ++i)
+    {
+        ENCOUNTER_FORMATIONS[i].weight = weights[i];
+    }
+    if (built)
+    {
+        Game_BattleStartScripted(BATTLE_ENC_RANDOM);
+    }
+    return built;
+}
+
+bool AtTurnStart()
+{
+    return g_Battle.phase.mode == BATTLE_MODE_TURNS && g_Battle.phase.step == 0 &&
+           g_Battle.phase.sub_step == 1 && g_Battle.action != nullptr;
+}
+}
+
+// The miners script queues Whelp Breath as a reprisal. Boss-specific effect
+// handlers only exist while their own encounter overlay is resident.
 int SimPreviewAbility(int ability, int magic, int* saved_selection)
 {
     if (magic > 0)
@@ -895,16 +1094,13 @@ int SimPreviewAbility(int ability, int magic, int* saved_selection)
         ability = ABILITY_NOTING_111;
     }
     if (g_GameMode != GAME_MODE_BATTLE || g_Battle.encounter != BATTLE_ENC_GARY_MOGU ||
-        g_Battle.phase.mode != BATTLE_MODE_TURNS || g_Battle.phase.step != 0 ||
-        g_Battle.phase.sub_step != 1 || g_Battle.action == nullptr || ability <= 0 ||
-        ability >= ABILITY_COUNT)
+        !AtTurnStart() || ability <= 0 || ability >= ABILITY_COUNT || FirstEnemy() == GAME_NONE)
     {
         return 0;
     }
-    // Stomp drives an enemy animation script and requires a live enemy slot.
     if (ability == ABILITY_NUE_STOMP)
     {
-        if (g_Battle.active_battler < BATTLE_PARTY_CHARACTERS_COUNT ||
+        if (BATTLER_IS_PLAYER(g_Battle.active_battler) ||
             g_Battle.action_type != BATTLE_ACTION_ATTACK)
         {
             return 0;
@@ -919,41 +1115,329 @@ int SimPreviewAbility(int ability, int magic, int* saved_selection)
     {
         return 0;
     }
-    if (magic > 0)
-    {
-        *saved_selection = g_BattleActionSelection[ABILITY_NOTING_111];
-        g_BattleActionSelection[ABILITY_NOTING_111] =
-            static_cast<u8>(SimBattleEffectSelection(magic));
-    }
+    // The mine begins in dragon form, bypassing Accession. Save the original
+    // template and fund the replacement cast so the HUD keeps its retail AP.
     auto& caster = g_Game.members[0];
-    const auto flags = g_Abilities[ability].targeting_flags;
-    const bool enemy = (flags & ABILITY_TARGET_FLAG_OPPONENT) != 0;
-    const bool both =
-        (flags & ABILITY_TARGET_FLAG_BOTH_SIDES) != 0 && (flags & ABILITY_TARGET_FLAG_SELECT) == 0;
-    int target = enemy ? BATTLE_PARTY_CHARACTERS_COUNT : 0;
-    if ((flags & ABILITY_TARGET_FLAG_ALL) != 0)
-    {
-        target = both    ? BATTLE_TARGET_BOTH_SIDES
-                 : enemy ? BATTLE_TARGET_ENEMY_SIDE
-                         : BATTLE_TARGET_PARTY_SIDE;
-    }
-
-    // The mine begins in dragon form, bypassing the usual Accession backup.
-    // Restore Form and AP exhaustion both need a valid return template.
     s_BattleBattlerTemplates[0] = caster;
     g_Battle.saved_party_count = g_Battle.party_count;
-    if (ability == ABILITY_RAISE_DEAD || ability == ABILITY_RESURRECT ||
-        ability == ABILITY_RAISE_DEAD_SKILL || ability == ABILITY_RESURRECT_SKILL)
-    {
-        target = BATTLE_PARTY_CHARACTERS_COUNT;
-        g_BattleEnemyBattlers[0].status |= STATUS_KO;
-        g_BattleEnemyBattlers[0].hp = 0;
-    }
     caster.chr.ap = static_cast<u16>(caster.chr.ap + g_Abilities[ability].cost);
-    caster.u.turn.command.id = static_cast<u8>(ability);
-    caster.u.turn.command.target = static_cast<u8>(target);
-    g_Battle.target_selector = caster.u.turn.command.target;
+    PrepareCast(ability, magic, *saved_selection);
     return 1;
+}
+
+namespace bof3
+{
+bool SimBattle::Queue(const runtime::BattlePreview& preview, std::string& error)
+{
+    const bool scripted = preview.encounter > 0;
+    runtime::DevRoomEncounter fight{};
+    if (m_phase != Phase::Idle || g_GameMode != GAME_MODE_FIELD)
+    {
+        error = "Start a preview from an idle field.";
+        return false;
+    }
+    if ((preview.ability >= 0) == (preview.bmagic >= 0) || preview.ability >= ABILITY_COUNT ||
+        (preview.bmagic >= 0 && !SimBattleEffectSelection(preview.bmagic)) ||
+        static_cast<std::size_t>(preview.caster) >= kCasterIDs.size() ||
+        (scripted ? !DevRoomServices().scripted(preview.encounter, fight)
+                  : !ValidStage(preview.area, -1) || preview.formation < 0 ||
+                        preview.formation >= runtime::kDevRoomFormationCount))
+    {
+        error = "Invalid preview action, caster or formation.";
+        return false;
+    }
+    const bool boss = preview.caster == PreviewCaster::Boss;
+    const bool dragon =
+        preview.caster == PreviewCaster::Dragon || preview.caster == PreviewCaster::Whelp;
+    if (preview.ability == ABILITY_HEAD_CRACKER &&
+        (!boss || preview.encounter != BATTLE_ENC_SHROOM))
+    {
+        error = "Head Cracker requires Boss in Shroom (54).";
+        return false;
+    }
+    if (preview.ability == ABILITY_PARALYZER && (!boss || preview.encounter != BATTLE_ENC_CHIMERA))
+    {
+        error = "Paralyzer requires Boss in Chimera (50).";
+        return false;
+    }
+    if (preview.ability == ABILITY_NUE_STOMP &&
+        (!boss || (preview.encounter != BATTLE_ENC_NUE_CAVE &&
+                   preview.encounter != BATTLE_ENC_NUE_MOUNT_GLAUS)))
+    {
+        error = "Nue Stomp requires Boss in a Nue encounter.";
+        return false;
+    }
+    if (preview.ability == ABILITY_WERETIGER && preview.caster != PreviewCaster::Rei)
+    {
+        error = "Select Rei for Weretiger.";
+        return false;
+    }
+    if ((preview.ability == ABILITY_RESTORE_FORM && !dragon) ||
+        (preview.ability == ABILITY_ACCESSION && !dragon && preview.caster != PreviewCaster::Ryu))
+    {
+        error = "Select Dragon or Whelp for this form change.";
+        return false;
+    }
+    m_preview = preview;
+    m_phase = Phase::Queued;
+    return true;
+}
+
+void SimBattle::LoadParty(bool restoring)
+{
+    m_restoring = restoring;
+    if (restoring)
+    {
+        std::ranges::copy(s_preview_save.party.order[PARTY_ORDER_FIELD], m_party.begin());
+    }
+    else
+    {
+        s_preview_save = g_SaveData;
+        // Weretiger replaces a section of a retail party archive. Paralyzer
+        // needs a surviving ally to finish the turn.
+        m_party = {kCasterIDs[static_cast<std::size_t>(m_preview.caster)], kEmpty, kEmpty};
+        if (m_preview.ability == ABILITY_WERETIGER)
+        {
+            m_party = {CHAR_ID_REI, CHAR_ID_MOMO, kAdult};
+        }
+        else if (m_preview.caster == PreviewCaster::Boss)
+        {
+            m_party = kCrew;
+        }
+        else if (RevivesAlly(m_preview.ability) || m_preview.ability == ABILITY_SACRIFICE)
+        {
+            m_party[1] = m_party[0] == kAdult ? CHAR_ID_NINA_ADULT : kAdult;
+        }
+    }
+    // A frame boundary runs outside the game thread. The loader must be
+    // allowed to advance between program, sprite and palette requests.
+    EMI_PartyLoadCode(m_party[0], m_party[1], m_party[2]);
+    m_phase = Phase::LoadingCode;
+}
+
+void SimBattle::Start()
+{
+    if (!EMI_IsReady() || g_GameMode != GAME_MODE_FIELD)
+    {
+        return;
+    }
+    const auto svc = DevRoomServices();
+    const auto& p = m_preview;
+    if (m_phase == Phase::Queued || m_phase == Phase::Arena)
+    {
+        const bool loading =
+            g_GameRequest != GAME_REQUEST_IDLE || (g_Game.walk_flags & AREA_WALK_TRANSITION) != 0;
+        if (p.formation >= 0 && (g_GameAreaId != p.area || loading))
+        {
+            if (m_phase == Phase::Queued)
+            {
+                m_phase = svc.warp_area(p.area) ? Phase::Arena : Phase::Idle;
+            }
+            return;
+        }
+        LoadParty(false);
+        return;
+    }
+    if (m_phase == Phase::LoadingCode)
+    {
+        EMI_PartyLoad(m_party[0], m_party[1], m_party[2], EMI_FAMILY_PL);
+        m_phase = Phase::LoadingSprites;
+        return;
+    }
+    if (m_phase != Phase::LoadingSprites)
+    {
+        return;
+    }
+    if (m_restoring)
+    {
+        g_SaveData = s_preview_save;
+        JoinStageParty(m_party);
+        g_SaveData = s_preview_save;
+        m_phase = m_preview.loop ? Phase::Queued : Phase::Idle;
+        core::Log::Info("sim", "Restored preview party");
+        return;
+    }
+    JoinStageParty(m_party);
+    const bool ok =
+        p.encounter > 0 ? svc.fight_encounter(p.encounter) : StartFieldFormation(p.formation);
+    if (!ok)
+    {
+        core::Log::Error("sim", "Preview formation unavailable");
+        Stop();
+        LoadParty(true);
+        return;
+    }
+    m_phase = Phase::Entering;
+}
+
+void SimBattle::Stop()
+{
+    m_preview.loop = false;
+    if (m_phase == Phase::Queued || m_phase == Phase::Arena)
+    {
+        m_phase = Phase::Idle;
+    }
+    else if (m_phase == Phase::Control && g_GameMode == GAME_MODE_BATTLE)
+    {
+        ReturnToField();
+    }
+}
+
+void SimBattle::ReturnToField()
+{
+    // Use the escape result to leave without awarding experience, items or
+    // story progression. A terminal action needs a fresh formation to repeat.
+    constexpr u8 kReturnToField = 3;
+    g_Battle.flags &= ~static_cast<u16>(BATTLE_STATE_COMMAND_ARMED);
+    g_Battle.outcome.result = 0;
+    g_Battle.phase.mode = BATTLE_MODE_RESULT;
+    g_Battle.phase.step = kReturnToField;
+    g_Battle.phase.sub_step = 0;
+    g_Battle.ui_step = g_Battle.ui_mode = 0;
+    m_phase = Phase::Finished;
+}
+
+void SimBattle::Observe()
+{
+    if (m_phase == Phase::Idle)
+    {
+        return;
+    }
+    if (m_phase == Phase::Queued || m_phase == Phase::Arena || m_phase == Phase::LoadingCode ||
+        m_phase == Phase::LoadingSprites)
+    {
+        Start();
+        return;
+    }
+    SimRestorePreviewSelection(&m_selection);
+    if (g_GameMode != GAME_MODE_BATTLE)
+    {
+        if (m_phase != Phase::Entering && g_GameMode == GAME_MODE_FIELD && EMI_IsReady())
+        {
+            LoadParty(true);
+        }
+        return;
+    }
+    if (g_GameEntrySubstate != kBattleUpdateStep ||
+        g_Battle.encounter != std::max(0, m_preview.encounter))
+    {
+        return;
+    }
+    if (m_phase == Phase::Casting)
+    {
+        if (g_Battle.phase.mode == BATTLE_MODE_RESULT)
+        {
+            core::Log::Info("sim", "Completed ability={} vblank={}", m_action, psx::VSyncCount());
+            ReturnToField();
+            return;
+        }
+        AdvancePreviewPanels(m_action, m_hold);
+    }
+    if (m_phase == Phase::Finished || m_phase == Phase::Control)
+    {
+        return;
+    }
+    if (m_phase == Phase::Entering)
+    {
+        // Slot zero and unused action records have no animation. Leave
+        // their battle at the command menu as a lighting control.
+        m_phase = Phase::Ready;
+        if (m_preview.bmagic < 0 && !NamedAbility(m_preview.ability))
+        {
+            m_phase = Phase::Control;
+            core::Log::Info("sim", "No animation for reserved slot {}", m_preview.ability);
+            return;
+        }
+    }
+    // The command menu prepares the caster name and the event panel used by Accession.
+    // Arm the normal attack queue only after the menu has selected its first member.
+    constexpr u8 kReadMenu = 2;
+    constexpr u8 kRunCommand = 4;
+    constexpr u8 kAutoCommand = 5;
+    if (g_Battle.phase.mode == BATTLE_MODE_COMMANDS && g_Battle.phase.step == kReadMenu)
+    {
+        g_Battle.panel_slot = kAutoCommand;
+        g_Battle.phase.step = kRunCommand;
+        g_Battle.phase.sub_step = kAutoCommand;
+        return;
+    }
+    if (g_Battle.phase.mode != BATTLE_MODE_TURNS || g_Battle.phase.step != 0)
+    {
+        return;
+    }
+    const u8 enemy = FirstEnemy();
+    if (enemy == GAME_NONE || g_Battle.party_count == 0)
+    {
+        return;
+    }
+    AdvanceTurn(enemy);
+}
+
+void SimBattle::AdvanceTurn(std::uint8_t enemy)
+{
+    const bool boss = m_preview.caster == PreviewCaster::Boss;
+    const u8 actor = boss ? enemy : 0;
+    const bool dragon =
+        m_preview.caster == PreviewCaster::Dragon || m_preview.caster == PreviewCaster::Whelp;
+    const bool transformed =
+        (g_Game.members[0].u.turn.action_flags.value & BATTLER_ACTION_DRAGON_FORM) != 0;
+    const int requested =
+        m_preview.bmagic > 0 ? static_cast<int>(ABILITY_NOTING_111) : m_preview.ability;
+    if (g_Battle.phase.sub_step == 0)
+    {
+        if (m_phase == Phase::Casting)
+        {
+            core::Log::Info("sim", "Completed ability={} vblank={}", m_action, psx::VSyncCount());
+        }
+        if (m_phase == Phase::Casting && m_action == requested &&
+            (!m_preview.loop || g_Game.members[0].chr.hp == 0))
+        {
+            ReturnToField();
+            return;
+        }
+        auto& member = g_Game.members[0].chr;
+        member.hp = member.stats.max_hp = kMaxHp;
+        member.ap = member.stats.max_ap = kMaxAp;
+        member.status = 0;
+        if (m_preview.loop)
+        {
+            for (auto& foe : g_BattleEnemyBattlers)
+            {
+                if (foe.header.flags != 0 && foe.hp != 0)
+                {
+                    constexpr u16 kPreviewEnemyHp = 9999;
+                    foe.hp = foe.stats.max_hp = kPreviewEnemyHp;
+                    foe.status = 0;
+                }
+            }
+        }
+        g_Battle.flags &= ~static_cast<u16>(BATTLE_STATE_COMMAND_ARMED);
+        g_Battle.turn_cursor = 0;
+        g_Battle.turn_count = 1;
+        g_Battle.turn_order[0] = actor;
+        m_phase = Phase::Ready;
+        return;
+    }
+    if (!AtTurnStart() || g_Battle.active_battler != actor || m_phase != Phase::Ready)
+    {
+        return;
+    }
+    m_action = dragon && !transformed ? static_cast<int>(ABILITY_ACCESSION) : requested;
+    if (m_action == ABILITY_ACCESSION)
+    {
+        g_Battle.genes[0] = GENE_FLAME;
+        g_Battle.genes[1] = GENE_DEFENDER;
+        g_Battle.gene_count = m_preview.caster == PreviewCaster::Whelp ? 1 : 2;
+        g_Battle.saved_party_count = g_Battle.party_count;
+    }
+    PrepareCast(m_action, m_preview.bmagic, m_selection);
+    core::Log::Info(
+        "sim", "Cast ability={} module={} encounter={} actor={} character={} target={} vblank={}",
+        m_action, m_preview.bmagic, g_Battle.encounter, actor, g_Game.members[0].chr.character_id,
+        g_Battle.target_selector, psx::VSyncCount());
+    m_hold = 0;
+    m_phase = Phase::Casting;
+}
 }
 
 int SimReadStage(int area, int encounter, SimStage* stage)

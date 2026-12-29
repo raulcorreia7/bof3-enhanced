@@ -133,7 +133,8 @@ public:
         }
         if (m_setup.preview_ability > 0 && !SimPreviewAbilityValid(m_setup.preview_ability))
         {
-            error = "preview_ability requires a named ability";
+            error = "Use a named action available in Dauna Mine or specify preview_caster and "
+                    "preview_encounter";
             return false;
         }
         if (m_setup.preview_bmagic > 0 && !SimBattleEffectSelection(m_setup.preview_bmagic))
@@ -153,6 +154,18 @@ public:
 
     bool Apply() override
     {
+        const auto& preview = m_setup.battle_preview;
+        if (preview.ability >= 0 || preview.bmagic > 0)
+        {
+            std::string error;
+            if (m_battle.Queue(preview, error))
+            {
+                return true;
+            }
+            core::Log::Error("sim", "{}", error);
+            return false;
+        }
+
         if (m_setup.preview_area < 0 && m_setup.preview_encounter < 0 && m_setup.preview_room < 0)
         {
             ApplySaveMutations(m_setup);
@@ -200,6 +213,7 @@ public:
 
     void Observe()
     {
+        m_battle.Observe();
         if (m_saved_selection >= 0)
         {
             SimRestorePreviewSelection(&m_saved_selection);
@@ -290,6 +304,7 @@ private:
         return valid;
     }
 
+    SimBattle m_battle;
     runtime::SimSetup m_setup;
     bof3::ScopedFeedbackSuppress m_preview_suppress{false};
     int m_observe_area = -1;

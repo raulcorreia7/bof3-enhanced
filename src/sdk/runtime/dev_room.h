@@ -481,7 +481,8 @@ enum class SandboxKind : std::uint8_t
     Ability,
     Aura,
     Menu,
-    Shop
+    Shop,
+    EffectModule
 };
 
 struct SandboxStage
@@ -495,6 +496,31 @@ struct SandboxStage
     bool loop = false;
     int dragon = -1;
 };
+
+inline constexpr std::array<int, 7> kSandboxEffectModules{2, 80, 111, 113, 145, 146, 213};
+
+[[nodiscard]] constexpr int SandboxEffectModuleSelection(int magic) noexcept
+{
+    switch (magic)
+    {
+    case 2:
+        return 2;
+    case 80:
+        return 27;
+    case 111:
+        return 119;
+    case 113:
+        return 10;
+    case 145:
+        return 149;
+    case 146:
+        return 150;
+    case 213:
+        return 148;
+    default:
+        return 0;
+    }
+}
 
 [[nodiscard]] constexpr bool SandboxAbility(int id) noexcept
 {

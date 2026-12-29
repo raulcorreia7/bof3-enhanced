@@ -1645,7 +1645,8 @@ void TickSandboxAction(const SandboxStage& stage)
     }
     if (phase.mode == BATTLE_MODE_COMMANDS && phase.step == 0)
     {
-        if (stage.kind == SandboxKind::Ability && step == SandboxStep::Watching)
+        if ((stage.kind == SandboxKind::Ability || stage.kind == SandboxKind::EffectModule) &&
+            step == SandboxStep::Watching)
         {
             // A low-level party must survive ordinary damage between practice rounds.
             if (stage.loop)
@@ -1676,6 +1677,7 @@ void TickSandboxAction(const SandboxStage& stage)
     }
     if (step == SandboxStep::Playing && phase.mode == BATTLE_MODE_ROUND_END)
     {
+        RestoreSandboxSelection();
         step = stage.loop ? SandboxStep::Watching : SandboxStep::Finished;
         return;
     }
@@ -1683,12 +1685,16 @@ void TickSandboxAction(const SandboxStage& stage)
     {
         return;
     }
-    const u8 action =
-        stage.effect == runtime::kSandboxAttack ? BATTLE_ACTION_ATTACK : BATTLE_ACTION_ABILITY;
-    u8 target = SandboxTarget(stage.effect, enemy);
-    const bool revive = stage.effect == ABILITY_RAISE_DEAD || stage.effect == ABILITY_RESURRECT ||
-                        stage.effect == ABILITY_RAISE_DEAD_SKILL ||
-                        stage.effect == ABILITY_RESURRECT_SKILL;
+    const bool effect_module = stage.kind == SandboxKind::EffectModule;
+    const int ability_id = effect_module ? static_cast<int>(ABILITY_NOTING_111) : stage.effect;
+    const u8 action = !effect_module && stage.effect == runtime::kSandboxAttack
+                          ? BATTLE_ACTION_ATTACK
+                          : BATTLE_ACTION_ABILITY;
+    u8 target = SandboxTarget(ability_id, enemy);
+    const bool revive =
+        !effect_module &&
+        (stage.effect == ABILITY_RAISE_DEAD || stage.effect == ABILITY_RESURRECT ||
+         stage.effect == ABILITY_RAISE_DEAD_SKILL || stage.effect == ABILITY_RESURRECT_SKILL);
     if (revive)
     {
         target = enemy ? 0 : BATTLE_PARTY_CHARACTERS_COUNT;
@@ -1703,7 +1709,7 @@ void TickSandboxAction(const SandboxStage& stage)
         {
             auto& command = g_Game.members[0].u.turn.command;
             command.type = action;
-            command.id = static_cast<u8>(stage.effect);
+            command.id = static_cast<u8>(ability_id);
             command.target = target;
         }
     }
@@ -1711,6 +1717,19 @@ void TickSandboxAction(const SandboxStage& stage)
         g_Battle.active_battler != caster || !g_Battle.action)
     {
         return;
+    }
+    if (effect_module)
+    {
+        const int selection = runtime::SandboxEffectModuleSelection(stage.effect);
+        if (selection <= 0)
+        {
+            return;
+        }
+        if (Runtime().sandbox.saved_selection < 0)
+        {
+            Runtime().sandbox.saved_selection = g_BattleActionSelection[ABILITY_NOTING_111];
+        }
+        g_BattleActionSelection[ABILITY_NOTING_111] = static_cast<u8>(selection);
     }
     if (revive)
     {
@@ -1725,7 +1744,7 @@ void TickSandboxAction(const SandboxStage& stage)
             g_BattleEnemyBattlers[0].hp = 0;
         }
     }
-    if (stage.effect == ABILITY_ACCESSION)
+    if (!effect_module && stage.effect == ABILITY_ACCESSION)
     {
         // The command menu normally seeds the message panel. Accession shows
         // the disc form name before the queued event selects its text slot.
@@ -1745,25 +1764,26 @@ void TickSandboxAction(const SandboxStage& stage)
         ryu.stats.max_ap = std::max<u16>(ryu.stats.max_ap, g_Battle.gene_ap_cost + 100);
         ryu.ap = ryu.stats.max_ap;
     }
-    if (stage.effect == ABILITY_RESTORE_FORM || stage.effect == ABILITY_ACCESSION)
+    if (!effect_module &&
+        (stage.effect == ABILITY_RESTORE_FORM || stage.effect == ABILITY_ACCESSION))
     {
         s_BattleBattlerTemplates[0] = g_Game.members[0];
         g_Battle.saved_party_count = g_Battle.party_count;
     }
     auto& ap = enemy ? g_BattleEnemyBattlers[0].ap : g_Game.members[0].chr.ap;
-    ap = std::max<u16>(ap, g_Abilities[stage.effect].cost);
+    ap = std::max<u16>(ap, g_Abilities[ability_id].cost);
     // Enemy AI chooses its action during TurnNextPick. Replace it only after that choice.
     g_Battle.action_type = action;
     g_Battle.action->type = action;
-    g_Battle.action->ability_id = static_cast<u16>(stage.effect);
+    g_Battle.action->ability_id = static_cast<u16>(ability_id);
     g_Battle.target_selector = target;
     if (enemy)
     {
         g_BattleEnemyBattlers[0].turn.command.target = target;
     }
     step = SandboxStep::Playing;
-    core::Log::Info("dev", "Sandbox turn ability={} caster={} target={}", stage.effect, caster,
-                    target);
+    core::Log::Info("dev", "Sandbox turn {}={} caster={} target={}",
+                    effect_module ? "bmagic" : "ability", stage.effect, caster, target);
 }
 
 void LaunchSandbox(const SandboxStage& stage)
@@ -1858,6 +1878,16 @@ void PrepareSandboxChapter(const SandboxStage& stage)
 
 } // namespace
 
+void RestoreSandboxSelection()
+{
+    int& saved = Runtime().sandbox.saved_selection;
+    if (saved >= 0)
+    {
+        g_BattleActionSelection[ABILITY_NOTING_111] = static_cast<u8>(saved);
+        saved = -1;
+    }
+}
+
 void TickSandbox()
 {
     auto& step = Runtime().sandbox.step;
@@ -1867,9 +1897,11 @@ void TickSandbox()
         Runtime().sandbox.entered_battle = true;
         if (g_Battle.phase.mode == BATTLE_MODE_RESULT)
         {
+            RestoreSandboxSelection();
             step = SandboxStep::Return;
         }
-        else if (stage.kind == SandboxKind::Ability || stage.kind == SandboxKind::Aura)
+        else if (stage.kind == SandboxKind::Ability || stage.kind == SandboxKind::EffectModule ||
+                 stage.kind == SandboxKind::Aura)
         {
             TickSandboxAction(stage);
         }
@@ -1877,6 +1909,7 @@ void TickSandbox()
     }
     if (Runtime().sandbox.entered_battle)
     {
+        RestoreSandboxSelection();
         step = SandboxStep::Return;
         return;
     }

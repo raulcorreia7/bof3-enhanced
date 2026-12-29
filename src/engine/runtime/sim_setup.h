@@ -1,5 +1,7 @@
 #pragma once
 
+#include "sdk/runtime/sim_setup_iface.h"
+
 #include <cstdint>
 #include <filesystem>
 #include <string>
@@ -13,6 +15,7 @@ struct SimSetup
     static constexpr std::int32_t kLastPreviewRoom = 12;
 
     std::int32_t area = -1;
+    BattlePreview battle_preview;
     std::int32_t preview_bmagic = -1;
     std::int32_t preview_aura = -1;
     std::int32_t preview_ability = -1;
