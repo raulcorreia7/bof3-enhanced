@@ -165,6 +165,12 @@ constexpr auto kBattleOcclusionChoices = std::to_array<ChoiceOption>({
      static_cast<int>(platform::gfx::BattleOcclusionMode::FresnelGlass)},
     {"chrysm_echo", "Chrysm Echo",
      static_cast<int>(platform::gfx::BattleOcclusionMode::ChrysmEcho)},
+    {"backlit_rim", "Backlit Rim",
+     static_cast<int>(platform::gfx::BattleOcclusionMode::BacklitRim)},
+    {"dither_stipple", "Dithered Stipple",
+     static_cast<int>(platform::gfx::BattleOcclusionMode::DitherStipple)},
+    {"soft_cutaway", "Soft Cutaway",
+     static_cast<int>(platform::gfx::BattleOcclusionMode::SoftCutaway)},
 });
 
 constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
@@ -550,11 +556,13 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .label = "Battle Occlusion Reveal",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Show fighters behind scenery (off, silhouette, translucent, contour, watercolor, "
-                "soft_window, fresnel_glass, chrysm_echo).",
-        .menu_help = "Choose how fighters appear behind scenery. Contour draws a fine outline. "
-                     "Fresnel Glass keeps the wall visible. Chrysm Echo adds a gentle shimmer.",
-        .default_int = static_cast<int>(platform::gfx::BattleOcclusionMode::Translucent),
+        .help =
+            "Show fighters behind scenery (off, silhouette, translucent, contour, watercolor, "
+            "soft_window, fresnel_glass, chrysm_echo, backlit_rim, dither_stipple, soft_cutaway).",
+        .menu_help =
+            "Backlit Rim outlines hidden fighters while keeping walls solid. "
+            "Dithered Stipple shows scattered pixels. Soft Cutaway opens a feathered window.",
+        .default_int = static_cast<int>(platform::gfx::BattleOcclusionMode::BacklitRim),
         .choices = kBattleOcclusionChoices,
         .get_int = &GetIntField<&Settings::battle_occlusion_reveal>,
         .set_int = &SetIntField<&Settings::battle_occlusion_reveal>,

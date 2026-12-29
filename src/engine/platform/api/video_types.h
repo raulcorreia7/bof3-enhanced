@@ -144,6 +144,9 @@ enum class BattleOcclusionMode : std::uint8_t
     SoftWindow = 5,
     FresnelGlass = 6,
     ChrysmEcho = 7,
+    BacklitRim = 8,
+    DitherStipple = 9,
+    SoftCutaway = 10,
 };
 
 enum class LayerIsolationDebugMode : std::uint8_t

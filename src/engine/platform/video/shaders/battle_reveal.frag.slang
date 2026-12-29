@@ -16,7 +16,7 @@ struct BattleRevealUboData
 {
     float4 srcRect;
     float4 maskRect;
-    float4 params; // mode, linear input, glass depth valid or echo phase, HDR output
+    float4 params; // mode, linear input, wall depth valid or echo phase, HDR output
 };
 
 [[vk::binding(0, 3)]] ConstantBuffer<BattleRevealUboData> battleRevealUbo;
@@ -178,6 +178,70 @@ float echoGlint(float2 p, float phase, float aa)
     return spark * lift * lift;
 }
 
+// The actor page has team IDs but no per-sprite bounds. Opposing spans
+// approximate an inscribed ellipse without joining disconnected silhouettes.
+float actorSpan(int2 px, int2 axis, int2 hi, bool party)
+{
+    static const int kRadius = 16;
+    for (int i = 1; i <= kRadius; ++i)
+    {
+        int2 q = px + i * axis;
+        if (any(withinView(q, hi) != q) || sideAt(q, hi, party) == 0.0)
+            return float(i) - 0.5;
+    }
+    return float(kRadius) + 0.5;
+}
+
+float actorWindow(int2 px, float2 position, int2 hi, bool party)
+{
+    int2 x = int2(1, 0);
+    int2 y = int2(0, 1);
+    float2 lo = float2(actorSpan(px, -x, hi, party), actorSpan(px, -y, hi, party));
+    float2 upper = float2(actorSpan(px, x, hi, party), actorSpan(px, y, hi, party));
+    float2 delta = 2.0 * (position - float2(px) - 0.5) + lo - upper;
+    float2 radius = delta / max(upper + lo, 1.0);
+    return (1.0 - smoothstep(0.06, 0.96, dot(radius, radius))) *
+           smoothstep(0.5, 3.5, min(min(lo.x, lo.y), min(upper.x, upper.y)));
+}
+
+float stipple(float2 p, float window)
+{
+    static const float kBayer[16] = {
+         0,  8,  2, 10, 12,  4, 14,  6,
+         3, 11,  1,  9, 15,  7, 13,  5
+    };
+    int2 cell = int2(floor(p)) & 3;
+    float threshold = (kBayer[cell.y * 4 + cell.x] + 0.5) / 16.0;
+    return smoothstep(threshold - 0.03, threshold + 0.03, window * 0.60);
+}
+
+// Only the continuous interior of a wall can open. Missing depth and
+// discontinuities retain the rim, including at the junction of two pillars.
+float wallFace(int2 px, int2 hi)
+{
+    if (battleRevealUbo.params.z < 0.5)
+        return 0.0;
+    float z = texDepth.Load(int3(px, 0)).r;
+    if (z <= 0.0)
+        return 0.0;
+    static const int2 kAxis[4] = {int2(-1, 0), int2(1, 0), int2(0, -1), int2(0, 1)};
+    float change = 0.0;
+    for (int i = 0; i < 4; ++i)
+    {
+        int2 q = withinView(px + kAxis[i], hi);
+        if (blocksActor(q, hi) == 0.0)
+            return 0.0;
+        change = max(change, abs(texDepth.Load(int3(q, 0)).r - z));
+    }
+    return 1.0 - smoothstep(0.006, 0.036, change / z);
+}
+
+float3 backlight(float3 ink, float3 dark, float bright, float bevel)
+{
+    float3 lit = lerp(ink, float3(1.0, 0.97, 0.86), 0.32 * bevel);
+    return lerp(lit, dark * (0.32 + 0.24 * bevel), bright);
+}
+
 [shader("fragment")]
 float4 main(BattleRevealIn input) : SV_Target0
 {
@@ -242,11 +306,17 @@ float4 main(BattleRevealIn input) : SV_Target0
     float3 light = party ? float3(0.51, 0.70, 0.74) : float3(0.83, 0.59, 0.41);
     float3 ink = party ? float3(0.48, 0.76, 0.86) : float3(0.94, 0.68, 0.43);
     float3 wash = lerp(dark, light, 0.18 + 0.82 * value);
+    float3 n = normalize(float3(-shape.zw, max(interior, 0.08)));
+    float grazing = 1.0 - n.z;
+    float square = grazing * grazing;
+    float fresnel = square * square * grazing;
+    float bevel = saturate(dot(n.xy, float2(-0.56, -0.83)));
+    float3 edge = backlight(ink, dark, bright, bevel);
     float3 reveal;
     if (mode == 1) // Silhouette
     {
-        float3 body = lerp(behind, wash, 0.54 + 0.10 * bright);
-        reveal = lerp(body, ink, 0.62 * rim);
+        float3 body = lerp(behind, wash, 0.24 + 0.18 * interior + 0.08 * value);
+        reveal = lerp(body, edge, (0.70 + 0.16 * bevel) * rim);
     }
     else if (mode == 2) // Translucent
     {
@@ -276,25 +346,31 @@ float4 main(BattleRevealIn input) : SV_Target0
         if (mode == 6) // Fresnel Glass
         {
             float3 pane = frost(px, maskMax, party, sceneUv, invSceneSize, behind, linearIn);
-            float3 n = normalize(float3(-shape.zw, max(interior, 0.08)));
-            float grazing = 1.0 - n.z;
-            float square = grazing * grazing;
-            float fresnel = square * square * grazing;
-            float bevel = saturate(dot(n.xy, float2(-0.56, -0.83)));
-            float3 glint = lerp(ink, float3(1.0, 0.97, 0.86), 0.58 * bevel);
-            float3 edge = lerp(glint, dark, 0.85 * bright);
-            float3 body = lerp(pane, lerp(wash, sprite, 0.32), 0.22);
+            float3 body = lerp(pane, lerp(wash, sprite, 0.32), 0.10 + 0.14 * value * interior);
             reveal = lerp(body, edge, rim * (0.50 + 0.32 * fresnel + 0.14 * bevel));
         }
-        else // Chrysm Echo
+        else if (mode == 7) // Chrysm Echo
         {
             float2 centered = p - 0.5 * battleRevealUbo.maskRect.zw;
             float spark = echoGlint(centered, battleRevealUbo.params.z, footprint);
             float3 facet = party ? float3(0.63, 0.91, 0.96) : float3(0.99, 0.77, 0.53);
-            float3 body = lerp(behind, lerp(wash, sprite, 0.25), 0.42);
-            float3 edge = lerp(facet, dark, 0.84 * bright);
-            float3 enamel = lerp(body, edge, 0.82 * rim);
+            float3 body = lerp(behind, lerp(wash, sprite, 0.25), 0.18 + 0.18 * value);
+            float3 enamel = lerp(body, backlight(facet, dark, bright, bevel), 0.82 * rim);
             reveal = lerp(enamel, facet, spark * 0.54 * interior);
+        }
+        else if (mode == 8) // Backlit Rim
+        {
+            float3 body = lerp(behind, lerp(ink, dark, bright), 0.08 + 0.04 * value);
+            float halo = 0.18 * (1.0 - interior);
+            float line = rim * (0.68 + 0.18 * fresnel + 0.12 * bevel);
+            reveal = lerp(body, edge, max(halo, line));
+        }
+        else
+        {
+            float window = actorWindow(px, ap, actorMax, party) * interior;
+            float opening = mode == 9 ? stipple(p, window) : window * wallFace(px, maskMax);
+            float3 body = lerp(behind, sprite, 0.86 * opening);
+            reveal = lerp(body, edge, rim * (0.48 + 0.12 * bevel));
         }
     }
     float3 outRgb = lerp(behind, reveal, weight);

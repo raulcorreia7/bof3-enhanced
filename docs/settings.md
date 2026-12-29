@@ -208,13 +208,13 @@ Key display controls:
   the tips during the transformation and fight. Bosses keep their size. In the Sample 9 fight, the
   party gauges sit in two rows so you can see all three fighters. Turn this off to compare the
   original framing.
-- **Battle Occlusion Reveal** helps you follow fighters behind scenery. **Silhouette** uses a muted
-  tint, **Translucent** shows more sprite detail and **Contour** draws the outer edge.
-  **Watercolor** blends the figure into the scenery. **Soft Window** keeps the original colors with
-  a soft border. **Fresnel Glass** draws a fine glass edge and keeps the texture of the wall
-  visible. **Chrysm Echo** adds a few rising glints inside the hidden part of the fighter. **Reduced
-  Motion** and **Flash Reduction** keep the outline and turn off the glints. Choose **Off** to let
-  scenery cover the fighters.
+- **Battle Occlusion Reveal** helps you follow fighters behind scenery. **Backlit Rim** (default
+  across non-Vanilla presets) keeps foreground walls solid while tracing a crisp edge around hidden
+  fighters. **Dithered Stipple** opens a subtle Bayer-screened cutout toward the sprite center, and
+  **Soft Cutaway** feathers an opening inside continuous wall depth. Earlier choices remain
+  available: **Silhouette**, **Translucent**, **Contour**, **Watercolor**, **Soft Window**,
+  **Fresnel Glass**, and **Chrysm Echo** (**Reduced Motion** and **Flash Reduction** keep the
+  outline and turn off the glints). Choose **Off** to let scenery cover the fighters.
 - **Pixel Art Smoothing** keeps single-pixel details visible while softening stepped diagonals.
   Choose **Subtle** for a light touch, or **Off** for the original corners.
 - **Screen Scaling (`aspect`):** `fit`, `fit_crt`, `integer`, `zoom_fill`, or `stretch`.
@@ -316,8 +316,8 @@ look_preset = "modern_hd"  # vanilla, enhanced, smooth, steam_deck, modern_hd. M
 vsync = "auto"  # auto, off, on
 frame_limit = "vsync"  # vsync, adaptive, 30, 60, 90, 120, 144, 240, unlimited
 decoupled_render = true  # Draw frames at your frame limit or monitor refresh rate for smoother motion while keeping original game speed
-# off, silhouette, translucent, contour, watercolor, soft_window, fresnel_glass, chrysm_echo
-battle_occlusion_reveal = "translucent"
+# off, silhouette, translucent, contour, watercolor, soft_window, fresnel_glass, chrysm_echo, backlit_rim, dither_stipple, soft_cutaway
+battle_occlusion_reveal = "backlit_rim"
 wide_boss_framing = true  # Show more of large bosses in widescreen
 
 [display.window]
