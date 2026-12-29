@@ -1191,6 +1191,11 @@ TEST_CASE("Sandbox validates disc action, side and arena before a preview can mu
         CHECK(valid({Aura, -1, 35, -1, 0, i}));
     }
     CHECK_FALSE(valid({Aura, -1, 35, -1, 0, count}));
+    for (const int module : runtime::kSandboxEffectModules)
+    {
+        CHECK(valid({EffectModule, -1, 35, -1, 0, module}));
+    }
+    CHECK_FALSE(valid({EffectModule, -1, 35, -1, 0, 999}));
 }
 
 TEST_CASE("Sandbox query is optional and does not enumerate as a mod")

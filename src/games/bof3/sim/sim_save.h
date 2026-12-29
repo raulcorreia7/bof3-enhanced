@@ -4,6 +4,46 @@
 #include <stdint.h>
 
 #ifdef __cplusplus
+  #ifndef NDEBUG
+    #include "sdk/runtime/sim_setup_iface.h"
+
+namespace bof3
+{
+class SimBattle
+{
+public:
+    bool Queue(const runtime::BattlePreview& preview, std::string& error);
+    void Observe();
+    void Stop();
+
+private:
+    enum class Phase
+    {
+        Idle,
+        Queued,
+        Arena,
+        LoadingCode,
+        LoadingSprites,
+        Entering,
+        Ready,
+        Casting,
+        Control,
+        Finished
+    };
+    runtime::BattlePreview m_preview;
+    Phase m_phase = Phase::Idle;
+    int m_selection = -1;
+    int m_action = -1;
+    int m_hold = 0;
+    bool m_restoring = false;
+    std::array<std::uint8_t, 3> m_party{};
+    void Start();
+    void ReturnToField();
+    void LoadParty(bool restoring);
+    void AdvanceTurn(std::uint8_t enemy);
+};
+}
+  #endif
 extern "C"
 {
 #endif

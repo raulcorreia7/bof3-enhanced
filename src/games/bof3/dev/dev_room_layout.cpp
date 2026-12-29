@@ -41,6 +41,8 @@ bool ValidSandboxStage(const runtime::SandboxStage& stage, int areas, int encoun
     case Aura:
         return (boss || group) && stage.effect >= 0 &&
                static_cast<std::size_t>(stage.effect) < runtime::kPreviewAuras.size();
+    case EffectModule:
+        return (boss || group) && runtime::SandboxEffectModuleSelection(stage.effect) > 0;
     }
     return false;
 }

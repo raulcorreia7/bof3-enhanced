@@ -145,10 +145,10 @@ float DrawWrappedText(const Canvas& c, std::string_view text, float x, float y, 
 [[nodiscard]] Color4 ClassifyActionTone(std::string_view label, const ui::UITheme& ui_theme)
 {
     const std::string lower = Lower(label);
-    const bool destructive = lower.contains("clear") || lower.contains("reset") ||
-                             lower.contains("1 hp") || lower.contains("delete") ||
-                             lower.contains("kill") || lower.contains("remove") ||
-                             lower.contains("drain");
+    const bool destructive = lower.contains("clear") || lower.starts_with("reset") ||
+                             lower.contains(" reset") || lower.contains("1 hp") ||
+                             lower.contains("delete") || lower.contains("kill") ||
+                             lower.contains("remove") || lower.contains("drain");
     if (destructive)
     {
         return ui_theme.danger;

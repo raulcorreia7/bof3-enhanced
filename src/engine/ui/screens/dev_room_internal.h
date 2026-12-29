@@ -109,6 +109,8 @@ enum ActionID : std::uint8_t
     kActRefill,
     kActRender,
     kActPack,
+    kActLighting,
+    kActLookPreset,
 };
 
 enum class ActionResult : std::uint8_t

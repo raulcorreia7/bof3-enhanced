@@ -259,6 +259,14 @@ void RefreshAbilityRows(DevRoomState& st, [[maybe_unused]] const runtime::DevRoo
                                 SandboxAbility(ability.id) ? ability.name : "Reserved");
         AppendRow(st, std::move(row));
     }
+    for (const int module : kSandboxEffectModules)
+    {
+        DevRoomRow row{};
+        row.module = true;
+        row.id = module;
+        row.label = std::format("Module {:03d}", module);
+        AppendRow(st, std::move(row));
+    }
     for (std::size_t i = 0; i < kPreviewAuras.size(); ++i)
     {
         DevRoomRow row{};
@@ -497,12 +505,13 @@ void SelectMasterRow(DevRoomState& st, const runtime::DevRoom& svc, const DevRoo
 
 void SelectAbilityRow(DevRoomState& st, const runtime::DevRoom& svc, const DevRoomRow& row)
 {
-    if (!row.synthetic && !SandboxAbility(row.id))
+    if (!row.synthetic && !row.module && !SandboxAbility(row.id))
     {
         st.details.emplace_back("Reserved disc record. No retail command.");
         return;
     }
-    AddAction(st, kActPreviewEffect, row.synthetic ? "Stage aura" : "Stage action");
+    AddAction(st, kActPreviewEffect,
+              row.synthetic ? "Stage aura" : (row.module ? "Stage effect module" : "Stage action"));
     AddAction(st, kActCaster, std::format("Caster  {}", kCasters[st.preview.caster].name), true);
     if (st.preview.formation >= 0)
     {
@@ -519,7 +528,7 @@ void SelectAbilityRow(DevRoomState& st, const runtime::DevRoom& svc, const DevRo
     {
         AddAction(st, kActLoop, st.preview.loop ? "Repeat full rounds" : "Cast once", true);
     }
-    if (row.synthetic || row.id == 0)
+    if (row.synthetic || row.module || row.id == 0)
     {
         st.details.push_back(row.label);
         return;
@@ -598,7 +607,9 @@ void SelectLiveBattleRow(DevRoomState& st, const runtime::DevRoom& svc, const De
         AddAction(st, kActRefillPartyAp, "Refill party AP");
         AddAction(st, kActAllEnemies1Hp, "All enemies to 1 HP");
         AddAction(st, kActRestoreAllEnemies, "Restore all enemies");
+        AddAction(st, kActLighting, "Toggle lighting");
         AddAction(st, kActCycleBattleReveal, "Cycle battle reveal mode");
+        AddAction(st, kActLookPreset, "Cycle visual preset");
         return;
     }
     st.details.push_back(row.label);
