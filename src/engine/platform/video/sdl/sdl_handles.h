@@ -488,6 +488,31 @@ struct BatchDrawRun
     std::uint32_t index_count = 0U;
     PsxBlendMode blend = PsxBlendMode::Opaque;
     std::uint16_t item_key = 0U;
+    std::uint32_t sprite_ext_id = 0U;
+};
+
+struct SpriteExtCacheKey
+{
+    std::uint32_t id = 0U;
+    bool use_4x = false;
+
+    [[nodiscard]] bool operator==(const SpriteExtCacheKey&) const noexcept = default;
+};
+
+struct SpriteExtCacheKeyHash
+{
+    [[nodiscard]] std::size_t operator()(const SpriteExtCacheKey& k) const noexcept
+    {
+        return (static_cast<std::size_t>(k.id) << 1U) | (k.use_4x ? 1UZ : 0UZ);
+    }
+};
+
+struct SpriteExtCacheEntry
+{
+    GPUTextureHandle texture;
+    int tex_scale = 0;
+    int logical_w = 0;
+    int logical_h = 0;
 };
 
 struct TexScaleKey

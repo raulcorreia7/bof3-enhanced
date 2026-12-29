@@ -10,6 +10,7 @@
 #include "engine/core/math/hash.h"
 #include "engine/media/brightmap_rules.h"
 #include "engine/media/image_decode.h"
+#include "engine/media/sprite_extensions.h"
 #include "engine/media/texture_decode_cache.h"
 #include "engine/platform/video/render_overrides.h"
 #include "engine/platform/video/texture_source.h"
@@ -364,6 +365,35 @@ public:
         return m_mods.HasIcons() || m_base.HasIcons();
     }
 
+    [[nodiscard]] std::uint64_t SpriteExtensionRevision() const noexcept override
+    {
+        return m_sprite_ext.Revision();
+    }
+
+    [[nodiscard]] std::size_t
+    MatchSpriteExtensions(std::uint16_t area, std::span<const std::uint8_t> active_cells,
+                          std::size_t origin_index, std::span<psx::SpriteExtensionTile> out,
+                          std::uint8_t* covered_sides) const noexcept override
+    {
+        return m_sprite_ext.Match(area, active_cells, origin_index, out, covered_sides);
+    }
+
+    [[nodiscard]] std::optional<platform::gfx::SpriteExtensionImage>
+    DecodeSpriteExtension(std::uint32_t id, bool prefer_4x) const override
+    {
+        auto decoded = m_sprite_ext.Decode(id, prefer_4x);
+        if (!decoded)
+        {
+            return std::nullopt;
+        }
+        return platform::gfx::SpriteExtensionImage{
+            .width = decoded->width,
+            .height = decoded->height,
+            .scale = decoded->scale,
+            .rgba = std::move(decoded->rgba),
+        };
+    }
+
     [[nodiscard]] bool SetModPacks(std::span<const std::filesystem::path> packs) override
     {
         std::vector<std::filesystem::path> next(packs.begin(), packs.end());
@@ -373,11 +403,18 @@ public:
         }
         m_mod_paths = std::move(next);
         m_mods = {};
+        m_sprite_ext.Clear();
+        for (const auto& base_archive : m_base_ext_archives)
+        {
+            m_sprite_ext.MountArchive(base_archive);
+        }
         for (const auto& path : m_mod_paths)
         {
             if (auto archive = PackArchive::Open(path, runtime::kModArchiveLimits))
             {
-                m_mods.Mount(std::move(archive));
+                std::shared_ptr<const PackArchive> shared(std::move(archive));
+                m_sprite_ext.MountArchive(shared);
+                m_mods.Mount(std::move(shared));
             }
             else
             {
@@ -662,6 +699,11 @@ private:
         if (archive->Find("media/motion/offsets.v1") == PackEntry::File)
         {
             m_offsets = ReadOffsets(*archive);
+        }
+        if (archive->Find("media/sprite_extensions") == PackEntry::Directory)
+        {
+            m_base_ext_archives.push_back(archive);
+            m_sprite_ext.MountArchive(archive);
         }
         m_base.Mount(archive);
     }
@@ -1074,6 +1116,8 @@ private:
 
     TextureIndex m_base;
     TextureIndex m_mods;
+    SpriteExtensionRegistry m_sprite_ext;
+    std::vector<std::shared_ptr<const PackArchive>> m_base_ext_archives;
     std::vector<std::filesystem::path> m_mod_paths;
     std::shared_ptr<platform::media::TextureDecodeCache> m_decode_cache;
     std::filesystem::path m_dump;

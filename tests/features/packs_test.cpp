@@ -5,6 +5,7 @@
 #include "engine/assets/pack_archive.h"
 #ifdef ENGINE_TEXTURE_PACK
   #include "compat/psx/gpu/video.h"
+  #include "engine/media/sprite_extensions.h"
   #include "engine/media/textures.h"
   #include "engine/platform/video/render_overrides.h"
   #include "engine/platform/video/texture_source.h"
@@ -556,6 +557,127 @@ bool Assets()
     return patched == expected && BatchAssets() && VirtualReads();
 }
 
+bool SpriteExtensions()
+{
+    // Schema validation and path traversal rejection.
+    if (runtime::ParseSpriteExtensionsJson(R"({"schema":2,"areas":[120],"tiles":[]})") ||
+        runtime::ParseSpriteExtensionsJson(
+            R"({"schema":1,"areas":[120],"tiles":[{"id":"bad","parent_joint":{"u":0,"v":0,"size":0},"rel_x":0,"rel_y":0,"w":2,"h":2,"file_1x":"../evil.png","file_4x":"ok.png"}]})") ||
+        runtime::ParseSpriteExtensionsJson(
+            R"({"schema":1,"areas":[],"tiles":[{"id":"x","parent_joint":{"u":0,"v":0,"size":0},"rel_x":0,"rel_y":0,"w":2,"h":2,"file_1x":"a.png","file_4x":"b.png"}]})"))
+    {
+        return false;
+    }
+
+    auto empty = Parse({"game", "--pack", "empty.zip"});
+    auto source = runtime::CreateTextureSource(empty, false);
+    const std::array<std::uint8_t, 15> open_pose{{
+        7,
+        10,
+        20,
+        160,
+        0, // origin (kSpar) at (10, 20)
+        1,
+        12,
+        23,
+        64,
+        16, // open_front joint at (12, 23) -> delta (+2, +3)
+        11,
+        8,
+        19,
+        168,
+        64, // back joint at (8, 19) -> delta (-2, -1)
+    }};
+    const std::array<std::uint8_t, 15> bent_pose{{
+        7,
+        10,
+        20,
+        160,
+        0, // origin (kSpar) at (10, 20)
+        10,
+        15,
+        22,
+        40,
+        0, // bent_front joint at (15, 22) -> delta (+5, +2)
+        11,
+        8,
+        19,
+        168,
+        64, // back joint at (8, 19) -> delta (-2, -1)
+    }};
+    const std::array<std::uint8_t, 20> suppressed_back_pose{{
+        7,  10, 20, 160, 0,  1, 12, 23, 64, 16,
+        11, 8,  19, 168, 64, 3, 0,  0,  0,  80, // unless_present for open_back/bent_back
+    }};
+    std::array<psx::SpriteExtensionTile, psx::kMaxSpriteExtensions> matched{};
+    std::uint8_t covered = 0xFFU;
+    if (source->MatchSpriteExtensions(120, open_pose, 0, matched, &covered) != 0U || covered != 0U)
+    {
+        return false;
+    }
+
+    const std::array<std::filesystem::path, 1> ext_pack{"sprite_ext.zip"};
+    if (!source->SetModPacks(ext_pack) || source->SpriteExtensionRevision() == 0U)
+    {
+        return false;
+    }
+    // Non-matching area returns 0.
+    if (source->MatchSpriteExtensions(99, open_pose, 0, matched, &covered) != 0U || covered != 0U)
+    {
+        return false;
+    }
+    // Open pose: open_front confirms stance "open", selecting open_back (no double-draw).
+    if (source->MatchSpriteExtensions(120, open_pose, 0, matched, &covered) != 2U || covered != 3U)
+    {
+        return false;
+    }
+    if (matched[0].rel_x != -8 || matched[0].rel_y != -2 || matched[0].side != 1U ||
+        matched[1].rel_x != -6 || matched[1].rel_y != -7 || matched[1].side != 2U)
+    {
+        return false;
+    }
+    // Verify 4x vs 1x decoding and RGB zeroing on transparent pixels.
+    const auto hi = source->DecodeSpriteExtension(matched[0].id, true);
+    const auto lo = source->DecodeSpriteExtension(matched[0].id, false);
+    if (!hi || hi->scale != 4 || hi->width != 8 || hi->height != 8 || hi->rgba[0] != 0xFFFF8000U ||
+        !lo || lo->scale != 1 || lo->width != 2 || lo->height != 2 || lo->rgba[0] != 0xFF0000FFU ||
+        lo->rgba[1] != 0U)
+    {
+        return false;
+    }
+    // Bent pose: bent_front confirms stance "bent", selecting bent_back (rel_x=-9, rel_y=-7).
+    if (source->MatchSpriteExtensions(165, bent_pose, 0, matched, &covered) != 2U || covered != 3U)
+    {
+        return false;
+    }
+    const auto& bent_front = matched[0].side == 1U ? matched[0] : matched[1];
+    const auto& bent_back = matched[0].side == 2U ? matched[0] : matched[1];
+    if (bent_front.rel_x != -3 || bent_front.rel_y != -1 || bent_back.rel_x != -11 ||
+        bent_back.rel_y != -8)
+    {
+        return false;
+    }
+    // Missing file_4x falls back cleanly to file_1x.
+    const auto fallback = source->DecodeSpriteExtension(bent_back.id, true);
+    if (!fallback || fallback->scale != 1 || fallback->width != 2 || fallback->height != 2)
+    {
+        return false;
+    }
+    // unless_present suppresses the back wing tile cleanly.
+    if (source->MatchSpriteExtensions(120, suppressed_back_pose, 0, matched, &covered) != 1U ||
+        covered != 1U)
+    {
+        return false;
+    }
+    // Unmounting clears extensions cleanly.
+    if (!source->SetModPacks({}) ||
+        source->MatchSpriteExtensions(120, open_pose, 0, matched, &covered) != 0U || covered != 0U)
+    {
+        return false;
+    }
+    return true;
+}
+
 bool Rejections()
 {
     for (const auto* pack : {"clash.zip", "escape.zip", "missing.zip", "profile.toml"})
@@ -600,7 +722,8 @@ int RunTest(int /*argc*/, char** /*argv*/)
 #ifdef ENGINE_TEXTURE_PACK
     psx::SetPrimitiveOwner(nullptr,
                            {.sprite_key = [](const void*, bool*) -> std::uint64_t { return 1U; }});
-    const bool textures = MotionLayers() && TextureLayers() && CompanionPbrAndRenderTOML();
+    const bool textures =
+        MotionLayers() && TextureLayers() && CompanionPbrAndRenderTOML() && SpriteExtensions();
     psx::SetPrimitiveOwner(nullptr);
     if (!textures)
     {
