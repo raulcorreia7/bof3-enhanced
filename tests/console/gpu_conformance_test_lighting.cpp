@@ -3050,6 +3050,13 @@ void TestFieldEffects()
     // Equal blue paint on ground and a raised model must produce two different responses.
     // The camera stores the projected displacement of the ground, including its sign.
     const auto still = render({.water_effects = 2}, MakeFieldEnv(SceneWater, 64U));
+    const auto later = MakeFieldEnv(SceneWater, 106U);
+    CHECK((render({.water_effects = 2}, later) != still));
+    CHECK((render({.water_effects = 2}, MakeFieldEnv(SceneWater, 64U + 128U * 30U)) == still));
+    platform::gfx::SetSceneLighting(0, 0, {.reduced_motion = true});
+    const auto calm = render({.water_effects = 2, .weather = 2}, later);
+    CHECK((render({.water_effects = 2, .weather = 2}, MakeFieldEnv(SceneWater, 64U)) == calm));
+    platform::gfx::SetSceneLighting(0, 0);
     const auto pan =
         render({.water_effects = 2}, MakeFieldEnv(SceneWater, 64U, 0, 0, 0, 13.0F, 7.0F, 0.0F));
     int drift = 0;
