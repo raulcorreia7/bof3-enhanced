@@ -4129,12 +4129,18 @@ void CheckCameraHaze(const std::vector<std::uint8_t>& base)
         CHECK(anchored.at(near_floor) == base.at(near_floor));
         CHECK(anchored.at(far_floor) > base.at(far_floor));
         CHECK(anchored.at(actor) == base.at(actor));
-        // A railing or changing stride can move the anchor pixel onto another floor.
-        // The haze behind the actor must still reference the physical foot position.
-        g_field_environment = MakeFieldEnv(SceneOutdoor, 5U, 80, 117);
+        // A railing can move the anchor pixel onto another floor. Compare at the
+        // same instant so drifting mist cannot hide a change of physical depth.
+        g_field_environment = MakeFieldEnv(SceneOutdoor, 4U, 80, 117);
         g_field_environment.foot_view_z = 2200.0F;
         DrawFocusPlanes(page);
-        CHECK(CapturePresentVec(640, 480) == anchored);
+        CHECK((CapturePresentVec(640, 480) == anchored));
+        g_field_environment.frame += 60U;
+        DrawFocusPlanes(page);
+        const auto drifted = CapturePresentVec(640, 480);
+        CHECK((drifted != anchored));
+        CHECK(drifted.at(actor) == base.at(actor));
+        CHECK(drifted.at(near_floor) == base.at(near_floor));
         g_field_environment = MakeFieldEnv(SceneOutdoor, 5U, 80, 117);
         DrawFocusPlanes(page);
         CHECK(CapturePresentVec(640, 480).at(far_floor) == base.at(far_floor));

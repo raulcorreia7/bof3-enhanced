@@ -23,6 +23,7 @@ struct VertexOutput
     [[vk::location(1)]] float4 vColor : LOCATION1;
     [[vk::location(2)]] nointerpolation float vKind : LOCATION2;
     [[vk::location(3)]] nointerpolation float vEmissive : LOCATION3;
+    [[vk::location(4)]] nointerpolation float2 vFlow : LOCATION4;
 };
 
 [shader("vertex")]
@@ -39,5 +40,9 @@ VertexOutput main(VertexInput input)
     // Rounding retains the original static glyph for reduced motion and flashes.
     output.vKind = animateEffects > 0.5 ? input.meta.x : floor(input.meta.x + 0.5);
     output.vEmissive = input.meta.y;
+    // Ambient quads expose their live opacity envelope and pigment, but no
+    // clock. The same phase at all four corners keeps both triangles joined.
+    float phase = dot(input.color.rgb, float3(2.4, 4.7, 1.8)) + input.color.a * 7.0;
+    output.vFlow = animateEffects > 0.5 ? sin(float2(phase, 1.63 * phase + 0.7)) : 0.0;
     return output;
 }

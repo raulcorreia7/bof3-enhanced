@@ -114,6 +114,29 @@ float filteredGlint(float2 p, float aa, float falloff, float reach)
     return dot(avg, 1.0 - smoothstep(0.0, reach, q.yx));
 }
 
+// Wind flexes a streak about its velocity axis. Motes and petals roll
+// inside their own footprint so their light and their center stay together.
+public float2 ambientShape(int kind, float2 p, float2 flow)
+{
+    float2 bend = flow * saturate(1.0 - p * p);
+    if (kind == 0)
+        p.x += 0.28 * p.y * bend.x;
+    else if (kind == 1)
+        p.y *= 1.0 + 0.14 * flow.y;
+    else if (kind == 5)
+        p.y += 0.29 * p.x * bend.y;
+    else if (kind == 7)
+    {
+        p.x += 0.42 * bend.x * p.y;
+        p.x *= 1.0 + 0.44 * abs(flow.y);
+    }
+    else if (kind == 2 || kind == 3 || kind == 4 || kind == 8)
+        p += 0.18 * bend * float2(p.y, -p.x + p.y);
+    else if (kind == 11 || kind == 12 || kind == 14 || kind == 24 || kind == 25)
+        p += 0.13 * bend * p.yx;
+    return p;
+}
+
 public float evalParticleKindMask(int kind, float2 p, float aa)
 {
     if (kind == 0)
@@ -462,6 +485,13 @@ public float2 evalCombatParticle(int kind, float2 p, float aa, float age, float2
     float2 local = (stretched && axial) ? float2(-p.y, p.x) : p;
     if (roundHead)
         local.x = (p.x - 0.34) * min(4.0, invSize.y / max(invSize.x, 1e-5));
+    if (kind == 11 || kind == 12 || kind == 14 || kind == 24 || kind == 25)
+    {
+        // Only a fraction of a turn over the lifetime, including short casts.
+        float2 phase = age * float2(4.2, 6.1) + local.yx * float2(1.8, -1.3);
+        float2 flow = sin(phase + 0.42 * sin(phase.yx));
+        local += 0.09 * flow * saturate(1.0 - local * local);
+    }
     float2 ink = kind >= 16 ? impactParticle(kind, local, aa, t)
                             : elementalParticle(kind, local, aa, t);
     if (roundHead)

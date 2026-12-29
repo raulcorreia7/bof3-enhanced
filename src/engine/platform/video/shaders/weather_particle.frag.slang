@@ -6,6 +6,7 @@ struct FragmentInput
     [[vk::location(1)]] float4 vColor : LOCATION1;
     [[vk::location(2)]] nointerpolation float vKind : LOCATION2;
     [[vk::location(3)]] nointerpolation float vEmissive : LOCATION3;
+    [[vk::location(4)]] nointerpolation float2 vFlow : LOCATION4;
 };
 
 [shader("fragment")]
@@ -38,7 +39,10 @@ float4 main(FragmentInput input) : SV_Target0
         pigment *= 1.0 - 0.32 * saturate(-ink.y);
     }
     else
-        mask = evalParticleKindMask(kind, p, aa);
+    {
+        float2 flow = input.vFlow * (1.0 - smoothstep(0.13, 0.24, aa) * 0.65);
+        mask = evalParticleKindMask(kind, ambientShape(kind, p, flow), aa);
+    }
     float a = mask * input.vColor.a;
     if (a < 0.004)
     {
