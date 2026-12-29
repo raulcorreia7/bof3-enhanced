@@ -282,8 +282,7 @@ void BeginLightPage(FieldEnvironment environment)
     const auto index = static_cast<std::size_t>(page);
     const SDL_Rect clear{0, page * kPageHeight, WideLogicalWidth(), kPageHeight};
     auto& page_state = gpu.present.pages[index];
-    page_state.light = false;
-    page_state.light_tick.reset();
+    page_state.ClearLightAndReveal();
     if (!slot.pipe || !EnsurePostTarget(slot, width, kWideBaseHeight))
     {
         return;
@@ -296,7 +295,7 @@ void BeginLightPage(FieldEnvironment environment)
     const bool has_sources =
         rad_mode == RadianceLightMode::AllLighting ||
         (rad_mode == RadianceLightMode::Curated && HasApplicableSceneLightSources(environment));
-    page_state.BeginLight(environment, has_sources, CurrentVideoTick());
+    page_state.BeginLight(environment, has_sources);
     ClearAuxLightPages(gpu, index, width, clear, environment, gpu.motion_state.motion.rendering);
 }
 
@@ -388,8 +387,8 @@ void ActivateWorldLightPage(FieldEnvironment environment)
                            (effects.spell_particles || effects.combat_particles ||
                             effects.status_aura_fx || lights.experimental_spell_aura_mode >= 2 ||
                             lights.spell_impact_fx || lights.battle_modern_fx);
-    // Headless captures can skip hundreds of presents between two battle frames.
-    if (battle_fx && gpu.res.headless_mode)
+    // Sparse captures must age field interactions between shots as well as battle effects.
+    if (gpu.res.headless_mode && (battle_fx || effects.combat_particles || lights.battle_modern_fx))
     {
         StepSceneParticles(gpu, environment, EffectiveDisplayWidth());
     }
@@ -397,35 +396,11 @@ void ActivateWorldLightPage(FieldEnvironment environment)
     {
         gpu.present.scene_layer =
             gpu.present.PostNeedsCoverage() ? psx::SceneLayer::World : psx::SceneLayer::Inactive;
-        gpu.present.pages[index].ClearLightAndReveal();
+        gpu.present.pages[index].Reset();
         return;
     }
     gpu.present.scene_layer = psx::SceneLayer::World;
     BeginLightPage(environment);
-}
-
-namespace
-{
-void RetireInactiveLightPage(GPUContext& gpu, bool menu) noexcept
-{
-    if (!IsFullWidthMainDisplayScissor(gpu.batch.scissor))
-    {
-        return;
-    }
-    constexpr int kPageHeight = kWideBaseHeight / 2;
-    const auto index = static_cast<std::size_t>(gpu.batch.scissor.y / kPageHeight);
-    const std::uint64_t tick = CurrentVideoTick();
-    auto& page = gpu.present.pages[index];
-    // Two alternating 30 Hz pages can be four VBlanks apart. Secondary
-    // ordering tables do not replace their pixels. A panel-only menu does.
-    constexpr auto kPageLifetime = GPUPresentConfig::SceneAspectState::kWorldFrameLifetime;
-    if (page.light_tick &&
-        (tick == *page.light_tick || (!menu && tick - *page.light_tick <= kPageLifetime)))
-    {
-        return;
-    }
-    page.ClearLightAndReveal();
-}
 }
 
 void SetSceneLayerNow(psx::SceneLayer layer, FieldEnvironment environment)
@@ -454,15 +429,21 @@ void SetSceneLayerNow(psx::SceneLayer layer, FieldEnvironment environment)
         return;
     }
     Draw_FlushBuffer();
-    gpu.present.pending_world_env.reset();
     if (layer == psx::SceneLayer::Overlay)
     {
-        if (gpu.present.scene_layer == psx::SceneLayer::World)
+        // Field overlays can be the only draw on a cleared chapter or loading page.
+        // Battle overlays can start the stage with a split spell wash.
+        if (gpu.present.pending_world_env && !IsBattleRegion(gpu.present.pending_world_env->region))
+        {
+            gpu.present.pending_world_env.reset();
+        }
+        if (gpu.present.pending_world_env || gpu.present.scene_layer == psx::SceneLayer::World)
         {
             gpu.present.scene_layer = layer;
         }
         return;
     }
+    gpu.present.pending_world_env.reset();
     gpu.present.scene_layer = psx::SceneLayer::Inactive;
     if (gpu.display_rgb24)
     {
@@ -471,16 +452,17 @@ void SetSceneLayerNow(psx::SceneLayer layer, FieldEnvironment environment)
     }
     if (layer != psx::SceneLayer::World)
     {
-        RetireInactiveLightPage(gpu, (environment.flags & SceneEnvFlagWidescreenScene) != 0U);
+        // A panel or blank main table replaces the world. Secondary tables
+        // never own its pixels, even after a long pause between submissions.
+        if (owns_viewport && IsFullWidthMainDisplayScissor(gpu.batch.scissor))
+        {
+            gpu.present.pages[DisplayPageIndex(gpu.batch.scissor.y)].ClearLightAndReveal();
+        }
         return;
     }
-    if (!IsMainDisplayScissor(gpu.batch.scissor) || gpu.batch.scissor.h > kWideBaseHeight / 2)
-    {
-        // Defer BeginLightPage until an in-OT DR_AREA / PutDrawEnv binds a main display page.
-        gpu.present.pending_world_env = environment;
-        return;
-    }
-    ActivateWorldLightPage(environment);
+    // DR_AREA can replace an already valid scissor inside this ordering table.
+    // The first primitive determines the page, including during paused replay.
+    gpu.present.pending_world_env = environment;
 }
 
 void SetDrawBucketNow(psx::DrawBucket bucket)
@@ -498,7 +480,7 @@ void SetDrawBucketNow(psx::DrawBucket bucket)
                                  bucket != psx::DrawBucket::TopFade;
     if (((prev == psx::DrawBucket::Unknown && is_world_bucket) ||
          bucket == psx::DrawBucket::Backdrop) &&
-        IsMainDisplayScissor(gpu.batch.scissor))
+        !gpu.present.pending_world_env && IsMainDisplayScissor(gpu.batch.scissor))
     {
         const auto page = DisplayPageIndex(gpu.batch.scissor.y);
         gpu.present.pages[page].ClearOverlayLayers();

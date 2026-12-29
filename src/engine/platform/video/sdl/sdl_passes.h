@@ -40,7 +40,6 @@ struct DisplayPageState
     bool projection_valid = false;
     OverlayLayerState game_ui = OverlayLayerState::Empty;
     OverlayLayerState top_fade = OverlayLayerState::Empty;
-    std::optional<std::uint64_t> light_tick;
 
     [[nodiscard]] bool HasGameUI() const noexcept { return game_ui == OverlayLayerState::Drawn; }
 
@@ -64,7 +63,7 @@ struct DisplayPageState
     {
         light = battle_reveal = battle_reveal_midpoint = false;
         scene_depth = scene_depth_midpoint = false;
-        light_tick.reset();
+        light_sources = material_normal = projection_valid = false;
         fixtures.count = post_count = 0U;
     }
 
@@ -80,17 +79,16 @@ struct DisplayPageState
         ClearOverlayLayers();
     }
 
-    void BeginLight(const FieldEnvironment& env, bool has_sources, std::uint64_t tick) noexcept
+    void BeginLight(const FieldEnvironment& env, bool has_sources) noexcept
     {
         environment = env;
         light = true;
         light_sources = has_sources;
-        light_tick = tick;
         column_emitted = false;
         ClearAuxAttachments();
     }
 
-    void MirrorFrom(const DisplayPageState& src, std::uint64_t tick) noexcept
+    void MirrorFrom(const DisplayPageState& src) noexcept
     {
         environment = src.environment;
         fixtures = src.fixtures;
@@ -106,7 +104,6 @@ struct DisplayPageState
         projection_cy = src.projection_cy;
         projection_valid = src.projection_valid;
         battle_reveal_midpoint = scene_depth_midpoint = false;
-        light_tick = tick;
         ClearOverlayLayers();
     }
 

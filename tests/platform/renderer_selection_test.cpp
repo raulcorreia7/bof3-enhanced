@@ -1173,7 +1173,7 @@ TEST_CASE("video: projected fixtures cast one local shadow without adding diffus
     field.foot_x = 122;
     field.foot_y = 98;
     field.foot_view_z = 3710.0F;
-    draw_page.BeginLight(field, true, 1U);
+    draw_page.BeginLight(field, true);
     constexpr std::uint16_t kWickPage = 0x1BU;
     constexpr std::uint16_t kWickPalette = 0x78C7U;
     std::array<GPUVertex, 4> quad{};
@@ -1343,7 +1343,7 @@ TEST_CASE("video: projected fixtures cast one local shadow without adding diffus
     CHECK(draw_page.post_count == 1U);
     CHECK(local->batch.fixtures.count == 0U);
     draw_page.projection_valid = true;
-    page.MirrorFrom(draw_page, 1U);
+    page.MirrorFrom(draw_page);
     draw_page.ClearLightAndReveal();
     CHECK(draw_page.fixtures.count == 0U);
     CHECK(draw_page.post_count == 0U);

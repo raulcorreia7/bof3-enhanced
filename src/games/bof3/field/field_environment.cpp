@@ -479,7 +479,7 @@ extern "C"
         environment->combatant_count = 1U;
     }
 
-    static const void* PopulateFieldEnvironment(FieldEnvironment* environment, int world_menu_fade)
+    static const void* PopulateFieldEnvironment(FieldEnvironment* environment, bool world_menu_fade)
     {
         const PartyMember* leader = &g_Game.members[0];
         const int paused = IsFieldEnvironmentPaused();
@@ -968,8 +968,8 @@ extern "C"
 
     static bool HasFieldPackets()
     {
-        // SYS_PrepareFrame seeds each empty bucket with its page's link. A menu
-        // fade can submit a map without refreshing either the camera or actors.
+        // SYS_PrepareFrame seeds empty buckets with a link for this draw page.
+        // Area IDs and mode changes can precede the first map by several frames.
         const auto layer = (g_GameArea.request_flags & AREA_LOAD_FLAG_WORLD_MAP)
                                ? GFX_LAYER_BACKDROP
                                : GFX_LAYER_FIELD_SCENE;
@@ -985,21 +985,20 @@ extern "C"
             return PopulateBattleEnvironment(environment);
         case GAME_MODE_FISHING:
             return PopulateFishingEnvironment(environment);
-        case GAME_MODE_MENU:
-        case GAME_MODE_ABILITY_MENU:
-        case GAME_MODE_SHISU:
-            // The same load and return handlers draw both panel-only and field frames.
-            return HasFieldPackets() ? PopulateFieldEnvironment(environment, true) : nullptr;
-        case GAME_MODE_AREA_LOAD:
-        case GAME_MODE_FIELD:
-        case GAME_MODE_MESSAGE:
-        case GAME_MODE_CAMERA_LOOK:
-        case GAME_MODE_SHOP:
-        case GAME_MODE_SCENE_CAMERA:
-            return PopulateFieldEnvironment(environment, false);
+        case GAME_MODE_NEW_GAME:
+            return nullptr;
         default:
+            break;
+        }
+        // Only a submitted map owns the camera and weather. Menu fades can
+        // redraw that map while the camera and actors remain suspended.
+        if (!HasFieldPackets())
+        {
             return nullptr;
         }
+        const bool menu = g_GameMode == GAME_MODE_MENU || g_GameMode == GAME_MODE_ABILITY_MENU ||
+                          g_GameMode == GAME_MODE_SHISU;
+        return PopulateFieldEnvironment(environment, menu);
     }
 
     int FieldViewportChanged(void)
@@ -1046,8 +1045,7 @@ extern "C"
             environment->flags = SceneEnvFlagStandard4x3Scene;
             return nullptr;
         }
-        if (entry != Game_UpdateMain || g_GameMode == GAME_MODE_NEW_GAME ||
-            g_GameMode >= GAME_MODE_COUNT)
+        if (entry != Game_UpdateMain || g_GameMode >= GAME_MODE_COUNT)
         {
             return nullptr;
         }
