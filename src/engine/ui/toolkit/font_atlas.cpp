@@ -29,6 +29,9 @@ namespace ui
 {
 namespace
 {
+#include "BOF3-Modern-Bold.inc"
+#include "BOF3-Modern.inc"
+
 constexpr float kOversampleMaxPx = 36.0F;
 constexpr int kInitialAtlasW = 1024;
 constexpr int kInitialAtlasH = 256;
@@ -372,8 +375,8 @@ struct FontAtlas::Impl
     stbtt_fontinfo regular{};
     stbtt_fontinfo semibold{};
     stbtt_fontinfo icons{};
-    stbtt_fontinfo fallback{};
-    std::vector<std::uint8_t> fallback_ttf;
+    std::array<stbtt_fontinfo, 2> fallback{};
+    std::array<std::vector<std::uint8_t>, 2> fallback_ttf;
     std::array<ankerl::unordered_dense::map<std::uint64_t, float>, 2> kerning;
     std::vector<stbrp_node> pack_nodes;
     stbrp_context pack_ctx{};
@@ -414,9 +417,9 @@ struct FontAtlas::Impl
                 custom_regular = true;
                 return true;
             }
-            core::Log::Warn("ui", "Ignoring invalid custom UI font; falling back to Inter");
+            core::Log::Warn("ui", "Ignoring invalid custom UI font; falling back to BOF3 Modern");
         }
-        return InitTtf(ui::FontInterRegularBase85(), regular_ttf, regular);
+        return TryInitOutlineFontBytes(kModernRegular, regular_ttf, regular);
     }
 
     [[nodiscard]] bool LoadBoldFace()
@@ -442,7 +445,7 @@ struct FontAtlas::Impl
                 offset >= 0 && stbtt_InitFont(&semibold, semibold_ttf.data(), offset) != 0;
             return custom_bold;
         }
-        return InitTtf(ui::FontInterSemiBoldBase85(), semibold_ttf, semibold);
+        return TryInitOutlineFontBytes(kModernBold, semibold_ttf, semibold);
     }
 
     [[nodiscard]] const stbtt_fontinfo& BaseFont(bool bold) const noexcept
@@ -591,8 +594,8 @@ bool FontAtlas::Init()
     {
         return false;
     }
-    if ((impl.custom_regular || impl.custom_bold) &&
-        !InitTtf(FontInterRegularBase85(), impl.fallback_ttf, impl.fallback))
+    if (!InitTtf(FontInterRegularBase85(), impl.fallback_ttf[0], impl.fallback[0]) ||
+        !InitTtf(FontInterSemiBoldBase85(), impl.fallback_ttf[1], impl.fallback[1]))
     {
         return false;
     }
@@ -621,7 +624,7 @@ void FontAtlas::Reset() noexcept
     std::vector<std::uint8_t>().swap(impl.regular_ttf);
     std::vector<std::uint8_t>().swap(impl.semibold_ttf);
     std::vector<std::uint8_t>().swap(impl.icons_ttf);
-    std::vector<std::uint8_t>().swap(impl.fallback_ttf);
+    impl.fallback_ttf = {};
     impl.kerning = {};
     std::vector<std::uint8_t>().swap(impl.pixels);
     std::vector<stbrp_node>().swap(impl.pack_nodes);
@@ -729,13 +732,10 @@ FontAtlas::Impl::GlyphSource FontAtlas::Impl::PickGlyphSource(char32_t cp, bool 
     {
         return {.font = &base, .index = index};
     }
-    if (bold ? custom_bold : custom_regular)
+    const int alt = stbtt_FindGlyphIndex(&fallback[bold], static_cast<int>(cp));
+    if (alt != 0)
     {
-        const int alt = stbtt_FindGlyphIndex(&fallback, static_cast<int>(cp));
-        if (alt != 0)
-        {
-            return {.font = &fallback, .index = alt, .fallback = true};
-        }
+        return {.font = &fallback[bold], .index = alt, .fallback = true};
     }
     return {.pixel = LookupGamePixelGlyph(cp)};
 }
@@ -785,7 +785,7 @@ FontAtlas::Impl::FaceMetrics FontAtlas::Impl::MakeFaceMetrics(float size, bool b
                                                               FontLayout layout) const noexcept
 {
     const auto base = BaseOutlineMetrics(size, bold, layout);
-    auto alt = (bold ? custom_bold : custom_regular) ? DefaultOutlineMetrics(fallback, size) : base;
+    auto alt = DefaultOutlineMetrics(fallback[bold], size);
     alt.baseline = base.baseline;
     return {.size_px = size,
             .base = base,

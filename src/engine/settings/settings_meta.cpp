@@ -282,7 +282,7 @@ constexpr SettingMetadata kMeta[] = {
     {"video.hud_corner", "display.hud", "Performance HUD", 30, "", "", "hud position corner", "",
      false, false, false},
     {"video.ui_font", "display.hud", "Overlays", 35, "", "",
-     "ui font pixel bof3 typeface modern hq smooth upscale ttf", "", false, false, false},
+     "ui font classic pixel bof3 typeface modern hq smooth upscale ttf", "", false, false, false},
     {"video.ui_scale", "display.hud", "Overlays", 900, "never", "",
      "ui scale size zoom text menu overlay font percent", "", false, false, false},
     {"video.ui_font_scale", "display.hud", "Overlays", 36, "", "",

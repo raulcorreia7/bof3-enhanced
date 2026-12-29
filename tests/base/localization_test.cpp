@@ -500,7 +500,7 @@ bool CheckCustomTtfReloadCycle(const std::filesystem::path& temp_path,
     {
         return false;
     }
-    // 3. Removing custom fonts hot-reloads cleanly back to built-in Inter.
+    // Removing custom fonts restores both embedded weights.
     const std::uint64_t rev_custom = locale.FontRevision();
     std::error_code ec;
     std::filesystem::remove(fonts_dir / "ui.ttf", ec);
@@ -526,6 +526,27 @@ bool CheckCustomModernTtfOverride()
     if (!builtin.Init() || builtin.UsingCustomRegularFont() || builtin.UsingCustomBoldFont())
     {
         return false;
+    }
+    for (const float size : {12.0F, 18.0F, 24.0F, 48.0F, 96.0F})
+    {
+        const auto width = [&](std::string_view text, bool bold)
+        { return builtin.MeasureText(text, size, bold, FontLayout::Default).x; };
+        if (width("Settings", true) <= width("Settings", false))
+        {
+            return false;
+        }
+        for (const bool bold : {false, true})
+        {
+            const float missing = width("\uFFFD", bold);
+            for (const auto cp : {U'\uE000', U'É', U'ç', U'ñ', U'Č'})
+            {
+                const auto* glyph = builtin.GetGlyph(cp, size, bold, FontLayout::Default);
+                if (glyph == nullptr || !glyph->visible || glyph->advance_x == missing)
+                {
+                    return false;
+                }
+            }
+        }
     }
     const std::span<const std::uint8_t> valid_span = builtin.RegularTtfBytes();
     const std::vector<std::uint8_t> valid_ttf(valid_span.begin(), valid_span.end());

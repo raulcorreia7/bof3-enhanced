@@ -253,7 +253,8 @@ int ExpectedVanillaInt(const SettingSpec& spec) noexcept
         spec.id == "video.texture_policy" || spec.id == "video.tex_3d_filter" ||
         spec.id == "video.pixel_art_smoothing" || spec.id == "video.texture_scale" ||
         spec.id == "video.aa_mode" || spec.id == "video.post_aa" || spec.id == "video.dither" ||
-        spec.id == "video.motion_interpolation" || spec.id == "display.battle_occlusion_reveal")
+        spec.id == "video.motion_interpolation" || spec.id == "display.battle_occlusion_reveal" ||
+        spec.id == "video.ui_font")
     {
         return 0;
     }

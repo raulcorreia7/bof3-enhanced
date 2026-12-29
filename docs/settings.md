@@ -353,7 +353,7 @@ hud_opacity = 45  # HUD background opacity percent
 hud_corner = "top_left"  # top_left, top_right, bottom_left, bottom_right
 input_display = false  # On-screen controller input overlay
 info_panel = false  # Enemy HP, steal and drop in battle, encounter steps and desert water on the field
-ui_font = "game"  # game, pixel, modern, game_hq
+ui_font = "modern"  # game, pixel, modern, game_hq
 ui_scale = 100  # Make overlay menus, text, and HUD elements larger or smaller
 
 [display.accessibility]

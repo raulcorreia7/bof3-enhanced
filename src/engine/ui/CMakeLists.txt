@@ -2,6 +2,19 @@ if(NOT ENHANCED_HAS_SDL OR NOT TARGET engine_core)
     return()
 endif()
 
+# Only the procedural faces from tools/modern_font.py ship with the toolkit.
+# Embedding the TTFs here keeps packaging independent of host tools and font paths.
+function(bof3_embed_font name symbol)
+    set(font "${PROJECT_SOURCE_DIR}/third_party/fonts/${name}.ttf")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${font}")
+    file(READ "${font}" hex HEX)
+    string(REGEX REPLACE "(..)" "0x\\1,\n" bytes "${hex}")
+    file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/${name}.inc"
+        CONTENT "constexpr std::uint8_t @symbol@[] = {\n@bytes@};\n" @ONLY)
+endfunction()
+bof3_embed_font(BOF3-Modern kModernRegular)
+bof3_embed_font(BOF3-Modern-Bold kModernBold)
+
 # UI toolkit: pure widgets, canvas, fonts, markdown, and theme data (zero psx/ui_screens deps).
 bof3_add_library(
     ui_toolkit HOT
@@ -40,6 +53,7 @@ bof3_add_library(
     PUBLIC_LIBS settings host_io core
     PRIVATE_LIBS tomlpp ankerl::unordered_dense
 )
+target_include_directories(ui_toolkit PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 if(BOF3_MD4C_TARGET)
     target_link_libraries(ui_toolkit PRIVATE "${BOF3_MD4C_TARGET}")
 endif()

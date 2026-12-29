@@ -2133,7 +2133,16 @@ void CheckUIFontSettingsRoundTrip()
     const fs::path file = folder / "ui-font.toml";
 
     Settings defaults{};
-    CHECK(defaults.ui_font == 0);
+    CHECK(defaults.ui_font == kModernUIFont);
+    for (const auto preset :
+         {LookPreset::Enhanced, LookPreset::Smooth, LookPreset::SteamDeck, LookPreset::ModernHd})
+    {
+        Settings look{};
+        ApplyLookPreset(look, static_cast<int>(LookPreset::Vanilla));
+        CHECK(look.ui_font == kClassicUIFont);
+        ApplyLookPreset(look, static_cast<int>(preset));
+        CHECK(look.ui_font == kModernUIFont);
+    }
 
     constexpr std::array<std::pair<std::string_view, int>, 4> kModes = {
         {{"game", 0}, {"pixel", 1}, {"modern", 2}, {"game_hq", 3}}};
@@ -2156,11 +2165,11 @@ void CheckUIFontSettingsRoundTrip()
     CHECK(vanilla.ui_font == 0);
 
     std::ofstream(file) << "schema_version = 1\n[display.hud]\nui_font = \"bogus\"\n";
-    CHECK(ReadSettings(file).ui_font == 0);
+    CHECK(ReadSettings(file).ui_font == kModernUIFont);
 
     Settings invalid{};
     CHECK(!ApplySettingAssignment(invalid, "video.ui_font=bogus"));
-    CHECK(invalid.ui_font == 0);
+    CHECK(invalid.ui_font == kModernUIFont);
     fs::remove_all(folder);
 }
 

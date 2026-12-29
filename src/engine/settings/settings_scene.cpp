@@ -114,9 +114,9 @@ constexpr std::array<ChoiceOption, 9> kGradeChoices = {{
 }};
 
 constexpr std::array<ChoiceOption, 4> kUIFontChoices = {{
-    {"game", "Game (Disc + BOF3 Pixel)", 0},
+    {"game", "Classic", kClassicUIFont},
     {"pixel", "BOF3 Pixel", 1},
-    {"modern", "Modern (Inter)", 2},
+    {"modern", "Modern", kModernUIFont},
     {"game_hq", "Game HQ", 3},
 }};
 
@@ -1338,9 +1338,9 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .label = "UI Font",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Choose the text style for menus and overlays: original game style, crisp pixel, "
-                "smooth HD pixel, or clean modern font",
-        .default_int = 0,
+        .help = "Use Classic for the original game lettering or Modern for smooth BOF3 outlines. "
+                "Pixel and Game HQ use the built-in bitmap alphabet.",
+        .default_int = kModernUIFont,
         .choices = kUIFontChoices,
         .get_int = &GetIntField<&Settings::ui_font>,
         .set_int = &SetIntField<&Settings::ui_font>,

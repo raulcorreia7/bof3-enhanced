@@ -2,9 +2,11 @@
 # requires-python = ">=3.11"
 # dependencies = ["fonttools==4.69.1", "pillow==13.0.0", "skia-pathops==0.9.2"]
 # ///
-"""Build the BOF3 Modern face and, optionally, a private 4x dialogue pack.
+"""Build both BOF3 Modern weights and, optionally, a private 4x dialogue pack.
 
 uv run tools/modern_font.py OUTPUT_DIR [--sheet font.png]
+Regenerate the embedded faces with uv run tools/modern_font.py third_party/fonts.
+Only pass --sheet with a private output directory outside the repository.
 For Enhanced builds that scan PK4, copy modern-font.zip to mods/modern-font.pk4.
 """
 
@@ -197,7 +199,7 @@ MARKS = {
 }
 
 
-def outline(data, weight=12):
+def outline(data, weight):
     path = pathops.Path()
     parse_path(data, path.getPen())
     if weight:
@@ -205,28 +207,32 @@ def outline(data, weight=12):
     return path
 
 
-def master(char):
+def master(char, weight):
+    # Compact counters and diacritics need lighter strokes at display weight.
+    detail = 9 if weight == 12 else 10
     if char in FILLS:
         return outline(FILLS[char], 0)
     if char in STROKES:
-        return outline(STROKES[char], 10 if char in "%@©®ªº°¸" else 12)
+        if char == "¸":
+            return outline(STROKES[char], 10)
+        return outline(STROKES[char], round(weight * 5 / 6) if char in "%@©®ªº°" else weight)
     if char in "Øø":
-        path = master("O" if char == "Ø" else "o")
-        path.addPath(outline("M3 109L67 1" if char == "Ø" else "M1 110L65 30", 9))
+        path = master("O" if char == "Ø" else "o", weight)
+        path.addPath(outline("M3 109L67 1" if char == "Ø" else "M1 110L65 30", detail))
         return path
     if char in "¹²³":
-        return master(unicodedata.normalize("NFKC", char)).transform(0.62, 0, 0, 0.54, 0, 0)
+        return master(unicodedata.normalize("NFKC", char), weight).transform(0.62, 0, 0, 0.54, 0, 0)
     if char in "¼½¾":
         a, _, b = unicodedata.normalize("NFKC", char)
-        path = master(a).transform(0.56, 0, 0, 0.52, 0, 0)
-        path.addPath(master(b).transform(0.56, 0, 0, 0.52, 49, 53))
-        path.addPath(outline("M12 109L76 1", 9))
+        path = master(a, weight).transform(0.56, 0, 0, 0.52, 0, 0)
+        path.addPath(master(b, weight).transform(0.56, 0, 0, 0.52, 49, 53))
+        path.addPath(outline("M12 109L76 1", detail))
         return path
     base, mark = unicodedata.normalize("NFD", char)
-    path = outline("M6 31V110") if base == "i" else master(base)
+    path = outline("M6 31V110", weight) if base == "i" else master(base, weight)
     x0, _, x1, _ = path.bounds
     path.addPath(
-        outline(MARKS[mark], 9).transform(
+        outline(MARKS[mark], detail).transform(
             0.72 if base == "i" else 1,
             0,
             0,
@@ -238,11 +244,11 @@ def master(char):
     return path
 
 
-def glyph(char):
+def glyph(char, weight):
     pen = TTGlyphPen(None)
     if char == " ":
         return pen.glyph(), (400, 0)
-    path = master(char)
+    path = master(char, weight)
     path.simplify()
     left, _, right, _ = path.controlPointBounds
     width = round((right - left) * 10)
@@ -291,7 +297,8 @@ def setup_kerning(font, cmap):
     font["kern"] = table
 
 
-def make_font():
+def make_font(*, bold=False):
+    style = "Bold" if bold else "Regular"
     builder = FontBuilder(1500, isTTF=True)
     builder.font.recalcTimestamp = False
     # Fixed OpenType timestamps keep font and archive bytes reproducible.
@@ -310,7 +317,7 @@ def make_font():
         name = f"uni{ord(char):04X}" if char else ".notdef"
         if char:
             cmap[ord(char)] = name
-        glyphs[name], metrics[name] = glyph(aliases.get(char, char) or "�")
+        glyphs[name], metrics[name] = glyph(aliases.get(char, char) or "�", 16 if bold else 12)
     builder.setupGlyphOrder(list(glyphs))
     builder.setupCharacterMap(cmap)
     builder.setupGlyf(glyphs)
@@ -319,10 +326,10 @@ def make_font():
     builder.setupNameTable(
         {
             "familyName": "BOF3 Modern",
-            "styleName": "Regular",
-            "uniqueFontIdentifier": "BOF3Modern-Regular 1.000",
-            "fullName": "BOF3 Modern Regular",
-            "psName": "BOF3Modern-Regular",
+            "styleName": style,
+            "uniqueFontIdentifier": f"BOF3Modern-{style} 1.000",
+            "fullName": f"BOF3 Modern {style}",
+            "psName": f"BOF3Modern-{style}",
             "version": "Version 1.000",
         }
     )
@@ -333,10 +340,11 @@ def make_font():
         usWinDescent=270,
         sxHeight=800,
         sCapHeight=1100,
-        usWeightClass=400,
-        fsSelection=64,
+        usWeightClass=700 if bold else 400,
+        fsSelection=32 if bold else 64,
         fsType=0,
     )
+    builder.font["head"].macStyle = 1 if bold else 0
     builder.setupPost()
     setup_kerning(builder.font, cmap)
     out = io.BytesIO()
@@ -415,7 +423,7 @@ def add_alphabet(archive, sheet, face, *, height, top, alphabet, palettes, left=
             add_entry(archive, "media/coverage/" + name, coverage)
 
 
-def make_pack(output, font, sheet_path):
+def make_pack(output, font, bold, sheet_path):
     with Image.open(sheet_path) as source:
         if source.size != (256, 256):
             raise ValueError("Expected the 256x256 US VRAM font sheet")
@@ -446,6 +454,7 @@ texture_policy = "all"
 """,
         )
         add_entry(archive, "fonts/ui.ttf", font)
+        add_entry(archive, "fonts/ui_bold.ttf", bold)
         add_alphabet(archive, sheet, face, height=12, top=72, alphabet=DIALOGUE, palettes=PALETTES)
         compact = DIALOGUE.split("♥")[0] + "   abcdefghijklmnopqrstuvwxyz"
         add_alphabet(
@@ -472,9 +481,11 @@ def main():
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     font = make_font()
+    bold = make_font(bold=True)
     (args.output / "BOF3-Modern.ttf").write_bytes(font)
+    (args.output / "BOF3-Modern-Bold.ttf").write_bytes(bold)
     if args.sheet:
-        make_pack(args.output / "modern-font.zip", font, args.sheet)
+        make_pack(args.output / "modern-font.zip", font, bold, args.sheet)
 
 
 if __name__ == "__main__":
