@@ -23,6 +23,15 @@
 #include <span>
 #include <vector>
 
+void MasterStudioOutput(std::span<float> stereo, std::span<float, 192U> history,
+                        std::uint32_t rate) noexcept;
+
+namespace psx
+{
+void PullStudioSamples(SPU& spu, std::span<std::int16_t> out, SPUCdPullFn cd_pull,
+                       float music_volume, float& depth, int& hold, bool& armed);
+}
+
 namespace psx::test
 {
 namespace
@@ -304,6 +313,64 @@ void TestSPUMusicSfxBusSeparation()
     std::array<std::int16_t, 512> audible_music{};
     bus_spu.PullSamples(audible_music.data(), 256, nullptr);
     CHECK(std::ranges::any_of(audible_music, [](std::int16_t s) { return s != 0; }));
+
+    // Isolate the music on the left. A sustained right-channel impact must
+    // duck once, then release even if the same effect keeps playing.
+    SPU& spu = bus_spu;
+    spu.SetMixQuality(MixQuality::StudioFloat32);
+    spu.SetReverbQuality(ReverbQuality::StudioHd);
+    float depth = 0.0F;
+    int hold = 0;
+    bool armed = true;
+    const auto bed = MakeAdpcmBlock(0x01U, 0x07U, 0x4CU);
+    const auto hit = MakeAdpcmBlock(0x00U, 0x07U, 0x55U);
+    spu.MemWrite(0x1000U, bed.data(), 16U);
+    spu.MemWrite(0x1010U, hit.data(), 16U);
+    SetupBasicVoice(spu, 0U, 0x1000U, 0x0800U, 0x00FFU, 0U);
+    SetupBasicVoice(spu, 1U, 0x1010U, 0x1000U, 0x00FFU, 0U);
+    spu.WriteReg(2U, 0U);
+    spu.WriteReg(kVoiceStride, 0U);
+    spu.MarkNextKeyOnMusic(0U);
+    spu.WriteReg(kRegKeyOnLo, 1U);
+    spu.WriteReg(0x0CU, 0x7FFFU);
+    std::array<std::int16_t, 735U * 2U> pcm{};
+    const auto music = [&]
+    {
+        PullStudioSamples(spu, pcm, nullptr, 0.5F, depth, hold, armed);
+        double energy = 0.0;
+        for (std::size_t i = pcm.size() - 128U; i < pcm.size(); i += 2U)
+        {
+            energy += static_cast<double>(pcm[i]) * pcm[i];
+        }
+        return std::sqrt(energy / 64.0);
+    };
+    (void)music();
+    const double base = music();
+    CHECK(base > 100.0);
+    spu.SetSfxVolume(0.1F);
+    spu.WriteReg(kRegKeyOnLo, 2U);
+    spu.WriteReg(kVoiceStride + 0x0CU, 0x7FFFU);
+    CHECK(std::abs(music() - base) < base * 0.01);
+    spu.SetSfxVolume(1.0F);
+    spu.WriteReg(kRegKeyOnLo, 2U);
+    spu.WriteReg(kVoiceStride + 0x0CU, 0x7FFFU);
+    const double attack = music() / base;
+    const double held = music() / base;
+    CHECK((attack > 0.76 && attack < 0.95));
+    CHECK(std::abs(held - 0.75) < 0.015);
+    double last = held;
+    for (int i = 0; i < 36; ++i)
+    {
+        const double current = music() / base;
+        CHECK(current >= last - 0.01);
+        if (i == 17)
+        {
+            CHECK((current > 0.84 && current < 0.92));
+        }
+        last = current;
+    }
+    CHECK(std::abs(last - 1.0) < 0.01);
+    std::printf("Studio music gain attack %.3f, held %.3f, recovered %.3f\n", attack, held, last);
 }
 
 void FeedXaSineSector(XaDecoder& dec, std::size_t& sample_idx, int& prev1, int& prev2)
@@ -1065,6 +1132,28 @@ void TestResamplerLatencyTargetChanges()
     r.ReserveCallbackFrames(512U);
     r.Pull(out.data(), 512U, false, 1.0F);
     CHECK(r.Stats().underruns == 0U);
+
+    // A marker behind one target fill measures the actual ring-to-callback
+    // delay independently of the device period or controller transport.
+    r.Configure(48000U, 512U);
+    const auto low = r.Stats();
+    std::vector<std::int16_t> marker(configured * 2U);
+    marker[(configured - 1U) * 2U] = 24000;
+    CHECK(r.Push(marker.data(), configured) == configured);
+    constexpr auto kRefill = 512U * AudioRingResampler::kSourceRate / 48000U;
+    std::array<float, 5U * 512U * 2U> rendered{};
+    for (std::size_t offset = 0U; offset < rendered.size(); offset += 1024U)
+    {
+        r.PullFloat(rendered.data() + offset, 512U, false, 1.0F);
+        CHECK(r.Push(marker.data(), kRefill) == kRefill);
+    }
+    const auto at = std::ranges::max_element(rendered);
+    CHECK(*at > 0.4F);
+    const double delay = static_cast<double>(at - rendered.begin()) / 2.0 / 48.0;
+    CHECK(std::abs(delay - low.target_fill_ms) < 1.0);
+    std::printf("48 kHz/512 target %.2f ms, marker %.2f ms, period %.2f ms\n",
+                static_cast<double>(low.target_fill_ms), delay,
+                static_cast<double>(low.hardware_period_ms));
 }
 
 void TestResamplerDrcDrift()
@@ -1904,6 +1993,30 @@ void TestSPUReverbStudioHdMode()
     CHECK(peak > 100);
     CHECK(stereo_diff);
 
+    // With dry volume at zero, the first isolated echo exposes the wet pole.
+    // Remove the known master DC blocker from the first two impulse samples.
+    spu.SetReverbQuality(ReverbQuality::Hardware);
+    spu.SetReverbQuality(ReverbQuality::StudioHd);
+    spu.SetMixQuality(MixQuality::StudioFloat32);
+    cd.assign(2U, 24000);
+    s_cd_stream = {.data = cd.data(), .pos = 0U, .total_frames = 1U};
+    std::array<float, 4096U> wet{};
+    spu.PullSamplesFloat(wet.data(), 2048, PullCdStream);
+    s_cd_stream = {};
+    const auto echo = std::ranges::find_if(wet, [](float x) { return std::abs(x) > 1e-6F; });
+    CHECK(echo < wet.end() - 2);
+    if (echo >= wet.end() - 2)
+    {
+        return;
+    }
+    const double dc = std::exp(-2.0 * std::numbers::pi * detail::kDcBlockCutoffHz / kSPUSampleRate);
+    const double pole = 2.0 + static_cast<double>(echo[2] / echo[0]) - dc;
+    const double cutoff =
+        std::atan((1.0 - pole) / (1.0 + pole)) * kSPUSampleRate / std::numbers::pi;
+    CHECK(std::abs(cutoff - 240.0) < 1.0);
+    std::printf("StudioHd wet cutoff %.2f Hz\n", cutoff);
+    spu.SetMixQuality(MixQuality::Hardware16);
+
     // Switch back to Hardware cleanly.
     spu.SetReverbQuality(ReverbQuality::Hardware);
     CHECK(spu.GetReverbQuality() == ReverbQuality::Hardware);
@@ -2059,6 +2172,34 @@ void CheckSoftLimiterAndDcBlocker()
     CHECK(std::fabs(dc_buf[last_frame + 1U]) < 0.005F);
 }
 
+// Independent 4x Blackman-windowed reconstruction, including block boundaries.
+double ReconstructedPeak(std::span<const float> stereo)
+{
+    constexpr int kHalf = 24;
+    double peak = 0.0;
+    for (int phase = 0; phase < 4; ++phase)
+    {
+        std::array<double, 2 * kHalf> taps{};
+        for (int i = 1 - kHalf; i <= kHalf; ++i)
+        {
+            const double x = std::numbers::pi * (i - phase * 0.25);
+            const double window = 0.42 + 0.5 * std::cos(x / kHalf) + 0.08 * std::cos(2 * x / kHalf);
+            taps[static_cast<std::size_t>(i + kHalf - 1)] =
+                x == 0.0 ? 1.0 : window * std::sin(x) / x;
+        }
+        for (std::size_t i = 0U; i + 2U * taps.size() <= stereo.size(); ++i)
+        {
+            double sample = 0.0;
+            for (std::size_t j = 0U; j < taps.size(); ++j)
+            {
+                sample += stereo[i + 2U * j] * taps[j];
+            }
+            peak = std::max(peak, std::abs(sample));
+        }
+    }
+    return peak;
+}
+
 void TestSPUStudioFloat32HeadroomAndDcBlocker()
 {
     CheckSoftLimiterAndDcBlocker();
@@ -2068,7 +2209,13 @@ void TestSPUStudioFloat32HeadroomAndDcBlocker()
     spu.SetMixQuality(MixQuality::StudioFloat32);
     spu.SetVoiceInterpolation(VoiceInterpolation::Sinc8);
     spu.SetReverbQuality(ReverbQuality::StudioHd);
-    const auto hot_blk = MakeAdpcmBlock(0x00U, 0x07U, 0x77U);
+    for (std::size_t i = 0U; i < kRefHall.regs.size(); ++i)
+    {
+        spu.WriteReg(kRegRevStart + static_cast<std::uint32_t>(2U * i), kRefHall.regs[i]);
+    }
+    spu.WriteReg(kRegRevBase, kRefHall.base_reg);
+    auto hot_blk = MakeAdpcmBlock(0x00U, 0x07U, 0x77U);
+    std::fill(hot_blk.begin() + 9, hot_blk.end(), 0x99U);
     spu.MemWrite(0x1000U, hot_blk.data(), 16U);
     for (std::uint32_t v = 0U; v < 24U; ++v)
     {
@@ -2083,8 +2230,9 @@ void TestSPUStudioFloat32HeadroomAndDcBlocker()
     spu.WriteReg(kRegRevVolL, 0x3FFFU);
     spu.WriteReg(kRegRevVolR, 0x3FFFU);
     spu.WriteReg(kRegSPUCnt, 0xC080U);
-    std::array<float, 1024> hot_out{};
-    spu.PullSamplesFloat(hot_out.data(), 512, nullptr);
+    constexpr int kFrames = 12288;
+    std::vector<float> hot_out(2U * kFrames);
+    spu.PullSamplesFloat(hot_out.data(), kFrames, nullptr);
     float peak = 0.0F;
     bool all_finite = true;
     for (float sample : hot_out)
@@ -2093,9 +2241,40 @@ void TestSPUStudioFloat32HeadroomAndDcBlocker()
         peak = std::max(peak, std::fabs(sample));
     }
     CHECK(all_finite);
-    CHECK((peak > 0.80F && peak < 1.0F));
-    std::printf("24-voice hot chord StudioFloat32 peak: %.4f (limit ceiling < 1.0)\n",
-                static_cast<double>(peak));
+    CHECK((peak > 0.80F && peak <= 0.891251F));
+    const double dbtp = 20.0 * std::log10(ReconstructedPeak(hot_out));
+    CHECK(dbtp <= -1.0);
+    std::printf("24-voice Studio + hall peak %.5f, %.3f dBTP\n", static_cast<double>(peak), dbtp);
+
+    // Quarter-rate signal offset by half a sample. Its PCM peak is below
+    // the device knee, but the reconstructed peak exceeds full scale.
+    std::array<float, 2048U> intersample{};
+    for (std::size_t i = 0U; i < intersample.size(); i += 2U)
+    {
+        intersample[i] = (i & 4U) ? -0.8F : 0.8F;
+        intersample[i + 1U] = intersample[i] * 0.5F;
+    }
+    CHECK(ReconstructedPeak(intersample) > 1.1);
+    auto split = intersample;
+    std::array<float, 192U> history{};
+    MasterStudioOutput(intersample, history, 48000U);
+    history = {};
+    for (std::size_t offset = 0U; offset < split.size(); offset += 62U)
+    {
+        MasterStudioOutput(
+            std::span(split).subspan(offset, std::min<std::size_t>(62U, split.size() - offset)),
+            history, 48000U);
+    }
+    CHECK(split == intersample);
+    CHECK(ReconstructedPeak(split) <= 0.891251);
+    CHECK(split[1024U] > 0.5F);
+    CHECK(split[1025U] == split[1024U] * 0.5F);
+    history = {};
+    split.fill(0.25F);
+    MasterStudioOutput(split, history, 48000U);
+    CHECK(std::ranges::all_of(std::span(split).first<128U>(), [](float x) { return x == 0.0F; }));
+    CHECK(
+        std::ranges::all_of(std::span(split).subspan<128U>(), [](float x) { return x == 0.25F; }));
 }
 
 void TestSPUStereoWidthMatrix()

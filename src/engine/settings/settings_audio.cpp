@@ -201,7 +201,8 @@ constexpr auto kAudioSettings = std::to_array<SettingSpec>({
         .label = "Mix Quality",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Classic keeps the original PS1 sound; Modern sounds cleaner and fuller",
+        .help = "Hardware keeps the PS1 mix. Studio controls peaks, ducks music on strong effects "
+                "and cuts reverb bass.",
         .default_int = 0,
         .choices = kMixQualityChoices,
         .get_int = &GetIntField<&Settings::audio_mix_quality>,

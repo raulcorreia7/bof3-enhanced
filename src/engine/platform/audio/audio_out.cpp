@@ -29,10 +29,16 @@
 #include <type_traits>
 #include <vector>
 
+// The device side only needs the selected mode and the stereo mastering pass.
+[[nodiscard]] bool StudioMixActive() noexcept;
+void MasterStudioOutput(std::span<float> stereo, std::span<float, 192U> history,
+                        std::uint32_t rate) noexcept;
+
 namespace platform::audio
 {
 namespace
 {
+constexpr std::size_t kStudioLookahead = 64U;
 constexpr std::uint32_t kSampleRate = psx::kAudioSampleRate;
 constexpr std::uint16_t kChannels = 2;
 constexpr int kChannelsInt = 2;
@@ -254,6 +260,10 @@ struct AudioOut::Impl
     std::optional<int> latency_target_ms;
     std::uint32_t out_rate = psx::kAudioSampleRate;
     bool use_float = false;
+    std::atomic<bool> studio{false};
+    std::atomic<bool> reset_master{false};
+    bool was_studio = false;
+    std::array<float, 3U * kStudioLookahead> peak_history{};
     bool event_watch_installed = false;
     enum class Playback
     {
@@ -304,13 +314,28 @@ struct AudioOut::Impl
             ApplyLowPass(chunk, lp_alpha, lp_state, target_mix, lp_mix);
             tone.Apply(chunk, character.load(std::memory_order_relaxed));
             mix_sfx_fn(chunk);
+            if constexpr (std::is_same_v<Sample, float>)
+            {
+                if (!use_float)
+                {
+                    std::array<std::int16_t, static_cast<std::size_t>(kPullChunkFrames) * kChannels>
+                        pcm;
+                    std::ranges::transform(
+                        chunk, pcm.begin(), [](float sample)
+                        { return static_cast<std::int16_t>(std::lround(sample * -kMinS16Float)); });
+                    SDL_PutAudioStreamData(static_cast<SDL_AudioStream*>(sdl_stream), pcm.data(),
+                                           batch * frame_bytes);
+                    frames_needed -= batch;
+                    continue;
+                }
+            }
             SDL_PutAudioStreamData(static_cast<SDL_AudioStream*>(sdl_stream), out.data(),
                                    batch * frame_bytes);
             frames_needed -= batch;
         }
     }
 
-    void MixUISfxFloat(std::span<float> stereo, bool is_muted) noexcept
+    void MixUISfxFloat(std::span<float> stereo, bool is_muted, bool mastered) noexcept
     {
         if (ui_sfx_active_count.load(std::memory_order_acquire) == 0U)
         {
@@ -329,8 +354,11 @@ struct AudioOut::Impl
             const float scale = v.gain * kInvS16Scale;
             MixSingleUISfxVoice(
                 v, dst_frames, kChannels, is_muted,
-                [stereo, scale](std::size_t dst_idx, float sample) noexcept
-                { stereo[dst_idx] = std::clamp(stereo[dst_idx] + (sample * scale), -1.0F, 1.0F); });
+                [stereo, scale, mastered](std::size_t dst_idx, float sample) noexcept
+                {
+                    const float mixed = stereo[dst_idx] + sample * scale;
+                    stereo[dst_idx] = mastered ? mixed : std::clamp(mixed, -1.0F, 1.0F);
+                });
             if (v.active)
             {
                 ++active;
@@ -387,12 +415,37 @@ struct AudioOut::Impl
         const float target_gain =
             (frozen || is_muted) ? 0.0F : volume.load(std::memory_order_acquire);
         const bool lp_enabled = low_pass.load(std::memory_order_relaxed);
-        if (use_float)
+        const bool mastered = studio.load(std::memory_order_acquire);
+        if (reset_master.exchange(false, std::memory_order_acq_rel) || mastered != was_studio)
+        {
+            peak_history = {};
+            was_studio = mastered;
+        }
+        if (use_float || mastered)
         {
             PullTypedIntoStream<float>(
-                sdl_stream, additional_amount, kBytesPerF32Frame,
-                [&](float* p, std::uint32_t n) { resampler.PullFloat(p, n, frozen, target_gain); },
-                [&](std::span<float> s) { MixUISfxFloat(s, is_muted); }, lp_enabled);
+                sdl_stream, additional_amount, use_float ? kBytesPerF32Frame : kBytesPerS16Frame,
+                [&](float* p, std::uint32_t n)
+                {
+                    resampler.PullFloat(p, n, frozen, target_gain);
+                    if (!mastered)
+                    {
+                        for (float& sample : std::span(p, n * kChannels))
+                        {
+                            sample = core::math::Clamp(sample, -1.0F, 1.0F);
+                        }
+                    }
+                },
+                [&](std::span<float> s)
+                {
+                    MixUISfxFloat(s, is_muted, mastered);
+                    if (mastered)
+                    {
+                        // Only catch new peaks introduced by resampling, EQ and UI voices.
+                        MasterStudioOutput(s, peak_history, out_rate);
+                    }
+                },
+                lp_enabled);
             return;
         }
         PullTypedIntoStream<std::int16_t>(
@@ -486,6 +539,7 @@ struct AudioOut::Impl
             return false;
         }
         out_rate = out_freq;
+        reset_master.store(true, std::memory_order_release);
         resampler.Configure(out_freq, out_frames);
         if (latency_target_ms)
         {
@@ -655,6 +709,7 @@ void AudioOut::Close()
         m_impl->stream.reset();
     }
     m_impl->use_float = false;
+    m_impl->studio.store(false, std::memory_order_release);
     m_impl->paused.store(false, std::memory_order_release);
     m_impl->speed_muted.store(false, std::memory_order_release);
     m_impl->in_background = false;
@@ -677,6 +732,9 @@ void AudioOut::PushVBlank(std::span<const std::int16_t> stereo_samples, double f
     {
         return;
     }
+    // Read SPU settings on the producer. The device callback never touches
+    // console state and owns the entire output delay line.
+    m_impl->studio.store(StudioMixActive(), std::memory_order_release);
     const auto frames = static_cast<std::uint32_t>(stereo_samples.size() / kChannels);
     const int mode = m_impl->ff_audio_mode.load(std::memory_order_relaxed);
     if (frames == 0U || !m_impl->PrepareSpeedMode(ff_substeps, mode))
@@ -902,6 +960,7 @@ void AudioOut::Flush()
 {
     const std::scoped_lock lock(m_impl->stream_mutex);
     m_impl->resampler.Flush();
+    m_impl->reset_master.store(true, std::memory_order_release);
     if (m_impl->stream)
     {
         (void)SDL_ClearAudioStream(static_cast<SDL_AudioStream*>(m_impl->stream.get()));
@@ -917,15 +976,21 @@ void AudioOut::SetStepStats(float step_us, std::uint32_t active_voices)
 psx::AudioStats AudioOut::Stats() const
 {
     const psx::ResamplerStats rs = m_impl->resampler.Stats();
+    const auto device_rate = m_impl->resampler.DeviceFreq();
+    const float lookahead_ms =
+        m_impl->studio.load(std::memory_order_acquire) && device_rate != 0U
+            ? 1000.0F * kStudioLookahead *
+                  (1.0F / kSampleRate + 1.0F / static_cast<float>(device_rate))
+            : 0.0F;
     return psx::AudioStats{
         .ring_fill_ms = rs.ring_fill_ms,
         .ring_fill_pct = rs.ring_fill_pct,
         .hardware_period_ms = rs.hardware_period_ms,
-        .total_latency_ms = rs.total_latency_ms,
+        .total_latency_ms = rs.total_latency_ms + lookahead_ms,
         .target_fill_ms = rs.target_fill_ms,
         .drc_ratio = rs.drc_ratio,
         .spu_pull_us = m_impl->last_step_us.load(std::memory_order_acquire),
-        .device_sample_rate = m_impl->resampler.DeviceFreq(),
+        .device_sample_rate = device_rate,
         .underruns = rs.underruns,
         .overflows = rs.overflows,
         .dropped_frames = rs.dropped_frames,

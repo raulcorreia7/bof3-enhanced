@@ -5,11 +5,13 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <numbers>
+#include <span>
 #include <type_traits>
 
 #if defined(REVERB_ARCH_X86)
@@ -91,16 +93,16 @@ inline void ApplyStereoWidthScalar(float* stereo, std::size_t frames, float widt
     }
 }
 
-[[nodiscard]] inline float SoftLimitOneScalar(float x) noexcept
+[[nodiscard]] inline float SoftLimitOneScalar(float x, float threshold = kLimiterThreshold,
+                                              float headroom = kLimiterHeadroom) noexcept
 {
     const float ax = std::fabs(x);
-    if (ax <= kLimiterThreshold)
+    if (ax <= threshold)
     {
         return x;
     }
-    const float excess = ax - kLimiterThreshold;
-    const float limited =
-        kLimiterThreshold + ((kLimiterHeadroom * excess) / (kLimiterHeadroom + excess));
+    const float excess = ax - threshold;
+    const float limited = threshold + ((headroom * excess) / (headroom + excess));
     return std::copysign(limited, x);
 }
 
@@ -431,6 +433,78 @@ inline constexpr SpuSimdOps kAvx2SimdOps = kScalarSimdOps;
 inline constexpr SpuSimdOps kNeonSimdOps = kScalarSimdOps;
 #endif
 
+// A linked 64-frame lookahead covers the reconstruction kernel and a gain ramp.
+// The additional margin below -1 dBTP covers inter-phase peaks and quantization.
+constexpr std::size_t kLookahead = 64U;
+constexpr std::size_t kPeakTaps = 32U;
+constexpr std::size_t kOversample = 8U;
+constexpr std::size_t kPeakHistory = 3U * kLookahead;
+constexpr float kPeakCeiling = 0.86F;
+constexpr float kReleaseSeconds = 0.080F;
+
+const auto& PeakPhases() noexcept
+{
+    static const auto phases = []
+    {
+        std::array<std::array<float, kPeakTaps>, kOversample - 1U> bank{};
+        for (std::size_t phase = 1U; phase < kOversample; ++phase)
+        {
+            auto& row = bank[phase - 1U];
+            double sum = 0.0;
+            for (std::size_t tap = 0U; tap < kPeakTaps; ++tap)
+            {
+                const double x =
+                    std::numbers::pi * (static_cast<double>(tap) - (kPeakTaps / 2U - 1U) -
+                                        static_cast<double>(phase) / kOversample);
+                const double weight =
+                    (std::sin(x) / x) * (0.5 + 0.5 * std::cos(x / (kPeakTaps / 2U)));
+                row[tap] = static_cast<float>(weight);
+                sum += weight;
+            }
+            for (float& tap : row)
+            {
+                tap /= static_cast<float>(sum);
+            }
+        }
+        return bank;
+    }();
+    return phases;
+}
+
+float StereoPeak(const float* window) noexcept
+{
+    constexpr auto center = (kPeakTaps / 2U - 1U) * 2U;
+    float peak = std::max(std::abs(window[center]), std::abs(window[center + 1U]));
+    for (const auto& phase : PeakPhases())
+    {
+        float l = 0.0F;
+        float r = 0.0F;
+        for (std::size_t i = 0U; i < phase.size(); ++i)
+        {
+            l += window[2U * i] * phase[i];
+            r += window[2U * i + 1U] * phase[i];
+        }
+        peak = std::max({peak, std::abs(l), std::abs(r)});
+    }
+    return peak;
+}
+
+constexpr float kWetCutoffHz = 240.0F;
+
+float WetHighPass(float sample, float& state) noexcept
+{
+    static const float g = std::tan(std::numbers::pi_v<float> * kWetCutoffHz / kSPUSampleRate);
+    static const float alpha = g / (1.0F + g);
+    const float step = alpha * (sample - state);
+    const float low = state + step;
+    state = FlushDenormalF(low + step);
+    return sample - low;
+}
+
+// Each Studio render quantum publishes its sidechain on the calling thread.
+// Sync and worker renders share the envelope, never a cross-thread sample mailbox.
+thread_local float s_effect_level = 0.0F;
+
 } // namespace
 
 namespace detail
@@ -446,6 +520,7 @@ namespace detail
 void WarmSpuReverbTables() noexcept
 {
     (void)DcBlockCoeff();
+    (void)PeakPhases();
 }
 
 void ApplyDcBlockerScalar(float* stereo, std::size_t frames, std::array<float, 2>& x_prev,
@@ -1374,8 +1449,16 @@ void SPU::ReverbProcessStudioHdImpl(const InSample* in_l, const InSample* in_r, 
     {
         const float mono_l = static_cast<float>(in_l[i]) * in_gain_l;
         const float mono_r = static_cast<float>(in_r[i]) * in_gain_r;
-        const float wet_l = st.StepChannel(0U, mono_l, feedback, damp, rp.simd_kernel);
-        const float wet_r = st.StepChannel(1U, mono_r, feedback, damp, rp.simd_kernel);
+        float wet_l = st.StepChannel(0U, mono_l, feedback, damp, rp.simd_kernel);
+        float wet_r = st.StepChannel(1U, mono_r, feedback, damp, rp.simd_kernel);
+        if constexpr (std::is_same_v<OutSample, float>)
+        {
+            // Reserve one state sample beyond each first allpass delay. Only
+            // the return is filtered, so the decay and dry signal stay intact.
+            static_assert(StudioHdReverbState::kApfLensR.front() < StudioHdReverbState::kMaxApfLen);
+            wet_l = WetHighPass(wet_l, st.apf_buf[0].front().back());
+            wet_r = WetHighPass(wet_r, st.apf_buf[1].front().back());
+        }
         peak_out = std::max(peak_out, std::max(std::fabs(wet_l), std::fabs(wet_r)));
         if constexpr (std::is_same_v<OutSample, std::int32_t>)
         {
@@ -1427,6 +1510,96 @@ void SPU::ReverbProcessBlock(const std::int16_t* in_l, const std::int16_t* in_r,
     ReverbProcessHardware(in_l, in_r, out_l, out_r, block, rp);
 }
 
+// The SPU and output callback own independent delay lines. The first two planes
+// hold interleaved audio and the third holds pending linked gain reduction.
+void LimitStudioPeaks(std::span<float> stereo, std::span<float, kPeakHistory> history,
+                      std::uint32_t rate, float knee) noexcept
+{
+    constexpr std::size_t kRamp = kLookahead - kPeakTaps;
+    const float release = std::exp(-1.0F / (kReleaseSeconds * static_cast<float>(rate)));
+    std::array<float, (kBlockMaxFrames + kLookahead) * 2U> audio;
+    std::array<float, kBlockMaxFrames + kLookahead> reduction;
+    const auto delayed = history.first<2U * kLookahead>();
+    const auto pending = history.last<kLookahead>();
+    while (stereo.size() >= 2U)
+    {
+        const auto frames = std::min(stereo.size() / 2U, kBlockMaxFrames);
+        std::ranges::copy(delayed, audio.begin());
+        std::copy_n(stereo.begin(), 2U * frames, audio.begin() + 2U * kLookahead);
+        std::ranges::copy(pending, reduction.begin());
+        std::fill_n(reduction.begin() + kLookahead, frames, 0.0F);
+        for (std::size_t i = 0U; i < frames; ++i)
+        {
+            const float peak = StereoPeak(audio.data() + (i + kRamp + 1U) * 2U);
+            if (peak > knee)
+            {
+                const float limited = SoftLimitOneScalar(peak, knee, kPeakCeiling - knee);
+                const float depth = 1.0F - limited / peak;
+                // Overlapping attacks take the deepest request, never compound.
+                for (std::size_t j = 1U; j <= kRamp; ++j)
+                {
+                    reduction[i + j] =
+                        std::max(reduction[i + j], depth * static_cast<float>(j) / kRamp);
+                }
+                for (std::size_t j = kRamp + 1U; j <= kLookahead; ++j)
+                {
+                    reduction[i + j] = std::max(reduction[i + j], depth);
+                }
+            }
+            const float gain = 1.0F - reduction[i];
+            stereo[2U * i] = audio[2U * i] * gain;
+            stereo[2U * i + 1U] = audio[2U * i + 1U] * gain;
+            reduction[i + 1U] = std::max(reduction[i + 1U], FlushDenormalF(reduction[i] * release));
+        }
+        std::copy_n(audio.data() + 2U * frames, delayed.size(), delayed.begin());
+        std::copy_n(reduction.data() + frames, pending.size(), pending.begin());
+        stereo = stereo.subspan(frames * 2U);
+    }
+}
+
+void PullStudioSamples(SPU& spu, std::span<std::int16_t> out, SPUCdPullFn cd_pull,
+                       float music_volume, float& depth, int& hold, bool& armed)
+{
+    // Sub-millisecond control steps keep SEQ and XA together. Restore the
+    // configured music gain between pulls, including quality switches.
+    constexpr std::size_t kControlFrames = 32U;
+    constexpr float kMaxReduction = 0.25F;
+    while (out.size() >= 2U)
+    {
+        const auto count = static_cast<int>(std::min(out.size() / 2U, kControlFrames));
+        const float gain = 1.0F - kMaxReduction * depth * depth * (3.0F - 2.0F * depth);
+        spu.SetMusicVolume(music_volume * gain);
+        s_effect_level = 0.0F;
+        spu.PullSamples(out.data(), count, cd_pull);
+        out = out.subspan(2U * static_cast<std::size_t>(count));
+        const float level = s_effect_level;
+        constexpr float kImpact = 0.40F;
+        constexpr float kRearm = 0.20F;
+        constexpr float kAttackFrames = 0.022F * kSPUSampleRate;
+        constexpr float kReleaseFrames = 0.460F * kSPUSampleRate;
+        constexpr int kHoldFrames = static_cast<int>(0.100F * kSPUSampleRate);
+        if (level < kRearm)
+        {
+            armed = true;
+        }
+        if (armed && level >= kImpact)
+        {
+            hold = kHoldFrames;
+            armed = false;
+        }
+        if (hold > 0)
+        {
+            depth = std::min(1.0F, depth + static_cast<float>(count) / kAttackFrames);
+            hold -= count;
+        }
+        else
+        {
+            depth = std::max(0.0F, depth - static_cast<float>(count) / kReleaseFrames);
+        }
+    }
+    spu.SetMusicVolume(music_volume);
+}
+
 void SPU::ApplyMasteringFloat(float* interleaved_stereo, int frames) noexcept
 {
     if (frames <= 0)
@@ -1438,7 +1611,48 @@ void SPU::ApplyMasteringFloat(float* interleaved_stereo, int frames) noexcept
     ApplyDcBlockerScalar(interleaved_stereo, frame_count, m_dc_x_prev, m_dc_y_prev);
     const SpuSimdOps& simd = GetSpuSimdOps(kernel);
     simd.stereo_width(interleaved_stereo, frame_count, m_stereo_width);
-    simd.soft_limiter(interleaved_stereo, frame_count * 2U);
+    if (m_studio_hd == nullptr)
+    {
+        m_studio_hd.reset(new (std::nothrow) StudioHdReverbState());
+        if (m_studio_hd == nullptr)
+        {
+            std::fill_n(interleaved_stereo, frame_count * 2U, 0.0F);
+            return;
+        }
+    }
+    // The left fourth comb ends before the mastering history. Sharing its
+    // backing storage gives both delay lines the same reset/restore lifetime.
+    static_assert(StudioHdReverbState::kCombLensL.back() + kPeakHistory <=
+                  StudioHdReverbState::kMaxCombLen);
+    auto history = std::span(m_studio_hd->comb_buf.front().back()).last<kPeakHistory>();
+    constexpr float kStudioKnee = 0.77F;
+    LimitStudioPeaks({interleaved_stereo, frame_count * 2U}, history, kSPUSampleRate, kStudioKnee);
+
+    // Score decoded non-music voices after ADSR, panning and the user's SFX bus.
+    // Energy adds across simultaneous effects without cancellation from the bed.
+    float power = 0.0F;
+    auto effects = m_active_mask & ~m_music_voice_mask;
+    while (effects != 0U)
+    {
+        const auto index = static_cast<std::size_t>(std::countr_zero(effects));
+        const auto& voice = m_voices[index];
+        effects &= effects - 1U;
+        int maximum = 0;
+        for (const auto sample :
+             std::span(m_voice_window[index]).subspan<kVoiceWindowPrefix, kAdpcmBlockSamples>())
+        {
+            maximum = std::max(maximum, std::abs(static_cast<int>(sample)));
+        }
+        const int pan = std::max(std::abs(static_cast<int>(voice.vol_l.current)),
+                                 std::abs(static_cast<int>(voice.vol_r.current)));
+        const float level = (static_cast<float>(maximum) * kInvInt16F) *
+                            (static_cast<float>(pan) * kInvInt16F) *
+                            (static_cast<float>(voice.env_level) * kInvInt16F);
+        power += level * level;
+    }
+    s_effect_level = (m_regs[kRegSPUCnt] & kCntMuteSPU) != 0U
+                         ? std::sqrt(power) * static_cast<float>(m_sfx_gain_q8) * kInvQ8F
+                         : 0.0F;
 }
 
 ReverbSimdKernel ActiveReverbSimdKernel() noexcept
@@ -1548,3 +1762,15 @@ void ApplyDcBlockerFloatForTest(float* interleaved_stereo, std::size_t frames,
 }
 
 } // namespace psx
+
+bool StudioMixActive() noexcept
+{
+    return psx::GlobalSPU().GetMixQuality() == psx::MixQuality::StudioFloat32;
+}
+
+void MasterStudioOutput(std::span<float> stereo, std::span<float, psx::kPeakHistory> history,
+                        std::uint32_t rate) noexcept
+{
+    constexpr float kDeviceKnee = 0.84F;
+    psx::LimitStudioPeaks(stereo, history, rate, kDeviceKnee);
+}
