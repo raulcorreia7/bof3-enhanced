@@ -124,7 +124,7 @@ public float2 ambientShape(int kind, float2 p, float2 flow)
     else if (kind == 1)
         p.y *= 1.0 + 0.14 * flow.y;
     else if (kind == 5)
-        p.y += 0.29 * p.x * bend.y;
+        p.y += (0.32 + 0.16 * flow.y) * p.x * (1.0 - p.x * p.x);
     else if (kind == 7)
     {
         p.x += 0.42 * bend.x * p.y;
@@ -186,10 +186,11 @@ public float evalParticleKindMask(int kind, float2 p, float aa)
     }
     if (kind == 5)
     {
-        // Wind-blown sand streak
-        float core = 1.0 - smoothstep(0.1, 0.95, abs(p.y));
-        float len = 1.0 - smoothstep(0.2, 1.0, abs(p.x));
-        return core * len;
+        // A curved filament loses both width and energy towards its tips.
+        float taper = saturate(1.0 - p.x * p.x);
+        float width = 0.32 * taper;
+        float variance = width * width + aa * aa;
+        return taper * width * rsqrt(variance) * exp2(-p.y * p.y / variance);
     }
     if (kind == 6)
     {

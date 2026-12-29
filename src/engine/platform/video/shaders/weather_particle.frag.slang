@@ -21,7 +21,12 @@ float4 main(FragmentInput input) : SV_Target0
     float phase = input.vKind - float(kind);
     float3 pigment = input.vColor.rgb;
     float mask;
-    if (phase >= 0.125 && phase <= 0.375 && (kind == 1 || (kind >= 4 && kind <= 27)))
+    if (kind == 28) // Sunlit dust
+    {
+        float r2 = dot(p, p);
+        mask = exp2(-5.0 * r2) * saturate(1.0 - r2);
+    }
+    else if (phase >= 0.125 && phase <= 0.375 && (kind == 1 || (kind >= 4 && kind <= 27)))
     {
         float age = (phase - 0.125) * 4.0;
         float2 invSize = 0.5 * sqrt(dx * dx + dy * dy);
