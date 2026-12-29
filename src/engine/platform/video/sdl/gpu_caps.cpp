@@ -112,7 +112,7 @@ std::uint64_t ComputeGPUMemoryBytes() noexcept
     add(t.depth_fallback_tex, 1U, 1U);
     add(t.normal_fallback_tex, 1U, 1U);
     add(t.white_fallback_tex, 1U, 1U);
-    add(t.light_occupancy, 2U, 2U);
+    add(t.light_occupancy, kRadianceTileCount, kRadianceTileCount);
     add(t.present_tex, t.present_tex_w, t.present_tex_h);
     add(t.rgb24_tex, t.rgb24_tex_w, t.rgb24_tex_h);
     add(t.composite_tex, t.composite_tex_w, t.composite_tex_h, t.composite_tex_format);

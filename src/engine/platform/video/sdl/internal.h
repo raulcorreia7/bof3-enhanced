@@ -19,6 +19,8 @@ GPUContext& ActiveGPU();
 GpuFeatureCapabilities ProbeGpuFeatureCapabilities(SDL_GPUDevice* dev, bool headless) noexcept;
 std::uint64_t ComputeGPUMemoryBytes() noexcept;
 inline constexpr std::uint8_t kLightFlameAlpha = kSemiAlpha + 4U;
+// Each texel names an inclusive interval of rows and holds 32 source columns.
+inline constexpr std::uint32_t kRadianceTileCount = 32U;
 inline constexpr auto kLightRaisedAlpha = kOpaqueAlpha - 1;
 inline constexpr auto kFlameClut = 0x78C7U;
 inline constexpr auto kBeaconClut = 0x7A80U;

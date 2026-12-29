@@ -1012,7 +1012,8 @@ SDL_GPUTexture* FindRadianceTiles(FrameCommands cmd, SDL_GPUTexture* scene)
     {
         auto* dev = gpu.res.device.get();
         tiles.Reset(dev,
-                    CreateFrameTexture2D(dev, 2U, 2U, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+                    CreateFrameTexture2D(dev, kRadianceTileCount, kRadianceTileCount,
+                                         SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
                                          SDL_GPU_SAMPLECOUNT_1, TextureComputePipeline::kUsage));
         if (!tiles)
         {
@@ -1029,7 +1030,7 @@ SDL_GPUTexture* FindRadianceTiles(FrameCommands cmd, SDL_GPUTexture* scene)
     SDL_BindGPUComputePipeline(pass.Get(), pipeline);
     const SDL_GPUTextureSamplerBinding src{scene, gpu.res.sampler.Get()};
     SDL_BindGPUComputeSamplers(pass.Get(), 0U, &src, 1U);
-    SDL_DispatchGPUCompute(pass.Get(), 2U, 2U, 1U);
+    SDL_DispatchGPUCompute(pass.Get(), 1U, 1U, 1U);
     return tiles.Get();
 }
 

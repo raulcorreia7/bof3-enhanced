@@ -84,42 +84,35 @@ float3 march(float2 probe, float2 startOffset, float2 delta, float3 incident,
     float2 invGrid = invFieldSize / kSubtexels;
     float2 stepGrid = delta * (invSteps * kSubtexels);
     float2 first = startOffset * kSubtexels + stepGrid * 0.5;
-    float2 uv = (probeGrid + round(first)) * invGrid;
     float attenStep = exp2(-decayRate * kLog2E * dt);
     float transmission = 1.0;
     float3 sum = float3(0.0, 0.0, 0.0);
 
-    // A ray starting in a wall should cost a single sample.
-    if (endsRay(uv, field.SampleLevel(uv, 0.0), dt, attenStep, sum, transmission))
-        return sum;
-
-    // Independent clamped fetches can overlap. Accumulate in ray order so a
+    // Overlap fetches in the same interval. Accumulate in ray order so a
     // short final group or early blocker excludes every unused sample.
-    for (int i = 1; i < steps; i += 4)
+    for (int i = 0; i < steps; i += 4)
     {
-        float fi = float(i);
-        uv = (probeGrid + round(first + stepGrid * fi)) * invGrid;
-        float2 second = (probeGrid + round(first + stepGrid * (fi + 1.0))) * invGrid;
-        float2 third = (probeGrid + round(first + stepGrid * (fi + 2.0))) * invGrid;
-        float2 fourth = (probeGrid + round(first + stepGrid * (fi + 3.0))) * invGrid;
-        float4 s0 = field.SampleLevel(uv, 0.0);
-        float4 s1 = field.SampleLevel(second, 0.0);
-        float4 s2 = field.SampleLevel(third, 0.0);
-        float4 s3 = field.SampleLevel(fourth, 0.0);
-
-        if (endsRay(uv, s0, dt, attenStep, sum, transmission))
+        float2 t0 = (probeGrid + round(first + stepGrid * float(i))) * invGrid;
+        float2 t1 = (probeGrid + round(first + stepGrid * (float(i) + 1.0))) * invGrid;
+        float2 t2 = (probeGrid + round(first + stepGrid * (float(i) + 2.0))) * invGrid;
+        float2 t3 = (probeGrid + round(first + stepGrid * (float(i) + 3.0))) * invGrid;
+        float4 s0 = field.SampleLevel(t0, 0.0);
+        float4 s1 = field.SampleLevel(t1, 0.0);
+        float4 s2 = field.SampleLevel(t2, 0.0);
+        float4 s3 = field.SampleLevel(t3, 0.0);
+        if (endsRay(t0, s0, dt, attenStep, sum, transmission))
             return sum;
         if (i + 1 >= steps)
             break;
-        if (endsRay(second, s1, dt, attenStep, sum, transmission))
+        if (endsRay(t1, s1, dt, attenStep, sum, transmission))
             return sum;
         if (i + 2 >= steps)
             break;
-        if (endsRay(third, s2, dt, attenStep, sum, transmission))
+        if (endsRay(t2, s2, dt, attenStep, sum, transmission))
             return sum;
         if (i + 3 >= steps)
             break;
-        if (endsRay(fourth, s3, dt, attenStep, sum, transmission))
+        if (endsRay(t3, s3, dt, attenStep, sum, transmission))
             return sum;
     }
     return sum + transmission * incident;
@@ -141,41 +134,45 @@ float3 sampleFarCorner(float2 size, float2 q, int dir)
     return farther.Load(int3(int(size.x * float(dir) + q.x), int(q.y), 0)).rgb;
 }
 
-// Fetch the four emission rows together. Texture gather returns the
-// bottom pair first, followed by the top pair in reverse order.
-uint emitterTiles()
+// Each texel contains the union of occupied columns between two inclusive
+// row indices. Normalized centers also map to white on the 1x1 fallback.
+static const uint kTileCount = 32u;
+static const float kFilterGuard = 2.0;
+
+uint emitterTiles(float2 range)
 {
-    uint4 rows = uint4(round(occupancy.GatherRed(float2(0.5, 0.5)) * 255.0));
-    return rows.w | (rows.z << 8u) | (rows.x << 16u) | (rows.y << 24u);
+    uint4 b = uint4(round(occupancy.SampleLevel((range + 0.5) * (1.0 / float(kTileCount)), 0.0) * 255.0));
+    return b.x | (b.y << 8u) | (b.z << 16u) | (b.w << 24u);
 }
 
-// A bilinear tap can reach a source just outside the projected interval.
-// Include both neighboring far probes and the rounding of the 4 row edges.
-bool nearEmission(float2 probe, float2 invFieldSize, uint tiles)
+bool containsLight(float2 lower, float2 upper, float2 invFieldSize, uint tiles)
 {
-    float radius = params.y + 2.0 * grid.z + 2.0;
-    float2 scale = float2(8.0, 4.0) * invFieldSize;
-    uint2 lo = uint2(clamp((probe - radius) * scale, 0.0, float2(7.0, 3.0)));
-    uint2 hi = uint2(clamp((probe + radius) * scale, 0.0, float2(7.0, 3.0)));
-    uint columns = (255u << lo.x) & (255u >> (7u - hi.x));
-    columns |= columns << 8u;
-    columns |= columns << 16u;
-    uint rows = (~0u << (lo.y * 8u)) & (~0u >> ((3u - hi.y) * 8u));
-    return (columns & rows & tiles) != 0;
+    // Include bilinear support, subtexel snapping and fractional row edges.
+    float2 scale = float(kTileCount) * invFieldSize;
+    uint2 lo = uint2(clamp((lower - kFilterGuard) * scale, 0.0, float(kTileCount - 1u)));
+    uint2 hi = uint2(clamp((upper + kFilterGuard) * scale, 0.0, float(kTileCount - 1u)));
+    uint columns = (~0u << lo.x) & (~0u >> (kTileCount - 1u - hi.x));
+    if ((columns & tiles) == 0u)
+        return false;
+    return (columns & emitterTiles(float2(lo.y, hi.y))) != 0u;
 }
 
 float3 mergeRay(float2 probe, int direction, float invCount,
                 float2 invFieldSize, float2 invFarSize, float decayRate,
-                float2 farSize, float farStride, bool hasSource)
+                float2 farSize, float farStride, bool hasSource, uint tiles)
 {
     float angle = (float(direction) + 0.5) * invCount;
     float2 axis = float2(cos(angle), sin(angle));
     float2 start = axis * params.x;
     float2 offset = axis * (params.y - params.x);
-    if (params.z == 0.0 && !hasSource)
-        return 0.0;
+    float2 begin = probe + start;
+    float2 finish = begin + offset;
     if (params.z == 0.0)
-        return march(probe, start, offset, float3(0.0, 0.0, 0.0), invFieldSize, decayRate);
+    {
+        if (!containsLight(min(begin, finish), max(begin, finish), invFieldSize, tiles))
+            return 0.0;
+        return march(probe, start, offset, 0.0, invFieldSize, decayRate);
+    }
 
     float2 next = clamp(probe / farStride - 0.5, float2(0.0, 0.0), farSize - 1.0);
 
@@ -189,6 +186,9 @@ float3 mergeRay(float2 probe, int direction, float invCount,
             if (!hasSource)
                 return 0.0;
             float2 delta = ((next + 0.5) * farStride - probe) + offset;
+            float2 end = begin + delta;
+            if (!containsLight(min(begin, end), max(begin, end), invFieldSize, tiles))
+                return 0.0;
             return march(probe, start, delta, farLight, invFieldSize, decayRate);
         }
     }
@@ -206,9 +206,11 @@ float3 mergeRay(float2 probe, int direction, float invCount,
             continue;
         float2 q = min(baseQ + corner, farSize - 1.0);
         float3 farLight = sampleFarCorner(farSize, q, direction);
-        if (!hasSource && max3(farLight) <= 0.0)
-            continue;
         float2 delta = ((q + 0.5) * farStride - probe) + offset;
+        float2 end = begin + delta;
+        if (max3(farLight) <= 0.0 &&
+            !containsLight(min(begin, end), max(begin, end), invFieldSize, tiles))
+            continue;
         sum += w * march(probe, start, delta, farLight, invFieldSize, decayRate);
     }
     return sum;
@@ -288,7 +290,7 @@ float3 mergeC0Pair(float2 probe, int direction, float invCount, float2 invFieldS
 [shader("fragment")]
 float4 main(FragmentInput input) : SV_Target0
 {
-    uint tiles = emitterTiles();
+    uint tiles = emitterTiles(float2(0.0, float(kTileCount - 1u)));
     if (tiles == 0u)
         return float4(0.0, 0.0, 0.0, 1.0);
     int tile = int(input.fragCoord.x / grid.x);
@@ -301,7 +303,10 @@ float4 main(FragmentInput input) : SV_Target0
     float2 invFarSize = 1.0 / float2(texSize2D(farther));
     float2 farSize = ceil(grid.xy * 0.5);
     float farStride = grid.z * 2.0;
-    bool hasSource = nearEmission(probe, invFieldSize, tiles);
+    // A corner of the next, twice-spaced, probe grid can extend the ray
+    // by at most one and a half current probe intervals on either axis.
+    float radius = params.y + 1.5 * grid.z;
+    bool hasSource = containsLight(probe - radius, probe + radius, invFieldSize, tiles);
     // Quality changes probe spacing, never absorption per logical pixel.
     static const float decayRate = 0.013;
 
@@ -323,7 +328,7 @@ float4 main(FragmentInput input) : SV_Target0
     for (int i = 0; i < rays; ++i)
     {
         sum += mergeRay(probe, tile * rays + i, invCount, invFieldSize, invFarSize,
-                        decayRate, farSize, farStride, hasSource);
+                        decayRate, farSize, farStride, hasSource, tiles);
     }
     return float4(sum / float(rays), 1.0);
 }
