@@ -147,8 +147,8 @@ struct SharedSurfaceData
     ProbeLight light;
 };
 
-SharedSurfaceData buildSharedSurfaceData(SurfacePaint paint, float4 matProfile, bool doGi,
-                                         bool doPbr, bool hasView, int expPbr)
+SharedSurfaceData buildSharedSurfaceData(SurfacePaint paint, float4 matProfile, float2 maskToSrc,
+                                         bool doGi, bool doPbr, bool hasView, int expPbr)
 {
     float2 p = paint.position;
     float surfaceZ = paint.depth;
@@ -165,7 +165,7 @@ SharedSurfaceData buildSharedSurfaceData(SurfacePaint paint, float4 matProfile, 
     d.hasNormal = d.authoredNormal;
     d.light = {};
     if (doGi)
-        d.light = lightAt(p, paint.tag, surfaceZ, srcRect.zw / maskRect.zw, paint.tag >= kGroundCoverage);
+        d.light = lightAt(p, paint.tag, surfaceZ, maskToSrc, paint.tag >= kGroundCoverage);
     if (!d.authoredNormal && (matProfile.z > 0.001 || doPbr))
     {
         d.normal = synthesizeScharrNormal(paint, doPbr ? 0.48 : 0.45,
@@ -469,7 +469,11 @@ float4 main(FragmentInput input) : SV_Target0
     int coverage = int(material.a * 255.0 + 0.5);
     bool spell = coverage == 253;
     bool ground = surf.isGround && !spell;
-    float2 maskToSrc = srcRect.zw / max(maskRect.zw, float2(1.0, 1.0));
+    // A probe on a logical boundary must read the same texel as its owner.
+    // Approximate division can round an exact integer ratio down by one ULP.
+    float2 scale = srcRect.zw / max(maskRect.zw, float2(1.0, 1.0));
+    float2 whole = round(scale);
+    float2 maskToSrc = select(whole * maskRect.zw == srcRect.zw, whole, scale);
 
     float surfaceZ = covered && depthWetParams.y > 0.5 && !actor && !spell ? sampleViewDepth(p) : 0.0;
     bool isBattle = (flags & 16) != 0 || eyeCandyTime.z > 0.5;
@@ -503,7 +507,7 @@ float4 main(FragmentInput input) : SV_Target0
     SurfacePaint paint = {fragPx, p, material.a, surfaceZ, surf.luma};
     SharedSurfaceData sd = {};
     if (covered && (doGi || doPbr))
-        sd = buildSharedSurfaceData(paint, matProfile, doGi, doPbr, hasView, expPbr);
+        sd = buildSharedSurfaceData(paint, matProfile, maskToSrc, doGi, doPbr, hasView, expPbr);
     float3 silhouette = float3(0.0, 0.0, 1.0);
     if (covered && actor &&
         ((shadePbr && !sd.authoredNormal) || doBattleModern || doStatusAura || doPresence))

@@ -10,7 +10,12 @@ Sampler2D texBloom;
 float4 main([[vk::location(0)]] float2 vUv : TEXCOORD0) : SV_Target0
 {
     PostBounds b = ComputePostBounds(vUv);
-    float3 base = SampleClamped(b, float2(0.0, 0.0));
+    // The full-resolution scene and its ownership marker must come from
+    // one texel. Linear sampling can tint the next pixel at a sprite edge.
+    float4 paint = params.z > 0.0
+        ? texSrc.Load(int3(int2(clamp(b.pos, b.minTexel, b.maxTexel)), 0))
+        : float4(SampleClamped(b, float2(0.0, 0.0)), 1.0);
+    float3 base = paint.rgb;
     float2 bloomSize = max(float2(texSize2D(texBloom)), float2(1.0, 1.0));
     float2 invBloom = 1.0 / bloomSize;
     float2 uvMin = 0.5 * invBloom;
@@ -32,8 +37,7 @@ float4 main([[vk::location(0)]] float2 vUv : TEXCOORD0) : SV_Target0
         base = pow(max(base, zero), gamma);
     if (params.z > 0.0)
     {
-        float alpha = texSrc.Load(int3(int2(clamp(b.pos, b.minTexel, b.maxTexel)), 0)).a;
-        if (!matchesSceneSample(alpha, false))
+        if (!matchesSceneSample(paint.a, false))
             glow = 0.0;
         // SDR bloom follows the lighting shoulder. Limit only the added light
         // by the brightest channel's remaining range so the hue stays stable.
