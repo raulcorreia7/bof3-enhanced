@@ -272,10 +272,12 @@ void DrawConfirmDialogBox(const Canvas& c, const ConfirmDialogSpec& spec,
                 spec.font, ui_theme, spec.alpha);
         }
         const Vec2 t = MeasureUIText(c, spec.labels[idx], spec.font, ui_theme, true);
+        const Color4 label_color = i == 1
+                                       ? (spec.primary_confirm ? ui_theme.accent : ui_theme.danger)
+                                       : ui_theme.text_primary;
         DrawUIText(
             c, {r.x0 + ((r.W() - t.x) * kComponentsHalf), r.y0 + ((r.H() - t.y) * kComponentsHalf)},
-            spec.font, i == 1 ? ui_theme.danger : ui_theme.text_primary, spec.alpha,
-            spec.labels[idx], ui_theme, true, gs && sel);
+            spec.font, label_color, spec.alpha, spec.labels[idx], ui_theme, true, gs && sel);
     }
 }
 

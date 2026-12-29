@@ -10,6 +10,7 @@
 #include "engine/runtime/machine.h"
 #include "engine/settings/options.h"
 #include "engine/settings/paths.h"
+#include "engine/settings/settings_table.h"
 #include "engine/ui/menu/setting_row.h"
 #include "engine/ui/menu/ui_registry.h"
 #include "engine/ui/screens/console.h"
@@ -30,6 +31,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <filesystem>
 #include <functional>
@@ -62,11 +64,20 @@ public:
     {
         if (!m_ov.menu.PopPage())
         {
-            CloseAllMenus(m_ov);
+            if (!RequestExitLivePreview(m_ov))
+            {
+                CloseAllMenus(m_ov);
+            }
         }
     }
 
-    void Close() override { CloseAllMenus(m_ov); }
+    void Close() override
+    {
+        if (!RequestExitLivePreview(m_ov))
+        {
+            CloseAllMenus(m_ov);
+        }
+    }
 
     void Toast(std::string_view message, bool error) override
     {
@@ -428,6 +439,52 @@ void PreviewControls(OverlayState& ov, std::string_view page, std::vector<Row>& 
             std::erase(row.badges, "Advanced");
             std::erase(row.badges, "Experimental");
         }
+        Row preset = Action(
+            "Preset", [&ov] { CyclePreviewPreset(ov, +1); },
+            [&ov]
+            {
+                if (ov.preview_preset_index >= 0 &&
+                    std::cmp_less(ov.preview_preset_index, kPreviewPresetLabels.size()))
+                {
+                    return std::string(
+                        kPreviewPresetLabels[static_cast<std::size_t>(ov.preview_preset_index)]);
+                }
+                return std::string("Custom");
+            },
+            {}, "Tap to cycle Vanilla, Crisp HD, 2D HD, Modern HD, and Diorama. Hotkeys: [ / ].");
+        preset.secondary_run = [&ov] { CyclePreviewPreset(ov, -1); };
+        preset.secondary_label = "Prev Preset";
+        preset.id = "preview.preset";
+        first = rows.insert(first, std::move(preset));
+
+        if (ov.compare_mode == ui::CompareMode::Split)
+        {
+            Row split = Slider(
+                "Split Divider", 5, 95, 5, "%",
+                [&ov] { return static_cast<int>(std::lround(ov.compare_split_x * kPercentF)); },
+                [&ov](int v) { SetCompareSplitX(ov, static_cast<float>(v) / kPercentF); },
+                "Move the vertical Before/After divider left or right, or drag on the viewport.");
+            split.id = "preview.split";
+            first = rows.insert(first, std::move(split));
+        }
+
+        Row compare = Action(
+            "Compare",
+            [&ov]
+            {
+                SetCompareMode(ov, ov.compare_mode == ui::CompareMode::Split
+                                       ? ui::CompareMode::HoldFlip
+                                       : ui::CompareMode::Split);
+            },
+            [&ov]
+            {
+                return std::string(ov.compare_mode == ui::CompareMode::Split ? "Split"
+                                                                             : "Hold Flip");
+            },
+            {}, "Toggle between Hold-to-Compare and side-by-side Split wipe.");
+        compare.id = "preview.compare";
+        first = rows.insert(first, std::move(compare));
+
         Row revert = Action(
             "Revert Draft", [&ov] { FinishLivePreview(ov, false); }, {}, {},
             "Restore the display settings from before preview.");
@@ -635,6 +692,173 @@ static void SwapDisplayDraft(OverlayState& ov)
     }
 }
 
+namespace
+{
+struct PreviewPresetSpec
+{
+    LookPreset look;
+    int scene_preset;
+};
+
+constexpr std::array<PreviewPresetSpec, kPreviewPresetLabels.size()> kPreviewPresetSpecs = {{
+    {LookPreset::Vanilla, 0},
+    {LookPreset::Enhanced, 1},
+    {LookPreset::Enhanced, 2},
+    {LookPreset::ModernHd, 3},
+    {LookPreset::ModernHd, 5},
+}};
+
+void SyncCompareStateToMenu(OverlayState& ov) noexcept
+{
+    ov.menu.compare_mode = ov.compare_mode;
+    ov.menu.compare_split_x = ov.compare_split_x;
+    ov.menu.compare_ref_label = ov.compare_ref_label;
+    ov.menu.compare_draft_label = ov.compare_draft_label;
+}
+} // namespace
+
+int DetectPreviewPresetIndex(const runtime::Settings& settings) noexcept
+{
+    const auto* spec = FindSetting("video.scene_preset");
+    if (!spec || !spec->get_int)
+    {
+        return -1;
+    }
+    const int scene = spec->get_int(settings);
+    for (std::size_t i = 0U; i < kPreviewPresetSpecs.size(); ++i)
+    {
+        if (kPreviewPresetSpecs[i].scene_preset == scene)
+        {
+            return static_cast<int>(i);
+        }
+    }
+    return -1;
+}
+
+bool HasUnsavedDisplayDraft(const OverlayState& ov) noexcept
+{
+    if (!ov.display_before || !ov.cfg.host.settings)
+    {
+        return false;
+    }
+    const Settings& s = *ov.cfg.host.settings;
+    const DisplayDraft& d = *ov.display_before;
+    return static_cast<const VideoSettings&>(s) != d.video ||
+           static_cast<const UISettings&>(s) != d.hud || s.opening_movie_tier != d.movie ||
+           s.input_display != d.input || s.info_panel != d.info;
+}
+
+void SetCompareMode(OverlayState& ov, ui::CompareMode mode)
+{
+    if (!ov.display_before)
+    {
+        ov.compare_mode = ui::CompareMode::Off;
+        SyncCompareStateToMenu(ov);
+        platform::gfx::SetCompareSplitOverlay(false, ov.compare_split_x);
+        return;
+    }
+    if (mode == ui::CompareMode::Split && ov.menu.showing_before)
+    {
+        ov.menu.showing_before = false;
+        SwapDisplayDraft(ov);
+    }
+    ov.compare_mode = mode;
+    SyncCompareStateToMenu(ov);
+    platform::gfx::SetCompareSplitOverlay(mode == ui::CompareMode::Split, ov.compare_split_x);
+}
+
+void CycleCompareMode(OverlayState& ov)
+{
+    if (!ov.display_before)
+    {
+        SetCompareMode(ov, ui::CompareMode::Off);
+        return;
+    }
+    const auto next = ov.compare_mode == ui::CompareMode::Off        ? ui::CompareMode::HoldFlip
+                      : ov.compare_mode == ui::CompareMode::HoldFlip ? ui::CompareMode::Split
+                                                                     : ui::CompareMode::Off;
+    SetCompareMode(ov, next);
+}
+
+void SetCompareSplitX(OverlayState& ov, float split_x) noexcept
+{
+    ov.compare_split_x = std::clamp(split_x, 0.05F, 0.95F);
+    ov.menu.compare_split_x = ov.compare_split_x;
+    if (ov.compare_mode == ui::CompareMode::Split)
+    {
+        platform::gfx::SetCompareSplitOverlay(true, ov.compare_split_x);
+    }
+}
+
+void ApplyPreviewPreset(OverlayState& ov, int preset_index)
+{
+    if (!ov.cfg.host.settings)
+    {
+        return;
+    }
+    const int n = static_cast<int>(kPreviewPresetSpecs.size());
+    const int wrapped = ((preset_index % n) + n) % n;
+    if (ov.menu.showing_before)
+    {
+        ov.menu.showing_before = false;
+        SwapDisplayDraft(ov);
+    }
+    Settings& st = *ov.cfg.host.settings;
+    const PreviewPresetSpec& entry = kPreviewPresetSpecs[static_cast<std::size_t>(wrapped)];
+    ApplyLookPreset(st, static_cast<int>(entry.look));
+    if (const auto* spec = FindSetting("video.scene_preset"); spec && spec->set_int)
+    {
+        spec->set_int(st, entry.scene_preset);
+    }
+    ov.preview_preset_index = wrapped;
+    ov.compare_draft_label =
+        "After: " + std::string(kPreviewPresetLabels[static_cast<std::size_t>(wrapped)]);
+    SyncCompareStateToMenu(ov);
+    ApplyOverlayRuntimeSettings(ov);
+}
+
+void CyclePreviewPreset(OverlayState& ov, int delta)
+{
+    const int base = ov.preview_preset_index >= 0 ? ov.preview_preset_index : 0;
+    ApplyPreviewPreset(ov, base + delta);
+}
+
+bool RequestExitLivePreview(OverlayState& ov, std::function<void()> on_done)
+{
+    if (!ov.display_before || !HasUnsavedDisplayDraft(ov))
+    {
+        FinishLivePreview(ov, false);
+        return false;
+    }
+    ov.menu.OpenConfirmChoiceDialog(
+        "Apply display changes?", {"No", "Yes"}, true,
+        [&ov, on_done]
+        {
+            FinishLivePreview(ov, true);
+            if (on_done)
+            {
+                on_done();
+            }
+            else
+            {
+                CloseAllMenus(ov);
+            }
+        },
+        [&ov, on_done]
+        {
+            FinishLivePreview(ov, false);
+            if (on_done)
+            {
+                on_done();
+            }
+            else
+            {
+                CloseAllMenus(ov);
+            }
+        });
+    return true;
+}
+
 void StartLivePreview(OverlayState& ov)
 {
     if (ov.menu.live_preview || !ov.menu.SupportsPreview())
@@ -651,6 +875,19 @@ void StartLivePreview(OverlayState& ov)
                                          st->info_panel,
                                          ov.cached_window_px_w,
                                          ov.cached_window_px_h};
+        ov.compare_mode = ui::CompareMode::HoldFlip;
+        ov.preview_preset_index = DetectPreviewPresetIndex(*st);
+        const std::string name =
+            ov.preview_preset_index >= 0 &&
+                    std::cmp_less(ov.preview_preset_index, kPreviewPresetLabels.size())
+                ? std::string(
+                      kPreviewPresetLabels[static_cast<std::size_t>(ov.preview_preset_index)])
+                : std::string{};
+        ov.compare_ref_label = name.empty() ? "Before" : ("Before: " + name);
+        ov.compare_draft_label = name.empty() ? "After" : ("After: " + name);
+        SyncCompareStateToMenu(ov);
+        platform::gfx::CaptureCompareRefFrame();
+        platform::gfx::SetCompareSplitOverlay(false, ov.compare_split_x);
     }
     ov.menu.live_preview = true;
     SyncEffectiveAudio(ov);
@@ -678,6 +915,13 @@ void FinishLivePreview(OverlayState& ov, bool apply)
         }
     }
     ov.menu.showing_before = false;
+    ov.compare_mode = ui::CompareMode::Off;
+    ov.compare_ref_label.clear();
+    ov.compare_draft_label.clear();
+    ov.prev_preset_prev_held = false;
+    ov.prev_preset_next_held = false;
+    SyncCompareStateToMenu(ov);
+    platform::gfx::ReleaseCompareRefFrame();
     SyncEffectiveAudio(ov);
 }
 
@@ -973,6 +1217,36 @@ static void UpdateMenuFromInput(OverlayState& ov, const ui::Canvas& canvas, ui::
     const bool was_preview = ov.menu.live_preview;
     if (ov.display_before && !had_dialog)
     {
+        if (!ov.menu.search_typing && !ov.rebind.active)
+        {
+            const auto key_state = platform::HostOs().KeyboardState();
+            static const int prev_key = platform::HostOs().ResolveKeyScancode("[");
+            static const int next_key = platform::HostOs().ResolveKeyScancode("]");
+            const auto key_down = [&](int sc)
+            {
+                return sc > 0 && std::cmp_less(sc, key_state.size()) &&
+                       key_state[static_cast<std::size_t>(sc)];
+            };
+            const auto pad = ActivePadState(ov);
+            const bool prev_held =
+                key_down(prev_key) ||
+                pad.buttons[static_cast<std::size_t>(psx::PadToken::LeftTrigger)];
+            const bool next_held =
+                key_down(next_key) ||
+                pad.buttons[static_cast<std::size_t>(psx::PadToken::RightTrigger)];
+            if (prev_held && !ov.prev_preset_prev_held)
+            {
+                CyclePreviewPreset(ov, -1);
+                BuildMenuModel(ov, model);
+            }
+            else if (next_held && !ov.prev_preset_next_held)
+            {
+                CyclePreviewPreset(ov, +1);
+                BuildMenuModel(ov, model);
+            }
+            ov.prev_preset_prev_held = prev_held;
+            ov.prev_preset_next_held = next_held;
+        }
         const auto& layout = ov.menu.cached_layout.layout;
         const bool compare = ov.compare_held || (in.mouse_left_down && layout &&
                                                  layout->preview.Contains(in.mouse_press_pos));
@@ -985,6 +1259,19 @@ static void UpdateMenuFromInput(OverlayState& ov, const ui::Canvas& canvas, ui::
         {
             return;
         }
+        if (ov.compare_mode == ui::CompareMode::Split && in.mouse_left_down &&
+            in.mouse_press_pos.x >= 0.0F &&
+            (!layout || (!layout->panel.Contains(in.mouse_press_pos) &&
+                         !layout->preview.Contains(in.mouse_press_pos))))
+        {
+            const ui::Rect game =
+                canvas.Frame().game.Empty() ? canvas.Frame().Window() : canvas.Frame().game;
+            if (game.W() > 0.0F)
+            {
+                SetCompareSplitX(ov, (in.mouse_pos.x - game.x0) / game.W());
+                return;
+            }
+        }
     }
     const bool title_settings_open = ov.title_settings.opened;
     const int previous_language = ov.cfg.host.language_index ? ov.cfg.host.language_index() : 0;
@@ -993,6 +1280,18 @@ static void UpdateMenuFromInput(OverlayState& ov, const ui::Canvas& canvas, ui::
     if (was_preview &&
         (!ov.menu.SupportsPreview() || (ov.display_before && ov.menu.tab_id != "display")))
     {
+        if (ov.display_before && ov.menu.tab_id != "display" && HasUnsavedDisplayDraft(ov))
+        {
+            const std::string target_tab = ov.menu.tab_id;
+            ov.menu.tab_id = "display";
+            if (RequestExitLivePreview(ov, [&ov, target_tab]
+                                       { ov.menu.SetTab(target_tab, target_tab); }))
+            {
+                ov.nav.RearmForTransition();
+            }
+            BuildMenuModel(ov, model);
+            return;
+        }
         FinishLivePreview(ov, false);
     }
     if (changed_view || had_dialog != ov.menu.dialog)
@@ -1002,7 +1301,14 @@ static void UpdateMenuFromInput(OverlayState& ov, const ui::Canvas& canvas, ui::
     PlayMenuResultSfx(ov, sfx, res, title_settings_open);
     if (res == ui::Result::Close)
     {
-        CloseAllMenus(ov);
+        if (RequestExitLivePreview(ov))
+        {
+            ov.nav.RearmForTransition();
+        }
+        else
+        {
+            CloseAllMenus(ov);
+        }
     }
     else if (ov.mode != OverlayMode::MainMenu)
     {

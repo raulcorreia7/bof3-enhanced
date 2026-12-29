@@ -365,6 +365,9 @@ SDL_GPUTexture*
 CreateFrameTexture2D(SDL_GPUDevice* dev, unsigned w, unsigned h, SDL_GPUTextureFormat format,
                      SDL_GPUSampleCount samples,
                      SDL_GPUTextureUsageFlags usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET);
+bool EnsureCompareRefTarget(Uint32 sc_w, Uint32 sc_h, SDL_GPUTextureFormat fmt);
+void BlitCompareRefLeftSlice(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain, Uint32 sc_w,
+                             Uint32 sc_h) noexcept;
 void ConfigureVSync(double target_fps);
 [[nodiscard]] double DetectDisplayRefreshHz();
 void SetGpuDebugOverride(bool enabled) noexcept;

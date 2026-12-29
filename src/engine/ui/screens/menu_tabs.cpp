@@ -55,20 +55,24 @@ constexpr float kGameGlyphBaseH = 12.0F;
 constexpr float kArrowW = 1.5F;
 constexpr float kPanelMarginPx = 14.0F;
 constexpr float kPanelPadPx = 14.0F;
-constexpr float kPanelMaxWidthPx = 1040.0F;
+constexpr float kPanelMaxWidthPx = 920.0F;
+constexpr float kPanelWidthFrac = 0.76F;
+constexpr float kPanelHeightFrac = 0.84F;
+constexpr float kPanelMaxHeightPx = 640.0F;
 constexpr float kFooterHeightFrac = 1.7F;
 constexpr float kHelpHeightFrac = 1.55F;
 constexpr float kRowInnerPadFrac = 0.8F;
 constexpr float kTrackTopFrac = 0.4F;
 constexpr float kTrackBottomFrac = 0.6F;
-constexpr float kDialogMaxWidthFrac = 0.8F;
-constexpr float kDialogWidthFontMult = 30.0F;
+constexpr float kDialogMaxWidthFrac = 0.72F;
+constexpr float kDialogPreviewMaxWidthFrac = 0.42F;
+constexpr float kDialogWidthFontMult = 26.0F;
 constexpr float kDialogPadXFrac = 2.0F;
-constexpr float kDialogLineHeightFrac = 1.4F;
-constexpr float kDialogChromeHeightFrac = 5.6F;
+constexpr float kDialogLineHeightFrac = 1.38F;
+constexpr float kDialogChromeHeightFrac = 5.2F;
 constexpr float kDialogBtnGapFrac = 3.0F;
-constexpr float kDialogBtnOffsetFrac = 3.4F;
-constexpr float kDialogBtnHeightFrac = 2.4F;
+constexpr float kDialogBtnOffsetFrac = 3.1F;
+constexpr float kDialogBtnHeightFrac = 2.2F;
 constexpr float kGridBarHeightFrac = 2.1F;
 constexpr float kGridGapFrac = 0.6F;
 constexpr float kTitleOffsetXFrac = 0.4F;
@@ -78,12 +82,14 @@ constexpr float kGameTabPadPx = 4.0F;
 constexpr float kGameIconSizePx = 8.0F;
 constexpr float kGameCursorClearancePx = 7.0F;
 constexpr float kGameColumnGapFrac = 0.6F;
-constexpr float kPreviewOpacity = 0.83F;
-constexpr float kPreviewWidth = 0.47F;
-constexpr float kPreviewValueShare = 0.32F;
-constexpr float kPreviewColumnGap = 0.35F;
+constexpr float kPreviewOpacity = 0.86F;
+constexpr float kPreviewWidth = 0.27F;
+constexpr float kPreviewMinWidthPx = 240.0F;
+constexpr float kPreviewMaxWidthPx = 360.0F;
+constexpr float kPreviewValueShare = 0.36F;
+constexpr float kPreviewColumnGap = 0.28F;
 constexpr float kPreviewArrowWidth = 1.0F;
-constexpr float kPreviewFontColumns = 28.0F;
+constexpr float kPreviewFontColumns = 24.0F;
 constexpr float kSwitchWidth = 3.8F;
 constexpr float kSwitchHeight = 1.36F;
 constexpr float kPackGap = 0.36F;
@@ -272,6 +278,7 @@ Rect PanelRect(const Canvas& c, bool gs)
     constexpr float kMinBase = 0.5F;
     constexpr float kMaxBase = 3.0F;
     constexpr float kMinPanelLogicalW = 480.0F;
+    constexpr float kMinPanelLogicalH = 360.0F;
     const UIFrame& fr = c.Frame();
     const auto sf = static_cast<float>(GamePixelScale(c));
     const float raw_mx = gs ? std::max(std::floor(c.PxX(kPanelMarginPx)), sf * kGameSafeMarginPx)
@@ -286,14 +293,22 @@ Rect PanelRect(const Canvas& c, bool gs)
     const float mx = std::min(raw_mx, std::min(safe.W(), safe.H()) * kMaxMarginFrac);
     const float my = std::min(raw_my, std::min(safe.W(), safe.H()) * kMaxMarginFrac);
     const float avail_w = std::max(1.0F, safe.W() - (kDouble * mx));
+    const float avail_h = std::max(1.0F, safe.H() - (kDouble * my));
     const float layout_pw = safe.W() * hud_layout.menu_frame_width * user_x;
     const float min_pw = std::min(avail_w, kMinPanelLogicalW * fr.scale_x);
-    const float max_pw = std::max({c.PxX(kPanelMaxWidthPx), layout_pw, min_pw});
+    const float balanced_pw =
+        user_x > 1.01F ? std::max(c.PxX(kPanelMaxWidthPx), safe.W() * kPanelWidthFrac * user_x)
+                       : std::min(c.PxX(kPanelMaxWidthPx), safe.W() * kPanelWidthFrac);
+    const float max_pw = std::max(min_pw, std::min(balanced_pw, layout_pw));
     const float pw = std::max(1.0F, std::min(avail_w, max_pw));
-    const float centered = safe.x0 + ((safe.W() - pw) * kHalf);
-    const float px0 = gs ? std::floor(centered) : centered;
-    const float py0 = gs ? std::floor(safe.y0 + my) : (safe.y0 + my);
-    const float py1 = gs ? std::floor(safe.y1 - my) : (safe.y1 - my);
+    const float min_ph = std::min(avail_h, kMinPanelLogicalH * fr.scale_y);
+    const float ph = std::max(
+        min_ph, std::min({avail_h, c.PxY(kPanelMaxHeightPx), safe.H() * kPanelHeightFrac}));
+    const float centered_x = safe.x0 + ((safe.W() - pw) * kHalf);
+    const float centered_y = safe.y0 + ((safe.H() - ph) * kHalf);
+    const float px0 = gs ? std::floor(centered_x) : centered_x;
+    const float py0 = gs ? std::floor(centered_y) : centered_y;
+    const float py1 = gs ? std::floor(centered_y + ph) : (centered_y + ph);
     return {px0, py0, px0 + pw, std::max(py0 + 1.0F, py1)};
 }
 
@@ -808,9 +823,27 @@ void DrawTabs(const DrawCtx& ctx, const Layout& lay, const Model& model, const M
         {
             DrawTabBack(ctx, lay.back, st, ctx.canvas.Input().mouse_pos);
         }
-        const auto text = st.tab_id != "display" ? "LIVE PREVIEW"
-                          : st.showing_before    ? "BEFORE"
-                                                 : "DRAFT   Hold to compare";
+        std::string text;
+        if (st.tab_id != "display")
+        {
+            text = "LIVE PREVIEW";
+        }
+        else if (st.showing_before)
+        {
+            text = "BEFORE";
+        }
+        else if (st.compare_mode == CompareMode::Split)
+        {
+            const std::string_view left =
+                st.compare_ref_label.empty() ? std::string_view{"Before"} : st.compare_ref_label;
+            const std::string_view right =
+                st.compare_draft_label.empty() ? std::string_view{"After"} : st.compare_draft_label;
+            text = std::string(left) + " | " + std::string(right);
+        }
+        else
+        {
+            text = "DRAFT   Hold to compare";
+        }
         DrawUIBox(ctx.canvas, lay.preview, ctx.theme, ctx.alpha, ctx.radius, st.showing_before);
         const auto label =
             FitUIText(ctx.canvas, text, ctx.font, lay.preview.W() - ctx.font, ctx.theme);
@@ -1329,17 +1362,80 @@ void DrawHelpBar(const DrawCtx& ctx, const Layout& lay)
     ctx.canvas.Note(ProbeKind::Region, "help-bar", lay.help_bar);
 }
 
+void DrawCompareSplitOverlay(const DrawCtx& ctx, const Layout& lay, const MenuState& st)
+{
+    const Rect frame_game = ctx.canvas.Frame().game;
+    const Rect game = frame_game.Empty() ? ctx.canvas.Frame().Window() : frame_game;
+    if (game.W() <= 0.0F || game.H() <= 0.0F)
+    {
+        return;
+    }
+    const float clamped = std::clamp(st.compare_split_x, 0.05F, 0.95F);
+    const float seam_x = std::round(game.x0 + (game.W() * clamped));
+    const auto shadow_col = Color(Color4(0.0F, 0.0F, 0.0F, 0.85F), ctx.alpha);
+    const auto seam_col = Color(ctx.theme.accent, ctx.alpha);
+    ctx.canvas.Fill({seam_x - 1.0F, game.y0, seam_x, game.y1}, shadow_col);
+    ctx.canvas.Fill({seam_x + 2.0F, game.y0, seam_x + 3.0F, game.y1}, shadow_col);
+    ctx.canvas.Fill({seam_x, game.y0, seam_x + 2.0F, game.y1}, seam_col);
+    ctx.canvas.Note(ProbeKind::Region, "compare-split-seam",
+                    {seam_x - 2.0F, game.y0, seam_x + 4.0F, game.y1});
+    const float grip_w = ctx.font * 2.2F;
+    const float grip_h = ctx.font * 1.4F;
+    const float grip_y = (game.y0 + game.y1) * kHalf;
+    const Rect grip{seam_x + 1.0F - (grip_w * kHalf), grip_y - (grip_h * kHalf),
+                    seam_x + 1.0F + (grip_w * kHalf), grip_y + (grip_h * kHalf)};
+    DrawUIBox(ctx.canvas, grip, ctx.theme, ctx.alpha, grip_h * kHalf, true);
+    const std::string_view grip_text = "< >";
+    const Vec2 gt = MeasureUIText(ctx.canvas, grip_text, ctx.font * kBadgeFontScale, ctx.theme);
+    DrawUIText(ctx.canvas,
+               {grip.x0 + ((grip.W() - gt.x) * kHalf), grip.y0 + ((grip.H() - gt.y) * kHalf)},
+               ctx.font * kBadgeFontScale, ctx.theme.accent, ctx.alpha, grip_text, ctx.theme);
+    const float bf = ctx.font * kBadgeFontScale;
+    const float pad = ctx.font * 0.6F;
+    const float pill_y = game.y0 + pad;
+    const std::string_view before_label =
+        st.compare_ref_label.empty() ? std::string_view{"Before"} : st.compare_ref_label;
+    const std::string_view after_label =
+        st.compare_draft_label.empty() ? std::string_view{"After"} : st.compare_draft_label;
+    const float bw = MeasurePillBadge(ctx.canvas, before_label, bf);
+    const float aw = MeasurePillBadge(ctx.canvas, after_label, bf);
+    const float min_left = std::max(game.x0 + pad, lay.panel.x1 + pad);
+    const float bx = std::max(min_left, std::min(seam_x - pad - bw, game.x1 - pad - bw));
+    const float ax = std::clamp(seam_x + 2.0F + pad, game.x0 + pad, game.x1 - pad - aw);
+    if (bx + bw <= seam_x)
+    {
+        DrawPillBadge(ctx.canvas, {bx, pill_y}, before_label, bf, ctx.theme.card_active,
+                      ctx.theme.text_primary, ctx.alpha);
+        ctx.canvas.Note(ProbeKind::Label, "compare-before",
+                        {bx, pill_y, bx + bw, pill_y + bf * 1.6F});
+    }
+    if (ax >= seam_x + 2.0F && ax + aw <= game.x1)
+    {
+        DrawPillBadge(ctx.canvas, {ax, pill_y}, after_label, bf, ctx.theme.card_active,
+                      ctx.theme.accent, ctx.alpha);
+        ctx.canvas.Note(ProbeKind::Label, "compare-after",
+                        {ax, pill_y, ax + aw, pill_y + bf * 1.6F});
+    }
+}
+
 void DrawDialog(const DrawCtx& ctx, const Layout& lay, const MenuState& st)
 {
+    const std::string_view cancel_label = st.dialog_labels[0].empty()
+                                              ? ctx.Text("menu.hint.cancel", "Cancel")
+                                              : std::string_view(st.dialog_labels[0]);
+    const std::string_view confirm_label = st.dialog_labels[1].empty()
+                                               ? ctx.Text("menu.hint.confirm", "Confirm")
+                                               : std::string_view(st.dialog_labels[1]);
+    const Rect scrim = st.Previewing() && !st.in_tabs ? ctx.canvas.Frame().Window() : lay.panel;
     DrawConfirmDialogBox(ctx.canvas,
                          ConfirmDialogSpec{
-                             .scrim = lay.panel,
+                             .scrim = scrim,
                              .box = lay.dialog,
                              .buttons = lay.dialog_btn,
                              .lines = lay.dialog_lines,
-                             .labels = {ctx.Text("menu.hint.cancel", "Cancel"),
-                                        ctx.Text("menu.hint.confirm", "Confirm")},
+                             .labels = {cancel_label, confirm_label},
                              .selected = st.dialog_btn,
+                             .primary_confirm = st.dialog_primary_confirm,
                              .font = ctx.font,
                              .radius = ctx.radius,
                              .alpha = ctx.alpha,
@@ -1471,10 +1567,20 @@ std::size_t SetMenuFooterHints(std::span<HintSpec, kMaxMenuFooterHints> hints, c
     const bool compare = st.Previewing() && st.tab_id == "display";
     if (compare)
     {
-        hints[count++] =
-            device == Device::Keyboard
-                ? HintSpec{.label = "Hold to compare", .literal = kCompareKey}
-                : HintSpec{.label = "Hold to compare", .nav = {NavKey::Search, NavKey::Count}};
+        if (st.compare_mode == CompareMode::Split)
+        {
+            hints[count++] =
+                device == Device::Keyboard
+                    ? HintSpec{.label = "Flip / Preset", .literal = "Space / [ ]"}
+                    : HintSpec{.label = "Flip", .nav = {NavKey::Search, NavKey::Count}};
+        }
+        else
+        {
+            hints[count++] =
+                device == Device::Keyboard
+                    ? HintSpec{.label = "Hold to compare", .literal = kCompareKey}
+                    : HintSpec{.label = "Hold to compare", .nav = {NavKey::Search, NavKey::Count}};
+        }
     }
     if (focus.secondary != nullptr)
     {
@@ -1580,11 +1686,13 @@ void LayoutPreview(const Canvas& c, Layout& lay, const Model& model, const UIThe
     constexpr float kToolbarHeight = 2.2F;
     constexpr float kBackWidth = 5.0F;
     const Rect safe = c.Frame().Safe();
-    const float width = std::min(lay.panel.W(), safe.W() * kPreviewWidth);
-    const float margin = lay.panel.y0 - safe.y0;
+    const float max_w = std::min(safe.W() * kPreviewWidth, c.PxX(kPreviewMaxWidthPx));
+    const float min_w = std::min(safe.W() * 0.28F, c.PxX(kPreviewMinWidthPx));
+    const float width = std::max(min_w, std::min(lay.panel.W(), max_w));
+    const float margin = std::max(0.0F, std::min(lay.panel.y0 - safe.y0, c.PxX(16.0F)));
     lay.panel.x0 = safe.x0 + margin;
     lay.panel.x1 = lay.panel.x0 + width;
-    lay.font = std::min(lay.font, width / kPreviewFontColumns);
+    lay.font = std::max(11.0F, std::min(lay.font, width / kPreviewFontColumns));
     const float f = lay.font;
     const Rect inner = lay.panel.Inset(f * kHalf);
     const float top = inner.y0 + f * kToolbarHeight;
@@ -1755,12 +1863,15 @@ void LayoutRows(const Canvas& c, std::span<const Row> rows, float scroll, Layout
 void LayoutDialog(const Canvas& c, const MenuState& st, Layout& lay, const ui::UITheme& ui_theme)
 {
     const float f = lay.font;
-    const float dw = std::min(lay.panel.W() * kDialogMaxWidthFrac, f * kDialogWidthFontMult);
+    const bool preview_modal = st.Previewing() && !st.in_tabs;
+    const Rect anchor = preview_modal ? c.Frame().Safe() : lay.panel;
+    const float max_frac = preview_modal ? kDialogPreviewMaxWidthFrac : kDialogMaxWidthFrac;
+    const float dw = std::min(anchor.W() * max_frac, f * kDialogWidthFontMult);
     lay.dialog_lines = WrapTextLines(c, st.dialog_text, f, dw - (f * kDialogPadXFrac), ui_theme,
                                      {.preserve_newlines = false});
     const float dh = (static_cast<float>(lay.dialog_lines.size()) * f * kDialogLineHeightFrac) +
                      (f * kDialogChromeHeightFrac);
-    const Vec2 mid((lay.panel.x0 + lay.panel.x1) * kHalf, (lay.panel.y0 + lay.panel.y1) * kHalf);
+    const Vec2 mid((anchor.x0 + anchor.x1) * kHalf, (anchor.y0 + anchor.y1) * kHalf);
     lay.dialog = {mid.x - (dw * kHalf), mid.y - (dh * kHalf), mid.x + (dw * kHalf),
                   mid.y + (dh * kHalf)};
     const float bw = (dw - (f * kDialogBtnGapFrac)) * kHalf;
@@ -1835,6 +1946,11 @@ void Draw(const Canvas& c, const Model& model, const MenuState& st, Device devic
                       !lay.preview.Empty()};
     const bool gs = ui_theme.HasGameStyle();
     const bool preview = st.Previewing() && !st.in_tabs;
+    if (preview && st.compare_mode == CompareMode::Split && st.tab_id == "display" &&
+        !st.showing_before)
+    {
+        DrawCompareSplitOverlay(ctx, lay, st);
+    }
     if (!preview)
     {
         c.Fill(c.Frame().Window(), ctx.Col(Color4(0.0F, 0.0F, 0.0F, MetricsFor(gs).scrim_alpha)));

@@ -164,7 +164,10 @@ void ToggleMenuCommand(OverlayState& ov)
     }
     else if (ov.mode == OverlayMode::MainMenu && !ov.menu.dialog)
     {
-        CloseAllMenus(ov);
+        if (!RequestExitLivePreview(ov))
+        {
+            CloseAllMenus(ov);
+        }
     }
     else if (ov.mode != OverlayMode::MainMenu)
     {

@@ -1283,6 +1283,19 @@ void PresentToSwapchain(FrameCommands cmd, SDL_GPUTexture* swapchain,
         const ScopedRenderPass clear_pass(cmd, &blank, 1);
         (void)clear_pass;
     }
+    else if (gpu.targets.compare_ref_capture_pending &&
+             EnsureCompareRefTarget(sc_w, sc_h, target_fmt))
+    {
+        auto& t = gpu.targets;
+        if (rgb24 == nullptr)
+        {
+            PrepareFractionalMotionForPresent(cmd);
+        }
+        ResolvePresentedMsaaTarget(cmd, PresentFieldMidpoint(gpu), WidePresentActive());
+        BlitDisplayToSwapchain(cmd, t.compare_ref_tex.Get(), target_fmt, sc_w, sc_h, rgb24);
+        BlitCachedPausedScene(cmd, t.compare_ref_tex.Get(), swapchain, sc_w, sc_h);
+        t.compare_ref_capture_pending = false;
+    }
     else if (mode == PresentMode::Paused && !gpu.present.debug_show_vram &&
              EnsurePausedSceneTarget(sc_w, sc_h, target_fmt))
     {
@@ -1298,6 +1311,7 @@ void PresentToSwapchain(FrameCommands cmd, SDL_GPUTexture* swapchain,
             t.paused_scene_cached_gen = t.paused_scene_gen;
         }
         BlitCachedPausedScene(cmd, t.paused_scene_tex.Get(), swapchain, sc_w, sc_h);
+        BlitCompareRefLeftSlice(cmd, swapchain, sc_w, sc_h);
     }
     else
     {
@@ -1307,6 +1321,7 @@ void PresentToSwapchain(FrameCommands cmd, SDL_GPUTexture* swapchain,
         }
         ResolvePresentedMsaaTarget(cmd, PresentFieldMidpoint(gpu), WidePresentActive());
         BlitDisplayToSwapchain(cmd, swapchain, target_fmt, sc_w, sc_h, rgb24);
+        BlitCompareRefLeftSlice(cmd, swapchain, sc_w, sc_h);
     }
     RenderSwapchainOverlay(cmd, swapchain);
 }

@@ -324,6 +324,8 @@ Result NavigateDialog(MenuState& st, NavMask fired, runtime::SkinSfxID* sfx_out)
         return Result::None;
     }
     const bool accept = !back && st.dialog_btn == 1;
+    const bool decline = !back && st.dialog_btn == 0 && static_cast<bool>(st.dialog_cancel);
+    auto cancel_run = decline ? std::exchange(st.dialog_cancel, {}) : std::function<void()>{};
     // Reset and title actions can clear the menu while the callback is running.
     auto run = st.CloseDialog();
     if (accept && run)
@@ -332,6 +334,12 @@ Result NavigateDialog(MenuState& st, NavMask fired, runtime::SkinSfxID* sfx_out)
         // delay the confirmation cue.
         EmitSfx(sfx_out, runtime::SkinSfxID::Decide);
         run();
+        return Result::Changed;
+    }
+    if (decline && cancel_run)
+    {
+        EmitSfx(sfx_out, runtime::SkinSfxID::Cancel);
+        cancel_run();
         return Result::Changed;
     }
     EmitSfx(sfx_out, runtime::SkinSfxID::Cancel);
@@ -1438,6 +1446,9 @@ void MenuState::ResetTransientOnClose()
     modified_only = false;
     live_preview = false;
     showing_before = false;
+    compare_mode = CompareMode::Off;
+    compare_ref_label.clear();
+    compare_draft_label.clear();
     (void)CloseDialog();
     expanders.clear();
     cached_layout.Invalidate();

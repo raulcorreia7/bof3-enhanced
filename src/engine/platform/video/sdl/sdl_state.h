@@ -479,6 +479,13 @@ struct GPUVramTargets
     SDL_GPUTextureFormat paused_scene_fmt = SDL_GPU_TEXTUREFORMAT_INVALID;
     std::uint64_t paused_scene_gen = 1U;
     std::uint64_t paused_scene_cached_gen = 0U;
+    platform::gfx::detail::GPUTextureHandle compare_ref_tex;
+    unsigned compare_ref_w = 0U;
+    unsigned compare_ref_h = 0U;
+    SDL_GPUTextureFormat compare_ref_fmt = SDL_GPU_TEXTUREFORMAT_INVALID;
+    bool compare_ref_capture_pending = false;
+    bool compare_split_active = false;
+    float compare_split_x = 0.5F;
     std::uint64_t scene_content_gen = 1U;
     bool rgb24_dirty = true;
     std::vector<std::uint16_t> rgb24_shadow;
