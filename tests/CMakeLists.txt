@@ -136,7 +136,7 @@ if(_sdl)
 
     # Suite: ui (overlay, markdown, localization rendering)
     bof3_add_suite(ui_suite)
-    target_link_libraries(ui_suite PRIVATE ui_screens ui_toolkit stb ${_engine_psx_link} SDL3::SDL3)
+    target_link_libraries(ui_suite PRIVATE ui_screens ui_provider ui_toolkit stb ${_engine_psx_link} SDL3::SDL3)
     bof3_enable_stl_pch(ui_suite <chrono> "engine/settings/options.h" "engine/ui/screens/overlay.h" "engine/ui/screens/views.h")
     bof3_suite_add(
         ui_suite overlay_ui_test DOCTEST
