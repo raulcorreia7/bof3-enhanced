@@ -60,6 +60,8 @@ struct alignas(16) BattleActorUbo
 }
 
 void QueueFixture(GPUContext& gpu, std::span<const GPUVertex> vertices, bool wick) noexcept;
+[[nodiscard]] bool UsesChrysmGlass(const GPUContext& gpu, const BatchTexRun* run) noexcept;
+[[nodiscard]] bool IsProjectedLightMesh(const GPUContext& gpu, const GPUVertex& v) noexcept;
 void CollectFixtures(GPUContext& gpu, std::span<const RenderVRAMLightRule> rules = {}) noexcept;
 
 [[nodiscard]] inline unsigned EffectiveMaxTextureDim() noexcept

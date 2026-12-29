@@ -1347,6 +1347,9 @@ TEST_CASE("video: projected fixtures cast one local shadow without adding diffus
     draw_page.ClearLightAndReveal();
     CHECK(draw_page.fixtures.count == 0U);
     CHECK(draw_page.post_count == 0U);
+    draw_page.environment.flags = SceneEnvFlagChrysm;
+    CHECK_FALSE(UsesChrysmGlass(*local, nullptr));
+    draw_page.BeginLight(field, true);
 
     // Panels meet along their UV seam despite the mirrored extruded geometry.
     constexpr std::uint16_t kPanelPage = 0x95U;
@@ -1422,13 +1425,22 @@ TEST_CASE("video: projected fixtures cast one local shadow without adding diffus
     CHECK(local->batch.fixtures.count == 0U);
     quad.front().u_min = 200;
     draw_page.environment.flags = 0;
+    CHECK_FALSE(UsesChrysmGlass(*local, nullptr));
     QueueFixture(*local, quad, false);
     CHECK(local->batch.fixtures.count == 0U);
     draw_page.environment.flags = SceneEnvFlagChrysm;
+    CHECK(UsesChrysmGlass(*local, nullptr));
+    const BatchTexRun authored{.emission = mask};
+    CHECK_FALSE(UsesChrysmGlass(*local, &authored));
+    local->present.radiance_cascades = 0;
+    CHECK_FALSE(UsesChrysmGlass(*local, nullptr));
+    local->present.radiance_cascades = 2;
     QueueFixture(*local, quad, false);
     CollectFixtures(*local);
     CHECK(draw_page.fixtures.count == 2U);
     CHECK(draw_page.fixtures.lights[1].view_z == 2750.0F);
+    constexpr std::uint32_t kSapphire = 0x5CBFFFU;
+    CHECK(draw_page.fixtures.lights[1].color == kSapphire);
     constexpr std::uint16_t kCampfireClut = 0x78CFU;
     quad.front().clut = kCampfireClut;
     quad.front().u_min = 64;
@@ -1811,6 +1823,83 @@ TEST_CASE("video: projected fixtures cast one local shadow without adding diffus
     CHECK(PrepareLightEmitters(view, field, true, true));
     CHECK(view.local_3d_count == 0U);
     CHECK(BuildLightAoModUbo(gpu, field, true, 0.25F, {}, view).key[1] < 0.0F);
+}
+
+TEST_CASE("video: the Angel Tower seal has one stationary source across its strips and facets")
+{
+    using namespace platform::gfx::detail;
+    auto gpu = std::make_unique<GPUContext>();
+    gpu->present.radiance_cascades = 2;
+    gpu->present.light_controls.modern_lighting = true;
+    gpu->batch.scissor = {0, 240, 320, 240};
+    gpu->draw_offset_y = 240;
+    auto& page = gpu->present.pages[1];
+    FieldEnvironment field{};
+    field.light_atlas = SceneAtlasAngelTower;
+    page.BeginLight(field, true);
+    page.projection_cx = 160.0F;
+    page.projection_cy = 120.0F;
+    page.projection_focal = 1000.0F;
+    const auto project = [](float x, float y, float z)
+    { return ProjectedPoint{160.0F + x * 1000.0F / z, 120.0F + y * 1000.0F / z, z}; };
+    constexpr std::uint16_t kSealClut = 0x7980U;
+    constexpr std::uint16_t kSealPage = 0xB7U;
+    std::array<GPUVertex, 4> quad{};
+    quad.fill({.clut = kSealClut,
+               .tpage = kSealPage,
+               .r = 128,
+               .a = 129,
+               .u_min = 96,
+               .v_min = 64,
+               .u_max = 111,
+               .v_max = 95});
+    quad[0].projected = project(384, 0, 3616);
+    quad[1].projected = project(256, -192, 3744);
+    quad[2].projected = project(128, -192, 3744);
+    quad[3].projected = project(256, 0, 3616);
+    QueueFixture(*gpu, quad, false);
+    CHECK(gpu->batch.fixtures.count == 0U);
+    page.projection_valid = true;
+    QueueFixture(*gpu, quad, false);
+    CollectFixtures(*gpu);
+    CHECK(page.fixtures.count == 1U);
+    const auto seal = page.fixtures.lights[0];
+    CHECK(seal.x == doctest::Approx(160));
+    CHECK(seal.y == doctest::Approx(62.4));
+    CHECK(seal.foot.y == doctest::Approx(120));
+    CHECK(seal.view_z == doctest::Approx(4000));
+    page.fixtures.count = 0;
+    quad.fill({.clut = kSealClut, .tpage = kSealPage, .r = 64, .a = 128, .u_max = 95, .v_max = 95});
+    quad[0].projected = quad[1].projected = project(0, -576, 4000);
+    quad[2].projected = project(384, 0, 3616);
+    quad[3].projected = project(-384, 0, 3616);
+    CHECK(IsProjectedLightMesh(*gpu, quad.front()));
+    page.environment.light_atlas = SceneAtlasCommon;
+    CHECK_FALSE(IsProjectedLightMesh(*gpu, quad.front()));
+    page.environment.light_atlas = SceneAtlasAngelTower;
+    auto overlay = quad.front();
+    overlay.projected.depth = 0.0F;
+    CHECK_FALSE(IsProjectedLightMesh(*gpu, overlay));
+    QueueFixture(*gpu, quad, false);
+    quad[2].projected = project(384, 0, 4384);
+    quad[3].projected = project(384, 0, 3616);
+    QueueFixture(*gpu, quad, false);
+    CHECK(gpu->batch.fixtures.count == 2U);
+    CollectFixtures(*gpu);
+    CHECK(page.fixtures.count == 1U);
+    const auto& spin = page.fixtures.lights[0];
+    CHECK(spin.x == doctest::Approx(seal.x));
+    CHECK(spin.y == doctest::Approx(seal.y));
+    CHECK(spin.strength == seal.strength);
+    page.fixtures.count = 0;
+    quad.front().r = 32;
+    QueueFixture(*gpu, quad, false);
+    CollectFixtures(*gpu);
+    CHECK(page.fixtures.count == 1U);
+    CHECK(page.fixtures.lights[0].strength == doctest::Approx(seal.strength * 0.5F));
+    quad.front().r = 0;
+    QueueFixture(*gpu, quad, false);
+    CHECK(gpu->batch.fixtures.count == 0U);
 }
 
 TEST_CASE("video: atmosphere lighting profile and fog adapt coherently to solar arc and weather")

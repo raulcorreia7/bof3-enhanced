@@ -1064,17 +1064,26 @@ void RunFieldEffects(FrameCommands cmd, PassSource& src, const LightView& view,
     const auto& gpu = ActiveGPU();
     auto ubo = view.ubo;
     auto eff = ResolveGatedFieldEffects(gpu, field.region, atmo);
+    // A shaft replaces airborne dust. Sparks and glints still belong to their surfaces.
+    constexpr unsigned kEmbers = 1U << 17U;
+    constexpr unsigned kFacets = 1U << 18U;
+    const bool hot = field.light_atlas == SceneAtlasMagma || field.light_atlas == SceneAtlasForge ||
+                     field.light_atlas == SceneAtlasVolcano;
+    const bool glass = (field.flags & SceneEnvFlagChrysm) != 0U;
+    const bool local = eff.ambient_particles != 0 && (hot || glass) &&
+                       HasModernWorldLights(gpu.present.light_controls) &&
+                       gpu.present.LightMode() != RadianceLightMode::Off;
     // Lit shafts own airborne dust around an emitter. Keep regional leaves, embers and sand.
     constexpr int kShaftMode = 2;
     const auto region = field.region;
-    if (view.lights.header[0] > 0.0F &&
+    if (!local && view.lights.header[0] > 0.0F &&
         EffectiveExperimentalShadowMode(gpu, region) >= kShaftMode && region != SceneWoods &&
         region != SceneCamp && region != SceneDesert)
     {
         eff.ambient_particles = 0;
     }
-    const FieldEffectFlags state = ResolveFieldEffectFlags(field, eff, sun_phase, atmo);
-    if (!state.active)
+    const auto state = ResolveFieldEffectFlags(field, eff, sun_phase, atmo);
+    if (!state.active && !local)
     {
         return;
     }
@@ -1097,7 +1106,8 @@ void RunFieldEffects(FrameCommands cmd, PassSource& src, const LightView& view,
     ubo.src_y = static_cast<float>(src.rect.y);
     ubo.src_w = static_cast<float>(src.rect.w);
     ubo.src_h = static_cast<float>(src.rect.h);
-    ubo.preset = static_cast<float>(state.flags);
+    const unsigned motes = local ? (hot ? kEmbers : kFacets) | static_cast<unsigned>(region) : 0U;
+    ubo.preset = static_cast<float>(state.flags | motes);
     const auto& controls = gpu.present.light_controls;
     // Story scripts pause the outdoor clock, but moving water and rain still animate.
     ubo.disp_h = controls.reduced_motion ? 0.0F : static_cast<float>(field.frame);

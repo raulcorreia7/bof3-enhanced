@@ -205,7 +205,7 @@ extern "C"
         }
     }
 
-    static uint16_t FieldLightAtlas(int area)
+    static uint16_t FieldLightAtlas(int area, SceneEnvironment region)
     {
         switch (area)
         {
@@ -243,8 +243,11 @@ extern "C"
         case AREA_ID_CEDAR_WOODS_HOUSE_AFTER_BALIO_SUNDER:
         case AREA_ID_NO_SCRIPT_36:
         case AREA_ID_GARR_DEIS_SCENE:
-        case AREA_ID_CLIFF_GAIST:
             return SceneAtlasHearth;
+        case AREA_ID_CLIFF_GAIST:
+            return SceneAtlasForge;
+        case AREA_ID_ANGEL_TOWER_OUTSIDE:
+            return region == SceneDefault ? SceneAtlasAngelTower : SceneAtlasCommon;
         case AREA_ID_DUMP:
         case AREA_ID_CONTEST_OUTER:
         case AREA_ID_CONTEST_FIRST_FIGHT:
@@ -321,7 +324,7 @@ extern "C"
         env->cam_yaw = (float)s_field_view.accum_yaw;
         env->clock_tick = s_field_view.clock_tick;
         env->area_id = (uint16_t)g_GameArea.area_id;
-        env->light_atlas = FieldLightAtlas(g_GameArea.area_id);
+        env->light_atlas = FieldLightAtlas(g_GameArea.area_id, env->region);
         env->flags = bof3::FieldEnvironmentFlags(paused != 0);
     }
 
