@@ -2,12 +2,9 @@
 
 #include "engine/core/memory/raii.h"
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <limits>
-#include <memory>
 #include <optional>
 #include <span>
 #include <vector>
@@ -52,16 +49,6 @@
   #endif
 #endif
 
-#ifdef ENGINE_HAS_STB_IMAGE
-extern "C"
-{
-    int EngineStbiInfoFromMemory(const unsigned char* buffer, int len, int* x, int* y, int* comp);
-    unsigned char* EngineStbiLoadFromMemory(const unsigned char* buffer, int len, int* x, int* y,
-                                            int* comp, int req_comp);
-    void EngineStbiImageFree(void* retval_from_stbi_load);
-}
-#endif
-
 namespace platform::media
 {
 namespace
@@ -89,14 +76,6 @@ bool DimensionsAllowed(std::uint64_t width, std::uint64_t height,
 #ifdef ENGINE_HAS_WUFFS
 constexpr std::size_t kMaxRetainedWuffsWorkbufBytes = 4UZ * 1024UZ * 1024UZ;
 
-bool HasPngSignature(std::span<const std::uint8_t> raw) noexcept
-{
-    constexpr std::array<std::uint8_t, 8> kPngSig{0x89U, 0x50U, 0x4EU, 0x47U,
-                                                  0x0DU, 0x0AU, 0x1AU, 0x0AU};
-    return raw.size() >= kPngSig.size() &&
-           std::memcmp(raw.data(), kPngSig.data(), kPngSig.size()) == 0;
-}
-
 struct ThreadWuffsScratch
 {
     core::memory::UniqueMalloc<wuffs_png__decoder> png;
@@ -110,11 +89,10 @@ struct ThreadWuffsScratch
 };
 
 template <class Decoder, class AllocFn, class InitFn, class UpcastFn>
-wuffs_base__image_decoder*
-EnsureWuffsDecoder(core::memory::UniqueMalloc<Decoder>& slot, std::size_t decoder_size,
-                   AllocFn alloc_fn, InitFn init_fn, UpcastFn upcast_fn, bool& recognized_by_wuffs)
+wuffs_base__image_decoder* EnsureWuffsDecoder(core::memory::UniqueMalloc<Decoder>& slot,
+                                              std::size_t decoder_size, AllocFn alloc_fn,
+                                              InitFn init_fn, UpcastFn upcast_fn)
 {
-    recognized_by_wuffs = true;
     if (!slot)
     {
         slot.reset(alloc_fn());
@@ -127,63 +105,52 @@ EnsureWuffsDecoder(core::memory::UniqueMalloc<Decoder>& slot, std::size_t decode
     return wuffs_base__status__is_ok(&status) ? upcast_fn(slot.get()) : nullptr;
 }
 
-wuffs_base__image_decoder* InitWuffsDecoderForFourcc(ThreadWuffsScratch& tls, std::int32_t fourcc,
-                                                     bool& recognized_by_wuffs)
+wuffs_base__image_decoder* InitWuffsDecoderForFourcc(ThreadWuffsScratch& tls, std::int32_t fourcc)
 {
     switch (fourcc)
     {
     case WUFFS_BASE__FOURCC__PNG:
         return EnsureWuffsDecoder(tls.png, sizeof__wuffs_png__decoder(), wuffs_png__decoder__alloc,
                                   wuffs_png__decoder__initialize,
-                                  wuffs_png__decoder__upcast_as__wuffs_base__image_decoder,
-                                  recognized_by_wuffs);
+                                  wuffs_png__decoder__upcast_as__wuffs_base__image_decoder);
     case WUFFS_BASE__FOURCC__JPEG:
         return EnsureWuffsDecoder(tls.jpeg, sizeof__wuffs_jpeg__decoder(),
                                   wuffs_jpeg__decoder__alloc, wuffs_jpeg__decoder__initialize,
-                                  wuffs_jpeg__decoder__upcast_as__wuffs_base__image_decoder,
-                                  recognized_by_wuffs);
+                                  wuffs_jpeg__decoder__upcast_as__wuffs_base__image_decoder);
     case WUFFS_BASE__FOURCC__BMP:
         return EnsureWuffsDecoder(tls.bmp, sizeof__wuffs_bmp__decoder(), wuffs_bmp__decoder__alloc,
                                   wuffs_bmp__decoder__initialize,
-                                  wuffs_bmp__decoder__upcast_as__wuffs_base__image_decoder,
-                                  recognized_by_wuffs);
+                                  wuffs_bmp__decoder__upcast_as__wuffs_base__image_decoder);
     case WUFFS_BASE__FOURCC__GIF:
         return EnsureWuffsDecoder(tls.gif, sizeof__wuffs_gif__decoder(), wuffs_gif__decoder__alloc,
                                   wuffs_gif__decoder__initialize,
-                                  wuffs_gif__decoder__upcast_as__wuffs_base__image_decoder,
-                                  recognized_by_wuffs);
+                                  wuffs_gif__decoder__upcast_as__wuffs_base__image_decoder);
     case WUFFS_BASE__FOURCC__TGA:
         return EnsureWuffsDecoder(tls.tga, sizeof__wuffs_targa__decoder(),
                                   wuffs_targa__decoder__alloc, wuffs_targa__decoder__initialize,
-                                  wuffs_targa__decoder__upcast_as__wuffs_base__image_decoder,
-                                  recognized_by_wuffs);
+                                  wuffs_targa__decoder__upcast_as__wuffs_base__image_decoder);
     case WUFFS_BASE__FOURCC__WEBP:
         return EnsureWuffsDecoder(tls.webp, sizeof__wuffs_webp__decoder(),
                                   wuffs_webp__decoder__alloc, wuffs_webp__decoder__initialize,
-                                  wuffs_webp__decoder__upcast_as__wuffs_base__image_decoder,
-                                  recognized_by_wuffs);
+                                  wuffs_webp__decoder__upcast_as__wuffs_base__image_decoder);
     case WUFFS_BASE__FOURCC__QOI:
         return EnsureWuffsDecoder(tls.qoi, sizeof__wuffs_qoi__decoder(), wuffs_qoi__decoder__alloc,
                                   wuffs_qoi__decoder__initialize,
-                                  wuffs_qoi__decoder__upcast_as__wuffs_base__image_decoder,
-                                  recognized_by_wuffs);
+                                  wuffs_qoi__decoder__upcast_as__wuffs_base__image_decoder);
     default:
-        recognized_by_wuffs = false;
         return nullptr;
     }
 }
 
 std::optional<DecodedImage> TryDecodeWuffs(std::span<const std::uint8_t> encoded,
-                                           const ImageDecodeLimits& limits,
-                                           bool& recognized_by_wuffs)
+                                           const ImageDecodeLimits& limits)
 {
-    recognized_by_wuffs = false;
     auto* raw_ptr = const_cast<std::uint8_t*>(encoded.data());
     const std::int32_t fourcc = wuffs_base__magic_number_guess_fourcc(
         wuffs_base__make_slice_u8(raw_ptr, encoded.size()), true);
 
     thread_local ThreadWuffsScratch tls{};
-    wuffs_base__image_decoder* dec = InitWuffsDecoderForFourcc(tls, fourcc, recognized_by_wuffs);
+    wuffs_base__image_decoder* dec = InitWuffsDecoderForFourcc(tls, fourcc);
     if (dec == nullptr)
     {
         return std::nullopt;
@@ -257,69 +224,12 @@ std::optional<DecodedImage> TryDecodeWuffs(std::span<const std::uint8_t> encoded
 }
 #endif
 
-#ifdef ENGINE_HAS_STB_IMAGE
-struct StbImageFreer
-{
-    void operator()(unsigned char* pixels) const noexcept
-    {
-        if (pixels != nullptr)
-        {
-            EngineStbiImageFree(pixels);
-        }
-    }
-};
-
-std::optional<DecodedImage> TryDecodeStb(std::span<const std::uint8_t> encoded,
-                                         const ImageDecodeLimits& limits)
-{
-    if (encoded.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))
-    {
-        return std::nullopt;
-    }
-    const auto len = static_cast<int>(encoded.size());
-    int info_w = 0;
-    int info_h = 0;
-    int info_comp = 0;
-    if (EngineStbiInfoFromMemory(encoded.data(), len, &info_w, &info_h, &info_comp) == 0 ||
-        info_w <= 0 || info_h <= 0 ||
-        !DimensionsAllowed(static_cast<std::uint64_t>(info_w), static_cast<std::uint64_t>(info_h),
-                           limits))
-    {
-        return std::nullopt;
-    }
-
-    int decoded_w = 0;
-    int decoded_h = 0;
-    int decoded_comp = 0;
-    const std::unique_ptr<unsigned char, StbImageFreer> pixels(
-        EngineStbiLoadFromMemory(encoded.data(), len, &decoded_w, &decoded_h, &decoded_comp,
-                                 static_cast<int>(kRgbaChannels)));
-    if (!pixels || decoded_w <= 0 || decoded_h <= 0 ||
-        !DimensionsAllowed(static_cast<std::uint64_t>(decoded_w),
-                           static_cast<std::uint64_t>(decoded_h), limits))
-    {
-        return std::nullopt;
-    }
-
-    const std::size_t byte_count =
-        static_cast<std::size_t>(decoded_w) * static_cast<std::size_t>(decoded_h) * kRgbaChannels;
-    DecodedImage out;
-    out.width = decoded_w;
-    out.height = decoded_h;
-    out.rgba.resize(byte_count);
-    std::memcpy(out.rgba.data(), pixels.get(), byte_count);
-    return out;
-}
-#endif
-
 } // namespace
 
 ImageDecoderBackend ActiveImageDecoderBackend() noexcept
 {
 #ifdef ENGINE_HAS_WUFFS
     return ImageDecoderBackend::Wuffs;
-#elif defined(ENGINE_HAS_STB_IMAGE)
-    return ImageDecoderBackend::StbImage;
 #else
     return ImageDecoderBackend::None;
 #endif
@@ -333,18 +243,7 @@ std::optional<DecodedImage> DecodeRgba(std::span<const std::uint8_t> encoded,
         return std::nullopt;
     }
 #ifdef ENGINE_HAS_WUFFS
-    bool recognized_by_wuffs = false;
-    if (auto decoded = TryDecodeWuffs(encoded, limits, recognized_by_wuffs))
-    {
-        return decoded;
-    }
-    if (recognized_by_wuffs || HasPngSignature(encoded))
-    {
-        return std::nullopt;
-    }
-#endif
-#ifdef ENGINE_HAS_STB_IMAGE
-    return TryDecodeStb(encoded, limits);
+    return TryDecodeWuffs(encoded, limits);
 #else
     (void)limits;
     return std::nullopt;

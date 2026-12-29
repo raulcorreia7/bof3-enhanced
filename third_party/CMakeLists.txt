@@ -237,7 +237,3 @@ endif()
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/stb/stb_impl.c")
     _bof3_add_vendored_c_lib(stb "${CMAKE_CURRENT_SOURCE_DIR}/stb/stb_impl.c" PUBLIC_INCLUDE "${CMAKE_CURRENT_SOURCE_DIR}/stb")
 endif()
-
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/stb/stb_image.h")
-    _bof3_add_vendored_c_lib(stb_image "${CMAKE_CURRENT_SOURCE_DIR}/stb_image_impl.c" PRIVATE_INCLUDE "${CMAKE_CURRENT_SOURCE_DIR}/stb")
-endif()
