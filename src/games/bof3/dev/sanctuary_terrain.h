@@ -95,7 +95,8 @@ extern const std::array<std::uint16_t, kPaletteSize> kEnamels;
 [[nodiscard]] TrimSheet MakeTrimSheet(Glass glass);
 [[nodiscard]] std::uint32_t FieldTile(unsigned page, unsigned palette, unsigned uv,
                                       unsigned light = 128U, unsigned orientation = 0U) noexcept;
-[[nodiscard]] SanctuaryTileSet SanctuaryTiles(int room, std::uint32_t custom_color = 0);
+[[nodiscard]] SanctuaryTileSet SanctuaryTiles(int room, std::uint32_t custom_color = 0,
+                                              LabLighting lighting = LabLighting::Mixed);
 [[nodiscard]] std::size_t SanctuaryPaletteRows(int room);
 
 // The tile plan is also the collision map. Empty space and raised

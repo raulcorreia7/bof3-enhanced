@@ -5,8 +5,10 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstring>
 #include <limits>
+#include <numbers>
 #include <optional>
 #include <span>
 #include <utility>
@@ -286,7 +288,8 @@ struct StageWeather
     {
         Rain,
         Snow,
-        Motes
+        Motes,
+        Pulse
     };
     Effect effect = Effect::Rain;
     unsigned tick = 0;
@@ -303,6 +306,11 @@ struct StageWeather
             Rise();
             return;
         }
+        if (effect == Effect::Pulse)
+        {
+            Pulse();
+            return;
+        }
         const bool snow = effect == Effect::Snow;
         for (unsigned i = 0; i < count; ++i)
         {
@@ -312,6 +320,25 @@ struct StageWeather
             const unsigned sway = snow ? std::min(drift, 32 - drift) : phase / 4;
             drops[i] = {0, static_cast<u8>((i * 97U + sway) % 250U - 125U),
                         static_cast<u8>(phase - 120U), static_cast<u8>(snow ? kMaskSide : 0), 0};
+        }
+    }
+
+    // Two staggered rings expand from the calibration pad in field sprite space.
+    void Pulse()
+    {
+        constexpr unsigned kSpokes = kMotes / 2;
+        constexpr unsigned kPeriod = 72;
+        constexpr float kStep = 2.0F * std::numbers::pi_v<float> / kSpokes;
+        constexpr int kLift = 28;
+        for (unsigned i = 0; i < kMotes; ++i)
+        {
+            const unsigned ring = i / kSpokes;
+            const auto radius = static_cast<float>((tick + ring * kPeriod / 2) % kPeriod);
+            const float angle = kStep * (static_cast<float>(i % kSpokes) + radius / kPeriod);
+            const int x = static_cast<int>(std::cos(angle) * radius);
+            const int y = static_cast<int>(std::sin(angle) * radius / 2) - kLift;
+            drops[i] = {0, static_cast<u8>(x), static_cast<u8>(y),
+                        static_cast<u8>(ring * kMaskSide), 0};
         }
     }
 
@@ -940,6 +967,17 @@ static void InstallSanctuaryTrim(int room)
     LoadImage(&rect, words.data());
 }
 
+void WriteTileFaces(const SanctuaryTileSet& tiles)
+{
+    for (std::size_t i = 0; i < tiles.size(); ++i)
+    {
+        auto* faces = AREA_MAP_TILES + i * kFaceStride;
+        faces[0] = tiles[i].surface;
+        faces[1] = tiles[i].south;
+        faces[2] = tiles[i].east;
+    }
+}
+
 } // namespace
 
 bool PrepareWorldRoomMap()
@@ -978,13 +1016,8 @@ bool PrepareWorldRoomMap()
     BuildSanctuaryStations(room, floor);
     const auto* custom = FindCustomRoom(room);
     const auto tiles = SanctuaryTiles(room, custom ? custom->tile_color : 0);
-    for (std::size_t i = 0; i < tiles.size(); ++i)
-    {
-        auto* faces = AREA_MAP_TILES + i * kFaceStride;
-        faces[0] = tiles[i].surface;
-        faces[1] = tiles[i].south;
-        faces[2] = tiles[i].east;
-    }
+    Runtime().state.lab_lighting = LabLighting::Mixed;
+    WriteTileFaces(tiles);
     // Collision uses the fixture height above the deck. Only the service
     // shafts and the space outside the rails stay at the vault datum.
     constexpr int kDeckRise = 8;
@@ -1354,8 +1387,35 @@ void StageSanctuaryArena()
 
 } // namespace
 
-bool CycleStageWeather(int x, int y, char* result, std::size_t cap)
+bool CycleStageProgram(int program, int x, int y, char* result, std::size_t cap)
 {
+    if (program == kLightBankCycle)
+    {
+        auto& lights = Runtime().state.lab_lighting;
+        lights = lights == LabLighting::Mixed   ? LabLighting::Amber
+                 : lights == LabLighting::Amber ? LabLighting::Chrysm
+                                                : LabLighting::Mixed;
+        WriteTileFaces(SanctuaryTiles(kGrandHallID, 0, lights));
+        Area_InitMapRenderer();
+        CopyText(result, cap,
+                 lights == LabLighting::Amber    ? "Amber work lamps"
+                 : lights == LabLighting::Chrysm ? "Chrysm pylons"
+                                                 : "All lamp banks");
+        return true;
+    }
+    if (program == kChrysmPulse && s_weather.slot >= 0)
+    {
+        const bool active = s_weather.effect == StageWeather::Effect::Pulse;
+        s_weather.effect = active ? StageWeather::Effect::Motes : StageWeather::Effect::Pulse;
+        s_weather.tick = 0;
+        AnchorFieldActor(g_Actors[s_weather.slot], active ? kHubX : x, active ? kHubY : y);
+        CopyText(result, cap, active ? "Pulse off" : "Chrysm pulse");
+        return true;
+    }
+    if (program != kWeatherCycle)
+    {
+        return false;
+    }
     if (s_weather.slot < 0)
     {
         if (!StartStageWeather(x, y, StageWeather::Effect::Rain))

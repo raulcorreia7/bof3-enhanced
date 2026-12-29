@@ -151,6 +151,28 @@ struct DoorwaySpec
     bool is_retail_preview;
 };
 
+struct DevRoomNpcChoiceSpec
+{
+    const char* label = nullptr;
+    runtime::DevRoomNpcAction action = runtime::DevRoomNpcAction::None;
+    int param = 0;
+};
+
+// Private programs for the stage control action. Zero retains the weather stage.
+enum StageProgram : int
+{
+    kWeatherCycle,
+    kLightBankCycle,
+    kChrysmPulse
+};
+
+enum class LabLighting
+{
+    Mixed,
+    Amber,
+    Chrysm
+};
+
 struct StationSpec
 {
     const char* id;
@@ -161,6 +183,7 @@ struct StationSpec
     const char* label;
     const char* detail;
     std::uint32_t accent_rgba;
+    std::span<const DevRoomNpcChoiceSpec> shortcuts{};
 };
 
 struct RoomSpec
@@ -182,13 +205,6 @@ struct RoomSpec
     {
         return std::span(stations).first(static_cast<std::size_t>(station_count));
     }
-};
-
-struct DevRoomNpcChoiceSpec
-{
-    const char* label = nullptr;
-    runtime::DevRoomNpcAction action = runtime::DevRoomNpcAction::None;
-    int param = 0;
 };
 
 struct DevRoomNpcSpec
@@ -551,6 +567,7 @@ struct DevRoomStateMachine
     bool menu_transition_armed = false;
     PendingActionKind pending_kind = PendingActionKind::None;
     Fsm fsm{};
+    LabLighting lab_lighting = LabLighting::Mixed;
     MapBuildState map_state = MapBuildState::Unbuilt;
     BattlePreviewState battle_preview_state = BattlePreviewState::Inactive;
     int battle_preview_ticks = 0;

@@ -1367,6 +1367,7 @@ void PrepareLightVertices(std::size_t n_verts, bool is_textured, bool is_semi, c
     if (is_textured && n_verts > 0 && collect_fixtures &&
         gpu.present.scene_layer == psx::SceneLayer::World &&
         (is_semi || verts.front().a == kLightLampAlpha ||
+         (verts.front().a == kOpaqueAlpha && verts.front().clut == kEnamelClut) ||
          (verts.front().a == kLightRaisedAlpha &&
           (verts.front().clut == kFlameClut || verts.front().clut == kBeaconClut ||
            verts.front().clut == kEnamelClut))))

@@ -9,6 +9,7 @@
 #include <doctest.h>
 #include <optional>
 #include <queue>
+#include <span>
 #include <string_view>
 #include <utility>
 
@@ -924,7 +925,10 @@ TEST_CASE("Dark Chrysm Lab terminals route their lit signs to the matching workb
 {
     using Tab = runtime::DevRoomTab;
     constexpr std::array tabs{Tab::Diagnostics, Tab::Areas, Tab::Bosses,
-                              Tab::Items,       Tab::Party, Tab::Diagnostics};
+                              Tab::Items,       Tab::Party, Tab::Abilities};
+    constexpr std::array rooms{layout::kRoomDarkLab,   layout::kRoomRetailPreview,
+                               layout::kRoomCombatLab, layout::kRoomPartyArmoryLab,
+                               layout::kRoomDojo,      layout::kRoomRenderCameraLab};
     static_assert(tabs.size() == layout::kSignCount);
     const auto stations = layout::BuiltInStations();
     const layout::SanctuaryFloor floor(layout::kGrandHallID);
@@ -945,8 +949,53 @@ TEST_CASE("Dark Chrysm Lab terminals route their lit signs to the matching workb
         CHECK((prompt.name && std::string_view(prompt.name) == station.label));
         CHECK(prompt.choices.front().action == runtime::DevRoomNpcAction::OpenWorkbench);
         CHECK(prompt.default_tab == static_cast<int>(tabs[i]));
+        CHECK(prompt.choice_count > 1);
+        CHECK(prompt.choice_count <= runtime::kDevRoomMaxNpcChoices);
+        const auto actions = std::span{prompt.choices}.first(static_cast<std::size_t>(
+            std::clamp(prompt.choice_count, 0, runtime::kDevRoomMaxNpcChoices)));
+        const auto has = [&](runtime::DevRoomNpcAction action, int param)
+        {
+            return std::ranges::any_of(
+                actions, [&](const auto& choice)
+                { return choice.action == action && choice.param == param && choice.label; });
+        };
+        CHECK(has(runtime::DevRoomNpcAction::EnterSubRoom, rooms[i]));
+        if (tabs[i] == Tab::Abilities)
+        {
+            CHECK(has(runtime::DevRoomNpcAction::CycleStageWeather, layout::kChrysmPulse));
+            CHECK(has(runtime::DevRoomNpcAction::CycleStageWeather, layout::kLightBankCycle));
+        }
         CHECK((prompt.greeting &&
                std::string_view(prompt.greeting).size() < runtime::kDevRoomNameMax));
+    }
+    // The projected core at (128,144) emits while retaining opaque ground coverage.
+    const auto core = layout::FieldTile(1, layout::kGlassPalette, 0x98);
+    CHECK(tiles[floor[CellIndex(layout::kHubX, layout::kHubY)]].surface == core);
+    const layout::SanctuaryFloor deck(layout::kRoomDarkLab);
+    CHECK(tiles[deck[CellIndex(layout::kSubRoomSpawnX, layout::kSubRoomSpawnY)]].surface == core);
+    CHECK(tiles[layout::kTilePad].surface ==
+          layout::FieldTile(1, layout::kGlassPalette, layout::kLampCell + 11));
+    const auto amber = layout::SanctuaryTiles(layout::kGrandHallID, 0, layout::LabLighting::Amber);
+    const auto chrysm =
+        layout::SanctuaryTiles(layout::kGrandHallID, 0, layout::LabLighting::Chrysm);
+    for (std::size_t i = 0; i < tiles.size(); ++i)
+    {
+        CHECK(amber[i].height == tiles[i].height);
+        CHECK(chrysm[i].height == tiles[i].height);
+    }
+    CHECK(amber[layout::kTileLantern].south == tiles[layout::kTileLantern].south);
+    CHECK(chrysm[layout::kTileLantern].south != tiles[layout::kTileLantern].south);
+    for (auto id : {layout::kTilePod, layout::kTilePylon})
+    {
+        CHECK(amber[id].south != tiles[id].south);
+        CHECK(chrysm[id].south == tiles[id].south);
+    }
+    for (unsigned i = 0; i < layout::kPoolColors * layout::kPoolFaces; ++i)
+    {
+        const auto id = layout::kTileReflection + i;
+        const bool lamp = i < layout::kPoolFaces;
+        CHECK((amber[id].surface == tiles[id].surface) == lamp);
+        CHECK((chrysm[id].surface == tiles[id].surface) == !lamp);
     }
     // Raised glass must stay in the four fixture cells recognized by the light pass.
     for (auto id :

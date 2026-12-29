@@ -364,6 +364,14 @@ FixtureKind IdentifyFixture(const GPUVertex& v, const FieldEnvironment& env, boo
     // tiles which reuse this material contribute only diffuse radiance.
     const bool sanctuary = env.light_atlas == SceneAtlasSanctuary;
     constexpr auto kTrimPage = 0x97U;
+    // The centre of the seven-cell reactor is a ground receiver. Register
+    // just its core as a point source, without tagging the floor as raised.
+    constexpr Bounds kReactorCore{128, 144, 143, 159};
+    if (sanctuary && v.a == kOpaqueAlpha && page == kTrimPage && v.clut == kEnamelClut &&
+        bounds == kReactorCore)
+    {
+        return FixtureKind::Chrysm;
+    }
     if (sanctuary && v.a == kLightRaisedAlpha && page == kTrimPage && v.clut == kEnamelClut &&
         v.v_min == 192 && v.v_max == 207 && v.u_min >= 0 && v.u_min < 64 && v.u_min % 16 == 0 &&
         v.u_max == v.u_min + 15)
@@ -782,6 +790,18 @@ void QueueFixture(GPUContext& gpu, std::span<const GPUVertex> vertices, bool wic
     {
         return;
     }
+    // Discard the lab's guard-band pylons before they can exhaust the page
+    // budget and displace the reactor directly beneath the party.
+    if (env.light_atlas == SceneAtlasSanctuary)
+    {
+        const auto& source = sample.pose.source;
+        const float margin = static_cast<float>((WideLogicalWidth() - kWideBaseWidth) / 2);
+        if (source.x < -margin || source.x >= kWideBaseWidth + margin || source.y < 0 ||
+            source.y >= kPageHeight)
+        {
+            return;
+        }
+    }
     constexpr std::uint32_t kViolet = 0xC5A3FFU;
     constexpr std::uint32_t kTeal = 0x33E8FFU;
     const bool street = kind == FixtureKind::Wick &&
@@ -791,15 +811,32 @@ void QueueFixture(GPUContext& gpu, std::span<const GPUVertex> vertices, bool wic
     const bool beacon = kind == FixtureKind::Beacon || lantern;
     const bool candle = kind == FixtureKind::Sconce || kind == FixtureKind::SplitSconce;
     const bool soft = (beacon && !lantern) || candle;
-    constexpr float kLanternGain = 1.45F;
     constexpr float kCrystalGain = 1.05F;
     constexpr float kCandleGain = 0.76F;
     constexpr float kFireGain = 1.25F;
-    const float gain =
-        lantern ? kLanternGain : (crystal ? kCrystalGain : (soft ? kCandleGain : kFireGain));
-    constexpr std::array kGlassColors{0xFFAA4CU, 0xB38DFFU, 0x5DDBFFU, 0x6CE6B2U};
-    const auto color = lantern ? kGlassColors[static_cast<std::size_t>(v.u_min) / 16U]
-                               : (crystal ? kViolet : (beacon ? kTeal : kWarmFixture));
+    float gain = crystal ? kCrystalGain : (soft ? kCandleGain : kFireGain);
+    auto color = crystal ? kViolet : (beacon ? kTeal : kWarmFixture);
+    if (lantern)
+    {
+        // One 16px cell per bank, in lamp, vessel, pylon, terminal order.
+        struct Glass
+        {
+            std::uint32_t tint;
+            float gain;
+        };
+
+        constexpr std::array glass{Glass{0xFF932BU, 1.28F}, Glass{0xAC5BFFU, 1.8F},
+                                   Glass{0x22DFFFU, 1.55F}, Glass{0x60BBCDU, 0.48F}};
+        const auto& pane = glass[static_cast<std::size_t>(v.u_min) / 16U];
+        color = pane.tint;
+        gain = pane.gain;
+    }
+    else if (kind == FixtureKind::Chrysm && env.light_atlas == SceneAtlasSanctuary)
+    {
+        constexpr float kCoreGain = 1.2F;
+        color = kTeal;
+        gain = kCoreGain;
+    }
     batch.fixtures.lights[batch.fixtures.count++] = {
         .id = id,
         .first_index = static_cast<std::uint32_t>(batch.index_count),

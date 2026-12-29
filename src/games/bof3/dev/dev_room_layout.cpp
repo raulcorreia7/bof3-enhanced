@@ -41,22 +41,39 @@ constexpr std::array<RoomRect, 4> kOuterSouthCorridorsData = {{
     {58, 59, 66, 63, kTileCorridor, -1, "Southeast Corridor", kColorCorridorSlate},
 }};
 
+using Act = runtime::DevRoomNpcAction;
+using Choice = DevRoomNpcChoiceSpec;
+
+constexpr Choice kLightTest{"Cycle lamp banks", Act::CycleStageWeather, kLightBankCycle};
+constexpr std::array kMonitorActions{kLightTest,
+                                     Choice{"Visit observatory", Act::EnterSubRoom, kRoomDarkLab}};
+constexpr std::array kGateActions{
+    Choice{"Preview retail areas", Act::EnterSubRoom, kRoomRetailPreview}};
+constexpr std::array kArenaActions{
+    Choice{"Enter story coliseum", Act::EnterSubRoom, kRoomCombatLab},
+    Choice{"Enter superboss sanctum", Act::EnterSubRoom, kRoomSpellVfxLab}};
+constexpr std::array kVaultActions{Choice{"Visit armory", Act::EnterSubRoom, kRoomPartyArmoryLab}};
+constexpr std::array kGeneActions{Choice{"Visit dragon dojo", Act::EnterSubRoom, kRoomDojo}};
+constexpr std::array kCalibrationActions{
+    kLightTest, Choice{"Toggle chrysm pulse", Act::CycleStageWeather, kChrysmPulse},
+    Choice{"Visit weather stage", Act::EnterSubRoom, kRoomRenderCameraLab}};
+
 constexpr std::array<StationSpec, kBuiltInWingCount> kBuiltInStationsData = {{
     {"control", 50, 36, 1, static_cast<int>(runtime::DevRoomTab::Diagnostics),
-     "Stress/Benchmark Console", "Check diagnostics under the reactor lights.",
-     kColorControlAccent},
+     "Stress/Benchmark Console", "Check diagnostics under the reactor lights.", kColorControlAccent,
+     kMonitorActions},
     {"world", 50, 20, 1, static_cast<int>(runtime::DevRoomTab::Areas), "Area Warp Gate",
-     "Choose a destination from the area catalog.", kColorWorldAccent},
+     "Choose a destination from the area catalog.", kColorWorldAccent, kGateActions},
     {"bestiary", 75, 40, 2, static_cast<int>(runtime::DevRoomTab::Bosses), "Boss Arena Pod",
-     "Scripted bosses and area enemy templates.", kColorCombatAccent},
+     "Scripted bosses and area enemy templates.", kColorCombatAccent, kArenaActions},
     {"inventory", 25, 40, 3, static_cast<int>(runtime::DevRoomTab::Items), "Item & Shop Vault",
-     "Items, equipment, and shop stocks.", kColorArmoryAccent},
+     "Items, equipment, and shop stocks.", kColorArmoryAccent, kVaultActions},
     {"training", 50, 61, 4, static_cast<int>(runtime::DevRoomTab::Party),
      "Character & Dragon Chamber", "Party, abilities, master lessons and genes.",
-     kColorTrainingAccent},
-    {"visual_lab", 25, 20, 1, static_cast<int>(runtime::DevRoomTab::Diagnostics),
-     "Lighting/VFX Calibration Bay", "North doors lead to light and effect tests.",
-     kColorVisualAccent},
+     kColorTrainingAccent, kGeneActions},
+    {"visual_lab", 25, 20, 4, static_cast<int>(runtime::DevRoomTab::Abilities),
+     "Lighting/VFX Calibration Bay", "Compare lamp banks, pulses and abilities.",
+     kColorVisualAccent, kCalibrationActions},
     {"audio_lab", 75, 20, 1, -1, "Audio Lab",
      "BGM audition, diagnostics, and opening movie checks.", kColorAudioAccent},
     {"scenario_lab", 75, 61, 0, -1, "Scenario Lab",
@@ -64,6 +81,10 @@ constexpr std::array<StationSpec, kBuiltInWingCount> kBuiltInStationsData = {{
     {"mod_wing", 25, 61, 1, -1, "Modder Wing", "Luau and native extension rows and stations.",
      kColorModderAccent},
 }};
+
+static_assert(
+    std::ranges::all_of(kBuiltInStationsData, [](const auto& station)
+                        { return station.shortcuts.size() < runtime::kDevRoomMaxNpcChoices; }));
 
 constexpr std::array<DoorwaySpec, kBuiltInContentRoomCount> kGrandHallDoorwaysData = {{
     {kRoomSpriteGallery,
@@ -420,8 +441,6 @@ constexpr std::array<RoomSpec, kBuiltInContentRoomCount> kContentRoomsData = {{
      }},
      3},
 }};
-
-using Act = runtime::DevRoomNpcAction;
 
 constexpr DevRoomNpcSpec Exhibit(const char* name, int room, GridPoint pos, int slot, int challenge,
                                  std::uint8_t idle = 0)
@@ -828,7 +847,7 @@ constexpr std::array<DevRoomNpcSpec, 36> kSanctuaryNpcsData = {{
      static_cast<int>(runtime::DevRoomTab::Diagnostics),
      {{
          {"Open Display Diagnostics", Act::OpenWorkbench, 0},
-         {"Change weather", Act::CycleStageWeather, 0},
+         {"Change weather", Act::CycleStageWeather, kWeatherCycle},
          {"Return to Plaza", Act::ReturnToPlaza, 0},
          {"Enter Audio Studio", Act::EnterSubRoom, kRoomAudioReverbLab},
      }},
@@ -1182,6 +1201,10 @@ int SanctuaryInteraction(int room_id, int x, int y, DevRoomNpcSpec& out) noexcep
                st.default_tab,
                {{{"Open workbench", Act::OpenWorkbench, 0}}},
                1};
+        for (const auto& shortcut : st.shortcuts)
+        {
+            out.choices[static_cast<std::size_t>(out.choice_count++)] = shortcut;
+        }
         const int offset =
             room ? static_cast<int>(BuiltInStations().size()) + room_id * kMaxRoomStations : 0;
         return static_cast<int>(SanctuaryNpcs().size() + i) + offset;

@@ -34,6 +34,7 @@ enum LabCell : unsigned
     CyanLine,
     VioletLine,
     Book,
+    TerminalPlate,
     Seal = kReturnSeal,
     Sign = Seal + kSealCells
 };
@@ -164,6 +165,31 @@ inline unsigned DialInk(int x, int y, int side, Glass glass)
     const int axis = std::min(dx, dy);
     const int diagonal = std::abs(dx - dy);
     constexpr int kInnerRim = kSealSide * kCellPixels - 2;
+    if (side == kReactorSide * kCellPixels && radius < kInnerRim)
+    {
+        // The engraved centre is diffuse so boots can cast across the dial.
+        constexpr int kHalo = 39;
+        constexpr int kOrbit = 32;
+        constexpr int kBezelInner = 21;
+        constexpr int kBezelOuter = 25;
+        constexpr int kCut = 17;
+        constexpr int kGlint = 8;
+        constexpr int kSpoke = 4;
+        const int facet = std::max(dx, dy) + 2 * axis;
+        if (radius > kHalo || (facet >= kBezelInner && facet <= kBezelOuter))
+        {
+            return axis < kSpoke || diagonal < kSpoke ? kBrass : Glow(glass, 1);
+        }
+        if (radius == kOrbit || (axis < kSpoke - 1 && radius > kBezelOuter))
+        {
+            return kBrass;
+        }
+        if (facet < kCut)
+        {
+            return Glow(glass, facet < kGlint ? 2 : 1);
+        }
+        return kMirror + 2 + (radius < kOrbit) + (diagonal < kSpoke);
+    }
     if (radius <= kInnerRim)
     {
         if (radius >= kInnerRim - 2 || radius == 32)
@@ -206,10 +232,14 @@ inline unsigned DialInk(int x, int y, int side, Glass glass)
     return radius < 58 || radius == 69 ? Glow(band, 1) : kMirror + 1;
 }
 
-// Five-row station stencils in hub order. The HUD supplies the expanded labels.
+// A recessed waveform monitor with brass switches and a cyan trace.
+constexpr Face kMonitor{"15555444", "18111111", "131ABAAA", "141AAABA", "141AAABA", "131ABABC",
+                        "131ABBAC", "131ABAAA", "131AAAAA", "14111111", "15444444", "12222222",
+                        "13917199", "13417144", "11223333", "11111111"};
+
+// The centre terminal has a monitor instead of a text panel.
 using Stencil = std::array<std::string_view, 5>;
-constexpr std::array<Stencil, kSignCount> kStencils{{
-    {"### ### ### ###", " #  #   #    # ", " #  ### ###  # ", " #  #     #  # ", " #  ### ###  # "},
+constexpr std::array<Stencil, kSignCount - 1> kStencils{{
     {"###  #  ### ###", "#   # #  #  #  ", "# # ###  #  ###", "# # # #  #  #  ", "### # #  #  ###"},
     {"##  ### ### ###", "# # # # #   #  ", "##  # # ### ###", "# # # #   #   #", "##  ### ### ###"},
     {"### ### ### # #", " #   #  #   ###", " #   #  ### ###", " #   #  #   # #", "###  #  ### # #"},
@@ -220,7 +250,11 @@ constexpr std::array<Stencil, kSignCount> kStencils{{
 constexpr unsigned SignInk(unsigned sign, unsigned x, unsigned y)
 {
     constexpr unsigned kTextTop = 5;
-    const auto& text = kStencils[sign];
+    if (sign == 0)
+    {
+        return FaceInk(kMonitor, Glass::Ice, x, y);
+    }
+    const auto& text = kStencils[sign - 1];
     if (y >= kTextTop && y < kTextTop + text.size())
     {
         const auto row = text[y - kTextTop];
@@ -298,6 +332,12 @@ inline unsigned LabInk(unsigned cell, unsigned x, unsigned y, Glass glass)
         return x % 4 == 0 ? kSteel : y % 4 == 0 ? 3 : kInk;
     case Seam:
         return x == 0 || y == 0 ? kBrass : x == 2 || y == 2 ? kSteel : PlateInk(x, y);
+    case TerminalPlate:
+        if ((x == 2 || x == 13) && (y == 2 || y == 13))
+        {
+            return kBrass;
+        }
+        return y == 13 && x >= 6 && x <= 9 ? Glow(Glass::Ice, 1) : PlateInk(x, y);
     case Rim:
         return x < 2 || x > 13 ? kSteel : (x + y) % 8 < 4 ? kInk : kBrass;
     case Shadow:

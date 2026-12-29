@@ -119,9 +119,13 @@ std::uint32_t FieldTile(unsigned page, unsigned palette, unsigned uv, unsigned l
     return (page << 28U) | (palette << 24U) | ((light | orientation) << 16U) | uv;
 }
 
+// Reflection cells follow the glass banks in palette order.
+constexpr std::array kPoolSources{kTileLantern, kTilePod, kTilePylon};
+static_assert(kPoolSources.size() == kPoolColors);
+
 // Wall faces follow the top descriptor in south, east order. When only
 // one edge is exposed the engine uses the first face for either direction.
-SanctuaryTileSet SanctuaryTiles(int room, std::uint32_t custom_color)
+SanctuaryTileSet SanctuaryTiles(int room, std::uint32_t custom_color, LabLighting lighting)
 {
     SanctuaryTileSet tiles{};
     constexpr unsigned kQuarterTurn = 4;
@@ -139,6 +143,23 @@ SanctuaryTileSet SanctuaryTiles(int room, std::uint32_t custom_color)
     tiles[kTileLantern] = fixture(LabCell::LampCap, LabCell::Lamp, kLampHeight);
     tiles[kTilePylon] = fixture(LabCell::SpineCap, LabCell::Spine, kPylonHeight);
     tiles[kTilePod] = fixture(LabCell::VesselCap, LabCell::Vessel, kPodHeight);
+    // Power down both the glass and its polished floor inlay, keeping collision intact.
+    for (unsigned i = 0; i < kPoolSources.size(); ++i)
+    {
+        const auto start = kTileReflection + i * kPoolFaces;
+        const auto source = kPoolSources[i];
+        const auto bank = source == kTileLantern ? LabLighting::Amber : LabLighting::Chrysm;
+        if (lighting != LabLighting::Mixed && lighting != bank)
+        {
+            tiles[source] = fixture(LabCell::Plate, LabCell::Ribs, tiles[source].height);
+            std::fill_n(tiles.begin() + start, kPoolFaces, SanctuaryTile{trim(LabCell::Plate)});
+            continue;
+        }
+        const auto cell = LabCell::Reflection + kReflectionCells * i;
+        tiles[start] = {trim(cell)};
+        tiles[start + 1] = {trim(cell, kQuarterTurn)};
+        tiles[start + 2] = {trim(cell + 1)};
+    }
     tiles[kTileColumn] = tiles[kTilePod];
     tiles[kTileGateway] = tiles[kTilePylon];
     tiles[kTileConsole] = fixture(LabCell::Plate, LabCell::Display, kWorktopHeight);
@@ -165,15 +186,8 @@ SanctuaryTileSet SanctuaryTiles(int room, std::uint32_t custom_color)
     for (unsigned i = 0; i < kSignCount; ++i)
     {
         const auto sign = trim(LabCell::Sign + i);
-        tiles[kTileSign + i] = {trim(LabCell::Display), sign, sign, kLampHeight + kWorktopHeight};
-    }
-    for (unsigned i = 0; i < kPoolColors; ++i)
-    {
-        const auto start = kTileReflection + i * kPoolFaces;
-        const auto cell = LabCell::Reflection + kReflectionCells * i;
-        tiles[start] = {trim(cell)};
-        tiles[start + 1] = {trim(cell, kQuarterTurn)};
-        tiles[start + 2] = {trim(cell + 1)};
+        tiles[kTileSign + i] = {trim(LabCell::Display), sign, sign,
+                                i == 0 ? kWorktopHeight : kPylonHeight};
     }
     // Muted disc inlays distinguish the labs without competing with the
     // emissive instruments. Custom rooms retain their swatch selection.
@@ -196,7 +210,7 @@ SanctuaryTileSet SanctuaryTiles(int room, std::uint32_t custom_color)
     tiles[kTileCorridor] = {grate};
     tiles[kTileSubRoomFloor] = {FindRoomSpec(room) ? plate
                                                    : floors[(custom_color >> 24U) % floors.size()]};
-    tiles[kTilePad] = {inset};
+    tiles[kTilePad] = {trim(LabCell::TerminalPlate)};
     tiles[kTileCarpet] = {FieldTile(1, kGlassPalette, LabCell::Plate, kMatte)};
     tiles[kTileWalkway] = {myria ? myria_grate : grate};
     tiles[kTileArena] = {FieldTile(1, kGlassPalette, LabCell::Plate, kPolished)};
@@ -259,18 +273,17 @@ SanctuaryFloor::SanctuaryFloor(int room)
 
 void SanctuaryFloor::ReflectFixtures()
 {
-    constexpr std::array sources{kTileLantern, kTilePod, kTilePylon};
     constexpr std::array offsets{GridPoint{1, 0}, GridPoint{0, 1}, GridPoint{1, 1}};
     for (int y = 1; y < kMapHeight - 1; ++y)
     {
         for (int x = 1; x < kMapWidth - 1; ++x)
         {
-            const auto source = std::ranges::find(sources, At(x, y));
-            if (source == sources.end())
+            const auto source = std::ranges::find(kPoolSources, At(x, y));
+            if (source == kPoolSources.end())
             {
                 continue;
             }
-            const auto base = kTileReflection + (source - sources.begin()) * kPoolFaces;
+            const auto base = kTileReflection + (source - kPoolSources.begin()) * kPoolFaces;
             for (std::size_t i = 0; i < offsets.size(); ++i)
             {
                 auto& tile = At(x + offsets[i].x, y + offsets[i].y);
@@ -348,7 +361,6 @@ void SanctuaryFloor::Dial(int x, int y, int side, std::uint16_t first)
 void SanctuaryFloor::Reactor(int x, int y)
 {
     Dial(x, y, kReactorSide, kTileReactor);
-    Dial(x, y, kSealSide, kTileSeal);
 }
 
 void SanctuaryFloor::Catwalk(const RoomRect& r)

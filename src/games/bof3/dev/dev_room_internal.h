@@ -159,7 +159,7 @@ void SetDevRoomEnabled(bool enabled);
 
 // ---- World map, NPCs, stations, HUD (dev_room_world.cpp) ---------------------
 
-[[nodiscard]] bool CycleStageWeather(int x, int y, char* result, std::size_t cap);
+[[nodiscard]] bool CycleStageProgram(int program, int x, int y, char* result, std::size_t cap);
 [[nodiscard]] bool ChallengeSanctuaryBoss(int encounter, int area);
 [[nodiscard]] bool LaunchSanctuaryGroup(int formation);
 void ClearSpawnedDevRoomNpcs();

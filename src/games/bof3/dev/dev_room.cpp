@@ -1018,7 +1018,7 @@ bool ExecuteNpcUtilityAction(runtime::DevRoomNpcAction action, int param,
     switch (action)
     {
     case runtime::DevRoomNpcAction::CycleStageWeather:
-        return CycleStageWeather(spec.x, spec.y, result, cap);
+        return CycleStageProgram(param, spec.x, spec.y, result, cap);
     case runtime::DevRoomNpcAction::InspectStats:
     case runtime::DevRoomNpcAction::InspectDrops:
     case runtime::DevRoomNpcAction::InspectResistances:

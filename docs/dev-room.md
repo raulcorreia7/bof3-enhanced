@@ -27,21 +27,28 @@ never triggers random encounters.
 ## Dark Chrysm Lab
 
 Follow the cyan and violet conduits from the reactor to a station. Stand on the pad in front of its
-sign and press **Confirm** to open the indicated Workbench tab. The same button lets you talk to a
-guide or inspect a book or exhibit. The tablets beside the doors name the 12 rooms.
+sign and press **Confirm**. Choose **Open workbench** for the listed tab, or pick a shortcut. The
+same button lets you talk to a guide or inspect a book or exhibit.
 
-| Sign | Station                      | Position | Workbench tab |
-| ---- | ---------------------------- | -------- | ------------- |
-| TEST | Stress/Benchmark Console     | (50, 36) | Diagnostics   |
-| GATE | Area Warp Gate               | (50, 20) | Areas         |
-| BOSS | Boss Arena Pod               | (75, 40) | Bosses        |
-| ITEM | Item & Shop Vault            | (25, 40) | Items         |
-| GENE | Character & Dragon Chamber   | (50, 61) | Party         |
-| VFX  | Lighting/VFX Calibration Bay | (25, 20) | Diagnostics   |
+| Sign    | Station                      | Position | Workbench tab | Direct destinations         |
+| ------- | ---------------------------- | -------- | ------------- | --------------------------- |
+| Monitor | Stress/Benchmark Console     | (50, 36) | Diagnostics   | Observatory                 |
+| GATE    | Area Warp Gate               | (50, 20) | Areas         | Retail Area Preview         |
+| BOSS    | Boss Arena Pod               | (75, 40) | Bosses        | Coliseum, Superboss Sanctum |
+| ITEM    | Item & Shop Vault            | (25, 40) | Items         | Armory                      |
+| GENE    | Character & Dragon Chamber   | (50, 61) | Party         | Dragon Dojo                 |
+| VFX     | Lighting/VFX Calibration Bay | (25, 20) | Abilities     | Visual & Weather Stage      |
 
-The two Diagnostics stations let you inspect the scene under load. For lighting comparisons, use the
-two doors north of VFX. To return to the field, step off the reactor and back onto its central seal,
-talk to the Sanctuary Guide or press **R**.
+Choose **Cycle lamp banks** at the monitor or VFX pad to compare amber lamps, chrysm pylons and
+vessels, then all fixtures together. The consoles and reactor stay on. With modern lighting and
+Radiance Cascades enabled, the glass and reactor feed colored light into the room. Modern shadows
+use up to three nearby mounts of different colors. Look at the party's feet on the engraved dial.
+
+At VFX, **Toggle chrysm pulse** switches between expanding rings at the pad and drifting motes over
+the hub. Leaving the room resets these tests. They leave display preferences unchanged.
+
+To return to the field, step off the reactor and back onto its central seal, talk to the Sanctuary
+Guide or press **R**.
 
 ### Explicit state machine
 
