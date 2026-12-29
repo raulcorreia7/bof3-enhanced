@@ -143,10 +143,11 @@ LightAoOut main(FragmentInput input)
     float2 maskToSrc = srcRect.zw / max(maskRect.zw, float2(1.0, 1.0));
     float3 base = wantGroundShadow ? colorAt(p, maskToSrc) : float3(0.0);
     bool water = wantGroundShadow && volume.w < -0.5 && waveSurface(material.a, base);
-    float4 blocked = 0.0;
+    float3 steeringBlockers = 0.0;
 #if LIGHT_AO_VIS_MRT
+    float4 blocked = 0.0;
     if (wantVisibility)
-        blocked = traceLightBlockers(p, centerDepth, material.a, budget, water);
+        blocked = traceLightBlockers(p, centerDepth, material.a, budget, water, steeringBlockers);
 #endif
     if (wantGroundShadow)
     {
@@ -162,7 +163,7 @@ LightAoOut main(FragmentInput input)
                                    (!hasKey() || viewParams.w <= 0.5 || keyDirRadius.y < -0.10);
             float strength, shadowLen;
             float2 spriteCast;
-            dir = shadowDirection(p, centerDepth, flags, projectedActors, blocked.yzw,
+            dir = shadowDirection(p, centerDepth, flags, projectedActors, steeringBlockers,
                                   strength, shadowLen, spriteCast);
             float actorShadow = 0.0;
             if (params.y > 0.0)
