@@ -374,6 +374,14 @@ if(TARGET bof3-enhanced)
         )
     endif()
     bof3_ctest(missing_disc_test COMMAND ${_py} "${_py_driver}/missing_disc_test.py" ${_game} TIMEOUT 45 OFFSCREEN)
+    if(TARGET bof3-preview)
+        bof3_ctest(
+            synthetic_showcase_test
+            COMMAND ${_py} "${_py_driver}/synthetic_showcase_test.py" "$<TARGET_FILE:bof3-preview>"
+                    "${PROJECT_SOURCE_DIR}/tools/preview.py"
+            TIMEOUT 60 OFFSCREEN
+        )
+    endif()
     if(BOF3_BUILD_DISC_TESTS)
         if(BOF3_PK4 AND TARGET modding)
             bof3_ctest(replay_config_test COMMAND ${_py} "${_py_driver}/replay_config_test.py" ${_game} TIMEOUT 45 SKIP OFFSCREEN)

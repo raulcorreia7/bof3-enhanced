@@ -111,6 +111,30 @@
   data. `--vanilla` disables mods and scripts. PR CI in `.github/workflows/check.yml` is gated on
   `ci` or `full-ci` labels, so run the local gates listed above before opening or updating a PR.
 
+## Fast Iteration Loop
+
+- **Single-target incremental Ninja builds:** Build only the target you are iterating on instead of
+  rebuilding the whole tree (`cmake --build --preset linux-dev --target bof3-preview -j` or
+  `--target bof3-enhanced bof3_game_module -j`).
+- **Live Slang shader hot reload:** Pass `--shader-dir <dir>` to `bof3-enhanced` or
+  `bof3-preview --synthetic-showcase` to compile and hot-swap Slang/SPIR-V overrides without
+  recompiling C++.
+- **Disc-free real Vulkan/Slang showcase (`< 1s` per scene):** Render clean-room procedural scenes
+  (`lighting`, `shadows`, `water`, `occlusion`, `wind`, `particles`, or `all`) through the real
+  Vulkan/Slang passes without a PlayStation disc:
+  ```bash
+  SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy \
+    build/linux-x64/bin/bof3-preview --synthetic-showcase \
+    --scene all --preset diorama --width 1280 --height 720 --out /tmp/showcase
+  ```
+- **Parallel Before/After batch capture for `bof3-previews`:** Sweep presets (disc-free) or local
+  recorded routes (with `--disc`) in parallel and emit lossless PNG pairs plus `pack-input.json`:
+  ```bash
+  SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy \
+    python3 tools/preview.py --batch-capture --out /tmp/batch \
+    --scenes all --presets vanilla,enhanced,diorama --width 1280 --height 720
+  ```
+
 ## Craft, UI, and engineering discipline
 
 - **Visual and lighting craft:** Follow the **"Nostalgic Invisibility"** north star alongside Black

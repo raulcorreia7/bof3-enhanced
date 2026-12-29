@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import concurrent.futures
 import contextlib
 import functools
 import io
@@ -803,6 +804,200 @@ def handler(preview, token, shared):
     return Handler
 
 
+SYNTHETIC_SCENES = ("lighting", "shadows", "water", "occlusion", "wind", "particles")
+SYNTHETIC_PRESETS = ("vanilla", "enhanced", "diorama")
+
+
+def _parse_csv(raw: str, allowed: tuple[str, ...], *, allow_all: bool = False) -> list[str]:
+    items = [part.strip() for part in raw.split(",") if part.strip()]
+    if not items:
+        raise ValueError("Expected at least one item")
+    if allow_all and items == ["all"]:
+        return list(allowed)
+    invalid = [item for item in items if item not in allowed]
+    if invalid:
+        raise ValueError(f"Unknown selection: {', '.join(invalid)} (valid: {', '.join(allowed)})")
+    return list(dict.fromkeys(items))
+
+
+def _run_synthetic_preset(
+    probe: Path,
+    out_dir: Path,
+    preset: str,
+    scenes: list[str],
+    width: int,
+    height: int,
+    shader_dir: Path | None,
+) -> dict[str, dict]:
+    preset_dir = out_dir / preset
+    preset_dir.mkdir(parents=True, exist_ok=True)
+    scene_args_list = ["all"] if set(scenes) == set(SYNTHETIC_SCENES) else scenes
+    captured: dict[str, dict] = {}
+    for scene in scene_args_list:
+        cmd = [
+            str(probe),
+            "--synthetic-showcase",
+            "--scene",
+            scene,
+            "--out",
+            str(preset_dir),
+            "--preset",
+            preset,
+            "--width",
+            str(width),
+            "--height",
+            str(height),
+        ]
+        if shader_dir:
+            cmd.extend(["--shader-dir", str(shader_dir)])
+        with tempfile.TemporaryDirectory() as work:
+            stdout, _ = run(cmd, Path(work))
+        payload = json.loads(stdout)
+        for item in payload["scenes"]:
+            captured[item["scene"]] = item
+    return captured
+
+
+def _run_disc_route_pair(
+    args: argparse.Namespace,
+    out_dir: Path,
+    scene: str,
+    size: str,
+) -> dict:
+    _, tick, caption = ROUTES[scene]
+    before_dir = out_dir / "before"
+    after_dir = out_dir / "after"
+    before_dir.mkdir(parents=True, exist_ok=True)
+    after_dir.mkdir(parents=True, exist_ok=True)
+    before_bin = args.before or args.binary
+    before_vanilla = args.before is None
+    pairs = (
+        ("before", before_bin, before_vanilla, before_dir / f"{scene}.png"),
+        ("after", args.binary, False, after_dir / f"{scene}.png"),
+    )
+    for _, binary, vanilla, dst in pairs:
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            (work / "config").mkdir()
+            (work / "saves").mkdir()
+            cmd = [
+                str(binary),
+                "--disc",
+                str(args.disc),
+                *scene_args(work, scene, tick, size, vanilla, ()),
+            ]
+            if args.shader_dir and not vanilla:
+                cmd.extend(["--shader-dir", str(args.shader_dir)])
+            run(cmd, work)
+            shutil.copy2(work / f"shot-{tick}.png", dst)
+    return {
+        "scene": scene,
+        "title": caption,
+        "before": f"before/{scene}.png",
+        "after": f"after/{scene}.png",
+        "beforePreset": "before" if args.before else "vanilla",
+        "afterPreset": "enhanced",
+    }
+
+
+def batch_capture(args: argparse.Namespace) -> dict:
+    """Capture parallel before/after pairs and emit pack-input.json for bof3-previews."""
+    if not args.out:
+        raise ValueError("--batch-capture requires --out <dir>")
+    out_dir = args.out.resolve()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    jobs = max(1, args.jobs)
+    use_disc = bool(args.disc) and not args.synthetic
+
+    entries = []
+    if use_disc:
+        scenes = _parse_csv(args.scenes or "mine,battle,town", tuple(ROUTES))
+        size = f"{args.width}x{args.height}"
+        with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
+            results = list(pool.map(lambda s: _run_disc_route_pair(args, out_dir, s, size), scenes))
+        for index, item in enumerate(results, start=1):
+            entries.append(
+                {
+                    "id": f"{index:02d}-{item['scene']}",
+                    **item,
+                    "width": args.width,
+                    "height": args.height,
+                }
+            )
+        manifest = {
+            "schema": 1,
+            "mode": "disc",
+            "track": args.track or "local-capture",
+            "title": args.title or "Local Disc Capture",
+            "width": args.width,
+            "height": args.height,
+            "presets": ["before" if args.before else "vanilla", "enhanced"],
+            "entries": entries,
+        }
+    else:
+        scenes = _parse_csv(args.scenes or "all", SYNTHETIC_SCENES, allow_all=True)
+        presets_list = _parse_csv(args.presets or "vanilla,diorama", SYNTHETIC_PRESETS)
+        with concurrent.futures.ThreadPoolExecutor(
+            max_workers=min(jobs, len(presets_list))
+        ) as pool:
+            futures = {
+                preset: pool.submit(
+                    _run_synthetic_preset,
+                    args.probe,
+                    out_dir,
+                    preset,
+                    scenes,
+                    args.width,
+                    args.height,
+                    args.shader_dir,
+                )
+                for preset in presets_list
+            }
+            by_preset = {preset: fut.result() for preset, fut in futures.items()}
+        baseline = presets_list[0]
+        targets = presets_list[1:] if len(presets_list) > 1 else [baseline]
+        index = 1
+        for target in targets:
+            for scene in scenes:
+                before_item = by_preset[baseline][scene]
+                after_item = by_preset[target][scene]
+                entry = {
+                    "id": f"{index:02d}-{scene}-{baseline}-vs-{target}"
+                    if target != baseline
+                    else f"{index:02d}-{scene}-{baseline}",
+                    "scene": scene,
+                    "title": f"{scene.title()} ({baseline} vs {target})"
+                    if target != baseline
+                    else f"{scene.title()} ({baseline})",
+                    "before": f"{baseline}/{scene}.png",
+                    "after": f"{target}/{scene}.png",
+                    "beforePreset": baseline,
+                    "afterPreset": target,
+                    "width": args.width,
+                    "height": args.height,
+                    "ms": {
+                        "before": round(float(before_item["ms"]), 2),
+                        "after": round(float(after_item["ms"]), 2),
+                    },
+                }
+                entries.append(entry)
+                index += 1
+        manifest = {
+            "schema": 1,
+            "mode": "synthetic",
+            "track": args.track or "synthetic-showcase",
+            "title": args.title or "Disc-Free Synthetic Showcase",
+            "width": args.width,
+            "height": args.height,
+            "presets": presets_list,
+            "entries": entries,
+        }
+
+    pack_path = out_dir / "pack-input.json"
+    pack_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    return {"packInput": str(pack_path), "entries": len(entries), "mode": manifest["mode"]}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     suffix = ".exe" if os.name == "nt" else ""
@@ -823,6 +1018,38 @@ def main():
     parser.add_argument("--disc", type=Path, help="User-owned disc for scene replays")
     parser.add_argument("--mods-dir", type=Path, help="Trusted local packs for opt-in comparisons")
     parser.add_argument(
+        "--batch-capture",
+        action="store_true",
+        help="Run parallel before/after sweeps and emit pack-input.json + PNG pairs",
+    )
+    parser.add_argument("--out", type=Path, help="Output directory for --batch-capture")
+    parser.add_argument(
+        "--scenes",
+        help="Comma-separated scenes for --batch-capture (default: all synthetic scenes)",
+    )
+    parser.add_argument(
+        "--presets",
+        help="Comma-separated synthetic presets for --batch-capture (default: vanilla,diorama)",
+    )
+    parser.add_argument(
+        "--synthetic",
+        action="store_true",
+        help="Force disc-free synthetic showcase mode during --batch-capture even if --disc is set",
+    )
+    parser.add_argument("--width", type=int, default=1280, help="Capture width for --batch-capture")
+    parser.add_argument(
+        "--height", type=int, default=720, help="Capture height for --batch-capture"
+    )
+    parser.add_argument(
+        "--jobs",
+        type=int,
+        default=min(4, os.cpu_count() or 1),
+        help="Parallel worker count for --batch-capture",
+    )
+    parser.add_argument("--shader-dir", type=Path, help="Optional shader override directory")
+    parser.add_argument("--track", help="Track ID written into pack-input.json")
+    parser.add_argument("--title", help="Track title written into pack-input.json")
+    parser.add_argument(
         "--bind",
         default=os.environ.get("PREVIEW_HOST", "127.0.0.1"),
         help="IPv4 address (PREVIEW_HOST). Use 0.0.0.0 only on trusted networks.",
@@ -838,16 +1065,23 @@ def main():
     )
     args = parser.parse_args()
     args.probe = args.probe or args.binary.with_name("bof3-preview" + suffix)
-    for name in ("probe", "binary", "before", "disc", "mods_dir"):
+    for name in ("probe", "binary", "before", "disc", "mods_dir", "shader_dir"):
         path = getattr(args, name)
         if path:
             if (not path.exists() and (name != "binary" or args.disc)) or (
-                name == "mods_dir" and not path.is_dir()
+                name in {"mods_dir", "shader_dir"} and not path.is_dir()
             ):
                 parser.error(
                     f"Cannot use {path}. Check the path and build the preview and game targets first."
                 )
             setattr(args, name, path.resolve())
+    if args.batch_capture:
+        try:
+            summary = batch_capture(args)
+        except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
+            parser.error(str(exc))
+        print(json.dumps(summary))
+        return
     if not 0 <= args.port <= 65535:
         parser.error("Invalid port")
     try:
