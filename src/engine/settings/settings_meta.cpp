@@ -629,11 +629,6 @@ bool NotStretchAspect(const Settings& s, const SettingConditionContext&) noexcep
     return s.aspect_mode != static_cast<int>(platform::gfx::AspectMode::Stretch);
 }
 
-bool HasDioramaDetails(const Settings& s, const SettingConditionContext&) noexcept
-{
-    return s.diorama_details;
-}
-
 bool HasWideScene(const Settings& s, const SettingConditionContext& ctx) noexcept
 {
     return s.widescreen_mode != static_cast<int>(WidescreenMode::Off) && NotStretchAspect(s, ctx);
@@ -785,7 +780,7 @@ constexpr SettingDependencyRule kDependencies[] = {
     {"video.pixel_art_smoothing", "video.tex_3d_filter", &UsesPixelArtFilter, nullptr, {}},
     {"video.cas_sharpness", "video.present_shader", &UsesCasFilter, nullptr, {}},
     {"video.base_light", "video.radiance_cascades", &HasRadiance, nullptr, {}},
-    {"display.wide_boss_framing", "video.diorama_details", &HasDioramaDetails, &HasWideScene,
+    {"display.wide_boss_framing", "video.widescreen", nullptr, &HasWideScene,
      "Choose a wide aspect ratio"},
     {"video.light_intensity", "video.radiance_cascades", &HasRadiance, nullptr, {}},
     {"video.light_reach", "video.radiance_cascades", &HasRadiance, nullptr, {}},

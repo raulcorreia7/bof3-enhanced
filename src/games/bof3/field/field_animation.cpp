@@ -19,6 +19,9 @@ constexpr std::size_t kOffsetWord = sizeof(std::uint16_t);
 constexpr std::size_t kCounts = 2;
 constexpr std::size_t kStep = 2;
 constexpr std::size_t kCell = 5;
+constexpr std::size_t kCellX = 1;
+constexpr std::size_t kCellY = 2;
+constexpr int kPageExtent = UINT8_MAX + 1;
 constexpr std::uint8_t kJump = 0x80;
 
 bool ValidPoses(Bytes table, std::size_t count)
@@ -108,13 +111,13 @@ Bytes DonorPose(Bytes section, const SpriteCompletion& rule)
     return PoseCells(section, table + offset);
 }
 
-struct PosePair
+struct SpritePose
 {
     Bytes active;
-    Bytes donor;
+    Bytes section;
 };
 
-PosePair ResolvePoses(const SpriteCompletion& rule, Bytes scripts, std::uint16_t pose)
+SpritePose ResolvePose(const SpriteCompletion& rule, Bytes scripts, std::uint16_t pose)
 {
     std::size_t start = static_cast<std::size_t>(rule.section) * rule.slot_bytes;
     std::size_t end = start + rule.slot_bytes;
@@ -138,7 +141,7 @@ PosePair ResolvePoses(const SpriteCompletion& rule, Bytes scripts, std::uint16_t
         return {};
     }
     const Bytes section = scripts.subspan(start, end - start);
-    return {PoseCells(section, pose - start), DonorPose(section, rule)};
+    return {PoseCells(section, pose - start), section};
 }
 
 // Several authored pieces overlap identical texels in the folded pose. Trim shared
@@ -161,6 +164,53 @@ void TrimOverlap(psx::SpriteCell& cell, Bytes active, std::size_t parent)
             cell.h = static_cast<std::uint8_t>(rows);
         }
     }
+}
+
+// A pose is submitted once at its stable joint. Other joints may already be
+// outside the original viewport and have no corresponding GPU packet.
+std::size_t CompleteContours(std::span<const SpriteContour> contours, Bytes active,
+                             std::span<psx::SpriteCell> cells)
+{
+    const auto origin = FindJoint(active, contours.front().parent);
+    if (origin == active.size())
+    {
+        return 0;
+    }
+    const auto relative = [active, origin](std::size_t at, std::size_t axis)
+    {
+        return static_cast<std::int8_t>(active[at + axis]) -
+               static_cast<std::int8_t>(active[origin + axis]);
+    };
+    std::size_t count = 0;
+    for (const auto& outline : contours)
+    {
+        const auto at = FindJoint(active, outline.parent);
+        if (at == active.size() ||
+            (outline.unless_present && FindJoint(active, *outline.unless_present) != active.size()))
+        {
+            continue;
+        }
+        for (auto part : outline.cells)
+        {
+            if (!part.w || !part.h || part.u + part.w > kPageExtent ||
+                part.v + part.h > kPageExtent)
+            {
+                return 0;
+            }
+            TrimOverlap(part, active, at);
+            if (part.h)
+            {
+                if (count == cells.size())
+                {
+                    return 0;
+                }
+                part.x = static_cast<std::int16_t>(part.x + relative(at, kCellX));
+                part.y = static_cast<std::int16_t>(part.y + relative(at, kCellY));
+                cells[count++] = part;
+            }
+        }
+    }
+    return count;
 }
 
 bool ValidateRecord(Bytes source, Bytes edit)
@@ -267,24 +317,29 @@ std::size_t CompleteSpritePose(const SpriteCompletion& rule, Bytes scripts, std:
                                const psx::SpriteCell& parent,
                                std::span<psx::SpriteCell> cells) noexcept
 {
-    const auto joint = std::ranges::find_if(rule.groups,
-                                            [&](const SpriteGroup& group)
-                                            {
-                                                const auto key = group.parent;
-                                                return key.u == parent.u && key.v == parent.v &&
-                                                       Width(key.size) == parent.w &&
-                                                       Height(key.size) == parent.h;
-                                            });
+    const auto matches = [&](const auto& group)
+    {
+        const auto key = group.parent;
+        return key.u == parent.u && key.v == parent.v && Width(key.size) == parent.w &&
+               Height(key.size) == parent.h;
+    };
+    if (!rule.contours.empty() && matches(rule.contours.front()))
+    {
+        const auto active = ResolvePose(rule, scripts, pose).active;
+        return CompleteContours(rule.contours, active, cells);
+    }
+    const auto joint = std::ranges::find_if(rule.groups, matches);
     if (joint == rule.groups.end())
     {
         return 0;
     }
-    const auto [active, donor] = ResolvePoses(rule, scripts, pose);
+    const auto [active, section] = ResolvePose(rule, scripts, pose);
     const auto at = FindJoint(active, joint->parent);
     if (at == active.size())
     {
         return 0;
     }
+    const auto donor = DonorPose(section, rule);
     const auto root = FindJoint(donor, joint->parent);
     const auto first = FindJoint(donor, joint->first);
     if (root == donor.size() || first >= root || (root - first) / kCell > cells.size())
@@ -303,8 +358,8 @@ std::size_t CompleteSpritePose(const SpriteCompletion& rule, Bytes scripts, std:
     {
         i -= kCell;
         const auto size = donor[i];
-        if (size >= kSizeCount || donor[i + 3] + Width(size) > 256 ||
-            donor[i + 4] + Height(size) > 256)
+        if (size >= kSizeCount || donor[i + 3] + Width(size) > kPageExtent ||
+            donor[i + 4] + Height(size) > kPageExtent)
         {
             return 0;
         }

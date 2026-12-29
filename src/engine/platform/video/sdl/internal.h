@@ -688,17 +688,17 @@ void DrawBatchToTarget(SDL_GPUCommandBuffer* cmd, const BatchTargetSpec& spec);
     const auto& gpu = ActiveGPU();
     const auto& present = gpu.present;
     if (extra <= 0 || !present.light_controls.wide_boss_framing ||
-        !present.light_controls.diorama_details || present.scene_layer == psx::SceneLayer::Inactive)
+        present.present_widescreen_extra_cols <= 0 ||
+        present.scene_layer == psx::SceneLayer::Inactive)
     {
         return {};
     }
     const auto& env = present.pages[DisplayPageIndex(gpu.batch.scissor.y)].environment;
-    if (env.stage_anchor == SceneAnchorCenter || present.present_widescreen_extra_cols <= 0)
-    {
-        return {};
-    }
-    return {env.stage_anchor * present.present_widescreen_extra_cols,
-            present.scene_layer == psx::SceneLayer::World ? -env.stage_top : 0};
+    const int pan =
+        std::abs(env.stage_anchor) == SceneFullMargin
+            ? (env.stage_anchor / SceneFullMargin) * present.present_widescreen_extra_cols
+            : env.stage_anchor;
+    return {pan, present.scene_layer == psx::SceneLayer::World ? env.stage_top : 0};
 }
 
 [[nodiscard]] inline SDL_Rect BatchWideClip(int extra) noexcept
@@ -708,8 +708,9 @@ void DrawBatchToTarget(SDL_GPUCommandBuffer* cmd, const BatchTargetSpec& spec);
     SDL_Rect clip = WideScissorRect(gpu.batch.scissor, margin);
     const auto pan = StageOffset(extra);
     const auto& env = gpu.present.pages[DisplayPageIndex(gpu.batch.scissor.y)].environment;
-    // Battle limits describe the open side of an anchored arena only.
-    if (pan.x || env.stage_anchor == SceneAnchorCenter || !IsBattleRegion(env.region))
+    // A disabled framing control must also ignore the translated arena's bounds.
+    const bool staged = env.stage_anchor != SceneAnchorCenter || env.stage_top != 0;
+    if (pan.x || pan.y || !staged || !IsBattleRegion(env.region))
     {
         gpu.present.ClipScenery(clip, margin, pan.x);
     }
@@ -718,8 +719,6 @@ void DrawBatchToTarget(SDL_GPUCommandBuffer* cmd, const BatchTargetSpec& spec);
     {
         clip.x += pan.x;
     }
-    // A translated stage cannot sample geometry from the adjacent page.
-    clip.h = std::max(0, clip.h + pan.y);
     return clip;
 }
 

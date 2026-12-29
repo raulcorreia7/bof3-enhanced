@@ -1469,12 +1469,17 @@ void AppendWidescreenBackdropWings(const GPUVertex* vertices, std::size_t vertex
     {
         return;
     }
-    constexpr std::size_t kCornerBR = 3U;
-    const int origin = quad->extents.draw_offset_x + StageOffset(extra).x;
-    EmitWideWingQuad(-extra - origin, quad->extents.min_x, quad->extents.min_y, quad->extents.max_y,
-                     *quad->corners[0], *quad->corners[2], is_semi);
-    EmitWideWingQuad(quad->extents.max_x, kWideBaseWidth + extra - origin, quad->extents.min_y,
-                     quad->extents.max_y, *quad->corners[1], *quad->corners[kCornerBR], is_semi);
+    const auto pan = StageOffset(extra);
+    const auto& e = quad->extents;
+    const auto& c = quad->corners;
+    const int left = -extra - e.draw_offset_x - pan.x;
+    const int right = left + kWideBaseWidth + extra + extra;
+    if (pan.y && e.page_top == 0)
+    {
+        EmitWideWingQuad(left, right, e.min_y - pan.y, e.min_y, *c[0], *c[0], is_semi);
+    }
+    EmitWideWingQuad(left, e.min_x, e.min_y, e.max_y, *c[0], *c[2], is_semi);
+    EmitWideWingQuad(e.max_x, right, e.min_y, e.max_y, *c[1], *c.back(), is_semi);
 }
 
 template <typename Point>

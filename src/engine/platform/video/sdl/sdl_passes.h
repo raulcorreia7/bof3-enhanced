@@ -174,8 +174,8 @@ struct GPUPresentConfig
 
     [[nodiscard]] bool FrameLeftStage(std::size_t page) const noexcept
     {
-        return light_controls.wide_boss_framing && light_controls.diorama_details &&
-               pages[page].light && (pages[page].environment.flags & SceneEnvFlagLeftStage) != 0U;
+        return light_controls.wide_boss_framing && pages[page].light &&
+               (pages[page].environment.flags & SceneEnvFlagLeftStage) != 0U;
     }
 
     void ClipScenery(SDL_Rect& clip, int extra, int pan) const noexcept
