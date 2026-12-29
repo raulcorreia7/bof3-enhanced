@@ -4,6 +4,19 @@ import light_coverage;
 import psx_texel;
 import spell_light_profiles;
 
+// Both the native facets and their transmitted light share this material ID.
+// The square white flash on the mesh page is a separate effect.
+public bool chrysmFacet(PsxVertOut v, uint page)
+{
+    if (page == 0x3bu)
+        return v.clut >= 0x78c3u && v.clut <= 0x78c5u &&
+               any(v.uvBounds != int4(224, 48, 255, 79));
+    return page == 0xbbu && v.clut == 0x7b00u &&
+           (all(v.uvBounds == int4(168, 0, 207, 39)) ||
+            all(v.uvBounds == int4(208, 0, 239, 23)) ||
+            all(v.uvBounds == int4(208, 24, 231, 47)));
+}
+
 // Profiles use the modulated texel so palette cycling, Gouraud fades and moving effects
 // drive the light. Return a negative gain for the ordinary additive threshold.
 public float effectGain(PsxVertOut v, uint page, int tag, int activeLuminous, int elementHint,
@@ -21,26 +34,48 @@ public float effectGain(PsxVertOut v, uint page, int tag, int activeLuminous, in
         return -1.0;
     }
 
-    if (tag == 129 && (fragUbo.fragCtrl.z & 2u) != 0u)
+    if (tag == 129 && (fragUbo.fragCtrl.z & kMaskFlagChrysm) != 0u && chrysmFacet(v, page))
     {
-        // Dauna's layered chrysm and the three smaller pieces left after it breaks.
-        bool mesh = page == 0x3bu && v.clut >= 0x78c3u && v.clut <= 0x78c5u;
-        bool shard = page == 0xbbu && v.clut == 0x7b00u &&
-                     (all(v.uvBounds == int4(168, 0, 207, 39)) ||
-                      all(v.uvBounds == int4(208, 0, 239, 23)) ||
-                      all(v.uvBounds == int4(208, 24, 231, 47)));
-        if (mesh || shard)
+        float time = float(fragUbo.fragCtrl.w);
+        bool shard = page == 0xbbu;
+        if ((fragUbo.fragCtrl.z & kMaskFlagWorldLights) != 0u)
         {
-            float time = float(fragUbo.fragCtrl.w);
-            float shimmer = 0.93 + 0.036 * sin(time * 0.193 + float(v.clut & 7u)) +
-                            0.022 * sin(time * 0.431 + 1.7) + 0.012 * sin(time * 0.719 + 0.6);
-            // Light transmitted through chrysm stays violet even at white specular highlights.
-            color *= float3(0.82, 0.65, 1.0) * shimmer;
-            return (shard ? 0.80 : 0.58) * smoothstep(0.28, 0.78, peak);
+            // The broad facets share a slow breathing envelope. Their changing
+            // palette already supplies high-frequency specular detail.
+            float glass = smoothstep(0.42, 0.80, peak);
+            float shimmer = 0.98 + 0.02 * sin(time * 0.052);
+            color = lerp(float3(0.46, 0.43, 1.0), float3(0.31, 0.83, 1.0), glass) * peak * shimmer;
+            return (shard ? 0.84 : 0.68) * smoothstep(0.25, 0.74, peak);
         }
+        float shimmer = 0.93 + 0.036 * sin(time * 0.193 + float(v.clut & 7u)) +
+                        0.022 * sin(time * 0.431 + 1.7) + 0.012 * sin(time * 0.719 + 0.6);
+        color *= float3(0.82, 0.65, 1.0) * shimmer;
+        return (shard ? 0.80 : 0.58) * smoothstep(0.28, 0.78, peak);
     }
     if (!battle)
     {
+        // The Deis seal has a dim reverse face. Both halves conduct the same
+        // turquoise light. Leave the low, transparent foot of the pyramid open
+        // to the floor, its shadows and the single projected core light.
+        if ((tag == 128 || tag == 129) && (fragUbo.fragCtrl.z & kMaskFlagWorldLights) != 0u &&
+            fragUbo.texScaleRect.x == kAngelTowerAtlas && page == 0xb7u && v.clut == 0x7980u)
+        {
+            int4 b = v.uvBounds;
+            bool tip = b.y == 0 && b.w == 31 &&
+                       (b.x == 32 || b.x == 48 || b.x == 128 || b.x == 144);
+            bool folded = b.x == 0 || b.x == 80 || b.x == 96 || b.x == 176;
+            bool edge = b.w == 95 && b.y == (folded ? 64 : 32);
+            bool strip = tag == 129 && (tip || edge) && b.x < 192 &&
+                         b.z == b.x + 15 && (b.x & 15) == 0;
+            bool spin = tag == 128 && (all(b == int4(0, 0, 95, 95)) ||
+                                        all(b == int4(240, 0, 255, 15)));
+            if (spin || strip)
+            {
+                float core = smoothstep(0.20, 0.63, peak);
+                color = lerp(float3(0.08, 0.73, 0.67), float3(0.63, 1.0, 0.94), core) * peak;
+                return 0.56 * smoothstep(0.19, 0.44, peak);
+            }
+        }
         // Six tiles form the rotating prism in the Plant. The glass itself
         // supplies the variation, so a second oscillation would beat against it.
         if (tag == 129 && (fragUbo.fragCtrl.z & kMaskFlagWorldLights) != 0u &&
@@ -130,6 +165,13 @@ static const int kWyndiaAtlas = 15;
 static const int kTableLightsAtlas = 16;
 static const int kRelayAtlas = 17;
 static const int kOilLampAtlas = 18;
+static const int kForgeAtlas = 19;
+static const int kAngelTowerAtlas = 20;
+
+bool hasHearth(int atlas)
+{
+    return atlas == kHearthAtlas || atlas == kForgeAtlas;
+}
 
 // Relay plinths share their ochre pigment and even one VRAM cell with the Plant's straw.
 // Only the illuminated inset belongs to the mounted relay set.
@@ -139,7 +181,7 @@ bool relayInset(int atlas, uint page, uint clut, int4 b)
         return false;
     if (atlas == kWyndiaAtlas)
         return page == 0x97u && clut == 0x7a40u && all(b.xy == int2(80, 48));
-    if (atlas == kHearthAtlas)
+    if (hasHearth(atlas))
         return page == 0x95u && clut == 0x7a00u && all(b.xy == int2(160, 224));
     if (atlas != kRelayAtlas)
         return false;
@@ -223,16 +265,35 @@ float3 paintedEmitter(PsxVertOut v, uint page, float3 pigment)
     bool arena = atlas == kMagmaAtlas && page == 0x99u &&
                  (v.clut == 0x7a00u || v.clut == 0x79c0u) &&
                  (b.x == 0 || b.x == 16) && (b.y == 80 || b.y == 96);
-    bool volcano = atlas == kVolcanoAtlas && page == 0x95u && v.clut == 0x7900u &&
-                   (b.x == 96 || b.x == 112) && (b.y == 160 || b.y == 176);
-    if ((arena || furnace || volcano) && all(b.zw - b.xy == 15))
+    bool tile = all(b.zw - b.xy == 15) && all((b.xy & 15) == 0);
+    bool bed = atlas == kVolcanoAtlas && page == 0x95u && v.clut == 0x7900u &&
+               b.x >= 96 && (b.y == 160 || b.y == 176);
+    bool vein = atlas == kVolcanoAtlas && page == 0x97u && v.clut == 0x7980u;
+    bool grate = atlas == kForgeAtlas && page == 0x99u && v.clut == 0x7a40u &&
+                 (b.x == 192 || b.x == 208) && b.y == 176;
+    if (tile && (arena || furnace || bed || vein || grate))
     {
-        // The molten bed is one diffuse source, including the ground below
-        // the platforms. Casting a separate shadow from each cell would flicker.
-        float heat = smoothstep(0.65, 0.96, pigment.r) * smoothstep(0.09, 0.52, pigment.g) *
-                     smoothstep(0.34, 0.68, pigment.r - pigment.b);
-        if (heat > 0.01)
-            return float3(1.0, 0.38, 0.08) * (threshold + (volcano ? 0.09 : 0.14) * heat);
+        // Molten cells form one diffuse bed. Deep red coals hold steady while
+        // the palette cycle moves the hotter amber ridges across its surface.
+        float red = pigment.r - max(pigment.b, 0.55 * pigment.g);
+        float fire = smoothstep(0.19, 0.41, red) *
+                     smoothstep(grate ? 0.30 : 0.34, grate ? 0.54 : 0.63, pigment.r);
+        if (fire > 0.01)
+        {
+            float ridge = smoothstep(0.075, 0.44, pigment.g);
+            float energy = (vein || grate) ? (0.12 + 0.12 * ridge) : (0.065 + 0.138 * ridge);
+            float3 amber = lerp(float3(1.0, 0.25, 0.064), float3(1.0, 0.57, 0.16), ridge);
+            return amber * (threshold + energy * fire);
+        }
+    }
+    // Emitai fights on the jade seal instead of the molten Dodai floor.
+    if (tile && atlas == kMagmaAtlas && page == 0x97u && v.clut == 0x7980u &&
+        b.x <= 128 && b.y >= 48 && b.y <= 160)
+    {
+        float jade = smoothstep(0.40, 0.69, pigment.g) * smoothstep(0.044, 0.12, pigment.g - pigment.r) *
+                     smoothstep(0.13, 0.27, pigment.g - pigment.b);
+        if (jade > 0.01)
+            return float3(0.62, 1.0, 0.57) * (threshold + 0.11 * jade);
     }
     // Only the four glass ramps reach full intensity. Brass, carved
     // borders and full-colour character cells must never become lamps.
@@ -392,7 +453,7 @@ bool paintedFire(int atlas, uint page, uint clut, int4 b)
                    (b.y == 232 || b.y == 244) && b.w - b.y == 11;
     bool brazier = clut == 0x7a40u && (b.x == 48 || b.x == 56) && b.y == 248 &&
                    all(b.zw - b.xy == 7);
-    bool stove = atlas == kHearthAtlas && clut == 0x7a00u &&
+    bool stove = hasHearth(atlas) && clut == 0x7a00u &&
                  (b.x == 96 || b.x == 112) && b.y == 160 && all(b.zw - b.xy == 15);
     return sconce || lantern || brazier || stove;
 }
@@ -493,7 +554,7 @@ public void applyFieldSources(PsxVertOut v, uint pageKey, float tag, bool transi
         bool tower = atlas == kOilLampAtlas && v.clut == 0x7a80u;
         bool bank = v.clut >= 0x79c0u && v.clut <= 0x7ac0u && v.clut % 64u == 0;
         bool table = atlas == kTableLightsAtlas && bank;
-        bool inn = bank && (atlas == kHearthAtlas || atlas == kRelayAtlas);
+        bool inn = bank && (hasHearth(atlas) || atlas == kRelayAtlas);
         bool candle = all(v.uvBounds == int4(128, 232, 143, 255));
         float tip = -1.0;
         if ((table || inn || wall) && candle)
@@ -568,7 +629,7 @@ public void applyFieldSources(PsxVertOut v, uint pageKey, float tag, bool transi
             return;
         }
         if (worldLights && v.clut == 0x78c2u &&
-            (fragUbo.texScaleRect.x == kHearthAtlas || fragUbo.texScaleRect.x == kTableLightsAtlas))
+            (hasHearth(fragUbo.texScaleRect.x) || fragUbo.texScaleRect.x == kTableLightsAtlas))
         {
             // The retail fire already has an eight-frame exposure cycle.
             color = wickLight(pigment, wick, float3(1.0, 0.47, 0.12), 0.90);
@@ -597,7 +658,7 @@ public void applyFieldSources(PsxVertOut v, uint pageKey, float tag, bool transi
         }
         // After the crystal breaks, the luminous seam is painted into the
         // pit walls and bed. The broad source needs diffuse bounce only.
-        if (worldLights && tag > 254.5 && (fragUbo.fragCtrl.z & 2u) != 0u &&
+        if (worldLights && tag > 254.5 && (fragUbo.fragCtrl.z & kMaskFlagChrysm) != 0u &&
             (!battleArena || fragUbo.texScaleRect.x == kWhelpAtlas) &&
             pageKey == 0x97u && v.clut == 0x7a00u)
         {
@@ -607,10 +668,10 @@ public void applyFieldSources(PsxVertOut v, uint pageKey, float tag, bool transi
                          ((b.x >= 96 && b.z <= 159) || (b.x >= 192 && b.z <= 255)));
             if (seam)
             {
-                float glow = smoothstep(0.62, 0.96, color.b) *
-                             smoothstep(0.16, 0.40, color.b - max(color.r, color.g));
-                additive = true;
-                color = float3(0.60, 0.52, 1.0) * ((battleArena ? 0.81 : 0.70) * glow);
+                float glow = smoothstep(0.45, 0.92, pigment.b) *
+                             smoothstep(0.12, 0.36, pigment.b - max(pigment.r, pigment.g));
+                additive = glow > 0.01;
+                color = float3(0.40, 0.74, 1.0) * ((battleArena ? 0.72 : 0.62) + 0.154 * glow);
                 return;
             }
         }

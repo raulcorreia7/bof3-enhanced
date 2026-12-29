@@ -712,6 +712,7 @@ enum class FixtureKind : std::uint8_t
     Lantern,
     Chrysm,
     Shard,
+    Seal,
 };
 
 struct FixturePose

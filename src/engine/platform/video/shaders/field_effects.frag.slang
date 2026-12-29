@@ -78,6 +78,10 @@ float4 shadeField(FragmentInput input)
     float3 base = result.rgb;
     float visibility = smoothstep(0.04, 0.20, max3(base));
     int flags = int(params.x);
+    static const int kEmbers = 1 << 17;
+    static const int kFacets = 1 << 18;
+    bool embers = (flags & kEmbers) != 0;
+    bool glass = (flags & kFacets) != 0;
     int region = flags & 15;
     int mode = int(styleParams.x + 0.5);
     float t = params.y / 30.0;
@@ -120,10 +124,16 @@ float4 shadeField(FragmentInput input)
             float ring = rainRipple(p, t, mode) * wet * saturate(abs(styleParams.y));
             base += float3(0.048, 0.064, 0.078) * ring;
         }
-        else if ((flags & 16) != 0 || mode == 6)
+        else if (embers || (flags & 16) != 0 || mode == 6)
         {
             float heat = region == 6 ? 0.65 : (mode == 6 ? abs(styleParams.y) : 0.0);
-            if (region == 1 || region == 4)
+            if (embers)
+            {
+                float2 below = p + float2(0, 5);
+                if (inLightView(below))
+                    heat = max(heat, luminousSeed(surface(below), false));
+            }
+            else if (!glass && (region == 1 || region == 4))
             {
                 float2 below = p + float2(0, 5);
                 float4 source = surface(below);
@@ -179,7 +189,13 @@ float4 shadeField(FragmentInput input)
     if (palette == kFilmicNeutral && !spellEmit)
         base *= filmFalloff(vUv, base, max3(tag.rgb));
 
-    if ((flags & 16) != 0 && !spellEmit)
+    if (embers || glass)
+    {
+        if ((ground || (glass && spellEmit && luminousSeed(tag, true) > 0.0)) &&
+            matchesSceneSample(result.a, false))
+            base += surfaceMote(p, t, glass, aa, sizeScale) * fxScale.w * saturate(1.0 - base);
+    }
+    else if ((flags & 16) != 0 && !spellEmit)
         base += particles(p, t, region, aa, sizeScale) * fxScale.w;
     if (mode != 0 && !spellEmit)
     {

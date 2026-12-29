@@ -122,6 +122,7 @@ void PushFragUniforms(SDL_GPUCommandBuffer* cmd, unsigned dither_scale, bool can
     constexpr std::uint32_t kGeneratedTextureBit = 1U << 23U;
     constexpr std::uint32_t kWorldCoverageBit = 1U << 24U;
     constexpr std::uint32_t kSpellWashBit = 1U << 25U;
+    constexpr std::uint32_t kChrysmGlassBit = 1U << 26U;
     const std::uint32_t dither_off_x = static_cast<std::uint32_t>(offset_x_extra) & kTwoBitMask;
     const std::uint32_t tex_policy =
         static_cast<std::uint32_t>(ActiveGPU().present.texture_policy) & kTwoBitMask;
@@ -153,6 +154,7 @@ void PushFragUniforms(SDL_GPUCommandBuffer* cmd, unsigned dither_scale, bool can
                      (dither_off_x << kDitherOffShift) | (tex_policy << kTexPolicyShift) |
                      (is_overlay ? kOverlayLayerFlagBit : 0U) | pixel_smooth_bits |
                      (world_coverage ? kWorldCoverageBit : 0U) | (spell_wash ? kSpellWashBit : 0U) |
+                     (world_coverage && UsesChrysmGlass(ActiveGPU(), run) ? kChrysmGlassBit : 0U) |
                      (ActiveGPU().present.flash_reduction ? kReducedFlashBit : 0U) |
                      (run && run->generated ? kGeneratedTextureBit : 0U) | DioramaFragFlagBits());
     const std::uint32_t shader_flags =
@@ -1218,7 +1220,8 @@ void TagLightVertices(std::span<GPUVertex> vertices, bool semi, const SDL_Rect& 
     const auto& owner = ActiveGPU().motion_state.motion.owner;
     if (semi)
     {
-        if (box.w > kMaxSourceSize || box.h > kMaxSourceSize)
+        if ((box.w > kMaxSourceSize || box.h > kMaxSourceSize) &&
+            !IsProjectedLightMesh(ActiveGPU(), vertices.front()))
         {
             SetLightTag(vertices, kLightMaskPassThroughAlpha);
         }
