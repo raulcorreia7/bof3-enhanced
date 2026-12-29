@@ -6,19 +6,21 @@
 and startup movie, checks the release feed, and launches the game immediately when the build is up
 to date or the network is unavailable. Automatic check failures stay quiet and never hold up play.
 
-When a newer release or registered content update is available, the launcher shows a single update
-card over the game artwork with the version range (`v0.13.0 -> v0.14.0 (27.4 MB)`), cleaned release
-notes (stripped of raw Markdown and commit hashes), and any registered content summary:
+When a newer release or registered content update is available, the launcher shows a single calm
+update card sized from the client/platform display resolution (legible on Steam Deck 1280×800 and
+bounded within SMPTE safe zones across 4:3 through 32:9) with the version range
+(`v0.14.1 -> v0.15.0 · 27.4 MB`), a **SHA-256 Verified** badge, up to 3 concise human highlights
+with an expandable **View Full Release Notes** disclosure, and any registered content summary:
 
-- **Update now** downloads, verifies, extracts, and installs the update in four clear steps
-  (`Step 1 of 4: Downloading...` through `Step 4 of 4: Preparing install...`), then starts the game.
-- **Apply on next launch** stages the verified update in the background so it installs automatically
-  the next time you start the game.
-- **Skip this version** ignores automatic prompts for that release until a newer version ships (or
+- **Update & Restart** downloads, verifies SHA-256, extracts, stages, and restarts into the updated
+  build with a live progress bar (`MB / MB`, `%`, and clear phase labels: `Checking` ->
+  `Downloading` -> `Verifying SHA-256` -> `Staging` -> `Ready to Restart`).
+- **Remind Later** starts the current build without changing it (and acts as non-blocking **Cancel**
+  while an update is downloading or staging).
+- **Skip This Version** ignores automatic prompts for that release until a newer version ships (or
   you clear it in **System -> Updates**).
-- **Later** starts the current build without changing it.
 - If verification, extraction, or installation fails, the card explains the problem in plain
-  language with **Try Again** and **Later**. The current install is left usable.
+  language with `"Your current version was not changed."`, **Try Again**, and **Remind Later**.
 - If nothing is chosen, the launcher counts down visibly and continues with the current game after
   `updates.prompt_timeout_seconds` (default 10 seconds; `0` waits forever). Choosing **Later** skips
   the wait. Offline or failed automatic checks continue without looping.
@@ -212,9 +214,13 @@ In-game, **System -> Updates** puts everything in one place:
 - **Recovery & Advanced Sources**: **Verify Files**, **Force Reinstall / Repair**, and custom feed
   or repository overrides.
 
-When an update is found in-game, a compact banner shows the version range and archive size with
-**Update Now**, **Next Launch**, **Skip Version**, and **Later**. The launcher exposes the same
-verified flow from the command line via `--check-update` and `--download-update`.
+When an update is found in-game, a calm centered card (decoupled from internal game resolution and
+scaled for Steam Deck 1280×800 readability) shows the version range, archive size, **SHA-256
+Verified** badge, 3 concise highlights with an expandable **View Full Release Notes** disclosure,
+and **Update & Restart**, **Remind Later**, and **Skip This Version**. During an active update, the
+card transitions to a live progress bar with non-blocking **Cancel** and safe error fallback. The
+launcher exposes the same verified flow from the command line via `--check-update` and
+`--download-update`.
 
 ## Command-line update tools
 

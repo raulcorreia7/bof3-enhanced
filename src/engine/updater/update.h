@@ -246,12 +246,26 @@ struct UpdateDirectories
 [[nodiscard]] UpdateApplyResult RollbackUpdate(const std::filesystem::path& install_dir,
                                                const std::filesystem::path& backup_dir);
 
+struct ReleaseHighlightSummary
+{
+    std::vector<std::string> highlights;
+    std::string full_notes;
+    bool has_more = false;
+};
+
 [[nodiscard]] std::string StripVersionBuildMetadata(std::string_view version);
 
 [[nodiscard]] std::string FormatPlayerChangelog(std::string_view raw_notes,
                                                 std::size_t max_chars = 0U);
 
+[[nodiscard]] ReleaseHighlightSummary ExtractReleaseHighlights(std::string_view raw_notes,
+                                                               std::size_t max_bullets = 3U,
+                                                               std::size_t max_bullet_chars = 96U);
+
 [[nodiscard]] std::string FormatUpdateSize(std::size_t bytes);
+
+[[nodiscard]] std::string FormatUpdateProgressText(std::size_t downloaded_bytes,
+                                                   std::size_t total_bytes, float fraction);
 
 void MarkExecutable(const std::filesystem::path& path);
 

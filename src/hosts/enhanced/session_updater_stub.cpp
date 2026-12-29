@@ -52,6 +52,8 @@ void SessionUpdater::ForceReinstallAsync() {}
 
 void SessionUpdater::VerifyFilesAsync() {}
 
+void SessionUpdater::Cancel() {}
+
 void SessionUpdater::SkipVersion(std::string_view) {}
 
 void SessionUpdater::ClearSkippedVersion() {}
@@ -68,6 +70,11 @@ std::string SessionUpdater::StatusSummary() const
 std::optional<ui::UpdatePromptInfo> SessionUpdater::PollPrompt()
 {
     return std::nullopt;
+}
+
+ui::UpdateProgressInfo SessionUpdater::Progress() const
+{
+    return {};
 }
 
 UpdateLifecyclePhase SessionUpdater::LifecyclePhase() const noexcept

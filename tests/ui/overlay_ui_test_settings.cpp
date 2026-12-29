@@ -872,11 +872,49 @@ void TestNavigationStateMachines()
     const ui::Canvas canvas(gui.backend.get(), ui::MakeFrame(size, 1.0F, {}));
     CheckMenuInteractionStateMachine(canvas);
     ui::detail::UpdatePromptState prompt;
-    ui::UpdatePromptInfo info{
-        .current_version = "1", .latest_version = "2", .title = {}, .summary = {}};
+    ui::UpdatePromptInfo info{.current_version = "0.14.1",
+                              .latest_version = "0.15.0",
+                              .title = "Release 0.15.0",
+                              .summary = "Smoother Steam Deck menus.",
+                              .release_notes = "## Highlights\n"
+                                               "- Improved **Steam Deck** readability (`#306`).\n"
+                                               "- Faster asset loading (deadbeef1234) (#412).\n"
+                                               "- Better controller focus feedback.\n"
+                                               "- Extra line triggering disclosure toggle.\n"
+                                               "SHA256SUMS: abcdef",
+                              .asset_size = 28U * 1024U * 1024U};
     prompt.Show(info);
     ui::detail::DrawUpdatePromptBanner(canvas, prompt, ui::MakeNeutralTheme());
-    CHECK(prompt.button_rects.size() == 4U);
+    CHECK(prompt.button_rects.size() == 3U);
+    CHECK(prompt.choices[0] == ui::detail::UpdatePromptChoice::UpdateNow);
+    CHECK(prompt.choices[1] == ui::detail::UpdatePromptChoice::Later);
+    CHECK(prompt.choices[2] == ui::detail::UpdatePromptChoice::SkipVersion);
+    CHECK(prompt.highlights.size() <= 3U);
+    CHECK(prompt.has_expandable_notes);
+    CHECK_FALSE(prompt.notes_toggle_rect.Empty());
+    prompt.ToggleNotes();
+    CHECK(prompt.notes_expanded);
+    ui::detail::DrawUpdatePromptBanner(canvas, prompt, ui::MakeNeutralTheme());
+
+    prompt.SetProgress({.phase = "Downloading",
+                        .version = "v0.15.0",
+                        .error = {},
+                        .downloaded_bytes = 14U * 1024U * 1024U,
+                        .total_bytes = 28U * 1024U * 1024U,
+                        .fraction = 0.5F,
+                        .active = true});
+    ui::detail::DrawUpdatePromptBanner(canvas, prompt, ui::MakeNeutralTheme());
+    CHECK(prompt.choices.size() == 1U);
+    CHECK(prompt.choices[0] == ui::detail::UpdatePromptChoice::Cancel);
+    CHECK_FALSE(prompt.progress_bar_rect.Empty());
+
+    prompt.SetProgress(
+        {.phase = "Failed", .version = "v0.15.0", .error = "Checksum mismatch", .failed = true});
+    ui::detail::DrawUpdatePromptBanner(canvas, prompt, ui::MakeNeutralTheme());
+    CHECK(prompt.choices.size() == 2U);
+    CHECK(prompt.choices[0] == ui::detail::UpdatePromptChoice::TryAgain);
+    CHECK(prompt.choices[1] == ui::detail::UpdatePromptChoice::Later);
+
     prompt.Dismiss();
     CHECK(!prompt.ShouldPresent(info));
     info.pending_ready = true;
@@ -892,6 +930,79 @@ void TestNavigationStateMachines()
     CHECK((prompt.choices.size() == 1U &&
            prompt.choices.front() == ui::detail::UpdatePromptChoice::Later));
     gui.End();
+
+    // Steam Deck 1280x800 typography floor, 3-tier resolution independence, and multi-aspect
+    // bounds.
+    const std::array<ui::Vec2, 5> aspects = {{
+        {1024.0F, 768.0F}, // 4:3
+        {1280.0F, 800.0F}, // 16:10 Steam Deck
+        {1920.0F, 1080.0F}, // 16:9
+        {2560.0F, 1080.0F}, // 21:9
+        {3840.0F, 1080.0F}, // 32:9
+    }};
+    float deck_w = 0.0F;
+    float w1080_w = 0.0F;
+    ui::Rect game_low_card{};
+    ui::Rect game_high_card{};
+    for (const ui::Vec2 view : aspects)
+    {
+        Gui ag;
+        ag.Begin(view);
+        const ui::UITheme theme = ui::MakeNeutralTheme();
+        const ui::UIFrame f = ui::MakeFrame(view, 1.0F, {0.0F, 0.0F, 320.0F, 240.0F});
+        const ui::Canvas c(ag.backend.get(), f);
+        ui::detail::UpdatePromptState p;
+        ui::UpdatePromptInfo sample = info;
+        sample.pending_ready = false;
+        p.Show(sample);
+        ui::detail::DrawUpdatePromptBanner(c, p, theme);
+        CHECK(p.card_rect.Inside(f.Window()));
+        const float inset = p.metrics.handheld ? 0.05F : 0.035F;
+        CHECK(p.card_rect.x0 >= (view.x * inset) - 1.0F);
+        CHECK(p.card_rect.x1 <= (view.x * (1.0F - inset)) + 1.0F);
+        CHECK(p.card_rect.y0 >= (view.y * inset) - 1.0F);
+        CHECK(p.card_rect.y1 <= (view.y * (1.0F - inset)) + 1.0F);
+        for (std::size_t i = 0U; i < p.button_rects.size(); ++i)
+        {
+            CHECK(p.button_rects[i].Inside(p.card_rect));
+            for (std::size_t j = i + 1U; j < p.button_rects.size(); ++j)
+            {
+                CHECK_FALSE(p.button_rects[i].Overlaps(p.button_rects[j]));
+            }
+        }
+        if (view.x == 1280.0F && view.y == 800.0F)
+        {
+            CHECK(p.metrics.handheld);
+            CHECK(p.metrics.title_font_px >= 26.0F);
+            CHECK(p.metrics.body_font_px >= 18.0F);
+            CHECK(p.metrics.button_font_px >= 16.0F);
+            CHECK(p.metrics.button_height_px >= 48.0F);
+            deck_w = p.card_rect.W();
+            game_low_card = p.card_rect;
+
+            const ui::UIFrame f_hi = ui::MakeFrame(view, 1.0F, {0.0F, 0.0F, 2560.0F, 1920.0F});
+            const ui::Canvas c_hi(ag.backend.get(), f_hi);
+            ui::detail::UpdatePromptState p_hi;
+            p_hi.Show(sample);
+            ui::detail::DrawUpdatePromptBanner(c_hi, p_hi, theme);
+            game_high_card = p_hi.card_rect;
+            CHECK(game_low_card.x0 == doctest::Approx(game_high_card.x0));
+            CHECK(game_low_card.y0 == doctest::Approx(game_high_card.y0));
+            CHECK(game_low_card.x1 == doctest::Approx(game_high_card.x1));
+            CHECK(game_low_card.y1 == doctest::Approx(game_high_card.y1));
+            CHECK(p.metrics.body_font_px == doctest::Approx(p_hi.metrics.body_font_px));
+        }
+        if (view.x == 1920.0F && view.y == 1080.0F)
+        {
+            w1080_w = p.card_rect.W();
+        }
+        if (view.x >= 2560.0F)
+        {
+            CHECK(p.card_rect.W() == doctest::Approx(w1080_w));
+        }
+        ag.End();
+    }
+    CHECK(deck_w > 0.0F);
 }
 
 void TestNavigationRepeatAndCyclicTabs()
