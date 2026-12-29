@@ -5,6 +5,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -90,6 +91,15 @@ struct SpriteGroup
     SpriteJoint first;
 };
 
+// An outline follows one moving joint. A different joint can own the
+// outline in another stance, e.g. when a wing folds over the spine.
+struct SpriteContour
+{
+    SpriteJoint parent;
+    std::span<const psx::SpriteCell> cells;
+    std::optional<SpriteJoint> unless_present{};
+};
+
 // Select a pose in the mounted bank. A staged battle slot holds a single
 // animation record, while directory banks contain sections of actions.
 struct SpriteCompletion
@@ -102,6 +112,8 @@ struct SpriteCompletion
     std::uint16_t slot_bytes = 0;
     // A mounted pack can supply a counted donor pose without editing active scripts.
     std::span<const std::uint8_t> donor_override{};
+    // The first contour names the one packet that submits the whole outline.
+    std::span<const SpriteContour> contours{};
 };
 
 struct WideBossFraming
@@ -109,6 +121,7 @@ struct WideBossFraming
     SpriteCompletion sprite;
     std::int8_t anchor = SceneAnchorCenter;
     std::uint8_t top_extent = 0;
+    std::uint8_t left_extent = 0;
 };
 
 [[nodiscard]] const WideBossFraming* BossFraming(std::uint16_t area) noexcept;

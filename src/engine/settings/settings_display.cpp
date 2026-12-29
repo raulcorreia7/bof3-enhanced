@@ -569,9 +569,8 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .label = "Wide Boss Framing",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Give large bosses more room on wide screens with Diorama Details.",
-        .menu_help =
-            "Reveal hidden edges of large bosses while preserving the original camera and scale.",
+        .help = "Give large bosses more room on wide screens.",
+        .menu_help = "Extend cropped wings and adjust framing without resizing the boss.",
         .default_bool = true,
         .get_bool = &GetBoolField<&Settings::wide_boss_framing>,
         .set_bool = &SetBoolField<&Settings::wide_boss_framing>,

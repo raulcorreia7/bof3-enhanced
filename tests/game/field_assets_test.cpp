@@ -320,6 +320,23 @@ TEST_CASE("A wide pose borrows only missing animation cells from the mounted sec
     CHECK(bof3::CompleteSpritePose(pack, malformed, kOpen, parent, cells) == 2);
     pack.donor_override = pack.donor_override.first<1>();
     CHECK(bof3::CompleteSpritePose(pack, scripts, kOpen, parent, cells) == 0);
+
+    // A native outer strip in the folded stance leaves only the new tip to draw.
+    constexpr psx::SpriteCell tip[] = {{-138, -28, 152, 200, 8, 16}, {-139, -14, 152, 214, 1, 2}};
+    const bof3::SpriteContour edge[] = {{groups[0].parent, tip}};
+    const bof3::SpriteCompletion outline{.contours = edge};
+    CHECK(bof3::CompleteSpritePose(outline, scripts, kOpen, parent, cells) == 2);
+    CHECK(bof3::CompleteSpritePose(outline, scripts, kFolded, parent, cells) == 1);
+    CHECK(cells[0].x == -139);
+    CHECK(bof3::CompleteSpritePose(outline, malformed, kFolded, parent, cells) == 0);
+    CHECK(bof3::CompleteSpritePose(outline, scripts, kOpen, parent, std::span(cells).first<1>()) ==
+          0);
+    const bof3::SpriteContour alternate[] = {{groups[0].parent, tip, groups[0].first},
+                                             {groups[0].first, std::span(tip).last<1>()}};
+    const bof3::SpriteCompletion selected{.contours = alternate};
+    CHECK(bof3::CompleteSpritePose(selected, scripts, kFolded, parent, cells) == 1);
+    CHECK(cells[0].x == tip[1].x - 138);
+    CHECK(cells[0].y == tip[1].y - 28);
 }
 
 TEST_CASE("Malformed area script layouts cannot grant a step edit")

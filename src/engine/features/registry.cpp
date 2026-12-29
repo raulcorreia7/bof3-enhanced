@@ -381,6 +381,7 @@ VideoFilterState NeutralVideoFilterState() noexcept
     v.post_aa_mode = 0;
     v.display_effect = 0;
     v.battle_occlusion_reveal = 0;
+    v.wide_boss_framing = false;
     v.hdr_mode = 0;
     v.tonemap_mode = 0;
     v.aa_mode = 0;
@@ -409,6 +410,7 @@ void VideoFiltersSystem::OnSettings(const Settings& settings)
     m_state.video.modern_shadows = settings.modern_shadows && enhanced;
     m_state.video.modern_lighting = settings.modern_lighting && enhanced;
     m_state.video.diorama_details = settings.diorama_details && enhanced;
+    m_state.video.wide_boss_framing = settings.wide_boss_framing && enhanced;
     m_state.video.base_light = enhanced ? settings.base_light : 100;
     m_state.flash_reduction = settings.flash_reduction;
     m_state.impact_motion = m_state.video.diorama_details && !settings.reduced_motion &&
