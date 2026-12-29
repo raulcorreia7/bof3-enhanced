@@ -277,6 +277,35 @@ endif()
 add_library(bof3_code_enhanced INTERFACE)
 target_link_libraries(bof3_code_enhanced INTERFACE bof3_code)
 
+function(bof3_link_static_game_module target)
+    target_sources(
+        "${target}"
+        PRIVATE
+            "${PROJECT_SOURCE_DIR}/src/games/bof3/qol/desert_directions.cpp"
+            "${PROJECT_SOURCE_DIR}/src/games/bof3/title/enhanced.cpp"
+    )
+    target_link_libraries(
+        "${target}"
+        PRIVATE
+            bof3_game
+            bof3_game_save
+            bof3_game_ui_skin
+            bof3_title_menu
+            bof3_dev_room
+            bof3_code_enhanced
+    )
+    if(TARGET bof3_gameplay)
+        target_link_libraries("${target}" PRIVATE bof3_gameplay)
+    endif()
+    if(BOF3_SIM)
+        target_compile_definitions("${target}" PRIVATE ENHANCED_WITH_SIM=1)
+        target_link_libraries("${target}" PRIVATE bof3_game_sim bof3_sim_glue)
+    endif()
+    if(TARGET content::retail)
+        target_link_libraries("${target}" PRIVATE content::retail)
+    endif()
+endfunction()
+
 function(bof3_define_shared_game_module)
     cmake_parse_arguments(ARG "" "ENGINE" "" ${ARGN})
     add_library(bof3_game_module SHARED "${PROJECT_SOURCE_DIR}/src/games/bof3/module_entry.cpp"

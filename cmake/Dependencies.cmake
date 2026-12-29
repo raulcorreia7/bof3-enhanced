@@ -158,6 +158,10 @@ target_include_directories(
     SYSTEM
     INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/unordered_dense/include"
 )
+if(EMSCRIPTEN)
+    # Vendored unordered_dense.h calls unqualified abort() under -fno-exceptions without including <stdlib.h>.
+    target_compile_options(ankerl_unordered_dense INTERFACE "SHELL:-include stdlib.h")
+endif()
 add_library(ankerl::unordered_dense ALIAS ankerl_unordered_dense)
 
 add_library(wuffs_headers INTERFACE)

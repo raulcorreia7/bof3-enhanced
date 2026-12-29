@@ -643,11 +643,11 @@ namespace
 
 struct ConfigKeyPairHash
 {
-    [[nodiscard]] std::size_t
+    [[nodiscard]] std::uint64_t
     operator()(const std::pair<std::string_view, std::string_view>& key) const noexcept
     {
-        const std::size_t h1 = ankerl::unordered_dense::hash<std::string_view>{}(key.first);
-        const std::size_t h2 = ankerl::unordered_dense::hash<std::string_view>{}(key.second);
+        const std::uint64_t h1 = ankerl::unordered_dense::hash<std::string_view>{}(key.first);
+        const std::uint64_t h2 = ankerl::unordered_dense::hash<std::string_view>{}(key.second);
         return h1 ^ (h2 + 0x9e3779b97f4a7c15ULL + (h1 << 6U) + (h1 >> 2U));
     }
 };

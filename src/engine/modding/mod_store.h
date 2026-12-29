@@ -289,7 +289,33 @@ public:
         }
     }
 
-    [[nodiscard]] bool Transition(PackStatus next, std::string error = {});
+    [[nodiscard]] bool Transition(PackStatus next, std::string error = {})
+    {
+        if (!CanTransition(m_state, next, m_prior_stable))
+        {
+            return false;
+        }
+        if (m_state == PackStatus::NotInstalled || m_state == PackStatus::Installed)
+        {
+            m_prior_stable = m_state;
+        }
+        m_state = next;
+        if (!modding::IsBusy(next))
+        {
+            m_transfer_phase = PackTransferPhase::Idle;
+        }
+        if (next == PackStatus::Installed || next == PackStatus::NotInstalled)
+        {
+            m_prior_stable = next;
+            m_last_error.clear();
+        }
+        else if (next == PackStatus::Failed)
+        {
+            m_last_error = error.empty() ? std::string("Operation failed") : std::move(error);
+        }
+        ++m_revision;
+        return true;
+    }
 
     [[nodiscard]] bool StartInstall() { return Transition(PackStatus::Installing); }
 
@@ -299,12 +325,74 @@ public:
 
     [[nodiscard]] bool StartRemove() { return Transition(PackStatus::Removing); }
 
-    [[nodiscard]] bool Finish();
-    [[nodiscard]] bool Fail(std::string error);
-    [[nodiscard]] bool Revert();
-    [[nodiscard]] bool SetFailed(PackStatus prior_stable, std::string error);
-    void SyncInstalled(bool installed);
-    void SetTransferPhase(PackTransferPhase phase) noexcept;
+    [[nodiscard]] bool Finish()
+    {
+        if (!IsBusy())
+        {
+            return false;
+        }
+        return Transition(m_state == PackStatus::Removing ? PackStatus::NotInstalled
+                                                          : PackStatus::Installed);
+    }
+
+    [[nodiscard]] bool Fail(std::string error)
+    {
+        return IsBusy() && Transition(PackStatus::Failed, std::move(error));
+    }
+
+    [[nodiscard]] bool Revert()
+    {
+        if (m_state != PackStatus::Failed)
+        {
+            return false;
+        }
+        m_state = m_prior_stable;
+        m_transfer_phase = PackTransferPhase::Idle;
+        ++m_revision;
+        return true;
+    }
+
+    [[nodiscard]] bool SetFailed(PackStatus prior_stable, std::string error)
+    {
+        if (prior_stable != PackStatus::NotInstalled && prior_stable != PackStatus::Installed)
+        {
+            return false;
+        }
+        m_prior_stable = prior_stable;
+        m_state = PackStatus::Failed;
+        m_transfer_phase = PackTransferPhase::Idle;
+        m_last_error = error.empty() ? std::string("Operation failed") : std::move(error);
+        ++m_revision;
+        return true;
+    }
+
+    void SyncInstalled(bool installed)
+    {
+        if (IsBusy())
+        {
+            return;
+        }
+        const PackStatus target = installed ? PackStatus::Installed : PackStatus::NotInstalled;
+        if (m_state == PackStatus::Failed)
+        {
+            m_prior_stable = target;
+            return;
+        }
+        if (m_state != target)
+        {
+            (void)Transition(target);
+        }
+    }
+
+    void SetTransferPhase(PackTransferPhase phase) noexcept
+    {
+        if (m_transfer_phase == phase)
+        {
+            return;
+        }
+        m_transfer_phase = phase;
+        ++m_revision;
+    }
 
     [[nodiscard]] PackStatus Status() const noexcept { return m_state; }
 
