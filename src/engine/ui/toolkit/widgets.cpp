@@ -583,7 +583,18 @@ void DrawThemedPanel(const Canvas& c, const Rect& rect, const ui::UITheme& theme
         DrawGameWindow(c, rect, theme, alpha, 0, false);
         return;
     }
-    if (theme.HasSkin())
+    if (theme.layout_style == UILayoutStyle::Classic)
+    {
+        const float r = std::min(radius, c.Px(theme.radius_sm));
+        const float th = std::max(1.0F, c.Px(1.0F));
+        c.Fill(rect, Color(theme.backdrop, alpha), r);
+        c.Border(rect, Color(theme.border, alpha), th * 1.5F, r);
+        c.Border(rect.Inset(th * 2.5F),
+                 Color(theme.accent, alpha * (theme.strong_focus_outline ? 0.65F : 0.32F)), th,
+                 std::max(0.0F, r - th));
+        return;
+    }
+    if (theme.HasSkin() && theme.mod_theme_active && theme.sprite_overrides != nullptr)
     {
         const float scale = std::max(1.0F, c.Frame().scale * kFrameBorderScale);
         const Color32 tile_tint = Color(Color4{1.0F, 1.0F, 1.0F, kTileBgTintAlpha}, alpha);
@@ -595,8 +606,22 @@ void DrawThemedPanel(const Canvas& c, const Rect& rect, const ui::UITheme& theme
         c.DrawNineSlice(theme.skin_tex, rect, scaled, frame_tint);
         return;
     }
+    // Modern / Compact / Handheld: soft layered translucent card (non-boxy).
+    const float shadow_pad = c.Px(theme.strong_focus_outline ? 2.0F : 3.0F);
+    const Rect shadow_rect{rect.x0 - (shadow_pad * kWidgetsHalf), rect.y0 + shadow_pad,
+                           rect.x1 + (shadow_pad * kWidgetsHalf), rect.y1 + (shadow_pad * 1.4F)};
+    c.Fill(shadow_rect, Color(theme.shadow, alpha * 0.65F), radius + shadow_pad);
     c.Fill(rect, Color(theme.backdrop, alpha), radius);
-    c.Border(rect, Color(theme.border, alpha), 1.0F, radius);
+    const float hi_pad = std::min(radius, rect.W() * 0.25F);
+    if (rect.x1 - hi_pad > rect.x0 + hi_pad)
+    {
+        const float hi_alpha = theme.strong_focus_outline ? 0.45F : 0.14F;
+        c.Line({rect.x0 + hi_pad, rect.y0 + 1.0F}, {rect.x1 - hi_pad, rect.y0 + 1.0F},
+               Color(theme.text_primary, alpha * hi_alpha), std::max(1.0F, c.Px(1.0F)));
+    }
+    const float border_alpha = theme.strong_focus_outline ? 0.95F : 0.45F;
+    const float border_w = theme.strong_focus_outline ? std::max(2.0F, c.Px(2.0F)) : 1.0F;
+    c.Border(rect, Color(theme.border, alpha * border_alpha), border_w, radius);
 }
 
 void DrawFocusFrame(const Canvas& c, const Rect& rect, const ui::UITheme& theme, float alpha,
@@ -612,8 +637,28 @@ void DrawFocusFrame(const Canvas& c, const Rect& rect, const ui::UITheme& theme,
         return;
     }
     const Rect r = rect.Inset(1.0F);
-    c.Fill(r, Color(theme.accent_tint, alpha), radius);
-    c.Border(r, Color(theme.accent, alpha), c.Px(kFocusBorderPx), radius);
+    const float pulse = (theme.motion_feel == UIMotionFeel::Fluid && !theme.flash_reduction)
+                            ? (0.92F + (0.08F * std::sin(theme.anim_time_sec * 3.14159F)))
+                            : 1.0F;
+    c.Fill(r, Color(theme.accent_tint, alpha * pulse), radius);
+    // Non-color focus indicator (XAG 101/102): shape-based left accent pill + distinct outline.
+    const bool bold = theme.strong_focus_outline;
+    const float bar_w =
+        c.Px(bold ? 4.5F : (theme.layout_style == UILayoutStyle::Handheld ? 4.0F : 3.0F));
+    const float bar_pad_y = std::min(r.H() * 0.24F, std::max(3.0F, radius * 0.65F));
+    const float bar_x0 = r.x0 + c.Px(2.0F);
+    const Rect pill{bar_x0, r.y0 + bar_pad_y, std::min(r.x1, bar_x0 + bar_w), r.y1 - bar_pad_y};
+    if (!pill.Empty())
+    {
+        c.Fill(pill, Color(theme.accent, alpha), bar_w * kWidgetsHalf);
+    }
+    const float border_w = c.Px(bold ? 3.0F : 1.5F);
+    c.Border(r, Color(theme.accent, alpha * (bold ? 1.0F : 0.85F)), border_w, radius);
+    if (bold)
+    {
+        c.Border(r.Inset(border_w + 1.0F), Color(theme.text_primary, alpha * 0.45F), 1.0F,
+                 std::max(0.0F, radius - border_w));
+    }
 }
 
 void DrawCursorSprite(const Canvas& c, Vec2 tip_right_center, float font, const ui::UITheme& theme,
@@ -823,6 +868,345 @@ std::vector<std::string> WrapTextLines(const Canvas& c, std::string_view text, f
     return WrapTextLines(
         text, max_w, [&](std::string_view s) { return MeasureUIText(c, s, size, theme).x; },
         options);
+}
+
+namespace
+{
+constexpr Color4 HexColor(std::uint32_t rgb, float alpha = 1.0F) noexcept
+{
+    constexpr float kInv255 = 1.0F / 255.0F;
+    return {static_cast<float>((rgb >> 16U) & 0xFFU) * kInv255,
+            static_cast<float>((rgb >> 8U) & 0xFFU) * kInv255,
+            static_cast<float>(rgb & 0xFFU) * kInv255, alpha};
+}
+
+float LinearizeChannel(float c) noexcept
+{
+    const float clamped = core::math::Clamp(c, 0.0F, 1.0F);
+    return clamped <= 0.04045F ? (clamped / 12.92F) : std::pow((clamped + 0.055F) / 1.055F, 2.4F);
+}
+} // namespace
+
+UILayoutSpec ResolveLayoutSpec(UILayoutStyle style) noexcept
+{
+    switch (style)
+    {
+    case UILayoutStyle::Compact:
+        return {
+            .panel_width_frac = 0.64F,
+            .panel_height_frac = 0.76F,
+            .panel_max_width_px = 780.0F,
+            .panel_max_height_px = 560.0F,
+            .preview_width_frac = 0.22F,
+            .preview_min_width_px = 200.0F,
+            .preview_max_width_px = 300.0F,
+            .safe_inset_frac = 0.035F,
+            .max_card_aspect = 1.78F,
+            .min_font_px = 12.0F,
+            .row_height_scale = 0.86F,
+            .pad_px = 12.0F,
+            .radius_sm = 5.0F,
+            .radius_md = 8.0F,
+            .radius_lg = 10.0F,
+            .space_xs = 3.0F,
+            .space_sm = 6.0F,
+            .space_md = 10.0F,
+            .space_lg = 16.0F,
+        };
+    case UILayoutStyle::Handheld:
+        return {
+            .panel_width_frac = 0.86F,
+            .panel_height_frac = 0.86F,
+            .panel_max_width_px = 980.0F,
+            .panel_max_height_px = 680.0F,
+            .preview_width_frac = 0.27F,
+            .preview_min_width_px = 256.0F,
+            .preview_max_width_px = 380.0F,
+            .safe_inset_frac = 0.05F, // SMPTE ST 2046-1 90% Title Safe per side.
+            .max_card_aspect = 1.78F,
+            .min_font_px = 15.0F,
+            .row_height_scale = 1.16F,
+            .pad_px = 20.0F,
+            .radius_sm = 8.0F,
+            .radius_md = 12.0F,
+            .radius_lg = 16.0F,
+            .space_xs = 5.0F,
+            .space_sm = 10.0F,
+            .space_md = 16.0F,
+            .space_lg = 26.0F,
+        };
+    case UILayoutStyle::Classic:
+        return {
+            .panel_width_frac = 0.78F,
+            .panel_height_frac = 0.84F,
+            .panel_max_width_px = 900.0F,
+            .panel_max_height_px = 640.0F,
+            .preview_width_frac = 0.27F,
+            .preview_min_width_px = 240.0F,
+            .preview_max_width_px = 350.0F,
+            .safe_inset_frac = 0.04F,
+            .max_card_aspect = 1.78F,
+            .min_font_px = 12.0F,
+            .row_height_scale = 0.96F,
+            .pad_px = 14.0F,
+            .radius_sm = 2.0F,
+            .radius_md = 3.0F,
+            .radius_lg = 4.0F,
+            .space_xs = 4.0F,
+            .space_sm = 8.0F,
+            .space_md = 12.0F,
+            .space_lg = 20.0F,
+        };
+    case UILayoutStyle::Modern:
+    default:
+        return {
+            .panel_width_frac = 0.76F,
+            .panel_height_frac = 0.84F,
+            .panel_max_width_px = 920.0F,
+            .panel_max_height_px = 640.0F,
+            .preview_width_frac = 0.27F,
+            .preview_min_width_px = 240.0F,
+            .preview_max_width_px = 360.0F,
+            .safe_inset_frac = 0.035F, // SMPTE ST 2046-1 93% Action Safe per side.
+            .max_card_aspect = 1.78F,
+            .min_font_px = 12.0F,
+            .row_height_scale = 1.0F,
+            .pad_px = 18.0F,
+            .radius_sm = 6.0F,
+            .radius_md = 10.0F,
+            .radius_lg = 14.0F,
+            .space_xs = 4.0F,
+            .space_sm = 8.0F,
+            .space_md = 14.0F,
+            .space_lg = 22.0F,
+        };
+    }
+}
+
+void ApplyLayoutStyle(UITheme& theme, UILayoutStyle style) noexcept
+{
+    const UILayoutSpec spec = ResolveLayoutSpec(style);
+    theme.layout_style = style;
+    theme.radius_sm = spec.radius_sm;
+    theme.radius_md = spec.radius_md;
+    theme.radius_lg = spec.radius_lg;
+    theme.space_xs = spec.space_xs;
+    theme.space_sm = spec.space_sm;
+    theme.space_md = spec.space_md;
+    theme.space_lg = spec.space_lg;
+}
+
+void ApplyThemeStyle(UITheme& theme, UIThemeStyle style) noexcept
+{
+    theme.theme_style = style;
+    theme.strong_focus_outline = false;
+    switch (style)
+    {
+    case UIThemeStyle::ChrysmAzure:
+        theme.backdrop = HexColor(0x0B1426U, 0.92F);
+        theme.rail = HexColor(0x101D36U, 0.96F);
+        theme.card = HexColor(0x152544U, 0.96F);
+        theme.card_active = HexColor(0x1F355EU, 1.0F);
+        theme.border = HexColor(0x6B624BU, 1.0F);
+        theme.accent = HexColor(0xE8CA7AU, 1.0F);
+        theme.accent_tint = HexColor(0xE8CA7AU, 0.16F);
+        theme.text_primary = HexColor(0xF1EDE0U, 1.0F);
+        theme.text_secondary = HexColor(0xB6C3DCU, 1.0F);
+        theme.text_muted = HexColor(0x99ABC9U, 1.0F);
+        theme.danger = HexColor(0xEC8476U, 1.0F);
+        theme.surface_elevated = HexColor(0x1B2E52U, 0.99F);
+        theme.surface_top = HexColor(0x17294CU, 0.96F);
+        theme.surface_bottom = HexColor(0x0F1C34U, 0.96F);
+        theme.info = HexColor(0x56B4E9U, 1.0F);
+        theme.success = HexColor(0x22B58AU, 1.0F);
+        theme.warning = HexColor(0xF0E442U, 1.0F);
+        theme.error = HexColor(0xE07232U, 1.0F);
+        theme.code_bg = HexColor(0x091120U, 0.96F);
+        theme.code_text = HexColor(0xD5E3F8U, 1.0F);
+        theme.quote_rail = HexColor(0xE8CA7AU, 0.85F);
+        theme.table_stripe = HexColor(0x1B2D4FU, 0.55F);
+        break;
+    case UIThemeStyle::WarmPaper:
+        theme.backdrop = HexColor(0x181512U, 0.92F);
+        theme.rail = HexColor(0x201B17U, 0.96F);
+        theme.card = HexColor(0x27211CU, 0.96F);
+        theme.card_active = HexColor(0x362E26U, 1.0F);
+        theme.border = HexColor(0x6B5B4DU, 1.0F);
+        theme.accent = HexColor(0xE5A952U, 1.0F);
+        theme.accent_tint = HexColor(0xE5A952U, 0.15F);
+        theme.text_primary = HexColor(0xEDE5D6U, 1.0F);
+        theme.text_secondary = HexColor(0xC6B8A3U, 1.0F);
+        theme.text_muted = HexColor(0xB3A38EU, 1.0F);
+        theme.danger = HexColor(0xE3826BU, 1.0F);
+        theme.surface_elevated = HexColor(0x2E2721U, 0.99F);
+        theme.surface_top = HexColor(0x2B241EU, 0.96F);
+        theme.surface_bottom = HexColor(0x1E1915U, 0.96F);
+        theme.info = HexColor(0x70BBE8U, 1.0F);
+        theme.success = HexColor(0x36BC94U, 1.0F);
+        theme.warning = HexColor(0xE8B44CU, 1.0F);
+        theme.error = HexColor(0xE07232U, 1.0F);
+        theme.code_bg = HexColor(0x14110EU, 0.96F);
+        theme.code_text = HexColor(0xEDE0C9U, 1.0F);
+        theme.quote_rail = HexColor(0xE5A952U, 0.85F);
+        theme.table_stripe = HexColor(0x2F2721U, 0.55F);
+        break;
+    case UIThemeStyle::HighContrast:
+        theme.strong_focus_outline = true;
+        theme.backdrop = HexColor(0x080A0EU, 0.96F);
+        theme.rail = HexColor(0x0E1117U, 0.99F);
+        theme.card = HexColor(0x12161EU, 0.99F);
+        theme.card_active = HexColor(0x1E2636U, 1.0F);
+        theme.border = HexColor(0x7A889EU, 1.0F);
+        theme.accent = HexColor(0xF0E442U, 1.0F);
+        theme.accent_tint = HexColor(0xF0E442U, 0.22F);
+        theme.text_primary = HexColor(0xF2F4F0U, 1.0F); // Soft off-white, zero harsh #FFFFFF.
+        theme.text_secondary = HexColor(0xCBD3DFU, 1.0F);
+        theme.text_muted = HexColor(0xB4BECDU, 1.0F);
+        theme.danger = HexColor(0xF2854EU, 1.0F);
+        theme.surface_elevated = HexColor(0x181E29U, 1.0F);
+        theme.surface_top = HexColor(0x161B25U, 0.99F);
+        theme.surface_bottom = HexColor(0x0C0F14U, 0.99F);
+        theme.info = HexColor(0x56B4E9U, 1.0F);
+        theme.success = HexColor(0x2AD1A2U, 1.0F);
+        theme.warning = HexColor(0xF0E442U, 1.0F);
+        theme.error = HexColor(0xF2854EU, 1.0F);
+        theme.code_bg = HexColor(0x06080BU, 0.99F);
+        theme.code_text = HexColor(0xE8EEF6U, 1.0F);
+        theme.quote_rail = HexColor(0xF0E442U, 0.95F);
+        theme.table_stripe = HexColor(0x1B2230U, 0.65F);
+        break;
+    case UIThemeStyle::MidnightSlate:
+    default:
+        theme.backdrop = HexColor(0x0D1118U, 0.88F);
+        theme.rail = HexColor(0x131822U, 0.96F);
+        theme.card = HexColor(0x171E2AU, 0.96F);
+        theme.card_active = HexColor(0x1E2A3DU, 1.0F);
+        theme.border = HexColor(0x465672U, 1.0F);
+        theme.accent = HexColor(0x63B3EDU, 1.0F);
+        theme.accent_tint = HexColor(0x63B3EDU, 0.14F);
+        theme.text_primary = HexColor(0xE6ECF5U, 1.0F);
+        theme.text_secondary = HexColor(0x9AA8BEU, 1.0F);
+        theme.text_muted = HexColor(0x8A9BB5U, 1.0F);
+        theme.danger = HexColor(0xE57373U, 1.0F);
+        theme.surface_elevated = HexColor(0x1C2535U, 0.99F);
+        theme.surface_top = HexColor(0x1A2230U, 0.96F);
+        theme.surface_bottom = HexColor(0x111620U, 0.96F);
+        theme.info = HexColor(0x56B4E9U, 1.0F);
+        theme.success = HexColor(0x22B58AU, 1.0F);
+        theme.warning = HexColor(0xE69F00U, 1.0F);
+        theme.error = HexColor(0xE07232U, 1.0F);
+        theme.code_bg = HexColor(0x0A0E14U, 0.96F);
+        theme.code_text = HexColor(0xCFE0F5U, 1.0F);
+        theme.quote_rail = HexColor(0x63B3EDU, 0.85F);
+        theme.table_stripe = HexColor(0x1C2636U, 0.55F);
+        break;
+    }
+}
+
+float MotionFadeSpeedPerSec(UIMotionFeel feel, bool flash_reduction) noexcept
+{
+    if (flash_reduction || feel == UIMotionFeel::Instant)
+    {
+        return 0.0F; // 0ms immediate snap.
+    }
+    if (feel == UIMotionFeel::Fluid)
+    {
+        return 1.0F / 0.18F; // 180ms silky transition within 100-300ms bound.
+    }
+    return 1.0F / 0.083F; // 83ms crisp response (<= 100ms NN/g limit).
+}
+
+float StepMotionSpring(float current, float& velocity, float target, float dt_sec,
+                       UIMotionFeel feel, bool flash_reduction) noexcept
+{
+    if (flash_reduction || feel == UIMotionFeel::Instant || dt_sec <= 0.0F)
+    {
+        velocity = 0.0F;
+        return target;
+    }
+    // Semi-implicit critically/gently damped spring; interruptible with zero lockout.
+    const float omega = feel == UIMotionFeel::Fluid ? 28.0F : 42.0F;
+    const float zeta = feel == UIMotionFeel::Fluid ? 0.88F : 1.0F;
+    const float clamped_dt = std::min(dt_sec, 0.05F);
+    const float disp = current - target;
+    const float accel = (-omega * omega * disp) - (2.0F * zeta * omega * velocity);
+    velocity += accel * clamped_dt;
+    const float next = current + (velocity * clamped_dt);
+    if (std::abs(next - target) < 0.0005F && std::abs(velocity) < 0.001F)
+    {
+        velocity = 0.0F;
+        return target;
+    }
+    return next;
+}
+
+float RelativeLuminance(Color4 c) noexcept
+{
+    return (0.2126F * LinearizeChannel(c.r)) + (0.7152F * LinearizeChannel(c.g)) +
+           (0.0722F * LinearizeChannel(c.b));
+}
+
+float ContrastRatio(Color4 a, Color4 b) noexcept
+{
+    const float la = RelativeLuminance(a);
+    const float lb = RelativeLuminance(b);
+    const float lighter = std::max(la, lb);
+    const float darker = std::min(la, lb);
+    return (lighter + 0.05F) / (darker + 0.05F);
+}
+
+Rect ComputeMenuPanelRect(const UIFrame& frame, UILayoutStyle style, bool game_style,
+                          float game_pixel_scale, float layout_frame_width_frac) noexcept
+{
+    constexpr float kGameSafeMarginPx = 9.0F;
+    constexpr float kPanelMarginPx = 14.0F;
+    constexpr float kMaxMarginFrac = 0.12F;
+    constexpr float kRefHeight = 720.0F;
+    constexpr float kMinBase = 0.5F;
+    constexpr float kMaxBase = 3.0F;
+    constexpr float kMinPanelLogicalW = 480.0F;
+    constexpr float kMinPanelLogicalH = 360.0F;
+
+    const UILayoutSpec spec = ResolveLayoutSpec(style);
+    const Rect safe = frame.Safe();
+    // Enforce SMPTE safe inset (e.g., 5% per side = 90% Title Safe on Handheld).
+    const float inset_x = safe.W() * spec.safe_inset_frac;
+    const float inset_y = safe.H() * spec.safe_inset_frac;
+    const float raw_mx = game_style ? std::max(std::floor(frame.PxX(kPanelMarginPx)),
+                                               game_pixel_scale * kGameSafeMarginPx)
+                                    : std::max(frame.PxX(kPanelMarginPx), inset_x);
+    const float raw_my = game_style ? std::max(std::floor(frame.PxY(kPanelMarginPx)),
+                                               game_pixel_scale * kGameSafeMarginPx)
+                                    : std::max(frame.PxY(kPanelMarginPx), inset_y);
+    const float base = core::math::Clamp(safe.H() / kRefHeight, kMinBase, kMaxBase);
+    const float user_x = base > 0.0F ? (frame.scale_x / base) : 1.0F;
+    const float mx = std::min(raw_mx, std::min(safe.W(), safe.H()) * kMaxMarginFrac);
+    const float my = std::min(raw_my, std::min(safe.W(), safe.H()) * kMaxMarginFrac);
+    const float avail_w = std::max(1.0F, safe.W() - (kWidgetsDouble * mx));
+    const float avail_h = std::max(1.0F, safe.H() - (kWidgetsDouble * my));
+
+    // Clamp width using uniform square-pixel reference scale so 21:9/32:9 never stretch cards.
+    const float layout_pw = safe.W() * layout_frame_width_frac * user_x;
+    const float min_pw = std::min(avail_w, kMinPanelLogicalW * frame.scale_x);
+    const float clamped_max_w = spec.panel_max_width_px * frame.scale_x;
+    const float balanced_pw =
+        user_x > 1.01F ? std::max(clamped_max_w, safe.W() * spec.panel_width_frac * user_x)
+                       : std::min(clamped_max_w, safe.W() * spec.panel_width_frac);
+    const float max_pw = std::max(min_pw, std::min(balanced_pw, layout_pw));
+    float pw = std::max(1.0F, std::min(avail_w, max_pw));
+    const float min_ph = std::min(avail_h, kMinPanelLogicalH * frame.scale_y);
+    const float ph = std::max(min_ph, std::min({avail_h, spec.panel_max_height_px * frame.scale_y,
+                                                safe.H() * spec.panel_height_frac}));
+    if (safe.W() >= safe.H() && ph > 0.0F && user_x <= 1.01F)
+    {
+        pw = std::min(pw, ph * spec.max_card_aspect);
+    }
+    const float centered_x = safe.x0 + ((safe.W() - pw) * kWidgetsHalf);
+    const float centered_y = safe.y0 + ((safe.H() - ph) * kWidgetsHalf);
+    const float px0 = game_style ? std::floor(centered_x) : centered_x;
+    const float py0 = game_style ? std::floor(centered_y) : centered_y;
+    const float py1 = game_style ? std::floor(centered_y + ph) : (centered_y + ph);
+    return {px0, py0, px0 + pw, std::max(py0 + 1.0F, py1)};
 }
 
 }

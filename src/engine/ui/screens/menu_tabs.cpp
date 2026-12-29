@@ -53,12 +53,6 @@ using detail::StyleMetrics;
 
 constexpr float kGameGlyphBaseH = 12.0F;
 constexpr float kArrowW = 1.5F;
-constexpr float kPanelMarginPx = 14.0F;
-constexpr float kPanelPadPx = 14.0F;
-constexpr float kPanelMaxWidthPx = 920.0F;
-constexpr float kPanelWidthFrac = 0.76F;
-constexpr float kPanelHeightFrac = 0.84F;
-constexpr float kPanelMaxHeightPx = 640.0F;
 constexpr float kFooterHeightFrac = 1.7F;
 constexpr float kHelpHeightFrac = 1.55F;
 constexpr float kRowInnerPadFrac = 0.8F;
@@ -83,9 +77,6 @@ constexpr float kGameIconSizePx = 8.0F;
 constexpr float kGameCursorClearancePx = 7.0F;
 constexpr float kGameColumnGapFrac = 0.6F;
 constexpr float kPreviewOpacity = 0.86F;
-constexpr float kPreviewWidth = 0.27F;
-constexpr float kPreviewMinWidthPx = 240.0F;
-constexpr float kPreviewMaxWidthPx = 360.0F;
 constexpr float kPreviewValueShare = 0.36F;
 constexpr float kPreviewColumnGap = 0.28F;
 constexpr float kPreviewArrowWidth = 1.0F;
@@ -175,12 +166,12 @@ float GameCursorGutter(const ui::UITheme& ui_theme, float scale)
            (std::max(detail::GameCursorWidth(ui_theme), kGameIconSizePx) + kGameCursorClearancePx);
 }
 
-float MenuRowsHeight(std::span<const Row> rows, float f, bool gs)
+float MenuRowsHeight(std::span<const Row> rows, float f, bool gs, float row_scale = 1.0F)
 {
     float height = 0.0F;
     for (const Row& row : rows)
     {
-        height += RowHeight(row, f, gs);
+        height += RowHeight(row, f, gs, row_scale);
     }
     return height;
 }
@@ -214,7 +205,8 @@ void LayoutGamePanelRegions(const Canvas& c, Layout& lay, const Model& model, co
     const bool has_sub_header =
         model.in_subpage && (!model.sub_title.empty() || !model.sub_breadcrumb.empty());
     const float sub_header_h = has_sub_header ? f * kGameMetrics.header_h : 0.0F;
-    const float rows_h = MenuRowsHeight(ActiveRows(model, st), f, true) + sub_header_h;
+    const float rows_h =
+        MenuRowsHeight(ActiveRows(model, st), f, true, lay.row_scale) + sub_header_h;
     const bool grid_layout = model.in_subpage && model.page_layout == PageLayoutKind::Grid;
     const float min_bar_h = f + (sf * kBarPadPx);
     const float full_bar_h = std::max({min_bar_h, f * kFullBarEm, f + (frame_inset * kDouble)});
@@ -270,46 +262,13 @@ void LayoutModernPanelRegions(Layout& lay, float f, float rail_w, float pad)
     lay.list_frame = lay.list;
 }
 
-Rect PanelRect(const Canvas& c, bool gs)
+Rect PanelRect(const Canvas& c, bool gs, UILayoutStyle style)
 {
-    constexpr float kGameSafeMarginPx = 9.0F;
-    constexpr float kMaxMarginFrac = 0.12F;
-    constexpr float kRefHeight = 720.0F;
-    constexpr float kMinBase = 0.5F;
-    constexpr float kMaxBase = 3.0F;
-    constexpr float kMinPanelLogicalW = 480.0F;
-    constexpr float kMinPanelLogicalH = 360.0F;
-    const UIFrame& fr = c.Frame();
-    const auto sf = static_cast<float>(GamePixelScale(c));
-    const float raw_mx = gs ? std::max(std::floor(c.PxX(kPanelMarginPx)), sf * kGameSafeMarginPx)
-                            : c.PxX(kPanelMarginPx);
-    const float raw_my = gs ? std::max(std::floor(c.PxY(kPanelMarginPx)), sf * kGameSafeMarginPx)
-                            : c.PxY(kPanelMarginPx);
-    const Rect safe = fr.Safe();
+    const Rect safe = c.Frame().Safe();
     const float aspect = safe.H() > 0.0F ? (safe.W() / safe.H()) : runtime::kReferenceAspect4x3;
     const runtime::ResolvedHUDLayout hud_layout = ResolveActiveHUDLayout(aspect);
-    const float base = core::math::Clamp(safe.H() / kRefHeight, kMinBase, kMaxBase);
-    const float user_x = base > 0.0F ? (fr.scale_x / base) : 1.0F;
-    const float mx = std::min(raw_mx, std::min(safe.W(), safe.H()) * kMaxMarginFrac);
-    const float my = std::min(raw_my, std::min(safe.W(), safe.H()) * kMaxMarginFrac);
-    const float avail_w = std::max(1.0F, safe.W() - (kDouble * mx));
-    const float avail_h = std::max(1.0F, safe.H() - (kDouble * my));
-    const float layout_pw = safe.W() * hud_layout.menu_frame_width * user_x;
-    const float min_pw = std::min(avail_w, kMinPanelLogicalW * fr.scale_x);
-    const float balanced_pw =
-        user_x > 1.01F ? std::max(c.PxX(kPanelMaxWidthPx), safe.W() * kPanelWidthFrac * user_x)
-                       : std::min(c.PxX(kPanelMaxWidthPx), safe.W() * kPanelWidthFrac);
-    const float max_pw = std::max(min_pw, std::min(balanced_pw, layout_pw));
-    const float pw = std::max(1.0F, std::min(avail_w, max_pw));
-    const float min_ph = std::min(avail_h, kMinPanelLogicalH * fr.scale_y);
-    const float ph = std::max(
-        min_ph, std::min({avail_h, c.PxY(kPanelMaxHeightPx), safe.H() * kPanelHeightFrac}));
-    const float centered_x = safe.x0 + ((safe.W() - pw) * kHalf);
-    const float centered_y = safe.y0 + ((safe.H() - ph) * kHalf);
-    const float px0 = gs ? std::floor(centered_x) : centered_x;
-    const float py0 = gs ? std::floor(centered_y) : centered_y;
-    const float py1 = gs ? std::floor(centered_y + ph) : (centered_y + ph);
-    return {px0, py0, px0 + pw, std::max(py0 + 1.0F, py1)};
+    return ComputeMenuPanelRect(c.Frame(), style, gs, static_cast<float>(GamePixelScale(c)),
+                                hud_layout.menu_frame_width);
 }
 
 Rect SliderTrackRect(const Layout& lay, const Rect& value, const Rect& full)
@@ -1685,14 +1644,16 @@ void LayoutPreview(const Canvas& c, Layout& lay, const Model& model, const UIThe
 {
     constexpr float kToolbarHeight = 2.2F;
     constexpr float kBackWidth = 5.0F;
+    const UILayoutSpec spec = ResolveLayoutSpec(theme.layout_style);
     const Rect safe = c.Frame().Safe();
-    const float max_w = std::min(safe.W() * kPreviewWidth, c.PxX(kPreviewMaxWidthPx));
-    const float min_w = std::min(safe.W() * 0.28F, c.PxX(kPreviewMinWidthPx));
+    const float max_w =
+        std::min(safe.W() * spec.preview_width_frac, c.Px(spec.preview_max_width_px));
+    const float min_w = std::min(safe.W() * 0.28F, c.Px(spec.preview_min_width_px));
     const float width = std::max(min_w, std::min(lay.panel.W(), max_w));
-    const float margin = std::max(0.0F, std::min(lay.panel.y0 - safe.y0, c.PxX(16.0F)));
+    const float margin = std::max(0.0F, std::min(lay.panel.y0 - safe.y0, c.Px(16.0F)));
     lay.panel.x0 = safe.x0 + margin;
     lay.panel.x1 = lay.panel.x0 + width;
-    lay.font = std::max(11.0F, std::min(lay.font, width / kPreviewFontColumns));
+    lay.font = std::max(spec.min_font_px, std::min(lay.font, width / kPreviewFontColumns));
     const float f = lay.font;
     const Rect inner = lay.panel.Inset(f * kHalf);
     const float top = inner.y0 + f * kToolbarHeight;
@@ -1712,12 +1673,15 @@ void LayoutPanels(const Canvas& c, const Model& model, const MenuState& st, Layo
 {
     constexpr float kFrameInsetPx = 8.0F;
     const bool gs = ui_theme.HasGameStyle();
+    const UILayoutSpec spec = ResolveLayoutSpec(ui_theme.layout_style);
     const StyleMetrics& sm = MetricsFor(gs);
     const auto sf = static_cast<float>(GamePixelScale(c));
-    const float f =
+    const float base_f =
         gs ? std::max(kGameGlyphBaseH, c.FontPx(kGameGlyphBaseH * kDouble)) : c.FontPx(kFont);
+    const float f = std::max(spec.min_font_px, base_f);
     lay.font = f;
-    lay.panel = PanelRect(c, gs);
+    lay.row_scale = spec.row_height_scale;
+    lay.panel = PanelRect(c, gs, ui_theme.layout_style);
     if (st.Previewing() && !st.in_tabs)
     {
         LayoutPreview(c, lay, model, ui_theme);
@@ -1742,7 +1706,7 @@ void LayoutPanels(const Canvas& c, const Model& model, const MenuState& st, Layo
     else
     {
         rail_w = std::min(rail_w + (f * sm.rail_pad_frac), lay.panel.W() * sm.rail_max_frac);
-        LayoutModernPanelRegions(lay, f, rail_w, c.Px(kPanelPadPx));
+        LayoutModernPanelRegions(lay, f, rail_w, c.Px(spec.pad_px));
     }
     if (visible_tabs <= 0)
     {
@@ -1812,7 +1776,7 @@ void LayoutRows(const Canvas& c, std::span<const Row> rows, float scroll, Layout
     const float header_off = has_sub_header ? (lay.font * MetricsFor(gs).header_h) : 0.0F;
     const Rect area{lay.list.x0, lay.list.y0 + header_off, lay.list.x1, lay.list.y1};
     lay.row_area = area;
-    const float rows_h = MenuRowsHeight(rows, lay.font, gs);
+    const float rows_h = MenuRowsHeight(rows, lay.font, gs, lay.row_scale);
     lay.content_h = header_off + rows_h;
     if (!rows.empty() && gs)
     {
@@ -1824,7 +1788,7 @@ void LayoutRows(const Canvas& c, std::span<const Row> rows, float scroll, Layout
     std::size_t first_idx = 0U;
     for (; first_idx < rows.size(); ++first_idx)
     {
-        const float h = RowHeight(rows[first_idx], lay.font, gs);
+        const float h = RowHeight(rows[first_idx], lay.font, gs, lay.row_scale);
         if (top + h > scroll + kRowBoundaryEpsilon)
         {
             break;
@@ -1840,7 +1804,7 @@ void LayoutRows(const Canvas& c, std::span<const Row> rows, float scroll, Layout
         {
             continue;
         }
-        const float h = RowHeight(rows[i], lay.font, gs);
+        const float h = RowHeight(rows[i], lay.font, gs, lay.row_scale);
         const Rect full{area.x0, y, area.x1, y + h};
         y += h;
         if (full.y1 > area.y1 + kRowBoundaryEpsilon)
@@ -1936,15 +1900,15 @@ void Draw(const Canvas& c, const Model& model, const MenuState& st, Device devic
     {
         lay.focused_rect = detail::ResolveFocusedRect(lay, model, st);
     }
+    const bool gs = ui_theme.HasGameStyle();
     const DrawCtx ctx{c,
                       ui_theme,
                       lay.font,
-                      lay.font * kRadiusFrac,
+                      gs ? (lay.font * kRadiusFrac) : c.Px(ui_theme.radius_md),
                       alpha,
                       DescribeFocus(model, st),
                       model.localization,
                       !lay.preview.Empty()};
-    const bool gs = ui_theme.HasGameStyle();
     const bool preview = st.Previewing() && !st.in_tabs;
     if (preview && st.compare_mode == CompareMode::Split && st.tab_id == "display" &&
         !st.showing_before)

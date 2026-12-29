@@ -7,6 +7,8 @@
 #include "engine/ui/toolkit/theme.h"
 #include "engine/ui/toolkit/widgets.h"
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -240,6 +242,115 @@ void TestSchema1Theme()
     CHECK(ui::ApplyModTheme(""));
 }
 
+void TestModernUIThemesLayoutsAndMotion()
+{
+    // Clamp bounds for all three option axes.
+    CHECK(ui::ClampUILayoutStyle(-1) == ui::UILayoutStyle::Modern);
+    CHECK(ui::ClampUILayoutStyle(99) == ui::UILayoutStyle::Modern);
+    CHECK(ui::ClampUIThemeStyle(-1) == ui::UIThemeStyle::MidnightSlate);
+    CHECK(ui::ClampUIThemeStyle(99) == ui::UIThemeStyle::MidnightSlate);
+    CHECK(ui::ClampUIMotionFeel(-1) == ui::UIMotionFeel::Crisp);
+    CHECK(ui::ClampUIMotionFeel(99) == ui::UIMotionFeel::Crisp);
+
+    // WCAG 2.2 contrast invariants & zero harsh #FFFFFF glare across all 4 themes.
+    constexpr std::array<ui::UIThemeStyle, 4> kThemes = {
+        ui::UIThemeStyle::MidnightSlate,
+        ui::UIThemeStyle::ChrysmAzure,
+        ui::UIThemeStyle::WarmPaper,
+        ui::UIThemeStyle::HighContrast,
+    };
+    for (const ui::UIThemeStyle style : kThemes)
+    {
+        ui::UITheme th = ui::MakeNeutralTheme();
+        ui::ApplyThemeStyle(th, style);
+        const float min_req = (style == ui::UIThemeStyle::HighContrast) ? 7.0F : 4.5F;
+        for (const ui::Color4 fg : {th.text_primary, th.text_secondary, th.text_muted, th.accent})
+        {
+            for (const ui::Color4 bg : {th.backdrop, th.rail, th.card, th.card_active})
+            {
+                CHECK(ui::ContrastRatio(fg, bg) >= min_req);
+            }
+        }
+        // Zero harsh pure #FFFFFF glare.
+        CHECK(std::max({th.text_primary.r, th.text_primary.g, th.text_primary.b}) < 0.99F);
+        if (style == ui::UIThemeStyle::HighContrast)
+        {
+            CHECK(th.strong_focus_outline);
+            CHECK(ui::ContrastRatio(th.border, th.backdrop) >= 3.0F);
+        }
+        else
+        {
+            CHECK_FALSE(th.strong_focus_outline);
+        }
+    }
+
+    // Safe-zone geometry, bounded card aspect, and 1:1 uniform square-pixel scaling across
+    // 4:3, 16:10, 16:9, 21:9, and 32:9 viewports.
+    constexpr std::array<ui::Vec2, 5> kViewports = {{
+        {960.0F, 720.0F}, // 4:3
+        {1280.0F, 800.0F}, // 16:10 (Steam Deck)
+        {1920.0F, 1080.0F}, // 16:9
+        {2560.0F, 1080.0F}, // 21:9
+        {3840.0F, 1080.0F}, // 32:9
+    }};
+    constexpr std::array<ui::UILayoutStyle, 4> kLayouts = {
+        ui::UILayoutStyle::Modern,
+        ui::UILayoutStyle::Compact,
+        ui::UILayoutStyle::Handheld,
+        ui::UILayoutStyle::Classic,
+    };
+    for (const ui::Vec2 vp : kViewports)
+    {
+        const ui::UIFrame fr = ui::MakeFrame(vp, 1.0F, {0.0F, 0.0F, vp.x, vp.y});
+        // Uniform 1:1 square-pixel scaling regardless of viewport aspect ratio.
+        CHECK(std::fabs(fr.scale_x - fr.scale_y) < 0.001F);
+        const ui::Rect safe = fr.Safe();
+        for (const ui::UILayoutStyle style : kLayouts)
+        {
+            const ui::UILayoutSpec spec = ui::ResolveLayoutSpec(style);
+            CHECK(spec.min_font_px >= 12.0F);
+            const ui::Rect panel = ui::ComputeMenuPanelRect(fr, style, false, 1.0F, 0.90F);
+            // Strictly inside viewport safe zone.
+            const float min_inset_x = safe.W() * spec.safe_inset_frac - 0.5F;
+            const float min_inset_y = safe.H() * spec.safe_inset_frac - 0.5F;
+            CHECK(panel.x0 >= safe.x0 + min_inset_x);
+            CHECK(panel.x1 <= safe.x1 - min_inset_x);
+            CHECK(panel.y0 >= safe.y0 + min_inset_y);
+            CHECK(panel.y1 <= safe.y1 - min_inset_y);
+            // Bounded card aspect ratio: never stretched into a wide banner on 21:9 or 32:9.
+            const float card_aspect = panel.W() / std::max(1.0F, panel.H());
+            CHECK(card_aspect <= spec.max_card_aspect + 0.01F);
+        }
+        // Compact is strictly tighter than Modern, Handheld uses 90% SMPTE safe zone.
+        const ui::Rect modern =
+            ui::ComputeMenuPanelRect(fr, ui::UILayoutStyle::Modern, false, 1.0F, 0.90F);
+        const ui::Rect compact =
+            ui::ComputeMenuPanelRect(fr, ui::UILayoutStyle::Compact, false, 1.0F, 0.90F);
+        CHECK(compact.W() < modern.W());
+        CHECK(compact.H() < modern.H());
+        CHECK(ui::ResolveLayoutSpec(ui::UILayoutStyle::Compact).preview_width_frac <= 0.22F + kEps);
+        CHECK(ui::ResolveLayoutSpec(ui::UILayoutStyle::Modern).preview_width_frac <= 0.27F + kEps);
+        CHECK(ui::ResolveLayoutSpec(ui::UILayoutStyle::Handheld).safe_inset_frac >= 0.05F - kEps);
+    }
+
+    // Motion feel invariants: zero lockout, Instant snaps, Crisp <= 100ms, flash_reduction snaps.
+    CHECK(ui::MotionFadeSpeedPerSec(ui::UIMotionFeel::Instant, false) == 0.0F);
+    CHECK(ui::MotionFadeSpeedPerSec(ui::UIMotionFeel::Crisp, true) == 0.0F);
+    CHECK(ui::MotionFadeSpeedPerSec(ui::UIMotionFeel::Fluid, true) == 0.0F);
+    CHECK(ui::MotionFadeSpeedPerSec(ui::UIMotionFeel::Crisp, false) >= 10.0F);
+    float vel = 0.0F;
+    CHECK(ui::StepMotionSpring(0.0F, vel, 1.0F, 0.016F, ui::UIMotionFeel::Instant, false) == 1.0F);
+    vel = 0.0F;
+    CHECK(ui::StepMotionSpring(0.0F, vel, 1.0F, 0.016F, ui::UIMotionFeel::Fluid, true) == 1.0F);
+    vel = 0.0F;
+    float pos = 0.0F;
+    for (int i = 0; i < 6; ++i) // ~96ms @ 60Hz
+    {
+        pos = ui::StepMotionSpring(pos, vel, 1.0F, 0.016F, ui::UIMotionFeel::Crisp, false);
+    }
+    CHECK(pos > 0.85F);
+}
+
 } // namespace
 } // namespace ui_test_suite
 
@@ -247,4 +358,5 @@ TEST_CASE("ui_components_markdown_test: markdown and schema1 theme")
 {
     ui_test_suite::TestMarkdownParsingAndCache();
     ui_test_suite::TestSchema1Theme();
+    ui_test_suite::TestModernUIThemesLayoutsAndMotion();
 }
