@@ -1025,6 +1025,7 @@ struct TileSpec
     int h = 0;
     int tu = 0;
     int tv = 0;
+    std::uint16_t tpage = 0;
     std::uint16_t clut = 0;
     std::uint32_t color_word = 0;
     bool textured = false;
@@ -1130,10 +1131,9 @@ void EmitTileQuad(const TileSpec& tile, bool extra_cell = false)
 
     GPUVertex tmpl{};
     tmpl.clut = tile.clut;
-    tmpl.tpage =
-        tile.textured
-            ? static_cast<std::uint16_t>(gpu.cur_tpage & kTpageMask)
-            : static_cast<std::uint16_t>((gpu.cur_tpage & kTpageMask) | kTpageNoTextureBit);
+    tmpl.tpage = tile.textured
+                     ? static_cast<std::uint16_t>(tile.tpage & kTpageMask)
+                     : static_cast<std::uint16_t>((tile.tpage & kTpageMask) | kTpageNoTextureBit);
     if (extra_cell)
     {
         tmpl.tpage |= kTpageExtraCellBit;
@@ -1150,7 +1150,7 @@ void EmitTileQuad(const TileSpec& tile, bool extra_cell = false)
 
     constexpr std::array<std::uint16_t, kQuadIndices> kIdx = {0, 1, 2, 2, 1, 3};
     ApplySpriteOffset(q);
-    CommitPrimitive(q, q.size(), kIdx.data(), kIdx.size(), tile.textured, tile.semi, gpu.cur_tpage,
+    CommitPrimitive(q, q.size(), kIdx.data(), kIdx.size(), tile.textured, tile.semi, tile.tpage,
                     tile.clut, tile.item_key);
 }
 
@@ -1160,13 +1160,12 @@ void CompleteSpritePose(const TileSpec& parent)
     const auto& owner = gpu.motion_state.motion.owner;
     if (!owner.pose || !parent.textured || gpu.tex_flip_x || gpu.tex_flip_y ||
         gpu.present.scene_layer != psx::SceneLayer::World ||
-        !gpu.present.light_controls.wide_boss_framing ||
-        !gpu.present.light_controls.diorama_details || psx::WidescreenHostExtraCols() <= 0 ||
+        !gpu.present.light_controls.wide_boss_framing || psx::WidescreenVisibleExtraCols() <= 0 ||
         !gpu.present.pages[DisplayPageIndex(gpu.batch.scissor.y)].light)
     {
         return;
     }
-    constexpr std::size_t kMaxAttachments = 16;
+    constexpr std::size_t kMaxAttachments = 64;
     std::array<psx::SpriteCell, kMaxAttachments> cells;
     const auto count = psx::CompleteSprite(owner.pose,
                                            {.u = static_cast<std::uint8_t>(parent.tu),
@@ -1184,6 +1183,33 @@ void CompleteSpritePose(const TileSpec& parent)
         tile.w = cell.w;
         tile.h = cell.h;
         EmitTileQuad(tile, true);
+    }
+}
+
+// A transformation can emit a joint as a textured quad before switching to
+// sprite packets. Local cell offsets apply only to an unscaled, unflipped quad.
+void CompleteQuadPose(const std::array<GPUVertex, kQuadVertices>& verts, const PolygonFlags& flags,
+                      std::uint16_t tpage, std::uint32_t color)
+{
+    const auto& [tl, tr, bl, br] = verts;
+    const int width = tr.u - tl.u;
+    const int height = bl.v - tl.v;
+    if (!flags.gouraud && (tl.tpage & kTpageSpriteQuadBit) && width == tr.x - tl.x &&
+        height == bl.y - tl.y && width > 0 && height > 0)
+    {
+        const auto offset = ActiveGPU().motion_state.motion.owner.offset;
+        CompleteSpritePose({.x = tl.x - offset.x,
+                            .y = tl.y - offset.y,
+                            .w = width,
+                            .h = height,
+                            .tu = tl.u,
+                            .tv = tl.v,
+                            .tpage = tpage,
+                            .clut = tl.clut,
+                            .color_word = color,
+                            .textured = true,
+                            .semi = flags.semi,
+                            .shade = flags.shade});
     }
 }
 
@@ -1270,6 +1296,10 @@ int PushPolygon(const GPUPacketWord* packets, int max_len, std::uint8_t code)
         ApplySpriteOffset(verts);
         CommitPrimitive(verts, n_verts, indices.data(), n_idx, flags.textured, flags.semi, tpage,
                         clut);
+        if (flags.quad && flags.textured && ActiveGPU().motion_state.motion.owner.pose)
+        {
+            CompleteQuadPose(verts, flags, tpage, static_cast<std::uint32_t>(packets[0]));
+        }
     }
     return at;
 }
@@ -1318,6 +1348,7 @@ int PushLine(const GPUPacketWord* packets, int max_len, std::uint8_t code)
 int PushTile(const GPUPacketWord* packets, int max_len, std::uint8_t code, std::uint16_t item_key)
 {
     TileSpec tile{};
+    tile.tpage = ActiveGPU().cur_tpage;
     tile.textured = (code & kPrimTextured) != 0;
     tile.semi = (code & kPrimSemiTrans) != 0;
     tile.shade = (code & 1U) == 0 || !tile.textured;

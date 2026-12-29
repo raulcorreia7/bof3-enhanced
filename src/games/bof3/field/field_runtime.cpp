@@ -384,6 +384,31 @@ int WingLimit(float room, float other) noexcept
     return std::max(1, static_cast<int>(std::ceil(extra / static_cast<float>(SceneWingUnit))));
 }
 
+// Each pair bounds one inclusive scanline above an exposed joint. The
+// texture coordinates follow the same rib as the underlying sprite.
+struct OutlineRow
+{
+    int left;
+    int right;
+};
+
+template <std::size_t Rows>
+consteval auto Outline(int base, int u_origin, std::uint8_t v, const OutlineRow (&bounds)[Rows])
+{
+    std::array<psx::SpriteCell, Rows> result{};
+    for (std::size_t i = 0; i < Rows; ++i)
+    {
+        const auto [left, right] = bounds[i];
+        result[i] = {static_cast<std::int16_t>(left),
+                     static_cast<std::int16_t>(base - static_cast<int>(i)),
+                     static_cast<std::uint8_t>(left + u_origin),
+                     v,
+                     static_cast<std::uint8_t>(right - left + 1),
+                     1};
+    }
+    return result;
+}
+
 } // namespace
 
 std::uint8_t FieldSceneryLimits(int extra) noexcept
@@ -483,19 +508,76 @@ const WideBossFraming* BossFraming(std::uint16_t area) noexcept
         {{64, 200, 14}, {0, 200, 1}},
         {{64, 232, 6}, {32, 232, 7}},
     };
+    // Each run samples the actor's current page and CLUT. The two ribs move
+    // independently and the raised stance already includes the outer strip.
+    static constexpr psx::SpriteCell kSpur[] = {
+        {-6, 8, 0, 24, 8, 32},  {-7, 29, 0, 43, 1, 12}, {-8, 31, 0, 43, 1, 10},
+        {-9, 33, 0, 44, 1, 9},  {-10, 35, 0, 45, 1, 7}, {-11, 37, 0, 45, 1, 6},
+        {-12, 39, 0, 46, 1, 5}, {-13, 41, 0, 46, 1, 3}, {-14, 43, 0, 53, 1, 2},
+    };
+    static constexpr auto kCrest = Outline(
+        5, 46, 0, {{-25, 15}, {-23, 15}, {-21, 15}, {-18, 15}, {-15, 15}, {-12, 15}, {-9, 15},
+                   {-6, 15},  {-3, 15},  {-1, 15},  {1, 15},   {3, 15},   {5, 15},   {6, 15},
+                   {7, 15},   {8, 15},   {9, 14},   {10, 13},  {11, 12},  {12, 12}});
+    static constexpr OutlineRow kRimRows[] = {
+        {16, 24}, {16, 24}, {16, 23}, {16, 23}, {16, 22}, {16, 22}, {16, 22}, {16, 21}, {16, 21},
+        {16, 20}, {16, 20}, {16, 19}, {16, 19}, {16, 18}, {16, 18}, {16, 17}, {16, 16},
+    };
+    static constexpr auto kRim = Outline(6, 137, 120, kRimRows);
+    static constexpr auto kWeb =
+        Outline(-1, 62, 0, {{2, 11}, {3, 11}, {4, 11}, {6, 11}, {8, 11}, {10, 11}});
+    static constexpr OutlineRow kRaisedRows[] = {
+        {-23, 11}, {-21, 11}, {-19, 10}, {-17, 10}, {-14, 10}, {-11, 9}, {-8, 9}, {-5, 9}, {-3, 9},
+        {-1, 9},   {1, 9},    {2, 9},    {3, 9},    {4, 8},    {5, 8},   {6, 7},  {7, 7},
+    };
+    static constexpr auto kRaised = Outline(-1, 50, 0, kRaisedRows);
+    static constexpr OutlineRow kBentRows[] = {
+        {-21, 20}, {-19, 20}, {-17, 20}, {-15, 20}, {-12, 20}, {-9, 20}, {-6, 20},
+        {-3, 20},  {0, 20},   {3, 20},   {6, 20},   {8, 20},   {10, 20}, {12, 20},
+        {13, 19},  {14, 19},  {15, 18},  {16, 17},  {17, 17},
+    };
+    static constexpr auto kBent = Outline(-1, 40, 0, kBentRows);
+    static constexpr OutlineRow kSpineRows[] = {
+        {1, 41},  {2, 41},  {3, 40},  {5, 40},  {7, 39},  {9, 39},  {12, 38}, {15, 38}, {18, 37},
+        {21, 36}, {23, 35}, {25, 35}, {26, 34}, {27, 34}, {28, 33}, {29, 32}, {30, 30},
+    };
+    static constexpr auto kSpine = Outline(-1, 5, 80, kSpineRows);
+    static constexpr psx::SpriteCell kShoulder[] = {{30, 0, 74, 83, 12, 2}};
+    static constexpr OutlineRow kRaisedSpineRows[] = {
+        {7, 43},  {8, 43},  {9, 42},  {11, 42}, {13, 41}, {15, 41}, {18, 40}, {21, 40},
+        {24, 39}, {27, 38}, {29, 37}, {31, 37}, {32, 36}, {33, 36}, {34, 35}, {35, 35},
+    };
+    static constexpr auto kRaisedSpine = Outline(-1, 0, 80, kRaisedSpineRows);
+    static constexpr SpriteJoint kWingBase{0, 0, 0};
+    static constexpr SpriteJoint kOpenJoint{64, 16, 1};
+    static constexpr SpriteJoint kRaisedJoint{192, 16, 0};
+    static constexpr SpriteJoint kBackJoint{168, 64, 11};
+    static constexpr SpriteJoint kRaisedBack{0, 80, 3};
+    static constexpr SpriteContour kWings[] = {
+        {{160, 0, 7}, kSpur},
+        {kOpenJoint, kCrest},
+        {kOpenJoint, kRim},
+        {kRaisedJoint, kRaised},
+        {{40, 0, 10}, kBent, kWingBase},
+        {{104, 152, 0}, kWeb},
+        {kBackJoint, kSpine, kRaisedBack},
+        {kBackJoint, kShoulder, kRaisedBack},
+        {kRaisedBack, kRaisedSpine},
+    };
     static constexpr auto kStages = []
     {
         std::array<WideBossFraming, kFieldAreas> entries{};
         constexpr SpriteCompletion kDragonLord{
             .bank = SpriteBank::Field, .action = 2, .pose = 5, .groups = kFolded};
-        entries[AREA_ID_EDEN_TEEPO_FIGHT] = {.sprite = kDragonLord};
+        entries[AREA_ID_EDEN_TEEPO_FIGHT] = {.sprite = kDragonLord, .left_extent = 156};
 
-        // Both arenas mount the same truncated wing. The duel places the
-        // actor origin 86 rows below the top of the original viewport.
-        constexpr WideBossFraming kClippedWing{
-            .sprite = {.bank = SpriteBank::Field}, .anchor = SceneAnchorLeft, .top_extent = 86};
-        entries[AREA_ID_CLIFF_GAIST] = kClippedWing;
-        entries[AREA_ID_BOSS_LOOKALIKE_SAMPLE_9] = kClippedWing;
+        // Bounds include the lunge and the two highest poses of the fire attack.
+        constexpr WideBossFraming kGuardian{
+            .sprite = {.bank = SpriteBank::Field, .contours = kWings},
+            .top_extent = 134,
+            .left_extent = 144};
+        entries[AREA_ID_CLIFF_GAIST] = kGuardian;
+        entries[AREA_ID_BOSS_LOOKALIKE_SAMPLE_9] = kGuardian;
         return entries;
     }();
     if (area >= kStages.size())
@@ -503,7 +585,10 @@ const WideBossFraming* BossFraming(std::uint16_t area) noexcept
         return nullptr;
     }
     const auto& stage = kStages[area];
-    return stage.anchor != SceneAnchorCenter || !stage.sprite.groups.empty() ? &stage : nullptr;
+    return stage.anchor != SceneAnchorCenter || !stage.sprite.groups.empty() ||
+                   !stage.sprite.contours.empty()
+               ? &stage
+               : nullptr;
 }
 
 std::span<const std::uint8_t> SpriteScripts(SpriteBank bank) noexcept
@@ -518,7 +603,7 @@ std::size_t FieldSpriteCells(std::uint16_t pose, const psx::SpriteCell& parent,
                              std::span<psx::SpriteCell> cells) noexcept
 {
     const auto* stage = BossFraming(g_GameArea.area_id);
-    if (!stage || stage->sprite.groups.empty())
+    if (!stage)
     {
         return 0;
     }

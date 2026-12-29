@@ -1166,7 +1166,7 @@ extern "C"
                 // the live battler can already have advanced to a different cell list.
                 const auto* stage = bof3::BossFraming(g_GameArea.area_id);
                 if (stage && !sprite->mirror &&
-                    (!sprite->scale_flag || stage->anchor != SceneAnchorCenter) &&
+                    (!sprite->scale_flag || !stage->sprite.contours.empty()) &&
                     (stage->sprite.slot_bytes ? sprite->vars[2] == stage->sprite.section
                                               : sprite->script_section == stage->sprite.section &&
                                                     (sprite->active_flags & 1U) == 0))
@@ -1731,7 +1731,9 @@ void bof3::FrameBossStage(FieldEnvironment& environment) noexcept
 {
     const auto* stage = BossFraming(environment.area_id);
     const int extra = psx::WidescreenVisibleExtraCols();
-    if (!stage || stage->anchor == SceneAnchorCenter || extra <= 0 || !HasRecentFieldOwners())
+    if (!stage ||
+        (stage->anchor == SceneAnchorCenter && !stage->top_extent && !stage->left_extent) ||
+        extra <= 0 || !HasRecentFieldOwners())
     {
         return;
     }
@@ -1741,14 +1743,18 @@ void bof3::FrameBossStage(FieldEnvironment& environment) noexcept
     {
         if (owner.pose)
         {
-            environment.stage_anchor = stage->anchor;
-            // Both the transformation and the ensuing battle expose the full
-            // width on the open side, beyond the centered camera's guard band.
-            environment.scenery_limits = FieldSceneryLimits(extra + extra);
+            // Narrow displays can borrow from the guard band to fit the tip.
+            const int dx = std::clamp<int>(
+                stage->left_extent - owner.anchor[0] - extra, 0,
+                std::min(extra + psx::kWidescreenRenderGuardCols, SceneFullMargin - 1));
+            const bool centered = stage->anchor == SceneAnchorCenter;
+            environment.stage_anchor =
+                static_cast<s8>(centered ? dx : stage->anchor * SceneFullMargin);
+            environment.scenery_limits = FieldSceneryLimits(extra + (centered ? dx : extra));
             if (stage->top_extent)
             {
                 environment.stage_top = static_cast<u8>(
-                    std::clamp<int>(owner.anchor[1] - stage->top_extent, 0, UINT8_MAX));
+                    std::clamp<int>(stage->top_extent - owner.anchor[1], 0, UINT8_MAX));
             }
             return;
         }

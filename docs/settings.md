@@ -202,10 +202,10 @@ Key display controls:
   on 1080p, 6x on 1440p, 8x on 4K).
 - **Widescreen** (`--widescreen`) draws more of the world at the sides. **Auto** follows the screen
   through 16:10, 16:9, 21:9, 32:10, 32:9 and up to 4:1. **Off** restores 4:3.
-- **Wide Boss Framing** (`display.wide_boss_framing`) requires widescreen and **Diorama Details**.
-  It gives Myria more space at the edge and completes Dragon Lord's wing from the original poses.
-  Gaist and Sample 9 share a wing that ends at the original frame. Their arena opens on the opposite
-  side so the cut stays at the screen edge. Bosses keep their size. Turn this off to compare the
+- **Wide Boss Framing** (`display.wide_boss_framing`) requires widescreen and a non-Vanilla look. It
+  gives Myria more space at the edge and completes Dragon Lord's wing from the original poses. Gaist
+  and Sample 9 use new wing outlines drawn from their own sprite sheets. The camera makes room for
+  the tips during the transformation and fight. Bosses keep their size. Turn this off to compare the
   original framing.
 - **Battle Occlusion Reveal** helps you follow fighters behind scenery. **Silhouette** uses a muted
   tint, **Translucent** shows more sprite detail and **Contour** draws the outer edge.
@@ -316,7 +316,7 @@ frame_limit = "vsync"  # vsync, adaptive, 30, 60, 90, 120, 144, 240, unlimited
 decoupled_render = true  # Draw frames at your frame limit or monitor refresh rate for smoother motion while keeping original game speed
 # off, silhouette, translucent, contour, watercolor, soft_window, fresnel_glass, chrysm_echo
 battle_occlusion_reveal = "translucent"
-wide_boss_framing = true  # Show more of large bosses with widescreen and Diorama Details
+wide_boss_framing = true  # Show more of large bosses in widescreen
 
 [display.window]
 width = 0  # Saved window width in pixels
