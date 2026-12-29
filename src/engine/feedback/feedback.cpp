@@ -447,7 +447,6 @@ constexpr std::uint8_t kPrio7 = 7U;
 constexpr std::uint8_t kPrio8 = 8U;
 constexpr std::uint32_t kCd35Ms = 35U;
 constexpr std::uint32_t kCd40Ms = 40U;
-constexpr std::uint32_t kCd45Ms = 45U;
 constexpr std::uint32_t kCd50Ms = 50U;
 constexpr std::uint32_t kCd55Ms = 55U;
 constexpr std::uint32_t kCd60Ms = 60U;

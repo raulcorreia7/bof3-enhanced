@@ -206,17 +206,17 @@ constexpr int kFourX = 4;
     }
     const auto bytes = std::span<const std::uint8_t>(
         reinterpret_cast<const std::uint8_t*>(encoded->data()), encoded->size());
+    const auto max_w = static_cast<std::size_t>(expected_w);
+    const auto max_h = static_cast<std::size_t>(expected_h);
+    const std::size_t pixel_count = max_w * max_h;
     const auto decoded = platform::media::DecodeRgba(
-        bytes, {.max_width = expected_w,
-                .max_height = expected_h,
-                .max_pixels = static_cast<std::size_t>(expected_w) * expected_h});
+        bytes, {.max_width = expected_w, .max_height = expected_h, .max_pixels = pixel_count});
     if (!decoded || decoded->width != expected_w || decoded->height != expected_h)
     {
         core::Log::Warn("disc", "Sprite extension '{}' has unexpected dimensions (expected {}x{})",
                         path, expected_w, expected_h);
         return std::nullopt;
     }
-    const std::size_t pixel_count = static_cast<std::size_t>(expected_w) * expected_h;
     if (decoded->rgba.size() != pixel_count * 4UZ)
     {
         return std::nullopt;

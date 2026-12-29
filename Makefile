@@ -24,8 +24,8 @@ ANDROID_ABI ?= arm64-v8a
 ANDROID_PRESET := $(if $(filter x86_64,$(ANDROID_ABI)),android-x86_64,android-arm64)
 ANDROID_BUILD_DIR ?= build/$(ANDROID_PRESET)
 
-GIT_CLIFF ?= git-cliff
-KACL ?= kacl-cli
+GIT_CLIFF ?= $(if $(shell command -v git-cliff 2>/dev/null),git-cliff,uvx --quiet git-cliff@2.10.1)
+KACL ?= $(if $(shell command -v kacl-cli 2>/dev/null),kacl-cli,uvx --quiet --from python-kacl==0.6.7 kacl-cli)
 
 define run_hw_profile
 	$(MAKE) build PRESET=$(HW_PRESET)

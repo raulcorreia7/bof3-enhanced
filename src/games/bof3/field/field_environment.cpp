@@ -742,10 +742,12 @@ extern "C"
         return 0U;
     }
 
-    static void SumActiveCombatantCoords(bool targets_enemies, int& sum_x, int& sum_y,
-                                         int& count) noexcept
+    static bool ResolveBattleTargetCenter(u8 selector, int16_t& out_x, int16_t& out_y) noexcept
     {
-        if (targets_enemies)
+        int sum_x = 0;
+        int sum_y = 0;
+        int count = 0;
+        if ((selector & BATTLE_TARGET_ENEMY_SIDE) != 0U)
         {
             for (const EnemyBattler& eb : g_BattleEnemyBattlers)
             {
@@ -756,49 +758,35 @@ extern "C"
                     ++count;
                 }
             }
-            return;
         }
-        for (const PartyMember& pm : g_Game.members)
+        if ((selector & BATTLE_TARGET_PARTY_SIDE) != 0U)
         {
-            if (IsActivePartyCombatant(pm))
+            for (const PartyMember& pm : g_Game.members)
             {
-                sum_x += pm.screen_x.signed_value;
-                sum_y += pm.screen_y.signed_value;
-                ++count;
+                if (IsActivePartyCombatant(pm))
+                {
+                    sum_x += pm.screen_x.signed_value;
+                    sum_y += pm.screen_y.signed_value;
+                    ++count;
+                }
             }
         }
-    }
-
-    static void PopulateAoeTargetCentroid(FieldEnvironment* environment) noexcept
-    {
-        if (environment->active_ability_id == 0U || environment->active_ability_id >= ABILITY_COUNT)
+        if (count == 0)
         {
-            return;
+            return false;
         }
-        const volatile Ability& ab = g_Abilities[environment->active_ability_id];
-        if ((ab.targeting_flags & ABILITY_TARGET_FLAG_ALL) == 0U ||
-            ValidBattleScreenPos(environment->target_actor_x, environment->target_actor_y))
-        {
-            return;
-        }
-        const bool actor_is_party = g_Battle.active_battler < BATTLE_PARTY_CHARACTERS_COUNT;
-        const bool targets_enemies = ((ab.targeting_flags & ABILITY_TARGET_FLAG_OPPONENT) != 0U)
-                                         ? actor_is_party
-                                         : !actor_is_party;
-        int sum_x = 0;
-        int sum_y = 0;
-        int count = 0;
-        SumActiveCombatantCoords(targets_enemies, sum_x, sum_y, count);
-        if (count > 0)
-        {
-            environment->target_actor_x = static_cast<int16_t>(sum_x / count);
-            environment->target_actor_y = static_cast<int16_t>(sum_y / count);
-            environment->battle_visual_flags |= SceneBattleVisTargetActor;
-        }
+        out_x = static_cast<int16_t>(sum_x / count);
+        out_y = static_cast<int16_t>(sum_y / count);
+        return true;
     }
 
     static bool ResolveBattleSlotScreenPos(int slot, int16_t& out_x, int16_t& out_y) noexcept
     {
+        if (slot == BATTLE_TARGET_PARTY_SIDE || slot == BATTLE_TARGET_ENEMY_SIDE ||
+            slot == BATTLE_TARGET_BOTH_SIDES)
+        {
+            return ResolveBattleTargetCenter(static_cast<u8>(slot), out_x, out_y);
+        }
         if (slot >= 0 && slot < BATTLE_PARTY_CHARACTERS_COUNT)
         {
             const PartyMember& pm = g_Game.members[slot];
@@ -858,7 +846,6 @@ extern "C"
             environment->active_actor_view_z =
                 vz > 0.0F ? vz : bof3::FallbackDepthViewZ(g_Battle.active_screen_depth);
         }
-        PopulateAoeTargetCentroid(environment);
         if (ValidBattleScreenPos(environment->target_actor_x, environment->target_actor_y))
         {
             environment->battle_visual_flags |= SceneBattleVisTargetActor;
@@ -924,7 +911,10 @@ extern "C"
             environment->active_actor_x = g_Battle.active_screen_x;
             environment->active_actor_y = g_Battle.active_screen_y;
         }
-        if (!ResolveBattleSlotScreenPos(g_Battle.target, environment->target_actor_x,
+        // The damage cursor still names the previous hit during a cast and advances
+        // through individual defenders during a side-wide effect.
+        const u8 target = spell_fx ? g_Battle.target_selector : g_Battle.target;
+        if (!ResolveBattleSlotScreenPos(target, environment->target_actor_x,
                                         environment->target_actor_y))
         {
             environment->target_actor_x = g_Battle.target_screen_x;

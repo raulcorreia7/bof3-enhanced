@@ -1555,19 +1555,20 @@ void AppendDrawRunTexScales(const BatchDrawRun& draw_run, std::uint64_t pinned_c
             SpriteExtCacheEntry entry{};
             if (auto img = gpu.textures->DecodeSpriteExtension(draw_run.sprite_ext_id, use_4x))
             {
-                if (img->scale == 1)
+                if (img->scale == 1 && img->width > 0 && img->height > 0)
                 {
                     // Pixel-double 1x assets so psx.frag always executes the upscaled sampler path.
-                    const int up_w = img->width * 2;
-                    const int up_h = img->height * 2;
-                    std::vector<std::uint32_t> doubled(static_cast<std::size_t>(up_w) * up_h);
-                    for (int y = 0; y < img->height; ++y)
+                    const auto src_w = static_cast<std::size_t>(img->width);
+                    const auto src_h = static_cast<std::size_t>(img->height);
+                    const std::size_t up_w = src_w * 2UZ;
+                    const std::size_t up_h = src_h * 2UZ;
+                    std::vector<std::uint32_t> doubled(up_w * up_h);
+                    for (std::size_t y = 0; y < src_h; ++y)
                     {
-                        for (int x = 0; x < img->width; ++x)
+                        for (std::size_t x = 0; x < src_w; ++x)
                         {
-                            const std::uint32_t px =
-                                img->rgba[static_cast<std::size_t>(y) * img->width + x];
-                            const std::size_t r0 = static_cast<std::size_t>(y * 2) * up_w + x * 2;
+                            const std::uint32_t px = img->rgba[y * src_w + x];
+                            const std::size_t r0 = (y * 2UZ) * up_w + x * 2UZ;
                             const std::size_t r1 = r0 + up_w;
                             doubled[r0] = px;
                             doubled[r0 + 1UZ] = px;

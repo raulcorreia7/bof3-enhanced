@@ -444,6 +444,7 @@ bool IsSpellWash(const std::array<GPUVertex, kQuadVertices>& verts, const Polygo
     constexpr auto kJolt = 0x183U;
     constexpr auto kLightning = 0x184U;
     constexpr auto kMyollnir = 0x185U;
+    constexpr auto kThunderClap = 0x1A5U;
     constexpr auto kDivineBreath = 0x19DU;
     constexpr auto kKaiser = 0x1A1U;
     constexpr auto kCombustion = 0x1BBU;
@@ -453,7 +454,8 @@ bool IsSpellWash(const std::array<GPUVertex, kQuadVertices>& verts, const Polygo
     if (!flags.textured && (tpage & kTpageMask) == kFanPage &&
         (present.scene_layer == psx::SceneLayer::World || screen_tint))
     {
-        const bool bolt = module == kJolt || module == kLightning || module == kMyollnir;
+        const bool bolt = module == kJolt || module == kLightning || module == kMyollnir ||
+                          module == kThunderClap;
         if (flags.gouraud && ((bolt && !flags.quad) || module == kBlizzardModule ||
                               module == kDivineBreath || module == kCombustion))
         {

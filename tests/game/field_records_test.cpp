@@ -553,6 +553,58 @@ TEST_CASE("The main ordering table retains its viewport through menu and battle 
     g_Battle.flags |= BATTLE_STATE_AP_PAID;
     draw_turn();
     CHECK(env.active_ability_id == ABILITY_WHELP_BREATH);
+
+    // Angler follows a party attack. The damage cursor still points at the boss.
+    const auto member0 = g_Game.members[0];
+    const auto member1 = g_Game.members[1];
+    const auto enemy = g_BattleEnemyBattlers[0];
+    const auto mask = Bof3FeedbackEnabledMask();
+    g_Game.members[0] = {};
+    g_Game.members[0].header.flags = PARTY_MEMBER_FLAG_OCCUPIED;
+    g_Game.members[0].screen_x.signed_value = 200;
+    g_Game.members[0].screen_y.signed_value = 180;
+    g_Game.members[1] = g_Game.members[0];
+    g_Game.members[1].screen_x.signed_value = 260;
+    g_BattleEnemyBattlers[0] = {};
+    g_BattleEnemyBattlers[0].header.flags = ACTOR_FLAG_IN_USE;
+    g_BattleEnemyBattlers[0].screen_x = 60;
+    g_BattleEnemyBattlers[0].screen_y = 120;
+    g_Battle.active_battler = 3;
+    g_Battle.target = 3;
+    g_Battle.target_screen_x = 60;
+    g_Battle.target_screen_y = 120;
+    Bof3FeedbackSetEnabled(1U << FB_CAT_COMBAT);
+    Bof3FeedbackReset();
+    Bof3FeedbackBattleReset();
+    const auto check_cast = [&](u16 ability, u8 selector, int expected_x, int expected_y = 180)
+    {
+        g_Battle.action_id = ability;
+        g_Battle.target_selector = selector;
+        draw_turn();
+        CHECK(env.active_actor_x == 60);
+        CHECK(env.target_actor_x == expected_x);
+        CHECK(env.target_actor_y == expected_y);
+        Bof3FeedbackBattlePollEarlyCast();
+        Bof3FeedbackEvent event{};
+        CHECK(Bof3FeedbackPoll(&event) != 0);
+        CHECK(event.cue == FB_CUE_SPELL_CAST);
+        CHECK(event.origin_x == 60);
+        CHECK(event.screen_x == expected_x);
+        CHECK(g_Battle.target == 3);
+    };
+    check_cast(ABILITY_THUNDER_CLAP, 1, 260);
+    check_cast(ABILITY_THUNDER_STRIKE, 0, 200);
+    check_cast(ABILITY_VENOM_BREATH, BATTLE_TARGET_PARTY_SIDE, 230);
+    check_cast(ABILITY_SHIELD, BATTLE_TARGET_ENEMY_SIDE, 60, 120);
+    check_cast(ABILITY_BENEDICTION, BATTLE_TARGET_BOTH_SIDES, 173, 160);
+    g_Game.members[1].chr.status = STATUS_KO;
+    check_cast(ABILITY_CHILL, BATTLE_TARGET_PARTY_SIDE, 200);
+    Bof3FeedbackReset();
+    Bof3FeedbackBattleReset();
+    Bof3FeedbackSetEnabled(mask);
+    g_Game.members[0] = member0;
+    g_Game.members[1] = member1;
+    g_BattleEnemyBattlers[0] = enemy;
     g_Battle.flags |= BATTLE_STATE_EFFECT_PLAYING;
     draw_turn();
     CHECK(env.active_ability_id == 0U);

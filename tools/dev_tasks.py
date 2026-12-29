@@ -514,36 +514,45 @@ def _preflight_stage1_tasks(args: argparse.Namespace, sdk: Path | None) -> list:
             [sys.executable, "tools/dev_tasks.py", "format", "--check", "--jobs", str(args.jobs)],
         ),
         lambda: _capture_step(
-            "release-check",
-            [sys.executable, "tools/dev_tasks.py", "release-check", "--tag", args.tag]
-            if args.tag
-            else [*kacl, "verify"],
-        ),
-        lambda: _capture_step(
             "luau", [sys.executable, "tools/check_luau.py", "--allow-missing-tools"]
         ),
         lambda: _capture_step(
             "tools-tests", [sys.executable, "-m", "unittest", "discover", "-s", "tools/tests"]
         ),
-        lambda: _capture_step(
-            "android-tests", [sys.executable, "-m", "unittest", "discover", "-s", "android/tests"]
-        ),
     ]
-    sdl_java = REPO_ROOT / "third_party/SDL/android-project/app/src/main/java"
-    if not sdl_java.is_dir():
-        tasks.append(lambda: _StepResult("android-java", "SKIP", 0.0, "no SDL submodule"))
-    elif shutil.which("javac") and sdk is not None:
-        env = os.environ.copy()
-        env.setdefault("ANDROID_HOME", str(sdk))
+    if args.skip_release_check:
+        tasks.append(lambda: _StepResult("release-check", "SKIP", 0.0, "skipped"))
+    else:
         tasks.append(
             lambda: _capture_step(
-                "android-java",
-                [sys.executable, "android/build.py", "--check-java"],
-                env=env,
+                "release-check",
+                [sys.executable, "tools/dev_tasks.py", "release-check", "--tag", args.tag]
+                if args.tag
+                else [*kacl, "verify"],
             )
         )
-    else:
-        tasks.append(lambda: _StepResult("android-java", "SKIP", 0.0, "no javac/SDK"))
+    if not args.skip_android:
+        tasks.append(
+            lambda: _capture_step(
+                "android-tests",
+                [sys.executable, "-m", "unittest", "discover", "-s", "android/tests"],
+            )
+        )
+        sdl_java = REPO_ROOT / "third_party/SDL/android-project/app/src/main/java"
+        if not sdl_java.is_dir():
+            tasks.append(lambda: _StepResult("android-java", "SKIP", 0.0, "no SDL submodule"))
+        elif shutil.which("javac") and sdk is not None:
+            env = os.environ.copy()
+            env.setdefault("ANDROID_HOME", str(sdk))
+            tasks.append(
+                lambda: _capture_step(
+                    "android-java",
+                    [sys.executable, "android/build.py", "--check-java"],
+                    env=env,
+                )
+            )
+        else:
+            tasks.append(lambda: _StepResult("android-java", "SKIP", 0.0, "no javac/SDK"))
 
     if shutil.which("ast-grep"):
         tasks.append(
@@ -783,6 +792,8 @@ def build_parser() -> argparse.ArgumentParser:
     preflight.add_argument("--jobs", type=int, default=_default_jobs())
     preflight.add_argument("--load-limit", type=int, default=0)
     preflight.add_argument("--skip-build", action="store_true")
+    preflight.add_argument("--skip-android", action="store_true")
+    preflight.add_argument("--skip-release-check", action="store_true")
     preflight.add_argument("--full", action="store_true")
     preflight.add_argument("--tag", default="")
     preflight.set_defaults(func=cmd_preflight)

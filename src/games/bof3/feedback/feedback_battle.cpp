@@ -409,16 +409,10 @@ struct AnchorAccumulator
     }
 };
 
-enum class BattleSide : uint8_t
-{
-    Party,
-    Enemies,
-};
-
-std::optional<ScreenPoint> SideCentroid(BattleSide side) noexcept
+std::optional<ScreenPoint> SideCentroid(BattleTargetFlags side) noexcept
 {
     AnchorAccumulator acc{};
-    if (side == BattleSide::Enemies)
+    if ((side & BATTLE_TARGET_ENEMY_SIDE) != 0)
     {
         for (const EnemyBattler& eb : g_BattleEnemyBattlers)
         {
@@ -428,7 +422,7 @@ std::optional<ScreenPoint> SideCentroid(BattleSide side) noexcept
             }
         }
     }
-    else
+    if ((side & BATTLE_TARGET_PARTY_SIDE) != 0)
     {
         for (const PartyMember& pm : g_Game.members)
         {
@@ -441,19 +435,29 @@ std::optional<ScreenPoint> SideCentroid(BattleSide side) noexcept
     return acc.Centroid();
 }
 
-BattleSide FallbackSideForSlot(int slot, bool is_target) noexcept
+BattleTargetFlags FallbackSideForSlot(int slot, bool is_target) noexcept
 {
     if (slot >= 0 && slot < kMaxBattlerSlots)
     {
-        return slot >= kPartyMemberCount ? BattleSide::Enemies : BattleSide::Party;
+        return slot >= kPartyMemberCount ? BATTLE_TARGET_ENEMY_SIDE : BATTLE_TARGET_PARTY_SIDE;
     }
     const bool enemy = is_target ? (g_Battle.active_battler < kPartyMemberCount)
                                  : (g_Battle.active_battler >= kPartyMemberCount);
-    return enemy ? BattleSide::Enemies : BattleSide::Party;
+    return enemy ? BATTLE_TARGET_ENEMY_SIDE : BATTLE_TARGET_PARTY_SIDE;
 }
 
 void FillBattlerPos(int slot, int16_t& out_x, int16_t& out_y, bool is_target) noexcept
 {
+    if (slot == BATTLE_TARGET_PARTY_SIDE || slot == BATTLE_TARGET_ENEMY_SIDE ||
+        slot == BATTLE_TARGET_BOTH_SIDES)
+    {
+        if (const auto center = SideCentroid(static_cast<BattleTargetFlags>(slot)))
+        {
+            out_x = center->x;
+            out_y = center->y;
+        }
+        return;
+    }
     if (slot >= 0 && slot < kPartyMemberCount &&
         AssignBattlerAnchor(g_Game.members[slot].screen_x.signed_value,
                             g_Game.members[slot].screen_y.signed_value, kPartyAnchorOffsetY, out_x,
@@ -496,7 +500,8 @@ void PushSideAnchoredCue(uint16_t cue, uint8_t category, float intensity, uint8_
     ev.screen_y = FB_COORD_UNSET;
     ev.origin_x = FB_COORD_UNSET;
     ev.origin_y = FB_COORD_UNSET;
-    if (const auto centroid = SideCentroid(enemies ? BattleSide::Enemies : BattleSide::Party))
+    if (const auto centroid =
+            SideCentroid(enemies ? BATTLE_TARGET_ENEMY_SIDE : BATTLE_TARGET_PARTY_SIDE))
     {
         ev.screen_x = centroid->x;
         ev.screen_y = centroid->y;
@@ -1264,11 +1269,13 @@ void PushAbilityCastFeedback(int caster, int target, int ability_id, uint16_t cu
     float cast_intensity = 1.0F;
     const auto style =
         static_cast<uint8_t>(ClassifyAbilityStyle(ability_id, &cast_intensity) | BossFlag());
-    const int resolved_target =
-        (target >= 0 && target < kMaxBattlerSlots) ? target : static_cast<int>(g_Battle.target);
-    Bof3FeedbackEvent ev =
-        MakeCombatEvent(cue, cue == FB_CUE_SPELL_IMPACT ? resolved_target : caster, resolved_target,
-                        caster, cast_intensity, style);
+    // A cast precedes damage resolution. Only impacts belong to the current hit.
+    if (cue == FB_CUE_SPELL_IMPACT && (target < 0 || target >= kMaxBattlerSlots))
+    {
+        target = g_Battle.target;
+    }
+    Bof3FeedbackEvent ev = MakeCombatEvent(cue, cue == FB_CUE_SPELL_IMPACT ? target : caster,
+                                           target, caster, cast_intensity, style);
     FillAbilityMetadata(ability_id, ev);
     if (cue == FB_CUE_SPELL_IMPACT)
     {
@@ -1357,7 +1364,7 @@ void HandleAbilityUse(va_list context)
         s_state.early_cast.Matches(static_cast<int>(g_Battle.round), caster, ability_id);
     if (!already_emitted_early)
     {
-        PushAbilityCastFeedback(caster, target, ability_id, FB_CUE_SPELL_CAST);
+        PushAbilityCastFeedback(caster, g_Battle.target_selector, ability_id, FB_CUE_SPELL_CAST);
     }
 }
 
@@ -1548,8 +1555,7 @@ void Bof3FeedbackBattlePollEarlyCast(void)
         return;
     }
     s_state.early_cast = {.round = round, .actor = caster, .action_id = ability_id};
-    PushAbilityCastFeedback(caster, static_cast<int>(g_Battle.target), ability_id,
-                            FB_CUE_SPELL_CAST);
+    PushAbilityCastFeedback(caster, g_Battle.target_selector, ability_id, FB_CUE_SPELL_CAST);
 }
 
 void HandleHitChance(int64_t value, va_list context)

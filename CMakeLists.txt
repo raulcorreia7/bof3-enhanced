@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.28)
-project(bof3-port VERSION 0.15.0 LANGUAGES C CXX ASM)
+project(bof3-port VERSION 0.15.1 LANGUAGES C CXX ASM)
 if(APPLE)
     enable_language(OBJCXX)
 endif()

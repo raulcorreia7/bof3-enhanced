@@ -433,7 +433,7 @@ void TestSemiTransOverlayPreservesActorShadow()
     // A bright additive cell spans both the caster and its contact patch.
     // The mask and the unlit green channel must survive both ordering layers.
     platform::gfx::SetSceneLighting(0, 2, {.shadow_strength = 140, .modern_shadows = true});
-    for (const int layer : {1, 0})
+    for (const std::size_t layer : {1UZ, 0UZ})
     {
         CAPTURE(layer);
         ClearOTagR(ot.data(), 2);
@@ -778,6 +778,26 @@ void CheckBattleSpellWash()
     CHECK(present.frame_flash_peak == 0.0F);
     CHECK((render(false, false, true) == original));
     CHECK(present.frame_flash_peak == doctest::Approx(224.0F / 255.0F));
+    // Thunder Clap uses the same additive ground fans as Jolt.
+    const auto fan = [](std::uint16_t module)
+    {
+        BeginCanvas(2U);
+        g_field_environment.active_bmagic_id = module;
+        platform::gfx::SetSceneLighting(0, 0, {.spell_impact_fx = 1, .diorama_details = true});
+        platform::gfx::SetFlashReduction(true);
+        auto* flash = AllocPrim<POLY_G3>();
+        SetPolyG3(flash);
+        SetSemiTrans(flash, 1);
+        setRGB0(flash, 128, 128, 96);
+        setRGB1(flash, 1, 1, 1);
+        setRGB2(flash, 1, 1, 1);
+        setXY3(flash, 10, 10, 74, 10, 10, 74);
+        DrawLightScene(false, 100, 0, {}, {flash, GetTPage(0, 1, 320, 256)});
+        return CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight).at(red);
+    };
+    const auto jolt = fan(0x183U);
+    CHECK(fan(0x1A5U) == jolt);
+    CHECK(fan(0U) > jolt);
     // Thunder Strike draws two additive panels in front of the world on the UI layer.
     const auto split = [](int strength, bool reduce, std::int16_t right = 319)
     {

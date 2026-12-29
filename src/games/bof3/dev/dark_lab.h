@@ -210,7 +210,8 @@ inline unsigned DialInk(int x, int y, int side, Glass glass)
     constexpr int kOuterRim = kReactorSide * kCellPixels - 6;
     if (radius > kOuterRim)
     {
-        return PlateInk(x % kCellPixels, y % kCellPixels);
+        return PlateInk(static_cast<unsigned>(x) % kCellPixels,
+                        static_cast<unsigned>(y) % kCellPixels);
     }
     const auto band = dx > dy ? Glass::Ice : Glass::Iris;
     if (axis < 5 || diagonal < 6)
@@ -270,7 +271,8 @@ constexpr unsigned PoolInk(unsigned index, unsigned x, unsigned y)
     const bool streak = index % kReflectionCells;
     constexpr unsigned kHalf = kCellPixels / 2;
     const unsigned distance = streak ? (x + y) / 2 : x;
-    const unsigned cross = std::abs(static_cast<int>(streak ? x : kHalf) - static_cast<int>(y));
+    const auto cross =
+        static_cast<unsigned>(std::abs(static_cast<int>(streak ? x : kHalf) - static_cast<int>(y)));
     const unsigned width = kHalf - std::min(cross, kHalf);
     const unsigned glint = streak && cross <= 1 && distance % 4 != 0 ? kHalf : 0;
     const unsigned intensity = streak ? width + glint : width + kHalf / 2;
@@ -285,13 +287,15 @@ inline unsigned LabInk(unsigned cell, unsigned x, unsigned y, Glass glass)
     if (cell >= Reactor && cell < Plate)
     {
         const auto index = cell - Reactor;
-        return DialInk((index % kReactorSide) * kCellPixels + x,
-                       (index / kReactorSide) * kCellPixels + y, kReactorSide * kCellPixels, glass);
+        return DialInk(static_cast<int>((index % kReactorSide) * kCellPixels + x),
+                       static_cast<int>((index / kReactorSide) * kCellPixels + y),
+                       kReactorSide * kCellPixels, glass);
     }
     if (cell >= Seal && cell < Seal + kSealCells)
     {
         const auto index = cell - Seal;
-        return DialInk((index % kSealSide) * kCellPixels + x, (index / kSealSide) * kCellPixels + y,
+        return DialInk(static_cast<int>((index % kSealSide) * kCellPixels + x),
+                       static_cast<int>((index / kSealSide) * kCellPixels + y),
                        kSealSide * kCellPixels, glass);
     }
     if (cell >= Sign && cell < Sign + kSignCount)
