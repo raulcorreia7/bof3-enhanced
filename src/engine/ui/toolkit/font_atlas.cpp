@@ -575,6 +575,16 @@ float FontAtlas::QuantizeSize(float size) noexcept
     return std::max(1.0F, std::round(size));
 }
 
+std::span<const std::uint8_t> FontAtlas::EmbeddedModernRegularTtf() noexcept
+{
+    return kModernRegular;
+}
+
+std::span<const std::uint8_t> FontAtlas::EmbeddedModernBoldTtf() noexcept
+{
+    return kModernBold;
+}
+
 bool FontAtlas::ValidateOutlineFont(std::span<const std::uint8_t> bytes) noexcept
 {
     if (bytes.empty())

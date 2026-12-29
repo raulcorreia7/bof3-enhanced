@@ -1,5 +1,7 @@
 #include "engine/core/math/geometry.h"
 #include "engine/core/text/utf8.h"
+#include "engine/ui/provider/overlay_provider.h"
+#include "engine/ui/provider/overlay_stack.h"
 #include "engine/ui/toolkit/backend.h"
 #include "engine/ui/toolkit/canvas.h"
 #include "engine/ui/toolkit/markdown.h"
@@ -351,6 +353,222 @@ void TestModernUIThemesLayoutsAndMotion()
     CHECK(pos > 0.85F);
 }
 
+void TestOverlayStackAndNotifications()
+{
+    auto make_entry = [](std::string_view id, ui::OverlayBand band, bool blocks = false,
+                         std::uint32_t pack = 0U, std::uint64_t gen = 0U)
+    {
+        ui::OverlayEntry e{};
+        e.id = std::string{id};
+        e.band = band;
+        e.owner_pack_id = pack;
+        e.generation = gen;
+        e.visible = true;
+        e.blocks_lower_input = blocks;
+        return e;
+    };
+    ui::OverlayStack stack;
+    CHECK(stack.Empty());
+    CHECK(stack.PushOverlay(make_entry("hud", ui::OverlayBand::BaseHud)));
+    CHECK(stack.PushOverlay(make_entry("toast", ui::OverlayBand::Toasts)));
+    CHECK(stack.PushOverlay(make_entry("mod_dialog", ui::OverlayBand::Dialogue, true, 42U, 7U)));
+    CHECK(stack.TopBlockingBand() == ui::OverlayBand::Dialogue);
+    CHECK(!stack.CanReceiveInput(ui::OverlayBand::BaseHud));
+    CHECK(stack.CanReceiveInput(ui::OverlayBand::Dialogue));
+    CHECK(stack.CanReceiveInput(ui::OverlayBand::Toasts));
+    CHECK(stack.FocusedOverlay() != nullptr);
+    CHECK(stack.FocusedOverlay()->id == "mod_dialog");
+
+    CHECK(stack.SetVisible("mod_dialog", false));
+    CHECK(!stack.TopBlockingBand().has_value());
+    CHECK(stack.CanReceiveInput(ui::OverlayBand::BaseHud));
+    CHECK(stack.RemoveByOwner(42U, 7U) == 1U);
+    CHECK(stack.Find("mod_dialog") == nullptr);
+    CHECK(stack.Count() == 2U);
+
+    auto make_note = [](std::string_view key, ui::NotificationSeverity sev, float ttl)
+    {
+        ui::Notification n{};
+        n.dedup_key = std::string{key};
+        n.severity = sev;
+        n.ttl_seconds = ttl;
+        return n;
+    };
+    ui::NotificationQueue queue(2U);
+    ui::Notification n1 = make_note("save_ok", ui::NotificationSeverity::Info, 1.0F);
+    n1.action.action_id = "open_saves";
+    n1.action.owner_pack_id = 3U;
+    n1.action.generation = 9U;
+    const std::uint64_t s1 = queue.PushNotification(std::move(n1));
+    CHECK(queue.ResolveAction(s1, 3U, 9U) == std::string_view{"open_saves"});
+    CHECK(!queue.ResolveAction(s1, 3U, 10U).has_value());
+    const std::uint64_t s2 =
+        queue.PushNotification(make_note("save_ok", ui::NotificationSeverity::Success, 2.0F));
+    CHECK(queue.Size() == 1U);
+    CHECK(queue.FindBySequence(s2) != nullptr);
+    CHECK(queue.FindBySequence(s2)->update_count == 2U);
+    (void)queue.PushNotification(make_note("err", ui::NotificationSeverity::Error, 5.0F));
+    (void)queue.PushNotification(make_note("warn", ui::NotificationSeverity::Warning, 5.0F));
+    CHECK(queue.Size() == 2U);
+    CHECK(queue.FindByDedupKey("save_ok") == nullptr);
+    CHECK(queue.FindByDedupKey("err") != nullptr);
+    CHECK(queue.Tick(6.0F) == 2U);
+    CHECK(queue.Empty());
+}
+
+void TestOverlayProviderAndRmlUiSeam()
+{
+    HeadlessGui gui;
+    const std::array<ui::Vec2, 4> aspects = {
+        {{1024.0F, 768.0F}, {1280.0F, 720.0F}, {2560.0F, 1080.0F}, {3840.0F, 1080.0F}}};
+    for (const ui::Vec2 size : aspects)
+    {
+        const ui::UIFrame frame = ui::MakeFrame(size, 1.0F, {0.0F, 0.0F, size.x, size.y});
+        runtime::UISettings settings{};
+        settings.layout_style = runtime::kUILayoutHandheld;
+        settings.theme_style = runtime::kUIThemeHighContrast;
+        settings.motion_feel = runtime::kUIMotionInstant;
+        settings.flash_reduction = true;
+        const ui::OverlayStyleBinding binding = ui::BuildOverlayStyleBinding(settings, frame);
+        CHECK(binding.layout_class == "layout-handheld");
+        CHECK(binding.theme_class == "theme-high-contrast");
+        CHECK(binding.motion_class == "motion-instant");
+        CHECK(binding.body_classes.find("flash-reduction") != std::string::npos);
+        CHECK(binding.safe_panel.W() <= binding.safe_panel.H() * 1.79F);
+        const std::string tokens = ui::BuildThemeTokensRcss(binding);
+        CHECK(tokens.find(".ui-confirm-modal") != std::string::npos);
+        CHECK(tokens.find(".ui-safe-zone") != std::string::npos);
+    }
+
+    // Native canvas fallback provider always initializes and emits draw commands.
+    {
+        std::unique_ptr<ui::IUIOverlayProvider> fallback = ui::CreateOverlayProvider(false);
+        CHECK(fallback != nullptr);
+        if (fallback == nullptr)
+        {
+            return;
+        }
+        CHECK(fallback->Kind() == ui::OverlayProviderKind::NativeCanvas);
+        const ui::UIFrame frame =
+            ui::MakeFrame({1280.0F, 720.0F}, 1.0F, {0.0F, 0.0F, 1280.0F, 720.0F});
+        CHECK(fallback->Initialize(frame));
+        CHECK(fallback->LoadDocument(ui::kConfirmModalRmlPath));
+        runtime::UISettings settings{};
+        settings.theme_style = runtime::kUIThemeWarmPaper;
+        fallback->ApplySettings(settings, frame);
+        gui.backend->BeginFrame(frame.size);
+        fallback->Render(*gui.backend, frame, true);
+        gui.backend->EndFrame();
+        const ui::DrawFrameData draw = gui.backend->CaptureDrawData();
+        CHECK(!draw.cmds.empty());
+        CHECK(!draw.indices.empty());
+        fallback->Shutdown();
+    }
+
+    // Active provider (RmlUi when built with BOF3_ENABLE_RMLUI + local RmlUi, else fallback).
+    {
+        std::unique_ptr<ui::IUIOverlayProvider> provider = ui::CreateOverlayProvider(true);
+        CHECK(provider != nullptr);
+        if (provider == nullptr)
+        {
+            return;
+        }
+        const ui::UIFrame frame =
+            ui::MakeFrame({1280.0F, 720.0F}, 1.0F, {0.0F, 0.0F, 1280.0F, 720.0F});
+        CHECK(provider->Initialize(frame));
+        CHECK(provider->LoadDocument(ui::kConfirmModalRmlPath));
+
+        if (ui::IsRmlUiOverlayAvailable())
+        {
+            CHECK(provider->Kind() == ui::OverlayProviderKind::RmlUi);
+            CHECK(ui::ActiveRmlUiHostCount() == 1U);
+
+            gui.backend->BeginFrame(frame.size);
+            provider->Render(*gui.backend, frame, true);
+            gui.backend->EndFrame();
+            const ui::DrawFrameData draw1 = gui.backend->CaptureDrawData();
+            CHECK(!provider->LastFrame().commands.empty());
+            CHECK(!provider->LastFrame().vertices.empty());
+            CHECK(!provider->LastFrame().textures.empty());
+            CHECK(!draw1.cmds.empty());
+            CHECK(draw1.textures.size() >= 2U); // Atlas + RmlUi glyph/image texture.
+
+            // Theme + layout switch invalidates cache and binds new classes cleanly.
+            runtime::UISettings settings{};
+            settings.layout_style = runtime::kUILayoutCompact;
+            settings.theme_style = runtime::kUIThemeChrysmAzure;
+            settings.motion_feel = runtime::kUIMotionFluid;
+            provider->ApplySettings(settings, frame);
+            CHECK(provider->StyleBinding().theme_class == "theme-chrysm-azure");
+            gui.backend->BeginFrame(frame.size);
+            provider->Render(*gui.backend, frame, true);
+            gui.backend->EndFrame();
+            CHECK(!provider->LastFrame().commands.empty());
+
+            // Verify strict 3-tier resolution independence: changing game_res (1x/2x/4x)
+            // never changes dp_ratio, platform_res, safe_panel, or emitted geometry.
+            const ui::UIFrame deck_1x =
+                ui::MakeFrame({1280.0F, 800.0F}, 1.0F, {0.0F, 0.0F, 320.0F, 240.0F});
+            const ui::UIFrame deck_4x =
+                ui::MakeFrame({1280.0F, 800.0F}, 1.0F, {0.0F, 0.0F, 1280.0F, 960.0F});
+            const ui::OverlayResolutionSpec res_1x = ui::ResolveOverlayResolution(deck_1x);
+            const ui::OverlayResolutionSpec res_4x = ui::ResolveOverlayResolution(deck_4x);
+            CHECK(res_1x.platform_width == 1280);
+            CHECK(res_1x.platform_height == 800);
+            CHECK(res_1x.dp_ratio == 1.0F);
+            CHECK(res_4x.platform_width == res_1x.platform_width);
+            CHECK(res_4x.platform_height == res_1x.platform_height);
+            CHECK(res_4x.dp_ratio == res_1x.dp_ratio);
+
+            // Doubling client->platform DPI doubles RmlUi physical viewport while keeping
+            // logical client_res identical.
+            const ui::UIFrame hidpi =
+                ui::MakeFrame({1280.0F, 800.0F}, 2.0F, {0.0F, 0.0F, 320.0F, 240.0F});
+            const ui::OverlayResolutionSpec res_hidpi = ui::ResolveOverlayResolution(hidpi);
+            CHECK(res_hidpi.platform_width == 2560);
+            CHECK(res_hidpi.platform_height == 1600);
+            CHECK(res_hidpi.client_width == 1280.0F);
+            CHECK(res_hidpi.dp_ratio == 2.0F);
+
+            // Verify RmlUi frame cache hit helper, dp_ratio scaling, and embedded font measurement.
+            std::unique_ptr<ui::IOverlayHost> host = ui::CreateRmlUiOverlayHost();
+            CHECK(host != nullptr);
+            if (host == nullptr)
+            {
+                provider->Shutdown();
+                return;
+            }
+            CHECK(host->Initialize(640, 360, "cache_probe"));
+            CHECK(ui::ActiveRmlUiHostCount() == 2U);
+            CHECK(host->LoadEmbeddedModernFonts());
+            CHECK(host->MeasureTextWidth("Hello BOF3", 18) > 0);
+            CHECK(host->LoadDocument(ui::kConfirmModalRmlPath));
+            ui::OverlayFrameOutput cache;
+            ui::OverlayTextureCache tex_cache;
+            gui.backend->BeginFrame({640.0F, 360.0F});
+            CHECK(
+                !ui::EmitOverlayFrame(*host, cache, *gui.backend, tex_cache, 640, 360, 1.0F, true));
+            CHECK(
+                ui::EmitOverlayFrame(*host, cache, *gui.backend, tex_cache, 640, 360, 1.0F, true));
+            // Changing dp_ratio invalidates cache and scales to physical pixels.
+            CHECK(!ui::EmitOverlayFrame(*host, cache, *gui.backend, tex_cache, 1280, 720, 2.0F,
+                                        true));
+            CHECK(host->DensityIndependentPixelRatio() == 2.0F);
+            tex_cache.Clear(*gui.backend);
+            gui.backend->EndFrame();
+            host->Shutdown();
+            CHECK(ui::ActiveRmlUiHostCount() == 1U);
+        }
+        else
+        {
+            CHECK(provider->Kind() == ui::OverlayProviderKind::NativeCanvas);
+        }
+
+        provider->Shutdown();
+        CHECK(ui::ActiveRmlUiHostCount() == 0U);
+    }
+}
+
 } // namespace
 } // namespace ui_test_suite
 
@@ -359,4 +577,6 @@ TEST_CASE("ui_components_markdown_test: markdown and schema1 theme")
     ui_test_suite::TestMarkdownParsingAndCache();
     ui_test_suite::TestSchema1Theme();
     ui_test_suite::TestModernUIThemesLayoutsAndMotion();
+    ui_test_suite::TestOverlayStackAndNotifications();
+    ui_test_suite::TestOverlayProviderAndRmlUiSeam();
 }

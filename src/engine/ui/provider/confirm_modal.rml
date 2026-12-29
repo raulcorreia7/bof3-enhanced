@@ -1,0 +1,22 @@
+<rml>
+<head>
+    <title>Confirm Modal</title>
+    <link type="text/rcss" href="theme_tokens.rcss" />
+    <link type="text/rcss" href="confirm_modal.rcss" />
+</head>
+<body class="ui-root">
+    <div id="overlay-safe-zone" class="ui-safe-zone">
+        <div id="component-confirm-modal" class="ui-confirm-modal">
+            <div class="ui-modal-header">
+                <span class="ui-modal-title">Apply Display Changes</span>
+                <span class="ui-modal-meta">Reverts in 15s</span>
+            </div>
+            <p class="ui-modal-body">Layout, theme, and motion feel are active in preview. Confirm to save these settings.</p>
+            <div class="ui-actions-row">
+                <div id="modal-confirm" class="ui-button ui-button-primary">Keep Changes</div>
+                <div id="modal-cancel" class="ui-button">Revert</div>
+            </div>
+        </div>
+    </div>
+</body>
+</rml>

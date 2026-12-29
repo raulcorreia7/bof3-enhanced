@@ -1236,6 +1236,49 @@ struct Backend::Impl
         PushTexturedQuad(dst, uv0, uv1, tint, {}, handle);
     }
 
+    void AddIndexedTriangles(std::span<const DrawVertex> verts,
+                             std::span<const std::uint32_t> indices, TextureHandle texture)
+    {
+        constexpr std::size_t kTriVerts = 3U;
+        if (!m_ready || verts.empty() || indices.size() < kTriVerts)
+        {
+            return;
+        }
+        NativeDrawList& dl = ActiveList();
+        NativeCmd& cmd = dl.AcquireCmd({}, texture, false);
+        const auto base = static_cast<std::uint32_t>(dl.vertices.size());
+        const bool solid = (texture == kInvalidTexture);
+        dl.vertices.reserve(dl.vertices.size() + verts.size());
+        for (DrawVertex v : verts)
+        {
+            if (solid)
+            {
+                v.u = dl.white_uv.x;
+                v.v = dl.white_uv.y;
+            }
+            dl.vertices.push_back(v);
+        }
+        const std::size_t tri_indices = (indices.size() / kTriVerts) * kTriVerts;
+        const auto vert_count = static_cast<std::uint32_t>(verts.size());
+        std::uint32_t emitted = 0U;
+        dl.indices.reserve(dl.indices.size() + tri_indices);
+        for (std::size_t i = 0U; i < tri_indices; i += kTriVerts)
+        {
+            const std::uint32_t a = indices[i];
+            const std::uint32_t b = indices[i + 1U];
+            const std::uint32_t c = indices[i + 2U];
+            if (a >= vert_count || b >= vert_count || c >= vert_count)
+            {
+                continue;
+            }
+            dl.indices.push_back(base + a);
+            dl.indices.push_back(base + b);
+            dl.indices.push_back(base + c);
+            emitted += static_cast<std::uint32_t>(kTriVerts);
+        }
+        cmd.elem_count += emitted;
+    }
+
     void PushClipRect(const Rect& r, bool intersect)
     {
         NativeDrawList& dl = ActiveList();
@@ -1687,6 +1730,12 @@ void Backend::AddTextureQuad(TextureHandle handle, const Rect& dst, Vec2 uv0, Ve
                              Color32 tint)
 {
     m_impl->AddTextureQuad(handle, dst, uv0, uv1, tint);
+}
+
+void Backend::AddIndexedTriangles(std::span<const DrawVertex> verts,
+                                  std::span<const std::uint32_t> indices, TextureHandle texture)
+{
+    m_impl->AddIndexedTriangles(verts, indices, texture);
 }
 
 void Backend::PushClipRect(const Rect& r, bool intersect)

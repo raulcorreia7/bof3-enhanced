@@ -285,6 +285,55 @@ if(BOF3_ENHANCED AND BOF3_SDL)
     endif()
 endif()
 
+option(BOF3_ENABLE_RMLUI "Enable RmlUi declarative UI overlay provider when available" ON)
+set(BOF3_RMLUI_SOURCE_DIR "" CACHE PATH "Optional local RmlUi 6.x source tree")
+set(UI_HAS_RMLUI FALSE)
+set(BOF3_DEP_SOURCE_RMLUI "disabled" CACHE INTERNAL "")
+if(BOF3_ENABLE_RMLUI AND BOF3_ENHANCED AND BOF3_SDL)
+    set(_rmlui_dir "")
+    if(BOF3_RMLUI_SOURCE_DIR AND EXISTS "${BOF3_RMLUI_SOURCE_DIR}/Include/RmlUi/Core.h")
+        set(_rmlui_dir "${BOF3_RMLUI_SOURCE_DIR}")
+    elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/rmlui/Include/RmlUi/Core.h")
+        set(_rmlui_dir "${CMAKE_CURRENT_SOURCE_DIR}/third_party/rmlui")
+    elseif(BOF3_DEPS_CACHE AND EXISTS "${BOF3_DEPS_CACHE}/rmlui/Include/RmlUi/Core.h")
+        set(_rmlui_dir "${BOF3_DEPS_CACHE}/rmlui")
+    endif()
+    if(_rmlui_dir)
+        file(
+            GLOB _rmlui_core_srcs CONFIGURE_DEPENDS
+            "${_rmlui_dir}/Source/Core/*.cpp"
+            "${_rmlui_dir}/Source/Core/Elements/*.cpp"
+            "${_rmlui_dir}/Source/Core/Layout/*.cpp"
+        )
+        add_library(rmlui_core STATIC ${_rmlui_core_srcs})
+        add_library(RmlUi::Core ALIAS rmlui_core)
+        set_target_properties(rmlui_core PROPERTIES POSITION_INDEPENDENT_CODE ON UNITY_BUILD OFF)
+        target_compile_features(rmlui_core PUBLIC cxx_std_17)
+        target_include_directories(
+            rmlui_core
+            SYSTEM PUBLIC "${_rmlui_dir}/Include"
+            PRIVATE "${_rmlui_dir}/Source/Core"
+        )
+        target_compile_definitions(rmlui_core PUBLIC RMLUI_STATIC_LIB RMLUI_NO_THIRDPARTY_CONTAINERS)
+        if(MSVC)
+            target_compile_options(rmlui_core PRIVATE /W0 /EHs-c- /GR-)
+        else()
+            target_compile_options(rmlui_core PRIVATE -w -fno-exceptions -fno-rtti)
+        endif()
+        set(UI_HAS_RMLUI TRUE)
+        set(BOF3_DEP_SOURCE_RMLUI "local" CACHE INTERNAL "")
+    else()
+        find_package(RmlUi CONFIG QUIET)
+        if(TARGET RmlUi::Core)
+            set(UI_HAS_RMLUI TRUE)
+            set(BOF3_DEP_SOURCE_RMLUI "system" CACHE INTERNAL "")
+        else()
+            set(BOF3_DEP_SOURCE_RMLUI "fallback" CACHE INTERNAL "")
+            message(STATUS "RmlUi not found; using native canvas overlay provider fallback")
+        endif()
+    endif()
+endif()
+
 set(BOF3_SDL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/SDL" CACHE PATH "SDL3 source tree")
 set(BOF3_PSYZ_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/psyz" CACHE PATH "PsyZ source tree")
 set(_bof3_sdl_dir "")
@@ -350,7 +399,7 @@ endforeach()
 
 set(CMAKE_VERIFY_INTERFACE_HEADER_SETS "${_saved_verify_headers}")
 
-message(STATUS "Dependencies (${_bof3_link_policy}): SDL3=${BOF3_DEP_SOURCE_SDL3} libzip=${BOF3_DEP_SOURCE_LIBZIP} PhysFS=${BOF3_DEP_SOURCE_PHYSFS} md4c=${BOF3_DEP_SOURCE_MD4C} toml++=${BOF3_DEP_SOURCE_TOML} lz4=${BOF3_DEP_SOURCE_LZ4} mimalloc=${BOF3_DEP_SOURCE_MIMALLOC}")
+message(STATUS "Dependencies (${_bof3_link_policy}): SDL3=${BOF3_DEP_SOURCE_SDL3} libzip=${BOF3_DEP_SOURCE_LIBZIP} PhysFS=${BOF3_DEP_SOURCE_PHYSFS} md4c=${BOF3_DEP_SOURCE_MD4C} rmlui=${BOF3_DEP_SOURCE_RMLUI} toml++=${BOF3_DEP_SOURCE_TOML} lz4=${BOF3_DEP_SOURCE_LZ4} mimalloc=${BOF3_DEP_SOURCE_MIMALLOC}")
 
 if(ENHANCED_BUILD_GAME AND NOT TARGET psx_backend)
     message(FATAL_ERROR "BOF3_GAME requires third_party/psyz; run make setup (or git submodule update --init third_party/psyz third_party/SDL third_party/bof3-decomp)")
