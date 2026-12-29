@@ -138,7 +138,8 @@ void PushFragUniforms(SDL_GPUCommandBuffer* cmd, unsigned dither_scale, bool can
     }
     const auto& present = ActiveGPU().present;
     const bool world_coverage = present.scene_layer == psx::SceneLayer::World &&
-                                (present.SceneEffectsEnabled() || present.field_effects.Enabled());
+                                (present.SceneEffectsEnabled() || present.field_effects.Enabled() ||
+                                 present.PostNeedsCoverage());
     const bool spell_wash =
         present.scene_layer == psx::SceneLayer::World &&
         (present.light_controls.spell_impact_fx > 0 || present.flash_reduction ||

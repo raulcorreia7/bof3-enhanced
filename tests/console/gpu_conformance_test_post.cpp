@@ -4686,12 +4686,13 @@ void CheckLightReceivers()
     mod.pos_zr[1] = {5, 0, 1, 32};
     mod.linear_rgbi[0] = {1, 0, 0, 1};
     mod.linear_rgbi[1] = {0, 0, 1, 1};
-    const auto render = [&](SDL_GPUTexture* visibility, int side)
+    const auto receive =
+        [&](SDL_GPUTexture* albedo, SDL_GPUTexture* material, SDL_GPUTexture* visibility, int side)
     {
         auto* sampler = gpu::ActiveGPU().res.sampler.Get();
-        const std::array<SDL_GPUTextureSamplerBinding, 7> inputs = {{{scene, sampler},
-                                                                     {floor, sampler},
-                                                                     {scene, sampler},
+        const std::array<SDL_GPUTextureSamplerBinding, 7> inputs = {{{albedo, sampler},
+                                                                     {material, sampler},
+                                                                     {albedo, sampler},
                                                                      {clear, sampler},
                                                                      {normal, sampler},
                                                                      {white, sampler},
@@ -4702,6 +4703,8 @@ void CheckLightReceivers()
         CHECK(gpu::DownloadTextureRegion(out, 0, 0, side, side, result.data()));
         return std::bit_cast<std::array<Pixel, 4>>(result);
     };
+    const auto render = [&](SDL_GPUTexture* visibility, int side)
+    { return receive(scene, floor, visibility, side); };
     const auto sample = [&](SDL_GPUTexture* visibility) { return render(visibility, 1)[0]; };
     const auto both = sample(white);
     const auto blue = sample(blocked);
@@ -4737,6 +4740,102 @@ void CheckLightReceivers()
     mod.key = {};
     CHECK(render(white, 2)[0] == edge[1]);
     CheckReceiverVisibility(scene, clear);
+
+    // A one-texel swatch receives uniform incident light. The actor owns the
+    // combined reflected and decorative highlight budget even on an HDR target.
+    ubo.dst_w = 1;
+    ubo.preset = 1;
+    ubo.disp_w = 3;
+    ubo.pad = 4;
+    mod.mat_actor = {0.35F, 0, 0, 1};
+    mod.gain_rim_ao[0] = 1;
+    mod.eye_candy_params[3] = 1;
+    mod.modern_params[1] = 6;
+    mod.depth_wet_params = {0, 1, 1, 1};
+    mod.view = {0.5F, 0.5F, 1, 1};
+    mod.key = {0, 0, -1, 0};
+    mod.local_ctrl[1] = 1;
+    const auto swatch = [&](Pixel paint, std::uint8_t code, SDL_GPUTexture* visibility)
+    {
+        gpu::GPUTextureHandle cloth, tag;
+        auto* albedo = gpu::EnsureFallbackTex(gpu::AcquireCmd(), cloth, paint);
+        auto* material = gpu::EnsureFallbackTex(gpu::AcquireCmd(), tag, {0, 0, 0, code});
+        CHECK((albedo && material));
+        return albedo && material ? receive(albedo, material, visibility, 1)[0] : Pixel{};
+    };
+    constexpr std::uint8_t kHem = 68;
+    constexpr std::uint8_t kInterior = 96;
+    for (float headroom : {1.0F, 4.0F})
+    {
+        mod.hdr_shadow_params[0] = headroom;
+        CAPTURE(headroom);
+        for (const Pixel ink : {Pixel{24, 16, 32, 255}, Pixel{224, 152, 112, 255},
+                                Pixel{72, 152, 240, 255}, Pixel{248, 248, 248, 255}})
+        {
+            const auto face = swatch(ink, kInterior, white);
+            CHECK(std::equal(ink.begin(), ink.begin() + 3, face.begin()));
+        }
+        // 6 percent of painted linear light, with a ceiling of 2.5 percent
+        // of paper white, rounded to the closest 8-bit display value.
+        for (const auto value : {112U, 208U})
+        {
+            const auto c = static_cast<std::uint8_t>(value);
+            const auto cloth = swatch({c, c, c, 255}, kHem, white);
+            const float color = std::pow(static_cast<float>(c) / 255.0F, 2.2F);
+            const float limit = color + std::min(0.025F, 0.06F * color);
+            const auto top = std::lround(255.0F * std::pow(limit, 1.0F / 2.2F));
+            CHECK(cloth[0] > c);
+            CHECK(*std::max_element(cloth.begin(), cloth.begin() + 3) <= top);
+            const auto shaded = swatch({c, c, c, 255}, kHem, clear);
+            CHECK(*std::max_element(shaded.begin(), shaded.begin() + 3) < c);
+        }
+    }
+}
+
+// A white sprite and an identical patch of scenery share a dark floor. With
+// no lighting or field effects, only scenery may seed either standalone halo.
+void CheckStandaloneGlow()
+{
+    using namespace platform::gfx;
+    SetAspectMode(static_cast<int>(AspectMode::Stretch));
+    SetSceneLighting(0, 0);
+    SetFieldEffects({});
+    SetGlowColors({-1, -1, -1, -1});
+    for (int scale : {1, 2, 4})
+    {
+        CAPTURE(scale);
+        BeginCanvas(static_cast<unsigned>(scale));
+        auto* lamp = AllocPrim<TILE>();
+        SetTile(lamp);
+        setRGB0(lamp, 255, 255, 255);
+        setXY0(lamp, 80, 90);
+        setWH(lamp, 12, 24);
+        const int width = kSwapBufferWidth * scale;
+        const auto capture = [&](int bloom, DisplayEffect effect)
+        {
+            SetPostEffects({.bloom = bloom});
+            SetDisplayEffect(static_cast<int>(effect));
+            DrawLightScene(false, 80, 0, {255, 255, 255}, {lamp});
+            const auto& page = detail::ActiveGPU().present.pages[0];
+            CHECK_FALSE(page.light);
+            CHECK_FALSE(page.scene_depth);
+            return CapturePresentVec(width, kSwapBufferHeight * scale);
+        };
+        const auto plain = capture(0, DisplayEffect::None);
+        const auto vram = ReadVRAM(0, 0, kSwapBufferWidth, kSwapBufferHeight);
+        const auto halo = capture(0, DisplayEffect::SelectiveGlow);
+        const auto bloom = capture(3, DisplayEffect::None);
+        const auto actor_edge = GridIdx(180 * scale - 1, 103 * scale, width) * 3U;
+        const auto lamp_edge = GridIdx(80 * scale - 1, 103 * scale, width) * 3U;
+        for (const auto* lit : {&halo, &bloom})
+        {
+            CHECK(std::memcmp(&plain.at(actor_edge), &lit->at(actor_edge), 3U) == 0);
+            CHECK(lit->at(lamp_edge) > plain.at(lamp_edge));
+        }
+        CHECK(ReadVRAM(0, 0, kSwapBufferWidth, kSwapBufferHeight) == vram);
+        SetPostEffects({});
+    }
+    SetAspectMode(static_cast<int>(AspectMode::Fit));
 }
 
 void CheckDioramaLighting()
@@ -4956,6 +5055,7 @@ void CheckModernAtmosphereModes()
     platform::gfx::SetFieldEffects({});
     CheckDioramaLighting();
     CheckLightReceivers();
+    CheckStandaloneGlow();
     platform::gfx::SetSceneLighting(0, 0);
     platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Fit));
 }

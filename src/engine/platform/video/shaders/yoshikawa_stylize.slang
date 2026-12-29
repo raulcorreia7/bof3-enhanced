@@ -54,6 +54,27 @@ public YoshikawaSurfaceInfo classifyYoshikawaSurface(float4 material, float3 bas
     return s;
 }
 
+// The scene works in units of paper white, including on an HDR display.
+// Lighting may shade any pigment. Reserve the small positive response for
+// cool garment edges and neutral hems, away from ink, skin and interior detail.
+public float3 boundActorLight(YoshikawaSurfaceInfo s, float3 paint, float3 lit,
+                              bool contour, float shadow)
+{
+    float3 shaded = min(lit, paint);
+    bool accent = contour && s.isSpriteAccent;
+    bool hem = s.spriteHeight < 12.0 && s.chroma < 0.12;
+    bool warm = paint.r > max(paint.g, paint.b);
+    if ((!accent && !hem) || warm || shadow > 0.0 || s.luma < 0.24 || s.maxBase > 0.92)
+        return shaded;
+    // One budget after all lobes. A saturated dye cannot reflect a missing
+    // channel, and the strongest response cannot grow with display headroom.
+    static const float kPaperWhiteGain = 0.025;
+    static const float kPigmentGain = 0.06;
+    float3 limit = min(kPaperWhiteGain, paint * kPigmentGain);
+    float3 added = max(lit - paint, 0.0);
+    return shaded + added * limit / max(added + limit, 1e-6);
+}
+
 public float3 yoshikawaGouachePigmentBoost(float3 linCol, float baseMax, float inkGate,
                                            float litFactor, float strength)
 {

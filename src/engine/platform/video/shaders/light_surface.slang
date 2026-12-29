@@ -17,16 +17,15 @@ float4 surfaceClamped(float2 p)
 float4 visibleSurface(inout float2 p, inout float alpha)
 {
     float4 m = surface(p);
-    // Native VRAM has only the STP bit. Its mask is already pixel-aligned,
-    // so the first world post pass can supply ownership for later bloom.
-    if (all(srcRect.zw == maskRect.zw))
+    // Native VRAM and blended overlays retain only STP. Rebuild the actor
+    // marker for later light filters when the visible surface agrees.
+    bool actor = actorCoverage(m.a);
+    if (all(srcRect.zw == maskRect.zw) || m.a < kFirstReceiver || matchesSceneSample(alpha, actor))
     {
-        if (actorCoverage(m.a))
+        if (actor)
             alpha = alpha >= 0.5 ? 1.0 - kActorSample : kActorSample;
         return m;
     }
-    if (m.a < kFirstReceiver || matchesSceneSample(alpha, actorCoverage(m.a)))
-        return m;
 
     float2 center = floor(p) + 0.5;
     float2 nearest = center;

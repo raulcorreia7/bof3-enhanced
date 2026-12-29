@@ -1,5 +1,6 @@
 import post_common;
 import color_space;
+import light_coverage;
 
 // Compare displayed RGB against authored palette keys. Anti-aliased edges fade
 // smoothly out of the selected range. No extra texture, pass or readback.
@@ -32,14 +33,20 @@ float3 highlight(PostBounds b, float2 offset, bool keyed)
     float3 c = SampleClamped(b, offset);
     if (texSize.z > 0.5)
         c = sceneRgb(c);
-    return keyed ? (sceneLinear(c) * colorMask(c)) : softKneeExtract(c);
+    float3 light = keyed ? (sceneLinear(c) * colorMask(c)) : softKneeExtract(c);
+    if (max3(light) > 0.0 && ActorFootprint(b, offset))
+        return 0.0;
+    return light;
 }
 
 [shader("fragment")]
 float4 main([[vk::location(0)]] float2 vUv : TEXCOORD0) : SV_Target0
 {
     PostBounds b = ComputePostBounds(vUv);
-    float3 source = SampleClamped(b, float2(0.0, 0.0));
+    float4 paint = SamplePaint(b);
+    if (!matchesSceneSample(paint.a, false))
+        return paint;
+    float3 source = paint.rgb;
     bool linearIn = texSize.z > 0.5;
     float3 baseSrgb = linearIn ? sceneRgb(source) : source;
 
