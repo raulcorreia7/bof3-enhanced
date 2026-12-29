@@ -85,6 +85,8 @@ public:
 
     [[nodiscard]] static bool ValidateOutlineFont(std::span<const std::uint8_t> bytes) noexcept;
     [[nodiscard]] static float QuantizeSize(float size) noexcept;
+    [[nodiscard]] static std::span<const std::uint8_t> EmbeddedModernRegularTtf() noexcept;
+    [[nodiscard]] static std::span<const std::uint8_t> EmbeddedModernBoldTtf() noexcept;
 
 private:
     struct Impl;

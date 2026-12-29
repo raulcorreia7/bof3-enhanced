@@ -118,6 +118,9 @@ public:
     void AddImage(platform::GpuTextureHandle texture, const Rect& dst, Vec2 uv0, Vec2 uv1,
                   Color32 tint);
     void AddTextureQuad(TextureHandle handle, const Rect& dst, Vec2 uv0, Vec2 uv1, Color32 tint);
+    void AddIndexedTriangles(std::span<const DrawVertex> verts,
+                             std::span<const std::uint32_t> indices,
+                             TextureHandle texture = kInvalidTexture);
     void PushClipRect(const Rect& r, bool intersect);
     void PopClipRect();
 
