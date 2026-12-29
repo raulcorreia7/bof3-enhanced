@@ -150,37 +150,41 @@ float3 surfaceReflection(float2 p, float2 maskToSrc, float3 base, float slope, f
                          float raisedAmount, bool water)
 {
     // A single reflected image serves both the scene control and authored
-    // planar zones. Resolve the sprite foot before accepting a reflected texel.
+    // planar zones. Only the first match can contribute. Keep its depth
+    // test outside the search so software drivers compile it just once.
+    float2 q = p;
+    float weight = 0.0;
+    float tag = 1.0;
     int reach = raisedAmount > 0.0 ? 18 : 12;
     for (int i = 1; i <= reach; ++i)
     {
         float h = float(i);
-        float2 q = p - float2(0.0, h * 2.0);
+        q = p - float2(0.0, h * 2.0);
         if (!inLightView(q))
             break;
-        float tag = surface(q).a;
+        tag = surface(q).a;
         if (tag < 0.1 || abs(tag - 253.0 / 255.0) < 0.002)
             break;
         bool actor = tag < 0.9 && abs(actorHeight(tag) - h) < 0.95;
         bool raised = tag >= 0.9 && tag < 0.98 && i <= 14;
         if (!actor && !raised)
             continue;
-        float weight = actor ? amount * (1.0 - h / float(reach + 1))
-                             : raisedAmount * (1.0 - h / 15.0);
-        if (weight <= 0.0)
-            break;
-        if (actor && styleParams.w >= 0.0)
-        {
-            // Field UBO has no focal length. Test the entire wet path in depth
-            // and leave projection-specific normal rejection to the lighting pass.
-            float2 support = spriteSupport(q, actorHeight(tag));
-            weight *= floorVisibility(p, sampleViewDepth(p), support, 0.0);
-        }
-        // Modulate reflectance instead of snapping the silhouette to a new column.
-        weight *= 1.0 - (water ? 0.35 : 0.10) * saturate(abs(slope) * reflectParams.y);
-        return lerp(base, fieldRgbAt(q, maskToSrc), saturate(weight));
+        weight = actor ? amount * (1.0 - h / float(reach + 1))
+                       : raisedAmount * (1.0 - h / 15.0);
+        break;
     }
-    return base;
+    if (weight <= 0.0)
+        return base;
+    if (tag < 0.9 && styleParams.w >= 0.0)
+    {
+        // Field UBO has no focal length. Test the entire wet path in depth
+        // and leave projection-specific normal rejection to the lighting pass.
+        float2 support = spriteSupport(q, actorHeight(tag));
+        weight *= floorVisibility(p, sampleViewDepth(p), support, 0.0);
+    }
+    // Modulate reflectance instead of snapping the silhouette to a new column.
+    weight *= 1.0 - (water ? 0.35 : 0.10) * saturate(abs(slope) * reflectParams.y);
+    return lerp(base, fieldRgbAt(q, maskToSrc), saturate(weight));
 }
 
 float3 fieldSurface(float2 p, float t, float2 maskToSrc, float3 base, float coverage,
