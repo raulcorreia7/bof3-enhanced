@@ -520,7 +520,9 @@ float4 main(FragmentInput input) : SV_Target0
 
     int2 gatherSize = texSize2D(gather);
     int2 gatherMax = max(gatherSize - int2(1, 1), int2(0, 0));
-    float centerGatherA = gather.Load(int3(clamp(int2(p), int2(0, 0), gatherMax), 0)).a;
+    bool modernShadows = hasModernShadows();
+    int2 owner = clamp(int2(modernShadows ? receiverPosition(p) : p), 0, gatherMax);
+    float centerGatherA = gather.Load(int3(owner, 0)).a;
     bool covered = material.a >= 0.1 && centerGatherA <= 0.9;
 
     int flags = int(params.w);
@@ -545,7 +547,6 @@ float4 main(FragmentInput input) : SV_Target0
     int retailElem = int(expModeParams.w + 0.5);
     int anchorCount = isBattle ? clamp(int(styleControlParams.x + 0.5), 0, 6) : 0;
     bool details = hasDioramaDetails();
-    bool modernShadows = hasModernShadows();
     bool modernLighting = hasModernLighting();
     bool hasView =
         (details || modernLighting) && viewParams.w > 0.5 && viewParams.z > 0.0 &&
@@ -592,7 +593,18 @@ float4 main(FragmentInput input) : SV_Target0
 
     float shadow = 0.0;
     bool deck = modernShadows && raisedSurface(material.a) && centerGatherA > 0.0;
-    if (deck || (ground && (params.y > 0.0 || (flags & 2) != 0 || expModeParams.y > 0.5)))
+    bool readShadow = deck || (ground && (params.y > 0.0 || (flags & 2) != 0 || expModeParams.y > 0.5));
+    bool reconstruct = modernShadows && surfaceZ > 0.0 && (readShadow || useVis);
+    float4 visibility = 1.0;
+    if (reconstruct)
+    {
+        float projected = centerGatherA;
+        reconstructShadows(p, gatherMax, surfaceZ, raisedSurface(material.a), useVis,
+                           projected, visibility);
+        if (readShadow)
+            shadow = projected;
+    }
+    else if (readShadow)
         shadow = filteredShadow(p, surf.luma, maskToSrc, gatherMax, centerGatherA, surfaceZ, deck);
 
     bool trimPaint = localCtrl.w > 0.0 && coverage == 255 && !any(material.rgb > 0.0);
@@ -625,11 +637,11 @@ float4 main(FragmentInput input) : SV_Target0
     receiver.visibility = 1.0;
     if (useVis)
     {
-        if (!actor && surfaceZ > 0.0 && srcRect.z > maskRect.z * 1.25)
-            receiver.visibility = filteredLightVis(p, gatherMax, surfaceZ);
+        if (reconstruct)
+            receiver.visibility = visibility;
         else
         {
-            receiver.visibility = texLightVis.Load(int3(clamp(int2(p), 0, gatherMax), 0));
+            receiver.visibility = texLightVis.Load(int3(owner, 0));
         }
         float shade = (1.0 - receiver.visibility.x) * (actor ? 0.28 * surf.inkGate : 0.54);
         shadow = max(shadow, shade * lumaGate);

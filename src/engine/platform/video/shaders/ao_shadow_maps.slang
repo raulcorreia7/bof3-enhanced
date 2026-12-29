@@ -111,7 +111,11 @@ float roomKeyWeight(float2 toLamp, float range2, float spell)
     // a distant fixture without skipping narrow walls.
     float reach = min(traceParams.y * (4 * kRoomKeyGroups), 152.0);
     float d = max(abs(toLamp.x), abs(toLamp.y) + kRoomKeyLiftPx) / reach;
-    return (0.50 / (1.0 + 0.06 * range2)) * (1.0 - smoothstep(8.0, 16.0, range2)) *
+    // Outside the direct pool, only a fixture high in the scene can
+    // plausibly light a standing figure. A foreground prop otherwise
+    // projects the head backwards onto the floor behind the actor.
+    float elevation = 1.0 - smoothstep(-kRoomKeyLiftPx, 0.0, toLamp.y);
+    return elevation * (0.50 / (1.0 + 0.06 * range2)) * (1.0 - smoothstep(8.0, 16.0, range2)) *
            (1.0 - smoothstep(0.80, 1.0, d));
 #else
     return 0.0;
@@ -232,6 +236,10 @@ float coneSteering(float2 p, inout float2 dir, inout float2 cast, float scale)
     float weight = scale * confidence * transport * smoothstep(low, hasKey() ? 0.0025 : 0.0002, incident);
     float2 away = -moment * float2(1.0, 0.65);
     away *= rsqrt(max(dot(away, away), 1e-8));
+    // A screen-space glow has no measured elevation. A beam on the floor
+    // can light the boots but cannot turn the pose back up over the actor.
+    // Reserve that reversal for a sun or a fixture with a known position.
+    weight *= smoothstep(-0.15, 0.45, away.y);
     dir = lerp(dir, away, weight);
     cast = lerp(cast, away * float2(0.58, 0.66), weight);
     return weight;
@@ -246,7 +254,8 @@ float2 shadowDirection(float2 p, float z, int flags, bool projectedActors, float
     float yaw = extra.y;
     shadowLen = longShadow ? 1.05 : 0.72;
     float2 worldDir = float2(0.92, 0.10);
-    if (modParams.w > 0.5 || extra.x >= 0.0)
+    // The solar clock must not stretch an indoor cast around a fixed lamp.
+    if ((sun || !hasModernShadows()) && (modParams.w > 0.5 || extra.x >= 0.0))
     {
         float sunAz = modParams.w > 0.5 ? modParams.z : extra.x * kTwoPi;
         float sunAlt = sin(sunAz);
@@ -307,30 +316,77 @@ float2 shadowDirection(float2 p, float z, int flags, bool projectedActors, float
     return dir;
 }
 
+// Gather returns SW, SE, NE, NW in image coordinates. Resolve the caster
+// identity at each centre before interpolating. The coverage codes include
+// both actor height and material tags and cannot themselves be filtered.
+float4 footprintWeights(float2 f)
+{
+    return float4(1.0 - f.x, f.x, f.x, 1.0 - f.x) *
+           float4(f.y, f.y, 1.0 - f.y, 1.0 - f.y);
+}
+
+float4 poseFootprint(float4 tags, float top, float foot)
+{
+    float4 h = float4(actorHeight(tags.x), actorHeight(tags.y),
+                      actorHeight(tags.z), actorHeight(tags.w));
+    float4 rows = top + float4(2.0, 2.0, 1.0, 1.0) + floor(h);
+    float4 match = 1.0 - smoothstep(1.0, 3.0, abs(rows - foot));
+    return select((tags >= 0.1) & (tags < 0.9), match, 0.0);
+}
+
 float casterCoverage(float2 q, float foot)
 {
     if (!inLightView(q))
         return 0.0;
-    float tag = surface(q).a;
-    if (tag < 0.1 || tag >= 0.9)
-        return 0.0;
-    return (1.0 - smoothstep(1.0, 3.0, abs(spriteFootRow(q.y, actorHeight(tag)) - foot))) *
-           lightViewFade(q, 3.0);
+    float2 at = q - 0.5;
+    float2 corner = floor(at) + 1.0;
+    float2 uv = (floor(maskRect.xy + 0.5) + corner) / float2(texSize2D(mask));
+    float4 tags = gatherCoverage(mask, uv);
+    float4 weights = footprintWeights(frac(at));
+    return dot(weights, poseFootprint(tags, corner.y - 1.0, foot)) * lightViewFade(q, 3.0);
 }
 
-float floorContinuity(float2 p, float receiverZ, float2 support, float2 caster)
+// Large combatants can cover many rows below the anchor. Those rows all
+// encode zero height and the anchor's depth. Only a continuous run on the
+// same billboard can extend the stance down a receding floor.
+float stanceDepth(float2 p, float receiverZ, float2 sole)
+{
+    float z = sampleActorDepth(sole);
+    if (receiverZ >= z * 0.99 || receiverZ <= 0.0 || actorHeight(surface(sole).a) >= 1.0)
+        return z;
+    for (int rows = 1; rows <= 60; ++rows)
+    {
+        float2 above = sole - float2(0.0, float(rows));
+        if (!inLightView(above) || sampleActorDepth(above) != z)
+            break;
+        float h = floor(actorHeight(surface(above).a));
+        if (h == 0.0)
+            continue;
+        if (h != 1.0 || rows < 3)
+            break;
+        float slope = min(planeGradient(p, receiverZ, 4.0).y, 0.0);
+        return z / (1.0 - slope * float(rows - 1));
+    }
+    return z;
+}
+
+float floorContinuity(float2 p, float receiverZ, float2 support, float2 caster, bool sole = false)
 {
     if (shadowMapParams.y > 0.5 && (viewParams.w > 0.5 || receiverZ > 0.0))
-        return floorVisibility(p, receiverZ, support, shadowMapParams.x, sampleActorDepth(caster));
+    {
+        float z = sole && domLightParams.z > 0.5 ? stanceDepth(p, receiverZ, caster)
+                                                 : sampleActorDepth(caster);
+        return floorVisibility(p, receiverZ, support, shadowMapParams.x, z);
+    }
     return lightViewFade(support, 3.0);
 }
 
 // The last opaque rows of each shoe spread ambient occlusion in every
 // direction. The closest sole owns the sample, so a two-foot stance has
 // one continuous contact patch without double-darkening the centre.
-float indoorContact(float2 p, float receiverZ)
+float soleContact(float2 p, float receiverZ)
 {
-    static const float2 extent = float2(10.0, 6.0);
+    float2 extent = float2(10.0, hasKey() ? 4.0 : 6.0);
     float2 invMask = 1.0 / float2(texSize2D(mask));
     float2 center = floor(p);
     float2 support = p;
@@ -349,7 +405,7 @@ float indoorContact(float2 p, float receiverZ)
         for (int col = 0; col < kSpan; ++col)
         {
             float2 c = clamp(start + float2(float(2 * col), 0.0), 1.0, maskRect.zw - 1.0);
-            group[col] = gatherCoverage(mask, (maskRect.xy + c) * invMask);
+            group[col] = gatherCoverage(mask, (floor(maskRect.xy + 0.5) + c) * invMask);
             minimum = min(minimum, group[col]);
         }
         if (all(minimum >= kAboveBoot))
@@ -385,13 +441,13 @@ float indoorContact(float2 p, float receiverZ)
     }
     if (best <= 0.0)
         return 0.0;
-    return best * floorContinuity(p, receiverZ, support, caster);
+    return best * floorContinuity(p, receiverZ, support, caster, true);
 }
 
 // A sprite texel at q, h rows above its feet, projects to
 // q + (cast.x, 1 + cast.y) * h. Find the caster row on that line, then
 // invert the shear to sample the opaque pose, including holes between limbs.
-float projectedSprite(float2 p, float2 cast, float receiverZ, int budget, float lightStrength)
+float projectedSprite(float2 p, float2 cast, float receiverZ, float lightStrength)
 {
     float castMag = length(cast);
     if (castMag < 0.012)
@@ -405,15 +461,16 @@ float projectedSprite(float2 p, float2 cast, float receiverZ, int budget, float 
     float confidence = cast.y * inverse;
     float2 axis = float2(cast.x, 1.0 + cast.y);
     float reach = volume.w > 0.5 ? 24.0 : 60.0;
-    int steps = budget > 0 ? min(budget, 16) : (volume.w > 0.5 ? 6 : 10);
-    float stride = reach / float(steps);
+    // Each interval covers two 2x2 footprints. Bound their separation on
+    // the dominant axis so a thin row cannot slip between probes as the
+    // camera turns. Depth ray quality is independent of sprite coverage.
+    float stride = 4.0 / max(max(abs(axis.x), axis.y), 0.25);
+    int steps = int(ceil(reach / stride));
     float best = lerp(0.65, vertical, confidence) * stride + 1.0;
     float foot = -1.0;
     float2 caster = p;
     float bestH = -1.0;
     float2 invMask = 1.0 / float2(texSize2D(mask));
-    // Two small footprints per interval retain thin horizontal weapons
-    // without extending the ray budget or jittering the contour each frame.
     for (int i = 0; i < steps; ++i)
     {
         float h0 = (float(i) + 0.25) * stride;
@@ -428,7 +485,7 @@ float projectedSprite(float2 p, float2 cast, float receiverZ, int budget, float 
             if (!inLightView(q))
                 continue;
             float2 corner = clamp(floor(q + 0.5), 1.0, maskRect.zw - 1.0);
-            float4 tags = gatherCoverage(mask, (maskRect.xy + corner) * invMask);
+            float4 tags = gatherCoverage(mask, (floor(maskRect.xy + 0.5) + corner) * invMask);
             if (all(tags >= 0.9))
                 continue;
             float4 hits = select(tags < 0.9, tags, 0.0);
@@ -480,7 +537,7 @@ float projectedSprite(float2 p, float2 cast, float receiverZ, int budget, float 
     float softness = clamp(shadowParams.y > 0.0 ? shadowParams.y : 1.0, 0.25, 3.0);
     if (!hasKey())
         softness *= lerp(kIndoorAmbientSoftnessBoost, 1.0, clamp(lightStrength, 0.0, 1.0));
-    float radius = min(0.24 + height * (0.012 * softness), 1.35);
+    float radius = min(0.30 + height * (0.018 * softness), 1.55);
     float2 across = float2(radius, 0.0);
     float2 along = axis * (radius * 0.68 / max(castMag, 0.25));
     float cover = casterCoverage(q, foot) * 0.36;
@@ -489,6 +546,46 @@ float projectedSprite(float2 p, float2 cast, float receiverZ, int budget, float 
     float falloff = (1.0 - 0.24 * smoothstep(3.0, reach, height)) *
                     (1.0 - smoothstep(0.84 * reach, reach, height));
     return cover * visibility * falloff * smoothstep(0.012, 0.10, castMag);
+}
+
+// Integrate heel contact and raised edges in the same footprint as the pose.
+// Only the dominant contribution needs a separate support-plane test.
+bool contactFootprint(float2 q, float h, float progress, float falloff,
+                      inout float2 support, inout float2 caster, inout float strongest,
+                      inout float rayCov, inout float rayRel)
+{
+    if (!inLightView(q))
+        return false;
+    float2 at = q - 0.5;
+    float2 corner = floor(at) + 1.0;
+    float2 uv = (floor(maskRect.xy + 0.5) + corner) / float2(texSize2D(mask));
+    float4 tags = gatherCoverage(mask, uv);
+    if (all(tags >= 0.98))
+        return true;
+    if (any(tags < 0.1))
+        return false;
+    float4 w = footprintWeights(frac(at));
+    float4 raised = select((tags > 0.9) & (tags < 0.98), 1.0, 0.0);
+    rayRel += dot(w, raised) * max(0.0, 1.0 - progress * 1.15);
+    if (h >= 9.0 || all(tags > 0.9))
+        return true;
+
+    float4 heights = floor(float4(actorHeight(tags.x), actorHeight(tags.y),
+                                  actorHeight(tags.z), actorHeight(tags.w))) + 0.5;
+    float4 band = 1.0 - smoothstep(0.55 + progress, 2.4 + 2.4 * progress, abs(heights - h));
+    float4 amount = select(tags <= 0.9, w * band, 0.0);
+    float v = dot(amount, 1.0) * falloff * (1.0 - smoothstep(3.0, 9.0, h));
+    if (v > strongest)
+    {
+        int south = amount.x > amount.y ? 0 : 1;
+        int north = amount.w > amount.z ? 3 : 2;
+        int i = amount[south] > amount[north] ? south : north;
+        caster = corner + float2((i == 0 || i == 3) ? -0.5 : 0.5, i < 2 ? 0.5 : -0.5);
+        support = spriteSupport(caster, heights[i]);
+        strongest = v;
+    }
+    rayCov += v;
+    return true;
 }
 
 // X holds boot coverage. Y holds the relief cast by raised objects.
@@ -536,10 +633,16 @@ float2 contact(float2 p, float receiverZ, int flags, float2 baseDir, float stren
             rdir = float2(rdir.x * cStep - rdir.y * sStep, rdir.x * sStep + rdir.y * cStep);
             float2 slope = float2(rdir.x * shadowLen, max(0.32, 1.0 + rdir.y * shadowLen));
             float2 q = p - slope * h;
+            float falloff = (1.0 - fracH) * lightViewFade(q, 3.0);
+            if (projectedActors)
+            {
+                if (!contactFootprint(q, h, fracH, falloff, support, caster, strongest, rayCov, rayRel))
+                    break;
+                continue;
+            }
             float tag = surface(q).a;
             if (tag < 0.1)
                 break;
-            float falloff = (1.0 - fracH) * lightViewFade(q, 3.0);
             if (tag > 0.9 && tag < 0.98)
             {
                 rayRel += max(0.0, 1.0 - fracH * 1.15);
@@ -547,12 +650,9 @@ float2 contact(float2 p, float receiverZ, int flags, float2 baseDir, float stren
             else if (tag <= 0.9)
             {
                 float height = actorHeight(tag);
-                if (projectedActors)
-                    height = floor(height) + 0.5;
                 float bandLo = 0.55 + 1.0 * fracH;
                 float bandHi = 2.4 + 2.4 * fracH;
-                float core = projectedActors ? 1.0 - smoothstep(3.0, 9.0, h) : 1.0;
-                float weight = (1.0 - smoothstep(bandLo, bandHi, abs(height - h))) * falloff * core;
+                float weight = (1.0 - smoothstep(bandLo, bandHi, abs(height - h))) * falloff;
                 if (weight > strongest)
                 {
                     support = spriteSupport(q, height);
@@ -689,7 +789,7 @@ float shadowBlocker(float2 q, float tag, float rayZ, float pixelZ, float thickne
     if (tag < 0.9)
     {
         float height = clamp(actorHeight(tag), 0.0, 60.0);
-        float2 center = floor(q) + 0.5;
+        float2 center = q + (0.5 - frac(q + maskRect.xy));
         // A ray may leave and reenter a painted limb. Parts of one flat
         // billboard share an exact R16 depth, even when their foot rows differ.
         float support = sampleActorDepth(center);
@@ -721,16 +821,28 @@ float shadowBlocker(float2 q, float tag, float rayZ, float pixelZ, float thickne
            (1.0 - smoothstep(thickness * 0.75, thickness, dz));
 }
 
-// Penumbra taps estimate coverage of the blocker already found by the central
-// ray. They need neither a second support search nor a second slope fit.
+// The two flanks of the penumbra reuse the central hit's support plane.
+// A sample crossing a texel boundary gradually exchanges blocker coverage.
+// Never interpolate depth through a wall or a gap.
 float shadowCoverage(float2 q, float tag, float foot, float rayZ, float pixelZ, float thickness)
 {
-    float m = surfaceClamped(q).a;
-    float dz = rayZ - sampleViewDepth(q);
+    if (!inLightView(q))
+        return 0.0;
+    float2 at = q - 0.5;
+    float2 base = floor(at);
+    float2 uv = (floor(maskRect.xy + 0.5) + base + 1.0) / float2(texSize2D(mask));
+    float4 coverage = gatherCoverage(mask, uv);
+    float4 w = footprintWeights(frac(at));
+    if (tag < 0.9)
+        return dot(w, poseFootprint(coverage, base.y, foot));
+    const int channel = 0;
+    float4 z = spirv_asm { result:$$float4 = OpImageGather $texDepth $uv $channel; };
+    float4 dz = rayZ - z;
     float bias = max(traceParams.z * pixelZ, rayZ * 0.001);
-    bool geometry = m >= 0.9 && int(m * 255.0 + 0.5) != 253 && dz > bias && dz < thickness;
-    bool sprite = m >= 0.1 && m < 0.9 && abs(floor(q.y) + actorHeight(m) - foot) < 2.0;
-    return (tag < 0.9 ? sprite : geometry) && inLightView(q) ? 1.0 : 0.0;
+    float4 block = smoothstep(bias, bias + 0.75 * pixelZ, dz) *
+                   (1.0 - smoothstep(0.75 * thickness, thickness, dz));
+    bool4 solid = (coverage >= 0.9) & (abs(coverage * 255.0 - 253.0) > 0.5) & (z > 0.0);
+    return dot(w, select(solid, block, 0.0));
 }
 
 struct LightRay
@@ -852,7 +964,8 @@ float traceLightRay(float2 p, float z, float receiverFoot, float2 slope, LightRa
             if (tag >= 0.9)
                 receiverFoot = -1000.0;
             float compareZ = tag < 0.9 ? rayZ : 1.0 / max(invRayZ, invZ + planeSlope * travel);
-            float nearestPlane = invZ * (1.0 - dot(slope, floor(q) + 0.5 - p) + quantization * travel);
+            float2 sampleOffset = 0.5 - frac(maskRect.xy + q);
+            float nearestPlane = invZ * (1.0 - dot(slope, q + sampleOffset - p) + quantization * travel);
             float hit = shadowBlocker(q, tag, compareZ, pixelZ, thickness, receiverFoot, z, nearestPlane, budget);
             if (hit <= 0.0)
                 continue;
@@ -871,13 +984,18 @@ float traceLightRay(float2 p, float z, float receiverFoot, float2 slope, LightRa
             float radius = min(width * clamp(shadowParams.y, 0.25, 3.0), 5.0);
             float fade = lightViewFade(q, 3.0) *
                          (1.0 - smoothstep(0.78 * ray.lengthPx, ray.lengthPx, travel));
-            if (radius < 0.5)
-                return hit * fade;
-            float2 side = float2(-ray.axis.y, ray.axis.x) * radius;
-            float foot = floor(q.y) + actorHeight(tag);
-            float flank = shadowCoverage(q + side, tag, foot, compareZ, pixelZ, thickness) +
-                          shadowCoverage(q - side, tag, foot, compareZ, pixelZ, thickness);
-            return lerp(hit, hit * 0.40 + flank * 0.30, smoothstep(0.5, 1.5, radius)) * fade;
+            // Integrate over the receiver pixel even at contact. There is no
+            // point-sampled interval as the emitter approaches the caster.
+            float2 side = float2(-ray.axis.y, ray.axis.x) * sqrt(0.25 + 0.55 * radius * radius);
+            float foot = spriteFootRow(q.y, actorHeight(tag));
+            // A depth test identifies a possible occluder. Its projected
+            // coverage, including the middle of the penumbra, varies continuously.
+            float2 at = q + (maskRect.xy - floor(maskRect.xy + 0.5));
+            float middle = shadowCoverage(at, tag, foot, compareZ, pixelZ, thickness);
+            float flank = shadowCoverage(at + side, tag, foot, compareZ, pixelZ, thickness) +
+                          shadowCoverage(at - side, tag, foot, compareZ, pixelZ, thickness);
+            float shoulder = lerp(0.18, 0.30, smoothstep(0.0, 1.75, radius));
+            return min(hit, middle + (flank - 2.0 * middle) * shoulder) * fade;
         }
     }
     return 0.0;

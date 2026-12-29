@@ -4689,7 +4689,7 @@ void CheckReceiverVisibility(SDL_GPUTexture* scene, SDL_GPUTexture* clear)
     int partition = -1;
     const auto foot = [&](std::uint16_t actor_z, std::uint8_t surface, int rise = 0,
                           int toe_distance = 0, int offset_x = 0, int offset_y = 1,
-                          bool toe_only = false)
+                          bool toe_only = false, int below_anchor = 0)
     {
         return sample(
             kCenter + offset_x, kFeet + offset_y,
@@ -4710,10 +4710,9 @@ void CheckReceiverVisibility(SDL_GPUTexture* scene, SDL_GPUTexture* clear)
                                        x == partition ? kUnit - 64 : kUnit + (kFeet - y) * rise);
                         std::memcpy(z + i * sizeof(plane), &plane, sizeof(plane));
                         data[i * gpu::kRgbaBytesPerPixel] = incident;
+                        const int height = std::max(0, kFeet - y - (toe_only ? 1 : below_anchor));
                         data[i * gpu::kRgbaBytesPerPixel + 3] =
-                            pose ? static_cast<std::uint8_t>(64 +
-                                                             2 * (kFeet - y - (toe_only ? 1 : 0)))
-                                 : surface;
+                            pose ? static_cast<std::uint8_t>(64 + 2 * height) : surface;
                     }
                 }
             },
@@ -4778,6 +4777,14 @@ void CheckReceiverVisibility(SDL_GPUTexture* scene, SDL_GPUTexture* clear)
     CHECK(foot(kOnFloor, kDeck, kReceding, kBootOffset) > 45);
     CHECK(foot(kBehind, kFloor, 0, kBootOffset) == 0);
     CHECK(foot(kOnFloor, kDeck, -kReceding, kBootOffset) == 0);
+    // The base of a large combatant extends five rows past its first
+    // zero-height row. Only a floor receding to the anchor supports it.
+    mod.dom_light_params[2] = 1.0F;
+    constexpr std::uint16_t kRaisedAnchor = kOnFloor + 40U;
+    CHECK(foot(kRaisedAnchor, kFloor, 16, 1, 0, 0, false, 6) > 45);
+    CHECK(foot(kRaisedAnchor, kFloor, 0, 1, 0, 0, false, 6) == 0);
+    CHECK(foot(kBehind + 40U, kFloor, 16, 1, 0, 0, false, 6) == 0);
+    mod.dom_light_params[2] = 0.0F;
     for (const int side : {-1, 1})
     {
         const int heel = side * kBootOffset;
@@ -4796,6 +4803,22 @@ void CheckReceiverVisibility(SDL_GPUTexture* scene, SDL_GPUTexture* clear)
             CHECK(foot(kOnFloor, kFloor, 0, 0, dx, dy, true) > 10);
         }
     }
+    // Both soles and the intervening floor stay grounded even when the sun
+    // points across the stance. A hidden stance cannot mark the ledge above it.
+    mod.key = {0.0F, -1.0F, 0.0F, 0.08F};
+    for (int x = -kBootOffset; x <= kBootOffset; ++x)
+    {
+        CAPTURE(x);
+        CHECK(foot(kOnFloor, kFloor, 0, kBootOffset, x, 0) > 35);
+        CHECK(foot(kBehind, kFloor, 0, kBootOffset, x, 0) == 0);
+    }
+    mod.key = {};
+    // No solar clock may stretch the silhouette in an enclosed room.
+    phase = 0.25F;
+    const int midday = foot(kOnFloor, kFloor, 0, 1, 3, 4);
+    phase = 0.75F;
+    CHECK(foot(kOnFloor, kFloor, 0, 1, 3, 4) == midday);
+    phase = 0.0F;
     // The same C0 irradiance can arrive from opposite directions. A level-one
     // cone behind a wall must have no influence when C0 receives nothing.
     constexpr int kSectors = 8;
@@ -4887,6 +4910,11 @@ void CheckReceiverVisibility(SDL_GPUTexture* scene, SDL_GPUTexture* clear)
         CHECK(edge(behind) == soft);
         partition = -1;
         mod.local_params[0][2] = 1;
+        CHECK(edge(behind) == soft);
+        // A foreground light outside its pool cannot act as an elevated
+        // window and pull just one limb away from the contact patch.
+        mod.local_params[0][2] = 0;
+        mod.pos_zr[0][1] = kHeight - 0.5F;
         CHECK(edge(behind) == soft);
     }
 
