@@ -2441,7 +2441,7 @@ extern "C"
         }
     }
 
-    void ResetClearedOverlayPages(const SDL_Rect& area)
+    void ResetOverwrittenPages(const SDL_Rect& area)
     {
         constexpr int kPageHeight = kWideBaseHeight / 2;
         if (!IsFullWidthMainDisplayScissor(area) || area.h < kPageHeight)
@@ -2454,7 +2454,7 @@ extern "C"
             const int py = static_cast<int>(p) * kPageHeight;
             if (area.y <= py && (area.y + area.h) >= (py + kPageHeight))
             {
-                gpu.present.pages[p].ClearOverlayLayers();
+                gpu.present.pages[p].Reset();
             }
         }
     }
@@ -2493,7 +2493,7 @@ extern "C"
         InvalidateClutStpMask(area);
         ClearScaledTargets(area, r5, g5, b5);
         BeginFieldPage(area, r5, g5, b5);
-        ResetClearedOverlayPages(area);
+        ResetOverwrittenPages(area);
     }
 
     const std::uint16_t* ResolveLoadImageSource(const GPUPacketWord* p)
@@ -2570,6 +2570,7 @@ extern "C"
         MarkVRAMDirty(area);
         ResetHwBlendDepth(area);
         MirrorLoadImageToDisplayTargets(area);
+        ResetOverwrittenPages(area);
         return true;
     }
 
@@ -2892,7 +2893,7 @@ MoveImageTargets PrepareMoveImageTargets(const SDL_Rect& src, const SDL_Rect& ds
 
 void CopyLightPageMetadata(platform::gfx::GPUContext& gpu, std::size_t sp, std::size_t dp)
 {
-    gpu.present.pages[dp].MirrorFrom(gpu.present.pages[sp], platform::CurrentVideoTick());
+    gpu.present.pages[dp].MirrorFrom(gpu.present.pages[sp]);
 }
 
 void MirrorMoveImageLightMaskCopy(SDL_GPUCopyPass* copy, const MoveImageTargets& targets,
@@ -3024,6 +3025,10 @@ bool ExecuteMoveImagePass(FrameCommands cmd, const SDL_Rect& src_r, int dx, int 
     if (targets.mask)
     {
         MirrorMoveImageLightMaskCopy(copy.Get(), targets, src_r, dx, dy, overlaps);
+    }
+    else
+    {
+        ResetOverwrittenPages(dst_r);
     }
     return true;
 }

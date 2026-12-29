@@ -513,25 +513,40 @@ TEST_CASE("The main ordering table retains its viewport through menu and battle 
         CHECK((env.flags & SceneEnvFlagWidescreenScene) != 0U);
         return end;
     };
-    for (auto mode : {GAME_MODE_FIELD, GAME_MODE_AREA_LOAD, GAME_MODE_MESSAGE,
-                      GAME_MODE_CAMERA_LOOK, GAME_MODE_SHOP, GAME_MODE_SCENE_CAMERA})
+    CHECK(draw(GAME_MODE_NEW_GAME, 0) == nullptr);
+    const auto check_map = [&](GameMode mode, u16 steps, bool paused)
     {
-        CHECK(draw(mode, 0) == &ot[GFX_LAYER_SCENE_BACK]);
-        CHECK(env.region == SceneMap);
-    }
-    for (auto mode : {GAME_MODE_MENU, GAME_MODE_ABILITY_MENU, GAME_MODE_SHISU})
-    {
-        for (u16 step = 0; step < GAME_MENU_STEP_COUNT; ++step)
+        for (u16 step = 0; step < steps; ++step)
         {
             g_GfxOTHeads[GFX_LAYER_BACKDROP] = &g_GfxLayerLinks[0][GFX_LAYER_BACKDROP];
+            const auto before = CaptureFieldView();
             CHECK(draw(mode, step) == nullptr);
+            CHECK(CaptureFieldView().last_frame == before.last_frame);
+            CHECK(CaptureFieldView().last_area == before.last_area);
             g_GfxOTHeads[GFX_LAYER_BACKDROP] = &g_GfxCurrentBuffer->ot[GFX_LAYER_BACKDROP];
             CHECK(draw(mode, step) == &ot[GFX_LAYER_SCENE_BACK]);
-            CHECK((env.flags & SceneEnvFlagPaused) != 0U);
+            CHECK(env.region == SceneMap);
+            if (paused)
+            {
+                CHECK((env.flags & SceneEnvFlagPaused) != 0U);
+            }
         }
+    };
+    for (auto mode :
+         {GAME_MODE_FIELD, GAME_MODE_AREA_LOAD, GAME_MODE_MESSAGE, GAME_MODE_CAMERA_LOOK})
+    {
+        check_map(mode, 1, false);
     }
-    CHECK(draw(GAME_MODE_FISHING, 1) == &ot[GFX_LAYER_BATTLE_SCENE]);
-    CHECK(env.region == SceneWater);
+    check_map(GAME_MODE_SHOP, GAME_SHOP_STEP_COUNT, false);
+    check_map(GAME_MODE_SCENE_CAMERA, GAME_SCENE_CAMERA_STEP_COUNT, false);
+    check_map(GAME_MODE_MENU, GAME_MENU_STEP_COUNT, true);
+    check_map(GAME_MODE_ABILITY_MENU, GAME_ABILITY_MENU_STEP_COUNT, true);
+    check_map(GAME_MODE_SHISU, GAME_SHISU_STEP_COUNT, true);
+    for (u16 step = 0; step < GAME_FISHING_STEP_COUNT; ++step)
+    {
+        CHECK(draw(GAME_MODE_FISHING, step) == &ot[GFX_LAYER_BATTLE_SCENE]);
+        CHECK(env.region == SceneWater);
+    }
     for (u16 step = 0; step < GAME_BATTLE_STEP_COUNT; ++step)
     {
         CHECK(draw(GAME_MODE_BATTLE, step) == &ot[GFX_LAYER_UI]);

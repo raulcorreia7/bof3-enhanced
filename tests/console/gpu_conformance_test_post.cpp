@@ -121,7 +121,10 @@ void TestPausedLightAndSecondaryOt()
 
     // A graph register reset and a secondary table can precede the next
     // world draw while this same page is still on screen.
-    ConsumeOneVBlank();
+    for (int tick = 0; tick < 8; ++tick)
+    {
+        ConsumeOneVBlank();
+    }
     ResetGraph(3);
     DrawOTag(secondary.data());
     DrawSync(0);
@@ -142,11 +145,9 @@ void TestPausedLightAndSecondaryOt()
     platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Fit));
 }
 
-void DrawDeferredActorOt()
+void DrawDeferredActorOt(DRAWENV& initial)
 {
-    DRAWENV offscreen{};
-    SetDefDrawEnv(&offscreen, 640, 0, 128, 128);
-    PutDrawEnv(&offscreen);
+    PutDrawEnv(&initial);
     std::array<std::uint64_t, 2> deferred{};
     ClearOTagR(deferred.data(), 2);
     auto* actor = AllocPrim<TILE>();
@@ -215,9 +216,21 @@ void TestDeferredLightAndWidescreenRetention()
     const auto unlit = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
     platform::gfx::SetSceneLighting(0, 2);
     // Deferred BeginLightPage: OT starts while scissor is offscreen, then DR_AREA binds page 0.
-    DrawDeferredActorOt();
+    DRAWENV initial{};
+    SetDefDrawEnv(&initial, 640, 0, 128, 128);
+    DrawDeferredActorOt(initial);
     ShowBuffer(0);
     const auto feet = GridIdx(186, 115, kSwapBufferWidth) * 3U;
+    CHECK(CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight).at(feet) < unlit.at(feet));
+
+    // A valid but stale page at OT entry must not receive the new world's attachments.
+    const auto& pages = platform::gfx::detail::ActiveGPU().present.pages;
+    const auto other_frame = pages[1].environment.frame;
+    ++g_field_environment.frame;
+    SetDefDrawEnv(&initial, 0, kSwapBufferHeight, kSwapBufferWidth, kSwapBufferHeight);
+    DrawDeferredActorOt(initial);
+    CHECK(pages[1].environment.frame == other_frame);
+    CHECK(pages[0].environment.frame == g_field_environment.frame);
     CHECK(CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight).at(feet) < unlit.at(feet));
 
     // SetSceneLayer(World) refreshes widescreen across >4 VBlanks without Port_OnFieldCamera.
@@ -858,6 +871,9 @@ void CheckBattleSpellWash()
     CHECK((render(true, true, false, 80) == local));
     g_field_environment = MakeFieldEnv(SceneOutdoor, 1U);
     CHECK((render(true, true, false) == original));
+    // UI alone over a blank field page must not start outdoor lighting or weather.
+    (void)split(1, false);
+    CHECK_FALSE(platform::gfx::detail::ActiveGPU().present.pages[0].light);
     platform::gfx::SetSceneLighting(0, 0);
     platform::gfx::SetFlashReduction(false);
     platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Fit));

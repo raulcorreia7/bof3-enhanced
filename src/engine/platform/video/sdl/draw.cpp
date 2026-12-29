@@ -1569,12 +1569,6 @@ void UpdateScissor()
     Draw_FlushBuffer();
     auto& gpu = ActiveGPU();
     gpu.batch.scissor = next;
-    if (gpu.present.pending_world_env && !gpu.display_rgb24 && IsMainDisplayScissor(next) &&
-        next.h <= (kWideBaseHeight / 2))
-    {
-        const FieldEnvironment env = *std::exchange(gpu.present.pending_world_env, std::nullopt);
-        ActivateWorldLightPage(env);
-    }
 }
 
 void PrepareSingleDstMsaa(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* resolved_tex,
@@ -2575,7 +2569,19 @@ extern "C"
         {
             return 0;
         }
-        auto& motion = ActiveGPU().motion_state.motion;
+        auto& gpu = ActiveGPU();
+        const auto& scissor = gpu.batch.scissor;
+        if (gpu.present.pending_world_env && !gpu.display_rgb24 && IsMainDisplayScissor(scissor) &&
+            DisplayPageIndex(scissor.y) == DisplayPageIndex(scissor.y + scissor.h - 1))
+        {
+            const bool overlay = gpu.present.scene_layer == psx::SceneLayer::Overlay;
+            ActivateWorldLightPage(*std::exchange(gpu.present.pending_world_env, std::nullopt));
+            if (overlay && gpu.present.scene_layer == psx::SceneLayer::World)
+            {
+                gpu.present.scene_layer = psx::SceneLayer::Overlay;
+            }
+        }
+        auto& motion = gpu.motion_state.motion;
         motion.sources = {};
         motion.pending_preproj = {};
         psx::FieldProjection projection{};
