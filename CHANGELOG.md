@@ -6,15 +6,59 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-29
+
+### Added
+
+- **Dynamic Water FX & Mist**: Added dynamic water currents, caustics, drifting mist, and aura flow
+  shaders.
+- **Battle Fresnel Glass & Chrysm Echo Occlusion**: Added `fresnel_glass` and `chrysm_echo`
+  occlusion reveal modes in battle.
+- **Filmic Neutral Grading & Atmosphere**: Added Filmic Neutral color grading, continuous sun and
+  weather sky atmosphere, and material fixes.
+- **Modern Native UI Options & Live Preview Confirmation**: Added layout, theme, and motion feel
+  options, dirty Live Preview exit/apply confirmation, split compare, preset ring, and compact
+  proportions.
+- **Audio Craft Studio Limiter & SFX Ducking**: Added a Studio true-peak limiter, wet low-cut
+  filter, and SFX music ducking.
+- **Generic `sprite_extensions` Pack Loader**: Added a generic `media/sprite_extensions` pack loader
+  and renderer for modular sprite art packs.
+- **Gaist/Sample 9 Wing Contours & Native 2+1 Guardian Party HUD**: Wide Boss Framing now draws
+  joint-relative full-wing contours (with rib, torn outer edge, and vein detail) for Gaist and
+  Sample 9 directly from their mounted sprite sheets and palettes, adds a native 2+1 Guardian party
+  HUD layout, adds lateral room for Dragon Lord at 16:10 and 16:9, and works independently of
+  Diorama Details.
+
+### Changed
+
+- **Steam Deck `1280x800` Updater UX Overhaul**: Overhauled the in-app updater layout, progress
+  flow, and readability for Steam Deck `1280x800` displays.
+- **Indoor Room-Key Steering, Actor Pigment Protection & Carrier Surfaces**: Added indoor
+  directional shadow steering toward distant windows and lamps with near-wall occlusion, strict
+  linear actor pigment protection with a coverage-preserving post pipeline, Hall of Fire Dodai
+  self-delimiting projected carrier surfaces (eliminating rider self-reveal halos), calibrated
+  Chrysm Dragon shift and Okabe-Ito HP/AP/Regen feedback, and support for all 21 projected lamp
+  mounts.
+- **Deferred Pipeline Warmup, 32x32 Radiance Interval & Cleanup**: Prewarmed deferred pipelines with
+  separated single/MRT AO cache slots and shared RC pipeline, replaced 2x2 radiance occupancy with a
+  32x32 RGBA8 interval table, fused receiver material/depth sampling, and removed redundant
+  `stb_image`, `picosha2`, and pocket guide ad-hoc parser code.
+
 ### Fixed
 
-- Battle shadows and aura highlights stay grounded during spell flashes and cannon attacks.
-- Lighting, weather and widescreen framing stay steady through battles, menus and area changes.
-- Thunder Strike and other split-screen flashes now respect Spell Impact FX and Flash Reduction
-  across both halves of the battle screen.
-- Wide Boss Framing now draws joint-relative full-wing contours for Gaist and Sample 9 directly from
-  their mounted sprite sheets and palettes, adds lateral room for Dragon Lord at 16:10 and 16:9, and
-  works independently of Diorama Details.
+- **Thunder Clap & 11 Offset-Dispatch Battle Softlocks**: Updated `third_party/bof3-decomp` to
+  `14c7c14b`, resolving Thunder Clap and 11 offset-dispatch battle softlocks.
+- **Thunder Strike & 4 Split-Screen Flash Fixes**: Attenuated split-screen GameUI spell flashes so
+  Thunder Strike and other split-screen flashes respect Spell Impact FX and Flash Reduction across
+  both halves of the battle screen.
+- **Shadow Sovereignty & Grounded Battle Auras**: Kept battle shadows and ground aura highlights
+  grounded through spell flashes and cannon attacks.
+- **48 Individual Spell & Status Aura Audit Fixes**: Overhauled the full BOF3 spell, dragon breath,
+  and particle catalog with actor spill caps and applied 48 individual spell and status aura fixes.
+- **Seamless Scene & Battle Transitions**: Preserved lighting, weather, and widescreen framing
+  steadily across battles, menus, and area changes.
+- **Zero-Judder High-Refresh Camera Pacing & Input**: Removed wake-up jitter from motion alpha and
+  suppressed held input across transitions.
 
 ## [0.14.1] - 2026-12-29
 
@@ -1773,6 +1817,7 @@ All user-visible changes to the port. The format follows
 [0.13.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.12.0...v0.13.0
 [0.14.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.13.0...v0.14.0
 [0.14.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.14.0...v0.14.1
+[0.15.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.14.1...v0.15.0
 [0.2.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.1.1...v0.2.0
 [0.2.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.0...v0.2.1
 [0.2.2]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.1...v0.2.2
@@ -1795,4 +1840,4 @@ All user-visible changes to the port. The format follows
 [0.8.8]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.7...v0.8.8
 [0.8.9]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.8...v0.8.9
 [0.9.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.9...v0.9.0
-[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.14.1...HEAD
+[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.15.0...HEAD
