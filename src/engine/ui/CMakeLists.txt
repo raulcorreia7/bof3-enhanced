@@ -62,6 +62,44 @@ if(TARGET stb)
 endif()
 bof3_reuse_pch(settings ui_toolkit)
 
+function(bof3_embed_text input_file output_file symbol)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${input_file}")
+    file(READ "${input_file}" _raw_text)
+    file(
+        CONFIGURE OUTPUT "${output_file}"
+        CONTENT "inline constexpr std::string_view @symbol@ = R\"rml_asset(@_raw_text@)rml_asset\";\n" @ONLY
+    )
+endfunction()
+bof3_embed_text("${CMAKE_CURRENT_SOURCE_DIR}/provider/confirm_modal.rml" "${CMAKE_CURRENT_BINARY_DIR}/confirm_modal_rml.inc" kBuiltinConfirmModalRml)
+bof3_embed_text("${CMAKE_CURRENT_SOURCE_DIR}/provider/confirm_modal.rcss" "${CMAKE_CURRENT_BINARY_DIR}/confirm_modal_rcss.inc" kBuiltinConfirmModalRcss)
+
+# Pluggable overlay provider seam: 7-band stack, style/theme/safe-zone binding,
+# native canvas fallback, and optional RmlUi declarative backend.
+bof3_add_library(
+    ui_provider
+    SOURCES
+        provider/overlay_stack.cpp
+        provider/overlay_quad_emit.cpp
+        provider/overlay_host_rml.cpp
+        provider/overlay_rml_render.cpp
+        provider/overlay_rml_font.cpp
+        provider/overlay_rml_vfs.cpp
+    HEADERS
+        provider/overlay_stack.h
+        provider/overlay_provider.h
+    PUBLIC_LIBS ui_toolkit
+    PRIVATE_LIBS ankerl::unordered_dense
+)
+target_include_directories(ui_provider PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+if(TARGET stb)
+    target_link_libraries(ui_provider PRIVATE stb)
+endif()
+if(UI_HAS_RMLUI AND TARGET RmlUi::Core)
+    target_link_libraries(ui_provider PRIVATE RmlUi::Core)
+    target_compile_definitions(ui_provider PRIVATE UI_HAS_RMLUI=1)
+endif()
+bof3_reuse_pch(ui_toolkit ui_provider)
+
 # UI screens: overlay, settings pages, views, pocket guide, and screen-bound text layer.
 set(BOF3_UI_SCREEN_SHARED_SOURCES
     screens/text_layer.cpp
