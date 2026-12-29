@@ -6,8 +6,28 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-29
+
+### Added
+
+- **Clean-Room Built-In `BOF3-Modern` Fonts**: Bundled clean-room Regular and Bold `BOF3-Modern` TTF
+  fonts with Classic and Modern UI font selection and quantized metric fitting.
+- **Mods UI v2 & Live Preview**: Added instant reversible Display and Mods live preview, Peek
+  comparison (`Space` / `Y` / `Triangle`), bulk controls respecting dependencies and consent, and
+  200% scale banner polish.
+- **Dark Chrysm Lab Dev Room v2**: Wired colored Chrysm, Amber, and Mixed global illumination
+  emitters, multidirectional shadows, illuminated console art, and interactive workbench stations.
+- **Plain `.zip` Packs & 1,024-Pack Discovery**: Migrated primary mod packaging to plain `.zip`
+  (retaining legacy `.pk4` fallback), unified `kModArchiveLimits` (`8,192` entries / `256 MiB`), and
+  raised `kMaxCatalogPacks` from `256` to `1,024` so large modular pack sets load from a single
+  `mods/` folder.
+
 ### Changed
 
+- **Modern Directional Shadows & Indoor Boot Grounding**: Added wall-occluded C1+C0 directional flux
+  steering, monotone 25..250% shadow contrast with lift deck receivers, actor foreground support
+  rejection, and a dedicated indoor ambient boot pool so modern shadows look grounded indoors and
+  outdoors even with painted shadows hidden.
 - Increased the reach and color of lamps, windows, and spells. Scene presets now step up light,
   shadow, and material effects while keeping scenery brightness at 100%. Expanded the ranges for
   light intensity, reach, shadow strength, and scenery brightness.
@@ -17,14 +37,21 @@ All user-visible changes to the port. The format follows
 
 ### Fixed
 
+- **Shadow Continuity & 145x SwiftShader Wet-Support Speedup**: Eliminated shadow contact stride
+  holes (18/18 one-pixel toe samples), flat-tile depth stair-steps, directional cast cliffs, doubled
+  1x boot stamps, and RADV/SwiftShader integral probe-edge mismatches. Hoisted wet-support depth
+  tests out of the first-hit loop to eliminate SwiftShader compile stalls.
 - Stopped lift textures and riders from shimmering as the camera moves with them.
 - Kept sprite colors and reflected light from spilling across character outlines and depth edges
   when changing lighting, time of day, or internal resolution.
 - Restored Gaist and both torch flames in the Cliff preview. The battle preview now plays his
-  transformation and uses the duel camera. Wide Boss Framing keeps the cropped wing of Gaist and
-  Sample 9 at the edge of the screen.
+  transformation and uses the duel camera. Added a typed Field/Battle `SpriteCompletion` registry
+  preserving Dragon Lord and keeping the cropped wing of Gaist and Sample 9 anchored at the screen
+  edge in widescreen.
 - Camera turns in the field, on the world map and in battle keep scenery, sprites and lighting
-  aligned between frames, including at the edges of ultrawide displays.
+  aligned between frames, including projected clouds and the edges of ultrawide displays.
+- Centralized transient VFX, particle, and feedback resets across scene and snapshot transitions,
+  and suppressed synthetic feedback cues across asynchronous `--sim-setup` stage previews.
 
 ## [0.13.0] - 2026-12-28
 
@@ -1722,6 +1749,7 @@ All user-visible changes to the port. The format follows
 [0.11.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.11.0...v0.11.1
 [0.12.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.11.1...v0.12.0
 [0.13.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.12.0...v0.13.0
+[0.14.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.13.0...v0.14.0
 [0.2.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.1.1...v0.2.0
 [0.2.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.0...v0.2.1
 [0.2.2]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.1...v0.2.2
@@ -1744,4 +1772,4 @@ All user-visible changes to the port. The format follows
 [0.8.8]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.7...v0.8.8
 [0.8.9]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.8...v0.8.9
 [0.9.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.9...v0.9.0
-[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.13.0...HEAD
+[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.14.0...HEAD
