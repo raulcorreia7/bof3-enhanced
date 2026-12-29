@@ -882,8 +882,13 @@ void CompositeLighting(FrameCommands cmd, PassSource& src, const LightView& view
         {
             return;
         }
-        gather = GatherAoShadow(cmd, view, src.tex, mask, light, depth_tex, field, sun_phase, fade,
-                                ao_mod_ubo, want_visibility, vis_tex);
+        // A completed C0 pass leaves its eight incident sectors in the odd atlas.
+        // A mask-only frame must never reuse the previous room's sectors.
+        auto* cones = view.ubo.preset > 0.0F && view.levels > 1
+                          ? PostPass(PostSlot::LightOdd).target.Get()
+                          : nullptr;
+        gather = GatherAoShadow(cmd, view, src.tex, mask, light, cones, depth_tex, field, sun_phase,
+                                fade, ao_mod_ubo, want_visibility, vis_tex);
         if (!gpu.res.headless_mode && gather && want_visibility == (vis_tex != nullptr))
         {
             cache.key = key;

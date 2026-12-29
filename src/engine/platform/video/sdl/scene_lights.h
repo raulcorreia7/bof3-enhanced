@@ -236,7 +236,7 @@ BuildLightCompositeModUbo(const GPUContext& gpu, const FieldEnvironment& field, 
                           const RenderAtmosphereOverride& atmo, const LightView& view);
 
 SDL_GPUTexture* GatherAoShadow(FrameCommands cmd, const LightView& view, SDL_GPUTexture* src,
-                               SDL_GPUTexture* mask, SDL_GPUTexture* light,
+                               SDL_GPUTexture* mask, SDL_GPUTexture* light, SDL_GPUTexture* cones,
                                SDL_GPUTexture* depth_tex, const FieldEnvironment& field,
                                float sun_phase, float fade, const LightAoModUbo& mod_ubo,
                                bool want_visibility, SDL_GPUTexture*& vis_out);

@@ -1455,7 +1455,7 @@ bool WantsLightVisibility(const LightView& view, const LightAoModUbo& ao, float 
 }
 
 SDL_GPUTexture* GatherAoShadow(FrameCommands cmd, const LightView& view, SDL_GPUTexture* src,
-                               SDL_GPUTexture* mask, SDL_GPUTexture* light,
+                               SDL_GPUTexture* mask, SDL_GPUTexture* light, SDL_GPUTexture* cones,
                                SDL_GPUTexture* depth_tex, const FieldEnvironment& field,
                                float sun_phase, float fade, const LightAoModUbo& mod_ubo,
                                bool want_visibility, SDL_GPUTexture*& vis_out)
@@ -1470,10 +1470,9 @@ SDL_GPUTexture* GatherAoShadow(FrameCommands cmd, const LightView& view, SDL_GPU
                                   ? EnsurePostTarget(PostPass(PostSlot::LightVis), w, h,
                                                      SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM)
                                   : nullptr;
-    constexpr unsigned kAoSamplers = 4U;
     const std::uint8_t* ao_spv = vis_tex ? kLightAoSpv : kLightAoSingleSpv;
     const std::size_t ao_len = vis_tex ? kLightAoSpvLen : kLightAoSingleSpvLen;
-    auto* pipe = EnsurePostPipeline(slot, ao_spv, ao_len, fmt, kAoSamplers, 2U,
+    auto* pipe = EnsurePostPipeline(slot, ao_spv, ao_len, fmt, kLightAoSamplers, 2U,
                                     vis_tex ? SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM
                                             : SDL_GPU_TEXTUREFORMAT_INVALID);
     if (!pipe || !target || !depth_tex)
@@ -1481,11 +1480,13 @@ SDL_GPUTexture* GatherAoShadow(FrameCommands cmd, const LightView& view, SDL_GPU
         return nullptr;
     }
     auto* sampler = ActiveGPU().res.sampler.Get();
-    const std::array<SDL_GPUTextureSamplerBinding, 4> inputs = {
+    auto* linear = ActiveGPU().res.linear_sampler.Get();
+    const std::array<SDL_GPUTextureSamplerBinding, kLightAoSamplers> inputs = {
         {{src, sampler},
          {mask, sampler},
-         {light, ActiveGPU().res.linear_sampler.Get()},
-         {depth_tex, sampler}}};
+         {light, linear},
+         {depth_tex, sampler},
+         {cones ? cones : light, linear}}};
     const FieldUbo ubo{
         .base = view.ubo,
         .extra_x = sun_phase,

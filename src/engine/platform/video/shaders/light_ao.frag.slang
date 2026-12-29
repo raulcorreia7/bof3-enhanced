@@ -16,6 +16,7 @@ struct FragmentInput
 [[vk::binding(1, 2)]] Sampler2D mask;
 [[vk::binding(2, 2)]] Sampler2D radiance;
 [[vk::binding(3, 2)]] Sampler2D texDepth;
+[[vk::binding(4, 2)]] Sampler2D cones;
 
 [[vk::binding(0, 3)]]
 cbuffer LightAoUbo
@@ -139,12 +140,16 @@ LightAoOut main(FragmentInput input)
     float shadow = 0.0;
     float2 dir = 0.0;
     float silhouette = 0.0;
-    bool water = false;
+    float2 maskToSrc = srcRect.zw / max(maskRect.zw, float2(1.0, 1.0));
+    float3 base = wantGroundShadow ? colorAt(p, maskToSrc) : float3(0.0);
+    bool water = wantGroundShadow && volume.w < -0.5 && waveSurface(material.a, base);
+    float4 blocked = 0.0;
+#if LIGHT_AO_VIS_MRT
+    if (wantVisibility)
+        blocked = traceLightBlockers(p, centerDepth, material.a, budget, water);
+#endif
     if (wantGroundShadow)
     {
-        float2 maskToSrc = srcRect.zw / max(maskRect.zw, float2(1.0, 1.0));
-        float3 base = colorAt(p, maskToSrc);
-        water = volume.w < -0.5 && waveSurface(material.a, base);
         float baseLuma = luma709(base);
         float darkGate = modernShadows ? smoothstep(kModernDarkGateLo, kModernDarkGateHi, baseLuma)
                                        : smoothstep(kLegacyDarkGateLo, kLegacyDarkGateHi, baseLuma);
@@ -157,7 +162,7 @@ LightAoOut main(FragmentInput input)
                                    (!hasKey() || viewParams.w <= 0.5 || keyDirRadius.y < -0.10);
             float strength, shadowLen;
             float2 spriteCast;
-            dir = shadowDirection(p, centerDepth, flags, projectedActors,
+            dir = shadowDirection(p, centerDepth, flags, projectedActors, blocked.yzw,
                                   strength, shadowLen, spriteCast);
             float actorShadow = 0.0;
             if (params.y > 0.0)
@@ -201,8 +206,7 @@ LightAoOut main(FragmentInput input)
 
 #if LIGHT_AO_VIS_MRT
     if (wantVisibility)
-        result.lightVis = traceLightVisibility(p, centerDepth, material.a, budget, cast, fade,
-                                               dir, silhouette, water);
+        result.lightVis = lightVisibility(blocked, p, centerDepth, cast, fade, dir, silhouette);
 #endif
     float3 shaftLight = float3(0.0, 0.0, 0.0);
     if (wantVolumetrics)

@@ -873,7 +873,6 @@ void WarmDeferredPipelines()
     // Scene lighting and field effects are optional, so these pipelines would otherwise compile
     // during the first gameplay frame that enables them.
     const SDL_GPUTextureFormat post_fmt = ScenePostFmt();
-    constexpr std::uint32_t kLightAoSamplers = 4U;
     constexpr std::uint32_t kLightCompositeSamplers = 7U;
     constexpr std::uint32_t kFieldEffectsSamplers = 3U;
     constexpr std::uint32_t kModUbos = 2U;

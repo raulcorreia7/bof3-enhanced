@@ -4361,6 +4361,9 @@ void CheckReceiverVisibility(SDL_GPUTexture* scene, SDL_GPUTexture* clear)
     mod.pos_zr[0] = {3.5F, kRow + 0.5F, 1, 80};
     mod.local_params[0] = {1, 0.12F, 0, 0};
 
+    SDL_GPUTexture* cones = nullptr;
+    float phase = 0.0F;
+    std::uint8_t incident = 0;
     const auto sample = [&](int px, int py, const auto& paint, bool ambient = false)
     {
         constexpr Uint32 kBytes = kWidth * kHeight * gpu::kRgbaBytesPerPixel;
@@ -4380,8 +4383,9 @@ void CheckReceiverVisibility(SDL_GPUTexture* scene, SDL_GPUTexture* clear)
             return -1;
         }
         SDL_GPUTexture* vis = nullptr;
-        auto* gather = gpu::GatherAoShadow(gpu::AcquireCmd(), view, scene, mask, clear, depth, {},
-                                           0.0F, 1.0F, mod, !ambient, vis);
+        auto* gather =
+            gpu::GatherAoShadow(gpu::AcquireCmd(), view, scene, mask, cones ? mask : clear, cones,
+                                depth, {}, phase, 1.0F, mod, !ambient, vis);
         auto* target = ambient ? gather : vis;
         std::array<std::uint8_t, 4> pixel{};
         return target && gpu::DownloadTextureRegion(target, px, py, 1, 1, pixel.data())
@@ -4440,10 +4444,10 @@ void CheckReceiverVisibility(SDL_GPUTexture* scene, SDL_GPUTexture* clear)
     constexpr std::uint16_t kOnFloor = (1U << 15U) | kUnit;
     constexpr std::uint16_t kBehind = kOnFloor + 64U; // Negative Z at 1.0625
     const auto foot = [&](std::uint16_t actor_z, std::uint8_t surface, int rise = 0,
-                          int toe_distance = 0, int offset_x = 0)
+                          int toe_distance = 0, int offset_x = 0, int offset_y = 1)
     {
         return sample(
-            kCenter + offset_x, kFeet + 1,
+            kCenter + offset_x, kFeet + offset_y,
             [&](auto* data, auto* z)
             {
                 for (int y = 0; y < kHeight; ++y)
@@ -4456,6 +4460,7 @@ void CheckReceiverVisibility(SDL_GPUTexture* scene, SDL_GPUTexture* clear)
                         const auto plane =
                             pose ? actor_z : static_cast<std::uint16_t>(kUnit + (kFeet - y) * rise);
                         std::memcpy(z + i * sizeof(plane), &plane, sizeof(plane));
+                        data[i * gpu::kRgbaBytesPerPixel] = incident;
                         data[i * gpu::kRgbaBytesPerPixel + 3] =
                             pose ? static_cast<std::uint8_t>(64 + 2 * (kFeet - y)) : surface;
                     }
@@ -4530,6 +4535,77 @@ void CheckReceiverVisibility(SDL_GPUTexture* scene, SDL_GPUTexture* clear)
         CHECK(core > middle);
         CHECK(rim > 0);
         CHECK(rim < middle);
+    }
+    // The same C0 irradiance can arrive from opposite directions. A level-one
+    // cone behind a wall must have no influence when C0 receives nothing.
+    constexpr int kSectors = 8;
+    constexpr int kTileWidth = kWidth / 2;
+    constexpr int kAtlasWidth = kSectors * kTileWidth;
+    constexpr int kAtlasHeight = kHeight / 2;
+    gpu::PostPassResource angular{};
+    cones = gpu::EnsurePostTarget(angular, kAtlasWidth, kAtlasHeight);
+    CHECK(cones != nullptr);
+    if (!cones)
+    {
+        return;
+    }
+    const auto direct = [&](bool east)
+    {
+        constexpr Uint32 kBytes = kAtlasWidth * kAtlasHeight * gpu::kRgbaBytesPerPixel;
+        Uint32 offset = 0;
+        auto* data = gpu::MapUploadTransfer(kBytes, offset);
+        if (!data)
+        {
+            return false;
+        }
+        std::fill_n(data, kBytes, 0);
+        for (int y = 0; y < kAtlasHeight; ++y)
+        {
+            for (int x = 0; x < kAtlasWidth; ++x)
+            {
+                const int sector = x / kTileWidth;
+                if (east ? sector == 0 || sector == 7 : sector == 3 || sector == 4)
+                {
+                    data[GridIdx(x, y, kAtlasWidth) * gpu::kRgbaBytesPerPixel] = 96;
+                }
+            }
+        }
+        auto& res = gpu::ActiveGPU().res;
+        SDL_UnmapGPUTransferBuffer(res.device.get(), res.upload_transfer.Get());
+        return gpu::UploadTransferToTexture(cones, offset, kAtlasWidth,
+                                            {0, 0, kAtlasWidth, kAtlasHeight});
+    };
+    view.ubo.preset = 1;
+    view.ubo.pad = 1;
+    const auto sides = [&]
+    { // Four rows below the boots isolate the silhouette from the stance pool.
+        return std::array{foot(kOnFloor, kFloor, 0, 1, -5, 4), foot(kOnFloor, kFloor, 0, 1, 5, 4),
+                          foot(kOnFloor, kFloor, 0, 1, 0, 4)}; };
+    const auto castFrom = [&](bool east)
+    {
+        CHECK(direct(east));
+        incident = 0;
+        const auto occluded = sides();
+        incident = 10;
+        const auto lit = sides();
+        mod.key = {0.0F, -1.0F, 0.0F, 0.08F};
+        phase = 0.25F;
+        const auto noon = sides();
+        phase = 0.75F;
+        const auto night = sides();
+        mod.key = {};
+        return std::array{occluded, lit, noon, night};
+    };
+    const auto east = castFrom(true);
+    const auto west = castFrom(false);
+    CHECK(east[0] == west[0]);
+    CHECK(east[2] == west[2]);
+    CHECK(east[2][2] > 0);
+    CHECK(east[0][2] > 0);
+    for (const auto pose : {1U, 3U})
+    {
+        CHECK(east[pose][0] > east[pose][1] + 30);
+        CHECK(west[pose][1] > west[pose][0] + 30);
     }
 }
 

@@ -322,6 +322,7 @@ void SubmitFrame();
 SDL_GPUGraphicsPipeline* EnsurePresentPipeline(SDL_GPUTextureFormat format);
 inline constexpr std::uint32_t kLightSceneSamplers = 3U;
 inline constexpr std::uint32_t kLightCascadeSamplers = 3U;
+inline constexpr std::uint32_t kLightAoSamplers = 5U;
 SDL_GPUGraphicsPipeline*
 EnsurePostPipeline(PostPassResource& slot, const std::uint8_t* spv, std::size_t spv_len,
                    SDL_GPUTextureFormat format, std::uint32_t samplers = 1U,
