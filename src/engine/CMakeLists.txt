@@ -30,7 +30,7 @@ bof3_add_library(
         settings/ui_settings.h
         settings/video_settings.h
     PUBLIC_LIBS core build_info scaling platform_api
-    PRIVATE_LIBS tomlpp
+    PRIVATE_LIBS tomlpp psx
     PUBLIC_INCLUDES "${PROJECT_SOURCE_DIR}/src/sdk"
 )
 set_target_properties(settings PROPERTIES VERIFY_INTERFACE_HEADER_SETS ON)
@@ -67,14 +67,14 @@ set(_engine_core_sources
     diagnostics/crash.cpp
     diagnostics/crash_symbolize.cpp
     feedback/feedback.cpp
-    hud_layout.cpp
+    layout/hud_layout.cpp
     input/input_script.cpp
     media/brightmap_rules.cpp
     media/texture_decode_cache.cpp
     diagnostics/metrics.cpp
     saves/save_cli.cpp
     saves/saves.cpp
-    worker.cpp
+    io/worker.cpp
 )
 
 set(_engine_core_headers
@@ -95,7 +95,7 @@ set(_engine_core_headers
     diagnostics/spu_log.h
     feedback/feedback.h
     feedback/feedback_sinks.h
-    hud_layout.h
+    layout/hud_layout.h
     input/actions.h
     input/host_input.h
     media/brightmap_rules.h
@@ -104,7 +104,7 @@ set(_engine_core_headers
     media/textures.h
     saves/save_cli.h
     saves/saves.h
-    worker.h
+    io/worker.h
 )
 
 if(ENHANCED_HAS_SDL)
@@ -191,7 +191,6 @@ bof3_enable_stl_pch(
     <chrono>
     "sdk/runtime/gameplay.h"
     "engine/core/log/log.h"
-    "engine/settings/options.h"
 )
 
 if(BOF3_PK4 AND BOF3_ENHANCED)

@@ -11,7 +11,7 @@
 #include "engine/modding/script/records.h"
 #include "engine/modding/script/runtime.h"
 #include "engine/modding/script/vm.h"
-#include "engine/settings/options.h"
+#include "engine/settings/video_settings.h"
 #include "sdk/runtime/dev_room.h"
 #include "sdk/runtime/mod_ui.h"
 

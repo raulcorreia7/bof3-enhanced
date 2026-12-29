@@ -37,34 +37,8 @@ public:
     virtual bool SetTriggers(std::uint16_t left, std::uint16_t right,
                              std::uint32_t ms) noexcept = 0;
 
-    virtual bool SetWaveform(std::span<const std::uint32_t> /*durations_ms*/,
-                             std::span<const std::uint8_t> /*amplitudes*/) noexcept
-    {
-        return false;
-    }
-
     virtual void SetShake(float dx_norm, float dy_norm) noexcept = 0;
     virtual void StopAll() noexcept = 0;
-};
-
-class NullFeedbackSink final : public IFeedbackSink
-{
-public:
-    bool SetMotors(std::uint16_t /*low*/, std::uint16_t /*high*/,
-                   std::uint32_t /*ms*/) noexcept override
-    {
-        return false;
-    }
-
-    bool SetTriggers(std::uint16_t /*left*/, std::uint16_t /*right*/,
-                     std::uint32_t /*ms*/) noexcept override
-    {
-        return false;
-    }
-
-    void SetShake(float /*dx_norm*/, float /*dy_norm*/) noexcept override {}
-
-    void StopAll() noexcept override {}
 };
 
 struct FeedbackSettings

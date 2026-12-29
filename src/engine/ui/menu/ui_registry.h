@@ -101,7 +101,6 @@ struct BuiltPage
     GridModel grid{};
     PageLayoutKind layout = PageLayoutKind::List;
     bool apply_changes_on_action = true;
-    std::function<void(const Canvas&, const Rect&, const ui::UITheme&)> custom_draw{};
 };
 
 struct SearchHit
@@ -132,17 +131,6 @@ public:
     [[nodiscard]] PageLayoutKind Layout() const noexcept { return m_layout; }
 
     void SetLayout(PageLayoutKind layout) noexcept { m_layout = layout; }
-
-    void SetCustomDraw(std::function<void(const Canvas&, const Rect&, const ui::UITheme&)> fn)
-    {
-        m_custom_draw = std::move(fn);
-    }
-
-    [[nodiscard]] const std::function<void(const Canvas&, const Rect&, const ui::UITheme&)>&
-    CustomDraw() const noexcept
-    {
-        return m_custom_draw;
-    }
 
     void Add(Row row);
     void Header(std::string label, std::string id = {});
@@ -181,7 +169,6 @@ private:
     std::vector<Row> m_rows;
     std::vector<Row> m_advanced_rows;
     GridModel m_grid;
-    std::function<void(const Canvas&, const Rect&, const ui::UITheme&)> m_custom_draw{};
     std::string m_pending_group_title;
     std::string m_pending_group_id;
 };
@@ -195,7 +182,6 @@ public:
 
     [[nodiscard]] const TabSpec* FindTab(std::string_view id) const noexcept;
     [[nodiscard]] const PageSpec* FindPage(std::string_view id) const noexcept;
-    [[nodiscard]] const Contribution* FindContribution(std::string_view id) const noexcept;
 
     [[nodiscard]] std::vector<const TabSpec*> Tabs(const MenuContext& context) const;
     [[nodiscard]] std::vector<const PageSpec*> Pages(const MenuContext& context) const;
@@ -219,10 +205,6 @@ public:
                                                 const MenuContext& context) const;
 
     [[nodiscard]] std::size_t TabCount() const noexcept { return m_tabs.size(); }
-
-    [[nodiscard]] std::size_t PageCount() const noexcept { return m_pages.size(); }
-
-    [[nodiscard]] std::size_t ContributionCount() const noexcept { return m_contributions.size(); }
 
 private:
     [[nodiscard]] bool AncestorsVisible(std::string_view parent_id,

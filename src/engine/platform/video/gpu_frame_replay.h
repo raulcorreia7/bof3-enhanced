@@ -256,8 +256,6 @@ inline constexpr std::size_t kDrawStateCommandCount = 7U;
     return (pixels + 1U) / 2U;
 }
 
-void SetFrameReplayFastForwardSkip(bool skip) noexcept;
-
 class FrameReplayLog
 {
 public:
@@ -314,7 +312,6 @@ private:
     Segment m_previous;
     Segment m_current;
     std::array<std::optional<ReplayRecord>, kDrawStateCommandCount> m_draw_state{};
-    bool m_recording_active = true;
 };
 
 } // namespace platform::gfx::detail

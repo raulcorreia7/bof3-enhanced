@@ -1,5 +1,5 @@
 #include "engine/core/fs/fs.h"
-#include "engine/hud_layout.h"
+#include "engine/layout/hud_layout.h"
 #include "engine/modding/catalog_provider.h"
 #include "engine/modding/mod_catalog.h"
 #include "engine/modding/mod_store.h"

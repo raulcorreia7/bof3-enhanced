@@ -7,7 +7,7 @@
 #include "engine/saves/saves.h"
 #include "engine/settings/options.h"
 #ifdef ENGINE_MOD_MANAGER
-  #include "engine/hud_layout.h"
+  #include "engine/layout/hud_layout.h"
   #include "engine/modding/mod_manager.h"
   #include "engine/modding/script_session.h"
 #endif

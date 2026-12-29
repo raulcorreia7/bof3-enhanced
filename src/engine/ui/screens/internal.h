@@ -497,4 +497,12 @@ void PopulateDiscPicker(OverlayState& ov, const runtime::Game& game,
                         const runtime::Settings* settings);
 
 void PollModStore(OverlayState& ov);
+
+[[nodiscard]] OverlayBridgePtr InstallOverlayBridge(OverlayState& ov);
+void UninstallOverlayBridge(OverlayBridgePtr& bridge);
+void FlushPendingSettingsSave(OverlayState& ov, bool force, std::uint64_t now_ns);
+void ReleaseGPUResources(OverlayState& ov);
+[[nodiscard]] bool EnsureOverlayBackend(OverlayState& ov);
+void HandleOverlayHotkeys(OverlayState& ov, runtime::RouterOutput router);
+[[nodiscard]] runtime::MetricsTracker* LiveMetricsTracker(const OverlayState& ov);
 } // namespace ui::detail

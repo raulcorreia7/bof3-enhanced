@@ -123,6 +123,9 @@ private:
     void MarkInputMode(InputMode mode, std::uint32_t factor, double ratio = 0.0);
     void MarkDiscontinuity(std::uint32_t position) noexcept;
     void LoadDiscontinuities() noexcept;
+    template <typename Sample>
+    std::uint32_t WriteRingImpl(const Sample* src, std::uint32_t frames, std::vector<Sample>& ring,
+                                bool float_mode);
     std::uint32_t WriteRing(const std::int16_t* src, std::uint32_t frames);
     std::uint32_t WriteRingFloat(const float* src, std::uint32_t frames);
     [[nodiscard]] Frame ReadRingFrame(std::uint32_t idx, bool float_mode) const noexcept;

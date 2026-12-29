@@ -515,54 +515,15 @@ void ApplyPickerNav(OverlayState& ov, const PickerControls& controls)
     }
 }
 
-void FlushStatusWord(const ui::Canvas& c, float size, float max_w, std::vector<std::string>& lines,
-                     std::string& line, std::string& word, const ui::UITheme& theme)
-{
-    if (word.empty())
-    {
-        return;
-    }
-    std::string next = line.empty() ? word : (line + ' ' + word);
-    if (!line.empty() && MeasureUIText(c, next, size, theme).x > max_w)
-    {
-        lines.push_back(FitUIText(c, line, size, max_w, theme));
-        line = std::move(word);
-    }
-    else
-    {
-        line = std::move(next);
-    }
-    word.clear();
-}
-
 std::vector<std::string> WrapStatusLines(const ui::Canvas& c, std::string_view text, float size,
                                          float max_w, const ui::UITheme& theme)
 {
-    std::vector<std::string> lines;
-    std::string line;
-    std::string word;
-    for (const char ch : text)
+    std::vector<std::string> lines = ui::WrapTextLines(
+        c, text, size, max_w, theme,
+        {.preserve_newlines = true, .allow_empty_lines = true, .max_lines = kMaxStatusLines});
+    for (std::string& line : lines)
     {
-        if (ch == ' ' || ch == '\n')
-        {
-            FlushStatusWord(c, size, max_w, lines, line, word, theme);
-            if (ch == '\n')
-            {
-                lines.push_back(FitUIText(c, line, size, max_w, theme));
-                line.clear();
-            }
-            continue;
-        }
-        word.push_back(ch);
-    }
-    FlushStatusWord(c, size, max_w, lines, line, word, theme);
-    if (!line.empty())
-    {
-        lines.push_back(FitUIText(c, line, size, max_w, theme));
-    }
-    if (lines.size() > kMaxStatusLines)
-    {
-        lines.resize(kMaxStatusLines);
+        line = FitUIText(c, line, size, max_w, theme);
     }
     return lines;
 }

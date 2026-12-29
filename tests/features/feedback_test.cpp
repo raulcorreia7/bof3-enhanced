@@ -4,13 +4,13 @@
 #include "sdk/runtime/feedback.h"
 #if defined(ENGINE_HAS_SDL)
   #include "compat/psx/gpu/scene.h"
+  #include "engine/features/registry.h"
   #include "engine/feedback/mechanic_catalog.h"
   #include "engine/feedback/visual_feedback.h"
   #include "engine/platform/video/render_overrides.h"
   #include "engine/platform/video/video.h"
   #include "engine/platform/video/visual_fx_system.h"
   #include "engine/platform/video/weather_particles.h"
-  #include "engine/registry.h"
   #include "engine/settings/options.h"
 #endif
 

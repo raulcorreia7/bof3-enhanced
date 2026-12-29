@@ -273,60 +273,51 @@ extern "C" psx_long_t PsxPrecision_RotTransPers(SVECTOR* v0, int32_t* sxy, int32
     return ret;
 }
 
+template <std::size_t N, typename Fn>
+psx_long_t ProjectAndCache(const std::array<SVECTOR, N>& sv, std::array<int32_t*, N> sxys, Fn&& fn)
+{
+    const psx_long_t ret = fn();
+    if (s_tracking)
+    {
+        CacheProjectedVertices(sv.data(), sxys.data(), N);
+    }
+    return ret;
+}
+
 extern "C" psx_long_t PsxPrecision_RotTransPers3(SVECTOR* v0, SVECTOR* v1, SVECTOR* v2,
                                                  int32_t* sxy0, int32_t* sxy1, int32_t* sxy2,
                                                  int32_t* p, int32_t* flag)
 {
-    const std::array<SVECTOR, kTriVerts> sv{*v0, *v1, *v2};
-    const psx_long_t ret = RotTransPers3(v0, v1, v2, sxy0, sxy1, sxy2, p, flag);
-    if (s_tracking)
-    {
-        int32_t* const sxys[kTriVerts]{sxy0, sxy1, sxy2};
-        CacheProjectedVertices(sv.data(), sxys, kTriVerts);
-    }
-    return ret;
+    return ProjectAndCache<kTriVerts>(
+        {*v0, *v1, *v2}, {sxy0, sxy1, sxy2},
+        [&] { return RotTransPers3(v0, v1, v2, sxy0, sxy1, sxy2, p, flag); });
 }
 
 extern "C" psx_long_t PsxPrecision_RotTransPers4(SVECTOR* v0, SVECTOR* v1, SVECTOR* v2, SVECTOR* v3,
                                                  int32_t* sxy0, int32_t* sxy1, int32_t* sxy2,
                                                  int32_t* sxy3, int32_t* p, int32_t* flag)
 {
-    const std::array<SVECTOR, kQuadVerts> sv{*v0, *v1, *v2, *v3};
-    const psx_long_t ret = RotTransPers4(v0, v1, v2, v3, sxy0, sxy1, sxy2, sxy3, p, flag);
-    if (s_tracking)
-    {
-        int32_t* const sxys[kQuadVerts]{sxy0, sxy1, sxy2, sxy3};
-        CacheProjectedVertices(sv.data(), sxys, kQuadVerts);
-    }
-    return ret;
+    return ProjectAndCache<kQuadVerts>(
+        {*v0, *v1, *v2, *v3}, {sxy0, sxy1, sxy2, sxy3},
+        [&] { return RotTransPers4(v0, v1, v2, v3, sxy0, sxy1, sxy2, sxy3, p, flag); });
 }
 
 extern "C" psx_long_t PsxPrecision_RotAverage3(SVECTOR* v0, SVECTOR* v1, SVECTOR* v2, int32_t* sxy0,
                                                int32_t* sxy1, int32_t* sxy2, int32_t* p,
                                                int32_t* flag)
 {
-    const std::array<SVECTOR, kTriVerts> sv{*v0, *v1, *v2};
-    const psx_long_t ret = RotAverage3(v0, v1, v2, sxy0, sxy1, sxy2, p, flag);
-    if (s_tracking)
-    {
-        int32_t* const sxys[kTriVerts]{sxy0, sxy1, sxy2};
-        CacheProjectedVertices(sv.data(), sxys, kTriVerts);
-    }
-    return ret;
+    return ProjectAndCache<kTriVerts>(
+        {*v0, *v1, *v2}, {sxy0, sxy1, sxy2},
+        [&] { return RotAverage3(v0, v1, v2, sxy0, sxy1, sxy2, p, flag); });
 }
 
 extern "C" psx_long_t PsxPrecision_RotAverage4(SVECTOR* v0, SVECTOR* v1, SVECTOR* v2, SVECTOR* v3,
                                                int32_t* sxy0, int32_t* sxy1, int32_t* sxy2,
                                                int32_t* sxy3, int32_t* p, int32_t* flag)
 {
-    const std::array<SVECTOR, kQuadVerts> sv{*v0, *v1, *v2, *v3};
-    const psx_long_t ret = RotAverage4(v0, v1, v2, v3, sxy0, sxy1, sxy2, sxy3, p, flag);
-    if (s_tracking)
-    {
-        int32_t* const sxys[kQuadVerts]{sxy0, sxy1, sxy2, sxy3};
-        CacheProjectedVertices(sv.data(), sxys, kQuadVerts);
-    }
-    return ret;
+    return ProjectAndCache<kQuadVerts>(
+        {*v0, *v1, *v2, *v3}, {sxy0, sxy1, sxy2, sxy3},
+        [&] { return RotAverage4(v0, v1, v2, v3, sxy0, sxy1, sxy2, sxy3, p, flag); });
 }
 
 // NOLINTEND(readability-identifier-naming)

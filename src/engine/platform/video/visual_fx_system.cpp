@@ -82,35 +82,11 @@ constexpr float kGlimmerAlpha = 0.76F;
 constexpr float kPillarBeamSize = 0.95F;
 constexpr float kPillarGlimmerSize = 0.80F;
 
-// Sustained mote and micro presence tuning.
+// Sustained mote tuning.
 constexpr float kMoteSpreadX = 0.032F;
 constexpr float kMoteSpreadY = 0.028F;
 constexpr float kMoteSize = 0.62F;
 constexpr float kPresenceDrag = 1.6F;
-constexpr float kPresenceAlpha = 0.62F;
-constexpr float kPresenceGravity = -0.10F;
-
-// Active spell stream tuning.
-struct StreamAccentTuning
-{
-    float spread_x;
-    float spread_y;
-    float size;
-    float life_sec;
-    float alpha_scale;
-};
-
-constexpr StreamAccentTuning kBeamAccentTuning{0.06F, 0.03F, 0.92F, 0.30F, 0.34F};
-constexpr StreamAccentTuning kElementalAccentTuning{0.08F, 0.055F, 0.60F, 0.26F, 0.60F};
-constexpr float kStreamSpreadX = 0.085F;
-constexpr float kStreamSpreadY = 0.065F;
-constexpr float kStreamSize = 0.68F;
-constexpr float kStreamLifeSec = 0.32F;
-constexpr float kStreamAlpha = 0.68F;
-constexpr float kAccentSpeed = 0.16F;
-constexpr float kAccentEmissive = 0.74F;
-constexpr float kAccentGravity = -0.14F;
-constexpr float kAccentDrag = 2.4F;
 
 // Elemental signatures.
 constexpr float kElementDrag = 2.2F;
@@ -726,81 +702,6 @@ VisualMotifDesc MakeSustainedMoteMotif(const VisualViewportCoord& anchor, Partic
                                       .dir_angle_rad = kUpAngle,
                                       .cone_half_angle_rad = std::numbers::pi_v<float>,
                                       .gravity = gravity,
-                                      .drag = kPresenceDrag,
-                                  });
-}
-
-VisualMotifDesc MakeActiveSpellStreamMotif(const VisualViewportCoord& anchor,
-                                           std::uint16_t retail_element_mask, int level,
-                                           bool spell_active) noexcept
-{
-    const ElementalVisualSignature sig = ResolveElementalSignature(retail_element_mask);
-    VisualMotifDesc motif =
-        MakeBurstMotif(anchor, {
-                                   .kind = sig.primary_kind,
-                                   .layer = ParticleLayer::Effect,
-                                   .count = static_cast<std::size_t>(std::max(0, level)) * 2U,
-                                   .origin_x = anchor.norm_x,
-                                   .origin_y = anchor.norm_y,
-                                   .spread_x = kStreamSpreadX,
-                                   .spread_y = kStreamSpreadY,
-                                   .speed = sig.speed,
-                                   .size = kStreamSize,
-                                   .life_sec = kStreamLifeSec,
-                                   .emissive = sig.emissive,
-                                   .color_rgb = sig.pigment.start_rgb,
-                                   .end_color_rgb = sig.pigment.end_rgb,
-                                   .alpha_scale = kStreamAlpha,
-                                   .gravity = sig.gravity,
-                                   .drag = sig.drag,
-                               });
-    if (spell_active)
-    {
-        const StreamAccentTuning& accent =
-            (retail_element_mask == 0U) ? kBeamAccentTuning : kElementalAccentTuning;
-        motif.emit_secondary = true;
-        motif.secondary = {
-            .kind = sig.accent_kind,
-            .layer = ParticleLayer::EffectFront,
-            .count = static_cast<std::size_t>(std::max(1, level)),
-            .origin_x = anchor.norm_x,
-            .origin_y = anchor.norm_y,
-            .spread_x = accent.spread_x,
-            .spread_y = accent.spread_y,
-            .speed = kAccentSpeed,
-            .size = accent.size,
-            .life_sec = accent.life_sec,
-            .emissive = kAccentEmissive,
-            .color_rgb = sig.pigment.start_rgb,
-            .end_color_rgb = sig.pigment.end_rgb,
-            .alpha_scale = accent.alpha_scale,
-            .gravity = kAccentGravity,
-            .drag = kAccentDrag,
-        };
-    }
-    return motif;
-}
-
-VisualMotifDesc MakeMicroPresenceMotif(const VisualViewportCoord& anchor, ParticleKind kind,
-                                       std::size_t count, float spread_x, float spread_y,
-                                       float speed, float size, float life_sec, float emissive,
-                                       std::uint32_t color_rgb) noexcept
-{
-    return MakeBurstMotif(anchor, {
-                                      .kind = kind,
-                                      .layer = ParticleLayer::Effect,
-                                      .count = count,
-                                      .origin_x = anchor.norm_x,
-                                      .origin_y = anchor.norm_y,
-                                      .spread_x = spread_x,
-                                      .spread_y = spread_y,
-                                      .speed = speed,
-                                      .size = size,
-                                      .life_sec = life_sec,
-                                      .emissive = emissive,
-                                      .color_rgb = color_rgb,
-                                      .alpha_scale = kPresenceAlpha,
-                                      .gravity = kPresenceGravity,
                                       .drag = kPresenceDrag,
                                   });
 }

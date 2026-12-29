@@ -324,7 +324,6 @@ void RewindFdRaw(int fd) noexcept;
 void MarkFileExecutable(const std::filesystem::path& path) noexcept;
 [[nodiscard]] bool WaitFdReadable(int fd) noexcept;
 [[nodiscard]] std::filesystem::path ModuleDirectoryForAddress(const void* address);
-[[nodiscard]] std::vector<std::string> ReadDrmFdinfoTexts();
 [[nodiscard]] std::filesystem::path UserDataDirectory(std::string_view app_name);
 [[nodiscard]] std::filesystem::path LocalCacheDirectory(std::string_view app_name);
 [[nodiscard]] std::filesystem::path

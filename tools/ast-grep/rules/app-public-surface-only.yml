@@ -12,7 +12,7 @@ rule:
     kind: string_literal
     any:
       - all:
-          - regex: '^"(hosts/enhanced/|engine/(assets|cheats|data|dev|diagnostics|feedback|hud_layout|input|media|modding|registry\.h|saves|settings|ui|worker))'
+          - regex: '^"(hosts/enhanced/|engine/(assets|cheats|data|dev|diagnostics|features|feedback|input|io|layout|media|modding|saves|settings|ui))'
           - not:
               regex: '^"hosts/enhanced/game_main\.h"$'
       - regex: '^"engine/runtime/sim_setup\.h'

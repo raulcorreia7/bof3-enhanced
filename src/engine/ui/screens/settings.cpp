@@ -85,21 +85,6 @@ public:
         SaveCurrentSettings(m_ov);
     }
 
-    void MarkModified(std::string_view setting_id, bool modified) override
-    {
-        (void)setting_id;
-        if (modified)
-        {
-            SaveCurrentSettings(m_ov);
-        }
-    }
-
-    void ShowRestartNotice(std::string_view setting_id) override
-    {
-        (void)setting_id;
-        PushToast(m_ov, "Restart required for changes to take effect.", ActiveTheme(m_ov).accent);
-    }
-
     void Search(std::string_view query) override
     {
         NavigateMenuPage(m_ov, kSearchPageID);
@@ -471,7 +456,6 @@ void PopulateSubpageContent(OverlayState& ov, ui::Model& model, const ui::PageRe
     model.grid = std::move(built.grid);
     model.page_layout = built.layout;
     model.apply_changes_on_action = built.apply_changes_on_action;
-    model.custom_draw = std::move(built.custom_draw);
     model.sub_title = ui::PageRegistry::LocalizedTitle(page, ctx);
     if (page.id == kSearchPageID && ov.menu.search_typing)
     {
@@ -486,7 +470,6 @@ void PopulateSubpage(OverlayState& ov, ui::Model& model, const ui::PageRegistry&
 {
     model.page_layout = ui::PageLayoutKind::List;
     model.apply_changes_on_action = true;
-    model.custom_draw = {};
     if (in_subpage)
     {
         if (const ui::PageSpec* page = registry.FindPage(model.page_id); page != nullptr)

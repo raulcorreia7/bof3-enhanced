@@ -1590,18 +1590,6 @@ void SetRenderImpulsesEnabled(bool enabled) noexcept
     MarkRenderOverridesDirty();
 }
 
-bool AreRenderImpulsesEnabled() noexcept
-{
-    return s_atomic_impulses_enabled.load(std::memory_order_acquire);
-}
-
-const RenderImpulseProfile& GetDefaultLightImpulseProfile(LightImpulsePreset preset) noexcept
-{
-    const auto idx = static_cast<std::size_t>(preset);
-    return idx < kDefaultImpulseProfiles.size() ? kDefaultImpulseProfiles[idx]
-                                                : kDefaultImpulseProfiles[0];
-}
-
 std::optional<LightImpulsePreset> FindLightImpulsePreset(std::string_view name) noexcept
 {
     for (const auto& [label, preset] : kImpulsePresetNames)

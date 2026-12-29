@@ -1146,6 +1146,34 @@ void Psx_SndRegisterEventCallbacks(void)
 typedef void (*VoidFn)(void);
 typedef void (*VoiceFn)(short);
 
+static int ResolveGuestTable(uint32_t guest, const void* table, size_t elem_size, size_t count,
+                             void* out)
+{
+    if (guest == 0U)
+    {
+        if (out != NULL)
+        {
+            memset(out, 0, elem_size);
+        }
+        return 1;
+    }
+    const uint8_t* bytes = (const uint8_t*)table;
+    for (size_t i = 0; i < count; i++)
+    {
+        uintptr_t fn_addr = 0U;
+        memcpy(&fn_addr, bytes + (i * elem_size), sizeof(fn_addr));
+        if (psx_guest_addr((const void*)fn_addr) == guest)
+        {
+            if (out != NULL)
+            {
+                memcpy(out, bytes + (i * elem_size), elem_size);
+            }
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static int ResolveSndTickCallback(uint32_t guest, VoidFn* out)
 {
     static const VoidFn kAllowed[] = {
@@ -1153,50 +1181,18 @@ static int ResolveSndTickCallback(uint32_t guest, VoidFn* out)
         _SsTrapIntrVSync,
         _SsSeqCalledTbyT_1per2,
     };
-    if (guest == 0U)
+    if (ResolveGuestTable(guest, kAllowed, sizeof(kAllowed[0]),
+                          sizeof(kAllowed) / sizeof(kAllowed[0]), out))
     {
-        if (out != NULL)
-        {
-            *out = NULL;
-        }
         return 1;
-    }
-    for (size_t i = 0; i < sizeof(kAllowed) / sizeof(kAllowed[0]); i++)
-    {
-        if (psx_guest_addr((const void*)(uintptr_t)kAllowed[i]) == guest)
-        {
-            if (out != NULL)
-            {
-                *out = kAllowed[i];
-            }
-            return 1;
-        }
     }
     return psx_resolve_event_callback(guest, out);
 }
 
 static int ResolveSndMarkCallback(uint32_t guest, SndSsMarkCallbackProc* out)
 {
-    if (guest == 0U)
-    {
-        if (out != NULL)
-        {
-            *out = NULL;
-        }
-        return 1;
-    }
-    for (size_t i = 0; i < s_allowed_mark_cb_count; i++)
-    {
-        if (psx_guest_addr((const void*)(uintptr_t)s_allowed_mark_cbs[i]) == guest)
-        {
-            if (out != NULL)
-            {
-                *out = s_allowed_mark_cbs[i];
-            }
-            return 1;
-        }
-    }
-    return 0;
+    return ResolveGuestTable(guest, s_allowed_mark_cbs, sizeof(s_allowed_mark_cbs[0]),
+                             s_allowed_mark_cb_count, out);
 }
 
 static int ResolveSndFcall(uint32_t guest, sCb* out)
@@ -1208,47 +1204,13 @@ static int ResolveSndFcall(uint32_t guest, sCb* out)
         (sCb)_SsContNrpn2,     (sCb)_SsContRpn1,         (sCb)_SsContRpn2,
         (sCb)_SsContDataEntry,
     };
-    if (guest == 0U)
-    {
-        if (out != NULL)
-        {
-            *out = NULL;
-        }
-        return 1;
-    }
-    for (size_t i = 0; i < sizeof(allowed) / sizeof(allowed[0]); i++)
-    {
-        if (psx_guest_addr((const void*)(uintptr_t)allowed[i]) == guest)
-        {
-            if (out != NULL)
-            {
-                *out = allowed[i];
-            }
-            return 1;
-        }
-    }
-    return 0;
+    return ResolveGuestTable(guest, allowed, sizeof(allowed[0]),
+                             sizeof(allowed) / sizeof(allowed[0]), out);
 }
 
 static int ResolveSndVoiceFn(uint32_t guest, VoiceFn allowed, VoiceFn* out)
 {
-    if (guest == 0U)
-    {
-        if (out != NULL)
-        {
-            *out = NULL;
-        }
-        return 1;
-    }
-    if (psx_guest_addr((const void*)(uintptr_t)allowed) == guest)
-    {
-        if (out != NULL)
-        {
-            *out = allowed;
-        }
-        return 1;
-    }
-    return 0;
+    return ResolveGuestTable(guest, &allowed, sizeof(allowed), 1U, out);
 }
 
 typedef struct

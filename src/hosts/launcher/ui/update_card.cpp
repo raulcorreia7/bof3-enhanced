@@ -82,70 +82,6 @@ std::string FitLine(const ui::Canvas& c, std::string_view text, float size, floa
     return ui::FitUIText(c, text, size, max_w, theme, bold);
 }
 
-bool IsSeparator(char ch) noexcept
-{
-    return ch == ' ' || ch == '\n' || ch == '\r' || ch == '\t';
-}
-
-void FlushWord(const ui::Canvas& c, std::string& line, std::string& word,
-               std::vector<std::string>& lines, float size, float max_w, const ui::UITheme& theme)
-{
-    if (word.empty())
-    {
-        return;
-    }
-    std::string candidate = line.empty() ? word : (line + ' ' + word);
-    if (!line.empty() && ui::MeasureUIText(c, candidate, size, theme).x > max_w)
-    {
-        lines.push_back(std::move(line));
-        line = std::move(word);
-    }
-    else
-    {
-        line = std::move(candidate);
-    }
-    word.clear();
-}
-
-void HandleSeparator(char ch, const ui::Canvas& c, std::string& line, std::string& word,
-                     std::vector<std::string>& lines, float size, float max_w,
-                     const ui::UITheme& theme)
-{
-    FlushWord(c, line, word, lines, size, max_w, theme);
-    if (ch == '\n' && !line.empty())
-    {
-        lines.push_back(std::move(line));
-        line.clear();
-    }
-}
-
-std::vector<std::string> Wrap(const ui::Canvas& c, std::string_view text, float size, float max_w,
-                              const ui::UITheme& theme)
-{
-    std::vector<std::string> lines;
-    if (text.empty() || max_w <= 1.0F)
-    {
-        return lines;
-    }
-    std::string line;
-    std::string word;
-    for (const char ch : text)
-    {
-        if (!IsSeparator(ch))
-        {
-            word.push_back(ch);
-            continue;
-        }
-        HandleSeparator(ch, c, line, word, lines, size, max_w, theme);
-    }
-    FlushWord(c, line, word, lines, size, max_w, theme);
-    if (!line.empty())
-    {
-        lines.push_back(std::move(line));
-    }
-    return lines;
-}
-
 float WrappedHeight(const ui::Canvas& c, const std::vector<std::string>& lines, float size,
                     const ui::UITheme& theme)
 {
@@ -284,8 +220,9 @@ BodyPlan PlanBody(const ui::Canvas& c, const CardModel& model, const CardLayout&
                   const ui::UITheme& theme)
 {
     BodyPlan plan;
-    plan.message_lines = Wrap(c, model.message, layout.body_font, metrics.inner_w, theme);
-    plan.note_lines = Wrap(c, model.notes, layout.note_font, metrics.inner_w, theme);
+    plan.message_lines =
+        ui::WrapTextLines(c, model.message, layout.body_font, metrics.inner_w, theme);
+    plan.note_lines = ui::WrapTextLines(c, model.notes, layout.note_font, metrics.inner_w, theme);
     plan.message_h = WrappedHeight(c, plan.message_lines, layout.body_font, theme);
     const float max_body_h = std::max(
         1.0F, metrics.avail_h - (metrics.pad * kDoubleScale) - sections.badge_h - metrics.gap -
@@ -407,7 +344,7 @@ void DrawWrapped(const ui::Canvas& c, const ui::Rect& area, std::string_view tex
     {
         return;
     }
-    const std::vector<std::string> lines = Wrap(c, text, size, area.W(), theme);
+    const std::vector<std::string> lines = ui::WrapTextLines(c, text, size, area.W(), theme);
     const float line_gap = size * kDrawLineGapScale;
     float y = area.y0;
     std::size_t drawn = 0U;
@@ -621,7 +558,7 @@ void DrawCard(const ui::Canvas& c, const ui::UIFrame& frame, const CardModel& mo
     DrawCardActions(c, model, layout, strings, focus, mouse, ui_theme);
 }
 
-} // namespace launcher
+} // namespace runtime
 
 namespace runtime
 {
@@ -797,4 +734,4 @@ CardModel BuildCard(const SessionSnapshot& snapshot, const Strings& strings, boo
     return model;
 }
 
-} // namespace launcher
+} // namespace runtime

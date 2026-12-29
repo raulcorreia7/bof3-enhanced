@@ -493,4 +493,19 @@ struct SPU::VoiceBlockCtxFloat
     std::int16_t* cap_v3 = nullptr;
 };
 
+[[nodiscard]] bool IsReverbSimdKernelSupported(ReverbSimdKernel kernel) noexcept;
+[[nodiscard]] std::int32_t ReverbFirDot20ForTest(const std::int16_t* samples,
+                                                 ReverbSimdKernel kernel) noexcept;
+[[nodiscard]] float Sinc8DotForTest(const std::int16_t* samples, const float* weights,
+                                    ReverbSimdKernel kernel) noexcept;
+[[nodiscard]] float CubicHermiteDotForTest(const std::int16_t* samples, float frac,
+                                           ReverbSimdKernel kernel) noexcept;
+void ApplyStereoWidthFloatForTest(float* interleaved_stereo, std::size_t frames, float width,
+                                  ReverbSimdKernel kernel) noexcept;
+void ApplySoftLimiterFloatForTest(float* samples, std::size_t count,
+                                  ReverbSimdKernel kernel) noexcept;
+void ApplyDcBlockerFloatForTest(float* interleaved_stereo, std::size_t frames,
+                                std::array<float, 2>& x_prev,
+                                std::array<float, 2>& y_prev) noexcept;
+
 } // namespace psx

@@ -133,10 +133,11 @@ namespaces of the form `<root>::<domain>[::<leaf>]` under the seven canonical ro
 (`core` with `core::memory`, `core::cache`, and `core::jobs`, `platform` with `memory`, `gfx`,
 `audio`, `input`, `net`, and `media`, `psx`, `runtime` with `runtime::data`, `ui`, `modding`, and
 `bof3`), enforced per directory by `check_boundaries.py`. Headers (`.h` and `.hpp`) must not contain
-`using namespace` directives. Optional features register in one table (`src/engine/registry.*`)
-backed by one settings table (`src/engine/settings/settings_table.cpp`), stay off by default and
-under `--vanilla`, and remain dormant while disabled. See
-[Feature modules](classic.md#feature-modules) for the configuration rules.
+`using namespace` directives. Optional features register in one table
+(`src/engine/features/registry.*`) backed by one settings table
+(`src/engine/settings/settings_table.cpp`), stay off by default and under `--vanilla`, and remain
+dormant while disabled. See [Feature modules](classic.md#feature-modules) for the configuration
+rules.
 
 The enhanced app attaches optional services to `runtime::Game` before calling `runtime::GameMain`.
 The `runtime::Gameplay` table in `runtime/gameplay.h` holds one callback per feature, a position

@@ -38,6 +38,13 @@ constexpr SDL_GPUTextureFormat kPostFmt = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
 
 constexpr std::size_t kVec4Count = 4U;
 
+LightingGatherCache s_lighting_gather;
+
+void ClearLightingGatherCacheImpl() noexcept
+{
+    s_lighting_gather.Clear();
+}
+
 struct AaCoverage
 {
     SDL_GPUTexture* mask = nullptr;
@@ -829,7 +836,7 @@ void CompositeLighting(FrameCommands cmd, PassSource& src, const LightView& view
         return;
     }
     const bool want_visibility = WantsLightVisibility(view, ao_mod_ubo, fade);
-    auto& cache = ActiveGPU().lighting_gather;
+    auto& cache = s_lighting_gather;
     const LightingGatherKey key{
         .scene_gen = gpu.targets.scene_content_gen,
         .upload_clock = gpu.targets.upload_cache_clock,
@@ -1977,6 +1984,8 @@ void RegisterPostFilters() noexcept
     platform::gfx::detail::ActiveGPU().post_filter_fn = &platform::gfx::detail::ApplyPostFilters;
     platform::gfx::detail::ActiveGPU().post_warm_fn =
         &platform::gfx::detail::WarmPostFilterPipelines;
+    platform::gfx::detail::ActiveGPU().clear_lighting_gather =
+        &platform::gfx::detail::ClearLightingGatherCacheImpl;
 }
 
 } // namespace platform::gfx

@@ -33,6 +33,7 @@ set(_psx_headers
     bus/address_space.h
     bus/arena.h
     bus/console.h
+    bus/event_sink.h
     cdrom/bcd.h
     cdrom/cd.h
     cdrom/cd_xa.h

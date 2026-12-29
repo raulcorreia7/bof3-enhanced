@@ -12,6 +12,7 @@ set(_machine_headers
     ../../sdk/runtime/feedback.h
     ../../sdk/runtime/game.h
     ../../sdk/runtime/game_module.h
+    ../../sdk/runtime/mod_ui.h
     ../../sdk/runtime/module_abi.h
     dynamic_module.h
     ../../sdk/runtime/encounter_tier_overrides.h

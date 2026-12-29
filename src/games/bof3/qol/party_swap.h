@@ -28,9 +28,6 @@ struct ComposedPartyArchive
 /// Sort non-blank party member IDs ascending while pushing blanks (0xFF) to the tail.
 [[nodiscard]] PartyTriple SortPartyTriple(std::uint8_t a, std::uint8_t b, std::uint8_t c) noexcept;
 
-/// Return the retail PL/PLP/BPLD/BPLU archive table entry (0..18).
-[[nodiscard]] const PartyTriple& RetailPartyArchiveAt(std::size_t index) noexcept;
-
 /// Return the exact retail archive index (0..18) for a triple, or -1 if no retail match exists.
 [[nodiscard]] int FindExactRetailPartyArchive(std::uint8_t a, std::uint8_t b,
                                               std::uint8_t c) noexcept;

@@ -1,6 +1,5 @@
 #pragma once
 
-#include "engine/platform/video/sdl/scene_lights.h"
 #include "engine/platform/video/sdl/sdl_state.h"
 
 namespace platform::gfx
@@ -530,7 +529,6 @@ struct GPUContext : psx::GPURegisters
     GPUTexScaleCache tex_cache;
     GPUPresentConfig present;
     GPUMotionState motion_state;
-    detail::LightingGatherCache lighting_gather;
 
     [[nodiscard]] bool SceneEffectsEnabled() const noexcept
     {
@@ -548,8 +546,17 @@ struct GPUContext : psx::GPURegisters
     void (*flatten_layer_pages_fn)(detail::FrameCommands, std::size_t) = nullptr;
     platform::gfx::detail::PostFilterFn post_filter_fn = nullptr;
     void (*post_warm_fn)() = nullptr;
+    void (*clear_lighting_gather)() noexcept = nullptr;
     void (*gpu_rebuild_fn)(void*) noexcept = nullptr;
     void* gpu_rebuild_user = nullptr;
 };
+
+inline void ClearLightingGatherCache(GPUContext& gpu) noexcept
+{
+    if (gpu.clear_lighting_gather != nullptr)
+    {
+        gpu.clear_lighting_gather();
+    }
+}
 
 } // namespace platform::gfx

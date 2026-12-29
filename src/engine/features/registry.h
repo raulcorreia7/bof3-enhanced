@@ -1,7 +1,7 @@
 #pragma once
 
 #include "engine/diagnostics/crash.h"
-#include "engine/feature_registry.h"
+#include "engine/features/feature_registry.h"
 #include "engine/feedback/feedback.h"
 #include "engine/rewind/rewind.h"
 #include "engine/settings/video_settings.h"
@@ -373,8 +373,6 @@ public:
     [[nodiscard]] bool IsInBattle() const noexcept { return IsEnabled() && m_in_battle; }
 
     [[nodiscard]] bool IsPausedForBattle() const noexcept { return m_paused_for_battle; }
-
-    void SetPausedForBattle(bool paused) noexcept { m_paused_for_battle = paused; }
 
     void TogglePauseForBattle() noexcept
     {

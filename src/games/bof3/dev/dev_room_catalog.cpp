@@ -351,19 +351,52 @@ void DecodeCharacterName(const Character& chr, char* out, std::size_t cap)
 
 const std::vector<CatalogEnemy>& EnemyCatalog();
 
-int FindEnemyFormation(int slot)
+int FindEnemyFormation(const EncounterFormation* formations, int slot)
 {
     for (int f = 0; f < kDevFormationSlots; ++f)
     {
-        for (int s = 0; s < ENCOUNTER_ENEMY_COUNT; ++s)
+        for (const u8 enemy_index : formations[f].enemies)
         {
-            if (ENCOUNTER_FORMATIONS[f].enemies[s] == (u8)slot)
+            if (enemy_index == (u8)slot)
             {
                 return f;
             }
         }
     }
     return -1;
+}
+
+bool BuildCatalogEnemyRow(const Enemy& enemy, const EncounterFormation* formations, int area,
+                          int slot, CatalogEnemy& row)
+{
+    row = {};
+    DecodeEnemyName(enemy, row.name, sizeof(row.name));
+    if (row.name[0] == '\0')
+    {
+        return false;
+    }
+    row.id = (int)enemy.enemy_id.value;
+    row.area = area;
+    row.slot = slot;
+    row.formation = FindEnemyFormation(formations, slot);
+    row.level = (int)enemy.level;
+    row.hp = (int)enemy.hp;
+    row.ap = (int)enemy.ap;
+    row.exp = (int)enemy.exp;
+    row.zenny = (int)enemy.zenny;
+    row.power = (int)enemy.power;
+    row.defense = (int)enemy.defense;
+    row.agility = (int)enemy.agility;
+    row.intelligence = (int)enemy.intelligence;
+    const auto drop = (s32)enemy.drops[0].item;
+    if (drop != 0)
+    {
+        constexpr int kDropCategoryShift = 8;
+        constexpr s32 kDropIdMask = 0xFF;
+        DecodeItemName(drop >> kDropCategoryShift, drop & kDropIdMask, row.drop_name,
+                       sizeof(row.drop_name));
+    }
+    return true;
 }
 
 void RebuildLiveEnemies(int area)
@@ -375,35 +408,11 @@ void RebuildLiveEnemies(int area)
     }
     for (int slot = 0; slot < kDevEnemyRecordSlots; ++slot)
     {
-        const Enemy& enemy = ENCOUNTER_ENEMIES[slot];
         CatalogEnemy row{};
-        DecodeEnemyName(enemy, row.name, sizeof(row.name));
-        if (row.name[0] == '\0')
+        if (BuildCatalogEnemyRow(ENCOUNTER_ENEMIES[slot], ENCOUNTER_FORMATIONS, area, slot, row))
         {
-            continue;
+            s_live_enemies.push_back(row);
         }
-        row.id = (int)enemy.enemy_id.value;
-        row.area = area;
-        row.slot = slot;
-        row.formation = FindEnemyFormation(slot);
-        row.level = (int)enemy.level;
-        row.hp = (int)enemy.hp;
-        row.ap = (int)enemy.ap;
-        row.exp = (int)enemy.exp;
-        row.zenny = (int)enemy.zenny;
-        row.power = (int)enemy.power;
-        row.defense = (int)enemy.defense;
-        row.agility = (int)enemy.agility;
-        row.intelligence = (int)enemy.intelligence;
-        const auto drop = (s32)enemy.drops[0].item;
-        if (drop != 0)
-        {
-            constexpr int kDropCategoryShift = 8;
-            constexpr s32 kDropIdMask = 0xFF;
-            DecodeItemName(drop >> kDropCategoryShift, drop & kDropIdMask, row.drop_name,
-                           sizeof(row.drop_name));
-        }
-        s_live_enemies.push_back(row);
     }
 }
 
@@ -449,21 +458,6 @@ const bof3::EmiTocEntry* FindEncounterBlockEntry(const std::vector<bof3::EmiTocE
     return nullptr;
 }
 
-int FindEnemyFormation(const EncounterFormation* formations, int slot)
-{
-    for (int f = 0; f < kDevFormationSlots; ++f)
-    {
-        for (const u8 enemy_index : formations[f].enemies)
-        {
-            if (enemy_index == (u8)slot)
-            {
-                return f;
-            }
-        }
-    }
-    return -1;
-}
-
 bool IsDuplicateCatalogEnemy(const CatalogEnemy& row)
 {
     return std::ranges::any_of(s_disc_enemies,
@@ -483,35 +477,12 @@ void CollectAreaEnemies(int area, const u8* block, CatalogAsset& asset)
     const auto* enemies = reinterpret_cast<const Enemy*>(block + kDevEncounterEnemiesOffset);
     for (int slot = 0; slot < kDevEnemyRecordSlots; ++slot)
     {
-        const Enemy& enemy = enemies[slot];
         CatalogEnemy row{};
-        DecodeEnemyName(enemy, row.name, sizeof(row.name));
-        if (row.name[0] == '\0')
+        if (!BuildCatalogEnemyRow(enemies[slot], formations, area, slot, row))
         {
             continue;
         }
         ++asset.enemies;
-        row.id = (int)enemy.enemy_id.value;
-        row.area = area;
-        row.slot = slot;
-        row.formation = FindEnemyFormation(formations, slot);
-        row.level = (int)enemy.level;
-        row.hp = (int)enemy.hp;
-        row.ap = (int)enemy.ap;
-        row.exp = (int)enemy.exp;
-        row.zenny = (int)enemy.zenny;
-        row.power = (int)enemy.power;
-        row.defense = (int)enemy.defense;
-        row.agility = (int)enemy.agility;
-        row.intelligence = (int)enemy.intelligence;
-        const s32 drop = (s32)enemy.drops[0].item;
-        if (drop != 0)
-        {
-            constexpr int kDropCategoryShift = 8;
-            constexpr int kDropIDMask = 0xFF;
-            DecodeItemName(drop >> kDropCategoryShift, drop & kDropIDMask, row.drop_name,
-                           sizeof(row.drop_name));
-        }
         if (!IsDuplicateCatalogEnemy(row))
         {
             s_disc_enemies.push_back(row);
@@ -1807,11 +1778,6 @@ void ClearCatalogCaches()
 void ResetPartySnapshot()
 {
     s_party_snapshot = {};
-}
-
-void SavePartySnapshotIfNeeded()
-{
-    EnsurePartySnapshot();
 }
 
 bool DevRoomRestorePartySnapshot()

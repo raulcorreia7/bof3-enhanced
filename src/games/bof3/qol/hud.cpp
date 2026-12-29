@@ -49,8 +49,6 @@ enum : std::uint16_t
     kDesertOasisTargetY = 16,
     kDesertReturnOasisX = 23,
     kDesertReturnOasisY = 14,
-    kBestiaryTotal = 256,
-    kGeneTotal = 18,
     kItemNameBytes = 12
 };
 
@@ -293,11 +291,6 @@ void QolSetDesertCompass(int enabled)
     s_desert_compass_enabled = enabled != 0 ? 1 : 0;
 }
 
-int QolDesertCompassEnabled(void)
-{
-    return s_desert_compass_enabled;
-}
-
 const char* QolCompassName(int dir_idx)
 {
     return kDesertCompassNames[static_cast<std::size_t>(dir_idx & kCompassDirMask)];
@@ -391,41 +384,6 @@ int QolReadFieldTelemetry(QolFieldTelemetry* out)
                                     : 0;
     out->chests_opened = static_cast<int>(g_SaveData.chests_opened);
     out->search_spots_found = static_cast<int>(g_SaveData.search_spots_found);
-    return 1;
-}
-
-int QolReadCompletion(QolCompletion* out)
-{
-    if (out == nullptr)
-    {
-        return 0;
-    }
-    memset(out, 0, sizeof(*out));
-    out->bestiary_total = kBestiaryTotal;
-    out->genes_total = kGeneTotal;
-    out->masters_total = MASTER_COUNT;
-    out->fish_total = FISHING_RECORD_COUNT;
-    for (unsigned i = 0; i < BESTIARY_FLAG_WORDS; ++i)
-    {
-        out->bestiary_seen += std::popcount(g_SaveData.encountered_enemies[i]);
-        out->skills_learned += std::popcount(g_SaveData.learned_abilities[i]);
-    }
-    out->genes_found = std::popcount(g_SaveData.found_genes & ((1U << kGeneTotal) - 1U));
-    for (const auto mask : g_SaveData.masters_met)
-    {
-        out->masters_met += std::popcount(static_cast<std::uint32_t>(mask));
-    }
-    out->masters_met = std::min(out->masters_met, MASTER_COUNT);
-    for (const auto best : g_SaveData.fish_best_catch)
-    {
-        if (best != 0)
-        {
-            out->fish_caught++;
-        }
-    }
-    out->chests_opened = static_cast<int>(g_SaveData.chests_opened);
-    out->search_spots_found = static_cast<int>(g_SaveData.search_spots_found);
-    out->battle_count = static_cast<int>(g_SaveData.battle_count);
     return 1;
 }
 

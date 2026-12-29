@@ -53,8 +53,6 @@ public:
 
     void SetAllowNativeMods(bool allow) noexcept;
 
-    [[nodiscard]] bool AllowNativeMods() const noexcept;
-
     void SetUnrestrictedMods(bool allow) noexcept;
 
     [[nodiscard]] bool UnrestrictedMods() const noexcept;

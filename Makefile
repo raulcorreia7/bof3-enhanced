@@ -52,7 +52,7 @@ decomp-bump: ## Advance third_party/bof3-decomp to its tracked remote branch.
 	git submodule update --init --remote third_party/bof3-decomp
 
 ##@ Build
-.PHONY: dev build release debug headers tests package android android-test bof3-classic-psx
+.PHONY: dev build release debug headers tests package android android-test bof3-classic-psx docker-build
 $(BUILD_DIR)/build.ninja:
 	cmake --preset $(PRESET) -DBOF3_DECOMP_DIR=$(BOF3_DECOMP_DIR) $(CMAKE_ARGS)
 dev: ## Configure and build the fast linux-dev inner-loop preset.
@@ -82,6 +82,9 @@ android-test: ## Test Android packaging, Material XML resources, Java/DEX compil
 	@if [ -x $(DEV_BUILD_DIR)/tests/platform_suite ]; then ctest --test-dir $(DEV_BUILD_DIR) -R '^android_disc_import_test$$' --no-tests=error --output-on-failure; fi
 bof3-classic-psx: ## Verify the byte-matching PS1 binary in third_party/bof3-decomp.
 	$(MAKE) -C $(BOF3_DECOMP_DIR) check
+TARGET ?= linux-gcc
+docker-build: ## Cross-platform Docker build (TARGET=linux-gcc|linux-clang|windows-mingw|android|wasm).
+	docker buildx build --target $(TARGET) --output type=local,dest=dist/$(TARGET) .
 
 ##@ WebAssembly
 .PHONY: wasm-dev wasm-release test-wasm wasm-web-image
@@ -104,12 +107,6 @@ release-notes: ## Print release notes for VERSION (default unreleased).
 	@$(KACL) get "$(or $(VERSION),unreleased)" | tail -n +2
 release-prepare: ## Cut [Unreleased] into VERSION=X.Y.Z and update CMakeLists.txt.
 	$(DEV_TASKS) release-prepare --version "$(VERSION)"
-
-##@ Build
-.PHONY: docker-build
-DOCKER_TARGET ?= linux-gcc
-docker-build: ## Cross-platform Docker build (DOCKER_TARGET=linux-gcc|linux-clang|windows-mingw|android|wasm).
-	docker buildx build --target $(DOCKER_TARGET) --output type=local,dest=dist/$(DOCKER_TARGET) .
 
 ##@ Run and test
 .PHONY: run run-dev preview review test test-dev test-ftlc test-asan test-rpi3 test-steamdeck slice sim balance-sim balance-sim-report soak bench
@@ -134,7 +131,7 @@ test-dev: dev ## Run unit tests for linux-dev.
 test-ftlc: ## Fast-iteration pure-source C++23 unit tests via FTLC (opt-in; production/debug stay on GCC/Clang/MSVC).
 	@command -v ftlc >/dev/null 2>&1 || { echo "ftlc not found on PATH (install: https://github.com/rysana-os/ftlc/releases)"; exit 1; }
 	@mkdir -p build/ftlc
-	ftlc --cache -std=c++23 -DDOCTEST_CONFIG_IMPLEMENT_WITH_MAIN -Isrc -Isrc/sdk -Ithird_party/doctest -Ithird_party/unordered_dense/include -o build/ftlc/dev_room_layout_test src/games/bof3/dev/dev_room_layout.cpp tests/game/dev_room_layout_test.cpp
+	ftlc --cache -std=c++23 -DDOCTEST_CONFIG_IMPLEMENT_WITH_MAIN -Isrc -Isrc/sdk -Ithird_party/doctest -Ithird_party/unordered_dense/include -o build/ftlc/dev_room_layout_test src/games/bof3/dev/dev_room_layout.cpp src/games/bof3/dev/sanctuary_terrain.cpp tests/game/dev_room_layout_test.cpp
 	build/ftlc/dev_room_layout_test
 test-asan: ## Build and run ASan/UBSan tests.
 	$(DEV_TASKS) test-asan --preset $(ASAN_PRESET) --decomp-dir "$(BOF3_DECOMP_DIR)" --cmake-args "$(CMAKE_ARGS)" --jobs $(JOBS)

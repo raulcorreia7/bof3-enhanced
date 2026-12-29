@@ -12,6 +12,9 @@
 #include "engine/ui/toolkit/components.h"
 #include "engine/ui/toolkit/theme.h"
 #include "engine/ui/toolkit/widgets.h"
+#ifdef BOF3_HAS_UPDATER
+  #include "engine/updater/update.h"
+#endif
 
 #include <algorithm>
 #include <cstddef>
@@ -50,30 +53,6 @@ constexpr std::size_t kMaxSummaryLines = 2U;
 constexpr std::size_t kMaxSummaryChars = 144U;
 constexpr std::size_t kEllipsisLen = 3U;
 constexpr float kDouble = 2.0F;
-
-[[nodiscard]] std::string FormatArchiveSize(std::size_t bytes)
-{
-    if (bytes == 0U)
-    {
-        return {};
-    }
-    constexpr std::size_t kKiB = 1024UZ;
-    constexpr std::size_t kMiB = 1024UZ * 1024UZ;
-    constexpr std::size_t kGiB = 1024UZ * 1024UZ * 1024UZ;
-    if (bytes >= kGiB)
-    {
-        return std::format("{:.2f} GB", static_cast<double>(bytes) / static_cast<double>(kGiB));
-    }
-    if (bytes >= kMiB)
-    {
-        return std::format("{:.1f} MB", static_cast<double>(bytes) / static_cast<double>(kMiB));
-    }
-    if (bytes >= kKiB)
-    {
-        return std::format("{} KB", (bytes + (kKiB / 2U)) / kKiB);
-    }
-    return std::format("{} B", bytes);
-}
 
 [[nodiscard]] bool TryAppendSummaryCodepoint(std::string& out, char32_t cp, std::string_view slice)
 {
@@ -128,87 +107,6 @@ constexpr float kDouble = 2.0F;
         out.append("...");
     }
     return out;
-}
-
-[[nodiscard]] std::size_t PickWrapCut(std::size_t last_space, std::size_t last_fit,
-                                      std::size_t pos) noexcept
-{
-    if (last_space != std::string::npos && last_space > 0U)
-    {
-        return last_space;
-    }
-    return last_fit > 0U ? last_fit : pos;
-}
-
-[[nodiscard]] std::size_t FindWrapBreak(const ui::Canvas& c, std::string_view text, float font,
-                                        float max_w, const ui::UITheme& theme)
-{
-    if (text.empty() || ui::MeasureUIText(c, text, font, theme).x <= max_w)
-    {
-        return text.size();
-    }
-    std::vector<std::size_t> boundaries;
-    boundaries.reserve(text.size() + 1U);
-    std::size_t scan = 0U;
-    while (scan < text.size())
-    {
-        const char32_t cp = core::string::NextUTF8Codepoint(text, scan);
-        if (cp == 0U)
-        {
-            break;
-        }
-        boundaries.push_back(scan);
-    }
-    if (boundaries.empty())
-    {
-        return text.size();
-    }
-    std::size_t lo = 0U;
-    std::size_t hi = boundaries.size();
-    while (lo < hi)
-    {
-        const std::size_t mid = lo + ((hi - lo) / 2U);
-        if (ui::MeasureUIText(c, text.substr(0U, boundaries[mid]), font, theme).x <= max_w)
-        {
-            lo = mid + 1U;
-        }
-        else
-        {
-            hi = mid;
-        }
-    }
-    const std::size_t over_pos = lo < boundaries.size() ? boundaries[lo] : text.size();
-    const std::size_t last_fit = lo > 0U ? boundaries[lo - 1U] : 0U;
-    const std::size_t last_space =
-        last_fit > 0U ? text.rfind(' ', last_fit - 1U) : std::string_view::npos;
-    return PickWrapCut(last_space, last_fit, over_pos);
-}
-
-[[nodiscard]] std::vector<std::string> WrapSummaryLines(const ui::Canvas& c, std::string_view text,
-                                                        float font, float max_w,
-                                                        const ui::UITheme& theme)
-{
-    std::vector<std::string> lines;
-    std::string remaining(text);
-    for (std::size_t line_idx = 0U; line_idx < kMaxSummaryLines && !remaining.empty(); ++line_idx)
-    {
-        const bool is_last = (line_idx + 1U == kMaxSummaryLines);
-        if (is_last || ui::MeasureUIText(c, remaining, font, theme).x <= max_w)
-        {
-            lines.push_back(ui::FitUIText(c, remaining, font, max_w, theme));
-            break;
-        }
-        std::size_t cut = FindWrapBreak(c, remaining, font, max_w, theme);
-        if (cut == 0U)
-        {
-            lines.push_back(ui::FitUIText(c, remaining, font, max_w, theme));
-            break;
-        }
-        lines.push_back(remaining.substr(0U, cut));
-        const std::size_t next = remaining.find_first_not_of(' ', cut);
-        remaining = next == std::string::npos ? std::string{} : remaining.substr(next);
-    }
-    return lines;
 }
 
 [[nodiscard]] core::math::Rect ComputeBannerRect(const ui::Canvas& c, std::size_t summary_lines,
@@ -516,7 +414,11 @@ void DrawUpdatePromptContents(const ui::Canvas& c, UpdatePromptState& state,
     const std::string next = state.info.latest_version.empty()
                                  ? std::string("new")
                                  : core::FormatDisplayVersion(state.info.latest_version);
-    const std::string size_str = FormatArchiveSize(state.info.asset_size);
+#ifdef BOF3_HAS_UPDATER
+    const std::string size_str = runtime::FormatUpdateSize(state.info.asset_size);
+#else
+    const std::string size_str{};
+#endif
     const std::string heading = size_str.empty()
                                     ? std::format("{} -> {}", cur, next)
                                     : std::format("{} -> {} ({})", cur, next, size_str);
@@ -558,8 +460,13 @@ void DrawUpdatePromptBanner(const ui::Canvas& c, UpdatePromptState& state, const
     const float inner_w =
         std::min(c.Px(kBannerWidthPx), frame.Safe().W() - c.Px(kBannerMarginPx * kDouble)) -
         c.Px(kBannerPadPx * kDouble);
-    const std::vector<std::string> summary_lines =
-        WrapSummaryLines(c, summary, c.Px(kSummaryFontPx), inner_w, theme);
+    std::vector<std::string> summary_lines = ui::WrapTextLines(
+        c, summary, c.Px(kSummaryFontPx), inner_w, theme,
+        {.preserve_newlines = false, .collapse_overflow = true, .max_lines = kMaxSummaryLines});
+    for (std::string& line : summary_lines)
+    {
+        line = ui::FitUIText(c, line, c.Px(kSummaryFontPx), inner_w, theme);
+    }
     const core::math::Rect card = ComputeBannerRect(c, summary_lines.size(), state.choices.size());
     state.card_rect = card;
     state.display_w = frame.size.x;

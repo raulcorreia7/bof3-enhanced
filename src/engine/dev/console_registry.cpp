@@ -206,17 +206,6 @@ const ConsoleCommand* ConsoleRegistry::Find(std::string_view name) const noexcep
     return nullptr;
 }
 
-std::vector<const ConsoleCommand*> ConsoleRegistry::Commands() const
-{
-    std::vector<const ConsoleCommand*> out;
-    out.reserve(m_commands.size());
-    for (const ConsoleCommand& cmd : m_commands)
-    {
-        out.push_back(&cmd);
-    }
-    return out;
-}
-
 std::vector<std::string> ConsoleRegistry::Tokenize(std::string_view line)
 {
     std::vector<std::string> tokens;

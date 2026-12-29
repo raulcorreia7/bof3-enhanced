@@ -569,7 +569,9 @@ void AudioRingResampler::MarkInputMode(InputMode mode, std::uint32_t factor, dou
     }
 }
 
-std::uint32_t AudioRingResampler::WriteRing(const std::int16_t* src, std::uint32_t frames)
+template <typename Sample>
+std::uint32_t AudioRingResampler::WriteRingImpl(const Sample* src, std::uint32_t frames,
+                                                std::vector<Sample>& ring, bool float_mode)
 {
     if (src == nullptr || frames == 0U)
     {
@@ -588,57 +590,31 @@ std::uint32_t AudioRingResampler::WriteRing(const std::int16_t* src, std::uint32
     {
         return 0U;
     }
-    constexpr std::size_t kBytesPerFrame = kChannels * sizeof(std::int16_t);
+    constexpr std::size_t kBytesPerFrame = kChannels * sizeof(Sample);
     const std::uint32_t first_idx = w & kRingMask;
     const std::uint32_t first_chunk = std::min(count, kRingFrames - first_idx);
-    core::memory::MemoryCopy(&m_ring[static_cast<std::size_t>(first_idx) * kChannels], src,
+    core::memory::MemoryCopy(&ring[static_cast<std::size_t>(first_idx) * kChannels], src,
                              static_cast<std::size_t>(first_chunk) * kBytesPerFrame);
     const std::uint32_t second_chunk = count - first_chunk;
     if (second_chunk > 0U)
     {
-        core::memory::MemoryCopy(m_ring.data(),
+        core::memory::MemoryCopy(ring.data(),
                                  src + (static_cast<std::size_t>(first_chunk) * kChannels),
                                  static_cast<std::size_t>(second_chunk) * kBytesPerFrame);
     }
-    m_float_mode.store(false, std::memory_order_release);
+    m_float_mode.store(float_mode, std::memory_order_release);
     m_write_pos.store(w + count, std::memory_order_release);
     return count;
 }
 
+std::uint32_t AudioRingResampler::WriteRing(const std::int16_t* src, std::uint32_t frames)
+{
+    return WriteRingImpl(src, frames, m_ring, false);
+}
+
 std::uint32_t AudioRingResampler::WriteRingFloat(const float* src, std::uint32_t frames)
 {
-    if (src == nullptr || frames == 0U)
-    {
-        return 0U;
-    }
-    const std::uint32_t w = m_write_pos.load(std::memory_order_relaxed);
-    const std::uint32_t r = m_read_pos.load(std::memory_order_acquire);
-    const std::uint32_t free_frames = kRingFrames - (w - r);
-    const std::uint32_t count = std::min(frames, free_frames);
-    if (count < frames)
-    {
-        m_overflow_count.fetch_add(1U, std::memory_order_relaxed);
-        m_dropped_frames.fetch_add(frames - count, std::memory_order_relaxed);
-    }
-    if (count == 0U)
-    {
-        return 0U;
-    }
-    constexpr std::size_t kBytesPerFrame = kChannels * sizeof(float);
-    const std::uint32_t first_idx = w & kRingMask;
-    const std::uint32_t first_chunk = std::min(count, kRingFrames - first_idx);
-    core::memory::MemoryCopy(&m_float_ring[static_cast<std::size_t>(first_idx) * kChannels], src,
-                             static_cast<std::size_t>(first_chunk) * kBytesPerFrame);
-    const std::uint32_t second_chunk = count - first_chunk;
-    if (second_chunk > 0U)
-    {
-        core::memory::MemoryCopy(m_float_ring.data(),
-                                 src + (static_cast<std::size_t>(first_chunk) * kChannels),
-                                 static_cast<std::size_t>(second_chunk) * kBytesPerFrame);
-    }
-    m_float_mode.store(true, std::memory_order_release);
-    m_write_pos.store(w + count, std::memory_order_release);
-    return count;
+    return WriteRingImpl(src, frames, m_float_ring, true);
 }
 
 std::uint32_t AudioRingResampler::Push(const std::int16_t* src, std::uint32_t frames)

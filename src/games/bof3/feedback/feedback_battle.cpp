@@ -1012,6 +1012,65 @@ uint16_t BattlerTargetBit(int target) noexcept
                : 0U;
 }
 
+void TryEmitZeroHpAbilityImpact(const PendingAbilityHit& pending, int target, uint16_t target_bit)
+{
+    if ((pending.status_checked_mask & target_bit) != 0U || IsTargetImmune(target))
+    {
+        return;
+    }
+    const volatile Ability& ab = g_Abilities[pending.ability_id];
+    const uint8_t type_low = ab.type & kAbilityTypeMask;
+    const uint16_t fresh_status =
+        static_cast<uint16_t>(g_Battle.pending_status & ~pending.pre_pending_status);
+    const bool has_ap_change =
+        g_Battle.target_record != nullptr && g_Battle.target_record->ap_change != 0;
+    const bool emits_zero_hp_receiver =
+        (type_low == ABILITY_TYPE_ASSIST) || (type_low == ABILITY_TYPE_HEAL) ||
+        (type_low == ABILITY_TYPE_SKILL && (ab.ability_flags & ABILITY_PHYSICAL) == 0U) ||
+        fresh_status != 0U || has_ap_change;
+    if (emits_zero_hp_receiver)
+    {
+        PushAbilityCastFeedback(pending.caster, target, pending.ability_id, FB_CUE_SPELL_IMPACT);
+    }
+}
+
+void TryEmitZeroHpItemImpact(int target, uint16_t target_bit)
+{
+    auto& item = s_state.pending_item;
+    if ((item.status_checked_mask & target_bit) != 0U || IsTargetImmune(target))
+    {
+        return;
+    }
+    const uint16_t pre_target_status =
+        (target >= 0 && target < kMaxBattlerSlots) ? item.pre_target_status[target] : 0U;
+    if (item.effect_id == 0x7D)
+    {
+        const bool fresh_blind = ((g_Battle.pending_status & STATUS_BLIND) != 0U) &&
+                                 ((item.pre_pending_status & STATUS_BLIND) == 0U) &&
+                                 ((pre_target_status & STATUS_BLIND) == 0U);
+        if (fresh_blind)
+        {
+            Bof3FeedbackEvent ev =
+                MakeCombatEvent(FB_CUE_STATUS_INFLICT, target, target, item.caster);
+            ev.status_mask = STATUS_BLIND;
+            FillAbilityMetadata(ABILITY_BLIND, ev);
+            ev.combo_step = CurrentActionSerial(item.caster, static_cast<int>(g_Battle.action_type),
+                                                ABILITY_BLIND);
+            Bof3FeedbackPushRich(&ev);
+            item.hp_emitted_mask |= target_bit;
+        }
+        return;
+    }
+    if (!IsPureApRestoreEffect(item.effect_id) && IsZeroHpItemEffect(item.effect_id))
+    {
+        if (const int item_ab = ResolveBattleItemEffectAbilityId(item.effect_id); item_ab >= 0)
+        {
+            PushAbilityCastFeedback(item.caster, target, item_ab, FB_CUE_SPELL_IMPACT);
+            item.hp_emitted_mask |= target_bit;
+        }
+    }
+}
+
 void HandleHitHp(int64_t value, va_list context)
 {
     if (g_Battle.action_type == BATTLE_ACTION_ABILITY && g_Battle.action_id == ABILITY_SUPER_COMBO)
@@ -1033,28 +1092,9 @@ void HandleHitHp(int64_t value, va_list context)
         {
             const PendingAbilityHit single = pending;
             s_state.pending_ability = {};
-            if (value == 0 && (single.status_checked_mask & target_bit) == 0U &&
-                !IsTargetImmune(target))
-            {
-                const volatile Ability& ab = g_Abilities[single.ability_id];
-                const uint8_t type_low = ab.type & kAbilityTypeMask;
-                const uint16_t fresh_status =
-                    static_cast<uint16_t>(g_Battle.pending_status & ~single.pre_pending_status);
-                const bool has_ap_change =
-                    g_Battle.target_record != nullptr && g_Battle.target_record->ap_change != 0;
-                const bool emits_zero_hp_receiver = (type_low == ABILITY_TYPE_ASSIST) ||
-                                                    (type_low == ABILITY_TYPE_HEAL) ||
-                                                    (type_low == ABILITY_TYPE_SKILL &&
-                                                     (ab.ability_flags & ABILITY_PHYSICAL) == 0U) ||
-                                                    fresh_status != 0U || has_ap_change;
-                if (emits_zero_hp_receiver)
-                {
-                    PushAbilityCastFeedback(single.caster, target, single.ability_id,
-                                            FB_CUE_SPELL_IMPACT);
-                }
-            }
             if (value == 0)
             {
+                TryEmitZeroHpAbilityImpact(single, target, target_bit);
                 return;
             }
         }
@@ -1065,62 +1105,13 @@ void HandleHitHp(int64_t value, va_list context)
                                      : (s_state.pending_item.target == target));
     if (value == 0)
     {
-        if (matching_ability && pending.is_aoe &&
-            (pending.status_checked_mask & target_bit) == 0U && !IsTargetImmune(target))
+        if (matching_ability && pending.is_aoe)
         {
-            const volatile Ability& ab = g_Abilities[pending.ability_id];
-            const uint8_t type_low = ab.type & kAbilityTypeMask;
-            const uint16_t fresh_status =
-                static_cast<uint16_t>(g_Battle.pending_status & ~pending.pre_pending_status);
-            const bool has_ap_change =
-                g_Battle.target_record != nullptr && g_Battle.target_record->ap_change != 0;
-            const bool emits_zero_hp_receiver =
-                (type_low == ABILITY_TYPE_ASSIST) || (type_low == ABILITY_TYPE_HEAL) ||
-                (type_low == ABILITY_TYPE_SKILL && (ab.ability_flags & ABILITY_PHYSICAL) == 0U) ||
-                fresh_status != 0U || has_ap_change;
-            if (emits_zero_hp_receiver)
-            {
-                PushAbilityCastFeedback(pending.caster, target, pending.ability_id,
-                                        FB_CUE_SPELL_IMPACT);
-            }
+            TryEmitZeroHpAbilityImpact(pending, target, target_bit);
         }
-        else if (matching_item && (s_state.pending_item.status_checked_mask & target_bit) == 0U &&
-                 !IsTargetImmune(target))
+        else if (matching_item)
         {
-            const uint16_t pre_target_status = (target >= 0 && target < kMaxBattlerSlots)
-                                                   ? s_state.pending_item.pre_target_status[target]
-                                                   : 0U;
-            if (s_state.pending_item.effect_id == 0x7D)
-            {
-                const bool fresh_blind =
-                    ((g_Battle.pending_status & STATUS_BLIND) != 0U) &&
-                    ((s_state.pending_item.pre_pending_status & STATUS_BLIND) == 0U) &&
-                    ((pre_target_status & STATUS_BLIND) == 0U);
-                if (fresh_blind)
-                {
-                    Bof3FeedbackEvent ev = MakeCombatEvent(FB_CUE_STATUS_INFLICT, target, target,
-                                                           s_state.pending_item.caster);
-                    ev.status_mask = STATUS_BLIND;
-                    FillAbilityMetadata(ABILITY_BLIND, ev);
-                    ev.combo_step =
-                        CurrentActionSerial(s_state.pending_item.caster,
-                                            static_cast<int>(g_Battle.action_type), ABILITY_BLIND);
-                    Bof3FeedbackPushRich(&ev);
-                    s_state.pending_item.hp_emitted_mask |= target_bit;
-                }
-            }
-            else if (!IsPureApRestoreEffect(s_state.pending_item.effect_id) &&
-                     IsZeroHpItemEffect(s_state.pending_item.effect_id))
-            {
-                if (const int item_ab =
-                        ResolveBattleItemEffectAbilityId(s_state.pending_item.effect_id);
-                    item_ab >= 0)
-                {
-                    PushAbilityCastFeedback(s_state.pending_item.caster, target, item_ab,
-                                            FB_CUE_SPELL_IMPACT);
-                    s_state.pending_item.hp_emitted_mask |= target_bit;
-                }
-            }
+            TryEmitZeroHpItemImpact(target, target_bit);
         }
         return;
     }

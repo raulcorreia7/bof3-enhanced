@@ -808,11 +808,6 @@ std::string Probe::StatusSummary() const
 #endif
 }
 
-std::string Probe::DiscHashValue() const
-{
-    return m_impl->disc_hash;
-}
-
 std::string Probe::GameTitle() const
 {
 #ifdef ENHANCED_RETROACHIEVEMENTS

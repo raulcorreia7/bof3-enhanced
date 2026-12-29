@@ -31,9 +31,11 @@
 #include "engine/dev/inspector_model.h"
 #include "engine/diagnostics/crash.h"
 #include "engine/diagnostics/metrics.h"
-#include "engine/feature_registry.h"
+#include "engine/features/feature_registry.h"
+#include "engine/features/registry.h"
 #include "engine/feedback/visual_feedback.h"
 #include "engine/input/keybindings.h"
+#include "engine/io/worker.h"
 #include "engine/platform/api/factories.h"
 #include "engine/platform/api/window_host.h"
 #include "engine/platform/input/null_input.h"
@@ -46,13 +48,11 @@
 #include "engine/platform/video/video.h"
 #include "engine/platform/video/weather_particles.h"
 #include "engine/platform/window/host.h"
-#include "engine/registry.h"
 #include "engine/saves/saves.h"
 #include "engine/settings/cheat_settings.h"
 #include "engine/settings/options.h"
 #include "engine/settings/paths.h"
 #include "engine/settings/settings_table.h"
-#include "engine/worker.h"
 #include "sdk/runtime/gameplay.h"
 #ifdef BOF3_HAS_HTTP
   #include "engine/platform/net/http_client.h"
@@ -185,6 +185,13 @@ void ApplyRuntimeSettings(const Session& app, bool locked, platform::audio::IAud
     psx::SetFastCdLoad(app.options.fast_cd_load || settings.fast_cd_load || settings.loading_turbo);
     psx::SetAudioMusicVolume(settings.music_volume);
     psx::SetAudioSfxVolume(settings.sfx_volume);
+    psx::SetAudioVoiceInterpolation(locked ? psx::VoiceInterpolation::Gaussian
+                                           : static_cast<psx::VoiceInterpolation>(core::math::Clamp(
+                                                 settings.audio_voice_interpolation, 0, 2)));
+    psx::SetAudioMixQuality(
+        locked ? psx::MixQuality::Hardware16
+               : static_cast<psx::MixQuality>(core::math::Clamp(settings.audio_mix_quality, 0, 1)));
+    psx::SetAudioStereoWidth(locked ? 1.0F : settings.audio_stereo_width);
     if (audio != nullptr)
     {
         audio->SetVolume(settings.volume);

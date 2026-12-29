@@ -1425,17 +1425,6 @@ bool RebuildActiveWorldRoomMap(int x, int y, std::uint8_t facing)
     return RebuildActiveWorldRoomMapImpl(x, y, facing);
 }
 
-bool EnterSubRoomInPlace(int room_id, int wing_index, GridPoint return_pos,
-                         std::uint8_t return_facing)
-{
-    return EnterSubRoomInPlaceImpl(room_id, wing_index, return_pos, return_facing);
-}
-
-bool ReturnToHallInPlace()
-{
-    return ReturnToHallInPlaceImpl();
-}
-
 void UpdateWorldRoomStations()
 {
     UpdateWorldRoomStationsImpl();

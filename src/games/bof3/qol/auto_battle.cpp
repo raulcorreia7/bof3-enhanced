@@ -128,11 +128,6 @@ bool AtBattleEntrance(void)
            g_Battle.phase.mode == BATTLE_MODE_ENTRANCE;
 }
 
-unsigned CommandRound(void)
-{
-    return FirstCommandMenu() ? g_Battle.round : 0;
-}
-
 bool CanAutoBattle(void)
 {
     return FirstCommandMenu() && BATTLE_IS_RANDOM();

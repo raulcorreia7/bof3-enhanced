@@ -2,7 +2,10 @@
 # Multi-stage public WebAssembly browser shell image.
 # Zero retail disc images, copyrighted media, or preconfigured sources.toml are bundled.
 
-FROM --platform=$BUILDPLATFORM emscripten/emsdk:7.0.5 AS builder
+ARG EMSDK_IMAGE=emscripten/emsdk:7.0.5
+ARG STATIC_SERVER_IMAGE=ghcr.io/static-web-server/static-web-server:2
+
+FROM --platform=$BUILDPLATFORM ${EMSDK_IMAGE} AS builder
 WORKDIR /src
 ENV EM_CACHE=/var/cache/emscripten \
     CCACHE_DIR=/var/cache/ccache \
@@ -49,7 +52,7 @@ RUN --mount=type=cache,id=bof3-emscripten-cache,target=/var/cache/emscripten \
     && test ! -e /stage/public/sources.toml \
     && python3 /src/tools/check_release_assets.py /stage/public
 
-FROM ghcr.io/static-web-server/static-web-server:2
+FROM ${STATIC_SERVER_IMAGE}
 
 LABEL org.opencontainers.image.title="bof3-enhanced-web" \
       org.opencontainers.image.description="Public static WebAssembly browser shell for bof3-enhanced (no disc images or game assets bundled)" \

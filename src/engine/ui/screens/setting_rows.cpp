@@ -120,12 +120,6 @@ void ResetSettingsSection(OverlayState& ov, std::string_view group_id,
         { return spec.menu_group == group_id && spec.menu_section == section_name; }, toast);
 }
 
-void ResetSettingsPage(OverlayState& ov, SettingPage page, std::string_view toast)
-{
-    ResetSettingsWhere(
-        ov, [page](const SettingSpec& spec) { return spec.menu_page == page; }, toast);
-}
-
 std::string SlotDetail(const OverlayState& ov, int slot)
 {
     const SaveSlotSummary& s = ov.slots[static_cast<std::size_t>(slot - 1)].summary;

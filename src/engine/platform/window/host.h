@@ -19,7 +19,6 @@ namespace platform
 [[nodiscard]] std::uint64_t CurrentVideoTick() noexcept;
 
 void PollHostEvents();
-[[nodiscard]] std::uint64_t TakePendingInputTimestampNs() noexcept;
 void HideIdleHostCursor(std::uint64_t now_ns) noexcept;
 
 void InstallHostLog();
@@ -36,8 +35,6 @@ struct AndroidPlatformContext
     void* jni_env = nullptr;
     void* activity = nullptr;
 };
-
-[[nodiscard]] bool EnvFlagTruthy(const char* name) noexcept;
 
 [[nodiscard]] HostHardwareInfo ProbeHostHardware() noexcept;
 [[nodiscard]] AndroidPlatformContext GetAndroidPlatformContext() noexcept;

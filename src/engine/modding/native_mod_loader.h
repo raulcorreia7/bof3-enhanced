@@ -97,8 +97,6 @@ public:
 
     [[nodiscard]] const char* PluginName() const noexcept { return m_descriptor.plugin_name; }
 
-    [[nodiscard]] const char* PluginVersion() const noexcept { return m_descriptor.plugin_version; }
-
     [[nodiscard]] const std::filesystem::path& Path() const noexcept { return m_path; }
 
 private:
@@ -110,4 +108,4 @@ private:
     std::filesystem::path m_path;
 };
 
-} // namespace runtime
+} // namespace modding

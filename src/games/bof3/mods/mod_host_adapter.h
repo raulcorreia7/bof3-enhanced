@@ -39,7 +39,6 @@ public:
     Bof3HookResult DispatchGeneric(const Bof3HookEvent& event, Bof3HookPayload& payload);
     static Bof3HookResult OnGenericDispatch(void* registry, const Bof3HookEvent* event,
                                             Bof3HookPayload* payload);
-    [[nodiscard]] Bof3HookRegistryApi GenericAPI() noexcept;
 
 private:
     enum class FilterRole : std::uint8_t

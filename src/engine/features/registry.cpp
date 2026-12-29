@@ -1,4 +1,4 @@
-#include "engine/registry.h"
+#include "engine/features/registry.h"
 
 #include "engine/core/feature_flags.h"
 #include "engine/core/fs/fs.h"
@@ -6,19 +6,19 @@
 #include "engine/core/math/math.h"
 #include "engine/diagnostics/crash.h"
 #include "engine/diagnostics/metrics.h"
-#include "engine/feature_registry.h"
+#include "engine/features/feature_registry.h"
 #include "engine/feedback/feedback.h"
 #include "engine/platform/os/os.h"
 #if defined(ENGINE_HAS_SDL)
   #include "engine/feedback/visual_feedback.h"
 #endif
+#include "engine/io/worker.h"
 #include "engine/platform/api/video_types.h"
 #include "engine/rewind/rewind.h"
 #include "engine/runtime/machine.h"
 #include "engine/saves/saves.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_table.h"
-#include "engine/worker.h"
 #include "sdk/runtime/feedback.h"
 #include "sdk/runtime/images.h"
 #include "sdk/runtime/overlay_registry.h"

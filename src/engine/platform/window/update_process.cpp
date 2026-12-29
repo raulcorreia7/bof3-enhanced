@@ -52,11 +52,6 @@ void SetUpdateDirOverride(std::filesystem::path dir)
     s_update_dir_override = core::os::NormalizeDirectoryPath(std::move(dir));
 }
 
-const std::filesystem::path& UpdateDirOverride() noexcept
-{
-    return s_update_dir_override;
-}
-
 std::vector<std::filesystem::path> UpdateTempRootCandidates(const std::filesystem::path& data_dir)
 {
     std::vector<std::filesystem::path> roots;

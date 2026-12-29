@@ -113,15 +113,6 @@ public:
         m_slots[static_cast<std::size_t>(category)].enabled = enabled;
     }
 
-    [[nodiscard]] bool IsCategoryEnabled(ReloadCategory category) const noexcept override
-    {
-        if (!IsValidCategory(category))
-        {
-            return false;
-        }
-        return m_slots[static_cast<std::size_t>(category)].enabled;
-    }
-
     [[nodiscard]] std::vector<ReloadEvent> Poll(std::uint64_t now_ms) override
     {
         std::vector<ReloadEvent> events;

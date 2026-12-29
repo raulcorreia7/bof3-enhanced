@@ -5,6 +5,7 @@
 #include "engine/core/fs/fs.h"
 #include "engine/core/json/json.h"
 #include "engine/core/math/sha256.h"
+#include "engine/core/text/semver.h"
 #include "engine/core/text/strings.h"
 #include "engine/core/text/utf8.h"
 #include "engine/platform/net/http_client.h"
@@ -34,14 +35,19 @@ constexpr std::size_t kMaxReleaseMetadataBytes = 256UZ * 1024UZ;
 constexpr std::size_t kMaxChecksumBytes = 64UZ * 1024UZ;
 constexpr std::size_t kMaxUpdateArchiveBytes = 128UZ * 1024UZ * 1024UZ;
 constexpr std::size_t kSHA256HexLength = 64UZ;
-constexpr std::size_t kVersionParts = 4UZ;
 constexpr std::size_t kMaxTagChars = 64UZ;
 constexpr std::size_t kMaxAssetNameChars = 160U;
 
-struct ParsedVersion
-{
-    std::array<std::uint32_t, kVersionParts> parts{};
-    std::string prerelease;
+constexpr core::SemVerParseOptions kUpdaterSemVerParse{
+    .allow_v_prefix = true,
+    .allow_uppercase_v = true,
+    .allow_leading_zeros = true,
+    .allow_empty_prerelease = true,
+    .min_parts = 1U,
+    .max_parts = 4U,
+};
+constexpr core::SemVerCompareOptions kUpdaterSemVerCompare{
+    .case_insensitive_prerelease = true,
 };
 
 [[nodiscard]] std::string_view StripTagPrefix(std::string_view version) noexcept
@@ -51,55 +57,6 @@ struct ParsedVersion
         version.remove_prefix(1U);
     }
     return version;
-}
-
-[[nodiscard]] bool ParseUint(std::string_view text, std::uint32_t& out) noexcept
-{
-    if (text.empty())
-    {
-        return false;
-    }
-    const auto [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), out);
-    return ec == std::errc{} && ptr == text.data() + text.size();
-}
-
-[[nodiscard]] std::optional<ParsedVersion> ParseVersion(std::string_view text)
-{
-    text = StripTagPrefix(text);
-    const std::size_t plus = text.find('+');
-    if (plus != std::string_view::npos)
-    {
-        text = text.substr(0U, plus);
-    }
-    ParsedVersion out{};
-    const std::size_t dash = text.find('-');
-    std::string_view core = text.substr(0U, dash);
-    if (dash != std::string_view::npos)
-    {
-        out.prerelease = std::string(text.substr(dash + 1U));
-    }
-    std::size_t index = 0U;
-    while (!core.empty() && index < out.parts.size())
-    {
-        const std::size_t dot = core.find('.');
-        const std::string_view part = core.substr(0U, dot);
-        if (!ParseUint(part, out.parts[index]))
-        {
-            return std::nullopt;
-        }
-        ++index;
-        if (dot == std::string_view::npos)
-        {
-            core = {};
-            break;
-        }
-        core.remove_prefix(dot + 1U);
-    }
-    if (!core.empty())
-    {
-        return std::nullopt;
-    }
-    return out;
 }
 
 [[nodiscard]] bool SafeAssetFileName(std::string_view name) noexcept
@@ -215,92 +172,6 @@ void ParseReleaseMetadata(const core::json::Value& release, UpdateCheck& out)
                                                           "macos-arm64", "windows-x64"};
     return std::ranges::find(std::span<const std::string_view>(kTargets), target) !=
            std::span<const std::string_view>(kTargets).end();
-}
-
-[[nodiscard]] bool ParseUint64Strict(std::string_view text, std::uint64_t& out) noexcept
-{
-    if (text.empty())
-    {
-        return false;
-    }
-    if (!std::ranges::all_of(text, [](char c) noexcept { return c >= '0' && c <= '9'; }))
-    {
-        return false;
-    }
-    const auto [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), out);
-    return ec == std::errc{} && ptr == text.data() + text.size();
-}
-
-[[nodiscard]] int CompareAsciiCaseInsensitive(std::string_view lhs, std::string_view rhs) noexcept
-{
-    const std::size_t common = std::min(lhs.size(), rhs.size());
-    for (std::size_t i = 0U; i < common; ++i)
-    {
-        const unsigned char a = static_cast<unsigned char>(core::string::ToLowerAsciiChar(lhs[i]));
-        const unsigned char b = static_cast<unsigned char>(core::string::ToLowerAsciiChar(rhs[i]));
-        if (a != b)
-        {
-            return a < b ? -1 : 1;
-        }
-    }
-    if (lhs.size() != rhs.size())
-    {
-        return lhs.size() < rhs.size() ? -1 : 1;
-    }
-    return 0;
-}
-
-[[nodiscard]] std::string_view NextDotIdentifier(std::string_view& rest) noexcept
-{
-    const std::size_t dot = rest.find('.');
-    if (dot == std::string_view::npos)
-    {
-        const std::string_view id = rest;
-        rest = {};
-        return id;
-    }
-    const std::string_view id = rest.substr(0U, dot);
-    rest.remove_prefix(dot + 1U);
-    return id;
-}
-
-[[nodiscard]] int ComparePrereleaseIdentifier(std::string_view lhs, std::string_view rhs) noexcept
-{
-    std::uint64_t lhs_num = 0U;
-    std::uint64_t rhs_num = 0U;
-    const bool lhs_is_num = ParseUint64Strict(lhs, lhs_num);
-    const bool rhs_is_num = ParseUint64Strict(rhs, rhs_num);
-    if (lhs_is_num && rhs_is_num)
-    {
-        if (lhs_num != rhs_num)
-        {
-            return lhs_num < rhs_num ? -1 : 1;
-        }
-        return 0;
-    }
-    if (lhs_is_num != rhs_is_num)
-    {
-        return lhs_is_num ? -1 : 1;
-    }
-    return CompareAsciiCaseInsensitive(lhs, rhs);
-}
-
-[[nodiscard]] int ComparePrerelease(std::string_view lhs, std::string_view rhs) noexcept
-{
-    while (!lhs.empty() && !rhs.empty())
-    {
-        const std::string_view a = NextDotIdentifier(lhs);
-        const std::string_view b = NextDotIdentifier(rhs);
-        if (const int cmp = ComparePrereleaseIdentifier(a, b); cmp != 0)
-        {
-            return cmp;
-        }
-    }
-    if (lhs.empty() && rhs.empty())
-    {
-        return 0;
-    }
-    return lhs.empty() ? -1 : 1;
 }
 
 [[nodiscard]] std::string DefaultFeedURL(std::string_view repository, std::string_view channel)
@@ -479,7 +350,7 @@ void ParseReleaseMetadata(const core::json::Value& release, UpdateCheck& out)
         {
             continue;
         }
-        const auto parsed_ver = ParseVersion(*tag);
+        const auto parsed_ver = core::ParseSemVer(*tag, kUpdaterSemVerParse);
         if (!parsed_ver)
         {
             continue;
@@ -572,29 +443,13 @@ bool VerifySHA256(std::span<const std::byte> data, std::string_view expected_hex
 
 int CompareVersions(std::string_view lhs, std::string_view rhs) noexcept
 {
-    const auto left = ParseVersion(lhs);
-    const auto right = ParseVersion(rhs);
+    const auto left = core::ParseSemVer(lhs, kUpdaterSemVerParse);
+    const auto right = core::ParseSemVer(rhs, kUpdaterSemVerParse);
     if (!left || !right)
     {
         return lhs.compare(rhs);
     }
-    if (left->parts != right->parts)
-    {
-        return left->parts < right->parts ? -1 : 1;
-    }
-    if (left->prerelease.empty() && right->prerelease.empty())
-    {
-        return 0;
-    }
-    if (left->prerelease.empty())
-    {
-        return 1;
-    }
-    if (right->prerelease.empty())
-    {
-        return -1;
-    }
-    return ComparePrerelease(left->prerelease, right->prerelease);
+    return core::CompareSemVer(*left, *right, kUpdaterSemVerCompare);
 }
 
 bool ParseLatestReleaseTag(std::string_view json, std::string& tag_out)

@@ -4,8 +4,10 @@
 #include "engine/ui/toolkit/theme.h"
 
 #include <cstddef>
+#include <functional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace ui
 {
@@ -23,6 +25,23 @@ namespace ui
 [[nodiscard]] std::string_view FitUITextInto(std::string& scratch, const Canvas& c,
                                              std::string_view text, float size, float max_w,
                                              const ui::UITheme& theme, bool bold = false);
+
+struct WrapTextOptions
+{
+    bool preserve_newlines = true;
+    bool allow_empty_lines = false;
+    bool collapse_overflow = false;
+    std::size_t max_lines = 0U;
+};
+
+[[nodiscard]] std::vector<std::string>
+WrapTextLines(std::string_view text, float max_w,
+              const std::function<float(std::string_view)>& measure_width,
+              const WrapTextOptions& options = {});
+[[nodiscard]] std::vector<std::string> WrapTextLines(const Canvas& c, std::string_view text,
+                                                     float size, float max_w,
+                                                     const ui::UITheme& theme,
+                                                     const WrapTextOptions& options = {});
 void DrawUIText(const Canvas& c, Vec2 pos, float size, Color4 col, float alpha,
                 std::string_view text, const ui::UITheme& theme, bool bold = false,
                 bool lifted = false);

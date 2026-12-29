@@ -212,9 +212,6 @@ ResolveRenderMaterialForClass(MaterialSurfaceClass surface_class) noexcept;
                                                       std::size_t capacity) noexcept;
 
 void SetRenderImpulsesEnabled(bool enabled) noexcept;
-[[nodiscard]] bool AreRenderImpulsesEnabled() noexcept;
-[[nodiscard]] const RenderImpulseProfile&
-GetDefaultLightImpulseProfile(LightImpulsePreset preset) noexcept;
 [[nodiscard]] std::optional<LightImpulsePreset>
 FindLightImpulsePreset(std::string_view name) noexcept;
 [[nodiscard]] float EvaluateLightImpulseIntensity(const RenderLightImpulse& impulse) noexcept;

@@ -147,7 +147,7 @@ elseif(IOS OR EMSCRIPTEN)
     target_link_libraries(
         bof3-enhanced
         PRIVATE
-            bof3_game_entry bof3_code_enhanced app_session machine
+            bof3_game bof3_code_enhanced app_session machine
             video_sdl host_io ${_bof3_psx_link} SDL3::SDL3 project_warnings
     )
     if(BOF3_SIM)

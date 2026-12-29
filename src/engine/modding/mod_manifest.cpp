@@ -1,3 +1,4 @@
+#include "engine/core/fs/fs.h"
 #include "engine/core/memory/string_map.h"
 #include "engine/modding/script/manifest.h"
 
@@ -533,14 +534,7 @@ bool HasScriptSection(const toml::table& root)
 
 bool ValidRelativePath(std::string_view path)
 {
-    constexpr auto kDelete = 0x7F;
-    if (path.empty() || path.size() > kMaxText || path.front() == '/' || path.back() == '/' ||
-        path.contains('\\') || path.contains(':') || path.contains(".."))
-    {
-        return false;
-    }
-    return std::ranges::none_of(path, [](char c)
-                                { return static_cast<unsigned char>(c) < ' ' || c == kDelete; });
+    return core::fs::IsSafeRelativePath(path, kMaxText);
 }
 
 bool OptionalSafePath(const toml::table& root, std::string_view key,

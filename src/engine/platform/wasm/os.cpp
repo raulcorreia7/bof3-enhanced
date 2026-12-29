@@ -311,11 +311,6 @@ std::filesystem::path ModuleDirectoryForAddress(const void* /*address*/)
     return {};
 }
 
-std::vector<std::string> ReadDrmFdinfoTexts()
-{
-    return {};
-}
-
 std::filesystem::path UserDataDirectory(std::string_view /*app_name*/)
 {
     return {};

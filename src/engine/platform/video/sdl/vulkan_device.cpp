@@ -4,7 +4,6 @@
 #include "engine/platform/api/video_types.h"
 #include "engine/platform/os/os.h"
 #include "engine/platform/video/sdl/gpu_policy.h"
-#include "engine/platform/window/host.h"
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_gpu.h>
 #include <SDL3/SDL_properties.h>
@@ -274,11 +273,6 @@ bool IsLowPowerIgpuAdapter(const char* name, const char* driver) noexcept
 {
     const auto adapter = ClassifyGpuAdapter(name, driver);
     return adapter == GpuAdapterClass::Integrated || adapter == GpuAdapterClass::Basic;
-}
-
-bool IsHandheldGpuHost(const char* name, const char* driver) noexcept
-{
-    return IsHandheldApuAdapter(name, driver) || core::os::EnvFlagTruthy("SteamDeck");
 }
 
 bool IsGamescopeOrHandheldSession() noexcept

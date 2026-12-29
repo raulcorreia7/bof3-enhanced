@@ -202,8 +202,6 @@ public:
 
     void Clear();
 
-    [[nodiscard]] const MarkdownDocument& Document() const noexcept { return m_doc; }
-
     [[nodiscard]] const MarkdownLayout& Layout() const noexcept { return m_layout; }
 
     [[nodiscard]] std::uint64_t ParseCount() const noexcept { return m_parse_count; }

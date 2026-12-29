@@ -13,7 +13,6 @@ inline constexpr unsigned kMaxInternalResSetting = 8U;
 inline constexpr unsigned kAutoInternalRes = 0U;
 inline constexpr unsigned kInternalRes1x = 1U;
 inline constexpr unsigned kInternalRes2x = 2U;
-inline constexpr unsigned kInternalRes4x = 4U;
 inline constexpr int kFrameLimitFollowVsync = core::clock::kFrameLimitFollowVsync;
 inline constexpr int kFrameLimitAdaptive = core::clock::kFrameLimitAdaptive;
 inline constexpr int kFrameLimitUnlimited = core::clock::kFrameLimitUnlimited;

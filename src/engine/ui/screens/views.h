@@ -2,8 +2,8 @@
 
 #include "compat/psx/spu/audio.h"
 #include "engine/diagnostics/metrics.h"
-#include "engine/hud_layout.h"
 #include "engine/input/keybindings.h"
+#include "engine/layout/hud_layout.h"
 #include "engine/platform/api/video_types.h"
 #include "engine/saves/saves.h"
 #include "engine/ui/toolkit/theme.h"

@@ -68,43 +68,6 @@ public:
                     std::size_t max_bytes = kDefaultMaxEmiEntryBytes) const = 0;
 };
 
-class NullAssetSource final : public IAssetSource
-{
-public:
-    [[nodiscard]] bool Exists(std::string_view /*path*/) const override { return false; }
-
-    [[nodiscard]] std::optional<std::uint64_t> FileSize(std::string_view /*path*/) const override
-    {
-        return std::nullopt;
-    }
-
-    [[nodiscard]] std::optional<std::vector<std::uint8_t>>
-    ReadAll(std::string_view /*path*/, std::size_t /*max_bytes*/ = 0U) const override
-    {
-        return std::nullopt;
-    }
-
-    [[nodiscard]] std::optional<std::size_t> ReadAt(std::string_view /*path*/,
-                                                    std::uint64_t /*offset*/,
-                                                    std::span<std::uint8_t> /*out*/) const override
-    {
-        return std::nullopt;
-    }
-
-    [[nodiscard]] std::vector<std::string>
-    Enumerate(std::string_view /*directory*/ = {}) const override
-    {
-        return {};
-    }
-
-    [[nodiscard]] std::optional<std::vector<std::uint8_t>>
-    FindEmiOverride(std::string_view /*archive*/, std::size_t /*entry*/,
-                    std::size_t /*max_bytes*/ = kDefaultMaxEmiEntryBytes) const override
-    {
-        return std::nullopt;
-    }
-};
-
 class AssetSource final : public IAssetSource
 {
 public:

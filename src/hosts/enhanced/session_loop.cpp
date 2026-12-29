@@ -18,17 +18,17 @@
 #include "engine/diagnostics/digest_log.h"
 #include "engine/diagnostics/metrics.h"
 #include "engine/diagnostics/observe.h"
+#include "engine/features/registry.h"
 #include "engine/input/keybindings.h"
+#include "engine/io/worker.h"
 #include "engine/platform/os/os.h"
 #include "engine/platform/video/video.h"
 #include "engine/platform/window/frame_pacer.h"
 #include "engine/platform/window/host.h"
-#include "engine/registry.h"
 #include "engine/runtime/machine.h"
 #include "engine/saves/saves.h"
-#include "engine/settings/options.h"
+#include "engine/settings/cli_options.h"
 #include "engine/ui/screens/overlay.h"
-#include "engine/worker.h"
 #include "hosts/enhanced/session_mods.h"
 #include "sdk/runtime/game.h"
 #include "sdk/runtime/sim_setup_iface.h"
@@ -774,12 +774,6 @@ struct TickPacingPolicy
     bool uncapped_sim = false;
     bool override_vsync_limitless = false;
     bool silence_audio = false;
-
-    [[nodiscard]] bool IsGameplayTurbo() const noexcept
-    {
-        return mode == TickPacingMode::CappedFastForward ||
-               mode == TickPacingMode::UncappedFastForward;
-    }
 };
 
 TickPacingPolicy ResolveTickPacingPolicy(const Session& app, const LoadingTurboPlan& loading_turbo)
@@ -1077,12 +1071,10 @@ public:
         int effective_frame_limit = app.settings.frame_limit;
         if (!m_pacing.uncapped_sim)
         {
-            static std::uint64_t s_cached_disp_gen = std::numeric_limits<std::uint64_t>::max();
-            static int s_cached_ceiling = 0;
             const std::uint64_t disp_gen = platform::gfx::DisplayConfigGeneration();
-            if (disp_gen != s_cached_disp_gen)
+            if (disp_gen != m_cached_disp_gen)
             {
-                s_cached_disp_gen = disp_gen;
+                m_cached_disp_gen = disp_gen;
                 const auto gpu_caps = platform::gfx::QueryGpuFeatureCapabilities();
                 const bool cap_handheld = platform::gfx::IsGamescopeOrHandheldSession();
                 const bool cap_low_power = gpu_caps.is_low_power_igpu ||
@@ -1091,18 +1083,18 @@ public:
                 {
                     const int display_hz =
                         static_cast<int>(std::lround(platform::gfx::DisplayRefreshHz()));
-                    s_cached_ceiling = cap_handheld ? display_hz : core::math::Min(display_hz, 60);
+                    m_cached_ceiling = cap_handheld ? display_hz : core::math::Min(display_hz, 60);
                 }
                 else
                 {
-                    s_cached_ceiling = 0;
+                    m_cached_ceiling = 0;
                 }
             }
-            if (s_cached_ceiling >= 30 &&
+            if (m_cached_ceiling >= 30 &&
                 (effective_frame_limit == core::clock::kFrameLimitUnlimited ||
-                 effective_frame_limit > s_cached_ceiling))
+                 effective_frame_limit > m_cached_ceiling))
             {
-                effective_frame_limit = s_cached_ceiling;
+                effective_frame_limit = m_cached_ceiling;
             }
         }
         m_loop.SetFrameLimit(effective_frame_limit);
@@ -1261,6 +1253,8 @@ private:
     std::optional<bool> m_applied_track_depth;
     std::uint16_t m_latched_port1 = 0U;
     std::uint64_t m_last_hot_reload_poll_ms = 0U;
+    std::uint64_t m_cached_disp_gen = std::numeric_limits<std::uint64_t>::max();
+    int m_cached_ceiling = 0;
     bool m_battle_ff_suppress_hold = false;
 };
 

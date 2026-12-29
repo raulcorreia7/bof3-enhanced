@@ -131,7 +131,7 @@ void ResetMotionFrameState(FieldMotion& motion)
 void ResetMotionTargets(FieldMotion& motion, unsigned width, unsigned scale,
                         SDL_GPUSampleCount samples) noexcept
 {
-    ActiveGPU().lighting_gather.Clear();
+    ClearLightingGatherCache(ActiveGPU());
     motion.msaa_target.Reset();
     motion.msaa_dst.Reset();
     motion.msaa_dirty_rect = {0, 0, 0, 0};
@@ -1470,7 +1470,7 @@ void ReleaseRgb24Shadow() noexcept
 
 void ReleaseWideTargets()
 {
-    ActiveGPU().lighting_gather.Clear();
+    ClearLightingGatherCache(ActiveGPU());
     ActiveGPU().targets.wide_target.Reset();
     ActiveGPU().targets.wide_dst.Reset();
     ActiveGPU().targets.wide_msaa_target.Reset();
@@ -1508,7 +1508,7 @@ void RetireWideTargets()
 
 void ReleaseDisplayTargets()
 {
-    ActiveGPU().lighting_gather.Clear();
+    ClearLightingGatherCache(ActiveGPU());
     ActiveGPU().targets.display_nx.Reset();
     ActiveGPU().targets.dst_nx.Reset();
     ActiveGPU().targets.msaa_target.Reset();

@@ -572,7 +572,7 @@ void Sdl3VideoBackend::RestoreScene(std::span<const std::uint8_t> data)
     auto* target = EnsurePostTarget(mask, static_cast<unsigned>(width), kWideBaseHeight);
     if (UploadScene(target, pixels, width))
     {
-        gpu.lighting_gather.Clear();
+        ClearLightingGatherCache(gpu);
         gpu.present.pending_world_env.reset();
         gpu.present.pages = pages;
         RestoreDepth(depth, width);

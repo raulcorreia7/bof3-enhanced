@@ -4,6 +4,7 @@
 #include "engine/core/fs/fs.h"
 #include "engine/core/math/sha256.h"
 #include "engine/core/memory/string_map.h"
+#include "engine/core/text/semver.h"
 #include "engine/core/text/strings.h"
 #include "engine/modding/catalog_provider.h"
 #include "engine/modding/mod_catalog.h"
@@ -226,70 +227,6 @@ std::vector<StorePackEntry> ParseCatalogEntries(const toml::array& packs, bool c
     return entries;
 }
 
-bool ParseUintPart(std::string_view part, std::uint32_t& out) noexcept
-{
-    if (part.empty() || (part.size() > 1U && part.front() == '0'))
-    {
-        return false;
-    }
-    if (!std::ranges::all_of(part, [](char ch) noexcept { return ch >= '0' && ch <= '9'; }))
-    {
-        return false;
-    }
-    const auto [ptr, ec] = std::from_chars(part.data(), part.data() + part.size(), out);
-    return ec == std::errc{} && ptr == part.data() + part.size();
-}
-
-template <typename T> int CompareOrder(const T& lhs, const T& rhs) noexcept
-{
-    if (lhs < rhs)
-    {
-        return -1;
-    }
-    return lhs > rhs ? 1 : 0;
-}
-
-std::string_view TakeDotPart(std::string_view& rest) noexcept
-{
-    const std::size_t dot = rest.find('.');
-    const std::string_view part = rest.substr(0U, dot);
-    rest.remove_prefix(std::min(part.size() + 1U, rest.size()));
-    return part;
-}
-
-int ComparePrereleasePart(std::string_view lhs, std::string_view rhs) noexcept
-{
-    std::uint32_t ln = 0U;
-    std::uint32_t rn = 0U;
-    const bool l_num = ParseUintPart(lhs, ln);
-    const bool r_num = ParseUintPart(rhs, rn);
-    if (l_num && r_num)
-    {
-        return CompareOrder(ln, rn);
-    }
-    if (l_num != r_num)
-    {
-        return l_num ? -1 : 1;
-    }
-    return CompareOrder(lhs, rhs);
-}
-
-int ComparePrerelease(std::string_view lhs, std::string_view rhs) noexcept
-{
-    if (lhs.empty() || rhs.empty())
-    {
-        return CompareOrder(lhs.empty(), rhs.empty());
-    }
-    while (!lhs.empty() && !rhs.empty())
-    {
-        if (const int cmp = ComparePrereleasePart(TakeDotPart(lhs), TakeDotPart(rhs)); cmp != 0)
-        {
-            return cmp;
-        }
-    }
-    return CompareOrder(rhs.empty(), lhs.empty());
-}
-
 std::optional<ModUpdateStatus> CheckEntryCompatibility(const StorePackEntry& entry,
                                                        std::int64_t host_api_version,
                                                        std::string_view engine_version)
@@ -319,59 +256,24 @@ std::optional<ModUpdateStatus> CheckEntryCompatibility(const StorePackEntry& ent
 
 std::optional<SemVer> ParseSemVer(std::string_view text)
 {
-    if (text.starts_with('v'))
-    {
-        text.remove_prefix(1U);
-    }
-    if (const std::size_t plus = text.find('+'); plus != std::string_view::npos)
-    {
-        text = text.substr(0U, plus);
-    }
-    std::string prerelease;
-    if (const std::size_t dash = text.find('-'); dash != std::string_view::npos)
-    {
-        prerelease = std::string(text.substr(dash + 1U));
-        if (prerelease.empty())
-        {
-            return std::nullopt;
-        }
-        text = text.substr(0U, dash);
-    }
-    const std::size_t dot1 = text.find('.');
-    if (dot1 == std::string_view::npos)
+    auto parsed = core::ParseSemVer(text);
+    if (!parsed)
     {
         return std::nullopt;
     }
-    const std::size_t dot2 = text.find('.', dot1 + 1U);
-    const std::string_view maj = text.substr(0U, dot1);
-    const std::string_view min = dot2 == std::string_view::npos
-                                     ? text.substr(dot1 + 1U)
-                                     : text.substr(dot1 + 1U, dot2 - dot1 - 1U);
-    const std::string_view pat = dot2 == std::string_view::npos ? "0" : text.substr(dot2 + 1U);
-    SemVer out{.prerelease = std::move(prerelease)};
-    if (!ParseUintPart(maj, out.major) || !ParseUintPart(min, out.minor) ||
-        !ParseUintPart(pat, out.patch))
-    {
-        return std::nullopt;
-    }
-    return out;
+    return SemVer{
+        .major = parsed->major,
+        .minor = parsed->minor,
+        .patch = parsed->patch,
+        .prerelease = std::move(parsed->prerelease),
+    };
 }
 
 int CompareSemVer(const SemVer& lhs, const SemVer& rhs) noexcept
 {
-    if (lhs.major != rhs.major)
-    {
-        return lhs.major < rhs.major ? -1 : 1;
-    }
-    if (lhs.minor != rhs.minor)
-    {
-        return lhs.minor < rhs.minor ? -1 : 1;
-    }
-    if (lhs.patch != rhs.patch)
-    {
-        return lhs.patch < rhs.patch ? -1 : 1;
-    }
-    return ComparePrerelease(lhs.prerelease, rhs.prerelease);
+    return core::CompareSemVer(
+        core::SemVerView{lhs.major, lhs.minor, lhs.patch, 0U, lhs.prerelease},
+        core::SemVerView{rhs.major, rhs.minor, rhs.patch, 0U, rhs.prerelease});
 }
 
 ModUpdateStatus CheckModUpdateStatus(const StorePackEntry& entry,

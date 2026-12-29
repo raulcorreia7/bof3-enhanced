@@ -1146,7 +1146,6 @@ std::vector<ModPack> ReadCatalogFile(const std::filesystem::path& path, CatalogF
 }
 
 constexpr std::size_t kMaxAssetPathBytes = 256U;
-constexpr unsigned char kAsciiDel = 0x7FU;
 constexpr std::size_t kMaxListedAssets = 4096U;
 
 std::optional<std::string> ReadArchivePackAsset(const std::filesystem::path& archive_path,
@@ -1262,18 +1261,7 @@ std::vector<std::string> ListLoosePackAssets(const std::filesystem::path& root,
 
 bool IsSafeAssetPath(std::string_view rel_path) noexcept
 {
-    if (rel_path.empty() || rel_path.size() > kMaxAssetPathBytes || rel_path.front() == '/' ||
-        rel_path.back() == '/' || rel_path.contains('\\') || rel_path.contains(':') ||
-        rel_path.contains('\0') || rel_path.contains(".."))
-    {
-        return false;
-    }
-    return std::ranges::none_of(rel_path,
-                                [](char ch) noexcept
-                                {
-                                    const auto byte = static_cast<unsigned char>(ch);
-                                    return byte < ' ' || byte == kAsciiDel;
-                                });
+    return core::fs::IsSafeRelativePath(rel_path, kMaxAssetPathBytes);
 }
 
 std::optional<std::string> ReadPackAsset(const ModPack& pack, std::string_view rel_path,

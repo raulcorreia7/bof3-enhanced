@@ -599,38 +599,6 @@ unsigned int AvailableHardwareThreads() noexcept
     return count;
 }
 
-std::vector<std::string> ReadDrmFdinfoTexts()
-{
-    constexpr std::size_t kFdinfoBytes = 4096U;
-    std::vector<std::string> texts;
-    std::error_code error;
-    for (std::filesystem::directory_iterator it("/proc/self/fd", error), end; !error && it != end;
-         it.increment(error))
-    {
-        std::error_code link_error;
-        const auto target = std::filesystem::read_symlink(it->path(), link_error);
-        if (link_error || !target.native().starts_with("/dev/dri/"))
-        {
-            continue;
-        }
-        const std::filesystem::path fdinfo_path =
-            std::filesystem::path("/proc/self/fdinfo") / it->path().filename();
-        std::FILE* file = std::fopen(fdinfo_path.c_str(), "rb");
-        if (file == nullptr)
-        {
-            continue;
-        }
-        std::array<char, kFdinfoBytes> buffer{};
-        const std::size_t bytes_read = std::fread(buffer.data(), 1U, buffer.size(), file);
-        (void)std::fclose(file);
-        if (bytes_read > 0U)
-        {
-            texts.emplace_back(buffer.data(), bytes_read);
-        }
-    }
-    return texts;
-}
-
 std::filesystem::path UserDataDirectory(std::string_view app_name)
 {
     return detail::XdgUserDataDirectory(app_name);

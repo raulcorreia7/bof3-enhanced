@@ -16,7 +16,6 @@ extern "C"
     // The opening Whelp has no pre-transformation party member to restore.
     void PrepareWhelpBattle(void);
     bool AtBattleEntrance(void);
-    unsigned CommandRound(void);
     bool CanAutoBattle(void);
     bool StartAutoBattle(void);
     // Increase pristine random enemies' HP once at the first command menu (1-100% bonus).

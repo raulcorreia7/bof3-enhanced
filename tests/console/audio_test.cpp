@@ -6,6 +6,7 @@
 #include "compat/psx/spu/audio.h"
 #include "compat/psx/spu/resampler.h"
 #include "compat/psx/spu/spu.h"
+#include "compat/psx/spu/spu_internal.h"
 #include "engine/core/math/bits.h"
 #include "engine/core/math/math.h"
 #include "engine/platform/os/cpu.h"

@@ -557,14 +557,6 @@ Bof3HookResult ModHostAdapter::OnGenericDispatch(void* registry, const Bof3HookE
     return static_cast<ModHostAdapter*>(registry)->DispatchGeneric(*event, *payload);
 }
 
-Bof3HookRegistryApi ModHostAdapter::GenericAPI() noexcept
-{
-    Bof3HookRegistryApi api = HookSystem::RegistryApi();
-    api.registry = this;
-    api.dispatch = &OnGenericDispatch;
-    return api;
-}
-
 std::int64_t ModHostAdapter::OnFilter(void* context, const ModHook* hook, std::int64_t value,
                                       const std::int64_t* args, std::int64_t low, std::int64_t high)
 {

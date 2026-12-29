@@ -137,7 +137,6 @@ public:
     [[nodiscard]] bool HasTranslations() const noexcept;
 
     [[nodiscard]] const BitmapFont& Font() const noexcept;
-    [[nodiscard]] const OutlineFontSet& OutlineFonts() const noexcept;
     [[nodiscard]] std::span<const std::uint8_t> ResolveOutlineFontRegular() const noexcept;
     [[nodiscard]] std::span<const std::uint8_t> ResolveOutlineFontBold() const noexcept;
 

@@ -749,11 +749,6 @@ void AudioOut::SetOutputMuted(bool muted)
     }
 }
 
-bool AudioOut::IsOutputMuted() const
-{
-    return m_impl->output_muted.load(std::memory_order_acquire);
-}
-
 void AudioOut::SetPaused(bool paused)
 {
     m_impl->SetPausedState(paused);
@@ -774,11 +769,6 @@ void AudioOut::SetCharacter(int mode) noexcept
     m_impl->character.store(mode, std::memory_order_relaxed);
 }
 
-bool AudioOut::IsLowPassEnabled() const noexcept
-{
-    return m_impl->low_pass.load(std::memory_order_relaxed);
-}
-
 void AudioOut::SetDeviceName(std::string_view name)
 {
     const std::scoped_lock lock(m_impl->stream_mutex);
@@ -793,11 +783,6 @@ void AudioOut::SetDeviceName(std::string_view name)
         m_impl->stream.reset();
         (void)m_impl->OpenStream();
     }
-}
-
-const std::string& AudioOut::DeviceName() const noexcept
-{
-    return m_impl->device_name;
 }
 
 std::vector<std::string> AudioOut::PlaybackDevices()

@@ -223,14 +223,6 @@ MapOptionalScreenToVisualCoord(std::int16_t raw_x, std::int16_t raw_y, std::int1
                                                      ParticleKind kind, PigmentPair pigment,
                                                      float gravity, float speed, float life_sec,
                                                      float alpha_scale, float emissive) noexcept;
-[[nodiscard]] VisualMotifDesc MakeActiveSpellStreamMotif(const VisualViewportCoord& anchor,
-                                                         std::uint16_t retail_element_mask,
-                                                         int level, bool spell_active) noexcept;
-[[nodiscard]] VisualMotifDesc MakeMicroPresenceMotif(const VisualViewportCoord& anchor,
-                                                     ParticleKind kind, std::size_t count,
-                                                     float spread_x, float spread_y, float speed,
-                                                     float size, float life_sec, float emissive,
-                                                     std::uint32_t color_rgb) noexcept;
 
 VisualDispatchResult DispatchVisualMotif(const VisualMotifDesc& motif,
                                          VisualDispatchGates gates) noexcept;

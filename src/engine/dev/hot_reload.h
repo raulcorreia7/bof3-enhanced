@@ -90,8 +90,6 @@ public:
 
     virtual void SetCategoryEnabled(ReloadCategory category, bool enabled) noexcept = 0;
 
-    [[nodiscard]] virtual bool IsCategoryEnabled(ReloadCategory category) const noexcept = 0;
-
     [[nodiscard]] virtual std::vector<ReloadEvent> Poll(std::uint64_t now_ms) = 0;
 
     [[nodiscard]] virtual ReloadEvent Reload(ReloadCategory category, std::uint64_t now_ms) = 0;

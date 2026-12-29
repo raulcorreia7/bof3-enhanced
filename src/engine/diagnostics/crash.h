@@ -21,22 +21,6 @@ enum class ReplayState : std::uint8_t
     Diverged = 3,
 };
 
-[[nodiscard]] constexpr std::string_view ReplayStateName(ReplayState state) noexcept
-{
-    switch (state)
-    {
-    case ReplayState::Idle:
-        return "idle";
-    case ReplayState::Recording:
-        return "recording";
-    case ReplayState::Replaying:
-        return "replaying";
-    case ReplayState::Diverged:
-        return "diverged";
-    }
-    return "unknown";
-}
-
 [[nodiscard]] constexpr bool CanTransitionReplayState(ReplayState from, ReplayState to) noexcept
 {
     switch (from)

@@ -1225,8 +1225,8 @@ int64_t HandleEnemyExpHook(int64_t value, va_list context)
     {
         return value;
     }
-    const sc::EnemyEncounterTier level_tier = ClassifyEnemyTierForSlot(slot);
-    if (level_tier == sc::EnemyEncounterTier::ScriptedEvent)
+    const sc::EnemyEncounterTier tier = ClassifyEnemyTierForSlot(slot);
+    if (tier == sc::EnemyEncounterTier::ScriptedEvent)
     {
         if (slot >= 0 && slot < BATTLE_ENEMY_SLOT_COUNT)
         {
@@ -1236,7 +1236,6 @@ int64_t HandleEnemyExpHook(int64_t value, va_list context)
         return value;
     }
     const int effective = EffectiveEnemyLevel(base_level);
-    const sc::EnemyEncounterTier tier = ClassifyEnemyTierForSlot(slot);
     return sc::ScalingSystem::ResolveOnce(sc::ScalingSystem::BuildRewardPlan({
         .kind = sc::RewardKind::EnemyExp,
         .value = value,

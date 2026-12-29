@@ -3,6 +3,7 @@
 #include "engine/core/log/log.h"
 #include "engine/core/math/endian.h"
 #include "engine/core/memory/memory.h"
+#include "engine/platform/os/os.h"
 #include "sdk/runtime/images.h"
 
 #include <algorithm>

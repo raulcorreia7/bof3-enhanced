@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/platform/video/gpu_busy_probe.h"
 #include "engine/platform/video/sdl/gpu_policy.h"
 #include "engine/platform/video/sdl/sdl_handles.h"
 #include "engine/platform/video/sdl/sdl_passes.h"
@@ -64,21 +65,6 @@ struct LightViewQuery
 [[nodiscard]] std::size_t FillViewLights(RenderDynamicLight* out, std::size_t capacity,
                                          const LightViewQuery* query) noexcept;
 
-struct DrmClientBusy
-{
-    std::string device;
-    std::uint64_t client = 0;
-    std::uint64_t busy_ns = 0;
-    std::uint64_t total_cycles = 0;
-};
-
-using DrmBusyTotals = ankerl::unordered_dense::map<std::string, std::uint64_t>;
-[[nodiscard]] std::optional<DrmClientBusy> ParseDrmFdinfo(std::string_view text,
-                                                          std::string_view driver);
-[[nodiscard]] std::string_view DrmDriverFor(std::string_view sdl_driver) noexcept;
-[[nodiscard]] std::optional<float> DrmBusyPercent(const DrmBusyTotals& before,
-                                                  const DrmBusyTotals& after,
-                                                  std::uint64_t wall_ns) noexcept;
 void ResetGPUBusy();
 
 inline std::uint8_t Color5To8(unsigned c5)
@@ -376,6 +362,8 @@ CreateFrameTexture2D(SDL_GPUDevice* dev, unsigned w, unsigned h, SDL_GPUTextureF
                      SDL_GPUTextureUsageFlags usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET);
 void ConfigureVSync(double target_fps);
 [[nodiscard]] double DetectDisplayRefreshHz();
+void SetGpuDebugOverride(bool enabled) noexcept;
+[[nodiscard]] std::uint64_t DisplayConfigGenerationValue() noexcept;
 void NotifyGPURebuild() noexcept;
 [[nodiscard]] bool IsOutside(SceneEnvironment region);
 void UpdateTargetFramerate(double fps);
@@ -461,7 +449,6 @@ void ConvertRgbaToRgb5551Le16Scalar(const std::uint8_t* src, std::uint8_t* dst_l
                                     std::size_t pixels);
 [[nodiscard]] const char* ActiveVRAMSimdName() noexcept;
 void UpdateRgb24ShadowFill(const SDL_Rect& area, std::uint16_t word);
-void ConvertRgbaToRgb5551(const std::uint8_t* src, std::uint16_t* dst, std::size_t pixels);
 bool Rgb24Overlaps(const SDL_Rect& r);
 void MarkVRAMDirty(const SDL_Rect& rect);
 void NoteClutRowUpload(const SDL_Rect& area) noexcept;

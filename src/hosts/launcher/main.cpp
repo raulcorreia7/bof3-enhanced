@@ -550,7 +550,7 @@ int Main(int argc, char** argv)
     return RunLauncher(invocation);
 }
 
-} // namespace launcher
+} // namespace runtime
 
 int main(int argc, char** argv)
 {

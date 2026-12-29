@@ -9,9 +9,7 @@
 #include "engine/platform/api/events.h"
 #include "engine/platform/api/handles.h"
 #include "engine/platform/input/touch_pad.h"
-#include "engine/platform/video/video.h"
 #include "engine/platform/window/host.h"
-#include "engine/platform/window/host_events.h"
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_hints.h>

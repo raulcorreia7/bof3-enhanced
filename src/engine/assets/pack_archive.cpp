@@ -598,86 +598,60 @@ PackEntry PackSet::Find(std::string_view path) const
     return PackEntry::Missing;
 }
 
-std::optional<std::uint64_t> PackSet::FileSize(std::string_view path) const
+template <typename FastFn, typename SlowFn>
+auto PackSet::WithResolvedFile(std::string_view path, FastFn&& fast_fn, SlowFn&& slow_fn) const
 {
+    using Result = decltype(slow_fn(*std::declval<const PackArchive*>(), std::string_view{}));
     const NormalizedKey key(path);
     if (!key)
     {
-        return std::nullopt;
+        return Result{};
     }
     const std::string_view key_view = key.View();
     const auto snapshot = SnapshotNonEmptyIndex(*m_index_state, [this] { EnsureIndex(); });
     if (!snapshot)
     {
-        return std::nullopt;
+        return Result{};
     }
     if (!snapshot->has_file_dir_collision && !snapshot->overflow)
     {
         const auto entry = LookupFastPathFile(*snapshot, key_view);
         if (!entry)
         {
-            return std::nullopt;
+            return Result{};
         }
-        return snapshot->packs[entry->pack_index]->m_state->files[entry->file_index].size;
+        const auto& state = *snapshot->packs[entry->pack_index]->m_state;
+        return Result(fast_fn(state, state.files[entry->file_index]));
     }
     const PackArchive* pack = Resolve(key_view);
-    return pack ? pack->FileSize(key_view) : std::nullopt;
+    return pack ? slow_fn(*pack, key_view) : Result{};
+}
+
+std::optional<std::uint64_t> PackSet::FileSize(std::string_view path) const
+{
+    return WithResolvedFile(
+        path, [](const PackArchive::State& /*state*/, const auto& file) { return file.size; },
+        [](const PackArchive& pack, std::string_view key) { return pack.FileSize(key); });
 }
 
 std::optional<std::vector<std::byte>> PackSet::ReadAll(std::string_view path,
                                                        std::size_t limit) const
 {
-    const NormalizedKey key(path);
-    if (!key)
-    {
-        return std::nullopt;
-    }
-    const std::string_view key_view = key.View();
-    const auto snapshot = SnapshotNonEmptyIndex(*m_index_state, [this] { EnsureIndex(); });
-    if (!snapshot)
-    {
-        return std::nullopt;
-    }
-    if (!snapshot->has_file_dir_collision && !snapshot->overflow)
-    {
-        const auto entry = LookupFastPathFile(*snapshot, key_view);
-        if (!entry)
-        {
-            return std::nullopt;
-        }
-        const auto& state = *snapshot->packs[entry->pack_index]->m_state;
-        return state.ReadAllFile(state.files[entry->file_index], limit);
-    }
-    const PackArchive* pack = Resolve(key_view);
-    return pack ? pack->ReadAll(key_view, limit) : std::nullopt;
+    return WithResolvedFile(
+        path, [limit](const PackArchive::State& state, const auto& file)
+        { return state.ReadAllFile(file, limit); },
+        [limit](const PackArchive& pack, std::string_view key)
+        { return pack.ReadAll(key, limit); });
 }
 
 std::optional<std::size_t> PackSet::Read(std::string_view path, std::uint64_t offset,
                                          std::span<std::byte> out) const
 {
-    const NormalizedKey key(path);
-    if (!key)
-    {
-        return std::nullopt;
-    }
-    const std::string_view key_view = key.View();
-    const auto snapshot = SnapshotNonEmptyIndex(*m_index_state, [this] { EnsureIndex(); });
-    if (!snapshot)
-    {
-        return std::nullopt;
-    }
-    if (!snapshot->has_file_dir_collision && !snapshot->overflow)
-    {
-        const auto entry = LookupFastPathFile(*snapshot, key_view);
-        if (!entry)
-        {
-            return std::nullopt;
-        }
-        const auto& state = *snapshot->packs[entry->pack_index]->m_state;
-        return state.ReadFile(state.files[entry->file_index], offset, out);
-    }
-    const PackArchive* pack = Resolve(key_view);
-    return pack ? pack->Read(key_view, offset, out) : std::nullopt;
+    return WithResolvedFile(
+        path, [offset, out](const PackArchive::State& state, const auto& file)
+        { return state.ReadFile(file, offset, out); },
+        [offset, out](const PackArchive& pack, std::string_view key)
+        { return pack.Read(key, offset, out); });
 }
 
 std::vector<std::string> PackSet::Enumerate(std::string_view directory) const
