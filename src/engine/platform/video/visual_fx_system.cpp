@@ -684,12 +684,12 @@ void EmitInfernoColumn(const VisualViewportCoord& foot, float height, float shad
 {
     constexpr float kFullShade = 128.0F;
     constexpr float kFullHeight = 192.0F;
+    // Several columns share the same floor. Their authored shade already
+    // tracks the flame pulse, so the spill follows it without a second flicker.
     constexpr float kLightLift = 0.16F;
-    constexpr float kRadius = 210.0F;
-    constexpr float kPeak = 2.45F;
-    constexpr float kLifetime = 0.07F;
-    constexpr float kFlicker = 0.15F;
-    constexpr float kFlickerHz = 7.0F;
+    constexpr float kRadius = 146.0F;
+    constexpr float kPeak = 1.36F;
+    constexpr float kLifetime = 0.05F;
     constexpr std::uint32_t kInfernoGold = 0xFFA535U;
     constexpr std::uint32_t kInfernoRim = 0xFF6633U;
     const float energy = std::min(1.0F, shade / kFullShade) * std::min(1.0F, height / kFullHeight);
@@ -701,34 +701,33 @@ void EmitInfernoColumn(const VisualViewportCoord& foot, float height, float shad
         .color_rgb = kInfernoGold,
         .duration_sec = kLifetime,
         .attack_sec = 0.0F,
-        .flicker_amp = kFlicker,
-        .flicker_hz = kFlickerHz,
     });
     if (particles > 0)
     {
-        constexpr float kSpread = 0.045F;
+        constexpr float kRadiusPx = 12.0F;
         constexpr float kRise = 0.28F;
         constexpr float kSize = 0.43F;
         constexpr float kEmberLife = 0.26F;
         constexpr float kCone = 0.42F;
         constexpr float kEmberEmission = 0.40F;
-        (void)EmitParticles({.kind = ParticleKind::Ember,
-                             .layer = ParticleLayer::Effect,
-                             .count = static_cast<std::size_t>(particles),
-                             .origin_x = foot.norm_x,
-                             .origin_y = foot.norm_y,
-                             .spread_x = kSpread,
-                             .spread_y = 0.0F,
-                             .speed = kRise,
-                             .size = kSize,
-                             .life_sec = kEmberLife,
-                             .emissive = kEmberEmission,
-                             .color_rgb = kInfernoGold,
-                             .end_color_rgb = kInfernoRim,
-                             .alpha_scale = energy,
-                             .dir_angle_rad = kUpAngle,
-                             .cone_half_angle_rad = kCone,
-                             .animated_lifetime = true});
+        (void)EmitParticles(
+            {.kind = ParticleKind::Ember,
+             .layer = ParticleLayer::Effect,
+             .count = static_cast<std::size_t>(particles),
+             .origin_x = foot.norm_x,
+             .origin_y = foot.norm_y,
+             .spread_x = kRadiusPx / static_cast<float>(ActiveVisualViewportWidth()),
+             .spread_y = 0.0F,
+             .speed = kRise,
+             .size = kSize,
+             .life_sec = kEmberLife,
+             .emissive = kEmberEmission,
+             .color_rgb = kInfernoGold,
+             .end_color_rgb = kInfernoRim,
+             .alpha_scale = energy,
+             .dir_angle_rad = kUpAngle,
+             .cone_half_angle_rad = kCone,
+             .animated_lifetime = true});
     }
 }
 

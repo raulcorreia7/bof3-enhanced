@@ -498,7 +498,8 @@ constexpr float kWaveMaxIntensity = 0.50F;
 constexpr float kRetailPowerRef = 120.0F;
 constexpr float kRetailPowerBase = 0.88F;
 constexpr float kRetailPowerGain = 0.36F;
-constexpr float kAoeCountMul = 1.18F;
+// Each affected battler can contribute an impact during the same turn.
+constexpr float kAoeCountMul = 0.72F;
 constexpr float kCritCountMul = 1.45F;
 constexpr float kCritImpulseScale = 1.25F;
 constexpr float kHitImpulseScale = 0.85F;
@@ -508,20 +509,20 @@ constexpr std::size_t kSummonBaseCount = 8U;
 
 constexpr std::size_t kSecondaryMinCount = 4U;
 constexpr std::size_t kSecondaryCountDiv = 3U;
-constexpr float kSecondarySpreadX = 0.04F;
+constexpr float kSecondaryRadiusPx = 12.0F;
 constexpr float kSecondarySpreadY = 0.03F;
 constexpr float kSecondarySpeedMul = 0.72F;
-constexpr float kSecondarySize = 1.12F;
-constexpr float kSecondaryLifeMul = 1.12F;
+constexpr float kSecondarySize = 0.76F;
+constexpr float kSecondaryLifeMul = 0.82F;
 constexpr float kSecondaryEmissiveMul = 0.75F;
-constexpr float kSecondaryAlphaMul = 0.78F;
+constexpr float kSecondaryAlphaMul = 0.56F;
 constexpr float kSecondaryGravityMul = 0.8F;
 constexpr float kSecondaryDragMul = 0.9F;
 
 constexpr int kCascadeBeamCap = 4;
 constexpr int kCascadeGlimmerBase = 2;
 constexpr int kCascadeGlimmerCap = 5;
-constexpr float kCascadeBeamAlpha = 0.38F;
+constexpr float kCascadeBeamAlpha = 0.22F;
 constexpr float kCascadeBeamSizeAoe = 1.08F;
 constexpr float kCascadeBeamSize = 0.92F;
 constexpr float kCascadeGlimmerSize = 0.82F;
@@ -777,7 +778,8 @@ void AttachProfileSecondary(platform::gfx::VisualMotifDesc& motif, const Ability
         .count = std::max<std::size_t>(1U, count / kSecondaryCountDiv),
         .origin_x = target.norm_x,
         .origin_y = target.norm_y,
-        .spread_x = kSecondarySpreadX,
+        .spread_x =
+            kSecondaryRadiusPx / static_cast<float>(platform::gfx::ActiveVisualViewportWidth()),
         .spread_y = kSecondarySpreadY,
         .speed = prof.speed * kSecondarySpeedMul,
         .size = kSecondarySize * PickF(is_weapon, kWeaponParticleSizeScale, 1.0F),
@@ -1358,12 +1360,12 @@ constexpr BurstTuning kAnticipationBurst{platform::gfx::ParticleKind::HolyMote,
                                          0.028F,
                                          0.022F,
                                          0.06F,
-                                         1.16F,
+                                         0.78F,
                                          0.36F,
                                          0.65F,
                                          0U,
                                          0U,
-                                         0.82F,
+                                         0.56F,
                                          kUpAngle,
                                          1.2F,
                                          -0.04F,
@@ -1375,12 +1377,12 @@ constexpr BurstTuning kAfterglowBurst{platform::gfx::ParticleKind::HolyMote,
                                       0.032F,
                                       0.024F,
                                       0.055F,
-                                      1.12F,
-                                      0.42F,
+                                      0.68F,
+                                      0.28F,
                                       0.45F,
                                       0U,
                                       0U,
-                                      0.64F,
+                                      0.40F,
                                       kUpAngle,
                                       1.4F,
                                       0.0F,
@@ -1392,7 +1394,8 @@ void EmitSpellAnticipation(const AbilityVisualProfile& prof, const NormPos& orig
                            std::uint8_t power, bool aoe, int exp_spell_aura_mode,
                            const Gates& gates) noexcept
 {
-    if (prof.family == MechanicFamily::Placeholder || prof.family == MechanicFamily::TacticalTrick)
+    const auto response = ResolveCastResponse(prof);
+    if (response.radiance_gain <= 0.0F)
     {
         return;
     }
@@ -1400,7 +1403,7 @@ void EmitSpellAnticipation(const AbilityVisualProfile& prof, const NormPos& orig
                               static_cast<std::size_t>(power / 60U) + (aoe ? 1U : 0U) +
                               (exp_spell_aura_mode >= 2 ? 2U : 0U);
     auto emit = MakeEmit(origin, kAnticipationBurst, count);
-    emit.kind = prof.primary_kind;
+    emit.kind = response.mote;
     emit.emissive = ResolveProfileEmissive(prof.luminance) * kAnticipationBurst.emissive;
     emit.color_rgb = prof.start_rgb;
     emit.end_color_rgb = prof.end_rgb;
@@ -1415,13 +1418,13 @@ void EmitSpellAnticipation(const AbilityVisualProfile& prof, const NormPos& orig
 void EmitSpellAfterglow(const AbilityVisualProfile& prof, const NormPos& target,
                         const Gates& gates) noexcept
 {
-    if (prof.luminance == LuminanceClass::NonLuminous ||
-        prof.family == MechanicFamily::Placeholder || prof.family == MechanicFamily::TacticalTrick)
+    const auto response = ResolveCastResponse(prof);
+    if (prof.luminance == LuminanceClass::NonLuminous || response.radiance_gain <= 0.0F)
     {
         return;
     }
-    auto emit = MakeEmit(target, kAfterglowBurst, 4U);
-    emit.kind = prof.secondary_kind;
+    auto emit = MakeEmit(target, kAfterglowBurst, 2U);
+    emit.kind = response.mote;
     emit.emissive = ResolveProfileEmissive(prof.luminance) * kAfterglowBurst.emissive;
     emit.color_rgb = prof.end_rgb;
     emit.end_color_rgb = prof.start_rgb;
@@ -1569,7 +1572,7 @@ bool DispatchCombatCue(const FeedbackEvent& ev, const NormPos& target, const Nor
         if (ev.spell_id != 0U && has_target)
         {
             const auto& prof = LookupAbilityVisualProfile(ev.spell_id);
-            const bool crit_or_heavy = ev.aoe || ((ev.style & runtime::kFeedbackFlagSevere) != 0U);
+            const bool crit_or_heavy = (ev.style & runtime::kFeedbackFlagSevere) != 0U;
             DispatchProfileBurst(prof, target, origin, has_origin, plevel, crit_or_heavy, false,
                                  battle_modern_fx_level, gates, ev.power, ev.aoe != 0U,
                                  exp_spell_aura_mode, ev.combo_step);
@@ -1808,8 +1811,7 @@ void EmitCombatantAura(const FieldEnvironment& field, std::uint8_t idx, int stat
 void IlluminateActiveCast(const FieldEnvironment& field, int level) noexcept
 {
     if (level <= 0 || !field.active_bmagic_id ||
-        field.active_bmagic_id == platform::gfx::kInfernoModule ||
-        field.active_bmagic_id == platform::gfx::kFirebreathModule)
+        platform::gfx::HasMovingCastSource(field.active_bmagic_id))
     {
         return;
     }

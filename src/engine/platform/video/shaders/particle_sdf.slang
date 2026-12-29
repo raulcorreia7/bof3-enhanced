@@ -14,6 +14,21 @@ float segmentDistance(float2 p, float2 a, float2 b)
     return length(p - a - axis * saturate(dot(p - a, axis) / dot(axis, axis)));
 }
 
+// A tapered wash of light, with softer edges at the trailing end.
+float lightWash(float2 p, float width)
+{
+    float x = p.x / (width * (1.0 + 0.32 * p.y));
+    return exp2(-x * x) * (1.0 - smoothstep(0.0, 0.93, abs(p.y)));
+}
+
+// Ward, sound and status accents follow an open brush stroke. Keep the
+// opposite side clear so the silhouette of the receiver remains visible.
+float wardStroke(float2 p, float radius, float aa)
+{
+    float fade = smoothstep(-0.2, 0.5, p.x - 0.3 * p.y);
+    return stroke(length(p) - radius, 0.09 * fade, aa + 0.05) * fade;
+}
+
 float battleParticle(int kind, float2 p, float aa)
 {
     float2 q = abs(p);
@@ -28,9 +43,7 @@ float battleParticle(int kind, float2 p, float aa)
     if (kind == 17) // ImpactRing
     {
         float r = length(p);
-        float spokes = min(min(q.x, q.y), abs(q.x - q.y) * 0.85);
-        float burst = stroke(spokes, 0.063, aa) * smoothstep(0.28, 0.58, r);
-        return max(0.52 * exp(-4.0 * r * r), burst * (1.0 - smoothstep(0.62, 0.96, r)));
+        return max(wardStroke(p, 0.6, aa), exp(-6.0 * r * r));
     }
     if (kind == 18) // ClawRend
     {
@@ -79,29 +92,13 @@ float battleParticle(int kind, float2 p, float aa)
     }
     if (kind == 24) // SacredSigil
     {
-        float diamond = stroke((q.x + q.y - 0.80) * 0.7071, 0.055, aa);
-        float star = 1.0 - smoothstep(0.40 - aa, 0.46 + aa, max(q.x, q.y) + 2.8 * min(q.x, q.y));
-        return max(diamond, star);
+        return lightWash(p, 0.37);
     }
     if (kind == 25) // StatusSpiral
-    {
-        float r = length(p);
-        float phase = atan2(p.y, p.x + 1e-5) * 0.15915494;
-        float winding = abs(frac(r * 2.1 - phase + 0.5) - 0.5) / 2.1;
-        return max(stroke(r, 0.10, aa), stroke(winding, 0.07, aa) *
-                   (1.0 - smoothstep(0.62, 0.91, r)));
-    }
+        return wardStroke(p.yx, 0.48 + 0.25 * p.x, aa);
     if (kind == 26) // SoundWave
-    {
-        float arc = p.x + 0.72 * q.y * q.y;
-        float ripple = min(abs(arc), abs(abs(arc) - 0.48));
-        float envelope = 1.0 - smoothstep(0.46, 0.87, q.y - 0.17 * arc);
-        return stroke(ripple, 0.075, aa) * envelope * (1.0 - smoothstep(0.8, 1.0, q.x));
-    }
-    // ShieldHex
-    float hex = max(0.866025 * q.x + 0.5 * q.y, q.y);
-    return max(stroke(hex - 0.66, 0.067, aa),
-               0.22 * (1.0 - smoothstep(0.48, 0.66, hex)) + 0.49 * stroke(hex - 0.39, 0.04, aa));
+        return wardStroke(p + float2(0.35, 0.0), 0.72, aa);
+    return wardStroke(p, 0.66, aa);
 }
 
 // Pixel-averaged exponential rays keep thin glints from blinking out between texels.
@@ -232,12 +229,7 @@ public float evalParticleKindMask(int kind, float2 p, float aa)
     }
     if (kind == 11)
     {
-        // HolyMote: emerald-gold halo ring with soft star core.
-        float d = length(p);
-        float core = exp(-d * d * 7.5);
-        float ring = (1.0 - smoothstep(0.06, 0.24, abs(d - 0.58))) * 0.55;
-        float glow = exp(-d * d * 2.8) * 0.45;
-        return clamp(core * 0.92 + ring + glow, 0.0, 1.0);
+        return lightWash(p * 1.27, 0.45);
     }
     if (kind == 12)
     {
@@ -250,7 +242,7 @@ public float evalParticleKindMask(int kind, float2 p, float aa)
     }
     if (kind == 14)
     {
-        return yoshikawaBrushBeamMask(p);
+        return lightWash(p, 0.25);
     }
     if (kind == 15)
     {
@@ -326,29 +318,24 @@ float2 elementalParticle(int kind, float2 p, float aa, float t)
         float d = max(abs(v.x) + 0.16 * abs(v.y) - 0.38, 1.45 * abs(v.x) + abs(v.y) - 0.88);
         float edge = stroke(v.x - v.y * 0.16, 0.055, aa);
         float face = smoothstep(-aa, aa, v.x + v.y * 0.23);
-        return float2(plate(d, aa), max(edge, 0.64 - 1.35 * face));
+        return float2(plate(d, aa), max(0.72 * edge, 0.48 - 1.02 * face));
     }
-    if (kind == 11) // HolyMote: a small rising blossom inside a healing pulse.
+    if (kind == 11) // HolyMote
     {
-        float r = length(p);
-        float halo = stroke(r - (0.34 + 0.47 * t), 0.082, aa);
-        float bud = max(max(q.x, q.y) - 0.42, min(q.x, q.y) + r * 0.19 - 0.18);
-        return float2(max(plate(bud, aa), 0.66 * halo), 1.0 - smoothstep(0.0, 0.41, r));
+        float2 bud = turnGlyph(p, t - 0.5) * 1.27;
+        return float2(lightWash(bud, 0.45), -bud.y);
     }
     if (kind == 12) // AuraMote
     {
         float2 v = turnGlyph(p, 1.4 * (t - 0.5));
-        float moon = max(length(v) - 0.65, 0.55 - length(v - float2(0.28, -0.19)));
-        float spark = stroke(length(v - float2(0.26, 0.52 * t - 0.40)), 0.15, aa);
-        return float2(max(plate(moon, aa), spark), spark - v.y * 0.5);
+        v.x += 0.35 * v.y * v.y;
+        return float2(lightWash(v, 0.27), -v.y);
     }
     if (kind == 14) // LightBeam
     {
         float crest = 0.58 - 1.30 * t;
-        float bar = plate(q.x - 0.20 - 0.14 * p.y, aa) * (1.0 - smoothstep(0.58, 0.92, q.y));
-        float rays = stroke(q.x - 0.48, 0.053, aa) *
-                     (1.0 - smoothstep(0.08, 0.48, abs(p.y - crest)));
-        return float2(max(bar, 0.67 * rays), 1.0 - smoothstep(0.0, 0.35, abs(p.y - crest)));
+        float light = 1.0 - smoothstep(0.0, 0.62, abs(p.y - crest));
+        return float2(lightWash(p, 0.25) * (0.44 + 0.4 * light), light);
     }
     // ChrysmSparkle, ArcaneSpark, ShimmerGlint and StarGlimmer.
     float2 v = abs(turnGlyph(p, (t - 0.42) * (kind == 6 ? 1.42 : 0.62)));
@@ -395,12 +382,9 @@ float2 impactParticle(int kind, float2 p, float aa, float t)
     {
         float r = length(p);
         float front = 0.24 + 0.56 * t;
-        float spokes = min(min(q.x, q.y), abs(q.x - q.y) * 0.81);
-        // A hit is a brief burst on the target. Ground markings belong to
-        // the depth-tested combatant pass, never to a camera-facing particle.
-        float rays = stroke(spokes, 0.06, aa) * plate(abs(r - front - 0.07) - 0.17, aa);
-        float wash = exp(-4.0 * r * r) * (1.0 - t);
-        return float2(max(wash, rays) * (1.0 - smoothstep(0.88, 1.0, r)), rays);
+        float rim = wardStroke(turnGlyph(p, 0.45), front, aa);
+        float wash = exp(-6.0 * r * r) * (1.0 - t);
+        return float2(max(wash, rim * (1.0 - t)), rim);
     }
     if (kind == 19) // LightningBolt: one travelling front, no repeated flashes.
     {
@@ -416,11 +400,11 @@ float2 impactParticle(int kind, float2 p, float aa, float t)
         fork = min(fork, min(segmentDistance(p, a, kLeaderElbow),
                              segmentDistance(p, kLeaderElbow, kLeaderTip)));
         float head = min(1.14, 0.02 + t * 2.45);
-        float core = stroke(stem, 0.082, aa);
+        float core = stroke(stem, 0.064, aa);
         float edge = 0.29 * stroke(stem, 0.18, aa);
         float split = stroke(fork, 0.046, aa) * (1.0 - smoothstep(0.4, 0.98, t));
         float ink = max(0.72 * core + edge, 0.78 * split);
-        return float2(ink * plate(p.x - head, aa), core - edge - split * 0.65);
+        return float2(ink * plate(p.x - head, aa) * (1.0 - smoothstep(0.46, 0.94, q.x)), core - edge - split * 0.65);
     }
     if (kind == 20) // VenomBubble
     {
@@ -448,7 +432,7 @@ float2 impactParticle(int kind, float2 p, float aa, float t)
         float chip = max(max(u.x + u.y * 0.46, u.y + 0.68 * u.x) - 0.75,
                          v.y - 0.33 * v.x - 0.49);
         float plane = smoothstep(-aa, aa, 0.37 * v.x - v.y - 0.12);
-        return float2(plate(chip, aa), 1.68 * plane - 0.93);
+        return float2(plate(chip, aa), 1.16 * plane - 0.63);
     }
     if (kind == 23) // WaterDroplet
     {
@@ -460,34 +444,23 @@ float2 impactParticle(int kind, float2 p, float aa, float t)
     }
     if (kind == 24) // SacredSigil
     {
-        float reach = 0.46 + 0.40 * t;
-        float outline = stroke((q.x + q.y - reach) * 0.7071, 0.064, aa);
-        float core = plate(max(q.x, q.y) + 2.8 * min(q.x, q.y) - 0.51, aa);
-        float facet = plate(abs(max(q.x, q.y) - reach) + min(q.x, q.y) - 0.11, aa);
-        return float2(max(max(core, facet), 0.80 * outline), max(core, facet) - 0.25 * outline);
+        float2 v = turnGlyph(p, 0.54 * (t - 0.5));
+        float veil = lightWash(v, 0.31 + 0.12 * t);
+        return float2(veil, veil * (1.0 - t));
     }
     if (kind == 25) // StatusSpiral
     {
-        float r = length(p);
-        float angle = atan2(p.y, p.x + 1e-5) * 0.15915494;
-        float spiral = abs(frac(r * 2.1 - angle + t * 0.64 + 0.5) - 0.5) / 2.1;
-        float tail = stroke(spiral, 0.077, aa) * (1.0 - smoothstep(0.56, 0.90, r));
-        return float2(max(stroke(r, 0.105, aa), tail), 0.57 - 1.36 * r);
+        float2 v = turnGlyph(p, t * 2.4);
+        return float2(wardStroke(v.yx, 0.48 + 0.25 * v.x, aa), v.x);
     }
     if (kind == 26) // SoundWave
     {
-        float x = p.x + 0.68 * p.y * p.y - (t - 0.50) * 0.56;
-        float d = min(abs(x), abs(abs(x) - 0.44));
-        float wave = stroke(d, 0.085, aa) * (1.0 - smoothstep(0.42, 0.85, q.y - 0.16 * x));
-        return float2(wave * (1.0 - smoothstep(0.8, 0.99, q.x)), x);
+        float2 v = p + float2(0.35, 0.0);
+        return float2(wardStroke(v, 0.48 + 0.42 * t, aa), p.x);
     }
     // ShieldHex
-    float hex = max(0.866025 * q.x + 0.5 * q.y, q.y);
-    float radius = 0.43 + 0.25 * smoothstep(0.0, 0.58, t);
-    float glint = stroke(p.x + p.y * 0.55 + 0.81 - 1.62 * t, 0.12, aa);
-    float edge = stroke(hex - radius, 0.079, aa);
-    float body = (0.14 + 0.44 * glint) * plate(hex - radius, aa);
-    return float2(max(edge, body), glint - 0.36 * (1.0 - edge));
+    float edge = wardStroke(p, 0.43 + 0.25 * t, aa);
+    return float2(edge, edge * (1.0 - t));
 }
 
 // Subpixel details become intermittent dots on a rotated weapon only one
@@ -542,7 +515,7 @@ public float2 evalCombatParticle(int kind, float2 p, float aa, float age, float2
         float2 delta = float2(p.x - center, p.y) / max(1.0, 3.0 * invSize);
         float d = dot(delta * delta, streak ? float2(1.0, 1.65) : float2(1.55, 1.55));
         float core = 1.0 - smoothstep(0.03, 1.0, d);
-        ink.x = max(ink.x, 0.68 * core * small);
+        ink.x = max(ink.x, (kind >= 8 ? 0.43 : 0.68) * core * small);
     }
     return float2(saturate(ink.x), ink.y);
 }

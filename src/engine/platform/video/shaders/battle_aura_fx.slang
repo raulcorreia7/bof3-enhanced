@@ -3,15 +3,14 @@
 // light_surface.slang, depth_normals.slang, yoshikawa_stylize, and radiance_gi.slang.
 
 // These gains are linear-light contributions, scaled by the selected effect level.
-static const float kBeamGround = 0.105;
+static const float kBeamGround = 0.056;
 static const float kPresenceFill = 0.032;
 static const float kPresenceRim = 0.083;
 static const float kCrestGain = 0.23;
 static const float kCrestLimit = 0.22;
 static const float kFocusGain = 0.085;
 static const float kArenaRim = 0.072;
-static const float kAuraHalo = 0.115;
-static const float kAuraRays = 0.098;
+static const float kAuraHalo = 0.072;
 static const float kEchoWidth = 1.65;
 static const float kEchoIntensity = 0.42;
 
@@ -330,7 +329,7 @@ float3 evalCombatantAuras(float2 p, float3 litLin, YoshikawaSurfaceInfo surf, bo
         bool target = !muted && all(abs(foot.xy - battleFocusPos.zw) < 0.5);
         if (ap.w <= 0.001 && !active && !target)
             continue;
-        float2 offset = p - (surf.isSprite ? ap.xy : foot.xy);
+        float2 offset = p - foot.xy;
         float dx = offset.x;
         float dy = offset.y;
         if (abs(dx) >= 34.0 || dy <= -50.0 || dy >= 20.0)
@@ -356,22 +355,14 @@ float3 evalCombatantAuras(float2 p, float3 litLin, YoshikawaSurfaceInfo surf, bo
         ap.xy = foot.xy;
         if (!muted)
             add += groundAuraBeam(p, ap, ac, ink, phase, flow);
-        float halo = sacred ? yoshikawaSacredCrestHalo(uv * (1.0 + 0.03 * flow.x), phase)
+        // The sacred glow follows the same depth-tested footprint as the
+        // contact shadow, even while the actor crosses another combatant.
+        float halo = sacred ? pool * (1.0 + 0.08 * flow.x)
                             : (muted ? 0.0 : pool * (0.84 + 0.16 * flow.y));
         add += ac.rgb * (kAuraHalo * halo * ap.w * ink);
-        if (!sacred)
-            continue;
-        if (!muted && dy < 10.0 && dy > -46.0)
-        {
-            float envY = (1.0 - smoothstep(-2.0, 8.0, dy)) * smoothstep(-44.0, -24.0, dy);
-            float2 rayOffset = dx + float2(6.5, -6.5) + flow * smoothstep(0.0, 24.0, -dy) * 1.8;
-            float2 beams = exp(-rayOffset * rayOffset / 14.0);
-            float rays = (beams.x + beams.y) * envY * (0.76 + 0.24 * flow.y);
-            add += ac.rgb * kAuraRays * saturate(rays * ap.w) * ink;
-        }
     }
     // Overlapping beams share one allowance. The composite still applies
     // the stricter per-channel pigment limit after all other lighting.
-    add = min(add, surf.isSprite ? 0.025 : 0.18);
+    add = min(add, 0.12);
     return litLin + (1.0 - min(litLin, float3(0.95, 0.95, 0.95))) * add * saturate(depthWetParams.w);
 }
