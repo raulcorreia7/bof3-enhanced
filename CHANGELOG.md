@@ -9,6 +9,8 @@ All user-visible changes to the port. The format follows
 ### Fixed
 
 - Lighting, weather and widescreen framing stay steady through battles, menus and area changes.
+- Thunder Strike and other split-screen flashes now respect Spell Impact FX and Flash Reduction
+  across both halves of the battle screen.
 
 ## [0.14.1] - 2026-12-29
 
