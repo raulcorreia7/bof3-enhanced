@@ -116,8 +116,8 @@ constexpr float HashToSignedUnit(std::uint32_t h) noexcept
     return unit;
 }
 
-constexpr std::array kUICursorMove{FeedbackStep{0.00F, 0.10F, 0.0F, 0.0F, 0.0F, 18U}};
-constexpr std::array kUICursorTab{FeedbackStep{0.00F, 0.14F, 0.0F, 0.0F, 0.0F, 24U}};
+constexpr std::array kUICursorMove{FeedbackStep{0.00F, 0.12F, 0.0F, 0.0F, 0.0F, 16U}};
+constexpr std::array kUICursorTab{FeedbackStep{0.00F, 0.16F, 0.0F, 0.0F, 0.0F, 18U}};
 constexpr std::array kUIPanelOpen{FeedbackStep{0.04F, 0.18F, 0.0F, 0.0F, 0.0F, 32U}};
 constexpr std::array kUIConfirm{FeedbackStep{0.08F, 0.25F, 0.0F, 0.0F, 0.0F, 36U}};
 constexpr std::array kUIPrimaryConfirm{FeedbackStep{0.12F, 0.30F, 0.0F, 0.0F, 0.0F, 42U}};
@@ -154,9 +154,18 @@ constexpr std::array kUIMasterQuit{
 constexpr std::array kUISort{FeedbackStep{0.05F, 0.20F, 0.0F, 0.0F, 0.0F, 28U}};
 
 constexpr std::array kParryBlock{
-    FeedbackStep{0.24F, 0.72F, 0.20F, 0.40F, 0.45F, 24U},
-    FeedbackStep{0.00F, 0.00F, 0.00F, 0.00F, 0.00F, 18U},
-    FeedbackStep{0.14F, 0.46F, 0.00F, 0.20F, 0.20F, 28U},
+    FeedbackStep{0.00F, 0.78F, 0.18F, 0.46F, 0.40F, 22U},
+    FeedbackStep{0.00F, 0.00F, 0.00F, 0.00F, 0.00F, 24U},
+    FeedbackStep{0.00F, 0.50F, 0.00F, 0.24F, 0.18F, 26U},
+};
+constexpr std::array kBlock{
+    FeedbackStep{0.48F, 0.16F, 0.24F, 0.00F, 0.55F, 48U},
+    FeedbackStep{0.20F, 0.06F, 0.00F, 0.00F, 0.18F, 34U},
+};
+constexpr std::array kCounter{
+    FeedbackStep{0.34F, 0.20F, 0.36F, 0.00F, 0.40F, 34U},
+    FeedbackStep{0.00F, 0.00F, 0.00F, 0.00F, 0.00F, 34U},
+    FeedbackStep{0.42F, 0.68F, 0.00F, 0.48F, 0.70F, 42U},
 };
 constexpr std::array kMiss{
     FeedbackStep{0.02F, 0.14F, 0.00F, 0.00F, 0.00F, 22U},
@@ -166,8 +175,9 @@ constexpr std::array kSpellImpact{
     FeedbackStep{0.18F, 0.22F, 0.00F, 0.00F, 0.25F, 45U},
 };
 constexpr std::array kDragonRevert{
-    FeedbackStep{0.58F, 0.42F, 0.30F, 0.30F, 1.05F, 70U},
-    FeedbackStep{0.24F, 0.18F, 0.10F, 0.10F, 0.35F, 90U},
+    FeedbackStep{0.52F, 0.44F, 0.28F, 0.28F, 0.65F, 85U},
+    FeedbackStep{0.28F, 0.22F, 0.12F, 0.12F, 0.25F, 100U},
+    FeedbackStep{0.12F, 0.06F, 0.00F, 0.00F, 0.00F, 68U},
 };
 constexpr std::array kSuperComboStep{
     FeedbackStep{0.34F, 0.40F, 0.00F, 0.22F, 0.40F, 28U},
@@ -191,27 +201,52 @@ constexpr std::array kFishingNibble{
 };
 
 constexpr std::array kOutgoingHit{
-    FeedbackStep{0.42F, 0.34F, 0.00F, 0.28F, 0.55F, 35U},
-    FeedbackStep{0.12F, 0.06F, 0.00F, 0.00F, 0.15F, 20U},
+    FeedbackStep{0.42F, 0.34F, 0.00F, 0.28F, 0.55F, 36U},
+    FeedbackStep{0.14F, 0.08F, 0.00F, 0.00F, 0.15F, 34U},
+};
+constexpr std::array kOutgoingHeavyHit{
+    FeedbackStep{0.64F, 0.48F, 0.00F, 0.38F, 1.15F, 50U},
+    FeedbackStep{0.30F, 0.18F, 0.00F, 0.12F, 0.45F, 42U},
+    FeedbackStep{0.12F, 0.04F, 0.00F, 0.00F, 0.15F, 34U},
 };
 constexpr std::array kIncomingHit{
-    FeedbackStep{0.42F, 0.22F, 0.32F, 0.00F, 1.15F, 55U},
-    FeedbackStep{0.16F, 0.05F, 0.00F, 0.00F, 0.25F, 30U},
+    FeedbackStep{0.44F, 0.24F, 0.32F, 0.00F, 1.10F, 52U},
+    FeedbackStep{0.18F, 0.08F, 0.00F, 0.00F, 0.24F, 36U},
+};
+constexpr std::array kIncomingHeavyHit{
+    FeedbackStep{0.68F, 0.38F, 0.44F, 0.00F, 1.45F, 55U},
+    FeedbackStep{0.32F, 0.16F, 0.18F, 0.00F, 0.55F, 48U},
+    FeedbackStep{0.14F, 0.06F, 0.00F, 0.00F, 0.18F, 34U},
 };
 constexpr std::array kOutgoingCrit{
-    FeedbackStep{0.80F, 0.68F, 0.00F, 0.45F, 1.80F, 45U},
-    FeedbackStep{0.48F, 0.32F, 0.00F, 0.22F, 0.85F, 45U},
-    FeedbackStep{0.16F, 0.04F, 0.00F, 0.00F, 0.25F, 30U},
+    FeedbackStep{0.80F, 0.68F, 0.00F, 0.45F, 1.75F, 45U},
+    FeedbackStep{0.48F, 0.32F, 0.00F, 0.22F, 0.82F, 45U},
+    FeedbackStep{0.16F, 0.06F, 0.00F, 0.00F, 0.24F, 34U},
 };
 constexpr std::array kIncomingCrit{
-    FeedbackStep{0.88F, 0.52F, 0.55F, 0.00F, 2.10F, 50U},
-    FeedbackStep{0.50F, 0.26F, 0.28F, 0.00F, 1.00F, 55U},
-    FeedbackStep{0.20F, 0.08F, 0.00F, 0.00F, 0.30F, 35U},
+    FeedbackStep{0.88F, 0.52F, 0.55F, 0.00F, 2.05F, 50U},
+    FeedbackStep{0.50F, 0.26F, 0.28F, 0.00F, 0.96F, 55U},
+    FeedbackStep{0.20F, 0.08F, 0.00F, 0.00F, 0.28F, 36U},
 };
 constexpr std::array kSpellCast{FeedbackStep{0.26F, 0.48F, 0.15F, 0.15F, 0.45F, 130U}};
+constexpr std::array kHpRegen{
+    FeedbackStep{0.18F, 0.06F, 0.00F, 0.00F, 0.00F, 68U},
+    FeedbackStep{0.26F, 0.10F, 0.00F, 0.00F, 0.00F, 85U},
+    FeedbackStep{0.12F, 0.04F, 0.00F, 0.00F, 0.00F, 68U},
+};
 constexpr std::array kHeal{
-    FeedbackStep{0.06F, 0.24F, 0.0F, 0.0F, 0.0F, 80U},
-    FeedbackStep{0.04F, 0.14F, 0.0F, 0.0F, 0.0F, 70U},
+    FeedbackStep{0.18F, 0.22F, 0.00F, 0.12F, 0.00F, 34U},
+    FeedbackStep{0.00F, 0.00F, 0.00F, 0.00F, 0.00F, 34U},
+    FeedbackStep{0.30F, 0.38F, 0.00F, 0.25F, 0.00F, 50U},
+    FeedbackStep{0.14F, 0.18F, 0.00F, 0.08F, 0.00F, 34U},
+};
+constexpr std::array kApRestore{
+    FeedbackStep{0.00F, 0.24F, 0.00F, 0.16F, 0.00F, 22U},
+    FeedbackStep{0.00F, 0.12F, 0.00F, 0.08F, 0.00F, 20U},
+};
+constexpr std::array kApDrain{
+    FeedbackStep{0.00F, 0.22F, 0.14F, 0.00F, 0.00F, 24U},
+    FeedbackStep{0.00F, 0.10F, 0.06F, 0.00F, 0.00F, 24U},
 };
 constexpr std::array kRevive{
     FeedbackStep{0.18F, 0.42F, 0.00F, 0.22F, 0.0F, 65U},
@@ -223,16 +258,19 @@ constexpr std::array kStatusInflict{
     FeedbackStep{0.12F, 0.24F, 0.0F, 0.0F, 0.0F, 50U},
 };
 constexpr std::array kStatusRecover{FeedbackStep{0.06F, 0.32F, 0.0F, 0.0F, 0.0F, 60U}};
-constexpr std::array kPoisonTick{FeedbackStep{0.25F, 0.13F, 0.0F, 0.0F, 0.30F, 65U}};
+constexpr std::array kPoisonTick{FeedbackStep{0.25F, 0.13F, 0.0F, 0.0F, 0.30F, 68U}};
 constexpr std::array kHeartbeat{
     FeedbackStep{0.35F, 0.10F, 0.0F, 0.0F, 0.0F, 70U},
     FeedbackStep{0.00F, 0.00F, 0.0F, 0.0F, 0.0F, 90U},
     FeedbackStep{0.22F, 0.06F, 0.0F, 0.0F, 0.0F, 55U},
 };
 constexpr std::array kDragonShift{
-    FeedbackStep{0.42F, 0.32F, 0.30F, 0.30F, 1.35F, 70U},
-    FeedbackStep{0.82F, 0.68F, 0.65F, 0.65F, 2.35F, 140U},
-    FeedbackStep{0.38F, 0.22F, 0.20F, 0.20F, 0.85F, 70U},
+    FeedbackStep{0.20F, 0.12F, 0.10F, 0.10F, 0.08F, 100U},
+    FeedbackStep{0.42F, 0.28F, 0.25F, 0.25F, 0.20F, 100U},
+    FeedbackStep{0.68F, 0.50F, 0.48F, 0.48F, 0.38F, 100U},
+    FeedbackStep{1.00F, 0.92F, 0.90F, 0.90F, 1.00F, 85U},
+    FeedbackStep{0.65F, 0.40F, 0.35F, 0.35F, 0.50F, 120U},
+    FeedbackStep{0.25F, 0.12F, 0.00F, 0.00F, 0.12F, 100U},
 };
 constexpr std::array kBossRoar{
     FeedbackStep{0.38F, 0.20F, 0.28F, 0.28F, 1.30F, 60U},
@@ -411,12 +449,14 @@ constexpr std::uint32_t kCd35Ms = 35U;
 constexpr std::uint32_t kCd40Ms = 40U;
 constexpr std::uint32_t kCd45Ms = 45U;
 constexpr std::uint32_t kCd50Ms = 50U;
+constexpr std::uint32_t kCd55Ms = 55U;
 constexpr std::uint32_t kCd60Ms = 60U;
 constexpr std::uint32_t kCd65Ms = 65U;
 constexpr std::uint32_t kCd70Ms = 70U;
 constexpr std::uint32_t kCd75Ms = 75U;
 constexpr std::uint32_t kCd80Ms = 80U;
 constexpr std::uint32_t kCd90Ms = 90U;
+constexpr std::uint32_t kCd100Ms = 100U;
 constexpr std::uint32_t kCd110Ms = 110U;
 constexpr std::uint32_t kCd120Ms = 120U;
 constexpr std::uint32_t kCd140Ms = 140U;
@@ -426,21 +466,29 @@ constexpr std::uint32_t kCd200Ms = 200U;
 constexpr std::uint32_t kCd250Ms = 250U;
 constexpr std::uint32_t kCd300Ms = 300U;
 constexpr std::uint32_t kCd400Ms = 400U;
+constexpr std::uint32_t kCd500Ms = 500U;
+constexpr std::uint32_t kCd600Ms = 600U;
 constexpr std::uint32_t kCd1800Ms = 1800U;
+
+constexpr std::uint16_t kApEventStatusMask = 2U;
+constexpr std::uint16_t kBlockStatusMask = 1U;
+constexpr std::uint16_t kCounterStatusMask = 2U;
+constexpr float kPassiveRegenMaxIntensity = 0.65F;
+constexpr float kHeavyDamageRatio = 0.40F;
 
 constexpr std::array<FeedbackPattern, static_cast<std::size_t>(Cue::Count)> kFeedbackPatterns = {{
     {Cat::Combat, kPrio3, kCd80Ms, kSpellCast},
-    {Cat::Combat, kPrio8, kCd250Ms, kDragonShift},
+    {Cat::Combat, kPrio8, kCd500Ms, kDragonShift},
     {Cat::Combat, kPrio8, kCd300Ms, kBossRoar},
     {Cat::Minigame, kPrio6, kCd90Ms, kFishingBite},
     {Cat::Field, kPrio3, kCd120Ms, kChestOpen},
     {Cat::Combat, kPrio2, kCd1800Ms, kHeartbeat},
-    {Cat::Combat, kPrio4, kCd45Ms, kOutgoingHit},
-    {Cat::Combat, kPrio6, kCd75Ms, kOutgoingCrit},
-    {Cat::Combat, kPrio5, kCd45Ms, kIncomingHit},
-    {Cat::Combat, kPrio6, kCd75Ms, kIncomingCrit},
+    {Cat::Combat, kPrio4, kCd100Ms, kOutgoingHit},
+    {Cat::Combat, kPrio6, kCd120Ms, kOutgoingCrit},
+    {Cat::Combat, kPrio5, kCd100Ms, kIncomingHit},
+    {Cat::Combat, kPrio6, kCd120Ms, kIncomingCrit},
     {Cat::Combat, kPrio7, kCd120Ms, kPartyKO},
-    {Cat::Combat, kPrio3, kCd80Ms, kHeal},
+    {Cat::Combat, kPrio3, kCd180Ms, kHeal},
     {Cat::Combat, kPrio6, kCd200Ms, kRevive},
     {Cat::Combat, kPrio4, kCd90Ms, kStatusInflict},
     {Cat::Combat, kPrio3, kCd90Ms, kStatusRecover},
@@ -476,8 +524,8 @@ constexpr std::array<FeedbackPattern, static_cast<std::size_t>(Cue::Count)> kFee
     {Cat::Minigame, kPrio4, kCd150Ms, kWoodchopFail},
     {Cat::Minigame, kPrio4, kCd150Ms, kCasinoPayout},
     {Cat::Minigame, kPrio3, kCd200Ms, kFairyNews},
-    {Cat::MenuUI, kPrio1, kCd45Ms, kUICursorMove},
-    {Cat::MenuUI, kPrio1, kCd45Ms, kUICursorTab},
+    {Cat::MenuUI, kPrio1, kCd50Ms, kUICursorMove},
+    {Cat::MenuUI, kPrio1, kCd55Ms, kUICursorTab},
     {Cat::MenuUI, kPrio2, kCd60Ms, kUIPanelOpen},
     {Cat::MenuUI, kPrio2, kCd40Ms, kUIConfirm},
     {Cat::MenuUI, kPrio2, kCd50Ms, kUIPrimaryConfirm},
@@ -492,10 +540,10 @@ constexpr std::array<FeedbackPattern, static_cast<std::size_t>(Cue::Count)> kFee
     {Cat::MenuUI, kPrio3, kCd150Ms, kUIMasterEnroll},
     {Cat::MenuUI, kPrio3, kCd150Ms, kUIMasterQuit},
     {Cat::MenuUI, kPrio2, kCd80Ms, kUISort},
-    {Cat::Combat, kPrio5, kCd65Ms, kParryBlock},
+    {Cat::Combat, kPrio5, kCd80Ms, kParryBlock},
     {Cat::Combat, kPrio2, kCd60Ms, kMiss},
     {Cat::Combat, kPrio5, kCd65Ms, kSpellImpact},
-    {Cat::Combat, kPrio7, kCd200Ms, kDragonRevert},
+    {Cat::Combat, kPrio7, kCd300Ms, kDragonRevert},
     {Cat::Combat, kPrio4, kCd35Ms, kSuperComboStep},
     {Cat::Field, kPrio1, kCd90Ms, kFieldFootstep},
     {Cat::Field, kPrio1, kCd75Ms, kFieldDash},
@@ -503,6 +551,62 @@ constexpr std::array<FeedbackPattern, static_cast<std::size_t>(Cue::Count)> kFee
     {Cat::Field, kPrio3, kCd300Ms, kCampInn},
     {Cat::Minigame, kPrio4, kCd110Ms, kFishingNibble},
 }};
+
+namespace
+{
+
+FeedbackPattern ResolveEventPattern(const runtime::FeedbackEvent& event) noexcept
+{
+    FeedbackPattern pattern = GetFeedbackPattern(event.cue);
+    const bool heavy_hit = (event.style & runtime::kFeedbackFlagSevere) != 0U ||
+                           event.damage_ratio >= kHeavyDamageRatio;
+    switch (event.cue)
+    {
+    case Cue::Heal:
+        if (event.status_mask == kApEventStatusMask)
+        {
+            return {Cat::Combat, kPrio3, kCd90Ms, kApRestore};
+        }
+        if (event.spell_id == 0U && event.intensity <= kPassiveRegenMaxIntensity)
+        {
+            return {Cat::Combat, kPrio3, kCd600Ms, kHpRegen};
+        }
+        break;
+    case Cue::PoisonTick:
+        if (event.status_mask == kApEventStatusMask)
+        {
+            return {Cat::Combat, kPrio3, kCd100Ms, kApDrain};
+        }
+        break;
+    case Cue::OutgoingHit:
+        if (heavy_hit)
+        {
+            return {Cat::Combat, kPrio4, kCd110Ms, kOutgoingHeavyHit};
+        }
+        break;
+    case Cue::IncomingHit:
+        if (heavy_hit)
+        {
+            return {Cat::Combat, kPrio5, kCd110Ms, kIncomingHeavyHit};
+        }
+        break;
+    case Cue::ParryBlock:
+        if (event.status_mask == kBlockStatusMask)
+        {
+            return {Cat::Combat, kPrio5, kCd80Ms, kBlock};
+        }
+        if (event.status_mask == kCounterStatusMask)
+        {
+            return {Cat::Combat, kPrio5, kCd80Ms, kCounter};
+        }
+        break;
+    default:
+        break;
+    }
+    return pattern;
+}
+
+} // namespace
 
 FeedbackPattern GetFeedbackPattern(Cue cue) noexcept
 {
@@ -610,7 +714,7 @@ bool FeedbackMixer::IsTriggerEligible(const runtime::FeedbackEvent& event,
     {
         return false;
     }
-    const FeedbackPattern pattern = GetFeedbackPattern(event.cue);
+    const FeedbackPattern pattern = ResolveEventPattern(event);
     if (pattern.steps.empty() || !CategoryEnabled(pattern.category))
     {
         return false;
@@ -655,7 +759,7 @@ bool FeedbackMixer::Trigger(const runtime::FeedbackEvent& event, std::uint64_t n
         return false;
     }
     const auto cue_index = static_cast<std::size_t>(event.cue);
-    const FeedbackPattern pattern = GetFeedbackPattern(event.cue);
+    const FeedbackPattern pattern = ResolveEventPattern(event);
     const AdvanceResult adv = AdvanceChannels(now_ms);
     const bool is_impact = IsImpactCue(event.cue);
     ChannelState& channel = is_impact ? m_impact : m_bed;

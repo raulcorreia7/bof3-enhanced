@@ -159,21 +159,31 @@ TEST_CASE("feedback multi-step envelopes and shake decay")
     mixer.SetSink(&sink);
     mixer.Configure(runtime::FeedbackSettings{.master_strength = 100, .screen_shake = 100});
 
-    // DragonShift: 70ms attack -> 140ms sustain -> 70ms release -> stop at 280ms.
+    // DragonShift: 6-step rising ramp -> climactic peak -> decay (500ms cooldown, 605ms total).
+    CHECK(runtime::GetFeedbackPattern(runtime::FeedbackCueID::DragonShift).cooldown_ms == 500U);
     CHECK(mixer.Trigger(MakeEvent(runtime::FeedbackCueID::DragonShift), 1000U));
     CHECK(sink.motors.size() == 1U);
-    CHECK(sink.motors[0].ms == 70U);
+    CHECK(sink.motors[0].ms == 100U);
     CHECK((sink.last_shake.first != 0.0F || sink.last_shake.second != 0.0F));
 
-    mixer.Step(1069U);
+    mixer.Step(1099U);
     CHECK(sink.motors.size() == 1U);
-    mixer.Step(1070U);
+    mixer.Step(1100U);
     CHECK(sink.motors.size() == 2U);
-    CHECK(sink.motors[1].ms == 140U);
-    mixer.Step(1210U);
+    CHECK(sink.motors[1].ms == 100U);
+    mixer.Step(1200U);
     CHECK(sink.motors.size() == 3U);
-    CHECK(sink.motors[2].ms == 70U);
-    mixer.Step(1280U);
+    CHECK(sink.motors[2].ms == 100U);
+    mixer.Step(1300U);
+    CHECK(sink.motors.size() == 4U);
+    CHECK(sink.motors[3].ms == 85U);
+    mixer.Step(1385U);
+    CHECK(sink.motors.size() == 5U);
+    CHECK(sink.motors[4].ms == 120U);
+    mixer.Step(1505U);
+    CHECK(sink.motors.size() == 6U);
+    CHECK(sink.motors[5].ms == 100U);
+    mixer.Step(1605U);
     CHECK(!mixer.IsActive());
     CHECK(sink.last_shake.first == 0.0F);
     CHECK(sink.last_shake.second == 0.0F);
@@ -284,23 +294,24 @@ TEST_CASE("feedback same-priority combat hit preemption")
     mixer.SetSink(&sink);
     mixer.Configure(runtime::FeedbackSettings{.master_strength = 100, .screen_shake = 0});
 
-    // OutgoingHit: pri 4, cooldown 45ms, duration 60ms.
+    // OutgoingHit: pri 4, cooldown 100ms, duration 70ms.
+    CHECK(runtime::GetFeedbackPattern(runtime::FeedbackCueID::OutgoingHit).cooldown_ms >= 100U);
     CHECK(mixer.Trigger(MakeEvent(runtime::FeedbackCueID::OutgoingHit), 100U));
     CHECK(sink.motors.size() == 1U);
 
-    // Before cooldown (30ms < 45ms), both same-cue and peer same-priority hit are blocked.
+    // Before cooldown (< 100ms), both same-cue and peer same-priority hit are blocked.
     CHECK(!mixer.Trigger(MakeEvent(runtime::FeedbackCueID::OutgoingHit), 130U));
-    CHECK(!mixer.Trigger(MakeEvent(runtime::FeedbackCueID::OutgoingHit), 130U));
+    CHECK(!mixer.Trigger(MakeEvent(runtime::FeedbackCueID::OutgoingHit), 199U));
     CHECK(sink.motors.size() == 1U);
 
-    // At 45ms (cooldown elapsed, envelope still active < 60ms), same-priority hits preempt.
-    CHECK(mixer.Trigger(MakeEvent(runtime::FeedbackCueID::OutgoingHit), 145U));
+    // At 100ms elapsed (cooldown met), OutgoingHit triggers cleanly.
+    CHECK(mixer.Trigger(MakeEvent(runtime::FeedbackCueID::OutgoingHit), 200U));
     CHECK(sink.motors.size() == 2U);
-    CHECK(mixer.Trigger(MakeEvent(runtime::FeedbackCueID::OutgoingHit), 190U));
+    CHECK(mixer.Trigger(MakeEvent(runtime::FeedbackCueID::OutgoingHit), 300U));
     CHECK(sink.motors.size() == 3U);
 
     // Non-combat-hit same-priority cues still do not preempt active envelopes.
-    mixer.Step(300U);
+    mixer.Step(500U);
     CHECK(!mixer.IsActive());
     CHECK(mixer.Trigger(MakeEvent(runtime::FeedbackCueID::UISave), 500U));
     CHECK(!mixer.Trigger(MakeEvent(runtime::FeedbackCueID::UIMasterQuit), 650U));
@@ -438,8 +449,8 @@ TEST_CASE("feedback rapid multi-hit combo escalates intensity")
     mixer.Configure(runtime::FeedbackSettings{.master_strength = 100, .screen_shake = 0});
 
     CHECK(mixer.Trigger(MakeEvent(runtime::FeedbackCueID::OutgoingHit, 0.50F), 100U));
-    CHECK(mixer.Trigger(MakeEvent(runtime::FeedbackCueID::OutgoingHit, 0.50F), 150U));
     CHECK(mixer.Trigger(MakeEvent(runtime::FeedbackCueID::OutgoingHit, 0.50F), 200U));
+    CHECK(mixer.Trigger(MakeEvent(runtime::FeedbackCueID::OutgoingHit, 0.50F), 300U));
 
     CHECK(sink.motors.size() == 3U);
     if (sink.motors.size() < 3U)
@@ -472,7 +483,7 @@ TEST_CASE("feedback two-channel bed resumes after foreground impact")
     CHECK(sink.motors[0].low == bed_low);
     CHECK(sink.motors[0].high == bed_high);
 
-    // OutgoingHit runs on impact (35ms + 20ms = 55ms, ending at 155ms) without blocking or
+    // OutgoingHit runs on impact (36ms + 34ms = 70ms, ending at 170ms) without blocking or
     // killing SpellCast (ending at 230ms).
     CHECK(mixer.Trigger(MakeEvent(runtime::FeedbackCueID::OutgoingHit), 100U));
     CHECK(sink.motors.size() == 2U);
@@ -484,15 +495,15 @@ TEST_CASE("feedback two-channel bed resumes after foreground impact")
     CHECK(sink.motors[1].high == bed_high);
     CHECK(sink.stops == 0);
 
-    // Impact advances to release step at 135ms; composite drops back to bed levels.
-    mixer.Step(135U);
+    // Impact advances to release step at 136ms; composite drops back to bed levels.
+    mixer.Step(136U);
     CHECK(mixer.IsActive());
     CHECK(sink.stops == 0);
     CHECK(sink.motors.back().low == bed_low);
     CHECK(sink.motors.back().high == bed_high);
 
-    // Impact expires at 155ms; SpellCast bed remains active with no StopAll().
-    mixer.Step(155U);
+    // Impact expires at 170ms; SpellCast bed remains active with no StopAll().
+    mixer.Step(170U);
     CHECK(mixer.IsActive());
     CHECK(mixer.ActivePriority() == 3U);
     CHECK(sink.stops == 0);
@@ -625,6 +636,198 @@ TEST_CASE("feedback unknown flavor nibble falls back to default")
     CHECK(fallback_motor.high == base_motor.high);
     CHECK(fallback_shake.first == base_shake.first);
     CHECK(fallback_shake.second == base_shake.second);
+}
+
+TEST_CASE("feedback calibrated HP/AP/Regen, DragonShift, Parry/Block/Counter, and menu envelopes")
+{
+    // 1. DragonShift 6-step rising ramp -> climactic peak -> decay, ERM-safe, 500ms cooldown.
+    const auto shift = runtime::GetFeedbackPattern(runtime::FeedbackCueID::DragonShift);
+    CHECK(shift.cooldown_ms == 500U);
+    CHECK(shift.steps.size() == 6U);
+    for (const auto& s : shift.steps)
+    {
+        if (s.low > 0.0F)
+        {
+            CHECK(s.ms >= 34U);
+        }
+    }
+    CHECK(shift.steps[0].low == doctest::Approx(0.20F));
+    CHECK(shift.steps[3].low == doctest::Approx(1.00F));
+    CHECK(shift.steps[3].ms == 85U);
+    CHECK(shift.steps[5].low == doctest::Approx(0.25F));
+    CHECK(shift.steps[5].ms == 100U);
+
+    // 2. DragonRevert ERM-safe descending release.
+    const auto revert = runtime::GetFeedbackPattern(runtime::FeedbackCueID::DragonRevert);
+    CHECK(revert.cooldown_ms == 300U);
+    CHECK(revert.steps.size() == 3U);
+    for (const auto& s : revert.steps)
+    {
+        if (s.low > 0.0F)
+        {
+            CHECK(s.ms >= 34U);
+        }
+    }
+    CHECK(revert.steps.front().low > revert.steps.back().low);
+
+    // 3. Menu cursor micro-tick: <=20ms high-motor-only, cooldown >= 50ms.
+    const auto cursor = runtime::GetFeedbackPattern(runtime::FeedbackCueID::UICursorMove);
+    CHECK(cursor.cooldown_ms >= 50U);
+    CHECK(cursor.steps.size() == 1U);
+    CHECK(cursor.steps[0].low == 0.0F);
+    CHECK(cursor.steps[0].high > 0.0F);
+    CHECK(cursor.steps[0].ms <= 20U);
+
+    // 4. HP Regen (passive Heal <= 0.65F, no spell/status): low-dominant warm swell, zero shake,
+    // 600ms cooldown.
+    {
+        SpyFeedbackSink sink;
+        runtime::FeedbackMixer mixer;
+        mixer.SetSink(&sink);
+        mixer.Configure(runtime::FeedbackSettings{.master_strength = 100, .screen_shake = 100});
+        auto ev = MakeEvent(runtime::FeedbackCueID::Heal, 0.60F);
+        CHECK(mixer.Trigger(ev, 1000U));
+        CHECK(sink.motors.size() == 1U);
+        CHECK(sink.motors[0].low > sink.motors[0].high);
+        CHECK(sink.motors[0].ms == 68U);
+        CHECK(sink.last_shake.first == 0.0F);
+        CHECK(sink.last_shake.second == 0.0F);
+        mixer.Step(1068U);
+        CHECK(sink.motors.size() == 2U);
+        CHECK(sink.motors[1].ms == 85U);
+        mixer.Step(1153U);
+        CHECK(sink.motors.size() == 3U);
+        CHECK(sink.motors[2].ms == 68U);
+        mixer.Step(1221U);
+        CHECK(!mixer.IsActive());
+        CHECK(!mixer.Trigger(ev, 1599U));
+        CHECK(mixer.Trigger(ev, 1600U));
+    }
+
+    // 5. HP Gain / Heal (active Heal > 0.65F): ascending double-pulse, 180ms cooldown.
+    {
+        SpyFeedbackSink sink;
+        runtime::FeedbackMixer mixer;
+        mixer.SetSink(&sink);
+        mixer.Configure(runtime::FeedbackSettings{.master_strength = 100, .screen_shake = 100});
+        const auto heal_pat = runtime::GetFeedbackPattern(runtime::FeedbackCueID::Heal);
+        CHECK(heal_pat.cooldown_ms == 180U);
+        CHECK(heal_pat.steps.size() == 4U);
+        CHECK(heal_pat.steps[0].ms == 34U);
+        CHECK(heal_pat.steps[1].low == 0.0F);
+        CHECK(heal_pat.steps[2].low > heal_pat.steps[0].low);
+        CHECK(heal_pat.steps[2].ms == 50U);
+        CHECK(heal_pat.steps[3].ms == 34U);
+        auto ev = MakeEvent(runtime::FeedbackCueID::Heal, 1.0F);
+        CHECK(mixer.Trigger(ev, 1000U));
+        CHECK(sink.last_shake.first == 0.0F);
+        CHECK(!mixer.Trigger(ev, 1179U));
+        CHECK(mixer.Trigger(ev, 1180U));
+    }
+
+    // 6. AP Restore (Heal with status_mask == 2, even at regen intensity 0.60F): pure high-motor
+    // + trigR, 90ms cooldown.
+    {
+        SpyFeedbackSink sink;
+        runtime::FeedbackMixer mixer;
+        mixer.SetSink(&sink);
+        mixer.Configure(runtime::FeedbackSettings{.master_strength = 100, .screen_shake = 100});
+        auto ev = MakeEvent(runtime::FeedbackCueID::Heal, 0.60F);
+        ev.status_mask = 2U;
+        CHECK(mixer.Trigger(ev, 1000U));
+        CHECK(sink.motors[0].low == 0U);
+        CHECK(sink.motors[0].high > 0U);
+        CHECK(sink.triggers[0].right > 0U);
+        CHECK(sink.triggers[0].left == 0U);
+        CHECK(sink.last_shake.first == 0.0F);
+        mixer.Step(1050U);
+        CHECK(!mixer.Trigger(ev, 1089U));
+        CHECK(mixer.Trigger(ev, 1090U));
+    }
+
+    // 7. AP Drain (PoisonTick with status_mask == 2): pure high-motor + trigL, 100ms cooldown.
+    {
+        SpyFeedbackSink sink;
+        runtime::FeedbackMixer mixer;
+        mixer.SetSink(&sink);
+        mixer.Configure(runtime::FeedbackSettings{.master_strength = 100, .screen_shake = 100});
+        auto ev = MakeEvent(runtime::FeedbackCueID::PoisonTick, 1.0F);
+        ev.status_mask = 2U;
+        CHECK(mixer.Trigger(ev, 1000U));
+        CHECK(sink.motors[0].low == 0U);
+        CHECK(sink.motors[0].high > 0U);
+        CHECK(sink.triggers[0].left > 0U);
+        CHECK(sink.triggers[0].right == 0U);
+        mixer.Step(1060U);
+        CHECK(!mixer.Trigger(ev, 1099U));
+        CHECK(mixer.Trigger(ev, 1100U));
+    }
+
+    // 8. 3-tier HP Loss / Damage envelopes (Normal < Heavy < Crit), all cooldown >= 100ms, ERM
+    // low >= 34ms.
+    {
+        auto peak_low = [](runtime::FeedbackEvent ev)
+        {
+            SpyFeedbackSink sink;
+            runtime::FeedbackMixer mixer;
+            mixer.SetSink(&sink);
+            mixer.Configure(runtime::FeedbackSettings{.master_strength = 100, .screen_shake = 0});
+            CHECK(mixer.Trigger(ev, 1000U));
+            return sink.motors.empty() ? std::uint16_t{0U} : sink.motors[0].low;
+        };
+        const auto norm = peak_low(MakeEvent(runtime::FeedbackCueID::IncomingHit, 0.80F));
+        auto heavy_ev = MakeEvent(runtime::FeedbackCueID::IncomingHit, 0.80F);
+        heavy_ev.damage_ratio = 0.50F;
+        const auto heavy = peak_low(heavy_ev);
+        const auto crit = peak_low(MakeEvent(runtime::FeedbackCueID::IncomingCrit, 0.80F));
+        CHECK(heavy > norm);
+        CHECK(crit > heavy);
+        for (const auto cue :
+             {runtime::FeedbackCueID::OutgoingHit, runtime::FeedbackCueID::IncomingHit,
+              runtime::FeedbackCueID::OutgoingCrit, runtime::FeedbackCueID::IncomingCrit})
+        {
+            const auto pat = runtime::GetFeedbackPattern(cue);
+            CHECK(pat.cooldown_ms >= 100U);
+            for (const auto& s : pat.steps)
+            {
+                if (s.low > 0.0F)
+                {
+                    CHECK(s.ms >= 34U);
+                }
+            }
+        }
+    }
+
+    // 9. Parry (high-only metallic) vs Block (low-dominant dull) vs Counter (L->R tacton).
+    {
+        SpyFeedbackSink sink;
+        runtime::FeedbackMixer mixer;
+        mixer.SetSink(&sink);
+        mixer.Configure(runtime::FeedbackSettings{.master_strength = 100, .screen_shake = 0});
+
+        auto parry = MakeEvent(runtime::FeedbackCueID::ParryBlock, 1.0F);
+        parry.status_mask = 0U;
+        CHECK(mixer.Trigger(parry, 1000U));
+        CHECK(sink.motors[0].low == 0U);
+        CHECK(sink.motors[0].high > 0U);
+
+        sink.Clear();
+        mixer.Step(1200U);
+        auto block = MakeEvent(runtime::FeedbackCueID::ParryBlock, 1.0F);
+        block.status_mask = 1U;
+        CHECK(mixer.Trigger(block, 1200U));
+        CHECK(sink.motors[0].low > sink.motors[0].high);
+        CHECK(sink.motors[0].ms >= 34U);
+
+        sink.Clear();
+        mixer.Step(1400U);
+        auto counter = MakeEvent(runtime::FeedbackCueID::ParryBlock, 1.0F);
+        counter.status_mask = 2U;
+        CHECK(mixer.Trigger(counter, 1400U));
+        CHECK(sink.triggers[0].left > sink.triggers[0].right);
+        mixer.Step(1468U);
+        CHECK(sink.triggers.back().right > sink.triggers.back().left);
+    }
 }
 
 #if defined(ENGINE_HAS_SDL)
@@ -1499,6 +1702,84 @@ TEST_CASE("feedback PR 262: elemental weapons, animated motifs, AoE serial, Tiam
     platform::gfx::SyncVisualFxLightControls({});
     platform::gfx::ClearParticles();
     platform::gfx::ClearRenderLightImpulses();
+    platform::gfx::ClearWeatherModOverrides();
+}
+
+TEST_CASE("visual_feedback minimal Okabe-Ito HP/AP/Regen and 3-beat DragonShift motifs")
+{
+    platform::gfx::ClearWeatherModOverrides();
+    platform::gfx::ClearRenderLightImpulses();
+    platform::gfx::ClearBattleImpactPulses();
+    platform::gfx::SetRenderImpulsesEnabled(true);
+    platform::gfx::SetWeatherVanillaDisabled(false);
+
+    // HP Regen: 4 gentle rising HolyMote particles + soft localized impulse (<= 0.15).
+    platform::gfx::ClearParticles();
+    runtime::FeedbackEvent regen{};
+    regen.cue = runtime::FeedbackCueID::Heal;
+    regen.intensity = 0.60F;
+    regen.screen_x = 120;
+    regen.screen_y = 140;
+    runtime::DispatchVisualFeedbackEvent(regen, 2, 2, 0);
+    CHECK(platform::gfx::ActiveParticleCount() == 4U);
+    CHECK(platform::gfx::ActiveRenderLightImpulseCount() == 1U);
+
+    // HP Gain: 6-8 motes + base ImpactRing.
+    platform::gfx::ClearParticles();
+    platform::gfx::ClearRenderLightImpulses();
+    runtime::FeedbackEvent heal{};
+    heal.cue = runtime::FeedbackCueID::Heal;
+    heal.intensity = 1.0F;
+    heal.screen_x = 120;
+    heal.screen_y = 140;
+    runtime::DispatchVisualFeedbackEvent(heal, 2, 2, 0);
+    CHECK(platform::gfx::ActiveParticleCount() >= 7U);
+    CHECK(platform::gfx::ActiveParticleCount() <= 9U);
+
+    // AP Regen (intensity 0.60F, status_mask == 2U) must emit ChrysmSparkle AP motif, NOT HP regen.
+    platform::gfx::ClearParticles();
+    runtime::FeedbackEvent ap_regen{};
+    ap_regen.cue = runtime::FeedbackCueID::Heal;
+    ap_regen.intensity = 0.60F;
+    ap_regen.status_mask = 2U;
+    ap_regen.screen_x = 120;
+    ap_regen.screen_y = 140;
+    runtime::DispatchVisualFeedbackEvent(ap_regen, 2, 2, 0);
+    platform::gfx::StepWeatherParticles(0.05F);
+    std::array<platform::gfx::WeatherParticleVertex, 256> verts{};
+    const std::size_t ap_n =
+        platform::gfx::FillParticleVertices(verts.data(), verts.size(), 320.0F, 240.0F);
+    CHECK(ap_n >= platform::gfx::kVerticesPerWeatherParticle);
+    CHECK(static_cast<int>(std::floor(verts[0].kind)) ==
+          static_cast<int>(platform::gfx::ParticleKind::ChrysmSparkle));
+
+    // AP Drain (PoisonTick, status_mask == 2U): 3-4 VoidWisp descending wisps.
+    platform::gfx::ClearParticles();
+    runtime::FeedbackEvent ap_drain{};
+    ap_drain.cue = runtime::FeedbackCueID::PoisonTick;
+    ap_drain.status_mask = 2U;
+    ap_drain.screen_x = 120;
+    ap_drain.screen_y = 140;
+    runtime::DispatchVisualFeedbackEvent(ap_drain, 2, 2, 0);
+    CHECK(platform::gfx::ActiveParticleCount() >= 3U);
+    CHECK(platform::gfx::ActiveParticleCount() <= 4U);
+
+    // DragonShift 3-beat choreography keeps wave bounded (<= 0.50F WCAG flash safety).
+    platform::gfx::ClearParticles();
+    platform::gfx::ClearBattleImpactPulses();
+    runtime::FeedbackEvent shift{};
+    shift.cue = runtime::FeedbackCueID::DragonShift;
+    shift.form_genes = 4U; // True Kaiser
+    shift.screen_x = 160;
+    shift.screen_y = 120;
+    runtime::DispatchVisualFeedbackEvent(shift, 2, 2, 0);
+    platform::gfx::ActiveBattleImpactPulse pulse{};
+    CHECK(platform::gfx::QueryPeakBattleImpactPulse(pulse));
+    CHECK(pulse.intensity <= 0.50F + 0.0001F);
+
+    platform::gfx::ClearParticles();
+    platform::gfx::ClearRenderLightImpulses();
+    platform::gfx::ClearBattleImpactPulses();
     platform::gfx::ClearWeatherModOverrides();
 }
 #endif
