@@ -50,10 +50,10 @@ kept = "sha1.hpp"
 tree_sha256 = "866fc604334d78d25afa2370776a582d81895e2c25a71ff17b65d10266e58204"
 
 [stb]
-version = "stb_image 2.30, stb_rect_pack 1.02, stb_truetype 1.28"
+version = "stb_rect_pack 1.02, stb_truetype 1.28"
 url = "https://github.com/nothings/stb"
-kept = "stb_image.h, stb_rect_pack.h, stb_truetype.h, stb_impl.c and LICENSE"
-tree_sha256 = "14b5dffd15539ecf62ce0d949f4689ed7ea92dc06a9c777bbd6e1cc2899bf62f"
+kept = "stb_rect_pack.h, stb_truetype.h, stb_impl.c and LICENSE"
+tree_sha256 = "9ad0e0c207c4c8571821d61858a6a847fc47ac0b5be1572758d83c93aa13f729"
 
 [doctest]
 version = "2.5.3"

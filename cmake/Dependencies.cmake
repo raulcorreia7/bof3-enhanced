@@ -120,9 +120,6 @@ if(BOF3_ENHANCED OR BUILD_TESTING)
             message(STATUS "PhysFS not found; using built-in AssetSource VFS fallback")
         endif()
     endif()
-    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb/stb_image.h")
-        set(ENHANCED_STB_IMAGE_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb")
-    endif()
 endif()
 
 # libzip 1.12.1 (BSD-3-Clause) reads PK4 packs. third_party/vendor.toml records the vendored sources.

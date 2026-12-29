@@ -59,8 +59,6 @@ if(BOF3_MD4C_TARGET)
 endif()
 if(TARGET stb)
     target_link_libraries(ui_toolkit PRIVATE stb)
-elseif(TARGET stb_image)
-    target_link_libraries(ui_toolkit PRIVATE stb_image)
 endif()
 bof3_reuse_pch(settings ui_toolkit)
 

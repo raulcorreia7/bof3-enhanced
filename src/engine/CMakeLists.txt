@@ -138,10 +138,6 @@ if(TARGET wuffs::wuffs)
     target_link_libraries(image_decode PRIVATE wuffs::wuffs)
     target_compile_definitions(image_decode PRIVATE ENGINE_HAS_WUFFS=1)
 endif()
-if(TARGET stb_image)
-    target_link_libraries(image_decode PRIVATE stb_image)
-    target_compile_definitions(image_decode PRIVATE ENGINE_HAS_STB_IMAGE=1)
-endif()
 
 bof3_add_library(
     engine_core
@@ -168,10 +164,6 @@ if(ENHANCED_HAS_PHYSFS)
     target_compile_definitions(engine_core PRIVATE ENGINE_HAS_PHYSFS=1)
 else()
     target_sources(engine_core PRIVATE assets/asset_source_fallback.cpp)
-endif()
-if(TARGET stb_image)
-    target_link_libraries(engine_core PRIVATE stb_image)
-    target_compile_definitions(engine_core PRIVATE ENGINE_HAS_STB_IMAGE=1)
 endif()
 if(ENHANCED_HAS_SDL)
     target_sources(

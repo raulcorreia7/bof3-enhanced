@@ -56,7 +56,7 @@ struct TextureDecodeCacheStats
 };
 
 // Bounded O(1) LRU cache of pre-decoded RGBA8888 mod textures with off-thread
-// decode on DiskWorker via media::DecodeRgba (stb_image).
+// decode on DiskWorker via media::DecodeRgba (Wuffs).
 class TextureDecodeCache final : public std::enable_shared_from_this<TextureDecodeCache>
 {
 public:
