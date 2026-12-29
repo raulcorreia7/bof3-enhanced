@@ -1,3 +1,4 @@
+#include "engine/ui/provider/game_ui_texture_bridge.h"
 #include "engine/ui/provider/overlay_rml_internal.h"
 #include "engine/ui/toolkit/font_atlas.h"
 
@@ -81,12 +82,14 @@ class ScopedHostBindings
 {
 public:
     ScopedHostBindings(RmlGlobalRuntime& runtime, OverlayFileLoader loader,
-                       const std::string& theme_tokens_rcss, double elapsed) noexcept
+                       GameUiTextureBridge* texture_bridge, const std::string& theme_tokens_rcss,
+                       double elapsed) noexcept
         : m_runtime(runtime)
     {
         m_runtime.files.SetLoader(loader);
         m_runtime.files.SetVirtualThemeTokensRcss(theme_tokens_rcss);
         m_runtime.font.SetFileLoader(loader);
+        m_runtime.render.SetTextureBridge(texture_bridge);
         m_runtime.system.SetElapsed(elapsed);
     }
 
@@ -94,6 +97,7 @@ public:
     {
         m_runtime.files.SetLoader(OverlayFileLoader{});
         m_runtime.font.SetFileLoader(OverlayFileLoader{});
+        m_runtime.render.SetTextureBridge(nullptr);
     }
 
     ScopedHostBindings(const ScopedHostBindings&) = delete;
@@ -136,7 +140,37 @@ public:
     RmlUiOverlayHost(const RmlUiOverlayHost&) = delete;
     RmlUiOverlayHost& operator=(const RmlUiOverlayHost&) = delete;
 
-    void SetFileLoader(OverlayFileLoader loader) noexcept override { m_file_loader = loader; }
+    void SetFileLoader(OverlayFileLoader loader) noexcept override
+    {
+        m_file_loader = loader;
+        m_default_texture_bridge.SetFileLoader(loader);
+    }
+
+    void SetTextureBridge(GameUiTextureBridge* bridge) noexcept override
+    {
+        m_external_texture_bridge = bridge;
+        ++m_content_generation;
+        if (m_initialized && m_context != nullptr)
+        {
+            auto& runtime = GlobalRmlRuntime();
+            std::scoped_lock lock{runtime.mutex};
+            Rml::ReleaseTextures();
+        }
+    }
+
+    void SetReplacementGate(OverlayReplacementGate gate) noexcept override
+    {
+        m_replacement_gate = gate;
+        m_replacement_gate_active = true;
+        ++m_content_generation;
+    }
+
+    void ClearReplacementGate() noexcept override
+    {
+        m_replacement_gate = OverlayReplacementGate{};
+        m_replacement_gate_active = false;
+        ++m_content_generation;
+    }
 
     [[nodiscard]] bool Initialize(std::int32_t viewport_width, std::int32_t viewport_height,
                                   std::string_view context_name) override
@@ -158,7 +192,8 @@ public:
         {
             name += "#" + std::to_string(runtime.next_context_id++);
         }
-        ScopedHostBindings bindings{runtime, m_file_loader, m_theme_tokens_rcss, m_elapsed};
+        ScopedHostBindings bindings{runtime, m_file_loader, ActiveTextureBridge(),
+                                    m_theme_tokens_rcss, m_elapsed};
         m_context = Rml::CreateContext(name, Rml::Vector2i{w, h});
         if (m_context == nullptr)
         {
@@ -184,7 +219,8 @@ public:
         std::scoped_lock lock{runtime.mutex};
         if (m_context != nullptr)
         {
-            ScopedHostBindings bindings{runtime, m_file_loader, m_theme_tokens_rcss, m_elapsed};
+            ScopedHostBindings bindings{runtime, m_file_loader, ActiveTextureBridge(),
+                                        m_theme_tokens_rcss, m_elapsed};
             m_context->UnloadAllDocuments();
             Rml::RemoveContext(m_context_name);
             m_context = nullptr;
@@ -263,7 +299,8 @@ public:
         }
         auto& runtime = GlobalRmlRuntime();
         std::scoped_lock lock{runtime.mutex};
-        ScopedHostBindings bindings{runtime, m_file_loader, m_theme_tokens_rcss, m_elapsed};
+        ScopedHostBindings bindings{runtime, m_file_loader, ActiveTextureBridge(),
+                                    m_theme_tokens_rcss, m_elapsed};
         const bool ok = Rml::LoadFontFace(Rml::String{font_path}, fallback_face);
         if (ok)
         {
@@ -309,7 +346,8 @@ public:
         }
         auto& runtime = GlobalRmlRuntime();
         std::scoped_lock lock{runtime.mutex};
-        ScopedHostBindings bindings{runtime, m_file_loader, m_theme_tokens_rcss, m_elapsed};
+        ScopedHostBindings bindings{runtime, m_file_loader, ActiveTextureBridge(),
+                                    m_theme_tokens_rcss, m_elapsed};
         Rml::ElementDocument* doc = m_context->LoadDocument(Rml::String{document_path});
         if (doc == nullptr)
         {
@@ -329,7 +367,8 @@ public:
         }
         auto& runtime = GlobalRmlRuntime();
         std::scoped_lock lock{runtime.mutex};
-        ScopedHostBindings bindings{runtime, m_file_loader, m_theme_tokens_rcss, m_elapsed};
+        ScopedHostBindings bindings{runtime, m_file_loader, ActiveTextureBridge(),
+                                    m_theme_tokens_rcss, m_elapsed};
         Rml::ElementDocument* doc = m_context->LoadDocumentFromMemory(Rml::String{document_markup});
         if (doc == nullptr)
         {
@@ -349,7 +388,8 @@ public:
         }
         auto& runtime = GlobalRmlRuntime();
         std::scoped_lock lock{runtime.mutex};
-        ScopedHostBindings bindings{runtime, m_file_loader, m_theme_tokens_rcss, m_elapsed};
+        ScopedHostBindings bindings{runtime, m_file_loader, ActiveTextureBridge(),
+                                    m_theme_tokens_rcss, m_elapsed};
         m_context->UnloadAllDocuments();
         ++m_content_generation;
     }
@@ -404,9 +444,21 @@ public:
         {
             return;
         }
+        if (m_replacement_gate_active &&
+            !m_replacement_gate.AllowsRmlUiRender(m_binding.layout_style))
+        {
+            // Strict zero-pixel bypass: native game UI owns the screen or Vanilla/Classic is
+            // active, so RmlUi must emit zero commands and zero pixels.
+            out_frame.cached_viewport_width = m_viewport_width;
+            out_frame.cached_viewport_height = m_viewport_height;
+            out_frame.cached_content_generation = m_content_generation;
+            out_frame.valid = true;
+            return;
+        }
         auto& runtime = GlobalRmlRuntime();
         std::scoped_lock lock{runtime.mutex};
-        ScopedHostBindings bindings{runtime, m_file_loader, m_theme_tokens_rcss, m_elapsed};
+        ScopedHostBindings bindings{runtime, m_file_loader, ActiveTextureBridge(),
+                                    m_theme_tokens_rcss, m_elapsed};
         m_context->Update();
         runtime.render.BeginFrame(out_frame);
         m_context->Render();
@@ -415,7 +467,17 @@ public:
     }
 
 private:
+    [[nodiscard]] GameUiTextureBridge* ActiveTextureBridge() noexcept
+    {
+        return m_external_texture_bridge != nullptr ? m_external_texture_bridge
+                                                    : &m_default_texture_bridge;
+    }
+
     OverlayFileLoader m_file_loader{};
+    GameUiTextureBridge m_default_texture_bridge{};
+    GameUiTextureBridge* m_external_texture_bridge = nullptr;
+    OverlayReplacementGate m_replacement_gate{};
+    bool m_replacement_gate_active = false;
     OverlayStyleBinding m_binding{};
     std::string m_theme_tokens_rcss;
     Rml::String m_context_name;
@@ -447,6 +509,24 @@ public:
     void SetFileLoader(OverlayFileLoader loader) noexcept override
     {
         m_host->SetFileLoader(loader);
+    }
+
+    void SetTextureBridge(GameUiTextureBridge* bridge) noexcept override
+    {
+        m_host->SetTextureBridge(bridge);
+        m_frame_cache.InvalidateCache();
+    }
+
+    void SetReplacementGate(OverlayReplacementGate gate) noexcept override
+    {
+        m_host->SetReplacementGate(gate);
+        m_frame_cache.InvalidateCache();
+    }
+
+    void ClearReplacementGate() noexcept override
+    {
+        m_host->ClearReplacementGate();
+        m_frame_cache.InvalidateCache();
     }
 
     [[nodiscard]] bool Initialize(const UIFrame& frame) override

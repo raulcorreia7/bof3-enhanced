@@ -17,6 +17,8 @@
 namespace ui
 {
 
+class GameUiTextureBridge;
+
 inline constexpr std::string_view kThemeTokensRcssPath = "ui/theme_tokens.rcss";
 inline constexpr std::string_view kConfirmModalRcssPath = "ui/confirm_modal.rcss";
 inline constexpr std::string_view kConfirmModalRmlPath = "ui/confirm_modal.rml";
@@ -25,6 +27,27 @@ enum class OverlayProviderKind : std::uint8_t
 {
     NativeCanvas = 0U,
     RmlUi = 1U,
+};
+
+enum class OverlayRenderAuthority : std::uint8_t
+{
+    GameNativeOnly = 0U,
+    RmlUiExclusive = 1U,
+};
+
+struct OverlayReplacementGate
+{
+    OverlayRenderAuthority authority = OverlayRenderAuthority::GameNativeOnly;
+    std::uint32_t replaced_screen_mask = 0U;
+    bool native_draw_suppressed = false;
+    bool game_state_bound = false;
+
+    [[nodiscard]] constexpr bool AllowsRmlUiRender(UILayoutStyle layout_style) const noexcept
+    {
+        return authority == OverlayRenderAuthority::RmlUiExclusive &&
+               layout_style != UILayoutStyle::Classic && replaced_screen_mask != 0U &&
+               native_draw_suppressed && game_state_bound;
+    }
 };
 
 struct OverlayVertex
@@ -183,6 +206,12 @@ public:
 
     virtual void SetFileLoader(OverlayFileLoader loader) noexcept = 0;
 
+    virtual void SetTextureBridge(GameUiTextureBridge* bridge) noexcept { (void)bridge; }
+
+    virtual void SetReplacementGate(OverlayReplacementGate gate) noexcept { (void)gate; }
+
+    virtual void ClearReplacementGate() noexcept {}
+
     [[nodiscard]] virtual bool Initialize(std::int32_t viewport_width, std::int32_t viewport_height,
                                           std::string_view context_name = "main") = 0;
     virtual void Shutdown() noexcept = 0;
@@ -223,6 +252,13 @@ public:
     [[nodiscard]] virtual bool IsAvailable() const noexcept = 0;
 
     virtual void SetFileLoader(OverlayFileLoader loader) noexcept = 0;
+
+    virtual void SetTextureBridge(GameUiTextureBridge* bridge) noexcept { (void)bridge; }
+
+    virtual void SetReplacementGate(OverlayReplacementGate gate) noexcept { (void)gate; }
+
+    virtual void ClearReplacementGate() noexcept {}
+
     [[nodiscard]] virtual bool Initialize(const UIFrame& frame) = 0;
     virtual void Shutdown() noexcept = 0;
     [[nodiscard]] virtual bool IsInitialized() const noexcept = 0;
@@ -257,6 +293,8 @@ public:
     [[nodiscard]] bool IsAvailable() const noexcept override { return true; }
 
     void SetFileLoader(OverlayFileLoader loader) noexcept override;
+    void SetReplacementGate(OverlayReplacementGate gate) noexcept override;
+    void ClearReplacementGate() noexcept override;
     [[nodiscard]] bool Initialize(const UIFrame& frame) override;
     void Shutdown() noexcept override;
 
@@ -288,6 +326,8 @@ public:
 
 private:
     OverlayFileLoader m_loader{};
+    OverlayReplacementGate m_replacement_gate{};
+    bool m_replacement_gate_active = false;
     OverlayStyleBinding m_binding{};
     OverlayStack m_stack{};
     OverlayFrameOutput m_last_frame{};
