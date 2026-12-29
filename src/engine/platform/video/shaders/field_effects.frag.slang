@@ -27,7 +27,7 @@ cbuffer FieldModUbo
     float4 fogParams;
     float4 tintParams;    // rgb = albedo tint, w = linear input
     float4 reflectParams; // x=strength, y=ripple, z=zone_mask (bit0=water, bit1=wet_floor), w=hdr_active
-    float4 styleParams;   // weather mode, strength (<0 static), time variant, foot Z (0 unknown, -1 no depth)
+    float4 styleParams;   // weather mode, strength (<0 CPU particles or muted), time variant, foot Z (0 unknown, -1 no depth)
     float4 fxScale;       // x=diorama_details, y=scene_detail, z=water_effects, w=ambient_particles
     float4 ambientTint;   // linear RGB shade filter, w=present
     float4 keyTint;       // linear RGB light filter, w=present
@@ -79,6 +79,7 @@ float4 shadeField(FragmentInput input)
     float visibility = smoothstep(0.04, 0.20, max3(base));
     int flags = int(params.x);
     int region = flags & 15;
+    int mode = int(styleParams.x + 0.5);
     float t = params.y / 30.0;
     int palette = (flags >> 11) & 15;
     float sunPhase = camera.w;
@@ -96,12 +97,48 @@ float4 shadeField(FragmentInput input)
     // Daylight, color grades and tint apply once to the complete surface.
     // Keep wave glints inside the opaque surface.
     float waterScale = (flags & 64) != 0 && minNeighborA >= kGroundCoverage ? fxScale.z : 0.0;
-    if (ground && (waterScale > 0.0 || reflectParams.x > 0.001))
-        base = fieldSurface(p, t, maskToSrc, base, reflectiveCoverage(tag), sunSin, waterScale);
+    // Fishing and tidal cave sheets carry weighted translucent light. Their
+    // backdrop can shimmer without becoming a source for opaque refraction.
+    bool sheet = (region == 5 && (flags & 64) != 0) || region == 1;
+    if (sheet && fxScale.z > 0.0 && spellEmit && max3(tag.rgb) < 0.58 &&
+        minNeighborA >= 252.5 / 255.0 && matchesSceneSample(result.a, false))
+        base = translucentWater(p, maskToSrc, base, sunSin);
+    if (ground && matchesSceneSample(result.a, false) &&
+        (waterScale > 0.0 || reflectParams.x > 0.001))
+        base = fieldSurface(p, maskToSrc, base, reflectiveCoverage(tag), sunSin, waterScale);
 
     bool interiorGround = ground && minNeighborA >= kGroundCoverage &&
                           pCell.x >= 1.0 && pCell.y >= 1.0 &&
                           pCell.x < maskRect.z - 1.0 && pCell.y < maskRect.w - 1.0;
+    if (interiorGround && params.y > 0.0 && reflectiveCoverage(tag) > 0.99 &&
+        matchesSceneSample(result.a, false))
+    {
+        if (mode == kRain || mode == kDrizzle || mode == kStorm || mode == kShowers)
+        {
+            float value = luma709(base);
+            float wet = smoothstep(0.09, 0.28, value) * (1.0 - smoothstep(0.63, 0.86, value));
+            float ring = rainRipple(p, t, mode) * wet * saturate(abs(styleParams.y));
+            base += float3(0.048, 0.064, 0.078) * ring;
+        }
+        else if ((flags & 16) != 0 || mode == 6)
+        {
+            float heat = region == 6 ? 0.65 : (mode == 6 ? abs(styleParams.y) : 0.0);
+            if (region == 1 || region == 4)
+            {
+                float2 below = p + float2(0, 5);
+                float4 source = surface(below);
+                float warmth = source.r - source.b;
+                if (source.a >= kGroundCoverage && inLightView(below))
+                {
+                    float3 paint = fieldRgbAt(below, maskToSrc);
+                    warmth = max(warmth, paint.r - max(paint.g, paint.b));
+                }
+                heat = max(heat, smoothstep(0.22, 0.58, warmth));
+            }
+            if (heat > 0.0)
+                base = heatShimmer(p, maskToSrc, base, t, heat);
+        }
+    }
     if ((flags & 32768) != 0 && interiorGround)
         base = max(base + (detail(fragPx, srcMin, srcMax, result.rgb) - result.rgb) * fxScale.y,
                    float3(0.0, 0.0, 0.0));
@@ -142,12 +179,8 @@ float4 shadeField(FragmentInput input)
     if (palette == kFilmicNeutral && !spellEmit)
         base *= filmFalloff(vUv, base, max3(tag.rgb));
 
-    float2 cam = camera.xy;
-    float yaw = camera.z;
-    int mode = int(styleParams.x + 0.5);
-
-    if ((flags & 16) != 0)
-        base += particles(p, t, region, cam, yaw, aa, sizeScale) * fxScale.w;
+    if ((flags & 16) != 0 && !spellEmit)
+        base += particles(p, t, region, aa, sizeScale) * fxScale.w;
     if (mode != 0 && !spellEmit)
     {
         // Reduced motion keeps the sky's color and reflections without drifting particles.
@@ -155,7 +188,7 @@ float4 shadeField(FragmentInput input)
             base = weatherLight(base, mode, max3(tag.rgb), abs(styleParams.y));
         if (styleParams.y > 0.0)
         {
-            float3 flakes = weather(p, t, mode, cam, yaw, aa, sizeScale);
+            float3 flakes = weather(p, t, mode, aa, sizeScale);
             base += flakes * styleParams.y * saturate(1.0 - base);
         }
     }
@@ -193,6 +226,8 @@ float4 shadeField(FragmentInput input)
             float optDepth = depth * fogParams.a * (0.45 / 4500.0) * (0.65 + 0.55 * heightBias);
             fogAmt = max(fogAmt * 0.45, 1.0 - exp2(-optDepth * kLog2E));
         }
+        if (fogAmt > 0.0)
+            fogAmt *= mistDensity(p, t);
         float3 fogCol = fogParams.rgb;
         if (doDaylight)
         {

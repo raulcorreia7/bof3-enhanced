@@ -19,7 +19,41 @@ float weatherCover(int mode)
     return mode == kStorm ? 0.105 : (mode == kBlizzard ? 0.075 : 0.0);
 }
 
-float3 particles(float2 p, float t, int region, float2 cam, float yaw, float aa, float sizeScale)
+// The camera reports the projected displacement of the ground, including its sign.
+float2 groundPlane(float2 p, float2 axis)
+{
+    float2 d = (p - maskRect.zw * 0.5 - camera.xy) * float2(1.0, 1.4);
+    return float2(dot(d, axis), dot(d, float2(-axis.y, axis.x)));
+}
+
+// Two crossing shear flows bend the paths of nearby motes together. Each
+// displacement is perpendicular to its phase gradient to avoid dense bands.
+float2 windCurl(float2 p, float t)
+{
+    float2 phase = float2(dot(p, float2(0.012, 0.037)) - 0.73 * t,
+                          dot(p, float2(0.028, -0.009)) + 0.46 * t);
+    float2 flow = sin(phase + 0.78 * sin(phase.yx * 1.63));
+    return float2(flow.x + 0.20 * flow.y, 0.62 * flow.y - 0.32 * flow.x);
+}
+
+float2 airPosition(float2 p, float t, float depth, float gust)
+{
+    float2 q = p - maskRect.zw * 0.5 - camera.xy * depth;
+    q += float2(sin(camera.z), 1.0 - cos(camera.z)) * (depth - 0.35) * 95.0 * depth;
+    return q + gust * depth * windCurl(q, t + depth * 2.8);
+}
+
+float mistDensity(float2 p, float t)
+{
+    float2 q = groundPlane(p, float2(cos(camera.z), sin(camera.z)));
+    float2 drift = q + float2(-6.2, 1.4) * t;
+    drift += 13.0 * windCurl(drift, t * 0.42);
+    float bank = sin(dot(drift, float2(0.019, 0.043)) + 1.1 * sin(drift.x * 0.036));
+    float wisp = sin(dot(drift, float2(-0.034, 0.097)) - 0.29 * t + bank);
+    return 0.98 + 0.17 * bank + 0.085 * wisp;
+}
+
+float3 particles(float2 p, float t, int region, float aa, float sizeScale)
 {
     static const float kLeafRadius = 1.65;
     static const float kEmberRadius = 1.42;
@@ -31,17 +65,19 @@ float3 particles(float2 p, float t, int region, float2 cam, float yaw, float aa,
     if (camp)
     {
         static const float size = 8.0;
-        float2 cell = floor(p / size);
+        float2 local = p - maskRect.zw * 0.5 - camera.xy;
+        float2 cell = floor(local / size);
         float seed = hash12(cell);
         float age = frac(t * 0.42 + seed);
         float fade = 4.0 * age * (1.0 - age);
-        float x = 0.5 + 0.28 * sin(seed * 41.0 + age * 5.0);
+        float curl = windCurl(cell * size, t).x;
+        float x = 0.5 + 0.17 * sin(seed * 41.0 + age * 5.0) + 0.095 * curl;
         float2 center = (cell + float2(x, 1.0 - age)) * size;
-        float d = length(p - center);
+        float d = length(local - center);
         float rad = kEmberRadius * sizeScale;
         if (d > rad + aa)
             return float3(0.0, 0.0, 0.0);
-        float2 origin = float2(center.x, (cell.y + 1.0) * size + 8.0);
+        float2 origin = p - local + (cell + float2(0.5, 2.0)) * size;
         float4 source = surface(origin);
         float emberLo = max(rad * 0.15, rad - aa);
         float ember = 1.0 - smoothstep(emberLo, max(emberLo + 1e-4, rad + aa), d);
@@ -50,8 +86,8 @@ float3 particles(float2 p, float t, int region, float2 cam, float yaw, float aa,
 
     float size = leaf ? 44.0 : 34.0;
     float2 vel = region == 6 ? float2(-32.0, 4.0) : (leaf ? float2(8.0, 14.0) : float2(2.5, 4.5));
-    float2 camShift = cam - float2(yaw * 60.0, 0.0);
-    float2 wp = glslMod(p - camShift - vel * t, size * 64.0);
+    float2 air = airPosition(p, t, leaf ? 1.12 : 0.84, leaf ? 8.0 : 5.0);
+    float2 wp = glslMod(air - vel * t, size * 64.0);
     float2 cell = floor(wp / size);
     float2 local = wp - cell * size;
     float2 rnd = hash22(cell + float(region) * 17.3);
@@ -78,81 +114,188 @@ float3 particles(float2 p, float t, int region, float2 cam, float yaw, float aa,
     return tint * (dotShape + kDustHalo * halo) * fade;
 }
 
-// The camera stores the projected displacement of the scenery. Subtract that
-// displacement at the optical center so framing changes preserve the same ripples.
-float4 waterWaves(float2 p, float t, out float2 slope)
+// The long current bends capillary ripples. Whole phase turns keep every
+// octave continuous at the 128-second wrap, even with a stationary camera.
+struct WaterSurface
 {
-    float2 local = (p - maskRect.zw * 0.5 - camera.xy) * float2(1.0, 1.4);
+    float2 slope;
+    float height;
+    float caustic;
+    float fresnel;
+    float glint;
+};
+
+WaterSurface waterWaves(float2 p, float solarHeight, bool mapScale)
+{
     float2 axis = float2(cos(camera.z), sin(camera.z));
-    float2 wp = float2(dot(local, axis), dot(local, float2(-axis.y, axis.x)));
-    // A broad swell, a crossing current and two short ripples. Whole periods
-    // keep the phase continuous across the wrap on long voyages.
-    float4 waves = cos(wp.x * float4(0.116, -0.172, 0.108, -0.433) +
-                       wp.y * float4(0.063, 0.135, -0.285, -0.155) +
-                       frac(t / 128.0) * kTwoPi * float4(14.0, 19.0, 27.0, 35.0));
-    float2 g = float2(dot(waves, float4(0.36, -0.24, 0.10, -0.16)),
-                      dot(waves, float4(0.16, 0.22, -0.27, -0.08)));
-    slope = float2(dot(g, float2(axis.x, -axis.y)), dot(g, axis.yx));
-    return waves;
+    float2 wp = groundPlane(p, axis) * (mapScale ? 1.36 : 1.0);
+    static const uint kCycleFrames = 128u * 30u;
+    float phase = float(uint(params.y) % kCycleFrames) * (kTwoPi / float(kCycleFrames));
+    float2 swell = sin(float2(dot(wp, float2(0.052, 0.091)) - phase * 11.0,
+                              dot(wp, float2(-0.078, 0.041)) + phase * 13.0));
+    float2 q = wp + 4.2 * swell.yx;
+    float2 flow = sin(float2(dot(q, float2(0.161, 0.112)) - phase * 18.0,
+                             dot(q, float2(-0.085, 0.223)) - phase * 23.0));
+    float2 capillary = sin(float2(dot(q, float2(0.29, -0.31)) + phase * 32.0,
+                                  dot(q, float2(0.19, 0.47)) - phase * 37.0) + flow.yx);
+    float2 g = 0.28 * swell + 0.34 * flow + 0.18 * capillary;
+    WaterSurface w;
+    w.slope = float2(dot(g, float2(axis.x, -axis.y)), dot(g, axis.yx));
+    w.height = dot(swell, float2(0.56, 0.44));
+    float azimuth = camera.w < 0.0 ? 0.45 : cos(camera.w * kTwoPi);
+    float2 light = float2(azimuth * (2.0 * smoothstep(-0.18, 0.18, solarHeight) - 1.0),
+                          0.65 - 0.45 * abs(solarHeight));
+    float2 focus = abs(flow + capillary.yx * 0.55 + light * 0.28);
+    float2 bands = 1.0 - smoothstep(0.0, 0.35, focus);
+    w.caustic = dot(bands, float2(0.58, 0.42)) + bands.x * bands.y * 0.28;
+    float grazing = saturate(0.53 - 0.55 * w.slope.y);
+    float g2 = grazing * grazing;
+    w.fresnel = 0.02 + 0.98 * g2 * g2 * grazing;
+    float2 halfSlope = g - 0.44 * light;
+    w.glint = exp2(-24.0 * dot(halfSlope, halfSlope));
+    return w;
 }
 
-// Ground tags distinguish water from a spell or a raised blue hull. Protect
-// authored emissive detail without requiring a replacement texture pack.
 float reflectiveCoverage(float4 tag)
 {
     return tag.a > 253.5 / 255.0 ? 1.0 - smoothstep(0.01, 0.14, max3(tag.rgb)) : 0.0;
 }
 
-float3 shadeWater(float2 p, float2 maskToSrc, float3 base, float4 waves, float2 slope,
-                  float solarHeight, float coverage, inout float strength)
+// A logical cell can contain both a sprite and scenery at high resolutions.
+// Check the exact source texel as well as the mask before admitting any color.
+float waterTap(float2 q, float2 maskToSrc, out float3 color)
 {
-    // One filter footprint supplies the bank mask and the fractional displacement.
-    // A sprite does not become a coastline, and no displaced sample can pull in ink.
+    color = 0.0;
+    if (!inLightView(q) || reflectiveCoverage(surface(q)) < 0.99)
+        return 0.0;
+    float4 tap = scene.Load(int3(int2(srcRect.xy + q * maskToSrc), 0));
+    if (!matchesSceneSample(tap.a, false))
+        return 0.0;
+    color = fieldRgb(tap.rgb);
+    return evalWaterMask(color);
+}
+
+// Fractional bilinear displacement in logical pixels. A diagonal cannot cut
+// across a single pixel of ink, even if the far corner is water again.
+float3 refractWater(float2 p, float2 maskToSrc, float3 base, float2 delta)
+{
+    float2 stepDir = sign(delta);
+    float3 x, y, corner;
+    float wetX = waterTap(p + float2(stepDir.x, 0.0), maskToSrc, x);
+    float wetY = waterTap(p + float2(0.0, stepDir.y), maskToSrc, y);
+    float wetCorner = waterTap(p + stepDir, maskToSrc, corner);
+    float3 support = smoothstep(0.25, 0.85, float3(wetX, wetY, wetCorner));
+    x = lerp(base, x, support.x);
+    y = lerp(base, y, support.y);
+    corner = lerp(base, corner, min(min(support.x, support.y), support.z));
+    float2 f = saturate(abs(delta));
+    float3 shifted = lerp(lerp(base, x, f.x), lerp(y, corner, f.x), f.y);
+    return clamp(shifted - base, -0.09, 0.09);
+}
+
+float3 shadeWater(float2 p, float2 maskToSrc, float3 base, WaterSurface w, float solarHeight,
+                  float coverage, bool mapScale, inout float strength)
+{
     static const float2 taps[4] = {
         float2(1.0, 0.0), float2(-1.0, 0.0), float2(0.0, 1.0), float2(0.0, -1.0)
     };
-    // A village roof or a few cyan flowers can span a whole logical texel
-    // on the world map. Require a wider, connected patch of open water there.
-    static const int kSceneMap = 8;
-    bool mapScale = (int(params.x) & 15) == kSceneMap;
     float bank = 0.0;
     float connected = 0.0;
-    float3 offset = 0.0;
     for (int i = 0; i < 4; ++i)
     {
-        float2 q = p + taps[i] * (mapScale ? 3.0 : 1.0);
-        if (inLightView(q) && reflectiveCoverage(surface(q)) > 0.99)
-        {
-            float3 neighbor = fieldRgbAt(q, maskToSrc);
-            float wet = evalWaterMask(neighbor);
-            float support = smoothstep(0.0, 0.20, wet);
-            bank += 1.0 - support;
-            connected += support;
-            offset += (neighbor - base) * wet * max(dot(slope, taps[i]), 0.0);
-        }
+        float2 q = p + taps[i] * (mapScale ? 3.0 : 1.5);
+        float3 neighbor;
+        float support = smoothstep(0.0, 0.24, waterTap(q, maskToSrc, neighbor));
+        connected += support;
+        // A missing receiver, hull or fishing silhouette never makes foam.
+        bank += (1.0 - support) * smoothstep(0.13, 0.32, luma709(neighbor));
     }
+    // A village roof can span several blue texels on the map.
+    strength *= mapScale ? smoothstep(2.75, 3.75, connected) : smoothstep(1.0, 2.0, connected);
+    if (strength < 0.002)
+        return base;
 
-    // Isolated blue detail has no continuous water footprint.
-    if (mapScale)
-        strength *= smoothstep(2.75, 3.75, connected);
-    float amount = strength * coverage;
-    if (!mapScale)
-        amount *= smoothstep(1.0, 2.0, connected);
-
-    // The existing sea tiles carry the foam and deep-water color. A low
-    // highlight ceiling leaves both that texture and fishing silhouettes legible.
-    float daylight = smoothstep(-0.25, 0.60, solarHeight);
-    float shimmer = smoothstep(0.26, 0.84, dot(waves, float4(0.38, 0.32, 0.17, 0.13)));
-    float ridge = 1.0 - smoothstep(0.0, 0.23, abs(waves.z - waves.w + slope.x));
-    float shore = saturate(bank) * (0.32 + 0.24 * (waves.x + waves.y));
-    float3 crest = lerp(float3(0.44, 0.70, 0.96), float3(0.70, 0.90, 1.0), daylight);
-    float sky = 1.0 - 4.0 * weatherCover(int(styleParams.x + 0.5)) * abs(styleParams.y);
-    float sheen = (0.065 * shimmer + 0.025 * ridge + 0.052 * saturate(shore)) *
-                  lerp(0.18, 1.0, daylight) * sky * saturate(2.0 * (1.0 - max3(base)));
-    return base + (offset * (0.16 * saturate(1.0 - bank)) + crest * sheen) * amount;
+    float day = smoothstep(-0.35, 0.55, solarHeight);
+    float cloud = saturate(6.0 * weatherCover(int(styleParams.x + 0.5)) * abs(styleParams.y));
+    float direct = (1.0 - cloud) * lerp(0.35, 1.0, day);
+    float3 sky = lerp(float3(0.32, 0.52, 0.94), float3(0.65, 0.86, 1.0), day);
+    float3 sun = lerp(sky, float3(1.0, 0.72, 0.43), 1.0 - smoothstep(0.0, 0.62, abs(solarHeight)));
+    float lap = smoothstep(-0.64, 0.6, w.height + w.slope.y * 0.45);
+    float foam = saturate(bank) * lap * (0.034 + 0.030 * w.caustic);
+    float3 sheen = sky * (foam + 0.052 * w.fresnel + 0.012 * w.height) +
+                   direct * (sky * (0.046 * w.caustic - 0.008) + sun * (0.075 * w.glint));
+    float3 offset = 0.0;
+    if (bank < 1.0 && coverage > 0.99)
+        offset = refractWater(p, maskToSrc, base, w.slope * float2(0.91, 0.68));
+    float headroom = saturate(2.0 * (1.0 - max3(base)));
+    float3 change = offset * (0.46 * (1.0 - saturate(bank))) + sheen * headroom;
+    return base + clamp(change * strength, -0.072, 0.10) * coverage;
 }
 
-float3 surfaceReflection(float2 p, float2 maskToSrc, float3 base, float slope, float amount,
+// The fishing backdrop shares translucent coverage with spell ribbons. Only
+// a broad blue sheet gets a small value modulation. Never displace its ink.
+float3 translucentWater(float2 p, float2 maskToSrc, float3 base, float solarHeight)
+{
+    float wet = evalWaterMask(base * 1.65);
+    if (wet <= 0.0)
+        return base;
+    static const float2 probes[4] = {
+        float2(-3, -2), float2(3, -2), float2(-3, 2), float2(3, 2)
+    };
+    for (int i = 0; i < 4; ++i)
+    {
+        float2 q = p + probes[i];
+        if (!inLightView(q) || int(round(surface(q).a * 255.0)) != kSpellCoverage)
+            return base;
+        wet = min(wet, evalWaterMask(fieldRgbAt(q, maskToSrc) * 1.65));
+    }
+    WaterSurface w = waterWaves(p, solarHeight, false);
+    float cloud = saturate(6.0 * weatherCover(int(styleParams.x + 0.5)) * abs(styleParams.y));
+    float direct = (1.0 - cloud) * lerp(0.35, 1.0, smoothstep(-0.35, 0.55, solarHeight));
+    float light = (0.037 * w.caustic + 0.032 * w.glint) * direct + 0.019 * w.height;
+    return base * (1.0 + wet * fxScale.z * light);
+}
+
+// A new drop gets a new impact point after the previous ring has faded.
+float rainRipple(float2 p, float t, int mode)
+{
+    float spacing = mode == kStorm ? 16.0 : (mode == kDrizzle ? 31.0 : 22.0);
+    float2 q = groundPlane(p, float2(cos(camera.z), sin(camera.z))) / spacing;
+    // Shear the impact distribution along the ground and stagger the
+    // intervals between drops. The puddles stay put as the storm moves.
+    q.x += 0.37 * q.y;
+    float2 cell = floor(q);
+    float2 cadence = hash22(cell);
+    float cycle = t * (0.77 + 0.66 * cadence.x) + cadence.y;
+    float2 seed = hash22(cell + floor(cycle) * float2(13.7, 7.1));
+    float age = frac(cycle) * (1.1 + 0.66 * seed.x);
+    if (age >= 1.0)
+        return 0.0;
+    float2 d = frac(q) - 0.5 - (seed - 0.5) * 0.45;
+    float radius = length(d);
+    float crest = radius - (0.03 + 0.18 * age);
+    float ring = 1.0 - smoothstep(0.0, 0.055, abs(crest));
+    float wake = 1.0 - smoothstep(0.0, 0.047, abs(crest + 0.065));
+    return (ring - wake * 0.55) * smoothstep(0.0, 0.14, age) * (1.0 - age);
+}
+
+// Rising heat bends fine ground detail without moving sprite silhouettes.
+float3 heatShimmer(float2 p, float2 maskToSrc, float3 base, float t, float strength)
+{
+    float2 q = groundPlane(p, float2(cos(camera.z), sin(camera.z)));
+    float curl = windCurl(q, t).x;
+    float bend = sin(q.y * 0.32 + t * 2.4 + curl * 2.8) * 0.62 +
+                 sin(q.x * 0.23 + q.y * 0.54 + t * 3.2) * 0.38;
+    float2 pos = p + float2(sign(bend), 0.0);
+    if (!inLightView(pos) || reflectiveCoverage(surface(pos)) < 0.99)
+        return base;
+    float4 tap = scene.Load(int3(int2(srcRect.xy + pos * maskToSrc), 0));
+    if (!matchesSceneSample(tap.a, false))
+        return base;
+    return base + clamp(fieldRgb(tap.rgb) - base, -0.12, 0.12) * (0.20 * abs(bend) * strength);
+}
+
+float3 surfaceReflection(float2 p, float2 maskToSrc, float3 base, float2 slope, float amount,
                          float raisedAmount, bool water)
 {
     // A single reflected image serves both the scene control and authored
@@ -161,6 +304,7 @@ float3 surfaceReflection(float2 p, float2 maskToSrc, float3 base, float slope, f
     float2 q = p;
     float weight = 0.0;
     float tag = 1.0;
+    float3 reflectedLight = 0.0;
     int reach = raisedAmount > 0.0 ? 18 : 12;
     for (int i = 1; i <= reach; ++i)
     {
@@ -168,7 +312,10 @@ float3 surfaceReflection(float2 p, float2 maskToSrc, float3 base, float slope, f
         q = p - float2(0.0, h * 2.0);
         if (!inLightView(q))
             break;
-        tag = surface(q).a;
+        float4 source = surface(q);
+        tag = source.a;
+        if (water && tag >= kRaisedCoverage)
+            reflectedLight = max(reflectedLight, source.rgb * (1.0 - h / float(reach + 1)));
         if (tag < 0.1 || abs(tag - 253.0 / 255.0) < 0.002)
             break;
         bool actor = tag < 0.9 && abs(actorHeight(tag) - h) < 0.95;
@@ -179,6 +326,9 @@ float3 surfaceReflection(float2 p, float2 maskToSrc, float3 base, float slope, f
                        : raisedAmount * (1.0 - h / 15.0);
         break;
     }
+    // A lamp can cast a broken trail even where its housing has no planar image.
+    float2 ripple = clamp(slope * reflectParams.y, -1.0, 1.0);
+    base += reflectedLight * (min(amount, 0.24) * (0.14 + 0.36 * abs(ripple.y)));
     if (weight <= 0.0)
         return base;
     if (tag < 0.9 && styleParams.w >= 0.0)
@@ -188,12 +338,16 @@ float3 surfaceReflection(float2 p, float2 maskToSrc, float3 base, float slope, f
         float2 support = spriteSupport(q, actorHeight(tag));
         weight *= floorVisibility(p, sampleViewDepth(p), support, 0.0, sampleActorDepth(q));
     }
-    // Modulate reflectance instead of snapping the silhouette to a new column.
-    weight *= 1.0 - (water ? 0.35 : 0.10) * saturate(abs(slope) * reflectParams.y);
-    return lerp(base, fieldRgbAt(q, maskToSrc), saturate(weight));
+    float3 image = fieldRgbAt(q, maskToSrc);
+    float2 side = q + float2(sign(ripple.x), 0);
+    // Keep the displaced reflection on the same height and receiver class.
+    if (inLightView(side) && surface(side).a == tag)
+        image = lerp(image, fieldRgbAt(side, maskToSrc), abs(ripple.x));
+    weight *= 1.0 - (water ? 0.35 : 0.10) * abs(ripple.y);
+    return lerp(base, image, saturate(weight));
 }
 
-float3 fieldSurface(float2 p, float t, float2 maskToSrc, float3 base, float coverage,
+float3 fieldSurface(float2 p, float2 maskToSrc, float3 base, float coverage,
                     float solarHeight, float waterScale)
 {
     float wet = evalWaterMask(base);
@@ -202,20 +356,20 @@ float3 fieldSurface(float2 p, float t, float2 maskToSrc, float3 base, float cove
     float luma = luma709(base);
     bool zone = water ? (zones & 1) != 0 : (zones & 2) != 0 && luma >= 0.08 && luma <= 0.72;
     float authored = zone ? reflectParams.x * (water ? wet : 0.65) : 0.0;
-    float strength = waterScale * wet;
+    float strength = water ? waterScale * wet : 0.0;
     if (coverage <= 0.0 || max(strength, authored) < 0.002)
         return base;
 
-    float2 slope;
-    float4 waves = waterWaves(p, t, slope);
+    bool mapScale = (int(params.x) & 15) == 8;
+    WaterSurface w = waterWaves(p, solarHeight, mapScale);
     float3 shaded = strength > 0.002
-        ? shadeWater(p, maskToSrc, base, waves, slope, solarHeight, coverage, strength)
+        ? shadeWater(p, maskToSrc, base, w, solarHeight, coverage, mapScale, strength)
         : base;
-    float actor = max(0.15 * strength, min(0.36 * authored, 0.70));
+    float actor = max((0.12 + 0.12 * w.fresnel) * strength, min(0.36 * authored, 0.70));
     float raised = min((water ? 0.24 : 0.22) * authored, 0.60);
     if (max(actor, raised) <= 0.0)
         return shaded;
-    return surfaceReflection(p, maskToSrc, shaded, slope.x, actor * coverage, raised * coverage,
+    return surfaceReflection(p, maskToSrc, shaded, w.slope, actor * coverage, raised * coverage,
                              water);
 }
 
@@ -244,7 +398,7 @@ float weatherStroke(float2 local, float2 rnd, float2 velocity, float cellSize, f
     return coverage * lerp(0.66, 1.0, weight);
 }
 
-float3 weather(float2 p, float t, int mode, float2 cam, float yaw, float aa, float sizeScale)
+float3 weather(float2 p, float t, int mode, float aa, float sizeScale)
 {
     static const float depths[3] = { 0.70, 1.00, 1.30 };
     float3 total = float3(0.0, 0.0, 0.0);
@@ -253,8 +407,8 @@ float3 weather(float2 p, float t, int mode, float2 cam, float yaw, float aa, flo
     {
         float depth = depths[layer];
         float layerId = float(layer) * 37.17;
-        float yawPan = -yaw * (depth - 0.35) * 95.0;
-        float2 camShift = (cam + float2(yawPan, 0.0)) * depth;
+        float gustScale = mode == kStorm || mode == kBlizzard || mode == 7 ? 8.0 : 4.5;
+        float2 air = airPosition(p, t, depth, gustScale);
 
         if (mode == kSnow || mode == kBlizzard)
         {
@@ -262,7 +416,7 @@ float3 weather(float2 p, float t, int mode, float2 cam, float yaw, float aa, flo
             float cellSize = lerp(blizzard ? 27.0 : 42.0, blizzard ? 18.0 : 28.0, float(layer) * 0.5);
             float2 vel = blizzard ? float2(-54.0, 34.0) * depth
                                   : float2(7.0 + 3.5 * float(layer), 14.0 + 9.0 * float(layer));
-            float2 wp = glslMod(p - camShift - vel * t, cellSize * 64.0);
+            float2 wp = glslMod(air - vel * t, cellSize * 64.0);
             float2 cell = floor(wp / cellSize);
             float2 local = wp - cell * cellSize;
             float2 rnd = hash22(cell + layerId);
@@ -287,7 +441,7 @@ float3 weather(float2 p, float t, int mode, float2 cam, float yaw, float aa, flo
             float2 wind = storm ? float2(-52.0, 182.0)
                                 : (fine ? float2(-12.0, 85.0) : float2(-28.0, 138.0));
             float2 vel = wind * depth;
-            float2 wp = glslMod(p - camShift - vel * t, cellSize * 64.0);
+            float2 wp = glslMod(air - vel * t, cellSize * 64.0);
             float2 cell = floor(wp / cellSize);
             float2 local = wp - cell * cellSize;
             float2 rnd = hash22(cell + layerId);
@@ -298,6 +452,7 @@ float3 weather(float2 p, float t, int mode, float2 cam, float yaw, float aa, flo
             float halfW = max((storm ? 0.42 : 0.35) * sizeScale, aa * 0.45);
             float halfLen = lerp(storm ? 3.0 : 2.0, storm ? 5.2 : 3.8, float(layer) * 0.5) *
                             lerp(1.0, sizeScale, 0.35) * (fine ? 0.55 : 1.0);
+            wind.x += 10.0 * sin(t * 0.8 + depth);
             float streak = weatherStroke(local, rnd, wind, cellSize, halfW, halfLen, aa);
             float alpha = lerp(storm ? 0.22 : 0.14, storm ? 0.38 : 0.26, float(layer) * 0.5);
             total += float3(0.56, 0.70, 0.88) * streak * alpha * (fine ? 0.68 : 1.0);
@@ -306,7 +461,7 @@ float3 weather(float2 p, float t, int mode, float2 cam, float yaw, float aa, flo
         {
             float cellSize = lerp(36.0, 24.0, float(layer) * 0.5);
             float2 vel = float2(9.0 + 4.0 * float(layer), -16.0 - 8.0 * float(layer));
-            float2 wp = glslMod(p - camShift - vel * t, cellSize * 64.0);
+            float2 wp = glslMod(air - vel * t, cellSize * 64.0);
             float2 cell = floor(wp / cellSize);
             float2 local = wp - cell * cellSize;
             float2 rnd = hash22(cell + layerId);
@@ -327,7 +482,7 @@ float3 weather(float2 p, float t, int mode, float2 cam, float yaw, float aa, flo
         {
             float cellSize = lerp(40.0, 26.0, float(layer) * 0.5);
             float2 vel = float2(-84.0 - 24.0 * float(layer), 10.0 + 5.0 * float(layer));
-            float2 wp = glslMod(p - camShift - vel * t, cellSize * 64.0);
+            float2 wp = glslMod(air - vel * t, cellSize * 64.0);
             float2 cell = floor(wp / cellSize);
             float2 local = wp - cell * cellSize;
             float2 rnd = hash22(cell + layerId);
@@ -336,6 +491,7 @@ float3 weather(float2 p, float t, int mode, float2 cam, float yaw, float aa, flo
             rnd.x /= 0.80;
             float halfLen = lerp(4.0, 7.5, float(layer) * 0.5) * sizeScale;
             float halfW = max(0.55 * sizeScale, aa * 0.5);
+            vel.y += 6.0 * sin(t + depth);
             float streak = weatherStroke(local, rnd, vel, cellSize, halfW, halfLen, aa);
             total += float3(0.76, 0.58, 0.34) * streak * lerp(0.18, 0.32, float(layer) * 0.5);
         }
@@ -343,7 +499,7 @@ float3 weather(float2 p, float t, int mode, float2 cam, float yaw, float aa, flo
         {
             float cellSize = lerp(44.0, 30.0, float(layer) * 0.5);
             float2 vel = float2(3.5 + 1.5 * float(layer), -6.0 - 2.5 * float(layer));
-            float2 wp = glslMod(p - camShift - vel * t, cellSize * 64.0);
+            float2 wp = glslMod(air - vel * t, cellSize * 64.0);
             float2 cell = floor(wp / cellSize);
             float2 local = wp - cell * cellSize;
             float2 rnd = hash22(cell + layerId);
@@ -366,7 +522,7 @@ float3 weather(float2 p, float t, int mode, float2 cam, float yaw, float aa, flo
         {
             float cellSize = lerp(46.0, 32.0, float(layer) * 0.5);
             float2 vel = float2(11.0 + 4.0 * float(layer), 15.0 + 6.0 * float(layer));
-            float2 wp = glslMod(p - camShift - vel * t, cellSize * 64.0);
+            float2 wp = glslMod(air - vel * t, cellSize * 64.0);
             float2 cell = floor(wp / cellSize);
             float2 local = wp - cell * cellSize;
             float2 rnd = hash22(cell + layerId);
@@ -389,7 +545,7 @@ float3 weather(float2 p, float t, int mode, float2 cam, float yaw, float aa, flo
         {
             float cellSize = lerp(48.0, 34.0, float(layer) * 0.5);
             float2 vel = float2(2.4 + 1.1 * float(layer), -1.8 - 0.9 * float(layer));
-            float2 wp = glslMod(p - camShift - vel * t, cellSize * 64.0);
+            float2 wp = glslMod(air - vel * t, cellSize * 64.0);
             float2 cell = floor(wp / cellSize);
             float2 local = wp - cell * cellSize;
             float2 rnd = hash22(cell + layerId);
