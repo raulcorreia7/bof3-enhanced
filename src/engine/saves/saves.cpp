@@ -8,8 +8,8 @@
 #include "engine/core/math/endian.h"
 #include "engine/core/math/hash.h"
 #include "engine/core/math/sha256.h"
+#include "engine/io/worker.h"
 #include "engine/platform/os/os.h"
-#include "engine/worker.h"
 
 #include <algorithm>
 #include <array>
@@ -336,15 +336,13 @@ SaveSlotSummary InspectSaveSlotFile(const std::filesystem::path& path, int slot)
     return out;
 }
 
-psx::SnapshotError AttachSlotMeta(std::span<const std::uint8_t> snapshot_bytes,
-                                  const SnapshotSlotMeta& meta,
-                                  std::vector<std::uint8_t>& out_bytes)
+namespace
 {
-    std::vector<std::uint8_t> slot_bytes;
-    if (!EncodeSlotChunk(meta, slot_bytes))
-    {
-        return psx::SnapshotError::InvalidPayload;
-    }
+psx::SnapshotError ReplaceSnapshotChunk(std::span<const std::uint8_t> snapshot_bytes,
+                                        psx::ChunkID chunk_id,
+                                        std::span<const std::uint8_t> payload,
+                                        std::vector<std::uint8_t>& out_bytes)
+{
     psx::SnapshotReader reader;
     if (const psx::SnapshotError err = psx::SnapshotReader::Open(snapshot_bytes, reader);
         err != psx::SnapshotError::Ok)
@@ -354,7 +352,7 @@ psx::SnapshotError AttachSlotMeta(std::span<const std::uint8_t> snapshot_bytes,
     psx::SnapshotWriter writer(reader.Header().vsync_count, reader.Header().flags);
     for (const psx::SnapshotChunkView& chunk : reader.Chunks())
     {
-        if (chunk.id == kChunkSlot)
+        if (chunk.id == chunk_id)
         {
             continue;
         }
@@ -364,13 +362,26 @@ psx::SnapshotError AttachSlotMeta(std::span<const std::uint8_t> snapshot_bytes,
             return err;
         }
     }
-    if (const psx::SnapshotError err = writer.AddChunk(kChunkSlot, slot_bytes);
+    if (const psx::SnapshotError err = writer.AddChunk(chunk_id, payload);
         err != psx::SnapshotError::Ok)
     {
         return err;
     }
     writer.FinishInto(out_bytes);
     return psx::SnapshotError::Ok;
+}
+} // namespace
+
+psx::SnapshotError AttachSlotMeta(std::span<const std::uint8_t> snapshot_bytes,
+                                  const SnapshotSlotMeta& meta,
+                                  std::vector<std::uint8_t>& out_bytes)
+{
+    std::vector<std::uint8_t> slot_bytes;
+    if (!EncodeSlotChunk(meta, slot_bytes))
+    {
+        return psx::SnapshotError::InvalidPayload;
+    }
+    return ReplaceSnapshotChunk(snapshot_bytes, kChunkSlot, slot_bytes, out_bytes);
 }
 
 bool PreviewSnapshotVisuals(std::span<const std::uint8_t> snapshot_bytes, psx::IVideo& video)
@@ -700,35 +711,10 @@ psx::SnapshotError AttachSaveEnvelope(std::span<const std::uint8_t> snapshot_byt
                                       const SaveStateEnvelope& envelope,
                                       std::vector<std::uint8_t>& out_bytes)
 {
-    psx::SnapshotReader reader;
-    if (const psx::SnapshotError err = psx::SnapshotReader::Open(snapshot_bytes, reader);
-        err != psx::SnapshotError::Ok)
-    {
-        return err;
-    }
     const std::string encoded = EncodeEnvelope(envelope);
     const std::span<const std::uint8_t> payload(
         reinterpret_cast<const std::uint8_t*>(encoded.data()), encoded.size());
-    psx::SnapshotWriter writer(reader.Header().vsync_count, reader.Header().flags);
-    for (const psx::SnapshotChunkView& chunk : reader.Chunks())
-    {
-        if (chunk.id == kChunkEnvelope)
-        {
-            continue;
-        }
-        if (const psx::SnapshotError err = writer.AddChunk(chunk.id, chunk.data, chunk.version);
-            err != psx::SnapshotError::Ok)
-        {
-            return err;
-        }
-    }
-    if (const psx::SnapshotError err = writer.AddChunk(kChunkEnvelope, payload);
-        err != psx::SnapshotError::Ok)
-    {
-        return err;
-    }
-    writer.FinishInto(out_bytes);
-    return psx::SnapshotError::Ok;
+    return ReplaceSnapshotChunk(snapshot_bytes, kChunkEnvelope, payload, out_bytes);
 }
 
 SaveEnvelopeStatus ReadSaveEnvelope(std::span<const std::uint8_t> snapshot_bytes,

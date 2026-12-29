@@ -149,8 +149,6 @@ public:
     [[nodiscard]] Rect Place(Anchor anchor, Vec2 size, float margin,
                              std::span<const Rect> avoid = {});
 
-    void Block(const Rect& r) { m_placed.push_back(r); }
-
 private:
     Rect m_bounds;
     float m_gap;

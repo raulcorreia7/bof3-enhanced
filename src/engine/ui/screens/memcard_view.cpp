@@ -3,6 +3,7 @@
 #include "engine/core/math/endian.h"
 #include "engine/core/math/math.h"
 #include "engine/core/memory/string_map.h"
+#include "engine/io/worker.h"
 #include "engine/platform/os/os.h"
 #include "engine/saves/saves.h"
 #include "engine/settings/options.h"
@@ -12,7 +13,6 @@
 #include "engine/ui/screens/settings_internal.h"
 #include "engine/ui/screens/views.h"
 #include "engine/ui/toolkit/theme.h"
-#include "engine/worker.h"
 
 #include <algorithm>
 #include <array>

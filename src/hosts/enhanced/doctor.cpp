@@ -9,7 +9,6 @@
 #include "engine/platform/window/host.h"
 #include "engine/settings/options.h"
 #include "engine/settings/paths.h"
-#include "engine/ui/screens/overlay.h"
 #include "sdk/runtime/game.h"
 
 #include <cstdio>

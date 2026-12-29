@@ -89,11 +89,6 @@ Page PageForPhase(Phase phase) noexcept
     return Page::None;
 }
 
-bool IsProgressPhase(Phase phase) noexcept
-{
-    return PageForPhase(phase) == Page::Progress;
-}
-
 bool CanTransition(Phase from, Phase to) noexcept
 {
     if (from == to)
@@ -227,4 +222,4 @@ WindowAction NextWindowAction(Phase phase, bool window_open, bool window_attempt
     return WindowAction::Wait;
 }
 
-} // namespace launcher
+} // namespace runtime

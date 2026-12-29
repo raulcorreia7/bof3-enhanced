@@ -112,8 +112,3 @@ int32_t GameCanonicalPercentFull(void)
 {
     return PERCENT_FULL;
 }
-
-int64_t GameCanonicalHookCap(const char* name, int64_t default_value)
-{
-    return Port_HookCap(name, default_value);
-}

@@ -615,12 +615,6 @@ const BitmapFont& Localization::Font() const noexcept
     return m_local ? m_local->font : kEmptyFont;
 }
 
-const OutlineFontSet& Localization::OutlineFonts() const noexcept
-{
-    static const OutlineFontSet kEmptyOutlines{};
-    return m_local ? m_local->outline_fonts : kEmptyOutlines;
-}
-
 bool Localization::LoadCatalog(std::string_view data)
 {
     if (data.size() > kMaxCatalogBytes)

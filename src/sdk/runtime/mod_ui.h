@@ -109,11 +109,7 @@ struct ModUiOps
     bool (*valid_localization_entry)(std::string_view id, std::string_view value) = nullptr;
 };
 
-inline ModUiOps& ActiveModUiOps() noexcept
-{
-    static ModUiOps s_ops{};
-    return s_ops;
-}
+[[nodiscard]] ModUiOps& ActiveModUiOps() noexcept;
 
 [[nodiscard]] inline bool ValidateModThemeUi(std::string_view toml)
 {

@@ -53,6 +53,13 @@ class Localization;
 class OverlayBridge;
 struct OverlayState;
 
+struct OverlayBridgeDeleter
+{
+    void operator()(OverlayBridge* bridge) const noexcept;
+};
+
+using OverlayBridgePtr = std::unique_ptr<OverlayBridge, OverlayBridgeDeleter>;
+
 void SyncRestoredRng(runtime::Machine& machine, runtime::Settings* settings, bool vanilla);
 
 enum class BootPhase : std::uint8_t
@@ -269,7 +276,7 @@ public:
 
 private:
     std::unique_ptr<OverlayState> m_state;
-    std::unique_ptr<OverlayBridge> m_bridge;
+    OverlayBridgePtr m_bridge;
 };
 
 using DiscCheck = std::function<std::string(const std::filesystem::path&)>;

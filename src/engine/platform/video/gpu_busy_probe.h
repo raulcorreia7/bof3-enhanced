@@ -3,6 +3,7 @@
 #include "engine/platform/api/video_types.h"
 #include "engine/platform/window/shared_library.h"
 
+#include <ankerl/unordered_dense.h>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -122,6 +123,22 @@ private:
     Rates m_rates = nullptr;
     void* m_device = nullptr;
 };
+
+struct DrmClientBusy
+{
+    std::string device;
+    std::uint64_t client = 0;
+    std::uint64_t busy_ns = 0;
+    std::uint64_t total_cycles = 0;
+};
+
+using DrmBusyTotals = ankerl::unordered_dense::map<std::string, std::uint64_t>;
+[[nodiscard]] std::optional<DrmClientBusy> ParseDrmFdinfo(std::string_view text,
+                                                          std::string_view driver);
+[[nodiscard]] std::string_view DrmDriverFor(std::string_view sdl_driver) noexcept;
+[[nodiscard]] std::optional<float> DrmBusyPercent(const DrmBusyTotals& before,
+                                                  const DrmBusyTotals& after,
+                                                  std::uint64_t wall_ns) noexcept;
 
 class IGpuBusyProbe
 {

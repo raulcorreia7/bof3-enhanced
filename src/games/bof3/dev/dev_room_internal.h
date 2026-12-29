@@ -184,9 +184,6 @@ void SyncDevRoomNpcs(int room_id);
 void EnforceDevRoomBounds();
 [[nodiscard]] bool PrepareWorldRoomMap();
 [[nodiscard]] bool RebuildActiveWorldRoomMap(int x, int y, std::uint8_t facing);
-[[nodiscard]] bool EnterSubRoomInPlace(int room_id, int wing_index, GridPoint return_pos,
-                                       std::uint8_t return_facing);
-[[nodiscard]] bool ReturnToHallInPlace();
 void UpdateWorldRoomStations();
 [[nodiscard]] bool DevRoomHUDSnapshotQuery(runtime::DevRoomHUDSnapshot& out);
 [[nodiscard]] bool DevRoomEnterRoom(int room_id);
@@ -203,7 +200,6 @@ void StartScriptedPreview(const ScriptedEncounterRef& fight);
                                          std::size_t cap);
 void ClearCatalogCaches();
 void ResetPartySnapshot();
-void SavePartySnapshotIfNeeded();
 [[nodiscard]] bool DevRoomRestorePartySnapshot();
 [[nodiscard]] bool DevRoomHealParty();
 [[nodiscard]] bool DevRoomRefillPartyAp();

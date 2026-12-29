@@ -40,7 +40,6 @@ enum class CardAction : std::uint8_t
 };
 
 [[nodiscard]] Page PageForPhase(Phase phase) noexcept;
-[[nodiscard]] bool IsProgressPhase(Phase phase) noexcept;
 [[nodiscard]] bool CanTransition(Phase from, Phase to) noexcept;
 [[nodiscard]] bool EnterPhase(Phase& current, Phase next) noexcept;
 
@@ -70,4 +69,4 @@ enum class StartupDecision : std::uint8_t
                                      std::int64_t now_unix);
 void RecordAutomaticCheck(const std::filesystem::path& data_dir, std::int64_t now_unix);
 
-} // namespace launcher
+} // namespace runtime

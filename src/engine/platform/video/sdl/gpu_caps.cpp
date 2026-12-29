@@ -1,7 +1,7 @@
 #include "engine/core/log/log.h"
+#include "engine/platform/os/os.h"
 #include "engine/platform/video/gpu_adapter.h"
 #include "engine/platform/video/video.h"
-#include "engine/platform/window/host.h"
 #include "internal.h"
 #include <SDL3/SDL_gpu.h>
 #include <SDL3/SDL_properties.h>
@@ -37,7 +37,7 @@ GpuFeatureCapabilities ProbeGpuFeatureCapabilities(SDL_GPUDevice* dev, bool head
     ActiveGPU().res.swiftshader = adapter("swiftshader");
     caps.is_software = ActiveGPU().res.swiftshader || adapter("llvmpipe") || adapter("lavapipe");
     caps.adapter = ClassifyGpuAdapter(name, driver);
-    if (caps.adapter == GpuAdapterClass::Desktop && EnvFlagTruthy("SteamDeck"))
+    if (caps.adapter == GpuAdapterClass::Desktop && core::os::EnvFlagTruthy("SteamDeck"))
     {
         caps.adapter = GpuAdapterClass::SteamDeck;
     }

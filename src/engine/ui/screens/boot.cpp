@@ -107,58 +107,6 @@ std::vector<BootButton> BootButtons(const OverlayState& ov)
     return out;
 }
 
-void FlushWrappedWord(const ui::Canvas& c, float size, float max_w, std::vector<std::string>& lines,
-                      std::string& line, std::string& word)
-{
-    if (word.empty())
-    {
-        return;
-    }
-    std::string next = line.empty() ? word : (line + ' ' + word);
-    if (!line.empty() && c.Measure(next, size).x > max_w)
-    {
-        lines.push_back(std::move(line));
-        line = std::move(word);
-    }
-    else
-    {
-        line = std::move(next);
-    }
-    word.clear();
-}
-
-std::vector<std::string> WrapLines(const ui::Canvas& c, std::string_view text, float size,
-                                   float max_w)
-{
-    std::vector<std::string> lines;
-    std::string line;
-    std::string word;
-    for (const char ch : text)
-    {
-        if (ch == ' ' || ch == '\n')
-        {
-            FlushWrappedWord(c, size, max_w, lines, line, word);
-            if (ch == '\n')
-            {
-                lines.push_back(std::move(line));
-                line.clear();
-            }
-            continue;
-        }
-        word += ch;
-    }
-    FlushWrappedWord(c, size, max_w, lines, line, word);
-    if (!line.empty())
-    {
-        lines.push_back(std::move(line));
-    }
-    for (std::string& l : lines)
-    {
-        l = c.Fit(l, size, max_w);
-    }
-    return lines;
-}
-
 struct BootButtonLayout
 {
     std::vector<ui::Rect> rects;
@@ -514,7 +462,13 @@ void DrawBootCardFrame(OverlayState& ov, std::string_view heading, std::string_v
                                   core::math::Clamp(frame.Safe().W() * kCardWidthFrac,
                                                     c.Px(kCardMinWidthPx), c.Px(kCardMaxWidthPx)));
     const float inner = card_w - (pad * kDouble);
-    auto lines = WrapLines(c, message, f, inner);
+    auto lines =
+        ui::WrapTextLines(message, inner, [&](std::string_view s) { return c.Measure(s, f).x; },
+                          {.preserve_newlines = true, .allow_empty_lines = true});
+    for (std::string& line : lines)
+    {
+        line = c.Fit(line, f, inner);
+    }
     const std::vector<BootButton> buttons = BootButtons(ov);
     StepBootButtonNav(ov, buttons);
     const BootButtonLayout btn_layout = LayoutBootButtons(c, buttons, f, inner);

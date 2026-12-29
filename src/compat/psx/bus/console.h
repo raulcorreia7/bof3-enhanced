@@ -2,7 +2,6 @@
 
 #include "compat/psx/bus/arena.h"
 #include "compat/psx/cdrom/cd.h"
-#include "compat/psx/cdrom/cd_xa.h"
 #include "compat/psx/cdrom/xa_decoder.h"
 #include "compat/psx/kernel/vsync.h"
 #include "compat/psx/memcard/memcard.h"

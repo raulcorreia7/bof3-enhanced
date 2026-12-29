@@ -71,12 +71,6 @@ public:
         return m_panel_tiles;
     }
 
-    [[nodiscard]] const std::array<std::uint32_t, runtime::kSkinWindowStyleCount>&
-    PanelBorders() const noexcept
-    {
-        return m_panel_borders;
-    }
-
     [[nodiscard]] const runtime::SkinUvRect& Cursor() const noexcept { return m_cursor; }
 
     [[nodiscard]] const runtime::SkinUvRect& CursorAlt() const noexcept { return m_cursor_alt; }
@@ -109,12 +103,6 @@ public:
     Icons16() const noexcept
     {
         return m_icons16;
-    }
-
-    [[nodiscard]] bool HasSfx(runtime::SkinSfxID id) const noexcept
-    {
-        const auto idx = static_cast<std::size_t>(id);
-        return idx < m_sfx.size() && m_sfx[idx].Valid();
     }
 
 private:

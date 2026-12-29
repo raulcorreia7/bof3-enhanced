@@ -1,6 +1,6 @@
 #pragma once
 
-#include "engine/feature_registry.h"
+#include "engine/features/feature_registry.h"
 #include "engine/settings/cheat_settings.h" // IWYU pragma: export
 #include "sdk/runtime/gameplay.h"
 
@@ -153,4 +153,4 @@ private:
 [[nodiscard]] int NextCheatMultiplier(int current) noexcept;
 [[nodiscard]] int NextLevelingSpeed(int current) noexcept;
 
-} // namespace engine
+} // namespace runtime

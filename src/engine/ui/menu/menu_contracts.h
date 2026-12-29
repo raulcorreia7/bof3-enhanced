@@ -21,8 +21,6 @@ public:
     virtual void Toast(std::string_view message, bool error = false) = 0;
     virtual void Confirm(std::string_view text, std::function<void()> on_confirm) = 0;
     virtual void ApplySetting(std::string_view setting_id) = 0;
-    virtual void MarkModified(std::string_view setting_id, bool modified) = 0;
-    virtual void ShowRestartNotice(std::string_view setting_id) = 0;
     virtual void Search(std::string_view query) = 0;
 };
 

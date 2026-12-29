@@ -267,6 +267,7 @@ bool WriteFilePrivateAtomic(const std::filesystem::path& file_path,
 bool IsSafeRelativePath(std::string_view path, std::size_t max_chars) noexcept
 {
     constexpr unsigned char kMinPrintableAscii = static_cast<unsigned char>(' ');
+    constexpr unsigned char kAsciiDel = 0x7FU;
     if (path.empty() || (max_chars > 0U && path.size() > max_chars) || path.front() == '/' ||
         path.find('\\') != std::string_view::npos || path.find(':') != std::string_view::npos ||
         path.find('\0') != std::string_view::npos)
@@ -288,8 +289,9 @@ bool IsSafeRelativePath(std::string_view path, std::size_t max_chars) noexcept
                                 [](char ch) noexcept
                                 {
                                     const auto uch = static_cast<unsigned char>(ch);
-                                    return uch >= kMinPrintableAscii && ch != '<' && ch != '>' &&
-                                           ch != '"' && ch != '|' && ch != '?' && ch != '*';
+                                    return uch >= kMinPrintableAscii && uch != kAsciiDel &&
+                                           ch != '<' && ch != '>' && ch != '"' && ch != '|' &&
+                                           ch != '?' && ch != '*';
                                 });
         if (!chars_ok)
         {

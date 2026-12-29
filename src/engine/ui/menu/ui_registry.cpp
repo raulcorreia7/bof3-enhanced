@@ -415,12 +415,6 @@ const PageSpec* PageRegistry::FindPage(std::string_view id) const noexcept
     return it == m_pages.end() ? nullptr : &*it;
 }
 
-const Contribution* PageRegistry::FindContribution(std::string_view id) const noexcept
-{
-    const auto it = std::ranges::find(m_contributions, id, &Contribution::id);
-    return it == m_contributions.end() ? nullptr : &*it;
-}
-
 bool PageRegistry::AncestorsVisible(std::string_view parent_id, const MenuContext& context) const
 {
     if (parent_id.empty())
@@ -677,7 +671,6 @@ BuiltPage PageRegistry::BuildPage(std::string_view page_id, MenuContext& context
     built.grid = builder.Grid();
     built.layout = builder.Layout();
     built.apply_changes_on_action = spec->apply_changes_on_action;
-    built.custom_draw = builder.CustomDraw();
     return built;
 }
 

@@ -12,9 +12,11 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace ui
 {
@@ -730,6 +732,97 @@ Rect DrawPillBadge(const Canvas& c, Vec2 pos, std::string_view text, float font,
     c.Fill(r, Color(fill, alpha), font * kBadgeRadiusFrac);
     c.Text({r.x0 + pad_x, r.y0 + pad_y}, font, Color(text_col, alpha), text, true);
     return r;
+}
+
+std::vector<std::string> WrapTextLines(std::string_view text, float max_w,
+                                       const std::function<float(std::string_view)>& measure_width,
+                                       const WrapTextOptions& options)
+{
+    std::vector<std::string> lines;
+    if (text.empty() || max_w <= 1.0F)
+    {
+        return lines;
+    }
+
+    auto push_line = [&](std::string& line)
+    {
+        if (options.max_lines > 0U && lines.size() >= options.max_lines)
+        {
+            if (options.collapse_overflow && !line.empty())
+            {
+                if (!lines.back().empty())
+                {
+                    lines.back().push_back(' ');
+                }
+                lines.back().append(line);
+            }
+            line.clear();
+            return;
+        }
+        lines.push_back(std::move(line));
+        line.clear();
+    };
+
+    auto flush_word = [&](std::string& line, std::string& word)
+    {
+        if (word.empty())
+        {
+            return;
+        }
+        if (options.max_lines > 0U && options.collapse_overflow &&
+            lines.size() + 1U >= options.max_lines)
+        {
+            if (!line.empty())
+            {
+                line.push_back(' ');
+            }
+            line.append(word);
+            word.clear();
+            return;
+        }
+        std::string candidate = line.empty() ? word : (line + ' ' + word);
+        if (!line.empty() && measure_width(candidate) > max_w)
+        {
+            push_line(line);
+            line = std::move(word);
+        }
+        else
+        {
+            line = std::move(candidate);
+        }
+        word.clear();
+    };
+
+    std::string line;
+    std::string word;
+    for (const char ch : text)
+    {
+        if (ch != ' ' && ch != '\n' && ch != '\r' && ch != '\t')
+        {
+            word.push_back(ch);
+            continue;
+        }
+        flush_word(line, word);
+        if (options.preserve_newlines && ch == '\n' && (options.allow_empty_lines || !line.empty()))
+        {
+            push_line(line);
+        }
+    }
+    flush_word(line, word);
+    if (!line.empty())
+    {
+        push_line(line);
+    }
+    return lines;
+}
+
+std::vector<std::string> WrapTextLines(const Canvas& c, std::string_view text, float size,
+                                       float max_w, const ui::UITheme& theme,
+                                       const WrapTextOptions& options)
+{
+    return WrapTextLines(
+        text, max_w, [&](std::string_view s) { return MeasureUIText(c, s, size, theme).x; },
+        options);
 }
 
 }

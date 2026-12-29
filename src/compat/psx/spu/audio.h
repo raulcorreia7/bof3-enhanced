@@ -16,8 +16,18 @@ enum class FastForwardAudioMode : int
     Mute = 2,
 };
 
-enum class VoiceInterpolation : std::uint8_t;
-enum class MixQuality : std::uint8_t;
+enum class VoiceInterpolation : std::uint8_t
+{
+    Gaussian = 0,
+    CubicHermite = 1,
+    Sinc8 = 2,
+};
+
+enum class MixQuality : std::uint8_t
+{
+    Hardware16 = 0,
+    StudioFloat32 = 1,
+};
 
 inline constexpr std::uint32_t kAudioSampleRate = 44100U;
 inline constexpr std::size_t kAdpcmBlockBytes = 16U;
@@ -50,8 +60,6 @@ using SPUAudioReadyFn = void (*)(std::span<const std::int16_t> pcm, double facto
 void InitSPU();
 void ResetAudioClock() noexcept;
 void DrainSPUWorker() noexcept;
-void PullSPUSamples(std::int16_t* dst, int frames);
-void PullSPUSamplesFloat(float* dst, int frames);
 void PumpAudioVBlank(std::vector<std::int16_t>& out);
 void PumpAudioVBlankAsync(std::vector<std::int16_t>& out, SPUAudioReadyFn on_ready, void* user,
                           double factor);

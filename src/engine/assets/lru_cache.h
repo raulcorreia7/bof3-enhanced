@@ -117,12 +117,6 @@ public:
         return true;
     }
 
-    void CancelAsync(const std::string& key)
-    {
-        const std::unique_lock lock(m_mutex);
-        m_in_flight.erase(key);
-    }
-
     void CancelAsync(const std::string& key, std::uint64_t expected_generation)
     {
         const std::unique_lock lock(m_mutex);
@@ -152,13 +146,6 @@ public:
                 PutLocked(key, std::move(payload), size);
             }
         }
-        ++m_async_completed;
-    }
-
-    void FinishAsync(const std::string& key)
-    {
-        const std::unique_lock lock(m_mutex);
-        m_in_flight.erase(key);
         ++m_async_completed;
     }
 

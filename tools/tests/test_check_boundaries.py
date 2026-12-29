@@ -48,7 +48,7 @@ class BoundaryStructureTests(unittest.TestCase):
         self.assertEqual(
             check_boundaries.layer("src/engine/settings/options.h", layers), "settings"
         )
-        self.assertEqual(check_boundaries.layer("src/engine/worker.h", layers), "engine")
+        self.assertEqual(check_boundaries.layer("src/engine/io/worker.h", layers), "engine")
         self.assertEqual(
             check_boundaries.layer("src/engine/platform/api/video_types.h", layers), "platform_api"
         )
@@ -367,7 +367,7 @@ class BoundaryStructureTests(unittest.TestCase):
                 "src/engine/core/log/metrics.cpp", '"engine/platform/api/video_types.h"'
             )
         )
-        self.assertTrue(check_boundaries.forbidden("src/engine/worker.cpp", '"game/port.h"'))
+        self.assertTrue(check_boundaries.forbidden("src/engine/io/worker.cpp", '"game/port.h"'))
         # Fine 8-module deny rules actively fire against real arch_rules.txt.
         self.assertTrue(
             check_boundaries.forbidden(
@@ -403,7 +403,7 @@ class BoundaryStructureTests(unittest.TestCase):
             )
         )
         self.assertTrue(
-            check_boundaries.forbidden("src/engine/settings/options.h", '"engine/worker.h"')
+            check_boundaries.forbidden("src/engine/settings/options.h", '"engine/io/worker.h"')
         )
         self.assertTrue(
             check_boundaries.forbidden(
@@ -411,10 +411,14 @@ class BoundaryStructureTests(unittest.TestCase):
             )
         )
         self.assertTrue(
-            check_boundaries.forbidden("src/engine/ui/toolkit/canvas.h", '"engine/registry.h"')
+            check_boundaries.forbidden(
+                "src/engine/ui/toolkit/canvas.h", '"engine/features/registry.h"'
+            )
         )
         self.assertTrue(
-            check_boundaries.forbidden("src/engine/registry.cpp", '"engine/ui/screens/menu.h"')
+            check_boundaries.forbidden(
+                "src/engine/features/registry.cpp", '"engine/ui/screens/menu.h"'
+            )
         )
         self.assertTrue(
             check_boundaries.forbidden(

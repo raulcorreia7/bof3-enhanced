@@ -53,14 +53,11 @@ public:
     void SetLatencyTargetMs(int target_ms) override;
     void SetMuted(bool muted) override;
     void SetOutputMuted(bool muted) override;
-    [[nodiscard]] bool IsOutputMuted() const;
     void SetPaused(bool paused) override;
     [[nodiscard]] bool IsPaused() const;
     void SetLowPassEnabled(bool enabled) override;
     void SetCharacter(int mode) noexcept override;
-    [[nodiscard]] bool IsLowPassEnabled() const noexcept;
     void SetDeviceName(std::string_view name) override;
-    [[nodiscard]] const std::string& DeviceName() const noexcept;
 
     [[nodiscard]] static std::vector<std::string> PlaybackDevices();
     void ArmSmoothRamp() override;

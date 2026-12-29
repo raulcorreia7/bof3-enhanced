@@ -68,22 +68,6 @@ extern "C"
         int search_spots_found;
     } QolFieldTelemetry;
 
-    typedef struct QolCompletion
-    {
-        int bestiary_seen;
-        int bestiary_total;
-        int genes_found;
-        int genes_total;
-        int skills_learned;
-        int masters_met;
-        int masters_total;
-        int fish_caught;
-        int fish_total;
-        int chests_opened;
-        int search_spots_found;
-        int battle_count;
-    } QolCompletion;
-
     typedef struct QolMasterAlert
     {
         char character[kQolNameMax];
@@ -92,12 +76,10 @@ extern "C"
 
     int QolReadBattleInspect(QolBattleInspect* out);
     int QolReadFieldTelemetry(QolFieldTelemetry* out);
-    int QolReadCompletion(QolCompletion* out);
     int QolSetMasterLessons(const uint8_t* rows, size_t size);
     int QolPollMasterAlert(QolMasterAlert* out);
     void QolResetTelemetry(void);
     void QolSetDesertCompass(int enabled);
-    int QolDesertCompassEnabled(void);
     const char* QolCompassName(int dir_idx);
     const char* QolDesertTargetHint(int tile_x, int tile_y, int oasis_cleared);
     int QolFormatPanel(char lines[kQolPanelLines][kQolPanelLineBytes]);

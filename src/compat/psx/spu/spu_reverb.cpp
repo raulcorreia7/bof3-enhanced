@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <cstring>
 #include <numbers>
+#include <type_traits>
 
 #if defined(REVERB_ARCH_X86)
   #include <immintrin.h>
@@ -1302,9 +1303,10 @@ void SPU::ReverbProcessHardware(const std::int16_t* in_l, const std::int16_t* in
     }
 }
 
-void SPU::ReverbProcessStudioHd(const std::int16_t* in_l, const std::int16_t* in_r,
-                                std::int32_t* out_l, std::int32_t* out_r, int block,
-                                const ReverbBlockParams& rp) noexcept
+template <typename InSample, typename OutSample>
+void SPU::ReverbProcessStudioHdImpl(const InSample* in_l, const InSample* in_r, OutSample* out_l,
+                                    OutSample* out_r, int block,
+                                    const ReverbBlockParams& rp) noexcept
 {
     if (m_studio_hd == nullptr)
     {
@@ -1312,73 +1314,16 @@ void SPU::ReverbProcessStudioHd(const std::int16_t* in_l, const std::int16_t* in
     }
     if (m_studio_hd == nullptr)
     {
-        ReverbProcessHardware(in_l, in_r, out_l, out_r, block, rp);
-        return;
-    }
-    const float wall = std::min(1.0F, static_cast<float>(core::memory::AbsInt(rp.v_wall)) *
-                                          StudioHdReverbState::kInvInt16);
-    const float iir = std::min(1.0F, static_cast<float>(core::memory::AbsInt(rp.v_iir)) *
-                                         StudioHdReverbState::kInvInt16);
-    const float feedback =
-        StudioHdReverbState::kFeedbackBase + (wall * StudioHdReverbState::kFeedbackRange);
-    const float damp =
-        StudioHdReverbState::kDampBase + ((1.0F - iir) * StudioHdReverbState::kDampRange);
-    const float in_gain_l = rp.write_enabled
-                                ? (static_cast<float>(rp.v_in[0]) * StudioHdReverbState::kInvInt16 *
-                                   StudioHdReverbState::kInputScale)
-                                : 0.0F;
-    const float in_gain_r = rp.write_enabled
-                                ? (static_cast<float>(rp.v_in[1]) * StudioHdReverbState::kInvInt16 *
-                                   StudioHdReverbState::kInputScale)
-                                : 0.0F;
-    const float scale = StudioHdReverbState::kOutputScale * StudioHdReverbState::kInt16Scale;
-    StudioHdReverbState& st = *m_studio_hd;
-    constexpr std::uint32_t kStudioHdQuietWindow = 4096U;
-    const bool input_silent =
-        (in_gain_l == 0.0F || IsBufferAllZeroS16(in_l, static_cast<std::size_t>(block))) &&
-        (in_gain_r == 0.0F || IsBufferAllZeroS16(in_r, static_cast<std::size_t>(block)));
-    if (input_silent && st.quiet_samples >= kStudioHdQuietWindow)
-    {
-        std::fill_n(out_l, static_cast<std::size_t>(block), 0);
-        std::fill_n(out_r, static_cast<std::size_t>(block), 0);
-        AdvanceDormantReverb(block, rp);
-        return;
-    }
-    float peak_out = 0.0F;
-    for (int i = 0; i < block; ++i)
-    {
-        const float mono_l = static_cast<float>(in_l[i]) * in_gain_l;
-        const float mono_r = static_cast<float>(in_r[i]) * in_gain_r;
-        const float wet_l = st.StepChannel(0U, mono_l, feedback, damp, rp.simd_kernel);
-        const float wet_r = st.StepChannel(1U, mono_r, feedback, damp, rp.simd_kernel);
-        peak_out = std::max(peak_out, std::max(std::fabs(wet_l), std::fabs(wet_r)));
-        out_l[i] = core::math::Clamp16(static_cast<std::int32_t>(wet_l * scale));
-        out_r[i] = core::math::Clamp16(static_cast<std::int32_t>(wet_r * scale));
-    }
-    if (input_silent && peak_out < 1e-7F)
-    {
-        st.quiet_samples =
-            std::min(kStudioHdQuietWindow, st.quiet_samples + static_cast<std::uint32_t>(block));
-    }
-    else
-    {
-        st.quiet_samples = 0U;
-    }
-    AdvanceDormantReverb(block, rp);
-}
-
-void SPU::ReverbProcessStudioHdFloat(const float* in_l, const float* in_r, float* out_l,
-                                     float* out_r, int block, const ReverbBlockParams& rp) noexcept
-{
-    if (m_studio_hd == nullptr)
-    {
-        m_studio_hd.reset(new (std::nothrow) StudioHdReverbState());
-    }
-    if (m_studio_hd == nullptr)
-    {
-        std::fill_n(out_l, static_cast<std::size_t>(block), 0.0F);
-        std::fill_n(out_r, static_cast<std::size_t>(block), 0.0F);
-        AdvanceDormantReverb(block, rp);
+        if constexpr (std::is_same_v<InSample, std::int16_t>)
+        {
+            ReverbProcessHardware(in_l, in_r, out_l, out_r, block, rp);
+        }
+        else
+        {
+            std::fill_n(out_l, static_cast<std::size_t>(block), OutSample{});
+            std::fill_n(out_r, static_cast<std::size_t>(block), OutSample{});
+            AdvanceDormantReverb(block, rp);
+        }
         return;
     }
     const float wall = std::min(1.0F, static_cast<float>(core::memory::AbsInt(rp.v_wall)) *
@@ -1400,7 +1345,13 @@ void SPU::ReverbProcessStudioHdFloat(const float* in_l, const float* in_r, float
     StudioHdReverbState& st = *m_studio_hd;
     constexpr std::uint32_t kStudioHdQuietWindow = 4096U;
     bool input_silent = true;
-    if (in_gain_l != 0.0F || in_gain_r != 0.0F)
+    if constexpr (std::is_same_v<InSample, std::int16_t>)
+    {
+        input_silent =
+            (in_gain_l == 0.0F || IsBufferAllZeroS16(in_l, static_cast<std::size_t>(block))) &&
+            (in_gain_r == 0.0F || IsBufferAllZeroS16(in_r, static_cast<std::size_t>(block)));
+    }
+    else if (in_gain_l != 0.0F || in_gain_r != 0.0F)
     {
         for (int i = 0; i < block; ++i)
         {
@@ -1413,21 +1364,31 @@ void SPU::ReverbProcessStudioHdFloat(const float* in_l, const float* in_r, float
     }
     if (input_silent && st.quiet_samples >= kStudioHdQuietWindow)
     {
-        std::fill_n(out_l, static_cast<std::size_t>(block), 0.0F);
-        std::fill_n(out_r, static_cast<std::size_t>(block), 0.0F);
+        std::fill_n(out_l, static_cast<std::size_t>(block), OutSample{});
+        std::fill_n(out_r, static_cast<std::size_t>(block), OutSample{});
         AdvanceDormantReverb(block, rp);
         return;
     }
     float peak_out = 0.0F;
     for (int i = 0; i < block; ++i)
     {
-        const float mono_l = in_l[i] * in_gain_l;
-        const float mono_r = in_r[i] * in_gain_r;
+        const float mono_l = static_cast<float>(in_l[i]) * in_gain_l;
+        const float mono_r = static_cast<float>(in_r[i]) * in_gain_r;
         const float wet_l = st.StepChannel(0U, mono_l, feedback, damp, rp.simd_kernel);
         const float wet_r = st.StepChannel(1U, mono_r, feedback, damp, rp.simd_kernel);
         peak_out = std::max(peak_out, std::max(std::fabs(wet_l), std::fabs(wet_r)));
-        out_l[i] = wet_l * StudioHdReverbState::kOutputScale;
-        out_r[i] = wet_r * StudioHdReverbState::kOutputScale;
+        if constexpr (std::is_same_v<OutSample, std::int32_t>)
+        {
+            constexpr float kScale =
+                StudioHdReverbState::kOutputScale * StudioHdReverbState::kInt16Scale;
+            out_l[i] = core::math::Clamp16(static_cast<std::int32_t>(wet_l * kScale));
+            out_r[i] = core::math::Clamp16(static_cast<std::int32_t>(wet_r * kScale));
+        }
+        else
+        {
+            out_l[i] = wet_l * StudioHdReverbState::kOutputScale;
+            out_r[i] = wet_r * StudioHdReverbState::kOutputScale;
+        }
     }
     if (input_silent && peak_out < 1e-7F)
     {
@@ -1439,6 +1400,19 @@ void SPU::ReverbProcessStudioHdFloat(const float* in_l, const float* in_r, float
         st.quiet_samples = 0U;
     }
     AdvanceDormantReverb(block, rp);
+}
+
+void SPU::ReverbProcessStudioHd(const std::int16_t* in_l, const std::int16_t* in_r,
+                                std::int32_t* out_l, std::int32_t* out_r, int block,
+                                const ReverbBlockParams& rp) noexcept
+{
+    ReverbProcessStudioHdImpl(in_l, in_r, out_l, out_r, block, rp);
+}
+
+void SPU::ReverbProcessStudioHdFloat(const float* in_l, const float* in_r, float* out_l,
+                                     float* out_r, int block, const ReverbBlockParams& rp) noexcept
+{
+    ReverbProcessStudioHdImpl(in_l, in_r, out_l, out_r, block, rp);
 }
 
 void SPU::ReverbProcessBlock(const std::int16_t* in_l, const std::int16_t* in_r,

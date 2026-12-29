@@ -98,11 +98,11 @@ compilers (GCC, Clang, MinGW-w64, Android NDK, and Emscripten) with `ccache` mou
 `.dockerignore` so no disc images or local caches enter the build context:
 
 ```sh
-make docker-build DOCKER_TARGET=linux-gcc       # Linux x64 Release (GCC + mold/lld)
-make docker-build DOCKER_TARGET=linux-clang     # Linux x64 (Clang + lld)
-make docker-build DOCKER_TARGET=windows-mingw   # Windows x64 cross-compile (MinGW-w64)
-make docker-build DOCKER_TARGET=android         # Android arm64-v8a
-make docker-build DOCKER_TARGET=wasm            # WebAssembly Release (Emscripten)
+make docker-build TARGET=linux-gcc       # Linux x64 Release (GCC + mold/lld)
+make docker-build TARGET=linux-clang     # Linux x64 (Clang + lld)
+make docker-build TARGET=windows-mingw   # Windows x64 cross-compile (MinGW-w64)
+make docker-build TARGET=android         # Android arm64-v8a
+make docker-build TARGET=wasm            # WebAssembly Release (Emscripten)
 ```
 
 Artifacts export directly to `dist/<target>/`.

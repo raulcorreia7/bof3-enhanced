@@ -1,7 +1,7 @@
 #include "engine/core/math/math.h"
 #include "engine/core/text/strings.h"
-#include "engine/hud_layout.h"
 #include "engine/input/keybindings.h"
+#include "engine/layout/hud_layout.h"
 #include "engine/ui/screens/menu.h"
 #include "engine/ui/screens/menu_internal.h"
 #include "engine/ui/screens/views.h"
@@ -152,51 +152,6 @@ float ValueTextWidth(const Canvas& c, const Row& r, float f, const ui::UITheme& 
         w = std::max(w, MeasureUIText(c, o, f, ui_theme, true).x);
     }
     return w;
-}
-
-std::vector<std::string> WrapText(const Canvas& c, const std::string& text, float f, float max_w,
-                                  const ui::UITheme& ui_theme)
-{
-    std::vector<std::string> lines;
-    std::string line;
-    std::size_t pos = 0U;
-    while (pos < text.size())
-    {
-        while (pos < text.size() && core::string::IsAsciiSpace(text[pos]))
-        {
-            ++pos;
-        }
-        const std::size_t start = pos;
-        while (pos < text.size() && !core::string::IsAsciiSpace(text[pos]))
-        {
-            ++pos;
-        }
-        if (pos == start)
-        {
-            break;
-        }
-        const std::string_view word(text.data() + start, pos - start);
-        std::string next = line;
-        if (!next.empty())
-        {
-            next.push_back(' ');
-        }
-        next.append(word);
-        if (!line.empty() && MeasureUIText(c, next, f, ui_theme).x > max_w)
-        {
-            lines.push_back(std::move(line));
-            line.assign(word);
-        }
-        else
-        {
-            line = std::move(next);
-        }
-    }
-    if (!line.empty())
-    {
-        lines.push_back(std::move(line));
-    }
-    return lines;
 }
 
 float GameCursorGutter(const ui::UITheme& ui_theme, float scale)
@@ -1568,7 +1523,8 @@ void LayoutDialog(const Canvas& c, const MenuState& st, Layout& lay, const ui::U
 {
     const float f = lay.font;
     const float dw = std::min(lay.panel.W() * kDialogMaxWidthFrac, f * kDialogWidthFontMult);
-    lay.dialog_lines = WrapText(c, st.dialog_text, f, dw - (f * kDialogPadXFrac), ui_theme);
+    lay.dialog_lines = WrapTextLines(c, st.dialog_text, f, dw - (f * kDialogPadXFrac), ui_theme,
+                                     {.preserve_newlines = false});
     const float dh = (static_cast<float>(lay.dialog_lines.size()) * f * kDialogLineHeightFrac) +
                      (f * kDialogChromeHeightFrac);
     const Vec2 mid((lay.panel.x0 + lay.panel.x1) * kHalf, (lay.panel.y0 + lay.panel.y1) * kHalf);
@@ -1667,11 +1623,6 @@ void Draw(const Canvas& c, const Model& model, const MenuState& st, Device devic
     if (model.in_subpage && model.page_layout == PageLayoutKind::Grid)
     {
         DrawGrid(ctx, lay, model, st);
-    }
-    else if (model.in_subpage && model.page_layout == PageLayoutKind::Custom && model.custom_draw)
-    {
-        DrawSubpageHeader(ctx, lay, model);
-        model.custom_draw(ctx.canvas, lay.row_area, ctx.theme);
     }
     else
     {

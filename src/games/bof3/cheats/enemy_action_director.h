@@ -161,13 +161,6 @@ public:
     ResolveTarget(int enemy_slot, uint8_t retail_target, bool is_single_offensive,
                   const std::array<PartySnapshot, kMaxPartySlots>& party) noexcept;
 
-    [[nodiscard]] int RoundsSinceOffense(int enemy_slot) const noexcept;
-
-    [[nodiscard]] int LastPlannedRound() const noexcept { return last_planned_round_; }
-
-    [[nodiscard]] bool RoundIsActive() const noexcept { return round_active_; }
-
-    [[nodiscard]] int PartyHitsThisRound(int party_slot) const noexcept;
     [[nodiscard]] int PlannedAttackers() const noexcept;
     [[nodiscard]] int PlannedAoe() const noexcept;
     [[nodiscard]] int PlannedSupport() const noexcept;
@@ -175,6 +168,14 @@ public:
     [[nodiscard]] int PlannedExamine() const noexcept;
 
 private:
+    void AdvanceOffenseDebt(const RoundPlanContext& ctx) noexcept;
+    void AssignSupportTickets(const RoundPlanContext& ctx, const EnemyTicketBudget& budget,
+                              std::array<bool, kMaxEnemySlots>& assigned) noexcept;
+    void AssignAttackTickets(const RoundPlanContext& ctx, const EnemyTicketBudget& budget,
+                             std::array<bool, kMaxEnemySlots>& assigned) noexcept;
+    void AssignDefendAndReserveTickets(const RoundPlanContext& ctx, const EnemyTicketBudget& budget,
+                                       std::array<bool, kMaxEnemySlots>& assigned) noexcept;
+
     EnemyTicketConfig config_{};
     int last_planned_round_ = -1;
     bool round_active_ = false;

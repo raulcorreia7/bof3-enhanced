@@ -41,7 +41,6 @@ bof3_add_library(
         window/bundled_packs.h
         window/frame_pacer.h
         window/host.h
-        window/host_events.h
         input/null_input.h
         input/touch_pad.h
         window/shared_library.h
@@ -148,6 +147,7 @@ bof3_add_library(
         api_factories.cpp
         input/input_sdl.cpp
         input/pad_input.cpp
+        window/frame_pacer.cpp
         window/host.cpp
         video/gpu_frame_replay.cpp
         video/sdl/busy.cpp
@@ -158,14 +158,14 @@ bof3_add_library(
         video/sdl/packets.cpp
         video/sdl/present.cpp
         video/sdl/scene_snapshot.cpp
+        video/sdl/software_video.cpp
         video/sdl/texcache.cpp
-        video/sdl/touch_overlay.cpp
+        video/sdl/video_api.cpp
         video/sdl/vram.cpp
         video/render_overrides.cpp
         video/shader_hot_reload.cpp
         video/visual_fx_system.cpp
         video/weather_particles.cpp
-        video/software_video.cpp
         video/widescreen.cpp
     HEADERS
         input/input_sdl.h
@@ -178,7 +178,6 @@ bof3_add_library(
         video/render_overrides.h
         video/shader_hot_reload.h
         video/texture_source.h
-        video/touch_overlay.h
         video/video.h
         video/visual_fx_system.h
         video/weather_particles.h
@@ -252,7 +251,7 @@ if(BOF3_ENHANCED AND ((BOF3_PK4 AND TARGET libzip::zip) OR BOF3_ANDROID_APP))
     bof3_add_library(
         android_disc
         PIC
-        SOURCES android/disc_import.cpp
+        SOURCES android/disc_import.cpp android/disc_import_archive.cpp
         HEADERS android/disc_import_abi.h
         PRIVATE_LIBS core libzip::zip ZLIB::ZLIB
         SYSTEM_PRIVATE_INCLUDES "${PROJECT_SOURCE_DIR}/third_party/sha1"

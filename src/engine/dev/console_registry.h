@@ -58,8 +58,6 @@ public:
 
     [[nodiscard]] const ConsoleCommand* Find(std::string_view name) const noexcept;
 
-    [[nodiscard]] std::vector<const ConsoleCommand*> Commands() const;
-
     [[nodiscard]] static std::vector<std::string> Tokenize(std::string_view line);
 
     [[nodiscard]] bool Execute(std::string_view raw_line, ConsoleCommandContext& ctx) const;

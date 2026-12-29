@@ -1,15 +1,17 @@
-#include "engine/platform/os/os.h"
+#include "engine/core/fs/fs.h"
 #include "engine/platform/video/gpu_busy_probe.h"
-#include "engine/platform/video/sdl/internal.h"
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
+#include <vector>
 
 namespace platform::gfx::detail
 {
@@ -22,13 +24,38 @@ struct DrmPollSample
     DrmBusyTotals total_cycles;
 };
 
+std::vector<std::string> ReadDrmFdinfoTexts()
+{
+    constexpr std::size_t kFdinfoBytes = 4096U;
+    std::vector<std::string> texts;
+    std::error_code error;
+    for (std::filesystem::directory_iterator it("/proc/self/fd", error), end; !error && it != end;
+         it.increment(error))
+    {
+        std::error_code link_error;
+        const auto target = std::filesystem::read_symlink(it->path(), link_error);
+        if (link_error || !target.native().starts_with("/dev/dri/"))
+        {
+            continue;
+        }
+        const std::filesystem::path fdinfo_path =
+            std::filesystem::path("/proc/self/fdinfo") / it->path().filename();
+        if (auto text = core::fs::ReadTextFile(fdinfo_path, nullptr, kFdinfoBytes);
+            text && !text->empty())
+        {
+            texts.push_back(std::move(*text));
+        }
+    }
+    return texts;
+}
+
 DrmPollSample ReadDrmTotals(std::string_view driver)
 {
     DrmPollSample sample;
     constexpr std::size_t kMaxClients = 16U;
     std::array<std::pair<std::string, std::uint64_t>, kMaxClients> seen{};
     std::size_t seen_count = 0U;
-    for (const std::string& text : core::os::ReadDrmFdinfoTexts())
+    for (const std::string& text : ReadDrmFdinfoTexts())
     {
         const auto client = ParseDrmFdinfo(text, driver);
         if (!client)

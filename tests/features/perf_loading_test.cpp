@@ -6,15 +6,15 @@
 #include "engine/assets/perf_loading.h"
 #include "engine/core/feature_flags.h"
 #include "engine/core/jobs/task_pool.h"
+#include "engine/features/registry.h"
+#include "engine/io/worker.h"
 #include "engine/media/image_decode.h"
 #include "engine/media/texture_decode_cache.h"
 #include "engine/platform/window/frame_pacer.h"
 #include "engine/platform/window/host.h"
-#include "engine/registry.h"
 #include "engine/rewind/rewind.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_table.h"
-#include "engine/worker.h"
 
 #include <algorithm>
 #include <array>

@@ -4,6 +4,7 @@
 #include "engine/ui/screens/internal.h"
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <string_view>
 
@@ -70,7 +71,6 @@ void ResetAllSettings(ui::OverlayState& ov);
 void ResetSettingsGroup(ui::OverlayState& ov, std::string_view group_id, std::string_view toast);
 void ResetSettingsSection(ui::OverlayState& ov, std::string_view group_id,
                           std::string_view section_name, std::string_view toast);
-void ResetSettingsPage(ui::OverlayState& ov, runtime::SettingPage page, std::string_view toast);
 [[nodiscard]] std::string SlotDetail(const ui::OverlayState& ov, int slot);
 [[nodiscard]] ui::Row MakeCommandRow(ui::OverlayState& ov, const CmdRowSpec& spec);
 [[nodiscard]] ui::Row LocalizeAction(const ui::Localization& localization, std::string_view id,
@@ -85,6 +85,23 @@ void BuildModsPage(ui::PageBuilder& builder, ui::MenuContext& context);
 void BuildModStorePage(ui::PageBuilder& builder, ui::MenuContext& context);
 void OpenSettingsSearch(OverlayState& ov);
 void BuildSearchPage(ui::PageBuilder& builder, ui::MenuContext& context);
+
+void LinkIfVisible(ui::PageBuilder& builder, ui::MenuContext& context, std::string_view page_id,
+                   std::string label = {}, std::function<std::string()> detail = {});
+void LinkWithModifiedSummary(ui::PageBuilder& builder, ui::MenuContext& context,
+                             std::string_view page_id, bool cheat_only = false);
+void AppendSchemaSettings(ui::PageBuilder& builder, ui::MenuContext& context,
+                          std::string_view page_id);
+void AppendGpuCapabilityRow(ui::PageBuilder& builder);
+void BuildGuidesPage(ui::PageBuilder& builder, ui::MenuContext& context);
+
+void BuildSystemPage(ui::PageBuilder& builder, ui::MenuContext& context);
+void BuildAccessibilityPage(ui::PageBuilder& builder, ui::MenuContext& context);
+void BuildAchievementsPage(ui::PageBuilder& builder, ui::MenuContext& context);
+void BuildUpdatesPage(ui::PageBuilder& builder, ui::MenuContext& context);
+void BuildLanguagesPage(ui::PageBuilder& builder, ui::MenuContext& context);
+void BuildDiagnosticsPage(ui::PageBuilder& builder, ui::MenuContext& context);
+void BuildDeveloperPage(ui::PageBuilder& builder, ui::MenuContext& context);
 
 [[nodiscard]] bool HasPartyEditor(const ui::OverlayState& ov) noexcept;
 
@@ -109,6 +126,5 @@ void PollModStore(ui::OverlayState& ov);
                                                         ui::MenuContext& context);
 void NavigateMenuPage(ui::OverlayState& ov, std::string_view page_id,
                       std::string_view focus_row = {});
-[[nodiscard]] std::string_view CurrentMenuPage(const ui::OverlayState& ov) noexcept;
 
 } // namespace ui::detail

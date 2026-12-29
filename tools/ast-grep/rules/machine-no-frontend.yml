@@ -21,7 +21,7 @@ rule:
         any:
           - all:
               - kind: string_literal
-                regex: '^"(hosts/enhanced/|engine/(assets|cheats|data|dev|diagnostics|feedback|hud_layout|input|media|modding/(mod_catalog|mod_manager|mod_profile)\.h|platform/(audio|android|desktop|input|net|video|window)/|registry\.h|saves|settings|ui|updater|worker))'
+                regex: '^"(hosts/enhanced/|engine/(assets|cheats|data|dev|diagnostics|features|feedback|input|io|layout|media|modding/(mod_catalog|mod_manager|mod_profile)\.h|platform/(audio|android|desktop|input|net|video|window)/|saves|settings|ui|updater))'
               - not:
                   regex: '^"engine/(area|game|input/pad|party|slus|state)/'
               - not:

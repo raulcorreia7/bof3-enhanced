@@ -1,5 +1,7 @@
 #pragma once
 
+#include "compat/psx/spu/audio.h"
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -31,19 +33,6 @@ enum class ReverbQuality : std::uint8_t
 {
     Hardware = 0,
     StudioHd = 1,
-};
-
-enum class VoiceInterpolation : std::uint8_t
-{
-    Gaussian = 0,
-    CubicHermite = 1,
-    Sinc8 = 2,
-};
-
-enum class MixQuality : std::uint8_t
-{
-    Hardware16 = 0,
-    StudioFloat32 = 1,
 };
 
 enum class ReverbSimdKernel : std::uint8_t
@@ -224,6 +213,10 @@ private:
     void ReverbProcessHardware(const std::int16_t* in_l, const std::int16_t* in_r,
                                std::int32_t* out_l, std::int32_t* out_r, int block,
                                const ReverbBlockParams& rp);
+    template <typename InSample, typename OutSample>
+    void ReverbProcessStudioHdImpl(const InSample* in_l, const InSample* in_r, OutSample* out_l,
+                                   OutSample* out_r, int block,
+                                   const ReverbBlockParams& rp) noexcept;
     void ReverbProcessStudioHd(const std::int16_t* in_l, const std::int16_t* in_r,
                                std::int32_t* out_l, std::int32_t* out_r, int block,
                                const ReverbBlockParams& rp) noexcept;
@@ -360,20 +353,6 @@ using SPUDrainFn = void (*)() noexcept;
 
 SPU& GlobalSPU();
 [[nodiscard]] ReverbSimdKernel ActiveReverbSimdKernel() noexcept;
-[[nodiscard]] bool IsReverbSimdKernelSupported(ReverbSimdKernel kernel) noexcept;
-[[nodiscard]] std::int32_t ReverbFirDot20ForTest(const std::int16_t* samples,
-                                                 ReverbSimdKernel kernel) noexcept;
-[[nodiscard]] float Sinc8DotForTest(const std::int16_t* samples, const float* weights,
-                                    ReverbSimdKernel kernel) noexcept;
-[[nodiscard]] float CubicHermiteDotForTest(const std::int16_t* samples, float frac,
-                                           ReverbSimdKernel kernel) noexcept;
-void ApplyStereoWidthFloatForTest(float* interleaved_stereo, std::size_t frames, float width,
-                                  ReverbSimdKernel kernel) noexcept;
-void ApplySoftLimiterFloatForTest(float* samples, std::size_t count,
-                                  ReverbSimdKernel kernel) noexcept;
-void ApplyDcBlockerFloatForTest(float* interleaved_stereo, std::size_t frames,
-                                std::array<float, 2>& x_prev,
-                                std::array<float, 2>& y_prev) noexcept;
 void SetSPUWorkerDrainFn(SPUDrainFn fn) noexcept;
 void DrainSPUWorker() noexcept;
 void SetGlobalSPUWriteObserver(SPUWriteObserver observer, void* user = nullptr);

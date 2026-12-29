@@ -7,6 +7,7 @@
 #include "engine/core/memory/raii.h"
 #include "engine/core/memory/scratch_arena.h"
 #include "engine/diagnostics/crash.h"
+#include "engine/io/worker.h"
 #include "engine/platform/audio/null_audio.h"
 #include "engine/platform/os/os.h"
 #include "engine/platform/video/video.h"
@@ -22,7 +23,6 @@
 #include "engine/ui/toolkit/draw_backend.h"
 #include "engine/ui/toolkit/nav_input.h"
 #include "engine/ui/toolkit/theme.h"
-#include "engine/worker.h"
 #include "sdk/runtime/game.h"
 
 #include <algorithm>

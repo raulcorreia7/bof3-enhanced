@@ -3,8 +3,10 @@
 #include "engine/core/clock.h"
 #include "engine/core/feature_flags.h"
 #include "engine/core/text/strings.h"
+#include "engine/platform/os/os.h"
 #include "engine/settings/settings_table.h"
 #include "sdk/runtime/game.h"
+#include "sdk/runtime/mod_ui.h"
 
 #include <algorithm>
 #include <charconv>
@@ -1066,6 +1068,18 @@ std::vector<std::filesystem::path> DiscCandidates(const Settings& settings,
                                                   const std::filesystem::path& current_dir)
 {
     return {exe_dir, current_dir, settings.disc};
+}
+
+#if CORE_COMPILER_GCC || CORE_COMPILER_CLANG
+  #define MOD_UI_EXPORT CORE_EXPORT __attribute__((used))
+#else
+  #define MOD_UI_EXPORT CORE_EXPORT
+#endif
+
+MOD_UI_EXPORT ModUiOps& ActiveModUiOps() noexcept
+{
+    static ModUiOps s_ops{};
+    return s_ops;
 }
 
 }

@@ -112,7 +112,6 @@ public:
 
     [[nodiscard]] bool HardcoreBlocksFeature(RestrictedFeature feature) const noexcept;
     [[nodiscard]] std::string StatusSummary() const;
-    [[nodiscard]] std::string DiscHashValue() const;
     [[nodiscard]] std::string GameTitle() const;
     [[nodiscard]] std::string Username() const;
     [[nodiscard]] std::vector<ToastMessage> TakePendingToasts();
@@ -123,4 +122,4 @@ private:
     std::unique_ptr<Impl> m_impl;
 };
 
-} // namespace achievements
+} // namespace runtime

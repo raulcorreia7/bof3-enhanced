@@ -216,18 +216,6 @@ void ResetAudioClock() noexcept
     s_audio.rate_remainder = 0;
 }
 
-void PullSPUSamples(std::int16_t* dst, int frames)
-{
-    DrainSPUWorker();
-    GlobalSPU().PullSamples(dst, frames, XaPullSamples);
-}
-
-void PullSPUSamplesFloat(float* dst, int frames)
-{
-    DrainSPUWorker();
-    GlobalSPU().PullSamplesFloat(dst, frames, XaPullSamples);
-}
-
 void PumpAudioVBlank(std::vector<std::int16_t>& out)
 {
     CORE_ZONE_SCOPED_N("SPU::PumpVBlank");

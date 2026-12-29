@@ -1,7 +1,6 @@
 #include "engine/core/fs/fs.h"
 #include "engine/core/memory/string_map.h"
 #include "engine/core/text/strings.h"
-#include "engine/platform/os/os.h"
 #include "engine/updater/update.h"
 
 #include <algorithm>

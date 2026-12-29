@@ -4,6 +4,7 @@
 #include "compat/psx/gpu/video.h"
 #include "engine/platform/api/host_video.h"
 #include "engine/platform/api/video_types.h"
+#include "engine/platform/video/gpu_adapter.h"
 
 #include <array>
 #include <cstddef>
@@ -291,7 +292,6 @@ void SetLayerIsolationDebugMode(LayerIsolationDebugMode mode) noexcept;
 
 void SetHdrConfig(const HdrConfig& config) noexcept;
 [[nodiscard]] HdrConfig GetHdrConfig() noexcept;
-[[nodiscard]] HdrSwapchainMode GetActiveHdrSwapchainMode() noexcept;
 
 [[nodiscard]] BattleOcclusionMode GetBattleOcclusionReveal() noexcept;
 
@@ -517,7 +517,6 @@ void SetDitherMode(int mode);
 void SetColor24Bit(bool enabled);
 void SetChromaSmoothing(bool enabled);
 void SetAntiAliasMode(int mode);
-[[nodiscard]] int GetAntiAliasMode();
 void SetTextureFilter(int mode);
 void SetPixelArtSmoothing(int level);
 void SetTextureScale(int scale);
@@ -528,7 +527,6 @@ void SetGlowColors(const GlowColors& colors) noexcept;
 void RegisterTextureUpscaler() noexcept;
 [[nodiscard]] int GetTextureScale();
 void SetTextureScaleAlgo(int algo);
-[[nodiscard]] int GetTextureScaleAlgo();
 void SetTextureScaleCacheBudgetBytes(std::uint64_t budget_bytes);
 [[nodiscard]] std::uint64_t GetTextureScaleCacheBudgetBytes();
 void SetFlashReduction(bool enabled);
@@ -541,7 +539,6 @@ void SetMotionInterpolationMode(int mode);
 void SetMotionInterpolationAlpha(float vblank_alpha, bool fractional_present = true) noexcept;
 [[nodiscard]] float MotionInterpolationAlphaValue() noexcept;
 [[nodiscard]] double DisplayRefreshHz() noexcept;
-[[nodiscard]] bool IsGamescopeOrHandheldSession() noexcept;
 [[nodiscard]] std::uint64_t DisplayConfigGeneration() noexcept;
 void SetGPURebuildCallback(void (*fn)(void*) noexcept, void* user = nullptr) noexcept;
 void QueueFieldMotion(std::uint64_t vblank, bool continuous,

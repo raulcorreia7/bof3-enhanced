@@ -6,7 +6,7 @@
 #include "engine/core/math/sha256.h"
 #include "engine/core/memory/string_map.h"
 #include "engine/data/data_loaders.h"
-#include "engine/hud_layout.h"
+#include "engine/layout/hud_layout.h"
 #include "engine/media/brightmap_rules.h"
 #include "engine/modding/mod_catalog.h"
 #include "engine/modding/mod_profile.h"
@@ -674,11 +674,6 @@ void ModManager::SetNativeHooks(const runtime::NativeHookSeamOps* native_hooks) 
 void ModManager::SetAllowNativeMods(bool allow) noexcept
 {
     m_impl->allow_native_mods = allow && !m_impl->vanilla && !m_impl->hardcore;
-}
-
-bool ModManager::AllowNativeMods() const noexcept
-{
-    return m_impl->allow_native_mods;
 }
 
 void ModManager::SetUnrestrictedMods(bool allow) noexcept

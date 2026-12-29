@@ -232,6 +232,12 @@ void ApplyFeedbackPreset(Settings& settings, int preset) noexcept;
 bool LoadPresetToml(std::string_view toml_text, std::string_view preset_name, Settings& settings,
                     std::string* error_out = nullptr);
 
+using ProfileSettingFilter = bool (*)(const SettingSpec&) noexcept;
+
+[[nodiscard]] bool ApplyProfileToml(std::string_view toml_text, Settings& settings,
+                                    ProfileSettingFilter allow_setting = nullptr,
+                                    bool allow_glow_colors = true);
+
 bool LoadPresetFile(const std::filesystem::path& file, Settings& settings,
                     std::string* error_out = nullptr);
 

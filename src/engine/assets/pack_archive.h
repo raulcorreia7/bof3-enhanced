@@ -94,6 +94,8 @@ public:
 private:
     struct IndexState;
     void EnsureIndex() const;
+    template <typename FastFn, typename SlowFn>
+    auto WithResolvedFile(std::string_view path, FastFn&& fast_fn, SlowFn&& slow_fn) const;
 
     std::vector<std::shared_ptr<const PackArchive>> m_packs;
     mutable std::unique_ptr<IndexState> m_index_state;

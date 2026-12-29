@@ -2,8 +2,8 @@
 
 #include "engine/assets/lru_cache.h"
 #include "engine/core/jobs/task_pool.h"
+#include "engine/io/worker.h"
 #include "engine/media/image_decode.h"
-#include "engine/worker.h"
 
 #include <cstdint>
 #include <functional>

@@ -243,11 +243,6 @@ unsigned int AvailableHardwareThreads() noexcept
     return std::thread::hardware_concurrency();
 }
 
-std::vector<std::string> ReadDrmFdinfoTexts()
-{
-    return {};
-}
-
 std::filesystem::path UserDataDirectory(std::string_view app_name)
 {
     if (app_name.empty())

@@ -56,11 +56,11 @@ remains the independent preservation authority.
 
 <!-- END GENERATED:tiers -->
 
-SDL builds of Enhanced register compiled modules with session callbacks (`src/engine/registry.*`).
-Heavy optional dependencies keep explicit switches (such as `BOF3_PK4` and
-`BOF3_RETROACHIEVEMENTS`). The `bof3-classic-headless` target runs console emulation with file
-output and no SDL providers; Classic PS1 runs the matching game on console hardware and BIOS. Both
-Classic targets omit the Enhanced registry.
+SDL builds of Enhanced register compiled modules with session callbacks
+(`src/engine/features/registry.*`). Heavy optional dependencies keep explicit switches (such as
+`BOF3_PK4` and `BOF3_RETROACHIEVEMENTS`). The `bof3-classic-headless` target runs console emulation
+with file output and no SDL providers; Classic PS1 runs the matching game on console hardware and
+BIOS. Both Classic targets omit the Enhanced registry.
 
 ## One source, two targets
 

@@ -68,12 +68,6 @@ PartyTriple SortPartyTriple(std::uint8_t a, std::uint8_t b, std::uint8_t c) noex
     return out;
 }
 
-const PartyTriple& RetailPartyArchiveAt(std::size_t index) noexcept
-{
-    const std::size_t clamped = std::min(index, kRetailPartyArchiveCount - 1U);
-    return kRetailPartyArchives[clamped];
-}
-
 int FindExactRetailPartyArchive(std::uint8_t a, std::uint8_t b, std::uint8_t c) noexcept
 {
     const PartyTriple req = SortPartyTriple(a, b, c);

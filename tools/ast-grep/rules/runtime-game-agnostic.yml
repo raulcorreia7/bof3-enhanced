@@ -15,8 +15,8 @@ files:
   - "src/engine/ui/**"
   - "src/engine/cheats/cheats.cpp"
   - "src/engine/cheats/cheats.h"
-  - "src/engine/registry.cpp"
-  - "src/engine/registry.h"
+  - "src/engine/features/registry.cpp"
+  - "src/engine/features/registry.h"
 ignores:
   - "src/hosts/enhanced/main.cpp"
   - "src/engine/platform/os/os.cpp"

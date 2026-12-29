@@ -1210,33 +1210,63 @@ bool SPU::RenderVoiceFrameImpl(std::size_t voice, int i, const Ctx& ctx, const V
     }
     const auto idx = static_cast<std::size_t>(v.counter >> kPitchShift);
     v.pushed = static_cast<std::uint8_t>(idx + 1U);
+    const auto sample = [&]()
+    {
+        if constexpr (std::same_as<OutSample, float>)
+        {
+            const float raw = (!SimpleVoice && ctx.use_noise)
+                                  ? static_cast<float>(ctx.noise_buf[i])
+                                  : SampleVoiceFloat(voice, idx, v.counter, kernel);
+            const float s_f = raw * (static_cast<float>(v.env_level) * kInvInt16F);
+            if constexpr (!SimpleVoice)
+            {
+                RecordVoiceExtras(voice, i, FloatToS16(s_f), ctx.record_prev, ctx.prev_voice_buf,
+                                  ctx.cap_v1, ctx.cap_v3);
+            }
+            return s_f;
+        }
+        else
+        {
+            std::int16_t raw = 0;
+            if (!SimpleVoice && ctx.use_noise)
+            {
+                raw = ctx.noise_buf[i];
+            }
+            else if (m_voice_interpolation == VoiceInterpolation::Gaussian)
+            {
+                raw = InterpolateGaussPtr(
+                    m_voice_window[voice].data() + kVoiceWindowGaussOffset + idx, v.counter);
+            }
+            else
+            {
+                raw = FloatToS16(SampleVoiceFloat(voice, idx, v.counter, kernel));
+            }
+            const auto s = static_cast<std::int16_t>(
+                (static_cast<std::int32_t>(raw) * v.env_level) >> kFractionBits);
+            if constexpr (!SimpleVoice)
+            {
+                RecordVoiceExtras(voice, i, s, ctx.record_prev, ctx.prev_voice_buf, ctx.cap_v1,
+                                  ctx.cap_v3);
+            }
+            return s;
+        }
+    }();
+    if (--v.env_wait <= 0)
+    {
+        StepEnvelopeSlow(voice);
+    }
+    const std::uint32_t step = (!SimpleVoice && ctx.use_pmon)
+                                   ? ModulatedPitch(p.pitch, ctx.prev_voice_buf[i])
+                                   : p.clamped_pitch;
+    v.counter += step;
+    const std::int32_t vl_cur = StepSweepAndCurrent(v.vol_l, p.reg_vl, p.fixed_vl, p.fixed_vl_val);
+    const std::int32_t vr_cur = StepSweepAndCurrent(v.vol_r, p.reg_vr, p.fixed_vr, p.fixed_vr_val);
     if constexpr (std::same_as<OutSample, float>)
     {
-        const float raw = (!SimpleVoice && ctx.use_noise)
-                              ? static_cast<float>(ctx.noise_buf[i])
-                              : SampleVoiceFloat(voice, idx, v.counter, kernel);
-        const float s_f = raw * (static_cast<float>(v.env_level) * kInvInt16F);
-        if constexpr (!SimpleVoice)
-        {
-            RecordVoiceExtras(voice, i, FloatToS16(s_f), ctx.record_prev, ctx.prev_voice_buf,
-                              ctx.cap_v1, ctx.cap_v3);
-        }
-        if (--v.env_wait <= 0)
-        {
-            StepEnvelopeSlow(voice);
-        }
-        const std::uint32_t step = (!SimpleVoice && ctx.use_pmon)
-                                       ? ModulatedPitch(p.pitch, ctx.prev_voice_buf[i])
-                                       : p.clamped_pitch;
-        v.counter += step;
-        const std::int32_t vl_cur =
-            StepSweepAndCurrent(v.vol_l, p.reg_vl, p.fixed_vl, p.fixed_vl_val);
-        const std::int32_t vr_cur =
-            StepSweepAndCurrent(v.vol_r, p.reg_vr, p.fixed_vr, p.fixed_vr_val);
         const float bus_f =
             (p.bus_gain == kMixGainUnityQ8) ? 1.0F : (static_cast<float>(p.bus_gain) * kInvQ8F);
-        const float vl = (s_f * kInvInt16F) * (static_cast<float>(vl_cur) * kInvInt16F) * bus_f;
-        const float vr = (s_f * kInvInt16F) * (static_cast<float>(vr_cur) * kInvInt16F) * bus_f;
+        const float vl = (sample * kInvInt16F) * (static_cast<float>(vl_cur) * kInvInt16F) * bus_f;
+        const float vr = (sample * kInvInt16F) * (static_cast<float>(vr_cur) * kInvInt16F) * bus_f;
         ctx.dry_l[i] += vl;
         ctx.dry_r[i] += vr;
         ctx.rev_l[i] += ctx.reverb_send ? vl : 0.0F;
@@ -1244,40 +1274,7 @@ bool SPU::RenderVoiceFrameImpl(std::size_t voice, int i, const Ctx& ctx, const V
     }
     else
     {
-        std::int16_t raw = 0;
-        if (!SimpleVoice && ctx.use_noise)
-        {
-            raw = ctx.noise_buf[i];
-        }
-        else if (m_voice_interpolation == VoiceInterpolation::Gaussian)
-        {
-            raw = InterpolateGaussPtr(m_voice_window[voice].data() + kVoiceWindowGaussOffset + idx,
-                                      v.counter);
-        }
-        else
-        {
-            raw = FloatToS16(SampleVoiceFloat(voice, idx, v.counter, kernel));
-        }
-        const auto s = static_cast<std::int16_t>((static_cast<std::int32_t>(raw) * v.env_level) >>
-                                                 kFractionBits);
-        if constexpr (!SimpleVoice)
-        {
-            RecordVoiceExtras(voice, i, s, ctx.record_prev, ctx.prev_voice_buf, ctx.cap_v1,
-                              ctx.cap_v3);
-        }
-        if (--v.env_wait <= 0)
-        {
-            StepEnvelopeSlow(voice);
-        }
-        const std::uint32_t step = (!SimpleVoice && ctx.use_pmon)
-                                       ? ModulatedPitch(p.pitch, ctx.prev_voice_buf[i])
-                                       : p.clamped_pitch;
-        v.counter += step;
-        const std::int32_t vl_cur =
-            StepSweepAndCurrent(v.vol_l, p.reg_vl, p.fixed_vl, p.fixed_vl_val);
-        const std::int32_t vr_cur =
-            StepSweepAndCurrent(v.vol_r, p.reg_vr, p.fixed_vr, p.fixed_vr_val);
-        AccumulateVoiceSample(ctx.dry_l, ctx.dry_r, ctx.rev_l, ctx.rev_r, i, s, vl_cur, vr_cur,
+        AccumulateVoiceSample(ctx.dry_l, ctx.dry_r, ctx.rev_l, ctx.rev_r, i, sample, vl_cur, vr_cur,
                               p.bus_gain, ctx.reverb_send);
     }
     return v.env_phase != AdsrPhase::Off;

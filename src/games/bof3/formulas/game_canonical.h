@@ -38,9 +38,6 @@ extern "C"
     uint32_t GameCanonicalAbilityScalingFlags(int ability_id);
     int32_t GameCanonicalPercentFull(void);
 
-    /* Thin C bridge to the forced-included port ABI so C++ modules can query live hook caps. */
-    int64_t GameCanonicalHookCap(const char* name, int64_t default_value);
-
 #ifdef __cplusplus
 }
 #endif

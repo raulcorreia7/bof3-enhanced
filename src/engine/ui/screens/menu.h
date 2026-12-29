@@ -37,7 +37,6 @@ enum class PageLayoutKind : std::uint8_t
     Search,
     Reader,
     Setup,
-    Custom,
 };
 
 enum class MenuInteraction : std::uint8_t
@@ -187,7 +186,6 @@ struct Model
     std::string sub_breadcrumb;
     std::vector<Row> sub_rows;
     GridModel grid;
-    std::function<void(const Canvas&, const Rect&, const ui::UITheme&)> custom_draw{};
     std::function<void()> open_search;
     bool apply_changes_on_action = true;
     bool capturing_binding = false;
@@ -479,21 +477,6 @@ struct MenuState
         page_memory.clear();
         search_origin = {};
         search_destination.clear();
-    }
-
-    void PushPage(std::string_view page_id)
-    {
-        ClearExpandersForPage(page_id);
-        std::vector<PageFrame>& frames = FramesFor(tab_id);
-        if (frames.empty())
-        {
-            frames.push_back(PageFrame{});
-        }
-        else
-        {
-            RememberPage(frames.back());
-        }
-        frames.push_back(MakeRestoredFrame(page_id));
     }
 
     void ShowPage(std::string_view page_id)

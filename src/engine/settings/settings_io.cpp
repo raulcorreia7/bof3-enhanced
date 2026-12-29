@@ -20,6 +20,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <format>
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -1311,6 +1312,68 @@ bool IsSafePresetName(std::string_view name) noexcept
            name.find('\\') == std::string_view::npos && name.find("..") == std::string_view::npos;
 }
 
+constexpr std::size_t kMaxProfileBytes = 1024UZ * 1024UZ;
+constexpr std::size_t kMaxProfileSectionDepth = 2U;
+
+struct ProfileLeaf
+{
+    std::string section;
+    std::string key;
+    const toml::node* node = nullptr;
+};
+
+bool CollectProfileLeaves(const toml::table& table, std::string_view prefix,
+                          std::vector<ProfileLeaf>& leaves, std::size_t depth)
+{
+    if (table.empty() || depth > kMaxProfileSectionDepth)
+    {
+        return false;
+    }
+    bool has_leaf = false;
+    for (const auto& [key, node] : table)
+    {
+        if (const auto* child = node.as_table())
+        {
+            if (depth >= kMaxProfileSectionDepth)
+            {
+                return false;
+            }
+            if (!CollectProfileLeaves(*child, DottedPath(prefix, key.str()), leaves, depth + 1U))
+            {
+                return false;
+            }
+            continue;
+        }
+        has_leaf = true;
+        leaves.push_back({std::string(prefix), std::string(key.str()), &node});
+    }
+    return has_leaf || !leaves.empty();
+}
+
+bool CollectProfileSections(const toml::table& profile, std::vector<ProfileLeaf>& leaves)
+{
+    bool has_section = false;
+    for (const auto& [key, node] : profile)
+    {
+        if (key == "schema_version" || key == "schema")
+        {
+            continue;
+        }
+        const auto* section = node.as_table();
+        if (section == nullptr || section->empty())
+        {
+            return false;
+        }
+        has_section = true;
+        const std::size_t before = leaves.size();
+        if (!CollectProfileLeaves(*section, key.str(), leaves, 1U) || leaves.size() == before)
+        {
+            return false;
+        }
+    }
+    return has_section;
+}
+
 } // namespace
 
 bool ApplyCliSettingOverrides(const Options& options, Settings& settings, std::string* error_out)
@@ -1381,6 +1444,72 @@ bool LoadPresetToml(std::string_view toml_text, std::string_view preset_name, Se
     }
     Settings candidate = settings;
     if (!ApplyPresetSubtable(*target, {}, candidate, error_out))
+    {
+        return false;
+    }
+    settings = std::move(candidate);
+    return true;
+}
+
+bool ApplyProfileToml(std::string_view toml_text, Settings& settings,
+                      ProfileSettingFilter allow_setting, bool allow_glow_colors)
+{
+    if (toml_text.empty() || toml_text.size() > kMaxProfileBytes || toml_text.contains('\0'))
+    {
+        return false;
+    }
+    auto parsed = toml::parse(toml_text);
+    if (!parsed)
+    {
+        return false;
+    }
+    const toml::table& root = parsed.table();
+    if (!HasCanonicalSchemaVersion(root))
+    {
+        return false;
+    }
+    std::vector<ProfileLeaf> leaves;
+    if (!CollectProfileSections(root, leaves))
+    {
+        return false;
+    }
+    std::map<const SettingSpec*, const toml::node*> selected;
+    const toml::node* glow = nullptr;
+    for (const ProfileLeaf& leaf : leaves)
+    {
+        if (allow_glow_colors && leaf.section == "display.atmosphere" && leaf.key == "glow_colors")
+        {
+            if (glow != nullptr)
+            {
+                return false;
+            }
+            glow = leaf.node;
+            continue;
+        }
+        const SettingSpec* spec = FindSettingByKey(leaf.section, leaf.key);
+        if (spec == nullptr || (allow_setting != nullptr && !allow_setting(*spec)))
+        {
+            return false;
+        }
+        if (!selected.try_emplace(spec, leaf.node).second)
+        {
+            return false;
+        }
+    }
+    if (selected.empty() && glow == nullptr)
+    {
+        return false;
+    }
+    Settings candidate = settings;
+    for (const SettingSpec& spec : SettingsTable())
+    {
+        const auto it = selected.find(&spec);
+        if (it != selected.end() && !ApplySettingNode(spec, *it->second, candidate))
+        {
+            return false;
+        }
+    }
+    if (glow != nullptr && !ApplyGlowColorsNode(*glow, candidate))
     {
         return false;
     }

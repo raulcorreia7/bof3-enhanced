@@ -8,6 +8,7 @@ bof3_add_library(
     SOURCES
         toolkit/localization.cpp
         toolkit/backend.cpp
+        toolkit/backend_geometry.cpp
         toolkit/canvas.cpp
         toolkit/components.cpp
         toolkit/font_atlas.cpp
@@ -66,6 +67,7 @@ set(BOF3_UI_SCREEN_SHARED_SOURCES
     screens/menu_tabs.cpp
     screens/mods_view.cpp
     screens/overlay.cpp
+    screens/overlay_controller.cpp
     screens/party_editor_view.cpp
     screens/pocket_guide.cpp
     screens/radial.cpp
@@ -77,6 +79,7 @@ set(BOF3_UI_SCREEN_SHARED_SOURCES
     screens/setting_rows.cpp
     screens/settings.cpp
     screens/settings_pages.cpp
+    screens/settings_pages_system.cpp
     screens/title_menu.cpp
     screens/update_prompt.cpp
     screens/views.cpp
@@ -113,6 +116,9 @@ bof3_add_library(
     PRIVATE_LIBS tomlpp
 )
 target_sources(ui_screens PRIVATE $<TARGET_OBJECTS:ui_screens_obj>)
+if(NOT BOF3_ANDROID_APP AND TARGET updater)
+    target_link_libraries(ui_screens PRIVATE updater)
+endif()
 bof3_reuse_pch(features ui_screens)
 
 function(bof3_define_shared_ui_module)

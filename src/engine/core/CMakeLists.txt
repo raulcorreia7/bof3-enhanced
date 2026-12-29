@@ -53,6 +53,7 @@ bof3_add_library(
         memory/arena.cpp
         memory/memory.cpp
         memory/scratch_arena.cpp
+        text/semver.cpp
         text/strings.cpp
         text/utf8.cpp
         toml/toml.cpp
@@ -76,6 +77,7 @@ bof3_add_library(
         math/math.h
         math/rng.h
         math/sha256.h
+        math/simd_dispatch.h
         memory/arena.h
         memory/cache_pool.h
         memory/memory.h
@@ -84,6 +86,7 @@ bof3_add_library(
         memory/scratch_arena.h
         memory/string_map.h
         state_machine.h
+        text/semver.h
         text/strings.h
         text/utf8.h
         toml/toml.h

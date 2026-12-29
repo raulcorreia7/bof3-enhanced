@@ -616,16 +616,10 @@ MAX_SOURCE_LOC = 2000
 SIZE_RATCHET_SKIP = {"src/engine/platform/video/shaders/psx_spv.c"}
 FILE_SIZE_BASELINE: dict[str, int] = {
     "src/compat/psx/psyq/libgpu.h": 821,
-    "src/engine/platform/android/disc_import.cpp": 2171,
-    "src/engine/platform/video/sdl/device.cpp": 3503,
     "src/engine/platform/video/sdl/draw.cpp": 2862,
     "src/engine/platform/video/sdl/motion.cpp": 2092,
     "src/engine/platform/video/sdl/vram.cpp": 3075,
-    "src/engine/platform/video/software_video.cpp": 2858,
-    "src/engine/platform/window/host.cpp": 2125,
-    "src/engine/ui/screens/overlay.cpp": 2208,
-    "src/engine/ui/screens/settings_pages.cpp": 2288,
-    "src/engine/ui/toolkit/backend.cpp": 2196,
+    "src/engine/platform/video/sdl/software_video.cpp": 2858,
 }
 
 

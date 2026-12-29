@@ -2,7 +2,7 @@
 #include "engine/assets/asset_cache.h"
 #include "engine/core/fs/fs.h"
 #include "engine/core/jobs/task_pool.h"
-#include "engine/worker.h"
+#include "engine/io/worker.h"
 
 #include <atomic>
 #include <chrono>

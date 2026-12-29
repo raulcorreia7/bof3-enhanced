@@ -310,65 +310,37 @@ EnemyTicketBudget EnemyActionDirector::ResolveBudget(const EnemyTicketConfig& co
     return {};
 }
 
-bool EnemyActionDirector::PlanRoundIfNeeded(const RoundPlanContext& ctx) noexcept
+void EnemyActionDirector::AdvanceOffenseDebt(const RoundPlanContext& ctx) noexcept
 {
-    int living_enemies = 0;
-    for (const EnemySnapshot& enemy : ctx.enemies)
+    if (last_planned_round_ < 0)
     {
-        if (enemy.active && enemy.alive)
+        return;
+    }
+    for (int i = 0; i < kMaxEnemySlots; ++i)
+    {
+        const auto idx = static_cast<std::size_t>(i);
+        const EnemySnapshot& enemy = ctx.enemies[idx];
+        if (!enemy.active || !enemy.alive)
         {
-            ++living_enemies;
+            rounds_since_offense_[idx] = 0;
+            continue;
+        }
+        if (last_role_[idx] == EnemyTicketRole::Attack)
+        {
+            rounds_since_offense_[idx] = 0;
+        }
+        else if (last_role_[idx] != EnemyTicketRole::Bypass)
+        {
+            rounds_since_offense_[idx] = std::min(rounds_since_offense_[idx] + 1, kMaxOffenseDebt);
         }
     }
+}
 
-    if (config_.mode == EnemyTicketMode::Off || ctx.is_vanilla || ctx.is_scripted || ctx.is_boss ||
-        living_enemies <= kRetailEnemyCap)
-    {
-        round_active_ = false;
-        intents_.fill({});
-        party_hits_this_round_.fill(0);
-        last_planned_round_ = ctx.round_number;
-        return false;
-    }
-
-    if (last_planned_round_ == ctx.round_number)
-    {
-        return round_active_;
-    }
-
-    // Advance offense debt from the previous planned round before scoring this round.
-    if (last_planned_round_ >= 0)
-    {
-        for (int i = 0; i < kMaxEnemySlots; ++i)
-        {
-            const auto idx = static_cast<std::size_t>(i);
-            const EnemySnapshot& enemy = ctx.enemies[idx];
-            if (!enemy.active || !enemy.alive)
-            {
-                rounds_since_offense_[idx] = 0;
-                continue;
-            }
-            if (last_role_[idx] == EnemyTicketRole::Attack)
-            {
-                rounds_since_offense_[idx] = 0;
-            }
-            else if (last_role_[idx] != EnemyTicketRole::Bypass)
-            {
-                rounds_since_offense_[idx] =
-                    std::min(rounds_since_offense_[idx] + 1, kMaxOffenseDebt);
-            }
-        }
-    }
-
-    intents_.fill({});
-    party_hits_this_round_.fill(0);
-    last_planned_round_ = ctx.round_number;
-    round_active_ = true;
-
-    const EnemyTicketBudget budget = ResolveBudget(config_, living_enemies);
-    std::array<bool, kMaxEnemySlots> assigned{};
+void EnemyActionDirector::AssignSupportTickets(const RoundPlanContext& ctx,
+                                               const EnemyTicketBudget& budget,
+                                               std::array<bool, kMaxEnemySlots>& assigned) noexcept
+{
     std::array<bool, 256> used_support_skills{};
-
     bool any_ally_wounded = false;
     int worst_ally_hp_pct = kPercent;
     for (const EnemySnapshot& enemy : ctx.enemies)
@@ -385,7 +357,6 @@ bool EnemyActionDirector::PlanRoundIfNeeded(const RoundPlanContext& ctx) noexcep
         worst_ally_hp_pct = std::min(worst_ally_hp_pct, hp_pct);
     }
 
-    // 1. Support tickets: prioritize healers when any ally < 60% HP, and unique buffs/debuffs.
     int support_assigned = 0;
     int heals_used = 0;
     int buffs_used = 0;
@@ -440,8 +411,12 @@ bool EnemyActionDirector::PlanRoundIfNeeded(const RoundPlanContext& ctx) noexcep
         };
         ++support_assigned;
     }
+}
 
-    // 2. Attack tickets: favor offense debt (rotation), HP%, retail choice_ai, and AoE cap.
+void EnemyActionDirector::AssignAttackTickets(const RoundPlanContext& ctx,
+                                              const EnemyTicketBudget& budget,
+                                              std::array<bool, kMaxEnemySlots>& assigned) noexcept
+{
     int attackers_assigned = 0;
     int aoe_used = 0;
     while (attackers_assigned < budget.max_attackers)
@@ -510,8 +485,12 @@ bool EnemyActionDirector::PlanRoundIfNeeded(const RoundPlanContext& ctx) noexcep
         intents_[idx] = intent;
         ++attackers_assigned;
     }
+}
 
-    // 3. Defend tickets: favor wounded enemies (< 55% HP) or those who just attacked.
+void EnemyActionDirector::AssignDefendAndReserveTickets(
+    const RoundPlanContext& ctx, const EnemyTicketBudget& budget,
+    std::array<bool, kMaxEnemySlots>& assigned) noexcept
+{
     int defend_assigned = 0;
     while (defend_assigned < budget.max_defend)
     {
@@ -560,7 +539,6 @@ bool EnemyActionDirector::PlanRoundIfNeeded(const RoundPlanContext& ctx) noexcep
         ++defend_assigned;
     }
 
-    // 4. Reserve enemies: examine/observe when enabled, else fall back to defend.
     for (int i = 0; i < kMaxEnemySlots; ++i)
     {
         const auto idx = static_cast<std::size_t>(i);
@@ -599,6 +577,46 @@ bool EnemyActionDirector::PlanRoundIfNeeded(const RoundPlanContext& ctx) noexcep
             };
         }
     }
+}
+
+bool EnemyActionDirector::PlanRoundIfNeeded(const RoundPlanContext& ctx) noexcept
+{
+    int living_enemies = 0;
+    for (const EnemySnapshot& enemy : ctx.enemies)
+    {
+        if (enemy.active && enemy.alive)
+        {
+            ++living_enemies;
+        }
+    }
+
+    if (config_.mode == EnemyTicketMode::Off || ctx.is_vanilla || ctx.is_scripted || ctx.is_boss ||
+        living_enemies <= kRetailEnemyCap)
+    {
+        round_active_ = false;
+        intents_.fill({});
+        party_hits_this_round_.fill(0);
+        last_planned_round_ = ctx.round_number;
+        return false;
+    }
+
+    if (last_planned_round_ == ctx.round_number)
+    {
+        return round_active_;
+    }
+
+    AdvanceOffenseDebt(ctx);
+
+    intents_.fill({});
+    party_hits_this_round_.fill(0);
+    last_planned_round_ = ctx.round_number;
+    round_active_ = true;
+
+    const EnemyTicketBudget budget = ResolveBudget(config_, living_enemies);
+    std::array<bool, kMaxEnemySlots> assigned{};
+    AssignSupportTickets(ctx, budget, assigned);
+    AssignAttackTickets(ctx, budget, assigned);
+    AssignDefendAndReserveTickets(ctx, budget, assigned);
 
     for (int i = 0; i < kMaxEnemySlots; ++i)
     {
@@ -665,24 +683,6 @@ EnemyActionDirector::ResolveTarget(int enemy_slot, uint8_t retail_target, bool i
     }
     ++party_hits_this_round_[static_cast<std::size_t>(chosen)];
     return chosen;
-}
-
-int EnemyActionDirector::RoundsSinceOffense(int enemy_slot) const noexcept
-{
-    if (enemy_slot < 0 || enemy_slot >= kMaxEnemySlots)
-    {
-        return 0;
-    }
-    return rounds_since_offense_[static_cast<std::size_t>(enemy_slot)];
-}
-
-int EnemyActionDirector::PartyHitsThisRound(int party_slot) const noexcept
-{
-    if (party_slot < 0 || party_slot >= kMaxPartySlots)
-    {
-        return 0;
-    }
-    return party_hits_this_round_[static_cast<std::size_t>(party_slot)];
 }
 
 int EnemyActionDirector::PlannedAttackers() const noexcept

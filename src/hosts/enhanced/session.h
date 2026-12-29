@@ -7,18 +7,18 @@
 #include "engine/diagnostics/audio_recorder.h"
 #include "engine/diagnostics/observe.h"
 #include "engine/diagnostics/spu_log.h"
+#include "engine/features/registry.h"
 #include "engine/feedback/feedback_sinks.h"
 #include "engine/input/host_input.h"
+#include "engine/io/worker.h"
 #include "engine/platform/audio/audio_out.h"
 #include "engine/platform/video/upscaler_module_abi.h"
-#include "engine/registry.h"
 #include "engine/runtime/dynamic_module.h"
 #include "engine/runtime/machine.h"
 #include "engine/settings/options.h"
 #include "engine/ui/screens/overlay.h"
 #include "engine/ui/screens/ui_module_abi.h"
 #include "engine/ui/toolkit/localization.h"
-#include "engine/worker.h"
 #include "hosts/enhanced/session_mods.h"
 #include "hosts/enhanced/session_updater.h"
 
@@ -181,8 +181,6 @@ public:
 
     OverlayHost(const OverlayHost&) = delete;
     OverlayHost& operator=(const OverlayHost&) = delete;
-
-    [[nodiscard]] bool HasInstance() const noexcept { return m_instance != nullptr; }
 
     [[nodiscard]] const ui::UIModuleDescriptor* Descriptor() const noexcept { return m_descriptor; }
 

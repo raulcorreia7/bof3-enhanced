@@ -3,7 +3,6 @@
 #include "compat/psx/gpu/video.h"
 #include "engine/platform/video/sdl/internal.h"
 
-#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -14,22 +13,6 @@
 
 namespace platform::gfx::detail
 {
-namespace
-{
-
-std::atomic<bool> s_fast_forward_skip{false};
-
-[[nodiscard]] bool ShouldSkipReplayRecording() noexcept
-{
-    return s_fast_forward_skip.load(std::memory_order_relaxed);
-}
-
-} // namespace
-
-void SetFrameReplayFastForwardSkip(bool skip) noexcept
-{
-    s_fast_forward_skip.store(skip, std::memory_order_relaxed);
-}
 
 void FrameReplayLog::Segment::EnsureReserved()
 {
@@ -71,13 +54,6 @@ void FrameReplayLog::Clear() noexcept
 void FrameReplayLog::BeginDisplayFrame()
 {
     std::swap(m_previous, m_current);
-    const bool skip = ShouldSkipReplayRecording();
-    m_recording_active = !skip;
-    if (skip)
-    {
-        m_current.Reset(false);
-        return;
-    }
     m_current.Reset(true);
     m_current.EnsureReserved();
     for (const std::optional<ReplayRecord>& state : m_draw_state)
@@ -95,10 +71,6 @@ void FrameReplayLog::Record(const ReplayRecord& record, std::span<const std::uin
     if (kind_idx < kDrawStateCommandCount)
     {
         m_draw_state[kind_idx] = record;
-    }
-    if (!m_recording_active) [[unlikely]]
-    {
-        return;
     }
     Segment& segment = m_current;
     if (segment.overflowed) [[unlikely]]
@@ -131,7 +103,7 @@ void FrameReplayLog::Record(const ReplayCommand& command, std::span<const std::u
 void FrameReplayLog::RecordLoadImage(const psx::VideoRect& rect,
                                      std::span<const std::uint16_t> pixels)
 {
-    if (!m_recording_active || pixels.empty()) [[unlikely]]
+    if (pixels.empty()) [[unlikely]]
     {
         return;
     }
