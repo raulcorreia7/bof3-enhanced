@@ -19,7 +19,7 @@ float4 main(PsxVertOut v, float4 pixel : SV_Position) : SV_Target0
     if (spriteFloor(battleActorUbo.floors, pixel.xy, v.vInvViewDepth) > 0.0)
         discard;
     int2 resolved = int2(resolveTexelAt(v, int2(floor(resolveAuxStableUV(v)))));
-    float4 texel = fetchResolvedTexel(v, resolved);
+    float4 texel = spriteArt() ? spriteTexel(v, resolved) : fetchResolvedTexel(v, resolved);
     if (!isTexelOpaque(texel))
         discard;
     float3 color = min(texel.rgb * v.vertexColor.rgb * (255.0 / 128.0), float3(1.0, 1.0, 1.0));

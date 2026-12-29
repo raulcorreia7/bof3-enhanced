@@ -80,6 +80,12 @@ public:
         return 0U;
     }
 
+    [[nodiscard]] virtual psx::SpriteComposition
+    ComposeSprite(const psx::SpriteState&, const psx::SpriteCell&) const noexcept
+    {
+        return {};
+    }
+
     [[nodiscard]] virtual std::optional<SpriteExtensionImage>
     DecodeSpriteExtension(std::uint32_t /*id*/, bool /*prefer_4x*/) const
     {

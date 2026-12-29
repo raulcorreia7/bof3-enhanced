@@ -3,6 +3,7 @@
 #include "engine/assets/pack_archive.h"
 #include "engine/core/json/json.h"
 #include "engine/core/log/log.h"
+#include "engine/core/memory/string_map.h"
 #include "engine/media/image_decode.h"
 
 #include <algorithm>
@@ -20,6 +21,17 @@
 
 namespace runtime
 {
+struct SpriteRule
+{
+    std::optional<int> section, encounter, action, pose, actor_state;
+    std::optional<SpriteJointKey> present;
+    psx::SpriteLayer layer = psx::SpriteLayer::Front;
+    bool suppress = false;
+    bool step_clock = false;
+    std::uint32_t ticks = 1U;
+    std::uint32_t frames = 1U;
+};
+
 namespace
 {
 
@@ -30,9 +42,9 @@ constexpr std::size_t kCellYOffset = 2UZ;
 constexpr std::size_t kCellUOffset = 3UZ;
 constexpr std::size_t kCellVOffset = 4UZ;
 constexpr std::uint8_t kMaxJointSize = 15U;
-constexpr std::uint16_t kMaxTileDim = 255U;
-constexpr std::size_t kMaxCandidateMatches = 32UZ;
-constexpr int kSchemaVersion = 1;
+// UV endpoints share the signed vertex representation of the PS1 submission path.
+constexpr std::uint16_t kMaxTileDim = INT16_MAX;
+constexpr int kCompositionSchema = 2;
 constexpr int kFourX = 4;
 
 [[nodiscard]] bool IsSafeRelativePath(std::string_view path) noexcept
@@ -49,7 +61,7 @@ constexpr int kFourX = 4;
         const std::string_view segment = slash == std::string_view::npos
                                              ? path.substr(start)
                                              : path.substr(start, slash - start);
-        if (segment == "..")
+        if (segment.empty() || segment == "." || segment == ".." || segment.contains(':'))
         {
             return false;
         }
@@ -173,6 +185,191 @@ constexpr int kFourX = 4;
     return def;
 }
 
+using Json = core::json::Value;
+
+// Unknown fields belong to the author. Duplicate keys would give predicates two meanings.
+bool UniqueFields(const Json& value)
+{
+    const auto* object = value.AsObject();
+    if (!object)
+    {
+        return false;
+    }
+    core::memory::StringSet keys;
+    for (const auto& field : *object)
+    {
+        if (!keys.emplace(field.first).second)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+std::string_view Text(const Json& item, std::string_view key)
+{
+    const auto* field = item.Find(key);
+    return field ? field->AsString().value_or("") : "";
+}
+
+int Number(const Json& item, std::string_view key, int low, int high, int fallback)
+{
+    const auto* field = item.Find(key);
+    return field ? ReadIntRange(*field, low, high).value_or(low - 1) : fallback;
+}
+
+bool ParseWhen(const Json& when, SpriteRule& rule, SpriteExtensionTileDef& tile)
+{
+    if (!UniqueFields(when))
+    {
+        return false;
+    }
+    const auto read = [&](std::string_view key, std::optional<int>& out, int maximum)
+    {
+        const auto* value = when.Find(key);
+        if (!value)
+        {
+            return true;
+        }
+        out = ReadIntRange(*value, 0, maximum);
+        return out.has_value();
+    };
+    const auto joint = [&](std::string_view key, std::optional<SpriteJointKey>& out)
+    {
+        const auto* value = when.Find(key);
+        if (!value)
+        {
+            return true;
+        }
+        out = ParseJoint(*value);
+        return UniqueFields(*value) && out.has_value();
+    };
+    return read("section", rule.section, UINT16_MAX) &&
+           read("encounter", rule.encounter, UINT16_MAX) &&
+           read("action", rule.action, UINT8_MAX) && read("pose", rule.pose, UINT16_MAX) &&
+           read("actor_state", rule.actor_state, UINT8_MAX) && joint("present", rule.present) &&
+           joint("absent", tile.unless_present);
+}
+
+bool ParseArt(const Json& frame, SpriteExtensionTileDef& tile)
+{
+    tile.file_1x = Text(frame, "file_1x");
+    tile.file_4x = Text(frame, "file_4x");
+    return IsSafeRelativePath(tile.file_1x) &&
+           (!frame.Find("file_4x") || IsSafeRelativePath(tile.file_4x));
+}
+
+bool ParseRule(const Json& item, SpriteExtensionPack& pack)
+{
+    const auto id = Text(item, "id");
+    const auto op = Text(item, "op");
+    const auto* parent = item.Find("parent_joint");
+    if (id.empty() || !parent || !UniqueFields(*parent))
+    {
+        return false;
+    }
+    const auto joint = ParseJoint(*parent);
+    if (!joint)
+    {
+        return false;
+    }
+    SpriteExtensionTileDef tile{};
+    auto rule = std::make_shared<SpriteRule>();
+    tile.rule = rule;
+    tile.name = id;
+    tile.parent_joint = *joint;
+    if (const auto* when = item.Find("when"); when && !ParseWhen(*when, *rule, tile))
+    {
+        return false;
+    }
+    if (op == "suppress")
+    {
+        if (!UniqueFields(item) || item.Find("file_1x") || item.Find("file_4x") ||
+            item.Find("frames") || item.Find("layer"))
+        {
+            return false;
+        }
+        rule->suppress = true;
+        pack.tiles.push_back(std::move(tile));
+        return true;
+    }
+    if ((op != "attach" && op != "replace" && op != "animate") || !UniqueFields(item))
+    {
+        return false;
+    }
+    const auto layer = Text(item, "layer");
+    if (op == "replace" && item.Find("layer"))
+    {
+        return false;
+    }
+    if (op == "replace" || (op == "animate" && layer == "replace"))
+    {
+        rule->layer = psx::SpriteLayer::Replace;
+    }
+    else if (layer == "behind")
+    {
+        rule->layer = psx::SpriteLayer::Behind;
+    }
+    else if (layer == "overlay")
+    {
+        rule->layer = psx::SpriteLayer::Overlay;
+    }
+    else if (item.Find("layer") && layer != "front")
+    {
+        return false;
+    }
+    tile.side = ParseSide(Text(item, "side"));
+    tile.indexed = Text(item, "palette") == "parent";
+    if ((item.Find("side") && !tile.side) || (item.Find("palette") && !tile.indexed))
+    {
+        return false;
+    }
+    constexpr int kMaxOffset = INT16_MAX;
+    const int dx = Number(item, "rel_x", -kMaxOffset, kMaxOffset, 0);
+    const int dy = Number(item, "rel_y", -kMaxOffset, kMaxOffset, 0);
+    const int w = Number(item, "w", 1, kMaxTileDim, 0);
+    const int h = Number(item, "h", 1, kMaxTileDim, 0);
+    if (dx < -kMaxOffset || dy < -kMaxOffset || !w || !h)
+    {
+        return false;
+    }
+    tile.rel_x = static_cast<std::int16_t>(dx);
+    tile.rel_y = static_cast<std::int16_t>(dy);
+    tile.w = static_cast<std::uint16_t>(w);
+    tile.h = static_cast<std::uint16_t>(h);
+    if (op != "animate")
+    {
+        if (item.Find("frames") || item.Find("clock") || item.Find("ticks") ||
+            !ParseArt(item, tile))
+        {
+            return false;
+        }
+        pack.tiles.push_back(std::move(tile));
+        return true;
+    }
+    const auto* seq = item.Find("frames");
+    const auto* frames = seq ? seq->AsArray() : nullptr;
+    const int ticks = Number(item, "ticks", 1, UINT16_MAX, 1);
+    rule->step_clock = Text(item, "clock") == "step";
+    if (!frames || frames->size() < 2 || frames->size() > UINT32_MAX || !ticks ||
+        item.Find("file_1x") || item.Find("file_4x") ||
+        (item.Find("clock") && !rule->step_clock && Text(item, "clock") != "guest"))
+    {
+        return false;
+    }
+    rule->ticks = static_cast<std::uint32_t>(ticks);
+    rule->frames = static_cast<std::uint32_t>(frames->size());
+    for (const auto& frame : *frames)
+    {
+        if (!UniqueFields(frame) || !ParseArt(frame, tile))
+        {
+            return false;
+        }
+        pack.tiles.push_back(tile);
+    }
+    return true;
+}
+
 [[nodiscard]] std::size_t FindJointIndex(std::span<const std::uint8_t> cells,
                                          SpriteJointKey key) noexcept
 {
@@ -199,18 +396,25 @@ constexpr int kFourX = 4;
                                                                    int expected_w, int expected_h,
                                                                    int scale)
 {
-    const auto encoded = archive.ReadAll(path, kMaxSpriteExtensionImageBytes);
+    if (expected_w <= 0 || expected_h <= 0 ||
+        static_cast<std::uint64_t>(expected_w) * static_cast<std::uint64_t>(expected_h) >
+            SIZE_MAX / sizeof(std::uint32_t))
+    {
+        return std::nullopt;
+    }
+    const std::size_t pixel_count =
+        static_cast<std::size_t>(expected_w) * static_cast<std::size_t>(expected_h);
+    const auto encoded = archive.ReadAll(path, SIZE_MAX);
     if (!encoded || encoded->empty())
     {
         return std::nullopt;
     }
     const auto bytes = std::span<const std::uint8_t>(
         reinterpret_cast<const std::uint8_t*>(encoded->data()), encoded->size());
-    const auto max_w = static_cast<std::size_t>(expected_w);
-    const auto max_h = static_cast<std::size_t>(expected_h);
-    const std::size_t pixel_count = max_w * max_h;
-    const auto decoded = platform::media::DecodeRgba(
-        bytes, {.max_width = expected_w, .max_height = expected_h, .max_pixels = pixel_count});
+    const auto decoded = platform::media::DecodeRgba(bytes, {.max_width = expected_w,
+                                                             .max_height = expected_h,
+                                                             .max_pixels = pixel_count,
+                                                             .max_workbuf_bytes = SIZE_MAX});
     if (!decoded || decoded->width != expected_w || decoded->height != expected_h)
     {
         core::Log::Warn("disc", "Sprite extension '{}' has unexpected dimensions (expected {}x{})",
@@ -255,12 +459,17 @@ std::optional<SpriteExtensionPack> ParseSpriteExtensionsJson(std::string_view js
     }
     const auto* schema_val = parsed->Find("schema");
     const auto* areas_val = parsed->Find("areas");
-    const auto* tiles_val = parsed->Find("tiles");
+    const bool compose = schema_val && schema_val->AsI64() == kCompositionSchema;
+    if (compose && !UniqueFields(*parsed))
+    {
+        return std::nullopt;
+    }
+    const auto* tiles_val = parsed->Find(compose ? "rules" : "tiles");
     if (!schema_val || !areas_val || !tiles_val)
     {
         return std::nullopt;
     }
-    const auto schema = ReadIntRange(*schema_val, kSchemaVersion, kSchemaVersion);
+    const auto schema = ReadIntRange(*schema_val, 1, kCompositionSchema);
     const auto* areas_arr = areas_val->AsArray();
     const auto* tiles_arr = tiles_val->AsArray();
     if (!schema || !areas_arr || areas_arr->empty() || !tiles_arr || tiles_arr->empty())
@@ -279,9 +488,18 @@ std::optional<SpriteExtensionPack> ParseSpriteExtensionsJson(std::string_view js
         }
         pack.areas.push_back(static_cast<std::uint16_t>(*area));
     }
+    core::memory::StringSet names;
     pack.tiles.reserve(tiles_arr->size());
     for (const auto& tile_val : *tiles_arr)
     {
+        if (compose)
+        {
+            if (!ParseRule(tile_val, pack) || !names.emplace(pack.tiles.back().name).second)
+            {
+                return std::nullopt;
+            }
+            continue;
+        }
         auto tile = ParseTile(tile_val);
         if (!tile)
         {
@@ -302,7 +520,8 @@ std::size_t MatchSpriteExtensionTiles(std::span<const SpriteExtensionTileDef> de
     {
         *covered_sides = 0U;
     }
-    if (defs.empty() || origin_index + kCellBytes > active_cells.size() || out.empty())
+    if (defs.empty() || origin_index > active_cells.size() ||
+        active_cells.size() - origin_index < kCellBytes || out.empty())
     {
         return 0UZ;
     }
@@ -314,7 +533,7 @@ std::size_t MatchSpriteExtensionTiles(std::span<const SpriteExtensionTileDef> de
         bool ambiguous = false;
     };
 
-    std::array<Candidate, kMaxCandidateMatches> candidates{};
+    std::vector<Candidate> candidates(defs.size());
     std::size_t candidate_count = 0UZ;
     for (std::size_t i = 0UZ; i < defs.size() && candidate_count < candidates.size(); ++i)
     {
@@ -365,7 +584,7 @@ std::size_t MatchSpriteExtensionTiles(std::span<const SpriteExtensionTileDef> de
     };
     const int origin_x = static_cast<std::int8_t>(active_cells[origin_index + kCellXOffset]);
     const int origin_y = static_cast<std::int8_t>(active_cells[origin_index + kCellYOffset]);
-    std::array<bool, kMaxCandidateMatches> emitted{};
+    std::vector<bool> emitted(candidate_count);
     std::size_t count = 0UZ;
     for (std::size_t i = 0UZ; i < candidate_count && count < out.size(); ++i)
     {
@@ -443,7 +662,7 @@ void SpriteExtensionRegistry::MountArchive(const std::shared_ptr<const PackArchi
             continue;
         }
         const std::string_view pack_name = rest.substr(0UZ, slash);
-        const auto bytes = archive->ReadAll(file, kMaxSpriteExtensionsJsonBytes);
+        const auto bytes = archive->ReadAll(file, SIZE_MAX);
         if (!bytes || bytes->empty())
         {
             continue;
@@ -456,6 +675,22 @@ void SpriteExtensionRegistry::MountArchive(const std::shared_ptr<const PackArchi
             core::Log::Warn("disc", "Skipped invalid sprite extensions manifest '{}'", file);
             continue;
         }
+        // Suppression and art form a single transaction. Broken replacement art must never
+        // remove a retail cell, even when the optional higher resolution asset is missing.
+        if (std::ranges::any_of(parsed->tiles,
+                                [&](const auto& tile)
+                                {
+                                    return tile.rule && !tile.rule->suppress &&
+                                           !DecodePackImage(*archive, tile.file_1x, tile.w, tile.h,
+                                                            1);
+                                }))
+        {
+            core::Log::Warn("disc", "Skipped incomplete sprite composition '{}'", file);
+            continue;
+        }
+        std::ranges::sort(parsed->areas);
+        auto duplicates = std::ranges::unique(parsed->areas);
+        parsed->areas.erase(duplicates.begin(), duplicates.end());
         for (auto& tile : parsed->tiles)
         {
             tile.archive = archive;
@@ -490,6 +725,10 @@ void SpriteExtensionRegistry::RebuildIndex()
         {
             tile.id = m_next_id++;
             m_defs.push_back(tile);
+            if (tile.rule)
+            {
+                continue;
+            }
             for (const std::uint16_t area : pack.areas)
             {
                 auto it = std::ranges::find_if(m_by_area, [area](const auto& entry)
@@ -525,6 +764,71 @@ std::size_t SpriteExtensionRegistry::Match(std::uint16_t area,
     return MatchSpriteExtensionTiles(it->second, active_cells, origin_index, out, covered_sides);
 }
 
+psx::SpriteComposition SpriteExtensionRegistry::Compose(const psx::SpriteState& state,
+                                                        const psx::SpriteCell& cell) const noexcept
+{
+    psx::SpriteComposition result{};
+    if (!state.active)
+    {
+        return result;
+    }
+    for (const auto& pack : m_packs)
+    {
+        if (!pack.tiles.front().rule || !std::ranges::binary_search(pack.areas, state.area))
+        {
+            continue;
+        }
+        for (std::size_t at = 0; at < pack.tiles.size();)
+        {
+            const auto& tile = pack.tiles[at];
+            const auto& rule = *tile.rule;
+            at += rule.frames;
+            const auto& key = tile.parent_joint;
+            const bool matches = cell.u == key.u && cell.v == key.v &&
+                                 cell.w == 8 * (1 + key.size % 4) &&
+                                 cell.h == 8 * (1 + key.size / 4);
+            if ((!matches && !tile.side) || (rule.section && *rule.section != state.section) ||
+                (rule.pose && *rule.pose != state.pose) ||
+                (rule.action && *rule.action != state.action) ||
+                (rule.actor_state && *rule.actor_state != state.actor_state) ||
+                (rule.encounter && *rule.encounter != state.encounter) ||
+                (rule.present &&
+                 FindJointIndex(state.cells, *rule.present) == state.cells.size()) ||
+                (tile.unless_present &&
+                 (state.cells.empty() ||
+                  FindJointIndex(state.cells, *tile.unless_present) != state.cells.size())))
+            {
+                continue;
+            }
+            if (tile.side && (matches || FindJointIndex(state.cells, key) != state.cells.size()))
+            {
+                result.covered_sides |= tile.side;
+            }
+            if (!matches)
+            {
+                continue;
+            }
+            if (rule.suppress)
+            {
+                result.suppress = true;
+                continue;
+            }
+            const auto clock = rule.step_clock ? state.step_tick : state.tick;
+            const auto frame = (clock / rule.ticks) % rule.frames;
+            result.tiles.push_back({.id = tile.id + frame,
+                                    .rel_x = tile.rel_x,
+                                    .rel_y = tile.rel_y,
+                                    .w = tile.w,
+                                    .h = tile.h,
+                                    .side = tile.side,
+                                    .layer = rule.layer,
+                                    .indexed = tile.indexed});
+            result.suppress |= rule.layer == psx::SpriteLayer::Replace;
+        }
+    }
+    return result;
+}
+
 std::optional<SpriteExtensionPixels> SpriteExtensionRegistry::Decode(std::uint32_t id,
                                                                      bool prefer_4x) const
 {
@@ -533,11 +837,11 @@ std::optional<SpriteExtensionPixels> SpriteExtensionRegistry::Decode(std::uint32
         return std::nullopt;
     }
     const auto& def = m_defs[id - 1U];
-    if (!def.archive)
+    if (!def.archive || def.file_1x.empty())
     {
         return std::nullopt;
     }
-    if (prefer_4x)
+    if (prefer_4x && !def.file_4x.empty())
     {
         if (auto hi =
                 DecodePackImage(*def.archive, def.file_4x, def.w * kFourX, def.h * kFourX, kFourX))

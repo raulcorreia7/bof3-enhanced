@@ -187,8 +187,7 @@ void ApplyOptionalRestartFlag(const toml::table& tbl, StorePackEntry& out)
     const bool valid = IsValidStorePackID(*id) && ValidModLabel(*name) &&
                        ValidStoreDescription(desc) &&
                        platform::net::IsAllowedTransferUri(resolved_url, policy) &&
-                       core::string::IsHexDigest(sha_lower, kSHA256HexLength, false) &&
-                       *bytes > 0 && !std::cmp_greater(*bytes, kMaxModPackBytes);
+                       core::string::IsHexDigest(sha_lower, kSHA256HexLength, false) && *bytes > 0;
     if (!valid || !ReadOptionalEntryMetadata(tbl, out))
     {
         return false;
@@ -200,7 +199,7 @@ void ApplyOptionalRestartFlag(const toml::table& tbl, StorePackEntry& out)
     out.sha256 = sha_lower;
     out.bytes = static_cast<std::uint64_t>(*bytes);
     out.custom_source = custom_source;
-    return true;
+    return out.bytes <= out.TransferLimit();
 }
 
 std::vector<StorePackEntry> ParseCatalogEntries(const toml::array& packs, bool custom_source,
@@ -354,7 +353,7 @@ StoreActionResult InstallModFromBytes(const StorePackEntry& entry, std::span<con
     {
         progress(PackTransferPhase::Verifying);
     }
-    if (data.size() != entry.bytes || entry.bytes == 0U)
+    if (data.size() != entry.bytes || entry.bytes == 0U || entry.bytes > entry.TransferLimit())
     {
         return {.ok = false, .message = "Downloaded size does not match catalog"};
     }
@@ -423,7 +422,7 @@ StoreActionResult DownloadAndInstallMod(const StorePackEntry& entry,
     }
     const platform::net::ITransport& active =
         transport != nullptr ? *transport : platform::net::DefaultTransport();
-    const auto response = active.Fetch(entry.url, kMaxModPackBytes, policy);
+    const auto response = active.Fetch(entry.url, entry.TransferLimit(), policy);
     if (!response.ok)
     {
         return {.ok = false, .message = response.error};

@@ -252,8 +252,8 @@ SpriteFloorUbo BuildSpriteFloorUbo(const FieldEnvironment& field) noexcept
     return result;
 }
 
-std::uint16_t SpriteQuadFlags(const std::array<GPUVertex, kQuadVertices>& verts,
-                              std::uint16_t tpage) noexcept
+static std::uint16_t ClassifySpriteQuad(const std::array<GPUVertex, kQuadVertices>& verts,
+                                        std::uint16_t tpage, bool composition) noexcept
 {
     const auto& [tl, tr, bl, br] = verts;
     const int dx = tr.x - tl.x;
@@ -262,8 +262,8 @@ std::uint16_t SpriteQuadFlags(const std::array<GPUVertex, kQuadVertices>& verts,
     // both axes descend. The exclusive bottom row is still outside the cell.
     const bool bottom_first =
         bl.y < tl.y && bl.v < tl.v && HasModernWorldLights(ActiveGPU().present.light_controls);
-    const int dy = bottom_first ? tl.y - bl.y : bl.y - tl.y;
-    const int dv = bottom_first ? tl.v - bl.v : bl.v - tl.v;
+    const int dy = composition ? std::abs(bl.y - tl.y) : (bottom_first ? tl.y - bl.y : bl.y - tl.y);
+    const int dv = composition ? std::abs(bl.v - tl.v) : (bottom_first ? tl.v - bl.v : bl.v - tl.v);
     if (tl.x != bl.x || tr.x != br.x || tl.y != tr.y || bl.y != br.y || tl.u != bl.u ||
         tr.u != br.u || tl.v != tr.v || bl.v != br.v || dx == 0 || dy <= 0)
     {
@@ -291,6 +291,12 @@ std::uint16_t SpriteQuadFlags(const std::array<GPUVertex, kQuadVertices>& verts,
     return static_cast<std::uint16_t>(kTpageSpriteQuadBit |
                                       ((dx > 0) != (du > 0) ? kTpageSpriteQuadFlipUBit : 0U) |
                                       (clipped ? kTpageSpriteQuadClippedBit : 0U));
+}
+
+std::uint16_t SpriteQuadFlags(const std::array<GPUVertex, kQuadVertices>& verts,
+                              std::uint16_t tpage) noexcept
+{
+    return ClassifySpriteQuad(verts, tpage, false);
 }
 
 namespace
@@ -1163,6 +1169,12 @@ void ApplySpriteOffset(std::array<GPUVertex, kQuadVertices>& quad)
     }
 }
 
+using SpriteQuad = std::array<GPUVertex, kQuadVertices>;
+constexpr std::array<std::uint16_t, kQuadIndices> kSpriteIndices = {0, 1, 2, 2, 1, 3};
+
+void EmitTileQuad(const TileSpec& tile, bool extra_cell);
+void SubmitSprite(const SpriteQuad& quad, const TileSpec& tile);
+
 void EmitTileQuad(const TileSpec& tile, bool extra_cell = false)
 {
     GPUContext& gpu = ActiveGPU();
@@ -1200,95 +1212,169 @@ void EmitTileQuad(const TileSpec& tile, bool extra_cell = false)
     std::array<GPUVertex, kQuadVertices> q = {tmpl, tmpl, tmpl, tmpl};
     FillQuadCorners(q, tile.x, tile.x + tile.w, tile.y, tile.y + tile.h, u0, u1, v0, v1);
 
-    constexpr std::array<std::uint16_t, kQuadIndices> kIdx = {0, 1, 2, 2, 1, 3};
     ApplySpriteOffset(q);
-    CommitPrimitive(q, q.size(), kIdx.data(), kIdx.size(), tile.textured, tile.semi, tile.tpage,
-                    tile.clut, tile.item_key);
+    if (!extra_cell && tile.textured && gpu.present.scene_layer == psx::SceneLayer::World &&
+        (gpu.motion_state.motion.owner.pose || gpu.motion_state.motion.owner.sprite.active))
+    {
+        auto cell = tile;
+        cell.tu = tmpl.u_min;
+        cell.tv = tmpl.v_min;
+        SubmitSprite(q, cell);
+        return;
+    }
+    CommitPrimitive(q, q.size(), kSpriteIndices.data(), kSpriteIndices.size(), tile.textured,
+                    tile.semi, tile.tpage, tile.clut, tile.item_key);
 }
 
-void CompleteSpritePose(const TileSpec& parent)
+// A joint shares the parent's corrected edges and fractional translation. Rounding the
+// child and parent independently opens a crack when the pose crosses a half-pixel.
+void EmitSpriteLayer(const SpriteQuad& parent, const psx::SpriteCell& cell,
+                     const psx::SpriteExtensionTile& tile, bool semi)
+{
+    const auto& [a, b, c, d] = parent;
+    const bool flip_x = (b.u < a.u) != (b.x < a.x);
+    const bool flip_y = (c.v < a.v) != (c.y < a.y);
+    const int dx = psx::SpriteAnchor(cell.w, tile.rel_x, tile.w, flip_x);
+    const int dy = psx::SpriteAnchor(cell.h, tile.rel_y, tile.h, flip_y);
+    auto quad = parent;
+    for (std::size_t i = 0; i < quad.size(); ++i)
+    {
+        auto& v = quad[i];
+        const bool right = (i & 1U) != 0;
+        const bool bottom = i >= 2U;
+        const float fx = static_cast<float>(dx + (right ? tile.w : 0)) / cell.w;
+        const float fy = static_cast<float>(dy + (bottom ? tile.h : 0)) / cell.h;
+        const auto at = [](float start, float end, float t)
+        { return std::lerp(std::min(start, end), std::max(start, end), t); };
+        const float x = at(a.x, b.x, fx);
+        const float y = at(a.y, c.y, fy);
+        if (std::abs(x) > INT16_MAX || std::abs(y) > INT16_MAX)
+        {
+            return;
+        }
+        v.x = static_cast<std::int16_t>(std::lround(x));
+        v.y = static_cast<std::int16_t>(std::lround(y));
+        if (a.projected.depth != 0.0F)
+        {
+            v.projected.x = at(a.projected.x, b.projected.x, fx);
+            v.projected.y = at(a.projected.y, c.projected.y, fy);
+        }
+        v.tpage = static_cast<std::uint16_t>((a.tpage & kTpageMask) | kTpageExtraCellBit);
+        v.twin = kDefaultTwin;
+        v.u = static_cast<std::int16_t>(right != flip_x ? tile.w : 0);
+        v.v = static_cast<std::int16_t>(bottom != flip_y ? tile.h : 0);
+        v.u_min = v.v_min = 0;
+        v.u_max = static_cast<std::int16_t>(tile.w - 1);
+        v.v_max = static_cast<std::int16_t>(tile.h - 1);
+    }
+    CommitPrimitive(quad, quad.size(), kSpriteIndices.data(), kSpriteIndices.size(), true, semi,
+                    a.tpage & kTpageMask, a.clut, 0U, {tile.id, cell, tile.indexed});
+}
+
+void CompleteSpritePose(const TileSpec& parent, const SpriteQuad& quad, const psx::SpriteCell& cell,
+                        std::uint8_t covered)
 {
     const auto& gpu = ActiveGPU();
     const auto& owner = gpu.motion_state.motion.owner;
-    if (!owner.pose || !parent.textured || gpu.present.scene_layer != psx::SceneLayer::World ||
-        !gpu.present.light_controls.wide_boss_framing || psx::WidescreenVisibleExtraCols() <= 0 ||
+    if (!owner.pose || !gpu.present.light_controls.wide_boss_framing ||
+        psx::WidescreenVisibleExtraCols() <= 0 ||
         !gpu.present.pages[DisplayPageIndex(gpu.batch.scissor.y)].light)
     {
         return;
     }
-    const psx::SpriteCell parent_cell{.u = static_cast<std::uint8_t>(parent.tu),
-                                      .v = static_cast<std::uint8_t>(parent.tv),
-                                      .w = static_cast<std::uint8_t>(parent.w),
-                                      .h = static_cast<std::uint8_t>(parent.h)};
     std::array<psx::SpriteExtensionTile, psx::kMaxSpriteExtensions> exts{};
-    std::uint8_t suppress = 0U;
-    const auto ext_count = MatchActiveSpriteExtensions(parent_cell, exts, suppress);
-    for (const auto& ext : std::span(exts).first(ext_count))
+    std::uint8_t legacy = 0;
+    const auto count = MatchActiveSpriteExtensions(cell, exts, legacy);
+    for (const auto& ext : std::span(exts).first(count))
     {
-        GPUVertex tmpl{};
-        tmpl.clut = parent.clut;
-        tmpl.tpage = static_cast<std::uint16_t>((parent.tpage & kTpageMask) | kTpageExtraCellBit);
-        tmpl.twin = kDefaultTwin;
-        tmpl.u_max = static_cast<std::int16_t>(ext.w - 1);
-        tmpl.v_max = static_cast<std::int16_t>(ext.h - 1);
-        SetVertexColor(tmpl, parent.color_word, parent.shade, parent.semi);
-        std::array<GPUVertex, kQuadVertices> q = {tmpl, tmpl, tmpl, tmpl};
-        const int x0 = gpu.tex_flip_x ? (parent.x - ext.rel_x - ext.w) : (parent.x + ext.rel_x);
-        const int y0 = gpu.tex_flip_y ? (parent.y - ext.rel_y - ext.h) : (parent.y + ext.rel_y);
-        FillQuadCorners(q, x0, x0 + ext.w, y0, y0 + ext.h, gpu.tex_flip_x ? ext.w : 0,
-                        gpu.tex_flip_x ? 0 : ext.w, gpu.tex_flip_y ? ext.h : 0,
-                        gpu.tex_flip_y ? 0 : ext.h);
-        constexpr std::array<std::uint16_t, kQuadIndices> kIdx = {0, 1, 2, 2, 1, 3};
-        ApplySpriteOffset(q);
-        CommitPrimitive(q, q.size(), kIdx.data(), kIdx.size(), true, parent.semi, parent.tpage,
-                        parent.clut, 0U, ext.id);
+        if (!(ext.side & covered))
+        {
+            EmitSpriteLayer(quad, cell, ext, parent.semi);
+        }
     }
-    if (gpu.tex_flip_x || gpu.tex_flip_y || (ext_count > 0U && (suppress & 3U) == 3U))
+    covered |= legacy;
+    if (gpu.tex_flip_x || gpu.tex_flip_y || (covered & 3U) == 3U)
     {
         return;
     }
     std::array<psx::SpriteCell, psx::kMaxSpriteAttachments> cells;
-    const auto count = ext_count > 0U
-                           ? psx::CompleteSpriteFiltered(owner.pose, parent_cell, cells, suppress)
-                           : psx::CompleteSprite(owner.pose, parent_cell, cells);
-    for (const auto& cell : std::span(cells).first(count))
+    const auto pieces = covered ? psx::CompleteSpriteFiltered(owner.pose, cell, cells, covered)
+                                : psx::CompleteSprite(owner.pose, cell, cells);
+    for (const auto& piece : std::span(cells).first(pieces))
     {
         auto tile = parent;
-        tile.x += cell.x;
-        tile.y += cell.y;
-        tile.tu = cell.u;
-        tile.tv = cell.v;
-        tile.w = cell.w;
-        tile.h = cell.h;
+        tile.x += piece.x;
+        tile.y += piece.y;
+        tile.tu = piece.u;
+        tile.tv = piece.v;
+        tile.w = piece.w;
+        tile.h = piece.h;
         EmitTileQuad(tile, true);
     }
 }
 
-// A transformation can emit a joint as a textured quad before switching to
-// sprite packets. Local cell offsets apply only to an unscaled, unflipped quad.
-void CompleteQuadPose(const std::array<GPUVertex, kQuadVertices>& verts, const PolygonFlags& flags,
-                      std::uint16_t tpage, std::uint32_t color)
+void SubmitSprite(const SpriteQuad& quad, const TileSpec& tile)
 {
-    const auto& [tl, tr, bl, br] = verts;
-    const int width = tr.u - tl.u;
-    const int height = bl.v - tl.v;
-    if (!flags.gouraud && (tl.tpage & kTpageSpriteQuadBit) && width == tr.x - tl.x &&
-        height == bl.y - tl.y && width > 0 && height > 0)
+    const auto& gpu = ActiveGPU();
+    const auto& owner = gpu.motion_state.motion.owner;
+    const psx::SpriteCell cell{.u = static_cast<std::uint8_t>(tile.tu),
+                               .v = static_cast<std::uint8_t>(tile.tv),
+                               .w = static_cast<std::uint8_t>(tile.w),
+                               .h = static_cast<std::uint8_t>(tile.h)};
+    const auto plan =
+        gpu.textures && owner.sprite.active && tile.w <= UINT8_MAX && tile.h <= UINT8_MAX
+            ? gpu.textures->ComposeSprite(owner.sprite, cell)
+            : psx::SpriteComposition{};
+    const auto emit = [&](psx::SpriteLayer layer)
     {
-        const auto offset = ActiveGPU().motion_state.motion.owner.offset;
-        CompleteSpritePose({.x = tl.x - offset.x,
-                            .y = tl.y - offset.y,
-                            .w = width,
-                            .h = height,
-                            .tu = tl.u,
-                            .tv = tl.v,
-                            .tpage = tpage,
-                            .clut = tl.clut,
-                            .color_word = color,
-                            .textured = true,
-                            .semi = flags.semi,
-                            .shade = flags.shade});
+        for (const auto& art : plan.tiles)
+        {
+            if (art.layer == layer)
+            {
+                EmitSpriteLayer(quad, cell, art, tile.semi);
+            }
+        }
+    };
+    emit(psx::SpriteLayer::Behind);
+    auto retail = quad;
+    if (plan.suppress)
+    {
+        for (auto& vertex : retail)
+        {
+            vertex.hidden = {.first = 1U, .last = UINT8_MAX};
+        }
     }
+    CommitPrimitive(retail, retail.size(), kSpriteIndices.data(), kSpriteIndices.size(), true,
+                    tile.semi, tile.tpage, tile.clut, tile.item_key);
+    emit(psx::SpriteLayer::Replace);
+    emit(psx::SpriteLayer::Front);
+    if (owner.pose && tile.w == quad[1].x - quad[0].x && tile.h == quad[2].y - quad[0].y)
+    {
+        CompleteSpritePose(tile, quad, cell, plan.covered_sides);
+    }
+    emit(psx::SpriteLayer::Overlay);
+}
+
+// A mirrored FT4 can reverse either the geometry or the UVs. Both describe the same joint.
+void SubmitSpriteQuad(const SpriteQuad& quad, const PolygonFlags& flags, std::uint16_t tpage,
+                      std::uint32_t color, std::uint16_t sprite_flags)
+{
+    const auto& [a, b, c, d] = quad;
+    const bool clipped = (sprite_flags & kTpageSpriteQuadClippedBit) != 0;
+    const bool mirrored = (sprite_flags & kTpageSpriteQuadFlipUBit) != 0;
+    const auto offset = ActiveGPU().motion_state.motion.owner.offset;
+    SubmitSprite(quad, {.x = a.x - offset.x,
+                        .y = a.y - offset.y,
+                        .w = std::abs(b.u - a.u) + clipped,
+                        .h = std::abs(c.v - a.v) + clipped,
+                        .tu = a.u_min + (mirrored && !clipped),
+                        .tv = a.v_min + (!clipped && ((c.v < a.v) != (c.y < a.y))),
+                        .tpage = tpage,
+                        .clut = a.clut,
+                        .color_word = color,
+                        .textured = true,
+                        .semi = flags.semi,
+                        .shade = flags.shade});
 }
 
 // Menu_DrawClutStrip repeats a pair of 32-pixel columns five times. Only
@@ -1372,11 +1458,27 @@ int PushPolygon(const GPUPacketWord* packets, int max_len, std::uint8_t code)
     if (n_idx > 0U)
     {
         ApplySpriteOffset(verts);
-        CommitPrimitive(verts, n_verts, indices.data(), n_idx, flags.textured, flags.semi, tpage,
-                        clut);
-        if (flags.quad && flags.textured && ActiveGPU().motion_state.motion.owner.pose)
+        const auto& gpu = ActiveGPU();
+        const auto& owner = gpu.motion_state.motion.owner;
+        // Preserve the retail raster flags. A vertically mirrored atlas cell can still
+        // supply a joint even when the ordinary sampler does not classify it as a sprite.
+        auto sprite_flags = verts.front().tpage;
+        if (owner.sprite.active && n_idx == kQuadIndices && flags.textured &&
+            !(sprite_flags & kTpageSpriteQuadBit) && gpu.cur_twin == kDefaultTwin)
         {
-            CompleteQuadPose(verts, flags, tpage, static_cast<std::uint32_t>(packets[0]));
+            sprite_flags = ClassifySpriteQuad(verts, tpage, true);
+        }
+        if (n_idx == kQuadIndices && flags.textured && !flags.gouraud &&
+            (sprite_flags & kTpageSpriteQuadBit) && (owner.pose || owner.sprite.active) &&
+            gpu.present.scene_layer == psx::SceneLayer::World)
+        {
+            SubmitSpriteQuad(verts, flags, tpage, static_cast<std::uint32_t>(packets[0]),
+                             sprite_flags);
+        }
+        else
+        {
+            CommitPrimitive(verts, n_verts, indices.data(), n_idx, flags.textured, flags.semi,
+                            tpage, clut);
         }
     }
     return at;
@@ -1454,7 +1556,6 @@ int PushTile(const GPUPacketWord* packets, int max_len, std::uint8_t code, std::
     {
         tile.item_key = ResolveItemIcon(tile, item_key);
         EmitTileQuad(tile);
-        CompleteSpritePose(tile);
         ExtendMenuBackdrop(tile);
     }
     return at;

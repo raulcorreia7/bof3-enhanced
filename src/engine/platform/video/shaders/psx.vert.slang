@@ -69,7 +69,10 @@ PsxVertStageOut main(PsxVertIn input)
         p = floor(input.projected.xy + 0.5);
     float2 ndc = ((p + vertexUbo.drawOffset + shift) / vertexUbo.targetSize) * 2.0 - 1.0;
     o.position = float4(ndc.x, -ndc.y, 0.0, 1.0) * (usePerspective ? input.projected.z : 1.0);
-    if (!isPoly && (texWord & kFlagExtraCell) != 0u && vertexUbo.canonical != 0u)
+    // A fully hidden cell still belongs to the guest framebuffer and its readbacks.
+    bool hiddenCell = input.hidden.x == 1u && input.hidden.y == 255u;
+    if ((!isPoly && (texWord & kFlagExtraCell) != 0u && vertexUbo.canonical != 0u) ||
+        (hiddenCell && vertexUbo.canonical == 0u))
         o.position = float4(0.0, 0.0, -1.0, 1.0);
     // Reciprocal Z is affine on screen, even for the logical mask with affine PS1 UVs.
     // Flat actors use negative depths below the subpixel sentinel (-1).

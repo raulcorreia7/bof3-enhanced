@@ -175,6 +175,74 @@ Enable 4x replacements and select radiance cascades or Selective Glow to see the
 draws contribute. Paint each animation frame separately. Draws without a mask retain the usual
 palette and brightness rules.
 
+#### Sprite composition
+
+Add `media/sprite_extensions/<name>/extensions.json` to a texture pack. Schema 1 keeps the original
+`tiles` and wide framing behavior. Schema 2 applies `rules` to world actor cells in the listed
+areas, including at 4:3. A later pack with the same directory name replaces the whole manifest.
+Custom fields can hold editor data at any level. The renderer ignores them.
+
+```json
+{
+  "schema": 2,
+  "areas": [7],
+  "rules": [
+    {
+      "id": "dial",
+      "op": "replace",
+      "parent_joint": {"u": 32, "v": 56, "size": 6},
+      "w": 24, "h": 16,
+      "file_1x": "media/sprite_extensions/clock/dial.png"
+    },
+    {
+      "id": "hand",
+      "op": "animate",
+      "layer": "overlay",
+      "when": {"action": 4, "pose": 19},
+      "parent_joint": {"u": 32, "v": 56, "size": 6},
+      "rel_x": 10, "rel_y": 6, "w": 4, "h": 4,
+      "clock": "step", "ticks": 2,
+      "frames": [
+        {"file_1x": "media/sprite_extensions/clock/a.png"},
+        {"file_1x": "media/sprite_extensions/clock/b.png"}
+      ]
+    }
+  ]
+}
+```
+
+Give each rule a unique ID. Match the top-left atlas coordinates and the original size code (0 to
+15). Widths cycle through 8, 16, 24 and 32 pixels. Height starts at 8 and increases by 8 every four
+codes. Offsets default to zero at the unflipped cell's top left. The engine mirrors the artwork and
+its offset together. Layer order applies at the matched cell's position in the guest draw list.
+Matching rules within a layer retain manifest order.
+
+- `attach` adds art `behind` the cell, in `front` (default), or as the last `overlay`.
+- `replace` hides the retail cell and draws the supplied art in its place.
+- `suppress` hides the cell without supplying artwork or a layer.
+- `animate` takes two or more frames of the same dimensions. Choose any attachment layer or
+  `replace`. Frames loop every `ticks` guest updates per frame (default 1). The default `guest`
+  clock follows the game frame counter. The `step` clock restarts on each timed actor script step.
+  Presentation and interpolation frames never advance either clock.
+
+Optional `when` conditions must all match. Use numeric `encounter` (zero outside battle), `section`
+(sprite script section), `action` (script record), `pose` (frame cell offset) and `actor_state`
+(actor mode). Use `present` or `absent` with another joint object to distinguish stances that share
+an anchor. Optional `side` values `front` and `back` mark the corresponding wide framing extension
+as covered.
+
+Use archive-relative paths and RGBA PNGs. Each `file_1x` must match `w` and `h`. A missing or
+invalid required image disables the entire manifest, including suppressions. Optional `file_4x`
+images must be exactly four times as wide and tall. Transparent pixels have zero alpha. To follow
+palette changes on indexed actors, set `"palette": "parent"` and store the CLUT index in red.
+Otherwise the engine uses the supplied colors.
+
+Local ZIP entries under `media/sprite_extensions/` have no fixed count, compression ratio or byte
+budget. Use `category = "textures"` in the store catalog for larger downloads. The declared byte
+count and hash must match. The engine still checks paths, duplicate names and archive integrity. It
+reads entries in chunks and holds a complete manifest or decoded image in memory. Available memory,
+JSON nesting depth, signed 16-bit vertex coordinates and device texture dimensions still apply.
+
 #### Companion PBR maps and render overrides
 
 With `textures = true`, a pack can supply just one lighting map, a scene settings file or a

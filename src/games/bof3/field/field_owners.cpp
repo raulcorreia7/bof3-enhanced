@@ -202,6 +202,7 @@ extern "C"
         unsigned first_part;
         unsigned part_count;
         SpriteSample sample;
+        psx::SpriteState sprite;
         bof3::PaintedShadow shadow;
         bool shadow_known;
     };
@@ -856,6 +857,7 @@ extern "C"
                 .first_part = s_edge_count,
                 .part_count = OwnerEdges(words[kOwnerFlagsWord]),
                 .sample = {},
+                .sprite = {},
                 .shadow = {},
                 .shadow_known = false,
             };
@@ -933,6 +935,7 @@ extern "C"
         entry->first_part = s_part_count;
         entry->part_count = 0;
         entry->sample = {};
+        entry->sprite = {};
         entry->shadow = {};
         entry->shadow_known = true;
     }
@@ -1181,6 +1184,57 @@ extern "C"
         return shadow.slots;
     }
 
+    // Only the three sprite banks contain pose lists. Other tasks reuse the actor fields
+    // for unrelated data, including pointers into different guest arenas.
+    static psx::SpriteState CaptureSpriteState(const Actor& actor)
+    {
+        const auto table = reinterpret_cast<uintptr_t>(actor.range_54.table);
+        const auto script = reinterpret_cast<uintptr_t>(actor.script);
+        for (auto bank :
+             {psx::ArenaID::AreaScripts, psx::ArenaID::BattleScripts, psx::ArenaID::PartySprites})
+        {
+            const auto& arena = psx::kArenaTable[static_cast<std::size_t>(bank)];
+            const auto* base = MEM_PTR(u8, arena.ps1_base);
+            const auto start = reinterpret_cast<uintptr_t>(base);
+            if (table - start >= arena.size)
+            {
+                continue;
+            }
+            const auto at = table - start + actor.frame_cells;
+            if (at >= arena.size)
+            {
+                return {};
+            }
+            const auto length = base[at] * sizeof(SpriteCell);
+            if (length > arena.size - at - 1U)
+            {
+                return {};
+            }
+            u8 tick = 0;
+            if (actor.script_pc >= 2 && actor.script_pc <= 2U * actor.script_step_count &&
+                script - start < arena.size && script - start + actor.script_pc <= arena.size)
+            {
+                const auto duration = actor.script[actor.script_pc - 2];
+                if (duration < 128 && duration >= actor.anim_delay)
+                {
+                    tick = static_cast<u8>(duration - actor.anim_delay);
+                }
+            }
+            return {.tick = g_FrameCount,
+                    .area = g_GameArea.area_id,
+                    .section = actor.script_section,
+                    .pose = actor.frame_cells,
+                    .encounter =
+                        static_cast<u16>(g_GameMode == GAME_MODE_BATTLE ? g_Battle.encounter : 0),
+                    .action = actor.script_record,
+                    .actor_state = actor.header.mode,
+                    .step_tick = tick,
+                    .active = true,
+                    .cells = {base + at + 1U, length}};
+        }
+        return {};
+    }
+
     // NOLINTNEXTLINE(readability-identifier-naming)
     void Port_BeginFieldSprite(const void* actor)
     {
@@ -1193,6 +1247,7 @@ extern "C"
             constexpr unsigned kOffscreenActorFlag = 8U;
             if ((sprite->active_flags & kOffscreenActorFlag) == 0U)
             {
+                entry->sprite = CaptureSpriteState(*sprite);
                 s_scaled_actor = sprite->scale_flag ? sprite : nullptr;
                 double wx = 0.0;
                 double wy = 0.0;
@@ -1764,6 +1819,7 @@ extern "C"
             placement->world_z = owner->world_z;
             placement->has_world_pos = owner->has_world_pos != 0;
             placement->pose = owner->pose;
+            placement->sprite = owner->sprite;
             placement->painted_shadow = CellShadow(*owner, packet);
             if (owner->part_count)
             {

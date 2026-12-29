@@ -326,6 +326,18 @@ bytes = 268435457
     CHECK(many.ok);
     CHECK(many.entries.size() == 513U);
 
+    std::string large(kGoodCatalog);
+    large.replace(large.find("bytes = 1024"), std::string_view("bytes = 1024").size(),
+                  "bytes = 268435457");
+    CHECK(modding::ParseModCatalog(large).entries.size() == 1U);
+    large.insert(large.find("bytes = "), "category = \"textures\"\n");
+    const auto textures = modding::ParseModCatalog(large);
+    CHECK(textures.entries.size() == 1U);
+    if (!textures.entries.empty())
+    {
+        CHECK(textures.entries.front().TransferLimit() == 268435457U);
+    }
+
     const auto bad_ver = modding::ParseModCatalog("version = 2\npacks = []\n");
     CHECK(!bad_ver.ok);
 

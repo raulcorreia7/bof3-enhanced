@@ -42,6 +42,11 @@ TexelBounds makeTexelBounds(PsxVertOut v, int2 nearest, int scale)
     int2 origin = b.center & ~(pageSpan - 1);
     b.pageMin = max(lo, origin);
     b.pageMax = min(hi, origin + pageSpan - 1);
+    if (spriteArt())
+    {
+        b.pageMin = lo;
+        b.pageMax = hi;
+    }
     b.maxTex = fragUbo.texScaleRect.zw * scale - 1;
     return b;
 }
@@ -54,18 +59,22 @@ float4 fetchUpscaledClamped(PsxVertOut v, int2 clamped, int scale, int shift, in
     uint2 keep = ((v.texWindow.xy & 255u) << shift) | uint(scale - 1);
     uint2 windowed = (uint2(clamped) & keep) | (v.texWindow.zw << shift);
     int2 pos = clamp(int2(windowed) - fragUbo.texScaleRect.xy * scale, int2(0, 0), maxTex);
+    if (spriteArt()) pos = clamp(clamped, int2(0, 0), maxTex);
     float4 color = texUpscaled.Load(int3(pos, 0));
     emissive = float3(0.0, 0.0, 0.0);
     if ((fragUbo.fragCtrl.z & 65536u) != 0u)
     {
         if (brightmap)
-            emissive = color.rgb * maskIntensity(color.a);
+        {
+            float mask = spriteArt() ? spriteTexel(v, pos >> shift).a : color.a;
+            emissive = color.rgb * maskIntensity(mask);
+        }
         color.a = color.a >= 0.5 ? 1.0 : 0.0;
     }
     else if (lookupKey && brightmap)
     {
         int2 original = fragUbo.texScaleRect.xy + (pos >> shift);
-        uint word = rgb5551ToU16(fetchResolvedTexel(v, original));
+        uint word = rgb5551ToU16(spriteArt() ? color : fetchResolvedTexel(v, original));
         if (word != 0u && any(int4(int(word & 0x7fffu)) == fragUbo.brightmapKeys))
         {
             emissive = color.rgb;
@@ -595,7 +604,7 @@ float4 main(
             else
                 nativeBorder = any(texel <= v.uvBounds.xy) || any(texel >= v.uvBounds.zw);
         }
-        if (texScaleShift > 0u && !nativeBorder)
+        if (spriteArt() || (texScaleShift > 0u && !nativeBorder))
         {
             int upShift = int(texScaleShift);
             int upScale = 1 << upShift;

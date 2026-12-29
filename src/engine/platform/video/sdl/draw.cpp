@@ -105,6 +105,9 @@ void EncodeTexFilterAndSmooth(int raw_tex_filter, int pixel_art_smoothing,
     pixel_smooth_bits = (static_cast<std::uint32_t>(intensity) & kTwoBitMask) << kPixelSmoothShift;
 }
 
+// Composition artwork uses local coordinates beyond the limits of a PS1 texture page.
+constexpr Uint32 kSpriteArt = 1U << 26U;
+
 void PushFragUniforms(SDL_GPUCommandBuffer* cmd, unsigned dither_scale, bool canonical,
                       bool use_msaa, int offset_x_extra, bool hw_blend,
                       const BatchTexRun* run = nullptr)
@@ -155,8 +158,9 @@ void PushFragUniforms(SDL_GPUCommandBuffer* cmd, unsigned dither_scale, bool can
                      (ActiveGPU().present.flash_reduction ? kReducedFlashBit : 0U) |
                      (run && run->generated ? kGeneratedTextureBit : 0U) | DioramaFragFlagBits());
     const std::uint32_t shader_flags =
-        base_flags | (hw_blend ? kHwBlendFlagBit : 0U) |
-        AuthoredMaskFlags(run && !run->emission.empty(), canonical, dither_scale);
+        base_flags | (run && run->sprite ? kSpriteArt : 0U) | (hw_blend ? kHwBlendFlagBit : 0U) |
+        AuthoredMaskFlags(run && (run->parent_emission || !run->emission.empty()), canonical,
+                          dither_scale);
     const FragUbo fubo{
         .set_mask = ActiveGPU().set_mask ? 1U : 0U,
         .check_mask = ActiveGPU().check_mask ? 1U : 0U,
@@ -202,9 +206,10 @@ void PushVertexUniforms(SDL_GPUCommandBuffer* cmd, const BatchTargetSpec& spec, 
 }
 
 void BindFragmentTextures(SDL_GPURenderPass* pass, SDL_GPUTexture* dst_tex,
-                          SDL_GPUTexture* upscaled_tex, bool multisampled_dst = false)
+                          SDL_GPUTexture* upscaled_tex, bool multisampled_dst = false,
+                          SDL_GPUTexture* parent_emission = nullptr)
 {
-    auto* vram = ActiveGPU().targets.vram_sample.Get();
+    auto* vram = parent_emission ? parent_emission : ActiveGPU().targets.vram_sample.Get();
     auto* sampler = ActiveGPU().res.sampler.Get();
     auto* albedo = upscaled_tex != nullptr ? upscaled_tex : vram;
     const auto& gpu = ActiveGPU();
@@ -273,7 +278,8 @@ void BindBlendPipeline(SDL_GPURenderPass* pass, SDL_GPUGraphicsPipeline* pipe, P
 // bounds. Only generated textures may borrow the original palette at joins.
 bool SameSamplerUniforms(const BatchTexRun* previous, const BatchTexRun& run) noexcept
 {
-    return previous && previous->scale == run.scale &&
+    return previous && previous->scale == run.scale && previous->sprite == run.sprite &&
+           previous->parent_emission == run.parent_emission &&
            previous->emission.data() == run.emission.data() &&
            previous->generated == run.generated &&
            SDL_RectsEqual(&previous->texel_rect, &run.texel_rect);
@@ -293,9 +299,10 @@ void EmitUpscaledBatchRuns(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
         SDL_GPUGraphicsPipeline* pipe = PipelineForRun(run.blend, use_msaa, use_msaa_blend);
         BindBlendPipeline(pass, pipe, run.blend, bound_pipe);
         const auto [dst, per_sample] = DstTextureForRun(spec, run.blend, use_msaa_blend);
-        if (!bound_any || run.tex != bound_tex || dst != bound_dst)
+        if (!bound_any || run.tex != bound_tex || dst != bound_dst ||
+            pushed_run->parent_emission != run.parent_emission)
         {
-            BindFragmentTextures(pass, dst, run.tex, per_sample);
+            BindFragmentTextures(pass, dst, run.tex, per_sample, run.parent_emission);
             bound_dst = dst;
             bound_tex = run.tex;
             bound_any = true;
@@ -357,7 +364,8 @@ SDL_GPUViewport MakeBatchViewport(const BatchTargetSpec& spec) noexcept
 }
 
 void EmitLightRun(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, FragUbo ubo, Uint32 first,
-                  Uint32 count, const BatchTexRun* run, SDL_GPUTexture*& bound_tex)
+                  Uint32 count, const BatchTexRun* run,
+                  std::pair<SDL_GPUTexture*, SDL_GPUTexture*>& bound_tex)
 {
     if (count == 0U)
     {
@@ -372,15 +380,23 @@ void EmitLightRun(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, FragUbo ub
         ubo.check_mask = static_cast<Uint32>(run->texel_rect.y);
         ubo.tex_height = run->scale;
     }
-    SDL_GPUTexture* tex = run ? run->tex : vram;
-    if (tex != bound_tex)
+    const bool sprite = run && run->sprite;
+    if (sprite)
+    {
+        ubo.flags |= kSpriteArt;
+        ubo.tex_height = run->parent_emission ? 1 : 0;
+    }
+    auto* slot0 = sprite ? run->tex : vram;
+    auto* emission = sprite ? run->parent_emission : (run ? run->tex : nullptr);
+    auto* slot1 = emission ? emission : vram;
+    if (bound_tex.first != slot0 || bound_tex.second != slot1)
     {
         const std::array bindings{
-            SDL_GPUTextureSamplerBinding{vram, gpu.res.sampler.Get()},
-            SDL_GPUTextureSamplerBinding{tex, gpu.res.sampler.Get()},
+            SDL_GPUTextureSamplerBinding{slot0, gpu.res.sampler.Get()},
+            SDL_GPUTextureSamplerBinding{slot1, gpu.res.sampler.Get()},
         };
         SDL_BindGPUFragmentSamplers(pass, 0, bindings.data(), static_cast<Uint32>(bindings.size()));
-        bound_tex = tex;
+        bound_tex = {slot0, slot1};
     }
     SDL_PushGPUFragmentUniformData(cmd, 0, &ubo, sizeof(ubo));
     SDL_DrawGPUIndexedPrimitives(pass, count, 1, first, 0, 0);
@@ -429,15 +445,16 @@ FragUbo LightMaskUniforms(const FieldEnvironment& field, bool world, bool keyed,
 
 // Splits authored brightmap runs out of the batch and returns the first index left to draw.
 Uint32 EmitAuthoredBrightmapRuns(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
-                                 const FragUbo& base, std::size_t page, SDL_GPUTexture*& bound_tex)
+                                 const FragUbo& base, std::size_t page,
+                                 std::pair<SDL_GPUTexture*, SDL_GPUTexture*>& bound_tex)
 {
     auto& gpu = ActiveGPU();
     Uint32 first = 0;
     for (const auto& run : gpu.batch.ActiveTexRuns())
     {
-        if (!run.emission.empty())
+        if (run.sprite || !run.emission.empty())
         {
-            gpu.present.pages[page].light_sources = true;
+            gpu.present.pages[page].light_sources |= run.parent_emission || !run.emission.empty();
             EmitLightRun(pass, cmd, base, first, run.first_index - first, nullptr, bound_tex);
             EmitLightRun(pass, cmd, base, run.first_index, run.index_count, &run, bound_tex);
             first = run.first_index + run.index_count;
@@ -478,15 +495,12 @@ void EmitLightMask(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
         ActiveGPU().present.pages[page].light_sources = true;
     }
     const auto base = LightMaskUniforms(field, world, keyed, all_lighting, battle_arena);
-    if (gpu.batch.batch_has_sprite_ext)
-    {
-        return EmitLightMaskNonExtRuns(pass, cmd, &base, sizeof(base), &mod_ubo, sizeof(mod_ubo));
-    }
     SDL_PushGPUFragmentUniformData(cmd, 1, &mod_ubo, sizeof(mod_ubo));
-    SDL_GPUTexture* bound_tex = nullptr;
+    std::pair<SDL_GPUTexture*, SDL_GPUTexture*> bound_tex{nullptr, nullptr};
     // Preserve occlusion order and keep adjacent unmasked triangles in one draw.
+    const bool sprites = std::ranges::any_of(gpu.batch.ActiveTexRuns(), &BatchTexRun::sprite);
     const Uint32 first =
-        radiance ? EmitAuthoredBrightmapRuns(pass, cmd, base, page, bound_tex) : 0U;
+        radiance || sprites ? EmitAuthoredBrightmapRuns(pass, cmd, base, page, bound_tex) : 0U;
     EmitLightRun(pass, cmd, base, first, static_cast<Uint32>(gpu.batch.index_count) - first,
                  nullptr, bound_tex);
 }
@@ -509,6 +523,11 @@ void EmitMaterialRun(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, FragUbo
         ubo.tex_width = (run->normal_tex ? 1 : 0) | (run->orm_tex ? 2 : 0) |
                         (gpu.present.light_controls.diorama_details ? kAuthoredOcclusion : 0);
         ubo.tex_height = run->scale;
+        if (run->sprite)
+        {
+            ubo.flags |= kSpriteArt;
+            vram = run->tex;
+        }
     }
     const std::array bindings{
         SDL_GPUTextureSamplerBinding{vram, gpu.res.sampler.Get()},
@@ -603,7 +622,7 @@ void EmitMaterialNormal(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
     Uint32 first = 0U;
     for (const auto& run : gpu.batch.ActiveTexRuns())
     {
-        if (run.normal_tex != nullptr || run.orm_tex != nullptr)
+        if (run.sprite || run.normal_tex != nullptr || run.orm_tex != nullptr)
         {
             EmitMaterialRun(pass, cmd, base, first, run.first_index - first, nullptr);
             EmitMaterialRun(pass, cmd, base, run.first_index, run.index_count, &run);
@@ -619,18 +638,32 @@ void EmitBattleActor(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
 {
     const auto& gpu = ActiveGPU();
     SDL_BindGPUGraphicsPipeline(pass, pipe);
-    const std::array<SDL_GPUTextureSamplerBinding, 1> bindings = {
-        SDL_GPUTextureSamplerBinding{gpu.targets.vram_sample.Get(), gpu.res.sampler.Get()},
-    };
-    SDL_BindGPUFragmentSamplers(pass, 0, bindings.data(), 1U);
-    const FragUbo base{.flags = 1U};
-    SDL_PushGPUFragmentUniformData(cmd, 0, &base, sizeof(base));
+    SDL_GPUTexture* bound = nullptr;
     constexpr std::uint8_t kNoPushedRole = 0xFFU;
     std::uint8_t pushed_role = kNoPushedRole;
     const auto page = DisplayPageIndex(gpu.batch.scissor.y);
     BattleActorUbo actor{.floors = BuildSpriteFloorUbo(gpu.present.pages[page].environment)};
     for (const auto& run : gpu.batch.ActiveActorRuns())
     {
+        auto* texture = gpu.targets.vram_sample.Get();
+        if (run.sprite)
+        {
+            const auto runs = gpu.batch.ActiveTexRuns();
+            const auto it = std::ranges::find(runs, run.first_index, &BatchTexRun::first_index);
+            if (it == runs.end() || !it->sprite)
+            {
+                continue;
+            }
+            texture = it->tex;
+        }
+        if (bound != texture)
+        {
+            const SDL_GPUTextureSamplerBinding binding{texture, gpu.res.sampler.Get()};
+            SDL_BindGPUFragmentSamplers(pass, 0, &binding, 1U);
+            const FragUbo base{.flags = 1U | (run.sprite ? kSpriteArt : 0U)};
+            SDL_PushGPUFragmentUniformData(cmd, 0, &base, sizeof(base));
+            bound = texture;
+        }
         if (run.role != pushed_role)
         {
             actor.role[0] = run.role == 1U ? 0.6F : 1.0F;
@@ -2004,7 +2037,7 @@ void FlushForHazard(bool is_textured, PsxBlendMode blend, const SDL_Rect& box,
     }
 }
 
-void RecordBattleActorRun(GPUContext& gpu, bool is_textured, bool is_semi,
+void RecordBattleActorRun(GPUContext& gpu, bool is_textured, bool is_semi, bool sprite,
                           std::uint32_t first_index, std::uint32_t index_count)
 {
     if (!is_textured || is_semi || gpu.present.scene_layer != psx::SceneLayer::World ||
@@ -2020,21 +2053,21 @@ void RecordBattleActorRun(GPUContext& gpu, bool is_textured, bool is_semi,
     }
     const std::uint8_t role = gpu.motion_state.motion.owner.battle_role;
     auto& aruns = gpu.batch.battle_actor_runs;
-    if (!aruns.empty() && aruns.back().role == role &&
+    if (!sprite && !aruns.empty() && !aruns.back().sprite && aruns.back().role == role &&
         aruns.back().first_index + aruns.back().index_count == first_index)
     {
         aruns.back().index_count += index_count;
     }
     else
     {
-        aruns.push_back({first_index, index_count, role});
+        aruns.push_back({first_index, index_count, role, sprite});
     }
 }
 
 void AppendVertices(const GPUVertex* verts, std::size_t n_verts, const std::uint16_t* idx,
                     std::size_t n_idx, bool is_textured, bool is_semi, PsxBlendMode blend,
                     const SDL_Rect& box, const SDL_Rect& wide_box, std::uint16_t item_key,
-                    bool force_passthrough, std::uint32_t sprite_ext_id)
+                    bool force_passthrough, SpriteDraw sprite)
 {
     auto& batch = ActiveGPU().batch;
     if (batch.vertex_count == 0U)
@@ -2064,18 +2097,15 @@ void AppendVertices(const GPUVertex* verts, std::size_t n_verts, const std::uint
     gpu.batch.vertex_count += n_verts;
     gpu.batch.index_count += n_idx;
     const auto index_count = static_cast<std::uint32_t>(n_idx);
-    AppendBatchRun(first_index, index_count, blend, item_key, sprite_ext_id);
-    if (sprite_ext_id == 0U)
-    {
-        RecordBattleActorRun(gpu, is_textured, is_semi, first_index, index_count);
-    }
+    AppendBatchRun(first_index, index_count, blend, item_key, sprite);
+    RecordBattleActorRun(gpu, is_textured, is_semi, sprite.id != 0U, first_index, index_count);
     constexpr unsigned kAbrShift = 5U;
     constexpr unsigned kAbrSub = 2U;
     const bool is_textured_sub =
         is_textured && is_semi && n_verts > 0U &&
         (((static_cast<unsigned>(verts[0].tpage) >> kAbrShift) & kTwoBitMask) == kAbrSub);
     gpu.batch.batch_has_texture = gpu.batch.batch_has_texture || is_textured;
-    gpu.batch.batch_has_sprite_ext = gpu.batch.batch_has_sprite_ext || sprite_ext_id != 0U;
+    gpu.batch.batch_has_sprite_ext = gpu.batch.batch_has_sprite_ext || sprite.id != 0U;
     gpu.batch.batch_has_semitrans = gpu.batch.batch_has_semitrans || is_semi;
     gpu.batch.batch_has_textured_sub = gpu.batch.batch_has_textured_sub || is_textured_sub;
     gpu.batch.batch_needs_dst = gpu.batch.batch_needs_dst || (blend == PsxBlendMode::Software);
@@ -2157,7 +2187,7 @@ bool RectIsEmpty(const SDL_Rect& r) noexcept
 void CommitPrimitive(const std::array<GPUVertex, kQuadVertices>& vertices, std::size_t n_verts,
                      const std::uint16_t* idx, std::size_t n_idx, bool textured, bool semi,
                      std::uint16_t tpage, std::uint16_t clut, std::uint16_t item_key,
-                     std::uint32_t sprite_ext_id)
+                     SpriteDraw sprite)
 {
     const auto stretched = StretchWidescreenSpellOverlay(vertices, n_verts, textured, semi);
     const auto& active_vertices = stretched.has_value() ? *stretched : vertices;
@@ -2190,7 +2220,7 @@ void CommitPrimitive(const std::array<GPUVertex, kQuadVertices>& vertices, std::
         RecordHwBlendDepth(box, wide_box);
     }
     AppendVertices(verts, n_verts, idx, n_idx, textured, semi, blend, box, wide_box, item_key,
-                   false, sprite_ext_id);
+                   false, sprite);
     AppendWidescreenBackdropWings(verts, n_verts, textured, semi);
     if (bypass_clip)
     {
