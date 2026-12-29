@@ -56,8 +56,6 @@ constexpr float kEmitRainHeight = 20.0F;
 constexpr float kEmitSandMinSpeed = 0.6F;
 constexpr float kEmitSandVyMin = -0.04F;
 constexpr float kEmitSandVyMax = 0.06F;
-constexpr float kEmitSandWidth = 18.0F;
-constexpr float kEmitSandHeight = 2.5F;
 constexpr float kEmitSplashWidth = 12.0F;
 constexpr float kEmitSplashHeight = 6.0F;
 constexpr float kEmitBeamWidth = 5.5F;
@@ -182,25 +180,11 @@ constexpr float kEmberG = 0.48F;
 constexpr float kEmberB = 0.16F;
 constexpr float kEmberAlpha = 0.68F;
 
-struct SandSpec
-{
-    Range vx{};
-    Range vy{};
-    float sx = 0.0F;
-    float sy = 0.0F;
-    Range life{};
-    float r = 0.0F;
-    float g = 0.0F;
-    float b = 0.0F;
-    float alpha = 0.0F;
-};
-
-constexpr float kSandstormStartX = -0.06F;
-constexpr Range kSandYRange{0.05F, 0.95F};
-constexpr SandSpec kSandstormSpec{{0.85F, 1.45F}, {-0.04F, 0.09F}, 22.0F, 2.8F, {0.85F, 1.35F},
-                                  0.86F,          0.69F,           0.42F, 0.42F};
-constexpr SandSpec kDustSpec{{0.05F, 0.14F}, {-0.02F, 0.03F}, 7.0F,  3.2F, {2.8F, 5.2F},
-                             0.84F,          0.78F,           0.64F, 0.50F};
+constexpr Range kDustDiameter{1.2F, 2.6F};
+constexpr Range kDustLife{2.8F, 5.2F};
+constexpr Range kDustAlpha{0.08F, 0.16F};
+constexpr float kWispLength = 16.0F;
+constexpr float kWispWidth = 1.3F;
 
 constexpr Range kChrysmSize{5.5F, 10.0F};
 constexpr float kChrysmCyanChance = 0.65F;
@@ -237,10 +221,10 @@ constexpr float kRateRain = 140.0F;
 constexpr float kRateStorm = 260.0F;
 constexpr float kRateSnow = 42.0F;
 constexpr float kRateBlizzard = 125.0F;
-constexpr float kRateDust = 44.0F;
+constexpr float kRateDust = 16.0F;
 constexpr float kRateFireflies = 30.0F;
 constexpr float kRateEmbers = 36.0F;
-constexpr float kRateSandstorm = 165.0F;
+constexpr float kRateSandstorm = 54.0F;
 constexpr float kRateChrysm = 46.0F;
 constexpr float kRateLeaves = 36.0F;
 
@@ -276,10 +260,12 @@ struct ParticleSOA
     std::uint16_t ambient_area = kUnsetArea;
     WeatherPreset ambient_preset = WeatherPreset::Clear;
     float spawn_accum = 0.0F;
+    float wind_time = 0.0F;
 
     void Reset() noexcept
     {
         count = 0U;
+        wind_time = 0.0F;
         ambient_area = kUnsetArea;
         spawn_accum = 0.0F;
     }
@@ -586,18 +572,31 @@ void SpawnSnowLocked(ParticleSOA& pool, const WeatherConfig& cfg, ParticleLayer 
                   spec.alpha, 0.0F);
 }
 
-void SpawnSandLocked(ParticleSOA& pool, const WeatherConfig& cfg, ParticleLayer layer,
-                     RgbFloat tint) noexcept
+void SpawnDustLocked(ParticleSOA& pool, ParticleLayer layer, RgbFloat tint) noexcept
 {
-    const bool sand = cfg.preset == WeatherPreset::Sandstorm;
-    const SandSpec& spec = sand ? kSandstormSpec : kDustSpec;
-    const float px = sand ? kSandstormStartX : pool.NextFloat01();
-    const float vx = pool.NextIn(spec.vx);
-    const float py = pool.NextIn(kSandYRange);
-    const float vy = pool.NextIn(spec.vy);
-    PushOneLocked(pool, ParticleKind::DesertSand, layer, px, py, vx, vy, spec.sx, spec.sy,
-                  pool.NextIn(spec.life), spec.r * tint.r, spec.g * tint.g, spec.b * tint.b,
-                  spec.alpha, 0.0F);
+    const float diameter = pool.NextIn(kDustDiameter);
+    const float x = pool.NextFloat01();
+    const float y = pool.NextFloat01();
+    const float vx = pool.NextRange(0.012F, 0.046F);
+    const float vy = pool.NextRange(-0.021F, 0.009F);
+    const float life = pool.NextIn(kDustLife);
+    PushOneLocked(pool, ParticleKind::DustMote, layer, x, y, vx, vy, diameter, diameter, life,
+                  tint.r, 0.91F * tint.g, 0.71F * tint.b, pool.NextIn(kDustAlpha), 0.0F);
+}
+
+void SpawnSandLocked(ParticleSOA& pool, RgbFloat tint) noexcept
+{
+    // Near wisps cross the view sooner. All three planes reach the far edge before fading.
+    const float plane = pool.NextFloat01();
+    const float depth = plane < 1.0F / 3.0F ? 0.75F : (plane < 2.0F / 3.0F ? 1.0F : 1.25F);
+    const auto layer = depth > 1.0F ? ParticleLayer::EffectFront : ParticleLayer::Effect;
+    const float y = pool.NextFloat01();
+    const float speed = depth * pool.NextRange(0.60F, 0.74F);
+    const float drift = pool.NextRange(-0.025F, 0.032F);
+    PushOneLocked(pool, ParticleKind::DesertSand, layer, -0.04F, y, speed, drift,
+                  kWispLength * depth, kWispWidth * depth, 1.15F / speed, 0.97F * tint.r,
+                  0.83F * tint.g, 0.61F * tint.b, 0.18F + 0.16F * (depth - 1.0F), 0.0F, 0.0F, 0.0F,
+                  kParticleFlagVelocityAligned);
 }
 
 void SpawnGlowLocked(ParticleSOA& pool, const WeatherConfig& cfg, ParticleLayer layer,
@@ -669,8 +668,10 @@ void SpawnAmbientParticleLocked(ParticleSOA& pool, const WeatherConfig& cfg) noe
         SpawnSnowLocked(pool, cfg, layer, tint);
         break;
     case WeatherPreset::Sandstorm:
+        SpawnSandLocked(pool, tint);
+        break;
     case WeatherPreset::Dust:
-        SpawnSandLocked(pool, cfg, layer, tint);
+        SpawnDustLocked(pool, layer, tint);
         break;
     case WeatherPreset::Fireflies:
     case WeatherPreset::Embers:
@@ -747,7 +748,8 @@ float EffectiveAlpha(const ParticleSOA& pool, std::size_t i, float t) noexcept
             kTwinkleBase + (kTwinkleAmp * std::sin((pool.life[i] * kTwinkleFreq) + pool.phase[i]));
         return pool.a[i] * env * twinkle;
     }
-    if (kind == ParticleKind::LightBeam)
+    if (kind == ParticleKind::LightBeam || kind == ParticleKind::DustMote ||
+        (kind == ParticleKind::DesertSand && (pool.flags[i] & kParticleFlagAmbient) != 0U))
     {
         return pool.a[i] * std::sin(t * kPi);
     }
@@ -818,6 +820,7 @@ void StepWeatherSpawnerLocked(ParticleSOA& pool, const WeatherConfig& cfg, std::
         if (preset_changed)
         {
             pool.spawn_accum = 0.0F;
+            pool.wind_time = 0.0F;
         }
         pool.ambient_area = area_id;
         pool.ambient_preset = preset;
@@ -825,6 +828,10 @@ void StepWeatherSpawnerLocked(ParticleSOA& pool, const WeatherConfig& cfg, std::
     if (rate <= 0.0F)
     {
         return;
+    }
+    if (preset == WeatherPreset::Sandstorm)
+    {
+        pool.wind_time += dt;
     }
     pool.spawn_accum += rate * dt;
     while (pool.spawn_accum >= 1.0F && pool.count < kMaxWeatherParticles)
@@ -870,10 +877,24 @@ bool StepOneParticleLocked(ParticleSOA& pool, std::size_t i, float dt, float cam
         vx += std::cos((pool.life[i] * kFireflySwayFreqX) + pool.phase[i]) * kFireflySwayAmp * dt;
         vy += std::sin((pool.life[i] * kFireflySwayFreqY) + pool.phase[i]) * kFireflySwayAmp * dt;
     }
-    pool.pos_x[i] += vx * dt;
-    pool.pos_y[i] += vy * dt;
     pool.vel_x[i] = vx;
     pool.vel_y[i] = vy;
+    // Air flow displaces ambient particles without accumulating acceleration.
+    if (kind == ParticleKind::DesertSand && (pool.flags[i] & kParticleFlagAmbient) != 0U)
+    {
+        const float wave = pool.wind_time * 1.73F - pool.pos_y[i] * 4.0F;
+        const float gust = std::sin(wave + 0.85F * std::sin(0.71F * pool.wind_time));
+        vx *= 1.0F + 0.17F * gust;
+        vy += 0.024F * std::cos(wave + pool.phase[i]);
+    }
+    else if (kind == ParticleKind::DustMote && (pool.flags[i] & kParticleFlagAmbient) != 0U)
+    {
+        const float phase = pool.phase[i] + pool.life[i] * 1.65F;
+        vx += 0.012F * std::cos(phase);
+        vy += 0.016F * std::sin(phase);
+    }
+    pool.pos_x[i] += vx * dt;
+    pool.pos_y[i] += vy * dt;
 
     if (kind == ParticleKind::Rain && pool.pos_y[i] >= kSplashGroundMinY &&
         pool.pos_y[i] <= kSplashGroundMaxY && pool.NextFloat01() < (dt * kRainSplashChanceRate))
@@ -1014,6 +1035,7 @@ constexpr auto kKindAliases = std::to_array<KindAlias>({
     {"status_spiral", ParticleKind::StatusSpiral},
     {"sound_wave", ParticleKind::SoundWave},
     {"shield_hex", ParticleKind::ShieldHex},
+    {"dust_mote", ParticleKind::DustMote},
 });
 
 template <typename Entry, std::size_t N>
@@ -1074,7 +1096,7 @@ constexpr std::array<std::string_view, kParticleKindCount> kParticleKindNames = 
     "arcane_spark",  "holy_mote",      "aura_mote",   "shimmer_glint", "light_beam",
     "star_glimmer",  "slash_arc",      "impact_ring", "claw_rend",     "lightning_bolt",
     "venom_bubble",  "void_wisp",      "rock_debris", "water_droplet", "sacred_sigil",
-    "status_spiral", "sound_wave",     "shield_hex",
+    "status_spiral", "sound_wave",     "shield_hex",  "dust_mote",
 };
 
 std::string_view ParticleKindName(ParticleKind kind) noexcept
@@ -1416,8 +1438,8 @@ EmitMotion ResolveEmitMotion(ParticleSOA& pool, const ParticleEmitParams& params
     {
         motion.vx = std::max(kEmitSandMinSpeed, params.speed);
         motion.vy = pool.NextRange(kEmitSandVyMin, kEmitSandVyMax);
-        motion.sx = kEmitSandWidth * size_scale;
-        motion.sy = kEmitSandHeight * size_scale;
+        motion.sx = kWispLength * size_scale;
+        motion.sy = kWispWidth * size_scale;
     }
     else if (params.kind == ParticleKind::RainSplash)
     {

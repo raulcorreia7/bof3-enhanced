@@ -6,6 +6,7 @@
 #include "engine/platform/video/weather_particles.h"
 
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <doctest.h>
@@ -42,7 +43,7 @@ TEST_CASE("weather_particles: presets and kinds round-trip cleanly")
         "arcane_spark",  "holy_mote",      "aura_mote",   "shimmer_glint", "light_beam",
         "star_glimmer",  "slash_arc",      "impact_ring", "claw_rend",     "lightning_bolt",
         "venom_bubble",  "void_wisp",      "rock_debris", "water_droplet", "sacred_sigil",
-        "status_spiral", "sound_wave",     "shield_hex",
+        "status_spiral", "sound_wave",     "shield_hex",  "dust_mote",
     };
     for (const std::string_view name : kKinds)
     {
@@ -129,6 +130,55 @@ TEST_CASE("weather_particles: wind scales consistently and only ambient drops re
     SetBuiltinWeather({}, 0, 0);
     StepWeatherParticles(0.1F);
     CHECK(ActiveParticleCount() == 0U);
+}
+
+TEST_CASE("weather_particles: dust and sand stay fine, sparse and translucent")
+{
+    SetWeatherVanillaDisabled(false);
+    ClearWeatherModOverrides();
+    std::array<WeatherParticleVertex, 64U * kVerticesPerWeatherParticle> vertices{};
+    for (const auto preset : {WeatherPreset::Dust, WeatherPreset::Sandstorm})
+    {
+        const bool dust = preset == WeatherPreset::Dust;
+        SeedWeatherParticles(712U);
+        SetWeatherOverride(MakeDefaultWeatherConfig(preset));
+        for (int frame = 0; frame < 60; ++frame)
+        {
+            StepWeatherParticles(1.0F / 60.0F);
+        }
+        CHECK(ActiveParticleCount() >= (dust ? 15U : 53U));
+        CHECK(ActiveParticleCount() <= (dust ? 16U : 54U));
+        const auto count = FillParticleVertices(vertices.data(), vertices.size(), 320.0F, 240.0F);
+        CHECK(count > 0U);
+        std::array<bool, 3> planes{};
+        for (std::size_t i = 0; i < count; i += kVerticesPerWeatherParticle)
+        {
+            const auto& corner = vertices[i];
+            const auto side = [&](std::size_t index)
+            {
+                return std::hypot(vertices[i + index].x - corner.x,
+                                  vertices[i + index].y - corner.y);
+            };
+            const float width = side(kQuadCornerTR);
+            const float height = side(kQuadCornerBL);
+            CHECK(corner.a <= (dust ? 0.16F : 0.22F));
+            CHECK(corner.emissive == 0.0F);
+            if (dust)
+            {
+                CHECK(width == doctest::Approx(height).epsilon(0.001));
+                CHECK(width >= 1.2F);
+                CHECK(width <= 2.6F);
+                continue;
+            }
+            CHECK(width / height == doctest::Approx(16.0F / 1.3F).epsilon(0.001));
+            planes[width < 14.0F ? 0U : (width < 18.0F ? 1U : 2U)] = true;
+        }
+        if (!dust)
+        {
+            CHECK((planes[0] && planes[1] && planes[2]));
+        }
+    }
+    ClearWeatherModOverrides();
 }
 
 TEST_CASE("weather_particles: fixed SOA pool cap, swap-remove, depth sort, and RC lights")

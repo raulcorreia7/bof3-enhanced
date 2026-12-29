@@ -77,9 +77,10 @@ enum class ParticleKind : std::uint8_t
     StatusSpiral = 25,
     SoundWave = 26,
     ShieldHex = 27,
+    DustMote = 28,
 };
 
-inline constexpr std::size_t kParticleKindCount = 28U;
+inline constexpr std::size_t kParticleKindCount = 29U;
 
 enum class ParticleLayer : std::uint8_t
 {

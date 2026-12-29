@@ -533,23 +533,6 @@ float3 weather(float2 p, float t, int mode, float aa, float sizeScale)
             float pulse = ember ? (0.65 + 0.35 * sin(t * 3.8 + rnd.x * 29.0)) : 0.45;
             total += tint * mote * pulse * lerp(0.28, 0.55, float(layer) * 0.5);
         }
-        else if (mode == 7)
-        {
-            float cellSize = lerp(40.0, 26.0, float(layer) * 0.5);
-            float2 vel = float2(-84.0 - 24.0 * float(layer), 10.0 + 5.0 * float(layer));
-            float2 wp = glslMod(air - vel * t, cellSize * 64.0);
-            float2 cell = floor(wp / cellSize);
-            float2 local = wp - cell * cellSize;
-            float2 rnd = hash22(cell + layerId);
-            if (rnd.x > 0.80)
-                continue;
-            rnd.x /= 0.80;
-            float halfLen = lerp(4.0, 7.5, float(layer) * 0.5) * sizeScale;
-            float halfW = max(0.55 * sizeScale, aa * 0.5);
-            vel.y += 6.0 * sin(t + depth);
-            float streak = weatherStroke(local, rnd, vel, cellSize, halfW, halfLen, aa);
-            total += float3(0.76, 0.58, 0.34) * streak * lerp(0.18, 0.32, float(layer) * 0.5);
-        }
         else if (mode == 8)
         {
             float cellSize = lerp(44.0, 30.0, float(layer) * 0.5);
@@ -573,50 +556,53 @@ float3 weather(float2 p, float t, int mode, float aa, float sizeScale)
             float pulse = 0.5 + 0.5 * sin(t * 2.2 + rnd.y * 41.0);
             total += tint * (core + halo) * pulse * lerp(0.30, 0.62, float(layer) * 0.5);
         }
-        else if (mode == 4)
-        {
-            float cellSize = lerp(46.0, 32.0, float(layer) * 0.5);
-            float2 vel = float2(11.0 + 4.0 * float(layer), 15.0 + 6.0 * float(layer));
-            float2 wp = glslMod(air - vel * t, cellSize * 64.0);
-            float2 cell = floor(wp / cellSize);
-            float2 local = wp - cell * cellSize;
-            float2 rnd = hash22(cell + layerId);
-            float gust = sin(t * (1.6 + 0.5 * rnd.x) + rnd.y * kTwoPi);
-            float2 center =
-                float2(0.5 + 0.25 * gust, 0.5 + 0.22 * cos(t * 1.1 + rnd.x * kTwoPi)) * cellSize;
-            float2 diff = local - center;
-            float ang = t * (1.8 + rnd.x) + rnd.y * kTwoPi;
-            float ca = cos(ang);
-            float sa = sin(ang);
-            float2 rot = float2(diff.x * ca - diff.y * sa, diff.x * sa + diff.y * ca);
-            float rad = 1.15 * lerp(0.80, 1.25, float(layer) * 0.5) * sizeScale;
-            float d = length(float2(rot.x * 0.65, rot.y * 1.4));
-            float petalLo = max(rad * 0.15, rad - aa);
-            float petal = 1.0 - smoothstep(petalLo, max(petalLo + 1e-4, rad + aa), d);
-            float3 tint = lerp(float3(0.42, 0.28, 0.10), float3(0.48, 0.34, 0.14), rnd.x);
-            total += tint * petal * lerp(0.34, 0.64, float(layer) * 0.5);
-        }
         else
         {
-            float cellSize = lerp(48.0, 34.0, float(layer) * 0.5);
-            float2 vel = float2(2.4 + 1.1 * float(layer), -1.8 - 0.9 * float(layer));
-            float2 wp = glslMod(air - vel * t, cellSize * 64.0);
+            // Wind carries sand, dry leaves and distant motes through the same air.
+            bool sand = mode == 7;
+            bool leaf = mode == 4;
+            float near = 0.5 * float(layer);
+            float occupancy = sand ? 0.32 : (leaf ? 0.26 : 0.24);
+            float cellSize = (sand ? 42.0 : 48.0) - 12.0 * near;
+            float2 velocity = sand ? float2(98.0, 3.5) :
+                              (leaf ? float2(13.0, 14.0) : float2(4.0, -2.0));
+            float2 wp = glslMod(air - velocity * depth * t, cellSize * 64.0);
             float2 cell = floor(wp / cellSize);
-            float2 local = wp - cell * cellSize;
             float2 rnd = hash22(cell + layerId);
-            float2 wander = float2(sin(t * (0.7 + 0.4 * rnd.x) + rnd.y * kTwoPi),
-                                   cos(t * (0.6 + 0.5 * rnd.y) + rnd.x * kTwoPi));
-            float2 center = (float2(0.5, 0.5) + 0.26 * wander) * cellSize;
-            float dist = length(local - center);
-            float pulse =
-                smoothstep(0.05, 0.90, 0.5 + 0.5 * sin(t * (2.0 + rnd.x) + rnd.y * 62.83));
-            float coreRad = 0.85 * sizeScale;
-            float coreLo = max(coreRad * 0.1, coreRad - aa);
-            float core = 1.0 - smoothstep(coreLo, max(coreLo + 1e-4, coreRad + aa), dist);
-            float halo = 0.22 * exp2(-dist * (kLog2E / max(1.1 * sizeScale, 0.25)));
-            float alpha = lerp(0.32, 0.68, float(layer) * 0.5) * pulse;
-            total += float3(0.66, 0.78, 0.24) * (core + halo) * alpha;
+            if (rnd.x > occupancy)
+                continue;
+            rnd.x /= occupancy;
+            float2 offset = wp - (cell + 0.30 + 0.40 * rnd) * cellSize;
+            float halfW = lerp(0.22, 0.34, near) * sizeScale;
+            float width = sqrt(halfW * halfW + aa * aa);
+            float gust = sin(0.87 * t + depth + 0.58 * sin(1.37 * t + depth));
+            float alpha = sand ? lerp(0.11, 0.20, 0.5 + 0.5 * gust) : lerp(0.06, 0.15, near);
+            float3 tint = sand ? float3(0.92, 0.79, 0.56) :
+                          (leaf ? float3(0.69, 0.51, 0.25) : float3(0.90, 0.88, 0.56));
+            float shape;
+            if (sand || leaf)
+            {
+                float halfLen = (sand ? 6.0 : 1.6) * depth * sizeScale;
+                float angle = leaf ? t * 1.3 + kTwoPi * rnd.y : 0.04 + 0.04 * gust;
+                float2 axis = float2(cos(angle), sin(angle));
+                float x = dot(offset, axis) / halfLen;
+                float taper = saturate(1.0 - x * x);
+                float y = dot(offset, float2(-axis.y, axis.x)) + 0.48 * x * taper;
+                shape = taper * taper * exp2(-y * y / (width * width));
+            }
+            else
+            {
+                float pulse = 0.5 + 0.5 * sin(t * (0.8 + rnd.x) + rnd.y * kTwoPi);
+                shape = pulse * exp2(-dot(offset, offset) / (width * width));
+            }
+            total += tint * shape * alpha * (halfW / width);
         }
+    }
+    // Sheltered regions and reduced motion are gated before this pass.
+    if ((mode == 7 || mode == 4 || mode == 1) && max3(total) > 0.0)
+    {
+        float3 paint = fieldRgbAt(p, srcRect.zw / maskRect.zw);
+        total *= smoothstep(0.04, 0.34, luma709(paint));
     }
     return min(total, float3(0.65, 0.65, 0.65));
 }
