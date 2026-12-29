@@ -425,6 +425,7 @@ inline int ComputeRenderExtraCols(int present_extra, bool keep_overscan, bool so
     return 0;
 }
 
+void ResetTransientSceneEffects(GPUContext& gpu, bool clear_particles) noexcept;
 void ClearLightPages(bool preserve_overlays = false) noexcept;
 void PrepareLightPipeline(PostPassResource& slot);
 void ClearPostPage(PostSlot slot, unsigned width, const SDL_Rect& clear);

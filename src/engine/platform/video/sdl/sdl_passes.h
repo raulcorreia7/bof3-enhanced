@@ -255,6 +255,7 @@ struct GPUPresentConfig
     float last_weather_cam_x = 0.0F;
     float last_weather_cam_y = 0.0F;
     std::uint16_t last_weather_area_id = 0xFFFFU;
+    bool last_weather_in_battle = false;
     bool cam_delta_valid = false;
 
     // The paint stays stable when the last lamp crosses the edge of the view.

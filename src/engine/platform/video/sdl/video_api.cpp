@@ -316,12 +316,27 @@ void StepSceneParticles(GPUContext& gpu, const FieldEnvironment& field, int logi
     previous = tick;
     const float dt_sec = gpu.present.display_pal ? 1.0F / 50.0F : 1.0F / 60.0F;
 
+    const bool in_battle = IsBattleRegion(field.region);
+    if (gpu.present.cam_delta_valid)
+    {
+        if (gpu.present.last_weather_in_battle != in_battle)
+        {
+            ResetTransientSceneEffects(gpu, true);
+            previous = tick;
+        }
+        else if (gpu.present.last_weather_area_id != field.area_id)
+        {
+            ResetTransientSceneEffects(gpu, false);
+            previous = tick;
+        }
+    }
+
     float cam_dx_norm = 0.0F;
     float cam_dy_norm = 0.0F;
     constexpr float kMaxCamDelta = 48.0F;
     const float logical_h = static_cast<float>(std::max(1, gpu.disp_h));
-    if (!IsBattleRegion(field.region) && gpu.present.cam_delta_valid &&
-        gpu.present.last_weather_area_id == field.area_id)
+    if (!in_battle && gpu.present.cam_delta_valid &&
+        gpu.present.last_weather_area_id == field.area_id && !gpu.present.last_weather_in_battle)
     {
         const float raw_dx = field.cam_x - gpu.present.last_weather_cam_x;
         const float raw_dy = field.cam_y - gpu.present.last_weather_cam_y;
@@ -334,6 +349,7 @@ void StepSceneParticles(GPUContext& gpu, const FieldEnvironment& field, int logi
     gpu.present.last_weather_cam_x = field.cam_x;
     gpu.present.last_weather_cam_y = field.cam_y;
     gpu.present.last_weather_area_id = field.area_id;
+    gpu.present.last_weather_in_battle = in_battle;
     gpu.present.cam_delta_valid = true;
 
     // A guest tick may have several interpolated presents. Each owns the same motes.
