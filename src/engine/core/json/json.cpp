@@ -6,7 +6,9 @@
 #include <array>
 #include <charconv>
 #include <cmath>
+#include <cstdio>
 #include <limits>
+#include <type_traits>
 #include <yyjson.h>
 
 namespace core::json
@@ -90,6 +92,8 @@ template <class FloatT> void AppendFloat(std::string& out, FloatT v)
         return;
     }
     std::array<char, kFloatBufSize> tmp{};
+#if defined(__cpp_lib_to_chars) && __cpp_lib_to_chars >= 201611L &&                                \
+    (!defined(_LIBCPP_VERSION) || _LIBCPP_VERSION >= 200000)
     const auto [ptr, ec] = std::to_chars(tmp.data(), tmp.data() + tmp.size(), v);
     if (ec == std::errc{})
     {
@@ -99,6 +103,25 @@ template <class FloatT> void AppendFloat(std::string& out, FloatT v)
     {
         out += "null";
     }
+#else
+    int written = 0;
+    if constexpr (std::is_same_v<std::remove_cv_t<FloatT>, float>)
+    {
+        written = std::snprintf(tmp.data(), tmp.size(), "%.9g", static_cast<double>(v));
+    }
+    else
+    {
+        written = std::snprintf(tmp.data(), tmp.size(), "%.17g", static_cast<double>(v));
+    }
+    if (written > 0 && static_cast<std::size_t>(written) < tmp.size())
+    {
+        out.append(tmp.data(), static_cast<std::size_t>(written));
+    }
+    else
+    {
+        out += "null";
+    }
+#endif
 }
 
 [[nodiscard]] std::expected<Value, std::string> ConvertNode(yyjson_val* node, std::size_t depth)

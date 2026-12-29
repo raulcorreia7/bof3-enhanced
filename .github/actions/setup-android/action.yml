@@ -50,18 +50,23 @@ runs:
           yes | "$sdkmanager" --licenses >/dev/null || true
           "$sdkmanager" "${missing[@]}"
         fi
-        ndk="${ANDROID_NDK_HOME:-}"
-        if [ -z "$ndk" ] || [ ! -f "$ndk/build/cmake/android.toolchain.cmake" ]; then
-          ndk=""
-          if [ -f "/opt/android-ndk/build/cmake/android.toolchain.cmake" ]; then
-            ndk="/opt/android-ndk"
-          elif [ -d "$sdk/ndk" ]; then
-            while IFS= read -r candidate; do
-              if [ -f "$candidate/build/cmake/android.toolchain.cmake" ]; then
-                ndk="$candidate"
-              fi
-            done < <(find "$sdk/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V)
-          fi
+        ndk=""
+        if [ "${{ runner.environment }}" = "self-hosted" ] && [ -f "/opt/android-ndk/build/cmake/android.toolchain.cmake" ]; then
+          ndk="/opt/android-ndk"
+        elif [ -f "$sdk/ndk/30.0.16248370/build/cmake/android.toolchain.cmake" ]; then
+          ndk="$sdk/ndk/30.0.16248370"
+        elif [ -d "$sdk/ndk" ]; then
+          while IFS= read -r candidate; do
+            if [ -f "$candidate/build/cmake/android.toolchain.cmake" ]; then
+              ndk="$candidate"
+            fi
+          done < <(find "$sdk/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V)
+        fi
+        if [ -z "$ndk" ] && [ -n "${ANDROID_NDK_HOME:-}" ] && [ -f "${ANDROID_NDK_HOME}/build/cmake/android.toolchain.cmake" ]; then
+          ndk="${ANDROID_NDK_HOME}"
+        fi
+        if [ -z "$ndk" ] && [ -f "/opt/android-ndk/build/cmake/android.toolchain.cmake" ]; then
+          ndk="/opt/android-ndk"
         fi
         if [ -z "$ndk" ]; then
           if [ "${{ runner.environment }}" != "self-hosted" ] && [ -x "$sdkmanager" ]; then
@@ -73,6 +78,10 @@ runs:
         if [ -z "$ndk" ] || [ ! -f "$ndk/build/cmake/android.toolchain.cmake" ]; then
           echo "Android NDK is missing under $sdk/ndk" >&2
           exit 1
+        fi
+        echo "Resolved ANDROID_NDK_HOME=$ndk"
+        if [ -f "$ndk/source.properties" ]; then
+          cat "$ndk/source.properties"
         fi
         if ! command -v cmake >/dev/null 2>&1 && [ -x "$sdkmanager" ] && [ "${{ runner.environment }}" != "self-hosted" ]; then
           yes | "$sdkmanager" --licenses >/dev/null || true

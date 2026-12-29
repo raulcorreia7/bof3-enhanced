@@ -1,10 +1,14 @@
 #pragma once
 
+#include <array>
+#include <cerrno>
 #include <charconv>
 #include <cmath>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
+#include <cstring>
 #include <optional>
 #include <span>
 #include <string>
@@ -100,6 +104,8 @@ template <std::floating_point T>
         return std::nullopt;
     }
     T value{};
+#if defined(__cpp_lib_to_chars) && __cpp_lib_to_chars >= 201611L &&                                \
+    (!defined(_LIBCPP_VERSION) || _LIBCPP_VERSION >= 200000)
     const char* const begin = text.data();
     const char* const end = begin + text.size();
     const auto [ptr, ec] = std::from_chars(begin, end, value);
@@ -108,6 +114,45 @@ template <std::floating_point T>
         return std::nullopt;
     }
     return value;
+#else
+    if (IsAsciiSpace(text.front()) || text.front() == '+')
+    {
+        return std::nullopt;
+    }
+    const std::size_t sign_offset = (text.front() == '-') ? 1U : 0U;
+    if (text.size() >= sign_offset + 2U && text[sign_offset] == '0' &&
+        (text[sign_offset + 1U] == 'x' || text[sign_offset + 1U] == 'X'))
+    {
+        return std::nullopt;
+    }
+    constexpr std::size_t kStackBufSize = 256U;
+    if (text.size() >= kStackBufSize)
+    {
+        return std::nullopt;
+    }
+    std::array<char, kStackBufSize> buf{};
+    std::memcpy(buf.data(), text.data(), text.size());
+    buf[text.size()] = '\0';
+    errno = 0;
+    char* end = nullptr;
+    if constexpr (std::same_as<std::remove_cv_t<T>, float>)
+    {
+        value = std::strtof(buf.data(), &end);
+    }
+    else if constexpr (std::same_as<std::remove_cv_t<T>, double>)
+    {
+        value = std::strtod(buf.data(), &end);
+    }
+    else
+    {
+        value = std::strtold(buf.data(), &end);
+    }
+    if (errno == ERANGE || end != buf.data() + text.size() || !std::isfinite(value))
+    {
+        return std::nullopt;
+    }
+    return value;
+#endif
 }
 
 [[nodiscard]] std::vector<std::string_view> SplitTrimmed(std::string_view text, char delimiter,
