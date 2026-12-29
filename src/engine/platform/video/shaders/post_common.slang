@@ -47,7 +47,7 @@ public bool ContainsActor(float4 alpha)
 public bool ActorFootprint(PostBounds b, float2 offset)
 {
     float2 uv = clamp(b.pos + offset, b.minTexel, b.maxTexel) * b.invTexSize;
-    return ContainsActor(texSrc.GatherAlpha(uv));
+    return ContainsActor(gatherCoverage(texSrc, uv));
 }
 
 public float3 SampleClamped(float2 pos, float2 minTexel, float2 maxTexel, float2 invTexSize)

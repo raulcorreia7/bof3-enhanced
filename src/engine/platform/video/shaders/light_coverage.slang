@@ -45,6 +45,15 @@ public static const uint kWorldCoverageBit = 1u << 24u;
 public static const float kActorSample = 0.375;
 public static const float kScenerySample = 0.125;
 public static const float kAlphaTolerance = 1.0 / 255.0;
+
+// Offset-free alpha gather is core Vulkan. Slang's GatherAlpha overload
+// also requests the optional extended gather capability during compilation.
+public float4 gatherCoverage(Sampler2D source, float2 uv)
+{
+    const int channel = 3;
+    return spirv_asm { result:$$float4 = OpImageGather $source $uv $channel; };
+}
+
 // Raw alpha stores a signed height for actors with measured depth.
 // Opaque codes 136..251 correspond to mixed STP codes 8..123.
 public static const float kFirstActorTag = 135.5;
