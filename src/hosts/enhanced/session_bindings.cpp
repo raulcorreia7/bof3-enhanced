@@ -16,7 +16,6 @@
 #include "engine/core/log/trace.h"
 #include "engine/core/text/strings.h"
 #include "engine/platform/os/cpu.h"
-#include "engine/platform/os/os.h"
 #include "hosts/enhanced/session_mods.h"
 #include "hosts/enhanced/session_updater.h"
 #ifdef ENHANCED_PK4
@@ -279,20 +278,6 @@ void PreviewFeedbackFromOverlay(Session& app)
     (void)app.feedback.Preview(SteadyNowMs());
 }
 
-std::filesystem::path ResolveShaderOverrideDir(const Session& app)
-{
-    if (!app.options.shader_dir.empty())
-    {
-        return app.options.shader_dir;
-    }
-    if (const char* env_dir = core::os::GetEnv("BOF3_SHADER_DIR");
-        env_dir != nullptr && env_dir[0] != '\0')
-    {
-        return {env_dir};
-    }
-    return app.data_dir.empty() ? std::filesystem::path{} : (app.data_dir / "shaders");
-}
-
 ReloadOutcome ReloadModsTarget(Session& app)
 {
     if (SessionAssistsLocked(app))
@@ -326,12 +311,8 @@ ReloadOutcome ReloadTexturesTarget(Session& app)
     return {true, "render overrides and texture cache reloaded"};
 }
 
-ReloadOutcome ReloadShadersTarget(Session& app)
+ReloadOutcome ReloadShadersTarget()
 {
-    if (const auto dir = ResolveShaderOverrideDir(app); !dir.empty())
-    {
-        platform::gfx::SetShaderOverrideDirectory(dir);
-    }
     const auto res = platform::gfx::ReloadShaders();
     return res.ok ? ReloadOutcome{true, std::format("reloaded {} shader override(s) (gen {})",
                                                     res.reloaded_count,
@@ -581,10 +562,9 @@ void RegisterHotReloadWatches(Session& app)
                                              app.options.mods_dir, {".toml", ".png"}, true,
                                              kFastDebounceMs);
     }
-    const std::filesystem::path shader_dir = ResolveShaderOverrideDir(app);
+    const std::filesystem::path shader_dir = platform::gfx::ShaderOverrideDirectory();
     if (!shader_dir.empty())
     {
-        platform::gfx::SetShaderOverrideDirectory(shader_dir);
         (void)app.hot_reload->WatchDirectory(ReloadCategory::Shaders, "shaders", shader_dir,
                                              {".spv", ".slang"}, false, kFastDebounceMs);
     }
@@ -621,8 +601,7 @@ void SetupHotReload(Session& app)
                                     [&app]() { return ReloadLocalesTarget(app); });
     app.hot_reload->RegisterHandler(ReloadCategory::Textures,
                                     [&app]() { return ReloadTexturesTarget(app); });
-    app.hot_reload->RegisterHandler(ReloadCategory::Shaders,
-                                    [&app]() { return ReloadShadersTarget(app); });
+    app.hot_reload->RegisterHandler(ReloadCategory::Shaders, ReloadShadersTarget);
     app.hot_reload->RegisterHandler(ReloadCategory::GameModule,
                                     [&app]() { return ReloadGameModuleTarget(app); });
     app.hot_reload->RegisterHandler(ReloadCategory::UIModule,
@@ -633,11 +612,6 @@ void SetupHotReload(Session& app)
     if (watch_enabled)
     {
         RegisterHotReloadWatches(app);
-    }
-    else if (const std::filesystem::path shader_dir = ResolveShaderOverrideDir(app);
-             !shader_dir.empty())
-    {
-        platform::gfx::SetShaderOverrideDirectory(shader_dir);
     }
     app.hot_reload->SetWatchingEnabled(watch_enabled);
 }
