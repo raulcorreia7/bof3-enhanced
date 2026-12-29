@@ -74,8 +74,8 @@ struct GameUiTextureBridgeConfig
     bool allow_disc_extraction = true;
 };
 
-[[nodiscard]] std::optional<GameUiTextureToken> ParseGameUiTextureUri(
-    std::string_view uri) noexcept;
+[[nodiscard]] std::optional<GameUiTextureToken>
+ParseGameUiTextureUri(std::string_view uri) noexcept;
 [[nodiscard]] std::string_view GameUiTextureTokenName(GameUiTextureToken token) noexcept;
 [[nodiscard]] std::string_view BuiltinNativeThemesRcss() noexcept;
 

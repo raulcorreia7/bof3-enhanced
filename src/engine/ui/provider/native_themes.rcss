@@ -10,9 +10,15 @@
 }
 
 .ui-native-panel {
+    display: block;
+    box-sizing: border-box;
     decorator: ninepatch(window-frame-outer, window-frame-inner, 10dp);
     padding: 16dp 18dp;
     max-width: 92%;
+}
+
+.ui-native-body {
+    display: block;
 }
 
 .ui-native-corner {
@@ -153,4 +159,19 @@ body.theme-compact-handheld .ui-native-cursor,
 body.layout-handheld .ui-native-cursor {
     width: 20dp;
     height: 15dp;
+}
+
+/* High Contrast WCAG AAA (>=7:1) with Okabe-Ito yellow accent border, zero #FFFFFF glare */
+body.theme-high-contrast .ui-native-panel {
+    decorator: ninepatch(window-frame-outer, window-frame-inner, 10dp);
+    background-color: #0b0d12ff;
+    color: #f2f4f8;
+    border-width: 2dp;
+    border-color: #f0e442;
+    padding: 16dp 20dp;
+}
+
+body.theme-high-contrast .ui-native-title {
+    color: #f0e442;
+    font-size: 18dp;
 }

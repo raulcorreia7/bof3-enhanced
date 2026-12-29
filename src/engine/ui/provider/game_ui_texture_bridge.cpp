@@ -65,10 +65,9 @@ struct RawImage
     {
         const int cx = std::clamp(x, 0, width - 1);
         const int cy = std::clamp(y, 0, height - 1);
-        const std::size_t off =
-            (static_cast<std::size_t>(cy) * static_cast<std::size_t>(width) +
-             static_cast<std::size_t>(cx)) *
-            kRgbaStride;
+        const std::size_t off = (static_cast<std::size_t>(cy) * static_cast<std::size_t>(width) +
+                                 static_cast<std::size_t>(cx)) *
+                                kRgbaStride;
         return Rgba8{rgba[off], rgba[off + 1U], rgba[off + 2U], rgba[off + 3U]};
     }
 
@@ -78,10 +77,9 @@ struct RawImage
         {
             return;
         }
-        const std::size_t off =
-            (static_cast<std::size_t>(y) * static_cast<std::size_t>(width) +
-             static_cast<std::size_t>(x)) *
-            kRgbaStride;
+        const std::size_t off = (static_cast<std::size_t>(y) * static_cast<std::size_t>(width) +
+                                 static_cast<std::size_t>(x)) *
+                                kRgbaStride;
         rgba[off] = px.r;
         rgba[off + 1U] = px.g;
         rgba[off + 2U] = px.b;
@@ -316,10 +314,11 @@ void CleanAlphaMatte(RawImage& img)
     {
         return {};
     }
-    const int sx = std::clamp(static_cast<int>(std::lround(rect.u0 * static_cast<float>(skin.width))),
-                              0, skin.width - 1);
-    const int sy = std::clamp(static_cast<int>(std::lround(rect.v0 * static_cast<float>(skin.height))),
-                              0, skin.height - 1);
+    const int sx = std::clamp(
+        static_cast<int>(std::lround(rect.u0 * static_cast<float>(skin.width))), 0, skin.width - 1);
+    const int sy =
+        std::clamp(static_cast<int>(std::lround(rect.v0 * static_cast<float>(skin.height))), 0,
+                   skin.height - 1);
     const int w = std::min(rect.width, skin.width - sx);
     const int h = std::min(rect.height, skin.height - sy);
     if (w <= 0 || h <= 0)
@@ -331,8 +330,8 @@ void CleanAlphaMatte(RawImage& img)
     const std::size_t skin_stride = static_cast<std::size_t>(skin.width) * kRgbaStride;
     for (int y = 0; y < h; ++y)
     {
-        const std::size_t src_off =
-            (static_cast<std::size_t>(sy + y) * skin_stride) + (static_cast<std::size_t>(sx) * kRgbaStride);
+        const std::size_t src_off = (static_cast<std::size_t>(sy + y) * skin_stride) +
+                                    (static_cast<std::size_t>(sx) * kRgbaStride);
         std::memcpy(out.rgba.data() + (static_cast<std::size_t>(y) * row_bytes),
                     skin.rgba.data() + src_off, row_bytes);
     }
@@ -420,7 +419,7 @@ void BlitScaledNearest(const RawImage& src, RawImage& dst, int dst_x, int dst_y,
                                              Rgba8 fill_lo)
 {
     RawImage border_src = skin.window_frame.t.Valid() ? CropSkinRect(skin, skin.window_frame.t)
-                                                     : CropSkinRect(skin, skin.panel_tile);
+                                                      : CropSkinRect(skin, skin.panel_tile);
     if (!border_src.Valid())
     {
         return {};
@@ -436,8 +435,7 @@ void BlitScaledNearest(const RawImage& src, RawImage& dst, int dst_x, int dst_y,
     {
         for (int x = 0; x < bar.width; ++x)
         {
-            const bool edge =
-                (x == 0 || y == 0 || x == bar.width - 1 || y == bar.height - 1);
+            const bool edge = (x == 0 || y == 0 || x == bar.width - 1 || y == bar.height - 1);
             if (edge)
             {
                 bar.Set(x, y, rim);
@@ -550,8 +548,7 @@ void BlitScaledNearest(const RawImage& src, RawImage& dst, int dst_x, int dst_y,
     {
         for (int x = 0; x < n; ++x)
         {
-            const bool cut_corner =
-                (x == 0 || x == n - 1) && (y == 0 || y == n - 1);
+            const bool cut_corner = (x == 0 || x == n - 1) && (y == 0 || y == n - 1);
             if (cut_corner)
             {
                 continue;
@@ -903,8 +900,8 @@ struct GameUiTextureBridge::Impl
         ++revision;
     }
 
-    [[nodiscard]] std::optional<GameUiTextureData> TryLoadPackOverride(
-        GameUiTextureToken token) const
+    [[nodiscard]] std::optional<GameUiTextureData>
+    TryLoadPackOverride(GameUiTextureToken token) const
     {
         if (!config.allow_pack_overrides || file_loader.read == nullptr)
         {
@@ -929,7 +926,9 @@ struct GameUiTextureBridge::Impl
             const auto span = std::span<const std::uint8_t>{
                 reinterpret_cast<const std::uint8_t*>(raw_bytes.data()), raw_bytes.size()};
             const auto decoded = platform::media::DecodeRgba(span);
-            if (!decoded || decoded->width <= 0 || decoded->height <= 0 || decoded->rgba.empty())
+            if (!decoded || decoded->width <= 0 || decoded->height <= 0 ||
+                decoded->rgba.size() != static_cast<std::size_t>(decoded->width) *
+                                            static_cast<std::size_t>(decoded->height) * kRgbaStride)
             {
                 continue;
             }
@@ -943,8 +942,8 @@ struct GameUiTextureBridge::Impl
         return std::nullopt;
     }
 
-    [[nodiscard]] std::optional<GameUiTextureData> TryExtractFromDiscSkin(
-        GameUiTextureToken token) const
+    [[nodiscard]] std::optional<GameUiTextureData>
+    TryExtractFromDiscSkin(GameUiTextureToken token) const
     {
         if (!config.allow_disc_extraction || baked_skin == nullptr || !baked_skin->Valid())
         {

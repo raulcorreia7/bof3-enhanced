@@ -22,6 +22,22 @@ constexpr std::size_t kRgbaAlphaOffset = 3U;
 constexpr std::size_t kVerticesPerTriangle = 3U;
 constexpr long kMaxChannelLong = 255L;
 constexpr float kLayoutFrameWidthFrac = 0.90F;
+constexpr float kMinDpRatio = 0.25F;
+constexpr float kMaxDpRatio = 8.0F;
+constexpr float kMaxClientExtent = 32768.0F;
+
+[[nodiscard]] float ClampDpRatio(float dp_ratio) noexcept
+{
+    return (dp_ratio > 0.0F && std::isfinite(dp_ratio))
+               ? std::clamp(dp_ratio, kMinDpRatio, kMaxDpRatio)
+               : 1.0F;
+}
+
+[[nodiscard]] float ClampClientExtent(float extent) noexcept
+{
+    return (extent > 0.0F && std::isfinite(extent)) ? std::clamp(extent, 1.0F, kMaxClientExtent)
+                                                    : 1.0F;
+}
 
 [[nodiscard]] std::string HexRgb(Color4 c)
 {
@@ -141,9 +157,9 @@ std::string_view BuiltinConfirmModalRcss() noexcept
 
 OverlayResolutionSpec ResolveOverlayResolution(const UIFrame& frame) noexcept
 {
-    const float client_w = std::max(1.0F, frame.size.x);
-    const float client_h = std::max(1.0F, frame.size.y);
-    const float dp = (frame.dpi > 0.0F && std::isfinite(frame.dpi)) ? frame.dpi : 1.0F;
+    const float client_w = ClampClientExtent(frame.size.x);
+    const float client_h = ClampClientExtent(frame.size.y);
+    const float dp = ClampDpRatio(frame.dpi);
     return OverlayResolutionSpec{
         .platform_width = static_cast<std::int32_t>(std::max(1.0F, std::round(client_w * dp))),
         .platform_height = static_cast<std::int32_t>(std::max(1.0F, std::round(client_h * dp))),
@@ -151,6 +167,31 @@ OverlayResolutionSpec ResolveOverlayResolution(const UIFrame& frame) noexcept
         .client_height = client_h,
         .dp_ratio = dp,
     };
+}
+
+bool RefreshOverlayBindingForFrame(OverlayStyleBinding& binding, const UIFrame& frame) noexcept
+{
+    const OverlayResolutionSpec next_res = ResolveOverlayResolution(frame);
+    const bool classic = (binding.layout_style == UILayoutStyle::Classic);
+    const Rect next_safe =
+        ComputeMenuPanelRect(frame, binding.layout_style, classic, 1.0F, kLayoutFrameWidthFrac);
+    const bool res_changed =
+        binding.resolution.platform_width != next_res.platform_width ||
+        binding.resolution.platform_height != next_res.platform_height ||
+        std::fabs(binding.resolution.dp_ratio - next_res.dp_ratio) > 1e-4F ||
+        std::fabs(binding.resolution.client_width - next_res.client_width) > 0.5F ||
+        std::fabs(binding.resolution.client_height - next_res.client_height) > 0.5F;
+    const bool safe_changed = std::fabs(binding.safe_panel.x0 - next_safe.x0) > 0.5F ||
+                              std::fabs(binding.safe_panel.y0 - next_safe.y0) > 0.5F ||
+                              std::fabs(binding.safe_panel.x1 - next_safe.x1) > 0.5F ||
+                              std::fabs(binding.safe_panel.y1 - next_safe.y1) > 0.5F;
+    if (!res_changed && !safe_changed)
+    {
+        return false;
+    }
+    binding.resolution = next_res;
+    binding.safe_panel = next_safe;
+    return true;
 }
 
 OverlayStyleBinding BuildOverlayStyleBinding(const runtime::UISettings& settings,
@@ -287,7 +328,7 @@ void EmitOverlayFrameToBackend(const OverlayFrameOutput& overlay_frame, Backend&
     {
         return;
     }
-    const float safe_dp = (dp_ratio > 0.0F && std::isfinite(dp_ratio)) ? dp_ratio : 1.0F;
+    const float safe_dp = ClampDpRatio(dp_ratio);
     const float inv_dp = 1.0F / safe_dp;
     tex_cache.PruneMissing(backend, overlay_frame);
     std::vector<std::pair<std::uint64_t, TextureHandle>> resolved_textures;
@@ -382,7 +423,7 @@ bool EmitOverlayFrame(IOverlayHost& host, OverlayFrameOutput& cache, Backend& ba
     {
         return false;
     }
-    const float safe_dp = (dp_ratio > 0.0F && std::isfinite(dp_ratio)) ? dp_ratio : 1.0F;
+    const float safe_dp = ClampDpRatio(dp_ratio);
     const std::uint64_t generation = host.ContentGeneration();
     if (cache.IsCacheValidFor(platform_width, platform_height, safe_dp, has_focus, generation))
     {
@@ -390,11 +431,7 @@ bool EmitOverlayFrame(IOverlayHost& host, OverlayFrameOutput& cache, Backend& ba
                                   safe_dp);
         return true;
     }
-    if (cache.cached_viewport_width != platform_width ||
-        cache.cached_viewport_height != platform_height)
-    {
-        host.Resize(platform_width, platform_height);
-    }
+    host.Resize(platform_width, platform_height);
     if (std::fabs(host.DensityIndependentPixelRatio() - safe_dp) > 1e-4F)
     {
         host.SetDensityIndependentPixelRatio(safe_dp);
@@ -424,6 +461,11 @@ void NativeCanvasOverlayProvider::ClearReplacementGate() noexcept
 {
     m_replacement_gate = OverlayReplacementGate{};
     m_replacement_gate_active = false;
+}
+
+void NativeCanvasOverlayProvider::SetVanillaMode(bool enabled) noexcept
+{
+    m_vanilla_mode = enabled;
 }
 
 bool NativeCanvasOverlayProvider::Initialize(const UIFrame& frame)
@@ -493,11 +535,17 @@ void NativeCanvasOverlayProvider::AdvanceClock(double dt_seconds) noexcept
 void NativeCanvasOverlayProvider::Render(Backend& backend, const UIFrame& frame, bool has_focus)
 {
     (void)has_focus;
-    if (!m_initialized || m_documents.empty())
+    if (!m_initialized)
     {
         return;
     }
-    if (m_replacement_gate_active && !m_replacement_gate.AllowsRmlUiRender(m_binding.layout_style))
+    (void)RefreshOverlayBindingForFrame(m_binding, frame);
+    const bool stack_hidden = !m_stack.Empty() && m_stack.FocusedOverlay() == nullptr;
+    const bool bypass = m_documents.empty() || stack_hidden || m_vanilla_mode ||
+                        m_binding.layout_style == UILayoutStyle::Classic ||
+                        (m_replacement_gate_active &&
+                         !m_replacement_gate.AllowsRmlUiRender(m_binding.layout_style));
+    if (bypass)
     {
         m_last_frame.ClearFrame();
         return;
@@ -518,8 +566,9 @@ void NativeCanvasOverlayProvider::Render(Backend& backend, const UIFrame& frame,
                 Color(m_binding.theme.text_secondary),
                 "Keep the updated layout, theme, and motion feel settings.", false);
     m_last_frame.valid = true;
-    m_last_frame.cached_viewport_width = static_cast<std::int32_t>(std::round(frame.size.x));
-    m_last_frame.cached_viewport_height = static_cast<std::int32_t>(std::round(frame.size.y));
+    m_last_frame.cached_viewport_width = m_binding.resolution.platform_width;
+    m_last_frame.cached_viewport_height = m_binding.resolution.platform_height;
+    m_last_frame.cached_dp_ratio = m_binding.resolution.dp_ratio;
 }
 
 } // namespace ui

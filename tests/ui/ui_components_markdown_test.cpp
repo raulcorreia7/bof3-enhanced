@@ -16,6 +16,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <doctest.h>
+#include <limits>
 #include <memory>
 #include <string_view>
 
@@ -851,6 +852,362 @@ void TestGameUiTextureBridgeAndNativeThemes()
     }
 }
 
+void TestOverlayResolutionIndependenceAndZeroPixelBypass()
+{
+    HeadlessGui gui;
+
+    // 1. Extreme/non-finite DPI and client sizes clamp cleanly without overflow.
+    {
+        ui::UIFrame malformed{};
+        malformed.size = {std::numeric_limits<float>::quiet_NaN(), -50.0F};
+        malformed.dpi = std::numeric_limits<float>::infinity();
+        const ui::OverlayResolutionSpec spec_nan = ui::ResolveOverlayResolution(malformed);
+        CHECK(spec_nan.platform_width == 1);
+        CHECK(spec_nan.platform_height == 1);
+        CHECK(spec_nan.dp_ratio == 1.0F);
+
+        const ui::UIFrame huge_dpi =
+            ui::MakeFrame({1280.0F, 800.0F}, 64.0F, {0.0F, 0.0F, 320.0F, 240.0F});
+        const ui::OverlayResolutionSpec spec_huge = ui::ResolveOverlayResolution(huge_dpi);
+        CHECK(spec_huge.dp_ratio == 8.0F);
+        CHECK(spec_huge.platform_width == 10240);
+        CHECK(spec_huge.platform_height == 6400);
+    }
+
+    // 2. NativeCanvas fallback enforces strict single-authority zero-pixel bypass too.
+    {
+        std::unique_ptr<ui::IUIOverlayProvider> fallback = ui::CreateOverlayProvider(false);
+        CHECK(fallback != nullptr);
+        if (fallback == nullptr)
+        {
+            return;
+        }
+        const ui::UIFrame deck =
+            ui::MakeFrame({1280.0F, 800.0F}, 1.0F, {0.0F, 0.0F, 320.0F, 240.0F});
+        CHECK(fallback->Initialize(deck));
+
+        // Inactive: zero loaded documents renders zero commands.
+        gui.backend->BeginFrame(deck.size);
+        fallback->Render(*gui.backend, deck, true);
+        gui.backend->EndFrame();
+        CHECK(gui.backend->CaptureDrawData().cmds.empty());
+
+        CHECK(fallback->LoadDocument(ui::kConfirmModalRmlPath));
+
+        // Classic layout bypasses even without an explicit replacement gate.
+        runtime::UISettings classic{};
+        classic.layout_style = runtime::kUILayoutClassic;
+        fallback->ApplySettings(classic, deck);
+        gui.backend->BeginFrame(deck.size);
+        fallback->Render(*gui.backend, deck, true);
+        gui.backend->EndFrame();
+        CHECK(gui.backend->CaptureDrawData().cmds.empty());
+
+        // Vanilla mode bypasses even under Modern layout.
+        runtime::UISettings modern{};
+        modern.layout_style = runtime::kUILayoutModern;
+        fallback->ApplySettings(modern, deck);
+        fallback->SetVanillaMode(true);
+        gui.backend->BeginFrame(deck.size);
+        fallback->Render(*gui.backend, deck, true);
+        gui.backend->EndFrame();
+        CHECK(gui.backend->CaptureDrawData().cmds.empty());
+
+        // Hidden overlay stack bypasses.
+        fallback->SetVanillaMode(false);
+        ui::OverlayEntry entry{};
+        entry.id = "modal";
+        entry.band = ui::OverlayBand::Menus;
+        entry.visible = false;
+        CHECK(fallback->Stack().PushOverlay(entry));
+        gui.backend->BeginFrame(deck.size);
+        fallback->Render(*gui.backend, deck, true);
+        gui.backend->EndFrame();
+        CHECK(gui.backend->CaptureDrawData().cmds.empty());
+        CHECK(fallback->Stack().SetVisible("modal", true));
+        gui.backend->BeginFrame(deck.size);
+        fallback->Render(*gui.backend, deck, true);
+        gui.backend->EndFrame();
+        CHECK(!gui.backend->CaptureDrawData().cmds.empty());
+        fallback->Shutdown();
+    }
+
+    if (!ui::IsRmlUiOverlayAvailable())
+    {
+        return;
+    }
+
+    // 3. Full 3-tier resolution independence across 4:3, 16:10 (Steam Deck), 16:9, 21:9, 32:9,
+    //    overscan safe-area insets, and HiDPI/Retina (1.25x, 1.5x, 2.0x).
+    {
+        std::unique_ptr<ui::IUIOverlayProvider> provider = ui::CreateOverlayProvider(true);
+        CHECK(provider != nullptr);
+        if (provider == nullptr)
+        {
+            return;
+        }
+        const ui::UIFrame init_frame =
+            ui::MakeFrame({1280.0F, 720.0F}, 1.0F, {0.0F, 0.0F, 320.0F, 240.0F});
+        CHECK(provider->Initialize(init_frame));
+        CHECK(provider->LoadDocument(ui::kConfirmModalRmlPath));
+
+        struct ViewportCase
+        {
+            ui::Vec2 client;
+            float dpi;
+            bool inset_safe;
+        };
+
+        constexpr std::array<ViewportCase, 9> kCases = {{
+            {{640.0F, 480.0F}, 1.0F, false}, // 4:3 small
+            {{960.0F, 720.0F}, 1.0F, false}, // 4:3
+            {{1280.0F, 800.0F}, 1.0F, false}, // 16:10 Steam Deck
+            {{1280.0F, 800.0F}, 2.0F, false}, // 16:10 HiDPI / Retina
+            {{1920.0F, 1080.0F}, 1.0F, false}, // 16:9
+            {{1920.0F, 1080.0F}, 1.5F, true}, // 16:9 fractional HiDPI + TV overscan safe area
+            {{1920.0F, 1080.0F}, 2.0F, false}, // 16:9 4K Retina (3840x2160 physical)
+            {{2560.0F, 1080.0F}, 1.0F, false}, // 21:9 ultrawide
+            {{3840.0F, 1080.0F}, 1.0F, false}, // 32:9 super-ultrawide
+        }};
+
+        for (const ViewportCase& vc : kCases)
+        {
+            const ui::Rect safe_in = vc.inset_safe
+                                         ? ui::Rect{vc.client.x * 0.05F, vc.client.y * 0.05F,
+                                                    vc.client.x * 0.95F, vc.client.y * 0.95F}
+                                         : ui::Rect{};
+            const ui::UIFrame fr_1x =
+                ui::MakeFrame(vc.client, vc.dpi, {0.0F, 0.0F, 320.0F, 240.0F}, safe_in);
+            const ui::UIFrame fr_4x =
+                ui::MakeFrame(vc.client, vc.dpi, {0.0F, 0.0F, 1280.0F, 960.0F}, safe_in);
+
+            gui.backend->BeginFrame(fr_1x.size);
+            provider->Render(*gui.backend, fr_1x, true);
+            gui.backend->EndFrame();
+            const ui::DrawFrameData draw_1x = gui.backend->CaptureDrawData();
+
+            gui.backend->BeginFrame(fr_4x.size);
+            provider->Render(*gui.backend, fr_4x, true);
+            gui.backend->EndFrame();
+            const ui::DrawFrameData draw_4x = gui.backend->CaptureDrawData();
+
+            CHECK(!draw_1x.cmds.empty());
+            CHECK(!draw_1x.vertices.empty());
+            // Changing game_res (1x vs 4x) emits bit-for-bit identical UI geometry.
+            CHECK(draw_1x.vertices.size() == draw_4x.vertices.size());
+            CHECK(draw_1x.indices.size() == draw_4x.indices.size());
+            for (std::size_t i = 0U; i < draw_1x.vertices.size(); ++i)
+            {
+                CHECK(draw_1x.vertices[i].x == draw_4x.vertices[i].x);
+                CHECK(draw_1x.vertices[i].y == draw_4x.vertices[i].y);
+            }
+
+            const ui::OverlayStyleBinding& b = provider->StyleBinding();
+            CHECK(b.resolution.platform_width ==
+                  static_cast<std::int32_t>(std::round(vc.client.x * vc.dpi)));
+            CHECK(b.resolution.platform_height ==
+                  static_cast<std::int32_t>(std::round(vc.client.y * vc.dpi)));
+            CHECK(std::fabs(b.resolution.dp_ratio - vc.dpi) <= 1e-4F);
+            CHECK(b.safe_panel.W() <= b.safe_panel.H() * 1.79F);
+            CHECK(b.safe_panel.x0 >= fr_1x.Safe().x0 - 0.5F);
+            CHECK(b.safe_panel.x1 <= fr_1x.Safe().x1 + 0.5F);
+
+            // Every emitted vertex stays strictly inside the centered safe_panel (no clipping or
+            // ultrawide stretching).
+            float min_x = 1e9F;
+            float max_x = -1e9F;
+            float min_y = 1e9F;
+            float max_y = -1e9F;
+            for (const ui::DrawVertex& v : draw_1x.vertices)
+            {
+                min_x = std::min(min_x, v.x);
+                max_x = std::max(max_x, v.x);
+                min_y = std::min(min_y, v.y);
+                max_y = std::max(max_y, v.y);
+                CHECK(std::isfinite(v.u));
+                CHECK(std::isfinite(v.v));
+                CHECK(v.u >= -0.001F);
+                CHECK(v.u <= 1.001F);
+                CHECK(v.v >= -0.001F);
+                CHECK(v.v <= 1.001F);
+            }
+            CHECK(min_x >= b.safe_panel.x0 - 2.0F);
+            CHECK(max_x <= b.safe_panel.x1 + 2.0F);
+            CHECK(min_y >= b.safe_panel.y0 - 2.0F);
+            CHECK(max_y <= b.safe_panel.y1 + 2.0F);
+        }
+
+        // Compare 1280x800 @ 1.0x vs 1280x800 @ 2.0x logical vertex bounds (Retina parity).
+        const ui::UIFrame deck_1x =
+            ui::MakeFrame({1280.0F, 800.0F}, 1.0F, {0.0F, 0.0F, 320.0F, 240.0F});
+        const ui::UIFrame deck_2x =
+            ui::MakeFrame({1280.0F, 800.0F}, 2.0F, {0.0F, 0.0F, 320.0F, 240.0F});
+        gui.backend->BeginFrame(deck_1x.size);
+        provider->Render(*gui.backend, deck_1x, true);
+        gui.backend->EndFrame();
+        const ui::DrawFrameData d1 = gui.backend->CaptureDrawData();
+
+        gui.backend->BeginFrame(deck_2x.size);
+        provider->Render(*gui.backend, deck_2x, true);
+        gui.backend->EndFrame();
+        const ui::DrawFrameData d2 = gui.backend->CaptureDrawData();
+
+        auto bounds = [](const ui::DrawFrameData& df) -> ui::Rect
+        {
+            ui::Rect r{1e9F, 1e9F, -1e9F, -1e9F};
+            for (const ui::DrawVertex& v : df.vertices)
+            {
+                r.x0 = std::min(r.x0, v.x);
+                r.y0 = std::min(r.y0, v.y);
+                r.x1 = std::max(r.x1, v.x);
+                r.y1 = std::max(r.y1, v.y);
+            }
+            return r;
+        };
+        const ui::Rect b1 = bounds(d1);
+        const ui::Rect b2 = bounds(d2);
+        CHECK(std::fabs(b1.x0 - b2.x0) <= 2.0F);
+        CHECK(std::fabs(b1.y0 - b2.y0) <= 2.0F);
+        CHECK(std::fabs(b1.W() - b2.W()) <= 4.0F);
+        CHECK(std::fabs(b1.H() - b2.H()) <= 4.0F);
+
+        // 4. Strict single-authority zero-pixel bypass on RmlUi provider.
+        //    (a) Vanilla mode bypasses even without replacement gate.
+        provider->SetVanillaMode(true);
+        CHECK(provider->IsVanillaMode());
+        gui.backend->BeginFrame(deck_1x.size);
+        provider->Render(*gui.backend, deck_1x, true);
+        gui.backend->EndFrame();
+        CHECK(provider->LastFrame().commands.empty());
+        CHECK(provider->LastFrame().vertices.empty());
+        CHECK(gui.backend->CaptureDrawData().cmds.empty());
+
+        //    (b) Classic layout bypasses even without replacement gate.
+        provider->SetVanillaMode(false);
+        runtime::UISettings classic_cfg{};
+        classic_cfg.layout_style = runtime::kUILayoutClassic;
+        provider->ApplySettings(classic_cfg, deck_1x);
+        gui.backend->BeginFrame(deck_1x.size);
+        provider->Render(*gui.backend, deck_1x, true);
+        gui.backend->EndFrame();
+        CHECK(provider->LastFrame().commands.empty());
+        CHECK(gui.backend->CaptureDrawData().cmds.empty());
+
+        //    (c) Modern layout with replacement gate vanilla_mode=true bypasses.
+        runtime::UISettings modern_cfg{};
+        modern_cfg.layout_style = runtime::kUILayoutModern;
+        provider->ApplySettings(modern_cfg, deck_1x);
+        provider->SetReplacementGate(ui::OverlayReplacementGate{
+            .authority = ui::OverlayRenderAuthority::RmlUiExclusive,
+            .replaced_screen_mask = 1U,
+            .native_draw_suppressed = true,
+            .game_state_bound = true,
+            .vanilla_mode = true,
+        });
+        gui.backend->BeginFrame(deck_1x.size);
+        provider->Render(*gui.backend, deck_1x, true);
+        gui.backend->EndFrame();
+        CHECK(provider->LastFrame().commands.empty());
+        CHECK(gui.backend->CaptureDrawData().cmds.empty());
+
+        //    (d) Inactive via hidden stack bypasses cleanly.
+        provider->ClearReplacementGate();
+        ui::OverlayEntry stack_entry{};
+        stack_entry.id = "confirm";
+        stack_entry.band = ui::OverlayBand::Menus;
+        stack_entry.visible = false;
+        CHECK(provider->Stack().PushOverlay(stack_entry));
+        gui.backend->BeginFrame(deck_1x.size);
+        provider->Render(*gui.backend, deck_1x, true);
+        gui.backend->EndFrame();
+        CHECK(provider->LastFrame().commands.empty());
+        CHECK(gui.backend->CaptureDrawData().cmds.empty());
+
+        //    (e) Inactive via zero loaded documents bypasses cleanly.
+        provider->Stack().Clear();
+        provider->UnloadAllDocuments();
+        gui.backend->BeginFrame(deck_1x.size);
+        provider->Render(*gui.backend, deck_1x, true);
+        gui.backend->EndFrame();
+        CHECK(provider->LastFrame().commands.empty());
+        CHECK(gui.backend->CaptureDrawData().cmds.empty());
+
+        provider->Shutdown();
+    }
+
+    // 5. Live GameUiTextureBridge hot-swap via Revision() + HiDPI glyph atlas growth safety.
+    {
+        ui::GameUiTextureBridge bridge;
+        std::unique_ptr<ui::IUIOverlayProvider> provider = ui::CreateOverlayProvider(true);
+        CHECK(provider != nullptr);
+        if (provider == nullptr)
+        {
+            return;
+        }
+        const ui::UIFrame retina =
+            ui::MakeFrame({1280.0F, 800.0F}, 2.0F, {0.0F, 0.0F, 320.0F, 240.0F});
+        CHECK(provider->Initialize(retina));
+        provider->SetTextureBridge(&bridge);
+        runtime::UISettings hc_cfg{};
+        hc_cfg.layout_style = runtime::kUILayoutHandheld;
+        hc_cfg.theme_style = runtime::kUIThemeHighContrast;
+        provider->ApplySettings(hc_cfg, retina);
+
+        constexpr std::string_view kAtlasStressRml = R"rml(
+<rml>
+<head>
+    <title>Atlas Stress</title>
+    <link type="text/rcss" href="ui/theme_tokens.rcss" />
+    <link type="text/rcss" href="ui/native_themes.rcss" />
+</head>
+<body class="ui-root layout-handheld theme-high-contrast">
+    <div id="overlay-safe-zone" class="ui-safe-zone">
+        <div class="ui-native-panel">
+            <div class="ui-native-title">ABCDEFGHIJKLMNOPQRSTUVWXYZ 0123456789</div>
+            <div class="ui-native-body">abcdefghijklmnopqrstuvwxyz !?@#$%&amp;*()[]{}+=-_/:;.,</div>
+            <div class="ui-native-body">Breath of Fire III Chrysm Dragon Ryu Nina Garr Rei Teepo Momo Peco</div>
+        </div>
+    </div>
+</body>
+</rml>
+)rml";
+        CHECK(provider->LoadDocumentFromMemory(kAtlasStressRml));
+
+        // Initial render uses 2x procedural window_frame (64x64).
+        gui.backend->BeginFrame(retina.size);
+        provider->Render(*gui.backend, retina, true);
+        gui.backend->EndFrame();
+        const bool has_64 = std::ranges::any_of(provider->LastFrame().textures,
+                                                [](const ui::OverlayTexture& t) noexcept
+                                                { return t.width == 64 && t.height == 64; });
+        CHECK(has_64);
+        for (const ui::DrawVertex& v : gui.backend->CaptureDrawData().vertices)
+        {
+            CHECK(v.u >= -0.001F);
+            CHECK(v.u <= 1.001F);
+            CHECK(v.v >= -0.001F);
+            CHECK(v.v <= 1.001F);
+        }
+
+        // Mutate bridge in-place (disc skin + 4x upscale) WITHOUT re-calling SetTextureBridge.
+        const runtime::BakedUISkin skin = MakeSyntheticBakedSkin();
+        bridge.SetBakedSkin(&skin);
+        ui::GameUiTextureBridgeConfig cfg4x = bridge.Config();
+        cfg4x.upscale = ui::GameUiModernizeScale::Scale4x;
+        bridge.SetConfig(cfg4x);
+
+        gui.backend->BeginFrame(retina.size);
+        provider->Render(*gui.backend, retina, true);
+        gui.backend->EndFrame();
+        const bool has_128 = std::ranges::any_of(provider->LastFrame().textures,
+                                                 [](const ui::OverlayTexture& t) noexcept
+                                                 { return t.width == 128 && t.height == 128; });
+        CHECK(has_128);
+
+        provider->Shutdown();
+    }
+}
+
 } // namespace
 } // namespace ui_test_suite
 
@@ -862,4 +1219,5 @@ TEST_CASE("ui_components_markdown_test: markdown and schema1 theme")
     ui_test_suite::TestOverlayStackAndNotifications();
     ui_test_suite::TestOverlayProviderAndRmlUiSeam();
     ui_test_suite::TestGameUiTextureBridgeAndNativeThemes();
+    ui_test_suite::TestOverlayResolutionIndependenceAndZeroPixelBypass();
 }

@@ -17,7 +17,7 @@ namespace
 constexpr float kFontUnderlinePosRatio = 0.12F;
 constexpr float kFontUnderlineThicknessRatio = 0.06F;
 constexpr float kFallbackAdvanceRatio = 0.60F;
-constexpr std::int32_t kMaxAtlasSize = 1024;
+constexpr std::int32_t kMaxAtlasSize = 2048;
 constexpr std::uint32_t kFallbackBitmapW = 5U;
 constexpr std::uint32_t kFallbackBitmapH = 7U;
 constexpr std::uint8_t kAsciiPrintableMin = 32U;
@@ -274,7 +274,8 @@ const PackedGlyph* RmlGlyphAtlas::Insert(const GlyphKey& key, const RasterGlyphB
 Rml::Texture RmlGlyphAtlas::ResolveTexture(Rml::RenderManager& render_manager)
 {
     auto& slot = m_render_textures[&render_manager];
-    if (!slot.current || (slot.materialized && slot.version != m_version))
+    const bool dims_changed = (slot.width != m_width || slot.height != m_height);
+    if (!slot.current || dims_changed || (slot.materialized && slot.version != m_version))
     {
         if (slot.current)
         {
@@ -282,16 +283,29 @@ Rml::Texture RmlGlyphAtlas::ResolveTexture(Rml::RenderManager& render_manager)
         }
         RmlGlyphAtlas* self = this;
         Rml::RenderManager* rm_ptr = &render_manager;
+        auto snap = std::make_shared<FrozenAtlas>();
+        slot.pending_snapshot = snap;
+        slot.width = m_width;
+        slot.height = m_height;
         slot.materialized = false;
         slot.version = m_version;
         slot.current = render_manager.MakeCallbackTexture(
-            [self, rm_ptr](const Rml::CallbackTextureInterface& iface) -> bool
+            [self, rm_ptr, snap](const Rml::CallbackTextureInterface& iface) -> bool
             {
+                if (snap && !snap->rgba.empty())
+                {
+                    const Rml::Span<const Rml::byte> bytes{
+                        reinterpret_cast<const Rml::byte*>(snap->rgba.data()),
+                        snap->rgba.size(),
+                    };
+                    return iface.GenerateTexture(bytes, Rml::Vector2i{snap->width, snap->height});
+                }
                 if (const auto it = self->m_render_textures.find(rm_ptr);
                     it != self->m_render_textures.end())
                 {
                     it->second.materialized = true;
                     it->second.version = self->m_version;
+                    it->second.pending_snapshot.reset();
                 }
                 const Rml::Span<const Rml::byte> bytes{
                     reinterpret_cast<const Rml::byte*>(self->m_rgba.data()),
@@ -310,6 +324,20 @@ bool RmlGlyphAtlas::GrowAtlas()
     if (next_w == m_width && next_h == m_height)
     {
         return false;
+    }
+
+    // Freeze any unmaterialized texture callbacks at the pre-grow dimensions so meshes
+    // already emitted in this frame keep matching UVs.
+    for (auto& [rm_ptr, slot] : m_render_textures)
+    {
+        (void)rm_ptr;
+        if (slot.current && !slot.materialized && slot.pending_snapshot &&
+            slot.pending_snapshot->rgba.empty())
+        {
+            slot.pending_snapshot->width = m_width;
+            slot.pending_snapshot->height = m_height;
+            slot.pending_snapshot->rgba = m_rgba;
+        }
     }
 
     std::vector<std::uint8_t> next_rgba(
@@ -768,7 +796,19 @@ std::int32_t RmlFontBackend::EmitTrueTypeGlyphQuads(FaceRecord& face, std::strin
             {
                 stbtt_FreeBitmap(bitmap, nullptr);
             }
+            const std::int32_t prev_w = m_atlas.Width();
+            const std::int32_t prev_h = m_atlas.Height();
             packed = m_atlas.Insert(key, raster);
+            if (m_atlas.Width() != prev_w || m_atlas.Height() != prev_h)
+            {
+                const float sx = static_cast<float>(prev_w) / static_cast<float>(m_atlas.Width());
+                const float sy = static_cast<float>(prev_h) / static_cast<float>(m_atlas.Height());
+                for (Rml::Vertex& v : mesh.vertices)
+                {
+                    v.tex_coord.x *= sx;
+                    v.tex_coord.y *= sy;
+                }
+            }
         }
         if (packed != nullptr && packed->width > 0U && packed->height > 0U)
         {
@@ -798,7 +838,21 @@ std::int32_t RmlFontBackend::EmitFallbackGlyphQuads(std::uint32_t face_id, std::
             const PackedGlyph* packed = m_atlas.Find(key);
             if (packed == nullptr)
             {
+                const std::int32_t prev_w = m_atlas.Width();
+                const std::int32_t prev_h = m_atlas.Height();
                 packed = m_atlas.Insert(key, RasterizeFallbackGlyph(ch, size_px));
+                if (m_atlas.Width() != prev_w || m_atlas.Height() != prev_h)
+                {
+                    const float sx =
+                        static_cast<float>(prev_w) / static_cast<float>(m_atlas.Width());
+                    const float sy =
+                        static_cast<float>(prev_h) / static_cast<float>(m_atlas.Height());
+                    for (Rml::Vertex& v : mesh.vertices)
+                    {
+                        v.tex_coord.x *= sx;
+                        v.tex_coord.y *= sy;
+                    }
+                }
             }
             if (packed != nullptr && packed->width > 0U && packed->height > 0U)
             {

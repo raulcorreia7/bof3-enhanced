@@ -142,10 +142,20 @@ public:
     [[nodiscard]] Rml::Texture ResolveTexture(Rml::RenderManager& render_manager);
 
 private:
+    struct FrozenAtlas
+    {
+        std::int32_t width = 0;
+        std::int32_t height = 0;
+        std::vector<std::uint8_t> rgba;
+    };
+
     struct RenderManagerSlot
     {
         Rml::CallbackTexture current{};
         std::vector<Rml::CallbackTexture> retired;
+        std::shared_ptr<FrozenAtlas> pending_snapshot;
+        std::int32_t width = 0;
+        std::int32_t height = 0;
         int version = 0;
         bool materialized = false;
     };
