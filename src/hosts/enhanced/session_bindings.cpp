@@ -1091,6 +1091,7 @@ void BeginCrashBackupSession(Session& app)
 void ApplySceneLightingFilters(const VideoFilterState& state)
 {
     const VideoSettings& v = state.video;
+    const bool calm = state.flash_reduction || v.reduced_motion;
     psx::SetWorldMapDepthCulling(v.diorama_details || v.radiance_cascades > 0 ||
                                  v.soft_shadows > 0);
     platform::gfx::SetSceneLighting(
@@ -1106,12 +1107,12 @@ void ApplySceneLightingFilters(const VideoFilterState& state)
             .contact_shadows = v.contact_shadows,
             .hide_painted_shadows = v.hide_painted_shadows,
             .pbr_micro_relief = v.pbr_micro_relief,
-            .spell_impact_fx = v.spell_impact_fx,
+            .spell_impact_fx = calm ? 0 : v.spell_impact_fx,
             .pbr_shading = v.pbr_shading,
-            .battle_modern_fx = v.battle_modern_fx,
+            .battle_modern_fx = calm ? 0 : v.battle_modern_fx,
             .experimental_pbr_mode = v.experimental_pbr_mode,
             .experimental_shadow_mode = v.experimental_shadow_mode,
-            .experimental_spell_aura_mode = v.experimental_spell_aura_mode,
+            .experimental_spell_aura_mode = calm ? 0 : v.experimental_spell_aura_mode,
             .modern_shadows = v.modern_shadows,
             .modern_lighting = v.modern_lighting,
             .diorama_details = v.diorama_details,
@@ -1124,6 +1125,7 @@ void ApplySceneLightingFilters(const VideoFilterState& state)
 void ApplyVideoFilters(const VideoFilterState& state)
 {
     const VideoSettings& v = state.video;
+    const bool calm = state.flash_reduction || v.reduced_motion;
     platform::gfx::SetFlashReduction(state.flash_reduction);
     platform::gfx::SetTextureFilter(v.tex_3d_filter);
     platform::gfx::SetPixelArtSmoothing(v.pixel_art_smoothing);
@@ -1141,9 +1143,9 @@ void ApplyVideoFilters(const VideoFilterState& state)
         .scene_detail = v.scene_detail,
         .depth_fog = v.depth_fog,
         .surface_sheen = v.surface_sheen,
-        .spell_particles = v.spell_particles,
-        .combat_particles = v.combat_particles,
-        .status_aura_fx = v.status_aura_fx,
+        .spell_particles = calm ? 0 : v.spell_particles,
+        .combat_particles = v.reduced_motion ? 0 : v.combat_particles,
+        .status_aura_fx = calm ? 0 : v.status_aura_fx,
     });
     platform::gfx::SetPostEffects({
         .bloom = v.bloom,
@@ -1243,10 +1245,11 @@ void BindFeatureCallbacks(Session& app)
     app.feedback_sink.BindInput(app.input.get());
     const bool feedback_allowed = enabled && Windowed(app.options) &&
                                   app.options.input_script.empty() && app.options.soak_seed == 0;
-    app.feedback.Bind(
-        &app.feedback_sink, feedback_allowed ? app.game->gameplay.set_feedback_enabled : nullptr,
-        feedback_allowed ? app.game->gameplay.poll_feedback : nullptr,
-        feedback_allowed ? app.game->gameplay.reset_feedback : nullptr, &platform::IsWindowFocused);
+    app.feedback.Bind(feedback_allowed ? &app.feedback_sink : nullptr,
+                      enabled ? app.game->gameplay.set_feedback_enabled : nullptr,
+                      enabled ? app.game->gameplay.poll_feedback : nullptr,
+                      enabled ? app.game->gameplay.reset_feedback : nullptr,
+                      feedback_allowed ? &platform::IsWindowFocused : nullptr);
     app.feedback.SetAllowed(feedback_allowed);
     BindVideoAudioFeatureCallbacks(app);
     if (app.game != nullptr)

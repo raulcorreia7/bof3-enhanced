@@ -29,6 +29,7 @@ extern "C"
 #include "games/bof3/port.h"
 #include "games/bof3/qol/auto_battle.h"
 #include "gfx/prim.h"
+#include "overlays/battle/battle.h"
 #include "slus/data.h"
 #include "sys/actor.h"
 #include "sys/math.h"
@@ -45,6 +46,19 @@ extern "C"
 
     uint32_t NativeActiveBattleMagicModuleID(void);
     uint16_t NativeActiveBattleMagicAbilityID(void);
+
+    // The local battle/15 header contains a C-only volatile typedef. These two
+    // overlay tables share the layout used by Battle_SetDragonBreathOffset.
+    constexpr std::size_t kBreathFormCount = 28U;
+    constexpr std::size_t kBreathGroupCount = 7U;
+
+    struct BattleLocalOffsets
+    {
+        Pos2 values[BATTLE_SCROLL_DIR_COUNT];
+    };
+
+    extern BattleLocalOffsets g_BattleDragonBreathOffsets[kBreathGroupCount];
+    extern u8 g_BattleDragonBreathGroups[kBreathFormCount];
 
     constexpr u32 kMaxWeatherFrameDelta = 8U;
     constexpr double kPitchScreenScale = 180.0;
@@ -453,7 +467,7 @@ extern "C"
             environment->foot_view_z = 0.0F;
             return &g_GfxCurrentBuffer->ot[GFX_LAYER_SCENE_BACK];
         }
-        environment->scenery_limits = bof3::FieldSceneryLimits();
+        environment->scenery_limits = bof3::FieldSceneryLimits(psx::WidescreenVisibleExtraCols());
         environment->foot_x = leader->screen_x.signed_value;
         environment->foot_y = leader->screen_y.signed_value;
         environment->foot_view_z =
@@ -766,6 +780,30 @@ extern "C"
         }
     }
 
+    // Battle commands cache panel positions. Whelp through Thunder Breath instead
+    // use Battle_SetDragonBreathOffset at the caster's current projection.
+    static void ResolveDragonBreathSource(FieldEnvironment& environment) noexcept
+    {
+        const auto form = g_Battle.dragon_form;
+        const auto slot = g_Battle.active_battler;
+        if (environment.active_ability_id < ABILITY_WHELP_BREATH ||
+            environment.active_ability_id > ABILITY_THUNDER_BREATH ||
+            slot >= BATTLE_PARTY_CHARACTERS_COUNT || form >= std::size(g_BattleDragonBreathGroups))
+        {
+            return;
+        }
+        const auto group = g_BattleDragonBreathGroups[form];
+        const auto& actor = g_Game.members[slot];
+        if (group >= std::size(g_BattleDragonBreathOffsets) || !IsActivePartyCombatant(actor))
+        {
+            return;
+        }
+        const auto& offsets = g_BattleDragonBreathOffsets[group].values;
+        const auto& offset = offsets[actor.facing % std::size(offsets)];
+        environment.active_actor_x = static_cast<int16_t>(actor.screen_x.signed_value + offset.vx);
+        environment.active_actor_y = static_cast<int16_t>(actor.screen_y.signed_value + offset.vy);
+    }
+
     static const void* PopulateBattleEnvironment(FieldEnvironment* environment)
     {
         constexpr u16 kActiveSpell = BATTLE_STATE_EFFECT_LOADING | BATTLE_STATE_AP_PAID;
@@ -790,6 +828,7 @@ extern "C"
                                 : 0U;
         if (active_bmagic != 0U)
         {
+            ResolveDragonBreathSource(*environment);
             if (IsNonLuminousBattleMagicModule(active_bmagic))
             {
                 environment->flags |= SceneEnvFlagNoEffectLight;
@@ -926,6 +965,10 @@ extern "C"
                     result = PopulateBattleEnvironment(environment);
                 }
             }
+        }
+        if (result && environment)
+        {
+            bof3::FrameBossStage(*environment);
         }
         ApplySceneAspectFlag(environment);
         return result;

@@ -2,12 +2,14 @@
 #include "games/bof3/dev/sanctuary_terrain.h"
 #include "sdk/runtime/dev_room.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <doctest.h>
 #include <optional>
 #include <queue>
+#include <span>
 #include <string_view>
 #include <utility>
 
@@ -118,8 +120,8 @@ TEST_CASE("dev room station pads are walkable, disjoint, and clear of return pad
         const auto& a = layout::BuiltInStations()[i];
         CHECK(a.id != nullptr);
         CHECK(a.label != nullptr);
-        CHECK(a.room >= 0);
-        CHECK(a.room <= 4);
+        CHECK(a.workbench_room >= 0);
+        CHECK(a.workbench_room <= 4);
 
         for (int dy = -layout::kStationPadHalfExtent; dy <= layout::kStationPadHalfExtent; ++dy)
         {
@@ -436,7 +438,7 @@ TEST_CASE("dev room content catalog has complete room graph and symmetric doorwa
         CHECK(spec.station_count <= layout::kMaxRoomStations);
         for (int i = 0; i < spec.station_count; ++i)
         {
-            const layout::RoomStationSpec& st = spec.stations[static_cast<std::size_t>(i)];
+            const layout::StationSpec& st = spec.stations[static_cast<std::size_t>(i)];
             layout::DevRoomNpcSpec dialog{};
             CHECK(reachable[CellIndex(st.x, st.y)]);
             CHECK(layout::SanctuaryInteraction(spec.id, st.x, st.y, dialog) >= 0);
@@ -448,8 +450,8 @@ TEST_CASE("dev room content catalog has complete room graph and symmetric doorwa
             CHECK(!layout::SubRoomReturnDoorwayContains(st.x, st.y));
             for (int j = i + 1; j < spec.station_count; ++j)
             {
-                const layout::RoomStationSpec& other = spec.stations[static_cast<std::size_t>(j)];
-                CHECK(!layout::RoomStationPadContains(other, st.x, st.y));
+                const layout::StationSpec& other = spec.stations[static_cast<std::size_t>(j)];
+                CHECK(!layout::StationPadContains(other, st.x, st.y));
             }
         }
     }
@@ -478,8 +480,8 @@ TEST_CASE("dev room custom room ids and sub-room auto-slots handle edge cases cl
         {
             for (int s = 0; s < spec.station_count; ++s)
             {
-                CHECK(!layout::RoomStationPadContains(spec.stations[static_cast<std::size_t>(s)],
-                                                      pt.x, pt.y));
+                CHECK(!layout::StationPadContains(spec.stations[static_cast<std::size_t>(s)], pt.x,
+                                                  pt.y));
             }
         }
     }
@@ -495,6 +497,8 @@ TEST_CASE("dev room custom room ids and sub-room auto-slots handle edge cases cl
 TEST_CASE("dev room sanctuary npcs are reachable, non-overlapping, and clear of pads")
 {
     const auto visited = FloodFillFromSpawn();
+    const layout::SanctuaryFloor hub_floor(layout::kGrandHallID);
+    const auto tiles = layout::SanctuaryTiles(layout::kGrandHallID);
     CHECK(layout::SanctuaryNpcs().size() == 36U);
     int boss_choices = 0;
     int formation_choices = 0;
@@ -546,6 +550,14 @@ TEST_CASE("dev room sanctuary npcs are reachable, non-overlapping, and clear of 
                 CHECK(choice.action != runtime::DevRoomNpcAction::FightAreaFormation);
             }
             CHECK(visited[CellIndex(npc.x, npc.y)]);
+            // A raised neighbour in the field height sample lifts the actor off its pad.
+            for (int dy : {0, 1})
+            {
+                for (int dx : {0, 1})
+                {
+                    CHECK(tiles[hub_floor[CellIndex(npc.x + dx, npc.y + dy)]].height == 0);
+                }
+            }
             CHECK(!layout::ReturnPadContains(npc.x, npc.y));
             CHECK(layout::FindDoorwayAt(npc.x, npc.y) == nullptr);
             for (const layout::StationSpec& st : layout::BuiltInStations())
@@ -564,8 +576,8 @@ TEST_CASE("dev room sanctuary npcs are reachable, non-overlapping, and clear of 
             {
                 for (int s = 0; s < spec->station_count; ++s)
                 {
-                    CHECK(!layout::RoomStationPadContains(
-                        spec->stations[static_cast<std::size_t>(s)], npc.x, npc.y));
+                    CHECK(!layout::StationPadContains(spec->stations[static_cast<std::size_t>(s)],
+                                                      npc.x, npc.y));
                 }
             }
             for (const layout::GridPoint& slot : layout::SubRoomCustomSlots())
@@ -907,6 +919,98 @@ TEST_CASE("dev room RollbackPending restores phase and blockers after return tim
     CHECK(sm.fsm.phase == Phase::Inactive);
     CHECK(sm.pending_kind == layout::PendingActionKind::None);
     CHECK_FALSE(sm.IsEntryAuthorized());
+}
+
+TEST_CASE("Dark Chrysm Lab terminals route their lit signs to the matching workbench tabs")
+{
+    using Tab = runtime::DevRoomTab;
+    constexpr std::array tabs{Tab::Diagnostics, Tab::Areas, Tab::Bosses,
+                              Tab::Items,       Tab::Party, Tab::Abilities};
+    constexpr std::array rooms{layout::kRoomDarkLab,   layout::kRoomRetailPreview,
+                               layout::kRoomCombatLab, layout::kRoomPartyArmoryLab,
+                               layout::kRoomDojo,      layout::kRoomRenderCameraLab};
+    static_assert(tabs.size() == layout::kSignCount);
+    const auto stations = layout::BuiltInStations();
+    const layout::SanctuaryFloor floor(layout::kGrandHallID);
+    const auto tiles = layout::SanctuaryTiles(layout::kGrandHallID);
+    CHECK(stations.size() >= tabs.size());
+    for (std::size_t i = 0; i < std::min(stations.size(), tabs.size()); ++i)
+    {
+        const auto& station = stations[i];
+        CAPTURE(station.id);
+        const auto sign = floor[CellIndex(station.x, station.y - layout::kSignOffset)];
+        CHECK(sign == layout::kTileSign + i);
+        CHECK(tiles[sign].height > 0);
+        CHECK(tiles[sign].south == tiles[sign].east);
+        CHECK(floor[CellIndex(station.x, station.y)] == layout::kTileStation);
+        layout::DevRoomNpcSpec prompt{};
+        CHECK(layout::SanctuaryInteraction(layout::kGrandHallID, station.x, station.y, prompt) >=
+              0);
+        CHECK((prompt.name && std::string_view(prompt.name) == station.label));
+        CHECK(prompt.choices.front().action == runtime::DevRoomNpcAction::OpenWorkbench);
+        CHECK(prompt.default_tab == static_cast<int>(tabs[i]));
+        CHECK(prompt.choice_count > 1);
+        CHECK(prompt.choice_count <= runtime::kDevRoomMaxNpcChoices);
+        const auto actions = std::span{prompt.choices}.first(static_cast<std::size_t>(
+            std::clamp(prompt.choice_count, 0, runtime::kDevRoomMaxNpcChoices)));
+        const auto has = [&](runtime::DevRoomNpcAction action, int param)
+        {
+            return std::ranges::any_of(
+                actions, [&](const auto& choice)
+                { return choice.action == action && choice.param == param && choice.label; });
+        };
+        CHECK(has(runtime::DevRoomNpcAction::EnterSubRoom, rooms[i]));
+        if (tabs[i] == Tab::Abilities)
+        {
+            CHECK(has(runtime::DevRoomNpcAction::CycleStageWeather, layout::kChrysmPulse));
+            CHECK(has(runtime::DevRoomNpcAction::CycleStageWeather, layout::kLightBankCycle));
+        }
+        CHECK((prompt.greeting &&
+               std::string_view(prompt.greeting).size() < runtime::kDevRoomNameMax));
+    }
+    // The projected core at (128,144) emits while retaining opaque ground coverage.
+    const auto core = layout::FieldTile(1, layout::kGlassPalette, 0x98);
+    CHECK(tiles[floor[CellIndex(layout::kHubX, layout::kHubY)]].surface == core);
+    const layout::SanctuaryFloor deck(layout::kRoomDarkLab);
+    CHECK(tiles[deck[CellIndex(layout::kSubRoomSpawnX, layout::kSubRoomSpawnY)]].surface == core);
+    CHECK(tiles[layout::kTilePad].surface ==
+          layout::FieldTile(1, layout::kGlassPalette, layout::kLampCell + 11));
+    const auto amber = layout::SanctuaryTiles(layout::kGrandHallID, 0, layout::LabLighting::Amber);
+    const auto chrysm =
+        layout::SanctuaryTiles(layout::kGrandHallID, 0, layout::LabLighting::Chrysm);
+    for (std::size_t i = 0; i < tiles.size(); ++i)
+    {
+        CHECK(amber[i].height == tiles[i].height);
+        CHECK(chrysm[i].height == tiles[i].height);
+    }
+    CHECK(amber[layout::kTileLantern].south == tiles[layout::kTileLantern].south);
+    CHECK(chrysm[layout::kTileLantern].south != tiles[layout::kTileLantern].south);
+    for (auto id : {layout::kTilePod, layout::kTilePylon})
+    {
+        CHECK(amber[id].south != tiles[id].south);
+        CHECK(chrysm[id].south == tiles[id].south);
+    }
+    for (unsigned i = 0; i < layout::kPoolColors * layout::kPoolFaces; ++i)
+    {
+        const auto id = layout::kTileReflection + i;
+        const bool lamp = i < layout::kPoolFaces;
+        CHECK((amber[id].surface == tiles[id].surface) == lamp);
+        CHECK((chrysm[id].surface == tiles[id].surface) == !lamp);
+    }
+    // Raised glass must stay in the four fixture cells recognized by the light pass.
+    for (auto id :
+         {layout::kTileLantern, layout::kTilePod, layout::kTilePylon, layout::kTileConsole})
+    {
+        const auto face = tiles[id].south;
+        CHECK(face >= layout::FieldTile(1, layout::kGlassPalette, layout::kLampCell));
+        CHECK(face < layout::FieldTile(1, layout::kGlassPalette, layout::kLampCell + 4));
+    }
+    using Glass = layout::Glass;
+    for (auto glass : {Glass::Honey, Glass::Iris, Glass::Ice, Glass::Mint})
+    {
+        CHECK(std::ranges::all_of(layout::MakeTrimSheet(glass), [](auto pixel)
+                                  { return pixel > 0 && pixel < layout::kEnamels.size(); }));
+    }
 }
 
 TEST_CASE("Sanctuary galleries use textured faces and leave room for registered stations")

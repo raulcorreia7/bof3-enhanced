@@ -427,19 +427,19 @@ inline constexpr int kDefaultEnabledIntensity = 2;
 
 [[nodiscard]] constexpr float EffectIntensityScalar(int level) noexcept
 {
-    constexpr std::array<float, 4> kScales = {0.0F, 0.55F, 1.0F, 1.45F};
+    constexpr std::array<float, 4> kScales = {0.0F, 0.55F, 1.15F, 1.85F};
     return kScales[static_cast<std::size_t>(ClampFxLevel(level, kMaxEffectIntensity))];
 }
 
 [[nodiscard]] constexpr float AmbientOcclusionStrengthScalar(int level) noexcept
 {
-    constexpr std::array<float, 5> kScales = {0.0F, 0.55F, 0.85F, 1.15F, 1.50F};
+    constexpr std::array<float, 5> kScales = {0.0F, 0.55F, 0.95F, 1.40F, 1.90F};
     return kScales[static_cast<std::size_t>(ClampFxLevel(level, kMaxLightingQuality))];
 }
 
 [[nodiscard]] constexpr float AmbientOcclusionRadiusScalar(int level) noexcept
 {
-    constexpr std::array<float, 5> kScales = {0.0F, 0.75F, 0.95F, 1.15F, 1.40F};
+    constexpr std::array<float, 5> kScales = {0.0F, 0.75F, 1.0F, 1.30F, 1.65F};
     return kScales[static_cast<std::size_t>(ClampFxLevel(level, kMaxLightingQuality))];
 }
 

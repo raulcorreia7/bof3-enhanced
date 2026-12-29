@@ -61,7 +61,7 @@ struct FieldMap
 [[nodiscard]] void* BuildFieldTable(std::span<const psx::NativeAsset> assets);
 
 [[nodiscard]] std::uint8_t FieldEnvironmentFlags(bool paused) noexcept;
-[[nodiscard]] std::uint8_t FieldSceneryLimits() noexcept;
+[[nodiscard]] std::uint8_t FieldSceneryLimits(int extra) noexcept;
 
 // A restored camera can reference extended terrain packets outside the snapshot.
 [[nodiscard]] psx::ScenePackets FieldPackets() noexcept;
@@ -71,12 +71,57 @@ void RestoreFieldTerrain() noexcept;
 [[nodiscard]] psx::SpriteEdges SharedSpriteEdges(const psx::SpriteCell& cell, std::int32_t scale_x,
                                                  std::int32_t scale_y, bool mirror) noexcept;
 
+enum class SpriteBank : std::uint8_t
+{
+    Field,
+    Battle
+};
+
+struct SpriteJoint
+{
+    std::uint8_t u;
+    std::uint8_t v;
+    std::uint8_t size;
+};
+
+struct SpriteGroup
+{
+    SpriteJoint parent;
+    SpriteJoint first;
+};
+
+// Select a pose in the mounted bank. A staged battle slot holds a single
+// animation record, while directory banks contain sections of actions.
+struct SpriteCompletion
+{
+    SpriteBank bank = SpriteBank::Field;
+    std::uint8_t section = 0;
+    std::uint8_t action = 0;
+    std::uint8_t pose = 0;
+    std::span<const SpriteGroup> groups{};
+    std::uint16_t slot_bytes = 0;
+    // A mounted pack can supply a counted donor pose without editing active scripts.
+    std::span<const std::uint8_t> donor_override{};
+};
+
+struct WideBossFraming
+{
+    SpriteCompletion sprite;
+    std::int8_t anchor = SceneAnchorCenter;
+    std::uint8_t top_extent = 0;
+};
+
+[[nodiscard]] const WideBossFraming* BossFraming(std::uint16_t area) noexcept;
+[[nodiscard]] std::span<const std::uint8_t> SpriteScripts(SpriteBank bank) noexcept;
+void FrameBossStage(FieldEnvironment& environment) noexcept;
+
 // A frame-relative attachment keeps the actor's current palette, tint and motion.
 [[nodiscard]] std::size_t FieldSpriteCells(std::uint16_t pose, const psx::SpriteCell& parent,
                                            std::span<psx::SpriteCell> cells) noexcept;
-[[nodiscard]] std::size_t CompleteFieldPose(std::span<const std::uint8_t> scripts,
-                                            std::uint16_t pose, const psx::SpriteCell& parent,
-                                            std::span<psx::SpriteCell> cells) noexcept;
+[[nodiscard]] std::size_t CompleteSpritePose(const SpriteCompletion& rule,
+                                             std::span<const std::uint8_t> scripts,
+                                             std::uint16_t pose, const psx::SpriteCell& parent,
+                                             std::span<psx::SpriteCell> cells) noexcept;
 
 // Only normal animation steps can change timing or select another existing pose.
 [[nodiscard]] bool ValidateFieldAnimations(std::span<const std::uint8_t> original,

@@ -3,7 +3,6 @@ import color_space;
 
 struct FragmentInput
 {
-    [[vk::location(0)]] float2 vUv : LOCATION0;
     float4 fragCoord : SV_Position;
 };
 
@@ -44,9 +43,10 @@ float depthBarrier(float2 p, float z)
 {
     float4 n = float4(sampleViewDepth(p + float2(1.0, 0.0)), sampleViewDepth(p - float2(1.0, 0.0)),
                   sampleViewDepth(p + float2(0.0, 1.0)), sampleViewDepth(p - float2(0.0, 1.0)));
-    float4 dz = max(n - z, 0.0) * step(0.001, n);
+    float4 dz = abs(n - z) * step(0.001, n);
     float jump = max(max(dz.x, dz.y), max(dz.z, dz.w));
-    return smoothstep(0.028, 0.080, jump / z);
+    static const float kBarrierStart = 0.012;
+    return smoothstep(kBarrierStart, kReceiverDepthBreak, jump / z);
 }
 
 // A radial source may straddle a wall before the first cascade ray is traced.
@@ -84,7 +84,10 @@ float sourceVisibility(float2 receiver, float2 source, float distancePx, float d
             visibility = min(visibility, 0.35);
         if (m.a > 0.98 && max3(m.rgb) < 0.04)
         {
-            float value = luma709(scene.Load(int3(int2(srcRect.xy + q * scale), 0)).rgb);
+            float4 tap = scene.Load(int3(int2(srcRect.xy + q * scale), 0));
+            if (!matchesSceneSample(tap.a, false))
+                continue;
+            float value = luma709(tap.rgb);
             float z = depth > 0.0 ? sampleViewDepth(q) : 0.0;
             if (z > 0.0)
                 visibility = min(visibility, smoothstep(0.94, 0.99, z / depth));
@@ -122,7 +125,8 @@ float3 groundBounce(float2 p, float z, float opacity)
         float density = lerp(min(1.0, 3.0 / radius), 1.0, opacity);
         bounce = max(bounce, lamp.color.rgb * (weight * visibility * lamp.source.w * density));
     }
-    return bounce * (0.50 * saturate(header.y));
+    static const float kGroundReturn = 1.15;
+    return bounce * (kGroundReturn * saturate(header.y));
 }
 
 [shader("fragment")]
@@ -134,7 +138,9 @@ float4 main(FragmentInput input) : SV_Target0
     {
         return float4(0.0, 0.0, 0.0, 1.0);
     }
-    float3 base = scene.Load(int3(int2(srcRect.xy + input.vUv * srcRect.zw), 0)).rgb;
+    float2 src = srcRect.xy + input.fragCoord.xy * (srcRect.zw / maskRect.zw);
+    float4 paint = scene.Load(int3(int2(src), 0));
+    float3 base = matchesSceneSample(paint.a, actorCoverage(material.a)) ? paint.rgb : 0.0;
     float luma = luma709(base);
     float peak = max3(material.rgb);
     float chroma = peak - min(material.r, min(material.g, material.b));
@@ -149,21 +155,35 @@ float4 main(FragmentInput input) : SV_Target0
     bool has3D = header.w > 0.5 && viewParams.w > 0.5 && viewParams.z > 0.0;
     float z = (material.a > 0.98 || (has3D && material.a > 0.9))
                   ? sampleViewDepth(input.fragCoord.xy) : 0.0;
-    float opacity = z > 0.0 ? max(depthBarrier(input.fragCoord.xy, z), 1.0 - smoothstep(0.003, 0.045, luma))
-                            : 1.0 - smoothstep(0.012, 0.16, luma);
+    // Dark wood and stone still transport light along the same surface.
+    // Black voids and depth breaks remain opaque even beside an emitter.
+    static const float kBlackFloor = 0.003;
+    static const float kLitFloor = 0.035;
+    static const float kBlackPaint = 0.012;
+    static const float kLitPaint = 0.085;
+    float opacity = z > 0.0 ? max(depthBarrier(input.fragCoord.xy, z),
+                                   1.0 - smoothstep(kBlackFloor, kLitFloor, luma))
+                            : 1.0 - smoothstep(kBlackPaint, kLitPaint, luma);
     if (material.a < 0.9)
     {
-        opacity = max(opacity, 0.24);
+        // An actor blocks the same fraction of each ray in every palette.
+        static const float kActorOpacity = 0.32;
+        opacity = kActorOpacity;
         if (has3D)
             z = spriteSupportDepth(input.fragCoord.xy, clamp(actorHeight(material.a), 0.0, 60.0));
     }
-    else if (material.a < 0.98)
-        opacity = max(opacity, 0.34);
+    else if (material.a < kGroundCoverage)
+    {
+        static const float kPropOpacity = 0.065;
+        opacity = max(opacity, kPropOpacity);
+    }
     // A broad spell contributes along a segment. Bound its density without
     // turning a bright ribbon into an opaque wall in the cascade field.
-    float battleAtten = battle ? 0.25 : 1.0;
+    static const float kBattleAttenuation = 0.32;
+    bool spell = int(round(material.a * 255.0)) == kSpellCoverage;
+    bool mounted = material.a >= kRaisedCoverage && material.a < kGroundCoverage && !spell;
+    float battleAtten = battle && !mounted ? kBattleAttenuation : 1.0;
     float3 emitLinear = srgbToLinear(material.rgb) * emission * battleAtten * max(header.y, 0.0);
-    bool spell = int(material.a * 255.0 + 0.5) == 253;
     if (spell)
     {
         opacity = min(opacity, 0.05);

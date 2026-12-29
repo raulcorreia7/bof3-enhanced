@@ -116,8 +116,16 @@ TEST_CASE("weather_particles: wind scales consistently and only ambient drops re
     StepWeatherParticles(0.05F, 9U);
     CHECK(ActiveParticleCount() == 1U);
 
-    // Reject unsupported schema version.
+    // Scripted weather takes priority over the built-in setting, including an explicit clear.
+    SetBuiltinWeather({}, kShowersMode, 2);
+    CHECK(GetEffectiveWeather(9U).preset == WeatherPreset::Clear);
     ClearWeatherModOverrides();
+    CHECK(GetEffectiveWeather().preset == WeatherPreset::Rain);
+    StepWeatherParticles(0.1F);
+    CHECK(ActiveParticleCount() > 0U);
+    SetBuiltinWeather({}, 0, 0);
+    StepWeatherParticles(0.1F);
+    CHECK(ActiveParticleCount() == 0U);
 }
 
 TEST_CASE("weather_particles: fixed SOA pool cap, swap-remove, depth sort, and RC lights")
@@ -437,6 +445,15 @@ TEST_CASE("weather_particles: Oklab shift, rotated quads, camera anchor, empty-p
         0.5F * (verts[kVerticesPerWeatherParticle].x + verts[kVerticesPerWeatherParticle + 1].x);
     CHECK(anchored_cx < 140.0F);
     CHECK(screen_cx == doctest::Approx(160.0F).epsilon(0.01));
+    // World-anchored bursts survive same-area weather changes but clear on area transitions,
+    // while screen-space particles persist.
+    SetWeatherOverride(MakeDefaultWeatherConfig(WeatherPreset::Rain, 1.0F));
+    StepWeatherParticles(0.05F, 0U);
+    ClearWeatherOverride();
+    StepWeatherParticles(0.05F, 0U);
+    CHECK(ActiveParticleCount() == 2U);
+    StepWeatherParticles(0.05F, 5U);
+    CHECK(ActiveParticleCount() == 1U);
     ClearParticles();
 
     // Top-8 brightest selection and widescreen logical X alignment.

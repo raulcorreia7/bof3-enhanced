@@ -36,6 +36,13 @@ struct PackLimits
     std::uint64_t max_ratio = kDefaultMaxRatio; // uncompressed / compressed, per entry
 };
 
+inline constexpr std::size_t kModArchiveMaxEntries = 8192UZ;
+inline constexpr std::uint64_t kModArchiveMaxTotalBytes = 256ULL * PackLimits::kMiB;
+inline constexpr PackLimits kModArchiveLimits{
+    .max_entries = kModArchiveMaxEntries,
+    .max_total_size = kModArchiveMaxTotalBytes,
+};
+
 enum class PackEntry : std::uint8_t
 {
     Missing,

@@ -113,6 +113,14 @@ typedef struct
     float view_z;
 } BattleCombatantVisual;
 
+// A flush edge spends both widescreen margins on the opposite side of the arena.
+enum
+{
+    SceneAnchorCenter = 0,
+    SceneAnchorLeft = -1,
+    SceneAnchorRight = 1
+};
+
 typedef struct
 {
     SceneEnvironment region;
@@ -140,5 +148,7 @@ typedef struct
     uint16_t active_element_mask;
     uint8_t battle_visual_flags;
     uint8_t combatant_count;
+    int8_t stage_anchor;
+    uint8_t stage_top;
     BattleCombatantVisual combatants[SCENE_MAX_BATTLE_COMBATANTS];
 } FieldEnvironment;

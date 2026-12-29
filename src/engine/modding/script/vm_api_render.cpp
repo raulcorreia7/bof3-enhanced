@@ -821,6 +821,7 @@ void ParseParticleEmitColorsAndMotion(lua_State* state, int idx, ParticleEmitSpe
     spec.drag = TableOptFloat(state, idx, "drag").value_or(0.0F);
     spec.velocity_aligned = TableOptBool(state, idx, "velocity_aligned").value_or(false);
     spec.world_anchored = TableOptBool(state, idx, "world_anchored").value_or(false);
+    spec.animated_lifetime = TableOptBool(state, idx, "animated_lifetime").value_or(false);
 }
 
 ParticleEmitSpec ParseParticleEmitTable(lua_State* state, int idx)

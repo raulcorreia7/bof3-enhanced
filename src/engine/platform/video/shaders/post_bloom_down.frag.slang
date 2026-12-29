@@ -1,4 +1,5 @@
 import post_common;
+import light_coverage;
 import color_space;
 
 // Jimenez SIGGRAPH 2014 13-tap Karis-weighted downsample (params.x > 0.5)
@@ -16,6 +17,15 @@ float3 sampleThresholded(PostBounds b, float2 offset, float threshold)
     float soft = clamp(peak - threshold + knee, 0.0, 2.0 * knee);
     soft = (soft * soft) / (4.0 * knee + 1e-5);
     float contrib = max(peak - threshold, soft) / max(peak, 1e-5);
+    // A bright costume can share a bilinear sample with a dark floor. Reject
+    // that footprint before the pyramid spreads its tint across the room.
+    if (params.z > 0.0 && contrib > 0.0)
+    {
+        float2 uv = clamp(b.pos + offset, b.minTexel, b.maxTexel) * b.invTexSize;
+        float4 alpha = texSrc.GatherAlpha(uv);
+        if (any(abs(min(alpha, 1.0 - alpha) - kActorSample) <= kAlphaTolerance))
+            return 0.0;
+    }
     return c * saturate(contrib);
 }
 

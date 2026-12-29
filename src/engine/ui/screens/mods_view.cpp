@@ -1,5 +1,6 @@
 #include "engine/core/memory/string_map.h"
 #include "engine/core/text/strings.h"
+#include "engine/modding/mod_catalog.h"
 #include "engine/modding/mod_store.h"
 #include "engine/modding/script/manifest.h"
 #include "engine/ui/menu/ui_registry.h"
@@ -10,6 +11,7 @@
 #include "engine/ui/toolkit/draw_backend.h"
 #include "engine/ui/toolkit/theme.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -61,7 +63,8 @@ struct ModIndex
 {
     std::size_t total = 0U;
     std::size_t active = 0U;
-    core::memory::StringMap<ModLookupEntry> by_name;
+    bool keyed_by_id = false;
+    core::memory::StringMap<ModLookupEntry> by_key;
 };
 
 enum class PackCategory : std::uint8_t
@@ -162,7 +165,7 @@ void SyncStoreView(const OverlayState& ov, StoreView& vm)
             (void)vm.catalog.Transition(CatalogStatus::Idle);
         }
         vm.packs.clear();
-        vm.mod_index.by_name.clear();
+        vm.mod_index.by_key.clear();
         vm.filter_counts_valid = false;
         return;
     }
@@ -240,9 +243,88 @@ bool MatchesFilter(const ModStoreItem& item, const PackState& lc, PackCategory c
     return true;
 }
 
+OverlayModLookup::View ModView(const OverlayState& ov, std::size_t index)
+{
+    const auto& info = ov.cfg.mods.info;
+    if (const auto* source = info.target<OverlayModLookup>())
+    {
+        return source->lookup(index);
+    }
+    return {.manifest = info ? info(index) : nullptr};
+}
+
+std::string_view PackType(const OverlayModLookup::View& view, std::string_view category)
+{
+    using core::string::EqualsIgnoreCaseAscii;
+    const auto* pack = view.pack;
+    if (EqualsIgnoreCaseAscii(category, "lighting") || (pack && !pack->brightmaps.empty()))
+    {
+        return "Lighting";
+    }
+    if (EqualsIgnoreCaseAscii(category, "items") || EqualsIgnoreCaseAscii(category, "item"))
+    {
+        return "Items";
+    }
+    if (EqualsIgnoreCaseAscii(category, "theme") || (pack && !pack->theme.empty()))
+    {
+        return "Theme";
+    }
+    if (EqualsIgnoreCaseAscii(category, "profile") || (pack && !pack->profile.empty()))
+    {
+        return "Profile";
+    }
+    if (view.manifest || EqualsIgnoreCaseAscii(category, "scripts"))
+    {
+        return "Scripts";
+    }
+    if ((pack && pack->textures) || ClassifyCategory(category) == PackCategory::VisualsUI)
+    {
+        return "Textures";
+    }
+    if ((pack && !pack->localization.empty()) ||
+        ClassifyCategory(category) == PackCategory::Languages)
+    {
+        return "Language";
+    }
+    return (pack && pack->session_media) ||
+                   ClassifyCategory(category) == PackCategory::OptionalMedia
+               ? "Media"
+               : "Assets";
+}
+
+bool HasConflict(const OverlayState& ov, const OverlayModLookup::View& view)
+{
+    if (!view.manifest || !view.pack)
+    {
+        return false;
+    }
+    for (const auto& dep : view.manifest->dependencies)
+    {
+        if (dep.kind != DependencyKind::Required && dep.kind != DependencyKind::Incompatible)
+        {
+            continue;
+        }
+        bool active = false;
+        for (std::size_t i = 0; i < ov.cfg.mods.count(); ++i)
+        {
+            const auto* other = ModView(ov, i).pack;
+            if (other && other->id == dep.id)
+            {
+                active = ov.cfg.mods.enabled(i);
+                break;
+            }
+        }
+        if (active != (dep.kind == DependencyKind::Required))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 void RebuildModIndex(const OverlayState& ov, ModIndex& index)
 {
-    index.by_name.clear();
+    index.by_key.clear();
     index.total = 0U;
     index.active = 0U;
     if (!ov.cfg.mods.count)
@@ -250,28 +332,24 @@ void RebuildModIndex(const OverlayState& ov, ModIndex& index)
         return;
     }
     index.total = ov.cfg.mods.count();
-    index.by_name.reserve(index.total);
+    index.keyed_by_id = ov.cfg.mods.info.target<OverlayModLookup>() != nullptr;
+    index.by_key.reserve(index.total);
     for (std::size_t i = 0U; i < index.total; ++i)
     {
-        const bool enabled = ov.cfg.mods.enabled && ov.cfg.mods.enabled(i);
-        if (enabled)
+        const auto pack = DescribeMod(ov, i);
+        if (pack.status == PackStatusLabel::Active ||
+            (pack.status == PackStatusLabel::NeedsRestart && !pack.on))
         {
             ++index.active;
         }
-        if (ov.cfg.mods.name)
-        {
-            index.by_name.try_emplace(ov.cfg.mods.name(i), ModLookupEntry{i, enabled});
-        }
+        index.by_key.try_emplace(ModKey(ov, i), ModLookupEntry{i, pack.on});
     }
 }
 
-const ModLookupEntry* FindModEntry(const ModIndex& index, std::string_view name) noexcept
+const ModLookupEntry* FindModEntry(const ModIndex& index, const ModStoreItem& item) noexcept
 {
-    if (const auto it = index.by_name.find(name); it != index.by_name.end())
-    {
-        return &it->second;
-    }
-    return nullptr;
+    const auto it = index.by_key.find(index.keyed_by_id ? item.id : item.name);
+    return it != index.by_key.end() ? &it->second : nullptr;
 }
 
 bool IsModEnabled(const ModLookupEntry* entry) noexcept
@@ -614,10 +692,9 @@ std::string FormatStoreHelp(const ModStoreItem& item, const PackState& lc)
     return help;
 }
 
-std::string PackBadge(const OverlayState& ov, const ModStoreItem& item, const PackState& lc,
+std::string PackBadge(const ModStoreItem& item, const PackState& lc,
                       const ModLookupEntry* mod_entry, ::ui::ViewState view_state)
 {
-    (void)ov;
     switch (lc.Status())
     {
     case PackStatus::Failed:
@@ -644,11 +721,7 @@ std::string PackBadge(const OverlayState& ov, const ModStoreItem& item, const Pa
     }
     if (item.installed || lc.IsInstalled())
     {
-        if (IsModEnabled(mod_entry))
-        {
-            return item.badge == "Default On" ? std::string("Default On") : std::string("Enabled");
-        }
-        return "Installed";
+        return mod_entry ? (IsModEnabled(mod_entry) ? "ON" : "OFF") : "NEEDS RESTART";
     }
     if (item.badge == "Default On")
     {
@@ -682,55 +755,7 @@ std::string ActionLabel(const ModStoreItem& item, const PackState& lc)
     return (item.installed || lc.IsInstalled()) ? "Reinstall" : "Install";
 }
 
-void ToggleMod(OverlayState& ov, StoreView& vm, std::size_t mod_index, const std::string& name)
-{
-    if (!ov.cfg.mods.toggle)
-    {
-        return;
-    }
-    if (ov.cfg.mods.needs_consent && ov.cfg.mods.needs_consent(mod_index) && ov.cfg.mods.consent)
-    {
-        (void)ov.cfg.mods.consent(mod_index);
-    }
-    const bool ok = ov.cfg.mods.toggle(mod_index);
-    ++vm.ui_revision;
-    if (!ok)
-    {
-        PushToast(ov, std::format("Could not toggle {}", name), ActiveTheme(ov).danger);
-        return;
-    }
-    const bool enabled = ov.cfg.mods.enabled && ov.cfg.mods.enabled(mod_index);
-    PushToast(ov, std::format("{} {}", name, enabled ? "enabled" : "disabled"),
-              ActiveTheme(ov).accent);
-}
-
-std::string EnabledBadgeLabel(const ModStoreItem& item, bool enabled)
-{
-    if (!enabled)
-    {
-        return {};
-    }
-    return item.badge == "Default On" ? std::string("Default On") : std::string("Enabled");
-}
-
-void AddToggleRow(OverlayState& ov, StoreView& vm, ui::PageBuilder& builder,
-                  const ModStoreItem& item, const ModLookupEntry& mod_entry,
-                  std::string_view id_prefix)
-{
-    const std::size_t mod_idx = mod_entry.index;
-    const bool enabled = mod_entry.enabled;
-    const std::string name = item.name;
-    ui::Row toggle = ui::Action(
-        std::format("  {} {}", enabled ? "Disable" : "Enable", name),
-        [&ov, &vm, mod_idx, name] { ToggleMod(ov, vm, mod_idx, name); },
-        [enabled] { return std::string(enabled ? "Enabled" : "Disabled"); }, {},
-        enabled ? "Turn this installed pack off." : "Turn this installed pack on.",
-        EnabledBadgeLabel(item, enabled));
-    toggle.id = std::format("{}.toggle:{}", id_prefix, item.id);
-    builder.Add(std::move(toggle));
-}
-
-void AddSettingsLink(const OverlayState& ov, ui::PageBuilder& builder, const ModStoreItem& item,
+void AddSettingsLink(const OverlayState& ov, ui::PageBuilder& builder, std::string_view name,
                      std::size_t mod_idx)
 {
     if (!ov.cfg.mods.info)
@@ -743,7 +768,7 @@ void AddSettingsLink(const OverlayState& ov, ui::PageBuilder& builder, const Mod
         return;
     }
     builder.Link(
-        std::format("  Configure {}", item.name), std::format("mod.{}", mod_idx),
+        std::format("Configure {}", name), std::format("mod.{}", mod_idx),
         [] { return std::string("Settings"); }, "Open this mod's settings and options.");
 }
 
@@ -758,36 +783,41 @@ void AddUninstallRow(OverlayState& ov, ui::PageBuilder& builder, const ModStoreI
     ui::Row remove = ui::Action(
         std::format("  Remove {}", item.name), [&ov, id] { RunAction(ov, id, PackAction::Remove); },
         {},
-        std::format("Remove {}.zip from the mods folder? You can reinstall it later from the "
+        std::format("Remove {} from the mods folder? You can reinstall it later from the "
                     "catalog.",
                     id),
-        "Delete the downloaded .zip file from the mods folder.");
+        "Delete the downloaded .zip or legacy .pk4 pack from the mods folder.");
     remove.id = std::format("{}.remove:{}", id_prefix, id);
     builder.Add(std::move(remove));
 }
 
-void AddInstalledActions(OverlayState& ov, StoreView& vm, ui::PageBuilder& builder,
-                         const ModStoreItem& item, const PackState& lc,
-                         const ModLookupEntry* mod_entry, std::string_view id_prefix)
+void AddInstalledActions(OverlayState& ov, ui::PageBuilder& builder, const ModStoreItem& item,
+                         const PackState& lc, const ModLookupEntry* mod_entry,
+                         std::string_view id_prefix)
 {
     if (mod_entry != nullptr)
     {
-        AddToggleRow(ov, vm, builder, item, *mod_entry, id_prefix);
-        AddSettingsLink(ov, builder, item, mod_entry->index);
+        auto row = ModToggle(ov, mod_entry->index);
+        row.id = std::format("{}.toggle:{}", id_prefix, item.id);
+        builder.Add(std::move(row));
+        AddSettingsLink(ov, builder, item.name, mod_entry->index);
     }
     AddUninstallRow(ov, builder, item, lc, id_prefix);
 }
 
 void AddPackRows(OverlayState& ov, StoreView& vm, ui::PageBuilder& builder,
-                 const ModStoreItem& item, std::string_view id_prefix,
-                 bool include_installed_extras)
+                 const ModStoreItem& item, std::string_view id_prefix)
 {
     const PackState& lc = PackFor(vm, item);
-    const ModLookupEntry* mod_entry = FindModEntry(vm.mod_index, item.name);
+    const ModLookupEntry* mod_entry = FindModEntry(vm.mod_index, item);
     const std::string id = item.id;
     const std::string name = item.name;
     const std::string help = FormatStoreHelp(item, lc);
-    const std::string badge_label = PackBadge(ov, item, lc, mod_entry, ResolveModStoreState(ov));
+    const std::string badge_label = PackBadge(item, lc, mod_entry, ResolveModStoreState(ov));
+    if (item.installed || lc.IsInstalled())
+    {
+        AddInstalledActions(ov, builder, item, lc, mod_entry, id_prefix);
+    }
     if (item.incompatible)
     {
         const std::string reason = item.incompatible_reason.empty()
@@ -822,10 +852,6 @@ void AddPackRows(OverlayState& ov, StoreView& vm, ui::PageBuilder& builder,
         [label = verb] { return label; }, confirm, help, badge_label);
     row.id = std::format("{}.install:{}", id_prefix, id);
     builder.Add(std::move(row));
-    if (include_installed_extras && (item.installed || lc.IsInstalled()))
-    {
-        AddInstalledActions(ov, vm, builder, item, lc, mod_entry, id_prefix);
-    }
 }
 
 void MarkBusyItems(OverlayState& ov, const StoreView& vm)
@@ -1152,7 +1178,7 @@ ModsSummaryCounts ComputeModsSummary(const StoreView& vm,
     std::size_t store_only = 0U;
     for (const ModStoreItem* item : installed_store)
     {
-        if (FindModEntry(vm.mod_index, item->name) == nullptr)
+        if (FindModEntry(vm.mod_index, *item) == nullptr)
         {
             ++store_only;
         }
@@ -1168,7 +1194,7 @@ void AppendModsHeroHeader(ui::PageBuilder& builder, const StoreView& vm,
     ui::Row hero =
         ui::Header(std::format("{} Active / {} Installed", counts.active, counts.installed));
     hero.id = "mods.summary";
-    hero.help = "Enabled mods currently active in this session and total installed packs.";
+    hero.help = "Packs active in this session and total installed packs.";
     if (update_count > 0U)
     {
         hero.badges.push_back(
@@ -1199,46 +1225,212 @@ std::vector<const ModStoreItem*> InstalledStorePacks(const OverlayState& ov, con
     return installed_store;
 }
 
-void AddInstalledSection(OverlayState& ov, StoreView& vm, ui::PageBuilder& builder,
-                         const std::vector<const ModStoreItem*>& installed_store,
-                         std::size_t update_count)
+namespace
 {
-    if (installed_store.empty())
+
+std::string OverrideSummary(const ModPack& pack, bool on)
+{
+    std::string targets;
+    const auto add = [&](bool present, std::string_view name)
+    {
+        if (present)
+        {
+            if (!targets.empty())
+            {
+                targets += ", ";
+            }
+            targets += name;
+        }
+    };
+    add(pack.textures, "textures");
+    add(!pack.profile.empty(), "saved settings");
+    add(!pack.brightmaps.empty(), "lighting");
+    add(!pack.theme.empty(), "theme");
+    add(!pack.ui_layout.empty(), "UI layout");
+    add(!pack.scaling_rules.empty(), "scaling");
+    add(!pack.localization.empty(), "language");
+    add(!pack.font_hex.empty() || !pack.font_ui_ttf.empty(), "fonts");
+    add(!pack.scripts.empty(), "scripts");
+    add(pack.native.has_value(), "native code");
+    add(pack.session_media, "media");
+    if (targets.empty())
+    {
+        targets = pack.category.empty() ? "assets" : pack.category;
+    }
+    return (on ? "Overrides " : "Would override ") + targets;
+}
+
+// A bulk change must not silently replace another selected profile, theme or layer.
+bool ReplacesSelection(const ModPack& pack, const ModPack& other)
+{
+    return (!pack.profile.empty() && !other.profile.empty()) ||
+           (!pack.brightmaps.empty() && !other.brightmaps.empty()) ||
+           (!pack.theme.empty() && !other.theme.empty()) ||
+           (!pack.scaling_rules.empty() && !other.scaling_rules.empty()) ||
+           (!pack.localization.empty() && !other.localization.empty()) ||
+           (!pack.ui_layout.empty() && !other.ui_layout.empty());
+}
+
+bool WaitForPack(const OverlayState& ov, std::size_t index, bool enable)
+{
+    const auto view = ModView(ov, index);
+    if (!view.pack)
+    {
+        return false;
+    }
+    if (enable && HasConflict(ov, view))
+    {
+        return true;
+    }
+    const auto count = ov.cfg.mods.count();
+    for (std::size_t i = 0; i < count; ++i)
+    {
+        if (i == index || !ov.cfg.mods.enabled(i))
+        {
+            continue;
+        }
+        const auto other = ModView(ov, i);
+        if (enable && other.pack && ReplacesSelection(*view.pack, *other.pack))
+        {
+            return true;
+        }
+        if (other.manifest)
+        {
+            for (const auto& dep : other.manifest->dependencies)
+            {
+                if (dep.id == view.pack->id &&
+                    dep.kind == (enable ? DependencyKind::Incompatible : DependencyKind::Required))
+                {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+void SetAllMods(OverlayState& ov, bool enable)
+{
+    if (!CanManageMods(ov))
     {
         return;
     }
-    AppendUpdateAllRow(ov, builder, update_count, "mods.store.update_all");
-    std::vector<const ModStoreItem*> active_packs;
-    std::vector<const ModStoreItem*> inactive_packs;
-    active_packs.reserve(installed_store.size());
-    inactive_packs.reserve(installed_store.size());
-    for (const ModStoreItem* item : installed_store)
+    const auto count = ov.cfg.mods.count();
+    std::vector<std::size_t> pending;
+    for (std::size_t i = 0; i < count; ++i)
     {
-        if (IsModEnabled(FindModEntry(vm.mod_index, item->name)))
+        if (ov.cfg.mods.enabled(i) != enable)
         {
-            active_packs.push_back(item);
-        }
-        else
-        {
-            inactive_packs.push_back(item);
+            pending.push_back(i);
         }
     }
-    if (!active_packs.empty())
+    // Visit prerequisites first when enabling, dependents first when disabling.
+    const auto apply_ready = [&](std::size_t i)
     {
-        builder.Header("Active Packs", "group:active_packs");
-        for (const ModStoreItem* item : active_packs)
+        if (WaitForPack(ov, i, enable))
         {
-            AddPackRows(ov, vm, builder, *item, "mods.store", true);
+            return false;
+        }
+        const auto row = ModToggle(ov, i);
+        if (row.enabled && row.confirm.empty() && row.pack.on != enable)
+        {
+            row.run();
+        }
+        return true;
+    };
+    while (!pending.empty())
+    {
+        if (std::erase_if(pending, apply_ready) == 0U)
+        {
+            break;
         }
     }
-    if (!inactive_packs.empty())
+    std::size_t selected = 0;
+    for (std::size_t i = 0; i < count; ++i)
     {
-        builder.Header("Disabled / Installed Store", "group:disabled_store_packs");
-        for (const ModStoreItem* item : inactive_packs)
-        {
-            AddPackRows(ov, vm, builder, *item, "mods.store", true);
-        }
+        selected += ov.cfg.mods.enabled(i) == enable ? 1U : 0U;
     }
+    std::string result =
+        std::format("{} of {} packs {}", selected, count, enable ? "enabled" : "disabled");
+    if (selected < count)
+    {
+        result += ". Check individual packs for consent or conflicts.";
+    }
+    PushToast(ov, std::move(result),
+              selected == count ? ActiveTheme(ov).accent : ActiveTheme(ov).danger);
+}
+
+void AddBulkActions(OverlayState& ov, PageBuilder& builder)
+{
+    for (const bool enable : {true, false})
+    {
+        Row row = Action(
+            enable ? "Enable All" : "Disable All", [&ov, enable] { SetAllMods(ov, enable); }, {},
+            {},
+            enable ? "Enable compatible packs. Approve restricted mods individually."
+                   : "Turn off all selected packs. Your mod settings are kept.");
+        row.id = enable ? "mods.enable_all" : "mods.disable_all";
+        builder.Add(std::move(row));
+    }
+}
+
+} // namespace
+
+void AddInstalledSection(OverlayState& ov, const StoreView& vm, PageBuilder& builder,
+                         const std::vector<const ModStoreItem*>& installed_store)
+{
+    for (std::size_t i = 0; i < vm.mod_index.total; ++i)
+    {
+        auto row = ModToggle(ov, i);
+        if (const auto* pack = ModView(ov, i).pack)
+        {
+            row.help = OverrideSummary(*pack, row.pack.on) + "\n" + row.help;
+        }
+        builder.Add(std::move(row));
+        AddSettingsLink(ov, builder, ov.cfg.mods.name(i), i);
+    }
+    for (const auto* item : installed_store)
+    {
+        if (FindModEntry(vm.mod_index, *item))
+        {
+            continue;
+        }
+        Row row = Header(item->name);
+        row.id = "mods.pending:" + item->id;
+        row.pack = {PackType({}, item->category), item->incompatible
+                                                      ? PackStatusLabel::Conflict
+                                                      : PackStatusLabel::PendingDiscovery};
+        builder.Add(std::move(row));
+    }
+}
+
+std::string ModKey(const OverlayState& ov, std::size_t index)
+{
+    const auto* pack = ModView(ov, index).pack;
+    return pack ? pack->id : ov.cfg.mods.name(index);
+}
+
+PackSwitch DescribeMod(const OverlayState& ov, std::size_t index)
+{
+    const auto view = ModView(ov, index);
+    const auto* pack = view.pack;
+    const bool enabled = ov.cfg.mods.enabled && ov.cfg.mods.enabled(index);
+    PackSwitch state{PackType(view, pack ? std::string_view(pack->category) : std::string_view{}),
+                     enabled ? PackStatusLabel::Active : PackStatusLabel::Disabled, enabled};
+    if (HasConflict(ov, view))
+    {
+        state.status = PackStatusLabel::Conflict;
+    }
+    else if ((!ov.failed_mods.empty() && ov.failed_mods.contains(ModKey(ov, index))) ||
+             (enabled && pack && !pack->scripts.empty() && !view.started))
+    {
+        state.status = PackStatusLabel::Error;
+    }
+    else if (pack && pack->session_media && enabled != view.media_mounted)
+    {
+        state.status = PackStatusLabel::NeedsRestart;
+    }
+    return state;
 }
 
 void BuildModsPage(ui::PageBuilder& builder, ui::MenuContext& context)
@@ -1253,22 +1445,19 @@ void BuildModsPage(ui::PageBuilder& builder, ui::MenuContext& context)
     RebuildModIndex(ov, vm.mod_index);
     std::size_t installed_updates = 0U;
     const auto installed_store = InstalledStorePacks(ov, vm, installed_updates);
-    if ((HasModStore(ov) && vm.mod_index.total > 0U) || !installed_store.empty())
+    AppendModsHeroHeader(builder, vm, installed_store, installed_updates);
+    if (vm.mod_index.total > 0U)
     {
-        AppendModsHeroHeader(builder, vm, installed_store, installed_updates);
-        AppendModStoreBrowseRow(builder, ov);
+        AddBulkActions(ov, builder);
     }
-    AddInstalledSection(ov, vm, builder, installed_store, installed_updates);
+    AddInstalledSection(ov, vm, builder, installed_store);
+    AppendUpdateAllRow(ov, builder, installed_updates, "mods.store.update_all");
     if (vm.mod_index.total == 0U && installed_store.empty())
     {
         builder.Empty("No mods installed",
-                      "Place .zip pack files in the mods folder next to the executable.");
-        if (HasModStore(ov))
-        {
-            builder.Link("Browse Official Catalog", "system.mod_store", {},
-                         "Open the catalog to discover, verify, and install official mod packs.");
-        }
+                      "Place .zip packs (legacy .pk4) in the mods folder beside the game.");
     }
+    AppendModStoreBrowseRow(builder, ov);
 }
 
 namespace
@@ -1283,7 +1472,7 @@ void AddPackGroup(OverlayState& ov, StoreView& vm, ui::PageBuilder& builder, std
     builder.Header(std::move(title), std::move(group_id));
     for (const ModStoreItem* item : items)
     {
-        AddPackRows(ov, vm, builder, *item, "store", true);
+        AddPackRows(ov, vm, builder, *item, "store");
     }
 }
 

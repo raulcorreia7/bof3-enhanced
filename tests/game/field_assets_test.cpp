@@ -284,20 +284,42 @@ TEST_CASE("A wide pose borrows only missing animation cells from the mounted sec
                            4,  146, 238, 152, 200, 13, 28, 250, 160, 200, 5, 28, 10, 160, 216};
     const psx::SpriteCell parent{.u = 160, .v = 216, .w = 16, .h = 16};
     std::array<psx::SpriteCell, 2> cells{};
+    constexpr bof3::SpriteGroup groups[] = {{{160, 216, 5}, {152, 200, 4}}};
+    const bof3::SpriteCompletion rule{bof3::SpriteBank::Field, 0, 2, 5, groups};
     CHECK(scripts.size() == scripts[4]);
-    CHECK(bof3::CompleteFieldPose(scripts, kOpen, parent, cells) == 2);
+    CHECK(bof3::CompleteSpritePose(rule, scripts, kOpen, parent, cells) == 2);
     CHECK(cells[0].x == 0);
     CHECK(cells[0].y == -16);
     CHECK(cells[0].h == 16);
     CHECK(cells[1].x == -138);
     CHECK(cells[1].w == 8);
-    CHECK(bof3::CompleteFieldPose(scripts, kFolded, parent, cells) == 0);
-    CHECK(bof3::CompleteFieldPose(scripts, kOpen, parent, std::span(cells).first<1>()) == 0);
-    CHECK(bof3::CompleteFieldPose(scripts, kOpen, {}, cells) == 0);
-    CHECK(bof3::CompleteFieldPose(std::span(scripts).first(kFolded), kOpen, parent, cells) == 0);
+    CHECK(bof3::CompleteSpritePose(rule, scripts, kFolded, parent, cells) == 0);
+    CHECK(bof3::CompleteSpritePose(rule, scripts, kOpen, parent, std::span(cells).first<1>()) == 0);
+    CHECK(bof3::CompleteSpritePose(rule, scripts, kOpen, {}, cells) == 0);
+    CHECK(bof3::CompleteSpritePose(rule, std::span(scripts).first(kFolded), kOpen, parent, cells) ==
+          0);
     auto malformed = scripts;
     malformed[kFolded] = 4;
-    CHECK(bof3::CompleteFieldPose(malformed, kOpen, parent, cells) == 0);
+    CHECK(bof3::CompleteSpritePose(rule, malformed, kOpen, parent, cells) == 0);
+
+    // A staged battle record contains two poses and no field directory.
+    constexpr std::uint16_t kBattleOpen = 6;
+    const Bytes staged = {2,   0,   4,   0,   10, 0,  1,   5,   28,  10, 160, 216, 3,   4,
+                          146, 238, 152, 200, 13, 28, 250, 160, 200, 5,  28,  10,  160, 216};
+    const bof3::SpriteCompletion battle{.bank = bof3::SpriteBank::Battle,
+                                        .pose = 1,
+                                        .groups = groups,
+                                        .slot_bytes = static_cast<std::uint16_t>(staged.size())};
+    CHECK(bof3::CompleteSpritePose(battle, staged, kBattleOpen, parent, cells) == 2);
+    CHECK(cells[1].x == -138);
+    CHECK(bof3::CompleteSpritePose(battle, std::span(staged).first(kBattleOpen), kBattleOpen,
+                                   parent, cells) == 0);
+
+    auto pack = rule;
+    pack.donor_override = std::span(scripts).subspan(kFolded);
+    CHECK(bof3::CompleteSpritePose(pack, malformed, kOpen, parent, cells) == 2);
+    pack.donor_override = pack.donor_override.first<1>();
+    CHECK(bof3::CompleteSpritePose(pack, scripts, kOpen, parent, cells) == 0);
 }
 
 TEST_CASE("Malformed area script layouts cannot grant a step edit")

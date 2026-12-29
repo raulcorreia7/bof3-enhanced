@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <span>
 
 namespace platform::gfx::detail
 {
@@ -166,9 +167,18 @@ AtmosphereLightingProfile SceneLightingProfile(const GPUContext& gpu, const Fiel
     const auto& base = gpu.present.field_effects;
     const int weather =
         atmo.builtin_only && base.weather != 0 ? base.weather : atmo.weather.value_or(base.weather);
-    return ResolveAtmosphereLightingProfile(sun_phase, base.day_night_cycle, weather, field.region,
-                                            atmo.sun_azimuth.has_value(),
-                                            WeatherStrength(field, weather));
+    auto profile = ResolveAtmosphereLightingProfile(sun_phase, base.day_night_cycle, weather,
+                                                    field.region, atmo.sun_azimuth.has_value(),
+                                                    WeatherStrength(field, weather));
+    if (field.light_atlas == SceneAtlasSanctuary && !IsBattleRegion(field.region) &&
+        gpu.present.light_controls.modern_shadows)
+    {
+        constexpr float kLabContrast = 1.55F;
+        constexpr float kLabPenumbra = 0.55F;
+        profile.shadow_strength_mult *= kLabContrast;
+        profile.shadow_softness_mult *= kLabPenumbra;
+    }
+    return profile;
 }
 
 std::array<float, kVec4Count> BuildDirectionalKeyVec(float sun_phase, const FieldEnvironment& field,
@@ -418,6 +428,52 @@ struct LocalSelection
     }
 };
 
+// A row of identical glass faces should not occupy every shadow channel.
+// Keep the strongest nearby mount in each bank. The flat dial only emits.
+void SelectLabShadows(LocalSelection& selection, const LightSelectionTracker& tracker,
+                      std::span<const RenderDynamicLight> lights, std::size_t first,
+                      std::span<const std::array<float, kVec4Count>> supports,
+                      LightViewAnchor centre)
+{
+    struct Mount
+    {
+        std::size_t index;
+        float score;
+    };
+
+    std::array<Mount, FixtureList::kCapacity> mounts{};
+    std::size_t count = 0;
+    for (auto i = first; i < lights.size(); ++i)
+    {
+        const auto& lamp = lights[i];
+        if (supports[i - first][2] <= 0.0F || lamp.radius <= 0.0F)
+        {
+            continue;
+        }
+        const float dx = lamp.x - centre.x;
+        const float dy = lamp.y - centre.y;
+        const float score =
+            lamp.intensity / (1.0F + (dx * dx + dy * dy) / (lamp.radius * lamp.radius));
+        auto banks = std::span{mounts}.first(count);
+        auto bank = std::ranges::find_if(banks, [&](const Mount& m)
+                                         { return lights[m.index].color_rgb == lamp.color_rgb; });
+        if (bank == banks.end())
+        {
+            mounts[count++] = {i, score};
+        }
+        else if (score > bank->score)
+        {
+            *bank = {i, score};
+        }
+    }
+    for (const auto& mount : std::span{mounts}.first(count))
+    {
+        auto lamp = lights[mount.index];
+        lamp.intensity = mount.score;
+        selection.Consider(lamp, mount.index, tracker);
+    }
+}
+
 // Ground spread follows the measured mount in camera space. Screen distance
 // alone shortens the shaft as the camera tilts toward the floor.
 std::array<float, kVec4Count> ProjectLampFoot(const DisplayPageState& page,
@@ -425,6 +481,10 @@ std::array<float, kVec4Count> ProjectLampFoot(const DisplayPageState& page,
                                               const LightView& view, int margin,
                                               RenderDynamicLight& light)
 {
+    // Wall wicks can lack a separate floor anchor. Scale their direct range
+    // even when there is no support plane for a reflected pool.
+    const float native_radius = light.radius;
+    light.radius *= view.reach;
     if (post_owner != 0U)
     {
         const auto posts = std::span{page.posts}.first(page.post_count);
@@ -458,7 +518,7 @@ std::array<float, kVec4Count> ProjectLampFoot(const DisplayPageState& page,
     constexpr std::uint32_t kGlassAmber = 0xFF801CU; // wickLight glass tint in bof3_light_sources.
     // A broad fire can sit low in its hearth. Both the height and the spread of
     // the source constrain the pool of light on the supporting plane.
-    const float spread = std::max(height * 0.72F, light.radius * 0.4F);
+    const float spread = std::max(height * 0.72F, native_radius * 0.4F);
     const float radius = std::clamp(spread * view.reach, 4.0F, 80.0F);
     light.radius = std::max(light.radius, std::sqrt(height * height + radius * radius));
     if (light.color_rgb == kWarmFixture)
@@ -566,11 +626,10 @@ void FillBattleImpactFields(LightCompositeModUbo& ubo, int margin,
 }
 
 bool WantsAuraAnchors(const FieldEnvironment& field, float aura_scalar, int aura_mode,
-                      bool diorama_details) noexcept
+                      bool presence) noexcept
 {
     return field.region != SceneMap && field.combatant_count > 0U &&
-           (diorama_details || aura_scalar > kAuraVisibleMin ||
-            aura_mode >= kExperimentalAuraMinMode);
+           (presence || aura_scalar > kAuraVisibleMin || aura_mode >= kExperimentalAuraMinMode);
 }
 
 void FillAnchorRecord(const BattleCombatantVisual& c, int margin, const PresentUbo& view_ubo,
@@ -697,10 +756,15 @@ void FillEyeCandyUboFields(LightCompositeModUbo& ubo, const GPUContext& gpu,
     const auto& lc = gpu.present.light_controls;
     const bool muted = gpu.present.flash_reduction;
     ubo.depth_wet_params[3U] = std::clamp(fade, 0.0F, 1.0F);
+    constexpr float kActiveSpellGlow = 2.25F;
+    const bool active_spell = field.active_bmagic_id != 0U && IsBattleRegion(field.region);
+    const float glow = active_spell ? kActiveSpellGlow : 1.0F;
     ubo.eye_candy_params = {
         EffectIntensityScalar(lc.contact_shadows), EffectIntensityScalar(lc.pbr_micro_relief),
-        static_cast<float>(!lc.reduced_motion && (!lc.diorama_details || lc.impact_motion)),
-        muted ? 0.0F : EffectIntensityScalar(lc.spell_impact_fx)};
+        static_cast<float>(!muted && !lc.reduced_motion &&
+                           (lc.impact_motion || lc.spell_impact_fx || lc.battle_modern_fx ||
+                            lc.experimental_spell_aura_mode)),
+        muted ? 0.0F : glow * EffectIntensityScalar(lc.spell_impact_fx)};
     ubo.eye_candy_time = {
         lc.reduced_motion ? 0.0F : static_cast<float>(field.frame) * kEyeCandyFrameTimeScale,
         field.region == SceneWater ? 1.0F : 0.0F, IsBattleRegion(field.region) ? 1.0F : 0.0F,
@@ -1052,7 +1116,7 @@ void ResetLocalLightTracker() noexcept
     LocalLightTracker().prev_count = 0U;
 }
 
-bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool include_particles,
+bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool include_retail,
                           bool has_depth, float sun_phase)
 {
     auto& mod = view.lights;
@@ -1064,14 +1128,21 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
     mod.view = BuildViewProjectionVec(gpu, view.ubo, has_depth);
     const int margin = (WideLogicalWidth() - kWideBaseWidth) / 2;
     const bool animate = !present.light_controls.reduced_motion && !present.flash_reduction;
-    const LightViewQuery query{field,   view.ubo,         margin, include_particles && animate,
-                               animate, &ProjectViewLight};
+    const LightViewQuery query{field, view.ubo, margin, animate, animate, &ProjectViewLight};
     std::array<RenderDynamicLight, kMaxDynamicLights + FixtureList::kCapacity> lights{};
     const auto count = FillViewLights(lights.data(), kMaxDynamicLights, &query);
-    if (HasRenderMaterialOverrides())
+    const auto mat = HasRenderMaterialOverrides()
+                         ? ResolveRenderMaterialForClass(MaterialSurfaceClass::Ground)
+                         : RenderMaterialProfile{};
+    mod.header[1] = mat.active ? mat.emissive_gain : 1.0F;
+
+    // Only the radiance field receives extra emission. The visible lamp retains
+    // its original palette and the composite shoulder limits reflected energy.
+    constexpr float kWorldEmissionGain = 3.0F;
+    const bool world_lights = HasModernWorldLights(present.light_controls);
+    if (world_lights && !present.flash_reduction)
     {
-        const auto mat = ResolveRenderMaterialForClass(MaterialSurfaceClass::Ground);
-        mod.header[1] = mat.active ? mat.emissive_gain : 1.0F;
+        mod.header[1] *= kWorldEmissionGain;
     }
 
     auto& tracker = LocalLightTracker();
@@ -1082,20 +1153,20 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
     }
     LocalSelection selection{};
     std::array<std::array<float, kVec4Count>, FixtureList::kCapacity> supports{};
-    const bool world_lights = HasModernWorldLights(present.light_controls);
     const bool want_local_3d =
         world_lights || (present.light_controls.modern_shadows && present.soft_shadows > 0);
+    const bool lab = field.light_atlas == SceneAtlasSanctuary && !IsBattleRegion(field.region);
+    auto next = count;
     if (want_local_3d && mod.view[3] > 0.0F)
     {
         for (std::size_t i = 0U; i < count; ++i)
         {
             selection.Consider(lights[i], i, tracker);
         }
-        if (want_local_3d && include_particles)
+        if (include_retail)
         {
             const auto page = DisplayPageIndex(static_cast<int>(view.ubo.tex_h));
             const auto& fixtures = present.pages[page].fixtures;
-            auto next = count;
             for (const auto& lamp : std::span{fixtures.lights}.first(fixtures.count))
             {
                 auto pose = view.interpolated ? SampleFixture(present.pages[page],
@@ -1126,12 +1197,21 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
                     {
                         supports[next - count] = ProjectLampFoot(
                             present.pages[page], lamp.post_owner, pose.foot, view, margin, l);
-                        selection.Consider(l, next, tracker);
+                        if (!lab)
+                        {
+                            selection.Consider(l, next, tracker);
+                        }
                         ++next;
                     }
                 }
             }
         }
+    }
+    if (lab && next > count)
+    {
+        const auto centre = ProjectScreenToLightView(field.foot_x, field.foot_y, margin, view.ubo);
+        SelectLabShadows(selection, tracker, std::span{lights}.first(next), count, supports,
+                         centre);
     }
     auto selected = std::span{selection.indices}.first(selection.count);
     // Three shadow channels need a stable light order even when their scores cross.
@@ -1141,8 +1221,7 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
     {
         std::ranges::iter_swap(rest.begin(), std::ranges::min_element(rest, by_id));
     }
-    // Material lamps already emit into the radiance mask. Only dynamic lights
-    // occupy the LightScene emitter array and its depth-aware prefix.
+    // Depth-aware sources precede planar lights in the radiance pass.
     std::array<std::size_t, kMaxDynamicLights> order{};
     std::size_t dynamic_3d = 0U;
     LightSelectionTracker next_tracker{.prev_count = selection.count,
@@ -1160,8 +1239,12 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
                             { return i >= count && supports[i - count][2] > 0.0F; }))
     {
         const float night = std::clamp(0.5F - std::sin(sun_phase * kTwoPi), 0.0F, 1.0F);
-        adaptation = std::lerp(0.20F, 1.60F, night * night * (3.0F - 2.0F * night));
+        constexpr float kDayReturn = 0.30F;
+        constexpr float kNightReturn = 2.10F;
+        adaptation = std::lerp(kDayReturn, kNightReturn, night * night * (3.0F - 2.0F * night));
     }
+    constexpr float kLabEmitterRadius = 4.0F;
+    constexpr float kMaxEmitterRadius = 12.0F;
     for (std::size_t i = 0U; i < selection.count; ++i)
     {
         const auto& l = lights[selected[i]];
@@ -1182,7 +1265,9 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
             .g = lin.g,
             .b = lin.b,
             .intensity = l.intensity * next_tracker.prev_weights[i],
-            .emitter_radius_px = std::clamp(l.radius * 0.14F, 2.5F, 12.0F),
+            .emitter_radius_px =
+                std::clamp(l.radius * 0.14F, 2.5F,
+                           lab && selected[i] >= count ? kLabEmitterRadius : kMaxEmitterRadius),
             .spell_derived = l.spell_derived,
         };
         if (world_lights && selected[i] >= count && supports[selected[i] - count][2] > 0.0F)
@@ -1195,6 +1280,25 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
         }
     }
     tracker = next_tracker;
+    // The lab glass and dial also inject coloured light into the cascades.
+    // Append their measured positions to the depth-aware prefix, preserving
+    // capacity for every registered mod light and impulse.
+    auto emitted = count;
+    if (lab && world_lights && !present.flash_reduction)
+    {
+        constexpr float kLabBounceGain = 0.34F;
+        constexpr float kLabBounceRadius = 0.65F;
+        for (auto i = count; i < next && emitted < order.size(); ++i)
+        {
+            lights[i].intensity *= kLabBounceGain;
+            if (supports[i - count][2] > 0.0F)
+            {
+                lights[i].radius *= kLabBounceRadius;
+            }
+            order[dynamic_3d++] = i;
+            ++emitted;
+        }
+    }
     auto write = dynamic_3d;
     for (std::size_t i = 0U; i < count; ++i)
     {
@@ -1206,7 +1310,7 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
 
     view.dominant = 0U;
     float best_intensity = -1.0F;
-    for (std::size_t i = 0U; i < count; ++i)
+    for (std::size_t i = 0U; i < emitted; ++i)
     {
         const auto& light = lights[order[i]];
         const LinearRgb lin = Rgb24ToLinear(light.color_rgb);
@@ -1219,9 +1323,9 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
             view.dominant = i;
         }
     }
-    mod.header[0] = static_cast<float>(count);
+    mod.header[0] = static_cast<float>(emitted);
     mod.header[3] = static_cast<float>(dynamic_3d);
-    return count != 0U;
+    return emitted != 0U;
 }
 
 constexpr int kLightFlagDiorama = 1;
@@ -1258,8 +1362,8 @@ LightAoModUbo BuildLightAoModUbo(const GPUContext& gpu, const FieldEnvironment& 
     const auto& controls = gpu.present.light_controls;
     const auto dust =
         ApplyBoolOverride(gpu.present.field_effects.ambient_particles, atmo.ambient_particles);
-    const bool animate = controls.diorama_details && !controls.reduced_motion &&
-                         !IsBattleRegion(field.region) && !gpu.present.flash_reduction;
+    const bool animate = dust > 0 && !controls.reduced_motion && !IsBattleRegion(field.region) &&
+                         !gpu.present.flash_reduction;
     const bool modern_shadows_active = controls.modern_shadows && eff.soft_shadows != 0;
     const bool trace_3d_active =
         (controls.diorama_details || modern_shadows_active) && eff.soft_shadows != 0 && has_depth;
@@ -1354,16 +1458,21 @@ LightCompositeModUbo BuildLightCompositeModUbo(const GPUContext& gpu, const Fiel
     const float shadow_flags = PackSceneLightFlags(lc, modern_shadows_active);
     ubo.modern_params = {EffectIntensityScalar(lc.pbr_shading), shadow_flags,
                          EffectIntensityScalar(lc.battle_modern_fx), aura_scalar};
+    constexpr int kPrismBit = 1;
+    const bool spell_prism =
+        !muted && !lc.reduced_motion && lc.spell_impact_fx > 0 && field.active_bmagic_id != 0U;
+    const int aura_mode = lc.experimental_spell_aura_mode | (spell_prism ? kPrismBit : 0);
     ubo.exp_mode_params = {
         static_cast<float>(lc.experimental_pbr_mode),
         static_cast<float>(EffectiveExperimentalShadowMode(gpu, field.region)),
-        static_cast<float>(lc.experimental_spell_aura_mode),
+        static_cast<float>(aura_mode),
         ResolveElementalSignature(field.active_element_mask).shader_element_hint};
     const int margin = (WideLogicalWidth() - kWideBaseWidth) / 2;
     const bool battle = IsBattleRegion(field.region);
     const BattleSplit split = battle ? ComputeBattleSplit(field, margin, view.ubo) : BattleSplit{};
     std::size_t active_anchors = 0U;
-    if (WantsAuraAnchors(field, aura_scalar, lc.experimental_spell_aura_mode, lc.diorama_details))
+    if (WantsAuraAnchors(field, aura_scalar, lc.experimental_spell_aura_mode,
+                         lc.diorama_details || lc.battle_modern_fx > 0))
     {
         const bool emit_aura = aura_scalar > kAuraVisibleMin ||
                                lc.experimental_spell_aura_mode >= kExperimentalAuraMinMode;
@@ -1397,19 +1506,28 @@ LightCompositeModUbo BuildLightCompositeModUbo(const GPUContext& gpu, const Fiel
     }
     const auto& dom = view.lights.pos_radius[view.dominant];
     const auto& color = view.lights.color_pad[view.dominant];
-    const bool spell_dim =
-        !muted && battle && (field.battle_visual_flags & SceneBattleVisSpellActive) != 0U;
-    ubo.direct_light_pos = {dom[0], dom[1], dom[2], spell_dim ? 1.0F : 0.0F};
+    constexpr float kCasting = 1.0F;
+    constexpr float kCastingWithImpulse = 2.0F;
+    const bool casting = !muted && !lc.reduced_motion && battle &&
+                         (field.battle_visual_flags & SceneBattleVisSpellActive) != 0U;
+    const bool impulse = !muted && !lc.reduced_motion && battle && field.active_bmagic_id != 0U &&
+                         ActiveRenderLightImpulseCount() != 0U && dom[3] > 0.0F;
+    const float state = impulse ? kCastingWithImpulse : casting ? kCasting : 0.0F;
+    ubo.direct_light_pos = {dom[0], dom[1], dom[2], state};
     ubo.direct_light_color = {color[0], color[1], color[2], dom[3]};
     ubo.view = BuildViewProjectionVec(gpu, view.ubo, has_depth);
     ubo.key = BuildDirectionalKeyVec(sun_phase, field, lc.diorama_details || modern_shadows_active,
                                      atmo, atmo_prof);
-    const int retained = gpu.present.TrimScenery() ? std::clamp(lc.base_light, 75, 100) : 100;
+    const int retained =
+        gpu.present.TrimScenery()
+            ? std::clamp(lc.base_light, kMinSceneryBrightness, kFullSceneryBrightness)
+            : kFullSceneryBrightness;
     constexpr float kUnitPercent = 0.01F;
     const bool gallery = lc.diorama_details && field.light_atlas == SceneAtlasSanctuary;
     const float ground_profile = field.region == SceneMap ? 1.0F : (gallery ? -1.0F : 0.0F);
     ubo.local_ctrl = {static_cast<float>(view.local_3d_count), has_light_vis ? 1.0F : 0.0F,
-                      ground_profile, static_cast<float>(100 - retained) * kUnitPercent};
+                      ground_profile,
+                      static_cast<float>(kFullSceneryBrightness - retained) * kUnitPercent};
     for (std::size_t i = 0U; i < view.local_3d_count; ++i)
     {
         const auto& l = view.local_3d[i];
@@ -1430,7 +1548,7 @@ bool WantsLightVisibility(const LightView& view, const LightAoModUbo& ao, float 
 }
 
 SDL_GPUTexture* GatherAoShadow(FrameCommands cmd, const LightView& view, SDL_GPUTexture* src,
-                               SDL_GPUTexture* mask, SDL_GPUTexture* light,
+                               SDL_GPUTexture* mask, SDL_GPUTexture* light, SDL_GPUTexture* cones,
                                SDL_GPUTexture* depth_tex, const FieldEnvironment& field,
                                float sun_phase, float fade, const LightAoModUbo& mod_ubo,
                                bool want_visibility, SDL_GPUTexture*& vis_out)
@@ -1445,10 +1563,9 @@ SDL_GPUTexture* GatherAoShadow(FrameCommands cmd, const LightView& view, SDL_GPU
                                   ? EnsurePostTarget(PostPass(PostSlot::LightVis), w, h,
                                                      SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM)
                                   : nullptr;
-    constexpr unsigned kAoSamplers = 4U;
     const std::uint8_t* ao_spv = vis_tex ? kLightAoSpv : kLightAoSingleSpv;
     const std::size_t ao_len = vis_tex ? kLightAoSpvLen : kLightAoSingleSpvLen;
-    auto* pipe = EnsurePostPipeline(slot, ao_spv, ao_len, fmt, kAoSamplers, 2U,
+    auto* pipe = EnsurePostPipeline(slot, ao_spv, ao_len, fmt, kLightAoSamplers, 2U,
                                     vis_tex ? SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM
                                             : SDL_GPU_TEXTUREFORMAT_INVALID);
     if (!pipe || !target || !depth_tex)
@@ -1456,11 +1573,13 @@ SDL_GPUTexture* GatherAoShadow(FrameCommands cmd, const LightView& view, SDL_GPU
         return nullptr;
     }
     auto* sampler = ActiveGPU().res.sampler.Get();
-    const std::array<SDL_GPUTextureSamplerBinding, 4> inputs = {
+    auto* linear = ActiveGPU().res.linear_sampler.Get();
+    const std::array<SDL_GPUTextureSamplerBinding, kLightAoSamplers> inputs = {
         {{src, sampler},
          {mask, sampler},
-         {light, ActiveGPU().res.linear_sampler.Get()},
-         {depth_tex, sampler}}};
+         {light, linear},
+         {depth_tex, sampler},
+         {cones ? cones : light, linear}}};
     const FieldUbo ubo{
         .base = view.ubo,
         .extra_x = sun_phase,

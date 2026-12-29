@@ -411,6 +411,53 @@ void LocalizeBuiltRows(OverlayState& ov, std::vector<ui::Row>& rows)
     }
 }
 
+void PreviewControls(OverlayState& ov, std::string_view page, std::vector<Row>& rows)
+{
+    const bool display = page == "display" || page.starts_with("display.");
+    const bool active = ov.menu.live_preview;
+    auto first = rows.begin();
+    if (page == "system.mods" && first != rows.end() && first->id == "mods.summary")
+    {
+        ++first;
+    }
+    if (display && active)
+    {
+        // Preserve warnings and locks. Repeated disclosure tags crowd out the control names.
+        for (Row& row : rows)
+        {
+            std::erase(row.badges, "Advanced");
+            std::erase(row.badges, "Experimental");
+        }
+        Row revert = Action(
+            "Revert Draft", [&ov] { FinishLivePreview(ov, false); }, {}, {},
+            "Restore the display settings from before preview.");
+        revert.id = "preview.revert";
+        first = rows.insert(first, std::move(revert));
+    }
+    Row toggle = Action(
+        active ? (display ? "Apply Draft" : "End Live Preview") : "Live Preview",
+        [&ov, active]
+        {
+            if (active)
+            {
+                FinishLivePreview(ov, true);
+            }
+            else
+            {
+                StartLivePreview(ov);
+            }
+        },
+        [active] { return std::string(active ? "ON" : "OFF"); }, {},
+        display ? "Run the scene while editing. Apply saves changes. Revert discards them."
+                : "Keep the game running while you toggle packs. Changes apply immediately.");
+    if (active)
+    {
+        toggle.detail = {};
+    }
+    toggle.id = "preview.toggle";
+    rows.insert(first, std::move(toggle));
+}
+
 void PopulateRootTabs(OverlayState& ov, ui::Model& model, const ui::PageRegistry& registry,
                       const std::vector<const ui::TabSpec*>& tabs, ui::MenuContext& ctx)
 {
@@ -429,6 +476,10 @@ void PopulateRootTabs(OverlayState& ov, ui::Model& model, const ui::PageRegistry
         ctx.toggle_advanced = [&ov, advanced_key]()
         { ov.menu.ToggleExpander(advanced_key, false); };
         ui::BuiltPage root_page = registry.BuildPage(tab->root_page, ctx);
+        if (tab->root_page == "display")
+        {
+            PreviewControls(ov, tab->root_page, root_page.rows);
+        }
         LocalizeBuiltRows(ov, root_page.rows);
         out.rows = std::move(root_page.rows);
         model.tabs.push_back(std::move(out));
@@ -451,6 +502,10 @@ void PopulateSubpageContent(OverlayState& ov, ui::Model& model, const ui::PageRe
     ctx.advanced_open = ov.menu.IsExpanderOpen(advanced_key, false);
     ctx.toggle_advanced = [&ov, advanced_key]() { ov.menu.ToggleExpander(advanced_key, false); };
     ui::BuiltPage built = registry.BuildPage(page.id, ctx);
+    if (ov.menu.SupportsPreview())
+    {
+        PreviewControls(ov, page.id, built.rows);
+    }
     LocalizeBuiltRows(ov, built.rows);
     model.sub_rows = std::move(built.rows);
     model.grid = std::move(built.grid);
@@ -556,6 +611,74 @@ void BuildMenuModel(OverlayState& ov, ui::Model& model)
     model.grid = {};
     PopulateSubpage(ov, model, registry, ctx, ov.menu.CurrentFrame(), model.in_subpage);
     model.open_search = [&ov] { OpenSettingsSearch(ov); };
+}
+
+static void SwapDisplayDraft(OverlayState& ov)
+{
+    Settings& settings = *ov.cfg.host.settings;
+    auto& previous = *ov.display_before;
+    const bool resize = settings.window_width != previous.video.window_width ||
+                        settings.window_height != previous.video.window_height;
+    const int width = previous.window_w;
+    const int height = previous.window_h;
+    previous.window_w = ov.cached_window_px_w;
+    previous.window_h = ov.cached_window_px_h;
+    std::swap(previous.video, static_cast<VideoSettings&>(settings));
+    std::swap(previous.hud, static_cast<UISettings&>(settings));
+    std::swap(previous.movie, settings.opening_movie_tier);
+    std::swap(previous.input, settings.input_display);
+    std::swap(previous.info, settings.info_panel);
+    ApplyOverlayRuntimeSettings(ov);
+    if (resize && ov.window && !settings.fullscreen && width > 0 && height > 0)
+    {
+        platform::SetHostWindowSizeInPixels(width, height);
+    }
+}
+
+void StartLivePreview(OverlayState& ov)
+{
+    if (ov.menu.live_preview || !ov.menu.SupportsPreview())
+    {
+        return;
+    }
+    if (const auto* st = ov.cfg.host.settings; st && ov.menu.tab_id == "display")
+    {
+        FlushPendingSettingsSave(ov, true, 0U);
+        ov.display_before = DisplayDraft{*st,
+                                         *st,
+                                         st->opening_movie_tier,
+                                         st->input_display,
+                                         st->info_panel,
+                                         ov.cached_window_px_w,
+                                         ov.cached_window_px_h};
+    }
+    ov.menu.live_preview = true;
+    SyncEffectiveAudio(ov);
+}
+
+void FinishLivePreview(OverlayState& ov, bool apply)
+{
+    if (!ov.menu.live_preview && !ov.display_before)
+    {
+        return;
+    }
+    ov.menu.live_preview = false;
+    if (ov.display_before)
+    {
+        // A held comparison already has the original values in the live settings.
+        const bool keep_original = !apply;
+        if (ov.menu.showing_before != keep_original)
+        {
+            SwapDisplayDraft(ov);
+        }
+        ov.display_before.reset();
+        if (apply)
+        {
+            SaveCurrentSettings(ov);
+        }
+    }
+    ov.menu.showing_before = false;
+    SyncEffectiveAudio(ov);
 }
 
 void ApplyMenuChanges(OverlayState& ov)
@@ -847,10 +970,31 @@ static void UpdateMenuFromInput(OverlayState& ov, const ui::Canvas& canvas, ui::
     runtime::SkinSfxID sfx = runtime::SkinSfxID::Count;
     const std::string previous_page(ov.menu.CurrentPageID());
     const bool had_dialog = ov.menu.dialog;
+    const bool was_preview = ov.menu.live_preview;
+    if (ov.display_before && !had_dialog)
+    {
+        const auto& layout = ov.menu.cached_layout.layout;
+        const bool compare = ov.compare_held || (in.mouse_left_down && layout &&
+                                                 layout->preview.Contains(in.mouse_press_pos));
+        if (compare != ov.menu.showing_before)
+        {
+            ov.menu.showing_before = compare;
+            SwapDisplayDraft(ov);
+        }
+        if (compare)
+        {
+            return;
+        }
+    }
     const bool title_settings_open = ov.title_settings.opened;
     const int previous_language = ov.cfg.host.language_index ? ov.cfg.host.language_index() : 0;
     const ui::Result res = ui::Update(canvas, model, ov.menu, ov.nav_fired, mouse, ui_theme, &sfx);
     const bool changed_view = previous_page != ov.menu.CurrentPageID();
+    if (was_preview &&
+        (!ov.menu.SupportsPreview() || (ov.display_before && ov.menu.tab_id != "display")))
+    {
+        FinishLivePreview(ov, false);
+    }
     if (changed_view || had_dialog != ov.menu.dialog)
     {
         ov.nav.RearmForTransition();
@@ -869,7 +1013,8 @@ static void UpdateMenuFromInput(OverlayState& ov, const ui::Canvas& canvas, ui::
         const bool changed_language =
             ov.cfg.host.language_index && ov.cfg.host.language_index() != previous_language;
         // Pages that own their persistence opt out of the generic settings apply step.
-        if (!changed_view && !changed_language && model.apply_changes_on_action)
+        if (was_preview == ov.menu.live_preview && !changed_view && !changed_language &&
+            model.apply_changes_on_action)
         {
             ApplyMenuChanges(ov);
         }

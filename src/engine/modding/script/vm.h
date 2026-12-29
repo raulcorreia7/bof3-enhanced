@@ -335,8 +335,7 @@ struct ParticleEmitSpec
     std::string kind = "ember";
     std::string layer = "effect";
     std::size_t count = 8U;
-    float origin_x = 0.5F;
-    float origin_y = 0.5F;
+    float origin_x = 0.5F, origin_y = 0.5F;
     float spread_x = 0.12F;
     float spread_y = 0.08F;
     float speed = 0.25F;
@@ -352,6 +351,7 @@ struct ParticleEmitSpec
     float drag = 0.0F;
     bool velocity_aligned = false;
     bool world_anchored = false;
+    bool animated_lifetime = false;
 };
 
 struct ModInfo

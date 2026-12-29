@@ -62,16 +62,19 @@ PsxVertStageOut main(PsxVertIn input)
     bool hasSubpixel = isScaledTarget && input.projected.z != 0.0;
     bool usePerspective = isScaledTarget && input.projected.z > 0.0;
     float2 p = hasSubpixel ? input.projected.xy : float2(input.pos);
-    // A native-sized actor mask uses the same shared cell edges as the color pass.
+    // The logical lighting mask and 1x scene share the precise pose of the scaled scene.
     // The integer source packet remains authoritative for the emulated framebuffer.
-    if (!isScaledTarget && vertexUbo.spriteCells != 0u && isSpriteQuad && input.projected.z < 0.0)
+    bool projectedCell = vertexUbo.spriteCells != 0u && isSpriteQuad && input.projected.z < 0.0;
+    if (!isScaledTarget && vertexUbo.canonical == 0u && (input.projected.z > 0.0 || projectedCell))
         p = floor(input.projected.xy + 0.5);
     float2 ndc = ((p + vertexUbo.drawOffset + shift) / vertexUbo.targetSize) * 2.0 - 1.0;
     o.position = float4(ndc.x, -ndc.y, 0.0, 1.0) * (usePerspective ? input.projected.z : 1.0);
     if (!isPoly && (texWord & kFlagExtraCell) != 0u && vertexUbo.canonical != 0u)
         o.position = float4(0.0, 0.0, -1.0, 1.0);
     // Reciprocal Z is affine on screen, even for the logical mask with affine PS1 UVs.
-    o.v.vInvViewDepth = input.projected.z > 0.0 ? 1.0 / input.projected.z : 0.0;
+    // Flat actors use negative depths below the subpixel sentinel (-1).
+    bool measured = input.projected.z > 0.0 || input.projected.z < -1.0;
+    o.v.vInvViewDepth = measured ? 1.0 / input.projected.z : 0.0;
 
     o.v.vertexColor = input.color;
     int2 sampledUV = input.uv;

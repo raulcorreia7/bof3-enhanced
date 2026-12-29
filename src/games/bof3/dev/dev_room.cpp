@@ -2,6 +2,7 @@
 #include "engine/core/log/log.h"
 #include "games/bof3/descriptor.h"
 #include "games/bof3/dev/dev_room_internal.h"
+#include "games/bof3/feedback/feedback_queue.h"
 #include "games/bof3/mods/record_name.h"
 #include "games/bof3/runtime_lifecycle.h"
 #include "games/bof3/sim/sim_setup.h"
@@ -70,12 +71,9 @@ namespace bof3::detail
 namespace
 {
 namespace layout = bof3::detail;
-using WorldRoomStation = layout::StationSpec;
 
 constexpr int kDevAreaChangeEntry = 16;
 constexpr std::uint32_t kDevFacingRight = 0U;
-constexpr int kDevWorldMapWidth = layout::kMapWidth;
-constexpr int kDevWorldMapHeight = layout::kMapHeight;
 constexpr int kDevBattleStartGraceTicks = 120;
 constexpr int kDevMaxBgmID = 255;
 
@@ -115,10 +113,6 @@ constexpr u32 kDevEntryGameFlagMask =
 constexpr u32 kDevEntryWalkFlagMask = AREA_WALK_TRANSITION | AREA_WALK_ACCEPT_LOCK;
 
 DevRoomRuntime s_runtime{};
-std::vector<ExtensionEntry> s_extensions;
-std::vector<WorldExtensionEntry> s_world_extensions;
-std::vector<CustomRoomEntry> s_custom_rooms;
-std::vector<CustomStationEntry> s_custom_stations;
 psx::IDiscSource* s_disc = nullptr;
 
 int WrapCycle(int value, int delta, int count)
@@ -132,31 +126,31 @@ int WrapCycle(int value, int delta, int count)
 
 int DevRoomExtensionCount()
 {
-    return static_cast<int>(s_extensions.size());
+    return static_cast<int>(s_runtime.registry.extensions.size());
 }
 
 bool DevRoomExtensionAt(int index, runtime::DevRoomExtension& out)
 {
-    if (index < 0 || std::cmp_greater_equal(index, s_extensions.size()))
+    if (index < 0 || std::cmp_greater_equal(index, s_runtime.registry.extensions.size()))
     {
         return false;
     }
-    out = s_extensions[static_cast<std::size_t>(index)].value;
+    out = s_runtime.registry.extensions[static_cast<std::size_t>(index)].value;
     return true;
 }
 
-int DevRoomWorldExtensionCountImpl()
+int DevRoomWorldExtensionCount()
 {
-    return static_cast<int>(s_world_extensions.size());
+    return static_cast<int>(s_runtime.registry.world_extensions.size());
 }
 
-bool DevRoomWorldExtensionAtImpl(int index, runtime::DevRoomWorldExtension& out)
+bool DevRoomWorldExtensionAt(int index, runtime::DevRoomWorldExtension& out)
 {
-    if (index < 0 || std::cmp_greater_equal(index, s_world_extensions.size()))
+    if (index < 0 || std::cmp_greater_equal(index, s_runtime.registry.world_extensions.size()))
     {
         return false;
     }
-    out = s_world_extensions[static_cast<std::size_t>(index)].value;
+    out = s_runtime.registry.world_extensions[static_cast<std::size_t>(index)].value;
     return true;
 }
 
@@ -274,6 +268,17 @@ void ResolveAreaChangeEntry(int area, u32& target_x, u32& target_y, u8& target_f
     if (Runtime().pending.kind == PendingKind::Encounter)
     {
         const auto row = ScriptedCatalogEntry(Runtime().pending.encounter);
+        // Zone 5 owns the two forge pulses. An outdoor load followed by a
+        // teleport to the duel mark leaves the tripods unlit.
+        if (area == AREA_ID_CLIFF_GAIST && Runtime().pending.encounter == BATTLE_ENC_GAIST)
+        {
+            constexpr int kForgeX = 33;
+            constexpr int kForgeY = 116;
+            target_x = TO_COORD(kForgeX);
+            target_y = TO_COORD_HALF(kForgeY);
+            target_facing = FACING_LEFT;
+            return;
+        }
         if (row && row->area == area && row->id >= BATTLE_ENC_CONTEST_CLAW &&
             row->id <= BATTLE_ENC_CONTEST_GARR)
         {
@@ -293,7 +298,7 @@ void ResolveAreaChangeEntry(int area, u32& target_x, u32& target_y, u8& target_f
                                            Runtime().fsm.prev_phase == layout::Phase::BattlePreview;
         const layout::GridPoint spawn = returning_from_battle
                                             ? Runtime().fsm.ctx.battle_return_position
-                                            : layout::GridPoint{kDevWorldHubX, kDevWorldHubY};
+                                            : layout::GridPoint{kHubX, kHubY};
         target_x = static_cast<u32>(spawn.x) << kDevPositionFixedShift;
         target_y = static_cast<u32>(spawn.y) << kDevPositionFixedShift;
         target_facing = static_cast<u8>(
@@ -368,9 +373,8 @@ void EnterPreparedArea(int area, bool apply_safe_cell)
     }
     const bool returning_from_battle = s_runtime.fsm.phase == layout::Phase::Transitioning &&
                                        s_runtime.fsm.prev_phase == layout::Phase::BattlePreview;
-    const layout::GridPoint spawn = returning_from_battle
-                                        ? s_runtime.fsm.ctx.battle_return_position
-                                        : layout::GridPoint{kDevWorldHubX, kDevWorldHubY};
+    const layout::GridPoint spawn = returning_from_battle ? s_runtime.fsm.ctx.battle_return_position
+                                                          : layout::GridPoint{kHubX, kHubY};
     const std::uint8_t facing =
         returning_from_battle ? s_runtime.fsm.ctx.battle_return_facing : layout::kFacingEast;
     if (RebuildActiveWorldRoomMap(spawn.x, spawn.y, facing))
@@ -444,18 +448,6 @@ void RollbackPendingAction()
     {
         RestoreEntryBlockers();
     }
-}
-
-void QueuePendingImpl(PendingKind kind, int area, int formation, int encounter, int character_id)
-{
-    s_runtime.pending = {};
-    s_runtime.pending.kind = kind;
-    s_runtime.pending.area = area;
-    s_runtime.pending.formation = formation;
-    s_runtime.pending.encounter = encounter;
-    s_runtime.pending.character_id = character_id;
-    s_runtime.pending.ticks = 0;
-    s_runtime.state.SetPendingKind(kind);
 }
 
 // ---- Actors, sprite debug, flags, assets and diagnostics ---------------------
@@ -802,34 +794,38 @@ bool DevRoomSetAllSearchSpots(bool found)
     return true;
 }
 
-template <typename Entry, typename Key>
-
-void EraseRegistered(std::vector<Entry>& entries, const Key* key)
+bool SameRegistration(const runtime::DevRoomCustomRoom& a, const runtime::DevRoomCustomRoom& b)
 {
-    s_runtime.registry_dirty = true;
-    std::erase_if(entries,
-                  [key](const Entry& entry)
-                  {
-                      return entry.key == key || (key != nullptr && key->name != nullptr &&
-                                                  entry.value.name != nullptr &&
-                                                  std::strcmp(entry.value.name, key->name) == 0);
-                  });
+    return a.id == b.id;
 }
 
-template <typename Entry, typename Value>
-bool RegisterEntry(std::vector<Entry>& entries, const Value* extension)
+bool SameRegistration(const runtime::DevRoomCustomStation& a,
+                      const runtime::DevRoomCustomStation& b)
 {
-    s_runtime.registry_dirty = true;
-    const auto found =
-        std::ranges::find_if(entries, [extension](const Entry& entry)
-                             { return std::strcmp(entry.value.name, extension->name) == 0; });
-    if (found != entries.end())
+    return a.room_id == b.room_id && b.id && std::strcmp(a.id, b.id) == 0;
+}
+
+template <class Provider> bool SameRegistration(const Provider& a, const Provider& b)
+{
+    return b.name && std::strcmp(a.name, b.name) == 0;
+}
+
+template <class T> void EraseRegistered(std::vector<Registration<T>>& entries, const T* key)
+{
+    if (key && std::erase_if(entries, [key](const auto& entry)
+                             { return entry.key == key || SameRegistration(entry.value, *key); }))
     {
-        found->value = *extension;
-        found->key = extension;
-        return true;
+        s_runtime.registry.dirty = true;
     }
-    entries.push_back(Entry{*extension, extension});
+}
+
+template <class T> bool RegisterEntry(std::vector<Registration<T>>& entries, const T* key)
+{
+    const auto found = std::ranges::find_if(entries, [key](const auto& entry)
+                                            { return SameRegistration(entry.value, *key); });
+    auto& entry = found == entries.end() ? entries.emplace_back() : *found;
+    entry = {*key, key};
+    s_runtime.registry.dirty = true;
     return true;
 }
 
@@ -840,15 +836,12 @@ bool DevRoomRegisterExtension(const runtime::DevRoomExtension* extension)
     {
         return false;
     }
-    return RegisterEntry(Extensions(), extension);
+    return RegisterEntry(s_runtime.registry.extensions, extension);
 }
 
 void DevRoomUnregisterExtension(const runtime::DevRoomExtension* extension)
 {
-    if (extension != nullptr)
-    {
-        EraseRegistered(Extensions(), extension);
-    }
+    EraseRegistered(s_runtime.registry.extensions, extension);
 }
 
 bool DevRoomRegisterWorldExtension(const runtime::DevRoomWorldExtension* extension)
@@ -858,15 +851,12 @@ bool DevRoomRegisterWorldExtension(const runtime::DevRoomWorldExtension* extensi
     {
         return false;
     }
-    return RegisterEntry(WorldExtensions(), extension);
+    return RegisterEntry(s_runtime.registry.world_extensions, extension);
 }
 
 void DevRoomUnregisterWorldExtension(const runtime::DevRoomWorldExtension* extension)
 {
-    if (extension != nullptr)
-    {
-        EraseRegistered(WorldExtensions(), extension);
-    }
+    EraseRegistered(s_runtime.registry.world_extensions, extension);
 }
 
 bool DevRoomRegisterCustomRoom(const runtime::DevRoomCustomRoom* room)
@@ -876,28 +866,12 @@ bool DevRoomRegisterCustomRoom(const runtime::DevRoomCustomRoom* room)
     {
         return false;
     }
-    s_runtime.registry_dirty = true;
-    const auto found = std::ranges::find_if(CustomRooms(), [room](const CustomRoomEntry& entry)
-                                            { return entry.value.id == room->id; });
-    if (found != CustomRooms().end())
-    {
-        found->value = *room;
-        found->key = room;
-        return true;
-    }
-    CustomRooms().push_back(CustomRoomEntry{*room, room});
-    return true;
+    return RegisterEntry(s_runtime.registry.rooms, room);
 }
 
 void DevRoomUnregisterCustomRoom(const runtime::DevRoomCustomRoom* room)
 {
-    if (room == nullptr)
-    {
-        return;
-    }
-    s_runtime.registry_dirty = true;
-    std::erase_if(CustomRooms(), [room](const CustomRoomEntry& entry)
-                  { return entry.key == room || entry.value.id == room->id; });
+    EraseRegistered(s_runtime.registry.rooms, room);
 }
 
 bool DevRoomRegisterStation(const runtime::DevRoomCustomStation* station)
@@ -907,48 +881,15 @@ bool DevRoomRegisterStation(const runtime::DevRoomCustomStation* station)
     {
         return false;
     }
-    s_runtime.registry_dirty = true;
-    const auto found =
-        std::ranges::find_if(CustomStations(),
-                             [station](const CustomStationEntry& entry)
-                             {
-                                 return entry.value.room_id == station->room_id &&
-                                        entry.value.id != nullptr &&
-                                        std::strcmp(entry.value.id, station->id) == 0;
-                             });
-    if (found != CustomStations().end())
-    {
-        found->value = *station;
-        found->key = station;
-        return true;
-    }
-    CustomStations().push_back(CustomStationEntry{*station, station});
-    return true;
+    return RegisterEntry(s_runtime.registry.stations, station);
 }
 
 void DevRoomUnregisterStation(const runtime::DevRoomCustomStation* station)
 {
-    if (station == nullptr)
-    {
-        return;
-    }
-    s_runtime.registry_dirty = true;
-    std::erase_if(CustomStations(),
-                  [station](const CustomStationEntry& entry)
-                  {
-                      return entry.key == station ||
-                             (entry.value.room_id == station->room_id &&
-                              entry.value.id != nullptr && station->id != nullptr &&
-                              std::strcmp(entry.value.id, station->id) == 0);
-                  });
+    EraseRegistered(s_runtime.registry.stations, station);
 }
 
 // ---- Talking NPC dialog & choice execution -----------------------------------
-
-bool DevRoomReturnToSavedField()
-{
-    return ExitWorldRoom();
-}
 
 int CurrentInteraction(layout::DevRoomNpcSpec& spec)
 {
@@ -1078,14 +1019,14 @@ bool ExecuteNpcUtilityAction(runtime::DevRoomNpcAction action, int param,
     switch (action)
     {
     case runtime::DevRoomNpcAction::CycleStageWeather:
-        return CycleStageWeather(spec.x, spec.y, result, cap);
+        return CycleStageProgram(param, spec.x, spec.y, result, cap);
     case runtime::DevRoomNpcAction::InspectStats:
     case runtime::DevRoomNpcAction::InspectDrops:
     case runtime::DevRoomNpcAction::InspectResistances:
         return InspectSanctuaryEnemy(spec.enemy_slot, action, result, cap);
     case runtime::DevRoomNpcAction::SafeReturn:
     {
-        const bool ok = DevRoomReturnToSavedField();
+        const bool ok = ExitWorldRoom();
         CopyText(result, cap, ok ? "Returning to saved field" : "No saved field bookmark");
         return ok;
     }
@@ -1140,7 +1081,7 @@ void ClearDevRoomSessionState()
 {
     s_runtime.pending = {};
     s_runtime.state.ResetAll();
-    s_runtime.registry_dirty = false;
+    s_runtime.registry.dirty = false;
     s_runtime.scene_script_bytes = 0;
     ClearSpawnedDevRoomNpcs();
     ClearCatalogCaches();
@@ -1150,10 +1091,7 @@ void ClearDevRoomSessionState()
 void DevRoomReset()
 {
     ClearDevRoomSessionState();
-    s_extensions.clear();
-    s_world_extensions.clear();
-    s_custom_rooms.clear();
-    s_custom_stations.clear();
+    s_runtime.registry = {};
 }
 
 void TickWorldRoomInit()
@@ -1161,17 +1099,16 @@ void TickWorldRoomInit()
     if (s_runtime.pending.kind != PendingKind::None ||
         s_runtime.fsm.phase == layout::Phase::BattlePreview || g_GameMode != GAME_MODE_FIELD ||
         !std::cmp_equal(g_GameAreaId, kDevRoomAreaID) || !FieldIdle() ||
-        g_AreaMapBundle.width != kDevWorldMapWidth ||
-        g_AreaMapBundle.height != kDevWorldMapHeight || g_AreaMap.cell_codes == nullptr ||
-        g_AreaMap.cell_codes[(kDevWorldHubY * kDevWorldMapWidth) + kDevWorldHubX] ==
-            (u8)AREA_CELL_OPEN)
+        g_AreaMapBundle.width != kMapWidth || g_AreaMapBundle.height != kMapHeight ||
+        g_AreaMap.cell_codes == nullptr ||
+        g_AreaMap.cell_codes[(kHubY * kMapWidth) + kHubX] == (u8)AREA_CELL_OPEN)
     {
         return;
     }
     if (PrepareWorldRoomMap())
     {
         ForceFieldPartyState();
-        PlacePartyAtFixedCell(kDevWorldHubX, kDevWorldHubY);
+        PlacePartyAtFixedCell(kHubX, kHubY);
         Area_InitMapRenderer();
         if (s_runtime.fsm.phase == layout::Phase::Inactive)
         {
@@ -1485,26 +1422,6 @@ DevRoomRuntime& Runtime() noexcept
     return s_runtime;
 }
 
-std::vector<ExtensionEntry>& Extensions() noexcept
-{
-    return s_extensions;
-}
-
-std::vector<WorldExtensionEntry>& WorldExtensions() noexcept
-{
-    return s_world_extensions;
-}
-
-std::vector<CustomRoomEntry>& CustomRooms() noexcept
-{
-    return s_custom_rooms;
-}
-
-std::vector<CustomStationEntry>& CustomStations() noexcept
-{
-    return s_custom_stations;
-}
-
 psx::IDiscSource*& DiscSource() noexcept
 {
     return s_disc;
@@ -1526,7 +1443,7 @@ void CopyText(char* dst, std::size_t cap, const char* src) noexcept
 
 const runtime::DevRoomCustomRoom* FindCustomRoom(int room_id) noexcept
 {
-    for (const CustomRoomEntry& entry : s_custom_rooms)
+    for (const auto& entry : s_runtime.registry.rooms)
     {
         if (entry.value.id == room_id)
         {
@@ -1856,17 +1773,12 @@ void SetDevRoomEnabled(bool enabled)
 
 void QueuePending(PendingKind kind, int area, int formation, int encounter, int character_id)
 {
-    QueuePendingImpl(kind, area, formation, encounter, character_id);
-}
-
-int DevRoomWorldExtensionCount()
-{
-    return DevRoomWorldExtensionCountImpl();
-}
-
-bool DevRoomWorldExtensionAt(int index, runtime::DevRoomWorldExtension& out)
-{
-    return DevRoomWorldExtensionAtImpl(index, out);
+    s_runtime.pending = {.kind = kind,
+                         .area = area,
+                         .formation = formation,
+                         .encounter = encounter,
+                         .character_id = character_id};
+    s_runtime.state.SetPendingKind(kind);
 }
 
 } // namespace bof3::detail
@@ -1920,7 +1832,7 @@ runtime::DevRoom DevRoomServices()
     services.unregister_station = &DevRoomUnregisterStation;
     services.nearby_npc_dialog = &DevRoomNearbyNpcDialog;
     services.invoke_npc_choice = &DevRoomInvokeNpcChoice;
-    services.return_to_saved_field = &DevRoomReturnToSavedField;
+    services.return_to_saved_field = &ExitWorldRoom;
     return services;
 }
 
@@ -1965,6 +1877,7 @@ void DevRoomTick()
     {
         return;
     }
+    const bof3::ScopedFeedbackSuppress preview_suppress(Runtime().pending.stage_preview);
     if (StepPendingAction())
     {
         ClearPending();

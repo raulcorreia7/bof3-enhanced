@@ -493,6 +493,7 @@ private:
     IsFocusedFn m_is_focused = nullptr;
     int m_combat_particles = 0;
     int m_spell_particles = 0;
+    int m_spell_impact_fx = 0;
     int m_battle_modern_fx = 0;
     int m_experimental_spell_aura_mode = 0;
     bool m_allowed = false;

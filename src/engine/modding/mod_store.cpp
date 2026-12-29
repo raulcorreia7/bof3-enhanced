@@ -43,7 +43,6 @@ namespace
 {
 constexpr std::size_t kSHA256HexLength = 64UZ;
 constexpr std::size_t kMaxManifestBytes = 64UZ * 1024UZ;
-constexpr std::size_t kMaxStoreArchiveEntries = 1024UZ;
 constexpr std::size_t kMaxStoreDescriptionBytes = 512UZ;
 
 [[nodiscard]] bool ValidStoreDescription(std::string_view text) noexcept
@@ -61,9 +60,7 @@ constexpr std::size_t kMaxStoreDescriptionBytes = 512UZ;
 [[nodiscard]] bool ValidatePackArchiveFile(const std::filesystem::path& path,
                                            std::string_view expected_id)
 {
-    constexpr PackLimits kLimits{.max_entries = kMaxStoreArchiveEntries,
-                                 .max_total_size = kArchiveLimit};
-    const auto archive = PackArchive::Open(path, kLimits);
+    const auto archive = PackArchive::Open(path, runtime::kModArchiveLimits);
     if (!archive)
     {
         return false;

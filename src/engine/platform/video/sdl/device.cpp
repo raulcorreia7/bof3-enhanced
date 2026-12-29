@@ -11,6 +11,7 @@
 #include "engine/platform/video/quad_geometry.h"
 #include "engine/platform/video/render_overrides.h"
 #include "engine/platform/video/sdl/pass_table.h"
+#include "engine/platform/video/sdl/scene_lights.h"
 #include "engine/platform/video/sdl/vulkan_device.h"
 #include "engine/platform/video/shader_hot_reload.h"
 #include "engine/platform/video/shaders/psx_spv.h"
@@ -872,7 +873,6 @@ void WarmDeferredPipelines()
     // Scene lighting and field effects are optional, so these pipelines would otherwise compile
     // during the first gameplay frame that enables them.
     const SDL_GPUTextureFormat post_fmt = ScenePostFmt();
-    constexpr std::uint32_t kLightAoSamplers = 4U;
     constexpr std::uint32_t kLightCompositeSamplers = 7U;
     constexpr std::uint32_t kFieldEffectsSamplers = 3U;
     constexpr std::uint32_t kModUbos = 2U;
@@ -1608,6 +1608,19 @@ void PrepareLightPipeline(PostPassResource& slot)
                                 kBattleActorSamplers, kBattleActorUbos);
 }
 
+void ResetTransientSceneEffects(GPUContext& gpu, bool clear_particles) noexcept
+{
+    ClearBattleImpactPulses();
+    ClearRenderLightImpulses();
+    ResetLocalLightTracker();
+    if (clear_particles)
+    {
+        ClearParticles();
+    }
+    gpu.present.cam_delta_valid = false;
+    gpu.present.last_weather_tick.reset();
+}
+
 void ClearLightPages(bool preserve_overlays) noexcept
 {
     ClearLightingGatherCache(ActiveGPU());
@@ -1625,8 +1638,7 @@ void ClearLightPages(bool preserve_overlays) noexcept
         }
     }
     gpu.present.pending_world_env.reset();
-    ClearBattleImpactPulses();
-    gpu.present.cam_delta_valid = false;
+    ResetTransientSceneEffects(gpu, !preserve_overlays);
 }
 
 SDL_GPUColorTargetBlendState PsxLayerBlendState(std::size_t mode) noexcept

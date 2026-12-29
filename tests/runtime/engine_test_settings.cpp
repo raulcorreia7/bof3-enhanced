@@ -253,7 +253,8 @@ int ExpectedVanillaInt(const SettingSpec& spec) noexcept
         spec.id == "video.texture_policy" || spec.id == "video.tex_3d_filter" ||
         spec.id == "video.pixel_art_smoothing" || spec.id == "video.texture_scale" ||
         spec.id == "video.aa_mode" || spec.id == "video.post_aa" || spec.id == "video.dither" ||
-        spec.id == "video.motion_interpolation" || spec.id == "display.battle_occlusion_reveal")
+        spec.id == "video.motion_interpolation" || spec.id == "display.battle_occlusion_reveal" ||
+        spec.id == "video.ui_font")
     {
         return 0;
     }
@@ -1125,18 +1126,18 @@ void CheckScenePresetAtmosphereDefaults(const fs::path& folder)
                s.day_night_cycle == 0 && s.color_grade == 0 && s.depth_of_field == 0));
         if (preset == "crisp_hd")
         {
-            CHECK((s.radiance_cascades == 1 && s.soft_shadows == 1 && s.light_intensity == 55 &&
-                   s.light_reach == 75 && s.shadow_strength == 55 && s.ambient_occlusion == 1 &&
+            CHECK((s.radiance_cascades == 1 && s.soft_shadows == 1 && s.light_intensity == 75 &&
+                   s.light_reach == 90 && s.shadow_strength == 75 && s.ambient_occlusion == 1 &&
                    s.scene_detail == 0 && s.rim_lighting == 0 && s.surface_sheen == 0 &&
                    s.contact_shadows == 1));
         }
         else if (preset == "hd2d")
         {
-            CHECK(s.shadow_strength == 60);
+            CHECK((s.light_intensity == 100 && s.light_reach == 115 && s.shadow_strength == 100));
         }
         else if (preset == "hd2d_plus")
         {
-            CHECK(s.shadow_strength == 65);
+            CHECK((s.light_intensity == 125 && s.light_reach == 135 && s.shadow_strength == 125));
         }
     }
     Settings diorama{};
@@ -1150,9 +1151,10 @@ void CheckScenePresetAtmosphereDefaults(const fs::path& folder)
     CHECK(scene->get_int(diorama) == 5);
     CHECK((diorama.diorama_details && diorama.modern_shadows && diorama.modern_lighting &&
            diorama.radiance_cascades == 3 && !diorama.radiance_all_lighting &&
-           diorama.contact_shadows == 2 && diorama.ambient_particles == 1 &&
-           diorama.depth_of_field == 0 && diorama.depth_fog == 1 && diorama.bloom == 1 &&
-           diorama.spell_particles == 1 && diorama.shadow_strength == 70 &&
+           diorama.contact_shadows == 3 && diorama.ambient_particles == 1 &&
+           diorama.depth_of_field == 0 && diorama.depth_fog == 1 && diorama.bloom == 2 &&
+           diorama.spell_particles == 1 && diorama.shadow_strength == 135 &&
+           diorama.light_intensity == 130 && diorama.light_reach == 140 &&
            diorama.experimental_shadow_mode == 0 && diorama.color_grade == 0 &&
            diorama.experimental_spell_aura_mode == 0));
     CHECK(diorama.base_light == 100);
@@ -1170,13 +1172,16 @@ void CheckScenePresetAtmosphereDefaults(const fs::path& folder)
     CHECK((scene->get_int(locked) == 0 && !locked.diorama_details && !locked.modern_shadows &&
            locked.soft_shadows == 0 && locked.base_light == 100 && locked.bloom == 0));
     CHECK(locked.music_volume == 0.0F);
-    CHECK(ApplySettingAssignment(diorama, "video.base_light=90"));
+    CHECK(ApplySettingAssignment(diorama, "video.base_light=50"));
     CHECK(scene->get_int(diorama) == 4);
     CHECK(ApplySettingAssignment(diorama, "display.wide_boss_framing=false"));
     CHECK(ApplySettingAssignment(diorama, "video.shadow_strength=0"));
     CHECK(diorama.shadow_strength == 0);
-    CHECK(ApplySettingAssignment(diorama, "video.shadow_strength=200"));
-    CHECK(diorama.shadow_strength == 200);
+    CHECK(ApplySettingAssignment(diorama, "video.shadow_strength=250"));
+    CHECK(ApplySettingAssignment(diorama, "video.light_intensity=300"));
+    CHECK(ApplySettingAssignment(diorama, "video.light_reach=250"));
+    CHECK((diorama.shadow_strength == 250 && diorama.light_intensity == 300 &&
+           diorama.light_reach == 250 && diorama.base_light == 50));
     CHECK(ApplySettingAssignment(diorama, "video.scene_preset=diorama"));
     CHECK(ApplySettingAssignment(diorama, "video.reduced_motion=true"));
     const auto file = folder / "diorama.toml";

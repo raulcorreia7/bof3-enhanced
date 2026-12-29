@@ -1,4 +1,5 @@
 import psx_texel;
+import light_coverage;
 
 #ifdef PSX_MSAA_DST
 // SDL binds the read-only multisample image after both combined samplers.
@@ -538,7 +539,7 @@ float4 main(
         return float4(snapped, dst.a);
     }
 
-    bool isSemiTrans = v.vertexColor.a < 0.75;
+    bool isSemiTrans = semiTransparentTag(v.vertexColor.a);
     float4 texColor = float4(1.0, 1.0, 1.0, 0.0);
     float3 emissive = float3(0.0, 0.0, 0.0);
     if (v.textureMode != 0u)
@@ -568,19 +569,9 @@ float4 main(
         float rscale = float(max(fragUbo.fragCtrl.w, 1u));
         float uvBias = fragUbo.fragCtrl.w > 1u ? (1.0 / 4096.0) : (1.0 / 512.0);
         float2 stableUV = v.rawUV + float2(uvBias, uvBias);
-        if ((v.tpage & 0x20000u) != 0u)
-        {
-            bool flippedU = (v.tpage & 0x0800u) != 0u;
-            // A mirrored quad starts one texel earlier. Break ties in the
-            // same atlas direction on both sides, including 3x output.
-            float bias = 1.0 / 4096.0;
-            float mirror = details && !isOverlay ? 1.0 + bias : 1.0 - bias;
-            stableUV = v.rawUV + float2(flippedU ? mirror : bias, bias);
-        }
-        else if ((v.tpage & 0x40000u) != 0u)
-        {
-            stableUV = v.rawUV + float2(0.5 + 1.0 / 4096.0, 0.5 + 1.0 / 4096.0);
-        }
+        static const uint kCellFlags = 0x20000u | 0x40000u;
+        if ((v.tpage & kCellFlags) != 0u)
+            stableUV = resolveAuxStableUV(v, details && !isOverlay);
         else if (isPoly)
         {
             float extra = (v.tpage & 0x10000u) != 0u ? 0.0 : (useMsaa ? rscale : (rscale - 1.0));
@@ -816,10 +807,11 @@ float4 main(
     }
 
     // Marker bit 11 is also used for mirrored sprites and extra map cells.
-    // Canonical VRAM always renders without the Diorama flag.
+    // Canonical VRAM never receives presentation flags.
     const uint spellWash = (1u << 13u) | (1u << 11u);
     const uint spriteQuad = 1u << 10u;
     const uint diorama = 1u << 20u;
+    const uint softenSpellWash = 1u << 25u;
     const uint reducedFlash = 1u << 22u;
     bool texStp = (v.textureMode != 0u) && (texColor.a >= 0.5);
     bool doBlend = isSemiTrans && ((v.textureMode == 0u) || texStp);
@@ -834,7 +826,8 @@ float4 main(
             gain *= 0.76;
         rgb8 = int3(floor(float3(rgb8) * gain + 0.5));
     }
-    if ((v.tpage & (spellWash | spriteQuad)) == spellWash && (fragUbo.fragCtrl.z & diorama) != 0u && doBlend)
+    if ((v.tpage & (spellWash | spriteQuad)) == spellWash &&
+        (fragUbo.fragCtrl.z & softenSpellWash) != 0u && doBlend)
     {
         bool reduced = (fragUbo.fragCtrl.z & reducedFlash) != 0u;
         float gain;
@@ -843,6 +836,17 @@ float4 main(
             // Compress the additive glare without changing its hue.
             float peak = float(max(rgb8.r, max(rgb8.g, rgb8.b))) / 255.0;
             gain = (reduced ? 0.20 : 0.48) * rcp(1.0 + 1.50 * peak);
+        }
+        else if (v.uvBounds.x > 0)
+        {
+            // The column cap shares its top edge. Keep that join bright and
+            // ease the sides and floor over a small fraction of the atlas.
+            static const float kSideFeather = 0.12;
+            static const float kFootFeather = 0.14;
+            float2 uv = (v.rawUV - float2(v.uvBounds.xy)) /
+                        max(float2(v.uvBounds.zw - v.uvBounds.xy), 1.0);
+            gain = smoothstep(0.0, kSideFeather, min(uv.x, 1.0 - uv.x)) *
+                   smoothstep(0.0, kFootFeather, 1.0 - uv.y);
         }
         else
         {
@@ -962,6 +966,12 @@ float4 main(
 
     float outStp = (fragUbo.fragCtrl.x != 0u || texStp) ? 1.0 : 0.0;
     float3 outRgb = color24 ? (float3(rgb8) / 255.0) : (float3(c5) / 31.0);
+    if ((fragUbo.fragCtrl.z & kWorldCoverageBit) != 0u && !doBlend && !hwBlend)
+    {
+        float tag = v.vertexColor.a * 255.0;
+        float marker = isActorTag(isSemiTrans ? tag + kSemiActorOffset : tag) ? kActorSample : kScenerySample;
+        outStp = outStp > 0.5 ? 1.0 - marker : marker;
+    }
     return float4(outRgb, outStp);
 #endif
 }

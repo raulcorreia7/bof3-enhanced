@@ -10,6 +10,7 @@ static uint32_t s_head = 0u;
 static uint32_t s_tail = 0u;
 static uint32_t s_count = 0u;
 static uint32_t s_enabled_mask = 0u;
+static uint32_t s_suppress_depth = 0u;
 
 void Bof3FeedbackSetEnabled(uint32_t mask)
 {
@@ -23,6 +24,28 @@ void Bof3FeedbackSetEnabled(uint32_t mask)
 uint32_t Bof3FeedbackEnabledMask(void)
 {
     return s_enabled_mask;
+}
+
+void Bof3FeedbackPushSuppress(void)
+{
+    if (s_suppress_depth == 0u)
+    {
+        Bof3FeedbackReset();
+    }
+    ++s_suppress_depth;
+}
+
+void Bof3FeedbackPopSuppress(void)
+{
+    if (s_suppress_depth == 0u)
+    {
+        return;
+    }
+    --s_suppress_depth;
+    if (s_suppress_depth == 0u)
+    {
+        Bof3FeedbackReset();
+    }
 }
 
 void Bof3FeedbackPush(uint16_t cue, uint8_t category, float intensity)
@@ -54,7 +77,7 @@ void Bof3FeedbackPushRich(const Bof3FeedbackEvent* ev)
         return;
     }
     const uint32_t bit = 1U << static_cast<uint32_t>(ev->category);
-    if ((s_enabled_mask & bit) == 0U)
+    if (s_suppress_depth != 0u || (s_enabled_mask & bit) == 0U)
     {
         return;
     }

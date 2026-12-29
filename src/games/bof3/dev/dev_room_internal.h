@@ -26,10 +26,6 @@ namespace bof3::detail
 {
 
 inline constexpr int kDevRoomAreaID = kAreaID;
-inline constexpr int kDevRoomWidth = kMapWidth;
-inline constexpr int kDevRoomHeight = kMapHeight;
-inline constexpr int kDevWorldHubX = kHubX;
-inline constexpr int kDevWorldHubY = kHubY;
 inline constexpr int kDevPositionFixedShift = 16;
 inline constexpr int kDevAreaSafeCellFraction = 0x8000;
 inline constexpr int kDevFormationSlots = 8;
@@ -40,28 +36,21 @@ inline constexpr int kDevReturnDoorLatchKey = 2000;
 
 using PendingKind = PendingActionKind;
 
-struct ExtensionEntry
+// Registrations retain the caller's identity for unregistration. The copied
+// descriptor stays valid if the provider reuses its record buffer.
+template <class T> struct Registration
 {
-    runtime::DevRoomExtension value{};
-    const runtime::DevRoomExtension* key = nullptr;
+    T value;
+    const T* key;
 };
 
-struct WorldExtensionEntry
+struct RoomRegistry
 {
-    runtime::DevRoomWorldExtension value{};
-    const runtime::DevRoomWorldExtension* key = nullptr;
-};
-
-struct CustomRoomEntry
-{
-    runtime::DevRoomCustomRoom value{};
-    const runtime::DevRoomCustomRoom* key = nullptr;
-};
-
-struct CustomStationEntry
-{
-    runtime::DevRoomCustomStation value{};
-    const runtime::DevRoomCustomStation* key = nullptr;
+    std::vector<Registration<runtime::DevRoomExtension>> extensions;
+    std::vector<Registration<runtime::DevRoomWorldExtension>> world_extensions;
+    std::vector<Registration<runtime::DevRoomCustomRoom>> rooms;
+    std::vector<Registration<runtime::DevRoomCustomStation>> stations;
+    bool dirty = false;
 };
 
 struct PendingAction
@@ -90,7 +79,7 @@ struct DevRoomRuntime
     int active_bgm_id = 1;
     std::size_t scene_script_bytes = 0;
     BattleEntries chamber_cast{};
-    bool registry_dirty = false;
+    RoomRegistry registry{};
 };
 
 struct CatalogEnemy
@@ -137,10 +126,6 @@ struct ScriptedEncounterRef
 // ---- Shared runtime & utility accessors (dev_room.cpp) -----------------------
 
 [[nodiscard]] DevRoomRuntime& Runtime() noexcept;
-[[nodiscard]] std::vector<ExtensionEntry>& Extensions() noexcept;
-[[nodiscard]] std::vector<WorldExtensionEntry>& WorldExtensions() noexcept;
-[[nodiscard]] std::vector<CustomRoomEntry>& CustomRooms() noexcept;
-[[nodiscard]] std::vector<CustomStationEntry>& CustomStations() noexcept;
 [[nodiscard]] psx::IDiscSource*& DiscSource() noexcept;
 
 void CopyText(char* dst, std::size_t cap, const char* src) noexcept;
@@ -166,8 +151,6 @@ void BookmarkBattlePreviewIfInDevRoom();
 [[nodiscard]] bool QueueFormation(int area, int formation);
 [[nodiscard]] bool QueueCharacter(int index, PendingKind kind);
 void QueuePending(PendingKind kind, int area, int formation, int encounter, int character_id);
-[[nodiscard]] int DevRoomWorldExtensionCount();
-[[nodiscard]] bool DevRoomWorldExtensionAt(int index, runtime::DevRoomWorldExtension& out);
 [[nodiscard]] bool EnterWorldRoom();
 [[nodiscard]] bool ExitWorldRoom();
 [[nodiscard]] int TakeDevRoomOpenRequest();
@@ -176,7 +159,7 @@ void SetDevRoomEnabled(bool enabled);
 
 // ---- World map, NPCs, stations, HUD (dev_room_world.cpp) ---------------------
 
-[[nodiscard]] bool CycleStageWeather(int x, int y, char* result, std::size_t cap);
+[[nodiscard]] bool CycleStageProgram(int program, int x, int y, char* result, std::size_t cap);
 [[nodiscard]] bool ChallengeSanctuaryBoss(int encounter, int area);
 [[nodiscard]] bool LaunchSanctuaryGroup(int formation);
 void ClearSpawnedDevRoomNpcs();
@@ -185,7 +168,6 @@ void EnforceDevRoomBounds();
 [[nodiscard]] bool PrepareWorldRoomMap();
 [[nodiscard]] bool RebuildActiveWorldRoomMap(int x, int y, std::uint8_t facing);
 void UpdateWorldRoomStations();
-[[nodiscard]] bool DevRoomHUDSnapshotQuery(runtime::DevRoomHUDSnapshot& out);
 [[nodiscard]] bool DevRoomEnterRoom(int room_id);
 [[nodiscard]] bool DevRoomReturnToHall();
 void BindWorldServices(runtime::DevRoom& services);

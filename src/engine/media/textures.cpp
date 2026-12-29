@@ -372,16 +372,18 @@ public:
             return false;
         }
         m_mod_paths = std::move(next);
-        constexpr PackLimits kModLimits{
-            .max_entries = 1024UZ,
-            .max_total_size = 64UZ * 1024UZ * 1024UZ,
-        };
         m_mods = {};
         for (const auto& path : m_mod_paths)
         {
-            if (auto archive = PackArchive::Open(path, kModLimits))
+            if (auto archive = PackArchive::Open(path, runtime::kModArchiveLimits))
             {
                 m_mods.Mount(std::move(archive));
+            }
+            else
+            {
+                core::Log::Warn(
+                    "disc", "Skipped mod texture pack '{}': failed archive validation or limits",
+                    core::fs::PathUTF8(path));
             }
         }
         if (m_decode_cache)

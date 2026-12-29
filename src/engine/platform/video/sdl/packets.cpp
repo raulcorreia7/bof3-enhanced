@@ -4,6 +4,8 @@
 #include "engine/core/math/bits.h"
 #include "engine/core/math/math.h"
 #include "engine/platform/video/render_overrides.h"
+#include "engine/platform/video/visual_fx_system.h"
+#include "engine/platform/video/weather_particles.h"
 #include "internal.h"
 
 #include <algorithm>
@@ -362,6 +364,14 @@ FixtureKind IdentifyFixture(const GPUVertex& v, const FieldEnvironment& env, boo
     // tiles which reuse this material contribute only diffuse radiance.
     const bool sanctuary = env.light_atlas == SceneAtlasSanctuary;
     constexpr auto kTrimPage = 0x97U;
+    // The centre of the seven-cell reactor is a ground receiver. Register
+    // just its core as a point source, without tagging the floor as raised.
+    constexpr Bounds kReactorCore{128, 144, 143, 159};
+    if (sanctuary && v.a == kOpaqueAlpha && page == kTrimPage && v.clut == kEnamelClut &&
+        bounds == kReactorCore)
+    {
+        return FixtureKind::Chrysm;
+    }
     if (sanctuary && v.a == kLightRaisedAlpha && page == kTrimPage && v.clut == kEnamelClut &&
         v.v_min == 192 && v.v_max == 207 && v.u_min >= 0 && v.u_min < 64 && v.u_min % 16 == 0 &&
         v.u_max == v.u_min + 15)
@@ -750,7 +760,7 @@ void QueueFixture(GPUContext& gpu, std::span<const GPUVertex> vertices, bool wic
     const auto& display = gpu.present.pages[page];
     FixtureMotion binding{.draw_tick = frame.draw_tick,
                           .kind = kind,
-                          .sprite_depth = frame.pending_sprite_depth,
+                          .sprite_depth = frame.owner.anchored ? 0.0F : frame.pending_sprite_depth,
                           .offset_x = gpu.draw_offset_x,
                           .offset_y = gpu.draw_offset_y - static_cast<int>(page) * kPageHeight};
     const auto sample = MeasureFixture(display, binding, vertices, 1.0F);
@@ -780,6 +790,18 @@ void QueueFixture(GPUContext& gpu, std::span<const GPUVertex> vertices, bool wic
     {
         return;
     }
+    // Discard the lab's guard-band pylons before they can exhaust the page
+    // budget and displace the reactor directly beneath the party.
+    if (env.light_atlas == SceneAtlasSanctuary)
+    {
+        const auto& source = sample.pose.source;
+        const float margin = static_cast<float>((WideLogicalWidth() - kWideBaseWidth) / 2);
+        if (source.x < -margin || source.x >= kWideBaseWidth + margin || source.y < 0 ||
+            source.y >= kPageHeight)
+        {
+            return;
+        }
+    }
     constexpr std::uint32_t kViolet = 0xC5A3FFU;
     constexpr std::uint32_t kTeal = 0x33E8FFU;
     const bool street = kind == FixtureKind::Wick &&
@@ -789,10 +811,32 @@ void QueueFixture(GPUContext& gpu, std::span<const GPUVertex> vertices, bool wic
     const bool beacon = kind == FixtureKind::Beacon || lantern;
     const bool candle = kind == FixtureKind::Sconce || kind == FixtureKind::SplitSconce;
     const bool soft = (beacon && !lantern) || candle;
-    const float gain = lantern ? 1.10F : (crystal ? 0.68F : (soft ? 0.44F : 0.84F));
-    constexpr std::array kGlassColors{0xFFAA4CU, 0xB38DFFU, 0x5DDBFFU, 0x6CE6B2U};
-    const auto color = lantern ? kGlassColors[static_cast<std::size_t>(v.u_min) / 16U]
-                               : (crystal ? kViolet : (beacon ? kTeal : kWarmFixture));
+    constexpr float kCrystalGain = 1.05F;
+    constexpr float kCandleGain = 0.76F;
+    constexpr float kFireGain = 1.25F;
+    float gain = crystal ? kCrystalGain : (soft ? kCandleGain : kFireGain);
+    auto color = crystal ? kViolet : (beacon ? kTeal : kWarmFixture);
+    if (lantern)
+    {
+        // One 16px cell per bank, in lamp, vessel, pylon, terminal order.
+        struct Glass
+        {
+            std::uint32_t tint;
+            float gain;
+        };
+
+        constexpr std::array glass{Glass{0xFF932BU, 1.28F}, Glass{0xAC5BFFU, 1.8F},
+                                   Glass{0x22DFFFU, 1.55F}, Glass{0x60BBCDU, 0.48F}};
+        const auto& pane = glass[static_cast<std::size_t>(v.u_min) / 16U];
+        color = pane.tint;
+        gain = pane.gain;
+    }
+    else if (kind == FixtureKind::Chrysm && env.light_atlas == SceneAtlasSanctuary)
+    {
+        constexpr float kCoreGain = 1.2F;
+        color = kTeal;
+        gain = kCoreGain;
+    }
     batch.fixtures.lights[batch.fixtures.count++] = {
         .id = id,
         .first_index = static_cast<std::uint32_t>(batch.index_count),
@@ -915,6 +959,55 @@ std::uint16_t SpriteQuadFlags(const std::array<GPUVertex, kQuadVertices>& verts,
 namespace
 {
 
+// Inferno uses one 8-bit atlas rectangle for the rising body and a separate
+// 16-row cap. Only the body meets the floor (BMagic_InfernoFlameSparkDraw).
+bool IsInfernoColumn(const std::array<GPUVertex, kQuadVertices>& verts, const PolygonFlags& flags,
+                     std::uint16_t clut, std::uint16_t tpage) noexcept
+{
+    constexpr auto kColumnPage = 0xBDU;
+    constexpr auto kColumnClut = 0x7E80U;
+    constexpr int kLeft = 64;
+    constexpr int kRight = 192;
+    constexpr int kTop = 64;
+    constexpr int kFloor = 255;
+    if (clut != kColumnClut || (tpage & kTpageMask) != kColumnPage || !flags.textured ||
+        !flags.quad || !flags.semi || !flags.gouraud)
+    {
+        return false;
+    }
+    const auto& gpu = ActiveGPU();
+    const auto& env = gpu.present.pages[DisplayPageIndex(gpu.batch.scissor.y)].environment;
+    const auto& [a, b, c, d] = verts;
+    return gpu.present.scene_layer == psx::SceneLayer::World && IsBattleRegion(env.region) &&
+           env.active_bmagic_id == kInfernoModule && a.u == kLeft && b.u == kRight && a.v == kTop &&
+           c.v == kFloor && a.u == c.u && b.u == d.u && c.v == d.v && a.v == b.v && a.y < c.y;
+}
+
+// A column can comprise many overlapping quads. Limit light and ember emission
+// to one floor contact per guest frame, independent of the number of layers.
+void IlluminateColumn(const std::array<GPUVertex, kQuadVertices>& verts) noexcept
+{
+    auto& gpu = ActiveGPU();
+    auto& present = gpu.present;
+    auto& page = present.pages[DisplayPageIndex(gpu.batch.scissor.y)];
+    const auto particles = present.field_effects.spell_particles;
+    const int level = std::max<int>(particles, present.light_controls.spell_impact_fx);
+    if (!level || present.flash_reduction || present.light_controls.reduced_motion ||
+        page.column_emitted || IsWeatherVanillaDisabled())
+    {
+        return;
+    }
+    constexpr float kHalf = 0.5F;
+    const auto& [a, b, c, d] = verts;
+    const auto foot = MapScreenToVisualCoord(kHalf * (c.x + d.x), c.y);
+    if (!foot.in_view)
+    {
+        return;
+    }
+    page.column_emitted = true;
+    EmitInfernoColumn(foot, c.y - a.y, a.r, level, particles);
+}
+
 // Full-field glare and scrolling rays are independent passes in the battle
 // renderer. Neither the actor palette nor the HUD is part of the effect.
 bool IsSpellWash(const std::array<GPUVertex, kQuadVertices>& verts, const PolygonFlags& flags,
@@ -930,7 +1023,7 @@ bool IsSpellWash(const std::array<GPUVertex, kQuadVertices>& verts, const Polygo
     const auto& gpu = ActiveGPU();
     const auto& present = gpu.present;
     const auto& light = present.light_controls;
-    if (!light.diorama_details || (light.spell_impact_fx <= 0 && !present.flash_reduction) ||
+    if ((light.spell_impact_fx <= 0 && !present.flash_reduction) ||
         present.scene_layer != psx::SceneLayer::World ||
         !IsBattleRegion(present.pages[DisplayPageIndex(gpu.batch.scissor.y)].environment.region))
     {
@@ -982,7 +1075,12 @@ void FinalizePolygonAttributes(std::array<GPUVertex, kQuadVertices>& verts, std:
     const bool sprite_candidate =
         flags.textured && flags.quad && ActiveGPU().cur_twin == kDefaultTwin;
     const auto sprite_flags = sprite_candidate ? SpriteQuadFlags(verts, tpage) : 0U;
-    const auto wash = IsSpellWash(verts, flags, tpage) ? kTpageSpellWashMask : 0U;
+    const bool column = IsInfernoColumn(verts, flags, clut, tpage);
+    if (column)
+    {
+        IlluminateColumn(verts);
+    }
+    const auto wash = column || IsSpellWash(verts, flags, tpage) ? kTpageSpellWashMask : 0U;
     const auto packed_tpage =
         static_cast<std::uint16_t>(PackPolygonTpage(flags, tpage) | sprite_flags | wash);
     for (std::size_t i = 0; i < n_verts; ++i)
@@ -1088,7 +1186,8 @@ void ApplyProjection(const GPUPacketWord* packets,
         return;
     }
     std::array<PreciseVertex, kQuadVertices> fallback_points{};
-    const bool layer = vertices.size() == kQuadVertices && vertices.front().a != kOpaqueAlpha &&
+    const bool layer = !gpu.motion_state.motion.owner.anchored &&
+                       vertices.size() == kQuadVertices && vertices.front().a != kOpaqueAlpha &&
                        !gpu.motion_state.motion.in_overlay_layer &&
                        gpu.present.light_controls.diorama_details;
     psx::FieldProjection projection{};
@@ -1572,7 +1671,9 @@ void ApplySpriteOffset(std::array<GPUVertex, kQuadVertices>& quad)
     const bool joined = !owner.edges.Empty() &&
                         ActiveGPU().present.light_controls.diorama_details &&
                         ActiveGPU().present.scene_layer != psx::SceneLayer::Overlay;
-    if (!joined && !pose && offset.x == 0 && offset.y == 0)
+    const float footZ = ActiveGPU().motion_state.motion.pending_sprite_depth;
+    const bool foot = owner.anchored && footZ > 1.0F && depth == 0.0F;
+    if (!joined && !pose && !foot && offset.x == 0 && offset.y == 0)
     {
         return;
     }
@@ -1581,15 +1682,16 @@ void ApplySpriteOffset(std::array<GPUVertex, kQuadVertices>& quad)
         auto& vertex = quad[i];
         vertex.x = static_cast<std::int16_t>(vertex.x + offset.x);
         vertex.y = static_cast<std::int16_t>(vertex.y + offset.y);
-        if (pose || joined)
+        if (pose || joined || foot)
         {
             // FT4 corners are ordered top-left, top-right, bottom-left, bottom-right.
             // Keep the command's integer coordinates for the canonical VRAM draw.
             const float dx = joined ? ((i & 1U) ? owner.edges.right : owner.edges.left) : 0;
             const float dy = joined && i >= 2U ? owner.edges.bottom : 0;
+            const float z = foot ? -footZ : -1.0F;
             vertex.projected = {static_cast<float>(vertex.x) + owner.sub_x + dx,
                                 static_cast<float>(vertex.y) + owner.sub_y + dy,
-                                depth > 0.0F ? depth : -1.0F};
+                                depth > 0.0F ? depth : z};
         }
         else if (vertex.projected.depth != 0.0F)
         {

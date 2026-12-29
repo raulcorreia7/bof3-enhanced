@@ -28,6 +28,7 @@ struct DisplayPageState
     std::size_t post_count = 0U;
     bool light = false;
     bool light_sources = false;
+    bool column_emitted = false;
     bool material_normal = false;
     bool battle_reveal = false;
     bool battle_reveal_midpoint = false;
@@ -85,6 +86,7 @@ struct DisplayPageState
         light = true;
         light_sources = has_sources;
         light_tick = tick;
+        column_emitted = false;
         ClearAuxAttachments();
     }
 
@@ -223,23 +225,24 @@ struct GPUPresentConfig
                pages[page].light && (pages[page].environment.flags & SceneEnvFlagLeftStage) != 0U;
     }
 
-    void ClipScenery(SDL_Rect& clip, int extra) const noexcept
+    void ClipScenery(SDL_Rect& clip, int extra, int pan) const noexcept
     {
-        const bool scenery =
-            draw_bucket == psx::DrawBucket::FieldScene || draw_bucket == psx::DrawBucket::SceneBack;
+        const bool scenery = draw_bucket == psx::DrawBucket::FieldScene ||
+                             draw_bucket == psx::DrawBucket::SceneBack ||
+                             (pan && draw_bucket == psx::DrawBucket::BattleScene);
         if (!scenery || scenery_limits == 0 || extra <= 0 || clip.x != 0 ||
             clip.w != psx::kRetailViewportWidth + 2 * extra)
         {
             return;
         }
-        const auto inset = [extra](int units)
+        const auto inset = [](int units, int margin)
         {
             const int limit = units * SceneWingUnit;
-            return limit > 0 && limit < extra ? extra - limit : 0;
+            return limit > 0 && limit < margin ? margin - limit : 0;
         };
-        const int left = inset(scenery_limits & SceneWingMask);
+        const int left = inset(scenery_limits & SceneWingMask, extra + pan);
         clip.x += left;
-        clip.w -= left + inset(scenery_limits >> SceneWingBits);
+        clip.w -= left + inset(scenery_limits >> SceneWingBits, extra - pan);
     }
 
     LayerIsolationDebugMode layer_isolation_debug = LayerIsolationDebugMode::Composite;
@@ -255,6 +258,7 @@ struct GPUPresentConfig
     float last_weather_cam_x = 0.0F;
     float last_weather_cam_y = 0.0F;
     std::uint16_t last_weather_area_id = 0xFFFFU;
+    bool last_weather_in_battle = false;
     bool cam_delta_valid = false;
 
     // The paint stays stable when the last lamp crosses the edge of the view.
@@ -282,7 +286,9 @@ struct GPUPresentConfig
     [[nodiscard]] bool SceneEffectsEnabled() const noexcept
     {
         return radiance_cascades != 0 || soft_shadows != 0 || light_controls.Enabled() ||
-               field_effects.surface_sheen != 0 || render_overrides_scene;
+               field_effects.surface_sheen != 0 || field_effects.status_aura_fx != 0 ||
+               field_effects.spell_particles != 0 || field_effects.combat_particles != 0 ||
+               render_overrides_scene;
     }
 
     [[nodiscard]] bool PostNeedsDepth() const noexcept

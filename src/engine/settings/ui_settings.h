@@ -7,6 +7,8 @@ inline constexpr int kDefaultHUDOpacity = 45;
 inline constexpr int kMetricsHUDOff = 0;
 inline constexpr int kMetricsHUDSimple = 1;
 inline constexpr int kMetricsHUDDetailed = 2;
+inline constexpr int kClassicUIFont = 0;
+inline constexpr int kModernUIFont = 2;
 inline constexpr int kDefaultUIScalePercent = 100;
 inline constexpr int kMinUIScalePercent = 75;
 inline constexpr int kMaxUIScalePercent = 200;
@@ -22,8 +24,7 @@ struct UISettings
     int metrics_hud_mode = kMetricsHUDOff;
     int hud_opacity = kDefaultHUDOpacity;
     int hud_corner = 0;
-    // 0 = game (disc + pixel), 1 = pixel, 2 = modern (Inter), 3 = game_hq
-    int ui_font = 0;
+    int ui_font = kModernUIFont;
     int ui_scale_percent = kDefaultUIScalePercent;
     int ui_scale_x_percent = kDefaultUIScalePercent;
     int ui_scale_y_percent = kDefaultUIScalePercent;

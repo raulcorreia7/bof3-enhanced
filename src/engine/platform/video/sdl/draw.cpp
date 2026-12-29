@@ -120,6 +120,8 @@ void PushFragUniforms(SDL_GPUCommandBuffer* cmd, unsigned dither_scale, bool can
     constexpr std::uint32_t kOverlayLayerFlagBit = 1U << 15U;
     constexpr std::uint32_t kReducedFlashBit = 1U << 22U;
     constexpr std::uint32_t kGeneratedTextureBit = 1U << 23U;
+    constexpr std::uint32_t kWorldCoverageBit = 1U << 24U;
+    constexpr std::uint32_t kSpellWashBit = 1U << 25U;
     const std::uint32_t dither_off_x = static_cast<std::uint32_t>(offset_x_extra) & kTwoBitMask;
     const std::uint32_t tex_policy =
         static_cast<std::uint32_t>(ActiveGPU().present.texture_policy) & kTwoBitMask;
@@ -134,6 +136,13 @@ void PushFragUniforms(SDL_GPUCommandBuffer* cmd, unsigned dither_scale, bool can
     {
         ++tex_scale_shift;
     }
+    const auto& present = ActiveGPU().present;
+    const bool world_coverage = present.scene_layer == psx::SceneLayer::World &&
+                                (present.SceneEffectsEnabled() || present.field_effects.Enabled());
+    const bool spell_wash =
+        present.scene_layer == psx::SceneLayer::World &&
+        (present.light_controls.spell_impact_fx > 0 || present.flash_reduction ||
+         present.field_effects.spell_particles > 0 || present.light_controls.battle_modern_fx > 0);
     const std::uint32_t base_flags =
         canonical ? 0U
                   : ((ActiveGPU().present.color_24bit ? 1U : 0U) | (encoded_filter << 1U) |
@@ -141,6 +150,7 @@ void PushFragUniforms(SDL_GPUCommandBuffer* cmd, unsigned dither_scale, bool can
                      (DitherOverrideBits() << kDitherShift) | (use_msaa ? kMsaaFlagBit : 0U) |
                      (dither_off_x << kDitherOffShift) | (tex_policy << kTexPolicyShift) |
                      (is_overlay ? kOverlayLayerFlagBit : 0U) | pixel_smooth_bits |
+                     (world_coverage ? kWorldCoverageBit : 0U) | (spell_wash ? kSpellWashBit : 0U) |
                      (ActiveGPU().present.flash_reduction ? kReducedFlashBit : 0U) |
                      (run && run->generated ? kGeneratedTextureBit : 0U) | DioramaFragFlagBits());
     const std::uint32_t shader_flags =
@@ -459,6 +469,7 @@ FragUbo LightMaskUniforms(const FieldEnvironment& field, bool world, bool keyed,
     constexpr Uint32 kModernShadowMask = 1U << 5U;
     constexpr Uint32 kModernLightingSources = 1U << 6U;
     constexpr Uint32 kIndoorScene = 1U << 7U;
+    constexpr Uint32 kSpellImpact = 1U << 8U;
     const auto& present = ActiveGPU().present;
     const bool modern_shadows = present.light_controls.modern_shadows && present.soft_shadows != 0;
     const bool modern_lighting = present.light_controls.modern_lighting;
@@ -470,6 +481,8 @@ FragUbo LightMaskUniforms(const FieldEnvironment& field, bool world, bool keyed,
             kWorld | ((field.flags & SceneEnvFlagChrysm) != 0U ? kChrysm : 0U) |
             (all_lighting ? kAllLighting : 0U) | (battle_arena_sources ? kBattleArenaSources : 0U) |
             (present.light_controls.diorama_details ? kDioramaMaterialSources : 0U) |
+            (present.light_controls.spell_impact_fx && !present.flash_reduction ? kSpellImpact
+                                                                                : 0U) |
             (modern_shadows ? kModernShadowMask : 0U) |
             (modern_lighting ? kModernLightingSources : 0U) | (indoor_scene ? kIndoorScene : 0U);
     }
@@ -1225,14 +1238,23 @@ void TagLightEffect(std::span<GPUVertex> vertices, bool raised)
 constexpr int kLightActorAlpha = 192;
 constexpr auto kLightLampAlpha = kLightRaisedAlpha - 1;
 constexpr auto kLightOpaqueEffectAlpha = kLightLampAlpha - 1;
-constexpr int kLightMaxHeight = kLightOpaqueEffectAlpha - kLightActorAlpha - 1;
+// The opaque and mixed STP bands share a signed height encoding.
+// Codes below the anchor preserve rows under the boot during interpolation.
+constexpr int kLightActorMin = 136;
+constexpr int kLightActorOrigin = 168;
+static_assert(kLightActorMin > kLightFlameAlpha);
+static_assert(kLightActorMin > kSemiAlpha);
 
-void TagAnchoredVertices(std::span<GPUVertex> vertices, int anchor_y) noexcept
+void TagAnchoredVertices(std::span<GPUVertex> vertices, int anchor_y, int blend_offset = 0) noexcept
 {
     for (auto& vertex : vertices)
     {
-        const int height = std::clamp(anchor_y - vertex.y, 0, kLightMaxHeight);
-        vertex.a = static_cast<std::uint8_t>(kLightActorAlpha + height);
+        const bool measured = vertex.projected.depth < -1.0F;
+        const int origin = measured ? kLightActorOrigin : kLightActorAlpha;
+        const int lower = measured ? kLightActorMin : kLightActorAlpha;
+        const auto tag =
+            std::clamp(origin + anchor_y - vertex.y, lower, kLightOpaqueEffectAlpha - 1);
+        vertex.a = static_cast<std::uint8_t>(tag - blend_offset);
     }
 }
 
@@ -1283,6 +1305,11 @@ void TagLightVertices(std::span<GPUVertex> vertices, bool semi, const SDL_Rect& 
         }
         else
         {
+            if (owner.anchored && !owner.raised)
+            {
+                // In mixed STP cells only opaque texels own the actor mask.
+                TagAnchoredVertices(vertices, owner.anchor_y, kSemiAlpha);
+            }
             TagLightEffect(vertices, owner.raised);
         }
         return;
@@ -1340,6 +1367,7 @@ void PrepareLightVertices(std::size_t n_verts, bool is_textured, bool is_semi, c
     if (is_textured && n_verts > 0 && collect_fixtures &&
         gpu.present.scene_layer == psx::SceneLayer::World &&
         (is_semi || verts.front().a == kLightLampAlpha ||
+         (verts.front().a == kOpaqueAlpha && verts.front().clut == kEnamelClut) ||
          (verts.front().a == kLightRaisedAlpha &&
           (verts.front().clut == kFlameClut || verts.front().clut == kBeaconClut ||
            verts.front().clut == kEnamelClut))))
@@ -1512,11 +1540,11 @@ void AppendWidescreenBackdropWings(const GPUVertex* vertices, std::size_t vertex
         return;
     }
     constexpr std::size_t kCornerBR = 3U;
-    EmitWideWingQuad(-extra - quad->extents.draw_offset_x, quad->extents.min_x, quad->extents.min_y,
-                     quad->extents.max_y, *quad->corners[0], *quad->corners[2], is_semi);
-    EmitWideWingQuad(quad->extents.max_x, kWideBaseWidth + extra - quad->extents.draw_offset_x,
-                     quad->extents.min_y, quad->extents.max_y, *quad->corners[1],
-                     *quad->corners[kCornerBR], is_semi);
+    const int origin = quad->extents.draw_offset_x + StageOffset(extra).x;
+    EmitWideWingQuad(-extra - origin, quad->extents.min_x, quad->extents.min_y, quad->extents.max_y,
+                     *quad->corners[0], *quad->corners[2], is_semi);
+    EmitWideWingQuad(quad->extents.max_x, kWideBaseWidth + extra - origin, quad->extents.min_y,
+                     quad->extents.max_y, *quad->corners[1], *quad->corners[kCornerBR], is_semi);
 }
 
 template <typename Point>
@@ -1764,8 +1792,12 @@ bool IsHwBlendMode(PsxBlendMode mode) noexcept
            mode == PsxBlendMode::HwSub || mode == PsxBlendMode::HwMix50;
 }
 
-void DrawBatchToTarget(SDL_GPUCommandBuffer* cmd, const BatchTargetSpec& spec)
+void DrawBatchToTarget(SDL_GPUCommandBuffer* cmd, const BatchTargetSpec& target)
 {
+    auto spec = target;
+    const auto pan = StageOffset(spec.offset_x_extra);
+    spec.offset_x_extra += pan.x;
+    spec.offset_y_extra += pan.y;
     const bool use_msaa = spec.msaa_target != nullptr && ActiveGPU().res.psx_msaa_pipes[0];
     const bool use_msaa_blend = use_msaa && spec.needs_dst && spec.msaa_dst_tex != nullptr &&
                                 static_cast<bool>(ActiveGPU().res.psx_msaa_blend_pipe);
@@ -1868,20 +1900,11 @@ SDL_Rect VerticesBoundsInClip(const GPUVertex* verts, std::size_t count, int off
         AccumulateVertexBounds<0>({verts, count}, units, min_x, max_x, min_y, max_y);
     }
     const auto& gpu = ActiveGPU();
-    const SDL_Rect raw{min_x + gpu.draw_offset_x + offset_x_extra, min_y + gpu.draw_offset_y,
-                       max_x - min_x + 1, max_y - min_y + 1};
+    const auto pan = StageOffset(offset_x_extra);
+    const SDL_Rect raw{min_x + gpu.draw_offset_x + offset_x_extra + pan.x,
+                       min_y + gpu.draw_offset_y + pan.y, max_x - min_x + 1, max_y - min_y + 1};
     SDL_Rect clipped{};
     return SDL_GetRectIntersection(&raw, &clip, &clipped) ? clipped : SDL_Rect{0, 0, 0, 0};
-}
-
-SDL_Rect BatchWideClip(int extra) noexcept
-{
-    const auto& gpu = ActiveGPU();
-    const int margin = gpu.batch.clip_to_viewport ? 0 : extra;
-    SDL_Rect clip = WideScissorRect(gpu.batch.scissor, margin);
-    gpu.present.ClipScenery(clip, margin);
-    clip.x += extra - margin;
-    return clip;
 }
 
 bool NeedsHwBlendSnap5(const GPUContext& gpu) noexcept;
@@ -2162,8 +2185,9 @@ StretchWidescreenSpellOverlay(const std::array<GPUVertex, kQuadVertices>& vertic
         return std::nullopt;
     }
     std::array<GPUVertex, kQuadVertices> stretched = vertices;
-    const auto left_x = static_cast<std::int16_t>(-extra - extents.draw_offset_x);
-    const auto right_x = static_cast<std::int16_t>(kWideBaseWidth + extra - extents.draw_offset_x);
+    const int origin = extents.draw_offset_x + StageOffset(extra).x;
+    const auto left_x = static_cast<std::int16_t>(-extra - origin);
+    const auto right_x = static_cast<std::int16_t>(kWideBaseWidth + extra - origin);
     for (GPUVertex& v : stretched)
     {
         if (v.x == extents.min_x)
@@ -2589,7 +2613,15 @@ extern "C"
         auto& motion = ActiveGPU().motion_state.motion;
         motion.sources = {};
         motion.pending_preproj = {};
-        motion.pending_sprite_depth = 0.0F;
+        psx::FieldProjection projection{};
+        const auto& present = ActiveGPU().present;
+        const auto& lights = present.light_controls;
+        if (motion.owner.anchored && present.scene_layer == psx::SceneLayer::World &&
+            (lights.diorama_details || (lights.modern_shadows && present.soft_shadows != 0)))
+        {
+            psx::FindProjection(packets, &projection);
+        }
+        motion.pending_sprite_depth = projection.sprite_depth;
         motion.owner_part = 0;
         const auto code = static_cast<std::uint8_t>((packets[0] >> kTopByteShift) & kByteMask);
         if ((code & kPrimLineFlag) == 0 && (code & kPrimTriangle) != 0)

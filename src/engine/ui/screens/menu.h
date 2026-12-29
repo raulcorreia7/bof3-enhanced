@@ -29,6 +29,7 @@ using NavMask = std::uint16_t;
 inline constexpr std::size_t kMaxMenuTabs = 6U;
 inline constexpr std::size_t kDefaultGridColumns = 5U;
 inline constexpr std::size_t kMaxMenuFooterHints = 6U;
+inline constexpr char kCompareKey[] = "Space";
 
 enum class PageLayoutKind : std::uint8_t
 {
@@ -48,6 +49,23 @@ enum class MenuInteraction : std::uint8_t
     Rows,
 };
 
+enum class PackStatusLabel : std::uint8_t
+{
+    Active,
+    Disabled,
+    NeedsRestart,
+    PendingDiscovery,
+    Conflict,
+    Error,
+};
+
+struct PackSwitch
+{
+    std::string_view type;
+    PackStatusLabel status = PackStatusLabel::Disabled;
+    bool on = false;
+};
+
 struct Row
 {
     enum class Kind : std::uint8_t
@@ -64,6 +82,7 @@ struct Row
     std::string label;
     std::string help;
     std::vector<std::string> badges;
+    PackSwitch pack{};
     int min = 0;
     int max = 1;
     int step = 1;
@@ -246,6 +265,18 @@ struct MenuState
     int step_multiplier = 1;
     int grid_action = 0;
     bool modified_only = false;
+    bool live_preview = false;
+    bool showing_before = false;
+
+    [[nodiscard]] bool SupportsPreview() const noexcept
+    {
+        const auto page = CurrentPageID();
+        return page == "display" || page.starts_with("display.") || page == "system.mods" ||
+               page == "system.mod_store" || page.starts_with("mod.");
+    }
+
+    [[nodiscard]] bool Previewing() const noexcept { return live_preview && SupportsPreview(); }
+
     bool dialog = false;
     int dialog_btn = 0;
     std::string dialog_text;
@@ -585,6 +616,7 @@ struct Layout
     Rect help_bar;
     Rect footer;
     Rect back;
+    Rect preview;
     std::array<Rect, kMaxMenuTabs> tabs{};
     std::vector<RowBox> rows;
     std::vector<Rect> grid_cards;

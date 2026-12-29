@@ -864,6 +864,7 @@ void ApplyLookPreset(Settings& settings, int preset) noexcept
         return;
     }
     const LookPresetSpec& p = *it;
+    settings.ui_font = p.preset == LookPreset::Vanilla ? kClassicUIFont : kModernUIFont;
     settings.internal_res = p.internal_res;
     settings.aspect_mode = p.aspect_mode;
     if (p.widescreen_mode)
@@ -1227,6 +1228,7 @@ void ApplyVanillaSettings(Settings& settings) noexcept
             ResetVanillaSetting(spec, settings);
         }
     }
+    settings.ui_font = kClassicUIFont;
     settings.internal_res = kInternalRes1x;
     settings.aspect_mode = static_cast<int>(platform::gfx::AspectMode::FitCrt);
     settings.widescreen_mode = static_cast<int>(WidescreenMode::Off);

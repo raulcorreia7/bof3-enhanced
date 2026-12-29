@@ -298,6 +298,24 @@ void TestFieldCameraSampling()
     history.Reset();
     CHECK((!history.HasPair() && !history.At(11U)));
     CHECK(history.Epoch() == 2U);
+
+    // R1 advances in 22-unit steps and returns to the 45 degree heading.
+    // Starting, holding and releasing must each retain the two-VBlank cadence.
+    constexpr std::int16_t kRestYaw = 512;
+    constexpr int kLookStep = 22;
+    Bof3FieldCamera pose{};
+    pose.yaw = kRestYaw;
+    std::uint64_t tick = 0;
+    history.Record({pose, tick});
+    for (const int step : {0, kLookStep, 0, -kLookStep, 0})
+    {
+        ++pose.frame;
+        tick += 2U;
+        pose.yaw = static_cast<std::int16_t>(pose.yaw + step);
+        history.Record({pose, tick});
+        const auto half = history.At(tick - 1U);
+        CHECK((history.HasPair() && half && half->yaw == pose.yaw - step / 2));
+    }
 }
 
 void TestFieldCameraCuts()
@@ -327,6 +345,9 @@ void TestFieldCameraCuts()
     next.scene = 1;
     cut(next, 12U);
     next.scene = 0;
+    constexpr std::int16_t kEighthTurn = 512;
+    next.yaw = kEighthTurn;
+    cut(next, 12U);
     next.yaw = 2048;
     cut(next, 12U);
     next.yaw = 0;

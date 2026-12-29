@@ -218,6 +218,7 @@ void NotifyStartSnapshotRestored(Session& app, runtime::Machine& machine)
     {
         ui->sync_restored_rng(machine, &app.settings, app.options.vanilla);
     }
+    app.feedback.StopAll();
     app.Audio().Flush();
     app.Audio().ArmSmoothRamp();
     app.overlay.ResetRewindHistory(machine.VSync());

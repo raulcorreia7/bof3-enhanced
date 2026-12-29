@@ -1,4 +1,5 @@
 import psx_texel;
+import light_coverage;
 
 struct BattleActorUboData
 {
@@ -11,7 +12,7 @@ struct BattleActorUboData
 float4 main(PsxVertOut v) : SV_Target0
 {
     // Only opaque textured battle combatant pixels participate in behind-occluder reveal.
-    if (v.textureMode == 0u || v.vertexColor.a < 0.75)
+    if (v.textureMode == 0u || semiTransparentTag(v.vertexColor.a))
         discard;
     int2 resolved = int2(resolveTexelAt(v, int2(floor(resolveAuxStableUV(v)))));
     float4 texel = fetchResolvedTexel(v, resolved);

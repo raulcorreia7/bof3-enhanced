@@ -50,6 +50,7 @@ DEV_ROOM = 190
 WORKER_OPERATOR = 7
 BULLY = 23
 GAZER = 28
+GAIST = 35
 AMMONITE = 38
 MANMO = 49
 DRAGON_LORD = 52
@@ -59,6 +60,7 @@ BATTLE_INTROS = {
     WORKER_OPERATOR: (5100, 0, 0),  # The crane approach runs without dialogue input.
     BULLY: (7100, 4050, 2050),
     GAZER: (5720, 4800, 240),
+    GAIST: (7500, 4090, 1450),
     AMMONITE: (8620, 5500, 1700),
     MANMO: (7100, 4050, 1450),
     DRAGON_LORD: (8050, 3980, 2920),
@@ -115,8 +117,14 @@ class Stage(NamedTuple):
         elapsed = 0
         if (timing := BATTLE_INTROS.get(self.encounter)) and timing[2]:
             _, start, duration = timing
-            intro = f"wait vblanks {start}\npress cross every 18 for {duration}\n"
+            dialogue = f"press cross every 18 for {duration}\n"
+            intro = f"wait vblanks {start}\n{dialogue}"
             elapsed = start + duration
+            if self.encounter == GAIST:
+                # The transformation dialogue starts after Ryu walks between the torches.
+                approach = 105
+                intro += f"hold down right for {approach}\n{dialogue}"
+                elapsed += approach + duration
         if self.area == TRAIN_ESCAPE:
             # The first movement reveals the Whelp's cage behind the engine.
             intro = "wait vblanks 4090\nhold right for 8\n"

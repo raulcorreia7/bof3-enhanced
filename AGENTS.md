@@ -14,7 +14,9 @@
   `cmake --build --preset linux-x64 --target all_verify_interface_header_sets -j`,
   `ctest --preset linux-x64 --output-on-failure`, and `make lint` before reporting done.
 - When touching rendering, overlays, input, or boot/gameplay paths, capture and visually inspect
-  offscreen Vulkan screenshots (`--headless --shot ...`) against a real disc image.
+  offscreen Vulkan screenshots (`--headless --shot ...`) against a real disc image, and embed
+  before/after visual previews in the pull request description. Structured preview bundles for the
+  public `bof3-status` `/previews/` dashboard follow the `schema = 1` `manifest.json` contract.
 - Code comments and docstrings (C, C++, Luau, Python) must explain **what** a symbol or invariant
   does in domain terms (and **why** where non-obvious), never narrating **how** the code works
   step-by-step.
@@ -53,11 +55,11 @@
   game backends in C++ under `src/` with narrow C ABI headers for external consumers. Reserve Rust
   strictly for application-level consumers (CLIs, editors, packaging/inspection tools, and
   `tools/reference/`). See [docs/coding-style.md](docs/coding-style.md#language-and-abi-boundary).
-- **Optional packs and validator:** `tools/mods/validate_bundle.py` validates selectable `.pk4`
-  packs (including hybrid script+asset packs and standalone `movie = true` / `media = true` packs)
-  up to 256 MiB and 1,024 entries. The legacy `themes.pk4` bundle is retired; custom user
-  `theme = "theme.toml"` packs remain supported. Check Luau SDK changes with
-  `python3 tools/check_luau.py` against `sdk/luau/bof3.d.luau`.
+- **Optional packs and validator:** `tools/mods/validate_bundle.py` validates selectable `.zip`
+  packs (with legacy `.pk4` read-only fallback; `.zip` takes precedence over `.pk4` for the same
+  pack ID), including hybrid script+asset packs and standalone `movie = true` / `media = true` packs
+  up to 256 MiB and 1,024 entries. Custom user `theme = "theme.toml"` packs are supported. Check
+  Luau SDK changes with `python3 tools/check_luau.py` against `sdk/luau/bof3.d.luau`.
 - **Localization and pixel font:** `src/engine/localization.{h,cpp}` supports flat and nested TOML
   catalogs (`[strings]`, `[game]`, `[master]`, `[area]`), `localization/` subfolders, and live
   hot-reload. `src/games/bof3/text/text_aliases.{h,cpp}` maps semantic game keys (`game.item.*`,
@@ -73,8 +75,9 @@
   matching `tools/check_release_assets.py`. `src/engine/core/build_info.h` embeds Engine, Game
   module (version, commit, ABI), and Decomp commits surfaced in `--version`, `--build-info`,
   `--doctor`, Settings, and Dev Room Diagnostics. `ModManager::Install` and `ModStore` handle
-  in-place pack replacement and stale `bof3-<id>.pk4` cleanup. `display.opening_movie` selects
-  `auto`, `native`, `720`, `1080`, or `1440` when an optional 60fps movie pack is installed.
+  in-place `.zip` pack replacement and stale `bof3-<id>.zip` / legacy `bof3-<id>.pk4` cleanup.
+  `display.opening_movie` selects `auto`, `native`, `720`, `1080`, or `1440` when an optional 60fps
+  movie pack is installed.
 - **Android client and touch controls:** Packaging and launcher sources live under `android/` (see
   [Android cross-build](docs/building.md#android-cross-build)). Run `make android-test` after
   changing importer, manifest, resource, or packaging code, and `make android` to build and verify

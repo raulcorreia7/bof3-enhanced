@@ -12,6 +12,7 @@
 namespace platform::gfx
 {
 
+inline constexpr std::uint16_t kInfernoModule = 0x17FU;
 inline constexpr std::size_t kDragonFormPaletteCount = 26U;
 inline constexpr std::size_t kStatBuffPaletteCount = 4U;
 
@@ -212,6 +213,8 @@ MapOptionalScreenToVisualCoord(std::int16_t raw_x, std::int16_t raw_y, std::int1
                                                  const VisualViewportCoord& to,
                                                  float fallback_rad) noexcept;
 
+void EmitInfernoColumn(const VisualViewportCoord& foot, float height, float shade, int level,
+                       int particles) noexcept;
 [[nodiscard]] VisualMotifDesc MakeBurstMotif(const VisualViewportCoord& anchor,
                                              const ParticleEmitParams& primary) noexcept;
 [[nodiscard]] VisualMotifDesc MakePillarAndGlimmerMotif(const VisualViewportCoord& anchor,

@@ -19,6 +19,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <format>
+#include <iterator>
 #include <optional>
 #include <span>
 #include <string>
@@ -88,6 +89,13 @@ namespace layout = bof3::detail;
 static_assert(
     []
     {
+        for (const char* name : kDevAreaNames)
+        {
+            if (name == nullptr || name[0] == '\0')
+            {
+                return false;
+            }
+        }
         int previous = -1;
         for (const auto& view : kFieldViews)
         {
@@ -101,13 +109,42 @@ static_assert(
         for (const auto& fight : kDevScriptedEncounters)
         {
             if (fight.id != index++ || fight.area < 0 || fight.area >= AREA_COUNT ||
-                fight.scroll_mode <= 0 || fight.scroll_mode >= BATTLE_ENC_COUNT)
+                fight.scroll_mode <= 0 || fight.scroll_mode >= BATTLE_ENC_COUNT ||
+                fight.label == nullptr || fight.label[0] == '\0' || fight.x < 0.0 || fight.y < 0.0)
             {
                 return false;
             }
         }
+        for (const char* name : kDevShopNames)
+        {
+            if (name == nullptr || name[0] == '\0')
+            {
+                return false;
+            }
+        }
+        for (const DevMasterCatalog& master : kDevMasters)
+        {
+            if (master.name == nullptr || master.name[0] == '\0')
+            {
+                return false;
+            }
+            for (int i = 0; i < kDevRoomMasterSkillCount; ++i)
+            {
+                const bool empty = master.skill_ability[i] == 0;
+                if (empty != (master.skill_level[i] == 0) ||
+                    (!empty &&
+                     (master.skill_ability[i] < 0 || master.skill_ability[i] >= ABILITY_COUNT)))
+                {
+                    return false;
+                }
+            }
+        }
         return true;
     }());
+static_assert(std::size(kDevAreaNames) == AREA_COUNT);
+static_assert(std::size(kDevScriptedEncounters) == BATTLE_ENC_COUNT - 1);
+static_assert(std::size(kDevShopNames) == SHOP_COUNT);
+static_assert(std::size(kDevMasters) == MASTER_COUNT);
 
 constexpr int kDevEncounterBlockBytes = 0x488;
 constexpr int kDevEncounterEnemiesOffset = 0x48;
@@ -118,15 +155,18 @@ constexpr int kDevBaseWorldAreas = 38;
 constexpr int kDevLastWorld = 4;
 constexpr int kDevEmiPathCap = 64;
 constexpr int kDevAbilityTypeMask = 0x3;
-constexpr int kDevBonusDefenseIndex = 3;
-constexpr int kDevBonusAgilityIndex = 4;
-constexpr int kDevBonusIntelligenceIndex = 5;
 constexpr int kDevMaxEnemyHp = 65535;
 constexpr int kDevMaxBgmID = 255;
 constexpr int kDevMaxEncounterSteps = 65535;
 constexpr int kDevBattleUpdateStep = 2;
-
+constexpr int kDevMaxItemCount = 255;
+constexpr int kItemDropCategoryShift = 8;
+constexpr s32 kItemDropIdMask = 0xFF;
 constexpr int kMaxEnemyLevel = 255;
+
+static_assert(kDevEnemyRecordSlots == ENCOUNTER_ENEMY_COUNT);
+static_assert(kDevEncounterEnemiesOffset + kDevEnemyRecordSlots * sizeof(Enemy) ==
+              kDevEncounterBlockBytes);
 
 struct DevRoomPartySnapshot
 {
@@ -144,8 +184,7 @@ std::vector<CatalogAsset> s_disc_assets;
 char s_disc_serial[runtime::kDevRoomNameChars] = {};
 char s_disc_text[runtime::kDevRoomNameMax] = {};
 std::vector<CatalogEnemy> s_live_enemies;
-int s_live_enemy_area = -2;
-bool s_live_enemies_ready = false;
+std::optional<int> s_live_enemy_area;
 
 bool ValidItemCategory(int category)
 {
@@ -199,22 +238,28 @@ void DecodeEnemyName(const Enemy& enemy, char* out, std::size_t cap)
 const bof3::EmiTocEntry* FindEncounterBlockEntry(const std::vector<bof3::EmiTocEntry>& toc,
                                                  std::size_t archive_size);
 
-psx::IDiscSource* FieldDisc()
+void FormatAreaArchivePath(int area, char* out, std::size_t cap)
 {
-    return DiscSource() != nullptr ? DiscSource() : psx::AttachedDisc();
+    const int world = std::min(area / kDevBaseWorldAreas, kDevLastWorld);
+    std::snprintf(out, cap, "BIN/WORLD%02d/AREA%03d.EMI", world, area);
 }
 
-std::optional<std::vector<std::uint8_t>> LoadAreaArchive(int area,
-                                                         std::vector<bof3::EmiTocEntry>& toc)
+psx::IDiscSource* FieldDisc()
 {
-    if (FieldDisc() == nullptr || area < 0 || area >= AREA_COUNT)
+    psx::IDiscSource* disc = DiscSource();
+    return disc != nullptr ? disc : psx::AttachedDisc();
+}
+
+std::optional<std::vector<std::uint8_t>>
+LoadAreaArchiveFromDisc(psx::IDiscSource* disc, int area, std::vector<bof3::EmiTocEntry>& toc)
+{
+    if (disc == nullptr || area < 0 || area >= AREA_COUNT)
     {
         return std::nullopt;
     }
-    const int world = std::min(area / kDevBaseWorldAreas, kDevLastWorld);
     char path[kDevEmiPathCap] = {};
-    std::snprintf(path, sizeof(path), "BIN/WORLD%02d/AREA%03d.EMI", world, area);
-    std::optional<std::vector<std::uint8_t>> archive = FieldDisc()->ReadFile(path);
+    FormatAreaArchivePath(area, path, sizeof(path));
+    std::optional<std::vector<std::uint8_t>> archive = disc->ReadFile(path);
     if (!archive || !bof3::ParseEmiToc(*archive, toc))
     {
         return std::nullopt;
@@ -222,15 +267,35 @@ std::optional<std::vector<std::uint8_t>> LoadAreaArchive(int area,
     return archive;
 }
 
+std::optional<std::vector<std::uint8_t>> LoadAreaArchive(int area,
+                                                         std::vector<bof3::EmiTocEntry>& toc)
+{
+    return LoadAreaArchiveFromDisc(FieldDisc(), area, toc);
+}
+
 // Area EMI graphics are 32x32 halfword blocks, stored left to right in sector order.
 // Only the two field sheets and their matching palette rows belong to the Sanctuary.
 constexpr u32 kTerrainSheet = 0x0A081000U;
 constexpr u32 kActorSheet = 0x0E001000U;
+constexpr int kSheetWidth = 512;
+constexpr int kSheetHeight = 256;
 constexpr int kBlockSize = 32;
 constexpr int kBlocksPerRow = 16;
-constexpr std::size_t kSheetBytes = 512U * 256U * sizeof(u16);
+constexpr std::size_t kSheetBytes =
+    static_cast<std::size_t>(kSheetWidth) * kSheetHeight * sizeof(u16);
+constexpr int kSheetBlockWords = kBlockSize * kBlockSize / 2;
+constexpr int kSheetDescriptorXShift = 24;
+constexpr int kSheetDescriptorYShift = 16;
+constexpr u32 kSheetDescriptorCoordMask = 0xFFU;
+constexpr u16 kEmiCopyType = 0;
+constexpr u16 kEmiGraphicsType = 3;
 constexpr int kActorPaletteRow = 16;
 constexpr int kTerrainPaletteRow = 3;
+
+static_assert(kSheetWidth == kBlocksPerRow * kBlockSize);
+static_assert(kSheetHeight % kBlockSize == 0);
+static_assert(kSheetBlockWords * sizeof(u32) == kBlockSize * kBlockSize * sizeof(u16));
+static_assert(kSheetBytes % (kSheetBlockWords * sizeof(u32)) == 0);
 
 struct AreaArt
 {
@@ -250,9 +315,11 @@ void UploadFieldSheet(const AreaArt& art, bool actors)
         GFX_PaletteCopy(first + static_cast<int>(i));
     }
     const u32 descriptor = actors ? kActorSheet : kTerrainSheet;
-    const int left = static_cast<int>(descriptor >> 24U) * kBlockSize;
-    const int top = static_cast<int>((descriptor >> 16U) & 0xFFU) * kBlockSize;
-    std::array<u32, kBlockSize * kBlockSize / 2> block{};
+    const int left = static_cast<int>(descriptor >> kSheetDescriptorXShift) * kBlockSize;
+    const int top =
+        static_cast<int>((descriptor >> kSheetDescriptorYShift) & kSheetDescriptorCoordMask) *
+        kBlockSize;
+    std::array<u32, kSheetBlockWords> block{};
     for (std::size_t i = 0; i < art.sheet.size() / sizeof(block); ++i)
     {
         RECT rect{static_cast<s16>(left + static_cast<int>(i % kBlocksPerRow) * kBlockSize),
@@ -263,30 +330,37 @@ void UploadFieldSheet(const AreaArt& art, bool actors)
     }
 }
 
+std::span<const u8> FindTocPart(std::span<const u8> archive,
+                                const std::vector<bof3::EmiTocEntry>& toc, u32 load_arg, u16 type)
+{
+    for (const bof3::EmiTocEntry& row : toc)
+    {
+        if (row.load_arg == load_arg && row.type == type && row.data_offset <= archive.size() &&
+            row.size <= archive.size() - row.data_offset)
+        {
+            return archive.subspan(row.data_offset, row.size);
+        }
+    }
+    return {};
+}
+
 bool InstallFieldArt(int area, bool actors, std::size_t min_rows = 1)
 {
+    psx::IDiscSource* const disc = FieldDisc();
     std::vector<bof3::EmiTocEntry> toc;
-    const auto archive = LoadAreaArchive(area, toc);
+    const auto archive = LoadAreaArchiveFromDisc(disc, area, toc);
     if (!archive)
     {
         return false;
     }
-    const auto part = [&](u32 dest, u16 type = 0) -> std::span<const u8>
-    {
-        for (const auto& row : toc)
-        {
-            if (row.load_arg == dest && row.type == type && row.data_offset <= archive->size() &&
-                row.size <= archive->size() - row.data_offset)
-            {
-                return std::span(*archive).subspan(row.data_offset, row.size);
-            }
-        }
-        return {};
-    };
     const AreaArt art{
-        part(actors ? kActorSheet : kTerrainSheet, 3),
-        part(actors ? AREA_PALETTE_ARENA_ROW(kActorPaletteRow) : AREA_PALETTE_ARENA_33E00),
-        part(PSX_ARENA_SCENES), part(AREA_SCRIPT_TABLE), part(PSX_ARENA_ENCOUNTER)};
+        FindTocPart(*archive, toc, actors ? kActorSheet : kTerrainSheet, kEmiGraphicsType),
+        FindTocPart(*archive, toc,
+                    actors ? AREA_PALETTE_ARENA_ROW(kActorPaletteRow) : AREA_PALETTE_ARENA_33E00,
+                    kEmiCopyType),
+        FindTocPart(*archive, toc, PSX_ARENA_SCENES, kEmiCopyType),
+        FindTocPart(*archive, toc, AREA_SCRIPT_TABLE, kEmiCopyType),
+        FindTocPart(*archive, toc, PSX_ARENA_ENCOUNTER, kEmiCopyType)};
     const std::size_t max_rows = actors ? AREA_PALETTE_BATL_OVR_ROW - kActorPaletteRow
                                         : kActorPaletteRow - kTerrainPaletteRow;
     if (art.sheet.size() != kSheetBytes || art.palette.size() < min_rows * AREA_PALETTE_ROW ||
@@ -312,30 +386,10 @@ bool InstallFieldArt(int area, bool actors, std::size_t min_rows = 1)
         g_Scripts = AREA_SCRIPT_TABLE;
         Runtime().scene_script_bytes = art.scripts.size();
         Runtime().chamber_cast =
-            FieldBattleEntries(*FieldDisc(), static_cast<unsigned>(area), part(kFieldSetupProgram));
+            FieldBattleEntries(*disc, static_cast<unsigned>(area),
+                               FindTocPart(*archive, toc, kFieldSetupProgram, kEmiCopyType));
     }
     UploadFieldSheet(art, actors);
-    return true;
-}
-
-bool LoadEncounterBlockIntoRamImpl(int area)
-{
-    std::vector<bof3::EmiTocEntry> toc;
-    const auto archive = LoadAreaArchive(area, toc);
-    if (!archive)
-    {
-        return false;
-    }
-    const bof3::EmiTocEntry* block = FindEncounterBlockEntry(toc, archive->size());
-    if (block == nullptr)
-    {
-        return false;
-    }
-    const u8* src = archive->data() + block->data_offset;
-    std::memcpy(ENCOUNTER_FORMATIONS, src,
-                static_cast<std::size_t>(kDevFormationSlots) * sizeof(EncounterFormation));
-    std::memcpy(ENCOUNTER_ENEMIES, src + kDevEncounterEnemiesOffset,
-                static_cast<std::size_t>(kDevEnemyRecordSlots) * sizeof(Enemy));
     return true;
 }
 
@@ -391,9 +445,7 @@ bool BuildCatalogEnemyRow(const Enemy& enemy, const EncounterFormation* formatio
     const auto drop = (s32)enemy.drops[0].item;
     if (drop != 0)
     {
-        constexpr int kDropCategoryShift = 8;
-        constexpr s32 kDropIdMask = 0xFF;
-        DecodeItemName(drop >> kDropCategoryShift, drop & kDropIdMask, row.drop_name,
+        DecodeItemName(drop >> kItemDropCategoryShift, drop & kItemDropIdMask, row.drop_name,
                        sizeof(row.drop_name));
     }
     return true;
@@ -423,9 +475,8 @@ const std::vector<CatalogEnemy>& EnemyCatalog()
         return s_disc_enemies;
     }
     const int area = FieldDataLoaded() ? (int)g_GameAreaId : -1;
-    if (!s_live_enemies_ready || s_live_enemy_area != area)
+    if (s_live_enemy_area != area)
     {
-        s_live_enemies_ready = true;
         s_live_enemy_area = area;
         RebuildLiveEnemies(area);
     }
@@ -445,12 +496,11 @@ const CatalogEnemy* CurrentCatalogEnemy(int index)
 const bof3::EmiTocEntry* FindEncounterBlockEntry(const std::vector<bof3::EmiTocEntry>& toc,
                                                  std::size_t archive_size)
 {
-    constexpr std::uint32_t kEncounterAddress = 0x800E4000U;
     for (const bof3::EmiTocEntry& entry : toc)
     {
-        if (entry.type == 0 && entry.load_arg == kEncounterAddress &&
-            entry.size >= (std::uint32_t)kDevEncounterBlockBytes &&
-            std::cmp_less_equal(entry.data_offset + entry.size, archive_size))
+        if (entry.type == kEmiCopyType && entry.load_arg == PSX_ARENA_ENCOUNTER &&
+            entry.size >= static_cast<std::uint32_t>(kDevEncounterBlockBytes) &&
+            entry.data_offset <= archive_size && entry.size <= archive_size - entry.data_offset)
         {
             return &entry;
         }
@@ -506,16 +556,12 @@ void LoadDiscCatalog(psx::IDiscSource* disc)
     CopyText(s_disc_text, sizeof(s_disc_text), disc_text.c_str());
     for (int area = 0; area < AREA_COUNT; ++area)
     {
-        const int world = std::min(area / kDevBaseWorldAreas, kDevLastWorld);
         char path[kDevEmiPathCap] = {};
-        std::snprintf(path, sizeof(path), "BIN/WORLD%02d/AREA%03d.EMI", world, area);
-        const std::optional<std::vector<std::uint8_t>> archive = disc->ReadFile(path);
-        if (!archive)
-        {
-            continue;
-        }
+        FormatAreaArchivePath(area, path, sizeof(path));
         std::vector<bof3::EmiTocEntry> toc;
-        if (!bof3::ParseEmiToc(*archive, toc))
+        const std::optional<std::vector<std::uint8_t>> archive =
+            LoadAreaArchiveFromDisc(disc, area, toc);
+        if (!archive)
         {
             continue;
         }
@@ -762,23 +808,6 @@ bool DevRoomGiveItem(int category, int item, int count)
     return InventoryEdit(category, item, count) >= 0;
 }
 
-bool DevRoomGiveAllItemsImpl()
-{
-    for (int category = ITEM_CATEGORY_ITEM; category <= ITEM_CATEGORY_VITAL; ++category)
-    {
-        const int limit = ItemCategoryLimit(category);
-        for (int id = 1; id < limit; ++id)
-        {
-            const int count = category == ITEM_CATEGORY_VITAL ? 1 : 255;
-            if (InventoryEdit(category, id, count) < 0)
-            {
-                return false;
-            }
-        }
-    }
-    return true;
-}
-
 bool LearnAbilityFor(int character_index, int ability_id)
 {
     if (character_index < 0 || character_index >= CHAR_INDEX_COUNT || ability_id <= 0 ||
@@ -809,11 +838,6 @@ bool LearnAbilityFor(int character_index, int ability_id)
     }
     SyncCharacterMirror(character_index);
     return true;
-}
-
-bool DevRoomLearnAbility(int character_index, int ability_id)
-{
-    return LearnAbilityFor(character_index, ability_id);
 }
 
 bool DevRoomEquipAbility(int character_index, int ability_id)
@@ -870,60 +894,6 @@ bool DevRoomRemoveCharacter(int character_index)
     return QueueCharacter(character_index, PendingKind::Remove);
 }
 
-bool DevRoomHealPartyImpl()
-{
-    for (auto& chr : g_SaveData.characters)
-    {
-        if (chr.stats.max_hp > 0)
-        {
-            chr.hp = chr.stats.max_hp;
-            chr.ap = chr.stats.max_ap;
-        }
-    }
-    for (auto& member : g_Game.members)
-    {
-        Character& chr = member.chr;
-        if (chr.stats.max_hp > 0)
-        {
-            chr.hp = chr.stats.max_hp;
-            chr.ap = chr.stats.max_ap;
-        }
-    }
-    return true;
-}
-
-bool DevRoomRefillPartyApImpl()
-{
-    for (auto& chr : g_SaveData.characters)
-    {
-        if (chr.stats.max_hp > 0)
-        {
-            chr.ap = chr.stats.max_ap;
-        }
-    }
-    for (auto& member : g_Game.members)
-    {
-        Character& chr = member.chr;
-        if (chr.stats.max_hp > 0)
-        {
-            chr.ap = chr.stats.max_ap;
-        }
-    }
-    return true;
-}
-
-bool DevRoomMaxZennyImpl()
-{
-    PartyEditorWriteZenny(kDevZennyMax);
-    return true;
-}
-
-bool DevRoomUnlockGenesImpl()
-{
-    g_SaveData.found_genes = (u32)kDevGenesMask;
-    return true;
-}
-
 bool DevRoomSetEnemyHp(int enemy_slot, int hp)
 {
     if (enemy_slot < 0 || std::cmp_greater_equal(enemy_slot, g_Battle.enemy_count) ||
@@ -951,27 +921,6 @@ bool DevRoomWarpAreaAt(int area, int x, int y)
     QueuePending(PendingKind::Return, area, 0, 0, 0);
     Runtime().pending.return_x = (x << kDevPositionFixedShift) | kDevAreaSafeCellFraction;
     Runtime().pending.return_y = (y << kDevPositionFixedShift) | kDevAreaSafeCellFraction;
-    return true;
-}
-
-bool DevRoomSetBgmImpl(int bgm_id)
-{
-    if (bgm_id < 0 || bgm_id > kDevMaxBgmID)
-    {
-        return false;
-    }
-    if (bgm_id == BGM_NONE)
-    {
-        if (g_SaveData.snd_bgm_id != BGM_NONE)
-        {
-            SND_BGMFadeOut(g_SaveData.snd_bgm_id, 0, // NOLINT(misc-include-cleaner)
-                           BGM_CUE_SHAPE_DEFAULT);
-            g_SaveData.snd_bgm_id = BGM_NONE;
-        }
-        return true;
-    }
-    SND_BGMPlay(bgm_id, BGM_CUE_LEVEL_DEFAULT, // NOLINT(misc-include-cleaner)
-                BGM_CUE_SHAPE_DEFAULT);
     return true;
 }
 
@@ -1046,11 +995,6 @@ bool DevRoomSetBattlePartyFull()
         }
     }
     return true;
-}
-
-void DevRoomLoadCatalog(psx::IDiscSource* disc)
-{
-    LoadDiscCatalog(disc);
 }
 
 int DevRoomEnemyCount()
@@ -1169,12 +1113,12 @@ bool DevRoomMaster(int index, runtime::DevRoomMaster& out)
     out = {};
     const DevMasterCatalog& row = kDevMasters[index];
     out.id = index;
-    out.hp_bonus = row.bonus[0];
-    out.ap_bonus = row.bonus[1];
-    out.power_bonus = row.bonus[2];
-    out.defense_bonus = row.bonus[kDevBonusDefenseIndex];
-    out.agility_bonus = row.bonus[kDevBonusAgilityIndex];
-    out.intelligence_bonus = row.bonus[kDevBonusIntelligenceIndex];
+    out.hp_bonus = row.bonus.hp;
+    out.ap_bonus = row.bonus.ap;
+    out.power_bonus = row.bonus.power;
+    out.defense_bonus = row.bonus.defense;
+    out.agility_bonus = row.bonus.agility;
+    out.intelligence_bonus = row.bonus.intelligence;
     out.skill_count = 0;
     for (int i = 0; i < kDevRoomMasterSkillCount; ++i)
     {
@@ -1273,63 +1217,6 @@ bool DevRoomHasPartySnapshot()
     return s_party_snapshot.valid;
 }
 
-bool DevRoomRestorePartySnapshotImpl()
-{
-    if (!s_party_snapshot.valid)
-    {
-        return false;
-    }
-    std::memcpy(g_SaveData.characters, s_party_snapshot.characters, sizeof(g_SaveData.characters));
-    g_SaveData.party = s_party_snapshot.party;
-    g_SaveData.zenny = s_party_snapshot.zenny;
-    g_SaveData.found_genes = s_party_snapshot.found_genes;
-    (void)bof3::PartyLineupSync::RebuildFromSaveParty(g_GameMode == GAME_MODE_BATTLE);
-    s_party_snapshot.valid = false;
-    return true;
-}
-
-void GrantQuickTestKitImpl()
-{
-    constexpr int kQuickKitItemCount = 10;
-    constexpr int kQuickKitStack = 99;
-    for (int id = 1; id <= kQuickKitItemCount; ++id)
-    {
-        if (ValidItemRecord(ITEM_CATEGORY_ITEM, id))
-        {
-            (void)InventoryEdit(ITEM_CATEGORY_ITEM, id, kQuickKitStack);
-        }
-    }
-    (void)DevRoomHealPartyImpl();
-}
-
-bool DevRoomApplyTestLoadoutImpl(int loadout_index)
-{
-    if (loadout_index < 0 || std::cmp_greater_equal(loadout_index, layout::TestLoadouts().size()))
-    {
-        return false;
-    }
-    EnsurePartySnapshot();
-    const layout::DevRoomTestLoadoutSpec& spec =
-        layout::TestLoadouts()[static_cast<std::size_t>(loadout_index)];
-    for (int i = 0; i < CHAR_INDEX_COUNT; ++i)
-    {
-        if (g_SaveData.characters[i].character_id != CHAR_ID_BLANK)
-        {
-            (void)DevRoomSetLevel(i, spec.level);
-        }
-    }
-    if (spec.unlock_genes)
-    {
-        (void)DevRoomUnlockGenesImpl();
-    }
-    if (spec.status_kit)
-    {
-        GrantQuickTestKit();
-    }
-    (void)DevRoomHealPartyImpl();
-    return true;
-}
-
 bool LoadEnemyRecordFromArea(const CatalogEnemy& cat, Enemy& out)
 {
     std::vector<bof3::EmiTocEntry> toc;
@@ -1419,7 +1306,7 @@ bool DevRoomFightCustomSquad(const int* catalog_enemy_indices, int count, int le
     int base_area = -1;
     const int built_slots = StageCustomSquad(catalog_enemy_indices, count, level_override,
                                              hp_override, staged, base_area);
-    if (built_slots == 0 || !LoadEncounterBlockIntoRamImpl(base_area))
+    if (built_slots == 0 || !LoadEncounterBlockIntoRam(base_area))
     {
         return false;
     }
@@ -1531,6 +1418,12 @@ void PrepareScriptedActors(int encounter, const BattleEntries& entries)
         {
             actor = {};
         }
+        // The direct duel skips the transformation that dismisses the field cast.
+        // Zone 5's flame effects live in the separate spawned actor pool.
+        else if (encounter == BATTLE_ENC_GAIST && ACTOR_IN_USE(actor))
+        {
+            actor.header.flags |= ACTOR_FLAG_HIDDEN;
+        }
     }
     auto* previous = g_Self;
     auto* current = g_CurrentActor;
@@ -1599,6 +1492,13 @@ void PrepareScriptedActors(int encounter, const BattleEntries& entries)
         a.pos.z.fixed = platform ? 0 : Area_HeightSample(x, y) * kCell;
         a.direction = static_cast<u8>((7 + 2 * g_Battle.scroll_dir) % 8);
         Script_DispatchSelector(a.direction);
+        // The copied battler must remain targetable. Its placeholder sprite
+        // would otherwise overlap the tripod already present on the map.
+        if (encounter == BATTLE_ENC_GAIST &&
+            ENCOUNTER_ENEMIES[form.enemies[i]].enemy_id.byte.type == ENEMY_ID_TORCH)
+        {
+            a.header.flags |= ACTOR_FLAG_HIDDEN;
+        }
         ++created;
     }
     g_Self = previous;
@@ -1738,7 +1638,8 @@ bool InspectSanctuaryEnemy(int slot, runtime::DevRoomNpcAction action, char* res
         for (const auto& drop : enemy.drops)
         {
             char name[runtime::kDevRoomNameChars]{};
-            DecodeItemName(drop.item >> 8, static_cast<u8>(drop.item), name, sizeof(name));
+            DecodeItemName(static_cast<s32>(drop.item) >> kItemDropCategoryShift,
+                           static_cast<s32>(drop.item) & kItemDropIdMask, name, sizeof(name));
             if (name[0])
             {
                 text += std::format("{}{}", text.empty() ? "" : ", ", name);
@@ -1765,14 +1666,29 @@ bool InspectSanctuaryEnemy(int slot, runtime::DevRoomNpcAction action, char* res
 
 bool LoadEncounterBlockIntoRam(int area)
 {
-    return LoadEncounterBlockIntoRamImpl(area);
+    std::vector<bof3::EmiTocEntry> toc;
+    const auto archive = LoadAreaArchive(area, toc);
+    if (!archive)
+    {
+        return false;
+    }
+    const bof3::EmiTocEntry* block = FindEncounterBlockEntry(toc, archive->size());
+    if (block == nullptr)
+    {
+        return false;
+    }
+    const u8* src = archive->data() + block->data_offset;
+    std::memcpy(ENCOUNTER_FORMATIONS, src,
+                static_cast<std::size_t>(kDevFormationSlots) * sizeof(EncounterFormation));
+    std::memcpy(ENCOUNTER_ENEMIES, src + kDevEncounterEnemiesOffset,
+                static_cast<std::size_t>(kDevEnemyRecordSlots) * sizeof(Enemy));
+    return true;
 }
 
 void ClearCatalogCaches()
 {
     s_live_enemies.clear();
-    s_live_enemy_area = -2;
-    s_live_enemies_ready = false;
+    s_live_enemy_area.reset();
 }
 
 void ResetPartySnapshot()
@@ -1782,52 +1698,154 @@ void ResetPartySnapshot()
 
 bool DevRoomRestorePartySnapshot()
 {
-    return DevRoomRestorePartySnapshotImpl();
+    if (!s_party_snapshot.valid)
+    {
+        return false;
+    }
+    std::memcpy(g_SaveData.characters, s_party_snapshot.characters, sizeof(g_SaveData.characters));
+    g_SaveData.party = s_party_snapshot.party;
+    g_SaveData.zenny = s_party_snapshot.zenny;
+    g_SaveData.found_genes = s_party_snapshot.found_genes;
+    (void)bof3::PartyLineupSync::RebuildFromSaveParty(g_GameMode == GAME_MODE_BATTLE);
+    s_party_snapshot.valid = false;
+    return true;
 }
 
 bool DevRoomHealParty()
 {
-    return DevRoomHealPartyImpl();
+    for (auto& chr : g_SaveData.characters)
+    {
+        if (chr.stats.max_hp > 0)
+        {
+            chr.hp = chr.stats.max_hp;
+            chr.ap = chr.stats.max_ap;
+        }
+    }
+    for (auto& member : g_Game.members)
+    {
+        Character& chr = member.chr;
+        if (chr.stats.max_hp > 0)
+        {
+            chr.hp = chr.stats.max_hp;
+            chr.ap = chr.stats.max_ap;
+        }
+    }
+    return true;
 }
 
 bool DevRoomRefillPartyAp()
 {
-    return DevRoomRefillPartyApImpl();
+    for (auto& chr : g_SaveData.characters)
+    {
+        if (chr.stats.max_hp > 0)
+        {
+            chr.ap = chr.stats.max_ap;
+        }
+    }
+    for (auto& member : g_Game.members)
+    {
+        Character& chr = member.chr;
+        if (chr.stats.max_hp > 0)
+        {
+            chr.ap = chr.stats.max_ap;
+        }
+    }
+    return true;
 }
 
 bool DevRoomMaxZenny()
 {
-    return DevRoomMaxZennyImpl();
+    PartyEditorWriteZenny(kDevZennyMax);
+    return true;
 }
 
 bool DevRoomUnlockGenes()
 {
-    return DevRoomUnlockGenesImpl();
+    g_SaveData.found_genes = (u32)kDevGenesMask;
+    return true;
 }
 
 bool DevRoomGiveAllItems()
 {
-    return DevRoomGiveAllItemsImpl();
+    for (int category = ITEM_CATEGORY_ITEM; category <= ITEM_CATEGORY_VITAL; ++category)
+    {
+        const int limit = ItemCategoryLimit(category);
+        for (int id = 1; id < limit; ++id)
+        {
+            const int count = category == ITEM_CATEGORY_VITAL ? 1 : kDevMaxItemCount;
+            if (InventoryEdit(category, id, count) < 0)
+            {
+                return false;
+            }
+        }
+    }
+    return true;
 }
 
 bool DevRoomSetBgm(int bgm_id)
 {
-    if (DevRoomSetBgmImpl(bgm_id))
+    if (bgm_id < 0 || bgm_id > kDevMaxBgmID)
     {
-        Runtime().active_bgm_id = bgm_id;
-        return true;
+        return false;
     }
-    return false;
+    if (bgm_id == BGM_NONE)
+    {
+        if (g_SaveData.snd_bgm_id != BGM_NONE)
+        {
+            SND_BGMFadeOut(g_SaveData.snd_bgm_id, 0, // NOLINT(misc-include-cleaner)
+                           BGM_CUE_SHAPE_DEFAULT);
+            g_SaveData.snd_bgm_id = BGM_NONE;
+        }
+    }
+    else
+    {
+        SND_BGMPlay(bgm_id, BGM_CUE_LEVEL_DEFAULT, // NOLINT(misc-include-cleaner)
+                    BGM_CUE_SHAPE_DEFAULT);
+    }
+    Runtime().active_bgm_id = bgm_id;
+    return true;
 }
 
 bool DevRoomApplyTestLoadout(int loadout_index)
 {
-    return DevRoomApplyTestLoadoutImpl(loadout_index);
+    if (loadout_index < 0 || std::cmp_greater_equal(loadout_index, layout::TestLoadouts().size()))
+    {
+        return false;
+    }
+    EnsurePartySnapshot();
+    const layout::DevRoomTestLoadoutSpec& spec =
+        layout::TestLoadouts()[static_cast<std::size_t>(loadout_index)];
+    for (int i = 0; i < CHAR_INDEX_COUNT; ++i)
+    {
+        if (g_SaveData.characters[i].character_id != CHAR_ID_BLANK)
+        {
+            (void)DevRoomSetLevel(i, spec.level);
+        }
+    }
+    if (spec.unlock_genes)
+    {
+        (void)DevRoomUnlockGenes();
+    }
+    if (spec.status_kit)
+    {
+        GrantQuickTestKit();
+    }
+    (void)DevRoomHealParty();
+    return true;
 }
 
 void GrantQuickTestKit()
 {
-    GrantQuickTestKitImpl();
+    constexpr int kQuickKitItemCount = 10;
+    constexpr int kQuickKitStack = 99;
+    for (int id = 1; id <= kQuickKitItemCount; ++id)
+    {
+        if (ValidItemRecord(ITEM_CATEGORY_ITEM, id))
+        {
+            (void)InventoryEdit(ITEM_CATEGORY_ITEM, id, kQuickKitStack);
+        }
+    }
+    (void)DevRoomHealParty();
 }
 
 void BindCatalogServices(runtime::DevRoom& services)
@@ -1851,7 +1869,7 @@ void BindCatalogServices(runtime::DevRoom& services)
     services.fight_encounter = &DevRoomFightEncounter;
     services.give_item = &DevRoomGiveItem;
     services.give_all_items = &DevRoomGiveAllItems;
-    services.learn_ability = &DevRoomLearnAbility;
+    services.learn_ability = &LearnAbilityFor;
     services.equip_ability = &DevRoomEquipAbility;
     services.clear_abilities = &DevRoomClearAbilities;
     services.clear_skill_note = &DevRoomClearSkillNote;
@@ -1863,7 +1881,7 @@ void BindCatalogServices(runtime::DevRoom& services)
     services.unlock_genes = &DevRoomUnlockGenes;
     services.set_enemy_hp = &DevRoomSetEnemyHp;
     services.refill_party_ap = &DevRoomRefillPartyAp;
-    services.load_catalog = &DevRoomLoadCatalog;
+    services.load_catalog = &LoadDiscCatalog;
     services.enemy_count = &DevRoomEnemyCount;
     services.enemy = &DevRoomEnemy;
     services.shop_count = &DevRoomShopCount;

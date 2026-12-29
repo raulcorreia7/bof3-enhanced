@@ -5,8 +5,10 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstring>
 #include <limits>
+#include <numbers>
 #include <optional>
 #include <span>
 #include <utility>
@@ -109,9 +111,10 @@ std::size_t s_gallery_page = 0;
 void BuildModGallery(SanctuaryFloor& floor)
 {
     const auto first = s_gallery_page * kGalleryPageSize;
-    for (std::size_t i = first; i < CustomRooms().size() && i < first + kGalleryPageSize; ++i)
+    for (std::size_t i = first; i < Runtime().registry.rooms.size() && i < first + kGalleryPageSize;
+         ++i)
     {
-        const auto& room = CustomRooms()[i].value;
+        const auto& room = Runtime().registry.rooms[i].value;
         const auto pt = GalleryBay(i, true);
         auto& portal = s_portals.emplace_back();
         portal.x = pt.x;
@@ -122,7 +125,7 @@ void BuildModGallery(SanctuaryFloor& floor)
         floor.Gate(pt.x, pt.y);
     }
     std::size_t total = 0;
-    for (const auto& entry : Extensions())
+    for (const auto& entry : Runtime().registry.extensions)
     {
         const auto& ext = entry.value;
         const auto count = static_cast<std::size_t>(std::max(0, ext.count(ext.context)));
@@ -145,15 +148,16 @@ void BuildModGallery(SanctuaryFloor& floor)
         }
         total += count;
     }
-    if (std::max(total, CustomRooms().size()) > kGalleryPageSize)
+    if (std::max(total, Runtime().registry.rooms.size()) > kGalleryPageSize)
     {
         auto& pager = s_stations.emplace_back();
         pager.pager = true;
         pager.hud = {kGalleryNext.x, kGalleryNext.y,   1,
                      true,           "Rotate gallery", "Show more custom rooms and exhibits"};
-        pager.next_page = std::max(total, CustomRooms().size()) > first + kGalleryPageSize
-                              ? s_gallery_page + 1
-                              : 0;
+        pager.next_page =
+            std::max(total, Runtime().registry.rooms.size()) > first + kGalleryPageSize
+                ? s_gallery_page + 1
+                : 0;
     }
 }
 
@@ -186,7 +190,7 @@ void BuildSanctuaryStations(int room, SanctuaryFloor& floor)
     };
     if (room == kGrandHallID)
     {
-        for (const auto& entry : WorldExtensions())
+        for (const auto& entry : Runtime().registry.world_extensions)
         {
             const auto& provider = entry.value;
             const int count = provider.count(provider.context);
@@ -201,7 +205,7 @@ void BuildSanctuaryStations(int room, SanctuaryFloor& floor)
             }
         }
     }
-    for (const auto& entry : CustomStations())
+    for (const auto& entry : Runtime().registry.stations)
     {
         if (entry.value.room_id == room)
         {
@@ -223,8 +227,6 @@ void BuildSanctuaryStations(int room, SanctuaryFloor& floor)
                       station.pager);
     }
 }
-
-bool PrepareWorldRoomMapImpl();
 
 bool PlaceSanctuaryParty(int room, GridPoint anchor, std::uint8_t facing)
 {
@@ -273,12 +275,23 @@ struct StageWeather
 {
     static constexpr u8 kPalette = 12;
     static constexpr u8 kDrops = 60;
+    static constexpr u8 kMotes = 32;
+    static constexpr int kMaskSide = 8;
+    static constexpr int kSheetPage = 21;
+    static_assert(kMotes <= kDrops);
     std::array<u8, 2> steps{8, 0};
     u16 frame = sizeof(u16);
     u8 count = kDrops;
     std::array<SpriteCell, kDrops> drops{};
     int slot = -1;
-    bool snow = false;
+    enum class Effect
+    {
+        Rain,
+        Snow,
+        Motes,
+        Pulse
+    };
+    Effect effect = Effect::Rain;
     unsigned tick = 0;
 
     void Update()
@@ -288,14 +301,65 @@ struct StageWeather
             return;
         }
         ++tick;
-        for (unsigned i = 0; i < kDrops; ++i)
+        if (effect == Effect::Motes)
+        {
+            Rise();
+            return;
+        }
+        if (effect == Effect::Pulse)
+        {
+            Pulse();
+            return;
+        }
+        const bool snow = effect == Effect::Snow;
+        for (unsigned i = 0; i < count; ++i)
         {
             const unsigned speed = snow ? 1U + i % 2 : 6U + i % 4;
             const unsigned phase = (tick * speed + i * 37U) % 236U;
             const unsigned drift = (tick + i * 13) % 32;
             const unsigned sway = snow ? std::min(drift, 32 - drift) : phase / 4;
             drops[i] = {0, static_cast<u8>((i * 97U + sway) % 250U - 125U),
-                        static_cast<u8>(phase - 120U), static_cast<u8>(snow ? 8 : 0), 0};
+                        static_cast<u8>(phase - 120U), static_cast<u8>(snow ? kMaskSide : 0), 0};
+        }
+    }
+
+    // Two staggered rings expand from the calibration pad in field sprite space.
+    void Pulse()
+    {
+        constexpr unsigned kSpokes = kMotes / 2;
+        constexpr unsigned kPeriod = 72;
+        constexpr float kStep = 2.0F * std::numbers::pi_v<float> / kSpokes;
+        constexpr int kLift = 28;
+        for (unsigned i = 0; i < kMotes; ++i)
+        {
+            const unsigned ring = i / kSpokes;
+            const auto radius = static_cast<float>((tick + ring * kPeriod / 2) % kPeriod);
+            const float angle = kStep * (static_cast<float>(i % kSpokes) + radius / kPeriod);
+            const int x = static_cast<int>(std::cos(angle) * radius);
+            const int y = static_cast<int>(std::sin(angle) * radius / 2) - kLift;
+            drops[i] = {0, static_cast<u8>(x), static_cast<u8>(y),
+                        static_cast<u8>(ring * kMaskSide), 0};
+        }
+    }
+
+    // Staggered lifetimes keep the little crystal glints out of lockstep.
+    void Rise()
+    {
+        constexpr unsigned kSpan = 240;
+        constexpr unsigned kRise = 112;
+        constexpr unsigned kDrift = 24;
+        constexpr unsigned kGlintTicks = 5;
+        constexpr unsigned kAgeStride = 31;
+        constexpr unsigned kColumnStride = 73;
+        constexpr unsigned kPhaseStride = 7;
+        for (unsigned i = 0; i < count; ++i)
+        {
+            const unsigned age = (tick / (2 + i % 3) + i * kAgeStride) % kRise;
+            const unsigned phase = (age + i * kPhaseStride) % (2 * kDrift);
+            const unsigned drift = std::min(phase, 2 * kDrift - phase);
+            const unsigned u = phase < kGlintTicks ? kMaskSide : 0;
+            drops[i] = {0, static_cast<u8>((i * kColumnStride + drift) % kSpan - kSpan / 2),
+                        static_cast<u8>(kRise / 2 - age), static_cast<u8>(u), 0};
         }
     }
 };
@@ -311,7 +375,7 @@ void ReleaseFieldActor(int slot)
     }
 }
 
-void ClearSpawnedDevRoomNpcsImpl()
+void ReleaseRoomActors()
 {
     for (int& slot : s_spawned_npc_actors)
     {
@@ -392,38 +456,68 @@ void AnchorFieldActor(Actor& actor, int x, int y)
     actor.header.flags = ACTOR_FLAG_IN_USE;
 }
 
-// The castle uses the next texture pages. Two 8x8 masks occupy the
-// unused top left of page 21, with a separate CLUT for rain and snow.
-void StartStageWeather(int slot, int x, int y)
+// Two 8x8 masks share the unused corner of page 21. Rain and snow
+// occupy the same actor slot as the motes, in a different room.
+void InstallWeatherMasks(bool motes)
 {
-    std::array<u32, 32> masks{};
+    constexpr int kSide = StageWeather::kMaskSide;
+    constexpr int kPitch = 2 * kSide;
+    constexpr int kMid = kSide / 2;
+    constexpr int kRay = 2;
+    std::array<u32, kPitch * kSide / sizeof(u32)> masks{};
     auto* pixels = reinterpret_cast<u8*>(masks.data());
-    for (int row = 0; row < 8; ++row)
+    for (int delta = -kRay; delta <= kRay; ++delta)
     {
-        pixels[row * 16 + row / 4] = 1;
-        if (row >= 2 && row <= 6)
+        pixels[(kMid + delta) * kPitch + kSide + kMid] = 2;
+        pixels[kMid * kPitch + kSide + kMid + delta] = 2;
+    }
+    if (motes)
+    {
+        pixels[kMid * kPitch + kMid] = 1;
+        pixels[kMid * kPitch + kSide + kMid] = 1;
+    }
+    else
+    {
+        for (int row = 0; row < kSide; ++row)
         {
-            pixels[row * 16 + 12] = 2;
+            pixels[row * kPitch + row / kMid] = 1;
         }
     }
-    for (int col = 10; col <= 14; ++col)
-    {
-        pixels[4 * 16 + col] = 2;
-    }
-    RECT rect{320, 256, 8, 8};
+    constexpr int kPageX = 320;
+    constexpr int kPageY = 256;
+    RECT rect{kPageX, kPageY, kPitch / 2, kSide};
     LoadImage(&rect, masks.data());
     auto& palette = g_AreaPaletteArena[StageWeather::kPalette];
     palette[0] = 0;
     constexpr u16 kRain = 0x7f30;
     constexpr u16 kSnow = 0x7fff;
-    palette[1] = kRain;
-    palette[2] = kSnow;
+    constexpr u16 kCyan = 0x7FEF;
+    constexpr u16 kOrchid = 0x7E77;
+    palette[1] = motes ? kCyan : kRain;
+    palette[2] = motes ? kOrchid : kSnow;
     GFX_PaletteCopy(StageWeather::kPalette);
+}
+
+bool StartStageWeather(int x, int y, StageWeather::Effect effect)
+{
+    int slot = ACTOR_COUNT - 1;
+    while (slot >= 0 && ACTOR_IN_USE(g_Actors[slot]))
+    {
+        --slot;
+    }
+    if (slot < 0)
+    {
+        return false;
+    }
+    const bool motes = effect == StageWeather::Effect::Motes;
+    s_weather.effect = effect;
+    s_weather.count = motes ? StageWeather::kMotes : StageWeather::kDrops;
+    InstallWeatherMasks(motes);
     s_weather.slot = slot;
     s_weather.Update();
     Actor& actor = g_Actors[slot];
     actor = {};
-    actor.sheet_page = 21;
+    actor.sheet_page = StageWeather::kSheetPage;
     actor.palette_8bit = PALETTE_TYPE_ROW;
     actor.clut_select = StageWeather::kPalette;
     actor.script = s_weather.steps.data();
@@ -433,6 +527,7 @@ void StartStageWeather(int slot, int x, int y)
     actor.range_54.table = reinterpret_cast<s8*>(&s_weather.frame);
     actor.frame_cells = s_weather.frame;
     AnchorFieldActor(actor, x, y);
+    return true;
 }
 
 // Scripted opponents inherit their scene and palette from a type 7 field
@@ -535,7 +630,8 @@ void UpdateNpcFacing(int slot, const DevRoomNpcSpec& spec, int px, int py)
 
 void SpawnRoomNpcs(int room_id)
 {
-    ClearSpawnedDevRoomNpcsImpl();
+    ReleaseRoomActors();
+    EnsureNpcActorSlots();
     s_spawned_npc_room = room_id;
     int next_actor = 0;
     for (std::size_t i = 0; i < layout::SanctuaryNpcs().size() && next_actor < ACTOR_COUNT; ++i)
@@ -554,9 +650,16 @@ void SpawnRoomNpcs(int room_id)
             }
         }
     }
+    if (room_id == kGrandHallID || room_id == kRoomDarkLab)
+    {
+        const auto anchor = SanctuaryArrival(room_id);
+        StartStageWeather(anchor.x, anchor.y, StageWeather::Effect::Motes);
+    }
 }
 
-void SyncDevRoomNpcsImpl(int room_id)
+} // namespace
+
+void SyncDevRoomNpcs(int room_id)
 {
     if (g_GameMode != GAME_MODE_FIELD || !std::cmp_equal(g_GameAreaId, kDevRoomAreaID))
     {
@@ -567,14 +670,14 @@ void SyncDevRoomNpcsImpl(int room_id)
     {
         return;
     }
-    if (Runtime().registry_dirty && Runtime().fsm.IsInDevRoom())
+    if (Runtime().registry.dirty && Runtime().fsm.IsInDevRoom())
     {
         if (!RoomExists(room_id) && room_id != kGrandHallID)
         {
             (void)DevRoomReturnToHall();
             return;
         }
-        if (!PrepareWorldRoomMapImpl())
+        if (!PrepareWorldRoomMap())
         {
             return;
         }
@@ -597,7 +700,7 @@ void SyncDevRoomNpcsImpl(int room_id)
     }
 }
 
-void EnforceDevRoomBoundsImpl()
+void EnforceDevRoomBounds()
 {
     if (g_GameMode != GAME_MODE_FIELD || !std::cmp_equal(g_GameAreaId, kDevRoomAreaID) ||
         Runtime().state.map_state != layout::MapBuildState::Ready ||
@@ -630,9 +733,9 @@ void EnforceDevRoomBoundsImpl()
     }
 }
 
-bool RebuildActiveWorldRoomMapImpl(int x, int y, std::uint8_t facing)
+bool RebuildActiveWorldRoomMap(int x, int y, std::uint8_t facing)
 {
-    if (!PrepareWorldRoomMapImpl())
+    if (!PrepareWorldRoomMap())
     {
         return false;
     }
@@ -649,8 +752,10 @@ bool RebuildActiveWorldRoomMapImpl(int x, int y, std::uint8_t facing)
     return true;
 }
 
-bool EnterSubRoomInPlaceImpl(int room_id, int wing_index, layout::GridPoint return_pos,
-                             std::uint8_t return_facing)
+namespace
+{
+bool EnterSubRoomInPlace(int room_id, int wing_index, layout::GridPoint return_pos,
+                         std::uint8_t return_facing)
 {
     if (!RoomExists(room_id) || g_GameMode != GAME_MODE_FIELD ||
         !std::cmp_equal(g_GameAreaId, kDevRoomAreaID))
@@ -662,7 +767,7 @@ bool EnterSubRoomInPlaceImpl(int room_id, int wing_index, layout::GridPoint retu
         return false;
     }
     const auto entry = layout::SanctuaryArrival(room_id);
-    if (!RebuildActiveWorldRoomMapImpl(entry.x, entry.y, layout::kFacingNorth))
+    if (!RebuildActiveWorldRoomMap(entry.x, entry.y, layout::kFacingNorth))
     {
         ResetWorldRoomState();
         return false;
@@ -682,7 +787,9 @@ bool EnterSubRoomInPlaceImpl(int room_id, int wing_index, layout::GridPoint retu
     return true;
 }
 
-bool ReturnToHallInPlaceImpl()
+} // namespace
+
+bool DevRoomReturnToHall()
 {
     if (g_GameMode != GAME_MODE_FIELD || !std::cmp_equal(g_GameAreaId, kDevRoomAreaID) ||
         Runtime().fsm.phase != layout::Phase::SubRoom)
@@ -695,7 +802,7 @@ bool ReturnToHallInPlaceImpl()
     {
         return false;
     }
-    if (!RebuildActiveWorldRoomMapImpl(ret_pos.x, ret_pos.y, ret_facing))
+    if (!RebuildActiveWorldRoomMap(ret_pos.x, ret_pos.y, ret_facing))
     {
         ResetWorldRoomState();
         return false;
@@ -709,6 +816,8 @@ bool ReturnToHallInPlaceImpl()
     return true;
 }
 
+namespace
+{
 bool TryEnterSanctuaryStation(int px, int py)
 {
     const int radius = ActiveMapRoomID() == kGrandHallID ? 0 : kStationPadHalfExtent;
@@ -726,7 +835,7 @@ bool TryEnterSanctuaryStation(int px, int py)
         if (station.pager)
         {
             s_gallery_page = station.next_page;
-            Runtime().registry_dirty = true;
+            Runtime().registry.dirty = true;
         }
         else if (station.invoke)
         {
@@ -755,8 +864,8 @@ bool TryEnterGrandHallDoorway(int px, int py)
         const int latch_key = kDevDoorwayLatchBase + static_cast<int>(i);
         if (Runtime().state.station_latch.Latch(latch_key))
         {
-            (void)EnterSubRoomInPlaceImpl(doorway.target_room_id, doorway.home_wing,
-                                          doorway.return_pos, doorway.return_facing);
+            (void)EnterSubRoomInPlace(doorway.target_room_id, doorway.home_wing, doorway.return_pos,
+                                      doorway.return_facing);
         }
         return true;
     }
@@ -786,7 +895,7 @@ void UpdateSubRoomDoorwaysAndStations(int px, int py)
     {
         if (Runtime().state.station_latch.Latch(kDevReturnDoorLatchKey))
         {
-            (void)ReturnToHallInPlaceImpl();
+            (void)DevRoomReturnToHall();
         }
         return;
     }
@@ -810,14 +919,16 @@ void UpdateSubRoomDoorwaysAndStations(int px, int py)
     }
 }
 
-void UpdateWorldRoomStationsImpl()
+} // namespace
+
+void UpdateWorldRoomStations()
 {
     if (!Runtime().state.enabled || g_GameMode != GAME_MODE_FIELD ||
         g_GameAreaId != kDevRoomAreaID || Runtime().state.map_state != layout::MapBuildState::Ready)
     {
         return;
     }
-    if (Runtime().registry_dirty || Runtime().pending.kind != PendingKind::None)
+    if (Runtime().registry.dirty || Runtime().pending.kind != PendingKind::None)
     {
         return;
     }
@@ -833,6 +944,8 @@ void UpdateWorldRoomStationsImpl()
     }
 }
 
+namespace
+{
 // Area 190 has only a handful of stock descriptors. The empty object,
 // opcode and cell lists share a zero terminator beyond the new tile faces.
 // The Sanctuary owns this field bank only while its custom cell map is
@@ -850,11 +963,24 @@ static void InstallSanctuaryTrim(int room)
     const auto pixels = MakeTrimSheet(RoomGlass(room));
     std::array<u32, sizeof(pixels) / sizeof(u32)> words{};
     std::memcpy(words.data(), pixels.data(), sizeof(pixels));
-    RECT rect{kPageLeft, kPageTop + kLampCell, kTrimWidth / 2, kTrimHeight};
+    RECT rect{kPageLeft, kPageTop + kTrimTop, kTrimWidth / 2, kTrimHeight};
     LoadImage(&rect, words.data());
 }
 
-bool PrepareWorldRoomMapImpl()
+void WriteTileFaces(const SanctuaryTileSet& tiles)
+{
+    for (std::size_t i = 0; i < tiles.size(); ++i)
+    {
+        auto* faces = AREA_MAP_TILES + i * kFaceStride;
+        faces[0] = tiles[i].surface;
+        faces[1] = tiles[i].south;
+        faces[2] = tiles[i].east;
+    }
+}
+
+} // namespace
+
+bool PrepareWorldRoomMap()
 {
     auto& bundle = g_AreaMapBundle;
     constexpr auto codes_offset =
@@ -871,7 +997,7 @@ bool PrepareWorldRoomMapImpl()
         return false;
     }
     const int room = ActiveMapRoomID();
-    ClearSpawnedDevRoomNpcsImpl();
+    ReleaseRoomActors();
     if (!LoadSanctuaryArt(room))
     {
         core::Log::Warn("dev", "Missing Sanctuary field art for room {}", room);
@@ -890,20 +1016,19 @@ bool PrepareWorldRoomMapImpl()
     BuildSanctuaryStations(room, floor);
     const auto* custom = FindCustomRoom(room);
     const auto tiles = SanctuaryTiles(room, custom ? custom->tile_color : 0);
-    for (std::size_t i = 0; i < tiles.size(); ++i)
-    {
-        auto* faces = AREA_MAP_TILES + i * kFaceStride;
-        faces[0] = tiles[i].surface;
-        faces[1] = tiles[i].south;
-        faces[2] = tiles[i].east;
-    }
+    Runtime().state.lab_lighting = LabLighting::Mixed;
+    WriteTileFaces(tiles);
+    // Collision uses the fixture height above the deck. Only the service
+    // shafts and the space outside the rails stay at the vault datum.
+    constexpr int kDeckRise = 8;
+    const int deck = room == kGrandHallID || room == kRoomDarkLab ? kDeckRise : 0;
     for (int i = 0; i < kSanctuaryCells; ++i)
     {
         const auto tile = floor[i];
         const auto height = tiles[tile].height;
         codes[i] = (tile == 0 || height != 0) ? AREA_CELL_SOLID : AREA_CELL_OPEN;
-        std::memset(base + kDevWorldCornerHeightOffset + i * kDevWorldCornerHeightStride, height,
-                    kDevWorldCornerHeightStride);
+        std::memset(base + kDevWorldCornerHeightOffset + i * kDevWorldCornerHeightStride,
+                    tile ? deck + height : 0, kDevWorldCornerHeightStride);
         // The unoccupied cells frame the diorama even in very wide views.
         // They remain solid at ground level, outside the room and station graph.
         const bool stud = (i % kMapWidth) % 4 == 0 && (i / kMapWidth) % 4 == 0;
@@ -911,10 +1036,12 @@ bool PrepareWorldRoomMapImpl()
         grid[i] = surface * kFaceStride;
     }
     Runtime().state.map_state = layout::MapBuildState::Ready;
-    Runtime().registry_dirty = false;
+    Runtime().registry.dirty = false;
     return true;
 }
 
+namespace
+{
 // ---- HUD snapshot and room queries ------------------------------------------
 
 int DevRoomHallStationCount()
@@ -931,27 +1058,12 @@ bool DevRoomHallStation(int index, runtime::DevRoomWorldStation& out)
     const auto& src = layout::BuiltInStations()[static_cast<std::size_t>(index)];
     out = {};
     out.id = src.id;
-    out.room = src.room;
+    out.room = src.workbench_room;
     out.x = src.x;
     out.y = src.y;
     out.label = src.label;
     out.detail = src.detail;
     return true;
-}
-
-void RecordNearbyHUDStation(runtime::DevRoomHUDSnapshot& out, const runtime::DevRoomHUDStation& dst,
-                            int px, int py, int& best_dist_sq)
-{
-    const int dx = dst.x - px;
-    const int dy = dst.y - py;
-    const int dist_sq = (dx * dx) + (dy * dy);
-    if (std::abs(dx) <= 2 && std::abs(dy) <= 2 && dist_sq < best_dist_sq)
-    {
-        best_dist_sq = dist_sq;
-        out.nearby_station_index = out.station_count;
-        CopyText(out.nearby_label, sizeof(out.nearby_label), dst.label);
-        CopyText(out.nearby_detail, sizeof(out.nearby_detail), dst.detail);
-    }
 }
 
 void RecordNearbyHUDPrompt(runtime::DevRoomHUDSnapshot& out, int px, int py, int tx, int ty,
@@ -961,13 +1073,21 @@ void RecordNearbyHUDPrompt(runtime::DevRoomHUDSnapshot& out, int px, int py, int
     const int dx = tx - px;
     const int dy = ty - py;
     const int dist_sq = (dx * dx) + (dy * dy);
-    if (std::abs(dx) <= 2 && std::abs(dy) <= 2 && dist_sq < best_dist_sq)
+    constexpr int kPromptRadius = kStationPadHalfExtent + 1;
+    if (std::abs(dx) <= kPromptRadius && std::abs(dy) <= kPromptRadius && dist_sq < best_dist_sq)
     {
         best_dist_sq = dist_sq;
         out.nearby_station_index = station_index;
         CopyText(out.nearby_label, sizeof(out.nearby_label), label);
         CopyText(out.nearby_detail, sizeof(out.nearby_detail), detail);
     }
+}
+
+void RecordNearbyHUDStation(runtime::DevRoomHUDSnapshot& out, const runtime::DevRoomHUDStation& dst,
+                            int px, int py, int& best_dist_sq)
+{
+    RecordNearbyHUDPrompt(out, px, py, dst.x, dst.y, dst.label, dst.detail, out.station_count,
+                          best_dist_sq);
 }
 
 void AppendGrandHallDoorways(runtime::DevRoomHUDSnapshot& out, int px, int py, int& best_dist_sq)
@@ -992,9 +1112,10 @@ void AppendGrandHallDoorways(runtime::DevRoomHUDSnapshot& out, int px, int py, i
     }
 }
 
-void AppendGrandHallStations(runtime::DevRoomHUDSnapshot& out, int px, int py, int& best_dist_sq)
+void AppendStations(runtime::DevRoomHUDSnapshot& out, std::span<const StationSpec> stations, int px,
+                    int py, int& best_dist_sq)
 {
-    for (const auto& src : layout::BuiltInStations())
+    for (const auto& src : stations)
     {
         if (out.station_count >= runtime::kDevRoomMaxHUDStations)
         {
@@ -1003,7 +1124,7 @@ void AppendGrandHallStations(runtime::DevRoomHUDSnapshot& out, int px, int py, i
         runtime::DevRoomHUDStation& dst = out.stations[out.station_count];
         dst.x = src.x;
         dst.y = src.y;
-        dst.room = src.room;
+        dst.room = src.workbench_room;
         dst.is_modder = false;
         CopyText(dst.label, sizeof(dst.label), src.label);
         CopyText(dst.detail, sizeof(dst.detail), src.detail);
@@ -1017,9 +1138,9 @@ void FillGrandHallHUDSnapshot(runtime::DevRoomHUDSnapshot& out, int px, int py, 
     out.return_pad_x = (kPadX0 + kPadX1) / 2;
     out.return_pad_y = (kPadY0 + kPadY1) / 2;
     out.has_return_doorway = false;
-    CopyText(out.room_name, sizeof(out.room_name), "Sanctuary Grand Hub");
+    CopyText(out.room_name, sizeof(out.room_name), "Dark Chrysm Lab");
     CopyText(out.room_subtitle, sizeof(out.room_subtitle),
-             "Walk through an arch to enter its wing");
+             "Follow the power lines to a test station");
     if (const layout::RoomRect* room = layout::RoomAt(px, py); room != nullptr)
     {
         out.active_wing = room->wing_index;
@@ -1031,7 +1152,7 @@ void FillGrandHallHUDSnapshot(runtime::DevRoomHUDSnapshot& out, int px, int py, 
         CopyText(out.wing_name, sizeof(out.wing_name), "Dev Room");
         out.wing_color = layout::kColorControlAccent;
     }
-    AppendGrandHallStations(out, px, py, best_dist_sq);
+    AppendStations(out, BuiltInStations(), px, py, best_dist_sq);
 
     AppendGrandHallDoorways(out, px, py, best_dist_sq);
     if (out.nearby_station_index < 0 && out.nearby_label[0] == '\0' &&
@@ -1039,25 +1160,6 @@ void FillGrandHallHUDSnapshot(runtime::DevRoomHUDSnapshot& out, int px, int py, 
     {
         CopyText(out.nearby_label, sizeof(out.nearby_label), "Return Pad");
         CopyText(out.nearby_detail, sizeof(out.nearby_detail), "Press R to return to the field");
-    }
-}
-
-void AppendSubRoomBuiltInStations(runtime::DevRoomHUDSnapshot& out, const layout::RoomSpec& spec,
-                                  int px, int py, int& best_dist_sq)
-{
-    for (int i = 0; i < spec.station_count && out.station_count < runtime::kDevRoomMaxHUDStations;
-         ++i)
-    {
-        const layout::RoomStationSpec& st = spec.stations[static_cast<std::size_t>(i)];
-        runtime::DevRoomHUDStation& dst = out.stations[out.station_count];
-        dst.x = st.x;
-        dst.y = st.y;
-        dst.room = st.workbench_room;
-        dst.is_modder = false;
-        CopyText(dst.label, sizeof(dst.label), st.label);
-        CopyText(dst.detail, sizeof(dst.detail), st.detail);
-        RecordNearbyHUDStation(out, dst, px, py, best_dist_sq);
-        ++out.station_count;
     }
 }
 
@@ -1078,7 +1180,7 @@ void FillSubRoomHUDSnapshot(runtime::DevRoomHUDSnapshot& out, int px, int py, in
         CopyText(out.wing_name, sizeof(out.wing_name), spec->name);
         CopyText(out.room_name, sizeof(out.room_name), spec->name);
         CopyText(out.room_subtitle, sizeof(out.room_subtitle), spec->subtitle);
-        AppendSubRoomBuiltInStations(out, *spec, px, py, best_dist_sq);
+        AppendStations(out, spec->Stations(), px, py, best_dist_sq);
         for (const auto& npc : SanctuaryNpcs())
         {
             if (npc.room_id != room_id)
@@ -1141,7 +1243,7 @@ void FillSubRoomHUDSnapshot(runtime::DevRoomHUDSnapshot& out, int px, int py, in
                           best_dist_sq);
 }
 
-bool DevRoomHUDSnapshotQueryImpl(runtime::DevRoomHUDSnapshot& out)
+bool DevRoomHUDSnapshotQuery(runtime::DevRoomHUDSnapshot& out)
 {
     constexpr int kDevHUDMaxDistSq = 1000;
     out = runtime::DevRoomHUDSnapshot{};
@@ -1201,7 +1303,7 @@ int DevRoomActiveRoomIDQuery()
 
 int DevRoomRoomCountQuery()
 {
-    return static_cast<int>(layout::ContentRooms().size() + CustomRooms().size());
+    return static_cast<int>(layout::ContentRooms().size() + Runtime().registry.rooms.size());
 }
 
 bool DevRoomRoomInfoQuery(int index, runtime::DevRoomCustomRoom& out)
@@ -1226,19 +1328,21 @@ bool DevRoomRoomInfoQuery(int index, runtime::DevRoomCustomRoom& out)
         return true;
     }
     const std::size_t custom_idx = idx - layout::ContentRooms().size();
-    if (custom_idx < CustomRooms().size())
+    if (custom_idx < Runtime().registry.rooms.size())
     {
-        out = CustomRooms()[custom_idx].value;
+        out = Runtime().registry.rooms[custom_idx].value;
         return true;
     }
     return false;
 }
 
-bool DevRoomEnterRoomImpl(int room_id)
+} // namespace
+
+bool DevRoomEnterRoom(int room_id)
 {
     if (room_id == layout::kGrandHallID)
     {
-        return ReturnToHallInPlaceImpl();
+        return DevRoomReturnToHall();
     }
     if (!RoomExists(room_id))
     {
@@ -1264,20 +1368,17 @@ bool DevRoomEnterRoomImpl(int room_id)
             ret_facing = wing_dw->return_facing;
         }
     }
-    return EnterSubRoomInPlaceImpl(room_id, home_wing, ret_pos, ret_facing);
+    return EnterSubRoomInPlace(room_id, home_wing, ret_pos, ret_facing);
 }
 
-bool DevRoomReturnToHallImpl()
+namespace
 {
-    return ReturnToHallInPlaceImpl();
-}
-
 // Starting from a pedestal can leave a moving camera with zero speed.
 // The court gives the combat camera a stationary half-cell origin.
 void StageSanctuaryArena()
 {
     BookmarkBattlePreviewIfInDevRoom();
-    ClearSpawnedDevRoomNpcsImpl();
+    ReleaseRoomActors();
     PlacePartyAtFixedCell(kHubX, kHubY);
     Area_InitMapRenderer();
     g_AreaCameraMoving = 0;
@@ -1286,31 +1387,55 @@ void StageSanctuaryArena()
 
 } // namespace
 
-bool CycleStageWeather(int x, int y, char* result, std::size_t cap)
+bool CycleStageProgram(int program, int x, int y, char* result, std::size_t cap)
 {
+    if (program == kLightBankCycle)
+    {
+        auto& lights = Runtime().state.lab_lighting;
+        lights = lights == LabLighting::Mixed   ? LabLighting::Amber
+                 : lights == LabLighting::Amber ? LabLighting::Chrysm
+                                                : LabLighting::Mixed;
+        WriteTileFaces(SanctuaryTiles(kGrandHallID, 0, lights));
+        Area_InitMapRenderer();
+        CopyText(result, cap,
+                 lights == LabLighting::Amber    ? "Amber work lamps"
+                 : lights == LabLighting::Chrysm ? "Chrysm pylons"
+                                                 : "All lamp banks");
+        return true;
+    }
+    if (program == kChrysmPulse && s_weather.slot >= 0)
+    {
+        const bool active = s_weather.effect == StageWeather::Effect::Pulse;
+        s_weather.effect = active ? StageWeather::Effect::Motes : StageWeather::Effect::Pulse;
+        s_weather.tick = 0;
+        AnchorFieldActor(g_Actors[s_weather.slot], active ? kHubX : x, active ? kHubY : y);
+        CopyText(result, cap, active ? "Pulse off" : "Chrysm pulse");
+        return true;
+    }
+    if (program != kWeatherCycle)
+    {
+        return false;
+    }
     if (s_weather.slot < 0)
     {
-        int slot = ACTOR_COUNT - 1;
-        while (slot >= 0 && ACTOR_IN_USE(g_Actors[slot]))
-        {
-            --slot;
-        }
-        if (slot < 0)
+        if (!StartStageWeather(x, y, StageWeather::Effect::Rain))
         {
             return false;
         }
-        StartStageWeather(slot, x, y);
     }
-    else if (!s_weather.snow)
+    else if (s_weather.effect == StageWeather::Effect::Rain)
     {
-        s_weather.snow = true;
+        s_weather.effect = StageWeather::Effect::Snow;
     }
     else
     {
         ReleaseFieldActor(s_weather.slot);
         s_weather = {};
     }
-    CopyText(result, cap, s_weather.slot < 0 ? "Clear sky" : s_weather.snow ? "Snow" : "Rain");
+    CopyText(result, cap,
+             s_weather.slot < 0                               ? "Clear sky"
+             : s_weather.effect == StageWeather::Effect::Snow ? "Snow"
+                                                              : "Rain");
     return true;
 }
 
@@ -1398,51 +1523,10 @@ bool LaunchSanctuaryGroup(int formation)
 
 void ClearSpawnedDevRoomNpcs()
 {
-    ClearSpawnedDevRoomNpcsImpl();
+    ReleaseRoomActors();
     s_stations.clear();
     s_portals.clear();
     s_gallery_page = 0;
-}
-
-void SyncDevRoomNpcs(int room_id)
-{
-    EnsureNpcActorSlots();
-    SyncDevRoomNpcsImpl(room_id);
-}
-
-void EnforceDevRoomBounds()
-{
-    EnforceDevRoomBoundsImpl();
-}
-
-bool PrepareWorldRoomMap()
-{
-    return PrepareWorldRoomMapImpl();
-}
-
-bool RebuildActiveWorldRoomMap(int x, int y, std::uint8_t facing)
-{
-    return RebuildActiveWorldRoomMapImpl(x, y, facing);
-}
-
-void UpdateWorldRoomStations()
-{
-    UpdateWorldRoomStationsImpl();
-}
-
-bool DevRoomHUDSnapshotQuery(runtime::DevRoomHUDSnapshot& out)
-{
-    return DevRoomHUDSnapshotQueryImpl(out);
-}
-
-bool DevRoomEnterRoom(int room_id)
-{
-    return DevRoomEnterRoomImpl(room_id);
-}
-
-bool DevRoomReturnToHall()
-{
-    return DevRoomReturnToHallImpl();
 }
 
 void BindWorldServices(runtime::DevRoom& services)

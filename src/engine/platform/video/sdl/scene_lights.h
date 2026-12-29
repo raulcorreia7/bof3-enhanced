@@ -223,7 +223,7 @@ ResolveAtmosphereLightingProfile(float sun_phase, int clock_mode, int weather_mo
 [[nodiscard]] std::array<float, kVec4Count>
 BuildViewProjectionVec(const GPUContext& gpu, const PresentUbo& view, bool has_depth) noexcept;
 [[nodiscard]] bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field,
-                                        bool include_particles, bool has_depth,
+                                        bool include_retail, bool has_depth,
                                         float sun_phase = -1.0F);
 void ResetLocalLightTracker() noexcept;
 [[nodiscard]] LightAoModUbo BuildLightAoModUbo(const GPUContext& gpu, const FieldEnvironment& field,
@@ -236,7 +236,7 @@ BuildLightCompositeModUbo(const GPUContext& gpu, const FieldEnvironment& field, 
                           const RenderAtmosphereOverride& atmo, const LightView& view);
 
 SDL_GPUTexture* GatherAoShadow(FrameCommands cmd, const LightView& view, SDL_GPUTexture* src,
-                               SDL_GPUTexture* mask, SDL_GPUTexture* light,
+                               SDL_GPUTexture* mask, SDL_GPUTexture* light, SDL_GPUTexture* cones,
                                SDL_GPUTexture* depth_tex, const FieldEnvironment& field,
                                float sun_phase, float fade, const LightAoModUbo& mod_ubo,
                                bool want_visibility, SDL_GPUTexture*& vis_out);

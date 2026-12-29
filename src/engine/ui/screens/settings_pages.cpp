@@ -4,9 +4,11 @@
 #include "engine/core/log/log.h"
 #include "engine/core/log/log_core.h"
 #include "engine/core/math/math.h"
+#include "engine/feedback/visual_feedback.h"
 #include "engine/input/keybindings.h"
 #include "engine/platform/input/pad_input.h"
 #include "engine/platform/video/video.h"
+#include "engine/platform/video/weather_particles.h"
 #include "engine/platform/window/host.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_meta.h"
@@ -22,6 +24,7 @@
 #include "engine/ui/toolkit/localization.h"
 #include "engine/ui/toolkit/theme.h"
 #include "sdk/runtime/dev_room.h"
+#include "sdk/runtime/feedback.h"
 #include "sdk/runtime/game.h"
 #include "sdk/runtime/gameplay.h"
 
@@ -649,6 +652,7 @@ void BuildDisplayPage(ui::PageBuilder& builder, ui::MenuContext& context)
     builder.Group("Fine-Tuning", "group:fine_tuning");
     LinkWithModifiedSummary(builder, context, "display.rendering");
     LinkWithModifiedSummary(builder, context, "display.atmosphere");
+    LinkWithModifiedSummary(builder, context, "display.fx");
     LinkWithModifiedSummary(builder, context, "display.color");
     LinkWithModifiedSummary(builder, context, "display.hud");
     builder.EndGroup();
@@ -825,9 +829,8 @@ std::vector<ExperimentalSection> GroupExperimentalSections()
 
 bool IsCollapsibleExperimentalSection(std::string_view name)
 {
-    static constexpr std::array<std::string_view, 5> kCollapsibleSections = {
-        "Lighting & Shadows", "Time & Weather", "Color & Surfaces", "Visual Effects & Polish",
-        "Experimental Visuals"};
+    static constexpr std::array<std::string_view, 3> kCollapsibleSections = {
+        "Lighting & Shadows", "Time & Weather", "Color & Surfaces"};
     return std::ranges::contains(kCollapsibleSections, name);
 }
 
@@ -844,14 +847,6 @@ std::string_view AtmosphereSectionSlug(std::string_view section_name) noexcept
     if (section_name == "Color & Surfaces")
     {
         return "color_surfaces";
-    }
-    if (section_name == "Visual Effects & Polish")
-    {
-        return "visual_effects_polish";
-    }
-    if (section_name == "Experimental Visuals")
-    {
-        return "experimental_visuals";
     }
     return {};
 }
@@ -945,8 +940,143 @@ void AppendExperimentalGroup(ui::PageBuilder& builder, ui::MenuContext& context,
     AppendAtmosphereResetRow(builder, context, group.name);
 }
 
+void PreviewSpell(const Settings& st)
+{
+    constexpr std::uint16_t kFireSpell = 93U;
+    constexpr std::int16_t kStageX = 236;
+    constexpr std::int16_t kStageY = 168;
+    constexpr std::uint8_t kSpellPower = 96U;
+    constexpr int kSampleLevel = 1;
+    const int level = std::max(kSampleLevel, st.spell_particles);
+    const FeedbackEvent cast{.cue = FeedbackCueID::SpellCast,
+                             .spell_id = kFireSpell,
+                             .power = kSpellPower,
+                             .origin_x = kStageX,
+                             .origin_y = kStageY};
+    DispatchVisualFeedbackEvent(cast, level, st.battle_modern_fx, st.experimental_spell_aura_mode);
+    const FeedbackEvent impact{.cue = FeedbackCueID::SpellImpact,
+                               .style = kFeedbackFlagSevere,
+                               .spell_id = kFireSpell,
+                               .power = kSpellPower,
+                               .screen_x = kStageX,
+                               .screen_y = kStageY};
+    DispatchVisualFeedbackEvent(impact, level, std::max(st.battle_modern_fx, st.spell_impact_fx),
+                                st.experimental_spell_aura_mode);
+    if (st.combat_particles > 0)
+    {
+        const FeedbackEvent hit{
+            .cue = FeedbackCueID::OutgoingCrit, .screen_x = kStageX, .screen_y = kStageY};
+        DispatchVisualFeedbackEvent(hit, st.combat_particles, st.battle_modern_fx);
+    }
+    if (st.status_aura_fx > 0)
+    {
+        FieldEnvironment sample{};
+        sample.region = SceneBattle;
+        sample.combatant_count = 1U;
+        sample.combatants[0].screen_x = kStageX;
+        sample.combatants[0].screen_y = kStageY;
+        sample.combatants[0].aura_flags = SceneAuraActive | SceneAuraDragonForm;
+        EmitSustainedBattleAuras(sample, st.status_aura_fx, sample.frame,
+                                 st.experimental_spell_aura_mode);
+    }
+}
+
+platform::gfx::ParticleKind PreviewWeatherKind(int weather)
+{
+    using platform::gfx::ParticleKind;
+    const auto choices = FindSetting("video.weather")->choices;
+    const auto it = std::ranges::find(choices, weather, &ChoiceOption::value);
+    const auto name = it == choices.end() ? std::string_view{} : it->config_name;
+    if (name == "snow" || name == "blizzard")
+    {
+        return ParticleKind::Snow;
+    }
+    if (name == "rain" || name == "storm" || name == "showers" || name == "drizzle")
+    {
+        return ParticleKind::Rain;
+    }
+    if (name == "sandstorm")
+    {
+        return ParticleKind::DesertSand;
+    }
+    if (name == "leaves")
+    {
+        return ParticleKind::LeafPetal;
+    }
+    if (name == "embers")
+    {
+        return ParticleKind::Ember;
+    }
+    return name == "fireflies" ? ParticleKind::Firefly : ParticleKind::ChrysmSparkle;
+}
+
+void PreviewWeather(const Settings& st)
+{
+    constexpr float kStageCenter = 0.73F;
+    constexpr float kStageSpread = 0.23F;
+    constexpr float kSkyHeight = 0.30F;
+    constexpr std::size_t kParticlesPerLevel = 32U;
+    constexpr float kMoteSize = 1.8F;
+    constexpr int kSampleLevel = 1;
+    constexpr std::uint32_t kEmberTint = 0xFF802FU;
+    constexpr std::uint32_t kFireflyTint = 0xFFF06AU;
+    constexpr std::uint32_t kNeutralTint = 0xFFFFFFU;
+    const auto level = static_cast<std::size_t>(std::max(kSampleLevel, st.ambient_particles));
+    const auto kind = PreviewWeatherKind(st.weather);
+    const auto color = kind == platform::gfx::ParticleKind::Ember     ? kEmberTint
+                       : kind == platform::gfx::ParticleKind::Firefly ? kFireflyTint
+                                                                      : kNeutralTint;
+    platform::gfx::EmitParticles({.kind = kind,
+                                  .count = kParticlesPerLevel * level,
+                                  .origin_x = kStageCenter,
+                                  .origin_y = kSkyHeight,
+                                  .spread_x = kStageSpread,
+                                  .spread_y = kStageSpread,
+                                  .size = kMoteSize,
+                                  .color_rgb = color});
+}
+
+void AddBurst(PageBuilder& builder, MenuContext& context, bool spell)
+{
+    if (!context.overlay || !context.settings || context.conditions.vanilla)
+    {
+        return;
+    }
+    auto& ov = *context.overlay;
+    auto& st = *context.settings;
+    auto row = Action(
+        spell ? "Preview Spell Burst" : "Preview Particle & Weather Burst",
+        [&ov, &st, spell]
+        {
+            StartLivePreview(ov);
+            if (spell)
+            {
+                PreviewSpell(st);
+            }
+            else
+            {
+                PreviewWeather(st);
+            }
+        },
+        {}, {}, "Play a single sample in the scene. Uses low intensity when particles are off.");
+    row.id = spell ? "preview.spell" : "preview.weather";
+    if (st.reduced_motion || st.flash_reduction)
+    {
+        row.enabled = false;
+        row.help = "Preview unavailable with Reduced Motion or Flash Reduction.";
+    }
+    builder.Add(std::move(row));
+}
+
+void BuildVisualFxPage(PageBuilder& builder, MenuContext& context)
+{
+    AddBurst(builder, context, true);
+    BuildSchemaPage(builder, context, "display.fx", "Visual FX");
+}
+
 void BuildExperimentalPage(ui::PageBuilder& builder, ui::MenuContext& context)
 {
+    AddBurst(builder, context, false);
     for (const ExperimentalSection& group : GroupExperimentalSections())
     {
         AppendExperimentalGroup(builder, context, group);
@@ -1327,21 +1457,32 @@ void RegisterDisplayPages(ui::PageRegistry& registry)
         .help = "Scene presets, lighting, shadows, time, weather and surfaces.",
         .layout = ui::PageLayoutKind::List,
         .order = kMenuOrderSecond,
-        .advanced_disclosure = true,
+        .advanced_disclosure = false,
         .visible = GroupVisible("display.atmosphere", false),
         .build = BuildExperimentalPage,
+    });
+    registry.AddPage(ui::PageSpec{
+        .id = "display.fx",
+        .tab_id = "display",
+        .parent_id = "display",
+        .title = "Visual FX",
+        .help = "Preview spell bursts, combat particles and auras.",
+        .layout = ui::PageLayoutKind::List,
+        .order = kMenuOrderThird,
+        .visible = GroupVisible("display.fx", false),
+        .build = BuildVisualFxPage,
     });
     registry.AddPage(SchemaPage("display.color", "display", "display",
                                 "submenu.display_color.label", "Color & HDR",
                                 "submenu.display_color.help",
                                 "Dithering, color depth, chroma smoothing, HDR, tone mapping, "
                                 "bloom and opening movie.",
-                                kMenuOrderThird, true, GroupVisible("display.color", false)));
+                                kMenuOrderFourth, true, GroupVisible("display.color", false)));
     registry.AddPage(SchemaPage("display.hud", "display", "display", "submenu.display_hud.label",
                                 "HUD & Overlays", "submenu.display_hud.help",
                                 "Performance HUD, position, opacity, UI font, UI scale, input "
                                 "display and info panel.",
-                                kMenuOrderFourth, true, GroupVisible("display.hud", false)));
+                                kMenuOrderFifth, true, GroupVisible("display.hud", false)));
 }
 
 void RegisterBindingPage(ui::PageRegistry& registry, const char* id, const char* label_key,
@@ -1449,7 +1590,7 @@ void RegisterSystemModPages(ui::PageRegistry& registry)
         .label_key = "submenu.mods.label",
         .title = "Mods",
         .help_key = "submenu.mods.help",
-        .help = "Enable or disable external .zip mod packs.",
+        .help = "Manage .zip packs and legacy .pk4 archives.",
         .layout = ui::PageLayoutKind::List,
         .order = kMenuOrderFirst,
         .apply_changes_on_action = false,
@@ -1707,9 +1848,17 @@ void NavigateMenuPage(OverlayState& ov, std::string_view page_id, std::string_vi
             menu.SetTab(tab->id, tab->root_page);
         }
     }
-    if (const SettingSpec* target = FindSetting(focus_row); target != nullptr && target->advanced)
+    if (const SettingSpec* target = FindSetting(focus_row); target != nullptr)
     {
-        menu.expanders[std::string(page_id) + ":advanced"] = true;
+        if (target->advanced)
+        {
+            menu.expanders[std::string(page_id) + ":advanced"] = true;
+        }
+        if (page_id == "display.atmosphere")
+        {
+            menu.expanders["display.atmosphere:section:" + std::string(target->menu_section)] =
+                true;
+        }
     }
     menu.in_tabs = false;
     menu.ClearEdit();

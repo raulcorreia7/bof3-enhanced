@@ -16,6 +16,7 @@ struct FragmentInput
 [[vk::binding(1, 2)]] Sampler2D mask;
 [[vk::binding(2, 2)]] Sampler2D radiance;
 [[vk::binding(3, 2)]] Sampler2D texDepth;
+[[vk::binding(4, 2)]] Sampler2D cones;
 
 [[vk::binding(0, 3)]]
 cbuffer LightAoUbo
@@ -43,8 +44,8 @@ cbuffer LightAoModUbo
 
 static const float kLegacyDarkGateLo = 0.04;
 static const float kLegacyDarkGateHi = 0.20;
-static const float kModernDarkGateLo = 0.025;
-static const float kModernDarkGateHi = 0.11;
+static const float kModernDarkGateLo = 0.0;
+static const float kModernDarkGateHi = 0.035;
 static const float kIndoorSilhouetteMin = 0.76;
 static const float kIndoorSilhouetteMax = 0.96;
 static const float kProjectedShadowShortDensity = 0.68;
@@ -88,7 +89,7 @@ LightAoOut main(FragmentInput input)
     result.lightVis = 1.0;
 #endif
     // Encode UI/overlay/empty pixels and their 1-texel guard band as alpha = 1.0 (> 0.9) so
-    // light_composite can skip 8 mask fetches per full-res pixel. Valid shadows stay <= 0.65.
+    // light_composite can skip 8 mask fetches per full-res pixel.
     if (material.a < 0.1)
     {
         return result;
@@ -109,7 +110,7 @@ LightAoOut main(FragmentInput input)
     bool umbra = expShadow == 1 || expShadow == 3;
     float level = params.y > 0.0 ? params.y : (umbra ? 1.0 : 0.0);
     float cast = max(shadowParams.x, 0.0) * level;
-    bool wantGroundShadow = ground && fade > 0.0 && (cast > 0.0 || wantAo);
+
     bool details = hasDioramaDetails();
     bool modernShadows = hasModernShadows();
     bool wantVolumetrics = (expShadow == 2 || expShadow == 3) && fade * modParams.y > 0.001;
@@ -123,18 +124,32 @@ LightAoOut main(FragmentInput input)
                      (hasKey() || traceParams.x > 0.5) &&
                      !spell && (!isLuminousEmitter || material.a < 0.9);
 #endif
-    if (!wantGroundShadow && !wantVolumetrics && !wantVisibility)
+    bool deck = modernShadows && cast > 0.0 && viewParams.w > 0.5 && !isLuminousEmitter &&
+                raisedSurface(material.a);
+    bool wantGroundShadow = ground && fade > 0.0 && (cast > 0.0 || wantAo);
+    if (!deck && !wantGroundShadow && !wantVolumetrics && !wantVisibility)
         return result;
     float centerDepth = shadowMapParams.y > 0.5 ? sampleViewDepth(p) : 0.0;
+    // The top of a moving platform and its rail share a raised tag.
+    // Only receding depth towards the top of the image can support feet.
+    if (deck && centerDepth > 0.0)
+    {
+        float2 incline = planeGradient(p, centerDepth, 1.0) * viewParams.z;
+        wantGroundShadow = fade > 0.0 && incline.y < -0.5 && abs(incline.x) < -incline.y;
+    }
     float shadow = 0.0;
     float2 dir = 0.0;
     float silhouette = 0.0;
-    bool water = false;
+    float2 maskToSrc = srcRect.zw / max(maskRect.zw, float2(1.0, 1.0));
+    float3 base = wantGroundShadow ? colorAt(p, maskToSrc) : float3(0.0);
+    bool water = wantGroundShadow && volume.w < -0.5 && waveSurface(material.a, base);
+    float4 blocked = 0.0;
+#if LIGHT_AO_VIS_MRT
+    if (wantVisibility)
+        blocked = traceLightBlockers(p, centerDepth, material.a, budget, water);
+#endif
     if (wantGroundShadow)
     {
-        float2 maskToSrc = srcRect.zw / max(maskRect.zw, float2(1.0, 1.0));
-        float3 base = colorAt(p, maskToSrc);
-        water = volume.w < -0.5 && waveSurface(material.a, base);
         float baseLuma = luma709(base);
         float darkGate = modernShadows ? smoothstep(kModernDarkGateLo, kModernDarkGateHi, baseLuma)
                                        : smoothstep(kLegacyDarkGateLo, kLegacyDarkGateHi, baseLuma);
@@ -147,12 +162,14 @@ LightAoOut main(FragmentInput input)
                                    (!hasKey() || viewParams.w <= 0.5 || keyDirRadius.y < -0.10);
             float strength, shadowLen;
             float2 spriteCast;
-            dir = shadowDirection(p, centerDepth, flags, projectedActors,
+            dir = shadowDirection(p, centerDepth, flags, projectedActors, blocked.yzw,
                                   strength, shadowLen, spriteCast);
+            float actorShadow = 0.0;
             if (params.y > 0.0)
             {
-                shadow = contact(p, centerDepth, flags, dir, strength, shadowLen, budget,
-                                 projectedActors);
+                float2 hit = contact(p, centerDepth, flags, dir, strength, shadowLen, budget,
+                                     projectedActors);
+                shadow = deck ? 0.0 : (projectedActors ? hit.y : max(hit.x, hit.y));
                 if (projectedActors)
                 {
                     silhouette = projectedSprite(p, spriteCast, centerDepth, budget, strength);
@@ -160,17 +177,21 @@ LightAoOut main(FragmentInput input)
                         silhouette *= lerp(kIndoorSilhouetteMin, kIndoorSilhouetteMax, strength);
                     float density = (flags & 1) != 0 ? kProjectedShadowLongDensity
                                                      : kProjectedShadowShortDensity;
-                    shadow = max(shadow, silhouette * density);
+                    float coverage = max(hit.x, silhouette * density);
+                    if (!hasKey() && volume.w <= 0.5 &&
+                        (int(shadowParams.w + 0.5) & kLightFlagModernShadows) != 0)
+                        coverage = max(coverage, 0.42 * indoorContact(p, centerDepth));
+                    actorShadow = projectedOpacity(coverage, cast);
                 }
             }
-            if (umbra && hasKey() && !(wantVisibility && centerDepth > 0.0))
+            if (!deck && umbra && hasKey() && !(wantVisibility && centerDepth > 0.0))
                 shadow = max(shadow, traceRaymarchUmbra(p, centerDepth, dir, shadowLen, budget,
                                                         projectedActors, water));
-            shadow *= cast * darkGate;
+            shadow = max(shadow * cast, actorShadow) * darkGate;
         }
         // Depth horizons replace mask AO when geometry is available. The AO
         // control owns this contribution independently of the shadow slider.
-        if (wantAo && receiver && darkGate > 0.0)
+        if (!deck && wantAo && receiver && darkGate > 0.0)
         {
             float ao = centerDepth > 0.0
                            ? horizonGtao(p, centerDepth, water) *
@@ -180,13 +201,12 @@ LightAoOut main(FragmentInput input)
         }
         if (volume.w > 0.5)
             shadow *= 0.58;
-        shadow = min(shadow, 0.65) * fade;
+        shadow = min(shadow, modernShadows ? kMaxProjectedOpacity : 0.65) * fade;
     }
 
 #if LIGHT_AO_VIS_MRT
     if (wantVisibility)
-        result.lightVis = traceLightVisibility(p, centerDepth, material.a, budget, cast, fade,
-                                               dir, silhouette, water);
+        result.lightVis = lightVisibility(blocked, p, centerDepth, cast, fade, dir, silhouette);
 #endif
     float3 shaftLight = float3(0.0, 0.0, 0.0);
     if (wantVolumetrics)

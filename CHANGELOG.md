@@ -6,6 +6,26 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Increased the reach and color of lamps, windows, and spells. Scene presets now step up light,
+  shadow, and material effects while keeping scenery brightness at 100%. Expanded the ranges for
+  light intensity, reach, shadow strength, and scenery brightness.
+- Spell particles follow active casts and dragon breaths. Combat hits, impact rings, status auras
+  and elemental lighting now work independently of Diorama. Scripted particles can opt into animated
+  shapes with `animated_lifetime`.
+
+### Fixed
+
+- Stopped lift textures and riders from shimmering as the camera moves with them.
+- Kept sprite colors and reflected light from spilling across character outlines and depth edges
+  when changing lighting, time of day, or internal resolution.
+- Restored Gaist and both torch flames in the Cliff preview. The battle preview now plays his
+  transformation and uses the duel camera. Wide Boss Framing keeps the cropped wing of Gaist and
+  Sample 9 at the edge of the screen.
+- Camera turns in the field, on the world map and in battle keep scenery, sprites and lighting
+  aligned between frames, including at the edges of ultrawide displays.
+
 ## [0.13.0] - 2026-12-28
 
 ### Added

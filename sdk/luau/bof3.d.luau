@@ -967,6 +967,7 @@ export type ParticleEmitSpec = {
     drag: number?,
     velocity_aligned: boolean?,
     world_anchored: boolean?,
+    animated_lifetime: boolean?,
 }
 
 export type ParticlesApi = {

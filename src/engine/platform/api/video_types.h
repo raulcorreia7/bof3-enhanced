@@ -6,6 +6,9 @@
 namespace platform::gfx
 {
 
+inline constexpr int kMinSceneryBrightness = 50;
+inline constexpr int kFullSceneryBrightness = 100;
+
 inline constexpr int kVsyncAuto = 0;
 inline constexpr int kVsyncOff = 1;
 inline constexpr int kVsyncOn = 2;

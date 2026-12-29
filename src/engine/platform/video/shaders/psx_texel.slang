@@ -97,12 +97,14 @@ public float maskIntensity(float alpha)
     return float(uint(alpha * 255.0 + 0.5) & 127u) / 127.0;
 }
 
-public float2 resolveAuxStableUV(PsxVertOut v)
+public float2 resolveAuxStableUV(PsxVertOut v, bool details = false)
 {
     if ((v.tpage & 0x20000u) != 0u)
     {
         bool flippedU = (v.tpage & 0x0800u) != 0u;
-        return v.rawUV + float2(flippedU ? (1.0 - 1.0 / 4096.0) : (1.0 / 4096.0), 1.0 / 4096.0);
+        static const float kCellBias = 1.0 / 4096.0;
+        float mirror = details ? 1.0 + kCellBias : 1.0 - kCellBias;
+        return v.rawUV + float2(flippedU ? mirror : kCellBias, kCellBias);
     }
     if ((v.tpage & 0x40000u) != 0u)
     {

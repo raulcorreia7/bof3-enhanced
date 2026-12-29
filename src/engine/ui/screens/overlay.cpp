@@ -224,7 +224,7 @@ HudVisibilityContext ResolveHudVisibilityContext(const OverlayState& ov) noexcep
     {
         return HudVisibilityContext::BootOverlay;
     }
-    if (ui::detail::IsModalCoverMode(ov.mode) ||
+    if ((ui::detail::IsModalCoverMode(ov.mode) && !ov.menu.Previewing()) ||
         (ov.mode == OverlayMode::Hidden && ov.menu_alpha > ui::detail::kMinVisibleAlpha))
     {
         return HudVisibilityContext::ModalCovered;
@@ -336,7 +336,7 @@ OverlayFramePlan BuildOverlayFramePlan(const OverlayState& ov) noexcept
         return p;
     }
     const bool active = IsActiveGameplay(context);
-    const bool playing = active && ov.mode == OverlayMode::Hidden;
+    const bool playing = active && (ov.mode == OverlayMode::Hidden || ov.menu.Previewing());
     const bool field = playing && context == HudVisibilityContext::Gameplay;
     p.title_settings =
         ov.mode == OverlayMode::Hidden && ui::detail::ReadTitleMenu(ov).opacity > 0.0F;
@@ -919,10 +919,21 @@ void ConfigureForcedMenuCapture(OverlayState& ov, std::string_view s)
     }
     ov.menu_alpha = 1.0F;
     ov.menu.ResetTransientOnClose();
+    constexpr std::string_view kPeekSuffix = "_peek";
+    ov.menu.live_preview = s.ends_with(kPeekSuffix);
+    if (ov.menu.live_preview)
+    {
+        s.remove_suffix(kPeekSuffix.size());
+    }
     ov.menu.ClearHistory();
     if (s == "developer" && ov.cfg.host.settings != nullptr)
     {
         ov.cfg.host.settings->developer_mode = true;
+    }
+    if (s == "mods_focus")
+    {
+        ui::detail::NavigateMenuPage(ov, "system.mods", "mod.toggle.0");
+        return;
     }
     const auto it = std::ranges::find(kCaptureRoutes, s, &CaptureRoute::name);
     ui::detail::NavigateMenuPage(ov, it == kCaptureRoutes.end() ? s : it->page);
@@ -1147,7 +1158,25 @@ void DrawForcedCaptureSurface(OverlayState& ov)
     {
         return;
     }
+    // Use the real action once per capture so particle lifetimes advance normally.
+    const bool burst = s == "display.fx_burst" || s == "display.atmosphere_burst";
+    const bool trigger = burst && !ov.menu.live_preview;
+    if (burst)
+    {
+        s = s == "display.fx_burst" ? "display.fx_peek" : "display.atmosphere_peek";
+    }
     ConfigureForcedMenuCapture(ov, s);
+    if (trigger)
+    {
+        ui::Model model;
+        ui::detail::BuildMenuModel(ov, model);
+        const auto id = s == "display.fx_peek" ? "preview.spell" : "preview.weather";
+        const auto action = std::ranges::find(model.sub_rows, id, &ui::Row::id);
+        if (action != model.sub_rows.end() && action->enabled && action->run)
+        {
+            action->run();
+        }
+    }
     ui::detail::DrawMainMenuShell(ov);
 }
 
@@ -1171,7 +1200,22 @@ ui::NavMask CoarseNavMask(ui::NavMask held)
 ui::NavSample SampleHeldNav(OverlayState& ov)
 {
     const auto key_state = platform::HostOs().KeyboardState();
-    ui::NavSample held = ov.nav_sampler.Sample(ui::detail::ActivePadState(ov), key_state);
+    const auto pad = ui::detail::ActivePadState(ov);
+    ui::NavSample held = ov.nav_sampler.Sample(pad, key_state);
+    ov.compare_held = false;
+    if (ov.display_before && !ov.menu.dialog)
+    {
+        static const int space = platform::HostOs().ResolveKeyScancode(ui::kCompareKey);
+        const bool keyboard = space > 0 && std::cmp_less(space, key_state.size()) &&
+                              key_state[static_cast<std::size_t>(space)];
+        const bool controller = pad.buttons[static_cast<std::size_t>(psx::PadToken::North)];
+        ov.compare_held = keyboard || controller;
+        // Space and North normally confirm and search. Neither action may escape a comparison.
+        if (ov.compare_held)
+        {
+            return {};
+        }
+    }
     const bool shift =
         platform::HasKeyMod(platform::HostOs().CurrentKeyMod(), platform::KeyMod::Shift);
     const bool tab_nav_mode =
@@ -1244,6 +1288,12 @@ void DrawActiveOverlayLayers(OverlayState& ov, const OverlayFramePlan& plan)
         ov.text_layer->Render();
     }
     const OverlayMode mode_before_menus = ov.mode;
+    if (mode_before_menus == OverlayMode::MainMenu && ov.menu.Previewing())
+    {
+        DrawGameOverlays(ov, plan, true, true);
+        ui::detail::DrawMainMenuShell(ov);
+        return;
+    }
     if (mode_before_menus == OverlayMode::MainMenu ||
         (mode_before_menus == OverlayMode::Hidden && ov.menu_alpha > ui::detail::kMinVisibleAlpha))
     {
@@ -1316,7 +1366,9 @@ void OnOverlayFrame(OverlayState& ov)
         ui::detail::SaveCurrentKeybindings(ov);
     }
     const OverlayFramePlan plan = BuildOverlayFramePlan(ov);
-    const bool has_work = plan.AnyVisible() || (ov.text_layer && ov.text_layer->HasRuns());
+    // A non-modal dock still needs input and drawing when all HUD layers are off.
+    const bool has_work =
+        ov.menu.Previewing() || plan.AnyVisible() || (ov.text_layer && ov.text_layer->HasRuns());
     if ((!ov.IsGpuReady() && (!has_work || !EnsureOverlayBackend(ov))) ||
         ov.active_backend == nullptr)
     {
@@ -1475,6 +1527,10 @@ OverlayScreenState ResolveOverlayScreenState(const OverlayState& ov) noexcept
 bool OverlayIsPaused(const OverlayState& ov) noexcept
 {
     const OverlayScreenState screen = ui::detail::ResolveOverlayScreenState(ov);
+    if (ov.mode == OverlayMode::MainMenu && ov.menu.Previewing())
+    {
+        return ov.IsInstalled() && (ov.focus_paused || ov.menu.dialog);
+    }
     const bool menu_pauses = (IsInteractiveMode(ov.mode) || ov.mode == OverlayMode::QuickPause) &&
                              ov.title_settings.confirm_sound_vblanks == 0U;
     return ov.IsInstalled() && (menu_pauses || screen == OverlayScreenState::FocusPaused);
@@ -1588,6 +1644,10 @@ void SaveCurrentSettings(OverlayState& ov)
         return;
     }
     ApplyOverlayRuntimeSettings(ov);
+    if (ov.display_before)
+    {
+        return;
+    }
     if (!ov.cfg.host.settings->rewind_enabled)
     {
         ov.rewind_cancel.reset();
@@ -1699,6 +1759,10 @@ void SyncOverlayInputLayer(const OverlayState& ov)
 void SetMode(OverlayState& ov, OverlayMode next)
 {
     const OverlayMode prev = ov.mode;
+    if (prev == OverlayMode::MainMenu && next != prev)
+    {
+        FinishLivePreview(ov, false);
+    }
     ResetModeTransientState(ov, prev, next);
     ov.nav_fired = 0;
     ov.nav.Rearm(SampleHeldNav(ov).Held());

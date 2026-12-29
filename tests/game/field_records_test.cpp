@@ -2,6 +2,7 @@
 #include "compat/psx/gpu/video.h"
 #include "engine/modding/script/records.h"
 #include "games/bof3/feedback/feedback_queue.h"
+#include "games/bof3/field/field_camera.h"
 #include "games/bof3/field/field_owners.h"
 #include "games/bof3/formulas/data_encounter_tiers.h"
 #include "games/bof3/mods/mod_records.h"
@@ -190,6 +191,83 @@ TEST_CASE("Field scripts track the active leader and retain fractional movement"
     CheckReadOnlyLeader();
 }
 
+TEST_CASE("A camera tracking a moving field model keeps the deck and rider aligned")
+{
+    std::vector<std::uint8_t> registers;
+    CHECK(psx::CaptureGPUGlobalsSnapshot(registers));
+    const auto previous = psx::PrecisionEnabled();
+    const auto camera = g_AreaCamera;
+    const auto cursor = g_GfxPrimCursor;
+    const auto self = g_Self;
+    const auto sort = g_PanelSortItems[0];
+    static Actor model{};
+    static PanelPiece panel{};
+    static std::array<s8, 4> setup{1};
+    model.script = reinterpret_cast<u8*>(&panel);
+    model.range_54.table = setup.data();
+    model.active_flags = ACTOR_ACTIVE_READY;
+    model.scale_flag = 1;
+    model.pos.x.fixed = AREA_CELL_ORIGIN * 512;
+    model.screen_x = 160;
+    model.screen_y = 120;
+
+    bof3::RegisterFieldOwners();
+    psx::SetPrecision(true);
+    InitGeom();
+    SetGeomOffset(160, 120);
+    SetGeomScreen(1000);
+    g_AreaCamera = {};
+    auto& m = g_CameraMatrix;
+    m.m[0][0] = m.m[2][2] = ONE;
+    m.m[1][1] = ONE * 3 / 4;
+    m.m[2][1] = ONE / 2;
+    Port_OnFieldCamera({.frame = g_FrameCount});
+    g_Self = reinterpret_cast<Self*>(&model);
+    g_GfxPrimCursor = GFX_PRIM_BUFFER_START(g_GfxBufferIndex);
+
+    // The guest rounds the two translations independently. Opposite
+    // displacements must cancel even when both products are fractional.
+    for (const int step : {1, 4})
+    {
+        g_AreaCameraY = 2 * step;
+        m.t[1] = 3 * step / 4;
+        m.t[2] = 4500 + step / 2;
+        SetRotMatrix(&m);
+        SetTransMatrix(&m);
+        model.pos.y.fixed = (AREA_CELL_ORIGIN - step) * 512;
+        auto* packet = reinterpret_cast<POLY_FT4*>(g_GfxPrimCursor);
+        Port_BeginFieldModel(&model);
+        CHECK(SYS_ProjectPanelQuads(g_PanelSortItems) == 1);
+        Port_EndFieldDraw();
+        const auto* points = psx::FindProjection(&packet->r0);
+        PreciseVertex fallback[QUAD_VERTEX_COUNT]{};
+        if (!points)
+        {
+            const void* xy[] = {&packet->x0, &packet->x1, &packet->x2, &packet->x3};
+            CHECK(psx::FindProjectedVertices(xy, QUAD_VERTEX_COUNT, fallback));
+            points = fallback;
+        }
+        CHECK(points[0].view_y == 0.0F);
+        CHECK(points[0].depth == 4500.0F);
+        CHECK(points[0].y == 119.5F);
+
+        const auto* rider = g_GfxPrimCursor + offsetof(POLY_FT4, r0);
+        Port_BeginFieldSprite(&model);
+        g_GfxPrimCursor += sizeof(POLY_FT4);
+        Port_EndFieldDraw();
+        CHECK(psx::FindPrimitiveOwner(rider).sub_y == -0.5F);
+    }
+    Port_ClearFieldCameraFrame();
+    g_PanelSortItems[0] = sort;
+    g_Self = self;
+    g_GfxPrimCursor = cursor;
+    g_AreaCamera = camera;
+    psx::SetPrecision(previous);
+    psx::SetProjectionHooks({});
+    psx::SetPrimitiveOwner(nullptr);
+    CHECK(psx::RestoreGPUGlobalsSnapshot(registers));
+}
+
 // The last GTE command at a save can belong to a spell or menu. Terrain
 // retains its own view until the guest redraws the cell ring.
 TEST_CASE("A stationary field retains the camera and signed corners of each draw bank")
@@ -260,9 +338,26 @@ TEST_CASE("A stationary field retains the camera and signed corners of each draw
     g_GfxPrimCursor += sizeof(POLY_FT4);
     Port_EndFieldDraw();
     record[3] = previous_type;
+    // Each cell must retain the depth used when this pose was projected,
+    // even after the guest advances the actor or a checkpoint is restored.
+    static Actor actor{};
+    // Eden's wing stitch also needs the submitted pose after the frame changes.
+    constexpr std::uint16_t kPose = 24;
+    const auto area = g_GameArea.area_id;
+    g_GameArea.area_id = AREA_ID_EDEN_TEEPO_FIGHT;
+    actor.range_54.table = MEM_PTR(s8, AREA_SCRIPT_TABLE);
+    actor.frame_cells = kPose;
+    actor.screen_depth = 1125;
+    Port_BeginFieldSprite(&actor);
+    g_GfxPrimCursor += 2 * sizeof(POLY_FT4);
+    Port_EndFieldDraw();
+    actor.range_54.table = nullptr;
+    actor.frame_cells = 0;
+    actor.screen_depth = 0;
+    g_GameArea.area_id = area;
     g_GfxPrimCursor = cursor;
     const auto* draw = overlay + offsetof(POLY_FT4, r0);
-    const auto check_decal = [&]()
+    const auto check_placements = [&]()
     {
         psx::FieldProjection scroll{};
         const auto* projection = psx::FindProjection(draw, &scroll);
@@ -274,10 +369,16 @@ TEST_CASE("A stationary field retains the camera and signed corners of each draw
         CHECK(psx::FindProjection(draw + sizeof(POLY_FT4), &scroll) == nullptr);
         CHECK(scroll.step == 0U);
         CHECK(scroll.sprite_depth == 3285.0F);
-        CHECK(psx::FindProjection(draw + 2 * sizeof(POLY_FT4), &scroll) == nullptr);
+        for (const int part : {2, 3})
+        {
+            CHECK(psx::FindProjection(draw + part * sizeof(POLY_FT4), &scroll) == nullptr);
+            CHECK(scroll.sprite_depth == 4500.0F);
+            CHECK(psx::FindPrimitiveOwner(draw + part * sizeof(POLY_FT4)).pose == kPose);
+        }
+        CHECK(psx::FindProjection(draw + 4 * sizeof(POLY_FT4), &scroll) == nullptr);
         CHECK(scroll.sprite_depth == 0.0F);
     };
-    check_decal();
+    check_placements();
     SetGeomScreen(256);
     std::vector<std::uint8_t> saved;
     psx::AppendSceneOwners(saved);
@@ -290,7 +391,7 @@ TEST_CASE("A stationary field retains the camera and signed corners of each draw
     psx::RestoreSceneOwners(empty);
     psx::RestoreSceneOwners(saved);
     CHECK(ReadGeomScreen() == 256);
-    check_decal();
+    check_placements();
     for (unsigned bank = 0; bank < GFX_BUFFER_COUNT; ++bank)
     {
         const auto* points = psx::FindProjection(&g_AreaCellPrims[1][bank].r0);
@@ -762,5 +863,55 @@ TEST_CASE("battle item feedback routes handle 0x7D ink blindness, proxies, and A
     g_Battle = saved_battle;
     g_Game.members[0] = saved_member0;
     g_BattleEnemyBattlers[0] = saved_enemy0;
+}
+
+TEST_CASE("ScopedFeedbackSuppress nests cleanly and preserves enabled mask updates")
+{
+    const uint32_t saved_mask = Bof3FeedbackEnabledMask();
+    constexpr uint32_t kFieldMask = 1U << static_cast<uint32_t>(FB_CAT_FIELD);
+    constexpr uint32_t kCombatMask = 1U << static_cast<uint32_t>(FB_CAT_COMBAT);
+
+    Bof3FeedbackReset();
+    Bof3FeedbackSetEnabled(kFieldMask);
+
+    {
+        bof3::ScopedFeedbackSuppress outer(false);
+        CHECK(!outer.Active());
+        outer.Engage();
+        CHECK(outer.Active());
+
+        Bof3FeedbackPush(FB_CUE_DOOR_WARP, FB_CAT_FIELD, 0.85F);
+        Bof3FeedbackPush(FB_CUE_AREA_TRANSITION, FB_CAT_FIELD, 1.0F);
+        CHECK(DrainFeedbackForTest().empty());
+
+        {
+            const bof3::ScopedFeedbackSuppress inner;
+            CHECK(inner.Active());
+            Bof3FeedbackSetEnabled(kFieldMask | kCombatMask);
+            Bof3FeedbackPush(FB_CUE_DOOR_WARP, FB_CAT_FIELD, 0.85F);
+            CHECK(DrainFeedbackForTest().empty());
+        }
+
+        // Outer guard is still active after inner releases.
+        Bof3FeedbackPush(FB_CUE_DOOR_WARP, FB_CAT_FIELD, 0.85F);
+        CHECK(DrainFeedbackForTest().empty());
+        CHECK(Bof3FeedbackEnabledMask() == (kFieldMask | kCombatMask));
+
+        outer.Release();
+        CHECK(!outer.Active());
+    }
+
+    // Enabled mask updated while suppressed is preserved and normal gameplay events flow again.
+    CHECK(Bof3FeedbackEnabledMask() == (kFieldMask | kCombatMask));
+    Bof3FeedbackPush(FB_CUE_DOOR_WARP, FB_CAT_FIELD, 0.85F);
+    const auto events = DrainFeedbackForTest();
+    CHECK(events.size() == 1U);
+    if (!events.empty())
+    {
+        CHECK(events[0].cue == FB_CUE_DOOR_WARP);
+    }
+
+    Bof3FeedbackReset();
+    Bof3FeedbackSetEnabled(saved_mask);
 }
 } // namespace

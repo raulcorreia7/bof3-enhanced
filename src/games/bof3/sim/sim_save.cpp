@@ -1,5 +1,6 @@
 #include "sim_save.h"
 
+#include "games/bof3/feedback/feedback_queue.h"
 #include "games/bof3/sim/sim_setup.h"
 
 #include <algorithm>
@@ -117,6 +118,7 @@ constexpr Visit kAdultMine{SCENARIO_ADULT_DAUNA, kGarrPair};
 constexpr Visit kReunion{SCENARIO_ADULT_DAUNA, {kAdult, CHAR_ID_NINA_ADULT, CHAR_ID_REI}};
 constexpr Visit kFactory{SCENARIO_HIDDEN_FACTORY, kCrew};
 constexpr Visit kGuild{SCENARIO_JUNK_TOWN};
+constexpr Visit kGaistDuel{SCENARIO_JUNK_TOWN, kAdultOnly};
 constexpr Visit kMariner{SCENARIO_SHISU};
 constexpr Visit kCrossing{SCENARIO_BLACK_SHIP};
 constexpr Visit kColony{SCENARIO_DRAGNIER};
@@ -140,7 +142,7 @@ constexpr auto kVisits = std::to_array<Visit>({
     kYraall, kTowerRoad, kRhapala, kRhapala, kRhapala, kManor, kYraall, kTowerRoad, kGuild, kEscape, // 90
     kFactory, kMariner, kTowerRoad, kTowerRoad, kMariner, kMariner, kMariner, kMariner, kAdultMine, kAdultMine, // 100
     kAdultMine, kFactory, kColony, kTowerRoad, kGuild, kAdultMine, kGuild, kFactory, kFactory, kFactory, // 110
-    kGuild, kGuild, kFactory, kColony, kColony, kDesert, kColony, kColony, kGuild, kAdultMine, // 120
+    kGaistDuel, kGuild, kFactory, kColony, kColony, kDesert, kColony, kColony, kGuild, kAdultMine, // 120
     kMariner, kMariner, kMariner, kCrossing, kCrossing, kCrossing, kCrossing, kCrossing, kColony, kColony, // 130
     kColony, kDream, kDream, kColony, kColony, kColony, kColony, kDesert, kDesert, kDesert, // 140
     kDesert, kColony, kColony, kColony, kDesert, kColony, kMariner, kDesert, kStation, kStation, // 150
@@ -184,8 +186,6 @@ Visit StageVisit(int area, int encounter)
         return {SCENARIO_RHAPALA, kRyuOnly};
     case BATTLE_ENC_GARR_ANGEL_TOWER:
         return {SCENARIO_ANGEL_TOWER, kRyuOnly};
-    case BATTLE_ENC_GAIST:
-        return {SCENARIO_JUNK_TOWN, kAdultOnly};
     case BATTLE_ENC_ANGLER:
         return {SCENARIO_JUNK_TOWN, kCrew};
     default:
@@ -330,6 +330,33 @@ bool StageActors(const Lineup& order, bool battle)
         }
     }
     return true;
+}
+
+// The torch battlers supply the stands. Separate area actors draw their flames.
+bool GaistActorsReady(bool battle)
+{
+    constexpr u8 kAreaEffect = 0x18;
+    constexpr u8 kGaistPulse = 0x64;
+    constexpr int kTorchCount = 2;
+    constexpr int kFieldGaist = 560;
+    const auto is_flame = [](const auto& actor)
+    {
+        return ACTOR_IN_USE(actor) && actor.type == kAreaEffect && actor.link == kGaistPulse &&
+               actor.header.step != 0;
+    };
+    if (std::ranges::count_if(g_SpawnedActors, is_flame) != kTorchCount)
+    {
+        return false;
+    }
+    // The transformation hides the seated actor when the boss takes his place.
+    for (const auto& actor : std::span(g_Actors).first<ACTOR_COUNT>())
+    {
+        if (ACTOR_IN_USE(actor) && Area_GetSceneActorDefId(actor.script_section) == kFieldGaist)
+        {
+            return ((actor.header.flags & ACTOR_FLAG_HIDDEN) != 0) == battle;
+        }
+    }
+    return false;
 }
 
 // A pre-battle actor uses a separate field slot, so a correct enemy count
@@ -601,7 +628,27 @@ int SimStartStage(int area, int encounter)
     {
         return false;
     }
+    const bof3::ScopedFeedbackSuppress suppress_feedback;
     SeedStage(area, encounter);
+    if (area == AREA_ID_CLIFF_GAIST)
+    {
+        // The forge setup after Garr's conversation owns Gaist and both torch flames.
+        // Moving the party here after an outdoor entry skips those actors.
+        constexpr u32 kGaistMeeting = 55;
+        constexpr u32 kGarrTalkComplete = 58;
+        constexpr int kForgeX = 33;
+        constexpr int kForgeY = 116;
+        for (u32 flag = kGaistMeeting; flag <= kGarrTalkComplete; ++flag)
+        {
+            SYS_SetFlag(g_SceneFlags, flag);
+        }
+        Game_ClearScriptActive();
+        g_ScenarioState.step = 0;
+        g_ScenarioState.sub_step = 0;
+        Game_RequestAreaChange(AREA_ID_CLIFF_GAIST, TO_COORD(kForgeX), TO_COORD_HALF(kForgeY),
+                               FACING_LEFT);
+        return true;
+    }
     if (area == AREA_ID_DESERT_MANMO)
     {
         // The emergence script clears the sand cone that would otherwise hide Manmo.
@@ -775,6 +822,10 @@ int SimReadStage(int area, int encounter, SimStage* stage)
     {
         stage->party[i] = camp ? g_StashedPartyIds[i] : g_PartyFieldOrder[i];
         ok &= order[i] == stage->party[i] && (!camp || order[i] == g_StashedBattleIds[i]);
+    }
+    if (area == AREA_ID_CLIFF_GAIST)
+    {
+        ok &= GaistActorsReady(encounter > 0);
     }
     if (!ok || !StageActors(order, encounter > 0))
     {

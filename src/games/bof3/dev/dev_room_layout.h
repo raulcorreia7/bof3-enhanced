@@ -139,17 +139,6 @@ struct RoomRect
     std::uint32_t minimap_rgba;
 };
 
-struct StationSpec
-{
-    const char* id;
-    int room;
-    int x;
-    int y;
-    const char* label;
-    const char* detail;
-    std::uint32_t accent_rgba;
-};
-
 struct DoorwaySpec
 {
     int target_room_id;
@@ -162,7 +151,29 @@ struct DoorwaySpec
     bool is_retail_preview;
 };
 
-struct RoomStationSpec
+struct DevRoomNpcChoiceSpec
+{
+    const char* label = nullptr;
+    runtime::DevRoomNpcAction action = runtime::DevRoomNpcAction::None;
+    int param = 0;
+};
+
+// Private programs for the stage control action. Zero retains the weather stage.
+enum StageProgram : int
+{
+    kWeatherCycle,
+    kLightBankCycle,
+    kChrysmPulse
+};
+
+enum class LabLighting
+{
+    Mixed,
+    Amber,
+    Chrysm
+};
+
+struct StationSpec
 {
     const char* id;
     int x;
@@ -172,6 +183,7 @@ struct RoomStationSpec
     const char* label;
     const char* detail;
     std::uint32_t accent_rgba;
+    std::span<const DevRoomNpcChoiceSpec> shortcuts{};
 };
 
 struct RoomSpec
@@ -186,15 +198,13 @@ struct RoomSpec
     std::uint32_t accent_rgba;
     std::uint32_t tile_color;
     bool is_retail_preview;
-    std::array<RoomStationSpec, kMaxRoomStations> stations;
+    std::array<StationSpec, kMaxRoomStations> stations;
     int station_count;
-};
 
-struct DevRoomNpcChoiceSpec
-{
-    const char* label = nullptr;
-    runtime::DevRoomNpcAction action = runtime::DevRoomNpcAction::None;
-    int param = 0;
+    [[nodiscard]] constexpr std::span<const StationSpec> Stations() const noexcept
+    {
+        return std::span(stations).first(static_cast<std::size_t>(station_count));
+    }
 };
 
 struct DevRoomNpcSpec
@@ -269,13 +279,6 @@ inline constexpr int kAreaEndGameSaveID = 199;
 }
 
 [[nodiscard]] constexpr bool StationPadContains(const StationSpec& station, int x, int y) noexcept
-{
-    return InRect(x, y, station.x - kStationPadHalfExtent, station.y - kStationPadHalfExtent,
-                  station.x + kStationPadHalfExtent + 1, station.y + kStationPadHalfExtent + 1);
-}
-
-[[nodiscard]] constexpr bool RoomStationPadContains(const RoomStationSpec& station, int x,
-                                                    int y) noexcept
 {
     return InRect(x, y, station.x - kStationPadHalfExtent, station.y - kStationPadHalfExtent,
                   station.x + kStationPadHalfExtent + 1, station.y + kStationPadHalfExtent + 1);
@@ -564,6 +567,7 @@ struct DevRoomStateMachine
     bool menu_transition_armed = false;
     PendingActionKind pending_kind = PendingActionKind::None;
     Fsm fsm{};
+    LabLighting lab_lighting = LabLighting::Mixed;
     MapBuildState map_state = MapBuildState::Unbuilt;
     BattlePreviewState battle_preview_state = BattlePreviewState::Inactive;
     int battle_preview_ticks = 0;

@@ -113,10 +113,6 @@ void ResetMotionFrameState(FieldMotion& motion)
     motion.batch_deltas.clear();
     motion.fractional.valid = false;
     motion.fractional.has_light_mask = false;
-    motion.fractional.has_camera_pair = false;
-    motion.fractional.cam_pair_cached = false;
-    motion.fractional.prev_camera = {};
-    motion.fractional.cur_camera = {};
     motion.fractional.vertices.clear();
     motion.fractional.deltas.clear();
     motion.fractional.indices.clear();
@@ -196,11 +192,6 @@ void InitFractionalFrame(FieldMotion& motion, const GPUContext& gpu, std::uint8_
     motion.fractional.clear_b = b;
     motion.fractional.extra_cols = psx::WidescreenHostExtraCols();
     motion.fractional.tex_cache_gen = gpu.tex_cache.tex_scale_generation;
-    motion.fractional.prev_camera = motion.prev_camera;
-    motion.fractional.cur_camera = motion.cur_camera;
-    motion.fractional.has_camera_pair = motion.prev_camera.valid && motion.cur_camera.valid &&
-                                        motion.prev_camera.epoch == motion.cur_camera.epoch;
-    motion.fractional.cam_pair_cached = false;
 }
 
 void BeginFieldPage(const SDL_Rect& area, std::uint8_t r, std::uint8_t g, std::uint8_t b)

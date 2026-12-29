@@ -1,12 +1,24 @@
 // Shared view-depth sampling and multi-scale surface normal reconstruction.
 // Requires Sampler2D texDepth, float4 maskRect, color_space, and light_surface.slang.
 
-float sampleViewDepth(float2 p)
+// Positive Z belongs to terrain. A negative value stores a billboard's
+// projected foot plane without turning the sprite into a solid surface.
+float layerDepth(float2 p)
 {
     int2 sz = texSize2D(texDepth);
     float2 local = clamp(p, float2(0.0, 0.0), max(maskRect.zw - 1.0, float2(0.0, 0.0)));
     int2 c = clamp(int2(maskRect.xy + local), int2(0, 0), sz - int2(1, 1));
     return texDepth.Load(int3(c, 0)).r;
+}
+
+float sampleViewDepth(float2 p)
+{
+    return max(0.0, layerDepth(p));
+}
+
+float sampleActorDepth(float2 p)
+{
+    return max(0.0, -layerDepth(p));
 }
 
 // Both points are expressed in logical pixels at the emitter's depth. The last
@@ -80,24 +92,62 @@ float spriteFootRow(float y, float height)
     return floor(y) + floor(height) + 1.0;
 }
 
+// An actor's interpolated height changes every row, but its foot row is stable.
+// Unknown depth and projected geometry cannot share a reconstruction footprint.
+static const float kReceiverDepthBreak = 0.024;
+
+bool sameReceiver(float2 p, float tag, float depth, float2 q)
+{
+    if (!inLightView(q))
+        return false;
+    float other = surface(q).a;
+    if (other < kFirstReceiver)
+        return false;
+    if (actorCoverage(tag))
+    {
+        if (!actorCoverage(other) ||
+            spriteFootRow(p.y, actorHeight(tag)) != spriteFootRow(q.y, actorHeight(other)))
+            return false;
+        // Two actors may share a screen row on opposite sides of a ledge.
+        float actorZ = sampleActorDepth(p);
+        return abs(sampleActorDepth(q) - actorZ) <= actorZ * kReceiverDepthBreak;
+    }
+    if (actorCoverage(other) || (tag >= kGroundCoverage) != (other >= kGroundCoverage) ||
+        (int(round(tag * 255.0)) == kSpellCoverage) != (int(round(other * 255.0)) == kSpellCoverage))
+        return false;
+    return abs(sampleViewDepth(q) - depth) <= depth * kReceiverDepthBreak;
+}
+
 float2 spriteSupport(float2 p, float height)
 {
     return float2(floor(p.x) + 0.5, spriteFootRow(p.y, height) + 0.5);
 }
 
-// Character boots and painted ground shadows extend 1-4 logical rows below
+bool raisedSurface(float tag)
+{
+    // Raised scenery and its authored material counterpart. Effects and
+    // actor heights use separate codes even when they share the same atlas.
+    int code = int(tag * 255.0 + 0.5);
+    return code == 240 || code == 241;
+}
+
+bool supportTexel(float tag, bool deck)
+{
+    return deck ? raisedSurface(tag) : tag >= 253.5 / 255.0;
+}
+
+// The soles on taller poses can extend several logical rows below
 // anchor_y with clamped height 0. Step past only those low-foot sprite rows
 // onto the floor beneath the sole without crossing solid geometry or tall actors.
-float2 resolveSpriteFloorSupport(float2 support)
+float2 resolveSpriteFloorSupport(float2 support, bool deck = false)
 {
     float2 cur = support;
-    [unroll]
-    for (int dy = 0; dy < 5; ++dy)
+    for (int dy = 0; dy < 8; ++dy)
     {
         if (!inLightView(cur))
             break;
         float m = surface(cur).a;
-        if (m >= 253.5 / 255.0)
+        if (supportTexel(m, deck))
             return cur;
         if (m >= 0.1 && m < 0.9 && actorHeight(m) <= 2.5)
             cur.y += 1.0;
@@ -109,11 +159,11 @@ float2 resolveSpriteFloorSupport(float2 support)
 
 // Two consecutive floor texels below the feet distinguish a supporting
 // surface from a missing tile, another actor, or the edge of a prop.
-float floorSupportDepth(float2 support)
+float floorSupportDepth(float2 support, bool deck = false)
 {
     float2 next = support + float2(0.0, 1.0);
     if (!inLightView(support) || !inLightView(next) ||
-        min(surface(support).a, surface(next).a) < 253.5 / 255.0)
+        !supportTexel(surface(support).a, deck) || !supportTexel(surface(next).a, deck))
         return 0.0;
     float z = sampleViewDepth(support);
     float nextZ = sampleViewDepth(next);
@@ -122,7 +172,8 @@ float floorSupportDepth(float2 support)
 
 float spriteSupportDepth(float2 p, float height)
 {
-    return floorSupportDepth(resolveSpriteFloorSupport(spriteSupport(p, height)));
+    float z = sampleActorDepth(p);
+    return z > 0.0 ? z : floorSupportDepth(resolveSpriteFloorSupport(spriteSupport(p, height)));
 }
 
 float lightViewFade(float2 p, float width)
@@ -179,13 +230,16 @@ float2 planeGradient(float2 p, float z, float span = 1.0)
 // A boot print can cross a continuous incline but cannot jump a ledge or
 // paint a wall. Even coplanar endpoints can straddle a hole in the depth map.
 // This check is only needed after finding a caster, never for empty ground.
-float floorVisibility(float2 p, float receiverZ, float2 support, float focal)
+float floorVisibility(float2 p, float receiverZ, float2 support, float focal, float actorZ = 0.0)
 {
     if (receiverZ <= 0.0)
         return 0.0;
+    bool deck = raisedSurface(surface(p).a);
+    if (deck && actorZ <= 0.0)
+        return 0.0;
     float2 origSupport = support;
-    support = resolveSpriteFloorSupport(support);
-    float footZ = floorSupportDepth(support);
+    support = resolveSpriteFloorSupport(support, deck);
+    float footZ = floorSupportDepth(support, deck);
     if (footZ <= 0.0)
     {
         // An outstretched limb or weapon can overhang a single boot or narrow seam.
@@ -200,8 +254,8 @@ float floorVisibility(float2 p, float receiverZ, float2 support, float focal)
                               : 1.0;
             if (above >= 0.1 && above < 0.9)
             {
-                float2 cand = resolveSpriteFloorSupport(probe);
-                float candZ = floorSupportDepth(cand);
+                float2 cand = resolveSpriteFloorSupport(probe, deck);
+                float candZ = floorSupportDepth(cand, deck);
                 if (candZ > 0.0)
                 {
                     support = cand;
@@ -220,6 +274,10 @@ float floorVisibility(float2 p, float receiverZ, float2 support, float focal)
     float2 tilt = slope * focal;
     float wall = max(tilt.y, abs(tilt.x) - max(-tilt.y, 0.0));
     float visible = 1.0 - smoothstep(0.85, 1.85, wall);
+    // A desk or ledge can hide the boots and look continuous in screen space.
+    // Fade as the supporting surface separates from the actor's own plane.
+    if (actorZ > 0.0)
+        visible *= 1.0 - smoothstep(0.01, 0.025, abs(footZ - actorZ) / actorZ);
     float planeError = abs((1.0 - dot(slope, span)) * (footZ / receiverZ) - 1.0);
     // R16 rounding in the local slope is amplified over a long shadow.
     float tolerance = 0.008 + min(extent, 48.0) * 0.001;
@@ -260,18 +318,45 @@ float3 reconstructDepthNormal(float2 p, float dC, float focal, float2 principal,
                          float3(0.0, 0.0, 1.0));
 }
 
+struct SurfacePaint
+{
+    int2 pixel;
+    float2 position;
+    float tag;
+    float depth;
+    float luma;
+};
+
+// At a cutout the normal kernel extends the receiver's own paint. Source taps
+// are measured in rendered pixels, while the depth and ownership maps are logical.
+float receiverLuma(SurfacePaint paint, int2 offset)
+{
+    int2 texel = paint.pixel + offset;
+    float2 q = (float2(texel) + 0.5 - srcRect.xy) * (maskRect.zw / srcRect.zw);
+    if (!sameReceiver(paint.position, paint.tag, paint.depth, q))
+        return paint.luma;
+    float4 sample = scene.Load(int3(texel, 0));
+    return matchesSceneSample(sample.a, actorCoverage(paint.tag)) ? luma709(sample.rgb) : paint.luma;
+}
+
+float2 microReliefGradient(SurfacePaint paint)
+{
+    return float2(receiverLuma(paint, int2(1, 0)) - receiverLuma(paint, int2(-1, 0)),
+                  receiverLuma(paint, int2(0, 1)) - receiverLuma(paint, int2(0, -1)));
+}
+
 // Edge-preserving 3x3 Scharr luminance normal synthesis (eliminates duplicate kernels).
-float3 synthesizeScharrNormal(Sampler2D sceneTex, int2 fragPx, int2 srcMin, int2 srcMax,
+float3 synthesizeScharrNormal(SurfacePaint paint,
                               float attenMul, out float outNormVar, out float2 reliefGradient)
 {
-    float tl = luma709(sceneTex.Load(int3(clamp(fragPx + int2(-1, -1), srcMin, srcMax), 0)).rgb);
-    float tc = luma709(sceneTex.Load(int3(clamp(fragPx + int2(0, -1), srcMin, srcMax), 0)).rgb);
-    float tr = luma709(sceneTex.Load(int3(clamp(fragPx + int2(1, -1), srcMin, srcMax), 0)).rgb);
-    float ml = luma709(sceneTex.Load(int3(clamp(fragPx + int2(-1, 0), srcMin, srcMax), 0)).rgb);
-    float mr = luma709(sceneTex.Load(int3(clamp(fragPx + int2(1, 0), srcMin, srcMax), 0)).rgb);
-    float bl = luma709(sceneTex.Load(int3(clamp(fragPx + int2(-1, 1), srcMin, srcMax), 0)).rgb);
-    float bc = luma709(sceneTex.Load(int3(clamp(fragPx + int2(0, 1), srcMin, srcMax), 0)).rgb);
-    float br = luma709(sceneTex.Load(int3(clamp(fragPx + int2(1, 1), srcMin, srcMax), 0)).rgb);
+    float tl = receiverLuma(paint, int2(-1, -1));
+    float tc = receiverLuma(paint, int2(0, -1));
+    float tr = receiverLuma(paint, int2(1, -1));
+    float ml = receiverLuma(paint, int2(-1, 0));
+    float mr = receiverLuma(paint, int2(1, 0));
+    float bl = receiverLuma(paint, int2(-1, 1));
+    float bc = receiverLuma(paint, int2(0, 1));
+    float br = receiverLuma(paint, int2(1, 1));
     reliefGradient = float2(mr - ml, bc - tc);
     float gx = (3.0 * tl + 10.0 * ml + 3.0 * bl) - (3.0 * tr + 10.0 * mr + 3.0 * br);
     float gy = (3.0 * tl + 10.0 * tc + 3.0 * tr) - (3.0 * bl + 10.0 * bc + 3.0 * br);
@@ -281,12 +366,12 @@ float3 synthesizeScharrNormal(Sampler2D sceneTex, int2 fragPx, int2 srcMin, int2
     return safeNormalize(float3(float2(gx, gy) * (0.28 * edgeAtten), 1.0), float3(0.0, 0.0, 1.0));
 }
 
-float3 synthesizeWideMacroNormal(Sampler2D sceneTex, int2 fragPx, int2 srcMin, int2 srcMax)
+float3 synthesizeWideMacroNormal(SurfacePaint paint)
 {
-    float wl = luma709(sceneTex.Load(int3(clamp(fragPx + int2(-3, 0), srcMin, srcMax), 0)).rgb);
-    float wr = luma709(sceneTex.Load(int3(clamp(fragPx + int2(3, 0), srcMin, srcMax), 0)).rgb);
-    float wu = luma709(sceneTex.Load(int3(clamp(fragPx + int2(0, -3), srcMin, srcMax), 0)).rgb);
-    float wd = luma709(sceneTex.Load(int3(clamp(fragPx + int2(0, 3), srcMin, srcMax), 0)).rgb);
+    float wl = receiverLuma(paint, int2(-3, 0));
+    float wr = receiverLuma(paint, int2(3, 0));
+    float wu = receiverLuma(paint, int2(0, -3));
+    float wd = receiverLuma(paint, int2(0, 3));
     return safeNormalize(float3(float2(wl - wr, wu - wd) * 1.4, 1.0), float3(0.0, 0.0, 1.0));
 }
 
@@ -303,4 +388,14 @@ float3 sampleSpriteSilhouetteNormal(float2 p, float sx, float sy)
     float sU = (aU >= 0.1 && aU < 0.9) ? 1.0 : 0.0;
     float sD = (aD >= 0.1 && aD < 0.9) ? 1.0 : 0.0;
     return safeNormalize(float3((sL - sR) * sx, (sU - sD) * sy, 1.0), float3(0.0, 0.0, 1.0));
+}
+
+// Projected coverage is optical depth. A soft shoulder preserves the
+// strength control on dense silhouettes and leaves room for bounced light.
+static const float kMaxProjectedOpacity = 0.87;
+float projectedOpacity(float coverage, float strength)
+{
+    float density = coverage * strength * (1.75 + 3.50 * strength);
+    float shoulder = lerp(0.76, kMaxProjectedOpacity, smoothstep(0.65, 1.90, strength));
+    return shoulder * density / (1.0 + density);
 }

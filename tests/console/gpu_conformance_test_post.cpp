@@ -5,6 +5,7 @@
 #include "compat/psx/psyq/libgpu.h"
 #include "compat/psx/psyq/libgte.h"
 #include "compat/psx/psyq/precision.h"
+#include "engine/core/math/math.h"
 #include "engine/platform/os/cpu.h"
 #include "engine/platform/video/hdr_color.h"
 #include "engine/platform/video/mpeg1.h"
@@ -704,10 +705,11 @@ void CheckBattleSpellWash()
         DrawLightScene(false, 100, 0, {}, {wash, GetTPage(0, 1, 320, 256)});
         return CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
     };
-    const auto original = render(false, true, false);
+    const auto original = render(false, false, false);
     const auto vram = ReadVRAM(0, 0, kSwapBufferWidth, kSwapBufferHeight);
     CHECK((render(true, false, false) == original));
     const auto soft = render(true, true, false);
+    CHECK((render(false, true, false) == soft));
     CHECK(ReadVRAM(0, 0, kSwapBufferWidth, kSwapBufferHeight) == vram);
     const auto reduced = render(true, true, true);
     CHECK(ReadVRAM(0, 0, kSwapBufferWidth, kSwapBufferHeight) == vram);
@@ -717,6 +719,8 @@ void CheckBattleSpellWash()
     // Traditional presentation uses the peak across all four corners. A wash
     // reduced at the source must leave the global HUD damping inactive.
     const auto& present = platform::gfx::detail::ActiveGPU().present;
+    CHECK(present.frame_flash_peak == 0.0F);
+    CHECK((render(false, true, true) == reduced));
     CHECK(present.frame_flash_peak == 0.0F);
     CHECK((render(false, false, true) == original));
     CHECK(present.frame_flash_peak == doctest::Approx(224.0F / 255.0F));
@@ -1334,8 +1338,15 @@ void EmitDepthQuad(std::uint64_t owner, float view_x, float view_y, float view_z
 
 void EmitFluidCameraRotationScene(int page_height, std::int16_t yaw)
 {
-    const auto cam0 = MakeTestFieldCamera(0, 1U);
-    const auto cam1 = MakeTestFieldCamera(yaw, 1U);
+    // The quads are relative to the orbit target. Moving the entire scene far from the
+    // world origin must leave their screen positions unchanged throughout the turn.
+    constexpr int kYraallX = 27135;
+    constexpr unsigned kYraallY = 26624U;
+    auto cam0 = MakeTestFieldCamera(0, 1U);
+    cam0.x = kYraallX;
+    cam0.y = kYraallY;
+    auto cam1 = cam0;
+    cam1.yaw = yaw;
     BeginMotionCameraPage(0, page_height, false, cam0);
     EmitCameraWorldQuad(1U, -160.0F, -120.0F, -2000.0F, 30.0F, cam0, 200U, 0U, 0U);
     EmitCameraWorldQuad(2U, -160.0F, 120.0F, -2000.0F, 30.0F, cam0, 200U, 0U, 0U);
@@ -1408,7 +1419,35 @@ void TestFluidCameraRotationBackfill()
         }
         CHECK(count >= 4U);
     };
+    // Map yaw bypasses the weather camera accumulator. Light direction and foot
+    // positions must sample the same quarter turn as the rendered geometry.
+    auto& gpu = platform::gfx::detail::ActiveGPU();
+    auto& env = gpu.present.pages[1].environment;
+    const auto saved_env = env;
+    env.region = SceneMap;
+    constexpr int kFootX = 260;
+    constexpr int kFootY = kPageHeight / 2;
+    constexpr float kFootDepth = 2500.0F;
+    env.foot_x = kFootX;
+    env.foot_y = kFootY;
+    env.foot_view_z = kFootDepth;
+    const auto sample = platform::gfx::detail::SampleFieldEnvironment(gpu, 1U, true);
+    constexpr float kQuarterYaw = std::numbers::pi_v<float> / 64.0F;
+    CHECK(core::math::NearlyEqual(sample.cam_yaw, kQuarterYaw));
+    // From the current page the foot rotates back through 3/4 of 11.25 degrees.
+    constexpr int kQuarterFootY = 105;
+    CHECK(sample.foot_y == kQuarterFootY);
+    CHECK(env.foot_y == kFootY);
+    env = saved_env;
     check_mask();
+    ConsumeOneVBlank();
+    platform::gfx::SetMotionInterpolationAlpha(0.0F, true);
+    const auto mid = CaptureFrameVec(w, h);
+    // The center of the outer quad follows a 100 px radius at half the turn angle.
+    constexpr int kMidX = 259;
+    constexpr int kMidY = 129;
+    CHECK((!mid.empty() && mid.size() == q25.size() &&
+           mid[GridIdx(kMidX * kScale, kMidY * kScale, w) * 3U + 1U] == 255U));
     s_rot_entries.clear();
     BeginCanvas(1U);
     EmitFluidCameraRotationScene(kPageHeight, kYaw);
@@ -4283,7 +4322,7 @@ void CheckLinearScenePixel(platform::gfx::detail::PostSlot slot, std::uint8_t bl
 
 // The last sample in a four-cell interval can be the only real blocker.
 // Three rejected candidates must not hide a thin wall. A depth gap ends the ray.
-void CheckThinWallVisibility(SDL_GPUTexture* clear)
+void CheckReceiverVisibility(SDL_GPUTexture* scene, SDL_GPUTexture* clear)
 {
     namespace gpu = platform::gfx::detail;
     constexpr int kWidth = 32;
@@ -4306,8 +4345,8 @@ void CheckThinWallVisibility(SDL_GPUTexture* clear)
     }
     gpu::LightView view{};
     view.rect = {0, 0, kWidth, kHeight};
-    view.ubo = {.src_w = kWidth,
-                .src_h = kHeight,
+    view.ubo = {.src_w = 1,
+                .src_h = 1,
                 .dst_w = kWidth,
                 .dst_h = kHeight,
                 .preset = 1,
@@ -4322,10 +4361,11 @@ void CheckThinWallVisibility(SDL_GPUTexture* clear)
     mod.pos_zr[0] = {3.5F, kRow + 0.5F, 1, 80};
     mod.local_params[0] = {1, 0.12F, 0, 0};
 
-    const auto visibility = [&](std::uint8_t tag, std::uint8_t strip_z, bool wall, int columns = 3)
+    SDL_GPUTexture* cones = nullptr;
+    float phase = 0.0F;
+    std::uint8_t incident = 0;
+    const auto sample = [&](int px, int py, const auto& paint, bool ambient = false)
     {
-        // Depth is normalized to the flat receiver. Store it in red so the
-        // small fixture can use the same upload format on all adapters.
         constexpr Uint32 kBytes = kWidth * kHeight * gpu::kRgbaBytesPerPixel;
         Uint32 offset = 0;
         auto* data = gpu::MapUploadTransfer(2U * kBytes, offset);
@@ -4334,20 +4374,7 @@ void CheckThinWallVisibility(SDL_GPUTexture* clear)
             return -1;
         }
         std::fill_n(data, 2U * kBytes, 0);
-        for (int y = 0; y < kHeight; ++y)
-        {
-            for (int x = 0; x < kWidth; ++x)
-            {
-                const bool strip = x > kWall && x <= kWall + columns;
-                const auto i = GridIdx(x, y, kWidth) * gpu::kRgbaBytesPerPixel;
-                data[i + 3] = strip ? tag : kFloor;
-                data[kBytes + i] = strip ? strip_z : kFloor;
-            }
-            if (wall)
-            {
-                data[kBytes + GridIdx(kWall, y, kWidth) * gpu::kRgbaBytesPerPixel] = kRaised;
-            }
-        }
+        paint(data, data + kBytes);
         auto& res = gpu::ActiveGPU().res;
         SDL_UnmapGPUTransferBuffer(res.device.get(), res.upload_transfer.Get());
         if (!gpu::UploadTransferToTexture(mask, offset, kWidth, view.rect) ||
@@ -4356,12 +4383,37 @@ void CheckThinWallVisibility(SDL_GPUTexture* clear)
             return -1;
         }
         SDL_GPUTexture* vis = nullptr;
-        gpu::GatherAoShadow(gpu::AcquireCmd(), view, clear, mask, clear, depth, {}, 0.0F, 1.0F, mod,
-                            true, vis);
+        auto* gather =
+            gpu::GatherAoShadow(gpu::AcquireCmd(), view, scene, mask, cones ? mask : clear, cones,
+                                depth, {}, phase, 1.0F, mod, !ambient, vis);
+        auto* target = ambient ? gather : vis;
         std::array<std::uint8_t, 4> pixel{};
-        return vis && gpu::DownloadTextureRegion(vis, kReceiver, kRow, 1, 1, pixel.data())
-                   ? static_cast<int>(pixel[1])
+        return target && gpu::DownloadTextureRegion(target, px, py, 1, 1, pixel.data())
+                   ? static_cast<int>(pixel[ambient ? 3 : 1])
                    : -1;
+    };
+    const auto visibility = [&](std::uint8_t tag, std::uint8_t strip_z, bool wall, int columns = 3)
+    {
+        // Depth is normalized to the flat receiver. Store it in red so the
+        // small fixture can use the same upload format on all adapters.
+        return sample(kReceiver, kRow,
+                      [&](auto* data, auto* z)
+                      {
+                          for (int y = 0; y < kHeight; ++y)
+                          {
+                              for (int x = 0; x < kWidth; ++x)
+                              {
+                                  const bool strip = x > kWall && x <= kWall + columns;
+                                  const auto i = GridIdx(x, y, kWidth) * gpu::kRgbaBytesPerPixel;
+                                  data[i + 3] = strip ? tag : kFloor;
+                                  z[i] = strip ? strip_z : kFloor;
+                              }
+                              if (wall)
+                              {
+                                  z[GridIdx(kWall, y, kWidth) * gpu::kRgbaBytesPerPixel] = kRaised;
+                              }
+                          }
+                      });
     };
     const int blocked = visibility(kFloor, kFloor, true);
     CHECK(blocked == 0);
@@ -4376,6 +4428,199 @@ void CheckThinWallVisibility(SDL_GPUTexture* clear)
         }
     }
     CHECK(visibility(0, 0, true) == 255);
+
+    // The projected foot is on the floor, then hidden behind a tabletop.
+    // The same sprite outline must cast only on the support at its own depth.
+    depth = gpu::EnsurePostTarget(depths, kWidth, kHeight, SDL_GPU_TEXTUREFORMAT_R16_FLOAT);
+    CHECK(depth != nullptr);
+    if (!depth)
+    {
+        return;
+    }
+    mod.shadow_params[0] = 1.0F;
+    constexpr int kCenter = kWidth / 2;
+    constexpr int kFeet = kRow + 2;
+    constexpr std::uint16_t kUnit = 15U << 10U; // Binary16 1.0
+    constexpr std::uint16_t kOnFloor = (1U << 15U) | kUnit;
+    constexpr std::uint16_t kBehind = kOnFloor + 64U; // Negative Z at 1.0625
+    const auto foot = [&](std::uint16_t actor_z, std::uint8_t surface, int rise = 0,
+                          int toe_distance = 0, int offset_x = 0, int offset_y = 1,
+                          bool toe_only = false)
+    {
+        return sample(
+            kCenter + offset_x, kFeet + offset_y,
+            [&](auto* data, auto* z)
+            {
+                for (int y = 0; y < kHeight; ++y)
+                {
+                    for (int x = 0; x < kWidth; ++x)
+                    {
+                        const bool pose =
+                            toe_only ? (x == kCenter && y == kFeet - 1)
+                                     : std::abs(std::abs(x - kCenter) - toe_distance) <= 2 &&
+                                           y >= 2 && y < kFeet;
+                        const auto i = GridIdx(x, y, kWidth);
+                        const auto plane =
+                            pose ? actor_z : static_cast<std::uint16_t>(kUnit + (kFeet - y) * rise);
+                        std::memcpy(z + i * sizeof(plane), &plane, sizeof(plane));
+                        data[i * gpu::kRgbaBytesPerPixel] = incident;
+                        data[i * gpu::kRgbaBytesPerPixel + 3] =
+                            pose ? static_cast<std::uint8_t>(64 +
+                                                             2 * (kFeet - y - (toe_only ? 1 : 0)))
+                                 : surface;
+                    }
+                }
+            },
+            toe_distance > 0 || toe_only);
+    };
+    const int on_floor = foot(kOnFloor, kFloor);
+    CHECK(on_floor >= 0);
+    CHECK(on_floor < 200);
+    CHECK(foot(0, kFloor) == on_floor);
+    CHECK(foot(kBehind, kFloor) == 255);
+
+    // Deck and rail share a material. The deck recedes towards the top
+    // of the view and supports only an actor at its own depth.
+    constexpr std::uint8_t kDeck = 240;
+    constexpr int kReceding = 8;
+    const auto aboard = foot(kOnFloor, kDeck, kReceding);
+    CHECK(aboard >= 0);
+    CHECK(aboard < 200);
+    CHECK(foot(kBehind, kDeck, kReceding) == 255);
+    CHECK(foot(kOnFloor, kDeck, -kReceding) == 255);
+    CHECK(foot(kOnFloor, kDeck) == 255);
+
+    // A ray between painted limbs must not shadow the same billboard.
+    // A nearer sprite can still cast even when their feet share one row.
+    mod.pos_zr[0][2] = 63.0F / 64.0F;
+    const auto limb = [&](std::uint16_t blocker, int gap, int height)
+    {
+        return sample(
+            kReceiver, kRow,
+            [&](auto* data, auto* z)
+            {
+                for (int y = 0; y < kHeight; ++y)
+                {
+                    for (int x = 0; x < kWidth; ++x)
+                    {
+                        const bool left = x >= kWall && x <= kCenter;
+                        const bool right = x > kCenter + gap && x <= kReceiver + 1;
+                        const auto i = GridIdx(x, y, kWidth);
+                        const std::uint16_t plane = left ? blocker : (right ? kOnFloor : kUnit);
+                        std::memcpy(z + i * sizeof(plane), &plane, sizeof(plane));
+                        data[i * gpu::kRgbaBytesPerPixel + 3] =
+                            left ? 70 : (right ? static_cast<std::uint8_t>(70 + height) : kFloor);
+                    }
+                }
+            });
+    };
+    constexpr std::uint16_t kNearer = kOnFloor - 16U; // Negative Z at 127/128
+    CHECK(limb(kOnFloor, 3, 0) == 255);
+    CHECK(limb(kOnFloor, 0, 6) == 255);
+    CHECK(limb(kNearer, 0, 0) == blocked);
+
+    // In a room without directional or local light the two boots still
+    // share soft shade across their stance, including on moving decks.
+    constexpr int kBootOffset = 6;
+    constexpr int kModernShadowsOnly = 2;
+    mod.shadow_params[3] = kModernShadowsOnly;
+    mod.trace[0] = 0;
+    view.ubo.preset = 0;
+    CHECK(gpu::LightAoFormat() == SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM);
+    const int middle = foot(kOnFloor, kFloor, 0, kBootOffset);
+    CHECK(middle > 45);
+    CHECK(foot(kOnFloor, kDeck, kReceding, kBootOffset) > 45);
+    CHECK(foot(kBehind, kFloor, 0, kBootOffset) == 0);
+    CHECK(foot(kOnFloor, kDeck, -kReceding, kBootOffset) == 0);
+    for (const int side : {-1, 1})
+    {
+        const int heel = side * kBootOffset;
+        const int core = foot(kOnFloor, kFloor, 0, kBootOffset, heel);
+        const int rim = foot(kOnFloor, kFloor, 0, kBootOffset, heel + side * 8);
+        CHECK(core > middle);
+        CHECK(rim > 0);
+        CHECK(rim < middle);
+    }
+    // A one-pixel toe must ground every phase of the gather footprint.
+    // These samples lie off the narrow cast, on one continuous receiver.
+    for (int dy : {1, 2, 3})
+    {
+        for (int dx : {-5, -4, -3, 3, 4, 5})
+        {
+            CHECK(foot(kOnFloor, kFloor, 0, 0, dx, dy, true) > 10);
+        }
+    }
+    // The same C0 irradiance can arrive from opposite directions. A level-one
+    // cone behind a wall must have no influence when C0 receives nothing.
+    constexpr int kSectors = 8;
+    constexpr int kTileWidth = kWidth / 2;
+    constexpr int kAtlasWidth = kSectors * kTileWidth;
+    constexpr int kAtlasHeight = kHeight / 2;
+    gpu::PostPassResource angular{};
+    cones = gpu::EnsurePostTarget(angular, kAtlasWidth, kAtlasHeight);
+    CHECK(cones != nullptr);
+    if (!cones)
+    {
+        return;
+    }
+    const auto direct = [&](bool east)
+    {
+        constexpr Uint32 kBytes = kAtlasWidth * kAtlasHeight * gpu::kRgbaBytesPerPixel;
+        Uint32 offset = 0;
+        auto* data = gpu::MapUploadTransfer(kBytes, offset);
+        if (!data)
+        {
+            return false;
+        }
+        std::fill_n(data, kBytes, 0);
+        for (int y = 0; y < kAtlasHeight; ++y)
+        {
+            for (int x = 0; x < kAtlasWidth; ++x)
+            {
+                const int sector = x / kTileWidth;
+                if (east ? sector == 6 || sector == 7 : sector == 4 || sector == 5)
+                {
+                    data[GridIdx(x, y, kAtlasWidth) * gpu::kRgbaBytesPerPixel] = 96;
+                }
+            }
+        }
+        auto& res = gpu::ActiveGPU().res;
+        SDL_UnmapGPUTransferBuffer(res.device.get(), res.upload_transfer.Get());
+        return gpu::UploadTransferToTexture(cones, offset, kAtlasWidth,
+                                            {0, 0, kAtlasWidth, kAtlasHeight});
+    };
+    view.ubo.preset = 1;
+    view.ubo.pad = 1;
+    const auto sides = [&]
+    { // Four rows below the boots isolate the silhouette from the stance pool.
+        return std::array{foot(kOnFloor, kFloor, 0, 1, -5, 4), foot(kOnFloor, kFloor, 0, 1, 5, 4),
+                          foot(kOnFloor, kFloor, 0, 1, 0, 4)}; };
+    const auto castFrom = [&](bool east)
+    {
+        CHECK(direct(east));
+        incident = 0;
+        const auto occluded = sides();
+        incident = 10;
+        const auto lit = sides();
+        mod.key = {0.0F, -1.0F, 0.0F, 0.08F};
+        phase = 0.25F;
+        const auto noon = sides();
+        phase = 0.75F;
+        const auto night = sides();
+        mod.key = {};
+        return std::array{occluded, lit, noon, night};
+    };
+    const auto east = castFrom(true);
+    const auto west = castFrom(false);
+    CHECK(east[0] == west[0]);
+    CHECK(east[2] == west[2]);
+    CHECK(east[2][2] > 0);
+    CHECK(east[0][2] > 0);
+    for (const auto pose : {1U, 3U})
+    {
+        CHECK(east[pose][0] > east[pose][1] + 30);
+        CHECK(west[pose][1] > west[pose][0] + 30);
+    }
 }
 
 // An indoor matte surface sees two lamps through the same neutral cascade field.
@@ -4466,7 +4711,7 @@ void CheckLightReceivers()
     CHECK(edge[3][0] == 112);
     mod.key = {};
     CHECK(render(white, 2)[0] == edge[1]);
-    CheckThinWallVisibility(clear);
+    CheckReceiverVisibility(scene, clear);
 }
 
 void CheckDioramaLighting()
@@ -4629,6 +4874,28 @@ void CheckDioramaLighting()
         }
     }
     CHECK(indoor_darkened > 0U);
+    // Compare the same indoor sprite against the same floor across the
+    // full strength range. Saturation used to collapse the upper settings.
+    std::uint64_t prior_drop = 0U;
+    for (const int strength : {25, 75, 100, 125, 135, 200, 250})
+    {
+        CAPTURE(strength);
+        const auto frame = draw_shadows(
+            1, {.base_light = 100, .shadow_strength = strength, .modern_shadows = true});
+        std::uint64_t drop = 0U;
+        for (std::size_t px = 0; px < frame.size(); px += 3U)
+        {
+            if (frame.at(px) < indoor_plain.at(px))
+            {
+                drop += static_cast<unsigned>(indoor_plain.at(px) - frame.at(px));
+            }
+        }
+        CHECK(frame.at(unlit_floor) == indoor_plain.at(unlit_floor));
+        // Require a visible difference even between the two closest presets.
+        CHECK(drop > 0U);
+        CHECK(drop * 100U >= prior_drop * 103U);
+        prior_drop = drop;
+    }
     g_field_environment = saved_env;
     SetSceneLighting(0, 0);
 }

@@ -1700,6 +1700,7 @@ void TestTextureBrightmap()
     platform::gfx::SetTextureScale(0);
 }
 
+constexpr SDL_Rect kLightActorRect{180, 90, 12, 24};
 const void* g_light_model = nullptr;
 const void* g_raised_effect = nullptr;
 const void* g_anchored_effect = nullptr;
@@ -1749,7 +1750,7 @@ void DrawLightScene(bool emitter, int source_x, int page, std::array<unsigned ch
     {
         tile(&layers[1], {source_x, 100, 10, 10}, {192, 64, 0}, emitter);
     }
-    g_light_actor = tile(&layers[1], {180, 90, 12, 24}, actor_color, false);
+    g_light_actor = tile(&layers[1], kLightActorRect, actor_color, false);
     g_light_model = tile(&layers[1], {230, 82, 30, 32}, {48, 96, 128}, false);
     tile(&layers[1], {0, 0, 320, 240}, {48, 96, 128}, false);
     auto* mode = AllocPrim<DR_MODE>();
@@ -2363,10 +2364,11 @@ void CheckScrollingSpellRay()
 {
     const FieldEnvironment saved = g_field_environment;
     g_field_environment = MakeFieldEnv(SceneBattle, 1U);
-    const auto render = [](bool details, bool reduced, std::uint8_t end_u = 255U)
+    const auto render = [](bool details, bool reduced, std::uint8_t end_u = 255U, int level = 1)
     {
         BeginCanvas(2U);
-        platform::gfx::SetSceneLighting(0, 0, {.spell_impact_fx = 1, .diorama_details = details});
+        platform::gfx::SetSceneLighting(0, 0,
+                                        {.spell_impact_fx = level, .diorama_details = details});
         platform::gfx::SetFlashReduction(reduced);
         UploadTexPage16(std::vector<std::uint16_t>(
             static_cast<std::size_t>(kTexPageSize) * kTexPageSize, Rgb5551(8, 10, 12, true)));
@@ -2383,11 +2385,13 @@ void CheckScrollingSpellRay()
         DrawLightScene(false, 100, 0, {}, {ray, ray->tpage});
         return CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
     };
-    const auto original = render(false, false);
+    const auto original = render(false, false, 255U, 0);
     const auto vram = ReadVRAM(0, 0, kSwapBufferWidth, kSwapBufferHeight);
     const auto soft = render(true, false);
     CHECK(ReadVRAM(0, 0, kSwapBufferWidth, kSwapBufferHeight) == vram);
+    CHECK((render(false, false) == soft));
     const auto reduced = render(true, true);
+    CHECK((render(false, true) == reduced));
     const auto red = [](int x, int y) { return GridIdx(x, y, kSwapBufferWidth) * 3U; };
     const auto center = red(70, 54);
     const int backdrop = soft.at(red(16, 54));
@@ -2457,14 +2461,15 @@ void TestSpellLighting()
 
 void TestSpriteLightResponse()
 {
+    constexpr int kLampX = 169;
     BeginCanvas(1U);
     platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Stretch));
     const auto sample = [](int quality, unsigned char shade)
     {
         platform::gfx::SetSceneLighting(quality, 0);
-        DrawLightScene(true, 169, 0, {shade, shade, shade});
+        DrawLightScene(true, kLampX, 0, {shade, shade, shade});
         const auto image = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
-        return image.at(GridIdx(180, 104, kSwapBufferWidth) * 3U);
+        return image.at(GridIdx(kLightActorRect.x, 104, kSwapBufferWidth) * 3U);
     };
     const auto outline = sample(0, 8);
     const auto fabric = sample(0, 112);
@@ -2473,6 +2478,49 @@ void TestSpriteLightResponse()
         CHECK(sample(quality, 8) <= outline + 1);
         CHECK(sample(quality, 112) > fabric);
     }
+    // Repainting a non-emitting actor must leave the adjacent lit floor byte-identical.
+    constexpr int kMedium = 2;
+    for (const int scale : {1, 2, 4})
+    {
+        BeginCanvas(static_cast<unsigned>(scale));
+        platform::gfx::SetPostEffects({.bloom = platform::gfx::kMaxEffectIntensity});
+        platform::gfx::SetSceneLighting(kMedium, kMedium,
+                                        {.hide_painted_shadows = true,
+                                         .pbr_shading = 1,
+                                         .modern_shadows = true,
+                                         .modern_lighting = true});
+        const int width = kSwapBufferWidth * scale;
+        const int height = kSwapBufferHeight * scale;
+        DrawLightScene(true, kLampX, 0, {8, 8, 8});
+        const auto dark = CapturePresentVec(width, height);
+        DrawLightScene(true, kLampX, 0, {240, 80, 48});
+        const auto warm = CapturePresentVec(width, height);
+        const int left = kLightActorRect.x * scale;
+        const int top = kLightActorRect.y * scale;
+        const int right = left + kLightActorRect.w * scale;
+        const int bottom = top + kLightActorRect.h * scale;
+        const auto differs = [&](int x, int y)
+        {
+            constexpr auto kRgbBytes = 3U;
+            const auto offset = GridIdx(x, y, width) * kRgbBytes;
+            return std::memcmp(dark.data() + offset, warm.data() + offset, kRgbBytes) != 0;
+        };
+        CAPTURE(scale);
+        CHECK(differs(left, top));
+        unsigned changed = 0;
+        for (int y = top; y < bottom; ++y)
+        {
+            changed += differs(left - 1, y);
+            changed += differs(right, y);
+        }
+        for (int x = left - 1; x <= right; ++x)
+        {
+            changed += differs(x, top - 1);
+            changed += differs(x, bottom);
+        }
+        CHECK(changed == 0U);
+    }
+    platform::gfx::SetPostEffects({});
     platform::gfx::SetSceneLighting(0, 0);
     platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Fit));
 }
@@ -2501,6 +2549,46 @@ void TestSoftShadows()
         CHECK(CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight) == base);
         CHECK(platform::gfx::GetVideoStats().vram_used_bytes == bytes);
     }
+    // Each covered texel must project back to row 114 even when the boots
+    // extend past the anchor. The color pass must keep those texels opaque.
+    namespace gpu = platform::gfx::detail;
+    platform::gfx::SetSceneLighting(0, 3, {.modern_shadows = true});
+    psx::SetPrecision(false, true);
+    psx::SetProjectionHooks(
+        {.field = [](const void* packet, psx::FieldProjection& projection) -> const PreciseVertex*
+         {
+             if (packet == g_anchored_effect)
+             {
+                 projection.sprite_depth = 4500.0F;
+             }
+             return nullptr;
+         }});
+    auto* limb = AllocPrim<POLY_F4>();
+    SetPolyF4(limb);
+    setRGB0(limb, 200, 200, 200);
+    setXY4(limb, 152, 84, 168, 84, 152, 122, 168, 122);
+    g_anchored_effect = &limb->r0;
+    DrawLightScene(false, 100, 0, {}, {limb, 0});
+    g_anchored_effect = nullptr;
+    psx::SetProjectionHooks({});
+    psx::SetPrecision(false);
+    const auto shaded = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    const auto& mask = gpu::PostPass(gpu::PostSlot::LightMask);
+    constexpr int kTop = 84;
+    constexpr int kFoot = 114;
+    constexpr int kEnd = 122;
+    std::array<std::uint8_t, (kEnd - kTop) * gpu::kRgbaBytesPerPixel> samples{};
+    CHECK(gpu::DownloadTextureRegion(mask.target.Get(), 160, kTop, 1, kEnd - kTop, samples.data()));
+    for (int y = kTop; y < kEnd; ++y)
+    {
+        CAPTURE(y);
+        const auto code =
+            samples[static_cast<std::size_t>(y - kTop) * gpu::kRgbaBytesPerPixel + 3U];
+        const int height = (code * 128) / 255 - 32;
+        CHECK(height == std::max(kFoot - y, 0));
+        CHECK(shaded.at(GridIdx(160, y, kSwapBufferWidth) * 3U) > 160U);
+    }
+    platform::gfx::SetSceneLighting(0, 0);
     platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Fit));
 }
 
@@ -3991,11 +4079,11 @@ void CheckDecalScroll()
     SetSceneLighting(0, 0);
 }
 
-void CheckProjectedOverlay(psx::DrawBucket layer)
+void CheckProjectedOverlay(psx::DrawBucket layer, bool details)
 {
     using namespace platform::gfx;
     BeginCanvas(2U);
-    SetSceneLighting(0, 0, {.diorama_details = true});
+    SetSceneLighting(0, 0, {.diorama_details = details});
     UploadTexPage16(std::vector<std::uint16_t>(
         static_cast<std::size_t>(kTexPageSize) * kTexPageSize, Rgb5551(31, 0, 0, true)));
     SetMotionInterpolation(true);
@@ -4155,9 +4243,12 @@ void TestRepeatedTerrainMotion()
     platform::gfx::SetMotionInterpolation(false);
     CheckScrollingSemiTransRibbonNoTear();
     CheckDecalScroll();
-    CheckProjectedOverlay(psx::DrawBucket::SceneBack);
-    CheckProjectedOverlay(psx::DrawBucket::BattleScene);
-    CheckProjectedOverlay(psx::DrawBucket::GameUI);
+    for (const bool details : {false, true})
+    {
+        CheckProjectedOverlay(psx::DrawBucket::SceneBack, details);
+        CheckProjectedOverlay(psx::DrawBucket::BattleScene, details);
+        CheckProjectedOverlay(psx::DrawBucket::GameUI, details);
+    }
 }
 
 std::uint64_t s_first_surface_name = 0;
@@ -4698,6 +4789,17 @@ void CheckMixedCellMotion()
     CHECK(delta.to_depth == base.depth);
     CHECK(delta.from_x == motion.batch_deltas.at(0).from_x);
     CHECK(delta.to_x == motion.batch_deltas.at(0).to_x);
+
+    // An actor crossing the viewport boundary has only its current world anchor.
+    motion.previous.Begin();
+    constexpr std::int16_t kEnteringYaw = 128;
+    motion.cur_camera.yaw = kEnteringYaw;
+    cell(116, 132);
+    const auto& entering = motion.batch_deltas.at(0);
+    CHECK(entering.has_world_anchor);
+    CHECK(entering.anchor_from_wx == motion.owner.world_x);
+    CHECK(entering.anchor_from_wy == motion.owner.world_y);
+    CHECK(motion.vertices.at(0).projected.x != 2.0F * entering.to_x);
     Draw_ResetBuffer();
     motion.owner = {};
     motion.fractional.valid = saved_fractional;
@@ -4734,6 +4836,24 @@ void TestRotatingCameraFieldMotion()
     SeedPreviousRotMotionPage(motion, fx);
     CheckRotMotionMatching(motion, fx);
     CheckStaticRejectAndReproj(motion, fx);
+
+    // Pure yaw about the optical axis leaves the screen center fixed. A peripheral
+    // polygon without PGXP data can still travel beyond the normal rotation limit.
+    motion.pending_preproj = {};
+    motion.prev_camera.pitch = 0;
+    motion.cur_camera = motion.prev_camera;
+    constexpr std::int16_t kPeripheralYaw = 192;
+    constexpr std::int16_t kEdgeTravelPx = 40;
+    motion.cur_camera.yaw += kPeripheralYaw;
+    motion.vertices.clear();
+    motion.tracked = motion.matched = 0U;
+    auto edge = fx.prev_persp;
+    for (auto& vertex : edge)
+    {
+        vertex.x += kEdgeTravelPx;
+    }
+    platform::gfx::detail::TrackFieldVertices(edge.data(), edge.size(), true);
+    CHECK(motion.matched == 1U);
     CheckFlat2dTightRotationLimit(motion, fx);
     CheckModelCornerOwnership(motion, fx);
     CheckMixedCellMotion();

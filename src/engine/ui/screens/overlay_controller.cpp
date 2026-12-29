@@ -157,6 +157,7 @@ void OverlayController::Close()
     ov.text_revision = 0;
     ov.slot_operation.reset();
     ov.card_save = {};
+    ui::detail::FinishLivePreview(ov, false);
     ov.pocket_guide->FlushBookmarks();
     ui::detail::FlushPendingSettingsSave(ov, true, 0U);
     ui::detail::UninstallOverlayBridge(m_bridge);

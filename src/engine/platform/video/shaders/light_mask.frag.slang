@@ -32,7 +32,7 @@ LightMaskOut makeOutput(float4 color, float invZ)
 {
     LightMaskOut o;
     o.fragColor = color;
-    o.outSceneDepth = float4(invZ > 0.0 ? min(1.0 / invZ, 65504.0) : 0.0, 0.0, 0.0, 1.0);
+    o.outSceneDepth = float4(invZ != 0.0 ? clamp(1.0 / invZ, -65504.0, 65504.0) : 0.0, 0.0, 0.0, 1.0);
     return o;
 }
 #else
@@ -64,9 +64,10 @@ LightMaskOut main(PsxVertOut v)
 {
     // Pass-through translucent fades, tints, and screen dims (tagged a == 0) preserve the
     // underlying world light, height, and emission mask across transitions.
-    if (v.vertexColor.a < 0.25)
+    if (passThroughTag(v.vertexColor.a))
         discard;
     bool overlay = fragUbo.fragCtrl.z == 0u;
+    bool details = (fragUbo.fragCtrl.z & kMaskFlagDiorama) != 0u;
     uint pageKey = v.tpage & 0x1ffu;
     if (overlay)
     {
@@ -79,7 +80,7 @@ LightMaskOut main(PsxVertOut v)
     int2 resolved = int2(0, 0);
     if (v.textureMode != 0u)
     {
-        resolved = int2(resolveTexelAt(v, int2(floor(resolveAuxStableUV(v)))));
+        resolved = int2(resolveTexelAt(v, int2(floor(resolveAuxStableUV(v, details)))));
         texel = fetchResolvedTexel(v, resolved);
         if (!isTexelOpaque(texel))
             discard;
@@ -89,7 +90,7 @@ LightMaskOut main(PsxVertOut v)
         return makeOutput(float4(0.0, 0.0, 0.0, 0.0), 0.0);
 
     float3 color = v.vertexColor.rgb;
-    bool semi = v.vertexColor.a > 0.25 && v.vertexColor.a < 0.75;
+    bool semi = semiTransparentTag(v.vertexColor.a);
     uint blend = (v.tpage >> 5u) & 3u;
     bool additive = (blend == 1u || blend == 3u) && semi;
     float3 keyedLight = float3(0.0, 0.0, 0.0);
@@ -117,12 +118,22 @@ LightMaskOut main(PsxVertOut v)
         color = min(texel.rgb * color * (255.0 / 128.0), float3(1.0, 1.0, 1.0));
     }
     float tag = v.vertexColor.a * 255.0;
+    // PS1 mixed cells blend only texels carrying STP. The rest replace the
+    // backdrop and must use the same height as a fully opaque actor.
+    if (semi && v.textureMode != 0u && texel.a < 0.5 && isActorTag(tag + kSemiActorOffset))
+    {
+        tag += kSemiActorOffset;
+        semi = false;
+    }
+    // Keep the entire cell on one foot plane, including a mixed cell's
+    // opaque texels. Clamp the signed height only after rasterization.
+    if (!semi && v.vInvViewDepth < 0.0 && isActorTag(tag))
+        tag = 192.0 + clamp(tag - kLightActorOrigin, 0.0, 59.0);
     if (int(round(tag)) == kLightFlameAlpha)
         tag = 129.0;
     bool allLighting = (fragUbo.fragCtrl.z & kMaskFlagAllLighting) != 0u;
-    bool details = (fragUbo.fragCtrl.z & kMaskFlagDiorama) != 0u;
     bool shadowMask = (fragUbo.fragCtrl.z & kMaskFlagShadowMask) != 0u;
-    float coverage = tag > 191.5 && tag < 251.5 ? (tag - 160.0) / 128.0 : 1.0;
+    float coverage = isActorTag(tag) ? (tag - 160.0) / 128.0 : 1.0;
     // Both mask encodings must agree on the foot row. Hardware UNORM8
     // rounding at a half step can differ from the shader's own rounding.
     if (shadowMask && coverage < 0.9)
@@ -132,14 +143,16 @@ LightMaskOut main(PsxVertOut v)
     // The Dauna plank floor shares a spell atlas page. A projected, opaque
     // arena surface keeps its depth. Authored effect draws still take priority.
     bool arenaSurface = !semi && !isOpaqueEffect && v.vInvViewDepth > 0.0;
-    bool isBattleFxPage = battle && isBattleSpellAtlasPage(pageKey) &&
-                          (!shadowMask || (coverage >= 0.9 && !arenaSurface));
+    bool isBattleFxPage = battle && !actorCoverage(coverage) && isBattleSpellAtlasPage(pageKey) &&
+                          (!shadowMask || !arenaSurface);
     if (lightMaskModUbo.ruleHeader.z < 0 && isBattleFxPage && (semi || isOpaqueEffect))
         discard;
     if (tag > 252.5 && tag < 254.5)
         coverage = 0.94;
     bool transient = semi || isOpaqueEffect || isBattleFxPage;
-    float invZ = !semi && coverage >= 0.9 && !(shadowMask && transient) ? v.vInvViewDepth : 0.0;
+    float invZ = !semi && coverage >= 0.9 && !(shadowMask && transient) ? max(v.vInvViewDepth, 0.0) : 0.0;
+    if (shadowMask && coverage < 0.9 && !semi)
+        invZ = min(v.vInvViewDepth, 0.0);
     // Authored masks replace automatic lamps and thresholds, including explicitly dark texels.
     if (v.textureMode != 0u && fragUbo.texScaleRect.w > 0)
     {
@@ -192,7 +205,8 @@ LightMaskOut main(PsxVertOut v)
     bool hasSpellMod = battle && lightMaskModUbo.ruleHeader.y != 0;
     int activeLuminous = battle ? max(lightMaskModUbo.ruleHeader.z, 0) : 0;
     int elementHint = battle ? lightMaskModUbo.ruleHeader.w : 0;
-    bool tintCore = details && activeLuminous > 0 && elementHint > 0 && isBattleFxPage;
+    bool spellStyle = details || (fragUbo.fragCtrl.z & kMaskFlagSpellImpact) != 0u;
+    bool tintCore = spellStyle && activeLuminous > 0 && elementHint > 0 && isBattleFxPage;
     // The projected river and sea glints are reflected light. Keep the underlying
     // surface for local shadows and let authored keys or rules override the water.
     bool glint = details && !battle && additive && v.textureMode != 0u &&
@@ -200,7 +214,7 @@ LightMaskOut main(PsxVertOut v)
                  all(v.uvBounds.xy >= int2(96, 16)) && all(v.uvBounds.zw <= int2(191, 63));
     if (additive && !keyed && !glint)
     {
-        if (details && battle && v.textureMode == 0u && flatBattleFlash(v.tpage, v.dither))
+        if (spellStyle && battle && v.textureMode == 0u && flatBattleFlash(v.tpage, v.dither))
             discard;
         float gain;
         if (blend == 3u)

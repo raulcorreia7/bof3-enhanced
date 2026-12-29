@@ -302,7 +302,7 @@ void RunBloomPass(FrameCommands cmd, PassSource& src, int mip_w, int mip_h, int 
 {
     constexpr float kBloomThreshold = 0.85F;
     constexpr float kLinearBloomThreshold = 0.70F;
-    constexpr float kBloomStrength = 0.09F;
+    constexpr float kBloomStrength = 0.115F;
     constexpr float kBloomRadius = 1.15F;
     constexpr float kMipBlendWeight = 0.65F;
     constexpr float kBloomRadiusBase = 0.80F;
@@ -318,14 +318,18 @@ void RunBloomPass(FrameCommands cmd, PassSource& src, int mip_w, int mip_h, int 
     SDL_GPUGraphicsPipeline* pup =
         EnsurePostPipeline(PostPass(PostSlot::BloomUp), kPostBloomUpFragSpv, kPostBloomUpFragSpvLen,
                            fmt, kTwoSamplers);
-    if (!up || !pup ||
-        !PrepareBloomMips(mips, static_cast<unsigned>(mip_w), static_cast<unsigned>(mip_h),
-                          mip_fmt))
+    if (!up || !pup || !PrepareBloomMips(mips, full_w, full_h, mip_fmt))
     {
         return;
     }
     PresentUbo u0 = MakePresentUbo(src.rect, src.tex_w, src.tex_h, mips[0].rect, 1.0F);
     const bool linear_bloom = fmt != kPostFmt;
+    // Only scene passes need coverage and headroom. The inner mips carry light.
+    const auto& present = ActiveGPU().present;
+    constexpr float kProtectActors = 1.0F;
+    constexpr float kProtectActorsAndSdr = 2.0F;
+    const bool protect = HasModernWorldLights(present.light_controls);
+    u0.disp_w = protect ? kProtectActors : 0.0F;
     u0.disp_h = linear_bloom ? kLinearBloomThreshold : kBloomThreshold;
     u0.pad = linear_bloom && !src.Linear() ? 1.0F : 0.0F;
     DrawFullscreenPass(cmd, mips[0].down_pipe, mips[0].down, false, mips[0].rect, src.tex, u0,
@@ -342,6 +346,7 @@ void RunBloomPass(FrameCommands cmd, PassSource& src, int mip_w, int mip_h, int 
     {
         auto& cur = mips[idx - 1U];
         PresentUbo uup = MakePresentUbo(cur.rect, cur.w, cur.h, cur.rect, kMipBlendWeight);
+        uup.disp_w = 0.0F;
         uup.disp_h = 1.0F;
         DrawFullscreenPassBindings(cmd, cur.up_pipe, cur.up, false, cur.rect,
                                    {{{cur.down, linear}, {coarse, linear}}}, uup, true);
@@ -350,6 +355,7 @@ void RunBloomPass(FrameCommands cmd, PassSource& src, int mip_w, int mip_h, int 
     const float scale = EffectIntensityScalar(intensity);
     PresentUbo uup =
         MakePresentUbo(src.rect, src.tex_w, src.tex_h, dst, kBloomStrength * scale * bloom_damp);
+    uup.disp_w = protect && !present.HdrActive() ? kProtectActorsAndSdr : u0.disp_w;
     uup.disp_h = kBloomRadius * (kBloomRadiusBase + (kBloomRadiusGain * scale));
     const auto color = WorldColor(fmt);
     uup.pad = color == SceneColor::Linear && !src.Linear() ? 2.0F : u0.pad;
@@ -407,7 +413,7 @@ void RunDofPass(FrameCommands cmd, PassSource& src, int out_w, int out_h,
     {
         return;
     }
-    const auto& field = gpu.present.pages[page].environment;
+    const auto field = SampleFieldEnvironment(gpu, page, midpoint);
     const auto depth_rect = BuildDepthRectUbo(gpu, orig_src_rect, midpoint, page);
     const auto anchor = GroundFocusAnchor(field, depth_rect, page);
     PresentUbo ubo = MakePresentUbo(src.rect, src.tex_w, src.tex_h, dst, anchor[0]);
@@ -612,14 +618,15 @@ struct CascadeQualitySpec
     int spacing;
     int levels;
     float refine_flag;
+    float energy;
 };
 
 constexpr std::array<CascadeQualitySpec, 5> kCascadeQualitySpecs = {{
-    {4, 4, 0.5F}, // 0: No retail sources, explicit pack lights only
-    {4, 4, 0.5F}, // 1: Short reach, keep the same near-field occlusion as Medium
-    {4, 5, 0.5F}, // 2: Medium, refine through the 8-pixel grid
-    {2, 6, 0.5F}, // 3: High, same physical reach with a denser grid
-    {2, 6, 1.0F}, // 4: Ultra
+    {4, 4, 0.5F, 1.0F}, // 0: No retail sources, explicit pack lights only
+    {4, 4, 0.5F, 0.85F}, // 1: Short reach, keep the same near-field occlusion as Medium
+    {4, 5, 0.5F, 1.10F}, // 2: Medium, refine through the 8-pixel grid
+    {2, 6, 0.5F, 1.35F}, // 3: High, same physical reach with a denser grid
+    {2, 6, 1.0F, 1.60F}, // 4: Ultra
 }};
 
 constexpr CascadeQualitySpec ResolveCascadeQuality(int quality) noexcept
@@ -658,8 +665,8 @@ LightView MakeLightView(const PassSource& src, SceneEnvironment region, float fa
             ? static_cast<float>(gpu.present.light_controls.shadow_strength) * kPercent
             : 0.0F;
     ubo.disp_h = base_shadow;
-    ubo.disp_w =
-        static_cast<float>(gpu.present.light_controls.light_intensity) * kPercent * fade * rad_mul;
+    ubo.disp_w = static_cast<float>(gpu.present.light_controls.light_intensity) * kPercent * fade *
+                 rad_mul * spec.energy;
     ubo.pad = CompositeFlags(gpu, region, eff.soft_shadows);
     constexpr float kBattleReach = 0.65F;
     const float reach =
@@ -875,8 +882,13 @@ void CompositeLighting(FrameCommands cmd, PassSource& src, const LightView& view
         {
             return;
         }
-        gather = GatherAoShadow(cmd, view, src.tex, mask, light, depth_tex, field, sun_phase, fade,
-                                ao_mod_ubo, want_visibility, vis_tex);
+        // A completed C0 pass leaves its eight incident sectors in the odd atlas.
+        // A mask-only frame must never reuse the previous room's sectors.
+        auto* cones = view.ubo.preset > 0.0F && view.levels > 1
+                          ? PostPass(PostSlot::LightOdd).target.Get()
+                          : nullptr;
+        gather = GatherAoShadow(cmd, view, src.tex, mask, light, cones, depth_tex, field, sun_phase,
+                                fade, ao_mod_ubo, want_visibility, vis_tex);
         if (!gpu.res.headless_mode && gather && want_visibility == (vis_tex != nullptr))
         {
             cache.key = key;
@@ -955,6 +967,9 @@ FieldModUbo BuildFieldModUbo(const GPUContext& gpu, const FieldEnvironment& fiel
     const float weather = WeatherStrength(field, eff.weather);
     const AtmosphereFogParams fog = ResolveAtmosphereFog(
         sun_phase, eff.day_night_cycle, eff.weather, field.region, eff.depth_fog, atmo, weather);
+    const bool particles_in_shader = !gpu.present.light_controls.reduced_motion &&
+                                     !gpu.present.flash_reduction && eff.weather != 0 &&
+                                     !UsesWeatherParticlePool(field.area_id);
     const std::uint32_t tint_rgb = has_tint ? mat_g.albedo_tint : 0xFFFFFFU;
     return {
         .fog_params = srgb(fog.color_rgb, fog.density),
@@ -963,8 +978,7 @@ FieldModUbo BuildFieldModUbo(const GPUContext& gpu, const FieldEnvironment& fiel
                            static_cast<float>(
                                atmo.reflection_zone_mask.value_or(kDefaultReflectionZoneMask)),
                            static_cast<float>(ScenePostFmt() != kPostFmt)},
-        .style_params = {static_cast<float>(eff.weather),
-                         gpu.present.light_controls.reduced_motion ? -weather : weather,
+        .style_params = {static_cast<float>(eff.weather), particles_in_shader ? weather : -weather,
                          static_cast<float>(time_variant), has_depth ? ground_z : -1.0F},
         .fx_scale = {static_cast<float>(gpu.present.light_controls.diorama_details),
                      EffectIntensityScalar(eff.scene_detail),
@@ -994,12 +1008,7 @@ FieldEffects ResolveGatedFieldEffects(const GPUContext& gpu, SceneEnvironment re
         {.depth_fog = eff.depth_fog, .surface_sheen = eff.surface_sheen}, gpu.present.feature_caps);
     eff.depth_fog = gated.depth_fog;
     eff.surface_sheen = gated.surface_sheen;
-    // Forest leaves, camp embers and sand are regional. Generic dust belongs in beams only.
-    const auto& controls = gpu.present.light_controls;
-    const bool beam_dust = controls.diorama_details &&
-                           EffectiveExperimentalShadowMode(gpu, region) >= 2 &&
-                           region != SceneWoods && region != SceneCamp && region != SceneDesert;
-    if (controls.reduced_motion || beam_dust)
+    if (gpu.present.light_controls.reduced_motion || gpu.present.flash_reduction)
     {
         eff.ambient_particles = 0;
     }
@@ -1040,13 +1049,23 @@ FieldEffectFlags ResolveFieldEffectFlags(const FieldEnvironment& field, const Fi
     return out;
 }
 
-void RunFieldEffects(FrameCommands cmd, PassSource& src, PresentUbo ubo, SDL_GPUTexture* mask,
-                     const SDL_Rect& orig_src_rect, bool midpoint, std::size_t page,
-                     const FieldEnvironment& field, float sun_phase,
+void RunFieldEffects(FrameCommands cmd, PassSource& src, const LightView& view,
+                     SDL_GPUTexture* mask, const SDL_Rect& orig_src_rect, bool midpoint,
+                     std::size_t page, const FieldEnvironment& field, float sun_phase,
                      const RenderAtmosphereOverride& atmo)
 {
     const auto& gpu = ActiveGPU();
-    const FieldEffects eff = ResolveGatedFieldEffects(gpu, field.region, atmo);
+    auto ubo = view.ubo;
+    auto eff = ResolveGatedFieldEffects(gpu, field.region, atmo);
+    // Lit shafts own airborne dust around an emitter. Keep regional leaves, embers and sand.
+    constexpr int kShaftMode = 2;
+    const auto region = field.region;
+    if (view.lights.header[0] > 0.0F &&
+        EffectiveExperimentalShadowMode(gpu, region) >= kShaftMode && region != SceneWoods &&
+        region != SceneCamp && region != SceneDesert)
+    {
+        eff.ambient_particles = 0;
+    }
     const FieldEffectFlags state = ResolveFieldEffectFlags(field, eff, sun_phase, atmo);
     if (!state.active)
     {
@@ -1168,7 +1187,8 @@ std::array<WeatherParticleVertex, kMaxWeatherParticles * kVerticesPerWeatherPart
     s_weather_vertices{};
 
 void StepWeatherForCurrentTick(GPUContext& gpu, const FieldEnvironment& field,
-                               const SDL_Rect& orig_src_rect, bool midpoint) noexcept
+                               const SDL_Rect& orig_src_rect, bool midpoint,
+                               const RenderAtmosphereOverride& atmo) noexcept
 {
     const unsigned scale = std::max(
         1U, midpoint ? gpu.motion_state.motion.scale
@@ -1178,48 +1198,10 @@ void StepWeatherForCurrentTick(GPUContext& gpu, const FieldEnvironment& field,
             ? std::max(1, static_cast<int>(std::lround(static_cast<float>(orig_src_rect.w) /
                                                        static_cast<float>(scale))))
             : (WidePresentActive() ? EffectiveDisplayWidth() : kWideBaseWidth);
-    SetWeatherLogicalViewWidth(static_cast<float>(logical_w));
-    SetActiveVisualViewportWidth(logical_w);
-    const std::uint64_t tick = CurrentVideoTick();
-    auto& previous = gpu.present.last_weather_tick;
-    if (IsWeatherVanillaDisabled() || previous == tick)
-    {
-        return;
-    }
-    // Effects advance on guest VBlanks. Cuts and restored saves cannot cause a spawn backlog.
-    constexpr std::uint64_t kMaxSteps = 6U;
-    const auto delta = previous && tick > *previous ? tick - *previous : 1U;
-    const auto steps = delta <= kMaxSteps ? delta : 1U;
-    previous = tick;
-    const float dt_sec = gpu.present.display_pal ? 1.0F / 50.0F : 1.0F / 60.0F;
-
-    float cam_dx_norm = 0.0F;
-    float cam_dy_norm = 0.0F;
-    constexpr float kMaxCamDelta = 48.0F;
-    const float logical_h = static_cast<float>(std::max(1, gpu.disp_h));
-    if (!IsBattleRegion(field.region) && gpu.present.cam_delta_valid &&
-        gpu.present.last_weather_area_id == field.area_id)
-    {
-        const float raw_dx = field.cam_x - gpu.present.last_weather_cam_x;
-        const float raw_dy = field.cam_y - gpu.present.last_weather_cam_y;
-        if (std::abs(raw_dx) < kMaxCamDelta && std::abs(raw_dy) < kMaxCamDelta)
-        {
-            cam_dx_norm = raw_dx / static_cast<float>(std::max(1, logical_w));
-            cam_dy_norm = raw_dy / logical_h;
-        }
-    }
-    gpu.present.last_weather_cam_x = field.cam_x;
-    gpu.present.last_weather_cam_y = field.cam_y;
-    gpu.present.last_weather_area_id = field.area_id;
-    gpu.present.cam_delta_valid = true;
-
-    for (std::uint64_t i = 0; i < steps; ++i)
-    {
-        StepWeatherParticles(dt_sec, field.area_id, cam_dx_norm / static_cast<float>(steps),
-                             cam_dy_norm / static_cast<float>(steps));
-        StepRenderLightImpulses(dt_sec);
-        StepBattleImpactPulses(dt_sec);
-    }
+    const auto effects = ResolveGatedFieldEffects(gpu, field.region, atmo);
+    const bool reduced = gpu.present.light_controls.reduced_motion || gpu.present.flash_reduction;
+    SetBuiltinWeather(field, reduced ? 0 : effects.weather, effects.ambient_particles);
+    StepSceneParticles(gpu, field, logical_w);
 }
 
 bool PrepareWeatherTarget(FrameCommands cmd, GPUContext& gpu, const PassSource& src,
@@ -1301,8 +1283,7 @@ void DrawWeatherParticles(FrameCommands cmd, const GPUContext& gpu, const PassSo
     SDL_BindGPUVertexBuffers(pass, 0, &vb, 1);
     const SDL_GPUBufferBinding ib{gpu.res.weather_ibuf.Get(), 0U};
     SDL_BindGPUIndexBuffer(pass, &ib, SDL_GPU_INDEXELEMENTSIZE_16BIT);
-    const bool anim_fx = gpu.present.light_controls.diorama_details &&
-                         !gpu.present.flash_reduction && !gpu.present.light_controls.reduced_motion;
+    const bool anim_fx = !gpu.present.flash_reduction && !gpu.present.light_controls.reduced_motion;
     const WeatherParticleUbo ubo{view_w, view_h, static_cast<float>(target.Linear()),
                                  anim_fx ? 1.0F : 0.0F};
     SDL_PushGPUVertexUniformData(cmd, 0, &ubo, sizeof(ubo));
@@ -1387,8 +1368,10 @@ bool HasExperimentalEyeCandyControl(const GPUContext& gpu, SceneEnvironment regi
 
 bool HasContextualEyeCandy(const GPUContext& gpu, const FieldEnvironment& field) noexcept
 {
-    // Spell glow reads the cascade result. Emission or a live dynamic source
-    // already schedules that pass. A dormant glow cannot light a black outline.
+    if (gpu.present.light_controls.spell_impact_fx > 0 && field.active_bmagic_id != 0U)
+    {
+        return true;
+    }
     return gpu.present.field_effects.status_aura_fx != 0 && field.region != SceneMap &&
            field.combatant_count > 0U;
 }
@@ -1450,7 +1433,7 @@ void ExecuteSceneLightingPasses(FrameCommands cmd, PassSource& src, const SDL_Re
     }
     if (plan.run_field_effects)
     {
-        RunFieldEffects(cmd, src, view.ubo, mask, orig_src_rect, midpoint, page, field, sun_phase,
+        RunFieldEffects(cmd, src, view, mask, orig_src_rect, midpoint, page, field, sun_phase,
                         atmo);
     }
     if (plan.run_weather_particles)
@@ -1465,20 +1448,9 @@ void RunWeatherOnlyFallback(FrameCommands cmd, PassSource& src, GPUContext& gpu,
     gpu.present.scene_fade.Reset();
     if (!gpu.display_rgb24 && !gpu.present.debug_show_vram)
     {
-        const FieldEnvironment& env = gpu.present.pages[page].environment;
-        StepWeatherForCurrentTick(gpu, env, src.rect, midpoint);
+        const auto env = SampleFieldEnvironment(gpu, page, midpoint);
+        StepWeatherForCurrentTick(gpu, env, src.rect, midpoint, {});
         RunWeatherParticlesPass(cmd, src, env.area_id);
-    }
-}
-
-void NotifySustainedAura(GPUContext& gpu, const FieldEnvironment& field)
-{
-    if (gpu.present.sustained_aura_cb != nullptr && gpu.present.field_effects.status_aura_fx > 0 &&
-        !gpu.present.light_controls.reduced_motion)
-    {
-        gpu.present.sustained_aura_cb(field, gpu.present.field_effects.status_aura_fx,
-                                      CurrentVideoTick(),
-                                      gpu.present.light_controls.experimental_spell_aura_mode);
     }
 }
 
@@ -1497,23 +1469,25 @@ void RunSceneLighting(FrameCommands cmd, PassSource& src)
         RunWeatherOnlyFallback(cmd, src, gpu, page, midpoint);
         return;
     }
-    FieldEnvironment field = gpu.present.pages[page].environment;
+    FieldEnvironment field = SampleFieldEnvironment(gpu, page, midpoint);
     const RenderAtmosphereOverride atmo = gpu.present.render_overrides_any
                                               ? ResolveAtmosphereForArea(field.area_id)
                                               : RenderAtmosphereOverride{};
     field.region = atmo.region.value_or(field.region);
-    StepWeatherForCurrentTick(gpu, field, orig_src_rect, midpoint);
-    NotifySustainedAura(gpu, field);
+    StepWeatherForCurrentTick(gpu, field, orig_src_rect, midpoint, atmo);
     const float fade = UpdateSceneFade(gpu, field.region, field.area_id);
     const auto rad_mode = gpu.present.LightMode();
     auto view = MakeLightView(src, field.region, fade, atmo);
     view.interpolated = midpoint;
     const bool allowed = gpu.present.feature_caps.tier != GpuFeatureTier::Basic;
     const bool use_retail = allowed && rad_mode != RadianceLightMode::Off;
+    const bool particle_lights =
+        allowed && !gpu.present.flash_reduction &&
+        (HasActiveParticleLights() || ActiveRenderLightImpulseCount() != 0U);
     const bool want_direct_lights =
-        allowed &&
-        (use_retail || gpu.present.render_overrides_any || gpu.present.soft_shadows != 0 ||
-         gpu.present.light_controls.pbr_shading != 0 || gpu.present.light_controls.diorama_details);
+        allowed && (particle_lights || use_retail || gpu.present.render_overrides_any ||
+                    gpu.present.soft_shadows != 0 || gpu.present.light_controls.pbr_shading != 0 ||
+                    gpu.present.light_controls.diorama_details);
     const bool has_page_depth =
         gpu.targets.scene_depth_mrt_supported && gpu.present.pages[page].HasSceneDepth(midpoint);
     const float user_sun = DayPhaseNorm(field, gpu.present.field_effects);
@@ -1522,9 +1496,10 @@ void RunSceneLighting(FrameCommands cmd, PassSource& src)
     const bool has_dyn_lights = want_direct_lights ? PrepareLightEmitters(view, field, use_retail,
                                                                           has_page_depth, sun_phase)
                                                    : (ResetLocalLightTracker(), false);
-    const bool sources = (has_dyn_lights && (use_retail || gpu.present.render_overrides_any)) ||
-                         (use_retail && (rad_mode == RadianceLightMode::AllLighting ||
-                                         gpu.present.pages[page].light_sources));
+    const bool sources =
+        (has_dyn_lights && (particle_lights || use_retail || gpu.present.render_overrides_any)) ||
+        (use_retail &&
+         (rad_mode == RadianceLightMode::AllLighting || gpu.present.pages[page].light_sources));
     const auto plan = BuildSceneLightingPlan(gpu, field, sources, has_dyn_lights, midpoint, page);
     if (sources)
     {

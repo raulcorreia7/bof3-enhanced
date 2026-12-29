@@ -9,6 +9,8 @@ namespace runtime
 
 struct FeedbackEvent;
 
+void DispatchSpellImpactRing(const FeedbackEvent& ev, int level) noexcept;
+
 void DispatchVisualFeedbackEvent(const FeedbackEvent& ev, int combat_particles_level,
                                  int battle_modern_fx_level,
                                  int experimental_spell_aura_mode = 0) noexcept;

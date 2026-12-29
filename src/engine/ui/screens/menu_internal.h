@@ -67,7 +67,9 @@ inline constexpr StyleMetrics kModernMetrics = {2.4F,
         return 0.0F;
     }
     const StyleMetrics& sm = MetricsFor(game_style);
-    const float h = (r.kind == Row::Kind::Header ? sm.header_h : sm.row_h) * f;
+    constexpr float kPackRowEm = 1.75F;
+    const float row_h = game_style && !r.pack.type.empty() ? kPackRowEm : sm.row_h;
+    const float h = (r.kind == Row::Kind::Header ? sm.header_h : row_h) * f;
     return game_style ? std::ceil(h) : h;
 }
 

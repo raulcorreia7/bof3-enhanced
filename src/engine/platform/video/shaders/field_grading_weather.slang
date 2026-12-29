@@ -21,6 +21,11 @@ float weatherCover(int mode)
 
 float3 particles(float2 p, float t, int region, float2 cam, float yaw, float aa, float sizeScale)
 {
+    static const float kLeafRadius = 1.65;
+    static const float kEmberRadius = 1.42;
+    static const float kDustRadius = 1.12;
+    static const float kDustHalo = 0.40;
+    static const float kHaloRadius = 2.4;
     bool leaf = region == 2;
     bool camp = region == 4;
     if (camp)
@@ -33,7 +38,7 @@ float3 particles(float2 p, float t, int region, float2 cam, float yaw, float aa,
         float x = 0.5 + 0.28 * sin(seed * 41.0 + age * 5.0);
         float2 center = (cell + float2(x, 1.0 - age)) * size;
         float d = length(p - center);
-        float rad = 1.05 * sizeScale;
+        float rad = kEmberRadius * sizeScale;
         if (d > rad + aa)
             return float3(0.0, 0.0, 0.0);
         float2 origin = float2(center.x, (cell.y + 1.0) * size + 8.0);
@@ -59,17 +64,18 @@ float3 particles(float2 p, float t, int region, float2 cam, float yaw, float aa,
         float ang = t * 1.5 + rnd.y * kTwoPi;
         float2 rot = float2(diff.x * cos(ang) - diff.y * sin(ang),
                             diff.x * sin(ang) + diff.y * cos(ang));
-        float rad = 1.15 * sizeScale;
+        float rad = kLeafRadius * sizeScale;
         float d = length(float2(rot.x * 0.7, rot.y * 1.45));
         float shapeLo = max(rad * 0.15, rad - aa);
         float shape = 1.0 - smoothstep(shapeLo, max(shapeLo + 1e-4, rad + aa), d);
         return float3(0.14, 0.12, 0.02) * shape * fade;
     }
-    float rad = 0.90 * sizeScale;
+    float rad = kDustRadius * sizeScale;
     float dotLo = max(rad * 0.15, rad - aa);
     float dotShape = 1.0 - smoothstep(dotLo, max(dotLo + 1e-4, rad + aa), length(diff));
     float3 tint = region == 6 ? float3(0.18, 0.15, 0.10) : float3(0.13, 0.12, 0.09);
-    return tint * dotShape * fade;
+    float halo = 1.0 - smoothstep(0.0, kHaloRadius * rad, length(diff));
+    return tint * (dotShape + kDustHalo * halo) * fade;
 }
 
 // The camera stores the projected displacement of the scenery. Subtract that
@@ -150,37 +156,41 @@ float3 surfaceReflection(float2 p, float2 maskToSrc, float3 base, float slope, f
                          float raisedAmount, bool water)
 {
     // A single reflected image serves both the scene control and authored
-    // planar zones. Resolve the sprite foot before accepting a reflected texel.
+    // planar zones. Only the first match can contribute. Keep its depth
+    // test outside the search so software drivers compile it just once.
+    float2 q = p;
+    float weight = 0.0;
+    float tag = 1.0;
     int reach = raisedAmount > 0.0 ? 18 : 12;
     for (int i = 1; i <= reach; ++i)
     {
         float h = float(i);
-        float2 q = p - float2(0.0, h * 2.0);
+        q = p - float2(0.0, h * 2.0);
         if (!inLightView(q))
             break;
-        float tag = surface(q).a;
+        tag = surface(q).a;
         if (tag < 0.1 || abs(tag - 253.0 / 255.0) < 0.002)
             break;
         bool actor = tag < 0.9 && abs(actorHeight(tag) - h) < 0.95;
         bool raised = tag >= 0.9 && tag < 0.98 && i <= 14;
         if (!actor && !raised)
             continue;
-        float weight = actor ? amount * (1.0 - h / float(reach + 1))
-                             : raisedAmount * (1.0 - h / 15.0);
-        if (weight <= 0.0)
-            break;
-        if (actor && styleParams.w >= 0.0)
-        {
-            // Field UBO has no focal length. Test the entire wet path in depth
-            // and leave projection-specific normal rejection to the lighting pass.
-            float2 support = spriteSupport(q, actorHeight(tag));
-            weight *= floorVisibility(p, sampleViewDepth(p), support, 0.0);
-        }
-        // Modulate reflectance instead of snapping the silhouette to a new column.
-        weight *= 1.0 - (water ? 0.35 : 0.10) * saturate(abs(slope) * reflectParams.y);
-        return lerp(base, fieldRgbAt(q, maskToSrc), saturate(weight));
+        weight = actor ? amount * (1.0 - h / float(reach + 1))
+                       : raisedAmount * (1.0 - h / 15.0);
+        break;
     }
-    return base;
+    if (weight <= 0.0)
+        return base;
+    if (tag < 0.9 && styleParams.w >= 0.0)
+    {
+        // Field UBO has no focal length. Test the entire wet path in depth
+        // and leave projection-specific normal rejection to the lighting pass.
+        float2 support = spriteSupport(q, actorHeight(tag));
+        weight *= floorVisibility(p, sampleViewDepth(p), support, 0.0, sampleActorDepth(q));
+    }
+    // Modulate reflectance instead of snapping the silhouette to a new column.
+    weight *= 1.0 - (water ? 0.35 : 0.10) * saturate(abs(slope) * reflectParams.y);
+    return lerp(base, fieldRgbAt(q, maskToSrc), saturate(weight));
 }
 
 float3 fieldSurface(float2 p, float t, float2 maskToSrc, float3 base, float coverage,
@@ -405,7 +415,10 @@ float3 detail(int2 fragPx, int2 srcMin, int2 srcMax, float3 base)
     static const int2 offsets[4] = {int2(1, 0), int2(-1, 0), int2(0, 1), int2(0, -1)};
     float3 sum = 0.0;
     for (int i = 0; i < 4; ++i)
-        sum += fieldRgb(scene.Load(int3(clamp(fragPx + offsets[i], srcMin, srcMax), 0)).rgb);
+    {
+        float4 tap = scene.Load(int3(clamp(fragPx + offsets[i], srcMin, srcMax), 0));
+        sum += matchesSceneSample(tap.a, false) ? fieldRgb(tap.rgb) : base;
+    }
     return base + clamp((base - sum * 0.25) * 0.22, float3(-0.028, -0.028, -0.028),
                         float3(0.028, 0.028, 0.028));
 }
@@ -549,17 +562,18 @@ float3 gradeAndDaylight(float3 base, int palette, float sunPhase, float sunSin, 
                         lerp(float3(1.0, 1.0, 1.0), kelvinTint, dayMix));
 }
 
-float sampleEmitLin(float2 p)
+float sampleEmitLin(float2 p, float tag, float depth, float2 q)
 {
-    float4 s = surfaceClamped(p);
-    if (s.a < 0.1)
+    if (!sameReceiver(p, tag, depth, q))
         return -1.0;
+    float4 s = surface(q);
     float pk = max3(s.rgb);
     return pk * pk;
 }
 
-float smoothEmitEnergy(float2 p)
+float smoothEmitEnergy(float2 p, float tag)
 {
+    float depth = sampleViewDepth(p);
     float2 base = floor(p - 0.5) + 0.5;
     float2 f = clamp(p - 0.5 - floor(p - 0.5), float2(0.0, 0.0), float2(1.0, 1.0));
     float bSum = 0.0;
@@ -573,7 +587,7 @@ float smoothEmitEnergy(float2 p)
     };
     for (int i = 0; i < 4; ++i)
     {
-        float e = sampleEmitLin(base + bo[i]);
+        float e = sampleEmitLin(p, tag, depth, base + bo[i]);
         if (e >= 0.0)
         {
             bSum += e * bw[i];
@@ -593,7 +607,7 @@ float smoothEmitEnergy(float2 p)
     };
     for (int i = 0; i < 4; ++i)
     {
-        float e = sampleEmitLin(p + cardinals[i]);
+        float e = sampleEmitLin(p, tag, depth, p + cardinals[i]);
         if (e >= 0.0)
         {
             sum += e * 0.11;

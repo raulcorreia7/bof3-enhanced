@@ -29,7 +29,24 @@ constexpr float kIntensityBalanced = 1.0F;
 constexpr float kIntensityStrong = 1.28F;
 constexpr float kMaxCustomImpulsePeak = 0.24F;
 constexpr float kMaxPresetImpulseScale = 1.35F;
-constexpr std::uint16_t kStatusPoisonedBit = 1U << 7U;
+
+// Character status bits, in the same display priority as the sustained motes.
+struct AilmentColor
+{
+    std::uint16_t mask;
+    PigmentPair pigment;
+};
+
+constexpr AilmentColor kAilmentColors[] = {
+    {1U << 7U, {0x9BC44EU, 0x4E6828U}}, // Poison
+    {1U << 6U, {0xC4B8F0U, 0x6E64A8U}}, // Sleep
+    {1U << 2U, {0xFFE87AU, 0xB89A3CU}}, // Paralysis
+    {1U << 5U, {0xE8A8D8U, 0x8C5898U}}, // Confusion
+    {1U << 3U, {0x7A7488U, 0x3A3446U}}, // Blindness
+    {1U << 4U, {0x98A2B8U, 0x525C72U}}, // Silence
+    {1U << 8U, {0xB8B4ACU, 0x5E5A54U}}, // Petrification
+    {1U << 11U, {0xF0E4B8U, 0xB8A472U}}, // Egg
+};
 
 // Screen to normalized viewport mapping.
 constexpr float kNormXMin = 0.04F;
@@ -123,7 +140,7 @@ constexpr float kHintThunder = 3.0F;
 constexpr float kHintWind = 4.0F;
 constexpr float kHintEarth = 5.0F;
 constexpr float kHintHoly = 6.0F;
-constexpr float kHintChrysm = 3.0F;
+constexpr float kHintChrysm = 7.0F;
 constexpr float kHintNone = 0.0F;
 
 constexpr std::array<ElementRule, 7> kElementRules = {{
@@ -176,7 +193,7 @@ constexpr std::uint8_t kStanceLearningHint = 11U;
 constexpr PigmentPair kWardPigment{0x8CE4FFU, 0x5C98E8U};
 constexpr PigmentPair kStanceExamPigment{0x7CEBFFU, 0x6280E8U};
 constexpr PigmentPair kStanceDefaultPigment{0xFFE694U, 0xF08C34U};
-constexpr PigmentPair kPoisonPigment{0x9BC44EU, 0x4E6828U};
+constexpr PigmentPair kDousePigment{0x8EC8F0U, 0x4A6E96U};
 constexpr PigmentPair kCursePigment{0x9480B8U, 0x463864U};
 
 CombatantAuraSignature MakeAura(const AuraTier& tier, float beam_strength,
@@ -576,12 +593,18 @@ ResolveCombatantAuraSignature(const BattleCombatantVisual& combatant) noexcept
         return MakeAura(kStatBuffAuraTier, kStatBuffAuraTier.beam_strength,
                         ResolveStatBuffPigment(hint));
     }
-    if ((combatant.status_flags & kStatusPoisonedBit) != 0U)
+    for (const auto& ailment : kAilmentColors)
     {
-        return MakeAura(kAilmentAuraTier, kAilmentAuraTier.beam_strength, kPoisonPigment);
+        if ((combatant.status_flags & ailment.mask) != 0U)
+        {
+            return MakeAura(kAilmentAuraTier, kAilmentAuraTier.beam_strength, ailment.pigment);
+        }
     }
-    if ((combatant.aura_flags & (SceneAuraVulnFire | SceneAuraVulnCurse | SceneAuraStatDebuff)) !=
-        0U)
+    if ((combatant.aura_flags & SceneAuraVulnFire) != 0U)
+    {
+        return MakeAura(kAilmentAuraTier, kAilmentAuraTier.beam_strength, kDousePigment);
+    }
+    if ((combatant.aura_flags & (SceneAuraVulnCurse | SceneAuraStatDebuff)) != 0U)
     {
         return MakeAura(kAilmentAuraTier, kAilmentAuraTier.beam_strength, kCursePigment);
     }
@@ -650,6 +673,58 @@ float ComputeVisualTrajectoryAngle(const VisualViewportCoord& from, const Visual
         return fallback_rad;
     }
     return std::atan2(dy, dx);
+}
+
+void EmitInfernoColumn(const VisualViewportCoord& foot, float height, float shade, int level,
+                       int particles) noexcept
+{
+    constexpr float kFullShade = 128.0F;
+    constexpr float kFullHeight = 192.0F;
+    constexpr float kLightLift = 0.16F;
+    constexpr float kRadius = 210.0F;
+    constexpr float kPeak = 2.45F;
+    constexpr float kLifetime = 0.07F;
+    constexpr float kFlicker = 0.15F;
+    constexpr float kFlickerHz = 7.0F;
+    constexpr std::uint32_t kInfernoGold = 0xFFA535U;
+    constexpr std::uint32_t kInfernoRim = 0xFF6633U;
+    const float energy = std::min(1.0F, shade / kFullShade) * std::min(1.0F, height / kFullHeight);
+    (void)TriggerRenderLightImpulse({
+        .x = foot.screen_x,
+        .y = foot.screen_y - kLightLift * height,
+        .radius = kRadius,
+        .peak_intensity = kPeak * energy * VisualIntensityScale(level),
+        .color_rgb = kInfernoGold,
+        .duration_sec = kLifetime,
+        .attack_sec = 0.0F,
+        .flicker_amp = kFlicker,
+        .flicker_hz = kFlickerHz,
+    });
+    if (particles > 0)
+    {
+        constexpr float kSpread = 0.045F;
+        constexpr float kRise = 0.28F;
+        constexpr float kSize = 0.43F;
+        constexpr float kEmberLife = 0.26F;
+        constexpr float kCone = 0.42F;
+        constexpr float kUp = -std::numbers::pi_v<float> * kHalf;
+        (void)EmitParticles({.kind = ParticleKind::Ember,
+                             .layer = ParticleLayer::Effect,
+                             .count = static_cast<std::size_t>(particles),
+                             .origin_x = foot.norm_x,
+                             .origin_y = foot.norm_y,
+                             .spread_x = kSpread,
+                             .spread_y = 0.0F,
+                             .speed = kRise,
+                             .size = kSize,
+                             .life_sec = kEmberLife,
+                             .color_rgb = kInfernoGold,
+                             .end_color_rgb = kInfernoRim,
+                             .alpha_scale = energy,
+                             .dir_angle_rad = kUp,
+                             .cone_half_angle_rad = kCone,
+                             .animated_lifetime = true});
+    }
 }
 
 VisualMotifDesc MakeBurstMotif(const VisualViewportCoord& anchor,

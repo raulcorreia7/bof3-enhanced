@@ -8,9 +8,11 @@
 #include "engine/features/registry.h"
 #include "engine/input/actions.h"
 #include "engine/input/keybindings.h"
+#include "engine/modding/mod_catalog.h"
 #include "engine/modding/script/manifest.h"
 #include "engine/platform/api/events.h"
 #include "engine/platform/video/video.h"
+#include "engine/platform/video/weather_particles.h"
 #include "engine/platform/window/sdl_convert.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_meta.h"
@@ -47,6 +49,7 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <numeric>
 #include <optional>
 #include <set>
 #include <span>
@@ -102,9 +105,11 @@ void TestModSettingsPage()
     const ui::Canvas canvas(gui.backend.get(), ui::MakeFrame(size, 1.0F, {}));
     ui::detail::OpenMenuOnTab(ov, "gameplay");
     ui::detail::NavigateMenuPage(ov, "system.mods");
+    FocusSubRowByPad(canvas, ov, "Configure Inn");
     StepMenuPad(canvas, ov, kOk);
     FocusSubRowByPad(canvas, ov, "Rules");
     StepMenuPad(canvas, ov, kOk);
+    FocusSubRowByPad(canvas, ov, "Free rest");
     StepMenuPad(canvas, ov, kR);
     CHECK(value == 0);
     StepMenuPad(canvas, ov, kOk);
@@ -388,7 +393,15 @@ void CheckModVisibilityDisableAndRemoval(ModContributorFixture& fx)
     CHECK(FindRow(muted_audio.rows, "link:mod.0.page.page_tools") == nullptr);
     const ui::BuiltPage root = disabled.BuildPage("mod.0", ctx);
     CHECK(FindRow(root.rows, "mod.toggle.0") != nullptr);
-    CHECK(FindRow(root.rows, "mod.setting.0.0") == nullptr);
+    const auto* staged = FindRow(root.rows, "mod.setting.0.0");
+    CHECK(staged != nullptr);
+    if (!staged)
+    {
+        return;
+    }
+    staged->set(1);
+    CHECK((!fx.enabled[0] && fx.values[0][0] == 1));
+    staged->set(0);
     CHECK(!disabled.IsPageVisible(*disabled.FindPage("mod.0.page.page_tools"), ctx));
     CHECK(disabled.FindPage("mod.1.page.page_tools") != nullptr);
     fx.enabled[0] = true;
@@ -398,6 +411,31 @@ void CheckModVisibilityDisableAndRemoval(ModContributorFixture& fx)
     CHECK(removed.FindPage("mod.1") == nullptr);
     CHECK(removed.FindPage("mod.1.page.page_tools") == nullptr);
     const ui::BuiltPage mods = removed.BuildPage("system.mods", ctx);
+    Gui gui;
+    constexpr Vec2 kSize{1280.0F, 720.0F};
+    gui.Begin(kSize);
+    const Canvas canvas(gui.backend.get(), MakeFrame(kSize, 1.0F, {}));
+    ui::detail::OpenMenuOnTab(fx.ov, "system");
+    ui::detail::NavigateMenuPage(fx.ov, "system.mods");
+    Model model;
+    ui::detail::BuildMenuModel(fx.ov, model);
+    const Layout layout = ComputeLayout(canvas, model, fx.ov.menu);
+    const auto box = std::ranges::find_if(
+        layout.rows, [&](const RowBox& row)
+        { return model.sub_rows.at(static_cast<std::size_t>(row.index)).id == "mod.toggle.0"; });
+    CHECK(box != layout.rows.end());
+    if (box != layout.rows.end())
+    {
+        const auto pill = box->value;
+        const Vec2 point{std::midpoint(pill.x0, pill.x1), std::midpoint(pill.y0, pill.y1)};
+        const Mouse click{.pos = point, .clicked = true, .press_pos = point};
+        CHECK(Update(canvas, model, fx.ov.menu, 0U, click) == Result::Changed);
+        CHECK((!fx.enabled[0] && OnPage(fx.ov.menu, "system.mods")));
+        ui::detail::BuildMenuModel(fx.ov, model);
+        CHECK(Update(canvas, model, fx.ov.menu, 0U, click) == Result::Changed);
+        CHECK(fx.enabled[0]);
+    }
+    gui.End();
     CHECK(FindRow(mods.rows, "link:mod.0") != nullptr);
     CHECK(FindRow(mods.rows, "link:mod.1") == nullptr);
     const ui::BuiltPage display = removed.BuildPage("display", ctx);
@@ -446,6 +484,7 @@ void TestInternalsModDisclosure()
     ui::detail::OpenMenuOnTab(ov, "system");
     FocusRowByPad(canvas, ov, kTabSystem, "Mods");
     StepMenuPad(canvas, ov, kOk);
+    FocusSubRowByPad(canvas, ov, "Internals Mod");
     StepMenuPad(canvas, ov, kOk);
     CHECK((ov.menu.dialog && !accepted && !enabled));
     CHECK(ov.menu.dialog_text.find("internal data") != std::string::npos);
@@ -479,13 +518,17 @@ void TestModsMenuAvailability()
     FocusRowByPad(canvas, ov, kTabSystem, "Mods");
     StepMenuPad(canvas, ov, kOk);
     ui::detail::BuildMenuModel(ov, model);
-    CHECK((model.sub_title == "Mods" && model.sub_rows.size() == 1U));
-    if (!model.sub_rows.empty())
+    CHECK(model.sub_title == "Mods");
+    const auto* empty = FindRow(model.sub_rows, "empty:No mods installed");
+    CHECK(empty != nullptr);
+    if (!empty)
     {
-        const ui::Row& empty = model.sub_rows.front();
-        CHECK((empty.label == "No mods installed" && !empty.Focusable()));
-        CHECK(empty.help.find(".zip") != std::string::npos);
+        return;
     }
+    CHECK((empty->label == "No mods installed" && !empty->Focusable()));
+    CHECK((empty->help.contains(".zip") && empty->help.contains(".pk4")));
+    const auto* summary = FindRow(model.sub_rows, "mods.summary");
+    CHECK((summary && summary->label == "0 Active / 0 Installed"));
 
     ov.cfg.host.vanilla = true;
     ui::detail::BuildMenuModel(ov, model);
@@ -592,7 +635,14 @@ void TestModsRuntimeSettings()
     ui::Model model;
     InitManualTabs(model);
     ui::detail::BuildMenuModel(ov, model);
-    CHECK((!model.sub_rows.empty() && model.sub_rows.front().help == "Changes video settings."));
+    const auto* toggle = FindRow(model.sub_rows, "mod.toggle.0");
+    CHECK(toggle != nullptr);
+    if (!toggle)
+    {
+        return;
+    }
+    CHECK(toggle->help == "Changes video settings.");
+    FocusSubRowByPad(canvas, ov, "Test Profile");
     step(kOk);
     CHECK((enabled && applied == startup_applies + 1));
     CHECK(settings.motion_interpolation > 0);
@@ -603,6 +653,155 @@ void TestModsRuntimeSettings()
     controller.Close();
     CHECK(!std::filesystem::exists(cfg.host.settings_file));
     std::filesystem::remove_all(temp);
+}
+
+TEST_CASE("Live preview runs the scene and compares display changes without committing a draft")
+{
+    Gui gui;
+    Settings settings;
+    OverlayController controller;
+    OverlayConfig cfg;
+    cfg.host.settings = &settings;
+    cfg.host.offscreen = true;
+    controller.Install(cfg);
+    OverlayState& ov = controller.State();
+    ov.active_backend = gui.backend.get();
+    ov.menu_alpha = 1.0F;
+    ui::detail::OpenMenuOnTab(ov, "display");
+    constexpr ui::Vec2 kSize{1280.0F, 720.0F};
+    const auto step = [&](ui::NavMask nav)
+    {
+        gui.Begin(kSize);
+        ov.nav_fired = nav;
+        ui::detail::DrawMainMenuShell(ov);
+        gui.End();
+    };
+    CHECK(controller.IsPaused());
+    step(kOk);
+    CHECK_FALSE(controller.IsPaused());
+    CHECK(ov.display_before.has_value());
+    step(0U);
+    CHECK(
+        (ov.menu.cached_layout.layout && ov.menu.cached_layout.layout->panel.x1 < kSize.x / 2.0F));
+    const bool original = settings.fullscreen;
+    ui::detail::NavigateMenuPage(ov, "display", "video.fullscreen");
+    step(kOk);
+    CHECK(settings.fullscreen != original);
+    CHECK_FALSE(ov.settings_save_deadline_ns.has_value());
+    ov.compare_held = true;
+    step(0U);
+    CHECK(settings.fullscreen == original);
+    ov.compare_held = false;
+    step(0U);
+    CHECK(settings.fullscreen != original);
+    ui::detail::NavigateMenuPage(ov, "display", "preview.revert");
+    step(kOk);
+    CHECK(controller.IsPaused());
+    CHECK(settings.fullscreen == original);
+    CHECK_FALSE(ov.settings_save_deadline_ns.has_value());
+    ui::detail::NavigateMenuPage(ov, "display", "preview.toggle");
+    step(kOk);
+    ui::detail::NavigateMenuPage(ov, "display", "video.fullscreen");
+    step(kOk);
+    ui::detail::NavigateMenuPage(ov, "display", "preview.toggle");
+    step(kOk);
+    CHECK(controller.IsPaused());
+    CHECK(settings.fullscreen != original);
+    CHECK(ov.settings_save_deadline_ns.has_value());
+    ov.active_backend = nullptr;
+    controller.Close();
+}
+
+TEST_CASE("Visual FX and weather actions emit live particles without a battle")
+{
+    OverlayState ov;
+    Settings settings;
+    ov.cfg.host.settings = &settings;
+    ui::detail::OpenMenuOnTab(ov, "display");
+    ui::Model model;
+    for (const auto& [page, action] : {std::pair{"display.fx", "preview.spell"},
+                                       std::pair{"display.atmosphere", "preview.weather"}})
+    {
+        ui::detail::NavigateMenuPage(ov, page);
+        settings.flash_reduction = true;
+        ui::detail::BuildMenuModel(ov, model);
+        const auto* blocked = FindRow(model.sub_rows, action);
+        CHECK(blocked != nullptr);
+        if (!blocked)
+        {
+            return;
+        }
+        CHECK_FALSE(blocked->enabled);
+        settings.flash_reduction = false;
+        ui::detail::BuildMenuModel(ov, model);
+        const auto* burst = FindRow(model.sub_rows, action);
+        CHECK(burst != nullptr);
+        if (!burst)
+        {
+            return;
+        }
+        CHECK(burst->enabled);
+        platform::gfx::ClearParticles();
+        burst->run();
+        CHECK(ov.menu.Previewing());
+        CHECK(platform::gfx::ActiveParticleCount() > 0U);
+        ui::detail::FinishLivePreview(ov, false);
+        platform::gfx::ClearParticles();
+    }
+    for (const auto id : {"video.combat_particles", "video.status_aura_fx", "video.spell_impact_fx",
+                          "video.battle_modern_fx", "video.ambient_particles",
+                          "video.spell_particles", "video.experimental_spell_aura_mode",
+                          "video.radiance_all_lighting", "video.experimental_pbr_mode"})
+    {
+        const auto* spec = FindSetting(id);
+        CHECK(spec != nullptr);
+        if (!spec)
+        {
+            return;
+        }
+        CHECK_FALSE(spec->restart_required);
+        CHECK(EvaluateSettingCondition(spec->visible_when, {}));
+        CHECK(spec->apply_mode == ApplyMode::Immediate);
+        CHECK(SettingConfigSection(*spec).starts_with("display."));
+    }
+}
+
+TEST_CASE("Mod switches reflect runtime state independently of saved selection")
+{
+    OverlayState ov;
+    std::array<modding::ModPack, 2> packs;
+    packs.front().id = "test";
+    packs.front().mod.emplace();
+    packs.front().scripts.emplace("control", "");
+    packs.back().id = "media";
+    packs.back().session_media = true;
+    std::array<bool, 2> selected{true, false};
+    bool started = false;
+    ov.cfg.mods.enabled = [&](std::size_t i) { return selected.at(i); };
+    ov.cfg.mods.count = [&] { return packs.size(); };
+    ov.cfg.mods.name = [&](std::size_t i) { return packs.at(i).id; };
+    ov.cfg.mods.toggle = [&](std::size_t i)
+    {
+        selected.at(i) = !selected.at(i);
+        return true;
+    };
+    ov.cfg.mods.info = OverlayModLookup{
+        [&](std::size_t i)
+        {
+            const auto& pack = packs.at(i);
+            return OverlayModLookup::View{.manifest = pack.mod ? &*pack.mod : nullptr,
+                                          .pack = &pack,
+                                          .started = started,
+                                          .media_mounted = pack.session_media};
+        }};
+    const auto script = ui::detail::DescribeMod(ov, 0U);
+    CHECK((script.on && script.type == "Scripts" && script.status == PackStatusLabel::Error));
+    const auto media = ui::detail::DescribeMod(ov, 1U);
+    CHECK((!media.on && media.status == PackStatusLabel::NeedsRestart));
+    started = true;
+    CHECK(ui::detail::DescribeMod(ov, 0U).status == PackStatusLabel::Active);
+    packs.front().mod->dependencies.push_back({"media", modding::DependencyKind::Required});
+    CHECK(ui::detail::DescribeMod(ov, 0U).status == PackStatusLabel::Conflict);
 }
 
 void CheckPresets(const ui::Row& preset)
@@ -2176,8 +2375,9 @@ void CheckModsIndexAndCategories()
     const ui::Row* summary = FindRow(mods_rows, "mods.summary");
     CHECK((summary != nullptr && summary->label == "1 Active / 3 Installed"));
     CHECK(FindRow(mods_rows, "mods.store.update_all") != nullptr);
-    const ui::Row* toggle_alpha = FindRow(mods_rows, "mods.store.toggle:p-alpha");
-    CHECK((toggle_alpha != nullptr && toggle_alpha->detail && toggle_alpha->detail() == "Enabled"));
+    const ui::Row* toggle_alpha = FindRow(mods_rows, "mod.toggle.0");
+    CHECK((toggle_alpha != nullptr && toggle_alpha->pack.on &&
+           toggle_alpha->pack.status == ui::PackStatusLabel::Active));
 
     ov.mod_store_loaded = false;
     const auto idle_rows = build_store();
@@ -2201,9 +2401,19 @@ void CheckModsIndexAndCategories()
         }
     }
     CHECK(FindRow(store_rows, "store.update_all") != nullptr);
+    const auto* store_toggle = FindRow(store_rows, "store.toggle:p-alpha");
+    CHECK(store_toggle != nullptr);
+    if (!store_toggle)
+    {
+        return;
+    }
+    CHECK(store_toggle->pack.on);
+    int applies = 0;
+    ov.cfg.host.on_settings_changed = [&] { ++applies; };
+    store_toggle->run();
+    CHECK((!enabled[0] && applies == 1));
 
     // Toggling updates the freshly rebuilt index on the next page build.
-    enabled[0] = false;
     mods_rows = build_mods();
     summary = FindRow(mods_rows, "mods.summary");
     CHECK((summary != nullptr && summary->label == "0 Active / 3 Installed"));
@@ -2221,8 +2431,9 @@ void CheckModsIndexAndCategories()
     mods_rows = build_mods();
     summary = FindRow(mods_rows, "mods.summary");
     CHECK((summary != nullptr && summary->label == "1 Active / 2 Installed"));
-    const ui::Row* dup_toggle = FindRow(mods_rows, "mods.store.toggle:dup-1");
-    CHECK((dup_toggle != nullptr && dup_toggle->detail && dup_toggle->detail() == "Enabled"));
+    const ui::Row* dup_toggle = FindRow(mods_rows, "mod.toggle.0");
+    CHECK((dup_toggle != nullptr && dup_toggle->pack.on &&
+           dup_toggle->pack.status == ui::PackStatusLabel::Active));
     store_rows = build_store();
     filter = FindRow(store_rows, "store.filter");
     CHECK((filter != nullptr && filter->options.size() == 6U));

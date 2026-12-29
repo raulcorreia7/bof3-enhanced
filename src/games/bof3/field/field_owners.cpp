@@ -5,6 +5,7 @@
 #include "compat/psx/gpu/video.h"
 #include "engine/core/math/endian.h"
 #include "engine/core/math/hash.h"
+#include "games/bof3/field/combatant_visuals.h"
 #include "games/bof3/field/field_assets.h"
 #include "games/bof3/field/field_environment.h"
 #include "games/bof3/field/painted_shadows.h"
@@ -544,6 +545,10 @@ extern "C"
 
     // Unanchored billboards use the placement word for the original view depth.
     constexpr u32 kMapSpriteOwner = 4U;
+    // Anchored owners also need the placement word for XY and the pose word
+    // for the original cell list. A grounded span stores its byte count and Z
+    // in the two halves of the range end. Other records keep absolute offsets.
+    constexpr u8 kGroundedOwner = kMapSpriteOwner | 1U;
 
     static bool MapCommandAddress(u32 address)
     {
@@ -570,7 +575,7 @@ extern "C"
                              << (kHalfWordBits + BYTE_WIDTH);
             return {owner.decal_slot | phase | step, kDecalOwner};
         }
-        if (owner.projection.sprite_depth > 0.0F)
+        if (!owner.anchored && owner.projection.sprite_depth > 0.0F)
         {
             return {std::bit_cast<u32>(owner.projection.sprite_depth), kMapSpriteOwner};
         }
@@ -594,13 +599,18 @@ extern "C"
             for (unsigned i = 0; i < s_field_owner_count; ++i)
             {
                 const FieldOwner* owner = &s_field_owners[i];
-                const auto placement = EncodePlacement(*owner);
+                auto placement = EncodePlacement(*owner);
+                const auto begin =
+                    static_cast<u32>(reinterpret_cast<uintptr_t>(owner->begin) - base);
+                auto end = static_cast<u32>(reinterpret_cast<uintptr_t>(owner->end) - base);
+                const auto depth = owner->projection.sprite_depth;
+                if (owner->anchored && ValidSpriteDepth(depth) && end - begin <= UINT16_MAX)
+                {
+                    placement.flags |= kGroundedOwner;
+                    end = (end - begin) | (static_cast<u32>(depth) << kHalfWordBits);
+                }
                 const u32 words[kOwnerWords] = {
-                    (u32)((uintptr_t)owner->begin - base),
-                    (u32)((uintptr_t)owner->end - base),
-                    owner->address,
-                    placement.value,
-                    placement.flags,
+                    begin, end, owner->address, placement.value, placement.flags,
                 };
                 memcpy(out + sizeof(header) + (static_cast<size_t>(i) * kOwnerBytes), words,
                        sizeof(words));
@@ -616,6 +626,17 @@ extern "C"
         return static_cast<u8>(flags >> BYTE_WIDTH);
     }
 
+    static u32 DecodeOwnerRange(u32 (&words)[kOwnerWords])
+    {
+        if (static_cast<u8>(words[kOwnerFlagsWord]) != kGroundedOwner)
+        {
+            return 0U;
+        }
+        const u32 depth = words[1] >> kHalfWordBits;
+        words[1] = words[0] + static_cast<u16>(words[1]);
+        return depth;
+    }
+
     static bool ValidOwnerRanges(const u8* entries, size_t count, size_t edges)
     {
         u32 previous = 0;
@@ -625,7 +646,9 @@ extern "C"
             memcpy(words, entries + i * kOwnerBytes, sizeof(words));
             const auto cells = OwnerEdges(words[kOwnerFlagsWord]);
             const auto flags = words[kOwnerFlagsWord];
-            const auto anchored = static_cast<u8>(flags);
+            const auto kind = static_cast<u8>(flags);
+            const auto depth = DecodeOwnerRange(words);
+            const bool grounded = kind == kGroundedOwner && depth != 0U && depth % 4U == 0U;
             if (words[0] < previous || words[0] >= words[1] || words[1] > 2 * kPrimPageBytes)
             {
                 return false;
@@ -647,8 +670,8 @@ extern "C"
                     return false;
                 }
             }
-            else if ((!words[2] && flags) || anchored > 1U || cells > edges ||
-                     (cells && (!anchored || words[1] - words[0] != cells * sizeof(POLY_FT4))))
+            else if ((!words[2] && flags) || (kind > 1U && !grounded) || cells > edges ||
+                     (cells && (!kind || words[1] - words[0] != cells * sizeof(POLY_FT4))))
             {
                 return false;
             }
@@ -751,9 +774,11 @@ extern "C"
         {
             u32 words[kOwnerWords];
             memcpy(words, data + static_cast<size_t>(i) * kOwnerBytes, sizeof(words));
+            const auto depth = DecodeOwnerRange(words);
             const auto placement = words[kOwnerAnchorWord];
             const bool decal = words[kOwnerFlagsWord] == kDecalOwner;
             psx::FieldProjection projection{};
+            projection.sprite_depth = static_cast<float>(depth);
             if (decal)
             {
                 projection.phase = static_cast<u8>(placement >> kHalfWordBits);
@@ -899,6 +924,81 @@ extern "C"
         return dst;
     }
 
+    // Camera_Update truncates the rotated view origin before adding the
+    // camera offsets. That fraction varies even for a rider moving exactly
+    // with the camera. Keep the same signed half-unit origin as the GTE.
+    static double CameraFraction(const MATRIX& m, int row)
+    {
+        if (!Port_HasRecentFieldCameraFrame(g_FrameCount))
+        {
+            return 0.0;
+        }
+        const auto half = [](u32 value) { return static_cast<s16>(value >> 1U); };
+        const double t = TransformCameraRow(m, row, half(g_AreaCameraX), half(g_AreaCameraY),
+                                            half(g_AreaCameraHeight));
+        return t - std::floor(t);
+    }
+
+    // Actor_BuildTransformMatrix truncates a second time at the model origin.
+    // Every panel on the same actor needs the same correction before projection.
+    static std::array<float, 3> PanelTranslationError(const Actor& actor)
+    {
+        const MATRIX m = CopyVolatileMatrix(g_CameraMatrix);
+        double x = 0.0;
+        double y = 0.0;
+        double z = 0.0;
+        ActorWorldPosition(&actor, x, y, z);
+        const int guest_z = -COORD_INT(actor.pos.z) / 2;
+        const auto residual = [&](int row)
+        {
+            const double guest = TransformCameraRow(m, row, std::floor(x), std::floor(y), guest_z);
+            return static_cast<float>(TransformCameraRow(m, row, x, y, z) - std::floor(guest) +
+                                      CameraFraction(m, row));
+        };
+        return {residual(0), residual(1), residual(2)};
+    }
+
+    // SYS_ProjectPanelQuads emits individual RTPS results in primitive order.
+    // Keep them with their owner before the ordering table sorts the faces.
+    static void CapturePanel(FieldOwner& owner)
+    {
+        if (owner.anchored || owner.part_count || !psx::PrecisionEnabled() ||
+            !Port_HasRecentFieldCameraFrame(g_FrameCount) || !g_Self ||
+            owner.address != PSX_GUEST_ADDR(g_Self) ||
+            !(SELF(Actor)->active_flags & ACTOR_ACTIVE_READY))
+        {
+            return;
+        }
+        const auto bytes = static_cast<size_t>(owner.end - owner.begin);
+        const auto count = bytes / sizeof(POLY_FT4);
+        if (bytes % sizeof(POLY_FT4) || count > std::size(s_parts) - s_part_count)
+        {
+            return;
+        }
+
+        const auto [dx, dy, dz] = PanelTranslationError(*SELF(Actor));
+        for (size_t i = 0; i < count; ++i)
+        {
+            const auto* q = reinterpret_cast<const POLY_FT4*>(owner.begin + i * sizeof(POLY_FT4));
+            const void* xy[] = {&q->x0, &q->x1, &q->x2, &q->x3};
+            auto& corners = s_parts[s_part_count + i].corners;
+            if (!psx::FindProjectedVertices(xy, kQuadCornerCount, corners))
+            {
+                return;
+            }
+            for (auto& v : corners)
+            {
+                v.view_x += dx;
+                v.view_y += dy;
+                v.depth += dz;
+                v.x = v.cx + v.focal * v.view_x / v.depth;
+                v.y = v.cy + v.focal * v.view_y / v.depth;
+            }
+        }
+        owner.part_count = static_cast<unsigned>(count);
+        s_part_count += owner.part_count;
+    }
+
     static bool ProjectActorToScreen(const Actor* sprite, double& out_fx, double& out_fy)
     {
         const MATRIX m = CopyVolatileMatrix(g_CameraMatrix);
@@ -915,15 +1015,15 @@ extern "C"
         double vy = 0.0;
         double vz = 0.0;
         ActorWorldPosition(sprite, vx, vy, vz);
-        const double view_z = TransformCameraRow(m, 2, vx, vy, vz);
+        const double view_z = TransformCameraRow(m, 2, vx, vy, vz) + CameraFraction(m, 2);
         if (view_z <= focal * kCenter)
         {
             return false;
         }
         out_fx = (static_cast<double>(cx) - kCenter) +
-                 (TransformCameraRow(m, 0, vx, vy, vz) * focal / view_z);
+                 ((TransformCameraRow(m, 0, vx, vy, vz) + CameraFraction(m, 0)) * focal / view_z);
         out_fy = (static_cast<double>(cy) - kCenter) +
-                 (TransformCameraRow(m, 1, vx, vy, vz) * focal / view_z);
+                 ((TransformCameraRow(m, 1, vx, vy, vz) + CameraFraction(m, 1)) * focal / view_z);
         return true;
     }
 
@@ -1054,16 +1154,27 @@ extern "C"
                 entry->world_y = static_cast<float>(wy);
                 entry->world_z = static_cast<float>(wz);
                 entry->has_world_pos = 1U;
+                // The same RotTransPers that positioned these cells returned SZ3 / 4.
+                // The floor visible beneath a hidden boot can be a table or railing.
+                constexpr int kMaxOtz = UINT16_MAX / 4;
+                if (sprite->screen_depth > 0 && sprite->screen_depth <= kMaxOtz)
+                {
+                    entry->projection.sprite_depth =
+                        bof3::FallbackDepthViewZ(static_cast<s16>(sprite->screen_depth));
+                }
                 // Capture the pose that owns the submitted packets. By presentation
                 // the live battler can already have advanced to a different cell list.
-                if (g_GameArea.area_id == AREA_ID_EDEN_TEEPO_FIGHT && sprite->script_section == 0 &&
-                    !sprite->scale_flag && !sprite->mirror && (sprite->active_flags & 1U) == 0)
+                const auto* stage = bof3::BossFraming(g_GameArea.area_id);
+                if (stage && !sprite->mirror &&
+                    (!sprite->scale_flag || stage->anchor != SceneAnchorCenter) &&
+                    (stage->sprite.slot_bytes ? sprite->vars[2] == stage->sprite.section
+                                              : sprite->script_section == stage->sprite.section &&
+                                                    (sprite->active_flags & 1U) == 0))
                 {
-                    constexpr auto kScripts =
-                        psx::kArenaTable[static_cast<size_t>(psx::ArenaID::AreaScripts)];
-                    const auto base = reinterpret_cast<uintptr_t>(MEM_PTR(u8, kScripts.ps1_base));
+                    const auto scripts = bof3::SpriteScripts(stage->sprite.bank);
+                    const auto base = reinterpret_cast<uintptr_t>(scripts.data());
                     const auto table = reinterpret_cast<uintptr_t>(sprite->range_54.table) - base;
-                    if (table < kScripts.size && table + sprite->frame_cells < kScripts.size)
+                    if (table < scripts.size() && table + sprite->frame_cells < scripts.size())
                     {
                         entry->pose = static_cast<u16>(table + sprite->frame_cells);
                     }
@@ -1158,8 +1269,8 @@ extern "C"
     // without classifying the sprite as a perspective-mapped terrain polygon.
     static void CaptureMapSprite(FieldOwner& owner)
     {
-        if (owner.part_count != 0 || owner.end - owner.begin != sizeof(POLY_FT4) ||
-            !MapCommandAddress(owner.address))
+        if (owner.anchored || owner.part_count != 0 ||
+            owner.end - owner.begin != sizeof(POLY_FT4) || !MapCommandAddress(owner.address))
         {
             return;
         }
@@ -1187,6 +1298,7 @@ extern "C"
         if (owner.begin != g_GfxPrimCursor)
         {
             owner.end = g_GfxPrimCursor;
+            CapturePanel(owner);
             CaptureMapSprite(owner);
             if (s_scaled_actor)
             {
@@ -1416,6 +1528,11 @@ extern "C"
                                                       psx::FieldProjection& projection)
     {
         const auto* owner = FindFieldOwner(static_cast<const u8*>(packet));
+        if (owner && owner->anchored)
+        {
+            projection = owner->projection;
+            return nullptr;
+        }
         if (!owner || owner->begin + offsetof(POLY_FT4, r0) != packet ||
             owner->end - owner->begin != sizeof(POLY_FT4))
         {
@@ -1609,6 +1726,34 @@ extern "C"
         }
     }
 } // extern "C"
+
+void bof3::FrameBossStage(FieldEnvironment& environment) noexcept
+{
+    const auto* stage = BossFraming(environment.area_id);
+    const int extra = psx::WidescreenVisibleExtraCols();
+    if (!stage || stage->anchor == SceneAnchorCenter || extra <= 0 || !HasRecentFieldOwners())
+    {
+        return;
+    }
+    // The projected actor exists only after its transformation, even when
+    // dialogue and battle share the same area and camera.
+    for (const auto& owner : std::span(s_field_owners).first(s_field_owner_count))
+    {
+        if (owner.pose)
+        {
+            environment.stage_anchor = stage->anchor;
+            // Both the transformation and the ensuing battle expose the full
+            // width on the open side, beyond the centered camera's guard band.
+            environment.scenery_limits = FieldSceneryLimits(extra + extra);
+            if (stage->top_extent)
+            {
+                environment.stage_top = static_cast<u8>(
+                    std::clamp<int>(owner.anchor[1] - stage->top_extent, 0, UINT8_MAX));
+            }
+            return;
+        }
+    }
+}
 
 void bof3::RegisterFieldOwners() noexcept
 {

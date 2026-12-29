@@ -60,6 +60,8 @@ public float3 spellElementTint(int elementHint)
         return kEarthTint;
     if (elementHint == 6)
         return kHolyTint;
+    if (elementHint == 7)
+        return kShadowAtlasTint;
     return kNeutralSpellTint;
 }
 

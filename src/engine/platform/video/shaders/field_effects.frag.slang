@@ -51,7 +51,6 @@ float4 shadeField(FragmentInput input)
 {
     float2 vUv = input.vUv;
     float2 p = vUv * maskRect.zw;
-    float2 pCell = floor(p) + 0.5;
     int2 srcMin = int2(srcRect.xy);
     int2 srcMax = max(int2(srcRect.xy + srcRect.zw) - int2(1, 1), srcMin);
     int2 fragPx = clamp(int2(srcRect.xy + vUv * srcRect.zw), srcMin, srcMax);
@@ -61,7 +60,8 @@ float4 shadeField(FragmentInput input)
                      invSceneSize;
     float4 result = scene.SampleLevel(sceneUv, 0.0);
     result.rgb = fieldRgb(result.rgb);
-    float4 tag = surface(pCell);
+    float4 tag = visibleSurface(p, result.a);
+    float2 pCell = floor(p) + 0.5;
     if (tag.a < 0.1)
         return result;
 
@@ -92,8 +92,7 @@ float4 shadeField(FragmentInput input)
 
     // Refraction and reflection sample the same ungraded scene as the receiver.
     // Daylight, color grades and tint apply once to the complete surface.
-    // The logical mask can place one sample of a scaled cyan hair edge
-    // on adjacent ground. Keep wave glints inside the opaque surface.
+    // Keep wave glints inside the opaque surface.
     float waterScale = (flags & 64) != 0 && minNeighborA > 253.5 / 255.0 ? fxScale.z : 0.0;
     if (ground && (waterScale > 0.0 || reflectParams.x > 0.001))
         base = fieldSurface(p, t, maskToSrc, base, reflectiveCoverage(tag), sunSin, waterScale);
@@ -110,7 +109,7 @@ float4 shadeField(FragmentInput input)
         float dayMix = 0.0;
         if (doDaylight)
         {
-            float emitLin = smoothEmitEnergy(p);
+            float emitLin = smoothEmitEnergy(p, tag.a);
             float pixelGlow = smoothstep(0.28, 0.85, max3(base));
             float protect = smoothstep(0.05, 0.55, emitLin) * pixelGlow;
             float coreGlow =
@@ -142,7 +141,7 @@ float4 shadeField(FragmentInput input)
     float yaw = camera.z;
     int mode = int(styleParams.x + 0.5);
 
-    if ((flags & 16) != 0 && !(mode == 4 && region == 2) && (fxScale.x < 0.5 || ground))
+    if ((flags & 16) != 0)
         base += particles(p, t, region, cam, yaw, aa, sizeScale) * fxScale.w;
     if (mode != 0 && !spellEmit)
     {

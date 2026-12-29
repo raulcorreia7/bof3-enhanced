@@ -114,9 +114,9 @@ constexpr std::array<ChoiceOption, 9> kGradeChoices = {{
 }};
 
 constexpr std::array<ChoiceOption, 4> kUIFontChoices = {{
-    {"game", "Game (Disc + BOF3 Pixel)", 0},
+    {"game", "Classic", kClassicUIFont},
     {"pixel", "BOF3 Pixel", 1},
-    {"modern", "Modern (Inter)", 2},
+    {"modern", "Modern", kModernUIFont},
     {"game_hq", "Game HQ", 3},
 }};
 
@@ -142,13 +142,27 @@ constexpr std::array<ChoiceOption, 5> kTonemapChoices = {{
     {"khronos_pbr_neutral", "Khronos PBR Neutral", 4},
 }};
 
+constexpr int kMinLightPercent = 25;
+constexpr int kMaxLightIntensity = 300;
+constexpr int kMaxLightReach = 250;
+constexpr int kMaxShadowStrength = 250;
+
+struct SceneLightLevels
+{
+    int intensity;
+    int reach;
+    int strength;
+};
+
+constexpr SceneLightLevels kSubtleLights{75, 90, 75};
+constexpr SceneLightLevels kBalancedLights{100, 115, 100};
+constexpr SceneLightLevels kStrongLights{125, 135, 125};
+constexpr SceneLightLevels kDioramaLights{130, 140, 135};
+
 struct ScenePreset
 {
     int quality = 0;
-    int intensity = 0;
-    int base_light = 100;
-    int reach = 0;
-    int strength = 0;
+    SceneLightLevels lights{kDefaultLightIntensity, kDefaultLightReach, kDefaultShadowStrength};
     int clock = 0;
     int weather = 0;
     int grade = 0;
@@ -181,13 +195,10 @@ struct ScenePreset
 // The final choice denotes individual settings. Its ID stays stable as presets are added.
 constexpr std::array<ScenePreset, kSceneChoices.size() - 1U> kScenePresets = {{
     // 0: Vanilla, all scene lighting and FX off.
-    {.quality = 0, .intensity = 65, .reach = 80, .strength = kDefaultShadowStrength},
+    {},
     // 1: Crisp HD, restrained in-world light sources with grounded contact shadows and AO.
     {.quality = 1,
-     .intensity = 55,
-     .base_light = 100,
-     .reach = 75,
-     .strength = 55,
+     .lights = kSubtleLights,
      .grade = 0,
      .ambient_occlusion = 1,
      .modern_shadows = true,
@@ -195,10 +206,7 @@ constexpr std::array<ScenePreset, kSceneChoices.size() - 1U> kScenePresets = {{
      .contact_shadows = 1},
     // 2: 2D HD, balanced HD-2D remaster look with radiance, PBR, bloom, water, and spell FX.
     {.quality = 2,
-     .intensity = 55,
-     .base_light = 100,
-     .reach = 85,
-     .strength = 60,
+     .lights = kBalancedLights,
      .grade = 0,
      .ambient_occlusion = 2,
      .rim_lighting = 1,
@@ -216,26 +224,23 @@ constexpr std::array<ScenePreset, kSceneChoices.size() - 1U> kScenePresets = {{
     // 3: 2D HD+, full showcase remaster with all-lighting radiance, PBR, and elemental spell
     //    auras without forcing scenery dimming or dark grades.
     {.quality = 3,
-     .intensity = 60,
-     .base_light = 100,
-     .reach = 90,
-     .strength = 65,
+     .lights = kStrongLights,
      .grade = 0,
      .ambient_occlusion = 3,
-     .rim_lighting = 2,
-     .water_effects = 2,
+     .rim_lighting = 3,
+     .water_effects = 3,
      .scene_detail = 2,
      .depth_fog = 1,
-     .surface_sheen = 1,
-     .bloom = 2,
+     .surface_sheen = 2,
+     .bloom = 3,
      .radiance_all_lighting = true,
      .modern_shadows = true,
      .modern_lighting = true,
      .contact_shadows = 2,
-     .pbr_micro_relief = 1,
+     .pbr_micro_relief = 2,
      .spell_impact_fx = 2,
      .spell_particles = 2,
-     .pbr_shading = 2,
+     .pbr_shading = 3,
      .combat_particles = 2,
      .status_aura_fx = 2,
      .battle_modern_fx = 2,
@@ -244,26 +249,25 @@ constexpr std::array<ScenePreset, kSceneChoices.size() - 1U> kScenePresets = {{
      .experimental_spell_aura_mode = 3},
     // 5: Diorama, detailed materials and lighting at original brightness and grade.
     {.quality = 3,
-     .intensity = 60,
-     .base_light = 100,
-     .reach = 90,
-     .strength = 70,
+     .lights = kDioramaLights,
      .grade = 0,
      .ambient_particles = 1,
      .ambient_occlusion = 2,
-     .rim_lighting = 1,
-     .water_effects = 1,
+     .rim_lighting = 2,
+     .water_effects = 2,
      .scene_detail = 1,
      .depth_fog = 1,
+     .surface_sheen = 1,
      .depth_of_field = 0,
-     .bloom = 1,
+     .bloom = 2,
      .modern_shadows = true,
      .modern_lighting = true,
      .diorama_details = true,
-     .contact_shadows = 2,
+     .contact_shadows = 3,
+     .pbr_micro_relief = 1,
      .spell_impact_fx = 1,
      .spell_particles = 1,
-     .pbr_shading = 1,
+     .pbr_shading = 2,
      .combat_particles = 1,
      .status_aura_fx = 1,
      .battle_modern_fx = 1,
@@ -301,12 +305,12 @@ void SetScenePreset(Settings& s, int value)
     const auto& p = kScenePresets[static_cast<std::size_t>(it - choices.begin())];
     s.radiance_cascades = p.quality;
     s.soft_shadows = p.quality;
-    s.base_light = p.base_light;
+    s.base_light = platform::gfx::kFullSceneryBrightness;
     if (p.quality != 0)
     {
-        s.light_intensity = p.intensity;
-        s.light_reach = p.reach;
-        s.shadow_strength = p.strength;
+        s.light_intensity = p.lights.intensity;
+        s.light_reach = p.lights.reach;
+        s.shadow_strength = p.lights.strength;
     }
     s.day_night_cycle = p.clock;
     s.weather = p.weather;
@@ -326,8 +330,10 @@ void SetScenePreset(Settings& s, int value)
 bool MatchesScenePreset(const Settings& s, const ScenePreset& p, bool check_levels) noexcept
 {
     const bool same_levels =
-        !check_levels || (s.light_intensity == p.intensity && s.base_light == p.base_light &&
-                          s.light_reach == p.reach && s.shadow_strength == p.strength);
+        !check_levels ||
+        (s.light_intensity == p.lights.intensity &&
+         s.base_light == platform::gfx::kFullSceneryBrightness && s.light_reach == p.lights.reach &&
+         s.shadow_strength == p.lights.strength);
     const bool same_eye_candy =
         s.radiance_all_lighting == p.radiance_all_lighting &&
         s.contact_shadows == p.contact_shadows && s.pbr_micro_relief == p.pbr_micro_relief &&
@@ -762,9 +768,9 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
         .help = "Brightness of colored light and shafts",
-        .default_int = 65,
-        .int_min = 25,
-        .int_max = 200,
+        .default_int = kDefaultLightIntensity,
+        .int_min = kMinLightPercent,
+        .int_max = kMaxLightIntensity,
         .int_step = 5,
         .unit = "%",
         .get_int = &GetIntField<&Settings::light_intensity>,
@@ -783,9 +789,9 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .help = "Lower the light painted into the scenery to make lamps and spells stand out.",
         .menu_help =
             "At 100% the original scenery keeps its brightness. Characters and menus stay clear.",
-        .default_int = 100,
-        .int_min = 75,
-        .int_max = 100,
+        .default_int = platform::gfx::kFullSceneryBrightness,
+        .int_min = platform::gfx::kMinSceneryBrightness,
+        .int_max = platform::gfx::kFullSceneryBrightness,
         .int_step = 1,
         .unit = "%",
         .get_int = &GetIntField<&Settings::base_light>,
@@ -802,9 +808,9 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
         .help = "Distance traveled by light from fires and spells",
-        .default_int = 80,
-        .int_min = 25,
-        .int_max = 150,
+        .default_int = kDefaultLightReach,
+        .int_min = kMinLightPercent,
+        .int_max = kMaxLightReach,
         .int_step = 5,
         .unit = "%",
         .get_int = &GetIntField<&Settings::light_reach>,
@@ -823,7 +829,7 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .help = "Darkness of projected sprite shadows",
         .default_int = kDefaultShadowStrength,
         .int_min = 0,
-        .int_max = 200,
+        .int_max = kMaxShadowStrength,
         .int_step = 5,
         .unit = "%",
         .get_int = &GetIntField<&Settings::shadow_strength>,
@@ -1332,9 +1338,9 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .label = "UI Font",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Choose the text style for menus and overlays: original game style, crisp pixel, "
-                "smooth HD pixel, or clean modern font",
-        .default_int = 0,
+        .help = "Use Classic for the original game lettering or Modern for smooth BOF3 outlines. "
+                "Pixel and Game HQ use the built-in bitmap alphabet.",
+        .default_int = kModernUIFont,
         .choices = kUIFontChoices,
         .get_int = &GetIntField<&Settings::ui_font>,
         .set_int = &SetIntField<&Settings::ui_font>,
