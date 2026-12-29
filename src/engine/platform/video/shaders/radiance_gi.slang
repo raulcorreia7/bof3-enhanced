@@ -147,6 +147,15 @@ float receiverWeight(float2 q, float depth, float2 slope = float2(0.0, 0.0),
     return 1.0 - smoothstep(0.008, 0.024, dz);
 }
 
+// On measured geometry a painted seam is not a silhouette. This tent
+// reaches zero where a tap leaves the footprint. Receiver depth and
+// coverage alone stop the filter at a ledge or an actor's outline.
+float shadowTent(float2 delta)
+{
+    float2 w = saturate(1.0 - abs(delta));
+    return w.x * w.y;
+}
+
 float filteredShadow(float2 p, float baseLuma, float2 maskToSrc, int2 gatherMax,
                      float centerShadow, float dCenter, bool deck)
 {
@@ -189,10 +198,13 @@ float filteredShadow(float2 p, float baseLuma, float2 maskToSrc, int2 gatherMax,
             if (weight <= 0.0)
                 continue;
             float2 spDelta = q - p;
-            float qLuma = luma709(colorAt(q, maskToSrc));
-            float dl = qLuma - baseLuma;
-            float expTerm = dot(spDelta, spDelta) * kSpatialLog2 + (dl * dl) * kLumaLog2;
-            float w = exp2(expTerm) * weight;
+            float kernel = shadowTent(spDelta);
+            if (dCenter <= 0.0)
+            {
+                float dl = luma709(colorAt(q, maskToSrc)) - baseLuma;
+                kernel = exp2(dot(spDelta, spDelta) * kSpatialLog2 + (dl * dl) * kLumaLog2);
+            }
+            float w = kernel * weight;
             sum += samples[i] * w;
             wSum += w;
         }
@@ -218,7 +230,7 @@ float filteredShadow(float2 p, float baseLuma, float2 maskToSrc, int2 gatherMax,
             if (weight <= 0.0)
                 continue;
             float exponent = dot(off, off) * kSpatialLog2;
-            if (dx != 0 || dy != 0)
+            if (dCenter <= 0.0 && (dx != 0 || dy != 0))
             {
                 float qLuma = luma709(colorAt(q, maskToSrc));
                 float dl = qLuma - baseLuma;
@@ -233,8 +245,8 @@ float filteredShadow(float2 p, float baseLuma, float2 maskToSrc, int2 gatherMax,
     return raw * darkGate;
 }
 
-// Depth- and luma-aware 2x2 bilateral upsample for 1x logical texLightVis on HD targets.
-float4 filteredLightVis(float2 p, float baseLuma, float2 maskToSrc, int2 visMax, float dCenter)
+// The visibility pass supplies only receivers with measured view depth.
+float4 filteredLightVis(float2 p, int2 visMax, float dCenter)
 {
     float2 sp = shadowSampleCenter(p);
     float2 base = floor(sp - 0.5) + 0.5;
@@ -246,11 +258,7 @@ float4 filteredLightVis(float2 p, float baseLuma, float2 maskToSrc, int2 visMax,
     if (all(min(min(v00, v10), min(v01, v11)) >= 0.999))
         return float4(1.0, 1.0, 1.0, 1.0);
 
-    float2 slope = dCenter > 0.0 ? planeGradient(sp, dCenter, 1.0) : float2(0.0, 0.0);
-    float soft = clamp(hdrShadowParams.z > 0.0 ? hdrShadowParams.z : 1.0, 0.25, 3.0);
-    float invSoft2 = 1.0 / max(soft * soft, 0.0625);
-    float kSpatialLog2 = -(1.0 / 1.45) * invSoft2 * kLog2E;
-    static const float kLumaLog2 = -28.0 * kLog2E;
+    float2 slope = planeGradient(sp, dCenter, 1.0);
     float4 samples[4] = { v00, v10, v01, v11 };
     static const float2 offsets[4] = {
         float2(0.0, 0.0), float2(1.0, 0.0), float2(0.0, 1.0), float2(1.0, 1.0)
@@ -264,11 +272,7 @@ float4 filteredLightVis(float2 p, float baseLuma, float2 maskToSrc, int2 visMax,
         float weight = receiverWeight(q, dCenter, slope, sp);
         if (weight <= 0.0)
             continue;
-        float2 spDelta = q - sp;
-        float qLuma = luma709(colorAt(q, maskToSrc));
-        float dl = qLuma - baseLuma;
-        float expTerm = dot(spDelta, spDelta) * kSpatialLog2 + (dl * dl) * kLumaLog2;
-        float w = exp2(expTerm) * weight;
+        float w = shadowTent(q - sp) * weight;
         sum += samples[i] * w;
         wSum += w;
     }

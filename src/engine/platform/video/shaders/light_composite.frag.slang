@@ -499,7 +499,11 @@ float4 main(FragmentInput input) : SV_Target0
     bool doBattleModern = modernParams.z > 0.001 && isBattle;
     bool doStatusAura = (modernParams.w > 0.001 || expSpellAura >= 2) && anchorCount > 0 && !spell;
     bool doPresence = details && anchorCount > 0 && (doBattleModern || (flags & 4) != 0);
-    bool doContact = eyeCandyParams.x > 0.001 && ground;
+    // LightAo already carries modern contact. Only the continuous battle
+    // anchors can add a second footprint without restamping the 1x mask.
+    bool gatheredFeet = modernShadows && params.y > 0.0;
+    bool doContact = eyeCandyParams.x > 0.001 && ground &&
+                     (!gatheredFeet || (details && anchorCount > 0));
     bool localActive = (hasView && doPbr) || (hasShadowView && doGi && useVis);
     int localCount = localActive && !spell ? clamp(int(localCtrl.x + 0.5), 0, 3) : 0;
     bool shadePbr = doPbr && (hasSkyKey() || localCtrl.x > 0.0 || hasDirectImpulse());
@@ -561,7 +565,7 @@ float4 main(FragmentInput input) : SV_Target0
     if (useVis)
     {
         if (!actor && surfaceZ > 0.0 && srcRect.z > maskRect.z * 1.25)
-            receiver.visibility = filteredLightVis(p, surf.luma, maskToSrc, gatherMax, surfaceZ);
+            receiver.visibility = filteredLightVis(p, gatherMax, surfaceZ);
         else
         {
             receiver.visibility = texLightVis.Load(int3(clamp(int2(p), 0, gatherMax), 0));
@@ -579,10 +583,10 @@ float4 main(FragmentInput input) : SV_Target0
             strength *= params.y * max(hdrShadowParams.y, 0.0);
         if (casting)
             strength *= 0.72;
-        float contact = evalFootContactShadow(p, surf.luma, strength);
+        float contact = gatheredFeet ? 0.0 : evalFootContactShadow(p, surf.luma, strength);
         if (match >= 0)
             contact = max(contact, combatantFootShadow(p, foot.xyz, surfaceZ, strength) * lumaGate);
-        if (modernShadows && params.y > 0.0)
+        if (gatheredFeet)
             contact = projectedOpacity(contact, params.y * max(hdrShadowParams.y, 0.0));
         shadow = max(shadow, contact);
     }

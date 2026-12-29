@@ -4444,7 +4444,8 @@ void CheckReceiverVisibility(SDL_GPUTexture* scene, SDL_GPUTexture* clear)
     constexpr std::uint16_t kOnFloor = (1U << 15U) | kUnit;
     constexpr std::uint16_t kBehind = kOnFloor + 64U; // Negative Z at 1.0625
     const auto foot = [&](std::uint16_t actor_z, std::uint8_t surface, int rise = 0,
-                          int toe_distance = 0, int offset_x = 0, int offset_y = 1)
+                          int toe_distance = 0, int offset_x = 0, int offset_y = 1,
+                          bool toe_only = false)
     {
         return sample(
             kCenter + offset_x, kFeet + offset_y,
@@ -4454,19 +4455,23 @@ void CheckReceiverVisibility(SDL_GPUTexture* scene, SDL_GPUTexture* clear)
                 {
                     for (int x = 0; x < kWidth; ++x)
                     {
-                        const bool pose = std::abs(std::abs(x - kCenter) - toe_distance) <= 2 &&
-                                          y >= 2 && y < kFeet;
+                        const bool pose =
+                            toe_only ? (x == kCenter && y == kFeet - 1)
+                                     : std::abs(std::abs(x - kCenter) - toe_distance) <= 2 &&
+                                           y >= 2 && y < kFeet;
                         const auto i = GridIdx(x, y, kWidth);
                         const auto plane =
                             pose ? actor_z : static_cast<std::uint16_t>(kUnit + (kFeet - y) * rise);
                         std::memcpy(z + i * sizeof(plane), &plane, sizeof(plane));
                         data[i * gpu::kRgbaBytesPerPixel] = incident;
                         data[i * gpu::kRgbaBytesPerPixel + 3] =
-                            pose ? static_cast<std::uint8_t>(64 + 2 * (kFeet - y)) : surface;
+                            pose ? static_cast<std::uint8_t>(64 +
+                                                             2 * (kFeet - y - (toe_only ? 1 : 0)))
+                                 : surface;
                     }
                 }
             },
-            toe_distance > 0);
+            toe_distance > 0 || toe_only);
     };
     const int on_floor = foot(kOnFloor, kFloor);
     CHECK(on_floor >= 0);
@@ -4536,6 +4541,15 @@ void CheckReceiverVisibility(SDL_GPUTexture* scene, SDL_GPUTexture* clear)
         CHECK(rim > 0);
         CHECK(rim < middle);
     }
+    // A one-pixel toe must ground every phase of the gather footprint.
+    // These samples lie off the narrow cast, on one continuous receiver.
+    for (int dy : {1, 2, 3})
+    {
+        for (int dx : {-5, -4, -3, 3, 4, 5})
+        {
+            CHECK(foot(kOnFloor, kFloor, 0, 0, dx, dy, true) > 10);
+        }
+    }
     // The same C0 irradiance can arrive from opposite directions. A level-one
     // cone behind a wall must have no influence when C0 receives nothing.
     constexpr int kSectors = 8;
@@ -4564,7 +4578,7 @@ void CheckReceiverVisibility(SDL_GPUTexture* scene, SDL_GPUTexture* clear)
             for (int x = 0; x < kAtlasWidth; ++x)
             {
                 const int sector = x / kTileWidth;
-                if (east ? sector == 0 || sector == 7 : sector == 3 || sector == 4)
+                if (east ? sector == 6 || sector == 7 : sector == 4 || sector == 5)
                 {
                     data[GridIdx(x, y, kAtlasWidth) * gpu::kRgbaBytesPerPixel] = 96;
                 }

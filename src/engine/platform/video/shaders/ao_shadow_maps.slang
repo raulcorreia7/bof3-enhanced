@@ -143,8 +143,7 @@ float localShadowDirection(float2 p, float z, inout float2 dir, inout float2 cas
     // centred through the crossing to avoid a sudden change in heading.
     local.y += (1.0 - smoothstep(0.0, 0.42, dot(local, local))) * 0.48;
     dir = lerp(dir, local, blend);
-    float2 localCast = float2(0.58 * local.x, 0.46 * abs(local.x) + 0.66 * local.y);
-    cast = lerp(cast, localCast, blend);
+    cast = lerp(cast, local * float2(0.58, 0.66), blend);
     strength = min(blend, influence);
     return blend;
 }
@@ -192,7 +191,7 @@ float coneSteering(float2 p, inout float2 dir, inout float2 cast, float scale)
     float2 away = -moment * float2(1.0, 0.65);
     away *= rsqrt(max(dot(away, away), 1e-8));
     dir = lerp(dir, away, weight);
-    cast = lerp(cast, float2(0.58 * away.x, 0.46 * abs(away.x) + 0.66 * away.y), weight);
+    cast = lerp(cast, away * float2(0.58, 0.66), weight);
     return weight;
 }
 
@@ -293,12 +292,12 @@ float indoorContact(float2 p, float receiverZ)
     float2 support = p;
     float2 caster = p;
     float best = 0.0;
-    // Six pairs across the stance and three rows above and below its contact plane.
-    for (int i = 0; i < 18; ++i)
+    // A gather covers both texels on either side of an integer corner.
+    // Tile the full ellipse, including the four rows just above each sole.
+    for (int i = 0; i < 80; ++i)
     {
-        float2 corner = center + float2(float((i % 6) * 3 - 7), float((i / 6) * 3 - 5));
-        if (any(corner < 1.0) || any(corner >= maskRect.zw))
-            continue;
+        float2 corner = center + float2(float((i % 10) * 2 - 8), float((i / 10) * 2 - 9));
+        corner = clamp(corner, 1.0, maskRect.zw - 1.0);
         float4 tags = gatherCoverage(mask, (maskRect.xy + corner) * invMask);
         if (all(tags >= kRaisedCoverage))
             continue;
@@ -336,12 +335,18 @@ float projectedSprite(float2 p, float2 cast, float receiverZ, int budget, float 
     float castMag = length(cast);
     if (castMag < 0.012)
         return 0.0;
-    bool solveByY = abs(cast.y) >= 0.20;
+    // Near a side light, a one-row error on the floor would expand to
+    // many rows of pose. Blend toward the measured mask height as the
+    // vertical shear vanishes, without dividing by zero on a horizontal cast.
+    float vertical = abs(cast.y);
+    float regularizer = 0.20 * (1.0 - smoothstep(0.0, 0.40, vertical));
+    float inverse = cast.y / (cast.y * cast.y + regularizer * regularizer);
+    float confidence = cast.y * inverse;
     float2 axis = float2(cast.x, 1.0 + cast.y);
     float reach = volume.w > 0.5 ? 24.0 : 60.0;
     int steps = budget > 0 ? min(budget, 16) : (volume.w > 0.5 ? 6 : 10);
     float stride = reach / float(steps);
-    float best = (solveByY ? abs(cast.y) : 0.65) * stride + 1.0;
+    float best = lerp(0.65, vertical, confidence) * stride + 1.0;
     float foot = -1.0;
     float2 caster = p;
     float bestH = -1.0;
@@ -372,8 +377,8 @@ float projectedSprite(float2 p, float2 cast, float receiverZ, int budget, float 
             {
                 float sh = actorHeight(lower);
                 float row = spriteFootRow(corner.y, sh);
-                float error = solveByY ? abs(p.y - cast.y * h - row)
-                                       : abs(sh - h) * 0.5 + abs(p.y - cast.y * sh - row);
+                float error = lerp(abs(sh - h) * 0.5 + abs(p.y - cast.y * sh - row),
+                                   abs(p.y - cast.y * h - row), confidence);
                 if (error < best)
                 {
                     caster = corner + float2(hits.x >= hits.y ? -0.5 : 0.5, 0.5);
@@ -386,8 +391,8 @@ float projectedSprite(float2 p, float2 cast, float receiverZ, int budget, float 
             {
                 float sh = actorHeight(upper);
                 float row = spriteFootRow(corner.y, sh) - 1.0;
-                float error = solveByY ? abs(p.y - cast.y * h - row)
-                                       : abs(sh - h) * 0.5 + abs(p.y - cast.y * sh - row);
+                float error = lerp(abs(sh - h) * 0.5 + abs(p.y - cast.y * sh - row),
+                                   abs(p.y - cast.y * h - row), confidence);
                 if (error < best)
                 {
                     foot = row;
@@ -397,12 +402,12 @@ float projectedSprite(float2 p, float2 cast, float receiverZ, int budget, float 
                 }
             }
         }
-        if (best <= (solveByY ? abs(cast.y) : 0.5) * stride * 0.25)
+        if (best <= lerp(0.50, vertical, confidence) * stride * 0.25)
             break;
     }
     if (foot < 0.0)
         return 0.0;
-    float height = solveByY ? (p.y - foot) / cast.y : bestH;
+    float height = lerp(bestH, 0.0, confidence) + (p.y - foot) * inverse;
     if (height < 0.0 || height >= reach)
         return 0.0;
     float2 q = p - axis * height;
