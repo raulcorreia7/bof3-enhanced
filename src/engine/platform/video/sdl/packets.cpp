@@ -345,24 +345,89 @@ void IlluminateColumn(const std::array<GPUVertex, kQuadVertices>& verts) noexcep
     EmitInfernoColumn(foot, c.y - a.y, a.r, level, particles);
 }
 
+// Only exterior edges are safe to taper. The two breath halves meet at
+// U=64, the shadow and doom strips share V, and Kaiser wraps around U.
+bool IsBreathSurface(const std::array<GPUVertex, kQuadVertices>& verts, std::uint16_t clut,
+                     std::uint16_t tpage) noexcept
+{
+    constexpr auto kBreathClut = 0x7E80U;
+    constexpr auto kBreathPage = 0x3EU;
+    constexpr auto kShadowPage = 0x3DU;
+    constexpr auto kWidePage = 0xBDU;
+    if (clut != kBreathClut)
+    {
+        return false;
+    }
+    const auto& gpu = ActiveGPU();
+    const auto& present = gpu.present;
+    const auto& lights = present.light_controls;
+    if (present.flash_reduction || lights.reduced_motion ||
+        !(present.field_effects.spell_particles || lights.spell_impact_fx ||
+          lights.battle_modern_fx) ||
+        gpu.cur_twin != kDefaultTwin)
+    {
+        return false;
+    }
+    const auto& [a, b, c, d] = verts;
+    if (a.u != c.u || b.u != d.u || a.v != b.v || c.v != d.v)
+    {
+        return false;
+    }
+    constexpr auto kWhelp = 0x198U;
+    constexpr auto kFlame = 0x19AU;
+    constexpr auto kShadow = 0x19EU;
+    constexpr auto kKaiser = 0x1A1U;
+    constexpr auto kDoom = 0x1A2U;
+    constexpr int kHalfWidth = 64;
+    constexpr int kStripHeight = 8;
+    constexpr int kInset = 8;
+    constexpr int kShadowRight = 87;
+    constexpr int kDoomRight = 248;
+    constexpr int kDoomStep = 16;
+    constexpr int kKaiserEnd = 191;
+    const auto page = tpage & kTpageMask;
+    switch (present.pages[DisplayPageIndex(gpu.batch.scissor.y)].environment.active_bmagic_id)
+    {
+    case kWhelp:
+    case kFlame:
+        return page == kBreathPage && (a.u == 0 || a.u == kHalfWidth) && b.u - a.u == kHalfWidth &&
+               static_cast<std::uint8_t>(c.v - a.v) == kStripHeight;
+    case kShadow:
+        return page == kShadowPage && a.u == kInset && b.u == kShadowRight;
+    case kDoom:
+        return page == kWidePage && a.u == kInset && b.u == kDoomRight && c.v - a.v == kDoomStep;
+    case kKaiser:
+        return page == kWidePage && (a.u == 0 || a.u == kHalfWidth) &&
+               b.u - a.u == kHalfWidth - 1 && a.v == 0 && c.v == kKaiserEnd;
+    default:
+        return false;
+    }
+}
+
 // Full-field glare and scrolling rays are independent passes in the battle
 // renderer. Neither the actor palette nor the HUD is part of the effect.
 bool IsSpellWash(const std::array<GPUVertex, kQuadVertices>& verts, const PolygonFlags& flags,
-                 std::uint16_t tpage) noexcept
+                 std::uint16_t clut, std::uint16_t tpage) noexcept
 {
     constexpr unsigned kAbrShift = 5U;
     constexpr unsigned kAbrAdd = 1U;
-    if (!flags.quad || !flags.semi || !flags.gouraud ||
-        ((tpage >> kAbrShift) & kTwoBitMask) != kAbrAdd)
+    if (!flags.quad || !flags.semi || ((tpage >> kAbrShift) & kTwoBitMask) != kAbrAdd)
     {
         return false;
     }
     const auto& gpu = ActiveGPU();
     const auto& present = gpu.present;
     const auto& light = present.light_controls;
-    if ((light.spell_impact_fx <= 0 && !present.flash_reduction) ||
-        present.scene_layer != psx::SceneLayer::World ||
+    if (present.scene_layer != psx::SceneLayer::World ||
         !IsBattleRegion(present.pages[DisplayPageIndex(gpu.batch.scissor.y)].environment.region))
+    {
+        return false;
+    }
+    if (flags.textured && IsBreathSurface(verts, clut, tpage))
+    {
+        return true;
+    }
+    if (!flags.gouraud || (light.spell_impact_fx <= 0 && !present.flash_reduction))
     {
         return false;
     }
@@ -417,7 +482,7 @@ void FinalizePolygonAttributes(std::array<GPUVertex, kQuadVertices>& verts, std:
     {
         IlluminateColumn(verts);
     }
-    const auto wash = column || IsSpellWash(verts, flags, tpage) ? kTpageSpellWashMask : 0U;
+    const auto wash = column || IsSpellWash(verts, flags, clut, tpage) ? kTpageSpellWashMask : 0U;
     const auto packed_tpage =
         static_cast<std::uint16_t>(PackPolygonTpage(flags, tpage) | sprite_flags | wash);
     for (std::size_t i = 0; i < n_verts; ++i)

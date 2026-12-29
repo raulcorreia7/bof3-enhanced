@@ -19,6 +19,13 @@ namespace platform::gfx::detail
 namespace
 {
 
+constexpr std::size_t kRuleHeaderCount = 0U;
+constexpr std::size_t kRuleHeaderSpellMod = 1U;
+constexpr std::size_t kRuleHeaderElementHint = 3U;
+constexpr std::size_t kSpellGainLane = 3U;
+constexpr int kAuthoredRule = 1;
+constexpr int kNativePalette = 2;
+
 constexpr unsigned kRgbRedShift = 16U;
 constexpr unsigned kRgbGreenShift = 8U;
 constexpr std::uint32_t kRgbChannelMask = 0xFFU;
@@ -772,6 +779,82 @@ void FillEyeCandyUboFields(LightCompositeModUbo& ubo, const GPUContext& gpu,
 }
 
 } // namespace
+
+LightMaskModUbo BuildLightMaskModUbo(const FieldEnvironment& field,
+                                     std::span<const RenderVRAMLightRule> rules)
+{
+    LightMaskModUbo mod{.floors = BuildSpriteFloorUbo(field)};
+    const auto& present = ActiveGPU().present;
+    const bool has_overrides = present.render_overrides_any;
+    const bool battle = IsBattleRegion(field.region);
+    bool suppressed = (field.flags & SceneEnvFlagNoEffectLight) != 0U;
+    bool luminous = (field.battle_visual_flags & SceneBattleVisSpellActive) != 0U;
+    if (battle && has_overrides)
+    {
+        if (const auto rule = ResolveRenderSpellRule(field.active_bmagic_id))
+        {
+            if (rule->suppress.has_value())
+            {
+                suppressed = *rule->suppress;
+                luminous = !suppressed;
+            }
+            const std::uint32_t c = rule->color_tint.value_or(0xFFFFFFU);
+            mod.spell_mod = {static_cast<float>((c >> kHalfWordShift) & kByteMask) / kRgbChannelMax,
+                             static_cast<float>((c >> kByteShift) & kByteMask) / kRgbChannelMax,
+                             static_cast<float>(c & kByteMask) / kRgbChannelMax, rule->gain};
+            mod.rule_header[kRuleHeaderSpellMod] = kAuthoredRule;
+        }
+    }
+    // Preserve the actual animated CLUT and vertex colors. Authored mod
+    // rules own both tint and gain whenever one matches the active module.
+    const int level = std::max<int>(present.field_effects.spell_particles,
+                                    present.light_controls.spell_impact_fx);
+    if (battle && field.active_bmagic_id && present.spell_radiance_cb && level > 0 &&
+        !present.flash_reduction && !present.light_controls.reduced_motion &&
+        !mod.rule_header[kRuleHeaderSpellMod])
+    {
+        const float gain = present.spell_radiance_cb(field.active_ability_id);
+        if (gain > 0.0F)
+        {
+            // Only actual colored additive texels can light a dark cast.
+            // Keep its neutral cores and ordinary alpha-blended clouds dark.
+            suppressed = false;
+            mod.rule_header[kRuleHeaderSpellMod] = kNativePalette;
+            mod.spell_mod[kSpellGainLane] = std::lerp(1.0F, gain, VisualIntensityScale(level));
+        }
+    }
+    const int count = static_cast<int>(rules.size());
+    mod.rule_header[kRuleHeaderCount] = count;
+    if (battle && suppressed)
+    {
+        mod.rule_header[kRuleHeaderSpellState] = -1;
+    }
+    else if (battle && luminous && field.active_bmagic_id != 0U)
+    {
+        const auto signature = ResolveElementalSignature(field.active_element_mask);
+        mod.rule_header[kRuleHeaderSpellState] = 1;
+        mod.rule_header[kRuleHeaderElementHint] =
+            static_cast<std::int32_t>(signature.shader_element_hint);
+    }
+    for (int i = 0; i < count; ++i)
+    {
+        const auto idx = static_cast<std::size_t>(i);
+        const auto& r = rules[idx];
+        mod.rule_match[idx] = {
+            static_cast<std::int32_t>(r.page), r.clut,
+            static_cast<std::int32_t>(static_cast<std::uint32_t>(r.u0) |
+                                      (static_cast<std::uint32_t>(r.v0) << kHalfWordShift)),
+            static_cast<std::int32_t>(static_cast<std::uint32_t>(r.u1) |
+                                      (static_cast<std::uint32_t>(r.v1) << kHalfWordShift))};
+        mod.rule_emit[idx] = {
+            static_cast<float>((r.color_rgb >> kHalfWordShift) & kByteMask) / kRgbChannelMax,
+            static_cast<float>((r.color_rgb >> kByteShift) & kByteMask) / kRgbChannelMax,
+            static_cast<float>(r.color_rgb & kByteMask) / kRgbChannelMax, r.gain};
+        mod.rule_extra[idx] = {r.threshold, r.battle_only ? 1.0F : 0.0F, r.field_only ? 1.0F : 0.0F,
+                               present.light_controls.diorama_details ? 1.0F : 0.0F};
+    }
+    return mod;
+}
 
 AtmosphereLightingProfile ResolveAtmosphereLightingProfile(float sun_phase, int clock_mode,
                                                            int weather_mode,
