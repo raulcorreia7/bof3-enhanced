@@ -22,8 +22,7 @@ class BuildShadersTests(unittest.TestCase):
             build_shaders.resolve_spirv_opt("/custom/spirv-opt", False),
             "/custom/spirv-opt",
         )
-        with mock.patch("build_shaders.shutil.which", return_value="/usr/bin/spirv-opt"):
-            self.assertEqual(build_shaders.resolve_spirv_opt(None, False), "/usr/bin/spirv-opt")
+        self.assertIsNone(build_shaders.resolve_spirv_opt(None, False))
 
     def test_compile_one_uses_o3_spirv_opt_and_val(self) -> None:
         calls: list[list[str]] = []

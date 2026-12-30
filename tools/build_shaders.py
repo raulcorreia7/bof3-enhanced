@@ -278,12 +278,10 @@ def check_outputs(expected: list[tuple[Path, str]]) -> int:
 
 
 def resolve_spirv_opt(explicit: str | None, disable: bool) -> str | None:
-    """Resolve optional ``spirv-opt`` executable path."""
-    if disable:
+    """Resolve explicit opt-in ``spirv-opt`` path so default builds stay deterministic across hosts."""
+    if disable or not explicit:
         return None
-    if explicit:
-        return explicit
-    return shutil.which("spirv-opt")
+    return explicit
 
 
 def main(argv: list[str] | None = None) -> int:
