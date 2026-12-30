@@ -258,14 +258,14 @@ private:
     [[nodiscard]] std::expected<std::unique_ptr<Vm>, std::string>
     BuildInitializedModVm(const ModLoadRequest& request);
 
+    std::unique_ptr<DataStageState> m_data_stage = std::make_unique<DataStageState>();
+    std::unique_ptr<RulePipelineRegistry> m_rules = std::make_unique<RulePipelineRegistry>();
     std::vector<LoadedMod> m_mods;
     std::vector<std::string> m_table_apis;
     std::map<std::string, std::vector<RowOverride>, std::less<>> m_merged_rows;
     ankerl::unordered_dense::map<std::string, int, StringHash, std::equal_to<>> m_registered_ids;
     std::vector<std::uint8_t> m_in_func;
     std::shared_ptr<const DispatchSnapshot> m_snapshot = std::make_shared<DispatchSnapshot>();
-    std::unique_ptr<DataStageState> m_data_stage = std::make_unique<DataStageState>();
-    std::unique_ptr<RulePipelineRegistry> m_rules = std::make_unique<RulePipelineRegistry>();
     std::map<std::string, RemoteRegistration, std::less<>> m_remote_interfaces;
     std::map<std::string, CommandRegistration, std::less<>> m_commands;
     ReloadHostCallback m_reload_host_callback;

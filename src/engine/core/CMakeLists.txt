@@ -48,6 +48,7 @@ bof3_add_library(
         i18n/format.cpp
         i18n/locale_id.cpp
         i18n/localization.cpp
+        i18n/nfc.cpp
         i18n/plural.cpp
         jobs/task_pool.cpp
         json/json.cpp
@@ -73,6 +74,7 @@ bof3_add_library(
         i18n/format.h
         i18n/locale_id.h
         i18n/localization.h
+        i18n/nfc.h
         i18n/plural.h
         jobs/task_pool.h
         json/json.h

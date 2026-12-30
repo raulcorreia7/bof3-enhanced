@@ -17,6 +17,7 @@ namespace ui
 {
 
 class GameUiTextureBridge;
+class Localization;
 
 inline constexpr std::string_view kOverlaySkinRcssPath = "ui/overlay_skin.rcss";
 inline constexpr std::string_view kConfirmModalRmlPath = "ui/confirm_modal.rml";
@@ -225,6 +226,7 @@ public:
 
     void SetFileLoader(OverlayFileLoader loader) noexcept;
     void SetTextureBridge(GameUiTextureBridge* bridge) noexcept;
+    void SetLocalization(const Localization* localization) noexcept;
     void SetVanillaMode(bool enabled) noexcept;
     [[nodiscard]] bool IsVanillaMode() const noexcept;
     void SetActive(bool active) noexcept;
@@ -237,6 +239,7 @@ public:
     [[nodiscard]] bool LoadFontFace(std::string_view font_path, bool fallback_face = false);
     [[nodiscard]] bool LoadFontMemory(std::span<const std::uint8_t> bytes, std::string_view family,
                                       bool bold = false, bool fallback_face = false);
+    [[nodiscard]] bool LoadBitmapFontHex(std::string_view hex_data);
     [[nodiscard]] std::int32_t MeasureTextWidth(std::string_view text,
                                                 std::int32_t font_size_px = 16) const;
 

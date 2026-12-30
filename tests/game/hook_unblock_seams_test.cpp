@@ -1109,4 +1109,79 @@ TEST_CASE("bof3 live prototypes: immediate table sync, atomic rollback, restore,
     }
     bof3::HookSystem::SetVanillaMode(false);
     bof3::HookSystem::ResetAll();
+
+    // Expanded table in-place patching: single-row prototype edit/restore patches the cached
+    // expanded buffer in-place without invalidating its base pointer or TableCounts.
+    {
+        const std::size_t row_size = items_table->size;
+        const std::uint32_t extra_index = static_cast<std::uint32_t>(items_table->count) + 4U;
+        std::string override_cmd = std::format(
+            "data.override('data.items', {}, string.rep('\\0', {}))", extra_index, row_size);
+        modding::ModScriptRuntime exp_runtime;
+        const auto exp_errors = exp_runtime.LoadAll({
+            modding::ModLoadRequest{
+                .id = "expanded_patch_mod",
+                .version = "1.0",
+                .control_source = "assert(mod.api.has('util.sorted_pairs') == true)",
+                .data_source = override_cmd,
+                .config =
+                    modding::VmConfig{
+                        .grants = {.capabilities = kDataCaps},
+                        .specs = specs,
+                        .records = &bof3::ScriptServices().records,
+                    },
+            },
+        });
+        CHECK(exp_errors.empty());
+
+        bof3::ModHostAdapter adapter(exp_runtime);
+        CHECK(adapter.Install());
+
+        void* expanded_base = Port_HookTableBase("items", items_table->base);
+        CHECK(expanded_base != nullptr);
+        CHECK(expanded_base != items_table->base);
+        CHECK(bof3::HookSystem::TableCounts::Get("items", 0U) == extra_index + 1U);
+
+        // Find offset of `price` inside an item row.
+        ModRecord rec{};
+        CHECK(ModView("items", 1, &rec) != 0);
+        std::size_t price_offset = 0U;
+        for (unsigned i = 0U; i < rec.count; ++i)
+        {
+            if (std::string_view(rec.fields[i].name) == "price")
+            {
+                price_offset = static_cast<std::size_t>(
+                    static_cast<const std::uint8_t*>(rec.fields[i].address) -
+                    static_cast<const std::uint8_t*>(rec.row));
+                break;
+            }
+        }
+        const auto read_expanded_price = [&](std::uint32_t idx) -> std::uint16_t
+        {
+            std::uint16_t out = 0U;
+            std::memcpy(&out,
+                        static_cast<const std::uint8_t*>(expanded_base) +
+                            (static_cast<std::size_t>(idx) * row_size) + price_offset,
+                        sizeof(out));
+            return out;
+        };
+
+        modding::Vm* vm = exp_runtime.FindVm("expanded_patch_mod");
+        CHECK(vm != nullptr);
+        if (vm != nullptr)
+        {
+            CHECK(vm->Eval("data.raw.items[1] = { price = 888 }").has_value());
+            CHECK(Port_HookTableBase("items", items_table->base) == expanded_base);
+            CHECK(read_expanded_price(1U) == 888U);
+            CHECK(bof3::HookSystem::TableCounts::Get("items", 0U) == extra_index + 1U);
+
+            CHECK(vm->Eval("data.raw.items[1] = nil").has_value());
+            CHECK(Port_HookTableBase("items", items_table->base) == expanded_base);
+            CHECK(read_expanded_price(1U) == retail_price_1);
+            CHECK(bof3::HookSystem::TableCounts::Get("items", 0U) == extra_index + 1U);
+        }
+        adapter.Uninstall();
+        CHECK(!bof3::HookSystem::TableCounts::Has("items"));
+    }
+    bof3::HookSystem::ResetAll();
 }

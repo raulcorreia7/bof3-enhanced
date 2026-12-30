@@ -51,11 +51,12 @@ void HashText(std::uint64_t& hash, std::string_view text)
 }
 
 ModScriptRuntime::ModScriptRuntime(ModScriptRuntime&& other) noexcept
-    : m_mods(std::move(other.m_mods)), m_table_apis(std::move(other.m_table_apis)),
+    : m_data_stage(std::move(other.m_data_stage)), m_rules(std::move(other.m_rules)),
+      m_mods(std::move(other.m_mods)), m_table_apis(std::move(other.m_table_apis)),
       m_merged_rows(std::move(other.m_merged_rows)),
       m_registered_ids(std::move(other.m_registered_ids)), m_in_func(std::move(other.m_in_func)),
-      m_snapshot(std::move(other.m_snapshot)), m_data_stage(std::move(other.m_data_stage)),
-      m_rules(std::move(other.m_rules)), m_remote_interfaces(std::move(other.m_remote_interfaces)),
+      m_snapshot(std::move(other.m_snapshot)),
+      m_remote_interfaces(std::move(other.m_remote_interfaces)),
       m_commands(std::move(other.m_commands)),
       m_reload_host_callback(std::move(other.m_reload_host_callback)), m_tick(other.m_tick),
       m_emit_depth(other.m_emit_depth), m_dispatch_dirty(other.m_dispatch_dirty)

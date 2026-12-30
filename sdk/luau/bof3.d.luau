@@ -194,6 +194,51 @@ export type BattleState = {
     turn_cursor: number,
 }
 
+export type StatScaleSpec = {
+    mult: number?,
+    flat: number?,
+    cap: number?,
+}
+
+export type EnemyResistanceMap = { [number]: number }
+
+export type EnemyScaleSpec = {
+    level: StatScaleSpec?,
+    hp: StatScaleSpec?,
+    ap: StatScaleSpec?,
+    power: StatScaleSpec?,
+    defense: StatScaleSpec?,
+    agility: StatScaleSpec?,
+    intelligence: StatScaleSpec?,
+    phys_out_mult: number?,
+    phys_in_mult: number?,
+    mag_out_mult: number?,
+    mag_in_mult: number?,
+    ability_power_mult: number?,
+    ap_cost_mult: number?,
+    resistances: EnemyResistanceMap?,
+    hit_rate_delta: number?,
+    evasion_rate_delta: number?,
+    crit_rate_delta: number?,
+    counter_rate_delta: number?,
+    phase_override: number?,
+    exp_mult: number?,
+    zenny_mult: number?,
+    exp_flat: number?,
+    zenny_flat: number?,
+    drop_item_id: number?,
+    drop_rate: number?,
+    steal_item_id: number?,
+    steal_rate: number?,
+}
+
+export type EnemySpawnOptions = {
+    slot: number?,
+    x: number?,
+    y: number?,
+    scale: EnemyScaleSpec?,
+}
+
 export type BattleMethods = {
     state: () -> BattleState,
     start: (encounter: number) -> (),
@@ -205,6 +250,11 @@ export type BattleMethods = {
     status: (slot: number, mask: number, enabled: boolean) -> (),
     order: (index: number) -> number,
     swap_turns: (a: number, b: number) -> (),
+    scale_enemy: (enemyId: number, spec: EnemyScaleSpec) -> (),
+    get_enemy_scale: (enemyId: number?) -> EnemyScaleSpec?,
+    clear_enemy_scale: (enemyId: number?) -> boolean,
+    spawn_enemy: (enemyId: number, options: EnemySpawnOptions?) -> number,
+    pending_spawns: () -> number,
 }
 
 export type Battle = Record<Combatant> & BattleMethods
@@ -390,6 +440,8 @@ export type CoreMethods = {
     mods: () -> ModSummaryList,
     export: (name: string, callback: ExportCallback) -> (),
     call: (modId: string, name: string, ...unknown) -> unknown,
+    has_export: (modId: string, name: string) -> boolean,
+    list_exports: (modId: string) -> StringList,
     read_asset: (path: string, offset: number?, length: number?) -> string?,
     list_assets: (prefix: string?) -> StringList,
     reload: (id: string?) -> boolean,
@@ -645,8 +697,12 @@ export type ScriptApi = {
     on_nth_tick: (interval: number, fn: NthTickCallback?) -> (),
 }
 
+export type TableMap<K, V> = { [K]: V }
+export type SortedPairsIterator<K, V> = () -> (K?, V?)
+
 export type UtilApi = {
     deepcopy: <T>(value: T) -> T,
+    sorted_pairs: <K, V>(tbl: TableMap<K, V>) -> SortedPairsIterator<K, V>,
 }
 
 export type TextApi = {
@@ -663,6 +719,13 @@ export type MenuApi = {
     choice: Control,
     page: (widget: Widget) -> (),
     section: (widget: Widget) -> (),
+}
+
+export type DrawCommandList = { DrawCommandSpec }
+
+export type UILayerApi = {
+    set: (id: string, commands: DrawCommandList, zOrder: number?) -> (),
+    clear: (id: string) -> (),
 }
 
 export type UIApi = {
@@ -718,7 +781,12 @@ export type UIApi = {
     viewport: () -> ViewportInfo,
     measure_text: (text: string, size: number?, bold: boolean?) -> (number, number),
     dev_room: DevRoomApi,
-    toast: (message: string, style: ToastStyle?) -> (),
+    toast: (message: string, style: ToastStyle?, key: string?, duration: number?) -> (),
+    toast_upsert: (key: string, message: string, style: ToastStyle?, duration: number?) -> (),
+    toast_dismiss: (key: string) -> (),
+    layer_set: (id: string, commands: DrawCommandList, zOrder: number?) -> (),
+    layer_clear: (id: string) -> (),
+    layer: UILayerApi,
     menu: MenuApi,
 }
 
@@ -909,6 +977,59 @@ export type MemoryApi = {
     write_i32: MemoryWrite,
 }
 
+export type GameLimitsApi = {
+    get: (key: string, defaultValue: number?) -> number,
+    set: (key: string, value: number) -> (),
+    clear: (key: string?) -> (),
+    all: () -> Fields,
+}
+
+export type GameTablesApi = {
+    count: (name: string, defaultValue: number?) -> number,
+    set_count: (name: string, count: number) -> (),
+    has: (name: string) -> boolean,
+}
+
+export type GameEntityAttrs = { [string]: number }
+
+export type GameEntitySnapshot = {
+    id: string,
+    kind: string,
+    active: boolean,
+    hp: number,
+    max_hp: number,
+    ap: number,
+    max_ap: number,
+    exp: number,
+    zenny: number,
+    level: number,
+    attrs: GameEntityAttrs,
+}
+
+export type GameEntitySpec = {
+    kind: string?,
+    active: boolean?,
+    hp: number?,
+    max_hp: number?,
+    ap: number?,
+    max_ap: number?,
+    exp: number?,
+    zenny: number?,
+    level: number?,
+    attrs: GameEntityAttrs?,
+}
+
+export type GameEntityList = { GameEntitySnapshot }
+
+export type GameEntitiesApi = {
+    get: (id: string) -> GameEntitySnapshot?,
+    set: (id: string, spec: GameEntitySpec) -> (),
+    remove: (id: string) -> boolean,
+    count: () -> number,
+    list: () -> GameEntityList,
+    clear: () -> (),
+}
+
 export type GameApi = {
     party: Party,
     inventory: Inventory,
@@ -926,6 +1047,9 @@ export type GameApi = {
     genes: GenesApi,
     fishing: Record<FishingRecord>,
     fairy: Singleton<FairyState>,
+    limits: GameLimitsApi,
+    tables: GameTablesApi,
+    entities: GameEntitiesApi,
     message: (value: string) -> (),
     cue: (id: string) -> (),
     set_flag: (id: number, value: boolean) -> (),

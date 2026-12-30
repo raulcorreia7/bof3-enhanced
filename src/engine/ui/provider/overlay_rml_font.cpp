@@ -1,5 +1,6 @@
 #include "engine/core/text/utf8.h"
 #include "engine/ui/provider/overlay_rml_internal.h"
+#include "engine/ui/sfnt_validate.h"
 
 #include <algorithm>
 #include <array>
@@ -178,10 +179,45 @@ FallbackGlyphRows(std::uint8_t codepoint) noexcept
     return out;
 }
 
+[[nodiscard]] RasterGlyphBitmap RasterizeBitmapHexGlyph(const core::i18n::BitmapGlyph& glyph,
+                                                        std::int32_t size_px,
+                                                        std::int32_t ascent_px)
+{
+    const std::int32_t src_w = std::max(1, glyph.width);
+    constexpr std::int32_t kSrcH = static_cast<std::int32_t>(core::i18n::BitmapGlyph::kHeight);
+    const std::int32_t dst_h = std::max(1, size_px);
+    const std::int32_t dst_w = std::max(
+        1, static_cast<std::int32_t>(std::lround(
+               static_cast<float>(src_w) * static_cast<float>(dst_h) / static_cast<float>(kSrcH))));
+    RasterGlyphBitmap out{
+        .left = 0,
+        .top = ascent_px > 0 ? ascent_px : dst_h,
+        .width = static_cast<std::uint32_t>(dst_w),
+        .height = static_cast<std::uint32_t>(dst_h),
+        .coverage = {},
+    };
+    out.coverage.assign(static_cast<std::size_t>(dst_w) * static_cast<std::size_t>(dst_h), 0U);
+    for (std::int32_t y = 0; y < dst_h; ++y)
+    {
+        const std::size_t src_y = static_cast<std::size_t>((y * kSrcH) / dst_h);
+        const std::uint16_t row = glyph.rows[src_y];
+        for (std::int32_t x = 0; x < dst_w; ++x)
+        {
+            const std::int32_t src_x = (x * src_w) / dst_w;
+            if ((row & (1U << (src_w - 1 - src_x))) != 0U)
+            {
+                out.coverage[(static_cast<std::size_t>(y) * static_cast<std::size_t>(dst_w)) +
+                             static_cast<std::size_t>(x)] = kWhiteChannel;
+            }
+        }
+    }
+    return out;
+}
+
 [[nodiscard]] bool InitStbFont(const std::vector<std::uint8_t>& bytes,
                                stbtt_fontinfo& info) noexcept
 {
-    if (bytes.empty())
+    if (!ValidateSfntFont(bytes))
     {
         return false;
     }
@@ -402,33 +438,32 @@ bool RmlFontBackend::RegisterFontMemory(std::span<const std::uint8_t> bytes, std
                                         std::string_view family, Rml::Style::FontStyle style,
                                         Rml::Style::FontWeight weight, bool fallback_face)
 {
-    if (bytes.empty())
+    if (!ValidateSfntFont(bytes))
     {
         return false;
     }
-    FontSource source{
-        .key = std::string{key},
-        .normalized_family =
-            family.empty() ? InferFamilyFromPath(key) : NormalizeFontFamily(family),
-        .style = static_cast<std::uint8_t>(style),
-        .weight = ResolveFontWeight(weight, key),
-        .bytes = std::vector<std::uint8_t>(bytes.begin(), bytes.end()),
-    };
-    stbtt_fontinfo probe{};
-    if (!InitStbFont(source.bytes, probe))
+    auto source = std::make_unique<FontSource>();
+    source->source_id = m_next_source_id++;
+    source->key = std::string{key};
+    source->normalized_family =
+        family.empty() ? InferFamilyFromPath(key) : NormalizeFontFamily(family);
+    source->style = static_cast<std::uint8_t>(style);
+    source->weight = ResolveFontWeight(weight, key);
+    source->bytes.assign(bytes.begin(), bytes.end());
+    if (!InitStbFont(source->bytes, source->font_info))
     {
         return false;
     }
 
-    if (!fallback_face || m_registered_fonts.empty())
+    if (!fallback_face)
     {
         const auto existing =
             std::ranges::find_if(m_registered_fonts,
-                                 [&](const FontSource& entry)
+                                 [&](const std::unique_ptr<FontSource>& entry)
                                  {
-                                     return entry.normalized_family == source.normalized_family &&
-                                            entry.weight == source.weight &&
-                                            entry.style == source.style;
+                                     return entry->normalized_family == source->normalized_family &&
+                                            entry->weight == source->weight &&
+                                            entry->style == source->style;
                                  });
         if (existing != m_registered_fonts.end())
         {
@@ -439,21 +474,107 @@ bool RmlFontBackend::RegisterFontMemory(std::span<const std::uint8_t> bytes, std
             m_registered_fonts.push_back(std::move(source));
         }
     }
-    else if (std::ranges::find(m_fallback_fonts, source.key, &FontSource::key) ==
-             m_fallback_fonts.end())
+    else
     {
-        m_fallback_fonts.push_back(std::move(source));
+        const auto existing =
+            std::ranges::find_if(m_fallback_fonts, [&](const std::unique_ptr<FontSource>& entry)
+                                 { return entry->key == source->key; });
+        if (existing != m_fallback_fonts.end())
+        {
+            *existing = std::move(source);
+        }
+        else
+        {
+            m_fallback_fonts.push_back(std::move(source));
+        }
     }
 
+    RefreshFacesAfterFontChange();
+    return true;
+}
+
+bool RmlFontBackend::RegisterBitmapFontHex(std::string_view hex_data, std::string_view key)
+{
+    core::i18n::BitmapFont parsed;
+    if (!parsed.LoadHex(hex_data) || parsed.Empty())
+    {
+        return false;
+    }
+    const auto existing = std::ranges::find_if(
+        m_bitmap_fallbacks, [&](const BitmapFallbackSource& entry) { return entry.key == key; });
+    if (existing != m_bitmap_fallbacks.end())
+    {
+        existing->source_id = m_next_source_id++;
+        existing->font = std::move(parsed);
+    }
+    else
+    {
+        m_bitmap_fallbacks.push_back(BitmapFallbackSource{
+            .source_id = m_next_source_id++,
+            .key = std::string{key},
+            .font = std::move(parsed),
+        });
+    }
+    RefreshFacesAfterFontChange();
+    return true;
+}
+
+void RmlFontBackend::SetLocalizationFallbackFonts(std::span<const std::uint8_t> regular_ttf,
+                                                  std::span<const std::uint8_t> bold_ttf,
+                                                  std::vector<core::i18n::BitmapFont> bitmap_fonts)
+{
+    std::erase_if(m_fallback_fonts, [](const std::unique_ptr<FontSource>& src)
+                  { return src->key == "l10n-regular" || src->key == "l10n-bold"; });
+    std::erase_if(m_bitmap_fallbacks,
+                  [](const BitmapFallbackSource& src) { return src.key.starts_with("l10n-hex-"); });
+
+    auto push_outline = [this](std::span<const std::uint8_t> bytes, std::string_view key,
+                               Rml::Style::FontWeight weight)
+    {
+        if (bytes.empty() || !ValidateSfntFont(bytes))
+        {
+            return;
+        }
+        auto src = std::make_unique<FontSource>();
+        src->source_id = m_next_source_id++;
+        src->key = std::string{key};
+        src->normalized_family = "l10n";
+        src->style = kFontStyleNormal;
+        src->weight = static_cast<std::uint16_t>(weight);
+        src->bytes.assign(bytes.begin(), bytes.end());
+        if (InitStbFont(src->bytes, src->font_info))
+        {
+            m_fallback_fonts.push_back(std::move(src));
+        }
+    };
+    push_outline(regular_ttf, "l10n-regular", Rml::Style::FontWeight::Normal);
+    push_outline(bold_ttf, "l10n-bold", Rml::Style::FontWeight::Bold);
+
+    std::size_t hex_idx = 0U;
+    for (core::i18n::BitmapFont& bf : bitmap_fonts)
+    {
+        if (bf.Empty())
+        {
+            continue;
+        }
+        m_bitmap_fallbacks.push_back(BitmapFallbackSource{
+            .source_id = m_next_source_id++,
+            .key = "l10n-hex-" + std::to_string(hex_idx++),
+            .font = std::move(bf),
+        });
+    }
+    RefreshFacesAfterFontChange();
+}
+
+void RmlFontBackend::RefreshFacesAfterFontChange()
+{
     ++m_font_revision;
     m_atlas.InvalidateEntries();
     for (auto& [handle, rec] : m_faces)
     {
         (void)handle;
-        rec.face_id = m_next_glyph_face_id++;
         ConfigureFaceFont(rec);
     }
-    return true;
 }
 
 bool RmlFontBackend::LoadFontFace(const Rml::String& file_name, int, bool fallback_face,
@@ -496,7 +617,6 @@ Rml::FontFaceHandle RmlFontBackend::GetFontFaceHandle(const Rml::String& family,
     }
 
     FaceRecord rec{};
-    rec.face_id = m_next_glyph_face_id++;
     rec.normalized_family = normalized_family;
     rec.style = style_val;
     rec.weight = weight_val;
@@ -539,39 +659,111 @@ int RmlFontBackend::GetStringWidth(Rml::FontFaceHandle handle, Rml::StringView s
     return MeasureFaceWidth(it->second, text);
 }
 
+RmlFontBackend::ResolvedGlyph RmlFontBackend::ResolveCodepoint(const FaceRecord& face,
+                                                               char32_t cp) const noexcept
+{
+    if (face.loaded_font)
+    {
+        const int glyph_index = stbtt_FindGlyphIndex(&face.font_info, static_cast<int>(cp));
+        if (glyph_index != 0)
+        {
+            return ResolvedGlyph{
+                .kind = ResolvedGlyphKind::Outline,
+                .source_id = face.source_id,
+                .outline_info = &face.font_info,
+                .outline_scale = face.scale,
+                .glyph_id = static_cast<std::uint32_t>(glyph_index),
+                .bitmap_glyph = nullptr,
+            };
+        }
+    }
+    for (const std::unique_ptr<FontSource>& fb : m_fallback_fonts)
+    {
+        const int glyph_index = stbtt_FindGlyphIndex(&fb->font_info, static_cast<int>(cp));
+        if (glyph_index != 0)
+        {
+            return ResolvedGlyph{
+                .kind = ResolvedGlyphKind::Outline,
+                .source_id = fb->source_id,
+                .outline_info = &fb->font_info,
+                .outline_scale =
+                    stbtt_ScaleForPixelHeight(&fb->font_info, static_cast<float>(face.size_px)),
+                .glyph_id = static_cast<std::uint32_t>(glyph_index),
+                .bitmap_glyph = nullptr,
+            };
+        }
+    }
+    for (const BitmapFallbackSource& bf : m_bitmap_fallbacks)
+    {
+        if (const core::i18n::BitmapGlyph* glyph = bf.font.Find(cp); glyph != nullptr)
+        {
+            return ResolvedGlyph{
+                .kind = ResolvedGlyphKind::BitmapHex,
+                .source_id = bf.source_id,
+                .outline_info = nullptr,
+                .outline_scale = 1.0F,
+                .glyph_id = static_cast<std::uint32_t>(cp),
+                .bitmap_glyph = glyph,
+            };
+        }
+    }
+    return ResolvedGlyph{
+        .kind = ResolvedGlyphKind::StrokeFallback,
+        .source_id = 0U,
+        .outline_info = nullptr,
+        .outline_scale = 1.0F,
+        .glyph_id = static_cast<std::uint32_t>(cp),
+        .bitmap_glyph = nullptr,
+    };
+}
+
 int RmlFontBackend::MeasureFaceWidth(const FaceRecord& face, std::string_view text) const noexcept
 {
     if (text.empty())
     {
         return 0;
     }
-    if (face.loaded_font)
+    float width = 0.0F;
+    std::size_t idx = 0U;
+    char32_t prev_cp = 0U;
+    const stbtt_fontinfo* prev_font = nullptr;
+    const float fallback_adv = static_cast<float>(face.size_px) * kFallbackAdvanceRatio;
+    while (idx < text.size())
     {
-        float width = 0.0F;
-        std::size_t idx = 0U;
-        char32_t prev = 0U;
-        while (idx < text.size())
+        const char32_t cp = core::string::NextUTF8Codepoint(text, idx);
+        const ResolvedGlyph resolved = ResolveCodepoint(face, cp);
+        if (resolved.kind == ResolvedGlyphKind::Outline && resolved.outline_info != nullptr)
         {
-            const char32_t cp = core::string::NextUTF8Codepoint(text, idx);
-            if (prev != 0U)
+            if (prev_cp != 0U && prev_font == resolved.outline_info)
             {
-                width += static_cast<float>(stbtt_GetCodepointKernAdvance(
-                             &face.font_info, static_cast<int>(prev), static_cast<int>(cp))) *
-                         face.scale;
+                width +=
+                    static_cast<float>(stbtt_GetCodepointKernAdvance(
+                        resolved.outline_info, static_cast<int>(prev_cp), static_cast<int>(cp))) *
+                    resolved.outline_scale;
             }
             int adv = 0;
             int lsb = 0;
-            stbtt_GetCodepointHMetrics(&face.font_info, static_cast<int>(cp), &adv, &lsb);
-            width += static_cast<float>(adv) * face.scale;
-            prev = cp;
+            stbtt_GetGlyphHMetrics(resolved.outline_info, static_cast<int>(resolved.glyph_id), &adv,
+                                   &lsb);
+            width += static_cast<float>(adv) * resolved.outline_scale;
+            prev_font = resolved.outline_info;
         }
-        if (width > 0.0F)
+        else if (resolved.kind == ResolvedGlyphKind::BitmapHex && resolved.bitmap_glyph != nullptr)
         {
-            return static_cast<int>(std::lround(width));
+            const float cell_w = static_cast<float>(std::max(1, resolved.bitmap_glyph->width)) *
+                                 static_cast<float>(face.size_px) /
+                                 static_cast<float>(core::i18n::BitmapGlyph::kHeight);
+            width += std::max(1.0F, std::round(cell_w));
+            prev_font = nullptr;
         }
+        else
+        {
+            width += fallback_adv;
+            prev_font = nullptr;
+        }
+        prev_cp = cp;
     }
-    const float glyph_advance = static_cast<float>(face.size_px) * kFallbackAdvanceRatio;
-    return static_cast<int>(std::lround(static_cast<float>(text.size()) * glyph_advance));
+    return static_cast<int>(std::lround(width));
 }
 
 int RmlFontBackend::GenerateString(Rml::RenderManager& render_manager,
@@ -587,13 +779,12 @@ int RmlFontBackend::GenerateString(Rml::RenderManager& render_manager,
     }
 
     auto it = m_faces.find(face_handle);
-    const std::int32_t size_px = it != m_faces.end() ? it->second.size_px : kDefaultFontSizePx;
-    const std::uint32_t face_id = it != m_faces.end() ? it->second.face_id : 0U;
+    FaceRecord default_face{};
+    default_face.size_px = kDefaultFontSizePx;
+    default_face.metrics = m_default_metrics;
+    const FaceRecord& face = it != m_faces.end() ? it->second : default_face;
     Rml::Mesh mesh{};
-    const std::int32_t advance_px =
-        (it != m_faces.end() && it->second.loaded_font)
-            ? EmitTrueTypeGlyphQuads(it->second, text, position, colour, mesh)
-            : EmitFallbackGlyphQuads(face_id, size_px, text, position, colour, mesh);
+    const std::int32_t advance_px = EmitStackedGlyphQuads(face, text, position, colour, mesh);
     if (mesh.vertices.empty())
     {
         return advance_px;
@@ -625,8 +816,9 @@ void RmlFontBackend::Reset()
     m_file_loader = {};
     m_registered_fonts.clear();
     m_fallback_fonts.clear();
+    m_bitmap_fallbacks.clear();
     m_next_face_handle = 1U;
-    m_next_glyph_face_id = 1U;
+    m_next_source_id = 1U;
     m_font_revision = 1U;
     m_faces.clear();
     m_face_lookup.clear();
@@ -640,14 +832,11 @@ std::int32_t RmlFontBackend::MeasureUtf8(std::string_view text, std::int32_t siz
         return 0;
     }
     const std::int32_t clamped = std::clamp(size_px, kMinFontSizePx, kMaxFontSizePx);
-    if (!m_registered_fonts.empty())
+    const Rml::FontFaceHandle handle = GetFontFaceHandle({}, Rml::Style::FontStyle::Normal,
+                                                         Rml::Style::FontWeight::Normal, clamped);
+    if (const auto it = m_faces.find(handle); it != m_faces.end())
     {
-        const Rml::FontFaceHandle handle = GetFontFaceHandle(
-            {}, Rml::Style::FontStyle::Normal, Rml::Style::FontWeight::Normal, clamped);
-        if (const auto it = m_faces.find(handle); it != m_faces.end())
-        {
-            return static_cast<std::int32_t>(MeasureFaceWidth(it->second, text));
-        }
+        return static_cast<std::int32_t>(MeasureFaceWidth(it->second, text));
     }
     const float glyph_advance = static_cast<float>(clamped) * kFallbackAdvanceRatio;
     return static_cast<std::int32_t>(std::lround(static_cast<float>(text.size()) * glyph_advance));
@@ -659,44 +848,44 @@ RmlFontBackend::ResolveFontSource(std::string_view normalized_family, std::uint8
 {
     if (!normalized_family.empty())
     {
-        for (const FontSource& src : m_registered_fonts)
+        for (const std::unique_ptr<FontSource>& src : m_registered_fonts)
         {
-            if (src.normalized_family == normalized_family && src.weight == weight &&
-                src.style == style)
+            if (src->normalized_family == normalized_family && src->weight == weight &&
+                src->style == style)
             {
-                return &src;
+                return src.get();
             }
         }
-        for (const FontSource& src : m_registered_fonts)
+        for (const std::unique_ptr<FontSource>& src : m_registered_fonts)
         {
-            if (src.normalized_family == normalized_family && src.weight == kFontWeightRegular &&
-                src.style == style)
+            if (src->normalized_family == normalized_family && src->weight == kFontWeightRegular &&
+                src->style == style)
             {
-                return &src;
+                return src.get();
             }
         }
-        for (const FontSource& src : m_registered_fonts)
+        for (const std::unique_ptr<FontSource>& src : m_registered_fonts)
         {
-            if (src.normalized_family == normalized_family)
+            if (src->normalized_family == normalized_family)
             {
-                return &src;
+                return src.get();
             }
         }
     }
-    for (const FontSource& src : m_registered_fonts)
+    for (const std::unique_ptr<FontSource>& src : m_registered_fonts)
     {
-        if (src.weight == weight && src.style == style)
+        if (src->weight == weight && src->style == style)
         {
-            return &src;
+            return src.get();
         }
     }
     if (!m_registered_fonts.empty())
     {
-        return &m_registered_fonts.front();
+        return m_registered_fonts.front().get();
     }
     if (!m_fallback_fonts.empty())
     {
-        return &m_fallback_fonts.front();
+        return m_fallback_fonts.front().get();
     }
     return nullptr;
 }
@@ -704,11 +893,13 @@ RmlFontBackend::ResolveFontSource(std::string_view normalized_family, std::uint8
 void RmlFontBackend::ConfigureFaceFont(FaceRecord& rec)
 {
     rec.loaded_font = false;
+    rec.source_id = 0U;
     const FontSource* source = ResolveFontSource(rec.normalized_family, rec.style, rec.weight);
     if (source == nullptr || !InitStbFont(source->bytes, rec.font_info))
     {
         return;
     }
+    rec.source_id = source->source_id;
     rec.scale = stbtt_ScaleForPixelHeight(&rec.font_info, static_cast<float>(rec.size_px));
     int ascent = 0;
     int descent = 0;
@@ -749,118 +940,133 @@ void RmlFontBackend::AppendGlyphQuad(Rml::Mesh& mesh, const PackedGlyph& glyph, 
     mesh.indices.push_back(base + 3);
 }
 
-std::int32_t RmlFontBackend::EmitTrueTypeGlyphQuads(FaceRecord& face, std::string_view text,
-                                                    Rml::Vector2f position,
-                                                    Rml::ColourbPremultiplied colour,
-                                                    Rml::Mesh& mesh)
+std::int32_t RmlFontBackend::EmitStackedGlyphQuads(const FaceRecord& face, std::string_view text,
+                                                   Rml::Vector2f position,
+                                                   Rml::ColourbPremultiplied colour,
+                                                   Rml::Mesh& mesh)
 {
     float pen_x = position.x;
     const float pen_y = position.y;
+    const float fallback_adv = static_cast<float>(face.size_px) * kFallbackAdvanceRatio;
+    const auto ascent_px = static_cast<std::int32_t>(std::lround(face.metrics.ascent));
     std::size_t idx = 0U;
-    char32_t prev = 0U;
+    char32_t prev_cp = 0U;
+    const stbtt_fontinfo* prev_font = nullptr;
+
+    auto insert_with_rescale = [&](const GlyphKey& key,
+                                   const RasterGlyphBitmap& raster) -> const PackedGlyph*
+    {
+        const std::int32_t prev_w = m_atlas.Width();
+        const std::int32_t prev_h = m_atlas.Height();
+        const PackedGlyph* packed = m_atlas.Insert(key, raster);
+        if (m_atlas.Width() != prev_w || m_atlas.Height() != prev_h)
+        {
+            const float sx = static_cast<float>(prev_w) / static_cast<float>(m_atlas.Width());
+            const float sy = static_cast<float>(prev_h) / static_cast<float>(m_atlas.Height());
+            for (Rml::Vertex& v : mesh.vertices)
+            {
+                v.tex_coord.x *= sx;
+                v.tex_coord.y *= sy;
+            }
+        }
+        return packed;
+    };
+
     while (idx < text.size())
     {
         const char32_t cp = core::string::NextUTF8Codepoint(text, idx);
-        if (prev != 0U)
+        const ResolvedGlyph resolved = ResolveCodepoint(face, cp);
+        if (resolved.kind == ResolvedGlyphKind::Outline && resolved.outline_info != nullptr)
         {
-            pen_x += static_cast<float>(stbtt_GetCodepointKernAdvance(
-                         &face.font_info, static_cast<int>(prev), static_cast<int>(cp))) *
-                     face.scale;
-        }
-        const int glyph_index = stbtt_FindGlyphIndex(&face.font_info, static_cast<int>(cp));
-        int adv = 0;
-        int lsb = 0;
-        stbtt_GetGlyphHMetrics(&face.font_info, glyph_index, &adv, &lsb);
-        const GlyphKey key{face.face_id, face.size_px, static_cast<std::uint32_t>(glyph_index),
-                           false};
-        const PackedGlyph* packed = m_atlas.Find(key);
-        if (packed == nullptr)
-        {
-            int w = 0;
-            int h = 0;
-            int xoff = 0;
-            int yoff = 0;
-            std::uint8_t* bitmap = stbtt_GetGlyphBitmap(&face.font_info, face.scale, face.scale,
-                                                        glyph_index, &w, &h, &xoff, &yoff);
-            RasterGlyphBitmap raster{};
-            if (bitmap != nullptr && w > 0 && h > 0)
+            if (prev_cp != 0U && prev_font == resolved.outline_info)
             {
-                raster.left = xoff;
-                raster.top = -yoff;
-                raster.width = static_cast<std::uint32_t>(w);
-                raster.height = static_cast<std::uint32_t>(h);
-                raster.coverage.assign(
-                    bitmap, bitmap + (static_cast<std::size_t>(w) * static_cast<std::size_t>(h)));
+                pen_x +=
+                    static_cast<float>(stbtt_GetCodepointKernAdvance(
+                        resolved.outline_info, static_cast<int>(prev_cp), static_cast<int>(cp))) *
+                    resolved.outline_scale;
             }
-            if (bitmap != nullptr)
-            {
-                stbtt_FreeBitmap(bitmap, nullptr);
-            }
-            const std::int32_t prev_w = m_atlas.Width();
-            const std::int32_t prev_h = m_atlas.Height();
-            packed = m_atlas.Insert(key, raster);
-            if (m_atlas.Width() != prev_w || m_atlas.Height() != prev_h)
-            {
-                const float sx = static_cast<float>(prev_w) / static_cast<float>(m_atlas.Width());
-                const float sy = static_cast<float>(prev_h) / static_cast<float>(m_atlas.Height());
-                for (Rml::Vertex& v : mesh.vertices)
-                {
-                    v.tex_coord.x *= sx;
-                    v.tex_coord.y *= sy;
-                }
-            }
-        }
-        if (packed != nullptr && packed->width > 0U && packed->height > 0U)
-        {
-            const float gx = std::floor(pen_x + static_cast<float>(packed->bearing_x));
-            const float gy = std::floor(pen_y - static_cast<float>(packed->bearing_y));
-            AppendGlyphQuad(mesh, *packed, gx, gy, colour);
-        }
-        pen_x += static_cast<float>(adv) * face.scale;
-        prev = cp;
-    }
-    return static_cast<std::int32_t>(std::lround(pen_x - position.x));
-}
-
-std::int32_t RmlFontBackend::EmitFallbackGlyphQuads(std::uint32_t face_id, std::int32_t size_px,
-                                                    std::string_view text, Rml::Vector2f position,
-                                                    Rml::ColourbPremultiplied colour,
-                                                    Rml::Mesh& mesh)
-{
-    const float advance = static_cast<float>(size_px) * kFallbackAdvanceRatio;
-    float pen_x = position.x;
-    for (const char raw_ch : text)
-    {
-        const auto ch = static_cast<std::uint8_t>(raw_ch);
-        if (ch > kAsciiPrintableMin)
-        {
-            const GlyphKey key{face_id, size_px, static_cast<std::uint32_t>(ch), true};
+            int adv = 0;
+            int lsb = 0;
+            stbtt_GetGlyphHMetrics(resolved.outline_info, static_cast<int>(resolved.glyph_id), &adv,
+                                   &lsb);
+            const GlyphKey key{resolved.source_id, face.size_px, resolved.glyph_id};
             const PackedGlyph* packed = m_atlas.Find(key);
             if (packed == nullptr)
             {
-                const std::int32_t prev_w = m_atlas.Width();
-                const std::int32_t prev_h = m_atlas.Height();
-                packed = m_atlas.Insert(key, RasterizeFallbackGlyph(ch, size_px));
-                if (m_atlas.Width() != prev_w || m_atlas.Height() != prev_h)
+                int w = 0;
+                int h = 0;
+                int xoff = 0;
+                int yoff = 0;
+                std::uint8_t* bitmap = stbtt_GetGlyphBitmap(
+                    resolved.outline_info, resolved.outline_scale, resolved.outline_scale,
+                    static_cast<int>(resolved.glyph_id), &w, &h, &xoff, &yoff);
+                RasterGlyphBitmap raster{};
+                if (bitmap != nullptr && w > 0 && h > 0)
                 {
-                    const float sx =
-                        static_cast<float>(prev_w) / static_cast<float>(m_atlas.Width());
-                    const float sy =
-                        static_cast<float>(prev_h) / static_cast<float>(m_atlas.Height());
-                    for (Rml::Vertex& v : mesh.vertices)
-                    {
-                        v.tex_coord.x *= sx;
-                        v.tex_coord.y *= sy;
-                    }
+                    raster.left = xoff;
+                    raster.top = -yoff;
+                    raster.width = static_cast<std::uint32_t>(w);
+                    raster.height = static_cast<std::uint32_t>(h);
+                    raster.coverage.assign(bitmap, bitmap + (static_cast<std::size_t>(w) *
+                                                             static_cast<std::size_t>(h)));
                 }
+                if (bitmap != nullptr)
+                {
+                    stbtt_FreeBitmap(bitmap, nullptr);
+                }
+                packed = insert_with_rescale(key, raster);
             }
             if (packed != nullptr && packed->width > 0U && packed->height > 0U)
             {
-                const float gy = position.y - static_cast<float>(packed->bearing_y);
+                const float gx = std::floor(pen_x + static_cast<float>(packed->bearing_x));
+                const float gy = std::floor(pen_y - static_cast<float>(packed->bearing_y));
+                AppendGlyphQuad(mesh, *packed, gx, gy, colour);
+            }
+            pen_x += static_cast<float>(adv) * resolved.outline_scale;
+            prev_font = resolved.outline_info;
+        }
+        else if (resolved.kind == ResolvedGlyphKind::BitmapHex && resolved.bitmap_glyph != nullptr)
+        {
+            const GlyphKey key{resolved.source_id, face.size_px, resolved.glyph_id};
+            const PackedGlyph* packed = m_atlas.Find(key);
+            if (packed == nullptr)
+            {
+                packed = insert_with_rescale(
+                    key, RasterizeBitmapHexGlyph(*resolved.bitmap_glyph, face.size_px, ascent_px));
+            }
+            if (packed != nullptr && packed->width > 0U && packed->height > 0U)
+            {
+                const float gy = pen_y - static_cast<float>(packed->bearing_y);
                 AppendGlyphQuad(mesh, *packed, std::floor(pen_x), std::floor(gy), colour);
             }
+            const float cell_w = static_cast<float>(std::max(1, resolved.bitmap_glyph->width)) *
+                                 static_cast<float>(face.size_px) /
+                                 static_cast<float>(core::i18n::BitmapGlyph::kHeight);
+            pen_x += std::max(1.0F, std::round(cell_w));
+            prev_font = nullptr;
         }
-        pen_x += advance;
+        else
+        {
+            const auto ch = cp <= kAsciiPrintableMax ? static_cast<std::uint8_t>(cp)
+                                                     : static_cast<std::uint8_t>('?');
+            if (ch > kAsciiPrintableMin)
+            {
+                const GlyphKey key{0U, face.size_px, static_cast<std::uint32_t>(ch)};
+                const PackedGlyph* packed = m_atlas.Find(key);
+                if (packed == nullptr)
+                {
+                    packed = insert_with_rescale(key, RasterizeFallbackGlyph(ch, face.size_px));
+                }
+                if (packed != nullptr && packed->width > 0U && packed->height > 0U)
+                {
+                    const float gy = pen_y - static_cast<float>(packed->bearing_y);
+                    AppendGlyphQuad(mesh, *packed, std::floor(pen_x), std::floor(gy), colour);
+                }
+            }
+            pen_x += fallback_adv;
+            prev_font = nullptr;
+        }
+        prev_cp = cp;
     }
     return static_cast<std::int32_t>(std::lround(pen_x - position.x));
 }

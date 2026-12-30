@@ -367,6 +367,7 @@ local domains = {["text"]=native.text, ["game.party"]=native.read, ["game.battle
     ["weather"]=weather, ["weather.set"]=weather and weather.set,
     ["particles"]=particles, ["particles.emit"]=particles and particles.emit,
     ["rules"]=rules, ["remote"]=remote, ["commands"]=commands, ["script"]=script, ["util"]=util,
+    ["util.sorted_pairs"]=util and util.sorted_pairs,
     ["mods.reload"]=mods.reload}
 mod.api = table.freeze({
     revision=mods.api.revision,
@@ -467,6 +468,12 @@ ui = {
     end,
     toast_dismiss=function(key)
         if hostUI and hostUI.toast_dismiss then hostUI.toast_dismiss(key) end
+    end,
+    layer_set=function(id,commands,z_order)
+        if hostUI and hostUI.layer_set then hostUI.layer_set(id,commands,z_order) end
+    end,
+    layer_clear=function(id)
+        if hostUI and hostUI.layer_clear then hostUI.layer_clear(id) end
     end,
     layer={
         set=function(id,commands,z_order)

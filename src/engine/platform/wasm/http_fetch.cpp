@@ -3,9 +3,12 @@
 
 #include <algorithm>
 #include <array>
+#include <condition_variable>
 #include <cstring>
 #include <emscripten/emscripten.h>
 #include <emscripten/fetch.h>
+#include <emscripten/threading.h>
+#include <mutex>
 
 namespace platform::net::detail
 {
@@ -59,14 +62,37 @@ public:
 
     StreamResponse Finish() override
     {
-        while (!m_done)
+        if (!emscripten_is_main_browser_thread())
         {
-            emscripten_sleep(1);
+            std::unique_lock lock{m_mutex};
+            m_cv.wait(lock, [this] { return m_done; });
+        }
+        else
+        {
+            while (!IsDone())
+            {
+                emscripten_sleep(1);
+            }
         }
         return std::move(m_response);
     }
 
 private:
+    [[nodiscard]] bool IsDone() const
+    {
+        std::scoped_lock lock{m_mutex};
+        return m_done;
+    }
+
+    void MarkDone()
+    {
+        {
+            std::scoped_lock lock{m_mutex};
+            m_done = true;
+        }
+        m_cv.notify_all();
+    }
+
     void Close()
     {
         if (auto* fetch = std::exchange(m_fetch, nullptr))
@@ -139,14 +165,18 @@ private:
         }
     }
 
-    static void Done(emscripten_fetch_t* fetch) { Owner(fetch).m_done = true; }
+    static void Done(emscripten_fetch_t* fetch) { Owner(fetch).MarkDone(); }
 
     static void Failed(emscripten_fetch_t* fetch)
     {
         auto& self = Owner(fetch);
-        self.m_response.error = "Browser fetch failed or exceeded its bounds";
-        self.m_response.body.clear();
-        self.m_done = true;
+        {
+            std::scoped_lock lock{self.m_mutex};
+            self.m_response.error = "Browser fetch failed or exceeded its bounds";
+            self.m_response.body.clear();
+            self.m_done = true;
+        }
+        self.m_cv.notify_all();
     }
 
     emscripten_fetch_t* m_fetch = nullptr;
@@ -154,6 +184,8 @@ private:
     std::size_t m_limit;
     bool m_range;
     std::function<bool()> m_cancelled;
+    mutable std::mutex m_mutex;
+    std::condition_variable m_cv;
     bool m_done = false;
 };
 }

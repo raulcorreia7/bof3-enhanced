@@ -1684,5 +1684,126 @@ TEST_CASE("modding live: remote RPC, commands, script lifecycle, util.deepcopy, 
     CHECK(runtime.ListCommands().empty());
     CHECK(!runtime.ExecuteCommand("ping", "x").has_value());
 }
+
+TEST_CASE("modding hardening: O(K) Extend rollback, depth-8 drop counter, and util.sorted_pairs")
+{
+    // 1. PrototypeGraph O(K) atomic rollback and intra-batch merge.
+    PrototypeGraph graph;
+    for (int i = 0; i < 64; ++i)
+    {
+        PrototypeTable row;
+        row["val"] = PrototypeValue(std::int64_t{i});
+        CHECK(graph.Upsert("items", std::to_string(i), row).has_value());
+    }
+    graph.SetValidator(
+        [](std::string_view, std::string_view,
+           const PrototypeTable& fields) -> std::expected<void, std::string>
+        {
+            if (const auto it = fields.find("val"); it != fields.end() && it->second.IsInt())
+            {
+                if (std::get<std::int64_t>(it->second.data) < 0)
+                {
+                    return std::unexpected("negative value rejected");
+                }
+            }
+            return {};
+        });
+
+    const std::uint64_t gen0 = graph.Generation();
+    std::array<PrototypeEntrySpec, 2> failing_batch{{
+        {.category = "items",
+         .id = "0",
+         .fields = PrototypeTable{{"val", PrototypeValue(std::int64_t{999})}}},
+        {.category = "items",
+         .id = "1",
+         .fields = PrototypeTable{{"val", PrototypeValue(std::int64_t{-1})}}},
+    }};
+    CHECK(!graph.Extend(failing_batch).has_value());
+    CHECK(graph.Generation() == gen0);
+    CHECK(std::get<std::int64_t>(graph.Get("items", "0")->at("val").data) == 0);
+    CHECK(std::get<std::int64_t>(graph.Get("items", "1")->at("val").data) == 1);
+
+    // Intra-batch merge on the same (category, id) commits atomically.
+    std::array<PrototypeEntrySpec, 2> merging_batch{{
+        {.category = "items",
+         .id = "0",
+         .fields = PrototypeTable{{"val", PrototypeValue(std::int64_t{42})}}},
+        {.category = "items",
+         .id = "0",
+         .fields = PrototypeTable{{"tag", PrototypeValue(std::string("ok"))}}},
+    }};
+    CHECK(graph.Extend(merging_batch).has_value());
+    CHECK(graph.Generation() == gen0 + 1U);
+    CHECK(std::get<std::int64_t>(graph.Get("items", "0")->at("val").data) == 42);
+    CHECK(std::get<std::string>(graph.Get("items", "0")->at("tag").data) == "ok");
+
+    // 2. Depth-8 notification limit increments DroppedNotifications and fires overflow callback.
+    graph.SetValidator({});
+    std::size_t overflow_cb_hits = 0U;
+    std::size_t last_dropped = 0U;
+    graph.SetOverflowCallback(
+        [&](std::size_t dropped)
+        {
+            ++overflow_cb_hits;
+            last_dropped = dropped;
+        });
+    int recurse_steps = 0;
+    const auto sub = graph.Subscribe(
+        [&](const PrototypeChange&)
+        {
+            if (recurse_steps < 12)
+            {
+                ++recurse_steps;
+                PrototypeTable row;
+                row["step"] = PrototypeValue(std::int64_t{recurse_steps});
+                (void)graph.Upsert("items", "chain", row);
+            }
+        });
+    CHECK(sub != 0U);
+    CHECK(graph.DroppedNotifications() == 0U);
+    PrototypeTable seed;
+    seed["step"] = PrototypeValue(std::int64_t{0});
+    CHECK(graph.Upsert("items", "chain", seed).has_value());
+    CHECK(graph.DroppedNotifications() > 0U);
+    CHECK(overflow_cb_hits == graph.DroppedNotifications());
+    CHECK(last_dropped == graph.DroppedNotifications());
+    CHECK(graph.Unsubscribe(sub));
+
+    // 3. Deterministic util.sorted_pairs(tbl): integer keys ascending, then remaining by string.
+    ModScriptRuntime runtime;
+    const std::vector<ModLoadRequest> requests{
+        ModLoadRequest{
+            .id = "sorted_mod",
+            .version = "1.0",
+            .control_source = R"lua(
+                local mixed = {
+                    zeta = "z",
+                    alpha = "a",
+                    mid = "m",
+                    [10] = "ten",
+                    [2] = "two",
+                    [1] = "one",
+                    [-3] = "neg",
+                }
+                local keys = {}
+                local vals = {}
+                for k, v in util.sorted_pairs(mixed) do
+                    table.insert(keys, tostring(k))
+                    table.insert(vals, tostring(v))
+                end
+                assert(table.concat(keys, ",") == "-3,1,2,10,alpha,mid,zeta")
+                assert(table.concat(vals, ",") == "neg,one,two,ten,a,m,z")
+                assert(type(util.sorted_pairs) == "function")
+            )lua",
+            .config = VmConfig{.specs = kDefaultSpecs},
+        },
+    };
+    const auto errors = runtime.LoadAll(requests);
+    for (const auto& err : errors)
+    {
+        MESSAGE(err.id, " [", err.stage, "]: ", err.message);
+    }
+    CHECK(errors.empty());
+}
 } // namespace
 } // namespace modding::test

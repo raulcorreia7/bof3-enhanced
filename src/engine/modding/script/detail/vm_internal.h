@@ -536,6 +536,7 @@ struct VmImpl
     static int LuaProtoOnChange(lua_State* state);
     static int LuaProtoIsTombstoned(lua_State* state);
     static int LuaUtilDeepcopy(lua_State* state);
+    static int LuaUtilSortedPairs(lua_State* state);
 
     // Render overrides, events, haptics, weather, particles (vm_api_render.cpp)
     static void RegisterRenderAndEffectsTables(lua_State* state);

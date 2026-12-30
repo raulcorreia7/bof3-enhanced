@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/core/i18n/bitmap_font.h"
 #include "engine/ui/provider/overlay_provider.h"
 
 #include <ankerl/unordered_dense.h>
@@ -55,10 +56,9 @@ struct StoredTexture
 
 struct GlyphKey
 {
-    std::uint32_t face_id = 0U;
+    std::uint32_t source_id = 0U;
     std::int32_t size_px = kDefaultFontSizePx;
     std::uint32_t glyph_id = 0U;
-    bool fallback = false;
 
     [[nodiscard]] constexpr bool operator==(const GlyphKey&) const noexcept = default;
 };
@@ -68,13 +68,12 @@ struct GlyphKeyHash
     [[nodiscard]] std::size_t operator()(const GlyphKey& k) const noexcept
     {
         constexpr std::uint64_t kGlyphHashMul = 0x9e3779b97f4a7c15ULL;
-        constexpr std::uint64_t kGlyphFaceMul = 0xbf58476d1ce4e5b9ULL;
-        constexpr std::uint64_t kGlyphFallbackMix = 0x517cc1b727220a95ULL;
-        const std::uint64_t h0 = static_cast<std::uint64_t>(k.face_id) * kGlyphFaceMul;
+        constexpr std::uint64_t kGlyphSourceMul = 0xbf58476d1ce4e5b9ULL;
+        const std::uint64_t h0 = static_cast<std::uint64_t>(k.source_id) * kGlyphSourceMul;
         const std::uint64_t h1 =
             static_cast<std::uint64_t>(static_cast<std::uint32_t>(k.size_px)) * kGlyphHashMul;
         const std::uint64_t h2 = static_cast<std::uint64_t>(k.glyph_id);
-        return static_cast<std::size_t>(h0 ^ h1 ^ h2 ^ (k.fallback ? kGlyphFallbackMix : 0U));
+        return static_cast<std::size_t>(h0 ^ h1 ^ h2);
     }
 };
 
@@ -237,16 +236,25 @@ class RmlFontBackend final : public Rml::FontEngineInterface
 public:
     struct FontSource
     {
+        std::uint32_t source_id = 0U;
         std::string key;
         std::string normalized_family;
         std::uint8_t style = kFontStyleNormal;
         std::uint16_t weight = kFontWeightRegular;
         std::vector<std::uint8_t> bytes;
+        stbtt_fontinfo font_info{};
+    };
+
+    struct BitmapFallbackSource
+    {
+        std::uint32_t source_id = 0U;
+        std::string key;
+        core::i18n::BitmapFont font;
     };
 
     struct FaceRecord
     {
-        std::uint32_t face_id = 0U;
+        std::uint32_t source_id = 0U;
         std::string normalized_family;
         std::uint8_t style = kFontStyleNormal;
         std::uint16_t weight = kFontWeightRegular;
@@ -262,6 +270,10 @@ public:
     bool RegisterFontMemory(std::span<const std::uint8_t> bytes, std::string_view key,
                             std::string_view family, Rml::Style::FontStyle style,
                             Rml::Style::FontWeight weight, bool fallback_face = false);
+    bool RegisterBitmapFontHex(std::string_view hex_data, std::string_view key = "custom-hex");
+    void SetLocalizationFallbackFonts(std::span<const std::uint8_t> regular_ttf,
+                                      std::span<const std::uint8_t> bold_ttf,
+                                      std::vector<core::i18n::BitmapFont> bitmap_fonts);
 
     bool LoadFontFace(const Rml::String& file_name, int, bool fallback_face,
                       Rml::Style::FontWeight weight) override;
@@ -284,28 +296,45 @@ public:
     [[nodiscard]] std::uint32_t FontRevision() const noexcept { return m_font_revision; }
 
 private:
+    enum class ResolvedGlyphKind : std::uint8_t
+    {
+        Outline,
+        BitmapHex,
+        StrokeFallback,
+    };
+
+    struct ResolvedGlyph
+    {
+        ResolvedGlyphKind kind = ResolvedGlyphKind::StrokeFallback;
+        std::uint32_t source_id = 0U;
+        const stbtt_fontinfo* outline_info = nullptr;
+        float outline_scale = 1.0F;
+        std::uint32_t glyph_id = 0U;
+        const core::i18n::BitmapGlyph* bitmap_glyph = nullptr;
+    };
+
+    [[nodiscard]] ResolvedGlyph ResolveCodepoint(const FaceRecord& face,
+                                                 char32_t cp) const noexcept;
     [[nodiscard]] int MeasureFaceWidth(const FaceRecord& face,
                                        std::string_view text) const noexcept;
     [[nodiscard]] const FontSource* ResolveFontSource(std::string_view normalized_family,
                                                       std::uint8_t style,
                                                       std::uint16_t weight) const noexcept;
     void ConfigureFaceFont(FaceRecord& rec);
+    void RefreshFacesAfterFontChange();
     void AppendGlyphQuad(Rml::Mesh& mesh, const PackedGlyph& glyph, float x0, float y0,
                          Rml::ColourbPremultiplied colour) const;
-    [[nodiscard]] std::int32_t EmitTrueTypeGlyphQuads(FaceRecord& face, std::string_view text,
-                                                      Rml::Vector2f position,
-                                                      Rml::ColourbPremultiplied colour,
-                                                      Rml::Mesh& mesh);
-    [[nodiscard]] std::int32_t EmitFallbackGlyphQuads(std::uint32_t face_id, std::int32_t size_px,
-                                                      std::string_view text, Rml::Vector2f position,
-                                                      Rml::ColourbPremultiplied colour,
-                                                      Rml::Mesh& mesh);
+    [[nodiscard]] std::int32_t EmitStackedGlyphQuads(const FaceRecord& face, std::string_view text,
+                                                     Rml::Vector2f position,
+                                                     Rml::ColourbPremultiplied colour,
+                                                     Rml::Mesh& mesh);
 
     OverlayFileLoader m_file_loader{};
-    std::vector<FontSource> m_registered_fonts;
-    std::vector<FontSource> m_fallback_fonts;
+    std::vector<std::unique_ptr<FontSource>> m_registered_fonts;
+    std::vector<std::unique_ptr<FontSource>> m_fallback_fonts;
+    std::vector<BitmapFallbackSource> m_bitmap_fallbacks;
     std::uint64_t m_next_face_handle = 1U;
-    std::uint32_t m_next_glyph_face_id = 1U;
+    std::uint32_t m_next_source_id = 1U;
     std::uint32_t m_font_revision = 1U;
     ankerl::unordered_dense::map<Rml::FontFaceHandle, FaceRecord> m_faces;
     ankerl::unordered_dense::map<FaceKey, Rml::FontFaceHandle, FaceKeyHash> m_face_lookup;

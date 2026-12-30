@@ -172,8 +172,10 @@ if [[ -z "$EXE" && "$(uname -s)" == Linux && "$(uname -m)" == x86_64 &&
       "$PKG_BASENAME" != *-linux-arm64.tar.gz ]]; then
     # Ubuntu 24.04 readelf can return 1 for unrelated FDO notes even when the
     # GNU ISA property decoded successfully. Require that property on error.
-    for target_bin in "$BIN_NAME" "$GAME_MOD_NAME"; do
-        if ! notes="$(LC_ALL=C readelf --notes "$ROOT_DIR/$target_bin")" &&
+    for target_bin in "$BIN_NAME" "$LAUNCHER_NAME" "$GAME_MOD_NAME"; do
+        bin="$ROOT_DIR/$target_bin"
+        [ -f "$bin" ] || continue
+        if ! notes="$(LC_ALL=C readelf --notes "$bin")" &&
             ! grep -Fq 'ISA needed: x86-64' <<<"$notes"; then
             echo "Cannot inspect CPU requirements for $target_bin" >&2
             exit 1
@@ -186,8 +188,10 @@ if [[ -z "$EXE" && "$(uname -s)" == Linux && "$(uname -m)" == x86_64 &&
 fi
 
 if [[ -z "$EXE" && "$PKG_BASENAME" == *-linux-x64.tar.gz ]]; then
-    for target_bin in "$BIN_NAME" "$GAME_MOD_NAME"; do
-        versions="$(LC_ALL=C readelf --version-info "$ROOT_DIR/$target_bin" 2>/dev/null |
+    for target_bin in "$BIN_NAME" "$LAUNCHER_NAME" "$GAME_MOD_NAME"; do
+        bin="$ROOT_DIR/$target_bin"
+        [ -f "$bin" ] || continue
+        versions="$(LC_ALL=C readelf --version-info "$bin" 2>/dev/null |
             grep -oE 'GLIBC_[0-9]+\.[0-9]+' | sed 's/^GLIBC_//' | sort -Vu || true)"
         newest="$(printf '%s\n' "$versions" | sed '/^$/d' | tail -n 1)"
         if [ -n "$newest" ] &&
@@ -204,8 +208,10 @@ if [[ -z "$EXE" && "$(uname -s)" == Darwin ]] && command -v lipo >/dev/null 2>&1
         *-macos-x64.tar.gz) expected_arch=x86_64 ;;
         *) expected_arch="" ;;
     esac
-    for target_bin in "$BIN_NAME" "$GAME_MOD_NAME"; do
-        archs="$(lipo -archs "$ROOT_DIR/$target_bin")"
+    for target_bin in "$BIN_NAME" "$LAUNCHER_NAME" "$GAME_MOD_NAME"; do
+        bin="$ROOT_DIR/$target_bin"
+        [ -f "$bin" ] || continue
+        archs="$(lipo -archs "$bin")"
         if [ -n "$expected_arch" ] && [ "$archs" != "$expected_arch" ]; then
             echo "$target_bin has macOS architecture '$archs', expected '$expected_arch'" >&2
             exit 1
@@ -215,9 +221,13 @@ fi
 
 # A Windows build must have the expected PE architecture and not need unbundled MinGW DLLs.
 if [ -n "$EXE" ]; then
-    step "pe: verifying PE32+ x86-64 headers and DLL imports ($BIN_NAME, $GAME_MOD_NAME)"
-    python3 "$(dirname "$0")/check_release_assets.py" --check-pe \
-        "$ROOT_DIR/$BIN_NAME" "$ROOT_DIR/$GAME_MOD_NAME" >&2 || exit 1
+    pe_targets=()
+    for target_bin in "$BIN_NAME" "$LAUNCHER_NAME" "$GAME_MOD_NAME"; do
+        bin="$ROOT_DIR/$target_bin"
+        [ -f "$bin" ] && pe_targets+=("$bin")
+    done
+    step "pe: verifying PE32+ x86-64 headers and DLL imports ($BIN_NAME, $LAUNCHER_NAME, $GAME_MOD_NAME)"
+    python3 "$(dirname "$0")/check_release_assets.py" --check-pe "${pe_targets[@]}" >&2 || exit 1
 fi
 
 # Native-only verification: cross-compiled archives are verified on a matching host.

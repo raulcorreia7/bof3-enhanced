@@ -124,6 +124,13 @@ std::string_view StripDataPrefix(std::string_view name) noexcept
     return name;
 }
 
+std::string CanonicalExpandedTableKey(std::string_view name)
+{
+    const std::string stripped(StripDataPrefix(name));
+    const char* canonical = ModCanonicalTableName(stripped.c_str());
+    return canonical != nullptr ? std::string(canonical) : stripped;
+}
+
 const ModTable* TableForHookBaseName(std::string_view name) noexcept
 {
     if (name == "abilities")
@@ -673,11 +680,31 @@ void ModHostAdapter::OnPrototypeChanged(const modding::PrototypeChange& change)
     {
         return;
     }
+    const std::string key = CanonicalExpandedTableKey(ref->canonical_name);
+    const auto expanded_it = m_expanded_tables.find(key);
+    const std::size_t row_size = ref->table->size;
     if (change.kind == modding::PrototypeChangeKind::Removed ||
         (change.kind == modding::PrototypeChangeKind::Restored && change.fields == nullptr))
     {
         (void)DataTables_RestoreRow(ref->table, ref->index);
-        m_expanded_tables.erase(ref->canonical_name);
+        if (expanded_it != m_expanded_tables.end())
+        {
+            const std::size_t expanded_count =
+                row_size > 0U ? expanded_it->second.size() / row_size : 0U;
+            if (ref->index < expanded_count)
+            {
+                std::memcpy(expanded_it->second.data() +
+                                (static_cast<std::size_t>(ref->index) * row_size),
+                            static_cast<const std::uint8_t*>(ref->table->base) +
+                                (static_cast<std::size_t>(ref->index) * row_size),
+                            row_size);
+            }
+            else
+            {
+                m_expanded_tables.erase(expanded_it);
+                HookSystem::TableCounts::Clear(key);
+            }
+        }
         return;
     }
     if (change.fields == nullptr)
@@ -685,15 +712,30 @@ void ModHostAdapter::OnPrototypeChanged(const modding::PrototypeChange& change)
         return;
     }
     const auto built = BuildValidatedBof3Row(*ref, *change.fields);
-    if (!built || built->size() != ref->table->size)
+    if (!built || built->size() != row_size)
     {
         return;
     }
     DataTables_Backup(ref->table);
     std::memcpy(static_cast<std::uint8_t*>(ref->table->base) +
-                    (static_cast<std::size_t>(ref->index) * ref->table->size),
-                built->data(), ref->table->size);
-    m_expanded_tables.erase(ref->canonical_name);
+                    (static_cast<std::size_t>(ref->index) * row_size),
+                built->data(), row_size);
+    if (expanded_it != m_expanded_tables.end())
+    {
+        const std::size_t expanded_count =
+            row_size > 0U ? expanded_it->second.size() / row_size : 0U;
+        if (ref->index < expanded_count)
+        {
+            std::memcpy(expanded_it->second.data() +
+                            (static_cast<std::size_t>(ref->index) * row_size),
+                        built->data(), row_size);
+        }
+        else
+        {
+            m_expanded_tables.erase(expanded_it);
+            HookSystem::TableCounts::Clear(key);
+        }
+    }
 }
 
 void ModHostAdapter::SyncAllPrototypes()
@@ -967,16 +1009,16 @@ void* ModHostAdapter::OnTableBase(void* context, const char* name,
     {
         return fallback;
     }
-    const std::string_view key(name);
+    const ModTable* table = TableForHookBaseName(name);
+    if (table == nullptr)
+    {
+        return fallback;
+    }
+    const std::string key = CanonicalExpandedTableKey(table->api);
     if (const auto cached = self.m_expanded_tables.find(key);
         cached != self.m_expanded_tables.end())
     {
         return cached->second.empty() ? fallback : cached->second.data();
-    }
-    const ModTable* table = TableForHookBaseName(key);
-    if (table == nullptr)
-    {
-        return fallback;
     }
     const auto rows = self.m_runtime.Rows(table->api);
     const DataTable* dt = rows.empty() ? nullptr : DataTables_Find(table->row);
@@ -991,8 +1033,7 @@ void* ModHostAdapter::OnTableBase(void* context, const char* name,
         return fallback;
     }
     HookSystem::TableCounts::Set(key, static_cast<std::uint32_t>(expanded_count));
-    const auto [it, inserted] =
-        self.m_expanded_tables.emplace(std::string(key), std::move(expanded));
+    const auto [it, inserted] = self.m_expanded_tables.emplace(key, std::move(expanded));
     (void)inserted;
     return it->second.data();
 }

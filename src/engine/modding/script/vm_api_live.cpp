@@ -297,18 +297,26 @@ int WriteOrRemovePrototypeEntry(lua_State* state, const char* domain, int key_id
     {
         luaL_error(state, "prototype domain cannot be empty");
     }
-    const std::string key = PrototypeIDKey(state, key_idx);
-    if (lua_isnil(state, val_idx))
+    bool has_error = false;
     {
-        const bool is_base = IsBaseGameRow(self, domain, key);
-        (void)self.ActiveDataStage().graph.Remove(domain, key, is_base);
-        return 0;
+        const std::string key = PrototypeIDKey(state, key_idx);
+        if (lua_isnil(state, val_idx))
+        {
+            const bool is_base = IsBaseGameRow(self, domain, key);
+            (void)self.ActiveDataStage().graph.Remove(domain, key, is_base);
+            return 0;
+        }
+        luaL_checktype(state, val_idx, LUA_TTABLE);
+        const PrototypeTable fields = ReadLuaPrototypeTable(state, val_idx, false, 0U);
+        if (auto res = self.ActiveDataStage().graph.Upsert(domain, key, fields); !res)
+        {
+            lua_pushlstring(state, res.error().data(), res.error().size());
+            has_error = true;
+        }
     }
-    luaL_checktype(state, val_idx, LUA_TTABLE);
-    const PrototypeTable fields = ReadLuaPrototypeTable(state, val_idx, false, 0U);
-    if (auto res = self.ActiveDataStage().graph.Upsert(domain, key, fields); !res)
+    if (has_error)
     {
-        luaL_error(state, "%s", res.error().c_str());
+        lua_error(state);
     }
     return 0;
 }
@@ -337,18 +345,31 @@ int VmImpl::LuaProtoPatch(lua_State* state)
     auto& self = Self(state);
     EnsurePrototypeWritable(self, state);
     const char* domain = Text(state, kMinArgIdx);
-    const std::string key = PrototypeIDKey(state, kSecondArgIdx);
     luaL_checktype(state, kThirdArgIdx, LUA_TTABLE);
-    const bool allow_create =
-        (lua_gettop(state) >= kFourth && lua_toboolean(state, kFourth) != 0) ||
-        IsBaseGameRow(self, domain, key);
-    const PrototypeTable delta = ReadLuaPrototypeTable(state, kThirdArgIdx, false, 0U);
-    auto res = self.ActiveDataStage().graph.Patch(domain, key, delta, allow_create);
-    if (!res)
+    bool has_error = false;
+    bool patched = false;
     {
-        luaL_error(state, "%s", res.error().c_str());
+        const std::string key = PrototypeIDKey(state, kSecondArgIdx);
+        const bool allow_create =
+            (lua_gettop(state) >= kFourth && lua_toboolean(state, kFourth) != 0) ||
+            IsBaseGameRow(self, domain, key);
+        const PrototypeTable delta = ReadLuaPrototypeTable(state, kThirdArgIdx, false, 0U);
+        auto res = self.ActiveDataStage().graph.Patch(domain, key, delta, allow_create);
+        if (!res)
+        {
+            lua_pushlstring(state, res.error().data(), res.error().size());
+            has_error = true;
+        }
+        else
+        {
+            patched = *res;
+        }
     }
-    lua_pushboolean(state, *res ? 1 : 0);
+    if (has_error)
+    {
+        lua_error(state);
+    }
+    lua_pushboolean(state, patched ? 1 : 0);
     return 1;
 }
 
@@ -509,45 +530,62 @@ int VmImpl::LuaDataExtend(lua_State* state)
     }
     luaL_checktype(state, list_idx, LUA_TTABLE);
     const int count = lua_objlen(state, list_idx);
-    std::vector<PrototypeEntrySpec> specs;
-    specs.reserve(static_cast<std::size_t>(count));
-    for (int i = 1; i <= count; ++i)
+    bool has_error = false;
     {
-        lua_rawgeti(state, list_idx, i);
-        if (!lua_istable(state, -1))
+        std::vector<PrototypeEntrySpec> specs;
+        specs.reserve(static_cast<std::size_t>(count));
+        for (int i = 1; i <= count; ++i)
         {
-            luaL_error(state, "data.extend entry %d must be a table", i);
-        }
-        const int entry_idx = lua_gettop(state);
-        lua_getfield(state, entry_idx, "type");
-        if (lua_type(state, -1) != LUA_TSTRING)
-        {
-            luaL_error(state, "data.extend entry %d requires a string type", i);
-        }
-        std::size_t dom_len = 0;
-        const char* dom_ptr = lua_tolstring(state, -1, &dom_len);
-        if (dom_len == 0)
-        {
-            luaL_error(state, "data.extend entry %d type cannot be empty", i);
-        }
-        std::string domain(dom_ptr, dom_len);
-        lua_pop(state, 1);
+            lua_rawgeti(state, list_idx, i);
+            if (!lua_istable(state, -1))
+            {
+                lua_pushfstring(state, "data.extend entry %d must be a table", i);
+                has_error = true;
+                break;
+            }
+            const int entry_idx = lua_gettop(state);
+            lua_getfield(state, entry_idx, "type");
+            if (lua_type(state, -1) != LUA_TSTRING)
+            {
+                lua_pushfstring(state, "data.extend entry %d requires a string type", i);
+                has_error = true;
+                break;
+            }
+            std::size_t dom_len = 0;
+            const char* dom_ptr = lua_tolstring(state, -1, &dom_len);
+            if (dom_len == 0)
+            {
+                lua_pushfstring(state, "data.extend entry %d type cannot be empty", i);
+                has_error = true;
+                break;
+            }
+            std::string domain(dom_ptr, dom_len);
+            lua_pop(state, 1);
 
-        lua_getfield(state, entry_idx, "id");
-        std::string key = PrototypeIDKey(state, -1);
-        lua_pop(state, 1);
+            lua_getfield(state, entry_idx, "id");
+            std::string key = PrototypeIDKey(state, -1);
+            lua_pop(state, 1);
 
-        PrototypeTable fields = ReadLuaPrototypeTable(state, entry_idx, true, 0U);
-        specs.push_back(PrototypeEntrySpec{
-            .category = std::move(domain),
-            .id = std::move(key),
-            .fields = std::move(fields),
-        });
-        lua_pop(state, 1);
+            PrototypeTable fields = ReadLuaPrototypeTable(state, entry_idx, true, 0U);
+            specs.push_back(PrototypeEntrySpec{
+                .category = std::move(domain),
+                .id = std::move(key),
+                .fields = std::move(fields),
+            });
+            lua_pop(state, 1);
+        }
+        if (!has_error)
+        {
+            if (auto res = self.ActiveDataStage().graph.Extend(specs); !res)
+            {
+                lua_pushlstring(state, res.error().data(), res.error().size());
+                has_error = true;
+            }
+        }
     }
-    if (auto res = self.ActiveDataStage().graph.Extend(specs); !res)
+    if (has_error)
     {
-        luaL_error(state, "%s", res.error().c_str());
+        lua_error(state);
     }
     return 0;
 }
@@ -1307,6 +1345,21 @@ int LuaScriptOnNthTick(lua_State* state)
     }
     return 0;
 }
+
+int SortedPairsNext(lua_State* state)
+{
+    const int next_idx = lua_tointeger(state, lua_upvalueindex(kThirdArgIdx)) + 1;
+    lua_pushinteger(state, next_idx);
+    lua_replace(state, lua_upvalueindex(kThirdArgIdx));
+    lua_rawgeti(state, lua_upvalueindex(kSecondArgIdx), next_idx);
+    if (lua_isnil(state, -1))
+    {
+        return 1;
+    }
+    lua_pushvalue(state, -1);
+    lua_rawget(state, lua_upvalueindex(kMinArgIdx));
+    return 2;
+}
 } // namespace
 
 int VmImpl::LuaUtilDeepcopy(lua_State* state)
@@ -1325,6 +1378,102 @@ int VmImpl::LuaUtilDeepcopy(lua_State* state)
     const int seen_idx = lua_gettop(state);
     DeepCopyImpl(state, 1, seen_idx);
     lua_remove(state, seen_idx);
+    return 1;
+}
+
+int VmImpl::LuaUtilSortedPairs(lua_State* state)
+{
+    luaL_checktype(state, kMinArgIdx, LUA_TTABLE);
+
+    struct KeyEntry
+    {
+        bool is_int = false;
+        double num = 0.0;
+        int lua_type = LUA_TNIL;
+        std::string text;
+        int raw_idx = 0;
+    };
+
+    lua_newtable(state); // scratch raw keys table at stack top
+    const int raw_keys_idx = lua_gettop(state);
+    std::vector<KeyEntry> entries;
+
+    lua_pushnil(state);
+    int raw_count = 0;
+    while (lua_next(state, kMinArgIdx) != 0)
+    {
+        lua_pop(state, 1); // drop value, keep key at top
+        ++raw_count;
+        lua_pushvalue(state, -1);
+        lua_rawseti(state, raw_keys_idx, raw_count);
+
+        KeyEntry entry{};
+        entry.raw_idx = raw_count;
+        entry.lua_type = lua_type(state, -1);
+        if (entry.lua_type == LUA_TNUMBER)
+        {
+            const double val = lua_tonumber(state, -1);
+            if (std::isfinite(val) && std::trunc(val) == val)
+            {
+                entry.is_int = true;
+                entry.num = val;
+            }
+            else
+            {
+                std::size_t len = 0U;
+                const char* str = luaL_tolstring(state, -1, &len);
+                entry.text.assign(str != nullptr ? str : "", len);
+                lua_pop(state, 1);
+            }
+        }
+        else if (entry.lua_type == LUA_TSTRING)
+        {
+            std::size_t len = 0U;
+            const char* str = lua_tolstring(state, -1, &len);
+            entry.text.assign(str != nullptr ? str : "", len);
+        }
+        else
+        {
+            std::size_t len = 0U;
+            const char* str = luaL_tolstring(state, -1, &len);
+            entry.text.assign(str != nullptr ? str : "", len);
+            lua_pop(state, 1);
+        }
+        entries.push_back(std::move(entry));
+    }
+
+    std::ranges::sort(entries,
+                      [](const KeyEntry& a, const KeyEntry& b) noexcept
+                      {
+                          if (a.is_int != b.is_int)
+                          {
+                              return a.is_int;
+                          }
+                          if (a.is_int)
+                          {
+                              return a.num < b.num;
+                          }
+                          if (a.text != b.text)
+                          {
+                              return a.text < b.text;
+                          }
+                          return a.lua_type < b.lua_type;
+                      });
+
+    lua_createtable(state, static_cast<int>(entries.size()), 0);
+    const int sorted_keys_idx = lua_gettop(state);
+    for (std::size_t i = 0U; i < entries.size(); ++i)
+    {
+        lua_rawgeti(state, raw_keys_idx, entries[i].raw_idx);
+        lua_rawseti(state, sorted_keys_idx, static_cast<int>(i + 1U));
+    }
+
+    lua_pushvalue(state, kMinArgIdx); // upvalue 1: source table
+    lua_pushvalue(state, sorted_keys_idx); // upvalue 2: sorted keys array
+    lua_pushinteger(state, 0); // upvalue 3: cursor
+    lua_pushcclosure(state, SortedPairsNext, "util.sorted_pairs.iter", kThirdArgIdx);
+    lua_remove(state, sorted_keys_idx);
+    lua_remove(state, raw_keys_idx);
     return 1;
 }
 
@@ -1359,6 +1508,7 @@ void VmImpl::RegisterLiveScriptingGlobals(lua_State* state)
     };
     constexpr std::array kUtil{
         luaL_Reg{"deepcopy", LuaUtilDeepcopy},
+        luaL_Reg{"sorted_pairs", LuaUtilSortedPairs},
         luaL_Reg{nullptr, nullptr},
     };
     RegisterGlobalTable(state, "rules", kRules.data());
