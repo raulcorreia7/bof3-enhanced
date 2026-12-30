@@ -2597,9 +2597,9 @@ void TestSpellLighting()
         auto* ribbon = AllocPrim<POLY_G4>();
         SetPolyG4(ribbon);
         SetSemiTrans(ribbon, 1);
-        setRGB0(ribbon, 64, 64, 64);
+        setRGB0(ribbon, 96, 96, 96);
         setRGB1(ribbon, edge, edge, edge);
-        setRGB2(ribbon, 64, 64, 64);
+        setRGB2(ribbon, 96, 96, 96);
         setRGB3(ribbon, edge, edge, edge);
         setXY4(ribbon, 100, 100, 112, 100, 100, 112, 112, 112);
         DrawLightScene(false, 100, 0, {}, {ribbon, GetTPage(0, 1, 960, 0)});
@@ -2611,7 +2611,7 @@ void TestSpellLighting()
     g_field_environment.light_atlas = SceneAtlasStation;
     CHECK(beam(0) < fan);
     g_field_environment.light_atlas = SceneAtlasCommon;
-    CHECK(beam(64) == base);
+    CHECK(beam(96) == base);
     CheckScrollingSpellRay();
     platform::gfx::SetSceneLighting(0, 0);
     platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Fit));

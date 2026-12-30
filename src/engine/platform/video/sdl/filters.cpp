@@ -857,6 +857,7 @@ void CompositeLighting(FrameCommands cmd, PassSource& src, const LightView& view
         .shader_gen = ShaderReloadGeneration(),
         .page = page,
         .field_frame = field.frame,
+        .light_atlas = field.light_atlas,
         .midpoint = midpoint,
         .has_depth = has_depth,
         .want_visibility = want_visibility,
@@ -888,8 +889,7 @@ void CompositeLighting(FrameCommands cmd, PassSource& src, const LightView& view
             cache.result = {};
             return;
         }
-        // A completed C0 pass leaves its eight incident sectors in the odd atlas.
-        // A mask-only frame must never reuse the previous room's sectors.
+        // Mask-only frames must not reuse C0 incident sectors from LightOdd.
         auto* cones = view.ubo.preset > 0.0F && view.levels > 1
                           ? PostPass(PostSlot::LightOdd).target.Get()
                           : nullptr;
