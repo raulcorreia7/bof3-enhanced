@@ -1,5 +1,4 @@
 #include "engine/platform/video/sdl/scene_lights.h"
-
 #include "engine/platform/video/shaders/psx_spv.h"
 
 #include <algorithm>
@@ -66,11 +65,10 @@ FrameRenderContextUbo BuildFrameRenderContextUbo(const GPUContext& gpu,
     const bool outdoor = psx::ReceivesSunlight(field.region);
     const bool battle = IsBattleRegion(field.region);
     const bool world_map = field.region == SceneMap;
-    const bool has_water = present.field_effects.water_effects != 0 &&
-                           (field.region == SceneWater || world_map ||
-                            field.light_atlas == SceneAtlasSea ||
-                            field.light_atlas == SceneAtlasTidal ||
-                            field.light_atlas == SceneAtlasFishing);
+    const bool has_water =
+        present.field_effects.water_effects != 0 &&
+        (field.region == SceneWater || world_map || field.light_atlas == SceneAtlasSea ||
+         field.light_atlas == SceneAtlasTidal || field.light_atlas == SceneAtlasFishing);
     const bool hdr_active = present.HdrActive();
 
     ctx.cameraWorldPos = {field.cam_x, field.cam_y, 0.0F, field.cam_yaw};
@@ -120,14 +118,12 @@ FrameRenderContextUbo BuildFrameRenderContextUbo(const GPUContext& gpu,
 
     if (field.biome_grade.valid != 0U)
     {
-        ctx.waterMaskRange = {field.biome_grade.water_mask_range[0],
-                              field.biome_grade.water_mask_range[1],
-                              field.biome_grade.water_mask_range[2],
-                              field.biome_grade.water_mask_range[3]};
-        ctx.indoorDefaultDir = {field.biome_grade.indoor_default_dir[0],
-                                field.biome_grade.indoor_default_dir[1],
-                                field.biome_grade.indoor_default_dir[2],
-                                field.biome_grade.indoor_default_dir[3]};
+        ctx.waterMaskRange = {
+            field.biome_grade.water_mask_range[0], field.biome_grade.water_mask_range[1],
+            field.biome_grade.water_mask_range[2], field.biome_grade.water_mask_range[3]};
+        ctx.indoorDefaultDir = {
+            field.biome_grade.indoor_default_dir[0], field.biome_grade.indoor_default_dir[1],
+            field.biome_grade.indoor_default_dir[2], field.biome_grade.indoor_default_dir[3]};
     }
 
     ShaderVec4 sh{0.0F, 0.0F, 0.0F, 0.0F};
@@ -212,9 +208,9 @@ FrameRenderContextUbo BuildFrameRenderContextUbo(const GPUContext& gpu,
 
     ctx.lightingBudget = DefaultLightingBudget();
     ctx.lightingBudget.hdrHeadroom = SafeHdrHeadroom(present);
-    ctx.lightingBudget.shadowMaxOpacity =
-        (lc.diorama_details || lc.modern_shadows) ? (battle ? 0.74F : 0.82F)
-                                                  : (battle ? 0.45F : 0.58F);
+    ctx.lightingBudget.shadowMaxOpacity = (lc.diorama_details || lc.modern_shadows)
+                                              ? (battle ? 0.74F : 0.82F)
+                                              : (battle ? 0.45F : 0.58F);
     ctx.lightingBudget.giCeiling = battle ? 0.18F : (outdoor ? 0.45F : 0.75F);
     std::uint32_t bflags = kBudgetFlagPaperRoll;
     if (hdr_active)
@@ -262,8 +258,8 @@ AuraStyleUbo BuildAuraStyleUbo(const GPUContext& gpu, const FieldEnvironment& fi
     const bool muted = present.flash_reduction || lc.reduced_motion;
     const int exp_aura = lc.experimental_spell_aura_mode;
     a.sceneFade = std::clamp(fade, 0.0F, 1.0F);
-    a.effectLevel = EffectIntensityScalar(
-        std::max(present.field_effects.status_aura_fx, lc.battle_modern_fx));
+    a.effectLevel =
+        EffectIntensityScalar(std::max(present.field_effects.status_aura_fx, lc.battle_modern_fx));
     if (exp_aura >= 2 && a.effectLevel <= 0.0F)
     {
         a.effectLevel = 1.0F;
@@ -324,11 +320,13 @@ SDL_GPUTexture* ComputeSoleContact(FrameCommands cmd, const LightView& view, SDL
         return EnsureNormalFallbackTex(cmd);
     }
     const bool has_key = mod_ubo.key[0] != 0.0F || mod_ubo.key[1] != 0.0F || mod_ubo.key[2] != 0.0F;
+
     struct SoleContactUbo
     {
         std::array<float, 4> mask_rect;
         std::array<float, 4> params;
     };
+
     const Uint32 gx = (w + 7U) / 8U;
     const Uint32 gy = (h + 7U) / 8U;
     auto* sampler = ActiveGPU().res.sampler.Get();
@@ -404,10 +402,10 @@ FieldModUbo BuildFieldModUbo(const GPUContext& gpu, const FieldEnvironment& fiel
     return {
         .fog_params = srgb(fog.color_rgb, fog.density),
         .tint_params = srgb(tint_rgb, 0.0F),
-        .reflect_params = {refl_strength, atmo.reflection_ripple.value_or(1.0F),
-                           static_cast<float>(
-                               atmo.reflection_zone_mask.value_or(kDefaultReflectionZoneMask)),
-                           static_cast<float>(ScenePostFmt() != SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM)},
+        .reflect_params =
+            {refl_strength, atmo.reflection_ripple.value_or(1.0F),
+             static_cast<float>(atmo.reflection_zone_mask.value_or(kDefaultReflectionZoneMask)),
+             static_cast<float>(ScenePostFmt() != SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM)},
         .style_params = {static_cast<float>(eff.weather), particles_in_shader ? weather : -weather,
                          static_cast<float>(time_variant), has_depth ? ground_z : -1.0F},
         .fx_scale = {static_cast<float>(gpu.present.light_controls.diorama_details),

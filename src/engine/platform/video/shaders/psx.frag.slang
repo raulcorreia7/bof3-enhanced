@@ -582,7 +582,8 @@ float4 main(
 #ifndef PSX_MSAA_DST
     // Explicit 0-LSB --vanilla fast-path: exact 1:1 15-bit texel fetch, modulation, dither, and blend
     // with zero enhanced branches when all enhanced control flags are clear at 1x scale.
-    if ((fragUbo.fragCtrl.z & ~8192u) == 0u && fragUbo.fragCtrl.w <= 1u)
+    if ((fragUbo.fragCtrl.z & ~8192u) == 0u && fragUbo.fragCtrl.w <= 1u &&
+        (v.tpage & 0x60000u) == 0u)
     {
         bool isSemiTransV = semiTransparentTag(v.vertexColor.a);
         float4 texColorV = float4(1.0, 1.0, 1.0, 0.0);

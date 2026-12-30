@@ -307,8 +307,10 @@ bool PrepareBloomMips(std::array<BloomMip, kBloomMipCount>& mips, unsigned full_
     return true;
 }
 
+bool s_bloom_excess_ready = false;
+
 void RunBloomPass(FrameCommands cmd, PassSource& src, int mip_w, int mip_h, int intensity,
-                  float bloom_damp = 1.0F)
+                  float bloom_damp = 1.0F, bool bloom_excess_ready = false)
 {
     constexpr float kBloomThreshold = 0.85F;
     constexpr float kLinearBloomThreshold = 0.70F;
@@ -339,8 +341,9 @@ void RunBloomPass(FrameCommands cmd, PassSource& src, int mip_w, int mip_h, int 
     constexpr float kProtectActors = 1.0F;
     constexpr float kProtectActorsAndSdr = 2.0F;
     const auto& bloom_excess = PostPass(PostSlot::BloomExcess);
-    const bool use_pre_extracted = bloom_excess.target && bloom_excess.target_w == full_w &&
-                                   bloom_excess.target_h == full_h && present.SceneEffectsEnabled();
+    const bool use_pre_extracted = bloom_excess_ready && bloom_excess.target &&
+                                   bloom_excess.target_w == full_w &&
+                                   bloom_excess.target_h == full_h;
     if (use_pre_extracted)
     {
         u0 = MakePresentUbo({0, 0, mip_w, mip_h}, full_w, full_h, mips[0].rect, 1.0F);
@@ -965,6 +968,7 @@ void CompositeLighting(FrameCommands cmd, PassSource& src, const LightView& view
         {&style_bundle, static_cast<Uint32>(sizeof(style_bundle))},
     }};
     DrawFullscreenPassEx(cmd, pipe, targets, false, capped, inputs, ubos, true);
+    s_bloom_excess_ready = true;
     src = {target, capped, w, h, WorldColor(post_fmt)};
 }
 
@@ -1118,6 +1122,7 @@ void RunFieldEffects(FrameCommands cmd, PassSource& src, const LightView& view,
         {&frame_ctx, static_cast<Uint32>(sizeof(frame_ctx))},
     }};
     DrawFullscreenPassEx(cmd, pipe, targets, false, capped, inputs, ubos, true);
+    s_bloom_excess_ready = true;
     src = {target, capped, w, h, WorldColor(post_fmt)};
 }
 
@@ -1475,6 +1480,7 @@ void RunWeatherOnlyFallback(FrameCommands cmd, PassSource& src, GPUContext& gpu,
 void RunSceneLighting(FrameCommands cmd, PassSource& src)
 {
     auto& gpu = ActiveGPU();
+    s_bloom_excess_ready = false;
     gpu.present.pending_battle_reveal = {};
     const SDL_Rect orig_src_rect = src.rect;
     const bool midpoint = src.tex == gpu.motion_state.motion.target.Get();
@@ -1635,7 +1641,7 @@ float ComputeBloomDamp(const RenderPassPlan& plan) noexcept
 
 void RunPreScalePostPasses(FrameCommands cmd, PassSource& cur, const SDL_Rect& orig_src_rect,
                            const SDL_Rect& dst_rect, const RenderPassPlan& plan, float eff_w,
-                           float eff_h, bool midpoint, std::size_t page)
+                           float eff_h, bool midpoint, std::size_t page, bool bloom_excess_ready)
 {
     const GPUContext& g = ActiveGPU();
     unsigned pres_scale =
@@ -1672,7 +1678,8 @@ void RunPreScalePostPasses(FrameCommands cmd, PassSource& cur, const SDL_Rect& o
     }
     if (plan.bloom_level != 0)
     {
-        RunBloomPass(cmd, cur, post_w, post_h, plan.bloom_level, ComputeBloomDamp(plan));
+        RunBloomPass(cmd, cur, post_w, post_h, plan.bloom_level, ComputeBloomDamp(plan),
+                     bloom_excess_ready);
     }
     if (plan.dof_level != 0)
     {
@@ -1792,7 +1799,10 @@ bool ApplyPostFilters(FrameCommands cmd, PassSource& cur, SDL_GPUTexture* target
         .output_filter = static_cast<OutputFilter>(output_filter),
         .has_layer_overlays = true,
     });
-    RunPreScalePostPasses(cmd, cur, orig_src_rect, dst_rect, plan, eff_w, eff_h, midpoint, page);
+    const bool bloom_excess_ready = s_bloom_excess_ready;
+    s_bloom_excess_ready = false;
+    RunPreScalePostPasses(cmd, cur, orig_src_rect, dst_rect, plan, eff_w, eff_h, midpoint, page,
+                          bloom_excess_ready);
     // Stage 7: GameUI + TopFade strictly on top of world FX, silhouettes, and Post-AA.
     RunLayerCompositePass(cmd, cur, orig_src_rect, dst_rect, page_y, midpoint);
 

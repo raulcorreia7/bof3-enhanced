@@ -6,7 +6,7 @@ import color_space;
 
 static const int kMaxEmitterRules = 32;
 
-// Neutral emitter rule flags (kept in sync with compat/psx/gpu/scene.h).
+// Neutral emitter rule flags (kept in sync with host scene contract).
 static const int kRuleFlagExactTexel = 1 << 0;
 static const int kRuleFlagBattleOnly = 1 << 1;
 static const int kRuleFlagFieldOnly = 1 << 2;

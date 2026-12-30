@@ -22,7 +22,7 @@ static_assert(kPostSlotCount <= 64U, "PostSlot bitmask fits in uint64_t");
         g.present.BattleRevealActiveFor(g.present.pages[1].environment.region);
     const bool want_light = g.LightingEnabled() || battle_reveal_active;
     const bool interp = g.motion_state.motion_interpolation_mode > 0;
-    const bool want_depth = want_light && g.targets.scene_depth_mrt_supported;
+    const bool want_depth = want_light;
     const bool want_mat = g.LightingEnabled() && (g.present.pages[0].material_normal ||
                                                   g.present.pages[1].material_normal);
     const bool keep_dedicated = g.res.headless_mode;

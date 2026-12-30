@@ -6,10 +6,26 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-30
+
+### Added
+
+- **Cooperative Shader Unification**: Unified lighting, shadows, global illumination, water,
+  weather, stylized shading, and bloom onto a modular shader architecture with data-driven scene
+  emitter rules, single-pass HDR bloom extraction, and a 2-pass compute sole-contact pass for boss
+  and party shadows, trimming the compiled shader bundle by 22.7% while preserving exact 0-LSB
+  Vanilla parity.
+- **Live Modding & Modular Localization**: Added live mod reloading, expanded Luau scripting and UI
+  hooks, modular Unicode NFC localization support, and a Classic RmlUi overlay skin with
+  multi-script fallback fonts.
+
 ### Changed
 
-- Water has softer ripples, moving glints and more natural shoreline light. Fishing uses less GPU
-  time while keeping the original gauge and lure clear.
+- Water has softer ripples, moving glints, and more natural shoreline light, evaluated once in the
+  unified lighting pass to prevent double shading. Fishing uses less GPU time while keeping the
+  original gauge and lure clear.
+- Hardened mod-pack font validation, multi-script RmlUi fallback chains, and WebAssembly network
+  transport reliability.
 
 ### Fixed
 
@@ -18,6 +34,7 @@ All user-visible changes to the port. The format follows
 - Kept multi-part sprites joined with precise geometry and made added artwork follow target flashes
   and palette fades with the rest of the character.
 - Motion smoothing keeps Kyrie's rainbow and other spell bands connected with scene lighting off.
+- Fixed Chrysm crystal shading and battle aura lighting edge cases across field and arena scenes.
 
 ## [0.16.0] - 2026-12-29
 
@@ -1922,6 +1939,7 @@ All user-visible changes to the port. The format follows
 [0.15.2]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.15.1...v0.15.2
 [0.15.3]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.15.2...v0.15.3
 [0.16.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.15.3...v0.16.0
+[0.17.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.16.0...v0.17.0
 [0.2.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.1.1...v0.2.0
 [0.2.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.0...v0.2.1
 [0.2.2]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.1...v0.2.2
@@ -1944,4 +1962,4 @@ All user-visible changes to the port. The format follows
 [0.8.8]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.7...v0.8.8
 [0.8.9]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.8...v0.8.9
 [0.9.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.9...v0.9.0
-[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.16.0...HEAD
+[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.17.0...HEAD

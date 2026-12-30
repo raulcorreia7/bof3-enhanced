@@ -264,7 +264,8 @@ struct TableSlice
         }
     }
 
-    if (!head.present || head.length < kHeadMinBytes || ReadU32(bytes, head.offset + 12U) != kHeadMagic)
+    if (!head.present || head.length < kHeadMinBytes ||
+        ReadU32(bytes, head.offset + 12U) != kHeadMagic)
     {
         return false;
     }

@@ -2268,25 +2268,25 @@ void DispatchLightMask(SDL_GPUCommandBuffer* cmd, PostSlot slot, Uint32 offset, 
     {
         return;
     }
+    const auto depth_slot = midpoint ? PostSlot::SceneDepthMidpoint : PostSlot::SceneDepth;
+    const auto& depth = PostPass(depth_slot);
     SDL_GPUTexture* depth_tex = nullptr;
-    const auto& depth = PostPass(midpoint ? PostSlot::SceneDepthMidpoint : PostSlot::SceneDepth);
     if (gpu.targets.scene_depth_mrt_supported)
     {
         const auto page = static_cast<std::size_t>(gpu.batch.scissor.y / (kWideBaseHeight / 2));
-        if (page >= gpu.present.pages.size() || !gpu.present.pages[page].HasSceneDepth(midpoint) ||
-            !depth.target || depth.target_w != mask.target_w)
+        if (page < gpu.present.pages.size() && gpu.present.pages[page].HasSceneDepth(midpoint) &&
+            depth.target && depth.target_w == mask.target_w)
         {
-            return;
+            depth_tex = depth.target.Get();
         }
-        depth_tex = depth.target.Get();
     }
     else
     {
-        if (!depth.target || depth.target_w != mask.target_w)
-        {
-            return;
-        }
-        depth_tex = depth.target.Get();
+        depth_tex = EnsurePostTarget(PostPass(depth_slot), mask.target_w, kWideBaseHeight);
+    }
+    if (!depth_tex)
+    {
+        return;
     }
     DrawBatchToTarget(cmd, {.target = mask.target.Get(),
                             .vbuf_offset = offset,
