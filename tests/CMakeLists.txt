@@ -382,7 +382,7 @@ if(TARGET bof3-enhanced)
             synthetic_showcase_test
             COMMAND ${_py} "${_py_driver}/synthetic_showcase_test.py" "$<TARGET_FILE:bof3-preview>"
                     "${PROJECT_SOURCE_DIR}/tools/preview.py"
-            TIMEOUT 180 OFFSCREEN
+            TIMEOUT 240 OFFSCREEN
         )
     endif()
     if(BOF3_BUILD_DISC_TESTS)

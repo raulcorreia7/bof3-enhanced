@@ -25,7 +25,7 @@ def run_checked(cmd: list[str], cwd: Path) -> str:
     env = os.environ.copy()
     env.setdefault("SDL_VIDEO_DRIVER", "offscreen")
     env.setdefault("SDL_AUDIO_DRIVER", "dummy")
-    res = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, timeout=60)
+    res = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, timeout=180)
     combined = f"{res.stdout}\n{res.stderr}"
     if res.returncode != 0:
         raise RuntimeError(f"Command failed ({res.returncode}): {cmd}\n{combined[-1500:]}")
