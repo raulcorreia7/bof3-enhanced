@@ -7,12 +7,18 @@ cbuffer PresentHdrUbo
     float4 hdrParams; // x=swapchain_mode (0=SDR,1=scRGB,2=PQ), y=tonemap (0..4), z=paper_nits, w=peak_nits
 };
 
-// Emit SPIR-V 1.0 core OpFwidth directly (Slang's built-in fwidth promotes target to SPIR-V 1.4).
+// Emit SPIR-V 1.0 core OpFwidth on SPIR-V; use portable fwidth() on WGSL/Metal/DXIL.
 float2 fwidthSpv10(float2 v)
 {
-    return spirv_asm {
-        result:$$float2 = OpFwidth $v;
-    };
+    __target_switch
+    {
+    case spirv:
+        return spirv_asm {
+            result:$$float2 = OpFwidth $v;
+        };
+    default:
+        return fwidth(v);
+    }
 }
 
 float3 SampleSharpBilinear(PostBounds b)

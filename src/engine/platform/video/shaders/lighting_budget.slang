@@ -91,24 +91,35 @@ public float3 capSpellAccent(float3 spellAccent, float spellCap)
 
 // Unified actor ink, chroma, and positive-headroom preservation curve.
 public float3 preserveActorPigment(float3 albedo, float3 lit, float shadowAtten,
-                                   LightingBudget budget)
+                                   SurfaceSample surface, LightingBudget budget)
 {
     float3 base = max(albedo, float3(0.0, 0.0, 0.0));
-    float baseLuma = luma709(sceneRgb(saturate3(base)));
+    float3 baseRgb = sceneRgb(saturate3(base));
+    float baseLuma = luma709(baseRgb);
+    float maxBase = max3(baseRgb);
+    float chroma = maxBase - min(baseRgb.r, min(baseRgb.g, baseRgb.b));
     float inkGate = smoothstep(budget.actorInkThresholdLo, budget.actorInkThresholdHi, baseLuma);
 
     // Keep dark hand-inked contours intact while permitting clean shadow shading on midtones.
     float3 shaded = lerp(base, min(lit, base), inkGate);
-    float3 added = max(lit - base, float3(0.0, 0.0, 0.0));
+    bool hem = surface.actorHeight < 12.0 && chroma < 0.12;
+    bool warm = base.r > max(base.g, base.b);
+    if (!hem || warm || shadowAtten > 0.0 || baseLuma < budget.actorInkThresholdHi || maxBase > 0.92)
+        return shaded;
 
-    // A shadowed actor should not pick up positive bright halos on its shadowed side.
-    float positiveGate = inkGate * saturate(1.0 - shadowAtten * 1.5);
+    float3 added = max(lit - base, float3(0.0, 0.0, 0.0));
     float3 limit = min(float3(budget.actorPaperWhiteGain, budget.actorPaperWhiteGain,
                               budget.actorPaperWhiteGain),
-                       base * max(budget.actorPigmentGain, 0.0)) *
-                   positiveGate;
+                       base * max(budget.actorPigmentGain, 0.0));
     float3 boundedAdded = added * limit / max(added + limit, float3(1e-6, 1e-6, 1e-6));
     return shaded + boundedAdded;
+}
+
+public float3 preserveActorPigment(float3 albedo, float3 lit, float shadowAtten,
+                                   LightingBudget budget)
+{
+    SurfaceSample defaultActor = makeSurfaceSample(kSurfaceFlagCaster, 0.0, 0.0);
+    return preserveActorPigment(albedo, lit, shadowAtten, defaultActor, budget);
 }
 
 // Monotonic soft paper shoulder for non-actor scenery highlights.
@@ -147,7 +158,7 @@ public float3 extractBloomExcess(float3 linearColor, SurfaceSample surface, Ligh
 
 // Master cooperative lighting composer enforcing all 5 invariants in one place:
 // 1. Energy conservation: kD = (1 - fresnel) * (1 - metallic) before adding specular.
-// 2. Shadow sovereignty: shadows attenuate direct light while GI uses bounded multiBounceLift.
+// 2. Shadow sovereignty: cast shadows attenuate direct light while decoupled aoVis drives multi-bounce AO.
 // 3. Persistent world light vs transient spell separation via spellAccentCap.
 // 4. Unified actor pigment, ink, and chroma protection when surface.isActorCaster is true.
 // 5. Single soft paper shoulder and unified HDR bloomExcess extraction (zero on UI).
@@ -158,6 +169,7 @@ public CooperativeLightOut composeCooperativeLighting(
     float3 directLocal,
     float3 specular,
     float3 giDiffuse,
+    float aoVis,
     float shadowVis,
     float3 spellAccent,
     float3 fresnel,
@@ -184,45 +196,62 @@ public CooperativeLightOut composeCooperativeLighting(
     float3 kD = saturate3(float3(1.0, 1.0, 1.0) - saturate3(fresnel)) * saturate(1.0 - metallic);
     float3 specShaped = shapeSpecularKnee(specular, budget.specCap);
 
-    // Invariant 2: shadow sovereignty with bounded multi-bounce GI lift.
-    float shadowAtten = surfaceReceivesShadows(surface)
-                            ? clamp(1.0 - saturate(shadowVis), 0.0,
-                                    clamp(budget.shadowMaxOpacity, 0.0, 0.95))
+    // Invariant 2: shadow sovereignty with decoupled GTAO multi-bounce AO.
+    float maxOpacity = clamp(budget.shadowMaxOpacity, 0.0, 0.95);
+    bool receivesShadow = surfaceReceivesShadows(surface) || surface.isActorCaster;
+    float shadowAtten = receivesShadow
+                            ? clamp(1.0 - saturate(shadowVis), 0.0, maxOpacity)
                             : 0.0;
-    float effectiveVis = 1.0 - shadowAtten;
-    float3 mbVis = evalMultiBounceAo(effectiveVis, saturate3(base));
-    float3 shadowBounceVis =
-        lerp(float3(effectiveVis, effectiveVis, effectiveVis), mbVis,
+    float aoAtten = surfaceReceivesShadows(surface)
+                        ? clamp(1.0 - saturate(aoVis), 0.0, maxOpacity)
+                        : 0.0;
+    float effectiveShadowVis = 1.0 - shadowAtten;
+    float effectiveAoVis = 1.0 - aoAtten;
+    float combinedVis = min(effectiveShadowVis, effectiveAoVis);
+    float3 mbAo = effectiveAoVis >= 0.9999 ? float3(1.0, 1.0, 1.0)
+                                           : evalMultiBounceAo(effectiveAoVis, saturate3(base));
+    float3 mbShadow = effectiveShadowVis >= 0.9999
+                          ? float3(1.0, 1.0, 1.0)
+                          : evalMultiBounceAo(effectiveShadowVis, saturate3(base));
+    float3 aoBounceVis =
+        lerp(float3(effectiveAoVis, effectiveAoVis, effectiveAoVis), mbAo,
              saturate(budget.multiBounceLift));
+    float3 shadowBounceVis =
+        lerp(float3(effectiveShadowVis, effectiveShadowVis, effectiveShadowVis), mbShadow,
+             saturate(budget.multiBounceLift));
+    float3 ambientVis = min(aoBounceVis, shadowBounceVis);
 
     // Key light obeys cast shadow visibility; pre-occluded local lights remain active in key shadows.
     float3 keyTerm = (base * kD * max(directKey, float3(0.0, 0.0, 0.0)) + specShaped) *
-                     effectiveVis;
+                     effectiveShadowVis;
     float3 localTerm = base * kD * max(directLocal, float3(0.0, 0.0, 0.0));
     float3 directTerm = keyTerm + localTerm;
 
-    // Radiance Cascades GI is already occluded by 2D obstacles; do not double-darken by cast shadow.
+    // Radiance Cascades GI is modulated by multi-bounce GTAO without double-darkening by cast shadow.
     float giCap = max(budget.giCeiling, 0.0);
-    float3 boundedGi = min(max(giDiffuse, float3(0.0, 0.0, 0.0)), float3(giCap, giCap, giCap));
-    float3 indirectTerm = base * kD * boundedGi;
+    float3 rawIndirect = base * kD * max(giDiffuse, float3(0.0, 0.0, 0.0)) * aoBounceVis;
+    float giPeak = max3(rawIndirect);
+    float3 indirectTerm = (giCap > 1e-5 && giPeak > 1e-5)
+                              ? rawIndirect * (giCap / max(giPeak + giCap, 1e-5))
+                              : float3(0.0, 0.0, 0.0);
 
     // Invariant 3: transient spell accents stay bounded and separate from persistent lights.
     float3 boundedSpell = capSpellAccent(spellAccent, budget.spellAccentCap);
     float3 spellTerm = surface.isTransientSpell
                            ? boundedSpell
-                           : (boundedSpell * kD * lerp(effectiveVis, 1.0, 0.25));
+                           : (boundedSpell * kD * lerp(effectiveShadowVis, 1.0, 0.25));
 
-    float3 composed = base * shadowBounceVis + directTerm + indirectTerm + spellTerm;
+    float3 composed = base * ambientVis + directTerm + indirectTerm + spellTerm;
 
     // Invariant 4: unified actor pigment protection vs scenery additive budget.
     if (surface.isActorCaster)
     {
-        composed = preserveActorPigment(base, composed, shadowAtten, budget);
+        composed = preserveActorPigment(base, composed, 1.0 - combinedVis, surface, budget);
     }
     else
     {
         float addLimit = arenaMode ? budget.battleAdditiveLimit : budget.worldAdditiveLimit;
-        composed = applySoftKneeAdditiveLimit(base * shadowBounceVis, composed, addLimit,
+        composed = applySoftKneeAdditiveLimit(base * ambientVis, composed, addLimit,
                                               hdrHeadroom, hdrActive);
     }
 
@@ -231,7 +260,7 @@ public CooperativeLightOut composeCooperativeLighting(
     if (paperRoll && !surface.isActorCaster && !surface.isPersistentEmitter &&
         !surface.isTransientSpell)
     {
-        composed = applyPaperShoulder(base * shadowBounceVis, composed, budget.paperShoulder,
+        composed = applyPaperShoulder(base * ambientVis, composed, budget.paperShoulder,
                                       hdrHeadroom);
     }
 
@@ -251,6 +280,7 @@ public CooperativeLightOut composeCooperativeLighting(
     float3 directLocal,
     float3 specular,
     float3 giDiffuse,
+    float aoVis,
     float shadowVis,
     float3 spellAccent,
     float fresnel,
@@ -258,6 +288,6 @@ public CooperativeLightOut composeCooperativeLighting(
     LightingBudget budget)
 {
     return composeCooperativeLighting(albedo, surface, directKey, directLocal, specular, giDiffuse,
-                                      shadowVis, spellAccent, float3(fresnel, fresnel, fresnel),
-                                      metallic, budget);
+                                      aoVis, shadowVis, spellAccent,
+                                      float3(fresnel, fresnel, fresnel), metallic, budget);
 }

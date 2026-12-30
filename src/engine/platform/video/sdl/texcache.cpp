@@ -1143,7 +1143,7 @@ const TexScaleEntry* ResolveUpscaledTexture(const GPUVertex& v, const SDL_Rect& 
 SDL_GPUComputePipeline* TextureComputePipeline::Resolve(std::string_view stem,
                                                         std::span<const std::uint8_t> shader,
                                                         Uint32 group_x, Uint32 group_y,
-                                                        Uint32 uniforms)
+                                                        Uint32 uniforms, Uint32 samplers)
 {
     if (attempted)
     {
@@ -1170,7 +1170,7 @@ SDL_GPUComputePipeline* TextureComputePipeline::Resolve(std::string_view stem,
         .code = spv.data,
         .entrypoint = "main",
         .format = SDL_GPU_SHADERFORMAT_SPIRV,
-        .num_samplers = 1U,
+        .num_samplers = samplers,
         .num_readonly_storage_textures = 0U,
         .num_readonly_storage_buffers = 0U,
         .num_readwrite_storage_textures = 1U,

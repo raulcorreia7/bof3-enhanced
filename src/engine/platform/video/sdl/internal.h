@@ -347,13 +347,17 @@ SDL_GPUGraphicsPipeline* EnsureLayerCompositePipeline(SDL_GPUTextureFormat forma
 SDL_GPUGraphicsPipeline* EnsureLightAoPipeline(bool visibility);
 inline constexpr std::uint32_t kLightSceneSamplers = 3U;
 inline constexpr std::uint32_t kLightCascadeSamplers = 3U;
-inline constexpr std::uint32_t kLightAoSamplers = 5U;
+inline constexpr std::uint32_t kLightAoSamplers = 6U;
 inline constexpr std::uint32_t kBattleRevealSamplers = 4U;
 SDL_GPUGraphicsPipeline*
 EnsurePostPipeline(PostPassResource& slot, const std::uint8_t* spv, std::size_t spv_len,
                    SDL_GPUTextureFormat format, std::uint32_t samplers = 1U,
                    std::uint32_t ubos = 1U,
                    SDL_GPUTextureFormat extra_color_format = SDL_GPU_TEXTUREFORMAT_INVALID);
+SDL_GPUGraphicsPipeline*
+EnsurePostPipelineMrt(PostPassResource& slot, const std::uint8_t* spv, std::size_t spv_len,
+                      SDL_GPUTextureFormat format, std::uint32_t samplers, std::uint32_t ubos,
+                      std::span<const SDL_GPUTextureFormat> extra_color_formats);
 SDL_GPUTexture*
 EnsurePostTarget(PostPassResource& slot, unsigned w, unsigned h,
                  SDL_GPUTextureFormat format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM);
@@ -608,6 +612,18 @@ void DrawFullscreenPassUbo(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* p
                            const SDL_Rect& viewport_rect,
                            std::span<const SDL_GPUTextureSamplerBinding> bindings, const void* ubo,
                            Uint32 ubo_size, bool cycle_target = false);
+
+struct UniformBufferSlice
+{
+    const void* data = nullptr;
+    Uint32 size = 0U;
+};
+
+void DrawFullscreenPassEx(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* pipe,
+                          std::span<SDL_GPUTexture* const> color_targets, bool clear_target,
+                          const SDL_Rect& viewport_rect,
+                          std::span<const SDL_GPUTextureSamplerBinding> bindings,
+                          std::span<const UniformBufferSlice> ubos, bool cycle_target = false);
 void DrawFullscreenPassUbos(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* pipe,
                             SDL_GPUTexture* target_tex, bool clear_target,
                             const SDL_Rect& viewport_rect,
@@ -664,6 +680,7 @@ struct BatchTargetSpec
     bool needs_dst = false;
     bool layer_pass = false;
     SDL_GPUGraphicsPipeline* light_mask = nullptr;
+    SDL_GPUTexture* aux_target = nullptr;
     SDL_GPUTexture* depth_target = nullptr;
     SDL_GPUGraphicsPipeline* material_normal = nullptr;
     SDL_GPUGraphicsPipeline* battle_actor = nullptr;

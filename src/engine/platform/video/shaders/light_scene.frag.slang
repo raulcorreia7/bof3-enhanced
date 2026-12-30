@@ -1,5 +1,6 @@
-import light_coverage;
+import scene_surface;
 import color_space;
+import depth_normals;
 
 struct FragmentInput
 {
@@ -35,14 +36,13 @@ cbuffer LightSceneModUbo
     GroundLight ground[3];
 };
 
-#include "light_surface.slang"
-#include "depth_normals.slang"
-
 // An occluder is a silhouette discontinuity. A dark floor can still receive a spell.
 float depthBarrier(float2 p, float z)
 {
-    float4 n = float4(sampleViewDepth(p + float2(1.0, 0.0)), sampleViewDepth(p - float2(1.0, 0.0)),
-                  sampleViewDepth(p + float2(0.0, 1.0)), sampleViewDepth(p - float2(0.0, 1.0)));
+    float4 n = float4(sampleViewDepth(texDepth, maskRect, p + float2(1.0, 0.0)),
+                      sampleViewDepth(texDepth, maskRect, p - float2(1.0, 0.0)),
+                      sampleViewDepth(texDepth, maskRect, p + float2(0.0, 1.0)),
+                      sampleViewDepth(texDepth, maskRect, p - float2(0.0, 1.0)));
     float4 dz = abs(n - z) * step(0.001, n);
     float jump = max(max(dz.x, dz.y), max(dz.z, dz.w));
     static const float kBarrierStart = 0.012;
@@ -60,9 +60,9 @@ float sourceVisibility(float2 receiver, float2 source, float distancePx, float d
     {
         float s = float(j) / float(steps + 1);
         float2 q = lerp(receiver, source, s);
-        if (!inLightView(q))
+        if (!inLightView(maskRect, q))
             break;
-        float4 m = surface(q);
+        float4 m = loadMaskSurface(mask, maskRect, q);
         if (m.a < 0.1)
             return 0.0;
         // A translucent cast can cross the source segment without owning any terrain.
@@ -70,12 +70,12 @@ float sourceVisibility(float2 receiver, float2 source, float distancePx, float d
             continue;
         if (sourceZ > 0.0 && depth > 0.0 && m.a > 0.9)
         {
-            float z = sampleViewDepth(q);
+            float z = sampleViewDepth(texDepth, maskRect, q);
             if (z > 0.0)
             {
                 float rayZ = 1.0 / lerp(1.0 / depth, 1.0 / sourceZ, s);
                 float bias = rayZ * max(1.0 / viewParams.z, 0.001);
-                if (rayZ - z > bias && rayZ - continuousDepth(q, z) > bias)
+                if (rayZ - z > bias && rayZ - continuousDepth(texDepth, maskRect, q, z) > bias)
                     return 0.0;
                 continue;
             }
@@ -88,7 +88,7 @@ float sourceVisibility(float2 receiver, float2 source, float distancePx, float d
             if (!matchesSceneSample(tap.a, false))
                 continue;
             float value = luma709(tap.rgb);
-            float z = depth > 0.0 ? sampleViewDepth(q) : 0.0;
+            float z = depth > 0.0 ? sampleViewDepth(texDepth, maskRect, q) : 0.0;
             if (z > 0.0)
                 visibility = min(visibility, smoothstep(0.94, 0.99, z / depth));
             visibility = min(visibility, z > 0.0 ? smoothstep(0.003, 0.034, value)
@@ -163,7 +163,7 @@ float4 main(FragmentInput input) : SV_Target0
     float chroma = peak - min(material.r, min(material.g, material.b));
     bool battle = (int(params.w) & 16) != 0;
     // Spectral/chroma-gated automatic light emission: rejects flat neutral white terrain
-    // while lifting warm flames, cool chrysm, and vivid elemental effects naturally.
+    // while lifting warm flames, cool crystals, and vivid elemental effects naturally.
     float baseThresh = battle ? smoothstep(0.72, 0.96, peak) : smoothstep(0.62, 0.92, peak);
     float chromaGate = battle ? 1.0 : lerp(0.20, 1.0, smoothstep(0.08, 0.28, chroma));
     float emission = baseThresh * chromaGate;
@@ -172,7 +172,7 @@ float4 main(FragmentInput input) : SV_Target0
     bool glass = ground[0].color.w > 0.0 || ground[1].color.w > 0.0 || ground[2].color.w > 0.0;
     bool has3D = header.w > 0.5 && viewParams.w > 0.5 && viewParams.z > 0.0;
     float z = (material.a > 0.98 || ((glass || has3D) && material.a > 0.9))
-                  ? sampleViewDepth(input.fragCoord.xy) : 0.0;
+                  ? sampleViewDepth(texDepth, maskRect, input.fragCoord.xy) : 0.0;
     // Dark wood and stone still transport light along the same surface.
     // Black voids and depth breaks remain opaque even beside an emitter.
     static const float kBlackFloor = 0.003;
@@ -188,7 +188,8 @@ float4 main(FragmentInput input) : SV_Target0
         static const float kActorOpacity = 0.32;
         opacity = kActorOpacity;
         if (has3D)
-            z = spriteSupportDepth(input.fragCoord.xy, actorHeight(material.a));
+            z = spriteSupportDepth(mask, texDepth, maskRect, input.fragCoord.xy,
+                                   decodeLegacyPositiveActorHeight(material.a));
     }
     else if (material.a < kGroundCoverage)
     {

@@ -202,6 +202,7 @@ bool ClearSceneDepthPage(PostSlot slot, unsigned width, const SDL_Rect& clear)
     if (!gpu.targets.scene_depth_mrt_supported || !gpu.res.clear_depth_pipe ||
         gpu.targets.scene_depth_format == SDL_GPU_TEXTUREFORMAT_INVALID)
     {
+        ClearPostPage(slot, width, clear);
         return false;
     }
     auto* target =
@@ -225,6 +226,7 @@ void ClearAuxLightPages(GPUContext& gpu, std::size_t index, unsigned width, cons
     const bool battle_reveal =
         gpu.present.BattleRevealEnabled() && IsBattleRegion(environment.region);
     const bool need_depth = gpu.LightingEnabled() || battle_reveal;
+    ClearPostPage(PostSlot::SurfaceAux, width, clear);
     page.scene_depth = need_depth && ClearSceneDepthPage(PostSlot::SceneDepth, width, clear);
     page.scene_depth_midpoint =
         need_depth && midpoint && ClearSceneDepthPage(PostSlot::SceneDepthMidpoint, width, clear);
@@ -239,6 +241,7 @@ void ClearAuxLightPages(GPUContext& gpu, std::size_t index, unsigned width, cons
     if (midpoint && need_depth)
     {
         ClearPostPage(PostSlot::LightMidpoint, width, clear);
+        ClearPostPage(PostSlot::SurfaceAuxMidpoint, width, clear);
     }
 }
 

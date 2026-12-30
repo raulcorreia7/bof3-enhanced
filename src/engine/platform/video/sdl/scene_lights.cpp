@@ -832,8 +832,59 @@ LightMaskModUbo BuildLightMaskModUbo(const FieldEnvironment& field,
             mod.spell_mod[kSpellGainLane] = std::lerp(1.0F, gain, VisualIntensityScale(level));
         }
     }
-    const int count = static_cast<int>(rules.size());
-    mod.rule_header[kRuleHeaderCount] = count;
+    std::size_t out_count = 0U;
+    // Mod VRAM light rules have highest priority.
+    for (const auto& r : rules)
+    {
+        if (out_count >= kMaxEmitterRules)
+        {
+            break;
+        }
+        std::int32_t flags = 0;
+        if (r.battle_only)
+        {
+            flags |= SceneRuleFlagBattleOnly;
+        }
+        if (r.field_only)
+        {
+            flags |= SceneRuleFlagFieldOnly;
+        }
+        if (present.light_controls.diorama_details)
+        {
+            flags |= SceneRuleFlagExactTexel | SceneRuleFlagAuthoredMask;
+        }
+        auto& dst = mod.rules[out_count++];
+        dst.match = {static_cast<std::int32_t>(r.page), r.clut, flags, SceneRuleChromaDirect};
+        dst.uvRect = {static_cast<std::int32_t>(r.u0), static_cast<std::int32_t>(r.v0),
+                      static_cast<std::int32_t>(r.u1), static_cast<std::int32_t>(r.v1)};
+        dst.emit = {static_cast<float>((r.color_rgb >> kHalfWordShift) & kByteMask) /
+                        kRgbChannelMax,
+                    static_cast<float>((r.color_rgb >> kByteShift) & kByteMask) / kRgbChannelMax,
+                    static_cast<float>(r.color_rgb & kByteMask) / kRgbChannelMax, r.gain};
+        dst.extra = {r.threshold, 1.0F, 0.0F, 0.0F};
+    }
+    // Append game-layer active scene/arena emitter rules.
+    const std::size_t game_rules =
+        std::min<std::size_t>(field.emitter_rule_count, SCENE_MAX_EMITTER_RULES);
+    for (std::size_t i = 0U; i < game_rules && out_count < kMaxEmitterRules; ++i)
+    {
+        const auto& src = field.emitter_rules[i];
+        if (battle && present.light_controls.battle_modern_fx == 0 &&
+            (src.match[2] & SceneRuleFlagGlassFacet) != 0)
+        {
+            continue;
+        }
+        auto& dst = mod.rules[out_count++];
+        dst.match = {src.match[0], src.match[1], src.match[2], src.match[3]};
+        dst.uvRect = {src.uv_rect[0], src.uv_rect[1], src.uv_rect[2], src.uv_rect[3]};
+        dst.emit = {src.emit[0], src.emit[1], src.emit[2], src.emit[3]};
+        dst.extra = {src.extra[0], src.extra[1], src.extra[2], src.extra[3]};
+    }
+    if (!battle)
+    {
+        mod.spell_mod[3] = field.light_atlas == SceneAtlasStation ? 0.45F : 1.0F;
+    }
+    mod.rule_header[kRuleHeaderCount] = static_cast<std::int32_t>(out_count);
     if (battle && suppressed)
     {
         mod.rule_header[kRuleHeaderSpellState] = -1;
@@ -844,23 +895,6 @@ LightMaskModUbo BuildLightMaskModUbo(const FieldEnvironment& field,
         mod.rule_header[kRuleHeaderSpellState] = luminous ? 1 : 0;
         mod.rule_header[kRuleHeaderElementHint] =
             static_cast<std::int32_t>(signature.shader_element_hint);
-    }
-    for (int i = 0; i < count; ++i)
-    {
-        const auto idx = static_cast<std::size_t>(i);
-        const auto& r = rules[idx];
-        mod.rule_match[idx] = {
-            static_cast<std::int32_t>(r.page), r.clut,
-            static_cast<std::int32_t>(static_cast<std::uint32_t>(r.u0) |
-                                      (static_cast<std::uint32_t>(r.v0) << kHalfWordShift)),
-            static_cast<std::int32_t>(static_cast<std::uint32_t>(r.u1) |
-                                      (static_cast<std::uint32_t>(r.v1) << kHalfWordShift))};
-        mod.rule_emit[idx] = {
-            static_cast<float>((r.color_rgb >> kHalfWordShift) & kByteMask) / kRgbChannelMax,
-            static_cast<float>((r.color_rgb >> kByteShift) & kByteMask) / kRgbChannelMax,
-            static_cast<float>(r.color_rgb & kByteMask) / kRgbChannelMax, r.gain};
-        mod.rule_extra[idx] = {r.threshold, r.battle_only ? 1.0F : 0.0F, r.field_only ? 1.0F : 0.0F,
-                               present.light_controls.diorama_details ? 1.0F : 0.0F};
     }
     return mod;
 }
@@ -1721,12 +1755,17 @@ SDL_GPUTexture* GatherAoShadow(FrameCommands cmd, const LightView& view, SDL_GPU
     const auto w = static_cast<unsigned>(view.rect.w);
     const auto h = static_cast<unsigned>(view.rect.h);
     auto* target = EnsurePostTarget(slot, w, h, fmt);
-    SDL_GPUTexture* vis_tex = want_visibility
-                                  ? EnsurePostTarget(PostPass(PostSlot::LightVis), w, h,
-                                                     SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM)
-                                  : nullptr;
-    auto* pipe = EnsureLightAoPipeline(vis_tex != nullptr);
-    if (!pipe || !target || !depth_tex)
+    // Always bind a matching-size LightVis target so LightAo uses one unified 2-MRT pipeline
+    // (0 Vulkan VUIDs, eliminates kLightAoSingleSpv).
+    SDL_GPUTexture* vis_tex =
+        EnsurePostTarget(PostPass(PostSlot::LightVis), w, h, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM);
+    auto* pipe = EnsureLightAoPipeline(true);
+    if (!pipe || !target || !vis_tex || !depth_tex)
+    {
+        return nullptr;
+    }
+    SDL_GPUTexture* sole_tex = ComputeSoleContact(cmd, view, mask, depth_tex, mod_ubo);
+    if (!sole_tex)
     {
         return nullptr;
     }
@@ -1737,7 +1776,8 @@ SDL_GPUTexture* GatherAoShadow(FrameCommands cmd, const LightView& view, SDL_GPU
          {mask, sampler},
          {light, linear},
          {depth_tex, sampler},
-         {cones ? cones : light, linear}}};
+         {cones ? cones : light, linear},
+         {sole_tex, sampler}}};
     const FieldUbo ubo{
         .base = view.ubo,
         .extra_x = sun_phase,
@@ -1748,7 +1788,7 @@ SDL_GPUTexture* GatherAoShadow(FrameCommands cmd, const LightView& view, SDL_GPU
     DrawFullscreenPassUbos(cmd, pipe, target, false, view.rect, inputs, &ubo,
                            static_cast<Uint32>(sizeof(ubo)), &mod_ubo,
                            static_cast<Uint32>(sizeof(mod_ubo)), true, vis_tex);
-    vis_out = vis_tex;
+    vis_out = want_visibility ? vis_tex : nullptr;
     return target;
 }
 

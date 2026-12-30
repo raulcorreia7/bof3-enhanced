@@ -1,5 +1,5 @@
 import post_common;
-import light_coverage;
+import scene_surface;
 import color_space;
 
 [[vk::binding(1, 2)]]

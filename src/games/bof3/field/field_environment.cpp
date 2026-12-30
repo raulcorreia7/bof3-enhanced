@@ -1090,6 +1090,332 @@ extern "C"
         }
     }
 
+    static void PushEmitterRule(FieldEnvironment& env, int32_t page, int32_t clut, int32_t flags,
+                                int32_t chroma_mode, int32_t u0, int32_t v0, int32_t u1, int32_t v1,
+                                float r, float g, float b, float gain, float p0 = 0.0F,
+                                float p1 = 1.0F, float p2 = 0.0F, float p3 = 0.0F) noexcept
+    {
+        if (env.emitter_rule_count >= SCENE_MAX_EMITTER_RULES)
+        {
+            return;
+        }
+        SceneEmitterRule& dst = env.emitter_rules[env.emitter_rule_count++];
+        dst.match[0] = page;
+        dst.match[1] = clut;
+        dst.match[2] = flags;
+        dst.match[3] = chroma_mode;
+        dst.uv_rect[0] = u0;
+        dst.uv_rect[1] = v0;
+        dst.uv_rect[2] = u1;
+        dst.uv_rect[3] = v1;
+        dst.emit[0] = r;
+        dst.emit[1] = g;
+        dst.emit[2] = b;
+        dst.emit[3] = gain;
+        dst.extra[0] = p0;
+        dst.extra[1] = p1;
+        dst.extra[2] = p2;
+        dst.extra[3] = p3;
+    }
+
+    static void PopulateSceneEmitterRulesAndBiome(FieldEnvironment& env) noexcept
+    {
+        env.emitter_rule_count = 0U;
+        const bool battle = env.region == SceneBattle || env.region == SceneOutdoorBattle;
+        const uint16_t atlas =
+            env.region == SceneCamp ? static_cast<uint16_t>(SceneAtlasCamp) : env.light_atlas;
+
+        // Font page and battle selection panel UI suppression rules.
+        PushEmitterRule(env, 0x0F, -1, SceneRuleFlagPageMaskLow5 | SceneRuleFlagUiSuppress,
+                        SceneRuleChromaDirect, 0, 0, -1, -1, 0.0F, 0.0F, 0.0F, 0.0F);
+        if (battle)
+        {
+            PushEmitterRule(env, 0x1E, 0x7E81,
+                            SceneRuleFlagPageMaskLow5 | SceneRuleFlagBattleOnly |
+                                SceneRuleFlagUiSuppress,
+                            SceneRuleChromaDirect, 0, 0, -1, -1, 0.0F, 0.0F, 0.0F, 0.0F);
+        }
+        else
+        {
+            // Middle Sea translucent cloud pair overlay discard + water glint suppress.
+            PushEmitterRule(env, 0x3B, 0x78CB, SceneRuleFlagFieldOnly | SceneRuleFlagOverlayDiscard,
+                            SceneRuleChromaDirect, 0, 160, 127, 239, 0.0F, 0.0F, 0.0F, 0.0F);
+            PushEmitterRule(env, 0x5B, 0x78CB, SceneRuleFlagFieldOnly | SceneRuleFlagOverlayDiscard,
+                            SceneRuleChromaDirect, 0, 160, 127, 239, 0.0F, 0.0F, 0.0F, 0.0F);
+            PushEmitterRule(env, 0x7B, 0x78C6,
+                            SceneRuleFlagFieldOnly | SceneRuleFlagRequireSemi |
+                                SceneRuleFlagGlintSuppress,
+                            SceneRuleChromaDirect, 96, 16, 191, 63, 0.0F, 0.0F, 0.0F, 0.0F);
+        }
+
+        // Chrysm crystal facets when active in room.
+        if ((env.flags & SceneEnvFlagChrysm) != 0U)
+        {
+            for (int32_t clut = 0x78C3; clut <= 0x78C5; ++clut)
+            {
+                PushEmitterRule(env, 0x3B, clut, SceneRuleFlagRequireSemi | SceneRuleFlagGlassFacet,
+                                SceneRuleChromaCrystal, 0, 0, 223, 255, 0.36F, 0.72F, 1.0F, 0.70F,
+                                0.25F, 0.74F, 0.052F);
+            }
+            PushEmitterRule(env, 0xBB, 0x7B00, SceneRuleFlagRequireSemi | SceneRuleFlagGlassFacet,
+                            SceneRuleChromaCrystal, 168, 0, 239, 47, 0.36F, 0.72F, 1.0F, 0.90F,
+                            0.25F, 0.74F, 0.052F);
+            if (!battle || atlas == SceneAtlasWhelp)
+            {
+                const float thr_chrysm = battle ? 0.72F : 0.62F;
+                PushEmitterRule(env, 0x97, 0x7A00,
+                                SceneRuleFlagRequireOpaque | SceneRuleFlagGlassFacet,
+                                SceneRuleChromaCrystal, 0, 80, 255, 127, 0.36F, 0.72F, 1.0F,
+                                thr_chrysm + 0.154F, 0.42F, 0.92F, 0.12F);
+            }
+        }
+
+        if (!battle)
+        {
+            PushEmitterRule(env, 0x3B, 0x78C5,
+                            SceneRuleFlagFieldOnly | SceneRuleFlagRequireSemi |
+                                SceneRuleFlagExactBounds,
+                            SceneRuleChromaSpellStrip, 224, 48, 255, 79, 1.0F, 1.0F, 1.0F, 0.72F,
+                            0.12F, 0.48F, 0.0F);
+        }
+        // Active field atlas emitter rules (replacing hardcoded bof3_light_sources.slang ladders).
+        const float thr = battle ? 0.72F : 0.62F;
+        switch (atlas)
+        {
+        case SceneAtlasCamp:
+            PushEmitterRule(env, 0x9B, 0x7A40,
+                            SceneRuleFlagFieldOnly | SceneRuleFlagExactBounds |
+                                SceneRuleFlagFlicker,
+                            SceneRuleChromaWick, 128, 216, 143, 255, 1.0F, 0.54F, 0.14F, 0.95F,
+                            0.77F, 0.96F, 0.193F);
+            PushEmitterRule(env, 0x97, 0x7980, SceneRuleFlagFieldOnly | SceneRuleFlagFlicker,
+                            SceneRuleChromaWarmAmber, 144, 96, 159, 127, 1.0F, 0.62F, 0.20F, 0.38F,
+                            0.75F, 0.96F, 0.193F);
+            break;
+        case SceneAtlasManor:
+            PushEmitterRule(env, 0x9B, 0x7A40, SceneRuleFlagFieldOnly | SceneRuleFlagFlicker,
+                            SceneRuleChromaWick, 64, 96, 80, 120, 1.0F, 0.63F, 0.21F, 0.90F, 0.45F,
+                            0.88F, 0.211F);
+            break;
+        case SceneAtlasHearth:
+        case SceneAtlasForge:
+            PushEmitterRule(env, 0x95, 0x7A00, SceneRuleFlagFieldOnly | SceneRuleFlagExactBounds,
+                            SceneRuleChromaWarmAmber, 160, 224, 175, 239, 1.0F, 0.65F, 0.25F,
+                            thr + 0.21F, 0.73F, 0.95F, 0.34F);
+            PushEmitterRule(env, 0x99, 0x7A00, SceneRuleFlagFieldOnly | SceneRuleFlagFlicker,
+                            SceneRuleChromaWarmAmber, 96, 160, 127, 175, 1.0F, 0.62F, 0.20F, 0.38F,
+                            0.75F, 0.96F, 0.193F);
+            PushEmitterRule(env, 0x9B, -1, SceneRuleFlagFieldOnly | SceneRuleFlagExactBounds,
+                            SceneRuleChromaWick, 128, 232, 143, 255, 1.0F, 0.55F, 0.21F, 0.95F,
+                            0.66F, 0.94F, 0.0F);
+            if (atlas == SceneAtlasForge)
+            {
+                PushEmitterRule(env, 0x99, 0x7A40, SceneRuleFlagRequireOpaque,
+                                SceneRuleChromaMolten, 192, 176, 223, 191, 1.0F, 0.42F, 0.11F,
+                                thr + 0.24F, 0.30F, 0.54F, 0.19F);
+            }
+            break;
+        case SceneAtlasMagma:
+            PushEmitterRule(env, 0x97, 0x7940, SceneRuleFlagRequireOpaque, SceneRuleChromaMolten, 0,
+                            128, 31, 159, 1.0F, 0.42F, 0.11F, thr + 0.20F, 0.34F, 0.63F, 0.19F);
+            PushEmitterRule(env, 0x99, 0x7A00, SceneRuleFlagRequireOpaque, SceneRuleChromaMolten, 0,
+                            80, 31, 111, 1.0F, 0.42F, 0.11F, thr + 0.20F, 0.34F, 0.63F, 0.19F);
+            PushEmitterRule(env, 0x99, 0x79C0, SceneRuleFlagRequireOpaque, SceneRuleChromaMolten, 0,
+                            80, 31, 111, 1.0F, 0.42F, 0.11F, thr + 0.20F, 0.34F, 0.63F, 0.19F);
+            PushEmitterRule(env, 0x97, 0x7980, SceneRuleFlagRequireOpaque, SceneRuleChromaGreenLed,
+                            0, 48, 143, 175, 0.62F, 1.0F, 0.57F, thr + 0.11F, 0.40F, 0.69F, 0.05F);
+            PushEmitterRule(env, 0x9B, 0x7B00, SceneRuleFlagFieldOnly | SceneRuleFlagExactBounds,
+                            SceneRuleChromaWick, 128, 232, 143, 255, 1.0F, 0.55F, 0.21F, 0.95F,
+                            0.66F, 0.94F, 0.0F);
+            break;
+        case SceneAtlasVolcano:
+            PushEmitterRule(env, 0x95, 0x7900, SceneRuleFlagRequireOpaque, SceneRuleChromaMolten,
+                            96, 160, 255, 191, 1.0F, 0.42F, 0.11F, thr + 0.20F, 0.34F, 0.63F,
+                            0.19F);
+            PushEmitterRule(env, 0x97, 0x7980, SceneRuleFlagRequireOpaque, SceneRuleChromaMolten, 0,
+                            0, 255, 255, 1.0F, 0.42F, 0.11F, thr + 0.24F, 0.34F, 0.63F, 0.19F);
+            PushEmitterRule(env, 0x89, 0x7C80, SceneRuleFlagFieldOnly, SceneRuleChromaCrystal, 80,
+                            240, 207, 247, 0.36F, 0.72F, 1.0F, 0.81F, 0.36F, 0.84F, 0.09F);
+            break;
+        case SceneAtlasStation:
+        case SceneAtlasSanctuary:
+            PushEmitterRule(env, 0x97, 0x79C0, SceneRuleFlagFieldOnly | SceneRuleFlagExactBounds,
+                            SceneRuleChromaRedLed, 192, 112, 207, 127, 1.0F, 0.24F, 0.10F,
+                            thr + 0.17F, 0.54F, 0.79F, 0.29F);
+            PushEmitterRule(env, 0x97, 0x7940, SceneRuleFlagFieldOnly, SceneRuleChromaWarmAmber, 64,
+                            0, 111, 47, 1.0F, 0.60F, 0.22F, thr + 0.15F, 0.75F, 0.95F, 0.27F);
+            PushEmitterRule(env, 0x99, 0x7B00, SceneRuleFlagFieldOnly, SceneRuleChromaWarmAmber,
+                            208, 64, 255, 79, 1.0F, 0.60F, 0.22F, thr + 0.15F, 0.75F, 0.95F, 0.27F);
+            PushEmitterRule(env, 0x99, 0x7980, SceneRuleFlagFieldOnly, SceneRuleChromaCyanBlue, 112,
+                            48, 175, 91, 0.32F, 1.0F, 0.92F, thr + 0.09F, 0.42F, 0.71F, 0.17F);
+            PushEmitterRule(env, 0x97, 0x79C0, SceneRuleFlagFieldOnly | SceneRuleFlagExactBounds,
+                            SceneRuleChromaCyanBlue, 0, 112, 15, 127, 0.20F, 0.91F, 1.0F,
+                            thr + 0.14F, 0.50F, 0.92F, 0.14F);
+            PushEmitterRule(env, 0x99, 0x7A80, SceneRuleFlagFieldOnly, SceneRuleChromaCyanBlue, 64,
+                            16, 79, 47, 0.20F, 0.91F, 1.0F, thr + 0.14F, 0.50F, 0.92F, 0.14F);
+            PushEmitterRule(env, 0x95, 0x7900, SceneRuleFlagFieldOnly, SceneRuleChromaRedLed, 192,
+                            0, 239, 47, 1.0F, 0.22F, 0.08F, thr + 0.11F, 0.60F, 0.92F, 0.25F);
+            PushEmitterRule(env, 0x1B, 0x78C4, SceneRuleFlagFieldOnly | SceneRuleFlagExactBounds,
+                            SceneRuleChromaRedLed, 240, 0, 255, 15, 1.0F, 0.22F, 0.08F, thr + 0.11F,
+                            0.60F, 0.92F, 0.25F);
+            PushEmitterRule(env, 0xB9, 0x7AC0, SceneRuleFlagFieldOnly, SceneRuleChromaGreenLed, 0,
+                            208, 175, 255, 0.34F, 1.0F, 0.54F, 0.81F, 0.55F, 0.86F, 0.14F);
+            if (atlas == SceneAtlasSanctuary)
+            {
+                PushEmitterRule(env, 0x97, 0x7AC0, SceneRuleFlagFieldOnly, SceneRuleChromaHotPeak,
+                                0, 192, 191, 223, 1.0F, 1.0F, 1.0F, thr + 0.18F, 0.885F, 0.97F,
+                                0.0F);
+            }
+            break;
+        case SceneAtlasDream:
+            PushEmitterRule(env, 0x99, 0x7940, SceneRuleFlagFieldOnly, SceneRuleChromaCyanBlue, 0,
+                            144, 79, 255, 0.67F, 0.58F, 1.0F, thr + 0.075F, 0.70F, 0.96F, 0.0F);
+            PushEmitterRule(env, 0x97, 0x7940, SceneRuleFlagFieldOnly, SceneRuleChromaCyanBlue, 192,
+                            96, 255, 175, 0.43F, 0.75F, 1.0F, thr + 0.11F, 0.62F, 0.98F, 0.12F);
+            break;
+        case SceneAtlasWhelp:
+            PushEmitterRule(env, 0x95, 0x7900, SceneRuleFlagRequireOpaque, SceneRuleChromaCrystal,
+                            176, 224, 191, 255, 0.36F, 0.72F, 1.0F, thr + 0.05F, 0.10F, 0.35F,
+                            0.04F);
+            PushEmitterRule(env, 0x97, 0x7980, SceneRuleFlagRequireOpaque, SceneRuleChromaCrystal,
+                            64, 144, 95, 175, 0.36F, 0.72F, 1.0F, thr + 0.10F, 0.42F, 0.92F, 0.12F);
+            PushEmitterRule(env, 0x99, 0x7AC0, SceneRuleFlagRequireOpaque, SceneRuleChromaCrystal,
+                            16, 0, 175, 127, 0.36F, 0.72F, 1.0F, thr + 0.10F, 0.42F, 0.92F, 0.12F);
+            PushEmitterRule(env, 0x99, 0x7A40, SceneRuleFlagRequireOpaque, SceneRuleChromaCrystal,
+                            16, 0, 175, 127, 0.36F, 0.72F, 1.0F, thr + 0.10F, 0.42F, 0.92F, 0.12F);
+            break;
+        case SceneAtlasLock:
+        case SceneAtlasBridge:
+            PushEmitterRule(env, 0x99, 0x7980, SceneRuleFlagFieldOnly, SceneRuleChromaGreenLed, 176,
+                            32, 239, 79, 0.32F, 1.0F, 0.59F, thr + 0.15F, 0.15F, 0.55F, 0.11F);
+            PushEmitterRule(env, 0x99, 0x7A80, SceneRuleFlagFieldOnly, SceneRuleChromaGreenLed, 128,
+                            112, 143, 159, 0.32F, 1.0F, 0.59F, thr + 0.15F, 0.15F, 0.55F, 0.11F);
+            PushEmitterRule(env, 0x99, 0x7A40, SceneRuleFlagFieldOnly, SceneRuleChromaGreenLed, 112,
+                            0, 191, 159, 0.32F, 1.0F, 0.59F, thr + 0.15F, 0.15F, 0.55F, 0.11F);
+            PushEmitterRule(env, 0x99, 0x7A00, SceneRuleFlagFieldOnly, SceneRuleChromaGreenLed, 176,
+                            0, 207, 47, 0.32F, 1.0F, 0.59F, thr + 0.15F, 0.15F, 0.55F, 0.11F);
+            PushEmitterRule(env, 0x97, 0x79C0, SceneRuleFlagFieldOnly, SceneRuleChromaGreenLed, 16,
+                            240, 31, 255, 0.32F, 1.0F, 0.59F, thr + 0.15F, 0.15F, 0.55F, 0.11F);
+            PushEmitterRule(env, 0x99, 0x7A80, SceneRuleFlagFieldOnly, SceneRuleChromaCyanBlue, 208,
+                            0, 223, 47, 0.32F, 0.72F, 1.0F, thr + 0.25F, 0.51F, 0.94F, 0.18F);
+            PushEmitterRule(env, 0x99, 0x7A40, SceneRuleFlagFieldOnly, SceneRuleChromaCyanBlue, 48,
+                            144, 207, 223, 0.32F, 0.72F, 1.0F, thr + 0.25F, 0.51F, 0.94F, 0.18F);
+            PushEmitterRule(env, 0x95, 0x7980, SceneRuleFlagFieldOnly, SceneRuleChromaRedLed, 32, 0,
+                            127, 111, 1.0F, 0.30F, 0.12F, thr + 0.12F, 0.39F, 0.79F, 0.05F);
+            PushEmitterRule(env, 0x99, 0x7980, SceneRuleFlagFieldOnly | SceneRuleFlagExactBounds,
+                            SceneRuleChromaWarmAmber, 128, 112, 143, 127, 1.0F, 0.69F, 0.30F,
+                            thr + 0.085F, 0.69F, 0.93F, 0.20F);
+            break;
+        case SceneAtlasPlant:
+            PushEmitterRule(env, 0xB5, 0x79C0, SceneRuleFlagFieldOnly | SceneRuleFlagRequireSemi,
+                            SceneRuleChromaCrystal, 0, 224, 47, 255, 0.36F, 0.72F, 1.0F, 0.38F,
+                            0.12F, 0.58F, 0.0F);
+            break;
+        case SceneAtlasAngelTower:
+            PushEmitterRule(env, 0xB7, 0x7980, SceneRuleFlagFieldOnly | SceneRuleFlagRequireSemi,
+                            SceneRuleChromaCyanBlue, 0, 0, 255, 95, 0.36F, 0.88F, 0.82F, 0.56F,
+                            0.19F, 0.44F, 0.0F);
+            break;
+        case SceneAtlasWyndia:
+            PushEmitterRule(env, 0x97, 0x7A40, SceneRuleFlagFieldOnly | SceneRuleFlagExactBounds,
+                            SceneRuleChromaWarmAmber, 80, 48, 95, 63, 1.0F, 0.65F, 0.25F,
+                            thr + 0.21F, 0.73F, 0.95F, 0.34F);
+            PushEmitterRule(env, 0x9B, 0x7B00, SceneRuleFlagFieldOnly | SceneRuleFlagExactBounds,
+                            SceneRuleChromaWick, 128, 232, 143, 255, 1.0F, 0.55F, 0.21F, 0.95F,
+                            0.66F, 0.94F, 0.0F);
+            PushEmitterRule(env, 0x89, 0x7C88, SceneRuleFlagFieldOnly, SceneRuleChromaCrystal, 80,
+                            232, 207, 239, 0.36F, 0.72F, 1.0F, 0.81F, 0.36F, 0.84F, 0.09F);
+            break;
+        case SceneAtlasTableLights:
+            PushEmitterRule(env, 0x9B, -1, SceneRuleFlagFieldOnly, SceneRuleChromaWick, 128, 192,
+                            207, 255, 1.0F, 0.55F, 0.21F, 0.95F, 0.66F, 0.94F, 0.0F);
+            PushEmitterRule(env, 0x87, 0x7C08, SceneRuleFlagFieldOnly, SceneRuleChromaCrystal, 80,
+                            128, 207, 135, 0.36F, 0.72F, 1.0F, 0.81F, 0.36F, 0.84F, 0.09F);
+            break;
+        case SceneAtlasRelay:
+            PushEmitterRule(env, 0x97, 0x7980, SceneRuleFlagFieldOnly | SceneRuleFlagExactBounds,
+                            SceneRuleChromaRedLed, 96, 32, 111, 47, 1.0F, 0.24F, 0.10F, thr + 0.17F,
+                            0.54F, 0.79F, 0.29F);
+            PushEmitterRule(env, 0x97, -1, SceneRuleFlagFieldOnly, SceneRuleChromaWarmAmber, 160,
+                            144, 175, 239, 1.0F, 0.65F, 0.25F, thr + 0.21F, 0.73F, 0.95F, 0.34F);
+            PushEmitterRule(env, 0x99, -1, SceneRuleFlagFieldOnly, SceneRuleChromaWarmAmber, 32,
+                            224, 175, 255, 1.0F, 0.65F, 0.25F, thr + 0.21F, 0.73F, 0.95F, 0.34F);
+            PushEmitterRule(env, 0x9B, -1, SceneRuleFlagFieldOnly | SceneRuleFlagExactBounds,
+                            SceneRuleChromaWick, 128, 232, 143, 255, 1.0F, 0.55F, 0.21F, 0.95F,
+                            0.66F, 0.94F, 0.0F);
+            PushEmitterRule(env, 0x8B, 0x7C84, SceneRuleFlagFieldOnly, SceneRuleChromaCrystal, 80,
+                            240, 207, 247, 0.36F, 0.72F, 1.0F, 0.81F, 0.36F, 0.84F, 0.09F);
+            PushEmitterRule(env, 0x8B, 0x7C80, SceneRuleFlagFieldOnly, SceneRuleChromaCrystal, 80,
+                            0, 207, 7, 0.36F, 0.72F, 1.0F, 0.81F, 0.36F, 0.84F, 0.09F);
+            break;
+        case SceneAtlasOilLamp:
+            PushEmitterRule(env, 0x9B, 0x7A80, SceneRuleFlagFieldOnly | SceneRuleFlagExactBounds,
+                            SceneRuleChromaWick, 128, 232, 143, 255, 1.0F, 0.55F, 0.21F, 0.95F,
+                            0.66F, 0.94F, 0.0F);
+            break;
+        case SceneAtlasMarket:
+            PushEmitterRule(env, 0x9B, 0x79C0, SceneRuleFlagFieldOnly | SceneRuleFlagFlicker,
+                            SceneRuleChromaWick, 80, 144, 192, 192, 1.0F, 0.65F, 0.29F, 0.90F,
+                            0.27F, 0.58F, 0.211F);
+            break;
+        case SceneAtlasTidal:
+            PushEmitterRule(env, 0x89, 0x7C84, SceneRuleFlagFieldOnly, SceneRuleChromaCrystal, 80,
+                            240, 207, 247, 0.36F, 0.72F, 1.0F, 0.81F, 0.36F, 0.84F, 0.09F);
+            break;
+        default:
+            break;
+        }
+
+        // Battle spell atlas strips (replacing hardcoded spell_light_profiles.slang constants).
+        if (battle)
+        {
+            PushEmitterRule(env, 0x3E, 0x7E80, SceneRuleFlagBattleOnly | SceneRuleFlagSpellAtlas,
+                            SceneRuleChromaSpellStrip, 0, 0, 128, 255, 1.0F, 1.0F, 1.0F, 1.0F,
+                            0.25F, 0.75F, 0.0F);
+            PushEmitterRule(env, 0x3D, 0x7E82,
+                            SceneRuleFlagBattleOnly | SceneRuleFlagExactBounds |
+                                SceneRuleFlagSpellAtlas,
+                            SceneRuleChromaSpellStrip, 8, 64, 40, 96, 1.0F, 1.0F, 1.0F, 0.58F,
+                            0.32F, 0.85F, 0.0F);
+            PushEmitterRule(env, 0x3D, 0x7E80,
+                            SceneRuleFlagBattleOnly | SceneRuleFlagExactBounds |
+                                SceneRuleFlagSpellAtlas,
+                            SceneRuleChromaSpellStrip, 1, 1, 31, 31, 1.0F, 1.0F, 1.0F, 0.80F, 0.18F,
+                            0.65F, 0.0F);
+            PushEmitterRule(env, 0x3D, 0x7E81,
+                            SceneRuleFlagBattleOnly | SceneRuleFlagExactBounds |
+                                SceneRuleFlagSpellAtlas,
+                            SceneRuleChromaSpellStrip, 1, 1, 31, 31, 1.0F, 1.0F, 1.0F, 0.80F, 0.18F,
+                            0.65F, 0.0F);
+            PushEmitterRule(env, 0xBD, 0x7E80, SceneRuleFlagBattleOnly | SceneRuleFlagSpellAtlas,
+                            SceneRuleChromaSpellStrip, 64, 48, 192, 255, 1.0F, 1.0F, 1.0F, 0.75F,
+                            0.36F, 0.85F, 0.0F);
+            PushEmitterRule(env, 0x3D, 0x7880,
+                            SceneRuleFlagBattleOnly | SceneRuleFlagExactBounds |
+                                SceneRuleFlagSpellAtlas,
+                            SceneRuleChromaSpellStrip, 0, 128, 32, 160, 1.0F, 1.0F, 1.0F, 0.88F,
+                            0.16F, 0.68F, 0.0F);
+        }
+
+        // Biome water mask range and indoor default key direction.
+        SceneBiomeGrade& bg = env.biome_grade;
+        bg = {};
+        bg.water_mask_range[0] = 0.18F;
+        bg.water_mask_range[1] = 0.055F;
+        bg.water_mask_range[2] = 0.07F;
+        bg.water_mask_range[3] =
+            (env.region == SceneWater || atlas == SceneAtlasTidal) ? 0.35F : 0.0F;
+        bg.sky_grade_params[0] = 1.0F;
+        bg.sky_grade_params[1] = 0.0F;
+        bg.sky_grade_params[2] = 0.25F;
+        bg.sky_grade_params[3] = psx::ReceivesSunlight(env.region) ? 1.0F : 0.0F;
+        bg.indoor_default_dir[0] = 0.32F;
+        bg.indoor_default_dir[1] = 0.46F;
+        bg.indoor_default_dir[2] = 0.80F;
+        bg.indoor_default_dir[3] = psx::ReceivesSunlight(env.region) ? 0.0F : 1.0F;
+        bg.valid = 1U;
+    }
+
     const void* WorldEnd(const void* root, FieldEnvironment* environment)
     {
         if (!environment || !g_GfxCurrentBuffer ||
@@ -1118,6 +1444,7 @@ extern "C"
         if (result)
         {
             bof3::FrameBossStage(*environment);
+            PopulateSceneEmitterRulesAndBiome(*environment);
         }
         environment->flags |= SceneEnvFlagWidescreenScene;
         return result;

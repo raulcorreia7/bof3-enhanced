@@ -1,5 +1,5 @@
 import post_common;
-import light_coverage;
+import scene_surface;
 
 [[vk::binding(1, 2)]]
 Sampler2D texCoverage;

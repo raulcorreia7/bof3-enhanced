@@ -524,26 +524,31 @@ void DrawFullscreenPassUbo(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* p
                            ubo_size, nullptr, 0U, cycle_target);
 }
 
-void DrawFullscreenPassUbos(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* pipe,
-                            SDL_GPUTexture* target_tex, bool clear_target,
-                            const SDL_Rect& viewport_rect,
-                            std::span<const SDL_GPUTextureSamplerBinding> bindings,
-                            const void* ubo0, Uint32 ubo0_size, const void* ubo1, Uint32 ubo1_size,
-                            bool cycle_target, SDL_GPUTexture* extra_target_tex)
+void DrawFullscreenPassEx(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* pipe,
+                          std::span<SDL_GPUTexture* const> target_textures, bool clear_target,
+                          const SDL_Rect& viewport_rect,
+                          std::span<const SDL_GPUTextureSamplerBinding> bindings,
+                          std::span<const UniformBufferSlice> ubos, bool cycle_target)
 {
-    std::array<SDL_GPUColorTargetInfo, 2> color_targets{};
-    color_targets[0].texture = target_tex;
-    color_targets[0].clear_color = {0.0F, 0.0F, 0.0F, 1.0F};
-    color_targets[0].load_op = clear_target ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_DONT_CARE;
-    color_targets[0].store_op = SDL_GPU_STOREOP_STORE;
-    color_targets[0].cycle =
+    std::array<SDL_GPUColorTargetInfo, kMaxColorTargets> color_targets{};
+    Uint32 target_count = 0U;
+    const bool do_cycle =
         cycle_target && !clear_target && ActiveGPU().res.policy.cycle_transient_targets;
-    Uint32 target_count = 1U;
-    if (extra_target_tex != nullptr)
+    for (SDL_GPUTexture* tex : target_textures)
     {
-        color_targets[1] = color_targets[0];
-        color_targets[1].texture = extra_target_tex;
-        target_count = 2U;
+        if (tex != nullptr && target_count < kMaxColorTargets)
+        {
+            auto& ct = color_targets[target_count++];
+            ct.texture = tex;
+            ct.clear_color = {0.0F, 0.0F, 0.0F, 1.0F};
+            ct.load_op = clear_target ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_DONT_CARE;
+            ct.store_op = SDL_GPU_STOREOP_STORE;
+            ct.cycle = do_cycle;
+        }
+    }
+    if (target_count == 0U)
+    {
+        return;
     }
     const ScopedRenderPass pass(cmd, color_targets.data(), target_count);
     if (!pass)
@@ -551,23 +556,42 @@ void DrawFullscreenPassUbos(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* 
         return;
     }
     SDL_BindGPUGraphicsPipeline(pass.Get(), pipe);
-    const SDL_GPUViewport viewport{
-        .x = static_cast<float>(viewport_rect.x),
-        .y = static_cast<float>(viewport_rect.y),
-        .w = static_cast<float>(viewport_rect.w),
-        .h = static_cast<float>(viewport_rect.h),
-        .min_depth = 0.0F,
-        .max_depth = 1.0F,
-    };
+    const SDL_GPUViewport viewport{static_cast<float>(viewport_rect.x),
+                                   static_cast<float>(viewport_rect.y),
+                                   static_cast<float>(viewport_rect.w),
+                                   static_cast<float>(viewport_rect.h),
+                                   0.0F,
+                                   1.0F};
     SDL_SetGPUViewport(pass.Get(), &viewport);
     SDL_BindGPUFragmentSamplers(pass.Get(), 0, bindings.data(),
                                 static_cast<Uint32>(bindings.size()));
-    SDL_PushGPUFragmentUniformData(cmd, 0, ubo0, ubo0_size);
-    if (ubo1 != nullptr && ubo1_size > 0U)
+    const std::size_t ubo_count = std::min(ubos.size(), kMaxFragmentUboSlots);
+    for (std::size_t slot = 0U; slot < ubo_count; ++slot)
     {
-        SDL_PushGPUFragmentUniformData(cmd, 1, ubo1, ubo1_size);
+        if (ubos[slot].data != nullptr && ubos[slot].size > 0U)
+        {
+            SDL_PushGPUFragmentUniformData(cmd, static_cast<Uint32>(slot), ubos[slot].data,
+                                           ubos[slot].size);
+        }
     }
     SDL_DrawGPUPrimitives(pass.Get(), kPresentTriangleVertices, 1, 0, 0);
+}
+
+void DrawFullscreenPassUbos(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* pipe,
+                            SDL_GPUTexture* target_tex, bool clear_target,
+                            const SDL_Rect& viewport_rect,
+                            std::span<const SDL_GPUTextureSamplerBinding> bindings,
+                            const void* ubo0, Uint32 ubo0_size, const void* ubo1, Uint32 ubo1_size,
+                            bool cycle_target, SDL_GPUTexture* extra_target_tex)
+{
+    std::array<SDL_GPUTexture*, 2> targets{target_tex, extra_target_tex};
+    const std::span<SDL_GPUTexture* const> target_span{targets.data(),
+                                                       extra_target_tex != nullptr ? 2U : 1U};
+    std::array<UniformBufferSlice, 2> ubos{{{ubo0, ubo0_size}, {ubo1, ubo1_size}}};
+    const std::span<const UniformBufferSlice> ubo_span{
+        ubos.data(), (ubo1 != nullptr && ubo1_size > 0U) ? 2U : 1U};
+    DrawFullscreenPassEx(cmd, pipe, target_span, clear_target, viewport_rect, bindings, ubo_span,
+                         cycle_target);
 }
 
 void DrawFullscreenPassBindings(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* pipe,

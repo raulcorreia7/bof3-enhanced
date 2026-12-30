@@ -1,5 +1,5 @@
 import psx_texel;
-import light_coverage;
+import scene_surface;
 
 struct BattleActorUboData
 {

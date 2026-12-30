@@ -22,7 +22,7 @@ public struct WaterRippleSample
 // Never misclassifies indoor blue stone, carpets, actor garments, or UI overlays as water.
 public float evalBiomeWaterMask(float3 colorRgb, SurfaceSample surface, FrameRenderContext ctx)
 {
-    if (surface.isUi || surface.isActorCaster)
+    if (surface.isUi || surface.isActorCaster || surface.isRaisedReceiver)
         return 0.0;
     if (surface.isWater)
         return 1.0;
@@ -55,7 +55,7 @@ public WaterRippleSample evalWorldAnchoredWaterRipples(float2 worldGroundUV, flo
                                                        FrameRenderContext ctx)
 {
     float scale = isWorldMapScene(ctx.sceneFlags) ? 1.36 : 1.0;
-    float2 anchoredUV = (worldGroundUV + ctx.cameraWorldPos.xy + boatScrollUV) * scale;
+    float2 anchoredUV = (worldGroundUV - ctx.cameraWorldPos.xy + boatScrollUV) * scale;
 
     static const float kCycleSeconds = 128.0;
     float phase = (glslMod(ctx.animTime, kCycleSeconds) / kCycleSeconds) * kTwoPi;
@@ -165,7 +165,8 @@ public CooperativeLightOut evalCooperativeWater(float3 baseLinear, SurfaceSample
 
     CooperativeLightOut shaded = composeCooperativeLighting(
         base, surface, lobes.directKey, float3(0.0, 0.0, 0.0), lobes.specular,
-        lobes.giDiffuse, saturate(shadowVis), float3(0.0, 0.0, 0.0), lobes.fresnel, 0.0, budget);
+        lobes.giDiffuse, 1.0, saturate(shadowVis), float3(0.0, 0.0, 0.0), lobes.fresnel, 0.0,
+        budget);
 
     outWater.displayLinear = lerp(base, shaded.displayLinear, lobes.waterMask);
     outWater.bloomExcess = shaded.bloomExcess * lobes.waterMask;

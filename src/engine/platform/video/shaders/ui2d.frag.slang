@@ -13,13 +13,19 @@ struct UI2dFragUboData
 
 [[vk::binding(0, 3)]] ConstantBuffer<UI2dFragUboData> ui2dFragUbo;
 
-// Slang's built-in fwidth() bumps SPIR-V output to 1.4; OpFwidth is core SPIR-V 1.0.
+// Emit SPIR-V 1.0 core OpFwidth on SPIR-V; use portable fwidth() on WGSL/Metal/DXIL.
 float2 spirvFwidth(float2 v)
 {
-    return spirv_asm
+    __target_switch
     {
-        result:$$float2 = OpFwidth $v;
-    };
+    case spirv:
+        return spirv_asm
+        {
+            result:$$float2 = OpFwidth $v;
+        };
+    default:
+        return fwidth(v);
+    }
 }
 
 [shader("fragment")]

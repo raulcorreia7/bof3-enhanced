@@ -1,6 +1,6 @@
 import post_common;
 import color_space;
-import light_coverage;
+import scene_surface;
 
 // Interleaved Gradient Noise (Jorge Jimenez, 2014) mapped to a triangular PDF [-1, 1].
 float ignHash(float2 p)
@@ -46,8 +46,8 @@ float3 contourPaint(PostBounds b, float2 pixel, float3 rgb, bool linearIn)
 
     // Two neighboring 2x2 footprints cover the center and the four
     // cardinal neighbors. Flat areas need no additional texture reads.
-    float4 nw = gatherCoverage(texSrc, float2(p) * b.invTexSize);
-    float4 se = gatherCoverage(texSrc, float2(p + 1) * b.invTexSize);
+    float4 nw = gatherChannel(texSrc, float2(p) * b.invTexSize, 3);
+    float4 se = gatherChannel(texSrc, float2(p + 1) * b.invTexSize, 3);
     float center = nw.y;
     bool actor = paintOwner(center, kActorSample);
     if (!actor && !paintOwner(center, kScenerySample))

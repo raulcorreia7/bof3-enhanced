@@ -1,5 +1,5 @@
 import color_space;
-import light_coverage;
+import scene_surface;
 import shader_noise;
 
 struct BattleRevealIn
@@ -269,7 +269,16 @@ float4 main(BattleRevealIn input) : SV_Target0
 
     // Derivatives must be evaluated before any per-pixel discard or early return.
     // Native Slang derivatives promote this Vulkan 1.1 target to SPIR-V 1.4.
-    float2 pixel = spirv_asm { result:$$float2 = OpFwidth $p; };
+    float2 pixel;
+    __target_switch
+    {
+    case spirv:
+        pixel = spirv_asm { result:$$float2 = OpFwidth $p; };
+        break;
+    default:
+        pixel = fwidth(p);
+        break;
+    }
     float footprint = saturate(max(pixel.x, pixel.y));
     float4 maskTex = mask.Load(int3(px, 0));
     if (!isOpaqueOccluderAlpha(maskTex.a) || max3(maskTex.rgb) > 0.04)
@@ -349,7 +358,7 @@ float4 main(BattleRevealIn input) : SV_Target0
             float3 body = lerp(pane, lerp(wash, sprite, 0.32), 0.10 + 0.14 * value * interior);
             reveal = lerp(body, edge, rim * (0.50 + 0.32 * fresnel + 0.14 * bevel));
         }
-        else if (mode == 7) // Chrysm Echo
+        else if (mode == 7) // Crystal Echo
         {
             float2 centered = p - 0.5 * battleRevealUbo.maskRect.zw;
             float spark = echoGlint(centered, battleRevealUbo.params.z, footprint);

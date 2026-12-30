@@ -4,6 +4,7 @@
 #include "engine/platform/video/render_overrides.h"
 #include "engine/platform/video/sdl/internal.h"
 #include "engine/platform/video/sdl/sdl_state.h"
+#include "engine/platform/video/shader_contracts.h"
 
 #include <array>
 #include <cstddef>
@@ -30,16 +31,15 @@ inline constexpr std::size_t kLightAoModUboBytes = 224U;
 inline constexpr std::size_t kLightCompositeModUboBytes = 704U;
 inline constexpr std::size_t kFieldModUboBytes = 112U;
 
-inline constexpr std::size_t kLightMaskModUboBytes = 848U;
+inline constexpr std::size_t kMaxEmitterRules = SCENE_MAX_EMITTER_RULES;
+inline constexpr std::size_t kLightMaskModUboBytes = 2128U;
 inline constexpr std::size_t kRuleHeaderSpellState = 2U;
 
 struct LightMaskModUbo
 {
     std::array<float, kVec4Count> spell_mod{1.0F, 1.0F, 1.0F, 1.0F};
     std::array<std::int32_t, kVec4Count> rule_header{0, 0, 0, 0};
-    std::array<std::array<std::int32_t, kVec4Count>, kMaxVRAMLightRules> rule_match{};
-    std::array<std::array<float, kVec4Count>, kMaxVRAMLightRules> rule_emit{};
-    std::array<std::array<float, kVec4Count>, kMaxVRAMLightRules> rule_extra{};
+    std::array<EmitterRuleEntry, kMaxEmitterRules> rules{};
     SpriteFloorUbo floors{};
 };
 
@@ -252,6 +252,37 @@ void ResetLocalLightTracker() noexcept;
                                                bool has_depth, float sun_phase,
                                                const RenderAtmosphereOverride& atmo,
                                                const LightView& view);
+[[nodiscard]] FrameRenderContextUbo BuildFrameRenderContextUbo(
+    const GPUContext& gpu, const FieldEnvironment& field, const LightView& view, float sun_phase,
+    const RenderAtmosphereOverride& atmo, int color_grade_mode = 0, int time_variant = 0) noexcept;
+[[nodiscard]] StylizedShadingUbo BuildStylizedShadingUbo(const GPUContext& gpu,
+                                                         SceneEnvironment region) noexcept;
+[[nodiscard]] AuraStyleUbo BuildAuraStyleUbo(const GPUContext& gpu, const FieldEnvironment& field,
+                                             const LightView& view, float fade,
+                                             bool has_depth) noexcept;
+
+struct alignas(16) CompositeStyleBundleUbo
+{
+    StylizedShadingUbo style{};
+    AuraStyleUbo aura{};
+    std::array<CombatantAnchorUbo, kMaxCombatantAnchors> combatants{};
+};
+
+static_assert(sizeof(CompositeStyleBundleUbo) == 464U);
+
+[[nodiscard]] CompositeStyleBundleUbo
+BuildCompositeStyleBundleUbo(const GPUContext& gpu, const FieldEnvironment& field,
+                             const LightView& view, float fade, bool has_depth,
+                             const LightCompositeModUbo& mod_ubo) noexcept;
+[[nodiscard]] SDL_GPUTexture* ComputeSoleContact(FrameCommands cmd, const LightView& view,
+                                                 SDL_GPUTexture* mask, SDL_GPUTexture* depth_tex,
+                                                 const LightAoModUbo& mod_ubo);
+[[nodiscard]] FieldModUbo BuildFieldModUbo(const GPUContext& gpu, const FieldEnvironment& field,
+                                           const FieldEffects& eff, float sun_phase,
+                                           const RenderAtmosphereOverride& atmo,
+                                           const RenderMaterialProfile& mat_g, bool has_tint,
+                                           float refl_strength, bool has_depth);
+
 [[nodiscard]] LightCompositeModUbo
 BuildLightCompositeModUbo(const GPUContext& gpu, const FieldEnvironment& field, float sun_phase,
                           float fade, bool has_mat_buf, bool has_depth, bool has_light_vis,

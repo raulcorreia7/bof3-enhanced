@@ -39,9 +39,96 @@ public static const uint kDrawFlagSpellImpact = 1u << 8u;
 public static const uint kDrawFlagWaterSurface = 1u << 9u;
 
 // Signed logical actor height range encoded at exact 1-row precision in RGBA8_UNORM:
-// [-32, +223] preserves below-anchor rows for tall/wide bosses while lifting legacy 60 px clamping.
-public static const float kMinActorHeight = -32.0;
-public static const float kMaxActorHeight = 223.0;
+// [-100, +155] preserves deep below-anchor rows for tall/wide bosses at 1-row resolution.
+public static const float kMinActorHeight = -100.0;
+public static const float kMaxActorHeight = 155.0;
+
+// Legacy 8-bit coverage layout constants kept in sync for transitional decoding.
+public static const int kLegacyFootCode = 88;
+public static const float kLegacyMaxActorHeight = 141.0;
+public static const float kLegacyStanceRows = 100.0;
+public static const float kFirstReceiver = 0.1;
+public static const float kRaisedCoverage = 0.9;
+public static const float kGroundCoverage = 253.5 / 255.0;
+public static const int kSpellCoverage = 253;
+public static const float kActorSample = 0.375;
+public static const float kScenerySample = 0.125;
+public static const float kAlphaTolerance = 1.0 / 255.0;
+public static const float kFirstActorTag = 135.5;
+public static const float kActorTagEnd = 251.5;
+public static const float kSemiActorOffset = 128.0;
+public static const uint kWorldCoverageBit = 1u << 24u;
+
+public struct SpriteFloorData
+{
+    public float4 planes[2];
+    public float4 invAxes;
+};
+
+public float spriteFloor(SpriteFloorData floors, float2 p, float invZ)
+{
+    if (floors.planes[0].w <= 0.0 || invZ >= 0.0)
+        return 0.0;
+    float carrierZ = -1.0 / invZ;
+    [unroll]
+    for (int i = 0; i < 2; ++i)
+    {
+        float4 plane = floors.planes[i];
+        float2 axes = i == 0 ? floors.invAxes.xy : floors.invAxes.zw;
+        if (plane.w > 0.0 && abs(carrierZ - plane.z) <= 5.0 &&
+            dot(abs(p - plane.xy), axes) < 1.0)
+            return plane.w;
+    }
+    return 0.0;
+}
+
+public bool passThroughTag(float alpha)
+{
+    return alpha * 255.0 < kFirstActorTag - kSemiActorOffset;
+}
+
+public bool semiTransparentTag(float alpha)
+{
+    return alpha * 255.0 < kFirstActorTag;
+}
+
+public bool isActorTag(float tag)
+{
+    return tag > kFirstActorTag && tag < kActorTagEnd;
+}
+
+public bool actorCoverage(float tag)
+{
+    return tag >= kFirstReceiver && tag < kRaisedCoverage;
+}
+
+public bool matchesSceneSample(float alpha, bool actor)
+{
+    float marker = min(alpha, 1.0 - alpha);
+    return abs(marker - (actor ? kScenerySample : kActorSample)) > kAlphaTolerance;
+}
+
+public bool weightedEmission(float coverage)
+{
+    int code = int(coverage * 255.0 + 0.5);
+    return (code >= 26 && code < 64) || (code >= kLegacyFootCode + 38 && code <= 229) ||
+           code == 241 || code == 253 || code == 254;
+}
+
+public float encodeLegacyActorTag(float height)
+{
+    float row = clamp(floor(height), -kLegacyStanceRows, kLegacyMaxActorHeight);
+    if (row < -8.0)
+        row = -8.0 - round((-row - 8.0) / 6.0);
+    return (float(kLegacyFootCode) + row) / 255.0;
+}
+
+public float decodeLegacyStanceOffset(float coverage)
+{
+    int code = int(coverage * 255.0 + 0.5);
+    int rows = code < 64 ? 0 : max(0, kLegacyFootCode - code);
+    return float(rows <= 8 ? rows : 8 + (rows - 8) * 6);
+}
 
 public struct SurfaceSample
 {
@@ -112,7 +199,7 @@ public SurfaceSample makeSurfaceSample(uint flags, float actorHeight, float emis
 }
 
 // Pack orthogonal surface metadata into an RGBA8 / RGBA16F auxiliary attachment:
-// r = flags / 255.0, g = biased signed actorHeight [-32..223], b = emissiveWeight, a = 1.0.
+// r = flags / 255.0, g = biased signed actorHeight [-100..155], b = emissiveWeight, a = 1.0.
 public float4 packSurfaceAux(SurfaceSample s)
 {
     float heightNorm = saturate((s.actorHeight - kMinActorHeight) /
@@ -133,15 +220,26 @@ public SurfaceSample decodeSurfaceAux(float4 auxTexel, float3 emissionRgb)
     return makeSurfaceSample(flags, height, emitW);
 }
 
-// Lift tall-actor height decoding cleanly past legacy 60 px clamping.
+// Decode signed actor height from legacy single-channel coverage codes.
+// Positive codes map to rows above anchor (+0.5 texel center); codes below kLegacyFootCode
+// decode negative signed stanceOffset rows down to -100.
 public float decodeLegacyActorHeight(float coverage)
 {
     int code = int(coverage * 255.0 + 0.5);
     if (code >= 26 && code < 64)
         return float(code - 26);
-    if (code >= 184 && code <= 229)
-        return float(code - 184 + 38);
-    return clamp(coverage * 128.0 - 32.0, 0.0, kMaxActorHeight);
+    if (code >= 64 && code <= 229)
+    {
+        if (code >= kLegacyFootCode)
+            return float(code - kLegacyFootCode) + 0.5;
+        return -decodeLegacyStanceOffset(coverage);
+    }
+    return 0.0;
+}
+
+public float decodeLegacyPositiveActorHeight(float coverage)
+{
+    return max(decodeLegacyActorHeight(coverage), 0.0);
 }
 
 // Transitional compatibility bridge for legacy single-channel coverage masks.

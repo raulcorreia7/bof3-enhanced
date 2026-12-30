@@ -5082,7 +5082,7 @@ void CheckReceiverVisibility(SDL_GPUTexture* scene, SDL_GPUTexture* clear)
     auto* out = gpu::EnsurePostTarget(pass, kSpan, 1);
     auto* shader = gpu::EnsurePostPipeline(pass, platform::gfx::kFieldEffectsSpv,
                                            platform::gfx::kFieldEffectsSpvLen,
-                                           SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, 3U, 2U);
+                                           SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, 3U, 3U);
     const bool ready = shader && out &&
                        upload(
                            [&](auto* data, auto*)
@@ -5111,8 +5111,16 @@ void CheckReceiverVisibility(SDL_GPUTexture* scene, SDL_GPUTexture* clear)
                                  .preset = kDaylight},
                         .extra_w = 0.75F};
     const gpu::FieldModUbo sky{.tint_params = {1, 1, 1, 0}};
-    gpu::DrawFullscreenPassUbos(gpu::AcquireCmd(), shader, out, true, {0, 0, kSpan, 1}, inputs,
-                                &field, sizeof(field), &sky, sizeof(sky));
+    auto frame_ctx = platform::gfx::DefaultFrameRenderContext();
+    frame_ctx.skyGradeParams = {0.0F, 0.0F, 0.0F, 1.0F};
+    const std::array<SDL_GPUTexture*, 1> f_targets = {out};
+    const std::array<gpu::UniformBufferSlice, 3> f_ubos = {{
+        {&field, static_cast<Uint32>(sizeof(field))},
+        {&sky, static_cast<Uint32>(sizeof(sky))},
+        {&frame_ctx, static_cast<Uint32>(sizeof(frame_ctx))},
+    }};
+    gpu::DrawFullscreenPassEx(gpu::AcquireCmd(), shader, f_targets, true, {0, 0, kSpan, 1}, inputs,
+                              f_ubos);
     std::array<std::uint8_t, kSpan * gpu::kRgbaBytesPerPixel> row{};
     CHECK(gpu::DownloadTextureRegion(out, 0, 0, kSpan, 1, row.data()));
     const auto red = [&](int x)
@@ -5131,10 +5139,12 @@ void CheckLightReceivers()
     namespace gpu = platform::gfx::detail;
     using Pixel = std::array<std::uint8_t, 4>;
     gpu::PostPassResource pass{};
+    gpu::PostPassResource bloom_pass{};
     auto* out = gpu::EnsurePostTarget(pass, 2U, 2U);
-    auto* pipeline = gpu::EnsurePostPipeline(pass, platform::gfx::kLightCompositeSpv,
-                                             platform::gfx::kLightCompositeSpvLen,
-                                             SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, 7U, 2U);
+    auto* bloom_out = gpu::EnsurePostTarget(bloom_pass, 2U, 2U, gpu::BloomMipFormat());
+    auto* pipeline = gpu::EnsurePostPipeline(
+        pass, platform::gfx::kLightCompositeSpv, platform::gfx::kLightCompositeSpvLen,
+        SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, 8U, 4U, gpu::BloomMipFormat());
     auto cmd = gpu::AcquireCmd();
     gpu::GPUTextureHandle wall, mask, gather, partial, normals;
     auto* scene = gpu::EnsureFallbackTex(cmd, wall, {112, 112, 112, 255});
@@ -5143,7 +5153,8 @@ void CheckLightReceivers()
     auto* blocked = gpu::EnsureFallbackTex(cmd, partial, {255, 0, 255, 255});
     auto* normal = gpu::EnsureFallbackTex(cmd, normals, {128, 128, 255, 1});
     auto* white = gpu::EnsureWhiteFallbackTex(cmd);
-    const bool ready = pipeline && out && scene && floor && clear && blocked && normal && white;
+    const bool ready =
+        pipeline && out && bloom_out && scene && floor && clear && blocked && normal && white;
     CHECK(ready);
     if (!ready)
     {
@@ -5166,15 +5177,41 @@ void CheckLightReceivers()
         [&](SDL_GPUTexture* albedo, SDL_GPUTexture* material, SDL_GPUTexture* visibility, int side)
     {
         auto* sampler = gpu::ActiveGPU().res.sampler.Get();
-        const std::array<SDL_GPUTextureSamplerBinding, 7> inputs = {{{albedo, sampler},
+        const std::array<SDL_GPUTextureSamplerBinding, 8> inputs = {{{albedo, sampler},
                                                                      {material, sampler},
                                                                      {albedo, sampler},
                                                                      {clear, sampler},
                                                                      {normal, sampler},
                                                                      {white, sampler},
-                                                                     {visibility, sampler}}};
-        gpu::DrawFullscreenPassUbos(gpu::AcquireCmd(), pipeline, out, true, {0, 0, side, side},
-                                    inputs, &ubo, sizeof(ubo), &mod, sizeof(mod));
+                                                                     {visibility, sampler},
+                                                                     {clear, sampler}}};
+        auto fctx = platform::gfx::DefaultFrameRenderContext();
+        const int mflags = static_cast<int>(mod.modern_params[1] + 0.5F);
+        fctx.sceneFlags = platform::gfx::kSceneFlagIndoor |
+                          ((mflags & 1) != 0 ? (platform::gfx::kSceneFlagDetails |
+                                                platform::gfx::kSceneFlagModernShadows |
+                                                platform::gfx::kSceneFlagModernLighting)
+                                             : 0U) |
+                          ((mflags & 2) != 0 ? platform::gfx::kSceneFlagModernShadows : 0U) |
+                          ((mflags & 4) != 0 ? platform::gfx::kSceneFlagModernLighting : 0U);
+        fctx.lightingBudget.giCeiling = 0.38F;
+        gpu::CompositeStyleBundleUbo bundle{};
+        bundle.style = platform::gfx::DefaultStylizedShading();
+        bundle.style.coolShadowTint.w = 0.28F;
+        bundle.style.warmKeyTint.w = 0.0F;
+        bundle.style.velvetCoolTint.w = 0.0F;
+        bundle.style.velvetWarmTint.w = 0.0F;
+        bundle.style.mineralStopA.w = 0.0F;
+        bundle.aura = platform::gfx::DefaultAuraStyle();
+        const std::array<SDL_GPUTexture*, 2> targets = {out, bloom_out};
+        const std::array<gpu::UniformBufferSlice, 4> ubos = {{
+            {&ubo, static_cast<Uint32>(sizeof(ubo))},
+            {&mod, static_cast<Uint32>(sizeof(mod))},
+            {&fctx, static_cast<Uint32>(sizeof(fctx))},
+            {&bundle, static_cast<Uint32>(sizeof(bundle))},
+        }};
+        gpu::DrawFullscreenPassEx(gpu::AcquireCmd(), pipeline, targets, true, {0, 0, side, side},
+                                  inputs, ubos);
         std::array<std::uint8_t, 4 * sizeof(Pixel)> result{};
         CHECK(gpu::DownloadTextureRegion(out, 0, 0, side, side, result.data()));
         return std::bit_cast<std::array<Pixel, 4>>(result);

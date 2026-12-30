@@ -1,6 +1,6 @@
 import post_common;
 import color_space;
-import light_coverage;
+import scene_surface;
 import shader_noise;
 
 [[vk::binding(1, 2)]]

@@ -107,7 +107,8 @@ struct TextureComputePipeline
 
     [[nodiscard]] SDL_GPUComputePipeline* Resolve(std::string_view stem,
                                                   std::span<const std::uint8_t> shader,
-                                                  Uint32 group_x, Uint32 group_y, Uint32 uniforms);
+                                                  Uint32 group_x, Uint32 group_y, Uint32 uniforms,
+                                                  Uint32 samplers = 1U);
 };
 
 class ScopedCopyPass
@@ -651,6 +652,11 @@ enum class PostSlot : std::size_t
     LayerCompositeWide,
     WeatherParticle,
     LightVis,
+    SurfaceAux,
+    SurfaceAuxMidpoint,
+    BloomExcess,
+    SoleContactH,
+    SoleContactV,
     PingPongA,
     PingPongB,
     Count,
@@ -658,12 +664,17 @@ enum class PostSlot : std::size_t
 
 inline constexpr std::size_t kPostSlotCount = static_cast<std::size_t>(PostSlot::Count);
 inline constexpr std::size_t kPresentPipelineCacheCount = 2U;
+inline constexpr std::size_t kMaxColorTargets = 4U;
+inline constexpr std::size_t kMaxExtraColorTargets = kMaxColorTargets - 1U;
+inline constexpr std::size_t kMaxFragmentUboSlots = 4U;
 
 struct PostPassResource
 {
     GPUPipelineHandle pipe;
     SDL_GPUTextureFormat pipe_format = SDL_GPU_TEXTUREFORMAT_INVALID;
-    SDL_GPUTextureFormat pipe_extra_format = SDL_GPU_TEXTUREFORMAT_INVALID;
+    std::array<SDL_GPUTextureFormat, kMaxExtraColorTargets> pipe_extra_formats = {
+        SDL_GPU_TEXTUREFORMAT_INVALID, SDL_GPU_TEXTUREFORMAT_INVALID,
+        SDL_GPU_TEXTUREFORMAT_INVALID};
     const std::uint8_t* pipe_spv = nullptr;
     GPUTextureHandle target;
     SDL_GPUTextureFormat target_format = SDL_GPU_TEXTUREFORMAT_INVALID;
@@ -682,7 +693,7 @@ struct PostPassResource
     {
         pipe.Reset();
         pipe_format = SDL_GPU_TEXTUREFORMAT_INVALID;
-        pipe_extra_format = SDL_GPU_TEXTUREFORMAT_INVALID;
+        pipe_extra_formats.fill(SDL_GPU_TEXTUREFORMAT_INVALID);
         pipe_spv = nullptr;
         ResetTarget();
     }

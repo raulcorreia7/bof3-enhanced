@@ -95,26 +95,29 @@ SDL_GPUColorTargetBlendState PsxBlendStateFor(PsxBlendMode mode) noexcept
 }
 
 GPUPipelineHandle
-CreateGraphicsPipeline(SDL_GPUShader* vs, SDL_GPUShader* fs, SDL_GPUTextureFormat format,
-                       SDL_GPUPrimitiveType prim, Uint32 pitch,
-                       std::span<const SDL_GPUVertexAttribute> attribs,
-                       SDL_GPUSampleCount sample_count = SDL_GPU_SAMPLECOUNT_1,
-                       SDL_GPUColorTargetBlendState blend = {},
-                       SDL_GPUTextureFormat extra_color_format = SDL_GPU_TEXTUREFORMAT_INVALID)
+CreateGraphicsPipelineMrt(SDL_GPUShader* vs, SDL_GPUShader* fs, SDL_GPUTextureFormat format,
+                          SDL_GPUPrimitiveType prim, Uint32 pitch,
+                          std::span<const SDL_GPUVertexAttribute> attribs,
+                          SDL_GPUSampleCount sample_count = SDL_GPU_SAMPLECOUNT_1,
+                          SDL_GPUColorTargetBlendState blend = {},
+                          std::span<const SDL_GPUTextureFormat> extra_color_formats = {})
 {
     SDL_GPUDevice* dev = ActiveGPU().res.device.get();
     const SDL_GPUVertexBufferDescription vb_desc{.slot = 0,
                                                  .pitch = pitch,
                                                  .input_rate = SDL_GPU_VERTEXINPUTRATE_VERTEX,
                                                  .instance_step_rate = 0};
-    std::array<SDL_GPUColorTargetDescription, 2> targets{};
+    std::array<SDL_GPUColorTargetDescription, kMaxColorTargets> targets{};
     targets[0].format = format;
     targets[0].blend_state = blend;
     Uint32 num_targets = 1U;
-    if (extra_color_format != SDL_GPU_TEXTUREFORMAT_INVALID)
+    for (const SDL_GPUTextureFormat extra_fmt : extra_color_formats)
     {
-        targets[1].format = extra_color_format;
-        num_targets = 2U;
+        if (extra_fmt == SDL_GPU_TEXTUREFORMAT_INVALID || num_targets >= kMaxColorTargets)
+        {
+            break;
+        }
+        targets[num_targets++].format = extra_fmt;
     }
     SDL_GPUGraphicsPipelineCreateInfo info{};
     info.rasterizer_state.enable_depth_clip = true;
@@ -139,6 +142,21 @@ CreateGraphicsPipeline(SDL_GPUShader* vs, SDL_GPUShader* fs, SDL_GPUTextureForma
         return {};
     }
     return {dev, pipe};
+}
+
+GPUPipelineHandle
+CreateGraphicsPipeline(SDL_GPUShader* vs, SDL_GPUShader* fs, SDL_GPUTextureFormat format,
+                       SDL_GPUPrimitiveType prim, Uint32 pitch,
+                       std::span<const SDL_GPUVertexAttribute> attribs,
+                       SDL_GPUSampleCount sample_count = SDL_GPU_SAMPLECOUNT_1,
+                       SDL_GPUColorTargetBlendState blend = {},
+                       SDL_GPUTextureFormat extra_color_format = SDL_GPU_TEXTUREFORMAT_INVALID)
+{
+    const std::array<SDL_GPUTextureFormat, 1> extras{extra_color_format};
+    const std::span<const SDL_GPUTextureFormat> extra_span{
+        extras.data(), extra_color_format != SDL_GPU_TEXTUREFORMAT_INVALID ? 1U : 0U};
+    return CreateGraphicsPipelineMrt(vs, fs, format, prim, pitch, attribs, sample_count, blend,
+                                     extra_span);
 }
 
 // Attribute 6 carries projected XYZ and the signed height as one float4.
@@ -246,7 +264,6 @@ GPUShaderHandle CreateLazyShader(const SpvShaderDesc& desc)
         {kPsxVertSpv, "psx.vert"},
         {kPsxFragSpv, "psx.frag"},
         {kLightMaskSpv, "light_mask.frag"},
-        {kLightMaskNoDepthSpv, "light_mask_no_depth.frag"},
         {kBattleActorSpv, "battle_actor.frag"},
         {kBattleRevealSpv, "battle_reveal.frag"},
         {kMaterialNormalSpv, "material_normal.frag"},
@@ -254,10 +271,8 @@ GPUShaderHandle CreateLazyShader(const SpvShaderDesc& desc)
         {kLightSceneSpv, "light_scene.frag"},
         {kLightCascadeSpv, "light_cascade.frag"},
         {kLightAoSpv, "light_ao.frag"},
-        {kLightAoSingleSpv, "light_ao_single.frag"},
         {kLightCompositeSpv, "light_composite.frag"},
         {kPsxMsaaBlendFragSpv, "psx_msaa_blend.frag"},
-        {kPsxLayerFragSpv, "psx_layer.frag"},
         {kLayerCompositeFragSpv, "layer_composite.frag"},
         {kWeatherParticleVertSpv, "weather_particle.vert"},
         {kWeatherParticleFragSpv, "weather_particle.frag"},
@@ -367,6 +382,7 @@ void ResetLazyPipelinesAfterReload()
         slot.pipe_spv = nullptr;
     }
     ActiveGPU().res.light_occupancy_pipe = {};
+    ActiveGPU().res.sole_contact_pipe = {};
     ActiveGPU().tex_cache.upscale_compute_pipe = {};
 }
 
@@ -496,6 +512,7 @@ void ReleasePostAndPresentTargets()
     ActiveGPU().targets.light_occupancy.Reset();
     ActiveGPU().targets.white_fallback_tex.Reset();
     ActiveGPU().res.light_occupancy_pipe = {};
+    ActiveGPU().res.sole_contact_pipe = {};
     ActiveGPU().tex_cache.upscale_compute_pipe = {};
     ActiveGPU().targets.present_tex.Reset();
     ActiveGPU().targets.present_tex_w = 0;
@@ -783,15 +800,23 @@ namespace
 SDL_GPUGraphicsPipeline* EnsureCachedFullscreenPipeline(
     GPUPipelineHandle& pipe, SDL_GPUTextureFormat& cached_fmt, const std::uint8_t** cached_spv,
     const std::uint8_t* frag_spv, std::size_t frag_spv_len, SDL_GPUTextureFormat format,
-    std::uint32_t samplers, std::uint32_t ubos = 1U, SDL_GPUTextureFormat* cached_extra = nullptr,
-    SDL_GPUTextureFormat extra_fmt = SDL_GPU_TEXTUREFORMAT_INVALID)
+    std::uint32_t samplers, std::uint32_t ubos = 1U,
+    std::array<SDL_GPUTextureFormat, kMaxExtraColorTargets>* cached_extras = nullptr,
+    std::span<const SDL_GPUTextureFormat> extra_fmts = {})
 {
     if (!ActiveGPU().res.device || format == SDL_GPU_TEXTUREFORMAT_INVALID)
     {
         return nullptr;
     }
+    std::array<SDL_GPUTextureFormat, kMaxExtraColorTargets> normalized_extras{};
+    normalized_extras.fill(SDL_GPU_TEXTUREFORMAT_INVALID);
+    const std::size_t extra_count = std::min(extra_fmts.size(), kMaxExtraColorTargets);
+    for (std::size_t i = 0U; i < extra_count; ++i)
+    {
+        normalized_extras[i] = extra_fmts[i];
+    }
     const bool same_spv = cached_spv == nullptr || *cached_spv == frag_spv;
-    const bool same_extra = cached_extra == nullptr || *cached_extra == extra_fmt;
+    const bool same_extra = cached_extras == nullptr || *cached_extras == normalized_extras;
     if (pipe && cached_fmt == format && same_spv && same_extra)
     {
         return pipe.Get();
@@ -801,14 +826,21 @@ SDL_GPUGraphicsPipeline* EnsureCachedFullscreenPipeline(
                           SDL_GPU_SHADERSTAGE_VERTEX, 0, 0});
     const GPUShaderHandle fs =
         CreateLazyShader({frag_spv, frag_spv_len, SDL_GPU_SHADERSTAGE_FRAGMENT, samplers, ubos});
-    pipe = (vs && fs) ? CreateGraphicsPipeline(vs.Get(), fs.Get(), format,
-                                               SDL_GPU_PRIMITIVETYPE_TRIANGLELIST, 0U, {},
-                                               SDL_GPU_SAMPLECOUNT_1, {}, extra_fmt)
+    pipe = (vs && fs) ? CreateGraphicsPipelineMrt(vs.Get(), fs.Get(), format,
+                                                  SDL_GPU_PRIMITIVETYPE_TRIANGLELIST, 0U, {},
+                                                  SDL_GPU_SAMPLECOUNT_1, {}, normalized_extras)
                       : GPUPipelineHandle{};
     cached_fmt = pipe ? format : SDL_GPU_TEXTUREFORMAT_INVALID;
-    if (cached_extra != nullptr)
+    if (cached_extras != nullptr)
     {
-        *cached_extra = pipe ? extra_fmt : SDL_GPU_TEXTUREFORMAT_INVALID;
+        if (pipe)
+        {
+            *cached_extras = normalized_extras;
+        }
+        else
+        {
+            cached_extras->fill(SDL_GPU_TEXTUREFORMAT_INVALID);
+        }
     }
     if (cached_spv != nullptr)
     {
@@ -855,25 +887,34 @@ SDL_GPUGraphicsPipeline* EnsurePresentPipeline(SDL_GPUTextureFormat format)
     return pipe;
 }
 
+SDL_GPUGraphicsPipeline*
+EnsurePostPipelineMrt(PostPassResource& slot, const std::uint8_t* spv, std::size_t spv_len,
+                      SDL_GPUTextureFormat format, std::uint32_t samplers, std::uint32_t ubos,
+                      std::span<const SDL_GPUTextureFormat> extra_color_formats)
+{
+    return EnsureCachedFullscreenPipeline(slot.pipe, slot.pipe_format, &slot.pipe_spv, spv, spv_len,
+                                          format, samplers, ubos, &slot.pipe_extra_formats,
+                                          extra_color_formats);
+}
+
 SDL_GPUGraphicsPipeline* EnsurePostPipeline(PostPassResource& slot, const std::uint8_t* spv,
                                             std::size_t spv_len, SDL_GPUTextureFormat format,
                                             std::uint32_t samplers, std::uint32_t ubos,
                                             SDL_GPUTextureFormat extra_color_format)
 {
-    return EnsureCachedFullscreenPipeline(slot.pipe, slot.pipe_format, &slot.pipe_spv, spv, spv_len,
-                                          format, samplers, ubos, &slot.pipe_extra_format,
-                                          extra_color_format);
+    const std::array<SDL_GPUTextureFormat, 1> extras{extra_color_format};
+    const std::span<const SDL_GPUTextureFormat> extra_span{
+        extras.data(), extra_color_format != SDL_GPU_TEXTUREFORMAT_INVALID ? 1U : 0U};
+    return EnsurePostPipelineMrt(slot, spv, spv_len, format, samplers, ubos, extra_span);
 }
 
-// Fading or depthless frames use one output. A second output adds direct-light
-// visibility. Each variant keeps its own pipeline across camera and scene cuts.
-SDL_GPUGraphicsPipeline* EnsureLightAoPipeline(bool visibility)
+// Unified 2-MRT LightAo pipeline (SV_Target0 = gather, SV_Target1 = LightVis).
+// Eliminates kLightAoSingleSpv while keeping 0 Vulkan VUIDs via a bound LightVis target.
+SDL_GPUGraphicsPipeline* EnsureLightAoPipeline(bool /*visibility*/)
 {
-    auto& pass = PostPass(visibility ? PostSlot::LightVis : PostSlot::LightAo);
-    return EnsurePostPipeline(
-        pass, visibility ? kLightAoSpv : kLightAoSingleSpv,
-        visibility ? kLightAoSpvLen : kLightAoSingleSpvLen, LightAoFormat(), kLightAoSamplers, 2U,
-        visibility ? SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM : SDL_GPU_TEXTUREFORMAT_INVALID);
+    auto& pass = PostPass(PostSlot::LightVis);
+    return EnsurePostPipeline(pass, kLightAoSpv, kLightAoSpvLen, LightAoFormat(), kLightAoSamplers,
+                              2U, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM);
 }
 
 SDL_GPUTexture* CreateFrameTexture2D(SDL_GPUDevice* dev, unsigned w, unsigned h,
@@ -1506,17 +1547,26 @@ void EnsureLightMaskPipeline(PostPassResource& slot, GPUContext& gpu)
         if (const auto fs_mrt = CreateLazyShader(
                 {kLightMaskSpv, kLightMaskSpvLen, SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 2}))
         {
-            slot.pipe = CreatePsxPipeline(vs.Get(), fs_mrt.Get(), SDL_GPU_SAMPLECOUNT_1,
-                                          PsxBlendMode::Opaque, gpu.targets.scene_depth_format);
+            const std::array<SDL_GPUTextureFormat, 2> extras{SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+                                                             gpu.targets.scene_depth_format};
+            slot.pipe = CreateGraphicsPipelineMrt(
+                vs.Get(), fs_mrt.Get(), SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+                SDL_GPU_PRIMITIVETYPE_TRIANGLELIST, sizeof(GPUVertex), kPsxVertexAttribs,
+                SDL_GPU_SAMPLECOUNT_1, PsxBlendStateFor(PsxBlendMode::Opaque), extras);
             gpu.targets.scene_depth_mrt_supported = static_cast<bool>(slot.pipe);
         }
     }
     if (!slot.pipe)
     {
-        if (const auto fs_nomrt = CreateLazyShader({kLightMaskNoDepthSpv, kLightMaskNoDepthSpvLen,
-                                                    SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 2}))
+        if (const auto fs_mrt = CreateLazyShader(
+                {kLightMaskSpv, kLightMaskSpvLen, SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 2}))
         {
-            slot.pipe = CreatePsxPipeline(vs.Get(), fs_nomrt.Get());
+            const std::array<SDL_GPUTextureFormat, 2> extras{SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+                                                             SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM};
+            slot.pipe = CreateGraphicsPipelineMrt(
+                vs.Get(), fs_mrt.Get(), SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+                SDL_GPU_PRIMITIVETYPE_TRIANGLELIST, sizeof(GPUVertex), kPsxVertexAttribs,
+                SDL_GPU_SAMPLECOUNT_1, PsxBlendStateFor(PsxBlendMode::Opaque), extras);
         }
     }
 }
@@ -1646,8 +1696,8 @@ bool EnsureLayerPipelines()
     }
     const auto vs =
         CreateLazyShader({kPsxVertSpv, kPsxVertSpvLen, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1});
-    const auto fs = CreateLazyShader(
-        {kPsxLayerFragSpv, kPsxLayerFragSpvLen, SDL_GPU_SHADERSTAGE_FRAGMENT, 3, 2});
+    const auto fs =
+        CreateLazyShader({kPsxFragSpv, kPsxFragSpvLen, SDL_GPU_SHADERSTAGE_FRAGMENT, 3, 2});
     if (!vs || !fs)
     {
         return false;
@@ -1793,8 +1843,10 @@ void WarmConfiguredPipelines()
     // Warm the render formats selected by the session. Targets and particle
     // buffers remain lazy until the corresponding draws have real work.
     const SDL_GPUTextureFormat post_fmt = ScenePostFmt();
-    constexpr std::uint32_t kLightCompositeSamplers = 7U;
+    constexpr std::uint32_t kLightCompositeSamplers = 8U;
+    constexpr std::uint32_t kLightCompositeUbos = 4U;
     constexpr std::uint32_t kFieldEffectsSamplers = 3U;
+    constexpr std::uint32_t kFieldEffectsUbos = 3U;
     constexpr std::uint32_t kModUbos = 2U;
     if (present.LayerIsolationEligible(false, true))
     {
@@ -1809,15 +1861,10 @@ void WarmConfiguredPipelines()
     {
         (void)EnsurePostPipeline(PostPass(PostSlot::LightScene), kLightSceneSpv, kLightSceneSpvLen,
                                  LinearLightFormat(), kLightSceneSamplers, kModUbos);
-        (void)EnsureLightAoPipeline(false);
-        if ((present.light_controls.diorama_details || present.light_controls.modern_shadows) &&
-            present.soft_shadows > 0 && gpu.targets.scene_depth_mrt_supported)
-        {
-            (void)EnsureLightAoPipeline(true);
-        }
+        (void)EnsureLightAoPipeline(true);
         (void)EnsurePostPipeline(PostPass(PostSlot::LightComposite), kLightCompositeSpv,
                                  kLightCompositeSpvLen, post_fmt, kLightCompositeSamplers,
-                                 kModUbos);
+                                 kLightCompositeUbos, BloomMipFormat());
         if (present.radiance_cascades > 0)
         {
             (void)EnsurePostPipeline(PostPass(PostSlot::LightEven), kLightCascadeSpv,
@@ -1828,7 +1875,8 @@ void WarmConfiguredPipelines()
     if (field.Enabled() || present.render_overrides_any)
     {
         (void)EnsurePostPipeline(PostPass(PostSlot::FieldEffects), kFieldEffectsSpv,
-                                 kFieldEffectsSpvLen, post_fmt, kFieldEffectsSamplers, kModUbos);
+                                 kFieldEffectsSpvLen, post_fmt, kFieldEffectsSamplers,
+                                 kFieldEffectsUbos);
     }
     if (field.ambient_particles || field.weather || field.combat_particles || field.spell_particles)
     {
