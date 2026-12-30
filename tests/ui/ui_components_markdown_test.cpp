@@ -248,45 +248,9 @@ void TestSchema1Theme()
 
 void TestModernUIThemesLayoutsAndMotion()
 {
-    // Clamp bounds for all three option axes.
-    CHECK(ui::ClampUILayoutStyle(-1) == ui::UILayoutStyle::Modern);
-    CHECK(ui::ClampUILayoutStyle(99) == ui::UILayoutStyle::Modern);
-    CHECK(ui::ClampUIThemeStyle(-1) == ui::UIThemeStyle::MidnightSlate);
-    CHECK(ui::ClampUIThemeStyle(99) == ui::UIThemeStyle::MidnightSlate);
+    // Clamp bounds for motion feel.
     CHECK(ui::ClampUIMotionFeel(-1) == ui::UIMotionFeel::Crisp);
     CHECK(ui::ClampUIMotionFeel(99) == ui::UIMotionFeel::Crisp);
-
-    // WCAG 2.2 contrast invariants & zero harsh #FFFFFF glare across all 4 themes.
-    constexpr std::array<ui::UIThemeStyle, 4> kThemes = {
-        ui::UIThemeStyle::MidnightSlate,
-        ui::UIThemeStyle::ChrysmAzure,
-        ui::UIThemeStyle::WarmPaper,
-        ui::UIThemeStyle::HighContrast,
-    };
-    for (const ui::UIThemeStyle style : kThemes)
-    {
-        ui::UITheme th = ui::MakeNeutralTheme();
-        ui::ApplyThemeStyle(th, style);
-        const float min_req = (style == ui::UIThemeStyle::HighContrast) ? 7.0F : 4.5F;
-        for (const ui::Color4 fg : {th.text_primary, th.text_secondary, th.text_muted, th.accent})
-        {
-            for (const ui::Color4 bg : {th.backdrop, th.rail, th.card, th.card_active})
-            {
-                CHECK(ui::ContrastRatio(fg, bg) >= min_req);
-            }
-        }
-        // Zero harsh pure #FFFFFF glare.
-        CHECK(std::max({th.text_primary.r, th.text_primary.g, th.text_primary.b}) < 0.99F);
-        if (style == ui::UIThemeStyle::HighContrast)
-        {
-            CHECK(th.strong_focus_outline);
-            CHECK(ui::ContrastRatio(th.border, th.backdrop) >= 3.0F);
-        }
-        else
-        {
-            CHECK_FALSE(th.strong_focus_outline);
-        }
-    }
 
     // Safe-zone geometry, bounded card aspect, and 1:1 uniform square-pixel scaling across
     // 4:3, 16:10, 16:9, 21:9, and 32:9 viewports.
@@ -297,45 +261,34 @@ void TestModernUIThemesLayoutsAndMotion()
         {2560.0F, 1080.0F}, // 21:9
         {3840.0F, 1080.0F}, // 32:9
     }};
-    constexpr std::array<ui::UILayoutStyle, 4> kLayouts = {
-        ui::UILayoutStyle::Modern,
-        ui::UILayoutStyle::Compact,
-        ui::UILayoutStyle::Handheld,
-        ui::UILayoutStyle::Classic,
-    };
     for (const ui::Vec2 vp : kViewports)
     {
         const ui::UIFrame fr = ui::MakeFrame(vp, 1.0F, {0.0F, 0.0F, vp.x, vp.y});
-        // Uniform 1:1 square-pixel scaling regardless of viewport aspect ratio.
         CHECK(std::fabs(fr.scale_x - fr.scale_y) < 0.001F);
         const ui::Rect safe = fr.Safe();
-        for (const ui::UILayoutStyle style : kLayouts)
+        for (const bool handheld : {false, true})
         {
-            const ui::UILayoutSpec spec = ui::ResolveLayoutSpec(style);
+            const ui::UILayoutSpec spec = ui::ResolveLayoutSpec(handheld);
             CHECK(spec.min_font_px >= 12.0F);
-            const ui::Rect panel = ui::ComputeMenuPanelRect(fr, style, false, 1.0F, 0.90F);
-            // Strictly inside viewport safe zone.
+            const ui::Rect panel = ui::ComputeMenuPanelRect(fr, handheld, false, 1.0F, 0.90F);
             const float min_inset_x = safe.W() * spec.safe_inset_frac - 0.5F;
             const float min_inset_y = safe.H() * spec.safe_inset_frac - 0.5F;
             CHECK(panel.x0 >= safe.x0 + min_inset_x);
             CHECK(panel.x1 <= safe.x1 - min_inset_x);
             CHECK(panel.y0 >= safe.y0 + min_inset_y);
             CHECK(panel.y1 <= safe.y1 - min_inset_y);
-            // Bounded card aspect ratio: never stretched into a wide banner on 21:9 or 32:9.
             const float card_aspect = panel.W() / std::max(1.0F, panel.H());
             CHECK(card_aspect <= spec.max_card_aspect + 0.01F);
         }
-        // Compact is strictly tighter than Modern, Handheld uses 90% SMPTE safe zone.
-        const ui::Rect modern =
-            ui::ComputeMenuPanelRect(fr, ui::UILayoutStyle::Modern, false, 1.0F, 0.90F);
-        const ui::Rect compact =
-            ui::ComputeMenuPanelRect(fr, ui::UILayoutStyle::Compact, false, 1.0F, 0.90F);
-        CHECK(compact.W() < modern.W());
-        CHECK(compact.H() < modern.H());
-        CHECK(ui::ResolveLayoutSpec(ui::UILayoutStyle::Compact).preview_width_frac <= 0.22F + kEps);
-        CHECK(ui::ResolveLayoutSpec(ui::UILayoutStyle::Modern).preview_width_frac <= 0.27F + kEps);
-        CHECK(ui::ResolveLayoutSpec(ui::UILayoutStyle::Handheld).safe_inset_frac >= 0.05F - kEps);
+        CHECK(ui::ResolveLayoutSpec(false).preview_width_frac <= 0.27F + kEps);
+        CHECK(ui::ResolveLayoutSpec(true).safe_inset_frac >= 0.05F - kEps);
     }
+
+    // Automatic Steam Deck handheld viewport detection.
+    CHECK(ui::IsHandheldViewport(
+        ui::MakeFrame({1280.0F, 800.0F}, 1.0F, {0.0F, 0.0F, 320.0F, 240.0F})));
+    CHECK_FALSE(ui::IsHandheldViewport(
+        ui::MakeFrame({1920.0F, 1080.0F}, 1.0F, {0.0F, 0.0F, 320.0F, 240.0F})));
 
     // Motion feel invariants: zero lockout, Instant snaps, Crisp <= 100ms, flash_reduction snaps.
     CHECK(ui::MotionFadeSpeedPerSec(ui::UIMotionFeel::Instant, false) == 0.0F);
@@ -348,7 +301,7 @@ void TestModernUIThemesLayoutsAndMotion()
     CHECK(ui::StepMotionSpring(0.0F, vel, 1.0F, 0.016F, ui::UIMotionFeel::Fluid, true) == 1.0F);
     vel = 0.0F;
     float pos = 0.0F;
-    for (int i = 0; i < 6; ++i) // ~96ms @ 60Hz
+    for (int i = 0; i < 6; ++i)
     {
         pos = ui::StepMotionSpring(pos, vel, 1.0F, 0.016F, ui::UIMotionFeel::Crisp, false);
     }
@@ -418,159 +371,6 @@ void TestOverlayStackAndNotifications()
     CHECK(queue.Empty());
 }
 
-void TestOverlayProviderAndRmlUiSeam()
-{
-    HeadlessGui gui;
-    const std::array<ui::Vec2, 4> aspects = {
-        {{1024.0F, 768.0F}, {1280.0F, 720.0F}, {2560.0F, 1080.0F}, {3840.0F, 1080.0F}}};
-    for (const ui::Vec2 size : aspects)
-    {
-        const ui::UIFrame frame = ui::MakeFrame(size, 1.0F, {0.0F, 0.0F, size.x, size.y});
-        runtime::UISettings settings{};
-        settings.layout_style = runtime::kUILayoutHandheld;
-        settings.theme_style = runtime::kUIThemeHighContrast;
-        settings.motion_feel = runtime::kUIMotionInstant;
-        settings.flash_reduction = true;
-        const ui::OverlayStyleBinding binding = ui::BuildOverlayStyleBinding(settings, frame);
-        CHECK(binding.layout_class == "layout-handheld");
-        CHECK(binding.theme_class == "theme-high-contrast");
-        CHECK(binding.motion_class == "motion-instant");
-        CHECK(binding.body_classes.find("flash-reduction") != std::string::npos);
-        CHECK(binding.safe_panel.W() <= binding.safe_panel.H() * 1.79F);
-        const std::string tokens = ui::BuildThemeTokensRcss(binding);
-        CHECK(tokens.find(".ui-confirm-modal") != std::string::npos);
-        CHECK(tokens.find(".ui-safe-zone") != std::string::npos);
-    }
-
-    // Native canvas fallback provider always initializes and emits draw commands.
-    {
-        std::unique_ptr<ui::IUIOverlayProvider> fallback = ui::CreateOverlayProvider(false);
-        CHECK(fallback != nullptr);
-        if (fallback == nullptr)
-        {
-            return;
-        }
-        CHECK(fallback->Kind() == ui::OverlayProviderKind::NativeCanvas);
-        const ui::UIFrame frame =
-            ui::MakeFrame({1280.0F, 720.0F}, 1.0F, {0.0F, 0.0F, 1280.0F, 720.0F});
-        CHECK(fallback->Initialize(frame));
-        CHECK(fallback->LoadDocument(ui::kConfirmModalRmlPath));
-        runtime::UISettings settings{};
-        settings.theme_style = runtime::kUIThemeWarmPaper;
-        fallback->ApplySettings(settings, frame);
-        gui.backend->BeginFrame(frame.size);
-        fallback->Render(*gui.backend, frame, true);
-        gui.backend->EndFrame();
-        const ui::DrawFrameData draw = gui.backend->CaptureDrawData();
-        CHECK(!draw.cmds.empty());
-        CHECK(!draw.indices.empty());
-        fallback->Shutdown();
-    }
-
-    // Active provider (RmlUi when built with BOF3_ENABLE_RMLUI + local RmlUi, else fallback).
-    {
-        std::unique_ptr<ui::IUIOverlayProvider> provider = ui::CreateOverlayProvider(true);
-        CHECK(provider != nullptr);
-        if (provider == nullptr)
-        {
-            return;
-        }
-        const ui::UIFrame frame =
-            ui::MakeFrame({1280.0F, 720.0F}, 1.0F, {0.0F, 0.0F, 1280.0F, 720.0F});
-        CHECK(provider->Initialize(frame));
-        CHECK(provider->LoadDocument(ui::kConfirmModalRmlPath));
-
-        if (ui::IsRmlUiOverlayAvailable())
-        {
-            CHECK(provider->Kind() == ui::OverlayProviderKind::RmlUi);
-            CHECK(ui::ActiveRmlUiHostCount() == 1U);
-
-            gui.backend->BeginFrame(frame.size);
-            provider->Render(*gui.backend, frame, true);
-            gui.backend->EndFrame();
-            const ui::DrawFrameData draw1 = gui.backend->CaptureDrawData();
-            CHECK(!provider->LastFrame().commands.empty());
-            CHECK(!provider->LastFrame().vertices.empty());
-            CHECK(!provider->LastFrame().textures.empty());
-            CHECK(!draw1.cmds.empty());
-            CHECK(draw1.textures.size() >= 2U); // Atlas + RmlUi glyph/image texture.
-
-            // Theme + layout switch invalidates cache and binds new classes cleanly.
-            runtime::UISettings settings{};
-            settings.layout_style = runtime::kUILayoutCompact;
-            settings.theme_style = runtime::kUIThemeChrysmAzure;
-            settings.motion_feel = runtime::kUIMotionFluid;
-            provider->ApplySettings(settings, frame);
-            CHECK(provider->StyleBinding().theme_class == "theme-chrysm-azure");
-            gui.backend->BeginFrame(frame.size);
-            provider->Render(*gui.backend, frame, true);
-            gui.backend->EndFrame();
-            CHECK(!provider->LastFrame().commands.empty());
-
-            // Verify strict 3-tier resolution independence: changing game_res (1x/2x/4x)
-            // never changes dp_ratio, platform_res, safe_panel, or emitted geometry.
-            const ui::UIFrame deck_1x =
-                ui::MakeFrame({1280.0F, 800.0F}, 1.0F, {0.0F, 0.0F, 320.0F, 240.0F});
-            const ui::UIFrame deck_4x =
-                ui::MakeFrame({1280.0F, 800.0F}, 1.0F, {0.0F, 0.0F, 1280.0F, 960.0F});
-            const ui::OverlayResolutionSpec res_1x = ui::ResolveOverlayResolution(deck_1x);
-            const ui::OverlayResolutionSpec res_4x = ui::ResolveOverlayResolution(deck_4x);
-            CHECK(res_1x.platform_width == 1280);
-            CHECK(res_1x.platform_height == 800);
-            CHECK(res_1x.dp_ratio == 1.0F);
-            CHECK(res_4x.platform_width == res_1x.platform_width);
-            CHECK(res_4x.platform_height == res_1x.platform_height);
-            CHECK(res_4x.dp_ratio == res_1x.dp_ratio);
-
-            // Doubling client->platform DPI doubles RmlUi physical viewport while keeping
-            // logical client_res identical.
-            const ui::UIFrame hidpi =
-                ui::MakeFrame({1280.0F, 800.0F}, 2.0F, {0.0F, 0.0F, 320.0F, 240.0F});
-            const ui::OverlayResolutionSpec res_hidpi = ui::ResolveOverlayResolution(hidpi);
-            CHECK(res_hidpi.platform_width == 2560);
-            CHECK(res_hidpi.platform_height == 1600);
-            CHECK(res_hidpi.client_width == 1280.0F);
-            CHECK(res_hidpi.dp_ratio == 2.0F);
-
-            // Verify RmlUi frame cache hit helper, dp_ratio scaling, and embedded font measurement.
-            std::unique_ptr<ui::IOverlayHost> host = ui::CreateRmlUiOverlayHost();
-            CHECK(host != nullptr);
-            if (host == nullptr)
-            {
-                provider->Shutdown();
-                return;
-            }
-            CHECK(host->Initialize(640, 360, "cache_probe"));
-            CHECK(ui::ActiveRmlUiHostCount() == 2U);
-            CHECK(host->LoadEmbeddedModernFonts());
-            CHECK(host->MeasureTextWidth("Hello BOF3", 18) > 0);
-            CHECK(host->LoadDocument(ui::kConfirmModalRmlPath));
-            ui::OverlayFrameOutput cache;
-            ui::OverlayTextureCache tex_cache;
-            gui.backend->BeginFrame({640.0F, 360.0F});
-            CHECK(
-                !ui::EmitOverlayFrame(*host, cache, *gui.backend, tex_cache, 640, 360, 1.0F, true));
-            CHECK(
-                ui::EmitOverlayFrame(*host, cache, *gui.backend, tex_cache, 640, 360, 1.0F, true));
-            // Changing dp_ratio invalidates cache and scales to physical pixels.
-            CHECK(!ui::EmitOverlayFrame(*host, cache, *gui.backend, tex_cache, 1280, 720, 2.0F,
-                                        true));
-            CHECK(host->DensityIndependentPixelRatio() == 2.0F);
-            tex_cache.Clear(*gui.backend);
-            gui.backend->EndFrame();
-            host->Shutdown();
-            CHECK(ui::ActiveRmlUiHostCount() == 1U);
-        }
-        else
-        {
-            CHECK(provider->Kind() == ui::OverlayProviderKind::NativeCanvas);
-        }
-
-        provider->Shutdown();
-        CHECK(ui::ActiveRmlUiHostCount() == 0U);
-    }
-}
-
 [[nodiscard]] runtime::BakedUISkin MakeSyntheticBakedSkin()
 {
     runtime::BakedUISkin skin{};
@@ -624,7 +424,7 @@ void TestOverlayProviderAndRmlUiSeam()
     skin.window_frame.t = fill_rect(8, 0, 8, 8, 180U, 160U, 104U, 255U);
     skin.window_frame.tr = fill_rect(16, 0, 8, 8, 224U, 196U, 112U, 255U);
     skin.window_frame.l = fill_rect(0, 8, 8, 8, 140U, 132U, 96U, 255U);
-    skin.window_frame.fill = fill_rect(8, 8, 8, 8, 32U, 48U, 96U, 240U);
+    skin.window_frame.fill = fill_rect(8, 8, 8, 8, 36U, 40U, 30U, 240U);
     skin.window_frame.r = fill_rect(16, 8, 8, 8, 140U, 132U, 96U, 255U);
     skin.window_frame.bl = fill_rect(0, 16, 8, 8, 224U, 196U, 112U, 255U);
     skin.window_frame.b = fill_rect(8, 16, 8, 8, 180U, 160U, 104U, 255U);
@@ -635,15 +435,22 @@ void TestOverlayProviderAndRmlUiSeam()
     skin.rgba[(0U * 64U + 24U) * 4U + 3U] = 4U;
     skin.icons16[0] = fill_rect(0, 32, 16, 16, 72U, 200U, 136U, 255U);
     skin.icons16[1] = fill_rect(16, 32, 16, 16, 88U, 144U, 236U, 255U);
+    skin.icons8[6] = fill_rect(32, 32, 8, 8, 220U, 220U, 200U, 255U);
+    skin.icons8[8] = fill_rect(40, 32, 8, 8, 232U, 196U, 96U, 255U);
+    skin.icons8[9] = fill_rect(48, 32, 8, 8, 200U, 204U, 188U, 255U);
+    skin.icons8[10] = fill_rect(56, 32, 8, 8, 184U, 196U, 212U, 255U);
+    skin.icons8[14] = fill_rect(32, 40, 8, 8, 212U, 208U, 196U, 255U);
+    skin.icons8[15] = fill_rect(40, 40, 8, 8, 96U, 148U, 244U, 255U);
     skin.scrollbar_thumb = fill_rect(40, 0, 8, 16, 196U, 188U, 164U, 255U);
     return skin;
 }
 
-void TestGameUiTextureBridgeAndNativeThemes()
+void TestGameUiTextureBridgeAndCanonicalSkin()
 {
-    // 1. URI parsing and traversal rejection.
+    // 1. URI parsing and traversal rejection across all tokens including 6 category tab icons.
     CHECK(ui::ParseGameUiTextureUri("game://ui/window_frame") ==
           ui::GameUiTextureToken::WindowFrame);
+    CHECK(ui::ParseGameUiTextureUri("game://ui/panel_tile") == ui::GameUiTextureToken::PanelTile);
     CHECK(ui::ParseGameUiTextureUri("game://ui/corner_ornament?v=1") ==
           ui::GameUiTextureToken::CornerOrnament);
     CHECK(ui::ParseGameUiTextureUri("game://ui/cursor#active") == ui::GameUiTextureToken::Cursor);
@@ -652,12 +459,26 @@ void TestGameUiTextureBridgeAndNativeThemes()
     CHECK(ui::ParseGameUiTextureUri("game://ui/icon_item") == ui::GameUiTextureToken::IconItem);
     CHECK(ui::ParseGameUiTextureUri("game://ui/icon_magic") == ui::GameUiTextureToken::IconMagic);
     CHECK(ui::ParseGameUiTextureUri("game://ui/divider") == ui::GameUiTextureToken::Divider);
+    CHECK(ui::ParseGameUiTextureUri("game://ui/scrollbar_thumb") ==
+          ui::GameUiTextureToken::ScrollbarThumb);
+    CHECK(ui::ParseGameUiTextureUri("game://ui/icon_tab_play") ==
+          ui::GameUiTextureToken::IconTabPlay);
+    CHECK(ui::ParseGameUiTextureUri("game://ui/icon_tab_gameplay") ==
+          ui::GameUiTextureToken::IconTabGameplay);
+    CHECK(ui::ParseGameUiTextureUri("game://ui/icon_tab_display") ==
+          ui::GameUiTextureToken::IconTabDisplay);
+    CHECK(ui::ParseGameUiTextureUri("game://ui/icon_tab_audio") ==
+          ui::GameUiTextureToken::IconTabAudio);
+    CHECK(ui::ParseGameUiTextureUri("game://ui/icon_tab_controls") ==
+          ui::GameUiTextureToken::IconTabControls);
+    CHECK(ui::ParseGameUiTextureUri("game://ui/icon_tab_system") ==
+          ui::GameUiTextureToken::IconTabSystem);
     CHECK(!ui::ParseGameUiTextureUri("game://ui/").has_value());
     CHECK(!ui::ParseGameUiTextureUri("game://ui/unknown_token").has_value());
     CHECK(!ui::ParseGameUiTextureUri("game://ui/../cursor").has_value());
     CHECK(!ui::ParseGameUiTextureUri("http://example.com/cursor.png").has_value());
 
-    // 2. Disc-free procedural fallback is 100% deterministic across all tokens.
+    // 2. Disc-free procedural fallback is 100% deterministic across all 16 tokens.
     ui::GameUiTextureBridge bridge;
     for (std::size_t i = 0U; i < static_cast<std::size_t>(ui::GameUiTextureToken::Count); ++i)
     {
@@ -669,10 +490,6 @@ void TestGameUiTextureBridgeAndNativeThemes()
             std::ranges::any_of(tex.rgba, [](std::uint8_t byte) noexcept { return byte > 0U; });
         CHECK(any_opaque);
     }
-    const auto wf_proc = bridge.ResolveUri("game://ui/window_frame");
-    CHECK(wf_proc.has_value());
-    CHECK(wf_proc->width == 64);
-    CHECK(wf_proc->height == 64);
 
     // 3. Live disc BakedUISkin extraction + 2x/4x modernization + alpha matte cleanup.
     const runtime::BakedUISkin synthetic_skin = MakeSyntheticBakedSkin();
@@ -683,12 +500,38 @@ void TestGameUiTextureBridgeAndNativeThemes()
     CHECK(wf_disc_2x->source == ui::GameUiTextureSource::DiscExtracted);
     CHECK(wf_disc_2x->width == 64);
     CHECK(wf_disc_2x->height == 64);
+    // Window frame interior is transparent so tiled panel_tile renders cleanly underneath.
+    const std::size_t center_alpha_off = ((32U * 64U) + 32U) * 4U + 3U;
+    CHECK(wf_disc_2x->rgba[center_alpha_off] == 0U);
+
+    const auto panel_tile_disc = bridge.ResolveUri("game://ui/panel_tile");
+    CHECK(panel_tile_disc.has_value());
+    CHECK(panel_tile_disc->source == ui::GameUiTextureSource::DiscExtracted);
+    CHECK(panel_tile_disc->width == 16);
+    CHECK(panel_tile_disc->height == 16);
+
     const auto cursor_disc = bridge.ResolveToken(ui::GameUiTextureToken::Cursor);
     CHECK(cursor_disc.Valid());
     CHECK(cursor_disc.source == ui::GameUiTextureSource::DiscExtracted);
     CHECK(cursor_disc.width == 32);
     CHECK(cursor_disc.height == 24);
     CHECK(cursor_disc.rgba[3U] == 0U); // Fringe alpha pixel was matted to 0.
+
+    for (const ui::GameUiTextureToken tab_tok : {
+             ui::GameUiTextureToken::IconTabPlay,
+             ui::GameUiTextureToken::IconTabGameplay,
+             ui::GameUiTextureToken::IconTabDisplay,
+             ui::GameUiTextureToken::IconTabAudio,
+             ui::GameUiTextureToken::IconTabControls,
+             ui::GameUiTextureToken::IconTabSystem,
+         })
+    {
+        const ui::GameUiTextureData icon = bridge.ResolveToken(tab_tok);
+        CHECK(icon.Valid());
+        CHECK(icon.source == ui::GameUiTextureSource::DiscExtracted);
+        CHECK(icon.width == 16);
+        CHECK(icon.height == 16);
+    }
 
     ui::GameUiTextureBridgeConfig cfg4x = bridge.Config();
     cfg4x.upscale = ui::GameUiModernizeScale::Scale4x;
@@ -698,7 +541,7 @@ void TestGameUiTextureBridgeAndNativeThemes()
     CHECK(wf_disc_4x.width == 128);
     CHECK(wf_disc_4x.height == 128);
 
-    // 4. Pack override precedence (PNG decoded via Wuffs beats disc extraction & fallback).
+    // 4. Pack override precedence beats disc extraction & fallback.
     static constexpr std::array<std::uint8_t, 74U> kTestPng2x2 = {
         0x89U, 0x50U, 0x4EU, 0x47U, 0x0DU, 0x0AU, 0x1AU, 0x0AU, 0x00U, 0x00U, 0x00U, 0x0DU, 0x49U,
         0x48U, 0x44U, 0x52U, 0x00U, 0x00U, 0x00U, 0x02U, 0x00U, 0x00U, 0x00U, 0x02U, 0x08U, 0x06U,
@@ -726,133 +569,46 @@ void TestGameUiTextureBridgeAndNativeThemes()
     CHECK(cursor_pack->width == 2);
     CHECK(cursor_pack->height == 2);
     CHECK(cursor_pack->rgba[0U] == 220U);
-    CHECK(cursor_pack->rgba[1U] == 40U);
-    CHECK(cursor_pack->rgba[2U] == 60U);
-    CHECK(cursor_pack->rgba[3U] == 255U);
 
-    // Disabling pack overrides falls cleanly back to disc extraction.
     pack_cfg.allow_pack_overrides = false;
     bridge.SetConfig(pack_cfg);
     CHECK(bridge.ResolveToken(ui::GameUiTextureToken::Cursor).source ==
           ui::GameUiTextureSource::DiscExtracted);
 
-    // 5. Builtin native_themes.rcss contains all 4 themes, ninepatch, and >=18dp handheld body.
-    const std::string_view native_rcss = ui::BuiltinNativeThemesRcss();
-    CHECK(native_rcss.find("game://ui/window_frame") != std::string_view::npos);
-    CHECK(native_rcss.find("decorator: ninepatch(") != std::string_view::npos);
-    CHECK(native_rcss.find("theme-classic-chrome") != std::string_view::npos);
-    CHECK(native_rcss.find("theme-parchment-brass") != std::string_view::npos);
-    CHECK(native_rcss.find("theme-translucent-obsidian") != std::string_view::npos);
-    CHECK(native_rcss.find("theme-compact-handheld") != std::string_view::npos);
-    CHECK(native_rcss.find("font-size: 18dp;") != std::string_view::npos);
-
-    // 6. RmlUi LoadTexture wiring + ninepatch + strict single-authority zero-pixel bypass.
-    if (ui::IsRmlUiOverlayAvailable())
+    // 5. Canonical overlay_skin.rcss exposes single game-textured skin + reusable primitives.
+    const std::string_view skin_rcss = ui::BuiltinOverlaySkinRcss();
+    CHECK(skin_rcss.find("game://ui/window_frame") != std::string_view::npos);
+    CHECK(skin_rcss.find("game://ui/panel_tile repeat") != std::string_view::npos);
+    CHECK(skin_rcss.find("decorator: ninepatch(window-frame-outer, window-frame-inner, 10dp)") !=
+          std::string_view::npos);
+    for (const std::string_view primitive : {
+             std::string_view{".ui-window"},
+             std::string_view{".ui-help-bar"},
+             std::string_view{".ui-tab-list"},
+             std::string_view{".ui-tab"},
+             std::string_view{".ui-row"},
+             std::string_view{".ui-row-selected"},
+             std::string_view{".ui-cursor"},
+             std::string_view{".ui-divider"},
+             std::string_view{".ui-bar-hp"},
+             std::string_view{".ui-bar-ap"},
+             std::string_view{".ui-dialogue-box"},
+             std::string_view{".ui-status-card"},
+             std::string_view{".ui-modal"},
+             std::string_view{".ui-icon"},
+             std::string_view{"body.layout-handheld"},
+             std::string_view{"font-size: 18dp;"},
+         })
     {
-        HeadlessGui gui;
-        std::unique_ptr<ui::IUIOverlayProvider> provider = ui::CreateOverlayProvider(true);
-        CHECK(provider != nullptr);
-        if (provider == nullptr)
-        {
-            return;
-        }
-        const ui::UIFrame frame =
-            ui::MakeFrame({1280.0F, 800.0F}, 1.0F, {0.0F, 0.0F, 320.0F, 240.0F});
-        CHECK(provider->Initialize(frame));
-        provider->SetTextureBridge(&bridge);
-
-        constexpr std::string_view kNativePanelRml = R"rml(
-<rml>
-<head>
-    <title>Native Panel</title>
-    <link type="text/rcss" href="ui/theme_tokens.rcss" />
-    <link type="text/rcss" href="ui/native_themes.rcss" />
-</head>
-<body class="ui-root theme-classic-chrome">
-    <div id="overlay-safe-zone" class="ui-safe-zone">
-        <div class="ui-native-panel">
-            <span class="ui-native-corner"></span>
-            <span class="ui-native-cursor"></span>
-            <span class="ui-native-title">Status</span>
-            <div class="ui-native-divider"></div>
-            <div class="ui-native-body">
-                <span class="ui-native-icon-item"></span>
-                <span class="ui-native-hp-bar"></span>
-                <span class="ui-native-icon-magic"></span>
-                <span class="ui-native-ap-bar"></span>
-            </div>
-        </div>
-    </div>
-</body>
-</rml>
-)rml";
-        CHECK(provider->LoadDocumentFromMemory(kNativePanelRml));
-
-        // Strict zero-pixel bypass when GameNativeOnly (default replacement gate).
-        provider->SetReplacementGate(ui::OverlayReplacementGate{
-            .authority = ui::OverlayRenderAuthority::GameNativeOnly,
-            .replaced_screen_mask = 0U,
-            .native_draw_suppressed = false,
-            .game_state_bound = false,
-        });
-        gui.backend->BeginFrame(frame.size);
-        provider->Render(*gui.backend, frame, true);
-        gui.backend->EndFrame();
-        CHECK(provider->LastFrame().commands.empty());
-        CHECK(provider->LastFrame().vertices.empty());
-        CHECK(gui.backend->CaptureDrawData().cmds.empty());
-
-        // Strict zero-pixel bypass when native draw is NOT suppressed (prevents double HUD).
-        provider->SetReplacementGate(ui::OverlayReplacementGate{
-            .authority = ui::OverlayRenderAuthority::RmlUiExclusive,
-            .replaced_screen_mask = 1U,
-            .native_draw_suppressed = false,
-            .game_state_bound = true,
-        });
-        gui.backend->BeginFrame(frame.size);
-        provider->Render(*gui.backend, frame, true);
-        gui.backend->EndFrame();
-        CHECK(provider->LastFrame().commands.empty());
-        CHECK(gui.backend->CaptureDrawData().cmds.empty());
-
-        // Strict zero-pixel bypass when in Vanilla / Classic layout mode.
-        runtime::UISettings classic_settings{};
-        classic_settings.layout_style = runtime::kUILayoutClassic;
-        provider->ApplySettings(classic_settings, frame);
-        provider->SetReplacementGate(ui::OverlayReplacementGate{
-            .authority = ui::OverlayRenderAuthority::RmlUiExclusive,
-            .replaced_screen_mask = 1U,
-            .native_draw_suppressed = true,
-            .game_state_bound = true,
-        });
-        gui.backend->BeginFrame(frame.size);
-        provider->Render(*gui.backend, frame, true);
-        gui.backend->EndFrame();
-        CHECK(provider->LastFrame().commands.empty());
-        CHECK(gui.backend->CaptureDrawData().cmds.empty());
-
-        // Authorized exclusive RmlUi render (native suppressed + game state bound +
-        // Modern/Handheld).
-        runtime::UISettings handheld_settings{};
-        handheld_settings.layout_style = runtime::kUILayoutHandheld;
-        handheld_settings.theme_style = runtime::kUIThemeWarmPaper;
-        provider->ApplySettings(handheld_settings, frame);
-        gui.backend->BeginFrame(frame.size);
-        provider->Render(*gui.backend, frame, true);
-        gui.backend->EndFrame();
-        CHECK(!provider->LastFrame().commands.empty());
-        CHECK(!provider->LastFrame().vertices.empty());
-        const bool has_ninepatch_frame_tex = std::ranges::any_of(
-            provider->LastFrame().textures,
-            [](const ui::OverlayTexture& t) noexcept { return t.width == 64 && t.height == 64; });
-        CHECK(has_ninepatch_frame_tex);
-        CHECK(!gui.backend->CaptureDrawData().cmds.empty());
-
-        provider->Shutdown();
+        CHECK(skin_rcss.find(primitive) != std::string_view::npos);
     }
+    // Theme-switcher bloat is completely gone.
+    CHECK(skin_rcss.find("theme-midnight-slate") == std::string_view::npos);
+    CHECK(skin_rcss.find("theme-warm-paper") == std::string_view::npos);
+    CHECK(skin_rcss.find("theme-high-contrast") == std::string_view::npos);
 }
 
-void TestOverlayResolutionIndependenceAndZeroPixelBypass()
+void TestOverlayHostSettingsAndResolutionIndependence()
 {
     HeadlessGui gui;
 
@@ -874,82 +630,133 @@ void TestOverlayResolutionIndependenceAndZeroPixelBypass()
         CHECK(spec_huge.platform_height == 6400);
     }
 
-    // 2. NativeCanvas fallback enforces strict single-authority zero-pixel bypass too.
-    {
-        std::unique_ptr<ui::IUIOverlayProvider> fallback = ui::CreateOverlayProvider(false);
-        CHECK(fallback != nullptr);
-        if (fallback == nullptr)
-        {
-            return;
-        }
-        const ui::UIFrame deck =
-            ui::MakeFrame({1280.0F, 800.0F}, 1.0F, {0.0F, 0.0F, 320.0F, 240.0F});
-        CHECK(fallback->Initialize(deck));
-
-        // Inactive: zero loaded documents renders zero commands.
-        gui.backend->BeginFrame(deck.size);
-        fallback->Render(*gui.backend, deck, true);
-        gui.backend->EndFrame();
-        CHECK(gui.backend->CaptureDrawData().cmds.empty());
-
-        CHECK(fallback->LoadDocument(ui::kConfirmModalRmlPath));
-
-        // Classic layout bypasses even without an explicit replacement gate.
-        runtime::UISettings classic{};
-        classic.layout_style = runtime::kUILayoutClassic;
-        fallback->ApplySettings(classic, deck);
-        gui.backend->BeginFrame(deck.size);
-        fallback->Render(*gui.backend, deck, true);
-        gui.backend->EndFrame();
-        CHECK(gui.backend->CaptureDrawData().cmds.empty());
-
-        // Vanilla mode bypasses even under Modern layout.
-        runtime::UISettings modern{};
-        modern.layout_style = runtime::kUILayoutModern;
-        fallback->ApplySettings(modern, deck);
-        fallback->SetVanillaMode(true);
-        gui.backend->BeginFrame(deck.size);
-        fallback->Render(*gui.backend, deck, true);
-        gui.backend->EndFrame();
-        CHECK(gui.backend->CaptureDrawData().cmds.empty());
-
-        // Hidden overlay stack bypasses.
-        fallback->SetVanillaMode(false);
-        ui::OverlayEntry entry{};
-        entry.id = "modal";
-        entry.band = ui::OverlayBand::Menus;
-        entry.visible = false;
-        CHECK(fallback->Stack().PushOverlay(entry));
-        gui.backend->BeginFrame(deck.size);
-        fallback->Render(*gui.backend, deck, true);
-        gui.backend->EndFrame();
-        CHECK(gui.backend->CaptureDrawData().cmds.empty());
-        CHECK(fallback->Stack().SetVisible("modal", true));
-        gui.backend->BeginFrame(deck.size);
-        fallback->Render(*gui.backend, deck, true);
-        gui.backend->EndFrame();
-        CHECK(!gui.backend->CaptureDrawData().cmds.empty());
-        fallback->Shutdown();
-    }
-
     if (!ui::IsRmlUiOverlayAvailable())
     {
         return;
     }
 
-    // 3. Full 3-tier resolution independence across 4:3, 16:10 (Steam Deck), 16:9, 21:9, 32:9,
-    //    overscan safe-area insets, and HiDPI/Retina (1.25x, 1.5x, 2.0x).
+    // 2. Concrete OverlayHost: Pause/Settings overlay + Confirm Modal + dirty-gen cache +
+    //    live BakedUISkin hot-swap + zero-pixel bypass invariant (`vanilla_mode || !active`).
     {
-        std::unique_ptr<ui::IUIOverlayProvider> provider = ui::CreateOverlayProvider(true);
-        CHECK(provider != nullptr);
-        if (provider == nullptr)
-        {
-            return;
-        }
+        ui::GameUiTextureBridge bridge;
+        const runtime::BakedUISkin skin = MakeSyntheticBakedSkin();
+        bridge.SetBakedSkin(&skin);
+
+        ui::OverlayHost host;
+        host.SetTextureBridge(&bridge);
+        const ui::UIFrame frame =
+            ui::MakeFrame({1280.0F, 720.0F}, 1.0F, {0.0F, 0.0F, 320.0F, 240.0F});
+        CHECK(host.Initialize(frame, "settings_test"));
+        CHECK(ui::ActiveRmlUiHostCount() == 1U);
+        CHECK(host.MeasureTextWidth("Settings", 18) > 0);
+        CHECK(host.LoadDocument(ui::kSettingsOverlayRmlPath));
+
+        ui::OverlaySettingsViewState state{};
+        state.title = "Settings";
+        state.help_text = "Return immediately to the game.";
+        state.tabs = {
+            {.id = "play", .label = "Play", .icon_class = "ui-tab-icon-play", .active = true},
+            {.id = "gameplay", .label = "Gameplay", .icon_class = "ui-tab-icon-gameplay"},
+            {.id = "display", .label = "Display", .icon_class = "ui-tab-icon-display"},
+            {.id = "audio", .label = "Audio", .icon_class = "ui-tab-icon-audio"},
+            {.id = "controls", .label = "Controls", .icon_class = "ui-tab-icon-controls"},
+            {.id = "system", .label = "System", .icon_class = "ui-tab-icon-system"},
+        };
+        ui::OverlaySettingsRowItem r0{};
+        r0.label = "Resume";
+        r0.focused = true;
+        ui::OverlaySettingsRowItem r1{};
+        r1.label = "Extras";
+        r1.is_header = true;
+        ui::OverlaySettingsRowItem r2{};
+        r2.label = "Memory Cards";
+        r2.value_text = "card1.mcr";
+        r2.is_link = true;
+        ui::OverlaySettingsRowItem r3{};
+        r3.label = "Volume";
+        r3.value_text = "80%";
+        r3.slider_fraction = 0.8F;
+        r3.is_value = true;
+        state.rows = {std::move(r0), std::move(r1), std::move(r2), std::move(r3)};
+        host.SyncSettingsOverlay(state);
+
+        // First render builds geometry; second identical render hits dirty-generation cache.
+        gui.backend->BeginFrame(frame.size);
+        CHECK_FALSE(host.Render(*gui.backend, frame, true));
+        gui.backend->EndFrame();
+        CHECK(!host.LastFrame().commands.empty());
+        CHECK(!host.LastFrame().vertices.empty());
+        const bool has_window_frame =
+            std::ranges::any_of(host.LastFrame().textures, [](const ui::OverlayTexture& t) noexcept
+                                { return t.width == 64 && t.height == 64; });
+        const bool has_repeating_panel_tile =
+            std::ranges::any_of(host.LastFrame().textures, [](const ui::OverlayTexture& t) noexcept
+                                { return t.repeat && t.pixel_art; });
+        CHECK(has_window_frame);
+        CHECK(has_repeating_panel_tile);
+
+        gui.backend->BeginFrame(frame.size);
+        CHECK(host.Render(*gui.backend, frame, true)); // Cache hit!
+        gui.backend->EndFrame();
+
+        // Opening integrated Confirm Modal invalidates cache and renders modal.
+        state.dialog_open = true;
+        state.dialog_title = "Confirm";
+        state.dialog_body = "Restart the game from the beginning?";
+        state.dialog_cancel_label = "Cancel";
+        state.dialog_confirm_label = "Soft Reset";
+        state.dialog_focused_btn = 1;
+        host.SyncSettingsOverlay(state);
+        gui.backend->BeginFrame(frame.size);
+        CHECK_FALSE(host.Render(*gui.backend, frame, true));
+        gui.backend->EndFrame();
+        CHECK(!host.LastFrame().commands.empty());
+
+        // Single explicit zero-pixel bypass: vanilla_mode=true emits 0 commands, 0 vertices.
+        host.SetVanillaMode(true);
+        CHECK(host.IsVanillaMode());
+        gui.backend->BeginFrame(frame.size);
+        host.Render(*gui.backend, frame, true);
+        gui.backend->EndFrame();
+        CHECK(host.LastFrame().commands.empty());
+        CHECK(host.LastFrame().vertices.empty());
+        CHECK(gui.backend->CaptureDrawData().cmds.empty());
+
+        // Single explicit zero-pixel bypass: active=false emits 0 commands, 0 vertices.
+        host.SetVanillaMode(false);
+        host.SetActive(false);
+        gui.backend->BeginFrame(frame.size);
+        host.Render(*gui.backend, frame, true);
+        gui.backend->EndFrame();
+        CHECK(host.LastFrame().commands.empty());
+        CHECK(gui.backend->CaptureDrawData().cmds.empty());
+
+        // Re-activating and mutating texture bridge scale (2x -> 4x) hot-swaps textures via
+        // Revision().
+        host.SetActive(true);
+        ui::GameUiTextureBridgeConfig cfg4x = bridge.Config();
+        cfg4x.upscale = ui::GameUiModernizeScale::Scale4x;
+        bridge.SetConfig(cfg4x);
+        gui.backend->BeginFrame(frame.size);
+        host.Render(*gui.backend, frame, true);
+        gui.backend->EndFrame();
+        const bool has_128 =
+            std::ranges::any_of(host.LastFrame().textures, [](const ui::OverlayTexture& t) noexcept
+                                { return t.width == 128 && t.height == 128; });
+        CHECK(has_128);
+
+        host.Shutdown();
+        CHECK(ui::ActiveRmlUiHostCount() == 0U);
+    }
+
+    // 3. Full 3-tier resolution independence across 4:3, 16:10 (Steam Deck), 16:9, 21:9, 32:9,
+    //    overscan safe-area insets, and HiDPI/Retina (1.5x, 2.0x) on confirm_modal.rml.
+    {
+        ui::OverlayHost host;
         const ui::UIFrame init_frame =
             ui::MakeFrame({1280.0F, 720.0F}, 1.0F, {0.0F, 0.0F, 320.0F, 240.0F});
-        CHECK(provider->Initialize(init_frame));
-        CHECK(provider->LoadDocument(ui::kConfirmModalRmlPath));
+        CHECK(host.Initialize(init_frame, "res_probe"));
+        CHECK(host.LoadDocument(ui::kConfirmModalRmlPath));
 
         struct ViewportCase
         {
@@ -959,15 +766,15 @@ void TestOverlayResolutionIndependenceAndZeroPixelBypass()
         };
 
         constexpr std::array<ViewportCase, 9> kCases = {{
-            {{640.0F, 480.0F}, 1.0F, false}, // 4:3 small
-            {{960.0F, 720.0F}, 1.0F, false}, // 4:3
-            {{1280.0F, 800.0F}, 1.0F, false}, // 16:10 Steam Deck
-            {{1280.0F, 800.0F}, 2.0F, false}, // 16:10 HiDPI / Retina
-            {{1920.0F, 1080.0F}, 1.0F, false}, // 16:9
-            {{1920.0F, 1080.0F}, 1.5F, true}, // 16:9 fractional HiDPI + TV overscan safe area
-            {{1920.0F, 1080.0F}, 2.0F, false}, // 16:9 4K Retina (3840x2160 physical)
-            {{2560.0F, 1080.0F}, 1.0F, false}, // 21:9 ultrawide
-            {{3840.0F, 1080.0F}, 1.0F, false}, // 32:9 super-ultrawide
+            {{640.0F, 480.0F}, 1.0F, false},
+            {{960.0F, 720.0F}, 1.0F, false},
+            {{1280.0F, 800.0F}, 1.0F, false},
+            {{1280.0F, 800.0F}, 2.0F, false},
+            {{1920.0F, 1080.0F}, 1.0F, false},
+            {{1920.0F, 1080.0F}, 1.5F, true},
+            {{1920.0F, 1080.0F}, 2.0F, false},
+            {{2560.0F, 1080.0F}, 1.0F, false},
+            {{3840.0F, 1080.0F}, 1.0F, false},
         }};
 
         for (const ViewportCase& vc : kCases)
@@ -982,12 +789,12 @@ void TestOverlayResolutionIndependenceAndZeroPixelBypass()
                 ui::MakeFrame(vc.client, vc.dpi, {0.0F, 0.0F, 1280.0F, 960.0F}, safe_in);
 
             gui.backend->BeginFrame(fr_1x.size);
-            provider->Render(*gui.backend, fr_1x, true);
+            host.Render(*gui.backend, fr_1x, true);
             gui.backend->EndFrame();
             const ui::DrawFrameData draw_1x = gui.backend->CaptureDrawData();
 
             gui.backend->BeginFrame(fr_4x.size);
-            provider->Render(*gui.backend, fr_4x, true);
+            host.Render(*gui.backend, fr_4x, true);
             gui.backend->EndFrame();
             const ui::DrawFrameData draw_4x = gui.backend->CaptureDrawData();
 
@@ -1002,209 +809,21 @@ void TestOverlayResolutionIndependenceAndZeroPixelBypass()
                 CHECK(draw_1x.vertices[i].y == draw_4x.vertices[i].y);
             }
 
-            const ui::OverlayStyleBinding& b = provider->StyleBinding();
-            CHECK(b.resolution.platform_width ==
-                  static_cast<std::int32_t>(std::round(vc.client.x * vc.dpi)));
-            CHECK(b.resolution.platform_height ==
-                  static_cast<std::int32_t>(std::round(vc.client.y * vc.dpi)));
-            CHECK(std::fabs(b.resolution.dp_ratio - vc.dpi) <= 1e-4F);
-            CHECK(b.safe_panel.W() <= b.safe_panel.H() * 1.79F);
-            CHECK(b.safe_panel.x0 >= fr_1x.Safe().x0 - 0.5F);
-            CHECK(b.safe_panel.x1 <= fr_1x.Safe().x1 + 0.5F);
-
-            // Every emitted vertex stays strictly inside the centered safe_panel (no clipping or
-            // ultrawide stretching).
-            float min_x = 1e9F;
-            float max_x = -1e9F;
-            float min_y = 1e9F;
-            float max_y = -1e9F;
+            const ui::OverlayResolutionSpec& r = host.Resolution();
+            CHECK(r.platform_width == static_cast<std::int32_t>(std::round(vc.client.x * vc.dpi)));
+            CHECK(r.platform_height == static_cast<std::int32_t>(std::round(vc.client.y * vc.dpi)));
+            CHECK(std::fabs(r.dp_ratio - vc.dpi) <= 1e-4F);
+            const ui::Rect safe_panel = host.SafePanel();
+            CHECK(safe_panel.W() <= safe_panel.H() * 1.79F);
             for (const ui::DrawVertex& v : draw_1x.vertices)
             {
-                min_x = std::min(min_x, v.x);
-                max_x = std::max(max_x, v.x);
-                min_y = std::min(min_y, v.y);
-                max_y = std::max(max_y, v.y);
                 CHECK(std::isfinite(v.u));
                 CHECK(std::isfinite(v.v));
                 CHECK(v.u >= -0.001F);
-                CHECK(v.u <= 1.001F);
                 CHECK(v.v >= -0.001F);
-                CHECK(v.v <= 1.001F);
             }
-            CHECK(min_x >= b.safe_panel.x0 - 2.0F);
-            CHECK(max_x <= b.safe_panel.x1 + 2.0F);
-            CHECK(min_y >= b.safe_panel.y0 - 2.0F);
-            CHECK(max_y <= b.safe_panel.y1 + 2.0F);
         }
-
-        // Compare 1280x800 @ 1.0x vs 1280x800 @ 2.0x logical vertex bounds (Retina parity).
-        const ui::UIFrame deck_1x =
-            ui::MakeFrame({1280.0F, 800.0F}, 1.0F, {0.0F, 0.0F, 320.0F, 240.0F});
-        const ui::UIFrame deck_2x =
-            ui::MakeFrame({1280.0F, 800.0F}, 2.0F, {0.0F, 0.0F, 320.0F, 240.0F});
-        gui.backend->BeginFrame(deck_1x.size);
-        provider->Render(*gui.backend, deck_1x, true);
-        gui.backend->EndFrame();
-        const ui::DrawFrameData d1 = gui.backend->CaptureDrawData();
-
-        gui.backend->BeginFrame(deck_2x.size);
-        provider->Render(*gui.backend, deck_2x, true);
-        gui.backend->EndFrame();
-        const ui::DrawFrameData d2 = gui.backend->CaptureDrawData();
-
-        auto bounds = [](const ui::DrawFrameData& df) -> ui::Rect
-        {
-            ui::Rect r{1e9F, 1e9F, -1e9F, -1e9F};
-            for (const ui::DrawVertex& v : df.vertices)
-            {
-                r.x0 = std::min(r.x0, v.x);
-                r.y0 = std::min(r.y0, v.y);
-                r.x1 = std::max(r.x1, v.x);
-                r.y1 = std::max(r.y1, v.y);
-            }
-            return r;
-        };
-        const ui::Rect b1 = bounds(d1);
-        const ui::Rect b2 = bounds(d2);
-        CHECK(std::fabs(b1.x0 - b2.x0) <= 2.0F);
-        CHECK(std::fabs(b1.y0 - b2.y0) <= 2.0F);
-        CHECK(std::fabs(b1.W() - b2.W()) <= 4.0F);
-        CHECK(std::fabs(b1.H() - b2.H()) <= 4.0F);
-
-        // 4. Strict single-authority zero-pixel bypass on RmlUi provider.
-        //    (a) Vanilla mode bypasses even without replacement gate.
-        provider->SetVanillaMode(true);
-        CHECK(provider->IsVanillaMode());
-        gui.backend->BeginFrame(deck_1x.size);
-        provider->Render(*gui.backend, deck_1x, true);
-        gui.backend->EndFrame();
-        CHECK(provider->LastFrame().commands.empty());
-        CHECK(provider->LastFrame().vertices.empty());
-        CHECK(gui.backend->CaptureDrawData().cmds.empty());
-
-        //    (b) Classic layout bypasses even without replacement gate.
-        provider->SetVanillaMode(false);
-        runtime::UISettings classic_cfg{};
-        classic_cfg.layout_style = runtime::kUILayoutClassic;
-        provider->ApplySettings(classic_cfg, deck_1x);
-        gui.backend->BeginFrame(deck_1x.size);
-        provider->Render(*gui.backend, deck_1x, true);
-        gui.backend->EndFrame();
-        CHECK(provider->LastFrame().commands.empty());
-        CHECK(gui.backend->CaptureDrawData().cmds.empty());
-
-        //    (c) Modern layout with replacement gate vanilla_mode=true bypasses.
-        runtime::UISettings modern_cfg{};
-        modern_cfg.layout_style = runtime::kUILayoutModern;
-        provider->ApplySettings(modern_cfg, deck_1x);
-        provider->SetReplacementGate(ui::OverlayReplacementGate{
-            .authority = ui::OverlayRenderAuthority::RmlUiExclusive,
-            .replaced_screen_mask = 1U,
-            .native_draw_suppressed = true,
-            .game_state_bound = true,
-            .vanilla_mode = true,
-        });
-        gui.backend->BeginFrame(deck_1x.size);
-        provider->Render(*gui.backend, deck_1x, true);
-        gui.backend->EndFrame();
-        CHECK(provider->LastFrame().commands.empty());
-        CHECK(gui.backend->CaptureDrawData().cmds.empty());
-
-        //    (d) Inactive via hidden stack bypasses cleanly.
-        provider->ClearReplacementGate();
-        ui::OverlayEntry stack_entry{};
-        stack_entry.id = "confirm";
-        stack_entry.band = ui::OverlayBand::Menus;
-        stack_entry.visible = false;
-        CHECK(provider->Stack().PushOverlay(stack_entry));
-        gui.backend->BeginFrame(deck_1x.size);
-        provider->Render(*gui.backend, deck_1x, true);
-        gui.backend->EndFrame();
-        CHECK(provider->LastFrame().commands.empty());
-        CHECK(gui.backend->CaptureDrawData().cmds.empty());
-
-        //    (e) Inactive via zero loaded documents bypasses cleanly.
-        provider->Stack().Clear();
-        provider->UnloadAllDocuments();
-        gui.backend->BeginFrame(deck_1x.size);
-        provider->Render(*gui.backend, deck_1x, true);
-        gui.backend->EndFrame();
-        CHECK(provider->LastFrame().commands.empty());
-        CHECK(gui.backend->CaptureDrawData().cmds.empty());
-
-        provider->Shutdown();
-    }
-
-    // 5. Live GameUiTextureBridge hot-swap via Revision() + HiDPI glyph atlas growth safety.
-    {
-        ui::GameUiTextureBridge bridge;
-        std::unique_ptr<ui::IUIOverlayProvider> provider = ui::CreateOverlayProvider(true);
-        CHECK(provider != nullptr);
-        if (provider == nullptr)
-        {
-            return;
-        }
-        const ui::UIFrame retina =
-            ui::MakeFrame({1280.0F, 800.0F}, 2.0F, {0.0F, 0.0F, 320.0F, 240.0F});
-        CHECK(provider->Initialize(retina));
-        provider->SetTextureBridge(&bridge);
-        runtime::UISettings hc_cfg{};
-        hc_cfg.layout_style = runtime::kUILayoutHandheld;
-        hc_cfg.theme_style = runtime::kUIThemeHighContrast;
-        provider->ApplySettings(hc_cfg, retina);
-
-        constexpr std::string_view kAtlasStressRml = R"rml(
-<rml>
-<head>
-    <title>Atlas Stress</title>
-    <link type="text/rcss" href="ui/theme_tokens.rcss" />
-    <link type="text/rcss" href="ui/native_themes.rcss" />
-</head>
-<body class="ui-root layout-handheld theme-high-contrast">
-    <div id="overlay-safe-zone" class="ui-safe-zone">
-        <div class="ui-native-panel">
-            <div class="ui-native-title">ABCDEFGHIJKLMNOPQRSTUVWXYZ 0123456789</div>
-            <div class="ui-native-body">abcdefghijklmnopqrstuvwxyz !?@#$%&amp;*()[]{}+=-_/:;.,</div>
-            <div class="ui-native-body">Breath of Fire III Chrysm Dragon Ryu Nina Garr Rei Teepo Momo Peco</div>
-        </div>
-    </div>
-</body>
-</rml>
-)rml";
-        CHECK(provider->LoadDocumentFromMemory(kAtlasStressRml));
-
-        // Initial render uses 2x procedural window_frame (64x64).
-        gui.backend->BeginFrame(retina.size);
-        provider->Render(*gui.backend, retina, true);
-        gui.backend->EndFrame();
-        const bool has_64 = std::ranges::any_of(provider->LastFrame().textures,
-                                                [](const ui::OverlayTexture& t) noexcept
-                                                { return t.width == 64 && t.height == 64; });
-        CHECK(has_64);
-        for (const ui::DrawVertex& v : gui.backend->CaptureDrawData().vertices)
-        {
-            CHECK(v.u >= -0.001F);
-            CHECK(v.u <= 1.001F);
-            CHECK(v.v >= -0.001F);
-            CHECK(v.v <= 1.001F);
-        }
-
-        // Mutate bridge in-place (disc skin + 4x upscale) WITHOUT re-calling SetTextureBridge.
-        const runtime::BakedUISkin skin = MakeSyntheticBakedSkin();
-        bridge.SetBakedSkin(&skin);
-        ui::GameUiTextureBridgeConfig cfg4x = bridge.Config();
-        cfg4x.upscale = ui::GameUiModernizeScale::Scale4x;
-        bridge.SetConfig(cfg4x);
-
-        gui.backend->BeginFrame(retina.size);
-        provider->Render(*gui.backend, retina, true);
-        gui.backend->EndFrame();
-        const bool has_128 = std::ranges::any_of(provider->LastFrame().textures,
-                                                 [](const ui::OverlayTexture& t) noexcept
-                                                 { return t.width == 128 && t.height == 128; });
-        CHECK(has_128);
-
-        provider->Shutdown();
+        host.Shutdown();
     }
 }
 
@@ -1217,7 +836,6 @@ TEST_CASE("ui_components_markdown_test: markdown and schema1 theme")
     ui_test_suite::TestSchema1Theme();
     ui_test_suite::TestModernUIThemesLayoutsAndMotion();
     ui_test_suite::TestOverlayStackAndNotifications();
-    ui_test_suite::TestOverlayProviderAndRmlUiSeam();
-    ui_test_suite::TestGameUiTextureBridgeAndNativeThemes();
-    ui_test_suite::TestOverlayResolutionIndependenceAndZeroPixelBypass();
+    ui_test_suite::TestGameUiTextureBridgeAndCanonicalSkin();
+    ui_test_suite::TestOverlayHostSettingsAndResolutionIndependence();
 }

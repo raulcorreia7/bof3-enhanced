@@ -1004,13 +1004,18 @@ struct CornerRef
     const FieldMotion::PreProjVertex* preproj = nullptr;
 };
 
+std::size_t BucketIndex(std::uint64_t key, std::size_t count) noexcept
+{
+    return static_cast<std::size_t>(((key * 0x9E3779B97F4A7C15ULL) >> 53U) & (count - 1U));
+}
+
 CornerRef PreviousCorner(const FieldMotion::Page& page, std::uint64_t key, std::uint32_t space)
 {
     if (page.corner_heads.empty())
     {
         return {};
     }
-    auto index = page.corner_heads[static_cast<std::size_t>(key % page.corner_heads.size())];
+    auto index = page.corner_heads[BucketIndex(key, page.corner_heads.size())];
     while (index != 0U)
     {
         const auto& corner = page.corners[index - 1U];
@@ -1037,7 +1042,7 @@ bool TrackCorners(FieldMotion& motion, std::span<const GPUVertex> points,
     {
         const auto space = (motion.sources[i] & psx::kFieldCoordinateTag) != 0U ? 0U : model;
         const auto key = motion.sources[i] ^ space;
-        auto& head = page.corner_heads[static_cast<std::size_t>(key % page.corner_heads.size())];
+        auto& head = page.corner_heads[BucketIndex(key, page.corner_heads.size())];
         page.corners.push_back({key, head, page.surfaces.size() - 1U, i, space});
         head = page.corners.size();
         const CornerRef previous = PreviousCorner(motion.previous, key, space);
@@ -1086,8 +1091,8 @@ void TrackFieldSurface(FieldMotion& motion, std::span<const GPUVertex> points)
                              ((static_cast<std::uint32_t>(first.v) & kByteMask) << kByteShift);
     const std::uint64_t name = motion.owner.name;
     const std::uint32_t part = motion.owner_part++;
-    const auto bucket =
-        static_cast<std::size_t>((name != 0U ? name : (key ^ uv)) % motion.current.heads.size());
+    const auto bucket = BucketIndex(name != 0U ? name : static_cast<std::uint64_t>(key ^ uv),
+                                    motion.current.heads.size());
     auto& head = motion.current.heads[bucket];
     auto& surface = motion.current.surfaces.emplace_back(
         FieldMotion::Surface{{}, {}, key, head, points.size(), name, part});
@@ -1760,8 +1765,7 @@ bool ReplayFractionalBatch(FrameCommands cmd, GPUContext& gpu, FieldMotion& moti
     return true;
 }
 
-// Battle lights, auras and focus points use the actor's foot depth. Their draw-page
-// coordinates belong to the current camera even when the sprite is between poses.
+// The actor foot belongs to the draw camera even when the sprite is between poses.
 void ReprojectFoot(const CameraPairContext& cam, std::int16_t& x, std::int16_t& y, float& depth)
 {
     if (depth <= 0.0F)
@@ -1787,18 +1791,7 @@ FieldEnvironment SampleFieldEnvironment(const GPUContext& gpu, std::size_t page,
 {
     const auto& motion = gpu.motion_state.motion;
     auto field = gpu.present.pages[page].environment;
-    if (!motion.tracking)
-    {
-        return field;
-    }
-    // The map skips the field weather integrator. Its draw page still has a camera.
-    const auto& pose =
-        page == DisplayPageIndex(motion.page) ? motion.cur_camera : motion.prev_camera;
-    if (field.region == SceneMap && pose.valid)
-    {
-        field.cam_yaw = static_cast<float>(pose.yaw * kPsxAngleToRad);
-    }
-    if (!interpolated || motion.rendered_alpha < 0.0F)
+    if (!motion.tracking || !interpolated || motion.rendered_alpha < 0.0F)
     {
         return field;
     }
@@ -1814,13 +1807,30 @@ FieldEnvironment SampleFieldEnvironment(const GPUContext& gpu, std::size_t page,
         field.cam_x = std::lerp(previous.cam_x, field.cam_x, alpha);
         field.cam_y = std::lerp(previous.cam_y, field.cam_y, alpha);
     }
-    if (!cam.camera_rotating)
+    if (field.camera.focus_depth > 0.0F)
+    {
+        const auto& view = cam.interp;
+        const auto eye = WorldFromView(view, {});
+        const std::array position{eye.x, eye.y, eye.z};
+        for (std::size_t axis = 0; axis < position.size(); ++axis)
+        {
+            auto& row = field.camera.world_from_view[axis];
+            std::ranges::transform(view.r.m, row,
+                                   [axis](const auto& r) { return static_cast<float>(r[axis]); });
+            row[3] = static_cast<float>(position[axis]);
+        }
+        field.camera.focus_depth = static_cast<float>(view.offset.z);
+    }
+    const auto same3 = [](Vec3d a, Vec3d b) { return a.x == b.x && a.y == b.y && a.z == b.z; };
+    if (!cam.camera_rotating && same3(cam.prev.origin, cam.cur.origin) &&
+        same3(cam.prev.offset, cam.cur.offset))
     {
         return field;
     }
-    const double delta = (motion.cur_camera.yaw - motion.prev_camera.yaw) * kPsxAngleToRad;
-    field.cam_yaw -=
-        static_cast<float>(std::remainder(delta, kTwo * std::numbers::pi) * (1.0 - alpha));
+    if (cam.camera_rotating)
+    {
+        field.cam_yaw = static_cast<float>(std::atan2(-cam.interp.r.m[0][1], cam.interp.r.m[0][0]));
+    }
     ReprojectFoot(cam, field.foot_x, field.foot_y, field.foot_view_z);
     ReprojectFoot(cam, field.active_actor_x, field.active_actor_y, field.active_actor_view_z);
     ReprojectFoot(cam, field.target_actor_x, field.target_actor_y, field.target_actor_view_z);
@@ -1844,8 +1854,6 @@ void TrackFieldVertices(const GPUVertex* verts, std::size_t count, bool textured
     }
     const bool world_poly_3d =
         (verts->tpage & kTpagePolygonBit) != 0U && motion.pending_preproj[0].valid;
-    // Map clouds share the overlay with the compass. Only projected models in scene
-    // buckets follow the camera, regardless of whether scene lighting is enabled.
     const auto bucket = gpu.present.draw_bucket;
     const bool projected_layer =
         world_poly_3d && motion.owner.name != 0U && !motion.owner.anchored &&
@@ -1855,8 +1863,6 @@ void TrackFieldVertices(const GPUVertex* verts, std::size_t count, bool textured
         (gpu.present.scene_layer == psx::SceneLayer::Overlay || motion.in_overlay_layer);
     const bool main_world_offset =
         !is_overlay && gpu.draw_offset_x == 0 && gpu.draw_offset_y == motion.page;
-    // An anchor already includes camera travel. Reprojecting individual cells
-    // again can separate a projected face from an attached screen sprite.
     const bool anchored = motion.owner.anchored && motion.owner.name != 0U;
     if (motion.rendering)
     {
@@ -1871,18 +1877,12 @@ void TrackFieldVertices(const GPUVertex* verts, std::size_t count, bool textured
         TrackAnchoredVertices(motion, count);
         return;
     }
-    if (count != kTriVertices && count != kQuadVertices)
-    {
-        return;
-    }
     const bool has_identity = motion.sources.front() != 0U || motion.owner.name != 0U;
-    const bool spell_band =
-        !textured && world_poly_3d &&
-        gpu.present.pages[DisplayPageIndex(gpu.batch.scissor.y)].environment.active_bmagic_id != 0U;
-    if (verts->a != kOpaqueAlpha && (spell_band || (!has_identity && (textured || !world_poly_3d))))
+    const bool spell_band = !textured && world_poly_3d && motion.spell_active;
+    if ((count != kTriVertices && count != kQuadVertices) ||
+        (verts->a != kOpaqueAlpha &&
+         (spell_band || (!has_identity && (textured || !world_poly_3d)))))
     {
-        // Scrolling ribbons reuse UVs and lightning rebuilds its bands each tick.
-        // Camera reprojection alone keeps adjacent segments joined at the midpoint.
         return;
     }
     // A flat backing must follow the textured wall to keep it covered at the midpoint.

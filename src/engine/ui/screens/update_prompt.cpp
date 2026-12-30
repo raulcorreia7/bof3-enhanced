@@ -57,7 +57,7 @@ constexpr std::size_t kMaxFallbackHighlights = 3U;
 ComputePromptMetrics(const ui::Canvas& c, const ui::UITheme& theme, const ui::Rect& safe) noexcept
 {
     const auto& frame = c.Frame();
-    const bool handheld = IsHandheldViewport(frame, theme);
+    const bool handheld = IsHandheldViewport(frame);
     const bool tiny = safe.H() < 520.0F;
     UpdatePromptMetrics m{};
     m.handheld = handheld;
@@ -101,8 +101,7 @@ ComputePromptMetrics(const ui::Canvas& c, const ui::UITheme& theme, const ui::Re
         m.gap_px = std::max(6.0F, 9.0F * s);
         m.card_width_px = std::min(safe.W(), std::max(360.0F, 560.0F * s));
     }
-    m.radius_px =
-        theme.layout_style == ui::UILayoutStyle::Classic ? theme.radius_sm : (theme.radius_lg * s);
+    m.radius_px = theme.radius_lg * s;
     return m;
 }
 
@@ -202,12 +201,8 @@ void RefreshPromptHighlights(UpdatePromptState& state)
     return font_px * (tiny ? kCompactLineHeightFactor : kLineHeightFactor);
 }
 
-[[nodiscard]] float ButtonRadius(const UpdatePromptMetrics& m, const ui::UITheme& theme) noexcept
+[[nodiscard]] float ButtonRadius(const UpdatePromptMetrics& m, const ui::UITheme&) noexcept
 {
-    if (theme.layout_style == ui::UILayoutStyle::Classic)
-    {
-        return theme.radius_sm;
-    }
     return m.button_height_px * kPromptHalf; // Crisp focus-pilled actions.
 }
 
@@ -838,7 +833,7 @@ void DrawUpdatePromptBanner(const ui::Canvas& c, UpdatePromptState& state, const
         return;
     }
     const auto& frame = c.Frame();
-    const bool handheld = IsHandheldViewport(frame, theme);
+    const bool handheld = IsHandheldViewport(frame);
     const ui::Rect safe = ComputeClientSafeArea(frame, handheld);
     const bool tiny = safe.H() < 520.0F;
     const UpdatePromptMetrics m = ComputePromptMetrics(c, theme, safe);

@@ -583,17 +583,6 @@ void DrawThemedPanel(const Canvas& c, const Rect& rect, const ui::UITheme& theme
         DrawGameWindow(c, rect, theme, alpha, 0, false);
         return;
     }
-    if (theme.layout_style == UILayoutStyle::Classic)
-    {
-        const float r = std::min(radius, c.Px(theme.radius_sm));
-        const float th = std::max(1.0F, c.Px(1.0F));
-        c.Fill(rect, Color(theme.backdrop, alpha), r);
-        c.Border(rect, Color(theme.border, alpha), th * 1.5F, r);
-        c.Border(rect.Inset(th * 2.5F),
-                 Color(theme.accent, alpha * (theme.strong_focus_outline ? 0.65F : 0.32F)), th,
-                 std::max(0.0F, r - th));
-        return;
-    }
     if (theme.HasSkin() && theme.mod_theme_active && theme.sprite_overrides != nullptr)
     {
         const float scale = std::max(1.0F, c.Frame().scale * kFrameBorderScale);
@@ -643,8 +632,7 @@ void DrawFocusFrame(const Canvas& c, const Rect& rect, const ui::UITheme& theme,
     c.Fill(r, Color(theme.accent_tint, alpha * pulse), radius);
     // Non-color focus indicator (XAG 101/102): shape-based left accent pill + distinct outline.
     const bool bold = theme.strong_focus_outline;
-    const float bar_w =
-        c.Px(bold ? 4.5F : (theme.layout_style == UILayoutStyle::Handheld ? 4.0F : 3.0F));
+    const float bar_w = c.Px(bold ? 4.5F : 3.0F);
     const float bar_pad_y = std::min(r.H() * 0.24F, std::max(3.0F, radius * 0.65F));
     const float bar_x0 = r.x0 + c.Px(2.0F);
     const Rect pill{bar_x0, r.y0 + bar_pad_y, std::min(r.x1, bar_x0 + bar_w), r.y1 - bar_pad_y};
@@ -872,14 +860,6 @@ std::vector<std::string> WrapTextLines(const Canvas& c, std::string_view text, f
 
 namespace
 {
-constexpr Color4 HexColor(std::uint32_t rgb, float alpha = 1.0F) noexcept
-{
-    constexpr float kInv255 = 1.0F / 255.0F;
-    return {static_cast<float>((rgb >> 16U) & 0xFFU) * kInv255,
-            static_cast<float>((rgb >> 8U) & 0xFFU) * kInv255,
-            static_cast<float>(rgb & 0xFFU) * kInv255, alpha};
-}
-
 float LinearizeChannel(float c) noexcept
 {
     const float clamped = core::math::Clamp(c, 0.0F, 1.0F);
@@ -887,33 +867,10 @@ float LinearizeChannel(float c) noexcept
 }
 } // namespace
 
-UILayoutSpec ResolveLayoutSpec(UILayoutStyle style) noexcept
+UILayoutSpec ResolveLayoutSpec(bool handheld) noexcept
 {
-    switch (style)
+    if (handheld)
     {
-    case UILayoutStyle::Compact:
-        return {
-            .panel_width_frac = 0.64F,
-            .panel_height_frac = 0.76F,
-            .panel_max_width_px = 780.0F,
-            .panel_max_height_px = 560.0F,
-            .preview_width_frac = 0.22F,
-            .preview_min_width_px = 200.0F,
-            .preview_max_width_px = 300.0F,
-            .safe_inset_frac = 0.035F,
-            .max_card_aspect = 1.78F,
-            .min_font_px = 12.0F,
-            .row_height_scale = 0.86F,
-            .pad_px = 12.0F,
-            .radius_sm = 5.0F,
-            .radius_md = 8.0F,
-            .radius_lg = 10.0F,
-            .space_xs = 3.0F,
-            .space_sm = 6.0F,
-            .space_md = 10.0F,
-            .space_lg = 16.0F,
-        };
-    case UILayoutStyle::Handheld:
         return {
             .panel_width_frac = 0.86F,
             .panel_height_frac = 0.86F,
@@ -935,172 +892,28 @@ UILayoutSpec ResolveLayoutSpec(UILayoutStyle style) noexcept
             .space_md = 16.0F,
             .space_lg = 26.0F,
         };
-    case UILayoutStyle::Classic:
-        return {
-            .panel_width_frac = 0.78F,
-            .panel_height_frac = 0.84F,
-            .panel_max_width_px = 900.0F,
-            .panel_max_height_px = 640.0F,
-            .preview_width_frac = 0.27F,
-            .preview_min_width_px = 240.0F,
-            .preview_max_width_px = 350.0F,
-            .safe_inset_frac = 0.04F,
-            .max_card_aspect = 1.78F,
-            .min_font_px = 12.0F,
-            .row_height_scale = 0.96F,
-            .pad_px = 14.0F,
-            .radius_sm = 2.0F,
-            .radius_md = 3.0F,
-            .radius_lg = 4.0F,
-            .space_xs = 4.0F,
-            .space_sm = 8.0F,
-            .space_md = 12.0F,
-            .space_lg = 20.0F,
-        };
-    case UILayoutStyle::Modern:
-    default:
-        return {
-            .panel_width_frac = 0.76F,
-            .panel_height_frac = 0.84F,
-            .panel_max_width_px = 920.0F,
-            .panel_max_height_px = 640.0F,
-            .preview_width_frac = 0.27F,
-            .preview_min_width_px = 240.0F,
-            .preview_max_width_px = 360.0F,
-            .safe_inset_frac = 0.035F, // SMPTE ST 2046-1 93% Action Safe per side.
-            .max_card_aspect = 1.78F,
-            .min_font_px = 12.0F,
-            .row_height_scale = 1.0F,
-            .pad_px = 18.0F,
-            .radius_sm = 6.0F,
-            .radius_md = 10.0F,
-            .radius_lg = 14.0F,
-            .space_xs = 4.0F,
-            .space_sm = 8.0F,
-            .space_md = 14.0F,
-            .space_lg = 22.0F,
-        };
     }
-}
-
-void ApplyLayoutStyle(UITheme& theme, UILayoutStyle style) noexcept
-{
-    const UILayoutSpec spec = ResolveLayoutSpec(style);
-    theme.layout_style = style;
-    theme.radius_sm = spec.radius_sm;
-    theme.radius_md = spec.radius_md;
-    theme.radius_lg = spec.radius_lg;
-    theme.space_xs = spec.space_xs;
-    theme.space_sm = spec.space_sm;
-    theme.space_md = spec.space_md;
-    theme.space_lg = spec.space_lg;
-}
-
-void ApplyThemeStyle(UITheme& theme, UIThemeStyle style) noexcept
-{
-    theme.theme_style = style;
-    theme.strong_focus_outline = false;
-    switch (style)
-    {
-    case UIThemeStyle::ChrysmAzure:
-        theme.backdrop = HexColor(0x0B1426U, 0.92F);
-        theme.rail = HexColor(0x101D36U, 0.96F);
-        theme.card = HexColor(0x152544U, 0.96F);
-        theme.card_active = HexColor(0x1F355EU, 1.0F);
-        theme.border = HexColor(0x6B624BU, 1.0F);
-        theme.accent = HexColor(0xE8CA7AU, 1.0F);
-        theme.accent_tint = HexColor(0xE8CA7AU, 0.16F);
-        theme.text_primary = HexColor(0xF1EDE0U, 1.0F);
-        theme.text_secondary = HexColor(0xB6C3DCU, 1.0F);
-        theme.text_muted = HexColor(0x99ABC9U, 1.0F);
-        theme.danger = HexColor(0xEC8476U, 1.0F);
-        theme.surface_elevated = HexColor(0x1B2E52U, 0.99F);
-        theme.surface_top = HexColor(0x17294CU, 0.96F);
-        theme.surface_bottom = HexColor(0x0F1C34U, 0.96F);
-        theme.info = HexColor(0x56B4E9U, 1.0F);
-        theme.success = HexColor(0x22B58AU, 1.0F);
-        theme.warning = HexColor(0xF0E442U, 1.0F);
-        theme.error = HexColor(0xE07232U, 1.0F);
-        theme.code_bg = HexColor(0x091120U, 0.96F);
-        theme.code_text = HexColor(0xD5E3F8U, 1.0F);
-        theme.quote_rail = HexColor(0xE8CA7AU, 0.85F);
-        theme.table_stripe = HexColor(0x1B2D4FU, 0.55F);
-        break;
-    case UIThemeStyle::WarmPaper:
-        theme.backdrop = HexColor(0x181512U, 0.92F);
-        theme.rail = HexColor(0x201B17U, 0.96F);
-        theme.card = HexColor(0x27211CU, 0.96F);
-        theme.card_active = HexColor(0x362E26U, 1.0F);
-        theme.border = HexColor(0x6B5B4DU, 1.0F);
-        theme.accent = HexColor(0xE5A952U, 1.0F);
-        theme.accent_tint = HexColor(0xE5A952U, 0.15F);
-        theme.text_primary = HexColor(0xEDE5D6U, 1.0F);
-        theme.text_secondary = HexColor(0xC6B8A3U, 1.0F);
-        theme.text_muted = HexColor(0xB3A38EU, 1.0F);
-        theme.danger = HexColor(0xE3826BU, 1.0F);
-        theme.surface_elevated = HexColor(0x2E2721U, 0.99F);
-        theme.surface_top = HexColor(0x2B241EU, 0.96F);
-        theme.surface_bottom = HexColor(0x1E1915U, 0.96F);
-        theme.info = HexColor(0x70BBE8U, 1.0F);
-        theme.success = HexColor(0x36BC94U, 1.0F);
-        theme.warning = HexColor(0xE8B44CU, 1.0F);
-        theme.error = HexColor(0xE07232U, 1.0F);
-        theme.code_bg = HexColor(0x14110EU, 0.96F);
-        theme.code_text = HexColor(0xEDE0C9U, 1.0F);
-        theme.quote_rail = HexColor(0xE5A952U, 0.85F);
-        theme.table_stripe = HexColor(0x2F2721U, 0.55F);
-        break;
-    case UIThemeStyle::HighContrast:
-        theme.strong_focus_outline = true;
-        theme.backdrop = HexColor(0x080A0EU, 0.96F);
-        theme.rail = HexColor(0x0E1117U, 0.99F);
-        theme.card = HexColor(0x12161EU, 0.99F);
-        theme.card_active = HexColor(0x1E2636U, 1.0F);
-        theme.border = HexColor(0x7A889EU, 1.0F);
-        theme.accent = HexColor(0xF0E442U, 1.0F);
-        theme.accent_tint = HexColor(0xF0E442U, 0.22F);
-        theme.text_primary = HexColor(0xF2F4F0U, 1.0F); // Soft off-white, zero harsh #FFFFFF.
-        theme.text_secondary = HexColor(0xCBD3DFU, 1.0F);
-        theme.text_muted = HexColor(0xB4BECDU, 1.0F);
-        theme.danger = HexColor(0xF2854EU, 1.0F);
-        theme.surface_elevated = HexColor(0x181E29U, 1.0F);
-        theme.surface_top = HexColor(0x161B25U, 0.99F);
-        theme.surface_bottom = HexColor(0x0C0F14U, 0.99F);
-        theme.info = HexColor(0x56B4E9U, 1.0F);
-        theme.success = HexColor(0x2AD1A2U, 1.0F);
-        theme.warning = HexColor(0xF0E442U, 1.0F);
-        theme.error = HexColor(0xF2854EU, 1.0F);
-        theme.code_bg = HexColor(0x06080BU, 0.99F);
-        theme.code_text = HexColor(0xE8EEF6U, 1.0F);
-        theme.quote_rail = HexColor(0xF0E442U, 0.95F);
-        theme.table_stripe = HexColor(0x1B2230U, 0.65F);
-        break;
-    case UIThemeStyle::MidnightSlate:
-    default:
-        theme.backdrop = HexColor(0x0D1118U, 0.88F);
-        theme.rail = HexColor(0x131822U, 0.96F);
-        theme.card = HexColor(0x171E2AU, 0.96F);
-        theme.card_active = HexColor(0x1E2A3DU, 1.0F);
-        theme.border = HexColor(0x465672U, 1.0F);
-        theme.accent = HexColor(0x63B3EDU, 1.0F);
-        theme.accent_tint = HexColor(0x63B3EDU, 0.14F);
-        theme.text_primary = HexColor(0xE6ECF5U, 1.0F);
-        theme.text_secondary = HexColor(0x9AA8BEU, 1.0F);
-        theme.text_muted = HexColor(0x8A9BB5U, 1.0F);
-        theme.danger = HexColor(0xE57373U, 1.0F);
-        theme.surface_elevated = HexColor(0x1C2535U, 0.99F);
-        theme.surface_top = HexColor(0x1A2230U, 0.96F);
-        theme.surface_bottom = HexColor(0x111620U, 0.96F);
-        theme.info = HexColor(0x56B4E9U, 1.0F);
-        theme.success = HexColor(0x22B58AU, 1.0F);
-        theme.warning = HexColor(0xE69F00U, 1.0F);
-        theme.error = HexColor(0xE07232U, 1.0F);
-        theme.code_bg = HexColor(0x0A0E14U, 0.96F);
-        theme.code_text = HexColor(0xCFE0F5U, 1.0F);
-        theme.quote_rail = HexColor(0x63B3EDU, 0.85F);
-        theme.table_stripe = HexColor(0x1C2636U, 0.55F);
-        break;
-    }
+    return {
+        .panel_width_frac = 0.76F,
+        .panel_height_frac = 0.84F,
+        .panel_max_width_px = 920.0F,
+        .panel_max_height_px = 640.0F,
+        .preview_width_frac = 0.27F,
+        .preview_min_width_px = 240.0F,
+        .preview_max_width_px = 360.0F,
+        .safe_inset_frac = 0.035F, // SMPTE ST 2046-1 93% Action Safe per side.
+        .max_card_aspect = 1.78F,
+        .min_font_px = 12.0F,
+        .row_height_scale = 1.0F,
+        .pad_px = 18.0F,
+        .radius_sm = 6.0F,
+        .radius_md = 10.0F,
+        .radius_lg = 14.0F,
+        .space_xs = 4.0F,
+        .space_sm = 8.0F,
+        .space_md = 14.0F,
+        .space_lg = 22.0F,
+    };
 }
 
 float MotionFadeSpeedPerSec(UIMotionFeel feel, bool flash_reduction) noexcept
@@ -1155,17 +968,13 @@ float ContrastRatio(Color4 a, Color4 b) noexcept
     return (lighter + 0.05F) / (darker + 0.05F);
 }
 
-bool IsHandheldViewport(const UIFrame& frame, const UITheme& theme) noexcept
+bool IsHandheldViewport(const UIFrame& frame) noexcept
 {
     constexpr float kHandheldWidthMin = 1100.0F;
     constexpr float kHandheldWidthMax = 1360.0F;
     constexpr float kHandheldHeightMin = 700.0F;
     constexpr float kHandheldHeightMax = 860.0F;
     constexpr float kHandheldMaxAspect = 1.65F;
-    if (theme.layout_style == UILayoutStyle::Handheld)
-    {
-        return true;
-    }
     const float w = frame.size.x;
     const float h = frame.size.y;
     return h > 0.0F && w >= kHandheldWidthMin && w <= kHandheldWidthMax &&
@@ -1192,7 +1001,7 @@ Rect ComputeClientSafeArea(const UIFrame& frame, bool handheld) noexcept
     return base_safe;
 }
 
-Rect ComputeMenuPanelRect(const UIFrame& frame, UILayoutStyle style, bool game_style,
+Rect ComputeMenuPanelRect(const UIFrame& frame, bool handheld, bool game_style,
                           float game_pixel_scale, float layout_frame_width_frac) noexcept
 {
     constexpr float kGameSafeMarginPx = 9.0F;
@@ -1204,7 +1013,7 @@ Rect ComputeMenuPanelRect(const UIFrame& frame, UILayoutStyle style, bool game_s
     constexpr float kMinPanelLogicalW = 480.0F;
     constexpr float kMinPanelLogicalH = 360.0F;
 
-    const UILayoutSpec spec = ResolveLayoutSpec(style);
+    const UILayoutSpec spec = ResolveLayoutSpec(handheld);
     const Rect safe = frame.Safe();
     // Enforce SMPTE safe inset (e.g., 5% per side = 90% Title Safe on Handheld).
     const float inset_x = safe.W() * spec.safe_inset_frac;

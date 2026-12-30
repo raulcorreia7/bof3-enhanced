@@ -1,5 +1,7 @@
 #pragma once
 
+#include "games/bof3/text/text_formats.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <optional>

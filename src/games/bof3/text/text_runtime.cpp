@@ -4,6 +4,7 @@
 #include "games/bof3/emi.h"
 #include "games/bof3/text/text_codec.h"
 #include "games/bof3/text/text_inventory.h"
+#include "games/bof3/text/text_layout.h"
 #include "games/bof3/text/text_provider.h"
 #include "games/bof3/text_presentation.h"
 #include "sdk/runtime/text_output.h"
@@ -22,6 +23,19 @@
 
 namespace bof3
 {
+
+static_assert(static_cast<int>(TextStyle::Normal) == HOOK_TEXT_NORMAL);
+static_assert(static_cast<int>(TextStyle::Number) == HOOK_TEXT_NUMBER);
+static_assert(static_cast<int>(TextStyle::Small) == HOOK_TEXT_SMALL);
+static_assert(static_cast<int>(TextStyle::SmallAlt) == HOOK_TEXT_SMALL_ALT);
+static_assert(static_cast<int>(TextStyle::Ascii) == HOOK_TEXT_ASCII);
+static_assert(static_cast<int>(TextStyle::Glyph) == HOOK_TEXT_GLYPH);
+static_assert(static_cast<int>(TextStyle::Animated) == HOOK_TEXT_ANIMATED);
+static_assert(static_cast<int>(TextFamily::Dialogue) == HOOK_TEXT_DIALOGUE);
+static_assert(static_cast<int>(TextFamily::Shared) == HOOK_TEXT_SHARED);
+static_assert(static_cast<int>(TextFamily::Link) == HOOK_TEXT_LINK);
+static_assert(static_cast<int>(TextFamily::Fixed) == HOOK_TEXT_FIXED);
+
 namespace
 {
 int Group(const DiscTextTable& table)
@@ -36,7 +50,7 @@ int Group(const DiscTextTable& table)
     }
     constexpr std::array<std::string_view, 6> kNames{".items", ".vital-items", ".weapons",
                                                      ".armor", ".accessories", ".characters"};
-    for (std::size_t i = 0; i < kNames.size(); ++i)
+    for (std::size_t i = 0U; i < kNames.size(); ++i)
     {
         if (table.id.ends_with(kNames[i]))
         {
@@ -54,27 +68,12 @@ int Family(TextForm form)
     }
     return form == TextForm::Resource ? HOOK_TEXT_SHARED : HOOK_TEXT_FIXED;
 }
-}
 
-void TextRuntime::Forget(std::uint32_t address, std::size_t size)
-{
-    m_find_cache = {};
-    std::erase_if(m_messages,
-                  [address, size](const auto& pair)
-                  {
-                      const auto start = pair.first;
-                      return start < address ? address - start < pair.second.original.size()
-                                             : start - address < size;
-                  });
-}
-
-namespace
-{
 void LoadTableSlots(const DiscTextTable& table, const EmiTocEntry& row,
                     std::span<const std::uint8_t> archive, const runtime::TextOutput& output,
                     auto& messages)
 {
-    for (std::size_t slot = 0; slot < table.slots.size(); ++slot)
+    for (std::size_t slot = 0U; slot < table.slots.size(); ++slot)
     {
         auto replacement = TextReplacement::Prepare(table, slot, archive, output);
         if (!replacement)
@@ -101,6 +100,26 @@ void LoadTableSlots(const DiscTextTable& table, const EmiTocEntry& row,
         }
     }
 }
+} // namespace
+
+void TextRuntime::Clear() noexcept
+{
+    m_messages.clear();
+    m_find_cache = {};
+    m_active_family = static_cast<int>(TextFamily::Unknown);
+}
+
+void TextRuntime::Forget(std::uint32_t address, std::size_t size)
+{
+    m_find_cache = {};
+    m_active_family = static_cast<int>(TextFamily::Unknown);
+    std::erase_if(m_messages,
+                  [address, size](const auto& pair)
+                  {
+                      const auto start = pair.first;
+                      return start < address ? address - start < pair.second.original.size()
+                                             : start - address < size;
+                  });
 }
 
 void TextRuntime::Load(std::string_view path, std::span<const std::uint8_t> archive,
@@ -114,7 +133,7 @@ void TextRuntime::Load(std::string_view path, std::span<const std::uint8_t> arch
     const auto& row = toc[entry];
     Forget(row.load_arg, row.size);
     std::vector<DiscTextTable> tables;
-    if (!ReadTextArchive(path, archive, tables))
+    if (!ReadTextArchive(path, archive, tables, m_serial))
     {
         return;
     }
@@ -130,6 +149,7 @@ void TextRuntime::Load(std::string_view path, std::span<const std::uint8_t> arch
 void TextRuntime::Observe(const std::uint8_t* source, TextRequest request)
 {
     m_find_cache = {};
+    m_active_family = request.family;
     const auto found = m_messages.find(psx::PackableGuestAddress(source));
     if (found == m_messages.end())
     {
@@ -168,6 +188,7 @@ const TextCell* TextRuntime::Find(const std::uint8_t* source, int style) const
             return nullptr;
         }
         m_find_cache.last_source = source;
+        m_active_family = message.family;
         return message.selected->At(offset);
     }
     const auto address = psx::PackableGuestAddress(source);
@@ -195,12 +216,13 @@ const TextCell* TextRuntime::Find(const std::uint8_t* source, int style) const
         .message = &message,
         .last_source = source,
     };
+    m_active_family = message.family;
     return message.selected->At(offset);
 }
 
-int TextRuntime::Right(int /*y*/, int /*style*/) const
+int TextRuntime::Right(int y, int style) const
 {
-    return m_right;
+    return m_layout.RightEdge(y, style, m_active_family);
 }
 
 bool TextRuntime::Draw(const TextCell& cell, TextPosition position)
@@ -212,4 +234,5 @@ bool TextRuntime::Draw(const TextCell& cell, TextPosition position)
     return m_output.Draw(cell.text, position.x, position.y, cell.advance,
                          small ? kSmallGlyphHeight : kNormalGlyphHeight, position.palette);
 }
-}
+
+} // namespace bof3

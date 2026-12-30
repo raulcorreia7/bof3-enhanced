@@ -2,6 +2,8 @@
 
 #include "compat/psx/bus/address_space.h"
 #include "engine/core/log/log.h"
+#include "engine/modding/script/prototype_graph.h"
+#include "engine/modding/script/records.h"
 #include "engine/modding/script/runtime.h"
 #include "engine/modding/script/vm.h"
 #include "games/bof3/extended_state.h"
@@ -15,9 +17,12 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <expected>
+#include <format>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -25,6 +30,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace bof3
@@ -228,12 +234,179 @@ template <typename Visitor> bool VisitSymbols(bool include_globals, Visitor&& vi
     return include_globals && VisitGlobalSymbols(visit);
 }
 
+struct Bof3PrototypeRowRef
+{
+    std::string canonical_name;
+    const DataTable* table = nullptr;
+    std::uint32_t index = 0U;
+};
+
+bool TryParseRowIndex(std::string_view id, std::uint32_t& out) noexcept
+{
+    if (id.empty())
+    {
+        return false;
+    }
+    std::uint64_t val = 0U;
+    for (const char ch : id)
+    {
+        if (ch < '0' || ch > '9')
+        {
+            return false;
+        }
+        val = (val * 10U) + static_cast<std::uint64_t>(ch - '0');
+        if (val > std::numeric_limits<std::uint32_t>::max())
+        {
+            return false;
+        }
+    }
+    out = static_cast<std::uint32_t>(val);
+    return true;
+}
+
+const DataTable* FindBof3DataTableByCanonical(std::string_view canonical) noexcept
+{
+    for (const ModTable& table : kModTables)
+    {
+        const char* api_canon = ModCanonicalTableName(table.api);
+        if (api_canon != nullptr && std::string_view(api_canon) == canonical)
+        {
+            return DataTables_Find(table.row);
+        }
+    }
+    return nullptr;
+}
+
+std::optional<Bof3PrototypeRowRef> ResolveBof3PrototypeRow(std::string_view category,
+                                                           std::string_view id)
+{
+    std::uint32_t index = 0U;
+    if (!TryParseRowIndex(id, index))
+    {
+        return std::nullopt;
+    }
+    const std::string cat_str(category);
+    const char* canon_ptr = ModCanonicalTableName(cat_str.c_str());
+    const std::string canonical = canon_ptr != nullptr ? std::string(canon_ptr) : cat_str;
+    const DataTable* table = FindBof3DataTableByCanonical(canonical);
+    if (table == nullptr || table->base == nullptr || index >= table->count)
+    {
+        return std::nullopt;
+    }
+    return Bof3PrototypeRowRef{
+        .canonical_name = canonical,
+        .table = table,
+        .index = index,
+    };
+}
+
+std::optional<std::int64_t> PrototypeValueAsExactInt(const modding::PrototypeValue& val) noexcept
+{
+    if (const auto* i = std::get_if<std::int64_t>(&val.data))
+    {
+        return *i;
+    }
+    if (const auto* d = std::get_if<double>(&val.data))
+    {
+        constexpr double kMaxExact = 9007199254740992.0;
+        if (std::isfinite(*d) && std::trunc(*d) == *d && *d >= -kMaxExact && *d <= kMaxExact)
+        {
+            return static_cast<std::int64_t>(*d);
+        }
+    }
+    return std::nullopt;
+}
+
+std::expected<std::vector<std::uint8_t>, std::string>
+BuildValidatedBof3Row(const Bof3PrototypeRowRef& ref, const modding::PrototypeTable& fields)
+{
+    const void* original = DataTables_OriginalRow(ref.table, ref.index);
+    if (original == nullptr)
+    {
+        return std::unexpected(
+            std::format("retail backup unavailable for {}[{}]", ref.canonical_name, ref.index));
+    }
+    ModRecord record{};
+    if (ModView(ref.canonical_name.c_str(), static_cast<int>(ref.index), &record) == 0 ||
+        record.row == nullptr || record.size != ref.table->size)
+    {
+        return std::unexpected(
+            std::format("record layout unavailable for {}[{}]", ref.canonical_name, ref.index));
+    }
+    std::vector<std::uint8_t> buffer(ref.table->size);
+    std::memcpy(buffer.data(), original, ref.table->size);
+
+    const auto* row_base = static_cast<const std::uint8_t*>(record.row);
+    const std::span<const ModField> schema(record.fields, record.count);
+    for (const auto& [key, val] : fields)
+    {
+        const auto field_it = std::ranges::find(schema, std::string_view(key), &ModField::name);
+        if (field_it == schema.end() || field_it->minimum > field_it->maximum)
+        {
+            continue;
+        }
+        const auto integer = PrototypeValueAsExactInt(val);
+        if (!integer)
+        {
+            return std::unexpected(std::format("field '{}' on {}[{}] must be an integer", key,
+                                               ref.canonical_name, ref.index));
+        }
+        if (*integer < field_it->minimum || *integer > field_it->maximum)
+        {
+            return std::unexpected(std::format("field '{}' on {}[{}] out of range [{}, {}]", key,
+                                               ref.canonical_name, ref.index, field_it->minimum,
+                                               field_it->maximum));
+        }
+        const auto* addr = static_cast<const std::uint8_t*>(field_it->address);
+        if (addr < row_base)
+        {
+            continue;
+        }
+        const auto offset = static_cast<std::size_t>(addr - row_base);
+        if (offset + field_it->width > buffer.size() ||
+            (field_it->width != 1U && field_it->width != 2U &&
+             field_it->width != sizeof(std::uint32_t)))
+        {
+            continue;
+        }
+        const auto bits = static_cast<std::uint32_t>(*integer);
+        std::memcpy(buffer.data() + offset, &bits, field_it->width);
+    }
+    if (record.valid != nullptr && record.valid(buffer.data()) == 0)
+    {
+        return std::unexpected(
+            std::format("invalid row contents for {}[{}]", ref.canonical_name, ref.index));
+    }
+    return buffer;
+}
+
+std::expected<void, std::string> ValidateBof3Prototype(std::string_view category,
+                                                       std::string_view id,
+                                                       const modding::PrototypeTable& fields)
+{
+    if (HookSystem::IsVanillaMode())
+    {
+        return {};
+    }
+    const auto ref = ResolveBof3PrototypeRow(category, id);
+    if (!ref)
+    {
+        return {};
+    }
+    auto built = BuildValidatedBof3Row(*ref, fields);
+    if (!built)
+    {
+        return std::unexpected(std::move(built.error()));
+    }
+    return {};
+}
+
 bool BindScripts(modding::IModRuntime* runtime)
 {
     static std::unique_ptr<ModHostAdapter> s_adapter;
     s_adapter.reset();
     DataTables_RestoreAll();
-    if (runtime == nullptr)
+    if (runtime == nullptr || HookSystem::IsVanillaMode())
     {
         ModReset();
         return true;
@@ -489,18 +662,99 @@ std::vector<modding::HookSpec> ModHostAdapter::BuildSpecs()
     return specs;
 }
 
+void ModHostAdapter::OnPrototypeChanged(const modding::PrototypeChange& change)
+{
+    if (HookSystem::IsVanillaMode())
+    {
+        return;
+    }
+    const auto ref = ResolveBof3PrototypeRow(change.category, change.id);
+    if (!ref)
+    {
+        return;
+    }
+    if (change.kind == modding::PrototypeChangeKind::Removed ||
+        (change.kind == modding::PrototypeChangeKind::Restored && change.fields == nullptr))
+    {
+        (void)DataTables_RestoreRow(ref->table, ref->index);
+        m_expanded_tables.erase(ref->canonical_name);
+        return;
+    }
+    if (change.fields == nullptr)
+    {
+        return;
+    }
+    const auto built = BuildValidatedBof3Row(*ref, *change.fields);
+    if (!built || built->size() != ref->table->size)
+    {
+        return;
+    }
+    DataTables_Backup(ref->table);
+    std::memcpy(static_cast<std::uint8_t*>(ref->table->base) +
+                    (static_cast<std::size_t>(ref->index) * ref->table->size),
+                built->data(), ref->table->size);
+    m_expanded_tables.erase(ref->canonical_name);
+}
+
+void ModHostAdapter::SyncAllPrototypes()
+{
+    if (HookSystem::IsVanillaMode())
+    {
+        return;
+    }
+    modding::PrototypeGraph* graph = m_runtime.Prototypes();
+    if (graph == nullptr)
+    {
+        return;
+    }
+    graph->VisitAll(
+        [this, gen = graph->Generation()](std::string_view category, std::string_view id,
+                                          const modding::PrototypeTable& fields)
+        {
+            const modding::PrototypeChange change{
+                .kind = modding::PrototypeChangeKind::Updated,
+                .category = std::string(category),
+                .id = std::string(id),
+                .generation = gen,
+                .fields = &fields,
+            };
+            OnPrototypeChanged(change);
+        });
+}
+
 bool ModHostAdapter::Install() noexcept
 {
+    if (HookSystem::IsVanillaMode())
+    {
+        return false;
+    }
     if (!SetModHost(&m_host))
     {
         return false;
     }
     m_installed = true;
+    DataTables_BackupAll();
+    if (modding::PrototypeGraph* graph = m_runtime.Prototypes(); graph != nullptr)
+    {
+        graph->SetValidator(&ValidateBof3Prototype);
+        m_proto_sub_handle = graph->Subscribe([this](const modding::PrototypeChange& change)
+                                              { OnPrototypeChanged(change); });
+        SyncAllPrototypes();
+    }
     return true;
 }
 
 void ModHostAdapter::Uninstall() noexcept
 {
+    if (m_proto_sub_handle != 0U)
+    {
+        if (modding::PrototypeGraph* graph = m_runtime.Prototypes(); graph != nullptr)
+        {
+            graph->Unsubscribe(m_proto_sub_handle);
+            graph->SetValidator({});
+        }
+        m_proto_sub_handle = 0U;
+    }
     if (m_installed && InstalledModHost() == &m_host)
     {
         SetModHost(nullptr);
@@ -510,6 +764,10 @@ void ModHostAdapter::Uninstall() noexcept
         HookSystem::TableCounts::Clear(key);
     }
     m_expanded_tables.clear();
+    if (m_installed)
+    {
+        DataTables_RestoreAll();
+    }
     m_installed = false;
 }
 

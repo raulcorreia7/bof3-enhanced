@@ -144,11 +144,15 @@ Rml::TextureHandle RmlRenderBackend::LoadTexture(Rml::Vector2i& texture_dimensio
     {
         if (auto resolved = m_texture_bridge->ResolveUri(source); resolved && resolved->Valid())
         {
+            const auto token = ParseGameUiTextureUri(source);
+            const bool repeat = token.has_value() && *token == GameUiTextureToken::PanelTile;
             texture_dimensions = Rml::Vector2i{resolved->width, resolved->height};
             StoredTexture tex{
                 .width = resolved->width,
                 .height = resolved->height,
                 .revision = m_next_texture_revision++,
+                .repeat = repeat,
+                .pixel_art = true,
                 .rgba = std::move(resolved->rgba),
             };
             const std::uint64_t id = m_next_texture_id++;
@@ -218,6 +222,8 @@ void RmlRenderBackend::CollectReferencedTextures(OverlayFrameOutput& out_frame) 
             .width = it->second.width,
             .height = it->second.height,
             .revision = it->second.revision,
+            .repeat = it->second.repeat,
+            .pixel_art = it->second.pixel_art,
             .rgba = it->second.rgba,
         });
     }

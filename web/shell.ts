@@ -47,7 +47,7 @@ declare global {
   let runtimeReady = false;
   let engineStarted = false;
   let configuredRuntimeArgs: string[] = [];
-  let pendingLaunchMount: EXTRACTOR.Mount | null = null;
+  let pendingLaunchMount: EXTRACTOR.Mount | string | null = null;
 
   const logEl = document.getElementById("console-log");
   const sourcesStatusEl = document.getElementById("sources-status");
@@ -131,6 +131,7 @@ declare global {
   }
 
   function stageTrack(name: string, source: Source) {
+    if (!window.Module.bof3Streaming) throw new Error("Engine lacks the asynchronous filesystem adapter");
     const rel = sanitizeRelativePath(name);
     const path = DISC_DIR + "/" + rel;
     ensureDir(parentDirOf(path));
@@ -249,7 +250,7 @@ declare global {
     });
   }
 
-  async function launchEngine(mount: EXTRACTOR.Mount) {
+  async function launchEngine(mount: EXTRACTOR.Mount | string) {
     if (!mount) {
       return;
     }
@@ -267,8 +268,8 @@ declare global {
       return;
     }
     pendingLaunchMount = null;
-    const discPath = mount.cuePath || mount.bfsPath || DISC_DIR;
-    const args = ["--disc", discPath].concat(configuredRuntimeArgs);
+    const discPath = typeof mount === "string" ? mount : mount.cuePath || mount.bfsPath || DISC_DIR;
+    const args = [typeof mount === "string" ? "--disc-url" : "--disc", discPath].concat(configuredRuntimeArgs);
     setOverlayStatus("Starting engine...", "Booting " + discPath);
     appendLog("Launching engine: bof3-enhanced " + args.join(" "));
     engineStarted = true;
@@ -344,8 +345,7 @@ declare global {
       const stagedFiles = [];
       for (const item of parsed.files) {
         const name = item.name || fileNameFromURL(item.url, "disc.bin");
-        const source = window.Module.bof3Streaming &&
-          await SOURCES.streamTrack(item.url, name, item.sha256, controller.signal, disc.cache);
+        const source = await SOURCES.streamTrack(item.url, name, item.sha256, controller.signal, disc.cache);
         if (source) {
           stagedFiles.push(stageTrack(name, source));
           continue;
@@ -376,10 +376,16 @@ declare global {
       return;
     }
 
+    const native = window.Module._engine_native_http && !disc.sha256 &&
+      ["iso", "auto"].includes(disc.format) && SOURCES.nativeDisc(disc.url);
+    if (native) {
+      await launchEngine(native);
+      return;
+    }
     const name = /\/api\/v1\/disc\/range$/.test(disc.url)
       ? "track.bin"
       : fileNameFromURL(disc.url, "disc.iso");
-    const source = window.Module.bof3Streaming && ["iso", "auto"].includes(disc.format) &&
+    const source = ["iso", "auto"].includes(disc.format) &&
       await SOURCES.streamTrack(disc.url, name, disc.sha256, controller.signal, disc.cache);
     if (source) {
       const mount = EXTRACTOR.resolveDiscMount(window.Module.FS, [stageTrack(name, source)]);

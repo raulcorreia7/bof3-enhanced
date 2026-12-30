@@ -37,7 +37,7 @@ static const float3 kHolyTint = float3(1.0, 0.88, 0.52);
 static const float3 kFireAtlasTint = float3(1.0, 0.64, 0.30);
 static const float3 kFireUntexTint = float3(1.0, 0.68, 0.36);
 static const float3 kEarthTint = float3(1.0, 0.78, 0.42);
-static const float3 kNeutralSpellTint = float3(1.0, 0.96, 0.88);
+static const float3 kNeutralSpellTint = float3(0.92, 0.96, 1.0);
 
 public bool isBattleSpellAtlasPage(uint page)
 {
@@ -85,7 +85,7 @@ public bool flatBattleFlash(uint tpage, uint dither)
 
 // Shared chroma-family classifier across untextured and atlas battle spell emitters.
 public float evalSpellChromaFamily(inout float3 color, float energy, bool allowWater,
-                                   bool strictAtlas)
+                                   bool strictAtlas, int elementHint)
 {
     float rg = color.r - color.g;
     float rb = color.r - color.b;
@@ -124,16 +124,25 @@ public float evalSpellChromaFamily(inout float3 color, float energy, bool allowW
         color *= kWindHealTint;
         return (strictAtlas ? 0.66 : 0.76) * energy;
     }
+    // Ochre earth, orange fire and gold light share the same warm ramp.
+    // The retail element distinguishes their bright ridges before hue alone can.
+    bool warm = rb > 0.12 && gb >= 0.0 && rg >= 0.0;
+    if (warm && elementHint == 5)
+    {
+        color *= kEarthTint;
+        return (strictAtlas ? 0.60 : 0.68) * energy;
+    }
+    bool fire = warm && elementHint == 1;
     // 6. Holy / Sanctuary parchment-gold.
-    if (rb > (strictAtlas ? 0.18 : 0.12) && gb > (strictAtlas ? 0.12 : 0.08) &&
+    if (!fire && rb > (strictAtlas ? 0.18 : 0.12) && gb > (strictAtlas ? 0.12 : 0.08) &&
         (!strictAtlas || color.g >= color.r * 0.68))
     {
         color *= kHolyTint;
         return (strictAtlas ? 0.66 : 0.76) * energy;
     }
     // 7. Fire / Flare / Magma / Dragon Flame cinnabar-amber.
-    if (rg > (strictAtlas ? 0.14 : 0.12) && rb > (strictAtlas ? 0.22 : 0.20) &&
-        (strictAtlas || gb >= 0.0))
+    if (fire || (rg > (strictAtlas ? 0.14 : 0.12) && rb > (strictAtlas ? 0.22 : 0.20) &&
+                 (strictAtlas || gb >= 0.0)))
     {
         color *= strictAtlas ? kFireAtlasTint : kFireUntexTint;
         return (strictAtlas ? 0.68 : 0.76) * energy;
@@ -141,18 +150,25 @@ public float evalSpellChromaFamily(inout float3 color, float energy, bool allowW
     return strictAtlas ? kNoEmitGain : (kDefaultUntexGain * energy);
 }
 
+// Holy columns can outlive the cast flag while the element is still known.
+public bool spellHasLuminousCore(int activeLuminous, int elementHint)
+{
+    return activeLuminous != 0 || elementHint == 6;
+}
+
 // A bright atlas core can cross the neutral threshold before the painted
 // flame or ice profile takes over. Blend both pigment and gain over that gap.
 float activeSpellGain(inout float3 color, float peak, float chroma, float energy,
                       int activeLuminous, int elementHint, bool atlas)
 {
-    float coreWeight = activeLuminous != 0 ? 1.0 - smoothstep(0.22, 0.34, chroma) : 0.0;
+    bool luminous = spellHasLuminousCore(activeLuminous, elementHint);
+    float coreWeight = luminous ? 1.0 - smoothstep(0.22, 0.34, chroma) : 0.0;
     if (!atlas)
         coreWeight *= smoothstep(0.70, 0.82, peak);
     float3 pigment = color;
     float gain = 0.0;
     if (coreWeight < 1.0)
-        gain = evalSpellChromaFamily(color, energy, true, atlas);
+        gain = evalSpellChromaFamily(color, energy, true, atlas, elementHint);
     if (coreWeight <= 0.0)
         return gain;
     float3 tint = lerp(1.0, spellElementTint(elementHint), atlas ? 0.50 : 0.45);
@@ -247,7 +263,7 @@ public float evalAtlasBattleSpellGain(uint page, uint primClut, int4 bounds, int
     {
         return kNoEmitGain;
     }
-    if (chroma <= kAtlasMinChroma && (activeLuminous == 0 || peak <= 0.70))
+    if (chroma <= kAtlasMinChroma && (!spellHasLuminousCore(activeLuminous, elementHint) || peak <= 0.70))
     {
         return kNoEmitGain;
     }

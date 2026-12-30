@@ -47,7 +47,9 @@ class WidescreenHUDLayout;
 namespace ui
 {
 class Backend;
+class GameUiTextureBridge;
 class IMenuHost;
+class OverlayHost;
 struct PocketGuideState;
 class TextLayer;
 
@@ -261,6 +263,10 @@ struct OverlayState
     std::unique_ptr<ui::Backend> backend;
     ui::Backend* active_backend = nullptr;
     ui::SkinAtlas skin_atlas;
+    std::unique_ptr<ui::GameUiTextureBridge> rml_texture_bridge;
+    std::unique_ptr<ui::OverlayHost> rml_overlay_host;
+    const runtime::BakedUISkin* rml_bound_skin = nullptr;
+    bool rml_settings_loaded = false;
     std::shared_ptr<const runtime::WidescreenHUDLayout> hud_layout;
     ui::ConsoleState console;
     ui::DevHUDState dev_hud;

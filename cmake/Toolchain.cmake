@@ -115,7 +115,7 @@ if(BOF3_CCACHE AND NOT DEFINED CMAKE_C_COMPILER_LAUNCHER AND NOT DEFINED CMAKE_C
                 string(REPLACE "," ";" _slop_list "$ENV{CCACHE_SLOPPINESS}")
                 list(FILTER _slop_list EXCLUDE REGEX "^$")
                 set(_slop_orig "${_slop_list}")
-                foreach(_item IN ITEMS time_macros include_file_ctime include_file_mtime)
+                foreach(_item IN ITEMS time_macros include_file_ctime include_file_mtime pch_defines)
                     if(NOT _item IN_LIST _slop_list)
                         list(APPEND _slop_list "${_item}")
                     endif()
@@ -356,6 +356,9 @@ else()
         $<$<AND:$<CONFIG:Release>,$<COMPILE_LANGUAGE:C,CXX>>:${_bof3_port_rel_flags}>
         $<$<AND:$<CONFIG:Release>,$<COMPILE_LANGUAGE:CXX>>:-fvisibility-inlines-hidden>
     )
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        target_compile_options(project_warnings INTERFACE $<$<COMPILE_LANGUAGE:CXX>:-fno-gnu-unique>)
+    endif()
 endif()
 
 # Precompiled header helpers.

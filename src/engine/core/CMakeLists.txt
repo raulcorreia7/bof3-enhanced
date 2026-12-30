@@ -43,6 +43,12 @@ bof3_add_library(
         clock.cpp
         fs/file_watcher.cpp
         fs/fs.cpp
+        i18n/bitmap_font.cpp
+        i18n/catalog.cpp
+        i18n/format.cpp
+        i18n/locale_id.cpp
+        i18n/localization.cpp
+        i18n/plural.cpp
         jobs/task_pool.cpp
         json/json.cpp
         log/log.cpp
@@ -62,6 +68,12 @@ bof3_add_library(
         feature_flags.h
         fs/file_watcher.h
         fs/fs.h
+        i18n/bitmap_font.h
+        i18n/catalog.h
+        i18n/format.h
+        i18n/locale_id.h
+        i18n/localization.h
+        i18n/plural.h
         jobs/task_pool.h
         json/json.h
         log/log.h
@@ -91,7 +103,7 @@ bof3_add_library(
         text/utf8.h
         toml/toml.h
     PUBLIC_LIBS platform ankerl::unordered_dense
-    PRIVATE_LIBS yyjson::yyjson wuffs::wuffs
+    PRIVATE_LIBS yyjson::yyjson wuffs::wuffs tomlpp
 )
 bof3_add_pch_anchor(stl_pch)
 bof3_enable_stl_pch(core <chrono>)

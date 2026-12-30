@@ -1171,8 +1171,21 @@ void VmImpl::RegisterGameSubtables(lua_State* state)
 
 void VmImpl::RegisterCoreHostTables(lua_State* state)
 {
-    constexpr std::array kData{luaL_Reg{"has", LuaDataHas}, luaL_Reg{"override", LuaDataOverride},
-                               luaL_Reg{"extend", LuaDataExtend}, luaL_Reg{nullptr, nullptr}};
+    constexpr std::array kData{
+        luaL_Reg{"has", LuaDataHas},
+        luaL_Reg{"override", LuaDataOverride},
+        luaL_Reg{"extend", LuaDataExtend},
+        luaL_Reg{"patch", LuaDataPatch},
+        luaL_Reg{"remove", LuaDataRemove},
+        luaL_Reg{"restore", LuaDataRestore},
+        luaL_Reg{"get", LuaDataGet},
+        luaL_Reg{"ids", LuaDataIds},
+        luaL_Reg{"categories", LuaDataCategories},
+        luaL_Reg{"count", LuaDataCount},
+        luaL_Reg{"generation", LuaDataGeneration},
+        luaL_Reg{"on_change", LuaDataOnChange},
+        luaL_Reg{nullptr, nullptr},
+    };
     constexpr std::array kParty{luaL_Reg{"level_locked", LuaPartyLevelLocked},
                                 luaL_Reg{"set_level_locked", LuaPartySetLevelLocked},
                                 luaL_Reg{"restore", LuaPartyRestore}, luaL_Reg{nullptr, nullptr}};
@@ -1743,6 +1756,24 @@ int VmImpl::RegisterExtensions(lua_State* state)
     lua_setfield(state, -2, "proto_get");
     lua_pushcfunction(state, LuaProtoSet, "proto_set");
     lua_setfield(state, -2, "proto_set");
+    lua_pushcfunction(state, LuaProtoPatch, "proto_patch");
+    lua_setfield(state, -2, "proto_patch");
+    lua_pushcfunction(state, LuaProtoRemove, "proto_remove");
+    lua_setfield(state, -2, "proto_remove");
+    lua_pushcfunction(state, LuaProtoRestore, "proto_restore");
+    lua_setfield(state, -2, "proto_restore");
+    lua_pushcfunction(state, LuaProtoIds, "proto_ids");
+    lua_setfield(state, -2, "proto_ids");
+    lua_pushcfunction(state, LuaProtoCategories, "proto_categories");
+    lua_setfield(state, -2, "proto_categories");
+    lua_pushcfunction(state, LuaProtoCount, "proto_count");
+    lua_setfield(state, -2, "proto_count");
+    lua_pushcfunction(state, LuaProtoGeneration, "proto_generation");
+    lua_setfield(state, -2, "proto_generation");
+    lua_pushcfunction(state, LuaProtoOnChange, "proto_on_change");
+    lua_setfield(state, -2, "proto_on_change");
+    lua_pushcfunction(state, LuaProtoIsTombstoned, "proto_is_tombstoned");
+    lua_setfield(state, -2, "proto_is_tombstoned");
     if (self.m_lookup && self.m_valid_text)
     {
         lua_pushcfunction(state, LuaText, "text");

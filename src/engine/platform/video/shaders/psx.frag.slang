@@ -566,7 +566,8 @@ float4 main(
         bool details = (fragUbo.fragCtrl.z & (1u << 20u)) != 0u;
         bool isSmartTerrain = isSmart && isPoly && !isSpriteQuad && !isFontPage && !isOverlay && !isSemiTrans;
         uint effectiveFilter = isSmart && !isSmartTerrain ? 3u : texFilter;
-        bool polygon = isPoly && !(details && isSpriteQuad);
+        bool spriteCell = (v.tpage & kTpageSpriteCell) != 0u;
+        bool polygon = isPoly && !((details || spriteCell) && isSpriteQuad);
         bool policyMatch = (texPolicy == 0u) || (texPolicy == 1u && polygon) ||
                            (texPolicy == 2u && !polygon) || isSmart;
         bool useTexFilter = policyMatch && (effectiveFilter != 0u);
@@ -592,7 +593,7 @@ float4 main(
         // coverage on that outer texel. Replacement artwork owns its edges.
         bool sprite = !polygon && !isOverlay && !isFontPage && !panel && all(v.texWindow.xy == 255u);
         bool nativeBorder = false;
-        if (details && sprite && (generated || texScaleShift == 0u))
+        if (spriteCell && sprite && (generated || texScaleShift == 0u))
         {
             int2 texel = int2(floor(stableUV));
             if (generated)
@@ -656,7 +657,7 @@ float4 main(
                 float2 upFilterUV = upCenterUV * upScaleF - float2(0.5, 0.5);
                 int2 baseUp = int2(floor(upFilterUV));
                 float2 f = ComputeFilterFrac(upFilterUV, float2(baseUp), effectiveFilter,
-                                             uvFwidth * upScaleF, details && sprite && generated);
+                                             uvFwidth * upScaleF, spriteCell && sprite && generated);
                 if ((f.x <= 0.0 || f.x >= 1.0) && (f.y <= 0.0 || f.y >= 1.0))
                 {
                     int2 singleTap = baseUp + int2(f.x >= 1.0 ? 1 : 0, f.y >= 1.0 ? 1 : 0);
@@ -763,7 +764,7 @@ float4 main(
                     : (v.rawUV + float2(0.5 / rscale - 0.5, 0.5 / rscale - 0.5));
                 int2 baseUV = int2(floor(filterUV));
                 float2 f = ComputeFilterFrac(filterUV, float2(baseUV), effectiveFilter,
-                                             uvFwidth, details && sprite);
+                                             uvFwidth, spriteCell && sprite);
                 if ((f.x <= 0.0 || f.x >= 1.0) && (f.y <= 0.0 || f.y >= 1.0))
                 {
                     int2 singleTap = baseUV + int2(f.x >= 1.0 ? 1 : 0, f.y >= 1.0 ? 1 : 0);

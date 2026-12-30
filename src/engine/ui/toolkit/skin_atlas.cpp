@@ -389,6 +389,25 @@ bool SkinAtlas::LoadFromBaked(Backend* backend, const runtime::BakedUISkin& bake
     m_icons16 = baked.icons16;
     m_sfx = baked.sfx;
     m_sfx_bytes = baked.SfxBytes();
+    // Retain atlas pixels + UV metadata for GameUiTextureBridge (omit duplicate SFX PCM).
+    m_baked_skin = {};
+    m_baked_skin.width = baked.width;
+    m_baked_skin.height = baked.height;
+    m_baked_skin.source_hash = baked.source_hash;
+    m_baked_skin.rgba = baked.rgba;
+    m_baked_skin.panel_tile = baked.panel_tile;
+    m_baked_skin.panel_tiles = baked.panel_tiles;
+    m_baked_skin.panel_border_rgba = baked.panel_border_rgba;
+    m_baked_skin.frame = baked.frame;
+    m_baked_skin.window_frame = baked.window_frame;
+    m_baked_skin.scrollbar_thumb = baked.scrollbar_thumb;
+    m_baked_skin.cursor = baked.cursor;
+    m_baked_skin.cursor_alt = baked.cursor_alt;
+    m_baked_skin.ps_buttons = baked.ps_buttons;
+    m_baked_skin.font_ascii = baked.font_ascii;
+    m_baked_skin.font_symbols = baked.font_symbols;
+    m_baked_skin.icons8 = baked.icons8;
+    m_baked_skin.icons16 = baked.icons16;
     return true;
 }
 
@@ -479,6 +498,7 @@ void SkinAtlas::Release(Backend* backend)
         clip.pcm.shrink_to_fit();
         clip.sample_rate = runtime::kSkinSfxSampleRate;
     }
+    m_baked_skin = {};
 }
 
 }

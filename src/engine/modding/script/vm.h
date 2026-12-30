@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/modding/script/live_types.h"
 #include "engine/modding/script/manifest.h"
 
 #include <array>
@@ -552,38 +553,6 @@ public:
     [[nodiscard]] virtual std::size_t ParticlesCount() const { return 0U; }
 };
 
-struct RowOverride
-{
-    std::uint16_t index = 0;
-    std::vector<std::uint8_t> bytes;
-};
-
-struct FuncCallResult
-{
-    bool handled = false;
-    std::int32_t value = 0;
-};
-
-using OriginalFunc = std::function<std::int32_t(std::span<const std::int64_t>)>;
-
-struct MenuBindings
-{
-    std::function<std::span<const Setting>()> rows;
-    std::function<int(std::size_t)> get;
-    std::function<void(std::size_t, int)> set;
-    std::function<bool(std::string_view)> append;
-};
-
-using PrototypeFieldValue = std::variant<std::int64_t, double, bool, std::string>;
-using PrototypeFields = std::map<std::string, PrototypeFieldValue, std::less<>>;
-using PrototypeDomain = std::map<std::string, PrototypeFields, std::less<>>;
-
-struct DataStageState
-{
-    std::map<std::string, PrototypeDomain, std::less<>> prototypes;
-    bool frozen = false;
-};
-
 struct ExtendedStatScaleSpec
 {
     double mult = 1.0;
@@ -718,6 +687,12 @@ public:
     void ClearDataOverrides();
     void CopyDataOverridesFrom(const Vm& other);
     [[nodiscard]] const DataStageState& DataStage() const;
+    [[nodiscard]] PrototypeGraph& Prototypes();
+    [[nodiscard]] const PrototypeGraph& Prototypes() const;
+    void SetRuleRegistry(RulePipelineRegistry* rules);
+    void SetOwnerId(std::string_view owner_id);
+    [[nodiscard]] RulePipelineRegistry& Rules();
+    [[nodiscard]] const RulePipelineRegistry& Rules() const;
 
     std::expected<std::int64_t, std::string> Filter(std::string_view api, std::int64_t value,
                                                     std::span<const std::int64_t> args,
@@ -771,6 +746,23 @@ public:
     using ExportListCallback = std::function<std::vector<std::string>(std::string_view)>;
     void SetExportQueryCallback(ExportQueryCallback callback);
     void SetExportListCallback(ExportListCallback callback);
+    void SetRemoteCallbacks(RemoteRegisterCallback reg, RemoteRemoveCallback rem,
+                            RemoteCallCallback call, RemoteListCallback list);
+    void SetCommandCallbacks(CommandRegisterCallback reg, CommandRemoveCallback rem,
+                             CommandCallCallback call, CommandListCallback list);
+    void SetReloadCallback(ReloadCallback callback);
+    [[nodiscard]] std::expected<std::string, std::string>
+    InvokeRemoteMethod(std::string_view interface_name, std::string_view fn_name,
+                       std::string_view encoded_args);
+    [[nodiscard]] std::expected<std::string, std::string> InvokeCommand(std::string_view name,
+                                                                        std::string_view parameter);
+    std::expected<void, std::string> InvokeOnInit();
+    std::expected<void, std::string> InvokeOnLoad();
+    std::expected<void, std::string>
+    InvokeOnConfigurationChanged(const ConfigurationChangeEvent& event);
+    void Tick(std::uint64_t tick);
+    [[nodiscard]] bool HasNthTickListeners() const noexcept;
+    void ClearLiveRegistrations();
     [[nodiscard]] std::uint64_t RngState() const;
     void SetRngState(std::uint64_t state);
     [[nodiscard]] std::string SerializeStorage() const;

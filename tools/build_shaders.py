@@ -2,7 +2,7 @@
 """Compile Enhanced Slang shaders to C/C++ SPIR-V tables.
 
 Usage:
-  build_shaders.py [--slangc PATH] [--out PATH] [--stamp PATH] [--check]
+  build_shaders.py [--slangc PATH] [--spirv-opt PATH | --no-spirv-opt] [--out PATH] [--stamp PATH] [--check]
 """
 
 from __future__ import annotations
@@ -42,7 +42,9 @@ ENHANCED_SHADERS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("light_cascade.frag.slang", "kLightCascadeSpv", ()),
     ("light_ao.frag.slang", "kLightAoSpv", ()),
     ("light_ao.frag.slang", "kLightAoSingleSpv", ("-DLIGHT_AO_VIS_MRT=0",)),
-    ("light_composite.frag.slang", "kLightCompositeSpv", ()),
+    # Slang -O2/-O3 emits SPIR-V 1.4 scalar-condition vector OpSelect on this shader;
+    # compile at -O1 and let spirv-opt -O optimize it under vulkan1.1 rules.
+    ("light_composite.frag.slang", "kLightCompositeSpv", ("-O1",)),
     ("psx.frag.slang", "kPsxMsaaBlendFragSpv", ("-DPSX_MSAA_DST=1",)),
     ("psx.frag.slang", "kPsxLayerFragSpv", ("-DPSX_LAYER_PASS=1",)),
     ("layer_composite.frag.slang", "kLayerCompositeFragSpv", ()),
@@ -94,20 +96,24 @@ def format_xxd_bytes(data: bytes, bytes_per_line: int = BYTES_PER_LINE) -> str:
 
 def compile_one(
     slangc: str,
+    spirv_opt: str | None,
     spirv_val: str | None,
     source: Path,
     extra_flags: tuple[str, ...],
     output: Path,
 ) -> bytes:
-    """Compile one Slang source to Vulkan 1.1 SPIR-V 1.3 and validate."""
+    """Compile one Slang source to Vulkan 1.1 SPIR-V 1.3, optimize, and validate."""
     stage_ext = source.name.removesuffix(".slang").rsplit(".", 1)[-1]
     stage = STAGE_MAP.get(stage_ext)
     if stage is None:
         raise RuntimeError(f"cannot infer shader stage from {source.name}")
+    has_opt_flag = any(flag.startswith("-O") for flag in extra_flags)
+    opt_flags = () if has_opt_flag else ("-O3",)
     cmd = [
         slangc,
         "-std",
         "2026",
+        *opt_flags,
         "-target",
         "spirv",
         "-profile",
@@ -129,6 +135,29 @@ def compile_one(
     if result.returncode != 0:
         detail = (result.stdout + result.stderr).strip()
         raise RuntimeError(f"slangc failed for {source.name}:\n{detail}")
+    if spirv_opt is not None:
+        opt_output = output.with_suffix(".opt.spv")
+        opt_res = subprocess.run(
+            [
+                spirv_opt,
+                "-O",
+                "--target-env=vulkan1.1",
+                "--preserve-bindings",
+                "--strip-debug",
+                "--compact-ids",
+                str(output),
+                "-o",
+                str(opt_output),
+            ],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if opt_res.returncode != 0:
+            detail = (opt_res.stdout + opt_res.stderr).strip()
+            raise RuntimeError(f"spirv-opt failed for {source.name}:\n{detail}")
+        opt_output.replace(output)
     if spirv_val is not None:
         val_res = subprocess.run(
             [spirv_val, "--target-env", "vulkan1.1", str(output)],
@@ -147,6 +176,7 @@ def compile_table(
     shader_dir: Path,
     entries: tuple[tuple[str, str, tuple[str, ...]], ...],
     slangc: str,
+    spirv_opt: str | None = None,
 ) -> dict[str, bytes]:
     """Compile every shader entry in parallel and return ``symbol -> SPIR-V bytes``."""
     spirv_val = shutil.which("spirv-val")
@@ -158,6 +188,7 @@ def compile_table(
                 symbol: pool.submit(
                     compile_one,
                     slangc,
+                    spirv_opt,
                     spirv_val,
                     shader_dir / shader,
                     extra_flags,
@@ -246,17 +277,27 @@ def check_outputs(expected: list[tuple[Path, str]]) -> int:
     return 1 if stale else 0
 
 
+def resolve_spirv_opt(explicit: str | None, disable: bool) -> str | None:
+    """Resolve explicit opt-in ``spirv-opt`` path so default builds stay deterministic across hosts."""
+    if disable or not explicit:
+        return None
+    return explicit
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--slangc", default=os.environ.get("SLANGC", "slangc"))
+    parser.add_argument("--spirv-opt", dest="spirv_opt", default=os.environ.get("SPIRV_OPT"))
+    parser.add_argument("--no-spirv-opt", action="store_true")
     parser.add_argument("--out", "--output", dest="output", type=Path, default=None)
     parser.add_argument("--stamp", type=Path, default=None)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args(argv)
 
     header_out = args.output if args.output is not None else DEFAULT_ENHANCED_OUT
+    spirv_opt = resolve_spirv_opt(args.spirv_opt, args.no_spirv_opt)
     try:
-        compiled = compile_table(ENHANCED_SHADER_DIR, ENHANCED_SHADERS, args.slangc)
+        compiled = compile_table(ENHANCED_SHADER_DIR, ENHANCED_SHADERS, args.slangc, spirv_opt)
     except (OSError, RuntimeError) as error:
         print(error, file=sys.stderr)
         return 1

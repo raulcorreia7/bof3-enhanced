@@ -1,6 +1,5 @@
 #pragma once
 
-#include "engine/settings/ui_settings.h"
 #include "engine/ui/provider/overlay_stack.h"
 #include "engine/ui/toolkit/backend.h"
 #include "engine/ui/toolkit/canvas.h"
@@ -19,37 +18,9 @@ namespace ui
 
 class GameUiTextureBridge;
 
-inline constexpr std::string_view kThemeTokensRcssPath = "ui/theme_tokens.rcss";
-inline constexpr std::string_view kConfirmModalRcssPath = "ui/confirm_modal.rcss";
+inline constexpr std::string_view kOverlaySkinRcssPath = "ui/overlay_skin.rcss";
 inline constexpr std::string_view kConfirmModalRmlPath = "ui/confirm_modal.rml";
-
-enum class OverlayProviderKind : std::uint8_t
-{
-    NativeCanvas = 0U,
-    RmlUi = 1U,
-};
-
-enum class OverlayRenderAuthority : std::uint8_t
-{
-    GameNativeOnly = 0U,
-    RmlUiExclusive = 1U,
-};
-
-struct OverlayReplacementGate
-{
-    OverlayRenderAuthority authority = OverlayRenderAuthority::GameNativeOnly;
-    std::uint32_t replaced_screen_mask = 0U;
-    bool native_draw_suppressed = false;
-    bool game_state_bound = false;
-    bool vanilla_mode = false;
-
-    [[nodiscard]] constexpr bool AllowsRmlUiRender(UILayoutStyle layout_style) const noexcept
-    {
-        return !vanilla_mode && authority == OverlayRenderAuthority::RmlUiExclusive &&
-               layout_style != UILayoutStyle::Classic && replaced_screen_mask != 0U &&
-               native_draw_suppressed && game_state_bound;
-    }
-};
+inline constexpr std::string_view kSettingsOverlayRmlPath = "ui/settings_overlay.rml";
 
 struct OverlayVertex
 {
@@ -78,6 +49,8 @@ struct OverlayTexture
     std::int32_t width = 0;
     std::int32_t height = 0;
     std::uint64_t revision = 0U;
+    bool repeat = false;
+    bool pixel_art = false;
     std::vector<std::uint8_t> rgba; // Premultiplied RGBA8 texels.
 };
 
@@ -161,30 +134,64 @@ struct OverlayResolutionSpec
     float dp_ratio = 1.0F;
 };
 
-struct OverlayStyleBinding
+struct OverlaySettingsTabItem
 {
-    UILayoutStyle layout_style = UILayoutStyle::Modern;
-    UIThemeStyle theme_style = UIThemeStyle::MidnightSlate;
-    UIMotionFeel motion_feel = UIMotionFeel::Crisp;
-    bool flash_reduction = false;
-    UITheme theme{};
-    UILayoutSpec layout{};
-    OverlayResolutionSpec resolution{};
-    Rect safe_panel{};
-    std::string layout_class;
-    std::string theme_class;
-    std::string motion_class;
-    std::string body_classes;
+    std::string id;
+    std::string label;
+    std::string icon_class;
+    bool active = false;
+    bool focused = false;
+    bool hovered = false;
+};
+
+struct OverlaySettingsRowItem
+{
+    std::string label;
+    std::string value_text;
+    std::string badge_text;
+    float slider_fraction = -1.0F;
+    bool is_header = false;
+    bool is_link = false;
+    bool is_expander = false;
+    bool expanded = false;
+    bool is_value = false;
+    bool focused = false;
+    bool editing = false;
+    bool enabled = true;
+    bool show_arrows = false;
+    std::uint8_t indent = 0U;
+};
+
+struct OverlaySettingsViewState
+{
+    std::string title;
+    std::string help_text;
+    std::string breadcrumb;
+    std::string footer_text;
+    std::vector<OverlaySettingsTabItem> tabs;
+    std::vector<OverlaySettingsRowItem> rows;
+    Rect help_bar_rect{};
+    Rect rail_rect{};
+    Rect list_frame_rect{};
+    Rect footer_rect{};
+    float scroll_fraction = 0.0F;
+    float visible_fraction = 1.0F;
+    bool show_scrollbar = false;
+    bool in_subpage = false;
+    bool in_tabs = false;
+    bool dialog_open = false;
+    std::string dialog_title;
+    std::string dialog_body;
+    std::string dialog_cancel_label;
+    std::string dialog_confirm_label;
+    int dialog_focused_btn = 0;
+    float opacity = 1.0F;
 };
 
 [[nodiscard]] OverlayResolutionSpec ResolveOverlayResolution(const UIFrame& frame) noexcept;
-[[nodiscard]] bool RefreshOverlayBindingForFrame(OverlayStyleBinding& binding,
-                                                 const UIFrame& frame) noexcept;
-[[nodiscard]] OverlayStyleBinding BuildOverlayStyleBinding(const runtime::UISettings& settings,
-                                                           const UIFrame& frame);
-[[nodiscard]] std::string BuildThemeTokensRcss(const OverlayStyleBinding& binding);
+[[nodiscard]] std::string_view BuiltinOverlaySkinRcss() noexcept;
 [[nodiscard]] std::string_view BuiltinConfirmModalRml() noexcept;
-[[nodiscard]] std::string_view BuiltinConfirmModalRcss() noexcept;
+[[nodiscard]] std::string_view BuiltinSettingsOverlayRml() noexcept;
 
 class OverlayTextureCache
 {
@@ -204,167 +211,65 @@ private:
     std::vector<Entry> m_entries;
 };
 
-class IOverlayHost
+// Single concrete overlay host: backed by RmlUi when UI_HAS_RMLUI=1, with a minimal Canvas
+// fallback when UI_HAS_RMLUI=0. Enforces the single explicit `vanilla_mode || !active`
+// zero-pixel bypass invariant and dirty-generation geometry caching.
+class OverlayHost
 {
 public:
-    virtual ~IOverlayHost() = default;
+    OverlayHost();
+    ~OverlayHost();
 
-    virtual void SetFileLoader(OverlayFileLoader loader) noexcept = 0;
+    OverlayHost(const OverlayHost&) = delete;
+    OverlayHost& operator=(const OverlayHost&) = delete;
 
-    virtual void SetTextureBridge(GameUiTextureBridge* bridge) noexcept { (void)bridge; }
+    void SetFileLoader(OverlayFileLoader loader) noexcept;
+    void SetTextureBridge(GameUiTextureBridge* bridge) noexcept;
+    void SetVanillaMode(bool enabled) noexcept;
+    [[nodiscard]] bool IsVanillaMode() const noexcept;
+    void SetActive(bool active) noexcept;
+    [[nodiscard]] bool IsActive() const noexcept;
 
-    virtual void SetReplacementGate(OverlayReplacementGate gate) noexcept { (void)gate; }
+    [[nodiscard]] bool Initialize(const UIFrame& frame, std::string_view context_name = "overlay");
+    void Shutdown() noexcept;
+    [[nodiscard]] bool IsInitialized() const noexcept;
 
-    virtual void ClearReplacementGate() noexcept {}
+    [[nodiscard]] bool LoadFontFace(std::string_view font_path, bool fallback_face = false);
+    [[nodiscard]] bool LoadFontMemory(std::span<const std::uint8_t> bytes, std::string_view family,
+                                      bool bold = false, bool fallback_face = false);
+    [[nodiscard]] std::int32_t MeasureTextWidth(std::string_view text,
+                                                std::int32_t font_size_px = 16) const;
 
-    virtual void SetVanillaMode(bool enabled) noexcept { (void)enabled; }
+    [[nodiscard]] bool LoadDocument(std::string_view document_path);
+    [[nodiscard]] bool LoadDocumentFromMemory(std::string_view document_markup);
+    void UnloadAllDocuments();
 
-    [[nodiscard]] virtual bool IsVanillaMode() const noexcept { return false; }
+    void AdvanceClock(double dt_seconds) noexcept;
+    void MarkContentDirty() noexcept;
+    void SyncSettingsOverlay(const OverlaySettingsViewState& state);
 
-    [[nodiscard]] virtual bool Initialize(std::int32_t viewport_width, std::int32_t viewport_height,
-                                          std::string_view context_name = "main") = 0;
-    virtual void Shutdown() noexcept = 0;
-    [[nodiscard]] virtual bool IsInitialized() const noexcept = 0;
+    // Returns true on cache hit (no RmlUi Update/Render needed), false when freshly rendered or
+    // bypassed.
+    bool Render(Backend& backend, const UIFrame& frame, bool has_focus = true);
 
-    virtual void Resize(std::int32_t viewport_width, std::int32_t viewport_height) = 0;
-    virtual void SetDensityIndependentPixelRatio(float dp_ratio) = 0;
-    [[nodiscard]] virtual float DensityIndependentPixelRatio() const noexcept = 0;
-    virtual void AdvanceClock(double dt_seconds) noexcept = 0;
-    virtual void MarkContentDirty() noexcept = 0;
-    [[nodiscard]] virtual std::uint64_t ContentGeneration() const noexcept = 0;
-
-    [[nodiscard]] virtual bool LoadFontFace(std::string_view font_path,
-                                            bool fallback_face = false) = 0;
-    [[nodiscard]] virtual bool LoadFontMemory(std::span<const std::uint8_t> bytes,
-                                              std::string_view family, bool bold = false,
-                                              bool fallback_face = false) = 0;
-    [[nodiscard]] virtual bool LoadEmbeddedModernFonts() = 0;
-    [[nodiscard]] virtual bool LoadDocument(std::string_view document_path) = 0;
-    [[nodiscard]] virtual bool LoadDocumentFromMemory(std::string_view document_markup) = 0;
-    virtual void UnloadAllDocuments() = 0;
-
-    virtual void ApplyStyleBinding(const OverlayStyleBinding& binding) = 0;
-    [[nodiscard]] virtual std::string ActiveBodyClasses() const = 0;
-
-    [[nodiscard]] virtual std::int32_t MeasureTextWidth(std::string_view text,
-                                                        std::int32_t font_size_px = 16) const = 0;
-    virtual void UpdateAndRender(OverlayFrameOutput& out_frame) = 0;
-};
-
-class IUIOverlayProvider
-{
-public:
-    virtual ~IUIOverlayProvider() = default;
-
-    [[nodiscard]] virtual OverlayProviderKind Kind() const noexcept = 0;
-    [[nodiscard]] virtual std::string_view Name() const noexcept = 0;
-    [[nodiscard]] virtual bool IsAvailable() const noexcept = 0;
-
-    virtual void SetFileLoader(OverlayFileLoader loader) noexcept = 0;
-
-    virtual void SetTextureBridge(GameUiTextureBridge* bridge) noexcept { (void)bridge; }
-
-    virtual void SetReplacementGate(OverlayReplacementGate gate) noexcept { (void)gate; }
-
-    virtual void ClearReplacementGate() noexcept {}
-
-    virtual void SetVanillaMode(bool enabled) noexcept { (void)enabled; }
-
-    [[nodiscard]] virtual bool IsVanillaMode() const noexcept { return false; }
-
-    [[nodiscard]] virtual bool Initialize(const UIFrame& frame) = 0;
-    virtual void Shutdown() noexcept = 0;
-    [[nodiscard]] virtual bool IsInitialized() const noexcept = 0;
-
-    virtual void ApplySettings(const runtime::UISettings& settings, const UIFrame& frame) = 0;
-    [[nodiscard]] virtual const OverlayStyleBinding& StyleBinding() const noexcept = 0;
-
-    [[nodiscard]] virtual bool LoadDocument(std::string_view document_path) = 0;
-    [[nodiscard]] virtual bool LoadDocumentFromMemory(std::string_view document_markup) = 0;
-    virtual void UnloadAllDocuments() = 0;
-    virtual void AdvanceClock(double dt_seconds) noexcept = 0;
-    virtual void Render(Backend& backend, const UIFrame& frame, bool has_focus = true) = 0;
-
-    [[nodiscard]] virtual OverlayStack& Stack() noexcept = 0;
-    [[nodiscard]] virtual const OverlayStack& Stack() const noexcept = 0;
-    [[nodiscard]] virtual const OverlayFrameOutput& LastFrame() const noexcept = 0;
-};
-
-class NativeCanvasOverlayProvider final : public IUIOverlayProvider
-{
-public:
-    NativeCanvasOverlayProvider();
-    ~NativeCanvasOverlayProvider() override = default;
-
-    [[nodiscard]] OverlayProviderKind Kind() const noexcept override
-    {
-        return OverlayProviderKind::NativeCanvas;
-    }
-
-    [[nodiscard]] std::string_view Name() const noexcept override { return "native-canvas"; }
-
-    [[nodiscard]] bool IsAvailable() const noexcept override { return true; }
-
-    void SetFileLoader(OverlayFileLoader loader) noexcept override;
-    void SetReplacementGate(OverlayReplacementGate gate) noexcept override;
-    void ClearReplacementGate() noexcept override;
-    void SetVanillaMode(bool enabled) noexcept override;
-
-    [[nodiscard]] bool IsVanillaMode() const noexcept override { return m_vanilla_mode; }
-
-    [[nodiscard]] bool Initialize(const UIFrame& frame) override;
-    void Shutdown() noexcept override;
-
-    [[nodiscard]] bool IsInitialized() const noexcept override { return m_initialized; }
-
-    void ApplySettings(const runtime::UISettings& settings, const UIFrame& frame) override;
-
-    [[nodiscard]] const OverlayStyleBinding& StyleBinding() const noexcept override
-    {
-        return m_binding;
-    }
-
-    [[nodiscard]] bool LoadDocument(std::string_view document_path) override;
-    [[nodiscard]] bool LoadDocumentFromMemory(std::string_view document_markup) override;
-    void UnloadAllDocuments() override;
-    void AdvanceClock(double dt_seconds) noexcept override;
-    void Render(Backend& backend, const UIFrame& frame, bool has_focus = true) override;
-
-    [[nodiscard]] OverlayStack& Stack() noexcept override { return m_stack; }
-
-    [[nodiscard]] const OverlayStack& Stack() const noexcept override { return m_stack; }
-
-    [[nodiscard]] const OverlayFrameOutput& LastFrame() const noexcept override
-    {
-        return m_last_frame;
-    }
-
-    [[nodiscard]] std::size_t LoadedDocumentCount() const noexcept { return m_documents.size(); }
+    [[nodiscard]] OverlayStack& Stack() noexcept;
+    [[nodiscard]] const OverlayStack& Stack() const noexcept;
+    [[nodiscard]] const OverlayFrameOutput& LastFrame() const noexcept;
+    [[nodiscard]] const OverlayResolutionSpec& Resolution() const noexcept;
+    [[nodiscard]] Rect SafePanel() const noexcept;
+    [[nodiscard]] bool IsHandheld() const noexcept;
+    [[nodiscard]] std::string ActiveBodyClasses() const;
 
 private:
-    OverlayFileLoader m_loader{};
-    OverlayReplacementGate m_replacement_gate{};
-    bool m_replacement_gate_active = false;
-    bool m_vanilla_mode = false;
-    OverlayStyleBinding m_binding{};
-    OverlayStack m_stack{};
-    OverlayFrameOutput m_last_frame{};
-    std::vector<std::string> m_documents;
-    double m_elapsed = 0.0;
-    bool m_initialized = false;
+    struct Impl;
+    std::unique_ptr<Impl> m_impl;
 };
 
 [[nodiscard]] bool IsRmlUiOverlayAvailable() noexcept;
 [[nodiscard]] std::uint64_t ActiveRmlUiHostCount() noexcept;
-[[nodiscard]] std::unique_ptr<IOverlayHost> CreateRmlUiOverlayHost();
-[[nodiscard]] std::unique_ptr<IUIOverlayProvider> CreateOverlayProvider(bool prefer_rmlui = true);
 
 void EmitOverlayFrameToBackend(const OverlayFrameOutput& overlay_frame, Backend& backend,
                                OverlayTextureCache& tex_cache, std::int32_t platform_width,
                                std::int32_t platform_height, float dp_ratio = 1.0F);
-
-bool EmitOverlayFrame(IOverlayHost& host, OverlayFrameOutput& cache, Backend& backend,
-                      OverlayTextureCache& tex_cache, std::int32_t platform_width,
-                      std::int32_t platform_height, float dp_ratio, bool has_focus);
 
 } // namespace ui

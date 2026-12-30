@@ -70,7 +70,7 @@ struct FieldMotion
         void Begin()
         {
             constexpr std::size_t kTypicalSurfaces = 2048U;
-            constexpr std::size_t kBucketCount = 2053U;
+            constexpr std::size_t kBucketCount = 2048U;
             corners.clear();
             corners.reserve(kTypicalSurfaces * kQuadVertices);
             corner_heads.assign(kBucketCount, 0U);
@@ -159,6 +159,7 @@ struct FieldMotion
     bool tracking = false;
     bool rendering = false;
     bool in_overlay_layer = false;
+    bool spell_active = false;
     int page = -1;
     unsigned width = 0;
     unsigned scale = 0;
@@ -211,7 +212,7 @@ struct VertexUbo
     std::uint32_t canonical = 0U;
     std::uint32_t sprite_cells = 0U;
     float motion_lag = 0.0F;
-    std::uint32_t padding = 0U;
+    std::uint32_t light_mask = 0U;
 };
 
 struct FragUbo
@@ -268,6 +269,15 @@ struct FieldUbo
     float extra_z = 0.0F;
     float extra_w = 0.0F;
 };
+
+struct FieldEffectsUbo
+{
+    FieldUbo field{};
+    std::array<float, 4> projection{};
+    SceneCamera camera{};
+};
+
+static_assert(sizeof(FieldEffectsUbo) == 10 * 4 * sizeof(float));
 
 struct ReadbackEntry
 {
@@ -508,6 +518,7 @@ struct GPUVramTargets
     std::array<std::uint64_t, kVRAMPageSlots> page_upload_last_tick{};
     std::array<std::uint8_t, kVRAMPageSlots> page_upload_churn{};
     std::uint64_t upload_cache_clock = 0U;
+    std::uint64_t upload_mutation_gen = 0U;
     std::uint64_t upload_total = 0U;
     std::uint64_t upload_skips = 0U;
     platform::gfx::detail::VRAMTileMask shadow_valid_tiles{};
@@ -679,6 +690,7 @@ struct RenderPassPlanInputs
     bool has_dynamic_lights = false;
     bool has_material_overrides = false;
     bool has_eye_candy = false;
+    bool water_backdrop = false; // Translucent tiles share the emission mask with spells.
     bool is_battle_region = false;
     bool has_battle_actor_page = false;
     bool has_weather_particles = false;
@@ -745,17 +757,16 @@ ResolveSimplePassPlan(const RenderPassPlanInputs& in) noexcept
 
 [[nodiscard]] constexpr bool ShouldRunCompositeLighting(const RenderPassPlanInputs& in) noexcept
 {
-    if (!in.can_light_scene)
+    const bool overrides = in.has_dynamic_lights || in.has_material_overrides;
+    if (!in.can_light_scene || (in.water_backdrop && !overrides))
     {
         return false;
     }
-    const bool radiance_active =
-        (in.radiance_mode != RadianceLightMode::Off || in.has_dynamic_lights) &&
-        (in.has_light_sources || in.radiance_mode == RadianceLightMode::AllLighting);
     const auto& fx = in.features;
-    return radiance_active || fx.soft_shadows != 0 || fx.ambient_occlusion != 0 ||
-           fx.rim_lighting != 0 || fx.surface_sheen != 0 || in.has_dynamic_lights ||
-           in.has_material_overrides || in.has_eye_candy;
+    return overrides || in.has_eye_candy || in.radiance_mode == RadianceLightMode::AllLighting ||
+           (in.radiance_mode != RadianceLightMode::Off && in.has_light_sources) ||
+           fx.soft_shadows != 0 || fx.ambient_occlusion != 0 || fx.rim_lighting != 0 ||
+           fx.surface_sheen != 0;
 }
 
 [[nodiscard]] constexpr RenderPassPlan
@@ -773,10 +784,9 @@ ResolveRenderPassPlan(const RenderPassPlanInputs& in) noexcept
     plan.run_deband = in.deband;
     plan.bloom_level = in.features.bloom;
     plan.dof_level = in.features.depth_of_field;
-    plan.world_stylistic_effect =
-        IsWorldStylisticDisplayEffect(in.display_effect) ? in.display_effect : DisplayEffect::None;
-    plan.screen_display_effect =
-        IsWorldStylisticDisplayEffect(in.display_effect) ? DisplayEffect::None : in.display_effect;
+    const bool world_fx = IsWorldStylisticDisplayEffect(in.display_effect);
+    plan.world_stylistic_effect = world_fx ? in.display_effect : DisplayEffect::None;
+    plan.screen_display_effect = world_fx ? DisplayEffect::None : in.display_effect;
     plan.battle_occlusion_mode =
         (in.can_light_scene && in.is_battle_region && in.has_battle_actor_page)
             ? in.battle_occlusion_mode
@@ -787,5 +797,4 @@ ResolveRenderPassPlan(const RenderPassPlanInputs& in) noexcept
         plan.screen_display_effect == DisplayEffect::None && in.output_filter == OutputFilter::Fsr1;
     return plan;
 }
-
 } // namespace platform::gfx

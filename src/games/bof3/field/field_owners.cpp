@@ -22,6 +22,7 @@
 
 extern "C"
 {
+#include "game/game.h"
 #include "game/state.h"
 
 #include "area/area.h"
@@ -203,6 +204,7 @@ extern "C"
         unsigned part_count;
         SpriteSample sample;
         psx::SpriteState sprite;
+        psx::SpriteFade fade;
         bof3::PaintedShadow shadow;
         bool shadow_known;
     };
@@ -936,6 +938,7 @@ extern "C"
         entry->part_count = 0;
         entry->sample = {};
         entry->sprite = {};
+        entry->fade = {};
         entry->shadow = {};
         entry->shadow_known = true;
     }
@@ -984,7 +987,8 @@ extern "C"
         {
             return 0.0;
         }
-        const auto half = [](u32 value) { return static_cast<s16>(value >> 1U); };
+        const auto half = [](auto value)
+        { return static_cast<s16>(static_cast<u32>(value) >> 1U); };
         const double t = TransformCameraRow(m, row, half(g_AreaCameraX), half(g_AreaCameraY),
                                             half(g_AreaCameraHeight));
         return t - std::floor(t);
@@ -1184,6 +1188,30 @@ extern "C"
         return shadow.slots;
     }
 
+    // Actor_PaletteFadesApply redirects the actor to a temporary copy. Its saved selector
+    // names the original colours even on the first frame of a replacement animation.
+    static psx::SpriteFade CaptureSpriteFade(const Actor& actor)
+    {
+        for (const auto& fade : g_PaletteFades)
+        {
+            if (!(fade.flags & PALETTE_FADE_ACTIVE) || fade.target != PALETTE_OWNER(&actor) ||
+                fade.cell_index != actor.clut_select || fade.table_index >= PALETTE_FADE_TYPE_COUNT)
+            {
+                continue;
+            }
+            const auto cells = s_PaletteFadeDivisors[fade.table_index];
+            if (cells)
+            {
+                const int x = (fade.saved_byte % cells) * s_PaletteFadeScales[fade.table_index];
+                const int y = STAGE_PALETTE_Y + fade.saved_byte / cells;
+                return {.source_clut = getClut(x, y),
+                        .count = static_cast<u16>(s_PaletteFadeCounts[fade.table_index] * 16),
+                        .offset = {fade.offset.r, fade.offset.g, fade.offset.b}};
+            }
+        }
+        return {};
+    }
+
     // Only the three sprite banks contain pose lists. Other tasks reuse the actor fields
     // for unrelated data, including pointers into different guest arenas.
     static psx::SpriteState CaptureSpriteState(const Actor& actor)
@@ -1248,6 +1276,7 @@ extern "C"
             if ((sprite->active_flags & kOffscreenActorFlag) == 0U)
             {
                 entry->sprite = CaptureSpriteState(*sprite);
+                entry->fade = CaptureSpriteFade(*sprite);
                 s_scaled_actor = sprite->scale_flag ? sprite : nullptr;
                 double wx = 0.0;
                 double wy = 0.0;
@@ -1819,7 +1848,19 @@ extern "C"
             placement->world_z = owner->world_z;
             placement->has_world_pos = owner->has_world_pos != 0;
             placement->pose = owner->pose;
-            placement->sprite = owner->sprite;
+            // The snapshot stores packet ranges, not the actor data derived for a draw.
+            // Recover it for the queued pose before the next game update populates the cache.
+            if (!owner->shadow_known && owner->address)
+            {
+                const auto& actor = *MEM_PTR(const Actor, owner->address);
+                placement->sprite = CaptureSpriteState(actor);
+                placement->fade = CaptureSpriteFade(actor);
+            }
+            else
+            {
+                placement->sprite = owner->sprite;
+                placement->fade = owner->fade;
+            }
             placement->painted_shadow = CellShadow(*owner, packet);
             if (owner->part_count)
             {

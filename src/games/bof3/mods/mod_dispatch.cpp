@@ -83,6 +83,10 @@ class ModListener final : public IListener
 public:
     std::int64_t OnHookValue(int id, std::int64_t value, std::va_list context) noexcept override
     {
+        if (HookSystem::IsVanillaMode())
+        {
+            return value;
+        }
         const ModHook* hook = FindModHook(id);
         std::array<std::int64_t, MOD_HOOK_MAX_ARGS> args{};
         std::uint8_t argc = 0U;
@@ -108,6 +112,10 @@ public:
 
     int OnHookEvent(int id, std::va_list context) noexcept override
     {
+        if (HookSystem::IsVanillaMode())
+        {
+            return 0;
+        }
         const ModHook* hook = FindModHook(id);
         std::array<std::int64_t, MOD_HOOK_MAX_ARGS> args{};
         if (s_host == nullptr || s_host->notify == nullptr || hook == nullptr ||
@@ -203,8 +211,10 @@ bool SetModHost(const ModHost* host) noexcept
 
 void ReapplyModHost() noexcept
 {
-    if (s_host == nullptr)
+    if (s_host == nullptr || HookSystem::IsVanillaMode())
     {
+        BindModHandlers(nullptr);
+        HookSystem::ClearModToggles();
         return;
     }
     BindModHandlers(s_host);
@@ -284,6 +294,10 @@ int ModHookEvent(int id, std::va_list context)
 
 int ModHookFuncCall(int id, std::int32_t* out_ret, std::va_list args)
 {
+    if (HookSystem::IsVanillaMode())
+    {
+        return 0;
+    }
     const ModHook* hook = FindModFunc(id);
     std::array<std::int64_t, MOD_HOOK_MAX_ARGS> unpacked{};
     if (s_host == nullptr || s_host->func_call == nullptr || hook == nullptr ||
@@ -296,7 +310,8 @@ int ModHookFuncCall(int id, std::int32_t* out_ret, std::va_list args)
 
 void* ModHookTableBase(const char* name, const volatile void* default_base)
 {
-    if (s_host == nullptr || s_host->table_base == nullptr || name == nullptr)
+    if (HookSystem::IsVanillaMode() || s_host == nullptr || s_host->table_base == nullptr ||
+        name == nullptr)
     {
         return const_cast<void*>(default_base);
     }
@@ -310,7 +325,8 @@ void* ModHookTableBase(const char* name, const volatile void* default_base)
 
 std::int64_t ModHookCap(const char* name, std::int64_t default_val)
 {
-    if (s_host == nullptr || s_host->cap == nullptr || name == nullptr)
+    if (HookSystem::IsVanillaMode() || s_host == nullptr || s_host->cap == nullptr ||
+        name == nullptr)
     {
         return default_val;
     }
@@ -319,7 +335,7 @@ std::int64_t ModHookCap(const char* name, std::int64_t default_val)
 
 ModOverlayFn ModHookOverlayDispatch(int overlay_id, ModOverlayFn fn)
 {
-    if (s_host == nullptr || s_host->overlay_dispatch == nullptr)
+    if (HookSystem::IsVanillaMode() || s_host == nullptr || s_host->overlay_dispatch == nullptr)
     {
         return fn;
     }
@@ -333,7 +349,7 @@ ModOverlayFn ModHookOverlayDispatch(int overlay_id, ModOverlayFn fn)
 
 int ModHookScriptOpcode(void* ctx, int op)
 {
-    if (s_host == nullptr || s_host->script_opcode == nullptr)
+    if (HookSystem::IsVanillaMode() || s_host == nullptr || s_host->script_opcode == nullptr)
     {
         return 0;
     }
@@ -342,7 +358,7 @@ int ModHookScriptOpcode(void* ctx, int op)
 
 int ModHookEmiLoadEntry(std::uint32_t load_arg, std::uint32_t first_word, std::uint32_t bytes_left)
 {
-    if (s_host == nullptr || s_host->emi_load_entry == nullptr)
+    if (HookSystem::IsVanillaMode() || s_host == nullptr || s_host->emi_load_entry == nullptr)
     {
         return 0;
     }
@@ -352,7 +368,7 @@ int ModHookEmiLoadEntry(std::uint32_t load_arg, std::uint32_t first_word, std::u
 void ApplyModToggles() noexcept
 {
     HookSystem::ClearModToggles();
-    if (s_host == nullptr || s_host->toggle == nullptr)
+    if (HookSystem::IsVanillaMode() || s_host == nullptr || s_host->toggle == nullptr)
     {
         return;
     }

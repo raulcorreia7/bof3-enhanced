@@ -7,6 +7,8 @@
 #include "engine/runtime/machine.h"
 #include "engine/settings/options.h"
 #include "engine/ui/menu/menu_contracts.h"
+#include "engine/ui/provider/game_ui_texture_bridge.h"
+#include "engine/ui/provider/overlay_provider.h"
 #include "engine/ui/screens/internal.h"
 #include "engine/ui/screens/overlay.h"
 #include "engine/ui/screens/pocket_guide.h"
@@ -42,6 +44,16 @@ OverlayState::OverlayState()
 
 OverlayState::~OverlayState()
 {
+    if (rml_overlay_host)
+    {
+        rml_overlay_host->Shutdown();
+    }
+    if (rml_texture_bridge)
+    {
+        rml_texture_bridge->SetBakedSkin(nullptr);
+    }
+    rml_bound_skin = nullptr;
+    rml_settings_loaded = false;
     detail::ReleaseModStoreView(*this);
 }
 

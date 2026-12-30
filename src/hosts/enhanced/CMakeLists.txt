@@ -121,13 +121,16 @@ endif()
 if(ENHANCED_SHARED_GAME_MODULE)
     bof3_configure_shared_engine(bof3-enhanced EXPORT_TARGETS host_io video_sdl)
     set(_exported_runtime machine psx psyz core platform)
+    if(TARGET modding)
+        list(APPEND _exported_runtime modding)
+    endif()
     if(BOF3_SIM)
         list(APPEND _exported_runtime sim)
     endif()
     if(ENHANCED_HOT_RELOAD_MODULES)
         list(APPEND _exported_runtime
             ui_toolkit features engine_core settings image_decode
-            video_sdl post_filters tex_upscale achievements modding
+            video_sdl post_filters tex_upscale achievements
         )
     endif()
     bof3_export_runtime(bof3-enhanced ${_exported_runtime})

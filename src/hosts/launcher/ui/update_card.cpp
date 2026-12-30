@@ -125,7 +125,7 @@ struct CardMetrics
 CardMetrics ComputeCardMetrics(const ui::UIFrame& frame, const ui::UITheme& theme)
 {
     CardMetrics m;
-    m.handheld = ui::IsHandheldViewport(frame, theme);
+    m.handheld = ui::IsHandheldViewport(frame);
     m.safe = ui::ComputeClientSafeArea(frame, m.handheld);
     m.tiny = m.safe.H() < 520.0F;
     // Uniform client-resolution scale only (frame.scale); never stretched on 21:9/32:9 and never
@@ -191,8 +191,7 @@ void ApplyCardFonts(CardLayout& out, const ui::UIFrame& frame, const CardMetrics
         out.badge_font = std::max(10.0F, 11.0F * s);
         out.action_font = std::max(11.5F, 12.5F * s);
     }
-    out.radius =
-        theme.layout_style == ui::UILayoutStyle::Classic ? theme.radius_sm : (theme.radius_lg * s);
+    out.radius = theme.radius_lg * s;
 }
 
 struct SectionMetrics
@@ -616,9 +615,7 @@ void DrawCardProgress(const ui::Canvas& c, const CardModel& model, const CardLay
 void DrawCardActions(const ui::Canvas& c, const CardModel& model, const CardLayout& layout,
                      const Strings& strings, int focus, ui::Vec2 mouse, const ui::UITheme& ui_theme)
 {
-    const float pill_radius = ui_theme.layout_style == ui::UILayoutStyle::Classic
-                                  ? ui_theme.radius_sm
-                                  : (layout.button_height * kHalf);
+    const float pill_radius = layout.button_height * kHalf;
     for (std::size_t i = 0U; i < model.actions.size() && i < layout.actions.size(); ++i)
     {
         const ui::Rect& rect = layout.actions[i];

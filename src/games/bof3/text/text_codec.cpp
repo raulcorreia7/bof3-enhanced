@@ -1,6 +1,7 @@
 #include "games/bof3/text/text_codec.h"
 
 #include "engine/core/math/endian.h"
+#include "games/bof3/text/text_formats.h"
 
 #include <array>
 #include <cstddef>
@@ -307,10 +308,14 @@ TranslateRuns(TextForm form, std::span<const std::uint8_t> bytes, std::string_vi
     if (form == TextForm::Name && translation.find_first_of("{}") == std::string_view::npos &&
         IsTrailingEndOnlyName(*original))
     {
+        if (!SamePrintfSpecifiers(*original, translation))
+        {
+            return std::nullopt;
+        }
         runs[0].text = translation;
         return runs;
     }
-    if (!SameTextControls(*original, translation))
+    if (!SameTextControls(*original, translation) || !SamePrintfSpecifiers(*original, translation))
     {
         return std::nullopt;
     }

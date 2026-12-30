@@ -7,7 +7,9 @@
 #include "games/bof3/text/text_aliases.h"
 #include "games/bof3/text/text_codec.h"
 #include "games/bof3/text/text_export.h"
+#include "games/bof3/text/text_formats.h"
 #include "games/bof3/text/text_inventory.h"
+#include "games/bof3/text/text_layout.h"
 #include "games/bof3/text/text_provider.h"
 #include "games/bof3/text/text_service.h"
 #include "games/bof3/text/text_table.h"
@@ -492,6 +494,111 @@ TEST_CASE("text: end-to-end localization pack with game_data.toml and UTF-8 name
             CHECK(rep->At(0) != nullptr);
             CHECK(!rep->At(0)->text.empty());
         }
+    }
+}
+
+TEST_CASE("text: box-aware TextBoxMetrics")
+{
+    bof3::TextBoxMetrics metrics;
+    const auto dlg = metrics.BoundsFor(176, static_cast<int>(bof3::TextStyle::Normal),
+                                       static_cast<int>(bof3::TextFamily::Dialogue));
+    CHECK(dlg.RowWidth() == bof3::TextBoxMetrics::kDialogueRowWidth);
+    CHECK(dlg.max_rows == bof3::TextBoxMetrics::kDialogueMaxRows);
+    CHECK(dlg.right == dlg.left + 192);
+    CHECK(metrics.FitsSingleRow(192, 176, static_cast<int>(bof3::TextStyle::Normal),
+                                static_cast<int>(bof3::TextFamily::Dialogue)));
+    CHECK_FALSE(metrics.FitsSingleRow(193, 176, static_cast<int>(bof3::TextStyle::Normal),
+                                      static_cast<int>(bof3::TextFamily::Dialogue)));
+    CHECK(metrics.FitsBox(192 * 3, 176, static_cast<int>(bof3::TextStyle::Normal),
+                          static_cast<int>(bof3::TextFamily::Dialogue)));
+    CHECK_FALSE(metrics.FitsBox(192 * 3 + 1, 176, static_cast<int>(bof3::TextStyle::Normal),
+                                static_cast<int>(bof3::TextFamily::Dialogue)));
+
+    // Style-aware bounds differ between dialogue, small UI, and numeric sheets.
+    const auto small = metrics.BoundsFor(24, static_cast<int>(bof3::TextStyle::Small));
+    const auto number = metrics.BoundsFor(24, static_cast<int>(bof3::TextStyle::Number));
+    const auto panel = metrics.BoundsFor(24, static_cast<int>(bof3::TextStyle::Normal),
+                                         static_cast<int>(bof3::TextFamily::Shared));
+    CHECK(small.right > dlg.right);
+    CHECK(small.line_height == bof3::TextBoxMetrics::kSmallLineHeight);
+    CHECK(number.cell_width == bof3::TextBoxMetrics::kNumberCellWidth);
+    CHECK(panel.right > dlg.right);
+
+    // Explicit active box overrides defaults and clears cleanly.
+    metrics.SetActiveBox(32, 160, 2);
+    CHECK(metrics.HasActiveBox());
+    CHECK(metrics.RightEdge(24, static_cast<int>(bof3::TextStyle::Normal)) == 192);
+    metrics.ClearActiveBox();
+    CHECK_FALSE(metrics.HasActiveBox());
+    CHECK(metrics.RightEdge(176, static_cast<int>(bof3::TextStyle::Normal)) == dlg.right);
+
+    // Narrow viewport clamps cleanly.
+    bof3::TextBoxMetrics narrow(64);
+    CHECK(narrow.RightEdge(176, static_cast<int>(bof3::TextStyle::Normal),
+                           static_cast<int>(bof3::TextFamily::Dialogue)) == 64);
+}
+
+TEST_CASE("text: printf specifier extraction and codec parity")
+{
+    const auto specs = bof3::ExtractPrintfSpecifiers("HP %3d/%3d {COLOR:02}%-8s{NOCOLOR} 100%%");
+    CHECK(specs.size() == 3U);
+    if (specs.size() == 3U)
+    {
+        CHECK(specs[0].token == "%3d");
+        CHECK(specs[1].token == "%3d");
+        CHECK(specs[2].token == "%-8s");
+    }
+    CHECK(bof3::FormatPrintfSpecifiers("Lv %2d EXP %7d") == "%2d %7d");
+
+    // Natural-language percentages must not be misparsed as printf specifiers.
+    CHECK(bof3::ExtractPrintfSpecifiers("Restores 50% damage and 100% HP").empty());
+    CHECK(bof3::SamePrintfSpecifiers("Restores 50% damage{END}", "Recupera 50% de dano{END}"));
+    CHECK(bof3::SamePrintfSpecifiers("100%% safe %2d{END}", "100%% seguro %2d{END}"));
+
+    // Mismatched count, order, width, or type must fail parity.
+    CHECK_FALSE(bof3::SamePrintfSpecifiers("HP %3d/%3d", "HP %3d"));
+    CHECK_FALSE(bof3::SamePrintfSpecifiers("%s: %2d", "%2d: %s"));
+    CHECK_FALSE(bof3::SamePrintfSpecifiers("HP %3d", "HP %2d"));
+    CHECK_FALSE(bof3::SamePrintfSpecifiers("HP %3d", "HP %3s"));
+    CHECK_FALSE(bof3::SamePrintfSpecifiers("Plain text", "Plain %d"));
+
+    // TranslateRuns integrates SamePrintfSpecifiers alongside SameTextControls.
+    constexpr std::array<std::uint8_t, 7> kFmtCredit{'H', 'P', ' ', '%', '2', 'd', 0};
+    const auto good_runs = bof3::TranslateRuns(bof3::TextForm::Credits, kFmtCredit, "PV %2d{END}");
+    CHECK(good_runs.has_value());
+    CHECK_FALSE(
+        bof3::TranslateRuns(bof3::TextForm::Credits, kFmtCredit, "PV %2s{END}").has_value());
+    CHECK_FALSE(bof3::TranslateRuns(bof3::TextForm::Credits, kFmtCredit, "PV{END}").has_value());
+}
+
+TEST_CASE("text: RegionTextLayout serial lookup and unconfigured rejection")
+{
+    const auto* us = bof3::FindRegionTextLayout("SLUS-00422");
+    CHECK(us != nullptr);
+    if (us != nullptr)
+    {
+        CHECK(us->serial == "SLUS-00422");
+        CHECK(us->key_prefix == "slus-00422");
+        CHECK(us->game_name_tables.size() == 6U);
+    }
+    CHECK(bof3::FindRegionTextLayout("slus-00422") == us);
+    CHECK(bof3::FindRegionTextLayout("SLUS_00422") == us);
+
+    // Unconfigured regions return nullptr and ReadTextArchive refuses cleanly without guessing.
+    CHECK(bof3::FindRegionTextLayout("SLES-01305") == nullptr);
+    CHECK(bof3::FindRegionTextLayout("SLPS-00990") == nullptr);
+    CHECK(bof3::FindRegionTextLayout("") == nullptr);
+
+    Fixture disc;
+    const auto bytes = disc.ReadFile("BIN/TEMP.EMI");
+    CHECK(bytes.has_value());
+    if (bytes.has_value())
+    {
+        std::vector<bof3::DiscTextTable> tables;
+        CHECK(bof3::ReadTextArchive("BIN/TEMP.EMI", *bytes, tables, "SLUS-00422"));
+        CHECK_FALSE(tables.empty());
+        CHECK_FALSE(bof3::ReadTextArchive("BIN/TEMP.EMI", *bytes, tables, "SLES-01305"));
+        CHECK(tables.empty());
     }
 }
 }

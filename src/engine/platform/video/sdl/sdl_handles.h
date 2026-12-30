@@ -486,6 +486,7 @@ struct SpriteDraw
 {
     std::uint32_t id = 0;
     psx::SpriteCell parent{};
+    psx::SpriteFade fade{};
     bool indexed = false;
 };
 
@@ -503,6 +504,8 @@ struct SpriteExtCacheKey
     std::uint32_t id = 0U;
     bool use_4x = false;
     std::uint64_t palette = 0;
+    std::uint64_t source_palette = 0;
+    psx::SpriteFade fade{};
     psx::HiddenSlots hidden{};
 
     [[nodiscard]] bool operator==(const SpriteExtCacheKey&) const noexcept = default;
@@ -513,7 +516,7 @@ struct SpriteExtCacheKeyHash
     [[nodiscard]] std::size_t operator()(const SpriteExtCacheKey& k) const noexcept
     {
         return ((static_cast<std::size_t>(k.id) << 1U) | (k.use_4x ? 1UZ : 0UZ)) ^
-               static_cast<std::size_t>(k.palette);
+               static_cast<std::size_t>(k.palette ^ k.source_palette);
     }
 };
 
@@ -529,6 +532,8 @@ struct TexScaleKey
 {
     std::uint64_t tex_hash = 0U;
     std::uint64_t clut_hash = 0U;
+    std::uint64_t source_palette = 0U;
+    psx::SpriteFade fade{};
     std::uint32_t twin = kDefaultTwin;
     std::uint16_t tex_w = 0U;
     std::uint16_t tex_h = 0U;
@@ -758,7 +763,9 @@ struct GPUVertex
     std::int16_t u_max = 0;
     std::int16_t v_max = 0;
     ProjectedPoint projected{};
+    float actor_height = 0.0F;
     psx::HiddenSlots hidden{};
+    psx::HiddenSlots shadow{};
 };
 
 static_assert(std::is_trivially_copyable_v<GPUVertex>);

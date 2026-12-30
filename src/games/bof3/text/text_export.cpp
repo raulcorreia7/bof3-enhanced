@@ -208,6 +208,7 @@ void AppendStarterTemplates(const std::filesystem::path& directory,
 struct Exporter
 {
     const std::filesystem::path& directory;
+    std::string_view serial;
     std::string coverage = "table\tslots\trecords\taliases\tempty\twith_raw_tokens\n";
     std::map<std::string, std::map<std::string, std::vector<std::string>>> modular{};
     std::set<std::string> areas{};
@@ -323,7 +324,7 @@ struct Exporter
     {
         const auto bytes = disc.ReadFile(path);
         std::vector<DiscTextTable> tables;
-        if (!bytes || !ReadTextArchive(path, *bytes, tables))
+        if (!bytes || !ReadTextArchive(path, *bytes, tables, serial))
         {
             return false;
         }
@@ -336,7 +337,7 @@ struct Exporter
 bool ExportText(psx::IDiscSource& disc, psx::DiscCatalog catalog,
                 const std::filesystem::path& directory, std::string& report)
 {
-    if (catalog.serial != "SLUS-00422" || catalog.files.empty())
+    if (FindRegionTextLayout(catalog.serial) == nullptr || catalog.files.empty())
     {
         report = "Unsupported text catalog";
         return false;
@@ -347,7 +348,7 @@ bool ExportText(psx::IDiscSource& disc, psx::DiscCatalog catalog,
                  "parent directory";
         return false;
     }
-    Exporter exporter{directory};
+    Exporter exporter{directory, catalog.serial};
     for (const auto& file : catalog.files)
     {
         if (file.path.ends_with(".EMI") && !exporter.Archive(disc, file.path))

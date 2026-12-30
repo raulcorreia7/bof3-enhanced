@@ -67,6 +67,8 @@ enum
     SceneAtlasOilLamp = 18,
     SceneAtlasForge = 19,
     SceneAtlasAngelTower = 20,
+    SceneAtlasFishing = 21,
+    SceneAtlasSea = 22,
     SceneAtlasCount
 };
 
@@ -136,6 +138,18 @@ enum
     SceneFullMargin = INT8_MAX
 };
 
+// Inverse rigid view transform in scene units. Zero focus depth denotes a painted backdrop.
+typedef struct
+{
+    float world_from_view[3][4];
+    float focus_depth;
+    float water_level;
+    float water_tolerance;
+    float world_scale;
+    // Horizontal right vector and vertical tilt at rest, for airborne particles.
+    float air_basis[4];
+} SceneCamera;
+
 typedef struct
 {
     SceneEnvironment region;
@@ -169,4 +183,5 @@ typedef struct
     int8_t stage_anchor;
     uint8_t stage_top;
     BattleCombatantVisual combatants[SCENE_MAX_BATTLE_COMBATANTS];
+    SceneCamera camera;
 } FieldEnvironment;

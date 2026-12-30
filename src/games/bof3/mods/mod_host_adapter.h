@@ -12,6 +12,7 @@ namespace modding
 {
 class IModRuntime;
 struct HookSpec;
+struct PrototypeChange;
 struct ScriptBridge;
 } // namespace modding
 
@@ -71,6 +72,8 @@ private:
     [[nodiscard]] int ValueHookId(std::uint16_t id) const noexcept;
     [[nodiscard]] int EventHookId(std::uint16_t id) const noexcept;
     [[nodiscard]] int FuncHookId(std::uint16_t id) const noexcept;
+    void OnPrototypeChanged(const modding::PrototypeChange& change);
+    void SyncAllPrototypes();
 
     modding::IModRuntime& m_runtime;
     ModHost m_host{};
@@ -85,6 +88,7 @@ private:
     std::vector<const ModTable*> m_tables_by_row;
     std::map<std::uint16_t, std::vector<ModRowOverride>> m_row_views;
     std::map<std::string, std::vector<std::uint8_t>, std::less<>> m_expanded_tables;
+    std::uint64_t m_proto_sub_handle = 0U;
     bool m_installed = false;
 };
 

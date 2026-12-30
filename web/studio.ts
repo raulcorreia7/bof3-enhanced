@@ -1,4 +1,4 @@
-import { BlockCache, fromPort, httpURL, local, remote, type Source, type StreamFS } from "./sources.js";
+import { BlockCache, fromPort, httpURL, local, nativeDisc, remote, type Source, type StreamFS } from "./sources.js";
 import { resolveDiscMount, sanitizeArchivePath, type Staged } from "./archive_extractor.js";
 import { type Bytes, loadSourcesToml } from "./sources.js";
 
@@ -16,6 +16,7 @@ export interface Runtime {
   };
   IDBFS: unknown;
   SDL3?: { audioContext?: AudioContext };
+  _engine_native_http?: () => number;
   bof3Streaming?: () => Promise<number> | undefined;
   callMain(args: string[]): number | undefined;
   arguments: string[];
@@ -203,7 +204,7 @@ export async function mountInputs(
     if (!health.ok || (disc.kind === "none" && health.disc === false)) {
       throw new Error("Studio disc unavailable");
     }
-    if (disc.kind === "none") {
+    if (disc.kind === "none" && !runtime._engine_native_http) {
       const response = await fetch(api + "disc/info", {
         signal,
         credentials: "omit",
@@ -255,17 +256,26 @@ export async function mountInputs(
       if (!config?.url || config.sha256) throw new Error("Expected an unhashed range source");
       url = httpURL(config.url, httpURL(url));
     }
-    const size = info?.total_bytes || disc.totalBytes || disc.size;
-    const track = info?.cue_text?.match(/^\s*FILE\s+"([^"]+)"/im)?.[1];
-    const name = track ? safe(track) : info?.sector_size === 2048 ? "track.iso" : "track.bin";
-    await stage({ name, size }, "disc", await remote(url, signal, size, info?.etag));
+    const native = runtime._engine_native_http && nativeDisc(url);
+    if (native) {
+      args.push("--disc-url", native);
+      if (useServer && !manifest) args.push("--vfs-url", new URL(api).origin);
+    } else {
+      const size = info?.total_bytes || disc.totalBytes || disc.size;
+      const track = info?.cue_text?.match(/^\s*FILE\s+"([^"]+)"/im)?.[1];
+      const name = track ? safe(track) : info?.sector_size === 2048 ? "track.iso" : "track.bin";
+      await stage({ name, size }, "disc", await remote(url, signal, size, info?.etag));
+    }
   } else {
     for (const file of disc.files ?? [disc]) {
       await stage(file, "disc", await resource(file, "disc", port, signal));
     }
   }
-  const mount = resolveDiscMount(fs, staged);
-  args.push("--disc", mount.cuePath || mount.bfsPath || "/disc", "--save-dir", "/saves");
+  if (!args.includes("--disc-url")) {
+    const mount = resolveDiscMount(fs, staged);
+    args.push("--disc", mount.cuePath || mount.bfsPath || "/disc");
+  }
+  args.push("--save-dir", "/saves");
   for (
     const [kind, entries] of [["mod", inputs.mods], ["save", inputs.saves], [
       "asset",

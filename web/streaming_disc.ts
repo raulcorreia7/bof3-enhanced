@@ -1,8 +1,8 @@
 import type { Bytes } from "./sources.js";
 import type { VFS } from "./archive_extractor.js";
 
-export const blockSize = 256 * 1024;
-type Read = (offset: number, length: number) => Promise<Bytes>;
+export const blockSize = 64 * 1024;
+type Read = (offset: number, length: number, cancel?: AbortSignal) => Promise<Bytes>;
 export interface Source {
   size: number;
   read: Read;
@@ -44,11 +44,15 @@ export async function remote(
   }
   return {
     size,
-    async read(offset, length) {
+    async read(offset, length, cancel) {
       const end = offset + length - 1;
       const headers = new Headers({ Range: `bytes=${offset}-${end}` });
       if (etag && !etag.startsWith("W/")) headers.set("If-Range", etag);
-      const response = await fetch(target, { ...options, headers });
+      const response = await fetch(target, {
+        ...options,
+        headers,
+        signal: cancel ? AbortSignal.any([signal, cancel]) : signal,
+      });
       const tag = response.headers.get("ETag");
       const declared = response.headers.get("Content-Length");
       if (
@@ -57,7 +61,7 @@ export async function remote(
         (etag && tag !== etag) || (declared !== null && Number(declared) !== length) || !response.body
       ) {
         await response.body?.cancel();
-        throw new Error("Disc range or ETag changed");
+        throw new ChangedDisc("Disc range or ETag changed");
       }
       etag ??= tag ?? undefined;
       const bytes = new Uint8Array(length);
@@ -89,13 +93,14 @@ export function fromPort(
   port.start();
   return {
     size,
-    async read(offset, length) {
-      signal.throwIfAborted();
+    async read(offset, length, cancelSignal) {
+      const active = cancelSignal ? AbortSignal.any([signal, cancelSignal]) : signal;
+      active.throwIfAborted();
       const requestId = crypto.randomUUID();
       return new Promise<Bytes>((resolve, reject) => {
         function cleanup() {
           port.removeEventListener("message", receive);
-          signal.removeEventListener("abort", cancel);
+          active.removeEventListener("abort", cancel);
           clearTimeout(timer);
         }
         function cancel() {
@@ -114,7 +119,7 @@ export function fromPort(
         }
         const timer = setTimeout(cancel, 15000);
         port.addEventListener("message", receive);
-        signal.addEventListener("abort", cancel, { once: true });
+        active.addEventListener("abort", cancel, { once: true });
         try {
           port.postMessage({ type: "bof3:read-range", requestId, resource, name, offset, length });
         } catch (error) {
@@ -126,7 +131,22 @@ export function fromPort(
   };
 }
 
+class ChangedDisc extends Error {}
+
 export class BlockCache {
+  private ahead = new Map<string, AbortController>();
+  private idle?: ReturnType<typeof setTimeout>;
+  private active = 0;
+
+  private cancelAhead() {
+    clearTimeout(this.idle);
+    for (const [id, controller] of this.ahead) {
+      this.pending.delete(id);
+      controller.abort();
+    }
+    this.ahead.clear();
+  }
+
   private blocks = new Map<string, Bytes>();
   private pending = new Map<string, Promise<Bytes>>();
   private bytesStreamed = 0;
@@ -141,6 +161,7 @@ export class BlockCache {
 
   close() {
     this.closed = true;
+    this.cancelAhead();
     this.blocks.clear();
     this.pending.clear();
     this.resident = 0;
@@ -151,7 +172,7 @@ export class BlockCache {
     return { bytesStreamed, totalBytes, requests, cacheHitRate: hits / (requests + hits || 1) };
   }
 
-  private async block(source: Source, key: number, start: number) {
+  private async block(source: Source, key: number, start: number, speculative = false) {
     if (this.closed) throw new Error("Stream closed");
     const id = key + ":" + start;
     const cached = this.blocks.get(id);
@@ -162,10 +183,16 @@ export class BlockCache {
       return cached;
     }
     const pending = this.pending.get(id);
-    if (pending) return pending;
+    if (pending) {
+      if (!speculative) this.ahead.delete(id);
+      return pending;
+    }
+    const controller = speculative ? new AbortController() : undefined;
+    if (controller) this.ahead.set(id, controller);
     const length = Math.min(source.size - start, blockSize);
     this.requests++;
-    const request = source.read(start, length).then((bytes) => {
+    const request = source.read(start, length, controller?.signal).then((bytes) => {
+      controller?.signal.throwIfAborted();
       if (this.closed || bytes.length !== length) throw new Error("Incomplete stream read");
       this.bytesStreamed += length;
       this.resident += length;
@@ -176,7 +203,15 @@ export class BlockCache {
         this.blocks.delete(old);
       }
       return bytes;
-    }).finally(() => this.pending.delete(id));
+    }).catch((error: unknown) => {
+      if (error instanceof ChangedDisc && !controller?.signal.aborted) this.close();
+      throw error;
+    }).finally(() => {
+      if (this.pending.get(id) === request) {
+        this.ahead.delete(id);
+        this.pending.delete(id);
+      }
+    });
     this.pending.set(id, request);
     return request;
   }
@@ -186,13 +221,44 @@ export class BlockCache {
     if (!Number.isSafeInteger(size) || size <= 0) throw new Error("Invalid stream size");
     const key = ++this.next;
     this.totalBytes += size;
+    let next = -1;
+    let sequential = 0;
+    let last = 0;
     return async (position, length) => {
       if (
         !Number.isSafeInteger(position) || position < 0 || !Number.isSafeInteger(length) || length < 0
       ) {
         throw new RangeError("Invalid byte range");
       }
+      if (this.closed) throw new Error("Stream closed");
       const count = Math.max(0, Math.min(size - position, length));
+      if (!count) return new Uint8Array();
+      const now = performance.now();
+      const contiguous = this.active === key && position === next && now - last < 100;
+      for (let at = position - position % blockSize; this.ahead.size && at < position + count; at += blockSize) {
+        this.ahead.delete(key + ":" + at);
+      }
+      if (!contiguous) {
+        this.cancelAhead();
+        sequential = 0;
+      }
+      this.active = key;
+      next = position + count;
+      last = now;
+      sequential += count;
+      // Only demand advances this window. A seek or idle period discards unused requests.
+      if (contiguous && sequential >= blockSize / 2) {
+        const depth = sequential >= blockSize * 2 ? 4 : 2;
+        const base = Math.ceil(next / blockSize) * blockSize;
+        for (let i = 0; i < depth && this.ahead.size < depth; ++i) {
+          const at = base + i * blockSize;
+          const id = key + ":" + at;
+          if (at >= size || this.blocks.has(id) || this.pending.has(id)) continue;
+          void this.block(source, key, at, true).catch(() => {});
+        }
+        clearTimeout(this.idle);
+        this.idle = setTimeout(() => this.cancelAhead(), 100);
+      }
       let copied = 0;
       let output: Bytes | undefined;
       while (copied < count) {

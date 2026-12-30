@@ -198,6 +198,14 @@ int LuaModsOff(lua_State* state)
     case VmImpl::HookHandleKind::Opcode:
         EraseHookRef(state, self.m_script_opcodes, entry.opcode, entry.ref);
         break;
+    case VmImpl::HookHandleKind::PrototypeChange:
+        std::erase_if(self.m_proto_change_listeners,
+                      [handle](const auto& item) { return item.first == handle; });
+        if (entry.ref != LUA_NOREF)
+        {
+            lua_unref(state, entry.ref);
+        }
+        break;
     case VmImpl::HookHandleKind::Func:
         if (const auto found = self.m_funcs.find(entry.key);
             found != self.m_funcs.end() && found->second.owner_handle == handle)
@@ -519,6 +527,37 @@ int LuaModsListAssets(lua_State* state)
         lua_pushlstring(state, file.data(), file.size());
         lua_rawseti(state, -2, idx++);
     }
+    return 1;
+}
+
+int LuaModsReload(lua_State* state)
+{
+    auto& self = VmImpl::Self(state);
+    std::string target;
+    if (!lua_isnoneornil(state, kMinArgIdx))
+    {
+        target = VmImpl::Text(state, kMinArgIdx);
+    }
+    if (!self.m_reload_callback)
+    {
+        lua_pushboolean(state, 0);
+        return 1;
+    }
+    if (target.empty() || target == self.OwnerId())
+    {
+        self.Stage(
+            [&self, id = std::move(target)]
+            {
+                if (self.m_reload_callback)
+                {
+                    (void)self.m_reload_callback(id);
+                }
+            });
+        lua_pushboolean(state, 1);
+        return 1;
+    }
+    const auto res = self.m_reload_callback(target);
+    lua_pushboolean(state, res.has_value() ? 1 : 0);
     return 1;
 }
 
@@ -860,351 +899,6 @@ int VmImpl::LuaDataOverride(lua_State* state)
     return 0;
 }
 
-namespace
-{
-std::string PrototypeIDKey(lua_State* state, int idx)
-{
-    const int type = lua_type(state, idx);
-    if (type == LUA_TSTRING)
-    {
-        std::size_t len = 0;
-        const char* ptr = lua_tolstring(state, idx, &len);
-        if (len == 0)
-        {
-            luaL_error(state, "prototype id cannot be empty");
-        }
-        return {ptr, len};
-    }
-    if (type == LUA_TNUMBER)
-    {
-        constexpr double kMaxExactInt = 9007199254740992.0;
-        const double num = lua_tonumber(state, idx);
-        if (!std::isfinite(num) || std::trunc(num) != num || num < -kMaxExactInt ||
-            num > kMaxExactInt)
-        {
-            luaL_error(state, "numeric prototype id must be an exact integer");
-        }
-        return std::to_string(static_cast<std::int64_t>(num));
-    }
-    luaL_error(state, "prototype id must be a string or integer");
-}
-
-void PushPrototypeFields(lua_State* state, const PrototypeFields& fields)
-{
-    lua_newtable(state);
-    for (const auto& [field, value] : fields)
-    {
-        std::visit(
-            [state](const auto& item)
-            {
-                using T = std::decay_t<decltype(item)>;
-                if constexpr (std::is_same_v<T, bool>)
-                {
-                    lua_pushboolean(state, item ? 1 : 0);
-                }
-                else if constexpr (std::is_same_v<T, std::int64_t>)
-                {
-                    lua_pushnumber(state, static_cast<double>(item));
-                }
-                else if constexpr (std::is_same_v<T, double>)
-                {
-                    lua_pushnumber(state, item);
-                }
-                else
-                {
-                    lua_pushlstring(state, item.data(), item.size());
-                }
-            },
-            value);
-        lua_setfield(state, -2, field.c_str());
-    }
-}
-
-void AssignPrototypeFieldValue(lua_State* state, const std::string_view key, const char* key_ptr,
-                               PrototypeFields& target)
-{
-    constexpr double kMaxExactInt = 9007199254740992.0;
-    const int vtype = lua_type(state, -1);
-    if (vtype == LUA_TBOOLEAN)
-    {
-        target[std::string(key)] = lua_toboolean(state, -1) != 0;
-        return;
-    }
-    if (vtype == LUA_TNUMBER)
-    {
-        const double num = lua_tonumber(state, -1);
-        if (std::isfinite(num) && std::trunc(num) == num && num >= -kMaxExactInt &&
-            num <= kMaxExactInt)
-        {
-            target[std::string(key)] = static_cast<std::int64_t>(num);
-        }
-        else
-        {
-            target[std::string(key)] = num;
-        }
-        return;
-    }
-    if (vtype == LUA_TSTRING)
-    {
-        std::size_t val_len = 0;
-        const char* val_ptr = lua_tolstring(state, -1, &val_len);
-        target[std::string(key)] = std::string(val_ptr, val_len);
-        return;
-    }
-    luaL_error(state, "prototype field '%s' must be a boolean, number, or string", key_ptr);
-}
-
-void MergePrototypeFields(lua_State* state, int table_idx, PrototypeFields& target,
-                          bool skip_entry_meta)
-{
-    const int abs_idx = table_idx < 0 ? lua_gettop(state) + table_idx + 1 : table_idx;
-    lua_pushnil(state);
-    while (lua_next(state, abs_idx) != 0)
-    {
-        if (lua_type(state, -2) != LUA_TSTRING)
-        {
-            luaL_error(state, "prototype field names must be strings");
-        }
-        std::size_t key_len = 0;
-        const char* key_ptr = lua_tolstring(state, -2, &key_len);
-        const std::string_view key(key_ptr, key_len);
-        if (key.empty())
-        {
-            luaL_error(state, "prototype field name cannot be empty");
-        }
-        if (!skip_entry_meta || (key != "type" && key != "id"))
-        {
-            AssignPrototypeFieldValue(state, key, key_ptr, target);
-        }
-        lua_pop(state, 1);
-    }
-}
-
-void EnsurePrototypeWritable(const VmImpl& self, lua_State* state)
-{
-    if (self.ActiveDataStage().frozen || !self.m_in_data_stage)
-    {
-        luaL_error(state, "data.raw is read-only during %s stage", self.m_stage.c_str());
-    }
-}
-
-} // namespace
-
-int VmImpl::LuaDataStage(lua_State* state)
-{
-    const auto& self = Self(state);
-    lua_pushlstring(state, self.m_stage.data(), self.m_stage.size());
-    return 1;
-}
-
-namespace
-{
-int PushPrototypeEntry(lua_State* state, const char* domain, int key_idx)
-{
-    const auto& self = VmImpl::Self(state);
-    const std::string key = PrototypeIDKey(state, key_idx);
-    const auto& prototypes = self.ActiveDataStage().prototypes;
-    const auto dom_it = prototypes.find(domain);
-    if (dom_it == prototypes.end())
-    {
-        lua_pushnil(state);
-        return 1;
-    }
-    const auto entry_it = dom_it->second.find(key);
-    if (entry_it == dom_it->second.end())
-    {
-        lua_pushnil(state);
-        return 1;
-    }
-    PushPrototypeFields(state, entry_it->second);
-    return 1;
-}
-
-int WritePrototypeEntry(lua_State* state, const char* domain, int key_idx, int val_idx)
-{
-    auto& self = VmImpl::Self(state);
-    EnsurePrototypeWritable(self, state);
-    if (domain[0] == '\0')
-    {
-        luaL_error(state, "prototype domain cannot be empty");
-    }
-    const std::string key = PrototypeIDKey(state, key_idx);
-    luaL_checktype(state, val_idx, LUA_TTABLE);
-    auto& fields = self.ActiveDataStage().prototypes[std::string(domain)][key];
-    MergePrototypeFields(state, val_idx, fields, false);
-    return 0;
-}
-
-} // namespace
-
-int VmImpl::LuaProtoGet(lua_State* state)
-{
-    return PushPrototypeEntry(state, Text(state, kMinArgIdx), kSecondArgIdx);
-}
-
-int VmImpl::LuaProtoSet(lua_State* state)
-{
-    return WritePrototypeEntry(state, Text(state, kMinArgIdx), kSecondArgIdx, kThirdArgIdx);
-}
-
-int VmImpl::LuaDataExtend(lua_State* state)
-{
-    auto& self = Self(state);
-    EnsurePrototypeWritable(self, state);
-    int list_idx = kMinArgIdx;
-    if (lua_gettop(state) >= kSecondArgIdx && lua_istable(state, kMinArgIdx) &&
-        lua_istable(state, kSecondArgIdx))
-    {
-        lua_getglobal(state, "data");
-        const bool is_method_call = lua_rawequal(state, kMinArgIdx, -1) != 0;
-        lua_pop(state, 1);
-        if (is_method_call)
-        {
-            list_idx = kSecondArgIdx;
-        }
-    }
-    luaL_checktype(state, list_idx, LUA_TTABLE);
-    const int count = lua_objlen(state, list_idx);
-    for (int i = 1; i <= count; ++i)
-    {
-        lua_rawgeti(state, list_idx, i);
-        if (!lua_istable(state, -1))
-        {
-            luaL_error(state, "data.extend entry %d must be a table", i);
-        }
-        const int entry_idx = lua_gettop(state);
-        lua_getfield(state, entry_idx, "type");
-        if (lua_type(state, -1) != LUA_TSTRING)
-        {
-            luaL_error(state, "data.extend entry %d requires a string type", i);
-        }
-        std::size_t dom_len = 0;
-        const char* dom_ptr = lua_tolstring(state, -1, &dom_len);
-        if (dom_len == 0)
-        {
-            luaL_error(state, "data.extend entry %d type cannot be empty", i);
-        }
-        const std::string domain(dom_ptr, dom_len);
-        lua_pop(state, 1);
-
-        lua_getfield(state, entry_idx, "id");
-        const std::string key = PrototypeIDKey(state, -1);
-        lua_pop(state, 1);
-
-        auto& fields = self.ActiveDataStage().prototypes[domain][key];
-        MergePrototypeFields(state, entry_idx, fields, true);
-        lua_pop(state, 1);
-    }
-    return 0;
-}
-
-namespace
-{
-int LuaRawDomainIndex(lua_State* state)
-{
-    return PushPrototypeEntry(state, lua_tostring(state, lua_upvalueindex(1)), kSecondArgIdx);
-}
-
-int LuaRawDomainNewIndex(lua_State* state)
-{
-    return WritePrototypeEntry(state, lua_tostring(state, lua_upvalueindex(1)), kSecondArgIdx,
-                               kThirdArgIdx);
-}
-
-int LuaRawRootIndex(lua_State* state)
-{
-    if (lua_type(state, kSecondArgIdx) != LUA_TSTRING)
-    {
-        lua_pushnil(state);
-        return 1;
-    }
-    std::size_t dom_len = 0;
-    const char* domain = lua_tolstring(state, kSecondArgIdx, &dom_len);
-    if (dom_len == 0)
-    {
-        lua_pushnil(state);
-        return 1;
-    }
-    lua_newtable(state);
-    lua_newtable(state);
-    lua_pushlstring(state, domain, dom_len);
-    lua_pushcclosure(state, LuaRawDomainIndex, "raw_domain_index", 1);
-    lua_setfield(state, -2, "__index");
-    lua_pushlstring(state, domain, dom_len);
-    lua_pushcclosure(state, LuaRawDomainNewIndex, "raw_domain_newindex", 1);
-    lua_setfield(state, -2, "__newindex");
-    lua_setmetatable(state, -2);
-    if (lua_getreadonly(state, kMinArgIdx) == 0)
-    {
-        lua_pushvalue(state, kSecondArgIdx);
-        lua_pushvalue(state, -2);
-        lua_rawset(state, kMinArgIdx);
-    }
-    return 1;
-}
-
-int LuaRawRootNewIndex(lua_State* state)
-{
-    luaL_error(state, "assign fields inside data.raw.<domain>[id] rather than replacing a "
-                      "domain table");
-}
-
-} // namespace
-
-void VmImpl::RegisterDataRawAndStage(lua_State* state)
-{
-    lua_getglobal(state, "data");
-    if (!lua_istable(state, -1))
-    {
-        lua_pop(state, 1);
-        return;
-    }
-    lua_pushstring(state, "control");
-    lua_setfield(state, -2, "stage");
-    lua_newtable(state);
-    lua_newtable(state);
-    lua_pushcfunction(state, LuaRawRootIndex, "raw_root_index");
-    lua_setfield(state, -2, "__index");
-    lua_pushcfunction(state, LuaRawRootNewIndex, "raw_root_newindex");
-    lua_setfield(state, -2, "__newindex");
-    lua_setmetatable(state, -2);
-    lua_setfield(state, -2, "raw");
-    lua_pop(state, 1);
-}
-
-void VmImpl::SyncDataStageGlobal()
-{
-    if (m_thread == nullptr)
-    {
-        return;
-    }
-    const auto synced = Protected(
-        [](lua_State* state) -> int
-        {
-            const auto& self = Self(state);
-            lua_getglobal(state, "data");
-            if (lua_istable(state, -1))
-            {
-                const int was_ro = lua_getreadonly(state, -1);
-                if (was_ro != 0)
-                {
-                    lua_setreadonly(state, -1, 0);
-                }
-                lua_pushstring(state, "stage");
-                lua_pushlstring(state, self.m_stage.data(), self.m_stage.size());
-                lua_rawset(state, -kThirdArgIdx);
-                if (was_ro != 0)
-                {
-                    lua_setreadonly(state, -1, 1);
-                }
-            }
-            lua_pop(state, 1);
-            return 0;
-        },
-        nullptr);
-    (void)synced;
-}
-
 int VmImpl::LuaDataTableInfo(lua_State* state)
 {
     const auto& self = Self(state);
@@ -1266,6 +960,7 @@ void VmImpl::RegisterModsOnThread(lua_State* thread)
         luaL_Reg{"list_exports", LuaModsListExports},
         luaL_Reg{"read_asset", LuaModsReadAsset},
         luaL_Reg{"list_assets", LuaModsListAssets},
+        luaL_Reg{"reload", LuaModsReload},
         luaL_Reg{nullptr, nullptr},
     };
     luaL_register(thread, nullptr, kModFuncs.data());

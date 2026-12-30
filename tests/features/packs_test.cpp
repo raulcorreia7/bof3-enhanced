@@ -731,8 +731,9 @@ bool SpriteExtensions()
     {
         return false;
     }
-    if (matched[0].rel_x != -8 || matched[0].rel_y != -2 || matched[0].side != 1U ||
-        matched[1].rel_x != -6 || matched[1].rel_y != -7 || matched[1].side != 2U)
+    if (matched[0].indexed || !matched[1].indexed || matched[0].rel_x != -8 ||
+        matched[0].rel_y != -2 || matched[0].side != 1U || matched[1].rel_x != -6 ||
+        matched[1].rel_y != -7 || matched[1].side != 2U)
     {
         return false;
     }

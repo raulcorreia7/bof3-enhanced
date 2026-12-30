@@ -795,24 +795,20 @@ TEST_CASE("Live preview prompts before closing dirty drafts and closes clean dra
     CHECK(settings.fullscreen != original);
     CHECK(ov.settings_save_deadline_ns.has_value());
 
-    // UI layout / theme / motion edits participate in DisplayDraft dirty check & Yes/No confirm.
-    const int orig_layout = settings.layout_style;
-    const int orig_theme = settings.theme_style;
+    // Canonical game-textured skin is always active when a disc skin is loaded.
+    const ui::UITheme default_theme = ui::detail::ActiveTheme(ov);
+    CHECK(default_theme.game_style == default_theme.HasSkin());
+
+    // UI motion edits participate in DisplayDraft dirty check & Yes/No confirm.
     const int orig_motion = settings.motion_feel;
     ui::detail::OpenMenuOnTab(ov, "display");
     ui::detail::StartLivePreview(ov);
     CHECK_FALSE(ui::detail::HasUnsavedDisplayDraft(ov));
-    settings.layout_style = runtime::kUILayoutCompact;
-    settings.theme_style = runtime::kUIThemeHighContrast;
     settings.motion_feel = runtime::kUIMotionInstant;
     CHECK(ui::detail::HasUnsavedDisplayDraft(ov));
-    // ActiveTheme reflects new selections immediately when no mod theme is active.
-    const ui::UITheme hc_theme = ui::detail::ActiveTheme(ov);
-    CHECK(hc_theme.layout_style == ui::UILayoutStyle::Compact);
-    CHECK(hc_theme.theme_style == ui::UIThemeStyle::HighContrast);
-    CHECK(hc_theme.motion_feel == ui::UIMotionFeel::Instant);
-    CHECK(hc_theme.strong_focus_outline);
-    // Explicit mod theme override retains palette precedence over theme_style.
+    const ui::UITheme instant_theme = ui::detail::ActiveTheme(ov);
+    CHECK(instant_theme.motion_feel == ui::UIMotionFeel::Instant);
+    // Explicit mod theme override retains palette precedence.
     constexpr std::string_view kModTheme = R"toml(
 [ui]
 style = "modern"
@@ -832,13 +828,11 @@ danger = 0xCC4444
     CHECK(mod_active.mod_theme_active);
     CHECK(std::abs(mod_active.accent.r - (0x33 / 255.0F)) < 0.01F);
     CHECK(ui::ApplyModTheme(""));
-    // Choosing No reverts all three UI axes cleanly.
+    // Choosing No reverts motion_feel cleanly.
     step(kBack);
     CHECK(ov.menu.dialog);
     CHECK(ov.menu.dialog_text == "Apply display changes?");
     step(kOk);
-    CHECK(settings.layout_style == orig_layout);
-    CHECK(settings.theme_style == orig_theme);
     CHECK(settings.motion_feel == orig_motion);
 
     ov.active_backend = nullptr;

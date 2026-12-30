@@ -89,22 +89,6 @@ enum class UIFontMode : std::uint8_t
     GameHQ = 3,
 };
 
-enum class UILayoutStyle : std::uint8_t
-{
-    Modern = 0,
-    Compact = 1,
-    Handheld = 2,
-    Classic = 3,
-};
-
-enum class UIThemeStyle : std::uint8_t
-{
-    MidnightSlate = 0,
-    ChrysmAzure = 1,
-    WarmPaper = 2,
-    HighContrast = 3,
-};
-
 enum class UIMotionFeel : std::uint8_t
 {
     Instant = 0,
@@ -145,8 +129,6 @@ struct UITheme
     bool flash_reduction = false;
     bool mod_theme_active = false;
     UIFontMode ui_font = UIFontMode::Game;
-    UILayoutStyle layout_style = UILayoutStyle::Modern;
-    UIThemeStyle theme_style = UIThemeStyle::MidnightSlate;
     UIMotionFeel motion_feel = UIMotionFeel::Crisp;
     float anim_time_sec = 0.0F;
     ui::Color4 backdrop = kBackdrop;
@@ -244,24 +226,6 @@ struct UITheme
 [[nodiscard]] UITheme MakeGameTheme(const ui::SkinAtlas* skin, bool game_style = true,
                                     float anim_time_sec = 0.0F) noexcept;
 
-[[nodiscard]] constexpr UILayoutStyle ClampUILayoutStyle(int value) noexcept
-{
-    if (value < 0 || value > static_cast<int>(UILayoutStyle::Classic))
-    {
-        return UILayoutStyle::Modern;
-    }
-    return static_cast<UILayoutStyle>(value);
-}
-
-[[nodiscard]] constexpr UIThemeStyle ClampUIThemeStyle(int value) noexcept
-{
-    if (value < 0 || value > static_cast<int>(UIThemeStyle::HighContrast))
-    {
-        return UIThemeStyle::MidnightSlate;
-    }
-    return static_cast<UIThemeStyle>(value);
-}
-
 [[nodiscard]] constexpr UIMotionFeel ClampUIMotionFeel(int value) noexcept
 {
     if (value < 0 || value > static_cast<int>(UIMotionFeel::Fluid))
@@ -271,17 +235,15 @@ struct UITheme
     return static_cast<UIMotionFeel>(value);
 }
 
-[[nodiscard]] UILayoutSpec ResolveLayoutSpec(UILayoutStyle style) noexcept;
-void ApplyLayoutStyle(UITheme& theme, UILayoutStyle style) noexcept;
-void ApplyThemeStyle(UITheme& theme, UIThemeStyle style) noexcept;
+[[nodiscard]] UILayoutSpec ResolveLayoutSpec(bool handheld = false) noexcept;
 [[nodiscard]] float MotionFadeSpeedPerSec(UIMotionFeel feel, bool flash_reduction) noexcept;
 [[nodiscard]] float StepMotionSpring(float current, float& velocity, float target, float dt_sec,
                                      UIMotionFeel feel, bool flash_reduction) noexcept;
 [[nodiscard]] float RelativeLuminance(Color4 c) noexcept;
 [[nodiscard]] float ContrastRatio(Color4 a, Color4 b) noexcept;
-[[nodiscard]] bool IsHandheldViewport(const UIFrame& frame, const UITheme& theme) noexcept;
+[[nodiscard]] bool IsHandheldViewport(const UIFrame& frame) noexcept;
 [[nodiscard]] Rect ComputeClientSafeArea(const UIFrame& frame, bool handheld) noexcept;
-[[nodiscard]] Rect ComputeMenuPanelRect(const UIFrame& frame, UILayoutStyle style, bool game_style,
+[[nodiscard]] Rect ComputeMenuPanelRect(const UIFrame& frame, bool handheld, bool game_style,
                                         float game_pixel_scale,
                                         float layout_frame_width_frac) noexcept;
 

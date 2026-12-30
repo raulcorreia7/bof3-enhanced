@@ -159,11 +159,10 @@ void ClearWeatherModOverrides() noexcept;
 
 [[nodiscard]] WeatherConfig GetEffectiveWeather(std::uint16_t area_id = 0U) noexcept;
 
-// Feeds built-in Weather and Ambient Particles settings into the CPU pool as the
-// fallback for areas without a mod override. Mod overrides always take precedence.
+// The field shader can project the built-in sky. Mod overrides always use the CPU pool.
 [[nodiscard]] bool UsesWeatherParticlePool(std::uint16_t area_id) noexcept;
-void SetBuiltinWeather(const FieldEnvironment& field, int weather_mode,
-                       int ambient_particles_level) noexcept;
+void SetBuiltinWeather(const FieldEnvironment& field, int weather_mode, int ambient_particles_level,
+                       bool projected = false) noexcept;
 
 // Pre-allocated SOA particle pool operations (zero heap allocations per frame).
 void SeedWeatherParticles(std::uint32_t seed) noexcept;

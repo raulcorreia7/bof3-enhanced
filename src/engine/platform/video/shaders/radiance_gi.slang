@@ -33,7 +33,7 @@ ProbeLight lightAt(float2 p, float tag, float depth, float2 maskToSrc, bool refl
         corners[j] = radiance.Load(int3(texel, 0)).rgb;
         peakFlux = max(peakFlux, abs(corners[j]));
     }
-    if (!any(peakFlux > 0.0))
+    if (max(peakFlux.r, max(peakFlux.g, peakFlux.b)) < 1e-4)
         return light;
     float2 moment = 0.0;
     float energy = 0.0;
@@ -368,7 +368,8 @@ float evalFootContactShadow(float2 p, float luma, float strength)
         return 0.0;
     float depthWeight = lightViewFade(support, 3.0);
     if (depthWetParams.y > 0.5 && viewParams.w > 0.5)
-        depthWeight = floorVisibility(p, sampleViewDepth(p), support, viewParams.z, sampleActorDepth(caster));
+        depthWeight = floorVisibility(p, sampleViewDepth(p), support, viewParams.z, sampleActorDepth(caster),
+                                       stanceOffset(surface(caster).a));
     if (localCtrl.z > 0.5)
         strength *= 0.58;
     float lumaGate = hasModernShadows() ? 1.0 : smoothstep(0.03, 0.14, luma);

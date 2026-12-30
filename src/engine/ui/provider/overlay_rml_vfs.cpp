@@ -1,4 +1,3 @@
-#include "engine/ui/provider/game_ui_texture_bridge.h"
 #include "engine/ui/provider/overlay_rml_internal.h"
 
 #include <algorithm>
@@ -12,15 +11,9 @@
 namespace ui::detail
 {
 
-void RmlFileBackend::SetVirtualThemeTokensRcss(std::string rcss)
-{
-    m_theme_tokens_rcss = std::move(rcss);
-}
-
 void RmlFileBackend::Reset()
 {
     m_loader = {};
-    m_theme_tokens_rcss.clear();
     m_open_files.clear();
     m_next_handle = 1U;
 }
@@ -148,16 +141,11 @@ std::string RmlFileBackend::NormalizePath(std::string_view raw)
     return out;
 }
 
-bool RmlFileBackend::ReadVirtualFile(std::string_view normalized, std::string& out_bytes) const
+bool RmlFileBackend::ReadVirtualFile(std::string_view normalized, std::string& out_bytes)
 {
-    if (normalized == kThemeTokensRcssPath)
+    if (normalized == kOverlaySkinRcssPath)
     {
-        out_bytes = m_theme_tokens_rcss;
-        return !out_bytes.empty();
-    }
-    if (normalized == kConfirmModalRcssPath)
-    {
-        out_bytes.assign(BuiltinConfirmModalRcss());
+        out_bytes.assign(BuiltinOverlaySkinRcss());
         return !out_bytes.empty();
     }
     if (normalized == kConfirmModalRmlPath)
@@ -165,9 +153,9 @@ bool RmlFileBackend::ReadVirtualFile(std::string_view normalized, std::string& o
         out_bytes.assign(BuiltinConfirmModalRml());
         return !out_bytes.empty();
     }
-    if (normalized == kNativeThemesRcssPath)
+    if (normalized == kSettingsOverlayRmlPath)
     {
-        out_bytes.assign(BuiltinNativeThemesRcss());
+        out_bytes.assign(BuiltinSettingsOverlayRml());
         return !out_bytes.empty();
     }
     return false;

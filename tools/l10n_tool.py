@@ -24,6 +24,9 @@ MAX_TABLE_DEPTH = 8
 DOMAIN_ROOTS = ("game", "master", "area")
 KEY_RE = re.compile(r"^[a-z0-9._-]+$")
 HEX_LINE_RE = re.compile(r"^([0-9A-Fa-f]{4,6}):([0-9A-Fa-f]{32}|[0-9A-Fa-f]{64})$")
+PRINTF_SPEC_RE = re.compile(
+    r"%([-+#0]*)(\*|\d+)?(?:\.(\*|\d+))?(hh|h|ll|l|j|z|t|L)?([diuoxXfFeEgGaAcspn])"
+)
 MASTER_NAME_RE = re.compile(r'"([^"]+)"')
 SETTING_SPEC_RE = re.compile(
     r'\.id\s*=\s*"([a-z0-9._-]+)".*?\.label\s*=\s*"((?:[^"\\]|\\.)*)".*?\.help\s*=\s*"((?:[^"\\]|\\.)*)"',
@@ -215,6 +218,41 @@ def extract_markers(text: str) -> list[str] | None:
     return markers
 
 
+def extract_printf_specifiers(text: str) -> list[str]:
+    """Extract ordered printf % conversion specifiers, skipping {CONTROL} markers and %%."""
+    specifiers: list[str] = []
+    idx = 0
+    length = len(text)
+    while idx < length:
+        if text[idx] == "{":
+            close = text.find("}", idx + 1)
+            if close == -1:
+                break
+            idx = close + 1
+            continue
+        if text[idx] != "%":
+            idx += 1
+            continue
+        if idx + 1 < length and text[idx + 1] == "%":
+            idx += 2
+            continue
+        match = PRINTF_SPEC_RE.match(text, idx)
+        if match:
+            specifiers.append(match.group(0))
+            idx = match.end()
+        else:
+            idx += 1
+    return specifiers
+
+
+def _validate_printf_parity(key: str, original: str, translated: str) -> str | None:
+    expected = extract_printf_specifiers(original)
+    actual = extract_printf_specifiers(translated)
+    if expected != actual:
+        return f"{key}: printf specifier mismatch expected={expected} got={actual}"
+    return None
+
+
 def is_name_key(key: str) -> bool:
     name_markers = (
         ".items.",
@@ -316,6 +354,9 @@ def _validate_against_source(entries: dict[str, str], source_dir: Path) -> list[
         if key not in source_entries:
             continue
         original = source_entries[key]
+        printf_err = _validate_printf_parity(key, original, value)
+        if printf_err:
+            errors.append(printf_err)
         if (
             is_name_key(key)
             and "{" not in value
@@ -821,6 +862,9 @@ def _validate_reference(entries: dict[str, str], reference: str) -> list[str]:
             mismatch = _validate_control_parity(key, ref_entries[key], value)
             if mismatch:
                 mismatches.append(mismatch)
+            printf_mismatch = _validate_printf_parity(key, ref_entries[key], value)
+            if printf_mismatch:
+                mismatches.append(printf_mismatch)
     return mismatches
 
 
@@ -836,8 +880,11 @@ def _handle_disc_source(source: Path, args: argparse.Namespace) -> int:
         f"format={info.format_name} emi_files={len(info.emi_files)}"
     )
     print(
-        "Note: raw disc images require extracted TOML/text via --export-text (US) "
-        "or a regional extraction tool before packing translations.",
+        "Note: raw disc images are inspected for metadata only. To build a local language pack "
+        "from your own copy, export US text privately with "
+        "`bof3-enhanced --disc <disc> --export-text <dir>` or supply user-extracted regional "
+        "TOML/JSON/TSV/TXT text to `tools/l10n_tool.py import --source <extracted-dir>`. "
+        "Keep extracted retail text private and never commit or redistribute it.",
         file=sys.stderr,
     )
     return 0 if args.validate_only else 1
@@ -962,10 +1009,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     imp = sub.add_parser(
         "import",
-        help="Import user-supplied regional BOF3 disc or PC-port text into a .zip locale pack.",
+        help="Validate raw disc metadata or pack user-extracted regional text into a .zip locale pack.",
     )
     imp.add_argument(
-        "--source", required=True, help="Regional disc image (.bin/.iso) or extracted text dir/file"
+        "--source",
+        required=True,
+        help="User-extracted text dir/file to pack, or a regional .bin/.iso image for --validate-only inspection",
     )
     imp.add_argument(
         "--region",

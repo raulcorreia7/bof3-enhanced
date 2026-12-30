@@ -17,12 +17,12 @@ if(ENHANCED_HAS_SDL OR ENHANCED_BUILD_GAME)
         SOURCES
             emi.cpp emi_archive.cpp extended_state.cpp field/field_animation.cpp field/field_assets.cpp
             field/field_setup.cpp runtime_lifecycle.cpp
-            text/text_aliases.cpp text/text_codec.cpp text/text_export.cpp
-            text/text_inventory.cpp text/text_provider.cpp text/text_table.cpp
+            text/text_aliases.cpp text/text_codec.cpp text/text_export.cpp text/text_formats.cpp
+            text/text_inventory.cpp text/text_layout.cpp text/text_provider.cpp text/text_table.cpp
         HEADERS
             descriptor.h emi.h extended_state.h field/field_assets.h runtime_lifecycle.h native_runtime.h
-            text/text_aliases.h text/text_codec.h text/text_export.h
-            text/text_inventory.h text/text_provider.h text/text_table.h
+            text/text_aliases.h text/text_codec.h text/text_export.h text/text_formats.h
+            text/text_inventory.h text/text_layout.h text/text_provider.h text/text_table.h
         PUBLIC_LIBS machine
     )
     bof3_enable_stl_pch(bof3_game)

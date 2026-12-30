@@ -460,8 +460,6 @@ constexpr auto kExactConfigLocations = std::to_array<ConfigLocationRule>({
     {"video.hud_opacity", "display.hud"},
     {"video.hud_corner", "display.hud"},
     {"video.ui_font", "display.hud"},
-    {"ui.layout_style", "display.hud"},
-    {"ui.theme_style", "display.hud"},
     {"ui.motion_feel", "display.hud"},
     {"video.ui_scale", "display.hud"},
     {"video.ui_scale_x", "display.hud"},

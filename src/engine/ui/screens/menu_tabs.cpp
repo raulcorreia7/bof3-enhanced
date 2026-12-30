@@ -262,12 +262,12 @@ void LayoutModernPanelRegions(Layout& lay, float f, float rail_w, float pad)
     lay.list_frame = lay.list;
 }
 
-Rect PanelRect(const Canvas& c, bool gs, UILayoutStyle style)
+Rect PanelRect(const Canvas& c, bool gs, bool handheld)
 {
     const Rect safe = c.Frame().Safe();
     const float aspect = safe.H() > 0.0F ? (safe.W() / safe.H()) : runtime::kReferenceAspect4x3;
     const runtime::ResolvedHUDLayout hud_layout = ResolveActiveHUDLayout(aspect);
-    return ComputeMenuPanelRect(c.Frame(), style, gs, static_cast<float>(GamePixelScale(c)),
+    return ComputeMenuPanelRect(c.Frame(), handheld, gs, static_cast<float>(GamePixelScale(c)),
                                 hud_layout.menu_frame_width);
 }
 
@@ -1644,7 +1644,7 @@ void LayoutPreview(const Canvas& c, Layout& lay, const Model& model, const UIThe
 {
     constexpr float kToolbarHeight = 2.2F;
     constexpr float kBackWidth = 5.0F;
-    const UILayoutSpec spec = ResolveLayoutSpec(theme.layout_style);
+    const UILayoutSpec spec = ResolveLayoutSpec(IsHandheldViewport(c.Frame()));
     const Rect safe = c.Frame().Safe();
     const float max_w =
         std::min(safe.W() * spec.preview_width_frac, c.Px(spec.preview_max_width_px));
@@ -1673,7 +1673,8 @@ void LayoutPanels(const Canvas& c, const Model& model, const MenuState& st, Layo
 {
     constexpr float kFrameInsetPx = 8.0F;
     const bool gs = ui_theme.HasGameStyle();
-    const UILayoutSpec spec = ResolveLayoutSpec(ui_theme.layout_style);
+    const bool handheld = IsHandheldViewport(c.Frame());
+    const UILayoutSpec spec = ResolveLayoutSpec(handheld);
     const StyleMetrics& sm = MetricsFor(gs);
     const auto sf = static_cast<float>(GamePixelScale(c));
     const float base_f =
@@ -1681,7 +1682,7 @@ void LayoutPanels(const Canvas& c, const Model& model, const MenuState& st, Layo
     const float f = std::max(spec.min_font_px, base_f);
     lay.font = f;
     lay.row_scale = spec.row_height_scale;
-    lay.panel = PanelRect(c, gs, ui_theme.layout_style);
+    lay.panel = PanelRect(c, gs, handheld);
     if (st.Previewing() && !st.in_tabs)
     {
         LayoutPreview(c, lay, model, ui_theme);

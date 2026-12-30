@@ -393,6 +393,12 @@ std::size_t HeaderCallback(char* buffer, std::size_t size, std::size_t nitems, v
     {
         ctx->stream->content_range = value;
     }
+    else if (ctx->stream && ctx->sent_range &&
+             core::string::EqualsIgnoreCaseAscii(name, "Content-Encoding") &&
+             !core::string::EqualsIgnoreCaseAscii(value, "identity"))
+    {
+        return 0U;
+    }
     else if (core::string::EqualsIgnoreCaseAscii(name, "Content-Length"))
     {
         ctx->content_length = core::string::ParseInt<std::size_t>(value);
@@ -535,6 +541,9 @@ void ConfigureCurlHandle(CURL* handle, const std::string& url, const char* proto
     curl_easy_setopt(handle, CURLOPT_NOSIGNAL, 1L);
     if (scheme == TransportScheme::Https || scheme == TransportScheme::HTTP)
     {
+        curl_easy_setopt(handle, CURLOPT_TCP_NODELAY, 1L);
+        curl_easy_setopt(handle, CURLOPT_HTTP_VERSION, static_cast<long>(CURL_HTTP_VERSION_2TLS));
+        curl_easy_setopt(handle, CURLOPT_BUFFERSIZE, 64L * 1024L);
         const std::string agent = detail::DefaultUserAgent();
         curl_easy_setopt(handle, CURLOPT_USERAGENT, agent.c_str());
     }
@@ -732,6 +741,42 @@ public:
 
 namespace detail
 {
+// A stalled peer may leave the easy progress callback idle for a second. Poll only on the
+// speculative reader and retain its connection pool for the lifetime of that thread.
+static CURLcode PerformStream(CURL* handle, const std::function<bool()>& cancelled)
+{
+    if (!cancelled)
+    {
+        return curl_easy_perform(handle);
+    }
+    thread_local const std::unique_ptr<CURLM, decltype(&curl_multi_cleanup)> pool(
+        curl_multi_init(), curl_multi_cleanup);
+    if (!pool || curl_multi_add_handle(pool.get(), handle) != CURLM_OK)
+    {
+        return CURLE_FAILED_INIT;
+    }
+    CURLcode result = CURLE_ABORTED_BY_CALLBACK;
+    int running = 0;
+    while (!cancelled() && curl_multi_perform(pool.get(), &running) == CURLM_OK)
+    {
+        if (!running)
+        {
+            int remaining = 0;
+            if (const auto* message = curl_multi_info_read(pool.get(), &remaining))
+            {
+                result = message->data.result;
+            }
+            break;
+        }
+        if (curl_multi_poll(pool.get(), nullptr, 0, 10, nullptr) != CURLM_OK)
+        {
+            break;
+        }
+    }
+    curl_multi_remove_handle(pool.get(), handle);
+    return result;
+}
+
 StreamResponse GetStreamBackend(const std::string& url, StreamRequest request)
 {
     CURL* handle = AcquireThreadCurlHandle();
@@ -766,7 +811,22 @@ StreamResponse GetStreamBackend(const std::string& url, StreamRequest request)
             return {.error = "Cannot set HTTP validator"};
         }
     }
-    const auto rc = curl_easy_perform(handle);
+    if (!request.offset && request.accept_encoding)
+    {
+        const auto features = curl_version_info(CURLVERSION_NOW)->features;
+        const bool gzip = (features & CURL_VERSION_LIBZ) != 0;
+#ifdef CURL_VERSION_ZSTD
+        const bool zstd = (features & CURL_VERSION_ZSTD) != 0;
+#else
+        const bool zstd = false;
+#endif
+        const char* coding = zstd ? (gzip ? "zstd, gzip" : "zstd") : (gzip ? "gzip" : "identity");
+        curl_easy_setopt(handle, CURLOPT_ACCEPT_ENCODING, coding);
+        // Content-Length is encoded. The write callback independently caps decoded bytes.
+        curl_easy_setopt(handle, CURLOPT_MAXFILESIZE_LARGE,
+                         static_cast<curl_off_t>(PipeCapBytes(request.max_bytes)));
+    }
+    const auto rc = PerformStream(handle, request.cancelled);
     result.status = static_cast<int>(ctx.header_status);
     if (rc != CURLE_OK)
     {

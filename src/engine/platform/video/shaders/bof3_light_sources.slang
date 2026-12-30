@@ -4,6 +4,12 @@ import light_coverage;
 import psx_texel;
 import spell_light_profiles;
 
+// Keep the painted violet shadows under the cool light of the clearer facets.
+float3 crystalTint(float clarity)
+{
+    return lerp(float3(0.43, 0.55, 1.0), float3(0.29, 0.87, 1.0), clarity);
+}
+
 // Both the native facets and their transmitted light share this material ID.
 // The square white flash on the mesh page is a separate effect.
 public bool chrysmFacet(PsxVertOut v, uint page)
@@ -27,7 +33,13 @@ public float effectGain(PsxVertOut v, uint page, int tag, int activeLuminous, in
     if (v.textureMode == 0u)
     {
         if (tag == 130 && !battle)
-            return 1.0; // Glow fans and beam ribbons can have dim, neutral centres.
+        {
+            // The barrier's solid line owns the core. Only the two fading ribbons scatter.
+            int atlas = fragUbo.texScaleRect.x;
+            if (page == 0x2fu && (atlas == kStationAtlas || atlas == kRelayAtlas))
+                return lerp(0.52, 0.78, smoothstep(0.22, 0.50, peak));
+            return 1.0;
+        }
         if (battle)
             return evalUntexturedBattleSpellGain(page, v.tpage, v.dither, activeLuminous, elementHint,
                                                  color);
@@ -44,8 +56,8 @@ public float effectGain(PsxVertOut v, uint page, int tag, int activeLuminous, in
             // palette already supplies high-frequency specular detail.
             float glass = smoothstep(0.42, 0.80, peak);
             float shimmer = 0.98 + 0.02 * sin(time * 0.052);
-            color = lerp(float3(0.46, 0.43, 1.0), float3(0.31, 0.83, 1.0), glass) * peak * shimmer;
-            return (shard ? 0.84 : 0.68) * smoothstep(0.25, 0.74, peak);
+            color = crystalTint(glass) * peak * shimmer;
+            return (shard ? 0.90 : 0.70) * smoothstep(0.25, 0.74, peak);
         }
         float shimmer = 0.93 + 0.036 * sin(time * 0.193 + float(v.clut & 7u)) +
                         0.022 * sin(time * 0.431 + 1.7) + 0.012 * sin(time * 0.719 + 0.6);
@@ -85,8 +97,8 @@ public float effectGain(PsxVertOut v, uint page, int tag, int activeLuminous, in
             if (all(v.uvBounds.zw == cell + 15) && all((cell & 15) == 0) &&
                 cell.x >= 0 && cell.x <= 32 && cell.y >= 224 && cell.y <= 240)
             {
-                color *= float3(0.82, 0.65, 1.0);
-                return 0.28 * smoothstep(0.12, 0.58, peak);
+                color = crystalTint(smoothstep(0.26, 0.76, peak)) * peak;
+                return 0.38 * smoothstep(0.12, 0.58, peak);
             }
         }
         // Plant sparks share a palette with the crystal but use a single radial cell.
@@ -405,22 +417,73 @@ float3 paintedEmitter(PsxVertOut v, uint page, float3 pigment)
     return 0.0;
 }
 
-// Anchored props retain their original height coverage. Only the animated
-// core cells emit. The casing and other actors using that palette stay receivers.
+// The eight animated 16 x 8 cells share one row. The surrounding stone
+// and party sprites in the same bank retain their original height and paint.
+// Each placement gives the field atlas, 8-bit page, palette and row.
+static const int4 kGeneRows[] = {
+    int4(kVolcanoAtlas, 0x89, 0x7c80, 240),
+    int4(kTidalAtlas, 0x89, 0x7c84, 240),
+    int4(kWyndiaAtlas, 0x89, 0x7c88, 232),
+    int4(kTableLightsAtlas, 0x87, 0x7c08, 128),
+    int4(kRelayAtlas, 0x8b, 0x7c84, 240),
+    int4(kRelayAtlas, 0x8b, 0x7c80, 0),
+    int4(0, 0x8d, 0x7c8c, 184),
+    int4(0, 0x89, 0x7cc8, 240),
+    int4(0, 0x8d, 0x7d40, 136),
+    int4(0, 0x89, 0x7c84, 240),
+    int4(0, 0x87, 0x7c08, 152),
+    int4(0, 0x8b, 0x7c84, 168),
+};
+
 float3 geneEmitter(PsxVertOut v, uint page, float3 pigment)
 {
-    int atlas = fragUbo.texScaleRect.x;
     int4 b = v.uvBounds;
-    bool gene = (atlas == kVolcanoAtlas && v.clut == 0x7c80u) ||
-                (atlas == kTidalAtlas && v.clut == 0x7c84u);
-    if (gene && page == 0x89u && b.y == 240 && b.w == 247 && b.x >= 80 &&
-        b.z <= 207 && b.x % 16 == 0 && b.z - b.x == 15)
-    {
-        float pulse = smoothstep(0.34, 0.80, min(pigment.g, pigment.b));
-        if (pulse > 0.01)
-            return float3(0.76, 0.55, 1.0) * (0.62 + 0.15 * pulse);
-    }
-    return 0.0;
+    if (b.x < 80 || b.z > 207 || (b.x & 15) != 0 || any(b.zw - b.xy != int2(15, 7)))
+        return 0.0;
+
+    int atlas = fragUbo.texScaleRect.x;
+    int4 key = int4(atlas, int(page), int(v.clut), b.y);
+    bool gene = false;
+    [unroll]
+    for (int i = 0; i < kGeneRows.getCount(); ++i)
+        gene = gene || all(key == kGeneRows[i]);
+    // The common atlas also carries blue costumes. The gene cycles
+    // between amethyst and silver, never saturated cyan.
+    if (!gene || (atlas == 0 && pigment.g > pigment.r + 0.10))
+        return 0.0;
+
+    float facet = smoothstep(0.42, 0.81, pigment.b) *
+                  smoothstep(0.09, 0.38, pigment.b - pigment.g);
+    float core = smoothstep(0.36, 0.84, min(pigment.g, pigment.b));
+    float glow = max(0.78 * facet, core);
+    return glow > 0.01 ? crystalTint(0.45 + 0.55 * core) * (0.62 + 0.19 * glow) : 0.0;
+}
+
+// Loose ore is shaded with the crates. The broken vein crosses the pit
+// floor, its raised lip, the rock face and two planks beside the blast.
+float3 mineCrystal(PsxVertOut v, uint page, float3 pigment, bool battle)
+{
+    int4 b = v.uvBounds;
+    bool tile = all(b.zw - b.xy == 15);
+    bool ore = tile && page == 0x95u && v.clut == 0x7900u && b.x == 176 &&
+               (b.y == 224 || b.y == 240);
+    bool bed = (fragUbo.fragCtrl.z & kMaskFlagChrysm) != 0u &&
+               page == 0x97u && v.clut == 0x7a00u &&
+               (all(b == int4(0, 112, 15, 127)) ||
+                (b.y == 80 && b.w == 111 &&
+                 ((b.x >= 96 && b.z <= 159) || (b.x >= 192 && b.z <= 255))));
+    bool rock = page == 0x97u && v.clut == 0x7980u &&
+                (all(b.xy == int2(80, 144)) || all(b.xy == int2(64, 160)));
+    bool plank = page == 0x99u && (v.clut == 0x7ac0u || v.clut == 0x7a40u) &&
+                 (b.y == 0 || b.y == 112) && (b.x == 16 || b.x == 32 || b.x == 144 || b.x == 160);
+    bool chips = tile && (rock || plank);
+    if (!ore && !bed && !chips)
+        return 0.0;
+    float blue = pigment.b - max(pigment.r, pigment.g);
+    float glow = ore ? smoothstep(0.10, 0.35, pigment.b) * smoothstep(0.04, 0.12, blue)
+                     : smoothstep(0.42, 0.92, pigment.b) * smoothstep(0.12, 0.36, blue);
+    float strength = ore ? 0.050 : (bed ? 0.154 : 0.10);
+    return glow > 0.01 ? crystalTint(glow) * ((battle ? 0.72 : 0.62) + strength * glow) : 0.0;
 }
 
 static const float kIndoorFieldEmitThresh = 0.62;
@@ -660,22 +723,15 @@ public void applyFieldSources(PsxVertOut v, uint pageKey, float tag, bool transi
             }
             return;
         }
-        // After the crystal breaks, the luminous seam is painted into the
-        // pit walls and bed. The broad source needs diffuse bounce only.
-        if (worldLights && tag > 254.5 && (fragUbo.fragCtrl.z & kMaskFlagChrysm) != 0u &&
-            (!battleArena || fragUbo.texScaleRect.x == kWhelpAtlas) &&
-            pageKey == 0x97u && v.clut == 0x7a00u)
+        bool mine = fragUbo.texScaleRect.x == kWhelpAtlas;
+        bool crystalRoom = (fragUbo.fragCtrl.z & kMaskFlagChrysm) != 0u;
+        if (worldLights && tag > 253.5 && (mine || (crystalRoom && !battleArena)))
         {
-            int4 b = v.uvBounds;
-            bool seam = all(b == int4(0, 112, 15, 127)) ||
-                        (b.y == 80 && b.w == 111 &&
-                         ((b.x >= 96 && b.z <= 159) || (b.x >= 192 && b.z <= 255)));
-            if (seam)
+            float3 crystal = mineCrystal(v, pageKey, pigment, battleArena);
+            if (any(crystal > 0.0))
             {
-                float glow = smoothstep(0.45, 0.92, pigment.b) *
-                             smoothstep(0.12, 0.36, pigment.b - max(pigment.r, pigment.g));
-                additive = glow > 0.01;
-                color = float3(0.40, 0.74, 1.0) * ((battleArena ? 0.72 : 0.62) + 0.154 * glow);
+                color = crystal;
+                additive = true;
                 return;
             }
         }

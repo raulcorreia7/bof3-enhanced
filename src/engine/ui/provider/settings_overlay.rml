@@ -1,0 +1,40 @@
+<rml>
+<head>
+    <title>Settings</title>
+    <link type="text/rcss" href="overlay_skin.rcss" />
+</head>
+<body class="ui-root">
+    <div id="overlay-safe-zone" class="ui-safe-zone">
+        <div id="settings-shell" class="ui-settings-shell">
+            <div id="help-bar" class="ui-help-bar">
+                <div class="ui-help-bar-inner">
+                    <span id="help-text" class="ui-help-text">Return immediately to the game.</span>
+                </div>
+            </div>
+            <div id="settings-body" class="ui-settings-body">
+                <div id="sidebar-panel" class="ui-sidebar-panel">
+                    <div id="sidebar-title" class="ui-sidebar-title">Settings</div>
+                    <div id="tab-list" class="ui-tab-list"></div>
+                </div>
+                <div id="content-panel" class="ui-content-panel">
+                    <div id="subpage-header" class="ui-subpage-header is-hidden"></div>
+                    <div id="content-main" class="ui-content-main">
+                        <div id="row-list" class="ui-row-list"></div>
+                        <div id="scrollbar-track" class="ui-scrollbar-track is-hidden">
+                            <div id="scrollbar-thumb" class="ui-scrollbar-thumb"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div id="footer-bar" class="ui-footer-bar is-hidden"></div>
+        </div>
+        <div id="confirm-modal-backdrop" class="ui-modal-backdrop is-hidden">
+            <div id="confirm-modal-box" class="ui-settings-modal">
+                <div id="confirm-modal-title" class="ui-settings-modal-title">Confirm</div>
+                <p id="confirm-modal-body" class="ui-settings-modal-body"></p>
+                <div id="confirm-modal-actions" class="ui-settings-modal-actions"></div>
+            </div>
+        </div>
+    </div>
+</body>
+</rml>

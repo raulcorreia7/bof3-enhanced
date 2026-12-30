@@ -279,6 +279,7 @@ struct LightingGatherKey
     std::size_t shader_gen;
     std::size_t page;
     std::uint32_t field_frame;
+    std::uint16_t light_atlas;
     bool midpoint;
     bool has_depth;
     bool want_visibility;

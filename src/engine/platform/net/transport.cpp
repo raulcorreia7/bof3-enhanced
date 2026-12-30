@@ -161,6 +161,8 @@ public:
         return {.ok = false, .body = {}, .error = "No transport registered for URI scheme"};
     }
 
+    std::unique_ptr<PendingStream> BeginStream(std::string_view uri,
+                                               StreamRequest request) const override;
     [[nodiscard]] StreamResponse GetStream(std::string_view uri,
                                            StreamRequest request) const override;
 
@@ -274,7 +276,7 @@ std::string StreamRequest::Range() const
     return offset ? std::format("bytes={}-{}", *offset, *offset + max_bytes - 1U) : "";
 }
 
-StreamResponse CompositeTransport::GetStream(std::string_view uri, StreamRequest request) const
+static bool ValidStream(std::string_view uri, StreamRequest request)
 {
     UriParts parts{};
     std::string_view host;
@@ -285,6 +287,28 @@ StreamResponse CompositeTransport::GetStream(std::string_view uri, StreamRequest
         (request.offset &&
          *request.offset > std::numeric_limits<std::uint64_t>::max() - (request.max_bytes - 1U)) ||
         (!request.if_match.empty() && !IsStrongETag(request.if_match)))
+    {
+        return false;
+    }
+    return true;
+}
+
+std::unique_ptr<PendingStream> CompositeTransport::BeginStream(std::string_view uri,
+                                                               StreamRequest request) const
+{
+    if constexpr (core::kPlatformWasm)
+    {
+        if (ValidStream(uri, request))
+        {
+            return detail::BeginBrowserStream(std::string(uri), request);
+        }
+    }
+    return nullptr;
+}
+
+StreamResponse CompositeTransport::GetStream(std::string_view uri, StreamRequest request) const
+{
+    if (!ValidStream(uri, request))
     {
         return {.error = "Invalid HTTP stream URL, range or validator"};
     }

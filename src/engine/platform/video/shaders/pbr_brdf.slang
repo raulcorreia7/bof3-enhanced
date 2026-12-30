@@ -116,7 +116,7 @@ public float3 evalGgxMultiScatterComp(float ndv, float roughness, float3 F0)
     return 1.0 + F0 * ((1.0 / ess) - 1.0);
 }
 
-// Burley (Disney, SIGGRAPH 2012) diffuse retro-reflection factor, bounded for stylized 2D-HD.
+// Burley (Disney, SIGGRAPH 2012) diffuse retro-reflection factor, bounded for stylized shading.
 static const float kBurleyMin = 0.82;
 static const float kBurleyMax = 1.18;
 
@@ -128,43 +128,98 @@ public float evalBurleyDiffuse(float ndl, float ndv, float vdh, float roughness)
     return clamp(fl * fv, kBurleyMin, kBurleyMax);
 }
 
+// Subtle micro-cavity ambient occlusion derived from surface normal variance (zero extra fetches).
+public float evalMicroCavityAo(float normVar, float strength = 0.12)
+{
+    return 1.0 - saturate(strength) * saturate(normVar * 2.5);
+}
+
+// Physically consistent diffuse energy conservation kD = (1 - F) * (1 - metal).
+public float3 evalDiffuseEnergyFactor(float3 fresnel, float metallic)
+{
+    return (float3(1.0, 1.0, 1.0) - saturate(fresnel)) * (1.0 - saturate(metallic));
+}
+
+public float3 evalDiffuseEnergyFactor(float vdh, float3 F0, float metallic)
+{
+    float m = 1.0 - saturate(vdh);
+    float m2 = m * m;
+    float3 F = F0 + (float3(1.0, 1.0, 1.0) - F0) * (m2 * m2 * m);
+    return evalDiffuseEnergyFactor(F, metallic);
+}
+
+// Smooth C-infinity Reinhard specular knee avoiding hard highlight clipping.
+public float3 applyReinhardSpecKnee(float3 spec, float cap)
+{
+    float3 s = max(spec, float3(0.0, 0.0, 0.0));
+    float c = max(cap, 1e-4);
+    return s / (float3(1.0, 1.0, 1.0) + s / c);
+}
+
+// Continuous smoothstep-blended material classification (stone, wood, foliage, cloth,
+// metallic armor, crystal, and water) without hard bucket contour artifacts.
 public void autoClassifySurfacePbr(float3 baseSrgb, float maxBase, bool ground, bool actor,
                                    bool isWaterField, bool details, bool luminous,
                                    out float outRough, out float outMetal)
 {
-    float chroma = maxBase - min(baseSrgb.r, min(baseSrgb.g, baseSrgb.b));
-    // Diorama shares the reflection mask. Blue clothes, stone and canvas
-    // retain a broad dielectric highlight, even on a map with water.
-    bool waterLike = isWaterField ||
-                     (!details && ground && baseSrgb.b > baseSrgb.r + 0.08 && chroma > 0.12);
-    if (waterLike)
-    {
-        outRough = 0.20;
-        outMetal = 0.0;
-    }
-    else if (maxBase > 0.62 && chroma > 0.22 && (!details || luminous))
-    {
-        // Chrysm, gems, and crystal accents.
-        outRough = 0.22;
-        outMetal = 0.18;
-    }
-    else if (!ground && chroma < 0.12 && maxBase > 0.42 && (!details || !actor || maxBase > 0.72))
-    {
-        // Metallic armor, blades, and mechanisms.
-        outRough = 0.34;
-        outMetal = 0.62;
-    }
-    else if (actor || (baseSrgb.g > baseSrgb.r + 0.08 && baseSrgb.g > baseSrgb.b))
-    {
-        // Foliage, cloth, and skin.
-        outRough = 0.78;
-        outMetal = 0.0;
-    }
-    else
-    {
-        outRough = 0.66;
-        outMetal = 0.0;
-    }
+    float minBase = min(baseSrgb.r, min(baseSrgb.g, baseSrgb.b));
+    float chroma = max(maxBase - minBase, 0.0);
+    float groundW = ground ? 1.0 : 0.0;
+    float actorW = actor ? 1.0 : 0.0;
+
+    // Neutral matte stone/masonry baseline.
+    float rough = 0.72;
+    float metal = 0.0;
+
+    // Warm wood surfaces (r > g > b with moderate chroma).
+    float woodW = smoothstep(0.03, 0.14, baseSrgb.r - baseSrgb.g) *
+                  smoothstep(0.02, 0.12, baseSrgb.g - baseSrgb.b) *
+                  smoothstep(0.06, 0.18, chroma) * smoothstep(0.55, 0.30, chroma);
+    rough = lerp(rough, 0.62, woodW);
+
+    // Organic foliage (green-dominant albedo).
+    float foliageW = smoothstep(0.03, 0.12, baseSrgb.g - baseSrgb.r) *
+                     smoothstep(0.01, 0.10, baseSrgb.g - baseSrgb.b);
+    rough = lerp(rough, 0.74, foliageW);
+
+    // Cloth and skin on actor geometry.
+    rough = lerp(rough, 0.78, actorW);
+
+    // Metallic armor, blades, and mechanisms (low chroma, bright, non-ground).
+    float metalLo = (details && actor) ? 0.62 : 0.36;
+    float metalHi = (details && actor) ? 0.78 : 0.56;
+    float metalW = (1.0 - groundW) * smoothstep(0.16, 0.06, chroma) *
+                   smoothstep(metalLo, metalHi, maxBase);
+    rough = lerp(rough, 0.34, metalW);
+    metal = lerp(metal, 0.62, metalW);
+
+    // Crystalline, gem, and vitreous accents.
+    float crystalGate = (!details || luminous) ? 1.0 : 0.0;
+    float crystalW = crystalGate * smoothstep(0.54, 0.72, maxBase) *
+                     smoothstep(0.16, 0.30, chroma);
+    rough = lerp(rough, 0.20, crystalW);
+    metal = lerp(metal, 0.16, crystalW);
+
+    // Shared reflection masks preserve a broad dielectric highlight on blue cloth and stone.
+    float blueWaterW = (!details && ground)
+                           ? smoothstep(0.04, 0.12, baseSrgb.b - baseSrgb.r) *
+                                 smoothstep(0.08, 0.16, chroma)
+                           : 0.0;
+    float waterW = isWaterField ? 1.0 : blueWaterW;
+    rough = lerp(rough, 0.20, waterW);
+    metal = lerp(metal, 0.0, waterW);
+
+    outRough = rough;
+    outMetal = metal;
+}
+
+public void autoClassifySurfacePbr(float3 baseSrgb, float maxBase, bool ground, bool actor,
+                                   bool isWaterField, bool details, bool luminous, float normVar,
+                                   out float outRough, out float outMetal, out float outMicroAo)
+{
+    autoClassifySurfacePbr(baseSrgb, maxBase, ground, actor, isWaterField, details, luminous,
+                           outRough, outMetal);
+    outMicroAo = evalMicroCavityAo(normVar);
 }
 
 public float evalMicroReliefFactor(float2 gMicro, float strength, float2 sunDir)

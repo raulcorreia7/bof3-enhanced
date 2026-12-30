@@ -1,8 +1,11 @@
 #pragma once
 
+#include "engine/core/i18n/bitmap_font.h"
+#include "engine/core/i18n/format.h"
+#include "engine/core/i18n/localization.h"
+#include "sdk/runtime/i18n.h"
 #include "sdk/runtime/mod_ui.h"
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -10,36 +13,13 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <utility>
-#include <vector>
 
 namespace ui
 {
 
 using OutlineFontSet = runtime::OutlineFontSet;
-
-struct BitmapGlyph
-{
-    static constexpr std::size_t kHeight = 16U;
-    std::array<std::uint16_t, kHeight> rows{};
-    int width = 0;
-};
-
-class BitmapFont
-{
-public:
-    static constexpr std::size_t kAsciiCount = 128U;
-
-    [[nodiscard]] bool LoadHex(std::string_view data);
-    [[nodiscard]] const BitmapGlyph* Find(char32_t cp) const noexcept;
-
-    [[nodiscard]] bool Empty() const noexcept { return m_glyph_count == 0U; }
-
-private:
-    std::array<BitmapGlyph, kAsciiCount> m_ascii_glyphs{};
-    std::vector<std::pair<char32_t, BitmapGlyph>> m_extra_glyphs;
-    std::size_t m_glyph_count = 0U;
-};
+using BitmapGlyph = core::i18n::BitmapGlyph;
+using BitmapFont = core::i18n::BitmapFont;
 
 class LocalizationLayers final : public runtime::IModLocalization
 {
@@ -67,9 +47,14 @@ public:
     [[nodiscard]] bool PollLanguageTablesReload();
 
     void BumpRevision() noexcept;
+    void BumpContentRevision() noexcept;
+    void BumpFontRevision() noexcept;
 
     [[nodiscard]] std::string_view Text(std::string_view id,
                                         std::string_view fallback) const override;
+    [[nodiscard]] core::i18n::FormatResult Format(std::string_view id,
+                                                  std::span<const core::i18n::FormatArg> args,
+                                                  std::string_view fallback) const;
     [[nodiscard]] bool ContainsPrefix(std::string_view prefix) const;
     [[nodiscard]] bool HasTranslations() const noexcept;
 
@@ -77,7 +62,14 @@ public:
     [[nodiscard]] const BitmapFont& LanguageFont() const noexcept;
     [[nodiscard]] const OutlineFontSet& ModOutlineFonts() const noexcept;
     [[nodiscard]] const OutlineFontSet& LanguageOutlineFonts() const noexcept;
+
+    [[nodiscard]] std::uint64_t ContentRevision() const noexcept;
+    [[nodiscard]] std::uint64_t GlyphFontRevision() const noexcept;
+    // Compatibility alias reflecting both content and font revisions for legacy observers.
     [[nodiscard]] std::uint64_t FontRevision() const noexcept;
+
+    [[nodiscard]] core::i18n::LocalizationService& Service();
+    [[nodiscard]] const core::i18n::LocalizationService* ServiceOrNull() const noexcept;
 
 private:
     friend class Localization;
@@ -86,10 +78,10 @@ private:
     std::unique_ptr<Impl> m_impl;
 };
 
-class Localization
+class Localization final : public runtime::IModLocalizationI18n
 {
 public:
-    static constexpr int kVersion = 1;
+    static constexpr int kVersion = core::i18n::kCatalogSchemaVersion;
     static constexpr std::size_t kMaxCatalogBytes = runtime::kMaxLocalizationCatalogBytes;
     static constexpr std::size_t kMaxFontBytes = runtime::kMaxLocalizationFontBytes;
     static constexpr std::size_t kMaxOutlineFontBytes = runtime::kMaxLocalizationOutlineFontBytes;
@@ -99,7 +91,7 @@ public:
 
     Localization();
     explicit Localization(std::shared_ptr<LocalizationLayers> layers);
-    ~Localization();
+    ~Localization() override;
 
     Localization(const Localization&) = delete;
     Localization& operator=(const Localization&) = delete;
@@ -130,9 +122,16 @@ public:
 
     [[nodiscard]] const BitmapFont& ModFont() const noexcept;
     [[nodiscard]] const BitmapFont& LanguageFont() const noexcept;
+    [[nodiscard]] std::string_view ActiveLocale() const noexcept override;
+    [[nodiscard]] std::uint64_t ContentRevision() const noexcept override;
+    [[nodiscard]] std::uint64_t GlyphFontRevision() const noexcept override;
     [[nodiscard]] std::uint64_t FontRevision() const noexcept;
 
-    [[nodiscard]] std::string_view Text(std::string_view id, std::string_view fallback) const;
+    [[nodiscard]] std::string_view Text(std::string_view id,
+                                        std::string_view fallback) const override;
+    [[nodiscard]] std::string Format(std::string_view id,
+                                     std::span<const runtime::LocalizationArg> args,
+                                     std::string_view fallback) const override;
     [[nodiscard]] bool ContainsPrefix(std::string_view prefix) const;
     [[nodiscard]] bool HasTranslations() const noexcept;
 

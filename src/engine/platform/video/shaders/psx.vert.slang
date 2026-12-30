@@ -8,8 +8,9 @@ struct PsxVertIn
     [[vk::location(3)]] float4 color : COLOR0;
     [[vk::location(4)]] uint4 twin : TEXCOORD2;
     [[vk::location(5)]] int4 bounds : TEXCOORD3;
-    [[vk::location(6)]] float3 projected : TEXCOORD4;
+    [[vk::location(6)]] float4 projected : TEXCOORD4;
     [[vk::location(7)]] uint4 hidden : TEXCOORD5;
+    [[vk::location(8)]] uint4 shadow : TEXCOORD6;
 };
 
 struct VertexUboData
@@ -21,6 +22,7 @@ struct VertexUboData
     uint canonical;
     uint spriteCells;
     float motionLag;
+    uint lightMask;
 };
 
 [[vk::binding(0, 1)]] ConstantBuffer<VertexUboData> vertexUbo;
@@ -64,7 +66,10 @@ PsxVertStageOut main(PsxVertIn input)
     float2 p = hasSubpixel ? input.projected.xy : float2(input.pos);
     // The logical lighting mask and 1x scene share the precise pose of the scaled scene.
     // The integer source packet remains authoritative for the emulated framebuffer.
-    bool projectedCell = vertexUbo.spriteCells != 0u && isSpriteQuad && input.projected.z < 0.0;
+    // A pose can mix SPRT rectangles, FT4 cells and authored extensions.
+    bool spriteCell = vertexUbo.spriteCells != 0u && (texWord & kFlagUntextured) == 0u &&
+                      (isSpriteQuad || !isPoly);
+    bool projectedCell = spriteCell && input.projected.z < 0.0;
     if (!isScaledTarget && vertexUbo.canonical == 0u && (input.projected.z > 0.0 || projectedCell))
         p = floor(input.projected.xy + 0.5);
     float2 ndc = ((p + vertexUbo.drawOffset + shift) / vertexUbo.targetSize) * 2.0 - 1.0;
@@ -80,6 +85,7 @@ PsxVertStageOut main(PsxVertIn input)
     o.v.vInvViewDepth = measured ? 1.0 / input.projected.z : 0.0;
 
     o.v.vertexColor = input.color;
+    o.v.actorHeight = input.projected.w;
     int2 sampledUV = input.uv;
     float vShift = 0.0;
     o.v.uvBounds = input.bounds;
@@ -107,9 +113,12 @@ PsxVertStageOut main(PsxVertIn input)
     o.v.clut = input.tc.x;
     // The emulated framebuffer always keeps the original art.
     o.v.hidden = vertexUbo.canonical != 0u ? uint4(0u, 0u, 0u, 0u) : input.hidden;
+    if (vertexUbo.lightMask != 0u && !hiddenCell && any(input.shadow != 0u))
+        o.v.hidden = input.shadow;
     uint spriteFlags = isScaledSpriteQuad
         ? (isClippedSprite ? kTpageClippedSpriteQuad : kTpageScaledSpriteQuad)
         : 0u;
+    if (spriteCell) spriteFlags |= kTpageSpriteCell;
     o.v.tpage = (texWord & kTpageMask) | (usePerspective ? kTpagePerspective : 0u) | spriteFlags;
     o.v.dither = ((texWord & kFlagDither1) != 0u ? 1u : 0u) | ((texWord & kFlagDither2) != 0u ? 2u : 0u);
     o.v.subPixelMask = 0u;

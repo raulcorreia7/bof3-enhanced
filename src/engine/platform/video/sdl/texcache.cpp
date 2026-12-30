@@ -1,3 +1,4 @@
+#include "compat/psx/gpu/precision.h"
 #include "compat/psx/gpu/video.h"
 #include "engine/core/math/hash.h"
 #include "engine/platform/video/shader_hot_reload.h"
@@ -45,7 +46,7 @@ std::size_t TexScaleKeyHash::operator()(const TexScaleKey& k) const noexcept
          (static_cast<std::uint64_t>(k.algo) << kAlgoShift) ^
          (static_cast<std::uint64_t>(k.item_key) << kItemShift) ^
          (static_cast<std::uint64_t>(std::bit_cast<std::uint32_t>(k.hidden)) << kHiddenShift);
-    return static_cast<std::size_t>(h);
+    return static_cast<std::size_t>(h ^ k.source_palette);
 }
 
 std::uint64_t HashTextureUpload(std::span<const std::uint16_t> words) noexcept
@@ -766,9 +767,89 @@ struct ReplacementResult
     bool generated = false;
 };
 
+// Palette rows wrap horizontally, just like indexed VRAM reads in the PSX shader.
+auto SpritePalette(std::uint16_t clut, int count) noexcept
+{
+    const int x = (clut & kClutMaskX) * kClutUnitX;
+    const int y = (clut >> kClutShiftY) & kClutMaskY;
+    const auto* row =
+        ActiveGPU().targets.rgb24_shadow.data() + static_cast<std::size_t>(y) * kVRAMWidth;
+    std::array<std::uint32_t, kClut8Count> palette{};
+    const int first = std::min(count, kVRAMWidth - x);
+    auto* bytes = reinterpret_cast<std::uint8_t*>(palette.data());
+    ConvertRgb5551ToRgba(row + x, bytes, static_cast<std::size_t>(first));
+    if (first < count)
+    {
+        ConvertRgb5551ToRgba(row, bytes + static_cast<std::size_t>(first) * sizeof(std::uint32_t),
+                             static_cast<std::size_t>(count - first));
+    }
+    return palette;
+}
+
+void ApplySpritePalette(std::span<std::uint32_t> pixels, const GPUVertex& vertex, int bpp,
+                        const psx::SpriteFade& fade)
+{
+    const int count = bpp == 0 ? kClut4Count : kClut8Count;
+    const auto live = SpritePalette(vertex.clut, count);
+    if (!fade.count)
+    {
+        // Indexed art carries one CLUT slot in red.
+        for (auto& pixel : pixels)
+        {
+            const auto slot = pixel & kByteMask;
+            pixel = !pixel || vertex.hidden.Contains(slot) ? 0U : live[slot];
+        }
+        return;
+    }
+
+    // Retail ink follows the live slot, including changes to STP. Custom colours use
+    // the same unclipped offset even when all retail colours have saturated.
+    const auto original = SpritePalette(fade.source_clut, fade.source_clut ? count : 0);
+    constexpr unsigned kLevels = 31U;
+    constexpr unsigned kGreen = 5U;
+    constexpr unsigned kBlue = 10U;
+    const auto channel = [](std::uint32_t pixel, unsigned shift)
+    { return (((pixel >> shift) & kByteMask) * kLevels + 127U) / kByteMask; };
+    const auto ink = [&](std::uint32_t pixel)
+    {
+        return channel(pixel, 0) | (channel(pixel, kByteShift) << kGreen) |
+               (channel(pixel, kHalfWordShift) << kBlue);
+    };
+    std::array<std::uint8_t, 1U << 15U> slots{};
+    for (unsigned i = 1; i < std::min<unsigned>(fade.count, static_cast<unsigned>(count)); ++i)
+    {
+        if (original[i])
+        {
+            slots[ink(original[i])] = static_cast<std::uint8_t>(i);
+        }
+    }
+    for (auto& pixel : pixels)
+    {
+        if (!pixel)
+        {
+            continue;
+        }
+        if (const auto slot = slots[ink(pixel)])
+        {
+            pixel = vertex.hidden.Contains(slot) ? 0U : live[slot];
+            continue;
+        }
+        auto tinted = pixel & (kByteMask << kTopByteShift);
+        for (unsigned c = 0; c < fade.offset.size(); ++c)
+        {
+            const auto shift = c * kByteShift;
+            const int value = static_cast<int>((pixel >> shift) & kByteMask);
+            const int offset =
+                fade.offset[c] * static_cast<int>(kByteMask) / static_cast<int>(kLevels);
+            tinted |= static_cast<std::uint32_t>(std::clamp(value + offset, 0, 255)) << shift;
+        }
+        pixel = tinted;
+    }
+}
+
 ReplacementResult ReplacementTexture(GPUContext& gpu, const SDL_Rect& rect, std::size_t dst_pixels,
-                                     const SampledPageSpec& spec, std::uint16_t clut,
-                                     std::uint16_t item_key, std::uint64_t raw_vram_hash)
+                                     const SampledPageSpec& spec, const GPUVertex& v,
+                                     const TexScaleKey& key)
 {
     ReplacementResult out{};
     if (!gpu.textures || gpu.present.texture_scale != kScale4x)
@@ -786,10 +867,10 @@ ReplacementResult ReplacementTexture(GPUContext& gpu, const SDL_Rect& rect, std:
         .page_x = spec.page_x,
         .page_y = spec.page_y,
         .bpp = spec.bpp,
-        .clut = clut,
+        .clut = key.fade.count ? key.fade.source_clut : v.clut,
         .authored_brightmap = &authored,
-        .item_key = item_key,
-        .raw_vram_hash = raw_vram_hash,
+        .item_key = key.item_key,
+        .raw_vram_hash = key.tex_hash,
         .normal_rgba = &gpu.tex_cache.tex_scale_normal_scratch,
         .orm_rgba = &gpu.tex_cache.tex_scale_orm_scratch,
         .has_normal = &has_normal,
@@ -800,6 +881,10 @@ ReplacementResult ReplacementTexture(GPUContext& gpu, const SDL_Rect& rect, std:
                                gpu.tex_cache.tex_scale_dst_scratch))
     {
         return out;
+    }
+    if (key.fade.count)
+    {
+        ApplySpritePalette(gpu.tex_cache.tex_scale_dst_scratch, v, spec.bpp, key.fade);
     }
     const auto up_w = static_cast<unsigned>(rect.w * kScale4x);
     const auto up_h = static_cast<unsigned>(rect.h * kScale4x);
@@ -856,27 +941,6 @@ bool CanBuildUpscaledMiss(GPUContext& gpu) noexcept
     return true;
 }
 
-ReplacementResult BuildUpscaledTexture(GPUContext& gpu, const ITextureUpscaler& upscaler,
-                                       const SampledPageSpec& spec, const GPUVertex& v,
-                                       const SDL_Rect& texel_rect, const TexScaleKey& key,
-                                       const TexWindowParams& twin_params, std::size_t dst_pixels)
-{
-    auto rep =
-        ReplacementTexture(gpu, texel_rect, dst_pixels, spec, v.clut, key.item_key, key.tex_hash);
-    if (!rep.albedo)
-    {
-        rep.generated = true;
-        rep.albedo = BuildGPUComputeUpscaledTexture(
-            upscaler.ComputeKind(), twin_params, texel_rect.w, texel_rect.h,
-            gpu.present.texture_scale, gpu.tex_cache.tex_scale_src_scratch);
-    }
-    if (!rep.albedo)
-    {
-        rep.albedo = BuildCPUUpscaledTexture(gpu, upscaler, twin_params, texel_rect, dst_pixels);
-    }
-    return rep;
-}
-
 // Clear the hidden entries before scaling, so their color cannot bleed into the enlarged edges.
 void ClearHiddenTexels(const SampledPageSpec& spec, const SDL_Rect& rect, psx::HiddenSlots hidden,
                        std::span<const std::uint16_t> vram, std::span<std::uint32_t> pixels)
@@ -916,6 +980,41 @@ void ClearHiddenTexels(const SampledPageSpec& spec, const SDL_Rect& rect, psx::H
     }
 }
 
+ReplacementResult BuildUpscaledTexture(GPUContext& gpu, const ITextureUpscaler& upscaler,
+                                       const SampledPageSpec& spec, const GPUVertex& v,
+                                       const SDL_Rect& texel_rect, const TexScaleKey& key,
+                                       const TexWindowParams& twin_params, std::size_t dst_pixels)
+{
+    const auto decode = [&](std::uint16_t clut)
+    {
+        gpu.decode_psx_fn(gpu.targets.rgb24_shadow, spec.page_x, spec.page_y, spec.bpp, clut,
+                          texel_rect.x, texel_rect.y, texel_rect.w, texel_rect.h,
+                          gpu.tex_cache.tex_scale_src_scratch);
+        ClearHiddenTexels(spec, texel_rect, key.hidden, gpu.targets.rgb24_shadow,
+                          gpu.tex_cache.tex_scale_src_scratch);
+    };
+    // A render pack identifies the cell by its original pixels. A temporary fade
+    // must not change its lookup key. Generated art always uses the live colours.
+    decode(key.fade.count ? key.fade.source_clut : v.clut);
+    auto rep = ReplacementTexture(gpu, texel_rect, dst_pixels, spec, v, key);
+    if (!rep.albedo)
+    {
+        if (key.fade.count)
+        {
+            decode(v.clut);
+        }
+        rep.generated = true;
+        rep.albedo = BuildGPUComputeUpscaledTexture(
+            upscaler.ComputeKind(), twin_params, texel_rect.w, texel_rect.h,
+            gpu.present.texture_scale, gpu.tex_cache.tex_scale_src_scratch);
+    }
+    if (!rep.albedo)
+    {
+        rep.albedo = BuildCPUUpscaledTexture(gpu, upscaler, twin_params, texel_rect, dst_pixels);
+    }
+    return rep;
+}
+
 const TexScaleEntry* BuildUpscaledEntry(const SampledPageSpec& spec, const GPUVertex& v,
                                         const SDL_Rect& texel_rect, const TexScaleKey& key,
                                         std::uint64_t pinned_clock)
@@ -936,11 +1035,6 @@ const TexScaleEntry* BuildUpscaledEntry(const SampledPageSpec& spec, const GPUVe
     const auto scale_u = static_cast<std::size_t>(gpu.present.texture_scale);
     const std::size_t dst_pixels = src_pixels * scale_u * scale_u;
     gpu.tex_cache.tex_scale_src_scratch.resize(src_pixels);
-    gpu.decode_psx_fn(gpu.targets.rgb24_shadow, spec.page_x, spec.page_y, spec.bpp, v.clut,
-                      texel_rect.x, texel_rect.y, texel_rect.w, texel_rect.h,
-                      gpu.tex_cache.tex_scale_src_scratch);
-    ClearHiddenTexels(spec, texel_rect, key.hidden, gpu.targets.rgb24_shadow,
-                      gpu.tex_cache.tex_scale_src_scratch);
     const TexWindowParams twin_params = BuildTexWindowParams(spec, v, texel_rect);
 
     const auto base_bytes = static_cast<std::uint64_t>(dst_pixels) * sizeof(std::uint32_t);
@@ -989,7 +1083,7 @@ const TexScaleEntry* TouchScaledTexture(GPUContext& gpu, const TexScaleKey& key)
 
 const TexScaleEntry* ResolveUpscaledTexture(const GPUVertex& v, const SDL_Rect& isolated,
                                             std::uint64_t pinned_clock, SDL_Rect& out_texel_rect,
-                                            std::uint16_t item_key)
+                                            std::uint16_t item_key, const psx::SpriteFade& fade)
 {
     auto& gpu = ActiveGPU();
     if (gpu.decode_psx_fn == nullptr || gpu.resolve_upscaler_fn == nullptr ||
@@ -1020,9 +1114,14 @@ const TexScaleEntry* ResolveUpscaledTexture(const GPUVertex& v, const SDL_Rect& 
         tex_hash =
             MixRectIntoHash(tex_hash, isolated.x % spec.texels_per_word, 0, isolated.w, isolated.h);
     }
+    std::uint64_t source_palette = 0;
+    const bool faded = fade.count && spec.bpp < 2 && gpu.present.texture_scale == kScale4x &&
+                       gpu.textures && ComputeClutHash(spec.bpp, fade.source_clut, source_palette);
     const TexScaleKey key{
         .tex_hash = tex_hash,
         .clut_hash = clut_hash,
+        .source_palette = source_palette,
+        .fade = faded ? fade : psx::SpriteFade{},
         .twin = spec.has_window ? v.twin : kDefaultTwin,
         .tex_w = static_cast<std::uint16_t>(out_texel_rect.w),
         .tex_h = static_cast<std::uint16_t>(out_texel_rect.h),
@@ -1262,6 +1361,7 @@ void RecordUploadCache(const SDL_Rect& area, std::uint64_t hash) noexcept
     victim.rect = area;
     victim.hash = hash;
     victim.last_used = ++targets.upload_cache_clock;
+    ++targets.upload_mutation_gen;
     victim.valid = true;
     targets.region_index.Insert(victim_idx, area);
 }
@@ -1275,6 +1375,7 @@ void ClearUploadCache()
     }
     targets.region_index.Clear();
     targets.upload_cache_clock = 0U;
+    ++targets.upload_mutation_gen;
     targets.upload_cache_hand = 0U;
     targets.restored_tiles.reset();
     targets.clut_row_last_tick.fill(0U);
@@ -1408,6 +1509,7 @@ struct PrevRunState
     bool isolated = false;
     std::uint16_t item_key = 0U;
     psx::HiddenSlots hidden{};
+    psx::SpriteFade fade{};
 };
 
 bool MatchesPrevRun(const GPUVertex& v, std::uint16_t page_key, const SDL_Rect& isolated,
@@ -1498,13 +1600,14 @@ constexpr std::size_t kRunLruSlots = 8U;
 ResolvedTexScale ResolveRunWithLru(const GPUVertex& v, std::uint64_t pinned_clock,
                                    std::array<PrevRunState, kRunLruSlots>& lru,
                                    std::size_t& next_slot, SDL_Rect& out_rect,
-                                   std::uint16_t item_key)
+                                   std::uint16_t item_key, const psx::SpriteFade& fade)
 {
     const auto page_key = static_cast<std::uint16_t>(v.tpage & kTpagePageMask);
     const auto isolated = IsolatedSpriteRect(v);
     for (std::size_t idx = 0U; idx < lru.size(); ++idx)
     {
-        if (item_key == lru[idx].item_key && MatchesPrevRun(v, page_key, isolated, lru[idx]))
+        if (item_key == lru[idx].item_key && fade == lru[idx].fade &&
+            MatchesPrevRun(v, page_key, isolated, lru[idx]))
         {
             out_rect = lru[idx].rect;
             if (idx != 0U)
@@ -1515,7 +1618,7 @@ ResolvedTexScale ResolveRunWithLru(const GPUVertex& v, std::uint64_t pinned_cloc
             return lru[0].textures;
         }
     }
-    const auto* entry = ResolveUpscaledTexture(v, isolated, pinned_clock, out_rect, item_key);
+    const auto* entry = ResolveUpscaledTexture(v, isolated, pinned_clock, out_rect, item_key, fade);
     if (entry == nullptr)
     {
         return {};
@@ -1523,8 +1626,8 @@ ResolvedTexScale ResolveRunWithLru(const GPUVertex& v, std::uint64_t pinned_cloc
     const ResolvedTexScale textures{entry->texture.Get(), entry->normal_tex.Get(),
                                     entry->orm_tex.Get(), entry->emission,
                                     entry->generated && isolated.w > 0};
-    lru[next_slot] = {page_key, v.clut,         v.twin,   textures,
-                      out_rect, isolated.w > 0, item_key, v.hidden};
+    lru[next_slot] = {page_key,       v.clut,   v.twin,   textures, out_rect,
+                      isolated.w > 0, item_key, v.hidden, fade};
     next_slot = (next_slot + 1U) % lru.size();
     return textures;
 }
@@ -1534,31 +1637,6 @@ bool SameTriangleTexState(const GPUVertex& a, const GPUVertex& b) noexcept
     return a.tpage == b.tpage && a.clut == b.clut && a.twin == b.twin && a.hidden == b.hidden &&
            a.u_min == b.u_min && a.v_min == b.v_min && a.u_max == b.u_max && a.v_max == b.v_max &&
            OpaqueTexture(a) == OpaqueTexture(b);
-}
-
-// Indexed art carries one CLUT slot in red. Resolve STP and the actor's painted
-// shadow exclusions from the same VRAM shadow used by the regular sprite decoder.
-void ApplySpritePalette(SpriteExtensionImage& image, const GPUVertex& vertex, int bpp)
-{
-    const int count = bpp == 0 ? kClut4Count : kClut8Count;
-    const int x = (vertex.clut & kClutMaskX) * kClutUnitX;
-    const int y = (vertex.clut >> kClutShiftY) & kClutMaskY;
-    const auto* row =
-        ActiveGPU().targets.rgb24_shadow.data() + static_cast<std::size_t>(y) * kVRAMWidth;
-    std::array<std::uint32_t, kClut8Count> palette{};
-    const int first = std::min(count, kVRAMWidth - x);
-    auto* bytes = reinterpret_cast<std::uint8_t*>(palette.data());
-    ConvertRgb5551ToRgba(row + x, bytes, static_cast<std::size_t>(first));
-    if (first < count)
-    {
-        ConvertRgb5551ToRgba(row, bytes + static_cast<std::size_t>(first) * sizeof(std::uint32_t),
-                             static_cast<std::size_t>(count - first));
-    }
-    for (auto& pixel : image.rgba)
-    {
-        const auto slot = pixel & kByteMask;
-        pixel = !pixel || vertex.hidden.Contains(slot) ? 0U : palette[slot];
-    }
 }
 
 void AppendDrawRunTexScales(const BatchDrawRun& draw_run, std::uint64_t pinned_clock,
@@ -1577,11 +1655,26 @@ void AppendDrawRunTexScales(const BatchDrawRun& draw_run, std::uint64_t pinned_c
         auto parent = gpu.batch.vertices[gpu.batch.indices[draw_run.first_index]];
         const int bpp = (parent.tpage >> kBppShift) & kTwoBitMask;
         SpriteExtCacheKey ext_key{.id = draw_run.sprite.id, .use_4x = use_4x};
-        if (draw_run.sprite.indexed)
+        if (!draw_run.sprite.indexed && bpp < 2)
         {
-            if (bpp >= 2 || !ComputeClutHash(bpp, parent.clut, ext_key.palette))
+            ext_key.fade = draw_run.sprite.fade;
+        }
+        const bool use_palette = draw_run.sprite.indexed || ext_key.fade.count != 0;
+        if (use_palette)
+        {
+            const bool valid =
+                bpp < 2 && ComputeClutHash(bpp, parent.clut, ext_key.palette) &&
+                (!ext_key.fade.count ||
+                 ComputeClutHash(bpp, ext_key.fade.source_clut, ext_key.source_palette));
+            if (!valid)
             {
-                return;
+                if (draw_run.sprite.indexed)
+                {
+                    return;
+                }
+                // A missing VRAM copy must not make an RGBA layer disappear.
+                ext_key.fade.source_clut = 0;
+                ext_key.palette = 0;
             }
             ext_key.hidden = parent.hidden;
         }
@@ -1602,9 +1695,9 @@ void AppendDrawRunTexScales(const BatchDrawRun& draw_run, std::uint64_t pinned_c
             }
             if (img && fits(*img))
             {
-                if (draw_run.sprite.indexed)
+                if (use_palette)
                 {
-                    ApplySpritePalette(*img, parent, bpp);
+                    ApplySpritePalette(img->rgba, parent, bpp, ext_key.fade);
                 }
                 entry.texture =
                     CreateAndUploadUpscaledTexture(static_cast<unsigned>(img->width),
@@ -1628,7 +1721,8 @@ void AppendDrawRunTexScales(const BatchDrawRun& draw_run, std::uint64_t pinned_c
             ResolvedTexScale maps{};
             if (gpu.present.texture_scale > 1)
             {
-                maps = ResolveRunWithLru(parent, pinned_clock, lru, next_slot, rect, 0U);
+                maps = ResolveRunWithLru(parent, pinned_clock, lru, next_slot, rect,
+                                         draw_run.item_key, draw_run.sprite.fade);
             }
             gpu.batch.batch_tex_runs.push_back(
                 {.first_index = draw_run.first_index,
@@ -1646,7 +1740,8 @@ void AppendDrawRunTexScales(const BatchDrawRun& draw_run, std::uint64_t pinned_c
     }
     const bool overlay = gpu.present.scene_layer == psx::SceneLayer::Overlay;
     const TexturePolicy policy = gpu.present.texture_policy;
-    const bool details = gpu.present.light_controls.diorama_details;
+    const bool details = gpu.present.light_controls.diorama_details ||
+                         (policy != TexturePolicy::Smart && !overlay && psx::PrecisionEnabled());
     const int tex_scale = gpu.present.texture_scale;
     auto& runs = gpu.batch.batch_tex_runs;
     const std::size_t end = static_cast<std::size_t>(draw_run.first_index) + draw_run.index_count;
@@ -1665,7 +1760,8 @@ void AppendDrawRunTexScales(const BatchDrawRun& draw_run, std::uint64_t pinned_c
         if ((v.tpage & kTpageNoTextureBit) == 0U &&
             TexturePolicyApplies(policy, v, overlay, details))
         {
-            textures = ResolveRunWithLru(v, pinned_clock, lru, next_slot, rect, draw_run.item_key);
+            textures = ResolveRunWithLru(v, pinned_clock, lru, next_slot, rect, draw_run.item_key,
+                                         draw_run.sprite.fade);
         }
         AppendBatchTexRun(i, textures, rect, textures.tex ? tex_scale : 0, draw_run.blend);
     }
@@ -1715,7 +1811,7 @@ void AppendBatchRun(std::uint32_t first_index, std::uint32_t index_count, PsxBle
 {
     auto& runs = ActiveGPU().batch.batch_runs;
     if (!runs.empty() && runs.back().blend == blend && runs.back().item_key == item_key &&
-        !runs.back().sprite.id && !sprite.id)
+        !runs.back().sprite.id && !sprite.id && runs.back().sprite.fade == sprite.fade)
     {
         runs.back().index_count += index_count;
         return;

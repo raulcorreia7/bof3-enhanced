@@ -6,6 +6,8 @@ import re
 import subprocess
 import sys
 from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
+from functools import cache
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -14,6 +16,8 @@ ARCH = (ROOT / "arch_rules.txt").read_text()
 LAYERS = [(n, p) for n, ps in re.findall(r"^layer +(\w+) += (.+)$", ARCH, re.M) for p in ps.split()]
 DENIED = set(re.findall(r"^deny (\w+) -> (\w+)$", ARCH, re.M))
 PATHS = re.findall(r"^deny path (\S+) -> (\S+)$", ARCH, re.M)
+COMPILED_PATHS = [(re.compile(left), re.compile(right)) for left, right in PATHS]
+GENERATED_SCAN_SKIP = frozenset({"src/engine/platform/video/shaders/psx_spv.c"})
 DECOMP = re.compile(
     r"^(area|audio|battle|common|gfx|hooks|match|menu|msg|scenario|slus)/"
     r"|^(common|game|types)\.h$"
@@ -54,6 +58,7 @@ def second_mod_api() -> list[str]:
     for path in paths:
         if (
             path in {"tools/ast-grep/check_boundaries.py", "tools/tests/test_check_boundaries.py"}
+            or path in GENERATED_SCAN_SKIP
             or not Path(path).is_file()
         ):
             continue
@@ -194,6 +199,7 @@ CANONICAL_SUBNAMESPACES: dict[str, frozenset[str]] = {
             "endian",
             "fs",
             "hash",
+            "i18n",
             "jobs",
             "json",
             "math",
@@ -350,7 +356,7 @@ def namespace_ratchet_errors(
     errors: list[str] = []
 
     for rel in source_paths:
-        if Path(rel).suffix not in SOURCE_SUFFIXES:
+        if rel in GENERATED_SCAN_SKIP or Path(rel).suffix not in SOURCE_SUFFIXES:
             continue
         cleaned = _cleaned_if_contains(root, rel, ("namespace",), cleaned_cache, raw_cache)
         if cleaned is None:
@@ -407,7 +413,11 @@ def generic_prefix_errors(
     errors: list[str] = []
 
     for rel in source_paths:
-        if Path(rel).suffix not in SOURCE_SUFFIXES or not rel.startswith(GENERIC_LAYER_DIRS):
+        if (
+            rel in GENERATED_SCAN_SKIP
+            or Path(rel).suffix not in SOURCE_SUFFIXES
+            or not rel.startswith(GENERIC_LAYER_DIRS)
+        ):
             continue
         cleaned = _cleaned_if_contains(root, rel, _PREFIX_TOKENS, cleaned_cache, raw_cache)
         if cleaned is None:
@@ -444,6 +454,7 @@ DIRECTORY_NAMESPACES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("src/sdk/mod/", ("modding",)),
     ("src/sdk/runtime/", ("runtime",)),
     ("src/hosts/", ("runtime",)),
+    ("src/engine/core/i18n/", ("core::i18n",)),
     ("src/engine/core/jobs/", ("core::jobs",)),
     ("src/engine/core/json/", ("core::json",)),
     ("src/engine/core/memory/cache_pool.h", ("core::cache",)),
@@ -565,6 +576,8 @@ def directory_namespace_errors(
     errors: list[str] = []
 
     for rel in source_paths:
+        if rel in GENERATED_SCAN_SKIP:
+            continue
         suffix = Path(rel).suffix
         allowed = expected_directory_namespaces(rel) if suffix in SOURCE_SUFFIXES else ()
         if not allowed:
@@ -683,6 +696,11 @@ def structure_errors(root: Path = ROOT) -> list[str]:
     return errors
 
 
+@cache
+def _path_exists(path: str) -> bool:
+    return Path(path).exists()
+
+
 def forbidden(source: str, name: str) -> bool:
     owners = path_layers(source)
     if not name.startswith(('"', "<")):
@@ -697,7 +715,7 @@ def forbidden(source: str, name: str) -> bool:
     top = header.partition("/")[0]
     if DECOMP.match(header) or (
         top in ("engine", "game")
-        and not Path("src", header).exists()
+        and not _path_exists("src/" + header)
         and header != "game/disc_catalog.h"
     ):
         return "game" not in owners
@@ -707,18 +725,27 @@ def forbidden(source: str, name: str) -> bool:
         header
         if header.startswith("third_party/")
         else next(
-            (p for p in ("src/" + header, "src/sdk/" + header) if Path(p).exists()), "src/" + header
+            (p for p in ("src/" + header, "src/sdk/" + header) if _path_exists(p)), "src/" + header
         )
     )
     targets = path_layers(target)
     return any(
         (src_layer, dst_layer) in DENIED for src_layer in owners for dst_layer in targets
-    ) or any(re.search(left, source) and re.search(right, target) for left, right in PATHS)
+    ) or any(left.search(source) and right.search(target) for left, right in COMPILED_PATHS)
 
 
 def current() -> list[str]:
     output = subprocess.check_output(
-        ["ast-grep", "scan", "-c", HERE / "sgconfig.yml", "--json=compact", "src"]
+        [
+            "ast-grep",
+            "scan",
+            "-c",
+            HERE / "sgconfig.yml",
+            "--globs",
+            "!**/psx_spv.c",
+            "--json=compact",
+            "src",
+        ]
     )
     counts = defaultdict(Counter)
     for match in json.loads(output):
@@ -772,31 +799,48 @@ def main(argv: list[str] | None = None) -> int:
     layers = "--layers" in args
     rules = "--rules" in args
     structure = "--structure" in args or run_all
-    if structure or layers or rules:
-        if structure:
-            errors = structure_errors()
-        else:
-            errors = []
-            if layers:
-                errors.extend(
-                    f"{path}: unassigned source (add it to arch_rules.txt)"
-                    for path in unassigned_sources(current_source_paths())
-                )
-            if rules:
-                errors.extend(f"{item}: rule path does not exist" for item in missing_rule_globs())
+    if run_all:
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            f_struct = pool.submit(structure_errors)
+            f_mod_api = pool.submit(second_mod_api)
+            f_current = pool.submit(current)
+            errors = f_struct.result()
+            old = f_mod_api.result()
+            actual = f_current.result()
         if errors:
             sys.stderr.write("\n".join(errors) + "\n")
             return 1
-        if not run_all and not any(arg not in flags for arg in args):
-            return 0
+        if old:
+            sys.stderr.write("\n".join(old) + "\n")
+            return 1
+    else:
+        if structure or layers or rules:
+            if structure:
+                errors = structure_errors()
+            else:
+                errors = []
+                if layers:
+                    errors.extend(
+                        f"{path}: unassigned source (add it to arch_rules.txt)"
+                        for path in unassigned_sources(current_source_paths())
+                    )
+                if rules:
+                    errors.extend(
+                        f"{item}: rule path does not exist" for item in missing_rule_globs()
+                    )
+            if errors:
+                sys.stderr.write("\n".join(errors) + "\n")
+                return 1
+            if not any(arg not in flags for arg in args):
+                return 0
+        if old := second_mod_api():
+            sys.stderr.write("\n".join(old) + "\n")
+            return 1
+        actual = current()
     positional = [arg for arg in args if arg not in flags]
-    if old := second_mod_api():
-        sys.stderr.write("\n".join(old) + "\n")
-        return 1
     baseline = HERE / "baseline.txt"
     baseline_rel = baseline.relative_to(ROOT)
     expected = baseline.read_text().splitlines(keepends=True)
-    actual = current()
     if expected != actual:
         sys.stderr.writelines(difflib.unified_diff(expected, actual, str(baseline), "src"))
         return 1
