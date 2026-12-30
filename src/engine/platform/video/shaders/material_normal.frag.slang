@@ -1,5 +1,5 @@
 import psx_texel;
-import light_coverage;
+import scene_surface;
 import color_space;
 
 [[vk::binding(1, 2)]] Sampler2D texNormal;
@@ -49,8 +49,17 @@ float4 main(PsxVertOut v) : SV_Target0
     if (details && hasNormal)
     {
         float2 uv = v.rawUV;
-        dx = spirv_asm { result:$$float2 = OpDPdx $uv; };
-        dy = spirv_asm { result:$$float2 = OpDPdy $uv; };
+        __target_switch
+        {
+        case spirv:
+            dx = spirv_asm { result:$$float2 = OpDPdx $uv; };
+            dy = spirv_asm { result:$$float2 = OpDPdy $uv; };
+            break;
+        default:
+            dx = ddx(uv);
+            dy = ddy(uv);
+            break;
+        }
     }
     // Honor LightMask fade/dim/wide-wing pass-through and non-luminous battle effect discards.
     if (passThroughTag(v.vertexColor.a))

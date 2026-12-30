@@ -1,6 +1,5 @@
 import psx_texel;
-import light_coverage;
-import bof3_light_sources;
+import scene_surface;
 
 #ifdef PSX_MSAA_DST
 // SDL binds the read-only multisample image after both combined samplers.
@@ -518,6 +517,58 @@ bool samplePixelArtSmooth<let hd : bool>(PsxVertOut v, TexelBounds bounds, int s
     return true;
 }
 
+// Generic per-draw color modulation for translucent glass facets, overlapping additive flames,
+// and feathered additive spell washes (zero game-specific UV or palette constants).
+int3 applyDrawColorMod(PsxVertOut v, int3 rgb8, bool doBlend, bool generated, uint texScaleShift)
+{
+    if (!doBlend)
+        return rgb8;
+    const uint spellWash = (1u << 13u) | (1u << 11u);
+    const uint spriteQuad = 1u << 10u;
+    const uint details = 1u << 20u;
+    const uint reducedFlash = 1u << 22u;
+    const uint softenSpellWash = 1u << 25u;
+    const uint glassFacetFlag = 1u << 27u;
+
+    if ((fragUbo.fragCtrl.z & glassFacetFlag) != 0u && v.textureMode != 0u &&
+        int(round(v.vertexColor.a * 255.0)) == 129)
+    {
+        float3 c = float3(rgb8);
+        float3 transmitted = float3(c.r * 0.40 + c.g * 0.13, c.g * 0.72 + c.b * 0.23, c.b * 0.91);
+        rgb8 = int3(lerp(transmitted, c, smoothstep(116.0, 205.0, c.g)) + 0.5);
+    }
+    if ((fragUbo.fragCtrl.z & details) != 0u && (generated || texScaleShift == 0u) &&
+        int(round(v.vertexColor.a * 255.0)) == kLightFlameAlpha)
+    {
+        float peak = float(max(rgb8.r, max(rgb8.g, rgb8.b))) / 255.0;
+        float3 gain = rcp(1.0 + float3(0.82, 1.34, 1.86) * peak);
+        if ((fragUbo.fragCtrl.z & reducedFlash) != 0u)
+            gain *= 0.76;
+        rgb8 = int3(floor(float3(rgb8) * gain + 0.5));
+    }
+    if ((v.tpage & (spellWash | spriteQuad)) == spellWash &&
+        (fragUbo.fragCtrl.z & softenSpellWash) != 0u)
+    {
+        bool reduced = (fragUbo.fragCtrl.z & reducedFlash) != 0u;
+        float gain = 1.0;
+        if (v.textureMode == 0u)
+        {
+            float peak = float(max(rgb8.r, max(rgb8.g, rgb8.b))) / 255.0;
+            gain = (reduced ? 0.20 : 0.48) * rcp(1.0 + 1.50 * peak);
+        }
+        else
+        {
+            float2 span = max(float2(v.uvBounds.zw - v.uvBounds.xy), float2(1.0, 1.0));
+            float2 uv = saturate((v.rawUV - float2(v.uvBounds.xy)) / span);
+            float sideFeather = smoothstep(0.0, 0.11, min(uv.x, 1.0 - uv.x));
+            float baseFeather = smoothstep(0.0, 0.12, 1.0 - uv.y);
+            gain = (reduced ? 0.45 : 0.74) * sideFeather * lerp(1.0, baseFeather, step(1.0, float(v.uvBounds.x)));
+        }
+        rgb8 = int3(floor(float3(rgb8) * gain + 0.5));
+    }
+    return rgb8;
+}
+
 [shader("fragment")]
 float4 main(
     PsxVertOut v,
@@ -527,6 +578,77 @@ float4 main(
 #endif
 ) : SV_Target0
 {
+    bool hwBlend = (fragUbo.fragCtrl.z & 8192u) != 0u;
+#ifndef PSX_MSAA_DST
+    // Explicit 0-LSB --vanilla fast-path: exact 1:1 15-bit texel fetch, modulation, dither, and blend
+    // with zero enhanced branches when all enhanced control flags are clear at 1x scale.
+    if ((fragUbo.fragCtrl.z & ~8192u) == 0u && fragUbo.fragCtrl.w <= 1u &&
+        (v.tpage & 0x60000u) == 0u)
+    {
+        bool isSemiTransV = semiTransparentTag(v.vertexColor.a);
+        float4 texColorV = float4(1.0, 1.0, 1.0, 0.0);
+        if (v.textureMode != 0u)
+        {
+            bool isPolyV = (v.tpage & 0x2000u) != 0u;
+            float2 stableUvV = isPolyV
+                ? (v.rawUV + float2(0.5 + 1.0 / 4096.0, 0.5 + 1.0 / 4096.0))
+                : (v.rawUV + float2(1.0 / 512.0, 1.0 / 512.0));
+            texColorV = fetchTexelAt(v, int2(floor(stableUvV)));
+            if (!isTexelOpaque(texColorV))
+                discard;
+        }
+        int3 vRgb8 = int3(floor(v.vertexColor.rgb * 255.0 + 0.5));
+        int3 rgb8V = vRgb8;
+        if (v.textureMode != 0u)
+        {
+            int3 tex5V = int3(floor(texColorV.rgb * 31.0 + 0.5));
+            rgb8V = min((tex5V * vRgb8) >> 4, int3(255, 255, 255));
+        }
+        bool texStpV = (v.textureMode != 0u) && (texColorV.a >= 0.5);
+        bool doBlendV = isSemiTransV && ((v.textureMode == 0u) || texStpV);
+        if ((v.dither & 1u) != 0u)
+        {
+            int dxV = int(fragCoord.x) & 3;
+            int dyV = int(fragCoord.y) & 3;
+            rgb8V = clamp(rgb8V + int3(kDitherMatrix[dyV][dxV]), int3(0, 0, 0), int3(255, 255, 255));
+        }
+        int3 c5V = rgb8V >> 3;
+        if (hwBlend)
+        {
+            uint abrV = (v.tpage >> 5u) & 3u;
+            if (doBlendV && abrV == 3u)
+                c5V = c5V >> 2;
+            else if (abrV == 0u && v.textureMode != 0u)
+            {
+                float outStpV = (fragUbo.fragCtrl.x != 0u || texStpV) ? 1.0 : 0.0;
+                float3 outRgbV = float3(c5V) / 31.0;
+                return doBlendV ? float4(outRgbV * 0.5, 0.5) : float4(outRgbV, outStpV);
+            }
+        }
+        else if (fragUbo.fragCtrl.y != 0u || doBlendV)
+        {
+            float4 dstV = texDst.Load(int3(int2(fragCoord.xy), 0));
+            if (fragUbo.fragCtrl.y != 0u && dstV.a >= 0.5)
+                discard;
+            if (doBlendV)
+            {
+                uint abrV = (v.tpage >> 5u) & 3u;
+                int3 b5V = int3(floor(dstV.rgb * 31.0 + 0.5));
+                if (abrV == 0u)
+                    c5V = (b5V + c5V) >> 1;
+                else if (abrV == 1u)
+                    c5V = min(int3(31, 31, 31), b5V + c5V);
+                else if (abrV == 2u)
+                    c5V = max(int3(0, 0, 0), b5V - c5V);
+                else
+                    c5V = min(int3(31, 31, 31), b5V + (c5V >> 2));
+            }
+        }
+        float outStpV = (fragUbo.fragCtrl.x != 0u || texStpV) ? 1.0 : 0.0;
+        return float4(float3(c5V) / 31.0, outStpV);
+    }
+#endif
+
     bool color24 = (fragUbo.fragCtrl.z & 1u) != 0u;
     uint texFilter = (fragUbo.fragCtrl.z >> 1u) & 3u;
     uint texScaleShift = (fragUbo.fragCtrl.z >> 3u) & 7u;
@@ -535,9 +657,9 @@ float4 main(
     bool useMsaa = (fragUbo.fragCtrl.z & 256u) != 0u;
     int ditherOffX = int((fragUbo.fragCtrl.z >> 9u) & 3u);
     uint texPolicy = (fragUbo.fragCtrl.z >> 11u) & 3u;
-    bool hwBlend = (fragUbo.fragCtrl.z & 8192u) != 0u;
     bool isOverlay = (fragUbo.fragCtrl.z & 32768u) != 0u;
     uint pixelSmooth = (fragUbo.fragCtrl.z >> 18u) & 3u;
+    bool layerPass = (fragUbo.fragCtrl.z & (1u << 28u)) != 0u;
     if ((fragUbo.fragCtrl.z & 16384u) != 0u)
     {
 #ifdef PSX_MSAA_DST
@@ -560,11 +682,9 @@ float4 main(
 
         bool isPoly = (v.tpage & 0x2000u) != 0u;
         bool isSpriteQuad = (v.tpage & 0x0400u) != 0u;
-        bool isFontPage = (v.tpage & 0x1fu) == 0x0fu;
-        bool panel = (v.tpage & 0x1fu) == 0x1eu && v.clut == 0x7e81u;
         bool isSmart = texPolicy == 3u;
         bool details = (fragUbo.fragCtrl.z & (1u << 20u)) != 0u;
-        bool isSmartTerrain = isSmart && isPoly && !isSpriteQuad && !isFontPage && !isOverlay && !isSemiTrans;
+        bool isSmartTerrain = isSmart && isPoly && !isSpriteQuad && !isOverlay && !isSemiTrans;
         uint effectiveFilter = isSmart && !isSmartTerrain ? 3u : texFilter;
         bool spriteCell = (v.tpage & kTpageSpriteCell) != 0u;
         bool polygon = isPoly && !((details || spriteCell) && isSpriteQuad);
@@ -574,8 +694,8 @@ float4 main(
         // TexturePolicyApplies uses the same sprite classification on the host.
         // Authored and MMPX texels need no second reconstruction at their native scale.
         float pixelFootprint = max(uvFwidth.x, uvFwidth.y) * float(1u << texScaleShift);
-        bool magnifiedSprite = !polygon && !panel && fragUbo.fragCtrl.w > 1u && pixelFootprint < 0.999;
-        bool usePixelSmooth = policyMatch && pixelSmooth > 0u && !isFontPage && !isOverlay &&
+        bool magnifiedSprite = !polygon && !isOverlay && fragUbo.fragCtrl.w > 1u && pixelFootprint < 0.999;
+        bool usePixelSmooth = policyMatch && pixelSmooth > 0u && !isOverlay &&
                               (!details || magnifiedSprite);
         float rscale = float(max(fragUbo.fragCtrl.w, 1u));
         float uvBias = fragUbo.fragCtrl.w > 1u ? (1.0 / 4096.0) : (1.0 / 512.0);
@@ -591,7 +711,7 @@ float4 main(
         // A cell has no knowledge of the ink on the other side of a join.
         // Generated pixels and filtered CLUT taps must agree with nearest
         // coverage on that outer texel. Replacement artwork owns its edges.
-        bool sprite = !polygon && !isOverlay && !isFontPage && !panel && all(v.texWindow.xy == 255u);
+        bool sprite = !polygon && !isOverlay && all(v.texWindow.xy == 255u);
         bool nativeBorder = false;
         if (spriteCell && sprite && (generated || texScaleShift == 0u))
         {
@@ -617,7 +737,7 @@ float4 main(
             int2 nearestUp = int2(floor(upCenterUV * upScaleF));
             bool packedMask = (fragUbo.fragCtrl.z & 65536u) != 0u;
             bool brightmap = packedMask
-                ? ((fragUbo.fragCtrl.z & 131072u) != 0u && !isFontPage && !panel)
+                ? ((fragUbo.fragCtrl.z & 131072u) != 0u && !isOverlay)
                 : fragUbo.brightmapKeys.x >= 0;
             // A palette key belongs to one native texel, as in LightMask. Only an
             // authored per-subtexel mask needs to travel through the anisotropic taps.
@@ -817,95 +937,9 @@ float4 main(
         rgb8 = min(light >> 4, int3(255, 255, 255));
     }
 
-    // Marker bit 11 is also used for mirrored sprites and extra map cells.
-    // Canonical VRAM never receives presentation flags.
-    const uint spellWash = (1u << 13u) | (1u << 11u);
-    const uint spriteQuad = 1u << 10u;
-    const uint diorama = 1u << 20u;
-    const uint softenSpellWash = 1u << 25u;
-    const uint reducedFlash = 1u << 22u;
     bool texStp = (v.textureMode != 0u) && (texColor.a >= 0.5);
     bool doBlend = isSemiTrans && ((v.textureMode == 0u) || texStp);
-    // Filter the light transmitted by the glass before its additive layers
-    // overlap. Reflections, the dragon within, and the original VRAM stay intact.
-    const uint chrysmGlass = 1u << 27u;
-    if ((fragUbo.fragCtrl.z & chrysmGlass) != 0u && doBlend && v.textureMode != 0u &&
-        int(round(v.vertexColor.a * 255.0)) == 129 && chrysmFacet(v, v.tpage & 0x1ffu))
-    {
-        float3 c = float3(rgb8);
-        float3 transmitted = float3(c.r * 0.40 + c.g * 0.13, c.g * 0.72 + c.b * 0.23, c.b * 0.91);
-        rgb8 = int3(lerp(transmitted, c, smoothstep(116.0, 205.0, c.g)) + 0.5);
-    }
-    // Two flame quads share the bright center. Preserve the lower
-    // intensities at the edges and reserve additive headroom for the overlap.
-    if (doBlend && (fragUbo.fragCtrl.z & diorama) != 0u &&
-        (generated || texScaleShift == 0u) && int(round(v.vertexColor.a * 255.0)) == kLightFlameAlpha)
-    {
-        float peak = float(max(rgb8.r, max(rgb8.g, rgb8.b))) / 255.0;
-        float3 gain = rcp(1.0 + float3(0.82, 1.34, 1.86) * peak);
-        if ((fragUbo.fragCtrl.z & reducedFlash) != 0u)
-            gain *= 0.76;
-        rgb8 = int3(floor(float3(rgb8) * gain + 0.5));
-    }
-    if ((v.tpage & (spellWash | spriteQuad)) == spellWash &&
-        (fragUbo.fragCtrl.z & softenSpellWash) != 0u && doBlend)
-    {
-        bool reduced = (fragUbo.fragCtrl.z & reducedFlash) != 0u;
-        static const int kBreathHalfSpan = 64;
-        static const int kKaiserPanelSpan = 63;
-        static const int kDarkStripInset = 8;
-        float gain;
-        if (v.textureMode == 0u)
-        {
-            // Compress the additive glare without changing its hue.
-            float peak = float(max(rgb8.r, max(rgb8.g, rgb8.b))) / 255.0;
-            gain = (reduced ? 0.20 : 0.48) * rcp(1.0 + 1.50 * peak);
-        }
-        else if (v.uvBounds.x == 1 && v.uvBounds.z == 31)
-        {
-            // The overlapping Firebreath and Icebreath motes share one additive budget.
-            gain = reduced ? 0.18 : 0.36;
-        }
-        else if (v.uvBounds.z - v.uvBounds.x == kBreathHalfSpan)
-        {
-            // Whelp and Flame meet at U=64. Only the two far edges taper.
-            static const float kBreathWidth = 2.0 * kBreathHalfSpan;
-            static const float kBreathFeather = 7.0;
-            gain = smoothstep(0.0, kBreathFeather, min(v.rawUV.x, kBreathWidth - v.rawUV.x));
-        }
-        else if (v.uvBounds.z - v.uvBounds.x == kKaiserPanelSpan)
-        {
-            // Kaiser is a cylinder of adjacent panels. Preserve both side joins.
-            static const float kKaiserFeather = 12.0;
-            gain = smoothstep(0.0, kKaiserFeather, float(v.uvBounds.w) - v.rawUV.y);
-        }
-        else if (v.uvBounds.x == kDarkStripInset)
-        {
-            // Shadow and Doom use the same inset and scroll along V.
-            static const float kShoulder = 0.065;
-            float u = (v.rawUV.x - float(v.uvBounds.x)) / float(v.uvBounds.z - v.uvBounds.x);
-            gain = smoothstep(0.0, kShoulder, min(u, 1.0 - u));
-        }
-        else if (v.uvBounds.x > 0)
-        {
-            // The column cap shares its top edge. Keep that join bright and
-            // ease the sides and floor over a small fraction of the atlas.
-            static const float kSideFeather = 0.12;
-            static const float kFootFeather = 0.14;
-            float2 uv = (v.rawUV - float2(v.uvBounds.xy)) /
-                        max(float2(v.uvBounds.zw - v.uvBounds.xy), 1.0);
-            gain = smoothstep(0.0, kSideFeather, min(uv.x, 1.0 - uv.x)) *
-                   smoothstep(0.0, kFootFeather, 1.0 - uv.y);
-        }
-        else
-        {
-            // Only U reaches the outside of a scrolling beam. A V taper
-            // would draw dark bands at every pair of adjoining strips.
-            float edge = min(v.rawUV.x, 255.0 - v.rawUV.x);
-            gain = (reduced ? 0.45 : 0.74) * smoothstep(0.0, 28.0, edge);
-        }
-        rgb8 = int3(floor(float3(rgb8) * gain + 0.5));
-    }
+    rgb8 = applyDrawColorMod(v, rgb8, doBlend, generated, texScaleShift);
 
     bool applyDither =
         (ditherOverride == 2u && (v.dither & 2u) != 0u) || (ditherOverride == 0u && (v.dither & 1u) != 0u);
@@ -918,29 +952,31 @@ float4 main(
     }
     int3 c5 = rgb8 >> 3;
 
-#ifdef PSX_LAYER_PASS
-    uint layerAbr = (v.tpage >> 5u) & 3u;
-    float3 layerRgb = color24 ? (float3(rgb8) / 255.0) : (float3(c5) / 31.0);
-    float layerAlpha = 1.0;
-    if (doBlend)
+    if (layerPass)
     {
-        if (layerAbr == 0u)
+        uint layerAbr = (v.tpage >> 5u) & 3u;
+        float3 layerRgb = color24 ? (float3(rgb8) / 255.0) : (float3(c5) / 31.0);
+        float layerAlpha = 1.0;
+        if (doBlend)
         {
-            layerRgb *= 0.5;
-            layerAlpha = 0.5;
+            if (layerAbr == 0u)
+            {
+                layerRgb *= 0.5;
+                layerAlpha = 0.5;
+            }
+            else if (layerAbr == 1u || layerAbr == 2u)
+            {
+                layerAlpha = 0.0;
+            }
+            else
+            {
+                layerRgb *= 0.25;
+                layerAlpha = 0.0;
+            }
         }
-        else if (layerAbr == 1u || layerAbr == 2u)
-        {
-            layerAlpha = 0.0;
-        }
-        else
-        {
-            layerRgb *= 0.25;
-            layerAlpha = 0.0;
-        }
+        return float4(layerRgb, layerAlpha);
     }
-    return float4(layerRgb, layerAlpha);
-#else
+
     if (hwBlend)
     {
         uint abr = (v.tpage >> 5u) & 3u;
@@ -1022,5 +1058,4 @@ float4 main(
         outStp = outStp > 0.5 ? 1.0 - marker : marker;
     }
     return float4(outRgb, outStp);
-#endif
 }

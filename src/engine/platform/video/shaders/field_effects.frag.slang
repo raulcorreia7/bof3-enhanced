@@ -1,6 +1,10 @@
 import color_space;
-import light_coverage;
+import scene_surface;
 import shader_noise;
+import depth_normals;
+import frame_context;
+import water_surface;
+import lighting_budget;
 
 struct FragmentInput
 {
@@ -39,8 +43,31 @@ cbuffer FieldModUbo
     float4 keyTint;       // linear RGB light filter, w=present
 };
 
-#include "light_surface.slang"
-#include "depth_normals.slang"
+[[vk::binding(2, 3)]] ConstantBuffer<FrameRenderContext> frameCtx;
+
+float4 surface(float2 p) { return loadMaskSurface(mask, maskRect, p); }
+float4 surfaceClamped(float2 p) { return loadMaskSurfaceClamped(mask, maskRect, p); }
+float3 colorAt(float2 p, float2 maskToSrc) { return sampleSceneColorAt(scene, srcRect, p, maskToSrc); }
+float sampleViewDepth(float2 p) { return sampleViewDepth(texDepth, maskRect, p); }
+float sampleActorDepth(float2 p) { return sampleActorDepth(texDepth, maskRect, p); }
+bool inLightView(float2 p) { return inLightView(maskRect, p); }
+bool sameReceiver(float2 p, float tag, float depth, float2 q)
+{
+    return sameReceiver(mask, texDepth, maskRect, p, tag, depth, q);
+}
+float floorVisibility(float2 p, float receiverZ, float2 support, float focal,
+                      float actorZ = 0.0, float belowAnchor = 0.0)
+{
+    return floorVisibility(mask, texDepth, maskRect, p, receiverZ, support, focal,
+                           actorZ, belowAnchor);
+}
+float evalWaterMask(float3 c) { return evalWaterMaskSimple(c); }
+float4 visibleSurface(inout float2 p, inout float alpha)
+{
+    return resolveVisibleSurface(mask, srcRect, maskRect, p, alpha);
+}
+float actorHeight(float tag) { return decodeLegacyPositiveActorHeight(tag); }
+
 float3 fieldRgb(float3 color)
 {
     return tintParams.w > 0.5 ? sceneRgb(color) : color;
@@ -103,28 +130,38 @@ float4 shadeField(FragmentInput input)
     // Preserve logical diameters at HD scales, with a small coverage lift at 1x.
     float sizeScale = lerp(0.83, 1.0, aa);
 
-    // Refraction and reflection sample the same ungraded scene as the receiver.
-    // Daylight, color grades and tint apply once to the complete surface.
-    // Keep wave glints inside the opaque surface.
-    float waterScale = (flags & 64) != 0 && minNeighborA >= kGroundCoverage ? fxScale.z : 0.0;
-    // Fishing and tidal cave sheets carry weighted translucent light. Their
-    // backdrop can shimmer without becoming a source for opaque refraction.
+    // Never double-compose water when CompositeLighting already ran (bit 20 in flags).
+    bool compositeRan = (flags & (1 << 20)) != 0;
+    float waterScale = !compositeRan && (flags & 64) != 0 && minNeighborA >= kGroundCoverage
+                           ? fxScale.z
+                           : 0.0;
     bool fishing = (flags & (1 << 19)) != 0;
-    bool sheet = (region == 5 && (flags & 64) != 0) || region == 1;
+    bool sheet = !compositeRan && ((region == 5 && (flags & 64) != 0) || region == 1);
     if (sheet && fxScale.z > 0.0 && spellEmit && max3(tag.rgb) < 0.58 &&
         minNeighborA >= 252.5 / 255.0 && matchesSceneSample(result.a, false))
         base = translucentWater(p, maskToSrc, base, sunSin, fishing);
-    if (ground && matchesSceneSample(result.a, false) &&
+    if (!compositeRan && ground && matchesSceneSample(result.a, false) &&
         (waterScale > 0.0 || reflectParams.x > 0.001))
     {
-        float4 edges = float4(reflectiveCoverage(right), reflectiveCoverage(left),
-                              reflectiveCoverage(down), reflectiveCoverage(up));
-        base = fieldSurface(p, maskToSrc, result, reflectiveCoverage(tag), sunSin, waterScale,
-                            edges, fishing);
-        // A cloud can darken the underlying sea below the ink threshold.
-        // The reflected sky must still receive the same grade as open water.
-        if (blendedMapSample(result.a))
-            visibility = max(visibility, smoothstep(0.04, 0.20, max3(base)));
+        float wCov = waterCoverage(p, base, result.a);
+        if (isWorldMapScene(frameCtx.sceneFlags) && wCov > 0.01)
+        {
+            float n0 = evalWaterMask(fieldRgbAt(p + float2(3.0, 0.0), maskToSrc));
+            float n1 = evalWaterMask(fieldRgbAt(p + float2(-3.0, 0.0), maskToSrc));
+            float n2 = evalWaterMask(fieldRgbAt(p + float2(0.0, 3.0), maskToSrc));
+            float n3 = evalWaterMask(fieldRgbAt(p + float2(0.0, -3.0), maskToSrc));
+            wCov *= smoothstep(0.25, 0.50, 0.25 * (n0 + n1 + n2 + n3));
+        }
+        if (wCov > 0.01)
+        {
+            SurfaceSample wSurf = decodeLegacyMaskSample(tag, frameCtx.sceneFlags);
+            CooperativeLightOut wOut = evalCooperativeWater(
+                srgbToLinear(base), wSurf, frameCtx, p, frameCtx.boatScrollUV.xy, 1.0, 0.25,
+                frameCtx.lightingBudget);
+            base = lerp(base, linearToSrgb(wOut.displayLinear), saturate(wCov));
+            if (blendedMapSample(result.a))
+                visibility = max(visibility, smoothstep(0.04, 0.20, max3(base)));
+        }
     }
 
     bool interiorGround = ground && minNeighborA >= kGroundCoverage &&

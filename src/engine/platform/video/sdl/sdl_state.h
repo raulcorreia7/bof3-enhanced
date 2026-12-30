@@ -356,7 +356,7 @@ enum class DeviceInitState : std::uint8_t
 struct GPUDeviceResources
 {
     detail::GpuExecutionPolicy policy{};
-    detail::TextureComputePipeline light_occupancy_pipe;
+    detail::TextureComputePipeline light_occupancy_pipe, sole_contact_pipe;
     std::optional<detail::CompiledShaderCache> shader_overrides;
     SDL_Window* window = nullptr;
     platform::gfx::detail::GPUDeviceHandle device;

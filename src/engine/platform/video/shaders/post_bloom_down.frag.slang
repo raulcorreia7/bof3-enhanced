@@ -6,6 +6,10 @@ import color_space;
 float3 sampleThresholded(PostBounds b, float2 offset, float threshold)
 {
     float3 c = max(SampleClamped(b, offset), float3(0.0, 0.0, 0.0));
+    // Pre-extracted bloomExcess from CompositeLighting SV_Target1 (params.z < -0.5) is already
+    // linear HDR excess with UI and non-emissive actors zeroed.
+    if (params.z < -0.5)
+        return c;
     // Float HDR extracts light in the linear domain used by the display encoder.
     if (params.w > 0.5)
         c = pow(c, float3(2.2, 2.2, 2.2));

@@ -22,10 +22,19 @@ COOPERATIVE_MODULES: tuple[str, ...] = (
     "water_surface.slang",
     "stylized_shading.slang",
     "combat_aura_fx.slang",
+    "depth_normals.slang",
+    "radiance_gi.slang",
+    "ao_gtao.slang",
+    "shadow_trace.slang",
 )
 
 FORBIDDEN_GAME_RE = re.compile(
     r"bof3|yoshikawa|chrysm|dauna|wyndia|rhapala|ps1|psx|clut|vram|tpage",
+    re.IGNORECASE,
+)
+
+FORBIDDEN_GAME_BRAND_RE = re.compile(
+    r"bof3|yoshikawa|chrysm|dauna|wyndia|rhapala",
     re.IGNORECASE,
 )
 
@@ -112,13 +121,13 @@ OutColor main([[vk::location(0)]] float2 vUv : TEXCOORD0)
     CooperativeLightOut lit = composeCooperativeLighting(
         tinted * lobe.diffuseScale, surf, float3(0.4, 0.38, 0.34) + waterLobes.directKey,
         float3(0.1, 0.08, 0.06), lobe.specularLobe + waterLobes.specular,
-        float3(0.08, 0.09, 0.11) + waterLobes.giDiffuse, shadowVis, spellAccent,
+        float3(0.08, 0.09, 0.11) + waterLobes.giDiffuse, 0.85, shadowVis, spellAccent,
         max(0.04, waterLobes.fresnel), 0.15, frameCtx.lightingBudget);
 
-    // Exercise signed below-anchor height round-trip [-32..223].
+    // Exercise signed below-anchor height round-trip [-100..155] (e.g. -85 boss stance).
     SurfaceSample negActor = decodeSurfaceAux(
-        packSurfaceAux(makeSurfaceSample(kSurfaceFlagCaster, -16.0, 0.0)), float3(0.0));
-    float heightCheck = (negActor.actorHeight < 0.0) ? 0.0001 : 0.0;
+        packSurfaceAux(makeSurfaceSample(kSurfaceFlagCaster, -85.0, 0.0)), float3(0.0));
+    float heightCheck = (negActor.actorHeight < -80.0) ? 0.0001 : 0.0;
 
     float3 graded = applyFrameOklabGrade(lit.displayLinear * glaze, frameCtx) +
                     gatherBias + heightCheck;
@@ -268,6 +277,14 @@ class ShaderContractsTest(unittest.TestCase):
             expected_decl = f"module {name.removesuffix('.slang')};"
             self.assertIn(expected_decl, text, f"{name} must declare `{expected_decl}`")
             self.assertNotIn("#include", text, f"{name} must be a pure Slang module")
+
+        for shader_path in sorted(SHADER_DIR.glob("*.slang")):
+            text = shader_path.read_text(encoding="utf-8")
+            brand_leak = FORBIDDEN_GAME_BRAND_RE.search(text)
+            self.assertIsNone(
+                brand_leak,
+                f"forbidden game token {brand_leak.group(0) if brand_leak else ''!r} in {shader_path.name}",
+            )
 
     def test_slang_modules_compile_cleanly(self) -> None:
         slangc = _find_slangc()

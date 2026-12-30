@@ -110,7 +110,7 @@ constexpr Uint32 kSpriteArt = 1U << 26U;
 
 void PushFragUniforms(SDL_GPUCommandBuffer* cmd, unsigned dither_scale, bool canonical,
                       bool use_msaa, int offset_x_extra, bool hw_blend,
-                      const BatchTexRun* run = nullptr)
+                      const BatchTexRun* run = nullptr, bool layer_pass = false)
 {
     const int tex_scale = run ? run->scale : 0;
     const SDL_Rect texel_rect = run ? run->texel_rect : SDL_Rect{};
@@ -127,6 +127,7 @@ void PushFragUniforms(SDL_GPUCommandBuffer* cmd, unsigned dither_scale, bool can
     constexpr std::uint32_t kWorldCoverageBit = 1U << 24U;
     constexpr std::uint32_t kSpellWashBit = 1U << 25U;
     constexpr std::uint32_t kChrysmGlassBit = 1U << 27U;
+    constexpr std::uint32_t kLayerPassFlagBit = 1U << 28U;
     const std::uint32_t dither_off_x = static_cast<std::uint32_t>(offset_x_extra) & kTwoBitMask;
     const std::uint32_t tex_policy =
         static_cast<std::uint32_t>(ActiveGPU().present.texture_policy) & kTwoBitMask;
@@ -161,6 +162,7 @@ void PushFragUniforms(SDL_GPUCommandBuffer* cmd, unsigned dither_scale, bool can
                      (run && run->generated ? kGeneratedTextureBit : 0U) | DioramaFragFlagBits());
     const std::uint32_t shader_flags =
         base_flags | (run && run->sprite ? kSpriteArt : 0U) | (hw_blend ? kHwBlendFlagBit : 0U) |
+        (layer_pass ? kLayerPassFlagBit : 0U) |
         AuthoredMaskFlags(run && (run->parent_emission || !run->emission.empty()), canonical,
                           dither_scale);
     const FragUbo fubo{
@@ -586,7 +588,7 @@ void EmitUpscaledLayerRuns(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
         }
         if (!SameSamplerUniforms(pushed_run, run))
         {
-            PushFragUniforms(cmd, spec.scale, false, false, spec.offset_x_extra, false, &run);
+            PushFragUniforms(cmd, spec.scale, false, false, spec.offset_x_extra, false, &run, true);
             pushed_run = &run;
         }
         SDL_DrawGPUIndexedPrimitives(pass, run.index_count, 1, run.first_index, 0, 0);
@@ -604,7 +606,7 @@ void EmitLayerRuns(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, const Bat
     }
     SDL_GPUGraphicsPipeline* bound_pipe = nullptr;
     BindFragmentTextures(pass, vram, nullptr);
-    PushFragUniforms(cmd, spec.scale, false, false, spec.offset_x_extra, false);
+    PushFragUniforms(cmd, spec.scale, false, false, spec.offset_x_extra, false, nullptr, true);
     for (const BatchDrawRun& run : gpu.batch.ActiveRuns())
     {
         SDL_GPUGraphicsPipeline* pipe = LayerPipelineForRun(run.blend);
@@ -1769,17 +1771,20 @@ void DrawBatchToTarget(SDL_GPUCommandBuffer* cmd, const BatchTargetSpec& target)
             static_cast<unsigned>(spec.target_h) * spec.scale, *spec.msaa_dirty_rect);
     }
     const SDL_GPUViewport viewport = MakeBatchViewport(spec);
-    std::array<SDL_GPUColorTargetInfo, 2> color_targets{};
+    std::array<SDL_GPUColorTargetInfo, kMaxColorTargets> color_targets{};
     color_targets[0].texture = use_msaa ? spec.msaa_target : spec.target;
     color_targets[0].load_op = SDL_GPU_LOADOP_LOAD;
     color_targets[0].store_op = SDL_GPU_STOREOP_STORE;
     Uint32 num_targets = 1U;
-    if (spec.light_mask != nullptr && spec.depth_target != nullptr)
+    if (spec.light_mask != nullptr && spec.aux_target != nullptr && spec.depth_target != nullptr)
     {
-        color_targets[1].texture = spec.depth_target;
+        color_targets[1].texture = spec.aux_target;
         color_targets[1].load_op = SDL_GPU_LOADOP_LOAD;
         color_targets[1].store_op = SDL_GPU_STOREOP_STORE;
-        num_targets = 2U;
+        color_targets[2].texture = spec.depth_target;
+        color_targets[2].load_op = SDL_GPU_LOADOP_LOAD;
+        color_targets[2].store_op = SDL_GPU_STOREOP_STORE;
+        num_targets = 3U;
     }
 
     {
@@ -2257,19 +2262,31 @@ void DispatchLightMask(SDL_GPUCommandBuffer* cmd, PostSlot slot, Uint32 offset, 
         return;
     }
     const int extra = psx::WidescreenHostExtraCols();
+    const bool midpoint = slot == PostSlot::LightMidpoint;
+    const auto& aux = PostPass(midpoint ? PostSlot::SurfaceAuxMidpoint : PostSlot::SurfaceAux);
+    if (!aux.target || aux.target_w != mask.target_w)
+    {
+        return;
+    }
+    const auto depth_slot = midpoint ? PostSlot::SceneDepthMidpoint : PostSlot::SceneDepth;
+    const auto& depth = PostPass(depth_slot);
     SDL_GPUTexture* depth_tex = nullptr;
     if (gpu.targets.scene_depth_mrt_supported)
     {
-        const bool midpoint = slot == PostSlot::LightMidpoint;
         const auto page = static_cast<std::size_t>(gpu.batch.scissor.y / (kWideBaseHeight / 2));
-        const auto& depth =
-            PostPass(midpoint ? PostSlot::SceneDepthMidpoint : PostSlot::SceneDepth);
-        if (page >= gpu.present.pages.size() || !gpu.present.pages[page].HasSceneDepth(midpoint) ||
-            !depth.target || depth.target_w != mask.target_w)
+        if (page < gpu.present.pages.size() && gpu.present.pages[page].HasSceneDepth(midpoint) &&
+            depth.target && depth.target_w == mask.target_w)
         {
-            return;
+            depth_tex = depth.target.Get();
         }
-        depth_tex = depth.target.Get();
+    }
+    else
+    {
+        depth_tex = EnsurePostTarget(PostPass(depth_slot), mask.target_w, kWideBaseHeight);
+    }
+    if (!depth_tex)
+    {
+        return;
     }
     DrawBatchToTarget(cmd, {.target = mask.target.Get(),
                             .vbuf_offset = offset,
@@ -2279,6 +2296,7 @@ void DispatchLightMask(SDL_GPUCommandBuffer* cmd, PostSlot slot, Uint32 offset, 
                             .target_h = kWideBaseHeight,
                             .scissor_1x = BatchWideClip(extra),
                             .light_mask = pipe,
+                            .aux_target = aux.target.Get(),
                             .depth_target = depth_tex,
                             .units_per_pixel = units});
 }

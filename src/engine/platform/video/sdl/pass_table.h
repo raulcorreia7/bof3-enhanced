@@ -22,7 +22,7 @@ static_assert(kPostSlotCount <= 64U, "PostSlot bitmask fits in uint64_t");
         g.present.BattleRevealActiveFor(g.present.pages[1].environment.region);
     const bool want_light = g.LightingEnabled() || battle_reveal_active;
     const bool interp = g.motion_state.motion_interpolation_mode > 0;
-    const bool want_depth = want_light && g.targets.scene_depth_mrt_supported;
+    const bool want_depth = want_light;
     const bool want_mat = g.LightingEnabled() && (g.present.pages[0].material_normal ||
                                                   g.present.pages[1].material_normal);
     const bool keep_dedicated = g.res.headless_mode;
@@ -38,6 +38,8 @@ static_assert(kPostSlotCount <= 64U, "PostSlot bitmask fits in uint64_t");
     };
     set(PostSlot::LightMask, want_light);
     set(PostSlot::LightMidpoint, want_light && interp);
+    set(PostSlot::SurfaceAux, want_light);
+    set(PostSlot::SurfaceAuxMidpoint, want_light && interp);
     set(PostSlot::SceneDepth, want_depth);
     set(PostSlot::SceneDepthMidpoint, want_depth && interp);
     set(PostSlot::MaterialNormal, want_mat);
@@ -47,7 +49,10 @@ static_assert(kPostSlotCount <= 64U, "PostSlot bitmask fits in uint64_t");
     set(PostSlot::BattleReveal, battle_reveal_active);
     set(PostSlot::LightAo, g.SceneEffectsEnabled());
     set(PostSlot::LightVis, g.SceneEffectsEnabled());
+    set(PostSlot::SoleContactH, g.SceneEffectsEnabled());
+    set(PostSlot::SoleContactV, g.SceneEffectsEnabled());
     set(PostSlot::LightComposite, keep_dedicated && g.SceneEffectsEnabled());
+    set(PostSlot::BloomExcess, g.SceneEffectsEnabled() && g.present.post_effects.bloom != 0);
     set(PostSlot::FieldEffects,
         keep_dedicated && (g.present.field_effects.Enabled() || g.present.render_overrides_scene));
     for (const auto slot : {PostSlot::LightScene, PostSlot::LightEven, PostSlot::LightOdd})

@@ -62,6 +62,15 @@ public AuraStyle defaultAuraStyle()
     return s;
 }
 
+// Subtle cool atmospheric haze on distant arena floors behind the combat focus plane.
+public float3 evalArenaDepthHaze(float surfaceZ, float focusZ, float lumaGate, AuraStyle aura)
+{
+    if (surfaceZ <= 0.0 || focusZ <= 0.0 || lumaGate <= 0.0 || aura.effectLevel <= 0.001)
+        return float3(0.0, 0.0, 0.0);
+    float haze = smoothstep(1.08, 1.40, surfaceZ / focusZ);
+    return float3(0.45, 0.60, 0.85) * (haze * 0.016 * min(aura.effectLevel, 1.0) * lumaGate);
+}
+
 // Two slow currents rise from the anchor foot with bounded combined amplitude.
 public float2 evalAuraFlow(float2 offset, float animTime)
 {

@@ -1,6 +1,6 @@
 module particle_sdf;
 
-import yoshikawa_stylize;
+import stylized_shading;
 
 // Battle particles use local +X for travel, including velocity-stretched quads.
 float stroke(float d, float radius, float aa)
@@ -191,7 +191,7 @@ public float evalParticleKindMask(int kind, float2 p, float aa)
     }
     if (kind == 6)
     {
-        // Twinkling four-point chrysm sparkle
+        // Twinkling four-point crystal sparkle
         float star = filteredGlint(p, aa, 6.0, 1.0);
         float core = exp(-dot(p, p) * 6.0);
         return saturate(star * 0.55 + core * 0.75);
@@ -250,7 +250,7 @@ public float evalParticleKindMask(int kind, float2 p, float aa)
         float facets = 1.0 - smoothstep(0.06, 0.16, aa);
         float glint = 0.78 * filteredGlint(p, aa, 11.0, 0.96);
         float core = 0.60 * exp(-dot(p, p) * 14.0);
-        return lerp(saturate(glint + core), yoshikawaCelStarGlimmerMask(p), facets);
+        return lerp(saturate(glint + core), celStarGlimmerMask(p), facets);
     }
     if (kind >= 16 && kind <= 27)
         return battleParticle(kind, p, aa);
@@ -337,7 +337,7 @@ float2 elementalParticle(int kind, float2 p, float aa, float t)
         float light = 1.0 - smoothstep(0.0, 0.62, abs(p.y - crest));
         return float2(lightWash(p, 0.25) * (0.44 + 0.4 * light), light);
     }
-    // ChrysmSparkle, ArcaneSpark, ShimmerGlint and StarGlimmer.
+    // CrystalSparkle, ArcaneSpark, ShimmerGlint and StarGlimmer.
     float2 v = abs(turnGlyph(p, (t - 0.42) * (kind == 6 ? 1.42 : 0.62)));
     float falloff = lerp(1.0, 0.76, smoothstep(0.08, 0.20, aa));
     float star = saturate(filteredGlint(v, aa, (kind == 13 ? 16.0 : 10.0) * falloff, 0.96));

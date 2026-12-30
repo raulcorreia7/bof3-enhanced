@@ -18,9 +18,20 @@ public float wetRoughness(float roughness, float wetness)
 public float normalVariance(float3 normal, float extraVar, bool covered)
 {
     float4 tagged = covered ? float4(normal, 1.0) : float4(0.0, 0.0, 0.0, 0.0);
-    // The Slang float4 overload promotes this module to SPIR-V 1.4.
-    float4 dx = spirv_asm { result:$$float4 = OpDPdx $tagged; };
-    float4 dy = spirv_asm { result:$$float4 = OpDPdy $tagged; };
+    float4 dx;
+    float4 dy;
+    __target_switch
+    {
+    case spirv:
+        // The Slang float4 overload promotes this module to SPIR-V 1.4.
+        dx = spirv_asm { result:$$float4 = OpDPdx $tagged; };
+        dy = spirv_asm { result:$$float4 = OpDPdy $tagged; };
+        break;
+    default:
+        dx = ddx(tagged);
+        dy = ddy(tagged);
+        break;
+    }
     float vx = dx.w == 0.0 ? dot(dx.xyz, dx.xyz) : 0.0;
     float vy = dy.w == 0.0 ? dot(dy.xyz, dy.xyz) : 0.0;
     return vx + vy + extraVar;
@@ -64,25 +75,6 @@ public float3 evalGGXSpecularCorrelated(float3 N, float3 L, float3 V, float alph
 public float evalSpecOcclusion(float ndv, float ao, float roughness)
 {
     return saturate(pow(max(ndv, 0.0) + ao, exp2(-16.0 * roughness - 1.0)) - 1.0 + ao);
-}
-
-// Cook-Torrance GGX BRDF with Tokuyoshi-Kaplanyan variance filtering (prevents pixel fireflies).
-public float3 evalGGXSpecular(float3 N, float3 L, float3 V, float alpha2, float3 F0)
-{
-    float ndl = max(dot(N, L), 0.0);
-    float ndv = max(dot(N, V), 1e-3);
-    if (ndl <= 0.0)
-        return float3(0.0, 0.0, 0.0);
-    float3 H = safeNormalize(L + V, float3(0.0, 0.0, 1.0));
-    float ndh = max(dot(N, H), 0.0);
-    float vdh = max(dot(V, H), 0.0);
-    float denom = ndh * ndh * (alpha2 - 1.0) + 1.0;
-    float D = alpha2 / max(3.14159265 * denom * denom, 1e-4);
-    float gl = ndl + sqrt(alpha2 + (1.0 - alpha2) * ndl * ndl);
-    float gv = ndv + sqrt(alpha2 + (1.0 - alpha2) * ndv * ndv);
-    float Vis = 1.0 / max(gl * gv, 1e-4);
-    float3 F = F0 + (1.0 - F0) * pow(clamp(1.0 - vdh, 0.0, 1.0), 5.0);
-    return F * (D * Vis * ndl);
 }
 
 // Jimenez et al. (Activision, SIGGRAPH 2016) multi-bounce colored indirect occlusion fit.

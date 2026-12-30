@@ -1,6 +1,6 @@
 import post_common;
 import color_space;
-import light_coverage;
+import scene_surface;
 
 // Compare displayed RGB against authored palette keys. Anti-aliased edges fade
 // smoothly out of the selected range. No extra texture, pass or readback.

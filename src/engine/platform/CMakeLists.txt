@@ -224,7 +224,7 @@ bof3_reuse_pch(host_io video_sdl)
 bof3_add_library(
     post_filters
     HOT
-    SOURCES video/sdl/filters.cpp video/sdl/scene_lights.cpp
+    SOURCES video/sdl/filters.cpp video/sdl/scene_lights.cpp video/sdl/shader_context.cpp
     HEADERS video/sdl/scene_lights.h
     PUBLIC_LIBS video_sdl
     PRIVATE_LIBS psx_spv SDL3::SDL3

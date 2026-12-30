@@ -1,6 +1,6 @@
 module post_common;
 
-import light_coverage;
+import scene_surface;
 
 [[vk::binding(0, 2)]]
 public Sampler2D texSrc;
@@ -47,7 +47,7 @@ public bool ContainsActor(float4 alpha)
 public bool ActorFootprint(PostBounds b, float2 offset)
 {
     float2 uv = clamp(b.pos + offset, b.minTexel, b.maxTexel) * b.invTexSize;
-    return ContainsActor(gatherCoverage(texSrc, uv));
+    return ContainsActor(gatherChannel(texSrc, uv, 3));
 }
 
 public float3 SampleClamped(float2 pos, float2 minTexel, float2 maxTexel, float2 invTexSize)

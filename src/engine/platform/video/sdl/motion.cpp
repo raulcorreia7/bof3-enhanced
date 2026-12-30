@@ -1547,8 +1547,9 @@ void ClearFractionalTargets(FieldMotion& motion)
     const auto& frac = motion.fractional;
     constexpr int kPageHeight = kWideBaseHeight / 2;
     const auto page_idx = DisplayPageIndex(motion.page);
-    const SDL_Rect clear_1x{0, motion.page, kWideBaseWidth, kPageHeight};
-    const SDL_Rect clear_rect = ScaleRect(WideScissorRect(clear_1x, frac.extra_cols), motion.scale);
+    const SDL_Rect clear_rect =
+        ScaleRect(WideScissorRect({0, motion.page, kWideBaseWidth, kPageHeight}, frac.extra_cols),
+                  motion.scale);
     FillTargetRect(motion.target.Get(), motion.width * motion.scale,
                    static_cast<unsigned>(kWideBaseHeight) * motion.scale, clear_rect, frac.clear_r,
                    frac.clear_g, frac.clear_b);
@@ -1562,14 +1563,12 @@ void ClearFractionalTargets(FieldMotion& motion)
     }
     const SDL_Rect page_clear{0, motion.page, static_cast<int>(motion.width), kPageHeight};
     ClearPostPage(PostSlot::LightMidpoint, motion.width, page_clear);
+    ClearPostPage(PostSlot::SurfaceAuxMidpoint, motion.width, page_clear);
     gpu.present.pages[page_idx].scene_depth_midpoint =
         ClearSceneDepthPage(PostSlot::SceneDepthMidpoint, motion.width, page_clear);
     if (auto* midpoint_mat = PostPass(PostSlot::MaterialNormalMidpoint).target.Get())
     {
-        constexpr std::uint8_t kFlatNormalByte = 128U;
-        constexpr std::uint8_t kDefaultRoughnessByte = 217U;
-        FillTargetRect(midpoint_mat, motion.width, kWideBaseHeight, page_clear, kFlatNormalByte,
-                       kFlatNormalByte, kDefaultRoughnessByte);
+        FillTargetRect(midpoint_mat, motion.width, kWideBaseHeight, page_clear, 128U, 128U, 217U);
     }
     if (gpu.present.BattleRevealEnabled() &&
         IsBattleRegion(gpu.present.pages[page_idx].environment.region))

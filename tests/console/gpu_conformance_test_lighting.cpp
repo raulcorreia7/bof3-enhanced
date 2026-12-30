@@ -2004,6 +2004,168 @@ void CheckParticleSpill()
     SetAspectMode(static_cast<int>(AspectMode::Fit));
 }
 
+void PushSyntheticRule(FieldEnvironment& env, std::int32_t material_key, std::int32_t palette_key,
+                       std::int32_t flags, std::int32_t chroma_mode, std::int32_t u0,
+                       std::int32_t v0, std::int32_t u1, std::int32_t v1, float r, float g, float b,
+                       float gain, float min_peak = 0.0F, float max_peak = 1.0F,
+                       float chroma_min = 0.0F, float param = 0.0F)
+{
+    if (env.emitter_rule_count >= SCENE_MAX_EMITTER_RULES)
+    {
+        return;
+    }
+    auto& dst = env.emitter_rules[env.emitter_rule_count++];
+    dst = {};
+    dst.match[0] = material_key;
+    dst.match[1] = palette_key;
+    dst.match[2] = flags;
+    dst.match[3] = chroma_mode;
+    dst.uv_rect[0] = u0;
+    dst.uv_rect[1] = v0;
+    dst.uv_rect[2] = u1;
+    dst.uv_rect[3] = v1;
+    dst.emit[0] = r;
+    dst.emit[1] = g;
+    dst.emit[2] = b;
+    dst.emit[3] = gain;
+    dst.extra[0] = min_peak;
+    dst.extra[1] = max_peak;
+    dst.extra[2] = chroma_min;
+    dst.extra[3] = param;
+}
+
+void PopulateSyntheticEmitterRules(FieldEnvironment& env)
+{
+    env.emitter_rule_count = 0U;
+    const bool battle = env.region == SceneBattle || env.region == SceneOutdoorBattle;
+    const float thr = battle ? 0.72F : 0.62F;
+    if (!battle)
+    {
+        PushSyntheticRule(env, 0x1B, 0x78C6,
+                          SceneRuleFlagFieldOnly | SceneRuleFlagRequireSemi |
+                              SceneRuleFlagGlintSuppress | SceneRuleFlagPageMaskLow5,
+                          SceneRuleChromaDirect, 96, 16, 191, 63, 0.0F, 0.0F, 0.0F, 0.0F);
+        PushSyntheticRule(env, 0x3B, 0x78C5,
+                          SceneRuleFlagFieldOnly | SceneRuleFlagRequireSemi |
+                              SceneRuleFlagExactBounds,
+                          SceneRuleChromaSpellStrip, 224, 48, 255, 79, 1.0F, 1.0F, 1.0F, 0.72F,
+                          0.12F, 0.48F, 0.0F);
+    }
+    if ((env.flags & SceneEnvFlagChrysm) != 0U && (!battle || env.light_atlas == SceneAtlasWhelp))
+    {
+        PushSyntheticRule(env, 0x97, 0x7A00, SceneRuleFlagRequireOpaque | SceneRuleFlagGlassFacet,
+                          SceneRuleChromaCrystal, 0, 80, 255, 127, 0.36F, 0.72F, 1.0F, thr + 0.154F,
+                          0.42F, 0.92F, 0.12F);
+    }
+    switch (env.light_atlas)
+    {
+    case SceneAtlasManor:
+        PushSyntheticRule(env, 0x99, 0x7A40, SceneRuleFlagFieldOnly | SceneRuleFlagFlicker,
+                          SceneRuleChromaWick, 64, 96, 80, 144, 1.0F, 0.63F, 0.21F, 0.90F, 0.45F,
+                          0.88F, 0.211F);
+        break;
+    case SceneAtlasHearth:
+        PushSyntheticRule(env, 0x1B, 0x78C2, SceneRuleFlagFieldOnly | SceneRuleFlagFlicker,
+                          SceneRuleChromaWarmAmber, 96, 64, 127, 79, 1.0F, 0.62F, 0.20F, 0.90F,
+                          0.45F, 0.88F, 0.193F);
+        break;
+    case SceneAtlasForge:
+        PushSyntheticRule(env, 0x99, 0x7A40, SceneRuleFlagRequireOpaque, SceneRuleChromaMolten, 192,
+                          176, 223, 191, 1.0F, 0.42F, 0.11F, thr + 0.24F, 0.30F, 0.54F, 0.19F);
+        break;
+    case SceneAtlasMagma:
+        PushSyntheticRule(env, 0x97, 0x7940, SceneRuleFlagRequireOpaque, SceneRuleChromaMolten, 0,
+                          128, 31, 159, 1.0F, 0.42F, 0.11F, thr + 0.20F, 0.34F, 0.63F, 0.19F);
+        PushSyntheticRule(env, 0x99, 0x7A00, SceneRuleFlagRequireOpaque, SceneRuleChromaMolten, 0,
+                          80, 31, 111, 1.0F, 0.42F, 0.11F, thr + 0.20F, 0.34F, 0.63F, 0.19F);
+        PushSyntheticRule(env, 0x99, 0x79C0, SceneRuleFlagRequireOpaque, SceneRuleChromaMolten, 0,
+                          80, 31, 111, 1.0F, 0.42F, 0.11F, thr + 0.20F, 0.34F, 0.63F, 0.19F);
+        PushSyntheticRule(env, 0x97, 0x7980, SceneRuleFlagRequireOpaque, SceneRuleChromaGreenLed, 0,
+                          48, 143, 175, 0.62F, 1.0F, 0.57F, thr + 0.11F, 0.40F, 0.69F, 0.05F);
+        break;
+    case SceneAtlasVolcano:
+        PushSyntheticRule(env, 0x95, 0x7900, SceneRuleFlagRequireOpaque, SceneRuleChromaMolten, 96,
+                          160, 255, 191, 1.0F, 0.42F, 0.11F, thr + 0.20F, 0.34F, 0.63F, 0.19F);
+        PushSyntheticRule(env, 0x97, 0x7980, SceneRuleFlagRequireOpaque, SceneRuleChromaMolten, 0,
+                          0, 255, 255, 1.0F, 0.42F, 0.11F, thr + 0.24F, 0.34F, 0.63F, 0.19F);
+        PushSyntheticRule(env, 0x89, 0x7C80, SceneRuleFlagFieldOnly, SceneRuleChromaCrystal, 80,
+                          240, 207, 247, 0.36F, 0.72F, 1.0F, 0.81F, 0.36F, 0.84F, 0.09F);
+        break;
+    case SceneAtlasStation:
+    case SceneAtlasSanctuary:
+        PushSyntheticRule(env, 0x97, 0x79C0, SceneRuleFlagFieldOnly | SceneRuleFlagExactBounds,
+                          SceneRuleChromaRedLed, 192, 112, 207, 127, 1.0F, 0.24F, 0.10F,
+                          thr + 0.17F, 0.54F, 0.79F, 0.29F);
+        PushSyntheticRule(env, 0x97, 0x7940, SceneRuleFlagFieldOnly, SceneRuleChromaWarmAmber, 64,
+                          0, 111, 47, 1.0F, 0.60F, 0.22F, thr + 0.15F, 0.75F, 0.95F, 0.27F);
+        PushSyntheticRule(env, 0x99, 0x7980, SceneRuleFlagFieldOnly, SceneRuleChromaCyanBlue, 112,
+                          48, 175, 91, 0.32F, 1.0F, 0.92F, thr + 0.09F, 0.42F, 0.71F, 0.17F);
+        PushSyntheticRule(env, 0x97, 0x79C0, SceneRuleFlagFieldOnly | SceneRuleFlagExactBounds,
+                          SceneRuleChromaCyanBlue, 0, 112, 15, 127, 0.20F, 0.91F, 1.0F, thr + 0.14F,
+                          0.50F, 0.92F, 0.14F);
+        PushSyntheticRule(env, 0x99, 0x7A80, SceneRuleFlagFieldOnly, SceneRuleChromaCyanBlue, 64,
+                          16, 79, 47, 0.20F, 0.91F, 1.0F, thr + 0.14F, 0.50F, 0.92F, 0.14F);
+        if (env.light_atlas == SceneAtlasSanctuary)
+        {
+            PushSyntheticRule(env, 0x97, 0x7AC0, SceneRuleFlagFieldOnly, SceneRuleChromaHotPeak, 0,
+                              192, 191, 223, 1.0F, 1.0F, 1.0F, thr + 0.18F, 0.885F, 0.97F, 0.0F);
+        }
+        break;
+    case SceneAtlasDream:
+        PushSyntheticRule(env, 0x99, 0x7940, SceneRuleFlagFieldOnly, SceneRuleChromaCyanBlue, 0,
+                          144, 79, 255, 0.67F, 0.58F, 1.0F, thr + 0.075F, 0.70F, 0.96F, 0.0F);
+        PushSyntheticRule(env, 0x97, 0x7940, SceneRuleFlagFieldOnly, SceneRuleChromaCyanBlue, 192,
+                          96, 255, 175, 0.43F, 0.75F, 1.0F, thr + 0.11F, 0.62F, 0.98F, 0.12F);
+        break;
+    case SceneAtlasWhelp:
+        PushSyntheticRule(env, 0x95, 0x7900, SceneRuleFlagRequireOpaque, SceneRuleChromaCrystal,
+                          176, 224, 191, 255, 0.36F, 0.72F, 1.0F, thr + 0.05F, 0.10F, 0.35F, 0.04F);
+        PushSyntheticRule(env, 0x97, 0x7980, SceneRuleFlagRequireOpaque, SceneRuleChromaCrystal, 64,
+                          144, 95, 175, 0.36F, 0.72F, 1.0F, thr + 0.10F, 0.42F, 0.92F, 0.12F);
+        break;
+    case SceneAtlasLock:
+    case SceneAtlasBridge:
+        PushSyntheticRule(env, 0x99, 0x7980, SceneRuleFlagFieldOnly, SceneRuleChromaGreenLed, 176,
+                          32, 239, 79, 0.32F, 1.0F, 0.59F, thr + 0.15F, 0.15F, 0.55F, 0.11F);
+        PushSyntheticRule(env, 0x99, 0x7A80, SceneRuleFlagFieldOnly, SceneRuleChromaGreenLed, 128,
+                          112, 143, 159, 0.32F, 1.0F, 0.59F, thr + 0.15F, 0.15F, 0.55F, 0.11F);
+        PushSyntheticRule(env, 0x97, 0x79C0, SceneRuleFlagFieldOnly, SceneRuleChromaGreenLed, 16,
+                          240, 31, 255, 0.32F, 1.0F, 0.59F, thr + 0.15F, 0.15F, 0.55F, 0.11F);
+        PushSyntheticRule(env, 0x99, 0x7A40, SceneRuleFlagFieldOnly, SceneRuleChromaCyanBlue, 48,
+                          144, 207, 223, 0.32F, 0.72F, 1.0F, thr + 0.25F, 0.51F, 0.94F, 0.18F);
+        PushSyntheticRule(env, 0x95, 0x7980, SceneRuleFlagFieldOnly, SceneRuleChromaRedLed, 32, 0,
+                          127, 111, 1.0F, 0.30F, 0.12F, thr + 0.12F, 0.39F, 0.79F, 0.05F);
+        PushSyntheticRule(env, 0x95, 0x7980, SceneRuleFlagFieldOnly, SceneRuleChromaGreenLed, 112,
+                          0, 127, 47, 0.32F, 1.0F, 0.59F, thr + 0.15F, 0.15F, 0.55F, 0.11F);
+        PushSyntheticRule(env, 0x99, 0x7980, SceneRuleFlagFieldOnly | SceneRuleFlagExactBounds,
+                          SceneRuleChromaWarmAmber, 128, 112, 143, 127, 1.0F, 0.69F, 0.30F,
+                          thr + 0.085F, 0.69F, 0.93F, 0.20F);
+        break;
+    case SceneAtlasRelay:
+        PushSyntheticRule(env, 0x97, 0x7980, SceneRuleFlagFieldOnly | SceneRuleFlagExactBounds,
+                          SceneRuleChromaRedLed, 96, 32, 111, 47, 1.0F, 0.24F, 0.10F, thr + 0.17F,
+                          0.54F, 0.79F, 0.29F);
+        PushSyntheticRule(env, 0x97, -1, SceneRuleFlagFieldOnly, SceneRuleChromaWarmAmber, 160, 144,
+                          175, 239, 1.0F, 0.65F, 0.25F, thr + 0.21F, 0.73F, 0.95F, 0.34F);
+        PushSyntheticRule(env, 0x99, -1, SceneRuleFlagFieldOnly, SceneRuleChromaWarmAmber, 32, 224,
+                          175, 255, 1.0F, 0.65F, 0.25F, thr + 0.21F, 0.73F, 0.95F, 0.34F);
+        PushSyntheticRule(env, 0x8B, 0x7C84, SceneRuleFlagFieldOnly, SceneRuleChromaCrystal, 80,
+                          240, 207, 247, 0.36F, 0.72F, 1.0F, 0.81F, 0.36F, 0.84F, 0.09F);
+        break;
+    case SceneAtlasMarket:
+        PushSyntheticRule(env, 0x95, 0x79C0, SceneRuleFlagFieldOnly | SceneRuleFlagFlicker,
+                          SceneRuleChromaWick, 80, 144, 192, 200, 1.0F, 0.65F, 0.29F, 0.90F, 0.27F,
+                          0.58F, 0.211F);
+        break;
+    case SceneAtlasTidal:
+        PushSyntheticRule(env, 0x89, 0x7C84, SceneRuleFlagFieldOnly, SceneRuleChromaCrystal, 80,
+                          240, 207, 247, 0.36F, 0.72F, 1.0F, 0.81F, 0.36F, 0.84F, 0.09F);
+        break;
+    default:
+        break;
+    }
+}
+
 // The same page and paint can be a lamp in one room and furniture in another.
 // Only a matching source should illuminate the strip of floor to its left.
 void CheckFieldMaterialSources()
@@ -2120,6 +2282,7 @@ void CheckFieldMaterialSources()
             platform::gfx::SetSceneLighting(
                 2, 0, {.modern_lighting = modern, .diorama_details = details});
             g_field_environment.light_atlas = atlas;
+            PopulateSyntheticEmitterRules(g_field_environment);
             auto* p = AllocPrim<SPRT>();
             SetSprt(p);
             SetShadeTex(p, 0);
@@ -2173,6 +2336,7 @@ void TestEffectLighting()
 {
     CheckParticleSpill();
     BeginCanvas(1U);
+    PopulateSyntheticEmitterRules(g_field_environment);
     platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Stretch));
     // Include the neighbouring column so the two UV windows draw identical green pixels.
     alignas(std::uint32_t) std::array<std::uint16_t, std::size_t{9} * 32> words{};
@@ -2287,6 +2451,7 @@ void TestEffectLighting()
         [](SceneEnvironment region, bool raised, int palette_x, int top, int blend, int x)
     {
         g_field_environment.region = region;
+        PopulateSyntheticEmitterRules(g_field_environment);
         auto* sprite = AllocPrim<SPRT>();
         SetSprt(sprite);
         SetSemiTrans(sprite, 1);
@@ -2355,6 +2520,7 @@ void TestEffectLighting()
         g_field_environment.region = region;
         g_field_environment.light_atlas = atlas;
         g_field_environment.flags = chrysm ? SceneEnvFlagChrysm : 0;
+        PopulateSyntheticEmitterRules(g_field_environment);
         auto* sprite = AllocPrim<SPRT>();
         SetSprt(sprite);
         SetShadeTex(sprite, 0);
@@ -2744,22 +2910,18 @@ void TestSoftShadows()
     if (gpu::ShouldWarmDeferredPipelines(platform::gfx::kCurrentGpuPlatformPolicy.is_android,
                                          active.present.feature_caps.tier))
     {
-        CHECK(gpu::PostPass(gpu::PostSlot::LightAo).pipe);
-        if (active.targets.scene_depth_mrt_supported)
-        {
-            CHECK(gpu::PostPass(gpu::PostSlot::LightVis).pipe);
-        }
+        CHECK(gpu::PostPass(gpu::PostSlot::LightVis).pipe);
         CHECK(gpu::PostPass(gpu::PostSlot::LayerComposite).pipe);
         CHECK(active.res.psx_layer_pipes[0]);
     }
-    // A depthless transition must not evict the next room's visibility pipeline.
+    // Unified 2-MRT LightAo pipeline serves both visibility and non-visibility frames without
+    // eviction.
     if (gpu::ActiveGPU().targets.scene_depth_mrt_supported)
     {
         auto* single = gpu::EnsureLightAoPipeline(false);
         auto* dual = gpu::EnsureLightAoPipeline(true);
         CHECK(single != nullptr);
-        CHECK(dual != nullptr);
-        CHECK(gpu::PostPass(gpu::PostSlot::LightAo).pipe.Get() == single);
+        CHECK(dual == single);
         CHECK(gpu::PostPass(gpu::PostSlot::LightVis).pipe.Get() == dual);
         CHECK(gpu::EnsureLightAoPipeline(false) == single);
         CHECK(gpu::EnsureLightAoPipeline(true) == dual);

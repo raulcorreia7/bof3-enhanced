@@ -117,12 +117,13 @@ struct alignas(16) StylizedShadingUbo
     ShaderVec4 shadowGlazeAndInk{};
 };
 
-// Data-driven emitter rule entry uploaded per active scene/arena (48 bytes std140).
+// Data-driven emitter rule entry uploaded per active scene/arena (64 bytes std140).
 struct alignas(16) EmitterRuleEntry
 {
     ShaderInt4 match{}; // materialKey, paletteKey, regionSelector, surfaceFlags
+    ShaderInt4 uvRect{}; // u0, v0, u1, v1 inclusive texel bounds
     ShaderVec4 emit{}; // linear RGB emission, intensity gain
-    ShaderVec4 extra{}; // edge feather U/V, additive knee, emitter radius
+    ShaderVec4 extra{}; // minPeak, battleFilter, fieldFilter, exactTexel/mode
 };
 
 // Matches CombatantAnchor in combat_aura_fx.slang (48 bytes std140).
@@ -292,11 +293,12 @@ static_assert(offsetof(StylizedShadingUbo, shadowGlazeAndInk) == 112U);
 
 static_assert(std::is_standard_layout_v<EmitterRuleEntry>);
 static_assert(std::is_trivially_copyable_v<EmitterRuleEntry>);
-static_assert(sizeof(EmitterRuleEntry) == 48U && sizeof(EmitterRuleEntry) % 16U == 0U);
+static_assert(sizeof(EmitterRuleEntry) == 64U && sizeof(EmitterRuleEntry) % 16U == 0U);
 static_assert(alignof(EmitterRuleEntry) == 16U);
 static_assert(offsetof(EmitterRuleEntry, match) == 0U);
-static_assert(offsetof(EmitterRuleEntry, emit) == 16U);
-static_assert(offsetof(EmitterRuleEntry, extra) == 32U);
+static_assert(offsetof(EmitterRuleEntry, uvRect) == 16U);
+static_assert(offsetof(EmitterRuleEntry, emit) == 32U);
+static_assert(offsetof(EmitterRuleEntry, extra) == 48U);
 
 static_assert(std::is_standard_layout_v<CombatantAnchorUbo>);
 static_assert(std::is_trivially_copyable_v<CombatantAnchorUbo>);

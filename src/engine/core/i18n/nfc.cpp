@@ -421,8 +421,7 @@ constexpr auto kCompositionTable = std::to_array<CompositionEntry>({
     const std::uint32_t target =
         (static_cast<std::uint32_t>(starter) << 16U) | static_cast<std::uint32_t>(combining);
     const auto it = std::ranges::lower_bound(
-        kCompositionTable, target, {},
-        [](const CompositionEntry& e) noexcept
+        kCompositionTable, target, {}, [](const CompositionEntry& e) noexcept
         { return (static_cast<std::uint32_t>(e.starter) << 16U) | e.combining; });
     if (it != kCompositionTable.end() && it->starter == starter && it->combining == combining)
     {
@@ -519,8 +518,8 @@ void AppendUtf8(std::string& out, char32_t cp)
 
 [[nodiscard]] bool IsPureAscii(std::string_view text) noexcept
 {
-    return std::ranges::all_of(text,
-                               [](char ch) noexcept { return static_cast<unsigned char>(ch) < 0x80U; });
+    return std::ranges::all_of(text, [](char ch) noexcept
+                               { return static_cast<unsigned char>(ch) < 0x80U; });
 }
 
 [[nodiscard]] bool NeedsNfcWork(const std::vector<char32_t>& cps) noexcept

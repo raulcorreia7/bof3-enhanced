@@ -73,6 +73,63 @@ enum
 };
 
 #define SCENE_MAX_BATTLE_COMBATANTS 11
+#define SCENE_MAX_EMITTER_RULES 32
+
+// Neutral emitter rule match flags (stored in SceneEmitterRule.match[2]).
+enum
+{
+    SceneRuleFlagExactTexel = 1 << 0,
+    SceneRuleFlagBattleOnly = 1 << 1,
+    SceneRuleFlagFieldOnly = 1 << 2,
+    SceneRuleFlagRequireSemi = 1 << 3,
+    SceneRuleFlagRequireOpaque = 1 << 4,
+    SceneRuleFlagUiSuppress = 1 << 5,
+    SceneRuleFlagOverlayDiscard = 1 << 6,
+    SceneRuleFlagGlintSuppress = 1 << 7,
+    SceneRuleFlagPageMaskLow5 = 1 << 8,
+    SceneRuleFlagAuthoredMask = 1 << 9,
+    SceneRuleFlagExactBounds = 1 << 10,
+    SceneRuleFlagFlicker = 1 << 11,
+    SceneRuleFlagSpellAtlas = 1 << 12,
+    SceneRuleFlagGlassFacet = 1 << 13
+};
+
+// Neutral emitter chroma classifier modes (stored in SceneEmitterRule.match[3]).
+enum
+{
+    SceneRuleChromaDirect = 0,
+    SceneRuleChromaWarmAmber = 1,
+    SceneRuleChromaRedLed = 2,
+    SceneRuleChromaGreenLed = 3,
+    SceneRuleChromaCyanBlue = 4,
+    SceneRuleChromaCrystal = 5,
+    SceneRuleChromaMolten = 6,
+    SceneRuleChromaWick = 7,
+    SceneRuleChromaSpellStrip = 8,
+    SceneRuleChromaHotPeak = 9
+};
+
+// Neutral data-driven emitter rule populated by the game layer and uploaded to the GPU.
+// Layout matches platform::gfx::EmitterRuleEntry (64 bytes).
+typedef struct
+{
+    int32_t match[4]; // materialKey, paletteKey, regionSelector/flags, chromaMode
+    int32_t uv_rect[4]; // u0, v0, u1, v1 inclusive texel bounds
+    float emit[4]; // linear RGB emission or tint, intensity gain
+    float extra[4]; // minPeak, maxPeak/knee, chromaMin/flickerRate, radius/param
+} SceneEmitterRule;
+
+// Neutral biome water-mask and 3-band Oklab grading profile populated by the game layer.
+typedef struct
+{
+    float water_mask_range[4]; // minBlue, minCyanExcess, minChroma, tealWeight
+    float oklab_grade_shadow[4]; // dL, dA, dB, weight
+    float oklab_grade_mid[4]; // dL, dA, dB, weight
+    float oklab_grade_high[4]; // dL, dA, dB, weight
+    float sky_grade_params[4]; // dayFactor, cloudCover, warmHorizon, skyMix
+    float indoor_default_dir[4]; // dirX, dirY, elevation, indoorWeight
+    uint8_t valid;
+} SceneBiomeGrade;
 
 // Scenery beyond the retail viewport, in logical columns. The low nibble
 // describes the left wing, the high nibble the right. Zero leaves a wing open.
@@ -184,4 +241,7 @@ typedef struct
     uint8_t stage_top;
     BattleCombatantVisual combatants[SCENE_MAX_BATTLE_COMBATANTS];
     SceneCamera camera;
+    uint8_t emitter_rule_count;
+    SceneEmitterRule emitter_rules[SCENE_MAX_EMITTER_RULES];
+    SceneBiomeGrade biome_grade;
 } FieldEnvironment;
