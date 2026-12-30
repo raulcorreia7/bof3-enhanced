@@ -105,6 +105,7 @@ if(NOT BOF3_ANDROID_APP AND TARGET updater)
         ../launcher/ui/window.cpp
     )
     bof3_strip_release(bof3-launcher)
+    _bof3_apply_static_cpp_runtime(bof3-launcher)
     target_link_libraries(
         bof3-launcher
         PRIVATE
