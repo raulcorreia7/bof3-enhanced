@@ -4,10 +4,13 @@
 #include "engine/core/i18n/format.h"
 #include "engine/core/i18n/locale_id.h"
 #include "engine/core/i18n/localization.h"
+#include "engine/core/i18n/nfc.h"
 #include "engine/core/i18n/plural.h"
+#include "engine/core/math/endian.h"
 #include "engine/core/text/utf8.h"
 #include "engine/platform/api/handles.h"
 #include "engine/platform/window/host.h"
+#include "engine/ui/sfnt_validate.h"
 #include "engine/ui/toolkit/backend.h"
 #include "engine/ui/toolkit/canvas.h"
 #include "engine/ui/toolkit/draw_backend.h"
@@ -823,6 +826,178 @@ bool CheckCoreI18nRevisionsAndRollback()
            service.LocalFont().Find(U'é') != nullptr;
 }
 
+bool CheckSfntValidator()
+{
+    const auto valid_ttf = FontAtlas::EmbeddedModernRegularTtf();
+    if (!ui::ValidateSfntFont(valid_ttf))
+    {
+        return false;
+    }
+
+    // 1. Empty / truncated buffers rejected.
+    if (ui::ValidateSfntFont({}) || ui::ValidateSfntFont(valid_ttf.first(8U)) ||
+        ui::ValidateSfntFont(valid_ttf.first(24U)))
+    {
+        return false;
+    }
+
+    auto write_be16 = [](std::vector<std::uint8_t>& buf, std::size_t off, std::uint16_t v)
+    {
+        buf[off] = static_cast<std::uint8_t>((v >> 8U) & 0xFFU);
+        buf[off + 1U] = static_cast<std::uint8_t>(v & 0xFFU);
+    };
+    auto write_be32 = [](std::vector<std::uint8_t>& buf, std::size_t off, std::uint32_t v)
+    {
+        buf[off] = static_cast<std::uint8_t>((v >> 24U) & 0xFFU);
+        buf[off + 1U] = static_cast<std::uint8_t>((v >> 16U) & 0xFFU);
+        buf[off + 2U] = static_cast<std::uint8_t>((v >> 8U) & 0xFFU);
+        buf[off + 3U] = static_cast<std::uint8_t>(v & 0xFFU);
+    };
+    auto find_table_rec = [](const std::vector<std::uint8_t>& buf,
+                             std::string_view tag) -> std::size_t
+    {
+        const std::uint16_t num_tables = core::endian::ReadBe16(buf.data() + 4U);
+        for (std::uint16_t i = 0U; i < num_tables; ++i)
+        {
+            const std::size_t rec = 12U + (std::size_t{i} * 16U);
+            if (std::string_view(reinterpret_cast<const char*>(buf.data() + rec), 4U) == tag)
+            {
+                return rec;
+            }
+        }
+        return 0U;
+    };
+
+    // 2. OOB table length and integer-overflow offset+length rejected.
+    {
+        std::vector<std::uint8_t> oob(valid_ttf.begin(), valid_ttf.end());
+        const std::size_t rec = find_table_rec(oob, "head");
+        if (rec == 0U)
+        {
+            return false;
+        }
+        write_be32(oob, rec + 12U, static_cast<std::uint32_t>(oob.size() + 64U));
+        if (ui::ValidateSfntFont(oob))
+        {
+            return false;
+        }
+        write_be32(oob, rec + 8U, 0xFFFFFFF0U);
+        write_be32(oob, rec + 12U, 0x00000040U);
+        if (ui::ValidateSfntFont(oob))
+        {
+            return false;
+        }
+    }
+
+    // 3. Corrupt loca (non-monotonic offsets) rejected.
+    {
+        std::vector<std::uint8_t> bad_loca(valid_ttf.begin(), valid_ttf.end());
+        const std::size_t head_rec = find_table_rec(bad_loca, "head");
+        const std::size_t loca_rec = find_table_rec(bad_loca, "loca");
+        if (head_rec == 0U || loca_rec == 0U)
+        {
+            return false;
+        }
+        const std::uint32_t head_off = core::endian::ReadBe32(bad_loca.data() + head_rec + 8U);
+        const std::uint32_t loca_off = core::endian::ReadBe32(bad_loca.data() + loca_rec + 8U);
+        const std::uint16_t loc_fmt = core::endian::ReadBe16(bad_loca.data() + head_off + 50U);
+        if (loc_fmt == 0U)
+        {
+            write_be16(bad_loca, loca_off, 0xFFFFU);
+        }
+        else
+        {
+            write_be32(bad_loca, loca_off, 0x7FFFFFFFU);
+        }
+        if (ui::ValidateSfntFont(bad_loca))
+        {
+            return false;
+        }
+    }
+
+    // 4. Corrupt cmap (OOB subtable offset) rejected.
+    {
+        std::vector<std::uint8_t> bad_cmap(valid_ttf.begin(), valid_ttf.end());
+        const std::size_t cmap_rec = find_table_rec(bad_cmap, "cmap");
+        if (cmap_rec == 0U)
+        {
+            return false;
+        }
+        const std::uint32_t cmap_off = core::endian::ReadBe32(bad_cmap.data() + cmap_rec + 8U);
+        write_be32(bad_cmap, cmap_off + 8U, 0x7FFFFFFFU);
+        if (ui::ValidateSfntFont(bad_cmap))
+        {
+            return false;
+        }
+    }
+
+    // 5. Corrupt TTC header (numFonts = 0 or > 64) rejected.
+    std::array<std::uint8_t, 16> bad_ttc{'t', 't', 'c', 'f', 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    if (ui::ValidateSfntFont(bad_ttc))
+    {
+        return false;
+    }
+    bad_ttc[11] = 65U;
+    return !ui::ValidateSfntFont(bad_ttc) && !FontAtlas::ValidateOutlineFont(bad_ttc);
+}
+
+bool CheckZeroIcuNfcNormalization()
+{
+    using core::i18n::FormatArg;
+    using core::i18n::FormatMessage;
+    using core::i18n::NormalizeNfc;
+
+    // 1. NFD Latin composition: e + U+0301 -> é, a + U+0308 -> ä.
+    if (NormalizeNfc("Cafe\xCC\x81") != "Caf\xC3\xA9")
+    {
+        return false;
+    }
+    if (NormalizeNfc("Ma\xCC\x88rz") != "M\xC3\xA4rz")
+    {
+        return false;
+    }
+
+    // 2. Canonical combining-mark reordering: U+0301 (ccc=230) before U+0323 (ccc=220)
+    //    reorders to U+0323 then U+0301 and composes a + U+0323 -> ạ (U+1EA1) + U+0301.
+    if (NormalizeNfc("a\xCC\x81\xCC\xA3") != "\xE1\xBA\xA1\xCC\x81")
+    {
+        return false;
+    }
+
+    // 3. Algorithmic Hangul Jamo composition: ᄒ (U+1112) + ᅡ (U+1161) + ᆫ (U+11AB) -> 한 (U+D55C).
+    if (NormalizeNfc("\xE1\x84\x92\xE1\x85\xA1\xE1\x86\xAB") != "\xED\x95\x9C")
+    {
+        return false;
+    }
+    // ᄀ (U+1100) + ᅡ (U+1161) -> 가 (U+AC00).
+    if (NormalizeNfc("\xE1\x84\x80\xE1\x85\xA1") != "\xEA\xB0\x80")
+    {
+        return false;
+    }
+
+    // 4. NFC identity on already-normalized ASCII, Latin, CJK, and Cyrillic strings.
+    constexpr std::string_view kAlreadyNfc =
+        "Settings: Caf\xC3\xA9 \xE9\x81\x8A\xE6\x88\xB2 \xD0\x94\xD0\xB0";
+    if (NormalizeNfc(kAlreadyNfc) != kAlreadyNfc || NormalizeNfc("Plain ASCII") != "Plain ASCII")
+    {
+        return false;
+    }
+
+    // 5. Applied automatically in ParseToml (Localization::LoadCatalog) and FormatMessage().
+    Localization loc;
+    if (!loc.LoadCatalog("version = 1\n[strings]\n\"nfd.key\" = \"e\xCC\x81\"\n"))
+    {
+        return false;
+    }
+    if (loc.Text("nfd.key", "") != "\xC3\xA9")
+    {
+        return false;
+    }
+    const std::array<FormatArg, 1> args{FormatArg::String("name", "a\xCC\x88")};
+    const auto formatted = FormatMessage("Hi ${name}!", "en", args);
+    return formatted.ok && formatted.text == "Hi \xC3\xA4!";
+}
+
 } // namespace
 
 TEST_CASE("localization_test: catalog, hot reload, and glyphs")
@@ -842,4 +1017,6 @@ TEST_CASE("localization_test: catalog, hot reload, and glyphs")
     CHECK(CheckCoreI18nLocaleAndPrecedence());
     CHECK(CheckCoreI18nFormatAndPlurals());
     CHECK(CheckCoreI18nRevisionsAndRollback());
+    CHECK(CheckSfntValidator());
+    CHECK(CheckZeroIcuNfcNormalization());
 }

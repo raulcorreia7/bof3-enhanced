@@ -5,6 +5,7 @@
 #include "engine/ui/provider/overlay_stack.h"
 #include "engine/ui/toolkit/backend.h"
 #include "engine/ui/toolkit/canvas.h"
+#include "engine/ui/toolkit/localization.h"
 #include "engine/ui/toolkit/markdown.h"
 #include "engine/ui/toolkit/mod_theme.h"
 #include "engine/ui/toolkit/theme.h"
@@ -823,6 +824,60 @@ void TestOverlayHostSettingsAndResolutionIndependence()
                 CHECK(v.v >= -0.001F);
             }
         }
+        host.Shutdown();
+    }
+
+    // 4. RmlUi FontFaceStack: primary Latin outline + .hex BitmapFont fallback (CJK & Cyrillic)
+    //    synced from Localization, plus SFNT rejection on corrupt font memory.
+    {
+        ui::Localization loc;
+        constexpr std::string_view kHexFallback =
+            "0414:000000001824242424247E4200000000\n"
+            "904A:0000000000007FFE400247E2442247E2440244027FFE00000000000000000000\n";
+        CHECK(loc.ApplyModCatalog("version = 1\n[strings]\n\"t\" = \"ok\"\n", kHexFallback));
+
+        ui::OverlayHost host;
+        host.SetLocalization(&loc);
+        const ui::UIFrame frame =
+            ui::MakeFrame({1280.0F, 720.0F}, 1.0F, {0.0F, 0.0F, 320.0F, 240.0F});
+        CHECK(host.Initialize(frame, "font_stack_test"));
+
+        // Corrupt font buffer rejected before stb_truetype.
+        const std::array<std::uint8_t, 16> bad_font{0U, 1U, 0U, 0U, 0U, 99U};
+        CHECK_FALSE(host.LoadFontMemory(bad_font, "BadFont", false, true));
+
+        // Latin resolves via primary face; CJK (U+904A, 16x16) and Cyrillic (U+0414, 8x16)
+        // resolve via active .hex BitmapFont with distinct proportional advances.
+        const std::int32_t latin_w = host.MeasureTextWidth("AB", 16);
+        const std::int32_t cjk_w = host.MeasureTextWidth("\xE9\x81\x8A", 16);
+        const std::int32_t cyr_w = host.MeasureTextWidth("\xD0\x94", 16);
+        CHECK(latin_w > 0);
+        CHECK(cjk_w == 16);
+        CHECK(cyr_w == 8);
+
+        // Render mixed Latin + CJK + Cyrillic document and confirm non-empty glyph atlas coverage.
+        constexpr std::string_view kMixedDoc =
+            "<rml><head><style>body{font-family:Modern;font-size:16px;color:#ffffff;}</style>"
+            "</head><body>AB\xE9\x81\x8A\xD0\x94</body></rml>";
+        CHECK(host.LoadDocumentFromMemory(kMixedDoc));
+        gui.backend->BeginFrame(frame.size);
+        CHECK_FALSE(host.Render(*gui.backend, frame, true));
+        gui.backend->EndFrame();
+        CHECK(!host.LastFrame().commands.empty());
+        CHECK(host.LastFrame().vertices.size() >= 16U); // >= 4 glyphs * 4 vertices
+        bool has_nonzero_alpha = false;
+        for (const ui::OverlayTexture& tex : host.LastFrame().textures)
+        {
+            for (std::size_t i = 3U; i < tex.rgba.size(); i += 4U)
+            {
+                if (tex.rgba[i] != 0U)
+                {
+                    has_nonzero_alpha = true;
+                    break;
+                }
+            }
+        }
+        CHECK(has_nonzero_alpha);
         host.Shutdown();
     }
 }

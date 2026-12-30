@@ -2,6 +2,7 @@
 #include "engine/ui/provider/game_ui_texture_bridge.h"
 #include "engine/ui/provider/overlay_rml_internal.h"
 #include "engine/ui/toolkit/font_atlas.h"
+#include "engine/ui/toolkit/localization.h"
 
 #include <algorithm>
 #include <cmath>
@@ -570,6 +571,7 @@ struct OverlayHost::Impl
     OverlayFileLoader file_loader{};
     GameUiTextureBridge default_texture_bridge{};
     GameUiTextureBridge* external_texture_bridge = nullptr;
+    const Localization* localization = nullptr;
     OverlayResolutionSpec resolution{};
     Rect safe_panel{};
     bool handheld = false;
@@ -579,6 +581,8 @@ struct OverlayHost::Impl
     double elapsed = 0.0;
     std::uint64_t content_generation = 0U;
     std::uint64_t last_bridge_revision = 0U;
+    std::uint64_t last_localization_revision = 0U;
+    bool localization_synced = false;
     std::uint64_t last_settings_fingerprint = 0U;
     bool has_settings_fingerprint = false;
     OverlayStack stack{};
@@ -614,6 +618,37 @@ struct OverlayHost::Impl
         const bool stack_hidden = !stack.Empty() && stack.FocusedOverlay() == nullptr;
         return vanilla_mode || !active || stack_hidden;
     }
+
+#if defined(UI_HAS_RMLUI)
+    void SyncLocalizationFontsLocked(RmlGlobalRuntime& runtime)
+    {
+        if (localization == nullptr)
+        {
+            return;
+        }
+        const std::uint64_t rev = localization->FontRevision();
+        if (localization_synced && rev == last_localization_revision)
+        {
+            return;
+        }
+        std::vector<core::i18n::BitmapFont> bitmaps;
+        for (const core::i18n::BitmapFont* font :
+             {&localization->ModFont(), &localization->Font(), &localization->LanguageFont()})
+        {
+            if (font != nullptr && !font->Empty())
+            {
+                bitmaps.push_back(*font);
+            }
+        }
+        runtime.font.SetLocalizationFallbackFonts(localization->ResolveOutlineFontRegular(),
+                                                  localization->ResolveOutlineFontBold(),
+                                                  std::move(bitmaps));
+        last_localization_revision = rev;
+        localization_synced = true;
+        ++content_generation;
+        frame_cache.InvalidateCache();
+    }
+#endif
 
     void Shutdown() noexcept
     {
@@ -676,6 +711,23 @@ void OverlayHost::SetTextureBridge(GameUiTextureBridge* bridge) noexcept
         auto& runtime = GlobalRmlRuntime();
         std::scoped_lock lock{runtime.mutex};
         Rml::ReleaseTextures();
+    }
+#endif
+}
+
+void OverlayHost::SetLocalization(const Localization* localization) noexcept
+{
+    m_impl->localization = localization;
+    m_impl->localization_synced = false;
+    m_impl->last_localization_revision = 0U;
+    ++m_impl->content_generation;
+    m_impl->frame_cache.InvalidateCache();
+#if defined(UI_HAS_RMLUI)
+    if (m_impl->initialized)
+    {
+        auto& runtime = GlobalRmlRuntime();
+        std::scoped_lock lock{runtime.mutex};
+        m_impl->SyncLocalizationFontsLocked(runtime);
     }
 #endif
 }
@@ -752,6 +804,8 @@ bool OverlayHost::Initialize(const UIFrame& frame, std::string_view context_name
     (void)runtime.font.RegisterFontMemory(FontAtlas::EmbeddedModernBoldTtf(), "Modern-Bold",
                                           "Modern", Rml::Style::FontStyle::Normal,
                                           Rml::Style::FontWeight::Bold, false);
+    m_impl->localization_synced = false;
+    m_impl->SyncLocalizationFontsLocked(runtime);
     m_impl->initialized = true;
     ++m_impl->content_generation;
     m_impl->frame_cache.InvalidateCache();
@@ -815,6 +869,7 @@ bool OverlayHost::LoadFontMemory(std::span<const std::uint8_t> bytes, std::strin
     if (ok)
     {
         ++m_impl->content_generation;
+        m_impl->frame_cache.InvalidateCache();
     }
     return ok;
 #else
@@ -826,11 +881,37 @@ bool OverlayHost::LoadFontMemory(std::span<const std::uint8_t> bytes, std::strin
 #endif
 }
 
+bool OverlayHost::LoadBitmapFontHex(std::string_view hex_data)
+{
+#if defined(UI_HAS_RMLUI)
+    if (!m_impl->initialized)
+    {
+        return false;
+    }
+    auto& runtime = GlobalRmlRuntime();
+    std::scoped_lock lock{runtime.mutex};
+    const bool ok = runtime.font.RegisterBitmapFontHex(hex_data);
+    if (ok)
+    {
+        ++m_impl->content_generation;
+        m_impl->frame_cache.InvalidateCache();
+    }
+    return ok;
+#else
+    (void)hex_data;
+    return m_impl->initialized;
+#endif
+}
+
 std::int32_t OverlayHost::MeasureTextWidth(std::string_view text, std::int32_t font_size_px) const
 {
 #if defined(UI_HAS_RMLUI)
     auto& runtime = GlobalRmlRuntime();
     std::scoped_lock lock{runtime.mutex};
+    if (m_impl->initialized)
+    {
+        m_impl->SyncLocalizationFontsLocked(runtime);
+    }
     return runtime.font.MeasureUtf8(
         text, std::clamp(font_size_px, detail::kMinFontSizePx, detail::kMaxFontSizePx));
 #else
@@ -1019,6 +1100,11 @@ bool OverlayHost::Render(Backend& backend, const UIFrame& frame, bool has_focus)
     if (m_impl->context == nullptr)
     {
         return false;
+    }
+    {
+        auto& runtime = GlobalRmlRuntime();
+        std::scoped_lock lock{runtime.mutex};
+        m_impl->SyncLocalizationFontsLocked(runtime);
     }
     if (frame_changed)
     {

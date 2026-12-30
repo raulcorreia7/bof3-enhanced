@@ -94,12 +94,12 @@ std::expected<void, std::string> PrototypeGraph::Extend(std::span<const Prototyp
     {
         std::string category;
         std::string id;
-        PrototypeTable merged;
         bool existed = false;
     };
 
-    // Stage into a working overlay so multi-entry batches are 100% atomic on validation failure.
-    StoreMap staged = m_entries;
+    // Stage only touched (category, id) entries in O(K) so multi-entry batches remain atomic on
+    // validation failure without cloning the entire store.
+    StoreMap delta;
     std::vector<Prepared> prepared;
     prepared.reserve(entries.size());
 
@@ -113,25 +113,42 @@ std::expected<void, std::string> PrototypeGraph::Extend(std::span<const Prototyp
         {
             return std::unexpected("prototype id cannot be empty");
         }
-        auto& domain = staged[spec.category];
-        const auto existing = domain.find(spec.id);
-        const bool existed = existing != domain.end();
-        PrototypeTable next = existed ? existing->second : PrototypeTable{};
+        const PrototypeTable* base_entry = nullptr;
+        if (const auto delta_dom = delta.find(spec.category); delta_dom != delta.end())
+        {
+            if (const auto delta_it = delta_dom->second.find(spec.id);
+                delta_it != delta_dom->second.end())
+            {
+                base_entry = &delta_it->second;
+            }
+        }
+        if (base_entry == nullptr)
+        {
+            base_entry = Get(spec.category, spec.id);
+        }
+        const bool existed = base_entry != nullptr;
+        PrototypeTable next = existed ? *base_entry : PrototypeTable{};
         DeepMerge(next, spec.fields);
         if (auto ok = Validate(spec.category, spec.id, next); !ok)
         {
             return std::unexpected(std::move(ok.error()));
         }
-        domain[spec.id] = next;
+        delta[spec.category][spec.id] = std::move(next);
         prepared.push_back(Prepared{
             .category = spec.category,
             .id = spec.id,
-            .merged = std::move(next),
             .existed = existed,
         });
     }
 
-    m_entries = std::move(staged);
+    for (auto& [category, domain] : delta)
+    {
+        auto& dst_domain = m_entries[category];
+        for (auto& [id, fields] : domain)
+        {
+            dst_domain[id] = std::move(fields);
+        }
+    }
     for (const Prepared& item : prepared)
     {
         EraseTombstone(item.category, item.id);
@@ -371,11 +388,17 @@ void PrototypeGraph::Clear()
     m_base.clear();
     m_tombstones.clear();
     m_generation = 0U;
+    m_dropped_notifications = 0U;
 }
 
 void PrototypeGraph::SetValidator(PrototypeValidator validator)
 {
     m_validator = std::move(validator);
+}
+
+void PrototypeGraph::SetOverflowCallback(PrototypeOverflowCallback callback)
+{
+    m_overflow_callback = std::move(callback);
 }
 
 std::uint64_t PrototypeGraph::Subscribe(PrototypeChangeCallback callback)
@@ -417,8 +440,17 @@ void PrototypeGraph::RestoreSnapshot(Snapshot snapshot)
 void PrototypeGraph::Notify(PrototypeChangeKind kind, std::string_view category,
                             std::string_view id, const PrototypeTable* fields)
 {
-    if (m_listeners.empty() || m_notify_depth >= kMaxNotifyDepth)
+    if (m_listeners.empty())
     {
+        return;
+    }
+    if (m_notify_depth >= kMaxNotifyDepth)
+    {
+        ++m_dropped_notifications;
+        if (m_overflow_callback)
+        {
+            m_overflow_callback(m_dropped_notifications);
+        }
         return;
     }
     const PrototypeChange change{

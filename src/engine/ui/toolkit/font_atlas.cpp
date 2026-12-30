@@ -4,6 +4,7 @@
 #include "engine/core/math/endian.h"
 #include "engine/core/math/math.h"
 #include "engine/core/text/utf8.h"
+#include "engine/ui/sfnt_validate.h"
 #include "engine/ui/toolkit/draw_backend.h"
 #include "engine/ui/toolkit/fonts.h"
 #include "engine/ui/toolkit/game_font.h"
@@ -292,7 +293,7 @@ bool InitTtf(const char* b85, std::vector<std::uint8_t>& buf, stbtt_fontinfo& in
 bool TryInitOutlineFontBytes(std::span<const std::uint8_t> bytes, std::vector<std::uint8_t>& buf,
                              stbtt_fontinfo& info)
 {
-    if (bytes.empty())
+    if (!ValidateSfntFont(bytes))
     {
         return false;
     }
@@ -587,7 +588,7 @@ std::span<const std::uint8_t> FontAtlas::EmbeddedModernBoldTtf() noexcept
 
 bool FontAtlas::ValidateOutlineFont(std::span<const std::uint8_t> bytes) noexcept
 {
-    if (bytes.empty())
+    if (!ValidateSfntFont(bytes))
     {
         return false;
     }

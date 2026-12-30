@@ -1575,6 +1575,7 @@ void DrawMainMenuShell(OverlayState& ov)
         if (!ov.rml_overlay_host->IsInitialized())
         {
             ov.rml_overlay_host->SetTextureBridge(ov.rml_texture_bridge.get());
+            ov.rml_overlay_host->SetLocalization(&ov.localization);
             if (ov.rml_overlay_host->Initialize(canvas.Frame(), "settings_overlay"))
             {
                 ov.rml_settings_loaded =

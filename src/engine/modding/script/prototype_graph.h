@@ -211,6 +211,7 @@ struct PrototypeChange
 };
 
 using PrototypeChangeCallback = std::function<void(const PrototypeChange&)>;
+using PrototypeOverflowCallback = std::function<void(std::size_t)>;
 using PrototypeValidator = std::function<std::expected<void, std::string>(
     std::string_view category, std::string_view id, const PrototypeTable& fields)>;
 
@@ -256,6 +257,13 @@ public:
 
     [[nodiscard]] std::uint64_t Generation() const noexcept { return m_generation; }
 
+    [[nodiscard]] std::size_t DroppedNotifications() const noexcept
+    {
+        return m_dropped_notifications;
+    }
+
+    void SetOverflowCallback(PrototypeOverflowCallback callback);
+
     void SeedBase(std::string_view category, std::string_view id, PrototypeTable fields);
     void CaptureBaseSnapshot();
     void Clear();
@@ -300,6 +308,8 @@ private:
     std::vector<Listener> m_listeners;
     std::uint64_t m_next_listener = 1U;
     unsigned m_notify_depth = 0U;
+    std::size_t m_dropped_notifications = 0U;
+    PrototypeOverflowCallback m_overflow_callback;
 };
 
 } // namespace modding

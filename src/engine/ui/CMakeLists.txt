@@ -19,6 +19,7 @@ bof3_embed_font(BOF3-Modern-Bold kModernBold)
 bof3_add_library(
     ui_toolkit HOT
     SOURCES
+        sfnt_validate.cpp
         toolkit/localization.cpp
         toolkit/backend.cpp
         toolkit/backend_geometry.cpp
@@ -35,6 +36,7 @@ bof3_add_library(
         toolkit/widgets.cpp
         toolkit/mod_theme.cpp
     HEADERS
+        sfnt_validate.h
         toolkit/localization.h
         toolkit/backend.h
         toolkit/canvas.h

@@ -1,6 +1,7 @@
 #include "engine/core/i18n/format.h"
 
 #include "engine/core/i18n/locale_id.h"
+#include "engine/core/i18n/nfc.h"
 #include "engine/core/i18n/plural.h"
 #include "engine/core/text/strings.h"
 
@@ -363,6 +364,10 @@ FormatResult FormatMessage(std::string_view pattern, const LocaleId& locale,
     if (!result.ok)
     {
         result.text.clear();
+    }
+    else
+    {
+        result.text = NormalizeNfc(result.text);
     }
     return result;
 }

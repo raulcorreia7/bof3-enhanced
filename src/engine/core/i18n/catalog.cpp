@@ -1,6 +1,7 @@
 #include "engine/core/i18n/catalog.h"
 
 #include "engine/core/fs/fs.h"
+#include "engine/core/i18n/nfc.h"
 #include "engine/core/log/log.h"
 #include "engine/core/math/hash.h"
 #include "engine/core/text/utf8.h"
@@ -83,7 +84,7 @@ bool InsertTableEntry(std::string full_key, const toml::node& value, std::size_t
     {
         return false;
     }
-    return out.try_emplace(std::move(full_key), translated->get()).second;
+    return out.try_emplace(std::move(full_key), NormalizeNfc(translated->get())).second;
 }
 
 bool FlattenTable(const toml::table& table, std::string_view prefix, std::size_t depth,
