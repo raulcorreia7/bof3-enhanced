@@ -14,6 +14,8 @@
 #include "engine/settings/settings_table.h"
 #include "engine/ui/menu/setting_row.h"
 #include "engine/ui/menu/ui_registry.h"
+#include "engine/ui/provider/game_ui_texture_bridge.h"
+#include "engine/ui/provider/overlay_provider.h"
 #include "engine/ui/screens/console.h"
 #include "engine/ui/screens/internal.h"
 #include "engine/ui/screens/menu.h"
@@ -176,6 +178,11 @@ void TickSkinIdleEviction(OverlayState& ov, float dt_sec)
     ov.skin_idle_sec += dt_sec;
     if (ov.skin_idle_sec >= kSkinIdleReleaseSec)
     {
+        if (ov.rml_texture_bridge)
+        {
+            ov.rml_texture_bridge->SetBakedSkin(nullptr);
+        }
+        ov.rml_bound_skin = nullptr;
         ov.skin_atlas.Release(ov.active_backend);
         ov.skin_idle_sec = 0.0F;
     }
@@ -239,10 +246,6 @@ ui::UITheme ActiveTheme(const OverlayState& ov)
     const auto font_mode = (mode >= 0 && mode <= static_cast<int>(ui::UIFontMode::GameHQ))
                                ? static_cast<ui::UIFontMode>(mode)
                                : ui::UIFontMode::Game;
-    const auto layout_style =
-        ui::ClampUILayoutStyle(st != nullptr ? st->layout_style : runtime::kDefaultUILayoutStyle);
-    const auto theme_style =
-        ui::ClampUIThemeStyle(st != nullptr ? st->theme_style : runtime::kDefaultUIThemeStyle);
     const auto motion_feel =
         ui::ClampUIMotionFeel(st != nullptr ? st->motion_feel : runtime::kDefaultUIMotionFeel);
     const bool flash_reduction = st != nullptr && st->flash_reduction;
@@ -253,7 +256,7 @@ ui::UITheme ActiveTheme(const OverlayState& ov)
         if (base.HasSkin())
         {
             out.game_skin = true;
-            out.game_style = out.game_style || (layout_style == ui::UILayoutStyle::Classic);
+            out.game_style = true;
             out.anim_time_sec = base.anim_time_sec;
             out.skin_tex = base.skin_tex;
             out.frame = base.frame;
@@ -272,14 +275,11 @@ ui::UITheme ActiveTheme(const OverlayState& ov)
         }
         out.mod_theme_active = true;
         out.ui_font = font_mode;
-        out.layout_style = layout_style;
         out.motion_feel = motion_feel;
         out.flash_reduction = flash_reduction;
         return out;
     }
-    ui::ApplyThemeStyle(base, theme_style);
-    ui::ApplyLayoutStyle(base, layout_style);
-    base.game_style = (layout_style == ui::UILayoutStyle::Classic) && base.HasSkin();
+    base.game_style = base.HasSkin();
     base.ui_font = font_mode;
     base.motion_feel = motion_feel;
     base.flash_reduction = flash_reduction;
@@ -1378,6 +1378,138 @@ static void FocusFirstSearchResult(ui::MenuState& menu, const ui::Model& model)
     }
 }
 
+static std::string_view TabIconClassForIndex(std::size_t idx) noexcept
+{
+    constexpr std::array<std::string_view, ui::kMaxMenuTabs> kClasses = {
+        "ui-tab-icon-play",  "ui-tab-icon-gameplay", "ui-tab-icon-display",
+        "ui-tab-icon-audio", "ui-tab-icon-controls", "ui-tab-icon-system",
+    };
+    return kClasses[idx % kClasses.size()];
+}
+
+static ui::OverlaySettingsViewState
+BuildRmlSettingsViewState(const ui::Canvas& canvas, const ui::Model& model, const ui::MenuState& st,
+                          const ui::Layout& lay, std::string_view title, float alpha)
+{
+    ui::OverlaySettingsViewState out{};
+    out.title = std::string(title);
+    out.help_bar_rect = lay.help_bar;
+    out.rail_rect = lay.rail;
+    out.list_frame_rect = lay.list_frame;
+    out.in_subpage = model.in_subpage;
+    out.in_tabs = st.in_tabs;
+    out.opacity = alpha;
+
+    const int active_tab = std::max(0, model.TabIndex(st.tab_id));
+    const ui::Vec2 mouse = canvas.Input().mouse_pos;
+    const int tab_count = std::min(model.tab_count, static_cast<int>(ui::kMaxMenuTabs));
+    out.tabs.reserve(static_cast<std::size_t>(tab_count));
+    for (int i = 0; i < tab_count; ++i)
+    {
+        const auto idx = static_cast<std::size_t>(i);
+        const ui::Tab& tab = model[idx];
+        const bool is_active = (i == active_tab);
+        out.tabs.push_back(ui::OverlaySettingsTabItem{
+            .id = tab.id,
+            .label = tab.name,
+            .icon_class = std::string(TabIconClassForIndex(idx)),
+            .active = is_active,
+            .focused = is_active && st.in_tabs && !model.in_subpage,
+            .hovered = !st.dialog && lay.tabs[idx].Contains(mouse),
+        });
+    }
+
+    if (model.in_subpage)
+    {
+        std::array<char, 256> crumb_buf{};
+        const std::string_view crumb = ui::FormatSubpageBreadcrumb(model, crumb_buf);
+        out.breadcrumb = !crumb.empty() ? std::string(crumb) : model.sub_title;
+    }
+
+    const std::vector<ui::Row>& all_rows =
+        model.in_subpage
+            ? model.sub_rows
+            : (active_tab < model.tab_count ? model[static_cast<std::size_t>(active_tab)].rows
+                                            : model.sub_rows);
+    const int focus_idx = st.CurrentFrame().focus_index;
+    if (st.in_tabs && !model.in_subpage && active_tab < model.tab_count)
+    {
+        out.help_text = model[static_cast<std::size_t>(active_tab)].help;
+    }
+    else if (focus_idx >= 0 && std::cmp_less(focus_idx, all_rows.size()))
+    {
+        out.help_text = all_rows[static_cast<std::size_t>(focus_idx)].help;
+    }
+
+    out.rows.reserve(lay.rows.size());
+    for (const ui::RowBox& box : lay.rows)
+    {
+        if (box.index < 0 || !std::cmp_less(box.index, all_rows.size()))
+        {
+            continue;
+        }
+        const ui::Row& r = all_rows[static_cast<std::size_t>(box.index)];
+        const bool is_focused = !st.in_tabs && (box.index == focus_idx) && r.Focusable();
+        const bool is_editing = is_focused && st.IsEditingRow(box.index);
+        ui::OverlaySettingsRowItem item{};
+        item.label = r.label;
+        item.is_header = (r.kind == ui::Row::Kind::Header);
+        item.is_link = r.IsLink();
+        item.is_expander = (r.kind == ui::Row::Kind::Expander);
+        item.expanded = r.expanded;
+        item.is_value = (r.kind == ui::Row::Kind::Value);
+        item.focused = is_focused;
+        item.editing = is_editing;
+        item.enabled = r.enabled;
+        item.indent = r.indent;
+        if (!r.badges.empty())
+        {
+            item.badge_text = r.badges.front();
+        }
+        if (r.kind == ui::Row::Kind::Value && r.get)
+        {
+            const int val = r.get();
+            item.value_text = r.ValueText(val);
+            item.show_arrows = is_editing || !r.toggle;
+            if (r.slider && r.max > r.min)
+            {
+                item.slider_fraction = core::math::Clamp(static_cast<float>(val - r.min) /
+                                                             static_cast<float>(r.max - r.min),
+                                                         0.0F, 1.0F);
+            }
+        }
+        else if (box.has_detail_text)
+        {
+            item.value_text = box.detail_text;
+        }
+        else if (r.detail)
+        {
+            item.value_text = r.detail();
+        }
+        out.rows.push_back(std::move(item));
+    }
+
+    const float list_h = lay.list.H();
+    if (lay.content_h > list_h + 1.0F && list_h > 0.0F)
+    {
+        out.show_scrollbar = true;
+        out.visible_fraction = core::math::Clamp(list_h / lay.content_h, 0.12F, 1.0F);
+        const float max_scroll = std::max(1.0F, lay.content_h - list_h);
+        out.scroll_fraction = core::math::Clamp(st.CurrentFrame().scroll / max_scroll, 0.0F, 1.0F);
+    }
+
+    if (st.dialog)
+    {
+        out.dialog_open = true;
+        out.dialog_title = "Confirm";
+        out.dialog_body = st.dialog_text;
+        out.dialog_cancel_label = st.dialog_labels[0].empty() ? "Cancel" : st.dialog_labels[0];
+        out.dialog_confirm_label = st.dialog_labels[1].empty() ? "Confirm" : st.dialog_labels[1];
+        out.dialog_focused_btn = st.dialog_btn;
+    }
+    return out;
+}
+
 void DrawMainMenuShell(OverlayState& ov)
 {
     if (ov.menu_alpha <= kMinVisibleAlpha || ov.active_backend == nullptr)
@@ -1420,8 +1552,48 @@ void DrawMainMenuShell(OverlayState& ov)
     {
         return;
     }
-    ui::Draw(canvas, model, ov.menu, ActiveDevice(ov), ov.bindings, ov.menu_alpha,
-             ov.localization.Text("title.settings", "Settings"), ActiveTheme(ov));
+    const ui::UITheme ui_theme = ActiveTheme(ov);
+    const std::string_view title = ov.localization.Text("title.settings", "Settings");
+    const bool use_rmlui = ui::IsRmlUiOverlayAvailable() && !ov.cfg.host.vanilla &&
+                           !model.IsGridPage() && !ov.menu.Previewing() && !ov.menu.search_typing;
+    if (use_rmlui)
+    {
+        if (!ov.rml_texture_bridge)
+        {
+            ov.rml_texture_bridge = std::make_unique<ui::GameUiTextureBridge>();
+        }
+        const runtime::BakedUISkin* baked = ov.skin_atlas.BakedSkin();
+        if (ov.rml_bound_skin != baked)
+        {
+            ov.rml_texture_bridge->SetBakedSkin(baked);
+            ov.rml_bound_skin = baked;
+        }
+        if (!ov.rml_overlay_host)
+        {
+            ov.rml_overlay_host = std::make_unique<ui::OverlayHost>();
+        }
+        if (!ov.rml_overlay_host->IsInitialized())
+        {
+            ov.rml_overlay_host->SetTextureBridge(ov.rml_texture_bridge.get());
+            if (ov.rml_overlay_host->Initialize(canvas.Frame(), "settings_overlay"))
+            {
+                ov.rml_settings_loaded =
+                    ov.rml_overlay_host->LoadDocument(ui::kSettingsOverlayRmlPath);
+            }
+        }
+        if (ov.rml_overlay_host->IsInitialized() && ov.rml_settings_loaded)
+        {
+            ov.rml_overlay_host->SetVanillaMode(ov.cfg.host.vanilla);
+            ov.rml_overlay_host->SetActive(true);
+            const ui::Layout lay = ui::ComputeLayout(canvas, model, ov.menu, ui_theme);
+            const ui::OverlaySettingsViewState view =
+                BuildRmlSettingsViewState(canvas, model, ov.menu, lay, title, ov.menu_alpha);
+            ov.rml_overlay_host->SyncSettingsOverlay(view);
+            ov.rml_overlay_host->Render(*ov.active_backend, canvas.Frame(), ov.window_focused);
+            return;
+        }
+    }
+    ui::Draw(canvas, model, ov.menu, ActiveDevice(ov), ov.bindings, ov.menu_alpha, title, ui_theme);
 }
 
 namespace

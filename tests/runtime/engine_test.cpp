@@ -1639,6 +1639,29 @@ void CheckVsyncLock()
     // Hardware VSync must never skip idle presents even when next VBlank is within 1.5 ms.
     CHECK(!platform::ShouldSkipIdleForVBlank(true, 0U, true, 500'000));
     CHECK(platform::ShouldSkipIdleForVBlank(false, 0U, true, 500'000));
+
+    // A single bounded transient wake miss (+2.0 ms late, -2.0 ms early on 144 Hz) recovers
+    // smoothly without triggering 8-frame settling.
+    {
+        platform::DisplayCadence transient;
+        constexpr std::int64_t kTransientMissNs = 2'000'000;
+        const auto s0 = transient.Step(kPeriodNs + kTransientMissNs, kPeriodNs, vblank_ns, 0);
+        const auto s1 = transient.Step(kPeriodNs - kTransientMissNs, kPeriodNs, vblank_ns, 0);
+        const auto s2 = transient.Step(kPeriodNs + kWakeErrorNs, kPeriodNs, vblank_ns, 0);
+        CHECK(s0 == kPeriodNs);
+        CHECK(s1 == kPeriodNs);
+        CHECK(s2 == kPeriodNs);
+    }
+
+    // Two consecutive misses or an unbounded spike (>3.0 ms) must repay phase error and settle.
+    {
+        platform::DisplayCadence spike;
+        constexpr std::int64_t kLargeSpikeNs = 4'000'000;
+        const auto s0 = spike.Step(kPeriodNs + kLargeSpikeNs, kPeriodNs, vblank_ns, 0);
+        const auto s1 = spike.Step(kPeriodNs + kWakeErrorNs, kPeriodNs, vblank_ns, 0);
+        CHECK(s0 == kPeriodNs + kLargeSpikeNs);
+        CHECK(s1 == kPeriodNs + kWakeErrorNs);
+    }
 }
 
 void CheckNonBlockingRewind()
@@ -2350,39 +2373,7 @@ void CheckModernUIOptionsRoundTrip()
     const fs::path file = folder / "ui-opts.toml";
 
     Settings defaults{};
-    CHECK(defaults.layout_style == kUILayoutModern);
-    CHECK(defaults.theme_style == kUIThemeMidnightSlate);
     CHECK(defaults.motion_feel == kUIMotionCrisp);
-
-    constexpr std::array<std::pair<std::string_view, int>, 4> kLayouts = {{
-        {"modern", kUILayoutModern},
-        {"compact", kUILayoutCompact},
-        {"handheld", kUILayoutHandheld},
-        {"classic", kUILayoutClassic},
-    }};
-    for (const auto& [name, value] : kLayouts)
-    {
-        Settings s{};
-        CHECK(ApplySettingAssignment(s, std::format("ui.layout_style={}", name)));
-        CHECK(s.layout_style == value);
-        CHECK(SaveSettings(file, s));
-        CHECK(ReadSettings(file).layout_style == value);
-    }
-
-    constexpr std::array<std::pair<std::string_view, int>, 4> kThemes = {{
-        {"midnight_slate", kUIThemeMidnightSlate},
-        {"chrysm_azure", kUIThemeChrysmAzure},
-        {"warm_paper", kUIThemeWarmPaper},
-        {"high_contrast", kUIThemeHighContrast},
-    }};
-    for (const auto& [name, value] : kThemes)
-    {
-        Settings s{};
-        CHECK(ApplySettingAssignment(s, std::format("ui.theme_style={}", name)));
-        CHECK(s.theme_style == value);
-        CHECK(SaveSettings(file, s));
-        CHECK(ReadSettings(file).theme_style == value);
-    }
 
     constexpr std::array<std::pair<std::string_view, int>, 3> kMotions = {{
         {"instant", kUIMotionInstant},
@@ -2398,13 +2389,12 @@ void CheckModernUIOptionsRoundTrip()
         CHECK(ReadSettings(file).motion_feel == value);
     }
 
+    // Legacy layout_style / theme_style keys in older settings.toml files are silently ignored.
     std::ofstream(file) << "schema_version = 1\n[display.hud]\n"
-                        << "layout_style = \"invalid\"\n"
-                        << "theme_style = \"invalid\"\n"
+                        << "layout_style = \"classic\"\n"
+                        << "theme_style = \"midnight_slate\"\n"
                         << "motion_feel = \"invalid\"\n";
     const Settings fallback = ReadSettings(file);
-    CHECK(fallback.layout_style == kUILayoutModern);
-    CHECK(fallback.theme_style == kUIThemeMidnightSlate);
     CHECK(fallback.motion_feel == kUIMotionCrisp);
 
     Settings invalid{};

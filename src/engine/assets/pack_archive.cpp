@@ -151,6 +151,8 @@ struct PackArchive::State
                                core::memory::StringSet& directory_set);
     [[nodiscard]] bool AddPath(std::string_view name, zip_uint64_t index, std::uint64_t size,
                                core::memory::StringSet& directory_set);
+    void AddNormalizedPath(std::string path, zip_uint64_t index, std::uint64_t size,
+                           core::memory::StringSet& directory_set);
     [[nodiscard]] bool SortAndCheck(core::memory::StringSet& directory_set);
 
     [[nodiscard]] const File* FindFile(std::string_view path) const
@@ -211,7 +213,7 @@ bool PackArchive::State::AddFile(zip_uint64_t index, const PackLimits& limits, s
     }
     const std::string_view name = status.name;
     const bool directory = name.ends_with('/');
-    const auto path = Normalize(directory ? name.substr(0, name.size() - 1U) : name);
+    auto path = Normalize(directory ? name.substr(0, name.size() - 1U) : name);
     if (!path)
     {
         return false;
@@ -244,7 +246,22 @@ bool PackArchive::State::AddFile(zip_uint64_t index, const PackLimits& limits, s
         }
         total += status.size;
     }
-    return AddPath(name, index, status.size, directory_set);
+    AddNormalizedPath(std::move(*path), index, status.size, directory_set);
+    return true;
+}
+
+void PackArchive::State::AddNormalizedPath(std::string path, zip_uint64_t index, std::uint64_t size,
+                                           core::memory::StringSet& directory_set)
+{
+    for (auto slash = path.find('/'); slash != std::string::npos; slash = path.find('/', slash + 1))
+    {
+        const std::string_view dir(path.data(), slash);
+        if (!directory_set.contains(dir))
+        {
+            directory_set.emplace(dir);
+        }
+    }
+    files.push_back({.path = std::move(path), .index = index, .size = size});
 }
 
 bool PackArchive::State::AddPath(std::string_view name, zip_uint64_t index, std::uint64_t size,
@@ -255,16 +272,7 @@ bool PackArchive::State::AddPath(std::string_view name, zip_uint64_t index, std:
     {
         return false;
     }
-    for (auto slash = path->find('/'); slash != std::string::npos;
-         slash = path->find('/', slash + 1))
-    {
-        const std::string_view dir(path->data(), slash);
-        if (!directory_set.contains(dir))
-        {
-            directory_set.emplace(dir);
-        }
-    }
-    files.push_back({.path = std::move(*path), .index = index, .size = size});
+    AddNormalizedPath(std::move(*path), index, size, directory_set);
     return true;
 }
 
@@ -372,22 +380,24 @@ std::vector<std::string_view> PackArchive::Files() const
 
 PackEntry PackArchive::Find(std::string_view path) const
 {
-    const auto key = Normalize(path);
+    const NormalizedKey key(path);
     if (!key)
     {
         return PackEntry::Missing;
     }
-    if (m_state->FindFile(*key))
+    const std::string_view key_view = key.View();
+    if (m_state->FindFile(key_view))
     {
         return PackEntry::File;
     }
-    if (std::ranges::binary_search(m_state->directories, *key))
+    if (std::ranges::binary_search(m_state->directories, key_view))
     {
         return PackEntry::Directory;
     }
-    for (auto slash = key->find('/'); slash != std::string::npos; slash = key->find('/', slash + 1))
+    for (auto slash = key_view.find('/'); slash != std::string_view::npos;
+         slash = key_view.find('/', slash + 1))
     {
-        if (m_state->FindFile(std::string_view(*key).substr(0, slash)))
+        if (m_state->FindFile(key_view.substr(0, slash)))
         {
             return PackEntry::Hidden;
         }
@@ -397,8 +407,8 @@ PackEntry PackArchive::Find(std::string_view path) const
 
 std::optional<std::uint64_t> PackArchive::FileSize(std::string_view path) const
 {
-    const auto key = Normalize(path);
-    const File* file = key ? m_state->FindFile(*key) : nullptr;
+    const NormalizedKey key(path);
+    const File* file = key ? m_state->FindFile(key.View()) : nullptr;
     return file ? std::optional(file->size) : std::nullopt;
 }
 
@@ -472,18 +482,29 @@ std::optional<std::size_t> PackArchive::State::ReadFile(const File& file, std::u
         }
         position = offset;
     }
-    constexpr std::size_t kChunk = 16UZ * 1024;
-    std::array<std::byte, kChunk> skip;
+    if (position < offset)
+    {
+        constexpr std::size_t kSkipChunk = 16UZ * 1024;
+        std::array<std::byte, kSkipChunk> skip;
+        while (position < offset)
+        {
+            const auto got = zip_fread(stream.get(), skip.data(),
+                                       std::min<std::uint64_t>(offset - position, kSkipChunk));
+            if (got <= 0)
+            {
+                stream.reset();
+                return std::nullopt;
+            }
+            position += static_cast<std::uint64_t>(got);
+        }
+    }
     const auto end = offset + count;
     while (position < end)
     {
-        const auto dest = position < offset
-                              ? std::span<std::byte>(skip)
-                              : out.subspan(static_cast<std::size_t>(position - offset));
-        const auto remaining = (position < offset ? offset : end) - position;
+        const auto dest = out.subspan(static_cast<std::size_t>(position - offset));
+        const auto remaining = end - position;
         const auto got =
-            zip_fread(stream.get(), dest.data(),
-                      std::min<std::uint64_t>(remaining, std::min(dest.size(), kChunk)));
+            zip_fread(stream.get(), dest.data(), std::min<std::uint64_t>(remaining, dest.size()));
         if (got <= 0)
         {
             stream.reset();
@@ -507,16 +528,16 @@ std::optional<std::size_t> PackArchive::State::ReadFile(const File& file, std::u
 std::optional<std::vector<std::byte>> PackArchive::ReadAll(std::string_view path,
                                                            std::size_t limit) const
 {
-    const auto key = Normalize(path);
-    const File* file = key ? m_state->FindFile(*key) : nullptr;
+    const NormalizedKey key(path);
+    const File* file = key ? m_state->FindFile(key.View()) : nullptr;
     return file ? m_state->ReadAllFile(*file, limit) : std::nullopt;
 }
 
 std::optional<std::size_t> PackArchive::Read(std::string_view path, std::uint64_t offset,
                                              std::span<std::byte> out) const
 {
-    const auto key = Normalize(path);
-    const File* file = key ? m_state->FindFile(*key) : nullptr;
+    const NormalizedKey key(path);
+    const File* file = key ? m_state->FindFile(key.View()) : nullptr;
     return file ? m_state->ReadFile(*file, offset, out) : std::nullopt;
 }
 

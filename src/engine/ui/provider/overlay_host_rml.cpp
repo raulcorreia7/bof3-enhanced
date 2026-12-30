@@ -1,22 +1,64 @@
+#include "engine/core/math/hash.h"
 #include "engine/ui/provider/game_ui_texture_bridge.h"
 #include "engine/ui/provider/overlay_rml_internal.h"
 #include "engine/ui/toolkit/font_atlas.h"
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 namespace ui
 {
-
-#if defined(UI_HAS_RMLUI)
-
 namespace
 {
+
+constexpr float kLayoutFrameWidthFrac = 0.90F;
+
+[[nodiscard]] Rect ResolveSafePanel(const UIFrame& frame, bool handheld) noexcept
+{
+    return ComputeMenuPanelRect(frame, handheld, false, 1.0F, kLayoutFrameWidthFrac);
+}
+
+[[nodiscard]] bool RefreshFrameMetrics(OverlayResolutionSpec& res, Rect& safe_panel, bool& handheld,
+                                       const UIFrame& frame) noexcept
+{
+    const OverlayResolutionSpec next_res = ResolveOverlayResolution(frame);
+    const bool next_handheld = IsHandheldViewport(frame);
+    const Rect next_safe = ResolveSafePanel(frame, next_handheld);
+    const bool changed = res.platform_width != next_res.platform_width ||
+                         res.platform_height != next_res.platform_height ||
+                         std::fabs(res.dp_ratio - next_res.dp_ratio) > 1e-4F ||
+                         std::fabs(res.client_width - next_res.client_width) > 0.5F ||
+                         std::fabs(res.client_height - next_res.client_height) > 0.5F ||
+                         handheld != next_handheld ||
+                         std::fabs(safe_panel.x0 - next_safe.x0) > 0.5F ||
+                         std::fabs(safe_panel.y0 - next_safe.y0) > 0.5F ||
+                         std::fabs(safe_panel.x1 - next_safe.x1) > 0.5F ||
+                         std::fabs(safe_panel.y1 - next_safe.y1) > 0.5F;
+    if (!changed)
+    {
+        return false;
+    }
+    res = next_res;
+    handheld = next_handheld;
+    safe_panel = next_safe;
+    return true;
+}
+
+[[nodiscard]] std::string BodyClassesFor(bool handheld)
+{
+    return handheld ? std::string{"ui-root layout-handheld"} : std::string{"ui-root"};
+}
+
+#if defined(UI_HAS_RMLUI)
 
 struct RmlGlobalRuntime
 {
@@ -82,12 +124,10 @@ class ScopedHostBindings
 {
 public:
     ScopedHostBindings(RmlGlobalRuntime& runtime, OverlayFileLoader loader,
-                       GameUiTextureBridge* texture_bridge, const std::string& theme_tokens_rcss,
-                       double elapsed) noexcept
+                       GameUiTextureBridge* texture_bridge, double elapsed) noexcept
         : m_runtime(runtime)
     {
         m_runtime.files.SetLoader(loader);
-        m_runtime.files.SetVirtualThemeTokensRcss(theme_tokens_rcss);
         m_runtime.font.SetFileLoader(loader);
         m_runtime.render.SetTextureBridge(texture_bridge);
         m_runtime.system.SetElapsed(elapsed);
@@ -114,595 +154,999 @@ private:
     return std::string{buf};
 }
 
-void ApplyBindingToDocument(Rml::ElementDocument* doc, const OverlayStyleBinding& binding)
+[[nodiscard]] std::string PctString(float pct)
+{
+    char buf[32];
+    std::snprintf(buf, sizeof(buf), "%.1f%%", std::clamp(pct, 0.0F, 100.0F));
+    return std::string{buf};
+}
+
+[[nodiscard]] std::string EscapeRml(std::string_view raw)
+{
+    std::string out;
+    out.reserve(raw.size() + 8U);
+    for (const char ch : raw)
+    {
+        switch (ch)
+        {
+        case '&':
+            out.append("&amp;");
+            break;
+        case '<':
+            out.append("&lt;");
+            break;
+        case '>':
+            out.append("&gt;");
+            break;
+        case '"':
+            out.append("&quot;");
+            break;
+        default:
+            out.push_back(ch);
+            break;
+        }
+    }
+    return out;
+}
+
+void ApplyFrameToDocument(Rml::ElementDocument* doc, const std::string& body_classes,
+                          const Rect& safe_panel)
 {
     if (doc == nullptr)
     {
         return;
     }
-    doc->SetAttribute("class", Rml::String{binding.body_classes});
+    doc->SetAttribute("class", Rml::String{body_classes});
     if (Rml::Element* safe = doc->GetElementById("overlay-safe-zone"))
     {
-        safe->SetProperty("left", DpString(binding.safe_panel.x0));
-        safe->SetProperty("top", DpString(binding.safe_panel.y0));
-        safe->SetProperty("width", DpString(binding.safe_panel.W()));
-        safe->SetProperty("height", DpString(binding.safe_panel.H()));
+        safe->SetProperty("left", DpString(safe_panel.x0));
+        safe->SetProperty("top", DpString(safe_panel.y0));
+        safe->SetProperty("width", DpString(safe_panel.W()));
+        safe->SetProperty("height", DpString(safe_panel.H()));
     }
 }
 
-class RmlUiOverlayHost final : public IOverlayHost
+void SetHiddenClass(Rml::Element* el, bool hidden)
 {
-public:
-    RmlUiOverlayHost() = default;
-
-    ~RmlUiOverlayHost() override { Shutdown(); }
-
-    RmlUiOverlayHost(const RmlUiOverlayHost&) = delete;
-    RmlUiOverlayHost& operator=(const RmlUiOverlayHost&) = delete;
-
-    void SetFileLoader(OverlayFileLoader loader) noexcept override
+    if (el != nullptr)
     {
-        m_file_loader = loader;
-        m_default_texture_bridge.SetFileLoader(loader);
+        el->SetClass("is-hidden", hidden);
     }
+}
 
-    void SetTextureBridge(GameUiTextureBridge* bridge) noexcept override
+void ApplyOptionalPanelRect(Rml::Element* el, const Rect& rect, const Rect& origin)
+{
+    if (el == nullptr || rect.Empty())
     {
-        m_external_texture_bridge = bridge;
-        m_last_bridge_revision = 0U;
-        ++m_content_generation;
-        if (m_initialized && m_context != nullptr)
-        {
-            auto& runtime = GlobalRmlRuntime();
-            std::scoped_lock lock{runtime.mutex};
-            Rml::ReleaseTextures();
-        }
+        return;
     }
+    el->SetProperty("left", DpString(rect.x0 - origin.x0));
+    el->SetProperty("top", DpString(rect.y0 - origin.y0));
+    el->SetProperty("width", DpString(rect.W()));
+    el->SetProperty("height", DpString(rect.H()));
+}
 
-    void SetReplacementGate(OverlayReplacementGate gate) noexcept override
+[[nodiscard]] std::uint64_t FingerprintSettingsState(const OverlaySettingsViewState& s) noexcept
+{
+    std::uint64_t h = core::hash::kFnv1a64OffsetBasis;
+    const auto mix_u64 = [&h](std::uint64_t v) noexcept
+    { h = (h ^ v) * core::hash::kFnv1a64Prime; };
+    const auto mix_str = [&mix_u64](std::string_view str) noexcept
     {
-        m_replacement_gate = gate;
-        m_replacement_gate_active = true;
-        ++m_content_generation;
-    }
-
-    void ClearReplacementGate() noexcept override
+        mix_u64(str.size());
+        for (const char ch : str)
+        {
+            mix_u64(static_cast<unsigned char>(ch));
+        }
+    };
+    const auto mix_rect = [&mix_u64](const Rect& r) noexcept
     {
-        m_replacement_gate = OverlayReplacementGate{};
-        m_replacement_gate_active = false;
-        ++m_content_generation;
-    }
+        mix_u64(static_cast<std::uint64_t>(std::lround(r.x0)));
+        mix_u64(static_cast<std::uint64_t>(std::lround(r.y0)));
+        mix_u64(static_cast<std::uint64_t>(std::lround(r.x1)));
+        mix_u64(static_cast<std::uint64_t>(std::lround(r.y1)));
+    };
 
-    void SetVanillaMode(bool enabled) noexcept override
+    mix_str(s.title);
+    mix_str(s.help_text);
+    mix_str(s.breadcrumb);
+    mix_str(s.footer_text);
+    mix_rect(s.help_bar_rect);
+    mix_rect(s.rail_rect);
+    mix_rect(s.list_frame_rect);
+    mix_rect(s.footer_rect);
+    mix_u64(static_cast<std::uint64_t>(std::lround(s.scroll_fraction * 1000.0F)));
+    mix_u64(static_cast<std::uint64_t>(std::lround(s.visible_fraction * 1000.0F)));
+    mix_u64(static_cast<std::uint64_t>(std::lround(s.opacity * 255.0F)));
+    mix_u64(static_cast<std::uint64_t>(s.show_scrollbar) |
+            (static_cast<std::uint64_t>(s.in_subpage) << 1U) |
+            (static_cast<std::uint64_t>(s.in_tabs) << 2U) |
+            (static_cast<std::uint64_t>(s.dialog_open) << 3U));
+    if (s.dialog_open)
     {
-        if (m_vanilla_mode == enabled)
-        {
-            return;
-        }
-        m_vanilla_mode = enabled;
-        ++m_content_generation;
+        mix_str(s.dialog_title);
+        mix_str(s.dialog_body);
+        mix_str(s.dialog_cancel_label);
+        mix_str(s.dialog_confirm_label);
+        mix_u64(static_cast<std::uint64_t>(s.dialog_focused_btn));
     }
-
-    [[nodiscard]] bool IsVanillaMode() const noexcept override { return m_vanilla_mode; }
-
-    [[nodiscard]] bool Initialize(std::int32_t viewport_width, std::int32_t viewport_height,
-                                  std::string_view context_name) override
+    mix_u64(s.tabs.size());
+    for (const OverlaySettingsTabItem& tab : s.tabs)
     {
-        if (m_initialized)
-        {
-            Shutdown();
-        }
-        auto& runtime = GlobalRmlRuntime();
-        std::scoped_lock lock{runtime.mutex};
-        if (!runtime.AcquireLocked())
-        {
-            return false;
-        }
-        const std::int32_t w = std::max(1, viewport_width);
-        const std::int32_t h = std::max(1, viewport_height);
-        Rml::String name = context_name.empty() ? Rml::String{"main"} : Rml::String{context_name};
-        if (Rml::GetContext(name) != nullptr)
-        {
-            name += "#" + std::to_string(runtime.next_context_id++);
-        }
-        ScopedHostBindings bindings{runtime, m_file_loader, ActiveTextureBridge(),
-                                    m_theme_tokens_rcss, m_elapsed};
-        m_context = Rml::CreateContext(name, Rml::Vector2i{w, h});
-        if (m_context == nullptr)
-        {
-            runtime.ReleaseLocked();
-            return false;
-        }
-        m_context_name = std::move(name);
-        m_viewport_width = w;
-        m_viewport_height = h;
-        m_last_bridge_revision = ActiveTextureBridge()->Revision();
-        m_context->SetDensityIndependentPixelRatio(m_dp_ratio);
-        m_initialized = true;
-        ++m_content_generation;
-        return true;
+        mix_str(tab.id);
+        mix_str(tab.label);
+        mix_str(tab.icon_class);
+        mix_u64(static_cast<std::uint64_t>(tab.active) |
+                (static_cast<std::uint64_t>(tab.focused) << 1U) |
+                (static_cast<std::uint64_t>(tab.hovered) << 2U));
     }
-
-    void Shutdown() noexcept override
+    mix_u64(s.rows.size());
+    for (const OverlaySettingsRowItem& row : s.rows)
     {
-        if (!m_initialized)
-        {
-            return;
-        }
-        auto& runtime = GlobalRmlRuntime();
-        std::scoped_lock lock{runtime.mutex};
-        if (m_context != nullptr)
-        {
-            ScopedHostBindings bindings{runtime, m_file_loader, ActiveTextureBridge(),
-                                        m_theme_tokens_rcss, m_elapsed};
-            m_context->UnloadAllDocuments();
-            Rml::RemoveContext(m_context_name);
-            m_context = nullptr;
-        }
-        m_context_name.clear();
-        m_initialized = false;
-        ++m_content_generation;
-        runtime.ReleaseLocked();
+        mix_str(row.label);
+        mix_str(row.value_text);
+        mix_str(row.badge_text);
+        mix_u64(static_cast<std::uint64_t>(std::lround(row.slider_fraction * 1000.0F)));
+        mix_u64(static_cast<std::uint64_t>(row.is_header) |
+                (static_cast<std::uint64_t>(row.is_link) << 1U) |
+                (static_cast<std::uint64_t>(row.is_expander) << 2U) |
+                (static_cast<std::uint64_t>(row.expanded) << 3U) |
+                (static_cast<std::uint64_t>(row.is_value) << 4U) |
+                (static_cast<std::uint64_t>(row.focused) << 5U) |
+                (static_cast<std::uint64_t>(row.editing) << 6U) |
+                (static_cast<std::uint64_t>(row.enabled) << 7U) |
+                (static_cast<std::uint64_t>(row.show_arrows) << 8U) |
+                (static_cast<std::uint64_t>(row.indent) << 9U));
     }
+    return h;
+}
 
-    [[nodiscard]] bool IsInitialized() const noexcept override { return m_initialized; }
-
-    void Resize(std::int32_t viewport_width, std::int32_t viewport_height) override
+[[nodiscard]] std::string BuildTabsInnerRml(const std::vector<OverlaySettingsTabItem>& tabs)
+{
+    std::string html;
+    html.reserve(tabs.size() * 128U);
+    for (const OverlaySettingsTabItem& tab : tabs)
     {
-        if (!m_initialized || m_context == nullptr)
+        html += "<div class=\"ui-tab";
+        if (tab.active)
         {
-            return;
+            html += " is-active";
         }
-        const std::int32_t w = std::max(1, viewport_width);
-        const std::int32_t h = std::max(1, viewport_height);
-        if (m_viewport_width == w && m_viewport_height == h)
+        if (tab.hovered && !tab.active)
         {
-            return;
+            html += " is-hovered";
         }
-        auto& runtime = GlobalRmlRuntime();
-        std::scoped_lock lock{runtime.mutex};
-        m_context->SetDimensions(Rml::Vector2i{w, h});
-        m_viewport_width = w;
-        m_viewport_height = h;
-        ++m_content_generation;
+        html += "\"><span class=\"ui-tab-icon-slot ";
+        if (tab.focused)
+        {
+            html += "ui-tab-cursor";
+        }
+        else if (!tab.icon_class.empty())
+        {
+            html += EscapeRml(tab.icon_class);
+        }
+        else
+        {
+            html += "ui-tab-icon-play";
+        }
+        html += "\"></span><span class=\"ui-tab-label\">";
+        html += EscapeRml(tab.label);
+        html += "</span></div>";
     }
+    return html;
+}
 
-    void SetDensityIndependentPixelRatio(float dp_ratio) override
+[[nodiscard]] std::string BuildRowsInnerRml(const std::vector<OverlaySettingsRowItem>& rows)
+{
+    std::string html;
+    html.reserve(rows.size() * 200U);
+    for (const OverlaySettingsRowItem& row : rows)
     {
-        constexpr float kMinDpRatio = 0.25F;
-        constexpr float kMaxDpRatio = 8.0F;
-        const float clamped = (dp_ratio > 0.0F && std::isfinite(dp_ratio))
-                                  ? std::clamp(dp_ratio, kMinDpRatio, kMaxDpRatio)
-                                  : 1.0F;
-        if (std::fabs(m_dp_ratio - clamped) <= 1e-4F)
+        if (row.is_header)
         {
-            return;
+            html += "<div class=\"ui-row-header\">";
+            html += EscapeRml(row.label);
+            html += "</div>";
+            continue;
         }
-        m_dp_ratio = clamped;
-        if (!m_initialized || m_context == nullptr)
+        html += "<div class=\"ui-row";
+        if (row.focused)
         {
-            return;
+            html += " is-focused";
         }
-        auto& runtime = GlobalRmlRuntime();
-        std::scoped_lock lock{runtime.mutex};
-        m_context->SetDensityIndependentPixelRatio(m_dp_ratio);
-        ++m_content_generation;
+        if (row.editing)
+        {
+            html += " is-editing";
+        }
+        if (!row.enabled)
+        {
+            html += " is-disabled";
+        }
+        html += "\">";
+        html += "<span class=\"ui-row-cursor-slot";
+        if (row.focused)
+        {
+            html += " is-visible";
+        }
+        html += "\"></span>";
+        html += "<span class=\"ui-row-label\">";
+        if (row.indent > 0U)
+        {
+            html.append(static_cast<std::size_t>(row.indent) * 2U, ' ');
+        }
+        html += EscapeRml(row.label);
+        if (!row.badge_text.empty())
+        {
+            html += "<span class=\"ui-row-badge\">";
+            html += EscapeRml(row.badge_text);
+            html += "</span>";
+        }
+        html += "</span>";
+        if (row.slider_fraction >= 0.0F)
+        {
+            html +=
+                "<span class=\"ui-row-slider\"><span class=\"ui-row-slider-fill\" style=\"width: ";
+            html += PctString(row.slider_fraction * 100.0F);
+            html += ";\"></span></span>";
+        }
+        const bool has_value_col = !row.value_text.empty() || row.is_link || row.is_expander;
+        if (has_value_col)
+        {
+            html += "<span class=\"ui-row-value\">";
+            if (row.show_arrows)
+            {
+                html += "<span class=\"ui-row-arrow\">&lt;</span> ";
+            }
+            html += EscapeRml(row.value_text);
+            if (row.show_arrows)
+            {
+                html += " <span class=\"ui-row-arrow\">&gt;</span>";
+            }
+            else if (row.is_link)
+            {
+                html += "<span class=\"ui-row-arrow\">-&gt;</span>";
+            }
+            else if (row.is_expander)
+            {
+                html += row.expanded ? "<span class=\"ui-row-arrow\">-</span>"
+                                     : "<span class=\"ui-row-arrow\">+</span>";
+            }
+            html += "</span>";
+        }
+        html += "</div>";
     }
+    return html;
+}
 
-    [[nodiscard]] float DensityIndependentPixelRatio() const noexcept override
+void SyncSettingsDocumentDom(Rml::ElementDocument* doc, const OverlaySettingsViewState& state,
+                             const Rect& safe_panel)
+{
+    if (doc == nullptr)
     {
-        return m_dp_ratio;
+        return;
     }
-
-    void AdvanceClock(double dt_seconds) noexcept override
+    const Rect origin = !state.help_bar_rect.Empty() ? safe_panel : Rect{};
+    if (!state.help_bar_rect.Empty())
     {
-        if (dt_seconds > 0.0)
+        // When ComputeLayout rects are supplied, align #overlay-safe-zone with the full layout
+        // bounding box so mouse hit-testing and RmlUi visuals align 1:1.
+        Rect bounds = state.help_bar_rect;
+        const auto grow = [&bounds](const Rect& r) noexcept
         {
-            m_elapsed += dt_seconds;
+            if (r.Empty())
+            {
+                return;
+            }
+            bounds.x0 = std::min(bounds.x0, r.x0);
+            bounds.y0 = std::min(bounds.y0, r.y0);
+            bounds.x1 = std::max(bounds.x1, r.x1);
+            bounds.y1 = std::max(bounds.y1, r.y1);
+        };
+        grow(state.rail_rect);
+        grow(state.list_frame_rect);
+        grow(state.footer_rect);
+        if (Rml::Element* safe = doc->GetElementById("overlay-safe-zone"))
+        {
+            safe->SetProperty("left", DpString(bounds.x0));
+            safe->SetProperty("top", DpString(bounds.y0));
+            safe->SetProperty("width", DpString(bounds.W()));
+            safe->SetProperty("height", DpString(bounds.H()));
         }
+        ApplyOptionalPanelRect(doc->GetElementById("help-bar"), state.help_bar_rect, bounds);
+        ApplyOptionalPanelRect(doc->GetElementById("sidebar-panel"), state.rail_rect, bounds);
+        ApplyOptionalPanelRect(doc->GetElementById("content-panel"), state.list_frame_rect, bounds);
+        ApplyOptionalPanelRect(doc->GetElementById("footer-bar"), state.footer_rect, bounds);
     }
+    (void)origin;
 
-    void MarkContentDirty() noexcept override { ++m_content_generation; }
-
-    [[nodiscard]] std::uint64_t ContentGeneration() const noexcept override
+    if (Rml::Element* help = doc->GetElementById("help-text"))
     {
-        return EffectiveContentGeneration();
+        help->SetInnerRML(EscapeRml(state.help_text));
     }
-
-    [[nodiscard]] bool LoadFontFace(std::string_view font_path, bool fallback_face) override
+    if (Rml::Element* title = doc->GetElementById("sidebar-title"))
     {
-        if (!m_initialized)
-        {
-            return false;
-        }
-        auto& runtime = GlobalRmlRuntime();
-        std::scoped_lock lock{runtime.mutex};
-        ScopedHostBindings bindings{runtime, m_file_loader, ActiveTextureBridge(),
-                                    m_theme_tokens_rcss, m_elapsed};
-        const bool ok = Rml::LoadFontFace(Rml::String{font_path}, fallback_face);
-        if (ok)
-        {
-            ++m_content_generation;
-        }
-        return ok;
+        title->SetInnerRML(
+            EscapeRml(state.title.empty() ? std::string_view{"Settings"} : state.title));
     }
-
-    [[nodiscard]] bool LoadFontMemory(std::span<const std::uint8_t> bytes, std::string_view family,
-                                      bool bold, bool fallback_face) override
+    if (Rml::Element* tab_list = doc->GetElementById("tab-list"))
     {
-        if (!m_initialized)
-        {
-            return false;
-        }
-        auto& runtime = GlobalRmlRuntime();
-        std::scoped_lock lock{runtime.mutex};
-        const auto weight = bold ? Rml::Style::FontWeight::Bold : Rml::Style::FontWeight::Normal;
-        const std::string key = std::string{family} + (bold ? "-Bold" : "-Regular");
-        const bool ok = runtime.font.RegisterFontMemory(
-            bytes, key, family, Rml::Style::FontStyle::Normal, weight, fallback_face);
-        if (ok)
-        {
-            ++m_content_generation;
-        }
-        return ok;
+        tab_list->SetInnerRML(BuildTabsInnerRml(state.tabs));
     }
-
-    [[nodiscard]] bool LoadEmbeddedModernFonts() override
+    if (Rml::Element* sub_hdr = doc->GetElementById("subpage-header"))
     {
-        const bool reg_ok =
-            LoadFontMemory(FontAtlas::EmbeddedModernRegularTtf(), "Modern", false, false);
-        const bool bold_ok =
-            LoadFontMemory(FontAtlas::EmbeddedModernBoldTtf(), "Modern", true, false);
-        return reg_ok && bold_ok;
+        SetHiddenClass(sub_hdr, !state.in_subpage || state.breadcrumb.empty());
+        if (state.in_subpage && !state.breadcrumb.empty())
+        {
+            sub_hdr->SetInnerRML(EscapeRml(state.breadcrumb));
+        }
     }
-
-    [[nodiscard]] bool LoadDocument(std::string_view document_path) override
+    if (Rml::Element* row_list = doc->GetElementById("row-list"))
     {
-        if (!m_initialized || m_context == nullptr || document_path.empty())
-        {
-            return false;
-        }
-        auto& runtime = GlobalRmlRuntime();
-        std::scoped_lock lock{runtime.mutex};
-        ScopedHostBindings bindings{runtime, m_file_loader, ActiveTextureBridge(),
-                                    m_theme_tokens_rcss, m_elapsed};
-        Rml::ElementDocument* doc = m_context->LoadDocument(Rml::String{document_path});
-        if (doc == nullptr)
-        {
-            return false;
-        }
-        ApplyBindingToDocument(doc, m_binding);
-        doc->Show();
-        ++m_content_generation;
-        return true;
+        row_list->SetInnerRML(BuildRowsInnerRml(state.rows));
     }
-
-    [[nodiscard]] bool LoadDocumentFromMemory(std::string_view document_markup) override
+    if (Rml::Element* track = doc->GetElementById("scrollbar-track"))
     {
-        if (!m_initialized || m_context == nullptr)
+        SetHiddenClass(track, !state.show_scrollbar);
+        if (state.show_scrollbar)
         {
-            return false;
+            if (Rml::Element* thumb = doc->GetElementById("scrollbar-thumb"))
+            {
+                const float vis_pct = std::clamp(state.visible_fraction * 100.0F, 12.0F, 100.0F);
+                const float top_pct =
+                    std::clamp(state.scroll_fraction, 0.0F, 1.0F) * (100.0F - vis_pct);
+                thumb->SetProperty("height", PctString(vis_pct));
+                thumb->SetProperty("top", PctString(top_pct));
+            }
         }
-        auto& runtime = GlobalRmlRuntime();
-        std::scoped_lock lock{runtime.mutex};
-        ScopedHostBindings bindings{runtime, m_file_loader, ActiveTextureBridge(),
-                                    m_theme_tokens_rcss, m_elapsed};
-        Rml::ElementDocument* doc = m_context->LoadDocumentFromMemory(Rml::String{document_markup});
-        if (doc == nullptr)
-        {
-            return false;
-        }
-        ApplyBindingToDocument(doc, m_binding);
-        doc->Show();
-        ++m_content_generation;
-        return true;
     }
-
-    void UnloadAllDocuments() override
+    if (Rml::Element* footer = doc->GetElementById("footer-bar"))
     {
-        if (!m_initialized || m_context == nullptr)
+        SetHiddenClass(footer, state.footer_text.empty());
+        if (!state.footer_text.empty())
         {
-            return;
+            footer->SetInnerRML(EscapeRml(state.footer_text));
         }
-        auto& runtime = GlobalRmlRuntime();
-        std::scoped_lock lock{runtime.mutex};
-        ScopedHostBindings bindings{runtime, m_file_loader, ActiveTextureBridge(),
-                                    m_theme_tokens_rcss, m_elapsed};
-        m_context->UnloadAllDocuments();
-        ++m_content_generation;
     }
-
-    void ApplyStyleBinding(const OverlayStyleBinding& binding) override
+    if (Rml::Element* backdrop = doc->GetElementById("confirm-modal-backdrop"))
     {
-        m_binding = binding;
-        m_theme_tokens_rcss = BuildThemeTokensRcss(binding);
-        if (!m_initialized || m_context == nullptr)
+        SetHiddenClass(backdrop, !state.dialog_open);
+        if (state.dialog_open)
         {
-            return;
-        }
-        auto& runtime = GlobalRmlRuntime();
-        std::scoped_lock lock{runtime.mutex};
-        const int doc_count = m_context->GetNumDocuments();
-        for (int i = 0; i < doc_count; ++i)
-        {
-            ApplyBindingToDocument(m_context->GetDocument(i), m_binding);
-        }
-        ++m_content_generation;
-    }
+            if (Rml::Element* mtitle = doc->GetElementById("confirm-modal-title"))
+            {
+                mtitle->SetInnerRML(EscapeRml(state.dialog_title.empty()
+                                                  ? std::string_view{"Confirm"}
+                                                  : std::string_view{state.dialog_title}));
+            }
+            if (Rml::Element* mbody = doc->GetElementById("confirm-modal-body"))
+            {
+                mbody->SetInnerRML(EscapeRml(state.dialog_body));
+            }
+            if (Rml::Element* actions = doc->GetElementById("confirm-modal-actions"))
+            {
+                const std::string_view cancel_lbl =
+                    state.dialog_cancel_label.empty() ? std::string_view{"Cancel"}
+                                                      : std::string_view{state.dialog_cancel_label};
+                const std::string_view confirm_lbl =
+                    state.dialog_confirm_label.empty()
+                        ? std::string_view{"Confirm"}
+                        : std::string_view{state.dialog_confirm_label};
+                std::string btn_html;
+                btn_html += "<div class=\"ui-modal-btn";
+                if (state.dialog_focused_btn == 0)
+                {
+                    btn_html += " is-focused";
+                }
+                btn_html += "\">";
+                if (state.dialog_focused_btn == 0)
+                {
+                    btn_html += "<span class=\"ui-modal-btn-cursor\"></span>";
+                }
+                btn_html += "<span>" + EscapeRml(cancel_lbl) + "</span></div>";
 
-    [[nodiscard]] std::string ActiveBodyClasses() const override
-    {
-        if (!m_initialized || m_context == nullptr)
-        {
-            return m_binding.body_classes;
+                btn_html += "<div class=\"ui-modal-btn";
+                if (state.dialog_focused_btn == 1)
+                {
+                    btn_html += " is-focused";
+                }
+                btn_html += "\">";
+                if (state.dialog_focused_btn == 1)
+                {
+                    btn_html += "<span class=\"ui-modal-btn-cursor\"></span>";
+                }
+                btn_html += "<span>" + EscapeRml(confirm_lbl) + "</span></div>";
+                actions->SetInnerRML(btn_html);
+            }
         }
-        auto& runtime = GlobalRmlRuntime();
-        std::scoped_lock lock{runtime.mutex};
-        if (m_context->GetNumDocuments() == 0)
-        {
-            return m_binding.body_classes;
-        }
-        Rml::ElementDocument* doc = m_context->GetDocument(0);
-        if (doc == nullptr)
-        {
-            return m_binding.body_classes;
-        }
-        return doc->GetAttribute<Rml::String>("class", "");
     }
+}
 
-    [[nodiscard]] std::int32_t MeasureTextWidth(std::string_view text,
-                                                std::int32_t font_size_px) const override
-    {
-        auto& runtime = GlobalRmlRuntime();
-        std::scoped_lock lock{runtime.mutex};
-        return runtime.font.MeasureUtf8(
-            text, std::clamp(font_size_px, detail::kMinFontSizePx, detail::kMaxFontSizePx));
-    }
+#endif
 
-    void UpdateAndRender(OverlayFrameOutput& out_frame) override
-    {
-        out_frame.ClearFrame();
-        if (!m_initialized || m_context == nullptr)
-        {
-            return;
-        }
-        const std::uint64_t effective_gen = EffectiveContentGeneration();
-        const bool bypass_authority =
-            m_vanilla_mode || m_binding.layout_style == UILayoutStyle::Classic ||
-            (m_replacement_gate_active &&
-             !m_replacement_gate.AllowsRmlUiRender(m_binding.layout_style));
-        if (bypass_authority)
-        {
-            // Strict zero-pixel bypass: native game UI owns the screen or Vanilla/Classic is
-            // active, so RmlUi must emit zero commands and zero pixels.
-            out_frame.cached_viewport_width = m_viewport_width;
-            out_frame.cached_viewport_height = m_viewport_height;
-            out_frame.cached_dp_ratio = m_dp_ratio;
-            out_frame.cached_content_generation = effective_gen;
-            out_frame.valid = true;
-            return;
-        }
-        auto& runtime = GlobalRmlRuntime();
-        std::scoped_lock lock{runtime.mutex};
-        if (m_context->GetNumDocuments() == 0)
-        {
-            out_frame.cached_viewport_width = m_viewport_width;
-            out_frame.cached_viewport_height = m_viewport_height;
-            out_frame.cached_dp_ratio = m_dp_ratio;
-            out_frame.cached_content_generation = effective_gen;
-            out_frame.valid = true;
-            return;
-        }
-        GameUiTextureBridge* bridge = ActiveTextureBridge();
-        const std::uint64_t bridge_rev = bridge->Revision();
-        if (bridge_rev != m_last_bridge_revision)
-        {
-            m_last_bridge_revision = bridge_rev;
-            Rml::ReleaseTextures();
-        }
-        ScopedHostBindings bindings{runtime, m_file_loader, bridge, m_theme_tokens_rcss, m_elapsed};
-        m_context->Update();
-        runtime.render.BeginFrame(out_frame);
-        m_context->Render();
-        runtime.render.EndFrame(m_viewport_width, m_viewport_height, effective_gen);
-        out_frame.cached_dp_ratio = m_dp_ratio;
-        runtime.font.PurgeRetiredTextures(m_context->GetRenderManager());
-    }
+} // namespace
 
-private:
+struct OverlayHost::Impl
+{
+    OverlayFileLoader file_loader{};
+    GameUiTextureBridge default_texture_bridge{};
+    GameUiTextureBridge* external_texture_bridge = nullptr;
+    OverlayResolutionSpec resolution{};
+    Rect safe_panel{};
+    bool handheld = false;
+    bool vanilla_mode = false;
+    bool active = true;
+    bool initialized = false;
+    double elapsed = 0.0;
+    std::uint64_t content_generation = 0U;
+    std::uint64_t last_bridge_revision = 0U;
+    std::uint64_t last_settings_fingerprint = 0U;
+    bool has_settings_fingerprint = false;
+    OverlayStack stack{};
+    OverlayFrameOutput frame_cache{};
+    OverlayTextureCache tex_cache{};
+    Backend* tex_cache_backend = nullptr;
+#if defined(UI_HAS_RMLUI)
+    Rml::String context_name;
+    Rml::Context* context = nullptr;
+#else
+    std::vector<std::string> fallback_documents;
+#endif
+
     [[nodiscard]] GameUiTextureBridge* ActiveTextureBridge() noexcept
     {
-        return m_external_texture_bridge != nullptr ? m_external_texture_bridge
-                                                    : &m_default_texture_bridge;
+        return external_texture_bridge != nullptr ? external_texture_bridge
+                                                  : &default_texture_bridge;
     }
 
     [[nodiscard]] const GameUiTextureBridge* ActiveTextureBridgeConst() const noexcept
     {
-        return m_external_texture_bridge != nullptr ? m_external_texture_bridge
-                                                    : &m_default_texture_bridge;
+        return external_texture_bridge != nullptr ? external_texture_bridge
+                                                  : &default_texture_bridge;
     }
 
-    [[nodiscard]] std::uint64_t EffectiveContentGeneration() const noexcept
+    [[nodiscard]] std::uint64_t EffectiveGeneration() const noexcept
     {
-        return m_content_generation + ActiveTextureBridgeConst()->Revision();
+        return content_generation + ActiveTextureBridgeConst()->Revision();
     }
 
-    OverlayFileLoader m_file_loader{};
-    GameUiTextureBridge m_default_texture_bridge{};
-    GameUiTextureBridge* m_external_texture_bridge = nullptr;
-    OverlayReplacementGate m_replacement_gate{};
-    bool m_replacement_gate_active = false;
-    bool m_vanilla_mode = false;
-    OverlayStyleBinding m_binding{};
-    std::string m_theme_tokens_rcss;
-    Rml::String m_context_name;
-    Rml::Context* m_context = nullptr;
-    double m_elapsed = 0.0;
-    std::int32_t m_viewport_width = 0;
-    std::int32_t m_viewport_height = 0;
-    float m_dp_ratio = 1.0F;
-    std::uint64_t m_content_generation = 0U;
-    std::uint64_t m_last_bridge_revision = 0U;
-    bool m_initialized = false;
-};
-
-class RmlUiOverlayProvider final : public IUIOverlayProvider
-{
-public:
-    RmlUiOverlayProvider() : m_host(std::make_unique<RmlUiOverlayHost>()) {}
-
-    ~RmlUiOverlayProvider() override { Shutdown(); }
-
-    [[nodiscard]] OverlayProviderKind Kind() const noexcept override
+    [[nodiscard]] bool ShouldBypass() const noexcept
     {
-        return OverlayProviderKind::RmlUi;
+        const bool stack_hidden = !stack.Empty() && stack.FocusedOverlay() == nullptr;
+        return vanilla_mode || !active || stack_hidden;
     }
 
-    [[nodiscard]] std::string_view Name() const noexcept override { return "rmlui"; }
-
-    [[nodiscard]] bool IsAvailable() const noexcept override { return true; }
-
-    void SetFileLoader(OverlayFileLoader loader) noexcept override
+    void Shutdown() noexcept
     {
-        m_host->SetFileLoader(loader);
-    }
-
-    void SetTextureBridge(GameUiTextureBridge* bridge) noexcept override
-    {
-        m_host->SetTextureBridge(bridge);
-        m_frame_cache.InvalidateCache();
-    }
-
-    void SetReplacementGate(OverlayReplacementGate gate) noexcept override
-    {
-        m_host->SetReplacementGate(gate);
-        m_frame_cache.InvalidateCache();
-    }
-
-    void ClearReplacementGate() noexcept override
-    {
-        m_host->ClearReplacementGate();
-        m_frame_cache.InvalidateCache();
-    }
-
-    void SetVanillaMode(bool enabled) noexcept override
-    {
-        m_host->SetVanillaMode(enabled);
-        m_frame_cache.InvalidateCache();
-    }
-
-    [[nodiscard]] bool IsVanillaMode() const noexcept override { return m_host->IsVanillaMode(); }
-
-    [[nodiscard]] bool Initialize(const UIFrame& frame) override
-    {
-        m_tex_cache_backend = nullptr;
-        m_binding = BuildOverlayStyleBinding(runtime::UISettings{}, frame);
-        m_host->SetDensityIndependentPixelRatio(m_binding.resolution.dp_ratio);
-        m_host->ApplyStyleBinding(m_binding);
-        if (!m_host->Initialize(m_binding.resolution.platform_width,
-                                m_binding.resolution.platform_height, "ui_overlay"))
+        if (tex_cache_backend != nullptr)
         {
-            return false;
+            tex_cache.Clear(*tex_cache_backend);
+            tex_cache_backend = nullptr;
         }
-        (void)m_host->LoadEmbeddedModernFonts();
-        m_frame_cache.InvalidateCache();
-        return true;
-    }
-
-    void Shutdown() noexcept override
-    {
-        if (m_tex_cache_backend != nullptr)
+        frame_cache.ClearFrame();
+        stack.Clear();
+        has_settings_fingerprint = false;
+        last_settings_fingerprint = 0U;
+#if defined(UI_HAS_RMLUI)
+        if (!initialized)
         {
-            m_tex_cache.Clear(*m_tex_cache_backend);
-            m_tex_cache_backend = nullptr;
-        }
-        m_frame_cache.ClearFrame();
-        m_stack.Clear();
-        m_host->Shutdown();
-    }
-
-    [[nodiscard]] bool IsInitialized() const noexcept override { return m_host->IsInitialized(); }
-
-    void ApplySettings(const runtime::UISettings& settings, const UIFrame& frame) override
-    {
-        m_binding = BuildOverlayStyleBinding(settings, frame);
-        m_host->SetDensityIndependentPixelRatio(m_binding.resolution.dp_ratio);
-        m_host->ApplyStyleBinding(m_binding);
-        m_frame_cache.InvalidateCache();
-    }
-
-    [[nodiscard]] const OverlayStyleBinding& StyleBinding() const noexcept override
-    {
-        return m_binding;
-    }
-
-    [[nodiscard]] bool LoadDocument(std::string_view document_path) override
-    {
-        return m_host->LoadDocument(document_path);
-    }
-
-    [[nodiscard]] bool LoadDocumentFromMemory(std::string_view document_markup) override
-    {
-        return m_host->LoadDocumentFromMemory(document_markup);
-    }
-
-    void UnloadAllDocuments() override
-    {
-        m_host->UnloadAllDocuments();
-        m_frame_cache.InvalidateCache();
-    }
-
-    void AdvanceClock(double dt_seconds) noexcept override { m_host->AdvanceClock(dt_seconds); }
-
-    void Render(Backend& backend, const UIFrame& frame, bool has_focus) override
-    {
-        if (m_tex_cache_backend != &backend)
-        {
-            if (m_tex_cache_backend != nullptr)
-            {
-                m_tex_cache.Clear(*m_tex_cache_backend);
-            }
-            m_tex_cache_backend = &backend;
-        }
-        // Always derive platform_res, dp_ratio, and safe_panel from client_res/safe, never
-        // game_res.
-        if (RefreshOverlayBindingForFrame(m_binding, frame))
-        {
-            m_host->SetDensityIndependentPixelRatio(m_binding.resolution.dp_ratio);
-            m_host->ApplyStyleBinding(m_binding);
-            m_frame_cache.InvalidateCache();
-        }
-        if (!m_stack.Empty() && m_stack.FocusedOverlay() == nullptr)
-        {
-            // Every stacked overlay is hidden: strict zero-pixel bypass and prune textures.
-            m_frame_cache.ClearFrame();
-            m_tex_cache.PruneMissing(backend, m_frame_cache);
             return;
         }
-        const OverlayResolutionSpec& res = m_binding.resolution;
-        EmitOverlayFrame(*m_host, m_frame_cache, backend, m_tex_cache, res.platform_width,
-                         res.platform_height, res.dp_ratio, has_focus);
+        auto& runtime = GlobalRmlRuntime();
+        std::scoped_lock lock{runtime.mutex};
+        if (context != nullptr)
+        {
+            ScopedHostBindings bindings{runtime, file_loader, ActiveTextureBridge(), elapsed};
+            context->UnloadAllDocuments();
+            Rml::RemoveContext(context_name);
+            context = nullptr;
+        }
+        context_name.clear();
+        initialized = false;
+        ++content_generation;
+        runtime.ReleaseLocked();
+#else
+        fallback_documents.clear();
+        initialized = false;
+#endif
     }
-
-    [[nodiscard]] OverlayStack& Stack() noexcept override { return m_stack; }
-
-    [[nodiscard]] const OverlayStack& Stack() const noexcept override { return m_stack; }
-
-    [[nodiscard]] const OverlayFrameOutput& LastFrame() const noexcept override
-    {
-        return m_frame_cache;
-    }
-
-private:
-    std::unique_ptr<RmlUiOverlayHost> m_host;
-    OverlayStyleBinding m_binding{};
-    OverlayStack m_stack{};
-    OverlayFrameOutput m_frame_cache{};
-    OverlayTextureCache m_tex_cache{};
-    Backend* m_tex_cache_backend = nullptr;
 };
 
-} // namespace
+OverlayHost::OverlayHost() : m_impl(std::make_unique<Impl>()) {}
+
+OverlayHost::~OverlayHost()
+{
+    Shutdown();
+}
+
+void OverlayHost::SetFileLoader(OverlayFileLoader loader) noexcept
+{
+    m_impl->file_loader = loader;
+    m_impl->default_texture_bridge.SetFileLoader(loader);
+}
+
+void OverlayHost::SetTextureBridge(GameUiTextureBridge* bridge) noexcept
+{
+    m_impl->external_texture_bridge = bridge;
+    m_impl->last_bridge_revision = 0U;
+    ++m_impl->content_generation;
+    m_impl->frame_cache.InvalidateCache();
+#if defined(UI_HAS_RMLUI)
+    if (m_impl->initialized && m_impl->context != nullptr)
+    {
+        auto& runtime = GlobalRmlRuntime();
+        std::scoped_lock lock{runtime.mutex};
+        Rml::ReleaseTextures();
+    }
+#endif
+}
+
+void OverlayHost::SetVanillaMode(bool enabled) noexcept
+{
+    if (m_impl->vanilla_mode == enabled)
+    {
+        return;
+    }
+    m_impl->vanilla_mode = enabled;
+    ++m_impl->content_generation;
+    m_impl->frame_cache.InvalidateCache();
+}
+
+bool OverlayHost::IsVanillaMode() const noexcept
+{
+    return m_impl->vanilla_mode;
+}
+
+void OverlayHost::SetActive(bool active) noexcept
+{
+    if (m_impl->active == active)
+    {
+        return;
+    }
+    m_impl->active = active;
+    ++m_impl->content_generation;
+    m_impl->frame_cache.InvalidateCache();
+}
+
+bool OverlayHost::IsActive() const noexcept
+{
+    return m_impl->active;
+}
+
+bool OverlayHost::Initialize(const UIFrame& frame, std::string_view context_name)
+{
+    if (m_impl->initialized)
+    {
+        Shutdown();
+    }
+    m_impl->resolution = ResolveOverlayResolution(frame);
+    m_impl->handheld = IsHandheldViewport(frame);
+    m_impl->safe_panel = ResolveSafePanel(frame, m_impl->handheld);
+#if defined(UI_HAS_RMLUI)
+    auto& runtime = GlobalRmlRuntime();
+    std::scoped_lock lock{runtime.mutex};
+    if (!runtime.AcquireLocked())
+    {
+        return false;
+    }
+    const std::int32_t w = std::max(1, m_impl->resolution.platform_width);
+    const std::int32_t h = std::max(1, m_impl->resolution.platform_height);
+    Rml::String name = context_name.empty() ? Rml::String{"overlay"} : Rml::String{context_name};
+    if (Rml::GetContext(name) != nullptr)
+    {
+        name += "#" + std::to_string(runtime.next_context_id++);
+    }
+    ScopedHostBindings bindings{runtime, m_impl->file_loader, m_impl->ActiveTextureBridge(),
+                                m_impl->elapsed};
+    m_impl->context = Rml::CreateContext(name, Rml::Vector2i{w, h});
+    if (m_impl->context == nullptr)
+    {
+        runtime.ReleaseLocked();
+        return false;
+    }
+    m_impl->context_name = std::move(name);
+    m_impl->last_bridge_revision = m_impl->ActiveTextureBridge()->Revision();
+    m_impl->context->SetDensityIndependentPixelRatio(m_impl->resolution.dp_ratio);
+    (void)runtime.font.RegisterFontMemory(FontAtlas::EmbeddedModernRegularTtf(), "Modern-Regular",
+                                          "Modern", Rml::Style::FontStyle::Normal,
+                                          Rml::Style::FontWeight::Normal, false);
+    (void)runtime.font.RegisterFontMemory(FontAtlas::EmbeddedModernBoldTtf(), "Modern-Bold",
+                                          "Modern", Rml::Style::FontStyle::Normal,
+                                          Rml::Style::FontWeight::Bold, false);
+    m_impl->initialized = true;
+    ++m_impl->content_generation;
+    m_impl->frame_cache.InvalidateCache();
+    return true;
+#else
+    (void)context_name;
+    m_impl->initialized = true;
+    ++m_impl->content_generation;
+    return true;
+#endif
+}
+
+void OverlayHost::Shutdown() noexcept
+{
+    m_impl->Shutdown();
+}
+
+bool OverlayHost::IsInitialized() const noexcept
+{
+    return m_impl->initialized;
+}
+
+bool OverlayHost::LoadFontFace(std::string_view font_path, bool fallback_face)
+{
+#if defined(UI_HAS_RMLUI)
+    if (!m_impl->initialized)
+    {
+        return false;
+    }
+    auto& runtime = GlobalRmlRuntime();
+    std::scoped_lock lock{runtime.mutex};
+    ScopedHostBindings bindings{runtime, m_impl->file_loader, m_impl->ActiveTextureBridge(),
+                                m_impl->elapsed};
+    const bool ok = Rml::LoadFontFace(Rml::String{font_path}, fallback_face);
+    if (ok)
+    {
+        ++m_impl->content_generation;
+    }
+    return ok;
+#else
+    (void)font_path;
+    (void)fallback_face;
+    return m_impl->initialized;
+#endif
+}
+
+bool OverlayHost::LoadFontMemory(std::span<const std::uint8_t> bytes, std::string_view family,
+                                 bool bold, bool fallback_face)
+{
+#if defined(UI_HAS_RMLUI)
+    if (!m_impl->initialized)
+    {
+        return false;
+    }
+    auto& runtime = GlobalRmlRuntime();
+    std::scoped_lock lock{runtime.mutex};
+    const auto weight = bold ? Rml::Style::FontWeight::Bold : Rml::Style::FontWeight::Normal;
+    const std::string key = std::string{family} + (bold ? "-Bold" : "-Regular");
+    const bool ok = runtime.font.RegisterFontMemory(
+        bytes, key, family, Rml::Style::FontStyle::Normal, weight, fallback_face);
+    if (ok)
+    {
+        ++m_impl->content_generation;
+    }
+    return ok;
+#else
+    (void)bytes;
+    (void)family;
+    (void)bold;
+    (void)fallback_face;
+    return m_impl->initialized;
+#endif
+}
+
+std::int32_t OverlayHost::MeasureTextWidth(std::string_view text, std::int32_t font_size_px) const
+{
+#if defined(UI_HAS_RMLUI)
+    auto& runtime = GlobalRmlRuntime();
+    std::scoped_lock lock{runtime.mutex};
+    return runtime.font.MeasureUtf8(
+        text, std::clamp(font_size_px, detail::kMinFontSizePx, detail::kMaxFontSizePx));
+#else
+    return static_cast<std::int32_t>(text.size()) * std::max(6, font_size_px / 2);
+#endif
+}
+
+bool OverlayHost::LoadDocument(std::string_view document_path)
+{
+    if (!m_impl->initialized || document_path.empty())
+    {
+        return false;
+    }
+#if defined(UI_HAS_RMLUI)
+    if (m_impl->context == nullptr)
+    {
+        return false;
+    }
+    auto& runtime = GlobalRmlRuntime();
+    std::scoped_lock lock{runtime.mutex};
+    ScopedHostBindings bindings{runtime, m_impl->file_loader, m_impl->ActiveTextureBridge(),
+                                m_impl->elapsed};
+    Rml::ElementDocument* doc = m_impl->context->LoadDocument(Rml::String{document_path});
+    if (doc == nullptr)
+    {
+        return false;
+    }
+    ApplyFrameToDocument(doc, BodyClassesFor(m_impl->handheld), m_impl->safe_panel);
+    doc->Show();
+    ++m_impl->content_generation;
+    m_impl->has_settings_fingerprint = false;
+    m_impl->frame_cache.InvalidateCache();
+    return true;
+#else
+    std::string content;
+    if (m_impl->file_loader.read != nullptr &&
+        m_impl->file_loader.read(m_impl->file_loader.ctx, document_path, content))
+    {
+        m_impl->fallback_documents.push_back(std::move(content));
+        ++m_impl->content_generation;
+        return true;
+    }
+    if (document_path == kConfirmModalRmlPath)
+    {
+        m_impl->fallback_documents.emplace_back(BuiltinConfirmModalRml());
+        ++m_impl->content_generation;
+        return true;
+    }
+    if (document_path == kSettingsOverlayRmlPath)
+    {
+        m_impl->fallback_documents.emplace_back(BuiltinSettingsOverlayRml());
+        ++m_impl->content_generation;
+        return true;
+    }
+    return false;
+#endif
+}
+
+bool OverlayHost::LoadDocumentFromMemory(std::string_view document_markup)
+{
+    if (!m_impl->initialized || document_markup.empty())
+    {
+        return false;
+    }
+#if defined(UI_HAS_RMLUI)
+    if (m_impl->context == nullptr)
+    {
+        return false;
+    }
+    auto& runtime = GlobalRmlRuntime();
+    std::scoped_lock lock{runtime.mutex};
+    ScopedHostBindings bindings{runtime, m_impl->file_loader, m_impl->ActiveTextureBridge(),
+                                m_impl->elapsed};
+    Rml::ElementDocument* doc =
+        m_impl->context->LoadDocumentFromMemory(Rml::String{document_markup});
+    if (doc == nullptr)
+    {
+        return false;
+    }
+    ApplyFrameToDocument(doc, BodyClassesFor(m_impl->handheld), m_impl->safe_panel);
+    doc->Show();
+    ++m_impl->content_generation;
+    m_impl->has_settings_fingerprint = false;
+    m_impl->frame_cache.InvalidateCache();
+    return true;
+#else
+    m_impl->fallback_documents.emplace_back(document_markup);
+    ++m_impl->content_generation;
+    return true;
+#endif
+}
+
+void OverlayHost::UnloadAllDocuments()
+{
+    if (!m_impl->initialized)
+    {
+        return;
+    }
+#if defined(UI_HAS_RMLUI)
+    if (m_impl->context != nullptr)
+    {
+        auto& runtime = GlobalRmlRuntime();
+        std::scoped_lock lock{runtime.mutex};
+        ScopedHostBindings bindings{runtime, m_impl->file_loader, m_impl->ActiveTextureBridge(),
+                                    m_impl->elapsed};
+        m_impl->context->UnloadAllDocuments();
+    }
+#else
+    m_impl->fallback_documents.clear();
+#endif
+    m_impl->has_settings_fingerprint = false;
+    ++m_impl->content_generation;
+    m_impl->frame_cache.InvalidateCache();
+}
+
+void OverlayHost::AdvanceClock(double dt_seconds) noexcept
+{
+    if (dt_seconds > 0.0)
+    {
+        m_impl->elapsed += dt_seconds;
+    }
+}
+
+void OverlayHost::MarkContentDirty() noexcept
+{
+    ++m_impl->content_generation;
+    m_impl->frame_cache.InvalidateCache();
+}
+
+void OverlayHost::SyncSettingsOverlay(const OverlaySettingsViewState& state)
+{
+#if defined(UI_HAS_RMLUI)
+    if (!m_impl->initialized || m_impl->context == nullptr || m_impl->ShouldBypass())
+    {
+        return;
+    }
+    const std::uint64_t fp = FingerprintSettingsState(state);
+    if (m_impl->has_settings_fingerprint && fp == m_impl->last_settings_fingerprint)
+    {
+        return;
+    }
+    auto& runtime = GlobalRmlRuntime();
+    std::scoped_lock lock{runtime.mutex};
+    if (m_impl->context->GetNumDocuments() == 0)
+    {
+        return;
+    }
+    ScopedHostBindings bindings{runtime, m_impl->file_loader, m_impl->ActiveTextureBridge(),
+                                m_impl->elapsed};
+    Rml::ElementDocument* doc = m_impl->context->GetDocument(0);
+    SyncSettingsDocumentDom(doc, state, m_impl->safe_panel);
+    m_impl->last_settings_fingerprint = fp;
+    m_impl->has_settings_fingerprint = true;
+    ++m_impl->content_generation;
+    m_impl->frame_cache.InvalidateCache();
+#else
+    (void)state;
+#endif
+}
+
+bool OverlayHost::Render(Backend& backend, const UIFrame& frame, bool has_focus)
+{
+    if (!m_impl->initialized)
+    {
+        return false;
+    }
+    if (m_impl->tex_cache_backend != &backend)
+    {
+        if (m_impl->tex_cache_backend != nullptr)
+        {
+            m_impl->tex_cache.Clear(*m_impl->tex_cache_backend);
+        }
+        m_impl->tex_cache_backend = &backend;
+    }
+    const bool frame_changed =
+        RefreshFrameMetrics(m_impl->resolution, m_impl->safe_panel, m_impl->handheld, frame);
+    if (m_impl->ShouldBypass())
+    {
+        // Single explicit zero-pixel bypass invariant: emit zero RmlUi calls and zero pixels.
+        m_impl->frame_cache.ClearFrame();
+        m_impl->tex_cache.PruneMissing(backend, m_impl->frame_cache);
+        return false;
+    }
+    const OverlayResolutionSpec& res = m_impl->resolution;
+#if defined(UI_HAS_RMLUI)
+    if (m_impl->context == nullptr)
+    {
+        return false;
+    }
+    if (frame_changed)
+    {
+        auto& runtime = GlobalRmlRuntime();
+        std::scoped_lock lock{runtime.mutex};
+        m_impl->context->SetDimensions(Rml::Vector2i{res.platform_width, res.platform_height});
+        m_impl->context->SetDensityIndependentPixelRatio(res.dp_ratio);
+        const std::string classes = BodyClassesFor(m_impl->handheld);
+        for (int i = 0; i < m_impl->context->GetNumDocuments(); ++i)
+        {
+            ApplyFrameToDocument(m_impl->context->GetDocument(i), classes, m_impl->safe_panel);
+        }
+        ++m_impl->content_generation;
+        m_impl->frame_cache.InvalidateCache();
+    }
+    const std::uint64_t effective_gen = m_impl->EffectiveGeneration();
+    if (m_impl->frame_cache.IsCacheValidFor(res.platform_width, res.platform_height, res.dp_ratio,
+                                            has_focus, effective_gen))
+    {
+        EmitOverlayFrameToBackend(m_impl->frame_cache, backend, m_impl->tex_cache,
+                                  res.platform_width, res.platform_height, res.dp_ratio);
+        return true;
+    }
+    {
+        auto& runtime = GlobalRmlRuntime();
+        std::scoped_lock lock{runtime.mutex};
+        if (m_impl->context->GetNumDocuments() == 0)
+        {
+            m_impl->frame_cache.ClearFrame();
+            m_impl->tex_cache.PruneMissing(backend, m_impl->frame_cache);
+            return false;
+        }
+        GameUiTextureBridge* bridge = m_impl->ActiveTextureBridge();
+        const std::uint64_t bridge_rev = bridge->Revision();
+        if (bridge_rev != m_impl->last_bridge_revision)
+        {
+            m_impl->last_bridge_revision = bridge_rev;
+            Rml::ReleaseTextures();
+        }
+        ScopedHostBindings bindings{runtime, m_impl->file_loader, bridge, m_impl->elapsed};
+        m_impl->context->Update();
+        runtime.render.BeginFrame(m_impl->frame_cache);
+        m_impl->context->Render();
+        runtime.render.EndFrame(res.platform_width, res.platform_height, effective_gen);
+        m_impl->frame_cache.cached_dp_ratio = res.dp_ratio;
+        m_impl->frame_cache.cached_has_focus = has_focus;
+        runtime.font.PurgeRetiredTextures(m_impl->context->GetRenderManager());
+    }
+    EmitOverlayFrameToBackend(m_impl->frame_cache, backend, m_impl->tex_cache, res.platform_width,
+                              res.platform_height, res.dp_ratio);
+    return false;
+#else
+    (void)frame_changed;
+    (void)has_focus;
+    if (m_impl->fallback_documents.empty())
+    {
+        m_impl->frame_cache.ClearFrame();
+        return false;
+    }
+    Canvas canvas(&backend, frame);
+    const Rect panel = m_impl->safe_panel.Empty() ? frame.Safe() : m_impl->safe_panel;
+    const float modal_w = std::min(panel.W(), frame.Px(420.0F));
+    const float modal_h = std::min(panel.H(), frame.Px(160.0F));
+    const float x0 = panel.x0 + ((panel.W() - modal_w) * 0.5F);
+    const float y0 = panel.y0 + ((panel.H() - modal_h) * 0.5F);
+    const Rect card{x0, y0, x0 + modal_w, y0 + modal_h};
+    canvas.Fill(card, Color(kGameNativeCard), 6.0F);
+    canvas.Border(card, Color(kGameNativeGold), 2.0F, 6.0F);
+    canvas.Text({x0 + frame.Px(18.0F), y0 + frame.Px(18.0F)}, frame.FontPx(18.0F),
+                Color(kGameTextPrimary), "Apply Display Changes?", true);
+    m_impl->frame_cache.valid = true;
+    m_impl->frame_cache.cached_viewport_width = res.platform_width;
+    m_impl->frame_cache.cached_viewport_height = res.platform_height;
+    m_impl->frame_cache.cached_dp_ratio = res.dp_ratio;
+    return false;
+#endif
+}
+
+OverlayStack& OverlayHost::Stack() noexcept
+{
+    return m_impl->stack;
+}
+
+const OverlayStack& OverlayHost::Stack() const noexcept
+{
+    return m_impl->stack;
+}
+
+const OverlayFrameOutput& OverlayHost::LastFrame() const noexcept
+{
+    return m_impl->frame_cache;
+}
+
+const OverlayResolutionSpec& OverlayHost::Resolution() const noexcept
+{
+    return m_impl->resolution;
+}
+
+Rect OverlayHost::SafePanel() const noexcept
+{
+    return m_impl->safe_panel;
+}
+
+bool OverlayHost::IsHandheld() const noexcept
+{
+    return m_impl->handheld;
+}
+
+std::string OverlayHost::ActiveBodyClasses() const
+{
+#if defined(UI_HAS_RMLUI)
+    if (m_impl->initialized && m_impl->context != nullptr)
+    {
+        auto& runtime = GlobalRmlRuntime();
+        std::scoped_lock lock{runtime.mutex};
+        if (m_impl->context->GetNumDocuments() > 0)
+        {
+            if (Rml::ElementDocument* doc = m_impl->context->GetDocument(0); doc != nullptr)
+            {
+                return doc->GetAttribute<Rml::String>("class", "");
+            }
+        }
+    }
+#endif
+    return BodyClassesFor(m_impl->handheld);
+}
+
+#if defined(UI_HAS_RMLUI)
 
 bool IsRmlUiOverlayAvailable() noexcept
 {
@@ -716,20 +1160,6 @@ std::uint64_t ActiveRmlUiHostCount() noexcept
     return runtime.active_hosts;
 }
 
-std::unique_ptr<IOverlayHost> CreateRmlUiOverlayHost()
-{
-    return std::make_unique<RmlUiOverlayHost>();
-}
-
-std::unique_ptr<IUIOverlayProvider> CreateOverlayProvider(bool prefer_rmlui)
-{
-    if (prefer_rmlui)
-    {
-        return std::make_unique<RmlUiOverlayProvider>();
-    }
-    return std::make_unique<NativeCanvasOverlayProvider>();
-}
-
 #else
 
 bool IsRmlUiOverlayAvailable() noexcept
@@ -740,16 +1170,6 @@ bool IsRmlUiOverlayAvailable() noexcept
 std::uint64_t ActiveRmlUiHostCount() noexcept
 {
     return 0U;
-}
-
-std::unique_ptr<IOverlayHost> CreateRmlUiOverlayHost()
-{
-    return nullptr;
-}
-
-std::unique_ptr<IUIOverlayProvider> CreateOverlayProvider(bool)
-{
-    return std::make_unique<NativeCanvasOverlayProvider>();
 }
 
 #endif

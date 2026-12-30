@@ -1,4 +1,4 @@
-import { local, remote } from "./streaming_disc.js";
+import { httpURL, local, remote } from "./streaming_disc.js";
 export {
   BlockCache,
   fromPort,
@@ -9,6 +9,13 @@ export {
   type StreamFS,
 } from "./streaming_disc.js";
 
+export function nativeDisc(url: string) {
+  const target = new URL(httpURL(url));
+  if (target.search || target.hash) return;
+  if (target.pathname === "/api/v1/disc/range") return target.origin;
+  if (/\.(bin|iso)$/i.test(target.pathname)) return target.href;
+}
+
 export async function streamTrack(
   url: string,
   name: string,
@@ -16,17 +23,13 @@ export async function streamTrack(
   signal: AbortSignal,
   cacheMode?: string,
 ) {
-  if (sha256 || !/\.(iso|bin|img|raw)$/i.test(name)) return null;
+  if (!/\.(iso|bin|img|raw)$/i.test(name)) return null;
+  if (sha256) throw new Error("A whole-track digest requires a verified local image");
   if (cacheMode === "opfs") {
     const file = await opfsSnapshot(await opfsFileKey(url));
     if (file) return local(file);
   }
-  try {
-    return await remote(url, signal);
-  } catch {
-    signal.throwIfAborted();
-    return null;
-  }
+  return remote(url, signal);
 }
 
 export type Bytes = Uint8Array<ArrayBuffer>;

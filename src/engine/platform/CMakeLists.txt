@@ -67,7 +67,7 @@ else()
             desktop/shared_library.cpp
     )
 endif()
-if(BOF3_ENHANCED AND (NOT EMSCRIPTEN OR BOF3_PK4 OR BOF3_RETROACHIEVEMENTS))
+if(BOF3_ENHANCED)
     option(BOF3_USE_LIBCURL "Use libcurl for network transports when available" ON)
     bof3_add_library(
         net_http
@@ -83,6 +83,8 @@ if(BOF3_ENHANCED AND (NOT EMSCRIPTEN OR BOF3_PK4 OR BOF3_RETROACHIEVEMENTS))
     if(WIN32)
         target_sources(net_http PRIVATE win32/http.cpp)
         target_link_libraries(net_http PRIVATE winhttp)
+    elseif(EMSCRIPTEN)
+        target_sources(net_http PRIVATE wasm/http_fetch.cpp)
     else()
         target_sources(net_http PRIVATE posix/curl_process.cpp posix/http_curl_cli.cpp)
         set(_bof3_use_libcurl FALSE)

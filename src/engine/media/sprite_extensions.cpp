@@ -165,6 +165,10 @@ constexpr int kFourX = 4;
         }
     }
     SpriteExtensionTileDef def{};
+    if (const auto* palette = item.Find("palette"))
+    {
+        def.indexed = palette->AsString() == "parent";
+    }
     def.name = std::string(*id);
     def.parent_joint = *joint;
     def.unless_present = unless_present;
@@ -622,6 +626,7 @@ std::size_t MatchSpriteExtensionTiles(std::span<const SpriteExtensionTileDef> de
             .w = def.w,
             .h = def.h,
             .side = def.side,
+            .indexed = def.indexed,
         };
         if (covered_sides != nullptr)
         {

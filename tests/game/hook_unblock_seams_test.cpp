@@ -1,8 +1,10 @@
+#include "engine/modding/script/records.h"
 #include "engine/modding/script/runtime.h"
 #include "engine/modding/script/vm.h"
 #include "games/bof3/cheats/enemy_action_director.h"
 #include "games/bof3/extended_state.h"
 #include "games/bof3/hooks.h"
+#include "games/bof3/mods/data_tables.h"
 #include "games/bof3/mods/mod_host_adapter.h"
 #include "games/bof3/mods/mod_records.h"
 #include "hooks/mods.h"
@@ -16,6 +18,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <doctest.h>
 #include <format>
 #include <limits>
@@ -978,4 +981,132 @@ TEST_CASE("enemy_action_director")
     CHECK(!dir.PlanRoundIfNeeded(vanilla));
     dir.Configure({.mode = bof3::EnemyTicketMode::Off});
     CHECK(!dir.PlanRoundIfNeeded(MakeTicketPack(6, 0)));
+}
+
+TEST_CASE("bof3 live prototypes: immediate table sync, atomic rollback, restore, and vanilla")
+{
+    bof3::HookSystem::ResetAll();
+    bof3::HookSystem::SetVanillaMode(false);
+    DataTables_RestoreAll();
+    DataTables_BackupAll();
+
+    const DataTable* items_table = DataTables_Find(HOOK_ROW_ITEMS);
+    const DataTable* shops_table = DataTables_Find(HOOK_ROW_SHOP_STOCKS);
+    CHECK(items_table != nullptr);
+    CHECK(shops_table != nullptr);
+    if (items_table == nullptr || shops_table == nullptr)
+    {
+        return;
+    }
+    const auto read_item_price = [&](std::uint32_t idx) -> std::uint16_t
+    {
+        const auto* row = static_cast<const std::uint8_t*>(items_table->base) +
+                          (static_cast<std::size_t>(idx) * items_table->size);
+        ModRecord rec{};
+        CHECK(ModView("items", static_cast<int>(idx), &rec) != 0);
+        for (unsigned i = 0U; i < rec.count; ++i)
+        {
+            if (std::string_view(rec.fields[i].name) == "price")
+            {
+                std::uint16_t price = 0U;
+                std::memcpy(&price, rec.fields[i].address, sizeof(price));
+                return price;
+            }
+        }
+        (void)row;
+        return 0U;
+    };
+
+    const std::uint16_t retail_price_1 = read_item_price(1U);
+    const std::uint16_t retail_price_2 = read_item_price(2U);
+    const std::uint16_t retail_price_3 = read_item_price(3U);
+
+    const auto specs = bof3::ModHostAdapter::BuildSpecs();
+    const std::array<std::string_view, 1> kDataCaps{"data.write"};
+    modding::ModScriptRuntime runtime;
+    const auto load_errors = runtime.LoadAll({
+        modding::ModLoadRequest{
+            .id = "live_tables",
+            .version = "1.0",
+            .control_source = R"lua(
+                -- Custom string ID coexists cleanly with retail integer IDs.
+                data.extend({
+                    { type = "items", id = "mod_super_herb", price = 777, custom = true },
+                })
+            )lua",
+            .data_source = R"lua(
+                data.raw.items[1] = { price = 321 }
+            )lua",
+            .data_updates_source = R"lua(
+                data.patch("items", 1, { price = 654 })
+            )lua",
+            .data_final_fixes_source = R"lua(
+                assert(data.raw.items[1].price == 654)
+            )lua",
+            .config =
+                modding::VmConfig{
+                    .grants = {.capabilities = kDataCaps},
+                    .specs = specs,
+                    .records = &bof3::ScriptServices().records,
+                },
+        },
+    });
+    CHECK(load_errors.empty());
+
+    {
+        bof3::ModHostAdapter adapter(runtime);
+        CHECK(adapter.Install());
+        // Startup 3-stage prototype synced immediately on Install().
+        CHECK(read_item_price(1U) == 654U);
+
+        modding::Vm* vm = runtime.FindVm("live_tables");
+        CHECK(vm != nullptr);
+        if (vm != nullptr)
+        {
+            // Live control-stage mutations reflect immediately in retail table backing memory.
+            CHECK(vm->Eval("data.patch('items', 2, { price = 1234 })").has_value());
+            CHECK(read_item_price(2U) == 1234U);
+
+            CHECK(vm->Eval("data.raw.items[3] = { price = 4321 }").has_value());
+            CHECK(read_item_price(3U) == 4321U);
+
+            // Invalid field value or invalid shop stock rolls back atomically (graph + table).
+            const std::uint64_t gen_before = runtime.Prototypes()->Generation();
+            CHECK(!vm->Eval("data.raw.items[2] = { price = 999999 }").has_value());
+            CHECK(runtime.Prototypes()->Generation() == gen_before);
+            CHECK(read_item_price(2U) == 1234U);
+
+            CHECK(!vm->Eval("data.raw.shops[0] = { count = 99 }").has_value());
+            CHECK(runtime.Prototypes()->Generation() == gen_before);
+
+            // Live remove and nil assignment restore exact retail bytes immediately.
+            CHECK(vm->Eval("data.raw.items[3] = nil").has_value());
+            CHECK(read_item_price(3U) == retail_price_3);
+
+            CHECK(vm->Eval("assert(data.remove('items', 1) == true)").has_value());
+            CHECK(read_item_price(1U) == retail_price_1);
+
+            // Live restore on an item patched only in control restores retail bytes;
+            // live restore on item 1 restores its startup data-stage base (654).
+            CHECK(vm->Eval("assert(data.restore('items', 2) == true)").has_value());
+            CHECK(read_item_price(2U) == retail_price_2);
+
+            CHECK(vm->Eval("assert(data.restore('items', 1) == true)").has_value());
+            CHECK(read_item_price(1U) == 654U);
+        }
+    }
+    // Adapter destructor / Uninstall cleanly restores all retail bytes.
+    CHECK(read_item_price(1U) == retail_price_1);
+    CHECK(read_item_price(2U) == retail_price_2);
+    CHECK(read_item_price(3U) == retail_price_3);
+
+    // --vanilla completely bypasses adapter install and live prototype sync.
+    bof3::HookSystem::SetVanillaMode(true);
+    {
+        bof3::ModHostAdapter vanilla_adapter(runtime);
+        CHECK(!vanilla_adapter.Install());
+        CHECK(read_item_price(1U) == retail_price_1);
+    }
+    bof3::HookSystem::SetVanillaMode(false);
+    bof3::HookSystem::ResetAll();
 }

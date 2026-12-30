@@ -63,7 +63,7 @@ test("206 ranges check Content-Range, ETag and final chunk, reject full transfer
   const cache = new BlockCache();
   const read = cache.open(source);
   assert.equal((await read(B - 1, 6)).length, 4);
-  assert.deepEqual(calls, ["bytes=0-262143", "bytes=262144-262146"]);
+  assert.deepEqual(calls, [`bytes=0-${B - 1}`, `bytes=${B}-${B + 2}`]);
   tag = '"two"';
   await assert.rejects(source.read(B, 3), /ETag/);
   status = 200;
@@ -176,7 +176,7 @@ test("server slice mounts only declared assets and snapshot, with no disc prefet
         assert.equal(new Headers(init.headers).get("If-Range"), '"v1"');
         return new Response(new Uint8Array(B), {
           status: 206,
-          headers: { "Content-Range": "bytes 262144-524287/524288", ETag: '"v1"' },
+          headers: { "Content-Range": `bytes ${B}-${2 * B - 1}/${2 * B}`, ETag: '"v1"' },
         });
       default:
         throw new Error("unexpected request " + path);
@@ -256,4 +256,76 @@ test("trusted parent gates lifecycle and stops each instance once on switch or u
     "stop",
     "bof3:state-unloaded",
   ]);
+});
+
+test("sequential demand bounds read-ahead and seeks cancel unused ranges", async () => {
+  assert.equal(B, 65536);
+  const requests: number[] = [];
+  const cancelled: number[] = [];
+  const cache = new BlockCache();
+  const read = cache.open({
+    size: 20 * B,
+    async read(start, length, signal) {
+      requests.push(start / B);
+      if (!signal) return new Uint8Array(length);
+      return new Promise<Uint8Array>((_, reject) => {
+        signal.addEventListener("abort", () => {
+          cancelled.push(start / B);
+          reject(signal.reason);
+        });
+      });
+    },
+  });
+  await read(0, B / 2);
+  assert.deepEqual(requests, [0]);
+  await read(B / 2, B / 2);
+  assert.deepEqual(requests, [0, 1, 2]);
+  await read(8 * B, 8);
+  assert.deepEqual(cancelled, [1, 2]);
+  assert.deepEqual(requests, [0, 1, 2, 8]);
+  cache.close();
+});
+
+test("native HTTP launch passes server roots without fetching a disc in the shell", async (t) => {
+  const runtime = {
+    _engine_native_http: () => 1,
+    FS: { mkdirTree() {} },
+  } as unknown as Runtime;
+  t.mock.method(globalThis, "fetch", async (url: string) => {
+    assert.equal(url, origin + "/api/v1/health");
+    return Response.json({ ok: true, disc: true });
+  });
+  const args = await mountInputs(
+    runtime,
+    { disc: { kind: "none", name: "", size: 0 }, serverUrl: origin },
+    undefined,
+    {},
+    new BlockCache(),
+    new AbortController().signal,
+  );
+  assert.deepEqual(args.slice(0, 4), ["--disc-url", origin, "--vfs-url", origin]);
+});
+
+test("an idle sequential reader never extends its window or pins speculative fetches", async () => {
+  const starts: number[] = [];
+  const signals: AbortSignal[] = [];
+  const cache = new BlockCache();
+  const read = cache.open({
+    size: 32 * B,
+    async read(start, length, signal) {
+      starts.push(start / B);
+      if (!signal) return new Uint8Array(length);
+      signals.push(signal);
+      return new Promise<Uint8Array>((_, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason));
+      });
+    },
+  });
+  await read(0, B);
+  await read(B, B);
+  assert.equal(signals.length, 4);
+  await new Promise((resolve) => setTimeout(resolve, 130));
+  assert.equal(starts.length, 6);
+  assert.ok(signals.every((signal) => signal.aborted));
+  cache.close();
 });

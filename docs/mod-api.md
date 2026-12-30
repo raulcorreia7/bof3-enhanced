@@ -494,3 +494,51 @@ scaling_rules = "scaling.toml"
 balance-sim --dump-scaling > scaling.toml
 balance-sim --scaling scaling.toml --suite all
 ```
+
+## Live prototypes, rules, remote RPC, commands, and lifecycle
+
+Mods can stage prototypes across three startup passes (`settings.luau`, `data.luau`,
+`data-updates.luau`, and `data-final-fixes.luau`) and also mutate prototypes, rule pipelines,
+inter-mod RPC interfaces, and console commands live during `control.luau` without restarting the
+session. Live prototype writes during `control` require the `data.write` (or `unrestricted`)
+capability. All game table mutations and hook dispatches stay bypassed under `--vanilla`, and
+removing or restoring a table prototype immediately reverts its retail bytes.
+
+### Live prototype graph (`data`)
+
+- `data.raw.<domain>[id]`: read, upsert, deep-merge, or assign `nil` to remove and tombstone an
+  entry. Supports both string IDs (custom modded content) and integer IDs (base game rows).
+- `data.extend(entries)`: atomically insert or merge a batch of `{ type, id, ... }` prototypes with
+  nested tables and arrays. Invalid entries roll back the entire batch without bumping generation.
+- `data.patch(category, id, delta)`: deep-merge `delta` into an existing prototype (or retail table
+  row) with atomic validation and rollback. Returns `true` when updated.
+- `data.remove(category, id)` and `data.restore(category, id)`: remove with tombstone or restore to
+  the startup base snapshot (or retail bytes for base rows).
+- `data.get(category, id)`, `data.ids(category)`, `data.categories()`, `data.count(category?)`, and
+  `data.generation()`: inspect live prototype state deterministically.
+- `data.on_change(fn)`: subscribe to live prototype diffs
+  (`{ kind, category, id, generation, fields }`); returns a handle removable with
+  `mods.off(handle)`.
+
+### Composable rule pipelines (`rules`)
+
+- `rules.add(pipeline, ruleId, stage, priority, fn)`: register or update a rule in `"before"`,
+  `"resolve"`, or `"after"` stage ordered by ascending `(stage, priority, owner, ruleId)`.
+- `rules.remove(pipeline, ruleId)`: remove a rule live without restart.
+- `rules.execute(pipeline, value, tag?, params?)`: run all stages and return `(value, cancelled)`.
+  Cancelling in `"before"` or `"resolve"` skips remaining pre/resolve rules while still running
+  `"after"` observers.
+- `rules.list(pipeline?)`, `rules.param(name)`, and `rules.tag()`: inspect registered pipelines or
+  rules and read the active execution tag and numeric parameters.
+
+### Inter-mod RPC (`remote`), live commands (`commands`), lifecycle (`script`), and utilities
+
+- `remote`: `add_interface(name, methods)`, `remove_interface(name)`, `call(name, fnName, ...)`, and
+  `interfaces()` expose structured multi-return inter-mod RPCs with automatic cleanup on mod unload
+  or reload.
+- `commands`: `add_command(name, help, fn)`, `remove_command(name)`, `list()`, and
+  `call(name, parameter?)` register and run live debug commands (`fn({ name, parameter })`).
+- `script`: `on_init(fn?)`, `on_load(fn?)`, `on_configuration_changed(fn?)`, and
+  `on_nth_tick(interval, fn?)` bind lifecycle and periodic tick callbacks (`nil` unregisters).
+- `util.deepcopy(value)` deep-copies nested tables safely (including cyclic references), and
+  `mods.reload(id?)` re-syncs live control registrations without forcing a full session restart.

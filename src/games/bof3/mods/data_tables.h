@@ -21,6 +21,10 @@ extern "C"
     } DataTable;
 
     const DataTable* DataTables_Find(uint16_t row);
+    void DataTables_Backup(const DataTable* table);
+    void DataTables_BackupAll(void);
+    const void* DataTables_OriginalRow(const DataTable* table, uint32_t index);
+    int DataTables_RestoreRow(const DataTable* table, uint32_t index);
     int DataTables_Apply(const ModHost* host, const DataTable* table);
     void DataTables_Restore(const DataTable* table);
     void DataTables_RestoreAll(void);

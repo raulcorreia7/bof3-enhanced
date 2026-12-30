@@ -61,6 +61,7 @@ class Disc final : public psx::IDiscSource
 {
 public:
     std::array<std::uint8_t, static_cast<std::size_t>(psx::kSectorSize) * 2U> bytes{};
+    int sector_reads = 0;
 
     std::optional<psx::DiscFile> Find(std::string_view path) override
     {
@@ -71,6 +72,7 @@ public:
     bool ReadSector(std::uint32_t lba, std::uint8_t* raw) override
     {
         CHECK(lba < 2);
+        ++sector_reads;
         const auto offset =
             static_cast<std::size_t>(lba) * static_cast<std::size_t>(psx::kSectorSize);
         psx::ComposeSector(lba, std::span{bytes}.subspan(offset).first<psx::kSectorSize>(), raw);
@@ -123,13 +125,39 @@ void TestSelection(Disc& disc, const std::uint8_t* source)
     CHECK(draw() == 0);
     layer.localized = "QP{END}";
     bof3::ConnectText(&disc, {"SLUS-00422", files}, &layer_api);
+    const int reads_after_first = disc.sector_reads;
+    CHECK(reads_after_first > 0);
     CHECK((draw() == 1 && layer.rendered == "Q"));
+
+    // Live rebuild via ConnectText reuses cached EMI bytes without re-reading the disc.
     layer.localized = "R{END}";
     bof3::ConnectText(&disc, {"SLUS-00422", files}, &layer_api);
+    CHECK(disc.sector_reads == reads_after_first);
     CHECK((draw() == 1 && layer.rendered == "QR"));
+
+    // Live rebuild via content_revision updates translations without re-reading disc;
+    // identical revision is a no-op.
+    const auto rev_before = bof3::ActiveTextContentRevision();
+    layer.localized = "T{END}";
+    bof3::RefreshTextRevision(rev_before, &layer_api);
+    CHECK((draw() == 1 && layer.rendered == "QRR"));
+    bof3::RefreshTextRevision(rev_before + 1U, &layer_api);
+    CHECK(bof3::ActiveTextContentRevision() == rev_before + 1U);
+    CHECK(disc.sector_reads == reads_after_first);
+    CHECK((draw() == 1 && layer.rendered == "QRRT"));
+
+    // Vanilla mode bypasses active text presentation even after live content_revision rebuild.
+    bof3::HookSystem::SetVanillaMode(true);
+    CHECK(draw() == 0);
+    CHECK(Port_HookValue(HOOK_TEXT_ADVANCE, 8, 'X', HOOK_TEXT_NORMAL, source) == 8);
+    CHECK(Port_HookValue(HOOK_TEXT_WRAP, 0, 200, 176, 24, HOOK_TEXT_NORMAL, source) == 0);
+    bof3::HookSystem::SetVanillaMode(false);
+    CHECK(draw() == 1);
+
     bof3::TextTransfer(0x80010000U, 7, 1, 0);
     CHECK(draw() == 0);
     bof3::ConnectText(nullptr, {}, nullptr);
+    CHECK(bof3::ActiveTextContentRevision() == 0U);
 }
 
 void TestArchive()
@@ -149,11 +177,16 @@ void TestArchive()
     const auto* source = ram + 4;
     TestSelection(disc, source);
     Output output;
-    bof3::TextRuntime runtime(output, 64);
+    bof3::TextRuntime runtime(output);
     runtime.Load("BIN/TEMP.EMI", bytes, 0);
     bof3::HookSystem::SetTextPresentation(&runtime);
     CHECK(Port_HookValue(HOOK_TEXT_ADVANCE, 8, 'X', HOOK_TEXT_NORMAL, source) == 6);
     CHECK(Port_HookEvent(HOOK_TEXT_GET, source, HOOK_TEXT_DIALOGUE, 0, 1, 41) == 0);
+    // Box-aware dialogue bounds use the 192-unit row model instead of hardcoded 320.
+    CHECK(runtime.Right(176, HOOK_TEXT_NORMAL) ==
+          bof3::TextBoxMetrics::kDialogueLeftMargin + bof3::TextBoxMetrics::kDialogueRowWidth);
+    CHECK(Port_HookValue(HOOK_TEXT_WRAP, 0, 212, 176, 24, HOOK_TEXT_NORMAL, source) == 1);
+    CHECK(Port_HookValue(HOOK_TEXT_WRAP, 0, 100, 176, 24, HOOK_TEXT_NORMAL, source) == 0);
     CHECK(Port_HookValue(HOOK_TEXT_ADVANCE, 8, 255, HOOK_TEXT_NORMAL, source + 1) == 0);
     CHECK(Port_HookEvent(HOOK_TEXT_DRAW, 8, 16, 'X', HOOK_TEXT_NORMAL, 3, source, 7) == 1);
     CHECK(std::equal(kPayload.begin(), kPayload.end(), ram));

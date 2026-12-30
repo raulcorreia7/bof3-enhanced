@@ -22,6 +22,8 @@
 #include "engine/runtime/machine.h"
 #include "engine/settings/options.h"
 #include "engine/ui/menu/menu_contracts.h"
+#include "engine/ui/provider/game_ui_texture_bridge.h"
+#include "engine/ui/provider/overlay_provider.h"
 #include "engine/ui/screens/internal.h"
 #include "engine/ui/screens/pocket_guide.h"
 #include "engine/ui/screens/settings_internal.h"
@@ -934,6 +936,15 @@ void ConfigureForcedMenuCapture(OverlayState& ov, std::string_view s)
     if (s == "developer" && ov.cfg.host.settings != nullptr)
     {
         ov.cfg.host.settings->developer_mode = true;
+    }
+    if (s == "confirm_modal")
+    {
+        ui::detail::NavigateMenuPage(ov, "play");
+        ov.menu.OpenConfirmChoiceDialog(
+            "Restart the game from the beginning? Unsaved progress is lost.",
+            {"Cancel", "Soft Reset"}, true, {}, {});
+        ov.menu.dialog_btn = 1;
+        return;
     }
     if (s == "mods_focus")
     {
@@ -1851,6 +1862,16 @@ void ReleaseGPUResources(OverlayState& ov)
     {
         return;
     }
+    if (ov.rml_overlay_host)
+    {
+        ov.rml_overlay_host->Shutdown();
+    }
+    if (ov.rml_texture_bridge)
+    {
+        ov.rml_texture_bridge->SetBakedSkin(nullptr);
+    }
+    ov.rml_bound_skin = nullptr;
+    ov.rml_settings_loaded = false;
     ov.skin_atlas.Release(ov.active_backend);
     ReleaseSlotTextures(ov);
     ReleaseTitleSettingsTexture(ov);

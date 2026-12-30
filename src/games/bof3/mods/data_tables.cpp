@@ -124,6 +124,60 @@ static void EnsureOriginalBackup(size_t slot, const DataTable* table)
     }
 }
 
+void DataTables_Backup(const DataTable* table)
+{
+    const size_t slot = FindTableSlot(table);
+    if (slot < kTableCount)
+    {
+        EnsureOriginalBackup(slot, &kTables[slot]);
+    }
+}
+
+void DataTables_BackupAll(void)
+{
+    for (size_t i = 0; i < kTableCount; ++i)
+    {
+        EnsureOriginalBackup(i, &kTables[i]);
+    }
+}
+
+const void* DataTables_OriginalRow(const DataTable* table, uint32_t index)
+{
+    const size_t slot = FindTableSlot(table);
+    if (slot >= kTableCount || index >= kTables[slot].count ||
+        kTables[slot].valid == RejectPointerRow)
+    {
+        return nullptr;
+    }
+    EnsureOriginalBackup(slot, &kTables[slot]);
+    const auto& backup = s_original_tables[slot];
+    const size_t offset = static_cast<size_t>(index) * kTables[slot].size;
+    if (offset + kTables[slot].size > backup.size())
+    {
+        return nullptr;
+    }
+    return backup.data() + offset;
+}
+
+int DataTables_RestoreRow(const DataTable* table, uint32_t index)
+{
+    const size_t slot = FindTableSlot(table);
+    if (slot >= kTableCount || index >= kTables[slot].count || kTables[slot].base == nullptr ||
+        kTables[slot].valid == RejectPointerRow)
+    {
+        return 0;
+    }
+    const auto& backup = s_original_tables[slot];
+    const size_t offset = static_cast<size_t>(index) * kTables[slot].size;
+    if (offset + kTables[slot].size > backup.size())
+    {
+        return 0;
+    }
+    memcpy(static_cast<uint8_t*>(kTables[slot].base) + offset, backup.data() + offset,
+           kTables[slot].size);
+    return 1;
+}
+
 void DataTables_Restore(const DataTable* table)
 {
     const size_t slot = FindTableSlot(table);

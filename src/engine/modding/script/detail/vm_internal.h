@@ -205,6 +205,7 @@ struct VmImpl
         Func,
         Custom,
         Opcode,
+        PrototypeChange,
     };
 
     struct HookHandle
@@ -363,6 +364,53 @@ struct VmImpl
         return m_data_stage != nullptr ? *m_data_stage : m_own_data_stage;
     }
 
+    [[nodiscard]] RulePipelineRegistry& ActiveRules() noexcept
+    {
+        return m_rules != nullptr ? *m_rules : m_own_rules;
+    }
+
+    [[nodiscard]] const RulePipelineRegistry& ActiveRules() const noexcept
+    {
+        return m_rules != nullptr ? *m_rules : m_own_rules;
+    }
+
+    [[nodiscard]] bool CanMutatePrototypes() const noexcept
+    {
+        if (m_in_data_stage && !ActiveDataStage().frozen)
+        {
+            return true;
+        }
+        return HasCapability("data.write") || m_limits.allow_runtime_data_override;
+    }
+
+    [[nodiscard]] std::string_view OwnerId() const noexcept
+    {
+        return !m_owner_id.empty() ? std::string_view(m_owner_id) : std::string_view(m_id);
+    }
+
+    int RecordHookHandle(HookHandleKind kind, std::string key, int opcode, int ref)
+    {
+        const int id = m_next_handle++;
+        m_handles.emplace(id, HookHandle{kind, std::move(key), opcode, ref});
+        return id;
+    }
+
+    static void ReleaseFuncRefs(lua_State* state, const FuncRefs& refs) noexcept
+    {
+        if (refs.pre != LUA_NOREF)
+        {
+            lua_unref(state, refs.pre);
+        }
+        if (refs.replace != LUA_NOREF)
+        {
+            lua_unref(state, refs.replace);
+        }
+        if (refs.post != LUA_NOREF)
+        {
+            lua_unref(state, refs.post);
+        }
+    }
+
     static VmImpl& Self(lua_State* state)
     {
         return *static_cast<VmImpl*>(lua_callbacks(state)->userdata);
@@ -452,18 +500,42 @@ struct VmImpl
     static ModRecord& View(lua_State* state);
     static double DecodeFieldNumber(const ModField& field, std::uint32_t value) noexcept;
 
-    // Hooks, mods, RNG, data stage, and prototypes (vm_api_hooks.cpp)
+    // Hooks, mods, RNG, data stage, prototypes, rules, remote, commands, script, util
     void RegisterModsOnThread(lua_State* thread);
     static void RegisterDataRawAndStage(lua_State* state);
+    static void RegisterLiveScriptingGlobals(lua_State* state);
     void SyncDataStageGlobal();
+    void ResubscribePrototypeGraph();
+    void UnsubscribePrototypeGraph();
+    void DispatchPrototypeChange(const PrototypeChange& change);
+    void ClearLiveRegistrationsImpl();
     void DeliverCustomImpl(std::string_view event, std::string_view payload);
     static int LuaDataHas(lua_State* state);
     static int LuaDataOverride(lua_State* state);
     static int LuaDataExtend(lua_State* state);
+    static int LuaDataPatch(lua_State* state);
+    static int LuaDataRemove(lua_State* state);
+    static int LuaDataRestore(lua_State* state);
+    static int LuaDataGet(lua_State* state);
+    static int LuaDataIds(lua_State* state);
+    static int LuaDataCategories(lua_State* state);
+    static int LuaDataCount(lua_State* state);
+    static int LuaDataGeneration(lua_State* state);
+    static int LuaDataOnChange(lua_State* state);
     static int LuaDataTableInfo(lua_State* state);
     static int LuaDataStage(lua_State* state);
     static int LuaProtoGet(lua_State* state);
     static int LuaProtoSet(lua_State* state);
+    static int LuaProtoPatch(lua_State* state);
+    static int LuaProtoRemove(lua_State* state);
+    static int LuaProtoRestore(lua_State* state);
+    static int LuaProtoIds(lua_State* state);
+    static int LuaProtoCategories(lua_State* state);
+    static int LuaProtoCount(lua_State* state);
+    static int LuaProtoGeneration(lua_State* state);
+    static int LuaProtoOnChange(lua_State* state);
+    static int LuaProtoIsTombstoned(lua_State* state);
+    static int LuaUtilDeepcopy(lua_State* state);
 
     // Render overrides, events, haptics, weather, particles (vm_api_render.cpp)
     static void RegisterRenderAndEffectsTables(lua_State* state);
@@ -493,6 +565,7 @@ struct VmImpl
     std::function<std::string_view(std::string_view)> m_lookup;
     bool (*m_valid_text)(std::string_view, std::string_view) = nullptr;
     std::string m_id;
+    std::string m_owner_id;
     Limits m_limits;
     IModActions* m_actions = nullptr;
     std::vector<StructuredListener> m_structured_listeners;
@@ -509,11 +582,41 @@ struct VmImpl
     Vm::ExportCallCallback m_export_call;
     Vm::ExportQueryCallback m_export_query;
     Vm::ExportListCallback m_export_list;
+    RemoteRegisterCallback m_remote_register;
+    RemoteRemoveCallback m_remote_remove;
+    RemoteCallCallback m_remote_call;
+    RemoteListCallback m_remote_list;
+    CommandRegisterCallback m_command_register;
+    CommandRemoveCallback m_command_remove;
+    CommandCallCallback m_command_call;
+    CommandListCallback m_command_list;
+    ReloadCallback m_reload_callback;
     unsigned m_custom_depth = 0U;
+    unsigned m_remote_depth = 0U;
     bool m_internals_consent = false;
     bool m_in_data_stage = false;
     DataStageState* m_data_stage = nullptr;
     DataStageState m_own_data_stage{};
+    PrototypeGraph* m_subscribed_graph = nullptr;
+    std::uint64_t m_proto_sub_handle = 0U;
+    std::vector<std::pair<int, int>> m_proto_change_listeners; // (handle, lua_ref)
+    RulePipelineRegistry* m_rules = nullptr;
+    RulePipelineRegistry m_own_rules{};
+    std::map<std::pair<std::string, std::string>, int> m_rule_refs; // (pipeline, rule_id) -> ref
+    std::map<std::string, std::map<std::string, int, std::less<>>, std::less<>>
+        m_remote_interfaces; // interface_name -> { fn_name -> ref }
+
+    struct LocalCommandEntry
+    {
+        std::string help;
+        int ref = LUA_NOREF;
+    };
+
+    std::map<std::string, LocalCommandEntry, std::less<>> m_local_commands;
+    int m_on_init_ref = LUA_NOREF;
+    int m_on_load_ref = LUA_NOREF;
+    int m_on_config_changed_ref = LUA_NOREF;
+    std::map<std::uint64_t, int> m_nth_tick_refs; // interval -> ref
     std::string m_stage = "control";
     bool m_mem_failed = false;
     std::size_t m_heap_used = 0;

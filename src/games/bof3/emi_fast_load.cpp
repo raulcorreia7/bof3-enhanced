@@ -16,6 +16,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <memory>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -437,6 +438,8 @@ void ApplyCopyEntry(const ParsedEntry& entry, std::span<const std::uint8_t> payl
 struct DecodedPackedPayload
 {
     std::vector<std::uint8_t> bytes;
+    std::uint64_t content_hash = 0U;
+    bool has_hash = false;
     bool valid = false;
 };
 
@@ -450,7 +453,10 @@ bool ApplyPackedEntry(const ParsedEntry& entry, std::uint32_t archive_lba, std::
     CacheKey key{};
     if (use_cache)
     {
-        key = CacheKey{archive_lba, slot, entry.size, core::hash::Fnv1a64(payload), epoch};
+        const std::uint64_t hash = (predecoded != nullptr && predecoded->has_hash)
+                                       ? predecoded->content_hash
+                                       : core::hash::Fnv1a64(payload);
+        key = CacheKey{archive_lba, slot, entry.size, hash, epoch};
         if (const std::vector<std::uint8_t>* hit = s_cache.Find(key))
         {
             if (hit->size() > cap)
@@ -785,9 +791,25 @@ bool DecodeLz77Match(std::uint8_t ctrl, const std::uint8_t*& src, const std::uin
     {
         return false;
     }
-    for (std::size_t i = 0U; i < copy_len; ++i)
+    std::uint8_t* const dst = dest + out_pos;
+    if (distance >= copy_len)
     {
-        dest[out_pos + i] = dest[(out_pos + i) - distance];
+        std::memcpy(dst, dst - distance, copy_len);
+    }
+    else if (distance == 1U)
+    {
+        std::memset(dst, dst[-1], copy_len);
+    }
+    else
+    {
+        std::memcpy(dst, dst - distance, distance);
+        std::size_t copied = distance;
+        while (copied < copy_len)
+        {
+            const std::size_t step = std::min(copied, copy_len - copied);
+            std::memcpy(dst + copied, dst, step);
+            copied += step;
+        }
     }
     out_pos += copy_len;
     return true;
@@ -803,6 +825,8 @@ PredecodePackedPayloads(std::uint32_t archive_lba, std::span<const ParsedEntry> 
     {
         std::size_t index = 0U;
         std::size_t capacity = 0U;
+        std::uint64_t content_hash = 0U;
+        bool has_hash = false;
     };
 
     std::vector<DecodeJob> jobs;
@@ -814,11 +838,12 @@ PredecodePackedPayloads(std::uint32_t archive_lba, std::span<const ParsedEntry> 
         {
             continue;
         }
+        std::uint64_t content_hash = 0U;
         if (use_cache)
         {
+            content_hash = core::hash::Fnv1a64(payloads[i]);
             const auto slot = static_cast<std::uint32_t>(i + 1U);
-            const CacheKey key{archive_lba, slot, entry.size, core::hash::Fnv1a64(payloads[i]),
-                               epoch};
+            const CacheKey key{archive_lba, slot, entry.size, content_hash, epoch};
             if (s_cache.Find(key) != nullptr)
             {
                 continue;
@@ -827,7 +852,7 @@ PredecodePackedPayloads(std::uint32_t archive_lba, std::span<const ParsedEntry> 
         const std::size_t cap = GuestRamCapacityFrom(entry.load_arg);
         if (cap > 0U && cap <= CurrentCacheBudget().max_bytes)
         {
-            jobs.push_back(DecodeJob{i, cap});
+            jobs.push_back(DecodeJob{i, cap, content_hash, use_cache});
         }
     }
     if (jobs.size() < 2U)
@@ -841,16 +866,14 @@ PredecodePackedPayloads(std::uint32_t archive_lba, std::span<const ParsedEntry> 
         {
             const DecodeJob& job = jobs[job_idx];
             DecodedPackedPayload& out = results[job.index];
-            out.bytes.resize(job.capacity);
+            out.content_hash = job.content_hash;
+            out.has_hash = job.has_hash;
+            const auto scratch = std::make_unique_for_overwrite<std::uint8_t[]>(job.capacity);
             std::size_t written = 0U;
-            if (bof3::DecodeEmiLz77(payloads[job.index], out.bytes.data(), job.capacity, &written))
+            if (bof3::DecodeEmiLz77(payloads[job.index], scratch.get(), job.capacity, &written))
             {
-                out.bytes.resize(written);
+                out.bytes.assign(scratch.get(), scratch.get() + written);
                 out.valid = true;
-            }
-            else
-            {
-                out.bytes.clear();
             }
         });
     return results;

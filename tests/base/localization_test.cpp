@@ -1,4 +1,10 @@
 #include "../test_util.h"
+#include "engine/core/i18n/bitmap_font.h"
+#include "engine/core/i18n/catalog.h"
+#include "engine/core/i18n/format.h"
+#include "engine/core/i18n/locale_id.h"
+#include "engine/core/i18n/localization.h"
+#include "engine/core/i18n/plural.h"
 #include "engine/core/text/utf8.h"
 #include "engine/platform/api/handles.h"
 #include "engine/platform/window/host.h"
@@ -10,6 +16,7 @@
 #include "engine/ui/toolkit/localization.h"
 #include "engine/ui/toolkit/theme.h"
 #include "engine/ui/toolkit/widgets.h"
+#include "sdk/runtime/i18n.h"
 #include "sdk/runtime/ui_skin.h"
 
 #include <algorithm>
@@ -565,6 +572,257 @@ bool CheckCustomModernTtfOverride()
     return CheckCustomTtfReloadCycle(temp.path(), fonts_dir, valid_ttf);
 }
 
+bool CheckCoreI18nLocaleAndPrecedence()
+{
+    using core::i18n::LocaleId;
+    using core::i18n::LocalizationService;
+
+    const auto pt_br = LocaleId::Parse("pt_br");
+    const auto zh_hk = LocaleId::Parse("zh-hk");
+    const auto zh_mo = LocaleId::Parse("zh_MO");
+    const auto zh_hant_hk = LocaleId::Parse("zh-HANT-hk");
+    if (!pt_br || pt_br->Canonical() != "pt-BR" || !zh_hk || zh_hk->Canonical() != "zh-HK" ||
+        !zh_mo || zh_mo->Canonical() != "zh-MO" || !zh_hant_hk ||
+        zh_hant_hk->Canonical() != "zh-Hant-HK")
+    {
+        return false;
+    }
+    if (LocaleId::Parse("").has_value() || LocaleId::Parse("123").has_value() ||
+        LocaleId::Parse("en-US-extra-bad").has_value() || LocaleId::Parse("pt--BR").has_value())
+    {
+        return false;
+    }
+
+    const auto pt_chain = pt_br->ParentChain();
+    if (pt_chain.size() != 2U || pt_chain[0].Canonical() != "pt-BR" ||
+        pt_chain[1].Canonical() != "pt")
+    {
+        return false;
+    }
+    const auto hk_chain = zh_hk->ParentChain();
+    if (hk_chain.size() != 3U || hk_chain[0].Canonical() != "zh-HK" ||
+        hk_chain[1].Canonical() != "zh-TW" || hk_chain[2].Canonical() != "zh")
+    {
+        return false;
+    }
+    const auto mo_chain = zh_mo->ParentChain();
+    if (mo_chain.size() != 3U || mo_chain[1].Canonical() != "zh-TW" ||
+        !zh_hk->Matches(*LocaleId::Parse("zh-TW")) || !pt_br->Matches(*LocaleId::Parse("pt")))
+    {
+        return false;
+    }
+
+    const std::array<LocaleId, 3> available{
+        *LocaleId::Parse("en-US"),
+        *LocaleId::Parse("zh-TW"),
+        *LocaleId::Parse("pt"),
+    };
+    if (zh_hk->BestMatchIndex(available) != 1U || pt_br->BestMatchIndex(available) != 2U)
+    {
+        return false;
+    }
+
+    LocalizationService service;
+    const bool registered =
+        service.SetFallbackCatalog("version = 1\n[strings]\n"
+                                   "\"k.script\" = \"fb-script\"\n"
+                                   "\"k.mod\" = \"fb-mod\"\n"
+                                   "\"k.local\" = \"fb-local\"\n"
+                                   "\"k.regional\" = \"fb-regional\"\n"
+                                   "\"k.parent\" = \"fb-parent\"\n"
+                                   "\"k.fallback\" = \"fb-only\"\n") &&
+        service.RegisterLocaleCatalog(*LocaleId::Parse("pt"), "version = 1\n[strings]\n"
+                                                              "\"k.regional\" = \"pt-parent\"\n"
+                                                              "\"k.parent\" = \"pt-only\"\n") &&
+        service.RegisterLocaleCatalog(*pt_br, "version = 1\n[strings]\n"
+                                              "\"k.regional\" = \"pt-br-exact\"\n") &&
+        service.SetActiveLocale(*pt_br) &&
+        service.SetLocalCatalog("version = 1\n[strings]\n"
+                                "\"k.local\" = \"local-win\"\n"
+                                "\"k.mod\" = \"local-lose\"\n") &&
+        service.ApplyModCatalog("version = 1\n[strings]\n"
+                                "\"k.mod\" = \"mod-win\"\n"
+                                "\"k.script\" = \"mod-lose\"\n");
+    if (!registered)
+    {
+        return false;
+    }
+    service.SetScriptCatalog({{"k.script", "script-win"}});
+
+    const bool precedence_ok = service.Text("k.script", "call") == "script-win" &&
+                               service.Text("k.mod", "call") == "mod-win" &&
+                               service.Text("k.local", "call") == "local-win" &&
+                               service.Text("k.regional", "call") == "pt-br-exact" &&
+                               service.Text("k.parent", "call") == "pt-only" &&
+                               service.Text("k.fallback", "call") == "fb-only" &&
+                               service.Text("k.missing", "call") == "call";
+
+    const bool hk_fallback_ok =
+        service.RegisterLocaleCatalog(*LocaleId::Parse("zh-TW"),
+                                      "version = 1\n[strings]\n\"k.hk\" = \"繁體\"\n") &&
+        service.SetActiveLocale(*zh_hk) && service.Text("k.hk", "miss") == "繁體";
+
+    return precedence_ok && hk_fallback_ok;
+}
+
+bool CheckCoreI18nFormatAndPlurals()
+{
+    using core::i18n::FormatArg;
+    using core::i18n::FormatMessage;
+    using core::i18n::PluralCategory;
+    using core::i18n::SelectPluralCategory;
+    using core::i18n::ValidateMessagePattern;
+
+    // CLDR plural rules across en/de/fr/pt/es/it/ru/pl/ja/zh/ko.
+    const bool plurals_ok = SelectPluralCategory("en", 0) == PluralCategory::Other &&
+                            SelectPluralCategory("en", 1) == PluralCategory::One &&
+                            SelectPluralCategory("en", 2) == PluralCategory::Other &&
+                            SelectPluralCategory("de", 1) == PluralCategory::One &&
+                            SelectPluralCategory("fr", 0) == PluralCategory::One &&
+                            SelectPluralCategory("fr", 1) == PluralCategory::One &&
+                            SelectPluralCategory("fr", 2) == PluralCategory::Other &&
+                            SelectPluralCategory("pt-BR", 0) == PluralCategory::One &&
+                            SelectPluralCategory("pt-BR", 2) == PluralCategory::Other &&
+                            SelectPluralCategory("es", 1) == PluralCategory::One &&
+                            SelectPluralCategory("it", 2) == PluralCategory::Other &&
+                            SelectPluralCategory("ru", 1) == PluralCategory::One &&
+                            SelectPluralCategory("ru", 2) == PluralCategory::Few &&
+                            SelectPluralCategory("ru", 5) == PluralCategory::Many &&
+                            SelectPluralCategory("ru", 11) == PluralCategory::Many &&
+                            SelectPluralCategory("ru", 21) == PluralCategory::One &&
+                            SelectPluralCategory("ru", 24) == PluralCategory::Few &&
+                            SelectPluralCategory("pl", 1) == PluralCategory::One &&
+                            SelectPluralCategory("pl", 2) == PluralCategory::Few &&
+                            SelectPluralCategory("pl", 5) == PluralCategory::Many &&
+                            SelectPluralCategory("pl", 22) == PluralCategory::Few &&
+                            SelectPluralCategory("pl", 21) == PluralCategory::Many &&
+                            SelectPluralCategory("ja", 1) == PluralCategory::Other &&
+                            SelectPluralCategory("zh-TW", 1) == PluralCategory::Other &&
+                            SelectPluralCategory("ko", 1) == PluralCategory::Other;
+
+    // Single-brace game control tokens survive interpolation and plural selection untouched.
+    constexpr std::string_view kPattern =
+        "{COLOR:02}${hero}{NOCOLOR} found "
+        "${count, plural, zero {no items{WAIT}} one {# item{NL}Cost \\${1\\} \\#1{WAIT}} "
+        "other {# items{NL}Cost \\${#\\} \\#2{WAIT}}}{END}";
+    const std::array<FormatArg, 2> args_zero{FormatArg::String("hero", "Ryu"),
+                                             FormatArg::Int("count", 0)};
+    const std::array<FormatArg, 2> args_one{FormatArg::String("hero", "Ryu"),
+                                            FormatArg::Int("count", 1)};
+    const std::array<FormatArg, 2> args_five{FormatArg::String("hero", "Ryu"),
+                                             FormatArg::Int("count", 5)};
+
+    const auto r0 = FormatMessage(kPattern, "en", args_zero);
+    const auto r1 = FormatMessage(kPattern, "en", args_one);
+    const auto r5 = FormatMessage(kPattern, "en", args_five);
+    const auto r_esc = FormatMessage("Literal \\${name} and \\#1{WAIT}", "en", args_one);
+    const bool format_ok =
+        r0.ok && r0.text == "{COLOR:02}Ryu{NOCOLOR} found no items{WAIT}{END}" && r1.ok &&
+        r1.text == "{COLOR:02}Ryu{NOCOLOR} found 1 item{NL}Cost ${1} #1{WAIT}{END}" && r5.ok &&
+        r5.text == "{COLOR:02}Ryu{NOCOLOR} found 5 items{NL}Cost ${5} #2{WAIT}{END}" && r_esc.ok &&
+        r_esc.text == "Literal ${name} and #1{WAIT}";
+
+    // Russian few/many branch selection.
+    constexpr std::string_view kRuPattern =
+        "${count, plural, one {# предмет} few {# предмета} many {# предметов} other {#}}";
+    const std::array<FormatArg, 1> ru2{FormatArg::Int("count", 2)};
+    const std::array<FormatArg, 1> ru5{FormatArg::Int("count", 5)};
+    const auto ru_few = FormatMessage(kRuPattern, "ru", ru2);
+    const auto ru_many = FormatMessage(kRuPattern, "ru", ru5);
+
+    // Malformed patterns and missing arguments fail cleanly.
+    const bool invalid_rejected =
+        !ValidateMessagePattern("${unterminated") &&
+        !ValidateMessagePattern("${count, plural, one {only one}}") &&
+        !FormatMessage("Hello ${missing}", "en", args_one).ok &&
+        !FormatMessage("${hero, plural, one {a} other {b}}", "en", args_one).ok;
+
+    // UI adapter IModLocalizationI18n::Format delegates cleanly to core::i18n.
+    Localization ui_loc;
+    const bool ui_loaded =
+        ui_loc.LoadCatalog("version = 1\n[strings]\n\"msg.loot\" = \"${name}: ${n, plural, one {# "
+                           "herb{WAIT}} other {# herbs{WAIT}}}{END}\"\n");
+    const std::array<runtime::LocalizationArg, 2> ui_args{
+        runtime::LocalizationArg::String("name", "Nina"),
+        runtime::LocalizationArg::Int("n", 3),
+    };
+    const std::string ui_formatted = ui_loc.Format("msg.loot", ui_args, "fallback");
+
+    return plurals_ok && format_ok && ru_few.ok && ru_few.text == "2 предмета" && ru_many.ok &&
+           ru_many.text == "5 предметов" && invalid_rejected && ui_loaded &&
+           ui_formatted == "Nina: 3 herbs{WAIT}{END}";
+}
+
+bool CheckCoreI18nRevisionsAndRollback()
+{
+    using core::i18n::LocalizationService;
+    using core::i18n::OutlineFontData;
+
+    LocalizationService service;
+    const auto c0 = service.ContentRevision();
+    const auto f0 = service.FontRevision();
+
+    // Content-only update bumps content_revision without touching font_revision.
+    if (!service.SetLocalCatalog("version = 1\n[strings]\n\"a.key\" = \"First\"\n"))
+    {
+        return false;
+    }
+    const auto c1 = service.ContentRevision();
+    const auto f1 = service.FontRevision();
+    if (c1 != c0 + 1U || f1 != f0)
+    {
+        return false;
+    }
+
+    // Font-only update bumps font_revision without touching content_revision.
+    service.SetModOutlineFonts(OutlineFontData{.regular = {1U, 2U, 3U, 4U}, .bold = {}});
+    const auto c2 = service.ContentRevision();
+    const auto f2 = service.FontRevision();
+    if (c2 != c1 || f2 != f1 + 1U)
+    {
+        return false;
+    }
+
+    // Atomic rollback on invalid reload leaves snapshot, strings, fonts, and revisions unchanged.
+    const auto snap_before = service.Snapshot();
+    const bool bad_catalog = service.SetLocalCatalog("version = 999 broken");
+    const bool bad_mod = service.ApplyModCatalog(kCatalog, "not-a-hex-font");
+    const bool bad_lang = service.ApplyLanguage("version = 1\n[strings]\nbad = 42\n", {});
+    const auto snap_after = service.Snapshot();
+    if (bad_catalog || bad_mod || bad_lang || snap_before != snap_after ||
+        service.ContentRevision() != c2 || service.FontRevision() != f2 ||
+        service.Text("a.key", "") != "First")
+    {
+        return false;
+    }
+
+    // Directory reload rollback preserves prior snapshot and both revisions.
+    const test_util::ScopedTempDir temp_dir("core-i18n-rollback");
+    const auto toml_path = temp_dir.path() / "localization.toml";
+    const auto hex_path = temp_dir.path() / "localization.hex";
+    if (!test_util::WriteText(toml_path, "version = 1\n[strings]\n\"dir.k\" = \"Good\"\n") ||
+        !test_util::WriteText(hex_path, kFont))
+    {
+        return false;
+    }
+    service.LoadLocalFromDirectory(temp_dir.path());
+    const auto c3 = service.ContentRevision();
+    const auto f3 = service.FontRevision();
+    if (service.Text("dir.k", "") != "Good" || service.LocalFont().Find(U'é') == nullptr)
+    {
+        return false;
+    }
+
+    std::error_code ec;
+    auto mtime = std::filesystem::last_write_time(hex_path, ec);
+    (void)test_util::WriteText(hex_path, "broken-hex-line");
+    mtime += std::chrono::seconds(2);
+    std::filesystem::last_write_time(hex_path, mtime, ec);
+    return !service.PollLocalReload() && service.ContentRevision() == c3 &&
+           service.FontRevision() == f3 && service.Text("dir.k", "") == "Good" &&
+           service.LocalFont().Find(U'é') != nullptr;
+}
+
 } // namespace
 
 TEST_CASE("localization_test: catalog, hot reload, and glyphs")
@@ -581,4 +839,7 @@ TEST_CASE("localization_test: catalog, hot reload, and glyphs")
     CHECK(CheckGameFallbackMetrics());
     CHECK(CheckGameHQUpscalingAndCache());
     CHECK(CheckCustomModernTtfOverride());
+    CHECK(CheckCoreI18nLocaleAndPrecedence());
+    CHECK(CheckCoreI18nFormatAndPlurals());
+    CHECK(CheckCoreI18nRevisionsAndRollback());
 }

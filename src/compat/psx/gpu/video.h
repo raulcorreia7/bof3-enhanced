@@ -299,6 +299,16 @@ struct HiddenSlots
     bool operator==(const HiddenSlots&) const = default;
 };
 
+// A temporary palette keeps the source colours and the unclipped RGB change in 5-bit units.
+struct SpriteFade
+{
+    std::uint16_t source_clut = 0;
+    std::uint16_t count = 0;
+    std::array<std::int8_t, 3> offset{};
+
+    bool operator==(const SpriteFade&) const = default;
+};
+
 struct PrimitiveOwner
 {
     std::uint64_t name = 0;
@@ -316,6 +326,7 @@ struct PrimitiveOwner
     SpriteOffset offset{};
     std::uint16_t pose = 0;
     SpriteEdges edges{};
+    SpriteFade fade{};
     HiddenSlots painted_shadow{};
     SpriteState sprite{};
 };

@@ -1,6 +1,7 @@
 #include "area/area.h"
 #include "battle/records.h"
 #include "common/facing.h"
+#include "engine/actor/task/task.h"
 #include "engine/area/map/map.h"
 #include "engine/slus/slus.h"
 #include "menu/gameui.h"
@@ -34,8 +35,8 @@ enum
     TROUT_RECORD = ITEM_TROUT - ITEM_JELLYFISH,
 };
 
-// Zeroed PS1 RAM address for SE reader lookups when no disc sound bank is loaded.
-static const s32 kSilentVabHeaderAddr = (s32)0x80010000u;
+// Zeroed PS1 RAM address for empty sound banks and sprite scripts.
+static const s32 kZeroedRamAddr = (s32)0x80010000u;
 
 typedef union FishingWork
 {
@@ -58,8 +59,8 @@ static void PrepareFishing(FishingWork* work, u8 result_mode)
     g_Actors[HOOKED_FISH_SLOT].vars[3] = TROUT_RECORD;
     // Point common/area SE headers at zeroed RAM and mark voice 0 busy so SND_SEPlay
     // exits at queue_array_guard without keying voices (g_SndSEReaders is const on native).
-    g_SndBankHeaders[SND_BANK_COMMON] = kSilentVabHeaderAddr;
-    g_SndBankHeaders[SND_BANK_AREA] = kSilentVabHeaderAddr;
+    g_SndBankHeaders[SND_BANK_COMMON] = kZeroedRamAddr;
+    g_SndBankHeaders[SND_BANK_AREA] = kZeroedRamAddr;
     g_SndSEFirstPlayFlag = -1;
     g_SndSELastVoice = 0;
     g_SndSELastRetrigger = 1;
@@ -256,6 +257,38 @@ static int TestSplitAreaSetup(void)
         Area_RunSetupStream(streams[i]);
         CHECK(g_Actors[0].header.flags == 0);
     }
+    return 0;
+}
+
+extern int native_find_image_by_emi(int emi_slot, int emi_entry);
+extern void native_slot_load(int image);
+extern void native_slot_unload(int image);
+extern AreaLoad g_AreaLoad__emi_world03_area131_13;
+
+static int TestDeepSeaArrival(void)
+{
+    const int chapter = native_find_image_by_emi((int)EMI_SLOT_SCENA + (int)SCENARIO_SHISU, 0);
+    CHECK(chapter >= 0);
+    native_slot_load(chapter);
+
+    // The first Deep Sea crossing returns from the wave cutscene to Zig's boat
+    // with flag 1 set. The deck setup spawns the camera sway actor on this visit.
+    g_ScenarioState.scenario_id = SCENARIO_SHISU;
+    g_GameArea.last_area_id = AREA_ID_ZIG_BOAT_ARRIVAL;
+    g_GameArea.area_id = AREA_ID_ZIG_BOAT;
+    g_GameArea.cell_type = 1;
+    g_SceneFlags = (u32*)g_SaveData.scene_flag_rows[SCENARIO_SHISU];
+    memset(g_SceneFlags, 0, SCENE_FLAG_ROW_BYTES);
+    SYS_SetFlag(g_SceneFlags, 1);
+    memset(g_SpawnedActors, 0, sizeof(g_SpawnedActors));
+    g_Scripts = (u32)kZeroedRamAddr;
+    Area_RunSetupStream(g_AreaLoad__emi_world03_area131_13.setup_stream);
+    CHECK(g_SpawnedActors[0].type == 0xB1);
+    g_AreaCameraRefreshCount = 0;
+    Actor_DispatchAll();
+    CHECK(g_SpawnedActors[0].header.mode == 1);
+    CHECK(g_AreaCameraRefreshCount == 2);
+    native_slot_unload(chapter);
     return 0;
 }
 
@@ -543,5 +576,6 @@ int RunRetailMechanicsTest(void)
     return TestFishingRecords() || TestFishingLureLoss() || TestFairyWorkPower() ||
            TestFairyMerchantProgress() || TestBattleHealth() || TestSplitAreaSetup() ||
            TestEncounterRates() || TestVitalItemCounts() || TestFastRun() ||
-           TestSkillsTabHelpIds() || TestOverlayTableBounds() || TestSiblingFieldOffsets();
+           TestSkillsTabHelpIds() || TestOverlayTableBounds() || TestSiblingFieldOffsets() ||
+           TestDeepSeaArrival();
 }

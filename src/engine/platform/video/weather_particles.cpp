@@ -333,6 +333,7 @@ struct WeatherState
     std::atomic<float> logical_view_w_atomic{kBaseViewWidth};
     bool vanilla_disabled = false;
     bool has_global_override = false;
+    bool projected_weather = false;
     float logical_view_w = kBaseViewWidth;
     WeatherConfig global_override{};
     WeatherConfig builtin_config{};
@@ -476,7 +477,8 @@ RgbFloat UnpackRGB(std::uint32_t rgb) noexcept
     };
 }
 
-WeatherConfig ResolveConfigLocked(const WeatherState& st, std::uint16_t area_id) noexcept
+WeatherConfig ResolveConfigLocked(const WeatherState& st, std::uint16_t area_id,
+                                  bool spawning) noexcept
 {
     if (st.vanilla_disabled)
     {
@@ -493,7 +495,8 @@ WeatherConfig ResolveConfigLocked(const WeatherState& st, std::uint16_t area_id)
     {
         return st.global_override;
     }
-    return st.builtin_config;
+    // Scripts see the configured sky even when the field shader owns its particles.
+    return spawning && st.projected_weather ? WeatherConfig{} : st.builtin_config;
 }
 
 void PushOneLocked(ParticleSOA& pool, ParticleKind kind, ParticleLayer layer, float px, float py,
@@ -1193,7 +1196,7 @@ bool IsWeatherConfigActive(const WeatherConfig& cfg) noexcept
 
 void RefreshHasWeatherConfigLocked(WeatherState& st) noexcept
 {
-    bool active = IsWeatherConfigActive(st.builtin_config) ||
+    bool active = (!st.projected_weather && IsWeatherConfigActive(st.builtin_config)) ||
                   (st.has_global_override && IsWeatherConfigActive(st.global_override));
     if (!active)
     {
@@ -1264,8 +1267,8 @@ void ClearWeatherModOverrides() noexcept
     RefreshHasWeatherConfigLocked(st);
 }
 
-void SetBuiltinWeather(const FieldEnvironment& field, int weather_mode,
-                       int ambient_particles_level) noexcept
+void SetBuiltinWeather(const FieldEnvironment& field, int weather_mode, int ambient_particles_level,
+                       bool projected) noexcept
 {
     auto& st = State();
     // Indexed by the saved weather choice. Script preset numbers have a different order.
@@ -1283,11 +1286,12 @@ void SetBuiltinWeather(const FieldEnvironment& field, int weather_mode,
         preset, rate * (ambient_particles_level > 0 ? EffectIntensityScalar(ambient_particles_level)
                                                     : 1.0F));
     const WeatherLockGuard lock(st.mutex);
-    if (st.builtin_config == cfg)
+    if (st.builtin_config == cfg && st.projected_weather == projected)
     {
         return;
     }
     st.builtin_config = cfg;
+    st.projected_weather = projected;
     RefreshHasWeatherConfigLocked(st);
 }
 
@@ -1302,7 +1306,8 @@ bool UsesWeatherParticlePool(std::uint16_t area_id) noexcept
     {
         return true;
     }
-    if (st.pool.ambient_area != area_id || st.pool.ambient_preset != st.builtin_config.preset)
+    if (st.projected_weather || st.pool.ambient_area != area_id ||
+        st.pool.ambient_preset != st.builtin_config.preset)
     {
         return false;
     }
@@ -1320,7 +1325,7 @@ WeatherConfig GetEffectiveWeather(std::uint16_t area_id) noexcept
 {
     auto& st = State();
     const WeatherLockGuard lock(st.mutex);
-    return ResolveConfigLocked(st, area_id);
+    return ResolveConfigLocked(st, area_id, false);
 }
 
 float WeatherStrength(const FieldEnvironment& field, int mode) noexcept
@@ -1391,7 +1396,7 @@ bool HasActiveWeatherParticles(std::uint16_t area_id) noexcept
     {
         return true;
     }
-    const WeatherConfig cfg = ResolveConfigLocked(st, area_id);
+    const WeatherConfig cfg = ResolveConfigLocked(st, area_id, true);
     return cfg.enabled && cfg.intensity > 0.0F && cfg.preset != WeatherPreset::Clear;
 }
 
@@ -1567,7 +1572,7 @@ void StepWeatherParticles(float dt_sec, std::uint16_t area_id, float cam_dx_norm
         return;
     }
     const float dt = std::min(dt_sec, kMaxDtSec);
-    StepWeatherSpawnerLocked(st.pool, ResolveConfigLocked(st, area_id), area_id, dt);
+    StepWeatherSpawnerLocked(st.pool, ResolveConfigLocked(st, area_id, true), area_id, dt);
     std::size_t i = 0U;
     while (i < st.pool.count)
     {

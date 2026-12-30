@@ -16,9 +16,12 @@ endblock()
 bof3_add_library(
     modding
     SOURCES
+        script/prototype_graph.cpp
+        script/rule_pipeline.cpp
         script/vm.cpp
         script/vm_api_game.cpp
         script/vm_api_hooks.cpp
+        script/vm_api_live.cpp
         script/vm_api_render.cpp
         script/vm_codec.cpp
         script/runtime.cpp

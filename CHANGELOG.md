@@ -6,6 +6,19 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Water has softer ripples, moving glints and more natural shoreline light. Fishing uses less GPU
+  time while keeping the original gauge and lure clear.
+
+### Fixed
+
+- Modern shadows follow tall fighters and wide stances across sloping floors, including when another
+  character covers their feet.
+- Kept multi-part sprites joined with precise geometry and made added artwork follow target flashes
+  and palette fades with the rest of the character.
+- Motion smoothing keeps Kyrie's rainbow and other spell bands connected with scene lighting off.
+
 ## [0.16.0] - 2026-12-29
 
 ### Added

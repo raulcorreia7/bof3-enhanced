@@ -197,6 +197,8 @@ LightAoOut main(FragmentInput input)
                 shadow = max(shadow, traceRaymarchUmbra(p, centerDepth, dir, shadowLen, budget,
                                                         projectedActors, water));
             shadow = max(shadow * cast * darkGate, actorShadow);
+            if (modernShadows)
+                shadow = castOpacity(shadow, baseLuma);
         }
         // Depth horizons replace mask AO when geometry is available. The AO
         // control owns this contribution independently of the shadow slider.

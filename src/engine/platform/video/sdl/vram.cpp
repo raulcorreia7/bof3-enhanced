@@ -181,22 +181,6 @@ void QueueWideSeed(const SDL_Rect& area)
                   targets.wide_msaa_needs_resolve, area);
 }
 
-void InitFractionalFrame(FieldMotion& motion, const GPUContext& gpu, std::uint8_t r, std::uint8_t g,
-                         std::uint8_t b) noexcept
-{
-    if (gpu.motion_state.motion_interpolation_mode <
-        static_cast<int>(MotionInterpolationMode::Smooth))
-    {
-        return;
-    }
-    motion.fractional.valid = true;
-    motion.fractional.clear_r = r;
-    motion.fractional.clear_g = g;
-    motion.fractional.clear_b = b;
-    motion.fractional.extra_cols = psx::WidescreenHostExtraCols();
-    motion.fractional.tex_cache_gen = gpu.tex_cache.tex_scale_generation;
-}
-
 void BeginFieldPage(const SDL_Rect& area, std::uint8_t r, std::uint8_t g, std::uint8_t b)
 {
     auto& gpu = ActiveGPU();
@@ -215,8 +199,13 @@ void BeginFieldPage(const SDL_Rect& area, std::uint8_t r, std::uint8_t g, std::u
         motion.width == width && motion.scale == scale && motion.samples == samples;
     const bool epoch_cut = motion.queued_camera.valid && motion.cur_camera.valid &&
                            motion.queued_camera.epoch != motion.cur_epoch;
+    const bool smooth = gpu.motion_state.motion_interpolation_mode >=
+                        static_cast<int>(MotionInterpolationMode::Smooth);
+    const auto dt = motion.queued_tick >= motion.draw_tick ? motion.queued_tick - motion.draw_tick
+                                                           : std::uint64_t{0U};
+    const bool stride_ok = smooth ? (dt >= 2U && dt <= 4U) : (dt == 2U);
     motion.rendering = same_size && !epoch_cut && motion.queued_continuous &&
-                       motion.page == gpu.disp_y && motion.draw_tick + 2U == motion.queued_tick;
+                       motion.page == gpu.disp_y && stride_ok;
     ResetMotionFrameState(motion);
     motion.page = area.y;
     if (!same_size)
@@ -228,7 +217,16 @@ void BeginFieldPage(const SDL_Rect& area, std::uint8_t r, std::uint8_t g, std::u
         motion.rendering = false;
         return;
     }
-    InitFractionalFrame(motion, gpu, r, g, b);
+    if (smooth)
+    {
+        motion.fractional.valid = true;
+        motion.fractional.clear_r = r;
+        motion.fractional.clear_g = g;
+        motion.fractional.clear_b = b;
+        motion.fractional.extra_cols = psx::WidescreenHostExtraCols();
+        motion.fractional.tex_cache_gen = gpu.tex_cache.tex_scale_generation;
+        return;
+    }
     const SDL_Rect clear_rect =
         ScaleRect(WideScissorRect(area, psx::WidescreenHostExtraCols()), scale);
     FillTargetRect(motion.target.Get(), width * scale, kWideBaseHeight * scale, clear_rect, r, g,
@@ -1018,6 +1016,7 @@ void MarkVRAMDirty(const SDL_Rect& rect)
         return;
     }
     InvalidateUploadCache(clamped);
+    ++ActiveGPU().targets.upload_mutation_gen;
     if (Rgb24Overlaps(clamped))
     {
         ActiveGPU().targets.rgb24_dirty = true;

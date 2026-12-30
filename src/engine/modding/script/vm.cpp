@@ -145,6 +145,29 @@ VmImpl::VmImpl(const VmConfig& config)
 
 VmImpl::~VmImpl()
 {
+    UnsubscribePrototypeGraph();
+    const std::string_view owner = OwnerId();
+    for (const auto& [key, _] : m_rule_refs)
+    {
+        ActiveRules().Remove(key.first, owner, key.second);
+    }
+    m_rule_refs.clear();
+    if (m_remote_remove)
+    {
+        for (const auto& [name, _] : m_remote_interfaces)
+        {
+            (void)m_remote_remove(owner, name);
+        }
+    }
+    m_remote_interfaces.clear();
+    if (m_command_remove)
+    {
+        for (const auto& [name, _] : m_local_commands)
+        {
+            (void)m_command_remove(owner, name);
+        }
+    }
+    m_local_commands.clear();
     if (m_state != nullptr)
     {
         lua_close(m_state);
@@ -272,6 +295,7 @@ void VmImpl::RegisterHostTables(lua_State* state) const
     RegisterCoreHostTables(state);
     RegisterPlatformHostTables(state);
     RegisterRenderAndEffectsTables(state);
+    RegisterLiveScriptingGlobals(state);
     if (HasCapability(kInternalsCapability))
     {
         constexpr std::array kInternals{luaL_Reg{"has", LuaInternalsHas},
@@ -575,6 +599,7 @@ void Vm::SetDataStage(DataStageState* state, std::string_view stage)
 {
     m_impl->m_data_stage = state;
     m_impl->m_stage = std::string(stage);
+    m_impl->ResubscribePrototypeGraph();
     m_impl->SyncDataStageGlobal();
 }
 
@@ -586,10 +611,11 @@ std::expected<void, std::string> Vm::RunStageChunk(std::string_view chunk, std::
     const bool prev_data = std::exchange(m_impl->m_in_data_stage, is_data);
     const bool prev_load = std::exchange(m_impl->m_in_load, !is_data);
     m_impl->SyncDataStageGlobal();
-    std::optional<DataStageState> snapshot;
+    std::optional<PrototypeGraph::Snapshot> snapshot;
+    const bool prev_frozen = m_impl->ActiveDataStage().frozen;
     if (is_data)
     {
-        snapshot = m_impl->ActiveDataStage();
+        snapshot = m_impl->ActiveDataStage().graph.TakeSnapshot();
     }
     auto result = m_impl->CompileAndRun(chunk, source);
     m_impl->m_stage = prev_stage;
@@ -598,7 +624,8 @@ std::expected<void, std::string> Vm::RunStageChunk(std::string_view chunk, std::
     m_impl->SyncDataStageGlobal();
     if (!result && snapshot)
     {
-        m_impl->ActiveDataStage() = std::move(*snapshot);
+        m_impl->ActiveDataStage().graph.RestoreSnapshot(std::move(*snapshot));
+        m_impl->ActiveDataStage().frozen = prev_frozen;
     }
     return result;
 }
@@ -618,6 +645,44 @@ const DataStageState& Vm::DataStage() const
     return m_impl->ActiveDataStage();
 }
 
+PrototypeGraph& Vm::Prototypes()
+{
+    return m_impl->ActiveDataStage().graph;
+}
+
+const PrototypeGraph& Vm::Prototypes() const
+{
+    return m_impl->ActiveDataStage().graph;
+}
+
+void Vm::SetRuleRegistry(RulePipelineRegistry* rules)
+{
+    if (m_impl->m_rules != rules)
+    {
+        const std::string_view owner = m_impl->OwnerId();
+        for (const auto& [key, _] : m_impl->m_rule_refs)
+        {
+            m_impl->ActiveRules().Remove(key.first, owner, key.second);
+        }
+        m_impl->m_rules = rules;
+    }
+}
+
+void Vm::SetOwnerId(std::string_view owner_id)
+{
+    m_impl->m_owner_id = std::string(owner_id);
+}
+
+RulePipelineRegistry& Vm::Rules()
+{
+    return m_impl->ActiveRules();
+}
+
+const RulePipelineRegistry& Vm::Rules() const
+{
+    return m_impl->ActiveRules();
+}
+
 std::expected<void, std::string> Vm::LoadPack(const std::string& id, std::string_view data,
                                               std::string_view control,
                                               std::string_view data_updates,
@@ -631,7 +696,8 @@ std::expected<void, std::string> Vm::LoadPack(const std::string& id, std::string
     };
 
     const bool own_stage = (m_impl->m_data_stage == nullptr);
-    const DataStageState snapshot = m_impl->ActiveDataStage();
+    const auto snapshot = m_impl->ActiveDataStage().graph.TakeSnapshot();
+    const bool prev_frozen = m_impl->ActiveDataStage().frozen;
     m_impl->m_defer = !control.empty();
     const std::array<DataPass, 3> passes{
         {{"/data.luau", data, "data"},
@@ -648,7 +714,8 @@ std::expected<void, std::string> Vm::LoadPack(const std::string& id, std::string
             m_impl->m_defer = false;
             m_impl->m_load_actions.clear();
             m_impl->m_load_writes = {};
-            m_impl->ActiveDataStage() = snapshot;
+            m_impl->ActiveDataStage().graph.RestoreSnapshot(snapshot);
+            m_impl->ActiveDataStage().frozen = prev_frozen;
             ClearDataOverrides();
             return loaded;
         }
@@ -656,6 +723,7 @@ std::expected<void, std::string> Vm::LoadPack(const std::string& id, std::string
     m_impl->m_defer = false;
     if (own_stage)
     {
+        m_impl->ActiveDataStage().graph.CaptureBaseSnapshot();
         m_impl->ActiveDataStage().frozen = true;
     }
     return control.empty() ? std::expected<void, std::string>{}
@@ -1281,6 +1349,291 @@ void Vm::SetExportQueryCallback(ExportQueryCallback callback)
 void Vm::SetExportListCallback(ExportListCallback callback)
 {
     m_impl->m_export_list = std::move(callback);
+}
+
+void Vm::SetRemoteCallbacks(RemoteRegisterCallback reg, RemoteRemoveCallback rem,
+                            RemoteCallCallback call, RemoteListCallback list)
+{
+    m_impl->m_remote_register = std::move(reg);
+    m_impl->m_remote_remove = std::move(rem);
+    m_impl->m_remote_call = std::move(call);
+    m_impl->m_remote_list = std::move(list);
+}
+
+void Vm::SetCommandCallbacks(CommandRegisterCallback reg, CommandRemoveCallback rem,
+                             CommandCallCallback call, CommandListCallback list)
+{
+    m_impl->m_command_register = std::move(reg);
+    m_impl->m_command_remove = std::move(rem);
+    m_impl->m_command_call = std::move(call);
+    m_impl->m_command_list = std::move(list);
+}
+
+void Vm::SetReloadCallback(ReloadCallback callback)
+{
+    m_impl->m_reload_callback = std::move(callback);
+}
+
+std::expected<std::string, std::string> Vm::InvokeRemoteMethod(std::string_view interface_name,
+                                                               std::string_view fn_name,
+                                                               std::string_view encoded_args)
+{
+    if (m_impl->IsDisabled())
+    {
+        return std::unexpected("vm disabled");
+    }
+    const auto iface_it = m_impl->m_remote_interfaces.find(interface_name);
+    if (iface_it == m_impl->m_remote_interfaces.end())
+    {
+        return std::unexpected(std::format("remote interface '{}' not found", interface_name));
+    }
+    const auto fn_it = iface_it->second.find(fn_name);
+    if (fn_it == iface_it->second.end())
+    {
+        return std::unexpected(
+            std::format("remote method '{}.{}' not found", interface_name, fn_name));
+    }
+
+    struct RemoteInvokeCtx
+    {
+        int ref;
+        std::string_view args;
+        std::size_t max_bytes;
+        std::string encoded_result;
+    } ctx{fn_it->second, encoded_args, m_impl->m_limits.max_custom_payload_bytes, {}};
+
+    const auto run = m_impl->Transaction(
+        [](lua_State* state)
+        {
+            auto& c = *static_cast<RemoteInvokeCtx*>(lua_touserdata(state, 1));
+            const int base = lua_gettop(state);
+            lua_getref(state, c.ref);
+            int argc = 0;
+            if (!c.args.empty())
+            {
+                if (!DecodeValue(state, c.args))
+                {
+                    luaL_error(state, "remote.call arguments could not be decoded");
+                }
+                if (lua_type(state, -1) == LUA_TTABLE)
+                {
+                    const int tbl = lua_gettop(state);
+                    lua_getfield(state, tbl, "n");
+                    const int n = lua_type(state, -1) == LUA_TNUMBER
+                                      ? static_cast<int>(lua_tonumber(state, -1))
+                                      : lua_objlen(state, tbl);
+                    lua_pop(state, 1);
+                    for (int i = 1; i <= n; ++i)
+                    {
+                        lua_rawgeti(state, tbl, i);
+                    }
+                    lua_remove(state, tbl);
+                    argc = n;
+                }
+                else
+                {
+                    lua_pop(state, 1);
+                }
+            }
+            lua_call(state, argc, LUA_MULTRET);
+            const int nret = lua_gettop(state) - base;
+            lua_createtable(state, nret, 1);
+            lua_pushinteger(state, nret);
+            lua_setfield(state, -2, "n");
+            for (int i = 1; i <= nret; ++i)
+            {
+                lua_pushvalue(state, base + i);
+                lua_rawseti(state, -2, i);
+            }
+            if (!EncodeValue(state, lua_gettop(state), c.encoded_result, c.max_bytes))
+            {
+                lua_settop(state, base);
+                luaL_error(state, "remote.call return values could not be serialized");
+            }
+            lua_settop(state, base);
+            return 0;
+        },
+        &ctx, nullptr, [] { return std::expected<void, std::string>{}; });
+    if (!run)
+    {
+        return std::unexpected(run.error());
+    }
+    return ctx.encoded_result;
+}
+
+std::expected<std::string, std::string> Vm::InvokeCommand(std::string_view name,
+                                                          std::string_view parameter)
+{
+    if (m_impl->IsDisabled())
+    {
+        return std::unexpected("vm disabled");
+    }
+    const auto it = m_impl->m_local_commands.find(name);
+    if (it == m_impl->m_local_commands.end())
+    {
+        return std::unexpected(std::format("command '{}' not found", name));
+    }
+
+    struct CommandInvokeCtx
+    {
+        int ref;
+        std::string_view name;
+        std::string_view param;
+        std::string result;
+    } ctx{it->second.ref, name, parameter, {}};
+
+    const auto run = m_impl->Transaction(
+        [](lua_State* state)
+        {
+            auto& c = *static_cast<CommandInvokeCtx*>(lua_touserdata(state, 1));
+            lua_getref(state, c.ref);
+            lua_createtable(state, 0, 2);
+            lua_pushlstring(state, c.name.data(), c.name.size());
+            lua_setfield(state, -2, "name");
+            lua_pushlstring(state, c.param.data(), c.param.size());
+            lua_setfield(state, -2, "parameter");
+            lua_call(state, 1, 1);
+            if (!lua_isnil(state, -1))
+            {
+                c.result = FormatLuaValue(state, -1);
+            }
+            return 0;
+        },
+        &ctx, nullptr, [] { return std::expected<void, std::string>{}; });
+    if (!run)
+    {
+        return std::unexpected(run.error());
+    }
+    return ctx.result;
+}
+
+std::expected<void, std::string> Vm::InvokeOnInit()
+{
+    if (m_impl->IsDisabled() || m_impl->m_on_init_ref == LUA_NOREF)
+    {
+        return {};
+    }
+    int ref = m_impl->m_on_init_ref;
+    return m_impl->Transaction(
+        [](lua_State* state)
+        {
+            const int cb = *static_cast<const int*>(lua_touserdata(state, 1));
+            lua_getref(state, cb);
+            lua_call(state, 0, 0);
+            return 0;
+        },
+        &ref, nullptr, [] { return std::expected<void, std::string>{}; });
+}
+
+std::expected<void, std::string> Vm::InvokeOnLoad()
+{
+    if (m_impl->IsDisabled() || m_impl->m_on_load_ref == LUA_NOREF)
+    {
+        return {};
+    }
+    int ref = m_impl->m_on_load_ref;
+    return m_impl->Transaction(
+        [](lua_State* state)
+        {
+            const int cb = *static_cast<const int*>(lua_touserdata(state, 1));
+            lua_getref(state, cb);
+            lua_call(state, 0, 0);
+            return 0;
+        },
+        &ref, nullptr, [] { return std::expected<void, std::string>{}; });
+}
+
+std::expected<void, std::string>
+Vm::InvokeOnConfigurationChanged(const ConfigurationChangeEvent& event)
+{
+    if (m_impl->IsDisabled() || m_impl->m_on_config_changed_ref == LUA_NOREF)
+    {
+        return {};
+    }
+
+    struct ConfigCtx
+    {
+        int ref;
+        const ConfigurationChangeEvent* event;
+    } ctx{m_impl->m_on_config_changed_ref, &event};
+
+    return m_impl->Transaction(
+        [](lua_State* state)
+        {
+            const auto& c = *static_cast<const ConfigCtx*>(lua_touserdata(state, 1));
+            lua_getref(state, c.ref);
+            lua_createtable(state, 0, 2);
+            lua_createtable(state, 0, static_cast<int>(c.event->mod_changes.size()));
+            for (const auto& [mod_id, diff] : c.event->mod_changes)
+            {
+                lua_createtable(state, 0, 2);
+                if (diff.old_version)
+                {
+                    lua_pushlstring(state, diff.old_version->data(), diff.old_version->size());
+                    lua_setfield(state, -2, "old_version");
+                }
+                if (diff.new_version)
+                {
+                    lua_pushlstring(state, diff.new_version->data(), diff.new_version->size());
+                    lua_setfield(state, -2, "new_version");
+                }
+                lua_setfield(state, -2, mod_id.c_str());
+            }
+            lua_setfield(state, -2, "mod_changes");
+            lua_pushboolean(state, c.event->mod_startup_settings_changed ? 1 : 0);
+            lua_setfield(state, -2, "mod_startup_settings_changed");
+            lua_call(state, 1, 0);
+            return 0;
+        },
+        &ctx, nullptr, [] { return std::expected<void, std::string>{}; });
+}
+
+void Vm::Tick(std::uint64_t tick)
+{
+    if (m_impl->IsDisabled() || m_impl->m_nth_tick_refs.empty() || tick == 0U)
+    {
+        return;
+    }
+    const auto snapshot = m_impl->m_nth_tick_refs;
+    for (const auto& [interval, ref] : snapshot)
+    {
+        if (m_impl->IsDisabled() || interval == 0U || (tick % interval) != 0U)
+        {
+            continue;
+        }
+
+        struct TickCtx
+        {
+            int ref;
+            std::uint64_t tick;
+            std::uint64_t interval;
+        } ctx{ref, tick, interval};
+
+        (void)m_impl->Transaction(
+            [](lua_State* state)
+            {
+                const auto& c = *static_cast<const TickCtx*>(lua_touserdata(state, 1));
+                lua_getref(state, c.ref);
+                lua_createtable(state, 0, 2);
+                lua_pushnumber(state, static_cast<double>(c.tick));
+                lua_setfield(state, -2, "tick");
+                lua_pushnumber(state, static_cast<double>(c.interval));
+                lua_setfield(state, -2, "nth_tick");
+                lua_call(state, 1, 0);
+                return 0;
+            },
+            &ctx, nullptr, [] { return std::expected<void, std::string>{}; });
+    }
+}
+
+bool Vm::HasNthTickListeners() const noexcept
+{
+    return !m_impl->m_nth_tick_refs.empty();
+}
+
+void Vm::ClearLiveRegistrations()
+{
+    m_impl->ClearLiveRegistrationsImpl();
 }
 
 const Vm::Catalog& Vm::Translations() const

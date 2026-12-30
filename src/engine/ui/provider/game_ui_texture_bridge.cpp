@@ -20,8 +20,6 @@ namespace ui
 namespace
 {
 
-#include "native_themes_rcss.inc"
-
 constexpr std::size_t kRgbaStride = 4U;
 constexpr std::size_t kTokenCount = static_cast<std::size_t>(GameUiTextureToken::Count);
 constexpr std::uint8_t kOpaque = 255U;
@@ -29,6 +27,13 @@ constexpr std::uint8_t kAlphaMatteCutoff = 12U;
 constexpr int kBaseWindowFrameSize = 32;
 constexpr int kBaseWindowBorder = 8;
 constexpr int kBaseIconSize = 16;
+constexpr int kBaseTabIconSize = 8;
+constexpr std::size_t kSkinTabIconPlay = 6U;
+constexpr std::size_t kSkinTabIconGameplay = 9U;
+constexpr std::size_t kSkinTabIconDisplay = 10U;
+constexpr std::size_t kSkinTabIconAudio = 15U;
+constexpr std::size_t kSkinTabIconControls = 8U;
+constexpr std::size_t kSkinTabIconSystem = 14U;
 constexpr int kBaseBarWidth = 32;
 constexpr int kBaseBarHeight = 8;
 constexpr int kBaseDividerWidth = 32;
@@ -368,14 +373,8 @@ void BlitScaledNearest(const RawImage& src, RawImage& dst, int dst_x, int dst_y,
         BlitScaledNearest(CropSkinRect(skin, wf.t), canvas, b, 0, mid, b);
         BlitScaledNearest(CropSkinRect(skin, wf.tr), canvas, b + mid, 0, b, b);
         BlitScaledNearest(CropSkinRect(skin, wf.l), canvas, 0, b, b, mid);
-        if (wf.fill.Valid())
-        {
-            BlitScaledNearest(CropSkinRect(skin, wf.fill), canvas, b, b, mid, mid);
-        }
-        else if (skin.panel_tile.Valid())
-        {
-            BlitScaledNearest(CropSkinRect(skin, skin.panel_tile), canvas, b, b, mid, mid);
-        }
+        // Leave the ninepatch center transparent so tiled game://ui/panel_tile shows through
+        // cleanly at 1:1 pixel-art scale behind the beveled border chrome.
         BlitScaledNearest(CropSkinRect(skin, wf.r), canvas, b + mid, b, b, mid);
         BlitScaledNearest(CropSkinRect(skin, wf.bl), canvas, 0, b + mid, b, b);
         BlitScaledNearest(CropSkinRect(skin, wf.b), canvas, b, b + mid, mid, b);
@@ -528,6 +527,30 @@ void BlitScaledNearest(const RawImage& src, RawImage& dst, int dst_x, int dst_y,
             return CropSkinRect(skin, skin.scrollbar_thumb);
         }
         return {};
+    case GameUiTextureToken::IconTabPlay:
+        return skin.icons8[kSkinTabIconPlay].Valid()
+                   ? CropSkinRect(skin, skin.icons8[kSkinTabIconPlay])
+                   : RawImage{};
+    case GameUiTextureToken::IconTabGameplay:
+        return skin.icons8[kSkinTabIconGameplay].Valid()
+                   ? CropSkinRect(skin, skin.icons8[kSkinTabIconGameplay])
+                   : RawImage{};
+    case GameUiTextureToken::IconTabDisplay:
+        return skin.icons8[kSkinTabIconDisplay].Valid()
+                   ? CropSkinRect(skin, skin.icons8[kSkinTabIconDisplay])
+                   : RawImage{};
+    case GameUiTextureToken::IconTabAudio:
+        return skin.icons8[kSkinTabIconAudio].Valid()
+                   ? CropSkinRect(skin, skin.icons8[kSkinTabIconAudio])
+                   : RawImage{};
+    case GameUiTextureToken::IconTabControls:
+        return skin.icons8[kSkinTabIconControls].Valid()
+                   ? CropSkinRect(skin, skin.icons8[kSkinTabIconControls])
+                   : RawImage{};
+    case GameUiTextureToken::IconTabSystem:
+        return skin.icons8[kSkinTabIconSystem].Valid()
+                   ? CropSkinRect(skin, skin.icons8[kSkinTabIconSystem])
+                   : RawImage{};
     case GameUiTextureToken::Count:
     default:
         return {};
@@ -537,11 +560,10 @@ void BlitScaledNearest(const RawImage& src, RawImage& dst, int dst_x, int dst_y,
 [[nodiscard]] RawImage BuildProceduralWindowFrame()
 {
     RawImage img = MakeBlankImage(kBaseWindowFrameSize, kBaseWindowFrameSize);
-    const Rgba8 outer{24U, 28U, 36U, kOpaque};
-    const Rgba8 rim_hi{208U, 194U, 166U, kOpaque};
-    const Rgba8 rim_lo{112U, 104U, 90U, kOpaque};
-    const Rgba8 inner_top{36U, 42U, 54U, 240U};
-    const Rgba8 inner_bot{24U, 28U, 36U, 240U};
+    const Rgba8 outer{24U, 26U, 20U, kOpaque};
+    const Rgba8 rim_hi{186U, 180U, 140U, kOpaque};
+    const Rgba8 rim_mid{136U, 132U, 100U, kOpaque};
+    const Rgba8 rim_lo{74U, 72U, 54U, kOpaque};
     const int n = kBaseWindowFrameSize;
 
     for (int y = 0; y < n; ++y)
@@ -558,17 +580,21 @@ void BlitScaledNearest(const RawImage& src, RawImage& dst, int dst_x, int dst_y,
             {
                 img.Set(x, y, outer);
             }
-            else if (d == 1)
+            else if (d == 1 || d == 2)
             {
                 img.Set(x, y, (y < n / 2 || x < n / 2) ? rim_hi : rim_lo);
             }
-            else if (d == 2)
+            else if (d <= 4)
+            {
+                img.Set(x, y, rim_mid);
+            }
+            else if (d == 5)
             {
                 img.Set(x, y, rim_lo);
             }
-            else
+            else if (d == 6)
             {
-                img.Set(x, y, y < n / 2 ? inner_top : inner_bot);
+                img.Set(x, y, outer);
             }
         }
     }
@@ -715,14 +741,88 @@ void BlitScaledNearest(const RawImage& src, RawImage& dst, int dst_x, int dst_y,
 [[nodiscard]] RawImage BuildProceduralPanelTile()
 {
     RawImage img = MakeBlankImage(kBaseIconSize, kBaseIconSize);
-    const Rgba8 a{28U, 32U, 42U, 240U};
-    const Rgba8 b{33U, 38U, 49U, 240U};
+    const Rgba8 a{28U, 30U, 24U, 242U};
+    const Rgba8 b{35U, 37U, 30U, 242U};
+    const Rgba8 c{23U, 25U, 20U, 242U};
     for (int y = 0; y < kBaseIconSize; ++y)
     {
         for (int x = 0; x < kBaseIconSize; ++x)
         {
-            img.Set(x, y, ((x + y) & 1) == 0 ? a : b);
+            const int h = ((x * 5) + (y * 3)) & 3;
+            img.Set(x, y, h == 0 ? c : (h == 1 ? b : a));
         }
+    }
+    return img;
+}
+
+[[nodiscard]] RawImage BuildProceduralTabIcon(GameUiTextureToken token)
+{
+    RawImage img = MakeBlankImage(kBaseTabIconSize, kBaseTabIconSize);
+    const Rgba8 hi{236U, 224U, 184U, kOpaque};
+    const Rgba8 accent{112U, 168U, 244U, kOpaque};
+    const Rgba8 gold{234U, 204U, 114U, kOpaque};
+    const Rgba8 edge{42U, 44U, 38U, kOpaque};
+    switch (token)
+    {
+    case GameUiTextureToken::IconTabPlay:
+        for (int y = 2; y <= 5; ++y)
+        {
+            for (int x = 2; x <= 5; ++x)
+            {
+                img.Set(x, y, (x == 2 || x == 5 || y == 2 || y == 5) ? edge : hi);
+            }
+        }
+        break;
+    case GameUiTextureToken::IconTabGameplay:
+        for (int y = 1; y <= 6; ++y)
+        {
+            for (int x = 2; x <= 5; ++x)
+            {
+                img.Set(x, y, (y <= 3) ? hi : edge);
+            }
+        }
+        break;
+    case GameUiTextureToken::IconTabDisplay:
+        for (int y = 1; y <= 5; ++y)
+        {
+            for (int x = 1; x <= 6; ++x)
+            {
+                const bool rim = (x == 1 || x == 6 || y == 1 || y == 5);
+                img.Set(x, y, rim ? hi : edge);
+            }
+        }
+        img.Set(3, 6, hi);
+        img.Set(4, 6, hi);
+        break;
+    case GameUiTextureToken::IconTabAudio:
+        for (int y = 1; y <= 6; ++y)
+        {
+            for (int x = 2; x <= 5; ++x)
+            {
+                img.Set(x, y, (x + y <= 6) ? hi : accent);
+            }
+        }
+        break;
+    case GameUiTextureToken::IconTabControls:
+        for (int i = 1; i <= 6; ++i)
+        {
+            img.Set(i, 7 - i, gold);
+            if (i < 6)
+            {
+                img.Set(i + 1, 7 - i, hi);
+            }
+        }
+        break;
+    case GameUiTextureToken::IconTabSystem:
+    default:
+        for (int y = 2; y <= 5; ++y)
+        {
+            for (int x = 2; x <= 5; ++x)
+            {
+                img.Set(x, y, ((x == 3 || x == 4) && (y == 3 || y == 4)) ? edge : hi);
+            }
+        }
+        break;
     }
     return img;
 }
@@ -778,6 +878,14 @@ void BlitScaledNearest(const RawImage& src, RawImage& dst, int dst_x, int dst_y,
         break;
     case GameUiTextureToken::ScrollbarThumb:
         base = BuildProceduralScrollbarThumb();
+        break;
+    case GameUiTextureToken::IconTabPlay:
+    case GameUiTextureToken::IconTabGameplay:
+    case GameUiTextureToken::IconTabDisplay:
+    case GameUiTextureToken::IconTabAudio:
+    case GameUiTextureToken::IconTabControls:
+    case GameUiTextureToken::IconTabSystem:
+        base = BuildProceduralTabIcon(token);
         break;
     case GameUiTextureToken::Count:
     default:
@@ -845,6 +953,30 @@ std::optional<GameUiTextureToken> ParseGameUiTextureUri(std::string_view uri) no
     {
         return GameUiTextureToken::ScrollbarThumb;
     }
+    if (token == "icon_tab_play")
+    {
+        return GameUiTextureToken::IconTabPlay;
+    }
+    if (token == "icon_tab_gameplay")
+    {
+        return GameUiTextureToken::IconTabGameplay;
+    }
+    if (token == "icon_tab_display")
+    {
+        return GameUiTextureToken::IconTabDisplay;
+    }
+    if (token == "icon_tab_audio")
+    {
+        return GameUiTextureToken::IconTabAudio;
+    }
+    if (token == "icon_tab_controls")
+    {
+        return GameUiTextureToken::IconTabControls;
+    }
+    if (token == "icon_tab_system")
+    {
+        return GameUiTextureToken::IconTabSystem;
+    }
     return std::nullopt;
 }
 
@@ -872,15 +1004,22 @@ std::string_view GameUiTextureTokenName(GameUiTextureToken token) noexcept
         return "panel_tile";
     case GameUiTextureToken::ScrollbarThumb:
         return "scrollbar_thumb";
+    case GameUiTextureToken::IconTabPlay:
+        return "icon_tab_play";
+    case GameUiTextureToken::IconTabGameplay:
+        return "icon_tab_gameplay";
+    case GameUiTextureToken::IconTabDisplay:
+        return "icon_tab_display";
+    case GameUiTextureToken::IconTabAudio:
+        return "icon_tab_audio";
+    case GameUiTextureToken::IconTabControls:
+        return "icon_tab_controls";
+    case GameUiTextureToken::IconTabSystem:
+        return "icon_tab_system";
     case GameUiTextureToken::Count:
     default:
         return "";
     }
-}
-
-std::string_view BuiltinNativeThemesRcss() noexcept
-{
-    return kBuiltinNativeThemesRcss;
 }
 
 struct GameUiTextureBridge::Impl

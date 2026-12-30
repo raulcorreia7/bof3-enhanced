@@ -120,20 +120,6 @@ constexpr std::array<ChoiceOption, 4> kUIFontChoices = {{
     {"game_hq", "Game HQ", 3},
 }};
 
-constexpr std::array<ChoiceOption, 4> kUILayoutStyleChoices = {{
-    {"modern", "Modern", kUILayoutModern},
-    {"compact", "Compact", kUILayoutCompact},
-    {"handheld", "Handheld", kUILayoutHandheld},
-    {"classic", "Classic", kUILayoutClassic},
-}};
-
-constexpr std::array<ChoiceOption, 4> kUIThemeStyleChoices = {{
-    {"midnight_slate", "Midnight Slate", kUIThemeMidnightSlate},
-    {"chrysm_azure", "Chrysm Azure", kUIThemeChrysmAzure},
-    {"warm_paper", "Warm Paper", kUIThemeWarmPaper},
-    {"high_contrast", "High Contrast", kUIThemeHighContrast},
-}};
-
 constexpr std::array<ChoiceOption, 3> kUIMotionFeelChoices = {{
     {"instant", "Instant", kUIMotionInstant},
     {"crisp", "Crisp", kUIMotionCrisp},
@@ -1365,42 +1351,6 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .choices = kUIFontChoices,
         .get_int = &GetIntField<&Settings::ui_font>,
         .set_int = &SetIntField<&Settings::ui_font>,
-    },
-    {
-        .id = "ui.layout_style",
-        .type = SettingType::Choice,
-        .section = "ui",
-        .key = "layout_style",
-        .config_section = "display.hud",
-        .config_key = "layout_style",
-        .menu_page = SettingPage::Display,
-        .menu_tier = SettingTier::Basic,
-        .label = "UI Layout Style",
-        .apply_mode = ApplyMode::Immediate,
-        .help = "Choose Modern for a balanced safe-zone card, Compact for maximum game visibility, "
-                "Handheld for Steam Deck ergonomics, or Classic for heritage BOF3 windows.",
-        .default_int = kDefaultUILayoutStyle,
-        .choices = kUILayoutStyleChoices,
-        .get_int = &GetIntField<&Settings::layout_style>,
-        .set_int = &SetIntField<&Settings::layout_style>,
-    },
-    {
-        .id = "ui.theme_style",
-        .type = SettingType::Choice,
-        .section = "ui",
-        .key = "theme_style",
-        .config_section = "display.hud",
-        .config_key = "theme_style",
-        .menu_page = SettingPage::Display,
-        .menu_tier = SettingTier::Basic,
-        .label = "UI Theme",
-        .apply_mode = ApplyMode::Immediate,
-        .help = "Select a WCAG-compliant overlay palette. High Contrast raises text contrast to "
-                "AAA (>= 7:1) with bold focus outlines. Active mod themes take precedence.",
-        .default_int = kDefaultUIThemeStyle,
-        .choices = kUIThemeStyleChoices,
-        .get_int = &GetIntField<&Settings::theme_style>,
-        .set_int = &SetIntField<&Settings::theme_style>,
     },
     {
         .id = "ui.motion_feel",

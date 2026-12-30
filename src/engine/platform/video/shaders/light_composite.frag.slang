@@ -43,7 +43,7 @@ cbuffer LightCompositeModUbo
     float4 depthWetParams;     // x=wetness, y=has_depth, z=focal pixels, w=scene_fade
     float4 eyeCandyParams;     // x=contact_shadows, y=pbr_micro_relief, z=impact_motion, w=spell_impact_fx
     float4 eyeCandyTime;       // x=anim_time, y=is_water, z=is_battle, w=flash_reduction
-    float4 modernParams;       // PBR, scene flags and three glass bits, battle effects, status aura
+    float4 modernParams;       // PBR, scene flags, three glass bits and molten bed, battle effects, status aura
     float4 battleFocusPos;     // xy=active_actor(mask), zw=target_actor(mask), <-500 unset
     float4 battleImpactPos;    // xy=pos(mask), z=radius, w=signed_progress (neg=shockwave)
     float4 battleImpactColor;  // rgb=linear color, w=intensity
@@ -59,6 +59,8 @@ cbuffer LightCompositeModUbo
     float4 linearRGBI[3];      // linear RGB and intensity, same order as LightVis.gba
 };
 
+static const int kMoltenBed = 1 << 6;
+static const float kCascadeDiffuseGain = 0.70;
 static const float kDepthGiNormalFloor = 0.45;
 static const float kWorldAdditiveLimit = 0.30;
 static const float kBattleAdditiveLimit = 0.11;
@@ -79,6 +81,11 @@ bool hasDioramaDetails()
 bool hasModernShadows()
 {
     return (int(modernParams.y + 0.5) & kLightFlagModernShadowMask) != 0;
+}
+
+bool hasMoltenBed()
+{
+    return (int(modernParams.y + 0.5) & kMoltenBed) != 0;
 }
 
 bool hasModernLighting()
@@ -300,7 +307,11 @@ float3 evalRadianceGiPass(float2 p, float3 baseLin, float3 litLin, YoshikawaSurf
     float3 incident = sd.light.incident * lerp(0.55, 1.0, sd.ambient);
     float3 incomingLin = incident + sd.light.bounce * sd.ambient;
     float3 reflectance = surf.isGround ? 0.34 + 0.52 * baseLin : 0.22 + 0.64 * baseLin;
-    float3 rawLight = incomingLin * reflectance * max(params.z, 0.0);
+    // The diffuse return shares its gain with the floor under a sprite.
+    // Wet highlights and specular reflections retain the incident energy.
+    bool openSky = hasModernShadows() && hasSkyKey();
+    float diffuseGain = kCascadeDiffuseGain * (hasMoltenBed() ? 0.50 : (openSky ? 0.75 : 1.0));
+    float3 rawLight = incomingLin * reflectance * (diffuseGain * max(params.z, 0.0));
     float normalStrength =
         sd.authoredNormal ? max(matProfile.z, 0.85)
                           : (hasModernLighting() && surfaceZ > 0.0
@@ -364,7 +375,7 @@ float3 evalRadianceGiPass(float2 p, float3 baseLin, float3 litLin, YoshikawaSurf
     }
     if (hasModernLighting() && surf.isSprite && surf.spriteHeight < 12.0 && surf.applicable)
         exposure += floorBounce(p, surf.spriteHeight, maskToSrc) *
-                    surf.inkGate * sd.ambient * saturate(params.z);
+                    surf.inkGate * sd.ambient * saturate(params.z) * kCascadeDiffuseGain;
     return hdrActive ? min(litLin + exposure * lumaGate, float3(hdrHeadroom, hdrHeadroom, hdrHeadroom))
                      : litLin + (1.0 - litLin) * exposure * lumaGate;
 }
@@ -462,6 +473,9 @@ float3 evalPbrShadingPass(float2 p, float3 baseSrgb, float3 baseLin, float3 litL
     float3 neutralDiff = lerp(float3(1.0, 1.0, 1.0),
                               hemiHarmony * lerp(0.90, 1.08, ndlWrap) * burleyMod,
                               clamp(pbrStr * 0.45, 0.0, 0.75) * clamp(pbrNormStr, 0.0, 1.2));
+    // A broad sky should not repaint the sunlit side of a field.
+    if (modern && hasSkyKey())
+        neutralDiff = lerp(float3(1.0), neutralDiff, 0.60);
     float3 pbrDiffTint = lerp(neutralDiff, yoshikawaPbrDiffuseTint(ndlWrap, pbrStr, pbrNormStr),
                               clamp(pbrStyleMix, 0.0, 1.0));
     if (receiver.count == 0 && hasDirectImpulse())
@@ -643,7 +657,7 @@ float4 main(FragmentInput input) : SV_Target0
         {
             receiver.visibility = texLightVis.Load(int3(owner, 0));
         }
-        float shade = (1.0 - receiver.visibility.x) * (actor ? 0.28 * surf.inkGate : 0.54);
+        float shade = (1.0 - receiver.visibility.x) * (actor ? 0.20 * surf.inkGate : 0.38);
         shadow = max(shadow, shade * lumaGate);
     }
     if (!hasSkyKey())
@@ -658,7 +672,7 @@ float4 main(FragmentInput input) : SV_Target0
             contact = max(contact, combatantFootShadow(p, foot.xyz, surfaceZ, strength) * lumaGate);
         if (gatheredFeet)
             contact = projectedOpacity(contact, params.y * max(hdrShadowParams.y, 0.0));
-        shadow = max(shadow, contact);
+        shadow = max(shadow, modernShadows ? castOpacity(contact, surf.luma) : contact);
     }
     float limit = modernShadows ? (isBattle ? 0.74 : kMaxProjectedOpacity) : (isBattle ? 0.45 : 0.58);
     shadow = clamp(shadow, 0.0, limit);
@@ -687,7 +701,8 @@ float4 main(FragmentInput input) : SV_Target0
         litLin = evalRadianceGiPass(p, baseLin, litLin, surf, matProfile, sd, maskToSrc,
                                     lumaGate, hdrHeadroom, hdrActive, flags, surfaceZ, receiver);
     if (hdrActive && any(material.rgb > float3(0.02, 0.02, 0.02)))
-        litLin = min(litLin + srgbToLinear(material.rgb) * max(hdrShadowParams.w, 0.0) *
+        litLin = min(litLin + srgbToLinear(material.rgb) * windowTransmission(material) *
+                                  max(hdrShadowParams.w, 0.0) *
                                   (hdrHeadroom - 1.0) * 0.45 * smoothstep(0.25, 0.80, surf.maxBase),
                      float3(hdrHeadroom, hdrHeadroom, hdrHeadroom));
     if ((flags & 4) != 0 && actor)
@@ -750,6 +765,10 @@ float4 main(FragmentInput input) : SV_Target0
         float paintLimit = kFloorSpill * max3(pigment) / hdrHeadroom;
         additiveLimit = min(additiveLimit, paintLimit) * (1.0 - shadow);
     }
+    // Magma already has a painted exposure cycle. Bound the added light
+    // on automatic hot tiles without dimming the pool they cast on stone.
+    if (hasMoltenBed() && coverage == 255 && material.r > material.g)
+        additiveLimit = min(additiveLimit, 0.012);
     litLin = actor
         ? boundActorLight(surf, pigment, litLin, edge, shadow)
         : applySoftKneeAdditiveLimit(pigment, litLin, additiveLimit, hdrHeadroom, hdrActive);
@@ -768,6 +787,15 @@ float4 main(FragmentInput input) : SV_Target0
     }
     float3 outLin = clamp(litLin - shaded * shadowFactor,
                           float3(0.0, 0.0, 0.0), float3(maxOut, maxOut, maxOut));
+    // A self-lit sprite still owns its height and ink. Add a small share of
+    // its local emission after the reflected-light limit, preserving white edges.
+    if (modernLighting && doGi && actor && !weightedEmission(material.a) && max3(material.rgb) > 0.0)
+    {
+        float gain = saturate(params.z * hdrShadowParams.w) * (muted ? 0.04 : 0.10);
+        float3 headroom = saturate(1.0 - outLin);
+        outLin += sceneLinear(material.rgb) * headroom * (gain * surf.inkGate);
+        return float4(linearOut ? outLin : sceneRgb(outLin), result.a);
+    }
     // Authored panes are light sources, independent of the pigment's diffuse response.
     // Height-tagged actors and translucent spell ribbons retain their painted values.
     if (modernLighting && doGi && (coverage == 254 || coverage == 241) &&

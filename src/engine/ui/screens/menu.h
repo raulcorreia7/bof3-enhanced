@@ -338,8 +338,6 @@ struct MenuState
         bool game_style = false;
         bool game_skin = false;
         UIFontMode ui_font = UIFontMode::Game;
-        UILayoutStyle layout_style = UILayoutStyle::Modern;
-        UIThemeStyle theme_style = UIThemeStyle::MidnightSlate;
         bool has_emblem = false;
         int cursor_w = 0;
         PageLayoutKind page_layout = PageLayoutKind::List;

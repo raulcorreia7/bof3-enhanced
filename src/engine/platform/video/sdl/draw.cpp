@@ -198,11 +198,14 @@ void PushVertexUniforms(SDL_GPUCommandBuffer* cmd, const BatchTargetSpec& spec, 
         .poly_shift_x = use_msaa ? 0.0F : half_x * units,
         .poly_shift_y = use_msaa ? 0.0F : half_y * units,
         .canonical = spec.canonical ? 1U : 0U,
-        .sprite_cells = !spec.canonical && ActiveGPU().present.light_controls.diorama_details &&
+        .sprite_cells = !spec.canonical &&
+                                (psx::PrecisionEnabled() ||
+                                 ActiveGPU().present.light_controls.diorama_details) &&
                                 ActiveGPU().present.scene_layer != psx::SceneLayer::Overlay
                             ? 1U
                             : 0U,
         .motion_lag = 1.0F - spec.motion_alpha,
+        .light_mask = spec.light_mask != nullptr ? 1U : 0U,
     };
     SDL_PushGPUVertexUniformData(cmd, 0, &vubo, sizeof(vubo));
 }
@@ -1194,39 +1197,32 @@ void TagLightEffect(std::span<GPUVertex> vertices, bool raised)
 }
 
 constexpr int kLightActorAlpha = 192;
+constexpr auto kLightUnanchoredActor = kLightActorAlpha - 1;
 constexpr auto kLightLampAlpha = kLightRaisedAlpha - 1;
 constexpr auto kLightOpaqueEffectAlpha = kLightLampAlpha - 1;
-// The opaque and mixed STP bands share a signed height encoding.
-// Codes below the anchor preserve rows under the boot during interpolation.
-constexpr int kLightActorMin = 136;
-constexpr int kLightActorOrigin = 168;
-static_assert(kLightActorMin > kLightFlameAlpha);
-static_assert(kLightActorMin > kSemiAlpha);
 
+// Keep the signed distance to the feet through rasterization. Clamping a
+// corner of a tall cell changes the apparent anchor of every row in it.
 void TagAnchoredVertices(std::span<GPUVertex> vertices, int anchor_y, int blend_offset = 0) noexcept
 {
     for (auto& vertex : vertices)
     {
-        const bool measured = vertex.projected.depth < -1.0F;
-        const int origin = measured ? kLightActorOrigin : kLightActorAlpha;
-        const int lower = measured ? kLightActorMin : kLightActorAlpha;
-        const auto tag =
-            std::clamp(origin + anchor_y - vertex.y, lower, kLightOpaqueEffectAlpha - 1);
-        vertex.a = static_cast<std::uint8_t>(tag - blend_offset);
+        vertex.actor_height = static_cast<float>(anchor_y - vertex.y);
+        vertex.a = static_cast<std::uint8_t>(kLightActorAlpha - blend_offset);
     }
 }
 
-void TagOpaqueLightVertices(std::span<GPUVertex> vertices, const psx::PrimitiveOwner& owner,
-                            const SDL_Rect& box)
+void TagOpaqueLightVertices(std::span<GPUVertex> vertices, const psx::PrimitiveOwner& owner)
 {
-    if (owner.battle_role != 0U)
-    {
-        TagAnchoredVertices(vertices, owner.anchored ? owner.anchor_y : (box.y + box.h));
-        return;
-    }
     if (owner.anchored)
     {
         TagAnchoredVertices(vertices, owner.anchor_y);
+        return;
+    }
+    // A battle role identifies the owner for reveal, but a loose tile has no feet.
+    if (owner.battle_role != 0U)
+    {
+        SetLightTag(vertices, kLightUnanchoredActor);
         return;
     }
     if (owner.raised)
@@ -1273,7 +1269,7 @@ void TagLightVertices(std::span<GPUVertex> vertices, bool semi, const SDL_Rect& 
         }
         return;
     }
-    TagOpaqueLightVertices(vertices, owner, box);
+    TagOpaqueLightVertices(vertices, owner);
 }
 
 bool IsScreenFadeOverlay(bool is_textured, bool is_semi, const SDL_Rect& box) noexcept
@@ -1342,7 +1338,9 @@ void PrepareLightVertices(std::size_t n_verts, bool is_textured, bool is_semi, c
         for (std::size_t i = 0; i < n_verts; ++i)
         {
             const auto index = gpu.batch.vertex_count + i;
-            gpu.motion_state.motion.vertices[index].a = gpu.batch.vertices[index].a;
+            auto& vertex = gpu.motion_state.motion.vertices[index];
+            vertex.a = gpu.batch.vertices[index].a;
+            vertex.actor_height = gpu.batch.vertices[index].actor_height;
         }
     }
 }
@@ -2141,11 +2139,14 @@ StretchWidescreenSpellOverlay(const std::array<GPUVertex, kQuadVertices>& vertic
     {
         return std::nullopt;
     }
-    const ScreenQuadExtents extents = ComputeScreenQuadExtents(vertices.data());
-    if (!IsFullWidthBackdropQuad(extents))
+    // A projected cloud can span the viewport on a diagonal. Only a screen-aligned
+    // backdrop has two complete edges that can move into the widescreen margins.
+    const auto quad = FindBackdropQuad(vertices.data());
+    if (!quad || vertices.front().projected.depth > 0.0F)
     {
         return std::nullopt;
     }
+    const auto& extents = quad->extents;
     std::array<GPUVertex, kQuadVertices> stretched = vertices;
     const int origin = extents.draw_offset_x + StageOffset(extra).x;
     const auto left_x = static_cast<std::int16_t>(-extra - origin);
@@ -2189,6 +2190,12 @@ void CommitPrimitive(const std::array<GPUVertex, kQuadVertices>& vertices, std::
     const auto stretched = StretchWidescreenSpellOverlay(vertices, n_verts, textured, semi);
     const auto& active_vertices = stretched.has_value() ? *stretched : vertices;
     const auto* verts = active_vertices.data();
+    // Retail cells, completed poses and mod layers all share the actor's current fade.
+    if (textured && ActiveGPU().present.scene_layer == psx::SceneLayer::World &&
+        (!(verts->tpage & kTpagePolygonBit) || (verts->tpage & kTpageSpriteQuadBit)))
+    {
+        sprite.fade = ActiveGPU().motion_state.motion.owner.fade;
+    }
     const bool was_clipped = ActiveGPU().batch.clip_to_viewport;
     const bool bypass_clip =
         was_clipped && (stretched.has_value() || BypassesViewportClip(verts, n_verts, textured));
@@ -2761,9 +2768,14 @@ extern "C"
     bool ShouldDrawUpscaledBatch(bool draw_wide) noexcept
     {
         const auto& gpu = ActiveGPU();
+        // A 1x display still needs authored sprite runs when it shares no wide scene target.
+        const auto policy = gpu.present.texture_policy;
+        const bool sprite_maps =
+            psx::PrecisionEnabled() && (policy == platform::gfx::TexturePolicy::All ||
+                                        policy == platform::gfx::TexturePolicy::SpritesOnly);
         return gpu.batch.batch_has_sprite_ext ||
                (gpu.present.texture_scale > 1 && gpu.batch.batch_has_texture &&
-                ((HasDisplayTarget() && ActiveRenderScale() > 1U) || draw_wide));
+                ((HasDisplayTarget() && (ActiveRenderScale() > 1U || sprite_maps)) || draw_wide));
     }
 
     void RecordFlushStats()

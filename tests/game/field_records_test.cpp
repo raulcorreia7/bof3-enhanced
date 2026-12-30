@@ -236,7 +236,7 @@ TEST_CASE("A camera tracking a moving field model keeps the deck and rider align
     // displacements must cancel even when both products are fractional.
     for (const int step : {1, 4})
     {
-        g_AreaCameraY = 2 * step;
+        g_AreaCameraY = static_cast<u32>(2 * step);
         m.t[1] = 3 * step / 4;
         m.t[2] = 4500 + step / 2;
         SetRotMatrix(&m);
@@ -441,7 +441,7 @@ TEST_CASE("A stationary field retains the camera and signed corners of each draw
         CHECK(psx::FindProjection(draw + sizeof(POLY_FT4), &scroll) == nullptr);
         CHECK(scroll.step == 0U);
         CHECK(scroll.sprite_depth == 3285.0F);
-        for (const int part : {2, 3})
+        for (const unsigned part : {2U, 3U})
         {
             CHECK(psx::FindProjection(draw + part * sizeof(POLY_FT4), &scroll) == nullptr);
             CHECK(scroll.sprite_depth == 4500.0F);
@@ -499,6 +499,9 @@ TEST_CASE("The main ordering table retains its viewport through menu and battle 
     const auto buffer = g_GfxCurrentBuffer;
     const auto index = g_GfxBufferIndex;
     const auto head = g_GfxOTHeads[GFX_LAYER_BACKDROP];
+    const auto field_head = g_GfxOTHeads[GFX_LAYER_FIELD_SCENE];
+    const auto area = g_GameArea.area_id;
+    g_GfxOTHeads[GFX_LAYER_FIELD_SCENE] = nullptr;
     const auto refresh = g_AreaCameraRefreshCount;
     g_GfxBufferIndex = 0;
     g_GfxCurrentBuffer = &g_GfxBuffers[0];
@@ -544,10 +547,40 @@ TEST_CASE("The main ordering table retains its viewport through menu and battle 
     check_map(GAME_MODE_MENU, GAME_MENU_STEP_COUNT, true);
     check_map(GAME_MODE_ABILITY_MENU, GAME_ABILITY_MENU_STEP_COUNT, true);
     check_map(GAME_MODE_SHISU, GAME_SHISU_STEP_COUNT, true);
+    g_GfxOTHeads[GFX_LAYER_BACKDROP] = &g_GfxLayerLinks[0][GFX_LAYER_BACKDROP];
+    g_GfxOTHeads[GFX_LAYER_FIELD_SCENE] = &g_GfxCurrentBuffer->ot[GFX_LAYER_FIELD_SCENE];
+    g_GameArea.area_id = AREA_ID_RHAPALA_WORLD_MAP;
+    CHECK(draw(GAME_MODE_FIELD, 0) == &ot[GFX_LAYER_SCENE_BACK]);
+    CHECK(env.light_atlas == SceneAtlasSea);
+    const auto camera = g_AreaCamera;
+    const auto frame = g_FrameCount;
+    g_GameArea.area_id = AREA_ID_STEEL_BEACH_MAP;
+    g_AreaCamera = {};
+    auto& matrix = g_CameraMatrix;
+    matrix.m[0][0] = matrix.m[1][1] = matrix.m[2][2] = ONE;
+    matrix.t[2] = 4500;
+    CHECK(draw(GAME_MODE_FIELD, 0) == &ot[GFX_LAYER_SCENE_BACK]);
+    CHECK(env.light_atlas == SceneAtlasSea);
+    CHECK(env.camera.world_from_view[2][3] == -4500.0F);
+    g_FrameCount = frame + 1U;
+    g_AreaCameraX = 36;
+    g_AreaCameraY = 18;
+    matrix.t[0] = 18;
+    matrix.t[1] = 9;
+    CHECK(draw(GAME_MODE_FIELD, 0) == &ot[GFX_LAYER_SCENE_BACK]);
+    CHECK(env.cam_x == doctest::Approx(4.0F));
+    CHECK(env.cam_y == doctest::Approx(2.0F));
+    CHECK(env.camera.world_from_view[0][3] == -18.0F);
+    CHECK(env.camera.world_from_view[1][3] == -9.0F);
+    g_FrameCount = frame;
+    g_AreaCamera = camera;
+    g_GameArea.area_id = area;
+    g_GfxOTHeads[GFX_LAYER_FIELD_SCENE] = field_head;
     for (u16 step = 0; step < GAME_FISHING_STEP_COUNT; ++step)
     {
         CHECK(draw(GAME_MODE_FISHING, step) == &ot[GFX_LAYER_BATTLE_SCENE]);
         CHECK(env.region == SceneWater);
+        CHECK(env.light_atlas == SceneAtlasFishing);
     }
     for (u16 step = 0; step < GAME_BATTLE_STEP_COUNT; ++step)
     {

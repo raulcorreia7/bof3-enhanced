@@ -15,7 +15,6 @@ namespace ui
 {
 
 inline constexpr std::string_view kGameUiUriPrefix = "game://ui/";
-inline constexpr std::string_view kNativeThemesRcssPath = "ui/native_themes.rcss";
 
 enum class GameUiTextureToken : std::uint8_t
 {
@@ -29,7 +28,13 @@ enum class GameUiTextureToken : std::uint8_t
     Divider = 7U,
     PanelTile = 8U,
     ScrollbarThumb = 9U,
-    Count = 10U,
+    IconTabPlay = 10U,
+    IconTabGameplay = 11U,
+    IconTabDisplay = 12U,
+    IconTabAudio = 13U,
+    IconTabControls = 14U,
+    IconTabSystem = 15U,
+    Count = 16U,
 };
 
 enum class GameUiTextureSource : std::uint8_t
@@ -77,7 +82,6 @@ struct GameUiTextureBridgeConfig
 [[nodiscard]] std::optional<GameUiTextureToken>
 ParseGameUiTextureUri(std::string_view uri) noexcept;
 [[nodiscard]] std::string_view GameUiTextureTokenName(GameUiTextureToken token) noexcept;
-[[nodiscard]] std::string_view BuiltinNativeThemesRcss() noexcept;
 
 class GameUiTextureBridge
 {

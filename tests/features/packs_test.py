@@ -161,6 +161,7 @@ def texture_packs(root: Path) -> None:
             },
             {
                 "id": "open_back",
+                "palette": "parent",
                 "stance": "open",
                 "side": "back",
                 "parent_joint": {"u": 168, "v": 64, "size": 11},

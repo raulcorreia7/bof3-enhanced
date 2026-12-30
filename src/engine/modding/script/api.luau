@@ -34,16 +34,70 @@ local function canonical(name)
 end
 data = table.clone(data)
 local rawHas = data.has
+local rawExtend = data.extend
+local function readBaseRow(domainName, id)
+    if not native.read or type(id) ~= "number" or id % 1 ~= 0 then return nil end
+    local ok, row = pcall(native.read, canonical(domainName), id)
+    if not ok or type(row) ~= "table" then return nil end
+    return row
+end
 data.has = function(name)
     if rawHas(name) then return true end
-    return native.read ~= nil and pcall(function() native.read(canonical(name),0) end)
+    return native.read ~= nil and pcall(function() native.read(canonical(name), 0) end)
 end
-data.get = function(name, id) return native.read(canonical(name), id) end
-data.patch = function(name, id, fields) native.patch(canonical(name), id, fields) end
+data.get = function(name, id)
+    if native.proto_is_tombstoned and native.proto_is_tombstoned(name, id) then
+        return nil
+    end
+    local staged = if native.proto_get then native.proto_get(name, id) else nil
+    local base = readBaseRow(name, id)
+    if base == nil then return staged end
+    if staged == nil then return base end
+    local merged = table.clone(base)
+    for k, v in staged do merged[k] = v end
+    return merged
+end
+data.patch = function(name, id, fields)
+    if type(id) == "number" and native.patch and readBaseRow(name, id) ~= nil then
+        native.patch(canonical(name), id, fields)
+        if native.proto_patch then
+            pcall(native.proto_patch, name, id, fields, true)
+        end
+        return true
+    end
+    assert(native.proto_patch, "data.patch prototype staging is unavailable")
+    return native.proto_patch(name, id, fields)
+end
+data.remove = function(name, id)
+    assert(native.proto_remove, "data.remove prototype staging is unavailable")
+    return native.proto_remove(name, id)
+end
+data.restore = function(name, id)
+    assert(native.proto_restore, "data.restore prototype staging is unavailable")
+    return native.proto_restore(name, id)
+end
+data.ids = function(name)
+    return if native.proto_ids then native.proto_ids(name) else {}
+end
+data.categories = function()
+    return if native.proto_categories then native.proto_categories() else {}
+end
 data.count = function(name)
+    if name == nil then
+        return if native.proto_count then native.proto_count() else 0
+    end
+    local protoCount = if native.proto_count then native.proto_count(name) else 0
+    if protoCount > 0 then return protoCount end
     if not native.table_info then return 0 end
     local count = native.table_info(canonical(name))
     return count or 0
+end
+data.generation = function()
+    return if native.proto_generation then native.proto_generation() else 0
+end
+data.on_change = function(fn)
+    assert(native.proto_on_change, "data.on_change is unavailable")
+    return native.proto_on_change(fn)
 end
 data.row_size = function(name)
     if not native.table_info then return 0 end
@@ -56,17 +110,14 @@ data.tables = function()
 end
 data.stage = if native.data_stage then native.data_stage() else "control"
 local rawDomains = {}
-local function readBaseRow(domainName, id)
-    if not native.read or type(id) ~= "number" or id % 1 ~= 0 then return nil end
-    local ok, row = pcall(native.read, canonical(domainName), id)
-    if not ok or type(row) ~= "table" then return nil end
-    return row
-end
 local function makeRawDomain(domainName)
     local cached = rawDomains[domainName]
     if cached then return cached end
     local proxy = setmetatable({}, {
         __index = function(_, id)
+            if native.proto_is_tombstoned and native.proto_is_tombstoned(domainName, id) then
+                return nil
+            end
             local base = readBaseRow(domainName, id)
             local staged = if native.proto_get then native.proto_get(domainName, id) else nil
             if base == nil then return staged end
@@ -76,8 +127,12 @@ local function makeRawDomain(domainName)
             return merged
         end,
         __newindex = function(_, id, fields)
-            assert(type(fields) == "table", "data.raw entry must be a table")
             assert(native.proto_set, "data.raw prototype staging is unavailable")
+            if fields == nil then
+                native.proto_set(domainName, id, nil)
+                return
+            end
+            assert(type(fields) == "table", "data.raw entry must be a table or nil")
             native.proto_set(domainName, id, fields)
         end,
     })
@@ -95,20 +150,7 @@ data.raw = setmetatable({}, {
 })
 data.extend = function(first, maybeList)
     local list = if first == data and maybeList ~= nil then maybeList else first
-    assert(type(list) == "table", "data.extend expects a list of prototype tables")
-    assert(native.proto_set, "data.extend prototype staging is unavailable")
-    for _, entry in ipairs(list) do
-        assert(type(entry) == "table", "data.extend entry must be a table")
-        local domainName = entry.type
-        local id = entry.id
-        assert(type(domainName) == "string" and domainName ~= "", "prototype entry requires a string type")
-        assert(type(id) == "string" or type(id) == "number", "prototype entry requires a string or number id")
-        local fields = {}
-        for k, v in entry do
-            if k ~= "type" and k ~= "id" then fields[k] = v end
-        end
-        native.proto_set(domainName, id, fields)
-    end
+    return rawExtend(list)
 end
 
 local function bits(name)
@@ -323,7 +365,9 @@ local domains = {["text"]=native.text, ["game.party"]=native.read, ["game.battle
     ["haptics"]=haptics, ["haptics.play"]=haptics and haptics.play,
     ["lighting"]=lighting, ["lighting.pulse"]=lighting and lighting.pulse,
     ["weather"]=weather, ["weather.set"]=weather and weather.set,
-    ["particles"]=particles, ["particles.emit"]=particles and particles.emit}
+    ["particles"]=particles, ["particles.emit"]=particles and particles.emit,
+    ["rules"]=rules, ["remote"]=remote, ["commands"]=commands, ["script"]=script, ["util"]=util,
+    ["mods.reload"]=mods.reload}
 mod.api = table.freeze({
     revision=mods.api.revision,
     has=function(name) return domains[name] ~= nil or mods.api.has(eventAliases[name] or filterAliases[name] or name) end,

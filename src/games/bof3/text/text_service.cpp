@@ -23,6 +23,7 @@ static_assert(bof3::kHookFixItemRollback == HOOK_FIX_ITEM_ROLLBACK);
 #include <cstdint>
 #include <list>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -44,6 +45,8 @@ class TextOutputApiBridge final : public runtime::TextOutput
 {
 public:
     explicit TextOutputApiBridge(runtime::TextOutputApi api) noexcept : m_api(api) {}
+
+    void Reset(runtime::TextOutputApi api) noexcept { m_api = api; }
 
     [[nodiscard]] bool Contains(std::string_view prefix) const override
     {
@@ -69,23 +72,78 @@ private:
     runtime::TextOutputApi m_api;
 };
 
+bool HasRegionText(const runtime::TextOutputApi* output, std::string_view serial) noexcept
+{
+    if (output == nullptr)
+    {
+        return false;
+    }
+    if (output->Contains("game."))
+    {
+        return true;
+    }
+    const RegionTextLayout* layout = FindRegionTextLayout(serial);
+    if (layout == nullptr)
+    {
+        return false;
+    }
+    std::string prefix(layout->key_prefix);
+    prefix.push_back('.');
+    return output->Contains(prefix);
+}
+
 class Service final
 {
 public:
     Service(psx::IDiscSource& disc, psx::DiscCatalog catalog, runtime::TextOutputApi output)
-        : m_disc(disc), m_catalog(catalog), m_output(output), m_runtime(m_output)
+        : m_disc(disc), m_catalog(catalog), m_output(output),
+          m_runtime(m_output, TextRuntime::kDefaultViewportWidth, catalog.serial)
     {
+    }
+
+    [[nodiscard]] bool MatchesDisc(const psx::IDiscSource* disc,
+                                   const psx::DiscCatalog& catalog) const noexcept
+    {
+        return &m_disc == disc && m_catalog.serial == catalog.serial &&
+               m_catalog.files.data() == catalog.files.data() &&
+               m_catalog.files.size() == catalog.files.size();
+    }
+
+    [[nodiscard]] std::string_view Serial() const noexcept { return m_catalog.serial; }
+
+    [[nodiscard]] std::uint64_t ContentRevision() const noexcept
+    {
+        return m_runtime.ContentRevision();
+    }
+
+    void SetContentRevision(std::uint64_t revision) noexcept
+    {
+        m_runtime.SetContentRevision(revision);
+    }
+
+    // Rebuilds all resident tables from in-memory cached EMI archives without re-reading disc.
+    void RebuildResident(runtime::TextOutputApi output, std::span<const Resident> entries,
+                         std::uint64_t content_revision)
+    {
+        m_output.Reset(output);
+        m_runtime.Clear();
+        m_runtime.SetContentRevision(content_revision);
+        for (const auto& entry : entries)
+        {
+            Load(entry);
+        }
     }
 
     void Load(const Resident& item)
     {
         m_runtime.Forget(item.base, item.size);
-        if (item.file >= m_catalog.files.size())
+        if (item.file >= m_catalog.files.size() ||
+            FindRegionTextLayout(m_catalog.serial) == nullptr)
         {
             return;
         }
         const auto path = m_catalog.files[item.file].path;
-        bool has_any = m_output.Contains(TextArchivePrefix(path));
+        bool has_any = m_output.Contains(TextArchivePrefix(path, m_catalog.serial));
         if (!has_any)
         {
             for (const auto& prefix : ArchiveSemanticPrefixes(path))
@@ -221,38 +279,69 @@ int TextEvent(TextPresentation* presentation, int id, std::va_list args)
 
 std::unique_ptr<Service> s_service;
 std::vector<Resident> s_entries;
-}
+} // namespace
 
 bool HasText(const runtime::TextOutputApi* output) noexcept
 {
-    return output != nullptr && (output->Contains("slus-00422.") || output->Contains("game."));
+    return HasRegionText(output, kDefaultTextRegionSerial);
 }
 
 void ConnectText(psx::IDiscSource* disc, psx::DiscCatalog catalog,
                  const runtime::TextOutputApi* output) noexcept
 {
-    HookSystem::SetTextPresentation(nullptr);
-    s_service.reset();
     if (output == nullptr || disc == nullptr)
     {
+        HookSystem::SetTextPresentation(nullptr);
+        s_service.reset();
         s_entries.clear();
         return;
     }
-    if (!HasText(output))
+    if (FindRegionTextLayout(catalog.serial) == nullptr || !HasRegionText(output, catalog.serial))
+    {
+        HookSystem::SetTextPresentation(nullptr);
+        if (s_service && !s_service->MatchesDisc(disc, catalog))
+        {
+            s_service.reset();
+        }
+        return;
+    }
+    if (s_service && s_service->MatchesDisc(disc, catalog))
+    {
+        s_service->RebuildResident(*output, s_entries, s_service->ContentRevision() + 1U);
+        HookSystem::SetTextPresentation(&s_service->Runtime());
+        return;
+    }
+    HookSystem::SetTextPresentation(nullptr);
+    s_service = std::make_unique<Service>(*disc, catalog, *output);
+    s_service->RebuildResident(*output, s_entries, 1U);
+    HookSystem::SetTextPresentation(&s_service->Runtime());
+}
+
+void RefreshTextRevision(std::uint64_t content_revision,
+                         const runtime::TextOutputApi* output) noexcept
+{
+    if (!s_service || s_service->ContentRevision() == content_revision)
     {
         return;
     }
-    s_service = std::make_unique<Service>(*disc, catalog, *output);
-    for (const auto& entry : s_entries)
+    if (output == nullptr || !HasRegionText(output, s_service->Serial()))
     {
-        s_service->Load(entry);
+        HookSystem::SetTextPresentation(nullptr);
+        s_service->SetContentRevision(content_revision);
+        return;
     }
+    s_service->RebuildResident(*output, s_entries, content_revision);
     HookSystem::SetTextPresentation(&s_service->Runtime());
+}
+
+std::uint64_t ActiveTextContentRevision() noexcept
+{
+    return s_service ? s_service->ContentRevision() : 0U;
 }
 
 void TextTransfer(std::uint32_t base, std::uint32_t size, std::size_t file, std::size_t entry)
 {
-    if (!psx::InRam(base) || size == 0)
+    if (!psx::InRam(base) || size == 0U)
     {
         return;
     }
@@ -292,4 +381,4 @@ bool TryDispatchTextEvent(TextPresentation* presentation, int id, std::va_list a
     va_end(copy);
     return true;
 }
-}
+} // namespace bof3

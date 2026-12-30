@@ -148,6 +148,7 @@ unsigned EnvironmentFlags(const FieldEnvironment& field, const FieldEffects& eff
 {
     constexpr unsigned kParticles = 1U << 4U;
     constexpr unsigned kWater = 1U << 6U;
+    constexpr unsigned kFishing = 1U << 19U;
     const bool outside = IsOutside(field.region);
     unsigned flags = AtmosphereFlags(field, effects);
     if (effects.ambient_particles != 0 &&
@@ -156,9 +157,15 @@ unsigned EnvironmentFlags(const FieldEnvironment& field, const FieldEffects& eff
     {
         flags |= kParticles;
     }
-    if (effects.water_effects != 0 && (field.region == SceneWater || field.region == SceneMap))
+    if (effects.water_effects != 0 &&
+        (field.region == SceneWater || field.region == SceneMap ||
+         field.light_atlas == SceneAtlasTidal || field.camera.water_tolerance > 0.0F))
     {
         flags |= kWater;
+        if (field.light_atlas == SceneAtlasFishing)
+        {
+            flags |= kFishing;
+        }
     }
     return flags == 0 ? 0 : flags | static_cast<unsigned>(field.region);
 }
@@ -407,6 +414,9 @@ void SetSceneLayerNow(psx::SceneLayer layer, FieldEnvironment environment)
 {
     auto& gpu = ActiveGPU();
     gpu.motion_state.motion.in_overlay_layer = (layer == psx::SceneLayer::Overlay);
+    // Spell geometry needs camera motion even when the scene has no lighting pass.
+    gpu.motion_state.motion.spell_active =
+        layer == psx::SceneLayer::World && environment.active_bmagic_id != 0U;
     constexpr int kStageWing = 120 / SceneWingUnit;
     constexpr std::uint8_t kStageLimits = kStageWing | (kStageWing << SceneWingBits);
     const auto limits = (environment.flags & SceneEnvFlagBoundedStage) != 0U

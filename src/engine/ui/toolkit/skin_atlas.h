@@ -100,6 +100,11 @@ public:
         return m_icons16;
     }
 
+    [[nodiscard]] const runtime::BakedUISkin* BakedSkin() const noexcept
+    {
+        return m_baked_skin.Valid() ? &m_baked_skin : nullptr;
+    }
+
 private:
     TextureHandle m_texture = kInvalidTexture;
     TextureHandle m_panel_tile_tex = kInvalidTexture;
@@ -120,6 +125,7 @@ private:
     std::array<runtime::SkinUvRect, runtime::kSkinIcon8Count> m_icons8{};
     std::array<runtime::SkinUvRect, runtime::kSkinIcon16Count> m_icons16{};
     std::array<runtime::SkinSfxClip, runtime::kSkinSfxCount> m_sfx{};
+    runtime::BakedUISkin m_baked_skin{};
 };
 
 [[nodiscard]] std::filesystem::path SkinCachePath(const std::filesystem::path& cache_dir,

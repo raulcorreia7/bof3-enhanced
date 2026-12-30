@@ -573,6 +573,8 @@ TEST_CASE("visual fx system palettes, coordinate mapping, and motif choreographe
     CHECK(ResolveElementalSignature(1U << 7U).primary_kind == ParticleKind::ChrysmSparkle);
     CHECK(ResolveElementalSignature(1U << 8U).primary_kind == ParticleKind::ChrysmSparkle);
     CHECK(ResolveElementalSignature(0U).shader_element_hint == doctest::Approx(0.0F));
+    CHECK(ResolveElementalSignature(0U).impulse_preset == LightImpulsePreset::Custom);
+    CHECK(ResolveElementalSignature(0U).primary_kind == ParticleKind::StarGlimmer);
     CHECK(ResolveElementalSignature(0U).accent_kind == ParticleKind::LightBeam);
 
     // Canonical Dragon/Weretiger and stat-buff aura signatures.
@@ -866,6 +868,33 @@ TEST_CASE("weather_particles: animated_lifetime fractional kind encoding preserv
 
     ClearParticles();
     ClearWeatherModOverrides();
+}
+
+TEST_CASE("Projected weather retains the configured sky and respects scripted particle overrides")
+{
+    SetWeatherVanillaDisabled(false);
+    ClearWeatherModOverrides();
+    constexpr int kRain = 2;
+    SetBuiltinWeather({}, kRain, 2, true);
+    StepWeatherParticles(0.1F);
+    CHECK(GetEffectiveWeather().preset == WeatherPreset::Rain);
+    CHECK_FALSE(HasActiveWeatherParticles());
+    CHECK_FALSE(UsesWeatherParticlePool(0U));
+
+    SetAreaWeatherOverride(0U, MakeDefaultWeatherConfig(WeatherPreset::Snow));
+    StepWeatherParticles(0.1F);
+    CHECK(UsesWeatherParticlePool(0U));
+    CHECK(ActiveParticleCount() > 0U);
+    SetAreaWeatherOverride(0U, {});
+    StepWeatherParticles(0.1F);
+    CHECK(UsesWeatherParticlePool(0U));
+    CHECK(ActiveParticleCount() == 0U);
+    ClearWeatherModOverrides();
+    SetBuiltinWeather({}, kRain, 2);
+    StepWeatherParticles(0.1F);
+    CHECK(UsesWeatherParticlePool(0U));
+    SetBuiltinWeather({}, 0, 0);
+    ClearParticles();
 }
 
 } // namespace

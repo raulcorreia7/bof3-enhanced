@@ -155,10 +155,22 @@ bool SleepIfIdleBeforeTick(const PacedPlan& plan, SteadyTp next_present,
     return true;
 }
 
+std::int64_t IdleSkipToleranceNs(std::int64_t present_interval_ns) noexcept
+{
+    if (present_interval_ns <= 0)
+    {
+        return kFramePresentToleranceNs;
+    }
+    constexpr std::int64_t kIdleSkipIntervalDivisor = 6;
+    return std::min(kFramePresentToleranceNs, present_interval_ns / kIdleSkipIntervalDivisor);
+}
+
 bool TrySkipIdleForVBlank(PacedPlan& out, bool driver_vsync, std::int64_t vblank_ns) noexcept
 {
+    const std::int64_t tolerance_ns = IdleSkipToleranceNs(out.present_interval_ns);
     if (!ShouldSkipIdleForVBlank(driver_vsync, out.vblanks, out.idle_present,
-                                 out.clock_plan.time_to_next_tick_ns))
+                                 out.clock_plan.time_to_next_tick_ns) ||
+        out.clock_plan.time_to_next_tick_ns > tolerance_ns)
     {
         return false;
     }
@@ -362,23 +374,45 @@ std::int64_t DisplayCadence::Step(std::int64_t elapsed_ns, std::int64_t period_n
                                   std::int64_t vblank_ns, int half_ratio) noexcept
 {
     // Bounded phase error distinguishes a late wake followed by an early one from
-    // a sustained refresh change. Return any borrowed time on the first missed slot.
+    // a sustained refresh change. Allow a single bounded transient wake miss while
+    // locked before falling back to full 8-frame settling, and repay borrowed time
+    // whenever a sustained shift or unbounded spike breaks lock.
     constexpr unsigned kStableIntervals = 8U;
+    constexpr unsigned kTransientMissFlag = 1U << 31U;
+    const bool had_transient_miss = (m_settling & kTransientMissFlag) != 0U;
+    const unsigned settling = m_settling & ~kTransientMissFlag;
+    const std::int64_t transient_limit_ns =
+        std::max(kFramePresentToleranceNs, std::min(2 * kFramePresentToleranceNs, period_ns / 2));
+
     const auto corrected = elapsed_ns + m_phase_error_ns;
     m_phase_error_ns = corrected - period_ns;
     if (std::abs(m_phase_error_ns) > kFramePresentToleranceNs)
     {
-        const auto step = m_settling == 0U ? corrected : elapsed_ns;
-        m_phase_error_ns = 0;
-        m_remainder = 0;
-        m_settling = kStableIntervals;
-        return step;
+        if (settling == 0U && !had_transient_miss &&
+            std::abs(m_phase_error_ns) <= transient_limit_ns)
+        {
+            m_settling = kTransientMissFlag;
+        }
+        else
+        {
+            const auto step = settling == 0U ? corrected : elapsed_ns;
+            m_phase_error_ns = 0;
+            m_remainder = 0;
+            m_settling = kStableIntervals;
+            return step;
+        }
     }
-    if (m_settling != 0U)
+    else if (had_transient_miss)
+    {
+        m_settling = 0U;
+    }
+    else if (settling != 0U)
     {
         // During VRR, elapsed time is already accounted for. Reacquire only when
         // the average period returns to the same skew allowed for harmonic lock.
-        if (--m_settling == 0U)
+        const unsigned remaining = settling - 1U;
+        m_settling = remaining;
+        if (remaining == 0U)
         {
             const auto tolerance = std::llround(static_cast<double>(period_ns) * kStableIntervals *
                                                 kVsyncLockSkewLimit);

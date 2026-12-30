@@ -205,7 +205,21 @@ function(bof3_configure_wasm_executable target)
         list(APPEND _opts -sPTHREAD_POOL_SIZE=4 -sGROWABLE_ARRAYBUFFERS=2)
     endif()
     if(ARG_BROWSER)
-        list(APPEND _opts -sINITIAL_MEMORY=134217728 -sINVOKE_RUN=0 -sEXIT_RUNTIME=0 -sUSE_WEBGL2=1
+        # Native HTTP uses Fetch directly. The optional filesystem adapter supports local
+        # slices and multitrack mounts in web builds with the TypeScript toolchain.
+        find_program(BOF3_TSC tsc NO_CMAKE_FIND_ROOT_PATH)
+        if(BOF3_TSC AND NOT CMAKE_EXE_LINKER_FLAGS MATCHES "wasm_fs[.]js")
+            set(_web "${PROJECT_SOURCE_DIR}/web")
+            set(_adapter "${CMAKE_CURRENT_BINARY_DIR}/web/wasm_fs.js")
+            add_custom_command(OUTPUT "${_adapter}"
+                COMMAND "${BOF3_TSC}" -p "${_web}/tsconfig.json" --outDir "${CMAKE_CURRENT_BINARY_DIR}/web"
+                DEPENDS "${_web}/tsconfig.json" "${_web}/wasm_fs.ts" VERBATIM)
+            target_sources(${target} PRIVATE "${_adapter}")
+            set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${_adapter}")
+            list(APPEND _opts "--js-library=${_adapter}")
+        endif()
+        list(APPEND _opts -sFETCH=1 -sFETCH_STREAMING=1 -sASYNCIFY=1 -sASYNCIFY_STACK_SIZE=65536
+            -sINITIAL_MEMORY=134217728 -sINVOKE_RUN=0 -sEXIT_RUNTIME=0 -sUSE_WEBGL2=1
             -sFULL_ES3=1 -lidbfs.js -sFORCE_FILESYSTEM=1 "--shell-file=${PROJECT_SOURCE_DIR}/web/index.html"
             "-sEXPORTED_RUNTIME_METHODS=[\"FS\",\"IDBFS\",\"ccall\",\"cwrap\",\"callMain\"]")
         set_target_properties(${target} PROPERTIES SUFFIX ".html")

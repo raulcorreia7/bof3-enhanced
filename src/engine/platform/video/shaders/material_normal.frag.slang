@@ -18,6 +18,25 @@ float2 orientNormal(float2 encoded, float2 dx, float2 dy)
     return 0.5 + 0.5 * xy * rsqrt(max(dot(xy, xy), 1.0));
 }
 
+// Preserve full sub-texel detail for 2x/4x/8x authored maps while keeping 1x native identical.
+int2 sampleAuxTexelPos(PsxVertOut v, int2 local, int2 resolved, float2 subFrac, int scale,
+                       int2 texSize)
+{
+    int2 maxPos = max(texSize - 1, int2(0, 0));
+    if (spriteArt())
+    {
+        if (scale <= 1)
+            return spriteSample(v, resolved, texSize);
+        float2 uv = (float2(resolved) + subFrac) / float2(v.uvBounds.zw + 1);
+        return clamp(int2(floor(uv * float2(texSize))), int2(0, 0), maxPos);
+    }
+    if (scale <= 1)
+        return clamp(local, int2(0, 0), maxPos);
+    int2 extent = max(texSize / scale, int2(1, 1));
+    int2 pos = int2(floor((float2(local) + subFrac) * float(scale)));
+    return clamp(pos, int2(0, 0), min(extent * scale - 1, maxPos));
+}
+
 [shader("fragment")]
 float4 main(PsxVertOut v) : SV_Target0
 {
@@ -43,7 +62,10 @@ float4 main(PsxVertOut v) : SV_Target0
     bool overlay = fragUbo.fragCtrl.z == 0u;
     if (v.textureMode != 0u)
     {
-        int2 resolved = int2(resolveTexelAt(v, int2(floor(resolveAuxStableUV(v, details)))));
+        float2 stableUV = resolveAuxStableUV(v, details);
+        int2 rawCoord = int2(floor(stableUV));
+        int2 clampedCoord = clamp(rawCoord, v.uvBounds.xy, v.uvBounds.zw);
+        int2 resolved = int2(resolveTexelAt(v, rawCoord));
         float4 texel = spriteArt() ? spriteTexel(v, resolved) : fetchResolvedTexel(v, resolved);
         if (!isTexelOpaque(texel))
             discard;
@@ -53,15 +75,17 @@ float4 main(PsxVertOut v) : SV_Target0
         if (scale > 0)
         {
             int2 local = resolved - int2(fragUbo.fragCtrl.xy);
+            float2 clampedUV = clamp(stableUV, float2(v.uvBounds.xy),
+                                     float2(v.uvBounds.zw) + float2(1.0, 1.0));
+            float2 subFrac = saturate(clampedUV - float2(clampedCoord));
             // RG = (0, 0) is outside the unit normal disk and marks ORM alone.
             float2 nxy = details ? float2(0.0, 0.0) : float2(0.5, 0.5);
             float roughness = 0.85;
             float metallic = 0.0;
             if (hasNormal)
             {
-                int2 extent = texSize2D(texNormal) / scale;
-                int2 pos = clamp(local, int2(0, 0), max(extent - 1, int2(0, 0))) * scale + scale / 2;
-                if (spriteArt()) pos = spriteSample(v, resolved, texSize2D(texNormal));
+                int2 pos =
+                    sampleAuxTexelPos(v, local, resolved, subFrac, scale, texSize2D(texNormal));
                 nxy = texNormal.Load(int3(pos, 0)).xy;
                 if (details)
                 {
@@ -73,10 +97,8 @@ float4 main(PsxVertOut v) : SV_Target0
             }
             if (hasOrm)
             {
-                int2 oExtent = texSize2D(texOrm) / scale;
                 int2 oPos =
-                    clamp(local, int2(0, 0), max(oExtent - 1, int2(0, 0))) * scale + scale / 2;
-                if (spriteArt()) oPos = spriteSample(v, resolved, texSize2D(texOrm));
+                    sampleAuxTexelPos(v, local, resolved, subFrac, scale, texSize2D(texOrm));
                 float4 oTex = texOrm.Load(int3(oPos, 0));
                 roughness = oTex.g;
                 metallic = oTex.b;

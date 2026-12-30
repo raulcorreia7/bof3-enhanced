@@ -36,10 +36,21 @@ struct FunctionHandler
 std::array<FunctionHandler, static_cast<std::size_t>(bof3::kMaxHookFuncID)> s_mod_funcs{};
 std::array<bool, static_cast<std::size_t>(bof3::kMaxHookFixID)> s_mod_fixes{};
 std::array<bool, static_cast<std::size_t>(bof3::kMaxHookFeatureID)> s_mod_features{};
+bool s_vanilla_mode = false;
 }
 
 namespace bof3
 {
+void HookSystem::SetVanillaMode(bool vanilla) noexcept
+{
+    s_vanilla_mode = vanilla;
+}
+
+bool HookSystem::IsVanillaMode() noexcept
+{
+    return s_vanilla_mode;
+}
+
 void HookSystem::BindSlot(HookSlot slot, HookValueFn value, HookEventFn event) noexcept
 {
     if (slot == HookSlot::Mod)
@@ -437,5 +448,20 @@ TEST_CASE("mod_dispatch_test: typed filter, ranges, cancel, funcs, and ABI valid
     TestFuncAndToggleDispatch(recorder);
     TestUnboundHooksAreIdentity(recorder);
     TestUnpackHelperAndFinders();
+
+    // --vanilla completely bypasses mod dispatch, funcs, events, and toggles.
+    bof3::HookSystem::SetVanillaMode(true);
+    recorder = {};
+    recorder.answer = 555;
+    recorder.toggle_answer = 1;
+    CHECK(Value(10, 100, 3, 7, 2) == 100);
+    CHECK(Event(192, 5) == 0);
+    std::int32_t vanilla_ret = 0;
+    CHECK(Func(0, &vanilla_ret, 1, 4, 2) == 0);
+    bof3::ApplyModToggles();
+    CHECK(!s_mod_fixes[0]);
+    CHECK(recorder.calls == 0);
+    bof3::HookSystem::SetVanillaMode(false);
+
     TestHostVersionAndAbsence(recorder, host);
 }

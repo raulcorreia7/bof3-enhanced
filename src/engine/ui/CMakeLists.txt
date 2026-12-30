@@ -70,9 +70,9 @@ function(bof3_embed_text input_file output_file symbol)
         CONTENT "inline constexpr std::string_view @symbol@ = R\"rml_asset(@_raw_text@)rml_asset\";\n" @ONLY
     )
 endfunction()
+bof3_embed_text("${CMAKE_CURRENT_SOURCE_DIR}/provider/overlay_skin.rcss" "${CMAKE_CURRENT_BINARY_DIR}/overlay_skin_rcss.inc" kBuiltinOverlaySkinRcss)
 bof3_embed_text("${CMAKE_CURRENT_SOURCE_DIR}/provider/confirm_modal.rml" "${CMAKE_CURRENT_BINARY_DIR}/confirm_modal_rml.inc" kBuiltinConfirmModalRml)
-bof3_embed_text("${CMAKE_CURRENT_SOURCE_DIR}/provider/confirm_modal.rcss" "${CMAKE_CURRENT_BINARY_DIR}/confirm_modal_rcss.inc" kBuiltinConfirmModalRcss)
-bof3_embed_text("${CMAKE_CURRENT_SOURCE_DIR}/provider/native_themes.rcss" "${CMAKE_CURRENT_BINARY_DIR}/native_themes_rcss.inc" kBuiltinNativeThemesRcss)
+bof3_embed_text("${CMAKE_CURRENT_SOURCE_DIR}/provider/settings_overlay.rml" "${CMAKE_CURRENT_BINARY_DIR}/settings_overlay_rml.inc" kBuiltinSettingsOverlayRml)
 
 # Pluggable overlay provider seam: 7-band stack, style/theme/safe-zone binding,
 # native canvas fallback, and optional RmlUi declarative backend.
@@ -145,7 +145,7 @@ if(NOT BOF3_ANDROID_APP AND TARGET updater)
 endif()
 set_target_properties(ui_screens_obj PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(ui_screens_obj PRIVATE "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/sdk")
-target_link_libraries(ui_screens_obj PRIVATE ui_toolkit features engine_core video_sdl tomlpp scaling project_warnings)
+target_link_libraries(ui_screens_obj PRIVATE ui_provider ui_toolkit features engine_core video_sdl tomlpp scaling project_warnings)
 
 bof3_add_library(
     ui_screens
@@ -165,7 +165,7 @@ bof3_add_library(
         screens/ui_module_abi.h
         screens/update_prompt.h
         screens/views.h
-    PUBLIC_LIBS ui_toolkit features engine_core video_sdl
+    PUBLIC_LIBS ui_provider ui_toolkit features engine_core video_sdl
     PRIVATE_LIBS tomlpp
 )
 target_sources(ui_screens PRIVATE $<TARGET_OBJECTS:ui_screens_obj>)

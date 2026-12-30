@@ -50,6 +50,8 @@ inline constexpr int kHTTPRedirectPerm = 308;
 [[nodiscard]] bool IsGitHubApiUrl(std::string_view url) noexcept;
 [[nodiscard]] bool IsRedirectStatus(int status) noexcept;
 
+[[nodiscard]] std::unique_ptr<PendingStream> BeginBrowserStream(const std::string& url,
+                                                                StreamRequest request);
 [[nodiscard]] StreamResponse GetStreamBackend(const std::string& url, StreamRequest request);
 
 [[nodiscard]] HTTPResult HTTPGetHop(std::string_view url, std::size_t max_bytes,

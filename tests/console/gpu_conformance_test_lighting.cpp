@@ -484,8 +484,9 @@ void CheckRadianceAndRenderPassPlan()
            plan.battle_occlusion_mode == platform::gfx::BattleOcclusionMode::Silhouette));
     CHECK((plan.post_aa_mode == platform::gfx::PostAaMode::Cmaa2 && plan.run_layer_composite &&
            !plan.run_fsr1));
-    in.display_effect = platform::gfx::DisplayEffect::Crt;
     in.output_filter = platform::gfx::OutputFilter::Fsr1;
+    CHECK(platform::gfx::ResolveRenderPassPlan(in).run_fsr1);
+    in.display_effect = platform::gfx::DisplayEffect::Crt;
     const auto crt_plan = platform::gfx::ResolveRenderPassPlan(in);
     CHECK((crt_plan.world_stylistic_effect == platform::gfx::DisplayEffect::None &&
            crt_plan.screen_display_effect == platform::gfx::DisplayEffect::Crt &&
@@ -503,6 +504,19 @@ void CheckRadianceAndRenderPassPlan()
     candy.has_eye_candy = true;
     const auto candy_plan = platform::gfx::ResolveRenderPassPlan(candy);
     CHECK(candy_plan.run_composite_lighting);
+
+    candy.water_backdrop = true;
+    candy.radiance_mode = platform::gfx::RadianceLightMode::AllLighting;
+    candy.features.soft_shadows = 2;
+    candy.has_weather_particles = true;
+    const auto fishing = platform::gfx::ResolveRenderPassPlan(candy);
+    CHECK((!fishing.run_composite_lighting && fishing.run_field_effects &&
+           fishing.run_weather_particles));
+    candy.has_dynamic_lights = true;
+    CHECK(platform::gfx::ResolveRenderPassPlan(candy).run_composite_lighting);
+    candy.has_dynamic_lights = false;
+    candy.has_material_overrides = true;
+    CHECK(platform::gfx::ResolveRenderPassPlan(candy).run_composite_lighting);
 }
 } // namespace
 
@@ -1282,7 +1296,8 @@ void TestHiddenPaletteSlots()
          { owner->painted_shadow = {.second_first = 2, .second_last = 2}; }});
     const auto draw = [clut](int shadows, bool hide)
     {
-        platform::gfx::SetSceneLighting(0, shadows, {.hide_painted_shadows = hide});
+        platform::gfx::SetSceneLighting(0, shadows,
+                                        {.hide_painted_shadows = hide, .modern_shadows = true});
         // Sprites are only identified inside the lit world, on a page of the main display.
         DRAWENV env{};
         SetDefDrawEnv(&env, 0, 0, kSwapBufferWidth, kSwapBufferHeight);
@@ -1317,7 +1332,23 @@ void TestHiddenPaletteSlots()
         const auto shown = draw(1, false);
         const auto vram = ReadVRAM(0, 0, 128, 128);
         CHECK(channel(shown, kPaint, 2) > 128);
+        // Visible paint must not become another caster in the light mask.
+        namespace gpu = platform::gfx::detail;
+        const auto coverage = [](std::pair<int, int> at)
+        {
+            const auto& mask = gpu::PostPass(gpu::PostSlot::LightMask);
+            std::array<std::uint8_t, gpu::kRgbaBytesPerPixel> pixel{};
+            CHECK(gpu::DownloadTextureRegion(mask.target.Get(), at.first, at.second, 1, 1,
+                                             pixel.data()));
+            return pixel.back();
+        };
+        const auto floor = coverage(kPaint);
+        CHECK((floor < 26 || floor > 229));
+        const auto body = coverage(kBody);
+        CHECK(body >= 26);
+        CHECK(body <= 229);
         const auto hidden = draw(1, true);
+        CHECK(coverage(kPaint) == floor);
         CHECK(channel(hidden, kPaint, 2) < 16);
         CHECK(channel(hidden, kBody, 0) == channel(shown, kBody, 0));
         // The emulated framebuffer keeps the paint, and so does a scene with no cast shadow.
@@ -2047,6 +2078,11 @@ void CheckFieldMaterialSources()
         Material{SceneAtlasLock, 320, 0, 486, 112, 0, kGreen, Cell::Wall, 16, 48},
         Material{SceneAtlasVolcano, 576, 0, 498, 176, 240, kBlue, Cell::Crystal, 16, 8},
         Material{SceneAtlasTidal, 576, 64, 498, 176, 240, kBlue, Cell::Crystal, 16, 8},
+        Material{SceneAtlasRelay, 704, 64, 498, 176, 240, Rgb5551(17, 9, 25), Cell::Crystal, 16, 8},
+        Material{SceneAtlasRelay, 704, 64, 498, 208, 240, Rgb5551(17, 9, 25), Cell::Party, 16, 8},
+        Material{SceneAtlasWhelp, 320, 0, 484, 176, 224, Rgb5551(12, 12, 21)},
+        Material{SceneAtlasWhelp, 320, 0, 484, 160, 224, Rgb5551(12, 12, 21), Cell::Inert},
+        Material{SceneAtlasWhelp, 448, 0, 486, 80, 144, Rgb5551(15, 13, 30), Cell::Wall},
         // Peco's bright centre stands beside the red lamps at Caer Xhan.
         Material{SceneAtlasLock, 320, 32, 495, 16, 80, Rgb5551(31, 29, 13), Cell::Party, 24, 8},
     };
@@ -2425,18 +2461,31 @@ void CheckSpellCoreTint()
     g_field_environment.region = SceneBattle;
     g_field_environment.active_bmagic_id = kModule;
     g_field_environment.battle_visual_flags = SceneBattleVisSpellActive;
-    const auto spill = [](std::uint16_t mask)
+    const auto spill = [](std::uint16_t mask, std::uint8_t green = 255, std::uint8_t blue = 255)
     {
         g_field_environment.active_element_mask = mask;
         auto* core = AllocPrim<POLY_F4>();
         SetPolyF4(core);
         SetSemiTrans(core, 1);
-        setRGB0(core, 255, 255, 255);
+        setRGB0(core, 255, green, blue);
         setXY4(core, 100, 100, 112, 100, 100, 112, 112, 112);
         DrawLightScene(false, 100, 0, {}, {core, GetTPage(0, 1, 320, 256)});
         const auto image = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
-        const auto offset = GridIdx(96, 104, kSwapBufferWidth) * 3U;
-        return std::array{image.at(offset), image.at(offset + 1U), image.at(offset + 2U)};
+        // Integrate the adjacent floor so 8-bit rounding at a single pixel
+        // cannot hide the difference between ochre and orange.
+        std::array<unsigned, 3> light{};
+        for (int y = 100; y < 112; ++y)
+        {
+            for (int x = 94; x < 100; ++x)
+            {
+                const auto offset = GridIdx(x, y, kSwapBufferWidth) * 3U;
+                for (std::size_t channel = 0; channel < light.size(); ++channel)
+                {
+                    light[channel] += image.at(offset + channel);
+                }
+            }
+        }
+        return light;
     };
     // Retail ability bits distinguish amber Earth from green Wind even on white frames.
     constexpr std::uint16_t kEarth = 1U << 3U;
@@ -2446,8 +2495,18 @@ void CheckSpellCoreTint()
     CHECK(earth[0] > wind[0]);
     CHECK(earth[1] < wind[1]);
     CHECK(spill(kWind | kEarth) == wind);
-    g_field_environment.flags = SceneEnvFlagNoEffectLight;
+    // A shared orange ridge needs its cast identity to disambiguate the warm ramps.
+    constexpr std::uint16_t kFire = 1U;
+    constexpr std::uint16_t kHoly = 1U << 5U;
+    const auto ochre = spill(kEarth, 192, 48);
+    CHECK(spill(kFire, 192, 48)[1] < ochre[1]);
+    CHECK(spill(kHoly, 192, 48)[1] > ochre[1]);
+    const auto column = spill(kHoly);
     g_field_environment.battle_visual_flags = 0;
+    CHECK(spill(kHoly) == column);
+    CHECK(spill(0U)[0] < column[0]);
+    g_field_environment.flags = SceneEnvFlagNoEffectLight;
+    CHECK(spill(kHoly) != column);
     CHECK(spill(kEarth) != earth);
     platform::gfx::SetRenderSpellRule(kModule, {.suppress = false});
     CHECK(spill(kEarth) == earth);
@@ -2547,7 +2606,11 @@ void TestSpellLighting()
         const auto image = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
         return image.at((GridIdx(96, 104, kSwapBufferWidth) * 3U) + 1U);
     };
-    CHECK(beam(0) > base);
+    const auto fan = beam(0);
+    CHECK(fan > base);
+    g_field_environment.light_atlas = SceneAtlasStation;
+    CHECK(beam(0) < fan);
+    g_field_environment.light_atlas = SceneAtlasCommon;
     CHECK(beam(64) == base);
     CheckScrollingSpellRay();
     platform::gfx::SetSceneLighting(0, 0);
@@ -2714,12 +2777,12 @@ void TestSoftShadows()
     auto* limb = AllocPrim<POLY_F4>();
     SetPolyF4(limb);
     setRGB0(limb, 200, 200, 200);
-    setXY4(limb, 152, 84, 168, 84, 152, 122, 168, 122);
+    setXY4(limb, 152, 8, 168, 8, 152, 122, 168, 122);
     g_anchored_effect = &limb->r0;
     DrawLightScene(false, 100, 0, {}, {limb, 0});
     const auto shaded = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
     const auto& mask = gpu::PostPass(gpu::PostSlot::LightMask);
-    constexpr int kTop = 84;
+    constexpr int kTop = 8;
     constexpr int kFoot = 114;
     constexpr int kEnd = 122;
     std::array<std::uint8_t, (kEnd - kTop) * gpu::kRgbaBytesPerPixel> samples{};
@@ -2729,8 +2792,8 @@ void TestSoftShadows()
         CAPTURE(y);
         const auto code =
             samples[static_cast<std::size_t>(y - kTop) * gpu::kRgbaBytesPerPixel + 3U];
-        const int height = (code * 128) / 255 - 32;
-        CHECK(height == std::max(kFoot - y, 0));
+        const int height = code - 88;
+        CHECK(height == kFoot - y);
         CHECK(shaded.at(GridIdx(160, y, kSwapBufferWidth) * 3U) > 160U);
     }
 
@@ -3737,6 +3800,11 @@ void CheckSpriteContours()
         SetTextureScale(0);
     }
     CheckSpriteJoins();
+    // Enhanced, Smooth and Modern HD enable precise geometry without Diorama lighting.
+    SetSceneLighting(0, 0);
+    psx::SetPrecision(true);
+    CheckSpriteJoins();
+    psx::SetPrecision(false);
     SetPixelArtSmoothing(saved.pixel_art_smoothing);
     SetTextureFilter(static_cast<int>(saved.tex_3d_filter));
     SetTexturePolicy(static_cast<int>(saved.texture_policy));
@@ -4784,15 +4852,18 @@ void CheckRotMotionMatching(platform::gfx::detail::FieldMotion& motion, const Ro
     TrackFieldVertices(fx.prev_gouraud.data(), fx.prev_gouraud.size(), false);
     TrackFieldVertices(fx.prev_semi.data(), fx.prev_semi.size(), false);
     CHECK((motion.tracked == 3U && motion.matched == 3U));
-    // A projected spell band follows the camera without joining the terrain matches.
-    auto& spell = platform::gfx::detail::ActiveGPU().present.pages[0].environment.active_bmagic_id;
-    const auto saved_spell = spell;
-    spell = 0x1A5U;
+    // A spell band stays joined even when the lighting pass never opens a page.
+    FieldEnvironment battle{};
+    battle.region = SceneBattle;
+    battle.active_bmagic_id = 0x1A5U;
+    platform::gfx::detail::SetSceneLayerNow(psx::SceneLayer::World, battle);
     const auto previous_count = motion.vertices.size();
     TrackFieldVertices(fx.prev_semi.data(), fx.prev_semi.size(), false);
     CHECK(motion.vertices.size() == previous_count + fx.prev_semi.size());
     CHECK(motion.tracked == 3U);
-    spell = saved_spell;
+    platform::gfx::detail::SetSceneLayerNow(psx::SceneLayer::World, {});
+    TrackFieldVertices(fx.prev_semi.data(), fx.prev_semi.size(), false);
+    CHECK(motion.tracked == 4U);
     motion.pending_preproj = {};
     const std::uint16_t fade_tp = kTpageNoTextureBit | kTpagePolygonBit;
     const std::array<GPUVertex, 4> fade_2d = {{
@@ -4802,7 +4873,7 @@ void CheckRotMotionMatching(platform::gfx::detail::FieldMotion& motion, const Ro
         {.x = 320, .y = 240, .tpage = fade_tp, .r = 10, .g = 10, .b = 10, .a = kSemiAlpha},
     }};
     TrackFieldVertices(fade_2d.data(), fade_2d.size(), false);
-    CHECK(motion.tracked == 3U);
+    CHECK(motion.tracked == 4U);
 }
 
 void CheckStaticRejectAndReproj(platform::gfx::detail::FieldMotion& motion,

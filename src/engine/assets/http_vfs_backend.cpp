@@ -1,17 +1,18 @@
 #include "engine/assets/http_vfs_backend.h"
 
-#include "engine/assets/asset_cache.h"
+#include "engine/assets/lru_cache.h"
 #include "engine/core/json/json.h"
 #include "engine/core/log/log.h"
 #include "engine/core/memory/string_map.h"
 
 #include <algorithm>
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <format>
+#include <mutex>
 #include <optional>
-#include <set>
 #include <span>
 #include <utility>
 #include <vector>
@@ -35,7 +36,7 @@ class HttpVfsBackend final : public IAssetSource
 public:
     HttpVfsBackend(std::string_view root, const platform::net::ITransport& transport)
         : m_prefix(std::format("{}/api/v1/vfs/", root)), m_transport(transport),
-          m_cache({.max_bytes = kHttpVfsCacheBytes, .max_entries = kHttpVfsCacheEntries})
+          m_cache(kHttpVfsCacheBytes, kHttpVfsCacheEntries)
     {
     }
 
@@ -56,7 +57,32 @@ public:
         {
             return false;
         }
-        return m_entries.emplace(*normalized, Entry{*size->AsU64(), etag}).second;
+        if (!m_entries.emplace(*normalized, Entry{*size->AsU64(), etag}).second)
+        {
+            return false;
+        }
+        std::string_view child = name;
+        while (true)
+        {
+            const auto slash = child.rfind('/');
+            const auto parent = slash == child.npos ? std::string_view{} : child.substr(0, slash);
+            auto [dir, added] = m_children.try_emplace(std::string(parent));
+            dir->second.emplace_back(slash == child.npos ? child : child.substr(slash + 1U));
+            if (!added || parent.empty())
+            {
+                return true;
+            }
+            child = parent;
+        }
+    }
+
+    void FinishIndex()
+    {
+        for (auto& [path, names] : m_children)
+        {
+            std::ranges::sort(names);
+            names.erase(std::unique(names.begin(), names.end()), names.end());
+        }
     }
 
     bool Exists(std::string_view path) const override { return FileSize(path).has_value(); }
@@ -74,17 +100,24 @@ public:
     std::optional<std::vector<std::uint8_t>> ReadAll(std::string_view path,
                                                      std::size_t max_bytes) const override
     {
-        const auto size = FileSize(path);
-        if (!size || *size > kMaxHttpVfsFileBytes || (max_bytes && *size > max_bytes))
+        const auto it = m_entries.find(path);
+        if (it == m_entries.end() || it->second.size > kMaxHttpVfsFileBytes ||
+            (max_bytes && it->second.size > max_bytes))
         {
             return std::nullopt;
         }
-        std::vector<std::uint8_t> data(static_cast<std::size_t>(*size));
-        if (!ReadAt(path, 0, data))
+        const auto count = static_cast<std::size_t>(it->second.size);
+        if (!count)
+        {
+            return std::vector<std::uint8_t>{};
+        }
+        const auto bytes = Load(path, it->second, 0, count);
+        if (!bytes)
         {
             return std::nullopt;
         }
-        return data;
+        const auto* data = reinterpret_cast<const std::uint8_t*>(bytes->data());
+        return std::vector<std::uint8_t>(data, data + count);
     }
 
     std::optional<std::size_t> ReadAt(std::string_view path, std::uint64_t offset,
@@ -106,59 +139,20 @@ public:
         {
             return std::nullopt;
         }
-        if (const auto full = m_cache.Get(path))
+        const auto bytes = Load(path, entry, offset, count);
+        if (!bytes)
         {
-            std::memcpy(out.data(), full->data() + offset, count);
-            return count;
-        }
-        const bool whole = count == entry.size;
-        auto key = whole ? std::string(path) : std::format("{}:{}:{}", path, offset, count);
-        if (!whole)
-        {
-            if (const auto cached = m_cache.Get(key))
-            {
-                std::memcpy(out.data(), cached->data(), count);
-                return count;
-            }
-        }
-        platform::net::StreamRequest request{.max_bytes = count, .if_match = entry.etag};
-        if (!whole)
-        {
-            request.offset = offset;
-        }
-        const auto response =
-            m_transport.GetStream(m_prefix + platform::net::EncodePath(path), request);
-        const bool valid = whole ? response.status == 200 && response.body.size() == count &&
-                                       response.error.empty()
-                                 : response.MatchesRange(offset, count, entry.size);
-        if (!valid || (!entry.etag.empty() && response.etag != entry.etag))
-        {
-            core::Log::Warn("vfs", "Cannot read {} (HTTP {} {})", path, response.status,
-                            response.error);
             return std::nullopt;
         }
-        std::memcpy(out.data(), response.body.data(), count);
-        if (count <= kHttpVfsCacheBytes)
-        {
-            const auto bytes = out.first(count);
-            m_cache.Put(std::move(key), {bytes.begin(), bytes.end()});
-        }
+        const auto begin = bytes->size() == entry.size ? offset : 0U;
+        std::memcpy(out.data(), bytes->data() + begin, count);
         return count;
     }
 
     std::vector<std::string> Enumerate(std::string_view directory) const override
     {
-        const std::string prefix = directory.empty() ? "" : std::format("{}/", directory);
-        std::set<std::string> children;
-        for (const auto& [name, entry] : m_entries)
-        {
-            if (name.starts_with(prefix))
-            {
-                const auto tail = std::string_view(name).substr(prefix.size());
-                children.emplace(tail.substr(0, tail.find('/')));
-            }
-        }
-        return {children.begin(), children.end()};
+        const auto it = m_children.find(directory);
+        return it == m_children.end() ? std::vector<std::string>{} : it->second;
     }
 
     std::optional<std::vector<std::uint8_t>> FindEmiOverride(std::string_view archive,
@@ -170,10 +164,72 @@ public:
     }
 
 private:
+    using Bytes = std::vector<std::byte>;
+    using Cache = BoundedLruCache<Bytes, decltype([](const Bytes& bytes) { return bytes.size(); })>;
+
+    struct LoadState
+    {
+        std::condition_variable changed;
+        Cache::ValuePtr data;
+        bool done = false;
+    };
+
+    Cache::ValuePtr Load(std::string_view path, const Entry& entry, std::uint64_t offset,
+                         std::size_t count) const
+    {
+        if (auto full = m_cache.Get(path))
+        {
+            return full;
+        }
+        const bool whole = count == entry.size;
+        auto key = whole ? std::string(path) : std::format("{}:{}:{}", path, offset, count);
+        std::unique_lock lock(m_mutex);
+        if (const auto found = m_loading.find(key); found != m_loading.end())
+        {
+            const auto state = found->second;
+            state->changed.wait(lock, [&] { return state->done; });
+            return state->data;
+        }
+        if (auto cached = m_cache.Get(key))
+        {
+            return cached;
+        }
+        auto state = std::make_shared<LoadState>();
+        m_loading.emplace(key, state);
+        lock.unlock();
+        platform::net::StreamRequest request{
+            .max_bytes = count, .if_match = entry.etag, .accept_encoding = whole};
+        if (!whole)
+        {
+            request.offset = offset;
+        }
+        auto response = m_transport.GetStream(m_prefix + platform::net::EncodePath(path), request);
+        const bool valid = whole ? response.status == 200 && response.body.size() == count &&
+                                       response.error.empty()
+                                 : response.MatchesRange(offset, count, entry.size);
+        if (valid && (entry.etag.empty() || response.etag == entry.etag))
+        {
+            state->data = m_cache.Put(key, std::move(response.body));
+        }
+        else
+        {
+            core::Log::Warn("vfs", "Cannot read {} (HTTP {} {})", path, response.status,
+                            response.error);
+        }
+        lock.lock();
+        m_loading.erase(key);
+        state->done = true;
+        state->changed.notify_all();
+        return state->data;
+    }
+
     std::string m_prefix;
     const platform::net::ITransport& m_transport;
     core::memory::StringMap<Entry> m_entries;
-    mutable BoundedByteLruCache m_cache;
+    core::memory::StringMap<std::vector<std::string>> m_children;
+    mutable Cache m_cache;
+    mutable std::mutex m_mutex;
+    mutable core::memory::StringMap<std::shared_ptr<LoadState>> m_loading;
 };
 }
 
@@ -185,9 +241,10 @@ OpenHttpVfsBackend(std::string_view root, const platform::net::ITransport& trans
         root.remove_suffix(1);
     }
     constexpr std::size_t kMaxIndexBytes = 4UZ * 1024UZ * 1024UZ;
-    const auto response = transport.GetStream(std::format("{}/api/v1/vfs/index", root),
-                                              {.max_bytes = kMaxIndexBytes});
-    if (response.status != 200 || !response.error.empty())
+    const auto response =
+        transport.GetStream(std::format("{}/api/v1/vfs/index", root),
+                            {.max_bytes = kMaxIndexBytes, .accept_encoding = true});
+    if (response.status != 200 || !response.error.empty() || response.body.size() > kMaxIndexBytes)
     {
         return std::unexpected(
             std::format("vfs/index HTTP {} {}", response.status, response.error));
@@ -210,6 +267,7 @@ OpenHttpVfsBackend(std::string_view root, const platform::net::ITransport& trans
             return std::unexpected("Unsafe, duplicate or invalid HTTP asset index entry");
         }
     }
+    backend->FinishIndex();
     return backend;
 }
 }

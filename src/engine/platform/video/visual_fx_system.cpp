@@ -169,9 +169,9 @@ constexpr std::array<ElementRule, 7> kElementRules = {{
                             kElementEmissive)},
 }};
 
-constexpr ElementalVisualSignature kNeutralElementalSignature = MakeElementalSignature(
-    kHintNone, ParticleKind::HolyMote, ParticleKind::LightBeam, LightImpulsePreset::Holy,
-    {0xFFF4C8U, 0x8CE8FFU}, -0.20F, kElementEmissive);
+constexpr ElementalVisualSignature kNeutralElementalSignature =
+    MakeElementalSignature(kHintNone, ParticleKind::StarGlimmer, ParticleKind::LightBeam,
+                           LightImpulsePreset::Custom, {0xEDF4FFU, 0x99B0CCU}, -0.20F, 0.65F);
 
 // Combatant aura signatures.
 struct AuraTier

@@ -294,6 +294,54 @@ void TestFractionalMotionModes()
         platform::gfx::SetMotionInterpolationMode(0);
         platform::gfx::SetMotionInterpolationAlpha(0.0F);
     }
+
+    // Variable 2..4 VBlank stride is accepted in Smooth/Fluid mode (dt in [2, 4]) while
+    // Standard mode strictly requires dt == 2 and Smooth rejects dt >= 5.
+    {
+        constexpr int kPageHeight = 240;
+        const auto begin_with_stride = [](int page, int vblank_stride, bool continuous)
+        {
+            for (int i = 2; i < vblank_stride; ++i)
+            {
+                ConsumeOneVBlank();
+            }
+            platform::gfx::QueueFieldMotion(VSyncCount(), continuous);
+            ConsumeOneVBlank();
+            ConsumeOneVBlank();
+            DISPENV display{};
+            SetDefDispEnv(&display, 0, kPageHeight - page, 320, kPageHeight);
+            PutDispEnv(&display);
+            DRAWENV draw{};
+            SetDefDrawEnv(&draw, 0, page, 320, kPageHeight);
+            draw.isbg = 1;
+            PutDrawEnv(&draw);
+        };
+        for (const int stride : {3, 4})
+        {
+            BeginCanvas(1U);
+            platform::gfx::SetMotionInterpolationMode(
+                static_cast<int>(platform::gfx::MotionInterpolationMode::Smooth));
+            begin_with_stride(0, 2, false);
+            begin_with_stride(kPageHeight, stride, true);
+            const auto& motion = platform::gfx::detail::ActiveGPU().motion_state.motion;
+            CHECK(motion.rendering);
+            CHECK(motion.fractional.valid);
+        }
+        BeginCanvas(1U);
+        platform::gfx::SetMotionInterpolationMode(
+            static_cast<int>(platform::gfx::MotionInterpolationMode::Smooth));
+        begin_with_stride(0, 2, false);
+        begin_with_stride(kPageHeight, 5, true);
+        CHECK(!platform::gfx::detail::ActiveGPU().motion_state.motion.rendering);
+
+        BeginCanvas(1U);
+        platform::gfx::SetMotionInterpolationMode(
+            static_cast<int>(platform::gfx::MotionInterpolationMode::Standard));
+        begin_with_stride(0, 2, false);
+        begin_with_stride(kPageHeight, 3, true);
+        CHECK(!platform::gfx::detail::ActiveGPU().motion_state.motion.rendering);
+        platform::gfx::SetMotionInterpolationMode(0);
+    }
     platform::gfx::SetInternalResolution(1U);
 }
 
@@ -1168,6 +1216,35 @@ void EmitFlatQuad(int x0, int x1, int y0, int y1, std::uint8_t r, std::uint8_t g
     SubmitPrim(q);
 }
 
+void CheckWidescreenCloudQuad()
+{
+    // At the edge of the Rhapala cloud only its diagonal spans the retail screen.
+    auto* cloud = AllocPrim<POLY_FT4>();
+    SetPolyFT4(cloud);
+    SetSemiTrans(cloud, 1);
+    setRGB0(cloud, 80, 80, 80);
+    cloud->tpage = 0x3B;
+    cloud->clut = 0x78CB;
+    setUV4(cloud, 0, 160, 79, 160, 0, 239, 79, 239);
+    setXY4(cloud, 227, 0, 465, 89, 14, 89, 259, 223);
+    const auto* packet = reinterpret_cast<const std::uint32_t*>(&cloud->r0);
+    const auto& batch = platform::gfx::detail::ActiveGPU().batch;
+    Draw_ResetBuffer();
+    (void)Draw_PushPrim(packet, 9, 0U);
+    CHECK(batch.vertex_count == 4U);
+    CHECK(batch.vertices[1].x == cloud->x1);
+    CHECK(batch.vertices[2].x == cloud->x2);
+    Draw_ResetBuffer();
+
+    // A screen-aligned spell strip still covers both widescreen margins.
+    setXY4(cloud, 0, 80, 320, 80, 0, 160, 320, 160);
+    (void)Draw_PushPrim(packet, 9, 0U);
+    CHECK(batch.vertex_count == 4U);
+    CHECK(batch.vertices[0].x == -psx::WidescreenHostExtraCols());
+    CHECK(batch.vertices[1].x == 320 + psx::WidescreenHostExtraCols());
+    Draw_ResetBuffer();
+}
+
 void CheckUnclippedAfterStretchedOverlay(int extra, int full_w, int height)
 {
     int w = 0;
@@ -1249,6 +1326,7 @@ void TestWideBypassClipSemiTransMargins()
         }
     }
     CheckUnclippedAfterStretchedOverlay(kExtra, kFullW, kHeight);
+    CheckWidescreenCloudQuad();
     platform::gfx::SetWidescreenExtraCols(0);
     platform::gfx::KeepWidescreenOverscan(false);
 }
@@ -1565,12 +1643,12 @@ void TestFluidCameraRotationBackfill()
         }
         CHECK(count >= 4U);
     };
-    // Map yaw bypasses the weather camera accumulator. Light direction and foot
-    // positions must sample the same quarter turn as the rendered geometry.
+    // The effect plane and actor feet follow the same turn as the terrain.
     auto& gpu = platform::gfx::detail::ActiveGPU();
     auto& env = gpu.present.pages[1].environment;
     const auto saved_env = env;
     env.region = SceneMap;
+    env.camera.focus_depth = 4500.0F;
     constexpr int kFootX = 260;
     constexpr int kFootY = kPageHeight / 2;
     constexpr float kFootDepth = 2500.0F;
@@ -1580,6 +1658,11 @@ void TestFluidCameraRotationBackfill()
     const auto sample = platform::gfx::detail::SampleFieldEnvironment(gpu, 1U, true);
     constexpr float kQuarterYaw = std::numbers::pi_v<float> / 64.0F;
     CHECK(core::math::NearlyEqual(sample.cam_yaw, kQuarterYaw));
+    const auto& inverse = sample.camera.world_from_view;
+    CHECK(inverse[0][1] == doctest::Approx(std::sin(kQuarterYaw)));
+    CHECK(inverse[1][0] == doctest::Approx(-std::sin(kQuarterYaw)));
+    CHECK(inverse[0][3] == doctest::Approx(-13567.0F));
+    CHECK(inverse[1][3] == doctest::Approx(-13312.0F));
     // From the current page the foot rotates back through 3/4 of 11.25 degrees.
     constexpr int kQuarterFootY = 105;
     CHECK(sample.foot_y == kQuarterFootY);
@@ -2613,6 +2696,7 @@ void TestGouraudLineAndDeferredMsaa()
 struct CompanionPbrSource final : platform::gfx::ITextureSource
 {
     std::optional<std::uint8_t> occlusion = 255U;
+    bool split_subtexel_ao = false;
 
     bool Resolve(int width, int height, const platform::gfx::TextureSourceInfo& info,
                  std::span<const std::uint32_t> original, std::span<std::uint32_t> output) override
@@ -2642,7 +2726,23 @@ struct CompanionPbrSource final : platform::gfx::ITextureSource
         if (info.orm_rgba && occlusion)
         {
             constexpr auto kRoughDielectric = (255U << 24U) | (217U << 8U);
-            info.orm_rgba->assign(out_n, kRoughDielectric | *occlusion);
+            if (split_subtexel_ao)
+            {
+                info.orm_rgba->resize(out_n);
+                const std::size_t stride = static_cast<std::size_t>(width * 4);
+                for (std::size_t y = 0; y < static_cast<std::size_t>(height * 4); ++y)
+                {
+                    for (std::size_t x = 0; x < stride; ++x)
+                    {
+                        const std::uint32_t ao = (x & 3U) < 2U ? 0U : 255U;
+                        (*info.orm_rgba)[(y * stride) + x] = kRoughDielectric | ao;
+                    }
+                }
+            }
+            else
+            {
+                info.orm_rgba->assign(out_n, kRoughDielectric | *occlusion);
+            }
             if (info.has_orm)
             {
                 *info.has_orm = true;
@@ -2823,6 +2923,46 @@ void CheckCompanionOcclusion(std::uint16_t clut)
         // Crevices also shade the baked ambient light when GI is disabled.
         CHECK(sample(0U, true, page, 0) < sample(255U, true, page, 0));
     }
+
+    // Sub-texel 4x authored ORM sampling must preserve distinct sub-texels inside a single
+    // native PSX texel when magnified (instead of snapping all sub-texels to scale / 2).
+    {
+        SetSceneLighting(2, 0, {.diorama_details = true});
+        auto source = std::make_unique<CompanionPbrSource>();
+        source->occlusion = 255U;
+        source->split_subtexel_ao = true;
+        SetTextureSource(std::move(source));
+        auto* quad = AllocPrim<POLY_FT4>();
+        SetPolyFT4(quad);
+        SetShadeTex(quad, 0);
+        quad->r0 = quad->g0 = quad->b0 = 128;
+        quad->x0 = 128;
+        quad->y0 = 88;
+        quad->x1 = 192;
+        quad->y1 = 88;
+        quad->x2 = 128;
+        quad->y2 = 152;
+        quad->x3 = 192;
+        quad->y3 = 152;
+        quad->u0 = 0;
+        quad->v0 = 0;
+        quad->u1 = 16;
+        quad->v1 = 0;
+        quad->u2 = 0;
+        quad->v2 = 16;
+        quad->u3 = 16;
+        quad->v3 = 16;
+        quad->tpage = GetTPage(0, 0, 320, 0);
+        quad->clut = clut;
+        DrawLightScene(false, 100, 0, {}, {quad, quad->tpage});
+        const auto frame = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+        // POLY_FT4 adds +0.5 texel bias in resolveAuxStableUV, so native texel u=9 spans
+        // screen x=162 (u=9.125 -> sub-texel 0, AO=0) and x=164 (u=9.625 -> sub-texel 2, AO=255).
+        const auto left_sub = frame.at(GridIdx(162, 120, kSwapBufferWidth) * 3U);
+        const auto right_sub = frame.at(GridIdx(164, 120, kSwapBufferWidth) * 3U);
+        CHECK(left_sub < right_sub);
+    }
+
     CHECK(sample(0U, false, 0) == sample(255U, false, 0));
 }
 
@@ -4687,6 +4827,7 @@ void CheckReceiverVisibility(SDL_GPUTexture* scene, SDL_GPUTexture* clear)
     constexpr std::uint16_t kOnFloor = (1U << 15U) | kUnit;
     constexpr std::uint16_t kBehind = kOnFloor + 64U; // Negative Z at 1.0625
     int partition = -1;
+    std::uint8_t overlap = 0;
     const auto foot = [&](std::uint16_t actor_z, std::uint8_t surface, int rise = 0,
                           int toe_distance = 0, int offset_x = 0, int offset_y = 1,
                           bool toe_only = false, int below_anchor = 0)
@@ -4704,15 +4845,23 @@ void CheckReceiverVisibility(SDL_GPUTexture* scene, SDL_GPUTexture* clear)
                                      : std::abs(std::abs(x - kCenter) - toe_distance) <= 2 &&
                                            y >= 2 && y < kFeet;
                         const auto i = GridIdx(x, y, kWidth);
+                        if (overlap && y == kFeet && std::abs(x - kCenter) <= 10)
+                        {
+                            const std::uint16_t foreground = overlap == kActor ? kOnFloor - 64 : 0;
+                            std::memcpy(z + i * sizeof(foreground), &foreground,
+                                        sizeof(foreground));
+                            data[i * gpu::kRgbaBytesPerPixel + 3] = overlap;
+                            continue;
+                        }
                         const auto plane =
                             pose ? actor_z
                                  : static_cast<std::uint16_t>(
                                        x == partition ? kUnit - 64 : kUnit + (kFeet - y) * rise);
                         std::memcpy(z + i * sizeof(plane), &plane, sizeof(plane));
                         data[i * gpu::kRgbaBytesPerPixel] = incident;
-                        const int height = std::max(0, kFeet - y - (toe_only ? 1 : below_anchor));
+                        const int height = kFeet - y - (toe_only ? 1 : below_anchor);
                         data[i * gpu::kRgbaBytesPerPixel + 3] =
-                            pose ? static_cast<std::uint8_t>(64 + 2 * height) : surface;
+                            pose ? static_cast<std::uint8_t>(88 + height) : surface;
                     }
                 }
             },
@@ -4754,7 +4903,7 @@ void CheckReceiverVisibility(SDL_GPUTexture* scene, SDL_GPUTexture* clear)
                         const std::uint16_t plane = left ? blocker : (right ? kOnFloor : kUnit);
                         std::memcpy(z + i * sizeof(plane), &plane, sizeof(plane));
                         data[i * gpu::kRgbaBytesPerPixel + 3] =
-                            left ? 70 : (right ? static_cast<std::uint8_t>(70 + height) : kFloor);
+                            left ? 91 : (right ? static_cast<std::uint8_t>(91 + height) : kFloor);
                     }
                 }
             });
@@ -4774,6 +4923,14 @@ void CheckReceiverVisibility(SDL_GPUTexture* scene, SDL_GPUTexture* clear)
     CHECK(gpu::LightAoFormat() == SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM);
     const int middle = foot(kOnFloor, kFloor, 0, kBootOffset);
     CHECK(middle > 45);
+    // A taller actor or spell can hide both boots without moving the floor.
+    for (const auto tag : {kActor, kSpell})
+    {
+        overlap = tag;
+        CHECK(foot(kOnFloor, kFloor, 0, kBootOffset) > 45);
+        CHECK(foot(kBehind, kFloor, 0, kBootOffset) == 0);
+    }
+    overlap = 0;
     CHECK(foot(kOnFloor, kDeck, kReceding, kBootOffset) > 45);
     CHECK(foot(kBehind, kFloor, 0, kBootOffset) == 0);
     CHECK(foot(kOnFloor, kDeck, -kReceding, kBootOffset) == 0);
@@ -5026,6 +5183,15 @@ void CheckLightReceivers()
     { return receive(scene, floor, visibility, side); };
     const auto sample = [&](SDL_GPUTexture* visibility) { return render(visibility, 1)[0]; };
     const auto both = sample(white);
+    // Neither lamp emits green. Only diffuse cascade return lifts the neutral paint.
+    CAPTURE(static_cast<int>(both[1]));
+    CHECK((both[1] >= 130 && both[1] <= 132));
+    // A broad bed of coals returns less light than two isolated lamps.
+    constexpr int kMoltenBed = 1 << 6;
+    mod.modern_params[1] = 1 | kMoltenBed;
+    const auto molten = sample(white);
+    CHECK((molten[1] > 112 && molten[1] < both[1]));
+    mod.modern_params[1] = 1;
     const auto blue = sample(blocked);
     CHECK((blue[0] > 112 && blue[0] < both[0] && blue[2] == both[2]));
     std::swap(mod.linear_rgbi[0], mod.linear_rgbi[1]);
@@ -5361,6 +5527,18 @@ void CheckDioramaLighting()
         }
     }
     CHECK(indoor_darkened > 0U);
+    // An open sky leaves the same boot grounded but lighter than in a room.
+    const auto foot = red(186, 115) + 1U;
+    for (const auto region : {SceneRoad, SceneOutdoorBattle})
+    {
+        g_field_environment = MakeFieldEnv(region, 1U);
+        const auto sunlit =
+            draw_shadows(1, {.base_light = 100, .shadow_strength = 55, .modern_shadows = true});
+        CAPTURE(region);
+        CHECK(sunlit.at(foot) > indoor_modern.at(foot));
+        CHECK(sunlit.at(foot) < indoor_plain.at(foot));
+    }
+    g_field_environment = MakeFieldEnv(SceneDefault, 1U);
     // Compare the same indoor sprite against the same floor across the
     // full strength range. Saturation used to collapse the upper settings.
     std::uint64_t prior_drop = 0U;

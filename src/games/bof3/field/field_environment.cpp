@@ -118,10 +118,11 @@ extern "C"
         return yaw;
     }
 
+    constexpr float kFieldFocal = 1000.0F;
+    constexpr float kFocusDepth = 4500.0F;
+
     static void AccumulateWeatherCameraMotion()
     {
-        const double k_focal = 1000.0;
-        const double k_default_depth = 4500.0;
         const double k_min_depth = 512.0;
         const double k_fixed_scale = 1.0 / 4096.0;
         const double k_scroll_to_gte = 1.0 / 512.0;
@@ -158,8 +159,8 @@ extern "C"
                               (double)(g_AreaCameraOffsetY - s_field_view.off_y);
         // True target depth in Camera_Update is 0x1194 + offset_z (matrix.t[2] includes
         // the large rotated view origin offset and varies wildly with yaw/position).
-        const double z = std::max(k_default_depth + (double)g_AreaCameraOffsetZ, k_min_depth);
-        const double proj = k_focal / z;
+        const double z = std::max(kFocusDepth + (double)g_AreaCameraOffsetZ, k_min_depth);
+        const double proj = kFieldFocal / z;
         const int dyaw_u =
             ((g_AreaCamera.angle.vz - s_field_view.yaw + ANGLE_180) & ANGLE_MASK) - ANGLE_180;
         const int dpitch_u =
@@ -205,8 +206,18 @@ extern "C"
         }
     }
 
+    static bool IsSeaMap(int area)
+    {
+        return area == AREA_ID_RHAPALA_WORLD_MAP || area == AREA_ID_TIDAL_CAVES_ENTRANCE ||
+               area == AREA_ID_STEEL_BEACH_MAP;
+    }
+
     static uint16_t FieldLightAtlas(int area, SceneEnvironment region)
     {
+        if (region == SceneMap && IsSeaMap(area))
+        {
+            return SceneAtlasSea;
+        }
         switch (area)
         {
         case AREA_ID_MCNEIL_MANOR:
@@ -482,6 +493,42 @@ extern "C"
         environment->combatant_count = 1U;
     }
 
+    static SceneCamera FieldCamera()
+    {
+        constexpr float kRotationUnit = 1.0F / 4096.0F;
+        const auto matrix = CopyVolatileMatrixLocal(g_CameraMatrix);
+        SceneCamera camera{};
+        if (matrix.m[0][0] == 0 && matrix.m[0][1] == 0 && matrix.m[0][2] == 0)
+        {
+            return camera;
+        }
+        camera.focus_depth = kFocusDepth + g_AreaCameraOffsetZ;
+        camera.world_scale = kFieldFocal / kFocusDepth;
+        // The field opens at a 45 degree yaw and a downward pitch of 682 angle units.
+        constexpr double kRestYaw = ANGLE_45 * kFullTurn / ONE;
+        constexpr double kRestPitch = 682.0 * kFullTurn / ONE;
+        camera.air_basis[0] = static_cast<float>(std::cos(kRestYaw));
+        camera.air_basis[1] = static_cast<float>(-std::sin(kRestYaw));
+        camera.air_basis[2] = static_cast<float>(std::cos(kRestPitch));
+        camera.air_basis[3] = static_cast<float>(std::sin(kRestPitch));
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            auto& row = camera.world_from_view[axis];
+            for (int i = 0; i < 3; ++i)
+            {
+                row[i] = static_cast<float>(matrix.m[i][axis]) * kRotationUnit;
+                row[3] -= row[i] * static_cast<float>(matrix.t[i]);
+            }
+        }
+        // The dark surf shares its palette with the wreckage above the tide line.
+        if (g_GameArea.area_id == AREA_ID_STEEL_BEACH)
+        {
+            camera.water_level = -160.0F;
+            camera.water_tolerance = 8.0F;
+        }
+        return camera;
+    }
+
     static const void* PopulateFieldEnvironment(FieldEnvironment* environment, bool world_menu_fade)
     {
         const PartyMember* leader = &g_Game.members[0];
@@ -489,8 +536,8 @@ extern "C"
         environment->region = bof3::FieldRegion();
         environment->frame = g_FrameCount;
         environment->active_bmagic_id = 0U;
-        UpdateWeatherAndClock(environment, paused,
-                              environment->region != SceneMap && !world_menu_fade);
+        UpdateWeatherAndClock(environment, paused, !world_menu_fade);
+        environment->camera = FieldCamera();
         if (environment->region == SceneMap)
         {
             environment->foot_view_z = 0.0F;
@@ -674,7 +721,8 @@ extern "C"
                 .aura_flags = aura,
                 .form_or_stat_hint = static_cast<uint8_t>(hint & SceneCombatantHintMask),
                 .surface = {},
-                .view_z = pm_vz > 0.0F ? pm_vz : bof3::FallbackDepthViewZ(pm.depth),
+                .view_z =
+                    pm_vz > 0.0F ? pm_vz : bof3::FallbackDepthViewZ(static_cast<s16>(pm.depth)),
             };
         }
         for (uint8_t i = 0U; i < BATTLE_ENEMY_SLOT_COUNT && out_count < SCENE_MAX_BATTLE_COMBATANTS;
@@ -847,7 +895,9 @@ extern "C"
             const float vz = bof3::ResolveNearestCombatantViewZ(
                 *environment, environment->active_actor_x, environment->active_actor_y);
             environment->active_actor_view_z =
-                vz > 0.0F ? vz : bof3::FallbackDepthViewZ(g_Battle.active_screen_depth);
+                vz > 0.0F
+                    ? vz
+                    : bof3::FallbackDepthViewZ(static_cast<s16>(g_Battle.active_screen_depth));
         }
         if (ValidBattleScreenPos(environment->target_actor_x, environment->target_actor_y))
         {
@@ -966,18 +1016,29 @@ extern "C"
         environment->frame = g_FrameCount;
         environment->active_bmagic_id = 0U;
         UpdateWeatherAndClock(environment, 0, 0);
+        environment->light_atlas = SceneAtlasFishing;
         return &g_GfxCurrentBuffer->ot[GFX_LAYER_BATTLE_SCENE];
     }
 
     static bool HasFieldPackets()
     {
+        if (g_GfxBufferIndex >= GFX_BUFFER_COUNT)
+        {
+            return false;
+        }
         // SYS_PrepareFrame seeds empty buckets with a link for this draw page.
-        // Area IDs and mode changes can precede the first map by several frames.
-        const auto layer = (g_GameArea.request_flags & AREA_LOAD_FLAG_WORLD_MAP)
-                               ? GFX_LAYER_BACKDROP
-                               : GFX_LAYER_FIELD_SCENE;
-        return g_GfxBufferIndex < GFX_BUFFER_COUNT && g_GfxOTHeads[layer] &&
-               g_GfxOTHeads[layer] != &g_GfxLayerLinks[g_GfxBufferIndex][layer];
+        const auto submitted = [](int layer)
+        {
+            return g_GfxOTHeads[layer] &&
+                   g_GfxOTHeads[layer] != &g_GfxLayerLinks[g_GfxBufferIndex][layer];
+        };
+        if ((g_GameArea.request_flags & AREA_LOAD_FLAG_WORLD_MAP) == 0)
+        {
+            return submitted(GFX_LAYER_FIELD_SCENE);
+        }
+        // Sea tiles also draw on the field layer when there is no backdrop gradient.
+        return submitted(GFX_LAYER_BACKDROP) ||
+               (IsSeaMap(g_GameArea.area_id) && submitted(GFX_LAYER_FIELD_SCENE));
     }
 
     static const void* PopulateGameplayEnvironment(FieldEnvironment* environment)

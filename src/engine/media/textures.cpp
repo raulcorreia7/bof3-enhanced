@@ -83,6 +83,7 @@ OffsetTable ReadOffsets(const PackArchive& pack)
         return {};
     }
     OffsetTable offsets;
+    offsets.reserve(bytes->size() / kRow);
     const auto* data = reinterpret_cast<const std::uint8_t*>(bytes->data());
     for (std::size_t pos = 0; pos < bytes->size(); pos += kRow)
     {
@@ -937,19 +938,29 @@ private:
     static void NearestUpscale(std::size_t pitch, std::span<const std::uint32_t> original,
                                std::span<std::uint32_t> output) noexcept
     {
-        const std::size_t out_pitch = pitch * kScale;
-        for (std::size_t i = 0; i < original.size(); ++i)
+        if (pitch == 0U)
         {
-            const std::size_t sx = i % pitch;
-            const std::size_t sy = i / pitch;
-            const std::uint32_t px = original[i];
-            for (std::size_t ry = 0; ry < kScale; ++ry)
+            return;
+        }
+        const std::size_t height = original.size() / pitch;
+        const std::size_t out_pitch = pitch * kScale;
+        const std::size_t out_row_bytes = out_pitch * sizeof(std::uint32_t);
+        for (std::size_t sy = 0; sy < height; ++sy)
+        {
+            const std::uint32_t* const src_row = original.data() + (sy * pitch);
+            std::uint32_t* const dst_row0 = output.data() + (sy * kScale * out_pitch);
+            for (std::size_t sx = 0; sx < pitch; ++sx)
             {
-                auto row = output.subspan(((sy * kScale + ry) * out_pitch) + (sx * kScale), kScale);
-                for (std::uint32_t& dst : row)
+                const std::uint32_t px = src_row[sx];
+                std::uint32_t* const cell = dst_row0 + (sx * kScale);
+                for (std::size_t rx = 0; rx < kScale; ++rx)
                 {
-                    dst = px;
+                    cell[rx] = px;
                 }
+            }
+            for (std::size_t ry = 1; ry < kScale; ++ry)
+            {
+                std::memcpy(dst_row0 + (ry * out_pitch), dst_row0, out_row_bytes);
             }
         }
     }
@@ -1064,37 +1075,64 @@ private:
         return true;
     }
 
-    static std::uint8_t CoverageAt(const platform::media::DecodedImage* coverage, std::size_t i,
-                                   std::uint32_t pixel) noexcept
-    {
-        constexpr std::size_t kRgbaChannels = 4;
-        if (coverage)
-        {
-            return coverage->rgba[i * kRgbaChannels];
-        }
-        return pixel == 0U ? 0U : UINT8_MAX;
-    }
-
     static void RestoreCoverage(std::size_t pitch, std::span<const std::uint32_t> original,
                                 std::span<std::uint32_t> output,
                                 const platform::media::DecodedImage* mask,
                                 const platform::media::DecodedImage* coverage)
     {
-        for (std::size_t i = 0; i < original.size(); ++i)
+        if (pitch == 0U)
         {
-            const auto offset = (((i / pitch) * kScale * pitch) + (i % pitch)) * kScale;
-            const auto pixel = original[i];
-            constexpr std::size_t kRgbaChannels = 4;
-            const auto alpha =
-                mask ? BrightmapAlpha(pixel, mask->rgba[i * kRgbaChannels]) : pixel & ~kRgb;
-            for (std::size_t row = 0; row < kScale; ++row)
+            return;
+        }
+        constexpr std::size_t kRgbaChannels = 4;
+        const std::size_t height = original.size() / pitch;
+        const std::size_t out_pitch = pitch * kScale;
+        const std::uint8_t* const mask_rgba = mask != nullptr ? mask->rgba.data() : nullptr;
+        const std::uint8_t* const cov_rgba = coverage != nullptr ? coverage->rgba.data() : nullptr;
+        std::uint32_t* const out_data = output.data();
+        for (std::size_t sy = 0; sy < height; ++sy)
+        {
+            const std::size_t src_row_base = sy * pitch;
+            const std::size_t dst_row_base = sy * kScale * out_pitch;
+            for (std::size_t sx = 0; sx < pitch; ++sx)
             {
-                const auto start = offset + (row * pitch * kScale);
-                auto tile = output.subspan(start, kScale);
-                for (std::size_t x = 0; x < tile.size(); ++x)
+                const std::size_t i = src_row_base + sx;
+                const std::uint32_t pixel = original[i];
+                const std::uint32_t alpha =
+                    mask_rgba != nullptr ? BrightmapAlpha(pixel, mask_rgba[i * kRgbaChannels])
+                                         : (pixel & ~kRgb);
+                const std::size_t offset = dst_row_base + (sx * kScale);
+                if (cov_rgba != nullptr)
                 {
-                    const auto visible = CoverageAt(coverage, start + x, pixel);
-                    tile[x] = CoveredSample(tile[x], alpha, visible);
+                    for (std::size_t row = 0; row < kScale; ++row)
+                    {
+                        const std::size_t start = offset + (row * out_pitch);
+                        for (std::size_t x = 0; x < kScale; ++x)
+                        {
+                            const std::uint8_t visible = cov_rgba[(start + x) * kRgbaChannels];
+                            out_data[start + x] =
+                                CoveredSample(out_data[start + x], alpha, visible);
+                        }
+                    }
+                }
+                else if (pixel == 0U)
+                {
+                    for (std::size_t row = 0; row < kScale; ++row)
+                    {
+                        std::memset(out_data + offset + (row * out_pitch), 0,
+                                    kScale * sizeof(std::uint32_t));
+                    }
+                }
+                else
+                {
+                    for (std::size_t row = 0; row < kScale; ++row)
+                    {
+                        std::uint32_t* const tile = out_data + offset + (row * out_pitch);
+                        for (std::size_t x = 0; x < kScale; ++x)
+                        {
+                            tile[x] = (tile[x] & kRgb) | alpha;
+                        }
+                    }
                 }
             }
         }

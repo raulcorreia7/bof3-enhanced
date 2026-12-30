@@ -55,11 +55,18 @@ ModScriptRuntime::ModScriptRuntime(ModScriptRuntime&& other) noexcept
       m_merged_rows(std::move(other.m_merged_rows)),
       m_registered_ids(std::move(other.m_registered_ids)), m_in_func(std::move(other.m_in_func)),
       m_snapshot(std::move(other.m_snapshot)), m_data_stage(std::move(other.m_data_stage)),
+      m_rules(std::move(other.m_rules)), m_remote_interfaces(std::move(other.m_remote_interfaces)),
+      m_commands(std::move(other.m_commands)),
+      m_reload_host_callback(std::move(other.m_reload_host_callback)), m_tick(other.m_tick),
       m_emit_depth(other.m_emit_depth), m_dispatch_dirty(other.m_dispatch_dirty)
 {
     if (!m_data_stage)
     {
         m_data_stage = std::make_unique<DataStageState>();
+    }
+    if (!m_rules)
+    {
+        m_rules = std::make_unique<RulePipelineRegistry>();
     }
     if (!m_snapshot)
     {
@@ -79,9 +86,18 @@ ModScriptRuntime& ModScriptRuntime::operator=(ModScriptRuntime&& other) noexcept
         m_in_func = std::move(other.m_in_func);
         m_snapshot = std::move(other.m_snapshot);
         m_data_stage = std::move(other.m_data_stage);
+        m_rules = std::move(other.m_rules);
+        m_remote_interfaces = std::move(other.m_remote_interfaces);
+        m_commands = std::move(other.m_commands);
+        m_reload_host_callback = std::move(other.m_reload_host_callback);
+        m_tick = other.m_tick;
         if (!m_data_stage)
         {
             m_data_stage = std::make_unique<DataStageState>();
+        }
+        if (!m_rules)
+        {
+            m_rules = std::make_unique<RulePipelineRegistry>();
         }
         if (!m_snapshot)
         {
@@ -111,8 +127,284 @@ void ModScriptRuntime::RebindCustomEmitters()
                                            { return HasModExport(target, name); });
             mod.vm->SetExportListCallback([this](std::string_view target)
                                           { return ListModExports(target); });
+            mod.vm->SetRemoteCallbacks(
+                [this](std::string_view owner, std::string_view name,
+                       std::vector<std::string> methods)
+                { return RegisterRemoteInterface(owner, name, std::move(methods)); },
+                [this](std::string_view owner, std::string_view name)
+                { return RemoveRemoteInterface(owner, name); },
+                [this](std::string_view name, std::string_view fn_name, std::string_view args)
+                { return CallRemote(name, fn_name, args); },
+                [this] { return ListRemoteInterfaces(); });
+            mod.vm->SetCommandCallbacks(
+                [this](std::string_view owner, std::string_view name, std::string_view help)
+                { return RegisterCommand(owner, name, help); },
+                [this](std::string_view owner, std::string_view name)
+                { return RemoveCommand(owner, name); },
+                [this](std::string_view name, std::string_view param)
+                { return ExecuteCommand(name, param); }, [this] { return ListCommands(); });
+            mod.vm->SetReloadCallback([this](std::string_view id) { return LiveReload(id); });
+            mod.vm->SetRuleRegistry(m_rules.get());
         }
     }
+}
+
+void ModScriptRuntime::CleanupModRegistries(std::string_view mod_id)
+{
+    if (m_rules)
+    {
+        (void)m_rules->RemoveByOwner(mod_id);
+    }
+    std::erase_if(m_remote_interfaces,
+                  [mod_id](const auto& entry) { return entry.second.owner == mod_id; });
+    std::erase_if(m_commands, [mod_id](const auto& entry) { return entry.second.owner == mod_id; });
+}
+
+std::expected<void, std::string>
+ModScriptRuntime::RegisterRemoteInterface(std::string_view owner, std::string_view name,
+                                          std::vector<std::string> methods)
+{
+    if (name.empty())
+    {
+        return std::unexpected("remote interface name cannot be empty");
+    }
+    if (const auto it = m_remote_interfaces.find(name); it != m_remote_interfaces.end())
+    {
+        if (!it->second.owner.empty() && it->second.owner != owner)
+        {
+            return std::unexpected(std::format("remote interface '{}' is already owned by '{}'",
+                                               name, it->second.owner));
+        }
+        it->second.owner = std::string(owner);
+        it->second.methods = std::move(methods);
+        return {};
+    }
+    m_remote_interfaces.emplace(
+        std::string(name),
+        RemoteRegistration{.owner = std::string(owner), .methods = std::move(methods)});
+    return {};
+}
+
+bool ModScriptRuntime::RemoveRemoteInterface(std::string_view owner, std::string_view name)
+{
+    const auto it = m_remote_interfaces.find(name);
+    if (it == m_remote_interfaces.end())
+    {
+        return false;
+    }
+    if (!owner.empty() && !it->second.owner.empty() && it->second.owner != owner)
+    {
+        return false;
+    }
+    m_remote_interfaces.erase(it);
+    return true;
+}
+
+std::expected<std::string, std::string>
+ModScriptRuntime::CallRemote(std::string_view interface_name, std::string_view fn_name,
+                             std::string_view encoded_args) const
+{
+    const auto it = m_remote_interfaces.find(interface_name);
+    if (it == m_remote_interfaces.end())
+    {
+        return std::unexpected(std::format("remote interface '{}' not found", interface_name));
+    }
+    Vm* target = FindVm(it->second.owner);
+    if (target == nullptr || target->Disabled())
+    {
+        return std::unexpected(std::format("remote interface '{}' owner '{}' is unavailable",
+                                           interface_name, it->second.owner));
+    }
+    return target->InvokeRemoteMethod(interface_name, fn_name, encoded_args);
+}
+
+std::vector<RemoteInterfaceDescriptor> ModScriptRuntime::ListRemoteInterfaces() const
+{
+    std::vector<RemoteInterfaceDescriptor> out;
+    out.reserve(m_remote_interfaces.size());
+    for (const auto& [name, reg] : m_remote_interfaces)
+    {
+        out.push_back(RemoteInterfaceDescriptor{.name = name, .methods = reg.methods});
+    }
+    return out;
+}
+
+std::expected<void, std::string> ModScriptRuntime::RegisterCommand(std::string_view owner,
+                                                                   std::string_view name,
+                                                                   std::string_view help)
+{
+    if (name.empty())
+    {
+        return std::unexpected("command name cannot be empty");
+    }
+    if (const auto it = m_commands.find(name); it != m_commands.end())
+    {
+        if (!it->second.owner.empty() && it->second.owner != owner)
+        {
+            return std::unexpected(
+                std::format("command '{}' is already owned by '{}'", name, it->second.owner));
+        }
+        it->second.owner = std::string(owner);
+        it->second.help = std::string(help);
+        return {};
+    }
+    m_commands.emplace(std::string(name), CommandRegistration{
+                                              .owner = std::string(owner),
+                                              .help = std::string(help),
+                                          });
+    return {};
+}
+
+bool ModScriptRuntime::RemoveCommand(std::string_view owner, std::string_view name)
+{
+    const auto it = m_commands.find(name);
+    if (it == m_commands.end())
+    {
+        return false;
+    }
+    if (!owner.empty() && !it->second.owner.empty() && it->second.owner != owner)
+    {
+        return false;
+    }
+    m_commands.erase(it);
+    return true;
+}
+
+std::expected<std::string, std::string>
+ModScriptRuntime::ExecuteCommand(std::string_view name, std::string_view parameter) const
+{
+    const auto it = m_commands.find(name);
+    if (it == m_commands.end())
+    {
+        return std::unexpected(std::format("command '{}' not found", name));
+    }
+    Vm* target = FindVm(it->second.owner);
+    if (target == nullptr || target->Disabled())
+    {
+        return std::unexpected(
+            std::format("command '{}' owner '{}' is unavailable", name, it->second.owner));
+    }
+    return target->InvokeCommand(name, parameter);
+}
+
+std::vector<RegisteredCommandDescriptor> ModScriptRuntime::ListCommands() const
+{
+    std::vector<RegisteredCommandDescriptor> out;
+    out.reserve(m_commands.size());
+    for (const auto& [name, reg] : m_commands)
+    {
+        out.push_back(RegisteredCommandDescriptor{
+            .name = name,
+            .help = reg.help,
+            .owner = reg.owner,
+        });
+    }
+    return out;
+}
+
+void ModScriptRuntime::Tick(std::uint64_t tick)
+{
+    m_tick = tick;
+    for (LoadedMod& mod : m_mods)
+    {
+        if (mod.vm && !mod.vm->Disabled())
+        {
+            mod.vm->Tick(tick);
+        }
+    }
+}
+
+void ModScriptRuntime::DispatchOnInit()
+{
+    for (LoadedMod& mod : m_mods)
+    {
+        if (mod.vm && !mod.vm->Disabled())
+        {
+            (void)mod.vm->InvokeOnInit();
+        }
+    }
+}
+
+void ModScriptRuntime::DispatchOnLoad()
+{
+    for (LoadedMod& mod : m_mods)
+    {
+        if (mod.vm && !mod.vm->Disabled())
+        {
+            (void)mod.vm->InvokeOnLoad();
+        }
+    }
+}
+
+void ModScriptRuntime::DispatchConfigurationChanged(const ConfigurationChangeEvent& event)
+{
+    for (LoadedMod& mod : m_mods)
+    {
+        if (mod.vm && !mod.vm->Disabled())
+        {
+            (void)mod.vm->InvokeOnConfigurationChanged(event);
+        }
+    }
+}
+
+void ModScriptRuntime::SetReloadHostCallback(ReloadHostCallback callback)
+{
+    m_reload_host_callback = std::move(callback);
+}
+
+std::expected<void, std::string> ModScriptRuntime::LiveReload(std::string_view id)
+{
+    if (m_reload_host_callback)
+    {
+        return m_reload_host_callback(id);
+    }
+    if (!id.empty())
+    {
+        const auto it = std::ranges::find(m_mods, id, &LoadedMod::id);
+        if (it == m_mods.end() || !it->vm)
+        {
+            return std::unexpected(std::format("mod '{}' is not loaded", id));
+        }
+        it->vm->ClearLiveRegistrations();
+        CleanupModRegistries(it->id);
+        if (!it->control_source.empty())
+        {
+            if (auto res =
+                    it->vm->RunStageChunk(it->id + "/control.luau", it->control_source, "control");
+                !res)
+            {
+                return std::unexpected(std::move(res.error()));
+            }
+        }
+        RebuildDispatchTable();
+        RebuildTableCache();
+        return {};
+    }
+    for (LoadedMod& mod : m_mods)
+    {
+        if (!mod.vm)
+        {
+            continue;
+        }
+        mod.vm->ClearLiveRegistrations();
+        CleanupModRegistries(mod.id);
+    }
+    for (LoadedMod& mod : m_mods)
+    {
+        if (!mod.vm || mod.control_source.empty())
+        {
+            continue;
+        }
+        if (auto res =
+                mod.vm->RunStageChunk(mod.id + "/control.luau", mod.control_source, "control");
+            !res)
+        {
+            return std::unexpected(std::move(res.error()));
+        }
+    }
+    RebuildDispatchTable();
+    RebuildTableCache();
+    return {};
 }
 
 std::vector<ModInfo> ModScriptRuntime::LoadedMods() const
@@ -192,6 +484,7 @@ std::unique_ptr<Vm> ModScriptRuntime::CreateConfiguredVm(const ModLoadRequest& r
         error = std::move(vm.error());
         return nullptr;
     }
+    (*vm)->SetOwnerId(request.id);
     RegisterTableSpecs(request.config.specs);
     (*vm)->SetCustomEventCallback([this](std::string_view event, std::string_view payload)
                                   { EmitCustom(event, payload); });
@@ -204,7 +497,23 @@ std::unique_ptr<Vm> ModScriptRuntime::CreateConfiguredVm(const ModLoadRequest& r
                                   { return HasModExport(target, name); });
     (*vm)->SetExportListCallback([this](std::string_view target)
                                  { return ListModExports(target); });
+    (*vm)->SetRemoteCallbacks(
+        [this](std::string_view owner, std::string_view name, std::vector<std::string> methods)
+        { return RegisterRemoteInterface(owner, name, std::move(methods)); },
+        [this](std::string_view owner, std::string_view name)
+        { return RemoveRemoteInterface(owner, name); },
+        [this](std::string_view name, std::string_view fn_name, std::string_view args)
+        { return CallRemote(name, fn_name, args); }, [this] { return ListRemoteInterfaces(); });
+    (*vm)->SetCommandCallbacks(
+        [this](std::string_view owner, std::string_view name, std::string_view help)
+        { return RegisterCommand(owner, name, help); },
+        [this](std::string_view owner, std::string_view name)
+        { return RemoveCommand(owner, name); },
+        [this](std::string_view name, std::string_view param)
+        { return ExecuteCommand(name, param); }, [this] { return ListCommands(); });
+    (*vm)->SetReloadCallback([this](std::string_view id) { return LiveReload(id); });
     (*vm)->SetDataStage(m_data_stage.get(), "data");
+    (*vm)->SetRuleRegistry(m_rules.get());
     return std::move(*vm);
 }
 
@@ -215,11 +524,12 @@ std::expected<void, std::string> RunAllDataPasses(Vm& vm, const ModLoadRequest& 
                                                   DataStageState& stage)
 {
     const bool prev_frozen = stage.frozen;
-    const DataStageState snapshot = stage;
+    const auto snapshot = stage.graph.TakeSnapshot();
     stage.frozen = false;
     const auto fail = [&](std::expected<void, std::string> err)
     {
-        stage = snapshot;
+        stage.graph.RestoreSnapshot(snapshot);
+        stage.frozen = prev_frozen;
         vm.ClearDataOverrides();
         return err;
     };
@@ -273,11 +583,13 @@ ModScriptRuntime::BuildInitializedModVm(const ModLoadRequest& request)
     {
         return std::unexpected(std::move(error));
     }
-    const DataStageState snapshot = *m_data_stage;
+    const auto snapshot = m_data_stage->graph.TakeSnapshot();
+    const bool prev_frozen = m_data_stage->frozen;
     if (auto data_res = RunAllDataPasses(*vm, request, *m_data_stage); !data_res)
     {
         return std::unexpected(std::move(data_res.error()));
     }
+    m_data_stage->graph.CaptureBaseSnapshot();
     m_data_stage->frozen = true;
     if (!request.control_source.empty())
     {
@@ -285,7 +597,9 @@ ModScriptRuntime::BuildInitializedModVm(const ModLoadRequest& request)
                 vm->RunStageChunk(request.id + "/control.luau", request.control_source, "control");
             !loaded)
         {
-            *m_data_stage = snapshot;
+            CleanupModRegistries(request.id);
+            m_data_stage->graph.RestoreSnapshot(snapshot);
+            m_data_stage->frozen = prev_frozen;
             return std::unexpected(std::move(loaded.error()));
         }
     }
@@ -310,6 +624,7 @@ std::expected<void, std::string> ModScriptRuntime::AddMod(ModLoadRequest request
     m_mods.push_back(LoadedMod{
         .id = std::move(request.id),
         .version = std::move(request.version),
+        .control_source = std::move(request.control_source),
         .settings_source = std::move(request.settings_source),
         .data_source = std::move(request.data_source),
         .data_updates_source = std::move(request.data_updates_source),
@@ -347,6 +662,8 @@ std::expected<void, std::string> ModScriptRuntime::ReloadMod(ModLoadRequest requ
         return std::unexpected("data stage changed; full reload required");
     }
     // Fast path: only control.luau changed. Keep m_data_stage frozen and swap only control.
+    const std::string old_version = it->version;
+    const std::string mod_id = it->id;
     std::string error;
     auto vm = CreateConfiguredVm(request, error);
     if (!vm)
@@ -356,21 +673,40 @@ std::expected<void, std::string> ModScriptRuntime::ReloadMod(ModLoadRequest requ
     if (it->vm)
     {
         vm->CopyDataOverridesFrom(*it->vm);
+        it->vm->ClearLiveRegistrations();
     }
+    CleanupModRegistries(mod_id);
     if (!request.control_source.empty())
     {
         if (auto loaded =
                 vm->RunStageChunk(request.id + "/control.luau", request.control_source, "control");
             !loaded)
         {
+            CleanupModRegistries(mod_id);
+            if (it->vm && !it->control_source.empty())
+            {
+                (void)it->vm->RunStageChunk(mod_id + "/control.luau", it->control_source,
+                                            "control");
+            }
             return std::unexpected(std::move(loaded.error()));
         }
     }
+    const std::string new_version = request.version;
     it->version = std::move(request.version);
+    it->control_source = std::move(request.control_source);
     it->vm = std::move(vm);
     RebindCustomEmitters();
     RebuildDispatchTable();
     RebuildTableCache();
+    if (old_version != new_version)
+    {
+        ConfigurationChangeEvent ev{};
+        ev.mod_changes.emplace(mod_id, ModVersionChange{
+                                           .old_version = old_version,
+                                           .new_version = new_version,
+                                       });
+        DispatchConfigurationChanged(ev);
+    }
     return {};
 }
 
@@ -435,11 +771,11 @@ void RunDataStagePass(const DataStagePass& pass, std::vector<StagedLoadMod>& sta
         {
             continue;
         }
-        const DataStageState snapshot = data_stage;
+        const auto snapshot = data_stage.graph.TakeSnapshot();
         auto res = entry.vm->RunStageChunk(entry.request.id + "/" + pass.file, source, pass.stage);
         if (!res)
         {
-            data_stage = snapshot;
+            data_stage.graph.RestoreSnapshot(snapshot);
             entry.vm->ClearDataOverrides();
             entry.alive = false;
             errors.push_back(ModLoadError{
@@ -462,11 +798,12 @@ void CollectControlSources(std::vector<StagedLoadMod>& staged,
         }
         if (!entry.request.control_source.empty())
         {
-            control_sources.emplace_back(entry.request.id, std::move(entry.request.control_source));
+            control_sources.emplace_back(entry.request.id, entry.request.control_source);
         }
         loaded_mods.push_back(typename ModVec::value_type{
             .id = std::move(entry.request.id),
             .version = std::move(entry.request.version),
+            .control_source = std::move(entry.request.control_source),
             .settings_source = std::move(entry.request.settings_source),
             .data_source = std::move(entry.request.data_source),
             .data_updates_source = std::move(entry.request.data_updates_source),
@@ -494,6 +831,7 @@ std::vector<ModLoadError> ModScriptRuntime::LoadAll(std::vector<ModLoadRequest> 
     {
         RunDataStagePass(pass, staged, *m_data_stage, errors);
     }
+    m_data_stage->graph.CaptureBaseSnapshot();
     m_data_stage->frozen = true;
     std::vector<std::pair<std::string, std::string>> control_sources;
     CollectControlSources(staged, control_sources, m_mods);
@@ -509,6 +847,7 @@ std::vector<ModLoadError> ModScriptRuntime::LoadAll(std::vector<ModLoadRequest> 
         {
             errors.push_back(
                 ModLoadError{.id = id, .stage = "control", .message = std::move(res.error())});
+            CleanupModRegistries(id);
             std::erase_if(m_mods, [&](const LoadedMod& mod) { return mod.id == id; });
         }
     }
@@ -524,7 +863,9 @@ bool ModScriptRuntime::RemoveMod(std::string_view id)
     {
         return false;
     }
+    const std::string owned_id = it->id;
     m_mods.erase(it);
+    CleanupModRegistries(owned_id);
     RebuildDispatchTable();
     RebuildTableCache();
     return true;
@@ -535,6 +876,17 @@ void ModScriptRuntime::Clear()
     m_mods.clear();
     m_merged_rows.clear();
     m_in_func.clear();
+    m_remote_interfaces.clear();
+    m_commands.clear();
+    m_tick = 0U;
+    if (m_rules)
+    {
+        m_rules->Clear();
+    }
+    else
+    {
+        m_rules = std::make_unique<RulePipelineRegistry>();
+    }
     m_snapshot = std::make_shared<DispatchSnapshot>();
     m_dispatch_dirty = false;
     if (!m_data_stage)
@@ -543,7 +895,8 @@ void ModScriptRuntime::Clear()
     }
     else
     {
-        *m_data_stage = DataStageState{};
+        m_data_stage->graph.Clear();
+        m_data_stage->frozen = false;
     }
 }
 
@@ -648,26 +1001,26 @@ bool ModScriptRuntime::NotifyById(int hook_id, std::string_view api,
                                   std::span<const std::int64_t> args, bool allow_cancel)
 {
     const auto snap = ActiveSnapshot();
-    if (!snap || hook_id < 0 || static_cast<std::size_t>(hook_id) >= snap->by_id.size())
-    {
-        return false;
-    }
-    const auto& events = snap->by_id[static_cast<std::size_t>(hook_id)].events;
-    if (events.empty())
-    {
-        return false;
-    }
     bool cancelled = false;
-    for (Vm* vm : events)
+    if (snap && hook_id >= 0 && static_cast<std::size_t>(hook_id) < snap->by_id.size())
     {
-        if (vm->Disabled())
+        const auto& events = snap->by_id[static_cast<std::size_t>(hook_id)].events;
+        for (Vm* vm : events)
         {
-            continue;
+            if (vm->Disabled())
+            {
+                continue;
+            }
+            if (auto res = vm->Notify(api, args, allow_cancel); res && *res && allow_cancel)
+            {
+                cancelled = true;
+            }
         }
-        if (auto res = vm->Notify(api, args, allow_cancel); res && *res && allow_cancel)
-        {
-            cancelled = true;
-        }
+    }
+    if (api == "frame" && std::ranges::any_of(m_mods, [](const LoadedMod& mod)
+                                              { return mod.vm && mod.vm->HasNthTickListeners(); }))
+    {
+        Tick(m_tick + 1U);
     }
     return cancelled;
 }
@@ -676,31 +1029,29 @@ bool ModScriptRuntime::Notify(std::string_view api, std::span<const std::int64_t
                               bool allow_cancel)
 {
     const auto snap = ActiveSnapshot();
-    if (!snap)
-    {
-        return false;
-    }
-    const auto it = snap->api_to_id.find(api);
-    if (it == snap->api_to_id.end())
-    {
-        return false;
-    }
-    const auto& events = snap->by_id[static_cast<std::size_t>(it->second)].events;
-    if (events.empty())
-    {
-        return false;
-    }
     bool cancelled = false;
-    for (Vm* vm : events)
+    if (snap)
     {
-        if (vm->Disabled())
+        if (const auto it = snap->api_to_id.find(api); it != snap->api_to_id.end())
         {
-            continue;
+            const auto& events = snap->by_id[static_cast<std::size_t>(it->second)].events;
+            for (Vm* vm : events)
+            {
+                if (vm->Disabled())
+                {
+                    continue;
+                }
+                if (auto res = vm->Notify(api, args, allow_cancel); res && *res && allow_cancel)
+                {
+                    cancelled = true;
+                }
+            }
         }
-        if (auto res = vm->Notify(api, args, allow_cancel); res && *res && allow_cancel)
-        {
-            cancelled = true;
-        }
+    }
+    if (api == "frame" && std::ranges::any_of(m_mods, [](const LoadedMod& mod)
+                                              { return mod.vm && mod.vm->HasNthTickListeners(); }))
+    {
+        Tick(m_tick + 1U);
     }
     return cancelled;
 }

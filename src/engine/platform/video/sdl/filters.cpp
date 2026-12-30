@@ -852,7 +852,7 @@ void CompositeLighting(FrameCommands cmd, PassSource& src, const LightView& view
     auto& cache = s_lighting_gather;
     const LightingGatherKey key{
         .scene_gen = gpu.targets.scene_content_gen,
-        .upload_clock = gpu.targets.upload_cache_clock,
+        .upload_clock = gpu.targets.upload_mutation_gen,
         .clear_epoch = cache.clear_epoch,
         .shader_gen = ShaderReloadGeneration(),
         .page = page,
@@ -1067,7 +1067,6 @@ void RunFieldEffects(FrameCommands cmd, PassSource& src, const LightView& view,
     const auto& gpu = ActiveGPU();
     auto ubo = view.ubo;
     auto eff = ResolveGatedFieldEffects(gpu, field.region, atmo);
-    // A shaft replaces airborne dust. Sparks and glints still belong to their surfaces.
     constexpr unsigned kEmbers = 1U << 17U;
     constexpr unsigned kFacets = 1U << 18U;
     const bool hot = field.light_atlas == SceneAtlasMagma || field.light_atlas == SceneAtlasForge ||
@@ -1111,14 +1110,15 @@ void RunFieldEffects(FrameCommands cmd, PassSource& src, const LightView& view,
     ubo.src_h = static_cast<float>(src.rect.h);
     const unsigned motes = local ? (hot ? kEmbers : kFacets) | static_cast<unsigned>(region) : 0U;
     ubo.preset = static_cast<float>(state.flags | motes);
-    const auto& controls = gpu.present.light_controls;
     // Story scripts pause the outdoor clock, but moving water and rain still animate.
-    ubo.disp_h = controls.reduced_motion ? 0.0F : static_cast<float>(field.frame);
+    ubo.disp_h = gpu.present.light_controls.reduced_motion ? 0.0F : static_cast<float>(field.frame);
     const auto anchor =
         GroundFocusAnchor(field, BuildDepthRectUbo(gpu, orig_src_rect, midpoint, page), page);
     ubo.disp_w = anchor[0];
     ubo.pad = anchor[1];
-    const FieldUbo field_ubo{ubo, field.cam_x, field.cam_y, field.cam_yaw, state.sun_phase};
+    const FieldEffectsUbo field_ubo{{ubo, field.cam_x, field.cam_y, field.cam_yaw, state.sun_phase},
+                                    BuildViewProjectionVec(gpu, ubo, has_depth),
+                                    field.camera};
     FieldModUbo mod_ubo = BuildFieldModUbo(gpu, field, eff, state.sun_phase, atmo, state.mat_g,
                                            state.has_tint, state.refl_strength, has_depth);
     mod_ubo.tint_params.back() = static_cast<float>(src.Linear());
@@ -1213,19 +1213,19 @@ std::array<WeatherParticleVertex, kMaxWeatherParticles * kVerticesPerWeatherPart
 
 void StepWeatherForCurrentTick(GPUContext& gpu, const FieldEnvironment& field,
                                const SDL_Rect& orig_src_rect, bool midpoint,
-                               const RenderAtmosphereOverride& atmo) noexcept
+                               const RenderAtmosphereOverride& atmo, bool field_pass) noexcept
 {
     const unsigned scale = std::max(
         1U, midpoint ? gpu.motion_state.motion.scale
                      : (WidePresentActive() ? gpu.targets.wide_target_scale : ActiveRenderScale()));
-    const int logical_w =
-        orig_src_rect.w > 0
-            ? std::max(1, static_cast<int>(std::lround(static_cast<float>(orig_src_rect.w) /
-                                                       static_cast<float>(scale))))
-            : (WidePresentActive() ? EffectiveDisplayWidth() : kWideBaseWidth);
+    const auto width = static_cast<unsigned>(std::max(0, orig_src_rect.w));
+    const int logical_w = width ? static_cast<int>(std::max(1U, (width + scale / 2U) / scale))
+                                : (WidePresentActive() ? EffectiveDisplayWidth() : kWideBaseWidth);
     const auto effects = ResolveGatedFieldEffects(gpu, field.region, atmo);
+    // Project built-in weather in the field pass. Explicit particle overrides still own the sky.
+    const bool projected = field_pass && field.camera.focus_depth > 0.0F;
     const bool reduced = gpu.present.light_controls.reduced_motion || gpu.present.flash_reduction;
-    SetBuiltinWeather(field, reduced ? 0 : effects.weather, effects.ambient_particles);
+    SetBuiltinWeather(field, reduced ? 0 : effects.weather, effects.ambient_particles, projected);
     StepSceneParticles(gpu, field, logical_w);
 }
 
@@ -1403,8 +1403,7 @@ bool HasContextualEyeCandy(const GPUContext& gpu, const FieldEnvironment& field)
 
 bool HasSceneEyeCandy(const GPUContext& gpu, const FieldEnvironment& field) noexcept
 {
-    const auto& lc = gpu.present.light_controls;
-    return gpu.present.TrimScenery() || HasAlwaysOnEyeCandyControl(lc) ||
+    return gpu.present.TrimScenery() || HasAlwaysOnEyeCandyControl(gpu.present.light_controls) ||
            HasExperimentalEyeCandyControl(gpu, field.region) || HasContextualEyeCandy(gpu, field);
 }
 
@@ -1412,15 +1411,18 @@ RenderPassPlan BuildSceneLightingPlan(const GPUContext& gpu, const FieldEnvironm
                                       bool sources, bool has_dyn_lights, bool midpoint,
                                       std::size_t page) noexcept
 {
-    const bool has_actor_page = gpu.present.pages[page].HasBattleReveal(midpoint);
     return ResolveRenderPassPlan({
         .can_light_scene = true,
         .has_light_sources = sources,
         .has_dynamic_lights = has_dyn_lights,
         .has_material_overrides = HasRenderMaterialOverrides(),
         .has_eye_candy = HasSceneEyeCandy(gpu, field),
+        .water_backdrop =
+            (field.light_atlas == SceneAtlasFishing || field.light_atlas == SceneAtlasSea) &&
+            !gpu.present.render_overrides_any && !gpu.present.TrimScenery() &&
+            !gpu.present.pages[page].material_normal,
         .is_battle_region = IsBattleRegion(field.region),
-        .has_battle_actor_page = has_actor_page,
+        .has_battle_actor_page = gpu.present.pages[page].HasBattleReveal(midpoint),
         .has_weather_particles = HasActiveWeatherParticles(field.area_id),
         .rgb24_video = gpu.display_rgb24,
         .debug_show_vram = gpu.present.debug_show_vram,
@@ -1477,7 +1479,7 @@ void RunWeatherOnlyFallback(FrameCommands cmd, PassSource& src, GPUContext& gpu,
          gpu.present.scene_aspect.mode == GPUPresentConfig::SceneAspectMode::Unscoped))
     {
         const auto env = SampleFieldEnvironment(gpu, page, midpoint);
-        StepWeatherForCurrentTick(gpu, env, src.rect, midpoint, {});
+        StepWeatherForCurrentTick(gpu, env, src.rect, midpoint, {}, false);
         RunWeatherParticlesPass(cmd, src, env.area_id);
     }
 }
@@ -1511,7 +1513,7 @@ void RunSceneLighting(FrameCommands cmd, PassSource& src)
                                  (field.flags & SceneEnvFlagPaused) != 0U;
     if (!awaiting_camera)
     {
-        StepWeatherForCurrentTick(gpu, field, orig_src_rect, midpoint, atmo);
+        StepWeatherForCurrentTick(gpu, field, orig_src_rect, midpoint, atmo, true);
     }
     const float fade = gpu.present.scene_fade.Step(CurrentVideoTick(), gpu.res.headless_mode);
     const auto rad_mode = gpu.present.LightMode();

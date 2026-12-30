@@ -188,7 +188,7 @@ float4 main(FragmentInput input) : SV_Target0
         static const float kActorOpacity = 0.32;
         opacity = kActorOpacity;
         if (has3D)
-            z = spriteSupportDepth(input.fragCoord.xy, clamp(actorHeight(material.a), 0.0, 60.0));
+            z = spriteSupportDepth(input.fragCoord.xy, actorHeight(material.a));
     }
     else if (material.a < kGroundCoverage)
     {
@@ -202,6 +202,7 @@ float4 main(FragmentInput input) : SV_Target0
     bool mounted = material.a >= kRaisedCoverage && material.a < kGroundCoverage && !spell;
     float battleAtten = battle && !mounted ? kBattleAttenuation : 1.0;
     float3 emitLinear = srgbToLinear(material.rgb) * emission * battleAtten * max(header.y, 0.0);
+    emitLinear *= windowTransmission(material);
     if (spell)
     {
         opacity = min(opacity, 0.05);

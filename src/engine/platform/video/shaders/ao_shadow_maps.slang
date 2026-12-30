@@ -346,37 +346,12 @@ float casterCoverage(float2 q, float foot)
     return dot(weights, poseFootprint(tags, corner.y - 1.0, foot)) * lightViewFade(q, 3.0);
 }
 
-// Large combatants can cover many rows below the anchor. Those rows all
-// encode zero height and the anchor's depth. Only a continuous run on the
-// same billboard can extend the stance down a receding floor.
-float stanceDepth(float2 p, float receiverZ, float2 sole)
-{
-    float z = sampleActorDepth(sole);
-    if (receiverZ >= z * 0.99 || receiverZ <= 0.0 || actorHeight(surface(sole).a) >= 1.0)
-        return z;
-    for (int rows = 1; rows <= 60; ++rows)
-    {
-        float2 above = sole - float2(0.0, float(rows));
-        if (!inLightView(above) || sampleActorDepth(above) != z)
-            break;
-        float h = floor(actorHeight(surface(above).a));
-        if (h == 0.0)
-            continue;
-        if (h != 1.0 || rows < 3)
-            break;
-        float slope = min(planeGradient(p, receiverZ, 4.0).y, 0.0);
-        return z / (1.0 - slope * float(rows - 1));
-    }
-    return z;
-}
-
-float floorContinuity(float2 p, float receiverZ, float2 support, float2 caster, bool sole = false)
+float floorContinuity(float2 p, float receiverZ, float2 support, float2 caster)
 {
     if (shadowMapParams.y > 0.5 && (viewParams.w > 0.5 || receiverZ > 0.0))
     {
-        float z = sole && domLightParams.z > 0.5 ? stanceDepth(p, receiverZ, caster)
-                                                 : sampleActorDepth(caster);
-        return floorVisibility(p, receiverZ, support, shadowMapParams.x, z);
+        return floorVisibility(p, receiverZ, support, shadowMapParams.x, sampleActorDepth(caster),
+                               stanceOffset(surface(caster).a));
     }
     return lightViewFade(support, 3.0);
 }
@@ -394,7 +369,7 @@ float soleContact(float2 p, float receiverZ)
     float best = 0.0;
     // Gather a contiguous row before decoding the boot heights. Both
     // authored and ordinary codes for the first five rows fit below this limit.
-    static const float kAboveBoot = 37.0 / 128.0;
+    static const float kAboveBoot = (kFootCode + 4.5) / 255.0;
     static const int kSpan = 10;
     for (int row = 0; row < 8; ++row)
     {
@@ -441,7 +416,7 @@ float soleContact(float2 p, float receiverZ)
     }
     if (best <= 0.0)
         return 0.0;
-    return best * floorContinuity(p, receiverZ, support, caster, true);
+    return best * floorContinuity(p, receiverZ, support, caster);
 }
 
 // A sprite texel at q, h rows above its feet, projects to
@@ -460,7 +435,7 @@ float projectedSprite(float2 p, float2 cast, float receiverZ, float lightStrengt
     float inverse = cast.y / (cast.y * cast.y + regularizer * regularizer);
     float confidence = cast.y * inverse;
     float2 axis = float2(cast.x, 1.0 + cast.y);
-    float reach = volume.w > 0.5 ? 24.0 : 60.0;
+    float reach = volume.w > 0.5 ? 24.0 : kMaxActorHeight + 1.0;
     // Each interval covers two 2x2 footprints. Bound their separation on
     // the dominant axis so a thin row cannot slip between probes as the
     // camera turns. Depth ray quality is independent of sprite coverage.
@@ -543,7 +518,7 @@ float projectedSprite(float2 p, float2 cast, float receiverZ, float lightStrengt
     float cover = casterCoverage(q, foot) * 0.36;
     cover += 0.16 * (casterCoverage(q + along, foot) + casterCoverage(q - along, foot) +
                      casterCoverage(q + across, foot) + casterCoverage(q - across, foot));
-    float falloff = (1.0 - 0.24 * smoothstep(3.0, reach, height)) *
+    float falloff = (1.0 - 0.24 * smoothstep(3.0, min(reach, 60.0), height)) *
                     (1.0 - smoothstep(0.84 * reach, reach, height));
     return cover * visibility * falloff * smoothstep(0.012, 0.10, castMag);
 }
@@ -788,7 +763,7 @@ float shadowBlocker(float2 q, float tag, float rayZ, float pixelZ, float thickne
         return 0.0;
     if (tag < 0.9)
     {
-        float height = clamp(actorHeight(tag), 0.0, 60.0);
+        float height = actorHeight(tag);
         float2 center = q + (0.5 - frac(q + maskRect.xy));
         // A ray may leave and reenter a painted limb. Parts of one flat
         // billboard share an exact R16 depth, even when their foot rows differ.
@@ -802,7 +777,7 @@ float shadowBlocker(float2 q, float tag, float rayZ, float pixelZ, float thickne
         // A billboard has coverage up to its painted silhouette and a thin foot plane.
         float delta = abs(rayZ - support);
         return (1.0 - smoothstep(2.0 * pixelZ, max(5.0 * pixelZ, thickness), delta)) *
-               (1.0 - smoothstep(48.0, 60.0, height));
+               (1.0 - smoothstep(0.84 * kMaxActorHeight, kMaxActorHeight, height));
     }
 
     float z = sampleViewDepth(q);
@@ -1010,7 +985,7 @@ float4 traceLightBlockers(float2 p, float z, float tag, int budget, bool water,
     float receiverFoot = -1000.0;
     if (tag < 0.9)
     {
-        float height = clamp(actorHeight(tag), 0.0, 60.0);
+        float height = actorHeight(tag);
         receiverFoot = p.y + height;
         if (z <= 0.0)
             z = spriteSupportDepth(p, height);
@@ -1154,7 +1129,7 @@ float3 traceEmitterVolumetrics(float2 p, float centerDepth)
         }
         float peak = max3(tap.rgb);
         float emitW = weightedEmission(tap.a) ? 1.0 : smoothstep(0.65, 0.95, peak);
-        acc += srgbToLinear(tap.rgb) * emitW * vis * (1.0 - f * 0.45);
+        acc += srgbToLinear(tap.rgb) * windowTransmission(tap) * emitW * vis * (1.0 - f * 0.45);
     }
     float3 beam = min(acc * (0.016 * phaseW), float3(0.042, 0.042, 0.042));
     if (details && params.x > 0.0)

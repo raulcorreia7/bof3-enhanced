@@ -143,20 +143,22 @@ bool supportTexel(float tag, bool deck)
 // The soles on taller poses can extend several logical rows below
 // anchor_y with clamped height 0. Step past only those low-foot sprite rows
 // onto the floor beneath the sole without crossing solid geometry or tall actors.
-float2 resolveSpriteFloorSupport(float2 support, bool deck = false)
+float2 resolveSpriteFloorSupport(float2 support, bool deck = false, float actorZ = 0.0)
 {
     float2 cur = support;
-    for (int dy = 0; dy < 8; ++dy)
+    int limit = actorZ > 0.0 ? int(kStanceRows) : 8;
+    for (int dy = 0; dy < limit; ++dy)
     {
         if (!inLightView(cur))
             break;
         float m = surface(cur).a;
         if (supportTexel(m, deck))
             return cur;
-        if (m >= 0.1 && m < 0.9 && actorHeight(m) <= 2.5)
-            cur.y += 1.0;
-        else
+        if (!actorCoverage(m) || actorHeight(m) > 2.5)
             break;
+        if (actorZ > 0.0 && sampleActorDepth(cur) != actorZ)
+            break;
+        cur.y += 1.0;
     }
     return cur;
 }
@@ -231,57 +233,84 @@ float2 planeGradient(float2 p, float z, float span = 1.0)
     return float2(planeDerivative(left, z, right, span), planeDerivative(above, z, below, span)) / span;
 }
 
+// A panel or a foreground prop can cover both support texels. Require
+// corroborating floor beside it at the actor's depth. A hole in measured
+// terrain or a depth discontinuity must still cut the shadow.
+float nearbySupport(float2 anchor, bool deck, float actorZ, inout float2 support)
+{
+    for (int i = 0; i < 8; ++i)
+    {
+        float dx = float(3 << (i / 2)) * ((i & 1) == 0 ? -1.0 : 1.0);
+        float2 probe = anchor + float2(dx, 0.0);
+        if (!inLightView(probe))
+            continue;
+        if (actorZ <= 0.0 && !actorCoverage(surface(probe - float2(0.0, 1.0)).a))
+            continue;
+        float2 candidate = resolveSpriteFloorSupport(probe, deck, actorZ);
+        float z = floorSupportDepth(candidate, deck);
+        if (z > 0.0 && (actorZ <= 0.0 || abs(z - actorZ) <= actorZ * 0.015))
+        {
+            support = candidate;
+            return z;
+        }
+    }
+    return 0.0;
+}
+
 // A boot print can cross a continuous incline but cannot jump a ledge or
 // paint a wall. Even coplanar endpoints can straddle a hole in the depth map.
-// This check is only needed after finding a caster, never for empty ground.
-float floorVisibility(float2 p, float receiverZ, float2 support, float focal, float actorZ = 0.0)
+float floorVisibility(float2 p, float receiverZ, float2 support, float focal,
+                      float actorZ = 0.0, float belowAnchor = 0.0)
 {
-    if (receiverZ <= 0.0)
+    if (receiverZ <= 0.0 || !inLightView(support))
         return 0.0;
     bool deck = raisedSurface(surface(p).a);
     if (deck && actorZ <= 0.0)
         return 0.0;
-    float2 origSupport = support;
-    support = resolveSpriteFloorSupport(support, deck);
+    p = floor(p) + 0.5;
+    float2 anchor = support - float2(0.0, belowAnchor);
+    support = resolveSpriteFloorSupport(support, deck, actorZ);
     float footZ = floorSupportDepth(support, deck);
     if (footZ <= 0.0)
     {
-        // An outstretched limb or weapon can overhang a single boot or narrow seam.
-        // Fall back laterally only when still beneath the same actor's silhouette.
-        [unroll]
-        for (int s = 0; s < 2; ++s)
+        if (!inLightView(support))
+            return 0.0;
+        float tag = surface(support).a;
+        // A sprite or spell hides the floor without changing its plane.
+        if (actorZ > 0.0 && (actorCoverage(tag) || int(round(tag * 255.0)) == kSpellCoverage))
         {
-            float dx = s == 0 ? -3.0 : 3.0;
-            float2 probe = origSupport + float2(dx, 0.0);
-            float above = inLightView(probe - float2(0.0, 1.0))
-                              ? surface(probe - float2(0.0, 1.0)).a
-                              : 1.0;
-            if (above >= 0.1 && above < 0.9)
-            {
-                float2 cand = resolveSpriteFloorSupport(probe, deck);
-                float candZ = floorSupportDepth(cand, deck);
-                if (candZ > 0.0)
-                {
-                    support = cand;
-                    footZ = candZ;
-                    break;
-                }
-            }
+            support = anchor;
+            footZ = actorZ;
+        }
+        else
+        {
+            if (supportTexel(tag, deck) && sampleViewDepth(support) <= 0.0)
+                return 0.0;
+            footZ = nearbySupport(anchor, deck, actorZ, support);
+            if (footZ <= 0.0)
+                return 0.0;
         }
     }
-    if (footZ <= 0.0)
-        return 0.0;
-    p = floor(p) + 0.5;
     float2 span = support - p;
     float extent = max(abs(span.x), abs(span.y));
-    float2 slope = planeGradient(p, receiverZ);
+    // A longer baseline limits R16 rounding on a receding floor.
+    float baseline = extent > 8.0 || support.y > anchor.y + 2.0 ? 4.0 : 1.0;
+    float2 slope = planeGradient(p, receiverZ, baseline);
     float2 tilt = slope * focal;
     float wall = max(tilt.y, abs(tilt.x) - max(-tilt.y, 0.0));
     float visible = 1.0 - smoothstep(0.85, 1.85, wall);
     // A desk or ledge can hide the boots and look continuous in screen space.
     // Fade as the supporting surface separates from the actor's own plane.
     if (actorZ > 0.0)
-        visible *= 1.0 - smoothstep(0.01, 0.025, abs(footZ - actorZ) / actorZ);
+    {
+        // Compare both depths at the same row. The visible edge of a wide
+        // stance can be many rows closer to the camera than the anchor.
+        float descent = max(0.0, support.y - anchor.y);
+        float atFoot = 1.0 - dot(slope, span);
+        float atAnchor = atFoot + min(slope.y, 0.0) * descent;
+        float error = abs(footZ * atFoot / max(atAnchor, 0.25) - actorZ) / actorZ;
+        visible *= 1.0 - smoothstep(0.01, 0.025, error);
+    }
     float planeError = abs((1.0 - dot(slope, span)) * (footZ / receiverZ) - 1.0);
     // R16 rounding in the local slope is amplified over a long shadow.
     float tolerance = 0.008 + min(extent, 48.0) * 0.001;
@@ -291,7 +320,7 @@ float floorVisibility(float2 p, float receiverZ, float2 support, float focal, fl
     float2 invZ = 1.0 / float2(receiverZ, footZ);
     // A one-texel seam must break the contact even when both sides agree.
     // The entire segment lies between two validated, on-screen texel centres.
-    int steps = clamp(int(extent), 1, 64);
+    int steps = clamp(int(ceil(extent)), 1, 160);
     float stride = 1.0 / float(steps);
     for (int i = 1; i < steps; ++i)
     {
@@ -394,9 +423,26 @@ float3 sampleSpriteSilhouetteNormal(float2 p, float sx, float sy)
     return safeNormalize(float3((sL - sR) * sx, (sU - sD) * sy, 1.0), float3(0.0, 0.0, 1.0));
 }
 
+// The automatic window backplane in applyFieldSources has a warm mask
+// behind a raised frame. Allow for UNORM8 rounding without dimming a wick,
+// an authored pane or a similarly coloured patch of floor.
+float windowTransmission(float4 material)
+{
+    static const float4 kPane = float4(0.77, 0.65, 0.46, 0.94);
+    return all(abs(material - kPane) <= 0.5 / 255.0) ? 0.40 : 1.0;
+}
+
+static const float kMaxProjectedOpacity = 0.87;
+
+// Reflected light softens a cast on open paint. Dark grates need the
+// full contact range to distinguish a boot from the first exposed row.
+float castOpacity(float shadow, float luma)
+{
+    return min(shadow, kMaxProjectedOpacity) * (1.0 - 0.22 * smoothstep(0.18, 0.34, luma));
+}
+
 // Projected coverage is optical depth. A soft shoulder preserves the
 // strength control on dense silhouettes and leaves room for bounced light.
-static const float kMaxProjectedOpacity = 0.87;
 float projectedOpacity(float coverage, float strength)
 {
     float density = coverage * strength * (1.75 + 3.50 * strength);

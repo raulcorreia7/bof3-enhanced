@@ -1061,8 +1061,6 @@ void StoreCachedLayout(const MenuState& st, const Canvas& c, const Model& model,
     cache.game_style = ui_theme.HasGameStyle();
     cache.game_skin = ui_theme.game_skin;
     cache.ui_font = ui_theme.ui_font;
-    cache.layout_style = ui_theme.layout_style;
-    cache.theme_style = ui_theme.theme_style;
     cache.has_emblem = ui_theme.emblem.front() != 0;
     cache.cursor_w = static_cast<int>(GameCursorWidth(ui_theme));
     cache.page_layout = model.page_layout;
@@ -1101,14 +1099,12 @@ bool CachedLayoutMatches(const MenuState::CachedLayout& cache, const Canvas& c, 
            cache.dpi == f.dpi && cache.scale_x == f.scale_x && cache.scale_y == f.scale_y &&
            cache.font_scale == f.font_scale && cache.game_style == gs &&
            cache.game_skin == ui_theme.game_skin && cache.ui_font == ui_theme.ui_font &&
-           cache.layout_style == ui_theme.layout_style &&
-           cache.theme_style == ui_theme.theme_style && cache.cursor_w == cursor_w &&
-           cache.has_emblem == has_emblem && cache.localization == model.localization &&
-           cache.tab_count == model.tab_count && cache.tab_id == model.tab_id &&
-           cache.state_tab_id == st.tab_id && cache.page_id == model.page_id &&
-           cache.sub_title == model.sub_title && cache.sub_breadcrumb == model.sub_breadcrumb &&
-           cache.in_subpage == model.in_subpage && cache.page_layout == model.page_layout &&
-           cache.grid_columns == model.grid.columns &&
+           cache.cursor_w == cursor_w && cache.has_emblem == has_emblem &&
+           cache.localization == model.localization && cache.tab_count == model.tab_count &&
+           cache.tab_id == model.tab_id && cache.state_tab_id == st.tab_id &&
+           cache.page_id == model.page_id && cache.sub_title == model.sub_title &&
+           cache.sub_breadcrumb == model.sub_breadcrumb && cache.in_subpage == model.in_subpage &&
+           cache.page_layout == model.page_layout && cache.grid_columns == model.grid.columns &&
            cache.row_count == ActiveRows(model, st).size() &&
            cache.scroll == ActiveMenuScroll(model, st) && cache.dialog == st.dialog &&
            cache.dialog_text == st.dialog_text && cache.editing_row == st.editing_row &&

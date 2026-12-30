@@ -392,6 +392,7 @@ export type CoreMethods = {
     call: (modId: string, name: string, ...unknown) -> unknown,
     read_asset: (path: string, offset: number?, length: number?) -> string?,
     list_assets: (prefix: string?) -> StringList,
+    reload: (id: string?) -> boolean,
     log: (message: string, severity: LogSeverity?) -> (),
     rng: RngFn,
     emit: (event: string, payload: CustomPayload?) -> (),
@@ -511,14 +512,29 @@ export type DevRoomApi = {
     add_station: (spec: DevRoomStationSpec, callback: EventCallback?) -> boolean,
 }
 
-export type DataStage = "data" | "data-updates" | "data-final-fixes" | "control"
+export type DataStage = "settings" | "data" | "data-updates" | "data-final-fixes" | "control"
 export type PrototypeScalar = boolean | number | string
-export type PrototypeFields = { [string]: PrototypeScalar }
+export type PrototypeValue = PrototypeScalar | PrototypeTable | PrototypeArray
+export type PrototypeArray = { PrototypeValue }
+export type PrototypeTable = { [string]: PrototypeValue }
+export type PrototypeFields = PrototypeTable
+export type PrototypePatch = PrototypeTable
 export type PrototypeId = number | string
-export type PrototypeDomain = { [PrototypeId]: PrototypeFields }
+export type PrototypeDomain = { [PrototypeId]: PrototypeTable }
 export type PrototypeRaw = { [string]: PrototypeDomain }
-export type PrototypeEntry = { [string]: PrototypeScalar }
+export type PrototypeEntry = PrototypeTable
 export type PrototypeEntryList = { PrototypeEntry }
+export type PrototypeChangeKind = "created" | "updated" | "removed" | "restored"
+
+export type PrototypeChangeEvent = {
+    kind: PrototypeChangeKind,
+    category: string,
+    id: string,
+    generation: number,
+    fields: PrototypeTable?,
+}
+
+export type PrototypeChangeCallback = (change: PrototypeChangeEvent) -> ()
 
 export type DataRowPatch = {
     table: TableName,
@@ -532,14 +548,105 @@ export type DataApi = {
     stage: DataStage,
     raw: PrototypeRaw,
     extend: (entries: PrototypeEntryList) -> (),
-    get: (name: TableName, id: number) -> Fields,
-    patch: (name: TableName, id: number, fields: Fields) -> (),
+    get: (name: string, id: PrototypeId) -> PrototypeTable?,
+    patch: (name: string, id: PrototypeId, fields: PrototypePatch) -> boolean,
+    remove: (name: string, id: PrototypeId) -> boolean,
+    restore: (name: string, id: PrototypeId) -> boolean,
+    ids: (name: string) -> StringList,
+    categories: () -> StringList,
     apply: (rows: DataRowPatchList) -> (),
     has: (name: string) -> boolean,
-    count: (name: string) -> number,
+    count: (name: string?) -> number,
+    generation: () -> number,
+    on_change: (callback: PrototypeChangeCallback) -> number,
     row_size: (name: string) -> number,
     tables: () -> StringList,
     override: (name: string, id: number, bytes: string) -> (),
+}
+
+export type RuleStage = "before" | "resolve" | "after"
+export type RuleParamMap = { [string]: number }
+export type RuleCallback = (value: number, cancelled: boolean) -> (number, boolean)
+
+export type RuleEntryInfo = {
+    id: string,
+    stage: RuleStage,
+    priority: number,
+    owner: string,
+}
+
+export type RuleEntryList = { RuleEntryInfo }
+export type RuleListResult = StringList | RuleEntryList
+
+export type RulesApi = {
+    param: (name: string) -> number?,
+    tag: () -> string?,
+    add: (pipeline: string, ruleId: string, stage: RuleStage, priority: number, fn: RuleCallback) -> (),
+    remove: (pipeline: string, ruleId: string) -> boolean,
+    execute: (pipeline: string, value: number, tag: string?, params: RuleParamMap?) -> (number, boolean),
+    list: (pipeline: string?) -> RuleListResult,
+}
+
+export type RemoteValue = PrototypeScalar | RemoteTable | RemoteArray
+export type RemoteArray = { RemoteValue }
+export type RemoteTable = { [string]: RemoteValue }
+export type RemoteFn = (...RemoteValue) -> ...RemoteValue
+export type RemoteInterfaceMap = { [string]: RemoteFn }
+export type RemoteMethodAllowlist = { [string]: boolean }
+export type RemoteInterfacesTable = { [string]: RemoteMethodAllowlist }
+
+export type RemoteApi = {
+    add_interface: (name: string, methods: RemoteInterfaceMap) -> (),
+    remove_interface: (name: string) -> boolean,
+    call: (name: string, fnName: string, ...RemoteValue) -> ...RemoteValue,
+    interfaces: () -> RemoteInterfacesTable,
+}
+
+export type CommandInvocation = {
+    name: string,
+    parameter: string,
+}
+
+export type CommandCallback = (command: CommandInvocation) -> string?
+export type CommandHelpMap = { [string]: string }
+
+export type CommandsApi = {
+    add_command: (name: string, help: string, fn: CommandCallback) -> (),
+    remove_command: (name: string) -> boolean,
+    list: () -> CommandHelpMap,
+    call: (name: string, parameter: string?) -> string?,
+}
+
+export type ModVersionChange = {
+    old_version: string?,
+    new_version: string?,
+}
+
+export type ModChangesMap = { [string]: ModVersionChange }
+
+export type ConfigurationChangeEvent = {
+    mod_changes: ModChangesMap,
+    mod_startup_settings_changed: boolean,
+}
+
+export type NthTickEvent = {
+    tick: number,
+    nth_tick: number,
+}
+
+export type LifecycleCallback = () -> ()
+export type ConfigurationChangedCallback = (event: ConfigurationChangeEvent) -> ()
+export type NthTickCallback = (event: NthTickEvent) -> ()
+
+export type ScriptApi = {
+    on_init: (fn: LifecycleCallback?) -> (),
+    on_load: (fn: LifecycleCallback?) -> (),
+    on_configuration_changed: (fn: ConfigurationChangedCallback?) -> (),
+    on_nth_tick: (interval: number, fn: NthTickCallback?) -> (),
+}
+
+export type UtilApi = {
+    deepcopy: <T>(value: T) -> T,
 }
 
 export type TextApi = {
@@ -1001,5 +1108,10 @@ declare particles: ParticlesApi
 declare events: EventsApi
 declare haptics: HapticsApi
 declare lighting: LightingApi
+declare rules: RulesApi
+declare remote: RemoteApi
+declare commands: CommandsApi
+declare script: ScriptApi
+declare util: UtilApi
 declare internals: InternalsApi?
 declare mem: MemoryApi?

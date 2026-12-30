@@ -1334,5 +1334,355 @@ TEST_CASE(
         CHECK((*vm)->DispatchStructuredEvent(StructuredEvent{.kind = "battle.hit"}) == 0U);
     }
 }
+
+TEST_CASE(
+    "modding live: PrototypeGraph 3-stage startup, live control CRUD, rollback, and on_change")
+{
+    const std::array<std::string_view, 1> kDataCaps{"data.write"};
+    ModScriptRuntime runtime;
+    const std::vector<ModLoadRequest> requests{
+        ModLoadRequest{
+            .id = "core_pack",
+            .version = "1.0",
+            .control_source = R"lua(
+                local events = {}
+                local h = data.on_change(function(ev)
+                    table.insert(events, ev.kind .. ":" .. ev.category .. ":" .. ev.id)
+                end)
+                mods.export("events_count", function() return #events end)
+                mods.export("last_event", function() return events[#events] or "" end)
+                mods.export("unsub", function() return mods.off(h) end)
+            )lua",
+            .data_source = R"lua(
+                data.extend({
+                    {
+                        type = "items",
+                        id = "phoenix_down",
+                        price = 100,
+                        meta = { tier = 1, tags = { "revive", "rare" } },
+                    },
+                    { type = "items", id = 5, price = 50 },
+                })
+            )lua",
+            .data_updates_source = R"lua(
+                assert(data.patch("items", "phoenix_down", { price = 150, meta = { tier = 2 } }))
+            )lua",
+            .data_final_fixes_source = R"lua(
+                local p = data.get("items", "phoenix_down")
+                assert(p ~= nil and p.price == 150 and p.meta.tier == 2 and p.meta.tags[1] == "revive")
+                data.patch("items", "phoenix_down", { price = 200 })
+            )lua",
+            .config = VmConfig{.grants = {.capabilities = kDataCaps}, .specs = kDefaultSpecs},
+        },
+        ModLoadRequest{
+            .id = "live_editor",
+            .version = "1.0",
+            .control_source = R"lua(
+                local gen0 = data.generation()
+                assert(gen0 > 0)
+                assert(data.count("items") == 2)
+                assert(data.count() == 2)
+                local cats = data.categories()
+                assert(#cats == 1 and cats[1] == "items")
+                local ids = data.ids("items")
+                assert(#ids == 2 and ids[1] == "5" and ids[2] == "phoenix_down")
+
+                -- Live extend + deep-merge patch in control stage.
+                data.extend({
+                    { type = "weapons", id = "flame_blade", power = 40, stats = { fire = 10, crit = 5 } },
+                })
+                assert(data.generation() == gen0 + 1)
+                assert(data.patch("weapons", "flame_blade", { stats = { fire = 25 } }))
+                local wb = data.get("weapons", "flame_blade")
+                assert(wb ~= nil and wb.power == 40 and wb.stats.fire == 25 and wb.stats.crit == 5)
+                assert(data.patch("weapons", "nonexistent", { power = 1 }) == false)
+
+                -- Live patch + restore to startup base snapshot.
+                assert(data.patch("items", "phoenix_down", { price = 999 }))
+                assert(data.get("items", "phoenix_down").price == 999)
+                assert(data.restore("items", "phoenix_down") == true)
+                assert(data.get("items", "phoenix_down").price == 200)
+
+                -- Live remove with tombstone and nil assignment via data.raw.
+                assert(data.remove("weapons", "flame_blade") == true)
+                assert(data.get("weapons", "flame_blade") == nil)
+                assert(data.remove("weapons", "flame_blade") == false)
+
+                data.raw.items[5] = nil
+                assert(data.raw.items[5] == nil)
+                assert(data.restore("items", 5) == true)
+                assert(data.raw.items[5].price == 50)
+            )lua",
+            .config = VmConfig{.grants = {.capabilities = kDataCaps}, .specs = kDefaultSpecs},
+        },
+    };
+    const auto errors = runtime.LoadAll(requests);
+    for (const auto& err : errors)
+    {
+        MESSAGE(err.id, " [", err.stage, "]: ", err.message);
+    }
+    CHECK(errors.empty());
+    CHECK(runtime.Prototypes() != nullptr);
+
+    // Cross-mod data.on_change listener observed live mutations from live_editor.
+    Vm* core_vm = runtime.FindVm("core_pack");
+    CHECK(core_vm != nullptr);
+    if (core_vm != nullptr)
+    {
+        const auto count_str = core_vm->Eval("mods.call('core_pack', 'events_count')");
+        CHECK_MESSAGE(count_str.has_value(), count_str.error_or(""));
+        CHECK(count_str.value_or("") != "0");
+    }
+
+    // Validator-driven atomic rollback on batch extend and patch.
+    auto* graph = runtime.Prototypes();
+    graph->SetValidator(
+        [](std::string_view /*cat*/, std::string_view /*id*/,
+           const PrototypeTable& fields) -> std::expected<void, std::string>
+        {
+            if (const auto it = fields.find("price"); it != fields.end())
+            {
+                if (const auto* val = std::get_if<std::int64_t>(&it->second.data);
+                    val != nullptr && *val < 0)
+                {
+                    return std::unexpected("negative price rejected");
+                }
+            }
+            return {};
+        });
+    const std::uint64_t gen_before = graph->Generation();
+    Vm* editor_vm = runtime.FindVm("live_editor");
+    CHECK(editor_vm != nullptr);
+    if (editor_vm != nullptr)
+    {
+        const auto bad_extend = editor_vm->Eval(R"lua(
+            data.extend({
+                { type = "items", id = "valid_first", price = 10 },
+                { type = "items", id = "invalid_second", price = -5 },
+            })
+        )lua");
+        CHECK(!bad_extend.has_value());
+        CHECK(graph->Generation() == gen_before);
+        CHECK(!graph->Contains("items", "valid_first"));
+        CHECK(!graph->Contains("items", "invalid_second"));
+
+        const auto bad_patch = editor_vm->Eval(R"lua(
+            data.patch("items", "phoenix_down", { price = -99 })
+        )lua");
+        CHECK(!bad_patch.has_value());
+        CHECK(graph->Generation() == gen_before);
+        const PrototypeTable* intact = graph->Get("items", "phoenix_down");
+        CHECK(intact != nullptr);
+        if (intact != nullptr)
+        {
+            CHECK(std::get<std::int64_t>(intact->at("price").data) == 200);
+        }
+    }
+    graph->SetValidator({});
+}
+
+TEST_CASE("modding live: rules pipeline stages, priority, cancellation, param/tag, and live edit")
+{
+    ModScriptRuntime runtime;
+    const std::vector<ModLoadRequest> requests{
+        ModLoadRequest{
+            .id = "mod_a",
+            .version = "1.0",
+            .control_source = R"lua(
+                local trace = {}
+                rules.add("combat.damage", "b_high", "before", 20, function(v, c)
+                    table.insert(trace, "before20:" .. (rules.tag() or ""))
+                    return v + (rules.param("bonus") or 0), c
+                end)
+                rules.add("combat.damage", "b_low", "before", 10, function(v, c)
+                    table.insert(trace, "before10")
+                    return v * 2, c
+                end)
+                rules.add("combat.damage", "res", "resolve", 0, function(v, c)
+                    table.insert(trace, "resolve")
+                    return v + 5, c
+                end)
+                rules.add("combat.damage", "aft", "after", 0, function(v, c)
+                    table.insert(trace, "after:" .. tostring(c))
+                    return v + 1, c
+                end)
+                mods.export("trace", function() return table.concat(trace, ",") end)
+                mods.export("reset", function() table.clear(trace) end)
+            )lua",
+            .config = VmConfig{.specs = kDefaultSpecs},
+        },
+        ModLoadRequest{
+            .id = "mod_b",
+            .version = "1.0",
+            .control_source = R"lua(
+                local v, c = rules.execute("combat.damage", 10, "fire", { bonus = 7 })
+                assert(v == 33 and c == false)
+                local pipes = rules.list()
+                assert(#pipes == 1 and pipes[1] == "combat.damage")
+                local entries = rules.list("combat.damage")
+                assert(#entries == 4 and entries[1].id == "b_low" and entries[2].id == "b_high")
+
+                -- Add a live cancelling rule in 'before' stage: skips remaining before/resolve,
+                -- but 'after' still runs with cancelled == true.
+                mods.call("mod_a", "reset")
+                rules.add("combat.damage", "shield", "before", 15, function(val, _)
+                    return 0, true
+                end)
+                local v2, c2 = rules.execute("combat.damage", 10, "ice", { bonus = 7 })
+                assert(v2 == 1 and c2 == true)
+                assert(mods.call("mod_a", "trace") == "before10,after:true")
+
+                -- Remove cancelling rule live without restart.
+                assert(rules.remove("combat.damage", "shield") == true)
+                assert(rules.remove("combat.damage", "shield") == false)
+                local v3, c3 = rules.execute("combat.damage", 10, "fire", { bonus = 7 })
+                assert(v3 == 33 and c3 == false)
+            )lua",
+            .config = VmConfig{.specs = kDefaultSpecs},
+        },
+    };
+    const auto errors = runtime.LoadAll(requests);
+    for (const auto& err : errors)
+    {
+        MESSAGE(err.id, " [", err.stage, "]: ", err.message);
+    }
+    CHECK(errors.empty());
+    CHECK(runtime.RemoveMod("mod_a"));
+    CHECK(runtime.Rules()->ListPipelines().empty());
+}
+
+TEST_CASE("modding live: remote RPC, commands, script lifecycle, util.deepcopy, and mods.reload")
+{
+    ModScriptRuntime runtime;
+    const std::vector<ModLoadRequest> requests{
+        ModLoadRequest{
+            .id = "provider",
+            .version = "1.0",
+            .control_source = R"lua(
+                local init_hits = 0
+                local load_hits = 0
+                local cfg_hits = 0
+                local last_new_ver = ""
+                local tick_sum = 0
+                local control_runs = (mods.storage.runs or 0) + 1
+                mods.storage.runs = control_runs
+
+                remote.add_interface("calc", {
+                    pair = function(a, b) return a + b, a * b end,
+                    echo_tbl = function(t) return { sum = t.x + t.y } end,
+                })
+                commands.add_command("ping", "Ping the provider", function(cmd)
+                    return "pong:" .. cmd.name .. ":" .. cmd.parameter
+                end)
+                script.on_init(function() init_hits += 1 end)
+                script.on_load(function() load_hits += 1 end)
+                script.on_configuration_changed(function(ev)
+                    cfg_hits += 1
+                    if ev.mod_changes["provider"] then
+                        last_new_ver = ev.mod_changes["provider"].new_version or ""
+                    end
+                end)
+                script.on_nth_tick(3, function(ev)
+                    tick_sum += ev.tick
+                    assert(ev.nth_tick == 3)
+                end)
+                mods.export("stats", function()
+                    return {
+                        init = init_hits,
+                        load = load_hits,
+                        cfg = cfg_hits,
+                        ver = last_new_ver,
+                        ticks = tick_sum,
+                        runs = control_runs,
+                    }
+                end)
+                mods.export("clear_tick", function() script.on_nth_tick(3, nil) end)
+            )lua",
+            .config = VmConfig{.specs = kDefaultSpecs},
+        },
+        ModLoadRequest{
+            .id = "caller",
+            .version = "1.0",
+            .control_source = R"lua(
+                local ifaces = remote.interfaces()
+                assert(ifaces.calc ~= nil and ifaces.calc.pair == true)
+                local s, p = remote.call("calc", "pair", 6, 7)
+                assert(s == 13 and p == 42)
+                local echoed = remote.call("calc", "echo_tbl", { x = 4, y = 9 })
+                assert(echoed.sum == 13)
+
+                local cmds = commands.list()
+                assert(cmds.ping == "Ping the provider")
+                assert(commands.call("ping", "hello") == "pong:ping:hello")
+
+                -- util.deepcopy handles nested tables and cyclic references cleanly.
+                local orig = { a = { b = 10 } }
+                orig.self = orig
+                local copy = util.deepcopy(orig)
+                assert(copy ~= orig and copy.a ~= orig.a and copy.self == copy)
+                copy.a.b = 99
+                assert(orig.a.b == 10)
+            )lua",
+            .config = VmConfig{.specs = kDefaultSpecs},
+        },
+    };
+    const auto errors = runtime.LoadAll(requests);
+    for (const auto& err : errors)
+    {
+        MESSAGE(err.id, " [", err.stage, "]: ", err.message);
+    }
+    CHECK(errors.empty());
+
+    // C++ ExecuteCommand & lifecycle hooks.
+    const auto cmd_out = runtime.ExecuteCommand("ping", "cli");
+    CHECK(cmd_out.has_value());
+    CHECK(cmd_out.value_or("") == "pong:ping:cli");
+
+    runtime.DispatchOnInit();
+    runtime.DispatchOnLoad();
+    ConfigurationChangeEvent cfg_ev{};
+    cfg_ev.mod_changes["provider"] = ModVersionChange{.old_version = "1.0", .new_version = "1.1"};
+    runtime.DispatchConfigurationChanged(cfg_ev);
+    for (std::uint64_t t = 1U; t <= 9U; ++t)
+    {
+        runtime.Tick(t);
+    }
+
+    Vm* caller = runtime.FindVm("caller");
+    CHECK(caller != nullptr);
+    if (caller != nullptr)
+    {
+        const auto check_stats = caller->Eval(R"lua(
+            local st = mods.call("provider", "stats")
+            assert(st.init == 1 and st.load == 1 and st.cfg == 1 and st.ver == "1.1")
+            assert(st.ticks == 18 and st.runs == 1)
+            mods.call("provider", "clear_tick")
+            return "ok"
+        )lua");
+        CHECK_MESSAGE(check_stats.has_value(), check_stats.error_or(""));
+        CHECK(check_stats.value_or("") == "ok");
+    }
+
+    // After unregistering on_nth_tick(3, nil), further ticks do not accumulate.
+    runtime.Tick(12U);
+    if (caller != nullptr)
+    {
+        const auto after_unreg = caller->Eval("mods.call('provider', 'stats').ticks");
+        CHECK(after_unreg.value_or("") == "18");
+
+        // mods.reload("provider") re-syncs provider live without full session restart.
+        const auto reloaded = caller->Eval("mods.reload('provider')");
+        CHECK_MESSAGE(reloaded.has_value(), reloaded.error_or(""));
+        CHECK(reloaded.value_or("") == "true");
+        const auto runs = caller->Eval("mods.call('provider', 'stats').runs");
+        CHECK(runs.value_or("") == "2");
+    }
+
+    // Removing provider cleans up its remote interfaces and commands.
+    CHECK(runtime.RemoveMod("provider"));
+    CHECK(runtime.ListRemoteInterfaces().empty());
+    CHECK(runtime.ListCommands().empty());
+    CHECK(!runtime.ExecuteCommand("ping", "x").has_value());
+}
 } // namespace
 } // namespace modding::test

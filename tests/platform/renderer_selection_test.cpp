@@ -1798,6 +1798,15 @@ TEST_CASE("video: projected fixtures cast one local shadow without adding diffus
     CHECK(view.local_3d[0].view_z == field.active_actor_view_z);
     CHECK(view.lights.header[3] == 2.0F);
     CHECK(view.lights.color_pad[1][3] == field.target_actor_view_z);
+    const auto ordinary = view.lights.pos_radius;
+    field.active_bmagic_id = 425U;
+    field.active_ability_id = 150U;
+    CHECK(PrepareLightEmitters(view, field, false, true));
+    CHECK(view.lights.pos_radius[1][2] == ordinary[1][2] * 0.75F);
+    CHECK(view.lights.pos_radius[1][3] == ordinary[1][3]);
+    CHECK(view.lights.pos_radius[0] == ordinary[0]);
+    field.active_bmagic_id = 0U;
+    field.active_ability_id = 0U;
     {
         // Even a full buffer of co-located impacts must leave the three
         // persistent shadow channels and their visibility rays unchanged.

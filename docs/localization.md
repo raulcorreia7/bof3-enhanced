@@ -2,13 +2,15 @@
 
 Enhanced supports translating overlay menus, master and area labels, dialogue, shared messages,
 items, equipment, abilities, characters, enemies, and credits using TOML catalogs with live
-hot-reload and a built-in Breath of Fire III pixel font.
+hot-reload, BCP-47 locale fallback chains, message formatting with CLDR plurals, and a built-in
+Breath of Fire III pixel font.
 
 ## Choose a menu language
 
 Open **Gameplay > Language**. **Auto** follows the system language and region and falls back to
-English. Selecting a language switches the overlay and resident game text immediately. Enhanced
-remembers the choice in `language.txt` beside your settings file.
+English. Selecting a language switches the overlay and resident game text immediately without
+re-reading cached disc archives. Enhanced remembers the choice in `language.txt` beside your
+settings file.
 
 Language packs ship in `languages.zip` (legacy `languages.pk4` also supported) from the
 [Mod Packs release](https://github.com/raulcorreia7/bof3-mods/releases). Place the archive in a
@@ -23,17 +25,18 @@ To translate any overlay or in-game text locally, create either:
 - a `localization/` subfolder beside your settings TOML containing any number of `*.toml` files
   (merged in sorted filename order).
 
-Enhanced polls `localization.toml`, `localization.hex`, `localization/*.toml` (including nested
-subfolders such as `localization/dialogue/*.toml`), and active `locales/<language-id>/*.toml` every
-0.5 seconds outside `--vanilla` mode. Saving a valid edit reloads translations and glyphs
-immediately without restarting. If a saved file has a syntax or validation error, Enhanced logs a
-warning and keeps the previous valid catalog active.
+When developer mode is enabled outside `--vanilla`, Enhanced polls `localization.toml`,
+`localization.hex`, `localization/*.toml` (including nested subfolders such as
+`localization/dialogue/*.toml`), and active `locales/<language-id>/*.toml` every 0.5 seconds. Saving
+a valid edit reloads translations and glyphs immediately without restarting. If a saved file has a
+syntax or validation error, Enhanced logs a warning and keeps the previous active snapshot and
+revisions intact.
 
 ## Catalog format
 
 Catalogs require `version = 1` (or `schema = 1` / `schema_version = 1`). Both flat `[strings]`
-tables and nested `[strings]`, `[game]`, `[master]`, and `[area]` tables are accepted. Nested tables
-flatten with `.` separators.
+tables and nested domain tables (such as `[game]`, `[master]`, and `[area]`) are accepted. Nested
+tables flatten with `.` separators.
 
 ```toml
 version = 1
@@ -67,17 +70,56 @@ Catalog limits protect parser memory while leaving room for full-game scripts:
 Fixed `Name` tables (items, vital items, weapons, armor, accessories, abilities, characters, and
 enemies) accept plain strings without trailing `{END}` padding when the original record contains
 only trailing `{END}` markers. Dialogue, shared messages, credits, and records with inline control
-codes must preserve the exact order and operands of `{...}` markers.
+codes must preserve the exact order and operands of `{...}` markers. Strings containing C `printf`
+conversion specifiers (such as `%d`, `%2d`, `%3d/%3d`, `%-8s`, or `%04X`) must also preserve the
+exact count, order, width, and conversion type; escaped `%%` and natural-language percents such as
+`100% HP` are left untouched.
 
-### Precedence order
+### Placeholders and CLDR plurals
 
-For each key, Enhanced checks layers in this order:
+The engine core formatter (`src/engine/core/i18n/format.h`) uses `${...}` syntax so placeholders
+never collide with single-brace `{WAIT}`, `{NL}`, `{COLOR:xx}`, `{PAGE}`, or `{END}` game control
+markers:
+
+- Named interpolation: `${name}` substitutes a string or integer argument.
+- CLDR plural blocks: `${count, plural, zero {...} one {...} few {...} many {...} other {...}}`
+  (exact numeric selectors such as `=0` and `=1` are also supported; `other` is required).
+- Count substitution: `#` inside a plural branch expands to the integer count.
+- Escaping: `\${` emits literal `${`, and `\#` emits literal `#`.
+- Single-brace `{...}` tokens inside or outside plural branches are copied verbatim.
+
+Built-in CLDR cardinal integer rules cover `en`, `de`, `fr`, `pt`, `es`, `it`, `ru`, `pl`, `ja`,
+`zh`, and `ko` with no external ICU dependency; other locales fall back to `one`/`other`.
+
+### Precedence order and BCP-47 fallback chain
+
+BCP-47 locale tags normalize to canonical casing (`pt_br` becomes `pt-BR`) and resolve through a
+parent fallback chain before falling back to the configured default catalog:
+
+- `pt-BR` -> `pt` -> configured fallback -> call-site fallback
+- `zh-HK` and `zh-MO` -> `zh-TW` -> `zh` -> configured fallback -> call-site fallback
+- `zh-Hant-HK` -> `zh-Hant-TW` -> `zh-Hant` -> `zh` -> configured fallback
+
+For each key, Enhanced checks immutable snapshot layers in this order:
 
 1. Active mod script catalog (`text.patch`)
 1. Active mod pack catalog
 1. Local `localization.toml` and `localization/*.toml`
-1. Selected language pack (`languages.zip` and `locales/<language-id>/*.toml`)
-1. Shipped English fallback
+1. Active BCP-47 locale chain (`languages.zip` and `locales/<language-id>/*.toml`)
+1. Configured fallback catalog and shipped English fallback
+
+### Separate content and font revisions
+
+`LocalizationSnapshot` tracks two independent monotonic revisions:
+
+- `content_revision` increments when string catalogs, locale chains, or fallback tables change. The
+  BOF3 text service tracks `content_revision` to rebuild resident in-memory text tables from cached
+  archive bytes without re-reading the disc.
+- `font_revision` increments when `.hex` bitmap fonts or `.ttf`/`.otf` outline fonts change.
+
+`ui::Localization::FontRevision()` remains as a compatibility alias combining both revisions for
+legacy UI observers, while `ContentRevision()` and `GlyphFontRevision()` expose each counter
+independently.
 
 ### Semantic game keys
 
@@ -149,7 +191,8 @@ Choose the overlay font under **Display > Overlays > UI Font** (or `[display.hud
 To override the `modern` typeface with a custom TTF or OTF font (up to 16 MiB per file), place:
 
 - Local overrides: `localization/fonts/ui.ttf` (or `ui.otf`) and optional `ui_bold.ttf` (or
-  `ui_bold.otf`). Changes hot-reload automatically through `Localization::FontRevision()`.
+  `ui_bold.otf`). Changes hot-reload automatically through `font_revision` (and the compatibility
+  `Localization::FontRevision()` alias).
 - Mod or language packs: `fonts/ui.ttf` (or `assets/fonts/ui.ttf` / `.otf`) and optional
   `ui_bold.ttf` (or `.otf`).
 
@@ -166,15 +209,16 @@ of 2 or 4 hex digits).
 
 ## Export disc text privately
 
-To inspect and translate original US disc text, run:
+To inspect and translate original US (`SLUS-00422`) disc text, run:
 
 ```sh
 bof3-enhanced --disc "$disc" --export-text "$HOME/bof3-translations"
 ```
 
 Choose a new directory outside any git repository or mod pack with an existing parent directory. The
-exporter writes canonical `slus-00422.*.toml` files, a `coverage.tsv` report, and a modular
-translator workspace ready for `localization/`:
+exporter uses the verified `RegionTextLayout` descriptor for `SLUS-00422` and refuses unconfigured
+regional serials rather than guessing offsets. It writes canonical `slus-00422.*.toml` files, a
+`coverage.tsv` report, and a modular translator workspace ready for `localization/`:
 
 - `ui.toml` (starter `[strings]` template for overlay UI keys)
 - `items.toml` (`[game.item]` and `[game.vital_item]`)
@@ -193,13 +237,18 @@ markers such as `{WAIT}`, `{PAUSE}`, `{NL}`, `{COLOR:xx}`, `{NAME}`, `{PAGE}`, o
 Keep exported disc text private; never commit or distribute original game text in a repository or
 language pack.
 
-## Import official regional discs or PC-port text
+## Import user-extracted regional text or inspect disc metadata
 
-`tools/l10n_tool.py import` uses only the Python standard library (zero Pillow dependency). It reads
-user-supplied official regional PS1/PSP disc images (`.bin`/`.iso`), extracted text dumps, or 2001
-PC-port localization files (`US`, `UK`, `DE`, `FR`, `ES`, `IT`, `JP`, `ZH-CN`, `ZH-TW`) at runtime,
-validates `version = 1` TOML rules and control-code parity against an optional reference export, and
-writes a deterministic `bof3-locale-<lang>.zip` archive.
+`tools/l10n_tool.py import` uses only the Python standard library (zero Pillow dependency).
+
+- **Extracted text directories or files** (TOML, JSON, TSV, TXT, CFG, INI from user-owned regional
+  or 2001 PC-port copies in `US`, `UK`, `DE`, `FR`, `ES`, `IT`, `JP`, `ZH-CN`, `ZH-TW`): `import`
+  validates `version = 1` rules, control-code parity, and `printf` `%`-specifier parity against an
+  optional `--reference` export, then writes a deterministic `bof3-locale-<lang>.zip` archive.
+- **Raw PS1/PSP disc images (`.bin`/`.iso`)**: `import` inspects ISO9660/Mode2 metadata only
+  (serial, region, format, and `.EMI` count) when passed `--validate-only`. It does not unpack raw
+  disc images directly; extract US text privately with `bof3-enhanced --disc <disc> --export-text`
+  or supply user-extracted regional text before packing.
 
 ```sh
 python3 tools/l10n_tool.py import --source "$HOME/bof3-de-text" --region DE --lang de-DE --reference "$HOME/bof3-translations" --out "$HOME/bof3-locale-de-de.zip"
@@ -212,7 +261,8 @@ repository. Users extract and import text strictly from copies they supply local
 
 ## Extract, validate, and pack with `tools/l10n_tool.py`
 
-`tools/l10n_tool.py` uses only the Python standard library and mirrors Enhanced's validation rules:
+`tools/l10n_tool.py` uses only the Python standard library and mirrors Enhanced's validation rules
+(including `{...}` control-marker parity and `printf` `%`-specifier parity):
 
 ```sh
 python3 tools/l10n_tool.py extract-overlay --repo . --out /tmp/overlay-en.toml
@@ -222,8 +272,8 @@ python3 tools/l10n_tool.py coverage --source "$HOME/bof3-translations" --transla
 python3 tools/l10n_tool.py pack --id locale-pt-br --name "Português (BR)" --input /tmp/my-locale --out /tmp/locale-pt-br.zip
 ```
 
-`pack` validates all catalogs (and optional `--source` marker parity and `--font` coverage) before
-writing a deterministic `api_version = 1` `.zip` archive containing `mod.toml`,
+`pack` validates all catalogs (and optional `--source` control/printf parity and `--font` coverage)
+before writing a deterministic `api_version = 1` `.zip` archive containing `mod.toml`,
 `assets/localization.toml`, any additional `assets/localizations/*.toml` tables, and optional
 `assets/localization.hex`.
 
@@ -237,3 +287,5 @@ writing a deterministic `api_version = 1` `.zip` archive containing `mod.toml`,
   `UI_ListDrawAbilityRow` does not invoke `HOOK_TEXT_GET`.
 - The built-in 8x12 font covers Latin, European diacritics, Cyrillic, Greek, and punctuation; full
   CJK and Hangul glyph sets require a `.hex` bitmap font file.
+- Unconfigured regional disc serials return no active layout descriptor instead of guessing US table
+  offsets.

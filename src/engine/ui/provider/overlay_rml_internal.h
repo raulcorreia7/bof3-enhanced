@@ -32,7 +32,7 @@ inline constexpr float kFontAscentRatio = 0.80F;
 inline constexpr float kFontDescentRatio = 0.20F;
 inline constexpr float kFontLineSpacingRatio = 1.25F;
 inline constexpr float kFontXHeightRatio = 0.50F;
-inline constexpr std::int32_t kInitialAtlasSize = 256;
+inline constexpr std::int32_t kInitialAtlasSize = 512;
 inline constexpr std::int32_t kAtlasGlyphPad = 1;
 
 #if defined(UI_HAS_RMLUI)
@@ -48,6 +48,8 @@ struct StoredTexture
     std::int32_t width = 0;
     std::int32_t height = 0;
     std::uint64_t revision = 1U;
+    bool repeat = false;
+    bool pixel_art = false;
     std::vector<std::uint8_t> rgba;
 };
 
@@ -325,7 +327,6 @@ class RmlFileBackend final : public Rml::FileInterface
 public:
     void SetLoader(OverlayFileLoader loader) noexcept { m_loader = loader; }
 
-    void SetVirtualThemeTokensRcss(std::string rcss);
     void Reset();
 
     Rml::FileHandle Open(const Rml::String& path) override;
@@ -343,10 +344,9 @@ private:
     };
 
     [[nodiscard]] static std::string NormalizePath(std::string_view raw);
-    [[nodiscard]] bool ReadVirtualFile(std::string_view normalized, std::string& out_bytes) const;
+    [[nodiscard]] static bool ReadVirtualFile(std::string_view normalized, std::string& out_bytes);
 
     OverlayFileLoader m_loader{};
-    std::string m_theme_tokens_rcss;
     std::uint64_t m_next_handle = 1U;
     ankerl::unordered_dense::map<Rml::FileHandle, OpenFile> m_open_files;
 };

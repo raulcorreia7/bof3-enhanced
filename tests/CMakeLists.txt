@@ -405,6 +405,7 @@ if(TARGET bof3-enhanced)
         endif()
         set(_geometry ${_py} "${PROJECT_SOURCE_DIR}/tools/check_geometry.py" ${_game})
         set(_geometry_ref "${CMAKE_CURRENT_BINARY_DIR}/geometry_route_ref.log")
+        bof3_ctest(gaist_target_flash_test COMMAND ${_geometry} --case gaist LABEL big TIMEOUT 600 SKIP OFFSCREEN)
         bof3_ctest(
             geometry_route_test_1x_raw COMMAND ${_geometry} --case 1x-raw --write-ref "${_geometry_ref}"
             LABEL big TIMEOUT 1200 SKIP OFFSCREEN PROPS FIXTURES_SETUP geometry_route_ref

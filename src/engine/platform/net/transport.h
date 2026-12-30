@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -44,6 +45,8 @@ struct StreamRequest
     std::size_t max_bytes;
     std::optional<std::uint64_t> offset{};
     std::string_view if_match{};
+    bool accept_encoding = false;
+    std::function<bool()> cancelled{};
 
     [[nodiscard]] std::string Range() const;
 };
@@ -65,6 +68,14 @@ struct StreamResponse
 [[nodiscard]] bool IsStrongETag(std::string_view tag) noexcept;
 [[nodiscard]] std::string EncodePath(std::string_view path);
 
+/// A browser request already running on the event loop. Destruction cancels the transfer.
+class PendingStream
+{
+public:
+    virtual ~PendingStream() = default;
+    virtual StreamResponse Finish() = 0;
+};
+
 /// Abstract byte-transfer contract for catalog and pack consumers.
 class ITransport
 {
@@ -81,6 +92,12 @@ public:
     [[nodiscard]] virtual TransferResult
     Fetch(std::string_view uri, std::size_t max_bytes = kDefaultMaxTransferBytes,
           TransferPolicy policy = TransferPolicy::ReleaseOnly) const = 0;
+
+    [[nodiscard]] virtual std::unique_ptr<PendingStream> BeginStream(std::string_view,
+                                                                     StreamRequest) const
+    {
+        return nullptr;
+    }
 
     /// Explicit stream endpoints only. No redirects or whole-file retry on a failed range.
     [[nodiscard]] virtual StreamResponse GetStream(std::string_view, StreamRequest) const

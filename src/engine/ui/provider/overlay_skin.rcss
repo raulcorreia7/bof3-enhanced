@@ -1,0 +1,685 @@
+/* Canonical Breath of Fire III game-textured overlay skin.
+ * Backed by real disc BakedUISkin textures via game://ui/* (with pack overrides and procedural fallback).
+ * Strict 3-tier resolution independence: dp units map client_res -> platform_res only.
+ */
+
+@spritesheet game-ui-chrome {
+    src: game://ui/window_frame;
+    resolution: 2x;
+    window-frame-outer: 0px 0px 64px 64px;
+    window-frame-inner: 16px 16px 32px 32px;
+}
+
+body {
+    display: block;
+    width: 100%;
+    height: 100%;
+    margin: 0dp;
+    padding: 0dp;
+    font-family: Modern;
+    font-size: 16dp;
+    color: #f6f3e8;
+    background-color: #00000000;
+}
+
+.ui-safe-zone {
+    display: block;
+    position: fixed;
+    left: 64dp;
+    top: 36dp;
+    width: 1152dp;
+    height: 648dp;
+    box-sizing: border-box;
+}
+
+/* Shared canonical BOF3 reusable component primitives (host overlays + in-game HUD/camp/dialogue/shops). */
+.ui-window,
+.ui-modal,
+.ui-status-card,
+.ui-native-panel,
+.ui-confirm-modal,
+.ui-sidebar-panel,
+.ui-content-panel,
+.ui-settings-modal {
+    box-sizing: border-box;
+    background-color: #0d0f0ce6;
+    decorator: ninepatch(window-frame-outer, window-frame-inner, 10dp) border-box,
+               image(game://ui/panel_tile repeat) padding-box;
+    color: #f6f3e8;
+}
+
+.ui-window {
+    display: block;
+    padding: 14dp 16dp;
+}
+
+.ui-modal {
+    display: block;
+    width: 460dp;
+    max-width: 92%;
+    margin-left: auto;
+    margin-right: auto;
+    padding: 20dp 24dp;
+}
+
+.ui-dialogue-box {
+    display: block;
+    box-sizing: border-box;
+    padding: 10dp 16dp;
+    background-color: #0e100de8;
+    decorator: image(game://ui/panel_tile repeat) padding-box;
+    border-width: 2dp;
+    border-color: #d8d8ce;
+    color: #f6f3e8;
+    font-size: 18dp;
+}
+
+.ui-status-card {
+    display: flex;
+    flex-direction: column;
+    padding: 10dp 14dp;
+    min-width: 180dp;
+}
+
+.ui-cursor,
+.ui-native-cursor {
+    display: inline-block;
+    width: 24dp;
+    height: 18dp;
+    margin-right: 6dp;
+    decorator: image(game://ui/cursor contain);
+}
+
+.ui-divider,
+.ui-native-divider {
+    display: block;
+    width: 100%;
+    height: 6dp;
+    margin-top: 8dp;
+    margin-bottom: 8dp;
+    decorator: image(game://ui/divider fill);
+}
+
+.ui-bar-hp,
+.ui-native-hp-bar {
+    display: inline-block;
+    width: 120dp;
+    height: 10dp;
+    decorator: image(game://ui/hp_bar fill);
+}
+
+.ui-bar-ap,
+.ui-native-ap-bar {
+    display: inline-block;
+    width: 120dp;
+    height: 10dp;
+    decorator: image(game://ui/ap_bar fill);
+}
+
+.ui-icon {
+    display: inline-block;
+    width: 16dp;
+    height: 16dp;
+    margin-right: 6dp;
+    vertical-align: middle;
+}
+
+.ui-icon-item,
+.ui-native-icon-item {
+    display: inline-block;
+    width: 16dp;
+    height: 16dp;
+    margin-right: 6dp;
+    decorator: image(game://ui/icon_item contain);
+}
+
+.ui-icon-magic,
+.ui-native-icon-magic {
+    display: inline-block;
+    width: 16dp;
+    height: 16dp;
+    margin-right: 6dp;
+    decorator: image(game://ui/icon_magic contain);
+}
+
+.ui-corner-ornament,
+.ui-native-corner {
+    display: inline-block;
+    width: 16dp;
+    height: 16dp;
+    decorator: image(game://ui/corner_ornament contain);
+}
+
+.ui-native-panel {
+    display: block;
+    font-size: 15dp;
+    padding: 16dp 20dp;
+    max-width: 92%;
+}
+
+.ui-native-title {
+    color: #f3dd5e;
+    font-size: 17dp;
+    font-weight: bold;
+}
+
+.ui-native-body {
+    display: block;
+}
+
+/* Standalone Confirm Modal (confirm_modal.rml). */
+.ui-confirm-modal {
+    display: block;
+    width: 440dp;
+    max-width: 92%;
+    margin-left: auto;
+    margin-right: auto;
+    margin-top: 140dp;
+    padding: 20dp 24dp;
+}
+
+.ui-modal-header {
+    display: block;
+    margin-bottom: 10dp;
+    padding-bottom: 6dp;
+    border-bottom-width: 1dp;
+    border-color: #6c6852;
+}
+
+.ui-modal-title {
+    font-size: 18dp;
+    font-weight: bold;
+    color: #f3dd5e;
+    margin-right: 12dp;
+}
+
+.ui-modal-meta {
+    font-size: 13dp;
+    color: #b6cde6;
+}
+
+.ui-modal-body {
+    display: block;
+    font-size: 15dp;
+    color: #f6f3e8;
+    margin-top: 0dp;
+    margin-bottom: 18dp;
+}
+
+.ui-actions-row {
+    display: flex;
+    flex-direction: row;
+    justify-content: flex-end;
+}
+
+.ui-button {
+    display: inline-flex;
+    align-items: center;
+    padding: 8dp 18dp;
+    margin-left: 10dp;
+    background-color: #0e110ee0;
+    border-width: 1dp;
+    border-color: #6e6a54;
+    color: #f6f3e8;
+    font-size: 15dp;
+    font-weight: bold;
+}
+
+.ui-button-primary {
+    background-color: #1f315af0;
+    border-width: 2dp;
+    border-color: #e8ca7a;
+    color: #f3dd5e;
+}
+
+/* Pause / Settings Overlay (settings_overlay.rml). */
+.ui-settings-shell {
+    position: relative;
+    display: block;
+    width: 100%;
+    height: 100%;
+    box-sizing: border-box;
+}
+
+/* Top Help Bar: classic BOF3 double-bordered dialogue box with tiled panel fill. */
+.ui-help-bar {
+    position: absolute;
+    left: 0dp;
+    top: 0dp;
+    width: 100%;
+    height: 68dp;
+    box-sizing: border-box;
+    padding: 2dp;
+    background-color: #161814f2;
+    border-width: 2dp;
+    border-color: #8f9288;
+}
+
+.ui-help-bar-inner {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    height: 100%;
+    box-sizing: border-box;
+    padding: 8dp 16dp;
+    background-color: #0e100de0;
+    decorator: image(game://ui/panel_tile repeat) padding-box;
+    border-width: 2dp;
+    border-color: #d8d8ce;
+}
+
+.ui-help-text {
+    font-size: 18dp;
+    color: #f6f3e8;
+}
+
+.ui-settings-body {
+    position: relative;
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+.ui-sidebar-panel {
+    position: absolute;
+    left: 0dp;
+    top: 80dp;
+    width: 224dp;
+    height: 460dp;
+    padding: 12dp 12dp;
+}
+
+.ui-content-panel {
+    position: absolute;
+    left: 238dp;
+    top: 80dp;
+    width: 734dp;
+    height: 520dp;
+    padding: 12dp 12dp;
+    display: flex;
+    flex-direction: column;
+}
+
+.ui-sidebar-title {
+    display: block;
+    text-align: center;
+    font-size: 18dp;
+    font-weight: bold;
+    color: #f3dd5e;
+    padding: 6dp 4dp 10dp 4dp;
+}
+
+.ui-tab-list {
+    display: flex;
+    flex-direction: column;
+}
+
+.ui-tab {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 48dp;
+    padding: 6dp 10dp;
+    margin-bottom: 4dp;
+    background-color: #0c0d0ab0;
+    border-width: 1dp;
+    border-color: #5c5a4a;
+    color: #f6f3e8;
+    font-size: 18dp;
+    font-weight: bold;
+}
+
+.ui-tab.is-hovered {
+    background-color: #26251db8;
+    border-color: #9e9670;
+}
+
+.ui-tab.is-active {
+    background-color: #1f315ae8;
+    border-width: 2dp;
+    border-color: #e8ca7a;
+    color: #f3dd5e;
+}
+
+.ui-tab-icon-slot {
+    display: inline-block;
+    width: 28dp;
+    height: 18dp;
+    margin-right: 10dp;
+    vertical-align: middle;
+}
+
+.ui-tab-icon-play {
+    decorator: image(game://ui/icon_tab_play contain);
+}
+
+.ui-tab-icon-gameplay {
+    decorator: image(game://ui/icon_tab_gameplay contain);
+}
+
+.ui-tab-icon-display {
+    decorator: image(game://ui/icon_tab_display contain);
+}
+
+.ui-tab-icon-audio {
+    decorator: image(game://ui/icon_tab_audio contain);
+}
+
+.ui-tab-icon-controls {
+    decorator: image(game://ui/icon_tab_controls contain);
+}
+
+.ui-tab-icon-system {
+    decorator: image(game://ui/icon_tab_system contain);
+}
+
+.ui-tab-cursor {
+    decorator: image(game://ui/cursor contain);
+}
+
+.ui-tab-label {
+    display: inline-block;
+}
+
+.ui-subpage-header {
+    display: block;
+    font-size: 16dp;
+    font-weight: bold;
+    color: #f3dd5e;
+    padding: 4dp 8dp 8dp 8dp;
+    margin-bottom: 4dp;
+    border-bottom-width: 1dp;
+    border-color: #6c6852;
+}
+
+.ui-content-main {
+    display: flex;
+    flex-direction: row;
+    flex: 1;
+    width: 100%;
+    box-sizing: border-box;
+    overflow: hidden;
+}
+
+.ui-row-list {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    box-sizing: border-box;
+}
+
+.ui-row-header {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    padding: 10dp 10dp 6dp 22dp;
+    font-size: 18dp;
+    font-weight: bold;
+    color: #f3dd5e;
+    border-bottom-width: 1dp;
+    border-color: #625f4c;
+}
+
+.ui-row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 46dp;
+    padding: 6dp 12dp 6dp 6dp;
+    border-bottom-width: 1dp;
+    border-color: #4c4a3c;
+    color: #f6f3e8;
+    font-size: 18dp;
+}
+
+.ui-row.is-disabled {
+    color: #848880;
+}
+
+.ui-row.is-focused,
+.ui-row-selected {
+    background-color: #1f315ae8;
+    border-width: 2dp;
+    border-color: #e8ca7a;
+    color: #f3dd5e;
+}
+
+.ui-row.is-editing {
+    background-color: #253c6ef0;
+    border-width: 2dp;
+    border-color: #f3dd5e;
+}
+
+.ui-row-cursor-slot {
+    display: inline-block;
+    width: 34dp;
+    height: 22dp;
+    margin-right: 8dp;
+    flex-shrink: 0;
+}
+
+.ui-row-cursor-slot.is-visible {
+    decorator: image(game://ui/cursor contain);
+}
+
+.ui-row-label {
+    flex: 1;
+    overflow: hidden;
+}
+
+.ui-row-badge {
+    display: inline-block;
+    padding: 2dp 7dp;
+    margin-left: 8dp;
+    font-size: 12dp;
+    color: #f3dd5e;
+    background-color: #243658d8;
+    border-width: 1dp;
+    border-color: #8f846a;
+}
+
+.ui-row-slider {
+    display: inline-block;
+    width: 110dp;
+    height: 10dp;
+    margin-left: 10dp;
+    margin-right: 10dp;
+    background-color: #0e100cf0;
+    border-width: 1dp;
+    border-color: #8f846a;
+    box-sizing: border-box;
+    padding: 1dp;
+}
+
+.ui-row-slider-fill {
+    display: block;
+    height: 100%;
+    background-color: #e8ca7a;
+}
+
+.ui-row-value {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-end;
+    min-width: 136dp;
+    padding-left: 14dp;
+    margin-left: 10dp;
+    border-left-width: 1dp;
+    border-color: #625f4c;
+    color: #b6cde6;
+    font-size: 17dp;
+}
+
+.ui-row.is-focused .ui-row-value {
+    color: #f3dd5e;
+    border-color: #8f846a;
+}
+
+.ui-row-arrow {
+    color: #e8ca7a;
+    margin-left: 8dp;
+    font-weight: bold;
+}
+
+.ui-scrollbar-track {
+    position: relative;
+    width: 12dp;
+    margin-left: 6dp;
+    background-color: #0c0d0ae0;
+    border-width: 1dp;
+    border-color: #6e6a54;
+    box-sizing: border-box;
+}
+
+.ui-scrollbar-thumb {
+    position: absolute;
+    left: 1dp;
+    right: 1dp;
+    top: 0%;
+    height: 25%;
+    decorator: image(game://ui/scrollbar_thumb fill);
+}
+
+.ui-footer-bar {
+    position: absolute;
+    left: 0dp;
+    bottom: 0dp;
+    width: 100%;
+    height: 36dp;
+    box-sizing: border-box;
+    padding: 6dp 14dp;
+    font-size: 14dp;
+    color: #d8d4be;
+    background-color: #0d0f0ce0;
+    border-width: 1dp;
+    border-color: #6e6a54;
+}
+
+/* Integrated Confirm Modal overlay inside settings_overlay.rml. */
+.ui-modal-backdrop {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    background-color: #00000090;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.ui-settings-modal {
+    display: block;
+    width: 480dp;
+    max-width: 90%;
+    padding: 20dp 24dp;
+}
+
+.ui-settings-modal-title {
+    display: block;
+    font-size: 18dp;
+    font-weight: bold;
+    color: #f3dd5e;
+    margin-bottom: 10dp;
+    padding-bottom: 6dp;
+    border-bottom-width: 1dp;
+    border-color: #6c6852;
+}
+
+.ui-settings-modal-body {
+    display: block;
+    font-size: 16dp;
+    color: #f6f3e8;
+    margin-top: 0dp;
+    margin-bottom: 18dp;
+}
+
+.ui-settings-modal-actions {
+    display: flex;
+    flex-direction: row;
+    justify-content: flex-end;
+}
+
+.ui-modal-btn {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    padding: 8dp 18dp;
+    margin-left: 12dp;
+    background-color: #0e110ee0;
+    border-width: 1dp;
+    border-color: #6e6a54;
+    color: #f6f3e8;
+    font-size: 16dp;
+    font-weight: bold;
+}
+
+.ui-modal-btn.is-focused {
+    background-color: #1f315af0;
+    border-width: 2dp;
+    border-color: #e8ca7a;
+    color: #f3dd5e;
+}
+
+.ui-modal-btn-cursor {
+    display: inline-block;
+    width: 24dp;
+    height: 16dp;
+    margin-right: 6dp;
+    decorator: image(game://ui/cursor contain);
+}
+
+/* Steam Deck / Compact Handheld (>=18dp legibility, larger targets, 90% title-safe). */
+body.layout-handheld .ui-native-panel,
+body.layout-handheld .ui-native-body,
+body.layout-handheld .ui-help-text,
+body.layout-handheld .ui-tab,
+body.layout-handheld .ui-row,
+body.layout-handheld .ui-row-header,
+body.layout-handheld .ui-row-value,
+body.layout-handheld .ui-modal-body,
+body.layout-handheld .ui-button,
+body.layout-handheld .ui-settings-modal-body,
+body.layout-handheld .ui-modal-btn {
+    font-size: 18dp;
+}
+
+body.layout-handheld .ui-native-title,
+body.layout-handheld .ui-sidebar-title,
+body.layout-handheld .ui-modal-title,
+body.layout-handheld .ui-settings-modal-title {
+    font-size: 20dp;
+}
+
+body.layout-handheld .ui-tab,
+body.layout-handheld .ui-row {
+    min-height: 52dp;
+}
+
+body.layout-handheld .ui-row-cursor-slot {
+    width: 38dp;
+    height: 24dp;
+}
+
+body.layout-handheld .ui-icon,
+body.layout-handheld .ui-icon-item,
+body.layout-handheld .ui-icon-magic,
+body.layout-handheld .ui-native-icon-item,
+body.layout-handheld .ui-native-icon-magic {
+    width: 20dp;
+    height: 20dp;
+}
+
+/* Must stay at end of stylesheet so it overrides display: flex/block on modals & bars. */
+.is-hidden,
+.ui-modal-backdrop.is-hidden,
+.ui-subpage-header.is-hidden,
+.ui-scrollbar-track.is-hidden,
+.ui-footer-bar.is-hidden {
+    display: none;
+}

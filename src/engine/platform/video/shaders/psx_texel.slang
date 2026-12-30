@@ -2,6 +2,8 @@ module psx_texel;
 
 // Still a raised additive cell for emission, with a gentler visible core.
 public static const int kLightFlameAlpha = 132;
+public static const int kLightUnanchoredActor = 191;
+public static const uint kTpageSpriteCell = 0x80000u;
 
 public struct PsxVertOut
 {
@@ -20,6 +22,7 @@ public struct PsxVertOut
     [[vk::location(12)]] public nointerpolation int4 uvBounds : TEXCOORD11;
     [[vk::location(13)]] public noperspective float vInvViewDepth : TEXCOORD12;
     [[vk::location(14)]] public nointerpolation uint4 hidden : TEXCOORD13;
+    [[vk::location(15)]] public noperspective float actorHeight : TEXCOORD14;
 };
 
 public struct FragUboData
@@ -123,7 +126,7 @@ public float2 resolveAuxStableUV(PsxVertOut v, bool details = false)
     {
         bool flippedU = (v.tpage & 0x0800u) != 0u;
         static const float kCellBias = 1.0 / 4096.0;
-        float mirror = details ? 1.0 + kCellBias : 1.0 - kCellBias;
+        float mirror = (details || (v.tpage & kTpageSpriteCell) != 0u) ? 1.0 + kCellBias : 1.0 - kCellBias;
         return v.rawUV + float2(flippedU ? mirror : kCellBias, kCellBias);
     }
     if ((v.tpage & 0x40000u) != 0u)

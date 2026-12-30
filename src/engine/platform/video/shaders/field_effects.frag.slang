@@ -19,6 +19,12 @@ cbuffer FieldUbo
     float4 maskRect;
     float4 params;        // flags, guest animation frame, normalized ground anchor
     float4 camera;
+    float4 projection; // principal point, focal length, depth available
+    float4 worldX;
+    float4 worldY;
+    float4 worldZ;
+    float4 plane; // focus depth, water height, height tolerance, texture units per scene unit
+    float4 airBasis;
 };
 
 [[vk::binding(1, 3)]]
@@ -103,14 +109,18 @@ float4 shadeField(FragmentInput input)
     float waterScale = (flags & 64) != 0 && minNeighborA >= kGroundCoverage ? fxScale.z : 0.0;
     // Fishing and tidal cave sheets carry weighted translucent light. Their
     // backdrop can shimmer without becoming a source for opaque refraction.
+    bool fishing = (flags & (1 << 19)) != 0;
     bool sheet = (region == 5 && (flags & 64) != 0) || region == 1;
     if (sheet && fxScale.z > 0.0 && spellEmit && max3(tag.rgb) < 0.58 &&
         minNeighborA >= 252.5 / 255.0 && matchesSceneSample(result.a, false))
-        base = translucentWater(p, maskToSrc, base, sunSin);
+        base = translucentWater(p, maskToSrc, base, sunSin, fishing);
     if (ground && matchesSceneSample(result.a, false) &&
         (waterScale > 0.0 || reflectParams.x > 0.001))
     {
-        base = fieldSurface(p, maskToSrc, result, reflectiveCoverage(tag), sunSin, waterScale);
+        float4 edges = float4(reflectiveCoverage(right), reflectiveCoverage(left),
+                              reflectiveCoverage(down), reflectiveCoverage(up));
+        base = fieldSurface(p, maskToSrc, result, reflectiveCoverage(tag), sunSin, waterScale,
+                            edges, fishing);
         // A cloud can darken the underlying sea below the ink threshold.
         // The reflected sky must still receive the same grade as open water.
         if (blendedMapSample(result.a))

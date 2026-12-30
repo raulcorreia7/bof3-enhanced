@@ -83,6 +83,14 @@ public:
     {
         return FuncCall(api, args, original);
     }
+
+    [[nodiscard]] virtual PrototypeGraph* Prototypes() { return nullptr; }
+
+    [[nodiscard]] virtual const PrototypeGraph* Prototypes() const { return nullptr; }
+
+    [[nodiscard]] virtual RulePipelineRegistry* Rules() { return nullptr; }
+
+    [[nodiscard]] virtual const RulePipelineRegistry* Rules() const { return nullptr; }
 };
 
 struct ScriptBridge
@@ -148,6 +156,35 @@ public:
 
     [[nodiscard]] const DataStageState& DataStage() const { return *m_data_stage; }
 
+    [[nodiscard]] PrototypeGraph* Prototypes() override { return &m_data_stage->graph; }
+
+    [[nodiscard]] const PrototypeGraph* Prototypes() const override { return &m_data_stage->graph; }
+
+    [[nodiscard]] RulePipelineRegistry* Rules() override { return m_rules.get(); }
+
+    [[nodiscard]] const RulePipelineRegistry* Rules() const override { return m_rules.get(); }
+
+    void Tick(std::uint64_t tick);
+
+    [[nodiscard]] std::uint64_t CurrentTick() const noexcept { return m_tick; }
+
+    void DispatchOnInit();
+    void DispatchOnLoad();
+    void DispatchConfigurationChanged(const ConfigurationChangeEvent& event);
+
+    [[nodiscard]] std::expected<std::string, std::string>
+    ExecuteCommand(std::string_view name, std::string_view parameter = {}) const;
+    [[nodiscard]] std::vector<RegisteredCommandDescriptor> ListCommands() const;
+
+    [[nodiscard]] std::expected<std::string, std::string>
+    CallRemote(std::string_view interface_name, std::string_view fn_name,
+               std::string_view encoded_args = {}) const;
+    [[nodiscard]] std::vector<RemoteInterfaceDescriptor> ListRemoteInterfaces() const;
+
+    std::expected<void, std::string> LiveReload(std::string_view id = {});
+    using ReloadHostCallback = std::function<std::expected<void, std::string>(std::string_view id)>;
+    void SetReloadHostCallback(ReloadHostCallback callback);
+
     void RebuildDispatchTable();
     void RebuildTableCache();
 
@@ -156,11 +193,24 @@ private:
     {
         std::string id;
         std::string version;
+        std::string control_source;
         std::string settings_source;
         std::string data_source;
         std::string data_updates_source;
         std::string data_final_fixes_source;
         std::unique_ptr<Vm> vm;
+    };
+
+    struct RemoteRegistration
+    {
+        std::string owner;
+        std::vector<std::string> methods;
+    };
+
+    struct CommandRegistration
+    {
+        std::string owner;
+        std::string help;
     };
 
     struct HookDispatchSlot
@@ -195,6 +245,14 @@ private:
     [[nodiscard]] std::shared_ptr<const DispatchSnapshot> ActiveSnapshot();
     void RegisterTableSpecs(std::span<const HookSpec> specs);
     void RebindCustomEmitters();
+    void CleanupModRegistries(std::string_view mod_id);
+    std::expected<void, std::string> RegisterRemoteInterface(std::string_view owner,
+                                                             std::string_view name,
+                                                             std::vector<std::string> methods);
+    bool RemoveRemoteInterface(std::string_view owner, std::string_view name);
+    std::expected<void, std::string> RegisterCommand(std::string_view owner, std::string_view name,
+                                                     std::string_view help);
+    bool RemoveCommand(std::string_view owner, std::string_view name);
     [[nodiscard]] std::unique_ptr<Vm> CreateConfiguredVm(const ModLoadRequest& request,
                                                          std::string& error);
     [[nodiscard]] std::expected<std::unique_ptr<Vm>, std::string>
@@ -207,6 +265,11 @@ private:
     std::vector<std::uint8_t> m_in_func;
     std::shared_ptr<const DispatchSnapshot> m_snapshot = std::make_shared<DispatchSnapshot>();
     std::unique_ptr<DataStageState> m_data_stage = std::make_unique<DataStageState>();
+    std::unique_ptr<RulePipelineRegistry> m_rules = std::make_unique<RulePipelineRegistry>();
+    std::map<std::string, RemoteRegistration, std::less<>> m_remote_interfaces;
+    std::map<std::string, CommandRegistration, std::less<>> m_commands;
+    ReloadHostCallback m_reload_host_callback;
+    std::uint64_t m_tick = 0U;
     unsigned m_emit_depth = 0U;
     bool m_dispatch_dirty = false;
 };

@@ -1224,15 +1224,9 @@ extern "C"
 
     void InitCARD2([[maybe_unused]] psx_long_t val) {}
 
-    std::int32_t StartCARD2(void)
-    {
-        return 1;
-    }
+    void StartCARD2(void) {}
 
-    std::int32_t StopCARD2(void)
-    {
-        return 1;
-    }
+    void StopCARD2(void) {}
 
     void _ExitCard(void) {}
 

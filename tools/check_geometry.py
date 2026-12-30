@@ -286,12 +286,107 @@ def check(frames, scale, smooth, reference):
     )
 
 
+def check_target_flash(binary: str, root: Path, pack: Path) -> int:
+    import checkpoints
+    import media
+
+    engine = Path(binary).resolve()
+    disc = Path(os.environ["BOF3_DISC"]).resolve()
+    card = checkpoints.camp_card(engine, disc, root)
+    seed = root / "field.b3s"
+    script = root / "input.txt"
+    script.write_text(route.load(route.ROUTES_DIR / "h3-story.txt").flat, encoding="utf-8")
+    common = [
+        engine,
+        "--disc",
+        disc,
+        "--headless",
+        "--mute-audio",
+        *checkpoints.STAGE_FLAGS,
+        "--input",
+        script,
+        "--out",
+        root / "shots",
+        "--save-dir",
+        card.parent,
+        "--replay-config-dir",
+        root / "config",
+    ]
+    (root / "config").mkdir()
+    subprocess.run(
+        [*common, "--frames", str(checkpoints.FIELD_START), "--save-snapshot", seed],
+        cwd=root,
+        check=True,
+        timeout=120,
+    )
+    stage = dict(checkpoints.stage_catalog())[f"fight/{checkpoints.GAIST}"]
+    stage.write_setup(root / "setup.toml")
+    # Attack selects Gaist. Keep the target cursor active into the next pulse.
+    intro = stage.inputs().removesuffix("wait vblanks 120000\n")
+    script.write_text(
+        intro + "wait vblanks 440\nhold cross for 3\nwait vblanks 300\n", encoding="utf-8"
+    )
+    mods = root / "mods"
+    mods.mkdir()
+    shutil.copyfile(pack, mods / "gaist-wings-complete.zip")
+    ticks = (7500, 7550, 7610, 7640)
+    flash = root / "flash.b3s"
+    # Resume in the middle of a pulse. The queued pose must inherit its palette
+    # before the next game update rebuilds actor metadata.
+    for state, frames, end, extra in (
+        (seed, ticks[:-1], 7636, ["--sim-setup", "setup.toml", "--save-snapshot", flash]),
+        (flash, ticks[-1:], ticks[-1] + 1, []),
+    ):
+        capture = subprocess.run(
+            [
+                *common,
+                "--load-snapshot",
+                state,
+                *extra,
+                "--mods-dir",
+                mods,
+                "--mod",
+                "gaist-wings-complete",
+                "--preset",
+                "modern-hd",
+                "--internal-res",
+                "2",
+                "--widescreen",
+                "16_9",
+                "--set",
+                "video.scene_preset=hd2d_plus",
+                "--shot-present",
+                "1280x720",
+                "--shot",
+                ",".join(map(str, frames)),
+                "--frames",
+                str(end),
+            ],
+            cwd=root,
+            check=False,
+            timeout=120,
+        )
+        if capture.returncode:
+            raise RuntimeError((root / "shots/log.txt").read_text())
+    # Both extension tips and the retail torso must brighten, recede and reach white together.
+    probes = ((110, 228), (461, 130), (362, 275))
+    levels = []
+    for tick in ticks:
+        image = media.parse_png(root / "shots" / f"shot-{tick}.png")
+        levels.append([image.pixels[3 * (y * image.width + x) + 1] for x, y in probes])
+    for point, (idle, rise, fall, peak) in zip(probes, zip(*levels, strict=True), strict=True):
+        if not (rise > idle + 40 and fall < rise - 15 and peak >= 245):
+            print(f"Target flash failed at {point}: {idle}, {rise}, {fall}, {peak}")
+            return 1
+    return 0
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", help="Path to the bof3-enhanced executable")
     parser.add_argument(
         "--case",
-        choices=("all", *CASES),
+        choices=("all", "gaist", *CASES),
         default="all",
         help="Single geometry route case to run (default: all)",
     )
@@ -315,6 +410,9 @@ def main(argv: list[str] | None = None) -> int:
     errors = 0
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
+        if args.case == "gaist":
+            pack = os.getenv("BOF3_GAIST_PACK")
+            return check_target_flash(args.binary, root, Path(pack)) if pack else 77
         if args.case == "all":
             ref = run(args.binary, root, 1, False, copy_log=args.write_ref)
             errors += check(ref, 1, False, ref)

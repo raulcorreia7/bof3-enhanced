@@ -141,15 +141,19 @@ CreateGraphicsPipeline(SDL_GPUShader* vs, SDL_GPUShader* fs, SDL_GPUTextureForma
     return {dev, pipe};
 }
 
-constexpr std::array<SDL_GPUVertexAttribute, 8> kPsxVertexAttribs = {{
+// Attribute 6 carries projected XYZ and the signed height as one float4.
+static_assert(offsetof(GPUVertex, actor_height) ==
+              offsetof(GPUVertex, projected) + 3 * sizeof(float));
+constexpr std::array<SDL_GPUVertexAttribute, 9> kPsxVertexAttribs = {{
     {0, 0, SDL_GPU_VERTEXELEMENTFORMAT_SHORT2, static_cast<Uint32>(offsetof(GPUVertex, x))},
     {1, 0, SDL_GPU_VERTEXELEMENTFORMAT_SHORT2, static_cast<Uint32>(offsetof(GPUVertex, u))},
     {2, 0, SDL_GPU_VERTEXELEMENTFORMAT_USHORT2, static_cast<Uint32>(offsetof(GPUVertex, clut))},
     {3, 0, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM, static_cast<Uint32>(offsetof(GPUVertex, r))},
     {4, 0, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4, static_cast<Uint32>(offsetof(GPUVertex, twin))},
     {5, 0, SDL_GPU_VERTEXELEMENTFORMAT_SHORT4, static_cast<Uint32>(offsetof(GPUVertex, u_min))},
-    {6, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, static_cast<Uint32>(offsetof(GPUVertex, projected))},
+    {6, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, static_cast<Uint32>(offsetof(GPUVertex, projected))},
     {7, 0, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4, static_cast<Uint32>(offsetof(GPUVertex, hidden))},
+    {8, 0, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4, static_cast<Uint32>(offsetof(GPUVertex, shadow))},
 }};
 
 GPUPipelineHandle
