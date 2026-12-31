@@ -12,6 +12,7 @@
 #include "games/bof3/mods/record_name.h"
 
 #include <cstdint>
+#include <optional>
 extern "C"
 {
 #include "game/records.h"
@@ -117,10 +118,10 @@ bool CanPartyMemberAct(const PartyMember& member) noexcept
     return g_Battle.outcome.surprise != 2U && g_Battle.outcome.surprise != 3U;
 }
 
-int ReadPartyLeadAgility(bool& any_preemptive_flagged)
+std::optional<int> ReadPartyLeadAgility(bool& any_preemptive_flagged)
 {
     any_preemptive_flagged = false;
-    int best = 0;
+    std::optional<int> best;
     for (int slot = 0;
          std::cmp_less(slot, g_Game.party_size) && std::cmp_less(slot, ARRAY_COUNT(g_Game.members));
          ++slot)
@@ -134,7 +135,8 @@ int ReadPartyLeadAgility(bool& any_preemptive_flagged)
         {
             any_preemptive_flagged = true;
         }
-        best = std::max(best, static_cast<int>(member.chr.stats.agility));
+        const int agl = static_cast<int>(member.chr.stats.agility);
+        best = best.has_value() ? std::max(*best, agl) : agl;
     }
     return best;
 }
@@ -380,13 +382,15 @@ int QolReadBattleInspect(QolBattleInspect* out)
     out->director_struggle_streak = Rewards_GetDirectorStruggleStreak();
     out->director_cooldown = Rewards_GetDirectorCooldown();
     bool any_preemptive_flagged = false;
-    out->party_lead_agility = ReadPartyLeadAgility(any_preemptive_flagged);
+    const std::optional<int> party_lead = ReadPartyLeadAgility(any_preemptive_flagged);
+    out->party_lead_agility = party_lead.value_or(0);
     const EnemyAgilitySummary enemy_agl = PopulateBattleEnemies(out);
     // Match retail Battle_FlagPreemptiveTurns / Battle_IsPartyAgilityHigh:
-    // live party agility >= 2 * floor(enemy_avg) AND >= enemy_max (or already flagged).
+    // live party agility >= 2 * floor(enemy_avg) AND >= enemy_max (or already flagged),
+    // requiring at least one eligible acting party member when relying on the agility threshold.
     if (any_preemptive_flagged ||
-        (enemy_agl.able_count > 0 && out->party_lead_agility >= (enemy_agl.avg_agility * 2) &&
-         out->party_lead_agility >= enemy_agl.max_agility))
+        (party_lead.has_value() && enemy_agl.able_count > 0 &&
+         *party_lead >= (enemy_agl.avg_agility * 2) && *party_lead >= enemy_agl.max_agility))
     {
         out->ex_turn_active = 1;
     }

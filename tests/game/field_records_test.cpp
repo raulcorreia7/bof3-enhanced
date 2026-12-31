@@ -1330,6 +1330,32 @@ TEST_CASE("QolReadBattleInspect [EX] matches retail Battle_CanBattlerAct and 8-e
     CHECK(inspect.enemy_count == kQolEnemyMax);
     CHECK(inspect.ex_turn_active == 0);
 
+    // Zero-agility able enemy: blocked party must NOT trigger EX (no eligible party member),
+    // while an eligible party member with AGL=0 vs enemy AGL=0 still matches retail EX=1.
+    std::memset(g_BattleEnemyBattlers, 0, sizeof(g_BattleEnemyBattlers));
+    g_Battle.enemy_count = 1;
+    g_BattleEnemyBattlers[0].header.flags = ACTOR_FLAG_IN_USE;
+    g_BattleEnemyBattlers[0].hp = 50;
+    g_BattleEnemyBattlers[0].stats.max_hp = 50;
+    g_BattleEnemyBattlers[0].stats.agility = 0;
+    g_Game.members[0].chr.stats.agility = 0;
+
+    g_Battle.action_lock = 1;
+    inspect = {};
+    CHECK(QolReadBattleInspect(&inspect) == 1);
+    CHECK(inspect.ex_turn_active == 0);
+    g_Battle.action_lock = 0;
+
+    g_Battle.outcome.surprise = 2;
+    inspect = {};
+    CHECK(QolReadBattleInspect(&inspect) == 1);
+    CHECK(inspect.ex_turn_active == 0);
+    g_Battle.outcome.surprise = 0;
+
+    inspect = {};
+    CHECK(QolReadBattleInspect(&inspect) == 1);
+    CHECK(inspect.ex_turn_active == 1);
+
     std::memcpy(g_BattleEnemyBattlers, saved_enemies.data(), sizeof(saved_enemies));
     g_Battle = saved_battle;
     g_Game.members[0] = saved_member0;
