@@ -734,6 +734,42 @@ void TestOverlayHostSettingsAndResolutionIndependence()
                 CHECK(max_y <= vp.y + 1.0F);
                 CHECK(max_y <= y1 + 2.0F);
             }
+
+            // Unspaced CJK confirm modal strings must wrap inside the 576dp (max 90%) modal box
+            // across desktop (1280x720), handheld 18dp (1280x800), and 4:3 (1024x768) viewports.
+            for (const std::string_view cjk_body : std::array<std::string_view, 2>{{
+                     "最初からゲームをやり直しますか？未保存の進行状況は失われます。",
+                     "最初からゲームをやり直しますか？未保存の進行状況は失われます。"
+                     "最初からゲームをやり直しますか？未保存の進行状況は失われます。",
+                 }})
+            {
+                state.dialog_open = true;
+                state.dialog_title = "決定";
+                state.dialog_body = std::string(cjk_body);
+                state.dialog_cancel_label = "キャンセル";
+                state.dialog_confirm_label = "ソフトリセット";
+                host.SyncSettingsOverlay(state);
+                gui.backend->BeginFrame(aspect_frame.size);
+                (void)host.Render(*gui.backend, aspect_frame, true);
+                gui.backend->EndFrame();
+                CHECK(!host.LastFrame().vertices.empty());
+                float max_x = 0.0F;
+                float max_y = 0.0F;
+                for (const ui::OverlayDrawCommand& cmd : host.LastFrame().commands)
+                {
+                    const std::size_t end = std::min(cmd.vertex_offset + cmd.vertex_count,
+                                                     host.LastFrame().vertices.size());
+                    for (std::size_t vi = cmd.vertex_offset; vi < end; ++vi)
+                    {
+                        const ui::OverlayVertex& v = host.LastFrame().vertices[vi];
+                        max_x = std::max(max_x, cmd.translate_x + v.x);
+                        max_y = std::max(max_y, cmd.translate_y + v.y);
+                    }
+                }
+                CHECK(max_x <= vp.x + 1.0F);
+                CHECK(max_y <= vp.y + 1.0F);
+                CHECK(max_y <= y1 + 2.0F);
+            }
         }
         state.dialog_open = false;
         state.dialog_title.clear();

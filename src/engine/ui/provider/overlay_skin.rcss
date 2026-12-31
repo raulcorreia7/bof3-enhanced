@@ -62,8 +62,8 @@ body.safe-clamp-16x9 .ui-safe-zone {
 
 .ui-modal {
     display: block;
-    width: 460dp;
-    max-width: 92%;
+    width: 576dp;
+    max-width: 90%;
     margin-left: auto;
     margin-right: auto;
     padding: 20dp 24dp;
@@ -216,6 +216,7 @@ body.safe-clamp-16x9 .ui-safe-zone {
     color: #f6f3e8;
     margin-top: 0dp;
     margin-bottom: 18dp;
+    word-break: break-word;
     font-effect: shadow(1dp 1dp #080a08e6);
 }
 
@@ -291,6 +292,7 @@ body.safe-clamp-16x9 .ui-safe-zone {
 .ui-help-text {
     font-size: 18dp;
     color: #f6f3e8;
+    word-break: break-word;
     font-effect: shadow(1dp 1dp #080a08e6);
 }
 
@@ -678,7 +680,7 @@ body.safe-clamp-16x9 .ui-safe-zone {
 
 .ui-settings-modal {
     display: block;
-    width: 480dp;
+    width: 576dp;
     max-width: 90%;
     padding: 20dp 24dp;
 }
@@ -701,6 +703,7 @@ body.safe-clamp-16x9 .ui-safe-zone {
     color: #f6f3e8;
     margin-top: 0dp;
     margin-bottom: 18dp;
+    word-break: break-word;
     font-effect: shadow(1dp 1dp #080a08e6);
 }
 
