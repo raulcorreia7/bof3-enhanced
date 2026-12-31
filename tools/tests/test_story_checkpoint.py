@@ -84,3 +84,80 @@ class StoryCheckpointTest(unittest.TestCase):
             {"scenario": 17, "event_flags_set": [147], "party": [0, 3, 4]},
         )
         self.assertEqual(len(bad), 3)
+
+    def test_slot_two_save_and_ordered_gates(self):
+        slot2 = bytearray(0x10B0)
+        slot2[0] = 15
+        slot2[0x024] = 143
+        slot2[0x70] = 7
+        slot2[0xCA0:0xCA5] = b"Clear"
+        # Card with slot 1 empty/different and slot 2 populated at 0x4200.
+        self.card.write_bytes(bytes(0x4200) + slot2)
+        live2 = slot2.copy()
+        live2[0x70] = 0
+        header = struct.pack("<8sI4xQI4x", b"BOF3SNAP", 1, 90000, 1)
+        self.snapshot.write_bytes(header + struct.pack("<4sII", b"RBSS", len(live2), 1) + live2)
+        self.assertEqual(
+            story_checkpoint.problems(
+                self.snapshot,
+                self.card,
+                90000,
+                {"slot": 2, "scenario": 15, "area": 143},
+            ),
+            [],
+        )
+        # Slot 1 cannot satisfy a slot-2 check when slot 1 is blank.
+        self.assertIn(
+            "missing slot-1",
+            story_checkpoint.problems(self.snapshot, self.card, 90000, {"slot": 1})[0],
+        )
+
+        report = {
+            "image_events": [
+                {"vblank": 1000, "image": "emi/world02/area090/13"},
+                {"vblank": 2000, "image": "emi/world00/area033/13"},
+                {"vblank": 5000, "image": "emi/world04/area198/13"},
+                {"vblank": 9000, "image": "emi/scenario/scena17/00"},
+            ],
+            "scene_events": [
+                {"vblank": 5000, "scenario": 15, "area": 198, "battle": True, "phase": 6},
+                {"vblank": 9000, "scenario": 17, "area": 199, "battle": False, "phase": 2},
+            ],
+        }
+        gates = [
+            {"name": "camp", "image": "emi/world02/area090/13"},
+            {"name": "world", "image": "emi/world00/area033/13"},
+            {"name": "myria", "scenario": 15, "area": 198, "battle": True},
+            {"name": "ending", "scenario": 17, "area": 199, "max_vblank": 10000},
+        ]
+        self.assertEqual(
+            story_checkpoint.ordered_gate_problems(
+                report, gates, forbid_images=["emi/battle/batl_ovr/00"]
+            ),
+            [],
+        )
+        # Out-of-order gate fails at exact divergent gate.
+        reordered = [gates[2], gates[0]]
+        errs = story_checkpoint.ordered_gate_problems(report, reordered)
+        self.assertEqual(len(errs), 1)
+        self.assertIn("camp", errs[0])
+        self.assertIn(
+            "not reached", story_checkpoint.ordered_gate_problems(report, gates[:1] * 2)[0]
+        )
+        # Deadline overrun fails.
+        tight = [{**gates[3], "max_vblank": 8000}]
+        self.assertIn("late", story_checkpoint.ordered_gate_problems(report, tight)[0])
+        # Forbidden Game Over fails.
+        bad_report = {
+            **report,
+            "image_events": [
+                *report["image_events"],
+                {"vblank": 6000, "image": "emi/battle/batl_ovr/00"},
+            ],
+        }
+        self.assertIn(
+            "forbidden image",
+            story_checkpoint.ordered_gate_problems(
+                bad_report, gates, forbid_images=["emi/battle/batl_ovr/00"]
+            )[0],
+        )
