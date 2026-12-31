@@ -608,6 +608,14 @@ void TestGameUiTextureBridgeAndCanonicalSkin()
     CHECK(skin_rcss.find("theme-midnight-slate") == std::string_view::npos);
     CHECK(skin_rcss.find("theme-warm-paper") == std::string_view::npos);
     CHECK(skin_rcss.find("theme-high-contrast") == std::string_view::npos);
+    // Modernized BOF3 classic skin guarantees drop-shadow, crisp chevrons, keycap footer, and AAA
+    // mode.
+    CHECK(skin_rcss.find("font-effect: shadow(") != std::string_view::npos);
+    CHECK(skin_rcss.find(".ui-row-chevron") != std::string_view::npos);
+    CHECK(skin_rcss.find(".ui-row-value-text") != std::string_view::npos);
+    CHECK(skin_rcss.find(".ui-keycap-chip") != std::string_view::npos);
+    CHECK(skin_rcss.find("body.high-contrast") != std::string_view::npos);
+    CHECK(skin_rcss.find("body.reduced-motion") != std::string_view::npos);
 }
 
 void TestOverlayHostSettingsAndResolutionIndependence()
@@ -680,9 +688,27 @@ void TestOverlayHostSettingsAndResolutionIndependence()
         r3.slider_fraction = 0.8F;
         r3.is_value = true;
         state.rows = {std::move(r0), std::move(r1), std::move(r2), std::move(r3)};
+        state.footer_text = "Enter: Select | Esc: Back | Tab: Category";
         host.SyncSettingsOverlay(state);
 
-        // First render builds geometry; second identical render hits dirty-generation cache.
+        // Verify zero bottom overflow across 4:3, 16:9, 16:10 handheld, and 21:9 viewports.
+        for (const ui::Vec2 vp : std::array<ui::Vec2, 4>{
+                 {{1024.0F, 768.0F}, {1280.0F, 720.0F}, {1280.0F, 800.0F}, {2560.0F, 1080.0F}}})
+        {
+            const ui::UIFrame aspect_frame = ui::MakeFrame(vp, 1.0F, {0.0F, 0.0F, 320.0F, 240.0F});
+            gui.backend->BeginFrame(aspect_frame.size);
+            (void)host.Render(*gui.backend, aspect_frame, true);
+            gui.backend->EndFrame();
+            CHECK(!host.LastFrame().vertices.empty());
+            float max_y = 0.0F;
+            for (const ui::OverlayVertex& v : host.LastFrame().vertices)
+            {
+                max_y = std::max(max_y, v.y);
+            }
+            CHECK(max_y <= vp.y + 1.0F);
+        }
+
+        // First render at 1280x720 builds geometry; second identical render hits dirty-gen cache.
         gui.backend->BeginFrame(frame.size);
         CHECK_FALSE(host.Render(*gui.backend, frame, true));
         gui.backend->EndFrame();

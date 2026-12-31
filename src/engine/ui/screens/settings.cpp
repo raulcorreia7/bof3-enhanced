@@ -1389,13 +1389,18 @@ static std::string_view TabIconClassForIndex(std::size_t idx) noexcept
 
 static ui::OverlaySettingsViewState
 BuildRmlSettingsViewState(const ui::Canvas& canvas, const ui::Model& model, const ui::MenuState& st,
-                          const ui::Layout& lay, std::string_view title, float alpha)
+                          const ui::Layout& lay, std::string_view title, float alpha,
+                          ui::Device device)
 {
     ui::OverlaySettingsViewState out{};
     out.title = std::string(title);
     out.help_bar_rect = lay.help_bar;
     out.rail_rect = lay.rail;
     out.list_frame_rect = lay.list_frame;
+    out.footer_rect = lay.footer;
+    out.footer_text = device == ui::Device::Keyboard
+                          ? "Enter: Select | Esc: Back | Left/Right: Adjust | Tab: Category"
+                          : "Confirm: Select | Cancel: Back | D-Pad: Adjust | L1/R1: Tabs";
     out.in_subpage = model.in_subpage;
     out.in_tabs = st.in_tabs;
     out.opacity = alpha;
@@ -1588,8 +1593,8 @@ void DrawMainMenuShell(OverlayState& ov)
             ov.rml_overlay_host->SetPolicy(policy);
             ov.rml_overlay_host->SetActive(true);
             const ui::Layout lay = ui::ComputeLayout(canvas, model, ov.menu, ui_theme);
-            const ui::OverlaySettingsViewState view =
-                BuildRmlSettingsViewState(canvas, model, ov.menu, lay, title, ov.menu_alpha);
+            const ui::OverlaySettingsViewState view = BuildRmlSettingsViewState(
+                canvas, model, ov.menu, lay, title, ov.menu_alpha, ActiveDevice(ov));
             ov.rml_overlay_host->SyncSettingsOverlay(view);
             ov.rml_overlay_host->Render(*ov.active_backend, canvas.Frame(), ov.window_focused);
             return;
