@@ -67,10 +67,6 @@ void CompositeFeedbackSink::StopAll() noexcept
 {
     m_rumble.StopAll();
     m_shake.StopAll();
-    if (m_audio != nullptr)
-    {
-        m_audio->SetDuckGain(1.0F);
-    }
 }
 
 } // namespace runtime

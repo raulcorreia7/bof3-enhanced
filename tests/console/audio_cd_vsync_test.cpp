@@ -620,7 +620,7 @@ void TestGameLoopResumeSite()
 
 void TestXaCreditsGetlocLZeroUnderrun()
 {
-    // Reproduce t62x Ending Credits XA streaming with async CdlGetlocL polled every 4 VBlanks:
+    // Reproduce Ending Credits XA streaming with async CdlGetlocL polled every 4 VBlanks:
     // 5 warmup ticks + 1595 NTSC ticks, silent stereo XA every 8 LBAs, filter file=5 chan=0.
     class SilentStereoXaDisc final : public IDiscSource
     {

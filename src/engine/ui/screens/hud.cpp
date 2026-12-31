@@ -1944,8 +1944,9 @@ void DrawHUDScene(const ui::Canvas& c, const HUDScene& s)
 {
     const ui::UIFrame& fr = c.Frame();
     const float margin = c.Px(kHUDMarginPx);
+    const Rect client_safe = ui::ComputeClientSafeArea(fr, ui::IsHandheldViewport(fr));
     const Rect play_safe =
-        s.touch_pad != nullptr ? ComputeTouchSafePlayRect(fr.Safe(), *s.touch_pad) : fr.Safe();
+        s.touch_pad != nullptr ? ComputeTouchSafePlayRect(client_safe, *s.touch_pad) : client_safe;
     ui::Placer placer(play_safe, c.Px(kPlacerGapPx));
     const float f = c.Px(kBaseFontPx);
     const float pad = ResolveTheme(s).HasGameStyle() ? f * 1.4F : f * kBasePadEm;

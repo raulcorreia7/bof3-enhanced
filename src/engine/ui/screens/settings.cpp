@@ -1104,7 +1104,9 @@ void ExecuteReturnToTitle(OverlayState& ov)
 void OpenSoftResetDialog(OverlayState& ov)
 {
     OpenMenuOnTab(ov, "play");
-    ov.menu.OpenDialog("Restart the game from the beginning? Unsaved progress is lost.",
+    ov.menu.OpenDialog(std::string(ov.localization.Text(
+                           "action.soft_reset.confirm",
+                           "Restart the game from the beginning? Unsaved progress is lost.")),
                        [&ov] { DispatchCommand(ov, OverlayCommand::SoftReset); });
 }
 
@@ -1390,17 +1392,32 @@ static std::string_view TabIconClassForIndex(std::size_t idx) noexcept
 static ui::OverlaySettingsViewState
 BuildRmlSettingsViewState(const ui::Canvas& canvas, const ui::Model& model, const ui::MenuState& st,
                           const ui::Layout& lay, std::string_view title, float alpha,
-                          ui::Device device)
+                          ui::Device device, const ui::Localization& localization)
 {
+    const auto loc = [&localization](std::string_view key, std::string_view fallback)
+    { return localization.Text(key, fallback); };
     ui::OverlaySettingsViewState out{};
     out.title = std::string(title);
     out.help_bar_rect = lay.help_bar;
     out.rail_rect = lay.rail;
     out.list_frame_rect = lay.list_frame;
     out.footer_rect = lay.footer;
-    out.footer_text = device == ui::Device::Keyboard
-                          ? "Enter: Select | Esc: Back | Left/Right: Adjust | Tab: Category"
-                          : "Confirm: Select | Cancel: Back | D-Pad: Adjust | L1/R1: Tabs";
+    if (device == ui::Device::Keyboard)
+    {
+        out.footer_text = std::string("Enter: ") + std::string(loc("menu.hint.select", "Select")) +
+                          " | Esc: " + std::string(loc("menu.hint.back", "Back")) +
+                          " | Left/Right: " + std::string(loc("menu.hint.adjust", "Adjust")) +
+                          " | Tab: " + std::string(loc("menu.hint.category", "Category"));
+    }
+    else
+    {
+        out.footer_text = std::string(loc("menu.hint.confirm", "Confirm")) + ": " +
+                          std::string(loc("menu.hint.select", "Select")) + " | " +
+                          std::string(loc("menu.hint.cancel", "Cancel")) + ": " +
+                          std::string(loc("menu.hint.back", "Back")) +
+                          " | D-Pad: " + std::string(loc("menu.hint.adjust", "Adjust")) +
+                          " | L1/R1: " + std::string(loc("menu.hint.tabs", "Tabs"));
+    }
     out.in_subpage = model.in_subpage;
     out.in_tabs = st.in_tabs;
     out.opacity = alpha;
@@ -1506,10 +1523,14 @@ BuildRmlSettingsViewState(const ui::Canvas& canvas, const ui::Model& model, cons
     if (st.dialog)
     {
         out.dialog_open = true;
-        out.dialog_title = "Confirm";
+        out.dialog_title = std::string(loc("menu.hint.confirm", "Confirm"));
         out.dialog_body = st.dialog_text;
-        out.dialog_cancel_label = st.dialog_labels[0].empty() ? "Cancel" : st.dialog_labels[0];
-        out.dialog_confirm_label = st.dialog_labels[1].empty() ? "Confirm" : st.dialog_labels[1];
+        out.dialog_cancel_label = st.dialog_labels[0].empty()
+                                      ? std::string(loc("menu.hint.cancel", "Cancel"))
+                                      : st.dialog_labels[0];
+        out.dialog_confirm_label = st.dialog_labels[1].empty()
+                                       ? std::string(loc("menu.hint.confirm", "Confirm"))
+                                       : st.dialog_labels[1];
         out.dialog_focused_btn = st.dialog_btn;
     }
     return out;
@@ -1593,8 +1614,9 @@ void DrawMainMenuShell(OverlayState& ov)
             ov.rml_overlay_host->SetPolicy(policy);
             ov.rml_overlay_host->SetActive(true);
             const ui::Layout lay = ui::ComputeLayout(canvas, model, ov.menu, ui_theme);
-            const ui::OverlaySettingsViewState view = BuildRmlSettingsViewState(
-                canvas, model, ov.menu, lay, title, ov.menu_alpha, ActiveDevice(ov));
+            const ui::OverlaySettingsViewState view =
+                BuildRmlSettingsViewState(canvas, model, ov.menu, lay, title, ov.menu_alpha,
+                                          ActiveDevice(ov), ov.localization);
             ov.rml_overlay_host->SyncSettingsOverlay(view);
             ov.rml_overlay_host->Render(*ov.active_backend, canvas.Frame(), ov.window_focused);
             return;

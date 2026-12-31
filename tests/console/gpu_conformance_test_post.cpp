@@ -2406,6 +2406,42 @@ void TestOffscreenOverlayScaleSwitchVisibleBackground()
     platform::gfx::SetHeadlessPresentationSize(0, 0);
 }
 
+void TestFlashGovernorXag118StrobeHold()
+{
+    platform::gfx::GPUPresentConfig cfg{};
+    cfg.flash_reduction = true;
+    constexpr std::uint64_t kMs = 1'000'000ULL;
+    const auto pulse = [&](std::uint64_t t_ms)
+    {
+        cfg.RecordFlashSample(220 * 3, false);
+        cfg.StepFlashGovernor(t_ms * kMs);
+        const float on_alpha = cfg.flash_damp_alpha;
+        cfg.StepFlashGovernor((t_ms + 32ULL) * kMs);
+        return on_alpha;
+    };
+    const float first = pulse(100ULL);
+    const float second = pulse(300ULL);
+    const float third = pulse(500ULL);
+    CHECK(first <= 1.0F);
+    CHECK(second <= 1.0F);
+    CHECK(third <= 1.0F);
+
+    // 4th onset within 1 second breaches XAG 118 (<= 3 flashes/s): strictly increases damping
+    // above single-flash max and holds >= 1.0 while the 1-second window stays full.
+    const float fourth = pulse(700ULL);
+    CHECK(fourth > first);
+    CHECK(fourth > 1.0F);
+    CHECK(cfg.flash_damp_alpha >= 1.0F);
+
+    // After the oldest onset expires past 1 second, damping decays smoothly back to 0.
+    cfg.StepFlashGovernor(1200ULL * kMs);
+    const float after_window = cfg.flash_damp_alpha;
+    CHECK(after_window < fourth);
+    cfg.StepFlashGovernor(1450ULL * kMs);
+    cfg.StepFlashGovernor(1700ULL * kMs);
+    CHECK(cfg.flash_damp_alpha == doctest::Approx(0.0F));
+}
+
 void TestPresentationPipeline()
 {
     TestFieldMotionAndResNoOp();
@@ -2452,6 +2488,7 @@ void TestPresentationPipeline()
     TestPausedItemIcon();
     TestMmpxScratchMatchesOwned();
     TestOffscreenOverlayScaleSwitchVisibleBackground();
+    TestFlashGovernorXag118StrobeHold();
 }
 
 void EmitHwBlendStack(OT_TYPE& ot, RefGPU& ref, std::uint16_t tpage, int x0, std::uint8_t r,

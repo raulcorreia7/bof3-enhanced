@@ -8,6 +8,7 @@ bundle = $(ESBUILD) --bundle --minify --format=esm --target=es2022 --banner:js='
 
 typecheck:
 	$(TSC) --noEmit -p tsconfig.json
+	$(TSC) --noEmit --strict --target es2022 --lib es2022,dom --skipLibCheck ../tools/preview.ts
 
 build:
 	$(TSC) -p tsconfig.json
