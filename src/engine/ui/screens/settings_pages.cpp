@@ -400,9 +400,9 @@ void AppendPlaySaveRows(OverlayState& ov, Settings& st, ui::PageBuilder& builder
     builder.EndGroup();
 }
 
-void AppendPlayExtras(Settings& st, ui::PageBuilder& builder)
+void AppendPlayExtras(OverlayState& ov, Settings& st, ui::PageBuilder& builder)
 {
-    builder.Group("Extras", "group:extras");
+    builder.Group(std::string(ov.localization.Text("group.extras", "Extras")), "group:extras");
     builder.LinkPage(
         "play.memory_cards", {},
         [&st] { return st.memcard_slot1.empty() ? std::string("card1.mcr") : st.memcard_slot1; });
@@ -443,10 +443,11 @@ void BuildPlayPage(ui::PageBuilder& builder, ui::MenuContext& context)
     if (!AssistsLocked(ov))
     {
         AppendPlaySaveRows(ov, st, builder);
-        AppendPlayExtras(st, builder);
+        AppendPlayExtras(ov, st, builder);
     }
     AppendLocalizedCommand(builder, ov, "action.screenshot", kShot, "action:screenshot");
-    ui::Row header = ui::Header("Leave Game");
+    ui::Row header =
+        ui::Header(std::string(ov.localization.Text("group.leave_game", "Leave Game")));
     header.id = "group:leave_game";
     builder.Add(std::move(header));
     if (HasGameSession(ov))

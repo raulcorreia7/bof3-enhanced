@@ -246,7 +246,7 @@ int WebQuickLoad(int slot)
         core::Log::Warn("web", "quick_load slot {} read failed: {}", slot, read_err);
         return -1;
     }
-    const psx::SnapshotError err = app->machine->Restore(*bytes);
+    const psx::SnapshotError err = app->machine->Restore(*bytes, /*preserve_memcards=*/true);
     if (err != psx::SnapshotError::Ok)
     {
         core::Log::Warn("web", "quick_load slot {} restore failed: err={}", slot,
@@ -835,9 +835,19 @@ void ObserveVBlank(Session& app, const runtime::Machine& machine, const runtime:
     if (!app.options.save_snapshot.empty() && app.options.frames > 0 &&
         vblank >= app.options.frames)
     {
+        constexpr std::int64_t kMaxSnapshotBoundaryWaitVBlanks = 600;
         if (!machine.CanSnapshot())
         {
-            return;
+            if (vblank < app.options.frames + kMaxSnapshotBoundaryWaitVBlanks)
+            {
+                return;
+            }
+            core::Log::Error(
+                "snapshot",
+                "snapshot boundary unavailable after {} extra VBlanks beyond frame limit {}",
+                vblank - app.options.frames, app.options.frames);
+            ShutdownSession(app, 1, "snapshot boundary unavailable before frame limit");
+            std::_Exit(1);
         }
         if (!TryWriteSaveSnapshot(app, 0))
         {
@@ -1149,13 +1159,18 @@ unsigned FastForwardSpeed(const Session& app)
     {
         return 1U;
     }
+    const bool smart_throttle = !app.options.vanilla && !app.options.unthrottled &&
+                                app.options.input_script.empty() && IsVictoryResultsActive(app);
+    if (smart_throttle)
+    {
+        return 1U;
+    }
     const unsigned turbo = TurboSpeed(app);
     if (turbo != 0U)
     {
         return turbo;
     }
-    const unsigned battle_steps =
-        (!app.options.vanilla && IsVictoryResultsActive(app)) ? 1U : app.battle_ff.ActiveSteps();
+    const unsigned battle_steps = app.battle_ff.ActiveSteps();
     return std::max({TitleLoadSpeed(app), app.overlay.FastForwardSteps(), battle_steps});
 }
 

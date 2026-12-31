@@ -398,6 +398,99 @@ struct GPUPresentConfig
     float shake_dy = 0.0F;
     float frame_flash_peak = 0.0F;
     float flash_damp_alpha = 0.0F;
+    bool flash_was_active = false;
+    std::uint64_t flash_last_update_ns = 0ULL;
+    std::array<std::uint64_t, 4U> flash_onset_ns{};
+    std::size_t flash_onset_count = 0U;
+
+    void RecordFlashSample(int peak_rgb, bool saturated_red) noexcept
+    {
+        constexpr int kFlashThreshold = 216 * 3;
+        constexpr float kChannel8MaxF = 255.0F * 3.0F;
+        if (peak_rgb >= kFlashThreshold)
+        {
+            frame_flash_peak =
+                std::max(frame_flash_peak, static_cast<float>(peak_rgb) / kChannel8MaxF);
+        }
+        else if (saturated_red)
+        {
+            constexpr float kRedFlashDampStrength = 0.85F;
+            frame_flash_peak = std::max(frame_flash_peak, kRedFlashDampStrength);
+        }
+    }
+
+    void StepFlashGovernor(std::uint64_t now_ns) noexcept
+    {
+        if (!flash_reduction)
+        {
+            flash_damp_alpha = 0.0F;
+            flash_was_active = false;
+            flash_onset_count = 0U;
+            flash_last_update_ns = 0ULL;
+            frame_flash_peak = 0.0F;
+            return;
+        }
+        constexpr std::uint64_t kOneSecondNs = 1'000'000'000ULL;
+        constexpr float kWallClockDecayPerSec = 4.5F;
+        constexpr float kStrobeGovernorMinDamp = 0.78F;
+        const float dt_sec =
+            flash_last_update_ns > 0ULL && now_ns >= flash_last_update_ns
+                ? std::min(0.25F, static_cast<float>(now_ns - flash_last_update_ns) * 1.0e-9F)
+                : (1.0F / 60.0F);
+        flash_last_update_ns = now_ns;
+        std::size_t kept = 0U;
+        for (std::size_t i = 0U; i < flash_onset_count; ++i)
+        {
+            if (now_ns >= flash_onset_ns[i] && (now_ns - flash_onset_ns[i]) <= kOneSecondNs)
+            {
+                flash_onset_ns[kept++] = flash_onset_ns[i];
+            }
+        }
+        flash_onset_count = kept;
+        const bool active_now = frame_flash_peak > 0.0F;
+        if (active_now && !flash_was_active)
+        {
+            if (flash_onset_count < flash_onset_ns.size())
+            {
+                flash_onset_ns[flash_onset_count++] = now_ns;
+            }
+            else
+            {
+                for (std::size_t i = 1U; i < flash_onset_ns.size(); ++i)
+                {
+                    flash_onset_ns[i - 1U] = flash_onset_ns[i];
+                }
+                flash_onset_ns.back() = now_ns;
+            }
+        }
+        flash_was_active = active_now;
+        if (active_now)
+        {
+            const float target = flash_onset_count >= 3U
+                                     ? std::max(frame_flash_peak, kStrobeGovernorMinDamp)
+                                     : frame_flash_peak;
+            flash_damp_alpha = std::max(flash_damp_alpha, target);
+        }
+        else
+        {
+            flash_damp_alpha = std::max(0.0F, flash_damp_alpha - (kWallClockDecayPerSec * dt_sec));
+        }
+        frame_flash_peak = 0.0F;
+    }
+
+    static void ClampShakeAxis(int& origin, int& extent, int tex_extent, int shift) noexcept
+    {
+        const int need = std::abs(shift);
+        const int slack = std::min(origin, std::max(0, tex_extent - (origin + extent)));
+        if (need > slack && extent > 8)
+        {
+            const int trim = std::min(need - slack, (extent - 8) / 2);
+            origin += trim;
+            extent -= trim * 2;
+        }
+        origin = core::math::Clamp(origin + shift, 0, std::max(0, tex_extent - extent));
+    }
+
     SDL_Rect last_dst_rect{0, 0, 0, 0};
     float last_src_x0 = 0.0F;
     float last_src_y0 = 0.0F;

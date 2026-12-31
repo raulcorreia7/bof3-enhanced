@@ -1135,27 +1135,25 @@ AspectMode ResolvePresentAspectMode(const GPUContext& gpu, const PresentSourceSp
 SDL_Rect ApplyPresentShake(const PresentSourceSpec& src, SDL_Rect& src_rect,
                            const PresentRect& dst_base, bool is_rgb24) noexcept
 {
-    float shake_dx = ActiveGPU().present.shake_dx;
-    const float shake_dy = ActiveGPU().present.shake_dy;
-    const float disp_w_f = static_cast<float>(std::max(1, src.disp_w));
-    if (!is_rgb24 && !ActiveGPU().present.debug_show_vram && src.tex_w > 0U &&
-        std::cmp_less(src_rect.w, src.tex_w) && shake_dx != 0.0F)
+    const float dx = ActiveGPU().present.shake_dx;
+    const float dy = ActiveGPU().present.shake_dy;
+    if (dx == 0.0F && dy == 0.0F)
     {
-        const float src_w_f = static_cast<float>(std::max(1, src_rect.w));
-        const int src_shift_x = static_cast<int>(std::lround(-shake_dx * (src_w_f / disp_w_f)));
-        const int max_src_x = static_cast<int>(src.tex_w) - src_rect.w;
-        const int shifted_src_x = core::math::Clamp(src_rect.x + src_shift_x, 0, max_src_x);
-        const float consumed_dx =
-            static_cast<float>(shifted_src_x - src_rect.x) * (disp_w_f / src_w_f);
-        src_rect.x = shifted_src_x;
-        shake_dx += consumed_dx;
+        return {dst_base.x, dst_base.y, dst_base.w, dst_base.h};
     }
-    const float disp_h_f = static_cast<float>(std::max(1, src.disp_h));
-    const int shake_px_x =
-        static_cast<int>(std::lround(shake_dx * (static_cast<float>(dst_base.w) / disp_w_f)));
-    const int shake_px_y =
-        static_cast<int>(std::lround(shake_dy * (static_cast<float>(dst_base.h) / disp_h_f)));
-    return {dst_base.x + shake_px_x, dst_base.y + shake_px_y, dst_base.w, dst_base.h};
+    const float dw = static_cast<float>(std::max(1, src.disp_w));
+    const float dh = static_cast<float>(std::max(1, src.disp_h));
+    if (!is_rgb24 && !ActiveGPU().present.debug_show_vram && src.tex_w > 0U && src.tex_h > 0U)
+    {
+        const int sx = static_cast<int>(std::lround(-dx * (static_cast<float>(src_rect.w) / dw)));
+        const int sy = static_cast<int>(std::lround(-dy * (static_cast<float>(src_rect.h) / dh)));
+        ActiveGPU().present.ClampShakeAxis(src_rect.x, src_rect.w, static_cast<int>(src.tex_w), sx);
+        ActiveGPU().present.ClampShakeAxis(src_rect.y, src_rect.h, static_cast<int>(src.tex_h), sy);
+        return {dst_base.x, dst_base.y, dst_base.w, dst_base.h};
+    }
+    return {dst_base.x + static_cast<int>(std::lround(dx * (static_cast<float>(dst_base.w) / dw))),
+            dst_base.y + static_cast<int>(std::lround(dy * (static_cast<float>(dst_base.h) / dh))),
+            dst_base.w, dst_base.h};
 }
 
 void RecordPresentedSourceRect(GPUContext& gpu, const PresentSourceSpec& src,
@@ -1347,7 +1345,23 @@ void PresentToSwapchain(FrameCommands cmd, SDL_GPUTexture* swapchain,
         BlitDisplayToSwapchain(cmd, swapchain, target_fmt, sc_w, sc_h, rgb24);
         BlitCompareRefLeftSlice(cmd, swapchain, sc_w, sc_h);
     }
-    RenderSwapchainOverlay(cmd, swapchain);
+    SDL_GPUCommandBuffer* overlay_cmd = cmd;
+    if (!gpu.res.window_claim && gpu.overlay_hooks != nullptr && gpu.res.cmd == overlay_cmd &&
+        gpu.res.device)
+    {
+        // Offscreen UI texture creation can trigger SDL Vulkan allocator defragmentation on an
+        // internal command buffer. Submit pending scene transitions first so newly created/cycled
+        // images are no longer UNDEFINED before overlay texture sync runs (device.cpp:925-937).
+        auto* next = SDL_AcquireGPUCommandBuffer(gpu.res.device.get());
+        if (next == nullptr)
+        {
+            return;
+        }
+        SubmitCmd();
+        gpu.res.cmd = next;
+        overlay_cmd = next;
+    }
+    RenderSwapchainOverlay(overlay_cmd, swapchain);
 }
 
 void PreparePausedTargets(const RasterSettings& applied)
@@ -1471,25 +1485,10 @@ SDL_GPUTexture* EnsureCompositeTexture(unsigned w, unsigned h, SDL_GPUTextureFor
 
 void UpdateFlashDamping()
 {
-    if (ActiveGPU().present.flash_reduction)
-    {
-        constexpr float kFlashDecayPerFrame = 0.08F;
-        if (ActiveGPU().present.frame_flash_peak > 0.0F)
-        {
-            ActiveGPU().present.flash_damp_alpha = std::max(ActiveGPU().present.flash_damp_alpha,
-                                                            ActiveGPU().present.frame_flash_peak);
-        }
-        else
-        {
-            ActiveGPU().present.flash_damp_alpha =
-                std::max(0.0F, ActiveGPU().present.flash_damp_alpha - kFlashDecayPerFrame);
-        }
-    }
-    else
-    {
-        ActiveGPU().present.flash_damp_alpha = 0.0F;
-    }
-    ActiveGPU().present.frame_flash_peak = 0.0F;
+    const std::uint64_t freq = std::max<std::uint64_t>(1ULL, SDL_GetPerformanceFrequency());
+    const auto now_ns = static_cast<std::uint64_t>(
+        (static_cast<double>(SDL_GetPerformanceCounter()) / static_cast<double>(freq)) * 1.0e9);
+    ActiveGPU().present.StepFlashGovernor(now_ns);
 }
 
 bool HasVisibleSwapchain() noexcept

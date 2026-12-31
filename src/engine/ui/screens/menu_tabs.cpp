@@ -1574,18 +1574,19 @@ std::size_t SetMenuFooterHints(std::span<HintSpec, kMaxMenuFooterHints> hints, c
 void LocalizeFooterHints(const DrawCtx& ctx, std::span<HintSpec> hints)
 {
     static constexpr auto kLabels = std::to_array<std::pair<std::string_view, std::string_view>>({
-        {"Select", "menu.hint.select"}, {"Toggle", "menu.hint.toggle"},
-        {"Choose", "menu.hint.choose"}, {"Edit", "menu.hint.edit"},
-        {"Expand", "menu.hint.expand"}, {"Collapse", "menu.hint.collapse"},
-        {"Coarse", "menu.hint.coarse"}, {"Accelerate", "menu.hint.accelerate"},
-        {"Back", "menu.hint.back"},     {"Move", "menu.hint.move"},
-        {"Tabs", "menu.hint.tabs"},     {"Change", "menu.hint.change"},
-        {"Open", "menu.hint.open"},     {"Done", "menu.hint.done"},
-        {"Adjust", "menu.hint.adjust"}, {"Browse", "menu.hint.browse"},
-        {"Cancel", "menu.hint.cancel"}, {"Confirm", "menu.hint.confirm"},
-        {"Load", "menu.hint.load"},     {"Save", "menu.hint.save"},
-        {"Delete", "menu.hint.delete"}, {"Action", "menu.hint.action"},
-        {"Search", "menu.hint.search"}, {"Unbind", "menu.hint.unbind"},
+        {"Select", "menu.hint.select"},     {"Toggle", "menu.hint.toggle"},
+        {"Choose", "menu.hint.choose"},     {"Edit", "menu.hint.edit"},
+        {"Expand", "menu.hint.expand"},     {"Collapse", "menu.hint.collapse"},
+        {"Coarse", "menu.hint.coarse"},     {"Accelerate", "menu.hint.accelerate"},
+        {"Back", "menu.hint.back"},         {"Move", "menu.hint.move"},
+        {"Tabs", "menu.hint.tabs"},         {"Change", "menu.hint.change"},
+        {"Open", "menu.hint.open"},         {"Done", "menu.hint.done"},
+        {"Adjust", "menu.hint.adjust"},     {"Browse", "menu.hint.browse"},
+        {"Cancel", "menu.hint.cancel"},     {"Confirm", "menu.hint.confirm"},
+        {"Load", "menu.hint.load"},         {"Save", "menu.hint.save"},
+        {"Delete", "menu.hint.delete"},     {"Action", "menu.hint.action"},
+        {"Search", "menu.hint.search"},     {"Unbind", "menu.hint.unbind"},
+        {"Category", "menu.hint.category"},
     });
     const std::span labels(kLabels);
     for (auto& hint : hints)

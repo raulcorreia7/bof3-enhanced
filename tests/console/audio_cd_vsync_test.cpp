@@ -618,6 +618,89 @@ void TestGameLoopResumeSite()
     ShutdownKernel();
 }
 
+void TestXaCreditsGetlocLZeroUnderrun()
+{
+    // Reproduce t62x Ending Credits XA streaming with async CdlGetlocL polled every 4 VBlanks:
+    // 5 warmup ticks + 1595 NTSC ticks, silent stereo XA every 8 LBAs, filter file=5 chan=0.
+    class SilentStereoXaDisc final : public IDiscSource
+    {
+    public:
+        std::optional<DiscFile> Find(std::string_view) override { return std::nullopt; }
+
+        bool ReadSector(std::uint32_t lba, std::uint8_t* dst2352) override
+        {
+            std::memset(dst2352, 0, CdDrive::kRawSectorBytes);
+            dst2352[15] = 2U; // Mode 2 Form 2
+            dst2352[16] = 5U; // file
+            dst2352[17] = static_cast<std::uint8_t>(lba % 8U); // channel
+            dst2352[18] = 0x64U; // audio (0x04) + realtime (0x40) + form2 (0x20)
+            dst2352[19] = 0x01U; // stereo 37.8 kHz 4-bit ADPCM
+            dst2352[20] = dst2352[16];
+            dst2352[21] = dst2352[17];
+            dst2352[22] = dst2352[18];
+            dst2352[23] = dst2352[19];
+            return true;
+        }
+
+        std::string Describe() const override { return "silent-stereo-xa"; }
+    };
+
+    const auto run_stream = [](bool poll_getlocl)
+    {
+        SilentStereoXaDisc disc;
+        auto xa = std::make_unique<XaDecoder>();
+        CdDrive drive;
+        drive.AttachDisc(disc);
+        drive.SetXaDecoder(xa.get());
+        std::uint8_t mode = CdlModeRT | CdlModeSF | CdlModeSpeed;
+        CHECK(drive.ControlWrite(CdlSetmode, &mode, nullptr) == 0);
+        std::uint8_t filter[2] = {5U, 0U};
+        CHECK(drive.ControlWrite(CdlSetfilter, filter, nullptr) == 0);
+        CdlLOC start{0U, 2U, 0U, 0U};
+        CHECK(drive.ControlWrite(CdlSetloc, reinterpret_cast<std::uint8_t*>(&start), nullptr) == 0);
+        CHECK(drive.ControlWrite(CdlReadS, nullptr, nullptr) == 0);
+
+        for (int i = 0; i < 5; ++i)
+        {
+            drive.DeliverSectors(CdDrive::kFastLoadSectorsPerFrame, false);
+        }
+        std::array<std::int16_t, 2048> pcm{};
+        std::uint64_t frac_num = 0ULL;
+        constexpr std::uint64_t kFramesPerSec = 44100ULL;
+        constexpr std::uint64_t kNtscDen = 5994ULL;
+        constexpr std::uint64_t kNtscNum = 100ULL;
+        int short_pulls = 0;
+        std::size_t missing_frames = 0U;
+        for (int tick = 0; tick < 1595; ++tick)
+        {
+            if (poll_getlocl && (tick % 4) == 0)
+            {
+                std::uint8_t loc_res[8]{};
+                CHECK(drive.ControlWrite(CdlGetlocL, nullptr, loc_res, true) == 0);
+            }
+            drive.DeliverSectors(CdDrive::kFastLoadSectorsPerFrame, false);
+            frac_num += kFramesPerSec * kNtscNum;
+            const auto want = static_cast<std::size_t>(frac_num / kNtscDen);
+            frac_num %= kNtscDen;
+            const std::size_t got = xa->PullSamples(pcm.data(), want);
+            if (got < want)
+            {
+                ++short_pulls;
+                missing_frames += (want - got);
+            }
+        }
+        return std::tuple{drive.HeadLba(), short_pulls, missing_frames};
+    };
+
+    const auto [head_none, short_none, miss_none] = run_stream(false);
+    const auto [head_poll, short_poll, miss_poll] = run_stream(true);
+    CHECK(short_none == 0);
+    CHECK(miss_none == 0U);
+    CHECK(short_poll == 0);
+    CHECK(miss_poll == 0U);
+    CHECK(head_poll == head_none);
+}
+
 void TestDeterministicVSync()
 {
     ResetVSyncState();
@@ -655,6 +738,7 @@ int RunAudioCdVsyncTest()
     TestCdSeekSpinUpAndAsyncRead();
     TestCdReadSnapshot();
     TestFastCdBurstCapAndBackpressure();
+    TestXaCreditsGetlocLZeroUnderrun();
     TestDeterministicVSync();
     TestGameLoopResumeSite();
     return 0;

@@ -983,17 +983,25 @@ bool IsHandheldViewport(const UIFrame& frame) noexcept
 
 Rect ComputeClientSafeArea(const UIFrame& frame, bool handheld) noexcept
 {
-    constexpr float kHandheldSafeInsetFrac = 0.05F; // SMPTE ST 2046-1 90% Title Safe.
-    constexpr float kDesktopSafeInsetFrac = 0.035F; // SMPTE ST 2046-1 93% Action Safe.
+    (void)handheld;
+    constexpr float kTitleSafeInsetFrac = 0.05F; // SMPTE ST 2046-1 90% Title Safe per side.
+    constexpr float kUltrawideClampAspect = 16.0F / 9.0F;
     // Strictly derived from client/platform frame dimensions (never frame.game / internal_res).
     const Rect base_safe = frame.Safe();
-    const float inset_frac = handheld ? kHandheldSafeInsetFrac : kDesktopSafeInsetFrac;
-    const Rect smpte{frame.size.x * inset_frac, frame.size.y * inset_frac,
-                     frame.size.x * (1.0F - inset_frac), frame.size.y * (1.0F - inset_frac)};
-    const float x0 = std::max(base_safe.x0, smpte.x0);
-    const float y0 = std::max(base_safe.y0, smpte.y0);
-    const float x1 = std::min(base_safe.x1, smpte.x1);
-    const float y1 = std::min(base_safe.y1, smpte.y1);
+    float x0 = std::max(base_safe.x0, frame.size.x * kTitleSafeInsetFrac);
+    float y0 = std::max(base_safe.y0, frame.size.y * kTitleSafeInsetFrac);
+    float x1 = std::min(base_safe.x1, frame.size.x * (1.0F - kTitleSafeInsetFrac));
+    float y1 = std::min(base_safe.y1, frame.size.y * (1.0F - kTitleSafeInsetFrac));
+    // Clamp ultrawide (>16:9) HUD envelope to a centered 16:9 safe box while world stays
+    // full-bleed.
+    if (frame.size.y > 0.0F && (frame.size.x / frame.size.y) > (kUltrawideClampAspect + 0.05F))
+    {
+        const float max_hud_w =
+            frame.size.y * kUltrawideClampAspect * (1.0F - (2.0F * kTitleSafeInsetFrac));
+        const float center_x = frame.size.x * 0.5F;
+        x0 = std::max(x0, center_x - (max_hud_w * 0.5F));
+        x1 = std::min(x1, center_x + (max_hud_w * 0.5F));
+    }
     if (x1 - x0 > 1.0F && y1 - y0 > 1.0F)
     {
         return {x0, y0, x1, y1};

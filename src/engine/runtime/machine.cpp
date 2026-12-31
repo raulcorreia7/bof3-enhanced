@@ -793,8 +793,18 @@ bool RestoreVideo(const psx::SnapshotReader& reader, psx::IVideo& video)
     return vram && gpu && video.RestoreSnapshot(vram->data, gpu->data);
 }
 
-bool RestoreHardwareChunks(const psx::SnapshotReader& reader, psx::Console& console)
+bool RestoreHardwareChunks(const psx::SnapshotReader& reader, psx::Console& console,
+                           bool preserve_memcards)
 {
+    const bool memcard_ok = preserve_memcards
+                                ? [&console]()
+                                {
+                                    console.memcards.CloseOpenHandles();
+                                    return console.memcards.FlushDirty();
+                                }()
+                                : RestoreChunk(reader, psx::kChunkMemCard,
+                                               [&console](auto bytes)
+                                               { return console.memcards.RestoreSnapshot(bytes); });
     return RestoreChunk(reader, psx::kChunkLowRam, psx::RestoreConsoleLowGuestRam) &&
            RestoreChunk(reader, psx::kChunkGPUExt, psx::RestoreGPUGlobalsSnapshot) &&
            RestoreChunk(reader, psx::kChunkSPU, psx::RestoreSPUSnapshot) &&
@@ -802,9 +812,7 @@ bool RestoreHardwareChunks(const psx::SnapshotReader& reader, psx::Console& cons
            RestoreChunk(reader, psx::kChunkCd, psx::RestoreCdSnapshot) &&
            RestoreChunk(reader, psx::kChunkXa,
                         [&console](auto bytes) { return console.xa.RestoreSnapshot(bytes); }) &&
-           RestoreChunk(reader, psx::kChunkMemCard, [&console](auto bytes)
-                        { return console.memcards.RestoreSnapshot(bytes); }) &&
-           RestoreChunk(reader, psx::kChunkKernel, psx::RestoreVSyncSnapshot);
+           memcard_ok && RestoreChunk(reader, psx::kChunkKernel, psx::RestoreVSyncSnapshot);
 }
 
 struct RestorePlan
@@ -1427,7 +1435,7 @@ constexpr RngMode ResolveRestoredRngMode(psx::RngBackend backend, RngMode curren
 
 } // namespace
 
-psx::SnapshotError Machine::Restore(std::span<const std::uint8_t> bytes)
+psx::SnapshotError Machine::Restore(std::span<const std::uint8_t> bytes, bool preserve_memcards)
 {
     psx::DrainSPUWorker();
     if (!CanSnapshot())
@@ -1463,7 +1471,7 @@ psx::SnapshotError Machine::Restore(std::span<const std::uint8_t> bytes)
         return StopAfterFailedRestore();
     }
     m_impl->overlays.RestoreInstalledImages(plan.records);
-    if (!RestoreHardwareChunks(reader, m_impl->console))
+    if (!RestoreHardwareChunks(reader, m_impl->console, preserve_memcards))
     {
         return StopAfterFailedRestore();
     }

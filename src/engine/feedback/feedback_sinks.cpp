@@ -1,6 +1,7 @@
 #include "engine/feedback/feedback_sinks.h"
 
 #include "engine/input/host_input.h"
+#include "engine/platform/audio/null_audio.h"
 #include "engine/platform/video/video.h"
 
 #include <cstdint>
@@ -54,10 +55,22 @@ void CompositeFeedbackSink::SetShake(float dx_norm, float dy_norm) noexcept
     m_shake.SetShake(dx_norm, dy_norm);
 }
 
+void CompositeFeedbackSink::SetAudioDuckGain(float gain) noexcept
+{
+    if (m_audio != nullptr)
+    {
+        m_audio->SetDuckGain(gain);
+    }
+}
+
 void CompositeFeedbackSink::StopAll() noexcept
 {
     m_rumble.StopAll();
     m_shake.StopAll();
+    if (m_audio != nullptr)
+    {
+        m_audio->SetDuckGain(1.0F);
+    }
 }
 
 } // namespace runtime

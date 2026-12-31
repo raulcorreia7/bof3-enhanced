@@ -117,10 +117,9 @@ wait vblanks 16
 # A surviving party member may still need a command. Keep defending until defeat.
 press down cross every 32 until image emi/battle/batl_ovr/00 timeout 2000
 wait image emi/battle/batl_ovr/00 timeout 2000
-# Capture the fully drawn Game Over screen after the defeat fade. Keep the 750-frame wait before Start.
-wait vblanks 600
+# Capture the fully drawn Game Over defeat mural at +750 (luma ~25) while keeping Start at +750.
+wait vblanks 750
 shot game_over
-wait vblanks 150
 hold start for 30
 wait vblanks 650
 
@@ -141,6 +140,8 @@ hold cross for 12
 wait vblanks 90
 hold cross for 12
 wait vblanks 600
+shot load_card_picker
+wait vblanks 960
 shot loaded_camp
 expect image emi/world02/area096/13 loaded
 expect image emi/battle/batl_ovr/00 loaded

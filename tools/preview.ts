@@ -1,17 +1,17 @@
 "use strict";
 
-const $ = id => document.getElementById(id);
-const show = (id, on) => {
+const $ = (id: string): any => document.getElementById(id);
+const show = (id: string, on: boolean) => {
   $(id).hidden = !on;
 };
-const text = (id, message) => {
+const text = (id: string, message: string) => {
   $(id).textContent = message;
 };
-const pressed = (button, on) => button.setAttribute("aria-pressed", String(on));
-const label = i => (i ? "B" : "A");
-const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
-function accessKey() {
-  const local = document.querySelector("meta[name=preview]").content;
+const pressed = (button: Element, on: boolean) => button.setAttribute("aria-pressed", String(on));
+const label = (i: number) => (i ? "B" : "A");
+const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
+function accessKey(): string {
+  const local = (document.querySelector("meta[name=preview]") as HTMLMetaElement | null)?.content || "";
   if (local) return local;
   if (location.hash.startsWith("#key=")) {
     const key = location.hash.slice(5);
@@ -64,7 +64,8 @@ const base = {
   widescreen: "auto",
   motion_interpolation: "smooth",
 };
-const studies = [
+type StudyRow = [string, string, string, Record<string, string>, Record<string, string>, string, string?];
+const studies: StudyRow[] = [
   [
     "Scene lighting",
     "Vanilla to Diorama",
@@ -197,18 +198,18 @@ const studies = [
   ],
 ];
 
-function node(tag, name = "", content) {
+function node(tag: string, name = "", content?: string): any {
   const el = document.createElement(tag);
   if (name) el.className = name;
   if (content !== undefined) el.textContent = content;
   return el;
 }
-function choices(el, pairs, selected) {
-  el.replaceChildren(...pairs.map(([value, name]) => new Option(name, value)));
-  if (selected !== undefined) el.value = selected;
+function choices(el: HTMLSelectElement, pairs: Array<[string | number, string]>, selected?: string | number): HTMLSelectElement {
+  el.replaceChildren(...pairs.map(([value, name]) => new Option(name, String(value))));
+  if (selected !== undefined) el.value = String(selected);
   return el;
 }
-function pick(pairs, selected, title, change) {
+function pick(pairs: Array<[string | number, string]>, selected: string | number | undefined, title: string, change: (value: string) => void): HTMLSelectElement {
   const el = choices(node("select"), pairs, selected);
   el.setAttribute("aria-label", title);
   el.onchange = () => change(el.value);
@@ -399,7 +400,7 @@ async function resolve() {
     settingRows();
     modRows();
     if (focus)
-      document.querySelector('[aria-label="' + CSS.escape(focus) + '"]')?.focus({ preventScroll: true });
+      (document.querySelector('[aria-label="' + CSS.escape(focus) + '"]') as HTMLElement | null)?.focus({ preventScroll: true });
   } catch (e) {
     if (id === resolved) fail(e);
   }
@@ -777,7 +778,7 @@ let pair = [],
   focusX = 0.5,
   focusY = 0.5,
   region,
-  lastLayer = "",
+  lastLayer: string | number = "",
   lastMeasure = "";
 const buffer = (w, h) => {
   const canvas = node("canvas");
@@ -1027,7 +1028,7 @@ async function saveMovie() {
   try {
     if (sound) {
       // Only a private game mix enters this stream. No microphone, speaker or desktop capture.
-      audio = new AudioContext({sinkId: {type: "none"}});
+      audio = new AudioContext({ sinkId: { type: "none" } } as AudioContextOptions);
       await recordingReady(audio.resume(), "The browser blocked audio. Click Save video or turn off effects audio.");
       const bus = audio.createMediaStreamDestination();
       source = audio.createBufferSource();
@@ -1336,10 +1337,11 @@ async function loadBench(file, i) {
   const rows = JSON.parse(await file.text());
   if (!Array.isArray(rows) || rows.length > 1000) throw Error("Expected a bench.py summary.");
   const items = rows.filter(r => !r.skipped && !r.exit_code && typeof r.scenario === "string" && r.aggregate);
-  const series = new Set();
+  const series = new Set<string>();
   for (const sample of [...items, ...(summaries[1 - i]?.items || [])]) {
-    for (const [name, v] of Object.entries(sample.aggregate)) {
-      if (!Number.isFinite(v?.median) || v.median < 0) throw Error("Expected finite nonnegative medians.");
+    for (const [name, raw] of Object.entries(sample.aggregate)) {
+      const v = raw as { median?: number } | null;
+      if (!Number.isFinite(v?.median) || (v?.median ?? -1) < 0) throw Error("Expected finite nonnegative medians.");
       series.add(name);
     }
   }
@@ -1421,7 +1423,7 @@ function navigate() {
   film.style.filter = "";
   text("error", "");
   text("stale", "");
-  for (const a of document.querySelectorAll("nav a")) {
+  for (const a of Array.from(document.querySelectorAll<HTMLAnchorElement>("nav a"))) {
     if (a.hash === "#" + page) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
   }
@@ -1521,7 +1523,7 @@ function stagePosition() {
   text("stageCount", length ? selectedIndex + 1 + " / " + length : "No match");
 }
 
-function sceneOptions(selected) {
+function sceneOptions(selected?: string | number) {
   const source = $("sceneSource").value;
   const query = $("stageSearch").value.trim().toLowerCase();
   const matches = Object.entries(data.scenes)
@@ -1550,7 +1552,7 @@ function bind() {
     sceneOptions();
     change();
   };
-  for (const [id, step] of [["stageBack", -1], ["stageNext", 1]]) {
+  for (const [id, step] of [["stageBack", -1], ["stageNext", 1]] as Array<[string, number]>) {
     $(id).onclick = () => {
       $("route").selectedIndex += step;
       stagePosition();
@@ -1572,8 +1574,8 @@ function bind() {
     sequenceLimit();
     change();
   };
-  const groups = new Set(data.settings.map(s => s.section.split(".")[0]));
-  choices($("category"), [["", "All sections"], ...Array.from(groups, s => [s, s])]);
+  const groups = new Set<string>(data.settings.map((s: any) => String(s.section.split(".")[0])));
+  choices($("category"), [["", "All sections"], ...Array.from(groups, (s): [string, string] => [s, s])]);
   $("category").onchange = settingRows;
   $("filter").oninput = settingRows;
   $("changed").onclick = () => {
@@ -1602,10 +1604,10 @@ function bind() {
   };
   $("replay").onclick = render;
   $("renderFx").onclick = render;
-  const fxGroups = Array.from(new Set(data.effects.map(d => d.group))).sort();
+  const fxGroups: string[] = Array.from(new Set<string>(data.effects.map((d: any) => String(d.group)))).sort();
   choices($("fxGroup"), [
     ["", "All types"],
-    ...fxGroups.map(g => [g, g + " · " + data.effects.filter(d => d.group === g).length]),
+    ...fxGroups.map((g): [string, string] => [g, g + " · " + data.effects.filter((d: any) => d.group === g).length]),
   ]);
   $("fxGroup").onchange = fxRows;
   $("fxQuery").oninput = fxRows;

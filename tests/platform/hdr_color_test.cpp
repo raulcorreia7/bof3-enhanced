@@ -81,6 +81,29 @@ TEST_CASE("hdr_color: paper-white UI preservation and HDR bloom headroom")
                                      TonemapMode::Aces);
     CHECK(sdr[0] >= 0.0F);
     CHECK(sdr[0] <= 1.0F);
+
+    // Retro-faithful None mode: exact identity in-gamut [0, 1] and hue-preserving rolloff > 1.0.
+    const auto dark_gray = ApplyTonemap({0.015F, 0.015F, 0.015F}, TonemapMode::None, 1.0F);
+    CHECK(dark_gray[0] == doctest::Approx(0.015F));
+    const auto white_sdr = ApplyTonemap({1.0F, 1.0F, 1.0F}, TonemapMode::None, 1.0F);
+    CHECK(white_sdr[0] == doctest::Approx(1.0F));
+    const auto hot_orange = ApplyTonemap({2.0F, 1.0F, 0.2F}, TonemapMode::None, 1.0F);
+    CHECK(hot_orange[0] == doctest::Approx(1.0F));
+    CHECK(hot_orange[1] > 0.5F);
+    CHECK(hot_orange[1] < 1.0F);
+    CHECK(hot_orange[2] < hot_orange[1]);
+
+    // Shoulder-only KhronosPbrNeutral preserves dark pixel-art tones (no -0.04 Fresnel toe crush)
+    // and smoothly compresses highlights above 0.76.
+    const auto neutral_dark =
+        ApplyTonemap({0.015F, 0.015F, 0.015F}, TonemapMode::KhronosPbrNeutral, 1.0F);
+    CHECK(neutral_dark[0] == doctest::Approx(0.015F));
+    const auto neutral_mid =
+        ApplyTonemap({0.76F, 0.50F, 0.25F}, TonemapMode::KhronosPbrNeutral, 1.0F);
+    CHECK(neutral_mid[0] == doctest::Approx(0.76F));
+    const auto neutral_hi = ApplyTonemap({3.0F, 3.0F, 3.0F}, TonemapMode::KhronosPbrNeutral, 1.0F);
+    CHECK(neutral_hi[0] > 0.85F);
+    CHECK(neutral_hi[0] < 1.0F);
 }
 
 TEST_CASE("companion brightmap suffixes and shadow/reflection render overrides")

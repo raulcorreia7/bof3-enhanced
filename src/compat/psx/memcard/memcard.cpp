@@ -431,6 +431,39 @@ bool DiskCardStore::Write(int port, std::span<const std::uint8_t> data)
     return true;
 }
 
+bool DiskCardStore::Quarantine(int port)
+{
+    const std::filesystem::path target = CardPath(port);
+    if (target.empty() || !core::fs::Exists(target))
+    {
+        return false;
+    }
+    const std::int64_t ts = core::os::WallClockSecondsPlatform();
+    for (int attempt = 0; attempt < 32; ++attempt)
+    {
+        const std::filesystem::path backup =
+            attempt == 0
+                ? std::filesystem::path(target.string() + ".corrupt." + std::to_string(ts) + ".bak")
+                : std::filesystem::path(target.string() + ".corrupt." + std::to_string(ts) + "." +
+                                        std::to_string(attempt) + ".bak");
+        if (core::fs::Exists(backup))
+        {
+            continue;
+        }
+        std::error_code ec;
+        std::filesystem::rename(target, backup, ec);
+        if (!ec)
+        {
+            core::Log::Warn("memcard", R"(quarantined malformed card "{}" to "{}")",
+                            target.string(), backup.string());
+            return true;
+        }
+    }
+    core::Log::Warn("memcard", R"(cannot quarantine malformed card "{}"; writes blocked)",
+                    target.string());
+    return false;
+}
+
 void MemoryCards::CloseFiles(int port_filter) noexcept
 {
     for (OpenFile& file : m_files)
@@ -442,9 +475,20 @@ void MemoryCards::CloseFiles(int port_filter) noexcept
     }
 }
 
+void MemoryCards::CloseOpenHandles() noexcept
+{
+    CloseFiles(-1);
+    m_search = SearchState{};
+    m_suppress_new = false;
+}
+
 bool MemoryCards::PersistCard(int port)
 {
     CardImage& card = m_cards[static_cast<std::size_t>(port)];
+    if (card.persist_blocked)
+    {
+        return false;
+    }
     if (m_store != nullptr && !m_store->Write(port, card.data))
     {
         return false;
@@ -453,9 +497,11 @@ bool MemoryCards::PersistCard(int port)
     return true;
 }
 
-bool MemoryCards::TryLoadCardFromStore(int port, CardImage& card, bool& card_exists) const
+bool MemoryCards::TryLoadCardFromStore(int port, CardImage& card, bool& card_exists,
+                                       bool& malformed) const
 {
     card_exists = false;
+    malformed = false;
     std::vector<std::uint8_t> bytes;
     const CardReadStatus status =
         m_store != nullptr ? m_store->Read(port, bytes) : CardReadStatus::Missing;
@@ -470,6 +516,7 @@ bool MemoryCards::TryLoadCardFromStore(int port, CardImage& card, bool& card_exi
     }
     if (bytes.size() != card.data.size())
     {
+        malformed = true;
         core::Log::Warn("memcard",
                         "card {} has unexpected size {} (expected {}); using a blank card",
                         port + 1, bytes.size(), card.data.size());
@@ -478,11 +525,13 @@ bool MemoryCards::TryLoadCardFromStore(int port, CardImage& card, bool& card_exi
     core::memory::MemoryCopy(card.data.data(), bytes.data(), card.data.size());
     if (!VerifyHeader(card.data))
     {
+        malformed = true;
         core::Log::Warn("memcard", "card {} has an invalid header; using a blank card", port + 1);
         return false;
     }
     card.loaded = true;
     card.dirty = false;
+    card.persist_blocked = false;
     return true;
 }
 
@@ -494,16 +543,30 @@ void MemoryCards::EnsureCardLoaded(int port)
         return;
     }
     bool card_exists = false;
-    if (TryLoadCardFromStore(port, card, card_exists))
+    bool malformed = false;
+    if (TryLoadCardFromStore(port, card, card_exists, malformed))
     {
         return;
     }
     FormatBlankMemCard(card.data);
     card.loaded = true;
     card.dirty = false;
-    if (m_store != nullptr && !card_exists)
+    card.persist_blocked = false;
+    if (m_store != nullptr)
     {
-        (void)PersistCard(port);
+        if (!card_exists)
+        {
+            (void)PersistCard(port);
+        }
+        else if (malformed && m_store->Quarantine(port))
+        {
+            (void)PersistCard(port);
+        }
+        else
+        {
+            // Transient read error or failed quarantine: keep original file intact on disk.
+            card.persist_blocked = true;
+        }
     }
 }
 
@@ -610,9 +673,20 @@ std::int32_t MemoryCards::TransferCardSector(std::int32_t chan, std::int32_t blo
             FramePtr(std::span<std::uint8_t>(card.data), static_cast<std::size_t>(block));
         if (is_write)
         {
+            std::array<std::uint8_t, kMemCardFrameSize> previous{};
+            core::memory::MemoryCopy(previous.data(), frame, kMemCardFrameSize);
+            const bool was_dirty = card.dirty;
             core::memory::MemoryCopy(frame, buf, kMemCardFrameSize);
             card.dirty = true;
-            PersistCard(port);
+            if (!PersistCard(port))
+            {
+                core::memory::MemoryCopy(frame, previous.data(), kMemCardFrameSize);
+                card.dirty = was_dirty;
+                m_last_chan = chan;
+                PaceVBlanks(kMemCardWriteFrameVBlanks);
+                RaiseEvent(HwCARD, EvSpERROR);
+                return 0;
+            }
         }
         else
         {
@@ -834,24 +908,30 @@ void MemoryCards::ReloadCard(int port)
     card.loaded = false;
     card.dirty = false;
     card.unconfirmed = true;
+    card.persist_blocked = false;
     EnsureCardLoaded(port);
 }
 
-void MemoryCards::FlushDirty()
+bool MemoryCards::FlushDirty()
 {
+    bool ok = true;
     for (int port = 0; port < kPortCount; ++port)
     {
         CardImage& card = m_cards[static_cast<std::size_t>(port)];
         if (card.loaded && card.dirty)
         {
-            (void)PersistCard(port);
+            if (!PersistCard(port))
+            {
+                ok = false;
+            }
         }
     }
+    return ok;
 }
 
 void MemoryCards::Reset()
 {
-    FlushDirty();
+    (void)FlushDirty();
     CloseFiles();
     m_search = SearchState{};
     m_suppress_new = false;
@@ -861,6 +941,7 @@ void MemoryCards::Reset()
         card.loaded = false;
         card.dirty = false;
         card.unconfirmed = false;
+        card.persist_blocked = false;
         EnsureCardLoaded(port);
     }
 }
@@ -987,11 +1068,21 @@ std::int32_t MemoryCards::Format(const char* fs)
         m_search = SearchState{};
     }
     CardImage& card = m_cards[static_cast<std::size_t>(parsed->port)];
+    const std::vector<std::uint8_t> backup_data(card.data.begin(), card.data.end());
+    const bool was_dirty = card.dirty;
+    const bool was_blocked = card.persist_blocked;
     FormatBlankMemCard(card.data);
     card.loaded = true;
     card.dirty = true;
     card.unconfirmed = false;
-    PersistCard(parsed->port);
+    card.persist_blocked = false;
+    if (!PersistCard(parsed->port))
+    {
+        core::memory::MemoryCopy(card.data.data(), backup_data.data(), card.data.size());
+        card.dirty = was_dirty;
+        card.persist_blocked = was_blocked;
+        return 0;
+    }
     PaceVBlanks(kMemCardFormatFrames * kMemCardWriteFrameVBlanks);
     return 1;
 }
@@ -1119,7 +1210,10 @@ bool MemoryCards::RestoreSnapshot(std::span<const std::uint8_t> data)
     {
         return false;
     }
-    FlushDirty();
+    if (!FlushDirty())
+    {
+        return false;
+    }
     CloseFiles();
     m_search = SearchState{};
     m_suppress_new = false;

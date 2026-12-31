@@ -95,24 +95,32 @@ void DecodeItemCode(uint16_t packed, char* dst, size_t dst_cap)
     bof3::DecodeRecordName(Item_GetRecord(cat, item_id), kItemNameBytes, dst, dst_cap);
 }
 
-int ReadPartyLeadAgility()
+constexpr u16 kPartyUnableStatusMask = 0x4944U;
+constexpr u16 kEnemyUnableStatusMask =
+    STATUS_PARALYZED | STATUS_SLEEPING | STATUS_PETRIFIED | STATUS_KO;
+
+int ReadPartyLeadAgility(bool& any_preemptive_flagged)
 {
+    any_preemptive_flagged = false;
     int best = 0;
     for (int slot = 0;
          std::cmp_less(slot, g_Game.party_size) && std::cmp_less(slot, ARRAY_COUNT(g_Game.members));
          ++slot)
     {
-        const u8 idx = g_Game.members[slot].character_index;
-        if (idx >= CHAR_INDEX_COUNT)
+        const PartyMember& member = g_Game.members[slot];
+        if ((member.header.flags & 1U) == 0U || member.character_index >= CHAR_INDEX_COUNT)
         {
             continue;
         }
-        const Character* chr = &g_SaveData.characters[idx];
-        if (chr->hp == 0)
+        if (member.chr.hp == 0 || HAS_STATUS(member, kPartyUnableStatusMask))
         {
             continue;
         }
-        best = std::max(best, static_cast<int>(chr->stats.agility));
+        if ((member.u.turn.action_flags.value & BATTLER_ACTION_PREEMPTIVE_TURN) != 0U)
+        {
+            any_preemptive_flagged = true;
+        }
+        best = std::max(best, static_cast<int>(member.chr.stats.agility));
     }
     return best;
 }
@@ -187,9 +195,18 @@ bool IsBattleInspectReady() noexcept
     return has_battle && g_Battle.phase.mode >= BATTLE_MODE_COMMANDS && g_Battle.enemy_count != 0;
 }
 
-int PopulateBattleEnemies(QolBattleInspect* out)
+struct EnemyAgilitySummary
 {
-    int slowest_alive_agl = 0;
+    int able_count = 0;
+    int avg_agility = 0;
+    int max_agility = 0;
+};
+
+EnemyAgilitySummary PopulateBattleEnemies(QolBattleInspect* out)
+{
+    int total_agl = 0;
+    int able_count = 0;
+    int max_agl = 0;
     for (unsigned slot = 0; slot < g_Battle.enemy_count && out->enemy_count < kQolEnemyMax; ++slot)
     {
         const EnemyBattler* enemy = &g_BattleEnemyBattlers[slot];
@@ -199,12 +216,21 @@ int PopulateBattleEnemies(QolBattleInspect* out)
         }
         QolEnemyRow* row = &out->enemies[out->enemy_count++];
         PopulateEnemyRow(enemy, row);
-        if (row->alive && (slowest_alive_agl == 0 || row->agility < slowest_alive_agl))
+        const bool able =
+            (enemy->header.flags & 1U) != 0U && (enemy->status & kEnemyUnableStatusMask) == 0U;
+        if (able)
         {
-            slowest_alive_agl = row->agility;
+            const int agl = static_cast<int>(enemy->stats.agility);
+            total_agl += agl;
+            max_agl = std::max(max_agl, agl);
+            ++able_count;
         }
     }
-    return slowest_alive_agl;
+    return EnemyAgilitySummary{
+        .able_count = able_count,
+        .avg_agility = able_count > 0 ? (total_agl / able_count) : 0,
+        .max_agility = max_agl,
+    };
 }
 
 int TeachesSkills(u8 master) noexcept
@@ -247,9 +273,7 @@ int FormatBattlePanelLines(const QolBattleInspect* battle,
     for (int i = 0; i < battle->enemy_count && count < kQolPanelLines; ++i)
     {
         const QolEnemyRow* e = &battle->enemies[i];
-        const bool ex =
-            (e->alive && e->agility > 0 && battle->party_lead_agility >= e->agility * 2);
-        const char* ex_tag = ex ? " [EX]" : "";
+        const char* ex_tag = (e->alive && battle->ex_turn_active) ? " [EX]" : "";
         const char* steal = e->has_steal ? e->steal_item : "-";
         const char* drop = e->has_drop ? e->drop_item : "-";
         if (e->elem_tag[0] != '\0')
@@ -341,9 +365,14 @@ int QolReadBattleInspect(QolBattleInspect* out)
     out->director_stomp_streak = Rewards_GetDirectorStompStreak();
     out->director_struggle_streak = Rewards_GetDirectorStruggleStreak();
     out->director_cooldown = Rewards_GetDirectorCooldown();
-    out->party_lead_agility = ReadPartyLeadAgility();
-    const int slowest_alive_agl = PopulateBattleEnemies(out);
-    if (slowest_alive_agl > 0 && out->party_lead_agility >= slowest_alive_agl * 2)
+    bool any_preemptive_flagged = false;
+    out->party_lead_agility = ReadPartyLeadAgility(any_preemptive_flagged);
+    const EnemyAgilitySummary enemy_agl = PopulateBattleEnemies(out);
+    // Match retail Battle_FlagPreemptiveTurns / Battle_IsPartyAgilityHigh:
+    // live party agility >= 2 * floor(enemy_avg) AND >= enemy_max (or already flagged).
+    if (any_preemptive_flagged ||
+        (enemy_agl.able_count > 0 && out->party_lead_agility >= (enemy_agl.avg_agility * 2) &&
+         out->party_lead_agility >= enemy_agl.max_agility))
     {
         out->ex_turn_active = 1;
     }

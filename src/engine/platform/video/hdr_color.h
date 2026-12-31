@@ -158,26 +158,48 @@ inline constexpr float kScRgbRefNits = 80.0F;
     };
 }
 
-[[nodiscard]] inline std::array<float, 3> TonemapKhronosPbrNeutral(const std::array<float, 3>& rgb,
-                                                                   float headroom) noexcept
+[[nodiscard]] inline float LinearChannelToSrgb(float v) noexcept
+{
+    const float c = core::math::Clamp(v, 0.0F, 1.0F);
+    if (c <= 0.0031308F)
+    {
+        return c * 12.92F;
+    }
+    return (1.055F * std::pow(c, 1.0F / 2.4F)) - 0.055F;
+}
+
+[[nodiscard]] inline std::array<float, 3>
+TonemapRetroHighlightRolloff(const std::array<float, 3>& rgb, float headroom) noexcept
+{
+    const float h = core::math::Max(headroom, 1.0F);
+    const std::array<float, 3> color{core::math::Max(rgb[0], 0.0F), core::math::Max(rgb[1], 0.0F),
+                                     core::math::Max(rgb[2], 0.0F)};
+    const float peak = core::math::Max(core::math::Max(color[0], color[1]), color[2]);
+    if (peak <= h)
+    {
+        return color;
+    }
+    const float scale = h / core::math::Max(peak, 1e-6F);
+    const float g = 1.0F - (1.0F / ((0.15F * (peak - h)) + 1.0F));
+    return {
+        (color[0] * scale) + ((h - (color[0] * scale)) * g),
+        (color[1] * scale) + ((h - (color[1] * scale)) * g),
+        (color[2] * scale) + ((h - (color[2] * scale)) * g),
+    };
+}
+
+[[nodiscard]] inline std::array<float, 3> TonemapShoulderNeutral(const std::array<float, 3>& rgb,
+                                                                 float headroom) noexcept
 {
     const float h = core::math::Max(headroom, 1.0F);
     std::array<float, 3> color{core::math::Max(rgb[0], 0.0F) / h, core::math::Max(rgb[1], 0.0F) / h,
                                core::math::Max(rgb[2], 0.0F) / h};
-    constexpr float kStartCompression = 0.8F - 0.04F;
+    constexpr float kStartCompression = 0.76F;
     constexpr float kDesaturation = 0.15F;
-    const float x = core::math::Min(core::math::Min(color[0], color[1]), color[2]);
-    const float offset = x < 0.08F ? (x - (6.25F * x * x)) : 0.04F;
-    for (float& c : color)
-    {
-        c -= offset;
-    }
     const float peak = core::math::Max(core::math::Max(color[0], color[1]), color[2]);
-    if (peak < kStartCompression)
+    if (peak <= kStartCompression)
     {
-        return {core::math::Clamp(color[0], 0.0F, 1.0F) * h,
-                core::math::Clamp(color[1], 0.0F, 1.0F) * h,
-                core::math::Clamp(color[2], 0.0F, 1.0F) * h};
+        return {color[0] * h, color[1] * h, color[2] * h};
     }
     constexpr float kD = 1.0F - kStartCompression;
     const float new_peak = 1.0F - ((kD * kD) / (peak + kD - kStartCompression));
@@ -194,6 +216,12 @@ inline constexpr float kScRgbRefNits = 80.0F;
     return color;
 }
 
+[[nodiscard]] inline std::array<float, 3> TonemapKhronosPbrNeutral(const std::array<float, 3>& rgb,
+                                                                   float headroom) noexcept
+{
+    return TonemapShoulderNeutral(rgb, headroom);
+}
+
 [[nodiscard]] inline std::array<float, 3> ApplyTonemap(const std::array<float, 3>& rgb,
                                                        TonemapMode mode, float headroom) noexcept
 {
@@ -201,8 +229,7 @@ inline constexpr float kScRgbRefNits = 80.0F;
     switch (mode)
     {
     case TonemapMode::None:
-        return {core::math::Clamp(rgb[0], 0.0F, h), core::math::Clamp(rgb[1], 0.0F, h),
-                core::math::Clamp(rgb[2], 0.0F, h)};
+        return TonemapRetroHighlightRolloff(rgb, h);
     case TonemapMode::Reinhard:
         return TonemapReinhard(rgb, h);
     case TonemapMode::Aces:
@@ -242,9 +269,9 @@ inline constexpr float kScRgbRefNits = 80.0F;
         };
     }
     return {
-        std::pow(core::math::Clamp(mapped[0], 0.0F, 1.0F), 1.0F / 2.2F),
-        std::pow(core::math::Clamp(mapped[1], 0.0F, 1.0F), 1.0F / 2.2F),
-        std::pow(core::math::Clamp(mapped[2], 0.0F, 1.0F), 1.0F / 2.2F),
+        LinearChannelToSrgb(mapped[0]),
+        LinearChannelToSrgb(mapped[1]),
+        LinearChannelToSrgb(mapped[2]),
     };
 }
 

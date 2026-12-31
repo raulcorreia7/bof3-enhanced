@@ -96,6 +96,11 @@ int FindExactRetailPartyArchive(std::uint8_t a, std::uint8_t b, std::uint8_t c) 
     return -1;
 }
 
+bool IsSupportedPartyOrder(const PartyTriple& order) noexcept
+{
+    return FindExactRetailPartyArchive(order[0], order[1], order[2]) >= 0;
+}
+
 int FindBestDonorPartyArchive(std::uint8_t a, std::uint8_t b, std::uint8_t c) noexcept
 {
     const PartyTriple req = SortPartyTriple(a, b, c);

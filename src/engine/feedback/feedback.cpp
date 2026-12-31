@@ -118,14 +118,14 @@ constexpr float HashToSignedUnit(std::uint32_t h) noexcept
 
 constexpr std::array kUICursorMove{FeedbackStep{0.00F, 0.12F, 0.0F, 0.0F, 0.0F, 16U}};
 constexpr std::array kUICursorTab{FeedbackStep{0.00F, 0.16F, 0.0F, 0.0F, 0.0F, 18U}};
-constexpr std::array kUIPanelOpen{FeedbackStep{0.04F, 0.18F, 0.0F, 0.0F, 0.0F, 32U}};
+constexpr std::array kUIPanelOpen{FeedbackStep{0.00F, 0.18F, 0.0F, 0.0F, 0.0F, 32U}};
 constexpr std::array kUIConfirm{FeedbackStep{0.08F, 0.25F, 0.0F, 0.0F, 0.0F, 36U}};
 constexpr std::array kUIPrimaryConfirm{FeedbackStep{0.12F, 0.30F, 0.0F, 0.0F, 0.0F, 42U}};
 constexpr std::array kUITitleConfirm{
     FeedbackStep{0.22F, 0.40F, 0.0F, 0.0F, 0.0F, 45U},
     FeedbackStep{0.12F, 0.18F, 0.0F, 0.0F, 0.0F, 50U},
 };
-constexpr std::array kUICancel{FeedbackStep{0.16F, 0.06F, 0.0F, 0.0F, 0.0F, 30U}};
+constexpr std::array kUICancel{FeedbackStep{0.16F, 0.06F, 0.0F, 0.0F, 0.0F, 34U}};
 constexpr std::array kUIError{
     FeedbackStep{0.32F, 0.32F, 0.0F, 0.0F, 0.0F, 40U},
     FeedbackStep{0.00F, 0.00F, 0.0F, 0.0F, 0.0F, 30U},
@@ -151,7 +151,7 @@ constexpr std::array kUIMasterQuit{
     FeedbackStep{0.24F, 0.14F, 0.0F, 0.0F, 0.0F, 60U},
     FeedbackStep{0.12F, 0.06F, 0.0F, 0.0F, 0.0F, 65U},
 };
-constexpr std::array kUISort{FeedbackStep{0.05F, 0.20F, 0.0F, 0.0F, 0.0F, 28U}};
+constexpr std::array kUISort{FeedbackStep{0.00F, 0.20F, 0.0F, 0.0F, 0.0F, 28U}};
 
 constexpr std::array kParryBlock{
     FeedbackStep{0.00F, 0.78F, 0.18F, 0.46F, 0.40F, 22U},
@@ -168,7 +168,7 @@ constexpr std::array kCounter{
     FeedbackStep{0.42F, 0.68F, 0.00F, 0.48F, 0.70F, 42U},
 };
 constexpr std::array kMiss{
-    FeedbackStep{0.02F, 0.14F, 0.00F, 0.00F, 0.00F, 22U},
+    FeedbackStep{0.00F, 0.14F, 0.00F, 0.00F, 0.00F, 22U},
 };
 constexpr std::array kSpellImpact{
     FeedbackStep{0.46F, 0.56F, 0.20F, 0.20F, 0.85F, 55U},
@@ -180,13 +180,13 @@ constexpr std::array kDragonRevert{
     FeedbackStep{0.12F, 0.06F, 0.00F, 0.00F, 0.00F, 68U},
 };
 constexpr std::array kSuperComboStep{
-    FeedbackStep{0.34F, 0.40F, 0.00F, 0.22F, 0.40F, 28U},
+    FeedbackStep{0.34F, 0.40F, 0.00F, 0.22F, 0.40F, 34U},
 };
 constexpr std::array kFieldFootstep{
-    FeedbackStep{0.08F, 0.05F, 0.00F, 0.00F, 0.00F, 16U},
+    FeedbackStep{0.00F, 0.08F, 0.00F, 0.00F, 0.00F, 16U},
 };
 constexpr std::array kFieldDash{
-    FeedbackStep{0.14F, 0.12F, 0.00F, 0.00F, 0.00F, 20U},
+    FeedbackStep{0.00F, 0.16F, 0.00F, 0.00F, 0.00F, 20U},
 };
 constexpr std::array kDoorWarp{
     FeedbackStep{0.20F, 0.18F, 0.00F, 0.00F, 0.00F, 40U},
@@ -197,7 +197,7 @@ constexpr std::array kCampInn{
     FeedbackStep{0.06F, 0.14F, 0.00F, 0.00F, 0.00F, 110U},
 };
 constexpr std::array kFishingNibble{
-    FeedbackStep{0.04F, 0.26F, 0.00F, 0.16F, 0.12F, 24U},
+    FeedbackStep{0.00F, 0.26F, 0.00F, 0.16F, 0.12F, 24U},
 };
 
 constexpr std::array kOutgoingHit{
@@ -307,7 +307,7 @@ constexpr std::array kLevelUp{
 };
 
 constexpr std::array kChestOpen{FeedbackStep{0.18F, 0.42F, 0.0F, 0.0F, 0.0F, 105U}};
-constexpr std::array kInteract{FeedbackStep{0.07F, 0.18F, 0.0F, 0.0F, 0.0F, 28U}};
+constexpr std::array kInteract{FeedbackStep{0.00F, 0.18F, 0.0F, 0.0F, 0.0F, 28U}};
 constexpr std::array kEncounter{FeedbackStep{0.52F, 0.42F, 0.28F, 0.28F, 1.55F, 125U}};
 constexpr std::array kFloorDamage{FeedbackStep{0.40F, 0.28F, 0.28F, 0.0F, 1.15F, 85U}};
 constexpr std::array kDesertWaterLow{FeedbackStep{0.22F, 0.10F, 0.0F, 0.0F, 0.0F, 70U}};
@@ -619,8 +619,48 @@ namespace
 constexpr float kDuckBedFactor = 0.35F;
 constexpr float kAudioDuckTargetGain = 0.80F;
 constexpr float kAudioDuckAttackMs = 60.0F;
-constexpr float kAudioDuckReleaseMs = 240.0F;
+constexpr float kAudioDuckReleaseMs = 550.0F;
 constexpr std::uint64_t kMaxDuckStepMs = 1000U;
+constexpr std::uint32_t kMinErmLowPulseMs = 34U;
+
+constexpr bool ShouldDuckBackground(Cue cue, std::uint8_t style) noexcept
+{
+    switch (cue)
+    {
+    case Cue::OutgoingCrit:
+    case Cue::IncomingCrit:
+    case Cue::BossRoar:
+    case Cue::DragonShift:
+    case Cue::SpellImpact:
+    case Cue::PartyKO:
+    case Cue::Defeat:
+    case Cue::EnemyDefeat:
+        return true;
+    case Cue::OutgoingHit:
+    case Cue::IncomingHit:
+        return (style & runtime::kFeedbackFlagSevere) != 0U;
+    default:
+        return false;
+    }
+}
+
+// Smooth 1D gradient Perlin noise in [-1, 1] for organic camera trauma without harsh 16ms jitter.
+float Perlin1D(std::uint32_t seed, float t) noexcept
+{
+    const float fl = std::floor(t);
+    const auto i0 = static_cast<std::int32_t>(fl);
+    const float f = t - fl;
+    const float u = f * f * f * (f * ((f * 6.0F) - 15.0F) + 10.0F);
+    const auto grad = [seed](std::int32_t idx, float dist) noexcept -> float
+    {
+        const std::uint32_t h = MixHash(seed ^ (static_cast<std::uint32_t>(idx) * 2654435761U));
+        const float g = ((static_cast<float>(h & 0xFFFFU) / 32767.5F) - 1.0F);
+        return g * dist;
+    };
+    const float n0 = grad(i0, f);
+    const float n1 = grad(i0 + 1, f - 1.0F);
+    return std::clamp((n0 + ((n1 - n0) * u)) * 1.85F, -1.0F, 1.0F);
+}
 
 } // namespace
 
@@ -629,7 +669,8 @@ void FeedbackMixer::Configure(const FeedbackSettings& settings) noexcept
     m_settings = settings;
     m_settings.master_strength = std::clamp(m_settings.master_strength, 0, kMaxPercent);
     m_settings.screen_shake = std::clamp(m_settings.screen_shake, 0, kMaxPercent);
-    if (m_settings.master_strength == 0 && m_settings.screen_shake == 0)
+    if (m_settings.master_strength == 0 && m_settings.screen_shake == 0 &&
+        !m_settings.audio_ducking)
     {
         StopAll();
     }
@@ -642,7 +683,8 @@ void FeedbackMixer::Configure(const FeedbackSettings& settings) noexcept
 
 std::uint32_t FeedbackMixer::ActiveCategoryMask() const noexcept
 {
-    if (m_settings.master_strength == 0 && m_settings.screen_shake == 0)
+    if (m_settings.master_strength == 0 && m_settings.screen_shake == 0 &&
+        !m_settings.audio_ducking)
     {
         return 0U;
     }
@@ -709,7 +751,8 @@ bool FeedbackMixer::IsTriggerEligible(const runtime::FeedbackEvent& event,
                                       std::uint64_t now_ms) const noexcept
 {
     const auto cue_index = static_cast<std::size_t>(event.cue);
-    if (cue_index >= kCueCount || (m_settings.master_strength == 0 && m_settings.screen_shake == 0))
+    if (cue_index >= kCueCount || (m_settings.master_strength == 0 &&
+                                   m_settings.screen_shake == 0 && !m_settings.audio_ducking))
     {
         return false;
     }
@@ -777,6 +820,10 @@ bool FeedbackMixer::Trigger(const runtime::FeedbackEvent& event, std::uint64_t n
     intensity =
         event.cue == Cue::OutgoingHit ? ApplyOutgoingComboStreak(intensity, now_ms) : intensity;
     StartChannel(channel, pattern.steps, pattern.priority, intensity, event.style, now_ms);
+    if (is_impact && ShouldDuckBackground(event.cue, event.style))
+    {
+        channel.duck_background = true;
+    }
     FlushOutput(now_ms, true);
     return true;
 }
@@ -788,6 +835,13 @@ bool FeedbackMixer::TriggerCustom(float low, float high, std::uint32_t ms, std::
     {
         return false;
     }
+    const float clamped_low = std::clamp(low, 0.0F, 1.0F);
+    const std::uint32_t clamped_ms = std::min(ms, kMaxCustomRumbleMs);
+    // Avoid ERM stiction on sub-34ms low-motor pulses by folding short pulses to high motor.
+    const float effective_low = clamped_ms < kMinErmLowPulseMs ? 0.0F : clamped_low;
+    const float effective_high = clamped_ms < kMinErmLowPulseMs
+                                     ? std::clamp(std::max(high, clamped_low), 0.0F, 1.0F)
+                                     : std::clamp(high, 0.0F, 1.0F);
     if (m_custom_fired && now_ms >= m_last_custom_ms &&
         (now_ms - m_last_custom_ms) < kCustomCooldownMs)
     {
@@ -805,12 +859,12 @@ bool FeedbackMixer::TriggerCustom(float low, float high, std::uint32_t ms, std::
     m_custom_fired = true;
     m_last_custom_ms = now_ms;
     m_custom_step = FeedbackStep{
-        .low = std::clamp(low, 0.0F, 1.0F),
-        .high = std::clamp(high, 0.0F, 1.0F),
+        .low = effective_low,
+        .high = effective_high,
         .trigger_left = 0.0F,
         .trigger_right = 0.0F,
         .shake_amp = 0.0F,
-        .ms = std::min(ms, kMaxCustomRumbleMs),
+        .ms = clamped_ms,
     };
     StartChannel(m_impact, std::span<const FeedbackStep>(&m_custom_step, 1U), priority, 1.0F, 0U,
                  now_ms);
@@ -914,13 +968,13 @@ void FeedbackMixer::ApplyCompositeShake(std::uint64_t now_ms) noexcept
                                      (static_cast<float>(m_settings.screen_shake) / 100.0F) *
                                      chosen->intensity * decay,
                                  -kMaxShakeAmp, kMaxShakeAmp);
-    const auto bucket = static_cast<std::uint32_t>(elapsed_ms / 16U);
-    const std::uint32_t hx =
-        MixHash(chosen->shake_seed ^ (static_cast<std::uint32_t>(chosen->step_index) * 97U) ^
-                (bucket * 2654435761U));
-    const std::uint32_t hy = MixHash(hx ^ 0x9E3779B9U);
-    const float dx = HashToSignedUnit(hx) * amp;
-    const float dy = HashToSignedUnit(hy) * amp;
+    constexpr float kNoiseFreqPerMs = 0.035F;
+    constexpr float kVerticalBias = 0.72F;
+    const float sample_t = (static_cast<float>(elapsed_ms) * kNoiseFreqPerMs) +
+                           (static_cast<float>(chosen->step_index) * 3.17F);
+    const float dx = Perlin1D(chosen->shake_seed, sample_t) * amp;
+    const float dy =
+        Perlin1D(chosen->shake_seed ^ 0x9E3779B9U, sample_t + 17.3F) * (amp * kVerticalBias);
     m_sink->SetShake(dx, dy);
     m_shake_nonzero = (dx != 0.0F || dy != 0.0F);
 }
@@ -931,6 +985,10 @@ void FeedbackMixer::UpdateDuckGain(std::uint64_t now_ms) noexcept
     {
         m_duck_gain = 1.0F;
         m_duck_clock_valid = false;
+        if (m_sink != nullptr)
+        {
+            m_sink->SetAudioDuckGain(1.0F);
+        }
         return;
     }
     const float target =
@@ -943,17 +1001,20 @@ void FeedbackMixer::UpdateDuckGain(std::uint64_t now_ms) noexcept
     const std::uint64_t raw_dt = now_ms >= m_last_duck_ms ? (now_ms - m_last_duck_ms) : 0U;
     m_last_duck_ms = now_ms;
     const auto dt_ms = static_cast<float>(std::min(raw_dt, kMaxDuckStepMs));
-    if (dt_ms <= 0.0F)
+    if (dt_ms > 0.0F)
     {
-        return;
+        const float tau_ms = target < m_duck_gain ? kAudioDuckAttackMs : kAudioDuckReleaseMs;
+        const float alpha = std::clamp(dt_ms / tau_ms, 0.0F, 1.0F);
+        m_duck_gain += (target - m_duck_gain) * alpha;
+        constexpr float kSnapEps = 0.0005F;
+        if (std::fabs(target - m_duck_gain) <= kSnapEps)
+        {
+            m_duck_gain = target;
+        }
     }
-    const float tau_ms = target < m_duck_gain ? kAudioDuckAttackMs : kAudioDuckReleaseMs;
-    const float alpha = std::clamp(dt_ms / tau_ms, 0.0F, 1.0F);
-    m_duck_gain += (target - m_duck_gain) * alpha;
-    constexpr float kSnapEps = 0.0005F;
-    if (std::fabs(target - m_duck_gain) <= kSnapEps)
+    if (m_sink != nullptr)
     {
-        m_duck_gain = target;
+        m_sink->SetAudioDuckGain(m_duck_gain);
     }
 }
 
@@ -1047,6 +1108,10 @@ void FeedbackMixer::StopAll() noexcept
     m_combo_streak = 0U;
     m_duck_gain = 1.0F;
     m_duck_clock_valid = false;
+    if (m_sink != nullptr)
+    {
+        m_sink->SetAudioDuckGain(1.0F);
+    }
     ClearChannelsAndStopSink();
 }
 

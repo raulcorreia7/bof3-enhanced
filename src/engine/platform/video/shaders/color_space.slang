@@ -71,25 +71,50 @@ public float groundDepth(float left, float center, float right)
     return clamp(center, min(left, right), max(left, right));
 }
 
-// The game uses a 2.2 display curve. Floating scene values can exceed paper white.
+// Exact IEC 61966-2-1 piecewise sRGB EOTF / OETF, smoothly extended above 1.0 for HDR scene values.
 public float3 sceneLinear(float3 rgb)
 {
-    return pow(max(rgb, 0.0), 2.2);
+    float3 s = max(rgb, float3(0.0, 0.0, 0.0));
+    float3 lo = s / 12.92;
+    float3 hi = pow((s + 0.055) / 1.055, float3(2.4, 2.4, 2.4));
+    return float3(
+        s.r <= 0.04045 ? lo.r : hi.r,
+        s.g <= 0.04045 ? lo.g : hi.g,
+        s.b <= 0.04045 ? lo.b : hi.b);
 }
 
 public float3 sceneRgb(float3 linear)
 {
-    return pow(max(linear, 0.0), 1.0 / 2.2);
+    float3 v = max(linear, float3(0.0, 0.0, 0.0));
+    float3 lo = v * 12.92;
+    float3 hi = 1.055 * pow(max(v, float3(0.0031308, 0.0031308, 0.0031308)), float3(1.0 / 2.4, 1.0 / 2.4, 1.0 / 2.4)) - 0.055;
+    return float3(
+        v.r <= 0.0031308 ? lo.r : hi.r,
+        v.g <= 0.0031308 ? lo.g : hi.g,
+        v.b <= 0.0031308 ? lo.b : hi.b);
 }
 
+// Exact IEC 61966-2-1 piecewise sRGB EOTF / OETF (preserves dark pixel-art tones accurately).
 public float3 srgbToLinear(float3 c)
 {
-    return pow(clamp(c, 0.0, 1.0), float3(2.2, 2.2, 2.2));
+    float3 s = clamp(c, float3(0.0, 0.0, 0.0), float3(1.0, 1.0, 1.0));
+    float3 lo = s / 12.92;
+    float3 hi = pow((s + 0.055) / 1.055, float3(2.4, 2.4, 2.4));
+    return float3(
+        s.r <= 0.04045 ? lo.r : hi.r,
+        s.g <= 0.04045 ? lo.g : hi.g,
+        s.b <= 0.04045 ? lo.b : hi.b);
 }
 
 public float3 linearToSrgb(float3 c)
 {
-    return pow(clamp(c, 0.0, 1.0), float3(1.0 / 2.2, 1.0 / 2.2, 1.0 / 2.2));
+    float3 v = clamp(c, float3(0.0, 0.0, 0.0), float3(1.0, 1.0, 1.0));
+    float3 lo = v * 12.92;
+    float3 hi = 1.055 * pow(max(v, float3(0.0031308, 0.0031308, 0.0031308)), float3(1.0 / 2.4, 1.0 / 2.4, 1.0 / 2.4)) - 0.055;
+    return float3(
+        v.r <= 0.0031308 ? lo.r : hi.r,
+        v.g <= 0.0031308 ? lo.g : hi.g,
+        v.b <= 0.0031308 ? lo.b : hi.b);
 }
 
 // Brian Karis firefly suppression weight (SIGGRAPH 2014).
@@ -177,24 +202,43 @@ public float3 applySoftKneeAdditiveLimit(float3 baseLin, float3 litLin, float ba
     return shadedBase + added * (limited / peak);
 }
 
-// Khronos PBR Neutral tonemapper (preserves base albedo hues and rolls highlights cleanly).
-public float3 tonemapKhronosPbrNeutral(float3 rgb, float headroom)
+// Retro-faithful highlight rolloff: strictly identity on [0, headroom] (0.000 CIEDE2000 across
+// all 32,768 PS1 RGB555 colors and exact HDR headroom pass-through) with continuous hue-preserving
+// chromatic rolloff when lighting/bloom exceeds display headroom.
+public float3 tonemapRetroHighlightRolloff(float3 rgb, float headroom)
+{
+    float h = max(headroom, 1.0);
+    float3 color = max(rgb, float3(0.0, 0.0, 0.0));
+    float peak = max3(color);
+    if (peak <= h)
+        return color;
+    float scale = h / max(peak, 1e-6);
+    float g = 1.0 - 1.0 / (0.15 * (peak - h) + 1.0);
+    return lerp(color * scale, float3(h, h, h), g);
+}
+
+// Shoulder-only neutral highlight rolloff: strictly identity on linear [0, 0.76 * headroom] with
+// zero Fresnel toe subtraction (preserves dark pixel-art tones) and smooth compression above 0.76.
+public float3 tonemapShoulderNeutral(float3 rgb, float headroom)
 {
     float h = max(headroom, 1.0);
     float3 color = max(rgb, float3(0.0, 0.0, 0.0)) / h;
-    static const float startCompression = 0.8 - 0.04;
+    static const float startCompression = 0.76;
     static const float desaturation = 0.15;
-    float x = min(color.r, min(color.g, color.b));
-    float offset = x < 0.08 ? (x - 6.25 * x * x) : 0.04;
-    color -= offset;
     float peak = max3(color);
-    if (peak < startCompression)
-        return clamp(color, 0.0, 1.0) * h;
+    if (peak <= startCompression)
+        return color * h;
     static const float d = 1.0 - startCompression;
     float newPeak = 1.0 - d * d / (peak + d - startCompression);
     color *= newPeak / max(peak, 1e-6);
     float g = 1.0 - 1.0 / (desaturation * (peak - newPeak) + 1.0);
     return clamp(lerp(color, float3(newPeak, newPeak, newPeak), g), 0.0, 1.0) * h;
+}
+
+// Khronos PBR Neutral tonemapper (preserves base albedo hues and rolls highlights cleanly).
+public float3 tonemapKhronosPbrNeutral(float3 rgb, float headroom)
+{
+    return tonemapShoulderNeutral(rgb, headroom);
 }
 
 float3 TonemapReinhard(float3 rgb, float headroom)
@@ -241,41 +285,24 @@ float3 TonemapAgx(float3 rgb, float headroom)
     return clamp(pow(max(outset, float3(0.0, 0.0, 0.0)), float3(2.2, 2.2, 2.2)), 0.0, 1.0) * h;
 }
 
-static const float kInvReinhardWhite = 1.6;
-static const float kInvAcesWhite = 3.16 / 2.54;
-static const float3 kInvAgxWhite = float3(1.69498102, 1.69432007, 1.69427920);
-static const float kInvKhronosWhite = 1.15062762;
-
 // Scene curves operate on linear light. UI is composed at paper white after this transform.
-public float3 sceneTone(float3 lin, int toneMode, float headroom, bool sdr)
+public float3 sceneTone(float3 lin, int toneMode, float headroom, bool /*sdr*/)
 {
     if (toneMode == 1)
     {
-        lin = TonemapReinhard(lin, headroom);
-        if (sdr)
-            lin *= kInvReinhardWhite;
+        return TonemapReinhard(lin, headroom);
     }
-    else if (toneMode == 2)
+    if (toneMode == 2)
     {
-        lin = TonemapAces(lin, headroom);
-        if (sdr)
-            lin *= kInvAcesWhite;
+        return TonemapAces(lin, headroom);
     }
-    else if (toneMode == 3)
+    if (toneMode == 3)
     {
-        lin = TonemapAgx(lin, headroom);
-        if (sdr)
-            lin *= kInvAgxWhite;
+        return TonemapAgx(lin, headroom);
     }
-    else if (toneMode == 4)
+    if (toneMode == 4)
     {
-        lin = tonemapKhronosPbrNeutral(lin, headroom);
-        if (sdr)
-            lin *= kInvKhronosWhite;
+        return tonemapShoulderNeutral(lin, headroom);
     }
-    else
-    {
-        lin = clamp(lin, 0.0, headroom);
-    }
-    return lin;
+    return tonemapRetroHighlightRolloff(lin, headroom);
 }
