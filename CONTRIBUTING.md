@@ -8,7 +8,11 @@ and the rules for game code are in [docs/architecture.md](docs/architecture.md).
 - Work in your own topic branch and Git worktree; never edit a shared `main` or `enhanced` checkout
   as a workspace. Use `type(scope): subject` for the title and record what changed, why, and how you
   checked it. Include a route for gameplay changes or a screenshot for visual changes in the
-  verification notes. Decomp uses pull requests.
+  verification notes. For a previewed feature, link the workbench comparison URL and its GitHub
+  Discussion from [`bof3-previews`](https://github.com/raulcorreia7/bof3-previews/discussions) and
+  note how to reproduce it; see the
+  [preview guide](https://github.com/raulcorreia7/bof3-previews/blob/main/docs/previews.md). Decomp
+  uses pull requests.
 - Mods target Enhanced and base hook/mod work on the `enhanced` branch or an Enhanced worktree; pack
   sources live in `bof3-modpacks` and public releases in `bof3-mods`.
 - Retail game fixes go to `bof3-decomp` `main` as a pull request first; after matching lands, sync
