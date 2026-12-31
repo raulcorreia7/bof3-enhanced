@@ -1,0 +1,67 @@
+name: nightly-qa
+
+on:
+  schedule:
+    - cron: "23 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-qa-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  tier3-linux-asan:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 180
+    env:
+      SDL_VIDEO_DRIVER: offscreen
+      SDL_AUDIO_DRIVER: dummy
+      VK_LOADER_DISABLE_DYNAMIC_LIBRARY_UNLOADING: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: false
+      - name: Fetch port submodules
+        run: git submodule update --init --depth 1 third_party/psyz third_party/SDL third_party/bof3-decomp
+      - uses: ./.github/actions/setup-linux-deps
+        with:
+          profile: clang22
+      - id: ccache
+        uses: ./.github/actions/ccache-restore
+        with:
+          prefix: nightly-asan-clang
+      - name: Configure, build, and test under ASan and UBSan
+        env:
+          ASAN_OPTIONS: halt_on_error=1:abort_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: |
+          mkdir -p build/qa
+          cmake --preset linux-x64-asan -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DBOF3_GAME=ON -DBOF3_BUILD_DISC_TESTS=OFF
+          cmake --build --preset linux-x64-asan
+          printf 'leak:SDL_LoadObject_REAL\nleak:_dl_catch_exception\nleak:call_init\nleak:ld-linux\n' > /tmp/lsan.supp
+          set -o pipefail
+          LSAN_OPTIONS=suppressions=/tmp/lsan.supp ctest --preset linux-x64-asan -L "small|medium" --output-on-failure -j "$(nproc)" 2>&1 | tee build/qa/nightly-ctest.log
+      - name: Emit Tier 3 QA attestation
+        if: always()
+        run: |
+          status="PASS"
+          if [ "${{ job.status }}" != "success" ]; then status="FAIL"; fi
+          args=(--tier tier3 --cmake-preset linux-x64-asan --compiler clang --status "$status" --out build/qa/openbof.attestation.v1.json)
+          if [ -f build/qa/nightly-ctest.log ]; then args+=(--artifact build/qa/nightly-ctest.log); fi
+          python3 tools/qa_attestation.py "${args[@]}" || true
+      - name: Upload QA attestation
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: qa-attestation-nightly
+          path: build/qa/openbof.attestation.v1.json
+          if-no-files-found: ignore
+      - uses: ./.github/actions/ccache-save
+        if: always()
+        with:
+          key: ${{ steps.ccache.outputs.primary-key }}
+          save: ${{ github.event_name != 'pull_request' }}

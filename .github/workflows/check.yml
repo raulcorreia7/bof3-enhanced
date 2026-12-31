@@ -249,6 +249,21 @@ jobs:
           cmake --build --preset linux-x64-asan
           printf 'leak:SDL_LoadObject_REAL\nleak:_dl_catch_exception\nleak:call_init\nleak:ld-linux\n' > /tmp/lsan.supp
           LSAN_OPTIONS=suppressions=/tmp/lsan.supp ctest --preset linux-x64-asan -L "small|medium" --output-on-failure -j "$(nproc)"
+      - name: Emit Tier 2 QA attestation
+        if: always()
+        run: |
+          status="PASS"
+          if [ "${{ job.status }}" != "success" ]; then status="FAIL"; fi
+          python3 tools/qa_attestation.py --tier tier2 \
+            --cmake-preset linux-x64-asan --compiler clang --status "$status" \
+            --out build/qa/openbof.attestation.v1.json || true
+      - name: Upload QA attestation
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: qa-attestation-linux-asan
+          path: build/qa/openbof.attestation.v1.json
+          if-no-files-found: ignore
       - uses: ./.github/actions/ccache-save
         if: ${{ !cancelled() }}
         with:

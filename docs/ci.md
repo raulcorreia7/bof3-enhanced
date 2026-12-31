@@ -74,7 +74,10 @@ Local composite actions under `.github/actions/` deduplicate setup and caching a
 
 `linux-checks` runs the Python unit test suite under `tools/tests`, including `test_workflows.py`
 and `test_release_assets.py`. `linux-asan` runs on Clang 22, combining Clang compiler checks with
-ASan and UBSan in the consolidated 7-job `check.yml` workflow.
+ASan and UBSan in the consolidated 7-job `check.yml` workflow, and uploads a Tier 2
+`openbof.attestation.v1` JSON evidence artifact. `nightly-qa.yml` runs the Tier 3 nightly schedule
+at 03:23 UTC under ASan and UBSan on GitHub-hosted runners and uploads the Tier 3 attestation
+artifact.
 
 ## Profile images and mounted data
 
