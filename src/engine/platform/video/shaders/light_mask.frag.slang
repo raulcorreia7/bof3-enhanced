@@ -1,6 +1,7 @@
 import psx_texel;
 import scene_surface;
 import color_space;
+import material_crystal_lava;
 
 [[vk::binding(1, 2)]] Sampler2D texEmission;
 
@@ -274,30 +275,13 @@ float3 evalRuleEmission(EmitterRuleEntry r, float3 pigment, float time, out bool
     }
     if (mode == kChromaCrystal)
     {
-        float blue = pigment.b - max(pigment.r, pigment.g);
-        float w = smoothstep(r.extra.x, r.extra.y, pigment.b) *
-                  smoothstep(r.extra.z, r.extra.z + 0.22, max(blue, pigment.b - pigment.r));
-        if (w > 0.01)
-        {
-            matched = true;
-            float3 tint = lerp(float3(0.43, 0.55, 1.0), float3(0.29, 0.87, 1.0), w);
-            return tint * min(r.emit.a * w * flicker, 1.0);
-        }
-        return float3(0.0, 0.0, 0.0);
+        return evalHueLockedCrystalEmission(pigment, r.extra.x, r.extra.y, r.extra.z, r.emit.a,
+                                            time, (r.match.z & kRuleFlagFlicker) != 0, matched);
     }
     if (mode == kChromaMolten)
     {
-        float red = pigment.r - max(pigment.b, 0.55 * pigment.g);
-        float fire = smoothstep(r.extra.z, r.extra.z + 0.22, red) *
-                     smoothstep(r.extra.x, r.extra.y, pigment.r);
-        if (fire > 0.01)
-        {
-            matched = true;
-            float ridge = smoothstep(0.075, 0.44, pigment.g);
-            float3 amber = lerp(float3(1.0, 0.25, 0.064), float3(1.0, 0.57, 0.16), ridge);
-            return amber * min(r.emit.a * fire, 1.0);
-        }
-        return float3(0.0, 0.0, 0.0);
+        return evalSubtleMoltenEmission(pigment, r.extra.x, r.extra.y, r.extra.z, r.emit.a, time,
+                                        matched);
     }
     if (mode == kChromaWick)
     {

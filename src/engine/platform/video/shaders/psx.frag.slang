@@ -528,15 +528,7 @@ int3 applyDrawColorMod(PsxVertOut v, int3 rgb8, bool doBlend, bool generated, ui
     const uint details = 1u << 20u;
     const uint reducedFlash = 1u << 22u;
     const uint softenSpellWash = 1u << 25u;
-    const uint glassFacetFlag = 1u << 27u;
 
-    if ((fragUbo.fragCtrl.z & glassFacetFlag) != 0u && v.textureMode != 0u &&
-        int(round(v.vertexColor.a * 255.0)) == 129)
-    {
-        float3 c = float3(rgb8);
-        float3 transmitted = float3(c.r * 0.40 + c.g * 0.13, c.g * 0.72 + c.b * 0.23, c.b * 0.91);
-        rgb8 = int3(lerp(transmitted, c, smoothstep(116.0, 205.0, c.g)) + 0.5);
-    }
     if ((fragUbo.fragCtrl.z & details) != 0u && (generated || texScaleShift == 0u) &&
         int(round(v.vertexColor.a * 255.0)) == kLightFlameAlpha)
     {

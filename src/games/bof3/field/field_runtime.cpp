@@ -446,6 +446,11 @@ constexpr std::span<const SpriteContour> GuardianWings() noexcept
         {13, 18, 9, 21}, {14, 19, 10, 22}, {16, 19, 11, 23}, {18, 20, 12, 23}, {20, 20, 13, 23},
     };
     static constexpr psx::SpriteCell kVeins[] = {{-23, 0, 216, 0, 27, 6}};
+    // Restore the 3-pixel upper-left ligament notch left of kVeins that Outline() skips.
+    static constexpr psx::SpriteCell kOpenLigament[] = {
+        {-25, 5, 21, 1, 2, 1},
+        {-24, 4, 22, 2, 1, 1},
+    };
     static constexpr auto kCrest = Outline({0, 5, 46, 0}, kTipRows, kVeins[0]);
     static constexpr auto kRaised = Outline<4>({-6, -1, 46, 0}, kTipRows);
     static constexpr auto kBent = Outline<2>({5, -1, 46, 0}, kTipRows);
@@ -481,6 +486,7 @@ constexpr std::span<const SpriteContour> GuardianWings() noexcept
     };
     static constexpr auto kSpine = Outline({0, -1, 4, 80}, kSpineRows);
     static constexpr psx::SpriteCell kShoulder[] = {{30, 0, 74, 83, 12, 2}};
+    static constexpr psx::SpriteCell kRaisedShoulder[] = {{35, 0, 74, 83, 12, 2}};
     static constexpr auto kRaisedSpine = Outline({5, -1, 4, 80}, kSpineRows);
     static constexpr SpriteJoint kFoldJoint{40, 0, 10};
     static constexpr SpriteJoint kWebJoint{104, 152, 0};
@@ -498,16 +504,19 @@ constexpr std::span<const SpriteContour> GuardianWings() noexcept
         {kOpenJoint, kCrest, {}, kFrontSide},
         {kOpenJoint, kRim, {}, kFrontSide},
         {kOpenJoint, kVeins, {}, kFrontSide},
+        {kOpenJoint, kOpenLigament, {}, kFrontSide},
         {kRaisedJoint, kRaised, {}, kFrontSide},
         {kFoldJoint, kBent, kWingBase, kFrontSide},
         {kWebJoint, kWeb, {}, kFrontSide},
         {kBackJoint, kSpine, kRaisedBack, kBackSide},
         {kBackJoint, kShoulder, kRaisedBack, kBackSide},
         {kRaisedBack, kRaisedSpine, {}, kBackSide},
+        {kRaisedBack, kRaisedShoulder, {}, kBackSide},
     };
     // The open stance is the largest combination of simultaneous pieces.
     static_assert(std::size(kSpur) + std::size(kFringe) + kCrest.size() + kRim.size() +
-                      std::size(kVeins) + kSpine.size() + std::size(kShoulder) <=
+                      std::size(kVeins) + std::size(kOpenLigament) + kSpine.size() +
+                      std::size(kShoulder) <=
                   psx::kMaxSpriteAttachments);
     return kWings;
 }

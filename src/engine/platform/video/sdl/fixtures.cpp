@@ -144,11 +144,7 @@ FixtureKind IdentifyFixture(const GPUVertex& v, const FieldEnvironment& env, boo
     // distinguish a beacon from a costume, or a crystal from a plant spark.
     constexpr auto kPropPage = 0x9BU;
     constexpr auto kCampClut = 0x7A40U;
-    constexpr auto kMeshPage = 0x3BU;
-    constexpr auto kMeshClutFirst = 0x78C3U;
-    constexpr auto kMeshClutLast = 0x78C5U;
     constexpr auto kStationPage = 0x99U;
-    constexpr auto kShardPage = 0xBBU;
     constexpr auto kSealPage = 0xB7U;
     constexpr auto kSealClut = 0x7980U;
     constexpr auto kPropClut = 0x7B00U;
@@ -197,15 +193,6 @@ FixtureKind IdentifyFixture(const GPUVertex& v, const FieldEnvironment& env, boo
             return FixtureKind::Sconce;
         }
     }
-    // The solid shell also emits, but the two intersecting planes alone
-    // give a stable point at the centre of the Plant's crystal.
-    constexpr auto kPlantPage = 0xB5U;
-    constexpr auto kPlantClut = 0x79C0U;
-    if (env.light_atlas == SceneAtlasPlant && v.a == kSemiAlpha + 1U && page == kPlantPage &&
-        v.clut == kPlantClut && bounds == Bounds{0, 240, 15, 255})
-    {
-        return FixtureKind::Chrysm;
-    }
     if (v.a == kLightRaisedAlpha && page == kFlamePage && v.clut == kFlameClut &&
         (bounds == Bounds{252, 0, 255, 39} || bounds == Bounds{248, 0, 251, 39}))
     {
@@ -242,20 +229,6 @@ FixtureKind IdentifyFixture(const GPUVertex& v, const FieldEnvironment& env, boo
     if (v.a == kLightFlameAlpha)
     {
         return FixtureKind::Brazier;
-    }
-    if ((env.flags & SceneEnvFlagChrysm) != 0U && v.a == kSemiAlpha + 1U)
-    {
-        if (page == kMeshPage && v.clut >= kMeshClutFirst && v.clut <= kMeshClutLast &&
-            bounds != Bounds{224, 48, 255, 79})
-        {
-            return FixtureKind::Chrysm;
-        }
-        if (page == kShardPage && v.clut == kPropClut &&
-            (bounds == Bounds{168, 0, 207, 39} || bounds == Bounds{208, 0, 239, 23} ||
-             bounds == Bounds{208, 24, 231, 47}))
-        {
-            return FixtureKind::Shard;
-        }
     }
     return FixtureKind::None;
 }

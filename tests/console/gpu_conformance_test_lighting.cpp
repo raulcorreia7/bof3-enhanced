@@ -2051,12 +2051,6 @@ void PopulateSyntheticEmitterRules(FieldEnvironment& env)
                           SceneRuleChromaSpellStrip, 224, 48, 255, 79, 1.0F, 1.0F, 1.0F, 0.72F,
                           0.12F, 0.48F, 0.0F);
     }
-    if ((env.flags & SceneEnvFlagChrysm) != 0U && (!battle || env.light_atlas == SceneAtlasWhelp))
-    {
-        PushSyntheticRule(env, 0x97, 0x7A00, SceneRuleFlagRequireOpaque | SceneRuleFlagGlassFacet,
-                          SceneRuleChromaCrystal, 0, 80, 255, 127, 0.36F, 0.72F, 1.0F, thr + 0.154F,
-                          0.42F, 0.92F, 0.12F);
-    }
     switch (env.light_atlas)
     {
     case SceneAtlasManor:
@@ -2088,8 +2082,9 @@ void PopulateSyntheticEmitterRules(FieldEnvironment& env)
                           160, 255, 191, 1.0F, 0.42F, 0.11F, thr + 0.20F, 0.34F, 0.63F, 0.19F);
         PushSyntheticRule(env, 0x97, 0x7980, SceneRuleFlagRequireOpaque, SceneRuleChromaMolten, 0,
                           0, 255, 255, 1.0F, 0.42F, 0.11F, thr + 0.24F, 0.34F, 0.63F, 0.19F);
-        PushSyntheticRule(env, 0x89, 0x7C80, SceneRuleFlagFieldOnly, SceneRuleChromaCrystal, 80,
-                          240, 207, 247, 0.36F, 0.72F, 1.0F, 0.81F, 0.36F, 0.84F, 0.09F);
+        PushSyntheticRule(env, 0x89, 0x7C80, SceneRuleFlagFieldOnly | SceneRuleFlagFlicker,
+                          SceneRuleChromaCrystal, 80, 240, 207, 247, 1.0F, 1.0F, 1.0F, 0.45F, 0.28F,
+                          0.82F, 0.08F);
         break;
     case SceneAtlasStation:
     case SceneAtlasSanctuary:
@@ -2118,10 +2113,7 @@ void PopulateSyntheticEmitterRules(FieldEnvironment& env)
                           96, 255, 175, 0.43F, 0.75F, 1.0F, thr + 0.11F, 0.62F, 0.98F, 0.12F);
         break;
     case SceneAtlasWhelp:
-        PushSyntheticRule(env, 0x95, 0x7900, SceneRuleFlagRequireOpaque, SceneRuleChromaCrystal,
-                          176, 224, 191, 255, 0.36F, 0.72F, 1.0F, thr + 0.05F, 0.10F, 0.35F, 0.04F);
-        PushSyntheticRule(env, 0x97, 0x7980, SceneRuleFlagRequireOpaque, SceneRuleChromaCrystal, 64,
-                          144, 95, 175, 0.36F, 0.72F, 1.0F, thr + 0.10F, 0.42F, 0.92F, 0.12F);
+        // Raw Chrysm ore crates and mine veins stay passive dielectrics.
         break;
     case SceneAtlasLock:
     case SceneAtlasBridge:
@@ -2149,8 +2141,9 @@ void PopulateSyntheticEmitterRules(FieldEnvironment& env)
                           175, 239, 1.0F, 0.65F, 0.25F, thr + 0.21F, 0.73F, 0.95F, 0.34F);
         PushSyntheticRule(env, 0x99, -1, SceneRuleFlagFieldOnly, SceneRuleChromaWarmAmber, 32, 224,
                           175, 255, 1.0F, 0.65F, 0.25F, thr + 0.21F, 0.73F, 0.95F, 0.34F);
-        PushSyntheticRule(env, 0x8B, 0x7C84, SceneRuleFlagFieldOnly, SceneRuleChromaCrystal, 80,
-                          240, 207, 247, 0.36F, 0.72F, 1.0F, 0.81F, 0.36F, 0.84F, 0.09F);
+        PushSyntheticRule(env, 0x8B, 0x7C84, SceneRuleFlagFieldOnly | SceneRuleFlagFlicker,
+                          SceneRuleChromaCrystal, 80, 240, 207, 247, 1.0F, 1.0F, 1.0F, 0.45F, 0.28F,
+                          0.82F, 0.08F);
         break;
     case SceneAtlasMarket:
         PushSyntheticRule(env, 0x95, 0x79C0, SceneRuleFlagFieldOnly | SceneRuleFlagFlicker,
@@ -2158,8 +2151,9 @@ void PopulateSyntheticEmitterRules(FieldEnvironment& env)
                           0.58F, 0.211F);
         break;
     case SceneAtlasTidal:
-        PushSyntheticRule(env, 0x89, 0x7C84, SceneRuleFlagFieldOnly, SceneRuleChromaCrystal, 80,
-                          240, 207, 247, 0.36F, 0.72F, 1.0F, 0.81F, 0.36F, 0.84F, 0.09F);
+        PushSyntheticRule(env, 0x89, 0x7C84, SceneRuleFlagFieldOnly | SceneRuleFlagFlicker,
+                          SceneRuleChromaCrystal, 80, 240, 207, 247, 1.0F, 1.0F, 1.0F, 0.45F, 0.28F,
+                          0.82F, 0.08F);
         break;
     default:
         break;
@@ -2242,9 +2236,9 @@ void CheckFieldMaterialSources()
         Material{SceneAtlasTidal, 576, 64, 498, 176, 240, kBlue, Cell::Crystal, 16, 8},
         Material{SceneAtlasRelay, 704, 64, 498, 176, 240, Rgb5551(17, 9, 25), Cell::Crystal, 16, 8},
         Material{SceneAtlasRelay, 704, 64, 498, 208, 240, Rgb5551(17, 9, 25), Cell::Party, 16, 8},
-        Material{SceneAtlasWhelp, 320, 0, 484, 176, 224, Rgb5551(12, 12, 21)},
+        Material{SceneAtlasWhelp, 320, 0, 484, 176, 224, Rgb5551(12, 12, 21), Cell::Inert},
         Material{SceneAtlasWhelp, 320, 0, 484, 160, 224, Rgb5551(12, 12, 21), Cell::Inert},
-        Material{SceneAtlasWhelp, 448, 0, 486, 80, 144, Rgb5551(15, 13, 30), Cell::Wall},
+        Material{SceneAtlasWhelp, 448, 0, 486, 80, 144, Rgb5551(15, 13, 30), Cell::Inert},
         // Peco's bright centre stands beside the red lamps at Caer Xhan.
         Material{SceneAtlasLock, 320, 32, 495, 16, 80, Rgb5551(31, 29, 13), Cell::Party, 24, 8},
     };
@@ -2535,12 +2529,13 @@ void TestEffectLighting()
         return image.at((GridIdx(99, 104, kSwapBufferWidth) * 3U) + 2U);
     };
     const auto plain = seam(SceneMine, false);
-    CHECK(seam(SceneMine, true) > plain);
+    // Broken Chrysm bed remains passive (zero artificial spill in mine or battle).
+    CHECK(seam(SceneMine, true) == plain);
     CHECK(seam(SceneBattle, true) == seam(SceneBattle, false));
     CHECK(seam(SceneBattle, true, SceneAtlasWhelp) == seam(SceneBattle, false));
     platform::gfx::SetSceneLighting(2, 0, {.battle_modern_fx = 2, .diorama_details = true});
     CHECK(seam(SceneBattle, true) == seam(SceneBattle, false));
-    CHECK(seam(SceneBattle, true, SceneAtlasWhelp) > seam(SceneBattle, false, SceneAtlasWhelp));
+    CHECK(seam(SceneBattle, true, SceneAtlasWhelp) == seam(SceneBattle, false, SceneAtlasWhelp));
     platform::gfx::SetSceneLighting(2, 0, {.diorama_details = true});
     g_field_environment = saved;
     // At night a dark painted window can emit independently from its original albedo.
