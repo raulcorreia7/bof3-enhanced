@@ -2890,11 +2890,6 @@ MoveImageTargets PrepareMoveImageTargets(const SDL_Rect& src, const SDL_Rect& ds
     return targets;
 }
 
-void CopyLightPageMetadata(platform::gfx::GPUContext& gpu, std::size_t sp, std::size_t dp)
-{
-    gpu.present.pages[dp].MirrorFrom(gpu.present.pages[sp]);
-}
-
 void MirrorMoveImageLightMaskCopy(SDL_GPUCopyPass* copy, const MoveImageTargets& targets,
                                   const SDL_Rect& src_r, int dx, int dy, bool overlaps)
 {
@@ -2907,8 +2902,6 @@ void MirrorMoveImageLightMaskCopy(SDL_GPUCopyPass* copy, const MoveImageTargets&
     const SDL_Rect mask_src_r = full_w ? SDL_Rect{0, src_r.y, WideLogicalWidth(), src_r.h}
                                        : SDL_Rect{src_r.x + extra, src_r.y, src_r.w, src_r.h};
     const int mask_dx = full_w ? 0 : (dx + extra);
-    CopyMoveImageTarget(copy, PostPass(PostSlot::LightMask).target.Get(),
-                        gpu.targets.light_mask_dst.Get(), mask_src_r, mask_dx, dy, overlaps, 1);
     const auto sp = static_cast<std::size_t>(src_page);
     const auto mirror = [&](PostSlot slot, SDL_GPUTexture* dst)
     {
@@ -2918,13 +2911,20 @@ void MirrorMoveImageLightMaskCopy(SDL_GPUCopyPass* copy, const MoveImageTargets&
                                 overlaps, 1);
         }
     };
+    // Both mask attachments are RGBA8 and can reuse the scratch texture in copy order.
+    mirror(PostSlot::LightMask, gpu.targets.light_mask_dst.Get());
+    const auto& aux = PostPass(PostSlot::SurfaceAux);
+    if (aux.target && aux.target_w == gpu.targets.light_mask_dst_w)
+    {
+        mirror(PostSlot::SurfaceAux, gpu.targets.light_mask_dst.Get());
+    }
     mirror(PostSlot::MaterialNormal, targets.normal);
     mirror(PostSlot::BattleActor, targets.actor);
     mirror(PostSlot::SceneDepth, targets.depth);
     if (full_w && src_r.h == kPageHeight && src_r.y == src_page * kPageHeight &&
         dy == dst_page * kPageHeight)
     {
-        CopyLightPageMetadata(gpu, sp, static_cast<std::size_t>(dst_page));
+        gpu.present.pages[static_cast<std::size_t>(dst_page)].MirrorFrom(gpu.present.pages[sp]);
     }
 }
 
