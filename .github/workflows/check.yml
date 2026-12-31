@@ -82,7 +82,6 @@ jobs:
           persist-credentials: false
           submodules: false
           fetch-depth: 2
-          fetch-depth: 2
       - name: Fetch port submodules
         if: needs.changes.outputs.docs_only != 'true'
         run: git submodule update --init --depth 1 third_party/psyz third_party/SDL third_party/bof3-decomp
