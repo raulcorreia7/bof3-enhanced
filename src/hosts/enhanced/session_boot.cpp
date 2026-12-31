@@ -1307,16 +1307,20 @@ bool ConfigurePostHostPerformance(Session& app)
     {
         platform::gfx::SetHeadlessPresentationSize(size.width, size.height);
     }
-    else if (app.options.offscreen && app.options.shot_present && app.options.shots.empty())
+    else if (app.options.offscreen && app.options.shot_present)
     {
-        if (!platform::gfx::StartOffscreenPresentation(size.width, size.height))
+        platform::SetHostWindowSizeInPixels(size.width, size.height);
+        if (app.options.shots.empty())
         {
-            core::Log::Error("video", "Cannot start offscreen GPU presentation at {}x{}",
-                             size.width, size.height);
-            return false;
+            if (!platform::gfx::StartOffscreenPresentation(size.width, size.height))
+            {
+                core::Log::Error("video", "Cannot start offscreen GPU presentation at {}x{}",
+                                 size.width, size.height);
+                return false;
+            }
+            core::Log::Info("video", "Continuous offscreen presentation at {}x{}", size.width,
+                            size.height);
         }
-        core::Log::Info("video", "Continuous offscreen presentation at {}x{}", size.width,
-                        size.height);
     }
     platform::gfx::SetInternalResolution(EffectiveInternalRes(app.options, app.settings));
     UpdateFlightRuntimeSettings(app);
