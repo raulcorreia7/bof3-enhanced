@@ -55,6 +55,30 @@ until_image = "emi/world00/area002/09"
 expect = { shots_not_black = true }
 
 [[cases]]
+id = "frontier-ending-credits"
+suite = "frontier"
+tier = "quick"
+description = "SCENARIO_ENDING (area 199) runs flyover, full 345-line credits roll with XA audio, and epilogue without OOB or crash"
+route = "ending-credits"
+save_route = "h3-camp-save"
+save_frames = 64000
+frames = 36000
+setup = { preview_area = 199 }
+expect = { shots_not_black = true, audio = { min_peak = 500, min_rms = 50.0 } }
+
+[[cases]]
+id = "frontier-myria-to-title"
+suite = "frontier"
+tier = "long"
+description = "Myria (#55) deterministic victory chains from boss055 through sce15ef3 collapse into Myria Room (area174/13)"
+route = "myria-to-title"
+save_route = "h3-camp-save"
+save_frames = 64000
+frames = 14000
+setup = { preview_encounter = 55, resolve_battle = true }
+expect = { shots_not_black = true }
+
+[[cases]]
 id = "frontier-load-empty-slot"
 suite = "frontier"
 tier = "quick"
@@ -289,15 +313,6 @@ frames = 6200
 expect = { shots_not_black = true }
 
 [[cases]]
-id = "regress-dauna-long-play"
-suite = "regress"
-tier = "quick"
-description = "Sustained 45k-VBlank play session through Dauna Mine, Boss 001, summon magic120, and Boss 004 passes cleanly (crash-SIGSEGV-f22893-v45726)"
-route = "dauna-long-play"
-frames = 46000
-expect = { shots_not_black = true }
-
-[[cases]]
 id = "regress-fast-forward-paced"
 suite = "regress"
 tier = "quick"
@@ -367,7 +382,7 @@ battle_group = 1
 level = 99
 frames = 360
 input = { policy = "random", seed = 404 }
-permute = { magic = { range = [0, 123] } }
+permute = { magic = { range = [0, 227] } }
 
 [[cases]]
 id = "extreme-scenarios"

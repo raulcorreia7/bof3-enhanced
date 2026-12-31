@@ -5275,7 +5275,7 @@ void CheckLightReceivers()
     auto* bloom_out = gpu::EnsurePostTarget(bloom_pass, 2U, 2U, gpu::BloomMipFormat());
     auto* pipeline = gpu::EnsurePostPipeline(
         pass, platform::gfx::kLightCompositeSpv, platform::gfx::kLightCompositeSpvLen,
-        SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, 8U, 4U, gpu::BloomMipFormat());
+        SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, 9U, 4U, gpu::BloomMipFormat());
     auto cmd = gpu::AcquireCmd();
     gpu::GPUTextureHandle wall, mask, gather, partial, normals;
     auto* scene = gpu::EnsureFallbackTex(cmd, wall, {112, 112, 112, 255});
@@ -5308,13 +5308,14 @@ void CheckLightReceivers()
         [&](SDL_GPUTexture* albedo, SDL_GPUTexture* material, SDL_GPUTexture* visibility, int side)
     {
         auto* sampler = gpu::ActiveGPU().res.sampler.Get();
-        const std::array<SDL_GPUTextureSamplerBinding, 8> inputs = {{{albedo, sampler},
+        const std::array<SDL_GPUTextureSamplerBinding, 9> inputs = {{{albedo, sampler},
                                                                      {material, sampler},
                                                                      {albedo, sampler},
                                                                      {clear, sampler},
                                                                      {normal, sampler},
                                                                      {white, sampler},
                                                                      {visibility, sampler},
+                                                                     {clear, sampler},
                                                                      {clear, sampler}}};
         auto fctx = platform::gfx::DefaultFrameRenderContext();
         const int mflags = static_cast<int>(mod.modern_params[1] + 0.5F);

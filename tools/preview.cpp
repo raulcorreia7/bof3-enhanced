@@ -309,7 +309,11 @@ bool Emit(std::string_view kind, unsigned slot, unsigned power, unsigned mask, b
                                    static_cast<std::uint16_t>(SceneAuraActive | aura.flags),
                                .form_or_stat_hint = aura.hint,
                                .surface = {},
-                               .view_z = 0.0F};
+                               .view_z = 0.0F,
+                               .slot_id = 1U,
+                               .body_height_px = 30U,
+                               .clearance_px = 0U,
+                               .instance_key = 1U};
         runtime::EmitSustainedBattleAuras(field, level, 0U, style);
         return true;
     }
@@ -992,7 +996,11 @@ void RenderShowcaseParticles(const runtime::Settings& settings, bool vanilla)
                                           SceneAuraActive | SceneAuraDragonForm),
                                       .form_or_stat_hint = 1U,
                                       .surface = {},
-                                      .view_z = 0.0F};
+                                      .view_z = 0.0F,
+                                      .slot_id = 1U,
+                                      .body_height_px = 30U,
+                                      .clearance_px = 0U,
+                                      .instance_key = 1U};
 
     std::array<std::uint64_t, 2> layers{};
     ClearOTagR(layers.data(), static_cast<int>(layers.size()));

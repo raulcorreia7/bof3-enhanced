@@ -1066,7 +1066,10 @@ void FeedbackSystem::OnVBlank(const FeatureVBlankContext& ctx)
                   cue == FeedbackCueID::StatusInflict || cue == FeedbackCueID::StatusRecover));
             const bool crit =
                 cue == FeedbackCueID::IncomingCrit || cue == FeedbackCueID::OutgoingCrit;
-            if (m_spell_impact_fx > 0 && (crit || (spell && cue != FeedbackCueID::SpellCast)))
+            const bool status_cue =
+                cue == FeedbackCueID::StatusInflict || cue == FeedbackCueID::StatusRecover;
+            if (m_spell_impact_fx > 0 &&
+                (crit || (spell && cue != FeedbackCueID::SpellCast && !status_cue)))
             {
                 DispatchSpellImpactRing(events[i], m_spell_impact_fx);
             }

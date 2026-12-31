@@ -239,9 +239,19 @@ void ApplyPresetOption(Options& o, std::span<const char* const> a)
     {
         canonical = "modern_hd";
     }
+    else if (preset == "diorama")
+    {
+        o.set_overrides.emplace_back("video.look_preset=modern_hd");
+        o.set_overrides.emplace_back("video.diorama_details=true");
+        o.set_overrides.emplace_back("video.modern_lighting=true");
+        o.set_overrides.emplace_back("video.modern_shadows=true");
+        o.set_overrides.emplace_back("video.status_aura_fx=2");
+        return;
+    }
     else
     {
-        o.parse_error = "--preset expects vanilla, enhanced, smooth, steam-deck, or modern-hd";
+        o.parse_error =
+            "--preset expects vanilla, enhanced, smooth, steam-deck, diorama, or modern-hd";
         return;
     }
     o.set_overrides.push_back(std::format("video.look_preset={}", canonical));
@@ -445,7 +455,7 @@ constexpr OptionSpec kOptionSpecs[] = {
      SetPath<&Options::save_dir>},
     {"--widescreen", "", "--widescreen off|auto|16:9|16:10|21:9|32:9", "Settings",
      "Select widescreen viewport mode for this run", 1, ApplyWidescreenOption},
-    {"--preset", "", "--preset vanilla|enhanced|smooth|steam-deck|modern-hd", "Settings",
+    {"--preset", "", "--preset vanilla|enhanced|smooth|steam-deck|diorama|modern-hd", "Settings",
      "Select visual look preset for this run", 1, ApplyPresetOption},
     {"--difficulty", "", "--difficulty off|balanced|dynamic|challenge|overdrive", "Settings",
      "Select gameplay difficulty preset for this run", 1, ApplyDifficultyOption},
@@ -572,8 +582,15 @@ constexpr OptionSpec kOptionSpecs[] = {
     {"--input", "", "--input FILE", "Developer",
      "Play the route FILE (press, hold, wait statements; see docs/routes.md)", 1,
      SetPath<&Options::input_script>},
+    {"--dev-script", "", "--dev-script FILE", "Developer",
+     "Run scripted dev console commands from FILE (supports wait <VBlanks>)", 1,
+     SetPath<&Options::dev_script>},
+    {"--dev-cmd", "", "--dev-cmd CMD", "Developer",
+     "Queue a single dev console command to execute at startup (repeatable)", 1,
+     [](Options& o, std::span<const char* const> a) { o.dev_cmds.emplace_back(a[0]); }},
     {"--shot", "", "--shot V[,V...]", "Developer",
-     "Save a screenshot at these VBlanks; V may be image:NAME+N or display:K+N", 1,
+     "Save a screenshot at these VBlanks; V may be START..END[:STEP], image:NAME+N, or display:K+N",
+     1,
      [](Options& o, std::span<const char* const> a)
      {
          auto anchors = core::clock::ParseAnchorListStrict(a[0]);

@@ -2,6 +2,7 @@
 #include "engine/core/fs/fs.h"
 #include "engine/core/log/metrics.h"
 #include "engine/dev/console_registry.h"
+#include "engine/dev/dev_command_dispatch.h"
 #include "engine/dev/hot_reload.h"
 #include "engine/dev/inspector_model.h"
 #include "engine/diagnostics/metrics.h"
@@ -325,6 +326,71 @@ TEST_CASE("inspector model populates core profiler and tracker metrics")
     CHECK(gpu_row.ops == expected_gpu.ops);
     CHECK(gpu_row.bytes == expected_gpu.bytes);
     core_metrics.Reset();
+}
+
+TEST_CASE("dev_command_dispatch executes unified commands and parses dev scripts")
+{
+    bool paused = false;
+    int turbo = 1;
+    std::string preset;
+    int staged_area = -1;
+    std::string shot_tag;
+
+    const runtime::ConsoleRegistry reg = runtime::BuildDevCommandRegistry({
+        .status = []() { return std::string("area=24 mode=2"); },
+        .set_paused = [&](bool p) { paused = p; },
+        .set_turbo =
+            [&](int f)
+        {
+            turbo = f;
+            return f;
+        },
+        .set_preset =
+            [&](std::string_view p)
+        {
+            preset = std::string(p);
+            return true;
+        },
+        .stage_area =
+            [&](int a)
+        {
+            staged_area = a;
+            return a >= 0;
+        },
+        .take_shot =
+            [&](std::string_view t)
+        {
+            shot_tag = std::string(t);
+            return true;
+        },
+    });
+
+    std::vector<runtime::ConsoleLine> out;
+    runtime::ConsoleCommandContext ctx{.out = &out, .developer_mode = true};
+    CHECK(reg.Execute("pause", ctx));
+    CHECK(paused);
+    CHECK(reg.Execute("turbo 4", ctx));
+    CHECK(turbo == 4);
+    CHECK(reg.Execute("preset diorama", ctx));
+    CHECK(preset == "diorama");
+    CHECK(reg.Execute("stage area 199", ctx));
+    CHECK(staged_area == 199);
+    CHECK(reg.Execute("shot peak", ctx));
+    CHECK(shot_tag == "peak");
+
+    std::vector<runtime::DevScriptStep> steps;
+    std::string error;
+    CHECK(runtime::ParseDevScriptText("# comment\nwait 120\npreset diorama\nwait 30\nshot a\n",
+                                      steps, error));
+    CHECK(steps.size() == 2U);
+    if (steps.size() == 2U)
+    {
+        CHECK(steps[0].wait_vblanks == 120U);
+        CHECK(steps[0].command == "preset diorama");
+        CHECK(steps[1].wait_vblanks == 30U);
+        CHECK(steps[1].command == "shot a");
+    }
+    CHECK_FALSE(runtime::ParseDevScriptText("wait nope\n", steps, error));
 }
 
 } // namespace

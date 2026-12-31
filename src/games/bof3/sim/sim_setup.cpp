@@ -214,6 +214,10 @@ public:
     void Observe()
     {
         m_battle.Observe();
+        if (m_setup.resolve_battle && m_setup.preview_encounter > 0)
+        {
+            SimResolveBattleStep(m_setup.preview_encounter);
+        }
         if (m_saved_selection >= 0)
         {
             SimRestorePreviewSelection(&m_saved_selection);

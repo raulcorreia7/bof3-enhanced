@@ -74,6 +74,7 @@ extern "C"
     int SimPreviewAbility(int ability, int magic, int* saved_selection);
     int SimStartStage(int area, int encounter);
     int SimReadStage(int area, int encounter, SimStage* stage);
+    void SimResolveBattleStep(int encounter);
 #endif
     void SimApplyCharacterLevels(int level);
     void SimApplyParty(const uint8_t* party, size_t count);

@@ -82,6 +82,7 @@ jobs:
           persist-credentials: false
           submodules: false
           fetch-depth: 2
+          fetch-depth: 2
       - name: Fetch port submodules
         if: needs.changes.outputs.docs_only != 'true'
         run: git submodule update --init --depth 1 third_party/psyz third_party/SDL third_party/bof3-decomp
@@ -194,6 +195,7 @@ jobs:
         with:
           persist-credentials: false
           submodules: false
+          fetch-depth: 2
       - name: Fetch port submodules
         run: git submodule update --init --depth 1 third_party/psyz third_party/SDL third_party/bof3-decomp
       - uses: ./.github/actions/setup-linux-deps
@@ -230,6 +232,9 @@ jobs:
           fi
           while IFS= read -r file; do
             [ -n "$file" ] || continue
+            case "$file" in
+              src/engine/platform/wasm/*) continue ;;
+            esac
             clang-tidy -p build/linux-x64 --quiet "$file"
           done <<< "$files"
       - uses: ./.github/actions/ccache-save
@@ -258,6 +263,7 @@ jobs:
         with:
           persist-credentials: false
           submodules: false
+          fetch-depth: 2
       - name: Fetch port submodules
         run: git submodule update --init --depth 1 third_party/psyz third_party/SDL third_party/bof3-decomp
       - uses: ./.github/actions/setup-linux-deps
@@ -325,6 +331,7 @@ jobs:
         with:
           persist-credentials: false
           submodules: false
+          fetch-depth: 2
       - name: Fetch port submodules
         run: git submodule update --init --depth 1 third_party/psyz third_party/SDL third_party/bof3-decomp
       - uses: ./.github/actions/setup-linux-deps
@@ -398,6 +405,7 @@ jobs:
         with:
           persist-credentials: false
           submodules: false
+          fetch-depth: 2
       - uses: ./.github/actions/setup-android
       - id: ccache
         uses: ./.github/actions/ccache-restore

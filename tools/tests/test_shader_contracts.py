@@ -109,9 +109,10 @@ OutColor main([[vk::location(0)]] float2 vUv : TEXCOORD0)
         maskPos, combatUbo.combatants[idx].footXY_viewZ_teamSign.xyz, 120.0, 1.0, 0.8, true) : 0.0;
     float3 presence = evalCombatantPresence(N, L, 1.0, 1.0, ink, 0.5, combatUbo.style);
     float impactWave = evalCombatImpactWave(maskPos, combatUbo.impactPos, combatUbo.impactColor, combatUbo.style);
-    float3 aura = evalCombatantAuras(
-        combatUbo.combatants, 4, maskPos, combatUbo.focusPos, 120.0, 1.0, ink, surf,
-        frameCtx.lightingBudget, combatUbo.style);
+    float3 aura = evalOrganicAura(
+        maskPos, float4(3.0, 0.0, 12.0, 1.0), float4(30.0, 0.0, 0.0, 1.0),
+        combatUbo.combatants[0], surf, frameCtx.lightingBudget, combatUbo.style,
+        float3(0.0, 0.0, 0.0), 1.0, 1.0, 0.5);
 
     float shadowVis = saturate(1.0 - footShadow);
     float3 spellAccent = aura + presence + mineral * (0.01 * (brush + star + impactWave));

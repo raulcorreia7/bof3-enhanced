@@ -928,7 +928,7 @@ void CompositeLighting(FrameCommands cmd, PassSource& src, const LightView& view
     const SDL_GPUTextureFormat bloom_fmt = BloomMipFormat();
     auto* target = EnsureLivePostTarget(PostSlot::LightComposite, src.tex, w, h, post_fmt);
     auto* bloom_target = EnsurePostTarget(PostPass(PostSlot::BloomExcess), w, h, bloom_fmt);
-    constexpr unsigned kCompositeSamplers = 8U;
+    constexpr unsigned kCompositeSamplers = 9U;
     constexpr unsigned kCompositeUbos = 4U;
     auto* pipe = EnsurePostPipeline(slot, kLightCompositeSpv, kLightCompositeSpvLen, post_fmt,
                                     kCompositeSamplers, kCompositeUbos, bloom_fmt);
@@ -938,7 +938,13 @@ void CompositeLighting(FrameCommands cmd, PassSource& src, const LightView& view
     const auto& aux_slot = PostPass(midpoint ? PostSlot::SurfaceAuxMidpoint : PostSlot::SurfaceAux);
     SDL_GPUTexture* surface_aux =
         aux_slot.target ? aux_slot.target.Get() : EnsureNormalFallbackTex(cmd);
-    if (!gather || !pipe || !target || !bloom_target || !mat_tex || !bound_vis || !surface_aux)
+    LightCompositeModUbo mod_ubo = BuildLightCompositeModUbo(
+        gpu, field, sun_phase, fade, has_mat_buf, has_depth, vis_tex != nullptr, atmo, view);
+    AuraSelectionResult aura_sel{};
+    auto* aura_tex =
+        BuildAuraField(cmd, view, src.tex, mask, surface_aux, depth_tex, field, mod_ubo, aura_sel);
+    if (!gather || !pipe || !target || !bloom_target || !mat_tex || !bound_vis || !surface_aux ||
+        !aura_tex)
     {
         return;
     }
@@ -953,13 +959,11 @@ void CompositeLighting(FrameCommands cmd, PassSource& src, const LightView& view
          {mat_tex, sampler},
          {depth_tex, sampler},
          {bound_vis, sampler},
-         {surface_aux, sampler}}};
-    const LightCompositeModUbo mod_ubo = BuildLightCompositeModUbo(
-        gpu, field, sun_phase, fade, has_mat_buf, has_depth, vis_tex != nullptr, atmo, view);
-    const FrameRenderContextUbo frame_ctx =
-        BuildFrameRenderContextUbo(gpu, field, view, sun_phase, atmo);
-    const CompositeStyleBundleUbo style_bundle =
-        BuildCompositeStyleBundleUbo(gpu, field, view, fade, has_depth, mod_ubo);
+         {surface_aux, sampler},
+         {aura_tex, sampler}}};
+    const auto frame_ctx = BuildFrameRenderContextUbo(gpu, field, view, sun_phase, atmo);
+    const auto style_bundle =
+        BuildCompositeStyleBundleUbo(gpu, field, view, fade, has_depth, mod_ubo, aura_sel);
     const std::array<SDL_GPUTexture*, 2> targets = {target, bloom_target};
     const std::array<UniformBufferSlice, 4> ubos = {{
         {&view.ubo, static_cast<Uint32>(sizeof(view.ubo))},
@@ -974,11 +978,9 @@ void CompositeLighting(FrameCommands cmd, PassSource& src, const LightView& view
 
 constexpr int ResolveTimeVariant(int day_night_cycle) noexcept
 {
-    // The final three clock choices map to consecutive palette modifiers in the field shader.
-    constexpr int kBlueHourMode = 8;
-    constexpr int kBloodMoonMode = 10;
-    return day_night_cycle >= kBlueHourMode && day_night_cycle <= kBloodMoonMode
-               ? day_night_cycle - kBlueHourMode + 1
+    constexpr int kBlueHourMode = 8, kBloodMoonMode = 10;
+    return (day_night_cycle >= kBlueHourMode && day_night_cycle <= kBloodMoonMode)
+               ? (day_night_cycle - kBlueHourMode + 1)
                : 0;
 }
 

@@ -2051,6 +2051,30 @@ void PopulateSyntheticEmitterRules(FieldEnvironment& env)
                           SceneRuleChromaSpellStrip, 224, 48, 255, 79, 1.0F, 1.0F, 1.0F, 0.72F,
                           0.12F, 0.48F, 0.0F);
     }
+    if ((env.flags & SceneEnvFlagChrysm) != 0U)
+    {
+        for (std::int32_t clut = 0x78C3; clut <= 0x78C5; ++clut)
+        {
+            PushSyntheticRule(env, 0x3B, clut,
+                              SceneRuleFlagRequireSemi | SceneRuleFlagGlassFacet |
+                                  SceneRuleFlagFlicker,
+                              SceneRuleChromaCrystal, 0, 0, 223, 255, 1.0F, 1.0F, 1.0F, 0.42F,
+                              0.25F, 0.74F, 0.052F);
+        }
+        PushSyntheticRule(env, 0xBB, 0x7B00,
+                          SceneRuleFlagRequireSemi | SceneRuleFlagGlassFacet | SceneRuleFlagFlicker,
+                          SceneRuleChromaCrystal, 168, 0, 239, 47, 1.0F, 1.0F, 1.0F, 0.50F, 0.25F,
+                          0.74F, 0.052F);
+        if (!battle || env.light_atlas == SceneAtlasWhelp)
+        {
+            const float thr_chrysm = battle ? 0.52F : 0.45F;
+            PushSyntheticRule(env, 0x97, 0x7A00,
+                              SceneRuleFlagRequireOpaque | SceneRuleFlagGlassFacet |
+                                  SceneRuleFlagFlicker,
+                              SceneRuleChromaCrystal, 0, 80, 255, 127, 1.0F, 1.0F, 1.0F, thr_chrysm,
+                              0.42F, 0.92F, 0.12F);
+        }
+    }
     switch (env.light_atlas)
     {
     case SceneAtlasManor:
@@ -2113,7 +2137,18 @@ void PopulateSyntheticEmitterRules(FieldEnvironment& env)
                           96, 255, 175, 0.43F, 0.75F, 1.0F, thr + 0.11F, 0.62F, 0.98F, 0.12F);
         break;
     case SceneAtlasWhelp:
-        // Raw Chrysm ore crates and mine veins stay passive dielectrics.
+        PushSyntheticRule(env, 0x95, 0x7900, SceneRuleFlagRequireOpaque | SceneRuleFlagFlicker,
+                          SceneRuleChromaCrystal, 176, 224, 191, 255, 1.0F, 1.0F, 1.0F, 0.40F,
+                          0.10F, 0.35F, 0.04F);
+        PushSyntheticRule(env, 0x97, 0x7980, SceneRuleFlagRequireOpaque | SceneRuleFlagFlicker,
+                          SceneRuleChromaCrystal, 64, 144, 95, 175, 1.0F, 1.0F, 1.0F, 0.46F, 0.42F,
+                          0.92F, 0.12F);
+        PushSyntheticRule(env, 0x99, 0x7AC0, SceneRuleFlagRequireOpaque | SceneRuleFlagFlicker,
+                          SceneRuleChromaCrystal, 16, 0, 175, 127, 1.0F, 1.0F, 1.0F, 0.46F, 0.42F,
+                          0.92F, 0.12F);
+        PushSyntheticRule(env, 0x99, 0x7A40, SceneRuleFlagRequireOpaque | SceneRuleFlagFlicker,
+                          SceneRuleChromaCrystal, 16, 0, 175, 127, 1.0F, 1.0F, 1.0F, 0.46F, 0.42F,
+                          0.92F, 0.12F);
         break;
     case SceneAtlasLock:
     case SceneAtlasBridge:
@@ -2236,9 +2271,9 @@ void CheckFieldMaterialSources()
         Material{SceneAtlasTidal, 576, 64, 498, 176, 240, kBlue, Cell::Crystal, 16, 8},
         Material{SceneAtlasRelay, 704, 64, 498, 176, 240, Rgb5551(17, 9, 25), Cell::Crystal, 16, 8},
         Material{SceneAtlasRelay, 704, 64, 498, 208, 240, Rgb5551(17, 9, 25), Cell::Party, 16, 8},
-        Material{SceneAtlasWhelp, 320, 0, 484, 176, 224, Rgb5551(12, 12, 21), Cell::Inert},
+        Material{SceneAtlasWhelp, 320, 0, 484, 176, 224, Rgb5551(12, 12, 21)},
         Material{SceneAtlasWhelp, 320, 0, 484, 160, 224, Rgb5551(12, 12, 21), Cell::Inert},
-        Material{SceneAtlasWhelp, 448, 0, 486, 80, 144, Rgb5551(15, 13, 30), Cell::Inert},
+        Material{SceneAtlasWhelp, 448, 0, 486, 80, 144, Rgb5551(15, 13, 30)},
         // Peco's bright centre stands beside the red lamps at Caer Xhan.
         Material{SceneAtlasLock, 320, 32, 495, 16, 80, Rgb5551(31, 29, 13), Cell::Party, 24, 8},
     };
@@ -2526,16 +2561,24 @@ void TestEffectLighting()
         sprite->clut = GetClut(0, 488);
         DrawLightScene(false, 100, 0, {}, {sprite, GetTPage(1, 0, 448, 256)});
         const auto image = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
-        return image.at((GridIdx(99, 104, kSwapBufferWidth) * 3U) + 2U);
+        const std::size_t idx = GridIdx(99, 104, kSwapBufferWidth) * 3U;
+        return std::array<std::uint8_t, 3>{image.at(idx), image.at(idx + 1U), image.at(idx + 2U)};
     };
     const auto plain = seam(SceneMine, false);
-    // Broken Chrysm bed remains passive (zero artificial spill in mine or battle).
-    CHECK(seam(SceneMine, true) == plain);
+    const auto mine_chrysm = seam(SceneMine, true);
+    // Broken Chrysm bed emits hue-locked violet glow (delta R > G && delta B > G, zero cyan shift).
+    const int dr = static_cast<int>(mine_chrysm[0]) - static_cast<int>(plain[0]);
+    const int dg = static_cast<int>(mine_chrysm[1]) - static_cast<int>(plain[1]);
+    const int db = static_cast<int>(mine_chrysm[2]) - static_cast<int>(plain[2]);
+    CHECK(db > 0);
+    CHECK(dr > dg);
+    CHECK(db > dg);
     CHECK(seam(SceneBattle, true) == seam(SceneBattle, false));
     CHECK(seam(SceneBattle, true, SceneAtlasWhelp) == seam(SceneBattle, false));
     platform::gfx::SetSceneLighting(2, 0, {.battle_modern_fx = 2, .diorama_details = true});
     CHECK(seam(SceneBattle, true) == seam(SceneBattle, false));
-    CHECK(seam(SceneBattle, true, SceneAtlasWhelp) == seam(SceneBattle, false, SceneAtlasWhelp));
+    CHECK(seam(SceneBattle, true, SceneAtlasWhelp)[2] >
+          seam(SceneBattle, false, SceneAtlasWhelp)[2]);
     platform::gfx::SetSceneLighting(2, 0, {.diorama_details = true});
     g_field_environment = saved;
     // At night a dark painted window can emit independently from its original albedo.
@@ -2956,7 +2999,7 @@ void TestSoftShadows()
 
     // A visible carrier can supply a floor even after it has left the
     // combat roster. Only that sprite's top face receives the rider's shade.
-    static_assert(sizeof(BattleCombatantVisual) == 16);
+    static_assert(sizeof(BattleCombatantVisual) == 24);
     static_assert(offsetof(FieldEnvironment, combatants) == 68);
     const auto previous = g_field_environment;
     g_field_environment = {};
@@ -2969,7 +3012,11 @@ void TestSoftShadows()
             .aura_flags = 0U,
             .form_or_stat_hint = 0U,
             .surface = {.half_width = 7U, .half_height = 4U, .depth_delta = 128U},
-            .view_z = 4500.0F};
+            .view_z = 4500.0F,
+            .slot_id = 0U,
+            .body_height_px = 0U,
+            .clearance_px = 0U,
+            .instance_key = 0U};
     // The top face belongs to scenery in both masks. Treating its owner
     // as a hidden enemy would paint the reveal outline around the rider.
     platform::gfx::SetBattleOcclusionReveal(platform::gfx::BattleOcclusionMode::Silhouette);
@@ -5597,6 +5644,10 @@ void SetupKitchenSinkBattleEnvironment() noexcept
         .form_or_stat_hint = 4U,
         .surface = {},
         .view_z = 0.0F,
+        .slot_id = 1U,
+        .body_height_px = 30U,
+        .clearance_px = 0U,
+        .instance_key = 1U,
     };
 }
 
@@ -5684,6 +5735,10 @@ void SetupModernVisualBattleEnvironment() noexcept
         .form_or_stat_hint = 4U,
         .surface = {},
         .view_z = 0.0F,
+        .slot_id = 1U,
+        .body_height_px = 30U,
+        .clearance_px = 0U,
+        .instance_key = 1U,
     };
 }
 
@@ -5698,6 +5753,10 @@ void CheckModernVisualYoshikawaAndBoss(const std::vector<std::uint8_t>& baseline
         .form_or_stat_hint = SceneCombatantEnemyFlag,
         .surface = {},
         .view_z = 0.0F,
+        .slot_id = 2U,
+        .body_height_px = 30U,
+        .clearance_px = 0U,
+        .instance_key = 2U,
     };
     g_field_environment.battle_visual_flags |= SceneBattleVisBoss;
     g_field_environment.region = SceneBattle;
@@ -5812,6 +5871,132 @@ void CheckModernVisualStandaloneAndFlashGate(const std::vector<std::uint8_t>& ba
     CheckModernVisualExperimentalAndPrisms(baseline);
 }
 
+void CheckOrganicCharacterAuraConforms()
+{
+    ResetAllComposabilityEffects();
+    g_field_environment = {};
+    g_field_environment.region = SceneBattle;
+    g_field_environment.frame = 24U;
+    g_field_environment.area_id = 1U;
+    g_field_environment.combatant_count = 1U;
+    g_field_environment.combatants[0] = {
+        .screen_x = 160,
+        .screen_y = 140,
+        .status_flags = 0U,
+        .aura_flags = static_cast<std::uint16_t>(SceneAuraActive | SceneAuraDragonForm),
+        .form_or_stat_hint = 4U,
+        .surface = {},
+        .view_z = 0.0F,
+        .slot_id = 1U,
+        .body_height_px = 24U,
+        .clearance_px = 0U,
+        .instance_key = 0x20001U,
+    };
+
+    const auto render_actor_scene = [](int status_aura_fx)
+    {
+        platform::gfx::SetSceneLighting(0, 0, {});
+        platform::gfx::SetFieldEffects({.status_aura_fx = status_aura_fx});
+        DRAWENV env{};
+        SetDefDrawEnv(&env, 0, 0, kSwapBufferWidth, kSwapBufferHeight);
+        env.isbg = 1;
+        env.r0 = env.g0 = env.b0 = 40;
+        PutDrawEnv(&env);
+        ShowBuffer(0);
+
+        auto* floor_poly = AllocPrim<POLY_F4>();
+        SetPolyF4(floor_poly);
+        floor_poly->r0 = floor_poly->g0 = floor_poly->b0 = 96;
+        floor_poly->x0 = 100;
+        floor_poly->y0 = 80;
+        floor_poly->x1 = 220;
+        floor_poly->y1 = 80;
+        floor_poly->x2 = 100;
+        floor_poly->y2 = 180;
+        floor_poly->x3 = 220;
+        floor_poly->y3 = 180;
+
+        auto* actor_poly = AllocPrim<POLY_F4>();
+        SetPolyF4(actor_poly);
+        actor_poly->r0 = 128;
+        actor_poly->g0 = 112;
+        actor_poly->b0 = 96;
+        actor_poly->x0 = 152;
+        actor_poly->y0 = 116;
+        actor_poly->x1 = 168;
+        actor_poly->y1 = 116;
+        actor_poly->x2 = 152;
+        actor_poly->y2 = 140;
+        actor_poly->x3 = 168;
+        actor_poly->y3 = 140;
+
+        static constexpr std::int16_t kActorAnchor[2] = {160, 140};
+        static const void* s_aura_actor_pkt = nullptr;
+        s_aura_actor_pkt = &actor_poly->r0;
+        std::array<std::uint64_t, 2> layers{};
+        ClearOTagR(layers.data(), static_cast<int>(layers.size()));
+        AddPrim(&layers[1], actor_poly);
+        AddPrim(&layers[1], floor_poly);
+        psx::SetOrderingTableWorldEnd(
+            [](const void* root, FieldEnvironment* field) -> const void*
+            {
+                *field = g_field_environment;
+                return static_cast<const OT_TYPE*>(root) - 1;
+            });
+        psx::SetPrimitiveOwner(
+            [](const void* packet, const std::int16_t** anchor) -> std::uint64_t
+            {
+                if (packet == s_aura_actor_pkt)
+                {
+                    *anchor = kActorAnchor;
+                    return 1U;
+                }
+                return 0U;
+            },
+            {.combatant_slot = [](std::uint64_t name) -> std::uint8_t
+             { return name == 1U ? 1U : 0U; }});
+        DrawOTag(&layers[1]);
+        psx::SetPrimitiveOwner(nullptr);
+        psx::SetOrderingTableWorldEnd(nullptr);
+        s_aura_actor_pkt = nullptr;
+        DrawSync(0);
+        platform::gfx::PresentDisplay(true);
+        return CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    };
+
+    const auto aura_off = render_actor_scene(0);
+    const auto aura_on = render_actor_scene(3);
+    const auto aura_restored = render_actor_scene(0);
+    CHECK(aura_restored == aura_off);
+
+    auto region_max_delta = [&](int x0, int y0, int x1, int y1)
+    {
+        int max_diff = 0;
+        for (int y = y0; y < y1; ++y)
+        {
+            for (int x = x0; x < x1; ++x)
+            {
+                const std::size_t idx = GridIdx(x, y, kSwapBufferWidth) * 3U;
+                for (std::size_t c = 0U; c < 3U; ++c)
+                {
+                    max_diff = std::max(max_diff, std::abs(static_cast<int>(aura_on.at(idx + c)) -
+                                                           static_cast<int>(aura_off.at(idx + c))));
+                }
+            }
+        }
+        return max_diff;
+    };
+
+    // Exterior rim within 1..8px of actor left edge must be nonzero.
+    CHECK(region_max_delta(144, 120, 151, 136) > 0);
+    // Actor opaque interior must remain strictly untouched (0 RGB delta).
+    CHECK(region_max_delta(155, 120, 165, 136) == 0);
+    // Far background >= 14px away must remain strictly untouched (0 RGB delta).
+    CHECK(region_max_delta(110, 120, 135, 136) == 0);
+
+    ResetAllComposabilityEffects();
+}
+
 void TestComposabilityAndMicroFxMatrix()
 {
     const FieldEnvironment prev_env = g_field_environment;
@@ -5827,6 +6012,7 @@ void TestComposabilityAndMicroFxMatrix()
     CheckMicroFxIsolationAndFadeProgression();
     CheckModernVisualStandaloneAndFlashGate(baseline);
     CheckKitchenSinkAndRestore(baseline);
+    CheckOrganicCharacterAuraConforms();
 
     ResetAllComposabilityEffects();
     g_field_environment = prev_env;

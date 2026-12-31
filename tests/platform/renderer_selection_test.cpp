@@ -1471,8 +1471,10 @@ TEST_CASE("video: projected fixtures cast one local shadow without adding diffus
     local->present.radiance_cascades = 2;
     QueueFixture(*local, quad, false);
     CollectFixtures(*local);
-    // Passive Chrysm meshes no longer spawn synthetic point-light fixtures.
-    CHECK(draw_page.fixtures.count == 1U);
+    // Chrysm meshes spawn a localized violet crystal fixture while spark strips stay excluded.
+    CHECK(draw_page.fixtures.count == 2U);
+    constexpr std::uint32_t kVioletFixture = 0xC5A3FFU;
+    CHECK(draw_page.fixtures.lights[1].color == kVioletFixture);
     constexpr std::uint16_t kCampfireClut = 0x78CFU;
     quad.front().clut = kCampfireClut;
     quad.front().u_min = 64;
@@ -1517,8 +1519,8 @@ TEST_CASE("video: projected fixtures cast one local shadow without adding diffus
     motion.rendering = false;
     CHECK(local->batch.fixtures.count == 1U);
     CollectFixtures(*local);
-    CHECK(draw_page.fixtures.count == 2U);
-    const auto fire = draw_page.fixtures.lights[1];
+    CHECK(draw_page.fixtures.count == 3U);
+    const auto fire = draw_page.fixtures.lights[2];
     CHECK(fire.foot.x == 96.0F);
     CHECK(fire.foot.y == 98.0F);
     CHECK(fire.foot.depth == 4100.0F);
@@ -1545,7 +1547,7 @@ TEST_CASE("video: projected fixtures cast one local shadow without adding diffus
     CHECK(local->batch.fixtures.count == 1U);
     CHECK(local->batch.fixtures.lights[0].foot.depth == 0.0F);
     CollectFixtures(*local);
-    CHECK(draw_page.fixtures.count == 2U);
+    CHECK(draw_page.fixtures.count == 3U);
 
     // The two visible halves can have different heights. A camera turn
     // must not move the candle to either wall's centre or add a second ray.
@@ -1603,8 +1605,9 @@ TEST_CASE("video: projected fixtures cast one local shadow without adding diffus
     QueueFixture(*local, quad, false);
     QueueFixture(*local, quad, false);
     CollectFixtures(*local);
-    // Plant prism remains passive dielectric (zero synthetic crystal fixtures).
-    CHECK(draw_page.fixtures.count == 0U);
+    // Both crossing Plant crystal facets coalesce into one localized violet fixture.
+    CHECK(draw_page.fixtures.count == 1U);
+    CHECK(draw_page.fixtures.lights[0].color == kVioletFixture);
     quad.front().v_min = 224;
     quad.front().v_max = 239;
     QueueFixture(*local, quad, false);

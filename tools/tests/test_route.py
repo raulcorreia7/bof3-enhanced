@@ -262,6 +262,133 @@ class PreviewRouteTest(unittest.TestCase):
             self.assertEqual(get_status("/preview"), 403)
             self.assertEqual(get_status("/preview", "session-secret"), 200)
 
+    def test_repeat_block_expands_and_validates(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "loop.txt"
+            p.write_text("repeat 3\nhold down for 6\nwait vblanks 4\nend\n", encoding="utf-8")
+            loaded = route.load(p)
+            self.assertEqual(len(loaded.lines), 6)
+            self.assertEqual(
+                [line.words for line in loaded.lines],
+                [("hold", "down", "for", "6"), ("wait", "vblanks", "4")] * 3,
+            )
+            bad = Path(tmp) / "bad.txt"
+            bad.write_text("repeat 2\nhold down for 6\n", encoding="utf-8")
+            with self.assertRaises(route.RouteError):
+                route.load(bad)
+        # defend-wipe.txt uses repeat 100 and expands to 400 action lines.
+        wipe = route.load(route.ROUTES_DIR / "defend-wipe.txt")
+        self.assertEqual(len([line for line in wipe.lines if line.words]), 400)
+
+    def test_spell_capture_plan_covers_all_228_abilities_and_19_auras(self):
+        plan = preview.build_spell_capture_plan(include_auras=True)
+        abilities = [item for item in plan if item["kind"] == "ability"]
+        auras = [item for item in plan if item["kind"] == "aura"]
+        self.assertEqual(len(abilities), 228)
+        self.assertEqual(len(auras), 19)
+        by_id = {item["id"]: item for item in abilities}
+        # Eye Beam (150): Gazer in Lighthouse Inside (area 77, encounter 28).
+        self.assertEqual(by_id[150]["caster"], "Boss")
+        self.assertEqual(by_id[150]["encounter_id"], 28)
+        self.assertEqual(by_id[150]["area_id"], 77)
+        # Accession (151): Sample 9 (area 165, encounter 47), never Elder (37).
+        self.assertEqual(by_id[151]["caster"], "Ryu")
+        self.assertEqual(by_id[151]["encounter_id"], 47)
+        self.assertEqual(by_id[151]["area_id"], 165)
+        self.assertNotEqual(by_id[151]["encounter_id"], 37)
+
+    def test_media_analyze_shot_accepts_4bit_clut_credits_and_rejects_black(self):
+        import struct
+        import zlib
+
+        import media
+
+        def write_rgb_png(path: Path, width: int, height: int, rgb: bytes) -> None:
+            def chunk(kind: bytes, data: bytes) -> bytes:
+                crc = zlib.crc32(kind + data) & 0xFFFFFFFF
+                return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", crc)
+
+            raw = b"".join(
+                b"\x00" + rgb[y * width * 3 : (y + 1) * width * 3] for y in range(height)
+            )
+            ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+            png = (
+                media.PNG_SIGNATURE
+                + chunk(b"IHDR", ihdr)
+                + chunk(b"IDAT", zlib.compress(raw))
+                + chunk(b"IEND", b"")
+            )
+            path.write_bytes(png)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            black = Path(tmp) / "black.png"
+            write_rgb_png(black, 128, 128, b"\x00" * (128 * 128 * 3))
+            m_black, _ = media.analyze_shot("0", black)
+            self.assertFalse(m_black.not_black)
+
+            # Simulate PS1 4-bit CLUT white-on-black credits: ~5 palette levels, mean luma ~4.
+            buf = bytearray(128 * 128 * 3)
+            palette = [(64, 64, 64), (128, 128, 128), (192, 192, 192), (240, 240, 240)]
+            for idx in range(512):
+                r, g, b = palette[idx % len(palette)]
+                buf[idx * 3 : idx * 3 + 3] = bytes((r, g, b))
+            credits_png = Path(tmp) / "credits.png"
+            write_rgb_png(credits_png, 128, 128, bytes(buf))
+            m_credits, _ = media.analyze_shot("1", credits_png)
+            self.assertTrue(m_credits.not_black)
+
+    def test_parse_spell_arc_window_tracks_state_transitions(self):
+        # Normal cast + completed.
+        log = (
+            "16:00:01  INFO  sim  Cast ability=150 module=-1 encounter=28 actor=3 "
+            "character=7 target=0 vblank=4500\n"
+            "16:00:02  INFO  sim  Completed ability=150 vblank=4820\n"
+        )
+        start, end, timing = preview.parse_spell_arc_window(
+            log, entry={"kind": "ability", "id": 150}, field_start=3650
+        )
+        self.assertEqual((start, end), (4440, 4844))
+        self.assertEqual(timing["cast_vblank"], 4500)
+        self.assertEqual(timing["completed_vblank"], 4820)
+
+        # Dragon spell skips Accession (151) preamble and locks onto actual spell (157).
+        dragon_log = (
+            "INFO  sim  Cast ability=151 module=-1 encounter=47 actor=0 character=7 target=0 vblank=4400\n"
+            "INFO  sim  Completed ability=151 vblank=4900\n"
+            "INFO  sim  Cast ability=157 module=-1 encounter=47 actor=0 character=7 target=3 vblank=5100\n"
+            "INFO  sim  Completed ability=157 vblank=5460\n"
+        )
+        start, end, timing = preview.parse_spell_arc_window(
+            dragon_log, entry={"kind": "ability", "id": 157}, field_start=3650
+        )
+        self.assertEqual((start, end), (5040, 5484))
+        self.assertEqual(timing["cast_vblank"], 5100)
+        self.assertEqual(timing["completed_vblank"], 5460)
+
+        # Missing Completed falls back to FALLBACK_ARC_VBLANKS safety cap.
+        uncapped = "INFO  sim  Cast ability=150 module=-1 encounter=28 actor=3 character=7 target=0 vblank=4600\n"
+        start, end, timing = preview.parse_spell_arc_window(
+            uncapped, entry={"kind": "ability", "id": 150}, field_start=3650
+        )
+        self.assertEqual((start, end), (4540, 5020))
+        self.assertIsNone(timing["completed_vblank"])
+
+        # Reserved slot without Cast falls back cleanly.
+        reserved = "INFO  sim  No animation for reserved slot 0\n"
+        start, end, timing = preview.parse_spell_arc_window(
+            reserved, entry={"kind": "ability", "id": 0}, field_start=3650
+        )
+        self.assertEqual((start, end), (4650, 5070))
+        self.assertIsNone(timing["cast_vblank"])
+
+        # Aura state transition.
+        aura_log = "INFO  sim  Preview aura_applied status=1 flags=0 vblank=4300\n"
+        start, end, timing = preview.parse_spell_arc_window(
+            aura_log, entry={"kind": "aura", "id": 0}, field_start=3650
+        )
+        self.assertEqual((start, end), (4270, 4600))
+        self.assertEqual(timing["cast_vblank"], 4300)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -248,6 +248,20 @@ BuildViewProjectionVec(const GPUContext& gpu, const PresentUbo& view, bool has_d
                                         bool include_retail, bool has_depth,
                                         float sun_phase = -1.0F);
 void ResetLocalLightTracker() noexcept;
+void ResetAuraPresentationTracker() noexcept;
+
+struct AuraSelectionResult
+{
+    std::array<std::int32_t, 12> slot_to_row{};
+    std::array<ShaderVec4, kMaxCombatantAnchors> aura_meta{};
+    std::array<ShaderVec4, kMaxCombatantAnchors> owner_foot_z_clear{};
+    std::array<ShaderVec4, kMaxCombatantAnchors> owner_bounds{};
+    std::size_t anchor_count = 0U;
+    float anim_time_sec = 0.0F;
+    bool has_active_aura = false;
+    bool muted = false;
+};
+
 [[nodiscard]] LightAoModUbo BuildLightAoModUbo(const GPUContext& gpu, const FieldEnvironment& field,
                                                bool has_depth, float sun_phase,
                                                const RenderAtmosphereOverride& atmo,
@@ -266,14 +280,28 @@ struct alignas(16) CompositeStyleBundleUbo
     StylizedShadingUbo style{};
     AuraStyleUbo aura{};
     std::array<CombatantAnchorUbo, kMaxCombatantAnchors> combatants{};
+    std::array<ShaderVec4, kMaxCombatantAnchors> auraMeta{};
 };
 
-static_assert(sizeof(CompositeStyleBundleUbo) == 464U);
+static_assert(sizeof(CompositeStyleBundleUbo) == 560U);
+static_assert(offsetof(CompositeStyleBundleUbo, auraMeta) == 464U);
+
+[[nodiscard]] AuraSelectionResult ResolveAuraPresentation(const GPUContext& gpu,
+                                                          const FieldEnvironment& field,
+                                                          const LightView& view,
+                                                          LightCompositeModUbo& mod_ubo) noexcept;
 
 [[nodiscard]] CompositeStyleBundleUbo
 BuildCompositeStyleBundleUbo(const GPUContext& gpu, const FieldEnvironment& field,
                              const LightView& view, float fade, bool has_depth,
-                             const LightCompositeModUbo& mod_ubo) noexcept;
+                             const LightCompositeModUbo& mod_ubo,
+                             const AuraSelectionResult& aura_sel) noexcept;
+[[nodiscard]] SDL_GPUTexture* BuildAuraField(FrameCommands cmd, const LightView& view,
+                                             SDL_GPUTexture* src, SDL_GPUTexture* mask,
+                                             SDL_GPUTexture* surface_aux, SDL_GPUTexture* depth_tex,
+                                             const FieldEnvironment& field,
+                                             LightCompositeModUbo& mod_ubo,
+                                             AuraSelectionResult& aura_sel);
 [[nodiscard]] SDL_GPUTexture* ComputeSoleContact(FrameCommands cmd, const LightView& view,
                                                  SDL_GPUTexture* mask, SDL_GPUTexture* depth_tex,
                                                  const LightAoModUbo& mod_ubo);

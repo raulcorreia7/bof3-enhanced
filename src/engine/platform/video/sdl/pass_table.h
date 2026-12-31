@@ -51,6 +51,11 @@ static_assert(kPostSlotCount <= 64U, "PostSlot bitmask fits in uint64_t");
     set(PostSlot::LightVis, g.SceneEffectsEnabled());
     set(PostSlot::SoleContactH, g.SceneEffectsEnabled());
     set(PostSlot::SoleContactV, g.SceneEffectsEnabled());
+    const bool want_aura = g.SceneEffectsEnabled() && g.present.field_effects.status_aura_fx > 0 &&
+                           g.present.feature_caps.supports_hdr_float;
+    set(PostSlot::AuraSeed, want_aura);
+    set(PostSlot::AuraFieldH, want_aura);
+    set(PostSlot::AuraFieldV, want_aura);
     set(PostSlot::LightComposite, keep_dedicated && g.SceneEffectsEnabled());
     set(PostSlot::BloomExcess, g.SceneEffectsEnabled() && g.present.post_effects.bloom != 0);
     set(PostSlot::FieldEffects,

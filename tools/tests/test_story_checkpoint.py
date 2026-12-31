@@ -51,3 +51,36 @@ class StoryCheckpointTest(unittest.TestCase):
         self.assertIn("found 0", self.check_state(self.slot)[0])
         self.assertIn("found 2", self.check_state(self.live * 2)[0])
         self.assertIn("early frame", self.check_state(self.live, 500)[0])
+
+    def test_generalized_scenario_area_event_flags_genes_and_party(self):
+        self.slot[0x000] = 15
+        self.card.write_bytes(bytes(0x2200) + self.slot)
+        self.live[0x000] = 15
+        self.live[0x024] = 143
+        self.live[0x5B0 + (8 * 15)] = 0x05
+        # Set clear-game event flag bit 146 (byte 0x650 + 18, bit 2).
+        self.live[0x650 + (146 >> 3)] |= 1 << (146 & 7)
+        struct.pack_into("<I", self.live, 0xC70, 0x00000005)
+        self.live[0x682:0x685] = bytes([7, 8, 2])
+        header = struct.pack("<8sI4xQI4x", b"BOF3SNAP", 1, 80000, 1)
+        self.snapshot.write_bytes(
+            header + struct.pack("<4sII", b"RBSS", len(self.live), 1) + self.live
+        )
+        expected = {
+            "scenario": 15,
+            "area": 143,
+            "flag_row": 15,
+            "flags_mask": 0x05,
+            "event_flags_set": [146],
+            "event_flags_clear": [147],
+            "genes_mask": 0x05,
+            "party": [7, 8, 2],
+        }
+        self.assertEqual(story_checkpoint.problems(self.snapshot, self.card, 80000, expected), [])
+        bad = story_checkpoint.problems(
+            self.snapshot,
+            self.card,
+            80000,
+            {"scenario": 17, "event_flags_set": [147], "party": [0, 3, 4]},
+        )
+        self.assertEqual(len(bad), 3)

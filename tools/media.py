@@ -14,7 +14,9 @@ PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 SAMPLE_GRID_SIDE = 128
 
 MIN_MEAN_LUMA = 1.0
-MIN_UNIQUE_RATIO = 0.001
+# PS1 4-bit CLUT text-on-black screens (e.g. ending credits) have at most 15 non-transparent
+# palette entries (15/16384 = 0.000916); 0.0002 (~4 colors) still rejects solid/uniform frames.
+MIN_UNIQUE_RATIO = 0.0002
 MIN_SCENE_DIFF_RATIO = 0.005
 MIN_SCENE_MEAN_DIFF = 0.1
 

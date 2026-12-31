@@ -199,15 +199,28 @@ public SurfaceSample makeSurfaceSample(uint flags, float actorHeight, float emis
 }
 
 // Pack orthogonal surface metadata into an RGBA8 / RGBA16F auxiliary attachment:
-// r = flags / 255.0, g = biased signed actorHeight [-100..155], b = emissiveWeight, a = 1.0.
-public float4 packSurfaceAux(SurfaceSample s)
+// r = flags / 255.0, g = biased signed actorHeight [-100..155], b = emissiveWeight,
+// a = 0.0 (UI), 1.0 (valid non-actor / unowned), or (128 + ownerSlot) / 255.0 (visible combatant).
+public float4 packSurfaceAuxWithOwner(SurfaceSample s, uint ownerSlot)
 {
     float heightNorm = saturate((s.actorHeight - kMinActorHeight) /
                                 (kMaxActorHeight - kMinActorHeight));
-    return float4(float(s.flags & 255u) / 255.0,
-                  heightNorm,
-                  saturate(s.emissiveWeight),
-                  s.isUi ? 0.0 : 1.0);
+    float alpha = s.isUi ? 0.0
+                         : ((s.isActorCaster && ownerSlot >= 1u && ownerSlot <= 15u)
+                                ? float(128u + ownerSlot) / 255.0
+                                : 1.0);
+    return float4(float(s.flags & 255u) / 255.0, heightNorm, saturate(s.emissiveWeight), alpha);
+}
+
+public float4 packSurfaceAux(SurfaceSample s)
+{
+    return packSurfaceAuxWithOwner(s, 0u);
+}
+
+public uint decodeSurfaceOwnerSlot(float4 auxTexel)
+{
+    uint a = uint(clamp(round(auxTexel.a * 255.0), 0.0, 255.0));
+    return (a >= 129u && a <= 143u) ? (a - 128u) : 0u;
 }
 
 public SurfaceSample decodeSurfaceAux(float4 auxTexel, float3 emissionRgb)

@@ -86,6 +86,8 @@ struct Options
     bool plugin = false;
     std::uint32_t victory_seed = 0;
     std::filesystem::path input_script;
+    std::filesystem::path dev_script;
+    std::vector<std::string> dev_cmds;
 
     bool headless = false;
     bool offscreen = false;

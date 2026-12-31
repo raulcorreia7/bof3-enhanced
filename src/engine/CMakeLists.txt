@@ -62,6 +62,7 @@ set(_engine_core_sources
     assets/perf_loading.cpp
     data/data_loaders.cpp
     dev/console_registry.cpp
+    dev/dev_command_dispatch.cpp
     dev/hot_reload.cpp
     dev/inspector_model.cpp
     diagnostics/crash.cpp
@@ -86,6 +87,7 @@ set(_engine_core_headers
     assets/perf_loading.h
     data/data_loaders.h
     dev/console_registry.h
+    dev/dev_command_dispatch.h
     dev/hot_reload.h
     dev/inspector_model.h
     diagnostics/audio_recorder.h

@@ -22,6 +22,7 @@ struct FragmentInput
 [[vk::binding(5, 2)]] Sampler2D texDepth;
 [[vk::binding(6, 2)]] Sampler2D texLightVis;
 [[vk::binding(7, 2)]] Sampler2D texSurfaceAux;
+[[vk::binding(8, 2)]] Sampler2D auraField;
 
 [[vk::binding(0, 3)]]
 cbuffer LightUbo
@@ -66,6 +67,7 @@ struct CompositeStyleBundle
     StylizedShadingParams style;
     AuraStyle aura;
     CombatantAnchor combatants[kMaxCombatantAnchors];
+    float4 auraMeta[kMaxCombatantAnchors];
 };
 
 [[vk::binding(3, 3)]] ConstantBuffer<CompositeStyleBundle> styleBundle;
@@ -338,7 +340,9 @@ CompositeOut main(FragmentInput input)
                          : 0.0;
     bool isBattle = isArenaScene(frameCtx.sceneFlags) || (flags & 16) != 0 || eyeCandyTime.z > 0.5;
     bool muted = (styleBundle.aura.auraFlags & kAuraFlagMuted) != 0u || eyeCandyTime.w >= 0.5;
-    int anchorCount = isBattle ? clamp(int(styleControlParams.x + 0.5), 0, kMaxCombatantAnchors) : 0;
+    int anchorCount = !isWorldMapScene(frameCtx.sceneFlags)
+                          ? clamp(int(styleControlParams.x + 0.5), 0, kMaxCombatantAnchors)
+                          : 0;
     bool details = hasDetails();
     bool modernLighting = hasModernLighting();
     bool hasView = (details || modernLighting) && viewParams.w > 0.5 && viewParams.z > 0.0 &&
@@ -352,7 +356,7 @@ CompositeOut main(FragmentInput input)
     bool doPbr = modernParams.x > 0.001 || styleBundle.style.warmKeyTint.w > 0.001 ||
                  styleBundle.style.velvetWarmTint.w > 0.001;
     bool doBattleModern = modernParams.z > 0.001 && isBattle;
-    bool doStatusAura = (modernParams.w > 0.001 || styleBundle.aura.effectLevel > 0.001) &&
+    bool doStatusAura = (modernParams.w > 0.001 && styleBundle.aura.effectLevel > 0.001) &&
                         anchorCount > 0 && !spell;
     bool doPresence = details && anchorCount > 0 && (doBattleModern || (flags & 4) != 0);
     bool gatheredFeet = modernShadows && params.y > 0.0;
@@ -374,7 +378,7 @@ CompositeOut main(FragmentInput input)
         sd = buildSharedSurfaceData(paint, matProfile, maskToSrc, doGi, doPbr, hasView);
     float3 silhouette = float3(0.0, 0.0, 1.0);
     if (covered && actor &&
-        ((shadePbr && !sd.authoredNormal) || doBattleModern || doStatusAura || doPresence))
+        ((shadePbr && !sd.authoredNormal) || doBattleModern || doPresence))
         silhouette = sampleSpriteSilhouetteNormal(mask, maskRect, p, 0.65, 0.52);
 
     float3 pbrN = sd.normal;
@@ -424,7 +428,7 @@ CompositeOut main(FragmentInput input)
     float lumaGate = smoothstep(0.025, actor ? 0.21 : 0.15, baseLuma);
 
     int match = -1;
-    if (anchorCount > 0 && ((actor && (doPresence || doStatusAura || localCount > 0)) ||
+    if (anchorCount > 0 && ((actor && (doPresence || localCount > 0)) ||
                             (details && doContact)))
         match = nearestCombatant(styleBundle.combatants, anchorCount, p, surf, surfaceZ);
     float4 foot = match >= 0 ? styleBundle.combatants[match].footXY_viewZ_teamSign
@@ -655,12 +659,6 @@ CompositeOut main(FragmentInput input)
         spellAccent += evalCombatantPresence(silhouette, key, foot.w, receiver.visibility.x,
                                              inkGate, rimGain, styleBundle.aura);
     }
-    if (doStatusAura || (doBattleModern && ground && anchorCount > 0))
-    {
-        spellAccent += evalCombatantAuras(styleBundle.combatants, anchorCount, p, battleFocusPos,
-                                          surfaceZ, 1.0, lumaGate, surf, frameCtx.lightingBudget,
-                                          styleBundle.aura);
-    }
     if (doBattleModern && abs(battleImpactPos.w) > 0.001)
     {
         float wave = evalCombatImpactWave(p, battleImpactPos, battleImpactColor, styleBundle.aura);
@@ -685,6 +683,26 @@ CompositeOut main(FragmentInput input)
     LightingBudget budget = frameCtx.lightingBudget;
     if (hasMoltenBed() && coverage == 255 && material.r > material.g)
         budget.worldAdditiveLimit = min(budget.worldAdditiveLimit, 0.012);
+
+    if (doStatusAura && !actor)
+    {
+        float2 px = floor(p) + float2(0.5, 0.5);
+        int2 fieldMax = max(texSize2D(auraField) - int2(1, 1), int2(0, 0));
+        float4 f = auraField.Load(int3(clamp(int2(px), int2(0, 0), fieldMax), 0));
+        int row = int(floor(f.w)) - 1;
+        if (row >= 0 && row < anchorCount)
+        {
+            float bounce = saturate(frac(f.w) * 4.0);
+            float gate = smoothstep(0.015, 0.14, baseLuma);
+            float pathVis = 1.0;
+            float zSrc = styleBundle.combatants[row].footXY_viewZ_teamSign.z;
+            if (depthWetParams.y > 0.5 && surfaceZ > 0.0 && zSrc > 0.0 && surfaceZ < zSrc * 0.96)
+                pathVis = 0.0;
+            spellAccent += evalOrganicAura(px, f, styleBundle.auraMeta[row],
+                                           styleBundle.combatants[row], surf, budget,
+                                           styleBundle.aura, spellAccent, gate, pathVis, bounce);
+        }
+    }
 
     CooperativeLightOut lit = composeCooperativeLighting(
         pigment, surf, directKey, directLocal, specular, giDiffuse, aoVis, shadowVis,

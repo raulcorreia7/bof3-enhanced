@@ -15,6 +15,7 @@
 #include "engine/core/math/math.h"
 #include "engine/core/memory/scratch_arena.h"
 #include "engine/core/state_machine.h"
+#include "engine/dev/dev_command_dispatch.h"
 #include "engine/dev/hot_reload.h"
 #include "engine/diagnostics/crash.h"
 #include "engine/diagnostics/digest_log.h"
@@ -284,8 +285,9 @@ void ApplyStartSnapshot(Session& app, runtime::Machine& machine,
 void MaybeApplyStartSnapshotAndSimSetup(Session& app, runtime::Machine& machine)
 {
     const bool suspend = app.boot.snapshot_mode == StartSnapshotMode::Suspend;
-    // Event-relative scripts need their boot history. Absolute recordings can jump directly.
-    if (app.start_snapshot && !app.script.events.empty() &&
+    // Event-relative scripts need their boot history unless staging a sim-setup from a seed
+    // snapshot.
+    if (app.start_snapshot && !app.script.events.empty() && !app.sim_setup_pending &&
         machine.VSync() < app.start_snapshot->saved_vsync)
     {
         return;
@@ -427,6 +429,63 @@ void ObserveVBlank(Session& app, const runtime::Machine& machine, const runtime:
     }
     app.observer.OnVBlank(vblank, machine.Frame().display_on);
     DumpDueVRAM(app, vblank);
+    if (!app.options.dev_cmds.empty() || !app.options.dev_script.empty())
+    {
+        static bool s_loaded = false;
+        static std::vector<runtime::DevScriptStep> s_steps;
+        static std::size_t s_cursor = 0U;
+        static std::int64_t s_next_vblank = 0;
+        if (!s_loaded)
+        {
+            s_loaded = true;
+            for (const std::string& cmd : app.options.dev_cmds)
+            {
+                s_steps.push_back({.wait_vblanks = 0U, .command = cmd});
+            }
+            if (!app.options.dev_script.empty())
+            {
+                std::vector<runtime::DevScriptStep> file_steps;
+                std::string err;
+                if (runtime::LoadDevScript(app.options.dev_script, file_steps, err))
+                {
+                    s_steps.insert(s_steps.end(), file_steps.begin(), file_steps.end());
+                }
+                else
+                {
+                    core::Log::Error("dev", "dev-script error: {}", err);
+                }
+            }
+            if (!s_steps.empty())
+            {
+                s_next_vblank = vblank + static_cast<std::int64_t>(s_steps[0].wait_vblanks);
+            }
+        }
+        while (s_cursor < s_steps.size() && vblank >= s_next_vblank)
+        {
+            const auto reg = runtime::BuildDevCommandRegistry({
+                .status = [&]() { return std::format("vblank={}", vblank); },
+                .set_preset =
+                    [&](std::string_view p)
+                {
+                    std::string err;
+                    return runtime::ApplySettingAssignment(
+                        app.settings, std::format("video.look_preset={}", p), &err);
+                },
+            });
+            std::vector<runtime::ConsoleLine> lines;
+            runtime::ConsoleCommandContext ctx{.out = &lines, .developer_mode = true};
+            (void)reg.Execute(s_steps[s_cursor].command, ctx);
+            for (const auto& line : lines)
+            {
+                core::Log::Info("dev", "{}", line.text);
+            }
+            ++s_cursor;
+            if (s_cursor < s_steps.size())
+            {
+                s_next_vblank = vblank + static_cast<std::int64_t>(s_steps[s_cursor].wait_vblanks);
+            }
+        }
+    }
 }
 
 unsigned TurboSpeed(const Session& app)

@@ -689,14 +689,31 @@ TEST_CASE("visual fx system palettes, coordinate mapping, and motif choreographe
     CHECK(particles_only.impulse_id == 0U);
     CHECK(!particles_only.wave_triggered);
 
-    // Field-persistent Poison aura signature (no vertical beam).
+    // Explicit semantic aura shader kinds (1..7) for organic character-wrapping auras.
     BattleCombatantVisual poisoned{};
     poisoned.aura_flags = SceneAuraActive;
     poisoned.status_flags = 1U << 7U;
     const CombatantAuraSignature ps = ResolveCombatantAuraSignature(poisoned);
     CHECK(ps.active);
     CHECK(ps.priority == 1);
+    CHECK(ps.shader_kind == doctest::Approx(5.0F));
     CHECK(ps.beam_strength == doctest::Approx(0.0F));
+
+    BattleCombatantVisual probe{};
+    probe.aura_flags = SceneAuraActive | SceneAuraStatBuff;
+    CHECK(ResolveCombatantAuraSignature(probe).shader_kind == doctest::Approx(1.0F));
+    probe.aura_flags = SceneAuraActive | SceneAuraWardBarrier;
+    CHECK(ResolveCombatantAuraSignature(probe).shader_kind == doctest::Approx(2.0F));
+    probe.aura_flags = SceneAuraActive | SceneAuraDragonForm;
+    CHECK(ResolveCombatantAuraSignature(probe).shader_kind == doctest::Approx(3.0F));
+    probe.aura_flags = SceneAuraActive;
+    probe.status_flags = 1U << 2U; // Paralysis
+    CHECK(ResolveCombatantAuraSignature(probe).shader_kind == doctest::Approx(4.0F));
+    probe.status_flags = 1U << 6U; // Sleep
+    CHECK(ResolveCombatantAuraSignature(probe).shader_kind == doctest::Approx(7.0F));
+    probe.status_flags = 0U;
+    probe.aura_flags = SceneAuraActive | SceneAuraRegen;
+    CHECK(ResolveCombatantAuraSignature(probe).shader_kind == doctest::Approx(6.0F));
 
     ClearBattleImpactPulses();
     ClearParticles();

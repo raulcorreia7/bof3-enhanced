@@ -589,9 +589,8 @@ ModHostAdapter::ModHostAdapter(modding::IModRuntime& runtime) : m_runtime(runtim
     });
     for (const ModHook& hook : kModHooks)
     {
-        if (const auto* const it =
-                std::ranges::find(kRoles, std::string_view(hook.api),
-                                  &std::pair<std::string_view, FilterRole>::first);
+        if (const auto it = std::ranges::find(kRoles, std::string_view(hook.api),
+                                              &std::pair<std::string_view, FilterRole>::first);
             hook.id < m_filter_roles.size() && it != kRoles.end())
         {
             m_filter_roles[hook.id] = it->second;

@@ -254,10 +254,59 @@ std::optional<std::vector<VBlankAnchor>> ParseAnchorListStrict(std::string_view 
     {
         return std::nullopt;
     }
+    constexpr std::size_t kMaxExpandedAnchors = 4096U;
     std::vector<VBlankAnchor> anchors;
     anchors.reserve(parts.size());
+    auto parse_i64 = [](std::string_view s) -> std::optional<std::int64_t>
+    {
+        if (s.empty())
+        {
+            return std::nullopt;
+        }
+        std::int64_t v = 0;
+        const auto [ptr, ec] = std::from_chars(s.data(), s.data() + s.size(), v, 10);
+        if (ec != std::errc{} || ptr != s.data() + s.size())
+        {
+            return std::nullopt;
+        }
+        return v;
+    };
     for (const std::string_view part : parts)
     {
+        if (const std::size_t dots = part.find(".."); dots != std::string_view::npos)
+        {
+            const std::string_view start_tok = string::TrimAscii(part.substr(0U, dots));
+            std::string_view rest = part.substr(dots + 2U);
+            std::int64_t step = 1;
+            if (const std::size_t colon = rest.find(':'); colon != std::string_view::npos)
+            {
+                const std::string_view step_tok = string::TrimAscii(rest.substr(colon + 1U));
+                rest = rest.substr(0U, colon);
+                const auto parsed_step = parse_i64(step_tok);
+                if (!parsed_step || *parsed_step <= 0)
+                {
+                    return std::nullopt;
+                }
+                step = *parsed_step;
+            }
+            const auto start_val = parse_i64(start_tok);
+            const auto end_val = parse_i64(string::TrimAscii(rest));
+            if (!start_val || !end_val || *start_val < 0 || *end_val < *start_val)
+            {
+                return std::nullopt;
+            }
+            const auto span = static_cast<std::uint64_t>(*end_val - *start_val);
+            const std::uint64_t count = (span / static_cast<std::uint64_t>(step)) + 1U;
+            if (anchors.size() + count > kMaxExpandedAnchors)
+            {
+                return std::nullopt;
+            }
+            for (std::int64_t v = *start_val; v <= *end_val; v += step)
+            {
+                anchors.push_back(VBlankAnchor{.event = {}, .offset = v});
+            }
+            continue;
+        }
         VBlankAnchor anchor;
         if (!ParseVBlankAnchor(part, anchor))
         {
