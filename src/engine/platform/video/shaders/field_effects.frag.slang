@@ -206,7 +206,10 @@ float4 shadeField(FragmentInput input)
         base = max(base + (detail(fragPx, srcMin, srcMax, result.rgb) - result.rgb) * fxScale.y,
                    float3(0.0, 0.0, 0.0));
     bool doDaylight = ((flags & 65536) != 0) && sunPhase >= 0.0;
-    if (palette != 0 || doDaylight)
+    bool biome = !compositeRan && palette == 0 && ground && !actor && !spellEmit && max3(tag.rgb) < 0.02 &&
+                 (frameCtx.oklabGradeShadow.w + frameCtx.oklabGradeMid.w +
+                  frameCtx.oklabGradeHigh.w > 0.0);
+    if (palette != 0 || doDaylight || biome)
     {
         float dayMix = 0.0;
         if (doDaylight)
@@ -220,7 +223,7 @@ float4 shadeField(FragmentInput input)
         }
         // Grade the palette at paper white, retaining the relative energy of bright sources.
         float scale = fxScale.x > 0.5 ? max(max3(base), 1.0) : 1.0;
-        base = gradeAndDaylight(base / scale, palette, sunPhase, sunSin, dayMix) * scale;
+        base = gradeAndDaylight(base / scale, palette != 0 || biome, dayMix) * scale;
     }
     if (actor)
     {

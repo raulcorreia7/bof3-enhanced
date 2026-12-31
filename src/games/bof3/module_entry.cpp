@@ -12,7 +12,10 @@
 
 namespace
 {
-void OnModuleShutdown() {}
+void OnModuleShutdown()
+{
+    bof3::HookSystem::SetAuraHost(nullptr, nullptr);
+}
 }
 
 extern "C" CORE_EXPORT bool EngineGameModuleInit(const runtime::GameModuleHost* host,
@@ -29,6 +32,18 @@ extern "C" CORE_EXPORT bool EngineGameModuleInit(const runtime::GameModuleHost* 
         return false;
     }
     bof3::HookSystem::SetFieldCameraHost(host->field_camera);
+    if (runtime::HasGameModuleAuraHost(*host))
+    {
+        const bool has_controls =
+            host->struct_size >=
+            offsetof(runtime::GameModuleHost, aura_controls) + sizeof(host->aura_controls);
+        bof3::HookSystem::SetAuraHost(host->aura_host, host->submit_auras,
+                                      has_controls ? host->aura_controls : nullptr);
+    }
+    else
+    {
+        bof3::HookSystem::SetAuraHost(nullptr, nullptr);
+    }
     *out = runtime::GameModuleDescriptor{
         .magic = runtime::kGameModuleMagic,
         .abi_version = runtime::kGameModuleABIVersion,

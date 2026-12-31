@@ -1,4 +1,4 @@
-"""Read story progress in a BOF3SNAP captured after loading a generated slot-one card."""
+"""Read story progress in a BOF3SNAP captured after loading a generated memory card."""
 
 from __future__ import annotations
 
@@ -29,13 +29,15 @@ def resident_state(snapshot: bytes, frames: int) -> bytes:
     return resident
 
 
-def live_save(resident: bytes, card: bytes) -> bytes:
-    # The generated card has one file in block 1 after the directory and icon.
+def live_save(resident: bytes, card: bytes, slot_num: int = 1) -> bytes:
+    # PS1 memory card blocks are 0x2000 bytes; block 0 is directory, slot N starts at N * 0x2000.
     # menu/save_data.h: scenario snapshot and slot summary stay unchanged on load.
-    # Match both to find the native SaveData regardless of host pointer sizes.
-    slot = card[0x2200:0x32B0]
+    if slot_num < 1 or slot_num > 15:
+        raise ValueError(f"invalid memory-card slot {slot_num}")
+    base = (slot_num * 0x2000) + 0x200
+    slot = card[base : base + 0x10B0]
     if len(slot) != 0x10B0 or not any(slot[0xCA0:0xCBC]):
-        raise ValueError("missing slot-one summary")
+        raise ValueError(f"missing slot-{slot_num} summary")
     matches = []
     for match in re.finditer(re.escape(slot[0xCA0:0xCBC]), resident):
         start = match.start() - 0xCA0
@@ -46,7 +48,7 @@ def live_save(resident: bytes, card: bytes) -> bytes:
         if len(data) == len(slot) and data[:16] == slot[:16] and data[0x70:0x72] == b"\0\0":
             matches.append(data)
     if len(matches) != 1:
-        raise ValueError(f"expected one live save matching slot one, found {len(matches)}")
+        raise ValueError(f"expected one live save matching slot {slot_num}, found {len(matches)}")
     return matches[0]
 
 
@@ -97,10 +99,13 @@ def _check_party_and_items(data: bytes, expected: dict) -> list[str]:
 def problems(snapshot: Path, card: Path | None, frames: int, expected: dict | None) -> list[str]:
     if expected is None:
         return []
+    slot_num = int(expected.get("slot", 1))
     if card is None:
-        return ["story checkpoint requires a slot-one memory card"]
+        return [f"story checkpoint requires a slot-{slot_num} memory card"]
     try:
-        data = live_save(resident_state(snapshot.read_bytes(), frames), card.read_bytes())
+        data = live_save(
+            resident_state(snapshot.read_bytes(), frames), card.read_bytes(), slot_num=slot_num
+        )
     except (OSError, ValueError, struct.error) as error:
         return [f"story checkpoint: {error}"]
     errors = []
@@ -110,4 +115,60 @@ def problems(snapshot: Path, card: Path | None, frames: int, expected: dict | No
         errors.append(f"area: expected {int(expected['area'])}, saw {data[0x024]}")
     errors.extend(_check_flag_bits(data, expected))
     errors.extend(_check_party_and_items(data, expected))
+    return errors
+
+
+def ordered_gate_problems(
+    report: dict,
+    gates: list[dict] | None,
+    forbid_images: list[str] | tuple[str, ...] = (),
+) -> list[str]:
+    """Validate strictly ordered monotonic playthrough gates and forbidden images."""
+    errors: list[str] = []
+    image_events = report.get("image_events")
+    if not isinstance(image_events, list) or not image_events:
+        image_events = report.get("images", [])
+    scene_events = report.get("scene_events", [])
+
+    if forbid_images:
+        forbidden = set(forbid_images)
+        for ev in image_events:
+            img = str(ev.get("image", ""))
+            if img in forbidden:
+                errors.append(f"forbidden image {img} loaded at VBlank {ev.get('vblank', '?')}")
+                break
+
+    if not gates:
+        return errors
+
+    cursor_vb = -1
+    last_ok = "start"
+    for idx, gate in enumerate(gates):
+        label = str(gate.get("name", f"gate[{idx}]"))
+        min_vb = max(cursor_vb + 1, gate.get("min_vblank", 0))
+        max_vb = gate.get("max_vblank")
+        source = image_events if "image" in gate else scene_events
+        fields = {k: v for k, v in gate.items() if k not in ("name", "min_vblank", "max_vblank")}
+        matched_vb = next(
+            (
+                ev["vblank"]
+                for ev in source
+                if ev.get("vblank", -1) >= min_vb
+                and fields
+                and all(ev.get(key) == value for key, value in fields.items())
+            ),
+            None,
+        )
+        if matched_vb is None:
+            errors.append(
+                f"ordered gate '{label}' not reached after '{last_ok}' (cursor VBlank {cursor_vb})"
+            )
+            break
+        if max_vb is not None and matched_vb > max_vb:
+            errors.append(
+                f"ordered gate '{label}' reached late at VBlank {matched_vb} (max {max_vb})"
+            )
+            break
+        cursor_vb = matched_vb
+        last_ok = f"{label}@{matched_vb}"
     return errors

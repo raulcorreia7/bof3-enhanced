@@ -276,7 +276,8 @@ float3 evalRuleEmission(EmitterRuleEntry r, float3 pigment, float time, out bool
     if (mode == kChromaCrystal)
     {
         return evalHueLockedCrystalEmission(pigment, r.extra.x, r.extra.y, r.extra.z, r.emit.a,
-                                            time, (r.match.z & kRuleFlagFlicker) != 0, matched);
+                                            time, (r.match.z & kRuleFlagFlicker) != 0, r.extra.w,
+                                            matched);
     }
     if (mode == kChromaMolten)
     {
@@ -502,6 +503,8 @@ LightMaskOut main(PsxVertOut v, float4 pixel : SV_Position)
             discard;
         float emitPeak = max3(ruleOut);
         uint sFlags = baseFlags | (transient ? kSurfaceFlagSpellEmit : kSurfaceFlagWorldEmit);
+        if (r.match.w == kChromaCrystal && r.extra.w > 0.5 && !actor && !transient)
+            sFlags |= kSurfaceFlagGlassFacet;
         SurfaceSample s = makeSurfaceSample(sFlags, actor ? v.actorHeight : 0.0, emitPeak);
         return makeOutput(float4(ruleOut, transient ? outAlpha : authoredCoverage(coverage)), s,
                           invZ);

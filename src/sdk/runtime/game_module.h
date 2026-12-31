@@ -1,5 +1,6 @@
 #pragma once
 
+#include "compat/psx/gpu/aura_abi.h"
 #include "sdk/runtime/game.h"
 #include "sdk/runtime/module_abi.h"
 
@@ -74,6 +75,9 @@ struct GameModuleHost
     std::size_t struct_size = sizeof(GameModuleHost);
     std::size_t game_struct_size = sizeof(Game);
     FieldCameraHost field_camera{};
+    void* aura_host = nullptr;
+    EngineSubmitAuras submit_auras = nullptr;
+    EngineAuraControls aura_controls = nullptr;
 };
 
 /// Pure C/POD text exporter callback; report text is written into caller-owned report_out sink.
@@ -100,9 +104,16 @@ struct GameModuleDescriptor
     void (*on_shutdown)() = nullptr;
 };
 
-inline constexpr std::size_t kMinGameModuleHostSize = sizeof(GameModuleHost);
+inline constexpr std::size_t kMinGameModuleHostSize = offsetof(GameModuleHost, aura_host);
 inline constexpr std::size_t kMinGameModuleDescriptorSize = sizeof(GameModuleDescriptor);
 inline constexpr std::size_t kMinGameStructSize = sizeof(Game);
+
+[[nodiscard]] constexpr bool HasGameModuleAuraHost(const GameModuleHost& host) noexcept
+{
+    return host.struct_size >=
+               (offsetof(GameModuleHost, submit_auras) + sizeof(host.submit_auras)) &&
+           host.submit_auras != nullptr;
+}
 
 using GameModuleInitFn = bool (*)(const GameModuleHost* host, GameModuleDescriptor* out);
 

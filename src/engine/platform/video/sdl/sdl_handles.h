@@ -650,6 +650,7 @@ enum class PostSlot : std::size_t
     TopFadePage1,
     LayerComposite,
     LayerCompositeWide,
+    FacetComposite,
     WeatherParticle,
     LightVis,
     SurfaceAux,

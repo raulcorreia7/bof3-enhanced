@@ -1133,7 +1133,7 @@ void ApplyVideoFilters(const VideoFilterState& state)
         .surface_sheen = v.surface_sheen,
         .spell_particles = calm ? 0 : v.spell_particles,
         .combat_particles = v.reduced_motion ? 0 : v.combat_particles,
-        .status_aura_fx = calm ? 0 : v.status_aura_fx,
+        .status_aura_fx = v.status_aura_fx,
     });
     platform::gfx::SetPostEffects({
         .bloom = v.bloom,

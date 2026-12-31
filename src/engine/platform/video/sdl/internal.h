@@ -651,6 +651,14 @@ constexpr int CappedPostDim(int src_dim, int dst_dim, bool pending_ssaa = false)
     return pending_ssaa ? dst_dim + std::min(dst_dim, src_dim - dst_dim) : dst_dim;
 }
 
+[[nodiscard]] std::array<float, 4> BuildDepthRectUbo(const GPUContext& gpu,
+                                                     const SDL_Rect& orig_src_rect, bool midpoint,
+                                                     std::size_t page) noexcept;
+[[nodiscard]] std::array<float, 4> ComputeLayerUvRect(const GPUContext& gpu,
+                                                      const SDL_Rect& orig_src_rect,
+                                                      std::size_t page, bool midpoint) noexcept;
+[[nodiscard]] SDL_GPUTexture* ResolveFacetSurface(const GPUContext& gpu, std::size_t page,
+                                                  bool midpoint) noexcept;
 void RunLayerCompositePass(FrameCommands cmd, PassSource& cur, const SDL_Rect& orig_src_rect,
                            const SDL_Rect& dst_rect, int page_y, bool midpoint = false);
 void FlattenLayerPagesToWideTarget(FrameCommands cmd, std::size_t page);

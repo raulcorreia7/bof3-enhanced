@@ -184,7 +184,19 @@ tier = "long"
 description = "Saves slot 1 at the Yraall camp Save Diary, loses a battle to Game Over, then Continue loads slot 1 back into the camp: the memory-card write and read paths run end to end"
 route = "save-and-load"
 frames = 78000
-expect = { shots_not_black = true }
+[cases.expect]
+shots_not_black = true
+story = { scenario = 1, area = 90, party = [0, 4, 3] }
+# ScenePhase 4 is the in-game menu, 6 is gameplay.
+gates = [
+  { name = "Camp diary", area = 90, scenario = 1, phase = 4, max_vblank = 62000 },
+  { name = "Leave Camp", area = 33, phase = 6, max_vblank = 64000 },
+  { name = "Mt. Glaus battle", area = 96, battle = true, max_vblank = 67000 },
+  { name = "Game Over", image = "emi/battle/batl_ovr/00", max_vblank = 70000 },
+  { name = "Title", image = "emi/etc/start/08", max_vblank = 72000 },
+  { name = "Reload Camp", image = "emi/world02/area090/13", max_vblank = 74000 },
+  { name = "Continue", area = 90, scenario = 1, battle = false, phase = 6, max_vblank = 74500 },
+]
 
 [[cases]]
 id = "h3-inn"

@@ -115,6 +115,7 @@ static_assert(kPostSlotCount <= 64U, "PostSlot bitmask fits in uint64_t");
     set(PostSlot::LayerComposite, g.present.pages[0].HasOverlayLayers() ||
                                       g.present.pages[1].HasOverlayLayers() ||
                                       g.present.LayerIsolationEligible(g.display_rgb24, true));
+    set(PostSlot::FacetComposite, g.present.light_controls.modern_lighting);
     set(PostSlot::WeatherParticle,
         !g.present.light_controls.reduced_motion && HasActiveWeatherParticles());
     set(PostSlot::DisplayHdrOut,

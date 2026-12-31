@@ -119,32 +119,6 @@ bool RunSinglePostPass(FrameCommands cmd, PostSlot slot_id, ShaderBlob blob, Pas
 SDL_GPUTexture* ResolveSceneDepthTex(FrameCommands cmd, bool midpoint, std::size_t page,
                                      bool& has_depth, SDL_GPUTexture* fallback = nullptr);
 
-std::array<float, kVec4Count> BuildDepthRectUbo(const GPUContext& gpu,
-                                                const SDL_Rect& orig_src_rect, bool midpoint,
-                                                std::size_t page) noexcept
-{
-    const bool wide_view = WidePresentActive() || midpoint;
-    const float scale = static_cast<float>(std::max(
-        1U, midpoint
-                ? gpu.motion_state.motion.scale
-                : (WidePresentActive() ? gpu.targets.wide_target_scale : ActiveRenderScale())));
-    if (orig_src_rect.w > 0 && orig_src_rect.h > 0)
-    {
-        const float x_off = wide_view ? 0.0F : static_cast<float>(psx::WidescreenHostExtraCols());
-        return {(static_cast<float>(orig_src_rect.x) / scale) + x_off,
-                static_cast<float>(orig_src_rect.y) / scale,
-                std::max(1.0F, static_cast<float>(orig_src_rect.w) / scale),
-                std::max(1.0F, static_cast<float>(orig_src_rect.h) / scale)};
-    }
-    const int margin = wide_view ? ((WideLogicalWidth() - EffectiveDisplayWidth()) / 2)
-                                 : (psx::WidescreenHostExtraCols() + gpu.disp_x);
-    const int eff_w = wide_view ? EffectiveDisplayWidth() : gpu.disp_w;
-    const int page_y = static_cast<int>(page) * (kWideBaseHeight / 2);
-    const int disp_h = std::max(1, gpu.disp_h);
-    return {static_cast<float>(margin), static_cast<float>(page_y),
-            static_cast<float>(std::max(1, eff_w)), static_cast<float>(disp_h)};
-}
-
 constexpr Uint32 kAaBlendSamplers = 3U;
 
 void DrawAaBlend(FrameCommands cmd, PassSource& src, const AaCoverage& coverage,
@@ -853,7 +827,7 @@ void CompositeLighting(FrameCommands cmd, PassSource& src, const LightView& view
                        std::size_t page, float sun_phase, float fade,
                        const RenderAtmosphereOverride& atmo)
 {
-    const auto& gpu = ActiveGPU();
+    auto& gpu = ActiveGPU();
     bool has_depth = false;
     SDL_GPUTexture* depth_tex = ResolveSceneDepthTex(cmd, midpoint, page, has_depth);
     const LightAoModUbo ao_mod_ubo =
@@ -973,6 +947,9 @@ void CompositeLighting(FrameCommands cmd, PassSource& src, const LightView& view
     }};
     DrawFullscreenPassEx(cmd, pipe, targets, false, capped, inputs, ubos, true);
     s_bloom_excess_ready = true;
+    gpu.present.facet_gain =
+        std::clamp(view.ubo.disp_w * mod_ubo.hdr_shadow_params[3], 0.0F, 1.0F) *
+        (gpu.present.flash_reduction ? 0.4F : 1.0F);
     src = {target, capped, w, h, WorldColor(post_fmt)};
 }
 
@@ -1483,6 +1460,7 @@ void RunSceneLighting(FrameCommands cmd, PassSource& src)
 {
     auto& gpu = ActiveGPU();
     s_bloom_excess_ready = false;
+    gpu.present.facet_gain = 0.0F;
     gpu.present.pending_battle_reveal = {};
     const SDL_Rect orig_src_rect = src.rect;
     const bool midpoint = src.tex == gpu.motion_state.motion.target.Get();

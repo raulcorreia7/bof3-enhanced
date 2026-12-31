@@ -855,7 +855,7 @@ void QueueFixture(GPUContext& gpu, std::span<const GPUVertex> vertices, bool wic
     const bool beacon = kind == FixtureKind::Beacon || lantern;
     const bool candle = kind == FixtureKind::Sconce || kind == FixtureKind::SplitSconce;
     const bool soft = (beacon && !lantern) || candle;
-    constexpr float kCrystalGain = 1.05F;
+    constexpr float kCrystalGain = 0.88F;
     constexpr float kCandleGain = 0.76F;
     constexpr float kFireGain = 1.25F;
     float gain = crystal ? kCrystalGain : (soft ? kCandleGain : kFireGain);

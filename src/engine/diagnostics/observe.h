@@ -38,6 +38,8 @@ public:
     void SetCrashReporter(std::function<CrashReporter*()> provider);
 
     void OnVBlank(std::int64_t vblank, bool display_on);
+    void RecordSceneTransition(std::int64_t vblank, std::int32_t scenario_id, std::uint16_t area_id,
+                               bool in_battle, std::uint8_t phase);
     void OnTick(const FrameSample& sample, bool presented);
     [[nodiscard]] std::optional<std::int64_t> EventVBlank(std::string_view event) const;
     void OnImagesChanged(const OverlayRegistry& registry);

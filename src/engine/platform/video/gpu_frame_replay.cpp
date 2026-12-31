@@ -164,8 +164,23 @@ void ReplayRecordNow(const ReplayRecord& record, std::span<const std::uint32_t> 
         SetViewportClipNow(record.data.viewport_clip.enabled);
         break;
     case ReplayCommandKind::SceneLayer:
+    {
+        auto& auras = ActiveGPU().present.staging_auras;
+        auras.Clear();
+        if (words.size() >= 2U)
+        {
+            const auto payload = words.subspan(2);
+            if (payload.size_bytes() <= sizeof(auras.samples) &&
+                payload.size_bytes() % sizeof(EngineAuraSample) == 0U)
+            {
+                std::memcpy(&auras.serial, words.data(), sizeof(auras.serial));
+                auras.count = payload.size_bytes() / sizeof(EngineAuraSample);
+                std::memcpy(auras.samples.data(), payload.data(), payload.size_bytes());
+            }
+        }
         SetSceneLayerNow(record.data.scene_layer.layer, record.data.scene_layer.environment);
         break;
+    }
     case ReplayCommandKind::DrawBucket:
         SetDrawBucketNow(record.data.draw_bucket.bucket);
         break;

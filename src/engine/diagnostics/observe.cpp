@@ -258,6 +258,15 @@ struct SessionObserver::Impl
         const char* image = nullptr;
     };
 
+    struct SceneEvent
+    {
+        std::int64_t vblank = 0;
+        std::int32_t scenario = 0;
+        std::uint16_t area = 0;
+        bool battle = false;
+        std::uint8_t phase = 0;
+    };
+
     struct Shot
     {
         std::string at;
@@ -280,6 +289,10 @@ struct SessionObserver::Impl
     std::function<CrashReporter*()> crash_reporter;
     std::vector<bool> installed;
     std::vector<LoadedImage> loaded;
+    std::vector<LoadedImage> image_events;
+    std::vector<SceneEvent> scene_events;
+    bool has_last_scene = false;
+    SceneEvent last_scene{};
     std::atomic<std::int64_t> vblank{0};
     core::clock::DisplayEdgeTracker display;
     std::vector<bool> shot_taken;
@@ -451,6 +464,29 @@ void SessionObserver::OnVBlank(std::int64_t vblank, bool display_on)
     }
 }
 
+void SessionObserver::RecordSceneTransition(std::int64_t vblank, std::int32_t scenario_id,
+                                            std::uint16_t area_id, bool in_battle,
+                                            std::uint8_t phase)
+{
+    if (!m_impl)
+    {
+        return;
+    }
+    constexpr std::size_t kMaxSceneEvents = 4096U;
+    if (m_impl->has_last_scene && m_impl->last_scene.scenario == scenario_id &&
+        m_impl->last_scene.area == area_id && m_impl->last_scene.battle == in_battle &&
+        m_impl->last_scene.phase == phase)
+    {
+        return;
+    }
+    m_impl->last_scene = {vblank, scenario_id, area_id, in_battle, phase};
+    m_impl->has_last_scene = true;
+    if (m_impl->scene_events.size() < kMaxSceneEvents)
+    {
+        m_impl->scene_events.push_back(m_impl->last_scene);
+    }
+}
+
 void SessionObserver::OnTick(const FrameSample& sample, bool presented)
 {
     if (!m_impl || m_impl->frametime == nullptr)
@@ -532,13 +568,18 @@ std::optional<std::int64_t> SessionObserver::EventVBlank(std::string_view event)
 
 void SessionObserver::Impl::RecordLoadedImage(const runtime::ProgramImage& image)
 {
-    // One record per image: reloads must not grow the history without bound,
-    // and anchors resolve against the first install.
+    constexpr std::size_t kMaxImageEvents = 4096U;
+    const std::int64_t vb = vblank.load() + 1;
+    if (options != nullptr && !options->report.empty() && image_events.size() < kMaxImageEvents)
+    {
+        image_events.push_back({vb, image.name});
+    }
+    // One record per image in legacy `images`: anchors resolve against the first install.
     const bool known = std::ranges::any_of(loaded, [&](const LoadedImage& x)
                                            { return std::string_view(x.image) == image.name; });
     if (!known)
     {
-        loaded.push_back({vblank.load() + 1, image.name});
+        loaded.push_back({vb, image.name});
     }
 }
 
@@ -592,6 +633,19 @@ void SessionObserver::Impl::WriteReportJSON(int status, const char* reason) cons
         {"images",
          MapToTOMLArray(loaded, [](const LoadedImage& x)
                         { return toml::table{{"vblank", x.vblank}, {"image", x.image}}; })},
+        {"image_events",
+         MapToTOMLArray(image_events, [](const LoadedImage& x)
+                        { return toml::table{{"vblank", x.vblank}, {"image", x.image}}; })},
+        {"scene_events", MapToTOMLArray(scene_events,
+                                        [](const SceneEvent& x)
+                                        {
+                                            return toml::table{
+                                                {"vblank", x.vblank},
+                                                {"scenario", static_cast<std::int64_t>(x.scenario)},
+                                                {"area", static_cast<std::int64_t>(x.area)},
+                                                {"battle", x.battle},
+                                                {"phase", static_cast<std::int64_t>(x.phase)}};
+                                        })},
         {"display_on", MapToTOMLArray(display.edges, [](std::int64_t v) { return v; })},
         {"counts", toml::table{{"no_native", static_cast<std::int64_t>(missing)},
                                {"low_read_sites", low_read_sites}}},

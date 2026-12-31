@@ -1,10 +1,12 @@
 import post_common;
 import color_space;
+import material_crystal_lava;
 
 [[vk::binding(1, 3)]]
 cbuffer PresentHdrUbo
 {
     float4 hdrParams; // x=swapchain_mode (0=SDR,1=scRGB,2=PQ), y=tonemap (0..4), z=paper_nits, w=peak_nits
+    uint facetAlpha;
 };
 
 // Emit SPIR-V 1.0 core OpFwidth on SPIR-V; use portable fwidth() on WGSL/Metal/DXIL.
@@ -285,5 +287,12 @@ float4 main([[vk::location(0)]] float2 vUv : TEXCOORD0) : SV_Target0
     else
         color = SampleSharpBilinear(b);
 
-    return float4(params.w == 2.0 ? max(color, 0.0) : ApplyTonemapAndEncode(color), 1.0);
+    float3 display = params.w == 2.0 ? max(color, 0.0) : ApplyTonemapAndEncode(color);
+    if (facetAlpha != 0u && isVioletPigment(display))
+    {
+        float weight = 1.0 - texSrc.Load(int3(int2(b.pos), 0)).a;
+        if (weight > 0.0)
+            display = liftVioletFacet(display, weight);
+    }
+    return float4(display, 1.0);
 }

@@ -49,6 +49,7 @@ ENHANCED_SHADERS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("light_composite.frag.slang", "kLightCompositeSpv", ("-O1",)),
     ("psx.frag.slang", "kPsxMsaaBlendFragSpv", ("-DPSX_MSAA_DST=1",)),
     ("layer_composite.frag.slang", "kLayerCompositeFragSpv", ()),
+    ("layer_composite.frag.slang", "kFacetCompositeFragSpv", ("-DFACET_COMPOSITE=1",)),
     ("weather_particle.vert.slang", "kWeatherParticleVertSpv", ()),
     ("weather_particle.frag.slang", "kWeatherParticleFragSpv", ()),
     ("clear.vert.slang", "kClearVertSpv", ()),

@@ -40,6 +40,7 @@ set(_psx_headers
     cdrom/disc.h
     cdrom/disc_catalog.h
     cdrom/xa_decoder.h
+    gpu/aura_abi.h
     gpu/scene.h
     gpu/video.h
     kernel/kernel.h

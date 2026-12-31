@@ -1,5 +1,11 @@
 import color_space;
 
+#ifdef FACET_COMPOSITE
+import scene_surface;
+import material_crystal_lava;
+[[vk::binding(3, 2)]] Sampler2D texSurfaceAux;
+#endif
+
 struct LayerCompositeIn
 {
     float4 fragCoord : SV_Position;
@@ -17,6 +23,10 @@ struct LayerCompositeUboData
     float2 texSize;     // world texture width, height
     float2 flags;       // x = has_ui (0/1), y = has_top (0/1)
     float4 modeInfo;    // debug view, scene curve, HDR and linear input bits, headroom relative to paper white
+#ifdef FACET_COMPOSITE
+    float4 facetRect; // logical surface coordinates within the selected page
+    float facetGain;
+#endif
 };
 
 [[vk::binding(0, 3)]] ConstantBuffer<LayerCompositeUboData> layerCompositeUbo;
@@ -66,6 +76,24 @@ float4 main(LayerCompositeIn input) : SV_Target0
         world = sceneRgb(sceneTone(linearIn ? world : sceneLinear(world), toneMode,
                                    layerCompositeUbo.modeInfo.w, sdr));
     }
+    float alpha = 1.0;
+#ifdef FACET_COMPOSITE
+    // Carry only the visible surface weight through scaling. UI and fades own covered pixels.
+    float4 rect = layerCompositeUbo.facetRect;
+    int2 px = int2(rect.xy + input.vUv * rect.zw);
+    float4 aux = texSurfaceAux.Load(int3(px, 0));
+    SurfaceSample surface = decodeSurfaceAux(aux, float3(0.0));
+    if (surface.isGlassFacet && surface.isPersistentEmitter && !surface.isActorCaster &&
+        !surface.isTransientSpell && !surface.isUi)
+    {
+        float weight = surface.emissiveWeight * layerCompositeUbo.facetGain;
+        if ((colorFlags & 4) == 0)
+            world = liftVioletFacet(world, weight);
+        else if (uiLayer.a == 1.0 && topLayer.a == 1.0 &&
+                 !any(uiLayer.rgb > 0.0) && !any(topLayer.rgb > 0.0))
+            alpha = 1.0 - weight;
+    }
+#endif
     float3 outCol = world;
     if (layerCompositeUbo.flags.x > 0.5)
     {
@@ -79,5 +107,5 @@ float4 main(LayerCompositeIn input) : SV_Target0
         float3 topRgb = topLayer.a < 0.01 ? clamp(topLayer.rgb, 0.0, 1.0) : topLayer.rgb;
         outCol = max(outCol * topLayer.a + topRgb, float3(0.0, 0.0, 0.0));
     }
-    return float4(outCol, 1.0);
+    return float4(outCol, alpha);
 }

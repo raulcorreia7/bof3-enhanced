@@ -12,6 +12,7 @@
 #include "engine/platform/video/render_overrides.h"
 #include "engine/platform/video/sdl/internal.h"
 #include "engine/platform/video/sdl/scene_lights.h"
+#include "engine/platform/video/shader_contracts.h"
 #include "engine/platform/video/shader_hot_reload.h"
 #include "engine/platform/video/shaders/psx_spv.h"
 #include "engine/platform/video/tex_upscale.h"
@@ -704,8 +705,11 @@ void TestWideFadeWingsPreserveEffects()
 
 void TestWorldDimAndMoveImagePreserveShaders()
 {
+    namespace gpu = platform::gfx::detail;
     const auto near_pixel = GridIdx(96, 104, kSwapBufferWidth) * 3U;
-    const auto feet_pixel = GridIdx(186, 115, kSwapBufferWidth) * 3U;
+    constexpr int kFeetX = 186;
+    constexpr int kFeetY = 115;
+    const auto feet_pixel = GridIdx(kFeetX, kFeetY, kSwapBufferWidth) * 3U;
     g_field_environment = MakeFieldEnv(SceneCamp, 64U);
     platform::gfx::SetFieldEffects({});
     platform::gfx::SetSceneLighting(0, 0);
@@ -719,6 +723,21 @@ void TestWorldDimAndMoveImagePreserveShaders()
     platform::gfx::SetSceneLighting(2, 2);
     platform::gfx::SetFieldEffects({});
     DrawLightScene(true, 100, 0);
+    // A stale UI tag on the destination page would suppress the copied contact shadow.
+    const auto& aux = gpu::PostPass(gpu::PostSlot::SurfaceAux);
+    constexpr std::array<std::uint8_t, 4> kUiTag{platform::gfx::kSurfaceFlagUi, 0, 0, 255};
+    Uint32 offset = 0;
+    auto* tag = gpu::MapUploadTransfer(kUiTag.size(), offset);
+    CHECK(tag != nullptr);
+    if (tag)
+    {
+        std::ranges::copy(kUiTag, tag);
+        auto& res = gpu::ActiveGPU().res;
+        SDL_UnmapGPUTransferBuffer(res.device.get(), res.upload_transfer.Get());
+        CHECK((aux.target &&
+               gpu::UploadTransferToTexture(aux.target.Get(), offset, 1,
+                                            {kFeetX, kSwapBufferHeight + kFeetY, 1, 1})));
+    }
     RECT copy_src{0, 0, kSwapBufferWidth, kSwapBufferHeight};
     MoveImage(&copy_src, 0, kSwapBufferHeight);
     DrawSync(0);

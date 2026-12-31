@@ -692,6 +692,7 @@ void DispatchOrderingTable(psx::IVideo* video, void* root, const void* begin, co
     const void* world_end = nullptr;
     if (video != nullptr)
     {
+        video->BeginSceneAuraStaging();
         FieldEnvironment environment{};
         world_end = s_world_end ? s_world_end(root, &environment) : nullptr;
         video->SetSceneLayer(world_end ? psx::SceneLayer::World : psx::SceneLayer::Inactive,

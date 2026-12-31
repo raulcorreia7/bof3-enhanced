@@ -1080,6 +1080,33 @@ def route_problems(
     return problems
 
 
+def _execution_problems(
+    case: SimCase,
+    case_dir: Path,
+    timed_out: bool,
+    timeout_sec: float,
+    rc: int,
+    collect: bool,
+    sanitizer_hit: bool,
+    crash_bundle: str | None,
+) -> list[str]:
+    errors: list[str] = []
+    if timed_out:
+        errors.append(f"timed out after {timeout_sec}s")
+    if rc != 0 and not timed_out:
+        errors.append(f"exit code {rc}")
+    if collect:
+        collected = collect_sanitizer_findings(case_dir)
+        print(
+            f"  [collect] {case.case_id}: {len(collected)} unique sanitizer class(es) -> {case_dir / 'sanitizer-summary.json'}"
+        )
+    if sanitizer_hit and not collect:
+        errors.append("expect no crash: a sanitizer report was printed")
+    if crash_bundle:
+        errors.append(f"expect no crash: crash bundle {Path(crash_bundle).name}")
+    return errors
+
+
 def _run_standard_case(
     case: SimCase,
     binary: Path,
@@ -1120,6 +1147,13 @@ def _run_standard_case(
         mcr_path=mcr_path,
     )
     env = build_isolated_env(case_dir, watch=watch, mcr_path=mcr_path, collect=collect)
+    fresh_card = case.expect.get("story") is not None and mcr_path is None
+    if fresh_card:
+        save_dir = case_dir / "saves"
+        save_dir.mkdir(exist_ok=True)
+        mcr_path = save_dir / "card1.mcr"
+        mcr_path.unlink(missing_ok=True)
+        env["BOF3_SAVE_DIR"] = str(save_dir)
     replay = format_replay_cmd(cmd, case_dir / "xdg", watch=watch)
     t0 = time.monotonic()
     if watch:
@@ -1185,25 +1219,27 @@ def _run_standard_case(
     )
     audio_metrics = analyze_audio(audio_path, case.expect.get("audio", {})) if audio_path else None
 
-    errors: list[str] = []
-    if timed_out:
-        errors.append(f"timed out after {timeout_sec}s")
-    if rc != 0 and not timed_out:
-        errors.append(f"exit code {rc}")
-    if collect:
-        collected = collect_sanitizer_findings(case_dir)
-        print(
-            f"  [collect] {case.case_id}: {len(collected)} unique sanitizer class(es) -> {case_dir / 'sanitizer-summary.json'}"
-        )
-    if sanitizer_hit and not collect:
-        errors.append("expect no crash: a sanitizer report was printed")
-    if crash_bundle:
-        errors.append(f"expect no crash: crash bundle {Path(crash_bundle).name}")
+    errors = _execution_problems(
+        case, case_dir, timed_out, timeout_sec, rc, collect, sanitizer_hit, crash_bundle
+    )
+    if (
+        fresh_card
+        and mcr_path is not None
+        and (error := _validate_save_checkpoint(mcr_path, binary, env, timeout_sec))
+    ):
+        errors.append(error)
     errors.extend(route_problems(case, case_dir, combined, report, image, mcr_path))
     errors.extend(shot_problems(case, shots, diffs, shot_names))
     errors.extend(
         story_checkpoint.problems(
             case_dir / "checkpoint.bin", mcr_path, case.frames, case.expect.get("story")
+        )
+    )
+    errors.extend(
+        story_checkpoint.ordered_gate_problems(
+            report,
+            case.expect.get("gates"),
+            case.expect.get("forbid_images", ()),
         )
     )
     if audio_metrics is not None and not audio_metrics.passed:

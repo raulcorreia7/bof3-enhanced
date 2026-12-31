@@ -51,7 +51,7 @@ cbuffer LightCompositeModUbo
     float4 directLightPos;     // xy=pos(mask), z=radius, w=spell surface glow
     float4 directLightColor;   // rgb=linear color, w=strength
     CombatantAnchor legacyCombatants[kMaxCombatantAnchors];
-    float4 expModeParams;      // x=unused, y=unused, z=unused, w=retail_elem_hint
+    float4 expModeParams;      // x=experimental PBR, y=shadow mode, z=aura mode, w=retail_elem_hint
     float4 styleControlParams; // x=anchor count, y=battle_role_mode, z=split_theta, w=split_proj
     float4 viewParams;         // mask-local principal point, focal pixels, valid depth
     float4 keyDirRadius;       // view direction toward the key, angular radius
@@ -68,6 +68,7 @@ struct CompositeStyleBundle
     AuraStyle aura;
     CombatantAnchor combatants[kMaxCombatantAnchors];
     float4 auraMeta[kMaxCombatantAnchors];
+    TailRow tailRows[kMaxCombatantAnchors];
 };
 
 [[vk::binding(3, 3)]] ConstantBuffer<CompositeStyleBundle> styleBundle;
@@ -285,6 +286,9 @@ float3 hiddenLampShare(float2 p, LightReceiver receiver)
 float3 shadingKey(bool hasView)
 {
     float3 key = hasView ? float3(keyDirRadius.xy, -keyDirRadius.z) : float3(0.0, 0.0, 0.0);
+    // An enclosed room can orient material highlights without adding a sky caster.
+    if (!hasSkyKey() && frameCtx.indoorDefaultDir.w > 0.5)
+        return safeNormalize(frameCtx.indoorDefaultDir.xyz, float3(0.0, 0.0, 1.0));
     return safeNormalize(key, normalize(float3(sunDirPad.xy, 0.74)));
 }
 
@@ -353,8 +357,10 @@ CompositeOut main(FragmentInput input)
     bool doGi = params.x > 0.0;
     bool doShafts = eyeCandyTime.w < 0.5 && (!details || (doGi && ground && !surf.isTransientSpell)) &&
                     any(gather.Load(int3(clamp(int2(p), int2(0, 0), gatherMax), 0)).rgb > 0.0005);
-    bool doPbr = modernParams.x > 0.001 || styleBundle.style.warmKeyTint.w > 0.001 ||
-                 styleBundle.style.velvetWarmTint.w > 0.001;
+    bool doPbr = modernParams.x > 0.001 || expModeParams.x > 0.0;
+    bool biome = (details || modernLighting) && ground && !actor && !surf.isWater &&
+                 !surf.isGlassFacet && !surf.isPersistentEmitter && coverage == 255 &&
+                 frameCtx.oklabGradeShadow.w + frameCtx.oklabGradeMid.w + frameCtx.oklabGradeHigh.w > 0.0;
     bool doBattleModern = modernParams.z > 0.001 && isBattle;
     bool doStatusAura = (modernParams.w > 0.001 && styleBundle.aura.effectLevel > 0.001) &&
                         anchorCount > 0 && !spell;
@@ -419,7 +425,7 @@ CompositeOut main(FragmentInput input)
 
     bool trimPaint = localCtrl.w > 0.0 && coverage == 255 && !any(material.rgb > 0.0);
     bool isWater = hasSceneWater(frameCtx.sceneFlags) || eyeCandyTime.y > 0.5;
-    if (!trimPaint && shadow <= 0.0 && !doGi && !((flags & 4) != 0 && actor) && !doShafts &&
+    if (!biome && !trimPaint && shadow <= 0.0 && !doGi && !((flags & 4) != 0 && actor) && !doShafts &&
         !doContact && !useVis && eyeCandyParams.y <= 0.001 && !doPbr && !doBattleModern &&
         !doStatusAura && !isWater)
         return outColor;
@@ -684,6 +690,8 @@ CompositeOut main(FragmentInput input)
     if (hasMoltenBed() && coverage == 255 && material.r > material.g)
         budget.worldAdditiveLimit = min(budget.worldAdditiveLimit, 0.012);
 
+    float3 tailoredAuraAdd = float3(0.0, 0.0, 0.0);
+    float chromaLimit = 0.0;
     if (doStatusAura && !actor)
     {
         float2 px = floor(p) + float2(0.5, 0.5);
@@ -698,9 +706,32 @@ CompositeOut main(FragmentInput input)
             float zSrc = styleBundle.combatants[row].footXY_viewZ_teamSign.z;
             if (depthWetParams.y > 0.5 && surfaceZ > 0.0 && zSrc > 0.0 && surfaceZ < zSrc * 0.96)
                 pathVis = 0.0;
-            spellAccent += evalOrganicAura(px, f, styleBundle.auraMeta[row],
-                                           styleBundle.combatants[row], surf, budget,
-                                           styleBundle.aura, spellAccent, gate, pathVis, bounce);
+            bool isTailored =
+                (styleBundle.aura.auraFlags & (1u << (kAuraFlagTailoredRowShift + uint(row)))) !=
+                0u;
+            if (isTailored)
+            {
+                float localY = dot(baseLin, float3(0.2126, 0.7152, 0.0722));
+                float darkScale = lerp(0.65, 1.0, smoothstep(0.04, 0.08, localY));
+                float brightScale = lerp(1.0, 0.55, smoothstep(0.40, 0.70, localY));
+                float tailGate =
+                    saturate(styleBundle.aura.sceneFade) *
+                    saturate(gate) * saturate(pathVis) * darkScale * brightScale;
+                float remaining = max(0.0, min(styleBundle.aura.combinedAuraCap,
+                                               budget.spellAccentCap - max3(spellAccent)));
+                float2 foot = styleBundle.combatants[row].footXY_viewZ_teamSign.xy;
+                chromaLimit = styleBundle.tailRows[row].limits.w;
+                tailoredAuraAdd =
+                    tailoredLobe(styleBundle.tailRows[row], px, f, styleBundle.auraMeta[row], foot,
+                                 surf, tailGate, bounce, remaining);
+            }
+            else
+            {
+                spellAccent += evalOrganicAura(px, f, styleBundle.auraMeta[row],
+                                               styleBundle.combatants[row], surf, budget,
+                                               styleBundle.aura, spellAccent, gate, pathVis,
+                                               bounce);
+            }
         }
     }
 
@@ -712,9 +743,19 @@ CompositeOut main(FragmentInput input)
     float3 outLin = lit.displayLinear * glazeTint;
     float3 bloomLin = lit.bloomExcess;
 
+    // The lightweight Diorama preset may omit the later field pass.
+    if (biome)
+    {
+        float mid = smoothstep(0.06, 0.28, baseLuma) * (1.0 - smoothstep(0.70, 0.95, baseLuma));
+        outLin = lerp(outLin, applyFrameOklabGrade(outLin, frameCtx), mid);
+    }
+
     // Self-lit actors and authored emissive panes preserve their emissive luminance.
     float hdrHeadroom = max(budget.hdrHeadroom, 1.0);
-    if (modernLighting && doGi && (coverage == 254 || coverage == 241) && max3(material.rgb) > 0.0)
+    // The final display pass handles persistent glass after the world filters.
+    bool facet = surf.isGlassFacet && surf.isPersistentEmitter && !actor && !spell;
+    if (modernLighting && doGi && !facet && (coverage == 254 || coverage == 241) &&
+        max3(material.rgb) > 0.0)
     {
         float strength = saturate(params.z * hdrShadowParams.w) * (muted ? 0.40 : 1.0);
         float3 emitted = sceneLinear(material.rgb) * min(hdrHeadroom, 1.35) * strength;
@@ -722,6 +763,15 @@ CompositeOut main(FragmentInput input)
         bloomLin = max(bloomLin, extractBloomExcess(emitted, surf, budget));
     }
 
+    // Apply after the world shoulder and glaze. No status energy enters bloom.
+    if (max3(tailoredAuraAdd) > 0.0)
+    {
+        float2 before = linearToOklab(outLin).yz;
+        float delta = length(linearToOklab(outLin + tailoredAuraAdd).yz - before);
+        float headroom = max(0.0, hdrHeadroom - max3(outLin));
+        float gain = min(chromaLimit / max(delta, 1e-6), headroom / max3(tailoredAuraAdd));
+        outLin += tailoredAuraAdd * saturate(gain);
+    }
     outColor.bloomExcess = float4(bloomLin, 1.0);
     if (linearOut)
     {

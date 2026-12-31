@@ -1,5 +1,6 @@
 #pragma once
 
+#include "compat/psx/gpu/aura_abi.h"
 #include "compat/psx/gpu/scene.h"
 #include "compat/psx/gpu/video.h"
 #include "engine/platform/api/host_video.h"
@@ -39,6 +40,10 @@ public:
 
 void SetMovieSource(std::unique_ptr<IMovieSource> source);
 void SetGpuDebugEnabled(bool enabled) noexcept;
+void BeginSceneAuraStaging() noexcept;
+[[nodiscard]] std::uint32_t AuraControls(void* host) noexcept;
+[[nodiscard]] std::uint32_t SubmitTailoredAuras(void* host, const EngineAuraSample* samples,
+                                                std::uint32_t count) noexcept;
 
 struct PresentRect
 {
@@ -621,6 +626,7 @@ public:
     void SetTexpageMode(const psx::VideoTexpageMode& mode) override;
     void SetTextureWindow(unsigned int mask_x, unsigned int mask_y, unsigned int off_x,
                           unsigned int off_y) override;
+    void BeginSceneAuraStaging() noexcept override;
     void SetSceneLayer(psx::SceneLayer layer, FieldEnvironment environment) override;
     void SetDrawBucket(psx::DrawBucket bucket) override;
     void CaptureScene(std::vector<std::uint8_t>& out) override;

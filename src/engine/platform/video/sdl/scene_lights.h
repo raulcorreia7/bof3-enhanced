@@ -250,12 +250,39 @@ BuildViewProjectionVec(const GPUContext& gpu, const PresentUbo& view, bool has_d
 void ResetLocalLightTracker() noexcept;
 void ResetAuraPresentationTracker() noexcept;
 
+struct alignas(16) TailLayerUbo
+{
+    ShaderVec4 radiance{};
+    ShaderVec4 motion{};
+    ShaderVec4 band{};
+    ShaderVec4 segment{};
+    ShaderVec4 shape{};
+    ShaderVec4 trim{};
+};
+
+struct alignas(16) TailRowUbo
+{
+    ShaderVec4 pose{};
+    std::array<ShaderVec4, 2> guard{};
+    ShaderVec4 limits{};
+    std::array<TailLayerUbo, 2> layer{};
+};
+
+static_assert(sizeof(TailLayerUbo) == 96U);
+static_assert(sizeof(TailRowUbo) == 256U);
+
+[[nodiscard]] bool PackTailoredAura(const TailoredAuraPageData& auras,
+                                    const BattleCombatantVisual& c, const GPUPresentConfig& present,
+                                    TailRowUbo& out) noexcept;
+
 struct AuraSelectionResult
 {
     std::array<std::int32_t, 12> slot_to_row{};
     std::array<ShaderVec4, kMaxCombatantAnchors> aura_meta{};
     std::array<ShaderVec4, kMaxCombatantAnchors> owner_foot_z_clear{};
     std::array<ShaderVec4, kMaxCombatantAnchors> owner_bounds{};
+    std::array<TailRowUbo, kMaxCombatantAnchors> tail_rows{};
+    std::uint32_t tailored_row_mask = 0U;
     std::size_t anchor_count = 0U;
     float anim_time_sec = 0.0F;
     bool has_active_aura = false;
@@ -281,10 +308,12 @@ struct alignas(16) CompositeStyleBundleUbo
     AuraStyleUbo aura{};
     std::array<CombatantAnchorUbo, kMaxCombatantAnchors> combatants{};
     std::array<ShaderVec4, kMaxCombatantAnchors> auraMeta{};
+    std::array<TailRowUbo, kMaxCombatantAnchors> tailRows{};
 };
 
-static_assert(sizeof(CompositeStyleBundleUbo) == 560U);
+static_assert(sizeof(CompositeStyleBundleUbo) == 2096U);
 static_assert(offsetof(CompositeStyleBundleUbo, auraMeta) == 464U);
+static_assert(offsetof(CompositeStyleBundleUbo, tailRows) == 560U);
 
 [[nodiscard]] AuraSelectionResult ResolveAuraPresentation(const GPUContext& gpu,
                                                           const FieldEnvironment& field,

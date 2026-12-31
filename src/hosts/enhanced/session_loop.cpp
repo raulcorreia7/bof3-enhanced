@@ -427,6 +427,13 @@ void ObserveVBlank(Session& app, const runtime::Machine& machine, const runtime:
             std::_Exit(1);
         }
     }
+    if (!app.options.report.empty() && app.game != nullptr &&
+        app.game->read_scene_state != nullptr && app.game->read_area != nullptr)
+    {
+        const runtime::SceneState st = app.game->read_scene_state();
+        app.observer.RecordSceneTransition(vblank, st.scenario_id, app.game->read_area(),
+                                           st.has_battle, static_cast<std::uint8_t>(st.phase));
+    }
     app.observer.OnVBlank(vblank, machine.Frame().display_on);
     DumpDueVRAM(app, vblank);
     if (!app.options.dev_cmds.empty() || !app.options.dev_script.empty() || app.options.dev_ipc ||

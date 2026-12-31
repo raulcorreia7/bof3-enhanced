@@ -1,5 +1,6 @@
 #pragma once
 
+#include "compat/psx/gpu/aura_abi.h"
 #include "engine/platform/video/sdl/sdl_state.h"
 
 namespace platform::gfx
@@ -12,9 +13,23 @@ enum class OverlayLayerState : std::uint8_t
     Drawn = 2,
 };
 
+struct TailoredAuraPageData
+{
+    std::array<EngineAuraSample, SCENE_MAX_BATTLE_COMBATANTS> samples{};
+    std::size_t count = 0U;
+    std::uint64_t serial = 0U;
+
+    void Clear() noexcept
+    {
+        count = 0U;
+        serial = 0U;
+    }
+};
+
 struct DisplayPageState
 {
     FieldEnvironment environment{};
+    TailoredAuraPageData tailored_auras{};
     FixtureList fixtures{};
 
     struct LampPost
@@ -65,6 +80,7 @@ struct DisplayPageState
         scene_depth = scene_depth_midpoint = false;
         light_sources = material_normal = projection_valid = false;
         fixtures.count = post_count = 0U;
+        tailored_auras.Clear();
     }
 
     void ClearAuxAttachments() noexcept
@@ -91,6 +107,7 @@ struct DisplayPageState
     void MirrorFrom(const DisplayPageState& src) noexcept
     {
         environment = src.environment;
+        tailored_auras = src.tailored_auras;
         fixtures = src.fixtures;
         posts = src.posts;
         post_count = src.post_count;
@@ -149,6 +166,16 @@ struct FrameTimingStats
     bool using_driver_vsync = false;
 };
 
+struct PresentHdrUbo
+{
+    float swapchain_mode = 0.0F;
+    float tonemap_mode = 0.0F;
+    float paper_white_nits = 200.0F;
+    float peak_nits = 1000.0F;
+    std::uint32_t facet_alpha = 0U;
+    std::array<std::uint32_t, 3> reserved{};
+};
+
 struct GPUPresentConfig
 {
     FrameTimingStats stats{};
@@ -197,7 +224,12 @@ struct GPUPresentConfig
 
     LayerIsolationDebugMode layer_isolation_debug = LayerIsolationDebugMode::Composite;
     std::optional<FieldEnvironment> pending_world_env;
+    bool accepting_auras = false;
+    TailoredAuraPageData staging_auras{};
+    TailoredAuraPageData pending_world_auras{};
+    std::uint64_t next_aura_page_serial = 1U;
     SceneFadeState scene_fade{};
+    float facet_gain = 0.0F; // strength from the current frame's world-light pass
 
     bool render_overrides_scene = false;
     bool render_overrides_any = false;

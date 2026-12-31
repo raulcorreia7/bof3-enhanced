@@ -276,6 +276,7 @@ GPUShaderHandle CreateLazyShader(const SpvShaderDesc& desc)
         {kLightCompositeSpv, "light_composite.frag"},
         {kPsxMsaaBlendFragSpv, "psx_msaa_blend.frag"},
         {kLayerCompositeFragSpv, "layer_composite.frag"},
+        {kFacetCompositeFragSpv, "facet_composite.frag"},
         {kWeatherParticleVertSpv, "weather_particle.vert"},
         {kWeatherParticleFragSpv, "weather_particle.frag"},
         {kClearVertSpv, "clear.vert"},
