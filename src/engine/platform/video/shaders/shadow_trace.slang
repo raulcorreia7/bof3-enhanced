@@ -258,7 +258,7 @@ float4 poseFootprint(float4 tags, float top, float foot)
                       decodeLegacyPositiveActorHeight(tags.z),
                       decodeLegacyPositiveActorHeight(tags.w));
     float4 rows = top + float4(2.0, 2.0, 1.0, 1.0) + floor(h);
-    float4 match = 1.0 - smoothstep(1.0, 3.0, abs(rows - foot));
+    float4 match = 1.0 - smoothstep(2.0, 5.0, abs(rows - foot));
     return select((tags >= 0.1) & (tags < 0.9), match, 0.0);
 }
 
@@ -314,6 +314,37 @@ public float evalSoleContact(ShadowTraceParams cfg, Sampler2D mask, Sampler2D te
     return best * lightViewFade(cfg.maskRect, cand.xy, 3.0);
 }
 
+float evalProjectedCandidate(ShadowTraceParams cfg, Sampler2D mask, Sampler2D texDepth, float2 p,
+                             float2 axis, float castMag, float inverse, float confidence,
+                             float reach, float receiverZ, float lightStrength, float foot,
+                             float bestH, float2 caster)
+{
+    if (foot < 0.0)
+        return 0.0;
+    float height = lerp(bestH, 0.0, confidence) + (p.y - foot) * inverse;
+    if (height < 0.0 || height >= reach)
+        return 0.0;
+    float2 q = p - axis * height;
+    float visibility = floorContinuity(cfg, mask, texDepth, p, receiverZ,
+                                       float2(floor(q.x) + 0.5, foot + 0.5), caster);
+    if (visibility <= 0.0)
+        return 0.0;
+    float softness = clamp(cfg.shadowParams.y > 0.0 ? cfg.shadowParams.y : 1.0, 0.25, 3.0);
+    if (!shadowHasKey(cfg))
+        softness *= lerp(kIndoorAmbientSoftnessBoost, 1.0, clamp(lightStrength, 0.0, 1.0));
+    float radius = min(0.30 + height * (0.018 * softness), 1.55);
+    float2 across = float2(radius, 0.0);
+    float2 along = axis * (radius * 0.68 / max(castMag, 0.25));
+    float cover = casterCoverage(mask, cfg.maskRect, q, foot) * 0.36;
+    cover += 0.16 * (casterCoverage(mask, cfg.maskRect, q + along, foot) +
+                     casterCoverage(mask, cfg.maskRect, q - along, foot) +
+                     casterCoverage(mask, cfg.maskRect, q + across, foot) +
+                     casterCoverage(mask, cfg.maskRect, q - across, foot));
+    float falloff = (1.0 - 0.24 * smoothstep(3.0, min(reach, 60.0), height)) *
+                    (1.0 - smoothstep(0.84 * reach, reach, height));
+    return cover * visibility * falloff * smoothstep(0.012, 0.10, castMag);
+}
+
 public float evalProjectedSprite(ShadowTraceParams cfg, Sampler2D mask, Sampler2D texDepth,
                                  float2 p, float2 cast, float receiverZ, float lightStrength)
 {
@@ -328,10 +359,15 @@ public float evalProjectedSprite(ShadowTraceParams cfg, Sampler2D mask, Sampler2
     float reach = cfg.volume.w > 0.5 ? 24.0 : kLegacyMaxActorHeight + 1.0;
     float stride = 4.0 / max(max(abs(axis.x), axis.y), 0.25);
     int steps = int(ceil(reach / stride));
-    float best = lerp(0.65, vertical, confidence) * stride + 1.0;
+    float maxErr = lerp(0.65, vertical, confidence) * stride + 1.0;
+    float best = maxErr;
     float foot = -1.0;
     float2 caster = p;
     float bestH = -1.0;
+    float best2 = maxErr;
+    float foot2 = -1.0;
+    float2 caster2 = p;
+    float bestH2 = -1.0;
     float2 invMask = 1.0 / float2(texSize2D(mask));
     for (int i = 0; i < steps; ++i)
     {
@@ -359,12 +395,27 @@ public float evalProjectedSprite(ShadowTraceParams cfg, Sampler2D mask, Sampler2
                 float row = spriteFootRow(corner.y, sh);
                 float error = lerp(abs(sh - h) * 0.5 + abs(p.y - cast.y * sh - row),
                                    abs(p.y - cast.y * h - row), confidence);
+                float2 candCaster = corner + float2(hits.x >= hits.y ? -0.5 : 0.5, 0.5);
                 if (error < best)
                 {
-                    caster = corner + float2(hits.x >= hits.y ? -0.5 : 0.5, 0.5);
+                    if (foot >= 0.0 && abs(row - foot) >= 3.0 && best < best2)
+                    {
+                        best2 = best;
+                        foot2 = foot;
+                        bestH2 = bestH;
+                        caster2 = caster;
+                    }
+                    caster = candCaster;
                     foot = row;
                     best = error;
                     bestH = sh;
+                }
+                else if (error < best2 && abs(row - foot) >= 3.0)
+                {
+                    caster2 = candCaster;
+                    foot2 = row;
+                    best2 = error;
+                    bestH2 = sh;
                 }
             }
             if (upper >= 0.1)
@@ -373,42 +424,39 @@ public float evalProjectedSprite(ShadowTraceParams cfg, Sampler2D mask, Sampler2
                 float row = spriteFootRow(corner.y, sh) - 1.0;
                 float error = lerp(abs(sh - h) * 0.5 + abs(p.y - cast.y * sh - row),
                                    abs(p.y - cast.y * h - row), confidence);
+                float2 candCaster = corner + float2(hits.w >= hits.z ? -0.5 : 0.5, -0.5);
                 if (error < best)
                 {
+                    if (foot >= 0.0 && abs(row - foot) >= 3.0 && best < best2)
+                    {
+                        best2 = best;
+                        foot2 = foot;
+                        bestH2 = bestH;
+                        caster2 = caster;
+                    }
                     foot = row;
                     best = error;
                     bestH = sh;
-                    caster = corner + float2(hits.w >= hits.z ? -0.5 : 0.5, -0.5);
+                    caster = candCaster;
+                }
+                else if (error < best2 && abs(row - foot) >= 3.0)
+                {
+                    foot2 = row;
+                    best2 = error;
+                    bestH2 = sh;
+                    caster2 = candCaster;
                 }
             }
         }
-        if (best <= lerp(0.50, vertical, confidence) * stride * 0.25)
+        float earlyStop = lerp(0.50, vertical, confidence) * stride * 0.25;
+        if (best <= earlyStop && foot2 >= 0.0 && best2 <= earlyStop)
             break;
     }
-    if (foot < 0.0)
-        return 0.0;
-    float height = lerp(bestH, 0.0, confidence) + (p.y - foot) * inverse;
-    if (height < 0.0 || height >= reach)
-        return 0.0;
-    float2 q = p - axis * height;
-    float visibility = floorContinuity(cfg, mask, texDepth, p, receiverZ,
-                                       float2(floor(q.x) + 0.5, foot + 0.5), caster);
-    if (visibility <= 0.0)
-        return 0.0;
-    float softness = clamp(cfg.shadowParams.y > 0.0 ? cfg.shadowParams.y : 1.0, 0.25, 3.0);
-    if (!shadowHasKey(cfg))
-        softness *= lerp(kIndoorAmbientSoftnessBoost, 1.0, clamp(lightStrength, 0.0, 1.0));
-    float radius = min(0.30 + height * (0.018 * softness), 1.55);
-    float2 across = float2(radius, 0.0);
-    float2 along = axis * (radius * 0.68 / max(castMag, 0.25));
-    float cover = casterCoverage(mask, cfg.maskRect, q, foot) * 0.36;
-    cover += 0.16 * (casterCoverage(mask, cfg.maskRect, q + along, foot) +
-                     casterCoverage(mask, cfg.maskRect, q - along, foot) +
-                     casterCoverage(mask, cfg.maskRect, q + across, foot) +
-                     casterCoverage(mask, cfg.maskRect, q - across, foot));
-    float falloff = (1.0 - 0.24 * smoothstep(3.0, min(reach, 60.0), height)) *
-                    (1.0 - smoothstep(0.84 * reach, reach, height));
-    return cover * visibility * falloff * smoothstep(0.012, 0.10, castMag);
+    float cov1 = evalProjectedCandidate(cfg, mask, texDepth, p, axis, castMag, inverse, confidence,
+                                        reach, receiverZ, lightStrength, foot, bestH, caster);
+    float cov2 = evalProjectedCandidate(cfg, mask, texDepth, p, axis, castMag, inverse, confidence,
+                                        reach, receiverZ, lightStrength, foot2, bestH2, caster2);
+    return max(cov1, cov2);
 }
 
 // Keep 1-ray 8-tap boot-toe (hit.x) and raised-prop relief (hit.y).

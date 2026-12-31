@@ -473,20 +473,18 @@ extern "C"
 
     static void PopulateFieldLeaderAura(FieldEnvironment* environment) noexcept
     {
-        constexpr uint8_t kChrysmOrPoisonHint = 3U;
+        constexpr uint8_t kPoisonHint = 3U;
         const bool poisoned = IsAnyPartyMemberPoisoned();
-        const bool chrysm_room = (environment->flags & SceneEnvFlagChrysm) != 0U;
-        if (!poisoned && !chrysm_room)
+        if (!poisoned)
         {
             return;
         }
         environment->combatants[0] = {
             .screen_x = environment->foot_x,
             .screen_y = environment->foot_y,
-            .status_flags = poisoned ? static_cast<uint16_t>(STATUS_POISONED) : uint16_t{0U},
-            .aura_flags =
-                static_cast<uint16_t>(SceneAuraActive | (poisoned ? 0U : SceneAuraStatBuff)),
-            .form_or_stat_hint = kChrysmOrPoisonHint,
+            .status_flags = static_cast<uint16_t>(STATUS_POISONED),
+            .aura_flags = static_cast<uint16_t>(SceneAuraActive),
+            .form_or_stat_hint = kPoisonHint,
             .surface = {},
             .view_z = environment->foot_view_z,
         };
@@ -1148,28 +1146,6 @@ extern "C"
                             SceneRuleChromaDirect, 96, 16, 191, 63, 0.0F, 0.0F, 0.0F, 0.0F);
         }
 
-        // Chrysm crystal facets when active in room.
-        if ((env.flags & SceneEnvFlagChrysm) != 0U)
-        {
-            for (int32_t clut = 0x78C3; clut <= 0x78C5; ++clut)
-            {
-                PushEmitterRule(env, 0x3B, clut, SceneRuleFlagRequireSemi | SceneRuleFlagGlassFacet,
-                                SceneRuleChromaCrystal, 0, 0, 223, 255, 0.36F, 0.72F, 1.0F, 0.70F,
-                                0.25F, 0.74F, 0.052F);
-            }
-            PushEmitterRule(env, 0xBB, 0x7B00, SceneRuleFlagRequireSemi | SceneRuleFlagGlassFacet,
-                            SceneRuleChromaCrystal, 168, 0, 239, 47, 0.36F, 0.72F, 1.0F, 0.90F,
-                            0.25F, 0.74F, 0.052F);
-            if (!battle || atlas == SceneAtlasWhelp)
-            {
-                const float thr_chrysm = battle ? 0.72F : 0.62F;
-                PushEmitterRule(env, 0x97, 0x7A00,
-                                SceneRuleFlagRequireOpaque | SceneRuleFlagGlassFacet,
-                                SceneRuleChromaCrystal, 0, 80, 255, 127, 0.36F, 0.72F, 1.0F,
-                                thr_chrysm + 0.154F, 0.42F, 0.92F, 0.12F);
-            }
-        }
-
         if (!battle)
         {
             PushEmitterRule(env, 0x3B, 0x78C5,
@@ -1234,8 +1210,9 @@ extern "C"
                             0.19F);
             PushEmitterRule(env, 0x97, 0x7980, SceneRuleFlagRequireOpaque, SceneRuleChromaMolten, 0,
                             0, 255, 255, 1.0F, 0.42F, 0.11F, thr + 0.24F, 0.34F, 0.63F, 0.19F);
-            PushEmitterRule(env, 0x89, 0x7C80, SceneRuleFlagFieldOnly, SceneRuleChromaCrystal, 80,
-                            240, 207, 247, 0.36F, 0.72F, 1.0F, 0.81F, 0.36F, 0.84F, 0.09F);
+            PushEmitterRule(env, 0x89, 0x7C80, SceneRuleFlagFieldOnly | SceneRuleFlagFlicker,
+                            SceneRuleChromaCrystal, 80, 240, 207, 247, 1.0F, 1.0F, 1.0F, 0.45F,
+                            0.28F, 0.82F, 0.08F);
             break;
         case SceneAtlasStation:
         case SceneAtlasSanctuary:
@@ -1274,15 +1251,7 @@ extern "C"
                             96, 255, 175, 0.43F, 0.75F, 1.0F, thr + 0.11F, 0.62F, 0.98F, 0.12F);
             break;
         case SceneAtlasWhelp:
-            PushEmitterRule(env, 0x95, 0x7900, SceneRuleFlagRequireOpaque, SceneRuleChromaCrystal,
-                            176, 224, 191, 255, 0.36F, 0.72F, 1.0F, thr + 0.05F, 0.10F, 0.35F,
-                            0.04F);
-            PushEmitterRule(env, 0x97, 0x7980, SceneRuleFlagRequireOpaque, SceneRuleChromaCrystal,
-                            64, 144, 95, 175, 0.36F, 0.72F, 1.0F, thr + 0.10F, 0.42F, 0.92F, 0.12F);
-            PushEmitterRule(env, 0x99, 0x7AC0, SceneRuleFlagRequireOpaque, SceneRuleChromaCrystal,
-                            16, 0, 175, 127, 0.36F, 0.72F, 1.0F, thr + 0.10F, 0.42F, 0.92F, 0.12F);
-            PushEmitterRule(env, 0x99, 0x7A40, SceneRuleFlagRequireOpaque, SceneRuleChromaCrystal,
-                            16, 0, 175, 127, 0.36F, 0.72F, 1.0F, thr + 0.10F, 0.42F, 0.92F, 0.12F);
+            // Raw Chrysm ore crates and mine veins stay passive dielectrics (zero emission).
             break;
         case SceneAtlasLock:
         case SceneAtlasBridge:
@@ -1307,9 +1276,7 @@ extern "C"
                             thr + 0.085F, 0.69F, 0.93F, 0.20F);
             break;
         case SceneAtlasPlant:
-            PushEmitterRule(env, 0xB5, 0x79C0, SceneRuleFlagFieldOnly | SceneRuleFlagRequireSemi,
-                            SceneRuleChromaCrystal, 0, 224, 47, 255, 0.36F, 0.72F, 1.0F, 0.38F,
-                            0.12F, 0.58F, 0.0F);
+            // Plant prism remains passive dielectric (zero artificial crystal emission).
             break;
         case SceneAtlasAngelTower:
             PushEmitterRule(env, 0xB7, 0x7980, SceneRuleFlagFieldOnly | SceneRuleFlagRequireSemi,
@@ -1323,14 +1290,16 @@ extern "C"
             PushEmitterRule(env, 0x9B, 0x7B00, SceneRuleFlagFieldOnly | SceneRuleFlagExactBounds,
                             SceneRuleChromaWick, 128, 232, 143, 255, 1.0F, 0.55F, 0.21F, 0.95F,
                             0.66F, 0.94F, 0.0F);
-            PushEmitterRule(env, 0x89, 0x7C88, SceneRuleFlagFieldOnly, SceneRuleChromaCrystal, 80,
-                            232, 207, 239, 0.36F, 0.72F, 1.0F, 0.81F, 0.36F, 0.84F, 0.09F);
+            PushEmitterRule(env, 0x89, 0x7C88, SceneRuleFlagFieldOnly | SceneRuleFlagFlicker,
+                            SceneRuleChromaCrystal, 80, 232, 207, 239, 1.0F, 1.0F, 1.0F, 0.45F,
+                            0.28F, 0.82F, 0.08F);
             break;
         case SceneAtlasTableLights:
             PushEmitterRule(env, 0x9B, -1, SceneRuleFlagFieldOnly, SceneRuleChromaWick, 128, 192,
                             207, 255, 1.0F, 0.55F, 0.21F, 0.95F, 0.66F, 0.94F, 0.0F);
-            PushEmitterRule(env, 0x87, 0x7C08, SceneRuleFlagFieldOnly, SceneRuleChromaCrystal, 80,
-                            128, 207, 135, 0.36F, 0.72F, 1.0F, 0.81F, 0.36F, 0.84F, 0.09F);
+            PushEmitterRule(env, 0x87, 0x7C08, SceneRuleFlagFieldOnly | SceneRuleFlagFlicker,
+                            SceneRuleChromaCrystal, 80, 128, 207, 135, 1.0F, 1.0F, 1.0F, 0.45F,
+                            0.28F, 0.82F, 0.08F);
             break;
         case SceneAtlasRelay:
             PushEmitterRule(env, 0x97, 0x7980, SceneRuleFlagFieldOnly | SceneRuleFlagExactBounds,
@@ -1343,10 +1312,12 @@ extern "C"
             PushEmitterRule(env, 0x9B, -1, SceneRuleFlagFieldOnly | SceneRuleFlagExactBounds,
                             SceneRuleChromaWick, 128, 232, 143, 255, 1.0F, 0.55F, 0.21F, 0.95F,
                             0.66F, 0.94F, 0.0F);
-            PushEmitterRule(env, 0x8B, 0x7C84, SceneRuleFlagFieldOnly, SceneRuleChromaCrystal, 80,
-                            240, 207, 247, 0.36F, 0.72F, 1.0F, 0.81F, 0.36F, 0.84F, 0.09F);
-            PushEmitterRule(env, 0x8B, 0x7C80, SceneRuleFlagFieldOnly, SceneRuleChromaCrystal, 80,
-                            0, 207, 7, 0.36F, 0.72F, 1.0F, 0.81F, 0.36F, 0.84F, 0.09F);
+            PushEmitterRule(env, 0x8B, 0x7C84, SceneRuleFlagFieldOnly | SceneRuleFlagFlicker,
+                            SceneRuleChromaCrystal, 80, 240, 207, 247, 1.0F, 1.0F, 1.0F, 0.45F,
+                            0.28F, 0.82F, 0.08F);
+            PushEmitterRule(env, 0x8B, 0x7C80, SceneRuleFlagFieldOnly | SceneRuleFlagFlicker,
+                            SceneRuleChromaCrystal, 80, 0, 207, 7, 1.0F, 1.0F, 1.0F, 0.45F, 0.28F,
+                            0.82F, 0.08F);
             break;
         case SceneAtlasOilLamp:
             PushEmitterRule(env, 0x9B, 0x7A80, SceneRuleFlagFieldOnly | SceneRuleFlagExactBounds,
@@ -1359,8 +1330,9 @@ extern "C"
                             0.27F, 0.58F, 0.211F);
             break;
         case SceneAtlasTidal:
-            PushEmitterRule(env, 0x89, 0x7C84, SceneRuleFlagFieldOnly, SceneRuleChromaCrystal, 80,
-                            240, 207, 247, 0.36F, 0.72F, 1.0F, 0.81F, 0.36F, 0.84F, 0.09F);
+            PushEmitterRule(env, 0x89, 0x7C84, SceneRuleFlagFieldOnly | SceneRuleFlagFlicker,
+                            SceneRuleChromaCrystal, 80, 240, 207, 247, 1.0F, 1.0F, 1.0F, 0.45F,
+                            0.28F, 0.82F, 0.08F);
             break;
         default:
             break;

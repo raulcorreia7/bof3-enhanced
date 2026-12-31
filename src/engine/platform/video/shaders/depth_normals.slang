@@ -224,13 +224,19 @@ public float floorSupportDepth(Sampler2D mask, Sampler2D texDepth, float4 maskRe
                                float2 support, bool deck = false)
 {
     float2 next = support + float2(0.0, 1.0);
-    if (!inLightView(maskRect, support) || !inLightView(maskRect, next) ||
-        !supportTexel(loadMaskSurface(mask, maskRect, support).a, deck) ||
-        !supportTexel(loadMaskSurface(mask, maskRect, next).a, deck))
+    if (!inLightView(maskRect, support) ||
+        !supportTexel(loadMaskSurface(mask, maskRect, support).a, deck))
         return 0.0;
     float z = sampleViewDepth(texDepth, maskRect, support);
+    if (z <= 0.0)
+        return 0.0;
+    if (!inLightView(maskRect, next))
+        return z;
+    float nextTag = loadMaskSurface(mask, maskRect, next).a;
+    if (!supportTexel(nextTag, deck))
+        return actorCoverage(nextTag) ? z : 0.0;
     float nextZ = sampleViewDepth(texDepth, maskRect, next);
-    return z > 0.0 && abs(z - nextZ) <= z * 0.025 ? z : 0.0;
+    return nextZ > 0.0 && abs(z - nextZ) <= z * 0.045 ? z : 0.0;
 }
 
 public float spriteSupportDepth(Sampler2D mask, Sampler2D texDepth, float4 maskRect,
@@ -345,7 +351,17 @@ public float floorVisibility(Sampler2D mask, Sampler2D texDepth, float4 maskRect
                 return 0.0;
             footZ = nearbySupport(mask, texDepth, maskRect, anchor, deck, actorZ, support);
             if (footZ <= 0.0)
-                return 0.0;
+            {
+                if (actorZ > 0.0)
+                {
+                    support = anchor;
+                    footZ = actorZ;
+                }
+                else
+                {
+                    return 0.0;
+                }
+            }
         }
     }
     float2 span = support - p;
@@ -364,7 +380,7 @@ public float floorVisibility(Sampler2D mask, Sampler2D texDepth, float4 maskRect
         visible *= 1.0 - smoothstep(0.01, 0.025, error);
     }
     float planeError = abs((1.0 - dot(slope, span)) * (footZ / receiverZ) - 1.0);
-    float tolerance = 0.008 + min(extent, 48.0) * 0.001;
+    float tolerance = 0.016 + min(extent, 48.0) * 0.0015;
     visible *= 1.0 - smoothstep(tolerance, 2.0 * tolerance, planeError);
     if (visible <= 0.004)
         return 0.0;
@@ -383,7 +399,7 @@ public float floorVisibility(Sampler2D mask, Sampler2D texDepth, float4 maskRect
                 continue;
         }
         float error = abs(z * lerp(invZ.x, invZ.y, t) - 1.0);
-        visible = min(visible, 1.0 - smoothstep(0.010, 0.024, error));
+        visible = min(visible, 1.0 - smoothstep(0.018, 0.042, error));
         if (visible <= 0.004)
             break;
     }
