@@ -84,6 +84,79 @@ TailRowUbo PackTailRow(const EngineAuraSample& src, float gain_scale, bool reduc
 
 } // namespace
 
+std::array<float, kVec4Count> BuildDepthRectUbo(const GPUContext& gpu,
+                                                const SDL_Rect& orig_src_rect, bool midpoint,
+                                                std::size_t page) noexcept
+{
+    const bool wide_view = WidePresentActive() || midpoint;
+    const float scale = static_cast<float>(std::max(
+        1U, midpoint
+                ? gpu.motion_state.motion.scale
+                : (WidePresentActive() ? gpu.targets.wide_target_scale : ActiveRenderScale())));
+    if (orig_src_rect.w > 0 && orig_src_rect.h > 0)
+    {
+        const float x_off = wide_view ? 0.0F : static_cast<float>(psx::WidescreenHostExtraCols());
+        return {(static_cast<float>(orig_src_rect.x) / scale) + x_off,
+                static_cast<float>(orig_src_rect.y) / scale,
+                std::max(1.0F, static_cast<float>(orig_src_rect.w) / scale),
+                std::max(1.0F, static_cast<float>(orig_src_rect.h) / scale)};
+    }
+    const int margin = wide_view ? ((WideLogicalWidth() - EffectiveDisplayWidth()) / 2)
+                                 : (psx::WidescreenHostExtraCols() + gpu.disp_x);
+    const int eff_w = wide_view ? EffectiveDisplayWidth() : gpu.disp_w;
+    const int page_y = static_cast<int>(page) * (kWideBaseHeight / 2);
+    const int disp_h = std::max(1, gpu.disp_h);
+    return {static_cast<float>(margin), static_cast<float>(page_y),
+            static_cast<float>(std::max(1, eff_w)), static_cast<float>(disp_h)};
+}
+
+std::array<float, kVec4Count> ComputeLayerUvRect(const GPUContext& gpu,
+                                                 const SDL_Rect& orig_src_rect, std::size_t page,
+                                                 bool midpoint) noexcept
+{
+    constexpr int kPageHeight = kWideBaseHeight / 2;
+    const unsigned scale = std::max(
+        1U, midpoint ? gpu.motion_state.motion.scale
+                     : (WidePresentActive() ? gpu.targets.wide_target_scale : ActiveRenderScale()));
+    const unsigned src_full_w =
+        midpoint ? (gpu.motion_state.motion.width * scale)
+                 : (WidePresentActive() ? gpu.targets.wide_target_w
+                                        : (static_cast<unsigned>(WideLogicalWidth()) * scale));
+    const float lw = static_cast<float>(std::max(1U, src_full_w));
+    const float lh = static_cast<float>(std::max(1U, static_cast<unsigned>(kPageHeight) * scale));
+    const auto page_off_y =
+        static_cast<float>(static_cast<int>(page) * kPageHeight * static_cast<int>(scale));
+    return {
+        static_cast<float>(orig_src_rect.x) / lw,
+        (static_cast<float>(orig_src_rect.y) - page_off_y) / lh,
+        static_cast<float>(orig_src_rect.w) / lw,
+        static_cast<float>(orig_src_rect.h) / lh,
+    };
+}
+
+SDL_GPUTexture* ResolveFacetSurface(const GPUContext& gpu, std::size_t page, bool midpoint) noexcept
+{
+    const auto& state = gpu.present.pages[page];
+    if (!state.light || !gpu.present.light_controls.modern_lighting ||
+        gpu.present.facet_gain <= 0.0F)
+    {
+        return nullptr;
+    }
+    const auto& field = state.environment;
+    const auto rules = std::span{field.emitter_rules}.first(
+        std::min<std::size_t>(field.emitter_rule_count, SCENE_MAX_EMITTER_RULES));
+    const bool facets = std::ranges::any_of(
+        rules,
+        [](const SceneEmitterRule& rule)
+        {
+            return rule.match[3] == SceneRuleChromaCrystal &&
+                   (rule.extra[3] > 0.5F || (rule.match[2] & SceneRuleFlagGlassFacet) != 0);
+        });
+    return facets ? PostPass(midpoint ? PostSlot::SurfaceAuxMidpoint : PostSlot::SurfaceAux)
+                        .target.Get()
+                  : nullptr;
+}
+
 bool PackTailoredAura(const TailoredAuraPageData& auras, const BattleCombatantVisual& c,
                       const GPUPresentConfig& present, TailRowUbo& out) noexcept
 {

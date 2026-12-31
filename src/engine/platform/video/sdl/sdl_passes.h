@@ -166,6 +166,16 @@ struct FrameTimingStats
     bool using_driver_vsync = false;
 };
 
+struct PresentHdrUbo
+{
+    float swapchain_mode = 0.0F;
+    float tonemap_mode = 0.0F;
+    float paper_white_nits = 200.0F;
+    float peak_nits = 1000.0F;
+    std::uint32_t facet_alpha = 0U;
+    std::array<std::uint32_t, 3> reserved{};
+};
+
 struct GPUPresentConfig
 {
     FrameTimingStats stats{};
@@ -219,6 +229,7 @@ struct GPUPresentConfig
     TailoredAuraPageData pending_world_auras{};
     std::uint64_t next_aura_page_serial = 1U;
     SceneFadeState scene_fade{};
+    float facet_gain = 0.0F; // strength from the current frame's world-light pass
 
     bool render_overrides_scene = false;
     bool render_overrides_any = false;

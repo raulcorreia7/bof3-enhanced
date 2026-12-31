@@ -13,6 +13,30 @@ public bool isVioletPigment(float3 pigment)
     return blue > 0.0 && red * 15.0 >= blue && blue * 2.0 >= red;
 }
 
+// Work on the actual RGB8 lattice. A shared integer offset preserves both
+// channel differences exactly when a small gain cannot be rounded proportionally.
+public float3 liftVioletFacet(float3 rgb, float weight)
+{
+    float3 code = round(rgb * 255.0);
+    // A reduced-precision store may move a channel across a half-code boundary.
+    // Leave those samples alone when the baseline cannot be rounded reliably.
+    if (any(abs(rgb * 255.0 - code) + rgb * (255.0 / 1024.0) >= 0.5))
+        return rgb;
+    float peak = max3(code);
+    float gain = min(0.15, 0.42 * weight);
+    float lift = min(round(gain * peak), 255.0 - peak);
+    if (lift <= 0.0 || !isVioletPigment(code) || any(code > 255.0))
+        return rgb;
+    float3 lit = round(code * (1.0 + lift / peak));
+    float2 before = code.rb - code.g;
+    float2 after = lit.rb - lit.g;
+    float error = abs(before.x * after.y - after.x * before.y);
+    float span = max(before.x, before.y) * max(after.x, after.y);
+    if (60.0 * error > span || !isVioletPigment(lit))
+        lit = code + round(lift * 0.6);
+    return lit / 255.0;
+}
+
 public float3 evalHueLockedCrystalEmission(float3 pigment, float minPeak, float maxPeak,
                                            float chromaMin, float gain, float time, bool breathe,
                                            float violetOnly, out bool matched)

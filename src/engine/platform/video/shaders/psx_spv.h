@@ -43,6 +43,8 @@ extern const uint8_t kPsxMsaaBlendFragSpv[];
 extern const size_t kPsxMsaaBlendFragSpvLen;
 extern const uint8_t kLayerCompositeFragSpv[];
 extern const size_t kLayerCompositeFragSpvLen;
+extern const uint8_t kFacetCompositeFragSpv[];
+extern const size_t kFacetCompositeFragSpvLen;
 extern const uint8_t kWeatherParticleVertSpv[];
 extern const size_t kWeatherParticleVertSpvLen;
 extern const uint8_t kWeatherParticleFragSpv[];

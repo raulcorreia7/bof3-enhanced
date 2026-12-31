@@ -1,5 +1,4 @@
 import color_space;
-import material_crystal_lava;
 import scene_surface;
 import lighting_budget;
 import frame_context;
@@ -356,7 +355,6 @@ CompositeOut main(FragmentInput input)
                          depthWetParams.y > 0.5;
     bool useVis = hasShadowView && localCtrl.y > 0.5 && !spell;
     bool doGi = params.x > 0.0;
-    bool facet = modernLighting && surf.isGlassFacet && surf.isPersistentEmitter && !actor && !spell;
     bool doShafts = eyeCandyTime.w < 0.5 && (!details || (doGi && ground && !surf.isTransientSpell)) &&
                     any(gather.Load(int3(clamp(int2(p), int2(0, 0), gatherMax), 0)).rgb > 0.0005);
     bool doPbr = modernParams.x > 0.001 || expModeParams.x > 0.0;
@@ -427,7 +425,7 @@ CompositeOut main(FragmentInput input)
 
     bool trimPaint = localCtrl.w > 0.0 && coverage == 255 && !any(material.rgb > 0.0);
     bool isWater = hasSceneWater(frameCtx.sceneFlags) || eyeCandyTime.y > 0.5;
-    if (!biome && !trimPaint && shadow <= 0.0 && !doGi && !facet && !((flags & 4) != 0 && actor) && !doShafts &&
+    if (!biome && !trimPaint && shadow <= 0.0 && !doGi && !((flags & 4) != 0 && actor) && !doShafts &&
         !doContact && !useVis && eyeCandyParams.y <= 0.001 && !doPbr && !doBattleModern &&
         !doStatusAura && !isWater)
         return outColor;
@@ -754,23 +752,15 @@ CompositeOut main(FragmentInput input)
 
     // Self-lit actors and authored emissive panes preserve their emissive luminance.
     float hdrHeadroom = max(budget.hdrHeadroom, 1.0);
-    if (modernLighting && (doGi || facet) && (coverage == 254 || coverage == 241) && max3(material.rgb) > 0.0)
+    // The final display pass handles persistent glass after the world filters.
+    bool facet = surf.isGlassFacet && surf.isPersistentEmitter && !actor && !spell;
+    if (modernLighting && doGi && !facet && (coverage == 254 || coverage == 241) &&
+        max3(material.rgb) > 0.0)
     {
         float strength = saturate(params.z * hdrShadowParams.w) * (muted ? 0.40 : 1.0);
         float3 emitted = sceneLinear(material.rgb) * min(hdrHeadroom, 1.35) * strength;
-        // Dark, faceted ore can sit above its emission floor even in deep shadow.
-        // Lift the existing pigment uniformly, leaving ink and occluding actors untouched.
-        if (facet)
-        {
-            // The logical mask can straddle differently coloured high-resolution texels.
-            if (isVioletPigment(baseSrgb))
-                outLin *= 1.0 + min(0.34, max3(material.rgb) * strength * 1.5);
-        }
-        else
-        {
-            outLin = max(outLin, emitted);
-            bloomLin = max(bloomLin, extractBloomExcess(emitted, surf, budget));
-        }
+        outLin = max(outLin, emitted);
+        bloomLin = max(bloomLin, extractBloomExcess(emitted, surf, budget));
     }
 
     // Apply after the world shoulder and glaze. No status energy enters bloom.

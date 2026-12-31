@@ -2307,6 +2307,7 @@ void CheckFieldMaterialSources()
         LoadImage(&tex, reinterpret_cast<std::uint32_t*>(words.data()));
         LoadImage(&clut, reinterpret_cast<std::uint32_t*>(palette.data()));
         DrawSync(0);
+        std::array<int, 3> facet_rgb{};
         const auto spill = [&](std::uint16_t atlas, std::uint8_t shade, bool details,
                                bool modern = false, bool facet = false)
         {
@@ -2339,6 +2340,11 @@ void CheckFieldMaterialSources()
             g_raised_effect = nullptr;
             g_anchored_effect = nullptr;
             const auto image = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+            if (facet)
+            {
+                const auto center = GridIdx(106, 108, kSwapBufferWidth) * 3U;
+                facet_rgb = {image.at(center), image.at(center + 1U), image.at(center + 2U)};
+            }
             unsigned value = 0;
             for (int y = 100; y < 116; ++y)
             {
@@ -2361,10 +2367,19 @@ void CheckFieldMaterialSources()
         {
             // Even with radiance cascades off, only violet ore gets a surface lift.
             const auto plain_ore = spill(SceneAtlasCommon, 72, true, true, true);
+            const auto [r0, g0, b0] = facet_rgb;
             const auto facet = spill(m.atlas, 72, true, true, true);
             if (m.u == 176 && red > green)
             {
                 CHECK(facet > plain_ore);
+                // In this blue-dominant sector HSV hue is 240 + 60 * (R-G)/(B-G).
+                // Measure the actual display codes, including the final UNORM conversion.
+                const auto [r, g, b] = facet_rgb;
+                CHECK(b > b0);
+                CHECK(b - g >= b0 - g0);
+                CHECK(b >= r);
+                CHECK(60 * std::abs((r - g) * (b0 - g0) - (r0 - g0) * (b - g)) <=
+                      2 * (b - g) * (b0 - g0));
             }
             else
             {

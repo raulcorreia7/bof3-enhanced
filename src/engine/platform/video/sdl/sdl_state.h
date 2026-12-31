@@ -253,14 +253,6 @@ struct PresentUbo
     float pad = 0.0F;
 };
 
-struct PresentHdrUbo
-{
-    float swapchain_mode = 0.0F;
-    float tonemap_mode = 0.0F;
-    float paper_white_nits = 200.0F;
-    float peak_nits = 1000.0F;
-};
-
 struct FieldUbo
 {
     PresentUbo base{};
@@ -310,6 +302,7 @@ struct PassSource
     unsigned tex_w = 0;
     unsigned tex_h = 0;
     SceneColor color = SceneColor::GameRgb;
+    bool facet_alpha = false;
 
     [[nodiscard]] bool Linear() const noexcept { return color == SceneColor::Linear; }
 };
