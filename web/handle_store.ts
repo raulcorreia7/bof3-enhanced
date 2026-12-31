@@ -293,18 +293,39 @@ export async function openOpfsCachedDiscEntries(
   try {
     const cacheRoot = await root.getDirectoryHandle(OPFS_ROOT_DIR, { create: false });
     const versionDir = await cacheRoot.getDirectoryHandle(OPFS_VERSION_DIR, { create: false });
-    const filesDir = await versionDir.getDirectoryHandle(OPFS_FILES_DIR, { create: false });
-    const dirCache = new Map<string, FileSystemDirectoryHandle>();
+    let filesDir: FileSystemDirectoryHandle | null = null;
+    try {
+      filesDir = await versionDir.getDirectoryHandle(OPFS_FILES_DIR, { create: false });
+    } catch {
+      // Backward compatibility: Studio/older writers may store files flat under v1/<path>.
+      filesDir = null;
+    }
+    const filesDirCache = new Map<string, FileSystemDirectoryHandle>();
+    const flatDirCache = new Map<string, FileSystemDirectoryHandle>();
     const out: { relPath: string; file: File }[] = [];
     for (const item of manifest.files) {
       const safePath = sanitizeCacheRelPath(item.path);
       const parts = safePath.split("/");
       const fileName = parts.pop()!;
-      const parentDir = parts.length > 0
-        ? await getExistingSubdir(filesDir, parts, dirCache)
-        : filesDir;
-      const handle = await parentDir.getFileHandle(fileName, { create: false });
-      const file = await handle.getFile();
+      let file: File | null = null;
+      if (filesDir) {
+        try {
+          const parentDir = parts.length > 0
+            ? await getExistingSubdir(filesDir, parts, filesDirCache)
+            : filesDir;
+          const handle = await parentDir.getFileHandle(fileName, { create: false });
+          file = await handle.getFile();
+        } catch {
+          file = null;
+        }
+      }
+      if (!file) {
+        const parentDir = parts.length > 0
+          ? await getExistingSubdir(versionDir, parts, flatDirCache)
+          : versionDir;
+        const handle = await parentDir.getFileHandle(fileName, { create: false });
+        file = await handle.getFile();
+      }
       out.push({ relPath: safePath, file });
     }
     return out;
@@ -455,4 +476,14 @@ export async function ensureFolderReadPermission(
   interactive = true,
 ): Promise<boolean> {
   return ensureHandleReadPermission(handle as PermissionHandle, interactive);
+}
+
+export async function waitForAutoLaunchReady(opts: {
+  runtimeReady: Promise<void>;
+  sourcesSettled: Promise<void>;
+  canLaunch: () => boolean;
+}): Promise<boolean> {
+  await opts.runtimeReady;
+  await opts.sourcesSettled;
+  return opts.canLaunch();
 }

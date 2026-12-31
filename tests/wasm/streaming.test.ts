@@ -736,3 +736,151 @@ test("OPFS disc cache streams chunks, writes manifest last, reads back via slice
   assert.equal(ok, true);
   assert.equal(requested, 0);
 });
+
+test("waitForAutoLaunchReady gates OPFS auto-launch until runtime and sources settle", async () => {
+  const { waitForAutoLaunchReady } = await import("../../web/dist/handle_store.js");
+  let resolveRuntime!: () => void;
+  let resolveSources!: () => void;
+  const runtimeReady = new Promise<void>((r) => {
+    resolveRuntime = r;
+  });
+  const sourcesSettled = new Promise<void>((r) => {
+    resolveSources = r;
+  });
+  let settled = false;
+  const pending = waitForAutoLaunchReady({
+    runtimeReady,
+    sourcesSettled,
+    canLaunch: () => true,
+  }).then((v) => {
+    settled = true;
+    return v;
+  });
+
+  await Promise.resolve();
+  assert.equal(settled, false, "Must not auto-launch before runtimeReady");
+  resolveRuntime();
+  await Promise.resolve();
+  assert.equal(settled, false, "Must not auto-launch before sourcesSettled");
+  resolveSources();
+  assert.equal(await pending, true);
+
+  // If user clears cache or sources.toml activates while waiting, auto-launch cancels cleanly.
+  let canLaunchNow = true;
+  let resolveRt2!: () => void;
+  const rt2 = new Promise<void>((r) => {
+    resolveRt2 = r;
+  });
+  const cancelled = waitForAutoLaunchReady({
+    runtimeReady: rt2,
+    sourcesSettled: Promise.resolve(),
+    canLaunch: () => canLaunchNow,
+  });
+  canLaunchNow = false;
+  resolveRt2();
+  assert.equal(await cancelled, false);
+});
+
+test("BlockCache.mount unlinks existing path so same-page retry never hits EEXIST", () => {
+  const existing = new Set<string>(["/disc/track1.bin"]);
+  const created: string[] = [];
+  const fs = {
+    mkdirTree() {},
+    writeFile() {},
+    unlink(path: string) {
+      if (!existing.delete(path)) throw { name: "ErrnoError", errno: 44 };
+    },
+    create(path: string) {
+      if (existing.has(path)) throw { name: "ErrnoError", errno: 20 };
+      existing.add(path);
+      created.push(path);
+      return { usedBytes: 0 };
+    },
+  };
+  const cache = new BlockCache();
+  const src = { size: 2048, read: async () => new Uint8Array(2048) };
+  cache.mount(fs, "/disc/track1.bin", src);
+  cache.mount(fs, "/disc/track1.bin", src);
+  assert.deepEqual(created, ["/disc/track1.bin", "/disc/track1.bin"]);
+});
+
+test("openOpfsCachedDiscEntries reads both canonical v1/files/<path> and flat v1/<path> layouts", async () => {
+  const { loadDiscFromOpfsCache, openOpfsCachedDiscEntries } = await import(
+    "../../web/dist/handle_store.js"
+  );
+  class MemFileHandle {
+    name: string;
+    bytes: Uint8Array;
+    constructor(name: string, bytes: Uint8Array) {
+      this.name = name;
+      this.bytes = bytes;
+    }
+    async getFile() {
+      return new Blob([this.bytes]) as unknown as File;
+    }
+  }
+  class MemDirHandle {
+    name: string;
+    dirs = new Map<string, MemDirHandle>();
+    files = new Map<string, MemFileHandle>();
+    constructor(name: string) {
+      this.name = name;
+    }
+    async getDirectoryHandle(name: string) {
+      const d = this.dirs.get(name);
+      if (!d) throw new Error("NotFoundError: " + name);
+      return d;
+    }
+    async getFileHandle(name: string) {
+      const f = this.files.get(name);
+      if (!f) throw new Error("NotFoundError: " + name);
+      return f;
+    }
+  }
+
+  const root = new MemDirHandle("opfs");
+  const cacheRoot = new MemDirHandle("bof3-disc-cache");
+  const v1 = new MemDirHandle("v1");
+  root.dirs.set("bof3-disc-cache", cacheRoot);
+  cacheRoot.dirs.set("v1", v1);
+
+  const flatBytes = new Uint8Array([0x42, 0x4f, 0x46, 0x33, 0x01, 0x02, 0x03, 0x04]);
+  const manifest = {
+    version: 1,
+    name: "studio-flat.bin",
+    kind: "image",
+    entryPath: "studio-flat.bin",
+    totalBytes: flatBytes.byteLength,
+    savedAt: 1,
+    files: [{ path: "studio-flat.bin", size: flatBytes.byteLength }],
+  };
+  v1.files.set("manifest.json", new MemFileHandle("manifest.json", new TextEncoder().encode(JSON.stringify(manifest))));
+  v1.files.set("studio-flat.bin", new MemFileHandle("studio-flat.bin", flatBytes));
+
+  const loaded = await loadDiscFromOpfsCache(root as unknown as FileSystemDirectoryHandle);
+  assert.ok(loaded);
+  const entries = await openOpfsCachedDiscEntries(loaded!, root as unknown as FileSystemDirectoryHandle);
+  assert.ok(entries && entries.length === 1);
+  assert.deepEqual(new Uint8Array(await entries[0].file.arrayBuffer()), flatBytes);
+});
+
+test("buildBrowserLaunchArgs passes --windowed by default and respects explicit override", async () => {
+  const { buildBrowserLaunchArgs } = await import("../../web/dist/sources.js");
+  const args = buildBrowserLaunchArgs({
+    discFlag: "--disc",
+    discPath: "/disc/game.cue",
+    saveDir: "/saves",
+    preset: "enhanced",
+    aspect: "16:9",
+  });
+  assert.ok(args.includes("--windowed"));
+  assert.equal(args.includes("--fullscreen"), false);
+  const override = buildBrowserLaunchArgs({
+    discFlag: "--disc",
+    discPath: "/disc/game.cue",
+    saveDir: "/saves",
+    extraArgs: ["--fullscreen"],
+  });
+  assert.equal(override.includes("--windowed"), false);
+  assert.ok(override.includes("--fullscreen"));
+});

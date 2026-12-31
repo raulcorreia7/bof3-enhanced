@@ -1088,6 +1088,9 @@ public:
         const bool trace_loading = UpdateLoadingTurbo(app);
         if (ConsumeWebResetRequested() && app.active_disc != nullptr && app.active_video != nullptr)
         {
+            app.feedback.StopAll();
+            app.Audio().Flush();
+            app.Audio().ArmSmoothRamp();
             (void)CreateOrResetMachine(app, *app.active_disc, *app.active_video);
             m_loop.ResetClock();
         }

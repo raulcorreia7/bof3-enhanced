@@ -406,8 +406,8 @@ const char* WebDevExec(const char* cmd_cstr)
     {
         raw.remove_prefix(1U);
     }
-    while (!raw.empty() && (raw.back() == ' ' || raw.back() == '\t' || raw.back() == '\r' ||
-                            raw.back() == '\n'))
+    while (!raw.empty() &&
+           (raw.back() == ' ' || raw.back() == '\t' || raw.back() == '\r' || raw.back() == '\n'))
     {
         raw.remove_suffix(1U);
     }

@@ -23,6 +23,7 @@ import {
   saveDiscFileHandles,
   saveDiscFolderHandle,
   saveDiscToOpfsCache,
+  waitForAutoLaunchReady,
   type CachedDiscManifest,
   type SavedFiles,
   type SavedFolder,
@@ -85,6 +86,15 @@ declare global {
   let activeConfig: SOURCES.Config | null = null;
   let sourcesReady = false;
   let runtimeReady = false;
+  let discMountInFlight = false;
+  let resolveRuntimeReady!: () => void;
+  const runtimeReadyPromise = new Promise<void>((resolve) => {
+    resolveRuntimeReady = resolve;
+  });
+  let resolveSourcesSettled!: () => void;
+  const sourcesSettledPromise = new Promise<void>((resolve) => {
+    resolveSourcesSettled = resolve;
+  });
   let engineStarted = false;
   let isPaused = false;
   let isMuted = false;
@@ -104,6 +114,9 @@ declare global {
   let rememberDiscEnabled = true;
   let autoLaunchCachedEnabled = false;
   let cacheWriteController: AbortController | null = null;
+  let syncFsInFlight = false;
+  let syncFsQueued = false;
+  let syncFsRetryTimer: number | undefined;
 
   const commandBarEl = document.getElementById("command-bar");
   const barSwipeCueEl = document.getElementById("bar-swipe-cue");
@@ -275,11 +288,9 @@ declare global {
     if (status === 1) {
       void saveQuickSlotThumbnail(slot).then(() => refreshQuickSlotLabels());
       refreshQuickSlotLabels();
-      if (saveBackend !== "memory" && window.Module?.FS) {
-        window.Module.FS.syncfs(false, (err) => {
-          if (err) appendLog("IDBFS background sync error: " + err);
-        });
-      }
+      // /saves is mounted with IDBFS { autoPersist: true }, which schedules
+      // FS.syncfs(false) automatically on file close; do not start a second
+      // concurrent syncfs call here.
     }
     showToast(describeQuickSaveResult(slot, status));
   }
@@ -572,22 +583,64 @@ declare global {
     }
   }
 
+  function syncSavesToIndexedDb(onDone?: (err: unknown) => void) {
+    if (saveBackend === "memory") return;
+    const fs = window.Module?.FS as
+      | (typeof window.Module.FS & { syncFSRequests?: number; __bof3SyncInFlight?: boolean })
+      | undefined;
+    if (!fs) return;
+    if (syncFsInFlight || fs.__bof3SyncInFlight || (fs.syncFSRequests ?? 0) > 0) {
+      syncFsQueued = true;
+      if (syncFsRetryTimer === undefined && !syncFsInFlight) {
+        syncFsRetryTimer = window.setTimeout(() => {
+          syncFsRetryTimer = undefined;
+          if (syncFsQueued) {
+            syncFsQueued = false;
+            syncSavesToIndexedDb(onDone);
+          }
+        }, 120);
+      }
+      return;
+    }
+    syncFsInFlight = true;
+    fs.syncfs(false, (err) => {
+      syncFsInFlight = false;
+      onDone?.(err);
+      if (syncFsQueued) {
+        syncFsQueued = false;
+        syncSavesToIndexedDb();
+      }
+    });
+  }
+
   function flushSaves() {
     if (saveBackend === "memory") {
       showToast("Memory backend active; use Export save.");
       return;
     }
     if (!window.Module || !window.Module.FS) return;
-    window.Module.FS.syncfs(false, (err) => {
+    syncSavesToIndexedDb((err) => {
       if (err) {
         setPill(savesStatusEl, "IDBFS: sync failed", false, true);
-        appendLog("IDBFS save error: " + err);
+        appendLog("IDBFS save error: " + formatError(err));
       } else {
         setPill(savesStatusEl, "IDBFS: synced", true);
         appendLog("Synced " + saveDir + " to IndexedDB.");
         showToast("Saves synced to IndexedDB");
       }
     });
+  }
+
+  function formatError(err: unknown): string {
+    if (err instanceof Error && err.message) return err.message;
+    if (err && typeof err === "object") {
+      const rec = err as { message?: unknown; name?: unknown; errno?: unknown };
+      if (typeof rec.message === "string" && rec.message) return rec.message;
+      if (typeof rec.name === "string" && typeof rec.errno === "number") {
+        return `${rec.name} (errno ${rec.errno})`;
+      }
+    }
+    return String(err);
   }
 
   async function launchEngine(mount: EXTRACTOR.Mount | string) {
@@ -609,16 +662,14 @@ declare global {
     const discPath = typeof mount === "string"
       ? mount
       : mount.cuePath || mount.bfsPath || mount.dirPath || DISC_DIR;
-    const args = [typeof mount === "string" ? "--disc-url" : "--disc", discPath, "--save-dir", saveDir];
-    const preset = presetSelectEl?.value;
-    if (preset && !configuredRuntimeArgs.includes("--preset") && !configuredRuntimeArgs.includes("--vanilla")) {
-      args.push("--preset", preset);
-    }
-    const aspect = aspectSelectEl?.value;
-    if (aspect && aspect !== "4:3" && !configuredRuntimeArgs.includes("--widescreen")) {
-      args.push("--widescreen", aspect);
-    }
-    args.push(...configuredRuntimeArgs);
+    const args = SOURCES.buildBrowserLaunchArgs({
+      discFlag: typeof mount === "string" ? "--disc-url" : "--disc",
+      discPath,
+      saveDir,
+      preset: presetSelectEl?.value,
+      aspect: aspectSelectEl?.value,
+      extraArgs: configuredRuntimeArgs,
+    });
     setOverlayStatus("Starting engine...", "Booting " + discPath);
     appendLog("Launching engine: bof3-enhanced " + args.join(" "));
     engineStarted = true;
@@ -626,7 +677,7 @@ declare global {
       await launch(window.Module, args);
     } catch (err) {
       engineStarted = false;
-      const msg = String(err instanceof Error ? err.message : err);
+      const msg = formatError(err);
       clearInterval(telemetryTimer);
       telemetryTimer = undefined;
       setPill(discStatusEl, "Boot failed", false, true);
@@ -791,6 +842,13 @@ declare global {
     }
   }
 
+  async function waitForRuntimeReady(reason: string) {
+    if (runtimeReady) return;
+    setOverlayStatus("Waiting for WebAssembly runtime...", reason);
+    appendLog("Waiting for WebAssembly runtime: " + reason);
+    await runtimeReadyPromise;
+  }
+
   async function applySourcesConfig() {
     if (sourcesReady) return;
     sourcesReady = true;
@@ -821,6 +879,8 @@ declare global {
       hideProgress();
       setPill(sourcesStatusEl, "sources.toml: error", false, true);
       appendLog("Failed loading sources.toml: " + err);
+    } finally {
+      resolveSourcesSettled();
     }
   }
 
@@ -909,11 +969,97 @@ declare global {
     entryList: DiscEntry[],
     opts: { fromOpfsCache?: boolean; displayName?: string } = {},
   ) {
-    const validEntries = (entryList || []).filter((entry) => Boolean(entry && entry.file));
-    const extractedPrefix = EXTRACTOR.detectExtractedDiscRoot(
-      validEntries.map((entry) => entry.relPath || entry.file.webkitRelativePath || entry.file.name),
-    );
-    if (extractedPrefix !== null) {
+    if (discMountInFlight) return;
+    discMountInFlight = true;
+    try {
+      const validEntries = (entryList || []).filter((entry) => Boolean(entry && entry.file));
+      await waitForRuntimeReady("Preparing virtual filesystem before mounting disc.");
+      if (engineStarted) return;
+      const extractedPrefix = EXTRACTOR.detectExtractedDiscRoot(
+        validEntries.map((entry) => entry.relPath || entry.file.webkitRelativePath || entry.file.name),
+      );
+      if (extractedPrefix !== null) {
+        if (!ensureDir(DISC_DIR)) {
+          const msg = "Runtime filesystem is not ready yet.";
+          appendLog(msg);
+          setOverlayStatus("Runtime not ready", msg, true);
+          return;
+        }
+        discListEl.innerHTML = "";
+        try {
+          const createdDirs = new Set<string>([DISC_DIR]);
+          const cachedEntries: DiscEntry[] = [];
+          let mountedCount = 0;
+          let totalBytes = 0;
+          const prefixSlash = extractedPrefix ? extractedPrefix + "/" : "";
+          for (const entry of validEntries) {
+            const rawRel = entry.relPath || entry.file.webkitRelativePath || entry.file.name;
+            let safeRel = "";
+            try {
+              safeRel = sanitizeRelativePath(rawRel);
+            } catch {
+              continue;
+            }
+            if (prefixSlash && !safeRel.startsWith(prefixSlash)) continue;
+            const target = DISC_DIR + "/" + safeRel;
+            const parent = parentDirOf(target);
+            if (parent && !createdDirs.has(parent)) {
+              ensureDir(parent);
+              createdDirs.add(parent);
+            }
+            if (entry.file.size === 0) {
+              window.Module.FS.writeFile(target, new Uint8Array(0));
+            } else if (window.Module.bof3Streaming) {
+              cache.mount(window.Module.FS, target, local(entry.file));
+            } else {
+              window.Module.FS.writeFile(target, new Uint8Array(await entry.file.arrayBuffer()));
+            }
+            cachedEntries.push({ relPath: safeRel, file: entry.file });
+            totalBytes += entry.file.size;
+            mountedCount += 1;
+            if (mountedCount <= 20) {
+              addListItem(discListEl, target + " (" + entry.file.size.toLocaleString() + " bytes)");
+            }
+          }
+          if (mountedCount > 20) {
+            addListItem(discListEl, `... and ${mountedCount - 20} more extracted disc files`);
+          }
+          const dirPath = extractedPrefix ? DISC_DIR + "/" + extractedPrefix : DISC_DIR;
+          if (!opts.fromOpfsCache) {
+            scheduleOpfsCacheSave(cachedEntries, {
+              name: opts.displayName || extractedPrefix || "Extracted disc",
+              kind: "folder",
+              entryPath: extractedPrefix,
+            });
+          }
+          reportMountedDisc({
+            cuePath: null,
+            bfsPath: null,
+            dirPath,
+            tracks: [{ name: extractedPrefix || ".", path: dirPath, type: "EXTRACTED", bytes: totalBytes }],
+            totalBytes,
+            format: "extracted",
+            fromExtractedCache: false,
+          });
+        } catch (err) {
+          hideProgress();
+          const msg = formatError(err);
+          setPill(discStatusEl, "Disc load error", false, true);
+          setOverlayStatus("Disc load failed", msg, true);
+          appendLog("Disc load failed: " + msg);
+        }
+        return;
+      }
+
+      const entries = validEntries.filter((entry) =>
+        hasExtension(entry.relPath || entry.file.name, ACCEPTED_DISC_EXT)
+      );
+      if (entries.length === 0) {
+        const msg = "No supported disc files (.7z, .zip, .cue, .bin, .img, .raw, .iso, .bfs) found.";
+        appendLog(msg);
+        setOverlayStatus("No supported disc files found", msg, true);
+        return;
+      }
       if (!ensureDir(DISC_DIR)) {
         const msg = "Runtime filesystem is not ready yet.";
         appendLog(msg);
@@ -922,151 +1068,73 @@ declare global {
       }
       discListEl.innerHTML = "";
       try {
-        const createdDirs = new Set<string>([DISC_DIR]);
-        const cachedEntries: DiscEntry[] = [];
-        let mountedCount = 0;
-        let totalBytes = 0;
-        const prefixSlash = extractedPrefix ? extractedPrefix + "/" : "";
-        for (const entry of validEntries) {
-          const rawRel = entry.relPath || entry.file.webkitRelativePath || entry.file.name;
-          let safeRel = "";
-          try {
-            safeRel = sanitizeRelativePath(rawRel);
-          } catch {
+        const stagedFiles = [];
+        for (const entry of entries) {
+          const file = entry.file;
+          const relPath = entry.relPath || file.webkitRelativePath || file.name;
+          if (window.Module.bof3Streaming && /\.(iso|bin|img|raw)$/i.test(relPath)) {
+            stagedFiles.push(stageTrack(relPath, local(file)));
             continue;
           }
-          if (prefixSlash && !safeRel.startsWith(prefixSlash)) continue;
+          const data = new Uint8Array(await file.arrayBuffer());
+          const fmt = EXTRACTOR.detectArchiveFormat(file.name, data, "auto");
+          if (fmt === "7z" || fmt === "zip") {
+            const mount = await EXTRACTOR.extractAndMountDisc({
+              bytes: data,
+              name: file.name,
+              format: fmt,
+              entryCue: activeConfig ? activeConfig.disc.entry_cue : "",
+              extractorWasmUrl: activeConfig ? activeConfig.disc.extractor_wasm_url : "",
+              cacheMode: activeConfig ? activeConfig.disc.cache : "indexeddb",
+              fs: window.Module.FS,
+              mountRoot: DISC_DIR,
+              onProgress: (recv, total, cached) =>
+                setProgress("extract: " + file.name, recv, total, cached),
+            });
+            for (const staged of mount.stagedFiles) {
+              addListItem(discListEl, staged.path + " (" + staged.bytes.toLocaleString() + " bytes)");
+            }
+            hideProgress();
+            if (!opts.fromOpfsCache) {
+              scheduleOpfsCacheSave([{ relPath: file.name, file }], {
+                name: opts.displayName || file.name,
+                kind: "image",
+                entryPath: file.name,
+              });
+            }
+            reportMountedDisc(mount);
+            return;
+          }
+          const safeRel = sanitizeRelativePath(relPath);
           const target = DISC_DIR + "/" + safeRel;
           const parent = parentDirOf(target);
-          if (parent && !createdDirs.has(parent)) {
-            ensureDir(parent);
-            createdDirs.add(parent);
-          }
-          if (entry.file.size === 0) {
-            window.Module.FS.writeFile(target, new Uint8Array(0));
-          } else if (window.Module.bof3Streaming) {
-            cache.mount(window.Module.FS, target, local(entry.file));
-          } else {
-            window.Module.FS.writeFile(target, new Uint8Array(await entry.file.arrayBuffer()));
-          }
-          cachedEntries.push({ relPath: safeRel, file: entry.file });
-          totalBytes += entry.file.size;
-          mountedCount += 1;
-          if (mountedCount <= 20) {
-            addListItem(discListEl, target + " (" + entry.file.size.toLocaleString() + " bytes)");
-          }
+          if (parent) ensureDir(parent);
+          window.Module.FS.writeFile(target, data);
+          stagedFiles.push({ rel: safeRel, path: target, bytes: data.byteLength });
+          addListItem(discListEl, target + " (" + file.size.toLocaleString() + " bytes)");
         }
-        if (mountedCount > 20) {
-          addListItem(discListEl, `... and ${mountedCount - 20} more extracted disc files`);
-        }
-        const dirPath = extractedPrefix ? DISC_DIR + "/" + extractedPrefix : DISC_DIR;
+        const mount = EXTRACTOR.resolveDiscMount(window.Module.FS, stagedFiles, {
+          mountRoot: DISC_DIR,
+          entryCue: activeConfig ? activeConfig.disc.entry_cue : "",
+        });
         if (!opts.fromOpfsCache) {
-          scheduleOpfsCacheSave(cachedEntries, {
-            name: opts.displayName || extractedPrefix || "Extracted disc",
-            kind: "folder",
-            entryPath: extractedPrefix,
+          const primary = entries.find((e) => /\.cue$/i.test(e.relPath || e.file.name)) ?? entries[0];
+          scheduleOpfsCacheSave(entries, {
+            name: opts.displayName || primary.file.name,
+            kind: "image",
+            entryPath: primary.relPath || primary.file.name,
           });
         }
-        reportMountedDisc({
-          cuePath: null,
-          bfsPath: null,
-          dirPath,
-          tracks: [{ name: extractedPrefix || ".", path: dirPath, type: "EXTRACTED", bytes: totalBytes }],
-          totalBytes,
-          format: "extracted",
-          fromExtractedCache: false,
-        });
+        reportMountedDisc({ ...mount, format: "local", fromExtractedCache: false });
       } catch (err) {
         hideProgress();
-        const msg = String(err instanceof Error ? err.message : err);
+        const msg = formatError(err);
         setPill(discStatusEl, "Disc load error", false, true);
         setOverlayStatus("Disc load failed", msg, true);
         appendLog("Disc load failed: " + msg);
       }
-      return;
-    }
-
-    const entries = validEntries.filter((entry) =>
-      hasExtension(entry.relPath || entry.file.name, ACCEPTED_DISC_EXT)
-    );
-    if (entries.length === 0) {
-      const msg = "No supported disc files (.7z, .zip, .cue, .bin, .img, .raw, .iso, .bfs) found.";
-      appendLog(msg);
-      setOverlayStatus("No supported disc files found", msg, true);
-      return;
-    }
-    if (!ensureDir(DISC_DIR)) {
-      const msg = "Runtime filesystem is not ready yet.";
-      appendLog(msg);
-      setOverlayStatus("Runtime not ready", msg, true);
-      return;
-    }
-    discListEl.innerHTML = "";
-    try {
-      const stagedFiles = [];
-      for (const entry of entries) {
-        const file = entry.file;
-        const relPath = entry.relPath || file.webkitRelativePath || file.name;
-        if (window.Module.bof3Streaming && /\.(iso|bin|img|raw)$/i.test(relPath)) {
-          stagedFiles.push(stageTrack(relPath, local(file)));
-          continue;
-        }
-        const data = new Uint8Array(await file.arrayBuffer());
-        const fmt = EXTRACTOR.detectArchiveFormat(file.name, data, "auto");
-        if (fmt === "7z" || fmt === "zip") {
-          const mount = await EXTRACTOR.extractAndMountDisc({
-            bytes: data,
-            name: file.name,
-            format: fmt,
-            entryCue: activeConfig ? activeConfig.disc.entry_cue : "",
-            extractorWasmUrl: activeConfig ? activeConfig.disc.extractor_wasm_url : "",
-            cacheMode: activeConfig ? activeConfig.disc.cache : "indexeddb",
-            fs: window.Module.FS,
-            mountRoot: DISC_DIR,
-            onProgress: (recv, total, cached) =>
-              setProgress("extract: " + file.name, recv, total, cached),
-          });
-          for (const staged of mount.stagedFiles) {
-            addListItem(discListEl, staged.path + " (" + staged.bytes.toLocaleString() + " bytes)");
-          }
-          hideProgress();
-          if (!opts.fromOpfsCache) {
-            scheduleOpfsCacheSave([{ relPath: file.name, file }], {
-              name: opts.displayName || file.name,
-              kind: "image",
-              entryPath: file.name,
-            });
-          }
-          reportMountedDisc(mount);
-          return;
-        }
-        const safeRel = sanitizeRelativePath(relPath);
-        const target = DISC_DIR + "/" + safeRel;
-        const parent = parentDirOf(target);
-        if (parent) ensureDir(parent);
-        window.Module.FS.writeFile(target, data);
-        stagedFiles.push({ rel: safeRel, path: target, bytes: data.byteLength });
-        addListItem(discListEl, target + " (" + file.size.toLocaleString() + " bytes)");
-      }
-      const mount = EXTRACTOR.resolveDiscMount(window.Module.FS, stagedFiles, {
-        mountRoot: DISC_DIR,
-        entryCue: activeConfig ? activeConfig.disc.entry_cue : "",
-      });
-      if (!opts.fromOpfsCache) {
-        const primary = entries.find((e) => /\.cue$/i.test(e.relPath || e.file.name)) ?? entries[0];
-        scheduleOpfsCacheSave(entries, {
-          name: opts.displayName || primary.file.name,
-          kind: "image",
-          entryPath: primary.relPath || primary.file.name,
-        });
-      }
-      reportMountedDisc({ ...mount, format: "local", fromExtractedCache: false });
-    } catch (err) {
-      hideProgress();
-      const msg = String(err instanceof Error ? err.message : err);
-      setPill(discStatusEl, "Disc load error", false, true);
-      setOverlayStatus("Disc load failed", msg, true);
-      appendLog("Disc load failed: " + msg);
+    } finally {
+      discMountInFlight = false;
     }
   }
 
@@ -1319,6 +1387,7 @@ declare global {
       showToast("Select a .mcr, .mcd, .srm, or .bof3save file");
       return;
     }
+    await waitForRuntimeReady("Preparing save filesystem before importing save.");
     if (!ensureDir(saveDir)) return;
     const target = saveDir + "/" + file.name;
     const data = new Uint8Array(await file.arrayBuffer());
@@ -1328,7 +1397,7 @@ declare global {
   }
 
   function exportSaveFile() {
-    if (!window.Module || !window.Module.FS) {
+    if (!runtimeReady || !window.Module || !window.Module.FS) {
       showToast("Runtime filesystem is not ready yet");
       return;
     }
@@ -1367,6 +1436,7 @@ declare global {
       preRun: [mountIDBFS],
       onRuntimeInitialized: () => {
         runtimeReady = true;
+        resolveRuntimeReady();
         void applySourcesConfig();
         if (pendingLaunchMount) void launchEngine(pendingLaunchMount);
       },
@@ -1416,8 +1486,25 @@ declare global {
       skipAuto = sessionStorage.getItem("bof3_skip_autolaunch") === "1";
       sessionStorage.removeItem("bof3_skip_autolaunch");
     } catch {}
-    if (manifest && autoLaunchCachedEnabled && !skipAuto && !activeConfig && !engineStarted) {
-      void resumeCachedOrSavedDisc();
+    if (manifest && autoLaunchCachedEnabled && !skipAuto) {
+      if (!runtimeReady) {
+        setOverlayStatus(
+          "Waiting for WebAssembly runtime...",
+          `Preparing cached disc "${manifest.name}" for auto-launch...`,
+        );
+      }
+      const ready = await waitForAutoLaunchReady({
+        runtimeReady: runtimeReadyPromise,
+        sourcesSettled: sourcesSettledPromise,
+        canLaunch: () =>
+          Boolean(
+            cachedManifest && autoLaunchCachedEnabled && !activeConfig && !engineStarted &&
+              !discMountInFlight,
+          ),
+      });
+      if (ready) {
+        void resumeCachedOrSavedDisc();
+      }
     }
   });
 
@@ -1568,6 +1655,7 @@ declare global {
       playPauseBtnEl.textContent = "Pause";
       playPauseBtnEl.classList.remove("active");
     }
+    window.Module?._engine_web_set_paused?.(0);
     window.Module?._engine_web_reset?.();
     showToast("Game reset");
     canvasEl.focus();

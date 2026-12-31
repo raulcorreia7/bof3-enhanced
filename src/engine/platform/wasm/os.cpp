@@ -55,11 +55,27 @@ EM_JS(void, emscripten_flush_idbfs, (), {
     if (typeof FS === 'undefined' || typeof IDBFS === 'undefined') {
         return;
     }
-    FS.syncfs(false, function(err) {
-        if (err && typeof console !== 'undefined') {
-            console.error('IDBFS flush failed:', err);
-        }
-    });
+    if (FS.__bof3SyncInFlight || (FS.syncFSRequests | 0) > 0) {
+        FS.__bof3SyncPending = true;
+        return;
+    }
+    function runSync() {
+        FS.__bof3SyncInFlight = true;
+        FS.__bof3SyncPending = false;
+        FS.syncfs(false, function(err) {
+            FS.__bof3SyncInFlight = false;
+            if (err && typeof console !== 'undefined') {
+                console.error('IDBFS flush failed:', err);
+            }
+            if (FS.__bof3SyncPending) {
+                FS.__bof3SyncPending = false;
+                if ((FS.syncFSRequests | 0) === 0) {
+                    runSync();
+                }
+            }
+        });
+    }
+    runSync();
 });
 // NOLINTEND(readability-identifier-naming)
 // clang-format on

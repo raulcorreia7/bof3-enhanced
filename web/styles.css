@@ -77,15 +77,16 @@ body {
 
 @media (max-width: 1180px) {
   .command-bar {
-    padding-right: calc(2.1rem + env(safe-area-inset-right, 0px));
+    padding-right: calc(2.4rem + env(safe-area-inset-right, 0px));
   }
-  .bar-transport {
+  #btn-play-pause {
     position: sticky;
     left: 0;
-    z-index: 2;
-    background: rgba(11, 15, 22, 0.96);
-    padding-right: 0.35rem;
-    border-right: 1px solid var(--border);
+    z-index: 3;
+    order: -2;
+    flex-shrink: 0;
+    background: #1b222e;
+    box-shadow: 6px 0 10px rgba(11, 15, 22, 0.96);
   }
 }
 
@@ -179,6 +180,14 @@ body.theater-active:not(.bar-hovered):not(.drawer-open) .command-bar:not(:hover)
   border: 1.5px solid rgba(236, 193, 123, 0.78);
   border-radius: 999px;
   cursor: pointer;
+}
+
+body:not(.theater-active) .exit-fullscreen-btn,
+body.bar-hovered .exit-fullscreen-btn,
+body.drawer-open .exit-fullscreen-btn,
+.command-bar:hover ~ .stage .exit-fullscreen-btn,
+.command-bar:focus-within ~ .stage .exit-fullscreen-btn {
+  top: calc(var(--bar-h) + 0.55rem);
 }
 
 body.theater-active:not(.bar-hovered):not(.drawer-open) .bar-reveal-btn {
@@ -778,7 +787,7 @@ kbd {
 
 /* Responsive multi-touch gamepad */
 .touch-pad {
-  --pad-btn: calc(clamp(42px, 13vw, 52px) * var(--pad-scale, 1));
+  --pad-btn: calc(clamp(44px, 14vw, 52px) * var(--pad-scale, 1));
   --pad-cluster: calc(var(--pad-btn) * 3);
   position: absolute;
   inset: auto 0 0 0;

@@ -249,6 +249,13 @@ HostPlatformState s_host;
 
 void ApplyFullscreenState(bool fullscreen)
 {
+    if (core::kPlatformWasm)
+    {
+        // Browser fullscreen is owned by the web shell (document.documentElement),
+        // never by SDL promoting #canvas alone into the browser Top Layer.
+        s_host.fullscreen = false;
+        return;
+    }
     s_host.fullscreen = fullscreen;
     if (!s_host.window || s_host.headless_mode || IsWindowlessVideoDriver())
     {
@@ -1254,7 +1261,7 @@ void SetHeadlessMode(bool headless)
 
 void SetFullscreen(bool fullscreen)
 {
-    if (fullscreen == IsFullscreen())
+    if (core::kPlatformWasm || fullscreen == IsFullscreen())
     {
         return;
     }

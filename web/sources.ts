@@ -704,7 +704,31 @@ function buildRuntimeArgs(runtime: Config["runtime"]) {
   return args;
 }
 
+function buildBrowserLaunchArgs(opts: {
+  discFlag: "--disc" | "--disc-url";
+  discPath: string;
+  saveDir: string;
+  preset?: string;
+  aspect?: string;
+  extraArgs?: readonly string[];
+}): string[] {
+  const extra = opts.extraArgs ?? [];
+  const args: string[] = [opts.discFlag, opts.discPath, "--save-dir", opts.saveDir];
+  if (!extra.includes("--windowed") && !extra.includes("--fullscreen")) {
+    args.push("--windowed");
+  }
+  if (opts.preset && !extra.includes("--preset") && !extra.includes("--vanilla")) {
+    args.push("--preset", opts.preset);
+  }
+  if (opts.aspect && opts.aspect !== "4:3" && !extra.includes("--widescreen")) {
+    args.push("--widescreen", opts.aspect);
+  }
+  args.push(...extra);
+  return args;
+}
+
 export {
+  buildBrowserLaunchArgs,
   buildRuntimeArgs,
   fetchWithProgress,
   loadSourcesToml,
