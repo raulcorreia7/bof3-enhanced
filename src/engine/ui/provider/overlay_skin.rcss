@@ -30,6 +30,13 @@ body {
     width: 1152dp;
     height: 648dp;
     box-sizing: border-box;
+    overflow: hidden;
+}
+
+/* Ultrawide 16:9 HUD clamp keeps panels centered inside 16:9 bounds on 21:9/32:9 monitors. */
+body.safe-clamp-16x9 .ui-safe-zone {
+    left: 14%;
+    width: 72%;
 }
 
 /* Shared canonical BOF3 reusable component primitives (host overlays + in-game HUD/camp/dialogue/shops). */
@@ -50,7 +57,7 @@ body {
 
 .ui-window {
     display: block;
-    padding: 14dp 16dp;
+    padding: 18dp 20dp;
 }
 
 .ui-modal {
@@ -72,12 +79,13 @@ body {
     border-color: #d8d8ce;
     color: #f6f3e8;
     font-size: 18dp;
+    font-effect: shadow(1dp 1dp #080a08e6);
 }
 
 .ui-status-card {
     display: flex;
     flex-direction: column;
-    padding: 10dp 14dp;
+    padding: 14dp 16dp;
     min-width: 180dp;
 }
 
@@ -153,7 +161,7 @@ body {
 .ui-native-panel {
     display: block;
     font-size: 15dp;
-    padding: 16dp 20dp;
+    padding: 18dp 20dp;
     max-width: 92%;
 }
 
@@ -161,20 +169,22 @@ body {
     color: #f3dd5e;
     font-size: 17dp;
     font-weight: bold;
+    font-effect: shadow(1dp 1dp #080a08e6);
 }
 
 .ui-native-body {
     display: block;
+    font-effect: shadow(1dp 1dp #080a08e6);
 }
 
 /* Standalone Confirm Modal (confirm_modal.rml). */
 .ui-confirm-modal {
     display: block;
-    width: 440dp;
+    width: 460dp;
     max-width: 92%;
     margin-left: auto;
     margin-right: auto;
-    margin-top: 140dp;
+    margin-top: 132dp;
     padding: 20dp 24dp;
 }
 
@@ -191,11 +201,13 @@ body {
     font-weight: bold;
     color: #f3dd5e;
     margin-right: 12dp;
+    font-effect: shadow(1dp 1dp #080a08e6);
 }
 
 .ui-modal-meta {
     font-size: 13dp;
     color: #b6cde6;
+    font-effect: shadow(1dp 1dp #080a08e6);
 }
 
 .ui-modal-body {
@@ -204,6 +216,7 @@ body {
     color: #f6f3e8;
     margin-top: 0dp;
     margin-bottom: 18dp;
+    font-effect: shadow(1dp 1dp #080a08e6);
 }
 
 .ui-actions-row {
@@ -223,6 +236,7 @@ body {
     color: #f6f3e8;
     font-size: 15dp;
     font-weight: bold;
+    font-effect: shadow(1dp 1dp #080a08e6);
 }
 
 .ui-button-primary {
@@ -232,22 +246,27 @@ body {
     color: #f3dd5e;
 }
 
-/* Pause / Settings Overlay (settings_overlay.rml). */
+/* Pause / Settings Overlay (settings_overlay.rml).
+ * Flex-column shell guarantees the right content panel and footer stay strictly inside the safe zone
+ * across 4:3, 16:9, 16:10, and 21:9 with zero bottom overflow.
+ */
 .ui-settings-shell {
     position: relative;
-    display: block;
+    display: flex;
+    flex-direction: column;
     width: 100%;
     height: 100%;
     box-sizing: border-box;
+    overflow: hidden;
 }
 
-/* Top Help Bar: classic BOF3 double-bordered dialogue box with tiled panel fill. */
+/* Top Help Bar: classic BOF3 double-bordered dialogue box with tiled woven panel fill. */
 .ui-help-bar {
-    position: absolute;
-    left: 0dp;
-    top: 0dp;
+    position: relative;
+    flex-shrink: 0;
     width: 100%;
-    height: 68dp;
+    min-height: 48dp;
+    margin-bottom: 10dp;
     box-sizing: border-box;
     padding: 2dp;
     background-color: #161814f2;
@@ -260,6 +279,7 @@ body {
     align-items: center;
     width: 100%;
     height: 100%;
+    min-height: 40dp;
     box-sizing: border-box;
     padding: 8dp 16dp;
     background-color: #0e100de0;
@@ -271,33 +291,42 @@ body {
 .ui-help-text {
     font-size: 18dp;
     color: #f6f3e8;
+    font-effect: shadow(1dp 1dp #080a08e6);
 }
 
 .ui-settings-body {
     position: relative;
-    display: block;
+    display: flex;
+    flex-direction: row;
+    flex: 1;
+    min-height: 0dp;
     width: 100%;
-    height: 100%;
+    box-sizing: border-box;
+    overflow: hidden;
 }
 
+/* Generous 18dp inner padding clears the 10dp antique-brass ninepatch corner ornaments completely
+ * so focused rows never collide with corner blocks.
+ */
 .ui-sidebar-panel {
-    position: absolute;
-    left: 0dp;
-    top: 80dp;
-    width: 224dp;
-    height: 460dp;
-    padding: 12dp 12dp;
+    width: 228dp;
+    flex-shrink: 0;
+    align-self: flex-start;
+    max-height: 100%;
+    margin-right: 12dp;
+    padding: 18dp 18dp;
+    overflow: hidden;
 }
 
 .ui-content-panel {
-    position: absolute;
-    left: 238dp;
-    top: 80dp;
-    width: 734dp;
-    height: 520dp;
-    padding: 12dp 12dp;
+    flex: 1;
+    min-width: 0dp;
+    height: 100%;
+    max-height: 100%;
+    padding: 18dp 18dp;
     display: flex;
     flex-direction: column;
+    overflow: hidden;
 }
 
 .ui-sidebar-title {
@@ -306,7 +335,8 @@ body {
     font-size: 18dp;
     font-weight: bold;
     color: #f3dd5e;
-    padding: 6dp 4dp 10dp 4dp;
+    padding: 2dp 4dp 10dp 4dp;
+    font-effect: shadow(1dp 1dp #080a08e6);
 }
 
 .ui-tab-list {
@@ -320,7 +350,7 @@ body {
     align-items: center;
     box-sizing: border-box;
     width: 100%;
-    min-height: 48dp;
+    min-height: 46dp;
     padding: 6dp 10dp;
     margin-bottom: 4dp;
     background-color: #0c0d0ab0;
@@ -329,6 +359,7 @@ body {
     color: #f6f3e8;
     font-size: 18dp;
     font-weight: bold;
+    font-effect: shadow(1dp 1dp #080a08e6);
 }
 
 .ui-tab.is-hovered {
@@ -392,12 +423,14 @@ body {
     margin-bottom: 4dp;
     border-bottom-width: 1dp;
     border-color: #6c6852;
+    font-effect: shadow(1dp 1dp #080a08e6);
 }
 
 .ui-content-main {
     display: flex;
     flex-direction: row;
     flex: 1;
+    min-height: 0dp;
     width: 100%;
     box-sizing: border-box;
     overflow: hidden;
@@ -407,7 +440,9 @@ body {
     display: flex;
     flex-direction: column;
     flex: 1;
+    min-width: 0dp;
     box-sizing: border-box;
+    overflow: hidden;
 }
 
 .ui-row-header {
@@ -420,6 +455,7 @@ body {
     color: #f3dd5e;
     border-bottom-width: 1dp;
     border-color: #625f4c;
+    font-effect: shadow(1dp 1dp #080a08e6);
 }
 
 .ui-row {
@@ -434,6 +470,7 @@ body {
     border-color: #4c4a3c;
     color: #f6f3e8;
     font-size: 18dp;
+    font-effect: shadow(1dp 1dp #080a08e6);
 }
 
 .ui-row.is-disabled {
@@ -468,6 +505,7 @@ body {
 
 .ui-row-label {
     flex: 1;
+    min-width: 0dp;
     overflow: hidden;
 }
 
@@ -506,13 +544,20 @@ body {
     flex-direction: row;
     align-items: center;
     justify-content: flex-end;
-    min-width: 136dp;
+    flex-shrink: 0;
+    min-width: 148dp;
     padding-left: 14dp;
     margin-left: 10dp;
     border-left-width: 1dp;
     border-color: #625f4c;
     color: #b6cde6;
     font-size: 17dp;
+    font-effect: shadow(1dp 1dp #080a08e6);
+}
+
+.ui-row-value-text {
+    display: inline-block;
+    white-space: nowrap;
 }
 
 .ui-row.is-focused .ui-row-value {
@@ -520,7 +565,33 @@ body {
     border-color: #8f846a;
 }
 
+/* Crisp geometric gold chevrons (zero ASCII '->' and zero missing-glyph fallback). */
+.ui-row-chevron,
+.ui-row-chevron-left {
+    display: inline-block;
+    width: 7dp;
+    height: 7dp;
+    box-sizing: border-box;
+    border-top-width: 2dp;
+    border-right-width: 2dp;
+    border-color: #e8ca7a;
+    flex-shrink: 0;
+}
+
+.ui-row-chevron {
+    margin-left: 10dp;
+    margin-right: 2dp;
+    transform: rotate(45deg);
+}
+
+.ui-row-chevron-left {
+    margin-left: 2dp;
+    margin-right: 10dp;
+    transform: rotate(-135deg);
+}
+
 .ui-row-arrow {
+    display: inline-block;
     color: #e8ca7a;
     margin-left: 8dp;
     font-weight: bold;
@@ -545,19 +616,51 @@ body {
     decorator: image(game://ui/scrollbar_thumb fill);
 }
 
+/* Clean keycap footer bar matching BOF3 double-rule chrome. */
 .ui-footer-bar {
-    position: absolute;
-    left: 0dp;
-    bottom: 0dp;
+    position: relative;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
     width: 100%;
-    height: 36dp;
+    height: 38dp;
+    margin-top: 10dp;
     box-sizing: border-box;
-    padding: 6dp 14dp;
+    padding: 4dp 14dp;
     font-size: 14dp;
     color: #d8d4be;
-    background-color: #0d0f0ce0;
+    background-color: #0e100de8;
+    decorator: image(game://ui/panel_tile repeat) padding-box;
+    border-width: 2dp;
+    border-color: #8f9288;
+    font-effect: shadow(1dp 1dp #080a08e6);
+}
+
+.ui-keycap-hint {
+    display: inline-flex;
+    flex-direction: row;
+    align-items: center;
+    margin-right: 18dp;
+}
+
+.ui-keycap-chip {
+    display: inline-block;
+    padding: 2dp 7dp;
+    margin-right: 6dp;
+    font-size: 12dp;
+    font-weight: bold;
+    color: #f3dd5e;
+    background-color: #1f315ae0;
     border-width: 1dp;
-    border-color: #6e6a54;
+    border-color: #e8ca7a;
+}
+
+.ui-keycap-label {
+    display: inline-block;
+    color: #f6f3e8;
+    font-size: 14dp;
 }
 
 /* Integrated Confirm Modal overlay inside settings_overlay.rml. */
@@ -589,6 +692,7 @@ body {
     padding-bottom: 6dp;
     border-bottom-width: 1dp;
     border-color: #6c6852;
+    font-effect: shadow(1dp 1dp #080a08e6);
 }
 
 .ui-settings-modal-body {
@@ -597,6 +701,7 @@ body {
     color: #f6f3e8;
     margin-top: 0dp;
     margin-bottom: 18dp;
+    font-effect: shadow(1dp 1dp #080a08e6);
 }
 
 .ui-settings-modal-actions {
@@ -617,6 +722,7 @@ body {
     color: #f6f3e8;
     font-size: 16dp;
     font-weight: bold;
+    font-effect: shadow(1dp 1dp #080a08e6);
 }
 
 .ui-modal-btn.is-focused {
@@ -632,6 +738,37 @@ body {
     height: 16dp;
     margin-right: 6dp;
     decorator: image(game://ui/cursor contain);
+}
+
+/* WCAG AAA (>= 7:1) high-contrast accessibility mode. */
+body.high-contrast .ui-window,
+body.high-contrast .ui-modal,
+body.high-contrast .ui-status-card,
+body.high-contrast .ui-native-panel,
+body.high-contrast .ui-confirm-modal,
+body.high-contrast .ui-sidebar-panel,
+body.high-contrast .ui-content-panel,
+body.high-contrast .ui-settings-modal,
+body.high-contrast .ui-help-bar-inner,
+body.high-contrast .ui-footer-bar {
+    background-color: #050708fa;
+    border-color: #ffffff;
+    color: #ffffff;
+    decorator: none;
+}
+
+body.high-contrast .ui-row.is-focused,
+body.high-contrast .ui-tab.is-active,
+body.high-contrast .ui-modal-btn.is-focused {
+    background-color: #0e2860ff;
+    border-color: #fff266;
+    color: #fff266;
+}
+
+body.reduced-motion,
+body.reduced-motion * {
+    transition: none;
+    animation: none;
 }
 
 /* Steam Deck / Compact Handheld (>=18dp legibility, larger targets, 90% title-safe). */

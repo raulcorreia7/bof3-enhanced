@@ -215,18 +215,6 @@ void SetHiddenClass(Rml::Element* el, bool hidden)
     }
 }
 
-void ApplyOptionalPanelRect(Rml::Element* el, const Rect& rect, const Rect& origin)
-{
-    if (el == nullptr || rect.Empty())
-    {
-        return;
-    }
-    el->SetProperty("left", DpString(rect.x0 - origin.x0));
-    el->SetProperty("top", DpString(rect.y0 - origin.y0));
-    el->SetProperty("width", DpString(rect.W()));
-    el->SetProperty("height", DpString(rect.H()));
-}
-
 [[nodiscard]] std::uint64_t FingerprintSettingsState(const OverlaySettingsViewState& s) noexcept
 {
     std::uint64_t h = core::hash::kFnv1a64OffsetBasis;
@@ -396,16 +384,21 @@ void ApplyOptionalPanelRect(Rml::Element* el, const Rect& rect, const Rect& orig
             html += "<span class=\"ui-row-value\">";
             if (row.show_arrows)
             {
-                html += "<span class=\"ui-row-arrow\">&lt;</span> ";
+                html += "<span class=\"ui-row-chevron-left\"></span>";
             }
-            html += EscapeRml(row.value_text);
+            if (!row.value_text.empty())
+            {
+                html += "<span class=\"ui-row-value-text\">";
+                html += EscapeRml(row.value_text);
+                html += "</span>";
+            }
             if (row.show_arrows)
             {
-                html += " <span class=\"ui-row-arrow\">&gt;</span>";
+                html += "<span class=\"ui-row-chevron\"></span>";
             }
             else if (row.is_link)
             {
-                html += "<span class=\"ui-row-arrow\">-&gt;</span>";
+                html += "<span class=\"ui-row-chevron\"></span>";
             }
             else if (row.is_expander)
             {
@@ -419,18 +412,70 @@ void ApplyOptionalPanelRect(Rml::Element* el, const Rect& rect, const Rect& orig
     return html;
 }
 
+[[nodiscard]] std::string BuildFooterInnerRml(std::string_view footer_text)
+{
+    std::string html;
+    std::size_t pos = 0U;
+    while (pos < footer_text.size())
+    {
+        const std::size_t sep = footer_text.find('|', pos);
+        std::string_view seg = sep == std::string_view::npos ? footer_text.substr(pos)
+                                                             : footer_text.substr(pos, sep - pos);
+        while (!seg.empty() && seg.front() == ' ')
+        {
+            seg.remove_prefix(1U);
+        }
+        while (!seg.empty() && seg.back() == ' ')
+        {
+            seg.remove_suffix(1U);
+        }
+        if (!seg.empty())
+        {
+            const std::size_t colon = seg.find(':');
+            html += "<span class=\"ui-keycap-hint\">";
+            if (colon != std::string_view::npos && colon > 0U && colon + 1U < seg.size())
+            {
+                std::string_view key = seg.substr(0U, colon);
+                std::string_view label = seg.substr(colon + 1U);
+                while (!key.empty() && key.back() == ' ')
+                {
+                    key.remove_suffix(1U);
+                }
+                while (!label.empty() && label.front() == ' ')
+                {
+                    label.remove_prefix(1U);
+                }
+                html += "<span class=\"ui-keycap-chip\">" + EscapeRml(key) + "</span>";
+                html += "<span class=\"ui-keycap-label\">" + EscapeRml(label) + "</span>";
+            }
+            else
+            {
+                html += "<span class=\"ui-keycap-label\">" + EscapeRml(seg) + "</span>";
+            }
+            html += "</span>";
+        }
+        if (sep == std::string_view::npos)
+        {
+            break;
+        }
+        pos = sep + 1U;
+    }
+    return html;
+}
+
 void SyncSettingsDocumentDom(Rml::ElementDocument* doc, const OverlaySettingsViewState& state,
-                             const Rect& safe_panel)
+                             const Rect& safe_panel, const OverlayResolutionSpec& res)
 {
     if (doc == nullptr)
     {
         return;
     }
-    const Rect origin = !state.help_bar_rect.Empty() ? safe_panel : Rect{};
+    const float vp_w = std::max(1.0F, res.client_width);
+    const float vp_h = std::max(1.0F, res.client_height);
     if (!state.help_bar_rect.Empty())
     {
-        // When ComputeLayout rects are supplied, align #overlay-safe-zone with the full layout
-        // bounding box so mouse hit-testing and RmlUi visuals align 1:1.
+        // Align #overlay-safe-zone with the ComputeLayout bounding box while clamping strictly
+        // inside the client viewport so no panel can ever overflow off-screen.
         Rect bounds = state.help_bar_rect;
         const auto grow = [&bounds](const Rect& r) noexcept
         {
@@ -446,6 +491,10 @@ void SyncSettingsDocumentDom(Rml::ElementDocument* doc, const OverlaySettingsVie
         grow(state.rail_rect);
         grow(state.list_frame_rect);
         grow(state.footer_rect);
+        bounds.x0 = std::clamp(bounds.x0, 0.0F, vp_w - 1.0F);
+        bounds.y0 = std::clamp(bounds.y0, 0.0F, vp_h - 1.0F);
+        bounds.x1 = std::clamp(bounds.x1, bounds.x0 + 1.0F, vp_w);
+        bounds.y1 = std::clamp(bounds.y1, bounds.y0 + 1.0F, vp_h);
         if (Rml::Element* safe = doc->GetElementById("overlay-safe-zone"))
         {
             safe->SetProperty("left", DpString(bounds.x0));
@@ -453,12 +502,24 @@ void SyncSettingsDocumentDom(Rml::ElementDocument* doc, const OverlaySettingsVie
             safe->SetProperty("width", DpString(bounds.W()));
             safe->SetProperty("height", DpString(bounds.H()));
         }
-        ApplyOptionalPanelRect(doc->GetElementById("help-bar"), state.help_bar_rect, bounds);
-        ApplyOptionalPanelRect(doc->GetElementById("sidebar-panel"), state.rail_rect, bounds);
-        ApplyOptionalPanelRect(doc->GetElementById("content-panel"), state.list_frame_rect, bounds);
-        ApplyOptionalPanelRect(doc->GetElementById("footer-bar"), state.footer_rect, bounds);
+        if (Rml::Element* help_el = doc->GetElementById("help-bar"))
+        {
+            const float h = std::clamp(state.help_bar_rect.H(), 48.0F, bounds.H() * 0.35F);
+            help_el->SetProperty("height", DpString(h));
+        }
+        if (Rml::Element* rail_el = doc->GetElementById("sidebar-panel"))
+        {
+            const float w = std::clamp(state.rail_rect.W(), 180.0F, bounds.W() * 0.40F);
+            rail_el->SetProperty("width", DpString(w));
+        }
+        if (Rml::Element* footer_el = doc->GetElementById("footer-bar");
+            footer_el != nullptr && !state.footer_rect.Empty())
+        {
+            const float h = std::clamp(state.footer_rect.H(), 32.0F, 52.0F);
+            footer_el->SetProperty("height", DpString(h));
+        }
     }
-    (void)origin;
+    (void)safe_panel;
 
     if (Rml::Element* help = doc->GetElementById("help-text"))
     {
@@ -502,10 +563,11 @@ void SyncSettingsDocumentDom(Rml::ElementDocument* doc, const OverlaySettingsVie
     }
     if (Rml::Element* footer = doc->GetElementById("footer-bar"))
     {
-        SetHiddenClass(footer, state.footer_text.empty());
-        if (!state.footer_text.empty())
+        const bool show_footer = !state.footer_text.empty();
+        SetHiddenClass(footer, !show_footer);
+        if (show_footer)
         {
-            footer->SetInnerRML(EscapeRml(state.footer_text));
+            footer->SetInnerRML(BuildFooterInnerRml(state.footer_text));
         }
     }
     if (Rml::Element* backdrop = doc->GetElementById("confirm-modal-backdrop"))
@@ -1072,7 +1134,7 @@ void OverlayHost::SyncSettingsOverlay(const OverlaySettingsViewState& state)
     ScopedHostBindings bindings{runtime, m_impl->file_loader, m_impl->ActiveTextureBridge(),
                                 m_impl->elapsed};
     Rml::ElementDocument* doc = m_impl->context->GetDocument(0);
-    SyncSettingsDocumentDom(doc, state, m_impl->safe_panel);
+    SyncSettingsDocumentDom(doc, state, m_impl->safe_panel, m_impl->resolution);
     m_impl->last_settings_fingerprint = fp;
     m_impl->has_settings_fingerprint = true;
     ++m_impl->content_generation;
@@ -1127,6 +1189,7 @@ bool OverlayHost::Render(Backend& backend, const UIFrame& frame, bool has_focus)
         {
             ApplyFrameToDocument(m_impl->context->GetDocument(i), classes, m_impl->safe_panel);
         }
+        m_impl->has_settings_fingerprint = false;
         ++m_impl->content_generation;
         m_impl->frame_cache.InvalidateCache();
     }

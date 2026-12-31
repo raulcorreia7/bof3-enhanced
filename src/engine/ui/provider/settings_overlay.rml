@@ -26,7 +26,11 @@
                     </div>
                 </div>
             </div>
-            <div id="footer-bar" class="ui-footer-bar is-hidden"></div>
+            <div id="footer-bar" class="ui-footer-bar">
+                <span class="ui-keycap-hint"><span class="ui-keycap-chip">Enter</span><span class="ui-keycap-label">Select</span></span>
+                <span class="ui-keycap-hint"><span class="ui-keycap-chip">Esc</span><span class="ui-keycap-label">Back</span></span>
+                <span class="ui-keycap-hint"><span class="ui-keycap-chip">Tab</span><span class="ui-keycap-label">Category</span></span>
+            </div>
         </div>
         <div id="confirm-modal-backdrop" class="ui-modal-backdrop is-hidden">
             <div id="confirm-modal-box" class="ui-settings-modal">
