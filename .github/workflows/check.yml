@@ -31,7 +31,7 @@ jobs:
             || contains(github.event.pull_request.labels.*.name, 'full-ci'))
         )
       }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     outputs:
       docs_only: ${{ steps.filter.outputs.docs_only }}
@@ -40,6 +40,7 @@ jobs:
       - if: github.event_name == 'pull_request'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           submodules: false
           fetch-depth: 2
       - name: Classify changed paths and CI tier
@@ -149,7 +150,7 @@ jobs:
         && vars.SELF_HOSTED_LINUX_RUNNER
         || 'ubuntu-26.04'
       }}
-    timeout-minutes: 35
+    timeout-minutes: 55
     env:
       SDL_VIDEO_DRIVER: offscreen
       SDL_AUDIO_DRIVER: dummy
@@ -249,7 +250,7 @@ jobs:
         && vars.SELF_HOSTED_LINUX_RUNNER
         || 'ubuntu-26.04'
       }}
-    timeout-minutes: 35
+    timeout-minutes: 55
     env:
       SDL_VIDEO_DRIVER: offscreen
       SDL_AUDIO_DRIVER: dummy

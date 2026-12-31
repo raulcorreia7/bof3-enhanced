@@ -162,6 +162,7 @@ struct OverlayHostConfig
     /// enable, freed on disable), so callers must not cache the pointer across settings changes.
     std::function<runtime::RewindBuffer*()> rewind_buffer = {};
     std::function<runtime::SaveStateEnvelope()> save_envelope = {};
+    std::function<void(const runtime::SaveStateEnvelope&)> restore_save_envelope = {};
     std::function<void()> on_settings_changed = {};
     std::function<void()> test_feedback = {};
     std::function<void(const runtime::FeedbackEvent&)> push_feedback = {};

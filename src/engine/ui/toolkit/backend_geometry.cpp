@@ -213,15 +213,16 @@ Rect NativeDrawList::CurrentClip() const noexcept
 }
 
 NativeCmd& NativeDrawList::AcquireCmd(platform::GpuTextureHandle custom_tex,
-                                      TextureHandle managed_tex, bool uses_atlas)
+                                      TextureHandle managed_tex, bool uses_atlas,
+                                      platform::gfx::UI2dBlendMode blend)
 {
     const Rect clip = CurrentClip();
     if (!cmds.empty())
     {
         NativeCmd& back = cmds.back();
         if (back.custom_tex == custom_tex && back.managed_tex == managed_tex &&
-            back.uses_atlas == uses_atlas && back.clip.x0 == clip.x0 && back.clip.y0 == clip.y0 &&
-            back.clip.x1 == clip.x1 && back.clip.y1 == clip.y1)
+            back.uses_atlas == uses_atlas && back.blend == blend && back.clip.x0 == clip.x0 &&
+            back.clip.y0 == clip.y0 && back.clip.x1 == clip.x1 && back.clip.y1 == clip.y1)
         {
             return back;
         }
@@ -233,6 +234,7 @@ NativeCmd& NativeDrawList::AcquireCmd(platform::GpuTextureHandle custom_tex,
         .custom_tex = custom_tex,
         .managed_tex = managed_tex,
         .uses_atlas = uses_atlas,
+        .blend = blend,
     });
     return cmds.back();
 }

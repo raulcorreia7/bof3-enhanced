@@ -575,7 +575,7 @@ struct OverlayHost::Impl
     OverlayResolutionSpec resolution{};
     Rect safe_panel{};
     bool handheld = false;
-    bool vanilla_mode = false;
+    core::EnhancementPolicy policy = core::EnhancementPolicy::FromVanilla(false);
     bool active = true;
     bool initialized = false;
     double elapsed = 0.0;
@@ -616,7 +616,7 @@ struct OverlayHost::Impl
     [[nodiscard]] bool ShouldBypass() const noexcept
     {
         const bool stack_hidden = !stack.Empty() && stack.FocusedOverlay() == nullptr;
-        return vanilla_mode || !active || stack_hidden;
+        return !policy.allow_rmlui_overlay || !active || stack_hidden;
     }
 
 #if defined(UI_HAS_RMLUI)
@@ -732,20 +732,30 @@ void OverlayHost::SetLocalization(const Localization* localization) noexcept
 #endif
 }
 
-void OverlayHost::SetVanillaMode(bool enabled) noexcept
+void OverlayHost::SetPolicy(core::EnhancementPolicy policy) noexcept
 {
-    if (m_impl->vanilla_mode == enabled)
+    if (m_impl->policy == policy)
     {
         return;
     }
-    m_impl->vanilla_mode = enabled;
+    m_impl->policy = policy;
     ++m_impl->content_generation;
     m_impl->frame_cache.InvalidateCache();
 }
 
+core::EnhancementPolicy OverlayHost::Policy() const noexcept
+{
+    return m_impl->policy;
+}
+
+void OverlayHost::SetVanillaMode(bool enabled) noexcept
+{
+    SetPolicy(core::EnhancementPolicy::FromVanilla(enabled));
+}
+
 bool OverlayHost::IsVanillaMode() const noexcept
 {
-    return m_impl->vanilla_mode;
+    return m_impl->policy.vanilla;
 }
 
 void OverlayHost::SetActive(bool active) noexcept

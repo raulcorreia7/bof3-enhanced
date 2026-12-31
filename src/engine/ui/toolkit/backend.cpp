@@ -169,7 +169,7 @@ struct PixelFontAtlas
 {
     static constexpr int kWidth = 512;
     static constexpr int kInitialHeight = 256;
-    static constexpr int kMaxHeight = 2048;
+    static constexpr int kMaxHeight = 4096;
     static constexpr int kPad = 1;
     static constexpr std::size_t kRgbaBytes = 4U;
     static constexpr std::size_t kAsciiCacheSize = 128U;
@@ -489,6 +489,7 @@ void AppendNativeListToGPU(const NativeDrawList& list, platform::GpuTextureHandl
             .tex_h = tex_h,
             .filter = filter,
             .repeat = managed != nullptr && managed->wrap == Backend::TexWrap::Repeat,
+            .blend = c.blend,
         });
     }
 }
@@ -546,6 +547,7 @@ void AppendNativeListToCapture(const NativeDrawList& list, const NativeTextureTa
             .idx_offset = base_idx + c.idx_offset,
             .vtx_offset = base_vtx,
             .texture_index = tex_idx,
+            .blend = c.blend,
         });
     }
 }
@@ -1237,14 +1239,15 @@ struct Backend::Impl
     }
 
     void AddIndexedTriangles(std::span<const DrawVertex> verts,
-                             std::span<const std::uint32_t> indices, TextureHandle texture)
+                             std::span<const std::uint32_t> indices, TextureHandle texture,
+                             platform::gfx::UI2dBlendMode blend)
     {
         if (!m_ready || verts.empty() || indices.size() < detail::kTriVerts)
         {
             return;
         }
         NativeDrawList& dl = ActiveList();
-        NativeCmd& cmd = dl.AcquireCmd({}, texture, false);
+        NativeCmd& cmd = dl.AcquireCmd({}, texture, false, blend);
         const auto base = static_cast<std::uint32_t>(dl.vertices.size());
         const bool solid = (texture == kInvalidTexture);
         dl.vertices.reserve(dl.vertices.size() + verts.size());
@@ -1732,9 +1735,10 @@ void Backend::AddTextureQuad(TextureHandle handle, const Rect& dst, Vec2 uv0, Ve
 }
 
 void Backend::AddIndexedTriangles(std::span<const DrawVertex> verts,
-                                  std::span<const std::uint32_t> indices, TextureHandle texture)
+                                  std::span<const std::uint32_t> indices, TextureHandle texture,
+                                  platform::gfx::UI2dBlendMode blend)
 {
-    m_impl->AddIndexedTriangles(verts, indices, texture);
+    m_impl->AddIndexedTriangles(verts, indices, texture, blend);
 }
 
 void Backend::PushClipRect(const Rect& r, bool intersect)

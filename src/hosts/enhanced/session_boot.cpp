@@ -577,7 +577,7 @@ SaveStateEnvelope BuildCurrentSaveEnvelope(const Session& app)
         .disc_sha256 = app.disc_sha256,
         .toggles_digest = ComputeTogglesDigest(SimulationRules(app)),
     };
-    AppendModSaveEnvelope(app, env.enabled_mods);
+    AppendModSaveEnvelope(app, env);
     return env;
 }
 
@@ -939,6 +939,17 @@ std::unique_ptr<psx::IDiscSource> OpenDisc(Session& app, const std::filesystem::
     const runtime::Game& game = *app.game;
     const std::filesystem::path exe_dir = ExecutableDir();
     LoadLaunchSettings(app, game, exe_dir, settings_dir);
+    if (!app.options.lang.empty())
+    {
+        if (app.localization.SetLocale(app.options.lang))
+        {
+            core::Log::Info("i18n", "active locale set to \"{}\"", app.localization.ActiveLocale());
+        }
+        else
+        {
+            core::Log::Warn("i18n", "ignoring invalid --lang tag \"{}\"", app.options.lang);
+        }
+    }
     std::string problem;
     auto disc = LocateVerifiedDisc(app, exe_dir, settings_dir, game, problem);
     std::optional<std::filesystem::path> picked;
@@ -1466,9 +1477,14 @@ void UpdateFlightRuntimeSettings(Session& app) noexcept
     });
 }
 
+core::EnhancementPolicy SessionPolicy(const Session& app) noexcept
+{
+    return core::EnhancementPolicy::FromVanilla(app.options.vanilla, app.achievements.Hardcore());
+}
+
 bool SessionAssistsLocked(const Session& app) noexcept
 {
-    return app.options.vanilla || app.achievements.Hardcore();
+    return SessionPolicy(app).assists_locked;
 }
 
 void SyncSessionAssistPolicy(Session& app)

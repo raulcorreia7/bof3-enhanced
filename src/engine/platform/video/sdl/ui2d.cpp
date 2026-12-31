@@ -86,12 +86,14 @@ ShaderHandle CreateSpvShader(SDL_GPUDevice* dev, const std::uint8_t* code, std::
     return s != nullptr ? ShaderHandle{dev, s} : ShaderHandle{};
 }
 
-SDL_GPUColorTargetDescription MakeBlendTarget(SDL_GPUTextureFormat format)
+SDL_GPUColorTargetDescription MakeBlendTarget(SDL_GPUTextureFormat format, UI2dBlendMode blend)
 {
     SDL_GPUColorTargetDescription target{};
     target.format = format;
     target.blend_state.enable_blend = true;
-    target.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
+    target.blend_state.src_color_blendfactor = blend == UI2dBlendMode::Premultiplied
+                                                   ? SDL_GPU_BLENDFACTOR_ONE
+                                                   : SDL_GPU_BLENDFACTOR_SRC_ALPHA;
     target.blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
     target.blend_state.color_blend_op = SDL_GPU_BLENDOP_ADD;
     target.blend_state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
@@ -103,7 +105,8 @@ SDL_GPUColorTargetDescription MakeBlendTarget(SDL_GPUTextureFormat format)
 }
 
 SDL_GPUGraphicsPipeline* CreateUIPipeline(SDL_GPUDevice* dev, SDL_GPUShader* vs, SDL_GPUShader* fs,
-                                          SDL_GPUTextureFormat format)
+                                          SDL_GPUTextureFormat format,
+                                          UI2dBlendMode blend = UI2dBlendMode::Straight)
 {
     const SDL_GPUVertexBufferDescription vb_desc{
         .slot = 0,
@@ -117,7 +120,7 @@ SDL_GPUGraphicsPipeline* CreateUIPipeline(SDL_GPUDevice* dev, SDL_GPUShader* vs,
         {2, 0, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM,
          static_cast<Uint32>(offsetof(UI2dVertex, col))},
     }};
-    SDL_GPUColorTargetDescription target = MakeBlendTarget(format);
+    SDL_GPUColorTargetDescription target = MakeBlendTarget(format, blend);
     SDL_GPUGraphicsPipelineCreateInfo info{};
     info.rasterizer_state.enable_depth_clip = true;
     info.vertex_shader = vs;
@@ -241,6 +244,7 @@ struct UI2dBatcher::Impl
     SDL_GPUDevice* device = nullptr;
     SDL_GPUTextureFormat color_format = SDL_GPU_TEXTUREFORMAT_INVALID;
     PipelineHandle pipeline;
+    PipelineHandle premul_pipeline;
     SamplerHandle sampler;
     SamplerHandle nearest_sampler;
     SamplerHandle repeat_sampler;
@@ -312,6 +316,29 @@ struct UI2dBatcher::Impl
         owner.UploadTextureRgba8(CommandBufferHandle{cmd}, GpuTextureHandle{white_tex.Get()}, 1, 1,
                                  kWhitePx);
         white_uploaded = true;
+    }
+
+    SDL_GPUGraphicsPipeline* EnsurePremulPipeline()
+    {
+        if (premul_pipeline)
+        {
+            return premul_pipeline.Get();
+        }
+        if (device == nullptr || color_format == SDL_GPU_TEXTUREFORMAT_INVALID)
+        {
+            return nullptr;
+        }
+        const ShaderHandle vs = CreateSpvShader(device, kUI2dVertSpv, kUI2dVertSpvLen,
+                                                SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
+        const ShaderHandle fs = CreateSpvShader(device, kUI2dFragSpv, kUI2dFragSpvLen,
+                                                SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1);
+        if (!vs || !fs)
+        {
+            return nullptr;
+        }
+        premul_pipeline.Reset(device, CreateUIPipeline(device, vs.Get(), fs.Get(), color_format,
+                                                       UI2dBlendMode::Premultiplied));
+        return premul_pipeline.Get();
     }
 };
 
@@ -393,6 +420,7 @@ bool UI2dBatcher::EnsureSwapchainFormat(TextureFormat color_format)
         return false;
     }
     m_impl->pipeline = std::move(next);
+    m_impl->premul_pipeline.Reset();
     m_impl->color_format = fmt;
     return true;
 }
@@ -569,7 +597,8 @@ void UI2dBatcher::Render(CommandBufferHandle cmd_handle, RenderPassHandle pass_h
     {
         return;
     }
-    SDL_BindGPUGraphicsPipeline(pass, m_impl->pipeline.Get());
+    SDL_GPUGraphicsPipeline* bound_pipe = m_impl->pipeline.Get();
+    SDL_BindGPUGraphicsPipeline(pass, bound_pipe);
     const SDL_GPUViewport vp{0.0F, 0.0F, fb_w, fb_h, 0.0F, 1.0F};
     SDL_SetGPUViewport(pass, &vp);
     constexpr float kTwo = 2.0F;
@@ -592,6 +621,18 @@ void UI2dBatcher::Render(CommandBufferHandle cmd_handle, RenderPassHandle pass_h
         if (c.elem_count == 0U || !ComputeScissor(c, sx, sy, max_w, max_h, scissor))
         {
             continue;
+        }
+        SDL_GPUGraphicsPipeline* want_pipe = c.blend == UI2dBlendMode::Premultiplied
+                                                 ? m_impl->EnsurePremulPipeline()
+                                                 : m_impl->pipeline.Get();
+        if (want_pipe == nullptr)
+        {
+            want_pipe = m_impl->pipeline.Get();
+        }
+        if (want_pipe != bound_pipe)
+        {
+            SDL_BindGPUGraphicsPipeline(pass, want_pipe);
+            bound_pipe = want_pipe;
         }
         if (!has_scissor || scissor.x != last_scissor.x || scissor.y != last_scissor.y ||
             scissor.w != last_scissor.w || scissor.h != last_scissor.h)

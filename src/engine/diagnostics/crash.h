@@ -87,6 +87,10 @@ struct CrashReporterConfig
                                         const std::filesystem::path& binary_override,
                                         std::string* status_out = nullptr);
 
+[[nodiscard]] bool VerifyCrashBundleForReplay(const std::filesystem::path& bundle_path,
+                                              std::string* summary_out = nullptr,
+                                              std::string* status_out = nullptr);
+
 [[nodiscard]] std::size_t SymbolizePendingCrashBundles(const std::filesystem::path& crash_root,
                                                        std::string_view expected_build_id,
                                                        const std::filesystem::path& binary_path);

@@ -291,6 +291,21 @@ const BitmapFont& Localization::LanguageFont() const noexcept
     return m_layers ? m_layers->LanguageFont() : kEmptyFont;
 }
 
+bool Localization::SetLocale(std::string_view tag)
+{
+    const auto parsed = core::i18n::LocaleId::Parse(tag);
+    if (!parsed)
+    {
+        return false;
+    }
+    const bool changed = EnsureLayers().Service().SetActiveLocale(*parsed);
+    if (changed)
+    {
+        EnsureLayers().BumpContentRevision();
+    }
+    return true;
+}
+
 std::string_view Localization::ActiveLocale() const noexcept
 {
     if (m_layers && m_layers->m_impl)

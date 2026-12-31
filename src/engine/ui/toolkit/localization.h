@@ -104,6 +104,7 @@ public:
     [[nodiscard]] bool LoadCatalog(std::string_view data);
     void LoadFromDirectory(const std::filesystem::path& directory);
     [[nodiscard]] bool PollDirectoryReload();
+    [[nodiscard]] bool SetLocale(std::string_view tag);
 
     [[nodiscard]] static bool ValidEntry(std::string_view id, std::string_view value);
     [[nodiscard]] static bool ValidateModCatalog(std::string_view data, std::string_view font = {},

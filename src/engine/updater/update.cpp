@@ -294,7 +294,9 @@ void ParseReleaseMetadata(const core::json::Value& release, UpdateCheck& out)
     return core::string::TrimAscii(block.substr(content, end - content));
 }
 
-[[nodiscard]] std::optional<std::string_view> ExtractAtomEntryTag(std::string_view entry) noexcept
+template <typename TagPred>
+[[nodiscard]] std::optional<std::string_view> ExtractAtomTagMatching(std::string_view entry,
+                                                                     TagPred&& accept) noexcept
 {
     constexpr std::string_view kTagMarker = "/releases/tag/";
     if (const std::size_t marker = entry.find(kTagMarker); marker != std::string_view::npos)
@@ -303,7 +305,7 @@ void ParseReleaseMetadata(const core::json::Value& release, UpdateCheck& out)
         const std::size_t end = entry.find_first_of("\"'<>?# \t\r\n", start);
         const std::string_view tag =
             entry.substr(start, end == std::string_view::npos ? entry.size() - start : end - start);
-        if (ValidTag(tag))
+        if (accept(tag))
         {
             return tag;
         }
@@ -314,7 +316,7 @@ void ParseReleaseMetadata(const core::json::Value& release, UpdateCheck& out)
         if (slash != std::string_view::npos && slash + 1U < id->size())
         {
             const std::string_view tag = id->substr(slash + 1U);
-            if (ValidTag(tag))
+            if (accept(tag))
             {
                 return tag;
             }
@@ -345,7 +347,7 @@ void ParseReleaseMetadata(const core::json::Value& release, UpdateCheck& out)
         const std::string_view entry = xml.substr(start + 7U, end - (start + 7U));
         pos = end + 8U;
 
-        const auto tag = ExtractAtomEntryTag(entry);
+        const auto tag = ExtractAtomTagMatching(entry, ValidTag);
         if (!tag)
         {
             continue;
@@ -1687,36 +1689,6 @@ SelectGameModuleReleaseObject(const core::json::Value& root, std::string_view ch
     return best;
 }
 
-[[nodiscard]] std::optional<std::string_view>
-ExtractAtomGameModuleTag(std::string_view entry) noexcept
-{
-    constexpr std::string_view kTagMarker = "/releases/tag/";
-    if (const std::size_t marker = entry.find(kTagMarker); marker != std::string_view::npos)
-    {
-        const std::size_t start = marker + kTagMarker.size();
-        const std::size_t end = entry.find_first_of("\"'<>?# \t\r\n", start);
-        const std::string_view tag =
-            entry.substr(start, end == std::string_view::npos ? entry.size() - start : end - start);
-        if (IsGameModuleTag(tag))
-        {
-            return tag;
-        }
-    }
-    if (const auto id = ExtractXmlElement(entry, "<id>", "</id>"))
-    {
-        const std::size_t slash = id->rfind('/');
-        if (slash != std::string_view::npos && slash + 1U < id->size())
-        {
-            const std::string_view tag = id->substr(slash + 1U);
-            if (IsGameModuleTag(tag))
-            {
-                return tag;
-            }
-        }
-    }
-    return std::nullopt;
-}
-
 [[nodiscard]] bool ParseGameModuleReleasesAtom(std::string_view xml, std::string_view channel,
                                                std::string& tag_out, std::string& title_out)
 {
@@ -1740,7 +1712,7 @@ ExtractAtomGameModuleTag(std::string_view entry) noexcept
         const std::string_view entry = xml.substr(start + 7U, end - (start + 7U));
         pos = end + 8U;
 
-        const auto tag = ExtractAtomGameModuleTag(entry);
+        const auto tag = ExtractAtomTagMatching(entry, IsGameModuleTag);
         if (!tag)
         {
             continue;

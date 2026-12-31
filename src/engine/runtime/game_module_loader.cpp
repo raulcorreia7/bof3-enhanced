@@ -400,18 +400,6 @@ constexpr core::SemVerCompareOptions kModuleSemVerCompare{
     .case_insensitive_prerelease = true,
 };
 
-[[nodiscard]] bool IsRegularNonSymlinkFile(const std::filesystem::path& path) noexcept
-{
-    std::error_code ec;
-    const auto status = std::filesystem::symlink_status(path, ec);
-    if (ec || std::filesystem::is_symlink(status) || !std::filesystem::is_regular_file(status))
-    {
-        return false;
-    }
-    const std::uintmax_t size = std::filesystem::file_size(path, ec);
-    return !ec && size > 0U;
-}
-
 void RemoveFileQuietly(const std::filesystem::path& path) noexcept
 {
     if (path.empty())
@@ -420,50 +408,6 @@ void RemoveFileQuietly(const std::filesystem::path& path) noexcept
     }
     std::error_code ec;
     std::filesystem::remove(path, ec);
-}
-
-[[nodiscard]] bool ReplaceFileAtomic(const std::filesystem::path& staged_file,
-                                     const std::filesystem::path& target_file,
-                                     std::string& error_out)
-{
-    std::error_code ec;
-    std::filesystem::rename(staged_file, target_file, ec);
-    if (!ec)
-    {
-        return true;
-    }
-    // On platforms where rename cannot overwrite an existing destination (e.g. Windows),
-    // move the existing file aside and restore it immediately if the swap fails.
-    const std::filesystem::path displaced =
-        target_file.parent_path() / (target_file.filename().string() + ".hotfix-old");
-    RemoveFileQuietly(displaced);
-    std::error_code move_ec;
-    const bool had_target = std::filesystem::exists(target_file, move_ec) && !move_ec;
-    if (had_target)
-    {
-        std::filesystem::rename(target_file, displaced, move_ec);
-        if (move_ec)
-        {
-            error_out = std::format(R"(could not move active game module "{}" aside: {})",
-                                    core::fs::PathUTF8(target_file), move_ec.message());
-            return false;
-        }
-    }
-    ec.clear();
-    std::filesystem::rename(staged_file, target_file, ec);
-    if (ec)
-    {
-        if (had_target)
-        {
-            std::error_code restore_ec;
-            std::filesystem::rename(displaced, target_file, restore_ec);
-        }
-        error_out = std::format(R"(could not swap staged game module into "{}": {})",
-                                core::fs::PathUTF8(target_file), ec.message());
-        return false;
-    }
-    RemoveFileQuietly(displaced);
-    return true;
 }
 
 } // namespace
@@ -581,7 +525,7 @@ GameModuleInstallResult InstallValidatedGameModule(const std::filesystem::path& 
     core::os::MarkFileExecutable(staging_path);
 
     const std::filesystem::path backup_path = GameModuleBackupPath(target_module_path);
-    const bool had_previous = IsRegularNonSymlinkFile(target_module_path);
+    const bool had_previous = core::os::IsRegularNonSymlinkFile(target_module_path);
     if (had_previous)
     {
         const std::filesystem::path backup_tmp =
@@ -598,7 +542,7 @@ GameModuleInstallResult InstallValidatedGameModule(const std::filesystem::path& 
         }
         core::os::MarkFileExecutable(backup_tmp);
         std::string backup_err;
-        if (!ReplaceFileAtomic(backup_tmp, backup_path, backup_err))
+        if (!core::os::ReplaceFileAtomic(backup_tmp, backup_path, backup_err, "game module"))
         {
             RemoveFileQuietly(backup_tmp);
             RemoveFileQuietly(staging_path);
@@ -607,7 +551,7 @@ GameModuleInstallResult InstallValidatedGameModule(const std::filesystem::path& 
         }
     }
     std::string swap_err;
-    if (!ReplaceFileAtomic(staging_path, target_module_path, swap_err))
+    if (!core::os::ReplaceFileAtomic(staging_path, target_module_path, swap_err, "game module"))
     {
         RemoveFileQuietly(staging_path);
         result.message = std::move(swap_err);
@@ -627,7 +571,7 @@ bool RollbackGameModule(const std::filesystem::path& module_path, std::string& e
 {
     error_out.clear();
     const std::filesystem::path backup_path = GameModuleBackupPath(module_path);
-    if (backup_path.empty() || !IsRegularNonSymlinkFile(backup_path))
+    if (backup_path.empty() || !core::os::IsRegularNonSymlinkFile(backup_path))
     {
         error_out = "no valid last-known-good game module backup was found";
         return false;
@@ -677,7 +621,7 @@ GameModuleStartupLoadResult CreateGameModuleSlotWithRollback(std::filesystem::pa
     }
     out.primary_error = primary_error;
     const std::filesystem::path backup_path = GameModuleBackupPath(source_path);
-    if (backup_path.empty() || !IsRegularNonSymlinkFile(backup_path))
+    if (backup_path.empty() || !core::os::IsRegularNonSymlinkFile(backup_path))
     {
         out.error = std::move(primary_error);
         return out;

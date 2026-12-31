@@ -1,3 +1,4 @@
+#include "engine/assets/pack_archive.h"
 #include "engine/core/fs/fs.h"
 #include "engine/core/math/sha256.h"
 #include "engine/layout/hud_layout.h"
@@ -422,6 +423,34 @@ TEST_CASE("mod_store: offline install and remove")
     const auto removed = modding::RemoveInstalledMod("second-wind", mods_dir);
     CHECK(removed.ok);
     CHECK(!std::filesystem::exists(mods_dir / "second-wind.zip"));
+
+    // Malicious Zip-Slip archives must be rejected by both PackArchive::Open and ModStore install.
+    for (const std::string& bad_entry :
+         {std::string("../escape.txt"), std::string("scripts/../../escape.luau"),
+          std::string("/etc/passwd")})
+    {
+        const std::vector<std::byte> slip_bytes = BuildTestPk4WithFiles(
+            "zipslip", {{"mod.toml", "api_version = 1\napi = 1\nid = \"zipslip\"\nname = \"Slip\"\n"
+                                     "version = \"1.0.0\"\n"},
+                        {bad_entry, "pwned"}});
+        CHECK(!slip_bytes.empty());
+        const std::filesystem::path slip_zip = mods_dir / "slip_probe.zip";
+        std::filesystem::create_directories(mods_dir, ec);
+        {
+            std::ofstream out(slip_zip, std::ios::binary);
+            out.write(reinterpret_cast<const char*>(slip_bytes.data()),
+                      static_cast<std::streamsize>(slip_bytes.size()));
+        }
+        CHECK(runtime::PackArchive::Open(slip_zip) == nullptr);
+        std::filesystem::remove(slip_zip, ec);
+
+        modding::StorePackEntry slip_entry = entry;
+        slip_entry.id = "zipslip";
+        slip_entry.bytes = slip_bytes.size();
+        slip_entry.sha256 = core::hash::Sha256::Hex(slip_bytes);
+        CHECK(!modding::InstallModFromBytes(slip_entry, slip_bytes, mods_dir).ok);
+        CHECK(!std::filesystem::exists(mods_dir / "zipslip.zip"));
+    }
 
     std::filesystem::remove_all(mods_dir, ec);
 }

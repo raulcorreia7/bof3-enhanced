@@ -238,6 +238,9 @@ TEST_CASE("mod_manifest: save envelope")
         .disc_sha256 = std::string(64U, 'a'),
         .toggles_digest = ComputeTogglesDigest("vanilla=false leveling=200"),
         .enabled_mods = {"second-wind script 2222", "battle-chain script 1111"},
+        .prototype_digest_sha256 = std::string(64U, 'c'),
+        .prototype_live_diff = {0x42U, 0x50U, 0x47U, 0x44U, 0x01U, 0x00U},
+        .mod_storage = {0x42U, 0x33U, 0x4DU, 0x53U, 0x01U, 0x02U},
     };
     const fs::path slot = dir / "slot_env.b3s";
     std::string err;
@@ -250,6 +253,12 @@ TEST_CASE("mod_manifest: save envelope")
     CHECK(ReadSaveSlotWithEnvelope(slot, reordered, loaded, check, err));
     CHECK(check.status == SaveEnvelopeStatus::Match);
     CHECK(check.warning.empty());
+
+    SaveStateEnvelope decoded_env;
+    CHECK(ReadSaveEnvelope(loaded, decoded_env) == SaveEnvelopeStatus::Match);
+    CHECK(decoded_env.prototype_digest_sha256 == env.prototype_digest_sha256);
+    CHECK(decoded_env.prototype_live_diff == env.prototype_live_diff);
+    CHECK(decoded_env.mod_storage == env.mod_storage);
 
     SaveStateEnvelope many = env;
     for (std::size_t i = 0; i < 2049U; ++i)
@@ -264,11 +273,13 @@ TEST_CASE("mod_manifest: save envelope")
     diff.disc_sha256 = std::string(64U, 'b');
     diff.toggles_digest = ComputeTogglesDigest("vanilla=false leveling=400");
     diff.enabled_mods.clear();
+    diff.prototype_digest_sha256 = std::string(64U, 'd');
     CHECK(ReadSaveSlotWithEnvelope(slot, diff, loaded, check, err));
     CHECK(check.status == SaveEnvelopeStatus::Mismatch);
     CHECK(check.disc_differs);
     CHECK(check.toggles_differ);
     CHECK(check.mods_differ);
+    CHECK(check.prototype_digest_differs);
     CHECK_FALSE(check.warning.empty());
     fs::remove_all(dir);
 }

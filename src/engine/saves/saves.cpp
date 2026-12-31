@@ -594,6 +594,57 @@ void HashDiscFileHead(psx::IDiscSource& disc, std::string_view path, core::hash:
     }
 }
 
+std::string EncodeHex(std::span<const std::uint8_t> bytes)
+{
+    static constexpr char kHex[] = "0123456789abcdef";
+    std::string out;
+    out.reserve(bytes.size() * 2U);
+    for (const std::uint8_t b : bytes)
+    {
+        out.push_back(kHex[(b >> 4U) & 0xFU]);
+        out.push_back(kHex[b & 0xFU]);
+    }
+    return out;
+}
+
+bool DecodeHex(std::string_view text, std::vector<std::uint8_t>& out)
+{
+    if ((text.size() & 1U) != 0U)
+    {
+        return false;
+    }
+    const auto nibble = [](char c) noexcept -> int
+    {
+        if (c >= '0' && c <= '9')
+        {
+            return c - '0';
+        }
+        if (c >= 'a' && c <= 'f')
+        {
+            return 10 + (c - 'a');
+        }
+        if (c >= 'A' && c <= 'F')
+        {
+            return 10 + (c - 'A');
+        }
+        return -1;
+    };
+    out.clear();
+    out.reserve(text.size() / 2U);
+    for (std::size_t i = 0U; i < text.size(); i += 2U)
+    {
+        const int hi = nibble(text[i]);
+        const int lo = nibble(text[i + 1U]);
+        if (hi < 0 || lo < 0)
+        {
+            out.clear();
+            return false;
+        }
+        out.push_back(static_cast<std::uint8_t>((hi << 4) | lo));
+    }
+    return true;
+}
+
 std::string EncodeEnvelope(const SaveStateEnvelope& envelope)
 {
     std::string out = "version=1\n";
@@ -611,6 +662,18 @@ std::string EncodeEnvelope(const SaveStateEnvelope& envelope)
         {
             out += "mod=" + entry + "\n";
         }
+    }
+    if (!envelope.prototype_digest_sha256.empty())
+    {
+        out += "prototype_sha256=" + StripLineBreaks(envelope.prototype_digest_sha256) + "\n";
+    }
+    if (!envelope.prototype_live_diff.empty())
+    {
+        out += "prototype_diff=" + EncodeHex(envelope.prototype_live_diff) + "\n";
+    }
+    if (!envelope.mod_storage.empty())
+    {
+        out += "mod_storage=" + EncodeHex(envelope.mod_storage) + "\n";
     }
     return out;
 }
@@ -640,6 +703,18 @@ bool ApplyEnvelopeLine(std::string_view line, SaveStateEnvelope& out, bool& saw_
     else if (key == "mod")
     {
         out.enabled_mods.emplace_back(val);
+    }
+    else if (key == "prototype_sha256")
+    {
+        out.prototype_digest_sha256 = std::string(val);
+    }
+    else if (key == "prototype_diff")
+    {
+        return DecodeHex(val, out.prototype_live_diff);
+    }
+    else if (key == "mod_storage")
+    {
+        return DecodeHex(val, out.mod_storage);
     }
     return true;
 }
@@ -746,6 +821,9 @@ SaveEnvelopeCheck CompareSaveEnvelope(const SaveStateEnvelope& saved,
     out.toggles_differ = !saved.toggles_digest.empty() && !current.toggles_digest.empty() &&
                          saved.toggles_digest != current.toggles_digest;
     out.mods_differ = saved_mods != current_mods;
+    out.prototype_digest_differs = !saved.prototype_digest_sha256.empty() &&
+                                   !current.prototype_digest_sha256.empty() &&
+                                   saved.prototype_digest_sha256 != current.prototype_digest_sha256;
     std::vector<std::string_view> parts;
     if (out.disc_differs)
     {
@@ -758,6 +836,10 @@ SaveEnvelopeCheck CompareSaveEnvelope(const SaveStateEnvelope& saved,
     if (out.mods_differ)
     {
         parts.emplace_back("enabled mods");
+    }
+    if (out.prototype_digest_differs)
+    {
+        parts.emplace_back("prototype state");
     }
     if (!parts.empty())
     {

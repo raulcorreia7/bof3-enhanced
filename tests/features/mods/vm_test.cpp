@@ -344,7 +344,8 @@ TEST_CASE("modding vm: host libraries absent")
     CHECK((*vm)
               ->Load("absent",
                      "function probe(v)\n"
-                     "  if os or io or debug or math.random or loadstring then return -1 end\n"
+                     "  if os or io or debug or math.random or loadstring or getfenv or setfenv "
+                     "then return -1 end\n"
                      "  return v\n"
                      "end")
               .has_value());
@@ -1804,6 +1805,63 @@ TEST_CASE("modding hardening: O(K) Extend rollback, depth-8 drop counter, and ut
         MESSAGE(err.id, " [", err.stage, "]: ", err.message);
     }
     CHECK(errors.empty());
+}
+
+TEST_CASE("modding live: PrototypeGraph canonical SHA-256 and live diff round-trip")
+{
+    PrototypeGraph base_graph;
+    PrototypeTable herb;
+    herb["price"] = PrototypeValue(std::int64_t{10});
+    herb["name"] = PrototypeValue(std::string("Healing Herb"));
+    base_graph.SeedBase("items", "herb", herb);
+
+    PrototypeTable sword;
+    sword["power"] = PrototypeValue(std::int64_t{12});
+    base_graph.SeedBase("weapons", "iron_sword", sword);
+    base_graph.CaptureBaseSnapshot();
+
+    const std::string base_sha = base_graph.ComputeCanonicalSha256();
+    CHECK(base_sha.size() == 64U);
+    CHECK(base_sha == base_graph.ComputeCanonicalSha256());
+
+    // Mutate: patch existing, add new, remove existing (tombstone).
+    PrototypeTable herb_patch;
+    herb_patch["price"] = PrototypeValue(std::int64_t{25});
+    CHECK(base_graph.Patch("items", "herb", herb_patch).has_value());
+
+    PrototypeTable elixir;
+    elixir["price"] = PrototypeValue(std::int64_t{500});
+    elixir["rare"] = PrototypeValue(true);
+    CHECK(base_graph.Upsert("items", "elixir", elixir).has_value());
+    CHECK(base_graph.Remove("weapons", "iron_sword"));
+
+    const std::string mutated_sha = base_graph.ComputeCanonicalSha256();
+    CHECK(mutated_sha != base_sha);
+
+    const std::vector<std::uint8_t> diff = base_graph.SerializeLiveDiff();
+    CHECK(!diff.empty());
+
+    // Reconstruct a fresh graph from identical base and replay the live diff.
+    PrototypeGraph restored;
+    restored.SeedBase("items", "herb", herb);
+    restored.SeedBase("weapons", "iron_sword", sword);
+    restored.CaptureBaseSnapshot();
+    CHECK(restored.ComputeCanonicalSha256() == base_sha);
+
+    CHECK(restored.ApplyLiveDiff(diff).has_value());
+    CHECK(restored.ComputeCanonicalSha256() == mutated_sha);
+    CHECK(restored.Contains("items", "elixir"));
+    CHECK(restored.IsTombstoned("weapons", "iron_sword"));
+    CHECK(!restored.Contains("weapons", "iron_sword"));
+    if (const PrototypeTable* h = restored.Get("items", "herb"))
+    {
+        CHECK(std::get<std::int64_t>(h->at("price").data) == 25);
+    }
+
+    // Corrupt diff rejected without mutating live graph.
+    const std::array<std::uint8_t, 8> bad_diff = {'B', 'A', 'D', '!', 1, 0, 0, 0};
+    CHECK(!restored.ApplyLiveDiff(bad_diff).has_value());
+    CHECK(restored.ComputeCanonicalSha256() == mutated_sha);
 }
 } // namespace
 } // namespace modding::test

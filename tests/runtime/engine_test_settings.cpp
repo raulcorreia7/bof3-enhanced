@@ -1762,6 +1762,30 @@ void CheckCliOverridesAndConfigPath()
            !loaded_tickets.cheats.enemy_ticket_allow_examine));
     ApplyVanillaSettings(tickets);
     CHECK(tickets.cheats.enemy_action_tickets == runtime::kEnemyTicketModeOff);
+
+    // CLI --lang / --locale and --replay-crash parsing.
+    {
+        std::array<const char*, 5> argv = {"bof3", "--lang", "fr", "--replay-crash",
+                                           "crash/bundle"};
+        const Options parsed =
+            ParseOptions(static_cast<int>(argv.size()), const_cast<char**>(argv.data()));
+        CHECK(parsed.parse_error.empty());
+        CHECK(parsed.lang == "fr");
+        CHECK(parsed.replay_crash == fs::path("crash/bundle"));
+    }
+    {
+        std::array<const char*, 3> argv = {"bof3", "--locale", "ja-JP"};
+        const Options parsed =
+            ParseOptions(static_cast<int>(argv.size()), const_cast<char**>(argv.data()));
+        CHECK(parsed.parse_error.empty());
+        CHECK(parsed.lang == "ja-JP");
+    }
+    {
+        std::array<const char*, 3> argv = {"bof3", "--lang", ""};
+        const Options parsed =
+            ParseOptions(static_cast<int>(argv.size()), const_cast<char**>(argv.data()));
+        CHECK(!parsed.parse_error.empty());
+    }
 }
 
 } // namespace runtime::test

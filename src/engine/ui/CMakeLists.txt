@@ -103,7 +103,7 @@ if(UI_HAS_RMLUI AND TARGET RmlUi::Core)
     target_link_libraries(ui_provider PRIVATE RmlUi::Core)
     target_compile_definitions(ui_provider PRIVATE UI_HAS_RMLUI=1)
 endif()
-bof3_reuse_pch(ui_toolkit ui_provider)
+set_target_properties(ui_provider PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 # UI screens: overlay, settings pages, views, pocket guide, and screen-bound text layer.
 set(BOF3_UI_SCREEN_SHARED_SOURCES
@@ -182,9 +182,13 @@ function(bof3_define_shared_ui_module)
     target_sources(ui_overlay_module PRIVATE
         "${PROJECT_SOURCE_DIR}/src/engine/ui/screens/ui_module_entry.cpp"
         $<TARGET_OBJECTS:ui_screens_obj>
+        $<TARGET_OBJECTS:ui_provider>
     )
     target_include_directories(ui_overlay_module PRIVATE "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/sdk")
     target_link_libraries(ui_overlay_module PRIVATE $<COMPILE_ONLY:ui_screens> $<COMPILE_ONLY:tomlpp> scaling project_warnings)
+    if(UI_HAS_RMLUI AND TARGET RmlUi::Core)
+        target_link_libraries(ui_overlay_module PRIVATE RmlUi::Core)
+    endif()
     bof3_strip_release(ui_overlay_module)
     bof3_configure_shared_module(ui_overlay_module ALLOW_UNDEFINED ENGINE "${ARG_ENGINE}" OUTPUT_NAME ui_overlay)
 endfunction()

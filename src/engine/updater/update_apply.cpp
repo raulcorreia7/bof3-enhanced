@@ -646,60 +646,6 @@ void MarkExecutable(const std::filesystem::path& path)
 
 namespace
 {
-[[nodiscard]] bool IsRegularFileNonSymlink(const std::filesystem::path& path) noexcept
-{
-    std::error_code ec;
-    const auto status = std::filesystem::symlink_status(path, ec);
-    if (ec || std::filesystem::is_symlink(status) || !std::filesystem::is_regular_file(status))
-    {
-        return false;
-    }
-    const std::uintmax_t size = std::filesystem::file_size(path, ec);
-    return !ec && size > 0U;
-}
-
-[[nodiscard]] bool AtomicSwapRegularFile(const std::filesystem::path& staged_file,
-                                         const std::filesystem::path& target_file,
-                                         std::string& error_out)
-{
-    std::error_code ec;
-    std::filesystem::rename(staged_file, target_file, ec);
-    if (!ec)
-    {
-        return true;
-    }
-    const std::filesystem::path displaced =
-        target_file.parent_path() / (target_file.filename().string() + ".hotfix-old");
-    RemoveQuietly(displaced);
-    std::error_code move_ec;
-    const bool had_target = std::filesystem::exists(target_file, move_ec) && !move_ec;
-    if (had_target)
-    {
-        std::filesystem::rename(target_file, displaced, move_ec);
-        if (move_ec)
-        {
-            error_out = std::format(R"(could not move active file "{}" aside: {})",
-                                    core::fs::PathUTF8(target_file), move_ec.message());
-            return false;
-        }
-    }
-    ec.clear();
-    std::filesystem::rename(staged_file, target_file, ec);
-    if (ec)
-    {
-        if (had_target)
-        {
-            std::error_code restore_ec;
-            std::filesystem::rename(displaced, target_file, restore_ec);
-        }
-        error_out = std::format(R"(could not install staged file "{}": {})",
-                                core::fs::PathUTF8(target_file), ec.message());
-        return false;
-    }
-    RemoveQuietly(displaced);
-    return true;
-}
-
 [[nodiscard]] GameModuleHotfixResult HotfixFailure(std::string message, std::string version = {},
                                                    std::string sha256 = {})
 {
@@ -732,7 +678,7 @@ bool InstallGameModuleFileAtomic(const std::filesystem::path& candidate_module_p
         error_out = "invalid game module hotfix install arguments";
         return false;
     }
-    if (!IsRegularFileNonSymlink(candidate_module_path))
+    if (!core::os::IsRegularNonSymlinkFile(candidate_module_path))
     {
         error_out = "staged game module candidate is missing or invalid";
         return false;
@@ -760,7 +706,7 @@ bool InstallGameModuleFileAtomic(const std::filesystem::path& candidate_module_p
     }
     MarkExecutable(staging_path);
 
-    const bool had_previous = IsRegularFileNonSymlink(target_path);
+    const bool had_previous = core::os::IsRegularNonSymlinkFile(target_path);
     if (had_previous)
     {
         const std::filesystem::path backup_tmp = clean_install / (target_name + ".previous.tmp");
@@ -774,19 +720,19 @@ bool InstallGameModuleFileAtomic(const std::filesystem::path& candidate_module_p
             return false;
         }
         MarkExecutable(backup_tmp);
-        if (!AtomicSwapRegularFile(backup_tmp, backup_path, error_out))
+        if (!core::os::ReplaceFileAtomic(backup_tmp, backup_path, error_out))
         {
             RemoveQuietly(backup_tmp);
             RemoveQuietly(staging_path);
             return false;
         }
     }
-    if (!AtomicSwapRegularFile(staging_path, target_path, error_out))
+    if (!core::os::ReplaceFileAtomic(staging_path, target_path, error_out))
     {
         RemoveQuietly(staging_path);
         return false;
     }
-    if (!notice_source_path.empty() && IsRegularFileNonSymlink(notice_source_path))
+    if (!notice_source_path.empty() && core::os::IsRegularNonSymlinkFile(notice_source_path))
     {
         const std::filesystem::path notice_tmp = clean_install / "NOTICE-game.hotfix-new";
         RemoveQuietly(notice_tmp);
@@ -796,7 +742,7 @@ bool InstallGameModuleFileAtomic(const std::filesystem::path& candidate_module_p
         if (!notice_ec)
         {
             std::string notice_err;
-            if (!AtomicSwapRegularFile(notice_tmp, clean_install / "NOTICE-game", notice_err))
+            if (!core::os::ReplaceFileAtomic(notice_tmp, clean_install / "NOTICE-game", notice_err))
             {
                 RemoveQuietly(notice_tmp);
             }

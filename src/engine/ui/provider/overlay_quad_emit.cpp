@@ -17,11 +17,7 @@ namespace
 #include "overlay_skin_rcss.inc"
 #include "settings_overlay_rml.inc"
 
-constexpr float kInvByte = 1.0F / 255.0F;
-constexpr std::size_t kRgbaStride = 4U;
-constexpr std::size_t kRgbaAlphaOffset = 3U;
 constexpr std::size_t kVerticesPerTriangle = 3U;
-constexpr long kMaxChannelLong = 255L;
 constexpr float kMinDpRatio = 0.25F;
 constexpr float kMaxDpRatio = 8.0F;
 constexpr float kMaxClientExtent = 32768.0F;
@@ -37,52 +33,6 @@ constexpr float kMaxClientExtent = 32768.0F;
 {
     return (extent > 0.0F && std::isfinite(extent)) ? std::clamp(extent, 1.0F, kMaxClientExtent)
                                                     : 1.0F;
-}
-
-[[nodiscard]] Color32 UnpremultiplyVertexColor(const OverlayVertex& v) noexcept
-{
-    const float a = static_cast<float>(v.a) * kInvByte;
-    if (a <= 0.0F)
-    {
-        return Rgba32(0U, 0U, 0U, 0U);
-    }
-    const float inv_a = 1.0F / a;
-    const auto ch = [inv_a](std::uint8_t raw) -> std::uint8_t
-    {
-        const float val = std::min(1.0F, (static_cast<float>(raw) * kInvByte) * inv_a);
-        return static_cast<std::uint8_t>(
-            std::clamp(std::lround(val * 255.0F), 0L, kMaxChannelLong));
-    };
-    return Rgba32(ch(v.r), ch(v.g), ch(v.b), v.a);
-}
-
-[[nodiscard]] std::vector<std::uint8_t> UnpremultiplyRgba(const OverlayTexture& tex)
-{
-    std::vector<std::uint8_t> out(tex.rgba.size(), 0U);
-    for (std::size_t i = 0U; i + kRgbaAlphaOffset < tex.rgba.size(); i += kRgbaStride)
-    {
-        const std::uint8_t a = tex.rgba[i + kRgbaAlphaOffset];
-        if (a == 0U)
-        {
-            continue;
-        }
-        if (a == 255U)
-        {
-            for (std::size_t c = 0U; c < kRgbaStride; ++c)
-            {
-                out[i + c] = tex.rgba[i + c];
-            }
-            continue;
-        }
-        const float inv_a = 255.0F / static_cast<float>(a);
-        for (std::size_t c = 0U; c < kRgbaAlphaOffset; ++c)
-        {
-            out[i + c] = static_cast<std::uint8_t>(std::clamp(
-                std::lround(static_cast<float>(tex.rgba[i + c]) * inv_a), 0L, kMaxChannelLong));
-        }
-        out[i + kRgbaAlphaOffset] = a;
-    }
-    return out;
 }
 
 } // namespace
@@ -151,14 +101,12 @@ TextureHandle OverlayTextureCache::Resolve(Backend& backend, const OverlayTextur
         {
             backend.DestroyTexture(entry.handle);
         }
-        const std::vector<std::uint8_t> straight = UnpremultiplyRgba(tex);
-        entry.handle = backend.CreateTextureRgba8(tex.width, tex.height, straight, filter, wrap);
+        entry.handle = backend.CreateTextureRgba8(tex.width, tex.height, tex.rgba, filter, wrap);
         entry.revision = tex.revision;
         return entry.handle;
     }
-    const std::vector<std::uint8_t> straight = UnpremultiplyRgba(tex);
     const TextureHandle handle =
-        backend.CreateTextureRgba8(tex.width, tex.height, straight, filter, wrap);
+        backend.CreateTextureRgba8(tex.width, tex.height, tex.rgba, filter, wrap);
     if (handle != kInvalidTexture)
     {
         m_entries.push_back(Entry{
@@ -265,7 +213,7 @@ void EmitOverlayFrameToBackend(const OverlayFrameOutput& overlay_frame, Backend&
                 .y = (src.y + cmd.translate_y) * inv_dp,
                 .u = src.u,
                 .v = src.v,
-                .col = UnpremultiplyVertexColor(src),
+                .col = Rgba32(src.r, src.g, src.b, src.a),
             });
         }
         indices.assign(overlay_frame.indices.begin() +
@@ -273,7 +221,8 @@ void EmitOverlayFrameToBackend(const OverlayFrameOutput& overlay_frame, Backend&
                        overlay_frame.indices.begin() +
                            static_cast<std::ptrdiff_t>(cmd.index_offset + cmd.index_count));
         const TextureHandle tex = cmd.texture_id != 0U ? find_tex(cmd.texture_id) : kInvalidTexture;
-        backend.AddIndexedTriangles(verts, indices, tex);
+        backend.AddIndexedTriangles(verts, indices, tex,
+                                    platform::gfx::UI2dBlendMode::Premultiplied);
 
         if (clipped)
         {

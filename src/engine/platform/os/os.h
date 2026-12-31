@@ -329,6 +329,10 @@ void MarkFileExecutable(const std::filesystem::path& path) noexcept;
 [[nodiscard]] std::filesystem::path
 ResolveBundledSharedLibraryPath(const std::filesystem::path& executable_path,
                                 std::string_view stem);
+[[nodiscard]] bool IsRegularNonSymlinkFile(const std::filesystem::path& path) noexcept;
+[[nodiscard]] bool ReplaceFileAtomic(const std::filesystem::path& staged_file,
+                                     const std::filesystem::path& target_file,
+                                     std::string& error_out, std::string_view file_label = "file");
 
 } // namespace core::os
 

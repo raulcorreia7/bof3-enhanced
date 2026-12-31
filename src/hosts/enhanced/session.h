@@ -3,6 +3,7 @@
 #include "compat/psx/memcard/memcard.h"
 #include "engine/achievements/probe.h"
 #include "engine/cheats/cheats.h"
+#include "engine/core/enhancement_policy.h"
 #include "engine/dev/hot_reload.h"
 #include "engine/diagnostics/audio_recorder.h"
 #include "engine/diagnostics/observe.h"
@@ -488,6 +489,7 @@ void ReportMissingBodies(const runtime::OverlayRegistry& overlays, bool list);
 void FatalSessionError(const Session& app, std::string_view sentence);
 void ApplyGameFixes(const Session& app);
 void ApplySessionRules(const Session& app);
+[[nodiscard]] core::EnhancementPolicy SessionPolicy(const Session& app) noexcept;
 [[nodiscard]] bool SessionAssistsLocked(const Session& app) noexcept;
 void SyncSessionAssistPolicy(Session& app);
 bool OpenCardSave(Session& app);

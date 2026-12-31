@@ -308,6 +308,13 @@ struct ScriptSession::Impl final : public modding::IModActions
     [[nodiscard]] std::vector<std::byte> SerializeModStorage() const;
     bool RestoreModStorage(std::span<const std::byte> blob);
 
+    [[nodiscard]] PrototypeGraph* Prototypes() noexcept { return m_runtime.Prototypes(); }
+
+    [[nodiscard]] const PrototypeGraph* Prototypes() const noexcept
+    {
+        return m_runtime.Prototypes();
+    }
+
     [[nodiscard]] bool Visible() const
     {
         return !m_draw.empty() || !m_retained_layers.empty() || !m_toasts.empty();
@@ -1935,6 +1942,24 @@ std::vector<std::byte> ScriptSession::SerializeModStorage() const
 bool ScriptSession::RestoreModStorage(std::span<const std::byte> blob)
 {
     return m_impl->RestoreModStorage(blob);
+}
+
+std::string ScriptSession::PrototypeDigestSha256() const
+{
+    const PrototypeGraph* g = m_impl->Prototypes();
+    return g != nullptr ? g->ComputeCanonicalSha256() : std::string{};
+}
+
+std::vector<std::uint8_t> ScriptSession::SerializePrototypeLiveDiff() const
+{
+    const PrototypeGraph* g = m_impl->Prototypes();
+    return g != nullptr ? g->SerializeLiveDiff() : std::vector<std::uint8_t>{};
+}
+
+bool ScriptSession::RestorePrototypeLiveDiff(std::span<const std::uint8_t> blob)
+{
+    PrototypeGraph* g = m_impl->Prototypes();
+    return blob.empty() || (g != nullptr && g->ApplyLiveDiff(blob).has_value());
 }
 
 bool ScriptSession::Visible() const

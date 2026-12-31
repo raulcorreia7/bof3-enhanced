@@ -37,6 +37,7 @@ struct NativeCmd
     platform::GpuTextureHandle custom_tex{};
     TextureHandle managed_tex = kInvalidTexture;
     bool uses_atlas = false;
+    platform::gfx::UI2dBlendMode blend = platform::gfx::UI2dBlendMode::Straight;
 };
 
 struct NativeDrawList
@@ -53,8 +54,10 @@ struct NativeDrawList
 
     void Reset(Vec2 display_size, Vec2 white);
     [[nodiscard]] Rect CurrentClip() const noexcept;
-    NativeCmd& AcquireCmd(platform::GpuTextureHandle custom_tex,
-                          TextureHandle managed_tex = kInvalidTexture, bool uses_atlas = false);
+    NativeCmd&
+    AcquireCmd(platform::GpuTextureHandle custom_tex, TextureHandle managed_tex = kInvalidTexture,
+               bool uses_atlas = false,
+               platform::gfx::UI2dBlendMode blend = platform::gfx::UI2dBlendMode::Straight);
     void PushQuad(Vec2 p0, Vec2 p1, Vec2 uv0, Vec2 uv1, Color32 c0, Color32 c1, Color32 c2,
                   Color32 c3, platform::GpuTextureHandle custom_tex = {},
                   TextureHandle managed_tex = kInvalidTexture, bool uses_atlas = false);

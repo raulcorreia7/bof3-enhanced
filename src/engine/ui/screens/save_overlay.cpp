@@ -231,6 +231,10 @@ void NotifyLoadedSlot(OverlayState& ov, int slot, const std::filesystem::path& p
         }
         if (env_status == SaveEnvelopeStatus::Match)
         {
+            if (ov.cfg.host.restore_save_envelope)
+            {
+                ov.cfg.host.restore_save_envelope(saved);
+            }
             const SaveEnvelopeCheck check = CompareSaveEnvelope(saved, ov.cfg.host.save_envelope());
             if (check.status == SaveEnvelopeStatus::Mismatch)
             {

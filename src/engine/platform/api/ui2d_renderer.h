@@ -24,6 +24,12 @@ enum class UITexFilter : std::uint8_t
     PixelArtAA = 2,
 };
 
+enum class UI2dBlendMode : std::uint8_t
+{
+    Straight = 0,
+    Premultiplied = 1,
+};
+
 struct UI2dDrawCmd
 {
     float clip_x0 = 0.0F;
@@ -38,6 +44,7 @@ struct UI2dDrawCmd
     float tex_h = 0.0F;
     UITexFilter filter = UITexFilter::Linear;
     bool repeat = false;
+    UI2dBlendMode blend = UI2dBlendMode::Straight;
 };
 
 struct UI2dSubRect
