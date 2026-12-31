@@ -62,12 +62,14 @@ public:
 
     StreamResponse Finish() override
     {
+#if defined(__EMSCRIPTEN_PTHREADS__)
         if (!emscripten_is_main_browser_thread())
         {
             std::unique_lock lock{m_mutex};
             m_cv.wait(lock, [this] { return m_done; });
         }
         else
+#endif
         {
             while (!IsDone())
             {
@@ -90,6 +92,21 @@ private:
             std::scoped_lock lock{m_mutex};
             m_done = true;
         }
+        m_cv.notify_all();
+    }
+
+    void AbortFetch(const char* reason)
+    {
+        {
+            std::scoped_lock lock{m_mutex};
+            if (m_response.error.empty())
+            {
+                m_response.error = reason != nullptr ? reason : "Browser fetch aborted";
+            }
+            m_response.body.clear();
+            m_done = true;
+        }
+        Close();
         m_cv.notify_all();
     }
 
@@ -118,7 +135,7 @@ private:
         if (fetch->status != (self.m_range ? 206 : 200) || length > kMaxHTTPHeaderBytes ||
             (fetch->responseUrl && std::string_view(fetch->responseUrl) != fetch->url))
         {
-            self.Close();
+            self.AbortFetch("Unexpected browser fetch status or redirect");
             return;
         }
         std::vector<char> raw(length + 1U);
@@ -144,7 +161,7 @@ private:
         emscripten_fetch_free_unpacked_response_headers(headers);
         if (self.m_range && (encoded || self.m_response.content_range.empty()))
         {
-            self.Close();
+            self.AbortFetch("Browser fetch missing identity Content-Range");
         }
     }
 
@@ -155,7 +172,7 @@ private:
         if ((self.m_cancelled && self.m_cancelled()) ||
             fetch->numBytes > self.m_limit - body.size())
         {
-            self.Close();
+            self.AbortFetch("Browser fetch cancelled or exceeded limit");
             return;
         }
         if (fetch->numBytes)

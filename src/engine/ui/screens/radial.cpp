@@ -396,7 +396,7 @@ constexpr auto kCommandTable = std::to_array<CommandSpec>({
      }},
 });
 
-constexpr bool SaveStateCommand(OverlayCommand cmd) noexcept
+[[maybe_unused]] constexpr bool SaveStateCommand(OverlayCommand cmd) noexcept
 {
     return cmd == OverlayCommand::SaveActiveSlot || cmd == OverlayCommand::LoadActiveSlot ||
            cmd == OverlayCommand::PrevSlot || cmd == OverlayCommand::NextSlot ||

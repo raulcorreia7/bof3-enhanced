@@ -154,6 +154,9 @@ elseif(IOS OR EMSCRIPTEN)
         PRIVATE
             app_session machine video_sdl host_io ${_bof3_psx_link} SDL3::SDL3 project_warnings
     )
+    if(BOF3_SIM)
+        target_link_libraries(bof3-enhanced PRIVATE sim)
+    endif()
     if(EMSCRIPTEN)
         bof3_configure_wasm_executable(bof3-enhanced BROWSER)
     endif()

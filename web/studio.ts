@@ -1,4 +1,14 @@
-import { BlockCache, fromPort, httpURL, local, nativeDisc, remote, type Source, type StreamFS } from "./sources.js";
+import {
+  BlockCache,
+  fromPort,
+  fromWindow,
+  httpURL,
+  local,
+  nativeDisc,
+  remote,
+  type Source,
+  type StreamFS,
+} from "./sources.js";
 import { resolveDiscMount, sanitizeArchivePath, type Staged } from "./archive_extractor.js";
 import { type Bytes, loadSourcesToml } from "./sources.js";
 
@@ -15,8 +25,28 @@ export interface Runtime {
     syncfs(populate: boolean, done: (error: unknown) => void): void;
   };
   IDBFS: unknown;
+  HEAPU8?: Uint8Array;
+  UTF8ToString?(ptr: number): string;
+  addRunDependency?(id: string): void;
+  removeRunDependency?(id: string): void;
   SDL3?: { audioContext?: AudioContext };
   _engine_native_http?: () => number;
+  _engine_web_set_paused?: (paused: number) => void;
+  _engine_web_is_paused?: () => number;
+  _engine_web_reset?: () => void;
+  _engine_web_set_turbo?: (factor: number) => void;
+  _engine_web_set_muted?: (muted: number) => void;
+  _engine_web_set_volume?: (volume: number) => void;
+  _engine_web_quick_save?: (slot: number) => number;
+  _engine_web_quick_load?: (slot: number) => number;
+  _engine_web_set_preset?: (presetPtr: number) => void;
+  _engine_web_set_aspect?: (aspectPtr: number) => void;
+  _engine_web_set_virtual_pad?: (buttons: number) => void;
+  _engine_web_capture_rgba?: () => number;
+  _engine_web_capture_width?: () => number;
+  _engine_web_capture_height?: () => number;
+  _engine_web_get_telemetry?: () => number;
+  ccall?(name: string, returnType: string | null, argTypes: string[], args: unknown[]): unknown;
   bof3Streaming?: () => Promise<number> | undefined;
   callMain(args: string[]): number | undefined;
   arguments: string[];
@@ -26,6 +56,65 @@ export interface Runtime {
   preRun: (() => void)[];
   onRuntimeInitialized(): void;
   onAbort?(reason: unknown): void;
+}
+
+export interface EngineTelemetry {
+  fps: number;
+  frameMs: number;
+  gpuName: string;
+  renderer: string;
+  vsyncs: number;
+  frames: number;
+  paused: boolean;
+  turbo: number;
+  muted: boolean;
+  volume: number;
+}
+
+export function readEngineTelemetry(runtime: Runtime): EngineTelemetry | null {
+  if (!runtime._engine_web_get_telemetry || !runtime.UTF8ToString) return null;
+  try {
+    const ptr = runtime._engine_web_get_telemetry();
+    if (!ptr) return null;
+    const raw = runtime.UTF8ToString(ptr);
+    if (!raw) return null;
+    return JSON.parse(raw) as EngineTelemetry;
+  } catch {
+    return null;
+  }
+}
+
+export function captureRuntimePng(
+  runtime: Runtime,
+  canvas: HTMLCanvasElement,
+): Promise<Blob | null> {
+  if (
+    runtime._engine_web_capture_rgba &&
+    runtime._engine_web_capture_width &&
+    runtime._engine_web_capture_height &&
+    runtime.HEAPU8
+  ) {
+    try {
+      const ptr = runtime._engine_web_capture_rgba();
+      const width = runtime._engine_web_capture_width();
+      const height = runtime._engine_web_capture_height();
+      if (ptr && width > 0 && height > 0) {
+        const bytes = new Uint8ClampedArray(width * height * 4);
+        bytes.set(runtime.HEAPU8.subarray(ptr, ptr + width * height * 4));
+        const off = document.createElement("canvas");
+        off.width = width;
+        off.height = height;
+        const ctx = off.getContext("2d");
+        if (ctx) {
+          ctx.putImageData(new ImageData(bytes, width, height), 0, 0);
+          return new Promise<Blob | null>((resolve) => off.toBlob(resolve, "image/png"));
+        }
+      }
+    } catch {
+      // Fall through to canvas.toBlob.
+    }
+  }
+  return new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
 }
 
 // callMain returns during an Asyncify unwind. Only the completed boot can report success.
@@ -81,6 +170,11 @@ interface Manifest {
   assets?: { pack: string; path: string }[];
   state?: { size: number } | null;
 }
+interface WindowTransport {
+  parent: Window;
+  origin: string;
+  hostWindow?: Pick<Window, "addEventListener" | "removeEventListener">;
+}
 
 function safe(name: string) {
   const path = sanitizeArchivePath(name);
@@ -103,13 +197,20 @@ export function validateInputs(inputs: Inputs) {
   if (disc.name) safe(disc.name);
 }
 
+const PRESET_ALIASES: Record<string, string> = {
+  balanced: "enhanced",
+  classic: "vanilla",
+  retro: "vanilla",
+};
+
 export function launchOptions(scene: Scene) {
   const args: string[] = [];
   if (scene.preset) {
-    if (["vanilla", "enhanced", "smooth", "steam-deck", "modern-hd"].includes(scene.preset)) {
-      args.push("--preset", scene.preset);
-    } else if (["crisp_hd", "hd2d", "hd2d_plus", "diorama", "custom"].includes(scene.preset)) {
-      args.push("--set", "video.scene_preset=" + scene.preset);
+    const normalized = PRESET_ALIASES[scene.preset] ?? scene.preset;
+    if (["vanilla", "enhanced", "smooth", "steam-deck", "modern-hd"].includes(normalized)) {
+      args.push("--preset", normalized);
+    } else if (["crisp_hd", "hd2d", "hd2d_plus", "diorama", "custom"].includes(normalized)) {
+      args.push("--set", "video.scene_preset=" + normalized);
     } else throw new Error("Invalid preset");
   }
   if (scene.aspect) {
@@ -119,6 +220,7 @@ export function launchOptions(scene: Scene) {
     args.push("--widescreen", scene.aspect === "4:3" ? "off" : scene.aspect);
   }
   for (const [key, value] of Object.entries({ ...scene.videoSettings, ...scene.settings })) {
+    if (key === "renderer" || value === undefined || value === null) continue;
     if (
       !/^(?:(?:video|display|audio)\.)?[a-z][a-z0-9_]*$/.test(key) ||
       !["number", "boolean", "string"].includes(typeof value) || !/^[\w.:-]{1,100}$/.test(String(value))
@@ -140,10 +242,19 @@ export function preview(scene: Scene) {
     ["preview_area", scene.area],
   ] as const;
   for (const [key, value] of choices) {
-    if (value == null) continue;
-    const match = /^(?:(?:area|fight|battle|encounter)[_/])?(\d+)$/i.exec(String(value));
+    if (value == null || value === "") continue;
+    const raw = String(value);
+    if (/[\r\n\x00-\x1f]/.test(raw)) {
+      throw new Error("Scene requires a snapshot or numeric catalog ID");
+    }
+    const match = /^(?:(?:area|fight|battle|encounter)[_/])?(\d+)$/i.exec(raw);
+    if (!match) {
+      // Studio metadata often passes human-readable track slugs (e.g. "chrysm-lasers").
+      if (/^[a-zA-Z0-9][a-zA-Z0-9._/-]*$/.test(raw)) continue;
+      throw new Error("Scene requires a snapshot or numeric catalog ID");
+    }
     if (
-      !match || Number(match[1]) > 0x7fffffff ||
+      Number(match[1]) > 0x7fffffff ||
       (Number(match[1]) === 0 && !["preview_area", "preview_aura"].includes(key))
     ) throw new Error("Scene requires a snapshot or numeric catalog ID");
     return key + " = " + Number(match[1]) + "\n";
@@ -161,6 +272,7 @@ function resource(
   entry: Entry,
   kind: string,
   port: MessagePort | undefined,
+  windowTransport: WindowTransport | undefined,
   signal: AbortSignal,
 ): Source | Promise<Source> {
   if (entry.handle) return entry.handle.getFile().then(local);
@@ -169,8 +281,29 @@ function resource(
     return local(new Blob([entry.bytes]));
   }
   if (entry.url) return remote(entry.url, signal, entry.size);
-  if (!port) throw new Error("Missing Studio byte reader");
-  return fromPort(port, kind, entry.name, entry.size, signal);
+  if (port) return fromPort(port, kind, entry.name, entry.size, signal);
+  if (windowTransport) {
+    return fromWindow(
+      windowTransport.parent,
+      windowTransport.origin,
+      kind,
+      entry.name,
+      entry.size,
+      signal,
+      windowTransport.hostWindow,
+    );
+  }
+  throw new Error("Missing Studio byte reader");
+}
+
+function isStudioDiscUrl(url: string | undefined): boolean {
+  if (!url) return false;
+  try {
+    const parsed = new URL(httpURL(url));
+    return parsed.pathname === "/api/v1/disc/range" || parsed.pathname === "/api/v1/disc/bin";
+  } catch {
+    return false;
+  }
 }
 
 export async function mountInputs(
@@ -180,6 +313,7 @@ export async function mountInputs(
   scene: Scene,
   cache: BlockCache,
   signal: AbortSignal,
+  windowTransport?: WindowTransport,
 ) {
   validateInputs(inputs);
   const fs = runtime.FS;
@@ -193,18 +327,22 @@ export async function mountInputs(
   }
   let state = scene.state ? new Uint8Array(scene.state) : null;
   let stateUrl = scene.stateUrl;
-  const server = inputs.serverUrl ??
-    (stateUrl?.includes("/api/v1/slices/") ? new URL(httpURL(stateUrl)).origin : undefined);
+  const inferredServer = isStudioDiscUrl(disc.url)
+    ? new URL(httpURL(disc.url!)).origin
+    : stateUrl?.includes("/api/v1/slices/")
+    ? new URL(httpURL(stateUrl)).origin
+    : undefined;
+  const server = inputs.serverUrl ?? inferredServer;
   const useServer = disc.kind === "none" || server !== undefined;
   const api = useServer ? new URL("/api/v1/", server ? httpURL(server) : location.origin).href : "";
   let manifest: Manifest | undefined;
   let info: { total_bytes: number; sector_size: number; etag: string; cue_text?: string } | undefined;
   if (useServer) {
     const health = await (await get(api + "health", signal)).json();
-    if (!health.ok || (disc.kind === "none" && health.disc === false)) {
+    if (!health.ok || ((disc.kind === "none" || isStudioDiscUrl(disc.url)) && health.disc === false)) {
       throw new Error("Studio disc unavailable");
     }
-    if (disc.kind === "none" && !runtime._engine_native_http) {
+    if ((disc.kind === "none" || isStudioDiscUrl(disc.url)) && !runtime._engine_native_http) {
       const response = await fetch(api + "disc/info", {
         signal,
         credentials: "omit",
@@ -226,9 +364,21 @@ export async function mountInputs(
       const id = scene.sliceId.replace(/[:/]/g, "-");
       if (!/^[\w.-]+$/.test(safe(id))) throw new Error("Invalid slice ID");
       const base = api + "slices/" + encodeURIComponent(id) + "/";
-      manifest = await (await get(base + "manifest", signal)).json() as Manifest;
-      if (manifest.id !== id) throw new Error("Unexpected slice manifest");
-      stateUrl = manifest.state ? base + "state" : undefined;
+      const manifestResp = await fetch(httpURL(base + "manifest"), {
+        signal,
+        credentials: "omit",
+        redirect: "error",
+      });
+      if (manifestResp.ok) {
+        manifest = await manifestResp.json() as Manifest;
+        if (manifest.id !== id) throw new Error("Unexpected slice manifest");
+        stateUrl = manifest.state ? base + "state" : undefined;
+      } else if (manifestResp.status === 404 || manifestResp.status === 400) {
+        // Sliceless server or track without a saved state: fall back cleanly to normal/sim boot.
+        stateUrl = undefined;
+      } else {
+        throw new Error("Studio HTTP " + manifestResp.status);
+      }
     }
   }
 
@@ -268,7 +418,7 @@ export async function mountInputs(
     }
   } else {
     for (const file of disc.files ?? [disc]) {
-      await stage(file, "disc", await resource(file, "disc", port, signal));
+      await stage(file, "disc", await resource(file, "disc", port, windowTransport, signal));
     }
   }
   if (!args.includes("--disc-url")) {
@@ -283,7 +433,7 @@ export async function mountInputs(
     ]] as const
   ) {
     for (const entry of entries ?? []) {
-      await stage(entry, kind, await resource(entry, kind, port, signal));
+      await stage(entry, kind, await resource(entry, kind, port, windowTransport, signal));
     }
   }
 
@@ -311,7 +461,18 @@ export async function mountInputs(
     args.push("--mod", id);
   }
   if (inputs.assets?.length) args.push("--asset-pack", "/assets");
-  if (!state && stateUrl) state = new Uint8Array(await (await get(stateUrl, signal)).arrayBuffer());
+  if (!state && stateUrl) {
+    const stateResp = await fetch(httpURL(stateUrl), {
+      signal,
+      credentials: "omit",
+      redirect: "error",
+    });
+    if (stateResp.ok) {
+      state = new Uint8Array(await stateResp.arrayBuffer());
+    } else if (stateResp.status !== 404 && stateResp.status !== 400) {
+      throw new Error("Studio HTTP " + stateResp.status);
+    }
+  }
   if (state) {
     if (!state.length || manifest?.state && state.length !== manifest.state.size) {
       throw new Error("Invalid snapshot size");
@@ -330,17 +491,19 @@ export async function mountInputs(
 
 type Send = (type: string, fields?: object) => void;
 
-function session(scriptURL: string, send: Send) {
+function session(scriptURL: string, send: Send, windowTransport: WindowTransport) {
   const frame = document.createElement("iframe");
   frame.title = "Game";
   document.body.append(frame);
   const win = frame.contentWindow!;
   const doc = win.document;
   const canvas = doc.createElement("canvas");
+  // SDL3 Emscripten queries "#canvas" by default; omitting id breaks WebGL and SoftwareVideo.
+  canvas.id = "canvas";
   canvas.width = 640;
   canvas.height = 480;
   canvas.style.cssText = "width:100%;height:100%;object-fit:contain;display:block";
-  doc.body.style.cssText = "margin:0;height:100vh;overflow:hidden";
+  doc.body.style.cssText = "margin:0;height:100vh;overflow:hidden;background:#000";
   canvas.tabIndex = 0;
   canvas.oncontextmenu = (event) => event.preventDefault();
   doc.body.append(canvas);
@@ -348,14 +511,33 @@ function session(scriptURL: string, send: Send) {
   const controller = new AbortController();
   const signal = controller.signal;
   const script = doc.createElement("script");
-  const runtime = win.Module = { canvas, noInitialRun: true } as Runtime;
+  const runtime = win.Module = {
+    canvas,
+    noInitialRun: true,
+    print: () => {},
+    printErr: (text: string) => {
+      if (/\b(?:ERROR|FATAL)\b/i.test(text)) console.error(text);
+    },
+  } as unknown as Runtime;
   const ready = new Promise<void>((resolve, reject) => {
     runtime.onRuntimeInitialized = resolve;
     runtime.onAbort = (reason) => reject(new Error("Engine initialization aborted: " + String(reason)));
     script.onerror = () => reject(new Error("Cannot load engine"));
     signal.addEventListener("abort", () => reject(signal.reason), { once: true });
   });
-  const timer = setInterval(() => send("bof3:telemetry", cache.telemetry()), 500);
+  const timer = setInterval(() => {
+    const stream = cache.telemetry();
+    const eng = readEngineTelemetry(runtime);
+    send("bof3:telemetry", {
+      ...stream,
+      streamedBytes: stream.bytesStreamed,
+      totalDiscBytes: stream.totalBytes,
+      cacheHitPct: Math.round(stream.cacheHitRate * 100),
+      ...(eng
+        ? { fps: eng.fps, frameMs: eng.frameMs, gpuName: eng.gpuName, renderer: eng.renderer }
+        : {}),
+    });
+  }, 500);
   script.src = scriptURL;
   doc.body.append(script);
   let reference: HTMLCanvasElement | undefined;
@@ -364,7 +546,7 @@ function session(scriptURL: string, send: Send) {
     signal,
     async start(inputs: Inputs, port: MessagePort | undefined, scene: Scene) {
       await ready;
-      const args = await mountInputs(runtime, inputs, port, scene, cache, signal);
+      const args = await mountInputs(runtime, inputs, port, scene, cache, signal, windowTransport);
       signal.throwIfAborted();
       await launch(runtime, args);
       signal.throwIfAborted();
@@ -379,6 +561,7 @@ function session(scriptURL: string, send: Send) {
       }
       if (!reference) {
         reference = canvas.cloneNode() as HTMLCanvasElement;
+        reference.removeAttribute("id");
         reference.style.cssText += ";position:fixed;inset:0;pointer-events:none";
         reference.getContext("2d")!.drawImage(canvas, 0, 0);
         doc.body.append(reference);
@@ -386,9 +569,9 @@ function session(scriptURL: string, send: Send) {
       reference.style.clipPath = `inset(0 ${100 - split * 100}% 0 0)`;
     },
     capture(requestId: unknown) {
-      canvas.toBlob((blob) => {
+      void captureRuntimePng(runtime, canvas).then((blob) => {
         if (!signal.aborted) send("bof3:frame", { requestId, blob });
-      }, "image/png");
+      });
     },
     async stop() {
       controller.abort();
@@ -446,7 +629,7 @@ export function bridge(
         validateInputs(next);
         stop(true);
         inputs = next;
-        port = event.ports[0];
+        port = event.ports?.[0];
         staged = {};
         send("bof3:mounted");
         return;
@@ -455,10 +638,11 @@ export function bridge(
       const payload = data.payload ?? data;
       switch (data.type) {
         case "bof3:unload-state": {
-          const closing = stop(data.reason !== "switch");
+          // Keep mounted inputs alive on "stop" / "switch" so Studio can reload scenes cleanly.
+          const closingPromise = stop(data.reason === "detach");
           ticket = generation;
           staged = {};
-          await closing;
+          await closingPromise;
           send("bof3:state-unloaded", { reason: data.reason });
           return;
         }
@@ -498,16 +682,21 @@ export function bridge(
         default:
           return;
       }
-      const closing = stop(false);
+      // Coalesce synchronous bursts (e.g. play-slice followed immediately by load-state)
+      // so only one WASM iframe session boots for the merged scene.
+      const pendingTicket = ++generation;
+      await Promise.resolve();
+      if (pendingTicket !== generation) return;
+      const closingPromise = stop(false);
       ticket = generation;
-      await closing;
+      await closingPromise;
       if (ticket !== generation) return;
       current = create(send);
       await current.start(inputs, port, staged);
     } catch (error) {
       if (ticket !== generation) return;
       if (data.type === "bof3:mount-inputs") {
-        event.ports[0]?.close();
+        event.ports?.[0]?.close();
         await stop(true);
       } else await stop(false);
       if (ticket + 1 !== generation) return;
@@ -518,13 +707,39 @@ export function bridge(
   return { receive, dispose: () => stop(true) };
 }
 
+function resolveStudioOrigin(): string | null {
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="studio-origin"]')?.content.trim();
+  const query = new URLSearchParams(location.search).get("studio_origin")?.trim();
+  let candidate = meta || "";
+  if (!candidate && query) {
+    try {
+      const parsed = new URL(query);
+      if (/^https?:$/.test(parsed.protocol) && parsed.origin === query) {
+        const refOrigin = document.referrer ? new URL(document.referrer).origin : "";
+        if (!refOrigin || refOrigin === parsed.origin) {
+          candidate = parsed.origin;
+        }
+      }
+    } catch {
+      return null;
+    }
+  }
+  if (!candidate) candidate = location.origin;
+  try {
+    const parsed = new URL(candidate);
+    return /^https?:$/.test(parsed.protocol) && parsed.origin === candidate ? candidate : null;
+  } catch {
+    return null;
+  }
+}
+
 export function installStudio(scriptURL: string) {
-  const origin = document.querySelector<HTMLMetaElement>('meta[name="studio-origin"]')?.content ||
-    location.origin;
-  if (parent === window || !/^https?:/.test(origin) || new URL(origin).origin !== origin) return;
+  const origin = resolveStudioOrigin();
+  if (parent === window || !origin) return;
   document.body.replaceChildren();
   document.body.className = "studio";
-  const studio = bridge(parent, origin, (send) => session(scriptURL, send));
+  const windowTransport: WindowTransport = { parent, origin, hostWindow: window };
+  const studio = bridge(parent, origin, (send) => session(scriptURL, send, windowTransport));
   window.addEventListener("message", studio.receive);
   window.addEventListener("pagehide", () => {
     window.removeEventListener("message", studio.receive);

@@ -208,6 +208,28 @@ struct ProcessImageRange
 };
 
 [[nodiscard]] ProcessImageRange MainExecutableImageRange() noexcept;
+
+struct WebBridgeHooks
+{
+    void (*set_paused)(int paused) = nullptr;
+    int (*is_paused)() = nullptr;
+    void (*reset)() = nullptr;
+    void (*set_turbo)(int factor) = nullptr;
+    void (*set_muted)(int muted) = nullptr;
+    void (*set_volume)(float volume) = nullptr;
+    int (*quick_save)(int slot) = nullptr;
+    int (*quick_load)(int slot) = nullptr;
+    void (*set_preset)(const char* preset) = nullptr;
+    void (*set_aspect)(const char* aspect) = nullptr;
+    void (*set_virtual_pad)(std::uint32_t buttons) = nullptr;
+    const std::uint8_t* (*capture_rgba)() = nullptr;
+    int (*capture_width)() = nullptr;
+    int (*capture_height)() = nullptr;
+    const char* (*get_telemetry)() = nullptr;
+};
+
+void RegisterWebBridgeHooks(const WebBridgeHooks* hooks) noexcept;
+[[nodiscard]] const WebBridgeHooks* ActiveWebBridgeHooks() noexcept;
 [[nodiscard]] ProcessImageRange ImageRangeForAddress(const void* address) noexcept;
 [[nodiscard]] std::filesystem::path MainExecutablePath();
 

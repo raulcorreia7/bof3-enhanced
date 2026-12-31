@@ -2,6 +2,7 @@ import { httpURL, local, remote } from "./streaming_disc.js";
 export {
   BlockCache,
   fromPort,
+  fromWindow,
   httpURL,
   local,
   remote,
@@ -12,7 +13,9 @@ export {
 export function nativeDisc(url: string) {
   const target = new URL(httpURL(url));
   if (target.search || target.hash) return;
-  if (target.pathname === "/api/v1/disc/range") return target.origin;
+  if (target.pathname === "/api/v1/disc/range" || target.pathname === "/api/v1/disc/bin") {
+    return target.origin;
+  }
   if (/\.(bin|iso)$/i.test(target.pathname)) return target.href;
 }
 
@@ -683,7 +686,14 @@ function buildRuntimeArgs(runtime: Config["runtime"]) {
     args.push("--dev-mode");
   }
   if (runtime.renderer && runtime.renderer !== "auto") {
-    args.push("--renderer", runtime.renderer);
+    const mapped = runtime.renderer === "webgl2"
+      ? "opengles"
+      : runtime.renderer === "webgpu"
+      ? "auto"
+      : runtime.renderer;
+    if (mapped !== "auto") {
+      args.push("--renderer", mapped);
+    }
   }
   if (runtime.locale && runtime.locale !== "en") {
     args.push("--locale", runtime.locale);

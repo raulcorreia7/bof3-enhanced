@@ -2,64 +2,162 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="studio-origin" content="" />
     <title>BOF3 Enhanced (Web)</title>
     <link rel="stylesheet" href="styles.css" />
   </head>
-  <body>
-    <header class="topbar">
-      <div class="brand">
+  <body class="drawer-open">
+    <header id="command-bar" class="command-bar" role="toolbar" aria-label="Player controls">
+      <div class="bar-group bar-brand">
         <span class="badge">WASM</span>
         <h1>BOF3 Enhanced</h1>
+        <span id="telemetry-pill" class="pill pill-muted">Idle</span>
       </div>
-      <div class="status-group">
-        <span id="sources-status" class="pill pill-muted">sources.toml: checking</span>
-        <span id="saves-status" class="pill pill-muted">IDBFS: initializing</span>
-        <span id="disc-status" class="pill pill-muted">No disc loaded</span>
+
+      <div class="bar-group bar-transport">
+        <button id="btn-play-pause" class="btn btn-icon" type="button" disabled title="Pause or Resume" aria-label="Pause or Resume">
+          Pause
+        </button>
+        <button id="btn-reset" class="btn btn-icon" type="button" disabled title="Soft reset game" aria-label="Reset game">
+          Reset
+        </button>
+        <div class="segmented" role="group" aria-label="Turbo speed">
+          <button class="seg-btn active" type="button" data-turbo="1">1x</button>
+          <button class="seg-btn" type="button" data-turbo="2">2x</button>
+          <button class="seg-btn" type="button" data-turbo="4">4x</button>
+        </div>
+      </div>
+
+      <div class="bar-group bar-audio">
+        <button id="btn-audio-unlock" class="btn btn-accent-subtle" type="button" title="Unlock browser audio" aria-label="Unlock audio">
+          Audio
+        </button>
+        <button id="btn-mute" class="btn btn-icon" type="button" title="Mute or unmute" aria-label="Toggle mute">
+          Mute
+        </button>
+        <label class="sr-only" for="volume-slider">Volume</label>
+        <input id="volume-slider" class="slider" type="range" min="0" max="100" value="100" title="Master volume" />
+      </div>
+
+      <div class="bar-group bar-saves">
+        <label class="sr-only" for="quick-slot">Quick save slot</label>
+        <select id="quick-slot" class="select" title="Quick save slot">
+          <option value="0">Slot 1</option>
+          <option value="1">Slot 2</option>
+          <option value="2">Slot 3</option>
+          <option value="3">Slot 4</option>
+        </select>
+        <button id="btn-quick-save" class="btn" type="button" disabled title="Quick Save to selected slot">Quick Save</button>
+        <button id="btn-quick-load" class="btn" type="button" disabled title="Quick Load from selected slot">Quick Load</button>
+        <button id="btn-screenshot" class="btn" type="button" disabled title="Download PNG screenshot">PNG</button>
+      </div>
+
+      <div class="bar-group bar-display">
+        <label class="sr-only" for="preset-select">Visual preset</label>
+        <select id="preset-select" class="select" title="Visual preset">
+          <option value="enhanced">Enhanced</option>
+          <option value="vanilla">Vanilla</option>
+          <option value="smooth">Smooth</option>
+          <option value="modern-hd">Modern HD</option>
+        </select>
+        <label class="sr-only" for="aspect-select">Aspect ratio</label>
+        <select id="aspect-select" class="select" title="Aspect ratio">
+          <option value="4:3">4:3</option>
+          <option value="16:9">16:9</option>
+          <option value="16:10">16:10</option>
+          <option value="auto">Auto</option>
+        </select>
+        <button id="btn-controls" class="btn" type="button" title="Keyboard and gamepad controls" aria-label="Controls help">?</button>
+        <button id="btn-touch-pad" class="btn" type="button" title="Toggle touch gamepad" aria-label="Toggle touch gamepad">Pad</button>
+        <button id="btn-fullscreen" class="btn" type="button" title="Toggle theater fullscreen" aria-label="Toggle fullscreen">Full</button>
+        <button id="btn-drawer" class="btn primary" type="button" title="Toggle setup drawer" aria-label="Toggle drawer">Menu</button>
       </div>
     </header>
+    <button id="btn-bar-reveal" class="bar-reveal-btn" type="button" aria-label="Show player toolbar" aria-expanded="false">
+      Toolbar
+    </button>
 
-    <main class="workspace">
-      <section class="viewport-panel">
-        <div id="drop-zone" class="canvas-frame">
-          <canvas
-            id="canvas"
-            width="640"
-            height="480"
-            tabindex="-1"
-          ></canvas>
-          <div id="drop-overlay" class="drop-overlay">
-            <p id="overlay-title">Drop your legal PS1 disc image (.cue + .bin or .iso) or folder here</p>
-            <p id="overlay-hint" class="hint">Disc images stay local in browser memory and are never uploaded.</p>
+    <main id="stage" class="stage">
+      <section id="drop-zone" class="viewport-stage">
+        <div id="canvas-wrap" class="canvas-wrap aspect-4-3">
+          <canvas id="canvas" width="640" height="480" tabindex="0"></canvas>
+        </div>
+
+        <div id="drop-overlay" class="drop-overlay">
+          <div class="welcome-card">
+            <span class="badge">Breath of Fire III</span>
+            <h2 id="overlay-title">Load your legal PS1 disc image</h2>
+            <p id="overlay-hint" class="hint">
+              Drop or select a <code>.cue + .bin</code>, <code>.iso</code>, <code>.7z</code>, <code>.zip</code>, or disc folder to start playing automatically.
+              Disc bytes stream locally in your browser and are never uploaded.
+            </p>
+            <div id="resume-banner" class="resume-banner hidden">
+              <button id="btn-resume-folder" class="btn primary" type="button">Resume folder</button>
+              <button id="btn-forget-folder" class="btn" type="button">Forget</button>
+            </div>
+            <div class="welcome-actions">
+              <label class="btn primary" for="disc-input">Select disc files</label>
+              <button id="overlay-folder-btn" class="btn" type="button">Select disc folder</button>
+            </div>
+            <div class="status-pills">
+              <span id="sources-status" class="pill pill-muted">sources.toml: checking</span>
+              <span id="saves-status" class="pill pill-muted">IDBFS: initializing</span>
+              <span id="disc-status" class="pill pill-muted">No disc loaded</span>
+            </div>
+          </div>
+        </div>
+
+        <div id="touch-pad" class="touch-pad hidden" aria-label="Touch gamepad">
+          <div class="touch-shoulders">
+            <div class="touch-cluster-row">
+              <button class="pad-btn pad-shoulder" type="button" data-pad="l2">L2</button>
+              <button class="pad-btn pad-shoulder" type="button" data-pad="l1">L1</button>
+            </div>
+            <div class="touch-cluster-row">
+              <button class="pad-btn pad-shoulder" type="button" data-pad="r1">R1</button>
+              <button class="pad-btn pad-shoulder" type="button" data-pad="r2">R2</button>
+            </div>
+          </div>
+          <div class="touch-main">
+            <div class="touch-dpad">
+              <button class="pad-btn dpad-up" type="button" data-pad="up" aria-label="Up">&#9650;</button>
+              <button class="pad-btn dpad-left" type="button" data-pad="left" aria-label="Left">&#9664;</button>
+              <button class="pad-btn dpad-right" type="button" data-pad="right" aria-label="Right">&#9654;</button>
+              <button class="pad-btn dpad-down" type="button" data-pad="down" aria-label="Down">&#9660;</button>
+            </div>
+            <div class="touch-meta">
+              <button class="pad-btn pad-pill" type="button" data-pad="select">Select</button>
+              <button class="pad-btn pad-pill" type="button" data-pad="start">Start</button>
+            </div>
+            <div class="touch-face">
+              <button class="pad-btn face-n" type="button" data-pad="triangle" aria-label="Triangle">&#9651;</button>
+              <button class="pad-btn face-w" type="button" data-pad="square" aria-label="Square">&#9633;</button>
+              <button class="pad-btn face-e" type="button" data-pad="circle" aria-label="Circle">&#9675;</button>
+              <button class="pad-btn face-s" type="button" data-pad="cross" aria-label="Cross">&#10005;</button>
+            </div>
           </div>
         </div>
       </section>
 
-      <aside class="controls-panel">
+      <aside id="drawer" class="drawer" aria-label="Setup and diagnostics drawer">
+        <div class="drawer-header">
+          <h2>Player setup</h2>
+          <button id="btn-drawer-close" class="btn" type="button" aria-label="Close drawer">Close</button>
+        </div>
+
         <section class="card">
-          <h2>Disc image</h2>
+          <h3>Disc image</h3>
           <p class="hint">
-            Loaded from optional <code>./sources.toml</code> or your local disc archive/image
-            (.7z, .zip, .cue + .bin, .iso, or .bfs).
+            Uses optional <code>./sources.toml</code> or local streaming via <code>File.slice()</code>
+            (<code>.cue + .bin</code>, <code>.iso</code>, <code>.7z</code>, <code>.zip</code>, <code>.bfs</code>).
           </p>
           <div class="button-row">
-            <label class="button primary" for="disc-input">Select disc files</label>
-            <button id="disc-folder-btn" class="button" type="button">Select disc folder</button>
+            <label class="btn primary" for="disc-input">Select files</label>
+            <button id="disc-folder-btn" class="btn" type="button">Select folder</button>
           </div>
-          <input
-            id="disc-input"
-            type="file"
-            multiple
-            accept=".7z,.zip,.cue,.bin,.iso,.bfs"
-            hidden
-          />
-          <input
-            id="disc-folder-input"
-            type="file"
-            webkitdirectory
-            multiple
-            hidden
-          />
+          <input id="disc-input" type="file" multiple accept=".7z,.zip,.cue,.bin,.img,.raw,.iso,.bfs" hidden />
+          <input id="disc-folder-input" type="file" webkitdirectory multiple hidden />
           <div id="progress-wrap" class="progress-wrap hidden">
             <div class="progress-meta">
               <span id="progress-label">Idle</span>
@@ -71,39 +169,61 @@
         </section>
 
         <section class="card">
-          <h2>Mods and catalogs</h2>
+          <h3>Saves (IDBFS)</h3>
           <p class="hint">
-            Verified <code>[[mods]]</code> and <code>[[catalogs]]</code> entries from
-            <code>sources.toml</code> stage into <code>/mods</code> and <code>/catalogs</code>.
+            Memory cards and quick-save slots persist locally in IndexedDB under <code>/saves</code>.
+          </p>
+          <div class="button-row">
+            <button id="sync-saves" class="btn" type="button">Sync IDBFS</button>
+            <label class="btn" for="import-save">Import</label>
+            <input id="import-save" type="file" accept=".mcr,.mcd,.srm,.bof3save" hidden />
+            <button id="export-save" class="btn" type="button">Export</button>
+          </div>
+        </section>
+
+        <section class="card">
+          <h3>Mods and catalogs</h3>
+          <p class="hint">
+            Verified <code>[[mods]]</code> and <code>[[catalogs]]</code> from <code>sources.toml</code>.
           </p>
           <ul id="mods-list" class="file-list"></ul>
         </section>
 
-        <section class="card">
-          <h2>Saves (IDBFS)</h2>
-          <p class="hint">
-            Saves persist locally in IndexedDB under <code>/saves</code> (<code>.mcr</code>,
-            <code>.mcd</code>, <code>.srm</code>, or <code>.bof3save</code>).
-          </p>
-          <div class="button-row">
-            <button id="sync-saves" class="button" type="button">Sync saves</button>
-            <label class="button" for="import-save">Import save</label>
-            <input
-              id="import-save"
-              type="file"
-              accept=".mcr,.mcd,.srm,.bof3save"
-              hidden
-            />
-            <button id="export-save" class="button" type="button">Export save</button>
-          </div>
-        </section>
-
         <section class="card log-card">
-          <h2>Runtime log</h2>
+          <div class="card-head">
+            <h3>Runtime log</h3>
+            <div class="button-row">
+              <button id="btn-log-copy" class="btn btn-sm" type="button">Copy</button>
+              <button id="btn-log-clear" class="btn btn-sm" type="button">Clear</button>
+            </div>
+          </div>
           <pre id="console-log" class="console-log" aria-live="polite"></pre>
         </section>
       </aside>
     </main>
+
+    <div id="controls-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="controls-title">
+      <div class="modal-card">
+        <div class="card-head">
+          <h2 id="controls-title">Keyboard and Gamepad Controls</h2>
+          <button id="btn-controls-close" class="btn" type="button">Close</button>
+        </div>
+        <p id="gamepad-status" class="hint">Checking connected gamepads...</p>
+        <div class="keymap-grid">
+          <div class="keymap-row"><span>D-Pad</span><kbd>Arrow Keys</kbd></div>
+          <div class="keymap-row"><span>Cross (Confirm)</span><kbd>Z</kbd></div>
+          <div class="keymap-row"><span>Circle (Cancel)</span><kbd>X</kbd></div>
+          <div class="keymap-row"><span>Square (Menu)</span><kbd>A</kbd></div>
+          <div class="keymap-row"><span>Triangle (Action)</span><kbd>S</kbd></div>
+          <div class="keymap-row"><span>L1 / R1</span><kbd>Q</kbd> / <kbd>W</kbd></div>
+          <div class="keymap-row"><span>L2 / R2</span><kbd>1</kbd> / <kbd>2</kbd></div>
+          <div class="keymap-row"><span>Start / Select</span><kbd>Enter</kbd> / <kbd>Backspace</kbd></div>
+        </div>
+        <p class="hint">Standard USB and Bluetooth controllers work automatically when focused on the game viewport.</p>
+      </div>
+    </div>
+
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
     <template id="engine">{{{ SCRIPT }}}</template>
     <script type="module" src="shell.js"></script>

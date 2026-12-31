@@ -105,20 +105,22 @@ images as part of the release asset test suite.
 
 `tools/web.Dockerfile` builds a scratch-based static image on
 `ghcr.io/static-web-server/static-web-server:2` using `web/static-web-server.toml`. The builder
-stage runs `emscripten/emsdk:7.0.5`, configures and builds the real `bof3-enhanced` `wasm-web`
-preset with Emscripten (`BOF3_GAME=ON`, `BOF3_SDL=ON`, `BOF3_ENHANCED=ON`, `BOF3_WASM_THREADS=OFF`,
-`FS`, `IDBFS`, `ccall`, `cwrap`, and `callMain` exported) against `--shell-file web/index.html` to
-produce `index.html`, `bof3-enhanced.js`, and `bof3-enhanced.wasm`, stages only allowlisted shell
-files (`styles.css`, `shell.js`, `sources.js`, `archive_extractor.js`, `sources.toml.example`), and
-runs `tools/check_release_assets.py` against `/stage/public`. No retail disc images or
-`sources.toml` are bundled.
+stage runs `emscripten/emsdk:7.0.5`, installs pinned TypeScript and esbuild tooling via
+`npm --prefix web ci`, configures and builds the real `bof3-enhanced` `wasm-web` preset with
+Emscripten (`BOF3_GAME=ON`, `BOF3_SDL=ON`, `BOF3_ENHANCED=ON`, `BOF3_SIM=ON`, `BOF3_SAVE_STATES=ON`,
+`BOF3_WASM_THREADS=OFF`, mandatory `--js-library=wasm_fs.js` for `bof3Streaming`) against
+`--shell-file web/index.html` to produce `index.html`, `bof3-enhanced.js`, and `bof3-enhanced.wasm`,
+compiles the strict TypeScript shell (`web/*.ts`) into `/stage/public`, stages `styles.css` and
+`sources.toml.example`, verifies `bof3Streaming` is linked, and runs `tools/check_release_assets.py`
+against `/stage/public`. No compiled `.js` files, retail disc images, or `sources.toml` are checked
+in or bundled.
 
 Server defaults in `web/static-web-server.toml`:
 
 - Port `8080`, root `/public`, directory listing disabled, hidden files ignored.
 - On-demand compression (`gzip`, `brotli`, `zstd`, `deflate`) and `application/wasm` MIME type.
-- Isolation headers for WebAssembly threads: `Cross-Origin-Opener-Policy: same-origin`,
-  `Cross-Origin-Embedder-Policy: require-corp`, `Cross-Origin-Resource-Policy: same-origin`, and
+- Isolation headers: `Cross-Origin-Opener-Policy: same-origin`,
+  `Cross-Origin-Embedder-Policy: require-corp`, `Cross-Origin-Resource-Policy: cross-origin`, and
   `X-Content-Type-Options: nosniff`.
 - Unlogged `GET /health` endpoint returning HTTP 200.
 

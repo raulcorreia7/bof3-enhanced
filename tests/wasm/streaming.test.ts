@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { BlockCache, blockSize as B, fromPort, local, remote } from "../../web/dist/streaming_disc.js";
+import {
+  BlockCache,
+  blockSize as B,
+  fromPort,
+  fromWindow,
+  local,
+  remote,
+} from "../../web/dist/streaming_disc.js";
+import { nativeDisc } from "../../web/dist/sources.js";
 import {
   bridge,
   launchOptions,
@@ -328,4 +336,121 @@ test("an idle sequential reader never extends its window or pins speculative fet
   assert.equal(starts.length, 6);
   assert.ok(signals.every((signal) => signal.aborted));
   cache.close();
+});
+
+test("fromWindow supports window.postMessage byte-range RPC and EOF clamping", async () => {
+  const listeners = new Set<(event: MessageEvent) => void>();
+  const hostWindow = {
+    addEventListener(_type: string, fn: (event: MessageEvent) => void) {
+      listeners.add(fn);
+    },
+    removeEventListener(_type: string, fn: (event: MessageEvent) => void) {
+      listeners.delete(fn);
+    },
+  } as unknown as Pick<Window, "addEventListener" | "removeEventListener">;
+  const parent = {
+    postMessage(data: Record<string, unknown>, targetOrigin: string) {
+      assert.equal(targetOrigin, origin);
+      assert.equal(data.type, "bof3:read-range");
+      const buf = new Uint8Array([9, 8]).buffer;
+      const evt = {
+        source: parent,
+        origin,
+        data: {
+          type: "bof3:read-range-result",
+          requestId: data.requestId,
+          ok: true,
+          offset: data.offset,
+          length: 2,
+          buffer: buf,
+        },
+      } as unknown as MessageEvent;
+      for (const fn of listeners) fn(evt);
+    },
+  } as unknown as Window;
+  const src = fromWindow(parent, origin, "disc", "game.bin", 4, new AbortController().signal, hostWindow);
+  assert.deepEqual([...(await src.read(2, 4))], [9, 8]);
+  assert.equal(listeners.size, 0);
+});
+
+test("nativeDisc recognizes both /api/v1/disc/range and /api/v1/disc/bin", () => {
+  assert.equal(nativeDisc(origin + "/api/v1/disc/range"), origin);
+  assert.equal(nativeDisc(origin + "/api/v1/disc/bin"), origin);
+  assert.equal(nativeDisc(origin + "/disc/game.iso"), origin + "/disc/game.iso");
+});
+
+test("bridge coalesces synchronous play-slice + load-state into a single boot and reloads after unload", async () => {
+  const log: string[] = [];
+  const parent = {
+    postMessage(data: { type: string }, target: string) {
+      assert.equal(target, origin);
+      log.push(data.type);
+    },
+  } as Window;
+  const studio = bridge(parent, origin, () => ({
+    signal: new AbortController().signal,
+    async start(_inputs, _port, scene) {
+      log.push("start " + scene.sliceId + " " + (scene.preset ?? ""));
+    },
+    async stop() {
+      log.push("stop");
+    },
+    compare() {},
+    capture() {},
+  }));
+  function event(type: string, payload: object = {}) {
+    return {
+      source: parent,
+      origin,
+      ports: [],
+      data: { type: "bof3:" + type, payload },
+    } as unknown as MessageEvent;
+  }
+  await studio.receive(event("mount-inputs", { disc: { name: "disc.iso", size: B } }));
+  // Synchronous burst matching LiveEngineViewport.svelte:81-96
+  const p1 = studio.receive(event("stage-scene", { area: "chrysm-lasers" }));
+  const p2 = studio.receive(event("apply-settings", { preset: "balanced" }));
+  const p3 = studio.receive(event("play-slice", { sliceId: "track:chrysm/01" }));
+  const p4 = studio.receive(event("load-state", { sliceId: "track:chrysm/01", stateUrl: origin + "/api/v1/slices/x/state" }));
+  await Promise.all([p1, p2, p3, p4]);
+  await studio.receive(event("unload-state", { reason: "stop" }));
+  await studio.receive(event("play-slice", { sliceId: "track:chrysm/02" }));
+  await studio.dispose();
+  assert.deepEqual(log, [
+    "bof3:mounted",
+    "start track:chrysm/01 balanced",
+    "stop",
+    "bof3:state-unloaded",
+    "start track:chrysm/02 ",
+    "stop",
+  ]);
+});
+
+test("preview ignores non-numeric slugs and sliceless 404 falls back cleanly", async (t) => {
+  assert.equal(preview({ area: "chrysm-lasers" }), "");
+  assert.deepEqual(launchOptions({ preset: "balanced", settings: { renderer: "vulkan", internal_res: 2 } }), [
+    "--preset",
+    "enhanced",
+    "--set",
+    "video.internal_res=2",
+  ]);
+  const runtime = {
+    _engine_native_http: () => 1,
+    FS: { mkdirTree() {}, writeFile() {} },
+  } as unknown as Runtime;
+  t.mock.method(globalThis, "fetch", async (url: string) => {
+    const path = new URL(url).pathname;
+    if (path === "/api/v1/health") return Response.json({ ok: true, disc: true });
+    return new Response("not found", { status: 404 });
+  });
+  const args = await mountInputs(
+    runtime,
+    { disc: { kind: "url", name: "", size: 0, url: origin + "/api/v1/disc/bin" } },
+    undefined,
+    { sliceId: "track:boss/01", area: "chrysm-lasers", stateUrl: origin + "/api/v1/slices/track-boss-01/state" },
+    new BlockCache(),
+    new AbortController().signal,
+  );
+  assert.deepEqual(args.slice(0, 4), ["--disc-url", origin, "--vfs-url", origin]);
+  assert.equal(args.includes("--load-snapshot"), false);
 });

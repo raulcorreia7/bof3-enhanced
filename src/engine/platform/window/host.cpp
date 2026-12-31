@@ -523,6 +523,14 @@ bool IsWindowlessVideoDriver() noexcept
 
 bool InitHostVideo(bool headless)
 {
+    if constexpr (core::kPlatformWasm)
+    {
+        // Drive frames via emscripten_set_main_loop_arg (rAF), so keep SDL3 from calling
+        // emscripten_sleep(0) on every Present/Delay inside the main loop.
+        (void)SDL_SetHint(SDL_HINT_EMSCRIPTEN_ASYNCIFY, "0");
+        // Scope SDL keyboard capture to #canvas so shell UI controls and inputs stay usable.
+        (void)SDL_SetHint(SDL_HINT_EMSCRIPTEN_KEYBOARD_ELEMENT, "#canvas");
+    }
     platform::input::ConfigureGamepadHints();
     if (!SDL_Init(SDL_INIT_VIDEO))
     {
@@ -543,9 +551,18 @@ bool InitHostVideo(bool headless)
         s_host.window_visible = false;
         return true;
     }
+    SDL_WindowFlags window_flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+    if constexpr (core::kPlatformWasm)
+    {
+        // Include SDL_WINDOW_OPENGL upfront so SDL_CreateRenderer("opengles2") does not
+        // recreate the Emscripten window and clobber responsive CSS sizing to 1x1 on HiDPI.
+        if (s_host.preferred_renderer != RendererMode::Software)
+        {
+            window_flags |= SDL_WINDOW_OPENGL;
+        }
+    }
     s_host.window.reset(SDL_CreateWindow(s_host.title.data(), kDefaultWindowWidth,
-                                         kDefaultWindowHeight,
-                                         SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY));
+                                         kDefaultWindowHeight, window_flags));
     if (!s_host.window)
     {
         const char* err = SDL_GetError();
@@ -595,7 +612,9 @@ std::optional<RendererMode> ParseRendererMode(std::string_view text) noexcept
     {
         if (core::string::EqualsIgnoreCaseAscii(trimmed, "opengles") ||
             core::string::EqualsIgnoreCaseAscii(trimmed, "gles") ||
-            core::string::EqualsIgnoreCaseAscii(trimmed, "opengl"))
+            core::string::EqualsIgnoreCaseAscii(trimmed, "opengl") ||
+            (core::kPlatformWasm && (core::string::EqualsIgnoreCaseAscii(trimmed, "webgl2") ||
+                                     core::string::EqualsIgnoreCaseAscii(trimmed, "webgl"))))
         {
             return RendererMode::OpenGLES;
         }
@@ -999,7 +1018,8 @@ std::string_view LastHostInitError() noexcept
 bool ShowHostConfirmation(const char* title, const char* message, const char* confirm,
                           const char* cancel)
 {
-    if (s_host.headless_mode || IsWindowlessVideoDriver() || IsHandheldOrGamescopeSession())
+    if (core::kPlatformWasm || s_host.headless_mode || IsWindowlessVideoDriver() ||
+        IsHandheldOrGamescopeSession())
     {
         return false;
     }
@@ -1023,7 +1043,8 @@ bool ShowHostConfirmation(const char* title, const char* message, const char* co
 static void ShowHostDialog(SDL_MessageBoxFlags flags, std::string_view title,
                            std::string_view message)
 {
-    if (s_host.headless_mode || IsWindowlessVideoDriver() || IsHandheldOrGamescopeSession())
+    if (core::kPlatformWasm || s_host.headless_mode || IsWindowlessVideoDriver() ||
+        IsHandheldOrGamescopeSession())
     {
         return;
     }

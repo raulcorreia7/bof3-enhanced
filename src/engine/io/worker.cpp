@@ -1,5 +1,6 @@
 #include "engine/io/worker.h"
 
+#include "engine/core/feature_flags.h"
 #include "engine/core/fs/fs.h"
 #include "engine/core/log/log.h"
 #include "engine/platform/os/os.h"
@@ -66,6 +67,11 @@ DiskWorker::~DiskWorker() = default;
 
 void DiskWorker::Start()
 {
+    if constexpr (!core::kSupportsBackgroundThreads)
+    {
+        // Single-threaded WebAssembly executes disk writes/tasks synchronously inline.
+        return;
+    }
     std::scoped_lock lock(m_impl->mutex);
     if (m_impl->running)
     {

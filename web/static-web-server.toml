@@ -17,7 +17,7 @@ source = "**/*"
 [advanced.headers.headers]
 Cross-Origin-Opener-Policy = "same-origin"
 Cross-Origin-Embedder-Policy = "require-corp"
-Cross-Origin-Resource-Policy = "same-origin"
+Cross-Origin-Resource-Policy = "cross-origin"
 X-Content-Type-Options = "nosniff"
 
 [[advanced.headers]]

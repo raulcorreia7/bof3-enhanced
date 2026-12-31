@@ -112,12 +112,14 @@ void AppendPointerSpan(const NativePointerSpan& span, std::span<const RegionInde
     {
         return;
     }
+    const int tag_kind = NativeIsGPUTag(span.base, span.field_offset);
     out.push_back(runtime::StatePointerSpan{
         .region_index = entry.region_index,
         .base_offset = static_cast<std::uint32_t>(base_offset),
         .stride = static_cast<std::uint32_t>(stride),
         .count = static_cast<std::uint32_t>(count),
-        .gpu_tag = NativeIsGPUTag(span.base, span.field_offset) != 0,
+        .gpu_tag = tag_kind != 0,
+        .ptr_sized_tag = (tag_kind == 2 && sizeof(std::uintptr_t) < sizeof(std::uint64_t)),
     });
 }
 

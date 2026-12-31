@@ -31,6 +31,7 @@
   #if defined(__EMSCRIPTEN__)
     #include <emscripten/emscripten.h>
     #include <emscripten/fiber.h>
+    #define MCO_ASYNCFY_STACK_SIZE 65536
   #endif
   #define MINICORO_IMPL
   #define MCO_NO_MULTITHREAD
@@ -88,6 +89,7 @@ struct KernelState
 {
     void (*main_fn)() = nullptr;
     std::array<ThreadEntryFn, kMaxThreads> entry{};
+    std::array<bool, kMaxThreads> entry_returns_int{};
 #if PSX_KERNEL_USE_UCONTEXT
     std::array<std::unique_ptr<Fiber>, kMaxThreads> coro{};
     Fiber* active_fiber = nullptr;
@@ -113,7 +115,14 @@ void RunThreadBody(int index)
         return;
     }
     const auto self = static_cast<std::size_t>(index);
-    s_kernel.entry[self]();
+    if (s_kernel.entry_returns_int[self])
+    {
+        (void)s_kernel.entry[self]();
+    }
+    else
+    {
+        reinterpret_cast<void (*)()>(s_kernel.entry[self])();
+    }
     s_kernel.open[self] = false;
     s_kernel.resume_sites[self] = 0;
     s_kernel.next = 0;
@@ -407,6 +416,7 @@ bool RestoreWorkers(const ResumeSites& saved, WorkerEntry game_loop)
             return false;
         }
         s_kernel.entry[slot] = game_loop;
+        s_kernel.entry_returns_int[slot] = true;
         s_kernel.open[slot] = true;
         s_kernel.resume_sites[slot] = kLastWorkerSite;
     }
@@ -477,6 +487,9 @@ extern "C"
             }
             s_kernel.resume_sites[slot] = 0;
             s_kernel.entry[slot] = func;
+            // Retail BOF3 boot.c casts void(*)() thread entries to s32(*)() with a non-zero PS1 SP.
+            // WebAssembly call_indirect traps on ()->void vs ()->i32 mismatch unless matched here.
+            s_kernel.entry_returns_int[slot] = (sp == 0U && gp == 0U);
             if (!CreateFiber(i, kStackSize))
             {
                 break;
