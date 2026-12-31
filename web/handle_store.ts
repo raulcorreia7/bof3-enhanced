@@ -326,6 +326,9 @@ export async function openOpfsCachedDiscEntries(
         const handle = await parentDir.getFileHandle(fileName, { create: false });
         file = await handle.getFile();
       }
+      if (typeof item.size === "number" && file.size !== item.size) {
+        return null;
+      }
       out.push({ relPath: safePath, file });
     }
     return out;

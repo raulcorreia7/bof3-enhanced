@@ -862,6 +862,13 @@ test("openOpfsCachedDiscEntries reads both canonical v1/files/<path> and flat v1
   const entries = await openOpfsCachedDiscEntries(loaded!, root as unknown as FileSystemDirectoryHandle);
   assert.ok(entries && entries.length === 1);
   assert.deepEqual(new Uint8Array(await entries[0].file.arrayBuffer()), flatBytes);
+
+  // Truncated OPFS file (size mismatch vs manifest) must be rejected as incomplete.
+  v1.files.set("studio-flat.bin", new MemFileHandle("studio-flat.bin", new Uint8Array([0x42])));
+  assert.equal(
+    await openOpfsCachedDiscEntries(loaded!, root as unknown as FileSystemDirectoryHandle),
+    null,
+  );
 });
 
 test("buildBrowserLaunchArgs passes --windowed by default and respects explicit override", async () => {

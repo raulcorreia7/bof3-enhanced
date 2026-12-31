@@ -168,7 +168,7 @@ body.theater-active:not(.bar-hovered):not(.drawer-open) .command-bar:not(:hover)
 
 .exit-fullscreen-btn {
   position: absolute;
-  top: calc(0.5rem + env(safe-area-inset-top, 0px));
+  top: calc(var(--bar-h) + 0.55rem);
   left: calc(0.75rem + env(safe-area-inset-left, 0px));
   z-index: 24;
   min-height: 44px;
@@ -180,14 +180,6 @@ body.theater-active:not(.bar-hovered):not(.drawer-open) .command-bar:not(:hover)
   border: 1.5px solid rgba(236, 193, 123, 0.78);
   border-radius: 999px;
   cursor: pointer;
-}
-
-body:not(.theater-active) .exit-fullscreen-btn,
-body.bar-hovered .exit-fullscreen-btn,
-body.drawer-open .exit-fullscreen-btn,
-.command-bar:hover ~ .stage .exit-fullscreen-btn,
-.command-bar:focus-within ~ .stage .exit-fullscreen-btn {
-  top: calc(var(--bar-h) + 0.55rem);
 }
 
 body.theater-active:not(.bar-hovered):not(.drawer-open) .bar-reveal-btn {
