@@ -691,22 +691,59 @@ void TestOverlayHostSettingsAndResolutionIndependence()
         state.footer_text = "Enter: Select | Esc: Back | Tab: Category";
         host.SyncSettingsOverlay(state);
 
-        // Verify zero bottom overflow across 4:3, 16:9, 16:10 handheld, and 21:9 viewports.
+        // Verify zero bottom overflow across 4:3, 16:9, 16:10 handheld, and 21:9 viewports
+        // with realistic ComputeLayout rects populated, both for settings and confirm modal.
         for (const ui::Vec2 vp : std::array<ui::Vec2, 4>{
                  {{1024.0F, 768.0F}, {1280.0F, 720.0F}, {1280.0F, 800.0F}, {2560.0F, 1080.0F}}})
         {
             const ui::UIFrame aspect_frame = ui::MakeFrame(vp, 1.0F, {0.0F, 0.0F, 320.0F, 240.0F});
-            gui.backend->BeginFrame(aspect_frame.size);
-            (void)host.Render(*gui.backend, aspect_frame, true);
-            gui.backend->EndFrame();
-            CHECK(!host.LastFrame().vertices.empty());
-            float max_y = 0.0F;
-            for (const ui::OverlayVertex& v : host.LastFrame().vertices)
+            const float margin_x = vp.x * 0.08F;
+            const float margin_y = vp.y * 0.07F;
+            const float x0 = margin_x;
+            const float x1 = vp.x - margin_x;
+            const float y0 = margin_y;
+            const float y1 = vp.y - margin_y;
+            state.help_bar_rect = {x0, y0, x1, y0 + 72.0F};
+            state.footer_rect = {x0, y1 - 38.0F, x1, y1};
+            state.rail_rect = {x0, y0 + 82.0F, x0 + 228.0F, y1 - 48.0F};
+            state.list_frame_rect = {x0 + 240.0F, y0 + 82.0F, x1, y1 - 48.0F};
+            for (const bool modal_open : {false, true})
             {
-                max_y = std::max(max_y, v.y);
+                state.dialog_open = modal_open;
+                state.dialog_title = modal_open ? "Confirm" : "";
+                state.dialog_body = modal_open ? "Restart the game from the beginning?" : "";
+                host.SyncSettingsOverlay(state);
+                gui.backend->BeginFrame(aspect_frame.size);
+                (void)host.Render(*gui.backend, aspect_frame, true);
+                gui.backend->EndFrame();
+                CHECK(!host.LastFrame().vertices.empty());
+                float max_y = 0.0F;
+                for (const ui::OverlayVertex& v : host.LastFrame().vertices)
+                {
+                    max_y = std::max(max_y, v.y);
+                }
+                CHECK(max_y <= vp.y + 1.0F);
+                CHECK(max_y <= y1 + 2.0F);
             }
-            CHECK(max_y <= vp.y + 1.0F);
         }
+        state.dialog_open = false;
+        state.dialog_title.clear();
+        state.dialog_body.clear();
+        state.help_bar_rect = {102.0F, 50.0F, 1178.0F, 122.0F};
+        state.footer_rect = {102.0F, 632.0F, 1178.0F, 670.0F};
+        state.rail_rect = {102.0F, 132.0F, 330.0F, 622.0F};
+        state.list_frame_rect = {342.0F, 132.0F, 1178.0F, 622.0F};
+
+        // Empirical RmlUi 6.3 check: verify "card1.mcr" inside .ui-row-value emits real glyphs.
+        state.rows[2].value_text.clear();
+        host.SyncSettingsOverlay(state);
+        gui.backend->BeginFrame(frame.size);
+        (void)host.Render(*gui.backend, frame, true);
+        gui.backend->EndFrame();
+        const std::size_t verts_without_card = host.LastFrame().vertices.size();
+
+        state.rows[2].value_text = "card1.mcr";
+        host.SyncSettingsOverlay(state);
 
         // First render at 1280x720 builds geometry; second identical render hits dirty-gen cache.
         gui.backend->BeginFrame(frame.size);
@@ -714,6 +751,7 @@ void TestOverlayHostSettingsAndResolutionIndependence()
         gui.backend->EndFrame();
         CHECK(!host.LastFrame().commands.empty());
         CHECK(!host.LastFrame().vertices.empty());
+        CHECK(host.LastFrame().vertices.size() > verts_without_card);
         const bool has_window_frame =
             std::ranges::any_of(host.LastFrame().textures, [](const ui::OverlayTexture& t) noexcept
                                 { return t.width == 64 && t.height == 64; });

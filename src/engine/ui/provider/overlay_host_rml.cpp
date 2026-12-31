@@ -1189,6 +1189,7 @@ bool OverlayHost::Render(Backend& backend, const UIFrame& frame, bool has_focus)
         {
             ApplyFrameToDocument(m_impl->context->GetDocument(i), classes, m_impl->safe_panel);
         }
+        m_impl->has_settings_fingerprint = false;
         ++m_impl->content_generation;
         m_impl->frame_cache.InvalidateCache();
     }
