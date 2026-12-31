@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -13,6 +14,7 @@ _SPEC = importlib.util.spec_from_file_location(
 assert _SPEC is not None and _SPEC.loader is not None
 build_shaders = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(build_shaders)
+sys.modules.setdefault("build_shaders", build_shaders)
 
 
 class BuildShadersTests(unittest.TestCase):

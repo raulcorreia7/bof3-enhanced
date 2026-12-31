@@ -596,6 +596,7 @@ def _preflight_stage1_tasks(args: argparse.Namespace, sdk: Path | None) -> list:
 
     if shutil.which("ripwire"):
         tasks.append(lambda: _capture_step("ripwire", ["ripwire", ".", "--arch=arch_rules.txt"]))
+        tasks.append(lambda: _capture_step("ripwire-quality", ["ripwire", ".", "--quality-delta"]))
     else:
         tasks.append(lambda: _StepResult("ripwire", "SKIP", 0.0, "no ripwire"))
 

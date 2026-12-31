@@ -8,6 +8,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
 import shutil
 import subprocess
@@ -170,31 +171,135 @@ def compile_one(
     return output.read_bytes()
 
 
+def _tool_fingerprint(tool: str | None) -> str:
+    """Return a stable compiler identity for cache keys across hosts and upgrades."""
+    if not tool:
+        return "none"
+    try:
+        result = subprocess.run(
+            [tool, "--version"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=10,
+        )
+        version = (result.stdout + result.stderr).strip().splitlines()
+        if version:
+            return version[0].strip()
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return Path(tool).name
+
+
+def shader_source_digest(shader_dir: Path) -> str:
+    """Hash every Slang source so any include or entrypoint change invalidates the cache."""
+    digest = hashlib.sha256(b"shader-cache-v1\0")
+    for path in sorted(shader_dir.rglob("*.slang")):
+        if not path.is_file():
+            continue
+        digest.update(path.relative_to(shader_dir).as_posix().encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(path.read_bytes())
+        digest.update(b"\0")
+    return digest.hexdigest()
+
+
+def _cache_path(
+    cache_dir: Path,
+    symbol: str,
+    shader: str,
+    extra_flags: tuple[str, ...],
+    source_digest: str,
+    tool_key: str,
+) -> Path:
+    key = hashlib.sha256(
+        "\0".join(
+            [
+                "shader-cache-v1",
+                source_digest,
+                symbol,
+                shader,
+                ",".join(extra_flags),
+                tool_key,
+            ]
+        ).encode("utf-8")
+    ).hexdigest()
+    return cache_dir / f"{symbol}-{key[:32]}.spv"
+
+
+def _write_cache(path: Path, payload: bytes) -> None:
+    if path.is_file() and path.read_bytes() == payload:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(
+        dir=path.parent, prefix=f".{path.name}.", suffix=".tmp", delete=False
+    ) as handle:
+        handle.write(payload)
+        temporary = Path(handle.name)
+    try:
+        os.chmod(temporary, 0o644)
+        temporary.replace(path)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
+
+
 def compile_table(
     shader_dir: Path,
     entries: tuple[tuple[str, str, tuple[str, ...]], ...],
     slangc: str,
     spirv_opt: str | None = None,
+    cache_dir: Path | None = None,
 ) -> dict[str, bytes]:
-    """Compile every shader entry in parallel and return ``symbol -> SPIR-V bytes``."""
+    """Compile every shader entry in parallel, reusing unchanged cached SPIR-V."""
     spirv_val = shutil.which("spirv-val")
-    with tempfile.TemporaryDirectory(prefix="bof3-shaders-") as temp:
-        temp_dir = Path(temp)
-        workers = min(len(entries), os.cpu_count() or 1)
-        with ThreadPoolExecutor(max_workers=workers) as pool:
-            futures = {
-                symbol: pool.submit(
-                    compile_one,
-                    slangc,
-                    spirv_opt,
-                    spirv_val,
-                    shader_dir / shader,
-                    extra_flags,
-                    temp_dir / f"{symbol}.spv",
-                )
-                for shader, symbol, extra_flags in entries
-            }
-            return {symbol: future.result() for symbol, future in futures.items()}
+    compiled: dict[str, bytes] = {}
+    pending: list[tuple[str, str, tuple[str, ...], Path]] = []
+    source_digest = shader_source_digest(shader_dir) if cache_dir is not None else ""
+    if cache_dir is not None:
+        tool_key = "\0".join(
+            [_tool_fingerprint(slangc), _tool_fingerprint(spirv_opt), _tool_fingerprint(spirv_val)]
+        )
+        for shader, symbol, extra_flags in entries:
+            cache_path = _cache_path(
+                cache_dir,
+                symbol,
+                shader,
+                extra_flags,
+                source_digest,
+                tool_key,
+            )
+            if cache_path.is_file():
+                compiled[symbol] = cache_path.read_bytes()
+            else:
+                pending.append((shader, symbol, extra_flags, cache_path))
+    else:
+        pending = [(shader, symbol, extra_flags, Path()) for shader, symbol, extra_flags in entries]
+
+    if pending:
+        with tempfile.TemporaryDirectory(prefix="bof3-shaders-") as temp:
+            temp_dir = Path(temp)
+            workers = min(len(pending), os.cpu_count() or 1)
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                futures = {
+                    symbol: pool.submit(
+                        compile_one,
+                        slangc,
+                        spirv_opt,
+                        spirv_val,
+                        shader_dir / shader,
+                        extra_flags,
+                        temp_dir / f"{symbol}.spv",
+                    )
+                    for shader, symbol, extra_flags, _ in pending
+                }
+                for _shader, symbol, _extra_flags, cache_path in pending:
+                    data = futures[symbol].result()
+                    compiled[symbol] = data
+                    if cache_dir is not None:
+                        _write_cache(cache_path, data)
+    return compiled
 
 
 def render_enhanced(compiled: dict[str, bytes]) -> tuple[str, str]:
@@ -290,12 +395,26 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", "--output", dest="output", type=Path, default=None)
     parser.add_argument("--stamp", type=Path, default=None)
     parser.add_argument("--check", action="store_true")
+    parser.add_argument("--cache-dir", type=Path, default=None)
+    parser.add_argument("--no-cache", action="store_true")
     args = parser.parse_args(argv)
 
     header_out = args.output if args.output is not None else DEFAULT_ENHANCED_OUT
     spirv_opt = resolve_spirv_opt(args.spirv_opt, args.no_spirv_opt)
+    cache_dir = None
+    if not args.no_cache:
+        cache_env = os.environ.get("BOF3_SHADER_CACHE")
+        cache_dir = args.cache_dir or (
+            Path(cache_env) if cache_env else ROOT / "build" / "shader-cache"
+        )
     try:
-        compiled = compile_table(ENHANCED_SHADER_DIR, ENHANCED_SHADERS, args.slangc, spirv_opt)
+        compiled = compile_table(
+            ENHANCED_SHADER_DIR,
+            ENHANCED_SHADERS,
+            args.slangc,
+            spirv_opt,
+            cache_dir,
+        )
     except (OSError, RuntimeError) as error:
         print(error, file=sys.stderr)
         return 1
