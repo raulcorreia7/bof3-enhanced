@@ -11,6 +11,7 @@
 #include <emscripten/emscripten.h>
 #include <fcntl.h>
 #include <filesystem>
+#include <format>
 #include <new>
 #include <span>
 #include <string>
@@ -284,10 +285,18 @@ bool LocalTimePlatform(std::time_t seconds, std::tm& out) noexcept
     return localtime_r(&seconds, &out) != nullptr;
 }
 
+extern "C"
+{
+    extern char __global_base[];
+    extern char __heap_base[];
+}
+
 ProcessBinaryInfo ReadProcessBinaryInfo()
 {
     ProcessBinaryInfo info;
-    info.status = "not supported on wasm";
+    info.build_id = std::format("wasm32:{:x}-{:x}", reinterpret_cast<std::uintptr_t>(__global_base),
+                                reinterpret_cast<std::uintptr_t>(__heap_base));
+    info.status = "wasm32";
     return info;
 }
 
@@ -508,6 +517,14 @@ void CleanupUpdateHelperDir(char** /*argv*/) noexcept {}
 
 ProcessImageRange ComputeMainExecutableImageRange() noexcept
 {
+    // WebAssembly is Harvard-architecture: compile-time function table indices live in
+    // [1, __global_base) while static .rodata/.data/.bss live in [__global_base, __heap_base).
+    // Both are fixed for a given build_id; dynamic heap pointers (>= __heap_base) stay rejected.
+    const auto end = reinterpret_cast<std::uintptr_t>(__heap_base);
+    if (end > 1U)
+    {
+        return ProcessImageRange{.begin = 1U, .end = end};
+    }
     return {};
 }
 
@@ -521,3 +538,147 @@ std::uint64_t StatMtimeNs(const struct stat& st) noexcept
 
 } // namespace detail
 } // namespace core::os
+
+extern "C"
+{
+    EMSCRIPTEN_KEEPALIVE void engine_web_set_paused(int paused)
+    {
+        if (const auto* h = core::os::ActiveWebBridgeHooks();
+            h != nullptr && h->set_paused != nullptr)
+        {
+            h->set_paused(paused);
+        }
+    }
+
+    EMSCRIPTEN_KEEPALIVE int engine_web_is_paused()
+    {
+        if (const auto* h = core::os::ActiveWebBridgeHooks();
+            h != nullptr && h->is_paused != nullptr)
+        {
+            return h->is_paused();
+        }
+        return 0;
+    }
+
+    EMSCRIPTEN_KEEPALIVE void engine_web_reset()
+    {
+        if (const auto* h = core::os::ActiveWebBridgeHooks(); h != nullptr && h->reset != nullptr)
+        {
+            h->reset();
+        }
+    }
+
+    EMSCRIPTEN_KEEPALIVE void engine_web_set_turbo(int factor)
+    {
+        if (const auto* h = core::os::ActiveWebBridgeHooks();
+            h != nullptr && h->set_turbo != nullptr)
+        {
+            h->set_turbo(factor);
+        }
+    }
+
+    EMSCRIPTEN_KEEPALIVE void engine_web_set_muted(int muted)
+    {
+        if (const auto* h = core::os::ActiveWebBridgeHooks();
+            h != nullptr && h->set_muted != nullptr)
+        {
+            h->set_muted(muted);
+        }
+    }
+
+    EMSCRIPTEN_KEEPALIVE void engine_web_set_volume(float volume)
+    {
+        if (const auto* h = core::os::ActiveWebBridgeHooks();
+            h != nullptr && h->set_volume != nullptr)
+        {
+            h->set_volume(volume);
+        }
+    }
+
+    EMSCRIPTEN_KEEPALIVE int engine_web_quick_save(int slot)
+    {
+        if (const auto* h = core::os::ActiveWebBridgeHooks();
+            h != nullptr && h->quick_save != nullptr)
+        {
+            return h->quick_save(slot);
+        }
+        return 0;
+    }
+
+    EMSCRIPTEN_KEEPALIVE int engine_web_quick_load(int slot)
+    {
+        if (const auto* h = core::os::ActiveWebBridgeHooks();
+            h != nullptr && h->quick_load != nullptr)
+        {
+            return h->quick_load(slot);
+        }
+        return 0;
+    }
+
+    EMSCRIPTEN_KEEPALIVE void engine_web_set_preset(const char* preset)
+    {
+        if (const auto* h = core::os::ActiveWebBridgeHooks();
+            h != nullptr && h->set_preset != nullptr)
+        {
+            h->set_preset(preset);
+        }
+    }
+
+    EMSCRIPTEN_KEEPALIVE void engine_web_set_aspect(const char* aspect)
+    {
+        if (const auto* h = core::os::ActiveWebBridgeHooks();
+            h != nullptr && h->set_aspect != nullptr)
+        {
+            h->set_aspect(aspect);
+        }
+    }
+
+    EMSCRIPTEN_KEEPALIVE void engine_web_set_virtual_pad(std::uint32_t buttons)
+    {
+        if (const auto* h = core::os::ActiveWebBridgeHooks();
+            h != nullptr && h->set_virtual_pad != nullptr)
+        {
+            h->set_virtual_pad(buttons);
+        }
+    }
+
+    EMSCRIPTEN_KEEPALIVE const std::uint8_t* engine_web_capture_rgba()
+    {
+        if (const auto* h = core::os::ActiveWebBridgeHooks();
+            h != nullptr && h->capture_rgba != nullptr)
+        {
+            return h->capture_rgba();
+        }
+        return nullptr;
+    }
+
+    EMSCRIPTEN_KEEPALIVE int engine_web_capture_width()
+    {
+        if (const auto* h = core::os::ActiveWebBridgeHooks();
+            h != nullptr && h->capture_width != nullptr)
+        {
+            return h->capture_width();
+        }
+        return 0;
+    }
+
+    EMSCRIPTEN_KEEPALIVE int engine_web_capture_height()
+    {
+        if (const auto* h = core::os::ActiveWebBridgeHooks();
+            h != nullptr && h->capture_height != nullptr)
+        {
+            return h->capture_height();
+        }
+        return 0;
+    }
+
+    EMSCRIPTEN_KEEPALIVE const char* engine_web_get_telemetry()
+    {
+        if (const auto* h = core::os::ActiveWebBridgeHooks();
+            h != nullptr && h->get_telemetry != nullptr)
+        {
+            return h->get_telemetry();
+        }
+        return "";
+    }
+}

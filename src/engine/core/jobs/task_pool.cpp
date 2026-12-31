@@ -1,5 +1,6 @@
 #include "engine/core/jobs/task_pool.h"
 
+#include "engine/core/feature_flags.h"
 #include "engine/platform/os/os.h"
 
 #include <algorithm>
@@ -17,7 +18,7 @@ namespace core::jobs
 namespace
 {
 
-constexpr std::size_t kMaxDefaultWorkers = 8U;
+[[maybe_unused]] constexpr std::size_t kMaxDefaultWorkers = 8U;
 constexpr std::size_t kMinQueueCapacity = 2U;
 constexpr std::size_t kMinDequeCapacity = 64U;
 constexpr std::size_t kMinJobPoolCapacity = 4096U;
@@ -311,11 +312,22 @@ struct TaskPool::Impl
         }
         if (worker_count == 0U)
         {
-            const unsigned int hardware = core::os::AvailableHardwareThreads();
-            const std::size_t available =
-                hardware > 1U ? static_cast<std::size_t>(hardware - 1U) : 1U;
-            worker_count = std::clamp<std::size_t>(available > 2U ? available - 1U : 1U, 1U,
-                                                   kMaxDefaultWorkers);
+            if constexpr (!core::kSupportsBackgroundThreads)
+            {
+                worker_count = 0U;
+            }
+            else if constexpr (core::kPlatformWasm)
+            {
+                worker_count = 2U;
+            }
+            else
+            {
+                const unsigned int hardware = core::os::AvailableHardwareThreads();
+                const std::size_t available =
+                    hardware > 1U ? static_cast<std::size_t>(hardware - 1U) : 1U;
+                worker_count = std::clamp<std::size_t>(available > 2U ? available - 1U : 1U, 1U,
+                                                       kMaxDefaultWorkers);
+            }
         }
         deques.reserve(worker_count);
         for (std::size_t i = 0; i < worker_count; ++i)
@@ -363,6 +375,14 @@ struct TaskPool::Impl
             ReleaseJobNode(job);
             CompleteDroppedJob(counter);
             return false;
+        }
+        if (workers.empty())
+        {
+            submitted.fetch_add(1U, std::memory_order_relaxed);
+            queued.fetch_add(1U, std::memory_order_relaxed);
+            active_submits.fetch_sub(1U, std::memory_order_acq_rel);
+            ExecuteJob(job);
+            return true;
         }
         submitted.fetch_add(1U, std::memory_order_relaxed);
         queued.fetch_add(1U, std::memory_order_relaxed);

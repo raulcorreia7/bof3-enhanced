@@ -202,26 +202,43 @@ function(bof3_configure_wasm_executable target)
     cmake_parse_arguments(ARG "BROWSER" "" "" ${ARGN})
     set(_opts -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=2097152)
     if(BOF3_WASM_THREADS)
-        list(APPEND _opts -sPTHREAD_POOL_SIZE=4 -sGROWABLE_ARRAYBUFFERS=2)
+        list(APPEND _opts -sPTHREAD_POOL_SIZE=8 -sGROWABLE_ARRAYBUFFERS=1)
     endif()
     if(ARG_BROWSER)
-        # Native HTTP uses Fetch directly. The optional filesystem adapter supports local
-        # slices and multitrack mounts in web builds with the TypeScript toolchain.
-        find_program(BOF3_TSC tsc NO_CMAKE_FIND_ROOT_PATH)
-        if(BOF3_TSC AND NOT CMAKE_EXE_LINKER_FLAGS MATCHES "wasm_fs[.]js")
+        # Browser builds require the Asyncify streaming filesystem adapter (bof3Streaming)
+        # for local File.slice() and Studio byte-range streaming without 700 MiB MEMFS copies.
+        if(NOT CMAKE_EXE_LINKER_FLAGS MATCHES "wasm_fs[.]js")
+            find_program(BOF3_ESBUILD esbuild
+                HINTS "${PROJECT_SOURCE_DIR}/web/node_modules/.bin"
+                NO_CMAKE_FIND_ROOT_PATH)
+            find_program(BOF3_TSC tsc
+                HINTS "${PROJECT_SOURCE_DIR}/web/node_modules/.bin"
+                NO_CMAKE_FIND_ROOT_PATH)
             set(_web "${PROJECT_SOURCE_DIR}/web")
             set(_adapter "${CMAKE_CURRENT_BINARY_DIR}/web/wasm_fs.js")
-            add_custom_command(OUTPUT "${_adapter}"
-                COMMAND "${BOF3_TSC}" -p "${_web}/tsconfig.json" --outDir "${CMAKE_CURRENT_BINARY_DIR}/web"
-                DEPENDS "${_web}/tsconfig.json" "${_web}/wasm_fs.ts" VERBATIM)
+            if(BOF3_ESBUILD)
+                add_custom_command(OUTPUT "${_adapter}"
+                    COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/web"
+                    COMMAND "${BOF3_ESBUILD}" "${_web}/wasm_fs.ts" --target=es2022 "--outfile=${_adapter}"
+                    DEPENDS "${_web}/wasm_fs.ts" VERBATIM)
+            elseif(BOF3_TSC)
+                add_custom_command(OUTPUT "${_adapter}"
+                    COMMAND "${BOF3_TSC}" -p "${_web}/tsconfig.json" --outDir "${CMAKE_CURRENT_BINARY_DIR}/web"
+                    DEPENDS "${_web}/tsconfig.json" "${_web}/wasm_fs.ts" VERBATIM)
+            else()
+                message(FATAL_ERROR
+                    "Browser WebAssembly builds require esbuild or tsc to compile web/wasm_fs.ts "
+                    "into --js-library=wasm_fs.js (run 'npm --prefix web ci' or install esbuild).")
+            endif()
             target_sources(${target} PRIVATE "${_adapter}")
             set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${_adapter}")
             list(APPEND _opts "--js-library=${_adapter}")
         endif()
+        set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${PROJECT_SOURCE_DIR}/web/index.html")
         list(APPEND _opts -sFETCH=1 -sFETCH_STREAMING=1 -sASYNCIFY=1 -sASYNCIFY_STACK_SIZE=65536
             -sINITIAL_MEMORY=134217728 -sINVOKE_RUN=0 -sEXIT_RUNTIME=0 -sUSE_WEBGL2=1
             -sFULL_ES3=1 -lidbfs.js -sFORCE_FILESYSTEM=1 "--shell-file=${PROJECT_SOURCE_DIR}/web/index.html"
-            "-sEXPORTED_RUNTIME_METHODS=[\"FS\",\"IDBFS\",\"ccall\",\"cwrap\",\"callMain\"]")
+            "-sEXPORTED_RUNTIME_METHODS=[\"FS\",\"IDBFS\",\"HEAPU8\",\"ccall\",\"cwrap\",\"callMain\",\"addRunDependency\",\"removeRunDependency\",\"UTF8ToString\"]")
         set_target_properties(${target} PROPERTIES SUFFIX ".html")
     else()
         list(APPEND _opts -sINITIAL_MEMORY=67108864 -sEXIT_RUNTIME=1 -sNODERAWFS=1 -sENVIRONMENT=node)

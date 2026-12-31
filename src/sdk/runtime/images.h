@@ -72,6 +72,7 @@ struct StatePointerSpan
     std::uint32_t stride = 0;
     std::uint32_t count = 1;
     bool gpu_tag = false;
+    bool ptr_sized_tag = false;
 };
 
 struct EmiModuleKey

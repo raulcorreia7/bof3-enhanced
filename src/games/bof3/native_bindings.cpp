@@ -214,10 +214,11 @@ extern "C"
         {
             return offset == offsetof(POLY_FT4, tag);
         }
-        // The list head is an encoded ordering-table link. Only the tail is a host pointer.
+        // The list head is an encoded ordering-table link (P_TAG* sized). Only the tail is a host
+        // pointer.
         if (base == g_AreaCellPacketLists)
         {
-            return offset == offsetof(AreaCellPacketList, head);
+            return offset == offsetof(AreaCellPacketList, head) ? 2 : 0;
         }
         return (base == g_GfxLayerLinks && offset == 0) ||
                (base == g_GfxBuffers &&

@@ -20,3 +20,6 @@ ccache/
 *.apk
 !docs/assets/**
 !web/**
+web/node_modules/
+web/dist/
+web/*.js

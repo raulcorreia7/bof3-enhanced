@@ -1,5 +1,6 @@
 #include "engine/core/log/log.h"
 
+#include "engine/core/feature_flags.h"
 #include "engine/core/fs/fs.h"
 #include "engine/core/log/log_core.h"
 #include "engine/core/math/math.h"
@@ -346,7 +347,7 @@ void FlushOutputs(Sink& sink)
     }
 }
 
-void WriterLoop(Sink& sink)
+[[maybe_unused]] void WriterLoop(Sink& sink)
 {
     for (;;)
     {
@@ -384,7 +385,10 @@ Sink::Sink()
     // Initialize it before this sink finishes construction so shutdown can wake the writer.
     wake_epoch.notify_one();
     s_active_sink.store(this, std::memory_order_release);
-    writer = std::thread([this]() { WriterLoop(*this); });
+    if constexpr (core::kSupportsBackgroundThreads)
+    {
+        writer = std::thread([this]() { WriterLoop(*this); });
+    }
 }
 
 Sink::~Sink()
@@ -419,6 +423,15 @@ Sink& Instance()
 
 void RequestFlush(Sink& sink)
 {
+    if (!sink.writer.joinable())
+    {
+        const std::scoped_lock guard(sink.flush_lock);
+        while (DrainOne(sink))
+        {
+        }
+        FlushOutputs(sink);
+        return;
+    }
     // One outstanding request keeps the writer from skipping a caller's acknowledgement.
     const std::scoped_lock guard(sink.flush_lock);
     const std::uint32_t target = sink.flush_req.fetch_add(1U, std::memory_order_release) + 1U;
@@ -809,6 +822,13 @@ void Log::Write(Level level, std::string_view category, std::string_view message
             {
                 FillSlot(slot, level, category, message);
                 slot.seq.store(pos + 1U, std::memory_order_release);
+                if (!sink.writer.joinable())
+                {
+                    while (DrainOne(sink))
+                    {
+                    }
+                    return;
+                }
                 sink.wake_epoch.fetch_add(1U, std::memory_order_release);
                 sink.wake_epoch.notify_one();
                 return;

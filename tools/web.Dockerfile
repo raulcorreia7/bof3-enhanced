@@ -20,6 +20,10 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     && apt-get update \
     && apt-get install -y --no-install-recommends ccache ninja-build python3-yaml
 
+COPY web/package.json web/package-lock.json /src/web/
+RUN --mount=type=cache,id=bof3-web-npm-cache,target=/root/.npm \
+    npm --prefix /src/web ci --no-audit --no-fund
+
 COPY CMakeLists.txt CMakePresets.json /src/
 COPY cmake /src/cmake
 COPY src /src/src
@@ -34,19 +38,21 @@ RUN --mount=type=cache,id=bof3-emscripten-cache,target=/var/cache/emscripten \
     && emcmake cmake --preset wasm-web -DBOF3_CCACHE=ON \
     && cmake --build --preset wasm-web --target bof3-enhanced \
     && mkdir -p /stage/public \
+    && make -C /src/web build OUTDIR=/stage/public \
     && cp /src/build/wasm-web/bin/bof3-enhanced.html /stage/public/index.html \
     && cp /src/build/wasm-web/bin/bof3-enhanced.js /stage/public/bof3-enhanced.js \
     && cp /src/build/wasm-web/bin/bof3-enhanced.wasm /stage/public/bof3-enhanced.wasm \
     && test -f /stage/public/index.html \
     && test -f /stage/public/bof3-enhanced.js \
     && test -f /stage/public/bof3-enhanced.wasm \
+    && test -f /stage/public/shell.js \
+    && test -f /stage/public/sources.js \
+    && test -f /stage/public/archive_extractor.js \
     && grep -q 'bof3-enhanced.js' /stage/public/index.html \
+    && grep -q 'bof3Streaming' /stage/public/bof3-enhanced.js \
     && ! grep -q '{{{ SCRIPT }}}' /stage/public/index.html \
     && cp \
       /src/web/styles.css \
-      /src/web/shell.js \
-      /src/web/sources.js \
-      /src/web/archive_extractor.js \
       /src/web/sources.toml.example \
       /stage/public/ \
     && test ! -e /stage/public/sources.toml \
@@ -57,7 +63,7 @@ FROM ${STATIC_SERVER_IMAGE}
 LABEL org.opencontainers.image.title="bof3-enhanced-web" \
       org.opencontainers.image.description="Public static WebAssembly browser shell for bof3-enhanced (no disc images or game assets bundled)" \
       org.opencontainers.image.source="https://github.com/raulcorreia7/bof3-enhanced" \
-      org.opencontainers.image.licenses="MITNC-1.0"
+      org.opencontainers.image.licenses="LicenseRef-MITNC-1.0"
 
 COPY --from=builder /stage/public /public
 COPY web/static-web-server.toml /etc/static-web-server/config.toml

@@ -7,3 +7,6 @@ __pycache__/
 deploy/.env
 deploy/.env.*
 web/sources.toml
+web/dist/
+web/node_modules/
+web/*.js

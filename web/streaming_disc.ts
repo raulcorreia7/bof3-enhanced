@@ -83,6 +83,27 @@ export async function remote(
   };
 }
 
+function parseRangeResult(
+  data: Record<string, unknown> | null | undefined,
+  requestId: string,
+  offset: number,
+  length: number,
+  size: number,
+): Bytes | null | "ignore" {
+  if (!data || data.requestId !== requestId || data.type !== "bof3:read-range-result") {
+    return "ignore";
+  }
+  if (!data.ok || data.offset !== offset || !(data.buffer instanceof ArrayBuffer)) {
+    return null;
+  }
+  const expected = Math.min(length, Math.max(0, size - offset));
+  const actual = data.buffer.byteLength;
+  if (data.length !== actual || (actual !== length && actual !== expected)) {
+    return null;
+  }
+  return new Uint8Array(data.buffer);
+}
+
 export function fromPort(
   port: MessagePort,
   resource: string,
@@ -108,20 +129,67 @@ export function fromPort(
           reject(new Error("Studio read cancelled or timed out"));
         }
         function receive({ data }: MessageEvent) {
-          if (data?.requestId !== requestId || data.type !== "bof3:read-range-result") return;
+          const parsed = parseRangeResult(data, requestId, offset, length, size);
+          if (parsed === "ignore") return;
           cleanup();
-          if (
-            !data.ok || data.offset !== offset || data.length !== length ||
-            !(data.buffer instanceof ArrayBuffer) || data.buffer.byteLength !== length
-          ) {
-            reject(new Error("Invalid Studio range"));
-          } else resolve(new Uint8Array(data.buffer));
+          if (!parsed) reject(new Error("Invalid Studio range"));
+          else resolve(parsed);
         }
         const timer = setTimeout(cancel, 15000);
         port.addEventListener("message", receive);
         active.addEventListener("abort", cancel, { once: true });
         try {
           port.postMessage({ type: "bof3:read-range", requestId, resource, name, offset, length });
+        } catch (error) {
+          cleanup();
+          reject(error);
+        }
+      });
+    },
+  };
+}
+
+export function fromWindow(
+  parent: Window,
+  origin: string,
+  resource: string,
+  name: string,
+  size: number,
+  signal: AbortSignal,
+  hostWindow: Pick<Window, "addEventListener" | "removeEventListener"> = globalThis,
+): Source {
+  return {
+    size,
+    async read(offset, length, cancelSignal) {
+      const active = cancelSignal ? AbortSignal.any([signal, cancelSignal]) : signal;
+      active.throwIfAborted();
+      const requestId = crypto.randomUUID();
+      return new Promise<Bytes>((resolve, reject) => {
+        function cleanup() {
+          hostWindow.removeEventListener("message", receive);
+          active.removeEventListener("abort", cancel);
+          clearTimeout(timer);
+        }
+        function cancel() {
+          cleanup();
+          reject(new Error("Studio read cancelled or timed out"));
+        }
+        function receive(event: MessageEvent) {
+          if (event.source !== parent || event.origin !== origin) return;
+          const parsed = parseRangeResult(event.data, requestId, offset, length, size);
+          if (parsed === "ignore") return;
+          cleanup();
+          if (!parsed) reject(new Error("Invalid Studio range"));
+          else resolve(parsed);
+        }
+        const timer = setTimeout(cancel, 15000);
+        hostWindow.addEventListener("message", receive);
+        active.addEventListener("abort", cancel, { once: true });
+        try {
+          parent.postMessage(
+            { type: "bof3:read-range", requestId, resource, name, offset, length },
+            origin,
+          );
         } catch (error) {
           cleanup();
           reject(error);

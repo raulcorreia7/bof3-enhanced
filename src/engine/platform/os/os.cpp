@@ -47,6 +47,7 @@ constexpr int kHelperRelaunchArgIndex = 8;
 constexpr std::size_t kHelperFixedArgCount = 7U;
 
 std::atomic<CrashHandlerFn> s_crash_handler{nullptr};
+std::atomic<const WebBridgeHooks*> s_web_bridge_hooks{nullptr};
 std::atomic<std::uint64_t> s_unique_dir_seq{0U};
 
 void FormatHexAddress(std::uintptr_t addr, std::span<char> out) noexcept
@@ -638,5 +639,15 @@ bool ReplaceFileAtomic(const std::filesystem::path& staged_file,
     }
     std::filesystem::remove(displaced, rm_ec);
     return true;
+}
+
+void RegisterWebBridgeHooks(const WebBridgeHooks* hooks) noexcept
+{
+    s_web_bridge_hooks.store(hooks, std::memory_order_release);
+}
+
+const WebBridgeHooks* ActiveWebBridgeHooks() noexcept
+{
+    return s_web_bridge_hooks.load(std::memory_order_acquire);
 }
 } // namespace core::os

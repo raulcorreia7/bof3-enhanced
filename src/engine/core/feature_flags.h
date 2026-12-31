@@ -62,6 +62,12 @@ inline constexpr bool kDynamicUIModuleEnabled = true;
 inline constexpr bool kDynamicUIModuleEnabled = false;
 #endif
 
+#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
+inline constexpr bool kSupportsBackgroundThreads = false;
+#else
+inline constexpr bool kSupportsBackgroundThreads = true;
+#endif
+
 #if defined(__ANDROID__)
 inline constexpr bool kPlatformAndroid = true;
 #else

@@ -2,6 +2,7 @@
 
 #include "compat/psx/pad/pad_bits.h"
 #include "engine/core/build_info.h"
+#include "engine/core/feature_flags.h"
 #include "engine/core/fs/fs.h"
 #include "engine/core/log/log.h"
 #include "engine/core/memory/raii.h"
@@ -502,9 +503,12 @@ void CrashReporter::Start(const CrashReporterConfig& config)
         core::os::InstallCrashHandlers(&CrashReporter::HandleCrashSignal);
         m_impl->m_handlers_installed = true;
     }
-    if (m_impl->m_hang_timeout_seconds > 0)
+    if constexpr (!core::kPlatformWasm)
     {
-        m_impl->m_watchdog = std::thread(&CrashReporter::WatchdogLoop, this);
+        if (m_impl->m_hang_timeout_seconds > 0)
+        {
+            m_impl->m_watchdog = std::thread(&CrashReporter::WatchdogLoop, this);
+        }
     }
     (void)TransitionTo(ReplayState::Recording);
 }

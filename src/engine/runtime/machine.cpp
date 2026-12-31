@@ -337,6 +337,13 @@ bool PackResidentPointerSlot(std::uint8_t* slot) noexcept
     const std::uint32_t guest = psx::TryPackGuestAddress(reinterpret_cast<const void*>(raw));
     if (guest == 0U)
     {
+        if constexpr (sizeof(std::uintptr_t) != sizeof(std::uint64_t))
+        {
+            if (ResolveHostByte(static_cast<std::uint32_t>(raw)) != nullptr)
+            {
+                return true;
+            }
+        }
         return false;
     }
     if constexpr (sizeof(std::uintptr_t) == sizeof(std::uint64_t))
@@ -436,6 +443,20 @@ bool ValidResidentTags(const StatePointerSpan& span, std::span<const std::uint8_
     for (std::uint32_t k = 0; k < span.count; ++k)
     {
         const std::size_t offset = span.base_offset + (static_cast<std::size_t>(k) * span.stride);
+        if (span.ptr_sized_tag)
+        {
+            std::uint32_t tag32 = 0U;
+            if (offset > region.size() || region.size() - offset < sizeof(tag32))
+            {
+                return false;
+            }
+            core::memory::MemoryCopy(&tag32, region.data() + offset, sizeof(tag32));
+            if (tag32 != 0U && tag32 != 0x00FFFFFFU && ResolveHostByte(tag32) == nullptr)
+            {
+                return false;
+            }
+            continue;
+        }
         std::uint64_t tag = 0U;
         if (offset > region.size() || region.size() - offset < sizeof(tag))
         {
@@ -514,6 +535,10 @@ bool CaptureResidentStateInto(std::span<const StateRegion> regions,
     {
         if (!PackResidentPointerSpan(regions, offsets, span, out))
         {
+            core::Log::Warn("state",
+                            "rejecting snapshot: failed to pack resident pointer span "
+                            "(region={}, offset={}, gpu_tag={})",
+                            span.region_index, span.base_offset, span.gpu_tag);
             return false;
         }
     }
