@@ -85,6 +85,20 @@ jobs:
       - name: Fetch port submodules
         if: needs.changes.outputs.docs_only != 'true'
         run: git submodule update --init --depth 1 third_party/psyz third_party/SDL third_party/bof3-decomp
+      - name: Install pinned ripwire
+        if: needs.changes.outputs.docs_only != 'true'
+        run: |
+          if command -v ripwire >/dev/null 2>&1; then exit 0; fi
+          BIN="$HOME/.local/bin"
+          mkdir -p "$BIN"
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          curl -fsSL -o "$tmp/ripwire.tar.gz" \
+            https://github.com/redhat-et/ripwire/releases/download/v0.7.2/ripwire-0.7.2-linux-x64.tar.gz
+          echo "21c024cedf6131c5407b3f1868d81cfee2efb2c1114a587092cee4dc119a6183  $tmp/ripwire.tar.gz" | sha256sum -c -
+          tar -xzf "$tmp/ripwire.tar.gz" -C "$tmp"
+          install -m 755 "$(find "$tmp" -type f -name ripwire -print -quit)" "$BIN/ripwire"
+          echo "$BIN" >> "$GITHUB_PATH"
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
