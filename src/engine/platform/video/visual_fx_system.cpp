@@ -197,7 +197,6 @@ constexpr PigmentPair kRegenPigment{0xE8F8D4U, 0x9AD88CU};
 constexpr PigmentPair kStanceExamPigment{0x7CEBFFU, 0x6280E8U};
 constexpr PigmentPair kStanceDefaultPigment{0xFFE694U, 0xF08C34U};
 constexpr PigmentPair kDousePigment{0x8EC8F0U, 0x4A6E96U};
-constexpr PigmentPair kCursePigment{0x9480B8U, 0x463864U};
 
 CombatantAuraSignature MakeAura(const AuraTier& tier, float beam_strength,
                                 PigmentPair pigment) noexcept
@@ -616,9 +615,15 @@ ResolveCombatantAuraSignature(const BattleCombatantVisual& combatant) noexcept
     {
         return MakeAura(kAilmentAuraTier, kAilmentAuraTier.beam_strength, kDousePigment);
     }
-    if ((combatant.aura_flags & (SceneAuraVulnCurse | SceneAuraStatDebuff)) != 0U)
+    if ((combatant.aura_flags & SceneAuraStatDebuff) != 0U)
     {
-        return MakeAura(kAilmentAuraTier, kAilmentAuraTier.beam_strength, kCursePigment);
+        return {kAilmentAuraTier.priority, 7.0F, kAilmentAuraTier.beam_strength,
+                PigmentPair{0x9876B3U, 0x523E66U}, true};
+    }
+    if ((combatant.aura_flags & SceneAuraVulnCurse) != 0U)
+    {
+        return {kAilmentAuraTier.priority, 2.0F, kAilmentAuraTier.beam_strength,
+                PigmentPair{0xC6B3DEU, 0x7A6A98U}, true};
     }
     return {};
 }

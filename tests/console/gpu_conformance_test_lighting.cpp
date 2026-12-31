@@ -10,6 +10,7 @@
 #include "engine/platform/video/tex_upscale.h"
 #include "engine/platform/video/texture_source.h"
 #include "engine/platform/video/video.h"
+#include "engine/platform/video/visual_fx_system.h"
 #include "engine/platform/video/weather_particles.h"
 #include "engine/platform/video/widescreen.h"
 #include "gpu_conformance_test_common.h"
@@ -2272,6 +2273,7 @@ void CheckFieldMaterialSources()
         Material{SceneAtlasRelay, 704, 64, 498, 176, 240, Rgb5551(17, 9, 25), Cell::Crystal, 16, 8},
         Material{SceneAtlasRelay, 704, 64, 498, 208, 240, Rgb5551(17, 9, 25), Cell::Party, 16, 8},
         Material{SceneAtlasWhelp, 320, 0, 484, 176, 224, Rgb5551(12, 12, 21)},
+        Material{SceneAtlasWhelp, 320, 0, 484, 176, 224, Rgb5551(14, 10, 23)},
         Material{SceneAtlasWhelp, 320, 0, 484, 160, 224, Rgb5551(12, 12, 21), Cell::Inert},
         Material{SceneAtlasWhelp, 448, 0, 486, 80, 144, Rgb5551(15, 13, 30)},
         // Peco's bright centre stands beside the red lamps at Caer Xhan.
@@ -2305,13 +2307,22 @@ void CheckFieldMaterialSources()
         LoadImage(&tex, reinterpret_cast<std::uint32_t*>(words.data()));
         LoadImage(&clut, reinterpret_cast<std::uint32_t*>(palette.data()));
         DrawSync(0);
-        const auto spill =
-            [&](std::uint16_t atlas, std::uint8_t shade, bool details, bool modern = false)
+        const auto spill = [&](std::uint16_t atlas, std::uint8_t shade, bool details,
+                               bool modern = false, bool facet = false)
         {
             platform::gfx::SetSceneLighting(
-                2, 0, {.modern_lighting = modern, .diorama_details = details});
+                facet ? 0 : 2, facet ? 2 : 0,
+                {.modern_lighting = modern, .diorama_details = details});
             g_field_environment.light_atlas = atlas;
             PopulateSyntheticEmitterRules(g_field_environment);
+            if (facet && atlas == SceneAtlasWhelp)
+            {
+                g_field_environment.emitter_rule_count = 0;
+                PushSyntheticRule(g_field_environment, 0x95, 0x7900,
+                                  SceneRuleFlagRequireOpaque | SceneRuleFlagExactTexel,
+                                  SceneRuleChromaCrystal, 176, 224, 191, 255, 1.0F, 1.0F, 1.0F,
+                                  0.44F, 0.08F, 0.26F, 0.01F, 1.0F);
+            }
             auto* p = AllocPrim<SPRT>();
             SetSprt(p);
             SetShadeTex(p, 0);
@@ -2331,7 +2342,7 @@ void CheckFieldMaterialSources()
             unsigned value = 0;
             for (int y = 100; y < 116; ++y)
             {
-                value += image.at(GridIdx(99, y, kSwapBufferWidth) * 3U + channel);
+                value += image.at(GridIdx(facet ? 106 : 99, y, kSwapBufferWidth) * 3U + channel);
             }
             return value;
         };
@@ -2345,6 +2356,20 @@ void CheckFieldMaterialSources()
             const auto hay = spill(SceneAtlasPlant, 128, false, true);
             CHECK(hay == spill(SceneAtlasPlant, 128, false));
             CHECK(spill(m.atlas, 128, false, true) > hay);
+        }
+        if (m.atlas == SceneAtlasWhelp && m.page_x == 320)
+        {
+            // Even with radiance cascades off, only violet ore gets a surface lift.
+            const auto plain_ore = spill(SceneAtlasCommon, 72, true, true, true);
+            const auto facet = spill(m.atlas, 72, true, true, true);
+            if (m.u == 176 && red > green)
+            {
+                CHECK(facet > plain_ore);
+            }
+            else
+            {
+                CHECK(facet == plain_ore);
+            }
         }
         const auto plain = spill(SceneAtlasCommon, 128, true);
         if (m.cell == Cell::Party || m.cell == Cell::Inert)
@@ -5893,6 +5918,7 @@ void CheckOrganicCharacterAuraConforms()
         .instance_key = 0x20001U,
     };
 
+    static const EngineAuraSample* submission = nullptr;
     const auto render_actor_scene = [](int status_aura_fx)
     {
         platform::gfx::SetSceneLighting(0, 0, {});
@@ -5941,6 +5967,10 @@ void CheckOrganicCharacterAuraConforms()
             [](const void* root, FieldEnvironment* field) -> const void*
             {
                 *field = g_field_environment;
+                if (submission != nullptr)
+                {
+                    CHECK(platform::gfx::SubmitTailoredAuras(nullptr, submission, 1U) == 1U);
+                }
                 return static_cast<const OT_TYPE*>(root) - 1;
             });
         psx::SetPrimitiveOwner(
@@ -5965,7 +5995,7 @@ void CheckOrganicCharacterAuraConforms()
     };
 
     const auto aura_off = render_actor_scene(0);
-    const auto aura_on = render_actor_scene(3);
+    auto aura_on = render_actor_scene(3);
     const auto aura_restored = render_actor_scene(0);
     CHECK(aura_restored == aura_off);
 
@@ -5993,6 +6023,63 @@ void CheckOrganicCharacterAuraConforms()
     CHECK(region_max_delta(155, 120, 165, 136) == 0);
     // Far background >= 14px away must remain strictly untouched (0 RGB delta).
     CHECK(region_max_delta(110, 120, 135, 136) == 0);
+
+    // Tailored aura contract: Stat down vs Holy vulnerability must differ in both
+    // shader kind and pigment (never sharing identical curse signature).
+    BattleCombatantVisual stat_down{};
+    stat_down.aura_flags = static_cast<std::uint16_t>(SceneAuraActive | SceneAuraStatDebuff);
+    BattleCombatantVisual holy_vuln{};
+    holy_vuln.aura_flags = static_cast<std::uint16_t>(SceneAuraActive | SceneAuraVulnCurse);
+    const auto sig_down = platform::gfx::ResolveCombatantAuraSignature(stat_down);
+    const auto sig_holy = platform::gfx::ResolveCombatantAuraSignature(holy_vuln);
+    CHECK((sig_down.active && sig_holy.active));
+    CHECK(sig_down.shader_kind != sig_holy.shader_kind);
+    CHECK(sig_down.pigment.start_rgb != sig_holy.pigment.start_rgb);
+
+    // Page-scoped tailored aura submission: rejects invalid inputs, accepts valid row,
+    // and clears cleanly on zero count.
+    EngineAuraSample sample{};
+    sample.abi_version = psx::kEngineAuraAbiVersion;
+    sample.struct_size = sizeof(EngineAuraSample);
+    sample.instance = g_field_environment.combatants[0].instance_key;
+    sample.owner = 1U;
+    sample.pose[0] = 1.0F;
+    sample.pose[3] = 1.0F;
+    sample.limits[0] = 0.02F;
+    sample.limits[1] = 0.10F;
+    sample.limits[2] = 0.004F;
+    sample.limits[3] = 0.035F;
+    sample.layer[0].radiance[0] = 0.55F;
+    sample.layer[0].radiance[1] = 0.85F;
+    sample.layer[0].radiance[2] = 1.0F;
+    sample.layer[0].radiance[3] = 0.02F;
+    sample.layer[0].motion[0] = 2.0F;
+    sample.layer[0].motion[3] = 6.0F;
+    sample.layer[0].band[0] = 0.64F;
+    sample.layer[0].band[1] = 0.22F;
+    sample.layer[0].segment[0] = 4.0F;
+    sample.layer[0].segment[1] = -26.0F;
+    sample.layer[0].segment[2] = 8.0F;
+    sample.layer[0].segment[3] = -10.0F;
+    sample.layer[0].shape[0] = 1.0F;
+    sample.layer[0].shape[1] = 0.0F;
+    sample.layer[0].shape[2] = 12.0F;
+    sample.layer[0].shape[3] = 0.8F;
+    submission = &sample;
+    aura_on = render_actor_scene(3);
+    CHECK(region_max_delta(168, 117, 176, 138) > 0);
+    CHECK(region_max_delta(153, 117, 167, 139) == 0);
+    CHECK(region_max_delta(180, 117, 200, 139) == 0);
+    CHECK(render_actor_scene(0) == aura_off);
+    ++sample.instance;
+    CHECK(render_actor_scene(3) == aura_off);
+    submission = nullptr;
+
+    CHECK(platform::gfx::SubmitTailoredAuras(nullptr, &sample, 1U) == 0U);
+    platform::gfx::BeginSceneAuraStaging();
+    CHECK(platform::gfx::SubmitTailoredAuras(nullptr, nullptr, 1U) == 0U);
+    CHECK(platform::gfx::SubmitTailoredAuras(nullptr, nullptr, 0U) == 1U);
+    CHECK(platform::gfx::SubmitTailoredAuras(nullptr, &sample, 1U) == 0U);
 
     ResetAllComposabilityEffects();
 }

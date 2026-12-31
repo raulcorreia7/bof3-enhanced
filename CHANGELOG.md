@@ -6,6 +6,12 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Battle auras now follow character silhouettes, ailments, forms and action timing.
+- Restored warm Diorama midtones and added subtle, pigment-matched light to Chrysm ore in the Dauna
+  Mine, with scene-specific grading for fields and battles.
+
 ## [0.17.1] - 2026-12-30
 
 ### Fixed

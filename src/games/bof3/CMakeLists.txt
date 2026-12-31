@@ -249,7 +249,8 @@ endif()
 set_property(SOURCE field/field_owners.cpp field/field_runtime.cpp APPEND PROPERTY COMPILE_DEFINITIONS
     DECOMP_FEATURE_WIDESCREEN=$<BOOL:${BOF3_DECOMP_NATIVE_WIDESCREEN}>)
 add_game_object_library(bof3_native_bindings
-    SOURCES native_bindings.cpp field/field_environment.cpp field/field_owners.cpp field/field_runtime.cpp emi_fast_load.cpp
+    SOURCES native_bindings.cpp field/field_environment.cpp field/field_owners.cpp field/field_runtime.cpp
+        field/tailored_auras.cpp emi_fast_load.cpp
     INCLUDE_DIRS "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/sdk")
 target_link_libraries(bof3_native_bindings PRIVATE ankerl::unordered_dense project_hot_opt)
 add_library(bof3_native_runtime OBJECT native_runtime.cpp)

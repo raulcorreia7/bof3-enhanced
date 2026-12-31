@@ -51,7 +51,53 @@ float SafeHdrHeadroom(const GPUPresentConfig& present) noexcept
     return std::clamp(present.hdr.peak_nits / std::max(present.hdr.paper_white_nits, 80.0F), 1.0F,
                       8.0F);
 }
+
+TailLayerUbo PackTailLayer(const EngineAuraLayerSample& src, float gain_scale, bool reduced_motion,
+                           bool flash_reduction) noexcept
+{
+    TailLayerUbo dst{};
+    const float peak_cap = flash_reduction ? 0.020F : 1.0F;
+    dst.radiance = {src.radiance[0], src.radiance[1], src.radiance[2],
+                    std::min(src.radiance[3] * gain_scale, peak_cap)};
+    dst.motion = {src.motion[0], reduced_motion ? 0.0F : src.motion[1],
+                  reduced_motion ? 0.5F : src.motion[2], src.motion[3]};
+    dst.band = {src.band[0], src.band[1], src.band[2], src.band[3]};
+    dst.segment = {src.segment[0], src.segment[1], src.segment[2], src.segment[3]};
+    dst.shape = {src.shape[0], src.shape[1], src.shape[2], src.shape[3]};
+    dst.trim = {src.trim[0], src.trim[1], src.trim[2], src.trim[3]};
+    return dst;
+}
+
+TailRowUbo PackTailRow(const EngineAuraSample& src, float gain_scale, bool reduced_motion,
+                       bool flash_reduction) noexcept
+{
+    TailRowUbo dst{};
+    dst.pose = {src.pose[0], src.pose[1], src.pose[2], src.pose[3]};
+    dst.guard[0] = {src.guard[0][0], src.guard[0][1], src.guard[0][2], src.guard[0][3]};
+    dst.guard[1] = {src.guard[1][0], src.guard[1][1], src.guard[1][2], src.guard[1][3]};
+    const float max_y = flash_reduction ? std::min(src.limits[0], 0.020F) : src.limits[0];
+    dst.limits = {max_y, src.limits[1], src.limits[2], src.limits[3]};
+    dst.layer[0] = PackTailLayer(src.layer[0], gain_scale, reduced_motion, flash_reduction);
+    dst.layer[1] = PackTailLayer(src.layer[1], gain_scale, reduced_motion, flash_reduction);
+    return dst;
+}
+
 } // namespace
+
+bool PackTailoredAura(const TailoredAuraPageData& auras, const BattleCombatantVisual& c,
+                      const GPUPresentConfig& present, TailRowUbo& out) noexcept
+{
+    const auto samples = std::span{auras.samples}.first(auras.count);
+    const auto it = std::ranges::find(samples, c.slot_id, &EngineAuraSample::owner);
+    if (it == samples.end() || static_cast<std::uint32_t>(it->instance) != c.instance_key ||
+        (it->layer[0].radiance[3] <= 0.0F && it->layer[1].radiance[3] <= 0.0F))
+    {
+        return false;
+    }
+    out = PackTailRow(*it, EffectIntensityScalar(present.field_effects.status_aura_fx),
+                      present.light_controls.reduced_motion, present.flash_reduction);
+    return true;
+}
 
 FrameRenderContextUbo BuildFrameRenderContextUbo(const GPUContext& gpu,
                                                  const FieldEnvironment& field,
@@ -169,6 +215,22 @@ FrameRenderContextUbo BuildFrameRenderContextUbo(const GPUContext& gpu,
         hi = {-0.008F, 0.009F, 0.026F, 1.0F};
         break;
     default:
+        if ((lc.diorama_details || lc.modern_lighting) && field.biome_grade.valid != 0U &&
+            present.field_effects.color_grade == 0)
+        {
+            sh = {std::clamp(field.biome_grade.oklab_grade_shadow[0], -0.012F, 0.012F),
+                  std::clamp(field.biome_grade.oklab_grade_shadow[1], -0.010F, 0.010F),
+                  std::clamp(field.biome_grade.oklab_grade_shadow[2], -0.010F, 0.010F),
+                  std::clamp(field.biome_grade.oklab_grade_shadow[3], 0.0F, 1.0F)};
+            mid = {std::clamp(field.biome_grade.oklab_grade_mid[0], -0.010F, 0.010F),
+                   std::clamp(field.biome_grade.oklab_grade_mid[1], -0.010F, 0.010F),
+                   std::clamp(field.biome_grade.oklab_grade_mid[2], -0.010F, 0.010F),
+                   std::clamp(field.biome_grade.oklab_grade_mid[3], 0.0F, 1.0F)};
+            hi = {std::clamp(field.biome_grade.oklab_grade_high[0], -0.012F, 0.012F),
+                  std::clamp(field.biome_grade.oklab_grade_high[1], -0.010F, 0.010F),
+                  std::clamp(field.biome_grade.oklab_grade_high[2], -0.010F, 0.010F),
+                  std::clamp(field.biome_grade.oklab_grade_high[3], 0.0F, 1.0F)};
+        }
         break;
     }
 
@@ -211,7 +273,9 @@ FrameRenderContextUbo BuildFrameRenderContextUbo(const GPUContext& gpu,
     ctx.lightingBudget.shadowMaxOpacity = (lc.diorama_details || lc.modern_shadows)
                                               ? (battle ? 0.74F : 0.82F)
                                               : (battle ? 0.45F : 0.58F);
-    ctx.lightingBudget.giCeiling = battle ? 0.18F : (outdoor ? 0.45F : 0.75F);
+    const bool boss_battle = battle && (field.battle_visual_flags & SceneBattleVisBoss) != 0U;
+    ctx.lightingBudget.giCeiling =
+        boss_battle ? 0.16F : (battle ? 0.18F : (outdoor ? 0.45F : 0.75F));
     std::uint32_t bflags = kBudgetFlagPaperRoll;
     if (hdr_active)
     {
@@ -296,8 +360,21 @@ CompositeStyleBundleUbo BuildCompositeStyleBundleUbo(const GPUContext& gpu,
 {
     CompositeStyleBundleUbo bundle{};
     bundle.style = BuildStylizedShadingUbo(gpu, field.region);
+    const auto& lc = gpu.present.light_controls;
+    // The game leaves the midtone weight at zero in dark or mineral-rich rooms.
+    // Avoid activating a BRDF pass when the material setting is disabled.
+    if (lc.diorama_details && lc.experimental_pbr_mode == 0 &&
+        gpu.present.field_effects.color_grade == 0 && field.biome_grade.valid &&
+        field.biome_grade.oklab_grade_mid[3] > 0.0F)
+    {
+        auto& style = bundle.style;
+        style.coolShadowTint = {0.965F, 0.945F, 0.925F, 0.20F};
+        style.warmKeyTint = {1.105F, 1.055F, 0.970F, 0.030F};
+        style.velvetWarmTint.w = 0.12F;
+    }
     bundle.aura = BuildAuraStyleUbo(gpu, field, view, fade, has_depth);
     bundle.aura.animTime = aura_sel.anim_time_sec;
+    bundle.aura.auraFlags |= (aura_sel.tailored_row_mask & 0x3FU) << 8U;
     if (aura_sel.has_active_aura && bundle.aura.effectLevel <= 0.0F)
     {
         bundle.aura.effectLevel = EffectIntensityScalar(gpu.present.field_effects.status_aura_fx);
@@ -311,6 +388,7 @@ CompositeStyleBundleUbo BuildCompositeStyleBundleUbo(const GPUContext& gpu,
         bundle.combatants[i].footXY_viewZ_teamSign = {src.foot[0], src.foot[1], src.foot[2],
                                                       src.foot[3]};
         bundle.auraMeta[i] = aura_sel.aura_meta[i];
+        bundle.tailRows[i] = aura_sel.tail_rows[i];
     }
     return bundle;
 }

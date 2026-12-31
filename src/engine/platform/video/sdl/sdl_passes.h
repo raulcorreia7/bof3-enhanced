@@ -1,5 +1,6 @@
 #pragma once
 
+#include "compat/psx/gpu/aura_abi.h"
 #include "engine/platform/video/sdl/sdl_state.h"
 
 namespace platform::gfx
@@ -12,9 +13,23 @@ enum class OverlayLayerState : std::uint8_t
     Drawn = 2,
 };
 
+struct TailoredAuraPageData
+{
+    std::array<EngineAuraSample, SCENE_MAX_BATTLE_COMBATANTS> samples{};
+    std::size_t count = 0U;
+    std::uint64_t serial = 0U;
+
+    void Clear() noexcept
+    {
+        count = 0U;
+        serial = 0U;
+    }
+};
+
 struct DisplayPageState
 {
     FieldEnvironment environment{};
+    TailoredAuraPageData tailored_auras{};
     FixtureList fixtures{};
 
     struct LampPost
@@ -65,6 +80,7 @@ struct DisplayPageState
         scene_depth = scene_depth_midpoint = false;
         light_sources = material_normal = projection_valid = false;
         fixtures.count = post_count = 0U;
+        tailored_auras.Clear();
     }
 
     void ClearAuxAttachments() noexcept
@@ -91,6 +107,7 @@ struct DisplayPageState
     void MirrorFrom(const DisplayPageState& src) noexcept
     {
         environment = src.environment;
+        tailored_auras = src.tailored_auras;
         fixtures = src.fixtures;
         posts = src.posts;
         post_count = src.post_count;
@@ -197,6 +214,10 @@ struct GPUPresentConfig
 
     LayerIsolationDebugMode layer_isolation_debug = LayerIsolationDebugMode::Composite;
     std::optional<FieldEnvironment> pending_world_env;
+    bool accepting_auras = false;
+    TailoredAuraPageData staging_auras{};
+    TailoredAuraPageData pending_world_auras{};
+    std::uint64_t next_aura_page_serial = 1U;
     SceneFadeState scene_fade{};
 
     bool render_overrides_scene = false;

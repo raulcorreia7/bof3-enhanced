@@ -3,6 +3,7 @@
 #include "compat/psx/gpu/video.h"
 #include "games/bof3/field/combatant_visuals.h"
 #include "games/bof3/field/field_assets.h"
+#include "games/bof3/field/tailored_auras.h"
 
 #include <algorithm>
 #include <array>
@@ -76,6 +77,7 @@ extern "C"
     void ResetFieldEnvironmentCache(void)
     {
         s_field_view = InitialFieldView();
+        bof3::ResetTailoredAuraTracker();
     }
 
     constexpr double kFullTurn = 6.283185307179586;
@@ -602,7 +604,7 @@ extern "C"
         if (has_stance)
         {
             aura |= SceneAuraStanceFocus;
-            if (out_hint == 0U &&
+            if ((aura & SceneAuraDragonForm) == 0U &&
                 (damage_flags & (BATTLER_DAMAGE_EXAMINING | BATTLER_DAMAGE_LEARNING)) != 0U)
             {
                 out_hint =
@@ -617,7 +619,12 @@ extern "C"
         {
             aura |= SceneAuraVulnCurse;
         }
-        aura |= bof3::ComputeBattlerStatAura(stat_mults, out_hint);
+        uint8_t stat_hint = 0U;
+        aura |= bof3::ComputeBattlerStatAura(stat_mults, stat_hint);
+        if ((aura & (SceneAuraDragonForm | SceneAuraWeretiger | SceneAuraStanceFocus)) == 0U)
+        {
+            out_hint = stat_hint;
+        }
         return aura;
     }
 
@@ -1302,18 +1309,32 @@ extern "C"
                             96, 255, 175, 0.43F, 0.75F, 1.0F, thr + 0.11F, 0.62F, 0.98F, 0.12F);
             break;
         case SceneAtlasWhelp:
-            PushEmitterRule(env, 0x95, 0x7900, SceneRuleFlagRequireOpaque | SceneRuleFlagFlicker,
-                            SceneRuleChromaCrystal, 176, 224, 191, 255, 1.0F, 1.0F, 1.0F, 0.40F,
-                            0.10F, 0.35F, 0.04F);
+            // Area 002 Chrysm ore crates (page 0x95, clut 0x7900, uv [176..191, 224..255]) with
+            // violet-only chroma gate (extra.w = 1.0) so wooden planks and rock emit zero.
+            if (env.area_id == AREA_ID_DAUNA_MINE_WORKER)
+            {
+                PushEmitterRule(env, 0x95, 0x7900,
+                                SceneRuleFlagRequireOpaque | SceneRuleFlagFlicker |
+                                    SceneRuleFlagExactTexel,
+                                SceneRuleChromaCrystal, 176, 224, 191, 255, 1.0F, 1.0F, 1.0F, 0.44F,
+                                0.08F, 0.26F, 0.01F, 1.0F);
+            }
+            else
+            {
+                PushEmitterRule(env, 0x95, 0x7900,
+                                SceneRuleFlagRequireOpaque | SceneRuleFlagFlicker,
+                                SceneRuleChromaCrystal, 176, 224, 191, 255, 1.0F, 1.0F, 1.0F, 0.40F,
+                                0.10F, 0.35F, 0.04F);
+            }
             PushEmitterRule(env, 0x97, 0x7980, SceneRuleFlagRequireOpaque | SceneRuleFlagFlicker,
                             SceneRuleChromaCrystal, 64, 144, 95, 175, 1.0F, 1.0F, 1.0F, 0.46F,
-                            0.42F, 0.92F, 0.12F);
+                            0.42F, 0.92F, 0.12F, 1.0F);
             PushEmitterRule(env, 0x99, 0x7AC0, SceneRuleFlagRequireOpaque | SceneRuleFlagFlicker,
                             SceneRuleChromaCrystal, 16, 0, 175, 127, 1.0F, 1.0F, 1.0F, 0.46F, 0.42F,
-                            0.92F, 0.12F);
+                            0.92F, 0.12F, 1.0F);
             PushEmitterRule(env, 0x99, 0x7A40, SceneRuleFlagRequireOpaque | SceneRuleFlagFlicker,
                             SceneRuleChromaCrystal, 16, 0, 175, 127, 1.0F, 1.0F, 1.0F, 0.46F, 0.42F,
-                            0.92F, 0.12F);
+                            0.92F, 0.12F, 1.0F);
             break;
         case SceneAtlasLock:
         case SceneAtlasBridge:
@@ -1435,14 +1456,16 @@ extern "C"
                             0.16F, 0.68F, 0.0F);
         }
 
-        // Biome water mask range and indoor default key direction.
+        // Per-biome water mask range, indoor key direction, and restrained Oklab grading.
+        // Dark moody rooms (Angel Tower, Mines, Manor) retain exact zero Oklab lift.
         SceneBiomeGrade& bg = env.biome_grade;
         bg = {};
-        bg.water_mask_range[0] = 0.18F;
-        bg.water_mask_range[1] = 0.055F;
-        bg.water_mask_range[2] = 0.07F;
-        bg.water_mask_range[3] =
-            (env.region == SceneWater || atlas == SceneAtlasTidal) ? 0.35F : 0.0F;
+        const bool water_biome =
+            env.region == SceneWater || atlas == SceneAtlasSea || atlas == SceneAtlasTidal;
+        bg.water_mask_range[0] = water_biome ? 0.22F : 0.18F;
+        bg.water_mask_range[1] = water_biome ? 0.075F : 0.055F;
+        bg.water_mask_range[2] = water_biome ? 0.095F : 0.07F;
+        bg.water_mask_range[3] = water_biome ? 0.35F : 0.0F;
         bg.sky_grade_params[0] = 1.0F;
         bg.sky_grade_params[1] = 0.0F;
         bg.sky_grade_params[2] = 0.25F;
@@ -1451,6 +1474,66 @@ extern "C"
         bg.indoor_default_dir[1] = 0.46F;
         bg.indoor_default_dir[2] = 0.80F;
         bg.indoor_default_dir[3] = psx::ReceivesSunlight(env.region) ? 0.0F : 1.0F;
+
+        const bool tower =
+            atlas == SceneAtlasAngelTower || (env.area_id >= AREA_ID_ANGEL_TOWER_OUTSIDE &&
+                                              env.area_id <= AREA_ID_ANGEL_TOWER_GARR_FIGHT);
+        if (tower || env.region == SceneMine || atlas == SceneAtlasWhelp)
+        {
+            // Preserve moody dark dungeon floors and Angel Tower seal-to-floor separation.
+            bg.indoor_default_dir[0] = 0.18F;
+            bg.indoor_default_dir[1] = 0.28F;
+            bg.indoor_default_dir[2] = 0.94F;
+        }
+        else if (atlas == SceneAtlasManor)
+        {
+            // Grazing corridor key without auto-brightening unlit passages.
+            bg.indoor_default_dir[0] = 0.42F;
+            bg.indoor_default_dir[1] = 0.36F;
+            bg.indoor_default_dir[2] = 0.83F;
+        }
+        else if (atlas == SceneAtlasPlant || atlas == SceneAtlasLock || atlas == SceneAtlasRelay ||
+                 atlas == SceneAtlasStation || atlas == SceneAtlasSanctuary)
+        {
+            // Clean overhead industrial/architectural key preserving dark corridors between strips.
+            bg.indoor_default_dir[0] = 0.22F;
+            bg.indoor_default_dir[1] = 0.34F;
+            bg.indoor_default_dir[2] = 0.91F;
+        }
+        else if (env.region == SceneWoods)
+        {
+            // Subtle dappled canopy contrast: restrained cool shadow, warm sunlit leaf highlight.
+            bg.oklab_grade_shadow[0] = -0.004F;
+            bg.oklab_grade_shadow[2] = -0.004F;
+            bg.oklab_grade_shadow[3] = 0.65F;
+            bg.oklab_grade_high[0] = 0.004F;
+            bg.oklab_grade_high[2] = 0.005F;
+            bg.oklab_grade_high[3] = 0.65F;
+        }
+        else if (env.region == SceneDesert || atlas == SceneAtlasVolcano ||
+                 atlas == SceneAtlasForge || atlas == SceneAtlasMagma)
+        {
+            // Subtle warm low-bounce anchor without clipping bright sand.
+            bg.oklab_grade_shadow[1] = 0.004F;
+            bg.oklab_grade_shadow[2] = 0.005F;
+            bg.oklab_grade_shadow[3] = 0.55F;
+        }
+        else if (env.region == SceneRoad || env.region == SceneOutdoor ||
+                 atlas == SceneAtlasTableLights || atlas == SceneAtlasHearth)
+        {
+            // Crisp daylight separation with restrained warm highlight return.
+            bg.oklab_grade_high[0] = 0.003F;
+            bg.oklab_grade_high[2] = 0.003F;
+            bg.oklab_grade_high[3] = 0.50F;
+        }
+        // Return warmth to painted midtones only, with a smaller shift in battle.
+        if (!tower && atlas != SceneAtlasWhelp && atlas != SceneAtlasManor &&
+            env.region != SceneMine && !water_biome)
+        {
+            bg.oklab_grade_mid[1] = 0.003F;
+            bg.oklab_grade_mid[2] = 0.007F;
+            bg.oklab_grade_mid[3] = battle ? 0.35F : 0.65F;
+        }
         bg.valid = 1U;
     }
 
@@ -1483,6 +1566,14 @@ extern "C"
         {
             bof3::FrameBossStage(*environment);
             PopulateSceneEmitterRulesAndBiome(*environment);
+            if (environment->region == SceneBattle || environment->region == SceneOutdoorBattle)
+            {
+                bof3::SubmitTailoredBattleAuras(*environment);
+            }
+            else
+            {
+                bof3::ResetTailoredAuraTracker();
+            }
         }
         environment->flags |= SceneEnvFlagWidescreenScene;
         return result;

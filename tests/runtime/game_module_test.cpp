@@ -597,6 +597,147 @@ bool TestPureCPodBufferCallbacks()
 
 namespace
 {
+bool TestTailoredAuraAbiAndHostTail()
+{
+    runtime::GameModuleHost old_host{};
+    old_host.edition = runtime::GameModuleEdition::kEnhanced;
+    old_host.struct_size = offsetof(runtime::GameModuleHost, aura_host);
+    if (!runtime::IsGameModuleHostCompatible(old_host, runtime::GameModuleEdition::kEnhanced,
+                                             runtime::kGameModuleMinABIVersion,
+                                             runtime::kGameModuleABIVersion))
+    {
+        std::fprintf(stderr, "FAIL: old GameModuleHost prefix rejected\n");
+        return false;
+    }
+    if (runtime::HasGameModuleAuraHost(old_host))
+    {
+        std::fprintf(stderr, "FAIL: old GameModuleHost erroneously reported aura host\n");
+        return false;
+    }
+
+    auto dummy_submit = [](void*, const EngineAuraSample*, std::uint32_t) noexcept -> std::uint32_t
+    { return 1U; };
+    runtime::GameModuleHost new_host{};
+    new_host.edition = runtime::GameModuleEdition::kEnhanced;
+    new_host.submit_auras = dummy_submit;
+    if (!runtime::HasGameModuleAuraHost(new_host))
+    {
+        std::fprintf(stderr, "FAIL: new GameModuleHost missing aura host\n");
+        return false;
+    }
+
+    // ValidateEngineAuraSamples contract: valid, null non-empty, count overflow, wrong stride,
+    // wrong version, NaN, bad normal, duplicate owner.
+    EngineAuraSample s{};
+    s.abi_version = psx::kEngineAuraAbiVersion;
+    s.struct_size = sizeof(EngineAuraSample);
+    s.instance = 0x1001ULL;
+    s.owner = 1U;
+    s.pose[0] = 1.0F;
+    s.pose[3] = 1.0F;
+    s.limits[0] = 0.02F;
+    s.limits[1] = 0.10F;
+    s.limits[2] = 0.004F;
+    s.limits[3] = 0.035F;
+    s.layer[0].radiance[0] = 0.5F;
+    s.layer[0].radiance[3] = 0.018F;
+    s.layer[0].motion[0] = 2.0F;
+    s.layer[0].motion[3] = 6.0F;
+    s.layer[0].band[0] = 0.6F;
+    s.layer[0].band[1] = 0.2F;
+    s.layer[0].segment[0] = 4.0F;
+    s.layer[0].segment[1] = -24.0F;
+    s.layer[0].segment[2] = 8.0F;
+    s.layer[0].segment[3] = -12.0F;
+    s.layer[0].shape[0] = 1.0F;
+    s.layer[0].shape[1] = 0.0F;
+    s.layer[0].shape[2] = 10.0F;
+    s.layer[0].shape[3] = 0.8F;
+
+    if (!psx::ValidateEngineAuraSamples(nullptr, 0U, 11U) ||
+        psx::ValidateEngineAuraSamples(nullptr, 1U, 11U) ||
+        !psx::ValidateEngineAuraSamples(&s, 1U, 11U) ||
+        psx::ValidateEngineAuraSamples(&s, 12U, 11U))
+    {
+        std::fprintf(stderr, "FAIL: ValidateEngineAuraSamples basic checks\n");
+        return false;
+    }
+
+    EngineAuraSample bad = s;
+    bad.struct_size = 256U;
+    if (psx::ValidateEngineAuraSamples(&bad, 1U, 11U))
+    {
+        std::fprintf(stderr, "FAIL: accepted wrong struct_size\n");
+        return false;
+    }
+    bad = s;
+    bad.abi_version = 99U;
+    if (psx::ValidateEngineAuraSamples(&bad, 1U, 11U))
+    {
+        std::fprintf(stderr, "FAIL: accepted wrong abi_version\n");
+        return false;
+    }
+    bad = s;
+    bad.layer[0].radiance[0] = std::numeric_limits<float>::quiet_NaN();
+    if (psx::ValidateEngineAuraSamples(&bad, 1U, 11U))
+    {
+        std::fprintf(stderr, "FAIL: accepted NaN scalar\n");
+        return false;
+    }
+    bad = s;
+    bad.layer[0].shape[0] = 0.0F;
+    bad.layer[0].shape[1] = 0.0F;
+    if (psx::ValidateEngineAuraSamples(&bad, 1U, 11U))
+    {
+        std::fprintf(stderr, "FAIL: accepted zero outward normal\n");
+        return false;
+    }
+    const std::array<EngineAuraSample, 2> dup{s, s};
+    if (psx::ValidateEngineAuraSamples(dup.data(), 2U, 11U))
+    {
+        std::fprintf(stderr, "FAIL: accepted duplicate owner\n");
+        return false;
+    }
+
+    // O(1) SelectAuraProfile & EvaluateAuraCurve checks.
+    const std::array<psx::AuraHandle, 4> pages{0U, 1U, 0U, 1U};
+    const std::array<psx::AuraHandle, 4> prof_idx{0U, 0U, 1U, 1U};
+    const std::array<psx::AuraProfile, 2> profs{{
+        {},
+        {.foundation = 2U, .gesture = 5U, .rank = 1U, .flags = 0U, .bounce_share = 0.04F},
+    }};
+    const psx::AuraAtlasView atlas{
+        .page_of = pages, .profile_of = prof_idx, .profiles = profs, .states = 2U, .actions = 2U};
+    const auto silent = psx::SelectAuraProfile(
+        atlas, {.character_archetype = 0U, .status_state = 0U, .action_type = 0U});
+    const auto active = psx::SelectAuraProfile(
+        atlas, {.character_archetype = 1U, .status_state = 1U, .action_type = 1U});
+    const auto oob = psx::SelectAuraProfile(
+        atlas, {.character_archetype = 99U, .status_state = 0U, .action_type = 0U});
+    if (silent.foundation != 0U || active.foundation != 2U || active.gesture != 5U ||
+        oob.foundation != 0U)
+    {
+        std::fprintf(stderr, "FAIL: SelectAuraProfile lookup mismatch\n");
+        return false;
+    }
+
+    const psx::AuraPhaseEnvelope env{
+        .duration_ms = {180U, 80U, 150U, 300U},
+        .gain = {0.0F, 0.58F, 1.0F, 0.47F, 0.0F},
+        .travel = {0.0F, 0.32F, 0.77F, 1.0F, 1.0F},
+        .centre_shift = {-0.16F, -0.05F, 0.04F, 0.09F, 0.11F},
+    };
+    const auto end_pt = psx::EvaluateAuraCurve(env, {.anim_phase = 3U, .anim_progress = 1.0F});
+    const auto nan_pt = psx::EvaluateAuraCurve(
+        env, {.anim_phase = 1U, .anim_progress = std::numeric_limits<float>::quiet_NaN()});
+    if (end_pt.gain != 0.0F || nan_pt.gain != 0.0F)
+    {
+        std::fprintf(stderr, "FAIL: EvaluateAuraCurve finite zero/NaN guard\n");
+        return false;
+    }
+    return true;
+}
+
 int RunTest(int argc, char** argv)
 {
     if (argc != 4)
@@ -637,7 +778,7 @@ int RunTest(int argc, char** argv)
         TestSlotShutdownOrder(valid_path.parent_path(), host) && TestDefaultModuleFilename() &&
         TestAbiRangeNegotiation(valid_path.parent_path()) &&
         TestHotfixValidationAndStartupRollback(valid_path, bad_abi_path, host, ops) &&
-        TestPureCPodBufferCallbacks();
+        TestPureCPodBufferCallbacks() && TestTailoredAuraAbiAndHostTail();
     if (!ok)
     {
         return 1;

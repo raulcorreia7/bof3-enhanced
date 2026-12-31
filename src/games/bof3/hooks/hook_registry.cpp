@@ -32,6 +32,9 @@ using bof3::detail::OverlayReplacement;
 HookRegistry s_hooks{};
 bof3::TextPresentation* s_text = nullptr;
 runtime::FieldCameraHost s_field_camera_host{};
+void* s_aura_host = nullptr;
+EngineSubmitAuras s_aura_submit = nullptr;
+EngineAuraControls s_aura_controls = nullptr;
 
 template <bof3::HookSlot Slot>
 std::int64_t ListenerValueThunk(int id, std::int64_t value, std::va_list context) noexcept
@@ -667,6 +670,24 @@ const runtime::NativeHookSeamOps& HookSystem::NativeBindings() noexcept
 void HookSystem::SetFieldCameraHost(runtime::FieldCameraHost host) noexcept
 {
     s_field_camera_host = host;
+}
+
+void HookSystem::SetAuraHost(void* host, EngineSubmitAuras submit,
+                             EngineAuraControls controls) noexcept
+{
+    s_aura_host = host;
+    s_aura_submit = submit;
+    s_aura_controls = controls;
+}
+
+std::uint32_t HookSystem::AuraControls() noexcept
+{
+    return s_aura_controls ? s_aura_controls(s_aura_host) : 0U;
+}
+
+std::pair<void*, EngineSubmitAuras> HookSystem::AuraHost() noexcept
+{
+    return {s_aura_host, s_aura_submit};
 }
 
 void HookSystem::SetTextPresentation(TextPresentation* presentation) noexcept

@@ -5,6 +5,7 @@
 #include "games/bof3/field/field_camera.h"
 #include "games/bof3/field/field_environment.h"
 #include "games/bof3/field/field_owners.h"
+#include "games/bof3/field/tailored_auras.h"
 #include "games/bof3/formulas/data_encounter_tiers.h"
 #include "games/bof3/mods/mod_records.h"
 #include "games/bof3/party/party_lineup_sync.h"
@@ -12,6 +13,7 @@
 #include "games/bof3/qol/hud.h"
 #include "hooks/mods.h"
 #include "scaling/formulas.h"
+#include "sdk/runtime/dev_room.h"
 
 #include <algorithm>
 #include <array>
@@ -21,6 +23,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <doctest.h>
+#include <limits>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -1364,3 +1367,71 @@ TEST_CASE("QolReadBattleInspect [EX] matches retail Battle_CanBattlerAct and 8-e
     g_GameMode = saved_mode;
 }
 } // namespace
+
+TEST_CASE("Battle preview states keep their own motifs across rigs and actions")
+{
+    using State = bof3::AuraStatusState;
+    using Rig = bof3::AuraArchetype;
+    using Action = bof3::AuraActionType;
+    constexpr std::array expected{
+        State::kParalysis, State::kBlind,     State::kSilence,   State::kConfusion, State::kSleep,
+        State::kPoison,    State::kPetrified, State::kEgg,       State::kBarrier,   State::kFocus,
+        State::kExamine,   State::kLearn,     State::kOffenseUp, State::kDefenseUp, State::kSpeedUp,
+        State::kMindUp,    State::kStatDown,  State::kHolyVuln,  State::kFireVuln};
+    static_assert(expected.size() == runtime::kPreviewAuras.size());
+    BattleCombatantVisual actor{};
+    actor.slot_id = 1U;
+    actor.instance_key = 0x2000U;
+    EngineAuraSample sample{};
+    const auto build = [&](Rig rig, State state, Action action = Action::kIdle)
+    {
+        return bof3::BuildTailoredAuraSample(actor, rig, state, action, 1, 0.7F, 2.0F, 9U, 1U,
+                                             sample);
+    };
+    for (std::size_t i = 0; i < expected.size(); ++i)
+    {
+        const auto& preview = runtime::kPreviewAuras[i];
+        CAPTURE(preview.label);
+        actor.aura_flags = SceneAuraActive | preview.flags;
+        actor.status_flags = preview.status;
+        actor.form_or_stat_hint = preview.hint;
+        const auto state = bof3::ResolveAuraStatus(actor);
+        CHECK(state == expected[i]);
+        CHECK(build(Rig::kGarr, state));
+        CHECK(psx::ValidateEngineAuraSamples(&sample, 1, 1));
+    }
+    for (unsigned i = 0; i < static_cast<unsigned>(Rig::kCount); ++i)
+    {
+        CAPTURE(i);
+        CHECK(build(static_cast<Rig>(i), State::kNone, Action::kChannel));
+        CHECK(psx::ValidateEngineAuraSamples(&sample, 1, 1));
+    }
+    CHECK(build(Rig::kNinaAdult, State::kBarrier));
+    CHECK(sample.layer[0].motion[0] == 5.0F);
+    CHECK(build(Rig::kGarr, State::kBarrier));
+    CHECK(sample.layer[0].motion[0] == 2.0F);
+    CHECK(build(Rig::kPeco, State::kBarrier));
+    CHECK(sample.layer[0].motion[0] == 4.0F);
+    CHECK(build(Rig::kPeco, State::kBarrier, Action::kGuard));
+    CHECK(sample.layer[1].motion[0] == 6.0F);
+    CHECK(build(Rig::kDragonPygmy, State::kBarrier));
+    CHECK(sample.layer[0].motion[3] == 2.0F);
+    actor.aura_flags = SceneAuraActive | SceneAuraDragonForm | SceneAuraWardBarrier;
+    CHECK(bof3::ResolveAuraArchetype(actor) == Rig::kDragonWhelp);
+    CHECK(bof3::ResolveAuraStatus(actor) == State::kBarrier);
+    actor.aura_flags = SceneAuraActive | SceneAuraDragonForm | SceneAuraStanceFocus;
+    actor.form_or_stat_hint = 10U;
+    CHECK(bof3::ResolveAuraStatus(actor) == State::kFocus);
+    actor.aura_flags = SceneAuraActive;
+    actor.form_or_stat_hint = SceneCombatantEnemyFlag;
+    actor.instance_key = static_cast<std::uint32_t>(ENEMY_ID_MYRIA) << 16U;
+    CHECK(bof3::ResolveAuraArchetype(actor) == Rig::kBossMyria);
+    actor.instance_key = static_cast<std::uint32_t>(ENEMY_ID_GAZER) << 16U;
+    CHECK(bof3::ResolveAuraArchetype(actor) == Rig::kBossGazer);
+    CHECK_FALSE(build(Rig::kBossGazer, State::kNone, Action::kRelease));
+    CHECK_FALSE(build(Rig::kGarr, State::kNone));
+    CHECK_FALSE(build(Rig::kCount, State::kBarrier));
+    CHECK_FALSE(bof3::BuildTailoredAuraSample(actor, Rig::kGarr, State::kBarrier, Action::kIdle, 1,
+                                              std::numeric_limits<float>::quiet_NaN(), 2.0F, 9U, 1U,
+                                              sample));
+}

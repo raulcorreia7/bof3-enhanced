@@ -749,12 +749,12 @@ float3 fitPaintGamut(float3 rgb, float3 paint)
 
 // Unified UBO-driven 3-band Oklab color grade + daylight balance via FrameRenderContext.
 // Replaces the 8 hardcoded Oklab/sky palette ladders with continuous CPU-computed parameters.
-float3 gradeAndDaylight(float3 base, int palette, float phase, float altitude, float dayMix)
+float3 gradeAndDaylight(float3 base, bool grade, float dayMix)
 {
-    if (dayMix <= 0.0 && palette == 0)
+    if (dayMix <= 0.0 && !grade)
         return base;
     float3 paint = srgbToLinear(base);
-    float3 graded = applyFrameOklabGrade(paint, frameCtx);
+    float3 graded = grade ? applyFrameOklabGrade(paint, frameCtx) : paint;
     if (dayMix > 0.0)
     {
         float day = saturate(frameCtx.skyGradeParams.x);

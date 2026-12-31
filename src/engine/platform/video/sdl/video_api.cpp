@@ -306,6 +306,8 @@ void BeginLightPage(FieldEnvironment environment)
         rad_mode == RadianceLightMode::AllLighting ||
         (rad_mode == RadianceLightMode::Curated && HasApplicableSceneLightSources(environment));
     page_state.BeginLight(environment, has_sources);
+    page_state.tailored_auras = gpu.present.pending_world_auras;
+    gpu.present.pending_world_auras.Clear();
     ClearAuxLightPages(gpu, index, width, clear, environment, gpu.motion_state.motion.rendering);
 }
 
@@ -448,6 +450,7 @@ void SetSceneLayerNow(psx::SceneLayer layer, FieldEnvironment environment)
         if (gpu.present.pending_world_env && !IsBattleRegion(gpu.present.pending_world_env->region))
         {
             gpu.present.pending_world_env.reset();
+            gpu.present.pending_world_auras.Clear();
         }
         if (gpu.present.pending_world_env || gpu.present.scene_layer == psx::SceneLayer::World)
         {
@@ -456,10 +459,12 @@ void SetSceneLayerNow(psx::SceneLayer layer, FieldEnvironment environment)
         return;
     }
     gpu.present.pending_world_env.reset();
+    gpu.present.pending_world_auras.Clear();
     gpu.present.scene_layer = psx::SceneLayer::Inactive;
     if (gpu.display_rgb24)
     {
         ClearLightPages();
+        gpu.present.staging_auras.Clear();
         return;
     }
     if (layer != psx::SceneLayer::World)
@@ -470,11 +475,14 @@ void SetSceneLayerNow(psx::SceneLayer layer, FieldEnvironment environment)
         {
             gpu.present.pages[DisplayPageIndex(gpu.batch.scissor.y)].ClearLightAndReveal();
         }
+        gpu.present.staging_auras.Clear();
         return;
     }
     // DR_AREA can replace an already valid scissor inside this ordering table.
     // The first primitive determines the page, including during paused replay.
     gpu.present.pending_world_env = environment;
+    gpu.present.pending_world_auras = gpu.present.staging_auras;
+    gpu.present.staging_auras.Clear();
 }
 
 void SetDrawBucketNow(psx::DrawBucket bucket)
@@ -1656,6 +1664,47 @@ void Sdl3VideoBackend::SetTextureWindow(unsigned int mask_x, unsigned int mask_y
     Draw_SetTextureWindow(mask_x, mask_y, off_x, off_y);
 }
 
+void BeginSceneAuraStaging() noexcept
+{
+    auto& present = ActiveGPU().present;
+    present.staging_auras.Clear();
+    present.accepting_auras = true;
+}
+
+std::uint32_t AuraControls(void* /*host*/) noexcept
+{
+    const auto& present = ActiveGPU().present;
+    if (present.field_effects.status_aura_fx == 0)
+    {
+        return EngineAuraDisabled;
+    }
+    return present.light_controls.reduced_motion ? static_cast<std::uint32_t>(EngineAuraStill) : 0U;
+}
+
+std::uint32_t SubmitTailoredAuras(void* /*host*/, const EngineAuraSample* samples,
+                                  std::uint32_t count) noexcept
+{
+    auto& gpu = ActiveGPU();
+    if (!gpu.present.accepting_auras ||
+        !psx::ValidateEngineAuraSamples(samples, count, SCENE_MAX_BATTLE_COMBATANTS))
+    {
+        return 0U;
+    }
+    for (std::uint32_t i = 0U; i < count; ++i)
+    {
+        gpu.present.staging_auras.samples[i] = samples[i];
+    }
+    gpu.present.accepting_auras = false;
+    gpu.present.staging_auras.count = count;
+    gpu.present.staging_auras.serial = gpu.present.next_aura_page_serial++;
+    return 1U;
+}
+
+void Sdl3VideoBackend::BeginSceneAuraStaging() noexcept
+{
+    platform::gfx::BeginSceneAuraStaging();
+}
+
 void Sdl3VideoBackend::SetSceneLayer(psx::SceneLayer layer, FieldEnvironment environment)
 {
     auto& gpu = ActiveGPU();
@@ -1673,7 +1722,23 @@ void Sdl3VideoBackend::SetSceneLayer(psx::SceneLayer layer, FieldEnvironment env
     }
     // Always record scene layers so paused-overlay replay works when toggling lighting ON from Off.
     gpu.motion_state.replay_world_layer = (layer == psx::SceneLayer::World);
-    gpu.motion_state.frame_replay.Record(SceneLayerCommand{layer, environment});
+    gpu.present.accepting_auras = false;
+    const auto& auras = gpu.present.staging_auras;
+    auto& replay = gpu.motion_state.frame_replay;
+    const SceneLayerCommand command{layer, environment};
+    if (layer == psx::SceneLayer::World && auras.serial != 0U)
+    {
+        // Keep the variable payload out of ReplayRecord, which is also used for every primitive.
+        std::array<std::uint32_t, sizeof(auras.samples) / 4U + 2U> words;
+        const auto bytes = auras.count * sizeof(EngineAuraSample);
+        std::memcpy(words.data(), &auras.serial, sizeof(auras.serial));
+        std::memcpy(words.data() + 2, auras.samples.data(), bytes);
+        replay.Record(command, std::span{words}.first(2U + bytes / 4U));
+    }
+    else
+    {
+        replay.Record(command);
+    }
     SetSceneLayerNow(layer, environment);
 }
 

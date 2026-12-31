@@ -1297,7 +1297,12 @@ AuraSelectionResult ResolveAuraPresentation(const GPUContext& gpu, const FieldEn
         return res;
     }
 
-    if (s_aura_tracker.last_area_id != field.area_id || s_aura_tracker.last_region != field.region)
+    const auto& page = present.pages[DisplayPageIndex(static_cast<int>(view.ubo.src_y))];
+    const auto& auras = page.tailored_auras;
+    const bool tailored = auras.serial != 0U && page.environment.frame == field.frame &&
+                          page.environment.area_id == field.area_id;
+    if (tailored || s_aura_tracker.last_area_id != field.area_id ||
+        s_aura_tracker.last_region != field.region)
     {
         ResetAuraPresentationTracker();
         s_aura_tracker.last_area_id = field.area_id;
@@ -1306,7 +1311,11 @@ AuraSelectionResult ResolveAuraPresentation(const GPUContext& gpu, const FieldEn
 
     float dt = 0.0F;
     const bool paused = (field.flags & SceneEnvFlagPaused) != 0U;
-    if (gpu.res.headless_mode)
+    if (tailored)
+    {
+        s_aura_tracker.clock_sec = static_cast<float>(field.frame % 480U) / 30.0F;
+    }
+    else if (gpu.res.headless_mode)
     {
         dt = paused ? 0.0F : (1.0F / 60.0F);
     }
@@ -1321,10 +1330,7 @@ AuraSelectionResult ResolveAuraPresentation(const GPUContext& gpu, const FieldEn
             dt = std::min(static_cast<float>(now_ns - s_aura_tracker.last_tick_ns) * 1e-9F, 0.05F);
         }
         s_aura_tracker.last_tick_ns = now_ns;
-        if (paused)
-        {
-            dt = 0.0F;
-        }
+        dt = paused ? 0.0F : dt;
     }
     if (!res.muted && dt > 0.0F)
     {
@@ -1350,7 +1356,7 @@ AuraSelectionResult ResolveAuraPresentation(const GPUContext& gpu, const FieldEn
     {
         const BattleCombatantVisual& c = field.combatants[chosen[row]];
         const CombatantAuraSignature sig = ResolveCombatantAuraSignature(c);
-        const bool active = sig.priority > 0;
+        const bool active = !tailored && sig.priority > 0;
         const std::uint32_t key =
             c.instance_key != 0U
                 ? c.instance_key
@@ -1359,15 +1365,9 @@ AuraSelectionResult ResolveAuraPresentation(const GPUContext& gpu, const FieldEn
                     << 8U) |
                    (static_cast<std::uint32_t>(chosen[row] + 1U) << 16U));
 
-        AuraInstanceTrack* tr = nullptr;
-        for (std::size_t i = 0U; i < s_aura_tracker.count; ++i)
-        {
-            if (s_aura_tracker.tracks[i].key == key)
-            {
-                tr = &s_aura_tracker.tracks[i];
-                break;
-            }
-        }
+        auto tracks = std::span{s_aura_tracker.tracks}.first(s_aura_tracker.count);
+        const auto match = std::ranges::find(tracks, key, &AuraInstanceTrack::key);
+        auto* tr = match == tracks.end() ? nullptr : &*match;
         if (tr == nullptr && active && s_aura_tracker.count < s_aura_tracker.tracks.size())
         {
             tr = &s_aura_tracker.tracks[s_aura_tracker.count++];
@@ -1375,19 +1375,18 @@ AuraSelectionResult ResolveAuraPresentation(const GPUContext& gpu, const FieldEn
         }
 
         float env = 0.0F;
-        if (tr != nullptr)
+        if (tailored && PackTailoredAura(auras, c, present, res.tail_rows[row]))
+        {
+            env = 1.0F;
+            res.tailored_row_mask |= 1U << row;
+        }
+        else if (tr != nullptr)
         {
             tr->active_this_frame = true;
             if (active)
             {
-                if (gpu.res.headless_mode)
-                {
-                    tr->envelope = 1.0F;
-                }
-                else
-                {
-                    tr->envelope = std::min(1.0F, tr->envelope + dt * kFadeInRate);
-                }
+                tr->envelope =
+                    gpu.res.headless_mode ? 1.0F : std::min(1.0F, tr->envelope + dt * kFadeInRate);
                 tr->kind = sig.shader_kind;
                 tr->col = mod_ubo.anchors[row].col;
             }

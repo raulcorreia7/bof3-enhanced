@@ -404,6 +404,8 @@ public:
     virtual void SetTextureWindow(unsigned int mask_x, unsigned int mask_y, unsigned int off_x,
                                   unsigned int off_y) = 0;
 
+    virtual void BeginSceneAuraStaging() noexcept {}
+
     virtual void SetSceneLayer(SceneLayer, FieldEnvironment) {}
 
     virtual void SetDrawBucket(DrawBucket /*bucket*/) {}

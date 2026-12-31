@@ -6,6 +6,7 @@
 #include <cstdarg>
 #include <cstdint>
 #include <string_view>
+#include <utility>
 
 namespace runtime
 {
@@ -146,6 +147,10 @@ struct HookSystem
 
     // Host bridges.
     static void SetFieldCameraHost(runtime::FieldCameraHost host) noexcept;
+    static void SetAuraHost(void* host, EngineSubmitAuras submit,
+                            EngineAuraControls controls = nullptr) noexcept;
+    [[nodiscard]] static std::uint32_t AuraControls() noexcept;
+    [[nodiscard]] static std::pair<void*, EngineSubmitAuras> AuraHost() noexcept;
     static void SetTextPresentation(TextPresentation* presentation) noexcept;
     [[nodiscard]] static const runtime::NativeHookSeamOps& NativeBindings() noexcept;
 };

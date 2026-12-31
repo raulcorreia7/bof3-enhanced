@@ -122,6 +122,9 @@ int RunSharedGameModule(int argc, char** argv)
     const runtime::GameModuleHost host{
         .edition = runtime::GameModuleEdition::kEnhanced,
         .field_camera = MakeFieldCameraHost(),
+        .aura_host = nullptr,
+        .submit_auras = &platform::gfx::SubmitTailoredAuras,
+        .aura_controls = &platform::gfx::AuraControls,
     };
     const runtime::SharedLibraryOps ops{
         .open = &platform::OpenSharedLibrary,
@@ -275,6 +278,8 @@ int main(int argc, char** argv)
         .path = "static",
     });
     bof3::HookSystem::SetFieldCameraHost(MakeFieldCameraHost());
+    bof3::HookSystem::SetAuraHost(nullptr, &platform::gfx::SubmitTailoredAuras,
+                                  &platform::gfx::AuraControls);
     const runtime::Game game = bof3::EnhancedGame();
     return runtime::GameMain(argc, argv, game, &bof3::ExportTextAbi);
 #endif
