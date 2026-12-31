@@ -20,6 +20,11 @@ TEST_CASE("party_swap: retail archive matching and sorting")
 
     // Non-retail combination (Ryu young + Garr + Nina adult) has no exact retail match.
     CHECK(bof3::FindExactRetailPartyArchive(0U, 2U, 8U) == -1);
+    CHECK(!bof3::IsSupportedPartyOrder({0U, 2U, 8U}));
+    // All exact retail triples and 1-/2-member subsets remain supported.
+    CHECK(bof3::IsSupportedPartyOrder({7U, 4U, 2U}));
+    CHECK(bof3::IsSupportedPartyOrder({0U, 2U, bof3::kPartyMemberBlank}));
+    CHECK(bof3::IsSupportedPartyOrder({7U, bof3::kPartyMemberBlank, bof3::kPartyMemberBlank}));
 }
 
 TEST_CASE("party_swap: donor composition respects mode and overlaps")

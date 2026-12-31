@@ -44,6 +44,8 @@ public:
 
     [[nodiscard]] virtual CardReadStatus Read(int port, std::vector<std::uint8_t>& out) = 0;
     virtual bool Write(int port, std::span<const std::uint8_t> data) = 0;
+
+    virtual bool Quarantine(int /*port*/) { return false; }
 };
 
 class DiskCardStore final : public ICardStore
@@ -75,6 +77,7 @@ public:
     void EnsureReady() override;
     [[nodiscard]] CardReadStatus Read(int port, std::vector<std::uint8_t>& out) override;
     bool Write(int port, std::span<const std::uint8_t> data) override;
+    bool Quarantine(int port) override;
 
 private:
     std::filesystem::path m_save_dir;
@@ -108,7 +111,8 @@ public:
     void ResetPacedVBlanks() noexcept { m_paced_vblanks = 0; }
 
     void Reset();
-    void FlushDirty();
+    bool FlushDirty();
+    void CloseOpenHandles() noexcept;
     void BuInit();
     void NewCard() noexcept;
 
@@ -153,6 +157,7 @@ private:
         bool loaded = false;
         bool dirty = false;
         bool unconfirmed = false;
+        bool persist_blocked = false;
     };
 
     struct OpenFile
@@ -175,7 +180,7 @@ private:
 
     void CloseFiles(int port_filter = -1) noexcept;
     bool PersistCard(int port);
-    bool TryLoadCardFromStore(int port, CardImage& card, bool& card_exists) const;
+    bool TryLoadCardFromStore(int port, CardImage& card, bool& card_exists, bool& malformed) const;
     void EnsureCardLoaded(int port);
     OpenFile* LookupFd(int fd);
     int AllocFdSlot(int port, int first_slot, std::uint32_t size, int flags);

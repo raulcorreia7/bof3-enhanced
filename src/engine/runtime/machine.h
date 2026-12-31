@@ -116,7 +116,8 @@ public:
     void SeedRng(std::uint32_t seed) noexcept;
     [[nodiscard]] RngMode GetRngMode() const noexcept;
 
-    [[nodiscard]] psx::SnapshotError Restore(std::span<const std::uint8_t> bytes);
+    [[nodiscard]] psx::SnapshotError Restore(std::span<const std::uint8_t> bytes,
+                                             bool preserve_memcards = false);
 
     [[nodiscard]] static bool PlayLogoMovie();
     static void OnFrameBoundary();

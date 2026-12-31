@@ -1007,16 +1007,33 @@ void CdDrive::DeliverFastSectors(std::size_t fast_cap)
 
 void CdDrive::DeliverSectors(std::size_t fast_cap, bool is_pal)
 {
-    std::uint64_t cycles = CyclesPerVBlank(is_pal);
+    const std::uint64_t vblank_cycles = CyclesPerVBlank(is_pal);
+    std::uint64_t cycles = vblank_cycles;
     if (m_pending_cmd_cycles > 0U)
     {
-        if (cycles < m_pending_cmd_cycles)
+        const auto pending = static_cast<CdCommand>(m_pending_cmd);
+        const bool blocks_spindle = (!m_reading && m_read_remaining == 0) ||
+                                    pending == CdCommand::SeekL || pending == CdCommand::SeekP;
+        if (blocks_spindle)
         {
-            m_pending_cmd_cycles -= cycles;
-            return;
+            if (cycles < m_pending_cmd_cycles)
+            {
+                m_pending_cmd_cycles -= cycles;
+                return;
+            }
+            cycles -= m_pending_cmd_cycles;
+            CompletePendingCommand();
         }
-        cycles -= m_pending_cmd_cycles;
-        CompletePendingCommand();
+        else if (vblank_cycles < m_pending_cmd_cycles)
+        {
+            m_pending_cmd_cycles -= vblank_cycles;
+        }
+        else
+        {
+            // Non-seeking MCU queries (e.g. CdlGetlocL during XA playback) overlap with steady
+            // spindle sector delivery on real hardware without stealing from the sector budget.
+            CompletePendingCommand();
+        }
     }
     if (m_read_remaining > 0)
     {

@@ -648,7 +648,7 @@ void DrawMetricsHUD(const ui::Canvas& c, const HUDScene& s, ui::Placer& placer, 
         fr.game.H() > 0.0F ? (fr.game.W() / fr.game.H()) : runtime::kReferenceAspect4x3;
     const runtime::ResolvedHUDLayout hud_layout = ui::ResolveActiveHUDLayout(aspect);
     const float effective_margin =
-        std::max(margin, std::min(fr.game.W() * hud_layout.safe_inset_x,
+        std::max(margin, std::max(fr.game.W() * hud_layout.safe_inset_x,
                                   fr.game.H() * hud_layout.safe_inset_y));
     const float fh = std::max(c.Px(kMetricsFontPx), kHUDMinFontPx * fr.dpi);
     const HUD h{fh, BoxInset(c, ui_theme) + (fh * kHUDPadEm),

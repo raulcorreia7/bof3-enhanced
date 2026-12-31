@@ -38,6 +38,9 @@ public:
                              std::uint32_t ms) noexcept = 0;
 
     virtual void SetShake(float dx_norm, float dy_norm) noexcept = 0;
+
+    virtual void SetAudioDuckGain(float /*gain*/) noexcept {}
+
     virtual void StopAll() noexcept = 0;
 };
 

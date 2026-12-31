@@ -258,7 +258,7 @@ float3 ApplyTonemapAndEncode(float3 color)
         return lin * (paperNits / 80.0);
     if (swapMode == 2)
         return LinearToPq(max(Rec709ToRec2020(lin), float3(0.0, 0.0, 0.0)) * (paperNits / 10000.0));
-    return pow(clamp(lin, 0.0, 1.0), float3(1.0 / 2.2, 1.0 / 2.2, 1.0 / 2.2));
+    return linearToSrgb(lin);
 }
 
 [shader("fragment")]

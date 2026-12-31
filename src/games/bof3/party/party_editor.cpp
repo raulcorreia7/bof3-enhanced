@@ -963,6 +963,10 @@ int PartyEditorSwapSlot(int slot, int char_id)
     {
         return 0;
     }
+    if (!bof3::IsSupportedPartyOrder(field_order))
+    {
+        return 0;
+    }
     const bool in_battle = g_GameMode == GAME_MODE_BATTLE;
     (void)bof3::PartyLineupSync::FlushAndRebuild(field_order, battle_order, in_battle);
     return 1;

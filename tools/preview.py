@@ -723,6 +723,16 @@ def authority(ip, port):
     return ip if port == 80 else f"{ip}:{port}"
 
 
+def compile_preview_script(path: Path) -> str:
+    esbuild = ROOT / "web" / "node_modules" / ".bin" / "esbuild"
+    binary = str(esbuild) if esbuild.is_file() else shutil.which("esbuild")
+    if not binary:
+        raise RuntimeError(
+            "esbuild is required to serve tools/preview.ts (install esbuild or run npm ci in web/)."
+        )
+    return subprocess.check_output([binary, str(path), "--target=es2022"], text=True)
+
+
 def handler(preview, token, shared):
     assets = {
         "/": (
@@ -731,7 +741,10 @@ def handler(preview, token, shared):
                 "$PREVIEW_TOKEN", "" if shared else token
             ),
         ),
-        "/preview.js": ("text/javascript", source(Path(__file__).with_suffix(".js"))),
+        "/preview.js": (
+            "text/javascript",
+            compile_preview_script(Path(__file__).with_suffix(".ts")),
+        ),
         "/catalog": ("application/json", json.dumps(preview.data, allow_nan=False)),
     }
 

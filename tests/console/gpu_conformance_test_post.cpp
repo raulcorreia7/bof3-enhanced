@@ -2316,6 +2316,96 @@ void TestFieldMotionAndResNoOp()
     TestInternalResNoOpDoesNotRebuild();
 }
 
+void TestOffscreenOverlayScaleSwitchVisibleBackground()
+{
+    struct TextureAllocatingOverlay final : platform::gfx::IOverlayHooks
+    {
+        bool prepared = false;
+
+        void OnInit(platform::WindowHandle /*window*/,
+                    platform::GpuDeviceHandle /*device*/) override
+        {
+        }
+
+        void OnPrepare(platform::CommandBufferHandle /*cmd*/) override
+        {
+            prepared = true;
+            if (auto* dev = platform::gfx::detail::ActiveGPU().res.device.get())
+            {
+                SDL_GPUTextureCreateInfo info{};
+                info.type = SDL_GPU_TEXTURETYPE_2D;
+                info.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+                info.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
+                info.width = 256;
+                info.height = 256;
+                info.layer_count_or_depth = 1;
+                info.num_levels = 1;
+                if (auto* tex = SDL_CreateGPUTexture(dev, &info))
+                {
+                    SDL_ReleaseGPUTexture(dev, tex);
+                }
+            }
+        }
+
+        void OnRender(platform::CommandBufferHandle /*cmd*/,
+                      platform::RenderPassHandle /*pass*/) override
+        {
+        }
+
+        void OnFrame() override {}
+
+        void OnDestroy() override {}
+    };
+
+    for (const auto aa : {platform::gfx::PostAaMode::Cmaa2, platform::gfx::PostAaMode::None})
+    {
+        platform::gfx::SetPostAaMode(static_cast<int>(aa));
+        platform::gfx::SetInternalResolution(4U);
+        platform::gfx::SetHeadlessPresentationSize(1280, 720);
+        ResetGraph(0);
+        DISPENV disp{};
+        SetDefDispEnv(&disp, 0, 0, 320, 240);
+        PutDispEnv(&disp);
+        SetDispMask(1);
+        RECT r{0, 0, 320, 240};
+        ClearImage(&r, 160, 120, 80);
+        Draw_FlushBuffer();
+
+        // Simulate AUTO 4x -> 3x internal scale switch with an overlay creating GPU textures.
+        platform::gfx::SetInternalResolution(0U);
+        ClearImage(&r, 160, 120, 80);
+        Draw_FlushBuffer();
+
+        TextureAllocatingOverlay overlay;
+        platform::gfx::SetOverlayHooks(&overlay);
+        unsigned char* rgb = platform::gfx::AllocCapturedPresentFrame(1280, 720);
+        platform::gfx::SetOverlayHooks(nullptr);
+        CHECK(overlay.prepared);
+        CHECK(rgb != nullptr);
+        if (rgb != nullptr)
+        {
+            double sum = 0.0;
+            std::size_t count = 0;
+            for (int y = 165; y < 565; ++y)
+            {
+                for (int x = 164; x < 177; ++x)
+                {
+                    const std::size_t idx =
+                        (static_cast<std::size_t>(y) * 1280U + static_cast<std::size_t>(x)) * 3U;
+                    sum += static_cast<double>(rgb[idx]) + static_cast<double>(rgb[idx + 1U]) +
+                           static_cast<double>(rgb[idx + 2U]);
+                    count += 3U;
+                }
+            }
+            CHECK((sum / static_cast<double>(count)) > 20.0);
+            std::free(rgb);
+        }
+    }
+    platform::gfx::SetPostAaMode(static_cast<int>(platform::gfx::PostAaMode::None));
+    platform::gfx::SetInternalResolution(1U);
+    platform::gfx::SetHeadlessPresentationSize(0, 0);
+}
+
 void TestPresentationPipeline()
 {
     TestFieldMotionAndResNoOp();
@@ -2361,6 +2451,7 @@ void TestPresentationPipeline()
     TestHiddenPaletteSlots();
     TestPausedItemIcon();
     TestMmpxScratchMatchesOwned();
+    TestOffscreenOverlayScaleSwitchVisibleBackground();
 }
 
 void EmitHwBlendStack(OT_TYPE& ot, RefGPU& ref, std::uint16_t tpage, int x0, std::uint8_t r,
@@ -4696,8 +4787,10 @@ void CheckLinearScenePixel(platform::gfx::detail::PostSlot slot, std::uint8_t bl
                                          SDL_COLORSPACE_SRGB_LINEAR, 0U, rgba.data(), rgba.size(),
                                          SDL_PIXELFORMAT_RGBA128_FLOAT, SDL_COLORSPACE_SRGB_LINEAR,
                                          0U, pixel.data(), sizeof(pixel)));
-    CHECK(pixel[2] ==
-          doctest::Approx(std::pow(static_cast<float>(blue) / 255.0F, 2.2F)).epsilon(0.002));
+    const float s = static_cast<float>(blue) / 255.0F;
+    const float expected_linear =
+        s <= 0.04045F ? (s / 12.92F) : std::pow((s + 0.055F) / 1.055F, 2.4F);
+    CHECK(pixel[2] == doctest::Approx(expected_linear).epsilon(0.002));
 }
 
 // The last sample in a four-cell interval can be the only real blocker.

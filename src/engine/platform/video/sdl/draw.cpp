@@ -1034,26 +1034,21 @@ void TrackFlashPrimitive(const GPUVertex* verts, std::size_t n_verts, bool is_te
                          const SDL_Rect& box)
 {
     auto& gpu = ActiveGPU();
-    // Spell washes are attenuated before blending. Applying the screen overlay too
-    // would dim the HUD and leave a dark tail after the flare.
+    const auto area = static_cast<std::int64_t>(std::max(0, box.w)) * std::max(0, box.h);
+    const auto disp = static_cast<std::int64_t>(std::max(1, gpu.disp_w)) * std::max(1, gpu.disp_h);
     if (!gpu.present.flash_reduction || n_verts == 0U || is_textured ||
-        (verts->tpage & kTpageSpellWashMask) == kTpageSpellWashMask ||
-        (box.w * box.h) * 2 < std::max(1, gpu.disp_w * gpu.disp_h))
+        (verts->tpage & kTpageSpellWashMask) == kTpageSpellWashMask || (area * 5) < disp)
     {
         return;
     }
-    constexpr int kFlashThreshold = 216;
-    constexpr int kChannels = 3;
     int peak = 0;
+    bool red = false;
     for (const auto& v : std::span(verts, n_verts))
     {
         peak = std::max(peak, v.r + v.g + v.b);
+        red = red || (v.r >= 192 && v.r > (v.g + 64) && v.r > (v.b + 64));
     }
-    if (peak >= kFlashThreshold * kChannels)
-    {
-        const float strength = static_cast<float>(peak) / (kChannel8Max * kChannels);
-        gpu.present.frame_flash_peak = std::max(gpu.present.frame_flash_peak, strength);
-    }
+    gpu.present.RecordFlashSample(peak, red);
 }
 
 bool TraceGeometry()

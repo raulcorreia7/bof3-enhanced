@@ -53,7 +53,7 @@ class CMemoryCardStore final : public ICardStore
 public:
     CardReadStatus Read(int port, std::vector<std::uint8_t>& out) override
     {
-        if (port < 0 || port >= kMemCardPortCount)
+        if (port < 0 || port >= kMemCardPortCount || m_fail_reads)
         {
             return CardReadStatus::Error;
         }
@@ -80,6 +80,8 @@ public:
 
     void SetFailWrites(bool fail) noexcept { m_fail_writes = fail; }
 
+    void SetFailReads(bool fail) noexcept { m_fail_reads = fail; }
+
     void SetRaw(int port, std::vector<std::uint8_t> bytes)
     {
         m_cards[static_cast<std::size_t>(port)] = std::move(bytes);
@@ -98,6 +100,7 @@ public:
 private:
     std::array<std::optional<std::vector<std::uint8_t>>, kMemCardPortCount> m_cards{};
     std::array<int, kMemCardPortCount> m_write_counts{};
+    bool m_fail_reads = false;
     bool m_fail_writes = false;
 };
 
@@ -669,6 +672,49 @@ void TestMemCardPayloadHelpers()
     CHECK(ListMemCardSlots(card).size() == 1U);
 }
 
+void TestSectorWriteFailureAndReadErrorProtection()
+{
+    CMemoryCardStore store;
+    SetMemCardStore(&store);
+    CMemoryEventSink events;
+    SetMemCardEventSink(&events);
+
+    // 1) Failing store.Write must NOT report verified success and must roll back RAM sector.
+    std::array<std::uint8_t, kMemCardFrameSize> sec{};
+    sec.fill(0x7BU);
+    store.SetFailWrites(true);
+    events.Clear();
+    CHECK(ActiveConsole()->memcards.WriteSectorVerified(0x00, 192, sec.data()) == 0);
+    CHECK(MemCardData(0)[192U * kMemCardFrameSize] == 0U);
+    CHECK((!store.Raw(0).has_value() || (*store.Raw(0))[192U * kMemCardFrameSize] == 0U));
+    store.SetFailWrites(false);
+
+    // 2) Seed sector 128, trigger transient read error on Reset, clear error, write sector 64:
+    //    persist_blocked must keep the original store sector 128 intact (never clobber!).
+    std::array<std::uint8_t, kMemCardFrameSize> sec128{};
+    sec128.fill(123U);
+    CHECK(ActiveConsole()->memcards.WriteSectorVerified(0x00, 128, sec128.data()) == 1);
+    CHECK(store.Raw(0).has_value());
+    if (store.Raw(0).has_value())
+    {
+        CHECK((*store.Raw(0))[128U * kMemCardFrameSize] == 123U);
+    }
+    store.SetFailReads(true);
+    ActiveConsole()->memcards.Reset();
+    store.SetFailReads(false);
+    std::array<std::uint8_t, kMemCardFrameSize> sec64{};
+    sec64.fill(0x42U);
+    CHECK(ActiveConsole()->memcards.WriteSector(0x00, 64, sec64.data()) == 0);
+    CHECK((*store.Raw(0))[128U * kMemCardFrameSize] == 123U);
+
+    // Clean reload recovers the intact card and restores persistence.
+    ActiveConsole()->memcards.ReloadCard(0);
+    CHECK(MemCardData(0)[128U * kMemCardFrameSize] == 123U);
+
+    SetMemCardEventSink(nullptr);
+    SetMemCardStore(nullptr);
+}
+
 } // namespace
 } // namespace psx::test
 
@@ -694,6 +740,7 @@ int RunMemcardTest()
     TestGoldenMemCardVectors();
     TestMemCardExtensionsAndValidation();
     TestMemCardPayloadHelpers();
+    TestSectorWriteFailureAndReadErrorProtection();
     ConfigureMemCards({});
     return 0;
 }

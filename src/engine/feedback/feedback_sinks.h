@@ -2,6 +2,11 @@
 
 #include "engine/feedback/feedback.h"
 
+namespace platform::audio
+{
+class IAudioOutput;
+}
+
 namespace runtime
 {
 
@@ -47,14 +52,18 @@ class CompositeFeedbackSink final : public IFeedbackSink
 public:
     void BindInput(IHostInput* input) noexcept { m_rumble.Bind(input); }
 
+    void BindAudio(platform::audio::IAudioOutput* audio) noexcept { m_audio = audio; }
+
     bool SetMotors(std::uint16_t low, std::uint16_t high, std::uint32_t ms) noexcept override;
     bool SetTriggers(std::uint16_t left, std::uint16_t right, std::uint32_t ms) noexcept override;
     void SetShake(float dx_norm, float dy_norm) noexcept override;
+    void SetAudioDuckGain(float gain) noexcept override;
     void StopAll() noexcept override;
 
 private:
     GamepadRumbleSink m_rumble;
     ScreenShakeSink m_shake;
+    platform::audio::IAudioOutput* m_audio = nullptr;
 };
 
 } // namespace runtime

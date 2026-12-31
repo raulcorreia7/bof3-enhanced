@@ -1230,6 +1230,7 @@ void BindFeatureCallbacks(Session& app)
     app.fast_story.SetAllowRevealSkip(app.options.input_script.empty());
     app.fast_story.BindApply(enabled ? app.game->gameplay.apply_message_speed : nullptr);
     app.feedback_sink.BindInput(app.input.get());
+    app.feedback_sink.BindAudio(&app.Audio());
     const bool feedback_allowed = enabled && Windowed(app.options) &&
                                   app.options.input_script.empty() && app.options.soak_seed == 0;
     app.feedback.Bind(feedback_allowed ? &app.feedback_sink : nullptr,

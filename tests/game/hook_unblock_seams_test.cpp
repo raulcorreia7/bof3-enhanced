@@ -687,29 +687,18 @@ void TestExtendedStateAndEnemyScaling()
 void TestDecompSafetySeams()
 {
     constexpr std::int32_t kInt32Min = std::numeric_limits<std::int32_t>::min();
-    // Organic platform/safe_math.h + platform/bounds.h helpers and Port_* aliases.
+    // Organic platform/safe_math.h + platform/bounds.h helpers (Port_* aliases retired in #4135).
     CHECK(DivSafe(kInt32Min, -1) == kInt32Min);
     CHECK(DivSafe(1234, 0) == 0);
+    CHECK(DivSafe(-1234, 0) == 0);
     CHECK(DivSafe(-42, 6) == -7);
     CHECK(RemSafe(1234, 0) == 0);
     CHECK(RemSafe(kInt32Min, -1) == 0);
     CHECK(RemSafe(17, -5) == 2);
+    CHECK(RemSafe(-17, -5) == -2);
     CHECK(Shl32(1, 0xFFU) == kInt32Min);
     CHECK(Shl32(1, 32U) == 1);
-
-    CHECK(Port_SafeDiv(kInt32Min, -1) == kInt32Min);
-    CHECK(Port_SafeDiv(1234, 0) == 0);
-    CHECK(Port_SafeDiv(-1234, 0) == 0);
-    CHECK(Port_SafeDiv(-42, 6) == -7);
-
-    CHECK(Port_SafeRem(1234, 0) == 0);
-    CHECK(Port_SafeRem(kInt32Min, -1) == 0);
-    CHECK(Port_SafeRem(17, -5) == 2);
-    CHECK(Port_SafeRem(-17, -5) == -2);
-
-    CHECK(Port_ShlI32(1, 0xFFU) == kInt32Min);
-    CHECK(Port_ShlI32(1, 32U) == 1);
-    CHECK(Port_ShlI32(-1, 4U) == -16);
+    CHECK(Shl32(-1, 4U) == -16);
 
     int visited = 0;
     for (std::uint32_t i = 0; i < 8U; ++i)
@@ -722,7 +711,7 @@ void TestDecompSafetySeams()
     int visited_zero = 0;
     for (std::uint32_t i = 0; i < 4U; ++i)
     {
-        Port_BreakIfOutOfBounds(i, 0U);
+        BreakIfOob(i, 0U);
         ++visited_zero;
     }
     CHECK(visited_zero == 0);

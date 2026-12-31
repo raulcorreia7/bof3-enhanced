@@ -306,6 +306,7 @@ struct AudioOut::Impl
     std::size_t rt_ui_sfx_next = 0U;
 
     std::atomic<float> volume{1.0F};
+    std::atomic<float> duck_gain{1.0F};
     std::atomic<bool> muted{false};
     std::atomic<bool> output_muted{false};
     std::atomic<bool> paused{false};
@@ -348,8 +349,17 @@ struct AudioOut::Impl
                     std::array<std::int16_t, static_cast<std::size_t>(kPullChunkFrames) * kChannels>
                         pcm;
                     std::ranges::transform(
-                        chunk, pcm.begin(), [](float sample)
-                        { return static_cast<std::int16_t>(std::lround(sample * -kMinS16Float)); });
+                        chunk, pcm.begin(),
+                        [](float sample) noexcept
+                        {
+                            if (!std::isfinite(sample))
+                            {
+                                return static_cast<std::int16_t>(0);
+                            }
+                            const float clamped = std::clamp(sample, -1.0F, 1.0F);
+                            const long scaled = std::lround(clamped * -kMinS16Float);
+                            return static_cast<std::int16_t>(std::clamp(scaled, -32768L, 32767L));
+                        });
                     SDL_PutAudioStreamData(static_cast<SDL_AudioStream*>(sdl_stream), pcm.data(),
                                            batch * frame_bytes);
                     frames_needed -= batch;
@@ -467,8 +477,10 @@ struct AudioOut::Impl
         const bool is_muted =
             muted.load(std::memory_order_acquire) || output_muted.load(std::memory_order_acquire);
         const bool frozen = is_paused || is_speed_muted;
-        const float target_gain =
-            (frozen || is_muted) ? 0.0F : volume.load(std::memory_order_acquire);
+        const float target_gain = (frozen || is_muted)
+                                      ? 0.0F
+                                      : (volume.load(std::memory_order_acquire) *
+                                         duck_gain.load(std::memory_order_acquire));
         const bool lp_enabled = low_pass.load(std::memory_order_relaxed);
         const bool mastered = studio.load(std::memory_order_acquire);
         if (reset_master.exchange(false, std::memory_order_acq_rel) || mastered != was_studio)
@@ -845,6 +857,12 @@ void AudioOut::SetVolume(float volume)
     {
         CORE_TRACE_EVENT("audio_param", "volume={:.3f}", clamped);
     }
+}
+
+void AudioOut::SetDuckGain(float gain) noexcept
+{
+    const float clamped = std::isfinite(gain) ? core::math::Clamp(gain, 0.0F, 1.0F) : 1.0F;
+    m_impl->duck_gain.store(clamped, std::memory_order_release);
 }
 
 void AudioOut::SetLatencyTargetMs(int target_ms)

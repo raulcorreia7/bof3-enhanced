@@ -67,10 +67,13 @@ public:
         last_shake = {dx_norm, dy_norm};
     }
 
+    void SetAudioDuckGain(float gain) noexcept override { last_duck_gain = gain; }
+
     void StopAll() noexcept override
     {
         ++stops;
         last_shake = {0.0F, 0.0F};
+        last_duck_gain = 1.0F;
     }
 
     void Clear()
@@ -80,12 +83,14 @@ public:
         shakes.clear();
         stops = 0;
         last_shake = {0.0F, 0.0F};
+        last_duck_gain = 1.0F;
     }
 
     std::vector<MotorCall> motors;
     std::vector<TriggerCall> triggers;
     std::vector<std::pair<float, float>> shakes;
     std::pair<float, float> last_shake{0.0F, 0.0F};
+    float last_duck_gain = 1.0F;
     int stops = 0;
 };
 
@@ -1823,3 +1828,56 @@ TEST_CASE("visual_feedback minimal Okabe-Ito HP/AP/Regen and 3-beat DragonShift 
     platform::gfx::ClearWeatherModOverrides();
 }
 #endif
+
+TEST_CASE("feedback: ERM low motor >= 34ms invariant, standalone audio ducking, and Perlin shake")
+{
+    // Every built-in cue step must satisfy low == 0 or ms >= 34 to avoid ERM stiction.
+    for (std::size_t i = 0U; i < runtime::FeedbackMixer::kCueCount; ++i)
+    {
+        const auto pattern = runtime::GetFeedbackPattern(static_cast<runtime::FeedbackCueID>(i));
+        for (const auto& step : pattern.steps)
+        {
+            CHECK((step.low <= 0.0F || step.ms >= 34U));
+        }
+    }
+
+    // Standalone audio_ducking (rumble=0, shake=0) ducks heavy combat impacts and releases
+    // smoothly.
+    SpyFeedbackSink sink;
+    runtime::FeedbackMixer mixer;
+    mixer.SetSink(&sink);
+    mixer.Configure(runtime::FeedbackSettings{
+        .master_strength = 0,
+        .screen_shake = 0,
+        .combat = true,
+        .audio_ducking = true,
+    });
+    CHECK(mixer.Trigger(MakeEvent(runtime::FeedbackCueID::OutgoingCrit), 1000U));
+    mixer.Step(1030U);
+    CHECK(mixer.ActiveDuckGain() < 0.95F);
+    CHECK(sink.last_duck_gain == doctest::Approx(mixer.ActiveDuckGain()));
+    mixer.Step(1060U);
+    CHECK(mixer.ActiveDuckGain() <= 0.85F);
+    // After impact finishes, release smoothly returns toward 1.0.
+    mixer.Step(1500U);
+    mixer.Step(2200U);
+    CHECK(mixer.ActiveDuckGain() >= 0.95F);
+
+    // Perlin trauma^2 shake is continuous across 15ms -> 16ms boundary (no discontinuous white
+    // jump).
+    sink.Clear();
+    mixer.StopAll();
+    mixer.Configure(runtime::FeedbackSettings{
+        .master_strength = 0,
+        .screen_shake = 100,
+        .combat = true,
+        .audio_ducking = false,
+    });
+    CHECK(mixer.Trigger(MakeEvent(runtime::FeedbackCueID::BossRoar), 5000U));
+    mixer.Step(5015U);
+    const auto s15 = sink.last_shake;
+    mixer.Step(5016U);
+    const auto s16 = sink.last_shake;
+    CHECK(std::fabs(s16.first - s15.first) < 0.35F);
+    CHECK(std::fabs(s16.second - s15.second) < 0.35F);
+}

@@ -339,7 +339,7 @@ void ConfirmRewindBar(OverlayState& ov)
     std::uint64_t vsync = 0;
     std::vector<std::uint8_t> bytes;
     if (!rewind->PeekAt(ov.rewind_cursor, vsync, bytes) ||
-        ov.cfg.host.machine->Restore(bytes) != psx::SnapshotError::Ok)
+        ov.cfg.host.machine->Restore(bytes, /*preserve_memcards=*/true) != psx::SnapshotError::Ok)
     {
         if (!ov.cfg.host.machine->IsRunning())
         {

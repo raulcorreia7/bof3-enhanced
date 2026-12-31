@@ -32,6 +32,10 @@ struct ComposedPartyArchive
 [[nodiscard]] int FindExactRetailPartyArchive(std::uint8_t a, std::uint8_t b,
                                               std::uint8_t c) noexcept;
 
+/// Return true when a 1-, 2-, or 3-member party order is covered by an exact retail archive
+/// (so all active party members have complete PL/PLP/BPLD/BPLU sprites and animations).
+[[nodiscard]] bool IsSupportedPartyOrder(const PartyTriple& order) noexcept;
+
 /// Select the best-matching donor retail archive index (0..18) for HOOK_PARTY_COMPOSE_ARCHIVE
 /// maximizing overlap with `(a, b, c)` and preferring matches on the lead member `a`.
 /// No runtime PL/PLP/BPLD/BPLU section splicing is performed; returns the retail donor slot.
