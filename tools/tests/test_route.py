@@ -408,6 +408,20 @@ class PreviewRouteTest(unittest.TestCase):
         )
         self.assertEqual((start, end), (4028, 4626))
 
+        # Chained Restore Form (217) skips prior Accession sphere by clamping after 151 completion.
+        restore_log = (
+            "INFO  sim  Cast ability=151 module=-1 encounter=47 actor=0 character=7 target=0 vblank=4088\n"
+            "INFO  sim  Completed ability=151 vblank=4518\n"
+            "INFO  sim  Cast ability=217 module=-1 encounter=47 actor=0 character=7 target=0 vblank=4520\n"
+            "INFO  sim  Completed ability=217 vblank=4606\n"
+        )
+        start, end, timing = preview.parse_spell_arc_window(
+            restore_log, entry={"kind": "ability", "id": 217}, field_start=3650
+        )
+        self.assertEqual(start, 4484)
+        self.assertEqual(end, 4760)
+        self.assertTrue(timing["matched_ability"])
+
         # Missing Completed falls back to FALLBACK_ARC_VBLANKS safety cap.
         uncapped = "INFO  sim  Cast ability=150 module=-1 encounter=28 actor=3 character=7 target=0 vblank=4600\n"
         start, end, timing = preview.parse_spell_arc_window(
@@ -515,6 +529,28 @@ class PreviewRouteTest(unittest.TestCase):
                 exact_frames = exact_wav.readframes(exact_written)
             self.assertNotIn(pre_pair, exact_frames)
             self.assertNotIn(post_pair, exact_frames)
+
+            # Near-silent (-90 dBFS, +/-1 LSB) audio must be detected as silent (hasAudio=False).
+            quiet_wav = Path(tmp) / "quiet.wav"
+            quiet_out = Path(tmp) / "quiet_trimmed.wav"
+            with wave.open(str(quiet_wav), "wb") as dst:
+                dst.setnchannels(2)
+                dst.setsampwidth(2)
+                dst.setframerate(44100)
+                dst.writeframes(struct.pack("<hh", 0, 1) * 44100)
+            ok_quiet, quiet_written = preview._trim_arc_wav(
+                quiet_wav,
+                quiet_out,
+                first_shot_vb=4000,
+                last_shot_vb=4060,
+                step=2,
+                frame_count=31,
+                end_run_vb=4070,
+                audio_frame_start=0,
+                audio_frame_end=44100,
+            )
+            self.assertFalse(ok_quiet)
+            self.assertEqual(quiet_written, 0)
 
 
 if __name__ == "__main__":

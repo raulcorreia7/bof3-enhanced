@@ -480,9 +480,20 @@ void ObserveVBlank(Session& app, const runtime::Machine& machine, const runtime:
                 .set_preset =
                     [&](std::string_view p)
                 {
+                    std::vector<std::string> assignments;
                     std::string err;
-                    return runtime::ApplySettingAssignment(
-                        app.settings, std::format("video.look_preset={}", p), &err);
+                    if (!runtime::ExpandPresetOverrides(p, assignments, err))
+                    {
+                        return false;
+                    }
+                    for (const std::string& kv : assignments)
+                    {
+                        if (!runtime::ApplySettingAssignment(app.settings, kv, &err))
+                        {
+                            return false;
+                        }
+                    }
+                    return true;
                 },
                 .stage_area =
                     [&](int area_id)
@@ -565,6 +576,16 @@ void ObserveVBlank(Session& app, const runtime::Machine& machine, const runtime:
                 else
                 {
                     core::Log::Error("dev", "dev-script error: {}", err);
+                    s_records.push_back({
+                        .vblank = vblank,
+                        .id = "",
+                        .command = std::format("dev-script {}", app.options.dev_script.string()),
+                        .ok = false,
+                        .lines = {{runtime::ConsoleSeverity::Error, err}},
+                    });
+                    flush_report(vblank);
+                    ShutdownSession(app, 1, "dev-script error");
+                    std::_Exit(1);
                 }
             }
             if (!s_steps.empty())

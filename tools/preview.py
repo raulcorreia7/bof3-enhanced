@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import array
 import base64
 import concurrent.futures
 import contextlib
@@ -11,6 +12,7 @@ import functools
 import io
 import ipaddress
 import json
+import math
 import os
 import re
 import secrets
@@ -1174,7 +1176,12 @@ def _trim_arc_wav(
         pcm = src.readframes(clip_samples)
         if len(pcm) != clip_samples * 4:
             raise ValueError("Incomplete stereo recording")
-        if not any(pcm):
+        samples = array.array("h")
+        samples.frombytes(pcm)
+        if not samples:
+            return False, 0
+        rms = math.sqrt(sum(s * s for s in samples) / len(samples)) / 32768.0
+        if rms <= 10.0 ** (-85.0 / 20.0):
             return False, 0
         with wave.open(str(out_wav), "wb") as dst:
             dst.setparams(src.getparams())
@@ -1358,6 +1365,9 @@ def parse_spell_arc_window(
     done_matches = [vb for ab, vb in completed if ab == cast_ab and vb >= cast_vb]
     done_vb = done_matches[0] if done_matches else None
     start_vb = max(field_start + 30, cast_vb - LEAD_IN_VBLANKS)
+    prev_done = [vb for ab, vb in completed if ab != cast_ab and vb <= cast_vb]
+    if prev_done:
+        start_vb = max(start_vb, prev_done[-1] - 34)
     tail = TRANSFORM_SETTLE_TAIL_VBLANKS if requested == 151 else SETTLE_TAIL_VBLANKS
     if done_vb is not None:
         raw_end = max(done_vb + tail, cast_vb + MIN_ARC_VBLANKS)
@@ -1383,12 +1393,10 @@ def _write_spell_setup(setup_path: Path, entry: dict) -> None:
     if entry["kind"] == "aura":
         setup_path.write_text(f"preview_aura = {entry['id']}\n", encoding="utf-8")
     else:
-        loop_line = "preview_loop = true\n" if int(entry["id"]) == 151 else ""
         setup_path.write_text(
             f"preview_ability = {entry['id']}\n"
             f'preview_caster = "{entry["caster"]}"\n'
-            f"preview_encounter = {entry['encounter_id']}\n"
-            f"{loop_line}",
+            f"preview_encounter = {entry['encounter_id']}\n",
             encoding="utf-8",
         )
 

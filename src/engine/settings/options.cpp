@@ -225,36 +225,7 @@ void ApplyWidescreenOption(Options& o, std::span<const char* const> a)
 
 void ApplyPresetOption(Options& o, std::span<const char* const> a)
 {
-    const std::string preset = core::string::LowerAscii(core::string::TrimAscii(a[0]));
-    std::string_view canonical;
-    if (preset == "vanilla" || preset == "enhanced" || preset == "smooth")
-    {
-        canonical = preset;
-    }
-    else if (preset == "steam-deck" || preset == "steam_deck")
-    {
-        canonical = "steam_deck";
-    }
-    else if (preset == "modern-hd" || preset == "modern_hd")
-    {
-        canonical = "modern_hd";
-    }
-    else if (preset == "diorama")
-    {
-        o.set_overrides.emplace_back("video.look_preset=modern_hd");
-        o.set_overrides.emplace_back("video.diorama_details=true");
-        o.set_overrides.emplace_back("video.modern_lighting=true");
-        o.set_overrides.emplace_back("video.modern_shadows=true");
-        o.set_overrides.emplace_back("video.status_aura_fx=2");
-        return;
-    }
-    else
-    {
-        o.parse_error =
-            "--preset expects vanilla, enhanced, smooth, steam-deck, diorama, or modern-hd";
-        return;
-    }
-    o.set_overrides.push_back(std::format("video.look_preset={}", canonical));
+    (void)ExpandPresetOverrides(a[0], o.set_overrides, o.parse_error);
 }
 
 void ApplyDifficultyOption(Options& o, std::span<const char* const> a)
@@ -1076,6 +1047,43 @@ std::optional<bool> ParseBoolText(std::string_view text)
         return false;
     }
     return std::nullopt;
+}
+
+bool ExpandPresetOverrides(std::string_view preset_name, std::vector<std::string>& out_assignments,
+                           std::string& error_out)
+{
+    const std::string preset = core::string::LowerAscii(core::string::TrimAscii(preset_name));
+    std::string_view canonical;
+    if (preset == "vanilla" || preset == "enhanced" || preset == "smooth")
+    {
+        canonical = preset;
+    }
+    else if (preset == "steam-deck" || preset == "steam_deck")
+    {
+        canonical = "steam_deck";
+    }
+    else if (preset == "modern-hd" || preset == "modern_hd")
+    {
+        canonical = "modern_hd";
+    }
+    else if (preset == "diorama")
+    {
+        out_assignments.emplace_back("video.look_preset=modern_hd");
+        out_assignments.emplace_back("video.diorama_details=true");
+        out_assignments.emplace_back("video.modern_lighting=true");
+        out_assignments.emplace_back("video.modern_shadows=true");
+        out_assignments.emplace_back("video.status_aura_fx=2");
+        error_out.clear();
+        return true;
+    }
+    else
+    {
+        error_out = "--preset expects vanilla, enhanced, smooth, steam-deck, diorama, or modern-hd";
+        return false;
+    }
+    out_assignments.push_back(std::format("video.look_preset={}", canonical));
+    error_out.clear();
+    return true;
 }
 
 std::filesystem::path ResolveConfigPath(const Options& options,

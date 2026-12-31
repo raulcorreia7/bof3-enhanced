@@ -131,6 +131,9 @@ struct Options
 };
 
 [[nodiscard]] std::optional<bool> ParseBoolText(std::string_view text);
+[[nodiscard]] bool ExpandPresetOverrides(std::string_view preset_name,
+                                         std::vector<std::string>& out_assignments,
+                                         std::string& error_out);
 std::string HelpText(bool all, const runtime::Game& game, std::string_view command = {});
 Options ParseOptions(int argc, char** argv);
 

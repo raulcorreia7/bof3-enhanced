@@ -448,5 +448,37 @@ TEST_CASE("dev_command_dispatch executes unified commands and parses dev scripts
     fs::remove_all(dir, ec);
 }
 
+TEST_CASE("ExpandPresetOverrides maps canonical CLI and DevRoom preset aliases")
+{
+    std::vector<std::string> out;
+    std::string err;
+
+    CHECK(runtime::ExpandPresetOverrides("diorama", out, err));
+    CHECK(err.empty());
+    CHECK(out.size() == 5U);
+    CHECK(out[0] == "video.look_preset=modern_hd");
+    CHECK(out[1] == "video.diorama_details=true");
+    CHECK(out[2] == "video.modern_lighting=true");
+    CHECK(out[3] == "video.modern_shadows=true");
+    CHECK(out[4] == "video.status_aura_fx=2");
+
+    out.clear();
+    CHECK(runtime::ExpandPresetOverrides("modern-hd", out, err));
+    CHECK(out == std::vector<std::string>{"video.look_preset=modern_hd"});
+
+    out.clear();
+    CHECK(runtime::ExpandPresetOverrides("steam-deck", out, err));
+    CHECK(out == std::vector<std::string>{"video.look_preset=steam_deck"});
+
+    out.clear();
+    CHECK(runtime::ExpandPresetOverrides("vanilla", out, err));
+    CHECK(out == std::vector<std::string>{"video.look_preset=vanilla"});
+
+    out.clear();
+    CHECK_FALSE(runtime::ExpandPresetOverrides("not-a-preset", out, err));
+    CHECK_FALSE(err.empty());
+    CHECK(out.empty());
+}
+
 } // namespace
 } // namespace engine::test

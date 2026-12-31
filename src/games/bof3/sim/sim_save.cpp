@@ -1390,12 +1390,26 @@ void SimBattle::Observe()
         if (g_Battle.phase.mode == BATTLE_MODE_RESULT)
         {
             core::Log::Info("sim", "Completed ability={} vblank={}", m_action, psx::VSyncCount());
+            if (!m_preview.loop)
+            {
+                m_phase = Phase::Control;
+                return;
+            }
             ReturnToField();
             return;
         }
         AdvancePreviewPanels(m_action, m_hold);
     }
-    if (m_phase == Phase::Finished || m_phase == Phase::Control)
+    if (m_phase == Phase::Control)
+    {
+        if (g_Battle.phase.mode == BATTLE_MODE_TURN_SETUP)
+        {
+            g_Battle.flags &= ~static_cast<u16>(BATTLE_STATE_COMMAND_ARMED);
+            g_Battle.step_counter = 2;
+        }
+        return;
+    }
+    if (m_phase == Phase::Finished)
     {
         return;
     }
@@ -1451,8 +1465,17 @@ void SimBattle::AdvanceTurn(std::uint8_t enemy)
         {
             core::Log::Info("sim", "Completed ability={} vblank={}", m_action, psx::VSyncCount());
         }
-        if (m_phase == Phase::Casting && m_action == requested &&
-            (!m_preview.loop || g_Game.members[0].chr.hp == 0))
+        if (m_phase == Phase::Casting && m_action == requested && !m_preview.loop)
+        {
+            // Hold cleanly in battle idle after the requested spell finishes so
+            // transformations, damage numbers, and enemies settle without exiting
+            // to the field or firing another turn.
+            g_Battle.flags &= ~static_cast<u16>(BATTLE_STATE_COMMAND_ARMED);
+            g_Battle.turn_cursor = g_Battle.turn_count;
+            m_phase = Phase::Control;
+            return;
+        }
+        if (m_phase == Phase::Casting && m_action == requested && g_Game.members[0].chr.hp == 0)
         {
             ReturnToField();
             return;
