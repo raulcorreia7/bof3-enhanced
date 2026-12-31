@@ -2,7 +2,6 @@ if(NOT ENHANCED_HAS_SDL OR NOT TARGET engine_core)
     return()
 endif()
 
-# Only the procedural faces from tools/modern_font.py ship with the toolkit.
 # Embedding the TTFs here keeps packaging independent of host tools and font paths.
 function(bof3_embed_font name symbol)
     set(font "${PROJECT_SOURCE_DIR}/third_party/fonts/${name}.ttf")

@@ -158,7 +158,8 @@ enum
     SceneAuraStatBuff = 1 << 5,
     SceneAuraStatDebuff = 1 << 6,
     SceneAuraVulnCurse = 1 << 7,
-    SceneAuraVulnFire = 1 << 8
+    SceneAuraVulnFire = 1 << 8,
+    SceneAuraRegen = 1 << 9
 };
 
 enum
@@ -184,6 +185,10 @@ typedef struct
     uint8_t form_or_stat_hint;
     SceneSpriteSurface surface;
     float view_z;
+    uint8_t slot_id;
+    uint8_t body_height_px;
+    uint16_t clearance_px;
+    uint32_t instance_key;
 } BattleCombatantVisual;
 
 // A flush edge spends both widescreen margins on the opposite side of the arena.

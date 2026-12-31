@@ -36,7 +36,6 @@ inline constexpr std::uint32_t kSceneFlagDetails = 1U << 9U;
 
 // Combat aura flags shared with combat_aura_fx.slang.
 inline constexpr std::uint32_t kAuraFlagMuted = 1U << 0U;
-inline constexpr std::uint32_t kAuraFlagSacredHalo = 1U << 1U;
 inline constexpr std::uint32_t kAuraFlagDepthValid = 1U << 2U;
 
 inline constexpr std::size_t kMaxCombatantAnchors = 6U;

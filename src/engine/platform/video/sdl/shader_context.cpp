@@ -256,24 +256,28 @@ AuraStyleUbo BuildAuraStyleUbo(const GPUContext& gpu, const FieldEnvironment& fi
     const auto& present = gpu.present;
     const auto& lc = present.light_controls;
     const bool muted = present.flash_reduction || lc.reduced_motion;
-    const int exp_aura = lc.experimental_spell_aura_mode;
+    const float battle_scalar = EffectIntensityScalar(lc.battle_modern_fx);
+    const float aura_scalar = EffectIntensityScalar(present.field_effects.status_aura_fx);
     a.sceneFade = std::clamp(fade, 0.0F, 1.0F);
-    a.effectLevel =
-        EffectIntensityScalar(std::max(present.field_effects.status_aura_fx, lc.battle_modern_fx));
-    if (exp_aura >= 2 && a.effectLevel <= 0.0F)
+    if (battle_scalar > 0.0F)
     {
-        a.effectLevel = 1.0F;
+        a.effectLevel = battle_scalar;
     }
-    a.animTime = muted ? 0.0F : static_cast<float>(field.frame) / 60.0F;
+    else if (aura_scalar > 0.0F)
+    {
+        a.effectLevel = aura_scalar;
+        a.presenceFillGain = 0.0F;
+    }
+    else
+    {
+        a.effectLevel = 0.0F;
+    }
+    a.animTime = muted ? 0.0F : std::fmod(static_cast<float>(field.frame) / 60.0F, 16.0F);
     a.focalPixels = ProjectionFocalPixels(gpu, view.ubo);
     std::uint32_t flags = 0U;
     if (muted)
     {
         flags |= kAuraFlagMuted;
-    }
-    if (exp_aura == 2 || exp_aura == 3)
-    {
-        flags |= kAuraFlagSacredHalo;
     }
     if (has_depth)
     {
@@ -287,11 +291,18 @@ CompositeStyleBundleUbo BuildCompositeStyleBundleUbo(const GPUContext& gpu,
                                                      const FieldEnvironment& field,
                                                      const LightView& view, float fade,
                                                      bool has_depth,
-                                                     const LightCompositeModUbo& mod_ubo) noexcept
+                                                     const LightCompositeModUbo& mod_ubo,
+                                                     const AuraSelectionResult& aura_sel) noexcept
 {
     CompositeStyleBundleUbo bundle{};
     bundle.style = BuildStylizedShadingUbo(gpu, field.region);
     bundle.aura = BuildAuraStyleUbo(gpu, field, view, fade, has_depth);
+    bundle.aura.animTime = aura_sel.anim_time_sec;
+    if (aura_sel.has_active_aura && bundle.aura.effectLevel <= 0.0F)
+    {
+        bundle.aura.effectLevel = EffectIntensityScalar(gpu.present.field_effects.status_aura_fx);
+        bundle.aura.presenceFillGain = 0.0F;
+    }
     for (std::size_t i = 0U; i < kMaxCombatantAnchors; ++i)
     {
         const auto& src = mod_ubo.anchors[i];
@@ -299,8 +310,118 @@ CompositeStyleBundleUbo BuildCompositeStyleBundleUbo(const GPUContext& gpu,
         bundle.combatants[i].anchorCol = {src.col[0], src.col[1], src.col[2], src.col[3]};
         bundle.combatants[i].footXY_viewZ_teamSign = {src.foot[0], src.foot[1], src.foot[2],
                                                       src.foot[3]};
+        bundle.auraMeta[i] = aura_sel.aura_meta[i];
     }
     return bundle;
+}
+
+SDL_GPUTexture* BuildAuraField(FrameCommands cmd, const LightView& view, SDL_GPUTexture* src,
+                               SDL_GPUTexture* mask, SDL_GPUTexture* surface_aux,
+                               SDL_GPUTexture* depth_tex, const FieldEnvironment& field,
+                               LightCompositeModUbo& mod_ubo, AuraSelectionResult& aura_sel)
+{
+    auto& gpu = ActiveGPU();
+    aura_sel = ResolveAuraPresentation(gpu, field, view, mod_ubo);
+    auto* fallback = EnsureFallbackTex(cmd, gpu.targets.depth_fallback_tex, {0, 0, 0, 0});
+    if (!aura_sel.has_active_aura || !gpu.present.feature_caps.supports_hdr_float ||
+        view.rect.w <= 0 || view.rect.h <= 0 || !src || !mask || !surface_aux || !depth_tex)
+    {
+        mod_ubo.modern_params[3] = 0.0F;
+        return fallback;
+    }
+
+    const auto w = static_cast<unsigned>(view.rect.w);
+    const auto h = static_cast<unsigned>(view.rect.h);
+    constexpr SDL_GPUTextureFormat kAuraFmt = SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT;
+    auto& seed_slot = PostPass(PostSlot::AuraSeed);
+    auto& field_h_slot = PostPass(PostSlot::AuraFieldH);
+    auto& field_v_slot = PostPass(PostSlot::AuraFieldV);
+    auto* seed_tex = EnsurePostTarget(seed_slot, w, h, kAuraFmt);
+    auto* field_h_tex = EnsurePostTarget(field_h_slot, w, h, kAuraFmt);
+    auto* field_v_tex = EnsurePostTarget(field_v_slot, w, h, kAuraFmt);
+    auto* seed_pipe =
+        EnsurePostPipeline(seed_slot, kAuraSeedSpv, kAuraSeedSpvLen, kAuraFmt, 4U, 1U);
+    auto* field_pipe =
+        EnsurePostPipeline(field_h_slot, kAuraFieldSpv, kAuraFieldSpvLen, kAuraFmt, 2U, 1U);
+    auto* sampler = gpu.res.sampler.Get();
+    if (!seed_tex || !field_h_tex || !field_v_tex || !seed_pipe || !field_pipe || !sampler)
+    {
+        return fallback;
+    }
+
+    struct alignas(16) AuraSeedUbo
+    {
+        std::array<float, 4> mask_rect{};
+        std::array<float, 4> src_rect{};
+        std::array<float, 4> view_params{};
+        std::array<float, 4> ctrl{};
+        std::array<ShaderInt4, 3> slot_to_row{};
+        std::array<ShaderVec4, kMaxCombatantAnchors> owner_foot_z_clear{};
+        std::array<ShaderVec4, kMaxCombatantAnchors> owner_bounds{};
+    };
+
+    struct alignas(16) AuraPropUbo
+    {
+        std::int32_t size_x = 0;
+        std::int32_t size_y = 0;
+        std::int32_t vertical = 0;
+        std::int32_t reserved = 0;
+    };
+
+    AuraSeedUbo seed_ubo{};
+    seed_ubo.mask_rect = {view.ubo.tex_w, view.ubo.tex_h, view.ubo.dst_w, view.ubo.dst_h};
+    seed_ubo.src_rect = {view.ubo.src_x, view.ubo.src_y, view.ubo.src_w, view.ubo.src_h};
+    seed_ubo.view_params = mod_ubo.view;
+    const bool has_water =
+        gpu.present.field_effects.water_effects != 0 &&
+        (field.region == SceneWater || field.region == SceneMap ||
+         field.light_atlas == SceneAtlasSea || field.light_atlas == SceneAtlasTidal ||
+         field.light_atlas == SceneAtlasFishing);
+    seed_ubo.ctrl = {
+        static_cast<float>(aura_sel.anchor_count),
+        has_water ? 1.0F : 0.0F,
+        0.0F,
+        0.0F,
+    };
+    for (std::size_t g = 0U; g < 3U; ++g)
+    {
+        seed_ubo.slot_to_row[g] = {
+            aura_sel.slot_to_row[g * 4U + 0U],
+            aura_sel.slot_to_row[g * 4U + 1U],
+            aura_sel.slot_to_row[g * 4U + 2U],
+            aura_sel.slot_to_row[g * 4U + 3U],
+        };
+    }
+    seed_ubo.owner_foot_z_clear = aura_sel.owner_foot_z_clear;
+    seed_ubo.owner_bounds = aura_sel.owner_bounds;
+
+    const SDL_Rect logical_rect{0, 0, view.rect.w, view.rect.h};
+    const std::array<SDL_GPUTextureSamplerBinding, 4> seed_inputs = {
+        {{mask, sampler}, {surface_aux, sampler}, {depth_tex, sampler}, {src, sampler}}};
+    const std::array<UniformBufferSlice, 1> seed_ubos = {
+        {{&seed_ubo, static_cast<Uint32>(sizeof(seed_ubo))}}};
+    const std::array<SDL_GPUTexture*, 1> seed_targets = {seed_tex};
+    // clear_target MUST be false: DrawFullscreenPassEx clears alpha to 1.0 (which means row 0!).
+    DrawFullscreenPassEx(cmd, seed_pipe, seed_targets, false, logical_rect, seed_inputs, seed_ubos,
+                         false);
+
+    AuraPropUbo prop_h{view.rect.w, view.rect.h, 0, 0};
+    const std::array<SDL_GPUTextureSamplerBinding, 2> h_inputs = {
+        {{seed_tex, sampler}, {seed_tex, sampler}}};
+    const std::array<UniformBufferSlice, 1> h_ubos = {
+        {{&prop_h, static_cast<Uint32>(sizeof(prop_h))}}};
+    const std::array<SDL_GPUTexture*, 1> h_targets = {field_h_tex};
+    DrawFullscreenPassEx(cmd, field_pipe, h_targets, false, logical_rect, h_inputs, h_ubos, false);
+
+    AuraPropUbo prop_v{view.rect.w, view.rect.h, 1, 0};
+    const std::array<SDL_GPUTextureSamplerBinding, 2> v_inputs = {
+        {{seed_tex, sampler}, {field_h_tex, sampler}}};
+    const std::array<UniformBufferSlice, 1> v_ubos = {
+        {{&prop_v, static_cast<Uint32>(sizeof(prop_v))}}};
+    const std::array<SDL_GPUTexture*, 1> v_targets = {field_v_tex};
+    DrawFullscreenPassEx(cmd, field_pipe, v_targets, false, logical_rect, v_inputs, v_ubos, false);
+
+    return field_v_tex;
 }
 
 SDL_GPUTexture* ComputeSoleContact(FrameCommands cmd, const LightView& view, SDL_GPUTexture* mask,

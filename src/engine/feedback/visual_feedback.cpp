@@ -39,12 +39,6 @@ constexpr std::size_t kMaxBurstCount = 10U;
 constexpr std::uint32_t kByteMask = 0xFFU;
 constexpr std::uint32_t kGeneIdShift = 16U;
 constexpr std::uint32_t kGeneCountShift = 8U;
-constexpr std::uint8_t kWeretigerFormId = 25U;
-constexpr std::uint8_t kStanceHintMin = 10U;
-constexpr std::uint8_t kStanceHintPillar = 11U;
-constexpr std::uint32_t kHintBuffDefense = 1U;
-constexpr std::uint32_t kHintBuffSpeed = 2U;
-constexpr std::uint32_t kHintBuffMind = 3U;
 constexpr std::uint16_t kHealPresetId = 70U;
 constexpr std::uint16_t kRevivePresetId = 76U;
 constexpr std::uint16_t kStatusRecoverPresetId = 75U;
@@ -93,17 +87,6 @@ struct CascadeTuning
     platform::gfx::PigmentPair pigment;
     std::size_t beam_count;
     float beam_alpha;
-    float emissive;
-};
-
-struct MoteTuning
-{
-    platform::gfx::ParticleKind kind;
-    platform::gfx::PigmentPair pigment;
-    float gravity;
-    float speed;
-    float life_sec;
-    float alpha_scale;
     float emissive;
 };
 
@@ -344,7 +327,6 @@ constexpr int kLevelUpStarBase = 4;
 constexpr int kLevelUpStarCap = 12;
 constexpr PillarTuning kHeartbeatPillar{{0xFFF0A8U, 0xF07828U}, 2U, 0.42F, 0.72F, false};
 constexpr ImpulseTuning kHeartbeatImpulse{0xFFD070U, 46.0F, 0.22F, 0.28F};
-constexpr PillarTuning kStancePillar{{0xFFF8C8U, 0x6CE4FFU}, 1U, 0.32F, 0.56F, false};
 
 constexpr BurstTuning kApRestoreBurst{platform::gfx::ParticleKind::ChrysmSparkle,
                                       platform::gfx::ParticleLayer::EffectFront,
@@ -531,29 +513,6 @@ constexpr float kProfileWaveCrit = 0.52F;
 constexpr float kProfileWave = 0.42F;
 constexpr float kProfileWaveRadiusHigh = 62.0F;
 constexpr float kProfileWaveRadiusLow = 46.0F;
-
-constexpr std::uint32_t kAuraCadenceDivisor = 3U;
-constexpr std::uint32_t kDragonCadenceFloor = 10U;
-constexpr std::uint64_t kDragonAuraStagger = 19U;
-constexpr float kDragonMoteSpeed = 0.055F;
-constexpr float kDragonMoteLife = 0.58F;
-constexpr float kDragonMoteAlpha = 0.82F;
-constexpr float kDragonRibbonAlpha = 0.48F;
-constexpr float kDragonRibbonEmissiveFloor = 0.32F;
-constexpr std::uint32_t kStanceCadenceFloor = 12U;
-constexpr std::uint32_t kStanceCadenceBase = 48U;
-constexpr std::uint64_t kStanceAuraStagger = 17U;
-constexpr MoteTuning kStanceMote{platform::gfx::ParticleKind::StarGlimmer,
-                                 {0xC4F4FFU, 0xFFE28AU},
-                                 -0.14F,
-                                 0.055F,
-                                 0.68F,
-                                 0.44F,
-                                 0.32F};
-constexpr std::uint32_t kStatusCadenceFloor = 12U;
-constexpr std::uint64_t kStatusAuraStagger = 23U;
-constexpr float kAuraAlphaLow = 0.98F;
-constexpr float kAuraAlphaHigh = 1.52F;
 
 float PickF(bool cond, float when_true, float when_false) noexcept
 {
@@ -1278,76 +1237,6 @@ void HandleFieldOrMinigame(const FeedbackEvent& ev, const NormPos& target, int l
     HandleFieldCelebrationCue(ev, target, level, gates);
 }
 
-void EmitOneSustainedMote(const NormPos& pos, platform::gfx::ParticleKind kind, std::uint32_t c0,
-                          std::uint32_t c1, float grav, float speed, float life_sec,
-                          float alpha_scale, float emissive, const Gates& gates,
-                          bool battle = true) noexcept
-{
-    auto motif = platform::gfx::MakeSustainedMoteMotif(pos, kind, {c0, c1}, grav, speed, life_sec,
-                                                       alpha_scale, emissive);
-    motif.primary.world_anchored = !battle;
-    motif.primary.size = kind == platform::gfx::ParticleKind::VenomBubble ? 1.65F : 1.24F;
-    motif.primary.animated_lifetime = true;
-    (void)platform::gfx::DispatchVisualMotif(motif, gates);
-}
-
-SustainedStatusKind ResolveStatBuffKind(std::uint32_t hint) noexcept
-{
-    switch (hint)
-    {
-    case kHintBuffDefense:
-        return SustainedStatusKind::BuffDefense;
-    case kHintBuffSpeed:
-        return SustainedStatusKind::BuffSpeed;
-    case kHintBuffMind:
-        return SustainedStatusKind::BuffMind;
-    default:
-        return SustainedStatusKind::BuffOffense;
-    }
-}
-
-SustainedStatusKind PickAuraKind(const BattleCombatantVisual& c, bool& out_found) noexcept
-{
-    out_found = true;
-    if ((c.aura_flags & SceneAuraWardBarrier) != 0U)
-    {
-        return SustainedStatusKind::WardBarrier;
-    }
-    if ((c.aura_flags & SceneAuraStanceFocus) != 0U)
-    {
-        return SustainedStatusKind::StanceFocus;
-    }
-    if ((c.aura_flags & SceneAuraVulnFire) != 0U)
-    {
-        return SustainedStatusKind::VulnFireDouse;
-    }
-    if ((c.aura_flags & SceneAuraVulnCurse) != 0U)
-    {
-        return SustainedStatusKind::VulnHolyGloom;
-    }
-    if ((c.aura_flags & SceneAuraStatBuff) != 0U)
-    {
-        return ResolveStatBuffKind(c.form_or_stat_hint & SceneCombatantHintMask);
-    }
-    if ((c.aura_flags & SceneAuraStatDebuff) != 0U)
-    {
-        return SustainedStatusKind::DebuffStat;
-    }
-    out_found = false;
-    return SustainedStatusKind::Poison;
-}
-
-SustainedStatusKind PickPrimaryAilmentOrAura(const BattleCombatantVisual& c,
-                                             bool& out_found) noexcept
-{
-    if (const auto ailment = ResolveStatusKind(c.status_flags))
-    {
-        out_found = true;
-        return *ailment;
-    }
-    return PickAuraKind(c, out_found);
-}
-
 void EmitGentleRegenPulse(const NormPos& target, const Gates& gates) noexcept
 {
     platform::gfx::VisualMotifDesc motif = MakeBurst(target, kHpRegenBurst, 4U);
@@ -1670,139 +1559,31 @@ bool DispatchOutcomeCue(const FeedbackEvent& ev, const NormPos& target, const No
     case FeedbackCueID::PoisonTick:
         if (has_target)
         {
+            const Gates status_gates{
+                .allow_particles = gates.allow_particles,
+                .allow_impulses = gates.allow_impulses,
+                .allow_waves = false,
+            };
             HandleStatusEvent(ev, target, origin, has_origin, plevel, battle_modern_fx_level, aura,
-                              gates);
+                              status_gates);
         }
         return true;
     case FeedbackCueID::StatusRecover:
         if (has_target)
         {
+            const Gates status_gates{
+                .allow_particles = gates.allow_particles,
+                .allow_impulses = gates.allow_impulses,
+                .allow_waves = false,
+            };
             DispatchProfileBurst(
                 LookupAbilityVisualProfile(ev.spell_id ? ev.spell_id : kStatusRecoverPresetId),
-                target, origin, has_origin, plevel, false, false, battle_modern_fx_level, gates,
-                ev.power, ev.aoe != 0U, aura, ev.combo_step);
+                target, origin, has_origin, plevel, false, false, battle_modern_fx_level,
+                status_gates, ev.power, ev.aoe != 0U, aura, ev.combo_step);
         }
         return true;
     default:
         return false;
-    }
-}
-
-float ResolveAuraAlphaMul(int status_aura_level) noexcept
-{
-    if (status_aura_level <= 1)
-    {
-        return kAuraAlphaLow;
-    }
-    if (status_aura_level == 2)
-    {
-        return 1.0F;
-    }
-    return kAuraAlphaHigh;
-}
-
-void EmitDragonFormAura(const BattleCombatantVisual& c, const NormPos& pos, std::uint8_t idx,
-                        int status_aura_level, std::uint64_t tick, bool exp_ribbons,
-                        float alpha_mul, const Gates& aura_gates) noexcept
-{
-    const std::uint8_t form_id =
-        (c.aura_flags & SceneAuraWeretiger) != 0U
-            ? kWeretigerFormId
-            : static_cast<std::uint8_t>(c.form_or_stat_hint & SceneCombatantHintMask);
-    const auto& form = LookupDragonFormVisualProfile(form_id);
-    const std::uint32_t cadence = std::max<std::uint32_t>(
-        kDragonCadenceFloor,
-        form.cadence_ticks / (kAuraCadenceDivisor * static_cast<std::uint32_t>(status_aura_level)));
-    if (((tick + (static_cast<std::uint64_t>(idx) * kDragonAuraStagger)) % cadence) != 0U)
-    {
-        return;
-    }
-    const bool alt = ((tick / cadence) & 1U) != 0U;
-    const float emissive = std::min(form.emissive, ResolveProfileEmissive(form.luminance));
-    EmitOneSustainedMote(pos, alt ? form.secondary_kind : form.primary_kind, form.start_rgb,
-                         form.end_rgb, form.gravity, kDragonMoteSpeed, kDragonMoteLife,
-                         kDragonMoteAlpha * alpha_mul, emissive, aura_gates);
-    if (exp_ribbons)
-    {
-        const float ribbon_emissive =
-            emissive > 0.0F ? std::max(kDragonRibbonEmissiveFloor, emissive) : 0.0F;
-        PillarTuning ribbon{{form.start_rgb, form.end_rgb},
-                            1U,
-                            kDragonRibbonAlpha * alpha_mul,
-                            ribbon_emissive,
-                            false};
-        DispatchPillar(pos, ribbon, 1U, aura_gates);
-    }
-}
-
-void EmitStanceFocusAura(std::uint8_t hint, const NormPos& pos, std::uint8_t idx,
-                         int status_aura_level, std::uint64_t tick, float alpha_mul,
-                         const Gates& aura_gates) noexcept
-{
-    const std::uint32_t cadence = std::max<std::uint32_t>(
-        kStanceCadenceFloor, kStanceCadenceBase / static_cast<std::uint32_t>(status_aura_level));
-    if (((tick + (static_cast<std::uint64_t>(idx) * kStanceAuraStagger)) % cadence) != 0U)
-    {
-        return;
-    }
-    if (hint == kStanceHintPillar)
-    {
-        PillarTuning pillar = kStancePillar;
-        pillar.beam_alpha = kStancePillar.beam_alpha * alpha_mul;
-        DispatchPillar(pos, pillar, 1U, aura_gates);
-        return;
-    }
-    EmitOneSustainedMote(pos, kStanceMote.kind, kStanceMote.pigment.start_rgb,
-                         kStanceMote.pigment.end_rgb, kStanceMote.gravity, kStanceMote.speed,
-                         kStanceMote.life_sec, kStanceMote.alpha_scale * alpha_mul,
-                         kStanceMote.emissive, aura_gates);
-}
-
-void EmitCombatantAura(const FieldEnvironment& field, std::uint8_t idx, int status_aura_level,
-                       std::uint64_t tick, bool exp_ribbons, float alpha_mul,
-                       const Gates& aura_gates) noexcept
-{
-    const BattleCombatantVisual& c = field.combatants[idx];
-    if ((c.aura_flags & SceneAuraActive) == 0U)
-    {
-        return;
-    }
-    // A combatant without a projected foot cannot use the screen-center UI fallback.
-    const NormPos pos = platform::gfx::MapScreenToVisualCoord(
-        static_cast<float>(c.screen_x), static_cast<float>(c.screen_y - kAuraAnchorLiftPx));
-    if (!pos.in_view)
-    {
-        return;
-    }
-    if ((c.aura_flags & (SceneAuraDragonForm | SceneAuraWeretiger)) != 0U)
-    {
-        EmitDragonFormAura(c, pos, idx, status_aura_level, tick, exp_ribbons, alpha_mul,
-                           aura_gates);
-        return;
-    }
-    const auto hint = static_cast<std::uint8_t>(c.form_or_stat_hint & SceneCombatantHintMask);
-    if ((c.aura_flags & SceneAuraStanceFocus) != 0U && hint >= kStanceHintMin)
-    {
-        EmitStanceFocusAura(hint, pos, idx, status_aura_level, tick, alpha_mul, aura_gates);
-        return;
-    }
-    bool found = false;
-    const SustainedStatusKind sk = PickPrimaryAilmentOrAura(c, found);
-    if (!found)
-    {
-        return;
-    }
-    const auto& prof = LookupSustainedStatusProfile(sk);
-    const std::uint32_t cadence = std::max<std::uint32_t>(
-        kStatusCadenceFloor,
-        prof.cadence_ticks / (kAuraCadenceDivisor * static_cast<std::uint32_t>(status_aura_level)));
-    if (((tick + (static_cast<std::uint64_t>(idx) * kStatusAuraStagger)) % cadence) == 0U)
-    {
-        const bool battle = field.region == SceneBattle || field.region == SceneOutdoorBattle;
-        EmitOneSustainedMote(pos, prof.kind, prof.start_rgb, prof.end_rgb, prof.gravity, prof.speed,
-                             prof.life_sec, prof.alpha_scale * alpha_mul,
-                             std::min(prof.emissive, ResolveProfileEmissive(prof.luminance)),
-                             aura_gates, battle);
     }
 }
 
@@ -1937,6 +1718,8 @@ void DispatchVisualFeedbackEvent(const FeedbackEvent& ev, int combat_particles_l
 void EmitSustainedBattleAuras(const FieldEnvironment& field, int status_aura_level,
                               std::uint64_t tick, int experimental_spell_aura_mode) noexcept
 {
+    (void)status_aura_level;
+    (void)experimental_spell_aura_mode;
     if (platform::gfx::IsWeatherVanillaDisabled() || field.region == SceneMap)
     {
         return;
@@ -1951,22 +1734,6 @@ void EmitSustainedBattleAuras(const FieldEnvironment& field, int status_aura_lev
         {
             (void)platform::gfx::DispatchVisualMotif(*trail, aura_gates);
         }
-    }
-    const bool exp_ribbons = !policy.flash_reduction && experimental_spell_aura_mode >= 2;
-    if (exp_ribbons)
-    {
-        status_aura_level = std::max(1, status_aura_level);
-    }
-    if (status_aura_level <= 0)
-    {
-        return;
-    }
-    const float alpha_mul = ResolveAuraAlphaMul(status_aura_level);
-    const std::uint8_t count =
-        std::min<std::uint8_t>(field.combatant_count, SCENE_MAX_BATTLE_COMBATANTS);
-    for (std::uint8_t i = 0U; i < count; ++i)
-    {
-        EmitCombatantAura(field, i, status_aura_level, tick, exp_ribbons, alpha_mul, aura_gates);
     }
 }
 

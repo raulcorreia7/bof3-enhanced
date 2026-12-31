@@ -73,6 +73,12 @@ constexpr float kInvSample16Scale = 1.0F / 32768.0F;
 constexpr float kMsPerSecondF = 1000.0F;
 constexpr float kPercentScale = 100.0F;
 
+[[nodiscard]] float SmoothRamp(float t) noexcept
+{
+    const float u = core::math::Clamp(t, 0.0F, 1.0F);
+    return 0.5F * (1.0F - std::cos(static_cast<float>(kPi) * u));
+}
+
 double KaiserWindow(double x, double beta, double i0_beta) noexcept
 {
     if (std::fabs(x) >= 1.0)
@@ -980,7 +986,7 @@ AudioRingResampler::Frame AudioRingResampler::NextUnderrunFrame(float target_gai
     if (m_fade_out_rem > 0U)
     {
         const float factor =
-            static_cast<float>(m_fade_out_rem - 1U) / static_cast<float>(kFadeFrames);
+            SmoothRamp(static_cast<float>(m_fade_out_rem - 1U) / static_cast<float>(kFadeFrames));
         --m_fade_out_rem;
         return NextGainScaled(m_fade_anchor[0] * factor, m_fade_anchor[1] * factor, target_gain);
     }
@@ -1086,8 +1092,8 @@ double AudioRingResampler::ApplyBoundaryFadeIn(double gain) noexcept
 {
     if (m_boundary_fade_in_rem > 0U)
     {
-        const float a = static_cast<float>(kFadeFrames - m_boundary_fade_in_rem + 1U) /
-                        static_cast<float>(kFadeFrames);
+        const float a = SmoothRamp(static_cast<float>(kFadeFrames - m_boundary_fade_in_rem + 1U) /
+                                   static_cast<float>(kFadeFrames));
         gain *= static_cast<double>(a);
         --m_boundary_fade_in_rem;
     }
@@ -1115,7 +1121,7 @@ float AudioRingResampler::BoundaryGain(std::uint32_t pos, double frac, double st
         const double span = std::max(1e-9, step * static_cast<double>(kFadeFrames));
         if (distance < span)
         {
-            gain *= distance / span;
+            gain *= static_cast<double>(SmoothRamp(static_cast<float>(distance / span)));
         }
         break;
     }
@@ -1398,8 +1404,8 @@ AudioRingResampler::Frame AudioRingResampler::ApplyFadeIn(Frame raw) noexcept
 {
     if (m_fade_in_rem > 0U)
     {
-        const float alpha =
-            static_cast<float>(kFadeFrames - m_fade_in_rem + 1U) / static_cast<float>(kFadeFrames);
+        const float alpha = SmoothRamp(static_cast<float>(kFadeFrames - m_fade_in_rem + 1U) /
+                                       static_cast<float>(kFadeFrames));
         const float inv = 1.0F - alpha;
         raw[0] = (m_fade_anchor[0] * inv) + (raw[0] * alpha);
         raw[1] = (m_fade_anchor[1] * inv) + (raw[1] * alpha);

@@ -131,6 +131,11 @@ public:
             error = "preview_aura is outside the aura catalog";
             return false;
         }
+        if (m_setup.preview_aura >= 0 && m_setup.preview_encounter < 0)
+        {
+            // SimPreviewAura runs in Dauna Mine Encounter 1 (Gary & Mogu).
+            m_setup.preview_encounter = 1;
+        }
         if (m_setup.preview_ability > 0 && !SimPreviewAbilityValid(m_setup.preview_ability))
         {
             error = "Use a named action available in Dauna Mine or specify preview_caster and "
@@ -214,6 +219,10 @@ public:
     void Observe()
     {
         m_battle.Observe();
+        if (m_setup.resolve_battle && m_setup.preview_encounter > 0)
+        {
+            SimResolveBattleStep(m_setup.preview_encounter);
+        }
         if (m_saved_selection >= 0)
         {
             SimRestorePreviewSelection(&m_saved_selection);

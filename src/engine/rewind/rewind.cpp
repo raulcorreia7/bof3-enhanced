@@ -1,5 +1,6 @@
 #include "engine/rewind/rewind.h"
 
+#include "engine/core/feature_flags.h"
 #include "engine/core/memory/arena.h"
 #include "engine/rewind/snapshot_codec.h"
 
@@ -105,6 +106,11 @@ struct RewindBuffer::Impl
 
     void StartWorker()
     {
+        if constexpr (!core::kSupportsBackgroundThreads)
+        {
+            async_compress_atomic.store(false, std::memory_order_release);
+            return;
+        }
         const std::scoped_lock lock(async_mutex);
         if (worker_running)
         {

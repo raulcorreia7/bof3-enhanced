@@ -49,8 +49,6 @@ constexpr float kBossRoleMode = 2.0F;
 constexpr float kMinImpactProgress = 0.001F;
 constexpr float kMinImpactDuration = 0.001F;
 constexpr float kAuraVisibleMin = 0.001F;
-constexpr float kExperimentalAuraStrength = 0.72F;
-constexpr int kExperimentalAuraMinMode = 2;
 
 const std::array<float, 256U>& SrgbToLinearLut() noexcept
 {
@@ -644,12 +642,47 @@ void FillBattleImpactFields(LightCompositeModUbo& ubo, int margin,
     }
 }
 
-bool WantsAuraAnchors(const FieldEnvironment& field, float aura_scalar, int aura_mode,
-                      bool presence) noexcept
+bool WantsAuraAnchors(const FieldEnvironment& field, float aura_scalar, bool presence) noexcept
 {
     return field.region != SceneMap && field.combatant_count > 0U &&
-           (presence || aura_scalar > kAuraVisibleMin || aura_mode >= kExperimentalAuraMinMode);
+           (presence || aura_scalar > kAuraVisibleMin);
 }
+
+namespace
+{
+struct AuraInstanceTrack
+{
+    std::uint32_t key = 0U;
+    float envelope = 0.0F;
+    float kind = 0.0F;
+    std::array<float, 4> col{};
+    bool active_this_frame = false;
+};
+
+struct AuraPresentationTracker
+{
+    std::array<AuraInstanceTrack, SCENE_MAX_BATTLE_COMBATANTS> tracks{};
+    std::size_t count = 0U;
+    std::uint64_t last_tick_ns = 0U;
+    float clock_sec = 0.0F;
+    std::uint16_t last_area_id = 0U;
+    SceneEnvironment last_region = SceneOutdoor;
+};
+
+AuraPresentationTracker s_aura_tracker{};
+
+float PersistentPhaseFromKey(std::uint32_t key) noexcept
+{
+    constexpr float kTwoPi = 6.28318530717958647692F;
+    std::uint32_t h = key ^ 0x9E3779B9U;
+    h ^= h >> 16U;
+    h *= 0x85EBCA6BU;
+    h ^= h >> 13U;
+    h *= 0xC2B2AE35U;
+    h ^= h >> 16U;
+    return static_cast<float>(h & 0xFFFFU) * (kTwoPi / 65536.0F);
+}
+} // namespace
 
 void FillAnchorRecord(const BattleCombatantVisual& c, int margin, const PresentUbo& view_ubo,
                       float aura_scalar, bool emit_aura, CombatantAnchorRecord& out) noexcept
@@ -1242,6 +1275,179 @@ void ResetLocalLightTracker() noexcept
     LocalLightTracker().prev_count = 0U;
 }
 
+void ResetAuraPresentationTracker() noexcept
+{
+    s_aura_tracker = {};
+}
+
+AuraSelectionResult ResolveAuraPresentation(const GPUContext& gpu, const FieldEnvironment& field,
+                                            const LightView& view,
+                                            LightCompositeModUbo& mod_ubo) noexcept
+{
+    AuraSelectionResult res{};
+    const auto& present = gpu.present;
+    const auto& lc = present.light_controls;
+    res.muted = present.flash_reduction || lc.reduced_motion;
+    const float aura_scalar = EffectIntensityScalar(present.field_effects.status_aura_fx);
+    const bool enabled = aura_scalar > kAuraVisibleMin && field.region != SceneMap;
+    if (!enabled)
+    {
+        ResetAuraPresentationTracker();
+        mod_ubo.modern_params[3] = 0.0F;
+        return res;
+    }
+
+    if (s_aura_tracker.last_area_id != field.area_id || s_aura_tracker.last_region != field.region)
+    {
+        ResetAuraPresentationTracker();
+        s_aura_tracker.last_area_id = field.area_id;
+        s_aura_tracker.last_region = field.region;
+    }
+
+    float dt = 0.0F;
+    const bool paused = (field.flags & SceneEnvFlagPaused) != 0U;
+    if (gpu.res.headless_mode)
+    {
+        dt = paused ? 0.0F : (1.0F / 60.0F);
+    }
+    else
+    {
+        const auto now_ns =
+            static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                           std::chrono::steady_clock::now().time_since_epoch())
+                                           .count());
+        if (s_aura_tracker.last_tick_ns != 0U && now_ns > s_aura_tracker.last_tick_ns)
+        {
+            dt = std::min(static_cast<float>(now_ns - s_aura_tracker.last_tick_ns) * 1e-9F, 0.05F);
+        }
+        s_aura_tracker.last_tick_ns = now_ns;
+        if (paused)
+        {
+            dt = 0.0F;
+        }
+    }
+    if (!res.muted && dt > 0.0F)
+    {
+        s_aura_tracker.clock_sec = std::fmod(s_aura_tracker.clock_sec + dt, 16.0F);
+    }
+    res.anim_time_sec = res.muted ? 0.0F : s_aura_tracker.clock_sec;
+
+    for (std::size_t i = 0U; i < s_aura_tracker.count; ++i)
+    {
+        s_aura_tracker.tracks[i].active_this_frame = false;
+    }
+
+    const int margin = (WideLogicalWidth() - kWideBaseWidth) / 2;
+    std::array<std::size_t, kMaxCombatantAnchors> chosen{};
+    const std::size_t count = SelectSixCombatantAnchors(field, chosen);
+    res.anchor_count = count;
+
+    constexpr float kFadeInRate = 1.0F / 0.40F;
+    constexpr float kFadeOutRate = 1.0F / 0.48F;
+    constexpr float kBoundsPadPx = 14.0F;
+
+    for (std::size_t row = 0U; row < count; ++row)
+    {
+        const BattleCombatantVisual& c = field.combatants[chosen[row]];
+        const CombatantAuraSignature sig = ResolveCombatantAuraSignature(c);
+        const bool active = sig.priority > 0;
+        const std::uint32_t key =
+            c.instance_key != 0U
+                ? c.instance_key
+                : (static_cast<std::uint32_t>(c.slot_id) |
+                   (static_cast<std::uint32_t>(c.form_or_stat_hint & SceneCombatantEnemyFlag)
+                    << 8U) |
+                   (static_cast<std::uint32_t>(chosen[row] + 1U) << 16U));
+
+        AuraInstanceTrack* tr = nullptr;
+        for (std::size_t i = 0U; i < s_aura_tracker.count; ++i)
+        {
+            if (s_aura_tracker.tracks[i].key == key)
+            {
+                tr = &s_aura_tracker.tracks[i];
+                break;
+            }
+        }
+        if (tr == nullptr && active && s_aura_tracker.count < s_aura_tracker.tracks.size())
+        {
+            tr = &s_aura_tracker.tracks[s_aura_tracker.count++];
+            *tr = AuraInstanceTrack{.key = key, .envelope = 0.0F, .kind = sig.shader_kind};
+        }
+
+        float env = 0.0F;
+        if (tr != nullptr)
+        {
+            tr->active_this_frame = true;
+            if (active)
+            {
+                if (gpu.res.headless_mode)
+                {
+                    tr->envelope = 1.0F;
+                }
+                else
+                {
+                    tr->envelope = std::min(1.0F, tr->envelope + dt * kFadeInRate);
+                }
+                tr->kind = sig.shader_kind;
+                tr->col = mod_ubo.anchors[row].col;
+            }
+            else
+            {
+                tr->envelope = std::max(0.0F, tr->envelope - dt * kFadeOutRate);
+            }
+            env = tr->envelope;
+        }
+
+        const float body_h = c.body_height_px >= 6U ? static_cast<float>(c.body_height_px) : 30.0F;
+        const float clearance = static_cast<float>(c.clearance_px);
+        const float phase = PersistentPhaseFromKey(key);
+        const LightViewAnchor pos = ProjectScreenToLightView(
+            static_cast<float>(c.screen_x), static_cast<float>(c.screen_y), margin, view.ubo);
+        const float view_z = (c.view_z > 0.0F && std::isfinite(c.view_z)) ? c.view_z : 0.0F;
+
+        res.aura_meta[row] = {body_h, clearance, phase, env};
+        res.owner_foot_z_clear[row] = {pos.x, pos.y, view_z, clearance};
+        res.owner_bounds[row] = {pos.x - body_h * 0.85F - kBoundsPadPx,
+                                 pos.y - body_h - clearance - kBoundsPadPx,
+                                 pos.x + body_h * 0.85F + kBoundsPadPx, pos.y + kBoundsPadPx};
+
+        const std::uint8_t slot = c.slot_id != 0U ? c.slot_id : static_cast<std::uint8_t>(row + 1U);
+        if (env > 0.001F && slot >= 1U && slot < res.slot_to_row.size())
+        {
+            res.slot_to_row[slot] = static_cast<std::int32_t>(row + 1U);
+            res.has_active_aura = true;
+            if (mod_ubo.anchors[row].pos[3] <= 0.0F && tr != nullptr)
+            {
+                mod_ubo.anchors[row].pos[2] = tr->kind;
+                mod_ubo.anchors[row].pos[3] = aura_scalar;
+                mod_ubo.anchors[row].col = tr->col;
+            }
+        }
+    }
+
+    // Compact expired tracks.
+    std::size_t write = 0U;
+    for (std::size_t i = 0U; i < s_aura_tracker.count; ++i)
+    {
+        auto& tr = s_aura_tracker.tracks[i];
+        if (!tr.active_this_frame)
+        {
+            tr.envelope = std::max(0.0F, tr.envelope - dt * kFadeOutRate);
+        }
+        if (tr.envelope > 0.001F)
+        {
+            s_aura_tracker.tracks[write++] = tr;
+        }
+    }
+    s_aura_tracker.count = write;
+
+    if (!res.has_active_aura)
+    {
+        mod_ubo.modern_params[3] = 0.0F;
+    }
+    return res;
+}
+
 bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool include_retail,
                           bool has_depth, float sun_phase)
 {
@@ -1667,18 +1873,14 @@ LightCompositeModUbo BuildLightCompositeModUbo(const GPUContext& gpu, const Fiel
     const bool battle = IsBattleRegion(field.region);
     const BattleSplit split = battle ? ComputeBattleSplit(field, margin, view.ubo) : BattleSplit{};
     std::size_t active_anchors = 0U;
-    if (WantsAuraAnchors(field, aura_scalar, lc.experimental_spell_aura_mode,
-                         lc.diorama_details || lc.battle_modern_fx > 0))
+    if (WantsAuraAnchors(field, aura_scalar, lc.diorama_details || lc.battle_modern_fx > 0))
     {
-        const bool emit_aura = aura_scalar > kAuraVisibleMin ||
-                               lc.experimental_spell_aura_mode >= kExperimentalAuraMinMode;
-        const float eff_aura =
-            aura_scalar > kAuraVisibleMin ? aura_scalar : kExperimentalAuraStrength;
+        const bool emit_aura = aura_scalar > kAuraVisibleMin;
         std::array<std::size_t, kMaxCombatantAnchors> chosen{};
         active_anchors = SelectSixCombatantAnchors(field, chosen);
         for (std::size_t i = 0U; i < active_anchors; ++i)
         {
-            FillAnchorRecord(field.combatants[chosen[i]], margin, view.ubo, eff_aura, emit_aura,
+            FillAnchorRecord(field.combatants[chosen[i]], margin, view.ubo, aura_scalar, emit_aura,
                              ubo.anchors[i]);
         }
     }

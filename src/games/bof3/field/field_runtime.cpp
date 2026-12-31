@@ -573,6 +573,7 @@ std::uint8_t FieldEnvironmentFlags(bool paused) noexcept
     std::uint8_t flags = SceneEnvFlagHasClock | (paused ? SceneEnvFlagPaused : 0);
     switch (g_GameArea.area_id)
     {
+    case AREA_ID_DAUNA_MINE_WORKER:
     case AREA_ID_DAUNA_MINE_INTRO:
     case AREA_ID_DAUNA_MINE_WHELP:
         flags |= SceneEnvFlagChrysm;

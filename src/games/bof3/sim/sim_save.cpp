@@ -142,6 +142,7 @@ constexpr Visit kDesert{SCENARIO_DESERT_OF_DEATH};
 constexpr Visit kApproach{SCENARIO_DESERT_OF_DEATH, kCrew};
 constexpr Visit kDream{SCENARIO_DESERT_OF_DEATH, kAdultOnly};
 constexpr Visit kStation{SCENARIO_MYRIA_STATION};
+constexpr Visit kEnding{SCENARIO_ENDING};
 
 // Indexed like the field archives, with a separate visit for alternate versions of a map.
 // clang-format off
@@ -165,7 +166,7 @@ constexpr auto kVisits = std::to_array<Visit>({
     kStation, kStation, kStation, kStation, kStation, kStation, kStation, kApproach, kStation, kStation, // 160
     kStation, kStation, kApproach, kStation, kStation, kLighthouse, kTowerRoad, kFactory, kGuild, kMariner, // 170
     kCrossing, kColony, kDesert, kStation, kStation, kStation, kApproach, kFactory, kCrossing, kDesert, // 180
-    kYraall, kDesert, kDesert, kDesert, kColony, kGuild, kDesert, kApproach, kStation, kStation, // 190
+    kYraall, kDesert, kDesert, kDesert, kColony, kGuild, kDesert, kApproach, kStation, kEnding, // 190
 });
 // clang-format on
 static_assert(kVisits.size() == AREA_COUNT);
@@ -686,6 +687,15 @@ int SimStartStage(int area, int encounter)
         g_ScenarioState.sub_step = 5;
         return true;
     }
+    if (area == AREA_ID_END_GAME_SAVE && encounter <= 0)
+    {
+        Game_ClearScriptActive();
+        g_ScenarioState.step = 0;
+        g_ScenarioState.sub_step = 0;
+        Game_RequestAreaChange(AREA_ID_END_GAME_SAVE, TO_COORD(0xB6), TO_COORD_HALF(0x12),
+                               FACING_LEFT);
+        return true;
+    }
     if ((area == AREA_ID_TITLE_INTRO || area == AREA_ID_NO_TEXT_25) && encounter <= 0)
     {
         // The Whelp boards after its escape. The mine lift and train own their moving scenery.
@@ -852,7 +862,54 @@ int SimPreviewAura(uint16_t status, uint16_t flags, uint8_t hint)
     default:
         break;
     }
+    core::Log::Info("sim", "Preview aura_applied status={} flags={} vblank={}", status, flags,
+                    psx::VSyncCount());
     return 1;
+}
+
+void SimResolveBattleStep(int encounter)
+{
+    if (g_GameMode != GAME_MODE_BATTLE)
+    {
+        return;
+    }
+    if (encounter == BATTLE_ENC_BALIO_SUNDER_CAPTURE)
+    {
+        if (g_Battle.phase.mode == BATTLE_MODE_COMMANDS || g_Battle.phase.mode == BATTLE_MODE_TURNS)
+        {
+            for (u8 i = 0; i < g_Battle.party_count && i < BATTLE_PARTY_CHARACTERS_COUNT; ++i)
+            {
+                g_Game.members[i].chr.hp = 0;
+            }
+        }
+        return;
+    }
+    for (u8 i = 0; i < g_Battle.party_count && i < BATTLE_PARTY_CHARACTERS_COUNT; ++i)
+    {
+        auto& chr = g_Game.members[i].chr;
+        chr.hp = chr.stats.max_hp = kMaxHp;
+        chr.ap = chr.stats.max_ap = kMaxAp;
+        chr.status = 0;
+    }
+    if (g_Battle.phase.mode == BATTLE_MODE_COMMANDS || g_Battle.phase.mode == BATTLE_MODE_TURNS)
+    {
+        for (auto& foe : g_BattleEnemyBattlers)
+        {
+            if (foe.header.flags != 0 && foe.hp > 1)
+            {
+                foe.hp = 1;
+            }
+        }
+    }
+    constexpr u8 kReadMenu = 2;
+    constexpr u8 kRunCommand = 4;
+    constexpr u8 kAutoCommand = 5;
+    if (g_Battle.phase.mode == BATTLE_MODE_COMMANDS && g_Battle.phase.step == kReadMenu)
+    {
+        g_Battle.panel_slot = kAutoCommand;
+        g_Battle.phase.step = kRunCommand;
+        g_Battle.phase.sub_step = kAutoCommand;
+    }
 }
 
 static bool NamedAbility(int ability)
@@ -1172,6 +1229,11 @@ bool SimBattle::Queue(const runtime::BattlePreview& preview, std::string& error)
         error = "Select Rei for Weretiger.";
         return false;
     }
+    if (preview.ability == ABILITY_RESTORE_FORM && preview.encounter == BATTLE_ENC_GARY_MOGU)
+    {
+        error = "Restore Form requires a non-Whelp encounter (e.g. Sample 9, 47).";
+        return false;
+    }
     if ((preview.ability == ABILITY_RESTORE_FORM && !dragon) ||
         (preview.ability == ABILITY_ACCESSION && !dragon && preview.caster != PreviewCaster::Ryu))
     {
@@ -1328,12 +1390,26 @@ void SimBattle::Observe()
         if (g_Battle.phase.mode == BATTLE_MODE_RESULT)
         {
             core::Log::Info("sim", "Completed ability={} vblank={}", m_action, psx::VSyncCount());
+            if (!m_preview.loop)
+            {
+                m_phase = Phase::Control;
+                return;
+            }
             ReturnToField();
             return;
         }
         AdvancePreviewPanels(m_action, m_hold);
     }
-    if (m_phase == Phase::Finished || m_phase == Phase::Control)
+    if (m_phase == Phase::Control)
+    {
+        if (g_Battle.phase.mode == BATTLE_MODE_TURN_SETUP)
+        {
+            g_Battle.flags &= ~static_cast<u16>(BATTLE_STATE_COMMAND_ARMED);
+            g_Battle.step_counter = 2;
+        }
+        return;
+    }
+    if (m_phase == Phase::Finished)
     {
         return;
     }
@@ -1389,8 +1465,17 @@ void SimBattle::AdvanceTurn(std::uint8_t enemy)
         {
             core::Log::Info("sim", "Completed ability={} vblank={}", m_action, psx::VSyncCount());
         }
-        if (m_phase == Phase::Casting && m_action == requested &&
-            (!m_preview.loop || g_Game.members[0].chr.hp == 0))
+        if (m_phase == Phase::Casting && m_action == requested && !m_preview.loop)
+        {
+            // Hold cleanly in battle idle after the requested spell finishes so
+            // transformations, damage numbers, and enemies settle without exiting
+            // to the field or firing another turn.
+            g_Battle.flags &= ~static_cast<u16>(BATTLE_STATE_COMMAND_ARMED);
+            g_Battle.turn_cursor = g_Battle.turn_count;
+            m_phase = Phase::Control;
+            return;
+        }
+        if (m_phase == Phase::Casting && m_action == requested && g_Game.members[0].chr.hp == 0)
         {
             ReturnToField();
             return;
@@ -1423,6 +1508,13 @@ void SimBattle::AdvanceTurn(std::uint8_t enemy)
         return;
     }
     m_action = dragon && !transformed ? static_cast<int>(ABILITY_ACCESSION) : requested;
+    if (m_action == ABILITY_RESTORE_FORM &&
+        (s_BattleBattlerTemplates[0].header.flags & PARTY_MEMBER_FLAG_OCCUPIED) == 0)
+    {
+        core::Log::Error("sim", "Restore Form unavailable without a saved human battler template");
+        ReturnToField();
+        return;
+    }
     if (m_action == ABILITY_ACCESSION)
     {
         g_Battle.genes[0] = GENE_FLAME;
@@ -1450,7 +1542,7 @@ int SimReadStage(int area, int encounter, SimStage* stage)
     const auto visit = StageVisit(area, encounter);
     const auto order = StageLineup(visit);
     stage->area = g_GameAreaId;
-    stage->chapter = g_ScenarioState.scenario_id;
+    stage->chapter = static_cast<unsigned char>(g_ScenarioState.scenario_id);
     stage->level = g_SaveData.characters[CHAR_INDEX_RYU].level;
     stage->genes = g_SaveData.found_genes;
     stage->mode = g_GameMode;

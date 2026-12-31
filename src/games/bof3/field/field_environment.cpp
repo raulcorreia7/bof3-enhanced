@@ -487,6 +487,11 @@ extern "C"
             .form_or_stat_hint = kPoisonHint,
             .surface = {},
             .view_z = environment->foot_view_z,
+            .slot_id = 1U,
+            .body_height_px = 30U,
+            .clearance_px = 0U,
+            .instance_key =
+                0x1001U | (static_cast<uint32_t>(g_Game.members[0].chr.character_id) << 16U),
         };
         environment->combatant_count = 1U;
     }
@@ -707,11 +712,16 @@ extern "C"
                 mults[k] = static_cast<s8>(pm.status.stat_multipliers[k]);
             }
             uint8_t hint = 0U;
-            const uint16_t aura = ComputeBattlerAuraFlags(
-                i, pm.u.turn.action_flags.value, pm.u.turn.damage_flags.value, pm.focus_counter,
-                pm.meditation_counter, mults, hint);
+            uint16_t aura = ComputeBattlerAuraFlags(i, pm.u.turn.action_flags.value,
+                                                    pm.u.turn.damage_flags.value, pm.focus_counter,
+                                                    pm.meditation_counter, mults, hint);
+            if ((pm.chr.status & STATUS_REGEN_HALF) != 0U)
+            {
+                aura |= static_cast<uint16_t>(SceneAuraActive | SceneAuraRegen);
+            }
             const float pm_vz =
                 ComputeWorldPosViewZ(pm.pos.x.fixed, pm.pos.y.fixed, pm.pos.z.fixed);
+            const uint8_t body_h = (aura & SceneAuraDragonForm) != 0U ? 42U : 30U;
             environment->combatants[out_count++] = {
                 .screen_x = pm.screen_x.signed_value,
                 .screen_y = pm.screen_y.signed_value,
@@ -721,6 +731,11 @@ extern "C"
                 .surface = {},
                 .view_z =
                     pm_vz > 0.0F ? pm_vz : bof3::FallbackDepthViewZ(static_cast<s16>(pm.depth)),
+                .slot_id = static_cast<uint8_t>(1U + i),
+                .body_height_px = body_h,
+                .clearance_px = 0U,
+                .instance_key = 0x2000U | static_cast<uint32_t>(i) |
+                                (static_cast<uint32_t>(pm.chr.character_id) << 16U),
             };
         }
         for (uint8_t i = 0U; i < BATTLE_ENEMY_SLOT_COUNT && out_count < SCENE_MAX_BATTLE_COMBATANTS;
@@ -732,10 +747,14 @@ extern "C"
                 continue;
             }
             uint8_t hint = 0U;
-            const uint16_t aura = ComputeBattlerAuraFlags(
+            uint16_t aura = ComputeBattlerAuraFlags(
                 static_cast<uint8_t>(i + BATTLE_PARTY_CHARACTERS_COUNT), eb.turn.action_flags.value,
                 eb.turn.damage_flags.value, eb.focus_counter, eb.meditation_counter,
                 eb.stat_multipliers, hint);
+            if ((eb.status & STATUS_REGEN_HALF) != 0U)
+            {
+                aura |= static_cast<uint16_t>(SceneAuraActive | SceneAuraRegen);
+            }
             const float eb_vz =
                 ComputeWorldPosViewZ(eb.pos.x.fixed, eb.pos.y.fixed, eb.pos.z.fixed);
             environment->combatants[out_count++] = {
@@ -747,6 +766,11 @@ extern "C"
                     static_cast<uint8_t>((hint & SceneCombatantHintMask) | SceneCombatantEnemyFlag),
                 .surface = {},
                 .view_z = eb_vz > 0.0F ? eb_vz : bof3::FallbackDepthViewZ(eb.depth),
+                .slot_id = static_cast<uint8_t>(1U + BATTLE_PARTY_CHARACTERS_COUNT + i),
+                .body_height_px = 34U,
+                .clearance_px = 0U,
+                .instance_key = 0x3000U | static_cast<uint32_t>(i) |
+                                (static_cast<uint32_t>(eb.enemy_id.value) << 16U),
             };
         }
         environment->combatant_count = out_count;
@@ -1146,6 +1170,33 @@ extern "C"
                             SceneRuleChromaDirect, 96, 16, 191, 63, 0.0F, 0.0F, 0.0F, 0.0F);
         }
 
+        // Chrysm crystal facets: hue-locked violet/amethyst glow via evalHueLockedCrystalEmission.
+        if ((env.flags & SceneEnvFlagChrysm) != 0U)
+        {
+            for (int32_t clut = 0x78C3; clut <= 0x78C5; ++clut)
+            {
+                PushEmitterRule(env, 0x3B, clut,
+                                SceneRuleFlagRequireSemi | SceneRuleFlagGlassFacet |
+                                    SceneRuleFlagFlicker,
+                                SceneRuleChromaCrystal, 0, 0, 223, 255, 1.0F, 1.0F, 1.0F, 0.42F,
+                                0.25F, 0.74F, 0.052F);
+            }
+            PushEmitterRule(env, 0xBB, 0x7B00,
+                            SceneRuleFlagRequireSemi | SceneRuleFlagGlassFacet |
+                                SceneRuleFlagFlicker,
+                            SceneRuleChromaCrystal, 168, 0, 239, 47, 1.0F, 1.0F, 1.0F, 0.50F, 0.25F,
+                            0.74F, 0.052F);
+            if (!battle || atlas == SceneAtlasWhelp)
+            {
+                const float thr_chrysm = battle ? 0.52F : 0.45F;
+                PushEmitterRule(env, 0x97, 0x7A00,
+                                SceneRuleFlagRequireOpaque | SceneRuleFlagGlassFacet |
+                                    SceneRuleFlagFlicker,
+                                SceneRuleChromaCrystal, 0, 80, 255, 127, 1.0F, 1.0F, 1.0F,
+                                thr_chrysm, 0.42F, 0.92F, 0.12F);
+            }
+        }
+
         if (!battle)
         {
             PushEmitterRule(env, 0x3B, 0x78C5,
@@ -1251,7 +1302,18 @@ extern "C"
                             96, 255, 175, 0.43F, 0.75F, 1.0F, thr + 0.11F, 0.62F, 0.98F, 0.12F);
             break;
         case SceneAtlasWhelp:
-            // Raw Chrysm ore crates and mine veins stay passive dielectrics (zero emission).
+            PushEmitterRule(env, 0x95, 0x7900, SceneRuleFlagRequireOpaque | SceneRuleFlagFlicker,
+                            SceneRuleChromaCrystal, 176, 224, 191, 255, 1.0F, 1.0F, 1.0F, 0.40F,
+                            0.10F, 0.35F, 0.04F);
+            PushEmitterRule(env, 0x97, 0x7980, SceneRuleFlagRequireOpaque | SceneRuleFlagFlicker,
+                            SceneRuleChromaCrystal, 64, 144, 95, 175, 1.0F, 1.0F, 1.0F, 0.46F,
+                            0.42F, 0.92F, 0.12F);
+            PushEmitterRule(env, 0x99, 0x7AC0, SceneRuleFlagRequireOpaque | SceneRuleFlagFlicker,
+                            SceneRuleChromaCrystal, 16, 0, 175, 127, 1.0F, 1.0F, 1.0F, 0.46F, 0.42F,
+                            0.92F, 0.12F);
+            PushEmitterRule(env, 0x99, 0x7A40, SceneRuleFlagRequireOpaque | SceneRuleFlagFlicker,
+                            SceneRuleChromaCrystal, 16, 0, 175, 127, 1.0F, 1.0F, 1.0F, 0.46F, 0.42F,
+                            0.92F, 0.12F);
             break;
         case SceneAtlasLock:
         case SceneAtlasBridge:
@@ -1276,7 +1338,11 @@ extern "C"
                             thr + 0.085F, 0.69F, 0.93F, 0.20F);
             break;
         case SceneAtlasPlant:
-            // Plant prism remains passive dielectric (zero artificial crystal emission).
+            PushEmitterRule(env, 0xB5, 0x79C0,
+                            SceneRuleFlagFieldOnly | SceneRuleFlagRequireSemi |
+                                SceneRuleFlagFlicker,
+                            SceneRuleChromaCrystal, 0, 224, 47, 255, 1.0F, 1.0F, 1.0F, 0.38F, 0.12F,
+                            0.58F, 0.0F);
             break;
         case SceneAtlasAngelTower:
             PushEmitterRule(env, 0xB7, 0x7980, SceneRuleFlagFieldOnly | SceneRuleFlagRequireSemi,

@@ -252,7 +252,7 @@ bool SaveSuspendNow(Session& app)
     {
         return false;
     }
-    const auto path = SuspendStatePath(app.data_dir);
+    auto path = SuspendStatePath(app.data_dir);
     std::vector<std::uint8_t> bytes;
     if (app.machine->Snapshot(bytes) != psx::SnapshotError::Ok)
     {
@@ -878,10 +878,13 @@ void ConfigureAndStartSessionUpdater(Session& app)
         }
     };
     app.updater.Configure(std::move(cfg));
-    if (!app.options.headless && !app.options.offscreen && !app.options.vanilla &&
-        app.settings.update_check_automatically)
+    if constexpr (core::kSupportsBackgroundThreads)
     {
-        app.updater.StartStartupCheck();
+        if (!app.options.headless && !app.options.offscreen && !app.options.vanilla &&
+            app.settings.update_check_automatically)
+        {
+            app.updater.StartStartupCheck();
+        }
     }
 #else
     (void)app;
@@ -1375,7 +1378,7 @@ std::optional<std::filesystem::path> ResolveInitialSnapshotPath(Session& app, bo
     {
         return std::nullopt;
     }
-    const auto path = SuspendStatePath(app.data_dir);
+    auto path = SuspendStatePath(app.data_dir);
     const auto status = InspectSuspendState(path);
     if (status == SuspendStateStatus::Failed)
     {

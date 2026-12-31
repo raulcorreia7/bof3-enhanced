@@ -1,6 +1,7 @@
 #include "engine/modding/mod_store.h"
 
 #include "engine/assets/pack_archive.h"
+#include "engine/core/feature_flags.h"
 #include "engine/core/fs/fs.h"
 #include "engine/core/math/sha256.h"
 #include "engine/core/memory/string_map.h"
@@ -343,7 +344,7 @@ StoreCatalogResult ParseModCatalog(std::string_view toml_text, bool custom_sourc
 
 StoreActionResult InstallModFromBytes(const StorePackEntry& entry, std::span<const std::byte> data,
                                       const std::filesystem::path& mods_dir,
-                                      std::function<void(PackTransferPhase)> progress)
+                                      const std::function<void(PackTransferPhase)>& progress)
 {
     if (!IsValidStorePackID(entry.id) || mods_dir.empty())
     {
@@ -408,7 +409,7 @@ StoreActionResult InstallModFromBytes(const StorePackEntry& entry, std::span<con
 StoreActionResult DownloadAndInstallMod(const StorePackEntry& entry,
                                         const std::filesystem::path& mods_dir,
                                         const platform::net::ITransport* transport,
-                                        std::function<void(PackTransferPhase)> progress)
+                                        const std::function<void(PackTransferPhase)>& progress)
 {
     const auto policy = entry.custom_source ? platform::net::TransferPolicy::UserConfigured
                                             : platform::net::TransferPolicy::ReleaseOnly;
@@ -427,7 +428,7 @@ StoreActionResult DownloadAndInstallMod(const StorePackEntry& entry,
     {
         return {.ok = false, .message = response.error};
     }
-    return InstallModFromBytes(entry, response.body, mods_dir, std::move(progress));
+    return InstallModFromBytes(entry, response.body, mods_dir, progress);
 }
 
 StoreActionResult RemoveInstalledMod(std::string_view id, const std::filesystem::path& mods_dir)
@@ -524,11 +525,11 @@ void MergeProviderCatalog(const std::shared_ptr<const CatalogProvider>& provider
 
 StoreActionResult DownloadPack(const std::shared_ptr<const CatalogProvider>& provider,
                                const StorePackEntry& entry, const std::filesystem::path& mods_dir,
-                               std::function<void(PackTransferPhase)> progress = {})
+                               const std::function<void(PackTransferPhase)>& progress = {})
 {
     if (!provider)
     {
-        return DownloadAndInstallMod(entry, mods_dir, nullptr, std::move(progress));
+        return DownloadAndInstallMod(entry, mods_dir, nullptr, progress);
     }
     if (progress)
     {
@@ -537,7 +538,7 @@ StoreActionResult DownloadPack(const std::shared_ptr<const CatalogProvider>& pro
     const auto response = provider->FetchPack(entry);
     if (response.ok)
     {
-        return InstallModFromBytes(entry, response.body, mods_dir, std::move(progress));
+        return InstallModFromBytes(entry, response.body, mods_dir, progress);
     }
     return StoreActionResult{.ok = false,
                              .message = response.error.empty()
@@ -567,7 +568,10 @@ struct ModStoreWorker::Impl
     Impl(std::filesystem::path dir, CatalogProviders list)
         : mods_dir(std::move(dir)), providers(std::move(list.items))
     {
-        thread = std::thread([this] { Run(); });
+        if constexpr (core::kSupportsBackgroundThreads)
+        {
+            thread = std::thread([this] { Run(); });
+        }
     }
 
     ~Impl()

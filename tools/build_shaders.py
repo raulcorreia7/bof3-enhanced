@@ -42,6 +42,8 @@ ENHANCED_SHADERS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("light_sole_contact.comp.slang", "kLightSoleContactSpv", ()),
     ("light_cascade.frag.slang", "kLightCascadeSpv", ()),
     ("light_ao.frag.slang", "kLightAoSpv", ()),
+    ("aura_seed.frag.slang", "kAuraSeedSpv", ("-O1",)),
+    ("aura_field.frag.slang", "kAuraFieldSpv", ("-O1",)),
     # Slang -O2/-O3 emits SPIR-V 1.4 scalar-condition vector OpSelect on this shader;
     # compile at -O1 and let spirv-opt -O optimize it under vulkan1.1 rules.
     ("light_composite.frag.slang", "kLightCompositeSpv", ("-O1",)),

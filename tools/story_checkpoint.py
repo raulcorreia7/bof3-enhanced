@@ -50,6 +50,50 @@ def live_save(resident: bytes, card: bytes) -> bytes:
     return matches[0]
 
 
+def _check_flag_bits(data: bytes, expected: dict) -> list[str]:
+    errors = []
+    flag_row = int(expected.get("flag_row", 1))
+    flags = data[0x5B0 + (8 * flag_row)]
+    if "flags" in expected and flags != int(expected["flags"]):
+        errors.append(
+            f"scenario {flag_row} flags: expected {int(expected['flags']):#04x}, saw {flags:#04x}"
+        )
+    if "flags_mask" in expected:
+        mask = int(expected["flags_mask"])
+        if (flags & mask) != mask:
+            errors.append(
+                f"scenario {flag_row} flags mask: expected {mask:#04x} set, saw {flags:#04x}"
+            )
+    for bit in expected.get("event_flags_set", ()):
+        b = int(bit)
+        if (data[0x650 + (b >> 3)] & (1 << (b & 7))) == 0:
+            errors.append(f"event flag {b}: expected set, saw clear")
+    for bit in expected.get("event_flags_clear", ()):
+        b = int(bit)
+        if (data[0x650 + (b >> 3)] & (1 << (b & 7))) != 0:
+            errors.append(f"event flag {b}: expected clear, saw set")
+    return errors
+
+
+def _check_party_and_items(data: bytes, expected: dict) -> list[str]:
+    errors = []
+    if "genes_mask" in expected:
+        genes = struct.unpack_from("<I", data, 0xC70)[0]
+        wanted_genes = int(expected["genes_mask"])
+        if (genes & wanted_genes) != wanted_genes:
+            errors.append(f"genes mask: expected {wanted_genes:#x}, saw {genes:#x}")
+    if "party" in expected:
+        wanted_party = [int(x) for x in expected["party"]]
+        actual_party = list(data[0x682 : 0x682 + len(wanted_party)])
+        if actual_party != wanted_party:
+            errors.append(f"party: expected {wanted_party}, saw {actual_party}")
+    for item, wanted in expected.get("items", {}).items():
+        count = sum(data[0x974 + i] for i in range(128) if data[0x774 + i] == int(item))
+        if count != wanted:
+            errors.append(f"item {item}: expected {wanted}, saw {count}")
+    return errors
+
+
 def problems(snapshot: Path, card: Path | None, frames: int, expected: dict | None) -> list[str]:
     if expected is None:
         return []
@@ -60,11 +104,10 @@ def problems(snapshot: Path, card: Path | None, frames: int, expected: dict | No
     except (OSError, ValueError, struct.error) as error:
         return [f"story checkpoint: {error}"]
     errors = []
-    flags = data[0x5B8]  # scene_flag_rows[1][0]
-    if flags != expected["flags"]:
-        errors.append(f"scenario 1 flags: expected {expected['flags']:#04x}, saw {flags:#04x}")
-    for item, wanted in expected.get("items", {}).items():
-        count = sum(data[0x974 + i] for i in range(128) if data[0x774 + i] == int(item))
-        if count != wanted:
-            errors.append(f"item {item}: expected {wanted}, saw {count}")
+    if "scenario" in expected and data[0x000] != int(expected["scenario"]):
+        errors.append(f"scenario: expected {int(expected['scenario'])}, saw {data[0x000]}")
+    if "area" in expected and data[0x024] != int(expected["area"]):
+        errors.append(f"area: expected {int(expected['area'])}, saw {data[0x024]}")
+    errors.extend(_check_flag_bits(data, expected))
+    errors.extend(_check_party_and_items(data, expected))
     return errors

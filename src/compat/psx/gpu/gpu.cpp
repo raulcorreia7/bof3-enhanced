@@ -845,6 +845,10 @@ PrimitiveOwner FindPrimitiveOwner(const void* packet) noexcept
     {
         owner.battle_role = s_owner_hooks.battle_role(owner.name);
     }
+    if (owner.name != 0U && s_owner_hooks.combatant_slot != nullptr)
+    {
+        owner.combatant_slot = s_owner_hooks.combatant_slot(owner.name);
+    }
     return owner;
 }
 

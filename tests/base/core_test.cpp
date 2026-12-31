@@ -942,6 +942,22 @@ void TestClockRatesAndPause()
     CHECK(clock.Advance(core::clock::FrameClock::kNsPerSecond).vblanks == 0U);
     clock.RequestSingleStep();
     CHECK((clock.Advance(0).vblanks == 1U && clock.Advance(0).vblanks == 0U));
+
+    // --shot START..END[:STEP] range parsing alongside discrete anchors.
+    const auto range = core::clock::ParseAnchorListStrict("100..120:5,200");
+    CHECK(range.has_value());
+    if (range)
+    {
+        CHECK(range->size() == 6U);
+        if (range->size() == 6U)
+        {
+            CHECK((*range)[0].offset == 100);
+            CHECK((*range)[4].offset == 120);
+            CHECK((*range)[5].offset == 200);
+        }
+    }
+    CHECK_FALSE(core::clock::ParseAnchorListStrict("120..100:5").has_value());
+    CHECK_FALSE(core::clock::ParseAnchorListStrict("10..20:0").has_value());
 }
 
 void RunMetricsWorkerAsync()

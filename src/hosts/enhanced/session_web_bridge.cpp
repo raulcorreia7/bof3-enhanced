@@ -2,6 +2,8 @@
 #include "engine/core/feature_flags.h"
 #include "engine/core/fs/fs.h"
 #include "engine/core/log/log.h"
+#include "engine/core/text/strings.h"
+#include "engine/dev/dev_command_dispatch.h"
 #include "engine/diagnostics/metrics.h"
 #include "engine/platform/os/os.h"
 #include "engine/platform/video/video.h"
@@ -70,7 +72,13 @@ std::string EscapeJsonString(std::string_view input)
 
 void WebSetPaused(int paused)
 {
+    const bool was_paused = s_web_ctrl.paused;
     s_web_ctrl.paused = (paused != 0);
+    if (auto* app = s_web_ctrl.session; app != nullptr && was_paused && !s_web_ctrl.paused)
+    {
+        app->Audio().Flush();
+        app->Audio().ArmSmoothRamp();
+    }
 }
 
 int WebIsPaused()
@@ -82,11 +90,24 @@ void WebReset()
 {
     s_web_ctrl.paused = false;
     s_web_ctrl.reset_requested = true;
+    if (auto* app = s_web_ctrl.session; app != nullptr)
+    {
+        app->Audio().Flush();
+        app->Audio().ArmSmoothRamp();
+    }
 }
 
 void WebSetTurbo(int factor)
 {
-    s_web_ctrl.turbo_factor = std::clamp(factor, 1, 4);
+    const int next = std::clamp(factor, 1, 4);
+    if (next != s_web_ctrl.turbo_factor)
+    {
+        s_web_ctrl.turbo_factor = next;
+        if (auto* app = s_web_ctrl.session; app != nullptr)
+        {
+            app->Audio().ArmSmoothRamp();
+        }
+    }
 }
 
 void WebSetMuted(int muted)
@@ -96,9 +117,19 @@ void WebSetMuted(int muted)
     {
         return;
     }
+    const bool was_muted = app->settings.muted || app->settings.mute_output;
     app->settings.muted = (muted != 0);
     app->settings.mute_output = (muted != 0);
     ApplyRuntimeSettings(*app, SessionAssistsLocked(*app), &app->Audio());
+    if (muted == 0 && (was_muted || app->Audio().Stats().ring_fill_ms > 160.0F))
+    {
+        app->Audio().Flush();
+        app->Audio().ArmSmoothRamp();
+    }
+    else if (muted == 0)
+    {
+        app->Audio().ArmSmoothRamp();
+    }
 }
 
 void WebSetVolume(float volume)
@@ -400,17 +431,8 @@ const char* WebDevExec(const char* cmd_cstr)
             R"json({"ok":false,"lines":[{"severity":"error","text":"engine session not active"}]})json";
         return s_web_ctrl.dev_exec_json.c_str();
     }
-    std::string_view raw = cmd_cstr != nullptr ? std::string_view(cmd_cstr) : std::string_view{};
-    while (!raw.empty() && (raw.front() == ' ' || raw.front() == '\t' || raw.front() == '\r' ||
-                            raw.front() == '\n'))
-    {
-        raw.remove_prefix(1U);
-    }
-    while (!raw.empty() &&
-           (raw.back() == ' ' || raw.back() == '\t' || raw.back() == '\r' || raw.back() == '\n'))
-    {
-        raw.remove_suffix(1U);
-    }
+    const std::string_view raw = core::string::TrimAscii(
+        cmd_cstr != nullptr ? std::string_view(cmd_cstr) : std::string_view{});
     if (raw.empty())
     {
         s_web_ctrl.dev_exec_json =
@@ -418,137 +440,91 @@ const char* WebDevExec(const char* cmd_cstr)
         return s_web_ctrl.dev_exec_json.c_str();
     }
 
-    const std::size_t sp = raw.find_first_of(" \t");
-    const std::string_view verb = sp == std::string_view::npos ? raw : raw.substr(0U, sp);
-    std::string_view arg = sp == std::string_view::npos ? std::string_view{} : raw.substr(sp + 1U);
-    while (!arg.empty() && (arg.front() == ' ' || arg.front() == '\t'))
-    {
-        arg.remove_prefix(1U);
-    }
-
-    std::vector<std::pair<std::string_view, std::string>> out;
-    if (verb == "help")
-    {
-        out.emplace_back("info", "Web Dev Console commands:");
-        out.emplace_back("info", "  help | status | telemetry | area");
-        out.emplace_back("info", "  pause | resume | reset | turbo <1|2|4>");
-        out.emplace_back("info", "  mute | unmute | volume <0..100>");
-        out.emplace_back("info", "  preset <vanilla|enhanced|smooth|modern-hd>");
-        out.emplace_back("info", "  aspect <4:3|16:9|16:10|21:9|auto>");
-        out.emplace_back("info", "  qsave <0..3> | qload <0..3>");
-        s_web_ctrl.dev_exec_json = FormatWebDevReply(true, out);
-        return s_web_ctrl.dev_exec_json.c_str();
-    }
-    if (verb == "telemetry")
-    {
-        out.emplace_back("info", WebGetTelemetry());
-        s_web_ctrl.dev_exec_json = FormatWebDevReply(true, out);
-        return s_web_ctrl.dev_exec_json.c_str();
-    }
-    if (verb == "status" || verb == "area")
-    {
-        int area = -1;
-        int mode = -1;
-        int scenario = -1;
-        bool field = false;
-        if (app->game != nullptr && app->game->dev_room.diagnostics != nullptr)
+    static const runtime::ConsoleRegistry kRegistry = runtime::BuildDevCommandRegistry({
+        .status = []() -> std::string
         {
-            runtime::DevRoomDiagnostics diag{};
-            if (app->game->dev_room.diagnostics(diag))
+            auto* s = s_web_ctrl.session;
+            int area = -1;
+            int mode = -1;
+            int scenario = -1;
+            bool field = false;
+            if (s != nullptr && s->game != nullptr && s->game->dev_room.diagnostics != nullptr)
             {
-                area = diag.area;
-                mode = diag.mode;
-                scenario = diag.scenario;
-                field = diag.field;
+                runtime::DevRoomDiagnostics diag{};
+                if (s->game->dev_room.diagnostics(diag))
+                {
+                    area = diag.area;
+                    mode = diag.mode;
+                    scenario = diag.scenario;
+                    field = diag.field;
+                }
             }
-        }
-        out.emplace_back(
-            "info",
-            std::format("vsync={} frames={} renderer={} area={} mode={} scenario={} field={}",
-                        app->vsyncs, s_web_ctrl.presented_frames,
-                        platform::ActiveRendererName().empty() ? "software"
-                                                               : platform::ActiveRendererName(),
-                        area, mode, scenario, field ? "true" : "false"));
-        s_web_ctrl.dev_exec_json = FormatWebDevReply(true, out);
-        return s_web_ctrl.dev_exec_json.c_str();
-    }
-    if (verb == "pause")
-    {
-        WebSetPaused(1);
-        out.emplace_back("success", "paused");
-        s_web_ctrl.dev_exec_json = FormatWebDevReply(true, out);
-        return s_web_ctrl.dev_exec_json.c_str();
-    }
-    if (verb == "resume")
-    {
-        WebSetPaused(0);
-        out.emplace_back("success", "resumed");
-        s_web_ctrl.dev_exec_json = FormatWebDevReply(true, out);
-        return s_web_ctrl.dev_exec_json.c_str();
-    }
-    if (verb == "reset")
-    {
-        WebReset();
-        out.emplace_back("success", "reset requested");
-        s_web_ctrl.dev_exec_json = FormatWebDevReply(true, out);
-        return s_web_ctrl.dev_exec_json.c_str();
-    }
-    if (verb == "turbo")
-    {
-        const int factor = std::atoi(std::string(arg).c_str());
-        if (factor < 1 || factor > 4)
+            const auto renderer = platform::ActiveRendererName().empty()
+                                      ? std::string_view{"software"}
+                                      : platform::ActiveRendererName();
+            return std::format("vsync={} frames={} renderer={} area={} mode={} scenario={} "
+                               "field={}",
+                               s != nullptr ? s->vsyncs : 0U, s_web_ctrl.presented_frames, renderer,
+                               area, mode, scenario, field ? "true" : "false");
+        },
+        .telemetry = []() -> std::string { return WebGetTelemetry(); },
+        .set_paused = [](bool paused) { WebSetPaused(paused ? 1 : 0); },
+        .reset = []() { WebReset(); },
+        .set_turbo = [](int factor) -> int
         {
-            out.emplace_back("error", "usage: turbo <1|2|4>");
-            s_web_ctrl.dev_exec_json = FormatWebDevReply(false, out);
-            return s_web_ctrl.dev_exec_json.c_str();
+            WebSetTurbo(factor);
+            return s_web_ctrl.turbo_factor;
+        },
+        .set_muted = [](bool muted) { WebSetMuted(muted ? 1 : 0); },
+        .set_volume = [](float v) { WebSetVolume(v); },
+        .set_preset = [](std::string_view p) -> bool
+        {
+            const std::string s(p);
+            WebSetPreset(s.c_str());
+            return true;
+        },
+        .set_aspect = [](std::string_view a) -> bool
+        {
+            const std::string s(a);
+            WebSetAspect(s.c_str());
+            return true;
+        },
+        .quick_save = [](int slot) -> int { return WebQuickSave(slot); },
+        .quick_load = [](int slot) -> int { return WebQuickLoad(slot); },
+    });
+
+    std::vector<runtime::ConsoleLine> lines;
+    runtime::ConsoleCommandContext ctx{
+        .out = &lines,
+        .developer_mode = true,
+        .vanilla = false,
+        .hardcore = false,
+    };
+    const bool ok = kRegistry.Execute(raw, ctx);
+    std::vector<std::pair<std::string_view, std::string>> formatted;
+    formatted.reserve(lines.size());
+    bool has_error = !ok;
+    for (const auto& line : lines)
+    {
+        std::string_view sev = "info";
+        switch (line.severity)
+        {
+        case runtime::ConsoleSeverity::Success:
+            sev = "success";
+            break;
+        case runtime::ConsoleSeverity::Warn:
+            sev = "warn";
+            break;
+        case runtime::ConsoleSeverity::Error:
+            sev = "error";
+            has_error = true;
+            break;
+        default:
+            break;
         }
-        WebSetTurbo(factor);
-        out.emplace_back("success", std::format("turbo set to {}x", s_web_ctrl.turbo_factor));
-        s_web_ctrl.dev_exec_json = FormatWebDevReply(true, out);
-        return s_web_ctrl.dev_exec_json.c_str();
+        formatted.emplace_back(sev, line.text);
     }
-    if (verb == "mute" || verb == "unmute")
-    {
-        WebSetMuted(verb == "mute" ? 1 : 0);
-        out.emplace_back("success", verb == "mute" ? "muted" : "unmuted");
-        s_web_ctrl.dev_exec_json = FormatWebDevReply(true, out);
-        return s_web_ctrl.dev_exec_json.c_str();
-    }
-    if (verb == "volume")
-    {
-        const int pct = std::clamp(std::atoi(std::string(arg).c_str()), 0, 100);
-        WebSetVolume(static_cast<float>(pct) / 100.0F);
-        out.emplace_back("success", std::format("volume set to {}%", pct));
-        s_web_ctrl.dev_exec_json = FormatWebDevReply(true, out);
-        return s_web_ctrl.dev_exec_json.c_str();
-    }
-    if (verb == "preset")
-    {
-        const std::string p(arg);
-        WebSetPreset(p.c_str());
-        out.emplace_back("success", "preset: " + p);
-        s_web_ctrl.dev_exec_json = FormatWebDevReply(true, out);
-        return s_web_ctrl.dev_exec_json.c_str();
-    }
-    if (verb == "aspect")
-    {
-        const std::string a(arg);
-        WebSetAspect(a.c_str());
-        out.emplace_back("success", "aspect: " + a);
-        s_web_ctrl.dev_exec_json = FormatWebDevReply(true, out);
-        return s_web_ctrl.dev_exec_json.c_str();
-    }
-    if (verb == "qsave" || verb == "qload")
-    {
-        const int slot = std::atoi(std::string(arg).c_str());
-        const int rc = verb == "qsave" ? WebQuickSave(slot) : WebQuickLoad(slot);
-        out.emplace_back(rc == 1 ? "success" : "warn",
-                         std::format("{} slot {} -> {}", verb, slot, rc));
-        s_web_ctrl.dev_exec_json = FormatWebDevReply(rc == 1, out);
-        return s_web_ctrl.dev_exec_json.c_str();
-    }
-    out.emplace_back("error", std::format("unknown command: {} (try: help)", verb));
-    s_web_ctrl.dev_exec_json = FormatWebDevReply(false, out);
+    s_web_ctrl.dev_exec_json = FormatWebDevReply(!has_error, formatted);
     return s_web_ctrl.dev_exec_json.c_str();
 }
 

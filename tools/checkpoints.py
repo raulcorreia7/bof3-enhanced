@@ -145,7 +145,7 @@ class Stage(NamedTuple):
             "wait vblanks 14\nhold left for 8\nwait vblanks 66\n"
         )
 
-    def write_setup(self, path: Path, *, check=False):
+    def write_setup(self, path: Path, *, check=False, resolve_battle=False):
         # A fresh process must exercise the area guard without opening a new doorway.
         key, code = self.key, self.code
         if check:
@@ -154,7 +154,10 @@ class Stage(NamedTuple):
                 if self.encounter > 0
                 else ("check_area", self.area)
             )
-        path.write_text(f"{key} = {code}\n", encoding="utf-8")
+        lines = [f"{key} = {code}"]
+        if resolve_battle and not check and self.encounter > 0:
+            lines.append("resolve_battle = true")
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
     def check_capture(self, report, log):
         images = {item["image"] for item in report["images"]}
@@ -169,23 +172,27 @@ class Stage(NamedTuple):
 
 
 def stage_catalog():
-    """Survey IDs come from the same tables as the in-game Dev Room."""
+    """Survey IDs come from the Dev Room area table and canonical encounter_table.json."""
     table = lockstep.REPO_ROOT / "src/games/bof3/dev/data_dev_room.inc"
     text = table.read_text(encoding="utf-8")
     areas = re.findall(r'^\s*"([^"]+)",\s*// (\d+)', text.split("};", 1)[0], re.MULTILINE)
-    fights = text.split("kDevScriptedEncounters[", 1)[1].split("};", 1)[0]
     for i, (name, number) in enumerate(areas):
         if i != int(number):
             raise ValueError("Check the Dev Room area table")
         tick = FIELD_WINDOWS[i][0] if i in FIELD_WINDOWS else FIELD_START + 600
         yield f"area/{i}", Stage("preview_area", tick, f"{i:03d} · {name}", i, i)
-    matches = re.findall(r'\{(\d+), (\d+), "([^"]+)"[^}]*\}', fights)
-    if not areas or not matches:
-        raise ValueError("Check the Dev Room area and encounter tables")
-    for i, (code, field, name) in enumerate(matches, start=1):
-        area = int(field)
-        if i != int(code) or area >= len(areas):
-            raise ValueError("Check the Dev Room encounter table")
+    encounter_json = lockstep.REPO_ROOT / "third_party/bof3-decomp/exports/encounter_table.json"
+    if not areas or not encounter_json.is_file():
+        raise ValueError("Check the Dev Room area table and encounter_table.json")
+    encounters = json.loads(encounter_json.read_text(encoding="utf-8")).get("encounters", [])
+    if len(encounters) != 55:
+        raise ValueError(f"Expected 55 canonical encounters, found {len(encounters)}")
+    for i, enc in enumerate(encounters, start=1):
+        code = int(enc["id"])
+        area = int(enc["field_area"]["area_id"])
+        name = str(enc["label"])
+        if i != code or area >= len(areas):
+            raise ValueError("Check encounter_table.json ordering and area IDs")
         title = f"{i:02d} · {name} ({areas[area][0]})"
         tick = BATTLE_INTROS[i][0] if i in BATTLE_INTROS else FIELD_START + 844
         yield f"fight/{i}", Stage("preview_encounter", tick, title, i, area)
@@ -555,7 +562,7 @@ def stage_assertion(stage, log, *, loaded=False):
 def stage_run(args, stage, work, name, snapshot, script, *, restore=False, capture=False):
     """Staging and verification always run in separate processes, even for one case."""
     setup, log, report = (work / f"{name}.{ext}" for ext in ("toml", "log", "json"))
-    stage.write_setup(setup, check=restore)
+    stage.write_setup(setup, check=restore, resolve_battle=getattr(args, "resolve_battle", False))
     frame = None
     if capture and stage.room is not None:
         frame = (stage.tick - 1, work / "visit.png")
@@ -962,6 +969,11 @@ def main(argv=None) -> int:
                 help="Case IDs or quoted globs, default all",
             )
             command.add_argument("--jobs", type=int, default=1, help="Number of simultaneous games")
+            command.add_argument(
+                "--resolve-battle",
+                action="store_true",
+                help="Drive fight-* stages past the command menu through battle resolution",
+            )
             mode = command.add_mutually_exclusive_group()
             mode.add_argument(
                 "--verify-only", action="store_true", help="Replay every selected case"

@@ -1,0 +1,19 @@
+require fast-cd-load
+# Stage Myria (#55, area 198) with resolve_battle = true and verify victory chains through
+# Myria boss battle (boss055) into scena15 collapse (sce15ef3) and Myria Room (area174/13).
+
+step "Advance Myria intro dialogue into battle"
+wait image emi/world04/area198/13
+press cross every 18 for 4200
+expect image emi/battle/battle/03 loaded
+expect image emi/boss/boss055/16 loaded
+shot myria_battle
+
+step "Resolve Myria battle and chain into post-battle collapse (sce15ef3 -> area174)"
+press cross every 24 for 3600
+wait image emi/world04/area174/13
+expect image emi/scenario/sce15ef3/00 loaded
+expect image emi/world04/area174/13 loaded
+wait vblanks 300
+shot myria_post_battle_collapse
+expect no crash

@@ -82,22 +82,47 @@ def split_words(raw: str) -> tuple[str, ...]:
 def expand(path: Path, step: list[str], trail: tuple[Path, ...] = ()) -> list[Line]:
     if path in trail:
         raise RouteError(f"{path.name}: include cycle")
-    out: list[Line] = []
-    for number, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-        words = split_words(raw)
-        if words[:1] == ("step",):
-            step[0] = " ".join(words[1:]).strip('"')
-        line = Line(path, number, words, step[0])
-        if words[:1] != ("include",):
-            out.append(line)
-            continue
-        if len(words) != 2:
-            raise RouteError(f'{line.where()}: expected "include ROUTE"')
-        target = path.parent / f"{words[1]}.txt"
-        if not target.is_file():
-            raise RouteError(f"{line.where()}: no route {target.name}")
-        out.extend(expand(target, step, (*trail, path)))
-    return out
+    raw_lines = path.read_text(encoding="utf-8").splitlines()
+
+    def expand_block(start: int, in_repeat: bool) -> tuple[list[Line], int]:
+        out: list[Line] = []
+        idx = start
+        while idx < len(raw_lines):
+            number = idx + 1
+            words = split_words(raw_lines[idx])
+            if words[:1] == ("step",):
+                step[0] = " ".join(words[1:]).strip('"')
+            line = Line(path, number, words, step[0])
+            if words[:1] == ("end",):
+                if not in_repeat or len(words) != 1:
+                    raise RouteError(f'{line.where()}: unexpected "end"')
+                return out, idx + 1
+            if words[:1] == ("repeat",):
+                if len(words) != 2 or not words[1].isdigit() or int(words[1]) <= 0:
+                    raise RouteError(f'{line.where()}: expected "repeat POSITIVE_INT"')
+                count = int(words[1])
+                body, next_idx = expand_block(idx + 1, True)
+                for _ in range(count):
+                    out.extend(body)
+                idx = next_idx
+                continue
+            if words[:1] != ("include",):
+                out.append(line)
+                idx += 1
+                continue
+            if len(words) != 2:
+                raise RouteError(f'{line.where()}: expected "include ROUTE"')
+            target = path.parent / f"{words[1]}.txt"
+            if not target.is_file():
+                raise RouteError(f"{line.where()}: no route {target.name}")
+            out.extend(expand(target, step, (*trail, path)))
+            idx += 1
+        if in_repeat:
+            raise RouteError(f"{path.name}: unterminated repeat block")
+        return out, idx
+
+    lines, _ = expand_block(0, False)
+    return lines
 
 
 def position(anchor: str, offset: int | None) -> str | None:

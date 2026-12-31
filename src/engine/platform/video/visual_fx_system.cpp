@@ -34,18 +34,19 @@ constexpr float kMaxPresetImpulseScale = 1.35F;
 struct AilmentColor
 {
     std::uint16_t mask;
+    float shader_kind;
     PigmentPair pigment;
 };
 
 constexpr AilmentColor kAilmentColors[] = {
-    {1U << 7U, {0x9BC44EU, 0x4E6828U}}, // Poison
-    {1U << 6U, {0xC4B8F0U, 0x6E64A8U}}, // Sleep
-    {1U << 2U, {0xFFE87AU, 0xB89A3CU}}, // Paralysis
-    {1U << 5U, {0xE8A8D8U, 0x8C5898U}}, // Confusion
-    {1U << 3U, {0x7A7488U, 0x3A3446U}}, // Blindness
-    {1U << 4U, {0x98A2B8U, 0x525C72U}}, // Silence
-    {1U << 8U, {0xB8B4ACU, 0x5E5A54U}}, // Petrification
-    {1U << 11U, {0xF0E4B8U, 0xB8A472U}}, // Egg
+    {1U << 7U, 5.0F, {0x9BC44EU, 0x4E6828U}}, // Poison -> kind 5 (wisps)
+    {1U << 6U, 7.0F, {0xC4B8F0U, 0x6E64A8U}}, // Sleep -> kind 7 (quiet control)
+    {1U << 2U, 4.0F, {0xFFE87AU, 0xB89A3CU}}, // Paralysis -> kind 4 (static forks)
+    {1U << 5U, 7.0F, {0xE8A8D8U, 0x8C5898U}}, // Confusion -> kind 7
+    {1U << 3U, 7.0F, {0x7A7488U, 0x3A3446U}}, // Blindness -> kind 7
+    {1U << 4U, 7.0F, {0x98A2B8U, 0x525C72U}}, // Silence -> kind 7
+    {1U << 8U, 7.0F, {0xB8B4ACU, 0x5E5A54U}}, // Petrification -> kind 7
+    {1U << 11U, 7.0F, {0xF0E4B8U, 0xB8A472U}}, // Egg -> kind 7
 };
 
 // Screen to normalized viewport mapping.
@@ -185,12 +186,14 @@ constexpr AuraTier kDragonAuraTier{5, 3.0F, 1.0F};
 constexpr AuraTier kWardAuraTier{4, 2.0F, 1.0F};
 constexpr AuraTier kStanceAuraTier{3, 1.5F, 1.0F};
 constexpr AuraTier kStatBuffAuraTier{2, 1.0F, 0.45F};
-constexpr AuraTier kAilmentAuraTier{1, 1.0F, 0.0F};
+constexpr AuraTier kRegenAuraTier{2, 6.0F, 0.65F};
+constexpr AuraTier kAilmentAuraTier{1, 5.0F, 0.0F};
 constexpr float kStanceIdleBeamStrength = 0.72F;
 constexpr std::uint8_t kWeretigerFormId = 25U;
 constexpr std::uint8_t kStanceExamHint = 10U;
 constexpr std::uint8_t kStanceLearningHint = 11U;
 constexpr PigmentPair kWardPigment{0x8CE4FFU, 0x5C98E8U};
+constexpr PigmentPair kRegenPigment{0xE8F8D4U, 0x9AD88CU};
 constexpr PigmentPair kStanceExamPigment{0x7CEBFFU, 0x6280E8U};
 constexpr PigmentPair kStanceDefaultPigment{0xFFE694U, 0xF08C34U};
 constexpr PigmentPair kDousePigment{0x8EC8F0U, 0x4A6E96U};
@@ -597,11 +600,16 @@ ResolveCombatantAuraSignature(const BattleCombatantVisual& combatant) noexcept
         return MakeAura(kStatBuffAuraTier, kStatBuffAuraTier.beam_strength,
                         ResolveStatBuffPigment(hint));
     }
+    if ((combatant.aura_flags & SceneAuraRegen) != 0U)
+    {
+        return MakeAura(kRegenAuraTier, kRegenAuraTier.beam_strength, kRegenPigment);
+    }
     for (const auto& ailment : kAilmentColors)
     {
         if ((combatant.status_flags & ailment.mask) != 0U)
         {
-            return MakeAura(kAilmentAuraTier, kAilmentAuraTier.beam_strength, ailment.pigment);
+            return {kAilmentAuraTier.priority, ailment.shader_kind, kAilmentAuraTier.beam_strength,
+                    ailment.pigment, true};
         }
     }
     if ((combatant.aura_flags & SceneAuraVulnFire) != 0U)

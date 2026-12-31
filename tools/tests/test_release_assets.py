@@ -194,6 +194,23 @@ class ReleaseMovieGuardTest(unittest.TestCase):
                 zf.writestr("languages/languages.pk4", lang_pk4)
             self.assertEqual(check_release_assets.verify_archive(archive), [])
 
+    def test_elf_abi_glibc_and_isa_parsers(self) -> None:
+        self.assertEqual(
+            check_release_assets.parse_max_glibc("GLIBC_2.2.5\nGLIBC_2.39\nGLIBC_2.41\nGLIBC_2.34"),
+            "2.41",
+        )
+        self.assertIsNone(check_release_assets.parse_max_glibc("no glibc symbols"))
+
+        isa_ok, too_high = check_release_assets.parse_x86_isa("Property: x86 ISA needed: x86-64\n")
+        self.assertEqual(isa_ok, "ISA needed: x86-64")
+        self.assertFalse(too_high)
+
+        isa_v3, too_high_v3 = check_release_assets.parse_x86_isa(
+            "Property: x86 ISA needed: x86-64-v3\n"
+        )
+        self.assertEqual(isa_v3, "ISA needed: x86-64-v3")
+        self.assertTrue(too_high_v3)
+
 
 def make_pe_bytes(
     *,

@@ -25,8 +25,8 @@ struct ConsoleLine
 
 struct ConsoleCommandContext
 {
-    std::vector<std::string> args;
-    std::string_view raw_args;
+    std::vector<std::string> args = {};
+    std::string_view raw_args = {};
     std::vector<ConsoleLine>* out = nullptr;
     bool developer_mode = false;
     bool vanilla = false;
@@ -41,8 +41,8 @@ struct ConsoleCommand
     std::string category;
     bool dev_only = false;
     bool vanilla_blocked = false;
-    std::function<std::vector<std::string>(std::string_view)> complete;
-    std::function<void(ConsoleCommandContext&)> run;
+    std::function<std::vector<std::string>(std::string_view)> complete = {};
+    std::function<void(ConsoleCommandContext&)> run = {};
 };
 
 struct CompletionResult

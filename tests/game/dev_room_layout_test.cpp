@@ -4,14 +4,22 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <doctest.h>
+#include <filesystem>
+#include <fstream>
 #include <optional>
 #include <queue>
+#include <regex>
 #include <span>
+#include <sstream>
+#include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
+#include <yyjson.h>
 
 namespace
 {
@@ -1215,4 +1223,126 @@ TEST_CASE("Sandbox query is optional and does not enumerate as a mod")
     }
     runtime::DevRoomExtension record{};
     CHECK_FALSE(services.extension(0, record));
+}
+
+TEST_CASE("dev room scripted encounter table matches canonical encounter_table.json 55/55")
+{
+    namespace fs = std::filesystem;
+    fs::path root = fs::current_path();
+    while (!root.empty() &&
+           !fs::exists(root / "third_party/bof3-decomp/exports/encounter_table.json"))
+    {
+        const fs::path parent = root.parent_path();
+        if (parent == root)
+        {
+            break;
+        }
+        root = parent;
+    }
+    const fs::path json_path = root / "third_party/bof3-decomp/exports/encounter_table.json";
+    const fs::path inc_path = root / "src/games/bof3/dev/data_dev_room.inc";
+    CHECK(fs::exists(json_path));
+    CHECK(fs::exists(inc_path));
+    if (!fs::exists(json_path) || !fs::exists(inc_path))
+    {
+        return;
+    }
+
+    auto read_all = [](const fs::path& p)
+    {
+        std::ifstream in(p, std::ios::binary);
+        std::ostringstream ss;
+        ss << in.rdbuf();
+        return ss.str();
+    };
+    const std::string json_text = read_all(json_path);
+    yyjson_doc* doc = yyjson_read(json_text.data(), json_text.size(), 0);
+    CHECK(doc != nullptr);
+    if (doc == nullptr)
+    {
+        return;
+    }
+    yyjson_val* root_val = yyjson_doc_get_root(doc);
+
+    // Assert camera_defaults.angle == (-682, 0, 512) so camera_offset_y is never confused with vz.
+    yyjson_val* cam = yyjson_obj_get(root_val, "camera_defaults");
+    yyjson_val* angle = cam != nullptr ? yyjson_obj_get(cam, "angle") : nullptr;
+    CHECK(angle != nullptr);
+    if (angle != nullptr)
+    {
+        CHECK(yyjson_get_int(yyjson_obj_get(angle, "vx")) == -682);
+        CHECK(yyjson_get_int(yyjson_obj_get(angle, "vy")) == 0);
+        CHECK(yyjson_get_int(yyjson_obj_get(angle, "vz")) == 512);
+    }
+
+    const std::string inc_text = read_all(inc_path);
+    const std::size_t pos = inc_text.find("kDevScriptedEncounters[");
+    const std::size_t end = pos != std::string::npos ? inc_text.find("};", pos) : std::string::npos;
+    CHECK(pos != std::string::npos);
+    CHECK(end != std::string::npos);
+    if (pos == std::string::npos || end == std::string::npos)
+    {
+        yyjson_doc_free(doc);
+        return;
+    }
+    const std::string body = inc_text.substr(pos, end - pos);
+
+    struct IncRow
+    {
+        int id = 0;
+        int area_id = 0;
+        double origin_x = 0.0;
+        double origin_y = 0.0;
+        int camera_offset_y = 0;
+    };
+
+    std::vector<IncRow> inc_rows;
+    const std::regex row_re(
+        R"(\{(\d+),\s*(\d+),\s*"[^"]+",\s*([0-9.]+),\s*([0-9.]+)(?:,\s*(-?\d+))?[^}]*\})");
+    for (std::sregex_iterator it(body.begin(), body.end(), row_re), stop; it != stop; ++it)
+    {
+        IncRow row{};
+        row.id = std::stoi((*it)[1].str());
+        row.area_id = std::stoi((*it)[2].str());
+        row.origin_x = std::stod((*it)[3].str());
+        row.origin_y = std::stod((*it)[4].str());
+        row.camera_offset_y = (*it)[5].matched ? std::stoi((*it)[5].str()) : 0;
+        inc_rows.push_back(row);
+    }
+
+    yyjson_val* encounters = yyjson_obj_get(root_val, "encounters");
+    CHECK(encounters != nullptr);
+    const std::size_t json_count = encounters != nullptr ? yyjson_arr_size(encounters) : 0U;
+    CHECK(json_count == 55U);
+    CHECK(inc_rows.size() == 55U);
+    if (encounters == nullptr || json_count != 55U || inc_rows.size() != 55U)
+    {
+        yyjson_doc_free(doc);
+        return;
+    }
+
+    for (std::size_t i = 0U; i < 55U; ++i)
+    {
+        yyjson_val* enc = yyjson_arr_get(encounters, i);
+        yyjson_val* field_area = yyjson_obj_get(enc, "field_area");
+        yyjson_val* arena = yyjson_obj_get(enc, "battle_arena");
+        CHECK(field_area != nullptr);
+        CHECK(arena != nullptr);
+        if (field_area == nullptr || arena == nullptr)
+        {
+            continue;
+        }
+        const int id = yyjson_get_int(yyjson_obj_get(enc, "id"));
+        const int area_id = yyjson_get_int(yyjson_obj_get(field_area, "area_id"));
+        const double ox = yyjson_get_num(yyjson_obj_get(arena, "origin_x"));
+        const double oy = yyjson_get_num(yyjson_obj_get(arena, "origin_y"));
+        const int cam_y = yyjson_get_int(yyjson_obj_get(arena, "camera_offset_y"));
+        INFO("encounter index " << i << " id=" << id);
+        CHECK(inc_rows[i].id == id);
+        CHECK(inc_rows[i].area_id == area_id);
+        CHECK(std::abs(inc_rows[i].origin_x - ox) < 1e-6);
+        CHECK(std::abs(inc_rows[i].origin_y - oy) < 1e-6);
+        CHECK(inc_rows[i].camera_offset_y == cam_y);
+    }
+    yyjson_doc_free(doc);
 }

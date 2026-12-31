@@ -186,6 +186,7 @@ void ReplayRecordNow(const ReplayRecord& record, std::span<const std::uint32_t> 
                                                  .anchored = c.anchored,
                                                  .raised = c.raised,
                                                  .battle_role = c.battle_role,
+                                                 .combatant_slot = c.combatant_slot,
                                                  .offset = c.offset,
                                                  .pose = c.pose,
                                                  .painted_shadow = c.painted_shadow};

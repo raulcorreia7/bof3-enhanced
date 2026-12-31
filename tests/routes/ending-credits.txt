@@ -1,0 +1,30 @@
+require fast-cd-load
+# Stage AREA_ID_END_GAME_SAVE (199) -> SCENARIO_ENDING (17) full ending & credits roll.
+# Flyover (~2200-2800 VBlanks) -> 345-line credits + XA track (8, 1) (~8000+ VBlanks) ->
+# Epilogue (~2300 VBlanks) -> Clear-game save prompt -> Title screen (emi/etc/game/01).
+
+step "Load into SCENARIO_ENDING flyover"
+wait image emi/scenario/scena17/00
+expect image emi/scenario/scena17/00 loaded
+wait vblanks 600
+shot ending_flyover_start
+
+step "Flyover camera climb and transition into 345-line credits roll"
+wait vblanks 2400
+shot ending_credits_early
+digest audio
+
+step "Run through all 345 credits lines and trailing Presented by fade"
+wait vblanks 8600
+shot ending_credits_late
+
+step "Wait into the Fin epilogue screen (VBlank ~28300) and confirm"
+wait vblanks 13000
+shot ending_epilogue
+tap cross
+wait vblanks 240
+tap cross
+wait vblanks 240
+tap cross
+wait vblanks 600
+expect no crash

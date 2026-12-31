@@ -1200,12 +1200,15 @@ constexpr auto kLightOpaqueEffectAlpha = kLightLampAlpha - 1;
 
 // Keep the signed distance to the feet through rasterization. Clamping a
 // corner of a tall cell changes the apparent anchor of every row in it.
-void TagAnchoredVertices(std::span<GPUVertex> vertices, int anchor_y, int blend_offset = 0) noexcept
+void TagAnchoredVertices(std::span<GPUVertex> vertices, int anchor_y, int blend_offset = 0,
+                         std::uint8_t combatant_slot = 0U) noexcept
 {
+    constexpr std::uint8_t kMaxCombatantSlot = 11U;
+    const int slot = combatant_slot <= kMaxCombatantSlot ? static_cast<int>(combatant_slot) : 0;
     for (auto& vertex : vertices)
     {
         vertex.actor_height = static_cast<float>(anchor_y - vertex.y);
-        vertex.a = static_cast<std::uint8_t>(kLightActorAlpha - blend_offset);
+        vertex.a = static_cast<std::uint8_t>(kLightActorAlpha + slot - blend_offset);
     }
 }
 
@@ -1213,7 +1216,7 @@ void TagOpaqueLightVertices(std::span<GPUVertex> vertices, const psx::PrimitiveO
 {
     if (owner.anchored)
     {
-        TagAnchoredVertices(vertices, owner.anchor_y);
+        TagAnchoredVertices(vertices, owner.anchor_y, 0, owner.combatant_slot);
         return;
     }
     // A battle role identifies the owner for reveal, but a loose tile has no feet.
@@ -1260,7 +1263,7 @@ void TagLightVertices(std::span<GPUVertex> vertices, bool semi, const SDL_Rect& 
             if (owner.anchored && !owner.raised)
             {
                 // In mixed STP cells only opaque texels own the actor mask.
-                TagAnchoredVertices(vertices, owner.anchor_y, kSemiAlpha);
+                TagAnchoredVertices(vertices, owner.anchor_y, kSemiAlpha, owner.combatant_slot);
             }
             TagLightEffect(vertices, owner.raised);
         }

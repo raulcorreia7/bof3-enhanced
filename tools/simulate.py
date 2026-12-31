@@ -134,12 +134,17 @@ def _format_param_token(key: str, val: Any) -> str:
 
 def _build_setup_dict(merged: dict[str, Any]) -> dict[str, Any]:
     setup: dict[str, Any] = {}
+    if isinstance(merged.get("setup"), dict):
+        setup.update(merged["setup"])
     for key in (
         "area",
         "area_x",
         "area_y",
         "area_facing",
         "scenario",
+        "preview_area",
+        "preview_encounter",
+        "resolve_battle",
         "battle_group",
         "magic",
         "menu",
@@ -445,12 +450,46 @@ def build_case_command(
     *,
     watch: bool,
     snapshot_override: Path | None,
+    mcr_path: Path | None = None,
 ) -> tuple[list[str], Path | None]:
     route = load_route(case.route)
     requires_args = [routes.REQUIRES[name] for name in (route.requires if route else [])]
     snap_path = snapshot_override if case.start == "snapshot" and snapshot_override else None
     if snap_path is None and case.snapshot:
         snap_path = Path(case.snapshot)
+    if snap_path is None and case.setup and case.save_route and mcr_path is not None:
+        # Preview setups stage from a live field snapshot rather than cold Title boot.
+        field_snap = case_dir.parent / f"_field_seed_{case.save_route}.b3s"
+        if not field_snap.is_file():
+            seed_dir = case_dir.parent / f"_field_seed_{case.save_route}"
+            seed_dir.mkdir(parents=True, exist_ok=True)
+            start_route = routes.load(routes.ROUTES_DIR / "h3-start.txt")
+            seed_input = seed_dir / "input.txt"
+            seed_input.write_text(start_route.flat + "\nwait vblanks 4000\n", encoding="utf-8")
+            seed_cmd = _build_base_cmd(
+                binary, disc, seed_dir, extra_args=["--fast-cd-load"], snapshot=None
+            )
+            seed_cmd.extend(
+                [
+                    "--vanilla",
+                    "--headless",
+                    "--mute-audio",
+                    "--input",
+                    str(seed_input),
+                    "--frames",
+                    "3650",
+                    "--save-snapshot",
+                    str(field_snap),
+                ]
+            )
+            subprocess.run(
+                seed_cmd,
+                env=build_isolated_env(seed_dir, watch=False, mcr_path=mcr_path),
+                capture_output=True,
+                check=True,
+                timeout=300,
+            )
+        snap_path = field_snap
     cmd = _build_base_cmd(binary, disc, case_dir, extra_args=requires_args, snapshot=snap_path)
     _append_mode_args(cmd, case, watch=watch)
 
@@ -677,6 +716,8 @@ def _run_golden_log_case(case: SimCase, binary: Path, disc: Path, case_dir: Path
     norm_lines: list[str] = []
     for line in raw.splitlines():
         s = re.sub(r"^[0-9:.]{12}  ", "", line)
+        if "  psyz    GPU adapter=" in s:
+            continue
         s = re.sub(r"disc image .*?\.(?:cue|iso|chd|bin)", "disc image PATH", s)
         s = re.sub(r"GPU driver=\S+.*$", "GPU driver=NAME", s)
         s = re.sub(r"Active renderer backend: .*$", "Active renderer backend: NAME", s)
@@ -1070,7 +1111,13 @@ def _run_standard_case(
         )
         mcr_path = gen_mcr
     cmd, audio_path = build_case_command(
-        case, binary, disc, case_dir, watch=watch, snapshot_override=snapshot_override
+        case,
+        binary,
+        disc,
+        case_dir,
+        watch=watch,
+        snapshot_override=snapshot_override,
+        mcr_path=mcr_path,
     )
     env = build_isolated_env(case_dir, watch=watch, mcr_path=mcr_path, collect=collect)
     replay = format_replay_cmd(cmd, case_dir / "xdg", watch=watch)

@@ -194,6 +194,7 @@ jobs:
         with:
           persist-credentials: false
           submodules: false
+          fetch-depth: 2
       - name: Fetch port submodules
         run: git submodule update --init --depth 1 third_party/psyz third_party/SDL third_party/bof3-decomp
       - uses: ./.github/actions/setup-linux-deps
@@ -228,9 +229,40 @@ jobs:
             echo "no changed C++ translation units"
             exit 0
           fi
+          tidy_dir="$(mktemp -d)"
+          trap 'rm -rf "$tidy_dir"' EXIT
+          python3 - "$tidy_dir" <<'PY'
+          import json, pathlib, re, sys
+          tidy_dir = pathlib.Path(sys.argv[1])
+          src = json.loads(pathlib.Path("build/linux-x64/compile_commands.json").read_text(encoding="utf-8"))
+          strip_flags = (
+              "-fno-gnu-unique",
+              "-Winvalid-pch",
+              "-fpch-preprocess",
+              "-gsplit-dwarf",
+              "-gz=zstd",
+              "-gz=zlib",
+          )
+          out = []
+          compiled = set()
+          for entry in src:
+              cmd = re.sub(r"-include\s+\S*cmake_pch\.hxx", "", entry["command"])
+              cmd = re.sub(r"-fconcepts-diagnostics-depth=\S+", "", cmd)
+              for flag in strip_flags:
+                  cmd = cmd.replace(flag, "")
+              out.append({**entry, "command": cmd})
+              compiled.add(str(pathlib.Path(entry["file"]).resolve()))
+          (tidy_dir / "compile_commands.json").write_text(json.dumps(out), encoding="utf-8")
+          (tidy_dir / "compiled.txt").write_text("\n".join(sorted(compiled)) + "\n", encoding="utf-8")
+          PY
           while IFS= read -r file; do
             [ -n "$file" ] || continue
-            clang-tidy -p build/linux-x64 --quiet "$file"
+            abs_file="$(python3 -c 'import pathlib, sys; print(pathlib.Path(sys.argv[1]).resolve())' "$file")"
+            if ! grep -Fxq "$abs_file" "$tidy_dir/compiled.txt"; then
+              echo "skip non-linux TU: $file"
+              continue
+            fi
+            clang-tidy -p "$tidy_dir" --quiet "$file"
           done <<< "$files"
       - uses: ./.github/actions/ccache-save
         if: ${{ !cancelled() }}
@@ -258,6 +290,7 @@ jobs:
         with:
           persist-credentials: false
           submodules: false
+          fetch-depth: 2
       - name: Fetch port submodules
         run: git submodule update --init --depth 1 third_party/psyz third_party/SDL third_party/bof3-decomp
       - uses: ./.github/actions/setup-linux-deps
@@ -325,6 +358,7 @@ jobs:
         with:
           persist-credentials: false
           submodules: false
+          fetch-depth: 2
       - name: Fetch port submodules
         run: git submodule update --init --depth 1 third_party/psyz third_party/SDL third_party/bof3-decomp
       - uses: ./.github/actions/setup-linux-deps
@@ -398,6 +432,7 @@ jobs:
         with:
           persist-credentials: false
           submodules: false
+          fetch-depth: 2
       - uses: ./.github/actions/setup-android
       - id: ccache
         uses: ./.github/actions/ccache-restore

@@ -323,6 +323,7 @@ struct PrimitiveOwner
     bool anchored = false;
     bool raised = false;
     std::uint8_t battle_role = 0U;
+    std::uint8_t combatant_slot = 0U;
     SpriteOffset offset{};
     std::uint16_t pose = 0;
     SpriteEdges edges{};
@@ -334,6 +335,7 @@ struct PrimitiveOwner
 using PrimitiveOwnerFn = std::uint64_t (*)(const void* packet, const std::int16_t** anchor);
 using RaisedSurfaceFn = bool (*)(std::uint64_t name);
 using BattleRoleFn = std::uint8_t (*)(std::uint64_t name);
+using CombatantSlotFn = std::uint8_t (*)(std::uint64_t name);
 
 // The native viewport owns a sorted cell list and two interleaved draw banks.
 // The live prefix can be far smaller than the space reserved for wide scenes.
@@ -349,6 +351,7 @@ struct SceneOwnerHooks
 {
     RaisedSurfaceFn raised = nullptr;
     BattleRoleFn battle_role = nullptr;
+    CombatantSlotFn combatant_slot = nullptr;
     std::size_t (*capture)(std::uint8_t*) = nullptr;
     bool (*validate)(const std::uint8_t*, std::size_t) = nullptr;
     void (*restore)(const std::uint8_t*, std::size_t) = nullptr;

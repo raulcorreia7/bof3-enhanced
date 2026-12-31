@@ -360,9 +360,8 @@ void StepSceneParticles(GPUContext& gpu, const FieldEnvironment& field, int logi
     // A guest tick may have several interpolated presents. Each owns the same motes.
     const auto& present = gpu.present;
     const bool casting = field.active_bmagic_id != 0U && effects.spell_particles > 0;
-    const bool sustained = present.sustained_aura_cb && !present.light_controls.reduced_motion &&
-                           (effects.status_aura_fx > 0 || casting ||
-                            present.light_controls.experimental_spell_aura_mode >= 2);
+    const bool sustained =
+        present.sustained_aura_cb && !present.light_controls.reduced_motion && casting;
     for (std::uint64_t i = 0; i < steps; ++i)
     {
         StepWeatherParticles(dt_sec, field.area_id, cam_dx_norm / static_cast<float>(steps),
@@ -393,10 +392,10 @@ void ActivateWorldLightPage(FieldEnvironment environment)
     const auto index = static_cast<std::size_t>(gpu.batch.scissor.y / kPageHeight);
     const auto& effects = gpu.present.field_effects;
     const auto& lights = gpu.present.light_controls;
-    const bool battle_fx = IsBattleRegion(environment.region) &&
-                           (effects.spell_particles || effects.combat_particles ||
-                            effects.status_aura_fx || lights.experimental_spell_aura_mode >= 2 ||
-                            lights.spell_impact_fx || lights.battle_modern_fx);
+    const bool battle_fx =
+        IsBattleRegion(environment.region) &&
+        (effects.spell_particles || effects.combat_particles || effects.status_aura_fx ||
+         lights.spell_impact_fx || lights.battle_modern_fx);
     // Sparse captures must age field interactions between shots as well as battle effects.
     if (gpu.res.headless_mode && (battle_fx || effects.combat_particles || lights.battle_modern_fx))
     {
@@ -1780,6 +1779,7 @@ int Sdl3VideoBackend::PushPrim(const std::uint32_t* packets, int max_len)
                         .anchored = owner.anchored,
                         .raised = owner.raised,
                         .battle_role = owner.battle_role,
+                        .combatant_slot = owner.combatant_slot,
                         .offset = owner.offset,
                         .pose = owner.pose,
                         .item_key = item_key,

@@ -20,7 +20,6 @@ RELEASE_PRESET ?= $(HOST_RELEASE_PRESET)
 ASAN_PRESET ?= linux-x64-asan
 BENCH_PRESET ?= $(RELEASE_PRESET)
 PKG_PRESET := $(if $(findstring command line,$(origin PRESET)),$(PRESET),$(RELEASE_PRESET))
-HW_PRESET := $(or $(HW_PROFILE_PRESET),$(BENCH_PRESET))
 BUILD_DIR := build/$(PRESET)
 DEV_BUILD_DIR := build/linux-dev
 GAME_BIN := $(BUILD_DIR)/bin/bof3-enhanced$(EXE_EXT)
@@ -42,11 +41,6 @@ ANDROID_BUILD_DIR ?= build/$(ANDROID_PRESET)
 
 GIT_CLIFF ?= $(if $(shell command -v git-cliff 2>/dev/null),git-cliff,uvx --quiet git-cliff@2.10.1)
 KACL ?= $(if $(shell command -v kacl-cli 2>/dev/null),kacl-cli,uvx --quiet --from python-kacl==0.6.7 kacl-cli)
-
-define run_hw_profile
-	$(MAKE) build PRESET=$(HW_PRESET)
-	$(PYTHON) tools/hw_profile.py --profile $(1) --binary build/$(HW_PRESET)/bin/bof3-enhanced --out build/$(HW_PRESET)/hw-profile/$(1) $(if $(DISC),--disc "$(DISC)") $(HW_PROFILE_ARGS)
-endef
 
 .DEFAULT_GOAL := help
 
@@ -125,7 +119,7 @@ release-prepare: ## Cut [Unreleased] into VERSION=X.Y.Z and update CMakeLists.tx
 	$(DEV_TASKS) release-prepare --version "$(VERSION)"
 
 ##@ Run and test
-.PHONY: run run-dev preview review test test-dev test-ftlc test-asan test-rpi3 test-steamdeck slice sim balance-sim balance-sim-report soak bench
+.PHONY: run run-dev preview capture-spells review test test-dev test-ftlc test-asan slice sim soak bench
 run: build ## Run the game for PRESET (DISC=<.cue or folder>).
 	$(GAME_BIN) $(if $(DISC),--disc "$(DISC)")
 run-dev: dev ## Run the fast linux-dev build (DISC=<.cue or folder>).
@@ -140,6 +134,10 @@ review: $(BUILD_DIR)/build.ninja ## Check field, battle and Dev Room replays. Us
 preview: $(BUILD_DIR)/build.ninja ## Open the local graphics dashboard. Add DISC=game.cue for scene replays.
 	cmake --build --preset $(PRESET) --target bof3-preview $(if $(DISC),bof3-enhanced bof3_game_module) -j $(JOBS) $(NINJA_LOAD)
 	$(PYTHON) tools/preview.py --binary "$(GAME_BIN)" $(if $(DISC),--disc "$(DISC)") $(if $(PREVIEW_HOST),,--open) $(PREVIEW_ARGS)
+capture-spells: $(BUILD_DIR)/build.ninja ## Capture full-arc before/after MP4 + VP8L stills for spells/auras (DISC=game.cue OUT=dir [IDS=150,151]).
+	cmake --build --preset $(PRESET) --target bof3-enhanced bof3_game_module -j $(JOBS) $(NINJA_LOAD)
+	$(PYTHON) tools/preview.py --capture-spells --binary "$(GAME_BIN)" --disc "$(or $(DISC),$(BOF3_DISC))" \
+		--out "$(or $(OUT),build/spells-capture)" $(if $(IDS),--ids "$(IDS)") $(if $(filter 1,$(AURAS)),--include-auras) $(PREVIEW_ARGS)
 test: tests ## Build and run unit tests for PRESET.
 	SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy ctest --preset $(PRESET) --output-on-failure -j $(JOBS) --test-load $(LOAD_LIMIT)
 test-dev: dev ## Run unit tests for linux-dev.
@@ -151,24 +149,10 @@ test-ftlc: ## Fast-iteration pure-source C++23 unit tests via FTLC (opt-in; prod
 	build/ftlc/dev_room_layout_test
 test-asan: ## Build and run ASan/UBSan tests.
 	$(DEV_TASKS) test-asan --preset $(ASAN_PRESET) --decomp-dir "$(BOF3_DECOMP_DIR)" --cmake-args "$(CMAKE_ARGS)" --jobs $(JOBS)
-test-rpi3: ## Run Raspberry Pi 3B+ hardware profile check.
-	$(call run_hw_profile,rpi3)
-test-steamdeck: ## Run Steam Deck 1280x800 hardware profile check.
-	$(call run_hw_profile,steamdeck)
 slice: build ## Boot to the title screen on DISC.
 	$(PYTHON) tools/simulate.py --suite slice --binary $(GAME_BIN) --out $(BUILD_DIR)/observe/slice
 sim: build ## Run quick simulation cases.
 	$(PYTHON) tools/simulate.py --suite all --tier quick --binary $(GAME_BIN) $(if $(DISC),--disc "$(DISC)") --out $(BUILD_DIR)/observe/sim
-balance-sim: ## Build and run the opt-in C++23 data-driven balance simulator.
-	cmake --preset $(PRESET) -B build/balance-sim-build -DBOF3_GAME=OFF -DBALANCE_SIM=ON $(CMAKE_ARGS)
-	cmake --build build/balance-sim-build --target balance-sim -j $(JOBS) $(NINJA_LOAD)
-	build/balance-sim-build/bin/balance-sim --config tools/balance_sim/config.toml --out build/balance-sim $(BALANCE_SIM_ARGS)
-balance-sim-report: balance-sim ## Run balance-sim and generate interactive Plotly dashboard and SVGs.
-	@if $(PYTHON) -c "import plotly" >/dev/null 2>&1; then \
-		$(PYTHON) tools/balance_sim/analyze.py --in build/balance-sim --out build/balance-sim; \
-	else \
-		uv run tools/balance_sim/analyze.py --in build/balance-sim --out build/balance-sim; \
-	fi
 soak: build ## Run headless random-input soak test (DISC, SEED=1, FRAMES=6000).
 	$(PYTHON) tools/simulate.py --soak-seeds $(or $(SEED),1)..$(or $(SEED),1) --soak-frames $(or $(FRAMES),6000) --binary $(GAME_BIN) $(if $(DISC),--disc "$(DISC)") --out $(BUILD_DIR)/observe/soak
 bench: ## Run local gameplay benchmarks on BENCH_PRESET.

@@ -225,26 +225,7 @@ void ApplyWidescreenOption(Options& o, std::span<const char* const> a)
 
 void ApplyPresetOption(Options& o, std::span<const char* const> a)
 {
-    const std::string preset = core::string::LowerAscii(core::string::TrimAscii(a[0]));
-    std::string_view canonical;
-    if (preset == "vanilla" || preset == "enhanced" || preset == "smooth")
-    {
-        canonical = preset;
-    }
-    else if (preset == "steam-deck" || preset == "steam_deck")
-    {
-        canonical = "steam_deck";
-    }
-    else if (preset == "modern-hd" || preset == "modern_hd")
-    {
-        canonical = "modern_hd";
-    }
-    else
-    {
-        o.parse_error = "--preset expects vanilla, enhanced, smooth, steam-deck, or modern-hd";
-        return;
-    }
-    o.set_overrides.push_back(std::format("video.look_preset={}", canonical));
+    (void)ExpandPresetOverrides(a[0], o.set_overrides, o.parse_error);
 }
 
 void ApplyDifficultyOption(Options& o, std::span<const char* const> a)
@@ -445,7 +426,7 @@ constexpr OptionSpec kOptionSpecs[] = {
      SetPath<&Options::save_dir>},
     {"--widescreen", "", "--widescreen off|auto|16:9|16:10|21:9|32:9", "Settings",
      "Select widescreen viewport mode for this run", 1, ApplyWidescreenOption},
-    {"--preset", "", "--preset vanilla|enhanced|smooth|steam-deck|modern-hd", "Settings",
+    {"--preset", "", "--preset vanilla|enhanced|smooth|steam-deck|diorama|modern-hd", "Settings",
      "Select visual look preset for this run", 1, ApplyPresetOption},
     {"--difficulty", "", "--difficulty off|balanced|dynamic|challenge|overdrive", "Settings",
      "Select gameplay difficulty preset for this run", 1, ApplyDifficultyOption},
@@ -572,8 +553,21 @@ constexpr OptionSpec kOptionSpecs[] = {
     {"--input", "", "--input FILE", "Developer",
      "Play the route FILE (press, hold, wait statements; see docs/routes.md)", 1,
      SetPath<&Options::input_script>},
+    {"--dev-script", "", "--dev-script FILE", "Developer",
+     "Run scripted dev console commands from FILE (supports wait <VBlanks>)", 1,
+     SetPath<&Options::dev_script>},
+    {"--dev-cmd", "", "--dev-cmd CMD", "Developer",
+     "Queue a single dev console command to execute at startup (repeatable)", 1,
+     [](Options& o, std::span<const char* const> a) { o.dev_cmds.emplace_back(a[0]); }},
+    {"--dev-ipc", "", "--dev-ipc", "Developer",
+     "Accept NDJSON dev console commands on stdin and emit NDJSON replies on stdout", 0,
+     [](Options& o, std::span<const char* const>) { o.dev_ipc = true; }},
+    {"--dev-report", "", "--dev-report FILE", "Developer",
+     "Write a structured JSON execution report of dev script/cmd/ipc commands to FILE", 1,
+     SetPath<&Options::dev_report>},
     {"--shot", "", "--shot V[,V...]", "Developer",
-     "Save a screenshot at these VBlanks; V may be image:NAME+N or display:K+N", 1,
+     "Save a screenshot at these VBlanks; V may be START..END[:STEP], image:NAME+N, or display:K+N",
+     1,
      [](Options& o, std::span<const char* const> a)
      {
          auto anchors = core::clock::ParseAnchorListStrict(a[0]);
@@ -1053,6 +1047,43 @@ std::optional<bool> ParseBoolText(std::string_view text)
         return false;
     }
     return std::nullopt;
+}
+
+bool ExpandPresetOverrides(std::string_view preset_name, std::vector<std::string>& out_assignments,
+                           std::string& error_out)
+{
+    const std::string preset = core::string::LowerAscii(core::string::TrimAscii(preset_name));
+    std::string_view canonical;
+    if (preset == "vanilla" || preset == "enhanced" || preset == "smooth")
+    {
+        canonical = preset;
+    }
+    else if (preset == "steam-deck" || preset == "steam_deck")
+    {
+        canonical = "steam_deck";
+    }
+    else if (preset == "modern-hd" || preset == "modern_hd")
+    {
+        canonical = "modern_hd";
+    }
+    else if (preset == "diorama")
+    {
+        out_assignments.emplace_back("video.look_preset=modern_hd");
+        out_assignments.emplace_back("video.diorama_details=true");
+        out_assignments.emplace_back("video.modern_lighting=true");
+        out_assignments.emplace_back("video.modern_shadows=true");
+        out_assignments.emplace_back("video.status_aura_fx=2");
+        error_out.clear();
+        return true;
+    }
+    else
+    {
+        error_out = "--preset expects vanilla, enhanced, smooth, steam-deck, diorama, or modern-hd";
+        return false;
+    }
+    out_assignments.push_back(std::format("video.look_preset={}", canonical));
+    error_out.clear();
+    return true;
 }
 
 std::filesystem::path ResolveConfigPath(const Options& options,

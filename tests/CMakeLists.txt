@@ -41,7 +41,7 @@ add_custom_command(
     VERBATIM
 )
 bof3_add_suite(base_suite)
-target_link_libraries(base_suite PRIVATE core build_info scaling_toml)
+target_link_libraries(base_suite PRIVATE core build_info scaling_toml yyjson)
 target_include_directories(
     base_suite PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated" "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/sdk"
 )

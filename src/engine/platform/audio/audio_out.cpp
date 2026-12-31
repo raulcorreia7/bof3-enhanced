@@ -2,6 +2,7 @@
 
 #include "compat/psx/spu/audio.h"
 #include "compat/psx/spu/resampler.h"
+#include "engine/core/feature_flags.h"
 #include "engine/core/log/log.h"
 #include "engine/core/log/trace.h"
 #include "engine/core/math/math.h"
@@ -611,6 +612,13 @@ struct AudioOut::Impl
         if (latency_target_ms)
         {
             resampler.SetLatencyTargetMs(*latency_target_ms);
+        }
+        else if constexpr (core::kPlatformWasm)
+        {
+            // Browser main-thread GC, WebGL, and disc I/O spikes can stall 20-50 ms;
+            // buffer 130 ms by default on Emscripten so the ring never drains into underruns.
+            constexpr int kWasmDefaultLatencyMs = 130;
+            resampler.SetLatencyTargetMs(kWasmDefaultLatencyMs);
         }
         lp_alpha = LowPassAlphaForRate(out_freq);
         tone.Configure(out_freq);

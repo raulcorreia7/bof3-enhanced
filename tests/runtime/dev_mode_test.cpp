@@ -2,8 +2,10 @@
 #include "engine/core/fs/fs.h"
 #include "engine/core/log/metrics.h"
 #include "engine/dev/console_registry.h"
+#include "engine/dev/dev_command_dispatch.h"
 #include "engine/dev/hot_reload.h"
 #include "engine/dev/inspector_model.h"
+#include "engine/diagnostics/audio_recorder.h"
 #include "engine/diagnostics/metrics.h"
 #include "engine/settings/options.h"
 #include "engine/settings/setting_text.h"
@@ -325,6 +327,157 @@ TEST_CASE("inspector model populates core profiler and tracker metrics")
     CHECK(gpu_row.ops == expected_gpu.ops);
     CHECK(gpu_row.bytes == expected_gpu.bytes);
     core_metrics.Reset();
+}
+
+TEST_CASE("dev_command_dispatch executes unified commands and parses dev scripts")
+{
+    bool paused = false;
+    int turbo = 1;
+    std::string preset;
+    int staged_area = -1;
+    std::string shot_tag;
+
+    const runtime::ConsoleRegistry reg = runtime::BuildDevCommandRegistry({
+        .status = []() { return std::string("area=24 mode=2"); },
+        .set_paused = [&](bool p) { paused = p; },
+        .set_turbo =
+            [&](int f)
+        {
+            turbo = f;
+            return f;
+        },
+        .set_preset =
+            [&](std::string_view p)
+        {
+            preset = std::string(p);
+            return true;
+        },
+        .stage_area =
+            [&](int a)
+        {
+            staged_area = a;
+            return a >= 0;
+        },
+        .take_shot =
+            [&](std::string_view t)
+        {
+            shot_tag = std::string(t);
+            return true;
+        },
+    });
+
+    std::vector<runtime::ConsoleLine> out;
+    runtime::ConsoleCommandContext ctx{.out = &out, .developer_mode = true};
+    CHECK(reg.Execute("pause", ctx));
+    CHECK(paused);
+    CHECK(reg.Execute("turbo 4", ctx));
+    CHECK(turbo == 4);
+    CHECK(reg.Execute("preset diorama", ctx));
+    CHECK(preset == "diorama");
+    CHECK(reg.Execute("stage area 199", ctx));
+    CHECK(staged_area == 199);
+    CHECK(reg.Execute("shot peak", ctx));
+    CHECK(shot_tag == "peak");
+
+    std::vector<runtime::DevScriptStep> steps;
+    std::string error;
+    CHECK(runtime::ParseDevScriptText("# comment\nwait 120\npreset diorama\nwait 30\nshot a\n",
+                                      steps, error));
+    CHECK(steps.size() == 2U);
+    if (steps.size() == 2U)
+    {
+        CHECK(steps[0].wait_vblanks == 120U);
+        CHECK(steps[0].command == "preset diorama");
+        CHECK(steps[1].wait_vblanks == 30U);
+        CHECK(steps[1].command == "shot a");
+    }
+    CHECK_FALSE(runtime::ParseDevScriptText("wait nope\n", steps, error));
+
+    std::string id;
+    std::string cmd;
+    CHECK(runtime::ParseDevIpcLine(R"({"id":"req-1","cmd":"preset diorama"})", id, cmd, error));
+    CHECK(id == "req-1");
+    CHECK(cmd == "preset diorama");
+    CHECK(runtime::ParseDevIpcLine("status", id, cmd, error));
+    CHECK(id.empty());
+    CHECK(cmd == "status");
+    CHECK_FALSE(runtime::ParseDevIpcLine(R"({"id":"bad"})", id, cmd, error));
+
+    const std::vector<runtime::ConsoleLine> reply_lines{
+        {runtime::ConsoleSeverity::Success, "preset: diorama"}};
+    const std::string reply = runtime::FormatDevIpcReply("req-1", true, reply_lines);
+    CHECK(reply.find(R"("id":"req-1")") != std::string::npos);
+    CHECK(reply.find(R"("ok":true)") != std::string::npos);
+    CHECK(reply.find(R"("text":"preset: diorama")") != std::string::npos);
+
+    const std::vector<runtime::DevCommandRecord> records{{
+        .vblank = 120,
+        .id = "req-1",
+        .command = "preset diorama",
+        .ok = true,
+        .lines = reply_lines,
+    }};
+    const std::string report = runtime::FormatDevReportJson(240, records);
+    CHECK(report.find(R"("schema":1)") != std::string::npos);
+    CHECK(report.find(R"("final_vblank":240)") != std::string::npos);
+    CHECK(report.find(R"("total":1)") != std::string::npos);
+    CHECK(report.find(R"("errors":0)") != std::string::npos);
+
+    const char* argv[] = {"bof3-enhanced", "--dev-ipc", "--dev-report", "dev-report.json"};
+    const runtime::Options opts = runtime::ParseOptions(4, const_cast<char**>(argv));
+    CHECK(opts.parse_error.empty());
+    CHECK(opts.dev_ipc);
+    CHECK(opts.dev_report == "dev-report.json");
+
+    const fs::path dir = test_util::MakeTempDir("bof3-audio-cursor-test");
+    const fs::path wav = dir / "clip.wav";
+    runtime::AudioRecorder rec;
+    CHECK(rec.Open(wav));
+    CHECK(rec.FramesWritten() == 0U);
+    CHECK(rec.LastWriteFrames() == 0U);
+    const std::vector<std::int16_t> block1(1474U, 100);
+    rec.Write(block1);
+    CHECK(rec.FramesWritten() == 737U);
+    CHECK(rec.LastWriteFrames() == 737U);
+    const std::vector<std::int16_t> block2(1476U, 200);
+    rec.Write(block2);
+    CHECK(rec.FramesWritten() == 1475U);
+    CHECK(rec.LastWriteFrames() == 738U);
+    rec.Close();
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+}
+
+TEST_CASE("ExpandPresetOverrides maps canonical CLI and DevRoom preset aliases")
+{
+    std::vector<std::string> out;
+    std::string err;
+
+    CHECK(runtime::ExpandPresetOverrides("diorama", out, err));
+    CHECK(err.empty());
+    CHECK(out.size() == 5U);
+    CHECK(out[0] == "video.look_preset=modern_hd");
+    CHECK(out[1] == "video.diorama_details=true");
+    CHECK(out[2] == "video.modern_lighting=true");
+    CHECK(out[3] == "video.modern_shadows=true");
+    CHECK(out[4] == "video.status_aura_fx=2");
+
+    out.clear();
+    CHECK(runtime::ExpandPresetOverrides("modern-hd", out, err));
+    CHECK(out == std::vector<std::string>{"video.look_preset=modern_hd"});
+
+    out.clear();
+    CHECK(runtime::ExpandPresetOverrides("steam-deck", out, err));
+    CHECK(out == std::vector<std::string>{"video.look_preset=steam_deck"});
+
+    out.clear();
+    CHECK(runtime::ExpandPresetOverrides("vanilla", out, err));
+    CHECK(out == std::vector<std::string>{"video.look_preset=vanilla"});
+
+    out.clear();
+    CHECK_FALSE(runtime::ExpandPresetOverrides("not-a-preset", out, err));
+    CHECK_FALSE(err.empty());
+    CHECK(out.empty());
 }
 
 } // namespace

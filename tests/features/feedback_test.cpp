@@ -1112,25 +1112,16 @@ TEST_CASE("mechanic_catalog and visual_feedback cover all 228 abilities, 18 gene
         .form_or_stat_hint = 0U,
         .surface = {},
         .view_z = 0.0F,
+        .slot_id = 1U,
+        .body_height_px = 30U,
+        .clearance_px = 0U,
+        .instance_key = 1U,
     };
-    const auto field_mote_x = [&field_poison](float camera_dx)
-    {
-        platform::gfx::ClearParticles();
-        platform::gfx::SeedWeatherParticles(23U);
-        runtime::EmitSustainedBattleAuras(field_poison, 2, 0U, 0);
-        platform::gfx::StepWeatherParticles(0.05F, 0U, camera_dx, 0.0F);
-        std::array<platform::gfx::WeatherParticleVertex, platform::gfx::kVerticesPerWeatherParticle>
-            mote{};
-        CHECK(platform::gfx::FillParticleVertices(mote.data(), mote.size(), 320.0F, 240.0F) ==
-              mote.size());
-        CHECK(static_cast<int>(mote[0].kind) ==
-              static_cast<int>(platform::gfx::ParticleKind::VenomBubble));
-        CHECK(mote[0].kind > std::floor(mote[0].kind));
-        return mote[0].x;
-    };
-    const float still = field_mote_x(0.0F);
-    CHECK(field_mote_x(0.05F) == doctest::Approx(still - 16.0F));
+    // Sustained field/battle status auras are GPU organic silhouette shaders, not CPU motes.
     platform::gfx::ClearParticles();
+    platform::gfx::SeedWeatherParticles(23U);
+    runtime::EmitSustainedBattleAuras(field_poison, 2, 0U, 0);
+    CHECK(platform::gfx::ActiveParticleCount() == 0U);
     field_poison.combatant_count = 0U;
     runtime::EmitSustainedBattleAuras(field_poison, 2, 0U, 0);
     CHECK(platform::gfx::ActiveParticleCount() == 0U);
@@ -1608,17 +1599,15 @@ TEST_CASE("feedback PR 262: elemental weapons, animated motifs, AoE serial, Tiam
         .form_or_stat_hint = 11U,
         .surface = {},
         .view_z = 0.0F,
+        .slot_id = 1U,
+        .body_height_px = 30U,
+        .clearance_px = 0U,
+        .instance_key = 1U,
     };
+    // Sustained dragon/status auras are GPU silhouette shaders and emit zero CPU motes.
+    platform::gfx::ClearParticles();
     runtime::EmitSustainedBattleAuras(tiamat_env, 2, 0U, 2);
-    platform::gfx::StepWeatherParticles(0.05F);
-    const std::size_t tiamat_n =
-        platform::gfx::FillParticleVertices(verts.data(), verts.size(), 320.0F, 240.0F);
-    CHECK(tiamat_n >= platform::gfx::kVerticesPerWeatherParticle);
-    for (std::size_t i = 0U; i < tiamat_n; i += platform::gfx::kVerticesPerWeatherParticle)
-    {
-        CHECK(verts[i].kind > std::floor(verts[i].kind));
-        CHECK(verts[i].emissive == doctest::Approx(0.0F));
-    }
+    CHECK(platform::gfx::ActiveParticleCount() == 0U);
 
     // Tiamat ID 11 DragonShift keeps emissive == 0 across primary + cascade while keeping impulse.
     platform::gfx::ClearParticles();
@@ -1688,14 +1677,17 @@ TEST_CASE("feedback PR 262: elemental weapons, animated motifs, AoE serial, Tiam
     runtime::DispatchVisualFeedbackEvent(aoe, 2, 0, 0);
     CHECK(platform::gfx::ActiveRenderLightImpulseCount() == 1U);
 
-    // Raw status hits use the same pigment and glyph as their sustained aura.
+    // Raw status hits use the same pigment and glyph without spawning expanding impact rings.
     platform::gfx::ClearParticles();
+    platform::gfx::ClearBattleImpactPulses();
     runtime::FeedbackEvent egg{};
     egg.cue = runtime::FeedbackCueID::StatusInflict;
     egg.status_mask = 1U << 11U;
     egg.screen_x = 160;
     egg.screen_y = 120;
-    runtime::DispatchVisualFeedbackEvent(egg, 2, 0, 0);
+    runtime::DispatchVisualFeedbackEvent(egg, 2, 2, 0);
+    platform::gfx::ActiveBattleImpactPulse pulse{};
+    CHECK_FALSE(platform::gfx::QueryPeakBattleImpactPulse(pulse));
     platform::gfx::StepWeatherParticles(0.05F);
     CHECK(platform::gfx::FillParticleVertices(verts.data(), verts.size(), 854.0F, 240.0F) > 0U);
     CHECK(std::floor(verts[0].kind) ==
@@ -1707,7 +1699,7 @@ TEST_CASE("feedback PR 262: elemental weapons, animated motifs, AoE serial, Tiam
     runtime::EmitSustainedBattleAuras(tiamat_env, 2, 0U, 2);
     CHECK(platform::gfx::ActiveParticleCount() == 0U);
 
-    // VulnFireDouse vs VulnHolyGloom sustained aura distinction and StatBuff hint preservation.
+    // VulnFireDouse vs VulnHolyGloom vs Regen aura signature mapping (zero CPU motes).
     {
         FieldEnvironment fire_env{};
         fire_env.region = SceneBattle;
@@ -1720,10 +1712,14 @@ TEST_CASE("feedback PR 262: elemental weapons, animated motifs, AoE serial, Tiam
             .form_or_stat_hint = 0U,
             .surface = {},
             .view_z = 1200.0F,
+            .slot_id = 1U,
+            .body_height_px = 30U,
+            .clearance_px = 0U,
+            .instance_key = 1U,
         };
         platform::gfx::ClearParticles();
         runtime::EmitSustainedBattleAuras(fire_env, 2, 0U, 0);
-        CHECK(platform::gfx::ActiveParticleCount() > 0U);
+        CHECK(platform::gfx::ActiveParticleCount() == 0U);
 
         FieldEnvironment both_env = fire_env;
         both_env.combatants[0].aura_flags =
@@ -1739,8 +1735,27 @@ TEST_CASE("feedback PR 262: elemental weapons, animated motifs, AoE serial, Tiam
             .form_or_stat_hint = 0U,
             .surface = {},
             .view_z = 1200.0F,
+            .slot_id = 1U,
+            .body_height_px = 30U,
+            .clearance_px = 0U,
+            .instance_key = 1U,
         });
         CHECK(holy_sig.priority > 0);
+        const auto regen_sig = platform::gfx::ResolveCombatantAuraSignature(BattleCombatantVisual{
+            .screen_x = 160,
+            .screen_y = 120,
+            .status_flags = 0U,
+            .aura_flags = static_cast<uint16_t>(SceneAuraActive | SceneAuraRegen),
+            .form_or_stat_hint = 0U,
+            .surface = {},
+            .view_z = 1200.0F,
+            .slot_id = 1U,
+            .body_height_px = 30U,
+            .clearance_px = 0U,
+            .instance_key = 1U,
+        });
+        CHECK(regen_sig.active);
+        CHECK(regen_sig.shader_kind == doctest::Approx(6.0F));
     }
 
     platform::gfx::SetActiveVisualViewportWidth(320);

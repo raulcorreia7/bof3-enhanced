@@ -969,17 +969,6 @@ void PreviewSpell(const Settings& st)
             .cue = FeedbackCueID::OutgoingCrit, .screen_x = kStageX, .screen_y = kStageY};
         DispatchVisualFeedbackEvent(hit, st.combat_particles, st.battle_modern_fx);
     }
-    if (st.status_aura_fx > 0)
-    {
-        FieldEnvironment sample{};
-        sample.region = SceneBattle;
-        sample.combatant_count = 1U;
-        sample.combatants[0].screen_x = kStageX;
-        sample.combatants[0].screen_y = kStageY;
-        sample.combatants[0].aura_flags = SceneAuraActive | SceneAuraDragonForm;
-        EmitSustainedBattleAuras(sample, st.status_aura_fx, sample.frame,
-                                 st.experimental_spell_aura_mode);
-    }
 }
 
 platform::gfx::ParticleKind PreviewWeatherKind(int weather)

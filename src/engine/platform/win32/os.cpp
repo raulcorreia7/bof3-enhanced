@@ -113,6 +113,11 @@ bool IsStderrTty()
     return false;
 }
 
+bool TryReadStdinChunk(std::string& /*out*/)
+{
+    return false;
+}
+
 void RecordObservedThread() {}
 
 std::span<const std::uintptr_t> SampleObservedThreadStack()

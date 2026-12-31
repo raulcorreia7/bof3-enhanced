@@ -126,6 +126,8 @@ using CrashHandlerFn = void (*)(const char* reason, std::span<const std::uintptr
 
 bool IsStderrTty();
 
+bool TryReadStdinChunk(std::string& out);
+
 void RecordObservedThread();
 
 std::span<const std::uintptr_t> SampleObservedThreadStack();

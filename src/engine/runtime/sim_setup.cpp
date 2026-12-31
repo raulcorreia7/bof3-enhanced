@@ -164,12 +164,17 @@ bool LoadSimSetupTOML(const std::filesystem::path& path, SimSetup& out, std::str
         const auto key = verify ? (fight ? "check_encounter" : "check_area")
                                 : (fight ? "preview_encounter" : "preview_area");
         const auto id = table[key].value<std::int32_t>();
-        if (table.size() != 1 || !table[key].is_integer() || !id || *id < (fight ? 1 : 0))
+        const bool has_resolve = fight && !verify && table.contains("resolve_battle");
+        const auto resolve_val = has_resolve ? table["resolve_battle"].value<bool>() : std::nullopt;
+        const std::size_t expected_size = has_resolve ? 2U : 1U;
+        if (table.size() != expected_size || !table[key].is_integer() || !id ||
+            *id < (fight ? 1 : 0) || (has_resolve && !resolve_val))
         {
             error = std::string(key) + " requires a single valid catalog index";
             return false;
         }
         out.verify_preview = verify;
+        out.resolve_battle = resolve_val.value_or(false);
         (fight ? out.preview_encounter : out.preview_area) = *id;
         return true;
     }

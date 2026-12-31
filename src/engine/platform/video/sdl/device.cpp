@@ -271,6 +271,8 @@ GPUShaderHandle CreateLazyShader(const SpvShaderDesc& desc)
         {kLightSceneSpv, "light_scene.frag"},
         {kLightCascadeSpv, "light_cascade.frag"},
         {kLightAoSpv, "light_ao.frag"},
+        {kAuraSeedSpv, "aura_seed.frag"},
+        {kAuraFieldSpv, "aura_field.frag"},
         {kLightCompositeSpv, "light_composite.frag"},
         {kPsxMsaaBlendFragSpv, "psx_msaa_blend.frag"},
         {kLayerCompositeFragSpv, "layer_composite.frag"},
@@ -1625,6 +1627,7 @@ void ResetTransientSceneEffects(GPUContext& gpu) noexcept
     ClearBattleImpactPulses();
     ClearRenderLightImpulses();
     ResetLocalLightTracker();
+    ResetAuraPresentationTracker();
     ClearParticles();
     gpu.present.scene_fade.Reset();
     gpu.present.cam_delta_valid = false;
@@ -1843,7 +1846,7 @@ void WarmConfiguredPipelines()
     // Warm the render formats selected by the session. Targets and particle
     // buffers remain lazy until the corresponding draws have real work.
     const SDL_GPUTextureFormat post_fmt = ScenePostFmt();
-    constexpr std::uint32_t kLightCompositeSamplers = 8U;
+    constexpr std::uint32_t kLightCompositeSamplers = 9U;
     constexpr std::uint32_t kLightCompositeUbos = 4U;
     constexpr std::uint32_t kFieldEffectsSamplers = 3U;
     constexpr std::uint32_t kFieldEffectsUbos = 3U;
@@ -1869,6 +1872,14 @@ void WarmConfiguredPipelines()
         {
             (void)EnsurePostPipeline(PostPass(PostSlot::LightEven), kLightCascadeSpv,
                                      kLightCascadeSpvLen, CascadeFormat(), kLightCascadeSamplers);
+        }
+        if (present.field_effects.status_aura_fx > 0 && present.feature_caps.supports_hdr_float)
+        {
+            constexpr SDL_GPUTextureFormat kAuraFmt = SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT;
+            (void)EnsurePostPipeline(PostPass(PostSlot::AuraSeed), kAuraSeedSpv, kAuraSeedSpvLen,
+                                     kAuraFmt, 4U, 1U);
+            (void)EnsurePostPipeline(PostPass(PostSlot::AuraFieldH), kAuraFieldSpv,
+                                     kAuraFieldSpvLen, kAuraFmt, 2U, 1U);
         }
     }
     const auto& field = present.field_effects;

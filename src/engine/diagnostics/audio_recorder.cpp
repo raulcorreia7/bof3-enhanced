@@ -83,6 +83,7 @@ void AudioRecorder::Write(std::span<const std::int16_t> stereo_samples)
     const std::size_t bytes = frames * kChannels * sizeof(std::int16_t);
     (void)std::fwrite(stereo_samples.data(), 1U, bytes, m_file.get());
     m_frames_written += frames;
+    m_last_write_frames = frames;
     if (m_frames_written / kHeaderRefreshFrames != prev_bucket)
     {
         WriteHeader(DataBytes());
@@ -109,6 +110,7 @@ bool AudioRecorder::Open(const std::filesystem::path& wav)
     }
     m_file = std::move(file);
     m_frames_written = 0;
+    m_last_write_frames = 0;
     WriteHeader(0);
     return true;
 }
@@ -120,6 +122,7 @@ void AudioRecorder::Close()
         return;
     }
     WriteHeader(DataBytes());
+    m_last_write_frames = 0;
     m_file.reset();
 }
 

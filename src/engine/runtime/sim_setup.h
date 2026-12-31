@@ -23,6 +23,7 @@ struct SimSetup
     std::int32_t preview_encounter = -1;
     std::int32_t preview_room = -1;
     bool verify_preview = false;
+    bool resolve_battle = false;
     std::int32_t area_x = -1;
     std::int32_t area_y = -1;
     std::int32_t area_facing = 0;

@@ -526,16 +526,17 @@ void TestAudioRingResamplerTrimsOnSmallPulls()
     AudioRingResampler r;
     r.Configure(48000U, 512U);
     constexpr std::uint32_t kOverrunPush = AudioRingResampler::kHighWaterHeadroom + 1024U;
+    constexpr std::uint32_t kWarmupFrames = AudioRingResampler::kFadeFrames + 64U;
     std::vector<std::int16_t> input(static_cast<std::size_t>(kOverrunPush) * 2U, 12000);
-    std::array<float, 256> output{};
+    std::vector<float> output(static_cast<std::size_t>(kWarmupFrames) * 2U, 0.0F);
     r.Push(input.data(), 2048U);
-    r.PullFloat(output.data(), 128U, false, 1.0F);
+    r.PullFloat(output.data(), kWarmupFrames, false, 1.0F);
     float previous = output.back();
     CHECK(previous > 0.36F);
 
     std::ranges::fill(input, static_cast<std::int16_t>(-12000));
     r.Push(input.data(), kOverrunPush);
-    for (int batch = 0; batch < 3; ++batch)
+    for (int batch = 0; batch < 10; ++batch)
     {
         r.PullFloat(output.data(), 32U, false, 1.0F);
         for (std::size_t sample = 0; sample < 64U; sample += 2U)
@@ -2533,6 +2534,56 @@ void TestXaThreadSafetyWithAsyncSPU()
     SetActiveConsole(prev);
 }
 
+void TestAudioRingResamplerSmoothRampAndWasmJitter()
+{
+    static_assert(AudioRingResampler::kFadeFrames >= 256U);
+    AudioRingResampler r;
+    r.Configure(48000U, 512U);
+    r.SetLatencyTargetMs(130);
+
+    constexpr std::uint32_t kPushFrames = 737U;
+    std::vector<std::int16_t> tone(std::size_t{kPushFrames} * 2U);
+    std::vector<std::int16_t> out(512U * 2U);
+    std::uint64_t sample_idx = 0U;
+    const auto fill_tone = [&]()
+    {
+        for (std::uint32_t i = 0U; i < kPushFrames; ++i)
+        {
+            const double phase =
+                2.0 * std::numbers::pi * 440.0 * static_cast<double>(sample_idx++) / 44100.0;
+            const auto s = static_cast<std::int16_t>(std::sin(phase) * 16000.0);
+            tone[std::size_t{i} * 2U] = s;
+            tone[std::size_t{i} * 2U + 1U] = s;
+        }
+    };
+
+    for (int i = 0; i < 10; ++i)
+    {
+        fill_tone();
+        r.Push(tone.data(), kPushFrames);
+    }
+    for (int p = 0; p < 5; ++p)
+    {
+        r.Pull(out.data(), 512U, false, 1.0F);
+    }
+    CHECK(r.Stats().underruns == 0U);
+
+    r.Pull(out.data(), 512U, true, 1.0F);
+    const std::int16_t last_paused = out[(512U - 1U) * 2U];
+    fill_tone();
+    r.Push(tone.data(), kPushFrames);
+    r.ArmSmoothRamp();
+    r.Pull(out.data(), 512U, false, 1.0F);
+    int max_step = std::abs(static_cast<int>(out[0]) - static_cast<int>(last_paused));
+    for (std::uint32_t i = 1U; i < 512U; ++i)
+    {
+        const int step = std::abs(static_cast<int>(out[std::size_t{i} * 2U]) -
+                                  static_cast<int>(out[std::size_t{i - 1U} * 2U]));
+        max_step = std::max(max_step, step);
+    }
+    CHECK(max_step < 4000);
+}
+
 } // namespace
 
 int RunAudioTest()
@@ -2563,6 +2614,7 @@ int RunAudioTest()
     TestAudioRingResamplerCountsRejectedFrames();
     TestAudioRingResamplerRecoveryFallback();
     TestAudioRingResamplerFlushDiscardsStaleAudio();
+    TestAudioRingResamplerSmoothRampAndWasmJitter();
     TestResamplerSincQuality();
     TestResamplerSteadyStartupNoPitchGlide();
     TestResamplerFastForwardDecimator();

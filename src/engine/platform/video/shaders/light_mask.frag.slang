@@ -61,11 +61,11 @@ struct LightMaskOut
     float4 outSceneDepth : SV_Target2;
 };
 
-LightMaskOut makeOutput(float4 color, SurfaceSample surf, float invZ)
+LightMaskOut makeOutput(float4 color, SurfaceSample surf, float invZ, uint ownerSlot = 0u)
 {
     LightMaskOut o;
     o.fragColor = color;
-    o.outSurfaceAux = packSurfaceAux(surf);
+    o.outSurfaceAux = packSurfaceAuxWithOwner(surf, ownerSlot);
     o.outSceneDepth = float4(invZ != 0.0 ? clamp(1.0 / invZ, -65504.0, 65504.0) : 0.0, 0.0, 0.0, 1.0);
     return o;
 }
@@ -422,6 +422,8 @@ LightMaskOut main(PsxVertOut v, float4 pixel : SV_Position)
     }
 
     bool actor = isActorTag(tag);
+    int tagInt = int(round(tag));
+    uint ownerSlot = (actor && !semi && tagInt >= 193 && tagInt <= 203) ? uint(tagInt - 192) : 0u;
     float coverage = actor ? encodeLegacyActorTag(v.actorHeight) : 1.0;
     bool isOpaqueEffect = int(round(tag)) == 252;
     bool arenaSurface = !semi && !isOpaqueEffect && (v.vInvViewDepth > 0.0 || v.textureMode == 0u);
@@ -449,6 +451,7 @@ LightMaskOut main(PsxVertOut v, float4 pixel : SV_Position)
             {
                 coverage = 1.0;
                 actor = false;
+                ownerSlot = 0u;
                 invZ = 1.0 / plane;
             }
         }
@@ -627,7 +630,7 @@ LightMaskOut main(PsxVertOut v, float4 pixel : SV_Position)
     {
         SurfaceSample s = makeSurfaceSample(baseFlags | kSurfaceFlagWorldEmit,
                                             actor ? v.actorHeight : 0.0, max3(keyedLight));
-        return makeOutput(float4(keyedLight, authoredCoverage(coverage)), s, invZ);
+        return makeOutput(float4(keyedLight, authoredCoverage(coverage)), s, invZ, ownerSlot);
     }
     if (hasSpellMod && additive && (!details || transient))
     {
@@ -654,5 +657,5 @@ LightMaskOut main(PsxVertOut v, float4 pixel : SV_Position)
     uint finalFlags = baseFlags | (additive ? kSurfaceFlagWorldEmit : 0u);
     SurfaceSample finalSurf =
         makeSurfaceSample(finalFlags, actor ? v.actorHeight : 0.0, max3(outEmit));
-    return makeOutput(float4(outEmit, outAlpha), finalSurf, invZ);
+    return makeOutput(float4(outEmit, outAlpha), finalSurf, invZ, ownerSlot);
 }

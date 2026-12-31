@@ -22,6 +22,10 @@ public:
 
     [[nodiscard]] bool IsOpen() const noexcept { return static_cast<bool>(m_file); }
 
+    [[nodiscard]] std::uint64_t FramesWritten() const noexcept { return m_frames_written; }
+
+    [[nodiscard]] std::uint64_t LastWriteFrames() const noexcept { return m_last_write_frames; }
+
     void Write(std::span<const std::int16_t> stereo_samples);
     void Close();
 
@@ -31,6 +35,7 @@ private:
 
     core::memory::UniqueFile m_file;
     std::uint64_t m_frames_written = 0;
+    std::uint64_t m_last_write_frames = 0;
 };
 
 } // namespace runtime

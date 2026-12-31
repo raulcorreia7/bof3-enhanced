@@ -1815,6 +1815,35 @@ extern "C"
         return 0U;
     }
 
+    uint8_t BattleCombatantSlot(uint64_t name)
+    {
+        if (name == 0U)
+        {
+            return 0U;
+        }
+        const auto addr = static_cast<uint32_t>(name >> kFieldOwnerNameShift);
+        if (g_GameMode != GAME_MODE_BATTLE)
+        {
+            return addr == PSX_GUEST_ADDR(&g_Game.members[0]) ? 1U : 0U;
+        }
+        const uint32_t party_begin = PSX_GUEST_ADDR(&g_Game.members[0]);
+        const uint32_t party_stride = static_cast<uint32_t>(sizeof(g_Game.members[0]));
+        const uint32_t party_end = party_begin + (party_stride * BATTLE_PARTY_CHARACTERS_COUNT);
+        if (addr >= party_begin && addr < party_end)
+        {
+            return static_cast<uint8_t>(1U + ((addr - party_begin) / party_stride));
+        }
+        const uint32_t enemy_begin = PSX_GUEST_ADDR(&g_BattleEnemyBattlers[0]);
+        const uint32_t enemy_stride = static_cast<uint32_t>(sizeof(g_BattleEnemyBattlers[0]));
+        const uint32_t enemy_end = enemy_begin + (enemy_stride * BATTLE_ENEMY_SLOT_COUNT);
+        if (addr >= enemy_begin && addr < enemy_end)
+        {
+            return static_cast<uint8_t>(1U + BATTLE_PARTY_CHARACTERS_COUNT +
+                                        ((addr - enemy_begin) / enemy_stride));
+        }
+        return 0U;
+    }
+
     uint64_t FieldOwnerLookup(const void* packet, const int16_t** anchor)
     {
         const FieldOwner* owner = FindFieldOwner(static_cast<const u8*>(packet));
@@ -1912,6 +1941,7 @@ void bof3::RegisterFieldOwners() noexcept
     const psx::SceneOwnerHooks owners{
         .raised = &RaisedSurface,
         .battle_role = &BattleCombatantRole,
+        .combatant_slot = &BattleCombatantSlot,
         .capture = &CaptureOwners,
         .validate = &ValidateOwners,
         .restore = &RestoreOwners,

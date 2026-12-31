@@ -86,6 +86,10 @@ struct Options
     bool plugin = false;
     std::uint32_t victory_seed = 0;
     std::filesystem::path input_script;
+    std::filesystem::path dev_script;
+    std::vector<std::string> dev_cmds;
+    bool dev_ipc = false;
+    std::filesystem::path dev_report;
 
     bool headless = false;
     bool offscreen = false;
@@ -127,6 +131,9 @@ struct Options
 };
 
 [[nodiscard]] std::optional<bool> ParseBoolText(std::string_view text);
+[[nodiscard]] bool ExpandPresetOverrides(std::string_view preset_name,
+                                         std::vector<std::string>& out_assignments,
+                                         std::string& error_out);
 std::string HelpText(bool all, const runtime::Game& game, std::string_view command = {});
 Options ParseOptions(int argc, char** argv);
 

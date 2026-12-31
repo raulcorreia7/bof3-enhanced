@@ -411,8 +411,13 @@ declare global {
         updateAudioUnlockIndicator();
         return "uninitialized";
       }
-      if (ctx.state === "suspended" && typeof ctx.resume === "function") {
+      const wasSuspended = ctx.state === "suspended";
+      if (wasSuspended && typeof ctx.resume === "function") {
         await ctx.resume();
+      }
+      const stateAfter: string = ctx.state;
+      if (wasSuspended && stateAfter === "running") {
+        window.Module?._engine_web_set_muted?.(muteBtnEl?.classList.contains("active") ? 1 : 0);
       }
       updateAudioUnlockIndicator();
       return ctx.state === "running" ? "running" : "suspended";

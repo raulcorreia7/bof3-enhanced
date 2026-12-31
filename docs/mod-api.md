@@ -487,13 +487,9 @@ scaling_rules = "scaling.toml"
     `family = "dragon" | "demon"`, `id = <0..255>`, or `encounter_id = <0..511>`), optional `tier`,
     and stat/reward/level multipliers. Overlapping scopes compose deterministically:
     `global -> family -> enemy_type -> encounter_id`.
-- **Modder workflow (dump, edit, verify offline; see [Scaling and balance](scaling-balance.md) for
-  full simulator tables and graphs):**
-
-```sh
-balance-sim --dump-scaling > scaling.toml
-balance-sim --scaling scaling.toml --suite all
-```
+- **Modder workflow:** Place custom scaling rules in `data/data_scaling.toml` (see
+  [Scaling and balance](scaling-balance.md) for curve tables, bounds, and `scaling_test`
+  verification).
 
 ## Live prototypes, rules, remote RPC, commands, and lifecycle
 
