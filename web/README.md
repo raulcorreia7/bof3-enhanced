@@ -85,8 +85,9 @@ deployment. At runtime, `web/shell.ts` calls `fetch("./sources.toml")` and valid
 - `[runtime]`: `renderer` (`auto`, `webgl2`, `webgpu`, or `software`), `threads`, `dev_mode`,
   `vanilla`, and `locale`.
 
-When `./sources.toml` returns 404, the shell falls back cleanly to local drag-and-drop and file
-picker loading.
+When `./sources.toml` is absent (404) or contains only comments (the default placeholder shipped in
+static builds so browsers log zero 404 console errors), the shell falls back cleanly to local
+drag-and-drop and file picker loading.
 
 ## Headless build and tests
 
@@ -111,9 +112,10 @@ Emscripten (`BOF3_GAME=ON`, `BOF3_SDL=ON`, `BOF3_ENHANCED=ON`, `BOF3_SIM=ON`, `B
 `BOF3_WASM_THREADS=OFF`, mandatory `--js-library=wasm_fs.js` for `bof3Streaming`) against
 `--shell-file web/index.html` to produce `index.html`, `bof3-enhanced.js`, and `bof3-enhanced.wasm`,
 compiles the strict TypeScript shell (`web/*.ts`) into `/stage/public`, stages `styles.css` and
-`sources.toml.example`, verifies `bof3Streaming` is linked, and runs `tools/check_release_assets.py`
-against `/stage/public`. No compiled `.js` files, retail disc images, or `sources.toml` are checked
-in or bundled.
+`sources.toml.example`, writes a comment-only `sources.toml` placeholder (overridable via read-only
+bind-mount with zero 404 console errors when absent), verifies `bof3Streaming` and `Browser` are
+linked, and runs `tools/check_release_assets.py` against `/stage/public`. No compiled `.js` files,
+retail disc images, or active remote disc URLs are checked in or bundled.
 
 Server defaults in `web/static-web-server.toml`:
 

@@ -9,13 +9,32 @@ import {
   type Runtime,
 } from "./studio.js";
 import {
+  checkOpfsQuota,
+  clearDiscFileHandles,
   clearDiscFolderHandle,
+  clearOpfsDiscCache,
   ensureFolderReadPermission,
+  ensureHandlesReadPermission,
+  formatByteSize,
+  loadDiscFileHandles,
   loadDiscFolderHandle,
+  loadDiscFromOpfsCache,
+  openOpfsCachedDiscEntries,
+  saveDiscFileHandles,
   saveDiscFolderHandle,
+  saveDiscToOpfsCache,
+  waitForAutoLaunchReady,
+  type CachedDiscManifest,
+  type SavedFiles,
   type SavedFolder,
 } from "./handle_store.js";
-import { createTouchPad, describeConnectedGamepads } from "./touch_pad.js";
+import {
+  createTouchPad,
+  describeConnectedGamepads,
+  describeQuickLoadResult,
+  describeQuickSaveResult,
+  formatQuickSlotOption,
+} from "./touch_pad.js";
 
 interface DiscEntry {
   file: File;
@@ -24,6 +43,10 @@ interface DiscEntry {
 declare global {
   interface Window {
     showDirectoryPicker?(options: { mode: "read" }): Promise<FileSystemDirectoryHandle>;
+    showOpenFilePicker?(options?: {
+      multiple?: boolean;
+      types?: { description?: string; accept: Record<string, string[]> }[];
+    }): Promise<FileSystemFileHandle[]>;
   }
 }
 
@@ -63,21 +86,43 @@ declare global {
   let activeConfig: SOURCES.Config | null = null;
   let sourcesReady = false;
   let runtimeReady = false;
+  let discMountInFlight = false;
+  let resolveRuntimeReady!: () => void;
+  const runtimeReadyPromise = new Promise<void>((resolve) => {
+    resolveRuntimeReady = resolve;
+  });
+  let resolveSourcesSettled!: () => void;
+  const sourcesSettledPromise = new Promise<void>((resolve) => {
+    resolveSourcesSettled = resolve;
+  });
   let engineStarted = false;
   let isPaused = false;
   let isMuted = false;
   let selectedTurbo = 1;
   let audioArmed = false;
   let barPinned = false;
-  let resetConfirmUntil = 0;
-  let resetConfirmTimer: number | undefined;
+  let activeModalEl: HTMLElement | null = null;
   let prevModalFocus: HTMLElement | null = null;
+  let touchHapticsEnabled = true;
+  const devHistory: string[] = [];
+  let devHistoryIdx = -1;
   let configuredRuntimeArgs: string[] = [];
   let pendingLaunchMount: EXTRACTOR.Mount | string | null = null;
+  let cachedManifest: CachedDiscManifest | null = null;
   let savedFolder: SavedFolder | null = null;
+  let savedFiles: SavedFiles | null = null;
+  let rememberDiscEnabled = true;
+  let autoLaunchCachedEnabled = false;
+  let cacheWriteController: AbortController | null = null;
+  let syncFsInFlight = false;
+  let syncFsQueued = false;
+  let syncFsRetryTimer: number | undefined;
 
   const commandBarEl = document.getElementById("command-bar");
+  const barSwipeCueEl = document.getElementById("bar-swipe-cue");
   const barRevealBtnEl = document.getElementById("btn-bar-reveal");
+  const speedBadgeEl = document.getElementById("speed-badge");
+  const exitFullscreenBtnEl = document.getElementById("btn-exit-fullscreen");
   const stageEl = document.getElementById("stage");
   const drawerEl = document.getElementById("drawer");
   const logEl = document.getElementById("console-log");
@@ -99,8 +144,16 @@ declare global {
   const resumeFolderBtnEl = document.getElementById("btn-resume-folder");
   const forgetFolderBtnEl = document.getElementById("btn-forget-folder");
   const discInputEl = document.querySelector<HTMLInputElement>("#disc-input")!;
+  const overlayFilesBtnEl = document.getElementById("overlay-files-btn");
+  const discFilesBtnEl = document.getElementById("disc-files-btn");
   const discFolderBtnEl = document.getElementById("disc-folder-btn");
   const overlayFolderBtnEl = document.getElementById("overlay-folder-btn");
+  const changeDiscBtnEl = document.getElementById("btn-change-disc");
+  const forgetCacheBtnEl = document.getElementById("btn-forget-cache");
+  const rememberDiscToggleEl = document.querySelector<HTMLInputElement>("#remember-disc-toggle");
+  const autoLaunchToggleEl = document.querySelector<HTMLInputElement>("#auto-launch-toggle");
+  const cacheQuotaPillEl = document.getElementById("cache-quota-pill");
+  const drawerCacheStatusEl = document.getElementById("drawer-cache-status");
   const discFolderInputEl = document.querySelector<HTMLInputElement>("#disc-folder-input")!;
   const importSaveEl = document.querySelector<HTMLInputElement>("#import-save")!;
   const exportSaveEl = document.getElementById("export-save");
@@ -119,6 +172,17 @@ declare global {
   const controlsBtnEl = document.getElementById("btn-controls");
   const controlsCloseBtnEl = document.getElementById("btn-controls-close");
   const controlsModalEl = document.getElementById("controls-modal");
+  const resetModalEl = document.getElementById("reset-modal");
+  const resetCancelBtnEl = document.getElementById("btn-reset-cancel");
+  const resetConfirmBtnEl = document.getElementById("btn-reset-confirm");
+  const quickSlotsGridEl = document.getElementById("quick-slots-grid");
+  const padOpacitySliderEl = document.querySelector<HTMLInputElement>("#pad-opacity-slider");
+  const padScaleSliderEl = document.querySelector<HTMLInputElement>("#pad-scale-slider");
+  const padHapticsToggleEl = document.querySelector<HTMLInputElement>("#pad-haptics-toggle");
+  const devCmdInputEl = document.querySelector<HTMLInputElement>("#dev-cmd-input");
+  const devRunBtnEl = document.getElementById("btn-dev-run");
+  const devConsoleOutEl = document.getElementById("dev-console-out");
+  const devChips = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-dev-cmd]"));
   const gamepadStatusEl = document.getElementById("gamepad-status");
   const touchPadBtnEl = document.getElementById("btn-touch-pad");
   const touchPadRootEl = document.getElementById("touch-pad");
@@ -170,6 +234,150 @@ declare global {
     if (!commandBarEl) return;
     const h = Math.max(44, Math.ceil(commandBarEl.getBoundingClientRect().height));
     document.documentElement.style.setProperty("--bar-h", `${h}px`);
+    syncBarSwipeCue();
+  }
+
+  function syncBarSwipeCue() {
+    if (!commandBarEl || !barSwipeCueEl) return;
+    const remaining = commandBarEl.scrollWidth - commandBarEl.clientWidth - commandBarEl.scrollLeft;
+    barSwipeCueEl.classList.toggle("hidden", remaining <= 6);
+  }
+
+  function syncSpeedBadge(factor: number) {
+    if (!speedBadgeEl) return;
+    if (factor > 1) {
+      speedBadgeEl.textContent = `${factor}x`;
+      speedBadgeEl.setAttribute("aria-label", `Turbo speed ${factor}x`);
+      speedBadgeEl.classList.remove("hidden");
+    } else {
+      speedBadgeEl.classList.add("hidden");
+    }
+  }
+
+  function thumbKey(slot: number) {
+    return `bof3_qslot_thumb_${slot}`;
+  }
+
+  async function saveQuickSlotThumbnail(slot: number) {
+    if (!window.Module) return;
+    try {
+      const blob = await captureRuntimePng(window.Module, canvasEl);
+      if (!blob) return;
+      const bitmap = await createImageBitmap(blob);
+      const off = document.createElement("canvas");
+      off.width = 160;
+      off.height = 120;
+      const ctx = off.getContext("2d");
+      if (ctx) {
+        ctx.drawImage(bitmap, 0, 0, 160, 120);
+        const url = off.toDataURL("image/jpeg", 0.72);
+        try {
+          localStorage.setItem(thumbKey(slot), url);
+        } catch {
+          // Quota exceeded; skip thumbnail persistence cleanly.
+        }
+      }
+      bitmap.close();
+    } catch {
+      // Ignore thumbnail capture errors on headless/unsupported runtimes.
+    }
+  }
+
+  function performQuickSave(slot: number) {
+    const status = window.Module?._engine_web_quick_save?.(slot) ?? -1;
+    if (status === 1) {
+      void saveQuickSlotThumbnail(slot).then(() => refreshQuickSlotLabels());
+      refreshQuickSlotLabels();
+      // /saves is mounted with IDBFS { autoPersist: true }, which schedules
+      // FS.syncfs(false) automatically on file close; do not start a second
+      // concurrent syncfs call here.
+    }
+    showToast(describeQuickSaveResult(slot, status));
+  }
+
+  function performQuickLoad(slot: number) {
+    const status = window.Module?._engine_web_quick_load?.(slot) ?? -1;
+    showToast(describeQuickLoadResult(slot, status));
+    if (status === 1) {
+      canvasEl.focus();
+    }
+  }
+
+  function refreshQuickSlotLabels() {
+    const fs = window.Module?.FS;
+    const mtimes: (number | null)[] = [];
+    for (let i = 0; i < 4; i++) {
+      let mtimeMs: number | null = null;
+      if (fs && typeof fs.stat === "function") {
+        try {
+          const info = fs.stat(`${saveDir}/quick_slot_${i}.b3s`) as
+            | { size?: number; mtime?: Date | number }
+            | undefined;
+          if (info && (info.size ?? 0) > 0) {
+            mtimeMs = info.mtime instanceof Date ? info.mtime.getTime() : Number(info.mtime ?? Date.now());
+          }
+        } catch {
+          mtimeMs = null;
+        }
+      }
+      mtimes.push(mtimeMs);
+      const opt = quickSlotEl?.options[i];
+      if (opt) opt.textContent = formatQuickSlotOption(i, mtimeMs);
+    }
+    if (quickSlotsGridEl) {
+      quickSlotsGridEl.replaceChildren();
+      for (let i = 0; i < 4; i++) {
+        const card = document.createElement("div");
+        card.className = "qslot-card";
+        let thumbUrl: string | null = null;
+        if (mtimes[i] !== null) {
+          try {
+            thumbUrl = localStorage.getItem(thumbKey(i));
+          } catch {
+            thumbUrl = null;
+          }
+        }
+        if (thumbUrl) {
+          const img = document.createElement("img");
+          img.className = "qslot-thumb";
+          img.src = thumbUrl;
+          img.alt = `Quick Slot ${i + 1} preview`;
+          card.appendChild(img);
+        } else {
+          const empty = document.createElement("div");
+          empty.className = "qslot-thumb";
+          empty.textContent = mtimes[i] !== null ? "Saved" : "Empty";
+          card.appendChild(empty);
+        }
+        const meta = document.createElement("div");
+        meta.className = "qslot-meta";
+        meta.textContent = formatQuickSlotOption(i, mtimes[i]);
+        card.appendChild(meta);
+        const actions = document.createElement("div");
+        actions.className = "qslot-actions";
+        const saveBtn = document.createElement("button");
+        saveBtn.type = "button";
+        saveBtn.className = "btn";
+        saveBtn.textContent = "Save";
+        saveBtn.disabled = !engineStarted;
+        saveBtn.addEventListener("click", () => {
+          if (quickSlotEl) quickSlotEl.value = String(i);
+          performQuickSave(i);
+        });
+        const loadBtn = document.createElement("button");
+        loadBtn.type = "button";
+        loadBtn.className = "btn";
+        loadBtn.textContent = "Load";
+        loadBtn.disabled = !engineStarted;
+        loadBtn.addEventListener("click", () => {
+          if (quickSlotEl) quickSlotEl.value = String(i);
+          performQuickLoad(i);
+        });
+        actions.append(saveBtn, loadBtn);
+        card.appendChild(actions);
+        quickSlotsGridEl.appendChild(card);
+      }
+    }
   }
 
   function setBarRevealed(revealed: boolean, pin: boolean = false) {
@@ -252,6 +460,18 @@ declare global {
           ? "Paused"
           : `${eng.fps.toFixed(0)} FPS${speedTag} | ${eng.frameMs.toFixed(1)} ms | ${eng.renderer}`;
         setPill(telemetryPillEl, status, !eng.paused);
+        syncSpeedBadge(eng.turbo);
+        if (eng.muted !== isMuted && muteBtnEl) {
+          isMuted = eng.muted;
+          muteBtnEl.textContent = isMuted ? "Unmute" : "Mute";
+          muteBtnEl.classList.toggle("active", isMuted);
+        }
+        if (volumeSliderEl && Number.isFinite(eng.volume)) {
+          const pct = Math.round(Math.max(0, Math.min(1, eng.volume)) * 100);
+          if (document.activeElement !== volumeSliderEl && Number(volumeSliderEl.value) !== pct) {
+            volumeSliderEl.value = String(pct);
+          }
+        }
       }
       updateAudioUnlockIndicator();
     }, 500);
@@ -352,6 +572,7 @@ declare global {
         } else {
           setPill(savesStatusEl, "IDBFS: ready", true);
           appendLog("Mounted persistent saves at " + saveDir);
+          refreshQuickSlotLabels();
         }
         window.Module.removeRunDependency?.("idbfs");
       });
@@ -362,22 +583,64 @@ declare global {
     }
   }
 
+  function syncSavesToIndexedDb(onDone?: (err: unknown) => void) {
+    if (saveBackend === "memory") return;
+    const fs = window.Module?.FS as
+      | (typeof window.Module.FS & { syncFSRequests?: number; __bof3SyncInFlight?: boolean })
+      | undefined;
+    if (!fs) return;
+    if (syncFsInFlight || fs.__bof3SyncInFlight || (fs.syncFSRequests ?? 0) > 0) {
+      syncFsQueued = true;
+      if (syncFsRetryTimer === undefined && !syncFsInFlight) {
+        syncFsRetryTimer = window.setTimeout(() => {
+          syncFsRetryTimer = undefined;
+          if (syncFsQueued) {
+            syncFsQueued = false;
+            syncSavesToIndexedDb(onDone);
+          }
+        }, 120);
+      }
+      return;
+    }
+    syncFsInFlight = true;
+    fs.syncfs(false, (err) => {
+      syncFsInFlight = false;
+      onDone?.(err);
+      if (syncFsQueued) {
+        syncFsQueued = false;
+        syncSavesToIndexedDb();
+      }
+    });
+  }
+
   function flushSaves() {
     if (saveBackend === "memory") {
       showToast("Memory backend active; use Export save.");
       return;
     }
     if (!window.Module || !window.Module.FS) return;
-    window.Module.FS.syncfs(false, (err) => {
+    syncSavesToIndexedDb((err) => {
       if (err) {
         setPill(savesStatusEl, "IDBFS: sync failed", false, true);
-        appendLog("IDBFS save error: " + err);
+        appendLog("IDBFS save error: " + formatError(err));
       } else {
         setPill(savesStatusEl, "IDBFS: synced", true);
         appendLog("Synced " + saveDir + " to IndexedDB.");
         showToast("Saves synced to IndexedDB");
       }
     });
+  }
+
+  function formatError(err: unknown): string {
+    if (err instanceof Error && err.message) return err.message;
+    if (err && typeof err === "object") {
+      const rec = err as { message?: unknown; name?: unknown; errno?: unknown };
+      if (typeof rec.message === "string" && rec.message) return rec.message;
+      if (typeof rec.name === "string" && typeof rec.errno === "number") {
+        return `${rec.name} (errno ${rec.errno})`;
+      }
+    }
+    return String(err);
   }
 
   async function launchEngine(mount: EXTRACTOR.Mount | string) {
@@ -396,17 +659,17 @@ declare global {
       return;
     }
     pendingLaunchMount = null;
-    const discPath = typeof mount === "string" ? mount : mount.cuePath || mount.bfsPath || DISC_DIR;
-    const args = [typeof mount === "string" ? "--disc-url" : "--disc", discPath, "--save-dir", saveDir];
-    const preset = presetSelectEl?.value;
-    if (preset && !configuredRuntimeArgs.includes("--preset") && !configuredRuntimeArgs.includes("--vanilla")) {
-      args.push("--preset", preset);
-    }
-    const aspect = aspectSelectEl?.value;
-    if (aspect && aspect !== "4:3" && !configuredRuntimeArgs.includes("--widescreen")) {
-      args.push("--widescreen", aspect);
-    }
-    args.push(...configuredRuntimeArgs);
+    const discPath = typeof mount === "string"
+      ? mount
+      : mount.cuePath || mount.bfsPath || mount.dirPath || DISC_DIR;
+    const args = SOURCES.buildBrowserLaunchArgs({
+      discFlag: typeof mount === "string" ? "--disc-url" : "--disc",
+      discPath,
+      saveDir,
+      preset: presetSelectEl?.value,
+      aspect: aspectSelectEl?.value,
+      extraArgs: configuredRuntimeArgs,
+    });
     setOverlayStatus("Starting engine...", "Booting " + discPath);
     appendLog("Launching engine: bof3-enhanced " + args.join(" "));
     engineStarted = true;
@@ -414,7 +677,7 @@ declare global {
       await launch(window.Module, args);
     } catch (err) {
       engineStarted = false;
-      const msg = String(err instanceof Error ? err.message : err);
+      const msg = formatError(err);
       clearInterval(telemetryTimer);
       telemetryTimer = undefined;
       setPill(discStatusEl, "Boot failed", false, true);
@@ -434,6 +697,8 @@ declare global {
       if (vol < 0.999) window.Module._engine_web_set_volume?.(vol);
     }
     if (selectedTurbo !== 1) window.Module._engine_web_set_turbo?.(selectedTurbo);
+    syncSpeedBadge(selectedTurbo);
+    refreshQuickSlotLabels();
     startTelemetryLoop();
     canvasEl.focus();
     void resumeWebAudio();
@@ -441,7 +706,7 @@ declare global {
 
   function reportMountedDisc(mount: EXTRACTOR.Mount) {
     if (!mount) return;
-    const targetLabel = mount.cuePath || mount.bfsPath || DISC_DIR;
+    const targetLabel = mount.cuePath || mount.bfsPath || mount.dirPath || DISC_DIR;
     const cacheNote = mount.fromExtractedCache ? " (extracted cache hit)" : "";
     appendLog(
       "Mounted " + targetLabel + " [" + mount.format + ", " + mount.tracks.length +
@@ -577,11 +842,21 @@ declare global {
     }
   }
 
+  async function waitForRuntimeReady(reason: string) {
+    if (runtimeReady) return;
+    setOverlayStatus("Waiting for WebAssembly runtime...", reason);
+    appendLog("Waiting for WebAssembly runtime: " + reason);
+    await runtimeReadyPromise;
+  }
+
   async function applySourcesConfig() {
     if (sourcesReady) return;
     sourcesReady = true;
+    const querySrc = new URLSearchParams(location.search).get("sources")?.trim() || "";
+    const metaSrc = document.querySelector<HTMLMetaElement>('meta[name="bof3-sources"]')?.content.trim() || "";
+    const targetUrl = querySrc || metaSrc || "./sources.toml";
     try {
-      const result = await SOURCES.loadSourcesToml("./sources.toml");
+      const result = await SOURCES.loadSourcesToml(targetUrl);
       if (!result.found) {
         setPill(sourcesStatusEl, "Local mode", false);
         appendLog("No ./sources.toml found; ready for local disc files or folder.");
@@ -604,76 +879,262 @@ declare global {
       hideProgress();
       setPill(sourcesStatusEl, "sources.toml: error", false, true);
       appendLog("Failed loading sources.toml: " + err);
+    } finally {
+      resolveSourcesSettled();
     }
   }
 
-  async function writeDiscEntries(entryList: DiscEntry[]) {
-    const entries = (entryList || []).filter((entry) =>
-      entry && entry.file && hasExtension(entry.relPath || entry.file.name, ACCEPTED_DISC_EXT)
-    );
-    if (entries.length === 0) {
-      const msg = "No supported disc files (.7z, .zip, .cue, .bin, .img, .raw, .iso, .bfs) found.";
-      appendLog(msg);
-      setOverlayStatus("No supported disc files found", msg, true);
+  async function refreshCacheQuotaBadge(activeLabel?: string) {
+    if (activeLabel) {
+      setPill(cacheQuotaPillEl, activeLabel, true);
+      if (drawerCacheStatusEl) drawerCacheStatusEl.textContent = "Browser cache: " + activeLabel;
       return;
     }
-    if (!ensureDir(DISC_DIR)) {
-      const msg = "Runtime filesystem is not ready yet.";
-      appendLog(msg);
-      setOverlayStatus("Runtime not ready", msg, true);
+    const quota = await checkOpfsQuota();
+    if (!quota.supported) {
+      setPill(cacheQuotaPillEl, "Cache: IDB handles only", false);
+      if (drawerCacheStatusEl) {
+        drawerCacheStatusEl.textContent = "OPFS unavailable; using browser handle fallback.";
+      }
       return;
     }
-    discListEl.innerHTML = "";
-    try {
-      const stagedFiles = [];
-      for (const entry of entries) {
-        const file = entry.file;
-        const relPath = entry.relPath || file.webkitRelativePath || file.name;
-        if (window.Module.bof3Streaming && /\.(iso|bin|img|raw)$/i.test(relPath)) {
-          stagedFiles.push(stageTrack(relPath, local(file)));
-          continue;
+    const availText = quota.quota > 0 ? ` (${formatByteSize(quota.available)} free)` : "";
+    if (cachedManifest) {
+      const label = `Cached: ${formatByteSize(cachedManifest.totalBytes)}${availText}`;
+      setPill(cacheQuotaPillEl, label, true);
+      if (drawerCacheStatusEl) {
+        drawerCacheStatusEl.textContent = `Cached "${cachedManifest.name}" (${formatByteSize(cachedManifest.totalBytes)}) in OPFS${availText}.`;
+      }
+    } else {
+      const label = `Cache: empty${availText}`;
+      setPill(cacheQuotaPillEl, label, false);
+      if (drawerCacheStatusEl) {
+        drawerCacheStatusEl.textContent = `Browser cache empty${availText}.`;
+      }
+    }
+  }
+
+  function scheduleOpfsCacheSave(
+    entries: DiscEntry[],
+    meta: { name: string; kind: "image" | "folder"; entryPath: string },
+  ) {
+    if (!rememberDiscEnabled || entries.length === 0) return;
+    const totalBytes = entries.reduce((sum, e) => sum + e.file.size, 0);
+    if (totalBytes <= 0) return;
+    cacheWriteController?.abort();
+    const ctrl = new AbortController();
+    cacheWriteController = ctrl;
+    void checkOpfsQuota(totalBytes).then(async (quota) => {
+      if (ctrl.signal.aborted || !quota.supported) return;
+      if (!quota.enough) {
+        appendLog(
+          `Skipping OPFS disc cache: need ${formatByteSize(totalBytes)}, available ${formatByteSize(quota.available)}.`,
+        );
+        return;
+      }
+      let lastPct = -1;
+      try {
+        const manifest = await saveDiscToOpfsCache(
+          entries.map((e) => ({ relPath: e.relPath || e.file.name, file: e.file })),
+          meta,
+          {
+            signal: ctrl.signal,
+            onProgress(written, total) {
+              const pct = total > 0 ? Math.min(100, Math.round((written / total) * 100)) : 100;
+              if (pct !== lastPct && (pct === 100 || pct - lastPct >= 5)) {
+                lastPct = pct;
+                void refreshCacheQuotaBadge(`Caching disc: ${pct}%`);
+              }
+            },
+          },
+        );
+        if (manifest && !ctrl.signal.aborted) {
+          cachedManifest = manifest;
+          renderSavedFolderBanner();
+          await refreshCacheQuotaBadge();
+          appendLog(
+            `Cached "${manifest.name}" (${formatByteSize(manifest.totalBytes)}, ${manifest.files.length} file(s)) in OPFS.`,
+          );
         }
-        const data = new Uint8Array(await file.arrayBuffer());
-        const fmt = EXTRACTOR.detectArchiveFormat(file.name, data, "auto");
-        if (fmt === "7z" || fmt === "zip") {
-          const mount = await EXTRACTOR.extractAndMountDisc({
-            bytes: data,
-            name: file.name,
-            format: fmt,
-            entryCue: activeConfig ? activeConfig.disc.entry_cue : "",
-            extractorWasmUrl: activeConfig ? activeConfig.disc.extractor_wasm_url : "",
-            cacheMode: activeConfig ? activeConfig.disc.cache : "indexeddb",
-            fs: window.Module.FS,
-            mountRoot: DISC_DIR,
-            onProgress: (recv, total, cached) =>
-              setProgress("extract: " + file.name, recv, total, cached),
-          });
-          for (const staged of mount.stagedFiles) {
-            addListItem(discListEl, staged.path + " (" + staged.bytes.toLocaleString() + " bytes)");
-          }
-          hideProgress();
-          reportMountedDisc(mount);
+      } catch (err) {
+        if (!ctrl.signal.aborted) {
+          appendLog("OPFS disc cache skipped: " + err);
+          await refreshCacheQuotaBadge();
+        }
+      }
+    });
+  }
+
+  async function writeDiscEntries(
+    entryList: DiscEntry[],
+    opts: { fromOpfsCache?: boolean; displayName?: string } = {},
+  ) {
+    if (discMountInFlight) return;
+    discMountInFlight = true;
+    try {
+      const validEntries = (entryList || []).filter((entry) => Boolean(entry && entry.file));
+      await waitForRuntimeReady("Preparing virtual filesystem before mounting disc.");
+      if (engineStarted) return;
+      const extractedPrefix = EXTRACTOR.detectExtractedDiscRoot(
+        validEntries.map((entry) => entry.relPath || entry.file.webkitRelativePath || entry.file.name),
+      );
+      if (extractedPrefix !== null) {
+        if (!ensureDir(DISC_DIR)) {
+          const msg = "Runtime filesystem is not ready yet.";
+          appendLog(msg);
+          setOverlayStatus("Runtime not ready", msg, true);
           return;
         }
-        const safeRel = sanitizeRelativePath(relPath);
-        const target = DISC_DIR + "/" + safeRel;
-        const parent = parentDirOf(target);
-        if (parent) ensureDir(parent);
-        window.Module.FS.writeFile(target, data);
-        stagedFiles.push({ rel: safeRel, path: target, bytes: data.byteLength });
-        addListItem(discListEl, target + " (" + file.size.toLocaleString() + " bytes)");
+        discListEl.innerHTML = "";
+        try {
+          const createdDirs = new Set<string>([DISC_DIR]);
+          const cachedEntries: DiscEntry[] = [];
+          let mountedCount = 0;
+          let totalBytes = 0;
+          const prefixSlash = extractedPrefix ? extractedPrefix + "/" : "";
+          for (const entry of validEntries) {
+            const rawRel = entry.relPath || entry.file.webkitRelativePath || entry.file.name;
+            let safeRel = "";
+            try {
+              safeRel = sanitizeRelativePath(rawRel);
+            } catch {
+              continue;
+            }
+            if (prefixSlash && !safeRel.startsWith(prefixSlash)) continue;
+            const target = DISC_DIR + "/" + safeRel;
+            const parent = parentDirOf(target);
+            if (parent && !createdDirs.has(parent)) {
+              ensureDir(parent);
+              createdDirs.add(parent);
+            }
+            if (entry.file.size === 0) {
+              window.Module.FS.writeFile(target, new Uint8Array(0));
+            } else if (window.Module.bof3Streaming) {
+              cache.mount(window.Module.FS, target, local(entry.file));
+            } else {
+              window.Module.FS.writeFile(target, new Uint8Array(await entry.file.arrayBuffer()));
+            }
+            cachedEntries.push({ relPath: safeRel, file: entry.file });
+            totalBytes += entry.file.size;
+            mountedCount += 1;
+            if (mountedCount <= 20) {
+              addListItem(discListEl, target + " (" + entry.file.size.toLocaleString() + " bytes)");
+            }
+          }
+          if (mountedCount > 20) {
+            addListItem(discListEl, `... and ${mountedCount - 20} more extracted disc files`);
+          }
+          const dirPath = extractedPrefix ? DISC_DIR + "/" + extractedPrefix : DISC_DIR;
+          if (!opts.fromOpfsCache) {
+            scheduleOpfsCacheSave(cachedEntries, {
+              name: opts.displayName || extractedPrefix || "Extracted disc",
+              kind: "folder",
+              entryPath: extractedPrefix,
+            });
+          }
+          reportMountedDisc({
+            cuePath: null,
+            bfsPath: null,
+            dirPath,
+            tracks: [{ name: extractedPrefix || ".", path: dirPath, type: "EXTRACTED", bytes: totalBytes }],
+            totalBytes,
+            format: "extracted",
+            fromExtractedCache: false,
+          });
+        } catch (err) {
+          hideProgress();
+          const msg = formatError(err);
+          setPill(discStatusEl, "Disc load error", false, true);
+          setOverlayStatus("Disc load failed", msg, true);
+          appendLog("Disc load failed: " + msg);
+        }
+        return;
       }
-      const mount = EXTRACTOR.resolveDiscMount(window.Module.FS, stagedFiles, {
-        mountRoot: DISC_DIR,
-        entryCue: activeConfig ? activeConfig.disc.entry_cue : "",
-      });
-      reportMountedDisc({ ...mount, format: "local", fromExtractedCache: false });
-    } catch (err) {
-      hideProgress();
-      const msg = String(err instanceof Error ? err.message : err);
-      setPill(discStatusEl, "Disc load error", false, true);
-      setOverlayStatus("Disc load failed", msg, true);
-      appendLog("Disc load failed: " + msg);
+
+      const entries = validEntries.filter((entry) =>
+        hasExtension(entry.relPath || entry.file.name, ACCEPTED_DISC_EXT)
+      );
+      if (entries.length === 0) {
+        const msg = "No supported disc files (.7z, .zip, .cue, .bin, .img, .raw, .iso, .bfs) found.";
+        appendLog(msg);
+        setOverlayStatus("No supported disc files found", msg, true);
+        return;
+      }
+      if (!ensureDir(DISC_DIR)) {
+        const msg = "Runtime filesystem is not ready yet.";
+        appendLog(msg);
+        setOverlayStatus("Runtime not ready", msg, true);
+        return;
+      }
+      discListEl.innerHTML = "";
+      try {
+        const stagedFiles = [];
+        for (const entry of entries) {
+          const file = entry.file;
+          const relPath = entry.relPath || file.webkitRelativePath || file.name;
+          if (window.Module.bof3Streaming && /\.(iso|bin|img|raw)$/i.test(relPath)) {
+            stagedFiles.push(stageTrack(relPath, local(file)));
+            continue;
+          }
+          const data = new Uint8Array(await file.arrayBuffer());
+          const fmt = EXTRACTOR.detectArchiveFormat(file.name, data, "auto");
+          if (fmt === "7z" || fmt === "zip") {
+            const mount = await EXTRACTOR.extractAndMountDisc({
+              bytes: data,
+              name: file.name,
+              format: fmt,
+              entryCue: activeConfig ? activeConfig.disc.entry_cue : "",
+              extractorWasmUrl: activeConfig ? activeConfig.disc.extractor_wasm_url : "",
+              cacheMode: activeConfig ? activeConfig.disc.cache : "indexeddb",
+              fs: window.Module.FS,
+              mountRoot: DISC_DIR,
+              onProgress: (recv, total, cached) =>
+                setProgress("extract: " + file.name, recv, total, cached),
+            });
+            for (const staged of mount.stagedFiles) {
+              addListItem(discListEl, staged.path + " (" + staged.bytes.toLocaleString() + " bytes)");
+            }
+            hideProgress();
+            if (!opts.fromOpfsCache) {
+              scheduleOpfsCacheSave([{ relPath: file.name, file }], {
+                name: opts.displayName || file.name,
+                kind: "image",
+                entryPath: file.name,
+              });
+            }
+            reportMountedDisc(mount);
+            return;
+          }
+          const safeRel = sanitizeRelativePath(relPath);
+          const target = DISC_DIR + "/" + safeRel;
+          const parent = parentDirOf(target);
+          if (parent) ensureDir(parent);
+          window.Module.FS.writeFile(target, data);
+          stagedFiles.push({ rel: safeRel, path: target, bytes: data.byteLength });
+          addListItem(discListEl, target + " (" + file.size.toLocaleString() + " bytes)");
+        }
+        const mount = EXTRACTOR.resolveDiscMount(window.Module.FS, stagedFiles, {
+          mountRoot: DISC_DIR,
+          entryCue: activeConfig ? activeConfig.disc.entry_cue : "",
+        });
+        if (!opts.fromOpfsCache) {
+          const primary = entries.find((e) => /\.cue$/i.test(e.relPath || e.file.name)) ?? entries[0];
+          scheduleOpfsCacheSave(entries, {
+            name: opts.displayName || primary.file.name,
+            kind: "image",
+            entryPath: primary.relPath || primary.file.name,
+          });
+        }
+        reportMountedDisc({ ...mount, format: "local", fromExtractedCache: false });
+      } catch (err) {
+        hideProgress();
+        const msg = formatError(err);
+        setPill(discStatusEl, "Disc load error", false, true);
+        setOverlayStatus("Disc load failed", msg, true);
+        appendLog("Disc load failed: " + msg);
+      }
+    } finally {
+      discMountInFlight = false;
     }
   }
 
@@ -703,8 +1164,15 @@ declare global {
 
   function renderSavedFolderBanner() {
     if (!resumeBannerEl || !resumeFolderBtnEl) return;
-    if (savedFolder) {
+    if (cachedManifest) {
+      resumeFolderBtnEl.textContent =
+        `Play Cached Disc (${cachedManifest.name}, ${formatByteSize(cachedManifest.totalBytes)})`;
+      resumeBannerEl.classList.remove("hidden");
+    } else if (savedFolder) {
       resumeFolderBtnEl.textContent = "Resume " + savedFolder.name;
+      resumeBannerEl.classList.remove("hidden");
+    } else if (savedFiles) {
+      resumeFolderBtnEl.textContent = "Resume " + savedFiles.name;
       resumeBannerEl.classList.remove("hidden");
     } else {
       resumeBannerEl.classList.add("hidden");
@@ -717,7 +1185,44 @@ declare global {
     await saveDiscFolderHandle(rootHandle);
     savedFolder = { name: rootHandle.name || "Disc folder", handle: rootHandle, savedAt: Date.now() };
     renderSavedFolderBanner();
-    await writeDiscEntries(entries);
+    await writeDiscEntries(entries, { displayName: rootHandle.name || "Disc folder" });
+  }
+
+  async function launchFromFileHandles(handles: FileSystemFileHandle[]) {
+    const entries: DiscEntry[] = [];
+    for (const handle of handles) {
+      const file = await handle.getFile();
+      entries.push({ relPath: file.name, file });
+    }
+    await saveDiscFileHandles(handles);
+    const primary = handles.find((h) => /\.cue$/i.test(h.name)) ?? handles[0];
+    savedFiles = { name: primary.name || "Disc image", handles, savedAt: Date.now() };
+    renderSavedFolderBanner();
+    await writeDiscEntries(entries, { displayName: primary.name });
+  }
+
+  async function pickDiscFiles() {
+    resumeWebAudio();
+    if (typeof window.showOpenFilePicker === "function") {
+      try {
+        const handles = await window.showOpenFilePicker({
+          multiple: true,
+          types: [{
+            description: "PS1 disc images and archives",
+            accept: { "application/octet-stream": ACCEPTED_DISC_EXT },
+          }],
+        });
+        if (handles.length > 0) {
+          await launchFromFileHandles(handles);
+          return;
+        }
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") return;
+        appendLog("File picker API unavailable (" + err + "); falling back to file input.");
+      }
+    }
+    discInputEl.value = "";
+    discInputEl.click();
   }
 
   async function pickDiscFolder() {
@@ -736,20 +1241,61 @@ declare global {
     discFolderInputEl.click();
   }
 
-  async function resumeSavedFolder() {
+  async function resumeCachedOrSavedDisc() {
     resumeWebAudio();
-    if (!savedFolder) return;
-    try {
-      const granted = await ensureFolderReadPermission(savedFolder.handle);
-      if (!granted) {
-        showToast("Folder read permission denied");
+    if (cachedManifest) {
+      const entries = await openOpfsCachedDiscEntries(cachedManifest);
+      if (entries && entries.length > 0) {
+        appendLog(`Resuming cached disc "${cachedManifest.name}" from OPFS (${entries.length} file(s)).`);
+        await writeDiscEntries(entries, { fromOpfsCache: true, displayName: cachedManifest.name });
         return;
       }
-      await launchFromDirectoryHandle(savedFolder.handle);
-    } catch (err) {
-      appendLog("Cannot resume folder: " + err);
-      showToast("Saved folder unavailable; pick again");
+      appendLog("Cached OPFS disc is incomplete; clearing cache.");
+      await clearOpfsDiscCache();
+      cachedManifest = null;
+      renderSavedFolderBanner();
+      await refreshCacheQuotaBadge();
     }
+    if (savedFolder) {
+      try {
+        const granted = await ensureFolderReadPermission(savedFolder.handle);
+        if (!granted) {
+          showToast("Folder read permission denied");
+          return;
+        }
+        await launchFromDirectoryHandle(savedFolder.handle);
+        return;
+      } catch (err) {
+        appendLog("Cannot resume folder: " + err);
+        showToast("Saved folder unavailable; pick again");
+      }
+    }
+    if (savedFiles) {
+      try {
+        const granted = await ensureHandlesReadPermission(savedFiles.handles);
+        if (!granted) {
+          showToast("File read permission denied");
+          return;
+        }
+        await launchFromFileHandles(savedFiles.handles);
+        return;
+      } catch (err) {
+        appendLog("Cannot resume files: " + err);
+        showToast("Saved files unavailable; pick again");
+      }
+    }
+  }
+
+  async function forgetAllCachedDiscs() {
+    cacheWriteController?.abort();
+    cacheWriteController = null;
+    await Promise.all([clearOpfsDiscCache(), clearDiscFolderHandle(), clearDiscFileHandles()]);
+    cachedManifest = null;
+    savedFolder = null;
+    savedFiles = null;
+    renderSavedFolderBanner();
+    await refreshCacheQuotaBadge();
+    showToast("Cleared cached disc");
   }
 
   function readAllDirectoryEntries(dirReader: FileSystemDirectoryReader) {
@@ -789,6 +1335,37 @@ declare global {
   async function handleDropDataTransfer(dataTransfer: DataTransfer | null) {
     if (!dataTransfer) return;
     const items = dataTransfer.items;
+    if (items && items.length > 0) {
+      const firstHandleFn = (items[0] as DataTransferItem & {
+        getAsFileSystemHandle?: () => Promise<FileSystemHandle | null>;
+      }).getAsFileSystemHandle;
+      if (typeof firstHandleFn === "function") {
+        try {
+          const handlePromises: Promise<FileSystemHandle | null>[] = [];
+          for (const item of items) {
+            const fn = (item as DataTransferItem & {
+              getAsFileSystemHandle?: () => Promise<FileSystemHandle | null>;
+            }).getAsFileSystemHandle;
+            if (typeof fn === "function") handlePromises.push(fn.call(item));
+          }
+          const handles = (await Promise.all(handlePromises)).filter(
+            (h): h is FileSystemHandle => Boolean(h),
+          );
+          const dir = handles.find((h): h is FileSystemDirectoryHandle => h.kind === "directory");
+          if (dir) {
+            await launchFromDirectoryHandle(dir);
+            return;
+          }
+          const files = handles.filter((h): h is FileSystemFileHandle => h.kind === "file");
+          if (files.length > 0) {
+            await launchFromFileHandles(files);
+            return;
+          }
+        } catch {
+          // Fall through to webkitGetAsEntry / FileList handling.
+        }
+      }
+    }
     if (items && items.length > 0 && typeof items[0].webkitGetAsEntry === "function") {
       const roots: FileSystemEntry[] = [];
       for (const item of items) {
@@ -810,6 +1387,7 @@ declare global {
       showToast("Select a .mcr, .mcd, .srm, or .bof3save file");
       return;
     }
+    await waitForRuntimeReady("Preparing save filesystem before importing save.");
     if (!ensureDir(saveDir)) return;
     const target = saveDir + "/" + file.name;
     const data = new Uint8Array(await file.arrayBuffer());
@@ -819,7 +1397,7 @@ declare global {
   }
 
   function exportSaveFile() {
-    if (!window.Module || !window.Module.FS) {
+    if (!runtimeReady || !window.Module || !window.Module.FS) {
       showToast("Runtime filesystem is not ready yet");
       return;
     }
@@ -858,6 +1436,7 @@ declare global {
       preRun: [mountIDBFS],
       onRuntimeInitialized: () => {
         runtimeReady = true;
+        resolveRuntimeReady();
         void applySourcesConfig();
         if (pendingLaunchMount) void launchEngine(pendingLaunchMount);
       },
@@ -867,20 +1446,114 @@ declare global {
   script.src = engine.getAttribute("src")!;
   document.body.append(script);
 
-  // Restore saved folder handle for 1-click Resume
-  void loadDiscFolderHandle().then((folder) => {
-    savedFolder = folder;
-    renderSavedFolderBanner();
+  // Restore Tier 1 OPFS cached disc + Tier 2 IDB handles + persisted preferences
+  try {
+    const savedRemember = localStorage.getItem("bof3_remember_disc");
+    const savedAuto = localStorage.getItem("bof3_auto_launch_cache");
+    if (savedRemember !== null) rememberDiscEnabled = savedRemember !== "0";
+    if (savedAuto !== null) autoLaunchCachedEnabled = savedAuto === "1";
+  } catch {
+    // Storage unavailable; keep defaults.
+  }
+  if (rememberDiscToggleEl) rememberDiscToggleEl.checked = rememberDiscEnabled;
+  if (autoLaunchToggleEl) autoLaunchToggleEl.checked = autoLaunchCachedEnabled;
+  rememberDiscToggleEl?.addEventListener("change", () => {
+    rememberDiscEnabled = rememberDiscToggleEl.checked;
+    try { localStorage.setItem("bof3_remember_disc", rememberDiscEnabled ? "1" : "0"); } catch {}
+  });
+  autoLaunchToggleEl?.addEventListener("change", () => {
+    autoLaunchCachedEnabled = autoLaunchToggleEl.checked;
+    try { localStorage.setItem("bof3_auto_launch_cache", autoLaunchCachedEnabled ? "1" : "0"); } catch {}
   });
 
-  // Touch gamepad
+  void Promise.all([
+    loadDiscFromOpfsCache(),
+    loadDiscFolderHandle(),
+    loadDiscFileHandles(),
+    checkOpfsQuota(),
+  ]).then(async ([manifest, folder, files, quota]) => {
+    cachedManifest = manifest;
+    savedFolder = folder;
+    savedFiles = files;
+    if (!quota.supported && localStorage.getItem("bof3_remember_disc") === null) {
+      rememberDiscEnabled = false;
+      if (rememberDiscToggleEl) rememberDiscToggleEl.checked = false;
+    }
+    renderSavedFolderBanner();
+    await refreshCacheQuotaBadge();
+    let skipAuto = false;
+    try {
+      skipAuto = sessionStorage.getItem("bof3_skip_autolaunch") === "1";
+      sessionStorage.removeItem("bof3_skip_autolaunch");
+    } catch {}
+    if (manifest && autoLaunchCachedEnabled && !skipAuto) {
+      if (!runtimeReady) {
+        setOverlayStatus(
+          "Waiting for WebAssembly runtime...",
+          `Preparing cached disc "${manifest.name}" for auto-launch...`,
+        );
+      }
+      const ready = await waitForAutoLaunchReady({
+        runtimeReady: runtimeReadyPromise,
+        sourcesSettled: sourcesSettledPromise,
+        canLaunch: () =>
+          Boolean(
+            cachedManifest && autoLaunchCachedEnabled && !activeConfig && !engineStarted &&
+              !discMountInFlight,
+          ),
+      });
+      if (ready) {
+        void resumeCachedOrSavedDisc();
+      }
+    }
+  });
+
+  // Touch gamepad + persisted opacity/scale/haptics preferences
+  function applyTouchPadPrefs() {
+    if (touchPadRootEl) {
+      const opacity = Number(padOpacitySliderEl?.value || "100") / 100;
+      const scale = Number(padScaleSliderEl?.value || "100") / 100;
+      touchPadRootEl.style.setProperty("--pad-opacity", String(Math.max(0.35, Math.min(1, opacity))));
+      touchPadRootEl.style.setProperty("--pad-scale", String(Math.max(0.8, Math.min(1.25, scale))));
+    }
+    touchHapticsEnabled = padHapticsToggleEl ? padHapticsToggleEl.checked : true;
+  }
+  try {
+    const savedOpacity = localStorage.getItem("bof3_pad_opacity");
+    const savedScale = localStorage.getItem("bof3_pad_scale");
+    const savedHaptics = localStorage.getItem("bof3_pad_haptics");
+    if (savedOpacity && padOpacitySliderEl) padOpacitySliderEl.value = savedOpacity;
+    if (savedScale && padScaleSliderEl) padScaleSliderEl.value = savedScale;
+    if (savedHaptics !== null && padHapticsToggleEl) padHapticsToggleEl.checked = savedHaptics !== "0";
+  } catch {
+    // Storage unavailable; keep defaults.
+  }
+  applyTouchPadPrefs();
+  padOpacitySliderEl?.addEventListener("input", () => {
+    applyTouchPadPrefs();
+    try { localStorage.setItem("bof3_pad_opacity", padOpacitySliderEl.value); } catch {}
+  });
+  padScaleSliderEl?.addEventListener("input", () => {
+    applyTouchPadPrefs();
+    try { localStorage.setItem("bof3_pad_scale", padScaleSliderEl.value); } catch {}
+  });
+  padHapticsToggleEl?.addEventListener("change", () => {
+    applyTouchPadPrefs();
+    try { localStorage.setItem("bof3_pad_haptics", padHapticsToggleEl.checked ? "1" : "0"); } catch {}
+  });
+
   const touchPad = touchPadRootEl
-    ? createTouchPad(touchPadRootEl, (mask) => window.Module?._engine_web_set_virtual_pad?.(mask))
+    ? createTouchPad(
+      touchPadRootEl,
+      (mask) => window.Module?._engine_web_set_virtual_pad?.(mask),
+      { haptics: () => touchHapticsEnabled },
+    )
     : null;
   if (touchPad && window.matchMedia?.("(pointer: coarse)").matches) {
     touchPad.setVisible(true);
     touchPadBtnEl?.classList.add("active");
   }
+  refreshQuickSlotLabels();
 
   // Keep --bar-h synced with actual rendered command-bar height
   syncCommandBarHeight();
@@ -889,6 +1562,10 @@ declare global {
     barObserver.observe(commandBarEl);
   }
   window.addEventListener("resize", syncCommandBarHeight);
+  commandBarEl?.addEventListener("scroll", syncBarSwipeCue, { passive: true });
+  barSwipeCueEl?.addEventListener("click", () => {
+    commandBarEl?.scrollBy({ left: 180, behavior: "smooth" });
+  });
 
   // Theater toolbar reveal: mouse hover near top edge + touch reveal pill
   window.addEventListener("mousemove", (event) => {
@@ -940,33 +1617,45 @@ declare global {
     if (!isPaused) canvasEl.focus();
   });
 
-  function clearResetConfirm() {
-    resetConfirmUntil = 0;
-    clearTimeout(resetConfirmTimer);
-    if (resetBtnEl) {
-      resetBtnEl.textContent = "Reset";
-      resetBtnEl.classList.remove("active");
-    }
+  function openModal(modal: HTMLElement | null, focusTarget: HTMLElement | null) {
+    if (!modal) return;
+    if (activeModalEl && activeModalEl !== modal) activeModalEl.classList.add("hidden");
+    prevModalFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    activeModalEl = modal;
+    if (commandBarEl) commandBarEl.inert = true;
+    if (barRevealBtnEl) barRevealBtnEl.inert = true;
+    if (stageEl) stageEl.inert = true;
+    modal.classList.remove("hidden");
+    focusTarget?.focus();
+  }
+
+  function closeActiveModal() {
+    if (!activeModalEl) return;
+    activeModalEl.classList.add("hidden");
+    activeModalEl = null;
+    if (commandBarEl) commandBarEl.inert = false;
+    if (barRevealBtnEl) barRevealBtnEl.inert = false;
+    if (stageEl) stageEl.inert = false;
+    prevModalFocus?.focus();
+    prevModalFocus = null;
   }
 
   resetBtnEl?.addEventListener("click", () => {
     if (!engineStarted) return;
-    const now = Date.now();
-    if (now > resetConfirmUntil) {
-      resetConfirmUntil = now + 3000;
-      resetBtnEl.textContent = "Confirm?";
-      resetBtnEl.classList.add("active");
-      showToast("Click Reset again to confirm");
-      clearTimeout(resetConfirmTimer);
-      resetConfirmTimer = window.setTimeout(clearResetConfirm, 3000);
-      return;
-    }
-    clearResetConfirm();
+    openModal(resetModalEl, resetCancelBtnEl);
+  });
+  resetCancelBtnEl?.addEventListener("click", closeActiveModal);
+  resetModalEl?.addEventListener("click", (event) => {
+    if (event.target === resetModalEl) closeActiveModal();
+  });
+  resetConfirmBtnEl?.addEventListener("click", () => {
+    closeActiveModal();
     isPaused = false;
     if (playPauseBtnEl) {
       playPauseBtnEl.textContent = "Pause";
       playPauseBtnEl.classList.remove("active");
     }
+    window.Module?._engine_web_set_paused?.(0);
     window.Module?._engine_web_reset?.();
     showToast("Game reset");
     canvasEl.focus();
@@ -978,6 +1667,7 @@ declare global {
       selectedTurbo = factor;
       for (const b of turboButtons) b.classList.toggle("active", b === btn);
       window.Module?._engine_web_set_turbo?.(factor);
+      syncSpeedBadge(factor);
       showToast("Speed " + factor + "x");
     });
   }
@@ -1009,22 +1699,11 @@ declare global {
   });
 
   quickSaveBtnEl?.addEventListener("click", () => {
-    const slot = Number(quickSlotEl?.value || "0");
-    const ok = window.Module?._engine_web_quick_save?.(slot) === 1;
-    showToast(ok ? "Saved Quick Slot " + (slot + 1) : "Quick save unavailable");
+    performQuickSave(Number(quickSlotEl?.value || "0"));
   });
 
   quickLoadBtnEl?.addEventListener("click", () => {
-    const slot = Number(quickSlotEl?.value || "0");
-    const status = window.Module?._engine_web_quick_load?.(slot) ?? -1;
-    if (status === 1) {
-      showToast("Loaded Quick Slot " + (slot + 1));
-      canvasEl.focus();
-    } else if (status === 0) {
-      showToast("Quick Slot " + (slot + 1) + " is empty");
-    } else {
-      showToast("Quick Slot " + (slot + 1) + " failed to restore");
-    }
+    performQuickLoad(Number(quickSlotEl?.value || "0"));
   });
 
   screenshotBtnEl?.addEventListener("click", () => {
@@ -1059,41 +1738,112 @@ declare global {
     }
   });
 
+  function runDevConsoleCommand(raw: string) {
+    const cmd = raw.trim();
+    if (!cmd) return;
+    if (devHistory[devHistory.length - 1] !== cmd) devHistory.push(cmd);
+    devHistoryIdx = devHistory.length;
+    const appendDev = (text: string) => {
+      if (!devConsoleOutEl) return;
+      devConsoleOutEl.textContent += text + "\n";
+      devConsoleOutEl.scrollTop = devConsoleOutEl.scrollHeight;
+    };
+    appendDev("> " + cmd);
+    if (!engineStarted || !window.Module?.ccall) {
+      appendDev("[error] Start a game before running dev console commands.");
+      return;
+    }
+    try {
+      const json = String(window.Module.ccall("engine_web_dev_exec", "string", ["string"], [cmd]) || "");
+      const parsed = JSON.parse(json) as { ok?: boolean; lines?: { severity?: string; text?: string }[] };
+      for (const line of parsed.lines || []) {
+        appendDev(line.severity && line.severity !== "info" ? `[${line.severity}] ${line.text ?? ""}` : String(line.text ?? ""));
+      }
+    } catch (err) {
+      appendDev("[error] " + String(err));
+    }
+  }
+
+  devRunBtnEl?.addEventListener("click", () => {
+    if (!devCmdInputEl) return;
+    const cmd = devCmdInputEl.value;
+    devCmdInputEl.value = "";
+    runDevConsoleCommand(cmd);
+  });
+  devCmdInputEl?.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      const cmd = devCmdInputEl.value;
+      devCmdInputEl.value = "";
+      runDevConsoleCommand(cmd);
+    } else if (event.key === "ArrowUp" && devHistory.length > 0) {
+      event.preventDefault();
+      devHistoryIdx = Math.max(0, devHistoryIdx - 1);
+      devCmdInputEl.value = devHistory[devHistoryIdx] ?? "";
+    } else if (event.key === "ArrowDown" && devHistory.length > 0) {
+      event.preventDefault();
+      devHistoryIdx = Math.min(devHistory.length, devHistoryIdx + 1);
+      devCmdInputEl.value = devHistory[devHistoryIdx] ?? "";
+    }
+  });
+  for (const chip of devChips) {
+    chip.addEventListener("click", () => runDevConsoleCommand(chip.dataset.devCmd || ""));
+  }
+
   function updateGamepadStatus() {
     if (gamepadStatusEl) gamepadStatusEl.textContent = describeConnectedGamepads();
   }
 
-  function openControlsModal() {
-    if (!controlsModalEl) return;
-    prevModalFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  controlsBtnEl?.addEventListener("click", () => {
     updateGamepadStatus();
-    if (commandBarEl) commandBarEl.inert = true;
-    if (stageEl) stageEl.inert = true;
-    controlsModalEl.classList.remove("hidden");
-    controlsCloseBtnEl?.focus();
-  }
-
-  function closeControlsModal() {
-    if (!controlsModalEl) return;
-    controlsModalEl.classList.add("hidden");
-    if (commandBarEl) commandBarEl.inert = false;
-    if (stageEl) stageEl.inert = false;
-    prevModalFocus?.focus();
-    prevModalFocus = null;
-  }
-
-  controlsBtnEl?.addEventListener("click", openControlsModal);
-  controlsCloseBtnEl?.addEventListener("click", closeControlsModal);
+    openModal(controlsModalEl, controlsCloseBtnEl);
+  });
+  controlsCloseBtnEl?.addEventListener("click", closeActiveModal);
   controlsModalEl?.addEventListener("click", (event) => {
-    if (event.target === controlsModalEl) closeControlsModal();
+    if (event.target === controlsModalEl) closeActiveModal();
   });
   window.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && controlsModalEl && !controlsModalEl.classList.contains("hidden")) {
-      closeControlsModal();
+    if (activeModalEl) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closeActiveModal();
+        return;
+      }
+      if (event.key === "Tab") {
+        const focusables = Array.from(
+          activeModalEl.querySelectorAll<HTMLElement>(
+            'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+          ),
+        );
+        if (focusables.length > 0) {
+          const first = focusables[0];
+          const last = focusables[focusables.length - 1];
+          const active = document.activeElement as HTMLElement | null;
+          if (event.shiftKey && (!active || active === first || !activeModalEl.contains(active))) {
+            event.preventDefault();
+            last.focus();
+          } else if (!event.shiftKey && (!active || active === last || !activeModalEl.contains(active))) {
+            event.preventDefault();
+            first.focus();
+          }
+        }
+      }
+      return;
+    }
+    if (event.key === "Escape" && document.body.classList.contains("drawer-open")) {
+      event.preventDefault();
+      setDrawerOpen(false);
+      drawerBtnEl?.focus();
     }
   });
-  window.addEventListener("gamepadconnected", updateGamepadStatus);
-  window.addEventListener("gamepaddisconnected", updateGamepadStatus);
+  window.addEventListener("gamepadconnected", (event) => {
+    updateGamepadStatus();
+    showToast("Gamepad connected: " + (event.gamepad?.id || "Controller"));
+  });
+  window.addEventListener("gamepaddisconnected", () => {
+    updateGamepadStatus();
+    showToast("Gamepad disconnected");
+  });
 
   touchPadBtnEl?.addEventListener("click", () => {
     if (!touchPad) return;
@@ -1103,20 +1853,30 @@ declare global {
   });
 
   function syncFullscreenButton() {
-    if (!fullscreenBtnEl) return;
     const active = Boolean(document.fullscreenElement);
-    fullscreenBtnEl.textContent = active ? "Exit Full" : "Full";
-    fullscreenBtnEl.classList.toggle("active", active);
+    if (fullscreenBtnEl) {
+      fullscreenBtnEl.textContent = active ? "Exit Full" : "Full";
+      fullscreenBtnEl.setAttribute("aria-label", active ? "Exit fullscreen" : "Toggle fullscreen");
+      fullscreenBtnEl.setAttribute("aria-pressed", active ? "true" : "false");
+      fullscreenBtnEl.classList.toggle("active", active);
+    }
+    exitFullscreenBtnEl?.classList.toggle("hidden", !active);
   }
   document.addEventListener("fullscreenchange", syncFullscreenButton);
 
+  function exitFullscreenNow() {
+    if (!document.fullscreenElement) return;
+    void document.exitFullscreen().catch(() => showToast("Cannot exit fullscreen"));
+  }
+  exitFullscreenBtnEl?.addEventListener("click", exitFullscreenNow);
+
   fullscreenBtnEl?.addEventListener("click", () => {
     if (document.fullscreenElement) {
-      void document.exitFullscreen().catch(() => showToast("Cannot exit fullscreen"));
+      exitFullscreenNow();
     } else if (typeof document.documentElement.requestFullscreen === "function") {
-      void document.documentElement.requestFullscreen().catch(() => showToast("Fullscreen unavailable"));
+      void document.documentElement.requestFullscreen().catch(() => showToast("Fullscreen denied or unavailable"));
     } else {
-      showToast("Fullscreen unavailable");
+      showToast("Fullscreen denied or unavailable");
     }
   });
 
@@ -1140,15 +1900,20 @@ declare global {
     resumeWebAudio();
     void writeDiscFiles(discInputEl.files);
   });
+  overlayFilesBtnEl?.addEventListener("click", () => void pickDiscFiles());
+  discFilesBtnEl?.addEventListener("click", () => void pickDiscFiles());
   discFolderBtnEl?.addEventListener("click", () => void pickDiscFolder());
   overlayFolderBtnEl?.addEventListener("click", () => void pickDiscFolder());
-  resumeFolderBtnEl?.addEventListener("click", () => void resumeSavedFolder());
-  forgetFolderBtnEl?.addEventListener("click", () => {
-    void clearDiscFolderHandle().then(() => {
-      savedFolder = null;
-      renderSavedFolderBanner();
-      showToast("Forgot saved folder");
-    });
+  resumeFolderBtnEl?.addEventListener("click", () => void resumeCachedOrSavedDisc());
+  forgetFolderBtnEl?.addEventListener("click", () => void forgetAllCachedDiscs());
+  forgetCacheBtnEl?.addEventListener("click", () => void forgetAllCachedDiscs());
+  changeDiscBtnEl?.addEventListener("click", () => {
+    if (engineStarted) {
+      try { sessionStorage.setItem("bof3_skip_autolaunch", "1"); } catch {}
+      location.reload();
+    } else {
+      void pickDiscFiles();
+    }
   });
   discFolderInputEl.addEventListener("change", () => {
     resumeWebAudio();

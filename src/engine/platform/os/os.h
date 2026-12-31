@@ -226,6 +226,7 @@ struct WebBridgeHooks
     int (*capture_width)() = nullptr;
     int (*capture_height)() = nullptr;
     const char* (*get_telemetry)() = nullptr;
+    const char* (*dev_exec)(const char* cmd) = nullptr;
 };
 
 void RegisterWebBridgeHooks(const WebBridgeHooks* hooks) noexcept;

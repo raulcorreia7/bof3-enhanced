@@ -7,6 +7,7 @@ if(TARGET ui_screens AND ENHANCED_HAS_SDL)
             session_bindings.cpp
             session_boot.cpp
             session_loop.cpp
+            session_web_bridge.cpp
         HEADERS game_main.h
         PUBLIC_LIBS features engine_core ui_toolkit settings achievements
     )

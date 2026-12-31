@@ -153,6 +153,13 @@ if(EXISTS "${PSYZ_ROOT}/src/platform/psyz.c")
         PROPERTIES COMPILE_DEFINITIONS "Psyz_SpuMemWrite=Psyz_SpuDmaWrite"
     )
 
+    # s_crwa.c forward-declares WaitEvent as returning void instead of int32_t; route through a
+    # void-returning trampoline so WebAssembly call signatures match without editing third_party/psyz.
+    set_source_files_properties(
+        "${PSYZ_ROOT}/../decomp/src/libspu/s_crwa.c"
+        PROPERTIES COMPILE_DEFINITIONS "WaitEvent=PsxBackend_WaitEventVoid"
+    )
+
     add_library(psyz STATIC ${PSYZ_SOURCES})
     set_target_properties(
         psyz

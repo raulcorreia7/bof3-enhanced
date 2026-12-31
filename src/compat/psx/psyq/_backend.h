@@ -63,6 +63,7 @@
 #define PsxBackend_SpuSetReverbDepth psyz_SpuSetReverbDepth
 #define PsxBackend_SpuSetReverbModeParam psyz_SpuSetReverbModeParam
 #define PsxBackend_SpuSetVoiceAttr psyz_SpuSetVoiceAttr
+#define PsxBackend_VectorNormal psyz_VectorNormal
 #define PsxBackend_Write psyz_write
 
 #endif

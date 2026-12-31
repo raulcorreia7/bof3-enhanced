@@ -55,11 +55,27 @@ EM_JS(void, emscripten_flush_idbfs, (), {
     if (typeof FS === 'undefined' || typeof IDBFS === 'undefined') {
         return;
     }
-    FS.syncfs(false, function(err) {
-        if (err && typeof console !== 'undefined') {
-            console.error('IDBFS flush failed:', err);
-        }
-    });
+    if (FS.__bof3SyncInFlight || (FS.syncFSRequests | 0) > 0) {
+        FS.__bof3SyncPending = true;
+        return;
+    }
+    function runSync() {
+        FS.__bof3SyncInFlight = true;
+        FS.__bof3SyncPending = false;
+        FS.syncfs(false, function(err) {
+            FS.__bof3SyncInFlight = false;
+            if (err && typeof console !== 'undefined') {
+                console.error('IDBFS flush failed:', err);
+            }
+            if (FS.__bof3SyncPending) {
+                FS.__bof3SyncPending = false;
+                if ((FS.syncFSRequests | 0) === 0) {
+                    runSync();
+                }
+            }
+        });
+    }
+    runSync();
 });
 // NOLINTEND(readability-identifier-naming)
 // clang-format on
@@ -680,5 +696,15 @@ extern "C"
             return h->get_telemetry();
         }
         return "";
+    }
+
+    EMSCRIPTEN_KEEPALIVE const char* engine_web_dev_exec(const char* cmd)
+    {
+        if (const auto* h = core::os::ActiveWebBridgeHooks();
+            h != nullptr && h->dev_exec != nullptr)
+        {
+            return h->dev_exec(cmd);
+        }
+        return R"({"ok":false,"lines":[{"severity":"error","text":"engine not ready"}]})";
     }
 }

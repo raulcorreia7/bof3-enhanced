@@ -3,6 +3,7 @@
 #include "compat/psx/cdrom/disc.h"
 #include "compat/psx/memcard/memcard.h"
 #include "compat/psx/pad/pad_bits.h"
+#include "compat/psx/psyq/libgte.h"
 #include "compat/psx/state/snapshot.h"
 #include "engine/cheats/cheats.h"
 #include "engine/core/clock.h"
@@ -2525,6 +2526,32 @@ void CheckResidentImageID()
     CHECK(runtime::Machine::ResidentImageID() == base_id);
 }
 
+extern "C" void PsxBackend_WaitEventVoid(std::int32_t event);
+
+void CheckPsyqVectorNormalAndWaitEvent()
+{
+    VECTOR in{300, 400, 0, 0};
+    VECTOR out{};
+    const std::int32_t sq = VectorNormal(&in, &out);
+    CHECK(sq == 250000);
+    CHECK(out.vx > 2400);
+    CHECK(out.vx < 2520);
+    CHECK(out.vy > 3200);
+    CHECK(out.vy < 3340);
+    CHECK(out.vz == 0);
+
+    // Aliased in-place call matching Area_InitShardSprite and area103_13.
+    VECTOR aliased{300, 400, 0, 0};
+    const std::int32_t aliased_sq = VectorNormal(&aliased, &aliased);
+    CHECK(aliased_sq == sq);
+    CHECK(aliased.vx == out.vx);
+    CHECK(aliased.vy == out.vy);
+    CHECK(aliased.vz == out.vz);
+
+    // Verify void-returning WaitEvent trampoline links cleanly for libspu s_crwa.c.
+    CHECK(reinterpret_cast<const void*>(&PsxBackend_WaitEventVoid) != nullptr);
+}
+
 int RunEngineTest()
 {
     TestProgramImages();
@@ -2534,6 +2561,7 @@ int RunEngineTest()
     CheckUIScaleSettingsRoundTrip();
     CheckEmiRegistryOverrides();
     CheckResidentImageID();
+    CheckPsyqVectorNormalAndWaitEvent();
     return 0;
 }
 

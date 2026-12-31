@@ -46,6 +46,7 @@ export interface Runtime {
   _engine_web_capture_width?: () => number;
   _engine_web_capture_height?: () => number;
   _engine_web_get_telemetry?: () => number;
+  _engine_web_dev_exec?: (cmdPtr: number) => number;
   ccall?(name: string, returnType: string | null, argTypes: string[], args: unknown[]): unknown;
   bof3Streaming?: () => Promise<number> | undefined;
   callMain(args: string[]): number | undefined;
@@ -69,6 +70,10 @@ export interface EngineTelemetry {
   turbo: number;
   muted: boolean;
   volume: number;
+  area?: number;
+  mode?: number;
+  scenario?: number;
+  field?: boolean;
 }
 
 export function readEngineTelemetry(runtime: Runtime): EngineTelemetry | null {
@@ -573,6 +578,18 @@ function session(scriptURL: string, send: Send, windowTransport: WindowTransport
         if (!signal.aborted) send("bof3:frame", { requestId, blob });
       });
     },
+    devExec(requestId: unknown, command: string) {
+      let result: unknown = { ok: false, lines: [{ severity: "error", text: "dev_exec unavailable" }] };
+      if (runtime.ccall) {
+        try {
+          const raw = String(runtime.ccall("engine_web_dev_exec", "string", ["string"], [command]) || "");
+          if (raw) result = JSON.parse(raw);
+        } catch (err) {
+          result = { ok: false, lines: [{ severity: "error", text: String(err) }] };
+        }
+      }
+      if (!signal.aborted) send("bof3:dev-result", { requestId, result });
+    },
     async stop() {
       controller.abort();
       clearInterval(timer);
@@ -667,6 +684,9 @@ export function bridge(
         case "bof3:capture-frame":
           current?.capture(data.requestId);
           return;
+        case "bof3:dev-exec":
+          current?.devExec?.(data.requestId, String(payload.command ?? ""));
+          return;
         case "bof3:load-state":
         case "bof3:play-slice":
           if (payload.sliceId && staged.sliceId && payload.sliceId !== staged.sliceId) staged = {};
@@ -755,6 +775,7 @@ export function installStudio(scriptURL: string) {
       "unload-state",
       "capture-frame",
       "set-compare",
+      "dev-exec",
     ],
   }, origin);
 }

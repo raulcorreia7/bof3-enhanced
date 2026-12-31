@@ -9,6 +9,7 @@ export interface Source {
 }
 export interface StreamFS extends VFS {
   create(path: string, mode: number): { usedBytes: number; bof3Read?: Read };
+  unlink?(path: string): void;
 }
 
 export function local(file: Blob): Source {
@@ -345,6 +346,11 @@ export class BlockCache {
 
   mount(fs: StreamFS, path: string, source: Source) {
     const read = this.open(source);
+    try {
+      fs.unlink?.(path);
+    } catch {
+      // Path does not exist yet.
+    }
     const node = fs.create(path, 0o444);
     node.usedBytes = source.size;
     node.bof3Read = read;

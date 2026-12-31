@@ -200,7 +200,7 @@ function(bof3_configure_wasm_executable target)
         return()
     endif()
     cmake_parse_arguments(ARG "BROWSER" "" "" ${ARGN})
-    set(_opts -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=2097152)
+    set(_opts -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=2097152 -Wl,--fatal-warnings)
     if(BOF3_WASM_THREADS)
         list(APPEND _opts -sPTHREAD_POOL_SIZE=8 -sGROWABLE_ARRAYBUFFERS=1)
     endif()
@@ -237,7 +237,8 @@ function(bof3_configure_wasm_executable target)
         set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${PROJECT_SOURCE_DIR}/web/index.html")
         list(APPEND _opts -sFETCH=1 -sFETCH_STREAMING=1 -sASYNCIFY=1 -sASYNCIFY_STACK_SIZE=65536
             -sINITIAL_MEMORY=134217728 -sINVOKE_RUN=0 -sEXIT_RUNTIME=0 -sUSE_WEBGL2=1
-            -sFULL_ES3=1 -lidbfs.js -sFORCE_FILESYSTEM=1 "--shell-file=${PROJECT_SOURCE_DIR}/web/index.html"
+            -sFULL_ES3=1 -lidbfs.js -sFORCE_FILESYSTEM=1 "-sDEFAULT_LIBRARY_FUNCS_TO_INCLUDE=$Browser"
+            "--shell-file=${PROJECT_SOURCE_DIR}/web/index.html"
             "-sEXPORTED_RUNTIME_METHODS=[\"FS\",\"IDBFS\",\"HEAPU8\",\"ccall\",\"cwrap\",\"callMain\",\"addRunDependency\",\"removeRunDependency\",\"UTF8ToString\"]")
         set_target_properties(${target} PROPERTIES SUFFIX ".html")
     else()

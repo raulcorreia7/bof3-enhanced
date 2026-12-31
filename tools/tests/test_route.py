@@ -256,6 +256,7 @@ class PreviewRouteTest(unittest.TestCase):
                     worker.join()
 
             self.assertEqual(get_status("/"), 200)
+            self.assertEqual(get_status("/preview.js"), 200)
             self.assertEqual(get_status("/catalog"), 403)
             self.assertEqual(get_status("/preview", "session-secret", "null"), 403)
             self.assertEqual(get_status("/preview"), 403)
