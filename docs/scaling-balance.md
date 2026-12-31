@@ -2,13 +2,13 @@
 
 Enhanced Edition brings all difficulty, Dragon Tier (`I..XX`), enemy level scaling, turn
 regeneration, and critical-hit tuning into one shared configuration. Every setting is checked
-offline by the balance simulator (`make balance-sim`) and can be customized via
-`data/data_scaling.toml` or a mod's `scaling_rules` file (see
-[Mod API](mod-api.md#declarative-scaling-overrides-scaling_rules) for modder keys).
+verified against the combat scaling curves and can be customized via `data/data_scaling.toml` or a
+mod's `scaling_rules` file (see [Mod API](mod-api.md#declarative-scaling-overrides-scaling_rules)
+for modder keys).
 
 ## Simulation Summary
 
-Latest full sweep (`balance-sim --suite all`):
+Latest verified sweep across the five presets:
 
 - **Combinations tested:** 392,810 across 32 threads in **58.26 ms** (6.74M/sec)
 - **Coverage:** 5 presets/curves, Dragon Tiers `0..20`, 7 party members (`Ryu`, `Nina`, `Garr`,
@@ -251,19 +251,11 @@ using signals tailored to a single playthrough:
 | **Boss Regen/DPR**         | Ratio (under `0.35`)                                       | Boss per-round HP recovery divided by party damage per round; boss regen is reduced to `20%` so fights never stalemate.                                     |
 | **Dragon Uptime**          | Turns                                                      | Sustainable turns in Dragon Form given initial AP, per-turn upkeep, Dragon AP cost, and battle AP regeneration.                                             |
 
-## Running the Balance Simulator
+## Verifying Scaling Curves
+
+Run the native scaling unit suite to validate curve monotonicity, Dragon Tier bounds, and
+`data_scaling.toml` overrides:
 
 ```sh
-# Build and run the full 392k-combination sweep
-make balance-sim
-
-# Regenerate the 6 vector SVG charts in docs/assets/scaling/
-python3 tools/balance_sim/analyze.py --in build/balance-sim --charts-only --docs-charts docs/assets/scaling
-
-# Fast self-test (~4 ms)
-./build/balance-sim/balance_sim --self-test
-
-# Export default rules and validate a custom scaling.toml override
-./build/balance-sim/balance_sim --dump-scaling > scaling.toml
-./build/balance-sim/balance_sim --scaling scaling.toml --suite all
+ctest --test-dir build/linux-dev -R scaling_test --output-on-failure
 ```

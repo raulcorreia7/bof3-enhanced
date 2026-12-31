@@ -34,7 +34,7 @@ its owning code, the source wins and this index should be updated.
 | [rendering.md](rendering.md)                 | PGXP subpixel precision, widescreen/ultrawide, 60-240+ fps motion smoothing, and RGB24 transitions.     | `src/compat/psx/gpu/`, `src/games/bof3/`, `src/engine/platform/video/`, `src/engine/platform/window/` |
 | [virtual-disc.md](virtual-disc.md)           | Path-addressed disc adapter (`IDiscFileSystem`, `OpenFileDisc`) and EMI loads.                          | `src/compat/psx/cdrom/`                                                                               |
 | [retroachievements.md](retroachievements.md) | Optional offline RetroAchievements probe and integration boundaries.                                    | `src/engine/achievements/`                                                                            |
-| [scaling-balance.md](scaling-balance.md)     | Scaling curves, Dragon Tier monotonicity, crit catch-up, turn regen, and 392k-perm simulator data.      | `src/engine/scaling/`, `tools/balance_sim/`                                                           |
+| [scaling-balance.md](scaling-balance.md)     | Scaling curves, Dragon Tier monotonicity, crit catch-up, turn regen, and balance bounds.                | `src/engine/scaling/`                                                                                 |
 
 ## Building, testing, and measurement
 

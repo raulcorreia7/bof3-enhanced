@@ -28,7 +28,7 @@ public:
     static constexpr std::uint32_t kRingFrames = 16384U;
     static constexpr std::uint32_t kRingMask = kRingFrames - 1U;
     static constexpr std::uint32_t kChannels = 2U;
-    static constexpr std::uint32_t kFadeFrames = 64U;
+    static constexpr std::uint32_t kFadeFrames = 256U;
     static constexpr std::uint32_t kSourceRate = 44100U;
     static constexpr std::uint32_t kHighWaterHeadroom = 4096U;
     static constexpr std::size_t kCacheLine = 64U;

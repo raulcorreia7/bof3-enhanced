@@ -1229,6 +1229,11 @@ bool SimBattle::Queue(const runtime::BattlePreview& preview, std::string& error)
         error = "Select Rei for Weretiger.";
         return false;
     }
+    if (preview.ability == ABILITY_RESTORE_FORM && preview.encounter == BATTLE_ENC_GARY_MOGU)
+    {
+        error = "Restore Form requires a non-Whelp encounter (e.g. Sample 9, 47).";
+        return false;
+    }
     if ((preview.ability == ABILITY_RESTORE_FORM && !dragon) ||
         (preview.ability == ABILITY_ACCESSION && !dragon && preview.caster != PreviewCaster::Ryu))
     {
@@ -1480,6 +1485,13 @@ void SimBattle::AdvanceTurn(std::uint8_t enemy)
         return;
     }
     m_action = dragon && !transformed ? static_cast<int>(ABILITY_ACCESSION) : requested;
+    if (m_action == ABILITY_RESTORE_FORM &&
+        (s_BattleBattlerTemplates[0].header.flags & PARTY_MEMBER_FLAG_OCCUPIED) == 0)
+    {
+        core::Log::Error("sim", "Restore Form unavailable without a saved human battler template");
+        ReturnToField();
+        return;
+    }
     if (m_action == ABILITY_ACCESSION)
     {
         g_Battle.genes[0] = GENE_FLAME;

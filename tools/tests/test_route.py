@@ -280,13 +280,15 @@ class PreviewRouteTest(unittest.TestCase):
         wipe = route.load(route.ROUTES_DIR / "defend-wipe.txt")
         self.assertEqual(len([line for line in wipe.lines if line.words]), 400)
 
-    def test_spell_capture_plan_covers_all_228_abilities_and_19_auras(self):
+    def test_spell_capture_plan_covers_all_215_named_abilities_and_19_auras(self):
         plan = preview.build_spell_capture_plan(include_auras=True)
         abilities = [item for item in plan if item["kind"] == "ability"]
         auras = [item for item in plan if item["kind"] == "aura"]
-        self.assertEqual(len(abilities), 228)
+        self.assertEqual(len(abilities), 215)
         self.assertEqual(len(auras), 19)
+        self.assertTrue(all(not item["placeholder"] for item in abilities))
         by_id = {item["id"]: item for item in abilities}
+        self.assertNotIn(0, by_id)
         # Eye Beam (150): Gazer in Lighthouse Inside (area 77, encounter 28).
         self.assertEqual(by_id[150]["caster"], "Boss")
         self.assertEqual(by_id[150]["encounter_id"], 28)
@@ -296,6 +298,26 @@ class PreviewRouteTest(unittest.TestCase):
         self.assertEqual(by_id[151]["encounter_id"], 47)
         self.assertEqual(by_id[151]["area_id"], 165)
         self.assertNotEqual(by_id[151]["encounter_id"], 37)
+        # Weretiger (64): must resolve to Rei (required by SimBattle::Queue).
+        self.assertEqual(by_id[64]["caster"], "Rei")
+        # Head Cracker (128): Boss Shroom (encounter 54, area 119).
+        self.assertEqual(by_id[128]["caster"], "Boss")
+        self.assertEqual(by_id[128]["encounter_id"], 54)
+        self.assertEqual(by_id[128]["area_id"], 119)
+        # Paralyzer (139): Boss Chimera (encounter 50, area 197).
+        self.assertEqual(by_id[139]["caster"], "Boss")
+        self.assertEqual(by_id[139]["encounter_id"], 50)
+        self.assertEqual(by_id[139]["area_id"], 197)
+        # Snooze (152): Boss (not misrouted to Dragon).
+        self.assertEqual(by_id[152]["caster"], "Boss")
+        # Restore Form (217): Dragon in Sample 9 (encounter 47, area 165).
+        self.assertEqual(by_id[217]["caster"], "Dragon")
+        self.assertEqual(by_id[217]["encounter_id"], 47)
+        self.assertEqual(by_id[217]["area_id"], 165)
+        # Explicit --ids 0 includes it flagged as placeholder so runner marks it skipped.
+        explicit_zero = preview.build_spell_capture_plan(ids=[0])
+        self.assertEqual(len(explicit_zero), 1)
+        self.assertTrue(explicit_zero[0]["placeholder"])
 
     def test_media_analyze_shot_accepts_4bit_clut_credits_and_rejects_black(self):
         import struct
@@ -365,6 +387,27 @@ class PreviewRouteTest(unittest.TestCase):
         self.assertEqual(timing["cast_vblank"], 5100)
         self.assertEqual(timing["completed_vblank"], 5460)
 
+        # Long confirmed spell (War Shout 38: 920 ticks) must NOT be truncated at 720 ticks.
+        long_log = (
+            "INFO  sim  Cast ability=38 module=-1 encounter=47 actor=0 character=7 target=0 vblank=4088\n"
+            "INFO  sim  Completed ability=38 vblank=5008\n"
+        )
+        start, end, timing = preview.parse_spell_arc_window(
+            long_log, entry={"kind": "ability", "id": 38}, field_start=3650
+        )
+        self.assertEqual((start, end), (4028, 5032))
+        self.assertTrue(timing["matched_ability"])
+
+        # Transformation spell (Accession 151) gets +108 settle ticks past completion.
+        acc_log = (
+            "INFO  sim  Cast ability=151 module=-1 encounter=47 actor=0 character=7 target=0 vblank=4088\n"
+            "INFO  sim  Completed ability=151 vblank=4518\n"
+        )
+        start, end, _ = preview.parse_spell_arc_window(
+            acc_log, entry={"kind": "ability", "id": 151}, field_start=3650
+        )
+        self.assertEqual((start, end), (4028, 4626))
+
         # Missing Completed falls back to FALLBACK_ARC_VBLANKS safety cap.
         uncapped = "INFO  sim  Cast ability=150 module=-1 encounter=28 actor=3 character=7 target=0 vblank=4600\n"
         start, end, timing = preview.parse_spell_arc_window(
@@ -373,13 +416,28 @@ class PreviewRouteTest(unittest.TestCase):
         self.assertEqual((start, end), (4540, 5020))
         self.assertIsNone(timing["completed_vblank"])
 
-        # Reserved slot without Cast falls back cleanly.
+        # Reserved slot without Cast marks reserved_control=True.
         reserved = "INFO  sim  No animation for reserved slot 0\n"
         start, end, timing = preview.parse_spell_arc_window(
             reserved, entry={"kind": "ability", "id": 0}, field_start=3650
         )
         self.assertEqual((start, end), (4650, 5070))
         self.assertIsNone(timing["cast_vblank"])
+        self.assertFalse(timing["matched_ability"])
+        self.assertTrue(timing["reserved_control"])
+
+        # Wrong ability only (e.g. Accession 151 fired when 157 was requested) must NOT alias.
+        wrong_only = (
+            "INFO  sim  Cast ability=151 module=-1 encounter=47 actor=0 character=7 target=0 vblank=4400\n"
+            "INFO  sim  Completed ability=151 vblank=4900\n"
+        )
+        _, _, timing = preview.parse_spell_arc_window(
+            wrong_only, entry={"kind": "ability", "id": 157}, field_start=3650
+        )
+        self.assertIsNone(timing["cast_vblank"])
+        self.assertFalse(timing["matched_ability"])
+        self.assertFalse(timing["reserved_control"])
+        self.assertEqual(timing["observed_abilities"], [151])
 
         # Aura state transition.
         aura_log = "INFO  sim  Preview aura_applied status=1 flags=0 vblank=4300\n"
@@ -388,6 +446,75 @@ class PreviewRouteTest(unittest.TestCase):
         )
         self.assertEqual((start, end), (4270, 4600))
         self.assertEqual(timing["cast_vblank"], 4300)
+
+    def test_trim_arc_wav_aligns_tail_to_shot_window(self):
+        import struct
+        import wave
+
+        with tempfile.TemporaryDirectory() as tmp:
+            raw_wav = Path(tmp) / "raw.wav"
+            out_wav = Path(tmp) / "trimmed.wav"
+            # Simulate 484 boot VBlanks + 1010 post-restore VBlanks (ending at VBlank 4660).
+            total_vblanks = 1494
+            total_samples = round(total_vblanks * preview.SAMPLES_PER_VBLANK)
+            post_roll_samples = round(15 * preview.SAMPLES_PER_VBLANK)
+            clip_samples = round(303 * 2 * preview.SAMPLES_PER_VBLANK)
+            start_sample = total_samples - post_roll_samples - clip_samples
+            end_sample = total_samples - post_roll_samples
+
+            # Mark pre-shot with 1000, in-window with 12345, post-roll with 2000.
+            pcm = bytearray(total_samples * 4)
+            pre_pair = struct.pack("<hh", 1000, -1000)
+            mid_pair = struct.pack("<hh", 12345, -12345)
+            post_pair = struct.pack("<hh", 2000, -2000)
+            pcm[0 : start_sample * 4] = pre_pair * start_sample
+            pcm[start_sample * 4 : end_sample * 4] = mid_pair * clip_samples
+            pcm[end_sample * 4 : total_samples * 4] = post_pair * post_roll_samples
+
+            with wave.open(str(raw_wav), "wb") as dst:
+                dst.setnchannels(2)
+                dst.setsampwidth(2)
+                dst.setframerate(44100)
+                dst.writeframes(pcm)
+
+            ok, written = preview._trim_arc_wav(
+                raw_wav,
+                out_wav,
+                first_shot_vb=4040,
+                last_shot_vb=4644,
+                step=2,
+                frame_count=303,
+                end_run_vb=4660,
+            )
+            self.assertTrue(ok)
+            self.assertEqual(written, clip_samples)
+            with wave.open(str(out_wav), "rb") as trimmed:
+                self.assertEqual(trimmed.getnframes(), clip_samples)
+                frames = trimmed.readframes(clip_samples)
+            self.assertEqual(frames[:4], mid_pair)
+            self.assertEqual(frames[-4:], mid_pair)
+            self.assertNotIn(pre_pair, frames)
+            self.assertNotIn(post_pair, frames)
+
+            # Exact C++ sample-cursor slicing ignores pre-shot and post-roll completely.
+            out_exact = Path(tmp) / "trimmed_exact.wav"
+            ok_exact, exact_written = preview._trim_arc_wav(
+                raw_wav,
+                out_exact,
+                first_shot_vb=4040,
+                last_shot_vb=4644,
+                step=1,
+                frame_count=303,
+                end_run_vb=4660,
+                audio_frame_start=start_sample,
+                audio_frame_end=end_sample,
+            )
+            self.assertTrue(ok_exact)
+            self.assertEqual(exact_written, end_sample - start_sample)
+            with wave.open(str(out_exact), "rb") as exact_wav:
+                exact_frames = exact_wav.readframes(exact_written)
+            self.assertNotIn(pre_pair, exact_frames)
+            self.assertNotIn(post_pair, exact_frames)
 
 
 if __name__ == "__main__":

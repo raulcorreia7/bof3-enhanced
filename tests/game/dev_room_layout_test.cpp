@@ -1312,9 +1312,11 @@ TEST_CASE("dev room scripted encounter table matches canonical encounter_table.j
 
     yyjson_val* encounters = yyjson_obj_get(root_val, "encounters");
     CHECK(encounters != nullptr);
-    if (encounters == nullptr || yyjson_arr_size(encounters) != 55U || inc_rows.size() != 55U)
+    const std::size_t json_count = encounters != nullptr ? yyjson_arr_size(encounters) : 0U;
+    CHECK(json_count == 55U);
+    CHECK(inc_rows.size() == 55U);
+    if (encounters == nullptr || json_count != 55U || inc_rows.size() != 55U)
     {
-        CHECK(inc_rows.size() == 55U);
         yyjson_doc_free(doc);
         return;
     }

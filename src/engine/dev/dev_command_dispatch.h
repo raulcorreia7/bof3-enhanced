@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -37,6 +38,15 @@ struct DevScriptStep
     std::string command;
 };
 
+struct DevCommandRecord
+{
+    std::int64_t vblank = 0;
+    std::string id;
+    std::string command;
+    bool ok = true;
+    std::vector<ConsoleLine> lines;
+};
+
 [[nodiscard]] ConsoleRegistry BuildDevCommandRegistry(DevCommandCallbacks cb);
 
 [[nodiscard]] bool ParseDevScriptText(std::string_view text, std::vector<DevScriptStep>& out,
@@ -44,5 +54,14 @@ struct DevScriptStep
 
 [[nodiscard]] bool LoadDevScript(const std::filesystem::path& path, std::vector<DevScriptStep>& out,
                                  std::string& error);
+
+[[nodiscard]] bool ParseDevIpcLine(std::string_view line, std::string& id_out, std::string& cmd_out,
+                                   std::string& error_out);
+
+[[nodiscard]] std::string FormatDevIpcReply(std::string_view id, bool ok,
+                                            std::span<const ConsoleLine> lines);
+
+[[nodiscard]] std::string FormatDevReportJson(std::int64_t final_vblank,
+                                              std::span<const DevCommandRecord> records);
 
 } // namespace runtime

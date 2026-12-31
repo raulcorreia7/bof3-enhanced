@@ -5,6 +5,7 @@
 #include "engine/dev/dev_command_dispatch.h"
 #include "engine/dev/hot_reload.h"
 #include "engine/dev/inspector_model.h"
+#include "engine/diagnostics/audio_recorder.h"
 #include "engine/diagnostics/metrics.h"
 #include "engine/settings/options.h"
 #include "engine/settings/setting_text.h"
@@ -391,6 +392,60 @@ TEST_CASE("dev_command_dispatch executes unified commands and parses dev scripts
         CHECK(steps[1].command == "shot a");
     }
     CHECK_FALSE(runtime::ParseDevScriptText("wait nope\n", steps, error));
+
+    std::string id;
+    std::string cmd;
+    CHECK(runtime::ParseDevIpcLine(R"({"id":"req-1","cmd":"preset diorama"})", id, cmd, error));
+    CHECK(id == "req-1");
+    CHECK(cmd == "preset diorama");
+    CHECK(runtime::ParseDevIpcLine("status", id, cmd, error));
+    CHECK(id.empty());
+    CHECK(cmd == "status");
+    CHECK_FALSE(runtime::ParseDevIpcLine(R"({"id":"bad"})", id, cmd, error));
+
+    const std::vector<runtime::ConsoleLine> reply_lines{
+        {runtime::ConsoleSeverity::Success, "preset: diorama"}};
+    const std::string reply = runtime::FormatDevIpcReply("req-1", true, reply_lines);
+    CHECK(reply.find(R"("id":"req-1")") != std::string::npos);
+    CHECK(reply.find(R"("ok":true)") != std::string::npos);
+    CHECK(reply.find(R"("text":"preset: diorama")") != std::string::npos);
+
+    const std::vector<runtime::DevCommandRecord> records{{
+        .vblank = 120,
+        .id = "req-1",
+        .command = "preset diorama",
+        .ok = true,
+        .lines = reply_lines,
+    }};
+    const std::string report = runtime::FormatDevReportJson(240, records);
+    CHECK(report.find(R"("schema":1)") != std::string::npos);
+    CHECK(report.find(R"("final_vblank":240)") != std::string::npos);
+    CHECK(report.find(R"("total":1)") != std::string::npos);
+    CHECK(report.find(R"("errors":0)") != std::string::npos);
+
+    const char* argv[] = {"bof3-enhanced", "--dev-ipc", "--dev-report", "dev-report.json"};
+    const runtime::Options opts = runtime::ParseOptions(4, const_cast<char**>(argv));
+    CHECK(opts.parse_error.empty());
+    CHECK(opts.dev_ipc);
+    CHECK(opts.dev_report == "dev-report.json");
+
+    const fs::path dir = test_util::MakeTempDir("bof3-audio-cursor-test");
+    const fs::path wav = dir / "clip.wav";
+    runtime::AudioRecorder rec;
+    CHECK(rec.Open(wav));
+    CHECK(rec.FramesWritten() == 0U);
+    CHECK(rec.LastWriteFrames() == 0U);
+    const std::vector<std::int16_t> block1(1474U, 100);
+    rec.Write(block1);
+    CHECK(rec.FramesWritten() == 737U);
+    CHECK(rec.LastWriteFrames() == 737U);
+    const std::vector<std::int16_t> block2(1476U, 200);
+    rec.Write(block2);
+    CHECK(rec.FramesWritten() == 1475U);
+    CHECK(rec.LastWriteFrames() == 738U);
+    rec.Close();
+    std::error_code ec;
+    fs::remove_all(dir, ec);
 }
 
 } // namespace

@@ -6,7 +6,9 @@ import argparse
 import io
 import posixpath
 import re
+import shutil
 import struct
+import subprocess
 import sys
 import tarfile
 import tomllib
@@ -240,6 +242,56 @@ def verify_pe_bytes(data: bytes, label: str) -> list[str]:
 def verify_pe_binary(path: Path) -> list[str]:
     """Verify a PE32+ x86-64 binary on disk."""
     return verify_pe_bytes(path.read_bytes(), path.name)
+
+
+_GLIBC_RE = re.compile(r"GLIBC_(\d+\.\d+(?:\.\d+)?)")
+_ISA_LINE_RE = re.compile(r"(ISA needed:[^\n]+)")
+_ISA_HIGH_RE = re.compile(r"x86-64-v[234]")
+
+
+def version_tuple(ver: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in ver.split("."))
+
+
+def parse_max_glibc(version_info_text: str) -> str | None:
+    """Return the highest GLIBC_X.Y symbol version from readelf --version-info output."""
+    versions = _GLIBC_RE.findall(version_info_text)
+    return max(versions, key=version_tuple) if versions else None
+
+
+def parse_x86_isa(notes_text: str) -> tuple[str | None, bool]:
+    """Return (isa_line, requires_v2_or_higher) from readelf --notes output."""
+    match = _ISA_LINE_RE.search(notes_text)
+    line = match.group(1).strip() if match else None
+    return line, bool(_ISA_HIGH_RE.search(notes_text))
+
+
+def verify_elf_abi(binary: Path, *, glibc_max: str = "2.41") -> list[str]:
+    """Verify an ELF binary stays within the target GLIBC floor and baseline x86-64 ISA."""
+    if not shutil.which("readelf"):
+        return []
+    violations: list[str] = []
+    ver_proc = subprocess.run(
+        ["readelf", "--version-info", str(binary)],
+        capture_output=True,
+        text=True,
+        timeout=15,
+        check=False,
+    )
+    notes_proc = subprocess.run(
+        ["readelf", "--notes", str(binary)],
+        capture_output=True,
+        text=True,
+        timeout=15,
+        check=False,
+    )
+    max_glibc = parse_max_glibc(ver_proc.stdout + ver_proc.stderr)
+    if max_glibc is not None and version_tuple(max_glibc) > version_tuple(glibc_max):
+        violations.append(f"{binary.name}: requires GLIBC_{max_glibc} > GLIBC_{glibc_max}")
+    isa_line, too_high = parse_x86_isa(notes_proc.stdout + notes_proc.stderr)
+    if too_high:
+        violations.append(f"{binary.name}: requires newer x86-64 ISA ({isa_line})")
+    return violations
 
 
 def main(argv: list[str] | None = None) -> int:

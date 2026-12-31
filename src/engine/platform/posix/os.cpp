@@ -148,6 +148,23 @@ bool IsStderrTty()
     return isatty(STDERR_FILENO) != 0;
 }
 
+bool TryReadStdinChunk(std::string& out)
+{
+    struct pollfd pfd{.fd = STDIN_FILENO, .events = POLLIN, .revents = 0};
+    if (::poll(&pfd, 1, 0) <= 0 || (pfd.revents & POLLIN) == 0)
+    {
+        return false;
+    }
+    std::array<char, 512> chunk{};
+    const ssize_t n = ::read(STDIN_FILENO, chunk.data(), chunk.size());
+    if (n <= 0)
+    {
+        return false;
+    }
+    out.append(chunk.data(), static_cast<std::size_t>(n));
+    return true;
+}
+
 void InstallCrashHandlers(CrashHandlerFn handler)
 {
     detail::StoreCrashHandler(handler);
@@ -511,14 +528,14 @@ bool LaunchDetached(const std::filesystem::path& executable, const std::vector<s
     int pipe_fds[2] = {-1, -1};
     if (pipe(pipe_fds) != 0)
     {
-        SetProcessError(error_out, std::strerror(errno));
+        SetProcessError(error_out, std::generic_category().message(errno));
         return false;
     }
     (void)fcntl(pipe_fds[1], F_SETFD, FD_CLOEXEC);
     const pid_t pid = fork();
     if (pid < 0)
     {
-        SetProcessError(error_out, std::strerror(errno));
+        SetProcessError(error_out, std::generic_category().message(errno));
         (void)close(pipe_fds[0]);
         (void)close(pipe_fds[1]);
         return false;
@@ -536,7 +553,7 @@ bool LaunchDetached(const std::filesystem::path& executable, const std::vector<s
     int exec_errno = 0;
     if (ReadHelperExecError(pid, pipe_fds[0], exec_errno))
     {
-        SetProcessError(error_out, std::strerror(exec_errno));
+        SetProcessError(error_out, std::generic_category().message(exec_errno));
         return false;
     }
     return true;
@@ -549,14 +566,16 @@ bool LaunchHelperProcess(const std::filesystem::path& helper_exe,
     int pipe_fds[2] = {-1, -1};
     if (pipe(pipe_fds) != 0)
     {
-        error_out = std::format("cannot start the update helper: {}", std::strerror(errno));
+        error_out = std::format("cannot start the update helper: {}",
+                                std::generic_category().message(errno));
         return false;
     }
     (void)fcntl(pipe_fds[1], F_SETFD, FD_CLOEXEC);
     const pid_t pid = fork();
     if (pid < 0)
     {
-        error_out = std::format("cannot start the update helper: {}", std::strerror(errno));
+        error_out = std::format("cannot start the update helper: {}",
+                                std::generic_category().message(errno));
         (void)close(pipe_fds[0]);
         (void)close(pipe_fds[1]);
         return false;
@@ -569,7 +588,8 @@ bool LaunchHelperProcess(const std::filesystem::path& helper_exe,
     int exec_errno = 0;
     if (ReadHelperExecError(pid, pipe_fds[0], exec_errno))
     {
-        error_out = std::format("cannot start the update helper: {}", std::strerror(exec_errno));
+        error_out = std::format("cannot start the update helper: {}",
+                                std::generic_category().message(exec_errno));
         return false;
     }
     return true;

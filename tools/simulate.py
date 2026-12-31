@@ -716,6 +716,8 @@ def _run_golden_log_case(case: SimCase, binary: Path, disc: Path, case_dir: Path
     norm_lines: list[str] = []
     for line in raw.splitlines():
         s = re.sub(r"^[0-9:.]{12}  ", "", line)
+        if "  psyz    GPU adapter=" in s:
+            continue
         s = re.sub(r"disc image .*?\.(?:cue|iso|chd|bin)", "disc image PATH", s)
         s = re.sub(r"GPU driver=\S+.*$", "GPU driver=NAME", s)
         s = re.sub(r"Active renderer backend: .*$", "Active renderer backend: NAME", s)

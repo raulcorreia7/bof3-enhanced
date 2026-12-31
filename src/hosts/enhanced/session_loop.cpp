@@ -429,12 +429,124 @@ void ObserveVBlank(Session& app, const runtime::Machine& machine, const runtime:
     }
     app.observer.OnVBlank(vblank, machine.Frame().display_on);
     DumpDueVRAM(app, vblank);
-    if (!app.options.dev_cmds.empty() || !app.options.dev_script.empty())
+    if (!app.options.dev_cmds.empty() || !app.options.dev_script.empty() || app.options.dev_ipc ||
+        !app.options.dev_report.empty())
     {
         static bool s_loaded = false;
         static std::vector<runtime::DevScriptStep> s_steps;
         static std::size_t s_cursor = 0U;
         static std::int64_t s_next_vblank = 0;
+        static std::vector<runtime::DevCommandRecord> s_records;
+        static std::string s_ipc_buf;
+
+        const auto flush_report = [&](std::int64_t vb)
+        {
+            if (app.options.dev_report.empty())
+            {
+                return;
+            }
+            const std::string json = runtime::FormatDevReportJson(vb, s_records);
+            const std::vector<std::uint8_t> bytes(json.begin(), json.end());
+            (void)core::fs::WriteFileAtomic(app.options.dev_report, bytes);
+        };
+
+        const auto run_dev_cmd = [&](std::string_view id, std::string_view cmd, bool emit_ipc)
+        {
+            const auto reg = runtime::BuildDevCommandRegistry({
+                .status =
+                    [&]()
+                {
+                    const int area = app.game != nullptr && app.game->read_area != nullptr
+                                         ? static_cast<int>(app.game->read_area())
+                                         : -1;
+                    return std::format("vblank={} area={}", vblank, area);
+                },
+                .telemetry = [&]() -> std::string
+                {
+                    runtime::DevRoomDiagnostics diag{};
+                    const bool has_diag = app.game != nullptr &&
+                                          app.game->dev_room.diagnostics != nullptr &&
+                                          app.game->dev_room.diagnostics(diag);
+                    const int area = has_diag
+                                         ? diag.area
+                                         : (app.game != nullptr && app.game->read_area != nullptr
+                                                ? static_cast<int>(app.game->read_area())
+                                                : -1);
+                    return std::format(
+                        "{{\"vblank\":{},\"area\":{},\"mode\":{},\"scenario\":{},\"field\":{}}}",
+                        vblank, area, has_diag ? diag.mode : -1, has_diag ? diag.scenario : -1,
+                        has_diag && diag.field ? "true" : "false");
+                },
+                .set_preset =
+                    [&](std::string_view p)
+                {
+                    std::string err;
+                    return runtime::ApplySettingAssignment(
+                        app.settings, std::format("video.look_preset={}", p), &err);
+                },
+                .stage_area =
+                    [&](int area_id)
+                {
+                    return app.game != nullptr && app.game->dev_room.warp_area != nullptr &&
+                           app.game->dev_room.warp_area(area_id);
+                },
+                .stage_encounter =
+                    [&](int enc_id)
+                {
+                    return app.game != nullptr && app.game->dev_room.fight_encounter != nullptr &&
+                           app.game->dev_room.fight_encounter(enc_id);
+                },
+                .stage_room =
+                    [&](int room_id)
+                {
+                    return app.game != nullptr && app.game->dev_room.enter_room != nullptr &&
+                           app.game->dev_room.enter_room(room_id);
+                },
+                .take_shot =
+                    [&](std::string_view tag)
+                {
+                    const std::filesystem::path dir = app.options.out_dir.empty()
+                                                          ? std::filesystem::current_path()
+                                                          : app.options.out_dir;
+                    const std::filesystem::path path =
+                        dir / std::format("shot-{}-{}.png", tag, vblank);
+                    return platform::SaveCapturedFramePNG(path, true);
+                },
+            });
+            std::vector<runtime::ConsoleLine> lines;
+            runtime::ConsoleCommandContext ctx{.out = &lines, .developer_mode = true};
+            bool ok = reg.Execute(cmd, ctx);
+            for (const auto& line : lines)
+            {
+                if (line.severity == runtime::ConsoleSeverity::Error)
+                {
+                    ok = false;
+                }
+                core::Log::Info("dev", "{}", line.text);
+            }
+            if (emit_ipc)
+            {
+                const std::string reply = runtime::FormatDevIpcReply(id, ok, lines);
+                std::fwrite(reply.data(), 1U, reply.size(), stdout);
+                std::fputc('\n', stdout);
+                std::fflush(stdout);
+            }
+            s_records.push_back({
+                .vblank = vblank,
+                .id = std::string(id),
+                .command = std::string(cmd),
+                .ok = ok,
+                .lines = std::move(lines),
+            });
+            flush_report(vblank);
+            if (!emit_ipc && !ok)
+            {
+                core::Log::Error("dev", "dev command failed: {}", cmd);
+                ShutdownSession(app, 1, "dev command failed");
+                std::_Exit(1);
+            }
+        };
+
         if (!s_loaded)
         {
             s_loaded = true;
@@ -459,30 +571,43 @@ void ObserveVBlank(Session& app, const runtime::Machine& machine, const runtime:
             {
                 s_next_vblank = vblank + static_cast<std::int64_t>(s_steps[0].wait_vblanks);
             }
+            flush_report(vblank);
         }
         while (s_cursor < s_steps.size() && vblank >= s_next_vblank)
         {
-            const auto reg = runtime::BuildDevCommandRegistry({
-                .status = [&]() { return std::format("vblank={}", vblank); },
-                .set_preset =
-                    [&](std::string_view p)
-                {
-                    std::string err;
-                    return runtime::ApplySettingAssignment(
-                        app.settings, std::format("video.look_preset={}", p), &err);
-                },
-            });
-            std::vector<runtime::ConsoleLine> lines;
-            runtime::ConsoleCommandContext ctx{.out = &lines, .developer_mode = true};
-            (void)reg.Execute(s_steps[s_cursor].command, ctx);
-            for (const auto& line : lines)
-            {
-                core::Log::Info("dev", "{}", line.text);
-            }
+            run_dev_cmd("", s_steps[s_cursor].command, false);
             ++s_cursor;
             if (s_cursor < s_steps.size())
             {
                 s_next_vblank = vblank + static_cast<std::int64_t>(s_steps[s_cursor].wait_vblanks);
+            }
+        }
+        if (app.options.dev_ipc)
+        {
+            while (core::os::TryReadStdinChunk(s_ipc_buf))
+            {
+                std::size_t nl = std::string::npos;
+                while ((nl = s_ipc_buf.find('\n')) != std::string::npos)
+                {
+                    const std::string line = s_ipc_buf.substr(0U, nl);
+                    s_ipc_buf.erase(0U, nl + 1U);
+                    std::string id;
+                    std::string cmd;
+                    std::string err;
+                    if (runtime::ParseDevIpcLine(line, id, cmd, err))
+                    {
+                        run_dev_cmd(id, cmd, true);
+                    }
+                    else
+                    {
+                        std::vector<runtime::ConsoleLine> err_lines{
+                            {runtime::ConsoleSeverity::Error, err}};
+                        const std::string reply = runtime::FormatDevIpcReply(id, false, err_lines);
+                        std::fwrite(reply.data(), 1U, reply.size(), stdout);
+                        std::fputc('\n', stdout);
+                        std::fflush(stdout);
+                    }
+                }
             }
         }
     }

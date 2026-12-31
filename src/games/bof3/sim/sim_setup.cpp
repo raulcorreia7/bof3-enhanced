@@ -131,6 +131,11 @@ public:
             error = "preview_aura is outside the aura catalog";
             return false;
         }
+        if (m_setup.preview_aura >= 0 && m_setup.preview_encounter < 0)
+        {
+            // SimPreviewAura runs in Dauna Mine Encounter 1 (Gary & Mogu).
+            m_setup.preview_encounter = 1;
+        }
         if (m_setup.preview_ability > 0 && !SimPreviewAbilityValid(m_setup.preview_ability))
         {
             error = "Use a named action available in Dauna Mine or specify preview_caster and "

@@ -20,7 +20,6 @@ RELEASE_PRESET ?= $(HOST_RELEASE_PRESET)
 ASAN_PRESET ?= linux-x64-asan
 BENCH_PRESET ?= $(RELEASE_PRESET)
 PKG_PRESET := $(if $(findstring command line,$(origin PRESET)),$(PRESET),$(RELEASE_PRESET))
-HW_PRESET := $(or $(HW_PROFILE_PRESET),$(BENCH_PRESET))
 BUILD_DIR := build/$(PRESET)
 DEV_BUILD_DIR := build/linux-dev
 GAME_BIN := $(BUILD_DIR)/bin/bof3-enhanced$(EXE_EXT)

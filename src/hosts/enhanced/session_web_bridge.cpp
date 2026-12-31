@@ -72,7 +72,13 @@ std::string EscapeJsonString(std::string_view input)
 
 void WebSetPaused(int paused)
 {
+    const bool was_paused = s_web_ctrl.paused;
     s_web_ctrl.paused = (paused != 0);
+    if (auto* app = s_web_ctrl.session; app != nullptr && was_paused && !s_web_ctrl.paused)
+    {
+        app->Audio().Flush();
+        app->Audio().ArmSmoothRamp();
+    }
 }
 
 int WebIsPaused()
@@ -84,11 +90,24 @@ void WebReset()
 {
     s_web_ctrl.paused = false;
     s_web_ctrl.reset_requested = true;
+    if (auto* app = s_web_ctrl.session; app != nullptr)
+    {
+        app->Audio().Flush();
+        app->Audio().ArmSmoothRamp();
+    }
 }
 
 void WebSetTurbo(int factor)
 {
-    s_web_ctrl.turbo_factor = std::clamp(factor, 1, 4);
+    const int next = std::clamp(factor, 1, 4);
+    if (next != s_web_ctrl.turbo_factor)
+    {
+        s_web_ctrl.turbo_factor = next;
+        if (auto* app = s_web_ctrl.session; app != nullptr)
+        {
+            app->Audio().ArmSmoothRamp();
+        }
+    }
 }
 
 void WebSetMuted(int muted)
@@ -98,9 +117,19 @@ void WebSetMuted(int muted)
     {
         return;
     }
+    const bool was_muted = app->settings.muted || app->settings.mute_output;
     app->settings.muted = (muted != 0);
     app->settings.mute_output = (muted != 0);
     ApplyRuntimeSettings(*app, SessionAssistsLocked(*app), &app->Audio());
+    if (muted == 0 && (was_muted || app->Audio().Stats().ring_fill_ms > 160.0F))
+    {
+        app->Audio().Flush();
+        app->Audio().ArmSmoothRamp();
+    }
+    else if (muted == 0)
+    {
+        app->Audio().ArmSmoothRamp();
+    }
 }
 
 void WebSetVolume(float volume)

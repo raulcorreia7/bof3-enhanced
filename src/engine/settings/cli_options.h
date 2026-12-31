@@ -88,6 +88,8 @@ struct Options
     std::filesystem::path input_script;
     std::filesystem::path dev_script;
     std::vector<std::string> dev_cmds;
+    bool dev_ipc = false;
+    std::filesystem::path dev_report;
 
     bool headless = false;
     bool offscreen = false;

@@ -263,6 +263,8 @@ struct SessionObserver::Impl
         std::string at;
         std::int64_t vblank = 0;
         std::string path;
+        std::uint64_t audio_frame_start = 0U;
+        std::uint64_t audio_frame_end = 0U;
     };
 
     void RecordLoadedImage(const runtime::ProgramImage& image);
@@ -327,11 +329,21 @@ void SessionObserver::Impl::WriteShot(const core::clock::VBlankAnchor& anchor,
     const auto& present = options->shot_present;
     if (present ? WritePresentedPNG(path, *present) : platform::SaveCapturedFramePNG(path, true))
     {
+        std::uint64_t audio_start = 0U;
+        std::uint64_t audio_end = 0U;
+        if (audio_out != nullptr && audio_out->IsOpen())
+        {
+            audio_end = audio_out->FramesWritten();
+            const std::uint64_t last = audio_out->LastWriteFrames();
+            audio_start = audio_end >= last ? audio_end - last : 0U;
+        }
         shots.push_back({.at = anchor.event.empty()
                                    ? std::to_string(anchor.offset)
                                    : std::format("{}+{}", anchor.event, anchor.offset),
                          .vblank = vblank_now,
-                         .path = path.string()});
+                         .path = path.string(),
+                         .audio_frame_start = audio_start,
+                         .audio_frame_end = audio_end});
     }
 }
 
@@ -393,8 +405,10 @@ void SessionObserver::Start(const Options& options, std::span<const runtime::Pro
     std::filesystem::create_directories(options.out_dir, ec);
     impl.log = options.out_dir / "log.txt";
     (void)core::fs::OpenFile(impl.log, "wb");
-    if (std::freopen(impl.log.string().c_str(), "a", stdout) == nullptr ||
-        std::freopen(impl.log.string().c_str(), "a", stderr) == nullptr)
+    const bool ok_out =
+        options.dev_ipc || std::freopen(impl.log.string().c_str(), "a", stdout) != nullptr;
+    const bool ok_err = std::freopen(impl.log.string().c_str(), "a", stderr) != nullptr;
+    if (!ok_out || !ok_err)
     {
         impl.log.clear();
     }
@@ -601,9 +615,20 @@ void SessionObserver::Impl::WriteReportJSON(int status, const char* reason) cons
         {"artifacts",
          BuildReportArtifacts(
              log.string(), vram,
-             MapToTOMLArray(
-                 shots, [](const Shot& s)
-                 { return toml::table{{"at", s.at}, {"vblank", s.vblank}, {"path", s.path}}; }))},
+             MapToTOMLArray(shots,
+                            [](const Shot& s)
+                            {
+                                toml::table entry{
+                                    {"at", s.at}, {"vblank", s.vblank}, {"path", s.path}};
+                                if (s.audio_frame_end > 0U)
+                                {
+                                    entry.insert("audio_frame_start",
+                                                 static_cast<std::int64_t>(s.audio_frame_start));
+                                    entry.insert("audio_frame_end",
+                                                 static_cast<std::int64_t>(s.audio_frame_end));
+                                }
+                                return entry;
+                            }))},
     };
     const std::string json = core::toml::SerializeTableJson(report);
     if (const core::memory::UniqueFile out = core::fs::OpenFile(opts.report, "wb"))

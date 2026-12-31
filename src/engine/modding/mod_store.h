@@ -133,11 +133,11 @@ enum class PackTransferPhase : std::uint8_t
 [[nodiscard]] StoreActionResult
 InstallModFromBytes(const StorePackEntry& entry, std::span<const std::byte> data,
                     const std::filesystem::path& mods_dir,
-                    std::function<void(PackTransferPhase)> progress = {});
+                    const std::function<void(PackTransferPhase)>& progress = {});
 [[nodiscard]] StoreActionResult
 DownloadAndInstallMod(const StorePackEntry& entry, const std::filesystem::path& mods_dir,
                       const platform::net::ITransport* transport = nullptr,
-                      std::function<void(PackTransferPhase)> progress = {});
+                      const std::function<void(PackTransferPhase)>& progress = {});
 [[nodiscard]] StoreActionResult RemoveInstalledMod(std::string_view id,
                                                    const std::filesystem::path& mods_dir);
 

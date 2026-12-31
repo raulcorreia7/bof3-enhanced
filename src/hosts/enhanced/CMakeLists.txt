@@ -22,7 +22,7 @@ if(TARGET ui_screens AND ENHANCED_HAS_SDL)
     else()
         target_sources(app_session PRIVATE session_mods_stub.cpp)
     endif()
-    if(NOT BOF3_ANDROID_APP AND TARGET updater)
+    if(NOT BOF3_ANDROID_APP AND NOT EMSCRIPTEN AND TARGET updater)
         target_sources(app_session PRIVATE session_updater.cpp)
         target_link_libraries(app_session PRIVATE updater)
         target_compile_definitions(app_session PRIVATE BOF3_HAS_UPDATER=1)
@@ -84,7 +84,7 @@ endif()
 
 format_rescan_group(_bof3_psx_link psx psx_backend video_sdl host_io)
 
-if(NOT BOF3_ANDROID_APP AND TARGET updater)
+if(NOT BOF3_ANDROID_APP AND NOT EMSCRIPTEN AND TARGET updater)
     target_link_libraries(bof3-enhanced PRIVATE updater)
     target_compile_definitions(bof3-enhanced PRIVATE BOF3_HAS_UPDATER=1)
     add_library(

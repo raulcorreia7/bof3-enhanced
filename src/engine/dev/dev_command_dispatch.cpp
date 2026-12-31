@@ -431,4 +431,199 @@ bool LoadDevScript(const std::filesystem::path& path, std::vector<DevScriptStep>
     return ParseDevScriptText(text, out, error);
 }
 
+namespace
+{
+std::string EscapeJsonString(std::string_view text)
+{
+    std::string out;
+    out.reserve(text.size() + 4U);
+    for (const char ch : text)
+    {
+        switch (ch)
+        {
+        case '"':
+            out += "\\\"";
+            break;
+        case '\\':
+            out += "\\\\";
+            break;
+        case '\n':
+            out += "\\n";
+            break;
+        case '\r':
+            out += "\\r";
+            break;
+        case '\t':
+            out += "\\t";
+            break;
+        default:
+            if (static_cast<unsigned char>(ch) >= 0x20U)
+            {
+                out.push_back(ch);
+            }
+            break;
+        }
+    }
+    return out;
+}
+
+std::string_view SeverityName(ConsoleSeverity sev) noexcept
+{
+    switch (sev)
+    {
+    case ConsoleSeverity::Success:
+        return "success";
+    case ConsoleSeverity::Warn:
+        return "warn";
+    case ConsoleSeverity::Error:
+        return "error";
+    case ConsoleSeverity::Info:
+    default:
+        return "info";
+    }
+}
+
+bool ExtractJsonStringField(std::string_view json, std::string_view key, std::string& value_out)
+{
+    const std::string needle = std::format("\"{}\"", key);
+    std::size_t pos = json.find(needle);
+    if (pos == std::string_view::npos)
+    {
+        return false;
+    }
+    pos = json.find(':', pos + needle.size());
+    if (pos == std::string_view::npos)
+    {
+        return false;
+    }
+    pos = json.find('"', pos + 1U);
+    if (pos == std::string_view::npos)
+    {
+        return false;
+    }
+    ++pos;
+    std::string decoded;
+    while (pos < json.size())
+    {
+        const char ch = json[pos++];
+        if (ch == '\\' && pos < json.size())
+        {
+            const char esc = json[pos++];
+            switch (esc)
+            {
+            case 'n':
+                decoded.push_back('\n');
+                break;
+            case 'r':
+                decoded.push_back('\r');
+                break;
+            case 't':
+                decoded.push_back('\t');
+                break;
+            default:
+                decoded.push_back(esc);
+                break;
+            }
+            continue;
+        }
+        if (ch == '"')
+        {
+            value_out = std::move(decoded);
+            return true;
+        }
+        decoded.push_back(ch);
+    }
+    return false;
+}
+} // namespace
+
+bool ParseDevIpcLine(std::string_view line, std::string& id_out, std::string& cmd_out,
+                     std::string& error_out)
+{
+    id_out.clear();
+    cmd_out.clear();
+    error_out.clear();
+    const std::string_view trimmed = core::string::TrimAscii(line);
+    if (trimmed.empty())
+    {
+        error_out = "empty ipc line";
+        return false;
+    }
+    if (trimmed.front() == '{')
+    {
+        if (trimmed.back() != '}')
+        {
+            error_out = "unterminated json object";
+            return false;
+        }
+        (void)ExtractJsonStringField(trimmed, "id", id_out);
+        if (!ExtractJsonStringField(trimmed, "cmd", cmd_out) ||
+            core::string::TrimAscii(cmd_out).empty())
+        {
+            error_out = "missing non-empty \"cmd\" field";
+            return false;
+        }
+        return true;
+    }
+    cmd_out = std::string(trimmed);
+    return true;
+}
+
+std::string FormatDevIpcReply(std::string_view id, bool ok, std::span<const ConsoleLine> lines)
+{
+    std::string out = std::format("{{\"id\":\"{}\",\"ok\":{},\"lines\":[", EscapeJsonString(id),
+                                  ok ? "true" : "false");
+    for (std::size_t i = 0U; i < lines.size(); ++i)
+    {
+        if (i > 0U)
+        {
+            out.push_back(',');
+        }
+        out += std::format("{{\"severity\":\"{}\",\"text\":\"{}\"}}",
+                           SeverityName(lines[i].severity), EscapeJsonString(lines[i].text));
+    }
+    out += "]}";
+    return out;
+}
+
+std::string FormatDevReportJson(std::int64_t final_vblank,
+                                std::span<const DevCommandRecord> records)
+{
+    std::size_t errors = 0U;
+    for (const auto& rec : records)
+    {
+        if (!rec.ok)
+        {
+            ++errors;
+        }
+    }
+    std::string out =
+        std::format("{{\"schema\":1,\"final_vblank\":{},\"total\":{},\"errors\":{},\"commands\":[",
+                    final_vblank, records.size(), errors);
+    for (std::size_t i = 0U; i < records.size(); ++i)
+    {
+        const auto& rec = records[i];
+        if (i > 0U)
+        {
+            out.push_back(',');
+        }
+        out += std::format("{{\"vblank\":{},\"id\":\"{}\",\"cmd\":\"{}\",\"ok\":{},\"lines\":[",
+                           rec.vblank, EscapeJsonString(rec.id), EscapeJsonString(rec.command),
+                           rec.ok ? "true" : "false");
+        for (std::size_t j = 0U; j < rec.lines.size(); ++j)
+        {
+            if (j > 0U)
+            {
+                out.push_back(',');
+            }
+            out += std::format("{{\"severity\":\"{}\",\"text\":\"{}\"}}",
+                               SeverityName(rec.lines[j].severity),
+                               EscapeJsonString(rec.lines[j].text));
+        }
+        out += "]}";
+    }
+    out += "]}\n";
+    return out;
+}
+
 } // namespace runtime

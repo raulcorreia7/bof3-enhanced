@@ -128,6 +128,10 @@ struct SessionUpdater::Impl
 
     void EnsureWorkerLocked()
     {
+        if constexpr (!core::kSupportsBackgroundThreads)
+        {
+            return;
+        }
         if (worker.joinable())
         {
             return;

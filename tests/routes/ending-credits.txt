@@ -18,8 +18,8 @@ step "Run through all 345 credits lines and trailing Presented by fade"
 wait vblanks 8600
 shot ending_credits_late
 
-step "Epilogue emblem and exit confirm"
-wait vblanks 2400
+step "Wait into the Fin epilogue screen (VBlank ~28300) and confirm"
+wait vblanks 13000
 shot ending_epilogue
 tap cross
 wait vblanks 240

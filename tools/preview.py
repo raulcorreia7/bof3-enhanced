@@ -1028,11 +1028,20 @@ VALID_PREVIEW_CASTERS = (
 
 
 def _resolve_preview_caster(ability: dict) -> str:
+    aid = int(ability["id"])
+    enum_name = str(ability.get("enum_name", ""))
+    # Special caster rules enforced by SimBattle::Queue (sim_save.cpp).
+    if aid == 64 or enum_name == "ABILITY_WERETIGER":
+        return "Rei"
+    if aid == 217 or enum_name == "ABILITY_RESTORE_FORM":
+        return "Dragon"
+    if enum_name in {"ABILITY_HEAD_CRACKER", "ABILITY_PARALYZER", "ABILITY_NUE_STOMP"}:
+        return "Boss"
     source = str(ability.get("source", ""))
     casters = [str(c) for c in ability.get("authentic_casters", [])]
     if source == "enemy_only":
         return "Boss"
-    if source == "dragon" and int(ability["id"]) != 151:
+    if source == "dragon" and aid != 151:
         return "Dragon"
     for raw in casters:
         base = raw.split("(", 1)[0].strip()
@@ -1061,10 +1070,19 @@ def _load_preview_auras() -> list[dict]:
     ]
 
 
+def _is_placeholder_ability(item: dict) -> bool:
+    aid = int(item["id"])
+    return (
+        aid == 0
+        or str(item.get("source", "")).strip().lower() == "placeholder"
+        or not str(item.get("name", "")).strip()
+    )
+
+
 def build_spell_capture_plan(
     *, ids: list[int] | None = None, include_auras: bool = False
 ) -> list[dict]:
-    """Build the canonical 228-spell (+ optional 19-aura) capture plan from encounter_table.json."""
+    """Build the canonical 215-spell (+ optional 19-aura) capture plan from encounter_table.json."""
     table = json.loads(ENCOUNTER_TABLE_PATH.read_text(encoding="utf-8"))
     abilities_list = table.get("abilities", [])
     encounters_by_id = {int(e["id"]): e for e in table.get("encounters", [])}
@@ -1072,6 +1090,9 @@ def build_spell_capture_plan(
     plan: list[dict] = []
     for item in abilities_list:
         aid = int(item["id"])
+        placeholder = _is_placeholder_ability(item)
+        if wanted is None and placeholder:
+            continue
         if wanted is not None and aid not in wanted:
             continue
         enc_id = int(
@@ -1092,6 +1113,7 @@ def build_spell_capture_plan(
                 "name": name,
                 "slug": f"{aid:03d}-{slug}",
                 "source": str(item.get("source", "")),
+                "placeholder": placeholder,
                 "caster": _resolve_preview_caster(item),
                 "encounter_id": enc_id,
                 "area_id": area_id,
@@ -1102,18 +1124,81 @@ def build_spell_capture_plan(
     return plan
 
 
+NTSC_VBLANK_HZ = 53693175 / (3413 * 263)
+SAMPLES_PER_VBLANK = 44100 * 3413 * 263 / 53693175
+
+
+def _trim_arc_wav(
+    audio_wav: Path,
+    out_wav: Path,
+    *,
+    first_shot_vb: int,
+    last_shot_vb: int,
+    step: int,
+    frame_count: int,
+    end_run_vb: int,
+    audio_frame_start: int | None = None,
+    audio_frame_end: int | None = None,
+) -> tuple[bool, int]:
+    """Slice engine WAV by exact C++ shot sample cursors (or tail-aligned fallback)."""
+    if not audio_wav.is_file() or audio_wav.stat().st_size <= 44:
+        return False, 0
+    with wave.open(str(audio_wav), "rb") as src:
+        if src.getnchannels() != 2 or src.getsampwidth() != 2 or src.getframerate() != 44100:
+            raise ValueError("Unexpected game audio format")
+        total_frames = src.getnframes()
+        if (
+            audio_frame_start is not None
+            and audio_frame_end is not None
+            and audio_frame_end > audio_frame_start
+        ):
+            start_sample = max(0, audio_frame_start)
+            extra = round(max(0, step - 1) * SAMPLES_PER_VBLANK)
+            end_sample = min(total_frames, audio_frame_end + extra)
+            clip_samples = end_sample - start_sample
+        else:
+            post_roll_vblanks = max(0, end_run_vb - (last_shot_vb + step - 1))
+            end_sample = total_frames - round(post_roll_vblanks * SAMPLES_PER_VBLANK)
+            span_vblanks = max(frame_count * step, (last_shot_vb - first_shot_vb) + step)
+            clip_samples = round(span_vblanks * SAMPLES_PER_VBLANK)
+            if end_sample < clip_samples:
+                raise ValueError(
+                    f"Recorded audio ({total_frames} frames) shorter than shot window ({clip_samples})"
+                )
+            start_sample = end_sample - clip_samples
+        if clip_samples <= 0 or start_sample + clip_samples > total_frames:
+            raise ValueError(
+                f"Invalid audio slice [{start_sample}:{start_sample + clip_samples}] for {total_frames}"
+            )
+        src.setpos(start_sample)
+        pcm = src.readframes(clip_samples)
+        if len(pcm) != clip_samples * 4:
+            raise ValueError("Incomplete stereo recording")
+        if not any(pcm):
+            return False, 0
+        with wave.open(str(out_wav), "wb") as dst:
+            dst.setparams(src.getparams())
+            dst.writeframes(pcm)
+    return True, clip_samples
+
+
 def _encode_arc_media(
     frame_dir: Path,
     audio_wav: Path,
     mp4_out: Path,
     webp_out: Path,
     *,
-    fps: int,
+    step: int,
+    end_run_vb: int,
+    audio_frame_start: int | None = None,
+    audio_frame_end: int | None = None,
 ) -> tuple[bool, int]:
-    """Encode sequential PNGs + real engine WAV into +faststart H.264/AAC MP4 + lossless VP8L peak."""
+    """Encode sequential PNGs + exact shot-aligned WAV into +faststart H.264/AAC MP4 + VP8L."""
     frames = sorted(frame_dir.glob("shot-*.png"), key=lambda p: int(p.stem.split("-")[-1]))
     if not frames:
         raise ValueError(f"No spell capture frames emitted in {frame_dir}")
+    first_shot_vb = int(frames[0].stem.split("-")[-1])
+    last_shot_vb = int(frames[-1].stem.split("-")[-1])
     seq_dir = frame_dir / "seq"
     seq_dir.mkdir(exist_ok=True)
     for idx, src_png in enumerate(frames):
@@ -1122,19 +1207,34 @@ def _encode_arc_media(
     mp4_out.parent.mkdir(parents=True, exist_ok=True)
     webp_out.parent.mkdir(parents=True, exist_ok=True)
 
-    has_audio = audio_wav.is_file() and audio_wav.stat().st_size > 44
+    trimmed_wav = frame_dir / "trimmed.wav"
+    has_audio, clip_samples = _trim_arc_wav(
+        audio_wav,
+        trimmed_wav,
+        first_shot_vb=first_shot_vb,
+        last_shot_vb=last_shot_vb,
+        step=step,
+        frame_count=len(frames),
+        end_run_vb=end_run_vb,
+        audio_frame_start=audio_frame_start,
+        audio_frame_end=audio_frame_end,
+    )
+    if has_audio and clip_samples > 0:
+        exact_fps = f"{len(frames) * 44100.0 / clip_samples:.6f}"
+    else:
+        exact_fps = f"{NTSC_VBLANK_HZ / step:.6f}"
     ff_cmd = [
         "ffmpeg",
         "-y",
         "-loglevel",
         "error",
         "-framerate",
-        str(fps),
+        exact_fps,
         "-i",
         str(seq_dir / "f%04d.png"),
     ]
     if has_audio:
-        ff_cmd.extend(["-i", str(audio_wav), "-c:a", "aac", "-b:a", "96k", "-shortest"])
+        ff_cmd.extend(["-i", str(trimmed_wav), "-c:a", "aac", "-b:a", "96k"])
     else:
         ff_cmd.append("-an")
     ff_cmd.extend(
@@ -1142,9 +1242,13 @@ def _encode_arc_media(
             "-c:v",
             "libx264",
             "-preset",
-            "medium",
+            "slow",
             "-crf",
             "20",
+            "-maxrate",
+            "4500k",
+            "-bufsize",
+            "9000k",
             "-pix_fmt",
             "yuv420p",
             "-movflags",
@@ -1165,6 +1269,8 @@ def _encode_arc_media(
             "libwebp",
             "-lossless",
             "1",
+            "-compression_level",
+            "6",
             str(webp_out),
         ],
         check=True,
@@ -1178,8 +1284,10 @@ _RE_AURA_APPLIED = re.compile(r"Preview aura_applied\b.*\bvblank=(\d+)")
 
 LEAD_IN_VBLANKS = 60
 SETTLE_TAIL_VBLANKS = 24
+TRANSFORM_SETTLE_TAIL_VBLANKS = 108
 MIN_ARC_VBLANKS = 240
 MAX_ARC_VBLANKS = 720
+MAX_CONFIRMED_ARC_VBLANKS = 1800
 FALLBACK_ARC_VBLANKS = 420
 AURA_LEAD_IN_VBLANKS = 30
 AURA_DURATION_VBLANKS = 300
@@ -1188,7 +1296,7 @@ PROBE_CAP_VBLANKS = 3000
 
 def parse_spell_arc_window(
     log_text: str, *, entry: dict, field_start: int
-) -> tuple[int, int, dict[str, int | None]]:
+) -> tuple[int, int, dict[str, object]]:
     """Derive synchronized Before -> During -> After VBlank bounds from live battle state logs."""
     if entry["kind"] == "aura":
         match = _RE_AURA_APPLIED.search(log_text)
@@ -1204,6 +1312,9 @@ def parse_spell_arc_window(
                     "completed_vblank": None,
                     "start_vblank": start_vb,
                     "end_vblank": end_vb,
+                    "matched_ability": True,
+                    "reserved_control": False,
+                    "observed_abilities": [],
                 },
             )
         start_vb, end_vb = field_start + 900, field_start + 1260
@@ -1215,15 +1326,19 @@ def parse_spell_arc_window(
                 "completed_vblank": None,
                 "start_vblank": start_vb,
                 "end_vblank": end_vb,
+                "matched_ability": False,
+                "reserved_control": False,
+                "observed_abilities": [],
             },
         )
 
     requested = int(entry["id"])
     casts = [(int(m.group(1)), int(m.group(2))) for m in _RE_CAST.finditer(log_text)]
     completed = [(int(m.group(1)), int(m.group(2))) for m in _RE_COMPLETED.finditer(log_text)]
+    observed = [ab for ab, _ in casts]
     exact_casts = [(ab, vb) for ab, vb in casts if ab == requested]
-    chosen = exact_casts[0] if exact_casts else (casts[-1] if casts else None)
-    if chosen is None:
+    if not exact_casts:
+        reserved = f"No animation for reserved slot {requested}" in log_text
         start_vb, end_vb = field_start + 1000, field_start + 1420
         return (
             start_vb,
@@ -1233,19 +1348,22 @@ def parse_spell_arc_window(
                 "completed_vblank": None,
                 "start_vblank": start_vb,
                 "end_vblank": end_vb,
+                "matched_ability": False,
+                "reserved_control": reserved,
+                "observed_abilities": observed,
             },
         )
 
-    cast_ab, cast_vb = chosen
+    cast_ab, cast_vb = exact_casts[0]
     done_matches = [vb for ab, vb in completed if ab == cast_ab and vb >= cast_vb]
     done_vb = done_matches[0] if done_matches else None
     start_vb = max(field_start + 30, cast_vb - LEAD_IN_VBLANKS)
-    raw_end = (
-        max(done_vb + SETTLE_TAIL_VBLANKS, cast_vb + MIN_ARC_VBLANKS)
-        if done_vb is not None
-        else cast_vb + FALLBACK_ARC_VBLANKS
-    )
-    end_vb = min(start_vb + MAX_ARC_VBLANKS, raw_end)
+    tail = TRANSFORM_SETTLE_TAIL_VBLANKS if requested == 151 else SETTLE_TAIL_VBLANKS
+    if done_vb is not None:
+        raw_end = max(done_vb + tail, cast_vb + MIN_ARC_VBLANKS)
+        end_vb = min(start_vb + MAX_CONFIRMED_ARC_VBLANKS, raw_end)
+    else:
+        end_vb = min(start_vb + MAX_ARC_VBLANKS, cast_vb + FALLBACK_ARC_VBLANKS)
     return (
         start_vb,
         end_vb,
@@ -1254,8 +1372,169 @@ def parse_spell_arc_window(
             "completed_vblank": done_vb,
             "start_vblank": start_vb,
             "end_vblank": end_vb,
+            "matched_ability": True,
+            "reserved_control": False,
+            "observed_abilities": observed,
         },
     )
+
+
+def _write_spell_setup(setup_path: Path, entry: dict) -> None:
+    if entry["kind"] == "aura":
+        setup_path.write_text(f"preview_aura = {entry['id']}\n", encoding="utf-8")
+    else:
+        loop_line = "preview_loop = true\n" if int(entry["id"]) == 151 else ""
+        setup_path.write_text(
+            f"preview_ability = {entry['id']}\n"
+            f'preview_caster = "{entry["caster"]}"\n'
+            f"preview_encounter = {entry['encounter_id']}\n"
+            f"{loop_line}",
+            encoding="utf-8",
+        )
+
+
+def _probe_spell_arc(
+    args: argparse.Namespace, card: Path, seed_before: Path, entry: dict
+) -> tuple[int, int, dict[str, object]]:
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp)
+        (work / "config").mkdir()
+        saves = work / "saves"
+        saves.mkdir()
+        shutil.copy2(card, saves / "card1.mcr")
+        setup_path = work / "setup.toml"
+        _write_spell_setup(setup_path, entry)
+        probe_end = FIELD_START + PROBE_CAP_VBLANKS
+        route_path = work / "route.txt"
+        route_path.write_text(f"wait vblanks {probe_end + 60}\n", encoding="utf-8")
+        probe_log = work / "probe.log"
+        run(
+            [
+                str(args.binary),
+                "--disc",
+                str(args.disc),
+                "--fast-cd-load",
+                "--unthrottled",
+                "--headless",
+                "--mute-audio",
+                "--vanilla",
+                "--save-dir",
+                str(saves),
+                "--load-snapshot",
+                str(seed_before),
+                "--sim-setup",
+                str(setup_path),
+                "--input",
+                str(route_path),
+                "--frames",
+                str(probe_end),
+                "--log-file",
+                str(probe_log),
+            ],
+            work,
+        )
+        text = (
+            probe_log.read_text(encoding="utf-8", errors="replace") if probe_log.is_file() else ""
+        )
+        return parse_spell_arc_window(text, entry=entry, field_start=FIELD_START)
+
+
+def _render_spell_side(
+    args: argparse.Namespace,
+    card: Path,
+    seed: Path,
+    entry: dict,
+    *,
+    side: str,
+    vanilla: bool,
+    after_preset: str,
+    start_vb: int,
+    end_vb: int,
+    step: int,
+    size: str,
+    out_dir: Path,
+) -> dict:
+    slug = entry["slug"]
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp)
+        (work / "config").mkdir()
+        saves = work / "saves"
+        saves.mkdir()
+        shutil.copy2(card, saves / "card1.mcr")
+        setup_path = work / "setup.toml"
+        _write_spell_setup(setup_path, entry)
+        route_path = work / "route.txt"
+        route_path.write_text(f"wait vblanks {end_vb + 60}\n", encoding="utf-8")
+        audio_wav = work / "audio.wav"
+        cmd = [
+            str(args.binary),
+            "--disc",
+            str(args.disc),
+            "--fast-cd-load",
+            "--unthrottled",
+            "--offscreen",
+            "--mute-audio",
+            "--audio-out",
+            str(audio_wav),
+            "--out",
+            str(work),
+            "--save-dir",
+            str(saves),
+            "--load-snapshot",
+            str(seed),
+            "--sim-setup",
+            str(setup_path),
+            "--input",
+            str(route_path),
+            "--frames",
+            str(end_vb + 16),
+            "--shot",
+            f"{start_vb}..{end_vb}:{step}",
+            "--shot-present",
+            size,
+        ]
+        if vanilla:
+            cmd.append("--vanilla")
+        else:
+            cmd.extend(["--preset", after_preset])
+            if args.shader_dir:
+                cmd.extend(["--shader-dir", str(args.shader_dir)])
+        run(cmd, work)
+        report = json.loads((work / "report.json").read_text(encoding="utf-8"))
+        if report.get("status") != 0:
+            raise ValueError(
+                f"Spell capture {slug} ({side}) ended with status {report.get('status')}"
+            )
+        end_run_vb = int(report["vblanks"])
+        shot_records = report.get("artifacts", {}).get("shots", [])
+        audio_start = (
+            int(shot_records[0]["audio_frame_start"])
+            if shot_records and "audio_frame_start" in shot_records[0]
+            else None
+        )
+        audio_end = (
+            int(shot_records[-1]["audio_frame_end"])
+            if shot_records and "audio_frame_end" in shot_records[-1]
+            else None
+        )
+        mp4_rel = f"{side}/{slug}.mp4"
+        webp_rel = f"{side}/{slug}.webp"
+        has_audio, mp4_bytes = _encode_arc_media(
+            work,
+            audio_wav,
+            out_dir / mp4_rel,
+            out_dir / webp_rel,
+            step=step,
+            end_run_vb=end_run_vb,
+            audio_frame_start=audio_start,
+            audio_frame_end=audio_end,
+        )
+        return {
+            "video": mp4_rel,
+            "still": webp_rel,
+            "hasAudio": has_audio,
+            "bytes": mp4_bytes,
+        }
 
 
 def capture_all_spells(args: argparse.Namespace) -> dict:
@@ -1267,6 +1546,8 @@ def capture_all_spells(args: argparse.Namespace) -> dict:
     out_dir = args.out.resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
     after_preset = args.after_preset or "diorama"
+    before_preset = getattr(args, "before_preset", "") or ""
+    three_plane = bool(before_preset) and before_preset != "vanilla"
     size = f"{args.width}x{args.height}"
     fps = max(15, min(60, int(args.fps)))
     step = max(1, 60 // fps)
@@ -1313,131 +1594,72 @@ def capture_all_spells(args: argparse.Namespace) -> dict:
             )
             return snap
 
+        if three_plane:
+            planes = [
+                ("vanilla", True, "vanilla"),
+                ("before", False, before_preset),
+                ("after", False, after_preset),
+            ]
+        else:
+            planes = [
+                ("before", True, "vanilla"),
+                ("after", False, after_preset),
+            ]
         seeds = {
-            "before": make_seed("before", ["--vanilla"]),
-            "after": make_seed("after", ["--preset", after_preset]),
+            side: make_seed(side, ["--vanilla"] if is_van else ["--preset", preset])
+            for side, is_van, preset in planes
         }
-
-        def _write_setup(setup_path: Path, entry: dict) -> None:
-            if entry["kind"] == "aura":
-                setup_path.write_text(f"preview_aura = {entry['id']}\n", encoding="utf-8")
-            else:
-                setup_path.write_text(
-                    f"preview_ability = {entry['id']}\n"
-                    f'preview_caster = "{entry["caster"]}"\n'
-                    f"preview_encounter = {entry['encounter_id']}\n",
-                    encoding="utf-8",
-                )
-
-        def _probe_arc(entry: dict) -> tuple[int, int, dict[str, int | None]]:
-            with tempfile.TemporaryDirectory() as tmp:
-                work = Path(tmp)
-                (work / "config").mkdir()
-                saves = work / "saves"
-                saves.mkdir()
-                shutil.copy2(card, saves / "card1.mcr")
-                setup_path = work / "setup.toml"
-                _write_setup(setup_path, entry)
-                probe_end = FIELD_START + PROBE_CAP_VBLANKS
-                route_path = work / "route.txt"
-                route_path.write_text(f"wait vblanks {probe_end + 60}\n", encoding="utf-8")
-                probe_log = work / "probe.log"
-                run(
-                    [
-                        str(args.binary),
-                        "--disc",
-                        str(args.disc),
-                        "--fast-cd-load",
-                        "--unthrottled",
-                        "--headless",
-                        "--mute-audio",
-                        "--vanilla",
-                        "--save-dir",
-                        str(saves),
-                        "--load-snapshot",
-                        str(seeds["before"]),
-                        "--sim-setup",
-                        str(setup_path),
-                        "--input",
-                        str(route_path),
-                        "--frames",
-                        str(probe_end),
-                        "--log-file",
-                        str(probe_log),
-                    ],
-                    work,
-                )
-                text = (
-                    probe_log.read_text(encoding="utf-8", errors="replace")
-                    if probe_log.is_file()
-                    else ""
-                )
-                return parse_spell_arc_window(text, entry=entry, field_start=FIELD_START)
+        probe_seed = seeds["vanilla"] if three_plane else seeds["before"]
 
         def run_one(entry: dict) -> dict:
             slug = entry["slug"]
-            start_vb, end_vb, timing = _probe_arc(entry)
-            results: dict[str, dict] = {}
-            for side, vanilla in (("before", True), ("after", False)):
-                with tempfile.TemporaryDirectory() as tmp:
-                    work = Path(tmp)
-                    (work / "config").mkdir()
-                    saves = work / "saves"
-                    saves.mkdir()
-                    shutil.copy2(card, saves / "card1.mcr")
-                    setup_path = work / "setup.toml"
-                    _write_setup(setup_path, entry)
-                    route_path = work / "route.txt"
-                    route_path.write_text(f"wait vblanks {end_vb + 60}\n", encoding="utf-8")
-                    audio_wav = work / "audio.wav"
-                    cmd = [
-                        str(args.binary),
-                        "--disc",
-                        str(args.disc),
-                        "--fast-cd-load",
-                        "--unthrottled",
-                        "--offscreen",
-                        "--mute-audio",
-                        "--audio-out",
-                        str(audio_wav),
-                        "--save-dir",
-                        str(saves),
-                        "--load-snapshot",
-                        str(seeds[side]),
-                        "--sim-setup",
-                        str(setup_path),
-                        "--input",
-                        str(route_path),
-                        "--frames",
-                        str(end_vb + 16),
-                        "--shot",
-                        f"{start_vb}..{end_vb}:{step}",
-                        "--shot-present",
-                        size,
-                    ]
-                    if vanilla:
-                        cmd.append("--vanilla")
-                    else:
-                        cmd.extend(["--preset", after_preset])
-                        if args.shader_dir:
-                            cmd.extend(["--shader-dir", str(args.shader_dir)])
-                    run(cmd, work)
-                    mp4_rel = f"{side}/{slug}.mp4"
-                    webp_rel = f"{side}/{slug}.webp"
-                    has_audio, mp4_bytes = _encode_arc_media(
-                        work,
-                        audio_wav,
-                        out_dir / mp4_rel,
-                        out_dir / webp_rel,
-                        fps=fps,
-                    )
-                    results[side] = {
-                        "video": mp4_rel,
-                        "still": webp_rel,
-                        "hasAudio": has_audio,
-                        "bytes": mp4_bytes,
-                    }
-            return {
+            if entry.get("placeholder"):
+                return {
+                    "id": slug,
+                    "kind": entry["kind"],
+                    "ability_id": entry["id"],
+                    "title": entry["name"],
+                    "skipped": True,
+                    "skip_reason": "reserved_placeholder",
+                }
+            start_vb, end_vb, timing = _probe_spell_arc(args, card, probe_seed, entry)
+            if entry["kind"] == "aura" and not timing["matched_ability"]:
+                raise ValueError(
+                    f"Aura {entry['id']} ({entry['name']}) never logged Preview aura_applied "
+                    f"within {PROBE_CAP_VBLANKS} VBlanks"
+                )
+            if entry["kind"] == "ability" and timing["reserved_control"]:
+                return {
+                    "id": slug,
+                    "kind": entry["kind"],
+                    "ability_id": entry["id"],
+                    "title": entry["name"],
+                    "skipped": True,
+                    "skip_reason": "reserved_no_animation",
+                }
+            if entry["kind"] == "ability" and not timing["matched_ability"]:
+                raise ValueError(
+                    f"Spell {entry['id']} ({entry['name']}) did not cast within "
+                    f"{PROBE_CAP_VBLANKS} VBlanks (observed casts: {timing['observed_abilities']})"
+                )
+            results = {
+                side: _render_spell_side(
+                    args,
+                    card,
+                    seeds[side],
+                    entry,
+                    side=side,
+                    vanilla=is_van,
+                    after_preset=preset,
+                    start_vb=start_vb,
+                    end_vb=end_vb,
+                    step=step,
+                    size=size,
+                    out_dir=out_dir,
+                )
+                for side, is_van, preset in planes
+            }
+            record = {
                 "id": slug,
                 "kind": entry["kind"],
                 "ability_id": entry["id"],
@@ -1453,12 +1675,16 @@ def capture_all_spells(args: argparse.Namespace) -> dict:
                 "after": results["after"]["still"],
                 "before_video": results["before"]["video"],
                 "after_video": results["after"]["video"],
-                "hasAudio": bool(results["before"]["hasAudio"] and results["after"]["hasAudio"]),
-                "beforePreset": "vanilla",
+                "hasAudio": all(r["hasAudio"] for r in results.values()),
+                "beforePreset": before_preset if three_plane else "vanilla",
                 "afterPreset": after_preset,
                 "width": args.width,
                 "height": args.height,
             }
+            if three_plane:
+                record["vanilla"] = results["vanilla"]["still"]
+                record["vanilla_video"] = results["vanilla"]["video"]
+            return record
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
             entries = list(pool.map(run_one, plan))
@@ -1470,7 +1696,9 @@ def capture_all_spells(args: argparse.Namespace) -> dict:
         "title": args.title or "Full-Arc Spell & Aura Capture",
         "width": args.width,
         "height": args.height,
-        "presets": ["vanilla", after_preset],
+        "presets": ["vanilla", before_preset, after_preset]
+        if three_plane
+        else ["vanilla", after_preset],
         "entries": entries,
     }
     pack_path = out_dir / "pack-input.json"
@@ -1515,6 +1743,11 @@ def main():
         "--include-auras",
         action="store_true",
         help="Also capture all 19 preview auras during --capture-spells",
+    )
+    parser.add_argument(
+        "--before-preset",
+        default="",
+        help="Optional middle 'before' preset for 3-plane A/B/C capture (vanilla -> before -> after)",
     )
     parser.add_argument(
         "--after-preset",
