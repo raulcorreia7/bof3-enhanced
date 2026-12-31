@@ -1,13 +1,29 @@
 # Port build, check, and run targets driven by CMakePresets.json.
-PRESET ?= linux-dev
-RELEASE_PRESET ?= linux-x64-release
+ifeq ($(OS),Windows_NT)
+  HOST_PRESET := windows-x64-mingw
+  HOST_RELEASE_PRESET := windows-x64-mingw
+  EXE_EXT := .exe
+else
+  HOST_OS := $(shell uname -s 2>/dev/null || echo Linux)
+  EXE_EXT :=
+  ifeq ($(HOST_OS),Darwin)
+    HOST_PRESET := macos-arm64
+    HOST_RELEASE_PRESET := macos-arm64-release
+  else
+    HOST_PRESET := linux-dev
+    HOST_RELEASE_PRESET := linux-x64-release
+  endif
+endif
+
+PRESET ?= $(HOST_PRESET)
+RELEASE_PRESET ?= $(HOST_RELEASE_PRESET)
 ASAN_PRESET ?= linux-x64-asan
 BENCH_PRESET ?= $(RELEASE_PRESET)
 PKG_PRESET := $(if $(findstring command line,$(origin PRESET)),$(PRESET),$(RELEASE_PRESET))
 HW_PRESET := $(or $(HW_PROFILE_PRESET),$(BENCH_PRESET))
 BUILD_DIR := build/$(PRESET)
 DEV_BUILD_DIR := build/linux-dev
-GAME_BIN := $(BUILD_DIR)/bin/bof3-enhanced
+GAME_BIN := $(BUILD_DIR)/bin/bof3-enhanced$(EXE_EXT)
 BOF3_DECOMP_DIR ?= $(abspath third_party/bof3-decomp)
 CMAKE_ARGS ?=
 _HOST_CPUS := $(shell nproc 2>/dev/null || echo 4)

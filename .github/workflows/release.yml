@@ -34,7 +34,7 @@ permissions:
 
 jobs:
   prepare:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     outputs:
       should_run: ${{ steps.meta.outputs.should_run }}
@@ -315,7 +315,7 @@ jobs:
         && (needs.build-macos.result == 'success' || needs.build-macos.result == 'skipped')
         && needs.android.result == 'success'
       }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     environment: release
     permissions:

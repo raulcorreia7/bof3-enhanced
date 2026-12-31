@@ -49,6 +49,7 @@ struct SaveEnvelopeCheck
     bool disc_differs = false;
     bool toggles_differ = false;
     bool mods_differ = false;
+    bool prototype_digest_differs = false;
     std::string warning{};
 };
 

@@ -821,6 +821,9 @@ SaveEnvelopeCheck CompareSaveEnvelope(const SaveStateEnvelope& saved,
     out.toggles_differ = !saved.toggles_digest.empty() && !current.toggles_digest.empty() &&
                          saved.toggles_digest != current.toggles_digest;
     out.mods_differ = saved_mods != current_mods;
+    out.prototype_digest_differs = !saved.prototype_digest_sha256.empty() &&
+                                   !current.prototype_digest_sha256.empty() &&
+                                   saved.prototype_digest_sha256 != current.prototype_digest_sha256;
     std::vector<std::string_view> parts;
     if (out.disc_differs)
     {
@@ -833,6 +836,10 @@ SaveEnvelopeCheck CompareSaveEnvelope(const SaveStateEnvelope& saved,
     if (out.mods_differ)
     {
         parts.emplace_back("enabled mods");
+    }
+    if (out.prototype_digest_differs)
+    {
+        parts.emplace_back("prototype state");
     }
     if (!parts.empty())
     {

@@ -273,11 +273,13 @@ TEST_CASE("mod_manifest: save envelope")
     diff.disc_sha256 = std::string(64U, 'b');
     diff.toggles_digest = ComputeTogglesDigest("vanilla=false leveling=400");
     diff.enabled_mods.clear();
+    diff.prototype_digest_sha256 = std::string(64U, 'd');
     CHECK(ReadSaveSlotWithEnvelope(slot, diff, loaded, check, err));
     CHECK(check.status == SaveEnvelopeStatus::Mismatch);
     CHECK(check.disc_differs);
     CHECK(check.toggles_differ);
     CHECK(check.mods_differ);
+    CHECK(check.prototype_digest_differs);
     CHECK_FALSE(check.warning.empty());
     fs::remove_all(dir);
 }

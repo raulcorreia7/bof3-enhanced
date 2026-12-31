@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -189,6 +190,10 @@ private:
 
 std::uint64_t CanonicalDoubleBits(double value) noexcept
 {
+    if (std::isnan(value))
+    {
+        return 0x7ff8000000000000ULL;
+    }
     if (value == 0.0)
     {
         value = 0.0;
@@ -344,7 +349,7 @@ struct DiffReader
 
     bool ReadU32(std::uint32_t& out) noexcept
     {
-        if (pos + 4U > data.size())
+        if (data.size() - pos < 4U)
         {
             return false;
         }
@@ -358,7 +363,7 @@ struct DiffReader
 
     bool ReadU64(std::uint64_t& out) noexcept
     {
-        if (pos + 8U > data.size())
+        if (data.size() - pos < 8U)
         {
             return false;
         }
@@ -374,7 +379,7 @@ struct DiffReader
     bool ReadStr(std::string& out)
     {
         std::uint32_t len = 0U;
-        if (!ReadU32(len) || pos + len > data.size())
+        if (!ReadU32(len) || len > data.size() - pos)
         {
             return false;
         }

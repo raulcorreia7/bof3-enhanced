@@ -596,6 +596,11 @@ bool ReplaceFileAtomic(const std::filesystem::path& staged_file,
                        const std::filesystem::path& target_file, std::string& error_out,
                        std::string_view file_label)
 {
+    const auto path_utf8 = [](const std::filesystem::path& p) -> std::string
+    {
+        const std::u8string u8 = p.u8string();
+        return {reinterpret_cast<const char*>(u8.data()), u8.size()};
+    };
     std::error_code ec;
     std::filesystem::rename(staged_file, target_file, ec);
     if (!ec)
@@ -614,7 +619,7 @@ bool ReplaceFileAtomic(const std::filesystem::path& staged_file,
         if (move_ec)
         {
             error_out = "could not move active " + std::string(file_label) + " \"" +
-                        target_file.string() + "\" aside: " + move_ec.message();
+                        path_utf8(target_file) + "\" aside: " + move_ec.message();
             return false;
         }
     }
@@ -628,7 +633,7 @@ bool ReplaceFileAtomic(const std::filesystem::path& staged_file,
             std::filesystem::rename(displaced, target_file, restore_ec);
         }
         error_out = "could not swap staged " + std::string(file_label) + " into \"" +
-                    target_file.string() + "\": " + ec.message();
+                    path_utf8(target_file) + "\": " + ec.message();
         return false;
     }
     std::filesystem::remove(displaced, rm_ec);
