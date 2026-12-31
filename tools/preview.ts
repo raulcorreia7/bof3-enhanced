@@ -31,32 +31,32 @@ function accessKey(): string {
 }
 const token = accessKey();
 const format = new Intl.NumberFormat("en");
-let data,
-  specs,
-  page,
+let data: any,
+  specs: Map<string, any>,
+  page: string,
   study = 0,
-  selection = [],
-  values = [];
+  selection: any[] = [],
+  values: Array<Record<string, any>> = [];
 let revision = 0,
   rendering = 0,
   resolved = 0,
   dirty = false,
   onlyChanged = false;
 let action = 120,
-  pinned = null,
+  pinned: any = null,
   casting = false;
 const style = [0, 0],
   crestStyle = [0, 2],
   statusDensity = [1, 3];
 const density = [2, 2],
   motion = [false, true],
-  imports = [],
-  summaries = [];
+  imports: any[] = [],
+  summaries: any[] = [];
 const setup = () => page === "settings" || page === "mods";
 const effects = () => page === "effects";
 const scenes = () => ["scenes", "settings", "mods"].includes(page);
-const settingId = k => k.includes(".") ? k : "video." + k;
-const overrides = p => Object.fromEntries(Object.entries(p).map(([k, v]) => [settingId(k), v]));
+const settingId = (k: string) => k.includes(".") ? k : "video." + k;
+const overrides = (p: Record<string, any>) => Object.fromEntries(Object.entries(p).map(([k, v]) => [settingId(k), v]));
 const base = {
   look_preset: "modern_hd",
   scene_preset: "diorama",
@@ -215,12 +215,12 @@ function pick(pairs: Array<[string | number, string]>, selected: string | number
   el.onchange = () => change(el.value);
   return el;
 }
-function field(name, control) {
+function field(name: string, control: HTMLElement) {
   const el = node("label", "", name);
   el.append(control);
   return el;
 }
-function toggle(name, checked, onChange, disabled = false) {
+function toggle(name: string, checked: boolean, onChange: (checked: boolean) => void, disabled = false) {
   const input = node("input");
   input.type = "checkbox";
   input.checked = checked;
@@ -230,22 +230,22 @@ function toggle(name, checked, onChange, disabled = false) {
   el.append(input, name);
   return el;
 }
-function tab(title, detail, on, activate) {
+function tab(title: string, detail: string, on: boolean, activate: () => void) {
   const button = node("button", "tab");
   button.append(node("span", "", title), node("small", "", detail));
   pressed(button, on);
   button.onclick = activate;
   return button;
 }
-function title(section, name, intro) {
+function title(section: string, name: string, intro: string) {
   text("section", section);
   text("title", name);
   text("intro", intro);
 }
-function fail(error) {
+function fail(error: any) {
   text("error", error.message || String(error));
 }
-async function request(args) {
+async function request(args: Record<string, any>) {
   const response = await fetch("/preview", {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Preview": token },
@@ -255,7 +255,7 @@ async function request(args) {
   if (!response.ok) throw Error(result.error);
   return result;
 }
-function work(message, running = false) {
+function work(message: string, running = false) {
   show("work", Boolean(message));
   show("progress", running);
   text("workText", message);
@@ -265,12 +265,12 @@ function change() {
   dirty = true;
   text("stale", "Selection changed. Render both to update the images.");
 }
-function setValue(target, key, value) {
+function setValue(target: Record<string, any>, key: string, value: any) {
   // Overrides are ordered. Reapplying a preset must also supersede earlier individual edits.
   delete target[key];
   target[key] = value;
 }
-function update(i, overrides) {
+function update(i: number, overrides: Record<string, any>) {
   for (const [k, v] of Object.entries(overrides)) {
     const target = specs.get(k).replay ? selection[i].values : selection[i].local;
     setValue(target, k, v);
@@ -278,7 +278,7 @@ function update(i, overrides) {
   change();
   resolve();
 }
-function resetStudy(index) {
+function resetStudy(index: number) {
   study = index;
   const [, , name, a, b] = studies[index];
   const initial = index === 1 ? {} : base;
@@ -300,13 +300,13 @@ function resetStudy(index) {
   refreshLibrary();
   resolve();
 }
-function input(spec, value, name, onChange, disabled) {
-  let el;
+function input(spec: any, value: any, name: string, onChange: (v: any) => void, disabled: boolean) {
+  let el: any;
   if (spec.choices?.length) {
     const options = spec.choices.slice();
-    if (!options.some(([v]) => v === value)) options.unshift([value, value || "Default"]);
+    if (!options.some(([v]: [any, any]) => v === value)) options.unshift([value, value || "Default"]);
     el = pick(options, value, name, onChange);
-    for (const opt of el.options) {
+    for (const opt of Array.from<HTMLOptionElement>(el.options)) {
       if (opt.value === "custom" && spec.id.endsWith("preset")) opt.disabled = true;
     }
   } else {
@@ -331,13 +331,13 @@ function input(spec, value, name, onChange, disabled) {
   el.disabled = disabled;
   return el;
 }
-function setting(key, i) {
+function setting(key: string, i: number) {
   const s = specs.get(key);
   return input(
     s,
     values[i][key],
     label(i) + " · " + s.label,
-    v => update(i, { [key]: v }),
+    (v: any) => update(i, { [key]: v }),
     selection[i].vanilla
   );
 }
@@ -434,7 +434,7 @@ function sceneSides() {
       ? ["video.look_preset", "video.scene_preset", "gameplay.mode_preset", "audio.preset", "feedback.preset"]
       : page === "mods"
         ? ["video.look_preset", "video.scene_preset"]
-        : [...quick, ...(extra[study] || []).map(settingId)];
+        : [...quick, ...((extra as Record<number, string[]>)[study] || []).map(settingId)];
   $("sides").replaceChildren(
     ...selection.map((s, i) => {
       const card = node("div", "box stack detail");
@@ -457,7 +457,7 @@ function sceneSides() {
             ],
             +s.before,
             "Build " + label(i),
-            v => {
+            (v: any) => {
               s.before = v === "1";
               change();
               settingRows();
@@ -472,7 +472,7 @@ function sceneSides() {
           ["Local preset", data.presets],
         ]) {
           if (!items.length) continue;
-          const pairs = [["", "Choose preset"], ...items.map((p, j) => [j, p.label])];
+          const pairs: Array<[string | number, string]> = [["", "Choose preset"], ...items.map((p: any, j: number): [number, string] => [j, p.label])];
           const control = pick(pairs, "", name + " " + label(i), v => {
             if (v) update(i, items[v].values);
           });
@@ -518,7 +518,7 @@ function modRows() {
           on => {
             if (on) {
               for (const other of data.mods) {
-                if (m.slots.some(slot => other.slots.includes(slot))) delete s.mods[other.id];
+                if (m.slots.some((slot: any) => other.slots.includes(slot))) delete s.mods[other.id];
               }
               s.mods[m.id] = {};
             } else delete s.mods[m.id];
@@ -536,9 +536,9 @@ function modRows() {
       const line = node("div", "cells"),
         options = selection.map(s => s.mods[m.id]);
       if (!options.some(Boolean)) continue;
-      const matches = (item, rule) =>
+      const matches = (item: any, rule: any) =>
         Object.entries(rule || {}).every(
-          ([k, v]) => (item?.[k] ?? m.fields.find(f => f.id === k)?.default) === v
+          ([k, v]) => (item?.[k] ?? m.fields.find((f: any) => f.id === k)?.default) === v
         );
       if (!options.some(item => item && matches(item, spec.visible_when))) continue;
       const title = node("span", "muted", spec.label);
@@ -570,8 +570,8 @@ function modRows() {
 function fxRows() {
   const group = $("fxGroup").value,
     q = $("fxQuery").value.toLowerCase().trim();
-  const buttons = [];
-  data.effects.forEach((d, i) => {
+  const buttons: HTMLButtonElement[] = [];
+  data.effects.forEach((d: any, i: number) => {
     if (group && group !== d.group) return;
     if (q && ![d.group, d.name, d.detail, d.event[1]].join(" ").toLowerCase().includes(q)) return;
     const sub = d.group + " · " + (d.detail || "#" + d.event[1]);
@@ -594,7 +594,7 @@ function revealSelected() {
       parent.scrollLeft += row.left - bounds.left + (row.width - bounds.width) / 2;
   }
 }
-function chooseAction(index) {
+function chooseAction(index: number) {
   action = index;
   casting = false;
   history.replaceState(null, "", "#effects/" + index);
@@ -657,7 +657,7 @@ function fxSides() {
           field(
             "Spell and aura style",
             pick(
-              modes.map(([, v], j) => [j, v]),
+              modes.map(([, v]: [any, string], j: number): [number, string] => [j, v]),
               activeStyle[i],
               "Aura style " + label(i),
               v => {
@@ -708,7 +708,7 @@ function sceneTitle() {
     fight: "Start at the fight with its story lineup. Open party slots use a chapter preset.",
     room: "Both visits start in the Sanctuary Plaza and use the same doorway and party.",
   };
-  title(name + " · " + detail, data.scenes[id][2], notes[$("sceneSource").value]);
+  title(name + " · " + detail, data.scenes[id][2], (notes as Record<string, string>)[$("sceneSource").value]);
 }
 
 function refreshLibrary() {
@@ -772,22 +772,22 @@ function refreshLibrary() {
 
 const film = $("film"),
   ctx = film.getContext("2d", { alpha: false });
-let pair = [],
+let pair: any[] = [],
   frame = 0,
-  timer,
+  timer: any,
   focusX = 0.5,
   focusY = 0.5,
-  region,
+  region: any,
   lastLayer: string | number = "",
   lastMeasure = "";
-const buffer = (w, h) => {
+const buffer = (w: number, h: number) => {
   const canvas = node("canvas");
   canvas.width = w;
   canvas.height = h;
   return canvas;
 };
 const raw = [buffer(1, 1), buffer(1, 1)];
-function layer(part, i, w, h) {
+function layer(part: any, i: number, w: number, h: number) {
   const dst = raw[i];
   if (dst.width !== w || dst.height !== h) {
     dst.width = w;
@@ -814,8 +814,8 @@ function layer(part, i, w, h) {
   }
   return dst;
 }
-async function decode(item) {
-  const load = async src => {
+async function decode(item: any) {
+  const load = async (src: string) => {
     const img = new Image();
     img.src = src;
     await img.decode();
@@ -828,11 +828,11 @@ async function decode(item) {
   const w = img.width / item.cols,
     h = item.height || img.height;
   const frames = lead && (await Promise.all(lead.map(load)));
-  if (frames?.some(f => f.width !== w || f.height !== h)) throw Error("The sequence changed size.");
+  if (frames?.some((f: any) => f.width !== w || f.height !== h)) throw Error("The sequence changed size.");
   return { ...meta, img, lead: frames, w, h };
 }
 // One common crop preserves changes to the trajectory and the particle footprint.
-function fxBounds(parts) {
+function fxBounds(parts: any[]) {
   const w = parts[0].w,
     h = parts[0].h;
   const g = buffer(w, h).getContext("2d", { willReadFrequently: true });
@@ -842,7 +842,7 @@ function fxBounds(parts) {
     y1 = -1,
     peak = 0,
     best = 0;
-  parts.forEach(({ img, frames, cols }, i) => {
+  parts.forEach(({ img, frames, cols }: any, i: number) => {
     for (let f = 0; f < frames; f++) {
       g.drawImage(img, (f % cols) * w, Math.floor(f / cols) * h, w, h, 0, 0, w, h);
       const pixels = g.getImageData(0, 0, w, h).data;
@@ -907,7 +907,7 @@ function draw() {
   }
   const [a, b] = raw;
   ctx.imageSmoothingEnabled = false;
-  const copy = (src, dx = 0) => ctx.drawImage(src, x, y, sw, sh, dx, 0, width, height);
+  const copy = (src: CanvasImageSource, dx = 0) => ctx.drawImage(src, x, y, sw, sh, dx, 0, width, height);
   if (mode === "a") copy(a);
   else if (mode === "b") copy(b);
   else if (parallel) {
@@ -979,25 +979,25 @@ function stop() {
   timer = null;
   text("play", "Play");
 }
-function seek(n) {
+function seek(n: number) {
   frame = clamp(n, 0, Number($("frame").max));
   draw();
 }
-const recordingType = types =>
-  window.MediaRecorder && film.captureStream && types.find(type => MediaRecorder.isTypeSupported(type));
+const recordingType = (types: string[]) =>
+  window.MediaRecorder && film.captureStream && types.find((type: string) => MediaRecorder.isTypeSupported(type));
 const movieType = recordingType(["video/mp4;codecs=avc1.42E028", "video/webm;codecs=vp8", "video/webm", "video/mp4"]);
 const soundType = window.AudioContext && recordingType([
   "video/mp4;codecs=avc1.42E028,mp4a.40.2", "video/webm;codecs=vp8,opus", "video/webm", "video/mp4",
 ]);
 const frameDelay = () => (1000 / (scenes() ? 59.81733 : 60)) * (pair[0].step || 2) * +$("speed").value;
-function download(url, suffix) {
+function download(url: string, suffix: string) {
   const link = node("a");
   link.download = "comparison." + suffix;
   link.href = url;
   link.click();
 }
 // A blocked audio context or stalled encoder must not leave the controls locked.
-async function recordingReady(task, message) {
+async function recordingReady(task: Promise<any>, message: string) {
   let timer;
   try {
     await Promise.race([task, new Promise((_, reject) => {
@@ -1017,7 +1017,7 @@ async function saveMovie() {
   const delay = count === 1 ? 1000 / 30 : frameDelay();
   const samples = count * Math.ceil(2600 / (count * delay));
   const scale = Math.min(1, 1920 / film.width, 1080 / film.height);
-  const even = n => Math.max(2, 2 * Math.round(n * scale / 2));
+  const even = (n: number) => Math.max(2, 2 * Math.round(n * scale / 2));
   const output = buffer(even(film.width), even(film.height));
   const paint = output.getContext("2d", { alpha: false });
   const stream = output.captureStream(30);
@@ -1039,7 +1039,7 @@ async function saveMovie() {
       stream.addTrack(bus.stream.getAudioTracks()[0]);
     }
     const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 6000000 });
-    const chunks = [];
+    const chunks: Blob[] = [];
     let failure;
     recorder.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
     recorder.onerror = e => { failure = e.error || Error("The browser could not record this clip."); };
@@ -1067,7 +1067,7 @@ async function saveMovie() {
     download(url, mimeType.startsWith("video/mp4") ? "mp4" : "webm");
     setTimeout(() => URL.revokeObjectURL(url), 30000);
   } finally {
-    stream.getTracks().forEach(track => track.stop());
+    stream.getTracks().forEach((track: MediaStreamTrack) => track.stop());
     if (audio) audio.close().catch(fail);
     $("workspace").inert = false;
     text("movie", "Save video");
@@ -1083,7 +1083,7 @@ function home() {
   focusY = region.y / Math.max(...pair.map(p => p.h));
   draw();
 }
-function present(results, names) {
+function present(results: any[], names: string[]) {
   const [a, b] = results,
     w = Math.max(a.w, b.w),
     h = Math.max(a.h, b.h);
@@ -1108,7 +1108,7 @@ function present(results, names) {
       "No visible particle layer in this sample. A cue may only request light, sound, vibration or a wave.";
   if (scenes()) {
     const scale = pair
-      .map((v, i) => label(i) + " " + (v.scale ? v.scale + "×" : "unknown scale"))
+      .map((v: any, i: number) => label(i) + " " + (v.scale ? v.scale + "×" : "unknown scale"))
       .join(" / ");
     text(
       "guide",
@@ -1130,17 +1130,17 @@ function present(results, names) {
     if (a.lineup && a.lineup !== b.lineup) note += " A used " + a.lineup + ".";
     if (a.adapter !== b.adapter) note += " The two builds used different adapters.";
     if (a.frames > 1 && data.privateAudio && $("sound").checked && soundType) {
-      const tracks = pair.flatMap((p, i) => p.sound ? [label(i)] : []);
+      const tracks = pair.flatMap((p: any, i: number) => p.sound ? [label(i)] : []);
       note += tracks.length ? " Export audio available on " + tracks.join(" and ") + "." : " Silent clip.";
     }
-    if (selection.some(v => v.before) && pair.some(v => v.viewport === "auto"))
+    if (selection.some((v: any) => v.before) && pair.some((v: any) => v.viewport === "auto"))
       note +=
         " Older headless builds use 4∶3 for Auto. Choose a fixed viewport to compare the same aspect ratio.";
   }
   text("stale", note);
   dirty = false;
 }
-function renderArgs(i) {
+function renderArgs(i: number) {
   if (effects()) {
     const index = i === 0 ? (pinned ?? action) : action;
     const d = data.effects[index];
@@ -1211,7 +1211,7 @@ async function render() {
                 ? "Ribbons"
                 : "Motes"
               : study.group === "Aura"
-                ? ["Off", "Subtle", "Balanced", "Strong"][r.density]
+                ? ["Off", "Subtle", "Balanced", "Strong"][r.density ?? 0]
                 : r.motion
                   ? "Animated"
                   : "Fixed";
@@ -1220,7 +1220,7 @@ async function render() {
     const keys = Object.keys(r.values).filter(k => r.values[k] !== requests[1 - i].values[k]);
     const key = keys.at(-1) || "video.scene_preset",
       opt = specs.get(key);
-    const value = opt.choices.find(c => c[0] === r.values[key])?.[1] || r.values[key] || "Default";
+    const value = opt.choices.find((c: any) => c[0] === r.values[key])?.[1] || r.values[key] || "Default";
     const note = Object.keys(r.mods).join(", ");
     return (
       (r.before ? "Earlier build · " : "") +
@@ -1262,7 +1262,7 @@ const intervals = [
   [12679, 1.979, 1.819, 0.095, 0.094],
   [14693, 3.353, 2.874, 0.334, 0.324],
 ];
-function benchRow([name, a, b], max) {
+function benchRow([name, a, b]: [string, any, any], max: number) {
   const row = node("div", "barrow"),
     bars = node("div", "bars");
   const unit = node("div", "stat");
@@ -1286,11 +1286,11 @@ function chart() {
   if (type === "custom") {
     const metric = $("metric").value;
     key = summaries.map(d => d?.name);
-    const names = new Set(summaries.flatMap(d => d?.items.map(r => r.scenario) ?? []));
+    const names = new Set<string>(summaries.flatMap((d: any) => d?.items.map((r: any) => String(r.scenario)) ?? []));
     rows = Array.from(names, name => [
       name,
       ...[0, 1].map(i => {
-        const item = summaries[i]?.items.find(d => name === d.scenario);
+        const item = summaries[i]?.items.find((d: any) => name === d.scenario);
         return item?.aggregate[metric]?.median ?? null;
       }),
     ]);
@@ -1327,10 +1327,10 @@ function chart() {
     )
   );
   const max = Math.max(0.001, ...rows.flatMap(r => r.slice(1)));
-  $("graph").replaceChildren(...rows.map(r => benchRow(r, max)));
+  $("graph").replaceChildren(...rows.map((r: any) => benchRow(r as [string, any, any], max)));
   if (!rows.length) $("graph").append(node("p", "empty", "Choose a benchmark file to begin."));
 }
-async function loadBench(file, i) {
+async function loadBench(file: File | undefined, i: number) {
   if (!file) return;
   text("error", "");
   if (file.size > 32 * 1024 * 1024) throw Error("Choose a summary smaller than 32 MiB.");
@@ -1356,7 +1356,7 @@ async function loadBench(file, i) {
   );
   chart();
 }
-async function loadFile(file, i) {
+async function loadFile(file: File | undefined, i: number) {
   if (!file) return;
   text("error", "");
   if (!["image/png", "image/webp", "image/jpeg"].includes(file.type) || file.size > 32 * 1024 * 1024)
@@ -1384,7 +1384,7 @@ function anchorStudy() {
   text("percent", pos + "%");
   const formats = ["4∶3", "16∶10", "16∶9", "21∶9", "32∶9", "4∶1 Auto"];
   $("tracks").replaceChildren(
-    ...data.anchors.map(({ width, points }, i) => {
+    ...data.anchors.map(({ width, points }: any, i: number) => {
       const [guest, norm] = points[pos];
       const x = Math.round(norm * width);
       const old = clamp(x, 0.04 * width, 0.96 * width);
@@ -1494,7 +1494,7 @@ function navigate() {
   window.scrollTo(0, 0);
 }
 
-function pointer(e) {
+function pointer(e: PointerEvent) {
   const r = film.getBoundingClientRect();
   const scale = Math.min(r.width / film.width, r.height / film.height);
   const x = (e.clientX - r.left - r.width / 2) / scale / film.width + 0.5;
@@ -1531,9 +1531,9 @@ function sceneOptions(selected?: string | number) {
     .filter(([id, entry]) => {
       if (!query) return true;
       if (/^[0-9]+$/.test(query)) return Number(id.split("/")[1]) === Number(query);
-      return entry[2].toLowerCase().includes(query);
+      return (entry as any)[2].toLowerCase().includes(query);
     });
-  choices($("route"), matches.map(([id, entry]) => [id, entry[2]]), selected);
+  choices($("route"), matches.map(([id, entry]): [string, string] => [id, (entry as any)[2]]), selected);
   show("stageTools", source !== "story");
   stagePosition();
 }
@@ -1565,7 +1565,7 @@ function bind() {
   };
   choices(
     $("size"),
-    data.sizes.map(v => [v, v.replace("x", " × ")])
+    data.sizes.map((v: string): [string, string] => [v, v.replace("x", " × ")])
   );
   $("point").oninput = anchorStudy;
   $("wideStudy").onclick = () => resetStudy(12);
@@ -1643,7 +1643,7 @@ function bind() {
     $("movie").disabled = true;
     $("movie").title = "This browser cannot record a canvas. Try a current desktop browser.";
   }
-  film.onpointerdown = e => {
+  film.onpointerdown = (e: PointerEvent) => {
     if (!e.isPrimary || !pair.length || e.button !== 0) return;
     const { x, y } = pointer(e);
     if ($("mode").value === "split" && !e.shiftKey) {
@@ -1660,7 +1660,7 @@ function bind() {
     }
     draw();
   };
-  film.onpointermove = e => {
+  film.onpointermove = (e: PointerEvent) => {
     if (film.hasPointerCapture(e.pointerId)) {
       $("divider").value = pointer(e).x * 100;
       draw();
@@ -1682,9 +1682,9 @@ function bind() {
       frameDelay()
     );
   };
-  $("frame").oninput = e => {
+  $("frame").oninput = (e: Event) => {
     stop();
-    seek(Number(e.target.value));
+    seek(Number((e.target as HTMLInputElement).value));
   };
   $("prev").onclick = () => {
     stop();
@@ -1698,8 +1698,8 @@ function bind() {
   $("dataset").onchange = chart;
   $("metric").onchange = chart;
   for (const i of [0, 1]) {
-    $("file" + i).onchange = e => loadFile(e.target.files[0], i).catch(fail);
-    $("bench" + i).onchange = e => loadBench(e.target.files[0], i).catch(fail);
+    $("file" + i).onchange = (e: any) => loadFile(e.target.files[0], i).catch(fail);
+    $("bench" + i).onchange = (e: any) => loadBench(e.target.files[0], i).catch(fail);
   }
   new ResizeObserver(revealSelected).observe($("list"));
   window.addEventListener("hashchange", navigate);
@@ -1709,7 +1709,7 @@ async function start() {
   const result = await fetch("/catalog", { headers: { "X-Preview": token } });
   data = await result.json();
   if (!result.ok) throw Error(data.error);
-  specs = new Map(data.settings.map(s => [s.id, s]));
+  specs = new Map(data.settings.map((s: any) => [s.id, s]));
   if (data.survey) {
     // The last study always compares builds with identical settings.
     studies.splice(studies.length - 1, 0,
@@ -1758,7 +1758,7 @@ async function start() {
         "1600x450",
       ]);
   }
-  action = data.effects.findIndex(d => d.event[0] === "impact" && d.event[1] === 120);
+  action = data.effects.findIndex((d: any) => d.event[0] === "impact" && d.event[1] === 120);
   if (action < 0) action = 0;
   bind();
   resetStudy(0);

@@ -9,6 +9,7 @@
 #include "games/bof3/mods/mod_records.h"
 #include "games/bof3/party/party_lineup_sync.h"
 #include "games/bof3/qol/auto_battle.h"
+#include "games/bof3/qol/hud.h"
 #include "hooks/mods.h"
 #include "scaling/formulas.h"
 
@@ -1257,5 +1258,83 @@ TEST_CASE("ScopedFeedbackSuppress nests cleanly and preserves enabled mask updat
 
     Bof3FeedbackReset();
     Bof3FeedbackSetEnabled(saved_mask);
+}
+
+TEST_CASE("QolReadBattleInspect [EX] matches retail Battle_CanBattlerAct and 8-enemy agility scan")
+{
+    const auto saved_mode = g_GameMode;
+    const auto saved_substate = g_GameEntrySubstate;
+    const auto saved_party_size = g_Game.party_size;
+    const auto saved_member0 = g_Game.members[0];
+    const auto saved_battle = g_Battle;
+    std::array<EnemyBattler, ARRAY_COUNT(g_BattleEnemyBattlers)> saved_enemies{};
+    std::memcpy(saved_enemies.data(), g_BattleEnemyBattlers, sizeof(saved_enemies));
+
+    g_GameMode = GAME_MODE_BATTLE;
+    g_GameEntrySubstate = 0;
+    g_Game.party_size = 1;
+    g_Game.members[0] = {};
+    g_Game.members[0].header.flags = ACTOR_FLAG_IN_USE;
+    g_Game.members[0].character_index = CHAR_INDEX_RYU;
+    g_Game.members[0].chr.hp = 100;
+    g_Game.members[0].chr.stats.agility = 50;
+
+    g_Battle = {};
+    g_Battle.phase.mode = BATTLE_MODE_COMMANDS;
+    g_Battle.party_count = 1;
+    g_Battle.enemy_count = 2;
+    std::memset(g_BattleEnemyBattlers, 0, sizeof(g_BattleEnemyBattlers));
+    g_BattleEnemyBattlers[0].header.flags = ACTOR_FLAG_IN_USE;
+    g_BattleEnemyBattlers[0].hp = 50;
+    g_BattleEnemyBattlers[0].stats.max_hp = 50;
+    g_BattleEnemyBattlers[0].stats.agility = 10;
+    g_BattleEnemyBattlers[1].header.flags = ACTOR_FLAG_IN_USE;
+    g_BattleEnemyBattlers[1].hp = 50;
+    g_BattleEnemyBattlers[1].stats.max_hp = 50;
+    g_BattleEnemyBattlers[1].stats.agility = 40;
+
+    // 50 >= 2 * floor((10 + 40) / 2) = 50 AND 50 >= max(10, 40) = 40 -> EX active.
+    QolBattleInspect inspect{};
+    CHECK(QolReadBattleInspect(&inspect) == 1);
+    CHECK(inspect.ex_turn_active == 1);
+
+    // Enemy ambush (surprise == 2) suppresses party acting -> no EX.
+    g_Battle.outcome.surprise = 2;
+    inspect = {};
+    CHECK(QolReadBattleInspect(&inspect) == 1);
+    CHECK(inspect.ex_turn_active == 0);
+    g_Battle.outcome.surprise = 0;
+
+    // Action lock without exemption suppresses party acting -> no EX.
+    g_Battle.action_lock = 1;
+    inspect = {};
+    CHECK(QolReadBattleInspect(&inspect) == 1);
+    CHECK(inspect.ex_turn_active == 0);
+    g_Battle.action_lock = 0;
+
+    // A 7th enemy (slot 6, beyond 6-row display cap) with agility 90 prevents false EX.
+    g_Battle.enemy_count = 7;
+    for (unsigned slot = 2; slot < 6; ++slot)
+    {
+        g_BattleEnemyBattlers[slot].header.flags = ACTOR_FLAG_IN_USE;
+        g_BattleEnemyBattlers[slot].hp = 50;
+        g_BattleEnemyBattlers[slot].stats.max_hp = 50;
+        g_BattleEnemyBattlers[slot].stats.agility = 10;
+    }
+    g_BattleEnemyBattlers[6].header.flags = ACTOR_FLAG_IN_USE;
+    g_BattleEnemyBattlers[6].hp = 50;
+    g_BattleEnemyBattlers[6].stats.max_hp = 50;
+    g_BattleEnemyBattlers[6].stats.agility = 90;
+    inspect = {};
+    CHECK(QolReadBattleInspect(&inspect) == 1);
+    CHECK(inspect.enemy_count == kQolEnemyMax);
+    CHECK(inspect.ex_turn_active == 0);
+
+    std::memcpy(g_BattleEnemyBattlers, saved_enemies.data(), sizeof(saved_enemies));
+    g_Battle = saved_battle;
+    g_Game.members[0] = saved_member0;
+    g_Game.party_size = saved_party_size;
+    g_GameEntrySubstate = saved_substate;
+    g_GameMode = saved_mode;
 }
 } // namespace

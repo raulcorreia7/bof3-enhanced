@@ -667,11 +667,13 @@ void NotifyStartSnapshotRestored(Session& app, runtime::Machine& machine)
 void ApplyStartSnapshot(Session& app, runtime::Machine& machine,
                         const runtime::StartSnapshot& pending)
 {
-    const bool mismatch = SnapshotCallersMismatch(machine, pending);
-    const auto result =
-        mismatch ? psx::SnapshotError::NotAtBoundary : machine.Restore(pending.bytes);
-    const auto detail = mismatch ? kResumeHint : psx::SnapshotErrorString(result);
     const StartSnapshotMode mode = app.boot.snapshot_mode;
+    const bool preserve_memcards =
+        mode == StartSnapshotMode::Suspend || mode == StartSnapshotMode::CrashBackup;
+    const bool mismatch = SnapshotCallersMismatch(machine, pending);
+    const auto result = mismatch ? psx::SnapshotError::NotAtBoundary
+                                 : machine.Restore(pending.bytes, preserve_memcards);
+    const auto detail = mismatch ? kResumeHint : psx::SnapshotErrorString(result);
     app.start_snapshot.reset();
     app.boot.snapshot_mode = StartSnapshotMode::None;
     if (result == psx::SnapshotError::Ok)

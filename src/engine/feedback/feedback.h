@@ -121,7 +121,7 @@ private:
     void FlushOutput(std::uint64_t now_ms, bool force_motors) noexcept;
     void ApplyCompositeShake(std::uint64_t now_ms) noexcept;
     void UpdateDuckGain(std::uint64_t now_ms) noexcept;
-    void ClearChannelsAndStopSink() noexcept;
+    void ClearChannelsAndStopSink(bool reset_audio_duck) noexcept;
 
     IFeedbackSink* m_sink = nullptr;
     FeedbackSettings m_settings{};

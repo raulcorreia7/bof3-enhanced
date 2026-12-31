@@ -218,7 +218,8 @@ bool ReturnSandbox(OverlayState& ov)
     auto& preview = ov.dev_room.preview;
     auto* machine = ov.cfg.host.machine;
     if (!api || !api->active || !api->active() || !api->finish || !machine ||
-        preview.bookmark.empty() || machine->Restore(preview.bookmark) != psx::SnapshotError::Ok)
+        preview.bookmark.empty() ||
+        machine->Restore(preview.bookmark, /*preserve_memcards=*/true) != psx::SnapshotError::Ok)
     {
         ov.dev_room.result = "No restorable bookmark at this frame.";
         return false;

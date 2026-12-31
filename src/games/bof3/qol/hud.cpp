@@ -99,6 +99,24 @@ constexpr u16 kPartyUnableStatusMask = 0x4944U;
 constexpr u16 kEnemyUnableStatusMask =
     STATUS_PARALYZED | STATUS_SLEEPING | STATUS_PETRIFIED | STATUS_KO;
 
+bool CanPartyMemberAct(const PartyMember& member) noexcept
+{
+    if ((member.header.flags & 1U) == 0U || member.character_index >= CHAR_INDEX_COUNT)
+    {
+        return false;
+    }
+    if (member.chr.hp == 0 || HAS_STATUS(member, kPartyUnableStatusMask))
+    {
+        return false;
+    }
+    if (g_Battle.action_lock != 0U &&
+        (member.u.turn.action_flags.value & BATTLER_ACTION_SUPPRESSION_EXEMPT) == 0U)
+    {
+        return false;
+    }
+    return g_Battle.outcome.surprise != 2U && g_Battle.outcome.surprise != 3U;
+}
+
 int ReadPartyLeadAgility(bool& any_preemptive_flagged)
 {
     any_preemptive_flagged = false;
@@ -108,11 +126,7 @@ int ReadPartyLeadAgility(bool& any_preemptive_flagged)
          ++slot)
     {
         const PartyMember& member = g_Game.members[slot];
-        if ((member.header.flags & 1U) == 0U || member.character_index >= CHAR_INDEX_COUNT)
-        {
-            continue;
-        }
-        if (member.chr.hp == 0 || HAS_STATUS(member, kPartyUnableStatusMask))
+        if (!CanPartyMemberAct(member))
         {
             continue;
         }
@@ -207,15 +221,9 @@ EnemyAgilitySummary PopulateBattleEnemies(QolBattleInspect* out)
     int total_agl = 0;
     int able_count = 0;
     int max_agl = 0;
-    for (unsigned slot = 0; slot < g_Battle.enemy_count && out->enemy_count < kQolEnemyMax; ++slot)
+    for (unsigned slot = 0; slot < ARRAY_COUNT(g_BattleEnemyBattlers); ++slot)
     {
         const EnemyBattler* enemy = &g_BattleEnemyBattlers[slot];
-        if (!enemy->header.flags || enemy->stats.max_hp == 0)
-        {
-            continue;
-        }
-        QolEnemyRow* row = &out->enemies[out->enemy_count++];
-        PopulateEnemyRow(enemy, row);
         const bool able =
             (enemy->header.flags & 1U) != 0U && (enemy->status & kEnemyUnableStatusMask) == 0U;
         if (able)
@@ -224,6 +232,12 @@ EnemyAgilitySummary PopulateBattleEnemies(QolBattleInspect* out)
             total_agl += agl;
             max_agl = std::max(max_agl, agl);
             ++able_count;
+        }
+        if (slot < g_Battle.enemy_count && out->enemy_count < kQolEnemyMax &&
+            enemy->header.flags != 0U && enemy->stats.max_hp != 0)
+        {
+            QolEnemyRow* row = &out->enemies[out->enemy_count++];
+            PopulateEnemyRow(enemy, row);
         }
     }
     return EnemyAgilitySummary{

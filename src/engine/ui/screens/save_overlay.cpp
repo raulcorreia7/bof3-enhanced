@@ -541,7 +541,8 @@ SlotResult LoadSlotNow(OverlayState& ov, PendingSlotOperation& operation)
     {
         return SlotResult::Finished;
     }
-    if (const psx::SnapshotError error = machine.Restore(*bytes); error != psx::SnapshotError::Ok)
+    if (const psx::SnapshotError error = machine.Restore(*bytes, /*preserve_memcards=*/true);
+        error != psx::SnapshotError::Ok)
     {
         if (error == psx::SnapshotError::NotAtBoundary)
         {

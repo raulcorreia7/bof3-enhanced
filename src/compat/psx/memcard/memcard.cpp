@@ -748,6 +748,8 @@ int MemoryCards::CreateCardFile(CardImage& card, int port, int existing_slot, st
             ++available;
         }
     }
+    const std::vector<std::uint8_t> backup_data(card.data.begin(), card.data.end());
+    const bool was_dirty = card.dirty;
     std::size_t dir_writes = 0;
     if (existing_slot >= 0)
     {
@@ -771,7 +773,12 @@ int MemoryCards::CreateCardFile(CardImage& card, int port, int existing_slot, st
     if (slot >= 0)
     {
         dir_writes += blocks;
-        PersistCard(port);
+        if (!PersistCard(port))
+        {
+            core::memory::MemoryCopy(card.data.data(), backup_data.data(), card.data.size());
+            card.dirty = was_dirty;
+            return -1;
+        }
     }
     PaceVBlanks(static_cast<int>(dir_writes) * kMemCardWriteFrameVBlanks);
     return slot;
@@ -1042,6 +1049,15 @@ std::int32_t MemoryCards::Erase(const char* path)
     {
         return 0;
     }
+    const std::vector<std::uint8_t> backup_data(card.data.begin(), card.data.end());
+    const bool was_dirty = card.dirty;
+    const std::size_t freed = EraseFile(card.data, card.dirty, slot);
+    if (!PersistCard(parsed->port))
+    {
+        core::memory::MemoryCopy(card.data.data(), backup_data.data(), card.data.size());
+        card.dirty = was_dirty;
+        return 0;
+    }
     for (OpenFile& file : m_files)
     {
         if (file.in_use && file.port == parsed->port && file.first_slot == slot)
@@ -1049,8 +1065,6 @@ std::int32_t MemoryCards::Erase(const char* path)
             file = OpenFile{};
         }
     }
-    const std::size_t freed = EraseFile(card.data, card.dirty, slot);
-    PersistCard(parsed->port);
     PaceVBlanks(static_cast<int>(freed) * kMemCardWriteFrameVBlanks);
     return 1;
 }
@@ -1131,11 +1145,12 @@ int MemoryCards::Close(int fd)
     {
         return -1;
     }
-    if (m_cards[static_cast<std::size_t>(file->port)].dirty)
-    {
-        PersistCard(file->port);
-    }
+    const int port = file->port;
     *file = OpenFile{};
+    if (m_cards[static_cast<std::size_t>(port)].dirty && !PersistCard(port))
+    {
+        return -1;
+    }
     return 0;
 }
 

@@ -425,7 +425,9 @@ ReloadOutcome ReloadGameModuleTarget(Session& app)
         }
     }
 
-    const bool restored = !had_snapshot || app.machine->Restore(snapshot) == psx::SnapshotError::Ok;
+    const bool restored =
+        !had_snapshot ||
+        app.machine->Restore(snapshot, /*preserve_memcards=*/true) == psx::SnapshotError::Ok;
     RebindSessionMods(app);
     if (had_overlay)
     {

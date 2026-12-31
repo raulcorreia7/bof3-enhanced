@@ -472,12 +472,14 @@ void TestDirtyFlushAndNewCardEvent()
     SetMemCardEventSink(&events);
 
     store.SetFailWrites(true);
-    const int fd = PsxBackend_Open("bu00:DIRTY-SAVE", (1 << 16) | FCREAT);
-    CHECK(fd >= 0);
+    CHECK(PsxBackend_Open("bu00:DIRTY-SAVE", (1 << 16) | FCREAT) == -1);
     const int writes_before = store.WriteCount(0);
     store.SetFailWrites(false);
-    ActiveConsole()->memcards.ReloadCard(0);
+    const int fd = PsxBackend_Open("bu00:DIRTY-SAVE", (1 << 16) | FCREAT);
+    CHECK(fd >= 0);
+    CHECK(PsxBackend_Close(fd) == 0);
     CHECK(store.WriteCount(0) > writes_before);
+    ActiveConsole()->memcards.ReloadCard(0);
 
     events.Clear();
     CHECK(_card_info(0x00) == 1);
@@ -710,6 +712,23 @@ void TestSectorWriteFailureAndReadErrorProtection()
     // Clean reload recovers the intact card and restores persistence.
     ActiveConsole()->memcards.ReloadCard(0);
     CHECK(MemCardData(0)[128U * kMemCardFrameSize] == 123U);
+
+    // Failing store.Write rolls back Open(O_CREAT), rolls back Erase, and fails dirty Close.
+    const int base_fd = PsxBackend_Open("bu00:BASLUS-00422KEEP", (1 << 16) | FCREAT);
+    CHECK(base_fd >= 0);
+    CHECK(PsxBackend_Close(base_fd) == 0);
+
+    store.SetFailWrites(true);
+    CHECK(PsxBackend_Open("bu00:BASLUS-00422FAIL", (1 << 16) | FCREAT) == -1);
+    char keep_path[] = "bu00:BASLUS-00422KEEP";
+    CHECK(my_erase(keep_path) == 0);
+    store.SetFailWrites(false);
+
+    ActiveConsole()->memcards.ReloadCard(0);
+    const int verify_keep = PsxBackend_Open("bu00:BASLUS-00422KEEP", FREAD);
+    CHECK(verify_keep >= 0);
+    CHECK(PsxBackend_Close(verify_keep) == 0);
+    CHECK(PsxBackend_Open("bu00:BASLUS-00422FAIL", FREAD) == -1);
 
     SetMemCardEventSink(nullptr);
     SetMemCardStore(nullptr);

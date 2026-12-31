@@ -1841,23 +1841,32 @@ TEST_CASE("feedback: ERM low motor >= 34ms invariant, standalone audio ducking, 
         }
     }
 
-    // Standalone audio_ducking (rumble=0, shake=0) ducks heavy combat impacts and releases
-    // smoothly.
+    // Standalone audio_ducking + rumble: OutgoingCrit stepped across partial step boundaries never
+    // dispatches < 34ms nonzero low motor pulses and preserves smooth ducking through expiry.
     SpyFeedbackSink sink;
     runtime::FeedbackMixer mixer;
     mixer.SetSink(&sink);
     mixer.Configure(runtime::FeedbackSettings{
-        .master_strength = 0,
+        .master_strength = 100,
         .screen_shake = 0,
         .combat = true,
         .audio_ducking = true,
     });
     CHECK(mixer.Trigger(MakeEvent(runtime::FeedbackCueID::OutgoingCrit), 1000U));
-    mixer.Step(1030U);
-    CHECK(mixer.ActiveDuckGain() < 0.95F);
-    CHECK(sink.last_duck_gain == doctest::Approx(mixer.ActiveDuckGain()));
-    mixer.Step(1060U);
-    CHECK(mixer.ActiveDuckGain() <= 0.85F);
+    for (const std::uint64_t t : {1030U, 1060U, 1100U, 1120U, 1130U, 1140U})
+    {
+        mixer.Step(t);
+        CHECK(sink.last_duck_gain == doctest::Approx(mixer.ActiveDuckGain()));
+    }
+    for (const auto& m : sink.motors)
+    {
+        if (m.low > 0U)
+        {
+            CHECK(m.ms >= 34U);
+        }
+    }
+    CHECK(mixer.ActiveDuckGain() < 0.90F);
+    CHECK(sink.last_duck_gain < 0.90F);
     // After impact finishes, release smoothly returns toward 1.0.
     mixer.Step(1500U);
     mixer.Step(2200U);

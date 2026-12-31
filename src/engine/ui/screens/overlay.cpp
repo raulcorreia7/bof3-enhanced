@@ -941,8 +941,12 @@ void ConfigureForcedMenuCapture(OverlayState& ov, std::string_view s)
     {
         ui::detail::NavigateMenuPage(ov, "play");
         ov.menu.OpenConfirmChoiceDialog(
-            "Restart the game from the beginning? Unsaved progress is lost.",
-            {"Cancel", "Soft Reset"}, true, {}, {});
+            std::string(ov.localization.Text(
+                "action.soft_reset.confirm",
+                "Restart the game from the beginning? Unsaved progress is lost.")),
+            {std::string(ov.localization.Text("menu.hint.cancel", "Cancel")),
+             std::string(ov.localization.Text("action.soft_reset.label", "Soft Reset"))},
+            true, {}, {});
         ov.menu.dialog_btn = 1;
         return;
     }

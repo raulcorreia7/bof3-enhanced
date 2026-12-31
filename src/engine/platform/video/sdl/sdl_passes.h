@@ -432,7 +432,8 @@ struct GPUPresentConfig
         }
         constexpr std::uint64_t kOneSecondNs = 1'000'000'000ULL;
         constexpr float kWallClockDecayPerSec = 4.5F;
-        constexpr float kStrobeGovernorMinDamp = 0.78F;
+        constexpr float kStrobeGovernorBoost = 1.45F;
+        constexpr float kStrobeGovernorHoldFloor = 1.0F;
         const float dt_sec =
             flash_last_update_ns > 0ULL && now_ns >= flash_last_update_ns
                 ? std::min(0.25F, static_cast<float>(now_ns - flash_last_update_ns) * 1.0e-9F)
@@ -464,12 +465,17 @@ struct GPUPresentConfig
             }
         }
         flash_was_active = active_now;
+        const bool strobe_exceeded = flash_onset_count >= flash_onset_ns.size();
         if (active_now)
         {
-            const float target = flash_onset_count >= 3U
-                                     ? std::max(frame_flash_peak, kStrobeGovernorMinDamp)
-                                     : frame_flash_peak;
+            const float target = strobe_exceeded ? std::max(frame_flash_peak, kStrobeGovernorBoost)
+                                                 : frame_flash_peak;
             flash_damp_alpha = std::max(flash_damp_alpha, target);
+        }
+        else if (strobe_exceeded)
+        {
+            // Hold damping through the 1-second window so >3 Hz strobing cannot oscillate bright.
+            flash_damp_alpha = std::max(flash_damp_alpha, kStrobeGovernorHoldFloor);
         }
         else
         {

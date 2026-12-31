@@ -82,9 +82,6 @@ constexpr std::uint32_t kHashShiftHi = 16U;
 constexpr std::uint32_t kHashShiftMid = 15U;
 constexpr std::uint32_t kHashMul1 = 0x7FEB352DU;
 constexpr std::uint32_t kHashMul2 = 0x846CA68BU;
-constexpr std::uint32_t kHashMask16 = 0xFFFFU;
-constexpr float kHashHalfRange = 32767.5F;
-constexpr float kMinSignedUnit = 0.25F;
 
 constexpr std::uint16_t ToMotor(float value, float scale) noexcept
 {
@@ -100,20 +97,6 @@ constexpr std::uint32_t MixHash(std::uint32_t x) noexcept
     x *= kHashMul2;
     x ^= x >> kHashShiftHi;
     return x;
-}
-
-constexpr float HashToSignedUnit(std::uint32_t h) noexcept
-{
-    const float unit = (static_cast<float>(h & kHashMask16) / kHashHalfRange) - 1.0F;
-    if (unit >= 0.0F && unit < kMinSignedUnit)
-    {
-        return kMinSignedUnit;
-    }
-    if (unit < 0.0F && unit > -kMinSignedUnit)
-    {
-        return -kMinSignedUnit;
-    }
-    return unit;
 }
 
 constexpr std::array kUICursorMove{FeedbackStep{0.00F, 0.12F, 0.0F, 0.0F, 0.0F, 16U}};
@@ -1023,7 +1006,7 @@ void FeedbackMixer::FlushOutput(std::uint64_t now_ms, bool force_motors) noexcep
     UpdateDuckGain(now_ms);
     if (!m_impact.active && !m_bed.active)
     {
-        ClearChannelsAndStopSink();
+        ClearChannelsAndStopSink(false);
         return;
     }
     if (m_sink == nullptr)
@@ -1041,12 +1024,13 @@ void FeedbackMixer::FlushOutput(std::uint64_t now_ms, bool force_motors) noexcep
                                 : master_scale;
     MixChannelOutput(m_impact, master_scale, now_ms, low, high, trig_l, trig_r, ms);
     MixChannelOutput(m_bed, bed_scale, now_ms, low, high, trig_l, trig_r, ms);
+    const std::uint32_t motor_ms = low > 0U ? std::max(ms, kMinErmLowPulseMs) : ms;
     const bool motors_changed = !m_last_output_valid || low != m_last_low || high != m_last_high;
     const bool triggers_changed =
         !m_last_output_valid || trig_l != m_last_trig_l || trig_r != m_last_trig_r;
     if (force_motors || motors_changed)
     {
-        (void)m_sink->SetMotors(low, high, ms);
+        (void)m_sink->SetMotors(low, high, motor_ms);
     }
     if (force_motors || triggers_changed)
     {
@@ -1071,7 +1055,7 @@ void FeedbackMixer::Step(std::uint64_t now_ms) noexcept
     if (!m_impact.active && !m_bed.active)
     {
         UpdateDuckGain(now_ms);
-        ClearChannelsAndStopSink();
+        ClearChannelsAndStopSink(false);
         return;
     }
     if (adv.any_advanced || adv.any_expired)
@@ -1085,7 +1069,7 @@ void FeedbackMixer::Step(std::uint64_t now_ms) noexcept
     }
 }
 
-void FeedbackMixer::ClearChannelsAndStopSink() noexcept
+void FeedbackMixer::ClearChannelsAndStopSink(bool reset_audio_duck) noexcept
 {
     m_impact = ChannelState{};
     m_bed = ChannelState{};
@@ -1098,6 +1082,10 @@ void FeedbackMixer::ClearChannelsAndStopSink() noexcept
     if (m_sink != nullptr)
     {
         m_sink->StopAll();
+        if (!reset_audio_duck)
+        {
+            m_sink->SetAudioDuckGain(m_duck_gain);
+        }
     }
 }
 
@@ -1112,7 +1100,7 @@ void FeedbackMixer::StopAll() noexcept
     {
         m_sink->SetAudioDuckGain(1.0F);
     }
-    ClearChannelsAndStopSink();
+    ClearChannelsAndStopSink(true);
 }
 
 } // namespace runtime
