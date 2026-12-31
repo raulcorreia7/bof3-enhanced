@@ -3,6 +3,7 @@
 #include "engine/ui/provider/overlay_rml_internal.h"
 
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 #if defined(UI_HAS_RMLUI)
@@ -44,6 +45,8 @@ void RmlRenderBackend::BeginFrame(OverlayFrameOutput& out_frame) noexcept
     m_frame = &out_frame;
     m_frame->ClearFrame();
     m_scissor = OverlayScissorRect{};
+    m_has_transform = false;
+    m_transform = Rml::Matrix4f::Identity();
 }
 
 void RmlRenderBackend::EndFrame(std::int32_t viewport_w, std::int32_t viewport_h,
@@ -67,6 +70,8 @@ void RmlRenderBackend::Reset()
     m_frame = nullptr;
     m_texture_bridge = nullptr;
     m_scissor = OverlayScissorRect{};
+    m_has_transform = false;
+    m_transform = Rml::Matrix4f::Identity();
     m_next_geometry_id = 1U;
     m_next_texture_id = 1U;
     m_next_texture_revision = 1U;
@@ -119,15 +124,36 @@ void RmlRenderBackend::RenderGeometry(Rml::CompiledGeometryHandle geometry,
     OverlayDrawCommand cmd{};
     cmd.geometry_id = static_cast<std::uint64_t>(geometry);
     cmd.texture_id = static_cast<std::uint64_t>(texture);
-    cmd.translate_x = translation.x;
-    cmd.translate_y = translation.y;
+    cmd.translate_x = m_has_transform ? 0.0F : translation.x;
+    cmd.translate_y = m_has_transform ? 0.0F : translation.y;
     cmd.scissor = m_scissor;
     cmd.vertex_offset = m_frame->vertices.size();
     cmd.vertex_count = geom.vertices.size();
     cmd.index_offset = m_frame->indices.size();
     cmd.index_count = geom.indices.size();
 
-    m_frame->vertices.insert(m_frame->vertices.end(), geom.vertices.begin(), geom.vertices.end());
+    if (m_has_transform)
+    {
+        m_frame->vertices.reserve(m_frame->vertices.size() + geom.vertices.size());
+        for (OverlayVertex v : geom.vertices)
+        {
+            Rml::Vector4f p =
+                m_transform * Rml::Vector4f{v.x + translation.x, v.y + translation.y, 0.0F, 1.0F};
+            if (std::fabs(p.w) > 1e-6F)
+            {
+                p.x /= p.w;
+                p.y /= p.w;
+            }
+            v.x = p.x;
+            v.y = p.y;
+            m_frame->vertices.push_back(v);
+        }
+    }
+    else
+    {
+        m_frame->vertices.insert(m_frame->vertices.end(), geom.vertices.begin(),
+                                 geom.vertices.end());
+    }
     m_frame->indices.insert(m_frame->indices.end(), geom.indices.begin(), geom.indices.end());
     m_frame->commands.push_back(cmd);
 }
@@ -201,6 +227,18 @@ void RmlRenderBackend::SetScissorRegion(Rml::Rectanglei region)
     m_scissor.y = region.Top();
     m_scissor.width = region.Width();
     m_scissor.height = region.Height();
+}
+
+void RmlRenderBackend::SetTransform(const Rml::Matrix4f* transform)
+{
+    if (transform == nullptr)
+    {
+        m_has_transform = false;
+        m_transform = Rml::Matrix4f::Identity();
+        return;
+    }
+    m_has_transform = true;
+    m_transform = *transform;
 }
 
 void RmlRenderBackend::CollectReferencedTextures(OverlayFrameOutput& out_frame) const

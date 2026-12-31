@@ -217,6 +217,7 @@ public:
 
     void EnableScissorRegion(bool enable) override;
     void SetScissorRegion(Rml::Rectanglei region) override;
+    void SetTransform(const Rml::Matrix4f* transform) override;
 
 private:
     void CollectReferencedTextures(OverlayFrameOutput& out_frame) const;
@@ -224,6 +225,8 @@ private:
     OverlayFrameOutput* m_frame = nullptr;
     GameUiTextureBridge* m_texture_bridge = nullptr;
     OverlayScissorRect m_scissor{};
+    bool m_has_transform = false;
+    Rml::Matrix4f m_transform = Rml::Matrix4f::Identity();
     std::uint64_t m_next_geometry_id = 1U;
     std::uint64_t m_next_texture_id = 1U;
     std::uint64_t m_next_texture_revision = 1U;

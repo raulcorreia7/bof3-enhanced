@@ -717,11 +717,20 @@ void TestOverlayHostSettingsAndResolutionIndependence()
                 (void)host.Render(*gui.backend, aspect_frame, true);
                 gui.backend->EndFrame();
                 CHECK(!host.LastFrame().vertices.empty());
+                float max_x = 0.0F;
                 float max_y = 0.0F;
-                for (const ui::OverlayVertex& v : host.LastFrame().vertices)
+                for (const ui::OverlayDrawCommand& cmd : host.LastFrame().commands)
                 {
-                    max_y = std::max(max_y, v.y);
+                    const std::size_t end = std::min(cmd.vertex_offset + cmd.vertex_count,
+                                                     host.LastFrame().vertices.size());
+                    for (std::size_t vi = cmd.vertex_offset; vi < end; ++vi)
+                    {
+                        const ui::OverlayVertex& v = host.LastFrame().vertices[vi];
+                        max_x = std::max(max_x, cmd.translate_x + v.x);
+                        max_y = std::max(max_y, cmd.translate_y + v.y);
+                    }
                 }
+                CHECK(max_x <= vp.x + 1.0F);
                 CHECK(max_y <= vp.y + 1.0F);
                 CHECK(max_y <= y1 + 2.0F);
             }

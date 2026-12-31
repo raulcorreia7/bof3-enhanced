@@ -502,21 +502,37 @@ void SyncSettingsDocumentDom(Rml::ElementDocument* doc, const OverlaySettingsVie
             safe->SetProperty("width", DpString(bounds.W()));
             safe->SetProperty("height", DpString(bounds.H()));
         }
+        const float help_h = std::clamp(state.help_bar_rect.H(), 48.0F, bounds.H() * 0.28F);
+        const bool show_footer = !state.footer_text.empty();
+        const float footer_h = show_footer ? (state.footer_rect.Empty()
+                                                  ? 38.0F
+                                                  : std::clamp(state.footer_rect.H(), 34.0F, 46.0F))
+                                           : 0.0F;
+        constexpr float kSectionGap = 10.0F;
+        const float body_h = std::max(120.0F, bounds.H() - help_h - kSectionGap -
+                                                  (show_footer ? (footer_h + kSectionGap) : 0.0F));
         if (Rml::Element* help_el = doc->GetElementById("help-bar"))
         {
-            const float h = std::clamp(state.help_bar_rect.H(), 48.0F, bounds.H() * 0.35F);
-            help_el->SetProperty("height", DpString(h));
+            help_el->SetProperty("height", DpString(help_h));
+        }
+        if (Rml::Element* body_el = doc->GetElementById("settings-body"))
+        {
+            body_el->SetProperty("height", DpString(body_h));
         }
         if (Rml::Element* rail_el = doc->GetElementById("sidebar-panel"))
         {
             const float w = std::clamp(state.rail_rect.W(), 180.0F, bounds.W() * 0.40F);
             rail_el->SetProperty("width", DpString(w));
+            rail_el->SetProperty("max-height", DpString(body_h));
+        }
+        if (Rml::Element* content_el = doc->GetElementById("content-panel"))
+        {
+            content_el->SetProperty("height", DpString(body_h));
         }
         if (Rml::Element* footer_el = doc->GetElementById("footer-bar");
-            footer_el != nullptr && !state.footer_rect.Empty())
+            footer_el != nullptr && show_footer)
         {
-            const float h = std::clamp(state.footer_rect.H(), 32.0F, 52.0F);
-            footer_el->SetProperty("height", DpString(h));
+            footer_el->SetProperty("height", DpString(footer_h));
         }
     }
     (void)safe_panel;

@@ -298,6 +298,7 @@ body.safe-clamp-16x9 .ui-safe-zone {
     position: relative;
     display: flex;
     flex-direction: row;
+    align-items: stretch;
     flex: 1;
     min-height: 0dp;
     width: 100%;
@@ -305,7 +306,7 @@ body.safe-clamp-16x9 .ui-safe-zone {
     overflow: hidden;
 }
 
-/* Generous 18dp inner padding clears the 10dp antique-brass ninepatch corner ornaments completely
+/* Generous 24dp inner padding clears the 22dp antique-brass ninepatch corner ornaments completely
  * so focused rows never collide with corner blocks.
  */
 .ui-sidebar-panel {
@@ -314,16 +315,15 @@ body.safe-clamp-16x9 .ui-safe-zone {
     align-self: flex-start;
     max-height: 100%;
     margin-right: 12dp;
-    padding: 18dp 18dp;
+    padding: 24dp 24dp;
     overflow: hidden;
 }
 
 .ui-content-panel {
     flex: 1;
     min-width: 0dp;
-    height: 100%;
-    max-height: 100%;
-    padding: 18dp 18dp;
+    align-self: stretch;
+    padding: 24dp 24dp;
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -464,7 +464,7 @@ body.safe-clamp-16x9 .ui-safe-zone {
     align-items: center;
     box-sizing: border-box;
     width: 100%;
-    min-height: 46dp;
+    min-height: 44dp;
     padding: 6dp 12dp 6dp 6dp;
     border-bottom-width: 1dp;
     border-color: #4c4a3c;
