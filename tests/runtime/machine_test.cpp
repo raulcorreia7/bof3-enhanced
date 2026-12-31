@@ -444,6 +444,15 @@ void VerifyNonGPUResidentPointers(psx::IDiscSource& disc, runtime::Game game, ps
         bad.data = corrupt;
         CheckRejectedChunk(*machine, reader, psx::kChunkResident, &bad);
     }
+    // Mutating ResidentStateGuard.build_id (first 8 bytes of kChunkResident) must also reject.
+    if (resident->data.size() >= sizeof(std::uint64_t))
+    {
+        std::vector<std::uint8_t> corrupt_build(resident->data.begin(), resident->data.end());
+        corrupt_build[0] ^= 0xFFU;
+        auto bad_build = *resident;
+        bad_build.data = corrupt_build;
+        CheckRejectedChunk(*machine, reader, psx::kChunkResident, &bad_build);
+    }
     CHECK((ptrs[0] == &target_value && ptrs[1] == nullptr));
 }
 

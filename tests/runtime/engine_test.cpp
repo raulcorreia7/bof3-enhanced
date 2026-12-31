@@ -1222,7 +1222,7 @@ void CheckPacedLoopFrameLimit()
     {
         PacedLoop defaulted;
         const platform::PacedPlan expected = defaulted.BeginTick();
-        for (const int invalid : {10, 29, 241, -1, 1000})
+        for (const int invalid : {10, 29, 1001, -1, 5000})
         {
             PacedLoop loop;
             loop.SetFrameLimit(invalid);

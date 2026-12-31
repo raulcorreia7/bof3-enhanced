@@ -91,6 +91,20 @@ int RunDecodeCrashCli(const std::filesystem::path& path, const std::string& comm
     return 0;
 }
 
+int RunReplayCrashCli(const std::filesystem::path& path, const std::string& command)
+{
+    std::string summary;
+    std::string status;
+    if (!VerifyCrashBundleForReplay(path, &summary, &status))
+    {
+        std::fprintf(stderr, "%s: cannot verify crash bundle \"%s\": %s\n", command.c_str(),
+                     path.string().c_str(), status.c_str());
+        return 1;
+    }
+    std::fprintf(stdout, "%s\n", summary.c_str());
+    return 0;
+}
+
 void ReportDiscFailure(Session& app)
 {
     core::Log::Close();
@@ -357,6 +371,10 @@ std::optional<int> RunInformationalCli(Session& app, const std::string& command,
     if (!app.options.decode_crash.empty())
     {
         return RunDecodeCrashCli(app.options.decode_crash, command);
+    }
+    if (!app.options.replay_crash.empty())
+    {
+        return RunReplayCrashCli(app.options.replay_crash, command);
     }
     if (app.options.doctor)
     {

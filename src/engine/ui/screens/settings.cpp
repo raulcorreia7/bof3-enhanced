@@ -1553,8 +1553,9 @@ void DrawMainMenuShell(OverlayState& ov)
         return;
     }
     const ui::UITheme ui_theme = ActiveTheme(ov);
+    const core::EnhancementPolicy policy = OverlayPolicy(ov);
     const std::string_view title = ov.localization.Text("title.settings", "Settings");
-    const bool use_rmlui = ui::IsRmlUiOverlayAvailable() && !ov.cfg.host.vanilla &&
+    const bool use_rmlui = ui::IsRmlUiOverlayAvailable() && policy.allow_rmlui_overlay &&
                            !model.IsGridPage() && !ov.menu.Previewing() && !ov.menu.search_typing;
     if (use_rmlui)
     {
@@ -1584,7 +1585,7 @@ void DrawMainMenuShell(OverlayState& ov)
         }
         if (ov.rml_overlay_host->IsInitialized() && ov.rml_settings_loaded)
         {
-            ov.rml_overlay_host->SetVanillaMode(ov.cfg.host.vanilla);
+            ov.rml_overlay_host->SetPolicy(policy);
             ov.rml_overlay_host->SetActive(true);
             const ui::Layout lay = ui::ComputeLayout(canvas, model, ov.menu, ui_theme);
             const ui::OverlaySettingsViewState view =

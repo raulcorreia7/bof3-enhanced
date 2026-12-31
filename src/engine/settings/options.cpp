@@ -478,6 +478,17 @@ constexpr OptionSpec kOptionSpecs[] = {
     {"--log-file", "", "--log-file FILE", "Settings",
      "Write the log here (default: <name>.log beside the binary; rotated to <name>.previous.log)",
      1, SetPath<&Options::log_file>},
+    {"--lang", "--locale", "--lang TAG", "Settings",
+     "Set the active UI localization locale tag (e.g. en, fr, ja)", 1,
+     [](Options& o, std::span<const char* const> a)
+     {
+         if (std::string_view(a[0]).empty())
+         {
+             o.parse_error = "--lang requires a non-empty locale tag";
+             return;
+         }
+         o.lang = a[0];
+     }},
     {"--vanilla", "", "--vanilla", "Settings",
      "Play the console as it was: ignore the settings file, cheats, fast-forward, rewind, the "
      "intro fade and suspend states, and keep memory cards in memory unless --save-dir or "
@@ -627,6 +638,9 @@ constexpr OptionSpec kOptionSpecs[] = {
      1, SetPath<&Options::crash_dir>},
     {"--decode-crash", "", "--decode-crash PATH", "Developer",
      "Decode a crash bundle or backtrace.txt using symbols", 1, SetPath<&Options::decode_crash>},
+    {"--replay-crash", "", "--replay-crash PATH", "Developer",
+     "Decode and verify a flight-recorder crash bundle headlessly", 1,
+     SetPath<&Options::replay_crash>},
     {"--record-input", "", "--record-input FILE", "Developer",
      "Save the session's VBlank pad input script on clean exit", 1,
      SetPath<&Options::record_input>},

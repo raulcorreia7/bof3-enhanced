@@ -99,6 +99,7 @@ struct Options
     unsigned turbo = 0;
     std::string ui_open;
     std::string open_menu;
+    std::string lang;
     std::string renderer;
     std::int64_t frames = 0;
     std::string until_image;
@@ -113,6 +114,7 @@ struct Options
     std::filesystem::path digest_log;
     std::filesystem::path crash_dir;
     std::filesystem::path decode_crash;
+    std::filesystem::path replay_crash;
     std::filesystem::path record_input;
     std::filesystem::path load_snapshot;
     std::filesystem::path save_snapshot;

@@ -19,7 +19,9 @@ bool OpenSessionMods(Session& /*app*/, const std::filesystem::path& /*exe_dir*/,
 
 void AppendModSimulationRules(const Session& /*app*/, std::string& /*rules*/) {}
 
-void AppendModSaveEnvelope(const Session& /*app*/, std::vector<std::string>& /*enabled_mods*/) {}
+void AppendModSaveEnvelope(const Session& /*app*/, SaveStateEnvelope& /*envelope*/) {}
+
+void RestoreModSaveEnvelope(Session& /*app*/, const SaveStateEnvelope& /*envelope*/) {}
 
 bool HasActiveMods(const Session& /*app*/)
 {

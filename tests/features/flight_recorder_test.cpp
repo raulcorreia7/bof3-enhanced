@@ -574,6 +574,16 @@ TEST_CASE("flight_recorder: crash resume zip and dismiss")
 #endif
     CHECK(DismissPendingCrash(bundle));
     CHECK(!FindLatestPendingCrash(root).has_value());
+
+    // Headless --replay-crash verification path decodes and summarizes the bundle.
+    std::string replay_summary;
+    std::string replay_status;
+    CHECK(VerifyCrashBundleForReplay(bundle, &replay_summary, &replay_status));
+    CHECK(replay_status == "ok");
+    CHECK(replay_summary.find("SIGABRT") != std::string::npos);
+    CHECK(replay_summary.find("snapshot=present") != std::string::npos);
+    CHECK(!VerifyCrashBundleForReplay(root / "nonexistent", &replay_summary, &replay_status));
+
     std::error_code ec;
     std::filesystem::remove_all(root, ec);
 }

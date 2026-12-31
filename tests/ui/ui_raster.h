@@ -48,7 +48,7 @@ public:
             for (std::uint32_t i = 0U; i + 2U < cmd.elem_count; i += 3U)
             {
                 const std::uint32_t* idx = data.indices.data() + cmd.idx_offset + i;
-                Triangle(data.vertices.data() + cmd.vtx_offset, idx, cmd.clip, tex);
+                Triangle(data.vertices.data() + cmd.vtx_offset, idx, cmd.clip, tex, cmd.blend);
             }
         }
     }
@@ -144,7 +144,7 @@ private:
     }
 
     void Triangle(const ui::DrawVertex* verts, const std::uint32_t* idx, const ui::Rect& clip,
-                  const ui::CPUTextureView* tex)
+                  const ui::CPUTextureView* tex, platform::gfx::UI2dBlendMode blend)
     {
         constexpr float kMinArea = 1.0e-6F;
         constexpr float kHalf = 0.5F;
@@ -205,12 +205,12 @@ private:
                 const float u = (v0.u * w0) + (v1.u * w1) + (v2.u * w2);
                 const float v = (v0.v * w0) + (v1.v * w1) + (v2.v * w2);
                 SampleTexture(tex, u, v, col);
-                Blend(x, y, col);
+                Blend(x, y, col, blend);
             }
         }
     }
 
-    void Blend(int x, int y, const ui::Color4& col)
+    void Blend(int x, int y, const ui::Color4& col, platform::gfx::UI2dBlendMode blend)
     {
         constexpr float kByteMax = 255.0F;
         constexpr float kRound = 0.5F;
@@ -218,13 +218,18 @@ private:
                                  static_cast<std::size_t>(x)) *
                                 4U];
         const float a = col.a / kByteMax;
+        const float inv_a = 1.0F - a;
         const float bias = m_bilinear ? kRound : 0.0F;
-        d[0] = static_cast<std::uint8_t>(core::math::Clamp(
-            (col.r * a) + (static_cast<float>(d[0]) * (1.0F - a)) + bias, 0.0F, kByteMax));
-        d[1] = static_cast<std::uint8_t>(core::math::Clamp(
-            (col.g * a) + (static_cast<float>(d[1]) * (1.0F - a)) + bias, 0.0F, kByteMax));
-        d[2] = static_cast<std::uint8_t>(core::math::Clamp(
-            (col.b * a) + (static_cast<float>(d[2]) * (1.0F - a)) + bias, 0.0F, kByteMax));
+        const bool premul = blend == platform::gfx::UI2dBlendMode::Premultiplied;
+        const float sr = premul ? col.r : (col.r * a);
+        const float sg = premul ? col.g : (col.g * a);
+        const float sb = premul ? col.b : (col.b * a);
+        d[0] = static_cast<std::uint8_t>(
+            core::math::Clamp(sr + (static_cast<float>(d[0]) * inv_a) + bias, 0.0F, kByteMax));
+        d[1] = static_cast<std::uint8_t>(
+            core::math::Clamp(sg + (static_cast<float>(d[1]) * inv_a) + bias, 0.0F, kByteMax));
+        d[2] = static_cast<std::uint8_t>(
+            core::math::Clamp(sb + (static_cast<float>(d[2]) * inv_a) + bias, 0.0F, kByteMax));
     }
 
     int m_w;

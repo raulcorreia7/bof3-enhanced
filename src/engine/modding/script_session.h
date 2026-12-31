@@ -124,6 +124,9 @@ public:
     void SaveStorage();
     [[nodiscard]] std::vector<std::byte> SerializeModStorage() const;
     bool RestoreModStorage(std::span<const std::byte> blob);
+    [[nodiscard]] std::string PrototypeDigestSha256() const;
+    [[nodiscard]] std::vector<std::uint8_t> SerializePrototypeLiveDiff() const;
+    bool RestorePrototypeLiveDiff(std::span<const std::uint8_t> blob);
 
     [[nodiscard]] bool Visible() const;
     [[nodiscard]] std::uint16_t ApplyInputOverrides(std::uint16_t raw_buttons) const noexcept;

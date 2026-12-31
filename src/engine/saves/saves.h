@@ -30,6 +30,9 @@ struct SaveStateEnvelope
     std::string disc_sha256{};
     std::string toggles_digest{};
     std::vector<std::string> enabled_mods{};
+    std::string prototype_digest_sha256{};
+    std::vector<std::uint8_t> prototype_live_diff{};
+    std::vector<std::uint8_t> mod_storage{};
 };
 
 enum class SaveEnvelopeStatus : std::uint8_t

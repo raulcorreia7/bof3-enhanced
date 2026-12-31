@@ -10,6 +10,7 @@
 #include "engine/ui/toolkit/mod_theme.h"
 #include "engine/ui/toolkit/theme.h"
 #include "engine/ui/toolkit/widgets.h"
+#include "ui_raster.h"
 
 #include <algorithm>
 #include <array>
@@ -766,7 +767,8 @@ void TestOverlayHostSettingsAndResolutionIndependence()
             bool inset_safe;
         };
 
-        constexpr std::array<ViewportCase, 9> kCases = {{
+        constexpr std::array<ViewportCase, 12> kCases = {{
+            {{640.0F, 480.0F}, 0.75F, false},
             {{640.0F, 480.0F}, 1.0F, false},
             {{960.0F, 720.0F}, 1.0F, false},
             {{1280.0F, 800.0F}, 1.0F, false},
@@ -774,6 +776,8 @@ void TestOverlayHostSettingsAndResolutionIndependence()
             {{1920.0F, 1080.0F}, 1.0F, false},
             {{1920.0F, 1080.0F}, 1.5F, true},
             {{1920.0F, 1080.0F}, 2.0F, false},
+            {{1280.0F, 720.0F}, 3.0F, false},
+            {{1280.0F, 720.0F}, 4.0F, false},
             {{2560.0F, 1080.0F}, 1.0F, false},
             {{3840.0F, 1080.0F}, 1.0F, false},
         }};
@@ -882,6 +886,81 @@ void TestOverlayHostSettingsAndResolutionIndependence()
     }
 }
 
+void TestPremultipliedAlphaBlendingParity()
+{
+    HeadlessGui gui;
+    ui::OverlayTextureCache cache;
+
+    // Premultiplied 50% alpha pixel (R=100, G=50, B=25, A=128) represents straight
+    // (R~200, G~100, B~50, A=128). EmitOverlayFrameToBackend must upload raw premultiplied
+    // bytes with zero CPU unpremultiplication and tag commands UI2dBlendMode::Premultiplied.
+    ui::OverlayFrameOutput frame{};
+    frame.textures.push_back(ui::OverlayTexture{
+        .id = 42U,
+        .width = 1,
+        .height = 1,
+        .revision = 1U,
+        .rgba = {100U, 50U, 25U, 128U},
+    });
+    frame.vertices = {
+        {.x = 0.0F, .y = 0.0F, .u = 0.0F, .v = 0.0F, .r = 255U, .g = 255U, .b = 255U, .a = 255U},
+        {.x = 16.0F, .y = 0.0F, .u = 1.0F, .v = 0.0F, .r = 255U, .g = 255U, .b = 255U, .a = 255U},
+        {.x = 16.0F, .y = 16.0F, .u = 1.0F, .v = 1.0F, .r = 255U, .g = 255U, .b = 255U, .a = 255U},
+        {.x = 0.0F, .y = 16.0F, .u = 0.0F, .v = 1.0F, .r = 255U, .g = 255U, .b = 255U, .a = 255U},
+    };
+    frame.indices = {0U, 1U, 2U, 0U, 2U, 3U};
+    frame.commands.push_back(ui::OverlayDrawCommand{
+        .texture_id = 42U,
+        .vertex_offset = 0U,
+        .vertex_count = 4U,
+        .index_offset = 0U,
+        .index_count = 6U,
+    });
+
+    gui.backend->BeginFrame({16.0F, 16.0F});
+    ui::EmitOverlayFrameToBackend(frame, *gui.backend, cache, 16, 16, 1.0F);
+    gui.backend->EndFrame();
+    const ui::DrawFrameData premul_data = gui.backend->CaptureDrawData();
+
+    CHECK(premul_data.cmds.size() == 1U);
+    CHECK(premul_data.cmds[0].blend == platform::gfx::UI2dBlendMode::Premultiplied);
+    const int tex_idx = premul_data.cmds[0].texture_index;
+    CHECK(tex_idx >= 0);
+    if (tex_idx >= 0 && static_cast<std::size_t>(tex_idx) < premul_data.textures.size())
+    {
+        const ui::CPUTextureView& tv = premul_data.textures[static_cast<std::size_t>(tex_idx)];
+        CHECK(tv.pixels != nullptr);
+        if (tv.pixels != nullptr)
+        {
+            CHECK(tv.pixels[0] == 100U);
+            CHECK(tv.pixels[1] == 50U);
+            CHECK(tv.pixels[2] == 25U);
+            CHECK(tv.pixels[3] == 128U);
+        }
+    }
+
+    runtime::ui_test::Raster premul_raster(16, 16);
+    premul_raster.Draw(premul_data);
+
+    gui.backend->BeginFrame({16.0F, 16.0F});
+    gui.backend->AddRectFilled({0.0F, 0.0F, 16.0F, 16.0F}, ui::Rgba32(200U, 100U, 50U, 128U), 0.0F);
+    gui.backend->EndFrame();
+    const ui::DrawFrameData straight_data = gui.backend->CaptureDrawData();
+    CHECK(!straight_data.cmds.empty());
+    CHECK(straight_data.cmds[0].blend == platform::gfx::UI2dBlendMode::Straight);
+
+    runtime::ui_test::Raster straight_raster(16, 16);
+    straight_raster.Draw(straight_data);
+
+    const auto p_px = premul_raster.Pixels();
+    const auto s_px = straight_raster.Pixels();
+    const std::size_t center = ((8U * 16U) + 8U) * 4U;
+    CHECK(std::abs(static_cast<int>(p_px[center]) - static_cast<int>(s_px[center])) <= 1);
+    CHECK(std::abs(static_cast<int>(p_px[center + 1U]) - static_cast<int>(s_px[center + 1U])) <= 1);
+    CHECK(std::abs(static_cast<int>(p_px[center + 2U]) - static_cast<int>(s_px[center + 2U])) <= 1);
+    cache.Clear(*gui.backend);
+}
+
 } // namespace
 } // namespace ui_test_suite
 
@@ -893,4 +972,5 @@ TEST_CASE("ui_components_markdown_test: markdown and schema1 theme")
     ui_test_suite::TestOverlayStackAndNotifications();
     ui_test_suite::TestGameUiTextureBridgeAndCanonicalSkin();
     ui_test_suite::TestOverlayHostSettingsAndResolutionIndependence();
+    ui_test_suite::TestPremultipliedAlphaBlendingParity();
 }

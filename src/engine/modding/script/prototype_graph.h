@@ -275,6 +275,10 @@ public:
     [[nodiscard]] Snapshot TakeSnapshot() const;
     void RestoreSnapshot(Snapshot snapshot);
 
+    [[nodiscard]] std::string ComputeCanonicalSha256() const;
+    [[nodiscard]] std::vector<std::uint8_t> SerializeLiveDiff() const;
+    std::expected<void, std::string> ApplyLiveDiff(std::span<const std::uint8_t> blob);
+
     template <typename Visitor> void VisitAll(Visitor&& visit) const
     {
         for (const auto& [category, domain] : m_entries)

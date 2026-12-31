@@ -58,6 +58,8 @@ constexpr int kFastForwardAudioMute = static_cast<int>(psx::FastForwardAudioMode
 
 static_assert(std::atomic<bool>::is_always_lock_free,
               "audio callback requires lock-free bool atomics");
+static_assert(std::atomic<std::uint32_t>::is_always_lock_free,
+              "audio callback requires lock-free uint32 atomics");
 
 struct SdlFreeDeleter
 {
@@ -85,9 +87,29 @@ struct AudioStreamDeleter
 
 using UniqueAudioStream = core::memory::UniqueHandle<void, AudioStreamDeleter>;
 
-struct UISfxState
+constexpr std::size_t kMaxUISfxSamples = 65536U;
+constexpr std::size_t kUISfxSlotCount = 16U;
+constexpr std::uint32_t kUISfxQueueCapacity = 8U;
+static_assert((kUISfxQueueCapacity & (kUISfxQueueCapacity - 1U)) == 0U,
+              "SPSC trigger ring capacity must be a power of two");
+
+struct UISfxWaveformSlot
 {
-    std::vector<std::int16_t> pcm;
+    std::array<std::int16_t, kMaxUISfxSamples> pcm{};
+    std::uint32_t sample_count = 0U;
+    std::atomic<bool> in_use{false};
+};
+
+struct UISfxTrigger
+{
+    std::uint8_t slot = 0U;
+    double step = 1.0;
+    float gain = 1.0F;
+};
+
+struct UISfxVoice
+{
+    std::uint8_t slot = 0U;
     double pos = 0.0;
     double step = 1.0;
     float gain = 1.0F;
@@ -186,14 +208,14 @@ const SDL_AudioSpec* ResolvePreferredStreamSpec(SDL_AudioDeviceID dev_id,
 }
 
 template <typename Voice, typename MixSampleFn>
-void MixSingleUISfxVoice(Voice& v, std::size_t dst_frames, std::size_t channels, bool muted,
-                         MixSampleFn&& mix_sample) noexcept
+void MixSingleUISfxVoice(Voice& v, std::span<const std::int16_t> pcm, std::size_t dst_frames,
+                         std::size_t channels, bool muted, MixSampleFn&& mix_sample) noexcept
 {
     if (!v.active)
     {
         return;
     }
-    const std::size_t src_frames = v.pcm.size() / channels;
+    const std::size_t src_frames = pcm.size() / channels;
     if (src_frames == 0U)
     {
         v.active = false;
@@ -213,8 +235,8 @@ void MixSingleUISfxVoice(Voice& v, std::size_t dst_frames, std::size_t channels,
             const auto frac = static_cast<float>(v.pos - static_cast<double>(idx));
             for (std::size_t ch = 0U; ch < channels; ++ch)
             {
-                const auto s0 = static_cast<float>(v.pcm[(idx * channels) + ch]);
-                const auto s1 = static_cast<float>(v.pcm[(next * channels) + ch]);
+                const auto s0 = static_cast<float>(pcm[(idx * channels) + ch]);
+                const auto s1 = static_cast<float>(pcm[(next * channels) + ch]);
                 mix_sample((i * channels) + ch, s0 + ((s1 - s0) * frac));
             }
         }
@@ -273,10 +295,15 @@ struct AudioOut::Impl
     };
     Playback playback = Playback::Closed;
 
-    std::mutex ui_sfx_mutex;
-    std::array<UISfxState, kMaxUISfxVoices> ui_sfx{};
-    std::size_t ui_sfx_next = 0U;
-    std::atomic<std::uint8_t> ui_sfx_active_count{0U};
+    // Lock-free UI SFX handoff: producer fills a free waveform slot and enqueues a trigger
+    // into the SPSC ring; the RT audio callback owns rt_voices exclusively and releases slots.
+    std::array<UISfxWaveformSlot, kUISfxSlotCount> ui_sfx_slots{};
+    std::array<UISfxTrigger, kUISfxQueueCapacity> ui_sfx_ring{};
+    std::atomic<std::uint32_t> ui_sfx_ring_head{0U};
+    std::atomic<std::uint32_t> ui_sfx_ring_tail{0U};
+    std::size_t ui_sfx_slot_cursor = 0U;
+    std::array<UISfxVoice, kMaxUISfxVoices> rt_ui_sfx_voices{};
+    std::size_t rt_ui_sfx_next = 0U;
 
     std::atomic<float> volume{1.0F};
     std::atomic<bool> muted{false};
@@ -335,55 +362,84 @@ struct AudioOut::Impl
         }
     }
 
+    void DrainUISfxTriggers() noexcept
+    {
+        const std::uint32_t head = ui_sfx_ring_head.load(std::memory_order_acquire);
+        std::uint32_t tail = ui_sfx_ring_tail.load(std::memory_order_relaxed);
+        while (tail != head)
+        {
+            const UISfxTrigger trig = ui_sfx_ring[tail & (kUISfxQueueCapacity - 1U)];
+            ++tail;
+            ui_sfx_ring_tail.store(tail, std::memory_order_release);
+            if (trig.slot >= ui_sfx_slots.size())
+            {
+                continue;
+            }
+            std::size_t voice_idx = rt_ui_sfx_next;
+            for (std::size_t i = 0U; i < rt_ui_sfx_voices.size(); ++i)
+            {
+                if (!rt_ui_sfx_voices[i].active)
+                {
+                    voice_idx = i;
+                    break;
+                }
+            }
+            UISfxVoice& v = rt_ui_sfx_voices[voice_idx];
+            if (v.active && v.slot < ui_sfx_slots.size())
+            {
+                ui_sfx_slots[v.slot].in_use.store(false, std::memory_order_release);
+            }
+            v.slot = trig.slot;
+            v.pos = 0.0;
+            v.step = trig.step;
+            v.gain = trig.gain;
+            v.active = true;
+            rt_ui_sfx_next = (voice_idx + 1U) % rt_ui_sfx_voices.size();
+        }
+    }
+
     void MixUISfxFloat(std::span<float> stereo, bool is_muted, bool mastered) noexcept
     {
-        if (ui_sfx_active_count.load(std::memory_order_acquire) == 0U)
-        {
-            return;
-        }
+        DrainUISfxTriggers();
         constexpr float kInvS16Scale = 1.0F / 32768.0F;
-        const std::unique_lock lock(ui_sfx_mutex, std::try_to_lock);
-        if (!lock.owns_lock())
-        {
-            return;
-        }
         const std::size_t dst_frames = stereo.size() / kChannels;
-        std::uint8_t active = 0U;
-        for (UISfxState& v : ui_sfx)
+        for (UISfxVoice& v : rt_ui_sfx_voices)
         {
+            if (!v.active)
+            {
+                continue;
+            }
+            const UISfxWaveformSlot& slot = ui_sfx_slots[v.slot];
+            const std::span<const std::int16_t> pcm(slot.pcm.data(), slot.sample_count);
             const float scale = v.gain * kInvS16Scale;
             MixSingleUISfxVoice(
-                v, dst_frames, kChannels, is_muted,
+                v, pcm, dst_frames, kChannels, is_muted,
                 [stereo, scale, mastered](std::size_t dst_idx, float sample) noexcept
                 {
                     const float mixed = stereo[dst_idx] + sample * scale;
                     stereo[dst_idx] = mastered ? mixed : std::clamp(mixed, -1.0F, 1.0F);
                 });
-            if (v.active)
+            if (!v.active)
             {
-                ++active;
+                ui_sfx_slots[v.slot].in_use.store(false, std::memory_order_release);
             }
         }
-        ui_sfx_active_count.store(active, std::memory_order_release);
     }
 
     void MixUISfxS16(std::span<std::int16_t> stereo, bool is_muted) noexcept
     {
-        if (ui_sfx_active_count.load(std::memory_order_acquire) == 0U)
-        {
-            return;
-        }
-        const std::unique_lock lock(ui_sfx_mutex, std::try_to_lock);
-        if (!lock.owns_lock())
-        {
-            return;
-        }
+        DrainUISfxTriggers();
         const std::size_t dst_frames = stereo.size() / kChannels;
-        std::uint8_t active = 0U;
-        for (UISfxState& v : ui_sfx)
+        for (UISfxVoice& v : rt_ui_sfx_voices)
         {
+            if (!v.active)
+            {
+                continue;
+            }
+            const UISfxWaveformSlot& slot = ui_sfx_slots[v.slot];
+            const std::span<const std::int16_t> pcm(slot.pcm.data(), slot.sample_count);
             const float gain = v.gain;
-            MixSingleUISfxVoice(v, dst_frames, kChannels, is_muted,
+            MixSingleUISfxVoice(v, pcm, dst_frames, kChannels, is_muted,
                                 [stereo, gain](std::size_t dst_idx, float sample) noexcept
                                 {
                                     constexpr float kMinS16 = -32768.0F;
@@ -393,12 +449,11 @@ struct AudioOut::Impl
                                     stereo[dst_idx] = static_cast<std::int16_t>(
                                         std::clamp(mixed, kMinS16, kMaxS16));
                                 });
-            if (v.active)
+            if (!v.active)
             {
-                ++active;
+                ui_sfx_slots[v.slot].in_use.store(false, std::memory_order_release);
             }
         }
-        ui_sfx_active_count.store(active, std::memory_order_release);
     }
 
     void PullIntoStream(void* sdl_stream, int additional_amount)
@@ -628,41 +683,52 @@ void AudioOut::PlayUISfx(std::span<const std::int16_t> stereo_pcm, int sample_ra
     {
         return;
     }
-    std::vector<std::int16_t> staged(stereo_pcm.begin(), stereo_pcm.end());
     const std::scoped_lock stream_lock(m_impl->stream_mutex);
     if (!m_impl->stream || m_impl->in_background)
     {
         return;
     }
+    const std::uint32_t head = m_impl->ui_sfx_ring_head.load(std::memory_order_relaxed);
+    const std::uint32_t tail = m_impl->ui_sfx_ring_tail.load(std::memory_order_acquire);
+    if ((head - tail) >= kUISfxQueueCapacity)
     {
-        const std::scoped_lock lock(m_impl->ui_sfx_mutex);
-        std::size_t slot = m_impl->ui_sfx_next;
-        for (std::size_t i = 0U; i < m_impl->ui_sfx.size(); ++i)
-        {
-            if (!m_impl->ui_sfx[i].active)
-            {
-                slot = i;
-                break;
-            }
-        }
-        UISfxState& v = m_impl->ui_sfx[slot];
-        v.pcm.swap(staged);
-        v.pos = 0.0;
-        v.step = static_cast<double>(sample_rate) /
-                 static_cast<double>(m_impl->out_rate > 0U ? m_impl->out_rate : kSampleRate);
-        v.gain = std::clamp(gain, 0.0F, 1.0F);
-        v.active = true;
-        m_impl->ui_sfx_next = (slot + 1U) % m_impl->ui_sfx.size();
-        std::uint8_t active = 0U;
-        for (const UISfxState& voice : m_impl->ui_sfx)
-        {
-            if (voice.active)
-            {
-                ++active;
-            }
-        }
-        m_impl->ui_sfx_active_count.store(active, std::memory_order_release);
+        return;
     }
+    std::optional<std::size_t> free_slot;
+    for (std::size_t i = 0U; i < m_impl->ui_sfx_slots.size(); ++i)
+    {
+        const std::size_t candidate =
+            (m_impl->ui_sfx_slot_cursor + i) % m_impl->ui_sfx_slots.size();
+        if (!m_impl->ui_sfx_slots[candidate].in_use.load(std::memory_order_acquire))
+        {
+            free_slot = candidate;
+            m_impl->ui_sfx_slot_cursor = (candidate + 1U) % m_impl->ui_sfx_slots.size();
+            break;
+        }
+    }
+    if (!free_slot.has_value())
+    {
+        return;
+    }
+    UISfxWaveformSlot& slot = m_impl->ui_sfx_slots[*free_slot];
+    const std::size_t clamped_samples =
+        (std::min(stereo_pcm.size(), kMaxUISfxSamples) / kChannels) * kChannels;
+    if (clamped_samples < kChannels)
+    {
+        return;
+    }
+    std::copy_n(stereo_pcm.data(), clamped_samples, slot.pcm.data());
+    slot.sample_count = static_cast<std::uint32_t>(clamped_samples);
+    slot.in_use.store(true, std::memory_order_release);
+
+    const double step = static_cast<double>(sample_rate) /
+                        static_cast<double>(m_impl->out_rate > 0U ? m_impl->out_rate : kSampleRate);
+    m_impl->ui_sfx_ring[head & (kUISfxQueueCapacity - 1U)] = UISfxTrigger{
+        .slot = static_cast<std::uint8_t>(*free_slot),
+        .step = step,
+        .gain = std::clamp(gain, 0.0F, 1.0F),
+    };
+    m_impl->ui_sfx_ring_head.store(head + 1U, std::memory_order_release);
     (void)SDL_ResumeAudioStreamDevice(static_cast<SDL_AudioStream*>(m_impl->stream.get()));
 }
 
@@ -714,8 +780,15 @@ void AudioOut::Close()
     m_impl->speed_muted.store(false, std::memory_order_release);
     m_impl->in_background = false;
     m_impl->pause_requested = false;
-    m_impl->ui_sfx = {};
-    m_impl->ui_sfx_active_count.store(0U, std::memory_order_release);
+    m_impl->rt_ui_sfx_voices = {};
+    m_impl->rt_ui_sfx_next = 0U;
+    m_impl->ui_sfx_ring_head.store(0U, std::memory_order_release);
+    m_impl->ui_sfx_ring_tail.store(0U, std::memory_order_release);
+    for (UISfxWaveformSlot& slot : m_impl->ui_sfx_slots)
+    {
+        slot.sample_count = 0U;
+        slot.in_use.store(false, std::memory_order_release);
+    }
     m_impl->last_step_us.store(0.0F, std::memory_order_release);
     m_impl->active_voices.store(0U, std::memory_order_release);
     if (m_impl->playback == Impl::Playback::Open)

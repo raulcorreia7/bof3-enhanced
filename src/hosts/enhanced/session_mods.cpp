@@ -529,7 +529,7 @@ void WireRumbleAndInfoCallbacks(Session& app, ScriptHostCallbacks& cb)
     // Scale once inside FeedbackMixer; ScriptSession only needs the on/off gate.
     cb.rumble_strength = [&app]()
     { return app.settings.vibration_strength > 0 ? kMaxRumbleStrength : 0; };
-    cb.assists_locked = [&app]() { return SessionAssistsLocked(app); };
+    cb.assists_locked = [&app]() { return SessionPolicy(app).assists_locked; };
     cb.toast = [&app](std::string_view text, std::string_view style)
     { app.overlay.ShowToast(text, style); };
     cb.host_info = [&app]() -> modding::HostInfo
@@ -832,8 +832,7 @@ void EnableDefaultPack(Session& app, std::string_view id, bool was_present,
     const bool asset_default = (item.pack.default_enabled || catalog_default_enabled) &&
                                !item.pack.mod.has_value() && item.pack.scripts.empty() &&
                                !item.pack.native.has_value();
-    if (!was_present && !item.enabled && !app.options.vanilla && !SessionAssistsLocked(app) &&
-        asset_default)
+    if (!was_present && !item.enabled && SessionPolicy(app).allow_mods && asset_default)
     {
         (void)mgr.Toggle(*idx, app.settings, app.launch_overrides);
     }
@@ -1054,9 +1053,16 @@ void AppendModSimulationRules(const Session& app, std::string& rules)
     {
         rules += " mods=" + mods;
     }
+    if (app.mods->scripts)
+    {
+        if (const std::string digest = app.mods->scripts->PrototypeDigestSha256(); !digest.empty())
+        {
+            rules += " proto=" + digest;
+        }
+    }
 }
 
-void AppendModSaveEnvelope(const Session& app, std::vector<std::string>& enabled_mods)
+void AppendModSaveEnvelope(const Session& app, SaveStateEnvelope& envelope)
 {
     if (!app.mods)
     {
@@ -1072,11 +1078,45 @@ void AppendModSaveEnvelope(const Session& app, std::vector<std::string>& enabled
                                           : std::string_view(manifest).substr(pos, nl - pos);
         if (!line.empty())
         {
-            enabled_mods.emplace_back(line);
+            envelope.enabled_mods.emplace_back(line);
         }
         pos = nl == std::string_view::npos ? manifest.size() : nl + 1U;
     }
-    std::ranges::sort(enabled_mods);
+    std::ranges::sort(envelope.enabled_mods);
+    if (app.mods->scripts)
+    {
+        envelope.prototype_digest_sha256 = app.mods->scripts->PrototypeDigestSha256();
+        envelope.prototype_live_diff = app.mods->scripts->SerializePrototypeLiveDiff();
+        const std::vector<std::byte> storage = app.mods->scripts->SerializeModStorage();
+        envelope.mod_storage.resize(storage.size());
+        if (!storage.empty())
+        {
+            std::memcpy(envelope.mod_storage.data(), storage.data(), storage.size());
+        }
+    }
+}
+
+void RestoreModSaveEnvelope(Session& app, const SaveStateEnvelope& envelope)
+{
+    if (!app.mods || !app.mods->scripts)
+    {
+        return;
+    }
+    if (!envelope.prototype_live_diff.empty() &&
+        !app.mods->scripts->RestorePrototypeLiveDiff(envelope.prototype_live_diff))
+    {
+        core::Log::Warn("mods", "failed to restore prototype live diff from save state");
+    }
+    if (!envelope.mod_storage.empty())
+    {
+        const std::span<const std::byte> bytes(
+            reinterpret_cast<const std::byte*>(envelope.mod_storage.data()),
+            envelope.mod_storage.size());
+        if (!app.mods->scripts->RestoreModStorage(bytes))
+        {
+            core::Log::Warn("mods", "failed to restore mod storage from save state");
+        }
+    }
 }
 
 bool HasActiveMods(const Session& app)

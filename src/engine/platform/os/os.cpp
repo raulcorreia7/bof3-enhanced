@@ -579,4 +579,59 @@ std::filesystem::path ResolveBundledSharedLibraryPath(const std::filesystem::pat
         return std::filesystem::path(filename);
     }
 }
+
+bool IsRegularNonSymlinkFile(const std::filesystem::path& path) noexcept
+{
+    std::error_code ec;
+    const auto status = std::filesystem::symlink_status(path, ec);
+    if (ec || std::filesystem::is_symlink(status) || !std::filesystem::is_regular_file(status))
+    {
+        return false;
+    }
+    const std::uintmax_t size = std::filesystem::file_size(path, ec);
+    return !ec && size > 0U;
+}
+
+bool ReplaceFileAtomic(const std::filesystem::path& staged_file,
+                       const std::filesystem::path& target_file, std::string& error_out,
+                       std::string_view file_label)
+{
+    std::error_code ec;
+    std::filesystem::rename(staged_file, target_file, ec);
+    if (!ec)
+    {
+        return true;
+    }
+    const std::filesystem::path displaced =
+        target_file.parent_path() / (target_file.filename().string() + ".hotfix-old");
+    std::error_code rm_ec;
+    std::filesystem::remove(displaced, rm_ec);
+    std::error_code move_ec;
+    const bool had_target = std::filesystem::exists(target_file, move_ec) && !move_ec;
+    if (had_target)
+    {
+        std::filesystem::rename(target_file, displaced, move_ec);
+        if (move_ec)
+        {
+            error_out = "could not move active " + std::string(file_label) + " \"" +
+                        target_file.string() + "\" aside: " + move_ec.message();
+            return false;
+        }
+    }
+    ec.clear();
+    std::filesystem::rename(staged_file, target_file, ec);
+    if (ec)
+    {
+        if (had_target)
+        {
+            std::error_code restore_ec;
+            std::filesystem::rename(displaced, target_file, restore_ec);
+        }
+        error_out = "could not swap staged " + std::string(file_label) + " into \"" +
+                    target_file.string() + "\": " + ec.message();
+        return false;
+    }
+    std::filesystem::remove(displaced, rm_ec);
+    return true;
+}
 } // namespace core::os

@@ -55,6 +55,12 @@ void RemoveUnseededRandom(lua_State* state)
         lua_setfield(state, -2, name);
     }
     lua_pop(state, 1);
+    // Strip environment manipulation globals before sandboxing the state.
+    for (const char* name : {"getfenv", "setfenv"})
+    {
+        lua_pushnil(state);
+        lua_setglobal(state, name);
+    }
 }
 
 struct CompiledSdkChunk

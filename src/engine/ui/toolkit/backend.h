@@ -2,6 +2,7 @@
 
 #include "engine/platform/api/events.h"
 #include "engine/platform/api/handles.h"
+#include "engine/platform/api/ui2d_renderer.h"
 #include "engine/ui/toolkit/draw_backend.h"
 
 #include <array>
@@ -41,6 +42,7 @@ struct DrawCommand
     std::uint32_t idx_offset = 0U;
     std::uint32_t vtx_offset = 0U;
     int texture_index = -1;
+    platform::gfx::UI2dBlendMode blend = platform::gfx::UI2dBlendMode::Straight;
 };
 
 struct DrawFrameData
@@ -118,9 +120,10 @@ public:
     void AddImage(platform::GpuTextureHandle texture, const Rect& dst, Vec2 uv0, Vec2 uv1,
                   Color32 tint);
     void AddTextureQuad(TextureHandle handle, const Rect& dst, Vec2 uv0, Vec2 uv1, Color32 tint);
-    void AddIndexedTriangles(std::span<const DrawVertex> verts,
-                             std::span<const std::uint32_t> indices,
-                             TextureHandle texture = kInvalidTexture);
+    void AddIndexedTriangles(
+        std::span<const DrawVertex> verts, std::span<const std::uint32_t> indices,
+        TextureHandle texture = kInvalidTexture,
+        platform::gfx::UI2dBlendMode blend = platform::gfx::UI2dBlendMode::Straight);
     void PushClipRect(const Rect& r, bool intersect);
     void PopClipRect();
 

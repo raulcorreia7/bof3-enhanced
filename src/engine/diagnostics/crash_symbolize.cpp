@@ -991,4 +991,53 @@ bool DismissPendingCrash(const std::filesystem::path& bundle_dir)
     return core::fs::WriteFileAtomic(bundle_dir / kDismissedMarker, std::span(&byte, 1U));
 }
 
+bool VerifyCrashBundleForReplay(const std::filesystem::path& bundle_path, std::string* summary_out,
+                                std::string* status_out)
+{
+    if (bundle_path.empty())
+    {
+        SetStatusOut(status_out, "empty crash bundle path");
+        return false;
+    }
+    const bool is_dir = core::fs::IsDirectory(bundle_path);
+    const std::filesystem::path bt_path = is_dir ? (bundle_path / "backtrace.txt") : bundle_path;
+    std::string read_err;
+    const auto bt_bytes = core::fs::ReadFileBytes(bt_path, &read_err);
+    if (!bt_bytes || bt_bytes->empty())
+    {
+        SetStatusOut(status_out, read_err.empty() ? "backtrace.txt is empty" : read_err);
+        return false;
+    }
+    std::string sym_status;
+    (void)SymbolizeCrashBundle(bundle_path, {}, &sym_status);
+    std::string summary = is_dir ? SummarizeCrashBundle(bundle_path)
+                                 : std::string(reinterpret_cast<const char*>(bt_bytes->data()),
+                                               std::min<std::size_t>(bt_bytes->size(), 256U));
+    if (is_dir)
+    {
+        const std::filesystem::path snap_path = bundle_path / "snapshot.bin";
+        if (IsRegularNonSymlink(snap_path))
+        {
+            const auto snap_bytes = core::fs::ReadFileBytes(snap_path, &read_err);
+            if (!snap_bytes || snap_bytes->empty())
+            {
+                SetStatusOut(status_out, "crash bundle snapshot.bin is unreadable");
+                return false;
+            }
+            summary += "\nsnapshot=present";
+        }
+        const std::filesystem::path replay_path = bundle_path / "replay.txt";
+        if (IsRegularNonSymlink(replay_path))
+        {
+            summary += "\nreplay=present";
+        }
+    }
+    if (summary_out != nullptr)
+    {
+        *summary_out = std::move(summary);
+    }
+    SetStatusOut(status_out, "ok");
+    return true;
+}
+
 }

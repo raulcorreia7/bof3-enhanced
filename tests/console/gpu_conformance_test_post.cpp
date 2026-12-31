@@ -4031,7 +4031,7 @@ void CheckMultiRatioLayerIsolationAndRecovery()
         bool expect_centered_ui;
     };
 
-    constexpr std::array<RatioCase, 13> kRatios = {{
+    constexpr std::array<RatioCase, 14> kRatios = {{
         {270, 480, kWidescreenModeAuto, AspectMode::Fit, true}, // 9:16 portrait Fit
         {270, 480, kWidescreenModeAuto, AspectMode::ZoomFill, false}, // 9:16 portrait ZoomFill
         {360, 360, kWidescreenModeAuto, AspectMode::Fit, true}, // 1:1 square
@@ -4043,6 +4043,7 @@ void CheckMultiRatioLayerIsolationAndRecovery()
         {854, 480, kWidescreenMode16x9, AspectMode::Fit, true}, // 16:9
         {640, 270, kWidescreenMode21x9, AspectMode::Fit, true}, // 21:9 exact crop
         {768, 240, kWidescreenModeAuto, AspectMode::Fit, true}, // 32:10
+        {854, 240, kWidescreenModeAuto, AspectMode::Fit, true}, // 32:9 super-ultrawide
         {960, 240, kWidescreenModeAuto, AspectMode::Fit, true}, // 4:1
         {1280, 240, kWidescreenModeAuto, AspectMode::Fit, true}, // 48:9 super-ultrawide
     }};

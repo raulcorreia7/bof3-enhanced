@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/core/enhancement_policy.h"
 #include "engine/input/keybindings.h"
 #include "engine/platform/api/handles.h"
 #include "engine/settings/settings_table.h"
@@ -373,10 +374,16 @@ inline constexpr float kHalf = 0.5F;
 [[nodiscard]] bool IsModalCoverMode(OverlayMode mode) noexcept;
 [[nodiscard]] bool IsInteractiveMode(OverlayMode mode) noexcept;
 
+[[nodiscard]] inline core::EnhancementPolicy OverlayPolicy(const OverlayState& ov) noexcept
+{
+    const bool hardcore =
+        ov.cfg.host.ra_hardcore || (ov.cfg.host.is_hardcore && ov.cfg.host.is_hardcore());
+    return core::EnhancementPolicy::FromVanilla(ov.cfg.host.vanilla, hardcore);
+}
+
 [[nodiscard]] inline bool AssistsLocked(const OverlayState& ov) noexcept
 {
-    return ov.cfg.host.vanilla || ov.cfg.host.ra_hardcore ||
-           (ov.cfg.host.is_hardcore && ov.cfg.host.is_hardcore());
+    return OverlayPolicy(ov).assists_locked;
 }
 
 [[nodiscard]] const std::filesystem::path& OverlayDataDir(const OverlayState& ov) noexcept;

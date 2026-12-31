@@ -788,6 +788,8 @@ ui::OverlayConfig MakeOverlayConfig(Session& app, psx::IDiscSource& disc,
             .save_suspend = [&app]() { return SaveSuspendNow(app); },
             .rewind_buffer = [&app]() -> RewindBuffer* { return app.rewind.Buffer(); },
             .save_envelope = [&app]() { return BuildCurrentSaveEnvelope(app); },
+            .restore_save_envelope = [&app](const SaveStateEnvelope& saved)
+            { RestoreModSaveEnvelope(app, saved); },
             .on_settings_changed = [&app]() { OnOverlaySettingsChanged(app); },
             .test_feedback = [&app]() { PreviewFeedbackFromOverlay(app); },
             .push_feedback = [&app](const runtime::FeedbackEvent& event)

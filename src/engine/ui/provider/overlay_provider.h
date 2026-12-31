@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/core/enhancement_policy.h"
 #include "engine/ui/provider/overlay_stack.h"
 #include "engine/ui/toolkit/backend.h"
 #include "engine/ui/toolkit/canvas.h"
@@ -227,6 +228,8 @@ public:
     void SetFileLoader(OverlayFileLoader loader) noexcept;
     void SetTextureBridge(GameUiTextureBridge* bridge) noexcept;
     void SetLocalization(const Localization* localization) noexcept;
+    void SetPolicy(core::EnhancementPolicy policy) noexcept;
+    [[nodiscard]] core::EnhancementPolicy Policy() const noexcept;
     void SetVanillaMode(bool enabled) noexcept;
     [[nodiscard]] bool IsVanillaMode() const noexcept;
     void SetActive(bool active) noexcept;
