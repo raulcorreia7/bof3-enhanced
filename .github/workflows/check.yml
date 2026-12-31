@@ -104,6 +104,14 @@ jobs:
               | tar -xz -C "$SLANG_DIR"
           fi
           echo "$SLANG_DIR/bin" >> "$GITHUB_PATH"
+      - name: Cache compiled shaders
+        if: needs.changes.outputs.docs_only != 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/shader-cache
+          key: shaders-${{ hashFiles('src/engine/platform/video/shaders/*.slang', 'tools/build_shaders.py') }}
+          restore-keys: |
+            shaders-
       - name: Format, changelog, Python, and architecture checks
         env:
           DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
@@ -181,6 +189,22 @@ jobs:
             cmake --build --preset linux-x64 --target all all_verify_interface_header_sets -- -j "$jobs" -l "$jobs"
             ctest --preset linux-x64 -L "small|medium" --output-on-failure -j "$jobs" --test-load "$jobs"
           fi
+      - name: clang-tidy changed files
+        if: github.event_name == 'pull_request'
+        run: |
+          if ! command -v clang-tidy >/dev/null 2>&1; then
+            echo "clang-tidy is not installed on this runner" >&2
+            exit 1
+          fi
+          files=$(git diff --name-only --diff-filter=ACMR HEAD^1 HEAD -- 'src/**/*.cpp' 'src/**/*.cc' 'src/**/*.cxx')
+          if [ -z "$files" ]; then
+            echo "no changed C++ translation units"
+            exit 0
+          fi
+          while IFS= read -r file; do
+            [ -n "$file" ] || continue
+            clang-tidy -p build/linux-x64 --quiet "$file"
+          done <<< "$files"
       - uses: ./.github/actions/ccache-save
         if: ${{ !cancelled() }}
         with:
