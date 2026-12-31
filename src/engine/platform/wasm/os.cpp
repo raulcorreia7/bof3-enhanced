@@ -681,4 +681,14 @@ extern "C"
         }
         return "";
     }
+
+    EMSCRIPTEN_KEEPALIVE const char* engine_web_dev_exec(const char* cmd)
+    {
+        if (const auto* h = core::os::ActiveWebBridgeHooks();
+            h != nullptr && h->dev_exec != nullptr)
+        {
+            return h->dev_exec(cmd);
+        }
+        return R"({"ok":false,"lines":[{"severity":"error","text":"engine not ready"}]})";
+    }
 }

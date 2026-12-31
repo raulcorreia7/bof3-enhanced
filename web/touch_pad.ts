@@ -37,18 +37,33 @@ export function dpadMaskFromOffset(dx: number, dy: number, radius: number): numb
   return mask;
 }
 
+export interface TouchPadOptions {
+  haptics?: () => boolean;
+}
+
 export function createTouchPad(
   root: HTMLElement,
   onMaskChange: (mask: number) => void,
+  options: TouchPadOptions = {},
 ): TouchPadController {
   const activePointers = new Map<number, number>();
   let visible = false;
+  let lastMask = 0;
 
   const buttons = Array.from(root.querySelectorAll<HTMLElement>("[data-pad]"));
 
   function syncVisualsAndEmit() {
     let mask = 0;
     for (const bits of activePointers.values()) mask |= bits;
+    const newlyPressed = mask & ~lastMask;
+    if (newlyPressed !== 0 && options.haptics?.() && typeof navigator !== "undefined") {
+      try {
+        navigator.vibrate?.(12);
+      } catch {
+        // Ignore blocked or unsupported vibration.
+      }
+    }
+    lastMask = mask;
     for (const btn of buttons) {
       const key = btn.dataset.pad as PadButtonName | undefined;
       const bit = key ? PAD_BITS[key] : 0;
@@ -90,21 +105,26 @@ export function createTouchPad(
       tryCapture(dpadEl, event.pointerId);
       updateDpadPointer(event);
     });
-    dpadEl.addEventListener("pointermove", (event) => {
+    const moveDpad = (event: PointerEvent) => {
       if (!dpadPointers.has(event.pointerId)) return;
       event.preventDefault();
       updateDpadPointer(event);
-    });
+    };
     const endDpad = (event: PointerEvent) => {
       if (!dpadPointers.delete(event.pointerId)) return;
       event.preventDefault();
       releasePointer(event.pointerId);
     };
+    dpadEl.addEventListener("pointermove", moveDpad);
     dpadEl.addEventListener("pointerup", endDpad);
     dpadEl.addEventListener("pointercancel", endDpad);
     dpadEl.addEventListener("lostpointercapture", endDpad);
+    window.addEventListener("pointermove", moveDpad);
+    window.addEventListener("pointerup", endDpad);
+    window.addEventListener("pointercancel", endDpad);
   }
 
+  const buttonPointers = new Set<number>();
   for (const btn of buttons) {
     if (dpadEl && dpadEl.contains(btn)) continue;
     const key = btn.dataset.pad as PadButtonName | undefined;
@@ -113,10 +133,12 @@ export function createTouchPad(
     btn.addEventListener("pointerdown", (event) => {
       event.preventDefault();
       tryCapture(btn, event.pointerId);
+      buttonPointers.add(event.pointerId);
       activePointers.set(event.pointerId, bit);
       syncVisualsAndEmit();
     });
     const end = (event: PointerEvent) => {
+      if (!buttonPointers.delete(event.pointerId)) return;
       event.preventDefault();
       releasePointer(event.pointerId);
     };
@@ -124,11 +146,18 @@ export function createTouchPad(
     btn.addEventListener("pointercancel", end);
     btn.addEventListener("lostpointercapture", end);
   }
+  const endButtonWindow = (event: PointerEvent) => {
+    if (!buttonPointers.delete(event.pointerId)) return;
+    releasePointer(event.pointerId);
+  };
+  window.addEventListener("pointerup", endButtonWindow);
+  window.addEventListener("pointercancel", endButtonWindow);
 
   window.addEventListener("blur", () => {
-    if (activePointers.size === 0 && dpadPointers.size === 0) return;
+    if (activePointers.size === 0 && dpadPointers.size === 0 && buttonPointers.size === 0) return;
     activePointers.clear();
     dpadPointers.clear();
+    buttonPointers.clear();
     syncVisualsAndEmit();
   });
 
@@ -139,6 +168,7 @@ export function createTouchPad(
       if (!visible) {
         activePointers.clear();
         dpadPointers.clear();
+        buttonPointers.clear();
         syncVisualsAndEmit();
       }
     },
@@ -148,6 +178,7 @@ export function createTouchPad(
     releaseAll() {
       activePointers.clear();
       dpadPointers.clear();
+      buttonPointers.clear();
       syncVisualsAndEmit();
     },
   };
@@ -162,4 +193,29 @@ export function describeConnectedGamepads(): string {
   );
   if (pads.length === 0) return "No gamepad connected (press any button on a controller)";
   return pads.map((pad) => pad.id).join(" | ");
+}
+
+export function formatQuickSlotOption(slotIndex: number, mtimeMs: number | null): string {
+  const num = slotIndex + 1;
+  if (mtimeMs === null || !Number.isFinite(mtimeMs)) {
+    return `Quick Slot ${num} (Empty)`;
+  }
+  const date = new Date(mtimeMs);
+  const hh = String(date.getHours()).padStart(2, "0");
+  const mm = String(date.getMinutes()).padStart(2, "0");
+  return `Quick Slot ${num} (${hh}:${mm})`;
+}
+
+export function describeQuickSaveResult(slotIndex: number, status: number): string {
+  const num = slotIndex + 1;
+  if (status === 1) return `Saved Quick Slot ${num}`;
+  if (status === 0) return `Quick Slot ${num} cannot save on this frame; try in gameplay`;
+  return `Quick Slot ${num} failed to write`;
+}
+
+export function describeQuickLoadResult(slotIndex: number, status: number): string {
+  const num = slotIndex + 1;
+  if (status === 1) return `Loaded Quick Slot ${num}`;
+  if (status === 0) return `Quick Slot ${num} is empty`;
+  return `Quick Slot ${num} failed to restore (corrupt or unreadable)`;
 }

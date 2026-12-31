@@ -18,6 +18,14 @@ import {
   validateInputs,
 } from "../../web/dist/studio.js";
 import { resolveDiscMount } from "../../web/dist/archive_extractor.js";
+import {
+  createTouchPad,
+  describeQuickLoadResult,
+  describeQuickSaveResult,
+  dpadMaskFromOffset,
+  formatQuickSlotOption,
+  PAD_BITS,
+} from "../../web/dist/touch_pad.js";
 
 const origin = "https://studio.invalid";
 
@@ -453,4 +461,278 @@ test("preview ignores non-numeric slugs and sliceless 404 falls back cleanly", a
   );
   assert.deepEqual(args.slice(0, 4), ["--disc-url", origin, "--vfs-url", origin]);
   assert.equal(args.includes("--load-snapshot"), false);
+});
+
+test("touch D-pad tracks live Left->Right drags, simultaneous face buttons, and pointercancel cleanup", () => {
+  assert.equal(dpadMaskFromOffset(0, 0, 60), 0);
+  assert.equal(dpadMaskFromOffset(-45, 0, 60), PAD_BITS.left);
+  assert.equal(dpadMaskFromOffset(45, 0, 60), PAD_BITS.right);
+  assert.equal(dpadMaskFromOffset(40, -40, 60), PAD_BITS.right | PAD_BITS.up);
+
+  type Listener = (ev: Record<string, unknown>) => void;
+  function makeNode(pad?: string) {
+    const listeners = new Map<string, Listener[]>();
+    const classes = new Set<string>();
+    return {
+      dataset: pad ? { pad } : {},
+      classList: {
+        toggle(name: string, force?: boolean) {
+          if (force) classes.add(name);
+          else classes.delete(name);
+        },
+        has: (name: string) => classes.has(name),
+      },
+      addEventListener(type: string, fn: Listener) {
+        const list = listeners.get(type) ?? [];
+        list.push(fn);
+        listeners.set(type, list);
+      },
+      dispatch(type: string, ev: Record<string, unknown>) {
+        for (const fn of listeners.get(type) ?? []) fn({ preventDefault() {}, ...ev });
+      },
+      getBoundingClientRect() {
+        return { left: 0, top: 0, width: 120, height: 120 };
+      },
+      contains: () => false,
+    };
+  }
+
+  const winListeners = new Map<string, Listener[]>();
+  const prevWindow = (globalThis as Record<string, unknown>).window;
+  (globalThis as Record<string, unknown>).window = {
+    addEventListener(type: string, fn: Listener) {
+      const list = winListeners.get(type) ?? [];
+      list.push(fn);
+      winListeners.set(type, list);
+    },
+  };
+  const dispatchWin = (type: string, ev: Record<string, unknown>) => {
+    for (const fn of winListeners.get(type) ?? []) fn({ preventDefault() {}, ...ev });
+  };
+
+  try {
+    const dpad = makeNode();
+    const leftBtn = makeNode("left");
+    const rightBtn = makeNode("right");
+    const crossBtn = makeNode("cross");
+    dpad.contains = ((n: unknown) => n === leftBtn || n === rightBtn) as unknown as () => boolean;
+    const root = {
+      ...makeNode(),
+      querySelector: (sel: string) => (sel === ".touch-dpad" ? dpad : null),
+      querySelectorAll: () => [leftBtn, rightBtn, crossBtn],
+    };
+
+    const masks: number[] = [];
+    const pad = createTouchPad(root as unknown as HTMLElement, (m) => masks.push(m));
+    pad.setVisible(true);
+    // Pointer 1 presses Left, drags across to Right (emitted via window pointermove),
+    // while Pointer 2 presses Cross simultaneously, then both cancel cleanly.
+    dpad.dispatch("pointerdown", { pointerId: 1, clientX: 15, clientY: 60 });
+    dispatchWin("pointermove", { pointerId: 1, clientX: 105, clientY: 60 });
+    crossBtn.dispatch("pointerdown", { pointerId: 2 });
+    dispatchWin("pointercancel", { pointerId: 1 });
+    dispatchWin("pointercancel", { pointerId: 2 });
+    assert.deepEqual(masks, [
+      PAD_BITS.left,
+      PAD_BITS.right,
+      PAD_BITS.right | PAD_BITS.cross,
+      PAD_BITS.cross,
+      0,
+    ]);
+  } finally {
+    (globalThis as Record<string, unknown>).window = prevWindow;
+  }
+});
+
+test("quick save/load helpers format occupancy timestamps and never mislabel restore errors as empty", () => {
+  assert.equal(formatQuickSlotOption(0, null), "Quick Slot 1 (Empty)");
+  const occupied = formatQuickSlotOption(2, new Date(2026, 0, 1, 9, 5).getTime());
+  assert.equal(occupied, "Quick Slot 3 (09:05)");
+
+  assert.equal(describeQuickLoadResult(0, 1), "Loaded Quick Slot 1");
+  assert.equal(describeQuickLoadResult(0, 0), "Quick Slot 1 is empty");
+  assert.match(describeQuickLoadResult(0, -1), /failed to restore/i);
+  assert.doesNotMatch(describeQuickLoadResult(0, -1), /empty/i);
+
+  assert.equal(describeQuickSaveResult(1, 1), "Saved Quick Slot 2");
+  assert.match(describeQuickSaveResult(1, 0), /try in gameplay/i);
+  assert.match(describeQuickSaveResult(1, -1), /failed to write/i);
+});
+
+test("detectExtractedDiscRoot and resolveDiscMount mount extracted folders directly without auto.cue", async () => {
+  const { detectExtractedDiscRoot, resolveDiscMount } = await import("../../web/dist/archive_extractor.js");
+  assert.equal(
+    detectExtractedDiscRoot(["disc/SYSTEM.CNF", "disc/SLUS_004.22", "disc/BIN/AREA000.BIN"]),
+    "disc",
+  );
+  assert.equal(detectExtractedDiscRoot(["BIN/AREA000.EMI", "BIN/DATA.BIN"]), "");
+  assert.equal(detectExtractedDiscRoot(["game.cue", "game.bin"]), null);
+  assert.equal(detectExtractedDiscRoot(["game.iso"]), null);
+
+  const written: string[] = [];
+  const fakeFs = {
+    mkdirTree() {},
+    mkdir() {},
+    readFile: () => new Uint8Array(),
+    writeFile(path: string) {
+      written.push(path);
+    },
+    readdir: () => [],
+    stat: () => ({ mode: 0o100444 }),
+    isDir: () => false,
+    analyzePath: () => ({ exists: false }),
+  };
+  const mount = resolveDiscMount(fakeFs, [
+    { rel: "disc/SYSTEM.CNF", path: "/disc/disc/SYSTEM.CNF", bytes: 68 },
+    { rel: "disc/SLUS_004.22", path: "/disc/disc/SLUS_004.22", bytes: 123456 },
+    { rel: "disc/BIN/AREA000.BIN", path: "/disc/disc/BIN/AREA000.BIN", bytes: 4096 },
+  ]);
+  assert.equal(mount.cuePath, null);
+  assert.equal(mount.dirPath, "/disc/disc");
+  assert.equal(written.length, 0, "Must not synthesize /disc/auto.cue for extracted trees");
+});
+
+test("loadSourcesToml treats comment-only placeholder as local mode with zero errors", async () => {
+  const { loadSourcesToml } = await import("../../web/dist/sources.js");
+  const prevFetch = globalThis.fetch;
+  globalThis.fetch = (async () =>
+    new Response("# Optional remote sources manifest.\n\n# Bind-mount to override.\n", {
+      status: 200,
+    })) as typeof fetch;
+  try {
+    const res = await loadSourcesToml("./sources.toml");
+    assert.deepEqual(res, { found: false, config: null, errors: [] });
+  } finally {
+    globalThis.fetch = prevFetch;
+  }
+});
+
+test("OPFS disc cache streams chunks, writes manifest last, reads back via slice, and cleans up on abort", async () => {
+  const {
+    clearOpfsDiscCache,
+    ensureHandlesReadPermission,
+    loadDiscFromOpfsCache,
+    openOpfsCachedDiscEntries,
+    saveDiscToOpfsCache,
+  } = await import("../../web/dist/handle_store.js");
+
+  class MemFile {
+    data = new Uint8Array(0);
+    name: string;
+    constructor(name: string) {
+      this.name = name;
+    }
+    async createWritable() {
+      const chunks: Uint8Array[] = [];
+      return {
+        write: async (buf: ArrayBuffer | Uint8Array) => {
+          chunks.push(buf instanceof Uint8Array ? new Uint8Array(buf) : new Uint8Array(buf));
+        },
+        close: async () => {
+          const total = chunks.reduce((s, c) => s + c.byteLength, 0);
+          const merged = new Uint8Array(total);
+          let off = 0;
+          for (const c of chunks) {
+            merged.set(c, off);
+            off += c.byteLength;
+          }
+          this.data = merged;
+        },
+        abort: async () => {
+          chunks.length = 0;
+        },
+      };
+    }
+    async getFile() {
+      const blob = new Blob([this.data]);
+      return Object.assign(blob, { name: this.name }) as unknown as File;
+    }
+  }
+
+  class MemDir {
+    dirs = new Map<string, MemDir>();
+    files = new Map<string, MemFile>();
+    name: string;
+    constructor(name: string) {
+      this.name = name;
+    }
+    async getDirectoryHandle(name: string, opts?: { create?: boolean }) {
+      let dir = this.dirs.get(name);
+      if (!dir) {
+        if (!opts?.create) throw new Error("NotFoundError: " + name);
+        dir = new MemDir(name);
+        this.dirs.set(name, dir);
+      }
+      return dir;
+    }
+    async getFileHandle(name: string, opts?: { create?: boolean }) {
+      let file = this.files.get(name);
+      if (!file) {
+        if (!opts?.create) throw new Error("NotFoundError: " + name);
+        file = new MemFile(name);
+        this.files.set(name, file);
+      }
+      return file;
+    }
+    async removeEntry(name: string) {
+      this.dirs.delete(name);
+      this.files.delete(name);
+    }
+  }
+
+  const root = new MemDir("root") as unknown as FileSystemDirectoryHandle;
+  const payload = new Uint8Array(3500);
+  for (let i = 0; i < payload.length; i++) payload[i] = i & 0xff;
+  const cueBytes = new TextEncoder().encode('FILE "track.bin" BINARY\n');
+
+  const progress: number[] = [];
+  const manifest = await saveDiscToOpfsCache(
+    [
+      { relPath: "game/game.cue", file: new Blob([cueBytes]) },
+      { relPath: "game/track.bin", file: new Blob([payload]) },
+    ],
+    { name: "BOF3", kind: "image", entryPath: "game/game.cue" },
+    { rootDir: root, chunkBytes: 1024, onProgress: (w) => progress.push(w) },
+  );
+  assert.ok(manifest);
+  assert.equal(manifest.version, 1);
+  assert.equal(manifest.kind, "image");
+  assert.equal(manifest.files.length, 2);
+  assert.ok(progress.length >= 4, "Expected multi-chunk streaming progress");
+
+  const loaded = await loadDiscFromOpfsCache(root);
+  assert.deepEqual(loaded, manifest);
+  const opened = await openOpfsCachedDiscEntries(loaded!, root);
+  assert.ok(opened && opened.length === 2);
+  const tailSlice = new Uint8Array(await opened[1].file.slice(3000, 3500).arrayBuffer());
+  assert.deepEqual(tailSlice, payload.subarray(3000, 3500));
+
+  // Aborted write must remove partial v1 directory and leave no corrupt manifest.
+  const ac = new AbortController();
+  ac.abort();
+  await assert.rejects(
+    saveDiscToOpfsCache(
+      [{ relPath: "x.bin", file: new Blob([payload]) }],
+      { name: "Aborted", kind: "image", entryPath: "x.bin" },
+      { rootDir: root, signal: ac.signal },
+    ),
+  );
+  assert.equal(await loadDiscFromOpfsCache(root), null);
+
+  await clearOpfsDiscCache(root);
+  assert.equal(await loadDiscFromOpfsCache(root), null);
+
+  // Tier 2 handle permission check queries before requesting (zero prompts when already granted).
+  let requested = 0;
+  const ok = await ensureHandlesReadPermission([
+    {
+      queryPermission: async () => "granted",
+      requestPermission: async () => {
+        requested += 1;
+        return "granted";
+      },
+    },
+  ]);
+  assert.equal(ok, true);
+  assert.equal(requested, 0);
 });

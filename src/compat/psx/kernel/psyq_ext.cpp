@@ -32,6 +32,7 @@ extern "C"
     void PsxBackend_GteRtv0(void);
     void PsxBackend_GteStsv(void* out);
     void PsxBackend_GteStlvnl(void* out);
+    void PsxBackend_VectorNormal(VECTOR* v0, VECTOR* v1);
 }
 
 // NOLINTEND(bugprone-reserved-identifier,readability-identifier-naming)
@@ -209,6 +210,20 @@ extern "C"
         PsxBackend_GteRtv0();
         PsxBackend_GteStsv(v1);
         return v1;
+    }
+
+    // PsyQ VectorNormal returns the squared input length (matching VectorNormalS); psyz defines
+    // it returning void, which mismatches WebAssembly call signatures and drops the return value.
+    std::int32_t VectorNormal(VECTOR* v0, VECTOR* v1)
+    {
+        const auto x = static_cast<std::int32_t>(static_cast<std::int16_t>(v0->vx));
+        const auto y = static_cast<std::int32_t>(static_cast<std::int16_t>(v0->vy));
+        const auto z = static_cast<std::int32_t>(static_cast<std::int16_t>(v0->vz));
+        const auto sq = static_cast<std::int32_t>(static_cast<std::uint32_t>(x * x) +
+                                                  static_cast<std::uint32_t>(y * y) +
+                                                  static_cast<std::uint32_t>(z * z));
+        PsxBackend_VectorNormal(v0, v1);
+        return sq;
     }
 
     void SsSepPause(short access, short seq)

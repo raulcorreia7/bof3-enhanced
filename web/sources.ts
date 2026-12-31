@@ -665,6 +665,9 @@ async function loadSourcesToml(url: string, signal?: AbortSignal) {
     };
   }
   const text = await response.text();
+  if (text.split(/\r?\n/).every((line) => stripComment(line).trim() === "")) {
+    return { found: false, config: null, errors: [] };
+  }
   const parsed = parseSourcesTOML(text);
   const validated = validateSourcesConfig(parsed);
   return {

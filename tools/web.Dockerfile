@@ -49,13 +49,18 @@ RUN --mount=type=cache,id=bof3-emscripten-cache,target=/var/cache/emscripten \
     && test -f /stage/public/sources.js \
     && test -f /stage/public/archive_extractor.js \
     && grep -q 'bof3-enhanced.js' /stage/public/index.html \
+    && grep -q 'btn-bar-reveal' /stage/public/index.html \
+    && grep -q 'speed-badge' /stage/public/index.html \
     && grep -q 'bof3Streaming' /stage/public/bof3-enhanced.js \
+    && grep -q 'var Browser=' /stage/public/bof3-enhanced.js \
     && ! grep -q '{{{ SCRIPT }}}' /stage/public/index.html \
     && cp \
       /src/web/styles.css \
       /src/web/sources.toml.example \
       /stage/public/ \
-    && test ! -e /stage/public/sources.toml \
+    && printf '# Optional remote sources manifest. Bind-mount your own sources.toml over this file to override.\n' > /stage/public/sources.toml \
+    && test -f /stage/public/sources.toml \
+    && ! grep -qE '^[^#[:space:]]' /stage/public/sources.toml \
     && python3 /src/tools/check_release_assets.py /stage/public
 
 FROM ${STATIC_SERVER_IMAGE}

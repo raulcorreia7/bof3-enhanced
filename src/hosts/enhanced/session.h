@@ -523,4 +523,23 @@ void BeginCrashBackupSession(Session& app);
 [[nodiscard]] std::filesystem::path ResolveBackupDir(const Session& app);
 [[nodiscard]] bool PrepareInitialSnapshot(Session& app);
 
+// WebAssembly browser bridge helpers (implemented in session_web_bridge.cpp).
+[[nodiscard]] bool WebPaused() noexcept;
+[[nodiscard]] bool ConsumeWebResetRequested() noexcept;
+[[nodiscard]] int WebTurboFactor() noexcept;
+[[nodiscard]] std::uint16_t WebVirtualPad() noexcept;
+void RecordWebFrameSample(const FrameSample& sample) noexcept;
+void AttachWebSession(Session& app, platform::gfx::IHostVideo& video) noexcept;
+void DetachWebSession() noexcept;
+
+struct ScopedWebSession
+{
+    ScopedWebSession(Session& app, platform::gfx::IHostVideo& video) noexcept
+    {
+        AttachWebSession(app, video);
+    }
+
+    ~ScopedWebSession() noexcept { DetachWebSession(); }
+};
+
 } // namespace runtime

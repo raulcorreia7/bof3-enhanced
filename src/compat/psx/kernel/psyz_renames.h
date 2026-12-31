@@ -50,3 +50,4 @@
 #define SpuSetReverbModeParam psyz_SpuSetReverbModeParam
 #define SpuGetReverbModeParam psyz_SpuGetReverbModeParam
 #define SpuSetReverbDepth psyz_SpuSetReverbDepth
+#define VectorNormal psyz_VectorNormal

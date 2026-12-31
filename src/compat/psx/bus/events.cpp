@@ -73,6 +73,11 @@ extern "C"
         return psx::ActiveConsole()->events.WaitEvent(event);
     }
 
+    void PsxBackend_WaitEventVoid(std::int32_t event)
+    {
+        (void)WaitEvent(event);
+    }
+
     void DeliverEvent(std::uint32_t ev1, std::int32_t ev2)
     {
         psx::ActiveConsole()->events.DeliverEvent(ev1, static_cast<std::uint32_t>(ev2));

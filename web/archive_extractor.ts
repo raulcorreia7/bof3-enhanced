@@ -585,6 +585,48 @@ function findCaseInsensitiveMatch(
   return byLowerBase.get(base) || null;
 }
 
+const EXTRACTED_ASSET_EXTS = new Set([".emi", ".bin", ".seq", ".vab", ".tim", ".str"]);
+const PSX_BOOT_EXE_RE = /^sl[upe][sm]_\d{3}\.\d{2}$/i;
+
+function detectExtractedDiscRoot(relPaths: string[]): string | null {
+  const cleaned: string[] = [];
+  for (const raw of relPaths) {
+    if (!raw) continue;
+    try {
+      const safe = sanitizeArchivePath(raw);
+      cleaned.push(safe);
+    } catch {
+      // Ignore unsafe/invalid entries when sniffing extracted trees.
+    }
+  }
+  if (cleaned.length === 0) return null;
+  for (const rel of cleaned) {
+    const ext = extOf(rel);
+    if (ext === ".cue" || ext === ".iso" || ext === ".bfs" || ext === ".7z" || ext === ".zip") {
+      return null;
+    }
+  }
+  for (const rel of cleaned) {
+    const base = rel.slice(rel.lastIndexOf("/") + 1);
+    const lower = base.toLowerCase();
+    if (lower === "system.cnf" || PSX_BOOT_EXE_RE.test(base)) {
+      return dirname(rel);
+    }
+  }
+  for (const rel of cleaned) {
+    const parts = rel.split("/");
+    if (parts.length < 2) continue;
+    const ext = extOf(rel);
+    if (!EXTRACTED_ASSET_EXTS.has(ext)) continue;
+    for (let i = 0; i < parts.length - 1; i += 1) {
+      if (parts[i].toLowerCase() === "bin") {
+        return parts.slice(0, i).join("/");
+      }
+    }
+  }
+  return null;
+}
+
 function resolveDiscMount(fs: VFS, stagedFiles: Staged[], options: MountOptions = {}) {
   const opts = options;
   const rootDir = (opts.mountRoot || "/disc").replace(/\/+$/, "") || "/disc";
@@ -655,7 +697,19 @@ function resolveDiscMount(fs: VFS, stagedFiles: Staged[], options: MountOptions 
     if (changed) {
       fs.writeFile(cueFile.path, new TextEncoder().encode(lines.join("\n")));
     }
-    return { cuePath: cueFile.path, bfsPath, tracks, totalBytes };
+    return { cuePath: cueFile.path, bfsPath, dirPath: null as string | null, tracks, totalBytes };
+  }
+
+  const extractedPrefix = detectExtractedDiscRoot(sorted.map((f) => f.rel));
+  if (extractedPrefix !== null) {
+    const dirPath = extractedPrefix ? rootDir + "/" + extractedPrefix : rootDir;
+    return {
+      cuePath: null,
+      bfsPath,
+      dirPath,
+      tracks: [{ name: extractedPrefix || ".", path: dirPath, type: "EXTRACTED", bytes: totalBytes }],
+      totalBytes,
+    };
   }
 
   const rawTrack = sorted.find((f) => {
@@ -671,6 +725,7 @@ function resolveDiscMount(fs: VFS, stagedFiles: Staged[], options: MountOptions 
     return {
       cuePath: synthPath,
       bfsPath,
+      dirPath: null as string | null,
       tracks: [{ name: rawTrack.rel, path: rawTrack.path, type: "BINARY", bytes: rawTrack.bytes }],
       totalBytes,
     };
@@ -680,6 +735,7 @@ function resolveDiscMount(fs: VFS, stagedFiles: Staged[], options: MountOptions 
     return {
       cuePath: null,
       bfsPath,
+      dirPath: null as string | null,
       tracks: [{ name: bfsCandidate.rel, path: bfsPath, type: "BFS", bytes: bfsCandidate.bytes }],
       totalBytes,
     };
@@ -736,6 +792,7 @@ async function extractAndMountDisc(options: DiscOptions) {
 export {
   computeSHA256,
   detectArchiveFormat,
+  detectExtractedDiscRoot,
   extract7zEntries,
   extractAndMountDisc,
   extractZipEntries,

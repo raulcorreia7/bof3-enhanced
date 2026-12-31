@@ -4,6 +4,8 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="studio-origin" content="" />
+    <meta name="bof3-sources" content="" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23121720'/%3E%3Cpath d='M16 4l9 12-9 12-9-12z' fill='%23d8a557'/%3E%3C/svg%3E" />
     <title>BOF3 Enhanced (Web)</title>
     <link rel="stylesheet" href="styles.css" />
   </head>
@@ -42,11 +44,11 @@
 
       <div class="bar-group bar-saves">
         <label class="sr-only" for="quick-slot">Quick save slot</label>
-        <select id="quick-slot" class="select" title="Quick save slot">
-          <option value="0">Slot 1</option>
-          <option value="1">Slot 2</option>
-          <option value="2">Slot 3</option>
-          <option value="3">Slot 4</option>
+        <select id="quick-slot" class="select" title="Quick Save/Load slot">
+          <option value="0">Quick Slot 1 (Empty)</option>
+          <option value="1">Quick Slot 2 (Empty)</option>
+          <option value="2">Quick Slot 3 (Empty)</option>
+          <option value="3">Quick Slot 4 (Empty)</option>
         </select>
         <button id="btn-quick-save" class="btn" type="button" disabled title="Quick Save to selected slot">Quick Save</button>
         <button id="btn-quick-load" class="btn" type="button" disabled title="Quick Load from selected slot">Quick Load</button>
@@ -73,6 +75,7 @@
         <button id="btn-fullscreen" class="btn" type="button" title="Toggle theater fullscreen" aria-label="Toggle fullscreen">Full</button>
         <button id="btn-drawer" class="btn primary" type="button" title="Toggle setup drawer" aria-label="Toggle drawer">Menu</button>
       </div>
+      <button id="bar-swipe-cue" class="bar-swipe-cue hidden" type="button" aria-label="Scroll toolbar right" title="Scroll toolbar right">&raquo;</button>
     </header>
     <button id="btn-bar-reveal" class="bar-reveal-btn" type="button" aria-label="Show player toolbar" aria-expanded="false">
       Toolbar
@@ -84,26 +87,40 @@
           <canvas id="canvas" width="640" height="480" tabindex="0"></canvas>
         </div>
 
+        <div id="speed-badge" class="speed-badge hidden" role="status" aria-live="polite" aria-label="Turbo speed">2x</div>
+        <button id="btn-exit-fullscreen" class="exit-fullscreen-btn hidden" type="button" aria-label="Exit fullscreen">Exit Fullscreen</button>
+
         <div id="drop-overlay" class="drop-overlay">
           <div class="welcome-card">
             <span class="badge">Breath of Fire III</span>
             <h2 id="overlay-title">Load your legal PS1 disc image</h2>
             <p id="overlay-hint" class="hint">
-              Drop or select a <code>.cue + .bin</code>, <code>.iso</code>, <code>.7z</code>, <code>.zip</code>, or disc folder to start playing automatically.
-              Disc bytes stream locally in your browser and are never uploaded.
+              Drop or select a <code>.cue + .bin</code>, <code>.iso</code>, <code>.7z</code>, <code>.zip</code>, or extracted disc folder to start playing automatically.
+              100% local in your browser; disc bytes stream on demand and are never uploaded.
             </p>
             <div id="resume-banner" class="resume-banner hidden">
-              <button id="btn-resume-folder" class="btn primary" type="button">Resume folder</button>
-              <button id="btn-forget-folder" class="btn" type="button">Forget</button>
+              <button id="btn-resume-folder" class="btn primary" type="button">Play Cached Disc</button>
+              <button id="btn-forget-folder" class="btn" type="button">Forget cached disc</button>
             </div>
             <div class="welcome-actions">
-              <label class="btn primary" for="disc-input">Select disc files</label>
+              <button id="overlay-files-btn" class="btn primary" type="button">Select disc files</button>
               <button id="overlay-folder-btn" class="btn" type="button">Select disc folder</button>
+            </div>
+            <div class="cache-prefs">
+              <label class="cache-pref-item">
+                <input id="remember-disc-toggle" type="checkbox" checked />
+                <span>Remember disc in browser cache</span>
+              </label>
+              <label class="cache-pref-item">
+                <input id="auto-launch-toggle" type="checkbox" />
+                <span>Auto-launch cached disc</span>
+              </label>
             </div>
             <div class="status-pills">
               <span id="sources-status" class="pill pill-muted">sources.toml: checking</span>
               <span id="saves-status" class="pill pill-muted">IDBFS: initializing</span>
               <span id="disc-status" class="pill pill-muted">No disc loaded</span>
+              <span id="cache-quota-pill" class="pill pill-muted">Cache: checking</span>
             </div>
           </div>
         </div>
@@ -149,13 +166,16 @@
         <section class="card">
           <h3>Disc image</h3>
           <p class="hint">
-            Uses optional <code>./sources.toml</code> or local streaming via <code>File.slice()</code>
+            Selecting a disc starts play automatically. Uses optional <code>./sources.toml</code> or local streaming via <code>File.slice()</code>
             (<code>.cue + .bin</code>, <code>.iso</code>, <code>.7z</code>, <code>.zip</code>, <code>.bfs</code>).
           </p>
           <div class="button-row">
-            <label class="btn primary" for="disc-input">Select files</label>
+            <button id="disc-files-btn" class="btn primary" type="button">Select files</button>
             <button id="disc-folder-btn" class="btn" type="button">Select folder</button>
+            <button id="btn-change-disc" class="btn" type="button">Change disc</button>
+            <button id="btn-forget-cache" class="btn" type="button">Forget cache</button>
           </div>
+          <p id="drawer-cache-status" class="hint">Browser cache: checking...</p>
           <input id="disc-input" type="file" multiple accept=".7z,.zip,.cue,.bin,.img,.raw,.iso,.bfs" hidden />
           <input id="disc-folder-input" type="file" webkitdirectory multiple hidden />
           <div id="progress-wrap" class="progress-wrap hidden">
@@ -169,10 +189,11 @@
         </section>
 
         <section class="card">
-          <h3>Saves (IDBFS)</h3>
+          <h3>Saves &amp; Quick Slots (IDBFS)</h3>
           <p class="hint">
             Memory cards and quick-save slots persist locally in IndexedDB under <code>/saves</code>.
           </p>
+          <div id="quick-slots-grid" class="quick-slots-grid" aria-label="Quick save slots"></div>
           <div class="button-row">
             <button id="sync-saves" class="btn" type="button">Sync IDBFS</button>
             <label class="btn" for="import-save">Import</label>
@@ -180,6 +201,40 @@
             <button id="export-save" class="btn" type="button">Export</button>
           </div>
         </section>
+
+        <section class="card">
+          <h3>Touch Gamepad</h3>
+          <div class="pad-settings-grid">
+            <label class="pad-setting-row">
+              <span>Opacity</span>
+              <input id="pad-opacity-slider" class="slider" type="range" min="35" max="100" value="100" />
+            </label>
+            <label class="pad-setting-row">
+              <span>Scale</span>
+              <input id="pad-scale-slider" class="slider" type="range" min="80" max="125" value="100" />
+            </label>
+            <label class="pad-setting-row">
+              <span>Haptics</span>
+              <input id="pad-haptics-toggle" type="checkbox" checked />
+            </label>
+          </div>
+        </section>
+
+        <details id="dev-console-card" class="card dev-console-card">
+          <summary>Dev Console</summary>
+          <div class="dev-chips">
+            <button class="btn btn-sm" type="button" data-dev-cmd="help">help</button>
+            <button class="btn btn-sm" type="button" data-dev-cmd="status">status</button>
+            <button class="btn btn-sm" type="button" data-dev-cmd="telemetry">telemetry</button>
+            <button class="btn btn-sm" type="button" data-dev-cmd="area">area</button>
+          </div>
+          <div class="dev-cmd-row">
+            <label class="sr-only" for="dev-cmd-input">Dev console command</label>
+            <input id="dev-cmd-input" class="text-input" type="text" placeholder="Enter command (e.g. help, status, turbo 2)" autocomplete="off" />
+            <button id="btn-dev-run" class="btn btn-sm primary" type="button">Run</button>
+          </div>
+          <pre id="dev-console-out" class="dev-console-out" aria-live="polite"></pre>
+        </details>
 
         <section class="card">
           <h3>Mods and catalogs</h3>
@@ -220,6 +275,21 @@
           <div class="keymap-row"><span>Start / Select</span><kbd>Enter</kbd> / <kbd>Backspace</kbd></div>
         </div>
         <p class="hint">Standard USB and Bluetooth controllers work automatically when focused on the game viewport.</p>
+      </div>
+    </div>
+
+    <div id="reset-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="reset-title">
+      <div class="modal-card modal-card-sm">
+        <div class="card-head">
+          <h2 id="reset-title">Reset game?</h2>
+        </div>
+        <p class="hint">
+          Soft reset restarts the current session from the title screen. Unsaved progress since your last memory card or quick save will be lost.
+        </p>
+        <div class="modal-actions">
+          <button id="btn-reset-cancel" class="btn" type="button">Cancel</button>
+          <button id="btn-reset-confirm" class="btn btn-danger" type="button">Confirm Reset</button>
+        </div>
       </div>
     </div>
 

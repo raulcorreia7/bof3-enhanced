@@ -77,10 +77,37 @@ body {
 
 @media (max-width: 1180px) {
   .command-bar {
-    padding-right: 1.4rem;
-    -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 20px), transparent 100%);
-    mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 20px), transparent 100%);
+    padding-right: calc(2.1rem + env(safe-area-inset-right, 0px));
   }
+  .bar-transport {
+    position: sticky;
+    left: 0;
+    z-index: 2;
+    background: rgba(11, 15, 22, 0.96);
+    padding-right: 0.35rem;
+    border-right: 1px solid var(--border);
+  }
+}
+
+.bar-swipe-cue {
+  position: sticky;
+  right: 0;
+  z-index: 3;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  height: 30px;
+  margin-left: auto;
+  padding: 0 0.4rem;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--accent-strong);
+  background: linear-gradient(to right, rgba(11, 15, 22, 0.72), rgba(11, 15, 22, 0.98) 35%);
+  border: 1px solid rgba(216, 165, 87, 0.55);
+  border-radius: 0.35rem;
+  cursor: pointer;
 }
 
 @media (max-width: 720px) {
@@ -108,16 +135,49 @@ body.theater-active:not(.bar-hovered):not(.drawer-open) .command-bar:not(:hover)
   z-index: 32;
   align-items: center;
   justify-content: center;
-  min-width: 88px;
-  height: 34px;
-  padding: 0 0.85rem;
-  font-size: 0.76rem;
-  font-weight: 600;
+  min-width: 96px;
+  min-height: 44px;
+  padding: 0 1rem;
+  font-size: 0.82rem;
+  font-weight: 650;
   color: var(--text);
-  background: rgba(18, 23, 32, 0.88);
-  border: 1px solid rgba(216, 165, 87, 0.68);
+  background: rgba(18, 23, 32, 0.92);
+  border: 1.5px solid rgba(236, 193, 123, 0.82);
   border-radius: 999px;
   backdrop-filter: blur(8px);
+  cursor: pointer;
+}
+
+.speed-badge {
+  position: absolute;
+  top: calc(0.55rem + env(safe-area-inset-top, 0px));
+  right: calc(0.75rem + env(safe-area-inset-right, 0px));
+  z-index: 22;
+  pointer-events: none;
+  padding: 0.2rem 0.6rem;
+  font-size: 0.78rem;
+  font-weight: 750;
+  letter-spacing: 0.04em;
+  color: #140f07;
+  background: var(--accent-strong);
+  border: 1px solid #fff3d6;
+  border-radius: 999px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55);
+}
+
+.exit-fullscreen-btn {
+  position: absolute;
+  top: calc(0.5rem + env(safe-area-inset-top, 0px));
+  left: calc(0.75rem + env(safe-area-inset-left, 0px));
+  z-index: 24;
+  min-height: 44px;
+  padding: 0 0.85rem;
+  font-size: 0.8rem;
+  font-weight: 650;
+  color: var(--text);
+  background: rgba(18, 23, 32, 0.9);
+  border: 1.5px solid rgba(236, 193, 123, 0.78);
+  border-radius: 999px;
   cursor: pointer;
 }
 
@@ -351,6 +411,9 @@ body.theater-active:not(.drawer-open) .stage {
 .welcome-card {
   max-width: 520px;
   width: 100%;
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 1.5rem;
   background: var(--surface-solid);
   border: 1px solid var(--border);
@@ -400,7 +463,7 @@ body.theater-active:not(.drawer-open) .stage {
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
-  padding: 0.85rem;
+  padding: 0.85rem calc(0.85rem + env(safe-area-inset-right, 0px)) calc(0.85rem + env(safe-area-inset-bottom, 0px)) 0.85rem;
   background: var(--surface);
   backdrop-filter: blur(12px);
   border-left: 1px solid var(--border);
@@ -440,7 +503,7 @@ body.drawer-open .drawer {
 
 .hint {
   margin: 0 0 0.6rem;
-  font-size: 0.78rem;
+  font-size: 0.85rem;
   line-height: 1.45;
   color: var(--muted);
 }
@@ -521,6 +584,7 @@ body.drawer-open .drawer {
   width: 100%;
   max-height: calc(100dvh - 2rem);
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 1.15rem;
   background: var(--surface-solid);
   border: 1px solid var(--border);
@@ -532,9 +596,161 @@ body.drawer-open .drawer {
   font-size: 1rem;
 }
 
-.keymap-grid {
+.cache-prefs {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.45rem 1rem;
+  margin-top: 0.7rem;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.cache-pref-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  cursor: pointer;
+}
+
+.modal-card-sm {
+  max-width: 380px;
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+.btn-danger {
+  background: rgba(248, 81, 73, 0.18);
+  border-color: rgba(248, 81, 73, 0.72);
+  color: #ffd7d5;
+}
+
+.btn-danger:hover:not(:disabled) {
+  background: rgba(248, 81, 73, 0.32);
+}
+
+.quick-slots-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.45rem;
+  margin: 0.55rem 0 0.65rem;
+}
+
+.qslot-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.35rem;
+  background: #0a0e15;
+  border: 1px solid var(--border);
+  border-radius: 0.4rem;
+}
+
+.qslot-thumb {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: 0.25rem;
+  background: linear-gradient(135deg, #101622, #182132);
+  border: 1px solid rgba(216, 165, 87, 0.22);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.7rem;
+  color: var(--muted);
+}
+
+.qslot-meta {
+  font-size: 0.7rem;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.qslot-actions {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.qslot-actions .btn {
+  flex: 1;
+  padding: 0.2rem 0.3rem;
+  font-size: 0.7rem;
+}
+
+.pad-settings-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  margin-top: 0.45rem;
+}
+
+.pad-setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.dev-console-card summary {
+  cursor: pointer;
+  font-size: 0.85rem;
+  font-weight: 650;
+  color: var(--accent-strong);
+  user-select: none;
+}
+
+.dev-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin-top: 0.55rem;
+}
+
+.dev-cmd-row {
+  display: flex;
+  gap: 0.35rem;
+  margin-top: 0.45rem;
+}
+
+.text-input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.3rem 0.5rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.74rem;
+  color: var(--text);
+  background: #06090d;
+  border: 1px solid var(--border);
+  border-radius: 0.3rem;
+}
+
+.dev-console-out {
+  margin: 0.45rem 0 0;
+  padding: 0.45rem;
+  min-height: 54px;
+  max-height: 150px;
+  overflow-y: auto;
+  background: #06090d;
+  border: 1px solid var(--border);
+  border-radius: 0.3rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.71rem;
+  line-height: 1.38;
+  white-space: pre-wrap;
+}
+
+.keymap-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
   gap: 0.45rem 0.75rem;
   margin: 0.85rem 0;
 }
@@ -562,11 +778,12 @@ kbd {
 
 /* Responsive multi-touch gamepad */
 .touch-pad {
-  --pad-btn: clamp(34px, 11vw, 46px);
+  --pad-btn: calc(clamp(42px, 13vw, 52px) * var(--pad-scale, 1));
   --pad-cluster: calc(var(--pad-btn) * 3);
   position: absolute;
   inset: auto 0 0 0;
   z-index: 20;
+  opacity: var(--pad-opacity, 1);
   padding: 0.75rem calc(1rem + env(safe-area-inset-right, 0px)) calc(0.75rem + env(safe-area-inset-bottom, 0px)) calc(1rem + env(safe-area-inset-left, 0px));
   pointer-events: none;
   user-select: none;
@@ -608,11 +825,12 @@ kbd {
 .pad-btn {
   pointer-events: auto;
   touch-action: none;
-  border: 1.5px solid rgba(237, 242, 247, 0.58);
-  background: rgba(16, 22, 32, 0.8);
+  border: 2px solid rgba(226, 234, 244, 0.85);
+  background: rgba(13, 18, 27, 0.86);
+  box-shadow: 0 0 0 1px rgba(7, 10, 15, 0.85);
   color: var(--text);
   font-weight: 700;
-  font-size: 0.78rem;
+  font-size: 0.8rem;
   border-radius: 50%;
   width: var(--pad-btn);
   height: var(--pad-btn);
@@ -623,7 +841,7 @@ kbd {
 }
 
 .pad-btn.pressed {
-  background: rgba(216, 165, 87, 0.9);
+  background: rgba(216, 165, 87, 0.94);
   color: #140f07;
   border-color: var(--accent-strong);
 }
@@ -632,9 +850,11 @@ kbd {
 .pad-pill {
   border-radius: 999px;
   width: auto;
-  height: 36px;
-  padding: 0 0.8rem;
-  font-size: 0.74rem;
+  min-width: 48px;
+  min-height: 44px;
+  height: 44px;
+  padding: 0 0.9rem;
+  font-size: 0.78rem;
 }
 
 .dpad-up,
@@ -664,7 +884,7 @@ kbd {
 
 @media (max-width: 520px) {
   .touch-pad {
-    padding: 0.5rem 0.5rem calc(0.5rem + env(safe-area-inset-bottom, 0px));
+    padding: 0.5rem calc(0.5rem + env(safe-area-inset-right, 0px)) calc(0.5rem + env(safe-area-inset-bottom, 0px)) calc(0.5rem + env(safe-area-inset-left, 0px));
   }
   .touch-main {
     flex-wrap: wrap;
