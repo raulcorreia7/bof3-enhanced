@@ -284,6 +284,24 @@
                     style="@style/Bof3SecondaryButton"
                     android:text="@string/btn_saves" />
             </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/export_saves_button"
+                    style="@style/Bof3SecondaryButton"
+                    android:layout_marginEnd="6dp"
+                    android:text="@string/btn_export_saves" />
+
+                <Button
+                    android:id="@+id/import_mod_button"
+                    style="@style/Bof3SecondaryButton"
+                    android:text="@string/btn_import_mod" />
+            </LinearLayout>
         </LinearLayout>
 
         <!-- Graphics & Renderer Card -->

@@ -248,14 +248,11 @@ GpuAdapterClass ClassifyGpuAdapter(const char* name, const char* driver) noexcep
                  "mali",
                  "adreno",
                  "powervr",
-                 "apple m",
-                 "apple a",
-                 "apple gpu",
-                 "agx"}))
+                 "apple a"}))
     {
         return GpuAdapterClass::Integrated;
     }
-    if (matches({"rembrandt", "phoenix", "hawk point"}))
+    if (matches({"rembrandt", "phoenix", "hawk point", "apple m", "apple gpu", "agx"}))
     {
         return GpuAdapterClass::PerformanceApu;
     }

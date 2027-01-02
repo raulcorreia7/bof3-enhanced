@@ -153,11 +153,25 @@ def commit(repo):
         return "unknown"
 
 
+MIN_VERSION_CODE = 8
+
+
+def compute_version_code(version: str) -> int:
+    """Derive a strictly monotonic Android integer versionCode (> 7) from SemVer."""
+    match = re.match(r"^\s*v?(\d+)\.(\d+)\.(\d+)", version)
+    if not match:
+        return MIN_VERSION_CODE
+    major, minor, patch = (int(group) for group in match.groups())
+    code = (major * 10000) + (minor * 100) + patch
+    return max(MIN_VERSION_CODE, code)
+
+
 def compile_resources(work, tools, platform, target_api, api, version):
     stem = f"bof3-{EDITION}"
     manifest = work / "AndroidManifest.xml"
     template = (HERE / manifest.name).read_text()
-    manifest.write_text(template.replace("PACKAGE_VERSION", version))
+    rendered = template.replace("PACKAGE_VERSION_CODE", str(compute_version_code(version)))
+    manifest.write_text(rendered.replace("PACKAGE_VERSION", version))
     apk = work / f"{stem}.apk"
     gen_dir = work / "gen"
     gen_dir.mkdir(parents=True, exist_ok=True)

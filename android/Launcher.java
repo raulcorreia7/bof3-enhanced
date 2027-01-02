@@ -33,6 +33,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class Launcher extends Activity {
     private static final int PICK_FOLDER = 1;
     private static final int PICK_FILES = 2;
+    private static final int EXPORT_SAVES = 3;
+    private static final int PICK_MODS = 4;
     private static final int[] VK_VERSIONS = {0x00403000, 0x00402000, 0x00401000, 0x00400000};
     private static final String[] VK_NAMES = {"Vulkan 1.3", "Vulkan 1.2", "Vulkan 1.1", "Vulkan 1.0"};
     private static final String[] RENDERER_MODES = {"vulkan", "opengles", "auto", "software"};
@@ -50,6 +52,7 @@ public final class Launcher extends Activity {
     private TextView statusBadge, statusSummary, tracksValue, sizeValue, savesValue, modsValue;
     private TextView discDesc, gpuBadge, rendererNote, progressHeading, progressDetail, bannerTitle, bannerBody;
     private Button launchBtn, settingsBtn, modsBtn, savesBtn, folderBtn, filesBtn, verifyBtn, replaceBtn, cancelBtn;
+    private Button streamBtn, exportSavesBtn, importModBtn;
     private Button[] rendererBtns;
     private View discCard, maintRow, progressCard, bannerCard;
     private ProgressBar progressBar;
@@ -133,20 +136,28 @@ public final class Launcher extends Activity {
         verifyBtn = findViewById(R.id.verify_button);
         replaceBtn = findViewById(R.id.replace_button);
         cancelBtn = findViewById(R.id.cancel_button);
+        streamBtn = findViewById(R.id.stream_button);
+        exportSavesBtn = findViewById(R.id.export_saves_button);
+        importModBtn = findViewById(R.id.import_mod_button);
         rendererBtns = new Button[] {
             findViewById(R.id.renderer_vulkan_button),
             findViewById(R.id.renderer_opengles_button),
             findViewById(R.id.renderer_auto_button),
             findViewById(R.id.renderer_software_button)
         };
+        bindListeners();
+    }
 
+    private void bindListeners() {
         launchBtn.setOnClickListener(v -> openGame(null));
         settingsBtn.setOnClickListener(v -> openGame("settings"));
         modsBtn.setOnClickListener(v -> openGame("mods"));
         savesBtn.setOnClickListener(v -> openGame("saves"));
-        findViewById(R.id.stream_button).setOnClickListener(v -> streamGame());
+        if (streamBtn != null) streamBtn.setOnClickListener(v -> streamGame());
+        if (exportSavesBtn != null) exportSavesBtn.setOnClickListener(v -> startExportSavesPicker());
+        if (importModBtn != null) importModBtn.setOnClickListener(v -> startDocumentPicker(PICK_MODS, false));
         folderBtn.setOnClickListener(v -> startFolderPicker());
-        filesBtn.setOnClickListener(v -> startFilesPicker(false));
+        filesBtn.setOnClickListener(v -> startDocumentPicker(PICK_FILES, false));
         replaceBtn.setOnClickListener(v -> startFolderPicker());
         verifyBtn.setOnClickListener(v -> startVerify());
         cancelBtn.setOnClickListener(v -> {
@@ -182,7 +193,9 @@ public final class Launcher extends Activity {
         boolean canLaunch = disc.installed && !busy;
         launchBtn.setText(disc.installed ? R.string.btn_play : R.string.btn_select_disc_to_play);
         for (Button b : new Button[] {launchBtn, settingsBtn, modsBtn, savesBtn}) b.setEnabled(canLaunch);
-        findViewById(R.id.stream_button).setEnabled(!busy);
+        if (streamBtn != null) streamBtn.setEnabled(!busy);
+        if (exportSavesBtn != null) exportSavesBtn.setEnabled(disc.saveCount > 0 && !busy);
+        if (importModBtn != null) importModBtn.setEnabled(!busy);
         folderBtn.setEnabled(!busy);
         filesBtn.setEnabled(!busy);
         verifyBtn.setEnabled(disc.presentTracks > 0 && !busy);
@@ -304,17 +317,26 @@ public final class Launcher extends Activity {
     private void startFolderPicker() {
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).putExtra(Intent.EXTRA_LOCAL_ONLY, true);
-        try { startActivityForResult(i, PICK_FOLDER); } catch (ActivityNotFoundException e) { startFilesPicker(true); }
+        try { startActivityForResult(i, PICK_FOLDER); } catch (ActivityNotFoundException e) { startDocumentPicker(PICK_FILES, true); }
     }
 
-    private void startFilesPicker(boolean fallback) {
+    private void startDocumentPicker(int requestCode, boolean fallback) {
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true).putExtra(Intent.EXTRA_LOCAL_ONLY, true);
         try {
-            startActivityForResult(i, PICK_FILES);
+            startActivityForResult(i, requestCode);
             if (fallback) { bannerMessage = getString(R.string.msg_no_folder_picker); bannerIsError = false; applyBanner(); }
         } catch (ActivityNotFoundException e) {
+            bannerMessage = getString(R.string.msg_no_file_picker); bannerIsError = true; applyBanner();
+        }
+    }
+
+    private void startExportSavesPicker() {
+        Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+            .setType("application/zip").putExtra(Intent.EXTRA_TITLE, "bof3-enhanced-saves.zip")
+            .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+        try { startActivityForResult(i, EXPORT_SAVES); } catch (ActivityNotFoundException e) {
             bannerMessage = getString(R.string.msg_no_file_picker); bannerIsError = true; applyBanner();
         }
     }
@@ -344,6 +366,19 @@ public final class Launcher extends Activity {
                 NativeDisc.Status s = SafPicker.importFiles(getFilesDir(), getContentResolver(), uris, progress("Importing"));
                 return importSummary(s);
             }, "Could not import the selected files");
+        } else if (req == EXPORT_SAVES && data.getData() != null) {
+            Uri dest = data.getData();
+            runTask(getString(R.string.msg_task_export_saves), () -> {
+                int count = SafPicker.exportSavesZip(getFilesDir(), getContentResolver(), dest);
+                return getString(R.string.msg_export_saves_ok, count);
+            }, "Could not export saves");
+        } else if (req == PICK_MODS) {
+            List<Uri> uris = SafPicker.extractSelectedUris(data);
+            if (uris.isEmpty()) return;
+            runTask(getString(R.string.msg_task_import_mods), () -> {
+                int count = SafPicker.importModPacks(getFilesDir(), getContentResolver(), uris);
+                return getString(R.string.msg_import_mods_ok, count);
+            }, "Could not import mod packs");
         }
     }
 

@@ -1039,12 +1039,19 @@ TEST_CASE("video: adapter profiles bound shared memory and per-frame work")
         caps.tier = platform::gfx::detail::ClassifyGpuTier(caps);
         return ResolveGpuExecutionPolicy(caps, 16384);
     };
-    for (const auto* name :
-         {"Intel(R) Arc(TM) Graphics (MTL)", "Intel Arc 140V", "Intel Meteor Lake",
-          "Intel Lunar Lake", "Intel Arrow Lake", "Apple M3 Pro", "Apple M4 Max"})
+    for (const auto* name : {"Intel(R) Arc(TM) Graphics (MTL)", "Intel Arc 140V",
+                             "Intel Meteor Lake", "Intel Lunar Lake", "Intel Arrow Lake"})
     {
         CHECK(ClassifyGpuAdapter(name, "") == GpuAdapterClass::Integrated);
         CHECK_FALSE(policy(name).cycle_transient_targets);
+    }
+    for (const auto* name : {"Apple M3 Pro", "Apple M4 Max", "Apple GPU"})
+    {
+        CHECK(ClassifyGpuAdapter(name, "") == GpuAdapterClass::PerformanceApu);
+        CHECK_FALSE(platform::gfx::IsLowPowerIgpuAdapter(name, ""));
+        const auto apple = policy(name);
+        CHECK(apple.auto_res_cap == 4U);
+        CHECK_FALSE(apple.cycle_transient_targets);
     }
     for (const auto* name : {"Intel(R) Arc(TM) A770", "Intel Arc B580", "Radeon RX 7800 XT"})
     {

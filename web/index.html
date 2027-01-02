@@ -3,8 +3,14 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#0b1018" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="studio-origin" content="" />
     <meta name="bof3-sources" content="" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="icon-256.png" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231b1b1b'/%3E%3Cpath d='M16 4l9 12-9 12-9-12z' fill='%23f5f5f5'/%3E%3C/svg%3E" />
     <title>BOF3 Enhanced (Web)</title>
     <link rel="stylesheet" href="styles.css" />
@@ -70,6 +76,8 @@
             <option value="4:3">4:3</option>
             <option value="16:9">16:9</option>
             <option value="16:10">16:10</option>
+            <option value="21:9">21:9</option>
+            <option value="32:9">32:9</option>
             <option value="auto">Auto</option>
           </select>
           <button id="btn-controls" class="btn" type="button" title="Keyboard and gamepad controls" aria-label="Controls help">?</button>
@@ -266,14 +274,15 @@
         </div>
         <p id="gamepad-status" class="hint">Checking connected gamepads...</p>
         <div class="keymap-grid">
-          <div class="keymap-row"><span>D-Pad</span><kbd>Arrow Keys</kbd></div>
-          <div class="keymap-row"><span>Cross (Confirm)</span><kbd>Z</kbd></div>
-          <div class="keymap-row"><span>Circle (Cancel)</span><kbd>X</kbd></div>
-          <div class="keymap-row"><span>Square (Menu)</span><kbd>A</kbd></div>
-          <div class="keymap-row"><span>Triangle (Action)</span><kbd>S</kbd></div>
-          <div class="keymap-row"><span>L1 / R1</span><kbd>Q</kbd> / <kbd>W</kbd></div>
+          <div class="keymap-row"><span>Move (D-Pad)</span><kbd>W A S D</kbd> / <kbd>Arrows</kbd></div>
+          <div class="keymap-row"><span>Cross (Confirm)</span><kbd>Enter</kbd> / <kbd>Space</kbd> / <kbd>Z</kbd></div>
+          <div class="keymap-row"><span>Circle (Run / Dash)</span><kbd>L-Shift</kbd> / <kbd>X</kbd></div>
+          <div class="keymap-row"><span>Square (Menu)</span><kbd>I</kbd> / <kbd>A</kbd></div>
+          <div class="keymap-row"><span>Triangle (Action / Cancel)</span><kbd>Backspace</kbd> / <kbd>F</kbd> / <kbd>S</kbd></div>
+          <div class="keymap-row"><span>L1 / R1 (Leader / Camera)</span><kbd>Q</kbd> / <kbd>E</kbd></div>
           <div class="keymap-row"><span>L2 / R2</span><kbd>1</kbd> / <kbd>2</kbd></div>
-          <div class="keymap-row"><span>Start / Select</span><kbd>Enter</kbd> / <kbd>Backspace</kbd></div>
+          <div class="keymap-row"><span>Start / Select</span><kbd>T</kbd> / <kbd>M</kbd></div>
+          <div class="keymap-row"><span>Host Menu</span><kbd>Esc</kbd></div>
         </div>
         <p class="hint">Standard USB and Bluetooth controllers work automatically when focused on the game viewport.</p>
       </div>

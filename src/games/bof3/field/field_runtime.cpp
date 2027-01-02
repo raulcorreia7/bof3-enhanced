@@ -421,18 +421,19 @@ consteval auto Outline(OutlineOrigin origin, const OutlineRow (&bounds)[Rows])
 
     for (std::size_t i = Covered; i < Rows; ++i)
     {
-        const auto [left, right, bend, depth] = bounds[i];
+        const OutlineRow row = bounds[i];
         const int y = origin.y - static_cast<int>(i - Covered);
         const auto append = [&](int start, int end)
         {
             if (start < end)
             {
-                result.cells[result.count++] = {static_cast<std::int16_t>(origin.x + start),
-                                                static_cast<std::int16_t>(y),
-                                                static_cast<std::uint8_t>(origin.u + start - bend),
-                                                static_cast<std::uint8_t>(origin.v + depth),
-                                                static_cast<std::uint8_t>(end - start),
-                                                1};
+                result.cells[result.count++] = {
+                    static_cast<std::int16_t>(origin.x + start),
+                    static_cast<std::int16_t>(y),
+                    static_cast<std::uint8_t>(origin.u + start - row.bend),
+                    static_cast<std::uint8_t>(origin.v + row.depth),
+                    static_cast<std::uint8_t>(end - start),
+                    1};
             }
         };
         if constexpr (Membrane.h > 0)
@@ -440,12 +441,12 @@ consteval auto Outline(OutlineOrigin origin, const OutlineRow (&bounds)[Rows])
             if (y >= Membrane.y && y < Membrane.y + Membrane.h)
             {
                 const int cut = Membrane.x - origin.x;
-                append(left, std::min(right + 1, cut));
-                append(std::max(left, cut + Membrane.w), right + 1);
+                append(row.left, std::min(row.right + 1, cut));
+                append(std::max(row.left, cut + Membrane.w), row.right + 1);
                 continue;
             }
         }
-        append(left, right + 1);
+        append(row.left, row.right + 1);
     }
     return result;
 }

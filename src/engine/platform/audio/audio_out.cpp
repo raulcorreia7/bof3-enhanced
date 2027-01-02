@@ -7,6 +7,7 @@
 #include "engine/core/log/trace.h"
 #include "engine/core/math/math.h"
 #include "engine/core/memory/raii.h"
+#include "engine/platform/audio/audio_platform_hooks.h"
 #include <SDL3/SDL_audio.h>
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_events.h>
@@ -47,6 +48,9 @@ constexpr int kBytesPerS16Frame = kChannelsInt * static_cast<int>(sizeof(std::in
 constexpr int kBytesPerF32Frame = kChannelsInt * static_cast<int>(sizeof(float));
 constexpr int kPullChunkFrames = 512;
 constexpr std::uint32_t kDefaultDevFrames = 512U;
+constexpr std::uint32_t kWebWorkletQuantumFrames = 128U;
+constexpr int kWebWorkletResamplerLatencyMs = 35;
+constexpr float kAndroidDuckGain = 0.25F;
 constexpr float kLowPassCutoffHz = 8000.0F;
 constexpr float kLowPassMixStep = 1.0F / 64.0F;
 constexpr float kMinS16Float = -32768.0F;
@@ -282,14 +286,53 @@ Sample StudioShelfSample(Sample input, float& low_state, float& high_state, floa
     return LowPassSample<Sample>(limited);
 }
 
+struct PullSnapshot
+{
+    bool frozen = false;
+    bool is_muted = false;
+    bool lp_enabled = false;
+    bool mastered = false;
+    float target_gain = 0.0F;
+};
+
+void PutFloatChunkToStream(void* sdl_stream, std::span<const float> chunk, int batch,
+                           bool use_float, int frame_bytes) noexcept
+{
+    auto* stream = static_cast<SDL_AudioStream*>(sdl_stream);
+    if (use_float)
+    {
+        SDL_PutAudioStreamData(stream, chunk.data(), batch * frame_bytes);
+        return;
+    }
+    std::array<std::int16_t, static_cast<std::size_t>(kPullChunkFrames) * kChannels> pcm{};
+    std::ranges::transform(chunk, pcm.begin(),
+                           [](float sample) noexcept
+                           {
+                               if (!std::isfinite(sample))
+                               {
+                                   return static_cast<std::int16_t>(0);
+                               }
+                               const float clamped = std::clamp(sample, -1.0F, 1.0F);
+                               const long scaled = std::lround(clamped * -kMinS16Float);
+                               return static_cast<std::int16_t>(
+                                   std::clamp(scaled, -32768L, 32767L));
+                           });
+    SDL_PutAudioStreamData(stream, pcm.data(), batch * frame_bytes);
+}
+
 } // namespace
 
 struct AudioOut::Impl
 {
+    struct Bridge;
     static constexpr std::size_t kMaxUISfxVoices = 4U;
 
     std::mutex stream_mutex;
     std::string device_name;
+    SDL_AudioDeviceID opened_device_id = 0U;
+    bool using_fallback_default = false;
+    bool sdl_audio_initialized = false;
+    std::atomic<bool> worklet_active{false};
     std::array<float, 2> lp_state{0.0F, 0.0F};
     float lp_alpha = 1.0F;
     float lp_mix = 0.0F;
@@ -321,6 +364,7 @@ struct AudioOut::Impl
 
     std::atomic<float> volume{1.0F};
     std::atomic<float> duck_gain{1.0F};
+    std::atomic<float> focus_duck_gain{1.0F};
     std::atomic<bool> muted{false};
     std::atomic<bool> output_muted{false};
     std::atomic<bool> paused{false};
@@ -331,13 +375,28 @@ struct AudioOut::Impl
     ToneFilter tone;
     bool in_background = false;
     bool pause_requested = false;
+    bool focus_paused = false;
     std::atomic<float> last_step_us{0.0F};
     std::atomic<std::uint32_t> active_voices{0U};
+    std::unique_ptr<detail::PlatformAudioBridge> platform_bridge;
 
     psx::AudioRingResampler resampler;
     // Declared last so reverse destruction order always tears down the SDL callback stream
     // before any mutex, resampler, tone filter, or atomic accessed by the audio thread.
     UniqueAudioStream stream;
+
+    [[nodiscard]] bool IsOutputActive() const noexcept
+    {
+        return static_cast<bool>(stream) || worklet_active.load(std::memory_order_acquire);
+    }
+
+    [[nodiscard]] bool HasPendingUISfx() const noexcept;
+    void RenderFloatChunk(std::span<float> chunk, const PullSnapshot& snap) noexcept;
+    [[nodiscard]] PullSnapshot CapturePullSnapshot() noexcept;
+    void HandleDeviceRemoved(const SDL_Event& event);
+    void HandleDeviceAdded(const SDL_Event& event);
+    void ReopenIfStale();
+    void ConfigureWorkletLocked(std::uint32_t sample_rate);
 
     template <typename Sample, typename PullFn, typename MixFn>
     void PullTypedIntoStream(void* sdl_stream, int additional_amount, int frame_bytes, PullFn pull,
@@ -356,30 +415,6 @@ struct AudioOut::Impl
             ApplyLowPass(chunk, lp_alpha, lp_state, target_mix, lp_mix);
             tone.Apply(chunk, character.load(std::memory_order_relaxed));
             mix_sfx_fn(chunk);
-            if constexpr (std::is_same_v<Sample, float>)
-            {
-                if (!use_float)
-                {
-                    std::array<std::int16_t, static_cast<std::size_t>(kPullChunkFrames) * kChannels>
-                        pcm;
-                    std::ranges::transform(
-                        chunk, pcm.begin(),
-                        [](float sample) noexcept
-                        {
-                            if (!std::isfinite(sample))
-                            {
-                                return static_cast<std::int16_t>(0);
-                            }
-                            const float clamped = std::clamp(sample, -1.0F, 1.0F);
-                            const long scaled = std::lround(clamped * -kMinS16Float);
-                            return static_cast<std::int16_t>(std::clamp(scaled, -32768L, 32767L));
-                        });
-                    SDL_PutAudioStreamData(static_cast<SDL_AudioStream*>(sdl_stream), pcm.data(),
-                                           batch * frame_bytes);
-                    frames_needed -= batch;
-                    continue;
-                }
-            }
             SDL_PutAudioStreamData(static_cast<SDL_AudioStream*>(sdl_stream), out.data(),
                                    batch * frame_bytes);
             frames_needed -= batch;
@@ -486,53 +521,28 @@ struct AudioOut::Impl
         {
             return;
         }
-        const bool is_paused = paused.load(std::memory_order_acquire);
-        const bool is_speed_muted = speed_muted.load(std::memory_order_acquire);
-        const bool is_muted =
-            muted.load(std::memory_order_acquire) || output_muted.load(std::memory_order_acquire);
-        const bool frozen = is_paused || is_speed_muted;
-        const float target_gain = (frozen || is_muted)
-                                      ? 0.0F
-                                      : (volume.load(std::memory_order_acquire) *
-                                         duck_gain.load(std::memory_order_acquire));
-        const bool lp_enabled = low_pass.load(std::memory_order_relaxed);
-        const bool mastered = studio.load(std::memory_order_acquire);
-        if (reset_master.exchange(false, std::memory_order_acq_rel) || mastered != was_studio)
+        const PullSnapshot snap = CapturePullSnapshot();
+        if (use_float || snap.mastered)
         {
-            peak_history = {};
-            was_studio = mastered;
-        }
-        if (use_float || mastered)
-        {
-            PullTypedIntoStream<float>(
-                sdl_stream, additional_amount, use_float ? kBytesPerF32Frame : kBytesPerS16Frame,
-                [&](float* p, std::uint32_t n)
-                {
-                    resampler.PullFloat(p, n, frozen, target_gain);
-                    if (!mastered)
-                    {
-                        for (float& sample : std::span(p, n * kChannels))
-                        {
-                            sample = core::math::Clamp(sample, -1.0F, 1.0F);
-                        }
-                    }
-                },
-                [&](std::span<float> s)
-                {
-                    MixUISfxFloat(s, is_muted, mastered);
-                    if (mastered)
-                    {
-                        // Only catch new peaks introduced by resampling, EQ and UI voices.
-                        MasterStudioOutput(s, peak_history, out_rate);
-                    }
-                },
-                lp_enabled);
+            const int frame_bytes = use_float ? kBytesPerF32Frame : kBytesPerS16Frame;
+            int frames_needed = core::math::CeilDiv(additional_amount, frame_bytes);
+            resampler.ReserveCallbackFrames(static_cast<std::uint32_t>(frames_needed));
+            std::array<float, static_cast<std::size_t>(kPullChunkFrames) * kChannels> out{};
+            while (frames_needed > 0)
+            {
+                const int batch = std::min(frames_needed, kPullChunkFrames);
+                const std::span<float> chunk(out.data(),
+                                             static_cast<std::size_t>(batch) * kChannels);
+                RenderFloatChunk(chunk, snap);
+                PutFloatChunkToStream(sdl_stream, chunk, batch, use_float, frame_bytes);
+                frames_needed -= batch;
+            }
             return;
         }
         PullTypedIntoStream<std::int16_t>(
-            sdl_stream, additional_amount, kBytesPerS16Frame,
-            [&](std::int16_t* p, std::uint32_t n) { resampler.Pull(p, n, frozen, target_gain); },
-            [&](std::span<std::int16_t> s) { MixUISfxS16(s, is_muted); }, lp_enabled);
+            sdl_stream, additional_amount, kBytesPerS16Frame, [&](std::int16_t* p, std::uint32_t n)
+            { resampler.Pull(p, n, snap.frozen, snap.target_gain); },
+            [&](std::span<std::int16_t> s) { MixUISfxS16(s, snap.is_muted); }, snap.lp_enabled);
     }
 
     static void SDLCALL OnPullCallback(void* userdata, SDL_AudioStream* sdl_stream,
@@ -548,7 +558,7 @@ struct AudioOut::Impl
     {
         if (auto* impl = static_cast<Impl*>(userdata); impl != nullptr && event != nullptr)
         {
-            return impl->HandleAppEvent(event->type);
+            return impl->HandleAppEvent(*event);
         }
         return true;
     }
@@ -556,14 +566,22 @@ struct AudioOut::Impl
     // Foregrounding must honor pause changes made while the app was suspended.
     void ApplyPauseLocked()
     {
-        const bool should_pause = in_background || pause_requested;
+        const bool should_pause = in_background || pause_requested || focus_paused;
         const bool prev = paused.exchange(should_pause, std::memory_order_acq_rel);
         // UI sound effects can resume the device while gameplay stays paused.
-        if (prev == should_pause && !in_background)
+        if (prev == should_pause && !in_background && !focus_paused)
         {
             return;
         }
         CORE_TRACE_EVENT("audio_param", "paused={}", should_pause ? 1 : 0);
+        if (worklet_active.load(std::memory_order_acquire))
+        {
+            if (!should_pause)
+            {
+                resampler.RequestRefill();
+            }
+            return;
+        }
         if (!stream)
         {
             if (!should_pause && playback == Playback::Open)
@@ -578,9 +596,11 @@ struct AudioOut::Impl
             return;
         }
         resampler.RequestRefill();
-        if (!SDL_ResumeAudioStreamDevice(static_cast<SDL_AudioStream*>(stream.get())))
+        auto* sdl_stream = static_cast<SDL_AudioStream*>(stream.get());
+        if (SDL_GetAudioStreamDevice(sdl_stream) == 0U || !SDL_ResumeAudioStreamDevice(sdl_stream))
         {
             stream.reset();
+            opened_device_id = 0U;
             (void)OpenStream();
         }
     }
@@ -588,14 +608,27 @@ struct AudioOut::Impl
     bool OpenStream()
     {
         const SDL_AudioDeviceID dev_id = ResolvePlaybackDeviceID(device_name);
+        using_fallback_default =
+            !device_name.empty() && dev_id == SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK;
         // The device thread reads the source format even while playback is paused.
         const auto desired = ResolvePreferredStreamSpec(dev_id);
         stream.reset(SDL_OpenAudioDeviceStream(dev_id, &desired, &Impl::OnPullCallback, this));
+        if (!stream && dev_id != SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK)
+        {
+            core::Log::Warn("audio", "failed to open selected device; retrying system default");
+            using_fallback_default = true;
+            const auto fallback_spec =
+                ResolvePreferredStreamSpec(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK);
+            stream.reset(SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK,
+                                                   &fallback_spec, &Impl::OnPullCallback, this));
+        }
         if (!stream)
         {
+            opened_device_id = 0U;
             core::Log::Error("audio", "failed to open SDL audio stream: {}", SDL_GetError());
             return false;
         }
+        opened_device_id = SDL_GetAudioStreamDevice(static_cast<SDL_AudioStream*>(stream.get()));
         const auto out_freq = static_cast<std::uint32_t>(desired.freq);
         const auto out_frames =
             StreamPeriodFrames(static_cast<SDL_AudioStream*>(stream.get()), out_freq);
@@ -651,9 +684,9 @@ struct AudioOut::Impl
         return true;
     }
 
-    bool HandleAppEvent(std::uint32_t event_type)
+    bool HandleAppEvent(const SDL_Event& event)
     {
-        switch (event_type)
+        switch (event.type)
         {
         case SDL_EVENT_TERMINATING:
         case SDL_EVENT_WILL_ENTER_BACKGROUND:
@@ -661,21 +694,16 @@ struct AudioOut::Impl
         case SDL_EVENT_DID_ENTER_FOREGROUND:
         {
             const std::scoped_lock lock(stream_mutex);
-            in_background = event_type != SDL_EVENT_DID_ENTER_FOREGROUND;
+            in_background = event.type != SDL_EVENT_DID_ENTER_FOREGROUND;
             ApplyPauseLocked();
             break;
         }
         case SDL_EVENT_AUDIO_DEVICE_REMOVED:
-        case SDL_EVENT_AUDIO_DEVICE_ADDED:
-        {
-            const std::scoped_lock lock(stream_mutex);
-            if (!in_background && playback == Playback::Open && device_name.empty() && !stream &&
-                !output_muted.load(std::memory_order_acquire))
-            {
-                (void)OpenStream();
-            }
+            HandleDeviceRemoved(event);
             break;
-        }
+        case SDL_EVENT_AUDIO_DEVICE_ADDED:
+            HandleDeviceAdded(event);
+            break;
         default:
             break;
         }
@@ -683,11 +711,266 @@ struct AudioOut::Impl
     }
 };
 
-AudioOut::AudioOut() : m_impl(std::make_unique<Impl>()) {}
+bool AudioOut::Impl::HasPendingUISfx() const noexcept
+{
+    if (ui_sfx_ring_head.load(std::memory_order_acquire) !=
+        ui_sfx_ring_tail.load(std::memory_order_acquire))
+    {
+        return true;
+    }
+    return std::ranges::any_of(rt_ui_sfx_voices,
+                               [](const UISfxVoice& voice) noexcept { return voice.active; });
+}
+
+void AudioOut::Impl::RenderFloatChunk(std::span<float> chunk, const PullSnapshot& snap) noexcept
+{
+    const auto frames = static_cast<std::uint32_t>(chunk.size() / kChannels);
+    if (frames == 0U)
+    {
+        return;
+    }
+    resampler.PullFloat(chunk.data(), frames, snap.frozen, snap.target_gain);
+    if (!snap.mastered)
+    {
+        for (float& sample : chunk)
+        {
+            sample = core::math::Clamp(sample, -1.0F, 1.0F);
+        }
+    }
+    ApplyLowPass(chunk, lp_alpha, lp_state, snap.lp_enabled ? 1.0F : 0.0F, lp_mix);
+    tone.Apply(chunk, character.load(std::memory_order_relaxed));
+    MixUISfxFloat(chunk, snap.is_muted, snap.mastered);
+    if (snap.mastered)
+    {
+        // Only catch new peaks introduced by resampling, EQ and UI voices.
+        MasterStudioOutput(chunk, peak_history, out_rate);
+    }
+}
+
+PullSnapshot AudioOut::Impl::CapturePullSnapshot() noexcept
+{
+    const bool is_paused = paused.load(std::memory_order_acquire);
+    const bool is_speed_muted = speed_muted.load(std::memory_order_acquire);
+    const bool is_muted =
+        muted.load(std::memory_order_acquire) || output_muted.load(std::memory_order_acquire);
+    const bool frozen = is_paused || is_speed_muted;
+    const float target_gain =
+        (frozen || is_muted)
+            ? 0.0F
+            : (volume.load(std::memory_order_acquire) * duck_gain.load(std::memory_order_acquire) *
+               focus_duck_gain.load(std::memory_order_acquire));
+    const bool mastered = studio.load(std::memory_order_acquire);
+    if (reset_master.exchange(false, std::memory_order_acq_rel) || mastered != was_studio)
+    {
+        peak_history = {};
+        was_studio = mastered;
+    }
+    return PullSnapshot{
+        .frozen = frozen,
+        .is_muted = is_muted,
+        .lp_enabled = low_pass.load(std::memory_order_relaxed),
+        .mastered = mastered,
+        .target_gain = target_gain,
+    };
+}
+
+void AudioOut::Impl::HandleDeviceRemoved(const SDL_Event& event)
+{
+    if (event.adevice.recording)
+    {
+        return;
+    }
+    const std::scoped_lock lock(stream_mutex);
+    if (worklet_active.load(std::memory_order_acquire) || playback != Playback::Open)
+    {
+        return;
+    }
+    const SDL_AudioDeviceID current_dev =
+        stream ? SDL_GetAudioStreamDevice(static_cast<SDL_AudioStream*>(stream.get())) : 0U;
+    if (!stream || event.adevice.which == opened_device_id || event.adevice.which == current_dev ||
+        current_dev == 0U)
+    {
+        stream.reset();
+        opened_device_id = 0U;
+        if (!in_background && !output_muted.load(std::memory_order_acquire))
+        {
+            (void)OpenStream();
+        }
+    }
+}
+
+void AudioOut::Impl::HandleDeviceAdded(const SDL_Event& event)
+{
+    if (event.adevice.recording)
+    {
+        return;
+    }
+    const std::scoped_lock lock(stream_mutex);
+    if (worklet_active.load(std::memory_order_acquire) || in_background ||
+        playback != Playback::Open || output_muted.load(std::memory_order_acquire))
+    {
+        return;
+    }
+    if (!stream)
+    {
+        (void)OpenStream();
+    }
+    else if (using_fallback_default && !device_name.empty() &&
+             ResolvePlaybackDeviceID(device_name) != SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK)
+    {
+        stream.reset();
+        opened_device_id = 0U;
+        (void)OpenStream();
+    }
+}
+
+void AudioOut::Impl::ReopenIfStale()
+{
+    if (worklet_active.load(std::memory_order_acquire) || !stream || in_background ||
+        playback != Playback::Open || output_muted.load(std::memory_order_acquire))
+    {
+        return;
+    }
+    if (SDL_GetAudioStreamDevice(static_cast<SDL_AudioStream*>(stream.get())) == 0U)
+    {
+        core::Log::Warn("audio", "active audio stream lost its device; reopening");
+        stream.reset();
+        opened_device_id = 0U;
+        (void)OpenStream();
+    }
+}
+
+void AudioOut::Impl::ConfigureWorkletLocked(std::uint32_t sample_rate)
+{
+    const std::uint32_t clamped =
+        std::clamp(sample_rate, detail::kWebMinSampleRate, detail::kWebMaxSampleRate);
+    stream.reset();
+    opened_device_id = 0U;
+    using_fallback_default = false;
+    if (sdl_audio_initialized)
+    {
+        SDL_QuitSubSystem(SDL_INIT_AUDIO);
+        sdl_audio_initialized = false;
+    }
+    out_rate = clamped;
+    use_float = true;
+    reset_master.store(true, std::memory_order_release);
+    resampler.Configure(clamped, kWebWorkletQuantumFrames);
+    resampler.SetLatencyTargetMs(latency_target_ms.value_or(kWebWorkletResamplerLatencyMs));
+    lp_alpha = LowPassAlphaForRate(clamped);
+    tone.Configure(clamped);
+    lp_state = {0.0F, 0.0F};
+    lp_mix = 0.0F;
+    worklet_active.store(true, std::memory_order_release);
+    playback = Playback::Open;
+}
+
+struct AudioOut::Impl::Bridge final : public detail::PlatformAudioBridge
+{
+    explicit Bridge(AudioOut::Impl& impl) noexcept : m_impl(impl) {}
+
+    void ConfigureWorklet(std::uint32_t sample_rate) override
+    {
+        const std::scoped_lock lock(m_impl.stream_mutex);
+        m_impl.ConfigureWorkletLocked(sample_rate);
+    }
+
+    [[nodiscard]] bool IsWorkletActive() const noexcept override
+    {
+        return m_impl.worklet_active.load(std::memory_order_acquire);
+    }
+
+    [[nodiscard]] std::uint32_t OutputSampleRate() const noexcept override
+    {
+        return m_impl.out_rate;
+    }
+
+    [[nodiscard]] std::uint32_t ReadyWorkletFrames() override
+    {
+        const std::scoped_lock lock(m_impl.stream_mutex);
+        if (!m_impl.worklet_active.load(std::memory_order_acquire))
+        {
+            return 0U;
+        }
+        if (m_impl.paused.load(std::memory_order_acquire) ||
+            m_impl.muted.load(std::memory_order_acquire) ||
+            m_impl.output_muted.load(std::memory_order_acquire))
+        {
+            return m_impl.HasPendingUISfx() ? kWebWorkletQuantumFrames : 0U;
+        }
+        const std::uint32_t avail = m_impl.resampler.FillFrames();
+        const std::uint32_t reserve = m_impl.resampler.TargetFillFrames();
+        if (avail > reserve)
+        {
+            const auto surplus_in = static_cast<std::uint64_t>(avail - reserve);
+            const auto ready_out = (surplus_in * m_impl.out_rate) / kSampleRate;
+            return static_cast<std::uint32_t>(
+                std::min<std::uint64_t>(ready_out, detail::kWebPullMaxFrames));
+        }
+        return m_impl.HasPendingUISfx() ? kWebWorkletQuantumFrames : 0U;
+    }
+
+    [[nodiscard]] std::uint32_t PullWorkletFloat(float* dst, std::uint32_t max_frames) override
+    {
+        const std::scoped_lock lock(m_impl.stream_mutex);
+        if (dst == nullptr || max_frames == 0U ||
+            !m_impl.worklet_active.load(std::memory_order_acquire))
+        {
+            return 0U;
+        }
+        const std::uint32_t count = std::min(max_frames, detail::kWebPullMaxFrames);
+        const PullSnapshot snap = m_impl.CapturePullSnapshot();
+        m_impl.resampler.ReserveCallbackFrames(count);
+        std::uint32_t produced = 0U;
+        while (produced < count)
+        {
+            const std::uint32_t batch = std::min<std::uint32_t>(
+                count - produced, static_cast<std::uint32_t>(kPullChunkFrames));
+            const std::span<float> chunk(dst + (static_cast<std::size_t>(produced) * kChannels),
+                                         static_cast<std::size_t>(batch) * kChannels);
+            m_impl.RenderFloatChunk(chunk, snap);
+            produced += batch;
+        }
+        return count;
+    }
+
+    void SetAndroidFocusState(int state) override
+    {
+        const std::scoped_lock lock(m_impl.stream_mutex);
+        if (state == 1)
+        {
+            m_impl.focus_paused = false;
+            m_impl.focus_duck_gain.store(kAndroidDuckGain, std::memory_order_release);
+        }
+        else if (state >= 2)
+        {
+            m_impl.focus_paused = true;
+            m_impl.focus_duck_gain.store(0.0F, std::memory_order_release);
+        }
+        else
+        {
+            m_impl.focus_paused = false;
+            m_impl.focus_duck_gain.store(1.0F, std::memory_order_release);
+        }
+        m_impl.ApplyPauseLocked();
+    }
+
+    AudioOut::Impl& m_impl;
+};
+
+AudioOut::AudioOut() : m_impl(std::make_unique<Impl>())
+{
+    m_impl->platform_bridge = std::make_unique<Impl::Bridge>(*m_impl);
+    detail::RegisterActiveAudioBridge(m_impl->platform_bridge.get());
+}
 
 AudioOut::~AudioOut()
 {
     Close();
+    if (m_impl)
+    {
+        detail::UnregisterActiveAudioBridge(m_impl->platform_bridge.get());
+    }
 }
 
 void AudioOut::PlayUISfx(std::span<const std::int16_t> stereo_pcm, int sample_rate, float gain)
@@ -697,7 +980,7 @@ void AudioOut::PlayUISfx(std::span<const std::int16_t> stereo_pcm, int sample_ra
         return;
     }
     const std::scoped_lock stream_lock(m_impl->stream_mutex);
-    if (!m_impl->stream || m_impl->in_background)
+    if (!m_impl->IsOutputActive() || m_impl->in_background)
     {
         return;
     }
@@ -742,7 +1025,10 @@ void AudioOut::PlayUISfx(std::span<const std::int16_t> stereo_pcm, int sample_ra
         .gain = std::clamp(gain, 0.0F, 1.0F),
     };
     m_impl->ui_sfx_ring_head.store(head + 1U, std::memory_order_release);
-    (void)SDL_ResumeAudioStreamDevice(static_cast<SDL_AudioStream*>(m_impl->stream.get()));
+    if (m_impl->stream)
+    {
+        (void)SDL_ResumeAudioStreamDevice(static_cast<SDL_AudioStream*>(m_impl->stream.get()));
+    }
 }
 
 bool AudioOut::Open()
@@ -756,15 +1042,23 @@ bool AudioOut::Open()
         m_impl->playback = Impl::Playback::Deferred;
         return true;
     }
+    if (const std::optional<std::uint32_t> worklet_rate = detail::PendingWorkletSampleRate())
+    {
+        const std::scoped_lock lock(m_impl->stream_mutex);
+        m_impl->ConfigureWorkletLocked(*worklet_rate);
+        return true;
+    }
     if (!SDL_InitSubSystem(SDL_INIT_AUDIO))
     {
         core::Log::Error("audio", "failed to init SDL audio: {}", SDL_GetError());
         return false;
     }
+    m_impl->sdl_audio_initialized = true;
     SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, std::to_string(kDefaultDevFrames).c_str());
     if (!m_impl->OpenStream())
     {
         SDL_QuitSubSystem(SDL_INIT_AUDIO);
+        m_impl->sdl_audio_initialized = false;
         return false;
     }
     m_impl->playback = Impl::Playback::Open;
@@ -786,13 +1080,18 @@ void AudioOut::Close()
     {
         const std::scoped_lock lock(m_impl->stream_mutex);
         m_impl->stream.reset();
+        m_impl->opened_device_id = 0U;
+        m_impl->using_fallback_default = false;
+        m_impl->worklet_active.store(false, std::memory_order_release);
     }
     m_impl->use_float = false;
     m_impl->studio.store(false, std::memory_order_release);
     m_impl->paused.store(false, std::memory_order_release);
     m_impl->speed_muted.store(false, std::memory_order_release);
+    m_impl->focus_duck_gain.store(1.0F, std::memory_order_release);
     m_impl->in_background = false;
     m_impl->pause_requested = false;
+    m_impl->focus_paused = false;
     m_impl->rt_ui_sfx_voices = {};
     m_impl->rt_ui_sfx_next = 0U;
     m_impl->ui_sfx_ring_head.store(0U, std::memory_order_release);
@@ -804,9 +1103,10 @@ void AudioOut::Close()
     }
     m_impl->last_step_us.store(0.0F, std::memory_order_release);
     m_impl->active_voices.store(0U, std::memory_order_release);
-    if (m_impl->playback == Impl::Playback::Open)
+    if (m_impl->sdl_audio_initialized)
     {
         SDL_QuitSubSystem(SDL_INIT_AUDIO);
+        m_impl->sdl_audio_initialized = false;
     }
     m_impl->playback = Impl::Playback::Closed;
 }
@@ -814,7 +1114,9 @@ void AudioOut::Close()
 void AudioOut::PushVBlank(std::span<const std::int16_t> stereo_samples, double ff_substeps)
 {
     const std::scoped_lock lock(m_impl->stream_mutex);
-    if (!m_impl->stream || m_impl->paused.load(std::memory_order_acquire) || stereo_samples.empty())
+    m_impl->ReopenIfStale();
+    if (!m_impl->IsOutputActive() || m_impl->paused.load(std::memory_order_acquire) ||
+        stereo_samples.empty())
     {
         return;
     }
@@ -926,7 +1228,8 @@ void AudioOut::SetDeviceName(std::string_view name)
     }
     m_impl->device_name.assign(name);
     CORE_TRACE_EVENT("audio_param", "device={}", name);
-    if (m_impl->playback == Impl::Playback::Open)
+    if (m_impl->playback == Impl::Playback::Open &&
+        !m_impl->worklet_active.load(std::memory_order_acquire))
     {
         m_impl->stream.reset();
         (void)m_impl->OpenStream();

@@ -60,6 +60,13 @@ export interface SaveOpfsCacheOptions {
   chunkBytes?: number;
   signal?: AbortSignal;
   onProgress?: (writtenBytes: number, totalBytes: number) => void;
+  syncWriteFallback?: (
+    pathSegments: string[],
+    blob: Blob,
+    chunkBytes: number,
+    onChunk: (deltaBytes: number) => void,
+    signal?: AbortSignal,
+  ) => Promise<void>;
 }
 
 interface PermissionHandle {
@@ -67,8 +74,196 @@ interface PermissionHandle {
   requestPermission?(opts: { mode: "read" }): Promise<PermissionState>;
 }
 
-interface WritableFileHandle extends FileSystemFileHandle {
-  createWritable(): Promise<FileSystemWritableFileStream>;
+type MaybeWritableFileHandle = Omit<FileSystemFileHandle, "createWritable"> & {
+  createWritable?(): Promise<FileSystemWritableFileStream>;
+};
+
+const OPFS_SYNC_WORKER_SOURCE = `
+self.onmessage = async (ev) => {
+  const { pathSegments, blob, chunkBytes } = ev.data;
+  try {
+    let dir = await navigator.storage.getDirectory();
+    for (let i = 0; i < pathSegments.length - 1; i += 1) {
+      dir = await dir.getDirectoryHandle(pathSegments[i], { create: true });
+    }
+    const fh = await dir.getFileHandle(pathSegments[pathSegments.length - 1], { create: true });
+    const access = await fh.createSyncAccessHandle();
+    try {
+      access.truncate(0);
+      for (let off = 0; off < blob.size; off += chunkBytes) {
+        const chunk = new Uint8Array(await blob.slice(off, Math.min(blob.size, off + chunkBytes)).arrayBuffer());
+        access.write(chunk, { at: off });
+        self.postMessage({ type: "progress", delta: chunk.byteLength });
+      }
+      access.flush();
+    } finally {
+      access.close();
+    }
+    self.postMessage({ type: "done" });
+  } catch (err) {
+    self.postMessage({ type: "error", message: String(err && err.message ? err.message : err) });
+  }
+};
+`;
+
+async function writeOpfsViaSyncWorker(
+  pathSegments: string[],
+  blob: Blob,
+  chunkBytes: number,
+  onChunk: (deltaBytes: number) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  if (typeof Worker !== "function" || typeof URL === "undefined" || typeof URL.createObjectURL !== "function") {
+    throw new Error("OPFS writable stream and Dedicated Worker fallback are unavailable");
+  }
+  const workerUrl = URL.createObjectURL(
+    new Blob([OPFS_SYNC_WORKER_SOURCE], { type: "application/javascript" }),
+  );
+  const worker = new Worker(workerUrl);
+  return new Promise<void>((resolve, reject) => {
+    const cleanup = () => {
+      signal?.removeEventListener("abort", onAbort);
+      worker.terminate();
+      URL.revokeObjectURL(workerUrl);
+    };
+    const onAbort = () => {
+      cleanup();
+      reject(new Error("OPFS disc cache aborted"));
+    };
+    if (signal?.aborted) {
+      onAbort();
+      return;
+    }
+    signal?.addEventListener("abort", onAbort, { once: true });
+    worker.onmessage = (ev: MessageEvent<{ type?: string; delta?: number; message?: string }>) => {
+      if (ev.data?.type === "progress") {
+        onChunk(ev.data.delta ?? 0);
+      } else if (ev.data?.type === "done") {
+        cleanup();
+        resolve();
+      } else if (ev.data?.type === "error") {
+        cleanup();
+        reject(new Error(ev.data.message || "OPFS worker write failed"));
+      }
+    };
+    worker.onerror = (ev) => {
+      cleanup();
+      reject(new Error(ev.message || "OPFS worker error"));
+    };
+    worker.postMessage({ pathSegments, blob, chunkBytes });
+  });
+}
+
+async function writeOpfsBlob(
+  handle: MaybeWritableFileHandle,
+  pathSegments: string[],
+  blob: Blob,
+  chunkBytes: number,
+  onChunk: (deltaBytes: number) => void,
+  options: SaveOpfsCacheOptions,
+): Promise<void> {
+  if (typeof handle.createWritable === "function") {
+    const writable = await handle.createWritable();
+    try {
+      const size = blob.size;
+      for (let offset = 0; offset < size; offset += chunkBytes) {
+        if (options.signal?.aborted) {
+          throw new Error("OPFS disc cache aborted");
+        }
+        const slice = blob.slice(offset, Math.min(size, offset + chunkBytes));
+        const buf = await slice.arrayBuffer();
+        await writable.write(buf);
+        onChunk(buf.byteLength);
+      }
+      await writable.close();
+    } catch (err) {
+      try {
+        await writable.abort();
+      } catch {
+        // Ignore abort errors after write failure.
+      }
+      throw err;
+    }
+    return;
+  }
+  const fallback = options.syncWriteFallback ?? writeOpfsViaSyncWorker;
+  await fallback(pathSegments, blob, chunkBytes, onChunk, options.signal);
+}
+
+const CRC32_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let i = 0; i < 256; i += 1) {
+    let c = i;
+    for (let k = 0; k < 8; k += 1) {
+      c = (c & 1) !== 0 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    }
+    table[i] = c >>> 0;
+  }
+  return table;
+})();
+
+function crc32Bytes(data: Uint8Array): number {
+  let crc = 0xffffffff;
+  for (let i = 0; i < data.length; i += 1) {
+    crc = CRC32_TABLE[(crc ^ data[i]) & 0xff] ^ (crc >>> 8);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+/** Build an uncompressed Store-mode ZIP archive for multi-file browser save exports. */
+export function buildStoreZip(
+  entries: readonly { name: string; data: Uint8Array }[],
+): Uint8Array<ArrayBuffer> {
+  const encoder = new TextEncoder();
+  const encoded = entries.map((entry) => ({
+    nameBytes: encoder.encode(entry.name),
+    data: entry.data,
+    crc: crc32Bytes(entry.data),
+    offset: 0,
+  }));
+  let localSize = 0;
+  let centralSize = 0;
+  for (const item of encoded) {
+    item.offset = localSize;
+    localSize += 30 + item.nameBytes.length + item.data.length;
+    centralSize += 46 + item.nameBytes.length;
+  }
+  const out = new Uint8Array(new ArrayBuffer(localSize + centralSize + 22));
+  const view = new DataView(out.buffer);
+  let pos = 0;
+  for (const item of encoded) {
+    view.setUint32(pos, 0x04034b50, true);
+    view.setUint16(pos + 4, 20, true);
+    view.setUint16(pos + 8, 0, true);
+    view.setUint32(pos + 14, item.crc, true);
+    view.setUint32(pos + 18, item.data.length, true);
+    view.setUint32(pos + 22, item.data.length, true);
+    view.setUint16(pos + 26, item.nameBytes.length, true);
+    out.set(item.nameBytes, pos + 30);
+    pos += 30 + item.nameBytes.length;
+    out.set(item.data, pos);
+    pos += item.data.length;
+  }
+  const centralOffset = pos;
+  for (const item of encoded) {
+    view.setUint32(pos, 0x02014b50, true);
+    view.setUint16(pos + 4, 20, true);
+    view.setUint16(pos + 6, 20, true);
+    view.setUint16(pos + 10, 0, true);
+    view.setUint32(pos + 16, item.crc, true);
+    view.setUint32(pos + 20, item.data.length, true);
+    view.setUint32(pos + 24, item.data.length, true);
+    view.setUint16(pos + 28, item.nameBytes.length, true);
+    view.setUint32(pos + 42, item.offset, true);
+    out.set(item.nameBytes, pos + 46);
+    pos += 46 + item.nameBytes.length;
+  }
+  view.setUint32(pos, 0x06054b50, true);
+  view.setUint16(pos + 8, encoded.length, true);
+  view.setUint16(pos + 10, encoded.length, true);
+  view.setUint32(pos + 12, centralSize, true);
+  view.setUint32(pos + 16, centralOffset, true);
+  return out;
 }
 
 export function formatByteSize(bytes: number): string {
@@ -208,29 +403,18 @@ export async function saveDiscToOpfsCache(
       const parentDir = parts.length > 0
         ? await getOrCreateSubdir(filesDir, parts, dirCache)
         : filesDir;
-      const handle = await parentDir.getFileHandle(fileName, { create: true }) as WritableFileHandle;
-      const writable = await handle.createWritable();
-      try {
-        const size = entry.file.size;
-        for (let offset = 0; offset < size; offset += chunkBytes) {
-          if (options.signal?.aborted) {
-            throw new Error("OPFS disc cache aborted");
-          }
-          const slice = entry.file.slice(offset, Math.min(size, offset + chunkBytes));
-          const buf = await slice.arrayBuffer();
-          await writable.write(buf);
-          writtenBytes += buf.byteLength;
+      const handle = (await parentDir.getFileHandle(fileName, { create: true })) as MaybeWritableFileHandle;
+      await writeOpfsBlob(
+        handle,
+        [OPFS_ROOT_DIR, OPFS_VERSION_DIR, OPFS_FILES_DIR, ...safePath.split("/")],
+        entry.file,
+        chunkBytes,
+        (delta) => {
+          writtenBytes += delta;
           options.onProgress?.(writtenBytes, totalBytes);
-        }
-        await writable.close();
-      } catch (err) {
-        try {
-          await writable.abort();
-        } catch {
-          // Ignore abort errors after write failure.
-        }
-        throw err;
-      }
+        },
+        options,
+      );
       manifestFiles.push({ path: safePath, size: entry.file.size });
     }
 
@@ -243,10 +427,16 @@ export async function saveDiscToOpfsCache(
       savedAt: Date.now(),
       files: manifestFiles,
     };
-    const manifestHandle = await versionDir.getFileHandle(OPFS_MANIFEST_NAME, { create: true }) as WritableFileHandle;
-    const manifestWriter = await manifestHandle.createWritable();
-    await manifestWriter.write(new TextEncoder().encode(JSON.stringify(manifest)));
-    await manifestWriter.close();
+    const manifestHandle = (await versionDir.getFileHandle(OPFS_MANIFEST_NAME, { create: true })) as MaybeWritableFileHandle;
+    const manifestBlob = new Blob([new TextEncoder().encode(JSON.stringify(manifest))]);
+    await writeOpfsBlob(
+      manifestHandle,
+      [OPFS_ROOT_DIR, OPFS_VERSION_DIR, OPFS_MANIFEST_NAME],
+      manifestBlob,
+      chunkBytes,
+      () => {},
+      options,
+    );
     return manifest;
   } catch (err) {
     try {
