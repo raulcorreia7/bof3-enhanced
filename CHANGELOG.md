@@ -6,60 +6,78 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+## [0.18.0] - 2027-01-02
+
 ### Added
 
-- The built-in catalog now lists the four active packs.
-- ZIP mods can replace menu and in-game fonts, individual icons, buttons, the cursor or the full
-  font page. Mods can declare load priorities and dependencies, including collections that enable
-  several installed mods together.
-- Web player now wires the off-main-thread lock-free `SharedArrayBuffer` `AudioWorklet` pipeline,
-  installable PWA manifest, `21:9` and `32:9` aspect ratios, and multi-file save backup archives
-  (`card1.mcr`, `card2.mcr`, and `.b3s` quick saves).
-- Android builds now ship both `arm64-v8a` and `x86_64` APKs with monotonic SemVer `versionCode`,
-  optional release keystore signing, native `HttpURLConnection` GET/POST networking, audio focus and
-  headset-disconnect pause/ducking, and SAF save backup export plus local `.zip`/`.pk4` mod import.
-- Desktop launcher adds WASD and left analog stick navigation, automatic fallback to remaining
-  controllers on unplug, and an `SDL_Renderer` software fallback when Vulkan is unavailable.
+- **DevRoom Sanctuary and Practice Arena**: Animated Chrysm veins, lamps, and water in the Sanctuary
+  with smooth plaza transitions, separated nearby prompts, and a Sanctuary-only Balio and Sunder
+  Reverse-Story practice session with replenishing opponents, protected party stats, and immediate
+  bookmark return.
+- **Modular ZIP Overrides and Material/Spell Recipes**: ZIP mods can replace menu and in-game fonts,
+  individual icons, buttons, the cursor, full font pages, and layered
+  `assets/{materials,spells,lighting}` recipes over retail art with dependency/priority ordering,
+  manifest-only collections, Tokuyoshi/Toksvig specular anti-aliasing, an OKLCH hue guard, and the
+  four-pack built-in catalog.
+- **WebAssembly AudioWorklet, PWA, and Ultrawide**: Web player wires the off-main-thread lock-free
+  `SharedArrayBuffer` `AudioWorklet` pipeline, installable PWA manifest, `21:9` and `32:9` aspect
+  ratios, and multi-file save backup archives (`card1.mcr`, `card2.mcr`, and `.b3s` quick saves).
+- **Android Play-Anywhere Packaging and Services**: Android builds ship both `arm64-v8a` and
+  `x86_64` APKs with 16 KiB page alignment, monotonic SemVer `versionCode`, optional release
+  keystore signing, native `HttpURLConnection` GET/POST networking, audio focus and
+  headset-disconnect pause/ducking, direct-APK `languages.zip` loading, and SAF save backup export
+  plus local `.zip`/`.pk4` mod import.
+- **Desktop Launcher Input and Software Fallback**: Desktop launcher adds WASD and left analog stick
+  navigation, automatic fallback to remaining controllers on unplug, and an `SDL_Renderer` software
+  fallback when Vulkan is unavailable.
+- **Development Module Hot-Reload**: Added lightweight development-build reloading for the decoupled
+  game module.
 
 ### Changed
 
-- Settings use the original menu textures. Play and Display put common actions first. Atmosphere
-  groups lighting, weather and surface controls in expandable sections.
-
-- Battle auras now follow character silhouettes, ailments, forms and action timing.
-
-- Restored warm Diorama midtones and added subtle, pigment-matched light to Chrysm ore in the Dauna
-  Mine, with scene-specific grading for fields and battles.
-
-- Release workflows include `sbom.spdx.json` in `SHA256SUMS.txt` with integrity verification, retire
-  the moving `nightly` tag, and clear macOS quarantine attributes in `steam/install.sh` after
-  checksum and attestation verification.
+- **Authentic Default UI and Modern Controls**: Restored the original Breath of Fire III overlay
+  colors as the default palette (with a neutral fallback theme), added Modern JRPG default controls
+  alongside Classic mappings, and organized Settings with original menu textures into Play, Display,
+  and expandable Atmosphere sections.
+- **Tailored Battle Auras and Warm Diorama Grading**: Battle auras follow character silhouettes,
+  ailments, forms, and action timing; restored warm Diorama midtones and subtle, pigment-matched
+  Chrysm radiance in Dauna Mine with scene-specific grading for fields and battles.
+- **Hot-Path Performance and Flat Layout**: Eliminated steady-state UI/HUD frame allocations, added
+  an 11.84x faster coroutine pool and lock-free SPSC SPU audio handoff with music-only SFX ducking,
+  trimmed WebAssembly output by 812 KiB, and flattened source and mod proof paths to depth 5 or less
+  while preserving layer boundaries.
+- **Bundled Localization and Release Verification**: Official desktop archives and Android APKs now
+  bundle `languages.zip`; release workflows include `sbom.spdx.json` in `SHA256SUMS.txt` with
+  integrity verification, retire the moving `nightly` tag, and clear macOS quarantine attributes in
+  `steam/install.sh` after checksum and attestation verification.
 
 ### Fixed
 
-- Vulkan overlays now match the capture target format even when the window uses a different one.
-- The title screen Settings label no longer covers party stats in the first offscreen menu capture.
-- Safari and iOS web playback resumes from `"interrupted"` `AudioContext` states, persists IDBFS
-  saves on `visibilitychange`/`pagehide`, defers `URL.revokeObjectURL` for reliable downloads, and
-  adds `AbortSignal.any` and OPFS Dedicated Worker `createSyncAccessHandle` fallbacks.
-- Fixed swapped `16:9`/`16:10` web aspect presets, missing `32:9` web/console aspect support, and
-  retail BOF3 button labels in the web controls dialog.
-- Audio output now recovers automatically from device hotplugs, unplugged explicit devices, and
-  Steam Deck suspend/resume stream resets.
-- Apple Silicon GPUs (`Apple M*`, `Apple GPU`, `AGX`) now classify as performance APUs so 120 Hz
-  ProMotion Macs are not capped to 60 Hz, and macOS caches live in `~/Library/Caches/<app>`.
-- Fixed missing `stream_button` on Android landscape layouts and stale `Intent` handling under
-  `FLAG_ACTIVITY_SINGLE_TOP`.
-- The command line and DevRoom apply the same Diorama scene settings as the menu.
-- High refresh rate playback keeps motion evenly spaced through alternating render delays.
-- Character shadows follow ramps and shallow steps while stopping at ledges.
-- Standing lamps in Dauna Mine keep lighting the floor while the camera turns or pans.
-- Chrysm keeps its original hue under colored light and fog in both Normal and Diorama.
-- Water reflections and ripples follow the selected strength when other lighting settings change.
-- Upscaling joins adjacent cells of the same sprite across texture pages. Both upper wing joints on
-  Sample 9 and Gaist keep their contours in modern rendering.
-- Dragon transformations and Restore Form update HP and AP against the new maximum on the first
-  frame.
+- **Vulkan Validation, Idle HUD, and In-Game Localization**: Matched Vulkan overlay pipelines to the
+  active color attachment format (resolving RADV `VUID-02684`), discarded stale title-screen
+  Settings draws when the HUD goes idle, and synchronized in-game `TextRuntime` localization with
+  scanout while keeping translated names and popups clipped cleanly inside native menu windows.
+- **3-Driver Rendering, Shadows, and Sprite Joins**: Aligned SMAA footprints across color targets,
+  grounded character shadows on ramps, ledges, and moving platforms, kept Dauna Mine standing lamps
+  illuminating the floor while panning or rotating, locked Chrysm violet hues under colored light
+  and fog, kept water reflections and ripples tied to their selected strength, joined cross-page
+  upscaled sprites including Sample 9 and Gaist upper wing contours, stabilized high-refresh pacing,
+  and fixed first-frame HP/AP updates on Dragon transformations and Restore Form.
+- **Safari/iOS and Web Controls**: Resumed Safari/iOS `"interrupted"` `AudioContext` states, flushed
+  IDBFS saves on `visibilitychange`/`pagehide`, deferred `URL.revokeObjectURL` for reliable
+  downloads, added `AbortSignal.any` and OPFS Dedicated Worker `createSyncAccessHandle` fallbacks,
+  and fixed swapped `16:9`/`16:10` presets, missing `32:9` aspect support, and retail BOF3 labels in
+  the web controls dialog.
+- **Audio Hotplug, Apple Silicon ProMotion, and Coroutine Leaks**: Recovered SDL audio automatically
+  across device hotplugs, unplugged explicit devices, and Steam Deck suspend/resume, classified
+  Apple Silicon GPUs (`Apple M*`, `Apple GPU`, `AGX`) as performance APUs so 120 Hz ProMotion Macs
+  are not capped to 60 Hz, moved macOS caches to `~/Library/Caches/<app>`, and fixed `CloseTh`
+  coroutine cleanup leaks.
+- **Android Landscape and Clang 21 Builds**: Fixed missing `stream_button` on Android landscape
+  layouts, stale `Intent` handling under `FLAG_ACTIVITY_SINGLE_TOP`, and Clang 21 `consteval`
+  structured-binding captures in field runtime code.
+- **CLI and DevRoom Scene Parity**: Command-line flags and DevRoom now apply the same Diorama scene
+  settings as the menu.
 
 ## [0.17.1] - 2026-12-30
 
@@ -2003,6 +2021,7 @@ All user-visible changes to the port. The format follows
 [0.16.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.15.3...v0.16.0
 [0.17.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.16.0...v0.17.0
 [0.17.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.17.0...v0.17.1
+[0.18.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.17.1...v0.18.0
 [0.2.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.1.1...v0.2.0
 [0.2.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.0...v0.2.1
 [0.2.2]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.1...v0.2.2
@@ -2025,4 +2044,4 @@ All user-visible changes to the port. The format follows
 [0.8.8]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.7...v0.8.8
 [0.8.9]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.8...v0.8.9
 [0.9.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.9...v0.9.0
-[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.17.1...HEAD
+[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.18.0...HEAD

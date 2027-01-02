@@ -18,12 +18,13 @@ On Linux, install the host development headers used by SDL3 for desktop video an
 (`libx11-dev`, `libxext-dev`, `libxrandr-dev`, `libxcursor-dev`, `libxi-dev`, `libxfixes-dev`,
 `libxss-dev`, `libxtst-dev`, `libasound2-dev`).
 
-For a localized build, configure with `-DBOF3_LOCALES_DIR=/path/to/language-packs`; for Android pass
+For a localized build, configure with `-DBOF3_LANGUAGES_PACK=/path/to/languages.zip` or
+`-DBOF3_LOCALES_DIR=/path/to/language-packs`; for Android pass
 `--locales-dir /path/to/language-packs` to `android/build.py`. The directory must contain
-`languages.zip` (or `bof3-locale-*.zip` packs; legacy `.pk4` packs remain readable). The package
-installs the language bundle under `languages/` beside the executable. Language assets live in the
-separate pack project; official Enhanced desktop releases do not currently bundle a language pack,
-and players can install `languages.zip` from the Mod Packs release.
+`languages.zip` (or `bof3-locale-*.zip` packs; legacy `.pk4` packs remain readable). Official
+Enhanced desktop archives and Android APKs bundle `languages.zip` (installed under `languages/`
+beside the desktop executable and inside APK assets), and players can replace or update it from the
+Mod Packs release.
 
 To include selectable mod packs in a local package, configure with
 `-DBOF3_MODS_DIR=/path/to/mod-packs`; for Android pass `--mods-dir /path/to/mod-packs` to

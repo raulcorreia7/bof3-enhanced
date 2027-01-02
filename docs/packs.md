@@ -21,9 +21,10 @@ order and skips duplicate IDs within a folder. A pack beside your settings takes
 with the same ID beside the executable. A changed payload requires enabling it again.
 
 - Mods can combine scripts, themes, profiles and artwork. Overriding one file leaves the other files
-  and scripts active. For menu languages, install the optional `languages.zip` from the Mod Packs
-  release in `languages/` beside the executable and choose it under **Gameplay → Language**. Its
-  catalogs cover the older 397-string menu catalog, so new 0.6 settings may fall back to English.
+  and scripts active. Official desktop archives and Android APKs bundle `languages.zip` (under
+  `languages/` beside the desktop executable) with current menu and in-game text catalogs; choose a
+  language under **System → Language & Packs → Language**, or drop an updated `languages.zip` from
+  the Mod Packs release into `languages/`.
 - Turning a profile off restores the prior settings and preserves manual changes. Disabling a script
   stops future callbacks. Rewards already granted stay in your save. Language choices are separate:
   use **Gameplay → Language**, not **Gameplay → Mods**.
@@ -109,17 +110,17 @@ readable). Put `mod.toml` at the archive root and supply assets, dependencies or
 lowercase letters, digits and single internal hyphens. The optional `description` appears in the
 overlay. IDs, names and descriptions each allow up to 128 bytes.
 
-| Content         | `mod.toml` entry                                           | Use it to…                                                                                                                                                                                                                         |
-| --------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Display profile | `profile = "profile.toml"`                                 | Apply immediate canonical `[display.*]`/`[audio.*]`/`[gameplay.*]`/`[cheats.*]`/`[controls.*]` settings and glow palettes.                                                                                                         |
-| Overlay theme   | `theme = "theme.toml"`                                     | Set a modern overlay palette and an optional pixel emblem. (The legacy bundled `themes.pk4` pack is retired; custom user themes remain supported.)                                                                                 |
-| Language bundle | `[[languages]]` entries in `languages.zip`                 | Not a selectable mod. Optional pack in `languages/` beside the executable carries the menu catalogs (and, as they land, full-game text families); official desktop archives do not bundle it. See [Localization](localization.md). |
-| Script mod      | `scripts = true` (or `api = 1`) and `scripts/control.luau` | Listen to events, filter values and override data rows through the [mod API](mod-api.md).                                                                                                                                          |
-| Texture pack    | `textures = true` with optional `profile = "profile.toml"` | Replace 4x textures from `media/render/` while the pack is enabled.                                                                                                                                                                |
-| Opening movie   | `movie = true` (optional `media = true`)                   | Optional downloadable 60fps MPEG-1 opening video pack (`media/movies/opening-{720,1080,1440}.mpg`, up to 256 MiB). Never bundled in release binaries or APKs.                                                                      |
-| Widescreen HUD  | `ui_layout = "hud_layout.toml"`                            | Supply `schema = 1` continuous Hor+ HUD, dialog, menu, title, and save framing profiles (`4:3`, `16:10`, `16:9`, `18:9`, `21:9`, `32:9`, or custom ratios).                                                                        |
-| Brightmaps      | `brightmaps = "brightmaps.toml"`                           | Declare a pack-local brightmap metadata manifest for emission masks.                                                                                                                                                               |
-| Texture mapping | `mapping = "mapping.toml"`                                 | Declare a pack-local texture mapping manifest.                                                                                                                                                                                     |
+| Content         | `mod.toml` entry                                           | Use it to…                                                                                                                                                                                 |
+| --------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Display profile | `profile = "profile.toml"`                                 | Apply immediate canonical `[display.*]`/`[audio.*]`/`[gameplay.*]`/`[cheats.*]`/`[controls.*]` settings and glow palettes.                                                                 |
+| Overlay theme   | `theme = "theme.toml"`                                     | Set a modern overlay palette and an optional pixel emblem. (The legacy bundled `themes.pk4` pack is retired; custom user themes remain supported.)                                         |
+| Language bundle | `[[languages]]` entries in `languages.zip`                 | Not a selectable mod. Bundled in official desktop archives (`languages/languages.zip`) and Android APKs, carrying the menu and in-game text catalogs. See [Localization](localization.md). |
+| Script mod      | `scripts = true` (or `api = 1`) and `scripts/control.luau` | Listen to events, filter values and override data rows through the [mod API](mod-api.md).                                                                                                  |
+| Texture pack    | `textures = true` with optional `profile = "profile.toml"` | Replace 4x textures from `media/render/` while the pack is enabled.                                                                                                                        |
+| Opening movie   | `movie = true` (optional `media = true`)                   | Optional downloadable 60fps MPEG-1 opening video pack (`media/movies/opening-{720,1080,1440}.mpg`, up to 256 MiB). Never bundled in release binaries or APKs.                              |
+| Widescreen HUD  | `ui_layout = "hud_layout.toml"`                            | Supply `schema = 1` continuous Hor+ HUD, dialog, menu, title, and save framing profiles (`4:3`, `16:10`, `16:9`, `18:9`, `21:9`, `32:9`, or custom ratios).                                |
+| Brightmaps      | `brightmaps = "brightmaps.toml"`                           | Declare a pack-local brightmap metadata manifest for emission masks.                                                                                                                       |
+| Texture mapping | `mapping = "mapping.toml"`                                 | Declare a pack-local texture mapping manifest.                                                                                                                                             |
 
 Pure asset packs (no scripts and no native plugin) may set `default_enabled = true` so Enhanced
 activates them automatically on launch. Turning a default-enabled pack off records `!<id>` in
