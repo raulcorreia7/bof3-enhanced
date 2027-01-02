@@ -1,6 +1,7 @@
 """Package the Enhanced SDL3 Android activity using only the installed Android SDK and NDK."""
 
 import argparse
+import hashlib
 import os
 import re
 import subprocess
@@ -10,11 +11,14 @@ import zipfile
 from pathlib import Path
 from typing import NamedTuple
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from check_release_assets import check_pk4_bytes, is_forbidden_asset_name, verify_archive
+from mods.validate_bundle import collect_locale_packs, validate
+from mods.validate_bundle import collect_mod_packs as selectable_packs
+
+sys.path.pop(0)
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-if str(ROOT / "tools") not in sys.path:
-    sys.path.insert(0, str(ROOT / "tools"))
-from check_release_assets import check_pk4_file, is_forbidden_asset_name, verify_archive  # noqa: E402
 
 EDITION = "enhanced"
 KEYSTORE_PASSWORD_ENV = "BOF3_ANDROID_KEYSTORE_PASS"
@@ -105,10 +109,6 @@ def find_platform_jar(sdk: Path) -> tuple[Path, int]:
     return jar_path, api_level
 
 
-def collect_locale_packs(locales_dir: Path) -> list[Path]:
-    return sorted(path for path in locales_dir.glob("languages.pk4") if path.is_file())
-
-
 FORBIDDEN_MOVIE_SUFFIXES = (".mp4", ".mkv", ".webm", ".y4m", ".avi", ".mov")
 FORBIDDEN_MOVIE_TOKENS = ("60fps", "movie", "opening")
 
@@ -123,19 +123,35 @@ def is_forbidden_movie_asset(name: str) -> bool:
     return any(token in lower for token in FORBIDDEN_MOVIE_TOKENS)
 
 
-def _is_forbidden_pack(path: Path) -> bool:
-    return is_forbidden_movie_asset(path.name) or bool(check_pk4_file(path))
+def _is_forbidden_pack(path: Path, data: bytes | None = None) -> bool:
+    return is_forbidden_movie_asset(path.name) or bool(
+        check_pk4_bytes(path.read_bytes() if data is None else data, path.name)
+    )
 
 
 def collect_mod_packs(mods_dir: Path) -> list[Path]:
-    return sorted(
-        path
-        for path in mods_dir.glob("*.pk4")
-        if path.is_file()
-        and path.name != "languages.pk4"
-        and not path.name.startswith("bof3-locale-")
-        and not _is_forbidden_pack(path)
-    )
+    return [path for path in selectable_packs(mods_dir) if not _is_forbidden_pack(path)]
+
+
+def write_pack_assets(out: zipfile.ZipFile, source: str, *, locales=(), mods=()) -> None:
+    entries = []
+    stamp = hashlib.sha256()
+    for folder, packs in (("languages", locales), ("mods", mods)):
+        for path in packs:
+            data = path.read_bytes()
+            if _is_forbidden_pack(path, data):
+                raise ValueError(f"Forbidden pack in {folder}: {path}")
+            if folder == "mods":
+                validate(path)
+            asset = f"{folder}/{path.name}"
+            out.writestr(f"assets/{asset}", data)
+            entries.append(f"{asset}\n")
+            stamp.update(hashlib.sha256(data).digest())
+    # An empty index authorizes removal. An absent index means extraction failed.
+    index = "".join(entries).encode()
+    out.writestr("assets/PACKS", index)
+    stamp.update(index)
+    out.writestr("assets/SOURCE", f"{source}packs={stamp.hexdigest()}\n")
 
 
 def commit(repo):
@@ -245,26 +261,13 @@ def package(
         # Both engine and game module ship as separate shared libraries, so both notices apply.
         for notice in ("NOTICE", "NOTICE-game"):
             out.write(build / notice, f"assets/{notice}")
-        out.writestr("assets/SOURCE", f"edition={EDITION}\nversion={version}\n{source}")
+        write_pack_assets(
+            out, f"edition={EDITION}\nversion={version}\n{source}", locales=locales, mods=mods
+        )
         if zip_notice:
             out.write(zip_notice, "assets/libzip.txt")
             for license_name in ("LICENSE.txt", "lua_LICENSE.txt"):
                 out.write(ROOT / "third_party/luau" / license_name, f"assets/luau/{license_name}")
-        pack_entries: list[str] = []
-        for locale in locales:
-            if _is_forbidden_pack(locale):
-                raise ValueError(f"Forbidden pack in locales: {locale}")
-            asset = f"languages/{locale.name}"
-            out.write(locale, f"assets/{asset}")
-            pack_entries.append(asset)
-        for mod in mods:
-            if _is_forbidden_pack(mod):
-                raise ValueError(f"Forbidden pack in mods: {mod}")
-            asset = f"mods/{mod.name}"
-            out.write(mod, f"assets/{asset}")
-            pack_entries.append(asset)
-        if pack_entries:
-            out.writestr("assets/PACKS", "\n".join(pack_entries) + "\n")
         run(strip, "--strip-unneeded", "-o", work / "libc++_shared.so", cpp_shared)
         out.write(work / "libc++_shared.so", f"lib/{abi}/libc++_shared.so")
         for lib in ("libSDL3.so", f"lib{stem}.so", "libgame.so"):
@@ -362,12 +365,12 @@ def main(argv=None):
     parser.add_argument(
         "--locales-dir",
         type=Path,
-        help="Directory holding languages.pk4 to bundle in Enhanced",
+        help="Directory of languages.zip or bof3-locale-*.zip language packs (legacy .pk4 accepted)",
     )
     parser.add_argument(
         "--mods-dir",
         type=Path,
-        help="Directory of optional non-language *.pk4 packs to bundle in Enhanced",
+        help="Directory of selectable non-language .zip mods (legacy .pk4 accepted)",
     )
     args = parser.parse_args(argv)
     if args.check_java:
@@ -393,14 +396,14 @@ def main(argv=None):
             parser.error("Configure -DBOF3_PK4=ON to bundle language packs.")
         locales = collect_locale_packs(args.locales_dir)
         if not locales:
-            parser.error(f"No languages.pk4 in {args.locales_dir}.")
+            parser.error(f"No languages.zip or bof3-locale-*.zip packs in {args.locales_dir}.")
     mods: list[Path] = []
     if args.mods_dir is not None:
         if cache.get("BOF3_PK4") != "ON":
             parser.error("Configure -DBOF3_PK4=ON to bundle optional packs.")
         mods = collect_mod_packs(args.mods_dir)
         if not mods:
-            parser.error(f"No optional non-language *.pk4 packs in {args.mods_dir}.")
+            parser.error(f"No selectable non-language packs in {args.mods_dir}.")
     api = cache["ANDROID_PLATFORM"].removeprefix("android-")
     abi = cache["ANDROID_ABI"]
     if abi not in ("arm64-v8a", "x86_64") or int(api) < 24:

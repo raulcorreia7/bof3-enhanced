@@ -1,4 +1,4 @@
-"""Tests ensuring optional 60fps opening movie assets are excluded from releases."""
+"""Release asset, pack and binary verification tests."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ import tarfile
 import tempfile
 import unittest
 import zipfile
+from contextlib import redirect_stderr
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
@@ -80,6 +81,85 @@ class SelectableBundleTest(unittest.TestCase):
             mixed["mod.toml"] += b"textures = true\n"
             path.write_bytes(make_pk4_bytes(mixed))
             validate_bundle.validate(path)
+
+
+class ReleaseLanguagesTest(unittest.TestCase):
+    manifest = (
+        b'schema = 1\nid = "languages"\ncategory = "language"\n[[languages]]\nid = "locale-en"\n'
+    )
+    catalog = "assets/localizations/en.toml"
+    bundle = make_pk4_bytes({"mod.toml": manifest, catalog: b'[strings]\nok = "OK"\n'})
+
+    def test_exact_bundle_on_desktop_and_android(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "languages.zip"
+            source.write_bytes(self.bundle)
+            desktop = "pkg/languages/languages.zip"
+            windows = root / "pkg.zip"
+            windows.write_bytes(make_pk4_bytes({desktop: self.bundle}))
+            android = root / "app.apk"
+            index = b"languages/languages.zip\n"
+            asset = "assets/languages/languages.zip"
+            android.write_bytes(make_pk4_bytes({asset: self.bundle, "assets/PACKS": index}))
+            unix = root / "pkg.tar.gz"
+            with tarfile.open(unix, "w:gz") as archive:
+                info = tarfile.TarInfo(desktop)
+                info.size = len(self.bundle)
+                archive.addfile(info, io.BytesIO(self.bundle))
+            args = ["--languages-pack", str(source), str(windows), str(unix), str(android)]
+            self.assertEqual(check_release_assets.main(args), 0)
+
+            for path, entries in (
+                (windows, {}),
+                (windows, {desktop: self.bundle + b"stale"}),
+                (windows, {"pkg/languages/languages.pk4": self.bundle}),
+                (windows, {desktop: self.bundle, "pkg/mods/demo.zip": self.bundle}),
+                (android, {asset: self.bundle}),
+                (android, {asset: self.bundle, "assets/PACKS": index + b"mods/demo.zip\n"}),
+            ):
+                with self.subTest(path=path, names=list(entries)):
+                    path.write_bytes(make_pk4_bytes(entries))
+                    self.assertTrue(
+                        check_release_assets.verify_archive(path, languages_pack=self.bundle)
+                    )
+
+            with tarfile.open(unix, "w:gz") as archive:
+                for _ in range(2):
+                    archive.addfile(info, io.BytesIO(self.bundle))
+            self.assertTrue(check_release_assets.verify_archive(unix, languages_pack=self.bundle))
+
+    def test_reference_must_contain_a_declared_language_catalog(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "languages.zip"
+            desktop = Path(tmp) / "pkg.zip"
+            for payload in (
+                b"",
+                make_pk4_bytes({self.catalog: b"data"}),
+                make_pk4_bytes(
+                    {
+                        "mod.toml": self.manifest + b'[[languages]]\nid = "locale-fr"\n',
+                        self.catalog: b"data",
+                    }
+                ),
+                make_pk4_bytes(
+                    {
+                        "mod.toml": self.manifest.replace(b'"languages"', b'"demo"'),
+                        self.catalog: b"data",
+                    }
+                ),
+                make_pk4_bytes(
+                    {"mod.toml": self.manifest, "assets/localizations/fr.toml": b"data"}
+                ),
+                make_pk4_bytes({"mod.toml": self.manifest, self.catalog: b""}),
+            ):
+                source.write_bytes(payload)
+                desktop.write_bytes(make_pk4_bytes({"pkg/languages/languages.zip": payload}))
+                with self.subTest(size=len(payload)), redirect_stderr(io.StringIO()):
+                    self.assertEqual(
+                        check_release_assets.main(["--languages-pack", str(source), str(desktop)]),
+                        1,
+                    )
 
 
 class ReleaseMovieGuardTest(unittest.TestCase):

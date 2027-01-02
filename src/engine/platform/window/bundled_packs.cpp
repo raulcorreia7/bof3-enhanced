@@ -5,136 +5,20 @@
 #include "engine/core/text/strings.h"
 
 #include <algorithm>
-#include <cstddef>
 #include <cstdint>
-#include <filesystem>
-#include <optional>
+#include <map>
 #include <span>
-#include <string>
 #include <string_view>
-#include <system_error>
-#include <vector>
+#include <utility>
 
 namespace platform
 {
-namespace
-{
-constexpr std::size_t kMaxStampBytes = 4096UZ;
-
-bool NeedsExtraction(const std::filesystem::path& stamp_file, std::string_view expected_stamp)
-{
-    if (expected_stamp.empty())
-    {
-        return true;
-    }
-    const auto existing = core::fs::ReadFileBytes(stamp_file, nullptr, kMaxStampBytes);
-    if (!existing)
-    {
-        return true;
-    }
-    const std::string_view current(reinterpret_cast<const char*>(existing->data()),
-                                   existing->size());
-    return core::string::TrimAscii(current) != core::string::TrimAscii(expected_stamp);
-}
-
-bool WriteStamp(const std::filesystem::path& stamp_file, std::string_view stamp)
-{
-    if (stamp.empty())
-    {
-        return true;
-    }
-    const auto* bytes = reinterpret_cast<const std::uint8_t*>(stamp.data());
-    return core::fs::EnsureParentDir(stamp_file) &&
-           core::fs::WriteFileAtomic(stamp_file,
-                                     std::span<const std::uint8_t>(bytes, stamp.size()));
-}
-
-using PackNamePredicate = bool (*)(std::string_view) noexcept;
-
-std::vector<std::string> CollectBundledNames(std::string_view asset_prefix,
-                                             PackNamePredicate is_pack,
-                                             const std::vector<std::string>& manifest_entries)
-{
-    std::vector<std::string> bundled;
-    for (const std::string& entry : manifest_entries)
-    {
-        const std::string_view trimmed = core::string::TrimAscii(entry);
-        if (!trimmed.starts_with(asset_prefix))
-        {
-            continue;
-        }
-        const std::string_view name = trimmed.substr(asset_prefix.size());
-        if (!name.empty() && !name.contains('/') && !name.contains('\\') && is_pack(name))
-        {
-            bundled.emplace_back(name);
-        }
-    }
-    std::ranges::sort(bundled);
-    const auto dup = std::ranges::unique(bundled);
-    bundled.erase(dup.begin(), dup.end());
-    return bundled;
-}
-
-void PruneRemovedPacks(const std::filesystem::path& directory, PackNamePredicate is_pack,
-                       const std::vector<std::string>& bundled)
-{
-    std::error_code ec;
-    for (std::filesystem::directory_iterator it(directory, ec), end; !ec && it != end;
-         it.increment(ec))
-    {
-        if (!it->is_regular_file(ec))
-        {
-            continue;
-        }
-        const std::string filename = it->path().filename().string();
-        if (is_pack(filename) && !std::ranges::binary_search(bundled, filename))
-        {
-            std::filesystem::remove(it->path(), ec);
-        }
-    }
-}
-
-void SyncPackDirectory(const std::filesystem::path& files_dir, std::string_view asset_prefix,
-                       std::string_view local_dir_name, PackNamePredicate is_pack,
-                       const std::vector<std::string>& manifest_entries,
-                       const BundledPackSource& source)
-{
-    const std::vector<std::string> bundled =
-        CollectBundledNames(asset_prefix, is_pack, manifest_entries);
-    const std::filesystem::path directory = files_dir / local_dir_name;
-    std::error_code ec;
-    if (!core::fs::IsDirectory(directory))
-    {
-        if (bundled.empty())
-        {
-            return;
-        }
-        std::filesystem::create_directories(directory, ec);
-        if (ec)
-        {
-            core::Log::Warn("platform", "cannot create bundled pack directory {}",
-                            directory.string());
-            return;
-        }
-    }
-
-    for (const std::string& name : bundled)
-    {
-        const std::string asset_path = std::string(asset_prefix) + name;
-        const auto bytes = source.read_pack(asset_path);
-        if (!bytes || !core::fs::WriteFileAtomic(directory / name, *bytes))
-        {
-            core::Log::Warn("platform", "failed to sync bundled pack {}", asset_path);
-        }
-    }
-    PruneRemovedPacks(directory, is_pack, bundled);
-}
-} // namespace
 
 bool IsLanguagePackName(std::string_view name) noexcept
 {
     constexpr std::string_view kStem = "languages";
-    return name.starts_with(kStem) && core::fs::IsPackExtension(name.substr(kStem.size()));
+    return (name.starts_with(kStem) && core::fs::IsPackExtension(name.substr(kStem.size()))) ||
+           (name.starts_with("bof3-locale-") && core::fs::HasPackSuffix(name));
 }
 
 bool IsModPackName(std::string_view name) noexcept
@@ -142,23 +26,113 @@ bool IsModPackName(std::string_view name) noexcept
     return core::fs::HasPackSuffix(name) && !IsLanguagePackName(name);
 }
 
+namespace
+{
+using InstallPlan = std::map<std::string, std::filesystem::path, std::less<>>;
+
+std::optional<std::filesystem::path> Destination(const std::filesystem::path& root,
+                                                 std::string_view entry)
+{
+    const auto slash = entry.find('/');
+    if (slash == entry.npos)
+    {
+        return std::nullopt;
+    }
+    const auto group = entry.substr(0, slash);
+    const auto name = entry.substr(slash + 1U);
+    if (name.find_first_of("/\\:") != name.npos)
+    {
+        return std::nullopt;
+    }
+    if (group == "languages" && IsLanguagePackName(name))
+    {
+        return root / "languages" / name;
+    }
+    if (group == "mods" && IsModPackName(name))
+    {
+        return root / "bundled-mods" / name;
+    }
+    return std::nullopt;
+}
+
+bool InstallPacks(const InstallPlan& plan, const BundledPackSource& source)
+{
+    for (const auto& [asset, path] : plan)
+    {
+        const auto bytes = source.read_pack(asset);
+        if (!bytes || bytes->empty() || !core::fs::EnsureParentDir(path) ||
+            !core::fs::WriteFileAtomic(path, *bytes))
+        {
+            core::Log::Warn("platform", "failed to sync bundled pack {}", asset);
+            return false;
+        }
+    }
+    return true;
+}
+
+bool PruneRemovedPacks(const std::filesystem::path& root, std::string_view previous,
+                       const InstallPlan& current)
+{
+    // Only the previous APK's inventory authorizes removal in the shared languages directory.
+    for (const auto entry : core::string::SplitTrimmed(previous, '\n'))
+    {
+        if (current.contains(entry))
+        {
+            continue;
+        }
+        if (const auto path = Destination(root, entry))
+        {
+            std::error_code ec;
+            std::filesystem::remove(*path, ec);
+            if (ec)
+            {
+                core::Log::Warn("platform", "failed to retire bundled pack {}", entry);
+                return false;
+            }
+        }
+    }
+    return true;
+}
+} // namespace
+
 bool SyncBundledPacks(const std::filesystem::path& files_dir, const BundledPackSource& source)
 {
     if (files_dir.empty() || !source.read_stamp || !source.list_packs || !source.read_pack)
     {
         return false;
     }
-    const std::string stamp = source.read_stamp();
-    const std::filesystem::path stamp_file = files_dir / kBundledPacksStampFile;
-    if (!NeedsExtraction(stamp_file, stamp))
+    const auto entries = source.list_packs();
+    std::string stamp = source.read_stamp();
+    if (!entries || stamp.empty())
     {
         return false;
     }
-    const std::vector<std::string> entries = source.list_packs();
-    SyncPackDirectory(files_dir, "languages/", "languages", &IsLanguagePackName, entries, source);
-    SyncPackDirectory(files_dir, "mods/", "bundled-mods", &IsModPackName, entries, source);
-    (void)WriteStamp(stamp_file, stamp);
-    return true;
+    InstallPlan plan;
+    for (const auto& entry : *entries)
+    {
+        const auto asset = core::string::TrimAscii(entry);
+        if (auto path = Destination(files_dir, asset))
+        {
+            plan.emplace(asset, std::move(*path));
+        }
+    }
+    for (const auto& [asset, path] : plan)
+    {
+        stamp += '\n';
+        stamp += asset;
+    }
+    const auto stamp_file = files_dir / kBundledPacksStampFile;
+    const auto previous = core::fs::ReadTextFile(stamp_file).value_or("");
+    if (previous == stamp && std::ranges::all_of(plan, [](const auto& item)
+                                                 { return core::fs::IsRegularFile(item.second); }))
+    {
+        return false;
+    }
+    const auto* bytes = reinterpret_cast<const std::uint8_t*>(stamp.data());
+    return InstallPacks(plan, source) && PruneRemovedPacks(files_dir, previous, plan) &&
+           core::fs::EnsureParentDir(stamp_file) &&
+           core::fs::WriteFileAtomic(stamp_file,
+                                     std::span<const std::uint8_t>(bytes, stamp.size()));
 }
 
 } // namespace platform

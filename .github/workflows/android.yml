@@ -61,10 +61,10 @@ jobs:
           repository: raulcorreia7/bof3-modpacks
           path: build/bof3-modpacks
           persist-credentials: false
-      - name: Build bundled languages.pk4
+      - name: Build bundled languages.zip
         run: |
           python3 build/bof3-modpacks/build.py build/locales
-          test -s build/locales/languages.pk4
+          test -s build/locales/languages.zip
       - name: Test disc import
         if: matrix.abi == 'arm64-v8a'
         run: make android-test
@@ -88,7 +88,7 @@ jobs:
         run: |
           mkdir -p build/android-dist
           cp build/android-${{ matrix.abi }}/bof3-enhanced-${{ matrix.abi }}-*.apk build/android-dist/
-          python3 tools/check_release_assets.py build/android-dist/*.apk
+          python3 tools/check_release_assets.py --languages-pack build/locales/languages.zip build/android-dist/*.apk
       - uses: ./.github/actions/ccache-save
         if: ${{ !cancelled() }}
         with:

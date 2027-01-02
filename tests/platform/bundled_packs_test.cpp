@@ -1,101 +1,115 @@
+#include "../test_util.h"
 #include "doctest.h"
-#include "engine/core/fs/fs.h"
 #include "engine/platform/window/bundled_packs.h"
 
-#include <atomic>
 #include <cstdint>
 #include <filesystem>
-#include <functional>
 #include <map>
 #include <optional>
 #include <string>
 #include <string_view>
-#include <system_error>
 #include <vector>
 
 namespace
 {
-
-std::vector<std::uint8_t> Bytes(std::string_view text)
+struct InstalledPacks
 {
-    const auto* p = reinterpret_cast<const std::uint8_t*>(text.data());
-    return {p, p + text.size()};
-}
+    test_util::ScopedTempDir directory{"bundled-packs"};
+    const std::filesystem::path& root = directory.path();
+    std::string stamp = "3:1000";
+    std::optional<std::vector<std::string>> index;
+    std::map<std::string, std::string, std::less<>> files;
+    int opens = 0;
 
-std::string ReadText(const std::filesystem::path& path)
-{
-    const auto data = core::fs::ReadFileBytes(path);
-    CHECK(data.has_value());
-    if (!data)
+    bool Sync()
     {
-        return {};
+        return platform::SyncBundledPacks(
+            root,
+            {
+                .read_stamp = [&] { return stamp; },
+                .list_packs = [&] { return index; },
+                .read_pack = [&](std::string_view path) -> std::optional<std::vector<std::uint8_t>>
+                {
+                    ++opens;
+                    const auto it = files.find(path);
+                    if (it == files.end())
+                    {
+                        return std::nullopt;
+                    }
+                    return std::vector<std::uint8_t>(it->second.begin(), it->second.end());
+                },
+            });
     }
-    return {reinterpret_cast<const char*>(data->data()), data->size()};
-}
-
+};
 } // namespace
 
-TEST_CASE("bundled packs name filters")
+TEST_CASE("bundled languages and mods are disjoint")
 {
-    CHECK(platform::IsLanguagePackName("languages.zip"));
-    CHECK(platform::IsLanguagePackName("languages.pk4"));
-    CHECK(!platform::IsLanguagePackName("mod.zip"));
-    CHECK(!platform::IsLanguagePackName("mod.pk4"));
-    CHECK(platform::IsModPackName("balance.zip"));
-    CHECK(platform::IsModPackName("balance.pk4"));
-    CHECK(!platform::IsModPackName("languages.zip"));
-    CHECK(!platform::IsModPackName("languages.pk4"));
-    CHECK(!platform::IsModPackName("readme.txt"));
+    for (const auto* name :
+         {"languages.zip", "languages.pk4", "bof3-locale-es.zip", "bof3-locale-fr.pk4"})
+    {
+        CHECK(platform::IsLanguagePackName(name));
+        CHECK_FALSE(platform::IsModPackName(name));
+    }
+    for (const auto* name : {"balance.zip", "balance.pk4"})
+    {
+        CHECK(platform::IsModPackName(name));
+        CHECK_FALSE(platform::IsLanguagePackName(name));
+    }
+    CHECK_FALSE(platform::IsModPackName("readme.txt"));
 }
 
-TEST_CASE("bundled packs sync and pruning")
+TEST_CASE_FIXTURE(InstalledPacks, "bundled packs refresh only on a changed or incomplete install")
 {
-    std::error_code ec;
-    const std::filesystem::path root =
-        std::filesystem::temp_directory_path(ec) / "bof3_bundled_packs_test";
-    std::filesystem::remove_all(root, ec);
-    std::filesystem::create_directories(root, ec);
-    CHECK(!ec);
-
-    std::string stamp = "3:1000";
-    std::vector<std::string> manifest = {
-        "languages/languages.zip", "languages/ignored.txt", "mods/alpha.zip",
-        "mods/languages.zip",      "mods/beta.pk4",
-    };
-    std::map<std::string, std::vector<std::uint8_t>, std::less<>> files = {
-        {"languages/languages.zip", Bytes("lang-v1")},
-        {"mods/alpha.zip", Bytes("alpha-v1")},
-        {"mods/beta.pk4", Bytes("beta-v1")},
-    };
-    std::atomic<int> opens{0};
-
-    const platform::BundledPackSource source{
-        .read_stamp = [&] { return stamp; },
-        .list_packs = [&] { return manifest; },
-        .read_pack = [&](std::string_view asset_path) -> std::optional<std::vector<std::uint8_t>>
-        {
-            opens.fetch_add(1);
-            const auto it = files.find(asset_path);
-            return it == files.end() ? std::nullopt : std::optional(it->second);
-        },
-    };
-
-    CHECK(platform::SyncBundledPacks(root, source));
-    CHECK(opens.load() == 3);
-    CHECK(ReadText(root / "languages/languages.zip") == "lang-v1");
-    CHECK(ReadText(root / "bundled-mods/alpha.zip") == "alpha-v1");
-    CHECK(ReadText(root / "bundled-mods/beta.pk4") == "beta-v1");
-
-    CHECK(!platform::SyncBundledPacks(root, source));
-    CHECK(opens.load() == 3);
+    index = {"languages/languages.zip", "languages/ignored.txt", "mods/alpha.zip",
+             "mods/languages.zip", "mods/beta.pk4"};
+    files = {{"languages/languages.zip", "lang-v1"},
+             {"mods/alpha.zip", "alpha-v1"},
+             {"mods/beta.pk4", "beta-v1"}};
+    CHECK(Sync());
+    CHECK(test_util::ReadText(root / "languages/languages.zip") == "lang-v1");
+    CHECK(test_util::ReadText(root / "bundled-mods/alpha.zip") == "alpha-v1");
+    CHECK(test_util::ReadText(root / "bundled-mods/beta.pk4") == "beta-v1");
+    CHECK_FALSE(Sync());
+    CHECK(opens == 3);
 
     stamp = "4:2000";
-    manifest = {"languages/languages.zip", "mods/alpha.zip"};
-    files["mods/alpha.zip"] = Bytes("alpha-v2");
-    CHECK(platform::SyncBundledPacks(root, source));
-    CHECK(opens.load() == 5);
-    CHECK(ReadText(root / "bundled-mods/alpha.zip") == "alpha-v2");
-    CHECK(!std::filesystem::exists(root / "bundled-mods/beta.pk4", ec));
+    index = {"languages/languages.zip", "mods/alpha.zip"};
+    files["mods/alpha.zip"] = "alpha-v2";
+    CHECK(Sync());
+    CHECK(opens == 5);
+    CHECK(test_util::ReadText(root / "bundled-mods/alpha.zip") == "alpha-v2");
+    CHECK_FALSE(std::filesystem::exists(root / "bundled-mods/beta.pk4"));
+    CHECK(std::filesystem::remove(root / "languages/languages.zip"));
+    CHECK(Sync());
+    CHECK(test_util::ReadText(root / "languages/languages.zip") == "lang-v1");
+}
 
-    std::filesystem::remove_all(root, ec);
+TEST_CASE_FIXTURE(InstalledPacks, "a failed language upgrade keeps the installed pack and retries")
+{
+    const auto custom = root / "languages/bof3-locale-custom.zip";
+    const auto previous = root / "languages/bof3-locale-es.pk4";
+    const auto next = root / "languages/bof3-locale-es.zip";
+    CHECK(test_util::WriteText(custom, "user"));
+    index = {"languages/bof3-locale-es.pk4", "mods/bof3-locale-es.pk4"};
+    files["languages/bof3-locale-es.pk4"] = "es";
+    CHECK(Sync());
+    CHECK_FALSE(std::filesystem::exists(root / "bundled-mods/bof3-locale-es.pk4"));
+
+    stamp = "4:2000";
+    index.reset();
+    CHECK_FALSE(Sync());
+    index = {"languages/bof3-locale-es.zip"};
+    CHECK_FALSE(Sync());
+    CHECK(test_util::ReadText(previous) == "es");
+
+    files[index->front()] = "nuevo";
+    CHECK(Sync());
+    CHECK(test_util::ReadText(next) == "nuevo");
+    CHECK_FALSE(std::filesystem::exists(previous));
+    stamp = "5:3000";
+    index->clear();
+    CHECK(Sync());
+    CHECK_FALSE(std::filesystem::exists(next));
+    CHECK(test_util::ReadText(custom) == "user");
 }

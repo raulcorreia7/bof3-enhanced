@@ -1,4 +1,4 @@
-"""Reject retail disc files and optional opening movies from release archives."""
+"""Check release assets for retail data, opening movies and expected language bundles."""
 
 from __future__ import annotations
 
@@ -7,12 +7,14 @@ import io
 import posixpath
 import re
 import shutil
+import stat
 import struct
 import subprocess
 import sys
 import tarfile
 import tomllib
 import zipfile
+from collections.abc import Iterator
 from pathlib import Path
 
 FORBIDDEN_PACK_PREFIXES = ("opening-60fps", "bof3-opening-60fps")
@@ -84,46 +86,109 @@ def check_pk4_file(path: Path) -> list[str]:
     return check_pk4_bytes(path.read_bytes(), path.name)
 
 
-def verify_archive(path: Path) -> list[str]:
-    """Inspect a .tar.gz, .tgz, .zip, .apk, or .pk4 archive for retail disc files and opening movies."""
-    violations: list[str] = []
-    lower = path.name.lower()
-    if lower.endswith(".pk4"):
-        return check_pk4_file(path)
+def _check_catalogs(pack: zipfile.ZipFile, entries: set[str]) -> None:
+    manifest = tomllib.loads(pack.read("mod.toml").decode())
+    languages = manifest.get("languages")
+    if manifest.get("id") != "languages" or manifest.get("category") != "language":
+        raise ValueError("expected a language bundle")
+    if not isinstance(languages, list) or not languages:
+        raise ValueError("missing [[languages]] entries")
+    seen = set()
+    for entry in languages:
+        locale = entry.get("id") if isinstance(entry, dict) else None
+        if not isinstance(locale, str) or not re.fullmatch(r"locale-[a-z0-9-]+", locale):
+            raise ValueError("invalid language ID")
+        if locale in seen:
+            raise ValueError(f"duplicate language ID {locale}")
+        seen.add(locale)
+        catalog = f"assets/localizations/{locale.removeprefix('locale-')}.toml"
+        if catalog not in entries or not pack.getinfo(catalog).file_size:
+            raise ValueError(f"missing nonempty catalog {catalog}")
 
-    if lower.endswith((".tar.gz", ".tgz")):
-        with tarfile.open(path, "r:*") as archive:
-            for member in archive.getmembers():
-                if not member.isfile():
-                    continue
-                if reason := _forbidden_asset_reason(member.name):
-                    violations.append(f"{path.name}:{member.name}: {reason}")
-                if member.name.lower().endswith(PACK_EXTENSIONS):
-                    extracted = archive.extractfile(member)
-                    if extracted is not None:
-                        violations.extend(
-                            f"{path.name}:{hit}"
-                            for hit in check_pk4_bytes(extracted.read(), member.name)
-                        )
-        return violations
 
-    if lower.endswith((".zip", ".apk")):
-        if is_forbidden_asset_name(path.name):
-            violations.append(f"{path.name}: forbidden opening movie pack filename")
-        with zipfile.ZipFile(path, "r") as archive:
-            for info in archive.infolist():
-                if info.is_dir():
-                    continue
-                if reason := _forbidden_asset_reason(info.filename):
-                    violations.append(f"{path.name}:{info.filename}: {reason}")
-                if info.filename.lower().endswith(PACK_EXTENSIONS):
-                    violations.extend(
-                        f"{path.name}:{hit}"
-                        for hit in check_pk4_bytes(archive.read(info), info.filename)
-                    )
-        return violations
+def _read_languages(path: Path) -> bytes:
+    data = path.read_bytes()
+    with zipfile.ZipFile(io.BytesIO(data)) as pack:
+        names = set(pack.namelist())
+        if len(names) != len(pack.infolist()) or "mod.toml" not in names:
+            raise ValueError("expected unique entries and a mod.toml manifest")
+        if any(name.lower().endswith(PACK_EXTENSIONS) for name in names):
+            raise ValueError("nested pack in language bundle")
+        _check_catalogs(pack, names)
+        if corrupt := pack.testzip():
+            raise ValueError(f"corrupt language bundle entry {corrupt}")
+    return data
 
+
+def _tar_entries(path: Path, strict: bool) -> Iterator[tuple[str, bytes | None]]:
+    with tarfile.open(path, "r:*") as archive:
+        for member in archive:
+            is_pack = member.name.lower().endswith(PACK_EXTENSIONS)
+            if not member.isfile():
+                if strict and is_pack:
+                    raise ValueError(f"expected regular pack file: {member.name}")
+                continue
+            extracted = archive.extractfile(member) if is_pack else None
+            yield member.name, extracted.read() if extracted else None
+
+
+def _zip_entries(path: Path, strict: bool) -> Iterator[tuple[str, bytes | None]]:
+    check_index = strict and path.suffix.lower() == ".apk"
+    with zipfile.ZipFile(path) as archive:
+        for info in archive.infolist():
+            if info.is_dir():
+                continue
+            name = info.filename
+            read = name.lower().endswith(PACK_EXTENSIONS) or (
+                check_index and name == "assets/PACKS"
+            )
+            if strict and read and stat.S_ISLNK(info.external_attr >> 16):
+                raise ValueError(f"expected regular pack file: {name}")
+            yield name, archive.read(info) if read else None
+
+
+def _archive_entries(path: Path, strict: bool) -> Iterator[tuple[str, bytes | None]]:
+    if path.name.lower().endswith((".tar.gz", ".tgz")):
+        return _tar_entries(path, strict)
+    if path.suffix.lower() in {".zip", ".apk"}:
+        return _zip_entries(path, strict)
     raise ValueError(f"Unsupported archive format: {path}")
+
+
+def verify_archive(path: Path, *, languages_pack: bytes | None = None) -> list[str]:
+    """Inspect an archive, optionally requiring exactly the supplied official bundle."""
+    violations: list[str] = []
+    if path.suffix.lower() == ".pk4" and languages_pack is None:
+        return check_pk4_file(path)
+    if is_forbidden_asset_name(path.name):
+        violations.append(f"{path.name}: forbidden opening movie pack filename")
+
+    apk = path.suffix.lower() == ".apk"
+    expected = {}
+    if languages_pack is not None:
+        root = "assets" if apk else path.stem.removesuffix(".tar")
+        expected[f"{root}/languages/languages.zip"] = languages_pack
+        if apk:
+            expected["assets/PACKS"] = b"languages/languages.zip\n"
+
+    for name, payload in _archive_entries(path, languages_pack is not None):
+        if reason := _forbidden_asset_reason(name):
+            violations.append(f"{path.name}:{name}: {reason}")
+        if payload is None:
+            continue
+        if languages_pack is not None:
+            original = expected.pop(name, None)
+            if original is None:
+                violations.append(f"{path.name}:{name}: unexpected or duplicate pack entry")
+                continue
+            if original != payload:
+                violations.append(f"{path.name}:{name}: differs from expected language bundle")
+                continue
+            if name == "assets/PACKS":
+                continue
+        violations.extend(f"{path.name}:{hit}" for hit in check_pk4_bytes(payload, name))
+    violations.extend(f"{path.name}: missing {name}" for name in expected)
+    return violations
 
 
 def verify_directory(path: Path) -> list[str]:
@@ -302,40 +367,36 @@ def verify_elf_abi(binary: Path, *, glibc_max: str = "2.41") -> list[str]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--languages-pack",
+        type=Path,
+        help="Require this exact language bundle and no other packs in desktop archives or APKs",
+    )
+    mode.add_argument(
         "--check-pe",
         action="store_true",
         help="Verify PE32+ x86-64 architecture and imported DLLs instead of release archives",
     )
     parser.add_argument("archives", nargs="+", type=Path)
     args = parser.parse_args(argv)
-    all_violations: list[str] = []
-    if args.check_pe:
+    violations: list[str] = []
+    target = args.languages_pack
+    try:
+        bundle = _read_languages(target) if target else None
         for target in args.archives:
-            try:
-                all_violations.extend(verify_pe_binary(target))
-            except OSError as error:
-                print(f"{target}: {error}", file=sys.stderr)
-                return 1
-        if all_violations:
-            print("PE32+ verification failed:", file=sys.stderr)
-            for item in all_violations:
-                print(f"  - {item}", file=sys.stderr)
-            return 1
-        return 0
-
-    for archive in args.archives:
-        try:
-            if archive.is_dir():
-                all_violations.extend(verify_directory(archive))
+            if args.check_pe:
+                violations.extend(verify_pe_binary(target))
+            elif bundle is None and target.is_dir():
+                violations.extend(verify_directory(target))
             else:
-                all_violations.extend(verify_archive(archive))
-        except (OSError, ValueError, tarfile.TarError, zipfile.BadZipFile) as error:
-            print(f"{archive}: {error}", file=sys.stderr)
-            return 1
-    if all_violations:
-        print("Forbidden assets found in release archive:", file=sys.stderr)
-        for item in all_violations:
+                violations.extend(verify_archive(target, languages_pack=bundle))
+    except (OSError, ValueError, tarfile.TarError, zipfile.BadZipFile, RuntimeError) as error:
+        print(f"{target}: {error}", file=sys.stderr)
+        return 1
+    if violations:
+        print("Release asset verification failed:", file=sys.stderr)
+        for item in violations:
             print(f"  - {item}", file=sys.stderr)
         return 1
     return 0

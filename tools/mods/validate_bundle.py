@@ -1,4 +1,4 @@
-"""Validate selectable mod archives for distribution with Enhanced."""
+"""Select language and mod packs for Enhanced and validate selectable mods."""
 
 import argparse
 import re
@@ -32,6 +32,34 @@ SCRIPT_KEYS = {
     "heap_mb",
     "interrupts",
 }
+
+
+def _pack_files(directory: Path) -> list[Path]:
+    # Match the runtime's per-stem preference when upgrading a pack directory.
+    by_stem = {}
+    for extension in (".pk4", ".zip"):
+        for path in directory.glob(f"*{extension}"):
+            if path.is_file() and not path.is_symlink():
+                by_stem[path.stem] = path
+    return sorted(by_stem.values())
+
+
+def collect_locale_packs(directory: Path) -> list[Path]:
+    locales = []
+    for path in _pack_files(directory):
+        if path.stem == "languages":
+            return [path]
+        if path.stem.startswith("bof3-locale-"):
+            locales.append(path)
+    return locales
+
+
+def collect_mod_packs(directory: Path) -> list[Path]:
+    return [
+        path
+        for path in _pack_files(directory)
+        if path.stem != "languages" and not path.stem.startswith("bof3-locale-")
+    ]
 
 
 def validate(path: Path) -> None:
@@ -240,15 +268,35 @@ def read_text(archive: zipfile.ZipFile, entry: str) -> str:
     return text
 
 
+def _collect(directory: Path, kind: str) -> list[Path]:
+    if not directory.is_dir():
+        raise ValueError(f"expected a pack directory at {directory}")
+    select = collect_locale_packs if kind == "languages" else collect_mod_packs
+    packs = select(directory)
+    if not packs:
+        raise ValueError(f"no {kind} packs in {directory}")
+    return packs
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--collect", choices=("languages", "mods"), help="List packs in a directory"
+    )
     parser.add_argument("packs", nargs="+", type=Path)
-    packs = parser.parse_args().packs
-    for path in packs:
-        try:
-            validate(path)
-        except (KeyError, OSError, ValueError, zipfile.BadZipFile) as error:
-            parser.error(f"{path}: {error}")
+    args = parser.parse_args()
+    if args.collect and len(args.packs) != 1:
+        parser.error("--collect expects one pack directory")
+    path = args.packs[0]
+    try:
+        packs = _collect(path, args.collect) if args.collect else args.packs
+        for path in packs:
+            if args.collect != "languages":
+                validate(path)
+        if args.collect:
+            print(*(pack.as_posix() for pack in packs), sep="\n")
+    except (KeyError, OSError, ValueError, zipfile.BadZipFile) as error:
+        parser.error(f"{path}: {error}")
 
 
 if __name__ == "__main__":

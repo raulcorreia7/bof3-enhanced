@@ -16,7 +16,8 @@ inline constexpr std::string_view kBundledPacksStampFile = ".packs-stamp";
 struct BundledPackSource
 {
     std::function<std::string()> read_stamp;
-    std::function<std::vector<std::string>()> list_packs;
+    // Only a readable, empty index means the APK no longer supplies packs.
+    std::function<std::optional<std::vector<std::string>>()> list_packs;
     std::function<std::optional<std::vector<std::uint8_t>>(std::string_view asset_path)> read_pack;
 };
 
