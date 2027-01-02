@@ -1350,6 +1350,13 @@ void OnOverlayFrame(OverlayState& ov)
     {
         ui::detail::SaveCurrentKeybindings(ov);
     }
+    ui::detail::DrawOverlayFrame(ov, dt);
+}
+
+} // namespace
+
+void detail::DrawOverlayFrame(OverlayState& ov, float dt)
+{
     const OverlayFramePlan plan = BuildOverlayFramePlan(ov);
     // A non-modal dock still needs input and drawing when all HUD layers are off.
     const bool has_work =
@@ -1361,11 +1368,7 @@ void OnOverlayFrame(OverlayState& ov)
     }
     if (!has_work)
     {
-        if (ov.active_backend->HasGPUDrawCommands())
-        {
-            ov.active_backend->BeginFrame({});
-            ov.active_backend->EndFrame();
-        }
+        ov.active_backend->DiscardFrame();
         return;
     }
     UpdateNav(ov, dt);
@@ -1373,8 +1376,6 @@ void OnOverlayFrame(OverlayState& ov)
     ov.active_backend->BeginFrame({});
     DrawActiveOverlayLayers(ov, plan);
     ov.active_backend->EndFrame();
-}
-
 }
 
 class OverlayBridge final : public platform::gfx::IOverlayHooks, public platform::IEventListener
