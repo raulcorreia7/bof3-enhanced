@@ -556,7 +556,7 @@ void UninstallOverlayBridge(OverlayBridgePtr& bridge);
 void FlushPendingSettingsSave(OverlayState& ov, bool force, std::uint64_t now_ns);
 void ReleaseGPUResources(OverlayState& ov);
 [[nodiscard]] bool EnsureOverlayBackend(OverlayState& ov);
-void DrawOverlayFrame(OverlayState& ov, float dt);
+bool DrawOverlayFrame(OverlayState& ov, float dt);
 void HandleOverlayHotkeys(OverlayState& ov, runtime::RouterOutput router);
 [[nodiscard]] runtime::MetricsTracker* LiveMetricsTracker(const OverlayState& ov);
 } // namespace ui::detail

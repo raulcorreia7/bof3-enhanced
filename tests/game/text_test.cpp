@@ -68,15 +68,17 @@ public:
 class Locale final : public runtime::TextOutput
 {
 public:
+    std::string_view key = "sample.0";
+    std::string_view alias_key = "sample.1";
     std::string_view first;
     std::string_view alias;
 
     [[nodiscard]] bool Contains(std::string_view /*prefix*/) const override { return true; }
 
-    [[nodiscard]] std::string_view Lookup(std::string_view key) const override
+    [[nodiscard]] std::string_view Lookup(std::string_view id) const override
     {
-        CHECK(key.starts_with("sample."));
-        return key == "sample.0" ? first : alias;
+        CHECK((id == key || id == alias_key));
+        return id == key ? first : alias;
     }
 
     [[nodiscard]] runtime::TextCluster MeasureNext(std::string_view text) const override
@@ -89,7 +91,7 @@ public:
         {
             return {};
         }
-        return {1, 6, false};
+        return {1, 6, text.front() == ' '};
     }
 
     bool Draw(std::string_view /*text*/, int /*x*/, int /*y*/, int /*width*/, int /*height*/,
@@ -175,8 +177,9 @@ TEST_CASE("text: replacement runs and wrapping")
     constexpr std::array<std::uint8_t, 10> kBytes{0, 'X', 0xff, 'Y', 5, 0, 'Z', 0xab, 'K', 0};
     const bof3::DiscTextTable table{"sample", 0, bof3::TextForm::Dialogue, {{1, 9, 0}, {1, 9, 0}}};
     Locale locale;
+    const auto api = runtime::MakeTextOutputApi(locale);
     locale.first = "界{COLOR:00}AB{RAW:ab}Z{END}";
-    auto result = bof3::TextReplacement::Prepare(table, 1, kBytes, locale);
+    auto result = bof3::TextReplacement::Prepare(table, 1, kBytes, api);
     CHECK(result.has_value());
     if (!result.has_value())
     {
@@ -196,7 +199,7 @@ TEST_CASE("text: replacement runs and wrapping")
     CHECK(first.At(5)->advance == 12);
     CHECK(first.At(7)->text == "Z");
     locale.alias = "ABC{COLOR:00}D{RAW:ab}E{END}";
-    result = bof3::TextReplacement::Prepare(table, 1, kBytes, locale);
+    result = bof3::TextReplacement::Prepare(table, 1, kBytes, api);
     CHECK(result.has_value());
     if (!result.has_value())
     {
@@ -210,37 +213,16 @@ TEST_CASE("text: replacement runs and wrapping")
     CHECK_FALSE(aliased.At(0)->Wrap(6, 0, 24));
     CHECK_FALSE(aliased.At(0)->Wrap(0, 0, 8));
     CHECK_FALSE(aliased.At(1)->Wrap(18, 0, 24));
-    CHECK_FALSE(bof3::TextReplacement::Prepare(table, 2, kBytes, locale).has_value());
+    CHECK_FALSE(bof3::TextReplacement::Prepare(table, 2, kBytes, api).has_value());
     CHECK_FALSE(
-        bof3::TextReplacement::Prepare(table, 0, std::span{kBytes}.first(9), locale).has_value());
+        bof3::TextReplacement::Prepare(table, 0, std::span{kBytes}.first(9), api).has_value());
 
     // Mid-cell break_before must not corrupt word_width or split continuation cells.
-    class SpaceLocale final : public runtime::TextOutput
-    {
-    public:
-        [[nodiscard]] bool Contains(std::string_view /*prefix*/) const override { return true; }
-
-        [[nodiscard]] std::string_view Lookup(std::string_view /*key*/) const override
-        {
-            return "AB CD{END}";
-        }
-
-        [[nodiscard]] runtime::TextCluster MeasureNext(std::string_view text) const override
-        {
-            return {1, 6, !text.empty() && text.front() == ' '};
-        }
-
-        bool Draw(std::string_view /*text*/, int /*x*/, int /*y*/, int /*w*/, int /*h*/,
-                  int /*pal*/ = 0) override
-        {
-            return false;
-        }
-    };
-
+    locale.key = "two.0";
+    locale.first = "AB CD{END}";
     constexpr std::array<std::uint8_t, 3> kTwoBytes{'X', 'Y', 0};
     const bof3::DiscTextTable two_cell{"two", 0, bof3::TextForm::Dialogue, {{0, 3, 0}}};
-    SpaceLocale space_locale;
-    const auto packed = bof3::TextReplacement::Prepare(two_cell, 0, kTwoBytes, space_locale);
+    const auto packed = bof3::TextReplacement::Prepare(two_cell, 0, kTwoBytes, api);
     CHECK(packed.has_value());
     if (packed.has_value())
     {
@@ -256,11 +238,12 @@ TEST_CASE("text: replacement rejects malformed strings")
     constexpr std::array<std::uint8_t, 5> kBytes{5, 0, 'X', 'Y', 0};
     const bof3::DiscTextTable table{"sample", 0, bof3::TextForm::Resource, {{0, 5, 0}}};
     Locale locale;
+    const auto api = runtime::MakeTextOutputApi(locale);
     for (const auto* invalid : {"", "A{END}", "{COLOR:01}A{END}", "A{COLOR:00}B{END}",
                                 "{COLOR:00}A{END}B", "{COLOR:00}\xff{END}", "{END}{COLOR:00}"})
     {
         locale.first = invalid;
-        CHECK_FALSE(bof3::TextReplacement::Prepare(table, 0, kBytes, locale).has_value());
+        CHECK_FALSE(bof3::TextReplacement::Prepare(table, 0, kBytes, api).has_value());
     }
 }
 
@@ -351,6 +334,9 @@ TEST_CASE("text: semantic aliases and plain fixed names")
 
     // Plain Name translations omit trailing {END} padding.
     constexpr std::array<std::uint8_t, 5> kNameBytes{'H', 'e', 'r', 'b', 0};
+    CHECK_FALSE(bof3::TranslateRuns(bof3::TextForm::Name, kNameBytes, "Herb").has_value());
+    CHECK_FALSE(bof3::TranslateRuns(bof3::TextForm::Name, kNameBytes, "Herb{END}").has_value());
+    CHECK(bof3::TranslateRuns(bof3::TextForm::Name, kNameBytes, "Her").has_value());
     const auto plain_runs = bof3::TranslateRuns(bof3::TextForm::Name, kNameBytes, "Erva");
     CHECK(plain_runs.has_value());
     if (plain_runs.has_value())
@@ -362,30 +348,15 @@ TEST_CASE("text: semantic aliases and plain fixed names")
     // Dialogue still rejects missing controls.
     CHECK_FALSE(bof3::TranslateRuns(bof3::TextForm::Dialogue, kNameBytes, "Erva").has_value());
 
-    struct SemanticLocale final : runtime::TextOutput
-    {
-        [[nodiscard]] bool Contains(std::string_view /*prefix*/) const override { return true; }
-
-        [[nodiscard]] std::string_view Lookup(std::string_view key) const override
-        {
-            return key == "game.item.0" ? "Erva" : std::string_view{};
-        }
-
-        [[nodiscard]] runtime::TextCluster MeasureNext(std::string_view /*text*/) const override
-        {
-            return {1, 6, false};
-        }
-
-        bool Draw(std::string_view /*text*/, int /*x*/, int /*y*/, int /*width*/, int /*height*/,
-                  int /*palette*/ = 0) override
-        {
-            return true;
-        }
-    } sem_locale;
+    Locale sem_locale;
+    sem_locale.key = "slus-00422.bin.etc.game.emi.0.items.0";
+    sem_locale.alias_key = "game.item.0";
+    sem_locale.alias = "Erva";
 
     const bof3::DiscTextTable items_table{
         "slus-00422.bin.etc.game.emi.0.items", 0, bof3::TextForm::Name, {{0, 5, 0}}};
-    const auto rep = bof3::TextReplacement::Prepare(items_table, 0, kNameBytes, sem_locale);
+    const auto rep = bof3::TextReplacement::Prepare(items_table, 0, kNameBytes,
+                                                    runtime::MakeTextOutputApi(sem_locale));
     CHECK(rep.has_value());
     if (rep.has_value())
     {
@@ -491,7 +462,7 @@ TEST_CASE("text: end-to-end localization pack with game_data.toml and UTF-8 name
     {
         const bof3::DiscTextTable table{
             std::string(table_id), 0, bof3::TextForm::Name, {{0, 5, 0}}};
-        const auto rep = bof3::TextReplacement::Prepare(table, 0, kSlotBytes, output);
+        const auto rep = bof3::TextReplacement::Prepare(table, 0, kSlotBytes, output_api);
         CHECK_MESSAGE(rep.has_value(), table_id);
         if (rep.has_value())
         {

@@ -166,11 +166,10 @@ void Canvas::Text(Vec2 pos, float size, Color32 col, std::string_view text, bool
     m_backend->AddText(pos, size, col, text, bold);
 }
 
-void Canvas::GameTextFallback(Vec2 pos, float size, Color32 col, std::string_view text,
-                              bool bold) const
+void Canvas::GameTextFallback(const GameTextRun& run) const
 {
     m_backend->SetLayer(m_layer);
-    m_backend->AddGameTextFallback(pos, size, col, text, bold);
+    m_backend->AddGameTextFallback(run);
 }
 
 void Canvas::Fill(const Rect& r, Color32 col, float rounding) const

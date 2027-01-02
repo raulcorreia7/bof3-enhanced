@@ -1553,6 +1553,7 @@ void SetDebugShowVRAM(bool show)
         return;
     }
     ActiveGPU().present.debug_show_vram = show;
+    InvalidatePausedSceneCache();
     if (show && !HasDisplayTarget())
     {
         ActiveGPU().present.display_target_dirty = true;

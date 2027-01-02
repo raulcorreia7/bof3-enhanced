@@ -411,10 +411,51 @@ void RegisterAllowedDrawSyncCallback(void (*fn)()) noexcept;
 [[nodiscard]] bool ValidateGPUGlobalsSnapshot(std::span<const std::uint8_t> data) noexcept;
 [[nodiscard]] bool RestoreGPUGlobalsSnapshot(std::span<const std::uint8_t> data) noexcept;
 
+// Track the guest ordering table that produced each scanout page. Host presentation
+// data follows these submissions and does not participate in guest snapshots.
+class DisplayPages final
+{
+public:
+    using Id = std::uint64_t;
+    static constexpr std::size_t kPageCount = 2;
+
+    [[nodiscard]] Id Pending() const noexcept { return m_pending; }
+
+    [[nodiscard]] Id At(int y) const noexcept { return m_pages[Index(y)]; }
+
+    [[nodiscard]] bool Contains(Id id) const noexcept
+    {
+        return id != 0 && std::ranges::contains(m_pages, id);
+    }
+
+    void Submit(int y) noexcept { m_pages[Index(y)] = m_pending++; }
+
+    void Copy(const VideoRect& source, int x, int y) noexcept;
+
+    void Invalidate() noexcept
+    {
+        m_pages.fill(0);
+        ++m_pending;
+    }
+
+    [[nodiscard]] static constexpr std::size_t Index(int y) noexcept
+    {
+        return y < GPURegisters::kDefaultHeight ? 0U : 1U;
+    }
+
+private:
+    std::array<Id, kPageCount> m_pages{};
+    Id m_pending = 1;
+};
+
 class IVideo
 {
 public:
     virtual ~IVideo() = default;
+
+    [[nodiscard]] DisplayPages& Pages() noexcept { return m_pages; }
+
+    [[nodiscard]] const DisplayPages& Pages() const noexcept { return m_pages; }
 
     virtual void Reset() = 0;
     virtual void HardReset() = 0;
@@ -466,6 +507,9 @@ public:
     // A failed restore must preserve the live registers and VRAM.
     [[nodiscard]] virtual bool RestoreSnapshot(std::span<const std::uint8_t> vram_in,
                                                std::span<const std::uint8_t> gpu_in) = 0;
+
+private:
+    DisplayPages m_pages;
 };
 
 [[nodiscard]] std::unique_ptr<IVideo> MakeHeadlessVideo();

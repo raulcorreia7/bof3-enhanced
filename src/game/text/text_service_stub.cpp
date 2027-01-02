@@ -8,7 +8,7 @@ bool HasText(const runtime::TextOutputApi* /*output*/) noexcept
 }
 
 void ConnectText(psx::IDiscSource* /*disc*/, psx::DiscCatalog /*catalog*/,
-                 const runtime::TextOutputApi* /*output*/) noexcept
+                 const runtime::TextOutputApi* /*output*/, TextFrameDecoder /*frames*/) noexcept
 {
 }
 
@@ -23,7 +23,7 @@ std::uint64_t ActiveTextContentRevision() noexcept
 }
 
 void TextTransfer(std::uint32_t /*base*/, std::uint32_t /*size*/, std::size_t /*file*/,
-                  std::size_t /*entry*/)
+                  std::size_t /*entry*/, TextNameSource /*names*/)
 {
 }
 

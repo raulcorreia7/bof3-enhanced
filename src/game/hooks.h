@@ -153,6 +153,7 @@ struct HookSystem
     [[nodiscard]] static std::uint32_t AuraControls() noexcept;
     [[nodiscard]] static std::pair<void*, EngineSubmitAuras> AuraHost() noexcept;
     static void SetTextPresentation(TextPresentation* presentation) noexcept;
+    [[nodiscard]] static TextPresentation* ActiveTextPresentation() noexcept;
     [[nodiscard]] static const runtime::NativeHookSeamOps& NativeBindings() noexcept;
 };
 

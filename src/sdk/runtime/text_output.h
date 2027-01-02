@@ -9,6 +9,16 @@
 
 namespace runtime
 {
+struct TextRect
+{
+    int x;
+    int y;
+    int width;
+    int height;
+
+    bool operator==(const TextRect&) const = default;
+};
+
 struct TextCluster
 {
     std::size_t bytes = 0U;
@@ -35,10 +45,30 @@ struct TextOutputApi
                  int height, int palette) noexcept = nullptr;
 
     bool (*has_outline)(const void* ctx) noexcept = nullptr;
+    void (*occlude)(void* ctx, TextRect rect) noexcept = nullptr;
 
     [[nodiscard]] bool HasOutline() const noexcept
     {
-        return struct_size >= sizeof(TextOutputApi) && has_outline && has_outline(ctx);
+        return struct_size >= offsetof(TextOutputApi, has_outline) + sizeof(has_outline) &&
+               has_outline && has_outline(ctx);
+    }
+
+    [[nodiscard]] auto Occluder() const noexcept
+    {
+        if (struct_size < offsetof(TextOutputApi, occlude) + sizeof(occlude))
+        {
+            return decltype(occlude){};
+        }
+        return occlude;
+    }
+
+    /// Cover previously submitted text in the current frame, in source pixels.
+    void CoverEarlierText(TextRect rect) const noexcept
+    {
+        if (auto cover = Occluder())
+        {
+            cover(ctx, rect);
+        }
     }
 
     [[nodiscard]] bool Contains(std::string_view prefix) const noexcept
@@ -65,7 +95,7 @@ struct TextOutputApi
     }
 };
 
-/// In-process C++ interface adapted to/from TextOutputApi on each side of the DSO boundary.
+/// Host interface for building a TextOutputApi.
 class TextOutput
 {
 public:
@@ -88,8 +118,7 @@ public:
         {
             const auto* self = static_cast<const TextOutput*>(ctx);
             return self != nullptr &&
-                   self->Contains(prefix != nullptr ? std::string_view(prefix, prefix_len)
-                                                    : std::string_view{});
+                   self->Contains(AbiStringSlice{prefix, prefix_len}.AsStringView());
         },
         .lookup = [](const void* ctx, const char* key,
                      std::size_t key_len) noexcept -> AbiStringSlice
@@ -100,7 +129,7 @@ public:
                 return {};
             }
             return AbiStringSlice::FromStringView(
-                self->Lookup(key != nullptr ? std::string_view(key, key_len) : std::string_view{}));
+                self->Lookup(AbiStringSlice{key, key_len}.AsStringView()));
         },
         .measure_next = [](const void* ctx, const char* text,
                            std::size_t text_len) noexcept -> TextCluster
@@ -110,22 +139,21 @@ public:
             {
                 return {};
             }
-            return self->MeasureNext(text != nullptr ? std::string_view(text, text_len)
-                                                     : std::string_view{});
+            return self->MeasureNext(AbiStringSlice{text, text_len}.AsStringView());
         },
         .draw = [](void* ctx, const char* text, std::size_t text_len, int x, int y, int width,
                    int height, int palette) noexcept -> bool
         {
             auto* self = static_cast<TextOutput*>(ctx);
-            return self != nullptr && self->Draw(text != nullptr ? std::string_view(text, text_len)
-                                                                 : std::string_view{},
-                                                 x, y, width, height, palette);
+            return self != nullptr && self->Draw(AbiStringSlice{text, text_len}.AsStringView(), x,
+                                                 y, width, height, palette);
         },
         .has_outline = [](const void* ctx) noexcept
         { return ctx != nullptr && static_cast<const TextOutput*>(ctx)->HasOutline(); },
     };
 }
 
+static_assert(std::is_standard_layout_v<TextRect> && std::is_trivially_copyable_v<TextRect>);
 static_assert(std::is_standard_layout_v<TextCluster> && std::is_trivially_copyable_v<TextCluster>);
 static_assert(std::is_standard_layout_v<TextOutputApi> &&
               std::is_trivially_copyable_v<TextOutputApi>);

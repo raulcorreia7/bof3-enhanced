@@ -175,10 +175,14 @@ std::uint32_t GrowCapacity(std::uint32_t current, std::uint32_t needed, std::uin
 bool ComputeScissor(const UI2dDrawCmd& cmd, float scale_x, float scale_y, int max_w, int max_h,
                     SDL_Rect& out)
 {
-    const int x0 = core::math::Clamp(static_cast<int>(std::floor(cmd.clip_x0 * scale_x)), 0, max_w);
-    const int y0 = core::math::Clamp(static_cast<int>(std::floor(cmd.clip_y0 * scale_y)), 0, max_h);
-    const int x1 = core::math::Clamp(static_cast<int>(std::ceil(cmd.clip_x1 * scale_x)), 0, max_w);
-    const int y1 = core::math::Clamp(static_cast<int>(std::ceil(cmd.clip_y1 * scale_y)), 0, max_h);
+    const auto lower = [&](float edge)
+    { return static_cast<int>(cmd.shared_edges ? std::round(edge) : std::floor(edge)); };
+    const auto upper = [&](float edge)
+    { return static_cast<int>(cmd.shared_edges ? std::round(edge) : std::ceil(edge)); };
+    const int x0 = core::math::Clamp(lower(cmd.clip_x0 * scale_x), 0, max_w);
+    const int y0 = core::math::Clamp(lower(cmd.clip_y0 * scale_y), 0, max_h);
+    const int x1 = core::math::Clamp(upper(cmd.clip_x1 * scale_x), 0, max_w);
+    const int y1 = core::math::Clamp(upper(cmd.clip_y1 * scale_y), 0, max_h);
     if (x1 <= x0 || y1 <= y0)
     {
         return false;

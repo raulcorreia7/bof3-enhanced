@@ -944,6 +944,7 @@ void ResetMachineSubsystems(psx::Console& console, psx::IVideo& video, const Gam
     console.events.Reset();
     console.xa.Reset();
     psx::ResetConsoleGuestRam();
+    video.Pages().Invalidate();
     video.HardReset();
     psx::ResetGPUGlobals();
     psx::ClearConsoleGPUTagHostFallback();
@@ -1484,6 +1485,7 @@ psx::SnapshotError Machine::Restore(std::span<const std::uint8_t> bytes, bool pr
     }
     m_impl->vsync = reader.Header().vsync_count;
     m_impl->frame = static_cast<std::int64_t>(plan.frame);
+    m_impl->video.Pages().Invalidate();
     RestoreSceneChunk(reader, m_impl->video);
     NotifyRestored(plan.events);
     return psx::SnapshotError::Ok;

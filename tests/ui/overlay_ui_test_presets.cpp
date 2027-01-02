@@ -21,6 +21,7 @@
 #include "engine/ui/screens/menu.h"
 #include "engine/ui/screens/overlay.h"
 #include "engine/ui/screens/settings_internal.h"
+#include "engine/ui/screens/text_layer.h"
 #include "engine/ui/screens/views.h"
 #include "engine/ui/toolkit/backend.h"
 #include "engine/ui/toolkit/canvas.h"
@@ -42,6 +43,7 @@
 #include "sdk/runtime/game.h"
 #include "sdk/runtime/gameplay.h"
 #include "sdk/runtime/ui_skin.h"
+#include "ui_raster.h"
 #include <SDL3/SDL_events.h>
 
 #include <algorithm>
@@ -200,7 +202,97 @@ void CheckDeferredSlotSaveAndLoad(runtime::Machine& machine, const std::filesyst
     CheckCrossSessionSlotLoad(machine, folder, ov);
 }
 
-void TestSaveRequestsWaitForSnapshotBoundary()
+void CheckTranslatedPopup(runtime::Machine& machine)
+{
+    Gui gui;
+    OverlayState ov;
+    ov.cfg.host.machine = &machine;
+    ov.active_backend = gui.backend.get();
+    const auto vp = platform::gfx::GetDisplayViewport();
+    const int width = vp.disp_w * 2;
+    const int height = vp.disp_h * 2;
+    constexpr int kTop = 0;
+    constexpr int kBottom = psx::GPURegisters::kDefaultHeight;
+    auto& pages = platform::gfx::HostVideo().Pages();
+    pages.Invalidate();
+    ui::TextLayer layer(ov);
+    const auto text = layer.Api();
+    CHECK(text.MeasureNext("\uFF1A").advance == text.MeasureNext(":").advance);
+    CHECK(text.MeasureNext("\U0010FFFD").bytes == 0U);
+    const auto stock_label = [&] { CHECK(text.Draw("Herbe Médicinale", 32, 32, 124, 12, 1)); };
+    const auto popup_label = [&]
+    {
+        text.CoverEarlierText({37, 30, 25, 16});
+        text.CoverEarlierText({54, 38, 21, 12});
+        CHECK(text.Draw("X", 43, 32, 8, 12));
+    };
+    const auto render = [&](int y)
+    {
+        gui.Begin({static_cast<float>(width), static_cast<float>(height)});
+        layer.Composite(pages.At(y));
+        gui.End();
+        ui_test::Raster result(width, height);
+        result.Draw(gui.backend->CaptureDrawData());
+        return result;
+    };
+    const auto blank = render(kTop);
+    stock_label();
+    CHECK_FALSE(layer.HasRuns());
+    pages.Submit(kTop);
+    const auto stock = render(kTop);
+    popup_label();
+    pages.Submit(kBottom);
+    const auto popup = render(kBottom);
+    stock_label();
+    popup_label();
+    CHECK(std::ranges::equal(stock.Pixels(), render(kTop).Pixels()));
+    pages.Submit(kTop);
+    const auto combined = render(kTop);
+    // Rebinding a locale while paused must not lose the text already on screen.
+    (void)layer.Api();
+    CHECK(std::ranges::equal(combined.Pixels(), render(kTop).Pixels()));
+    CHECK(std::ranges::equal(popup.Pixels(), render(kBottom).Pixels()));
+    const auto game = ui::detail::CurrentFrame(ov).game;
+    const auto x = [&](float p)
+    { return std::lround(game.x0 + (p - vp.src_x0) * game.W() / vp.src_w); };
+    const auto y = [&](float p)
+    { return std::lround(game.y0 + (p - vp.src_y0) * game.H() / vp.src_h); };
+    std::vector<std::uint8_t> expected(stock.Pixels().begin(), stock.Pixels().end());
+    for (const auto rect : {ui::Rect{37, 30, 62, 46}, ui::Rect{54, 38, 75, 50}})
+    {
+        for (auto line = y(rect.y0); line < y(rect.y1); ++line)
+        {
+            const auto start = 4 * (line * width + x(rect.x0));
+            const auto end = 4 * (line * width + x(rect.x1));
+            if (start < 0 || std::cmp_greater(end, expected.size()))
+            {
+                FAIL_CHECK("Popup outside the test viewport");
+                return;
+            }
+            std::copy(popup.Pixels().begin() + start, popup.Pixels().begin() + end,
+                      expected.begin() + start);
+        }
+    }
+    CHECK_FALSE(std::ranges::equal(stock.Pixels(), combined.Pixels()));
+    CHECK_FALSE(std::ranges::equal(popup.Pixels(), combined.Pixels()));
+    CHECK(std::ranges::equal(expected, combined.Pixels()));
+
+    pages.Copy({0, 0, 319, kBottom}, 0, kBottom);
+    CHECK(std::ranges::equal(popup.Pixels(), render(kBottom).Pixels()));
+    pages.Copy({0, 0, 320, kBottom}, 0, kBottom);
+    pages.Submit(kTop);
+    CHECK(std::ranges::equal(blank.Pixels(), render(kTop).Pixels()));
+    CHECK(std::ranges::equal(expected, render(kBottom).Pixels()));
+    stock_label();
+    pages.Submit(kTop);
+    CHECK(std::ranges::equal(expected, render(kBottom).Pixels()));
+    popup_label();
+    pages.Invalidate();
+    pages.Submit(kBottom);
+    CHECK_FALSE(layer.HasRuns());
+}
+
+void TestMachineBackedOverlay()
 {
     class CEmptyDisc final : public psx::IDiscSource
     {
@@ -250,6 +342,7 @@ void TestSaveRequestsWaitForSnapshotBoundary()
     const auto folder = test_util::MakeTempDir("bof3-deferred-save");
     CheckDeferredSlotSaveAndLoad(*machine, folder);
     std::filesystem::remove_all(folder);
+    CheckTranslatedPopup(*machine);
 }
 
 void CheckSaveAlwaysDeferredFlows(OverlayController& controller, OverlayState& ov,

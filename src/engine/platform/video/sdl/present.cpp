@@ -1142,6 +1142,7 @@ void RecordPresentedSourceRect(GPUContext& gpu, const PresentSourceSpec& src,
 {
     if (is_rgb24 || gpu.present.debug_show_vram)
     {
+        gpu.present.last_game_frame = 0;
         gpu.present.last_src_x0 = 0.0F;
         gpu.present.last_src_y0 = 0.0F;
         gpu.present.last_src_w = static_cast<float>(std::max(1, src.disp_w));
@@ -1149,11 +1150,12 @@ void RecordPresentedSourceRect(GPUContext& gpu, const PresentSourceSpec& src,
         return;
     }
     const bool midpoint = src.tex == gpu.motion_state.motion.target.Get();
+    const int page_y = midpoint ? gpu.motion_state.motion.page : gpu.disp_y;
+    gpu.present.last_game_frame = HostVideo().Pages().At(page_y);
     if (midpoint || src.tex == gpu.targets.wide_target.Get())
     {
         const unsigned scale =
             std::max(1U, midpoint ? gpu.motion_state.motion.scale : gpu.targets.wide_target_scale);
-        const int page_y = midpoint ? gpu.motion_state.motion.page : gpu.disp_y;
         const int target_logical_w = static_cast<int>(src.tex_w / scale);
         const float extra = static_cast<float>(target_logical_w - kWideBaseWidth) * 0.5F;
         const float s = static_cast<float>(scale);
@@ -1201,7 +1203,8 @@ void RenderSwapchainOverlay(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain
 {
     IOverlayHooks* hooks = ActiveGPU().overlay_hooks;
     if (hooks == nullptr ||
-        !hooks->OnPrepare({CommandBufferHandle{cmd}, static_cast<TextureFormat>(target_fmt)}))
+        !hooks->OnPrepare({CommandBufferHandle{cmd}, static_cast<TextureFormat>(target_fmt),
+                           ActiveGPU().present.last_game_frame}))
     {
         return;
     }
@@ -1275,6 +1278,7 @@ void PresentToSwapchain(FrameCommands cmd, SDL_GPUTexture* swapchain,
     }
     if (!gpu.disp_on)
     {
+        gpu.present.last_game_frame = 0;
         SDL_GPUColorTargetInfo blank{};
         blank.texture = swapchain;
         blank.clear_color = {0.0F, 0.0F, 0.0F, 1.0F};

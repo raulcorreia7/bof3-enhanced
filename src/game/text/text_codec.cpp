@@ -279,23 +279,57 @@ std::optional<std::string> DecodeText(TextForm form, std::span<const std::uint8_
     return Decode(form, bytes, nullptr);
 }
 
-bool IsTrailingEndOnlyName(std::string_view original)
+namespace
 {
-    const auto first_brace = original.find('{');
-    if (first_brace == std::string_view::npos)
+// Bare names in locale packs omit the fixed field's trailing terminators.
+std::string_view NameWithoutPadding(std::string_view original)
+{
+    const auto first = original.find('{');
+    if (first == original.npos)
     {
-        return false;
+        return original;
     }
-    std::string_view tail = original.substr(first_brace);
-    while (!tail.empty())
+    auto tail = original.substr(first);
+    while (tail.starts_with("{END}"))
     {
-        if (!tail.starts_with("{END}"))
+        tail.remove_prefix(std::string_view{"{END}"}.size());
+    }
+    return tail.empty() ? original.substr(0, first) : original;
+}
+
+bool ApplyTranslation(TextForm form, std::string_view original, std::string_view translation,
+                      std::span<TextRun> runs)
+{
+    if (form == TextForm::Name)
+    {
+        if (translation.find_first_of("{}") == translation.npos)
+        {
+            original = NameWithoutPadding(original);
+        }
+        if (original == translation)
         {
             return false;
         }
-        tail.remove_prefix(std::string_view{"{END}"}.size());
+    }
+    if (!SameTextControls(original, translation) || !SamePrintfSpecifiers(original, translation))
+    {
+        return false;
+    }
+    for (auto& run : runs)
+    {
+        run.text = translation.substr(0, translation.find('{'));
+        if (run.length == 0 && !run.text.empty())
+        {
+            return false;
+        }
+        translation.remove_prefix(run.text.size());
+        if (!translation.empty())
+        {
+            translation.remove_prefix(translation.find('}') + 1);
+        }
     }
     return true;
+}
 }
 
 std::optional<std::vector<TextRun>>
@@ -306,37 +340,14 @@ TranslateRuns(TextForm form, std::span<const std::uint8_t> bytes, std::string_vi
         return std::nullopt;
     }
     std::vector<TextRun> runs;
-    const auto original = Decode(form, bytes, &runs);
-    if (!original)
+    const auto decoded = Decode(form, bytes, &runs);
+    if (!decoded)
     {
         return std::nullopt;
     }
-    if (form == TextForm::Name && translation.find_first_of("{}") == std::string_view::npos &&
-        IsTrailingEndOnlyName(*original))
-    {
-        if (!SamePrintfSpecifiers(*original, translation))
-        {
-            return std::nullopt;
-        }
-        runs[0].text = translation;
-        return runs;
-    }
-    if (!SameTextControls(*original, translation) || !SamePrintfSpecifiers(*original, translation))
+    if (!ApplyTranslation(form, *decoded, translation, runs))
     {
         return std::nullopt;
-    }
-    for (auto& run : runs)
-    {
-        run.text = translation.substr(0, translation.find('{'));
-        if (run.length == 0 && !run.text.empty())
-        {
-            return std::nullopt;
-        }
-        translation.remove_prefix(run.text.size());
-        if (!translation.empty())
-        {
-            translation.remove_prefix(translation.find('}') + 1);
-        }
     }
     return runs;
 }

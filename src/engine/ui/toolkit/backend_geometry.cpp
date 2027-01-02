@@ -133,6 +133,38 @@ void ForEachCmdVertex(NativeDrawList& list, Pred&& skip, Fn&& fn)
     }
 }
 
+void SubtractGlyphCover(std::vector<Rect>& parts, const Rect& cover)
+{
+    // Visit only the pieces present before this cut. The four strips are disjoint.
+    for (std::size_t end = parts.size(); end != 0U;)
+    {
+        Rect r = parts[--end];
+        if (!r.Overlaps(cover))
+        {
+            continue;
+        }
+        parts[end] = parts.back();
+        parts.pop_back();
+        if (r.y0 < cover.y0)
+        {
+            parts.push_back({r.x0, r.y0, r.x1, cover.y0});
+            r.y0 = cover.y0;
+        }
+        if (r.y1 > cover.y1)
+        {
+            parts.push_back({r.x0, cover.y1, r.x1, r.y1});
+            r.y1 = cover.y1;
+        }
+        if (r.x0 < cover.x0)
+        {
+            parts.push_back({r.x0, r.y0, cover.x0, r.y1});
+        }
+        if (r.x1 > cover.x1)
+        {
+            parts.push_back({cover.x1, r.y0, r.x1, r.y1});
+        }
+    }
+}
 } // namespace
 
 float Cross2(Vec2 a, Vec2 b, Vec2 c) noexcept
@@ -202,14 +234,14 @@ void NativeDrawList::Reset(Vec2 display_size, Vec2 white)
     vertices.clear();
     indices.clear();
     cmds.clear();
-    clip_stack.assign({Rect{0.0F, 0.0F, display_size.x, display_size.y}});
+    clip_stack.assign({Clip{{0.0F, 0.0F, display_size.x, display_size.y}}});
     frame_scratch.Reset();
     white_uv = white;
 }
 
 Rect NativeDrawList::CurrentClip() const noexcept
 {
-    return clip_stack.empty() ? Rect{} : clip_stack.back();
+    return clip_stack.empty() ? Rect{} : clip_stack.back().bounds;
 }
 
 NativeCmd& NativeDrawList::AcquireCmd(platform::GpuTextureHandle custom_tex,
@@ -217,12 +249,14 @@ NativeCmd& NativeDrawList::AcquireCmd(platform::GpuTextureHandle custom_tex,
                                       platform::gfx::UI2dBlendMode blend)
 {
     const Rect clip = CurrentClip();
+    const bool shared_edges = !clip_stack.empty() && clip_stack.back().shared_edges;
     if (!cmds.empty())
     {
         NativeCmd& back = cmds.back();
         if (back.custom_tex == custom_tex && back.managed_tex == managed_tex &&
             back.uses_atlas == uses_atlas && back.blend == blend && back.clip.x0 == clip.x0 &&
-            back.clip.y0 == clip.y0 && back.clip.x1 == clip.x1 && back.clip.y1 == clip.y1)
+            back.clip.y0 == clip.y0 && back.clip.x1 == clip.x1 && back.clip.y1 == clip.y1 &&
+            back.shared_edges == shared_edges)
         {
             return back;
         }
@@ -235,6 +269,7 @@ NativeCmd& NativeDrawList::AcquireCmd(platform::GpuTextureHandle custom_tex,
         .managed_tex = managed_tex,
         .uses_atlas = uses_atlas,
         .blend = blend,
+        .shared_edges = shared_edges,
     });
     return cmds.back();
 }
@@ -249,9 +284,54 @@ void NativeDrawList::PushQuad(Vec2 p0, Vec2 p1, Vec2 uv0, Vec2 uv1, Color32 c0, 
     vertices.push_back({p1.x, p0.y, uv1.x, uv0.y, c1});
     vertices.push_back({p1.x, p1.y, uv1.x, uv1.y, c2});
     vertices.push_back({p0.x, p1.y, uv0.x, uv1.y, c3});
-    const std::array<std::uint32_t, 6> q = {base, base + 1U, base + 2U, base, base + 2U, base + 3U};
-    indices.insert(indices.end(), q.begin(), q.end());
-    cmd.elem_count += static_cast<std::uint32_t>(q.size());
+    constexpr auto kIndices = 6U;
+    const auto offset = indices.size();
+    indices.resize(offset + kIndices);
+    auto* out = indices.data() + offset;
+    out[0] = base;
+    out[1] = base + 1U;
+    out[2] = base + 2U;
+    out[3] = base;
+    out[4] = base + 2U;
+    out[5] = base + 3U;
+    cmd.elem_count += kIndices;
+}
+
+void GlyphPass::PushClipped(const Rect& bounds, const Rect& uv, TextureHandle texture) const
+{
+    const auto overlaps = [&](const Rect& r) { return bounds.Overlaps(r) && !r.Empty(); };
+    auto cut = std::find_if(occluders.begin(), occluders.end(), overlaps);
+    if (cut == occluders.end())
+    {
+        Emit(bounds, uv, texture);
+        return;
+    }
+    if (bounds.Empty() || bounds.Inside(*cut))
+    {
+        return;
+    }
+    auto& parts = list.tmp_glyph_parts;
+    parts.assign(1U, list.CurrentClip());
+    do
+    {
+        SubtractGlyphCover(parts, *cut);
+        if (parts.empty())
+        {
+            return;
+        }
+        cut = std::find_if(cut + 1, occluders.end(), overlaps);
+    } while (cut != occluders.end());
+
+    // Keep the original triangles. Interpolating new UVs changes samples at a cut edge.
+    for (const Rect& part : parts)
+    {
+        if (bounds.Overlaps(part))
+        {
+            list.clip_stack.push_back({part, true});
+            Emit(bounds, uv, texture);
+            list.clip_stack.pop_back();
+        }
+    }
 }
 
 void NativeDrawList::AddFringePoly(std::span<const Vec2> cw_pts,

@@ -94,6 +94,17 @@ extern "C"
     Port_HookItemRecord((int32_t)(category), (int32_t)(item_id), (uint8_t*)(expr))
 #define HOOK_TEXT_DRAW_BEGIN(x, y, text)                                                           \
     Port_HookTextDrawBegin((int16_t)(x), (int16_t)(y), (const uint8_t*)(text))
+#ifdef BOF3_PORT
+    struct UvRect;
+    void Port_HookTextOcclude(int x, int y, int width, int height, uint8_t flags);
+    void Port_HookTextSprite(int16_t x, int16_t y, uint8_t id, uint8_t flags,
+                             const struct UvRect* tile);
+    void Port_HookTextWindowTile(const void* sprite, const void* window);
+  #define HOOK_TEXT_OCCLUDE Port_HookTextOcclude
+  #define HOOK_TEXT_SPRITE(x, y, id, flags, tile)                                                  \
+      Port_HookTextSprite((x), (y), (id), (flags), (tile))
+  #define HOOK_TEXT_WINDOW_TILE(sprite, window) Port_HookTextWindowTile((sprite), (window))
+#endif
     void Port_BeginFieldDecal(const void* cell, unsigned scroll, unsigned drift);
     void Port_BeginFieldModel(const void* owner);
     void Port_BeginFieldSprite(const void* actor);

@@ -366,8 +366,9 @@ inline constexpr int kRgb24BytesPerPixel = 3;
 inline constexpr int kRgbaBytesPerPixel = 4;
 inline constexpr std::uint32_t kDefaultDisplayWidth = psx::GPURegisters::kDefaultWidth;
 inline constexpr std::uint32_t kDefaultDisplayHeight = psx::GPURegisters::kDefaultHeight;
-inline constexpr int kWideBaseWidth = 320;
-inline constexpr int kWideBaseHeight = 480;
+inline constexpr int kWideBaseWidth = psx::kRetailViewportWidth;
+inline constexpr int kWideBaseHeight =
+    psx::GPURegisters::kDefaultHeight * psx::DisplayPages::kPageCount;
 inline constexpr int kOutputFilterMax = static_cast<int>(OutputFilter::PixelArtSmooth);
 inline constexpr int kTextureFilterMax = static_cast<int>(TextureFilter::PixelArtSmooth);
 inline constexpr int kPostFilterMax = static_cast<int>(PostFilter::SmaaCrtHeavy);

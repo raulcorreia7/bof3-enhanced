@@ -2,6 +2,8 @@
 
 #include "engine/platform/api/handles.h"
 
+#include <cstdint>
+
 namespace platform::gfx
 {
 
@@ -9,6 +11,7 @@ struct OverlayPass
 {
     CommandBufferHandle commands;
     TextureFormat format;
+    std::uint64_t game_frame = 0;
 };
 
 class IOverlayHooks

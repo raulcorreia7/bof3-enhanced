@@ -96,7 +96,7 @@ bof3::EmiLoaderBindings BuildEmiBindings() noexcept
             std::uint32_t file = 0;
             std::uint32_t entry = 0;
             NativeTextSource(&file, &entry);
-            TextTransfer(base, size, file, entry);
+            TextTransfer(base, size, file, entry, NativeTextNames);
         },
     };
 }

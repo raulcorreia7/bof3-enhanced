@@ -22,7 +22,7 @@ namespace bof3
 namespace
 {
 bool SetCells(std::span<std::optional<TextCell>> cells, std::string_view text,
-              const runtime::TextOutput& output)
+              const runtime::TextOutputApi& output)
 {
     std::vector<runtime::TextCluster> clusters;
     int width = 0;
@@ -84,7 +84,7 @@ bool TextCell::Wrap(int x, int left, int right) const noexcept
 namespace
 {
 std::string_view LookupWithAliases(const DiscTextTable& table, std::size_t slot,
-                                   const runtime::TextOutput& output)
+                                   const runtime::TextOutputApi& output)
 {
     auto lookup = [&output](TextKey key)
     { return output.Lookup(std::format("{}.{}", key.table, key.slot)); };
@@ -108,7 +108,7 @@ std::string_view LookupWithAliases(const DiscTextTable& table, std::size_t slot,
 std::optional<TextReplacement> TextReplacement::Prepare(const DiscTextTable& table,
                                                         std::size_t slot,
                                                         std::span<const std::uint8_t> archive,
-                                                        const runtime::TextOutput& output)
+                                                        const runtime::TextOutputApi& output)
 {
     const std::string_view translation = LookupWithAliases(table, slot, output);
     if (translation.empty())

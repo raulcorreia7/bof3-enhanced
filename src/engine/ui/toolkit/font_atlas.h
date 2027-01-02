@@ -60,6 +60,7 @@ public:
     void Reset() noexcept;
 
     [[nodiscard]] bool Ready() const noexcept;
+    [[nodiscard]] bool HasGlyph(char32_t cp, bool bold) const noexcept;
 
     [[nodiscard]] Vec2 MeasureText(std::string_view text, float size, bool bold,
                                    FontLayout layout) const;

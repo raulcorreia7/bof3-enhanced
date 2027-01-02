@@ -740,7 +740,10 @@ void TestWorldDimAndMoveImagePreserveShaders()
                                             {kFeetX, kSwapBufferHeight + kFeetY, 1, 1})));
     }
     RECT copy_src{0, 0, kSwapBufferWidth, kSwapBufferHeight};
+    auto& pages = platform::gfx::HostVideo().Pages();
+    pages.Submit(0);
     MoveImage(&copy_src, 0, kSwapBufferHeight);
+    CHECK(pages.At(kSwapBufferHeight) == pages.At(0));
     DrawSync(0);
     ShowBuffer(kSwapBufferHeight);
     const auto moved_lit = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
@@ -2407,6 +2410,7 @@ void TestOffscreenOverlayScaleSwitchVisibleBackground()
     struct TextureAllocatingOverlay final : platform::gfx::IOverlayHooks
     {
         platform::TextureFormat prepared_format = platform::kTextureFormatInvalid;
+        psx::DisplayPages::Id visible = 0;
 
         void OnInit(platform::WindowHandle /*window*/,
                     platform::GpuDeviceHandle /*device*/) override
@@ -2416,6 +2420,7 @@ void TestOffscreenOverlayScaleSwitchVisibleBackground()
         bool OnPrepare(platform::gfx::OverlayPass pass) override
         {
             prepared_format = pass.format;
+            visible = pass.game_frame;
             if (auto* dev = platform::gfx::detail::ActiveGPU().res.device.get())
             {
                 SDL_GPUTextureCreateInfo info{};
@@ -2463,10 +2468,26 @@ void TestOffscreenOverlayScaleSwitchVisibleBackground()
         ClearImage(&r, 160, 120, 80);
         Draw_FlushBuffer();
 
+        auto& pages = platform::gfx::HostVideo().Pages();
+        const auto top = pages.Pending();
+        pages.Submit(0);
+        pages.Submit(240);
         TextureAllocatingOverlay overlay;
         platform::gfx::SetOverlayHooks(&overlay);
         unsigned char* rgb = platform::gfx::AllocCapturedPresentFrame(1280, 720);
+        CHECK(overlay.visible == top);
+        SetDispMask(0);
+        std::free(platform::gfx::AllocCapturedPresentFrame(1280, 720));
+        CHECK(overlay.visible == 0);
+        SetDispMask(1);
         platform::gfx::SetOverlayHooks(nullptr);
+        DR_MOVE move{};
+        SetDrawMove(&move, &r, 0, 240);
+        DrawPrim(&move);
+        CHECK(pages.At(240) == top);
+        RECT all{0, 0, 1024, 512};
+        ClearImage(&all, 0, 0, 0);
+        CHECK_FALSE(pages.Contains(top));
         CHECK(overlay.prepared_format == SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM);
         CHECK(rgb != nullptr);
         if (rgb != nullptr)
@@ -3806,7 +3827,10 @@ void EmitBattleForegroundSpellScene(std::uint16_t clut, std::uint16_t actor_tpag
             out->valid = true;
             return true;
         });
+    const auto& pages = platform::gfx::HostVideo().Pages();
+    const auto built = pages.Pending();
     DrawOTag(&layers[3]);
+    CHECK(pages.At(draw.clip.y) == built);
     psx::SetOrderingTableBuckets(nullptr);
     psx::SetOrderingTableWorldEnd(nullptr);
     DrawSync(0);

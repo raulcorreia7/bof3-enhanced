@@ -10,6 +10,16 @@
 
 namespace psx
 {
+void DisplayPages::Copy(const VideoRect& source, int x, int y) noexcept
+{
+    constexpr int kHeight = GPURegisters::kDefaultHeight;
+    if (source.x == 0 && x == 0 && source.w == kRetailViewportWidth && source.h == kHeight &&
+        (source.y == 0 || source.y == kHeight) && y == kHeight - source.y)
+    {
+        m_pages[Index(y)] = At(source.y);
+    }
+}
+
 namespace
 {
 std::atomic<int> s_widescreen_host_extra_cols{0};

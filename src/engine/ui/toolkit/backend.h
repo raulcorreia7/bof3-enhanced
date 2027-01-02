@@ -84,6 +84,7 @@ public:
     void SetPixelFontHQ(bool enabled);
     [[nodiscard]] bool PixelFontHQ() const noexcept;
     [[nodiscard]] std::uint32_t PixelAtlasGeneration() const noexcept;
+    [[nodiscard]] bool HasGameGlyph(char32_t cp) const;
     [[nodiscard]] Vec2 MeasureText(std::string_view text, float size, bool bold) const;
     [[nodiscard]] Vec2 MeasureGameTextFallback(std::string_view text, float size, bool bold) const;
     [[nodiscard]] std::string FitText(std::string_view text, float size, float max_w,
@@ -117,7 +118,7 @@ public:
     void AddCircleFilled(Vec2 center, float radius, Color32 col);
     void AddPolyline(std::span<const Vec2> pts, Color32 col, float thickness, bool closed);
     void AddText(Vec2 pos, float size, Color32 col, std::string_view text, bool bold);
-    void AddGameTextFallback(Vec2 pos, float size, Color32 col, std::string_view text, bool bold);
+    void AddGameTextFallback(const GameTextRun& run);
     void AddImage(platform::GpuTextureHandle texture, const Rect& dst, Vec2 uv0, Vec2 uv1,
                   Color32 tint);
     void AddTextureQuad(TextureHandle handle, const Rect& dst, Vec2 uv0, Vec2 uv1, Color32 tint);

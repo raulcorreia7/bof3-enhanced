@@ -173,8 +173,13 @@ std::string ReferenceFitText(ui::FontAtlas& atlas, std::string_view text, float 
 
 void TestFontAtlasCacheFitAndDirtyRect()
 {
-    ui::FontAtlas atlas;
+    ui::Localization loc;
+    CHECK(loc.ApplyModCatalog(
+        "version = 1\n[strings]\n\"t\" = \"ok\"\n",
+        "FF01:0000000001800180018001800180018001800180000001800180000000000000\n"));
+    ui::FontAtlas atlas(&loc);
     CHECK(atlas.Init());
+    CHECK(atlas.MeasureText("\uFF01", 16.0F, false, ui::FontLayout::Game).x == 16.0F);
     const ui::AtlasDirtyRect init_dirty = atlas.DirtyRect();
     CHECK((atlas.Dirty() && init_dirty.x == 0 && init_dirty.y == 0 &&
            init_dirty.w == atlas.Width() && init_dirty.h == atlas.Height()));
@@ -196,6 +201,8 @@ void TestFontAtlasCacheFitAndDirtyRect()
                glyph->advance_x == static_cast<float>(pixel->advance)));
         CHECK(width("AV") < width("A") + width("V"));
         CHECK(width("To") < width("T") + width("o"));
+        CHECK(width("Default name\uFF1A Ryu") == width("Default name: Ryu"));
+        CHECK(width("\uFF21\uFF36\uFF0C") == width("AV,"));
         CHECK(width("A\nV") == std::max(width("A"), width("V")));
         CHECK(width("\xFF") == width("\uFFFD"));
         CHECK(atlas.Kerning(U'A', U'\u21E3', 17.5F, bold) == 0.0F);
@@ -218,14 +225,8 @@ void TestFontAtlasCacheFitAndDirtyRect()
                 const std::string got =
                     atlas.FitText(sample, 16.0F, w, bold, ui::FontLayout::Default);
                 const std::string exp = ReferenceFitText(atlas, sample, 16.0F, w, bold);
-                std::string msg = "FitText mismatch for sample='";
-                msg.append(sample);
-                msg.append("' got='");
-                msg.append(got);
-                msg.append("' exp='");
-                msg.append(exp);
-                msg.push_back('\'');
-                CHECK_MSG(got == exp, msg);
+                CAPTURE(sample);
+                CHECK(got == exp);
             }
         }
     }

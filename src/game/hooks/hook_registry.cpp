@@ -159,11 +159,6 @@ HookRegistry& ActiveHookRegistry() noexcept
     return s_hooks;
 }
 
-TextPresentation*& ActiveTextPresentation() noexcept
-{
-    return s_text;
-}
-
 runtime::FieldCameraHost& ActiveFieldCameraHost() noexcept
 {
     return s_field_camera_host;
@@ -695,6 +690,11 @@ std::pair<void*, EngineSubmitAuras> HookSystem::AuraHost() noexcept
 void HookSystem::SetTextPresentation(TextPresentation* presentation) noexcept
 {
     s_text = presentation;
+}
+
+TextPresentation* HookSystem::ActiveTextPresentation() noexcept
+{
+    return s_hooks.vanilla ? nullptr : s_text;
 }
 
 } // namespace bof3

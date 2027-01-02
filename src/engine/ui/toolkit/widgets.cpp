@@ -242,8 +242,8 @@ Vec2 LayoutGameText(const Canvas& c, int scale, std::string_view text, const ui:
         if (paint != nullptr)
         {
             const Vec2 shadow_pos{position.x + sf, position.y + sf};
-            c.GameTextFallback(shadow_pos, height, Color(GameTextShadowColor()), run, bold);
-            c.GameTextFallback(position, height, paint->color, run, bold);
+            c.GameTextFallback({shadow_pos, height, Color(GameTextShadowColor()), run, bold});
+            c.GameTextFallback({position, height, paint->color, run, bold});
         }
         x += c.MeasureGameTextFallback(run, height, bold).x;
     }

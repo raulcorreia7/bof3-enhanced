@@ -816,6 +816,10 @@ TEST_CASE("widescreen: aspect ratios, presets, PAL/224 integer, safe area, ZoomF
 
 struct ClippedOverlay final : IOverlayHooks
 {
+    static constexpr float kScale = 1.75F;
+    static constexpr float kWidth = 640.0F / kScale;
+    std::uint64_t visible = 0;
+
     void OnInit(WindowHandle window, GpuDeviceHandle device) override
     {
         if (device.kind == GpuDeviceHandle::Kind::Renderer2D)
@@ -831,11 +835,12 @@ struct ClippedOverlay final : IOverlayHooks
 
     bool OnPrepare(OverlayPass pass) override
     {
+        visible = pass.game_frame;
         CHECK(pass.format == kTextureFormatInvalid);
         static constexpr std::uint32_t kBlack = 0xFF000000U;
         static constexpr std::array<UI2dVertex, 3> kTriangle{{
             {.col = kBlack},
-            {.x = 2.0F, .col = kBlack},
+            {.x = kWidth * 2.0F, .col = kBlack},
             {.y = 2.0F, .col = kBlack},
         }};
         static constexpr std::array<std::uint32_t, 3> kIndices{0U, 1U, 2U};
@@ -848,14 +853,41 @@ struct ClippedOverlay final : IOverlayHooks
 
     void OnRender(CommandBufferHandle cmd, RenderPassHandle pass) override
     {
-        constexpr UI2dDrawCmd left_half{.clip_x1 = 0.5F, .clip_y1 = 1.0F, .elem_count = 3U};
-        renderer->Render(cmd, pass, 1.0F, 1.0F, 640.0F, 240.0F, {&left_half, 1U});
+        // The inverse scale round trip moves these edges in opposite directions by one ULP.
+        constexpr std::array parts{UI2dDrawCmd{.clip_x1 = 228.0F / kScale,
+                                               .clip_y1 = 1.0F,
+                                               .elem_count = 3U,
+                                               .shared_edges = true},
+                                   UI2dDrawCmd{.clip_x0 = 234.0F / kScale,
+                                               .clip_x1 = kWidth / 2.0F,
+                                               .clip_y1 = 1.0F,
+                                               .elem_count = 3U,
+                                               .shared_edges = true}};
+        renderer->Render(cmd, pass, kWidth, 1.0F, 640.0F, 240.0F, parts);
     }
 
     void OnDestroy() override { renderer.reset(); }
 
     std::unique_ptr<IUi2dRenderer> renderer;
 };
+
+void CheckClippedOverlay(IHostVideo& video, const auto& red)
+{
+    ClippedOverlay overlay;
+    video.AttachOverlay(&overlay);
+    const auto top = video.Pages().Pending();
+    video.Pages().Submit(0);
+    video.Pages().Submit(240);
+    video.Present(true);
+    CHECK(overlay.visible == top);
+    CHECK(red(8, 120) < 16U);
+    for (int x = 227; x <= 234; ++x)
+    {
+        CHECK((x == 227 || x == 234 ? red(x, 120) < 16U : red(x, 120) > 200U));
+    }
+    CHECK(red(631, 120) > 200U);
+    video.AttachOverlay(nullptr);
+}
 
 Uint8 ReadWindowRed(SDL_Window* window, SDL_Renderer* renderer, int x, int y)
 {
@@ -915,18 +947,12 @@ TEST_CASE("software_video: scanout clips the overlay and respects aspect ratio a
 
     SetScreenShakeOffset(0.0F, 0.0F);
 
-    // Stretch fills entire 640x240 output, including left/right edges.
     SetAspectMode(static_cast<int>(AspectMode::Stretch));
     sw.Present(true);
     CHECK(read_red(8, 120) > 200U);
     CHECK(read_red(631, 120) > 200U);
 
-    ClippedOverlay overlay;
-    sw.AttachOverlay(&overlay);
-    sw.Present(true);
-    CHECK(read_red(8, 120) < 16U);
-    CHECK(read_red(631, 120) > 200U);
-    sw.AttachOverlay(nullptr);
+    CheckClippedOverlay(sw, read_red);
     sw.Present(true);
     CHECK(read_red(8, 120) > 200U);
 

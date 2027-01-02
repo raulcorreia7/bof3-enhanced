@@ -321,6 +321,11 @@ struct FontAtlas::Impl
         int index = 0;
         bool icon = false;
         bool fallback = false;
+
+        [[nodiscard]] bool Missing() const noexcept
+        {
+            return font == nullptr && bitmap == nullptr && pixel == nullptr;
+        }
     };
 
     struct FaceKey
@@ -474,6 +479,7 @@ struct FontAtlas::Impl
 
     void MarkDirtyRect(int x, int y, int w, int h) noexcept;
     void InitWhiteBlock();
+    [[nodiscard]] GlyphSource ExactGlyph(char32_t cp, bool bold) const noexcept;
     [[nodiscard]] GlyphSource PickGlyphSource(char32_t cp, bool bold) const noexcept;
     [[nodiscard]] GlyphSource ResolveGlyphSource(char32_t cp, bool bold) const noexcept;
     [[nodiscard]] OutlineMetrics BaseOutlineMetrics(float size, bool bold,
@@ -502,6 +508,11 @@ FontAtlas::~FontAtlas() = default;
 bool FontAtlas::Ready() const noexcept
 {
     return m_impl->ready;
+}
+
+bool FontAtlas::HasGlyph(char32_t cp, bool bold) const noexcept
+{
+    return Ready() && !m_impl->PickGlyphSource(cp, bold).Missing();
 }
 
 int FontAtlas::Width() const noexcept
@@ -724,7 +735,7 @@ const auto* FindLocalizedGlyph(const Localization* localization, char32_t cp) no
 }
 } // namespace
 
-FontAtlas::Impl::GlyphSource FontAtlas::Impl::PickGlyphSource(char32_t cp, bool bold) const noexcept
+FontAtlas::Impl::GlyphSource FontAtlas::Impl::ExactGlyph(char32_t cp, bool bold) const noexcept
 {
     if (cp >= ui::detail::kPromptRangeStart && cp <= ui::detail::kPromptRangeEnd)
     {
@@ -754,20 +765,26 @@ FontAtlas::Impl::GlyphSource FontAtlas::Impl::PickGlyphSource(char32_t cp, bool 
     return {.pixel = LookupGamePixelGlyph(cp)};
 }
 
+FontAtlas::Impl::GlyphSource FontAtlas::Impl::PickGlyphSource(char32_t cp, bool bold) const noexcept
+{
+    const auto exact = ExactGlyph(cp, bold);
+    // The game encodes some marks as fullwidth. Preserve them when the font has them.
+    if (exact.Missing() && cp >= U'\uFF01' && cp <= U'\uFF5E')
+    {
+        return ExactGlyph(U'!' + (cp - U'\uFF01'), bold);
+    }
+    return exact;
+}
+
 FontAtlas::Impl::GlyphSource FontAtlas::Impl::ResolveGlyphSource(char32_t cp,
                                                                  bool bold) const noexcept
 {
     GlyphSource source = PickGlyphSource(cp, bold);
-    if (source.font == nullptr && source.bitmap == nullptr && source.pixel == nullptr &&
-        cp != core::string::kReplacementCodepoint)
+    if (source.Missing() && cp != core::string::kReplacementCodepoint)
     {
-        source = PickGlyphSource(core::string::kReplacementCodepoint, bold);
+        source = ExactGlyph(core::string::kReplacementCodepoint, bold);
     }
-    if (source.font == nullptr && source.bitmap == nullptr && source.pixel == nullptr)
-    {
-        source = PickGlyphSource(U'?', bold);
-    }
-    return source;
+    return source.Missing() ? ExactGlyph(U'?', bold) : source;
 }
 
 FontAtlas::Impl::OutlineMetrics

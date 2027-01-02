@@ -10,6 +10,8 @@
 #include "game/party/party_lineup_sync.h"
 #include "game/qol/auto_battle.h"
 #include "game/qol/hud.h"
+#include "game/text/text_runtime.h"
+#include "game/text/text_service.h"
 
 #include "engine/modding/script/records.h"
 #include "engine/scaling/formulas.h"
@@ -27,6 +29,7 @@
 #include <cstring>
 #include <doctest.h>
 #include <limits>
+#include <memory>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -44,11 +47,15 @@ extern "C"
 #include <game/ability.h>
 #include <game/character.h>
 #include <game/enemy.h>
+#include <game/functions.h>
 #include <game/game.h>
 #include <game/state.h>
+#include <gfx/prim.h>
 #include <inline_c.h>
+#include <libgpu.h>
 #include <match/bss_aliases.h>
 #include <menu/gameui.h>
+#include <menu/panel.h>
 #include <menu/save_data.h>
 #include <platform/native/types.h>
 #include <sys/actor.h>
@@ -1055,6 +1062,71 @@ TEST_CASE("Reverse Story protects party hits, refills the pair and restores the 
     g_BattleEnemyBattlers[1] = sunder;
     g_Battle = battle;
     g_GameMode = mode;
+}
+
+TEST_CASE("Native window submissions respect the sprite page, palette and repeating strips")
+{
+    std::vector<runtime::TextRect> covers;
+    runtime::TextOutputApi api;
+    api.ctx = &covers;
+    api.occlude = [](void* ctx, runtime::TextRect r) noexcept
+    { static_cast<std::vector<runtime::TextRect>*>(ctx)->push_back(r); };
+    bof3::TextRuntime text(api);
+    auto frames = std::make_unique<bof3::TextWindowFrames>();
+    frames->panels.tiles[1] = {0, 0x7E, 0x7E, 0xC3, 0xC3, 0xC3, 0, 0};
+    frames->windows.tiles[1].fill(0xFF);
+    frames->windows.tiles[2][4] = 0x18;
+    text.SetFrames(std::move(frames));
+    const auto vanilla = bof3::HookSystem::IsVanillaMode();
+    bof3::HookSystem::SetVanillaMode(false);
+    bof3::HookSystem::SetTextPresentation(&text);
+    const UvRect panel{8, 0, 8, 8};
+    const UvRect window{8, 0, 16, 8};
+    HOOK_TEXT_SPRITE(16, 8, MENU_FRAME_SPRITE_TOP, 0, &panel);
+    HOOK_TEXT_SPRITE(16, 8, MENU_FRAME_SPRITE_TOP, UI_SPRITE_ALT_CLUT, &panel);
+    HOOK_TEXT_SPRITE(16, 8, UI_SPRITE_BOX_TOP_LEFT, UI_SPRITE_ALT_PAGE, &window);
+    SPRT strip{};
+    setXY0(&strip, 16, 8);
+    setWH(&strip, 144, 96);
+    RECT region{8, 0, 8, 8};
+    HOOK_TEXT_WINDOW_TILE(&strip, &region);
+    region.x = 16;
+    setWH(&strip, 16, 8);
+    HOOK_TEXT_WINDOW_TILE(&strip, &region);
+    bof3::HookSystem::SetVanillaMode(true);
+    HOOK_TEXT_WINDOW_TILE(&strip, &region);
+    bof3::HookSystem::SetTextPresentation(nullptr);
+    bof3::HookSystem::SetVanillaMode(vanilla);
+    CHECK((covers == std::vector<runtime::TextRect>{{17, 9, 6, 2},
+                                                    {16, 11, 2, 3},
+                                                    {22, 11, 2, 3},
+                                                    {16, 8, 8, 8},
+                                                    {27, 12, 2, 1},
+                                                    {16, 8, 144, 96},
+                                                    {19, 12, 2, 1},
+                                                    {27, 12, 2, 1}}));
+}
+
+TEST_CASE("Localized names refer to the rows selected by the native menu")
+{
+    constexpr std::array names{"items", "weapons", "armor", "accessories", "vital-items"};
+    static_assert(names.size() == ITEM_CATEGORY_COUNT);
+    for (const auto* name : names)
+    {
+        const auto rows = bof3::NativeTextNames(name);
+        CHECK(rows.count > 1U);
+        CHECK(rows.base != nullptr);
+        if (rows.count < 2U || rows.base == nullptr)
+        {
+            return;
+        }
+        CHECK(rows.base == Item_GetRecord(rows.group, 0));
+        CHECK(static_cast<const volatile std::uint8_t*>(rows.base) + rows.stride ==
+              Item_GetRecord(rows.group, 1));
+    }
+    const auto abilities = bof3::NativeTextNames("abilities");
+    CHECK(abilities.base == &g_Abilities[0]);
+    CHECK(abilities.stride == sizeof(g_Abilities[0]));
 }
 
 TEST_CASE("battle item feedback routes handle 0x7D ink blindness, proxies, and AP items")
