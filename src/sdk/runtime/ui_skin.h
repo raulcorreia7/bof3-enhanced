@@ -1,5 +1,6 @@
 #pragma once
 
+#include "compat/psx/gpu/video.h"
 #include "sdk/runtime/module_abi.h"
 
 #include <algorithm>
@@ -8,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <type_traits>
 #include <vector>
@@ -52,6 +54,73 @@ inline constexpr std::uint32_t kUISkinProviderABIVersion = 1U;
 {
     return std::isfinite(start) && std::isfinite(end) && start >= 0.0F && end <= 1.0F &&
            end > start;
+}
+
+enum class SkinPart : std::uint8_t
+{
+    FontPage,
+    Cursor,
+    Icon8,
+    Icon16,
+    Button,
+    Letter,
+    Symbol,
+    Panel,
+};
+
+using SkinRegion = psx::TextureRegion;
+using SkinRegionLookup = SkinRegion (*)(SkinPart, std::size_t) noexcept;
+
+struct SkinImage
+{
+    SkinPart part{};
+    std::size_t index = 0;
+    int width = 0;
+    int height = 0;
+    std::vector<std::uint8_t> rgba;
+
+    [[nodiscard]] int Scale(const SkinRegion& region) const noexcept
+    {
+        for (const int scale : {1, 2, 4})
+        {
+            if (width == region.width * scale && height == region.height * scale &&
+                CheckedSkinRgbaBytes(width, height) == rgba.size())
+            {
+                return scale;
+            }
+        }
+        return 0;
+    }
+};
+
+using SkinImages = std::vector<std::shared_ptr<const SkinImage>>;
+
+// Resolve once when the active selection changes. Within a pack, individual
+// icons follow the page. Later packs take precedence over either kind.
+[[nodiscard]] inline std::vector<psx::TextureOverride> BindSkinImages(const SkinImages& images,
+                                                                      SkinRegionLookup lookup)
+{
+    std::vector<psx::TextureOverride> bindings;
+    if (!lookup)
+    {
+        return bindings;
+    }
+    for (auto it = images.rbegin(); it != images.rend(); ++it)
+    {
+        const auto& image = *it;
+        if (!image)
+        {
+            continue;
+        }
+        const auto region = lookup(image->part, image->index);
+        const int scale = image->Scale(region);
+        if (scale > 0 && !std::ranges::any_of(bindings, [&](const auto& layer)
+                                              { return layer.Contains(region); }))
+        {
+            bindings.push_back({region, {image, &image->rgba}, scale});
+        }
+    }
+    return bindings;
 }
 
 enum class SkinSfxID : std::uint8_t
@@ -146,6 +215,7 @@ struct SkinSfxClip
 
 struct BakedUISkin
 {
+    int pixel_scale = 1;
     int width = 0;
     int height = 0;
     std::uint64_t source_hash = 0U;
@@ -240,6 +310,12 @@ struct UISkinProviderApi
     bool (*source_hash)(const void* ctx, AbiDiscReader disc,
                         std::uint64_t* out_hash) noexcept = nullptr;
     bool (*bake)(const void* ctx, AbiDiscReader disc, AbiSkinSink out_skin) noexcept = nullptr;
+    SkinRegionLookup region = nullptr;
+
+    [[nodiscard]] SkinRegionLookup Regions() const noexcept
+    {
+        return struct_size >= sizeof(UISkinProviderApi) ? region : nullptr;
+    }
 };
 
 [[nodiscard]] inline BakedUISkinMetadata ExtractSkinMetadata(const BakedUISkin& skin) noexcept

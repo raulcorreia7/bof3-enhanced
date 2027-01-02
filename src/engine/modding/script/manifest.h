@@ -94,6 +94,12 @@ struct Setting
     }
 };
 
+struct ModOrder
+{
+    std::vector<Dependency> dependencies;
+    int priority = 0;
+};
+
 struct Manifest
 {
     std::int64_t api = 0;
@@ -104,7 +110,6 @@ struct Manifest
     std::vector<std::string> grants;
     int heap_mb = 0;
     int interrupts = 0;
-    std::vector<Dependency> dependencies;
     std::vector<Setting> settings;
     std::size_t declared = 0;
 };
@@ -121,6 +126,7 @@ struct NativePluginSpec
 
 struct PackManifest
 {
+    ModOrder order;
     std::string id;
     std::string name;
     std::optional<std::string> description;
@@ -173,7 +179,7 @@ ParseCatalogManifest(std::string_view text);
 struct Node
 {
     std::string_view id;
-    const Manifest* manifest = nullptr;
+    const ModOrder* manifest = nullptr;
 };
 
 [[nodiscard]] std::expected<std::vector<std::size_t>, std::string>

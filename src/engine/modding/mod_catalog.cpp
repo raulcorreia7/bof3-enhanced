@@ -41,6 +41,26 @@ namespace modding
 {
 using namespace runtime;
 
+bool ModPack::HasPayload() const noexcept
+{
+    return mod || native || movie || media || textures || !theme.empty() || !profile.empty() ||
+           !localization.empty() || !localization_tables.empty() || !ui_layout.empty() ||
+           !scaling_rules.empty() || !brightmaps.empty() || !mapping.empty() || !ui.Empty();
+}
+
+void UiAssets::Overlay(const UiAssets& layer)
+{
+    if (!layer.fonts.regular.empty())
+    {
+        fonts.regular = layer.fonts.regular;
+    }
+    if (!layer.fonts.bold.empty())
+    {
+        fonts.bold = layer.fonts.bold;
+    }
+    images.insert(images.end(), layer.images.begin(), layer.images.end());
+}
+
 namespace
 {
 constexpr std::string_view kRenderPrefix = "media/render/";
@@ -96,7 +116,13 @@ std::vector<std::uint8_t> ReadFirstArchiveFont(const PackArchive& pack,
 {
     for (const std::string_view path : paths)
     {
-        if (auto bytes = ReadBytes(pack, path); !bytes.empty())
+        if (pack.FileSize(path).value_or(0) > kMaxLocalizationOutlineFontBytes)
+        {
+            continue;
+        }
+        if (auto bytes = ReadBytes(pack, path); !bytes.empty() &&
+                                                ActiveModUiOps().validate_outline &&
+                                                ActiveModUiOps().validate_outline(bytes))
         {
             return bytes;
         }
@@ -106,16 +132,70 @@ std::vector<std::uint8_t> ReadFirstArchiveFont(const PackArchive& pack,
 
 void ReadArchiveOutlineFonts(const PackArchive& pack, ModPack& mod)
 {
-    if (mod.font_ui_ttf.empty())
+    if (mod.ui.fonts.regular.empty())
     {
-        mod.font_ui_ttf = ReadFirstArchiveFont(
+        mod.ui.fonts.regular = ReadFirstArchiveFont(
             pack, {"fonts/ui.ttf", "fonts/ui.otf", "assets/fonts/ui.ttf", "assets/fonts/ui.otf"});
     }
-    if (mod.font_ui_bold_ttf.empty())
+    if (mod.ui.fonts.bold.empty())
     {
-        mod.font_ui_bold_ttf =
+        mod.ui.fonts.bold =
             ReadFirstArchiveFont(pack, {"fonts/ui_bold.ttf", "fonts/ui_bold.otf",
                                         "assets/fonts/ui_bold.ttf", "assets/fonts/ui_bold.otf"});
+    }
+}
+
+void ReadSkinImage(const PackArchive& pack, UiAssets& assets, std::string_view stem, SkinPart part,
+                   int width, int height, std::size_t index = 0)
+{
+    constexpr int max_scale = 4;
+    for (const auto extension : {".ktx2", ".png", ".webp"})
+    {
+        const auto path = std::format("{}{}", stem, extension);
+        if (!pack.FileSize(path))
+        {
+            continue;
+        }
+        auto image =
+            platform::media::DecodeRgba(ReadBytes(pack, path), {.max_width = width * max_scale,
+                                                                .max_height = height * max_scale});
+        if (!image)
+        {
+            continue;
+        }
+        auto patch = std::make_shared<SkinImage>(part, index, image->width, image->height,
+                                                 std::move(image->rgba));
+        if (patch->Scale({0, 0, 0, width, height}) != 0)
+        {
+            assets.images.push_back(std::move(patch));
+            return;
+        }
+    }
+}
+
+void ReadSkinImages(const PackArchive& pack, UiAssets& assets)
+{
+    if (std::ranges::none_of(pack.Files(),
+                             [](std::string_view path) { return path.starts_with("ui/"); }))
+    {
+        return;
+    }
+    ReadSkinImage(pack, assets, "ui/font_page", SkinPart::FontPage, 256, 256);
+    ReadSkinImage(pack, assets, "ui/cursor_hand", SkinPart::Cursor, 24, 12);
+    for (std::size_t i = 0; i < kSkinIcon8Count; ++i)
+    {
+        ReadSkinImage(pack, assets, std::format("ui/icons/8x8/{}", i), SkinPart::Icon8, 8, 8, i);
+    }
+    for (std::size_t i = 0; i < kSkinIcon16Count; ++i)
+    {
+        ReadSkinImage(pack, assets, std::format("ui/icons/16x16/{}", i), SkinPart::Icon16, 16, 16,
+                      i);
+    }
+    constexpr std::array names{"circle", "cross", "triangle", "square"};
+    for (std::size_t i = 0; i < names.size(); ++i)
+    {
+        ReadSkinImage(pack, assets, std::format("ui/buttons/{}", names[i]), SkinPart::Button, 8, 12,
+                      i);
     }
 }
 
@@ -347,14 +427,15 @@ std::optional<TextureKey> ParseTextureKey(std::string_view stem) noexcept
     {
         constexpr int kPageExtent = 256;
         int n = 0;
-        const auto* end = dims.data() + dims.size();
-        const auto [ptr, ec] = std::from_chars(dims.data(), end, n);
+        const auto* begin = dims.data();
+        const auto* end = begin + dims.size();
+        const auto [ptr, ec] = std::from_chars(begin, end, n);
         if (ec != std::errc{} || ptr == end || *ptr != sep || dims.front() == '0' || n < 1 ||
             n > kPageExtent)
         {
             return 0;
         }
-        dims.remove_prefix(static_cast<std::size_t>(ptr - dims.data()) + 1U);
+        dims.remove_prefix(static_cast<std::size_t>(ptr - begin) + 1U);
         return n;
     };
     const int width = dimension('x');
@@ -587,6 +668,25 @@ bool ReadOptionalArchiveDoc(const PackArchive& pack, const std::optional<std::st
     return !out.empty();
 }
 
+std::string UiDigest(const UiAssets& assets)
+{
+    if (assets.Empty())
+    {
+        return {};
+    }
+    core::hash::Sha256 digest;
+    digest.Update(std::format("{}:{}", assets.fonts.regular.size(), assets.fonts.bold.size()));
+    digest.Update(assets.fonts.regular);
+    digest.Update(assets.fonts.bold);
+    for (const auto& image : assets.images)
+    {
+        digest.Update(std::format("{}:{}:{}x{}:", static_cast<int>(image->part), image->index,
+                                  image->width, image->height));
+        digest.Update(image->rgba);
+    }
+    return digest.FinalizeHex();
+}
+
 bool ReadAuxiliaryAssets(const PackArchive& pack, const modding::PackManifest& manifest,
                          ModPack& mod)
 {
@@ -603,56 +703,9 @@ bool ReadAuxiliaryAssets(const PackArchive& pack, const modding::PackManifest& m
         return false;
     }
     ReadArchiveOutlineFonts(pack, mod);
+    ReadSkinImages(pack, mod.ui);
+    mod.ui.digest = UiDigest(mod.ui);
     return true;
-}
-
-bool HasAuxiliaryPayload(const ModPack& mod) noexcept
-{
-    return !mod.ui_layout.empty() || !mod.scaling_rules.empty() || !mod.brightmaps.empty() ||
-           !mod.mapping.empty() || !mod.font_ui_ttf.empty() || !mod.font_ui_bold_ttf.empty() ||
-           mod.session_media;
-}
-
-bool ReadPayload(const PackArchive& pack, const modding::PackManifest& manifest, ModPack& mod)
-{
-    if (!ReadAuxiliaryAssets(pack, manifest, mod))
-    {
-        return false;
-    }
-    if (manifest.movie || manifest.media)
-    {
-        mod.movie = manifest.movie;
-        mod.media = manifest.media;
-        mod.session_media = true;
-    }
-    if (manifest.textures)
-    {
-        mod.textures = true;
-        if (!ReadTextures(pack, mod))
-        {
-            return false;
-        }
-        if (manifest.profile)
-        {
-            mod.profile = ReadText(pack, "profile.toml");
-            return !mod.profile.empty();
-        }
-        return true;
-    }
-    if (manifest.theme == "theme.toml")
-    {
-        return ReadTheme(pack, manifest, mod);
-    }
-    if (manifest.profile == "profile.toml")
-    {
-        mod.profile = ReadText(pack, "profile.toml");
-        return !mod.profile.empty();
-    }
-    if (manifest.localization == kLocalizationAsset)
-    {
-        return ReadLanguage(pack, manifest, mod);
-    }
-    return HasAuxiliaryPayload(mod);
 }
 
 bool AddSource(ModPack& mod, std::string_view name, std::string source)
@@ -794,7 +847,7 @@ bool ReadOptionalArchiveText(const PackArchive& pack, const std::string& field,
 {
     if (field != asset_name)
     {
-        return true;
+        return field.empty();
     }
     out = ReadText(pack, asset_name);
     return !out.empty();
@@ -816,49 +869,45 @@ bool ReadHybridAssets(const PackArchive& pack, const modding::PackManifest& mani
             return false;
         }
     }
-    const bool theme_ok = manifest.theme != "theme.toml" || ReadTheme(pack, manifest, mod);
+    const bool theme_ok =
+        !manifest.theme || (*manifest.theme == "theme.toml" && ReadTheme(pack, manifest, mod));
     const bool profile_ok =
         ReadOptionalArchiveText(pack, manifest.profile.value_or(""), "profile.toml", mod.profile);
-    const bool lang_ok =
-        manifest.localization != kLocalizationAsset || ReadLanguage(pack, manifest, mod);
+    const bool lang_ok = !manifest.localization || (*manifest.localization == kLocalizationAsset &&
+                                                    ReadLanguage(pack, manifest, mod));
     return theme_ok && profile_ok && lang_ok && ReadAuxiliaryAssets(pack, manifest, mod);
 }
 
 bool IsSessionMedia(std::string_view path)
 {
-    return path.starts_with("media/xa/") || path.starts_with("media/movies/") ||
-           path.starts_with("emi/");
+    constexpr std::array roots{"media/xa/", "media/movies/", "emi/"};
+    return std::ranges::any_of(roots, [path](auto root) { return path.starts_with(root); });
 }
 
-std::optional<ModPack> ReadSingle(const PackArchive& pack, modding::PackManifest& manifest,
-                                  std::string text, const std::filesystem::path& full_path)
+std::vector<ModPack> ReadSelectableMod(const PackArchive& pack, modding::PackManifest& manifest,
+                                       std::string text, const std::filesystem::path& full_path)
 {
     ModPack mod;
     mod.filename = full_path.filename();
     mod.source_path = full_path;
     mod.from_archive = !pack.IsDirectory();
-    // Render packs have their own loader. Only disc and movie assets need session VFS slots.
     mod.session_media = std::ranges::any_of(pack.Files(), IsSessionMedia);
     if (!ReadIdentity(manifest, mod))
     {
-        return std::nullopt;
+        return {};
     }
     mod.native = std::move(manifest.native);
-    if (!manifest.script && !mod.native)
-    {
-        if (manifest.movie || manifest.media)
-        {
-            mod.manifest_text = std::move(text);
-            mod.session_media = mod.session_media || manifest.movie || manifest.media;
-            return mod;
-        }
-        return ReadPayload(pack, manifest, mod) ? std::optional{std::move(mod)} : std::nullopt;
-    }
+    mod.order = std::move(manifest.order);
     mod.mod = std::move(manifest.script);
     mod.manifest_text = std::move(text);
-    return (!mod.mod || ReadScripts(pack, mod)) && ReadHybridAssets(pack, manifest, mod)
-               ? std::optional{std::move(mod)}
-               : std::nullopt;
+    if ((mod.mod && !ReadScripts(pack, mod)) || !ReadHybridAssets(pack, manifest, mod) ||
+        (!mod.HasPayload() && mod.order.dependencies.empty()))
+    {
+        return {};
+    }
+    std::vector<ModPack> result;
+    result.push_back(std::move(mod));
+    return result;
 }
 
 std::vector<ModPack> ReadBundle(const PackArchive& pack, const modding::BundleManifest& bundle,
@@ -922,13 +971,7 @@ std::vector<ModPack> ReadCatalogFile(const std::filesystem::path& path, CatalogF
         {
             return {};
         }
-        auto mod = ReadSingle(*pack, *single, std::move(text), path);
-        std::vector<ModPack> mods;
-        if (mod)
-        {
-            mods.push_back(std::move(*mod));
-        }
-        return mods;
+        return ReadSelectableMod(*pack, *single, std::move(text), path);
     }
     return accept == CatalogFile::Single
                ? std::vector<ModPack>{}

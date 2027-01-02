@@ -443,6 +443,13 @@ void TestSkinValidationGuards(const runtime::BakedUISkin& skin)
 
 void TestEmiSkinBaker()
 {
+    const auto region = bof3::UISkinProvider().Regions();
+    CHECK(region != nullptr);
+    const auto cursor = region(runtime::SkinPart::Cursor, 0);
+    CHECK((cursor.page == 15 && cursor.x == 204 && cursor.y == 156 && cursor.width == 24));
+    CHECK(region(runtime::SkinPart::Icon8, 0).y == 248);
+    CHECK(region(runtime::SkinPart::Icon16, 12).page == 30);
+    CHECK(region(runtime::SkinPart::Letter, 'A' - runtime::kSkinAsciiStart).width == 8);
     TestEmiRanges();
     TestEmiAssets();
     const std::vector<std::uint8_t> emi = MakeSyntheticFirstEmi();

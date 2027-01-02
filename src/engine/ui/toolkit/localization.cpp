@@ -4,6 +4,7 @@
 #include "engine/core/i18n/catalog.h"
 #include "engine/core/i18n/format.h"
 #include "engine/core/i18n/localization.h"
+#include "engine/ui/sfnt_validate.h"
 #include "sdk/runtime/i18n.h"
 #include "sdk/runtime/mod_ui.h"
 
@@ -422,13 +423,13 @@ std::string Localization::Format(std::string_view id,
     const auto core_args = ConvertArgs(args);
     if (m_layers && m_layers->m_impl)
     {
-        const auto res = m_local ? m_layers->m_impl->service.FormatWithLocal(
-                                       id, m_local->local.strings, core_args, fallback)
-                                 : m_layers->m_impl->service.Format(id, core_args, fallback);
+        auto res = m_local ? m_layers->m_impl->service.FormatWithLocal(id, m_local->local.strings,
+                                                                       core_args, fallback)
+                           : m_layers->m_impl->service.Format(id, core_args, fallback);
         return res.ok ? std::move(res.text) : std::string(fallback);
     }
     const std::string_view pattern = Text(id, fallback);
-    const auto res = core::i18n::FormatMessage(pattern, core::i18n::LocaleId{}, core_args);
+    auto res = core::i18n::FormatMessage(pattern, core::i18n::LocaleId{}, core_args);
     return res.ok ? std::move(res.text) : std::string(fallback);
 }
 
@@ -499,6 +500,7 @@ namespace
 const bool kRegisterModLocalizationOps = []() noexcept
 {
     auto& ops = runtime::ActiveModUiOps();
+    ops.validate_outline = &ValidateSfntFont;
     ops.validate_mod_catalog = &Localization::ValidateModCatalog;
     ops.valid_localization_entry = &Localization::ValidEntry;
     return true;

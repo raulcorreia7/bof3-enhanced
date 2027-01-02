@@ -1017,7 +1017,11 @@ TEST_CASE("Mod switches reflect runtime state independently of saved selection")
     CHECK((!media.on && media.status == PackStatusLabel::NeedsRestart));
     started = true;
     CHECK(ui::detail::DescribeMod(ov, 0U).status == PackStatusLabel::Active);
-    packs.front().mod->dependencies.push_back({"media", modding::DependencyKind::Required});
+    packs.front().order.dependencies.push_back({"media", modding::DependencyKind::Required});
+    CHECK(ui::detail::DescribeMod(ov, 0U).status == PackStatusLabel::Conflict);
+    selected.front() = false;
+    CHECK(ui::detail::DescribeMod(ov, 0U).status == PackStatusLabel::Disabled);
+    packs.front().order.dependencies.front().id = "missing";
     CHECK(ui::detail::DescribeMod(ov, 0U).status == PackStatusLabel::Conflict);
 }
 

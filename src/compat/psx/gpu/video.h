@@ -34,6 +34,29 @@ void SetWideBossFraming(bool enabled) noexcept;
 void SetWorldMapDepthCulling(bool enabled) noexcept;
 [[nodiscard]] bool WorldMapDepthCulling() noexcept;
 
+struct TextureRegion
+{
+    int page = 0;
+    int x = 0;
+    int y = 0;
+    int width = 0;
+    int height = 0;
+};
+
+struct TextureOverride
+{
+    TextureRegion region;
+    std::shared_ptr<const std::vector<std::uint8_t>> rgba;
+    int scale;
+
+    [[nodiscard]] bool Contains(const TextureRegion& sample) const noexcept
+    {
+        return region.page == sample.page && sample.x >= region.x && sample.y >= region.y &&
+               sample.x + sample.width <= region.x + region.width &&
+               sample.y + sample.height <= region.y + region.height;
+    }
+};
+
 struct FrameInfo
 {
     int display_x = 0;

@@ -733,12 +733,15 @@ FontAtlas::Impl::GlyphSource FontAtlas::Impl::PickGlyphSource(char32_t cp, bool 
             return {.font = &icons, .index = index, .icon = true};
         }
     }
-    if (const auto* glyph = FindLocalizedGlyph(localization, cp))
-    {
-        return {.bitmap = glyph};
-    }
     const stbtt_fontinfo& base = BaseFont(bold);
     const int index = stbtt_FindGlyphIndex(&base, static_cast<int>(cp));
+    if (index == 0 || !(bold ? custom_bold : custom_regular))
+    {
+        if (const auto* glyph = FindLocalizedGlyph(localization, cp))
+        {
+            return {.bitmap = glyph};
+        }
+    }
     if (index != 0)
     {
         return {.font = &base, .index = index};

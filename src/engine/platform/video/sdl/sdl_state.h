@@ -1,5 +1,4 @@
 #pragma once
-
 #include "engine/platform/video/sdl/sdl_handles.h"
 #include "engine/platform/video/shader_hot_reload.h"
 
@@ -559,7 +558,7 @@ struct GPUBatchState
     std::size_t index_count = 0;
     bool draw_wide = false;
     bool batch_has_texture = false;
-    bool batch_has_sprite_ext = false;
+    bool batch_has_override = false;
     bool batch_has_semitrans = false;
     bool batch_has_textured_sub = false;
     bool batch_needs_dst = false;
@@ -604,7 +603,7 @@ struct GPUBatchState
         battle_actor_runs.clear();
         fixtures.clear();
         vertex_count = index_count = 0;
-        draw_wide = batch_has_texture = batch_has_sprite_ext = batch_has_semitrans =
+        draw_wide = batch_has_texture = batch_has_override = batch_has_semitrans =
             batch_has_textured_sub = batch_needs_dst = false;
         pending_box = wide_pending_box = {};
         batch_sample_tiles.fill(0ULL);

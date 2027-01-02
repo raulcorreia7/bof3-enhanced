@@ -2100,7 +2100,8 @@ void AppendVertices(const GPUVertex* verts, std::size_t n_verts, const std::uint
         is_textured && is_semi && n_verts > 0U &&
         (((static_cast<unsigned>(verts[0].tpage) >> kAbrShift) & kTwoBitMask) == kAbrSub);
     gpu.batch.batch_has_texture = gpu.batch.batch_has_texture || is_textured;
-    gpu.batch.batch_has_sprite_ext = gpu.batch.batch_has_sprite_ext || sprite.id != 0U;
+    gpu.batch.batch_has_override |=
+        sprite.id != 0U || (is_textured && n_verts && gpu.overrides.Covers(verts[0].tpage));
     gpu.batch.batch_has_semitrans = gpu.batch.batch_has_semitrans || is_semi;
     gpu.batch.batch_has_textured_sub = gpu.batch.batch_has_textured_sub || is_textured_sub;
     gpu.batch.batch_needs_dst = gpu.batch.batch_needs_dst || (blend == PsxBlendMode::Software);
@@ -2784,7 +2785,7 @@ extern "C"
         const bool sprite_maps =
             psx::PrecisionEnabled() && (policy == platform::gfx::TexturePolicy::All ||
                                         policy == platform::gfx::TexturePolicy::SpritesOnly);
-        return gpu.batch.batch_has_sprite_ext ||
+        return gpu.batch.batch_has_override ||
                (gpu.present.texture_scale > 1 && gpu.batch.batch_has_texture &&
                 ((HasDisplayTarget() && (ActiveRenderScale() > 1U || sprite_maps)) || draw_wide));
     }

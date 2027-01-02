@@ -21,7 +21,6 @@
 #include "sdk/runtime/mod_ui.h"
 
 #include <algorithm>
-#include <array>
 #include <charconv>
 #include <cstddef>
 #include <cstdint>
@@ -29,10 +28,12 @@
 #include <filesystem>
 #include <format>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <span>
 #include <string>
@@ -47,21 +48,6 @@ using namespace runtime;
 
 namespace
 {
-std::vector<std::filesystem::path> EnabledPaths(std::span<const InstalledMod> items,
-                                                bool ModPack::* payload)
-{
-    std::vector<std::filesystem::path> paths;
-    for (const auto& item : items)
-    {
-        const auto& pack = item.pack;
-        if (item.enabled && pack.*payload && !pack.source_path.empty())
-        {
-            paths.push_back(pack.source_path);
-        }
-    }
-    return paths;
-}
-
 std::pair<std::string_view, std::string_view> AuxiliaryKey(const ModPack& pack) noexcept
 {
     if (!pack.ui_layout.empty())
@@ -112,7 +98,41 @@ std::pair<std::string_view, std::string_view> ResolveSelectionPayload(const ModP
     {
         return {"native", pack.manifest_text};
     }
+    if (pack.profile.empty() && !pack.ui.Empty())
+    {
+        return {"ui", {}};
+    }
+    if (!pack.HasPayload())
+    {
+        return {"meta", {}};
+    }
     return AuxiliaryKey(pack);
+}
+
+void AppendHybridAssets(std::string& combined, std::string_view kind, const ModPack& pack)
+{
+    const auto append = [&](std::string_view name, std::string_view payload)
+    {
+        if (kind != name && !payload.empty())
+        {
+            combined.push_back('\0');
+            combined.append(payload);
+        }
+    };
+    append("theme", pack.theme);
+    append("localization", pack.localization);
+    if (kind != "textures")
+    {
+        append("textures", pack.texture_digest);
+        append("profile", pack.profile);
+    }
+    append("brightmaps", pack.brightmaps);
+    append("mapping", pack.mapping);
+    combined.append(pack.ui.digest);
+    if (!pack.mod && (pack.order.priority != 0 || !pack.order.dependencies.empty()))
+    {
+        combined.append(pack.manifest_text);
+    }
 }
 
 std::string SelectionKey(const ModPack& pack)
@@ -134,6 +154,7 @@ std::string SelectionKey(const ModPack& pack)
         combined.push_back('\0');
         combined.append(pack.scaling_rules);
     }
+    AppendHybridAssets(combined, kind, pack);
     const std::string digest = core::hash::Sha256::Hex(combined);
     return std::format("{} {} {}", pack.id, kind, digest);
 }
@@ -199,31 +220,6 @@ std::string ValueKey(const ModPack& pack, const modding::Setting& setting)
 }
 
 constexpr std::size_t kNoEdge = std::numeric_limits<std::size_t>::max();
-constexpr std::array kExclusivePayloads{
-    &ModPack::theme,     &ModPack::profile,    &ModPack::localization,
-    &ModPack::ui_layout, &ModPack::brightmaps, &ModPack::scaling_rules,
-};
-constexpr std::size_t kSlotCount = kExclusivePayloads.size();
-
-std::array<bool, kSlotCount> PackSlots(const ModPack& pack) noexcept
-{
-    std::array<bool, kSlotCount> slots{};
-    std::ranges::transform(kExclusivePayloads, slots.begin(),
-                           [&pack](auto field) { return !(pack.*field).empty(); });
-    return slots;
-}
-
-bool HasSlot(const ModPack& pack) noexcept
-{
-    return std::ranges::any_of(kExclusivePayloads,
-                               [&pack](auto field) { return !(pack.*field).empty(); });
-}
-
-bool SameSlot(const ModPack& lhs, const ModPack& rhs) noexcept
-{
-    return std::ranges::any_of(kExclusivePayloads, [&](auto field)
-                               { return !(lhs.*field).empty() && !(rhs.*field).empty(); });
-}
 
 struct AdjacencyList
 {
@@ -269,29 +265,12 @@ public:
             if (items[i].enabled)
             {
                 m_active[i] = 1U;
-                AddSlotOccupancy(i);
             }
         }
         for (std::size_t i = 0; i < count; ++i)
         {
-            if (items[i].pack.mod)
-            {
-                IndexDependencies(i, *items[i].pack.mod);
-            }
+            IndexDependencies(i, items[i].pack.order);
         }
-    }
-
-    [[nodiscard]] bool ConflictsWithActive(const ModPack& pack) const noexcept
-    {
-        const auto slots = PackSlots(pack);
-        for (std::size_t s = 0; s < kSlotCount; ++s)
-        {
-            if (slots[s] && !m_slot_items[s].empty())
-            {
-                return true;
-            }
-        }
-        return false;
     }
 
     [[nodiscard]] bool IsQuickReady(std::size_t index) const noexcept
@@ -305,53 +284,70 @@ public:
         return IsQuickReady(index) && !WouldCreateCycle(index);
     }
 
-    template <class NotifyFn> bool OnEnabled(std::size_t index, NotifyFn&& notify)
+    template <class NotifyFn> void OnEnabled(std::size_t index, NotifyFn&& notify)
     {
-        bool disabled_any = false;
-        if (HasSlot(m_items[index].pack))
+        m_active[index] = 1U;
+        m_req_dependents.ForEach(index,
+                                 [&](std::size_t dep)
+                                 {
+                                     if (--m_missing_req[dep] == 0U)
+                                     {
+                                         notify(dep);
+                                     }
+                                 });
+        m_incompat_peers.ForEach(index, [&](std::size_t peer) { ++m_incompat_count[peer]; });
+        m_ordered_dependents.ForEach(index, [&](std::size_t dep) { ++m_active_ordered_deps[dep]; });
+        m_ordered_deps.ForEach(index, [&](std::size_t pre) { ++m_active_ordered_dependents[pre]; });
+    }
+
+    // Queue only selected mods. Each dependent joins once, when its last
+    // required prerequisite activates. Consent and conflicts remain mandatory.
+    template <class NeedsConsentFn, class EnableFn>
+    std::vector<std::pair<std::size_t, bool>>
+    ActivatePending(std::span<const std::pair<std::size_t, bool>> pending,
+                    NeedsConsentFn&& needs_consent, EnableFn&& enable_item)
+    {
+        std::vector<std::uint8_t> selected(m_items.size());
+        std::vector<std::size_t> ready;
+        for (const auto& entry : pending)
         {
-            const auto slots = PackSlots(m_items[index].pack);
-            std::vector<std::size_t> disabled;
-            for (std::size_t s = 0; s < kSlotCount; ++s)
+            const auto i = entry.first;
+            selected[i] = !needs_consent(i);
+            if (selected[i] && IsQuickReady(i))
             {
-                if (!slots[s])
-                {
-                    continue;
-                }
-                for (const std::size_t other : m_slot_items[s])
-                {
-                    if (other != index && m_active[other] && !m_items[other].enabled)
-                    {
-                        disabled.push_back(other);
-                    }
-                }
-            }
-            for (const std::size_t other : disabled)
-            {
-                if (m_active[other])
-                {
-                    disabled_any = true;
-                    SetActive(other, false, notify);
-                }
+                ready.push_back(i);
             }
         }
-        SetActive(index, true, notify);
-        return disabled_any;
+        for (std::size_t p = 0; p < ready.size(); ++p)
+        {
+            const auto i = ready[p];
+            if (CanEnable(i) && enable_item(i))
+            {
+                OnEnabled(i,
+                          [&](std::size_t dep)
+                          {
+                              if (selected[dep])
+                              {
+                                  ready.push_back(dep);
+                              }
+                          });
+            }
+        }
+        std::vector<std::pair<std::size_t, bool>> unresolved;
+        std::ranges::copy_if(pending, std::back_inserter(unresolved),
+                             [&](const auto& entry) { return !m_active[entry.first]; });
+        return unresolved;
     }
 
     [[nodiscard]] std::optional<std::string> DescribeFailure(std::size_t index)
     {
-        if (!m_items[index].pack.mod)
-        {
-            return std::nullopt;
-        }
         if (const auto earlier = FirstActiveDeclarer(index, 0U, index))
         {
             return std::format("{} is incompatible with {}", m_items[*earlier].pack.id,
                                m_items[index].pack.id);
         }
         const auto& mod = m_items[index];
-        for (const auto& dep : mod.pack.mod->dependencies)
+        for (const auto& dep : mod.pack.order.dependencies)
         {
             const auto found = m_index_by_id.find(dep.id);
             const bool is_self = dep.id == mod.pack.id;
@@ -381,7 +377,7 @@ public:
     }
 
 private:
-    void IndexDependencies(std::size_t i, const Manifest& manifest)
+    void IndexDependencies(std::size_t i, const ModOrder& manifest)
     {
         for (const auto& dep : manifest.dependencies)
         {
@@ -459,82 +455,6 @@ private:
         {
             ++m_active_ordered_dependents[dep];
         }
-    }
-
-    void AddSlotOccupancy(std::size_t index)
-    {
-        const auto slots = PackSlots(m_items[index].pack);
-        for (std::size_t s = 0; s < kSlotCount; ++s)
-        {
-            if (slots[s])
-            {
-                m_slot_items[s].push_back(index);
-            }
-        }
-    }
-
-    void RemoveSlotOccupancy(std::size_t index)
-    {
-        const auto slots = PackSlots(m_items[index].pack);
-        for (std::size_t s = 0; s < kSlotCount; ++s)
-        {
-            if (!slots[s])
-            {
-                continue;
-            }
-            auto& holders = m_slot_items[s];
-            std::erase(holders, index);
-        }
-    }
-
-    template <class NotifyFn> void SetActive(std::size_t index, bool enabled, NotifyFn&& notify)
-    {
-        const bool was_enabled = m_active[index] != 0U;
-        if (was_enabled == enabled)
-        {
-            return;
-        }
-        m_active[index] = enabled ? 1U : 0U;
-        if (enabled)
-        {
-            AddSlotOccupancy(index);
-            m_req_dependents.ForEach(index,
-                                     [&](std::size_t dep)
-                                     {
-                                         if (--m_missing_req[dep] == 0U)
-                                         {
-                                             notify(dep);
-                                         }
-                                     });
-            m_incompat_peers.ForEach(index, [&](std::size_t peer) { ++m_incompat_count[peer]; });
-            m_ordered_dependents.ForEach(index,
-                                         [&](std::size_t dep) { ++m_active_ordered_deps[dep]; });
-            m_ordered_deps.ForEach(index,
-                                   [&](std::size_t pre) { ++m_active_ordered_dependents[pre]; });
-            return;
-        }
-        RemoveSlotOccupancy(index);
-        m_req_dependents.ForEach(index, [&](std::size_t dep) { ++m_missing_req[dep]; });
-        m_incompat_peers.ForEach(index,
-                                 [&](std::size_t peer)
-                                 {
-                                     if (--m_incompat_count[peer] == 0U)
-                                     {
-                                         notify(peer);
-                                     }
-                                 });
-        m_ordered_dependents.ForEach(index,
-                                     [&](std::size_t dep)
-                                     {
-                                         --m_active_ordered_deps[dep];
-                                         notify(dep);
-                                     });
-        m_ordered_deps.ForEach(index,
-                               [&](std::size_t pre)
-                               {
-                                   --m_active_ordered_dependents[pre];
-                                   notify(pre);
-                               });
     }
 
     [[nodiscard]] std::optional<std::size_t>
@@ -622,7 +542,6 @@ private:
 
     std::span<const InstalledMod> m_items;
     ankerl::unordered_dense::map<std::string_view, std::size_t> m_index_by_id;
-    std::array<std::vector<std::size_t>, kSlotCount> m_slot_items;
     std::vector<std::uint8_t> m_active;
     std::vector<std::size_t> m_missing_req;
     std::vector<std::size_t> m_incompat_count;
@@ -644,6 +563,7 @@ private:
 struct ModManager::Impl
 {
     std::vector<InstalledMod> items;
+    runtime::SkinImages images;
     std::filesystem::path directory;
     std::filesystem::path selection;
     std::filesystem::path consent_file;
@@ -663,6 +583,10 @@ struct ModManager::Impl
     bool unrestricted_mods = false;
     bool vanilla = false;
     bool hardcore = false;
+
+    bool ApplyUiAssets(std::span<const std::size_t> order, runtime::IModLocalization* localization);
+    bool ApplySelection(std::span<const std::size_t> order, runtime::IModLocalization* localization,
+                        Settings& settings, LaunchOverrides& overrides);
 };
 
 ModManager::ModManager() : m_impl(std::make_unique<Impl>()) {}
@@ -798,8 +722,12 @@ ModManager::~ModManager()
         (void)ApplyBrightmapRules({});
     }
     if (m_localization != nullptr &&
-        std::ranges::any_of(m_impl->items, [](const auto& item)
-                            { return item.enabled && !item.pack.localization.empty(); }))
+        std::ranges::any_of(m_impl->items,
+                            [](const auto& item)
+                            {
+                                return item.enabled && (!item.pack.localization.empty() ||
+                                                        !item.pack.ui.fonts.Empty());
+                            }))
     {
         (void)m_localization->ApplyModCatalog({});
     }
@@ -1014,8 +942,13 @@ bool ModManager::Install(std::string_view id, std::span<const std::uint8_t> byte
     {
         m_impl->start_pending = true;
     }
+    const bool refresh_ui = existing->enabled && (!existing->pack.ui.Empty() || !pack->ui.Empty());
     existing->pack = std::move(*pack);
     existing->started = false;
+    if (refresh_ui)
+    {
+        (void)m_impl->ApplyUiAssets(LoadOrder(), m_localization.get());
+    }
     m_impl->has_scripts = std::ranges::any_of(m_impl->items, [](const auto& mod)
                                               { return mod.enabled && !mod.pack.scripts.empty(); });
     if (!m_impl->selection.empty())
@@ -1037,7 +970,11 @@ bool ModManager::Remove(std::string_view id, Settings& settings, LaunchOverrides
     {
         if (it->enabled)
         {
-            (void)Change(static_cast<std::size_t>(it - m_impl->items.begin()), settings, overrides);
+            const auto index = static_cast<std::size_t>(it - m_impl->items.begin());
+            if (!DependenciesAllow(index) || !SetEnabled(index, false, settings, overrides))
+            {
+                return false;
+            }
         }
         const auto path = it->pack.source_path;
         std::error_code ec;
@@ -1083,6 +1020,39 @@ std::set<std::string> ParseOptedOutIDs(const std::set<std::string>& saved)
     return opted_out;
 }
 
+// Only expand deliberately selected roots. Saved selections still have to match
+// their individual payload digests, including scripts and native plugins.
+void ExpandRequired(const std::vector<InstalledMod>& items, std::set<std::string>& requested)
+{
+    if (requested.empty())
+    {
+        return;
+    }
+    ankerl::unordered_dense::map<std::string_view, const ModOrder*> orders;
+    for (const auto& item : items)
+    {
+        orders.emplace(item.pack.id, &item.pack.order);
+    }
+    std::vector<std::string_view> work(requested.begin(), requested.end());
+    while (!work.empty())
+    {
+        const auto it = orders.find(work.back());
+        work.pop_back();
+        if (it == orders.end())
+        {
+            continue;
+        }
+        for (const auto& dep : it->second->dependencies)
+        {
+            if ((dep.kind == DependencyKind::Required || dep.kind == DependencyKind::Unordered) &&
+                requested.insert(dep.id).second)
+            {
+                work.push_back(dep.id);
+            }
+        }
+    }
+}
+
 void PartitionActivationCandidates(const auto& items, const std::set<std::string>& saved,
                                    const std::set<std::string>& opted_out, bool allow_defaults,
                                    std::set<std::string>& requested,
@@ -1105,145 +1075,10 @@ void PartitionActivationCandidates(const auto& items, const std::set<std::string
     }
 }
 
-namespace
-{
-template <typename NeedsConsentFn>
-void EnqueueReadySlot(std::size_t q, std::span<const std::pair<std::size_t, bool>> pending,
-                      const ActivationIndex& index, std::span<const std::uint8_t> remaining,
-                      std::vector<std::uint8_t>& in_next_wave, std::vector<std::size_t>& next_wave,
-                      NeedsConsentFn&& needs_consent)
-{
-    if (q != kNoEdge && remaining[q] && !in_next_wave[q] && !needs_consent(pending[q].first) &&
-        index.IsQuickReady(pending[q].first))
-    {
-        in_next_wave[q] = 1U;
-        next_wave.push_back(q);
-    }
-}
-
-template <typename NeedsConsentFn, typename EnableFn>
-bool StepActivationWave(const std::vector<InstalledMod>& items, ActivationIndex& index,
-                        std::span<const std::pair<std::size_t, bool>> pending,
-                        std::span<const std::size_t> pending_slot,
-                        std::span<const std::size_t> current_wave,
-                        std::vector<std::uint8_t>& remaining,
-                        std::vector<std::uint8_t>& in_next_wave,
-                        std::vector<std::size_t>& next_wave, NeedsConsentFn&& needs_consent,
-                        EnableFn&& enable_item)
-{
-    bool enabled_any = false;
-    next_wave.clear();
-    for (const std::size_t p : current_wave)
-    {
-        if (!remaining[p])
-        {
-            continue;
-        }
-        const auto [i, explicit_id] = pending[p];
-        if ((explicit_id && index.ConflictsWithActive(items[i].pack)) || needs_consent(i) ||
-            !index.CanEnable(i) || !enable_item(i))
-        {
-            continue;
-        }
-        remaining[p] = 0U;
-        enabled_any = true;
-        const bool disabled_any =
-            index.OnEnabled(i,
-                            [&](std::size_t affected_item)
-                            {
-                                EnqueueReadySlot(pending_slot[affected_item], pending, index,
-                                                 remaining, in_next_wave, next_wave, needs_consent);
-                            });
-        if (disabled_any)
-        {
-            for (std::size_t q = 0; q < pending.size(); ++q)
-            {
-                EnqueueReadySlot(q, pending, index, remaining, in_next_wave, next_wave,
-                                 needs_consent);
-            }
-        }
-    }
-    return enabled_any;
-}
-
-template <typename NeedsConsentFn, typename EnableFn>
-std::vector<std::pair<std::size_t, bool>>
-RunActivationWaves(const std::vector<InstalledMod>& items, ActivationIndex& index,
-                   std::span<const std::pair<std::size_t, bool>> pending,
-                   NeedsConsentFn&& needs_consent, EnableFn&& enable_item)
-{
-    std::vector<std::size_t> pending_slot(items.size(), kNoEdge);
-    std::vector<std::size_t> current_wave;
-    current_wave.reserve(pending.size());
-    for (std::size_t p = 0; p < pending.size(); ++p)
-    {
-        const std::size_t i = pending[p].first;
-        pending_slot[i] = p;
-        if (!needs_consent(i) && index.IsQuickReady(i))
-        {
-            current_wave.push_back(p);
-        }
-    }
-    std::vector<std::uint8_t> remaining(pending.size(), 1U);
-    std::vector<std::uint8_t> in_next_wave(pending.size(), 0U);
-    std::vector<std::size_t> next_wave;
-    while (!current_wave.empty() &&
-           StepActivationWave(items, index, pending, pending_slot, current_wave, remaining,
-                              in_next_wave, next_wave, needs_consent, enable_item))
-    {
-        std::ranges::sort(next_wave);
-        for (const std::size_t q : next_wave)
-        {
-            in_next_wave[q] = 0U;
-        }
-        current_wave.swap(next_wave);
-    }
-    std::vector<std::pair<std::size_t, bool>> unresolved;
-    unresolved.reserve(pending.size());
-    for (std::size_t p = 0; p < pending.size(); ++p)
-    {
-        if (remaining[p])
-        {
-            unresolved.push_back(pending[p]);
-        }
-    }
-    return unresolved;
-}
-
-template <typename EnableFn>
-void ActivateAutoDefaultMods(const std::vector<InstalledMod>& items, ActivationIndex& index,
-                             std::span<const std::size_t> auto_defaults, EnableFn&& enable_item)
-{
-    for (const std::size_t i : auto_defaults)
-    {
-        if (!index.ConflictsWithActive(items[i].pack) && index.CanEnable(i) && enable_item(i))
-        {
-            index.OnEnabled(i, [](std::size_t) {});
-        }
-    }
-}
-
-template <typename NeedsConsentFn>
-void LogUnresolvedFailureReasons(const std::vector<InstalledMod>& items, ActivationIndex& index,
-                                 std::span<const std::pair<std::size_t, bool>> unresolved,
-                                 NeedsConsentFn&& needs_consent)
-{
-    for (const auto& [i, explicit_id] : unresolved)
-    {
-        if (!(explicit_id && index.ConflictsWithActive(items[i].pack)) && !needs_consent(i))
-        {
-            if (const auto reason = index.DescribeFailure(i))
-            {
-                core::Log::Warn("mods", "{}", *reason);
-            }
-        }
-    }
-}
-} // namespace
-
 bool ModManager::Activate(const Options& options, Settings& settings, LaunchOverrides& overrides)
 {
     auto requested = std::set<std::string>(options.mod_ids.begin(), options.mod_ids.end());
+    ExpandRequired(m_impl->items, requested);
     const auto saved = ReadSelection(m_impl->selection);
     m_impl->opted_out = ParseOptedOutIDs(saved);
     std::vector<std::pair<std::size_t, bool>> pending;
@@ -1253,12 +1088,23 @@ bool ModManager::Activate(const Options& options, Settings& settings, LaunchOver
     ActivationIndex index(m_impl->items);
     const auto needs_consent = [this](std::size_t i) { return NeedsConsent(i); };
     const auto enable_item = [this, &settings, &overrides](std::size_t i)
-    { return Change(i, settings, overrides); };
+    { return SetEnabled(i, true, settings, overrides); };
 
-    const auto unresolved =
-        RunActivationWaves(m_impl->items, index, pending, needs_consent, enable_item);
-    ActivateAutoDefaultMods(m_impl->items, index, auto_defaults, enable_item);
-    LogUnresolvedFailureReasons(m_impl->items, index, unresolved, needs_consent);
+    const auto unresolved = index.ActivatePending(pending, needs_consent, enable_item);
+    for (const auto i : auto_defaults)
+    {
+        if (index.CanEnable(i) && enable_item(i))
+        {
+            index.OnEnabled(i, [](std::size_t) {});
+        }
+    }
+    for (const auto& entry : unresolved)
+    {
+        if (const auto reason = index.DescribeFailure(entry.first))
+        {
+            core::Log::Warn("mods", "{}", *reason);
+        }
+    }
     if (!ReportUnresolved(unresolved))
     {
         return false;
@@ -1278,12 +1124,6 @@ bool ModManager::ReportUnresolved(std::span<const std::pair<std::size_t, bool>> 
         {
             const auto [i, explicit_id] = entry;
             const auto& pack = m_impl->items[i].pack;
-            if (explicit_id && ConflictsWithActive(pack))
-            {
-                core::Log::Error("mods", "Conflicting theme, video profile or localization: {}",
-                                 pack.id);
-                return false;
-            }
             core::Log::Warn("mods", "Could not enable {}{}", pack.id,
                             NeedsConsent(i) ? ": Game internals need consent under Gameplay > Mods"
                                             : "");
@@ -1291,23 +1131,57 @@ bool ModManager::ReportUnresolved(std::span<const std::pair<std::size_t, bool>> 
         });
 }
 
-bool ModManager::ConflictsWithActive(const ModPack& pack) const
+bool ModManager::EnableDependencies(std::size_t index, Settings& settings,
+                                    LaunchOverrides& overrides)
 {
-    return std::ranges::any_of(m_impl->items, [&](const auto& other)
-                               { return other.enabled && SameSlot(pack, other.pack); });
+    const auto& items = m_impl->items;
+    std::set<std::string> requested{items[index].pack.id};
+    ExpandRequired(items, requested);
+    std::vector<std::pair<std::size_t, bool>> pending;
+    for (std::size_t i = 0; i < items.size(); ++i)
+    {
+        if (requested.erase(items[i].pack.id) != 0 && !items[i].enabled)
+        {
+            pending.emplace_back(i, true);
+        }
+    }
+    if (!requested.empty())
+    {
+        return false;
+    }
+    ActivationIndex graph(items);
+    std::vector<std::size_t> enabled;
+    auto unresolved = graph.ActivatePending(
+        pending, [this](std::size_t i) { return NeedsConsent(i); },
+        [&](std::size_t i)
+        {
+            if (!SetEnabled(i, true, settings, overrides))
+            {
+                return false;
+            }
+            enabled.push_back(i);
+            return true;
+        });
+    if (unresolved.empty())
+    {
+        return true;
+    }
+    for (auto it = enabled.rbegin(); it != enabled.rend(); ++it)
+    {
+        (void)SetEnabled(*it, false, settings, overrides);
+    }
+    return false;
 }
 
 bool ModManager::DependenciesAllow(std::size_t index) const
 {
-    const auto& target = m_impl->items[index];
     std::vector<modding::Node> nodes;
     for (std::size_t i = 0; i < m_impl->items.size(); ++i)
     {
         const auto& item = m_impl->items[i];
-        const bool displaced = !target.enabled && item.enabled && SameSlot(target.pack, item.pack);
-        if (item.pack.mod && !displaced && item.enabled != (i == index))
+        if (item.enabled != (i == index))
         {
-            nodes.push_back({item.pack.id, &*item.pack.mod});
+            nodes.push_back({item.pack.id, &item.pack.order});
         }
     }
     const auto order = modding::LoadOrder(nodes);
@@ -1325,9 +1199,9 @@ std::vector<std::size_t> ModManager::LoadOrder() const
     for (std::size_t i = 0; i < m_impl->items.size(); ++i)
     {
         const auto& item = m_impl->items[i];
-        if (item.enabled && item.pack.mod)
+        if (item.enabled)
         {
-            nodes.push_back({item.pack.id, &*item.pack.mod});
+            nodes.push_back({item.pack.id, &item.pack.order});
             indices.push_back(i);
         }
     }
@@ -1486,47 +1360,48 @@ bool ModManager::LoadNativePlugin(const ModPack& pack)
     return true;
 }
 
-std::vector<std::filesystem::path> ModManager::SessionMediaPaths() const
+const runtime::SkinImages& ModManager::SkinImages() const noexcept
 {
-    return EnabledPaths(m_impl->items, &ModPack::session_media);
-}
-
-std::vector<std::filesystem::path> ModManager::TexturePackPaths() const
-{
-    return EnabledPaths(m_impl->items, &ModPack::textures);
+    return m_impl->images;
 }
 
 namespace
 {
-std::vector<std::size_t> ActivePayloadOrder(const std::vector<InstalledMod>& items,
-                                            const std::vector<std::size_t>& script_order)
+std::vector<std::filesystem::path> MountPaths(const ModManager& manager, bool textures_only)
 {
-    std::vector<std::size_t> order;
-    order.reserve(items.size());
-    for (std::size_t i = 0U; i < items.size(); ++i)
+    std::vector<std::filesystem::path> paths;
+    for (const auto i : manager.LoadOrder())
     {
-        if (items[i].enabled && !items[i].pack.mod)
+        const auto& pack = manager.Items()[i].pack;
+        if (!pack.source_path.empty() && (textures_only ? pack.textures : pack.HasPayload()))
         {
-            order.push_back(i);
+            paths.push_back(pack.source_path);
         }
     }
-    for (const std::size_t idx : script_order)
-    {
-        order.push_back(idx);
-    }
-    return order;
+    return paths;
 }
 
-bool ApplyLayeredVisualAndLocalization(
-    const std::vector<InstalledMod>& items, const std::vector<std::size_t>& order,
-    const std::shared_ptr<runtime::IModLocalization>& localization, bool allow_scaling)
+} // namespace
+
+std::vector<std::filesystem::path> ModManager::SessionMediaPaths() const
+{
+    return MountPaths(*this, false);
+}
+
+std::vector<std::filesystem::path> ModManager::TexturePackPaths() const
+{
+    return MountPaths(*this, true);
+}
+
+namespace
+{
+bool ApplyLayeredVisuals(const std::vector<InstalledMod>& items, std::span<const std::size_t> order,
+                         bool allow_scaling)
 {
     const ModPack* active_theme = nullptr;
     const ModPack* active_ui_layout = nullptr;
     const ModPack* active_scaling = nullptr;
     const ModPack* active_brightmaps = nullptr;
-    const ModPack* active_loc = nullptr;
-    runtime::OutlineFontSet outline_fonts{};
     for (const std::size_t idx : order)
     {
         const auto& pack = items[idx].pack;
@@ -1546,18 +1421,6 @@ bool ApplyLayeredVisualAndLocalization(
         {
             active_brightmaps = &pack;
         }
-        if (!pack.localization.empty())
-        {
-            active_loc = &pack;
-        }
-        if (!pack.font_ui_ttf.empty())
-        {
-            outline_fonts.regular = pack.font_ui_ttf;
-        }
-        if (!pack.font_ui_bold_ttf.empty())
-        {
-            outline_fonts.bold = pack.font_ui_bold_ttf;
-        }
     }
     if (!runtime::ApplyModThemeUi(active_theme != nullptr ? std::string_view(active_theme->theme)
                                                           : std::string_view{}))
@@ -1576,31 +1439,64 @@ bool ApplyLayeredVisualAndLocalization(
     {
         return false;
     }
-    const bool brightmaps_ok =
-        active_brightmaps != nullptr
-            ? ApplyBrightmapRules(active_brightmaps->brightmaps, active_brightmaps->brightmap_rules,
-                                  active_brightmaps->mapping)
-            : ApplyBrightmapRules({});
-    if (!brightmaps_ok)
-    {
-        return false;
-    }
-    if (localization == nullptr)
-    {
-        return true;
-    }
-    if (active_loc != nullptr)
-    {
-        return localization->ApplyModCatalog(active_loc->localization, active_loc->font_hex, {},
-                                             outline_fonts);
-    }
-    const bool cleared = localization->ApplyModCatalog({});
-    localization->SetModOutlineFonts(outline_fonts);
-    return cleared;
+    return active_brightmaps != nullptr
+               ? ApplyBrightmapRules(active_brightmaps->brightmaps,
+                                     active_brightmaps->brightmap_rules, active_brightmaps->mapping)
+               : ApplyBrightmapRules({});
 }
 } // namespace
 
-bool ModManager::Change(std::size_t index, Settings& settings, LaunchOverrides& overrides)
+bool ModManager::Impl::ApplyUiAssets(std::span<const std::size_t> order,
+                                     runtime::IModLocalization* localization)
+{
+    UiAssets active;
+    const ModPack* catalog = nullptr;
+    for (const auto index : order)
+    {
+        const auto& pack = items[index].pack;
+        active.Overlay(pack.ui);
+        if (!pack.localization.empty() || !pack.localization_tables.empty())
+        {
+            catalog = &pack;
+        }
+    }
+    if (localization)
+    {
+        const ModPack empty;
+        const auto& loc = catalog ? *catalog : empty;
+        if (!localization->ApplyModCatalog(loc.localization, loc.font_hex, loc.localization_tables,
+                                           std::move(active.fonts)))
+        {
+            return false;
+        }
+    }
+    images = std::move(active.images);
+    return true;
+}
+
+bool ModManager::Impl::ApplySelection(std::span<const std::size_t> order,
+                                      runtime::IModLocalization* localization, Settings& settings,
+                                      LaunchOverrides& overrides)
+{
+    if (!ApplyLayeredVisuals(items, order, !vanilla && !hardcore) ||
+        !ApplyUiAssets(order, localization))
+    {
+        return false;
+    }
+    profile.Disable(settings, overrides);
+    for (const auto i : std::views::reverse(order))
+    {
+        const auto& data = items[i].pack.profile;
+        if (!data.empty())
+        {
+            return profile.Enable(data, settings, overrides);
+        }
+    }
+    return true;
+}
+
+bool ModManager::SetEnabled(std::size_t index, bool enabled, Settings& settings,
+                            LaunchOverrides& overrides)
 {
     auto& item = m_impl->items[index];
     const auto& pack = item.pack;
@@ -1610,81 +1506,25 @@ bool ModManager::Change(std::size_t index, Settings& settings, LaunchOverrides& 
     {
         return false;
     }
-    std::vector<std::size_t> displaced;
-    if (!item.enabled && HasSlot(pack))
+    if (item.enabled == enabled)
     {
-        for (std::size_t i = 0U; i < m_impl->items.size(); ++i)
-        {
-            if (i != index && m_impl->items[i].enabled && SameSlot(pack, m_impl->items[i].pack))
-            {
-                m_impl->items[i].enabled = false;
-                displaced.push_back(i);
-            }
-        }
+        return true;
     }
-    const bool prev_enabled = item.enabled;
-    item.enabled = !prev_enabled;
-
-    const auto order = ActivePayloadOrder(m_impl->items, LoadOrder());
-    const ModPack* active_profile = nullptr;
-    for (const std::size_t idx : order)
+    item.enabled = enabled;
+    if (!m_impl->ApplySelection(LoadOrder(), m_localization.get(), settings, overrides) ||
+        (item.enabled && pack.native && !LoadNativePlugin(pack)))
     {
-        if (!m_impl->items[idx].pack.profile.empty())
-        {
-            active_profile = &m_impl->items[idx].pack;
-        }
-    }
-    bool applied_ok =
-        ApplyLayeredVisualAndLocalization(m_impl->items, order, m_localization, allow_scaling);
-    if (applied_ok)
-    {
-        m_impl->profile.Disable(settings, overrides);
-        if (active_profile != nullptr)
-        {
-            applied_ok = m_impl->profile.Enable(active_profile->profile, settings, overrides);
-        }
-    }
-    if (applied_ok && item.enabled && pack.native)
-    {
-        applied_ok = LoadNativePlugin(pack);
-    }
-    if (!applied_ok)
-    {
-        item.enabled = prev_enabled;
-        for (const std::size_t i : displaced)
-        {
-            m_impl->items[i].enabled = true;
-        }
-        const auto rollback_order = ActivePayloadOrder(m_impl->items, LoadOrder());
-        (void)ApplyLayeredVisualAndLocalization(m_impl->items, rollback_order, m_localization,
-                                                allow_scaling);
-        m_impl->profile.Disable(settings, overrides);
-        for (const std::size_t idx : rollback_order)
-        {
-            if (!m_impl->items[idx].pack.profile.empty())
-            {
-                (void)m_impl->profile.Enable(m_impl->items[idx].pack.profile, settings, overrides);
-            }
-        }
+        item.enabled = !enabled;
+        (void)m_impl->ApplySelection(LoadOrder(), m_localization.get(), settings, overrides);
         return false;
     }
-
-    // Displaced packs keep their callbacks until the new selection has committed.
-    const auto refresh = [this](InstalledMod& changed)
+    if (!item.enabled)
     {
-        if (!changed.enabled)
-        {
-            m_impl->native_mods.erase(changed.pack.id);
-        }
-        changed.started = false;
-        m_impl->start_pending = m_impl->start_pending || !changed.pack.scripts.empty();
-    };
-    refresh(item);
-    for (const std::size_t i : displaced)
-    {
-        refresh(m_impl->items[i]);
+        m_impl->native_mods.erase(item.pack.id);
     }
-    if (item.enabled && displaced.empty())
+    item.started = false;
+    m_impl->start_pending = m_impl->start_pending || !item.pack.scripts.empty();
+    if (item.enabled)
     {
         m_impl->has_scripts = m_impl->has_scripts || !pack.scripts.empty();
     }
@@ -1768,12 +1608,23 @@ bool ModManager::SaveSelection() const
 
 bool ModManager::Toggle(std::size_t index, Settings& settings, LaunchOverrides& overrides)
 {
-    if (index >= m_impl->items.size() || (!m_impl->items[index].enabled && NeedsConsent(index)) ||
-        !DependenciesAllow(index) || !Change(index, settings, overrides))
+    if (index >= m_impl->items.size())
     {
         return false;
     }
     const auto& item = m_impl->items[index];
+    if (!item.enabled && !item.pack.order.dependencies.empty())
+    {
+        if (!EnableDependencies(index, settings, overrides))
+        {
+            return false;
+        }
+    }
+    else if ((!item.enabled && NeedsConsent(index)) || !DependenciesAllow(index) ||
+             !SetEnabled(index, !item.enabled, settings, overrides))
+    {
+        return false;
+    }
     if (IsDefaultAutoEnableEligible(item.pack))
     {
         if (item.enabled)

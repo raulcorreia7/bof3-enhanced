@@ -265,6 +265,7 @@ public:
         float scale = 1.0F;
         stbtt_fontinfo font_info{};
         Rml::FontMetrics metrics{};
+        const FontSource* original = nullptr;
         bool loaded_font = false;
     };
 
@@ -274,9 +275,9 @@ public:
                             std::string_view family, Rml::Style::FontStyle style,
                             Rml::Style::FontWeight weight, bool fallback_face = false);
     bool RegisterBitmapFontHex(std::string_view hex_data, std::string_view key = "custom-hex");
-    void SetLocalizationFallbackFonts(std::span<const std::uint8_t> regular_ttf,
-                                      std::span<const std::uint8_t> bold_ttf,
-                                      std::vector<core::i18n::BitmapFont> bitmap_fonts);
+    void SetLocalizationFonts(std::span<const std::uint8_t> regular_ttf,
+                              std::span<const std::uint8_t> bold_ttf,
+                              std::vector<core::i18n::BitmapFont> bitmap_fonts);
 
     bool LoadFontFace(const Rml::String& file_name, int, bool fallback_face,
                       Rml::Style::FontWeight weight) override;
@@ -334,6 +335,8 @@ private:
 
     OverlayFileLoader m_file_loader{};
     std::vector<std::unique_ptr<FontSource>> m_registered_fonts;
+    std::unique_ptr<FontSource> m_regular_override;
+    std::unique_ptr<FontSource> m_bold_override;
     std::vector<std::unique_ptr<FontSource>> m_fallback_fonts;
     std::vector<BitmapFallbackSource> m_bitmap_fallbacks;
     std::uint64_t m_next_face_handle = 1U;

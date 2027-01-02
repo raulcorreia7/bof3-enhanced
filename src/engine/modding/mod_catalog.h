@@ -2,6 +2,8 @@
 
 #include "engine/assets/pack_archive.h"
 #include "engine/modding/script/manifest.h"
+#include "sdk/runtime/mod_ui.h"
+#include "sdk/runtime/ui_skin.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -15,6 +17,17 @@
 
 namespace modding
 {
+struct UiAssets
+{
+    runtime::OutlineFontSet fonts;
+    runtime::SkinImages images;
+    std::string digest;
+
+    [[nodiscard]] bool Empty() const noexcept { return fonts.Empty() && images.empty(); }
+
+    void Overlay(const UiAssets& layer);
+};
+
 struct ModPack
 {
     std::string id;
@@ -26,8 +39,7 @@ struct ModPack
     std::string localization;
     std::vector<std::string> localization_tables;
     std::string font_hex;
-    std::vector<std::uint8_t> font_ui_ttf;
-    std::vector<std::uint8_t> font_ui_bold_ttf;
+    UiAssets ui;
     std::string ui_layout;
     std::string scaling_rules;
     std::string brightmaps;
@@ -41,11 +53,13 @@ struct ModPack
     bool movie = false;
     bool media = false;
     std::string texture_digest;
+    ModOrder order;
     std::optional<modding::Manifest> mod;
     std::optional<modding::NativePluginSpec> native;
     std::filesystem::path source_path;
     bool from_archive = false;
     bool session_media = false;
+    [[nodiscard]] bool HasPayload() const noexcept;
     std::map<std::string, std::string> scripts;
     std::string manifest_text;
 };
@@ -73,8 +87,8 @@ ReadPackAsset(const ModPack& pack, std::string_view rel_path,
 [[nodiscard]] std::vector<ModPack> ReadBundleFile(const std::filesystem::path& path);
 [[nodiscard]] bool CanAddMod(const std::filesystem::path& directory, std::string_view id);
 
-// Reads one payload per pack without executing scripts or applying settings.
-// Duplicate IDs are omitted so a filename cannot decide which mod is enabled.
+// Reads each mod and its declared and implicit assets without executing scripts or applying
+// settings. Duplicate IDs are omitted so a filename cannot decide which mod is enabled.
 [[nodiscard]] std::vector<ModPack> DiscoverMods(const std::filesystem::path& directory,
                                                 bool development = false);
 } // namespace modding

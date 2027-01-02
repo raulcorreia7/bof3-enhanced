@@ -139,8 +139,27 @@ void OpenConfigFolder(OverlayState& ov)
     }
 }
 
+static void ReleaseSkin(OverlayState& ov)
+{
+    if (ov.rml_texture_bridge)
+    {
+        ov.rml_texture_bridge->SetBakedSkin(nullptr);
+    }
+    ov.rml_bound_skin = nullptr;
+    ov.skin_atlas.Release(ov.active_backend);
+    ov.skin_images.clear();
+}
+
 void EnsureSkinAtlasLoaded(OverlayState& ov)
 {
+    static const runtime::SkinImages empty;
+    const auto& active =
+        !ov.cfg.host.vanilla && ov.cfg.mods.skin_images ? ov.cfg.mods.skin_images() : empty;
+    if (ov.skin_images != active)
+    {
+        ReleaseSkin(ov);
+        ov.skin_images = active;
+    }
     ov.skin_idle_sec = 0.0F;
     if (ov.skin_atlas.Loaded() || ov.skin_atlas.Attempted())
     {
@@ -155,7 +174,8 @@ void EnsureSkinAtlasLoaded(OverlayState& ov)
         .read_file = ov.cfg.host.disc != nullptr ? &ReadDiscFileForSkin : nullptr,
     };
     (void)ov.skin_atlas.EnsureLoaded(ov.active_backend, disc_reader, provider,
-                                     base.empty() ? std::filesystem::path{} : (base / "cache"));
+                                     base.empty() ? std::filesystem::path{} : (base / "cache"),
+                                     ov.skin_images);
 }
 
 void TickSkinIdleEviction(OverlayState& ov, float dt_sec)
@@ -178,12 +198,7 @@ void TickSkinIdleEviction(OverlayState& ov, float dt_sec)
     ov.skin_idle_sec += dt_sec;
     if (ov.skin_idle_sec >= kSkinIdleReleaseSec)
     {
-        if (ov.rml_texture_bridge)
-        {
-            ov.rml_texture_bridge->SetBakedSkin(nullptr);
-        }
-        ov.rml_bound_skin = nullptr;
-        ov.skin_atlas.Release(ov.active_backend);
+        ReleaseSkin(ov);
         ov.skin_idle_sec = 0.0F;
     }
 }
@@ -242,7 +257,11 @@ void PlayUISfx(OverlayState& ov, runtime::SkinSfxID id)
 ui::UITheme ActiveTheme(const OverlayState& ov)
 {
     const Settings* st = ov.cfg.host.settings;
-    const int mode = st != nullptr ? st->ui_font : 0;
+    const bool outline =
+        !ov.cfg.host.vanilla && (!ov.localization.ResolveOutlineFontRegular().empty() ||
+                                 !ov.localization.ResolveOutlineFontBold().empty());
+    const int mode =
+        outline ? static_cast<int>(ui::UIFontMode::Modern) : (st != nullptr ? st->ui_font : 0);
     const auto font_mode = (mode >= 0 && mode <= static_cast<int>(ui::UIFontMode::GameHQ))
                                ? static_cast<ui::UIFontMode>(mode)
                                : ui::UIFontMode::Game;

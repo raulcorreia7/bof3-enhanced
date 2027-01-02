@@ -31,6 +31,7 @@ struct TextRun
 [[nodiscard]] std::optional<std::vector<TextRun>>
 TranslateRuns(TextForm form, std::span<const std::uint8_t> bytes, std::string_view translation);
 
+[[nodiscard]] std::string_view NativeGlyphMark(std::uint8_t code) noexcept;
 [[nodiscard]] std::optional<std::string> DecodeText(TextForm form,
                                                     std::span<const std::uint8_t> bytes);
 [[nodiscard]] bool SameTextControls(std::string_view original, std::string_view translated);

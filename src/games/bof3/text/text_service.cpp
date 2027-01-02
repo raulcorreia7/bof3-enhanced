@@ -48,6 +48,8 @@ public:
 
     void Reset(runtime::TextOutputApi api) noexcept { m_api = api; }
 
+    [[nodiscard]] bool HasOutline() const override { return m_api.HasOutline(); }
+
     [[nodiscard]] bool Contains(std::string_view prefix) const override
     {
         return m_api.Contains(prefix);
@@ -78,7 +80,7 @@ bool HasRegionText(const runtime::TextOutputApi* output, std::string_view serial
     {
         return false;
     }
-    if (output->Contains("game."))
+    if (output->HasOutline() || output->Contains("game."))
     {
         return true;
     }
@@ -270,11 +272,12 @@ int TextEvent(TextPresentation* presentation, int id, std::va_list args)
     const int palette = va_arg(args, int);
     const auto* cell = presentation->Find(va_arg(args, const std::uint8_t*), style);
     const int layer = va_arg(args, int);
+    const TextPosition position{x, y, glyph, style, palette, layer};
     if (cell == nullptr)
     {
-        return 0;
+        return presentation->DrawGlyph(position);
     }
-    return cell->text.empty() || presentation->Draw(*cell, {x, y, glyph, style, palette, layer});
+    return cell->text.empty() || presentation->Draw(*cell, position);
 }
 
 std::unique_ptr<Service> s_service;

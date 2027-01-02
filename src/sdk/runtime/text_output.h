@@ -34,6 +34,13 @@ struct TextOutputApi
     bool (*draw)(void* ctx, const char* text, std::size_t text_len, int x, int y, int width,
                  int height, int palette) noexcept = nullptr;
 
+    bool (*has_outline)(const void* ctx) noexcept = nullptr;
+
+    [[nodiscard]] bool HasOutline() const noexcept
+    {
+        return struct_size >= sizeof(TextOutputApi) && has_outline && has_outline(ctx);
+    }
+
     [[nodiscard]] bool Contains(std::string_view prefix) const noexcept
     {
         return contains != nullptr && contains(ctx, prefix.data(), prefix.size());
@@ -63,6 +70,9 @@ class TextOutput
 {
 public:
     virtual ~TextOutput() = default;
+
+    [[nodiscard]] virtual bool HasOutline() const { return false; }
+
     [[nodiscard]] virtual bool Contains(std::string_view prefix) const = 0;
     [[nodiscard]] virtual std::string_view Lookup(std::string_view key) const = 0;
     [[nodiscard]] virtual TextCluster MeasureNext(std::string_view text) const = 0;
@@ -111,6 +121,8 @@ public:
                                                                  : std::string_view{},
                                                  x, y, width, height, palette);
         },
+        .has_outline = [](const void* ctx) noexcept
+        { return ctx != nullptr && static_cast<const TextOutput*>(ctx)->HasOutline(); },
     };
 }
 

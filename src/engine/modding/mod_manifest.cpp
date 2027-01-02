@@ -16,6 +16,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <tuple>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -108,35 +109,6 @@ std::optional<std::vector<std::string>> Strings(const toml::table& table, std::s
     return values;
 }
 
-bool ReadDependencies(const toml::table& root, Manifest& manifest)
-{
-    constexpr std::string_view kPrefixes = "?!~";
-    constexpr std::array kKinds{DependencyKind::Optional, DependencyKind::Incompatible,
-                                DependencyKind::Unordered};
-    const auto entries = Strings(root, "dependencies");
-    if (!entries)
-    {
-        return false;
-    }
-    for (std::string_view entry : *entries)
-    {
-        Dependency dependency;
-        if (entry.size() > 2 && entry[1] == ' ' && kPrefixes.contains(entry[0]))
-        {
-            dependency.kind = kKinds.at(kPrefixes.find(entry[0]));
-            entry.remove_prefix(2);
-        }
-        if (!Name(entry, "-") || std::ranges::find(manifest.dependencies, entry, &Dependency::id) !=
-                                     manifest.dependencies.end())
-        {
-            return false;
-        }
-        dependency.id = entry;
-        manifest.dependencies.push_back(std::move(dependency));
-    }
-    return true;
-}
-
 bool ReadInternals(const toml::table& root, Manifest& manifest)
 {
     auto paths = Strings(root, "internals");
@@ -203,6 +175,44 @@ std::optional<int> Integer(const toml::table& table, std::string_view key)
         return std::nullopt;
     }
     return static_cast<int>(*value);
+}
+
+bool ReadDependencies(const toml::table& root, ModOrder& manifest)
+{
+    if (root.contains("priority"))
+    {
+        const auto value = Integer(root, "priority");
+        if (!value)
+        {
+            return false;
+        }
+        manifest.priority = *value;
+    }
+    constexpr std::string_view kPrefixes = "?!~";
+    constexpr std::array kKinds{DependencyKind::Optional, DependencyKind::Incompatible,
+                                DependencyKind::Unordered};
+    const auto entries = Strings(root, "dependencies");
+    if (!entries)
+    {
+        return false;
+    }
+    for (std::string_view entry : *entries)
+    {
+        Dependency dependency;
+        if (entry.size() > 2 && entry[1] == ' ' && kPrefixes.contains(entry[0]))
+        {
+            dependency.kind = kKinds.at(kPrefixes.find(entry[0]));
+            entry.remove_prefix(2);
+        }
+        if (!Name(entry, "-") || std::ranges::find(manifest.dependencies, entry, &Dependency::id) !=
+                                     manifest.dependencies.end())
+        {
+            return false;
+        }
+        dependency.id = entry;
+        manifest.dependencies.push_back(std::move(dependency));
+    }
+    return true;
 }
 
 bool ReadBool(const toml::table& table, Setting& setting)
@@ -482,14 +492,14 @@ bool OptionalText(const toml::table& root, std::string_view key, std::optional<s
 
 bool KnownKeys(const toml::table& root)
 {
-    constexpr std::array<std::string_view, 31> kKeys{
+    constexpr std::array<std::string_view, 32> kKeys{
         "schema",       "api_version",     "id",        "name",          "description",
         "api",          "scripts",         "internals", "version",       "dependencies",
         "settings",     "capabilities",    "author",    "category",      "min_engine_version",
         "heap_mb",      "interrupts",      "native",    "theme",         "profile",
         "localization", "emblem",          "font",      "textures",      "movie",
         "media",        "default_enabled", "ui_layout", "scaling_rules", "brightmaps",
-        "mapping"};
+        "mapping",      "priority"};
     return std::ranges::all_of(root, [&](const auto& entry)
                                { return std::ranges::contains(kKeys, entry.first.str()); });
 }
@@ -683,17 +693,13 @@ std::optional<NativePluginSpec> ReadNative(const toml::table& root)
 
 std::optional<Manifest> ReadScript(const toml::table& root)
 {
-    if (!KnownKeys(root))
-    {
-        return std::nullopt;
-    }
     Manifest manifest;
     manifest.api =
         root.contains("api") ? root["api"].value_exact<std::int64_t>().value_or(0) : kAPIRevision;
     if (manifest.api < 1 || manifest.api > kAPIRevision || !ReadInternals(root, manifest) ||
         !OptionalText(root, "version", manifest.version) ||
-        !OptionalText(root, "author", manifest.author) || !ReadDependencies(root, manifest) ||
-        !ReadCapabilities(root, manifest) || !ReadSettings(root, manifest))
+        !OptionalText(root, "author", manifest.author) || !ReadCapabilities(root, manifest) ||
+        !ReadSettings(root, manifest))
     {
         return std::nullopt;
     }
@@ -730,41 +736,6 @@ template <typename Identity> bool ReadIdentity(const toml::table& root, Identity
     out.id = std::move(*id);
     out.name = std::move(*name);
     return true;
-}
-
-bool PackShape(const toml::table& root)
-{
-    constexpr std::size_t kIdentityFieldCount = 3;
-    const bool asset = root.contains("emblem") || root.contains("font");
-    const bool textures = root.contains("textures");
-    const bool movie = root.contains("movie");
-    const bool media = root.contains("media");
-    const auto primary = static_cast<std::size_t>(root.contains("theme")) +
-                         static_cast<std::size_t>(root.contains("profile")) +
-                         static_cast<std::size_t>(root.contains("localization")) +
-                         static_cast<std::size_t>(textures) + static_cast<std::size_t>(movie);
-    const auto aux = static_cast<std::size_t>(root.contains("ui_layout")) +
-                     static_cast<std::size_t>(root.contains("scaling_rules")) +
-                     static_cast<std::size_t>(root.contains("brightmaps")) +
-                     static_cast<std::size_t>(root.contains("mapping")) +
-                     static_cast<std::size_t>(root.contains("media"));
-    const auto meta = static_cast<std::size_t>(root.contains("description")) +
-                      static_cast<std::size_t>(root.contains("version")) +
-                      static_cast<std::size_t>(root.contains("author")) +
-                      static_cast<std::size_t>(root.contains("category")) +
-                      static_cast<std::size_t>(root.contains("min_engine_version")) +
-                      static_cast<std::size_t>(root.contains("default_enabled"));
-    const bool valid_primary = (primary == 1U) ||
-                               (primary == 2U && textures && root.contains("profile")) ||
-                               (primary == 0U && aux >= 1U);
-    const auto count = kIdentityFieldCount + meta + primary + aux + static_cast<std::size_t>(asset);
-    return valid_primary && root.size() == count &&
-           (!root.contains("emblem") || root.contains("theme")) &&
-           (!root.contains("font") || root.contains("localization")) &&
-           (!textures || (root["textures"].value_exact<bool>() == true && !root.contains("theme") &&
-                          !root.contains("localization") && !asset)) &&
-           (!movie || root["movie"].value_exact<bool>() == true) &&
-           (!media || root["media"].value_exact<bool>() == true);
 }
 
 bool BundleShape(const toml::table& root)
@@ -901,30 +872,6 @@ bool ReadHybridPayload(const toml::table& root, PackManifest& pack)
            ReadOptionalTrueFlag(root, "media", pack.media);
 }
 
-bool ReadPackPayload(const toml::table& root, PackManifest& pack)
-{
-    if (pack.native)
-    {
-        return KnownKeys(root) && !root.contains("capabilities") && !root.contains("internals") &&
-               !root.contains("dependencies") && !root.contains("settings") &&
-               !root.contains("heap_mb") && !root.contains("interrupts") &&
-               ReadHybridPayload(root, pack);
-    }
-    const bool payload = OptionalSafePath(root, "theme", pack.theme) &&
-                         OptionalSafePath(root, "profile", pack.profile) &&
-                         OptionalSafePath(root, "localization", pack.localization) &&
-                         OptionalSafePath(root, "emblem", pack.emblem) &&
-                         OptionalSafePath(root, "font", pack.font);
-    if (!payload || !PackShape(root))
-    {
-        return false;
-    }
-    pack.textures = root.contains("textures");
-    pack.movie = root.contains("movie");
-    pack.media = root.contains("media");
-    return true;
-}
-
 bool ReadPackMetadata(const toml::table& root, PackManifest& pack)
 {
     return HasUnifiedSchemaVersion(root) && ReadIdentity(root, pack) &&
@@ -935,35 +882,31 @@ bool ReadPackMetadata(const toml::table& root, PackManifest& pack)
            ReadOptionalPackMeta(root, pack);
 }
 
-std::optional<PackManifest> ReadPack(const toml::table& root)
+bool ReadExecutablePayloads(const toml::table& root, PackManifest& pack)
 {
-    PackManifest pack;
-    if (!ReadPackMetadata(root, pack))
-    {
-        return std::nullopt;
-    }
     if (root.contains("native"))
     {
         pack.native = ReadNative(root);
         if (!pack.native)
         {
-            return std::nullopt;
+            return false;
         }
     }
     if (HasScriptSection(root))
     {
         pack.script = ReadScript(root);
-        if (!pack.script || !ReadHybridPayload(root, pack))
+        if (!pack.script)
         {
-            return std::nullopt;
+            return false;
         }
-        return std::optional{std::move(pack)};
     }
-    if (root.contains("scripts") && root["scripts"].value_exact<bool>() != false)
+    else if ((root.contains("scripts") && root["scripts"].value_exact<bool>() != false) ||
+             root.contains("capabilities") || root.contains("internals") ||
+             root.contains("settings") || root.contains("heap_mb") || root.contains("interrupts"))
     {
-        return std::nullopt;
+        return false;
     }
-    return ReadPackPayload(root, pack) ? std::optional{std::move(pack)} : std::nullopt;
+    return true;
 }
 
 std::optional<BundleManifest> ReadBundle(const toml::table& root)
@@ -1017,9 +960,13 @@ ParseCatalogManifest(std::string_view text)
                    ? std::optional<std::variant<PackManifest, BundleManifest>>{std::move(*bundle)}
                    : std::nullopt;
     }
-    auto pack = ReadPack(root);
-    return pack ? std::optional<std::variant<PackManifest, BundleManifest>>{std::move(*pack)}
-                : std::nullopt;
+    PackManifest pack;
+    if (!KnownKeys(root) || !ReadPackMetadata(root, pack) || !ReadDependencies(root, pack.order) ||
+        !ReadHybridPayload(root, pack) || !ReadExecutablePayloads(root, pack))
+    {
+        return std::nullopt;
+    }
+    return pack;
 }
 
 std::expected<std::vector<std::size_t>, std::string> LoadOrder(std::span<const Node> mods)
@@ -1044,7 +991,10 @@ std::expected<std::vector<std::size_t>, std::string> LoadOrder(std::span<const N
         }
     }
     const auto worse = [mods](std::size_t lhs, std::size_t rhs) noexcept
-    { return mods[lhs].id != mods[rhs].id ? mods[lhs].id > mods[rhs].id : lhs > rhs; };
+    {
+        return std::tie(mods[lhs].manifest->priority, mods[lhs].id, lhs) >
+               std::tie(mods[rhs].manifest->priority, mods[rhs].id, rhs);
+    };
     std::priority_queue<std::size_t, std::vector<std::size_t>, decltype(worse)> ready(
         worse, std::move(initial_ready));
     std::vector<std::size_t> order;

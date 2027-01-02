@@ -1,5 +1,6 @@
 """Run the mod manager with independent local archives and no game files."""
 
+import struct
 import subprocess
 import sys
 import tempfile
@@ -55,12 +56,19 @@ def language_packs(root: Path) -> None:
 def localization_packs(root: Path) -> None:
     directory = root / "locales/mods"
     directory.mkdir(parents=True)
-    for key, version, label in (("pt", 1, "Jogo"), ("es", 1, "Juego"), ("invalid", 2, "Game")):
+    for key, version, label in (
+        ("pt", 1, "Jogo"),
+        ("es", 1, "Juego"),
+        ("strict", 1, "Play"),
+        ("invalid", 2, "Game"),
+    ):
         manifest = (
             MANIFEST.replace("zulu", key)
             .replace("theme =", "localization =")
             .replace(THEME_FILE, LOCALIZATION)
         )
+        if key == "strict":
+            manifest += 'dependencies = ["! es"]\n'
         catalog = f'version = {version}\n[strings]\n"tab.game.label" = "{label}"\n'
         write_pack(directory / f"{key}.zip", manifest, **{LOCALIZATION: catalog})
 
@@ -75,10 +83,12 @@ def media_packs(root: Path) -> None:
         (directory, "disabled", "media/movies/opening.mpg", "C"),
         (root, "chosen", "media/xa/pcm16-v1", "D"),
     ):
+        order = "priority = 2\n" if key == "chosen" else ""
         write_pack(
             folder / f"{key}.zip",
-            f'api_version = 1\nid = "{key}"\nname = "{key}"\ntextures = true\n',
+            f'api_version = 1\nid = "{key}"\nname = "{key}"\ntextures = true\n' + order,
             **{
+                "media/shared": payload,
                 "media/render/8x8-0123456789abcdef.png": b"png-data",
                 entry: payload,
                 f"media/{key}": payload,
@@ -148,10 +158,46 @@ def default_asset_packs(root: Path) -> None:
     )
 
 
+def ui_packs(root: Path) -> None:
+    def rgba(side: int) -> bytes:
+        pixels = b"\x31\x27\x66\xff" * side * side
+        header = b"\xabKTX 20\xbb\r\n\x1a\n" + struct.pack(
+            "<13I2Q", 37, 1, side, side, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0
+        )
+        return header + struct.pack("<3Q", 104, len(pixels), len(pixels)) + pixels
+
+    target = root / "ui-packs"
+    loose = target / "face"
+    (loose / "fonts").mkdir(parents=True)
+    manifest = 'schema = 1\nid = "{0}"\nname = "{0}"\n'
+    (loose / "mod.toml").write_text(manifest.format("face"))
+    for name, path, side in (
+        ("sheet", "font_page", 1024),
+        ("icons", "icons/8x8/6", 16),
+        ("invalid", "icons/8x8/0", 9),
+    ):
+        order = 'dependencies = ["sheet"]\npriority = -1\n' if name == "icons" else ""
+        files = {f"ui/{path}.ktx2": rgba(side), "ui/shared": bytes([2 if name == "icons" else 1])}
+        if name == "sheet":
+            order += 'theme = "theme.toml"\nprofile = "profile.toml"\n'
+            files.update({"theme.toml": THEME.encode(), "profile.toml": PROFILE.encode()})
+        write_pack(target / f"{name}.zip", manifest.format(name) + order, **files)
+    write_pack(
+        target / "combo.zip",
+        manifest.format("combo") + 'dependencies = ["face", "icons", "? absent", "! other"]\n',
+    )
+    write_pack(target / "other.zip", manifest.format("other") + 'dependencies = ["? sheet"]\n')
+    write_pack(
+        target / "broken.zip", manifest.format("broken") + 'dependencies = ["face", "missing"]\n'
+    )
+    write_pack(target / "icons.pk4", manifest.format("icons"), **{"ui/icons/8x8/6.ktx2": rgba(8)})
+
+
 def main() -> None:
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
         localization_packs(root)
+        ui_packs(root)
         language_packs(root)
         scripted_packs(root)
         texture_packs(root)
