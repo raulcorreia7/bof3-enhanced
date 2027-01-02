@@ -380,11 +380,6 @@ void RefreshCachedWindowMetrics(OverlayState& ov) noexcept
     ov.cached_window_dpi = platform::HostOs().WindowDisplayScale(ov.window);
 }
 
-platform::TextureFormat QuerySwapchainFormat(const OverlayState& ov) noexcept
-{
-    return platform::HostOs().SwapchainTextureFormat(ov.device, ov.window);
-}
-
 void RefreshText(OverlayState& ov)
 {
     const auto* game = ov.cfg.host.game;
@@ -419,7 +414,6 @@ void OnGPUInit(OverlayState& ov, platform::WindowHandle window, platform::GpuDev
     }
     ov.window = window;
     ov.device = device;
-    ov.target_format = QuerySwapchainFormat(ov);
     RefreshCachedWindowMetrics(ov);
     if (window && device.kind == platform::GpuDeviceHandle::Kind::Gpu &&
         ov.cfg.host.settings != nullptr && ov.cfg.host.settings->window_width > 0U &&
@@ -1388,27 +1382,16 @@ public:
         OnGPUInit(m_ov, window, device);
     }
 
-    void OnPrepare(platform::CommandBufferHandle cmd) override
+    bool OnPrepare(platform::gfx::OverlayPass pass) override
     {
-        if (!m_ov.IsGpuReady() || m_ov.active_backend == nullptr)
+        auto* backend = m_ov.active_backend;
+        if (!m_ov.IsGpuReady() || backend == nullptr)
         {
-            return;
+            return false;
         }
-        if (const auto fmt = QuerySwapchainFormat(m_ov);
-            fmt != platform::kTextureFormatInvalid && fmt != m_ov.target_format)
-        {
-            if (m_ov.active_backend->EnsureSwapchainFormat(fmt))
-            {
-                m_ov.target_format = fmt;
-            }
-        }
-        m_ov.active_backend->PrepareGPU(cmd);
-    }
-
-    [[nodiscard]] bool HasRenderWork() const noexcept override
-    {
-        return m_ov.IsGpuReady() && m_ov.active_backend != nullptr &&
-               m_ov.active_backend->HasGPUDrawCommands();
+        backend->PrepareGPU(pass.commands);
+        // Captures can use a different format from the window on the same frame.
+        return backend->HasGPUDrawCommands() && backend->EnsureSwapchainFormat(pass.format);
     }
 
     void OnRender(platform::CommandBufferHandle cmd, platform::RenderPassHandle pass) override
@@ -1915,13 +1898,10 @@ bool EnsureOverlayBackend(OverlayState& ov)
     {
         return false;
     }
-    if (const auto fmt = QuerySwapchainFormat(ov); fmt != platform::kTextureFormatInvalid)
-    {
-        ov.target_format = fmt;
-    }
+    const auto format = platform::HostOs().SwapchainTextureFormat(ov.device, ov.window);
     ov.backend = std::make_unique<ui::Backend>(&ov.localization);
     ov.active_backend = ov.backend.get();
-    if (ov.backend && ov.backend->InitGPU(ov.window, ov.device, ov.target_format))
+    if (ov.backend && ov.backend->InitGPU(ov.window, ov.device, format))
     {
         ov.backend_phase = OverlayBackendPhase::Ready;
         RefreshSlotSummaries(ov);
