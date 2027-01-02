@@ -120,7 +120,9 @@ runtime::Game EnhancedGame()
     game.resolve_checked_asset = &ResolveFieldAssetAbi;
     game.save_codec = &SaveSlotCodec();
     game.has_text = &HasText;
-    game.connect_text = &ConnectText;
+    game.connect_text = [](psx::IDiscSource* disc, psx::DiscCatalog catalog,
+                           const runtime::TextOutputApi* output) noexcept
+    { ConnectText(disc, catalog, output, DecodeTextFrames); };
     game.apply_text_fixes = &ApplyDesertDirections;
     game.ui_skin = &UISkinProvider();
     ConnectTitleMenu(game);

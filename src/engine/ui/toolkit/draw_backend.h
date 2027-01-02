@@ -4,7 +4,9 @@
 
 #include <array>
 #include <cstdint>
+#include <span>
 #include <string>
+#include <string_view>
 
 namespace ui
 {
@@ -75,6 +77,16 @@ struct TextInputEvent
 };
 
 using core::math::Rect;
+
+struct GameTextRun
+{
+    Vec2 pos;
+    float size;
+    Color32 color;
+    std::string_view text;
+    bool bold;
+    std::span<const Rect> occluders{};
+};
 
 enum class Layer : std::uint8_t
 {

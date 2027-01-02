@@ -17,7 +17,6 @@
 namespace
 {
 using bof3::detail::ActiveHookRegistry;
-using bof3::detail::ActiveTextPresentation;
 using bof3::detail::BattleInitEnemyFn;
 using bof3::detail::DispatchGenericEvent;
 using bof3::detail::DispatchGenericValue;
@@ -236,14 +235,23 @@ extern "C"
         PollPendingBattleSpawns();
     }
 
+    void Port_HookTextOcclude(int x, int y, int width, int height, std::uint8_t flags)
+    {
+        if (auto* text = bof3::HookSystem::ActiveTextPresentation())
+        {
+            text->CoverWindow(
+                {static_cast<std::int16_t>(x), static_cast<std::int16_t>(y), width, height}, flags);
+        }
+    }
+
     std::int64_t Port_HookValue(int id, std::int64_t value, ...)
     {
         const HookRegistry& hooks = ActiveHookRegistry();
         std::va_list context;
         va_start(context, value);
         std::int64_t text_result = value;
-        if (bof3::TryDispatchTextValue(hooks.vanilla ? nullptr : ActiveTextPresentation(), id,
-                                       value, context, text_result))
+        if (bof3::TryDispatchTextValue(bof3::HookSystem::ActiveTextPresentation(), id, value,
+                                       context, text_result))
         {
             if (!hooks.vanilla && hooks.HasGeneric())
             {
@@ -287,8 +295,8 @@ extern "C"
         std::va_list context;
         va_start(context, id);
         int text_result = 0;
-        if (bof3::TryDispatchTextEvent(hooks.vanilla ? nullptr : ActiveTextPresentation(), id,
-                                       context, text_result))
+        if (bof3::TryDispatchTextEvent(bof3::HookSystem::ActiveTextPresentation(), id, context,
+                                       text_result))
         {
             if (!hooks.vanilla && hooks.HasGeneric())
             {

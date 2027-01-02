@@ -1,5 +1,8 @@
 #pragma once
 
+#include "sdk/runtime/text_output.h"
+
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
@@ -8,6 +11,36 @@ namespace bof3
 {
 
 struct TextCell;
+
+struct TextFramePage
+{
+    static constexpr int kCell = 8;
+    static constexpr int kExtent = 256;
+    static constexpr int kColumns = kExtent / kCell;
+    using Tile = std::array<std::uint8_t, kCell>;
+    std::array<Tile, kColumns * kColumns> tiles{};
+};
+
+struct TextWindowFrames
+{
+    TextFramePage panels;
+    TextFramePage windows;
+};
+
+struct TextFrameSprite
+{
+    enum class Source : std::uint8_t
+    {
+        Panel,
+        Window,
+        WindowTile
+    };
+
+    runtime::TextRect bounds;
+    int u;
+    int v;
+    Source source;
+};
 
 struct TextNameRows
 {
@@ -49,6 +82,8 @@ public:
     virtual bool DrawGlyph(TextPosition) { return false; }
 
     virtual bool Draw(const TextCell& cell, TextPosition position) = 0;
+    virtual void CoverWindow(runtime::TextRect bounds, std::uint8_t flags) = 0;
+    virtual void CoverFrame(TextFrameSprite sprite) = 0;
 };
 
 } // namespace bof3

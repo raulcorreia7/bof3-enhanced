@@ -371,7 +371,6 @@ struct HookRegistry
 };
 
 [[nodiscard]] HookRegistry& ActiveHookRegistry() noexcept;
-[[nodiscard]] bof3::TextPresentation*& ActiveTextPresentation() noexcept;
 [[nodiscard]] runtime::FieldCameraHost& ActiveFieldCameraHost() noexcept;
 
 [[nodiscard]] std::int64_t DispatchGenericValue(int id, std::int64_t value,

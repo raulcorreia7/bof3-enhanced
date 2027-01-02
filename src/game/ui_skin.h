@@ -5,8 +5,16 @@
 #include <cstdint>
 #include <span>
 
+namespace psx
+{
+class IDiscSource;
+}
+
 namespace bof3
 {
+struct TextWindowFrames;
+
+void DecodeTextFrames(psx::IDiscSource& disc, TextWindowFrames& out);
 
 [[nodiscard]] bool BakeFirstEmiSkin(std::span<const std::uint8_t> first_emi,
                                     runtime::BakedUISkin& out);

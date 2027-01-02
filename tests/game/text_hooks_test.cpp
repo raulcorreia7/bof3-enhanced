@@ -14,9 +14,12 @@
 #include <algorithm>
 #include <array>
 #include <cstdarg>
+#include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <doctest.h>
 #include <hooks/mods.h>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -28,6 +31,7 @@ extern "C"
 {
     std::int64_t Port_HookValue(int id, std::int64_t value, ...);
     int Port_HookEvent(int id, ...);
+    void Port_HookTextOcclude(int x, int y, int width, int height, std::uint8_t flags);
 }
 
 // NOLINTEND(readability-identifier-naming)
@@ -65,9 +69,18 @@ public:
     ui::Localization catalog;
     runtime::TextCluster cluster{1, 6, false};
     std::string rendered;
+    std::vector<runtime::TextRect> covers;
     bool outline = false;
 
     [[nodiscard]] bool HasOutline() const override { return outline; }
+
+    runtime::TextOutputApi Api()
+    {
+        auto api = runtime::MakeTextOutputApi(*this);
+        api.occlude = [](void* ctx, runtime::TextRect rect) noexcept
+        { static_cast<Layer*>(static_cast<runtime::TextOutput*>(ctx))->covers.push_back(rect); };
+        return api;
+    }
 
     [[nodiscard]] bool Contains(std::string_view prefix) const override
     {
@@ -93,12 +106,44 @@ public:
     }
 };
 
+void CheckTextWindows(Disc& disc, psx::DiscCatalog catalog, Layer& layer)
+{
+    auto api = layer.Api();
+    constexpr auto kBase = offsetof(runtime::TextOutputApi, has_outline);
+    constexpr auto kOutline = offsetof(runtime::TextOutputApi, occlude);
+    for (const auto bytes : {kBase, kOutline})
+    {
+        api.struct_size = static_cast<std::uint32_t>(bytes);
+        auto storage = std::make_unique<std::byte[]>(bytes);
+        const auto* previous =
+            static_cast<const runtime::TextOutputApi*>(std::memcpy(storage.get(), &api, bytes));
+        CHECK(previous->HasOutline() == (bytes == kOutline));
+        CHECK(previous->Occluder() == nullptr);
+        bof3::ConnectText(&disc, catalog, previous);
+        storage.reset();
+        Port_HookTextOcclude(0xFFF8, 24, 64, 32, 1);
+        CHECK(layer.covers.empty());
+    }
+
+    api.struct_size = sizeof(api);
+    bof3::ConnectText(&disc, catalog, &api);
+    bof3::HookSystem::SetVanillaMode(true);
+    Port_HookTextOcclude(0xFFF8, 24, 64, 32, 1);
+    bof3::HookSystem::SetVanillaMode(false);
+    CHECK(layer.covers.empty());
+    Port_HookTextOcclude(0xFFF8, 24, 64, 32, 1);
+    CHECK((layer.covers == std::vector{runtime::TextRect{-8, 24, 64, 32}}));
+    Port_HookTextOcclude(0, 0, 64, 32, 0x90);
+    CHECK((std::ranges::find(layer.covers, runtime::TextRect{4, 0, 60, 1}) != layer.covers.end()));
+    CHECK((std::ranges::find(layer.covers, runtime::TextRect{0, 31, 60, 1}) != layer.covers.end()));
+}
+
 void TestSelection(Disc& disc, const std::uint8_t* source)
 {
     const std::array files{
         psx::DiscCatalogEntry{"BIN/TEMP.EMI", 0, psx::kSectorSize * 2, {}, false}};
     Layer layer;
-    const runtime::TextOutputApi layer_api = runtime::MakeTextOutputApi(layer);
+    const runtime::TextOutputApi layer_api = layer.Api();
     const auto draw = [source]()
     { return Port_HookEvent(HOOK_TEXT_DRAW, 8, 16, 'X', HOOK_TEXT_NORMAL, 3, source, 7); };
     bof3::ConnectText(&disc, {"SLUS-00422", files}, &layer_api);
@@ -106,7 +151,7 @@ void TestSelection(Disc& disc, const std::uint8_t* source)
     CHECK(draw() == 0);
     layer.outline = true;
     CHECK(bof3::HasText(&layer_api));
-    bof3::ConnectText(&disc, {"SLUS-00422", files}, &layer_api);
+    CheckTextWindows(disc, {"SLUS-00422", files}, layer);
     CHECK(draw() == 1);
     CHECK(Port_HookEvent(HOOK_TEXT_DRAW, 8, 16, 0xE9, HOOK_TEXT_ASCII, 3, source, 7) == 1);
     CHECK(Port_HookEvent(HOOK_TEXT_DRAW, 8, 16, 0x80, HOOK_TEXT_NORMAL, 3, source, 7) == 0);
@@ -259,7 +304,8 @@ TEST_CASE("Fixed menu names share guest and native selection until their source 
     std::ranges::copy(native[1], guest);
     Layer layer;
     layer.catalog.SetScriptCatalog({{"game.weapon.1", "XYZ"}});
-    bof3::TextRuntime live(layer);
+    auto api = runtime::MakeTextOutputApi(layer);
+    bof3::TextRuntime live(api);
     live.Load(layout->game_archive, archive, 0, rows);
     const auto* name = native[1].data();
     CheckNameSources(live, native[1], guest);
@@ -294,7 +340,8 @@ TEST_CASE("Dialogue slots share an address and keep their own text across live c
     Layer output;
     output.catalog.SetScriptCatalog({{"slus-00422.bin.temp.emi.0.dialogue.0", "PQ{END}"},
                                      {"slus-00422.bin.temp.emi.0.dialogue.1", "Z{END}"}});
-    bof3::TextRuntime runtime(output);
+    auto api = output.Api();
+    bof3::TextRuntime runtime(api);
     runtime.Load("BIN/TEMP.EMI", bytes, 0);
     bof3::HookSystem::SetTextPresentation(&runtime);
     CHECK(Port_HookValue(HOOK_TEXT_ADVANCE, 8, 'X', HOOK_TEXT_NORMAL, source) == 6);

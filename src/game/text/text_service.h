@@ -8,14 +8,16 @@
 #include <cstdarg>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 
 namespace bof3
 {
 [[nodiscard]] TextNameRows NativeTextNames(std::string_view table);
 
 [[nodiscard]] bool HasText(const runtime::TextOutputApi* output) noexcept;
+using TextFrameDecoder = void (*)(psx::IDiscSource&, TextWindowFrames&);
 void ConnectText(psx::IDiscSource* disc, psx::DiscCatalog catalog,
-                 const runtime::TextOutputApi* output) noexcept;
+                 const runtime::TextOutputApi* output, TextFrameDecoder frames = nullptr) noexcept;
 void RefreshTextRevision(std::uint64_t content_revision,
                          const runtime::TextOutputApi* output) noexcept;
 [[nodiscard]] std::uint64_t ActiveTextContentRevision() noexcept;

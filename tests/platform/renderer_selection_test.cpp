@@ -816,6 +816,9 @@ TEST_CASE("widescreen: aspect ratios, presets, PAL/224 integer, safe area, ZoomF
 
 struct ClippedOverlay final : IOverlayHooks
 {
+    static constexpr float kScale = 1.75F;
+    static constexpr float kWidth = 640.0F / kScale;
+
     void OnInit(WindowHandle window, GpuDeviceHandle device) override
     {
         if (device.kind == GpuDeviceHandle::Kind::Renderer2D)
@@ -835,7 +838,7 @@ struct ClippedOverlay final : IOverlayHooks
         static constexpr std::uint32_t kBlack = 0xFF000000U;
         static constexpr std::array<UI2dVertex, 3> kTriangle{{
             {.col = kBlack},
-            {.x = 2.0F, .col = kBlack},
+            {.x = kWidth * 2.0F, .col = kBlack},
             {.y = 2.0F, .col = kBlack},
         }};
         static constexpr std::array<std::uint32_t, 3> kIndices{0U, 1U, 2U};
@@ -848,8 +851,27 @@ struct ClippedOverlay final : IOverlayHooks
 
     void OnRender(CommandBufferHandle cmd, RenderPassHandle pass) override
     {
-        constexpr UI2dDrawCmd left_half{.clip_x1 = 0.5F, .clip_y1 = 1.0F, .elem_count = 3U};
-        renderer->Render(cmd, pass, 1.0F, 1.0F, 640.0F, 240.0F, {&left_half, 1U});
+        // The inverse scale round trip moves these edges in opposite directions by one ULP.
+        constexpr std::array parts{UI2dDrawCmd{.clip_x1 = 228.0F / kScale,
+                                               .clip_y1 = 1.0F,
+                                               .elem_count = 3U,
+                                               .shared_edges = true},
+                                   UI2dDrawCmd{.clip_x0 = 234.0F / kScale,
+                                               .clip_x1 = kWidth / 2.0F,
+                                               .clip_y1 = 1.0F,
+                                               .elem_count = 3U,
+                                               .shared_edges = true}};
+        renderer->Render(cmd, pass, kWidth, 1.0F, 640.0F, 240.0F, parts);
+    }
+
+    static void CheckGap(const auto& red)
+    {
+        CHECK(red(8, 120) < 16U);
+        for (int x = 227; x <= 234; ++x)
+        {
+            CHECK((x == 227 || x == 234 ? red(x, 120) < 16U : red(x, 120) > 200U));
+        }
+        CHECK(red(631, 120) > 200U);
     }
 
     void OnDestroy() override { renderer.reset(); }
@@ -915,7 +937,6 @@ TEST_CASE("software_video: scanout clips the overlay and respects aspect ratio a
 
     SetScreenShakeOffset(0.0F, 0.0F);
 
-    // Stretch fills entire 640x240 output, including left/right edges.
     SetAspectMode(static_cast<int>(AspectMode::Stretch));
     sw.Present(true);
     CHECK(read_red(8, 120) > 200U);
@@ -924,8 +945,7 @@ TEST_CASE("software_video: scanout clips the overlay and respects aspect ratio a
     ClippedOverlay overlay;
     sw.AttachOverlay(&overlay);
     sw.Present(true);
-    CHECK(read_red(8, 120) < 16U);
-    CHECK(read_red(631, 120) > 200U);
+    overlay.CheckGap(read_red);
     sw.AttachOverlay(nullptr);
     sw.Present(true);
     CHECK(read_red(8, 120) > 200U);

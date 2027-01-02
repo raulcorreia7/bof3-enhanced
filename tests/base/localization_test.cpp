@@ -349,7 +349,7 @@ bool CheckGameFallbackMetrics()
     const bool advances_match =
         game.x >= 5.0F && game.x <= 8.0F && std::abs(bitmap.x - normal_bitmap.x) < kTolerance;
 
-    backend.AddGameTextFallback({}, kCell, kWhite, "ãé", false);
+    backend.AddGameTextFallback({{}, kCell, kWhite, "ãé", false});
     backend.EndFrame();
     const auto rendered = backend.CaptureDrawData();
     constexpr std::size_t kQuad = 4U;

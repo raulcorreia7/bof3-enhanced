@@ -25,6 +25,7 @@ extern "C"
 {
 #include "game/field/field_camera.h"
 #include "game/field/world_state.h"
+#include "game/functions.h"
 #include "game/game.h"
 #include "game/port.h"
 #include "game/state.h"
@@ -38,6 +39,7 @@ extern "C"
 #include "engine/state/mode/mode.h"
 #include "gfx/prim.h"
 #include "menu/gameui.h"
+#include "menu/panel.h"
 #include "menu/save_data.h"
 #include "precision.h"
 #include "psx/gpu/scene.h"
@@ -571,6 +573,37 @@ extern "C"
                                         : runtime::ScenePhase::Gameplay);
         default:
             return static_cast<int>(runtime::ScenePhase::Gameplay);
+        }
+    }
+
+    void Port_HookTextSprite(int16_t x, int16_t y, uint8_t id, uint8_t flags, const UvRect* tile)
+    {
+        auto* text = bof3::HookSystem::ActiveTextPresentation();
+        if (!text || !tile || (flags & UI_SPRITE_ALT_CLUT) != 0)
+        {
+            return;
+        }
+        const bool window = (flags & UI_SPRITE_ALT_PAGE) != 0;
+        const bool panel =
+            (id >= MENU_FRAME_SPRITE_TOP_LEFT && id <= MENU_FRAME_SPRITE_BOTTOM_RIGHT) ||
+            (id >= MENU_FRAME_SPRITE_FLAT_BOTTOM_LEFT && id <= MENU_FRAME_SPRITE_FLAT_BOTTOM_RIGHT);
+        if (window ? id <= UI_SPRITE_BOX_RIGHT_EDGE : panel)
+        {
+            using enum bof3::TextFrameSprite::Source;
+            text->CoverFrame({{x, y, tile->w, tile->h}, tile->u, tile->v, window ? Window : Panel});
+        }
+    }
+
+    void Port_HookTextWindowTile(const void* sprite, const void* window)
+    {
+        if (auto* text = bof3::HookSystem::ActiveTextPresentation())
+        {
+            const auto& strip = *static_cast<const SPRT*>(sprite);
+            const auto& tile = *static_cast<const RECT*>(window);
+            text->CoverFrame({{strip.x0, strip.y0, strip.w, strip.h},
+                              tile.x,
+                              tile.y,
+                              bof3::TextFrameSprite::Source::WindowTile});
         }
     }
 } // extern "C"

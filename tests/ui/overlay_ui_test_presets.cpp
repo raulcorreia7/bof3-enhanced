@@ -21,6 +21,7 @@
 #include "engine/ui/screens/menu.h"
 #include "engine/ui/screens/overlay.h"
 #include "engine/ui/screens/settings_internal.h"
+#include "engine/ui/screens/text_layer.h"
 #include "engine/ui/screens/views.h"
 #include "engine/ui/toolkit/backend.h"
 #include "engine/ui/toolkit/canvas.h"
@@ -42,6 +43,7 @@
 #include "sdk/runtime/game.h"
 #include "sdk/runtime/gameplay.h"
 #include "sdk/runtime/ui_skin.h"
+#include "ui_raster.h"
 #include <SDL3/SDL_events.h>
 
 #include <algorithm>
@@ -200,7 +202,66 @@ void CheckDeferredSlotSaveAndLoad(runtime::Machine& machine, const std::filesyst
     CheckCrossSessionSlotLoad(machine, folder, ov);
 }
 
-void TestSaveRequestsWaitForSnapshotBoundary()
+void CheckTranslatedPopup(runtime::Machine& machine)
+{
+    Gui gui;
+    OverlayState ov;
+    ov.cfg.host.machine = &machine;
+    ov.active_backend = gui.backend.get();
+    const auto vp = platform::gfx::GetDisplayViewport();
+    const int width = vp.disp_w * 2;
+    const int height = vp.disp_h * 2;
+    const auto render = [&](bool stock, bool popup)
+    {
+        gui.Begin({static_cast<float>(width), static_cast<float>(height)});
+        ui::TextLayer layer(ov);
+        const auto text = layer.Api();
+        if (stock)
+        {
+            CHECK(text.Draw("Herbe Médicinale", 32, 32, 124, 12, 1));
+        }
+        if (popup)
+        {
+            text.CoverEarlierText({37, 30, 25, 16});
+            text.CoverEarlierText({54, 38, 21, 12});
+            CHECK(text.Draw("X", 43, 32, 8, 12));
+        }
+        layer.Render();
+        gui.End();
+        ui_test::Raster result(width, height);
+        result.Draw(gui.backend->CaptureDrawData());
+        return result;
+    };
+    const auto stock = render(true, false);
+    const auto popup = render(false, true);
+    const auto combined = render(true, true);
+    const auto game = ui::detail::CurrentFrame(ov).game;
+    const auto x = [&](float p)
+    { return std::lround(game.x0 + (p - vp.src_x0) * game.W() / vp.src_w); };
+    const auto y = [&](float p)
+    { return std::lround(game.y0 + (p - vp.src_y0) * game.H() / vp.src_h); };
+    std::vector<std::uint8_t> expected(stock.Pixels().begin(), stock.Pixels().end());
+    for (const auto rect : {ui::Rect{37, 30, 62, 46}, ui::Rect{54, 38, 75, 50}})
+    {
+        for (auto line = y(rect.y0); line < y(rect.y1); ++line)
+        {
+            const auto start = 4 * (line * width + x(rect.x0));
+            const auto end = 4 * (line * width + x(rect.x1));
+            if (start < 0 || std::cmp_greater(end, expected.size()))
+            {
+                FAIL_CHECK("Popup outside the test viewport");
+                return;
+            }
+            std::copy(popup.Pixels().begin() + start, popup.Pixels().begin() + end,
+                      expected.begin() + start);
+        }
+    }
+    CHECK_FALSE(std::ranges::equal(stock.Pixels(), combined.Pixels()));
+    CHECK_FALSE(std::ranges::equal(popup.Pixels(), combined.Pixels()));
+    CHECK(std::ranges::equal(expected, combined.Pixels()));
+}
+
+void TestMachineBackedOverlay()
 {
     class CEmptyDisc final : public psx::IDiscSource
     {
@@ -250,6 +311,7 @@ void TestSaveRequestsWaitForSnapshotBoundary()
     const auto folder = test_util::MakeTempDir("bof3-deferred-save");
     CheckDeferredSlotSaveAndLoad(*machine, folder);
     std::filesystem::remove_all(folder);
+    CheckTranslatedPopup(*machine);
 }
 
 void CheckSaveAlwaysDeferredFlows(OverlayController& controller, OverlayState& ov,

@@ -38,6 +38,7 @@ namespace
 using detail::AppendArcFast;
 using detail::BuildRectPath;
 using detail::Cross2;
+using detail::GlyphPass;
 using detail::IsTransparent;
 using detail::kArcTableSize;
 using detail::kHalf;
@@ -494,6 +495,7 @@ void AppendNativeListToGPU(const NativeDrawList& list, platform::GpuTextureHandl
             .filter = filter,
             .repeat = managed != nullptr && managed->wrap == Backend::TexWrap::Repeat,
             .blend = c.blend,
+            .shared_edges = c.shared_edges,
         });
     }
 }
@@ -1184,14 +1186,14 @@ struct Backend::Impl
         ActiveList().StrokePolyline(pts, col, thickness, closed);
     }
 
-    void AddText(Vec2 pos, float size, Color32 col, std::string_view text, bool bold,
-                 FontLayout layout)
+    void AddText(const GameTextRun& run, FontLayout layout)
     {
+        const auto& [pos, size, col, text, bold, occluders] = run;
         if (!m_ready || IsTransparent(col) || size <= 0.0F || text.empty() || !EnsureAtlas())
         {
             return;
         }
-        NativeDrawList& dl = ActiveList();
+        const GlyphPass pass{ActiveList(), col, occluders};
         char32_t previous = 0;
         const float baked_size = FontPixels(size);
         const float pixel = 1.0F / m_pixel_ratio;
@@ -1216,12 +1218,12 @@ struct Backend::Impl
             }
             if (layout == FontLayout::Game)
             {
-                EmitGameGlyph(dl, cp, size, baked_size, bold, col, x, y);
+                EmitGameGlyph(pass, cp, size, baked_size, bold, x, y);
             }
             else
             {
                 x += m_atlas.Kerning(previous, cp, baked_size, bold) * pixel;
-                EmitGlyph(dl, cp, baked_size, bold, layout, pixel, col, x, y);
+                EmitGlyph(pass, cp, baked_size, bold, layout, pixel, x, y);
                 previous = cp;
             }
         }
@@ -1298,11 +1300,11 @@ struct Backend::Impl
         Rect next = r;
         if (intersect && !dl.clip_stack.empty())
         {
-            const Rect& cur = dl.clip_stack.back();
+            const Rect& cur = dl.clip_stack.back().bounds;
             next = Rect{std::max(next.x0, cur.x0), std::max(next.y0, cur.y0),
                         std::min(next.x1, cur.x1), std::min(next.y1, cur.y1)};
         }
-        dl.clip_stack.push_back(next);
+        dl.clip_stack.push_back({next});
     }
 
     void PopClipRect()
@@ -1338,8 +1340,8 @@ private:
         return std::round(position * m_pixel_ratio) / m_pixel_ratio;
     }
 
-    void EmitGameGlyph(NativeDrawList& dl, char32_t cp, float size, float baked_size, bool bold,
-                       Color32 col, float& x, float y)
+    void EmitGameGlyph(const GlyphPass& pass, char32_t cp, float size, float baked_size, bool bold,
+                       float& x, float y)
     {
         PixelFontAtlas& atlas = ActivePixelAtlas();
         const std::uint32_t prev_gen = atlas.generation;
@@ -1347,7 +1349,7 @@ private:
         const auto* pg = atlas.LookupOrPack(cp, m_localization);
         if (pg == nullptr)
         {
-            EmitGlyph(dl, cp, baked_size, bold, FontLayout::Game, size / baked_size, col, x, y);
+            EmitGlyph(pass, cp, baked_size, bold, FontLayout::Game, size / baked_size, x, y);
             return;
         }
         if (atlas.tex_handle == kInvalidTexture)
@@ -1366,14 +1368,14 @@ private:
             const float gx = x - (static_cast<float>(pg->bearing_x) * cell_scale);
             const float gw = static_cast<float>(pg->width) * cell_scale;
             const float gh = static_cast<float>(pg->height) * cell_scale;
-            dl.PushQuad({Snap(gx), Snap(y)}, {Snap(gx + gw), Snap(y + gh)}, {pg->u0, pg->v0},
-                        {pg->u1, pg->v1}, col, col, col, col, {}, atlas.tex_handle, false);
+            pass.PushGlyph({Snap(gx), Snap(y), Snap(gx + gw), Snap(y + gh)},
+                           {pg->u0, pg->v0, pg->u1, pg->v1}, atlas.tex_handle);
         }
         x += static_cast<float>(pg->advance) * cell_scale;
     }
 
-    void EmitGlyph(NativeDrawList& dl, char32_t cp, float baked_size, bool bold, FontLayout layout,
-                   float scale, Color32 col, float& x, float y)
+    void EmitGlyph(const GlyphPass& pass, char32_t cp, float baked_size, bool bold,
+                   FontLayout layout, float scale, float& x, float y)
     {
         const std::uint32_t prev_gen = m_atlas.Generation();
         const int prev_h = m_atlas.Height();
@@ -1396,9 +1398,9 @@ private:
             const float gx = Snap(x);
             const float gy = Snap(y);
             const float pixel = 1.0F / m_pixel_ratio;
-            dl.PushQuad({gx + g->x0 * pixel, gy + g->y0 * pixel},
-                        {gx + g->x1 * pixel, gy + g->y1 * pixel}, {g->u0, g->v0}, {g->u1, g->v1},
-                        col, col, col, col, {}, kInvalidTexture, true);
+            pass.PushGlyph(
+                {gx + g->x0 * pixel, gy + g->y0 * pixel, gx + g->x1 * pixel, gy + g->y1 * pixel},
+                {g->u0, g->v0, g->u1, g->v1});
         }
         x += g->advance_x * scale;
     }
@@ -1729,13 +1731,12 @@ void Backend::AddPolyline(std::span<const Vec2> pts, Color32 col, float thicknes
 
 void Backend::AddText(Vec2 pos, float size, Color32 col, std::string_view text, bool bold)
 {
-    m_impl->AddText(pos, size, col, text, bold, FontLayout::Default);
+    m_impl->AddText({pos, size, col, text, bold}, FontLayout::Default);
 }
 
-void Backend::AddGameTextFallback(Vec2 pos, float size, Color32 col, std::string_view text,
-                                  bool bold)
+void Backend::AddGameTextFallback(const GameTextRun& run)
 {
-    m_impl->AddText(pos, size, col, text, bold, FontLayout::Game);
+    m_impl->AddText(run, FontLayout::Game);
 }
 
 void Backend::AddImage(platform::GpuTextureHandle texture, const Rect& dst, Vec2 uv0, Vec2 uv1,

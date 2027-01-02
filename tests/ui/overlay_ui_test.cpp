@@ -1764,7 +1764,7 @@ void RunCoreOverlayTests()
     TestGlobalSearchAndNavigation();
     RunHUDAndFontTests();
     TestSaveThumbnailBackendLifetime();
-    TestSaveRequestsWaitForSnapshotBoundary();
+    TestMachineBackedOverlay();
     TestRewindResetCancelAndLiveOffset();
     TestRewindUIScrubHUDAndRouting();
     TestSaveAlwaysSettleQueueAndCancel();

@@ -8,7 +8,7 @@ bool HasText(const runtime::TextOutputApi* /*output*/) noexcept
 }
 
 void ConnectText(psx::IDiscSource* /*disc*/, psx::DiscCatalog /*catalog*/,
-                 const runtime::TextOutputApi* /*output*/) noexcept
+                 const runtime::TextOutputApi* /*output*/, TextFrameDecoder /*frames*/) noexcept
 {
 }
 

@@ -19,9 +19,11 @@
 
 static_assert(bof3::kHookFixItemRollback == HOOK_FIX_ITEM_ROLLBACK);
 
+#include <algorithm>
 #include <cstdarg>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <list>
 #include <memory>
 #include <span>
@@ -43,42 +45,18 @@ struct Resident
     TextNameSource names;
 };
 
-class TextOutputApiBridge final : public runtime::TextOutput
+// The host lends a stack-local table. Older hosts supply only the prefix they implement.
+runtime::TextOutputApi CopyOutput(const runtime::TextOutputApi& output) noexcept
 {
-public:
-    explicit TextOutputApiBridge(runtime::TextOutputApi api) noexcept : m_api(api) {}
-
-    void Reset(runtime::TextOutputApi api) noexcept { m_api = api; }
-
-    [[nodiscard]] bool HasOutline() const override { return m_api.HasOutline(); }
-
-    [[nodiscard]] bool Contains(std::string_view prefix) const override
-    {
-        return m_api.Contains(prefix);
-    }
-
-    [[nodiscard]] std::string_view Lookup(std::string_view key) const override
-    {
-        return m_api.Lookup(key);
-    }
-
-    [[nodiscard]] runtime::TextCluster MeasureNext(std::string_view text) const override
-    {
-        return m_api.MeasureNext(text);
-    }
-
-    bool Draw(std::string_view text, int x, int y, int width, int height, int palette = 0) override
-    {
-        return m_api.Draw(text, x, y, width, height, palette);
-    }
-
-private:
-    runtime::TextOutputApi m_api;
-};
+    runtime::TextOutputApi copy;
+    std::memcpy(&copy, &output, std::min<std::size_t>(output.struct_size, sizeof(copy)));
+    return copy;
+}
 
 bool HasRegionText(const runtime::TextOutputApi* output, std::string_view serial) noexcept
 {
-    if (output == nullptr)
+    if (output == nullptr || output->struct_size < offsetof(runtime::TextOutputApi, has_outline) ||
+        output->abi_version != runtime::kTextOutputABIVersion)
     {
         return false;
     }
@@ -99,10 +77,18 @@ bool HasRegionText(const runtime::TextOutputApi* output, std::string_view serial
 class Service final
 {
 public:
-    Service(psx::IDiscSource& disc, psx::DiscCatalog catalog, runtime::TextOutputApi output)
-        : m_disc(disc), m_catalog(catalog), m_output(output),
+    Service(psx::IDiscSource& disc, psx::DiscCatalog catalog)
+        : m_disc(disc), m_catalog(catalog),
           m_runtime(m_output, TextRuntime::kDefaultViewportWidth, catalog.serial)
     {
+    }
+
+    void BindFrames(TextFrameDecoder frames) noexcept
+    {
+        if (frames)
+        {
+            m_decode_frames = frames;
+        }
     }
 
     [[nodiscard]] bool MatchesDisc(const psx::IDiscSource* disc,
@@ -115,23 +101,23 @@ public:
 
     [[nodiscard]] std::string_view Serial() const noexcept { return m_catalog.serial; }
 
-    [[nodiscard]] std::uint64_t ContentRevision() const noexcept
-    {
-        return m_runtime.ContentRevision();
-    }
+    [[nodiscard]] std::uint64_t ContentRevision() const noexcept { return m_content_revision; }
 
-    void SetContentRevision(std::uint64_t revision) noexcept
-    {
-        m_runtime.SetContentRevision(revision);
-    }
+    void SetContentRevision(std::uint64_t revision) noexcept { m_content_revision = revision; }
 
-    // Rebuilds all resident tables from in-memory cached EMI archives without re-reading disc.
+    // A reconnect can add coverage support without changing the disc.
     void RebuildResident(runtime::TextOutputApi output, std::span<const Resident> entries,
                          std::uint64_t content_revision)
     {
-        m_output.Reset(output);
+        m_output = output;
+        if (m_output.Occluder() && m_decode_frames && !m_runtime.HasFrames())
+        {
+            auto frames = std::make_unique<TextWindowFrames>();
+            m_decode_frames(m_disc, *frames);
+            m_runtime.SetFrames(std::move(frames));
+        }
         m_runtime.Clear();
-        m_runtime.SetContentRevision(content_revision);
+        m_content_revision = content_revision;
         for (const auto& entry : entries)
         {
             Load(entry);
@@ -223,8 +209,10 @@ private:
 
     psx::IDiscSource& m_disc;
     psx::DiscCatalog m_catalog;
-    TextOutputApiBridge m_output;
+    runtime::TextOutputApi m_output;
+    TextFrameDecoder m_decode_frames = nullptr;
     TextRuntime m_runtime;
+    std::uint64_t m_content_revision = 0U;
     std::list<CachedArchive> m_cache_lru;
     core::memory::StringMap<std::list<CachedArchive>::iterator> m_cache_index;
     std::size_t m_cached_bytes = 0U;
@@ -292,7 +280,7 @@ bool HasText(const runtime::TextOutputApi* output) noexcept
 }
 
 void ConnectText(psx::IDiscSource* disc, psx::DiscCatalog catalog,
-                 const runtime::TextOutputApi* output) noexcept
+                 const runtime::TextOutputApi* output, TextFrameDecoder frames) noexcept
 {
     if (output == nullptr || disc == nullptr)
     {
@@ -301,24 +289,21 @@ void ConnectText(psx::IDiscSource* disc, psx::DiscCatalog catalog,
         s_entries.clear();
         return;
     }
+    HookSystem::SetTextPresentation(nullptr);
+    if (s_service && !s_service->MatchesDisc(disc, catalog))
+    {
+        s_service.reset();
+    }
     if (FindRegionTextLayout(catalog.serial) == nullptr || !HasRegionText(output, catalog.serial))
     {
-        HookSystem::SetTextPresentation(nullptr);
-        if (s_service && !s_service->MatchesDisc(disc, catalog))
-        {
-            s_service.reset();
-        }
         return;
     }
-    if (s_service && s_service->MatchesDisc(disc, catalog))
+    if (!s_service)
     {
-        s_service->RebuildResident(*output, s_entries, s_service->ContentRevision() + 1U);
-        HookSystem::SetTextPresentation(&s_service->Runtime());
-        return;
+        s_service = std::make_unique<Service>(*disc, catalog);
     }
-    HookSystem::SetTextPresentation(nullptr);
-    s_service = std::make_unique<Service>(*disc, catalog, *output);
-    s_service->RebuildResident(*output, s_entries, 1U);
+    s_service->BindFrames(frames);
+    s_service->RebuildResident(CopyOutput(*output), s_entries, s_service->ContentRevision() + 1U);
     HookSystem::SetTextPresentation(&s_service->Runtime());
 }
 
@@ -335,7 +320,7 @@ void RefreshTextRevision(std::uint64_t content_revision,
         s_service->SetContentRevision(content_revision);
         return;
     }
-    s_service->RebuildResident(*output, s_entries, content_revision);
+    s_service->RebuildResident(CopyOutput(*output), s_entries, content_revision);
     HookSystem::SetTextPresentation(&s_service->Runtime());
 }
 

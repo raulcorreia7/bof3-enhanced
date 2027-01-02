@@ -45,6 +45,8 @@ struct UI2dDrawCmd
     UITexFilter filter = UITexFilter::Linear;
     bool repeat = false;
     UI2dBlendMode blend = UI2dBlendMode::Straight;
+    // Disjoint parts must round a shared edge to the same framebuffer pixel.
+    bool shared_edges = false;
 };
 
 struct UI2dSubRect

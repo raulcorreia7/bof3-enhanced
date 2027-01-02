@@ -192,7 +192,7 @@ void TestStructuralThemes();
 
 // Entrypoints from overlay_ui_test_presets.cpp
 void TestSaveThumbnailBackendLifetime();
-void TestSaveRequestsWaitForSnapshotBoundary();
+void TestMachineBackedOverlay();
 void TestSaveAlwaysSettleQueueAndCancel();
 void TestRewindResetCancelAndLiveOffset();
 void TestRewindUIScrubHUDAndRouting();

@@ -38,14 +38,22 @@ struct NativeCmd
     TextureHandle managed_tex = kInvalidTexture;
     bool uses_atlas = false;
     platform::gfx::UI2dBlendMode blend = platform::gfx::UI2dBlendMode::Straight;
+    bool shared_edges = false;
 };
 
 struct NativeDrawList
 {
+    struct Clip
+    {
+        Rect bounds;
+        bool shared_edges = false;
+    };
+
     std::vector<DrawVertex> vertices;
     std::vector<std::uint32_t> indices;
     std::vector<NativeCmd> cmds;
-    std::vector<Rect> clip_stack;
+    std::vector<Clip> clip_stack;
+    std::vector<Rect> tmp_glyph_parts;
     std::vector<Vec2> tmp_normals;
     std::vector<Vec2> tmp_miters;
     std::vector<std::uint8_t> tmp_seen;
@@ -70,6 +78,33 @@ struct NativeDrawList
     void RescaleManagedTexV(TextureHandle target, float factor);
     void RescaleAtlasV(float factor);
     void SetWhiteUv(Vec2 uv);
+};
+
+struct GlyphPass
+{
+    NativeDrawList& list;
+    Color32 color;
+    std::span<const Rect> occluders;
+
+    void PushGlyph(const Rect& bounds, const Rect& uv,
+                   TextureHandle texture = kInvalidTexture) const
+    {
+        if (occluders.empty())
+        {
+            Emit(bounds, uv, texture);
+            return;
+        }
+        PushClipped(bounds, uv, texture);
+    }
+
+private:
+    void Emit(const Rect& bounds, const Rect& uv, TextureHandle texture) const
+    {
+        list.PushQuad(bounds.Min(), bounds.Max(), uv.Min(), uv.Max(), color, color, color, color,
+                      {}, texture, texture == kInvalidTexture);
+    }
+
+    void PushClipped(const Rect& bounds, const Rect& uv, TextureHandle texture) const;
 };
 
 } // namespace ui::detail

@@ -1,6 +1,7 @@
 #include "game/ui_skin.h"
 
 #include "game/emi.h"
+#include "game/text_presentation.h"
 
 #include "engine/core/math/bits.h"
 #include "engine/core/math/endian.h"
@@ -40,6 +41,7 @@ constexpr std::uint32_t kClutRow481LoadArg = 0x80033A00U;
 constexpr std::uint32_t kClutRowBytes = 512U;
 constexpr std::size_t kClutColorsPerRow = 256U;
 constexpr std::size_t kClutPaletteStride = 16U;
+constexpr int kFramePalette = 11;
 constexpr std::size_t kVRAMTileDim = 32U;
 constexpr std::size_t kRgbaBytes = 4U;
 constexpr int kSkinAtlasW = 512;
@@ -146,15 +148,23 @@ bool ReadClutRow(std::span<const std::uint8_t> archive, const bof3::EmiTocEntry&
     return true;
 }
 
+std::uint16_t Sample4bpp(const VRAMPage4bpp& page,
+                         const std::array<std::uint16_t, kClutColorsPerRow>& clut, int palette,
+                         int x, int y)
+{
+    constexpr unsigned kNibbleBits = 4U;
+    constexpr unsigned kNibbleMask = 0x0FU;
+    const auto offset = static_cast<std::size_t>(y) * static_cast<std::size_t>(page.width_px) +
+                        static_cast<std::size_t>(x);
+    const auto idx = (page.bytes[offset / 2U] >> ((offset & 1U) * kNibbleBits)) & kNibbleMask;
+    return clut[static_cast<std::size_t>(palette) * kClutPaletteStride + idx];
+}
+
 void Blit4bppRegion(const VRAMPage4bpp& page, int src_x, int src_y, int w, int h,
                     const std::array<std::uint16_t, kClutColorsPerRow>& clut_row, int palette_idx,
                     std::vector<std::uint8_t>& atlas, int dst_x, int dst_y)
 {
-    constexpr std::uint8_t kNibbleMask = 0x0FU;
-    constexpr unsigned kNibbleShift = 4U;
     constexpr std::size_t kAlphaOff = 3U;
-    const std::size_t page_stride = static_cast<std::size_t>(page.width_px) / 2U;
-    const std::size_t pal_base = static_cast<std::size_t>(palette_idx) * kClutPaletteStride;
     for (int y = 0; y < h; ++y)
     {
         const int py = src_y + y;
@@ -169,11 +179,7 @@ void Blit4bppRegion(const VRAMPage4bpp& page, int src_x, int src_y, int w, int h
             {
                 continue;
             }
-            const std::uint8_t byte = page.bytes[(static_cast<std::size_t>(py) * page_stride) +
-                                                 (static_cast<std::size_t>(px) / 2U)];
-            const auto idx = static_cast<std::uint8_t>(
-                (byte >> ((static_cast<unsigned>(px) & 1U) * kNibbleShift)) & kNibbleMask);
-            const RgbaColor col = DecodePs1Color(clut_row[pal_base + idx]);
+            const RgbaColor col = DecodePs1Color(Sample4bpp(page, clut_row, palette_idx, px, py));
             const std::size_t off =
                 ((static_cast<std::size_t>(dst_y + y) * static_cast<std::size_t>(kSkinAtlasW)) +
                  static_cast<std::size_t>(dst_x + x)) *
@@ -231,7 +237,6 @@ void BakeOrnateNineSlice(const VRAMPage4bpp& frame_page,
                          const std::array<std::uint16_t, kClutColorsPerRow>& clut481,
                          runtime::BakedUISkin& out)
 {
-    constexpr int kFramePal = 11;
     constexpr int kSrcX = 0;
     constexpr int kSrcY = 192;
     constexpr int kFrameW = 24;
@@ -239,8 +244,8 @@ void BakeOrnateNineSlice(const VRAMPage4bpp& frame_page,
     constexpr int kCorner = 6;
     constexpr int kDstX = 3;
     constexpr int kDstY = 3;
-    Blit4bppRegion(frame_page, kSrcX, kSrcY, kFrameW, kFrameH, clut481, kFramePal, out.rgba, kDstX,
-                   kDstY);
+    Blit4bppRegion(frame_page, kSrcX, kSrcY, kFrameW, kFrameH, clut481, kFramePalette, out.rgba,
+                   kDstX, kDstY);
     ExtrudeBorder1px(out.rgba, kDstX, kDstY, kFrameW, kFrameH);
     const float inv_w = 1.0F / static_cast<float>(kSkinAtlasW);
     const float inv_h = 1.0F / static_cast<float>(kSkinAtlasH);
@@ -964,6 +969,67 @@ const bof3::EmiTocEntry* FindTocEntry(std::span<const bof3::EmiTocEntry> entries
     return nullptr;
 }
 
+namespace
+{
+bool ReadWindowPage(std::span<const std::uint8_t> archive, VRAMPage4bpp& page)
+{
+    std::vector<EmiTocEntry> toc;
+    if (!ParseEmiToc(archive, toc))
+    {
+        return false;
+    }
+    const auto* entry = FindTocEntry(toc, kEmiTypeVRAM, kWindowTpageLoadArg);
+    return entry && UnpackVRAMEntry(archive, *entry, page);
+}
+
+void DecodeFrameCoverage(const VRAMPage4bpp& frame,
+                         const std::array<std::uint16_t, kClutColorsPerRow>& clut,
+                         TextFramePage& out)
+{
+    // UI_SpriteDraw selects the frame palette at CLUT x=176 on both menu pages.
+    constexpr auto kCell = TextFramePage::kCell;
+    for (int y = 0; y < std::min(TextFramePage::kExtent, frame.height_px); ++y)
+    {
+        for (int x = 0; x < std::min(TextFramePage::kExtent, frame.width_px); ++x)
+        {
+            if (Sample4bpp(frame, clut, kFramePalette, x, y) != 0U)
+            {
+                const auto tile = (y / kCell) * TextFramePage::kColumns + x / kCell;
+                auto& row =
+                    out.tiles[static_cast<std::size_t>(tile)][static_cast<std::size_t>(y % kCell)];
+                row |= static_cast<std::uint8_t>(1U << (x % kCell));
+            }
+        }
+    }
+}
+} // namespace
+
+void DecodeTextFrames(psx::IDiscSource& disc, TextWindowFrames& out)
+{
+    const auto first = disc.ReadFile(kFirstEmiPath);
+    std::vector<EmiTocEntry> toc;
+    if (!first || !ParseEmiToc(*first, toc))
+    {
+        return;
+    }
+    const auto* colors = FindTocEntry(toc, kEmiTypeRam, kClutRow481LoadArg);
+    std::array<std::uint16_t, kClutColorsPerRow> clut{};
+    if (!colors || !ReadClutRow(*first, *colors, clut))
+    {
+        return;
+    }
+    VRAMPage4bpp frame;
+    const auto* page = FindTocEntry(toc, kEmiTypeVRAM, kFrameTpageLoadArg);
+    if (page && UnpackVRAMEntry(*first, *page, frame))
+    {
+        DecodeFrameCoverage(frame, clut, out.panels);
+    }
+    if (const auto start = disc.ReadFile(kStartEmiPath); start && ReadWindowPage(*start, frame))
+    {
+        DecodeFrameCoverage(frame, clut, out.windows);
+    }
+}
+
 bool BakeUISkin(std::span<const std::uint8_t> first_emi, std::span<const std::uint8_t> start_emi,
                 runtime::BakedUISkin& out)
 {
@@ -997,19 +1063,10 @@ bool BakeUISkin(std::span<const std::uint8_t> first_emi, std::span<const std::ui
                     0U);
     BakeOrnateNineSlice(frame_page, clut481, out);
     BakeFontAndSprites(font_page, frame_page, clut480, clut481, out);
-    if (!start_emi.empty())
+    VRAMPage4bpp win_page;
+    if (!start_emi.empty() && ReadWindowPage(start_emi, win_page))
     {
-        std::vector<bof3::EmiTocEntry> start_entries;
-        if (bof3::ParseEmiToc(start_emi, start_entries))
-        {
-            const bof3::EmiTocEntry* win_e =
-                FindTocEntry(start_entries, kEmiTypeVRAM, kWindowTpageLoadArg);
-            VRAMPage4bpp win_page;
-            if (win_e != nullptr && UnpackVRAMEntry(start_emi, *win_e, win_page))
-            {
-                BakeWindowFramePieces(win_page, clut481, out);
-            }
-        }
+        BakeWindowFramePieces(win_page, clut481, out);
     }
     BakeCommonMenuSfx(first_emi, entries, out);
     return out.Valid();

@@ -11,6 +11,7 @@
 #include "sdk/runtime/text_output.h"
 
 #include <algorithm>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -265,6 +266,112 @@ const TextCell* TextRuntime::CellAt(const std::uint8_t* source) const
 int TextRuntime::Right(int y, int style) const
 {
     return m_layout.RightEdge(y, style, m_active_family);
+}
+
+void TextRuntime::CoverWindow(runtime::TextRect bounds, std::uint8_t flags)
+{
+    const auto [x, y, width, height] = bounds;
+    // UI_WindowDraw trims its two four-pixel side strips independently at each corner.
+    constexpr int kEdge = 4;
+    constexpr unsigned kTopLeft = 0x80U;
+    constexpr unsigned kTopRight = 0x40U;
+    constexpr unsigned kBottomLeft = 0x20U;
+    constexpr unsigned kBottomRight = 0x10U;
+    if ((flags & (kTopLeft | kTopRight | kBottomLeft | kBottomRight)) == 0U)
+    {
+        m_output.CoverEarlierText(bounds);
+        return;
+    }
+    for (int line = 0; line < height;)
+    {
+        if (line == kEdge && height > 2 * kEdge)
+        {
+            m_output.CoverEarlierText({x, y + line, width, height - 2 * kEdge});
+            line = height - kEdge;
+            continue;
+        }
+        const auto inset = [&](unsigned top, unsigned bottom)
+        {
+            return std::max({0, (flags & top) ? kEdge - line : 0,
+                             (flags & bottom) ? kEdge - (height - line - 1) : 0});
+        };
+        const int left = inset(kTopLeft, kBottomLeft);
+        const int right = inset(kTopRight, kBottomRight);
+        if (width > left + right)
+        {
+            m_output.CoverEarlierText({x + left, y + line, width - left - right, 1});
+        }
+        ++line;
+    }
+}
+
+namespace
+{
+bool FitsFramePage(int origin, int extent, bool repeat)
+{
+    constexpr int kCell = TextFramePage::kCell;
+    return origin >= 0 && origin % kCell == 0 && extent > 0 && extent % kCell == 0 &&
+           origin <= TextFramePage::kExtent - (repeat ? kCell : extent);
+}
+
+void CoverTile(const runtime::TextOutputApi& output, const TextFramePage::Tile& tile, int x, int y)
+{
+    for (auto i = 0UZ; i < tile.size();)
+    {
+        auto end = i + 1U;
+        while (end < tile.size() && tile[end] == tile[i])
+        {
+            ++end;
+        }
+        unsigned bits = tile[i];
+        while (bits != 0U)
+        {
+            const auto left = std::countr_zero(bits);
+            const auto width = std::countr_one(bits >> left);
+            output.CoverEarlierText(
+                {x + left, y + static_cast<int>(i), width, static_cast<int>(end - i)});
+            bits &= ~((1U << (left + width)) - 1U);
+        }
+        i = end;
+    }
+}
+} // namespace
+
+void TextRuntime::CoverFrame(TextFrameSprite sprite)
+{
+    if (!m_frames || !m_output.Occluder())
+    {
+        return;
+    }
+    using enum TextFrameSprite::Source;
+    const auto [x, y, width, height] = sprite.bounds;
+    const auto& page = sprite.source == Panel ? m_frames->panels : m_frames->windows;
+    const bool repeat = sprite.source == WindowTile;
+    constexpr int kCell = TextFramePage::kCell;
+    if (!FitsFramePage(sprite.u, width, repeat) || !FitsFramePage(sprite.v, height, repeat))
+    {
+        return;
+    }
+    const auto tile_at = [&](int dx, int dy) -> const TextFramePage::Tile&
+    {
+        const int row = (sprite.v + dy) / kCell;
+        const int col = (sprite.u + dx) / kCell;
+        return page.tiles[static_cast<std::size_t>(row * TextFramePage::kColumns + col)];
+    };
+    // A solid repeating fill is one rectangle regardless of the window size.
+    const auto& tile = tile_at(0, 0);
+    if (repeat && std::ranges::all_of(tile, [](auto row) { return row == 0xFF; }))
+    {
+        m_output.CoverEarlierText(sprite.bounds);
+        return;
+    }
+    for (int dy = 0; dy < height; dy += kCell)
+    {
+        for (int dx = 0; dx < width; dx += kCell)
+        {
+            CoverTile(m_output, repeat ? tile : tile_at(dx, dy), x + dx, y + dy);
+        }
+    }
 }
 
 bool TextRuntime::DrawGlyph(TextPosition position)

@@ -102,8 +102,7 @@ public:
 
     void Text(Vec2 pos, float size, Color32 col, std::string_view text, bool bold = false,
               bool outline = false) const override;
-    void GameTextFallback(Vec2 pos, float size, Color32 col, std::string_view text,
-                          bool bold) const;
+    void GameTextFallback(const GameTextRun& run) const;
     void Fill(const Rect& r, Color32 col, float rounding = 0.0F) const override;
     void FillMultiColor(const Rect& r, Color32 tl, Color32 tr, Color32 br,
                         Color32 bl) const override;
