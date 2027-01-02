@@ -9,16 +9,19 @@
 #include "engine/core/memory/memory.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
-#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <libspu.h>
-#include <mutex>
 #include <span>
 #include <thread>
 #include <vector>
+
+#if defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86)
+  #include <immintrin.h>
+#endif
 
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"
@@ -83,9 +86,37 @@ void RenderVBlank(std::int16_t* out, int frames)
 
 void DrainActiveWorker() noexcept;
 
+inline void CpuRelax() noexcept
+{
+#if defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86)
+    _mm_pause();
+#elif defined(__aarch64__)
+    __asm__ __volatile__("yield" ::: "memory");
+#else
+    std::this_thread::yield();
+#endif
+}
+
+// Lock-free single-producer / single-consumer ring queue for async SPU VBlank jobs.
+// Eliminates double-mutex and condition_variable contention between emulation and SPU threads.
 class AsyncSPUWorker
 {
 public:
+    static constexpr std::size_t kRingCapacity = 8U;
+    static constexpr std::size_t kRingMask = kRingCapacity - 1U;
+    static constexpr std::size_t kCacheLine = 64U;
+    static constexpr std::uint32_t kWorkerSpinIters = 128U;
+    static constexpr std::uint32_t kDrainSpinIters = 256U;
+
+    struct Job
+    {
+        std::vector<std::int16_t>* out = nullptr;
+        int frames = 0;
+        psx::SPUAudioReadyFn on_ready = nullptr;
+        void* user = nullptr;
+        double factor = 1.0;
+    };
+
     AsyncSPUWorker() = default;
 
     ~AsyncSPUWorker() { Shutdown(); }
@@ -99,27 +130,47 @@ public:
         Drain();
         EnsureStarted();
         out->resize(static_cast<std::size_t>(frames) * kChannels);
+        const std::uint32_t head = m_head.load(std::memory_order_relaxed);
+        m_slots[head & kRingMask] = Job{out, frames, on_ready, user, factor};
+        m_head.store(head + 1U, std::memory_order_seq_cst);
+        if (m_worker_parked.load(std::memory_order_seq_cst))
         {
-            const std::scoped_lock lock(m_mutex);
-            m_out = out;
-            m_frames = frames;
-            m_on_ready = on_ready;
-            m_user = user;
-            m_factor = factor;
-            m_has_job = true;
-            m_busy.store(true, std::memory_order_release);
+            m_head.notify_one();
         }
-        m_cv.notify_one();
     }
 
     void Drain() noexcept
     {
-        if (!m_busy.load(std::memory_order_acquire))
+        const std::uint32_t target = m_head.load(std::memory_order_relaxed);
+        if (m_tail.load(std::memory_order_acquire) == target)
         {
             return;
         }
-        std::unique_lock lock(m_mutex);
-        m_done_cv.wait(lock, [this] { return !m_has_job; });
+        for (std::uint32_t i = 0U; i < kDrainSpinIters; ++i)
+        {
+            if (m_tail.load(std::memory_order_acquire) == target)
+            {
+                return;
+            }
+            CpuRelax();
+        }
+        for (;;)
+        {
+            const std::uint32_t cur = m_tail.load(std::memory_order_acquire);
+            if (cur == target)
+            {
+                return;
+            }
+            m_drain_parked.store(true, std::memory_order_seq_cst);
+            const std::uint32_t recheck = m_tail.load(std::memory_order_seq_cst);
+            if (recheck == target)
+            {
+                m_drain_parked.store(false, std::memory_order_relaxed);
+                return;
+            }
+            m_tail.wait(recheck, std::memory_order_acquire);
+            m_drain_parked.store(false, std::memory_order_relaxed);
+        }
     }
 
 private:
@@ -129,7 +180,7 @@ private:
         {
             return;
         }
-        m_stop = false;
+        m_stop.store(false, std::memory_order_relaxed);
         m_thread = std::thread([this] { Run(); });
         psx::SetSPUWorkerDrainFn(&DrainActiveWorker);
     }
@@ -140,65 +191,85 @@ private:
         {
             return;
         }
-        {
-            const std::scoped_lock lock(m_mutex);
-            m_stop = true;
-        }
-        m_cv.notify_one();
+        Drain();
+        m_stop.store(true, std::memory_order_release);
+        const std::uint32_t wake_head = m_head.load(std::memory_order_relaxed) + 1U;
+        m_head.store(wake_head, std::memory_order_seq_cst);
+        m_head.notify_one();
         m_thread.join();
+        m_tail.store(wake_head, std::memory_order_relaxed);
+    }
+
+    bool WaitForJob(std::uint32_t tail) noexcept
+    {
+        for (std::uint32_t i = 0U; i < kWorkerSpinIters; ++i)
+        {
+            if (m_stop.load(std::memory_order_acquire))
+            {
+                return false;
+            }
+            if (m_head.load(std::memory_order_acquire) != tail)
+            {
+                return true;
+            }
+            CpuRelax();
+        }
+        for (;;)
+        {
+            if (m_stop.load(std::memory_order_acquire))
+            {
+                return false;
+            }
+            if (m_head.load(std::memory_order_acquire) != tail)
+            {
+                return true;
+            }
+            m_worker_parked.store(true, std::memory_order_seq_cst);
+            if (m_stop.load(std::memory_order_acquire))
+            {
+                m_worker_parked.store(false, std::memory_order_relaxed);
+                return false;
+            }
+            if (m_head.load(std::memory_order_seq_cst) != tail)
+            {
+                m_worker_parked.store(false, std::memory_order_relaxed);
+                return true;
+            }
+            m_head.wait(tail, std::memory_order_acquire);
+            m_worker_parked.store(false, std::memory_order_relaxed);
+        }
     }
 
     void Run()
     {
-        for (;;)
+        std::uint32_t tail = m_tail.load(std::memory_order_relaxed);
+        while (WaitForJob(tail))
         {
-            std::vector<std::int16_t>* out = nullptr;
-            int frames = 0;
-            psx::SPUAudioReadyFn on_ready = nullptr;
-            void* user = nullptr;
-            double factor = 1.0;
-            {
-                std::unique_lock lock(m_mutex);
-                m_cv.wait(lock, [this] { return m_has_job || m_stop; });
-                if (m_stop && !m_has_job)
-                {
-                    return;
-                }
-                out = m_out;
-                frames = m_frames;
-                on_ready = m_on_ready;
-                user = m_user;
-                factor = m_factor;
-            }
-            if (out != nullptr && frames > 0)
+            const Job job = m_slots[tail & kRingMask];
+            if (job.out != nullptr && job.frames > 0)
             {
                 CORE_ZONE_SCOPED_N("SPU::WorkerPull");
-                RenderVBlank(out->data(), frames);
-                if (on_ready != nullptr)
+                RenderVBlank(job.out->data(), job.frames);
+                if (job.on_ready != nullptr)
                 {
-                    on_ready(*out, factor, user);
+                    job.on_ready(*job.out, job.factor, job.user);
                 }
             }
+            ++tail;
+            m_tail.store(tail, std::memory_order_seq_cst);
+            if (m_drain_parked.load(std::memory_order_seq_cst))
             {
-                const std::scoped_lock lock(m_mutex);
-                m_has_job = false;
-                m_busy.store(false, std::memory_order_release);
+                m_tail.notify_one();
             }
-            m_done_cv.notify_all();
         }
     }
 
-    std::mutex m_mutex;
-    std::condition_variable m_cv;
-    std::condition_variable m_done_cv;
-    std::atomic<bool> m_busy{false};
-    std::vector<std::int16_t>* m_out = nullptr;
-    int m_frames = 0;
-    psx::SPUAudioReadyFn m_on_ready = nullptr;
-    void* m_user = nullptr;
-    double m_factor = 1.0;
-    bool m_has_job = false;
-    bool m_stop = false;
+    alignas(kCacheLine) std::atomic<std::uint32_t> m_head{0U};
+    alignas(kCacheLine) std::atomic<std::uint32_t> m_tail{0U};
+    alignas(kCacheLine) std::atomic<bool> m_worker_parked{false};
+    alignas(kCacheLine) std::atomic<bool> m_drain_parked{false};
+    std::atomic<bool> m_stop{false};
+    std::array<Job, kRingCapacity> m_slots{};
     std::thread m_thread;
 };
 

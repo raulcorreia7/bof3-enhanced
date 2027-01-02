@@ -206,6 +206,62 @@ public:
         return scratch;
     }
 
+    bool ReadSectorsPayload(std::uint32_t start_lba, std::span<std::uint8_t> out) override
+    {
+        if (out.empty())
+        {
+            return true;
+        }
+        if (m_source)
+        {
+            return m_source->ReadSectorsPayload(start_lba, out);
+        }
+        const std::uint64_t sectors = (out.size() + (kSectorSize - 1U)) / kSectorSize;
+        if (start_lba >= m_total_sectors || sectors > (m_total_sectors - start_lba))
+        {
+            return false;
+        }
+        if (!m_unavailable.empty())
+        {
+            for (std::uint64_t s = 0U; s < sectors; ++s)
+            {
+                if (Unavailable(start_lba + static_cast<std::uint32_t>(s)))
+                {
+                    return false;
+                }
+            }
+        }
+        if (m_mapped.IsOpen())
+        {
+            const auto bytes = m_mapped.Bytes();
+            const std::uint64_t base_off = static_cast<std::uint64_t>(start_lba) * m_stride;
+            if (m_stride == kSectorSize)
+            {
+                std::memcpy(out.data(), bytes.data() + base_off, out.size());
+                return true;
+            }
+            const std::size_t payload_off =
+                (m_stride == kRawSectorSize) ? kSectorDataOffset : (kSectorDataOffset - 16U);
+            std::size_t written = 0U;
+            for (std::uint64_t s = 0U; s < sectors; ++s)
+            {
+                const std::size_t chunk = std::min<std::size_t>(kSectorSize, out.size() - written);
+                const std::size_t src_off =
+                    static_cast<std::size_t>(base_off + (s * m_stride)) + payload_off;
+                std::memcpy(out.data() + written, bytes.data() + src_off, chunk);
+                written += chunk;
+            }
+            return true;
+        }
+        if (m_stride == kSectorSize && m_track != nullptr)
+        {
+            const auto base_off = static_cast<std::int64_t>(start_lba) * kSectorSize;
+            return core::fs::SeekFile(m_track.get(), base_off) &&
+                   std::fread(out.data(), 1U, out.size(), m_track.get()) == out.size();
+        }
+        return IDiscSource::ReadSectorsPayload(start_lba, out);
+    }
+
     bool ReadSector(std::uint32_t lba, std::uint8_t* raw) override
     {
         if (raw == nullptr)

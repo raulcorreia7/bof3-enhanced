@@ -1,6 +1,9 @@
 #include "../test_util.h"
+#include "compat/psx/bus/console.h"
 #include "compat/psx/cdrom/cd.h"
 #include "compat/psx/psyq/libcd.h"
+#include "compat/psx/spu/audio.h"
+#include "compat/psx/spu/spu.h"
 #include "engine/assets/asset_cache.h"
 #include "engine/assets/asset_source.h"
 #include "engine/assets/perf_loading.h"
@@ -480,6 +483,75 @@ TEST_CASE("perf_loading: turbo wall-clock batch budget stays responsive")
     CHECK(runtime::ShouldBreakTurboBatch(6U, 8U, t0, t0 + std::chrono::milliseconds(25)));
     CHECK(!runtime::ShouldBreakTurboBatch(7U, 8U, t0, t0 + std::chrono::milliseconds(25)));
     CHECK(!runtime::ShouldBreakTurboBatch(0U, 8U, t0, t0 + std::chrono::milliseconds(500), 0));
+}
+
+TEST_CASE("perf_loading: lock-free async SPU worker bit-exact parity")
+{
+    constexpr int kVBlanks = 64;
+    std::array<std::uint8_t, 16> adpcm{};
+    adpcm[0] = 0x03U;
+    adpcm[1] = 0x03U;
+    adpcm.fill(0x5AU);
+    adpcm[0] = 0x03U;
+    adpcm[1] = 0x03U;
+
+    auto run_sequence = [&](bool async_mode, int& callbacks) -> std::vector<std::int16_t>
+    {
+        auto console = std::make_unique<psx::Console>();
+        console->Init();
+        psx::Console* const prev = psx::ActiveConsole();
+        psx::SetActiveConsole(console.get());
+        psx::InitSPU();
+        console->spu.MemWrite(0x1000U, adpcm.data(), adpcm.size());
+        console->spu.WriteReg(0x00U, 0x3FFFU);
+        console->spu.WriteReg(0x02U, 0x3FFFU);
+        console->spu.WriteReg(0x04U, 0x1000U);
+        console->spu.WriteReg(0x06U, static_cast<std::uint16_t>(0x1000U >> 3U));
+        console->spu.WriteReg(0x08U, 0x00FFU);
+        console->spu.WriteReg(0x0AU, 0x0000U);
+        console->spu.WriteReg(0x0EU, static_cast<std::uint16_t>(0x1000U >> 3U));
+        console->spu.WriteReg(0x188U, 1U);
+        console->spu.WriteReg(0x0CU, 0x7FFFU);
+
+        std::vector<std::int16_t> all_samples;
+        std::vector<std::int16_t> buf;
+        callbacks = 0;
+        const auto on_ready = +[](std::span<const std::int16_t>, double, void* user)
+        { ++(*static_cast<int*>(user)); };
+
+        for (int v = 0; v < kVBlanks; ++v)
+        {
+            if (v == 20)
+            {
+                psx::DrainSPUWorker();
+                console->spu.WriteReg(0x04U, 0x1400U);
+            }
+            if (async_mode)
+            {
+                psx::PumpAudioVBlankAsync(buf, on_ready, &callbacks, 1.0);
+                psx::DrainSPUWorker();
+            }
+            else
+            {
+                psx::PumpAudioVBlank(buf);
+                ++callbacks;
+            }
+            all_samples.insert(all_samples.end(), buf.begin(), buf.end());
+        }
+        psx::DrainSPUWorker();
+        psx::SetActiveConsole(prev);
+        return all_samples;
+    };
+
+    int sync_cbs = 0;
+    int async_cbs = 0;
+    const std::vector<std::int16_t> sync_pcm = run_sequence(false, sync_cbs);
+    const std::vector<std::int16_t> async_pcm = run_sequence(true, async_cbs);
+    CHECK(sync_cbs == kVBlanks);
+    CHECK(async_cbs == kVBlanks);
+    CHECK(!sync_pcm.empty());
+    CHECK(std::ranges::any_of(sync_pcm, [](std::int16_t s) { return s != 0; }));
+    CHECK(async_pcm == sync_pcm);
 }
 
 } // namespace

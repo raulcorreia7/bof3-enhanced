@@ -795,33 +795,35 @@ void DrawInfoPanel(const ui::Canvas& c, const HUDScene& s, ui::Placer& placer, f
                    float margin)
 {
     const ui::UITheme& ui_theme = ResolveTheme(s);
-    const std::span<const char[runtime::kInfoPanelLineBytes]> lines(s.info_panel->lines,
-                                                                    s.info_panel->line_count);
+    const std::size_t count =
+        std::min<std::size_t>(s.info_panel->line_count, runtime::kInfoPanelLines);
     const float max_line_w =
         std::max(0.0F, c.Frame().Safe().W() - (margin * kDouble) - (pad * kDouble));
-    std::vector<std::string> fitted;
-    fitted.reserve(lines.size());
+    std::array<std::array<char, runtime::kInfoPanelLineBytes + 4U>, runtime::kInfoPanelLines>
+        scratch_lines{};
+    std::array<std::string_view, runtime::kInfoPanelLines> fitted{};
     float width = 0.0F;
-    for (const char* line : lines)
+    for (std::size_t i = 0U; i < count; ++i)
     {
-        fitted.push_back(ui::FitUIText(c, line, f, max_line_w, ui_theme, true));
-        width = std::max(width, ui::MeasureUIText(c, fitted.back(), f, ui_theme, true).x);
+        fitted[i] = ui::FitUITextInto(scratch_lines[i], c, s.info_panel->lines[i], f, max_line_w,
+                                      ui_theme, true);
+        width = std::max(width, ui::MeasureUIText(c, fitted[i], f, ui_theme, true).x);
     }
     const float line_h = f * kLineBoxEm;
     const Rect r = placer.Place(
         ui::Anchor::TopRight,
-        {width + (pad * kDouble), (line_h * static_cast<float>(lines.size())) + (pad * kDouble)},
-        margin);
+        {width + (pad * kDouble), (line_h * static_cast<float>(count)) + (pad * kDouble)}, margin);
     if (r.Empty())
     {
         return;
     }
     DrawHUDBox(c, r, ui_theme, kInputBgAlpha, pad);
     float y = r.y0 + pad;
-    for (const std::string& line : fitted)
+    for (std::size_t i = 0U; i < count; ++i)
     {
-        ui::DrawUIText(c, {r.x0 + pad, y}, f, ui::kTextPrimary, 1.0F, line, ui_theme, true, true);
-        c.Note(ui::ProbeKind::Label, line, {r.x0 + pad, y, r.x1 - pad, y + f});
+        ui::DrawUIText(c, {r.x0 + pad, y}, f, ui::kTextPrimary, 1.0F, fitted[i], ui_theme, true,
+                       true);
+        c.Note(ui::ProbeKind::Label, fitted[i], {r.x0 + pad, y, r.x1 - pad, y + f});
         y += line_h;
     }
 }
@@ -1379,7 +1381,7 @@ void DrawCardSaveBanner(const ui::Canvas& c, const HUDScene& s, ui::Placer& plac
     const ui::UITheme& ui_theme = ResolveTheme(s);
     const float max_text_w =
         std::max(0.0F, c.Frame().Safe().W() - (margin * kDouble) - (pad * kDouble));
-    std::string scratch;
+    std::array<char, 256U> scratch{};
     const std::string_view fitted =
         ui::FitUITextInto(scratch, c, s.card_save_status, f, max_text_w, ui_theme, true);
     const ui::Vec2 sz = ui::MeasureUIText(c, fitted, f, ui_theme, true);

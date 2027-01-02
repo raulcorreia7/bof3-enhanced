@@ -447,6 +447,43 @@ public:
         return scratch;
     }
 
+    bool ReadSectorsPayload(std::uint32_t start_lba, std::span<std::uint8_t> out) override
+    {
+        if (out.empty())
+        {
+            return true;
+        }
+        const auto next = std::ranges::upper_bound(m_files, start_lba, {}, &TreeFile::lba);
+        if (next == m_files.begin() || start_lba >= EndLba(*std::prev(next)))
+        {
+            return m_fallback ? m_fallback->ReadSectorsPayload(start_lba, out) : false;
+        }
+        const TreeFile& file = *std::prev(next);
+        if (!IsXa(file))
+        {
+            const std::uint64_t offset =
+                static_cast<std::uint64_t>(start_lba - file.lba) * kSectorSize;
+            const std::uint64_t padded_size =
+                ((static_cast<std::uint64_t>(file.size) + (kSectorSize - 1U)) / kSectorSize) *
+                kSectorSize;
+            if (offset < file.size && offset + out.size() <= padded_size)
+            {
+                const std::size_t file_bytes = static_cast<std::size_t>(
+                    std::min<std::uint64_t>(out.size(), file.size - offset));
+                if (m_source->ReadAt(file.path, offset, out.first(file_bytes)) != file_bytes)
+                {
+                    return false;
+                }
+                if (file_bytes < out.size())
+                {
+                    std::memset(out.data() + file_bytes, 0, out.size() - file_bytes);
+                }
+                return true;
+            }
+        }
+        return IDiscSource::ReadSectorsPayload(start_lba, out);
+    }
+
     bool ReadSector(std::uint32_t lba, std::uint8_t* raw) override
     {
         if (!raw)

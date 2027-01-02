@@ -2,6 +2,7 @@
 #include "compat/psx/bus/console.h"
 #include "compat/psx/cdrom/cd.h"
 #include "compat/psx/cdrom/disc.h"
+#include "compat/psx/kernel/kernel.h"
 #include "compat/psx/kernel/vsync.h"
 #include "compat/psx/memcard/memcard.h"
 #include "compat/psx/psyq/kernel.h"
@@ -364,6 +365,83 @@ void TestEncounterRollVarietyAndSeeding()
     CheckLaunchSeedsVaryEncounterRolls(RngBackend::Modern);
 }
 
+int g_cross_closed_runs = 0;
+int g_self_closed_runs = 0;
+std::int32_t g_self_close_handle = 0;
+
+std::int32_t CrossClosedWorker()
+{
+    ++g_cross_closed_runs;
+    ChangeTh(0);
+    return 0;
+}
+
+std::int32_t SelfClosingWorker()
+{
+    ++g_self_closed_runs;
+    CloseTh(g_self_close_handle);
+    ChangeTh(0);
+    return 0;
+}
+
+void WorkerPoolAndCloseThMain()
+{
+    constexpr int kCycles = 128;
+    // Cross-close and self-close churn far beyond the 4-slot worker pool capacity.
+    for (int i = 0; i < kCycles; ++i)
+    {
+        const std::int32_t th = OpenTh(CrossClosedWorker, 0U, 0U);
+        CHECK(th != -1);
+        CHECK(ChangeTh(th) == 1);
+        CHECK(CloseTh(th) == 1);
+
+        const std::int32_t self_th = OpenTh(SelfClosingWorker, 0U, 0U);
+        CHECK(self_th != -1);
+        g_self_close_handle = self_th;
+        CHECK(ChangeTh(self_th) == 1);
+    }
+
+    // All 4 worker slots live concurrently, run in round-robin, then closed and reused.
+    std::array<std::int32_t, 4> batch{};
+    for (std::int32_t& h : batch)
+    {
+        h = OpenTh(CrossClosedWorker, 0U, 0U);
+        CHECK(h != -1);
+    }
+    for (const std::int32_t h : batch)
+    {
+        CHECK(ChangeTh(h) == 1);
+    }
+    for (const std::int32_t h : batch)
+    {
+        CHECK(CloseTh(h) == 1);
+    }
+    const std::int32_t reused = OpenTh(CrossClosedWorker, 0U, 0U);
+    CHECK(reused != -1);
+    CHECK(ChangeTh(reused) == 1);
+    CHECK(CloseTh(reused) == 1);
+    psx::YieldAtVSync();
+}
+
+void TestWorkerCoroutinePoolAndCloseThReclaim()
+{
+    auto console = std::make_unique<Console>();
+    console->Init();
+    Console* const prev = ActiveConsole();
+    SetActiveConsole(console.get());
+
+    g_cross_closed_runs = 0;
+    g_self_closed_runs = 0;
+    g_self_close_handle = 0;
+    psx::StartGame(WorkerPoolAndCloseThMain);
+    psx::ResumeGame();
+    psx::ShutdownKernel();
+
+    CHECK(g_cross_closed_runs == 133);
+    CHECK(g_self_closed_runs == 128);
+    SetActiveConsole(prev);
+}
+
 } // namespace
 
 int RunConsoleTest()
@@ -374,6 +452,7 @@ int RunConsoleTest()
     TestRandSnapshots();
     TestEncounterRollVarietyAndSeeding();
     TestIndependentEventKernelsAndConsole();
+    TestWorkerCoroutinePoolAndCloseThReclaim();
     return 0;
 }
 

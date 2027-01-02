@@ -145,6 +145,37 @@ bool HoldsExtractedDisc(const std::filesystem::path& folder, std::string_view bo
     return InspectFolder(folder, boot_exe).complete;
 }
 
+bool IDiscSource::ReadSectorsPayload(std::uint32_t start_lba, std::span<std::uint8_t> out)
+{
+    if (out.empty())
+    {
+        return true;
+    }
+    const std::uint64_t sector_count = (out.size() + (kSectorSize - 1U)) / kSectorSize;
+    const std::uint64_t max_sectors =
+        static_cast<std::uint64_t>(std::numeric_limits<std::uint32_t>::max()) - start_lba + 1ULL;
+    if (sector_count > max_sectors)
+    {
+        return false;
+    }
+    std::array<std::uint8_t, kRawSectorSize> scratch{};
+    std::size_t offset = 0U;
+    std::uint32_t lba = start_lba;
+    while (offset < out.size())
+    {
+        const std::size_t count = std::min<std::size_t>(kSectorSize, out.size() - offset);
+        const std::span<const std::uint8_t> view = SectorView(lba, scratch);
+        if (view.size() < kSectorDataOffset + count)
+        {
+            return false;
+        }
+        std::memcpy(out.data() + offset, view.data() + kSectorDataOffset, count);
+        offset += count;
+        ++lba;
+    }
+    return true;
+}
+
 std::optional<std::vector<std::uint8_t>> IDiscSource::ReadFile(std::string_view path)
 {
     const auto file = Find(path);
@@ -158,28 +189,29 @@ std::optional<std::vector<std::uint8_t>> IDiscSource::ReadFile(std::string_view 
     {
         return std::nullopt;
     }
-
-    std::vector<std::uint8_t> data;
-    std::array<std::uint8_t, kRawSectorSize> scratch{};
-    std::uint32_t offset = 0U;
-    while (offset < file->size)
+    if (file->size == 0U)
     {
-        const std::uint32_t count = std::min(kSectorSize, file->size - offset);
-        const std::span<const std::uint8_t> view =
-            SectorView(file->lba + (offset / kSectorSize), scratch);
-        if (view.size() < kSectorDataOffset + count)
+        return std::vector<std::uint8_t>{};
+    }
+
+    const std::size_t initial_chunk =
+        std::min<std::size_t>(file->size, kReadFileInitialReserveLimit);
+    std::vector<std::uint8_t> data(initial_chunk);
+    if (!ReadSectorsPayload(file->lba, data))
+    {
+        return std::nullopt;
+    }
+    if (initial_chunk < file->size)
+    {
+        const std::size_t tail_bytes = static_cast<std::size_t>(file->size) - initial_chunk;
+        data.resize(file->size);
+        const std::uint32_t tail_lba =
+            file->lba + static_cast<std::uint32_t>(initial_chunk / kSectorSize);
+        if (!ReadSectorsPayload(tail_lba,
+                                std::span<std::uint8_t>(data).subspan(initial_chunk, tail_bytes)))
         {
             return std::nullopt;
         }
-        if (offset == 0U)
-        {
-            // Whole-archive reads usually fit in one allocation. Bound the reserve because a
-            // reported extent may be larger than the readable data.
-            data.reserve(std::min<std::size_t>(file->size, kReadFileInitialReserveLimit));
-        }
-        const auto payload = view.subspan(kSectorDataOffset, count);
-        data.insert(data.end(), payload.begin(), payload.end());
-        offset += count;
     }
     return data;
 }

@@ -97,6 +97,11 @@ public:
                                                : std::span<const std::uint8_t>{};
     }
 
+    /// Reads @p out.size() contiguous 2048-byte user-data payload bytes starting at @p start_lba.
+    /// Backends backed by memory-mapped images or extracted host files copy directly without
+    /// per-sector 2352-byte bounce buffers.
+    virtual bool ReadSectorsPayload(std::uint32_t start_lba, std::span<std::uint8_t> out);
+
     [[nodiscard]] virtual std::span<const NativeAsset> NativeAssets() const { return {}; }
 
     virtual void BindSlotLbas(std::span<const std::uint32_t> /*slot_lbas*/) {}

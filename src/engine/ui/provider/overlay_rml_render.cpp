@@ -77,6 +77,7 @@ void RmlRenderBackend::Reset()
     m_next_texture_revision = 1U;
     m_geometries.clear();
     m_textures.clear();
+    m_seen_textures.clear();
 }
 
 Rml::CompiledGeometryHandle RmlRenderBackend::CompileGeometry(Rml::Span<const Rml::Vertex> vertices,
@@ -179,7 +180,8 @@ Rml::TextureHandle RmlRenderBackend::LoadTexture(Rml::Vector2i& texture_dimensio
                 .revision = m_next_texture_revision++,
                 .repeat = repeat,
                 .pixel_art = true,
-                .rgba = std::move(resolved->rgba),
+                .rgba =
+                    std::make_shared<const std::vector<std::uint8_t>>(std::move(resolved->rgba)),
             };
             const std::uint64_t id = m_next_texture_id++;
             m_textures.emplace(id, std::move(tex));
@@ -191,7 +193,7 @@ Rml::TextureHandle RmlRenderBackend::LoadTexture(Rml::Vector2i& texture_dimensio
         .width = 1,
         .height = 1,
         .revision = m_next_texture_revision++,
-        .rgba = {kWhiteChannel, kWhiteChannel, kWhiteChannel, kWhiteChannel},
+        .rgba = std::make_shared<const std::vector<std::uint8_t>>(4U, kWhiteChannel),
     };
     const std::uint64_t id = m_next_texture_id++;
     m_textures.emplace(id, std::move(tex));
@@ -205,7 +207,7 @@ Rml::TextureHandle RmlRenderBackend::GenerateTexture(Rml::Span<const Rml::byte> 
     tex.width = std::max(0, source_dimensions.x);
     tex.height = std::max(0, source_dimensions.y);
     tex.revision = m_next_texture_revision++;
-    tex.rgba.assign(source.begin(), source.end());
+    tex.rgba = std::make_shared<const std::vector<std::uint8_t>>(source.begin(), source.end());
     const std::uint64_t id = m_next_texture_id++;
     m_textures.emplace(id, std::move(tex));
     return static_cast<Rml::TextureHandle>(id);
@@ -243,10 +245,10 @@ void RmlRenderBackend::SetTransform(const Rml::Matrix4f* transform)
 
 void RmlRenderBackend::CollectReferencedTextures(OverlayFrameOutput& out_frame) const
 {
-    ankerl::unordered_dense::set<std::uint64_t> seen;
+    m_seen_textures.clear();
     for (const OverlayDrawCommand& cmd : out_frame.commands)
     {
-        if (cmd.texture_id == 0U || !seen.insert(cmd.texture_id).second)
+        if (cmd.texture_id == 0U || !m_seen_textures.insert(cmd.texture_id).second)
         {
             continue;
         }
@@ -262,7 +264,7 @@ void RmlRenderBackend::CollectReferencedTextures(OverlayFrameOutput& out_frame) 
             .revision = it->second.revision,
             .repeat = it->second.repeat,
             .pixel_art = it->second.pixel_art,
-            .rgba = it->second.rgba,
+            .shared_rgba = it->second.rgba,
         });
     }
 }

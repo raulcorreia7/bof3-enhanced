@@ -1,4 +1,5 @@
 #include "../suite.h"
+#include "../test_util.h"
 #include "compat/psx/bus/address_space.h"
 #include "compat/psx/bus/arena.h"
 #include "compat/psx/cdrom/cd.h"
@@ -49,118 +50,7 @@
   #include <malloc.h>
 #endif
 
-#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
-  #define SANITIZER_ALLOCATOR 1
-#elif defined(__has_feature)
-  #define SANITIZER_ALLOCATOR (__has_feature(address_sanitizer) || __has_feature(thread_sanitizer))
-#else
-  #define SANITIZER_ALLOCATOR 0
-#endif
-
-namespace
-{
-std::atomic<bool> s_count_allocs{false};
-std::atomic<std::size_t> s_alloc_count{0U};
-
-void CountAllocation()
-{
-    if (s_count_allocs.load(std::memory_order_relaxed))
-    {
-        s_alloc_count.fetch_add(1U, std::memory_order_relaxed);
-    }
-}
-} // namespace
-
-#if SANITIZER_ALLOCATOR
-// ASan and TSan own the global allocation operators. Their hook also observes aligned new.
-extern "C" CORE_EXPORT void __sanitizer_malloc_hook(const volatile void*, std::size_t)
-{
-    CountAllocation();
-}
-#else
-void* operator new(std::size_t size)
-{
-    CountAllocation();
-    void* const ptr = std::malloc(size == 0U ? 1U : size);
-    if (ptr == nullptr)
-    {
-        std::abort();
-    }
-    return ptr;
-}
-
-void* operator new[](std::size_t size)
-{
-    return ::operator new(size);
-}
-
-void* operator new(std::size_t size, std::align_val_t align)
-{
-    CountAllocation();
-    const std::size_t a = std::max(static_cast<std::size_t>(align), alignof(std::max_align_t));
-    const std::size_t bytes = size == 0U ? 1U : size;
-  #if CORE_PLATFORM_WINDOWS
-    void* const ptr = _aligned_malloc(bytes, a);
-  #else
-    const std::size_t rounded = (bytes + a - 1U) & ~(a - 1U);
-    void* const ptr = rounded < bytes ? nullptr : std::aligned_alloc(a, rounded);
-  #endif
-    if (ptr == nullptr)
-    {
-        std::abort();
-    }
-    return ptr;
-}
-
-void* operator new[](std::size_t size, std::align_val_t align)
-{
-    return ::operator new(size, align);
-}
-
-void operator delete(void* ptr) noexcept
-{
-    std::free(ptr);
-}
-
-void operator delete[](void* ptr) noexcept
-{
-    std::free(ptr);
-}
-
-void operator delete(void* ptr, std::size_t) noexcept
-{
-    ::operator delete(ptr);
-}
-
-void operator delete[](void* ptr, std::size_t) noexcept
-{
-    ::operator delete[](ptr);
-}
-
-void operator delete(void* ptr, std::align_val_t) noexcept
-{
-  #if CORE_PLATFORM_WINDOWS
-    _aligned_free(ptr);
-  #else
-    std::free(ptr);
-  #endif
-}
-
-void operator delete[](void* ptr, std::align_val_t align) noexcept
-{
-    ::operator delete(ptr, align);
-}
-
-void operator delete(void* ptr, std::size_t, std::align_val_t align) noexcept
-{
-    ::operator delete(ptr, align);
-}
-
-void operator delete[](void* ptr, std::size_t, std::align_val_t align) noexcept
-{
-    ::operator delete[](ptr, align);
-}
-#endif
+BOF3_TEST_DEFINE_ALLOC_COUNTER()
 
 #include <doctest.h>
 
@@ -792,20 +682,20 @@ void VerifyRestoreDeterminism(psx::IDiscSource& disc, const runtime::Game& game,
 void VerifyNoSteadyAllocs(runtime::Machine& machine)
 {
     constexpr int kSteadyWindow = 120;
-    s_alloc_count.store(0U, std::memory_order_relaxed);
-    s_count_allocs.store(true, std::memory_order_release);
+    bof3_test_alloc::g_count.store(0U, std::memory_order_relaxed);
+    bof3_test_alloc::g_enabled.store(true, std::memory_order_release);
     // Prove the allocator is hooked before trusting a zero count in the replay.
     void* volatile probe = ::operator new(1U);
     ::operator delete(probe);
-    const auto probe_allocs = s_alloc_count.exchange(0U, std::memory_order_relaxed);
+    const auto probe_allocs = bof3_test_alloc::g_count.exchange(0U, std::memory_order_relaxed);
     for (int i = 0; i < kSteadyWindow; ++i)
     {
         const runtime::VBlankStep step = machine.RunVBlank(runtime::Pads{});
         CHECK(step.running);
     }
-    s_count_allocs.store(false, std::memory_order_release);
+    bof3_test_alloc::g_enabled.store(false, std::memory_order_release);
     CHECK(probe_allocs > 0U);
-    const std::size_t steady_allocs = s_alloc_count.load(std::memory_order_relaxed);
+    const std::size_t steady_allocs = bof3_test_alloc::g_count.load(std::memory_order_relaxed);
     if (steady_allocs != 0U)
     {
         std::fprintf(stderr, "machine_test: %zu steady-state allocations over %d VBlanks\n",

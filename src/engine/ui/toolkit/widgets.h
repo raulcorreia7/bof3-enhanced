@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <functional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -23,6 +24,9 @@ namespace ui
 [[nodiscard]] std::string FitUIText(const Canvas& c, std::string_view text, float size, float max_w,
                                     const ui::UITheme& theme, bool bold = false);
 [[nodiscard]] std::string_view FitUITextInto(std::string& scratch, const Canvas& c,
+                                             std::string_view text, float size, float max_w,
+                                             const ui::UITheme& theme, bool bold = false);
+[[nodiscard]] std::string_view FitUITextInto(std::span<char> scratch, const Canvas& c,
                                              std::string_view text, float size, float max_w,
                                              const ui::UITheme& theme, bool bold = false);
 

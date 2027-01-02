@@ -307,19 +307,20 @@ void Canvas::Note(ProbeKind kind, std::string_view name, const Rect& r) const
     }
 }
 
-Rect Placer::Place(Anchor anchor, Vec2 size, float margin, std::span<const Rect> avoid)
+Rect Placer::Place(Anchor anchor, Vec2 size, float margin, std::span<const Rect> avoid) noexcept
 {
     const bool top =
         anchor == Anchor::TopLeft || anchor == Anchor::TopRight || anchor == Anchor::TopCenter;
     const float x = AnchorX(m_bounds, anchor, size.x, margin);
     float y = top ? m_bounds.y0 + margin : m_bounds.y1 - margin - size.y;
-    for (std::size_t pass = 0; pass <= m_placed.size() + avoid.size(); ++pass)
+    const std::span<const Rect> placed(m_placed.data(), m_count);
+    for (std::size_t pass = 0; pass <= m_count + avoid.size(); ++pass)
     {
         const Rect cand{x, y, x + size.x, y + size.y};
         const Rect* hit = LastOverlap(cand, avoid);
         if (hit == nullptr)
         {
-            hit = LastOverlap(cand, m_placed);
+            hit = LastOverlap(cand, placed);
         }
         if (hit == nullptr)
         {
@@ -327,7 +328,10 @@ Rect Placer::Place(Anchor anchor, Vec2 size, float margin, std::span<const Rect>
             {
                 return {};
             }
-            m_placed.push_back(cand);
+            if (m_count < kMaxPlaced)
+            {
+                m_placed[m_count++] = cand;
+            }
             return cand;
         }
         y = top ? hit->y1 + m_gap : hit->y0 - m_gap - size.y;

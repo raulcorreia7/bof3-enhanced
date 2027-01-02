@@ -856,11 +856,16 @@ bool CheckSfntValidator()
     auto find_table_rec = [](const std::vector<std::uint8_t>& buf,
                              std::string_view tag) -> std::size_t
     {
+        if (buf.size() < 12U)
+        {
+            return 0U;
+        }
         const std::uint16_t num_tables = core::endian::ReadBe16(buf.data() + 4U);
         for (std::uint16_t i = 0U; i < num_tables; ++i)
         {
             const std::size_t rec = 12U + (std::size_t{i} * 16U);
-            if (std::string_view(reinterpret_cast<const char*>(buf.data() + rec), 4U) == tag)
+            if (rec + 4U <= buf.size() &&
+                std::string_view(reinterpret_cast<const char*>(buf.data() + rec), 4U) == tag)
             {
                 return rec;
             }
