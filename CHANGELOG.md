@@ -26,7 +26,8 @@ All user-visible changes to the port. The format follows
 - Water reflections and ripples follow the selected strength when other lighting settings change.
 - Upscaling joins adjacent cells of the same sprite across texture pages. Both upper wing joints on
   Sample 9 and Gaist keep their contours in modern rendering.
-- Dragon transformations and Restore Form update HP and AP against the new maximum on the first frame.
+- Dragon transformations and Restore Form update HP and AP against the new maximum on the first
+  frame.
 
 ## [0.17.1] - 2026-12-30
 

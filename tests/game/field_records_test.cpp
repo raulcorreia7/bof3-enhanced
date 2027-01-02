@@ -509,7 +509,7 @@ TEST_CASE("The main ordering table retains its viewport through menu and battle 
     const auto refresh = g_AreaCameraRefreshCount;
     g_GfxBufferIndex = 0;
     g_GfxCurrentBuffer = &g_GfxBuffers[0];
-    const auto& ot = g_GfxCurrentBuffer->ot;
+    const auto* const display = g_GfxCurrentBuffer;
     g_SysThreads[0].entry = Game_UpdateMain;
     g_GameArea.request_flags = AREA_LOAD_FLAG_WORLD_MAP;
     FieldEnvironment env{};
@@ -518,7 +518,7 @@ TEST_CASE("The main ordering table retains its viewport through menu and battle 
         g_GameMode = mode;
         g_GameEntrySubstate = step;
         env = {};
-        const auto* end = WorldEnd(&ot[GFX_LAYER_BACKDROP], &env);
+        const auto* end = WorldEnd(&display->ot[GFX_LAYER_BACKDROP], &env);
         CHECK((env.flags & SceneEnvFlagWidescreenScene) != 0U);
         return end;
     };
@@ -533,7 +533,7 @@ TEST_CASE("The main ordering table retains its viewport through menu and battle 
             CHECK(CaptureFieldView().last_frame == before.last_frame);
             CHECK(CaptureFieldView().last_area == before.last_area);
             g_GfxOTHeads[GFX_LAYER_BACKDROP] = &g_GfxCurrentBuffer->ot[GFX_LAYER_BACKDROP];
-            CHECK(draw(mode, step) == &ot[GFX_LAYER_SCENE_BACK]);
+            CHECK(draw(mode, step) == &display->ot[GFX_LAYER_SCENE_BACK]);
             CHECK(env.region == SceneMap);
             if (paused)
             {
@@ -563,11 +563,11 @@ TEST_CASE("The main ordering table retains its viewport through menu and battle 
     const auto rules = [&] { return std::span(env.emitter_rules).first(env.emitter_rule_count); };
     g_GameArea.request_flags = 0;
     g_GameArea.area_id = AREA_ID_DAUNA_MINE_INTRO;
-    CHECK(draw(GAME_MODE_MESSAGE, 0) == &ot[GFX_LAYER_UI]);
+    CHECK(draw(GAME_MODE_MESSAGE, 0) == &display->ot[GFX_LAYER_UI]);
     CHECK(std::ranges::any_of(rules(), excludes_reaction));
     g_GameArea.request_flags = AREA_LOAD_FLAG_WORLD_MAP;
     g_GameArea.area_id = AREA_ID_RHAPALA_WORLD_MAP;
-    CHECK(draw(GAME_MODE_FIELD, 0) == &ot[GFX_LAYER_SCENE_BACK]);
+    CHECK(draw(GAME_MODE_FIELD, 0) == &display->ot[GFX_LAYER_SCENE_BACK]);
     CHECK(env.light_atlas == SceneAtlasSea);
     const auto camera = g_AreaCamera;
     const auto frame = g_FrameCount;
@@ -576,7 +576,7 @@ TEST_CASE("The main ordering table retains its viewport through menu and battle 
     auto& matrix = g_CameraMatrix;
     matrix.m[0][0] = matrix.m[1][1] = matrix.m[2][2] = ONE;
     matrix.t[2] = 4500;
-    CHECK(draw(GAME_MODE_FIELD, 0) == &ot[GFX_LAYER_SCENE_BACK]);
+    CHECK(draw(GAME_MODE_FIELD, 0) == &display->ot[GFX_LAYER_SCENE_BACK]);
     CHECK(env.light_atlas == SceneAtlasSea);
     CHECK(env.camera.world_from_view[2][3] == -4500.0F);
     g_FrameCount = frame + 1U;
@@ -584,7 +584,7 @@ TEST_CASE("The main ordering table retains its viewport through menu and battle 
     g_AreaCameraY = 18;
     matrix.t[0] = 18;
     matrix.t[1] = 9;
-    CHECK(draw(GAME_MODE_FIELD, 0) == &ot[GFX_LAYER_SCENE_BACK]);
+    CHECK(draw(GAME_MODE_FIELD, 0) == &display->ot[GFX_LAYER_SCENE_BACK]);
     CHECK(env.cam_x == doctest::Approx(4.0F));
     CHECK(env.cam_y == doctest::Approx(2.0F));
     CHECK(env.camera.world_from_view[0][3] == -18.0F);
@@ -595,13 +595,13 @@ TEST_CASE("The main ordering table retains its viewport through menu and battle 
     g_GfxOTHeads[GFX_LAYER_FIELD_SCENE] = field_head;
     for (u16 step = 0; step < GAME_FISHING_STEP_COUNT; ++step)
     {
-        CHECK(draw(GAME_MODE_FISHING, step) == &ot[GFX_LAYER_BATTLE_SCENE]);
+        CHECK(draw(GAME_MODE_FISHING, step) == &display->ot[GFX_LAYER_BATTLE_SCENE]);
         CHECK(env.region == SceneWater);
         CHECK(env.light_atlas == SceneAtlasFishing);
     }
     for (u16 step = 0; step < GAME_BATTLE_STEP_COUNT; ++step)
     {
-        CHECK(draw(GAME_MODE_BATTLE, step) == &ot[GFX_LAYER_UI]);
+        CHECK(draw(GAME_MODE_BATTLE, step) == &display->ot[GFX_LAYER_UI]);
         CHECK(env.region == SceneOutdoorBattle);
     }
     CHECK(std::ranges::none_of(rules(), excludes_reaction));
@@ -613,7 +613,7 @@ TEST_CASE("The main ordering table retains its viewport through menu and battle 
     g_Battle.flags = BATTLE_STATE_EFFECT_LOADING;
     const auto draw_turn = [&]
     {
-        CHECK(draw(GAME_MODE_BATTLE, 5) == &ot[GFX_LAYER_UI]);
+        CHECK(draw(GAME_MODE_BATTLE, 5) == &display->ot[GFX_LAYER_UI]);
         CHECK(env.region == SceneOutdoorBattle);
     };
     draw_turn();
@@ -679,10 +679,10 @@ TEST_CASE("The main ordering table retains its viewport through menu and battle 
     CHECK(env.active_bmagic_id == 0U);
     g_Battle = battle;
     env = {};
-    CHECK(WorldEnd(&ot[GFX_LAYER_UI], &env) == nullptr);
+    CHECK(WorldEnd(&display->ot[GFX_LAYER_UI], &env) == nullptr);
     CHECK(env.flags == 0U);
     g_SysThreads[0].entry = Game_UpdateCampMenu;
-    CHECK(WorldEnd(&ot[GFX_LAYER_BACKDROP], &env) == nullptr);
+    CHECK(WorldEnd(&display->ot[GFX_LAYER_BACKDROP], &env) == nullptr);
     CHECK(env.flags == SceneEnvFlagStandard4x3Scene);
     CHECK_FALSE(CaptureFieldView().valid);
     g_GfxOTHeads[GFX_LAYER_BACKDROP] = head;
