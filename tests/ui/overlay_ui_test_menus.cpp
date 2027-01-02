@@ -1658,7 +1658,8 @@ void RunPadOnlySimulation()
     baked.rgba[2] = 43U;
     CHECK(ov.skin_atlas.LoadFromBaked(native.backend.get(), baked));
     const auto* retained = ov.skin_atlas.BakedSkin();
-    CHECK(retained != nullptr && retained->rgba == baked.rgba);
+    DOCTEST_REQUIRE(retained != nullptr);
+    CHECK(retained->rgba == baked.rgba);
 
     const auto game = ui::detail::ActiveTheme(ov);
     CHECK(game.HasSkin());
