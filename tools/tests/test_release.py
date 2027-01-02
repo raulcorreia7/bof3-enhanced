@@ -478,6 +478,112 @@ class ReleasePackagingTest(unittest.TestCase):
         self.assertTrue(desktop.endswith("\n"))
         self.assertEqual([path for path in steam.iterdir() if path.is_dir()], [])
 
+    def _stage_install_sh_fixture(
+        self,
+        root: Path,
+        *,
+        target: str,
+        tag: str,
+        files: tuple[str, ...],
+        copy_steam_assets: bool,
+        uname_os: str | None = None,
+        uname_arch: str | None = None,
+    ) -> tuple[dict[str, str], Path, Path, Path]:
+        version = tag.removeprefix("v")
+        inner = root / f"stage/bof3-enhanced-{version}-{target}"
+        inner.mkdir(parents=True)
+        for exe_name in ("bof3-enhanced", "bof3-launcher"):
+            exe = inner / exe_name
+            exe.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            exe.chmod(0o755)
+        for name in files:
+            (inner / name).write_text("x\n", encoding="utf-8")
+        if copy_steam_assets:
+            steam = REPO_ROOT / "steam"
+            (inner / "steam").mkdir()
+            for icon in sorted(steam.glob("icon-*.png")):
+                shutil.copy2(icon, inner / "steam" / icon.name)
+            shutil.copy2(steam / "bof3-enhanced.desktop", inner / "steam/bof3-enhanced.desktop")
+        archive = root / f"bof3-enhanced-{version}-{target}.tar.gz"
+        with tarfile.open(archive, "w:gz") as tf:
+            tf.add(inner, arcname=inner.name)
+        digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+        sums = root / "SHA256SUMS.txt"
+        sums.write_text(f"{digest}  {archive.name}\n", encoding="utf-8")
+        release = {
+            "tag_name": tag,
+            "assets": [
+                {
+                    "name": archive.name,
+                    "browser_download_url": f"https://example.invalid/{archive.name}",
+                },
+                {
+                    "name": "SHA256SUMS.txt",
+                    "browser_download_url": "https://example.invalid/SHA256SUMS.txt",
+                },
+            ],
+        }
+        fake_bin = root / "bin"
+        fake_bin.mkdir()
+        curl_log = root / "curl.log"
+        curl = fake_bin / "curl"
+        curl.write_text(
+            "#!/usr/bin/env bash\n"
+            "set -euo pipefail\n"
+            'out=""\n'
+            'url=""\n'
+            "while [ $# -gt 0 ]; do\n"
+            '    case "$1" in\n'
+            '        -o) out="$2"; shift 2 ;;\n'
+            "        -H|--header) shift 2 ;;\n"
+            "        -*) shift ;;\n"
+            '        *) url="$1"; shift ;;\n'
+            "    esac\n"
+            "done\n"
+            'printf "%s\\n" "$url" >> "$FAKE_CURL_LOG"\n'
+            'case "$url" in\n'
+            '    *releases/tags/*) printf "%s" "$FAKE_RELEASE_JSON" ;;\n'
+            '    *SHA256SUMS.txt) cp "$FAKE_SUMS" "$out" ;;\n'
+            '    *"$FAKE_ASSET_NAME") cp "$FAKE_ARCHIVE" "$out" ;;\n'
+            "    *) exit 22 ;;\n"
+            "esac\n",
+            encoding="utf-8",
+        )
+        curl.chmod(0o755)
+        gh = fake_bin / "gh"
+        gh.write_text("#!/usr/bin/env bash\nexit 1\n", encoding="utf-8")
+        gh.chmod(0o755)
+        if uname_os and uname_arch:
+            uname = fake_bin / "uname"
+            uname.write_text(
+                "#!/usr/bin/env bash\n"
+                f'if [ "${{1:-}}" = "-m" ]; then echo {uname_arch}; else echo {uname_os}; fi\n',
+                encoding="utf-8",
+            )
+            uname.chmod(0o755)
+        xattr_log = root / "xattr.log"
+        xattr = fake_bin / "xattr"
+        xattr.write_text(
+            '#!/usr/bin/env bash\nprintf "%s\\n" "$*" >> "$FAKE_XATTR_LOG"\n',
+            encoding="utf-8",
+        )
+        xattr.chmod(0o755)
+        install_dir = root / "install"
+        env = dict(
+            os.environ,
+            HOME=str(root / "home"),
+            INSTALL_DIR=str(install_dir),
+            ENHANCED_REPO="test/repo",
+            PATH=f"{fake_bin}{os.pathsep}{os.environ.get('PATH', '')}",
+            FAKE_CURL_LOG=str(curl_log),
+            FAKE_XATTR_LOG=str(xattr_log),
+            FAKE_RELEASE_JSON=json.dumps(release),
+            FAKE_SUMS=str(sums),
+            FAKE_ASSET_NAME=archive.name,
+            FAKE_ARCHIVE=str(archive),
+        )
+        return env, install_dir, curl_log, xattr_log
+
     @unittest.skipUnless(sys.platform.startswith("linux"), "install.sh asset setup is Linux-only")
     def test_install_sh_uses_bundled_steam_assets(self) -> None:
         bash = shutil.which("bash")
@@ -487,82 +593,14 @@ class ReleasePackagingTest(unittest.TestCase):
         steam = REPO_ROOT / "steam"
         os_name = "macos" if host_system() == "Darwin" else "linux"
         arch = "arm64" if host_machine().lower() in ("arm64", "aarch64") else "x64"
-        target = f"{os_name}-{arch}"
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            inner = root / f"stage/bof3-enhanced-0.6.0-{target}"
-            (inner / "steam").mkdir(parents=True)
-            binary = inner / "bof3-enhanced"
-            binary.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
-            binary.chmod(0o755)
-            for name in ("game.so", "README.md", "NOTICE", "NOTICE-game"):
-                (inner / name).write_text("x\n", encoding="utf-8")
-            icon_files = sorted(steam.glob("icon-*.png"))
-            for icon in icon_files:
-                shutil.copy2(icon, inner / "steam" / icon.name)
-            shutil.copy2(steam / "bof3-enhanced.desktop", inner / "steam/bof3-enhanced.desktop")
-            archive = root / f"bof3-enhanced-0.6.0-{target}.tar.gz"
-            with tarfile.open(archive, "w:gz") as tf:
-                tf.add(inner, arcname=inner.name)
-            digest = hashlib.sha256(archive.read_bytes()).hexdigest()
-            sums = root / "SHA256SUMS.txt"
-            sums.write_text(f"{digest}  {archive.name}\n", encoding="utf-8")
-            release = {
-                "tag_name": "v0.6.0",
-                "assets": [
-                    {
-                        "name": archive.name,
-                        "browser_download_url": f"https://example.invalid/{archive.name}",
-                    },
-                    {
-                        "name": "SHA256SUMS.txt",
-                        "browser_download_url": "https://example.invalid/SHA256SUMS.txt",
-                    },
-                ],
-            }
-            fake_bin = root / "bin"
-            fake_bin.mkdir()
-            log = root / "curl.log"
-            curl = fake_bin / "curl"
-            curl.write_text(
-                "#!/usr/bin/env bash\n"
-                "set -euo pipefail\n"
-                'out=""\n'
-                'url=""\n'
-                "while [ $# -gt 0 ]; do\n"
-                '    case "$1" in\n'
-                '        -o) out="$2"; shift 2 ;;\n'
-                "        -H|--header) shift 2 ;;\n"
-                "        -*) shift ;;\n"
-                '        *) url="$1"; shift ;;\n'
-                "    esac\n"
-                "done\n"
-                'printf "%s\\n" "$url" >> "$FAKE_CURL_LOG"\n'
-                'case "$url" in\n'
-                '    *releases/tags/v0.6.0) printf "%s" "$FAKE_RELEASE_JSON" ;;\n'
-                '    *SHA256SUMS.txt) cp "$FAKE_SUMS" "$out" ;;\n'
-                '    *"$FAKE_ASSET_NAME") cp "$FAKE_ARCHIVE" "$out" ;;\n'
-                "    *) exit 22 ;;\n"
-                "esac\n",
-                encoding="utf-8",
-            )
-            curl.chmod(0o755)
-            gh = fake_bin / "gh"
-            gh.write_text("#!/usr/bin/env bash\nexit 1\n", encoding="utf-8")
-            gh.chmod(0o755)
-            home = root / "home"
-            install_dir = root / "install"
-            env = dict(
-                os.environ,
-                HOME=str(home),
-                INSTALL_DIR=str(install_dir),
-                ENHANCED_REPO="test/repo",
-                PATH=f"{fake_bin}{os.pathsep}{os.environ.get('PATH', '')}",
-                FAKE_CURL_LOG=str(log),
-                FAKE_RELEASE_JSON=json.dumps(release),
-                FAKE_SUMS=str(sums),
-                FAKE_ASSET_NAME=archive.name,
-                FAKE_ARCHIVE=str(archive),
+            env, install_dir, curl_log, _ = self._stage_install_sh_fixture(
+                root,
+                target=f"{os_name}-{arch}",
+                tag="v0.6.0",
+                files=("game.so", "README.md", "NOTICE", "NOTICE-game"),
+                copy_steam_assets=True,
             )
             result = subprocess.run(
                 [bash, (REPO_ROOT / "steam/install.sh").as_posix(), "v0.6.0"],
@@ -571,7 +609,8 @@ class ReleasePackagingTest(unittest.TestCase):
                 text=True,
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            for icon in icon_files:
+            home = Path(env["HOME"])
+            for icon in sorted(steam.glob("icon-*.png")):
                 size = icon.stem.removeprefix("icon-")
                 installed = (
                     home / ".local/share/icons/hicolor" / f"{size}x{size}/apps/bof3-enhanced.png"
@@ -581,5 +620,47 @@ class ReleasePackagingTest(unittest.TestCase):
             desktop_text = desktop.read_text(encoding="utf-8")
             self.assertIn(f"Exec={install_dir}/bof3-launcher", desktop_text)
             self.assertIn("Icon=bof3-enhanced", desktop_text)
-            urls = log.read_text(encoding="utf-8").splitlines()
+            urls = curl_log.read_text(encoding="utf-8").splitlines()
             self.assertFalse(any("/main/steam/" in url for url in urls), urls)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "uses fake POSIX uname/xattr shims")
+    def test_install_sh_clears_macos_quarantine_only_after_checksum_verification(self) -> None:
+        bash = shutil.which("bash")
+        self.assertIsNotNone(bash)
+        if bash is None:
+            return
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            env, install_dir, _, xattr_log = self._stage_install_sh_fixture(
+                root,
+                target="macos-arm64",
+                tag="v0.18.0",
+                files=("game.dylib", "README.md", "NOTICE", "NOTICE-game"),
+                copy_steam_assets=False,
+                uname_os="Darwin",
+                uname_arch="arm64",
+            )
+            ok = subprocess.run(
+                [bash, (REPO_ROOT / "steam/install.sh").as_posix(), "v0.18.0"],
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
+            self.assertEqual(
+                xattr_log.read_text(encoding="utf-8").strip(),
+                f"-dr com.apple.quarantine {install_dir}",
+            )
+
+            # Corrupt checksum must abort before touching xattr.
+            xattr_log.unlink()
+            bad_sums = root / "SHA256SUMS-bad.txt"
+            bad_sums.write_text(f"{'0' * 64}  {env['FAKE_ASSET_NAME']}\n", encoding="utf-8")
+            bad = subprocess.run(
+                [bash, (REPO_ROOT / "steam/install.sh").as_posix(), "v0.18.0"],
+                env=dict(env, FAKE_SUMS=str(bad_sums)),
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(bad.returncode, 0)
+            self.assertFalse(xattr_log.exists())

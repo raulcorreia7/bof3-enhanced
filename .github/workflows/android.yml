@@ -1,7 +1,17 @@
 name: Android packages
 on:
   workflow_call:
+    inputs:
+      version:
+        description: Optional package version embedded in the APK manifest
+        type: string
+        default: ""
   workflow_dispatch:
+    inputs:
+      version:
+        description: Optional package version embedded in the APK manifest
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -32,6 +42,8 @@ jobs:
         include:
           - abi: arm64-v8a
             artifact: bof3-android-arm64
+          - abi: x86_64
+            artifact: bof3-android-x86_64
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -57,8 +69,21 @@ jobs:
         if: matrix.abi == 'arm64-v8a'
         run: make android-test
       - name: Build Enhanced Android ${{ matrix.abi }} APK
+        env:
+          PACKAGE_VERSION: ${{ inputs.version || '' }}
+          BOF3_ANDROID_KEYSTORE_B64: ${{ secrets.BOF3_ANDROID_KEYSTORE_B64 }}
+          BOF3_ANDROID_KEYSTORE_PASS: ${{ secrets.BOF3_ANDROID_KEYSTORE_PASS }}
         run: |
-          make android ANDROID_ABI=${{ matrix.abi }} ANDROID_BUILD_DIR=build/android-${{ matrix.abi }} ANDROID_LOCALES_DIR="$PWD/build/locales"
+          ks=""
+          trap 'rm -f "$ks"' EXIT
+          if [ -n "$BOF3_ANDROID_KEYSTORE_B64" ] && [ -n "$BOF3_ANDROID_KEYSTORE_PASS" ]; then
+            ks="$(mktemp "${RUNNER_TEMP:-/tmp}/bof3-android-ks-XXXXXX.p12")"
+            chmod 600 "$ks"
+            printf '%s' "$BOF3_ANDROID_KEYSTORE_B64" | base64 --decode > "$ks"
+          fi
+          make android ANDROID_ABI="${{ matrix.abi }}" ANDROID_BUILD_DIR="build/android-${{ matrix.abi }}" \
+            ANDROID_LOCALES_DIR="$PWD/build/locales" ANDROID_KEYSTORE="$ks" \
+            CMAKE_ARGS="${PACKAGE_VERSION:+-DBOF3_PACKAGE_VERSION=${PACKAGE_VERSION}}"
       - name: Collect and verify APK
         run: |
           mkdir -p build/android-dist

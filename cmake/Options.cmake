@@ -238,7 +238,7 @@ function(bof3_configure_wasm_executable target)
             -sINITIAL_MEMORY=134217728 -sINVOKE_RUN=0 -sEXIT_RUNTIME=0 -sUSE_WEBGL2=1
             -sFULL_ES3=1 -lidbfs.js -sFORCE_FILESYSTEM=1 "-sDEFAULT_LIBRARY_FUNCS_TO_INCLUDE=$Browser"
             "--shell-file=${PROJECT_SOURCE_DIR}/web/index.html"
-            "-sEXPORTED_RUNTIME_METHODS=[\"FS\",\"IDBFS\",\"HEAPU8\",\"ccall\",\"cwrap\",\"callMain\",\"addRunDependency\",\"removeRunDependency\",\"UTF8ToString\"]")
+            "-sEXPORTED_RUNTIME_METHODS=[\"FS\",\"IDBFS\",\"HEAPU8\",\"HEAPF32\",\"ccall\",\"cwrap\",\"callMain\",\"addRunDependency\",\"removeRunDependency\",\"UTF8ToString\"]")
         set_target_properties(${target} PROPERTIES SUFFIX ".html")
     else()
         list(APPEND _opts -sINITIAL_MEMORY=67108864 -sEXIT_RUNTIME=1 -sNODERAWFS=1 -sENVIRONMENT=node)
