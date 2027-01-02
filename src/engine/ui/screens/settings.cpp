@@ -1,4 +1,3 @@
-#include "compat/psx/cdrom/disc.h"
 #include "engine/cheats/cheats.h"
 #include "engine/core/feature_flags.h"
 #include "engine/core/fs/fs.h"
@@ -29,6 +28,7 @@
 #include "engine/ui/toolkit/localization.h"
 #include "engine/ui/toolkit/prompts.h"
 #include "engine/ui/toolkit/theme.h"
+#include "psx/cdrom/disc.h"
 #include "sdk/runtime/feedback.h"
 #include "sdk/runtime/gameplay.h"
 #include "sdk/runtime/ui_skin.h"

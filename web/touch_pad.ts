@@ -1,5 +1,5 @@
 // Responsive multi-touch PS1 gamepad overlay and live browser Gamepad API status.
-// Bit positions match psx::detail in src/compat/psx/pad/pad_bits.h.
+// Bit positions match psx::detail in src/psx/pad/pad_bits.h.
 export const PAD_BITS = {
   select: 1 << 0,
   start: 1 << 3,

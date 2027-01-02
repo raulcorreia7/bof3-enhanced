@@ -1,6 +1,4 @@
 #include "../suite.h"
-#include "compat/psx/cdrom/disc.h"
-#include "compat/psx/pad/pad_bits.h"
 #include "engine/core/feature_flags.h"
 #include "engine/core/math/geometry.h"
 #include "engine/dev/inspector_model.h"
@@ -38,6 +36,8 @@
 #include "engine/ui/toolkit/theme.h"
 #include "engine/ui/toolkit/widgets.h"
 #include "overlay_ui_test_common.h"
+#include "psx/cdrom/disc.h"
+#include "psx/pad/pad_bits.h"
 #include "sdk/runtime/dev_room.h"
 #include "sdk/runtime/game.h"
 #include "sdk/runtime/ui_skin.h"
@@ -54,6 +54,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <format>
 #include <memory>
 #include <optional>
 #include <span>
@@ -1108,7 +1109,7 @@ void Shot(const std::string& dir, const std::string& name, ui::Backend* backend,
     backend->EndFrame();
     ui_test::Raster raster(static_cast<int>(size.x), static_cast<int>(size.y));
     raster.Draw(backend->CaptureDrawData());
-    CHECK_MSG(raster.Save(dir + "/" + name + ".png"), "save " + name);
+    CHECK_MSG(raster.Save(std::format("{}/{}.png", dir, name)), "save " + name);
 }
 
 void TestTitleLabel()

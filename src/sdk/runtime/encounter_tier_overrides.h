@@ -1,6 +1,6 @@
 #pragma once
 
-#include "scaling/config.h"
+#include "engine/scaling/config.h"
 
 #include <cstdint>
 

@@ -1,7 +1,5 @@
 #include "engine/platform/window/host.h"
 
-#include "compat/psx/gpu/video.h"
-#include "compat/psx/kernel/vsync.h"
 #include "engine/core/clock.h"
 #include "engine/core/feature_flags.h"
 #include "engine/core/fs/fs.h"
@@ -24,6 +22,8 @@
 #include "engine/platform/video/video.h"
 #include "engine/platform/window/frame_pacer.h"
 #include "engine/platform/window/sdl_convert.h"
+#include "psx/gpu/video.h"
+#include "psx/kernel/vsync.h"
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_cpuinfo.h>
 

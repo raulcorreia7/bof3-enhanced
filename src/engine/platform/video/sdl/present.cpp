@@ -1,4 +1,3 @@
-#include "compat/psx/gpu/video.h"
 #include "engine/core/log/log.h"
 #include "engine/core/log/profile.h"
 #include "engine/core/math/bits.h"
@@ -17,6 +16,7 @@
 #include "engine/platform/video/widescreen.h"
 #include "engine/platform/window/host.h"
 #include "internal.h"
+#include "psx/gpu/video.h"
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_surface.h>
 #include <SDL3/SDL_timer.h>

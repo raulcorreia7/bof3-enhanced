@@ -1,7 +1,7 @@
 #pragma once
 
-#include "compat/psx/pad/pad_bits.h" // IWYU pragma: export
 #include "engine/core/math/geometry.h"
+#include "psx/pad/pad_bits.h" // IWYU pragma: export
 
 #include <array>
 #include <cstddef>

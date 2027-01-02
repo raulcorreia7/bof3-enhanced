@@ -173,7 +173,7 @@ class Stage(NamedTuple):
 
 def stage_catalog():
     """Survey IDs come from the Dev Room area table and canonical encounter_table.json."""
-    table = lockstep.REPO_ROOT / "src/games/bof3/dev/data_dev_room.inc"
+    table = lockstep.REPO_ROOT / "src/game/dev/data_dev_room.inc"
     text = table.read_text(encoding="utf-8")
     areas = re.findall(r'^\s*"([^"]+)",\s*// (\d+)', text.split("};", 1)[0], re.MULTILINE)
     for i, (name, number) in enumerate(areas):

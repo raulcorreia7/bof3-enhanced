@@ -1,7 +1,7 @@
 #include "engine/achievements/probe.h"
 
 #ifdef ENHANCED_RETROACHIEVEMENTS
-  #include "compat/psx/cdrom/disc.h"
+  #include "psx/cdrom/disc.h"
 #endif
 
 #include "engine/achievements/client.h"

@@ -4,7 +4,7 @@ valid:
   - '#include "engine/platform/os/os.h"'
   - '#include <lz4.h>'
 invalid:
-  - '#include "compat/psx/cdrom/disc.h"'
+  - '#include "psx/cdrom/disc.h"'
   - '#include "engine/ui/toolkit/canvas.h"'
-  - '#include "games/bof3/port.h"'
+  - '#include "game/port.h"'
   - '#include <SDL3/SDL.h>'

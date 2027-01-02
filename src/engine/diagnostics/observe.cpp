@@ -1,6 +1,5 @@
 #include "observe.h"
 
-#include "compat/psx/kernel/psyq_ext.h"
 #include "engine/core/clock.h"
 #include "engine/core/fs/fs.h"
 #include "engine/core/log/log.h"
@@ -14,6 +13,7 @@
 #include "engine/platform/video/video.h"
 #include "engine/platform/window/host.h"
 #include "engine/settings/cli_options.h"
+#include "psx/kernel/psyq_ext.h"
 #include "sdk/runtime/images.h"
 #include "sdk/runtime/overlay_registry.h"
 

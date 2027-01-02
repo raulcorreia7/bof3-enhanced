@@ -1,0 +1,49 @@
+#pragma once
+
+#include "psx/bus/arena.h"
+#include "psx/cdrom/cd.h"
+#include "psx/cdrom/xa_decoder.h"
+#include "psx/kernel/vsync.h"
+#include "psx/memcard/memcard.h"
+#include "psx/spu/spu.h"
+
+namespace psx
+{
+
+struct Console
+{
+    Console();
+
+    void Init();
+    void SoftReset();
+    void Shutdown();
+
+    SPU spu{};
+    XaDecoder xa{};
+    CdDrive cd{};
+    MemoryCards memcards{};
+    EventKernel events{};
+    MemoryArenas arenas{};
+};
+
+[[nodiscard]] bool HasActiveConsole() noexcept;
+[[nodiscard]] Console* ActiveConsole();
+Console* SetActiveConsole(Console* console) noexcept;
+
+// Narrow host-side memory accessors so runtime/platform layers never include
+// internal bus headers (address_space.h / arena.h) directly.
+[[nodiscard]] std::span<const std::uint8_t> ActiveArenaRamSpan() noexcept;
+[[nodiscard]] bool CanonicalizeActiveScratchpad(std::span<std::uint8_t> out) noexcept;
+[[nodiscard]] std::uint8_t* ResolveGuestByte(std::uint32_t address) noexcept;
+[[nodiscard]] std::uint32_t TryPackGuestAddress(const void* host) noexcept;
+[[nodiscard]] bool IsValidConsoleGuestAddress(std::uint32_t address) noexcept;
+[[nodiscard]] bool FitsConsoleSnapshotRegion(std::uint32_t address, std::uint64_t size) noexcept;
+[[nodiscard]] std::span<const std::uint8_t> ConsoleLowGuestRam() noexcept;
+[[nodiscard]] bool RestoreConsoleLowGuestRam(std::span<const std::uint8_t> bytes) noexcept;
+void ResetConsoleGuestRam() noexcept;
+void SeedConsoleKernelRam();
+void SetConsoleStaticImageAnchor(const void* anchor) noexcept;
+[[nodiscard]] bool ConsoleHasGPUTagHostFallback() noexcept;
+void ClearConsoleGPUTagHostFallback() noexcept;
+
+}

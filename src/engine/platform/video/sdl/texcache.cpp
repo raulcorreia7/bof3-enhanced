@@ -1,10 +1,10 @@
-#include "compat/psx/gpu/precision.h"
-#include "compat/psx/gpu/video.h"
 #include "engine/core/math/hash.h"
 #include "engine/platform/video/tex_upscale.h"
 #include "engine/platform/video/texture_source.h"
 #include "engine/platform/video/video.h"
 #include "internal.h"
+#include "psx/gpu/precision.h"
+#include "psx/gpu/video.h"
 #include <SDL3/SDL_timer.h>
 
 #include <algorithm>

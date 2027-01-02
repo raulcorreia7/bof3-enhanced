@@ -1,4 +1,3 @@
-#include "compat/psx/gpu/scene.h"
 #include "engine/platform/video/hdr_color.h"
 #include "engine/platform/video/render_overrides.h"
 #include "engine/platform/video/sdl/scene_lights.h"
@@ -8,6 +7,7 @@
 #include "engine/platform/video/weather_particles.h"
 #include "engine/platform/window/host.h"
 #include "internal.h"
+#include "psx/gpu/scene.h"
 #include <SDL3/SDL_gpu.h>
 #include <SDL3/SDL_rect.h>
 

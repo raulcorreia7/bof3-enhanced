@@ -1,7 +1,5 @@
 #pragma once
 
-#include "compat/psx/gpu/scene.h"
-#include "compat/psx/gpu/video.h"
 #include "engine/core/math/math.h"
 #include "engine/core/memory/cache_pool.h"
 #include "engine/core/memory/raii.h"
@@ -10,6 +8,8 @@
 #include "engine/platform/video/texture_source.h"
 #include "engine/platform/video/video.h"
 #include "engine/platform/video/weather_particles.h"
+#include "psx/gpu/scene.h"
+#include "psx/gpu/video.h"
 #include <SDL3/SDL_gpu.h>
 #include <SDL3/SDL_rect.h>
 #include <SDL3/SDL_stdinc.h>

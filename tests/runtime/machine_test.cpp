@@ -1,18 +1,9 @@
+#include "game/descriptor.h"
+#include "game/emi.h"
+#include "game/native_runtime.h"
+
 #include "../suite.h"
 #include "../test_util.h"
-#include "compat/psx/bus/address_space.h"
-#include "compat/psx/bus/arena.h"
-#include "compat/psx/cdrom/cd.h"
-#include "compat/psx/cdrom/disc.h"
-#include "compat/psx/gpu/gpu_tag.h"
-#include "compat/psx/gpu/video.h"
-#include "compat/psx/memcard/memcard.h"
-#include "compat/psx/psyq/_abi.h"
-#include "compat/psx/psyq/libgpu.h"
-#include "compat/psx/psyq/libgte.h"
-#include "compat/psx/spu/audio.h"
-#include "compat/psx/spu/snd_snapshot.h"
-#include "compat/psx/state/snapshot.h"
 #include "engine/core/math/endian.h"
 #include "engine/core/math/hash.h"
 #include "engine/core/memory/raii.h"
@@ -20,9 +11,19 @@
 #include "engine/platform/video/video.h"
 #include "engine/platform/window/host.h"
 #include "engine/runtime/machine.h"
-#include "games/bof3/descriptor.h"
-#include "games/bof3/emi.h"
-#include "games/bof3/native_runtime.h"
+#include "psx/bus/address_space.h"
+#include "psx/bus/arena.h"
+#include "psx/cdrom/cd.h"
+#include "psx/cdrom/disc.h"
+#include "psx/gpu/gpu_tag.h"
+#include "psx/gpu/video.h"
+#include "psx/memcard/memcard.h"
+#include "psx/psyq/_abi.h"
+#include "psx/psyq/libgpu.h"
+#include "psx/psyq/libgte.h"
+#include "psx/spu/audio.h"
+#include "psx/spu/snd_snapshot.h"
+#include "psx/state/snapshot.h"
 #include "replay_test.h"
 #include "sdk/runtime/game.h"
 #include "sdk/runtime/images.h"
@@ -990,7 +991,7 @@ bool CheckRetailEmi(psx::IDiscSource& disc, const runtime::Game& game, psx::IVid
 
 int RunMachineBoundaryTest(std::string_view mode)
 {
-    const char* env_disc = std::getenv("BOF3_DISC");
+    const char* env_disc = core::os::GetEnv("BOF3_DISC");
     if (env_disc == nullptr || env_disc[0] == '\0')
     {
         std::printf("machine_test: skipped (BOF3_DISC not set)\n");
@@ -1035,7 +1036,7 @@ int RunMachineBoundaryTest(std::string_view mode)
 
 TEST_CASE("machine_test")
 {
-    const char* env_disc = std::getenv("BOF3_DISC");
+    const char* env_disc = core::os::GetEnv("BOF3_DISC");
     CHECK(env_disc != nullptr);
     if (env_disc == nullptr)
     {

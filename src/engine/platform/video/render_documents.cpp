@@ -1,8 +1,8 @@
-#include "compat/psx/gpu/scene.h"
 #include "engine/core/math/hash.h"
 #include "engine/core/text/strings.h"
 #include "engine/platform/video/render_overrides.h"
 #include "engine/platform/video/weather_particles.h"
+#include "psx/gpu/scene.h"
 
 #include <algorithm>
 #include <ankerl/unordered_dense.h>

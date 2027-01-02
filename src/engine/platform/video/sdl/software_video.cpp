@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Integer rasterization adapted from bof3-player, psx-machine/src/gpu/raster.rs.
 // Copyright (c) 2026 Raúl Correia and BOF3 contributors. See NOTICE.
-#include "compat/psx/gpu/video.h"
 #include "engine/core/log/log.h"
 #include "engine/core/math/bits.h"
 #include "engine/core/math/endian.h"
@@ -11,6 +10,7 @@
 #include "engine/platform/video/video.h"
 #include "engine/platform/video/widescreen.h"
 #include "engine/platform/window/host.h"
+#include "psx/gpu/video.h"
 #include <SDL3/SDL.h>
 
 #include <algorithm>

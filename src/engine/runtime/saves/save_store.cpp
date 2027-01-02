@@ -1,11 +1,11 @@
 #include "engine/runtime/saves/save_store.h"
 
-#include "compat/psx/memcard/memcard.h"
 #include "engine/core/fs/fs.h"
 #include "engine/core/math/endian.h"
 #include "engine/core/math/hash.h"
 #include "engine/core/math/sha256.h"
 #include "engine/core/text/strings.h"
+#include "psx/memcard/memcard.h"
 
 #include <algorithm>
 #include <array>
@@ -370,14 +370,14 @@ std::filesystem::path NextBackupPath(const std::filesystem::path& backup_dir,
         {
             continue;
         }
-        const std::string_view digits(name.data() + prefix.size(), digits_len);
-        if (digits.front() == '0')
+        const char* const digits = name.c_str() + prefix.size();
+        if (*digits == '0')
         {
             continue;
         }
         std::uint64_t parsed = 0U;
-        const char* const end = digits.data() + digits.size();
-        const auto [ptr, parse_ec] = std::from_chars(digits.data(), end, parsed);
+        const char* const end = digits + digits_len;
+        const auto [ptr, parse_ec] = std::from_chars(digits, end, parsed);
         if (parse_ec == std::errc{} && ptr == end &&
             parsed < std::numeric_limits<std::uint64_t>::max() && parsed > max_index)
         {

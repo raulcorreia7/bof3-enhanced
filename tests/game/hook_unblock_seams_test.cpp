@@ -1,12 +1,13 @@
+#include "game/cheats/enemy_action_director.h"
+#include "game/extended_state.h"
+#include "game/hooks.h"
+#include "game/mods/data_tables.h"
+#include "game/mods/mod_host_adapter.h"
+#include "game/mods/mod_records.h"
+
 #include "engine/modding/script/records.h"
 #include "engine/modding/script/runtime.h"
 #include "engine/modding/script/vm.h"
-#include "games/bof3/cheats/enemy_action_director.h"
-#include "games/bof3/extended_state.h"
-#include "games/bof3/hooks.h"
-#include "games/bof3/mods/data_tables.h"
-#include "games/bof3/mods/mod_host_adapter.h"
-#include "games/bof3/mods/mod_records.h"
 #include "hooks/mods.h"
 #include "hooks/safety.h"
 #include "platform/bounds.h"
@@ -773,14 +774,18 @@ void TestDecompSafetySeams()
     };
     std::array<u8, 4> stream = {1U, 0x7FU, 9U, 0xAAU};
     u8* cursor = stream.data();
-    CHECK(SAFETY_AREA_SCRIPT_TEST_OR_FALSE(kTestOps, 3U, *cursor++ & 0x1FU, &cursor) == 0x7FU);
+    const auto run = [&](u8*& next)
+    {
+        const auto opcode = *next++ & 0x1FU;
+        return SAFETY_AREA_SCRIPT_TEST_OR_FALSE(kTestOps, 3U, opcode, &next);
+    };
+    CHECK(run(cursor) == 0x7FU);
     CHECK(cursor == stream.data() + 2);
-    CHECK(SAFETY_AREA_SCRIPT_TEST_OR_FALSE(kTestOps, 3U, *cursor++ & 0x1FU, &cursor) == 0U);
+    CHECK(run(cursor) == 0U);
     CHECK(cursor == stream.data() + 3);
     u8 null_op = 0U;
     u8* null_cursor = &null_op;
-    CHECK(SAFETY_AREA_SCRIPT_TEST_OR_FALSE(kTestOps, 3U, *null_cursor++ & 0x1FU, &null_cursor) ==
-          0U);
+    CHECK(run(null_cursor) == 0U);
     CHECK(null_cursor == &null_op + 1);
     u8 recovery_var = 0U;
     Hook_ApplySceneSetupRecovery(0, &recovery_var, 0x0EU);

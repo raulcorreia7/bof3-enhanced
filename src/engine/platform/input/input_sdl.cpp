@@ -1,11 +1,11 @@
 #include "engine/platform/input/input_sdl.h"
 
-#include "compat/psx/pad/pad_bits.h"
 #include "engine/core/math/math.h"
 #include "engine/platform/api/events.h"
 #include "engine/platform/api/handles.h"
 #include "engine/platform/api/host_os.h"
 #include "engine/platform/input/pad_input.h"
+#include "psx/pad/pad_bits.h"
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_joystick.h>
 #include <SDL3/SDL_keyboard.h>

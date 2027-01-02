@@ -1,5 +1,3 @@
-#include "compat/psx/cdrom/disc.h"
-#include "compat/psx/cdrom/disc_catalog.h"
 #include "engine/assets/asset_source.h"
 #include "engine/core/fs/fs.h"
 #include "engine/core/log/log.h"
@@ -10,6 +8,8 @@
 #include "engine/runtime/game_module_loader.h"
 #include "engine/saves/saves.h"
 #include "engine/settings/options.h"
+#include "psx/cdrom/disc.h"
+#include "psx/cdrom/disc_catalog.h"
 #include "sdk/runtime/game.h"
 
 #include <algorithm>

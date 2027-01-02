@@ -245,7 +245,7 @@ class PreviewRouteTest(unittest.TestCase):
             preview.checked(spec, "32_9\n--mod")
 
     def test_preview_mod_settings_and_consent(self):
-        mods = {p["id"]: p for p in preview.packs(REPO_ROOT / "tests/features/mods/proofs")}
+        mods = {p["id"]: p for p in preview.packs(REPO_ROOT / "tests/mod_proofs")}
         self.assertEqual(
             preview.selection(mods, {"workshop": {"tone": "ice", "boost": "8"}}),
             (("workshop",), "workshop boost 8\nworkshop tone ice\n"),

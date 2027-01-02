@@ -102,9 +102,9 @@ Enhanced extends horizontal world geometry directly rather than stretching the 4
   super-ultrawide, and up to 4:1 including Console PAR. Fixed ratios (`16_10`, `16_9`, `21_9`,
   `32_9`) hold their extent across displays, and `off` restores retail 4:3 bounds.
 - **Overdraw guardband:** A 48-pixel horizontal render overdraw guardband per side
-  (`kWidescreenRenderGuardCols`, `Port_RingInset` in `src/compat/psx/gpu/video.h` and
-  `src/games/bof3/hooks/hook_camera.cpp`) prevents tile-ring pop-in during diagonal and vertical
-  camera rotation.
+  (`kWidescreenRenderGuardCols`, `Port_RingInset` in `src/psx/gpu/video.h` and
+  `src/game/hooks/hook_camera.cpp`) prevents tile-ring pop-in during diagonal and vertical camera
+  rotation.
 - **Scene-phase gating:** Gameplay scenes (field, battle, world map) extend to the full widescreen
   viewport, while FMVs, title screens, and fixed-layout menus keep clean pillarboxed presentation
   with zero aspect flicker during fast-forward or scene transitions.
@@ -154,23 +154,22 @@ psyq/psx (precision sideband + FieldCameraSnapshot)
       -> platform/window (PacedLoop high-Hz VRR pacing + Harmonic VSync Lock)
 ```
 
-1. **Pre-projection 3D sideband (`src/compat/psx/psyq/precision.h`,
-   `src/compat/psx/gpu/precision.cpp`):** `PreciseVertex` carries view-space coordinates (`view_x`,
-   `view_y`, `depth`) and GTE projection intrinsics (`focal`, `cx`, `cy`) captured directly inside
-   `ProjectVec`.
-1. **Camera pose and discontinuity epochs (`src/compat/psx/gpu/video.h`,
-   `src/games/bof3/field/camera_history.h`, `src/games/bof3/hooks/hook_camera.cpp`):**
-   `Port_OnFieldCamera` records a pure-value `psx::FieldCameraSnapshot` matching `camera_update.c`
-   `RotMatrix` ($R_x R_y R_z$) and view translation. Field, World Map and Battle all use this path.
-   Both midpoint and fractional frames interpolate the origin and offsets separately, then rotate
-   the origin with the interpolated orientation. This keeps the orbit target fixed even far from the
-   world origin. Lighting and fog sample the same presentation phase. `CameraHistory` increments a
-   monotonic `epoch` counter on every reset, area change, scene change, non-consecutive frame, jump
-   larger than one `0x200` tile refill, or angle jump larger than a sixteenth turn (`4096 / 16`).
-1. **Rigid billboard world anchors (`src/games/bof3/native_bindings.cpp`,
-   `src/games/bof3/game.cpp`):** `Port_BeginFieldSprite` stores each actor's continuous 3D world
-   coordinates (`world_x`, `world_y`, `world_z`), exposed via `SceneOwnerHooks::sprite_world_pos`
-   without exposing guest memory pointers.
+1. **Pre-projection 3D sideband (`src/psx/psyq/precision.h`, `src/psx/gpu/precision.cpp`):**
+   `PreciseVertex` carries view-space coordinates (`view_x`, `view_y`, `depth`) and GTE projection
+   intrinsics (`focal`, `cx`, `cy`) captured directly inside `ProjectVec`.
+1. **Camera pose and discontinuity epochs (`src/psx/gpu/video.h`, `src/game/field/camera_history.h`,
+   `src/game/hooks/hook_camera.cpp`):** `Port_OnFieldCamera` records a pure-value
+   `psx::FieldCameraSnapshot` matching `camera_update.c` `RotMatrix` ($R_x R_y R_z$) and view
+   translation. Field, World Map and Battle all use this path. Both midpoint and fractional frames
+   interpolate the origin and offsets separately, then rotate the origin with the interpolated
+   orientation. This keeps the orbit target fixed even far from the world origin. Lighting and fog
+   sample the same presentation phase. `CameraHistory` increments a monotonic `epoch` counter on
+   every reset, area change, scene change, non-consecutive frame, jump larger than one `0x200` tile
+   refill, or angle jump larger than a sixteenth turn (`4096 / 16`).
+1. **Rigid billboard world anchors (`src/game/native_bindings.cpp`, `src/game/game.cpp`):**
+   `Port_BeginFieldSprite` stores each actor's continuous 3D world coordinates (`world_x`,
+   `world_y`, `world_z`), exposed via `SceneOwnerHooks::sprite_world_pos` without exposing guest
+   memory pointers.
 1. **Pre-projection vertex evaluation (`src/engine/platform/video/sdl/motion.cpp`,
    `src/engine/platform/video/sdl/vram.cpp`):** When `prev_camera.epoch != cur_camera.epoch`,
    `BeginFieldPage` suppresses interpolation so camera cuts render cleanly with zero cross-cut

@@ -1,9 +1,5 @@
 #include "hosts/enhanced/game_main.h"
 
-#include "compat/psx/cdrom/disc.h"
-#include "compat/psx/kernel/psyq_ext.h"
-#include "compat/psx/memcard/memcard.h"
-#include "compat/psx/state/snapshot.h"
 #include "engine/core/build_info.h"
 #include "engine/core/feature_flags.h"
 #include "engine/core/fs/fs.h"
@@ -19,6 +15,10 @@
 #include "engine/settings/paths.h"
 #include "hosts/enhanced/doctor.h"
 #include "hosts/enhanced/session_mods.h"
+#include "psx/cdrom/disc.h"
+#include "psx/kernel/psyq_ext.h"
+#include "psx/memcard/memcard.h"
+#include "psx/state/snapshot.h"
 #ifdef ENHANCED_PK4
   #include "engine/modding/mod_manager.h"
 #endif

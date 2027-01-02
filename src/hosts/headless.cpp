@@ -1,7 +1,8 @@
-#include "compat/psx/cdrom/disc.h"
-#include "compat/psx/gpu/video.h"
+#include "game/descriptor.h"
+
 #include "engine/runtime/machine.h"
-#include "games/bof3/descriptor.h"
+#include "psx/cdrom/disc.h"
+#include "psx/gpu/video.h"
 #include "sdk/runtime/game.h"
 #include "sdk/runtime/images.h"
 

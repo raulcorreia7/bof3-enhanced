@@ -1,7 +1,7 @@
 #pragma once
 
-#include "compat/psx/spu/audio.h"
 #include "engine/platform/audio/null_audio.h"
+#include "psx/spu/audio.h"
 
 #include <array>
 #include <cstdint>

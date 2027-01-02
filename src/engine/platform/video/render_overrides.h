@@ -1,6 +1,6 @@
 #pragma once
 
-#include "compat/psx/gpu/scene.h"
+#include "psx/gpu/scene.h"
 
 #include <array>
 #include <cstddef>

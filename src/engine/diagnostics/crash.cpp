@@ -1,6 +1,5 @@
 #include "engine/diagnostics/crash.h"
 
-#include "compat/psx/pad/pad_bits.h"
 #include "engine/core/build_info.h"
 #include "engine/core/feature_flags.h"
 #include "engine/core/fs/fs.h"
@@ -9,6 +8,7 @@
 #include "engine/core/memory/scratch_arena.h"
 #include "engine/input/keybindings.h"
 #include "engine/platform/os/os.h"
+#include "psx/pad/pad_bits.h"
 
 #include <algorithm>
 #include <array>

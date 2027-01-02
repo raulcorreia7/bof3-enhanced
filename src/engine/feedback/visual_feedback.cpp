@@ -1,7 +1,7 @@
 #include "engine/feedback/visual_feedback.h"
 
-#include "compat/psx/gpu/scene.h"
 #include "engine/feedback/mechanic_catalog.h"
+#include "psx/gpu/scene.h"
 #if defined(ENGINE_TEXTURE_PACK)
   #include "engine/media/spell_recipe.h"
   #include "engine/platform/video/texture_source.h"

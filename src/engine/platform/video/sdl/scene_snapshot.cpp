@@ -1,8 +1,8 @@
-#include "compat/psx/gpu/scene.h"
-#include "compat/psx/gpu/video.h"
 #include "engine/core/math/endian.h"
 #include "engine/platform/video/sdl/internal.h"
 #include "engine/platform/video/video.h"
+#include "psx/gpu/scene.h"
+#include "psx/gpu/video.h"
 #include <lz4.h>
 
 #include <algorithm>

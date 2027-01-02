@@ -1,9 +1,9 @@
-#include "compat/psx/gpu/precision.h"
-#include "compat/psx/gpu/video.h"
 #include "engine/core/math/math.h"
 #include "engine/platform/video/video.h"
 #include "engine/platform/video/widescreen.h"
 #include "engine/platform/window/host.h"
+#include "psx/gpu/precision.h"
+#include "psx/gpu/video.h"
 #include "scene_lights.h"
 
 #include <algorithm>

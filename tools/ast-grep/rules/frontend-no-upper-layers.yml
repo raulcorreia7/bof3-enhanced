@@ -16,4 +16,4 @@ rule:
   has:
     field: path
     kind: string_literal
-    regex: '^"(hosts/|games/|engine/(assets|cheats|data|dev|diagnostics|features|feedback|input|io|layout|media|modding|runtime|saves|settings|ui|updater))'
+    regex: '^"(hosts/|game/|engine/(assets|cheats|data|dev|diagnostics|features|feedback|input|io|layout|media|modding|runtime|saves|settings|ui|updater))'

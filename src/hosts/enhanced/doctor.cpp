@@ -1,7 +1,5 @@
 #include "hosts/enhanced/doctor.h"
 
-#include "compat/psx/cdrom/disc.h"
-#include "compat/psx/memcard/memcard.h"
 #include "engine/core/build_info.h"
 #include "engine/core/feature_flags.h"
 #include "engine/diagnostics/crash.h"
@@ -9,6 +7,8 @@
 #include "engine/platform/window/host.h"
 #include "engine/settings/options.h"
 #include "engine/settings/paths.h"
+#include "psx/cdrom/disc.h"
+#include "psx/memcard/memcard.h"
 #include "sdk/runtime/game.h"
 
 #include <cstdio>

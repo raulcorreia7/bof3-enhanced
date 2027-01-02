@@ -1,7 +1,7 @@
-#include "games/bof3/emi.h"
-#include "games/bof3/extended_state.h"
-#include "games/bof3/qol/party_swap.h"
-#include "games/bof3/runtime_lifecycle.h"
+#include "game/emi.h"
+#include "game/extended_state.h"
+#include "game/qol/party_swap.h"
+#include "game/runtime_lifecycle.h"
 
 #include <doctest.h>
 

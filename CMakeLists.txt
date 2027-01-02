@@ -33,7 +33,7 @@ if(BOF3_TRACY)
     target_compile_definitions(core PUBLIC CORE_ENABLE_TRACY=1)
     target_link_libraries(core PUBLIC Tracy::TracyClient)
 endif()
-add_subdirectory(src/compat/psx)
+add_subdirectory(src/psx)
 add_subdirectory(src/engine/platform)
 if(BOF3_PK4 AND BOF3_ENHANCED AND ENHANCED_HAS_SDL)
     add_subdirectory(src/engine/updater)
@@ -52,7 +52,7 @@ if(BOF3_PK4 AND BOF3_ENHANCED)
 endif()
 
 # Game & App
-add_subdirectory(src/games/bof3)
+add_subdirectory(src/game)
 add_subdirectory(src/hosts/enhanced)
 
 if(TARGET machine AND TARGET psx AND TARGET core AND TARGET platform)

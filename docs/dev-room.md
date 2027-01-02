@@ -217,17 +217,17 @@ Use the native C++ hooks to register custom rooms and stations.
 
 ## Code map
 
-| File                                      | Responsibility                                                                        |
-| ----------------------------------------- | ------------------------------------------------------------------------------------- |
-| `src/sdk/runtime/dev_room.h`              | Fixed-layout `runtime::DevRoom` ABI, `DevRoomNpcAction`, and extension registration   |
-| `src/games/bof3/dev/dev_room_layout.h`    | Pure-C++ geometry constants, entry-gate predicate, `Fsm`, and `std::span` accessors   |
-| `src/games/bof3/dev/dev_room_layout.cpp`  | Static room/doorway/station/NPC/loadout tables, lookups, and `Fsm` method definitions |
-| `src/games/bof3/dev/sanctuary_terrain.*`  | Tile descriptors, floor plans, raised fixtures, walkable paths and service shafts     |
-| `src/games/bof3/dev/dark_lab.h`           | Indexed glass, station stencils, reactor dials, reflections and emitter coordinates   |
-| `src/games/bof3/dev/dev_room_internal.h`  | Private cross-TU declarations shared by the Dev Room game TUs                         |
-| `src/games/bof3/dev/dev_room.cpp`         | Runtime lifecycle, safe entry/unauthorized guards, battle launch, NPC choices, tick   |
-| `src/games/bof3/dev/dev_room_world.cpp`   | Area 190 map painting, NPC actor spawning/facing, doorways, bounds, and HUD snapshots |
-| `src/games/bof3/dev/dev_room_catalog.cpp` | Disc catalog scan, area/enemy/item/shop/master queries, loadouts, and party edits     |
-| `src/games/bof3/dev/data_dev_room.inc`    | Static area, scripted encounter, master, and shop names                               |
-| `src/engine/ui/screens/dev_room.{h,cpp}`  | NPC dialog UI, optional Workbench overlay, search, and tab actions                    |
-| `tests/game/dev_room_layout_test.cpp`     | Layout, doorway, NPC, safe entry gate, and FSM unit tests                             |
+| File                                     | Responsibility                                                                        |
+| ---------------------------------------- | ------------------------------------------------------------------------------------- |
+| `src/sdk/runtime/dev_room.h`             | Fixed-layout `runtime::DevRoom` ABI, `DevRoomNpcAction`, and extension registration   |
+| `src/game/dev/dev_room_layout.h`         | Pure-C++ geometry constants, entry-gate predicate, `Fsm`, and `std::span` accessors   |
+| `src/game/dev/dev_room_layout.cpp`       | Static room/doorway/station/NPC/loadout tables, lookups, and `Fsm` method definitions |
+| `src/game/dev/sanctuary_terrain.*`       | Tile descriptors, floor plans, raised fixtures, walkable paths and service shafts     |
+| `src/game/dev/dark_lab.h`                | Indexed glass, station stencils, reactor dials, reflections and emitter coordinates   |
+| `src/game/dev/dev_room_internal.h`       | Private cross-TU declarations shared by the Dev Room game TUs                         |
+| `src/game/dev/dev_room.cpp`              | Runtime lifecycle, safe entry/unauthorized guards, battle launch, NPC choices, tick   |
+| `src/game/dev/dev_room_world.cpp`        | Area 190 map painting, NPC actor spawning/facing, doorways, bounds, and HUD snapshots |
+| `src/game/dev/dev_room_catalog.cpp`      | Disc catalog scan, area/enemy/item/shop/master queries, loadouts, and party edits     |
+| `src/game/dev/data_dev_room.inc`         | Static area, scripted encounter, master, and shop names                               |
+| `src/engine/ui/screens/dev_room.{h,cpp}` | NPC dialog UI, optional Workbench overlay, search, and tab actions                    |
+| `tests/game/dev_room_layout_test.cpp`    | Layout, doorway, NPC, safe entry gate, and FSM unit tests                             |

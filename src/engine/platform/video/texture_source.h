@@ -1,5 +1,5 @@
 #pragma once
-#include "compat/psx/gpu/video.h"
+#include "psx/gpu/video.h"
 
 #include <atomic>
 #include <cstdint>

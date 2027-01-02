@@ -1,4 +1,4 @@
-#include "engine/modding/script/detail/vm_internal.h"
+#include "engine/modding/script/vm_internal.h"
 
 #include <algorithm>
 #include <array>
@@ -13,6 +13,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -1565,7 +1566,7 @@ void VmImpl::DispatchPrototypeChange(const PrototypeChange& change)
             const PrototypeChange* change;
         } ctx{ref, &change};
 
-        (void)Transaction(
+        std::ignore = Transaction(
             [](lua_State* lstate)
             {
                 const auto& c = *static_cast<const ChangeCallCtx*>(lua_touserdata(lstate, 1));

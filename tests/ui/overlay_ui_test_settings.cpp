@@ -1,5 +1,4 @@
 #include "../test_util.h"
-#include "compat/psx/pad/pad_bits.h"
 #include "engine/cheats/cheats.h"
 #include "engine/core/feature_flags.h"
 #include "engine/core/math/geometry.h"
@@ -9,6 +8,7 @@
 #include "engine/input/actions.h"
 #include "engine/input/keybindings.h"
 #include "engine/platform/input/touch_pad.h"
+#include "engine/platform/os/os.h"
 #include "engine/platform/window/sdl_convert.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_meta.h"
@@ -36,6 +36,7 @@
 #include "engine/ui/toolkit/prompts.h"
 #include "engine/ui/toolkit/theme.h"
 #include "overlay_ui_test_common.h"
+#include "psx/pad/pad_bits.h"
 #include "sdk/runtime/dev_room.h"
 #include "sdk/runtime/game.h"
 #include "sdk/runtime/gameplay.h"
@@ -1711,7 +1712,7 @@ void TestDevRoomHUDRendersProbes()
     ui::detail::PushToast(dt_ov, "  ");
     ui::detail::PushToast(dt_ov, dt_ov.toasts.front().text);
     CHECK(dt_ov.toasts.size() == 2U);
-    if (const char* dir = std::getenv("TEST_UI_SHOTS"))
+    if (const char* dir = core::os::GetEnv("TEST_UI_SHOTS"))
     {
         gui.Begin(size);
         DrawHUDScene(ui::Canvas(gui.backend.get(), frame), scene);
@@ -1751,7 +1752,7 @@ InspectorSnapshot MakeDevInspectorFixture()
 void CaptureDevOverlayShots(OverlayState& ov, const ui::ConsoleState& con,
                             const InspectorSnapshot& snap)
 {
-    const char* dir = std::getenv("TEST_UI_SHOTS");
+    const char* dir = core::os::GetEnv("TEST_UI_SHOTS");
     if (dir == nullptr)
     {
         return;

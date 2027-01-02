@@ -1,12 +1,12 @@
 #include "../suite.h"
-#include "compat/psx/bus/address_space.h"
-#include "compat/psx/bus/arena.h"
 #include "engine/achievements/client.h"
 #include "engine/achievements/probe.h"
 #include "engine/platform/os/os.h"
+#include "psx/bus/address_space.h"
+#include "psx/bus/arena.h"
 
 #ifdef ENHANCED_RETROACHIEVEMENTS
-  #include "compat/psx/cdrom/disc.h"
+  #include "psx/cdrom/disc.h"
 
   #include <rc_consoles.h>
   #include <rc_hash.h>

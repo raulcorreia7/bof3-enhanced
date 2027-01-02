@@ -1,4 +1,3 @@
-#include "compat/psx/pad/pad_bits.h"
 #include "engine/core/math/geometry.h"
 #include "engine/input/keybindings.h"
 #include "engine/platform/api/events.h"
@@ -13,6 +12,7 @@
 #include "engine/ui/toolkit/localization.h"
 #include "engine/ui/toolkit/theme.h"
 #include "engine/ui/toolkit/widgets.h"
+#include "psx/pad/pad_bits.h"
 #include "sdk/runtime/dev_room.h"
 #include "sdk/runtime/game.h"
 #include "sdk/runtime/gameplay.h"

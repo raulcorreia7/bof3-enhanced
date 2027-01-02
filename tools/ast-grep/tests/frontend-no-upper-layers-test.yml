@@ -1,12 +1,12 @@
 id: frontend-no-upper-layers
 valid:
-  - '#include "compat/psx/gpu/video.h"'
+  - '#include "psx/gpu/video.h"'
   - '#include "engine/core/math/hash.h"'
   - '#include "engine/platform/window/host.h"'
   - '#include <SDL3/SDL.h>'
 invalid:
   - '#include "hosts/enhanced/game_main.h"'
-  - '#include "games/bof3/game.h"'
+  - '#include "game/game.h"'
   - '#include "engine/runtime/sim_setup.h"'
   - '#include "engine/runtime/machine.h"'
   - '#include "hosts/enhanced/session.h"'

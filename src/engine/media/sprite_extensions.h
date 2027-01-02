@@ -1,6 +1,6 @@
 #pragma once
 
-#include "compat/psx/gpu/video.h"
+#include "psx/gpu/video.h"
 
 #include <cstddef>
 #include <cstdint>

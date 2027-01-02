@@ -76,8 +76,8 @@
 
 - **1:1 fidelity and hue-faithful craft:** Preserve 0-LSB `--vanilla` parity alongside "Nostalgic
   Invisibility" and localized colored bounce with strict actor-pigment protection using real retail
-  disc textures. Route crystal glow and fixtures (`src/games/bof3/field/field_environment.cpp`,
-  `src/games/bof3/field/fixtures.cpp`) through `evalHueLockedCrystalEmission` in
+  disc textures. Route crystal glow and fixtures (`src/game/field/field_environment.cpp`,
+  `src/game/field/fixtures.cpp`) through `evalHueLockedCrystalEmission` in
   `src/engine/platform/video/shaders/material_crystal_lava.slang` for subtle, reactive, hue-locked
   purple/amethyst glow and dielectric sheen (hue delta `<= 2 deg`, zero cyan/green shift or white
   washout). Keep persistent world lights and shadows sovereign, eliminate shadow jitter and 1x

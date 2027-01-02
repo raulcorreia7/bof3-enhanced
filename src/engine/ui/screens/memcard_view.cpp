@@ -1,4 +1,3 @@
-#include "compat/psx/memcard/memcard.h"
 #include "engine/core/fs/fs.h"
 #include "engine/core/math/endian.h"
 #include "engine/core/math/math.h"
@@ -13,6 +12,7 @@
 #include "engine/ui/screens/settings_internal.h"
 #include "engine/ui/screens/views.h"
 #include "engine/ui/toolkit/theme.h"
+#include "psx/memcard/memcard.h"
 
 #include <algorithm>
 #include <array>

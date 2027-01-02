@@ -7,7 +7,7 @@ base version: `1`. The runtime lives in one unversioned module (`src/engine/modd
 `scripts/data.luau`, `scripts/data-updates.luau`, `scripts/data-final-fixes.luau`,
 `scripts/control.luau`, or the compatibility alias `scripts/mod.luau`. All scripts run in one
 private Luau VM per pack. Build and install it like any [selectable pack](packs.md). The
-[workshop](../tests/features/mods/proofs/workshop) is runnable source.
+[workshop](../tests/mod_proofs/workshop) is runnable source.
 [Editor declarations](../sdk/luau/bof3.d.luau) cover the public tables; see [Hook ABI](hook-abi.md)
 for the native C hook seam.
 
@@ -265,8 +265,8 @@ and `party.set_zenny`. `game.time.get()` reads the play clock.
 
 A record can be unavailable in the current mode. Game logic can overwrite direct state edits. Use a
 separate save when developing. Check the
-[workshop control script](../tests/features/mods/proofs/workshop/scripts/control.luau) for timing
-and validation examples.
+[workshop control script](../tests/mod_proofs/workshop/scripts/control.luau) for timing and
+validation examples.
 
 Native game modules and native plugins can also add rows, actions and physical world-room stations
 to the built-in Dev Room through `runtime::DevRoomRegisterExtension` and
@@ -538,7 +538,7 @@ scaling_rules = "scaling.toml"
 ```
 
 - **Strict validation and layering:** `scaling_rules` is parsed by `scaling::ParseScalingConfigTOML`
-  (`src/engine/scaling/src/toml_codec.cpp`), which rejects unknown sections, misspelled keys, wrong
+  (`src/engine/scaling/toml_codec.cpp`), which rejects unknown sections, misspelled keys, wrong
   types, and out-of-range values with a clear diagnostic. Overrides compose cleanly in order:
   `Default -> data/data_scaling.toml -> mod scaling_rules`. Disabling a mod restores the base
   `data/data_scaling.toml` layer intact. Scaling mods stay blocked in `--vanilla` and Hardcore

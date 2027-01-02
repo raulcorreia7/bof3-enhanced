@@ -150,8 +150,8 @@ bof3_add_library(
 if(TARGET net_http)
     target_sources(
         engine_core
-        PRIVATE assets/http_vfs_backend.cpp console/cdrom/http_disc_source.cpp
-        PUBLIC FILE_SET HEADERS BASE_DIRS "${PROJECT_SOURCE_DIR}/src" FILES assets/http_vfs_backend.h console/cdrom/http_disc_source.h
+        PRIVATE assets/http_vfs_backend.cpp cdrom/http_disc_source.cpp
+        PUBLIC FILE_SET HEADERS BASE_DIRS "${PROJECT_SOURCE_DIR}/src" FILES assets/http_vfs_backend.h cdrom/http_disc_source.h
     )
     target_link_libraries(engine_core PRIVATE net_http)
 endif()

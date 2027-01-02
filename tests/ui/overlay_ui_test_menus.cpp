@@ -1,5 +1,4 @@
 #include "../test_util.h"
-#include "compat/psx/memcard/memcard.h"
 #include "engine/cheats/cheats.h"
 #include "engine/core/build_info.h"
 #include "engine/core/feature_flags.h"
@@ -38,6 +37,7 @@
 #include "engine/ui/toolkit/skin_atlas.h"
 #include "engine/ui/toolkit/theme.h"
 #include "overlay_ui_test_common.h"
+#include "psx/memcard/memcard.h"
 #include "sdk/runtime/gameplay.h"
 #include <SDL3/SDL_events.h>
 

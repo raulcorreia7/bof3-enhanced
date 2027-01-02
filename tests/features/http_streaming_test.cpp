@@ -1,8 +1,8 @@
-#include "compat/psx/cdrom/disc.h"
 #include "engine/assets/http_vfs_backend.h"
-#include "engine/console/cdrom/http_disc_source.h"
+#include "engine/cdrom/http_disc_source.h"
 #include "engine/platform/net/transport.h"
 #include "engine/settings/options.h"
+#include "psx/cdrom/disc.h"
 #include "sdk/runtime/game.h"
 
 #include <algorithm>
@@ -310,7 +310,7 @@ TEST_CASE("Sequential demand starts bounded prefetch and cancels it on seek or t
     MockTransport mock;
     std::binary_semaphore started(0);
     std::atomic_bool cancelled = false;
-    mock.before = [&](std::string_view, StreamRequest request)
+    mock.before = [&](std::string_view, const StreamRequest& request)
     {
         if (request.offset == kBlock)
         {
@@ -415,7 +415,7 @@ TEST_CASE("Concurrent HTTP misses share the same range or whole asset")
     std::binary_semaphore entered(0);
     std::binary_semaphore resume(0);
     std::atomic_uint loads = 0;
-    mock.before = [&](std::string_view, StreamRequest)
+    mock.before = [&](std::string_view, const StreamRequest&)
     {
         if (++loads == 1U)
         {

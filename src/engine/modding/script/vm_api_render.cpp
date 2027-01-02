@@ -1,4 +1,4 @@
-#include "engine/modding/script/detail/vm_internal.h"
+#include "engine/modding/script/vm_internal.h"
 
 #include <algorithm>
 #include <array>

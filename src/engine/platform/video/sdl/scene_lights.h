@@ -1,10 +1,10 @@
 #pragma once
 
-#include "compat/psx/gpu/scene.h"
 #include "engine/platform/video/render_overrides.h"
 #include "engine/platform/video/sdl/internal.h"
 #include "engine/platform/video/sdl/sdl_state.h"
 #include "engine/platform/video/shader_contracts.h"
+#include "psx/gpu/scene.h"
 
 #include <array>
 #include <cstddef>

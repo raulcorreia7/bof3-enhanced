@@ -1,9 +1,4 @@
 #include "../test_util.h"
-#include "compat/psx/bus/console.h"
-#include "compat/psx/cdrom/cd.h"
-#include "compat/psx/psyq/libcd.h"
-#include "compat/psx/spu/audio.h"
-#include "compat/psx/spu/spu.h"
 #include "engine/assets/asset_cache.h"
 #include "engine/assets/asset_source.h"
 #include "engine/assets/perf_loading.h"
@@ -18,6 +13,11 @@
 #include "engine/rewind/rewind.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_table.h"
+#include "psx/bus/console.h"
+#include "psx/cdrom/cd.h"
+#include "psx/psyq/libcd.h"
+#include "psx/spu/audio.h"
+#include "psx/spu/spu.h"
 
 #include <algorithm>
 #include <array>

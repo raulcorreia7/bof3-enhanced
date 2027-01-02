@@ -3,9 +3,9 @@
 #include "engine/core/math/math.h"
 #include "engine/features/feature_registry.h"
 #include "engine/features/registry.h"
+#include "engine/scaling/formulas.h"
 #include "engine/settings/cheat_settings.h"
 #include "engine/settings/options.h"
-#include "scaling/formulas.h"
 #include "sdk/runtime/gameplay.h"
 
 #include <array>

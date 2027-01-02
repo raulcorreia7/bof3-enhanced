@@ -1,6 +1,5 @@
 #pragma once
 
-#include "compat/psx/memcard/memcard.h"
 #include "engine/achievements/probe.h"
 #include "engine/cheats/cheats.h"
 #include "engine/core/enhancement_policy.h"
@@ -22,6 +21,7 @@
 #include "engine/ui/toolkit/localization.h"
 #include "hosts/enhanced/session_mods.h"
 #include "hosts/enhanced/session_updater.h"
+#include "psx/memcard/memcard.h"
 
 #include <chrono>
 #include <cstddef>

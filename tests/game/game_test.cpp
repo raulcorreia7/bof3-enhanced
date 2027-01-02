@@ -1,11 +1,13 @@
-#include "compat/psx/cdrom/disc.h"
+#include "game/descriptor.h"
+#include "game/emi.h"
+#include "game/field/camera_history.h"
+#include "game/field/field_camera.h"
+#include "game/native_runtime.h"
+#include "game/ui_skin.h"
+
 #include "engine/core/math/endian.h"
-#include "games/bof3/descriptor.h"
-#include "games/bof3/emi.h"
-#include "games/bof3/field/camera_history.h"
-#include "games/bof3/field/field_camera.h"
-#include "games/bof3/native_runtime.h"
-#include "games/bof3/ui_skin.h"
+#include "engine/platform/os/os.h"
+#include "psx/cdrom/disc.h"
 #include "sdk/runtime/game.h"
 #include "sdk/runtime/images.h"
 #include "sdk/runtime/overlay_registry.h"
@@ -489,7 +491,8 @@ void TestEmiSkinBaker()
         CHECK(fallback.rgba == skin.rgba);
         CHECK(!fallback.window_frame.Valid());
     }
-    if (const char* disc_env = std::getenv("BOF3_DISC"); disc_env != nullptr && disc_env[0] != '\0')
+    if (const char* disc_env = core::os::GetEnv("BOF3_DISC");
+        disc_env != nullptr && disc_env[0] != '\0')
     {
         CheckRealDiscSkin(disc_env);
     }

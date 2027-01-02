@@ -1,9 +1,9 @@
-#include "compat/psx/spu/audio.h"
-#include "compat/psx/spu/snd_snapshot.h"
 #include "engine/core/build_info.h"
 #include "engine/platform/os/os.h"
 #include "engine/platform/video/video.h"
 #include "hosts/enhanced/game_main.h"
+#include "psx/spu/audio.h"
+#include "psx/spu/snd_snapshot.h"
 #include "sdk/runtime/game_module.h"
 #ifdef BOF3_HAS_UPDATER
   #include "engine/platform/window/host.h"
@@ -31,9 +31,9 @@
   #include <string>
   #include <string_view>
 #else
-  #include "games/bof3/hooks.h"
-  #include "games/bof3/text/text_export.h"
-  #include "games/bof3/title/enhanced.h"
+  #include "game/hooks.h"
+  #include "game/text/text_export.h"
+  #include "game/title/enhanced.h"
 #endif
 
 namespace

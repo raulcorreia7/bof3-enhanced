@@ -1,8 +1,3 @@
-#include "compat/psx/gpu/precision.h"
-#include "compat/psx/gpu/scene.h"
-#include "compat/psx/gpu/video.h"
-#include "compat/psx/kernel/vsync.h"
-#include "compat/psx/psyq/libgpu.h"
 #include "engine/platform/video/gpu_adapter.h"
 #include "engine/platform/video/hdr_color.h"
 #include "engine/platform/video/render_overrides.h"
@@ -15,6 +10,11 @@
 #include "engine/platform/video/weather_particles.h"
 #include "engine/platform/video/widescreen.h"
 #include "gpu_conformance_test_common.h"
+#include "psx/gpu/precision.h"
+#include "psx/gpu/scene.h"
+#include "psx/gpu/video.h"
+#include "psx/kernel/vsync.h"
+#include "psx/psyq/libgpu.h"
 #include "sdk/runtime/ui_skin.h"
 
 #include <algorithm>

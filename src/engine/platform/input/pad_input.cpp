@@ -1,6 +1,5 @@
 #include "engine/platform/input/pad_input.h"
 
-#include "compat/psx/pad/pad_bits.h"
 #include "engine/core/feature_flags.h"
 #include "engine/core/log/log.h"
 #include "engine/core/math/geometry.h"
@@ -10,6 +9,7 @@
 #include "engine/platform/api/handles.h"
 #include "engine/platform/input/touch_pad.h"
 #include "engine/platform/window/host.h"
+#include "psx/pad/pad_bits.h"
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_hints.h>

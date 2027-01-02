@@ -1,9 +1,9 @@
-#include "compat/psx/gpu/scene.h"
 #include "engine/core/memory/raii.h"
 #include "engine/platform/video/render_overrides.h"
 #include "engine/platform/video/sdl/internal.h"
 #include "engine/platform/video/sdl/scene_lights.h"
 #include "engine/platform/video/widescreen.h"
+#include "psx/gpu/scene.h"
 
 #include <algorithm>
 #include <array>

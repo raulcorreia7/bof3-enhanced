@@ -1,11 +1,12 @@
-#include "compat/psx/cdrom/disc.h"
-#include "compat/psx/gpu/video.h"
+#include "game/emi.h"
+#include "game/field/field_assets.h"
+
 #include "engine/assets/asset_mount.h"
 #include "engine/assets/asset_source.h"
 #include "engine/core/math/endian.h"
 #include "engine/core/math/sha256.h"
-#include "games/bof3/emi.h"
-#include "games/bof3/field/field_assets.h"
+#include "psx/cdrom/disc.h"
+#include "psx/gpu/video.h"
 #include "sdk/runtime/game.h"
 
 #include <algorithm>

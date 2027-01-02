@@ -1,11 +1,11 @@
 #include "engine/assets/asset_mount.h"
 
-#include "compat/psx/cdrom/disc.h"
-#include "compat/psx/cdrom/disc_catalog.h"
 #include "engine/assets/asset_source.h"
 #include "engine/core/math/sha256.h"
 #include "engine/platform/window/host.h"
 #include "engine/settings/paths.h"
+#include "psx/cdrom/disc.h"
+#include "psx/cdrom/disc_catalog.h"
 #include "sdk/runtime/game.h"
 
 #include <algorithm>

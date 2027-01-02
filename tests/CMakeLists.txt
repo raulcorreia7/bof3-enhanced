@@ -33,7 +33,7 @@ endif()
 bof3_ctest(lockstep_test COMMAND ${_py} -m unittest discover -s "${PROJECT_SOURCE_DIR}/tools/reference")
 
 # Suite: base (no SDL)
-set(_hook_table "${CMAKE_CURRENT_BINARY_DIR}/generated/games/bof3/mod_hook_table.h")
+set(_hook_table "${CMAKE_CURRENT_BINARY_DIR}/generated/game/mod_hook_table.h")
 add_custom_command(
     OUTPUT "${_hook_table}"
     COMMAND ${_py} "${PROJECT_SOURCE_DIR}/tools/gen_hook_table.py" "${CMAKE_CURRENT_SOURCE_DIR}/game/mod_hooks_fixture.toml" "${_hook_table}"
@@ -49,12 +49,12 @@ bof3_reuse_pch(stl_pch base_suite)
 bof3_suite_add(base_suite core_test DOCTEST SOURCES base/core_test.cpp base/build_info_test.cpp TIMEOUT 60)
 bof3_suite_add(
     base_suite dev_room_layout_test DOCTEST
-    SOURCES game/dev_room_layout_test.cpp "${PROJECT_SOURCE_DIR}/src/games/bof3/dev/dev_room_layout.cpp"
-            "${PROJECT_SOURCE_DIR}/src/games/bof3/dev/sanctuary_terrain.cpp"
+    SOURCES game/dev_room_layout_test.cpp "${PROJECT_SOURCE_DIR}/src/game/dev/dev_room_layout.cpp"
+            "${PROJECT_SOURCE_DIR}/src/game/dev/sanctuary_terrain.cpp"
 )
 bof3_suite_add(base_suite scaling_test DOCTEST SOURCES scaling/scaling_test.cpp)
 bof3_suite_add(
-    base_suite mod_dispatch_test DOCTEST SOURCES game/mod_dispatch_test.cpp "${PROJECT_SOURCE_DIR}/src/games/bof3/mods/mod_dispatch.cpp" "${_hook_table}"
+    base_suite mod_dispatch_test DOCTEST SOURCES game/mod_dispatch_test.cpp "${PROJECT_SOURCE_DIR}/src/game/mods/mod_dispatch.cpp" "${_hook_table}"
 )
 if(EMSCRIPTEN)
     bof3_suite_add(base_suite wasm_smoke_test DOCTEST SOURCES wasm/wasm_smoke_test.cpp LIBS machine psx)
@@ -243,7 +243,7 @@ if(_sdl AND TARGET bof3_game)
         target_link_libraries(game_light_suite PRIVATE engine_core ui_toolkit)
     endif()
     if(TARGET bof3-enhanced)
-        target_sources(game_light_suite PRIVATE "${PROJECT_SOURCE_DIR}/src/games/bof3/qol/desert_directions.cpp")
+        target_sources(game_light_suite PRIVATE "${PROJECT_SOURCE_DIR}/src/game/qol/desert_directions.cpp")
         list(APPEND _light_cases game/desert_directions_test.cpp)
     endif()
     if(_text_hooks)
@@ -263,7 +263,7 @@ if(ENHANCED_BUILD_GAME)
     )
     target_include_directories(c_handler_tests_obj SYSTEM PRIVATE "${_decomp_include}" "${_bof3_decomp_resolved}/src")
     target_include_directories(
-        c_handler_tests_obj PRIVATE "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/games/bof3"
+        c_handler_tests_obj PRIVATE "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/game"
                                     "${PROJECT_SOURCE_DIR}/src/sdk"
     )
     target_compile_options(c_handler_tests_obj PRIVATE "${_native_opts}")
@@ -280,15 +280,15 @@ if(ENHANCED_BUILD_GAME)
     # Usage requirements only, for object libraries that compile code against the same headers.
     add_library(game_code_headers INTERFACE)
     target_link_libraries(game_code_headers INTERFACE "$<COMPILE_ONLY:${_code_libs}>")
-    set(_code_includes "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/sdk" "${PROJECT_SOURCE_DIR}/src/games/bof3"
-                       "${PROJECT_BINARY_DIR}/src/games/bof3/generated")
+    set(_code_includes "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/sdk" "${PROJECT_SOURCE_DIR}/src/game"
+                       "${PROJECT_BINARY_DIR}/src/game/generated")
     set(_code_system_includes "${_decomp_include}" "$<TARGET_PROPERTY:native_slots,INTERFACE_INCLUDE_DIRECTORIES>")
     target_include_directories(game_code_suite PRIVATE ${_code_includes})
     target_include_directories(game_code_suite SYSTEM PRIVATE ${_code_system_includes})
     target_include_directories(game_code_headers INTERFACE ${_code_includes})
     target_include_directories(game_code_headers SYSTEM INTERFACE ${_code_system_includes})
     set_source_files_properties(
-        game/data_tables_bind_test.cpp PROPERTIES OBJECT_DEPENDS "${PROJECT_BINARY_DIR}/src/games/bof3/generated/games/bof3/mod_hook_table.h"
+        game/data_tables_bind_test.cpp PROPERTIES OBJECT_DEPENDS "${PROJECT_BINARY_DIR}/src/game/generated/game/mod_hook_table.h"
     )
     bof3_suite_add(game_code_suite disc_catalog_test DOCTEST SOURCES game/disc_catalog_test.cpp)
     bof3_suite_add(game_code_suite c_handler_tests)

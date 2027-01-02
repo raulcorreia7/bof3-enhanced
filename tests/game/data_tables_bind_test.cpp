@@ -1,9 +1,10 @@
-#include "compat/psx/cdrom/disc_catalog.h"
-#include "games/bof3/field/field_assets.h"
-#include "games/bof3/mod_hook_table.h"
-#include "games/bof3/mods/data_tables.h"
-#include "games/bof3/native_runtime.h"
+#include "game/field/field_assets.h"
+#include "game/mod_hook_table.h"
+#include "game/mods/data_tables.h"
+#include "game/native_runtime.h"
+
 #include "mod/mod_api.h"
+#include "psx/cdrom/disc_catalog.h"
 #include "sdk/runtime/images.h"
 #include "sdk/runtime/overlay_registry.h"
 

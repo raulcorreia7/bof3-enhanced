@@ -1,8 +1,8 @@
 id: app-public-surface-only
 valid:
   - '#include "hosts/enhanced/game_main.h"'
-  - '#include "games/bof3/sim_setup.h"'
-  - '#include "games/bof3/game.h"'
+  - '#include "game/sim_setup.h"'
+  - '#include "game/game.h"'
   - '#include "engine/runtime/game.h"'
 invalid:
   - '#include "engine/cheats/cheats.h"'

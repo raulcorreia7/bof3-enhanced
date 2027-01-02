@@ -1,8 +1,8 @@
 #include "spu_log.h"
 
-#include "compat/psx/spu/audio.h"
 #include "engine/core/fs/fs.h"
 #include "engine/core/log/log.h"
+#include "psx/spu/audio.h"
 
 #include <cstdint>
 #include <cstdio>

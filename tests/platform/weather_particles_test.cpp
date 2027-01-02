@@ -1,9 +1,9 @@
-#include "compat/psx/gpu/scene.h"
 #include "engine/platform/video/quad_geometry.h"
 #include "engine/platform/video/render_overrides.h"
 #include "engine/platform/video/video.h"
 #include "engine/platform/video/visual_fx_system.h"
 #include "engine/platform/video/weather_particles.h"
+#include "psx/gpu/scene.h"
 
 #include <array>
 #include <cmath>

@@ -1,9 +1,3 @@
-#include "compat/psx/cdrom/cd.h"
-#include "compat/psx/cdrom/disc.h"
-#include "compat/psx/gpu/precision.h"
-#include "compat/psx/memcard/memcard.h"
-#include "compat/psx/spu/audio.h"
-#include "compat/psx/state/snapshot.h"
 #include "engine/assets/asset_cache.h"
 #include "engine/assets/asset_mount.h"
 #include "engine/assets/asset_source.h"
@@ -18,6 +12,12 @@
 #include "engine/platform/os/cpu.h"
 #include "hosts/enhanced/session_mods.h"
 #include "hosts/enhanced/session_updater.h"
+#include "psx/cdrom/cd.h"
+#include "psx/cdrom/disc.h"
+#include "psx/gpu/precision.h"
+#include "psx/memcard/memcard.h"
+#include "psx/spu/audio.h"
+#include "psx/state/snapshot.h"
 #ifdef ENHANCED_PK4
   #include "engine/assets/pack_archive.h"
 #endif

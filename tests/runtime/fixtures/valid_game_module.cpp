@@ -1,5 +1,5 @@
-#include "compat/psx/cdrom/disc.h"
 #include "engine/platform/os/os.h"
+#include "psx/cdrom/disc.h"
 #include "sdk/runtime/game.h"
 #include "sdk/runtime/game_module.h"
 

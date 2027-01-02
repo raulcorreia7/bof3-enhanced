@@ -1,12 +1,12 @@
 #include "engine/diagnostics/digest_log.h"
 
-#include "compat/psx/bus/arena.h"
-#include "compat/psx/bus/console.h"
-#include "compat/psx/gpu/video.h"
-#include "compat/psx/spu/spu.h"
 #include "engine/core/fs/fs.h"
 #include "engine/core/log/log.h"
 #include "engine/platform/video/video.h"
+#include "psx/bus/arena.h"
+#include "psx/bus/console.h"
+#include "psx/gpu/video.h"
+#include "psx/spu/spu.h"
 
 #include <array>
 #include <cinttypes>

@@ -1,9 +1,9 @@
 #include "engine/platform/input/touch_pad.h"
 
-#include "compat/psx/pad/pad_bits.h"
 #include "engine/core/math/geometry.h"
 #include "engine/core/math/math.h"
 #include "engine/platform/input/null_input.h"
+#include "psx/pad/pad_bits.h"
 
 #include <algorithm>
 #include <array>

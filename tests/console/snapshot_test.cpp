@@ -1,12 +1,12 @@
-#include "compat/psx/bus/address_space.h"
-#include "compat/psx/cdrom/cd.h"
-#include "compat/psx/gpu/video.h"
-#include "compat/psx/kernel/kernel.h"
-#include "compat/psx/kernel/vsync.h"
-#include "compat/psx/state/snapshot.h"
 #include "engine/core/memory/scratch_arena.h"
 #include "engine/rewind/rewind.h"
 #include "engine/rewind/snapshot_codec.h"
+#include "psx/bus/address_space.h"
+#include "psx/cdrom/cd.h"
+#include "psx/gpu/video.h"
+#include "psx/kernel/kernel.h"
+#include "psx/kernel/vsync.h"
+#include "psx/state/snapshot.h"
 
 #include <array>
 #include <cstddef>

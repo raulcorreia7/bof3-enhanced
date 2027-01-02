@@ -1,6 +1,6 @@
 // Optional desktop probe and disc-free synthetic showcase for tools/preview.py.
-#include "compat/psx/gpu/scene.h"
-#include "compat/psx/psyq/libgpu.h"
+#include "psx/gpu/scene.h"
+#include "psx/psyq/libgpu.h"
 #include "engine/core/json/json.h"
 #include "engine/feedback/mechanic_catalog.h"
 #include "engine/feedback/visual_feedback.h"

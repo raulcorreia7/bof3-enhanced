@@ -1,9 +1,9 @@
 #include "engine/diagnostics/audio_recorder.h"
 
-#include "compat/psx/spu/audio.h"
 #include "engine/core/fs/fs.h"
 #include "engine/core/log/log.h"
 #include "engine/core/math/endian.h"
+#include "psx/spu/audio.h"
 
 #include <algorithm>
 #include <array>

@@ -216,7 +216,7 @@ CANONICAL_SUBNAMESPACES: dict[str, frozenset[str]] = {
 LEGACY_NAMESPACE_LIMITS: dict[str, int] = {}
 GENERIC_LAYER_DIRS = (
     "src/engine/",
-    "src/compat/psx/",
+    "src/psx/",
     "src/hosts/launcher/",
 )
 GENERIC_PREFIX_BASELINE: dict[str, int] = {}
@@ -467,12 +467,12 @@ DIRECTORY_NAMESPACES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("src/engine/platform/wasm/", ("platform", "core")),
     ("src/engine/platform/win32/", ("platform", "core")),
     ("src/engine/core/", ("core",)),
-    ("src/compat/psx/", ("psx",)),
+    ("src/psx/", ("psx",)),
     ("src/engine/data/", ("runtime::data",)),
     ("src/engine/media/", ("runtime", "platform::media")),
     ("src/engine/modding/", ("modding",)),
     ("src/engine/", ("runtime",)),
-    ("src/games/bof3/", ("bof3",)),
+    ("src/game/", ("bof3",)),
     ("src/hosts/launcher/", ("runtime",)),
     (
         "src/engine/platform/api/",
@@ -628,7 +628,7 @@ MAX_HEADER_LOC = 800
 MAX_SOURCE_LOC = 2000
 SIZE_RATCHET_SKIP = {"src/engine/platform/video/shaders/psx_spv.c"}
 FILE_SIZE_BASELINE: dict[str, int] = {
-    "src/compat/psx/psyq/libgpu.h": 821,
+    "src/psx/psyq/libgpu.h": 821,
     "src/engine/platform/video/sdl/draw.cpp": 2862,
     "src/engine/platform/video/sdl/motion.cpp": 2092,
     "src/engine/platform/video/sdl/vram.cpp": 3075,

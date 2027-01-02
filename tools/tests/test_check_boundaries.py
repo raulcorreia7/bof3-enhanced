@@ -27,14 +27,10 @@ class BoundaryStructureTests(unittest.TestCase):
             self.assertEqual(check_boundaries.layer(path), "core", path)
 
     def test_scaling_package_layer_and_namespace(self) -> None:
+        self.assertEqual(check_boundaries.layer("src/engine/scaling/formulas.h"), "scaling")
+        self.assertEqual(check_boundaries.layer("src/engine/scaling/formulas.cpp"), "scaling")
         self.assertEqual(
-            check_boundaries.layer("src/engine/scaling/include/scaling/formulas.h"), "scaling"
-        )
-        self.assertEqual(check_boundaries.layer("src/engine/scaling/src/formulas.cpp"), "scaling")
-        self.assertEqual(
-            check_boundaries.expected_directory_namespaces(
-                "src/engine/scaling/include/scaling/config.h"
-            ),
+            check_boundaries.expected_directory_namespaces("src/engine/scaling/config.h"),
             ("scaling",),
         )
 

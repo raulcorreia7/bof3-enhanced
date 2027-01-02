@@ -1,8 +1,8 @@
 #include "engine/platform/video/widescreen.h"
 
-#include "compat/psx/gpu/video.h"
 #include "engine/core/math/math.h"
 #include "engine/platform/video/video.h"
+#include "psx/gpu/video.h"
 
 #include <algorithm>
 #include <array>

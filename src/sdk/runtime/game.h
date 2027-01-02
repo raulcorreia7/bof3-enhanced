@@ -1,6 +1,6 @@
 #pragma once
 
-#include "compat/psx/cdrom/disc_catalog.h"
+#include "psx/cdrom/disc_catalog.h"
 #include "sdk/runtime/dev_room.h"
 #include "sdk/runtime/gameplay.h"
 #include "sdk/runtime/images.h"

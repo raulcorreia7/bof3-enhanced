@@ -1,7 +1,7 @@
 #include "../suite.h"
-#include "compat/psx/cdrom/disc.h"
 #include "engine/platform/window/shared_library.h"
 #include "engine/runtime/game_module_loader.h"
+#include "psx/cdrom/disc.h"
 #include "sdk/runtime/game.h"
 #include "sdk/runtime/game_module.h"
 

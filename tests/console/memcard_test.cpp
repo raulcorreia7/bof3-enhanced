@@ -1,11 +1,11 @@
-#include "compat/psx/bus/console.h"
-#include "compat/psx/bus/event_sink.h"
-#include "compat/psx/kernel/backend.h"
-#include "compat/psx/memcard/memcard.h"
-#include "compat/psx/psyq/_abi.h"
 #include "engine/core/fs/fs.h"
 #include "engine/core/math/endian.h"
 #include "engine/platform/os/os.h"
+#include "psx/bus/console.h"
+#include "psx/bus/event_sink.h"
+#include "psx/kernel/backend.h"
+#include "psx/memcard/memcard.h"
+#include "psx/psyq/_abi.h"
 
 #include <algorithm>
 #include <array>

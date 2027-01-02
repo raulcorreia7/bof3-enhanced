@@ -91,11 +91,11 @@ for confirmation. Changes persist in `mods.settings` beside the game settings. D
 settings pages with deterministic ordering, conditions and mod-scoped IDs; see
 [Placement, ordering and sections](mod-api.md#placement-ordering-and-sections).
 
-For a working example, run the [workshop](../tests/features/mods/proofs/workshop) from a checkout.
+For a working example, run the [workshop](../tests/mod_proofs/workshop) from a checkout.
 
 ```sh
 build/linux-x64/bin/bof3-enhanced "/path/to/game.cue" --offscreen --frames 180 \
-  --mods-dir tests/features/mods/proofs --mod workshop --shot 120 --out build/workshop
+  --mods-dir tests/mod_proofs --mod workshop --shot 120 --out build/workshop
 ```
 
 Omit `--offscreen`, `--frames`, `--shot` and `--out` for interactive play. Add `--watch-mods` during
