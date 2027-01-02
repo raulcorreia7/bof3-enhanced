@@ -24,6 +24,7 @@ inline constexpr std::size_t kHookSlotCount = static_cast<std::size_t>(bof3::Hoo
 inline constexpr std::array<std::size_t, kHookSlotCount> kDispatchOrder{
     static_cast<std::size_t>(bof3::HookSlot::Mod),
     static_cast<std::size_t>(bof3::HookSlot::Gameplay),
+    static_cast<std::size_t>(bof3::HookSlot::Sandbox),
     static_cast<std::size_t>(bof3::HookSlot::Observer),
 };
 

@@ -220,7 +220,7 @@ target_sources(bof3_party_editor PRIVATE "${_hook_hdr}")
 if(ENHANCED_HAS_SDL AND BOF3_ENHANCED)
     add_game_object_library(bof3_dev_room
         SOURCES dev/dev_room.cpp dev/dev_room_layout.cpp dev/dev_room_world.cpp dev/dev_room_catalog.cpp
-            dev/sanctuary_terrain.cpp
+            dev/dev_room_sandbox.cpp dev/sanctuary_terrain.cpp
         PUBLIC_INCLUDE_DIRS "${PROJECT_SOURCE_DIR}/src/games/bof3"
         INCLUDE_DIRS "${CMAKE_CURRENT_BINARY_DIR}/generated" "${PROJECT_SOURCE_DIR}/src/sdk" "${PROJECT_SOURCE_DIR}/src")
 endif()

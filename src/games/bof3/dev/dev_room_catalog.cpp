@@ -46,10 +46,12 @@ extern "C"
 #include "engine/area/collision/collision.h"
 #include "engine/area/encounter/encounter.h"
 #include "engine/area/map/map.h"
+#include "engine/emi/loader/emi.h"
 #include "engine/game/00/data.h"
 #include "engine/party/character/character.h"
 #include "engine/party/item/item.h"
 #include "engine/party/party/party.h"
+#include "engine/sound/sound.h"
 #include "engine/state/battle/battle.h"
 #include "engine/state/mode/mode.h"
 #include "gfx/palette.h"
@@ -156,7 +158,7 @@ constexpr int kDevLastWorld = 4;
 constexpr int kDevEmiPathCap = 64;
 constexpr int kDevAbilityTypeMask = 0x3;
 constexpr int kDevMaxEnemyHp = 65535;
-constexpr int kDevMaxBgmID = 255;
+static_assert(runtime::kDevBgmCount == BGM_TRACK_COUNT && runtime::kDevBgmStop == BGM_NONE);
 constexpr int kDevMaxEncounterSteps = 65535;
 constexpr int kDevBattleUpdateStep = 2;
 constexpr int kDevMaxItemCount = 255;
@@ -1805,12 +1807,13 @@ bool DevRoomGiveAllItems()
 
 bool DevRoomSetBgm(int bgm_id)
 {
-    if (bgm_id < 0 || bgm_id > kDevMaxBgmID)
+    if (bgm_id < 0 || (bgm_id >= BGM_TRACK_COUNT && bgm_id != BGM_NONE))
     {
         return false;
     }
     if (bgm_id == BGM_NONE)
     {
+        Runtime().loading_bgm = false;
         if (g_SaveData.snd_bgm_id != BGM_NONE)
         {
             SND_BGMFadeOut(g_SaveData.snd_bgm_id, 0, // NOLINT(misc-include-cleaner)
@@ -1820,11 +1823,49 @@ bool DevRoomSetBgm(int bgm_id)
     }
     else
     {
-        SND_BGMPlay(bgm_id, BGM_CUE_LEVEL_DEFAULT, // NOLINT(misc-include-cleaner)
-                    BGM_CUE_SHAPE_DEFAULT);
+        if (g_GameMode != GAME_MODE_FIELD || !EMI_IsReady())
+        {
+            return false;
+        }
+        // The overlay runs outside the game thread. Complete the bank load in DevRoomTick.
+        Runtime().loading_bgm = SND_BGMRequest(bgm_id);
+        if (!Runtime().loading_bgm)
+        {
+            SND_BGMPlay(bgm_id, BGM_CUE_LEVEL_DEFAULT, BGM_CUE_SHAPE_DEFAULT);
+        }
     }
     Runtime().active_bgm_id = bgm_id;
     return true;
+}
+
+void PrepareDummyParty()
+{
+    // Only the machine bookmark owns this loadout. Keep the manual party snapshot intact.
+    constexpr int kRevengeLevel = 99;
+    for (int i = 0; i < CHAR_INDEX_COUNT; ++i)
+    {
+        auto& chr = g_SaveData.characters[i];
+        if (chr.character_id == CHAR_ID_BLANK)
+        {
+            continue;
+        }
+        chr.status &= ~(STATUS_KO | STATUS_AILMENT_MASK);
+        if (chr.level < kRevengeLevel)
+        {
+            (void)DevRoomSetLevel(i, kRevengeLevel);
+        }
+        if (chr.character_id == CHAR_ID_RYU_YOUNG || chr.character_id == CHAR_ID_RYU_ADULT)
+        {
+            for (auto ability :
+                 {ABILITY_ACCESSION, ABILITY_SUPER_COMBO, ABILITY_FLARE, ABILITY_KYRIE})
+            {
+                (void)LearnAbilityFor(i, ability);
+            }
+        }
+        SyncCharacterMirror(i);
+    }
+    (void)DevRoomUnlockGenes();
+    (void)DevRoomHealParty();
 }
 
 bool DevRoomApplyTestLoadout(int loadout_index)

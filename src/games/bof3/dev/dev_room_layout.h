@@ -1,9 +1,6 @@
 #pragma once
 
-// Pure-C++ layout, geometry, room/NPC table accessors, and explicit state machines
-// for the Breath of Fire III Developer Sanctuary (Area 190).
-// Kept free of decomp globals so unit tests can exercise every invariant directly.
-
+// Keep layout and encounter validation independent of decomp globals.
 #include "sdk/runtime/dev_room.h"
 
 #include <algorithm>
@@ -128,6 +125,8 @@ struct GridPoint
 
     [[nodiscard]] constexpr bool operator==(const GridPoint&) const noexcept = default;
 };
+
+inline constexpr GridPoint kDummyArena{kHubX + 5, kHubY + 1};
 
 struct RoomRect
 {

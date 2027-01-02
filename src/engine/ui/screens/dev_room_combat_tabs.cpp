@@ -322,6 +322,10 @@ void RefreshPartyRows(DevRoomState& st, const runtime::DevRoom& svc)
 
 void RefreshLiveBattleRows(DevRoomState& st, const runtime::DevRoom& svc)
 {
+    if (CanStageDummy(svc))
+    {
+        AppendRow(st, {.label = kDummy.label, .search = "revenge dummy arena"});
+    }
     DevRoomRow synthetic{};
     synthetic.synthetic = true;
     synthetic.label = "Battle controls";
@@ -585,6 +589,15 @@ void SelectPartyRow(DevRoomState& st, const runtime::DevRoom& svc, const DevRoom
 
 void SelectLiveBattleRow(DevRoomState& st, const runtime::DevRoom& svc, const DevRoomRow& row)
 {
+    if (!row.synthetic && !row.enemy && !row.party)
+    {
+        st.details.emplace_back("Reverse Story");
+        st.details.emplace_back("Your party cannot fall. AP stays full.");
+        st.details.emplace_back("Both opponents refill each round.");
+        st.details.emplace_back("Escape or F9 restores the sanctuary.");
+        AddAction(st, kActStage, "Start dummy fight");
+        return;
+    }
     if (row.synthetic)
     {
         st.details.emplace_back("Battle controls");
@@ -781,7 +794,6 @@ bool TryExecutePartyStatAction(const runtime::DevRoom& svc, const DevRoomRow& ro
 namespace
 {
 constexpr float kNpcBoxMaxWidthPx = 680.0F;
-constexpr float kNpcBoxMinWidthPx = 300.0F;
 constexpr float kNpcBoxMarginPx = 22.0F;
 constexpr float kNpcBoxPadPx = 14.0F;
 constexpr float kNpcNameplateHeightPx = 24.0F;
@@ -1072,6 +1084,15 @@ GamepadButtonToPadToken(platform::GamepadButton button) noexcept
            action == A::FightAreaFormation || action == A::EnterSubRoom;
 }
 
+void StartDummyFromDialog(OverlayState& ov)
+{
+    auto& st = ov.dev_room.npc_dialog;
+    const bool ok = StageSandbox(ov, kDummy.stage);
+    st.open = !ok;
+    st.feedback = ok ? "" : ov.dev_room.result;
+    PlayUISfx(ov, ok ? SkinSfxID::Confirm : SkinSfxID::Error);
+}
+
 void InvokeActiveNpcChoice(OverlayState& ov, const runtime::DevRoom& svc)
 {
     ui::DevRoomNpcDialogState& st = ov.dev_room.npc_dialog;
@@ -1081,6 +1102,11 @@ void InvokeActiveNpcChoice(OverlayState& ov, const runtime::DevRoom& svc)
         return;
     }
     const auto action = static_cast<runtime::DevRoomNpcAction>(st.dialog.choice_actions[st.cursor]);
+    if (action == runtime::DevRoomNpcAction::StartDummy)
+    {
+        StartDummyFromDialog(ov);
+        return;
+    }
     if (action == runtime::DevRoomNpcAction::CycleDragonTier && ov.cfg.host.settings != nullptr)
     {
         const int step =
@@ -1094,6 +1120,7 @@ void InvokeActiveNpcChoice(OverlayState& ov, const runtime::DevRoom& svc)
     char result_buf[kNpcResultBufCap] = {};
     const bool ok =
         svc.invoke_npc_choice(st.dialog.npc_index, st.cursor, result_buf, sizeof(result_buf));
+    PlayUISfx(ov, ok ? SkinSfxID::Confirm : SkinSfxID::Error);
     st.open = !NpcActionClosesDialog(action);
     st.feedback = st.open ? result_buf : "";
     if (result_buf[0] != '\0')
@@ -1126,10 +1153,13 @@ void DrawJrpgDialogFrame(const ui::Canvas& c, const core::math::Rect& box,
 }
 
 void DrawNpcNameplate(const ui::Canvas& c, const core::math::Rect& box,
-                      const runtime::DevRoomNpcDialog& dlg, const ui::UITheme& ui_theme)
+                      ui::DevRoomNpcDialogState& st, const ui::UITheme& ui_theme)
 {
-    const std::string plate_text =
-        dlg.role[0] != '\0' ? std::format("{}  ·  {}", dlg.name, dlg.role) : std::string(dlg.name);
+    const auto& dlg = st.dialog;
+    std::array<char, runtime::kDevRoomNameMax * 2 + 8> text{};
+    const auto end =
+        std::format_to(text.begin(), "{}{}{}", dlg.name, dlg.role[0] ? "  ·  " : "", dlg.role);
+    const std::string_view plate_text(text.begin(), end);
     const float font = c.Px(kNpcNameFontPx);
     const float pad_x = c.Px(kNpcNameplatePadPx);
     const float plate_h = c.Px(kNpcNameplateHeightPx);
@@ -1153,8 +1183,8 @@ void DrawNpcNameplate(const ui::Canvas& c, const core::math::Rect& box,
         c.Border(plate, ui::Color(kNpcBorderSilver, 1.0F), c.Px(kNpcBorderInnerPx),
                  c.Px(kNpcCornerRadiusPx));
     }
-    const std::string fitted =
-        ui::FitUIText(c, plate_text, font, plate.W() - (pad_x * kNpcDouble), ui_theme, true);
+    const auto fitted = ui::FitUITextInto(st.fit_buffer, c, plate_text, font,
+                                          plate.W() - (pad_x * kNpcDouble), ui_theme, true);
     const ui::Color4 name_col = ui_theme.HasGameStyle() ? ui_theme.accent : kNpcNameGold;
     ui::DrawUIText(c, {plate.x0 + pad_x, plate.y0 + ((plate.H() - font) * kHalf)}, font, name_col,
                    1.0F, fitted, ui_theme, true, true);
@@ -1213,15 +1243,19 @@ bool HandleDevRoomNpcDialogEvent(OverlayState& ov, const platform::HostEvent& ev
         st.cursor = 0;
         st.feedback.clear();
         st.dialog = dlg;
+        st.fit_buffer.reserve(runtime::kDevRoomNpcGreetingMax + kNpcResultBufCap);
+        PlayUISfx(ov, SkinSfxID::Open);
         return true;
     }
     if (IsNpcCancelEvent(ov, event))
     {
+        PlayUISfx(ov, SkinSfxID::Cancel);
         st.open = false;
         return true;
     }
     if (const int step = NpcVerticalStep(ov, event); step != 0 && st.dialog.choice_count > 0)
     {
+        PlayUISfx(ov, SkinSfxID::Move);
         st.cursor = (st.cursor + step + st.dialog.choice_count) % st.dialog.choice_count;
         return true;
     }
@@ -1262,7 +1296,7 @@ void DrawDevRoomNpcChoices(const ui::Canvas& c, const ui::DevRoomNpcDialogState&
     const float choice_font = c.Px(kNpcChoiceFontPx);
     const ui::Color4 active_col = gs ? ui_theme.accent : kNpcNameGold;
     const float inset = c.Px(kNpcChoiceHighlightInsetPx);
-    const float text_x = gs ? (inner_x + choice_font + inset) : inner_x;
+    const float text_x = inner_x + choice_font + inset;
     float cy = box.y0 + pad + c.Px(kNpcGreetingHeightPx) + c.Px(kNpcSectionGapPx);
     for (int i = 0; i < rows; ++i)
     {
@@ -1272,9 +1306,12 @@ void DrawDevRoomNpcChoices(const ui::Canvas& c, const ui::DevRoomNpcDialogState&
             const core::math::Rect hl{inner_x - inset, cy, box.x1 - pad + inset, cy + row_h};
             DrawDevRoomNpcChoiceHighlight(c, hl, inner_x, cy, row_h, choice_font, ui_theme);
         }
-        const std::string_view prefix = active ? "> " : "  ";
-        const std::string label = gs ? std::string(st.dialog.choice_labels[i])
-                                     : std::format("{}{}", prefix, st.dialog.choice_labels[i]);
+        const std::string_view label = st.dialog.choice_labels[i];
+        if (!gs && active)
+        {
+            ui::DrawUIText(c, {inner_x, cy + ((row_h - choice_font) * kHalf)}, choice_font,
+                           active_col, 1.0F, ">", ui_theme, true, true);
+        }
         const ui::Color4 label_col = active ? active_col : ui_theme.text_primary;
         ui::DrawUIText(c, {text_x, cy + ((row_h - choice_font) * kHalf)}, choice_font, label_col,
                        1.0F, label, ui_theme, active, active);
@@ -1285,7 +1322,7 @@ void DrawDevRoomNpcChoices(const ui::Canvas& c, const ui::DevRoomNpcDialogState&
 
 void DrawDevRoomNpcDialog(OverlayState& ov, const ui::UIFrame& frame, const ui::UITheme& ui_theme)
 {
-    const ui::DevRoomNpcDialogState& st = ov.dev_room.npc_dialog;
+    auto& st = ov.dev_room.npc_dialog;
     if (!st.open || ov.mode != OverlayMode::Hidden || ov.active_backend == nullptr)
     {
         return;
@@ -1295,9 +1332,7 @@ void DrawDevRoomNpcDialog(OverlayState& ov, const ui::UIFrame& frame, const ui::
     const float pad = c.Px(kNpcBoxPadPx);
     const float margin = c.Px(kNpcBoxMarginPx);
     const float row_h = c.Px(kNpcRowHeightPx);
-    const float width =
-        std::min(c.Px(kNpcBoxMaxWidthPx),
-                 std::max(c.Px(kNpcBoxMinWidthPx), safe.W() - (margin * kNpcDouble)));
+    const float width = std::min(c.Px(kNpcBoxMaxWidthPx), safe.W() - (margin * kNpcDouble));
     const int rows = std::max(0, std::min(st.dialog.choice_count, runtime::kDevRoomMaxNpcChoices));
     const float height = (pad * kNpcDouble) + c.Px(kNpcGreetingHeightPx) + c.Px(kNpcSectionGapPx) +
                          (static_cast<float>(rows) * row_h);
@@ -1305,13 +1340,14 @@ void DrawDevRoomNpcDialog(OverlayState& ov, const ui::UIFrame& frame, const ui::
     const float y1 = safe.y1 - margin;
     const core::math::Rect box{x0, y1 - height, x0 + width, y1};
     DrawJrpgDialogFrame(c, box, ui_theme);
-    DrawNpcNameplate(c, box, st.dialog, ui_theme);
+    DrawNpcNameplate(c, box, st, ui_theme);
     const float inner_x = box.x0 + pad;
     const float inner_w = box.W() - (pad * kNpcDouble);
     const float greet_font = c.Px(kNpcGreetingFontPx);
     const std::string_view prompt_text =
         st.feedback.empty() ? std::string_view(st.dialog.greeting) : std::string_view(st.feedback);
-    const std::string greeting = ui::FitUIText(c, prompt_text, greet_font, inner_w, ui_theme);
+    const auto greeting =
+        ui::FitUITextInto(st.fit_buffer, c, prompt_text, greet_font, inner_w, ui_theme);
     const ui::Color4 greet_col = st.feedback.empty() ? ui_theme.text_primary : ui_theme.accent;
     ui::DrawUIText(c, {inner_x, box.y0 + pad + c.Px(kNpcGreetingTopOffsetPx)}, greet_font,
                    greet_col, 1.0F, greeting, ui_theme);

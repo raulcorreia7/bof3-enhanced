@@ -399,6 +399,7 @@ enum class DevRoomNpcAction : std::uint8_t
     InspectDrops,
     InspectResistances,
     CycleStageWeather,
+    StartDummy,
 };
 
 struct DevRoomNpcDialog
@@ -471,6 +472,18 @@ struct DevRoomHUDSnapshot
 inline constexpr int kSandboxQuery = -2;
 inline constexpr int kSandboxReturnRequest = 0x7FFF;
 inline constexpr int kSandboxEnemy = -2;
+inline constexpr int kDevBgmCount = 165;
+inline constexpr int kDevBgmStop = 0xff;
+
+constexpr int CycleDevBgm(int current, int step)
+{
+    if (current == kDevBgmStop)
+    {
+        return step < 0 ? kDevBgmCount - 1 : 0;
+    }
+    return (current + step % kDevBgmCount + kDevBgmCount) % kDevBgmCount;
+}
+
 inline constexpr int kSandboxParty = -1;
 inline constexpr int kSandboxAttack = 0;
 
@@ -482,7 +495,8 @@ enum class SandboxKind : std::uint8_t
     Aura,
     Menu,
     Shop,
-    EffectModule
+    EffectModule,
+    Dummy
 };
 
 struct SandboxStage

@@ -1131,55 +1131,32 @@ void DrawConsoleInputBox(const Canvas& c, const ConsoleState& st, const Rect& in
     }
 }
 
-} // namespace
-
-std::optional<SandboxStage> detail::ParseSandboxStage(std::string_view text)
+std::optional<SandboxStage> NamedSandboxStage(std::string_view name)
 {
-    auto args = core::string::SplitTrimmed(text, ' ');
-    if (args.size() < 2)
+    for (const auto& scene : detail::kScenes)
     {
-        return {};
-    }
-    const auto action = core::string::LowerAscii(args.front());
-    if (action == "stage" && args.size() == 2)
-    {
-        for (const auto& scene : detail::kScenes)
+        if (core::string::EqualsIgnoreCaseAscii(name, scene.key))
         {
-            if (core::string::EqualsIgnoreCaseAscii(args[1], scene.key))
-            {
-                return scene.stage;
-            }
+            return scene.stage;
         }
-        for (const auto& caster : detail::kCasters)
+    }
+    for (const auto& caster : detail::kCasters)
+    {
+        if (caster.id >= 0 && core::string::EqualsIgnoreCaseAscii(name, caster.name))
         {
-            if (caster.id >= 0 && core::string::EqualsIgnoreCaseAscii(args[1], caster.name))
-            {
-                return SandboxStage{SandboxKind::Field, 13, -1, -1, caster.id};
-            }
+            return SandboxStage{SandboxKind::Field, 13, -1, -1, caster.id};
         }
-        return {};
     }
-    const auto id = ParseDecimalInt(args[1]);
-    if (!id || *id < 0)
-    {
-        return {};
-    }
-    if (action == "boss" && args.size() == 2 && *id > 0)
-    {
-        return SandboxStage{SandboxKind::Battle, -1, *id};
-    }
-    if (action == "formation" && args.size() == 3)
-    {
-        return SandboxStage{SandboxKind::Battle, *id, -1, ParseDecimalInt(args[2]).value_or(-1)};
-    }
-    if (action != "spell" && action != "aura")
-    {
-        return {};
-    }
+    return {};
+}
+
+std::optional<SandboxStage> ParseSandboxEffect(std::string_view action, int id,
+                                               std::span<const std::string_view> args)
+{
     const bool loop = action == "spell" && args.back() == "loop";
     if (loop)
     {
-        args.pop_back();
+        args = args.first(args.size() - 1);
     }
     if (args.size() > 4)
     {
@@ -1190,9 +1167,15 @@ std::optional<SandboxStage> detail::ParseSandboxStage(std::string_view text)
                        47,
                        -1,
                        kSandboxParty,
-                       *id,
+                       id,
                        loop};
-    if (args.size() == 4)
+    if (args.size() == 4 && action == "spell" &&
+        core::string::EqualsIgnoreCaseAscii(args[3], detail::kDummy.key))
+    {
+        stage.kind = SandboxKind::Dummy;
+        stage.encounter = -1;
+    }
+    else if (args.size() == 4)
     {
         const std::string_view arena = args[3];
         const auto separator = arena.find(':');
@@ -1222,6 +1205,40 @@ std::optional<SandboxStage> detail::ParseSandboxStage(std::string_view text)
         }
     }
     return {};
+}
+
+} // namespace
+
+std::optional<SandboxStage> detail::ParseSandboxStage(std::string_view text)
+{
+    auto args = core::string::SplitTrimmed(text, ' ');
+    if (args.size() < 2)
+    {
+        return {};
+    }
+    const auto action = core::string::LowerAscii(args.front());
+    if (action == "stage" && args.size() == 2)
+    {
+        return NamedSandboxStage(args[1]);
+    }
+    const auto id = ParseDecimalInt(args[1]);
+    if (!id || *id < 0)
+    {
+        return {};
+    }
+    if (action == "boss" && args.size() == 2 && *id > 0)
+    {
+        return SandboxStage{SandboxKind::Battle, -1, *id};
+    }
+    if (action == "formation" && args.size() == 3)
+    {
+        return SandboxStage{SandboxKind::Battle, *id, -1, ParseDecimalInt(args[2]).value_or(-1)};
+    }
+    if (action != "spell" && action != "aura")
+    {
+        return {};
+    }
+    return ParseSandboxEffect(action, *id, args);
 }
 
 void ExecuteConsoleCommand(ConsoleState& st, std::string_view raw_line, OverlayState& ov)

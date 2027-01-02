@@ -36,12 +36,13 @@ enum LabCell : unsigned
     Book,
     TerminalPlate,
     Seal = kReturnSeal,
-    Sign = Seal + kSealCells
+    Sign = Seal + kSealCells,
+    Crest = Sign + kSignCount
 };
 
 constexpr unsigned kReflectionCells = 2;
 static_assert(Reflection + kReflectionCells * kPoolColors <= Lamp);
-static_assert(Sign + kSignCount <= kTrimTop + kTrimHeight);
+static_assert(Crest < kTrimTop + kTrimHeight);
 
 constexpr unsigned kGlassStart = 10;
 constexpr unsigned kGlassShades = 4;
@@ -100,6 +101,9 @@ using Face = std::array<std::string_view, kCellPixels>;
 constexpr Face kLamp{"14555555", "13788888", "14222222", "13111111", "171AABBB", "181ABCCC",
                      "181BCDCD", "171BCCDD", "171BCCDD", "181BCDCD", "181ABCCC", "171AABBB",
                      "13111111", "14222222", "13788888", "11111111"};
+constexpr Face kCrest{"12223333", "18888888", "17111111", "171DC111", "171CDC11", "1711CDC1",
+                      "17111CDC", "171111CD", "171111BD", "17119BD1", "17111911", "17119191",
+                      "17181111", "17111111", "18888888", "11111111"};
 constexpr Face kVessel{"15555444", "13888877", "121AABBB", "1ABCCCCC", "15DCAABA", "14DBA1AC",
                        "14DB1ACD", "14DB1BCD", "14CBA1CB", "14CBBA1B", "14BBAAAA", "15CAABAA",
                        "1ABCCCCC", "12144433", "13877999", "11222222"};
@@ -308,6 +312,8 @@ inline unsigned LabInk(unsigned cell, unsigned x, unsigned y, Glass glass)
     }
     switch (cell)
     {
+    case Crest:
+        return FaceInk(kCrest, Glass::Honey, x, y);
     case Lamp:
         return FaceInk(kLamp, Glass::Honey, x, y);
     case Vessel:
@@ -333,7 +339,7 @@ inline unsigned LabInk(unsigned cell, unsigned x, unsigned y, Glass glass)
     case Ribs:
         return FaceInk(kRibs, glass, x, y);
     case Grate:
-        return x % 4 == 0 ? kSteel : y % 4 == 0 ? 3 : kInk;
+        return x % 4 == 0 ? kMirror + 3 : y % 4 == 0 ? kMirror + 2 : kInk;
     case Seam:
         return x == 0 || y == 0 ? kBrass : x == 2 || y == 2 ? kSteel : PlateInk(x, y);
     case TerminalPlate:
