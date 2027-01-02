@@ -6,6 +6,7 @@
 #include "game/ui_skin.h"
 
 #include "engine/core/math/endian.h"
+#include "engine/platform/os/os.h"
 #include "psx/cdrom/disc.h"
 #include "sdk/runtime/game.h"
 #include "sdk/runtime/images.h"
@@ -490,7 +491,8 @@ void TestEmiSkinBaker()
         CHECK(fallback.rgba == skin.rgba);
         CHECK(!fallback.window_frame.Valid());
     }
-    if (const char* disc_env = std::getenv("BOF3_DISC"); disc_env != nullptr && disc_env[0] != '\0')
+    if (const char* disc_env = core::os::GetEnv("BOF3_DISC");
+        disc_env != nullptr && disc_env[0] != '\0')
     {
         CheckRealDiscSkin(disc_env);
     }

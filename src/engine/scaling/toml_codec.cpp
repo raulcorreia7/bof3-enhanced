@@ -459,7 +459,7 @@ ParseNamedSubtables(const toml::table& parent,
                 SetError(error_out, sec + ".family: expected 'dragon' or 'demon'");
                 return false;
             }
-            rule.family = *fam;
+            rule.family = fam;
             ++target_count;
         }
         if (target_count != 1)
@@ -477,7 +477,7 @@ ParseNamedSubtables(const toml::table& parent,
                 SetError(error_out, sec + ".tier: unknown tier name");
                 return false;
             }
-            rule.tier = *t;
+            rule.tier = t;
         }
         bool any_override = false;
         if (!ParseTableFields(*tbl, rule.override_cfg, kEnemyOverrideFields, sec, error_out,

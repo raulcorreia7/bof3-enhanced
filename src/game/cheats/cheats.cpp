@@ -194,14 +194,16 @@ static bool AdvanceMessageTick(int instant)
     {
         return false;
     }
-    if (instant != 0 || g_UIMessageState.count <= 1U || --g_UIMessageState.count == 0U)
+    if (instant == 0 && g_UIMessageState.count > 1U)
     {
-        g_UIMessageState.count = 0;
-        g_UIMessageState.state = kMessageStateRun;
-        if (instant != 0)
-        {
-            UI_MessageRunScript();
-        }
+        --g_UIMessageState.count;
+        return true;
+    }
+    g_UIMessageState.count = 0;
+    g_UIMessageState.state = kMessageStateRun;
+    if (instant != 0)
+    {
+        UI_MessageRunScript();
     }
     return true;
 }

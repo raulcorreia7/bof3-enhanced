@@ -991,7 +991,7 @@ bool CheckRetailEmi(psx::IDiscSource& disc, const runtime::Game& game, psx::IVid
 
 int RunMachineBoundaryTest(std::string_view mode)
 {
-    const char* env_disc = std::getenv("BOF3_DISC");
+    const char* env_disc = core::os::GetEnv("BOF3_DISC");
     if (env_disc == nullptr || env_disc[0] == '\0')
     {
         std::printf("machine_test: skipped (BOF3_DISC not set)\n");
@@ -1036,7 +1036,7 @@ int RunMachineBoundaryTest(std::string_view mode)
 
 TEST_CASE("machine_test")
 {
-    const char* env_disc = std::getenv("BOF3_DISC");
+    const char* env_disc = core::os::GetEnv("BOF3_DISC");
     CHECK(env_disc != nullptr);
     if (env_disc == nullptr)
     {

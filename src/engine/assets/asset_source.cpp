@@ -124,7 +124,7 @@ public:
                     const std::string dir = "media/xa/" + lower_path;
                     for (const std::string& entry : m_vfs->Enumerate(dir))
                     {
-                        m_xa_overrides.emplace(dir + "/" + entry);
+                        m_xa_overrides.emplace(std::format("{}/{}", dir, entry));
                     }
                     m_streams.push_back(
                         {file->lba, item.size / psx::kXaSectorSize, std::move(lower_path)});

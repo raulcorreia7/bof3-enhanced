@@ -12,6 +12,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -550,7 +551,7 @@ int LuaModsReload(lua_State* state)
             {
                 if (self.m_reload_callback)
                 {
-                    (void)self.m_reload_callback(id);
+                    std::ignore = self.m_reload_callback(id);
                 }
             });
         lua_pushboolean(state, 1);

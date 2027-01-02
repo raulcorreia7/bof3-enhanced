@@ -20,6 +20,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -1107,7 +1108,7 @@ int RunReplEvalChunk(lua_State* state)
     {
         if (i > 1)
         {
-            ctx.output += "\t";
+            ctx.output += '\t';
         }
         ctx.output += FormatLuaValue(state, base + i);
     }
@@ -1615,7 +1616,7 @@ void Vm::Tick(std::uint64_t tick)
             std::uint64_t interval;
         } ctx{ref, tick, interval};
 
-        (void)m_impl->Transaction(
+        std::ignore = m_impl->Transaction(
             [](lua_State* state)
             {
                 const auto& c = *static_cast<const TickCtx*>(lua_touserdata(state, 1));

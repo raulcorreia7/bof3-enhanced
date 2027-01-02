@@ -54,6 +54,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <format>
 #include <memory>
 #include <optional>
 #include <span>
@@ -1108,7 +1109,7 @@ void Shot(const std::string& dir, const std::string& name, ui::Backend* backend,
     backend->EndFrame();
     ui_test::Raster raster(static_cast<int>(size.x), static_cast<int>(size.y));
     raster.Draw(backend->CaptureDrawData());
-    CHECK_MSG(raster.Save(dir + "/" + name + ".png"), "save " + name);
+    CHECK_MSG(raster.Save(std::format("{}/{}.png", dir, name)), "save " + name);
 }
 
 void TestTitleLabel()
