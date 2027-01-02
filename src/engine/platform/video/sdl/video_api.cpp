@@ -24,6 +24,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -1147,6 +1148,95 @@ void SetPixelArtSmoothing(int level)
     ActiveGPU().present.pixel_art_smoothing = clamped;
     ActiveGPU().motion_state.replay_dirty = true;
     ApplyPendingInternalRes();
+}
+
+static GPUTextureHandle UploadSkin(const psx::TextureOverride& layer)
+{
+    const auto& rgba = *layer.rgba;
+    // The display shader reserves a zero scale shift for unmodified VRAM.
+    const unsigned repeat = layer.scale == 1 ? 2U : 1U;
+    const auto width = static_cast<unsigned>(layer.region.width * layer.scale) * repeat;
+    const auto height = static_cast<unsigned>(layer.region.height * layer.scale) * repeat;
+    std::vector<std::uint32_t> pixels(static_cast<std::size_t>(width) * height);
+    if (repeat == 1U)
+    {
+        std::memcpy(pixels.data(), rgba.data(), rgba.size());
+        for (auto& pixel : pixels)
+        {
+            if ((pixel >> 24U) == 0U)
+            {
+                pixel = 0;
+            }
+        }
+        return CreateAndUploadUpscaledTexture(width, height, pixels);
+    }
+    for (unsigned y = 0; y < height; ++y)
+    {
+        for (unsigned x = 0; x < width; ++x)
+        {
+            const auto offset =
+                ((y / repeat) * static_cast<unsigned>(layer.region.width * layer.scale) +
+                 x / repeat) *
+                4U;
+            const auto* src = rgba.data() + offset;
+            if (src[3] != 0)
+            {
+                std::memcpy(&pixels[y * width + x], src, sizeof(std::uint32_t));
+            }
+        }
+    }
+    return CreateAndUploadUpscaledTexture(width, height, pixels);
+}
+
+const PageOverrides::Layer* PageOverrides::ResolveOnPage(const GPUVertex& v)
+{
+    if ((v.tpage & kTpageNoTextureBit) != 0U || v.twin != kDefaultTwin)
+    {
+        return nullptr;
+    }
+    auto uv = IsolatedSpriteRect(v);
+    if (uv.w <= 0 || uv.h <= 0)
+    {
+        uv = {v.u_min, v.v_min, v.u_max - v.u_min + 1, v.v_max - v.v_min + 1};
+    }
+    const psx::TextureRegion sample{static_cast<int>(v.tpage & kTpagePageMask), uv.x, uv.y, uv.w,
+                                    uv.h};
+    for (auto& layer : layers)
+    {
+        if (!layer.image.Contains(sample))
+        {
+            continue;
+        }
+        if (!layer.texture)
+        {
+            layer.texture = UploadSkin(layer.image);
+        }
+        if (layer.texture)
+        {
+            return &layer;
+        }
+    }
+    return nullptr;
+}
+
+void SetPageOverrides(std::vector<psx::TextureOverride> layers)
+{
+    auto& gpu = ActiveGPU();
+    if (gpu.res.IsReady())
+    {
+        Draw_FlushBuffer();
+        gpu.motion_state.replay_dirty = true;
+    }
+    gpu.ReleasePageTextures();
+    gpu.overrides = {};
+    for (auto& image : layers)
+    {
+        if (image.region.page >= 0 && image.region.page < 32)
+        {
+            gpu.overrides.pages |= 1U << image.region.page;
+            gpu.overrides.layers.push_back({std::move(image), {}});
+        }
+    }
 }
 
 void SetTextureSource(std::unique_ptr<ITextureSource> source)

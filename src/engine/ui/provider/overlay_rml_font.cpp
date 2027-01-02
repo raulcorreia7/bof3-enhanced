@@ -519,21 +519,19 @@ bool RmlFontBackend::RegisterBitmapFontHex(std::string_view hex_data, std::strin
     return true;
 }
 
-void RmlFontBackend::SetLocalizationFallbackFonts(std::span<const std::uint8_t> regular_ttf,
-                                                  std::span<const std::uint8_t> bold_ttf,
-                                                  std::vector<core::i18n::BitmapFont> bitmap_fonts)
+void RmlFontBackend::SetLocalizationFonts(std::span<const std::uint8_t> regular_ttf,
+                                          std::span<const std::uint8_t> bold_ttf,
+                                          std::vector<core::i18n::BitmapFont> bitmap_fonts)
 {
-    std::erase_if(m_fallback_fonts, [](const std::unique_ptr<FontSource>& src)
-                  { return src->key == "l10n-regular" || src->key == "l10n-bold"; });
     std::erase_if(m_bitmap_fallbacks,
                   [](const BitmapFallbackSource& src) { return src.key.starts_with("l10n-hex-"); });
 
-    auto push_outline = [this](std::span<const std::uint8_t> bytes, std::string_view key,
-                               Rml::Style::FontWeight weight)
+    auto load_outline = [this](std::span<const std::uint8_t> bytes, std::string_view key,
+                               Rml::Style::FontWeight weight) -> std::unique_ptr<FontSource>
     {
         if (bytes.empty() || !ValidateSfntFont(bytes))
         {
-            return;
+            return nullptr;
         }
         auto src = std::make_unique<FontSource>();
         src->source_id = m_next_source_id++;
@@ -542,13 +540,14 @@ void RmlFontBackend::SetLocalizationFallbackFonts(std::span<const std::uint8_t> 
         src->style = kFontStyleNormal;
         src->weight = static_cast<std::uint16_t>(weight);
         src->bytes.assign(bytes.begin(), bytes.end());
-        if (InitStbFont(src->bytes, src->font_info))
+        if (!InitStbFont(src->bytes, src->font_info))
         {
-            m_fallback_fonts.push_back(std::move(src));
+            return nullptr;
         }
+        return src;
     };
-    push_outline(regular_ttf, "l10n-regular", Rml::Style::FontWeight::Normal);
-    push_outline(bold_ttf, "l10n-bold", Rml::Style::FontWeight::Bold);
+    m_regular_override = load_outline(regular_ttf, "regular", Rml::Style::FontWeight::Normal);
+    m_bold_override = load_outline(bold_ttf, "bold", Rml::Style::FontWeight::Bold);
 
     std::size_t hex_idx = 0U;
     for (core::i18n::BitmapFont& bf : bitmap_fonts)
@@ -662,35 +661,41 @@ int RmlFontBackend::GetStringWidth(Rml::FontFaceHandle handle, Rml::StringView s
 RmlFontBackend::ResolvedGlyph RmlFontBackend::ResolveCodepoint(const FaceRecord& face,
                                                                char32_t cp) const noexcept
 {
+    const auto outline = [cp](const stbtt_fontinfo& info, std::uint32_t id,
+                              float scale) -> ResolvedGlyph
+    {
+        const int glyph = stbtt_FindGlyphIndex(&info, static_cast<int>(cp));
+        return {.kind = ResolvedGlyphKind::Outline,
+                .source_id = id,
+                .outline_info = &info,
+                .outline_scale = scale,
+                .glyph_id = static_cast<std::uint32_t>(glyph)};
+    };
     if (face.loaded_font)
     {
-        const int glyph_index = stbtt_FindGlyphIndex(&face.font_info, static_cast<int>(cp));
-        if (glyph_index != 0)
+        if (const auto glyph = outline(face.font_info, face.source_id, face.scale);
+            glyph.glyph_id != 0U)
         {
-            return ResolvedGlyph{
-                .kind = ResolvedGlyphKind::Outline,
-                .source_id = face.source_id,
-                .outline_info = &face.font_info,
-                .outline_scale = face.scale,
-                .glyph_id = static_cast<std::uint32_t>(glyph_index),
-                .bitmap_glyph = nullptr,
-            };
+            return glyph;
         }
     }
-    for (const std::unique_ptr<FontSource>& fb : m_fallback_fonts)
+    const auto fallback = [&](const FontSource& src)
     {
-        const int glyph_index = stbtt_FindGlyphIndex(&fb->font_info, static_cast<int>(cp));
-        if (glyph_index != 0)
+        return outline(src.font_info, src.source_id,
+                       stbtt_ScaleForPixelHeight(&src.font_info, static_cast<float>(face.size_px)));
+    };
+    if (face.original)
+    {
+        if (const auto glyph = fallback(*face.original); glyph.glyph_id != 0U)
         {
-            return ResolvedGlyph{
-                .kind = ResolvedGlyphKind::Outline,
-                .source_id = fb->source_id,
-                .outline_info = &fb->font_info,
-                .outline_scale =
-                    stbtt_ScaleForPixelHeight(&fb->font_info, static_cast<float>(face.size_px)),
-                .glyph_id = static_cast<std::uint32_t>(glyph_index),
-                .bitmap_glyph = nullptr,
-            };
+            return glyph;
+        }
+    }
+    for (const auto& fb : m_fallback_fonts)
+    {
+        if (const auto glyph = fallback(*fb); glyph.glyph_id != 0U)
+        {
+            return glyph;
         }
     }
     for (const BitmapFallbackSource& bf : m_bitmap_fallbacks)
@@ -707,14 +712,7 @@ RmlFontBackend::ResolvedGlyph RmlFontBackend::ResolveCodepoint(const FaceRecord&
             };
         }
     }
-    return ResolvedGlyph{
-        .kind = ResolvedGlyphKind::StrokeFallback,
-        .source_id = 0U,
-        .outline_info = nullptr,
-        .outline_scale = 1.0F,
-        .glyph_id = static_cast<std::uint32_t>(cp),
-        .bitmap_glyph = nullptr,
-    };
+    return {.kind = ResolvedGlyphKind::StrokeFallback, .glyph_id = static_cast<std::uint32_t>(cp)};
 }
 
 int RmlFontBackend::MeasureFaceWidth(const FaceRecord& face, std::string_view text) const noexcept
@@ -815,6 +813,8 @@ void RmlFontBackend::Reset()
 {
     m_file_loader = {};
     m_registered_fonts.clear();
+    m_regular_override.reset();
+    m_bold_override.reset();
     m_fallback_fonts.clear();
     m_bitmap_fallbacks.clear();
     m_next_face_handle = 1U;
@@ -894,7 +894,22 @@ void RmlFontBackend::ConfigureFaceFont(FaceRecord& rec)
 {
     rec.loaded_font = false;
     rec.source_id = 0U;
-    const FontSource* source = ResolveFontSource(rec.normalized_family, rec.style, rec.weight);
+    const auto* source = ResolveFontSource(rec.normalized_family, rec.style, rec.weight);
+    rec.original = nullptr;
+    // Keep explicitly named document faces intact. Modern and the default family
+    // use the same per-weight override order as the toolkit.
+    if (rec.normalized_family.empty() || rec.normalized_family == "modern")
+    {
+        const auto* replacement =
+            (rec.weight >= kFontWeightBold && m_bold_override ? m_bold_override
+                                                              : m_regular_override)
+                .get();
+        if (replacement != nullptr && replacement != source)
+        {
+            rec.original = source;
+            source = replacement;
+        }
+    }
     if (source == nullptr || !InitStbFont(source->bytes, rec.font_info))
     {
         return;

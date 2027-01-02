@@ -335,6 +335,110 @@ bool LoadSkinCache(const std::filesystem::path& path, std::uint64_t expected_has
     return true;
 }
 
+namespace
+{
+void CopySkinRect(runtime::BakedUISkin& skin, const runtime::SkinUvRect& dst,
+                  const runtime::SkinRegion& src, const psx::TextureOverride& layer)
+{
+    const int dx = static_cast<int>(std::lround(dst.u0 * static_cast<float>(skin.width)));
+    const int dy = static_cast<int>(std::lround(dst.v0 * static_cast<float>(skin.height)));
+    const int w = static_cast<int>(std::lround(dst.u1 * static_cast<float>(skin.width))) - dx;
+    const int h = static_cast<int>(std::lround(dst.v1 * static_cast<float>(skin.height))) - dy;
+    const int sx = (src.x - layer.region.x) * layer.scale;
+    const int sy = (src.y - layer.region.y) * layer.scale;
+    for (int y = 0; y < h; ++y)
+    {
+        const auto row = static_cast<std::size_t>(sy + y * src.height * layer.scale / h) *
+                         static_cast<std::size_t>(layer.region.width * layer.scale);
+        for (int x = 0; x < w; ++x)
+        {
+            const auto offset =
+                row + static_cast<std::size_t>(sx + x * src.width * layer.scale / w);
+            const auto target =
+                static_cast<std::size_t>(dy + y) * static_cast<std::size_t>(skin.width) +
+                static_cast<std::size_t>(dx + x);
+            std::memcpy(skin.rgba.data() + target * 4U, layer.rgba->data() + offset * 4U, 4U);
+        }
+    }
+}
+
+void ExpandSkin(runtime::BakedUISkin& skin, int scale)
+{
+    const auto stride = static_cast<std::size_t>(skin.width);
+    const auto factor = static_cast<std::size_t>(scale);
+    auto original = std::move(skin.rgba);
+    skin.pixel_scale = scale;
+    skin.width *= scale;
+    skin.height *= scale;
+    skin.rgba.resize(original.size() * factor * factor);
+    for (std::size_t i = 0; i < original.size() / 4U; ++i)
+    {
+        const auto first = (i / stride * stride * factor + i % stride) * factor;
+        for (std::size_t y = 0; y < factor; ++y)
+        {
+            for (std::size_t x = 0; x < factor; ++x)
+            {
+                std::memcpy(skin.rgba.data() + (first + y * stride * factor + x) * 4U,
+                            original.data() + i * 4U, 4U);
+            }
+        }
+    }
+}
+} // namespace
+
+void SkinAtlas::ApplyImages(runtime::BakedUISkin& skin, runtime::SkinRegionLookup lookup,
+                            const runtime::SkinImages& images)
+{
+    const auto layers = runtime::BindSkinImages(images, lookup);
+    if (layers.empty() || !skin.Valid())
+    {
+        return;
+    }
+    const int scale = std::ranges::max_element(layers, {}, &psx::TextureOverride::scale)->scale;
+    if (scale > 1)
+    {
+        ExpandSkin(skin, scale);
+    }
+    const auto apply = [&](const runtime::SkinUvRect& dst, runtime::SkinPart part, std::size_t slot)
+    {
+        const auto src = lookup(part, slot);
+        if (!dst.Valid() || src.width <= 0 || src.height <= 0)
+        {
+            return;
+        }
+        for (const auto& layer : layers)
+        {
+            if (layer.Contains(src))
+            {
+                CopySkinRect(skin, dst, src, layer);
+                return;
+            }
+        }
+    };
+    using enum runtime::SkinPart;
+    apply(skin.cursor, Cursor, 0);
+    apply(skin.cursor_alt, Cursor, 0);
+    for (const auto& tile : skin.panel_tiles)
+    {
+        apply(tile, Panel, 0);
+    }
+    for (std::size_t i = 0; i < skin.font_ascii.size(); ++i)
+    {
+        apply(skin.font_ascii[i].uv, Letter, i);
+    }
+    const auto apply_group = [&](const auto& group, runtime::SkinPart part)
+    {
+        for (std::size_t i = 0; i < group.size(); ++i)
+        {
+            apply(group[i], part, i);
+        }
+    };
+    apply_group(skin.icons8, Icon8);
+    apply_group(skin.icons16, Icon16);
+    apply_group(skin.ps_buttons, Button);
+    apply_group(skin.font_symbols, Symbol);
+}
+
 bool SkinAtlas::LoadFromBaked(Backend* backend, const runtime::BakedUISkin& baked)
 {
     Release(backend);
@@ -359,7 +463,9 @@ bool SkinAtlas::LoadFromBaked(Backend* backend, const runtime::BakedUISkin& bake
     {
         return false;
     }
-    const runtime::SkinUvRect& tile = baked.panel_tile;
+    auto tile = baked.panel_tile;
+    tile.width *= baked.pixel_scale;
+    tile.height *= baked.pixel_scale;
     if (tile.Valid() && tile.width > 0 && tile.height > 0)
     {
         const int tx = static_cast<int>(std::lround(tile.u0 * static_cast<float>(baked.width)));
@@ -400,6 +506,7 @@ bool SkinAtlas::LoadFromBaked(Backend* backend, const runtime::BakedUISkin& bake
     m_sfx_bytes = baked.SfxBytes();
     // Retain atlas pixels + UV metadata for GameUiTextureBridge (omit duplicate SFX PCM).
     m_baked_skin = {};
+    m_baked_skin.pixel_scale = baked.pixel_scale;
     m_baked_skin.width = baked.width;
     m_baked_skin.height = baked.height;
     m_baked_skin.source_hash = baked.source_hash;
@@ -422,7 +529,8 @@ bool SkinAtlas::LoadFromBaked(Backend* backend, const runtime::BakedUISkin& bake
 
 bool SkinAtlas::EnsureLoaded(Backend* backend, runtime::AbiDiscReader disc,
                              const runtime::UISkinProviderApi* provider,
-                             const std::filesystem::path& cache_dir)
+                             const std::filesystem::path& cache_dir,
+                             const runtime::SkinImages& images)
 {
     if (m_texture != kInvalidTexture)
     {
@@ -445,18 +553,21 @@ bool SkinAtlas::EnsureLoaded(Backend* backend, runtime::AbiDiscReader disc,
     if (!cache_file.empty() && LoadSkinCache(cache_file, hash, baked))
     {
         core::Log::Info("ui", "loaded cached UI skin atlas ({}x{})", baked.width, baked.height);
-        return LoadFromBaked(backend, baked);
     }
-    if (!provider->bake(provider->ctx, disc, runtime::MakeBakedSkinSink(baked)))
+    else
     {
-        core::Log::Warn("ui", "UI skin bake failed; falling back to modern style");
-        return false;
+        if (!provider->bake(provider->ctx, disc, runtime::MakeBakedSkinSink(baked)))
+        {
+            core::Log::Warn("ui", "UI skin bake failed; falling back to modern style");
+            return false;
+        }
+        if (!cache_file.empty())
+        {
+            (void)SaveSkinCache(cache_file, baked);
+        }
+        core::Log::Info("ui", "baked UI skin atlas from disc ({}x{})", baked.width, baked.height);
     }
-    if (!cache_file.empty())
-    {
-        (void)SaveSkinCache(cache_file, baked);
-    }
-    core::Log::Info("ui", "baked UI skin atlas from disc ({}x{})", baked.width, baked.height);
+    ApplyImages(baked, provider->Regions(), images);
     return LoadFromBaked(backend, baked);
 }
 

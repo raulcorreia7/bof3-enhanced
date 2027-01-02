@@ -742,6 +742,11 @@ struct OverlayHost::Impl
     {
         if (localization == nullptr)
         {
+            if (!localization_synced)
+            {
+                runtime.font.SetLocalizationFonts({}, {}, {});
+                localization_synced = true;
+            }
             return;
         }
         const std::uint64_t rev = localization->FontRevision();
@@ -758,9 +763,9 @@ struct OverlayHost::Impl
                 bitmaps.push_back(*font);
             }
         }
-        runtime.font.SetLocalizationFallbackFonts(localization->ResolveOutlineFontRegular(),
-                                                  localization->ResolveOutlineFontBold(),
-                                                  std::move(bitmaps));
+        runtime.font.SetLocalizationFonts(localization->ResolveOutlineFontRegular(),
+                                          localization->ResolveOutlineFontBold(),
+                                          std::move(bitmaps));
         last_localization_revision = rev;
         localization_synced = true;
         ++content_generation;

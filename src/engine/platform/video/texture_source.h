@@ -1,5 +1,4 @@
 #pragma once
-
 #include "compat/psx/gpu/video.h"
 
 #include <cstdint>
@@ -96,6 +95,15 @@ public:
     }
 };
 
+inline constexpr unsigned kTpagePageMask = 0x019FU;
+
+[[nodiscard]] inline bool HasOverridePage(std::uint32_t pages, unsigned tpage) noexcept
+{
+    const auto page = tpage & kTpagePageMask;
+    return page < 32U && (pages & (1U << page)) != 0U;
+}
+
+void SetPageOverrides(std::vector<psx::TextureOverride> layers);
 void SetTextureSource(std::unique_ptr<ITextureSource> source);
 void SetTextureModPacks(std::span<const std::filesystem::path> packs);
 

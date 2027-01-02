@@ -264,6 +264,7 @@ struct OverlayState
     std::unique_ptr<ui::Backend> backend;
     ui::Backend* active_backend = nullptr;
     ui::SkinAtlas skin_atlas;
+    runtime::SkinImages skin_images;
     std::unique_ptr<ui::GameUiTextureBridge> rml_texture_bridge;
     std::unique_ptr<ui::OverlayHost> rml_overlay_host;
     const runtime::BakedUISkin* rml_bound_skin = nullptr;

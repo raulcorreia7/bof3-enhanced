@@ -7,6 +7,7 @@
 #include "engine/platform/video/hdr_color.h"
 #include "engine/platform/video/render_overrides.h"
 #include "engine/platform/video/sdl/internal.h"
+#include "engine/platform/video/shader_contracts.h"
 #include "engine/platform/video/tex_upscale.h"
 #include "engine/platform/video/texture_source.h"
 #include "engine/platform/video/video.h"
@@ -14,6 +15,7 @@
 #include "engine/platform/video/weather_particles.h"
 #include "engine/platform/video/widescreen.h"
 #include "gpu_conformance_test_common.h"
+#include "sdk/runtime/ui_skin.h"
 
 #include <algorithm>
 #include <array>
@@ -1453,6 +1455,36 @@ void CheckTextureScalers(std::uint16_t clut_a, const std::vector<std::uint8_t>& 
     }
 }
 
+void TestSkinRuns(std::uint16_t clut, const std::vector<std::uint8_t>& original)
+{
+    using enum runtime::SkinPart;
+    const auto lookup = [](runtime::SkinPart part, std::size_t) noexcept
+    {
+        return part == FontPage ? runtime::SkinRegion{5, 0, 0, 256, 256}
+                                : runtime::SkinRegion{5, 0, 0, 32, 32};
+    };
+    auto page = std::make_shared<runtime::SkinImage>(
+        FontPage, 0U, 1024, 1024, std::vector<std::uint8_t>(1024U * 1024U * 4U, 255U));
+    auto icon = std::make_shared<runtime::SkinImage>(
+        Cursor, 0U, 32, 32, std::vector<std::uint8_t>(32U * 32U * 4U, 96U));
+    const auto draw = [&](const runtime::SkinImages& images)
+    {
+        platform::gfx::SetPageOverrides(runtime::BindSkinImages(images, lookup));
+        EmitTexScaleDiagSprite(clut);
+        int width = 0;
+        int height = 0;
+        return CaptureFrameVec(width, height);
+    };
+    const auto page_only = draw({page});
+    const auto icon_only = draw({icon});
+    CHECK(page_only != original);
+    CHECK(icon_only != original);
+    CHECK(page_only != icon_only);
+    CHECK(draw({page, icon}) == icon_only);
+    CHECK(draw({icon, page}) == page_only);
+    CHECK(draw({}) == original);
+}
+
 void TestTextureScalingCacheAndInvariance()
 {
     BeginCanvas(4U);
@@ -1471,6 +1503,7 @@ void TestTextureScalingCacheAndInvariance()
     int w_off = 0;
     int h_off = 0;
     const auto rgb_off = CaptureFrameVec(w_off, h_off);
+    TestSkinRuns(clut_a, rgb_off);
 
     platform::gfx::SetTextureScale(4);
     EmitTexScaleDiagSprite(clut_a);
@@ -2402,6 +2435,39 @@ void CheckFieldMaterialSources()
     g_field_environment = saved;
 }
 
+void CheckUnlitFacets(RECT& clut, std::array<std::uint16_t, 16>& palette, const auto& raised_cell)
+{
+    // Both dim and bright translucent facets belong to the surface, even with GI off.
+    platform::gfx::SetSceneLighting(2, 0);
+    const auto bright = palette[1];
+    for (auto paint : {static_cast<std::uint16_t>(0x8000U | Rgb5551(14, 10, 17)), bright})
+    {
+        palette[1] = paint;
+        LoadImage(&clut, reinterpret_cast<std::uint32_t*>(palette.data()));
+        DrawSync(0);
+        CAPTURE(paint);
+        for (bool chrysm : {false, true})
+        {
+            g_field_environment.flags = chrysm ? SceneEnvFlagChrysm : 0;
+            raised_cell(SceneMine, false, clut.x, 16, 1, 112);
+            namespace gpu = platform::gfx::detail;
+            const auto& aux = gpu::PostPass(gpu::PostSlot::SurfaceAux);
+            std::array<std::uint8_t, gpu::kRgbaBytesPerPixel> pixel{};
+            CHECK(gpu::DownloadTextureRegion(aux.target.Get(), 112, 104, 1, 1, pixel.data()));
+            constexpr auto kSurface =
+                platform::gfx::kSurfaceFlagGlassFacet | platform::gfx::kSurfaceFlagRaised;
+            constexpr auto kEmission =
+                platform::gfx::kSurfaceFlagWorldEmit | platform::gfx::kSurfaceFlagSpellEmit;
+            CAPTURE(chrysm);
+            CHECK((pixel[0] & kSurface) == (chrysm ? kSurface : 0U));
+            if (chrysm)
+            {
+                CHECK((pixel[0] & kEmission) == 0U);
+            }
+        }
+    }
+}
+
 void TestEffectLighting()
 {
     CheckParticleSpill();
@@ -2539,6 +2605,9 @@ void TestEffectLighting()
         return image.at((GridIdx(x, 104, kSwapBufferWidth) * 3U) + 1U);
     };
     const auto saved = g_field_environment;
+    CheckUnlitFacets(clut, palette, raised_cell);
+    g_field_environment = saved;
+    platform::gfx::SetSceneLighting(2, 0, {.diorama_details = true});
     const auto reflection = [&](SceneEnvironment region, bool raised, int palette_x)
     { return raised_cell(region, raised, palette_x, 16, 3, 96); };
     CHECK(reflection(SceneRoad, true, 96) == base);
@@ -3108,23 +3177,35 @@ void TestSoftShadows()
     g_anchored_effect = &carrier->r0;
     const LightPrimitive slabCell{carrier, GetTPage(2, 0, atlas.x, atlas.y)};
     const auto& reveal = gpu::PostPass(gpu::PostSlot::BattleActor);
-    const auto coverage = [](const auto& layer, int x, int y)
+    const auto coverage = [](SDL_GPUTexture* target, int x, int y)
     {
         std::array<std::uint8_t, gpu::kRgbaBytesPerPixel> pixel{};
-        CHECK(gpu::DownloadTextureRegion(layer.target.Get(), x, y, 1, 1, pixel.data()));
+        CHECK((target && gpu::DownloadTextureRegion(target, x, y, 1, 1, pixel.data())));
         return pixel.back();
     };
+    constexpr int kScale = 3;
+    platform::gfx::SetInternalResolution(kScale);
     DrawLightScene(false, 100, 0, {}, slabCell);
-    CHECK(coverage(mask, 160, 104) == 255U);
+    CHECK(coverage(mask.target.Get(), 160, 104) == 255U);
     CHECK(reveal.target.Get() != nullptr);
     if (reveal.target.Get())
     {
-        CHECK(coverage(reveal, 160, 104) == 0U);
-        CHECK(coverage(reveal, 155, 101) == 255U);
+        CHECK(coverage(reveal.target.Get(), 160, 104) == 0U);
+        CHECK(coverage(reveal.target.Get(), 155, 101) == 255U);
     }
-    CHECK(coverage(mask, 155, 104) == 255U);
-    CHECK(coverage(mask, 155, 101) < 220U);
-    CHECK(coverage(mask, 160, 110) < 220U);
+    CHECK(coverage(mask.target.Get(), 155, 104) == 255U);
+    CHECK(coverage(mask.target.Get(), 155, 101) < 220U);
+    CHECK(coverage(mask.target.Get(), 160, 110) < 220U);
+    const auto marker = [&](int x, int y)
+    {
+        const int alpha = coverage(active.targets.display_nx.Get(), x * kScale + kScale / 2,
+                                   y * kScale + kScale / 2);
+        return std::min(alpha, 255 - alpha);
+    };
+    constexpr int kScenery = 32;
+    constexpr int kActor = 96;
+    CHECK(marker(160, 104) == kScenery);
+    CHECK(marker(155, 101) == kActor);
     if (gpu::ActiveGPU().present.pages[0].HasSceneDepth(false))
     {
         auto* depth = gpu::PostPass(gpu::PostSlot::SceneDepth).target.Get();
@@ -3137,7 +3218,9 @@ void TestSoftShadows()
     }
     slab.view_z += 64.0F;
     DrawLightScene(false, 100, 0, {}, slabCell);
-    CHECK(coverage(mask, 160, 104) < 220U);
+    CHECK(coverage(mask.target.Get(), 160, 104) < 220U);
+    CHECK(marker(160, 104) == kActor);
+    platform::gfx::SetInternalResolution(1U);
     g_field_environment = previous;
     g_anchored_effect = nullptr;
     psx::SetProjectionHooks({});

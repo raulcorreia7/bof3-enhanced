@@ -20,11 +20,12 @@ COMMON_KEYS = {
     "category",
     "min_engine_version",
     "default_enabled",
+    "dependencies",
+    "priority",
 }
 SCRIPT_KEYS = {
     "api",
     "scripts",
-    "dependencies",
     "settings",
     "capabilities",
     "internals",
@@ -54,7 +55,8 @@ def validate(path: Path) -> None:
 
         document = read_text(archive, "mod.toml")
         manifest = tomllib.loads(document)
-        validate_payload(archive, manifest, path)
+        _check_identity(manifest, path)
+        _check_contents(archive, manifest)
         if bad_entry := archive.testzip():
             raise ValueError(f"corrupt archive entry {bad_entry!r}")
 
@@ -72,7 +74,19 @@ def _check_base_version(manifest: dict) -> None:
         raise ValueError("expected api_version = 1")
 
 
+def _check_order(manifest: dict) -> None:
+    if type(manifest.get("priority", 0)) is not int:
+        raise ValueError("priority must be an integer")
+    dependencies = manifest.get("dependencies", [])
+    if not isinstance(dependencies, list) or not all(
+        isinstance(dep, str) and re.fullmatch(r"(?:[?!~] )?[a-z0-9]+(?:-[a-z0-9]+)*", dep)
+        for dep in dependencies
+    ):
+        raise ValueError("invalid mod dependencies")
+
+
 def _check_manifest_metadata(manifest: dict) -> None:
+    _check_order(manifest)
     for key in BOOL_PAYLOAD_KEYS:
         if key in manifest and manifest[key] is not True:
             raise ValueError(f"expected {key} = true when present")
@@ -98,7 +112,14 @@ def _check_movie_entries(archive: zipfile.ZipFile) -> None:
         raise ValueError("movie = true pack must include media/movies/*.mpg")
 
 
-def validate_payload(archive: zipfile.ZipFile, manifest: dict, path: Path) -> None:
+UI_ASSET = re.compile(
+    r"(?:assets/)?fonts/ui(?:_bold)?\.(?:ttf|otf)|"
+    r"ui/(?:font_page|cursor_hand|buttons/(?:circle|cross|square|triangle)|"
+    r"icons/(?:8x8/(?:[0-9]|1[0-9]|2[0-2])|16x16/(?:[0-9]|1[0-9]|20)))\.(?:ktx2|png|webp)"
+)
+
+
+def _check_identity(manifest: dict, path: Path) -> None:
     _check_base_version(manifest)
     pack_id = manifest.get("id")
     if (
@@ -115,12 +136,17 @@ def validate_payload(archive: zipfile.ZipFile, manifest: dict, path: Path) -> No
     ):
         raise ValueError("expected a v1 selectable mod whose ID matches the archive name")
 
+
+def _check_contents(archive: zipfile.ZipFile, manifest: dict) -> None:
     has_scripts = "api" in manifest or manifest.get("scripts") is True
     active_bools = {key for key in BOOL_PAYLOAD_KEYS if manifest.get(key) is True}
     active_files = {key for key in PAYLOAD_FILES if key in manifest}
-    if not has_scripts and not active_bools and not active_files:
+    has_ui = any(
+        entry.file_size and UI_ASSET.fullmatch(entry.filename) for entry in archive.infolist()
+    )
+    if not (has_scripts or active_bools or active_files or has_ui or manifest.get("dependencies")):
         raise ValueError(
-            "expected at least one payload (scripts, textures, movie, media, theme, or profile)"
+            "expected at least one payload (scripts, textures, movie, media, UI assets, theme, or profile)"
         )
 
     allowed = COMMON_KEYS | PAYLOAD_FILES | BOOL_PAYLOAD_KEYS

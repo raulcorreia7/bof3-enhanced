@@ -4,6 +4,7 @@
 
 #include "games/bof3/dev/dev_room_layout.h"
 #include "games/bof3/field/field_assets.h"
+#include "games/bof3/hooks.h"
 #include "sdk/runtime/dev_room.h"
 
 #include <cstddef>
@@ -93,6 +94,7 @@ struct SandboxSession
     int bgm = 0;
     bool entered_battle = false;
     int saved_selection = -1;
+    ScopedHookSlot protection{};
 };
 
 struct DevRoomRuntime
@@ -102,6 +104,7 @@ struct DevRoomRuntime
     Fsm& fsm = state.fsm;
     PendingAction pending{};
     int active_bgm_id = 1;
+    bool loading_bgm = false;
     std::size_t scene_script_bytes = 0;
     BattleEntries chamber_cast{};
     RoomRegistry registry{};
@@ -195,10 +198,14 @@ void EnforceDevRoomBounds();
 void UpdateWorldRoomStations();
 [[nodiscard]] bool DevRoomEnterRoom(int room_id);
 [[nodiscard]] bool DevRoomReturnToHall();
-void TickSandbox();
-void RestoreSandboxSelection();
-[[nodiscard]] bool RefillSandbox();
 void BindWorldServices(runtime::DevRoom& services);
+
+[[nodiscard]] bool CanSafelyEnterDevRoomFromField() noexcept;
+[[nodiscard]] runtime::SandboxServices& SandboxAPI();
+[[nodiscard]] bool SandboxActive();
+void FinishSandbox();
+void TickSandbox();
+void PrepareDummyParty();
 
 // ---- Catalog, disc scan, and state editors (dev_room_catalog.cpp) ------------
 

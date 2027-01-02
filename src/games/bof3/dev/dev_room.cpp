@@ -42,9 +42,11 @@ extern "C"
 #include "engine/area/map/map.h"
 #include "engine/emi/loader/emi.h"
 #include "engine/game/00/data.h"
+#include "engine/game/00/game_00.h"
 #include "engine/party/character/character.h"
 #include "engine/party/item/item.h"
 #include "engine/party/party/party.h"
+#include "engine/sound/sound.h"
 #include "engine/state/battle/battle.h"
 #include "engine/state/mode/mode.h"
 #include "gfx/prim.h"
@@ -76,7 +78,6 @@ namespace layout = bof3::detail;
 constexpr int kDevAreaChangeEntry = 16;
 constexpr std::uint32_t kDevFacingRight = 0U;
 constexpr int kDevBattleStartGraceTicks = 120;
-constexpr int kDevMaxBgmID = 255;
 
 constexpr int kDevFlagKindScenario = 0;
 constexpr int kDevFlagKindEvent = 1;
@@ -125,63 +126,6 @@ int WrapCycle(int value, int delta, int count)
     return ((value + delta) % count + count) % count;
 }
 
-bool CanSafelyEnterDevRoomFromField() noexcept;
-
-using runtime::SandboxStage;
-
-bool SandboxActive()
-{
-    return Runtime().sandbox.step != SandboxStep::Idle;
-}
-
-void FinishSandbox()
-{
-    if (SandboxActive())
-    {
-        RestoreSandboxSelection();
-        s_runtime.state = Runtime().sandbox.bookmark;
-        s_runtime.active_bgm_id = Runtime().sandbox.bgm;
-        ClearCatalogCaches();
-        s_runtime.pending = {};
-        Runtime().sandbox = {};
-    }
-}
-
-bool StartSandbox(const SandboxStage& request)
-{
-    if (SandboxActive() || !s_runtime.state.enabled || !FieldIdle() ||
-        s_runtime.pending.kind != PendingKind::None || !EMI_IsReady() ||
-        !ValidSandboxStage(request, AREA_COUNT, BATTLE_ENC_COUNT))
-    {
-        return false;
-    }
-    const bool lab = g_GameAreaId == kDevRoomAreaID && s_runtime.fsm.IsInDevRoom();
-    if (!lab && !CanSafelyEnterDevRoomFromField())
-    {
-        return false;
-    }
-    auto stage = request;
-    if (stage.encounter > 0)
-    {
-        const auto row = ScriptedCatalogEntry(stage.encounter);
-        if (!row)
-        {
-            return false;
-        }
-        stage.area = row->area;
-    }
-    if (stage.encounter == BATTLE_ENC_GAIST && stage.caster == runtime::kSandboxParty)
-    {
-        stage.caster = CHAR_ID_RYU_ADULT;
-    }
-    Runtime().sandbox = {stage, SandboxStep::Chapter, s_runtime.state, s_runtime.active_bgm_id};
-    ClearCatalogCaches();
-    BookmarkBattlePreviewIfInDevRoom();
-    return true;
-}
-
-runtime::SandboxServices s_services{StartSandbox, SandboxActive, RefillSandbox, FinishSandbox};
-
 int DevRoomExtensionCount()
 {
     return static_cast<int>(s_runtime.registry.extensions.size());
@@ -191,7 +135,7 @@ bool DevRoomExtensionAt(int index, runtime::DevRoomExtension& out)
 {
     if (index == runtime::kSandboxQuery)
     {
-        out = {.name = "sandbox.1", .context = &s_services};
+        out = {.name = "sandbox.1", .context = &SandboxAPI()};
         return true;
     }
     if (index < 0 || std::cmp_greater_equal(index, s_runtime.registry.extensions.size()))
@@ -218,22 +162,6 @@ bool DevRoomWorldExtensionAt(int index, runtime::DevRoomWorldExtension& out)
 }
 
 // ---- Safe entry gate, blocker isolation, and unauthorized entry guard --------
-
-[[nodiscard]] bool CanSafelyEnterDevRoomFromField() noexcept
-{
-    const layout::DevRoomEntryGateInputs in{
-        .is_game_update_main = g_SysThreads[0].entry == Game_UpdateMain,
-        .is_field_mode = g_GameMode == GAME_MODE_FIELD,
-        .scenario_id = static_cast<int>(g_ScenarioState.scenario_id),
-        .area_id = static_cast<int>(g_GameAreaId),
-        .blocking_game_flags = static_cast<u32>(g_Game.flags) & kDevEntryGameFlagMask,
-        .blocking_walk_flags = static_cast<u32>(g_AreaWalkFlags) & kDevEntryWalkFlagMask,
-        .area_scroll_mode = g_AreaScrollMode,
-        .scene_event_mode = static_cast<int>(g_SaveData.scene_event.mode),
-        .area_request_id = static_cast<int>(g_GameRequest),
-    };
-    return layout::CanSafelyEnterDevRoomFromField(in);
-}
 
 void CaptureEntryEncounterCounters() noexcept
 {
@@ -326,6 +254,8 @@ void ResolveAreaChangeEntry(int area, u32& target_x, u32& target_y, u8& target_f
             target_y = TO_COORD(10);
             target_facing = AREA_ENTRY_MAP_LOADING;
             return;
+        default:
+            break;
         }
     }
     if (Runtime().pending.kind == PendingKind::Encounter)
@@ -401,6 +331,12 @@ void PrepareAreaChange(int area)
     u8 target_facing = 0U;
     ResolveAreaChangeEntry(area, target_x, target_y, target_facing);
     Game_RequestAreaChange(static_cast<u16>(area), target_x, target_y, target_facing);
+    if (area == kDevRoomAreaID)
+    {
+        // Use the castle entry cue with its own sequence bank and normal area fade.
+        Area_SelectEntryMusic(kHubX, kHubY, AREA_ID_WYNDIA_CASTLE);
+        s_runtime.active_bgm_id = g_GamePrevSelection;
+    }
     if (Runtime().pending.stage_preview && area == AREA_ID_ZIG_BOAT_ARRIVAL)
     {
         // Scene_RunBoatVoyage loads the boat in place of the active field party.
@@ -1059,7 +995,7 @@ bool ExecuteNpcBattleOrAudioAction(runtime::DevRoomNpcAction action, int param, 
     case runtime::DevRoomNpcAction::CycleBgm:
     {
         const int step = param != 0 ? param : 1;
-        const int next = WrapCycle(s_runtime.active_bgm_id, step, kDevMaxBgmID) + 1;
+        const int next = runtime::CycleDevBgm(s_runtime.active_bgm_id, step);
         const bool ok = DevRoomSetBgm(next);
         const std::string msg = std::format("Playing BGM #{}", next);
         CopyText(result, cap, ok ? msg.c_str() : "BGM unavailable");
@@ -1067,7 +1003,7 @@ bool ExecuteNpcBattleOrAudioAction(runtime::DevRoomNpcAction action, int param, 
     }
     case runtime::DevRoomNpcAction::StopBgm:
         CopyText(result, cap, "BGM stopped");
-        return DevRoomSetBgm(0);
+        return DevRoomSetBgm(BGM_NONE);
     case runtime::DevRoomNpcAction::CycleDragonTier:
         CopyText(result, cap, "Dragon Tier cycled");
         return true;
@@ -1485,6 +1421,22 @@ void OnDevRoomStateRestored()
 }
 
 } // namespace
+
+[[nodiscard]] bool CanSafelyEnterDevRoomFromField() noexcept
+{
+    const layout::DevRoomEntryGateInputs in{
+        .is_game_update_main = g_SysThreads[0].entry == Game_UpdateMain,
+        .is_field_mode = g_GameMode == GAME_MODE_FIELD,
+        .scenario_id = static_cast<int>(g_ScenarioState.scenario_id),
+        .area_id = static_cast<int>(g_GameAreaId),
+        .blocking_game_flags = static_cast<u32>(g_Game.flags) & kDevEntryGameFlagMask,
+        .blocking_walk_flags = static_cast<u32>(g_AreaWalkFlags) & kDevEntryWalkFlagMask,
+        .area_scroll_mode = g_AreaScrollMode,
+        .scene_event_mode = static_cast<int>(g_SaveData.scene_event.mode),
+        .area_request_id = static_cast<int>(g_GameRequest),
+    };
+    return layout::CanSafelyEnterDevRoomFromField(in);
+}
 
 // ---- Shared bof3::detail runtime & field helpers -----------------------------
 
@@ -1931,10 +1883,24 @@ bool QueueStagePreview(int area, int encounter)
 }
 #endif
 
+static void FinishMusicLoad()
+{
+    using namespace bof3::detail;
+    if (Runtime().loading_bgm && EMI_IsReady())
+    {
+        Runtime().loading_bgm = false;
+        if (g_GameMode == GAME_MODE_FIELD && Runtime().pending.kind == PendingKind::None)
+        {
+            SND_BGMPlay(Runtime().active_bgm_id, BGM_CUE_LEVEL_DEFAULT, BGM_CUE_SHAPE_DEFAULT);
+        }
+    }
+}
+
 void DevRoomTick()
 {
     using namespace bof3::detail;
     GuardUnauthorizedDevRoomEntry();
+    FinishMusicLoad();
     if (std::cmp_equal(g_GameAreaId, kDevRoomAreaID))
     {
         g_EncounterSteps = 0U;

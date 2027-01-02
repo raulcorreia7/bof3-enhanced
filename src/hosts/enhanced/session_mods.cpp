@@ -819,6 +819,22 @@ ModStoreUpdate MakeCatalogUpdate(Session& app, const ModStoreResult& result)
     return true;
 }
 
+#ifdef ENGINE_TEXTURE_PACK
+void SyncSkinImages(Session& app)
+{
+    const auto* provider = app.game ? app.game->ui_skin : nullptr;
+    if (app.mods && !app.options.vanilla && provider)
+    {
+        platform::gfx::SetPageOverrides(
+            runtime::BindSkinImages(app.mods->manager.SkinImages(), provider->Regions()));
+    }
+    else
+    {
+        platform::gfx::SetPageOverrides({});
+    }
+}
+#endif
+
 void EnableDefaultPack(Session& app, std::string_view id, bool was_present,
                        bool catalog_default_enabled)
 {
@@ -837,6 +853,7 @@ void EnableDefaultPack(Session& app, std::string_view id, bool was_present,
         (void)mgr.Toggle(*idx, app.settings, app.launch_overrides);
     }
 #ifdef ENGINE_TEXTURE_PACK
+    SyncSkinImages(app);
     if (mgr.Items()[*idx].enabled && mgr.Items()[*idx].pack.textures)
     {
         platform::gfx::SetTextureModPacks(mgr.TexturePackPaths());
@@ -967,6 +984,7 @@ void ConnectModStore(OverlayConfig& config, Session& app)
         if (removed_mgr || res.ok)
         {
 #ifdef ENGINE_TEXTURE_PACK
+            SyncSkinImages(app);
             platform::gfx::SetTextureModPacks(mgr.TexturePackPaths());
 #endif
             worker->MarkRemoved(id);
@@ -1170,6 +1188,8 @@ void ConnectModListCallbacks(OverlayConfig& config, Session& app)
             .media_mounted = pack.session_media && std::ranges::contains(media, pack.source_path),
         };
     };
+    config.mods.skin_images = [&app]() -> const auto&
+    { return EnsureMods(app).manager.SkinImages(); };
     config.mods.info = ui::OverlayModLookup{config.mods.lookup};
     config.mods.needs_consent = [&app](std::size_t i)
     { return EnsureMods(app).manager.NeedsConsent(i); };
@@ -1215,6 +1235,7 @@ void ConnectModActionCallbacks(OverlayConfig& config, Session& app)
             return false;
         }
 #ifdef ENGINE_TEXTURE_PACK
+        SyncSkinImages(app);
         platform::gfx::SetTextureModPacks(mgr.TexturePackPaths());
 #endif
         ApplyPendingScripts(app);
@@ -1355,6 +1376,7 @@ bool InstallSessionMedia(Session& app)
     {
         return false;
     }
+    SyncSkinImages(app);
 #endif
     InstallOpeningIfAvailable(app);
     return true;

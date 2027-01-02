@@ -10,7 +10,53 @@
 
 namespace bof3::detail
 {
-constinit const std::array<std::uint16_t, kPaletteSize> kEnamels = MakeEnamels();
+const SanctuaryPalette& SanctuaryGlow(unsigned phase) noexcept
+{
+    // One bank for the entire plaza. Equal RGB steps preserve the glass hue
+    // exactly in RGB555, including at the darkest point of the pulse.
+    static constexpr auto banks = []
+    {
+        std::array<SanctuaryPalette, kGlowSteps> result{};
+        constexpr std::array pulse{0U, 1U, 2U, 3U, 4U, 5U, 5U, 5U, 5U, 4U, 3U, 2U, 1U, 0U, 0U, 0U};
+        constexpr std::array flame{0U, 1U, 2U, 1U, 1U, 2U, 3U, 2U, 1U, 0U, 1U, 1U, 2U, 1U, 0U, 0U};
+        for (unsigned i = 0; i < kGlowSteps; ++i)
+        {
+            auto& palette = result[i];
+            palette = MakeEnamels();
+            const auto dim = [](unsigned value) { return Enamel(value, value, value); };
+            palette[Glow(Glass::Honey, 2)] -= dim(flame[i]);
+            palette[Glow(Glass::Honey, 3)] -= dim(flame[i]);
+            palette[Glow(Glass::Iris, 1)] -= dim(pulse[i]);
+            palette[Glow(Glass::Iris, 2)] -= dim(pulse[i]);
+            palette[Glow(Glass::Iris, 3)] -= dim(pulse[i]);
+            for (unsigned shade = 0; shade < kPoolShades; ++shade)
+            {
+                const auto ripple = pulse[(i + shade) % kGlowSteps];
+                const auto source = std::min(kPoolShades - 1, shade + ripple / 2);
+                for (unsigned bank = kBaseColors; bank < kPaletteSize; bank += kPoolShades)
+                {
+                    palette[bank + shade] = palette[bank + source];
+                }
+            }
+        }
+        return result;
+    }();
+    return banks[phase % kGlowSteps];
+}
+
+std::uint8_t DeckHeight(int room, int x, int y) noexcept
+{
+    constexpr int kDeck = 8;
+    if (room != kGrandHallID)
+    {
+        return room == kRoomDarkLab ? kDeck : 0;
+    }
+    // A vertex belongs to all adjacent tiles, including the shadow receiver.
+    constexpr int kLanding = kReactorRadius + 2;
+    constexpr int kRise = 2;
+    const int radius = std::max({x - kHubX - 1, kHubX - x, y - kHubY - 1, kHubY - y});
+    return static_cast<std::uint8_t>(kDeck + std::clamp(kLanding + kRise - radius, 0, kRise));
+}
 
 int SanctuaryTerrainArea(int room) noexcept
 {
@@ -163,6 +209,7 @@ SanctuaryTileSet SanctuaryTiles(int room, std::uint32_t custom_color, LabLightin
     }
     tiles[kTileColumn] = tiles[kTilePod];
     tiles[kTileGateway] = tiles[kTilePylon];
+    tiles[kTileCrest] = fixture(LabCell::Crest, LabCell::Crest, kWorktopHeight);
     tiles[kTileConsole] = fixture(LabCell::Plate, LabCell::Display, kWorktopHeight);
     tiles[kTileTablet] = fixture(LabCell::Socket, LabCell::Display, kWorktopHeight);
     tiles[kTileLectern] = fixture(LabCell::Book, LabCell::Ribs, kWorktopHeight);
@@ -443,7 +490,9 @@ void SanctuaryFloor::BuildHub()
         At(x, kHubY - kLightOffset) = At(x, kHubY + kLightOffset) = kTileLantern;
     }
     At(kHubX + kRail, kHubY - kRail) = At(kHubX - kRail, kHubY + kRail) = kTilePod;
-    At(kHubX + kRail, kHubY + kRail) = kTileConsole;
+    At(kHubX + kRail, kHubY + kRail) = kTileLantern;
+    At(kHubX + kRail, kHubY + kLightOffset) = kTileCrest;
+    At(kDummyArena.x, kDummyArena.y) = kTileStation;
     for (const auto& door : GrandHallDoorways())
     {
         Gate(door.pos.x, door.pos.y, door.pos.x == door.return_pos.x);

@@ -8,43 +8,99 @@
 
 namespace bof3::detail
 {
-bool ValidSandboxStage(const runtime::SandboxStage& stage, int areas, int encounters) noexcept
+static bool ValidSandboxAbility(const runtime::SandboxStage& stage) noexcept
+{
+    constexpr int kStomp = 1;
+    constexpr int kAccession = 151;
+    constexpr int kRestoreForm = 217;
+    constexpr int kRyu = 0;
+    constexpr int kAdult = 7;
+    constexpr int kWhelp = 10;
+    return runtime::SandboxAbility(stage.effect) &&
+           (stage.effect != kStomp || stage.caster == runtime::kSandboxEnemy) &&
+           (stage.effect != kAccession ||
+            (!stage.loop && (stage.caster == kRyu || stage.caster == kAdult))) &&
+           (stage.effect != kRestoreForm || stage.caster == kWhelp);
+}
+
+static bool ValidSandboxCaster(const runtime::SandboxStage& stage) noexcept
+{
+    constexpr int kWhelp = 10;
+    constexpr int kUnusedCaster = 9;
+    constexpr int kAccession = 151;
+    constexpr int kFirstForm = 4;
+    constexpr int kLastForm = 14;
+    constexpr int kUnusedForm = 10;
+    if (stage.caster < runtime::kSandboxEnemy || stage.caster > kWhelp ||
+        stage.caster == kUnusedCaster)
+    {
+        return false;
+    }
+    return stage.dragon == -1 ||
+           (stage.kind == runtime::SandboxKind::Ability && stage.effect == kAccession &&
+            stage.dragon >= kFirstForm && stage.dragon <= kLastForm && stage.dragon != kUnusedForm);
+}
+
+static bool ValidDummyAction(const runtime::SandboxStage& stage) noexcept
+{
+    if (stage.effect == -1)
+    {
+        return stage.caster == runtime::kSandboxParty && !stage.loop;
+    }
+    return ValidSandboxAbility(stage);
+}
+
+static bool ValidSandboxAction(const runtime::SandboxStage& stage) noexcept
+{
+    using enum runtime::SandboxKind;
+    switch (stage.kind)
+    {
+    case Dummy:
+        return ValidDummyAction(stage);
+    case Ability:
+        return ValidSandboxAbility(stage);
+    case Aura:
+        return stage.effect >= 0 &&
+               static_cast<std::size_t>(stage.effect) < runtime::kPreviewAuras.size();
+    case EffectModule:
+        return runtime::SandboxEffectModuleSelection(stage.effect) > 0;
+    case Field:
+    case Menu:
+    case Shop:
+    case Battle:
+        return true;
+    }
+    return false;
+}
+
+static bool ValidSandboxLocation(const runtime::SandboxStage& stage, int areas,
+                                 int encounters) noexcept
 {
     using enum runtime::SandboxKind;
     const bool field = stage.area >= 0 && stage.area < areas && stage.area != kAreaID;
-    const bool boss = stage.encounter > 0 && stage.encounter < encounters && stage.formation == -1;
-    const bool group = field && stage.encounter == -1 && stage.formation >= 0 &&
-                       stage.formation < runtime::kDevRoomFormationCount;
-    if (stage.caster < runtime::kSandboxEnemy || stage.caster > 10 || stage.caster == 9)
-    {
-        return false;
-    }
-    if (stage.dragon != -1 && (stage.kind != Ability || stage.effect != 151 || stage.dragon < 4 ||
-                               stage.dragon > 14 || stage.dragon == 10))
-    {
-        return false;
-    }
+    const bool unbound = stage.encounter == -1 && stage.formation == -1;
     switch (stage.kind)
     {
+    case Dummy:
     case Menu:
     case Shop:
-        return stage.area == -1 && stage.encounter == -1 && stage.formation == -1;
+        return stage.area == -1 && unbound;
     case Field:
-        return field && stage.encounter == -1 && stage.formation == -1;
-    case Battle:
-        return boss || group;
-    case Ability:
-        return (boss || group) && runtime::SandboxAbility(stage.effect) &&
-               (stage.effect != 1 || stage.caster == runtime::kSandboxEnemy) &&
-               (stage.effect != 151 || (!stage.loop && (stage.caster == 0 || stage.caster == 7))) &&
-               (stage.effect != 217 || stage.caster == 10);
-    case Aura:
-        return (boss || group) && stage.effect >= 0 &&
-               static_cast<std::size_t>(stage.effect) < runtime::kPreviewAuras.size();
-    case EffectModule:
-        return (boss || group) && runtime::SandboxEffectModuleSelection(stage.effect) > 0;
+        return field && unbound;
+    default:
+        if (stage.encounter > 0)
+        {
+            return stage.encounter < encounters && stage.formation == -1;
+        }
+        return field && stage.encounter == -1 && stage.formation >= 0 &&
+               stage.formation < runtime::kDevRoomFormationCount;
     }
-    return false;
+}
+
+bool ValidSandboxStage(const runtime::SandboxStage& stage, int areas, int encounters) noexcept
+{
+    return ValidSandboxCaster(stage) && ValidSandboxAction(stage) &&
+           ValidSandboxLocation(stage, areas, encounters);
 }
 
 namespace
@@ -88,23 +144,27 @@ constexpr std::array kMonitorActions{kLightTest,
                                      Choice{"Visit observatory", Act::EnterSubRoom, kRoomDarkLab}};
 constexpr std::array kGateActions{
     Choice{"Preview retail areas", Act::EnterSubRoom, kRoomRetailPreview}};
+constexpr Choice kRevenge{"Balio & Sunder: Reverse Story", Act::StartDummy, 0};
 constexpr std::array kArenaActions{
-    Choice{"Enter story coliseum", Act::EnterSubRoom, kRoomCombatLab},
+    kRevenge, Choice{"Enter story coliseum", Act::EnterSubRoom, kRoomCombatLab},
     Choice{"Enter superboss sanctum", Act::EnterSubRoom, kRoomSpellVfxLab}};
 constexpr std::array kVaultActions{Choice{"Visit armory", Act::EnterSubRoom, kRoomPartyArmoryLab}};
 constexpr std::array kGeneActions{Choice{"Visit dragon dojo", Act::EnterSubRoom, kRoomDojo}};
+constexpr std::array kMusicActions{
+    Choice{"Visit audio studio", Act::EnterSubRoom, kRoomAudioReverbLab},
+    Choice{"Next track", Act::CycleBgm, 1}, Choice{"Stop music", Act::StopBgm, 0}};
 constexpr std::array kCalibrationActions{
     kLightTest, Choice{"Toggle chrysm pulse", Act::CycleStageWeather, kChrysmPulse},
     Choice{"Visit weather stage", Act::EnterSubRoom, kRoomRenderCameraLab}};
 
-constexpr std::array<StationSpec, kBuiltInWingCount> kBuiltInStationsData = {{
+constexpr auto kPlazaStations = std::to_array<StationSpec>({
     {"control", 50, 36, 1, static_cast<int>(runtime::DevRoomTab::Diagnostics),
      "Stress/Benchmark Console", "Check diagnostics under the reactor lights.", kColorControlAccent,
      kMonitorActions},
     {"world", 50, 20, 1, static_cast<int>(runtime::DevRoomTab::Areas), "Area Warp Gate",
      "Choose a destination from the area catalog.", kColorWorldAccent, kGateActions},
-    {"bestiary", 75, 40, 2, static_cast<int>(runtime::DevRoomTab::Bosses), "Boss Arena Pod",
-     "Scripted bosses and area enemy templates.", kColorCombatAccent, kArenaActions},
+    {"bestiary", 75, 40, 2, static_cast<int>(runtime::DevRoomTab::Bosses), "Boss & Dummy Arena",
+     "Fight a boss or spar with Balio and Sunder.", kColorCombatAccent, kArenaActions},
     {"inventory", 25, 40, 3, static_cast<int>(runtime::DevRoomTab::Items), "Item & Shop Vault",
      "Items, equipment, and shop stocks.", kColorArmoryAccent, kVaultActions},
     {"training", 50, 61, 4, static_cast<int>(runtime::DevRoomTab::Party),
@@ -113,16 +173,17 @@ constexpr std::array<StationSpec, kBuiltInWingCount> kBuiltInStationsData = {{
     {"visual_lab", 25, 20, 4, static_cast<int>(runtime::DevRoomTab::Abilities),
      "Lighting/VFX Calibration Bay", "Compare lamp banks, pulses and abilities.",
      kColorVisualAccent, kCalibrationActions},
-    {"audio_lab", 75, 20, 1, -1, "Audio Lab",
-     "BGM audition, diagnostics, and opening movie checks.", kColorAudioAccent},
-    {"scenario_lab", 75, 61, 0, -1, "Scenario Lab",
+    {"audio_lab", 75, 20, 1, static_cast<int>(runtime::DevRoomTab::Diagnostics), "Audio Lab",
+     "Audition music and sound effects.", kColorAudioAccent, kMusicActions},
+    {"scenario_lab", 75, 61, 0, static_cast<int>(runtime::DevRoomTab::Flags), "Scenario Lab",
      "Scenario steps, chests, search spots, and flags.", kColorScenarioAccent},
-    {"mod_wing", 25, 61, 1, -1, "Modder Wing", "Luau and native extension rows and stations.",
-     kColorModderAccent},
-}};
+    {"mod_wing", 25, 61, 1, static_cast<int>(runtime::DevRoomTab::Extensions), "Modder Wing",
+     "Luau and native extension rows and stations.", kColorModderAccent},
+});
 
+static_assert(kPlazaStations.size() == kBuiltInWingCount);
 static_assert(
-    std::ranges::all_of(kBuiltInStationsData, [](const auto& station)
+    std::ranges::all_of(kPlazaStations, [](const auto& station)
                         { return station.shortcuts.size() < runtime::kDevRoomMaxNpcChoices; }));
 
 constexpr std::array<DoorwaySpec, kBuiltInContentRoomCount> kGrandHallDoorwaysData = {{
@@ -505,7 +566,7 @@ constexpr DevRoomNpcSpec Exhibit(const char* name, int room, GridPoint pos, int 
             slot};
 }
 
-constexpr std::array<DevRoomNpcSpec, 36> kSanctuaryNpcsData = {{
+constexpr auto kSanctuaryRoster = std::to_array<DevRoomNpcSpec>({
     // Grand Hall (Sanctuary Plaza)
     {"bunyan",
      "Sanctuary Guide",
@@ -544,21 +605,21 @@ constexpr std::array<DevRoomNpcSpec, 36> kSanctuaryNpcsData = {{
      }},
      4},
     {"garr",
-     "Arena Steward",
-     "Combat Guide",
-     "East for the Coliseum and Menagerie. South for final trials. West for the Armory.",
+     "Dummy Arena",
+     "Balio & Sunder",
+     "You can't lose. Escape or F9 to return.",
      kGrandHallID,
-     55,
-     41,
+     kDummyArena.x,
+     kDummyArena.y,
      201U,
      0U,
      2,
      static_cast<int>(runtime::DevRoomTab::Bosses),
      {{
+         kRevenge,
          {"Enter Story Boss Coliseum", Act::EnterBossColiseum, 0},
          {"Enter Superboss Sanctum", Act::EnterSubRoom, kRoomSpellVfxLab},
          {"Enter Enemy Menagerie", Act::EnterSubRoom, kRoomEnemyMenagerie},
-         {"Enter Armory & Shops", Act::EnterBarracks, 0},
      }},
      4,
      -1,
@@ -1011,7 +1072,7 @@ constexpr std::array<DevRoomNpcSpec, 36> kSanctuaryNpcsData = {{
        {"Visit the Sprite Gallery", Act::EnterSubRoom, kRoomSpriteGallery},
        {"Return to Plaza", Act::ReturnToPlaza, 0}}},
      4},
-}};
+});
 
 constexpr std::array<DevRoomTestLoadoutSpec, 6> kTestLoadoutsData = {{
     {"Early Story Trio Lv 15", 15, 160, 80, false, false},
@@ -1038,7 +1099,7 @@ std::span<const RoomRect> OuterSouthCorridors() noexcept
 
 std::span<const StationSpec> BuiltInStations() noexcept
 {
-    return kBuiltInStationsData;
+    return kPlazaStations;
 }
 
 std::span<const DoorwaySpec> GrandHallDoorways() noexcept
@@ -1063,7 +1124,7 @@ std::span<const RoomSpec> ContentRooms() noexcept
 
 std::span<const DevRoomNpcSpec> SanctuaryNpcs() noexcept
 {
-    return kSanctuaryNpcsData;
+    return kSanctuaryRoster;
 }
 
 std::span<const DevRoomTestLoadoutSpec> TestLoadouts() noexcept
@@ -1161,9 +1222,9 @@ GridPoint ResolveSubRoomModderSlot(int auto_index) noexcept
 
 int BuiltInStationNear(int x, int y, int radius) noexcept
 {
-    for (std::size_t i = 0; i < kBuiltInStationsData.size(); ++i)
+    for (std::size_t i = 0; i < kPlazaStations.size(); ++i)
     {
-        const StationSpec& st = kBuiltInStationsData[i];
+        const StationSpec& st = kPlazaStations[i];
         if (x >= st.x - radius && x <= st.x + radius && y >= st.y - radius && y <= st.y + radius)
         {
             return static_cast<int>(i);
@@ -1174,20 +1235,20 @@ int BuiltInStationNear(int x, int y, int radius) noexcept
 
 const DevRoomNpcSpec* FindNpcSpec(int index) noexcept
 {
-    if (index < 0 || static_cast<std::size_t>(index) >= kSanctuaryNpcsData.size())
+    if (index < 0 || static_cast<std::size_t>(index) >= kSanctuaryRoster.size())
     {
         return nullptr;
     }
-    return &kSanctuaryNpcsData[static_cast<std::size_t>(index)];
+    return &kSanctuaryRoster[static_cast<std::size_t>(index)];
 }
 
 int FindNearbyNpc(int room_id, int px, int py, int radius) noexcept
 {
     int best = -1;
     int best_dist = (2 * radius * radius) + 1;
-    for (std::size_t i = 0; i < kSanctuaryNpcsData.size(); ++i)
+    for (std::size_t i = 0; i < kSanctuaryRoster.size(); ++i)
     {
-        const DevRoomNpcSpec& npc = kSanctuaryNpcsData[i];
+        const DevRoomNpcSpec& npc = kSanctuaryRoster[i];
         if (npc.room_id != room_id)
         {
             continue;

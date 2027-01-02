@@ -18,11 +18,10 @@ the language bundle. The game scans regular `.zip` (and legacy `.pk4`) files per
 order and skips duplicate IDs within a folder. A pack beside your settings takes precedence over one
 with the same ID beside the executable. A changed payload requires enabling it again.
 
-- You can combine scripts with one theme and one display profile. Selecting a new theme or profile
-  replaces the active one of that kind. Menu languages are not mods: install the optional
-  `languages.zip` from the Mod Packs release in `languages/` beside the executable and choose it
-  under **Gameplay → Language**. Its catalogs cover the older 397-string menu catalog, so new 0.6
-  settings may fall back to English.
+- Mods can combine scripts, themes, profiles and artwork. Overriding one file leaves the other files
+  and scripts active. For menu languages, install the optional `languages.zip` from the Mod Packs
+  release in `languages/` beside the executable and choose it under **Gameplay → Language**. Its
+  catalogs cover the older 397-string menu catalog, so new 0.6 settings may fall back to English.
 - Turning a profile off restores the prior settings and preserves manual changes. Disabling a script
   stops future callbacks. Rewards already granted stay in your save. Language choices are separate:
   use **Gameplay → Language**, not **Gameplay → Mods**.
@@ -39,8 +38,7 @@ BOF3_SAVE_DIR="$PWD/mod-test-saves" ./bof3-enhanced "/path/to/game.cue" \
 ```
 
 Repeat `--mod` to select more packs. Explicit choices take precedence over `mods.enabled` beside
-`bof3.toml`. Choose at most one theme or profile on the command line. Classic and Enhanced with
-`--vanilla` skip these packs.
+`bof3.toml`. Classic and Enhanced with `--vanilla` skip these packs.
 
 ## Make your first mod
 
@@ -105,11 +103,11 @@ reload. Point your Luau language server at [the declarations](../sdk/luau/bof3.d
 ### Package format
 
 A mod pack is a standard ZIP archive using Store or Deflate compression (legacy `.pk4` files remain
-readable). Put `mod.toml` at the archive root and choose one payload. The `id` uses lowercase
-letters, digits and single internal hyphens. The optional `description` appears in the overlay. IDs,
-names and descriptions each allow up to 128 bytes.
+readable). Put `mod.toml` at the archive root and supply assets, dependencies or both. The `id` uses
+lowercase letters, digits and single internal hyphens. The optional `description` appears in the
+overlay. IDs, names and descriptions each allow up to 128 bytes.
 
-| Pack type       | `mod.toml` entry                                           | Use it to…                                                                                                                                                                                                                         |
+| Content         | `mod.toml` entry                                           | Use it to…                                                                                                                                                                                                                         |
 | --------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Display profile | `profile = "profile.toml"`                                 | Apply immediate canonical `[display.*]`/`[audio.*]`/`[gameplay.*]`/`[cheats.*]`/`[controls.*]` settings and glow palettes.                                                                                                         |
 | Overlay theme   | `theme = "theme.toml"`                                     | Set a modern overlay palette and an optional pixel emblem. (The legacy bundled `themes.pk4` pack is retired; custom user themes remain supported.)                                                                                 |
@@ -174,6 +172,52 @@ intensity and preserves the original transparency and PS1 blend flag.
 Enable 4x replacements and select radiance cascades or Selective Glow to see the effect. Only world
 draws contribute. Paint each animation frame separately. Draws without a mask retain the usual
 palette and brightness rules.
+
+#### Load order and meta-mods
+
+All mods can declare dependencies. Enable a collection by selecting a ZIP with only a `mod.toml`,
+for example:
+
+```toml
+schema = 1
+id = "custom-ui"
+name = "Custom UI"
+dependencies = ["clear-type", "inventory-icons", "? extra-buttons", "! alternate-ui"]
+```
+
+Required mods must be installed locally. Selecting the collection also enables them. A `? `
+dependency orders an already selected mod before this one. A `! ` dependency forbids the
+combination. Cycles are rejected. Among mods ready to load, lower integer `priority` values load
+first (default 0), then IDs in ascending order. Later mods override earlier files at the same path.
+Script permissions still apply.
+
+#### UI fonts and artwork
+
+Use a ZIP archive or a loose directory under `--mods-dir`. Include only the files you want to
+replace. For example, `clear-type.zip` can contain `fonts/ui.ttf` and this `mod.toml`:
+
+```toml
+schema = 1
+id = "clear-type"
+name = "Clear Type"
+```
+
+| File                                            | Logical size or role                                     |
+| ----------------------------------------------- | -------------------------------------------------------- |
+| `fonts/ui.ttf`, `fonts/ui_bold.ttf`             | Regular and bold faces. Both accept `.otf` instead.      |
+| `ui/font_page.png`                              | 256 x 256 font page, including native glyphs and symbols |
+| `ui/cursor_hand.png`                            | 24 x 12                                                  |
+| `ui/icons/8x8/0.png` through `22.png`           | 8 x 8                                                    |
+| `ui/icons/16x16/0.png` through `20.png`         | 16 x 16                                                  |
+| `ui/buttons/{circle,cross,triangle,square}.png` | 8 x 12 per button                                        |
+
+Supply artwork at 1x, 2x or 4x on both axes. The loader tries uncompressed RGBA8 KTX2, PNG, then
+WebP for each stem. A 1024 x 1024 page keeps the same logical coordinates as the original.
+Individual images take precedence over a page in the same pack. Later packs in the active load order
+win on overlapping regions and font weights. Uncovered regions retain the original pixels. The same
+selection drives the overlay and in-game draws. Outline faces cover ordinary text even without a
+translation catalog. Native symbol and number sheets still use the artwork path. Vanilla mode
+disables these overrides.
 
 #### Sprite composition
 

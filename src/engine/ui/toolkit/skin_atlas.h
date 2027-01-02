@@ -27,7 +27,10 @@ public:
 
     bool EnsureLoaded(Backend* backend, runtime::AbiDiscReader disc,
                       const runtime::UISkinProviderApi* provider,
-                      const std::filesystem::path& cache_dir);
+                      const std::filesystem::path& cache_dir,
+                      const runtime::SkinImages& images = {});
+    static void ApplyImages(runtime::BakedUISkin& skin, runtime::SkinRegionLookup lookup,
+                            const runtime::SkinImages& images);
     bool LoadFromBaked(Backend* backend, const runtime::BakedUISkin& baked);
     void Release(Backend* backend);
     void PlaySfx(platform::audio::IAudioOutput* audio, runtime::SkinSfxID id, float gain) const;

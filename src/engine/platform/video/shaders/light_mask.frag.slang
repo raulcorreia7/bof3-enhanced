@@ -50,7 +50,6 @@ struct LightMaskModUboData
     float4 spellMod;
     int4 ruleHeader;
     EmitterRuleEntry rules[kMaxEmitterRules];
-    SpriteFloorData floors;
 };
 
 [[vk::binding(1, 3)]] ConstantBuffer<LightMaskModUboData> lightMaskModUbo;
@@ -450,7 +449,7 @@ LightMaskOut main(PsxVertOut v, float4 pixel : SV_Position)
         invZ = min(v.vInvViewDepth, 0.0);
         if (battle && (fragUbo.fragCtrl.z & kDrawFlagModernShadows) != 0u)
         {
-            float plane = spriteFloor(lightMaskModUbo.floors, pixel.xy, invZ);
+            float plane = spriteFloor(fragUbo.floors, pixel.xy, invZ);
             if (plane > 0.0)
             {
                 coverage = 1.0;
@@ -523,6 +522,12 @@ LightMaskOut main(PsxVertOut v, float4 pixel : SV_Position)
     }
 
     bool keyed = any(keyedLight > float3(0.0, 0.0, 0.0));
+    // A persistent translucent surface owns depth coverage even when it emits no light.
+    if (semi && !transient && !keyed)
+    {
+        SurfaceSample surface = makeSurfaceSample(baseFlags, actorHeight, 0.0);
+        return makeOutput(float4(0.0, 0.0, 0.0, coverage), surface, invZ, ownerSlot);
+    }
     bool hasSpellMod = battle && lightMaskModUbo.ruleHeader.y == 1;
     bool nativeSpell = battle && lightMaskModUbo.ruleHeader.y == 2 && !actor &&
                        (battleFxPage || v.textureMode == 0u);

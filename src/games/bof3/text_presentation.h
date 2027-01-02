@@ -32,6 +32,9 @@ public:
     virtual void Observe(const std::uint8_t* source, TextRequest request) = 0;
     [[nodiscard]] virtual const TextCell* Find(const std::uint8_t* source, int style) const = 0;
     [[nodiscard]] virtual int Right(int y, int style) const = 0;
+
+    virtual bool DrawGlyph(TextPosition) { return false; }
+
     virtual bool Draw(const TextCell& cell, TextPosition position) = 0;
 };
 

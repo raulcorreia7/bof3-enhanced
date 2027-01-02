@@ -14,6 +14,20 @@ Vanilla and Hardcore assist locks.
 
 The header always shows `DEV ROOM - live save edits. Use a disposable save.`
 
+## Balio and Sunder
+
+In the Sanctuary, talk to the **Dummy Arena** steward beside the crossed swords at (55, 41). Choose
+**Balio & Sunder: Reverse Story**. The same fight opens from **F9 > Control Room > Battle** or the
+BOSS station.
+
+This version of encounter 13 gives the party level 99 and unlocks all Dragon Genes for the session.
+Party members keep at least 1 HP and full AP. Balio and Sunder take damage and refill to 30,000 HP
+each round. Choose **Esc** on the battle wheel or press **F9** during the fight to restore the
+Sanctuary, party and position. The story encounter keeps its original rules.
+
+Use `devroom stage revenge` for manual control or `devroom spell 91 Leader revenge loop` to repeat
+Flare. Both commands require the Sanctuary. Use `devroom return` to end a scripted session.
+
 ## Sandbox
 
 Open **F9 > Control Room > Sandbox** from the lab or an idle field. Pick a scene or character and
@@ -80,10 +94,10 @@ different purposes.
   inject a specific battle turn.
 
 For the full sequence, start with the same game build, disc, field snapshot, settings, packs and
-input. Use a separate setup file containing `preview_room = 4` to enter the lab. For example,
+input. Use a separate setup file containing `preview_area = 190` to enter the hub. For example,
 
 ```sh
-bof3-enhanced --disc "$BOF3_DISC" --offscreen --renderer vulkan --fast-cd-load \
+bof3-enhanced --disc "$BOF3_DISC" --offscreen --mute --renderer vulkan --fast-cd-load \
   --load-snapshot field.b3s --sim-setup room.toml --set gameplay.developer_mode=true \
   --set video.scene_preset=hd2d_plus --frames 5000 \
   --ui-open "dev_room.stage ship@450|spell 91 Adult 47 loop@530"
@@ -110,14 +124,17 @@ Follow the cyan and violet conduits from the reactor to a station. Stand on the 
 sign and press **Confirm**. Choose **Open workbench** for the listed tab, or pick a shortcut. The
 same button lets you talk to a guide or inspect a book or exhibit.
 
-| Sign    | Station                      | Position | Workbench tab | Direct destinations         |
-| ------- | ---------------------------- | -------- | ------------- | --------------------------- |
-| Monitor | Stress/Benchmark Console     | (50, 36) | Diagnostics   | Observatory                 |
-| GATE    | Area Warp Gate               | (50, 20) | Areas         | Retail Area Preview         |
-| BOSS    | Boss Arena Pod               | (75, 40) | Bosses        | Coliseum, Superboss Sanctum |
-| ITEM    | Item & Shop Vault            | (25, 40) | Items         | Armory                      |
-| GENE    | Character & Dragon Chamber   | (50, 61) | Party         | Dragon Dojo                 |
-| VFX     | Lighting/VFX Calibration Bay | (25, 20) | Abilities     | Visual & Weather Stage      |
+| Sign    | Station                      | Position | Workbench tab | Direct destinations          |
+| ------- | ---------------------------- | -------- | ------------- | ---------------------------- |
+| Monitor | Stress/Benchmark Console     | (50, 36) | Diagnostics   | Observatory                  |
+| GATE    | Area Warp Gate               | (50, 20) | Areas         | Retail Area Preview          |
+| BOSS    | Boss & Dummy Arena           | (75, 40) | Bosses        | Reverse Story, Coliseum      |
+| ITEM    | Item & Shop Vault            | (25, 40) | Items         | Armory                       |
+| GENE    | Character & Dragon Chamber   | (50, 61) | Party         | Dragon Dojo                  |
+| VFX     | Lighting/VFX Calibration Bay | (25, 20) | Abilities     | Visual & Weather Stage       |
+| Audio   | Audio Lab                    | (75, 20) | Diagnostics   | Audio Studio, music controls |
+| Flags   | Scenario Lab                 | (75, 61) | Flags         | Scenario and chest flags     |
+| Mods    | Modder Wing                  | (25, 61) | Extensions    | Registered extensions        |
 
 Choose **Cycle lamp banks** at the monitor or VFX pad to compare amber lamps, chrysm pylons and
 vessels, then all fixtures together. The consoles and reactor stay on. With modern lighting and

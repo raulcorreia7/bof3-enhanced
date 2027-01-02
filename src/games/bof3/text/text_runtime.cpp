@@ -225,6 +225,44 @@ int TextRuntime::Right(int y, int style) const
     return m_layout.RightEdge(y, style, m_active_family);
 }
 
+bool TextRuntime::DrawGlyph(TextPosition position)
+{
+    if (!m_output.HasOutline() || position.glyph < 0 || position.glyph > 255)
+    {
+        return false;
+    }
+    const auto code = static_cast<std::uint8_t>(position.glyph);
+    const bool raw = position.style == HOOK_TEXT_ASCII || position.style == HOOK_TEXT_GLYPH;
+    const bool small = position.style == HOOK_TEXT_GLYPH || position.style == HOOK_TEXT_SMALL;
+    // The alternate and number sheets contain non-text symbols. Leave those,
+    // control bytes and unknown glyphs on the native texture path.
+    if (!raw && !small && position.style != HOOK_TEXT_NORMAL &&
+        position.style != HOOK_TEXT_ANIMATED)
+    {
+        return false;
+    }
+    const bool letter = (code >= 'A' && code <= 'Z') || (code >= 'a' && code <= 'z') ||
+                        (code >= '0' && code <= '9');
+    char bytes[2]{static_cast<char>(code), 0};
+    std::string_view text;
+    if (letter || (raw && code > ' ' && code <= '~'))
+    {
+        text = {bytes, 1};
+    }
+    else if (raw && code >= 0xA0U)
+    {
+        bytes[0] = static_cast<char>(0xC0U | (code >> 6U));
+        bytes[1] = static_cast<char>(0x80U | (code & 0x3FU));
+        text = {bytes, 2};
+    }
+    else if (!raw && code != 0xFFU)
+    {
+        text = NativeGlyphMark(code);
+    }
+    return !text.empty() &&
+           m_output.Draw(text, position.x, position.y, 8, small ? 8 : 12, position.palette);
+}
+
 bool TextRuntime::Draw(const TextCell& cell, TextPosition position)
 {
     constexpr int kSmallGlyphHeight = 8;

@@ -54,7 +54,12 @@ inline constexpr unsigned kPoolFaces = 3;
 inline constexpr unsigned kPoolShades = 16;
 inline constexpr unsigned kBaseColors = 32;
 inline constexpr unsigned kPaletteSize = kBaseColors + kPoolColors * kPoolShades;
-inline constexpr std::uint16_t kTileCount = kTileReflection + kPoolColors * kPoolFaces;
+inline constexpr std::uint16_t kTileCrest = kTileReflection + kPoolColors * kPoolFaces;
+inline constexpr std::uint16_t kTileCount = kTileCrest + 1;
+inline constexpr unsigned kGlowSteps = 16;
+using SanctuaryPalette = std::array<std::uint16_t, kPaletteSize>;
+[[nodiscard]] const SanctuaryPalette& SanctuaryGlow(unsigned phase) noexcept;
+[[nodiscard]] std::uint8_t DeckHeight(int room, int x, int y) noexcept;
 
 inline constexpr std::uint16_t kFaceStride = 3;
 inline constexpr std::size_t kSanctuaryTileWords = kTileCount * kFaceStride;
@@ -79,10 +84,6 @@ struct SanctuaryTile
 };
 
 using SanctuaryTileSet = std::array<SanctuaryTile, kTileCount>;
-
-// A shared basalt and brass ramp keeps the floor engraving, capitals and glass
-// readable in the indexed field pass, including with modern lighting disabled.
-extern const std::array<std::uint16_t, kPaletteSize> kEnamels;
 
 [[nodiscard]] int SanctuaryTerrainArea(int room) noexcept;
 [[nodiscard]] int SanctuaryActorArea(int room) noexcept;

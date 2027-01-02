@@ -24,7 +24,8 @@ enum class HookSlot : std::uint8_t
     Gameplay = 0,
     Observer = 1,
     Mod = 2,
-    Count = 3,
+    Sandbox = 3,
+    Count = 4,
 };
 
 enum class HookToggleDomain : std::uint8_t

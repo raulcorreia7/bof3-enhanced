@@ -70,6 +70,7 @@ struct DevRoomNpcDialogState
     bool open = false;
     int cursor = 0;
     std::string feedback;
+    std::string fit_buffer;
     runtime::DevRoomNpcDialog dialog{};
 };
 

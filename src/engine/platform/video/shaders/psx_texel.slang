@@ -1,5 +1,7 @@
 module psx_texel;
 
+import scene_surface;
+
 // Still a raised additive cell for emission, with a gentler visible core.
 public static const int kLightFlameAlpha = 132;
 public static const int kLightGlassAlpha = 133;
@@ -33,6 +35,7 @@ public struct FragUboData
     public uint4 fragCtrl;
     public int4 texScaleRect;
     public int4 brightmapKeys;
+    public SpriteFloorData floors;
 };
 
 [[vk::binding(0, 2)]] public Sampler2D texVram;

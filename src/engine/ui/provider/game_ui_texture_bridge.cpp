@@ -329,8 +329,8 @@ void CleanAlphaMatte(RawImage& img)
     const int sy =
         std::clamp(static_cast<int>(std::lround(rect.v0 * static_cast<float>(skin.height))), 0,
                    skin.height - 1);
-    const int w = std::min(rect.width, skin.width - sx);
-    const int h = std::min(rect.height, skin.height - sy);
+    const int w = std::min(rect.width * skin.pixel_scale, skin.width - sx);
+    const int h = std::min(rect.height * skin.pixel_scale, skin.height - sy);
     if (w <= 0 || h <= 0)
     {
         return {};
@@ -1096,7 +1096,9 @@ struct GameUiTextureBridge::Impl
         {
             return std::nullopt;
         }
-        RawImage modernized = ModernizeImage(std::move(extracted), config.upscale);
+        RawImage modernized = baked_skin->pixel_scale > 1
+                                  ? std::move(extracted)
+                                  : ModernizeImage(std::move(extracted), config.upscale);
         if (!modernized.Valid())
         {
             return std::nullopt;

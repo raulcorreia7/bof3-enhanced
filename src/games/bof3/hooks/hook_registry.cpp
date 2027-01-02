@@ -59,6 +59,7 @@ constexpr std::array<ListenerThunkPair, kHookSlotCount> kListenerThunks{{
     {&ListenerValueThunk<bof3::HookSlot::Gameplay>, &ListenerEventThunk<bof3::HookSlot::Gameplay>},
     {&ListenerValueThunk<bof3::HookSlot::Observer>, &ListenerEventThunk<bof3::HookSlot::Observer>},
     {&ListenerValueThunk<bof3::HookSlot::Mod>, &ListenerEventThunk<bof3::HookSlot::Mod>},
+    {&ListenerValueThunk<bof3::HookSlot::Sandbox>, &ListenerEventThunk<bof3::HookSlot::Sandbox>},
 }};
 
 [[nodiscard]] bool GenericEntryMatches(const GenericHookEntry& entry, const Bof3HookEvent& event,

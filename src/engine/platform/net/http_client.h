@@ -9,6 +9,11 @@
 namespace platform::net
 {
 
+// Only this immutable catalog is trusted outside the release asset hosts.
+inline constexpr std::string_view kOfficialModCatalog =
+    "https://raw.githubusercontent.com/raulcorreia7/bof3-mods/"
+    "669b44267ad4f25efb865f2bf8c0f2810785d292/catalog.toml";
+
 inline constexpr std::size_t kDefaultMaxDownloadBytes = 16UZ * 1024UZ * 1024UZ;
 
 struct HTTPResult

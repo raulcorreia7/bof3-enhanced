@@ -226,7 +226,18 @@ struct SandboxScene
 };
 
 using runtime::SandboxKind;
+
+inline bool CanStageDummy(const runtime::DevRoom& svc)
+{
+    const auto phase = svc.phase ? svc.phase() : runtime::DevRoomPhase::Inactive;
+    return runtime::Sandbox(svc) &&
+           (phase == runtime::DevRoomPhase::GrandHall || phase == runtime::DevRoomPhase::SubRoom);
+}
+
+inline constexpr SandboxScene kDummy{
+    "revenge", "Balio & Sunder: Reverse Story", {SandboxKind::Dummy}};
 inline constexpr SandboxScene kScenes[] = {
+    kDummy,
     {"mine", "002  Dauna Mine lamps", {SandboxKind::Field, 2}},
     {"chrysm", "024  Dauna Mine chrysm", {SandboxKind::Field, 24}},
     {"deis", "082  Angel Tower seal", {SandboxKind::Field, 82}},

@@ -1058,7 +1058,10 @@ float4 main(
     if ((fragUbo.fragCtrl.z & kWorldCoverageBit) != 0u && !doBlend && !hwBlend)
     {
         float tag = v.vertexColor.a * 255.0;
-        float marker = isActorTag(isSemiTrans ? tag + kSemiActorOffset : tag) ? kActorSample : kScenerySample;
+        bool actor = isActorTag(isSemiTrans ? tag + kSemiActorOffset : tag);
+        if (actor && spriteFloor(fragUbo.floors, fragCoord.xy, v.vInvViewDepth) > 0.0)
+            actor = false;
+        float marker = actor ? kActorSample : kScenerySample;
         outStp = outStp > 0.5 ? 1.0 - marker : marker;
     }
     return float4(outRgb, outStp);

@@ -267,19 +267,25 @@ ProjectedCellKind ProjectedCellAxis(int pixels, int texels) noexcept
 
 } // namespace
 
-SpriteFloorUbo BuildSpriteFloorUbo(const FieldEnvironment& field) noexcept
+SpriteFloorUbo BatchTargetSpec::ProjectFloors(const SDL_GPUViewport& viewport) const noexcept
 {
     SpriteFloorUbo result{};
+    const auto& gpu = ActiveGPU();
+    if (canonical || gpu.present.scene_layer != psx::SceneLayer::World ||
+        !gpu.present.light_controls.modern_shadows || gpu.present.soft_shadows == 0)
+    {
+        return result;
+    }
+    const auto& field = gpu.present.pages[DisplayPageIndex(gpu.batch.scissor.y)].environment;
     if (!IsBattleRegion(field.region) || field.combatant_count >= SCENE_MAX_BATTLE_COMBATANTS)
     {
         return result;
     }
-    const auto& gpu = ActiveGPU();
-    if (!gpu.present.light_controls.modern_shadows || gpu.present.soft_shadows == 0)
-    {
-        return result;
-    }
-    const int origin_x = gpu.draw_offset_x + psx::WidescreenHostExtraCols();
+    // Apply the same origin and pixel grid as the vertices, including both display pages.
+    const float sx = viewport.w / static_cast<float>(target_w);
+    const float sy = viewport.h / static_cast<float>(target_h);
+    const float ox = viewport.x + static_cast<float>(gpu.draw_offset_x + offset_x_extra) * sx;
+    const float oy = viewport.y + static_cast<float>(gpu.draw_offset_y + offset_y_extra) * sy;
     const auto visible = std::span{field.combatants}.subspan(field.combatant_count);
     const auto count = std::min(visible.size(), result.planes.size());
     for (std::size_t i = 0; i < count; ++i)
@@ -290,11 +296,10 @@ SpriteFloorUbo BuildSpriteFloorUbo(const FieldEnvironment& field) noexcept
         {
             break;
         }
-        result.planes[i] = {static_cast<float>(carrier.screen_x + origin_x),
-                            static_cast<float>(carrier.screen_y + gpu.draw_offset_y),
-                            carrier.view_z, carrier.view_z - carrier.surface.depth_delta};
-        result.inv_axes[i * 2U] = 1.0F / carrier.surface.half_width;
-        result.inv_axes[i * 2U + 1U] = 1.0F / carrier.surface.half_height;
+        result.planes[i] = {ox + carrier.screen_x * sx, oy + carrier.screen_y * sy, carrier.view_z,
+                            carrier.view_z - carrier.surface.depth_delta};
+        result.inv_axes[i * 2U] = 1.0F / (carrier.surface.half_width * sx);
+        result.inv_axes[i * 2U + 1U] = 1.0F / (carrier.surface.half_height * sy);
     }
     return result;
 }

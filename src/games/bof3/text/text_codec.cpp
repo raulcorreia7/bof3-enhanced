@@ -268,6 +268,11 @@ std::optional<std::string> Decode(TextForm form, std::span<const std::uint8_t> b
 
 }
 
+std::string_view NativeGlyphMark(std::uint8_t code) noexcept
+{
+    return kMarks[code];
+}
+
 std::optional<std::string> DecodeText(TextForm form, std::span<const std::uint8_t> bytes)
 {
     return Decode(form, bytes, nullptr);

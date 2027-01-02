@@ -38,6 +38,7 @@ public:
     void Observe(const std::uint8_t* source, TextRequest request) override;
     [[nodiscard]] const TextCell* Find(const std::uint8_t* source, int style) const override;
     [[nodiscard]] int Right(int y, int style) const override;
+    bool DrawGlyph(TextPosition position) override;
     bool Draw(const TextCell& cell, TextPosition position) override;
 
     [[nodiscard]] TextBoxMetrics& Layout() noexcept { return m_layout; }
