@@ -32,22 +32,6 @@ inline constexpr std::uint32_t kWarmFixture = 0xFFBD6AU;
 [[nodiscard]] std::uint8_t RaisedEffectTag(const GPUContext& gpu, const GPUVertex& v) noexcept;
 [[nodiscard]] bool IsLantern(const GPUVertex& v) noexcept;
 
-// A sprite can carry a walkable diamond. Each entry identifies one carrier
-// by its depth and supplies the support plane for the rider.
-struct alignas(16) SpriteFloorUbo
-{
-    std::array<std::array<float, 4>, 2> planes{};
-    std::array<float, 4> inv_axes{};
-};
-
-struct alignas(16) BattleActorUbo
-{
-    std::array<float, 4> role{};
-    SpriteFloorUbo floors{};
-};
-
-[[nodiscard]] SpriteFloorUbo BuildSpriteFloorUbo(const FieldEnvironment& field) noexcept;
-
 [[nodiscard]] FixturePose SampleFixture(const DisplayPageState& page, const FieldMotion& frame,
                                         const FixtureMotion& binding) noexcept;
 
@@ -671,6 +655,13 @@ PresentUbo MakePresentUbo(const SDL_Rect& src_rect, unsigned src_tex_w, unsigned
 PresentUbo BuildPresentPassUbo(const PassSource& cur, const SDL_Rect& dst_rect,
                                int output_filter) noexcept;
 
+// The scene, light mask and actor reveal use the same projected support planes.
+struct alignas(16) SpriteFloorUbo
+{
+    std::array<std::array<float, 4>, 2> planes{};
+    std::array<float, 4> inv_axes{};
+};
+
 struct BatchTargetSpec
 {
     SDL_GPUTexture* target = nullptr;
@@ -698,6 +689,9 @@ struct BatchTargetSpec
     SDL_GPUGraphicsPipeline* battle_actor = nullptr;
     float units_per_pixel = 1.0F;
     float motion_alpha = 1.0F;
+    SpriteFloorUbo floors{};
+
+    [[nodiscard]] SpriteFloorUbo ProjectFloors(const SDL_GPUViewport& viewport) const noexcept;
 };
 
 void DispatchBattleActor(SDL_GPUCommandBuffer* cmd, PostSlot slot, Uint32 offset, float units);

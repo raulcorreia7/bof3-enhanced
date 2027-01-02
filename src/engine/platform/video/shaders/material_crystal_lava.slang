@@ -69,7 +69,13 @@ public float3 liftVioletFacet(float3 rgb, float weight)
     float span = max(before.x, before.y) * max(after.x, after.y);
     static const float kHueBudgetDegrees = 0.5;
     static const float kSectorDegrees = 60.0;
-    if (kSectorDegrees * error > kHueBudgetDegrees * span || !isVioletPigment(lit, true))
+    // FP16 world filtering and direct UNORM sampling can differ by one RGB8
+    // code before the lift. Reserve that angular error for low-chroma facets.
+    static const float kTotalHueDegrees = 2.0;
+    float samplingError = max(after.x, after.y);
+    if (kSectorDegrees * error > kHueBudgetDegrees * span ||
+        kSectorDegrees * (error + samplingError) > kTotalHueDegrees * span ||
+        !isVioletPigment(lit, true))
         lit = code + max(-min(code.r, code.g), round(lift * 0.6));
     return lit / 255.0;
 }

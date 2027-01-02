@@ -32,15 +32,35 @@ inline constexpr std::size_t kLightCompositeModUboBytes = 704U;
 inline constexpr std::size_t kFieldModUboBytes = 112U;
 
 inline constexpr std::size_t kMaxEmitterRules = SCENE_MAX_EMITTER_RULES;
-inline constexpr std::size_t kLightMaskModUboBytes = 2128U;
+inline constexpr std::size_t kLightMaskModUboBytes = 2080U;
 inline constexpr std::size_t kRuleHeaderSpellState = 2U;
+
+struct FragUbo
+{
+    std::uint32_t set_mask = 0;
+    std::uint32_t check_mask = 0;
+    std::uint32_t flags = 0;
+    std::uint32_t dither_scale = 1;
+    std::int32_t tex_origin_u = 0;
+    std::int32_t tex_origin_v = 0;
+    std::int32_t tex_width = 0;
+    std::int32_t tex_height = 0;
+    GlowColors brightmap_keys = {-1, -1, -1, -1};
+    SpriteFloorUbo floors{};
+};
+
+static_assert(offsetof(FragUbo, floors) == 3U * sizeof(std::array<float, kVec4Count>));
+
+struct alignas(16) BattleActorUbo
+{
+    std::array<float, kVec4Count> role{};
+};
 
 struct LightMaskModUbo
 {
     std::array<float, kVec4Count> spell_mod{1.0F, 1.0F, 1.0F, 1.0F};
     std::array<std::int32_t, kVec4Count> rule_header{0, 0, 0, 0};
     std::array<EmitterRuleEntry, kMaxEmitterRules> rules{};
-    SpriteFloorUbo floors{};
 };
 
 static_assert(sizeof(LightMaskModUbo) == kLightMaskModUboBytes);

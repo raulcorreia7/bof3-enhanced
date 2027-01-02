@@ -126,9 +126,8 @@ bool IsOverlayDraw() noexcept
            IsIsolatedOverlayBucket(present.draw_bucket);
 }
 
-void PushFragUniforms(SDL_GPUCommandBuffer* cmd, unsigned dither_scale, bool canonical,
-                      bool use_msaa, int offset_x_extra, bool hw_blend,
-                      const BatchTexRun* run = nullptr, bool layer_pass = false)
+void PushFragUniforms(SDL_GPUCommandBuffer* cmd, const BatchTargetSpec& spec, bool use_msaa,
+                      bool hw_blend, const BatchTexRun* run = nullptr)
 {
     const int tex_scale = run ? run->scale : 0;
     const SDL_Rect texel_rect = run ? run->texel_rect : SDL_Rect{};
@@ -145,7 +144,7 @@ void PushFragUniforms(SDL_GPUCommandBuffer* cmd, unsigned dither_scale, bool can
     constexpr std::uint32_t kWorldCoverageBit = 1U << 24U;
     constexpr std::uint32_t kSpellWashBit = 1U << 25U;
     constexpr std::uint32_t kLayerPassFlagBit = 1U << 28U;
-    const std::uint32_t dither_off_x = static_cast<std::uint32_t>(offset_x_extra) & kTwoBitMask;
+    const auto dither_off_x = static_cast<std::uint32_t>(spec.offset_x_extra) & kTwoBitMask;
     const std::uint32_t tex_policy =
         static_cast<std::uint32_t>(ActiveGPU().present.texture_policy) & kTwoBitMask;
     const bool is_overlay = IsOverlayDraw();
@@ -167,30 +166,32 @@ void PushFragUniforms(SDL_GPUCommandBuffer* cmd, unsigned dither_scale, bool can
          present.flash_reduction || present.field_effects.spell_particles > 0 ||
          present.light_controls.battle_modern_fx > 0);
     const std::uint32_t base_flags =
-        canonical ? 0U
-                  : ((ActiveGPU().present.color_24bit ? 1U : 0U) | (encoded_filter << 1U) |
-                     ((tex_scale_shift & kTexScaleMask) << kTexScaleShift) |
-                     (DitherOverrideBits() << kDitherShift) | (use_msaa ? kMsaaFlagBit : 0U) |
-                     (dither_off_x << kDitherOffShift) | (tex_policy << kTexPolicyShift) |
-                     (is_overlay ? kOverlayLayerFlagBit : 0U) | pixel_smooth_bits |
-                     (world_coverage ? kWorldCoverageBit : 0U) | (spell_wash ? kSpellWashBit : 0U) |
-                     (ActiveGPU().present.flash_reduction ? kReducedFlashBit : 0U) |
-                     (run && run->generated ? kGeneratedTextureBit : 0U) | SurfaceFragFlagBits());
+        spec.canonical
+            ? 0U
+            : ((ActiveGPU().present.color_24bit ? 1U : 0U) | (encoded_filter << 1U) |
+               ((tex_scale_shift & kTexScaleMask) << kTexScaleShift) |
+               (DitherOverrideBits() << kDitherShift) | (use_msaa ? kMsaaFlagBit : 0U) |
+               (dither_off_x << kDitherOffShift) | (tex_policy << kTexPolicyShift) |
+               (is_overlay ? kOverlayLayerFlagBit : 0U) | pixel_smooth_bits |
+               (world_coverage ? kWorldCoverageBit : 0U) | (spell_wash ? kSpellWashBit : 0U) |
+               (ActiveGPU().present.flash_reduction ? kReducedFlashBit : 0U) |
+               (run && run->generated ? kGeneratedTextureBit : 0U) | SurfaceFragFlagBits());
     const std::uint32_t shader_flags =
         base_flags | (run && (run->sprite || run->pose) ? kSpriteArt : 0U) |
-        (hw_blend ? kHwBlendFlagBit : 0U) | (layer_pass ? kLayerPassFlagBit : 0U) |
-        AuthoredMaskFlags(run && (run->parent_emission || !run->emission.empty()), canonical,
-                          dither_scale);
+        (hw_blend ? kHwBlendFlagBit : 0U) | (spec.layer_pass ? kLayerPassFlagBit : 0U) |
+        AuthoredMaskFlags(run && (run->parent_emission || !run->emission.empty()), spec.canonical,
+                          spec.scale);
     const FragUbo fubo{
         .set_mask = ActiveGPU().set_mask ? 1U : 0U,
         .check_mask = ActiveGPU().check_mask ? 1U : 0U,
         .flags = shader_flags,
-        .dither_scale = dither_scale,
+        .dither_scale = spec.scale,
         .tex_origin_u = texel_rect.x,
         .tex_origin_v = texel_rect.y,
         .tex_width = texel_rect.w,
         .tex_height = texel_rect.h,
-        .brightmap_keys = BrightmapKeys(dither_scale, tex_scale, canonical),
+        .brightmap_keys = BrightmapKeys(spec.scale, tex_scale, spec.canonical),
+        .floors = spec.floors,
     };
     SDL_PushGPUFragmentUniformData(cmd, 0, &fubo, sizeof(fubo));
 }
@@ -333,8 +334,7 @@ void EmitUpscaledBatchRuns(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
         const bool hw = IsHwBlendMode(run.blend);
         if (hw != pushed_hw || !SameSamplerUniforms(pushed_run, run))
         {
-            PushFragUniforms(cmd, spec.scale, spec.canonical, use_msaa, spec.offset_x_extra, hw,
-                             &run);
+            PushFragUniforms(cmd, spec, use_msaa, hw, &run);
             pushed_hw = hw;
             pushed_run = &run;
         }
@@ -362,7 +362,7 @@ void EmitDrawRuns(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, const Batc
         const bool hw = IsHwBlendMode(run.blend);
         if (!has_pushed || hw != pushed_hw)
         {
-            PushFragUniforms(cmd, spec.scale, spec.canonical, use_msaa, spec.offset_x_extra, hw);
+            PushFragUniforms(cmd, spec, use_msaa, hw);
             pushed_hw = hw;
             has_pushed = true;
         }
@@ -486,11 +486,10 @@ Uint32 EmitAuthoredBrightmapRuns(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* 
     return first;
 }
 
-void EmitLightMask(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
-                   SDL_GPUGraphicsPipeline* pipe)
+void EmitLightMask(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, const BatchTargetSpec& spec)
 {
     const auto& gpu = ActiveGPU();
-    SDL_BindGPUGraphicsPipeline(pass, pipe);
+    SDL_BindGPUGraphicsPipeline(pass, spec.light_mask);
     const auto page = static_cast<std::size_t>(gpu.batch.scissor.y / (kWideBaseHeight / 2));
     const auto& field = gpu.present.pages[page].environment;
     const bool world = gpu.present.scene_layer == psx::SceneLayer::World;
@@ -517,7 +516,8 @@ void EmitLightMask(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
     {
         ActiveGPU().present.pages[page].light_sources = true;
     }
-    const auto base = LightMaskUniforms(field, world, keyed, all_lighting, battle_arena);
+    auto base = LightMaskUniforms(field, world, keyed, all_lighting, battle_arena);
+    base.floors = spec.floors;
     SDL_PushGPUFragmentUniformData(cmd, 1, &mod_ubo, sizeof(mod_ubo));
     std::pair<SDL_GPUTexture*, SDL_GPUTexture*> bound_tex{nullptr, nullptr};
     // Preserve occlusion order and keep adjacent unmasked triangles in one draw.
@@ -599,7 +599,7 @@ void EmitUpscaledLayerRuns(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
         }
         if (!SameSamplerUniforms(pushed_run, run))
         {
-            PushFragUniforms(cmd, spec.scale, false, false, spec.offset_x_extra, false, &run, true);
+            PushFragUniforms(cmd, spec, false, false, &run);
             pushed_run = &run;
         }
         SDL_DrawGPUIndexedPrimitives(pass, run.index_count, 1, run.first_index, 0, 0);
@@ -617,7 +617,7 @@ void EmitLayerRuns(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, const Bat
     }
     SDL_GPUGraphicsPipeline* bound_pipe = nullptr;
     BindFragmentTextures(pass, vram, nullptr);
-    PushFragUniforms(cmd, spec.scale, false, false, spec.offset_x_extra, false, nullptr, true);
+    PushFragUniforms(cmd, spec, false, false);
     for (const BatchDrawRun& run : gpu.batch.ActiveRuns())
     {
         SDL_GPUGraphicsPipeline* pipe = LayerPipelineForRun(run.blend);
@@ -652,15 +652,14 @@ void EmitMaterialNormal(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
 }
 
 void EmitBattleActor(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
-                     SDL_GPUGraphicsPipeline* pipe)
+                     const BatchTargetSpec& spec)
 {
     const auto& gpu = ActiveGPU();
-    SDL_BindGPUGraphicsPipeline(pass, pipe);
+    SDL_BindGPUGraphicsPipeline(pass, spec.battle_actor);
     SDL_GPUTexture* bound = nullptr;
     constexpr std::uint8_t kNoPushedRole = 0xFFU;
     std::uint8_t pushed_role = kNoPushedRole;
-    const auto page = DisplayPageIndex(gpu.batch.scissor.y);
-    BattleActorUbo actor{.floors = BuildSpriteFloorUbo(gpu.present.pages[page].environment)};
+    BattleActorUbo actor{};
     for (const auto& run : gpu.batch.ActiveActorRuns())
     {
         auto* texture = gpu.targets.vram_sample.Get();
@@ -678,7 +677,7 @@ void EmitBattleActor(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
         {
             const SDL_GPUTextureSamplerBinding binding{texture, gpu.res.sampler.Get()};
             SDL_BindGPUFragmentSamplers(pass, 0, &binding, 1U);
-            const FragUbo base{.flags = 1U | (run.sprite ? kSpriteArt : 0U)};
+            const FragUbo base{.flags = 1U | (run.sprite ? kSpriteArt : 0U), .floors = spec.floors};
             SDL_PushGPUFragmentUniformData(cmd, 0, &base, sizeof(base));
             bound = texture;
         }
@@ -1716,7 +1715,7 @@ void EmitBatchPassDraws(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
 {
     if (spec.light_mask)
     {
-        EmitLightMask(pass, cmd, spec.light_mask);
+        EmitLightMask(pass, cmd, spec);
     }
     else if (spec.material_normal)
     {
@@ -1724,7 +1723,7 @@ void EmitBatchPassDraws(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
     }
     else if (spec.battle_actor)
     {
-        EmitBattleActor(pass, cmd, spec.battle_actor);
+        EmitBattleActor(pass, cmd, spec);
     }
     else if (spec.layer_pass)
     {
@@ -1766,6 +1765,7 @@ void DrawBatchToTarget(SDL_GPUCommandBuffer* cmd, const BatchTargetSpec& target)
             static_cast<unsigned>(spec.target_h) * spec.scale, *spec.msaa_dirty_rect);
     }
     const SDL_GPUViewport viewport = MakeBatchViewport(spec);
+    spec.floors = spec.ProjectFloors(viewport);
     std::array<SDL_GPUColorTargetInfo, kMaxColorTargets> color_targets{};
     color_targets[0].texture = use_msaa ? spec.msaa_target : spec.target;
     color_targets[0].load_op = SDL_GPU_LOADOP_LOAD;

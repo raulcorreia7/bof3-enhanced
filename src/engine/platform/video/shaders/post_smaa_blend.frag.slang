@@ -38,6 +38,27 @@ float4 main([[vk::location(0)]] float2 vUv : TEXCOORD0) : SV_Target0
     float2 blendingWeight = horiz ? float2(a.x, a.z) : float2(a.y, a.w);
     blendingWeight /= max(blendingWeight.x + blendingWeight.y, 1e-4);
 
+    // At 1:1 both fractional taps share the center texel. Reconstruct the
+    // axial filter directly so UNORM8 and FP16 take the same painted samples.
+    if (all(srcRect.zw == wSize))
+    {
+        float2 axis = horiz ? float2(1.0, 0.0) : float2(0.0, 1.0);
+        float3 c = center.rgb;
+        float3 p = SampleClamped(b, axis);
+        float3 n = SampleClamped(b, -axis);
+        bool glass = center.a < 0.0;
+        if (glass)
+        {
+            c = paintedRgb(sceneRgb(c));
+            p = paintedRgb(sceneRgb(p));
+            n = paintedRgb(sceneRgb(n));
+        }
+        float2 w = blendingWeight * (horiz ? a.xz : a.yw);
+        precise float3 rgb = c + w.x * (p - c) + w.y * (n - c);
+        return glass ? float4(sceneLinear(paintedRgb(rgb)), center.a)
+                     : float4(max(rgb, 0.0), 1.0);
+    }
+
     float2 offset1 = horiz ? float2( a.x, 0.0) : float2(0.0,  a.y);
     float2 offset2 = horiz ? float2(-a.z, 0.0) : float2(0.0, -a.w);
 
