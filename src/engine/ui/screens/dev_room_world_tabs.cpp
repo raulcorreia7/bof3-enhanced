@@ -476,7 +476,7 @@ void SelectSandboxRow(DevRoomState& st, const DevRoom& svc, const DevRoomRow& ro
         break;
     default:
         st.details.emplace_back(active ? "Return to the bookmark before staging again."
-                                       : "F9 opens the return and capture controls.");
+                                       : "F10 opens the return and capture controls.");
         AddAction(st, kActStage, "Stage on disc", false, active);
         break;
     }

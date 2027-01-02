@@ -594,7 +594,7 @@ void SelectLiveBattleRow(DevRoomState& st, const runtime::DevRoom& svc, const De
         st.details.emplace_back("Reverse Story");
         st.details.emplace_back("Your party cannot fall. AP stays full.");
         st.details.emplace_back("Both opponents refill each round.");
-        st.details.emplace_back("Escape or F9 restores the sanctuary.");
+        st.details.emplace_back("Escape or F10 restores the sanctuary.");
         AddAction(st, kActStage, "Start dummy fight");
         return;
     }

@@ -607,7 +607,7 @@ constexpr auto kSanctuaryRoster = std::to_array<DevRoomNpcSpec>({
     {"garr",
      "Dummy Arena",
      "Balio & Sunder",
-     "You can't lose. Escape or F9 to return.",
+     "You can't lose. Escape or F10 to return.",
      kGrandHallID,
      kDummyArena.x,
      kDummyArena.y,

@@ -7,7 +7,9 @@ Enable `gameplay.developer_mode` and enter from safe idle gameplay. The Workbenc
 Vanilla and Hardcore assist locks.
 
 - In Developer settings, choose **Enter Dev Room** to visit the lab or **Leave Dev Room** to return.
-- Choose **Open Dev Room Workbench** or press **F9** to use the overlay from the field or main menu.
+- Choose **Open Dev Room Workbench** or press **F10** to use the overlay from the field or main
+  menu.
+- In the hall, press **Alt+1** through **Alt+9** to jump to a station.
 - In the console, use `devroom` to enter, `devroom menu` to open the Workbench and `devroom exit` to
   return. Use `devroom hall` to return to the hub, `devroom hall <0..4>` to select a Workbench hall
   or `devroom room <id>` to visit a built-in or registered content room.
@@ -17,12 +19,12 @@ The header always shows `DEV ROOM - live save edits. Use a disposable save.`
 ## Balio and Sunder
 
 In the Sanctuary, talk to the **Dummy Arena** steward beside the crossed swords at (55, 41). Choose
-**Balio & Sunder: Reverse Story**. The same fight opens from **F9 > Control Room > Battle** or the
+**Balio & Sunder: Reverse Story**. The same fight opens from **F10 > Control Room > Battle** or the
 BOSS station.
 
 This version of encounter 13 gives the party level 99 and unlocks all Dragon Genes for the session.
 Party members keep at least 1 HP and full AP. Balio and Sunder take damage and refill to 30,000 HP
-each round. Choose **Esc** on the battle wheel or press **F9** during the fight to restore the
+each round. Choose **Esc** on the battle wheel or press **F10** during the fight to restore the
 Sanctuary, party and position. The story encounter keeps its original rules.
 
 Use `devroom stage revenge` for manual control or `devroom spell 91 Leader revenge loop` to repeat
@@ -30,8 +32,8 @@ Flare. Both commands require the Sanctuary. Use `devroom return` to end a script
 
 ## Sandbox
 
-Open **F9 > Control Room > Sandbox** from the lab or an idle field. Pick a scene or character and
-choose **Stage on disc**. Open F9 again for **Live session**. Use **Return to bookmark** before
+Open **F10 > Control Room > Sandbox** from the lab or an idle field. Pick a scene or character and
+choose **Stage on disc**. Open F10 again for **Live session**. Use **Return to bookmark** before
 starting another take. The bookmark holds a machine snapshot in memory, including the field, party,
 battle overlays, video and sound state. Return restores the room and position, flushes host audio
 and clears rewind history. Battle results also trigger return. Save files and mod settings are

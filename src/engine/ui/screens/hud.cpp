@@ -1623,8 +1623,8 @@ void DrawDevRoomQuickBar(const ui::Canvas& c, const HUDScene& s, ui::Placer& pla
 {
     const ui::UITheme& ui_theme = ResolveTheme(s);
     const std::string_view hint = s.dev_room_hud->phase == runtime::DevRoomPhase::GrandHall
-                                      ? "1-9 Stations    R Return    F9 Workbench"
-                                      : "R Return    F9 Workbench";
+                                      ? "Alt+1-9 Stations    R Return    F10 Workbench"
+                                      : "R Return    F10 Workbench";
     const float qf = f * kDevHUDTitleScale;
     const ui::Vec2 sz = ui::MeasureUIText(c, hint, qf, ui_theme, false);
     const Rect box = placer.Place(
