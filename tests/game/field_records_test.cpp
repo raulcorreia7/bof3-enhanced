@@ -213,7 +213,7 @@ TEST_CASE("A camera tracking a moving field model keeps the deck and rider align
     const auto sort = g_PanelSortItems[0];
     static Actor model{};
     static PanelPiece panel{};
-    static std::array<s8, 4> setup{1};
+    static std::array<s8, 1 + sizeof(SpriteCell)> setup{1};
     model.script = reinterpret_cast<u8*>(&panel);
     model.range_54.table = setup.data();
     model.active_flags = ACTOR_ACTIVE_READY;
@@ -553,6 +553,19 @@ TEST_CASE("The main ordering table retains its viewport through menu and battle 
     check_map(GAME_MODE_SHISU, GAME_SHISU_STEP_COUNT, true);
     g_GfxOTHeads[GFX_LAYER_BACKDROP] = &g_GfxLayerLinks[0][GFX_LAYER_BACKDROP];
     g_GfxOTHeads[GFX_LAYER_FIELD_SCENE] = &g_GfxCurrentBuffer->ot[GFX_LAYER_FIELD_SCENE];
+    // The miners' two white reaction cells use TPAGE 0xAB and CLUT 0x7C40.
+    const auto excludes_reaction = [&](const SceneEmitterRule& rule)
+    {
+        return rule.match[0] == (0xAB & 0x1F) && rule.match[1] == 0x7C40 &&
+               (rule.match[2] & SceneRuleFlagOverlayDiscard) != 0 && rule.uv_rect[0] <= 24 &&
+               rule.uv_rect[1] <= 224 && rule.uv_rect[2] == 47 && rule.uv_rect[3] == 231;
+    };
+    const auto rules = [&] { return std::span(env.emitter_rules).first(env.emitter_rule_count); };
+    g_GameArea.request_flags = 0;
+    g_GameArea.area_id = AREA_ID_DAUNA_MINE_INTRO;
+    CHECK(draw(GAME_MODE_MESSAGE, 0) == &ot[GFX_LAYER_UI]);
+    CHECK(std::ranges::any_of(rules(), excludes_reaction));
+    g_GameArea.request_flags = AREA_LOAD_FLAG_WORLD_MAP;
     g_GameArea.area_id = AREA_ID_RHAPALA_WORLD_MAP;
     CHECK(draw(GAME_MODE_FIELD, 0) == &ot[GFX_LAYER_SCENE_BACK]);
     CHECK(env.light_atlas == SceneAtlasSea);
@@ -591,6 +604,7 @@ TEST_CASE("The main ordering table retains its viewport through menu and battle 
         CHECK(draw(GAME_MODE_BATTLE, step) == &ot[GFX_LAYER_UI]);
         CHECK(env.region == SceneOutdoorBattle);
     }
+    CHECK(std::ranges::none_of(rules(), excludes_reaction));
     const auto battle = g_Battle;
     g_Battle.phase.mode = BATTLE_MODE_TURNS;
     g_Battle.phase.step = 2;

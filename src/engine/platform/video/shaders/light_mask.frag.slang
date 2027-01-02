@@ -22,6 +22,7 @@ static const int kRuleFlagExactBounds = 1 << 10;
 static const int kRuleFlagFlicker = 1 << 11;
 static const int kRuleFlagSpellAtlas = 1 << 12;
 static const int kRuleFlagGlassFacet = 1 << 13;
+static const int kRuleFlagWaterSheet = 1 << 14;
 
 // Neutral emitter chroma classifier modes.
 static const int kChromaDirect = 0;
@@ -425,7 +426,8 @@ LightMaskOut main(PsxVertOut v, float4 pixel : SV_Position)
     bool actor = isActorTag(tag);
     int tagInt = int(round(tag));
     uint ownerSlot = (actor && !semi && tagInt >= 193 && tagInt <= 203) ? uint(tagInt - 192) : 0u;
-    float coverage = actor ? encodeLegacyActorTag(v.actorHeight) : 1.0;
+    float actorHeight = actor ? v.actorFootY - floor(pixel.y) : 0.0;
+    float coverage = actor ? encodeLegacyActorTag(actorHeight) : 1.0;
     bool isOpaqueEffect = int(round(tag)) == 252;
     bool arenaSurface = !semi && !isOpaqueEffect && (v.vInvViewDepth > 0.0 || v.textureMode == 0u);
     uint pageIdx = pageKey & 0x1fu;
@@ -440,7 +442,8 @@ LightMaskOut main(PsxVertOut v, float4 pixel : SV_Position)
         discard;
     if (tag > 252.5 && tag < 254.5)
         coverage = 0.94;
-    bool transient = semi || isOpaqueEffect || battleFxPage;
+    // A translucent facet stays attached to the world, even below its glow threshold.
+    bool transient = (semi && !ruleGlassFacet) || isOpaqueEffect || battleFxPage;
     float invZ = !semi && coverage >= 0.9 && !(shadowMask && transient) ? max(v.vInvViewDepth, 0.0) : 0.0;
     if (shadowMask && coverage < 0.9 && !semi)
     {
@@ -464,7 +467,7 @@ LightMaskOut main(PsxVertOut v, float4 pixel : SV_Position)
     else if (coverage >= 0.9 && coverage <= 0.98)
         baseFlags |= kSurfaceFlagRaised;
     if (ruleGlassFacet)
-        baseFlags |= kSurfaceFlagGlassFacet;
+        baseFlags |= kSurfaceFlagGlassFacet | (semi ? kSurfaceFlagRaised : 0u);
     if (transient)
         baseFlags |= kSurfaceFlagSpellEmit;
 
@@ -475,7 +478,7 @@ LightMaskOut main(PsxVertOut v, float4 pixel : SV_Position)
             discard;
         float emitPeak = max3(keyedLight);
         uint sFlags = baseFlags | (emitPeak > 0.01 ? kSurfaceFlagWorldEmit : 0u);
-        SurfaceSample s = makeSurfaceSample(sFlags, actor ? v.actorHeight : 0.0, emitPeak);
+        SurfaceSample s = makeSurfaceSample(sFlags, actorHeight, emitPeak);
         return makeOutput(float4(keyedLight, authoredCoverage(coverage)), s, invZ);
     }
 
@@ -486,7 +489,9 @@ LightMaskOut main(PsxVertOut v, float4 pixel : SV_Position)
     for (int i = 0; i < ruleCount; ++i)
     {
         EmitterRuleEntry r = lightMaskModUbo.rules[i];
-        if ((r.match.z & (kRuleFlagOverlayDiscard | kRuleFlagUiSuppress | kRuleFlagGlintSuppress)) != 0)
+        bool sheet = (r.match.z & kRuleFlagWaterSheet) != 0;
+        if (!sheet && (r.match.z & (kRuleFlagOverlayDiscard | kRuleFlagUiSuppress |
+                                     kRuleFlagGlintSuppress)) != 0)
             continue;
         if (r.match.w != kChromaDirect && r.match.w != kChromaSpellStrip &&
             (r.match.z & kRuleFlagAuthoredMask) == 0 && !worldLights)
@@ -494,9 +499,16 @@ LightMaskOut main(PsxVertOut v, float4 pixel : SV_Position)
         if (!ruleMatchesPrimitive(r, pageKey, v.clut, v.uvBounds, resolved, v.textureMode, battle,
                                   semi))
             continue;
+        if (sheet)
+        {
+            if (v.textureMode == 0u || (!glintSuppress && tagInt != 255) || max3(keyedLight) > 0.0)
+                continue;
+            SurfaceSample water = makeSurfaceSample(kSurfaceFlagReceiver | kSurfaceFlagWater, 0.0, 0.0);
+            return makeOutput(float4(0.0, 0.0, 0.0, 1.0), water, max(v.vInvViewDepth, 0.0));
+        }
         bool matched = false;
         float3 ruleOut = evalRuleEmission(r, color, time, matched);
-        if (!matched)
+        if (!matched && !(semi && (r.match.z & kRuleFlagGlassFacet) != 0))
             continue;
         bool isAuthored = (r.match.z & kRuleFlagAuthoredMask) != 0;
         if (isAuthored && semi && max3(ruleOut) <= 0.0)
@@ -505,7 +517,7 @@ LightMaskOut main(PsxVertOut v, float4 pixel : SV_Position)
         uint sFlags = baseFlags | (transient ? kSurfaceFlagSpellEmit : kSurfaceFlagWorldEmit);
         if (r.match.w == kChromaCrystal && r.extra.w > 0.5 && !actor && !transient)
             sFlags |= kSurfaceFlagGlassFacet;
-        SurfaceSample s = makeSurfaceSample(sFlags, actor ? v.actorHeight : 0.0, emitPeak);
+        SurfaceSample s = makeSurfaceSample(sFlags, actorHeight, emitPeak);
         return makeOutput(float4(ruleOut, transient ? outAlpha : authoredCoverage(coverage)), s,
                           invZ);
     }
@@ -595,7 +607,7 @@ LightMaskOut main(PsxVertOut v, float4 pixel : SV_Position)
                 discard;
             float3 emitRgb = color * pow(gain, 1.0 / 2.2);
             SurfaceSample s = makeSurfaceSample(baseFlags | kSurfaceFlagSpellEmit,
-                                                actor ? v.actorHeight : 0.0, max3(emitRgb));
+                                                actorHeight, max3(emitRgb));
             return makeOutput(float4(emitRgb, 253.0 / 255.0), s, 0.0);
         }
     }
@@ -632,7 +644,7 @@ LightMaskOut main(PsxVertOut v, float4 pixel : SV_Position)
     if (details && keyed)
     {
         SurfaceSample s = makeSurfaceSample(baseFlags | kSurfaceFlagWorldEmit,
-                                            actor ? v.actorHeight : 0.0, max3(keyedLight));
+                                            actorHeight, max3(keyedLight));
         return makeOutput(float4(keyedLight, authoredCoverage(coverage)), s, invZ, ownerSlot);
     }
     if (hasSpellMod && additive && (!details || transient))
@@ -652,13 +664,13 @@ LightMaskOut main(PsxVertOut v, float4 pixel : SV_Position)
             discard;
         float3 emitRgb = color * pow(softGain, 1.0 / 2.2);
         SurfaceSample s = makeSurfaceSample(baseFlags | kSurfaceFlagSpellEmit,
-                                            actor ? v.actorHeight : 0.0, max3(emitRgb));
+                                            actorHeight, max3(emitRgb));
         return makeOutput(float4(emitRgb, 253.0 / 255.0), s, 0.0);
     }
 
     float3 outEmit = additive ? color : float3(0.0, 0.0, 0.0);
     uint finalFlags = baseFlags | (additive ? kSurfaceFlagWorldEmit : 0u);
     SurfaceSample finalSurf =
-        makeSurfaceSample(finalFlags, actor ? v.actorHeight : 0.0, max3(outEmit));
+        makeSurfaceSample(finalFlags, actorHeight, max3(outEmit));
     return makeOutput(float4(outEmit, outAlpha), finalSurf, invZ, ownerSlot);
 }

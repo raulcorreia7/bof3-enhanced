@@ -27,7 +27,7 @@ constexpr std::array<std::string_view, 6> kGameEmiPrefixes{{
     "game.ability.",
 }};
 
-constexpr std::array<SuffixAlias, 8> kFixedAliases{{
+constexpr std::array<SuffixAlias, 9> kFixedAliases{{
     {".items", "game.item"},
     {".vital-items", "game.vital_item"},
     {".weapons", "game.weapon"},
@@ -36,6 +36,7 @@ constexpr std::array<SuffixAlias, 8> kFixedAliases{{
     {".abilities", "game.ability"},
     {".characters", "game.character"},
     {".credits", "game.credits"},
+    {".save-title", "game.save_title"},
 }};
 
 std::string LowercaseStem(std::string_view path_or_id)
@@ -153,6 +154,10 @@ std::vector<std::string> ArchiveSemanticPrefixes(std::string_view archive_path)
     if (upper_or_lower.ends_with("status.emi") || upper_or_lower.ends_with("start.emi"))
     {
         out.emplace_back("game.character.");
+    }
+    if (upper_or_lower.ends_with("shop.emi"))
+    {
+        out.emplace_back("game.save_title.");
     }
     if (upper_or_lower.ends_with("scena17.emi"))
     {

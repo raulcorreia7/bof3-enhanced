@@ -117,8 +117,6 @@ struct MasterGrowthPreview
 [[nodiscard]] MasterGrowthPreview FormatMasterGrowthPreview(const runtime::PartyEditor& pe,
                                                             int master_id, int current_level,
                                                             int master_since_level);
-[[nodiscard]] std::string ActivePresetSummaryLabel(std::string_view setting_id,
-                                                   const runtime::Settings& settings);
 [[nodiscard]] bool CanManageMods(const ui::OverlayState& ov) noexcept;
 void PollModStore(ui::OverlayState& ov);
 [[nodiscard]] ::ui::ViewState ResolveModStoreState(const ui::OverlayState& ov) noexcept;

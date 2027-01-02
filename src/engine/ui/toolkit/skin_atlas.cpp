@@ -343,7 +343,17 @@ bool SkinAtlas::LoadFromBaked(Backend* backend, const runtime::BakedUISkin& bake
     {
         return false;
     }
-    m_texture = backend->CreateTextureRgba8(baked.width, baked.height, baked.rgba,
+    // Keep retail pixels and CLUTs intact in the cache. Both overlay providers use
+    // the same BT.601 luma mask, preserving the original coverage and pixel grid.
+    auto pixels = baked.rgba;
+    constexpr std::size_t kRgbaBytes = 4U;
+    for (std::size_t i = 0; i + 3U < pixels.size(); i += kRgbaBytes)
+    {
+        const auto gray = static_cast<std::uint8_t>(
+            (77U * pixels[i] + 150U * pixels[i + 1U] + 29U * pixels[i + 2U] + 128U) >> 8U);
+        pixels[i] = pixels[i + 1U] = pixels[i + 2U] = gray;
+    }
+    m_texture = backend->CreateTextureRgba8(baked.width, baked.height, pixels,
                                             Backend::TexFilter::PixelArtAA);
     if (m_texture == kInvalidTexture)
     {
@@ -357,7 +367,6 @@ bool SkinAtlas::LoadFromBaked(Backend* backend, const runtime::BakedUISkin& bake
         if (tx >= 0 && ty >= 0 && tx + tile.width <= baked.width &&
             ty + tile.height <= baked.height)
         {
-            constexpr std::size_t kRgbaBytes = 4U;
             const std::size_t row_bytes = static_cast<std::size_t>(tile.width) * kRgbaBytes;
             const std::size_t stride = static_cast<std::size_t>(baked.width) * kRgbaBytes;
             std::vector<std::uint8_t> tile_rgba(row_bytes * static_cast<std::size_t>(tile.height));
@@ -366,7 +375,7 @@ bool SkinAtlas::LoadFromBaked(Backend* backend, const runtime::BakedUISkin& bake
                 const std::size_t src_off = (static_cast<std::size_t>(ty + row) * stride) +
                                             (static_cast<std::size_t>(tx) * kRgbaBytes);
                 std::memcpy(tile_rgba.data() + (static_cast<std::size_t>(row) * row_bytes),
-                            baked.rgba.data() + src_off, row_bytes);
+                            pixels.data() + src_off, row_bytes);
             }
             m_panel_tile_tex = backend->CreateTextureRgba8(tile.width, tile.height, tile_rgba,
                                                            Backend::TexFilter::PixelArtAA,
@@ -394,7 +403,7 @@ bool SkinAtlas::LoadFromBaked(Backend* backend, const runtime::BakedUISkin& bake
     m_baked_skin.width = baked.width;
     m_baked_skin.height = baked.height;
     m_baked_skin.source_hash = baked.source_hash;
-    m_baked_skin.rgba = baked.rgba;
+    m_baked_skin.rgba = std::move(pixels);
     m_baked_skin.panel_tile = baked.panel_tile;
     m_baked_skin.panel_tiles = baked.panel_tiles;
     m_baked_skin.panel_border_rgba = baked.panel_border_rgba;
@@ -518,13 +527,13 @@ void ApplyGameThemeColors(UITheme& t, bool game_style) noexcept
         t.card = kGameNativeCard;
         t.card_active = kGameNativeCardActive;
         t.border = kGameNativeBorder;
-        t.accent = kGameNativeGold;
+        t.accent = kGameNativeFocus;
         t.surface_elevated = kGameNativeCardActive;
         t.surface_top = kGameSurfaceTop;
         t.surface_bottom = kGameSurfaceBottom;
-        t.warning = kGameNativeGold;
+        t.warning = kGameNativeFocus;
         t.code_bg = kGameCodeBg;
-        t.quote_rail = kGameNativeGold;
+        t.quote_rail = kGameNativeFocus;
         t.table_stripe = kGameTableStripe;
     }
     else

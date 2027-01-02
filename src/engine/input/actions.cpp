@@ -251,7 +251,8 @@ public:
         {
             m_touch.ConfigureFromHostWindow();
             MergeTouch(keys, m_last_pad_state);
-            if (m_touch.Pad().TakeTactilePulse() && m_touch_haptics && m_connected_pad_count == 0)
+            if (m_touch.Pad().TakeTactilePulse() && m_touch_haptics &&
+                !m_touch.Pad().ExternalInputHidden())
             {
                 constexpr std::uint16_t kTapHighFreq = 14000U;
                 constexpr std::uint32_t kTapMs = 14U;
@@ -320,6 +321,10 @@ private:
         if (m_active)
         {
             m_pads->NoteActivity(id);
+            if (m_touch.Active())
+            {
+                m_touch.Pad().SetGamepadActive(true);
+            }
         }
     }
 
@@ -562,7 +567,11 @@ private:
             return;
         }
         platform::input::TouchPadController& touch_pad = m_touch.Pad();
-        touch_pad.SetGamepadConnected(m_connected_pad_count > 0);
+        // Android may enumerate a keyboard with a D-pad as an idle gamepad.
+        if (m_connected_pad_count == 0)
+        {
+            touch_pad.SetGamepadActive(false);
+        }
         const PadDeviceState& touch = touch_pad.State();
         for (std::size_t i = 0U; i < pad.buttons.size(); ++i)
         {

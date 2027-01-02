@@ -482,7 +482,7 @@ void EmitTile(std::int16_t x, std::int16_t y, std::int16_t w, std::int16_t h, st
 bool BlockHasDitherVariance(int x0, int y0, int w, int h)
 {
     const auto fb = ReadVRAM(x0, y0, w, h);
-    const std::uint16_t first = fb[0];
+    const std::uint16_t first = fb.at(0);
     return std::ranges::any_of(fb, [first](std::uint16_t px) { return px != first; });
 }
 

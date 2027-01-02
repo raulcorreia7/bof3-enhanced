@@ -203,15 +203,15 @@ public final class Launcher extends Activity {
     private void applyBadge(NativeDisc.Status disc) {
         if (disc.redumpExact || disc.installed) {
             statusBadge.setText(disc.redumpExact ? R.string.badge_redump_verified : R.string.badge_disc_ready);
-            statusBadge.setTextColor(getColor(R.color.ok_emerald));
+            statusBadge.setTextColor(getColor(R.color.ok_text));
             statusBadge.setBackgroundResource(R.drawable.bg_badge_ok);
         } else if (disc.presentTracks > 0) {
             statusBadge.setText(R.string.badge_check_needed);
-            statusBadge.setTextColor(getColor(R.color.warn_amber));
+            statusBadge.setTextColor(getColor(R.color.warn_text));
             statusBadge.setBackgroundResource(R.drawable.bg_badge_warn);
         } else {
             statusBadge.setText(R.string.badge_setup_needed);
-            statusBadge.setTextColor(getColor(R.color.accent_azure));
+            statusBadge.setTextColor(getColor(R.color.info_text));
             statusBadge.setBackgroundResource(R.drawable.bg_badge_info);
         }
     }
@@ -219,17 +219,17 @@ public final class Launcher extends Activity {
     private void refreshRenderer() {
         if (gpuVulkanLabel != null) {
             gpuBadge.setText(getString(R.string.badge_vulkan_ready, gpuVulkanLabel.toUpperCase(Locale.ROOT)));
-            gpuBadge.setTextColor(getColor(R.color.ok_emerald));
+            gpuBadge.setTextColor(getColor(R.color.ok_text));
             gpuBadge.setBackgroundResource(R.drawable.bg_badge_ok);
         } else {
             gpuBadge.setText(R.string.badge_no_vulkan);
-            gpuBadge.setTextColor(getColor(R.color.warn_amber));
+            gpuBadge.setTextColor(getColor(R.color.warn_text));
             gpuBadge.setBackgroundResource(R.drawable.bg_badge_warn);
         }
         for (int i = 0; i < RENDERER_MODES.length; i++) {
             boolean sel = RENDERER_MODES[i].equals(selectedRenderer);
             rendererBtns[i].setBackgroundResource(sel ? R.drawable.btn_pill_selected : R.drawable.btn_pill);
-            rendererBtns[i].setTextColor(getColor(sel ? R.color.text_on_gold : R.color.text_primary));
+            rendererBtns[i].setTextColor(getColor(sel ? R.color.text_on_accent : R.color.text_primary));
             rendererBtns[i].setEnabled(!busy);
         }
         int noteRes = "software".equals(selectedRenderer) ? R.string.renderer_note_software
@@ -244,7 +244,7 @@ public final class Launcher extends Activity {
             bannerCard.setVisibility(View.VISIBLE);
             bannerCard.setBackgroundResource(bannerIsError ? R.drawable.bg_banner_err : R.drawable.bg_banner_ok);
             bannerTitle.setText(bannerIsError ? R.string.banner_error_title : R.string.banner_ok_title);
-            bannerTitle.setTextColor(getColor(bannerIsError ? R.color.err_crimson : R.color.ok_emerald));
+            bannerTitle.setTextColor(getColor(bannerIsError ? R.color.err_text : R.color.ok_text));
             bannerBody.setText(bannerMessage);
             return;
         }

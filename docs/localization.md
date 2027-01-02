@@ -7,10 +7,11 @@ Breath of Fire III pixel font.
 
 ## Choose a menu language
 
-Open **Gameplay > Language**. **Auto** follows the system language and region and falls back to
-English. Selecting a language switches the overlay and resident game text immediately without
-re-reading cached disc archives. Enhanced remembers the choice in `language.txt` beside your
-settings file.
+Open **System > Language & Packs > Language**. **Auto** follows the system language and region and
+falls back to English. Use `--lang fr-FR` to select an installed locale for one session without
+changing the saved preference. Selecting a language switches the overlay and resident game text
+immediately without re-reading cached disc archives. Enhanced remembers the choice in `language.txt`
+beside your settings file.
 
 Language packs ship in `languages.zip` (legacy `languages.pk4` also supported) from the
 [Mod Packs release](https://github.com/raulcorreia7/bof3-mods/releases). Place the archive in a
@@ -231,6 +232,13 @@ regional serials rather than guessing offsets. It writes canonical `slus-00422.*
 - `battle_messages.toml` (`[game.shared.<stem>.<group>]`)
 - `dialogue/<area>.toml` (`[game.dialogue.<area>]`, one file per area archive)
 - `credits.toml` (`[game.credits]`)
+- `save_title.toml` (`[game.save_title]`)
+
+Keep a clean reference and edit a copy. Entries identified by physical archive and slot override
+semantic aliases. When the same logical table appears in more than one archive, the exporter writes
+identical alias rows once. Each physical archive still has its own canonical catalog. The coverage
+command uses `coverage.tsv` to count the modular keys once per logical table. Coverage measures key
+presence, so a copy of the source counts as present even before translation.
 
 Every modular entry includes `# source:` reference comments and `# controls:` hints whenever control
 markers such as `{WAIT}`, `{PAUSE}`, `{NL}`, `{COLOR:xx}`, `{NAME}`, `{PAGE}`, or `{END}` appear.
@@ -251,7 +259,7 @@ language pack.
   or supply user-extracted regional text before packing.
 
 ```sh
-python3 tools/l10n_tool.py import --source "$HOME/bof3-de-text" --region DE --lang de-DE --reference "$HOME/bof3-translations" --out "$HOME/bof3-locale-de-de.zip"
+python3 tools/l10n_tool.py import --source "$HOME/bof3-de-text" --changes-only --region DE --lang de-DE --reference "$HOME/bof3-translations" --out "$HOME/bof3-locale-de-de.zip"
 python3 tools/l10n_tool.py import --source "$HOME/bof3-pc-zhcn" --region ZH-CN --font "$HOME/zh-cn.hex" --out "$HOME/bof3-locale-zh-cn.zip"
 python3 tools/l10n_tool.py import --source "$HOME/bof3-eu.bin" --validate-only
 ```
@@ -276,6 +284,13 @@ python3 tools/l10n_tool.py pack --id locale-pt-br --name "Português (BR)" --inp
 before writing a deterministic `api_version = 1` `.zip` archive containing `mod.toml`,
 `assets/localization.toml`, any additional `assets/localizations/*.toml` tables, and optional
 `assets/localization.hex`.
+
+Use `import --changes-only --reference <clean-export>` on a translated copy of the export. The
+command checks control and format parity, skips the generated coverage report and excludes unchanged
+records. This prevents unmodified physical records from hiding translated aliases. Changing a
+canonical key targets one physical record. Changing an alias affects all matching records without a
+canonical override. The archive groups per-area aliases into `assets/localizations/dialogue.toml`
+for direct access through the OpenBOF pack reader. Keep the resulting archive private.
 
 ## Limitations
 

@@ -68,7 +68,7 @@
         },
         {
             "name": "linux-x64-asan",
-            "displayName": "Linux x86_64 (ASan + UBSan)",
+            "displayName": "Linux x86_64 (ASan + UBSan + LSan)",
             "inherits": "linux-x64",
             "cacheVariables": {
                 "CMAKE_C_FLAGS_DEBUG": "-Og -g1 -fno-omit-frame-pointer",
@@ -270,7 +270,7 @@
         { "name": "linux-x64-release", "inherits": "test-base", "configurePreset": "linux-x64-release" },
         { "name": "linux-x64-steamdeck", "inherits": "test-base", "configurePreset": "linux-x64-steamdeck" },
         { "name": "linux-x64-native", "inherits": "test-base", "configurePreset": "linux-x64-native" },
-        { "name": "linux-x64-asan", "inherits": "test-base", "configurePreset": "linux-x64-asan", "environment": { "ASAN_OPTIONS": "halt_on_error=1:abort_on_error=1", "UBSAN_OPTIONS": "halt_on_error=1:print_stacktrace=1" } },
+        { "name": "linux-x64-asan", "inherits": "test-base", "configurePreset": "linux-x64-asan", "environment": { "ASAN_OPTIONS": "detect_leaks=1:halt_on_error=1:abort_on_error=1", "VK_LOADER_DISABLE_DYNAMIC_LIBRARY_UNLOADING": "1", "UBSAN_OPTIONS": "halt_on_error=1:print_stacktrace=1" } },
         { "name": "linux-x64-tsan", "inherits": "test-base", "configurePreset": "linux-x64-tsan", "environment": { "TSAN_OPTIONS": "halt_on_error=1:second_deadlock_stack=1" } },
         { "name": "linux-x64-clang", "inherits": "test-base", "configurePreset": "linux-x64-clang" },
         { "name": "windows-x64-mingw", "inherits": "test-base", "configurePreset": "windows-x64-mingw" },

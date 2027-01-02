@@ -1153,25 +1153,8 @@ static bool AdoptHostRenderer(Session& app, psx::IDiscSource& disc)
     {
         return false;
     }
-    if (platform::ActiveRenderer() == platform::ActiveRendererBackend::HardwareGLES)
-    {
-        const std::string_view backend = platform::ActiveRendererName();
-        platform::ShowHostInfoDialog(
-            "OpenGL ES compatibility mode",
-            std::format("Running with hardware {} presentation because Vulkan is unavailable "
-                        "or OpenGL ES was selected. Gameplay runs on the GPU, while "
-                        "Vulkan-only features (overlay menu, widescreen, upscaling, shaders, "
-                        "and motion smoothing) are disabled.",
-                        backend.empty() ? "OpenGL ES" : backend));
-        return true;
-    }
-    platform::ShowHostWarningDialog(
-        "Software rendering",
-        "Vulkan is unavailable, or software rendering was selected "
-        "(--renderer=software / BOF3_RENDERER=software). The settings menu and overlay, "
-        "widescreen, upscaling, video filters and frame interpolation are unavailable. Saved "
-        "gameplay settings and cheats stay active but cannot be changed. For the original rules, "
-        "start with --vanilla; it uses no save folder unless --save-dir or BOF3_SAVE_DIR is set.");
+    core::Log::Info("video", "Using {} presentation with native UI",
+                    platform::ActiveRendererName());
     return true;
 }
 

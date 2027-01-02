@@ -2,13 +2,16 @@ module psx_texel;
 
 // Still a raised additive cell for emission, with a gentler visible core.
 public static const int kLightFlameAlpha = 132;
+public static const int kLightGlassAlpha = 133;
 public static const int kLightUnanchoredActor = 191;
 public static const uint kTpageSpriteCell = 0x80000u;
 
 public struct PsxVertOut
 {
     [[vk::location(0)]] public float4 vertexColor : COLOR0;
-    [[vk::location(1)]] public float2 rawUV : TEXCOORD0;
+    // At a fractional cell edge, one pixel covers samples from two different
+    // atlas rectangles. A center UV can discard the covered half of a join.
+    [[vk::location(1)]] public sample float2 rawUV : TEXCOORD0;
     [[vk::location(2)]] public nointerpolation uint tpage : TEXCOORD1;
     [[vk::location(3)]] public nointerpolation uint clut : TEXCOORD2;
     [[vk::location(4)]] public nointerpolation uint textureMode : TEXCOORD3;
@@ -22,7 +25,7 @@ public struct PsxVertOut
     [[vk::location(12)]] public nointerpolation int4 uvBounds : TEXCOORD11;
     [[vk::location(13)]] public noperspective float vInvViewDepth : TEXCOORD12;
     [[vk::location(14)]] public nointerpolation uint4 hidden : TEXCOORD13;
-    [[vk::location(15)]] public noperspective float actorHeight : TEXCOORD14;
+    [[vk::location(15)]] public nointerpolation float actorFootY : TEXCOORD14;
 };
 
 public struct FragUboData

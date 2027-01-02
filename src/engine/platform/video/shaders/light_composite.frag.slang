@@ -8,6 +8,7 @@ import pbr_brdf;
 import radiance_gi;
 import depth_normals;
 import water_surface;
+import material_crystal_lava;
 
 struct FragmentInput
 {
@@ -43,7 +44,7 @@ cbuffer LightCompositeModUbo
     float4 hdrShadowParams;    // x=hdr_headroom, y=shadow_strength, z=shadow_softness, w=emissive_hdr_gain
     float4 depthWetParams;     // x=wetness, y=has_depth, z=focal pixels, w=scene_fade
     float4 eyeCandyParams;     // x=contact_shadows, y=pbr_micro_relief, z=impact_motion, w=spell_impact_fx
-    float4 eyeCandyTime;       // x=anim_time, y=is_water, z=is_battle, w=flash_reduction
+    float4 eyeCandyTime;       // x=anim_time, y=water_strength, z=is_battle, w=flash_reduction
     float4 modernParams;       // PBR, scene flags, battle effects, status aura
     float4 battleFocusPos;     // xy=active_actor(mask), zw=target_actor(mask), <-500 unset
     float4 battleImpactPos;    // xy=pos(mask), z=radius, w=signed_progress (neg=shockwave)
@@ -93,12 +94,12 @@ bool hasDetails()
 
 bool hasModernShadows()
 {
-    return (frameCtx.sceneFlags & (kSceneFlagDetails | kSceneFlagModernShadows)) != 0u;
+    return (frameCtx.sceneFlags & kSceneFlagModernShadows) != 0u;
 }
 
 bool hasModernLighting()
 {
-    return (frameCtx.sceneFlags & (kSceneFlagDetails | kSceneFlagModernLighting)) != 0u;
+    return (frameCtx.sceneFlags & kSceneFlagModernLighting) != 0u;
 }
 
 bool hasMoltenBed()
@@ -108,7 +109,7 @@ bool hasMoltenBed()
 
 bool hasSkyKey()
 {
-    return !hasModernShadows() || any(keyDirRadius.xyz != 0.0);
+    return !(hasDetails() || hasModernShadows()) || any(keyDirRadius.xyz != 0.0);
 }
 
 bool2 sampleAuthoredMaterial(float2 p, inout float3 outN, inout float outRough, inout float outMetal,
@@ -297,6 +298,22 @@ bool hasDirectImpulse()
     return directLightColor.w > 0.005 && directLightPos.z > 4.0;
 }
 
+bool touchesGlass(float2 p)
+{
+    // One logical texel for the deband cross, plus two output pixels
+    // for the edge decision and its neighboring CMAA2 blend.
+    float2 radius = 1.0 + 2.0 * maskRect.zw / srcRect.zw;
+    [unroll]
+    for (int i = 0; i < 4; ++i)
+    {
+        float2 delta = 2.0 * float2(i & 1, i >> 1) - 1.0;
+        float4 cell = loadMaskSurface(texSurfaceAux, maskRect, p + delta * radius);
+        if ((uint(round(cell.r * 255.0)) & kSurfaceFlagGlassFacet) != 0u)
+            return true;
+    }
+    return false;
+}
+
 [shader("fragment")]
 CompositeOut main(FragmentInput input)
 {
@@ -316,11 +333,24 @@ CompositeOut main(FragmentInput input)
     outColor.bloomExcess = float4(0.0, 0.0, 0.0, 1.0);
 
     float4 material = resolveVisibleSurface(mask, srcRect, maskRect, p, result.a);
-    outColor.displayColor.a = result.a;
     float4 auxTexel = loadMaskSurface(texSurfaceAux, maskRect, p);
     SurfaceSample surf = (auxTexel.a > 0.01)
                              ? decodeSurfaceAux(auxTexel, material.rgb)
-                             : decodeLegacyMaskSample(material, frameCtx.sceneFlags);
+                             : decodeLegacyMaskSample(material, 0u);
+
+    bool visibleFacet = surf.isGlassFacet && !surf.isActorCaster;
+    bool deferGlass = linearOut && (frameCtx.sceneFlags & kSceneFlagGlassFacets) != 0u &&
+                      !surf.isActorCaster && !surf.isUi && !surf.isTransientSpell;
+    [branch] if (deferGlass)
+    {
+        // Keep cyan receivers in the colored GI path. One RGB555 step
+        // covers the blue edge of filtered violet pigment.
+        static const float kPaletteStep = 1.0 / 31.0;
+        bool pigmentEdge = baseSrgb.r + kPaletteStep >= baseSrgb.g;
+        if (visibleFacet || (pigmentEdge && touchesGlass(p)))
+            result.a = kLinearGlassSample;
+    }
+    outColor.displayColor.a = result.a;
 
     int2 gatherSize = texSize2D(gather);
     int2 gatherMax = max(gatherSize - int2(1, 1), int2(0, 0));
@@ -349,7 +379,8 @@ CompositeOut main(FragmentInput input)
                           : 0;
     bool details = hasDetails();
     bool modernLighting = hasModernLighting();
-    bool hasView = (details || modernLighting) && viewParams.w > 0.5 && viewParams.z > 0.0 &&
+    bool worldBounce = details || modernLighting;
+    bool hasView = worldBounce && viewParams.w > 0.5 && viewParams.z > 0.0 &&
                    depthWetParams.y > 0.5;
     bool hasShadowView = modernShadows && viewParams.w > 0.5 && viewParams.z > 0.0 &&
                          depthWetParams.y > 0.5;
@@ -358,7 +389,7 @@ CompositeOut main(FragmentInput input)
     bool doShafts = eyeCandyTime.w < 0.5 && (!details || (doGi && ground && !surf.isTransientSpell)) &&
                     any(gather.Load(int3(clamp(int2(p), int2(0, 0), gatherMax), 0)).rgb > 0.0005);
     bool doPbr = modernParams.x > 0.001 || expModeParams.x > 0.0;
-    bool biome = (details || modernLighting) && ground && !actor && !surf.isWater &&
+    bool biome = worldBounce && ground && !actor && !surf.isWater &&
                  !surf.isGlassFacet && !surf.isPersistentEmitter && coverage == 255 &&
                  frameCtx.oklabGradeShadow.w + frameCtx.oklabGradeMid.w + frameCtx.oklabGradeHigh.w > 0.0;
     bool doBattleModern = modernParams.z > 0.001 && isBattle;
@@ -368,9 +399,10 @@ CompositeOut main(FragmentInput input)
     bool gatheredFeet = modernShadows && params.y > 0.0;
     bool doContact = eyeCandyParams.x > 0.001 && ground &&
                      (!gatheredFeet || (details && anchorCount > 0));
-    bool localActive = (hasView && doPbr) || (hasShadowView && doGi && useVis);
+    bool localActive = (modernLighting && hasView && doPbr) || (hasShadowView && doGi && useVis);
     int localCount = localActive && !spell ? clamp(int(localCtrl.x + 0.5), 0, 3) : 0;
-    bool shadePbr = doPbr && (hasSkyKey() || localCtrl.x > 0.0 || hasDirectImpulse());
+    bool shadePbr = doPbr && (hasSkyKey() || (modernLighting && localCtrl.x > 0.0) ||
+                              hasDirectImpulse());
 
     float baseLuma = luma709(baseSrgb);
     float maxBase = max3(baseSrgb);
@@ -403,7 +435,8 @@ CompositeOut main(FragmentInput input)
 
     // Reconstruct cast shadow and visibility.
     float shadow = 0.0;
-    bool deck = modernShadows && raisedSurface(material.a) && centerGatherA > 0.0;
+    // A clear center sample can still share a penumbra with the adjacent deck texel.
+    bool deck = hasShadowView && raisedSurface(material.a) && !any(material.rgb > 0.04);
     bool readShadow = deck || (ground && (params.y > 0.0 || (flags & 2) != 0));
     bool reconstruct = modernShadows && surfaceZ > 0.0 && (readShadow || useVis);
     float4 visibility = float4(1.0, 1.0, 1.0, 1.0);
@@ -411,7 +444,7 @@ CompositeOut main(FragmentInput input)
     {
         float projected = centerGatherA;
         reconstructShadows(mask, gather, texDepth, texLightVis, maskRect, p, gatherMax, surfaceZ,
-                           raisedSurface(material.a), useVis, projected, visibility);
+                           raisedSurface(material.a), viewParams.z, useVis, projected, visibility);
         if (readShadow)
             shadow = projected;
     }
@@ -424,7 +457,7 @@ CompositeOut main(FragmentInput input)
     }
 
     bool trimPaint = localCtrl.w > 0.0 && coverage == 255 && !any(material.rgb > 0.0);
-    bool isWater = hasSceneWater(frameCtx.sceneFlags) || eyeCandyTime.y > 0.5;
+    bool isWater = hasSceneWater(frameCtx.sceneFlags) || surf.isWater;
     if (!biome && !trimPaint && shadow <= 0.0 && !doGi && !((flags & 4) != 0 && actor) && !doShafts &&
         !doContact && !useVis && eyeCandyParams.y <= 0.001 && !doPbr && !doBattleModern &&
         !doStatusAura && !isWater)
@@ -460,11 +493,10 @@ CompositeOut main(FragmentInput input)
     if (doContact)
     {
         float strength = eyeCandyParams.x * saturate(depthWetParams.w);
-        if (!modernShadows && details && params.y > 0.0)
-            strength *= params.y * max(hdrShadowParams.y, 0.0);
+        bool useFootHeight = details || modernShadows;
         float contact = gatheredFeet ? 0.0
                                      : evalFootContactShadow(mask, texDepth, srcRect, maskRect, p,
-                                                             baseLuma, strength, modernShadows,
+                                                             baseLuma, strength, useFootHeight,
                                                              depthWetParams.y > 0.5,
                                                              viewParams.w > 0.5, viewParams.z,
                                                              isWorldMapScene(frameCtx.sceneFlags));
@@ -494,7 +526,7 @@ CompositeOut main(FragmentInput input)
                                  (1.0 - smoothstep(0.70, 0.96, maxBase))
                            : 0.0;
     float3 pigment = baseLin * (1.0 - trim);
-    if (modernLighting && (doPbr || (sd.authoredOrm && sd.ambient < 0.999)) && !actor && !spell &&
+    if (worldBounce && (doPbr || (sd.authoredOrm && sd.ambient < 0.999)) && !actor && !spell &&
         !any(material.rgb > 0.0))
     {
         float absorb = surfaceAbsorption(sd, ground);
@@ -540,7 +572,7 @@ CompositeOut main(FragmentInput input)
         if (actor)
             giTerm = min(giTerm, float3(0.025, 0.025, 0.025));
         giDiffuse += giTerm * giGate;
-        if (modernLighting && actor && surf.actorHeight >= 0.0 && surf.actorHeight < 12.0)
+        if (worldBounce && actor && surf.actorHeight >= 0.0 && surf.actorHeight < 12.0)
             giDiffuse += evalFloorBounce(scene, mask, radiance, texDepth, srcRect, maskRect,
                                          params.x, p, surf.actorHeight, maskToSrc) *
                          invPigment * (inkGate * sd.ambient * saturate(params.z) * kCascadeDiffuseGain);
@@ -553,8 +585,7 @@ CompositeOut main(FragmentInput input)
         float pbrMetal = sd.metallic;
         if (!sd.authoredOrm && gainRimAo.w < 0.5)
         {
-            bool wet = isWater && (!details || (ground && !spell &&
-                                                evalBiomeWaterMask(baseSrgb, surf, frameCtx) > 0.25));
+            bool wet = isWater && ground && evalBiomeWaterMask(baseSrgb, surf, frameCtx) > 0.25;
             autoClassifySurfacePbr(baseSrgb, maxBase, ground, actor, wet, details, spell, pbrRough,
                                    pbrMetal);
         }
@@ -602,7 +633,7 @@ CompositeOut main(FragmentInput input)
         specular += (ggxSpec + styLobe.specularLobe) * (multiScatter * specOcc * 0.28 * pbrStr * pbrGate);
 
         // Local 3D lights (pre-occluded by LightVis.gba).
-        for (int i = 0; i < receiver.count; ++i)
+        for (int i = 0; modernLighting && i < receiver.count; ++i)
         {
             float4 lamp = localPosZR[i];
             float strength = receiver.visibility[i + 1] * linearRGBI[i].w;
@@ -637,7 +668,7 @@ CompositeOut main(FragmentInput input)
     if (isWater && ground && !spell)
     {
         WaterLobesOut waterLobes = evalWaterLightingLobes(
-            pigment, surf, frameCtx, p, frameCtx.boatScrollUV.xy, shadowVis, 0.25);
+            baseLin, surf, frameCtx, p, frameCtx.boatScrollUV.xy, shadowVis, eyeCandyTime.y);
         directKey += waterLobes.directKey;
         specular += waterLobes.specular;
         giDiffuse += waterLobes.giDiffuse;
@@ -754,7 +785,7 @@ CompositeOut main(FragmentInput input)
     float hdrHeadroom = max(budget.hdrHeadroom, 1.0);
     // The final display pass handles persistent glass after the world filters.
     bool facet = surf.isGlassFacet && surf.isPersistentEmitter && !actor && !spell;
-    if (modernLighting && doGi && !facet && (coverage == 254 || coverage == 241) &&
+    if (worldBounce && doGi && !facet && (coverage == 254 || coverage == 241) &&
         max3(material.rgb) > 0.0)
     {
         float strength = saturate(params.z * hdrShadowParams.w) * (muted ? 0.40 : 1.0);
@@ -771,6 +802,23 @@ CompositeOut main(FragmentInput input)
         float headroom = max(0.0, hdrHeadroom - max3(outLin));
         float gain = min(chromaLimit / max(delta, 1e-6), headroom / max3(tailoredAuraAdd));
         outLin += tailoredAuraAdd * saturate(gain);
+    }
+    if (visibleFacet || result.a < 0.0)
+    {
+        // Raised glass already contains the additive planes.
+        static const float kGlassReflection = 0.25;
+        float gain = facetGain(baseSrgb, sceneRgb(outLin));
+        if (surf.isRaisedReceiver && visibleFacet)
+            gain = lerp(1.0, gain, kGlassReflection);
+        outLin = sceneLinear(baseSrgb * gain);
+        bloomLin = extractBloomExcess(outLin, surf, budget);
+        // Keep pigment in RGB for the unlit deband and edge decisions.
+        // Negative FP16 alpha carries the gain to the layer composite.
+        if (result.a < 0.0)
+        {
+            result.a = kLinearGlassSample * gain;
+            outLin = result.rgb;
+        }
     }
     outColor.bloomExcess = float4(bloomLin, 1.0);
     if (linearOut)

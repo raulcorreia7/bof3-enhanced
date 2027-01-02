@@ -527,16 +527,21 @@ bool EvaluatePreProjPoint(const FieldMotion::MotionDelta& d, float alpha,
     {
         const Vec3d va{d.from_preproj.view_x, d.from_preproj.view_y, d.from_preproj.view_z};
         const Vec3d vb{d.to_preproj.view_x, d.to_preproj.view_y, d.to_preproj.view_z};
+        const auto t = static_cast<double>(alpha);
+        // For fixed rotation, view-space interpolation includes the camera translation.
+        if (cam.valid && !cam.camera_rotating)
+        {
+            return ProjectViewPoint(InterpolateVector(va, vb, t), cam.interp.focal, cam.interp.cx,
+                                    cam.interp.cy, out_x, out_y, out_depth);
+        }
         if (cam.valid)
         {
             const Vec3d wa = WorldFromView(cam.prev, va);
             const Vec3d wb = WorldFromView(cam.cur, vb);
-            const auto t = static_cast<double>(alpha);
             const Vec3d wi = InterpolateVector(wa, wb, t);
             return ProjectViewPoint(ViewFromWorld(cam.interp, wi), cam.interp.focal, cam.interp.cx,
                                     cam.interp.cy, out_x, out_y, out_depth);
         }
-        const auto t = static_cast<double>(alpha);
         const Vec3d vi = InterpolateVector(va, vb, t);
         const float focal =
             d.from_preproj.focal + ((d.to_preproj.focal - d.from_preproj.focal) * alpha);
@@ -1522,22 +1527,16 @@ void InterpolateFractionalVertices(FieldMotion& motion, float alpha, bool snap)
     const auto cam = SampleCamera(motion, alpha);
     const std::size_t vertex_count = frac.vertices.size();
     frac.scratch_vertices.resize(vertex_count);
-    if (vertex_count == 0U)
-    {
-        return;
-    }
-    std::memcpy(frac.scratch_vertices.data(), frac.vertices.data(),
-                vertex_count * sizeof(GPUVertex));
     for (std::size_t i = 0; i < vertex_count; ++i)
     {
+        frac.scratch_vertices[i] = frac.vertices[i];
         const auto& delta = frac.deltas[i];
         const bool can_move = !delta.is_overlay && (delta.matched || delta.has_world_anchor ||
                                                     (cam.valid && delta.to_preproj.valid));
-        if (!can_move)
+        if (can_move)
         {
-            continue;
+            InterpolateSingleVertex(frac.scratch_vertices[i], delta, alpha, snap, cam);
         }
-        InterpolateSingleVertex(frac.scratch_vertices[i], delta, alpha, snap, cam);
     }
 }
 

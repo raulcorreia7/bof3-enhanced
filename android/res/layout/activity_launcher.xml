@@ -35,7 +35,7 @@
                     android:elevation="2dp"
                     android:padding="6dp"
                     android:scaleType="fitCenter"
-                    android:src="@drawable/splash_emblem" />
+                    android:src="@drawable/ic_launcher_fg" />
 
                 <LinearLayout
                     android:layout_width="0dp"
@@ -64,16 +64,16 @@
                         <TextView
                             style="@style/Bof3Pill"
                             android:layout_marginEnd="8dp"
-                            android:background="@drawable/bg_badge_gold"
+                            android:background="@drawable/bg_badge_edition"
                             android:text="@string/edition_badge"
-                            android:textColor="@color/accent_gold_light" />
+                            android:textColor="@color/accent_light" />
 
                         <TextView
                             android:id="@+id/status_badge"
                             style="@style/Bof3Pill"
                             android:background="@drawable/bg_badge_info"
                             android:text="@string/badge_setup_needed"
-                            android:textColor="@color/accent_azure" />
+                            android:textColor="@color/info_text" />
                     </LinearLayout>
                 </LinearLayout>
             </LinearLayout>
@@ -296,7 +296,7 @@
                 android:layout_marginTop="10dp"
                 android:background="@drawable/bg_badge_warn"
                 android:text="@string/badge_no_vulkan"
-                android:textColor="@color/warn_amber" />
+                android:textColor="@color/warn_text" />
 
             <LinearLayout
                 android:layout_width="match_parent"

@@ -122,6 +122,22 @@ class ReleaseMovieGuardTest(unittest.TestCase):
                     hits = check_release_assets.verify_archive(apk)
                     self.assertTrue(hits, f"expected violation for {label}{ext}")
 
+    def test_rejects_disc_files_in_archives_and_bundled_packs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pack = make_pk4_bytes({"archive/AREA024.EMI": b"data", "disc.bin": b"track"})
+            apk = root / "enhanced.apk"
+            with zipfile.ZipFile(apk, "w") as archive:
+                archive.writestr("assets/disc.CUE", b"cue")
+                archive.writestr("assets/mods/custom.pk4", pack)
+            hits = "\n".join(check_release_assets.verify_archive(apk))
+            for forbidden in ("disc.CUE", "custom.pk4!archive/AREA024.EMI", "custom.pk4!disc.bin"):
+                self.assertIn(forbidden, hits)
+            tgz = root / "enhanced.tar.gz"
+            with tarfile.open(tgz, "w:gz") as archive:
+                archive.addfile(tarfile.TarInfo("game.iso"))
+            self.assertIn("game.iso", "\n".join(check_release_assets.verify_archive(tgz)))
+
     def test_android_collect_mod_packs_excludes_movie_packs(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             mods = Path(tmp)

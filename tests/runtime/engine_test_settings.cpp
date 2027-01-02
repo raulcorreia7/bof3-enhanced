@@ -1161,6 +1161,12 @@ void CheckScenePresetAtmosphereDefaults(const fs::path& folder)
            diorama.experimental_shadow_mode == 0 && diorama.color_grade == 0 &&
            diorama.experimental_spell_aura_mode == 0));
     CHECK(diorama.base_light == 100);
+    Settings cli{};
+    CHECK(ApplyCliSettingOverrides(Parse({"bof3", "--preset", "diorama"}), cli));
+    CHECK(scene->get_int(cli) == scene->get_int(diorama));
+    CHECK(ApplySettingAssignment(cli, "video.diorama_details=false"));
+    CHECK((!cli.diorama_details && cli.water_effects == diorama.water_effects &&
+           cli.color_grade == diorama.color_grade && cli.bloom == diorama.bloom));
     auto changed_look = diorama;
     CHECK(ApplySettingAssignment(changed_look, "video.look_preset=modern_hd"));
     CHECK((changed_look.base_light == 100 && changed_look.modern_shadows &&

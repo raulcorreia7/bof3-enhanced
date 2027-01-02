@@ -135,7 +135,7 @@ void TestTouchControlsDrawMatchesHitTest()
 
     pad.FingerUp(3U);
     pad.Configure(TouchLayoutInput{.size = {480.0F, 854.0F}, .shortcuts = false});
-    pad.SetGamepadConnected(true);
+    pad.SetGamepadActive(true);
     ui::Probe pad_probe;
     DrawHUDScene(
         ui::Canvas(gui.backend.get(), ui::MakeFrame({480.0F, 854.0F}, 1.0F, {}), &pad_probe),
@@ -1260,7 +1260,7 @@ OverlayConfig MakeReplTestConfig(Settings& settings)
         return std::nullopt;
     };
     cfg.dev.console_script_cmds = []() -> std::vector<std::pair<std::string, std::string>>
-    { return {{"greet", "say hi"}}; };
+    { return {{"greet", "say hi"}, {"  MoDs  ", "cannot shadow built-ins"}}; };
     cfg.dev.console_mods_list = []() -> std::string { return "mods: demo@1.0"; };
     cfg.dev.console_mods_reload = []() -> std::string { return "reloaded 1 script mod(s)"; };
     return cfg;
@@ -1344,6 +1344,7 @@ void TestTouchBackendTapDragAndCancel()
     gui.backend->BeginFrame(screen);
     CHECK(!gui.backend->Input().mouse_left_clicked);
     CHECK(gui.backend->Input().mouse_wheel < -1.0F);
+    CHECK(std::fabs(gui.backend->Input().touch_scroll + 108.0F) < 0.01F);
     gui.backend->EndFrame();
 
     gui.backend->ProcessEvent(platform::detail::TranslateEvent(&(fdown)));
@@ -1384,7 +1385,7 @@ void CheckTouchPadGesturesAndAutoHide(platform::input::TouchPadController& pad,
     CHECK((!pad.Pressed(TouchControl::Cross) && pad.Pressed(TouchControl::Circle)));
     CHECK(pad.TakeTactilePulse());
     pad.FingerUp(2U);
-    pad.SetGamepadConnected(true);
+    pad.SetGamepadActive(true);
     pad.TickFade(0.125F);
     CHECK((pad.EffectiveOpacity() > 0.0F && pad.EffectiveOpacity() < pad.BaseOpacity()));
     pad.TickFade(0.25F);
@@ -1392,8 +1393,52 @@ void CheckTouchPadGesturesAndAutoHide(platform::input::TouchPadController& pad,
     const ui::Rect full_play = ui::ComputeTouchSafePlayRect(safe_screen, pad);
     CHECK((full_play.x0 == safe_screen.x0 && full_play.x1 == safe_screen.x1 &&
            full_play.y0 == safe_screen.y0 && full_play.y1 == safe_screen.y1));
-    pad.SetGamepadConnected(false);
+    pad.SetGamepadActive(false);
     CHECK(std::fabs(pad.EffectiveOpacity() - pad.BaseOpacity()) < 0.001F);
+}
+
+void CheckTouchTargets(const platform::input::TouchLayoutInput& input)
+{
+    using platform::input::TouchControl;
+    const ui::Rect viewport{0.0F, 0.0F, input.size.x, input.size.y};
+    const ui::Rect safe = viewport.Deflate(input.safe);
+    platform::input::TouchPadController pad;
+    pad.Configure(input);
+    const ui::Rect play = ui::ComputeTouchSafePlayRect(safe, pad);
+    CHECK_FALSE(play.Empty());
+    const auto& layout = pad.Layout();
+    const auto& targets = layout.rects;
+    for (std::size_t i = 0; i < targets.size(); ++i)
+    {
+        CAPTURE(i);
+        const auto control = static_cast<TouchControl>(i);
+        const auto& target = targets[i];
+        CHECK(target.Inside(safe));
+        CHECK(layout.ButtonFace(control).Inside(target));
+        CHECK_FALSE(target.Overlaps(play));
+        if (input.scale == 1.0F)
+        {
+            constexpr float kMinimumPoints = 48.0F;
+            CHECK(std::min(target.W(), target.H()) >= kMinimumPoints * input.units_per_point);
+        }
+        for (std::size_t j = 0; j < i; ++j)
+        {
+            CHECK_FALSE(target.Overlaps(targets[j]));
+        }
+    }
+    if (input.size.x < input.size.y)
+    {
+        CHECK(play.W() == safe.W());
+        CHECK(play.H() > safe.H() * 0.4F);
+        CHECK(layout.Rect(TouchControl::Start).y1 <= play.y0);
+        CHECK(layout.Rect(TouchControl::R1).y0 >= play.y1);
+        CHECK(layout.Rect(TouchControl::Triangle).y0 - layout.Rect(TouchControl::R1).y1 <
+              layout.size);
+    }
+    // A thumb landing just below the compact label still activates the shoulder.
+    const auto& shoulder = layout.Rect(TouchControl::L1);
+    CHECK(pad.FingerDown(1U, {shoulder.Centre().x, shoulder.y1 - 1.0F}));
+    CHECK(pad.Pressed(TouchControl::L1));
 }
 
 void TestTouchGamepadFeaturesAndScroll()
@@ -1412,9 +1457,17 @@ void TestTouchGamepadFeaturesAndScroll()
         TouchLayoutInput{.size = screen, .shortcuts = true, .scale = 1.25F, .layout_preset = 1});
     CHECK(compact.Rect(TouchControl::DPad).y1 < standard.Rect(TouchControl::DPad).y1);
     CHECK(big.size >= standard.size);
-    const ui::Rect l1 = standard.Rect(TouchControl::L1);
-    const ui::Rect menu = standard.Rect(TouchControl::Menu);
-    const ui::Rect ff = standard.Rect(TouchControl::FastHold);
+    CheckTouchTargets({.size = {1280.0F, 720.0F},
+                       .safe = {.left = 78.0F, .right = 36.0F, .bottom = 32.0F},
+                       .units_per_point = 2.0F,
+                       .shortcuts = true});
+    CheckTouchTargets(
+        {.size = {360.0F, 800.0F}, .safe = {.top = 46.0F, .bottom = 28.0F}, .shortcuts = true});
+    CheckTouchTargets({.size = {1024.0F, 768.0F}, .shortcuts = true});
+    CheckTouchTargets({.size = {568.0F, 320.0F}, .shortcuts = true, .scale = 1.35F});
+    const ui::Rect l1 = standard.ButtonFace(TouchControl::L1);
+    const ui::Rect menu = standard.ButtonFace(TouchControl::Menu);
+    const ui::Rect ff = standard.ButtonFace(TouchControl::FastHold);
     CHECK((l1.H() < l1.W() * 0.5F && menu.H() < l1.H() && ff.H() < menu.H()));
     CHECK(standard.Rect(TouchControl::Cross).y1 < screen.y - 20.0F);
     TouchPadController pad;
@@ -1781,6 +1834,12 @@ TEST_CASE("overlay_ui_test: config tree reactivity and independent UI scale matr
         CHECK(!reg.IsPageVisible(*touch, ctx));
         ctx.conditions.touch_first = true;
         CHECK(reg.IsPageVisible(*touch, ctx));
+        const auto controls = reg.BuildPage("controls", ctx);
+        CHECK((!controls.rows.empty() && controls.rows.front().link_page == "controls.touch"));
+        CHECK_FALSE(std::ranges::contains(controls.rows, "gameplay.screen_shake", &ui::Row::id));
+        ctx.advanced_open = true;
+        const auto details = reg.BuildPage("controls", ctx);
+        CHECK(std::ranges::contains(details.rows, "gameplay.screen_shake", &ui::Row::id));
     }
     st.cheats.difficulty_scaling_mode = kDifficultyModeDragonTrial;
     {

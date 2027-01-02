@@ -187,17 +187,13 @@ SDL_GPUTextureFormat CascadeFormat() noexcept
     return light_fmt;
 }
 
-std::uint32_t DioramaFragFlagBits() noexcept
+std::uint32_t SurfaceFragFlagBits() noexcept
 {
-    const auto& present = ActiveGPU().present;
-    if (!present.light_controls.diorama_details)
-    {
-        return 0U;
-    }
     constexpr std::uint32_t kDioramaDetailsFlagBit = 1U << 20U;
     constexpr std::uint32_t kLowPowerTerrainFlagBit = 1U << 21U;
-    const bool low_power = ActiveGPU().res.policy.low_power_terrain;
-    return kDioramaDetailsFlagBit | (low_power ? kLowPowerTerrainFlagBit : 0U);
+    const auto& gpu = ActiveGPU();
+    return (gpu.present.light_controls.diorama_details ? kDioramaDetailsFlagBit : 0U) |
+           (gpu.res.policy.low_power_terrain ? kLowPowerTerrainFlagBit : 0U);
 }
 
 SDL_GPUTextureFormat LightAoFormat() noexcept

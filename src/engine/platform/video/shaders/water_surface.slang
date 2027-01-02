@@ -18,11 +18,11 @@ public struct WaterRippleSample
     public float glint;
 };
 
-// Classify water using explicit surface flags and biome waterMaskRange rather than raw blue hacks.
-// Never misclassifies indoor blue stone, carpets, actor garments, or UI overlays as water.
+// Explicit translucent sheets can carry the full palette of the stones below them.
 public float evalBiomeWaterMask(float3 colorRgb, SurfaceSample surface, FrameRenderContext ctx)
 {
-    if (surface.isUi || surface.isActorCaster || surface.isRaisedReceiver)
+    if (surface.isUi || surface.isActorCaster || surface.isRaisedReceiver ||
+        surface.isGlassFacet || surface.isPersistentEmitter || surface.isTransientSpell)
         return 0.0;
     if (surface.isWater)
         return 1.0;
@@ -62,15 +62,17 @@ public WaterRippleSample evalWorldAnchoredWaterRipples(float2 worldGroundUV, flo
     float2 drift = ctx.boatScrollUV.zw * ctx.animTime;
     float2 wp = anchoredUV + drift;
 
-    float2 swell = sin(float2(dot(wp, float2(0.052, 0.091)) - phase * 11.0,
-                              dot(wp, float2(-0.078, 0.041)) + phase * 13.0));
-    float2 q = wp + 4.2 * swell.yx;
-    float2 flow = sin(float2(dot(q, float2(0.161, 0.112)) - phase * 18.0,
-                             dot(q, float2(-0.085, 0.223)) - phase * 23.0));
-    float2 capillary = sin(float2(dot(q, float2(0.29, -0.31)) + phase * 32.0,
-                                  dot(q, float2(0.19, 0.47)) - phase * 37.0) +
-                           flow.yx);
-    float2 grad = 0.28 * swell + 0.34 * flow + 0.18 * capillary;
+    // Two long swells bend a train of shorter, nearly parallel wavelets.
+    // Whole phase turns at every scale keep the loop continuous.
+    float2 swell = sin(float2(dot(wp, float2(0.059, 0.103)) - phase * 10.0,
+                              dot(wp, float2(-0.087, 0.047)) + phase * 13.0));
+    float2 q = wp + float2(5.5, 3.8) * swell.yx;
+    float2 flow = sin(float2(dot(q, float2(0.014, 0.361)) - phase * 22.0,
+                             dot(q, float2(-0.123, 0.231)) - phase * 17.0));
+    float2 capillary = sin(float2(dot(q, float2(0.066, 0.844)) - phase * 37.0,
+                                  dot(q, float2(-0.231, 0.512)) - phase * 29.0) +
+                           1.15 * flow.yx);
+    float2 grad = 0.26 * swell + 0.34 * flow + 0.17 * capillary;
 
     float yaw = ctx.cameraWorldPos.w;
     float2 axis = float2(cos(yaw), sin(yaw));
@@ -79,18 +81,15 @@ public WaterRippleSample evalWorldAnchoredWaterRipples(float2 worldGroundUV, flo
     w.slope = float2(dot(grad, float2(axis.x, -axis.y)), dot(grad, axis.yx));
     w.height = dot(swell, float2(0.56, 0.44));
 
-    float solar = ctx.solarHeight;
-    float2 lightDir = float2(0.45 * (2.0 * smoothstep(-0.18, 0.18, solar) - 1.0),
-                             0.65 - 0.45 * abs(solar));
-    float2 focus = abs(flow + capillary.yx * 0.55 + lightDir * 0.28);
-    float2 bands = float2(1.0, 1.0) - smoothstep(float2(0.0, 0.0), float2(0.35, 0.35), focus);
-    w.caustic = dot(bands, float2(0.58, 0.42)) + bands.x * bands.y * 0.28;
+    // Shape one broken crest rather than adding a bright line at every crossing.
+    float fold = dot(flow, float2(0.64, 0.36)) + 0.22 * capillary.y;
+    w.caustic = smoothstep(0.28, 0.96, fold);
 
     float grazing = saturate(0.53 - 0.55 * w.slope.y);
     w.fresnel = fresnelSchlick(1.0 - grazing, 0.02);
 
-    float2 halfSlope = grad - 0.44 * lightDir;
-    w.glint = exp2(-24.0 * dot(halfSlope, halfSlope));
+    float glint = capillary.x - 0.28 * swell.y + 0.16 * abs(ctx.solarHeight);
+    w.glint = smoothstep(0.47, 1.03, glint) * smoothstep(0.01, 0.64, fold);
     return w;
 }
 
@@ -108,7 +107,7 @@ public struct WaterLobesOut
 public WaterLobesOut evalWaterLightingLobes(float3 baseLinear, SurfaceSample surface,
                                             FrameRenderContext ctx, float2 worldGroundUV,
                                             float2 boatScrollUV, float shadowVis,
-                                            float bankFactor)
+                                            float strength)
 {
     WaterLobesOut lobes = {};
     float3 base = max(baseLinear, float3(0.0, 0.0, 0.0));
@@ -123,26 +122,16 @@ public WaterLobesOut evalWaterLightingLobes(float3 baseLinear, SurfaceSample sur
     float vis = saturate(shadowVis);
     float day = saturate(ctx.skyGradeParams.x);
     float cloud = saturate(ctx.skyGradeParams.y);
-    float warmHorizon = saturate(ctx.skyGradeParams.z);
-
-    // Shadows softly attenuate direct caustics and specular glint without flattening sky Fresnel.
-    float causticVis = lerp(0.18, 1.0, vis);
-    float directScale = (1.0 - cloud) * lerp(0.35, 1.0, day);
-
-    float3 skyTint = lerp(float3(0.32, 0.52, 0.94), float3(0.65, 0.86, 1.0), day);
-    float3 sunTint = lerp(skyTint, float3(1.0, 0.72, 0.43), warmHorizon);
-
-    float bank = saturate(bankFactor);
-    float lap = smoothstep(-0.64, 0.60, w.height + w.slope.y * 0.45);
-    float foam = bank * lap * (0.034 + 0.030 * w.caustic * causticVis);
-
-    lobes.directKey = (skyTint * (directScale * (0.046 * w.caustic * causticVis)) +
-                       skyTint * (foam + 0.012 * w.height)) * waterMask;
-    lobes.specular = (sunTint * (directScale * 0.075 * w.glint * vis) +
-                      skyTint * (0.052 * w.fresnel)) * waterMask;
-    lobes.giDiffuse = skyTint * float3(0.055, 0.115, 0.12) * (1.0 - vis) * waterMask;
+    float sky = isOutdoorScene(ctx.sceneFlags) ? (1.0 - cloud) * lerp(0.28, 1.0, day) : 0.20;
+    float weight = waterMask * strength * smoothstep(0.0, 0.075, max3(base));
+    // Keep dark water dark. Even the brightest glint borrows its hue from the painted sheet.
+    float3 reflected = lerp(base, float3(0.46, 0.88, 1.10) * max3(base), 0.63);
+    float crest = 0.25 * w.caustic + 0.075 * (w.height + 1.0);
+    lobes.directKey = float3(crest, crest, crest) * weight * lerp(0.55, 1.0, sky);
+    lobes.specular = reflected * weight * (0.64 * (0.18 + sky) * w.glint * vis + 0.31 * w.fresnel);
+    lobes.giDiffuse = float3(0.05, 0.06, 0.07) * (1.0 - vis) * weight * w.caustic;
     lobes.waterMask = waterMask;
-    lobes.fresnel = saturate(w.fresnel * waterMask);
+    lobes.fresnel = saturate(w.fresnel * weight);
     return lobes;
 }
 
@@ -150,12 +139,12 @@ public WaterLobesOut evalWaterLightingLobes(float3 baseLinear, SurfaceSample sur
 public CooperativeLightOut evalCooperativeWater(float3 baseLinear, SurfaceSample surface,
                                                 FrameRenderContext ctx, float2 worldGroundUV,
                                                 float2 boatScrollUV, float shadowVis,
-                                                float bankFactor, LightingBudget budget)
+                                                LightingBudget budget, float strength)
 {
     CooperativeLightOut outWater;
     float3 base = max(baseLinear, float3(0.0, 0.0, 0.0));
     WaterLobesOut lobes = evalWaterLightingLobes(
-        base, surface, ctx, worldGroundUV, boatScrollUV, shadowVis, bankFactor);
+        base, surface, ctx, worldGroundUV, boatScrollUV, shadowVis, strength);
     if (lobes.waterMask <= 0.001)
     {
         outWater.displayLinear = base;

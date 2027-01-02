@@ -233,7 +233,6 @@ struct HostPlatformState
     int win_h = kDefaultWindowHeight;
     std::string last_init_error;
     std::optional<RendererMode> preferred_renderer;
-    ActiveRendererBackend active_renderer = ActiveRendererBackend::None;
     std::string active_renderer_name;
     std::array<char, kTitleCapacity> title{"PSY-Z"};
 
@@ -538,6 +537,11 @@ bool InitHostVideo(bool headless)
         // Scope SDL keyboard capture to #canvas so shell UI controls and inputs stay usable.
         (void)SDL_SetHint(SDL_HINT_EMSCRIPTEN_KEYBOARD_ELEMENT, "#canvas");
     }
+    if (platform::input::IsTouchFirstPlatform())
+    {
+        // Mobile SDL otherwise feeds external mouse clicks back into the virtual pad as fingers.
+        (void)SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");
+    }
     platform::input::ConfigureGamepadHints();
     if (!SDL_Init(SDL_INIT_VIDEO))
     {
@@ -721,11 +725,6 @@ std::optional<RendererMode> PreferredRenderer() noexcept
     return s_host.preferred_renderer;
 }
 
-ActiveRendererBackend ActiveRenderer() noexcept
-{
-    return s_host.active_renderer;
-}
-
 std::string_view ActiveRendererName() noexcept
 {
     return s_host.active_renderer_name;
@@ -786,7 +785,6 @@ bool InitSoftwareFallback(RendererMode mode)
         return false;
     }
     s_host.last_init_error.clear();
-    s_host.active_renderer = ActiveRendererBackend::Software;
     s_host.active_renderer_name = active_driver.empty() ? "software" : std::move(active_driver);
     psx::SetWidescreenHostExtraCols(0);
     core::Log::Info("video", "Active renderer backend: {} (mode={})", s_host.active_renderer_name,
@@ -806,7 +804,6 @@ bool InitSoftwareFallback(RendererMode mode)
     }
     s_host.software = std::move(gles);
     s_host.last_init_error.clear();
-    s_host.active_renderer = ActiveRendererBackend::HardwareGLES;
     s_host.active_renderer_name = std::move(active_driver);
     psx::SetWidescreenHostExtraCols(0);
     core::Log::Info("video", "Active renderer backend: {} (hardware compatibility, mode={})",
@@ -819,7 +816,6 @@ bool InitSoftwareFallback(RendererMode mode)
     if (platform::gfx::detail::InitGPUDevice(s_host.window.get(), s_host.headless_mode))
     {
         const char* gpu_driver = platform::gfx::GetGPUDriverName();
-        s_host.active_renderer = ActiveRendererBackend::Vulkan;
         s_host.active_renderer_name =
             (gpu_driver != nullptr && gpu_driver[0] != '\0') ? gpu_driver : "vulkan";
         core::Log::Info("video", "Active renderer backend: {} (SDL_GPU, mode={})",
@@ -935,7 +931,6 @@ void AppendPriorVulkanError(std::string&& prior_vulkan_error)
 
 static bool InitRenderer()
 {
-    s_host.active_renderer = ActiveRendererBackend::None;
     s_host.active_renderer_name.clear();
     const std::optional<RendererMode> resolved =
         ResolveRequestedRenderer(s_host.preferred_renderer, core::os::GetEnv("BOF3_RENDERER"));
@@ -1072,12 +1067,6 @@ void ShowHostWarningDialog(std::string_view title, std::string_view message)
     ShowHostDialog(SDL_MESSAGEBOX_WARNING, title, message);
 }
 
-void ShowHostInfoDialog(std::string_view title, std::string_view message)
-{
-    core::Log::Info("platform", "{}: {}", title, message);
-    ShowHostDialog(SDL_MESSAGEBOX_INFORMATION, title, message);
-}
-
 void ShutdownHostPlatform()
 {
     if (s_host.event_watch_installed)
@@ -1101,7 +1090,6 @@ void ShutdownHostPlatform()
     SDL_SetAtomicInt(&s_host.timing_reset, 0);
     SDL_Quit();
     s_host.lifecycle.Reset(HostLifecycle::Uninitialized);
-    s_host.active_renderer = ActiveRendererBackend::None;
     s_host.active_renderer_name.clear();
     s_host.last_init_error.clear();
 }

@@ -1,6 +1,7 @@
 import post_common;
 import color_space;
 import scene_surface;
+import material_crystal_lava;
 
 // Interleaved Gradient Noise (Jorge Jimenez, 2014) mapped to a triangular PDF [-1, 1].
 float ignHash(float2 p)
@@ -141,25 +142,32 @@ float3 contourPaint(PostBounds b, float2 pixel, float3 rgb, bool linearIn)
 float4 main([[vk::location(0)]] float2 vUv : TEXCOORD0, float4 fragCoord : SV_Position) : SV_Target0
 {
     PostBounds b = ComputePostBounds(vUv);
+    int flags = int(params.w);
+    bool linearIn = (flags & 1) != 0;
+    bool facets = (flags & 2) != 0;
 
     // Outline-only filtering stays at source resolution and never dithers.
     if (params.y <= 0.5)
     {
         float4 color = texSrc.Load(int3(int2(b.pos), 0));
         if (params.x > 1.0)
-            color.rgb = contourPaint(b, fragCoord.xy, color.rgb, params.w > 0.5);
+            color.rgb = contourPaint(b, fragCoord.xy, color.rgb, linearIn);
         return color;
     }
 
     float2 stepPx = float2(max(params.x, 1.0), max(params.x, 1.0));
     // Compare the original five-bit steps in game RGB, including on linear targets.
-    bool linearIn = params.w > 0.5;
     float4 paint = SamplePaint(b);
+    bool matchPaint = paint.a < 0.0 || (facets && !linearIn);
     float3 center = paint.rgb;
     if (linearIn)
         center = sceneRgb(center);
+    if (paint.a < 0.0)
+        center = paintedRgb(center);
 
-    static const float threshold = 11.0 / 255.0;
+    // A one-code change from a shadow must not toggle a whole neighbor.
+    static const float kThreshold = 11.0 / 255.0;
+    static const float kTransition = 2.0 / 255.0;
     // 4-tap cardinal cross smooths 5-bit banding with nearly half the texture bandwidth of 3x3.
     static const float2 offsets[4] = {
         float2(-1.0,  0.0), float2( 1.0,  0.0), float2( 0.0, -1.0), float2( 0.0,  1.0)
@@ -173,11 +181,13 @@ float4 main([[vk::location(0)]] float2 vUv : TEXCOORD0, float4 fragCoord : SV_Po
         float3 s = SampleClamped(b, offsets[i] * stepPx);
         if (linearIn)
             s = sceneRgb(s);
-        if (max3(abs(s - center)) <= threshold)
-        {
-            acc += s;
-            wSum += 1.0;
-        }
+        if (paint.a < 0.0)
+            s = paintedRgb(s);
+        float delta = max3(abs(s - center));
+        float w = matchPaint ? saturate(0.5 + (kThreshold - delta) / kTransition)
+                             : float(delta <= kThreshold);
+        acc += s * w;
+        wSum += w;
     }
 
     // Keep the five-bit average and the triangular dither as separate
@@ -186,6 +196,8 @@ float4 main([[vk::location(0)]] float2 vUv : TEXCOORD0, float4 fragCoord : SV_Po
     float d = ignDitherTriangular(fragCoord.xy) / 255.0;
     outColor += float3(d, d, d);
 
+    if (matchPaint)
+        outColor = paintedRgb(outColor);
     float3 result = linearIn ? sceneLinear(outColor) : max(outColor, 0.0);
     if (params.z > 0.5 && params.x > 1.0)
         result = contourPaint(b, fragCoord.xy, result, linearIn);

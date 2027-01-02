@@ -12,6 +12,7 @@
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_gpu.h>
 #include <SDL3/SDL_rect.h>
+#include <SDL3/SDL_render.h>
 #include <SDL3/SDL_stdinc.h>
 
 #include <algorithm>
@@ -24,6 +25,7 @@
 #include <memory>
 #include <span>
 #include <utility>
+#include <vector>
 
 namespace platform
 {
@@ -44,10 +46,6 @@ bool ReadPointerButtonEvent(const HostEvent& event, PointerButtonEvent& out) noe
     return true;
 }
 
-std::unique_ptr<gfx::IUi2dRenderer> CreateUi2dRenderer()
-{
-    return std::make_unique<gfx::UI2dBatcher>();
-}
 } // namespace platform
 
 namespace platform::gfx
@@ -352,11 +350,11 @@ UI2dBatcher::~UI2dBatcher()
 bool UI2dBatcher::Init(GpuDeviceHandle device_handle, TextureFormat color_format)
 {
     Shutdown();
-    auto* device = static_cast<SDL_GPUDevice*>(device_handle.value);
-    if (device == nullptr)
+    if (!device_handle || device_handle.kind != GpuDeviceHandle::Kind::Gpu)
     {
         return false;
     }
+    auto* device = static_cast<SDL_GPUDevice*>(device_handle.value);
     m_impl->device = device;
     const ShaderHandle vs =
         CreateSpvShader(device, kUI2dVertSpv, kUI2dVertSpvLen, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
@@ -501,6 +499,139 @@ bool ResolveUploadRect(int width, int height, std::span<const std::uint8_t> rgba
            rgba.size() >= min_src &&
            out.byte_count <= static_cast<std::size_t>(std::numeric_limits<Uint32>::max());
 }
+
+// The compatibility renderer uses the same atlas, indexed geometry and clip list as SDL_GPU.
+class Renderer2d final : public IUi2dRenderer
+{
+public:
+    bool Init(GpuDeviceHandle device, TextureFormat) override
+    {
+        m_renderer = device.kind == GpuDeviceHandle::Kind::Renderer2D
+                         ? static_cast<SDL_Renderer*>(device.value)
+                         : nullptr;
+        return m_renderer != nullptr;
+    }
+
+    bool EnsureSwapchainFormat(TextureFormat) override { return true; }
+
+    void Shutdown() override
+    {
+        m_renderer = nullptr;
+        m_vertices = {};
+        m_indices = {};
+    }
+
+    GpuTextureHandle CreateRgba8Texture(int width, int height) override
+    {
+        return {SDL_CreateTexture(m_renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC,
+                                  width, height)};
+    }
+
+    void ReleaseTexture(GpuTextureHandle texture) override
+    {
+        if (texture)
+        {
+            SDL_DestroyTexture(static_cast<SDL_Texture*>(texture.value));
+        }
+    }
+
+    void UploadTextureRgba8(CommandBufferHandle, GpuTextureHandle texture, int width, int height,
+                            std::span<const std::uint8_t> rgba, UI2dSubRect region) override
+    {
+        ResolvedUploadRect rect{};
+        if (!texture || !ResolveUploadRect(width, height, rgba, region, rect))
+        {
+            return;
+        }
+        const SDL_Rect dst{rect.x, rect.y, rect.w, rect.h};
+        const auto offset = static_cast<std::size_t>(rect.y) * rect.stride_bytes +
+                            static_cast<std::size_t>(rect.x) * kRgbaBytesPerPixel;
+        if (!SDL_UpdateTexture(static_cast<SDL_Texture*>(texture.value), &dst, rgba.data() + offset,
+                               static_cast<int>(rect.stride_bytes)))
+        {
+            core::Log::Error("ui2d", "SDL_UpdateTexture: {}", SDL_GetError());
+        }
+    }
+
+    void Prepare(CommandBufferHandle, std::span<const UI2dVertex> vertices,
+                 std::span<const std::uint32_t> indices) override
+    {
+        m_vertices = vertices;
+        m_indices = indices;
+    }
+
+    void Render(CommandBufferHandle, RenderPassHandle, float display_w, float display_h, float fb_w,
+                float fb_h, std::span<const UI2dDrawCmd> commands) override
+    {
+        if (commands.empty() || !m_renderer || display_w <= 0.0F || display_h <= 0.0F)
+        {
+            return;
+        }
+        const float sx = fb_w / display_w;
+        const float sy = fb_h / display_h;
+        m_draw.clear();
+        m_draw.reserve(m_vertices.size());
+        for (const auto& v : m_vertices)
+        {
+            constexpr auto channel = [](std::uint32_t c)
+            { return static_cast<float>(c & 0xFFU) / 255.0F; };
+            m_draw.push_back({{v.x * sx, v.y * sy},
+                              {channel(v.col), channel(v.col >> 8U), channel(v.col >> 16U),
+                               channel(v.col >> 24U)},
+                              {v.u, v.v}});
+        }
+        for (const auto& cmd : commands)
+        {
+            SDL_Rect clip{};
+            if (cmd.elem_count > 0U && cmd.vtx_offset < m_draw.size() &&
+                ComputeScissor(cmd, sx, sy, static_cast<int>(fb_w), static_cast<int>(fb_h), clip))
+            {
+                Draw(cmd, clip);
+            }
+        }
+        SDL_SetRenderClipRect(m_renderer, nullptr);
+        SDL_SetRenderTextureAddressMode(m_renderer, SDL_TEXTURE_ADDRESS_AUTO,
+                                        SDL_TEXTURE_ADDRESS_AUTO);
+    }
+
+private:
+    void Draw(const UI2dDrawCmd& cmd, const SDL_Rect& clip)
+    {
+        SDL_SetRenderClipRect(m_renderer, &clip);
+        auto* texture = static_cast<SDL_Texture*>(cmd.texture.value);
+        const auto blend = cmd.blend == UI2dBlendMode::Premultiplied
+                               ? SDL_BLENDMODE_BLEND_PREMULTIPLIED
+                               : SDL_BLENDMODE_BLEND;
+        if (texture)
+        {
+            const auto address = cmd.repeat ? SDL_TEXTURE_ADDRESS_WRAP : SDL_TEXTURE_ADDRESS_CLAMP;
+            SDL_SetRenderTextureAddressMode(m_renderer, address, address);
+            SDL_SetTextureBlendMode(texture, blend);
+            SDL_SetTextureScaleMode(texture, cmd.filter == UITexFilter::Linear
+                                                 ? SDL_SCALEMODE_LINEAR
+                                                 : SDL_SCALEMODE_NEAREST);
+        }
+        else
+        {
+            SDL_SetRenderDrawBlendMode(m_renderer, blend);
+        }
+        const auto* v = m_draw.data() + cmd.vtx_offset;
+        constexpr int stride = sizeof(SDL_Vertex);
+        if (!SDL_RenderGeometryRaw(m_renderer, texture, &v->position.x, stride, &v->color, stride,
+                                   &v->tex_coord.x, stride,
+                                   static_cast<int>(m_draw.size() - cmd.vtx_offset),
+                                   m_indices.data() + cmd.idx_offset,
+                                   static_cast<int>(cmd.elem_count), sizeof(std::uint32_t)))
+        {
+            core::Log::Error("ui2d", "SDL_RenderGeometryRaw: {}", SDL_GetError());
+        }
+    }
+
+    SDL_Renderer* m_renderer = nullptr;
+    std::span<const UI2dVertex> m_vertices;
+    std::span<const std::uint32_t> m_indices;
+    std::vector<SDL_Vertex> m_draw;
+};
 
 } // namespace
 
@@ -655,3 +786,24 @@ void UI2dBatcher::Render(CommandBufferHandle cmd_handle, RenderPassHandle pass_h
 }
 
 } // namespace platform::gfx
+
+namespace platform
+{
+std::unique_ptr<gfx::IUi2dRenderer> CreateUi2dRenderer()
+{
+    return std::make_unique<gfx::UI2dBatcher>();
+}
+
+std::unique_ptr<gfx::IUi2dRenderer> OpenUi2dRenderer(GpuDeviceHandle device,
+                                                     TextureFormat color_format)
+{
+    auto renderer = device.kind == GpuDeviceHandle::Kind::Renderer2D
+                        ? std::make_unique<gfx::Renderer2d>()
+                        : CreateUi2dRenderer();
+    if (!renderer->Init(device, color_format))
+    {
+        return {};
+    }
+    return renderer;
+}
+} // namespace platform

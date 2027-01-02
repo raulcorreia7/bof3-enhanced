@@ -5,11 +5,11 @@
     <dimen name="card_gap">14dp</dimen>
     <dimen name="card_padding">16dp</dimen>
     <dimen name="card_padding_lg">18dp</dimen>
-    <dimen name="card_radius">16dp</dimen>
-    <dimen name="tile_radius">10dp</dimen>
-    <dimen name="btn_radius">14dp</dimen>
-    <dimen name="btn_radius_sm">12dp</dimen>
-    <dimen name="pill_radius">20dp</dimen>
+    <dimen name="card_radius">6dp</dimen>
+    <dimen name="tile_radius">4dp</dimen>
+    <dimen name="btn_radius">6dp</dimen>
+    <dimen name="btn_radius_sm">5dp</dimen>
+    <dimen name="pill_radius">4dp</dimen>
     <dimen name="progress_radius">6dp</dimen>
     <dimen name="progress_height">10dp</dimen>
     <dimen name="emblem_size">56dp</dimen>
@@ -20,6 +20,6 @@
     <dimen name="text_btn_primary">16sp</dimen>
     <dimen name="text_btn_secondary">14sp</dimen>
     <dimen name="text_heading">15sp</dimen>
-    <dimen name="text_body">13sp</dimen>
+    <dimen name="text_body">14sp</dimen>
     <dimen name="text_label">12sp</dimen>
 </resources>

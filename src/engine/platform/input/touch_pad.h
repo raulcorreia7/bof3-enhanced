@@ -67,6 +67,8 @@ struct TouchLayout
     {
         return rects[static_cast<std::size_t>(control)];
     }
+
+    [[nodiscard]] core::math::Rect ButtonFace(TouchControl control) const noexcept;
 };
 
 struct TouchPointer
@@ -86,9 +88,10 @@ public:
     [[nodiscard]] bool FingerDown(std::uint64_t id, core::math::Vec2 position) noexcept;
     void FingerMove(std::uint64_t id, core::math::Vec2 position) noexcept;
     void FingerUp(std::uint64_t id) noexcept;
+    void FingerCancel(std::uint64_t id) noexcept;
     void ReleaseAll() noexcept;
     void Latch() noexcept;
-    void SetGamepadConnected(bool connected) noexcept;
+    void SetGamepadActive(bool active) noexcept;
     void SetExternalKeyboardMouseActive(bool active) noexcept;
 
     void SetStickMode(TouchStickMode mode) noexcept { m_stick_mode = mode; }
@@ -112,8 +115,6 @@ public:
         return m_base_opacity * m_pad_fade * m_idle_dim;
     }
 
-    [[nodiscard]] bool GamepadConnected() const noexcept { return m_gamepad; }
-
     [[nodiscard]] bool ExternalInputHidden() const noexcept
     {
         return m_visibility == TouchVisibilityState::HiddenByExternalInput;
@@ -135,7 +136,7 @@ public:
 
     [[nodiscard]] bool MenuHeld() const noexcept { return m_menu_held; }
 
-    [[nodiscard]] const psx::PadDeviceState& State() const noexcept { return m_held; }
+    [[nodiscard]] const psx::PadDeviceState& State() const noexcept { return m_state; }
 
     [[nodiscard]] const TouchLayout& Layout() const noexcept { return m_layout; }
 
@@ -146,10 +147,13 @@ private:
     {
         std::uint64_t id = 0U;
         TouchControl control = TouchControl::Count;
+        bool sampled = false;
         core::math::Vec2 position{};
     };
 
     [[nodiscard]] bool TakeFinger(std::uint64_t id, core::math::Vec2 position) noexcept;
+    [[nodiscard]] Finger* FindFinger(std::uint64_t id) noexcept;
+    void EndFinger(std::uint64_t id, bool canceled) noexcept;
     void SyncVisibilityState() noexcept;
     void ReleaseControls() noexcept;
     void Rebuild() noexcept;
@@ -162,7 +166,8 @@ private:
     TouchPointer m_pointer{};
     TouchPointer m_latched{};
     psx::PadDeviceState m_state{};
-    psx::PadDeviceState m_held{};
+    std::array<bool, kTouchControlCount> m_taps{};
+    core::math::Vec2 m_tap_position{};
     core::math::Vec2 m_stick_offset{};
     TouchStickMode m_stick_mode = TouchStickMode::DPad;
     float m_base_opacity = kDefaultOpacity;
@@ -171,7 +176,7 @@ private:
     float m_idle_dim = 1.0F;
     bool m_auto_dim = true;
     std::uint32_t m_prev_active_mask = 0U;
-    bool m_tactile_pulse = false;
+    std::uint32_t m_pending_pulses = 0U;
     bool m_menu_held = false;
     bool m_user_hidden = false;
     bool m_external_kbd_mouse = false;

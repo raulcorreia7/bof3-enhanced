@@ -166,11 +166,13 @@ float2 ComputeFilterFrac(float2 p, float2 base, uint texFilter, float2 dudv, boo
         float2 sharpness = clamp(float2(0.5, 0.5) / footprint, float2(1.0, 1.0), float2(16.0, 16.0));
         return clamp((f - 0.5) * sharpness + 0.5, float2(0.0, 0.0), float2(1.0, 1.0));
     }
-    if (texFilter == 3u)
+    if (texFilter >= 3u)
     {
         float2 seam = base + float2(0.5, 0.5);
-        return clamp((p - seam) / max(dudv, float2(1.0 / 64.0, 1.0 / 64.0)) + float2(0.5, 0.5),
-                     float2(0.0, 0.0), float2(1.0, 1.0));
+        float2 coverage = saturate((p - seam) / max(dudv, 1.0 / 64.0) + 0.5);
+        // Ease into a moving edge without widening its footprint or mixing
+        // neighboring colors on an aligned sprite.
+        return texFilter == 4u ? smoothstep(0.0, 1.0, coverage) : coverage;
     }
     return f;
 }
@@ -310,7 +312,7 @@ float4 scaledTerrain<let direct : bool>(
     return float4(applySmartCas(filtered, b, d, f, h), outAlpha);
 }
 
-void computeAnisoAxis(float2 dx, float2 dy, float maxFootprint, bool bounded,
+void computeAnisoAxis(float2 dx, float2 dy, float maxFootprint,
                       out float2 major, out int taps)
 {
     float len2X = dot(dx, dx);
@@ -319,24 +321,12 @@ void computeAnisoAxis(float2 dx, float2 dy, float maxFootprint, bool bounded,
     major = xMajor ? dx : dy;
     float majorLen = sqrt(xMajor ? len2X : len2Y);
     float minorLen = sqrt(xMajor ? len2Y : len2X);
-    // The original footprint belongs to the Vanilla scene even with Smart Terrain on.
-    if (!bounded)
-    {
-        if (majorLen > maxFootprint)
-        {
-            major *= maxFootprint / majorLen;
-            majorLen = maxFootprint;
-        }
-        float ratio = majorLen > 0.25 ? clamp(majorLen / max(minorLen, 0.25), 1.0, 8.0) : 1.0;
-        taps = clamp(int(ceil(ratio)), 1, 8);
-        return;
-    }
-    // One bilinear footprint covers magnification. Constrain the span along
-    // with the tap count so a handheld cap cannot leave holes between samples.
+    // Lighting must not move the underlying palette samples. Constrain the
+    // span alongside the tap count on low-power devices to avoid gaps.
     bool lowPower = (fragUbo.fragCtrl.z & (1u << 21u)) != 0u;
     float maxTaps = lowPower ? 4.0 : 8.0;
-    float width = max(minorLen, 1.0);
-    float span = min(maxFootprint, maxTaps * width);
+    float width = max(minorLen, lowPower ? 1.0 : 0.25);
+    float span = lowPower ? min(maxFootprint, maxTaps * width) : maxFootprint;
     if (majorLen > span)
     {
         major *= span / majorLen;
@@ -434,8 +424,9 @@ bool continuesInk(float4 a, float4 b)
 bool samplePixelArtSmooth<let hd : bool>(PsxVertOut v, TexelBounds bounds, int scale, int shift,
                                          float2 subUv, float2 footprint, uint level, bool isSemiTrans,
                                          bool brightmap, bool details, inout float4 texColor,
-                                         inout float3 emissive)
+                                         inout float3 emissive, out bool reconstructed)
 {
+    reconstructed = false;
     float radius = pixelSmoothRadius(level);
     float aa = clamp(max(footprint.x, footprint.y) * 0.65, 0.02, 0.22);
     float2 cornerUv = min(subUv, 1.0 - subUv);
@@ -512,6 +503,7 @@ bool samplePixelArtSmooth<let hd : bool>(PsxVertOut v, TexelBounds bounds, int s
             return true;
     }
     float weight = applyCornerBlend(texColor, centerOpaque, a, b, dCorner, radius, aa);
+    reconstructed = true;
     if (brightmap)
         emissive = lerp(emissive, 0.5 * (emA + emB), weight);
     return true;
@@ -677,23 +669,38 @@ float4 main(
         bool isSmart = texPolicy == 3u;
         bool details = (fragUbo.fragCtrl.z & (1u << 20u)) != 0u;
         bool isSmartTerrain = isSmart && isPoly && !isSpriteQuad && !isOverlay && !isSemiTrans;
-        uint effectiveFilter = isSmart && !isSmartTerrain ? 3u : texFilter;
         bool spriteCell = (v.tpage & kTpageSpriteCell) != 0u;
         bool polygon = isPoly && !((details || spriteCell) && isSpriteQuad);
+        bool sprite = !polygon && !isOverlay && all(v.texWindow.xy == 255u);
+        // Smart selects terrain reconstruction. It must not replace the chosen
+        // sampler on world cells, or treat the font page as character art.
+        const uint kPageMask = 31u;
+        const uint kFontPage = 15u;
+        bool worldCell = sprite && spriteCell && (!isSmart || (v.tpage & kPageMask) != kFontPage);
+        uint effectiveFilter = isSmart && !isSmartTerrain && !worldCell ? 3u : texFilter;
+        if (worldCell && (fragUbo.fragCtrl.z & (1u << 29u)) != 0u)
+            effectiveFilter = 4u;
         bool policyMatch = (texPolicy == 0u) || (texPolicy == 1u && polygon) ||
                            (texPolicy == 2u && !polygon) || isSmart;
-        bool useTexFilter = policyMatch && (effectiveFilter != 0u);
+        bool useTexFilter = policyMatch && effectiveFilter != 0u && !isSmartTerrain;
         // TexturePolicyApplies uses the same sprite classification on the host.
         // Authored and MMPX texels need no second reconstruction at their native scale.
         float pixelFootprint = max(uvFwidth.x, uvFwidth.y) * float(1u << texScaleShift);
         bool magnifiedSprite = !polygon && !isOverlay && fragUbo.fragCtrl.w > 1u && pixelFootprint < 0.999;
+        bool glass = int(round(v.vertexColor.a * 255.0)) == kLightGlassAlpha;
+        bool protectInk = (details && !glass) || worldCell;
         bool usePixelSmooth = policyMatch && pixelSmooth > 0u && !isOverlay &&
-                              (!details || magnifiedSprite);
+                              (!protectInk || magnifiedSprite);
         float rscale = float(max(fragUbo.fragCtrl.w, 1u));
         float uvBias = fragUbo.fragCtrl.w > 1u ? (1.0 / 4096.0) : (1.0 / 512.0);
         float2 stableUV = v.rawUV + float2(uvBias, uvBias);
         static const uint kCellFlags = 0x20000u | 0x40000u;
-        if ((v.tpage & kCellFlags) != 0u)
+        // A composed pose uses one local canvas even when adjacent cells
+        // come from different rows, pages, or mirrored UV ranges.
+        bool pose = spriteArt() && generated;
+        if (pose)
+            v.uvBounds = int4(0, 0, fragUbo.texScaleRect.zw - 1);
+        else if ((v.tpage & kCellFlags) != 0u)
             stableUV = resolveAuxStableUV(v, details && !isOverlay);
         else if (isPoly)
         {
@@ -703,9 +710,8 @@ float4 main(
         // A cell has no knowledge of the ink on the other side of a join.
         // Generated pixels and filtered CLUT taps must agree with nearest
         // coverage on that outer texel. Replacement artwork owns its edges.
-        bool sprite = !polygon && !isOverlay && all(v.texWindow.xy == 255u);
         bool nativeBorder = false;
-        if (spriteCell && sprite && (generated || texScaleShift == 0u))
+        if (!pose && spriteCell && sprite && (generated || texScaleShift == 0u))
         {
             int2 texel = int2(floor(stableUV));
             if (generated)
@@ -723,7 +729,7 @@ float4 main(
             int upShift = int(texScaleShift);
             int upScale = 1 << upShift;
             float upScaleF = float(upScale);
-            float2 upCenterUV = (isPoly || fragUbo.fragCtrl.w > 1u)
+            float2 upCenterUV = (isPoly || pose || fragUbo.fragCtrl.w > 1u)
                 ? stableUV
                 : (v.rawUV + float2(0.5 / rscale + 1.0 / 512.0, 0.5 / rscale + 1.0 / 512.0));
             int2 nearestUp = int2(floor(upCenterUV * upScaleF));
@@ -745,7 +751,7 @@ float4 main(
                 float2 major;
                 int taps;
                 computeAnisoAxis(uvDx * upScaleF, uvDy * upScaleF, 8.0 * upScaleF,
-                                 details, major, taps);
+                                 major, taps);
                 if (!filterEmission && !packedMask && all(v.texWindow == uint4(255, 255, 0, 0)))
                     texColor = scaledTerrain<true>(
                         v, ub, upScale, upShift, upUv, major, taps, details, false, texColor, emissive);
@@ -757,14 +763,21 @@ float4 main(
             }
             else if (usePixelSmooth)
             {
+                bool reconstructed;
                 float2 subUv = clamp(upCenterUV * upScaleF - float2(refUp), float2(0.0, 0.0), float2(1.0, 1.0));
                 if (!samplePixelArtSmooth<true>(v, ub, upScale, upShift, subUv, uvFwidth * upScaleF,
-                                                pixelSmooth, isSemiTrans, brightmap, details, texColor, emissive))
+                                                pixelSmooth, isSemiTrans, brightmap, protectInk,
+                                                texColor, emissive, reconstructed))
                 {
                     discard;
                 }
+                useTexFilter = useTexFilter && worldCell && !reconstructed;
             }
-            else if (useTexFilter)
+            else if (!useTexFilter && !isTexelOpaque(texColor))
+            {
+                discard;
+            }
+            if (useTexFilter)
             {
                 float2 upFilterUV = upCenterUV * upScaleF - float2(0.5, 0.5);
                 int2 baseUp = int2(floor(upFilterUV));
@@ -802,10 +815,6 @@ float4 main(
                     }
                 }
             }
-            else if (!isTexelOpaque(texColor))
-            {
-                discard;
-            }
         }
         else
         {
@@ -814,6 +823,7 @@ float4 main(
             int2 refCoord = clamp(nearestCoord, v.uvBounds.xy, v.uvBounds.zw);
             if (nativeBorder)
             {
+                useTexFilter = false;
                 if (!isTexelOpaque(texColor))
                     discard;
                 if (fragUbo.brightmapKeys.x >= 0)
@@ -828,7 +838,7 @@ float4 main(
                 float2 filterUV = stableUV - float2(0.5 + 1.0 / 4096.0, 0.5 + 1.0 / 4096.0);
                 float2 major;
                 int taps;
-                computeAnisoAxis(uvDx, uvDy, 8.0, details, major, taps);
+                computeAnisoAxis(uvDx, uvDy, 8.0, major, taps);
                 float3 accum = float3(0.0, 0.0, 0.0);
                 float stpAccum = 0.0;
                 float covSum = 0.0;
@@ -861,15 +871,21 @@ float4 main(
             }
             else if (usePixelSmooth)
             {
+                bool reconstructed;
                 float2 subUv = clamp(stableUV - float2(refCoord), float2(0.0, 0.0), float2(1.0, 1.0));
                 TexelBounds bounds = makeTexelBounds(v, refCoord, 1);
                 if (!samplePixelArtSmooth<false>(v, bounds, 1, 0, subUv, uvFwidth, pixelSmooth,
-                                                 isSemiTrans, false, details, texColor, emissive))
+                                                 isSemiTrans, false, protectInk, texColor, emissive, reconstructed))
                 {
                     discard;
                 }
+                useTexFilter = useTexFilter && worldCell && !reconstructed;
             }
-            else if (useTexFilter)
+            else if (!useTexFilter && !isTexelOpaque(texColor))
+            {
+                discard;
+            }
+            if (useTexFilter)
             {
                 float2 filterUV = (isPoly || fragUbo.fragCtrl.w > 1u)
                     ? (stableUV - float2(0.5 + 1.0 / 4096.0, 0.5 + 1.0 / 4096.0))
@@ -901,10 +917,6 @@ float4 main(
                         discard;
                     }
                 }
-            }
-            else if (!isTexelOpaque(texColor))
-            {
-                discard;
             }
         }
     }

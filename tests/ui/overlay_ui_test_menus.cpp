@@ -678,6 +678,7 @@ TEST_CASE("Live preview runs the scene and compares display changes without comm
         gui.End();
     };
     CHECK(controller.IsPaused());
+    ui::detail::NavigateMenuPage(ov, "display", "preview.toggle");
     step(kOk);
     CHECK_FALSE(controller.IsPaused());
     CHECK(ov.display_before.has_value());
@@ -1169,19 +1170,29 @@ void CheckRenderingChoicesScroll(const ui::Canvas& canvas, OverlayState& ov)
     CheckChoiceRowFullScroll(canvas, ov, "Motion Smoothing", 4U);
 }
 
+void CheckDisplayRootByPad(const ui::Canvas& canvas, OverlayState& ov, ui::Model& model)
+{
+    ui::detail::BuildMenuModel(ov, model);
+    const auto& rows = model[kTabDisplay].rows;
+    CHECK((!rows.empty() && rows.front().id == "video.look_preset" &&
+           rows.front().label == "Look Preset"));
+    CHECK(!HasRowLabel(model[kTabDisplay], "Screen Scaling"));
+    FocusRowByPad(canvas, ov, kTabDisplay, "Advanced");
+    StepMenuPad(canvas, ov, kOk);
+    ui::detail::BuildMenuModel(ov, model);
+    for (const auto* label :
+         {"Screen Scaling", "Viewport (Widescreen)", "Color & HDR", "VSync",
+          "Rendering & Anti-Aliasing", "Atmosphere & Lighting", "HUD & Overlays"})
+    {
+        CHECK_MSG(HasRowLabel(model[kTabDisplay], label), label);
+    }
+}
+
 void CheckDisplayAndAudioDevicePad(const ui::Canvas& canvas, OverlayState& ov, Settings& settings)
 {
     ui::Model model;
     InitManualTabs(model);
-    ui::detail::BuildMenuModel(ov, model);
-    CHECK(HasRowLabel(model[kTabDisplay], "Look Preset"));
-    CHECK(HasRowLabel(model[kTabDisplay], "Screen Scaling"));
-    CHECK(HasRowLabel(model[kTabDisplay], "Viewport (Widescreen)"));
-    CHECK(HasRowLabel(model[kTabDisplay], "Color & HDR"));
-    CHECK(HasRowLabel(model[kTabDisplay], "VSync"));
-    CHECK(HasRowLabel(model[kTabDisplay], "Rendering & Anti-Aliasing"));
-    CHECK(HasRowLabel(model[kTabDisplay], "Atmosphere & Lighting"));
-    CHECK(HasRowLabel(model[kTabDisplay], "HUD & Overlays"));
+    CheckDisplayRootByPad(canvas, ov, model);
     const auto has_sub = [&model](std::string_view label)
     {
         return std::ranges::any_of(model.sub_rows,
@@ -1195,10 +1206,11 @@ void CheckDisplayAndAudioDevicePad(const ui::Canvas& canvas, OverlayState& ov, S
     CHECK(HasRowLabel(model[kTabDisplay], "Frame Limit"));
     CHECK(has_sub("Edge Smoothing"));
     CHECK(has_sub("Display Effect"));
-    CHECK((has_sub("Texture Filter") && has_sub("Texture Policy") && has_sub("Motion Smoothing")));
-    ov.menu.expanders["display.rendering:advanced"] = true;
+    CHECK((has_sub("Texture Filter") && !has_sub("Texture Policy") && has_sub("Motion Smoothing")));
+    FocusSubRowByPad(canvas, ov, "Advanced");
+    StepMenuPad(canvas, ov, kOk);
     ui::detail::BuildMenuModel(ov, model);
-    CHECK((has_sub("Output Filter") && has_sub("Precise Geometry")));
+    CHECK((has_sub("Output Filter") && has_sub("Precise Geometry") && has_sub("Texture Policy")));
     settings.texture_scale = 0;
     ui::detail::BuildMenuModel(ov, model);
     CHECK(!has_sub("Texture Policy"));
@@ -1211,9 +1223,17 @@ void CheckDisplayAndAudioDevicePad(const ui::Canvas& canvas, OverlayState& ov, S
     FocusRowByPad(canvas, ov, kTabDisplay, "Atmosphere & Lighting");
     StepMenuPad(canvas, ov, kOk);
     ui::detail::BuildMenuModel(ov, model);
+    CHECK((has_sub("Scene Preset") && !has_sub("Radiance Cascades")));
+    CHECK(!has_sub("Diorama Details"));
+    FocusSubRowByPad(canvas, ov, "Color & Surfaces");
+    StepMenuPad(canvas, ov, kOk);
+    ui::detail::BuildMenuModel(ov, model);
+    CHECK(has_sub("Diorama Details"));
+    FocusSubRowByPad(canvas, ov, "Lighting & Shadows");
+    StepMenuPad(canvas, ov, kOk);
+    ui::detail::BuildMenuModel(ov, model);
     CHECK((has_sub("Scene Preset") && has_sub("Radiance Cascades")));
     settings.radiance_cascades = 0;
-    ov.menu.expanders["display.atmosphere:advanced"] = true;
     ui::detail::BuildMenuModel(ov, model);
     CHECK(!has_sub("Light Intensity"));
     settings.radiance_cascades = 1;
@@ -1594,7 +1614,8 @@ void CheckPadOnlyTabRows(OverlayState& ov)
     CHECK(HasRowLabel(model[kTabGameplay], "Fast-Forward Speed"));
     CHECK(HasRowLabel(model[kTabGameplay], "Message Speed"));
     CHECK(HasRowLabel(model[kTabGameplay], "Reset Gameplay Settings"));
-    CHECK(HasRowLabel(model[kTabDisplay], "Screen Scaling"));
+    CHECK(HasRowLabel(model[kTabDisplay], "Advanced"));
+    CHECK(HasRowLabel(model[kTabDisplay], "Frame Limit"));
     ui::detail::BuildMenuModel(ov, model);
     CHECK(model.tab_count == 6);
     for (int t = 0; t < model.tab_count; ++t)

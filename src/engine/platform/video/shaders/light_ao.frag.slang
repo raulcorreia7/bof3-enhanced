@@ -40,6 +40,8 @@ cbuffer LightAoModUbo
     float4 traceParams;
     float4 localPosZR[3];
     float4 localParams[3];
+    float4 groundAxisCount;
+    float4 fieldCasters[16];
 };
 
 static const float kLegacyDarkGateLo = 0.04;
@@ -57,13 +59,74 @@ struct LightAoOut
     float4 lightVis : SV_Target1;
 };
 
+struct ShadowSample
+{
+    float4 blocked;
+    float2 dir;
+    float2 spriteCast;
+    float strength;
+    float shadowLen;
+    float silhouette;
+};
+
+ShadowSample traceShadows(ShadowTraceParams cfg, float3 receiver, float tag, int budget,
+                          bool wantVisibility, bool casting, bool projectedActors, bool water)
+{
+    ShadowSample result = {};
+    int count = casting && projectedActors && params.y > 0.0 ? min(int(groundAxisCount.w), 16) : 0;
+    // The receiver and the nearby billboard anchors use the same light rays.
+    // The visibility of the source at the feet steers the entire silhouette.
+    for (int i = 0; i <= count; ++i)
+    {
+        float4 pose = float4(receiver, 0.0);
+        float2 extent = float2(0.0);
+        if (i > 0)
+        {
+            pose = fieldCasters[i - 1];
+            // The mask extends at most two taps beyond the owning cells.
+            float packed = pose.w / 256.0;
+            extent = float2(floor(packed), frac(packed) * 256.0) + 2.0;
+            if (any(abs(receiver.xy - pose.xy) > 2.0 * (extent.x + extent.y)))
+                continue;
+        }
+        float3 steering = float3(0.0);
+        if (wantVisibility && (i == 0 || cfg.traceParams.x > 0.5))
+        {
+            float4 blocked = evalLightBlockers(cfg, scene, mask, texDepth, pose.xy, pose.z,
+                                                i == 0 ? tag : 1.0, budget, water, steering);
+            if (i == 0)
+                result.blocked = blocked;
+        }
+        if (!casting)
+            break;
+        float strength, shadowLen;
+        float3 spriteCast;
+        float2 dir = evalShadowDirection(cfg, radiance, cones, pose.xy, pose.z, int(params.w),
+                                         projectedActors, steering, strength, shadowLen, spriteCast);
+        if (i == 0)
+        {
+            result.dir = dir;
+            result.spriteCast = spriteCast.xy;
+            result.strength = strength;
+            result.shadowLen = shadowLen;
+            continue;
+        }
+        float coverage = evalFieldCaster(cfg, mask, texDepth, receiver.xy, receiver.z, pose,
+                                         extent, spriteCast, strength);
+        if (!shadowHasKey(cfg))
+            coverage *= lerp(kIndoorSilhouetteMin, kIndoorSilhouetteMax, strength);
+        result.silhouette = max(result.silhouette, coverage);
+    }
+    return result;
+}
+
 [shader("fragment")]
 LightAoOut main(FragmentInput input)
 {
     int lightFlags = int(shadowParams.w + 0.5);
     bool details = (lightFlags & 1) != 0;
-    bool modernShadows = (lightFlags & 3) != 0;
-    bool modernLighting = (lightFlags & 5) != 0;
+    bool modernShadows = (lightFlags & 2) != 0;
+    bool modernLighting = (lightFlags & 4) != 0;
 
     ShadowTraceParams cfg;
     cfg.srcRect = srcRect;
@@ -80,6 +143,7 @@ LightAoOut main(FragmentInput input)
     cfg.traceParams = traceParams;
     cfg.localPosZR = localPosZR;
     cfg.localParams = localParams;
+    cfg.groundAxis = groundAxisCount.xyz;
     cfg.details = details;
     cfg.modernShadows = modernShadows;
     cfg.modernLighting = modernLighting;
@@ -130,50 +194,46 @@ LightAoOut main(FragmentInput input)
     float centerDepth = shadowMapParams.y > 0.5 ? sampleViewDepth(texDepth, maskRect, p) : 0.0;
     if (deck && centerDepth > 0.0)
     {
-        float2 incline = planeGradient(texDepth, maskRect, p, centerDepth, 1.0) * viewParams.z;
-        wantGroundShadow = fade > 0.0 && incline.y < -0.5 && abs(incline.x) < -incline.y;
+        float2 slope = planeGradient(texDepth, maskRect, p, centerDepth);
+        wantGroundShadow = fade > 0.0 && deckReceiver(slope, viewParams.z);
     }
 
     float shadow = 0.0;
-    float2 dir = float2(0.0, 0.0);
-    float silhouette = 0.0;
     float2 maskToSrc = srcRect.zw / max(maskRect.zw, float2(1.0, 1.0));
     float3 base = wantGroundShadow ? sampleSceneColorAt(scene, srcRect, p, maskToSrc)
                                    : float3(0.0, 0.0, 0.0);
     bool water = wantGroundShadow && volume.w < -0.5 && isWaveSurface(material.a, base);
-    float3 steeringBlockers = float3(0.0, 0.0, 0.0);
-    float4 blocked = float4(0.0, 0.0, 0.0, 0.0);
-    if (wantVisibility)
-        blocked = evalLightBlockers(cfg, scene, mask, texDepth, p, centerDepth, material.a, budget,
-                                    water, steeringBlockers);
+    bool projectedActors = modernShadows && all(maskRect.zw >= 2.0) &&
+                           (!shadowHasKey(cfg) || viewParams.w <= 0.5 || keyDirRadius.y < -0.10);
+    bool receiver = viewParams.w <= 0.5 || centerDepth > 0.0;
+    float baseLuma = luma709(base);
+    float darkGate = modernShadows ? smoothstep(kModernDarkGateLo, kModernDarkGateHi, baseLuma)
+                                   : smoothstep(kLegacyDarkGateLo, kLegacyDarkGateHi, baseLuma);
+    bool casting = wantGroundShadow && cast > 0.0 && (modernShadows || darkGate > 0.0) && receiver;
+    ShadowSample ray = traceShadows(cfg, float3(p, centerDepth), material.a, budget,
+                                    wantVisibility, casting, projectedActors, water);
+    float silhouette = ray.silhouette;
 
     if (wantGroundShadow)
     {
-        float baseLuma = luma709(base);
-        float darkGate = modernShadows ? smoothstep(kModernDarkGateLo, kModernDarkGateHi, baseLuma)
-                                       : smoothstep(kLegacyDarkGateLo, kLegacyDarkGateHi, baseLuma);
-        bool receiver = viewParams.w <= 0.5 || centerDepth > 0.0;
-        if (cast > 0.0 && (modernShadows || darkGate > 0.0) && receiver)
+        if (casting)
         {
-            bool projectedActors = modernShadows && all(maskRect.zw >= 2.0) &&
-                                   (!shadowHasKey(cfg) || viewParams.w <= 0.5 ||
-                                    keyDirRadius.y < -0.10);
-            float strength, shadowLen;
-            float2 spriteCast;
-            dir = evalShadowDirection(cfg, radiance, cones, p, centerDepth, flags, projectedActors,
-                                      steeringBlockers, strength, shadowLen, spriteCast);
             float actorShadow = 0.0;
             if (params.y > 0.0)
             {
-                float2 hit = evalContactShadow(cfg, mask, texDepth, p, centerDepth, flags, dir,
-                                               strength, shadowLen, budget, projectedActors);
+                float2 hit = evalContactShadow(cfg, mask, texDepth, p, centerDepth, flags, ray.dir,
+                                               ray.strength, ray.shadowLen, budget, projectedActors);
                 shadow = deck ? 0.0 : (projectedActors ? hit.y : max(hit.x, hit.y));
                 if (projectedActors)
                 {
-                    silhouette = evalProjectedSprite(cfg, mask, texDepth, p, spriteCast,
-                                                     centerDepth, strength);
-                    if (!shadowHasKey(cfg))
-                        silhouette *= lerp(kIndoorSilhouetteMin, kIndoorSilhouetteMax, strength);
+                    if (groundAxisCount.w <= 0.0)
+                    {
+                        silhouette = evalProjectedSprite(cfg, mask, texDepth, p, ray.spriteCast,
+                                                         centerDepth, ray.strength);
+                        if (!shadowHasKey(cfg))
+                            silhouette *= lerp(kIndoorSilhouetteMin, kIndoorSilhouetteMax,
+                                               ray.strength);
+                    }
                     float density = (flags & 1) != 0 ? kProjectedShadowLongDensity
                                                      : kProjectedShadowShortDensity;
                     float coverage = max(hit.x, silhouette * density);
@@ -187,8 +247,8 @@ LightAoOut main(FragmentInput input)
             }
             if (!deck && umbra && shadowHasKey(cfg) && !(wantVisibility && centerDepth > 0.0))
                 shadow = max(shadow, evalRaymarchUmbra(cfg, scene, mask, texDepth, p, centerDepth,
-                                                       dir, shadowLen, budget, projectedActors,
-                                                       water));
+                                                       ray.dir, ray.shadowLen, budget,
+                                                       projectedActors, water));
             shadow = max(shadow * cast * darkGate, actorShadow);
             if (modernShadows)
                 shadow = castOpacity(shadow, baseLuma);
@@ -209,7 +269,7 @@ LightAoOut main(FragmentInput input)
     }
 
     if (wantVisibility)
-        result.lightVis = evalLightVisibility(cfg, blocked, p, centerDepth, cast, fade, dir,
+        result.lightVis = evalLightVisibility(cfg, ray.blocked, p, centerDepth, cast, fade, ray.dir,
                                               silhouette);
 
     float3 shaftLight = float3(0.0, 0.0, 0.0);

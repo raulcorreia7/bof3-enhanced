@@ -1,34 +1,48 @@
 import post_common;
 import color_space;
+import material_crystal_lava;
 
 [[vk::binding(1, 2)]]
 Sampler2D texCoverage;
+
+float edgeLuma(bool glass, float3 rgb)
+{
+    return luma601(glass ? paintedRgb(sceneRgb(rgb)) : rgb);
+}
+
+float probeLuma(PostBounds b, float2 pos, bool glass)
+{
+    if (glass)
+        return luma601(sampleFacet(texSrc, pos, b.minTexel, b.maxTexel));
+    return luma601(SampleClampedPos(b, pos));
+}
 
 [shader("fragment")]
 float4 main([[vk::location(0)]] float2 vUv : TEXCOORD0) : SV_Target0
 {
     PostBounds b = ComputePostBounds(vUv);
 
-    float3 rgbM = SampleClamped(b, float2(0.0, 0.0));
-    float lumaM = luma601(rgbM);
-    float lumaN = luma601(SampleClamped(b, float2( 0.0, -1.0)));
-    float lumaS = luma601(SampleClamped(b, float2( 0.0,  1.0)));
-    float lumaW = luma601(SampleClamped(b, float2(-1.0,  0.0)));
-    float lumaE = luma601(SampleClamped(b, float2( 1.0,  0.0)));
+    float4 center = SamplePaint(b);
+    bool glass = center.a < 0.0;
+    float lumaM = edgeLuma(glass, center.rgb);
+    float lumaN = edgeLuma(glass, SampleClamped(b, float2( 0.0, -1.0)));
+    float lumaS = edgeLuma(glass, SampleClamped(b, float2( 0.0,  1.0)));
+    float lumaW = edgeLuma(glass, SampleClamped(b, float2(-1.0,  0.0)));
+    float lumaE = edgeLuma(glass, SampleClamped(b, float2( 1.0,  0.0)));
 
     float lumaMin = min(lumaM, min(min(lumaN, lumaS), min(lumaW, lumaE)));
     float lumaMax = max(lumaM, max(max(lumaN, lumaS), max(lumaW, lumaE)));
     float lumaRange = lumaMax - lumaMin;
 
-    if (lumaRange < max(0.0312, lumaMax * 0.125) || !terrainFootprint(texCoverage, vUv))
+    if (lumaRange < max(0.0312, lumaMax * 0.125) || (!glass && !terrainFootprint(texCoverage, vUv)))
     {
-        return float4(rgbM, 1.0);
+        return center;
     }
 
-    float lumaNW = luma601(SampleClamped(b, float2(-1.0, -1.0)));
-    float lumaNE = luma601(SampleClamped(b, float2( 1.0, -1.0)));
-    float lumaSW = luma601(SampleClamped(b, float2(-1.0,  1.0)));
-    float lumaSE = luma601(SampleClamped(b, float2( 1.0,  1.0)));
+    float lumaNW = edgeLuma(glass, SampleClamped(b, float2(-1.0, -1.0)));
+    float lumaNE = edgeLuma(glass, SampleClamped(b, float2( 1.0, -1.0)));
+    float lumaSW = edgeLuma(glass, SampleClamped(b, float2(-1.0,  1.0)));
+    float lumaSE = edgeLuma(glass, SampleClamped(b, float2( 1.0,  1.0)));
 
     float edgeH = abs((lumaNW + lumaSW) - 2.0 * lumaW)
                 + abs((lumaN + lumaS) - 2.0 * lumaM) * 2.0
@@ -58,8 +72,8 @@ float4 main([[vk::location(0)]] float2 vUv : TEXCOORD0) : SV_Target0
     float2 pos1 = curPos - offset;
     float2 pos2 = curPos + offset;
 
-    float end1 = luma601(SampleClampedPos(b, pos1)) - lumaLocalAvg;
-    float end2 = luma601(SampleClampedPos(b, pos2)) - lumaLocalAvg;
+    float end1 = probeLuma(b, pos1, glass) - lumaLocalAvg;
+    float end2 = probeLuma(b, pos2, glass) - lumaLocalAvg;
     bool reached1 = abs(end1) >= gradScaled;
     bool reached2 = abs(end2) >= gradScaled;
 
@@ -71,13 +85,13 @@ float4 main([[vk::location(0)]] float2 vUv : TEXCOORD0) : SV_Target0
         if (!reached1)
         {
             pos1 -= delta;
-            end1 = luma601(SampleClampedPos(b, pos1)) - lumaLocalAvg;
+            end1 = probeLuma(b, pos1, glass) - lumaLocalAvg;
             reached1 = abs(end1) >= gradScaled;
         }
         if (!reached2)
         {
             pos2 += delta;
-            end2 = luma601(SampleClampedPos(b, pos2)) - lumaLocalAvg;
+            end2 = probeLuma(b, pos2, glass) - lumaLocalAvg;
             reached2 = abs(end2) >= gradScaled;
         }
     }
@@ -103,5 +117,10 @@ float4 main([[vk::location(0)]] float2 vUv : TEXCOORD0) : SV_Target0
         finalPos.y += finalOffset * stepLen;
     else
         finalPos.x += finalOffset * stepLen;
+    if (glass)
+    {
+        float3 rgb = sampleFacet(texSrc, finalPos, b.minTexel, b.maxTexel);
+        return float4(sceneLinear(paintedRgb(rgb)), center.a);
+    }
     return float4(SampleClampedPos(b, finalPos), 1.0);
 }

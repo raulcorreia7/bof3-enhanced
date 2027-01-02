@@ -1069,10 +1069,7 @@ bool ExpandPresetOverrides(std::string_view preset_name, std::vector<std::string
     else if (preset == "diorama")
     {
         out_assignments.emplace_back("video.look_preset=modern_hd");
-        out_assignments.emplace_back("video.diorama_details=true");
-        out_assignments.emplace_back("video.modern_lighting=true");
-        out_assignments.emplace_back("video.modern_shadows=true");
-        out_assignments.emplace_back("video.status_aura_fx=2");
+        out_assignments.emplace_back("video.scene_preset=diorama");
         error_out.clear();
         return true;
     }

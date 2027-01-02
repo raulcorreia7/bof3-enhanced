@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import http.client
 import io
+import json
 import sys
 import tempfile
 import threading
@@ -19,6 +20,58 @@ sys.path.insert(0, str(REPO_ROOT / "tools"))
 
 import preview  # noqa: E402
 import route  # noqa: E402
+import simulate  # noqa: E402
+
+
+class SimulationCaptureTest(unittest.TestCase):
+    def test_sanitizer_collection_fails_clean_exits_and_ignores_previous_runs(self) -> None:
+        reports = {
+            "ASan": "==11==ERROR: AddressSanitizer: heap-buffer-overflow on address 0x1234\n"
+            "    #0 0x456 in render\nSUMMARY: AddressSanitizer: heap-buffer-overflow\n",
+            "LSan": "==11==ERROR: LeakSanitizer: detected memory leaks\n",
+            "TSan": "WARNING: ThreadSanitizer: data race (pid=123)\n",
+            "UBSan": "scene.cpp:21:3: runtime error: index out of bounds\n" * 2,
+        }
+        child = (
+            "import sys, pathlib\n"
+            "sys.stderr.write(sys.argv[1])\n"
+            "if len(sys.argv) > 2: pathlib.Path(sys.argv[2]).write_text(sys.argv[3])"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            env = simulate.build_isolated_env(work, watch=False, collect=True)
+            observer = work / "obs" / "log.txt"
+            observer.parent.mkdir()
+            (work / "crashes" / "crash-stale").mkdir(parents=True)
+            (work / "sanitizer.log.11").write_text(reports["LSan"], encoding="utf-8")
+            summary = work / "sanitizer-summary.json"
+            for tool, report in reports.items():
+                with self.subTest(tool=tool):
+                    run = simulate._run_logged(
+                        [sys.executable, "-c", child, report], env, work, collect=True
+                    )
+                    self.assertEqual(run.returncode, 0)
+                    self.assertTrue(run.sanitizer_hit)
+                    self.assertEqual(len(run.problems()), 1)
+                    self.assertEqual(json.loads(summary.read_text())[0]["tool"], tool)
+
+            cmd = [
+                sys.executable,
+                "-c",
+                child,
+                reports["ASan"],
+                str(observer),
+                reports["LSan"] + reports["TSan"] + reports["UBSan"],
+            ]
+            simulate._run_logged(cmd, env, work, collect=True)
+            findings = json.loads(summary.read_text())
+            self.assertCountEqual(
+                [(f["tool"], f["count"]) for f in findings],
+                [("ASan", 1), ("LSan", 1), ("TSan", 1), ("UBSan", 2)],
+            )
+            clean = simulate._run_logged([sys.executable, "-c", "pass"], env, work, collect=True)
+            self.assertEqual(clean.problems(), [])
+            self.assertEqual(json.loads(summary.read_text()), [])
 
 
 class RouteTest(unittest.TestCase):

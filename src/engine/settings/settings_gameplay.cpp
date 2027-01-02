@@ -131,10 +131,8 @@ constexpr auto kGameplaySettings = std::to_array<SettingSpec>({
         .vanilla_off = true,
         .save_in_bulk = false,
         .help = "Curated gameplay preset (off, balanced, dynamic, challenge, overdrive, or custom)",
-        .menu_help = "Off is retail PS1; Balanced adds modern QoL and scaling; Dynamic adds "
-                     "adaptive Dragon Trial and AI Director; Challenge raises difficulty with "
-                     "tactical rules and Aggressive Director; Overdrive unlocks high-tier power "
-                     "scaling with adaptive challenge.",
+        .menu_help = "Off keeps the original rules. Balanced adds conveniences and scaling. "
+                     "Dynamic adapts to your party. Challenge and Overdrive raise the stakes.",
         .default_int = static_cast<int>(GameplayPreset::Off),
         .choices = kGameplayPresetChoices,
         .get_int = &GetGameplayPresetField,
@@ -557,7 +555,7 @@ constexpr auto kGameplaySettings = std::to_array<SettingSpec>({
         .config_section = "controls.options",
         .config_key = "feedback_audio_ducking",
         .menu_page = SettingPage::Controls,
-        .menu_tier = SettingTier::Basic,
+        .menu_tier = SettingTier::Advanced,
         .label = "Impact Audio Ducking",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
@@ -636,7 +634,7 @@ constexpr auto kGameplaySettings = std::to_array<SettingSpec>({
         .section = "gameplay",
         .key = "screen_shake",
         .menu_page = SettingPage::Controls,
-        .menu_tier = SettingTier::Basic,
+        .menu_tier = SettingTier::Advanced,
         .label = "Impact Screen Shake",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
@@ -655,7 +653,7 @@ constexpr auto kGameplaySettings = std::to_array<SettingSpec>({
         .section = "gameplay",
         .key = "turbo_confirm",
         .menu_page = SettingPage::Controls,
-        .menu_tier = SettingTier::Basic,
+        .menu_tier = SettingTier::Advanced,
         .label = "Turbo Confirm",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,

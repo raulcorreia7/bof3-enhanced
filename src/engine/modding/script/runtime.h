@@ -106,7 +106,10 @@ class ModScriptRuntime final : public IModRuntime
 {
 public:
     ModScriptRuntime() = default;
-    ~ModScriptRuntime() override = default;
+
+    // VM destructors unregister commands and interfaces while the registries are alive.
+    ~ModScriptRuntime() override { m_mods.clear(); }
+
     ModScriptRuntime(const ModScriptRuntime&) = delete;
     ModScriptRuntime& operator=(const ModScriptRuntime&) = delete;
     ModScriptRuntime(ModScriptRuntime&& other) noexcept;
@@ -168,6 +171,10 @@ public:
 
     [[nodiscard]] std::uint64_t CurrentTick() const noexcept { return m_tick; }
 
+    using Storage = std::map<std::string, std::string, std::less<>>;
+    void CollectStorage(Storage& entries) const;
+    [[nodiscard]] bool RestoreStorage(const Storage& entries);
+
     void DispatchOnInit();
     void DispatchOnLoad();
     void DispatchConfigurationChanged(const ConfigurationChangeEvent& event);
@@ -199,7 +206,11 @@ private:
         std::string data_updates_source;
         std::string data_final_fixes_source;
         std::unique_ptr<Vm> vm;
+
+        [[nodiscard]] std::expected<void, std::string> RunControl() const;
     };
+
+    template <typename Invoke> void DispatchLifecycle(Invoke invoke);
 
     struct RemoteRegistration
     {

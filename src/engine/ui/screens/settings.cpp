@@ -465,7 +465,7 @@ void PreviewControls(OverlayState& ov, std::string_view page, std::vector<Row>& 
 {
     const bool display = page == "display" || page.starts_with("display.");
     const bool active = ov.menu.live_preview;
-    auto first = rows.begin();
+    auto first = display && !active ? rows.end() : rows.begin();
     if (page == "system.mods" && first != rows.end() && first->id == "mods.summary")
     {
         ++first;
@@ -648,12 +648,9 @@ void PopulateSubpage(OverlayState& ov, ui::Model& model, const ui::PageRegistry&
     ResolveRowFocus(frame, rows);
 }
 
-void BuildMenuModel(OverlayState& ov, ui::Model& model)
+static std::uint64_t RegistryKey(const OverlayState& ov, const ui::MenuContext& ctx,
+                                 const Settings& st)
 {
-    static Settings s_fallback;
-    Settings& st = ov.cfg.host.settings != nullptr ? *ov.cfg.host.settings : s_fallback;
-    EnsureMenuHost(ov);
-    ui::MenuContext ctx = MakeMenuContext(ov, st);
     std::uint64_t reg_key = core::hash::kFnv1a64OffsetBasis;
     auto mix = [&](std::uint64_t v) noexcept
     { reg_key = (reg_key ^ v) * core::hash::kFnv1a64Prime; };
@@ -673,6 +670,16 @@ void BuildMenuModel(OverlayState& ov, ui::Model& model)
         mix(ov.cfg.mods.enabled ? static_cast<std::uint64_t>(ov.cfg.mods.enabled(i)) : 0U);
         mix(ov.cfg.mods.info ? reinterpret_cast<std::uintptr_t>(ov.cfg.mods.info(i)) : 0U);
     }
+    return reg_key;
+}
+
+void BuildMenuModel(OverlayState& ov, ui::Model& model)
+{
+    static Settings s_fallback;
+    Settings& st = ov.cfg.host.settings != nullptr ? *ov.cfg.host.settings : s_fallback;
+    EnsureMenuHost(ov);
+    ui::MenuContext ctx = MakeMenuContext(ov, st);
+    const std::uint64_t reg_key = RegistryKey(ov, ctx, st);
     if (!ov.cached_registry || ov.cached_registry_key != reg_key)
     {
         ov.cached_registry = std::make_shared<ui::PageRegistry>(BuildOverlayPageRegistry(ov, ctx));
@@ -697,6 +704,7 @@ void BuildMenuModel(OverlayState& ov, ui::Model& model)
     PopulateRootTabs(ov, model, registry, tabs, ctx);
     model.tab_id = ov.menu.tab_id;
     model.vanilla = ov.cfg.host.vanilla;
+    model.touch_first = ctx.conditions.touch_first;
     model.capturing_binding = ov.rebind.active;
     model.localization = &ov.localization;
     model.page_id = std::string(ov.menu.CurrentPageID());
@@ -869,32 +877,21 @@ bool RequestExitLivePreview(OverlayState& ov, std::function<void()> on_done)
         FinishLivePreview(ov, false);
         return false;
     }
+    const auto finish = [&ov, on_done = std::move(on_done)](bool apply)
+    {
+        FinishLivePreview(ov, apply);
+        if (on_done)
+        {
+            on_done();
+        }
+        else
+        {
+            CloseAllMenus(ov);
+        }
+    };
     ov.menu.OpenConfirmChoiceDialog(
-        "Apply display changes?", {"No", "Yes"}, true,
-        [&ov, on_done]
-        {
-            FinishLivePreview(ov, true);
-            if (on_done)
-            {
-                on_done();
-            }
-            else
-            {
-                CloseAllMenus(ov);
-            }
-        },
-        [&ov, on_done]
-        {
-            FinishLivePreview(ov, false);
-            if (on_done)
-            {
-                on_done();
-            }
-            else
-            {
-                CloseAllMenus(ov);
-            }
-        });
+        "Apply display changes?", {"No", "Yes"}, true, [finish] { finish(true); },
+        [finish] { finish(false); });
     return true;
 }
 
@@ -1216,8 +1213,8 @@ void DrawPocketGuideMode(OverlayState& ov)
     const ui::UITheme ui_theme = ActiveTheme(ov);
     const ui::Canvas canvas(ov.active_backend, CurrentFrame(ov));
     const ui::InputState in = canvas.Input();
-    const ui::Mouse mouse{in.mouse_pos, in.mouse_left_clicked, in.mouse_right_clicked,
-                          in.mouse_wheel, in.mouse_press_pos};
+    const ui::Mouse mouse{in.mouse_pos,   in.mouse_left_clicked, in.mouse_right_clicked,
+                          in.mouse_wheel, in.mouse_press_pos,    in.touch_scroll};
     runtime::SkinSfxID sfx = runtime::SkinSfxID::Count;
     const bool close =
         ui::UpdatePocketGuide(canvas, *ov.pocket_guide, ov.active_backend->ConsumeTextInput(),
@@ -1250,8 +1247,8 @@ static void UpdateMenuFromInput(OverlayState& ov, const ui::Canvas& canvas, ui::
                                 const ui::UITheme& ui_theme)
 {
     const ui::InputState in = canvas.Input();
-    const ui::Mouse mouse{in.mouse_pos, in.mouse_left_clicked, in.mouse_right_clicked,
-                          in.mouse_wheel, in.mouse_press_pos};
+    const ui::Mouse mouse{in.mouse_pos,   in.mouse_left_clicked, in.mouse_right_clicked,
+                          in.mouse_wheel, in.mouse_press_pos,    in.touch_scroll};
     runtime::SkinSfxID sfx = runtime::SkinSfxID::Count;
     const std::string previous_page(ov.menu.CurrentPageID());
     const bool had_dialog = ov.menu.dialog;
@@ -1389,65 +1386,107 @@ static std::string_view TabIconClassForIndex(std::size_t idx) noexcept
     return kClasses[idx % kClasses.size()];
 }
 
-static ui::OverlaySettingsViewState
-BuildRmlSettingsViewState(const ui::Canvas& canvas, const ui::Model& model, const ui::MenuState& st,
-                          const ui::Layout& lay, std::string_view title, float alpha,
-                          ui::Device device, const ui::Localization& localization)
+static std::string SettingsFooter(bool touch, ui::Device device,
+                                  const ui::Localization& localization)
 {
     const auto loc = [&localization](std::string_view key, std::string_view fallback)
     { return localization.Text(key, fallback); };
-    ui::OverlaySettingsViewState out{};
-    out.title = std::string(title);
-    out.help_bar_rect = lay.help_bar;
-    out.rail_rect = lay.rail;
-    out.list_frame_rect = lay.list_frame;
-    out.footer_rect = lay.footer;
-    if (device == ui::Device::Keyboard)
+    if (touch)
     {
-        out.footer_text = std::string("Enter: ") + std::string(loc("menu.hint.select", "Select")) +
-                          " | Esc: " + std::string(loc("menu.hint.back", "Back")) +
-                          " | Left/Right: " + std::string(loc("menu.hint.adjust", "Adjust")) +
-                          " | Tab: " + std::string(loc("menu.hint.category", "Category"));
+        return std::string(loc("menu.hint.back", "Back"));
+    }
+    else if (device == ui::Device::Keyboard)
+    {
+        return std::string("Enter: ") + std::string(loc("menu.hint.select", "Select")) +
+               " | Esc: " + std::string(loc("menu.hint.back", "Back")) +
+               " | Left/Right: " + std::string(loc("menu.hint.adjust", "Adjust")) +
+               " | Tab: " + std::string(loc("menu.hint.category", "Category"));
     }
     else
     {
-        out.footer_text = std::string(loc("menu.hint.confirm", "Confirm")) + ": " +
-                          std::string(loc("menu.hint.select", "Select")) + " | " +
-                          std::string(loc("menu.hint.cancel", "Cancel")) + ": " +
-                          std::string(loc("menu.hint.back", "Back")) +
-                          " | D-Pad: " + std::string(loc("menu.hint.adjust", "Adjust")) +
-                          " | L1/R1: " + std::string(loc("menu.hint.tabs", "Tabs"));
+        return std::string(loc("menu.hint.confirm", "Confirm")) + ": " +
+               std::string(loc("menu.hint.select", "Select")) + " | " +
+               std::string(loc("menu.hint.cancel", "Cancel")) + ": " +
+               std::string(loc("menu.hint.back", "Back")) +
+               " | D-Pad: " + std::string(loc("menu.hint.adjust", "Adjust")) +
+               " | L1/R1: " + std::string(loc("menu.hint.tabs", "Tabs"));
     }
-    out.in_subpage = model.in_subpage;
-    out.in_tabs = st.in_tabs;
-    out.opacity = alpha;
+}
 
-    const int active_tab = std::max(0, model.TabIndex(st.tab_id));
-    const ui::Vec2 mouse = canvas.Input().mouse_pos;
+static void PopulateSettingsTabs(ui::OverlaySettingsViewState& out, const ui::Model& model,
+                                 const ui::MenuState& st, const ui::Layout& lay, int active_tab,
+                                 ui::Vec2 mouse, const ui::Localization& localization)
+{
     const int tab_count = std::min(model.tab_count, static_cast<int>(ui::kMaxMenuTabs));
-    out.tabs.reserve(static_cast<std::size_t>(tab_count));
-    for (int i = 0; i < tab_count; ++i)
+    if (!model.in_subpage)
     {
-        const auto idx = static_cast<std::size_t>(i);
-        const ui::Tab& tab = model[idx];
-        const bool is_active = (i == active_tab);
-        out.tabs.push_back(ui::OverlaySettingsTabItem{
-            .id = tab.id,
-            .label = tab.name,
-            .icon_class = std::string(TabIconClassForIndex(idx)),
-            .active = is_active,
-            .focused = is_active && st.in_tabs && !model.in_subpage,
-            .hovered = !st.dialog && lay.tabs[idx].Contains(mouse),
-        });
+        out.tabs.reserve(static_cast<std::size_t>(tab_count));
+        for (int i = 0; i < tab_count; ++i)
+        {
+            const auto idx = static_cast<std::size_t>(i);
+            const ui::Tab& tab = model[idx];
+            out.tabs.push_back(ui::OverlaySettingsTabItem{
+                .id = tab.id,
+                .label = tab.name,
+                .icon_class = std::string(TabIconClassForIndex(idx)),
+                .active = i == active_tab,
+                .focused = i == active_tab && st.in_tabs,
+                .hovered = !st.dialog && lay.tabs[idx].Contains(mouse),
+                .bounds = lay.tabs[idx],
+            });
+        }
     }
-
-    if (model.in_subpage)
+    else
     {
+        if (!out.touch && active_tab < tab_count)
+        {
+            out.title = model[static_cast<std::size_t>(active_tab)].name;
+        }
+        if (!out.touch)
+        {
+            out.tabs.push_back(ui::OverlaySettingsTabItem{
+                .id = "back",
+                .label = std::string(localization.Text("menu.hint.back", "Back")),
+                .icon_class = {},
+                .hovered = !st.dialog && lay.back.Contains(mouse),
+                .bounds = lay.back,
+            });
+        }
         std::array<char, 256> crumb_buf{};
         const std::string_view crumb = ui::FormatSubpageBreadcrumb(model, crumb_buf);
         out.breadcrumb = !crumb.empty() ? std::string(crumb) : model.sub_title;
     }
+}
 
+static void PopulateRowValue(ui::OverlaySettingsRowItem& item, const ui::Row& r,
+                             const ui::RowBox& box, bool show_controls)
+{
+    if (r.kind == ui::Row::Kind::Value && r.get)
+    {
+        const int val = r.get();
+        item.value_text = r.ValueText(val);
+        item.show_arrows =
+            r.enabled && show_controls && r.IsEditableValue() && r.HardMax() > r.HardMin();
+        if (r.slider && !box.track.Empty() && r.max > r.min)
+        {
+            item.slider_fraction = core::math::Clamp(
+                static_cast<float>(val - r.min) / static_cast<float>(r.max - r.min), 0.0F, 1.0F);
+        }
+    }
+    else if (box.has_detail_text)
+    {
+        item.value_text = box.detail_text;
+    }
+    else if (r.detail)
+    {
+        item.value_text = r.detail();
+    }
+}
+
+static void PopulateSettingsRows(ui::OverlaySettingsViewState& out, const ui::Model& model,
+                                 const ui::MenuState& st, const ui::Layout& lay, int active_tab,
+                                 ui::Vec2 mouse)
+{
     const std::vector<ui::Row>& all_rows =
         model.in_subpage
             ? model.sub_rows
@@ -1474,6 +1513,17 @@ BuildRmlSettingsViewState(const ui::Canvas& canvas, const ui::Model& model, cons
         const bool is_focused = !st.in_tabs && (box.index == focus_idx) && r.Focusable();
         const bool is_editing = is_focused && st.IsEditingRow(box.index);
         ui::OverlaySettingsRowItem item{};
+        item.bounds = box.row;
+        if (out.touch)
+        {
+            item.label_box = box.label;
+            if (box.badge_right > box.label.x1 && !r.badges.empty())
+            {
+                item.label_box.x1 = box.badge_right;
+            }
+        }
+        item.track = box.track;
+        item.value = box.value;
         item.label = r.label;
         item.is_header = (r.kind == ui::Row::Kind::Header);
         item.is_link = r.IsLink();
@@ -1488,40 +1538,53 @@ BuildRmlSettingsViewState(const ui::Canvas& canvas, const ui::Model& model, cons
         {
             item.badge_text = r.badges.front();
         }
-        if (r.kind == ui::Row::Kind::Value && r.get)
-        {
-            const int val = r.get();
-            item.value_text = r.ValueText(val);
-            item.show_arrows = is_editing || !r.toggle;
-            if (r.slider && r.max > r.min)
-            {
-                item.slider_fraction = core::math::Clamp(static_cast<float>(val - r.min) /
-                                                             static_cast<float>(r.max - r.min),
-                                                         0.0F, 1.0F);
-            }
-        }
-        else if (box.has_detail_text)
-        {
-            item.value_text = box.detail_text;
-        }
-        else if (r.detail)
-        {
-            item.value_text = r.detail();
-        }
+        const bool hovered = !st.dialog && box.row.Contains(mouse);
+        PopulateRowValue(item, r, box, out.touch || is_editing || hovered);
         out.rows.push_back(std::move(item));
     }
+}
 
-    const float list_h = lay.list.H();
-    if (lay.content_h > list_h + 1.0F && list_h > 0.0F)
+static ui::OverlaySettingsViewState
+BuildRmlSettingsViewState(const ui::Canvas& canvas, const ui::Model& model, const ui::MenuState& st,
+                          const ui::Layout& lay, std::string_view title, float alpha,
+                          ui::Device device, const ui::Localization& localization)
+{
+    const auto loc = [&localization](std::string_view key, std::string_view fallback)
+    { return localization.Text(key, fallback); };
+    ui::OverlaySettingsViewState out{};
+    out.title = std::string(title);
+    out.help_bar_rect = lay.help_bar;
+    out.rail_rect = lay.rail;
+    out.list_frame_rect = lay.list_frame;
+    out.footer_rect = lay.footer;
+    out.font = lay.font;
+    out.row_area = lay.row_area;
+    out.breadcrumb_rect = {lay.list.x0, lay.list.y0, lay.list.x1, lay.row_area.y0};
+    out.scrollbar_rect = lay.scrollbar;
+    out.touch = lay.touch_target > 0.0F;
+    out.footer_text = SettingsFooter(out.touch, device, localization);
+    out.in_subpage = model.in_subpage;
+    out.in_tabs = st.in_tabs;
+    out.opacity = alpha;
+
+    const int active_tab = std::max(0, model.TabIndex(st.tab_id));
+    const ui::Vec2 mouse = canvas.Input().mouse_pos;
+    PopulateSettingsTabs(out, model, st, lay, active_tab, mouse, localization);
+    PopulateSettingsRows(out, model, st, lay, active_tab, mouse);
+    const float list_h = lay.row_area.H();
+    const float rows_h = lay.content_h - out.breadcrumb_rect.H();
+    if (!lay.scrollbar.Empty() && rows_h > list_h + 1.0F && list_h > 0.0F)
     {
         out.show_scrollbar = true;
-        out.visible_fraction = core::math::Clamp(list_h / lay.content_h, 0.12F, 1.0F);
-        const float max_scroll = std::max(1.0F, lay.content_h - list_h);
+        out.visible_fraction = core::math::Clamp(list_h / rows_h, 0.12F, 1.0F);
+        const float max_scroll = std::max(1.0F, rows_h - list_h);
         out.scroll_fraction = core::math::Clamp(st.CurrentFrame().scroll / max_scroll, 0.0F, 1.0F);
     }
 
     if (st.dialog)
     {
+        out.dialog_rect = lay.dialog;
+        out.dialog_buttons = lay.dialog_btn;
         out.dialog_open = true;
         out.dialog_title = std::string(loc("menu.hint.confirm", "Confirm"));
         out.dialog_body = st.dialog_text;
@@ -1581,8 +1644,10 @@ void DrawMainMenuShell(OverlayState& ov)
     const ui::UITheme ui_theme = ActiveTheme(ov);
     const core::EnhancementPolicy policy = OverlayPolicy(ov);
     const std::string_view title = ov.localization.Text("title.settings", "Settings");
+    // The canvas renders the disc glyph atlas and pixel fonts at their native advances.
     const bool use_rmlui = ui::IsRmlUiOverlayAvailable() && policy.allow_rmlui_overlay &&
-                           !model.IsGridPage() && !ov.menu.Previewing() && !ov.menu.search_typing;
+                           !ui_theme.HasGameFont() && !model.IsGridPage() &&
+                           !ov.menu.Previewing() && !ov.menu.search_typing;
     if (use_rmlui)
     {
         if (!ov.rml_texture_bridge)

@@ -164,7 +164,7 @@ static_assert(offsetof(GPUVertex, actor_height) ==
               offsetof(GPUVertex, projected) + 3 * sizeof(float));
 constexpr std::array<SDL_GPUVertexAttribute, 9> kPsxVertexAttribs = {{
     {0, 0, SDL_GPU_VERTEXELEMENTFORMAT_SHORT2, static_cast<Uint32>(offsetof(GPUVertex, x))},
-    {1, 0, SDL_GPU_VERTEXELEMENTFORMAT_SHORT2, static_cast<Uint32>(offsetof(GPUVertex, u))},
+    {1, 0, SDL_GPU_VERTEXELEMENTFORMAT_SHORT4, static_cast<Uint32>(offsetof(GPUVertex, u))},
     {2, 0, SDL_GPU_VERTEXELEMENTFORMAT_USHORT2, static_cast<Uint32>(offsetof(GPUVertex, clut))},
     {3, 0, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM, static_cast<Uint32>(offsetof(GPUVertex, r))},
     {4, 0, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4, static_cast<Uint32>(offsetof(GPUVertex, twin))},
@@ -1630,7 +1630,6 @@ void ResetTransientSceneEffects(GPUContext& gpu) noexcept
     ResetLocalLightTracker();
     ResetAuraPresentationTracker();
     ClearParticles();
-    gpu.present.scene_fade.Reset();
     gpu.present.cam_delta_valid = false;
     gpu.present.last_weather_tick.reset();
 }
@@ -1827,6 +1826,51 @@ std::uint64_t DisplayConfigGenerationValue() noexcept
     return s_display_config_gen.load(std::memory_order_acquire);
 }
 
+SDL_GPUComputePipeline* TextureComputePipeline::Resolve(std::string_view stem,
+                                                        std::span<const std::uint8_t> shader,
+                                                        Uint32 group_x, Uint32 group_y,
+                                                        Uint32 uniforms, Uint32 samplers)
+{
+    if (attempted)
+    {
+        return pipeline.Get();
+    }
+    attempted = true;
+    const auto& gpu = ActiveGPU();
+    auto* dev = gpu.res.device.get();
+    if (!dev || !gpu.present.feature_caps.supports_compute)
+    {
+        return nullptr;
+    }
+    const auto& overrides = gpu.res.shader_overrides;
+    std::vector<std::uint8_t> bytes;
+    ShaderSpvView spv{};
+    std::string error;
+    if (!ResolveShaderSpv(stem, shader.data(), shader.size(), bytes, spv, error,
+                          overrides ? &*overrides : nullptr))
+    {
+        return nullptr;
+    }
+    const SDL_GPUComputePipelineCreateInfo info{
+        .code_size = spv.size,
+        .code = spv.data,
+        .entrypoint = "main",
+        .format = SDL_GPU_SHADERFORMAT_SPIRV,
+        .num_samplers = samplers,
+        .num_readonly_storage_textures = 0U,
+        .num_readonly_storage_buffers = 0U,
+        .num_readwrite_storage_textures = 1U,
+        .num_readwrite_storage_buffers = 0U,
+        .num_uniform_buffers = uniforms,
+        .threadcount_x = group_x,
+        .threadcount_y = group_y,
+        .threadcount_z = 1U,
+        .props = 0,
+    };
+    pipeline.Reset(dev, SDL_CreateGPUComputePipeline(dev, &info));
+    return pipeline.Get();
+}
+
 } // namespace detail
 
 void WarmConfiguredPipelines()
@@ -1849,8 +1893,6 @@ void WarmConfiguredPipelines()
     const SDL_GPUTextureFormat post_fmt = ScenePostFmt();
     constexpr std::uint32_t kLightCompositeSamplers = 9U;
     constexpr std::uint32_t kLightCompositeUbos = 4U;
-    constexpr std::uint32_t kFieldEffectsSamplers = 3U;
-    constexpr std::uint32_t kFieldEffectsUbos = 3U;
     constexpr std::uint32_t kModUbos = 2U;
     if (present.LayerIsolationEligible(false, true))
     {

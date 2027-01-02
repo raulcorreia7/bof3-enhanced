@@ -605,44 +605,6 @@ void BakeIcons(const VRAMPage4bpp& font_page, const VRAMPage4bpp& frame_page,
     }
 }
 
-void BoostPixelRgb(std::uint8_t* px) noexcept
-{
-    constexpr std::size_t kRgbChannels = 3U;
-    constexpr std::size_t kAlphaOff = 3U;
-    constexpr int kAltBoostNum = 9;
-    constexpr int kAltBoostDen = 8;
-    constexpr int kAltBrightMin = 40;
-    constexpr int kMaxByte = 255;
-    if (px[kAlphaOff] == 0U)
-    {
-        return;
-    }
-    for (std::size_t ch = 0U; ch < kRgbChannels; ++ch)
-    {
-        const int v = static_cast<int>(px[ch]);
-        if (v >= kAltBrightMin)
-        {
-            px[ch] =
-                static_cast<std::uint8_t>(std::min(kMaxByte, (v * kAltBoostNum) / kAltBoostDen));
-        }
-    }
-}
-
-void BoostAtlasRegion(std::vector<std::uint8_t>& rgba, int dst_x, int dst_y, int w, int h) noexcept
-{
-    for (int y = 0; y < h; ++y)
-    {
-        for (int x = 0; x < w; ++x)
-        {
-            const std::size_t off =
-                ((static_cast<std::size_t>(dst_y + y) * static_cast<std::size_t>(kSkinAtlasW)) +
-                 static_cast<std::size_t>(dst_x + x)) *
-                kRgbaBytes;
-            BoostPixelRgb(rgba.data() + off);
-        }
-    }
-}
-
 void BakeFontAndSprites(const VRAMPage4bpp& font_page, const VRAMPage4bpp& frame_page,
                         const std::array<std::uint16_t, kClutColorsPerRow>& clut480,
                         const std::array<std::uint16_t, kClutColorsPerRow>& clut481,
@@ -673,16 +635,12 @@ void BakeFontAndSprites(const VRAMPage4bpp& font_page, const VRAMPage4bpp& frame
     constexpr int kCursorW = 24;
     constexpr int kCursorH = 12;
     constexpr int kCursorDstX = 132;
-    constexpr int kCursorAltDstX = 160;
     constexpr int kCursorDstY = 4;
     constexpr int kCursorPal = 2;
     Blit4bppRegion(font_page, kCursorSrcX, kCursorSrcY, kCursorW, kCursorH, clut480, kCursorPal,
                    out.rgba, kCursorDstX, kCursorDstY);
     out.cursor = MakeUvRect(kCursorDstX, kCursorDstY, kCursorW, kCursorH);
-    Blit4bppRegion(font_page, kCursorSrcX, kCursorSrcY, kCursorW, kCursorH, clut480, kCursorPal,
-                   out.rgba, kCursorAltDstX, kCursorDstY);
-    BoostAtlasRegion(out.rgba, kCursorAltDstX, kCursorDstY, kCursorW, kCursorH);
-    out.cursor_alt = MakeUvRect(kCursorAltDstX, kCursorDstY, kCursorW, kCursorH);
+    out.cursor_alt = out.cursor;
 
     BakeFontGlyphs(font_page, clut480, out);
     BakeIcons(font_page, frame_page, clut480, out);

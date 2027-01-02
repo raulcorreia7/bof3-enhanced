@@ -55,6 +55,7 @@ export function createTouchPad(
   function syncVisualsAndEmit() {
     let mask = 0;
     for (const bits of activePointers.values()) mask |= bits;
+    if (mask === lastMask) return;
     const newlyPressed = mask & ~lastMask;
     if (newlyPressed !== 0 && options.haptics?.() && typeof navigator !== "undefined") {
       try {
@@ -70,12 +71,6 @@ export function createTouchPad(
       btn.classList.toggle("pressed", Boolean(bit && (mask & bit)));
     }
     onMaskChange(mask);
-  }
-
-  function releasePointer(pointerId: number) {
-    if (activePointers.delete(pointerId)) {
-      syncVisualsAndEmit();
-    }
   }
 
   const dpadEl = root.querySelector<HTMLElement>(".touch-dpad");
@@ -110,21 +105,9 @@ export function createTouchPad(
       event.preventDefault();
       updateDpadPointer(event);
     };
-    const endDpad = (event: PointerEvent) => {
-      if (!dpadPointers.delete(event.pointerId)) return;
-      event.preventDefault();
-      releasePointer(event.pointerId);
-    };
-    dpadEl.addEventListener("pointermove", moveDpad);
-    dpadEl.addEventListener("pointerup", endDpad);
-    dpadEl.addEventListener("pointercancel", endDpad);
-    dpadEl.addEventListener("lostpointercapture", endDpad);
     window.addEventListener("pointermove", moveDpad);
-    window.addEventListener("pointerup", endDpad);
-    window.addEventListener("pointercancel", endDpad);
   }
 
-  const buttonPointers = new Set<number>();
   for (const btn of buttons) {
     if (dpadEl && dpadEl.contains(btn)) continue;
     const key = btn.dataset.pad as PadButtonName | undefined;
@@ -133,54 +116,41 @@ export function createTouchPad(
     btn.addEventListener("pointerdown", (event) => {
       event.preventDefault();
       tryCapture(btn, event.pointerId);
-      buttonPointers.add(event.pointerId);
       activePointers.set(event.pointerId, bit);
       syncVisualsAndEmit();
     });
-    const end = (event: PointerEvent) => {
-      if (!buttonPointers.delete(event.pointerId)) return;
-      event.preventDefault();
-      releasePointer(event.pointerId);
-    };
-    btn.addEventListener("pointerup", end);
-    btn.addEventListener("pointercancel", end);
-    btn.addEventListener("lostpointercapture", end);
   }
-  const endButtonWindow = (event: PointerEvent) => {
-    if (!buttonPointers.delete(event.pointerId)) return;
-    releasePointer(event.pointerId);
-  };
-  window.addEventListener("pointerup", endButtonWindow);
-  window.addEventListener("pointercancel", endButtonWindow);
 
-  window.addEventListener("blur", () => {
-    if (activePointers.size === 0 && dpadPointers.size === 0 && buttonPointers.size === 0) return;
+  function endPointer(event: PointerEvent) {
+    dpadPointers.delete(event.pointerId);
+    if (activePointers.delete(event.pointerId)) syncVisualsAndEmit();
+  }
+
+  function releaseAll() {
     activePointers.clear();
     dpadPointers.clear();
-    buttonPointers.clear();
     syncVisualsAndEmit();
+  }
+
+  root.addEventListener("lostpointercapture", endPointer);
+  window.addEventListener("pointerup", endPointer);
+  window.addEventListener("pointercancel", endPointer);
+  window.addEventListener("blur", releaseAll);
+  window.addEventListener("pagehide", releaseAll);
+  root.ownerDocument?.addEventListener("visibilitychange", () => {
+    if (root.ownerDocument.hidden) releaseAll();
   });
 
   return {
     setVisible(next: boolean) {
       visible = next;
       root.classList.toggle("hidden", !visible);
-      if (!visible) {
-        activePointers.clear();
-        dpadPointers.clear();
-        buttonPointers.clear();
-        syncVisualsAndEmit();
-      }
+      if (!visible) releaseAll();
     },
     isVisible() {
       return visible;
     },
-    releaseAll() {
-      activePointers.clear();
-      dpadPointers.clear();
-      buttonPointers.clear();
-      syncVisualsAndEmit();
-    },
+    releaseAll,
   };
 }
 

@@ -45,7 +45,8 @@ float4 main(LayerCompositeIn input) : SV_Target0
         (layerCompositeUbo.srcRect.xy + input.vUv * layerCompositeUbo.srcRect.zw) /
         max(layerCompositeUbo.texSize, float2(1.0, 1.0));
     float2 layerUv = layerCompositeUbo.layerUvRect.xy + input.vUv * layerCompositeUbo.layerUvRect.zw;
-    float3 world = texWorld.Sample(worldUv).rgb;
+    float4 paint = texWorld.Sample(worldUv);
+    float3 world = paint.rgb;
     float4 uiLayer =
         layerCompositeUbo.flags.x > 0.5 ? texGameUI.Sample(layerUv) : float4(0.0, 0.0, 0.0, 1.0);
     float4 topLayer =
@@ -83,11 +84,18 @@ float4 main(LayerCompositeIn input) : SV_Target0
     int2 px = int2(rect.xy + input.vUv * rect.zw);
     float4 aux = texSurfaceAux.Load(int3(px, 0));
     SurfaceSample surface = decodeSurfaceAux(aux, float3(0.0));
-    if (surface.isGlassFacet && surface.isPersistentEmitter && !surface.isActorCaster &&
+    bool emitter = surface.isGlassFacet && surface.isPersistentEmitter;
+    if ((emitter || paint.a < 0.0) && !surface.isActorCaster &&
         !surface.isTransientSpell && !surface.isUi)
     {
-        float weight = surface.emissiveWeight * layerCompositeUbo.facetGain;
-        if ((colorFlags & 4) == 0)
+        float light = paint.a < 0.0 ? -paint.a : 1.0;
+        // Filter neighbors carry their own light but never inherit facet emission.
+        float emission = emitter ? surface.emissiveWeight * layerCompositeUbo.facetGain : 0.0;
+        static const float kMaxGlint = 0.15;
+        float weight = min(kMaxGlint, light * (1.0 + kMaxGlint * emission) - 1.0);
+        if (!isVioletPigment(world, true))
+            world *= light;
+        else if ((colorFlags & 4) == 0)
             world = liftVioletFacet(world, weight);
         else if (uiLayer.a == 1.0 && topLayer.a == 1.0 &&
                  !any(uiLayer.rgb > 0.0) && !any(topLayer.rgb > 0.0))

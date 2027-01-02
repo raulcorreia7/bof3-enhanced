@@ -1,5 +1,6 @@
 import post_common;
 import scene_surface;
+import material_crystal_lava;
 import color_space;
 
 [[vk::binding(1, 2)]]
@@ -53,5 +54,7 @@ float4 main([[vk::location(0)]] float2 vUv : TEXCOORD0) : SV_Target0
         return float4(base + glow, 1.0);
     float3 color = params.w > 0.5 ? pow(pow(max(base, zero), gamma) + glow, 1.0 / gamma)
                                   : max(base + glow, zero);
+    if (paint.a < 0.0)
+        return float4(base, paint.a * facetGain(sceneRgb(base), sceneRgb(color)));
     return float4(color, 1.0);
 }

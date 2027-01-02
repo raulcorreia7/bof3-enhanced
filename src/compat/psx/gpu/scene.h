@@ -91,7 +91,8 @@ enum
     SceneRuleFlagExactBounds = 1 << 10,
     SceneRuleFlagFlicker = 1 << 11,
     SceneRuleFlagSpellAtlas = 1 << 12,
-    SceneRuleFlagGlassFacet = 1 << 13
+    SceneRuleFlagGlassFacet = 1 << 13,
+    SceneRuleFlagWaterSheet = 1 << 14
 };
 
 // Neutral emitter chroma classifier modes (stored in SceneEmitterRule.match[3]).

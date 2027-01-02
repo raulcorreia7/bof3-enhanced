@@ -5,35 +5,72 @@ import color_space;
 // Tier 3 specialized material helpers for hue-locked crystal emission (Dragon Genes)
 // and restrained dual-layer molten lava convection. Zero hardcoded cyan/orange hue overrides.
 
-// The 244..330 degree HSV sector, without dividing by the chroma.
-public bool isVioletPigment(float3 pigment)
+// The authored 244..330 degree sector remains strict for emission.
+// Filtered samples can straddle the blue axis by four degrees.
+public bool isVioletPigment(float3 pigment, bool filtered = false)
 {
     float red = pigment.r - pigment.g;
     float blue = pigment.b - pigment.g;
-    return blue > 0.0 && red * 15.0 >= blue && blue * 2.0 >= red;
+    bool low = filtered ? red * 14.0 >= -blue : red * 15.0 >= blue;
+    return blue > 0.0 && low && blue * 2.0 >= red;
 }
 
-// Work on the actual RGB8 lattice. A shared integer offset preserves both
-// channel differences exactly when a small gain cannot be rounded proportionally.
+// Deband and CMAA2 use the same painted RGB8 values on linear and UNORM targets.
+public float3 paintedRgb(float3 rgb)
+{
+    // Expand UNORM8 without the one-ULP error of a rounded reciprocal.
+    precise float3 code = round(saturate(rgb) * 255.0) / 256.0;
+    precise float3 normal = code + code / 255.0;
+    return normal;
+}
+
+// Decode before interpolating, as on the original RGB8 target.
+public float3 sampleFacet(Sampler2D scene, float2 pos, float2 low, float2 high)
+{
+    float2 center = clamp(pos, low, high) - 0.5;
+    int2 a = int2(center);
+    int2 b = min(a + 1, int2(high));
+    static const float kSubtexelSteps = 256.0;
+    float2 w = round(frac(center) * kSubtexelSteps) / kSubtexelSteps;
+    float3 tl = paintedRgb(sceneRgb(scene.Load(int3(a, 0)).rgb));
+    float3 tr = paintedRgb(sceneRgb(scene.Load(int3(b.x, a.y, 0)).rgb));
+    float3 bl = paintedRgb(sceneRgb(scene.Load(int3(a.x, b.y, 0)).rgb));
+    float3 br = paintedRgb(sceneRgb(scene.Load(int3(b, 0)).rgb));
+    return lerp(lerp(tl, tr, w.x), lerp(bl, br, w.x), w.y);
+}
+
+// Bounce light, reflections and haze change a facet's value without tinting its pigment.
+public float facetGain(float3 pigment, float3 shaded)
+{
+    float luma = luma709(pigment);
+    if (luma < 1e-5)
+        return 1.0;
+    return clamp(luma709(shaded) / luma, 1e-5, 1.0 / max3(pigment));
+}
+
+public float3 shadeCrystalFacet(float3 pigment, float3 shaded)
+{
+    return pigment * facetGain(pigment, shaded);
+}
+
+// Work on RGB8 after scaling. A common offset preserves both differences
+// exactly when rounding the proportional gain would change the hue.
 public float3 liftVioletFacet(float3 rgb, float weight)
 {
     float3 code = round(rgb * 255.0);
-    // A reduced-precision store may move a channel across a half-code boundary.
-    // Leave those samples alone when the baseline cannot be rounded reliably.
-    if (any(abs(rgb * 255.0 - code) + rgb * (255.0 / 1024.0) >= 0.5))
-        return rgb;
     float peak = max3(code);
-    float gain = min(0.15, 0.42 * weight);
-    float lift = min(round(gain * peak), 255.0 - peak);
-    if (lift <= 0.0 || !isVioletPigment(code) || any(code > 255.0))
+    float lift = min(round(weight * peak), 255.0 - peak);
+    if (lift == 0.0 || !isVioletPigment(code, true) || peak > 255.0)
         return rgb;
     float3 lit = round(code * (1.0 + lift / peak));
     float2 before = code.rb - code.g;
     float2 after = lit.rb - lit.g;
     float error = abs(before.x * after.y - after.x * before.y);
     float span = max(before.x, before.y) * max(after.x, after.y);
-    if (60.0 * error > span || !isVioletPigment(lit))
-        lit = code + round(lift * 0.6);
+    static const float kHueBudgetDegrees = 0.5;
+    static const float kSectorDegrees = 60.0;
+    if (kSectorDegrees * error > kHueBudgetDegrees * span || !isVioletPigment(lit, true))
+        lit = code + max(-min(code.r, code.g), round(lift * 0.6));
     return lit / 255.0;
 }
 

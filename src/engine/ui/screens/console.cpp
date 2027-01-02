@@ -833,13 +833,17 @@ void RegisterDynamicScriptCommands(ConsoleRegistry& reg, OverlayState& ov)
     }
     for (const auto& [name, help] : ov.cfg.dev.console_script_cmds())
     {
+        if (reg.Find(name) != nullptr)
+        {
+            continue;
+        }
         std::string cmd_name = name;
         reg.Register({name,
                       name,
                       help,
                       "mod",
                       false,
-                      false,
+                      true,
                       {},
                       [&ov, cmd_name = std::move(cmd_name)](ConsoleCommandContext& ctx)
                       {

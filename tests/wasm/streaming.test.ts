@@ -528,6 +528,7 @@ test("touch D-pad tracks live Left->Right drags, simultaneous face buttons, and 
     // Pointer 1 presses Left, drags across to Right (emitted via window pointermove),
     // while Pointer 2 presses Cross simultaneously, then both cancel cleanly.
     dpad.dispatch("pointerdown", { pointerId: 1, clientX: 15, clientY: 60 });
+    dispatchWin("pointermove", { pointerId: 1, clientX: 16, clientY: 60 });
     dispatchWin("pointermove", { pointerId: 1, clientX: 105, clientY: 60 });
     crossBtn.dispatch("pointerdown", { pointerId: 2 });
     dispatchWin("pointercancel", { pointerId: 1 });
@@ -539,6 +540,16 @@ test("touch D-pad tracks live Left->Right drags, simultaneous face buttons, and 
       PAD_BITS.cross,
       0,
     ]);
+    crossBtn.dispatch("pointerdown", { pointerId: 3 });
+    crossBtn.dispatch("pointerdown", { pointerId: 4 });
+    root.dispatch("lostpointercapture", { pointerId: 3 });
+    assert.equal(crossBtn.classList.has("pressed"), true);
+    dispatchWin("pagehide", {});
+    assert.equal(crossBtn.classList.has("pressed"), false);
+    dpad.dispatch("pointerdown", { pointerId: 5, clientX: 15, clientY: 60 });
+    pad.setVisible(false);
+    dispatchWin("pointermove", { pointerId: 5, clientX: 105, clientY: 60 });
+    assert.deepEqual(masks.slice(5), [PAD_BITS.cross, 0, PAD_BITS.left, 0]);
   } finally {
     (globalThis as Record<string, unknown>).window = prevWindow;
   }

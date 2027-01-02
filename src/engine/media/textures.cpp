@@ -647,11 +647,16 @@ public:
         return true;
     }
 
+    [[nodiscard]] bool NeedsCellTextures() const noexcept override
+    {
+        return !m_base.Empty() || !m_mods.Empty() || !m_dump.empty();
+    }
+
     bool Resolve(int width, int height, const platform::gfx::TextureSourceInfo& info,
                  std::span<const std::uint32_t> original, std::span<std::uint32_t> output) override
     {
         ClearResolveOutputs(info);
-        if (m_base.Empty() && m_mods.Empty() && m_dump.empty())
+        if (!NeedsCellTextures())
         {
             return false;
         }

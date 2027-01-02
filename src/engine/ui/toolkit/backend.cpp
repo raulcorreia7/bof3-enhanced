@@ -568,26 +568,24 @@ struct Backend::Impl
                  platform::TextureFormat color_format)
     {
         Shutdown();
-        if (!m_batcher || !m_batcher->Init(device, color_format))
+        m_batcher = platform::OpenUi2dRenderer(device, color_format);
+        if (!m_batcher)
         {
-            Shutdown();
             return false;
         }
         m_window = window;
-        m_gpu_mode = true;
         m_ready = true;
         return true;
     }
 
     bool EnsureSwapchainFormat(platform::TextureFormat color_format)
     {
-        return m_gpu_mode && m_ready && m_batcher && m_batcher->EnsureSwapchainFormat(color_format);
+        return m_batcher && m_batcher->EnsureSwapchainFormat(color_format);
     }
 
     bool InitHeadless()
     {
         Shutdown();
-        m_gpu_mode = false;
         m_ready = true;
         return true;
     }
@@ -595,22 +593,21 @@ struct Backend::Impl
     void Shutdown()
     {
         SetTextInputActive(false);
-        for (NativeTextureTable::Slot& slot : m_textures.slots)
+        if (m_batcher)
         {
-            if (slot.alive)
+            for (const auto& slot : m_textures.slots)
             {
-                m_batcher->ReleaseTexture(slot.tex.gpu_tex);
+                if (slot.alive)
+                {
+                    m_batcher->ReleaseTexture(slot.tex.gpu_tex);
+                }
             }
+            m_batcher->ReleaseTexture(m_atlas_tex);
+            m_batcher.reset();
         }
+        m_gpu_cmds.clear();
         m_textures.Clear();
-        if (m_atlas_tex)
-        {
-            if (m_batcher)
-            {
-                m_batcher->ReleaseTexture(m_atlas_tex);
-            }
-            m_atlas_tex = {};
-        }
+        m_atlas_tex = {};
         m_atlas_tex_w = 0;
         m_atlas_tex_h = 0;
         m_atlas.Reset();
@@ -619,12 +616,7 @@ struct Backend::Impl
             pixel_atlas.tex_handle = kInvalidTexture;
             pixel_atlas.Reset();
         }
-        if (m_batcher)
-        {
-            m_batcher->Shutdown();
-        }
         m_window = {};
-        m_gpu_mode = false;
         m_ready = false;
     }
 
@@ -679,7 +671,10 @@ struct Backend::Impl
         }
         if (m_touch_dragging)
         {
-            m_pending_wheel += (pos.y - m_touch_last.y) / (kTouchScrollStepPx * m_dpi);
+            const float distance = pos.y - m_touch_last.y;
+            m_pending_wheel += distance / (kTouchScrollStepPx * m_dpi);
+            m_pending_touch_scroll += distance;
+            m_pending_left_press_pos = m_touch_start;
         }
         m_touch_last = pos;
     }
@@ -814,7 +809,7 @@ struct Backend::Impl
             m_pixel_atlases[1].Reset();
             m_font_revision = rev;
         }
-        if (m_gpu_mode)
+        if (m_batcher)
         {
             RefreshWindowMetrics();
         }
@@ -836,6 +831,7 @@ struct Backend::Impl
         // Change atlases only between frames so draw commands retain valid UVs.
         UpdateFrameMetrics(display_size);
         m_frame_wheel = std::exchange(m_pending_wheel, 0.0F);
+        m_frame_touch_scroll = std::exchange(m_pending_touch_scroll, 0.0F);
         m_frame_left_click = std::exchange(m_pending_left_click, false);
         m_frame_left_press_pos = std::exchange(m_pending_left_press_pos, Vec2{-1.0F, -1.0F});
         m_frame_right_click = std::exchange(m_pending_right_click, false);
@@ -849,7 +845,7 @@ struct Backend::Impl
 
     void PrepareGPU(platform::CommandBufferHandle cmd)
     {
-        if (!m_ready || !m_gpu_mode || !cmd)
+        if (!m_batcher || !cmd)
         {
             return;
         }
@@ -872,7 +868,7 @@ struct Backend::Impl
 
     void RenderGPU(platform::CommandBufferHandle cmd, platform::RenderPassHandle pass)
     {
-        if (!m_ready || !m_gpu_mode || !cmd || !pass)
+        if (!m_batcher || !cmd || !pass)
         {
             return;
         }
@@ -894,6 +890,7 @@ struct Backend::Impl
             .mouse_pos = m_mouse_pos,
             .mouse_press_pos = m_frame_left_press_pos,
             .mouse_wheel = m_frame_wheel,
+            .touch_scroll = m_frame_touch_scroll,
             .mouse_left_clicked = m_frame_left_click,
             .mouse_left_down = m_left_pressed,
             .mouse_right_clicked = m_frame_right_click,
@@ -910,6 +907,7 @@ struct Backend::Impl
         m_pending_right_click = false;
         m_pending_left_press_pos = {-1.0F, -1.0F};
         m_pending_wheel = 0.0F;
+        m_pending_touch_scroll = m_frame_touch_scroll = 0.0F;
         m_touch_finger_id.reset();
         m_touch_dragging = false;
         m_frame_left_click = false;
@@ -1093,11 +1091,10 @@ struct Backend::Impl
     void DestroyTexture(TextureHandle handle)
     {
         ManagedNativeTexture released;
-        if (!m_textures.Free(handle, released))
+        if (m_textures.Free(handle, released) && m_batcher)
         {
-            return;
+            m_batcher->ReleaseTexture(released.gpu_tex);
         }
-        m_batcher->ReleaseTexture(released.gpu_tex);
     }
 
     void AddRectFilled(const Rect& r, Color32 col, float rounding)
@@ -1514,12 +1511,11 @@ private:
     }};
     bool m_pixel_hq = false;
     std::uint64_t m_font_revision = 0U;
-    std::unique_ptr<platform::gfx::IUi2dRenderer> m_batcher = platform::CreateUi2dRenderer();
+    std::unique_ptr<platform::gfx::IUi2dRenderer> m_batcher;
     platform::WindowHandle m_window{};
     platform::GpuTextureHandle m_atlas_tex{};
     int m_atlas_tex_w = 0;
     int m_atlas_tex_h = 0;
-    bool m_gpu_mode = false;
     bool m_ready = false;
     Layer m_layer = Layer::Foreground;
 
@@ -1535,6 +1531,7 @@ private:
     Vec2 m_touch_start{-1.0F, -1.0F};
     Vec2 m_touch_last{-1.0F, -1.0F};
     bool m_touch_dragging = false;
+    float m_pending_touch_scroll = 0.0F, m_frame_touch_scroll = 0.0F;
     bool m_text_input_active = false;
     TextInputEvent m_text_input;
     decltype(InputState::arrow_down) m_arrow_down{};

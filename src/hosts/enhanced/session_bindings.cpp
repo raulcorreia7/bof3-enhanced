@@ -932,12 +932,11 @@ void InstallWindowedServices(Session& app, psx::IDiscSource& disc, platform::gfx
     }
     app.active_disc = &disc;
     app.active_video = &video;
-    // The overlay draws only through SDL_GPU; installed without it, it would take input unseen.
     if (!platform::UsesSdlRendererFallback())
     {
         SetupHotReload(app);
-        app.overlay.Install(MakeOverlayConfig(app, disc, video));
     }
+    app.overlay.Install(MakeOverlayConfig(app, disc, video));
     ConfigureAndStartSessionUpdater(app);
 }
 

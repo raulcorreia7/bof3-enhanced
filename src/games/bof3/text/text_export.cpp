@@ -31,13 +31,14 @@ bool AllowedDirectory(const std::filesystem::path& requested)
     std::error_code ec;
     auto parent = std::filesystem::canonical(
         requested.parent_path().empty() ? "." : requested.parent_path(), ec);
-    if (ec || requested.filename().empty() || requested.extension() == ".pk4")
+    if (ec || requested.filename().empty() || requested.extension() == ".pk4" ||
+        requested.extension() == ".zip")
     {
         return false;
     }
     while (true)
     {
-        for (const auto* name : {".git", "mod.toml", "languages.pk4"})
+        for (const auto* name : {".git", "mod.toml", "languages.pk4", "languages.zip"})
         {
             if (std::filesystem::exists(parent / name, ec) || ec)
             {
@@ -144,6 +145,10 @@ std::string ModularFileForTable(std::string_view table_id)
     {
         return "enemies.toml";
     }
+    if (table_id.ends_with(".save-title"))
+    {
+        return "save_title.toml";
+    }
     if (table_id.ends_with(".credits"))
     {
         return "credits.toml";
@@ -210,18 +215,19 @@ struct Exporter
     const std::filesystem::path& directory;
     std::string_view serial;
     std::string coverage = "table\tslots\trecords\taliases\tempty\twith_raw_tokens\n";
-    std::map<std::string, std::map<std::string, std::vector<std::string>>> modular{};
+    using Slots = std::map<std::size_t, std::string>;
+    std::map<std::string, std::map<std::string, Slots>> modular{};
     std::set<std::string> areas{};
     std::size_t records = 0;
     std::size_t unknown = 0;
     std::size_t invalid_controls = 0;
 
-    void RecordModularEntry(std::string_view table_id, std::size_t slot, std::string_view decoded)
+    bool RecordModularEntry(std::string_view table_id, std::size_t slot, std::string_view decoded)
     {
         const std::string file = ModularFileForTable(table_id);
         if (file.empty())
         {
-            return;
+            return true;
         }
         if (file.starts_with("dialogue/"))
         {
@@ -239,7 +245,11 @@ struct Exporter
             entry += std::format("# controls: {}\n", controls);
         }
         entry += std::format("\"{}\" = \"{}\"\n", slot, Quote(decoded));
-        modular[file][section].push_back(std::move(entry));
+        // The start and status archives share character slots. A semantic key may
+        // represent both copies only when their text and controls agree.
+        auto& slots = modular[file][section];
+        const auto [it, inserted] = slots.try_emplace(slot, std::move(entry));
+        return inserted || it->second == entry;
     }
 
     [[nodiscard]] bool FlushModular() const
@@ -253,7 +263,7 @@ struct Exporter
             for (const auto& [section, lines] : sections)
             {
                 out += std::format("\n[{}]\n", section);
-                for (const auto& line : lines)
+                for (const auto& [slot, line] : lines)
                 {
                     out += line;
                 }
@@ -291,8 +301,7 @@ struct Exporter
         invalid_controls += HasBalancedControls(*decoded) ? 0U : 1U;
         raw += decoded->contains("{RAW:") ? 1U : 0U;
         text += std::format("\"{}.{}\" = \"{}\"\n", table.id, i, Quote(*decoded));
-        RecordModularEntry(table.id, i, *decoded);
-        return true;
+        return RecordModularEntry(table.id, i, *decoded);
     }
 
     bool Table(const DiscTextTable& table, std::span<const std::uint8_t> bytes)

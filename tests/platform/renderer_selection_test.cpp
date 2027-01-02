@@ -1,5 +1,9 @@
 #include "compat/psx/gpu/video.h"
 #include "engine/core/memory/raii.h"
+#include "engine/platform/api/factories.h"
+#include "engine/platform/api/host_os.h"
+#include "engine/platform/api/host_video.h"
+#include "engine/platform/api/ui2d_renderer.h"
 #include "engine/platform/os/cpu.h"
 #include "engine/platform/os/os.h"
 #include "engine/platform/video/gpu_adapter.h"
@@ -810,34 +814,90 @@ TEST_CASE("widescreen: aspect ratios, presets, PAL/224 integer, safe area, ZoomF
     gpu.present.display_pal = prev_pal;
 }
 
-TEST_CASE("software_video: Scanout honors AspectMode and scales shake by actual display size")
+struct ClippedOverlay final : IOverlayHooks
+{
+    void OnInit(WindowHandle window, GpuDeviceHandle device) override
+    {
+        if (device.kind == GpuDeviceHandle::Kind::Renderer2D)
+        {
+            const auto format = HostOs().SwapchainTextureFormat(device, window);
+            CHECK(format == kTextureFormatInvalid);
+            renderer = OpenUi2dRenderer(device, format);
+        }
+        CHECK(renderer != nullptr);
+    }
+
+    void OnFrame() override {}
+
+    void OnPrepare(CommandBufferHandle cmd) override
+    {
+        static constexpr std::uint32_t kBlack = 0xFF000000U;
+        static constexpr std::array<UI2dVertex, 3> kTriangle{{
+            {.col = kBlack},
+            {.x = 2.0F, .col = kBlack},
+            {.y = 2.0F, .col = kBlack},
+        }};
+        static constexpr std::array<std::uint32_t, 3> kIndices{0U, 1U, 2U};
+        if (renderer)
+        {
+            renderer->Prepare(cmd, kTriangle, kIndices);
+        }
+    }
+
+    bool HasRenderWork() const noexcept override { return renderer != nullptr; }
+
+    void OnRender(CommandBufferHandle cmd, RenderPassHandle pass) override
+    {
+        constexpr UI2dDrawCmd left_half{.clip_x1 = 0.5F, .clip_y1 = 1.0F, .elem_count = 3U};
+        renderer->Render(cmd, pass, 1.0F, 1.0F, 640.0F, 240.0F, {&left_half, 1U});
+    }
+
+    void OnDestroy() override { renderer.reset(); }
+
+    std::unique_ptr<IUi2dRenderer> renderer;
+};
+
+Uint8 ReadWindowRed(SDL_Window* window, SDL_Renderer* renderer, int x, int y)
+{
+    const SDL_Rect px{x, y, 1, 1};
+    std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> sample{
+        renderer ? SDL_RenderReadPixels(renderer, &px) : nullptr, SDL_DestroySurface};
+    auto* surface = renderer ? sample.get() : SDL_GetWindowSurface(window);
+    SDL_Color color{};
+    CHECK(surface != nullptr);
+    if (surface)
+    {
+        CHECK(SDL_ReadSurfacePixel(surface, renderer ? 0 : x, renderer ? 0 : y, &color.r, &color.g,
+                                   &color.b, &color.a));
+    }
+    return color.r;
+}
+
+TEST_CASE("software_video: scanout clips the overlay and respects aspect ratio and shake")
 {
     const std::optional<RendererMode> prev_pref = PreferredRenderer();
     const AspectMode prev_mode = GetVideoConfigSnapshot().aspect_mode;
+    const auto restore = core::memory::MakeScopeExit(
+        [prev_pref, prev_mode, headless = IsHeadlessMode()]
+        {
+            SetScreenShakeOffset(0.0F, 0.0F);
+            SetAspectMode(static_cast<int>(prev_mode));
+            ShutdownPlatform();
+            SetPreferredRenderer(prev_pref);
+            SetHeadlessMode(headless);
+        });
     PreferOffscreenVideo();
     SetHeadlessMode(false);
     SetPreferredRenderer(RendererMode::Software);
     if (!InitPlatform())
     {
-        SetPreferredRenderer(prev_pref);
         return;
     }
     CHECK(SoftwareRendering());
-    int win_count = 0;
-    SDL_Window** wins = SDL_GetWindows(&win_count);
-    SDL_Window* win = (wins != nullptr && win_count > 0) ? wins[0] : nullptr;
-    SDL_Renderer* renderer = win != nullptr ? SDL_GetRenderer(win) : nullptr;
-    SDL_Surface* win_surface =
-        (win != nullptr && renderer == nullptr) ? SDL_GetWindowSurface(win) : nullptr;
-    if (wins != nullptr)
+    auto* win = static_cast<SDL_Window*>(HostWindowHandle().value);
+    CHECK(win != nullptr);
+    if (!win)
     {
-        SDL_free(wins);
-    }
-    CHECK((win != nullptr && (renderer != nullptr || win_surface != nullptr)));
-    if (win == nullptr || (renderer == nullptr && win_surface == nullptr))
-    {
-        ShutdownPlatform();
-        SetPreferredRenderer(prev_pref);
         return;
     }
     (void)SDL_SetWindowSize(win, 640, 240);
@@ -850,32 +910,8 @@ TEST_CASE("software_video: Scanout honors AspectMode and scales shake by actual 
     sw.SetDisplayMode(psx::VideoDisplayMode{});
     sw.ClearImage(psx::VideoRect{0, 0, 256, 240}, 255U, 0U, 0U);
 
-    auto read_red = [win, renderer](int x, int y) -> Uint8
-    {
-        Uint8 r = 0U;
-        Uint8 g = 0U;
-        Uint8 b = 0U;
-        Uint8 a = 0U;
-        if (renderer != nullptr)
-        {
-            SDL_Rect px{x, y, 1, 1};
-            SDL_Surface* surf = SDL_RenderReadPixels(renderer, &px);
-            if (surf == nullptr)
-            {
-                return 0U;
-            }
-            (void)SDL_ReadSurfacePixel(surf, 0, 0, &r, &g, &b, &a);
-            SDL_DestroySurface(surf);
-            return r;
-        }
-        SDL_Surface* surf = SDL_GetWindowSurface(win);
-        if (surf == nullptr)
-        {
-            return 0U;
-        }
-        (void)SDL_ReadSurfacePixel(surf, x, y, &r, &g, &b, &a);
-        return r;
-    };
+    const auto read_red = [win, renderer = SDL_GetRenderer(win)](int x, int y)
+    { return ReadWindowRed(win, renderer, x, y); };
 
     SetScreenShakeOffset(0.0F, 0.0F);
 
@@ -884,6 +920,15 @@ TEST_CASE("software_video: Scanout honors AspectMode and scales shake by actual 
     sw.Present(true);
     CHECK(read_red(8, 120) > 200U);
     CHECK(read_red(631, 120) > 200U);
+
+    ClippedOverlay overlay;
+    sw.AttachOverlay(&overlay);
+    sw.Present(true);
+    CHECK(read_red(8, 120) < 16U);
+    CHECK(read_red(631, 120) > 200U);
+    sw.AttachOverlay(nullptr);
+    sw.Present(true);
+    CHECK(read_red(8, 120) > 200U);
 
     // Fit pillarboxes 4:3 (320px centered at x=160..480) on 640x240 output.
     SetAspectMode(static_cast<int>(AspectMode::Fit));
@@ -898,11 +943,6 @@ TEST_CASE("software_video: Scanout honors AspectMode and scales shake by actual 
     sw.Present(true);
     CHECK(read_red(232, 120) < 16U);
     CHECK(read_red(552, 120) > 200U);
-
-    SetScreenShakeOffset(0.0F, 0.0F);
-    SetAspectMode(static_cast<int>(prev_mode));
-    ShutdownPlatform();
-    SetPreferredRenderer(prev_pref);
 }
 
 TEST_CASE("rgb24_transition: entry zeros shadow and exit disables wide during rgb24")
@@ -1112,18 +1152,10 @@ TEST_CASE("video: HeadlessVideo guards null/empty transfers and preserves top-to
     core::os::SleepPreciseNs(-100);
 }
 
-TEST_CASE("video: gameplay keeps lighting and weather across phase changes")
+TEST_CASE("video: gameplay keeps weather across phase changes")
 {
     using namespace platform::gfx::detail;
     auto gpu = std::make_unique<GPUContext>();
-    auto& fade = gpu->present.scene_fade;
-    CHECK(fade.Step(10U, false) == 1.0F);
-    ResetTransientSceneEffects(*gpu);
-    CHECK(fade.Step(12U, false) == 0.0F);
-    const auto halfway = fade.Step(22U, false);
-    CHECK(halfway == doctest::Approx(0.5F));
-    CHECK(fade.Step(22U, false) == halfway);
-    CHECK(fade.Step(32U, false) == 1.0F);
 
     SetWeatherVanillaDisabled(false);
     CHECK(EmitParticles({.count = 1U, .speed = 0.0F, .life_sec = 2.0F}) == 1U);
@@ -1134,12 +1166,83 @@ TEST_CASE("video: gameplay keeps lighting and weather across phase changes")
         gpu->present.last_weather_tick.reset();
         StepSceneParticles(*gpu, field, 320);
         CHECK(ActiveParticleCount() == 1U);
-        CHECK(fade.Step(34U + field.frame++, false) == 1.0F);
+        ++field.frame;
     }
     ResetTransientSceneEffects(*gpu);
     CHECK(ActiveParticleCount() == 0U);
     CHECK_FALSE(gpu->present.cam_delta_valid);
     CHECK_FALSE(gpu->present.last_weather_tick);
+}
+
+void CheckLampCoverage(FixtureList& fixtures, const FieldEnvironment& field,
+                       platform::gfx::detail::LightView& view)
+{
+    using namespace platform::gfx::detail;
+    auto& lamp = fixtures.lights.front();
+    lamp = {.x = 100.0F,
+            .y = -11.0F,
+            .view_z = 5060.0F,
+            .radius = 64.0F,
+            .strength = 1.25F,
+            .color = kWarmFixture,
+            .foot = {104.0F, 41.0F, 5205.0F},
+            .motion = {.kind = FixtureKind::Lamp}};
+    fixtures.count = 1U;
+    const auto& pool = view.lights.ground.front();
+    CHECK_FALSE(PrepareLightEmitters(view, field, true, true));
+    CHECK(pool.source[3] == lamp.strength);
+    // Both the wick and its base can leave the frame before the pool does.
+    lamp.y -= 60.0F;
+    lamp.foot.y -= 60.0F;
+    CHECK_FALSE(PrepareLightEmitters(view, field, true, true));
+    CHECK(pool.foot[1] < 0.0F);
+    CHECK(pool.foot[1] + pool.foot[3] > 0.0F);
+    CHECK(pool.source[3] == lamp.strength);
+    lamp.y -= 2.0F * lamp.radius;
+    lamp.foot.y -= 2.0F * lamp.radius;
+    CHECK_FALSE(PrepareLightEmitters(view, field, true, true));
+    CHECK(view.local_3d_count == 0U);
+    CHECK(pool.source[3] == 0.0F);
+}
+
+void CheckLampSelection(FixtureList& fixtures, const FieldEnvironment& field,
+                        platform::gfx::detail::LightView& view)
+{
+    using namespace platform::gfx::detail;
+    // The nearest mount arrives last. Two equally distant lamps compete
+    // for the final channel, independent of primitive submission order.
+    constexpr std::array<float, 4> kOffsets{-80.0F, 80.0F, 40.0F, 0.0F};
+    fixtures.count = kOffsets.size();
+    for (std::size_t i = 0; i < fixtures.count; ++i)
+    {
+        const float x = static_cast<float>(field.foot_x) + kOffsets[i];
+        fixtures.lights[i] = {.id = static_cast<std::uint32_t>(fixtures.count - i),
+                              .x = x,
+                              .y = 50.0F,
+                              .view_z = field.foot_view_z,
+                              .radius = 64.0F,
+                              .strength = 1.0F,
+                              .color = kWarmFixture,
+                              .foot = {x, 98.0F, field.foot_view_z}};
+    }
+    ResetLocalLightTracker();
+    CHECK_FALSE(PrepareLightEmitters(view, field, true, true));
+    const auto pools = view.lights.ground;
+    const auto& pool = view.lights.ground.front();
+    const auto nearest = static_cast<float>(field.foot_x + (WideLogicalWidth() - 320) / 2);
+    CHECK(pool.foot[0] == nearest);
+    CHECK(view.local_3d.back().x == nearest + 80.0F);
+    std::ranges::reverse(std::span{fixtures.lights}.first(fixtures.count));
+    ResetLocalLightTracker();
+    CHECK_FALSE(PrepareLightEmitters(view, field, true, true));
+    CHECK(view.lights.ground == pools);
+    CHECK(view.local_3d.back().x == nearest + 80.0F);
+    fixtures.lights.front().foot = {};
+    CHECK_FALSE(PrepareLightEmitters(view, field, true, true));
+    CHECK(view.local_3d.front().x == nearest);
+    CHECK(view.lights.ground.back().source[3] > 0.0F);
+    CHECK(pool.foot[0] == nearest + 40.0F);
+    fixtures.count = 1U;
 }
 
 TEST_CASE("video: projected fixtures cast one local shadow without adding diffuse energy twice")
@@ -1197,7 +1300,7 @@ TEST_CASE("video: projected fixtures cast one local shadow without adding diffus
     street.v_max = 23;
     CHECK_FALSE(IsLantern(street));
     QueueFixture(*local, quad, true);
-    CHECK(local->batch.fixtures.count == 0U);
+    CHECK(local->batch.fixtures.empty());
     local->motion_state.motion.owner.name = 1ULL << 32U;
     for (auto& vertex : quad)
     {
@@ -1221,7 +1324,7 @@ TEST_CASE("video: projected fixtures cast one local shadow without adding diffus
     targets.rgb24_shadow[kWickPaletteY * kVRAMWidth + kWickPaletteX + 3] = kAmber;
     targets.rgb24_shadow[kGlassRow + 2] = 3U;
     QueueFixture(*local, quad, true);
-    CHECK(local->batch.fixtures.count == 0U);
+    CHECK(local->batch.fixtures.empty());
 
     local->present.render_overrides_any = true;
     // Two neighboring wicks share a replacement. Only the exact native
@@ -1341,14 +1444,12 @@ TEST_CASE("video: projected fixtures cast one local shadow without adding diffus
     QueueFixture(*local, post, false);
     QueueFixture(*local, post, false);
     CHECK(draw_page.post_count == 1U);
-    CHECK(local->batch.fixtures.count == 0U);
+    CHECK(local->batch.fixtures.empty());
     draw_page.projection_valid = true;
     page.MirrorFrom(draw_page);
     draw_page.ClearLightAndReveal();
     CHECK(draw_page.fixtures.count == 0U);
     CHECK(draw_page.post_count == 0U);
-    draw_page.environment.flags = SceneEnvFlagChrysm;
-    CHECK_FALSE(UsesChrysmGlass(*local, nullptr));
     draw_page.BeginLight(field, true);
 
     // Both panes of the suspended cage locate the same centre, without a post.
@@ -1372,14 +1473,14 @@ TEST_CASE("video: projected fixtures cast one local shadow without adding diffus
             v.projected = {x * scale - 8.0F, (n < 2 ? 56.0F : 104.0F) * scale - 2.0F, z};
         }
         QueueFixture(*local, panes, true);
-        CHECK(local->batch.fixtures.count == 1U);
-        const auto& cage = local->batch.fixtures.lights[0];
+        CHECK(local->batch.fixtures.size() == 1U);
+        const auto& cage = local->batch.fixtures.front();
         CHECK(cage.motion.kind == FixtureKind::Cage);
         CHECK(cage.x == doctest::Approx(48.0F));
         CHECK(cage.y == doctest::Approx(20.0F));
         CHECK(cage.view_z == doctest::Approx(4000.0F));
         CHECK(cage.radius == doctest::Approx(6.0F * kCageRange));
-        local->batch.fixtures.count = 0;
+        local->batch.fixtures.clear();
     }
     draw_page.environment.light_atlas = field.light_atlas;
     draw_page.projection_focal = 0.0F;
@@ -1412,15 +1513,25 @@ TEST_CASE("video: projected fixtures cast one local shadow without adding diffus
         auto& amber = targets.rgb24_shadow[kPaletteRow * kVRAMWidth];
         amber = 0U;
         QueueFixture(*local, quad, true);
-        CHECK(local->batch.fixtures.count == 0U);
+        CHECK(local->batch.fixtures.empty());
         if (u == 96)
         {
             local->present.render_overrides_any = true;
-            // A painted mask may light an otherwise dark eight-bit panel.
+            // The mine submits a full page of dark timber before lit glass.
+            // Only the last panel receives a replacement mask.
+            local->batch.index_count = 0;
+            for (std::size_t n = 0; n <= FixtureList::kCapacity; ++n)
+            {
+                QueueFixture(*local, quad, true);
+                local->batch.indices[local->batch.index_count] = 0;
+                pane.first_index = static_cast<std::uint32_t>(local->batch.index_count);
+                local->batch.index_count += 6U;
+            }
             pane.texel_rect = {u, 128, 16, 8};
             mask.fill(kBlueMask);
             pane.emission = mask;
-            sample_lamp();
+            CollectFixtures(*local);
+            pane.first_index = 0U;
             CHECK(draw_page.fixtures.count == 1U);
             CHECK(draw_page.fixtures.lights[0].color == kBlue);
             pane.emission = {};
@@ -1456,18 +1567,37 @@ TEST_CASE("video: projected fixtures cast one local shadow without adding diffus
                .projected = {88.0F, 52.0F, 2750.0F}});
     draw_page.environment.flags = SceneEnvFlagChrysm;
     QueueFixture(*local, quad, false);
-    CHECK(local->batch.fixtures.count == 0U);
+    CHECK(local->batch.fixtures.empty());
+    auto& material = draw_page.environment;
+    const auto facet_flags = [&]
+    {
+        return BuildFrameRenderContextUbo(*local, material, {}, 0.25F, {}).sceneFlags &
+               kSceneFlagGlassFacets;
+    };
+    CHECK(facet_flags() == 0U);
+    material.emitter_rule_count = 1U;
+    material.emitter_rules[0] = {.match = {kMeshPage, kMeshClut,
+                                           SceneRuleFlagRequireSemi | SceneRuleFlagGlassFacet,
+                                           SceneRuleChromaCrystal},
+                                 .uv_rect = {0, 0, 223, 255},
+                                 .emit = {},
+                                 .extra = {}};
+    CHECK(RaisedEffectTag(*local, quad.front()) == quad.front().a);
     quad.front().u_min = 200;
-    draw_page.environment.flags = 0;
-    CHECK_FALSE(UsesChrysmGlass(*local, nullptr));
+    CHECK(RaisedEffectTag(*local, quad.front()) == quad.front().a);
+    quad.front().u_max = 223;
+    material.flags = 0;
     QueueFixture(*local, quad, false);
-    CHECK(local->batch.fixtures.count == 0U);
+    CHECK(local->batch.fixtures.empty());
     draw_page.environment.flags = SceneEnvFlagChrysm;
-    CHECK(UsesChrysmGlass(*local, nullptr));
-    const BatchTexRun authored{.emission = mask};
-    CHECK_FALSE(UsesChrysmGlass(*local, &authored));
+    // Sampling follows the material even when radiance is switched off.
     local->present.radiance_cascades = 0;
-    CHECK_FALSE(UsesChrysmGlass(*local, nullptr));
+    draw_page.light = false;
+    CHECK(RaisedEffectTag(*local, quad.front()) == quad.front().a);
+    draw_page.light = true;
+    quad.front().a = RaisedEffectTag(*local, quad.front());
+    CHECK(quad.front().a == kLightGlassAlpha);
+    CHECK(facet_flags() == kSceneFlagGlassFacets);
     local->present.radiance_cascades = 2;
     QueueFixture(*local, quad, false);
     CollectFixtures(*local);
@@ -1475,6 +1605,7 @@ TEST_CASE("video: projected fixtures cast one local shadow without adding diffus
     CHECK(draw_page.fixtures.count == 2U);
     constexpr std::uint32_t kVioletFixture = 0xC5A3FFU;
     CHECK(draw_page.fixtures.lights[1].color == kVioletFixture);
+    quad.front().a = kSemiAlpha + 1U;
     constexpr std::uint16_t kCampfireClut = 0x78CFU;
     quad.front().clut = kCampfireClut;
     quad.front().u_min = 64;
@@ -1493,7 +1624,7 @@ TEST_CASE("video: projected fixtures cast one local shadow without adding diffus
     draw_page.environment.region = SceneBattle;
     CHECK(RaisedEffectTag(*local, quad.front()) == quad.front().a);
     QueueFixture(*local, quad, false);
-    CHECK(local->batch.fixtures.count == 0U);
+    CHECK(local->batch.fixtures.empty());
     draw_page.environment.region = SceneCamp;
     local->present.light_controls.diorama_details = false;
     CHECK(RaisedEffectTag(*local, quad.front()) == quad.front().a);
@@ -1517,7 +1648,7 @@ TEST_CASE("video: projected fixtures cast one local shadow without adding diffus
     motion.fractional.vertices.resize(4);
     QueueFixture(*local, quad, false);
     motion.rendering = false;
-    CHECK(local->batch.fixtures.count == 1U);
+    CHECK(local->batch.fixtures.size() == 1U);
     CollectFixtures(*local);
     CHECK(draw_page.fixtures.count == 3U);
     const auto fire = draw_page.fixtures.lights[2];
@@ -1544,8 +1675,8 @@ TEST_CASE("video: projected fixtures cast one local shadow without adding diffus
     --motion.draw_tick;
     draw_page.environment.region = SceneMine;
     QueueFixture(*local, quad, false);
-    CHECK(local->batch.fixtures.count == 1U);
-    CHECK(local->batch.fixtures.lights[0].foot.depth == 0.0F);
+    CHECK(local->batch.fixtures.size() == 1U);
+    CHECK(local->batch.fixtures.front().foot.depth == 0.0F);
     CollectFixtures(*local);
     CHECK(draw_page.fixtures.count == 3U);
 
@@ -1572,8 +1703,8 @@ TEST_CASE("video: projected fixtures cast one local shadow without adding diffus
                            40.0F + static_cast<float>(v.v - v.v_min), 3100.0F};
         }
         QueueFixture(*local, quad, true);
-        CHECK(local->batch.fixtures.count == 1U);
-        const auto& source = local->batch.fixtures.lights[0];
+        CHECK(local->batch.fixtures.size() == 1U);
+        const auto& source = local->batch.fixtures.front();
         CHECK(source.x == doctest::Approx(140.0F));
         CHECK(source.y == doctest::Approx(57.5F));
         CHECK(source.view_z == doctest::Approx(3100.0F));
@@ -1584,7 +1715,7 @@ TEST_CASE("video: projected fixtures cast one local shadow without adding diffus
     CHECK(draw_page.fixtures.count == 1U);
     draw_page.environment.light_atlas = SceneAtlasCommon;
     QueueFixture(*local, quad, true);
-    CHECK(local->batch.fixtures.count == 0U);
+    CHECK(local->batch.fixtures.empty());
 
     // Only the two crossing central facets locate the Plant crystal. Both
     // faces share one shadow ray. The decorative shell can be several tiles wide.
@@ -1599,7 +1730,7 @@ TEST_CASE("video: projected fixtures cast one local shadow without adding diffus
         vertex.v_max = 255;
     }
     QueueFixture(*local, quad, false);
-    CHECK(local->batch.fixtures.count == 0U);
+    CHECK(local->batch.fixtures.empty());
     draw_page.ClearLightAndReveal();
     draw_page.environment.light_atlas = SceneAtlasPlant;
     QueueFixture(*local, quad, false);
@@ -1611,7 +1742,7 @@ TEST_CASE("video: projected fixtures cast one local shadow without adding diffus
     quad.front().v_min = 224;
     quad.front().v_max = 239;
     QueueFixture(*local, quad, false);
-    CHECK(local->batch.fixtures.count == 0U);
+    CHECK(local->batch.fixtures.empty());
 
     constexpr auto kCandlePage = 0x9BU;
     constexpr auto kCandleClut = 0x7B00U;
@@ -1633,11 +1764,11 @@ TEST_CASE("video: projected fixtures cast one local shadow without adding diffus
     }
     draw_page.environment.light_atlas = SceneAtlasWyndia;
     QueueFixture(*local, quad, false);
-    CHECK(local->batch.fixtures.count == 0U);
+    CHECK(local->batch.fixtures.empty());
     local->motion_state.motion.pending_sprite_depth = 3903.5F;
     QueueFixture(*local, quad, false);
-    CHECK(local->batch.fixtures.count == 1U);
-    const auto& candle = local->batch.fixtures.lights[0];
+    CHECK(local->batch.fixtures.size() == 1U);
+    const auto& candle = local->batch.fixtures.front();
     CHECK(candle.view_z == doctest::Approx(3903.5F));
     CHECK(candle.x == doctest::Approx(74.0F));
     CHECK(candle.foot.y == doctest::Approx(184.0F));
@@ -1664,7 +1795,7 @@ TEST_CASE("video: projected fixtures cast one local shadow without adding diffus
     for (const auto& m : mounts)
     {
         draw_page.environment.light_atlas = m.atlas;
-        local->batch.fixtures.count = 0;
+        local->batch.fixtures.clear();
         for (std::size_t n = 0; n < quad.size(); ++n)
         {
             auto& v = quad[n];
@@ -1677,14 +1808,14 @@ TEST_CASE("video: projected fixtures cast one local shadow without adding diffus
             v.clut = kCandleClut;
         }
         QueueFixture(*local, quad, false);
-        CHECK(local->batch.fixtures.count == 0U);
+        CHECK(local->batch.fixtures.empty());
         for (auto& v : quad)
         {
             v.clut = m.clut;
         }
         QueueFixture(*local, quad, false);
-        CHECK(local->batch.fixtures.count == 1U);
-        const auto& mount = local->batch.fixtures.lights[0];
+        CHECK(local->batch.fixtures.size() == 1U);
+        const auto& mount = local->batch.fixtures.front();
         CHECK(mount.view_z == doctest::Approx(3903.5F));
         CHECK(mount.y == doctest::Approx(m.wick_y));
     }
@@ -1694,11 +1825,16 @@ TEST_CASE("video: projected fixtures cast one local shadow without adding diffus
     gpu.present.light_controls.diorama_details = true;
     gpu.res.headless_mode = false;
     LightView view{.ubo = {.tex_h = 244.0F, .dst_w = 1080.0F, .dst_h = 232.0F}};
+    // Reflected floor light must not enable projected shadows or direct lamp shading.
+    const auto context = BuildFrameRenderContextUbo(gpu, field, view, 0.25F, {});
+    CHECK((context.sceneFlags & (kSceneFlagModernLighting | kSceneFlagModernShadows)) == 0U);
+    CHECK((context.sceneFlags & kSceneFlagDetails) != 0U);
     CHECK_FALSE(PrepareLightEmitters(view, field, true, true));
     CHECK(view.local_3d_count == 1U);
     CHECK(view.local_3d[0].x == 104.0F + static_cast<float>((WideLogicalWidth() - 320) / 2));
     CHECK(view.local_3d[0].y == 64.0F);
     CHECK(view.local_3d[0].view_z == 3100.0F);
+    CHECK(view.local_3d[0].intensity == page.fixtures.lights[0].strength);
     CHECK(view.lights.header[0] == 0.0F);
     CHECK(view.lights.header[3] == 0.0F);
 
@@ -1726,14 +1862,15 @@ TEST_CASE("video: projected fixtures cast one local shadow without adding diffus
     ++field.frame;
     field.region = SceneOutdoorBattle;
     CHECK_FALSE(PrepareLightEmitters(view, field, true, true));
-    CHECK(view.local_3d[0].intensity > lamp_intensity);
+    CHECK(view.local_3d[0].intensity == lamp_intensity);
     field.region = SceneMine;
     CHECK_FALSE(PrepareLightEmitters(view, field, true, false));
     CHECK(view.lights.ground[0].source[3] == 0.0F);
 
     const auto lantern = page.fixtures;
+    CheckLampCoverage(page.fixtures, field, view);
+    CheckLampSelection(page.fixtures, field, view);
     page.fixtures.lights[0] = fire;
-    page.fixtures.count = 1U;
     CHECK_FALSE(PrepareLightEmitters(view, field, true, true));
     CHECK(view.local_3d_count == 1U);
     CHECK(view.local_3d[0].range_px == doctest::Approx(fire.radius * view.reach));
@@ -1784,7 +1921,7 @@ TEST_CASE("video: projected fixtures cast one local shadow without adding diffus
     CHECK(view.local_3d[1].intensity == intensity);
     ++field.frame;
     CHECK(PrepareLightEmitters(view, field, true, true));
-    CHECK(view.local_3d[1].intensity > intensity);
+    CHECK(view.local_3d[1].intensity == intensity);
 
     field.region = SceneBattle;
     field.active_actor_x = 64;
@@ -1818,8 +1955,6 @@ TEST_CASE("video: projected fixtures cast one local shadow without adding diffus
         CHECK(PrepareLightEmitters(view, field, true, true));
         CHECK(view.local_3d_count == 3U);
         const auto ao = BuildLightAoModUbo(gpu, field, true, 0.25F, {}, view);
-        const auto old_fade = gpu.present.scene_fade;
-        gpu.present.scene_fade.progress = 1.0F;
         field.battle_visual_flags |= SceneBattleVisSpellActive;
         field.active_bmagic_id = 1U;
         for (std::size_t i = 0; i < kMaxActiveLightImpulses; ++i)
@@ -1838,8 +1973,6 @@ TEST_CASE("video: projected fixtures cast one local shadow without adding diffus
         CHECK(composite.pos_zr == ao.pos_zr);
         page.fixtures = lantern;
         ClearRenderLightImpulses();
-        CHECK(gpu.present.scene_fade.progress == 1.0F);
-        gpu.present.scene_fade = old_fade;
         field.battle_visual_flags = SceneBattleVisActiveActor | SceneBattleVisTargetActor;
         field.active_bmagic_id = 0U;
     }
@@ -1902,7 +2035,7 @@ TEST_CASE("video: the Angel Tower seal has one stationary source across its stri
     quad[2].projected = project(128, -192, 3744);
     quad[3].projected = project(256, 0, 3616);
     QueueFixture(*gpu, quad, false);
-    CHECK(gpu->batch.fixtures.count == 0U);
+    CHECK(gpu->batch.fixtures.empty());
     page.projection_valid = true;
     QueueFixture(*gpu, quad, false);
     CollectFixtures(*gpu);
@@ -1928,7 +2061,7 @@ TEST_CASE("video: the Angel Tower seal has one stationary source across its stri
     quad[2].projected = project(384, 0, 4384);
     quad[3].projected = project(384, 0, 3616);
     QueueFixture(*gpu, quad, false);
-    CHECK(gpu->batch.fixtures.count == 2U);
+    CHECK(gpu->batch.fixtures.size() == 2U);
     CollectFixtures(*gpu);
     CHECK(page.fixtures.count == 1U);
     const auto& spin = page.fixtures.lights[0];
@@ -1943,7 +2076,7 @@ TEST_CASE("video: the Angel Tower seal has one stationary source across its stri
     CHECK(page.fixtures.lights[0].strength == doctest::Approx(seal.strength * 0.5F));
     quad.front().r = 0;
     QueueFixture(*gpu, quad, false);
-    CHECK(gpu->batch.fixtures.count == 0U);
+    CHECK(gpu->batch.fixtures.empty());
 }
 
 TEST_CASE("video: atmosphere lighting profile and fog adapt coherently to solar arc and weather")

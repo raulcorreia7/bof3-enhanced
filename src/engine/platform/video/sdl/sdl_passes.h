@@ -26,6 +26,23 @@ struct TailoredAuraPageData
     }
 };
 
+// Each field pose is a rigid billboard. Its first cell supplies the same
+// subpixel translation and signed anchor depth as the lighting mask.
+struct FieldCaster
+{
+    static constexpr std::size_t kCapacity = 16;
+    static constexpr int kExtentRadix = 256;
+    std::uint64_t owner = 0;
+    detail::ProjectedPoint foot{};
+    std::uint16_t half_width = 0;
+    std::uint16_t height = 0;
+    detail::ProjectedPoint midpoint{};
+    std::uint64_t draw_tick = 0;
+    std::size_t first_vertex = 0;
+    float dx = 0.0F;
+    float dy = 0.0F;
+};
+
 struct DisplayPageState
 {
     FieldEnvironment environment{};
@@ -41,6 +58,8 @@ struct DisplayPageState
 
     std::array<LampPost, FixtureList::kCapacity> posts{};
     std::size_t post_count = 0U;
+    std::array<FieldCaster, FieldCaster::kCapacity> casters{};
+    std::size_t caster_count = 0U;
     bool light = false;
     bool light_sources = false;
     bool column_emitted = false;
@@ -79,13 +98,13 @@ struct DisplayPageState
         light = battle_reveal = battle_reveal_midpoint = false;
         scene_depth = scene_depth_midpoint = false;
         light_sources = material_normal = projection_valid = false;
-        fixtures.count = post_count = 0U;
+        fixtures.count = post_count = caster_count = 0U;
         tailored_auras.Clear();
     }
 
     void ClearAuxAttachments() noexcept
     {
-        fixtures.count = post_count = 0U;
+        fixtures.count = post_count = caster_count = 0U;
         projection_focal = 0.0F;
         projection_cx = 0.0F;
         projection_cy = 0.0F;
@@ -111,6 +130,8 @@ struct DisplayPageState
         fixtures = src.fixtures;
         posts = src.posts;
         post_count = src.post_count;
+        casters = src.casters;
+        caster_count = src.caster_count;
         light = true;
         light_sources = src.light_sources;
         material_normal = src.material_normal;
@@ -125,36 +146,6 @@ struct DisplayPageState
     }
 
     void Reset() noexcept { *this = {}; }
-};
-
-struct SceneFadeState
-{
-    // Retail window effects already fade the scene between rooms. Only a fresh
-    // session or restored timeline needs a separate lighting warm-up.
-    static constexpr float kFadePerTick = 0.05F;
-    float progress = 1.0F;
-    std::optional<std::uint64_t> last_tick;
-
-    void Reset() noexcept
-    {
-        progress = 0.0F;
-        last_tick.reset();
-    }
-
-    float Step(std::uint64_t tick, bool headless_mode) noexcept
-    {
-        if (headless_mode || (last_tick && tick < *last_tick))
-        {
-            progress = 1.0F;
-        }
-        else if (last_tick)
-        {
-            const auto dt = static_cast<float>(tick - *last_tick);
-            progress = std::min(1.0F, progress + dt * kFadePerTick);
-        }
-        last_tick = tick;
-        return progress * progress * (3.0F - 2.0F * progress);
-    }
 };
 
 struct FrameTimingStats
@@ -228,7 +219,6 @@ struct GPUPresentConfig
     TailoredAuraPageData staging_auras{};
     TailoredAuraPageData pending_world_auras{};
     std::uint64_t next_aura_page_serial = 1U;
-    SceneFadeState scene_fade{};
     float facet_gain = 0.0F; // strength from the current frame's world-light pass
 
     bool render_overrides_scene = false;
@@ -643,6 +633,12 @@ struct GPUContext : psx::GPURegisters
     }
 
     [[nodiscard]] bool LightingEnabled() const noexcept { return present.LightingEnabled(); }
+
+    [[nodiscard]] bool WorldPackets() const noexcept
+    {
+        // The ordering table still owns sprites when lighting passes are disabled.
+        return present.scene_layer == psx::SceneLayer::World || motion_state.replay_world_layer;
+    }
 
     platform::gfx::IOverlayHooks* overlay_hooks = nullptr;
     platform::gfx::detail::DecodePsxFn decode_psx_fn = nullptr;

@@ -188,24 +188,37 @@ SDL_AudioDeviceID ResolvePlaybackDeviceID(std::string_view device_name)
     return found;
 }
 
-const SDL_AudioSpec* ResolvePreferredStreamSpec(SDL_AudioDeviceID dev_id,
-                                                SDL_AudioSpec& desired) noexcept
+SDL_AudioSpec ResolvePreferredStreamSpec(SDL_AudioDeviceID dev_id) noexcept
 {
     SDL_AudioSpec preferred{};
     if (!SDL_GetAudioDeviceFormat(dev_id, &preferred, nullptr) || preferred.freq <= 0)
     {
-        return nullptr;
+        return {.format = SDL_AUDIO_F32,
+                .channels = kChannelsInt,
+                .freq = static_cast<int>(kSampleRate)};
     }
-    // Match the hardware sink's native sample rate (e.g. 48 kHz on PipeWire/WASAPI/CoreAudio)
-    // so the OS mixer does not add a second resampler stage on top of AudioRingResampler.
     const bool pref_float =
         SDL_AUDIO_ISFLOAT(preferred.format) || preferred.format == SDL_AUDIO_UNKNOWN;
-    desired = {
+    return {
         .format = pref_float ? SDL_AUDIO_F32 : SDL_AUDIO_S16,
         .channels = kChannelsInt,
         .freq = preferred.freq,
     };
-    return &desired;
+}
+
+std::uint32_t StreamPeriodFrames(SDL_AudioStream* stream, std::uint32_t rate)
+{
+    SDL_AudioSpec device{};
+    int frames = 0;
+    if (!SDL_GetAudioDeviceFormat(SDL_GetAudioStreamDevice(stream), &device, &frames) ||
+        device.freq <= 0 || frames <= 0)
+    {
+        return kDefaultDevFrames;
+    }
+    // A different negotiated device rate changes the period measured in source frames.
+    const auto hz = static_cast<std::uint32_t>(device.freq);
+    const auto samples = static_cast<std::uint64_t>(frames) * rate;
+    return static_cast<std::uint32_t>((samples + hz - 1U) / hz);
 }
 
 template <typename Voice, typename MixSampleFn>
@@ -575,37 +588,17 @@ struct AudioOut::Impl
     bool OpenStream()
     {
         const SDL_AudioDeviceID dev_id = ResolvePlaybackDeviceID(device_name);
-        SDL_AudioSpec desired{};
-        const SDL_AudioSpec* desired_ptr = ResolvePreferredStreamSpec(dev_id, desired);
-        stream.reset(SDL_OpenAudioDeviceStream(dev_id, desired_ptr, &Impl::OnPullCallback, this));
+        // The device thread reads the source format even while playback is paused.
+        const auto desired = ResolvePreferredStreamSpec(dev_id);
+        stream.reset(SDL_OpenAudioDeviceStream(dev_id, &desired, &Impl::OnPullCallback, this));
         if (!stream)
         {
             core::Log::Error("audio", "failed to open SDL audio stream: {}", SDL_GetError());
             return false;
         }
-        // The device is paused here. Read its negotiated period before filling the host ring.
-        SDL_AudioSpec dev_spec{};
-        int dev_frames = 0;
-        const SDL_AudioDeviceID opened_device =
-            SDL_GetAudioStreamDevice(static_cast<SDL_AudioStream*>(stream.get()));
-        (void)SDL_GetAudioDeviceFormat(opened_device, &dev_spec, &dev_frames);
-        const std::uint32_t out_freq =
-            dev_spec.freq > 0 ? static_cast<std::uint32_t>(dev_spec.freq) : kSampleRate;
-        const std::uint32_t out_frames =
-            dev_frames > 0 ? static_cast<std::uint32_t>(dev_frames) : kDefaultDevFrames;
-        const bool pref_float =
-            SDL_AUDIO_ISFLOAT(dev_spec.format) || dev_spec.format == SDL_AUDIO_UNKNOWN;
-        const SDL_AudioSpec spec{
-            .format = pref_float ? SDL_AUDIO_F32 : SDL_AUDIO_S16,
-            .channels = kChannelsInt,
-            .freq = static_cast<int>(out_freq),
-        };
-        if (!SDL_SetAudioStreamFormat(static_cast<SDL_AudioStream*>(stream.get()), &spec, nullptr))
-        {
-            core::Log::Error("audio", "failed to set SDL audio stream format: {}", SDL_GetError());
-            stream.reset();
-            return false;
-        }
+        const auto out_freq = static_cast<std::uint32_t>(desired.freq);
+        const auto out_frames =
+            StreamPeriodFrames(static_cast<SDL_AudioStream*>(stream.get()), out_freq);
         out_rate = out_freq;
         reset_master.store(true, std::memory_order_release);
         resampler.Configure(out_freq, out_frames);
@@ -624,7 +617,7 @@ struct AudioOut::Impl
         tone.Configure(out_freq);
         lp_state = {0.0F, 0.0F};
         lp_mix = 0.0F;
-        use_float = pref_float;
+        use_float = SDL_AUDIO_ISFLOAT(desired.format);
         if (!paused.load(std::memory_order_acquire) &&
             !SDL_ResumeAudioStreamDevice(static_cast<SDL_AudioStream*>(stream.get())))
         {

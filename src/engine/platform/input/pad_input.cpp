@@ -25,7 +25,6 @@
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -557,21 +556,6 @@ bool IsTouchFirstPlatform() noexcept
     return TouchFirstPlatform();
 }
 
-namespace
-{
-std::atomic<const TouchPadController*> s_fallback_touch_pad{nullptr};
-} // namespace
-
-void SetActiveTouchPadForFallback(const TouchPadController* pad) noexcept
-{
-    s_fallback_touch_pad.store(pad, std::memory_order_release);
-}
-
-const TouchPadController* ActiveTouchPadForFallback() noexcept
-{
-    return s_fallback_touch_pad.load(std::memory_order_acquire);
-}
-
 class TouchEvents final : public IEventListener
 {
 public:
@@ -594,8 +578,11 @@ public:
             break;
         case SDL_EVENT_WINDOW_FOCUS_LOST:
         case SDL_EVENT_WILL_ENTER_BACKGROUND:
-        case SDL_EVENT_FINGER_CANCELED:
+        case SDL_EVENT_DID_ENTER_BACKGROUND:
             m_touch.Release();
+            break;
+        case SDL_EVENT_FINGER_CANCELED:
+            m_touch.Pad().FingerCancel(event.tfinger.fingerID);
             break;
         case SDL_EVENT_KEY_DOWN:
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
@@ -619,11 +606,6 @@ private:
         {
             if (event.key.key == SDLK_AC_BACK && !event.key.repeat)
             {
-                if (UsesSdlRendererFallback())
-                {
-                    RequestQuit();
-                    return;
-                }
                 m_touch.Back();
             }
             else if (m_touch.Active() && event.key.key != SDLK_AC_BACK)
@@ -670,19 +652,9 @@ TouchInput::TouchInput(bool shortcuts)
     : m_events(std::make_unique<TouchEvents>(*this)), m_shortcuts(shortcuts),
       m_active(TouchFirstPlatform())
 {
-    if (m_active)
-    {
-        SetActiveTouchPadForFallback(&m_pad);
-    }
 }
 
-TouchInput::~TouchInput()
-{
-    if (ActiveTouchPadForFallback() == &m_pad)
-    {
-        SetActiveTouchPadForFallback(nullptr);
-    }
-}
+TouchInput::~TouchInput() = default;
 
 void TouchInput::Configure(std::uint32_t window_id)
 {

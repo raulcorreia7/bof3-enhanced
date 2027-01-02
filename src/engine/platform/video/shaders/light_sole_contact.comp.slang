@@ -1,4 +1,5 @@
 import scene_surface;
+import depth_normals;
 
 // Two-pass separable compute search offloading soleContact()'s 80-gather / 40-VGPR loop.
 // Pass 0 (horizontal, [-10, +10]): scans mask + texDepth -> RGBA16F (supportX, supportY, actorDepth, packedHeightAndBelowAnchor).
@@ -65,7 +66,7 @@ void main(uint3 tid : SV_DispatchThreadID)
             if (h > 4.0)
                 continue;
             float2 q = float2(float(sx) + 0.5, p.y);
-            float2 foot = float2(floor(q.x) + 0.5, floor(q.y) + h + 1.5);
+            float2 foot = spriteSupport(q, h);
             float nx = (p.x - foot.x) / extent.x;
             float a = saturate(1.0 - nx * nx);
             float w = a * a * a * (1.0 - smoothstep(1.0, 5.0, h));

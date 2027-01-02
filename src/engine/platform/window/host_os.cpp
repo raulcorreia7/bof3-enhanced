@@ -270,7 +270,7 @@ public:
     [[nodiscard]] TextureFormat SwapchainTextureFormat(GpuDeviceHandle device,
                                                        WindowHandle window) const noexcept override
     {
-        if (!device || !window)
+        if (!device || !window || device.kind != GpuDeviceHandle::Kind::Gpu)
         {
             return kTextureFormatInvalid;
         }

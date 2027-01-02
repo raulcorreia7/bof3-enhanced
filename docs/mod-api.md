@@ -533,8 +533,14 @@ removing or restoring a table prototype immediately reverts its retail bytes.
   `interfaces()` expose structured multi-return inter-mod RPCs with automatic cleanup on mod unload
   or reload.
 - `commands`: `add_command(name, help, fn)`, `remove_command(name)`, `list()`, and
-  `call(name, parameter?)` register and run live debug commands (`fn({ name, parameter })`).
+  `call(name, parameter?)` register and run live debug commands (`fn({ name, parameter })`). The
+  developer console also lists these commands when assists are available. Built-in commands take
+  precedence, followed by `console.register` and then live commands.
 - `script`: `on_init(fn?)`, `on_load(fn?)`, `on_configuration_changed(fn?)`, and
   `on_nth_tick(interval, fn?)` bind lifecycle and periodic tick callbacks (`nil` unregisters).
+  `on_init` runs after the session binds all loaded controls, including on a full script reload.
+  `on_load` runs after a save slot restores storage for every loaded mod. Raw machine snapshots lack
+  this storage. A hot reload that changes a mod version triggers `on_configuration_changed` in the
+  active controls.
 - `util.deepcopy(value)` deep-copies nested tables safely (including cyclic references), and
   `mods.reload(id?)` re-syncs live control registrations without forcing a full session restart.

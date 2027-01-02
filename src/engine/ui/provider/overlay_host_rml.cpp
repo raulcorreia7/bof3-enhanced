@@ -198,7 +198,8 @@ void ApplyFrameToDocument(Rml::ElementDocument* doc, const std::string& body_cla
         return;
     }
     doc->SetAttribute("class", Rml::String{body_classes});
-    if (Rml::Element* safe = doc->GetElementById("overlay-safe-zone"))
+    if (Rml::Element* safe = doc->GetElementById("overlay-safe-zone");
+        safe != nullptr && !safe->IsClassSet("is-placed"))
     {
         safe->SetProperty("left", DpString(safe_panel.x0));
         safe->SetProperty("top", DpString(safe_panel.y0));
@@ -236,6 +237,7 @@ void SetHiddenClass(Rml::Element* el, bool hidden)
         mix_u64(static_cast<std::uint64_t>(std::lround(r.y1)));
     };
 
+    mix_u64(s.touch);
     mix_str(s.title);
     mix_str(s.help_text);
     mix_str(s.breadcrumb);
@@ -244,6 +246,10 @@ void SetHiddenClass(Rml::Element* el, bool hidden)
     mix_rect(s.rail_rect);
     mix_rect(s.list_frame_rect);
     mix_rect(s.footer_rect);
+    mix_u64(static_cast<std::uint64_t>(std::lround(s.font)));
+    mix_rect(s.row_area);
+    mix_rect(s.breadcrumb_rect);
+    mix_rect(s.scrollbar_rect);
     mix_u64(static_cast<std::uint64_t>(std::lround(s.scroll_fraction * 1000.0F)));
     mix_u64(static_cast<std::uint64_t>(std::lround(s.visible_fraction * 1000.0F)));
     mix_u64(static_cast<std::uint64_t>(std::lround(s.opacity * 255.0F)));
@@ -253,6 +259,11 @@ void SetHiddenClass(Rml::Element* el, bool hidden)
             (static_cast<std::uint64_t>(s.dialog_open) << 3U));
     if (s.dialog_open)
     {
+        mix_rect(s.dialog_rect);
+        for (const Rect& button : s.dialog_buttons)
+        {
+            mix_rect(button);
+        }
         mix_str(s.dialog_title);
         mix_str(s.dialog_body);
         mix_str(s.dialog_cancel_label);
@@ -262,6 +273,7 @@ void SetHiddenClass(Rml::Element* el, bool hidden)
     mix_u64(s.tabs.size());
     for (const OverlaySettingsTabItem& tab : s.tabs)
     {
+        mix_rect(tab.bounds);
         mix_str(tab.id);
         mix_str(tab.label);
         mix_str(tab.icon_class);
@@ -272,6 +284,10 @@ void SetHiddenClass(Rml::Element* el, bool hidden)
     mix_u64(s.rows.size());
     for (const OverlaySettingsRowItem& row : s.rows)
     {
+        mix_rect(row.bounds);
+        mix_rect(row.label_box);
+        mix_rect(row.value);
+        mix_rect(row.track);
         mix_str(row.label);
         mix_str(row.value_text);
         mix_str(row.badge_text);
@@ -305,20 +321,17 @@ void SetHiddenClass(Rml::Element* el, bool hidden)
         {
             html += " is-hovered";
         }
-        html += "\"><span class=\"ui-tab-icon-slot ";
-        if (tab.focused)
+        if (tab.focused || !tab.icon_class.empty())
         {
-            html += "ui-tab-cursor";
-        }
-        else if (!tab.icon_class.empty())
-        {
-            html += EscapeRml(tab.icon_class);
+            html += "\"><span class=\"ui-tab-icon-slot ";
+            html += tab.focused ? "ui-tab-cursor" : EscapeRml(tab.icon_class);
+            html += "\"></span>";
         }
         else
         {
-            html += "ui-tab-icon-play";
+            html += " ui-tab-back\">";
         }
-        html += "\"></span><span class=\"ui-tab-label\">";
+        html += "<span class=\"ui-tab-label\">";
         html += EscapeRml(tab.label);
         html += "</span></div>";
     }
@@ -333,9 +346,9 @@ void SetHiddenClass(Rml::Element* el, bool hidden)
     {
         if (row.is_header)
         {
-            html += "<div class=\"ui-row-header\">";
+            html += "<div class=\"ui-row-header\"><span>";
             html += EscapeRml(row.label);
-            html += "</div>";
+            html += "</span></div>";
             continue;
         }
         html += "<div class=\"ui-row";
@@ -363,7 +376,7 @@ void SetHiddenClass(Rml::Element* el, bool hidden)
         {
             html.append(static_cast<std::size_t>(row.indent) * 2U, ' ');
         }
-        html += EscapeRml(row.label);
+        html += "<span>" + EscapeRml(row.label) + "</span>";
         if (!row.badge_text.empty())
         {
             html += "<span class=\"ui-row-badge\">";
@@ -463,104 +476,125 @@ void SetHiddenClass(Rml::Element* el, bool hidden)
     return html;
 }
 
-void SyncSettingsDocumentDom(Rml::ElementDocument* doc, const OverlaySettingsViewState& state,
-                             const Rect& safe_panel, const OverlayResolutionSpec& res)
+// Use the same snapped edges as the canvas hit targets, including shared row boundaries.
+void Place(Rml::Element* element, Rect box, Rect parent = {})
+{
+    if (element == nullptr || box.Empty())
+    {
+        return;
+    }
+    element->SetClass("is-placed", true);
+    element->SetProperty("left", DpString(std::round(box.x0) - std::round(parent.x0)));
+    element->SetProperty("top", DpString(std::round(box.y0) - std::round(parent.y0)));
+    element->SetProperty("width", DpString(std::round(box.x1) - std::round(box.x0)));
+    element->SetProperty("height", DpString(std::round(box.y1) - std::round(box.y0)));
+}
+
+void PlaceSettingsPanels(Rml::ElementDocument& doc, const OverlaySettingsViewState& state)
+{
+    if (state.help_bar_rect.Empty())
+    {
+        return;
+    }
+    Rect bounds = state.help_bar_rect;
+    for (const Rect& box : {state.rail_rect, state.list_frame_rect, state.footer_rect})
+    {
+        if (!box.Empty())
+        {
+            bounds.x0 = std::min(bounds.x0, box.x0);
+            bounds.y0 = std::min(bounds.y0, box.y0);
+            bounds.x1 = std::max(bounds.x1, box.x1);
+            bounds.y1 = std::max(bounds.y1, box.y1);
+        }
+    }
+    if (auto* safe = doc.GetElementById("overlay-safe-zone"))
+    {
+        Place(safe, bounds);
+        safe->SetClass("is-touch", state.touch);
+        if (state.font > 0.0F)
+        {
+            safe->SetProperty("font-size", DpString(state.font));
+        }
+    }
+    Place(doc.GetElementById("help-bar"), state.help_bar_rect, bounds);
+    Place(doc.GetElementById("footer-bar"), state.footer_rect, bounds);
+    Place(doc.GetElementById("settings-body"), bounds, bounds);
+    SetHiddenClass(doc.GetElementById("sidebar-panel"), state.touch && state.in_subpage);
+    Place(doc.GetElementById("sidebar-panel"), state.rail_rect, bounds);
+    Place(doc.GetElementById("content-panel"), state.list_frame_rect, bounds);
+    Place(doc.GetElementById("subpage-header"), state.breadcrumb_rect, state.list_frame_rect);
+    Place(doc.GetElementById("row-list"), state.row_area, state.list_frame_rect);
+    Place(doc.GetElementById("scrollbar-track"), state.scrollbar_rect, state.list_frame_rect);
+    if (!state.tabs.empty() && !state.tabs.front().bounds.Empty())
+    {
+        const Rect rail = state.rail_rect;
+        const Rect title{rail.x0, rail.y0, rail.x1, state.tabs.front().bounds.y0};
+        Place(doc.GetElementById("sidebar-title"), title, rail);
+    }
+    if (state.dialog_open)
+    {
+        Place(doc.GetElementById("confirm-modal-box"), state.dialog_rect, bounds);
+    }
+}
+
+void SyncSettingsDocumentDom(Rml::ElementDocument* doc, const OverlaySettingsViewState& state)
 {
     if (doc == nullptr)
     {
         return;
     }
-    const float vp_w = std::max(1.0F, res.client_width);
-    const float vp_h = std::max(1.0F, res.client_height);
-    if (!state.help_bar_rect.Empty())
-    {
-        // Align #overlay-safe-zone with the ComputeLayout bounding box while clamping strictly
-        // inside the client viewport so no panel can ever overflow off-screen.
-        Rect bounds = state.help_bar_rect;
-        const auto grow = [&bounds](const Rect& r) noexcept
-        {
-            if (r.Empty())
-            {
-                return;
-            }
-            bounds.x0 = std::min(bounds.x0, r.x0);
-            bounds.y0 = std::min(bounds.y0, r.y0);
-            bounds.x1 = std::max(bounds.x1, r.x1);
-            bounds.y1 = std::max(bounds.y1, r.y1);
-        };
-        grow(state.rail_rect);
-        grow(state.list_frame_rect);
-        grow(state.footer_rect);
-        bounds.x0 = std::clamp(bounds.x0, 0.0F, vp_w - 1.0F);
-        bounds.y0 = std::clamp(bounds.y0, 0.0F, vp_h - 1.0F);
-        bounds.x1 = std::clamp(bounds.x1, bounds.x0 + 1.0F, vp_w);
-        bounds.y1 = std::clamp(bounds.y1, bounds.y0 + 1.0F, vp_h);
-        if (Rml::Element* safe = doc->GetElementById("overlay-safe-zone"))
-        {
-            safe->SetProperty("left", DpString(bounds.x0));
-            safe->SetProperty("top", DpString(bounds.y0));
-            safe->SetProperty("width", DpString(bounds.W()));
-            safe->SetProperty("height", DpString(bounds.H()));
-        }
-        const float help_h = std::clamp(state.help_bar_rect.H(), 48.0F, bounds.H() * 0.28F);
-        const bool show_footer = !state.footer_text.empty();
-        const float footer_h = show_footer ? (state.footer_rect.Empty()
-                                                  ? 38.0F
-                                                  : std::clamp(state.footer_rect.H(), 34.0F, 46.0F))
-                                           : 0.0F;
-        constexpr float kSectionGap = 10.0F;
-        const float body_h = std::max(120.0F, bounds.H() - help_h - kSectionGap -
-                                                  (show_footer ? (footer_h + kSectionGap) : 0.0F));
-        if (Rml::Element* help_el = doc->GetElementById("help-bar"))
-        {
-            help_el->SetProperty("height", DpString(help_h));
-        }
-        if (Rml::Element* body_el = doc->GetElementById("settings-body"))
-        {
-            body_el->SetProperty("height", DpString(body_h));
-        }
-        if (Rml::Element* rail_el = doc->GetElementById("sidebar-panel"))
-        {
-            const float w = std::clamp(state.rail_rect.W(), 180.0F, bounds.W() * 0.40F);
-            rail_el->SetProperty("width", DpString(w));
-            rail_el->SetProperty("max-height", DpString(body_h));
-        }
-        if (Rml::Element* content_el = doc->GetElementById("content-panel"))
-        {
-            content_el->SetProperty("height", DpString(body_h));
-        }
-        if (Rml::Element* footer_el = doc->GetElementById("footer-bar");
-            footer_el != nullptr && show_footer)
-        {
-            footer_el->SetProperty("height", DpString(footer_h));
-        }
-    }
-    (void)safe_panel;
-
+    PlaceSettingsPanels(*doc, state);
     if (Rml::Element* help = doc->GetElementById("help-text"))
     {
         help->SetInnerRML(EscapeRml(state.help_text));
     }
     if (Rml::Element* title = doc->GetElementById("sidebar-title"))
     {
-        title->SetInnerRML(
-            EscapeRml(state.title.empty() ? std::string_view{"Settings"} : state.title));
+        title->SetInnerRML("<span>" + EscapeRml(state.title.empty() ? "Settings" : state.title) +
+                           "</span>");
     }
     if (Rml::Element* tab_list = doc->GetElementById("tab-list"))
     {
         tab_list->SetInnerRML(BuildTabsInnerRml(state.tabs));
+        int index = 0;
+        for (const auto& tab : state.tabs)
+        {
+            Place(tab_list->GetChild(index++), tab.bounds, state.rail_rect);
+        }
     }
     if (Rml::Element* sub_hdr = doc->GetElementById("subpage-header"))
     {
         SetHiddenClass(sub_hdr, !state.in_subpage || state.breadcrumb.empty());
         if (state.in_subpage && !state.breadcrumb.empty())
         {
-            sub_hdr->SetInnerRML(EscapeRml(state.breadcrumb));
+            sub_hdr->SetInnerRML("<span>" + EscapeRml(state.breadcrumb) + "</span>");
         }
     }
     if (Rml::Element* row_list = doc->GetElementById("row-list"))
     {
         row_list->SetInnerRML(BuildRowsInnerRml(state.rows));
+        int index = 0;
+        for (const auto& row : state.rows)
+        {
+            auto* element = row_list->GetChild(index++);
+            Place(element, row.bounds, state.row_area);
+            if (element == nullptr || row.is_header)
+            {
+                continue;
+            }
+            if (!row.label_box.Empty())
+            {
+                Place(element->QuerySelector(".ui-row-label"), row.label_box, row.bounds);
+            }
+            if (row.slider_fraction >= 0.0F)
+            {
+                Place(element->QuerySelector(".ui-row-slider"), row.track, row.bounds);
+            }
+            if (!row.value_text.empty())
+            {
+                Place(element->QuerySelector(".ui-row-value"), row.value, row.bounds);
+            }
+        }
     }
     if (Rml::Element* track = doc->GetElementById("scrollbar-track"))
     {
@@ -583,7 +617,8 @@ void SyncSettingsDocumentDom(Rml::ElementDocument* doc, const OverlaySettingsVie
         SetHiddenClass(footer, !show_footer);
         if (show_footer)
         {
-            footer->SetInnerRML(BuildFooterInnerRml(state.footer_text));
+            footer->SetInnerRML(state.touch ? "<span>" + EscapeRml(state.footer_text) + "</span>"
+                                            : BuildFooterInnerRml(state.footer_text));
         }
     }
     if (Rml::Element* backdrop = doc->GetElementById("confirm-modal-backdrop"))
@@ -635,6 +670,11 @@ void SyncSettingsDocumentDom(Rml::ElementDocument* doc, const OverlaySettingsVie
                 }
                 btn_html += "<span>" + EscapeRml(confirm_lbl) + "</span></div>";
                 actions->SetInnerRML(btn_html);
+                int index = 0;
+                for (const Rect& button : state.dialog_buttons)
+                {
+                    Place(actions->GetChild(index++), button, state.dialog_rect);
+                }
             }
         }
     }
@@ -1150,7 +1190,7 @@ void OverlayHost::SyncSettingsOverlay(const OverlaySettingsViewState& state)
     ScopedHostBindings bindings{runtime, m_impl->file_loader, m_impl->ActiveTextureBridge(),
                                 m_impl->elapsed};
     Rml::ElementDocument* doc = m_impl->context->GetDocument(0);
-    SyncSettingsDocumentDom(doc, state, m_impl->safe_panel, m_impl->resolution);
+    SyncSettingsDocumentDom(doc, state);
     m_impl->last_settings_fingerprint = fp;
     m_impl->has_settings_fingerprint = true;
     ++m_impl->content_generation;
@@ -1261,7 +1301,7 @@ bool OverlayHost::Render(Backend& backend, const UIFrame& frame, bool has_focus)
     const float y0 = panel.y0 + ((panel.H() - modal_h) * 0.5F);
     const Rect card{x0, y0, x0 + modal_w, y0 + modal_h};
     canvas.Fill(card, Color(kGameNativeCard), 6.0F);
-    canvas.Border(card, Color(kGameNativeGold), 2.0F, 6.0F);
+    canvas.Border(card, Color(kGameNativeFocus), 2.0F, 6.0F);
     canvas.Text({x0 + frame.Px(18.0F), y0 + frame.Px(18.0F)}, frame.FontPx(18.0F),
                 Color(kGameTextPrimary), "Apply Display Changes?", true);
     m_impl->frame_cache.valid = true;

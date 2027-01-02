@@ -20,44 +20,38 @@ cbuffer CascadeUbo
 
 static const int kBaseRays = 8;
 
-// A blocker, image edge or negligible throughput terminates this ray.
-bool endsRay(float2 uv, float4 s, float dt, float attenStep,
-             inout float3 sum, inout float transmission)
+static const float kOpaque = 0.995;
+
+// Fetch the nearest cell alongside the filtered sample. A depth break must
+// block light through its solid half. Speculative taps can cross the image edge.
+float4 raySample(float2 uv)
 {
-    if (any(uv < float2(0.0, 0.0)) || any(uv >= float2(1.0, 1.0)))
-        return true;
-    // The logical field encodes depth breaks as opaque cells. A filtered tap
-    // straddling a break must not carry a far corner through its solid half.
-    static const float kOpaque = 0.995;
     static const float kHalfCoverage = 0.5;
-    if (s.a >= kHalfCoverage && s.a < kOpaque)
-    {
-        float4 cell = field.Load(int3(int2(uv * float2(texSize2D(field))), 0));
-        if (cell.a >= kOpaque)
-            s = cell;
-    }
-    if (s.a >= kOpaque)
-    {
-        sum += transmission * s.rgb;
-        return true;
-    }
-    if (s.a > 1e-4)
-    {
-        // A long step covers up to 4/3 texels. Conservatively integrate
-        // partial coverage to keep thin opaque walls from transmitting.
-        float transSample = dt > 1.0 ? max(1.0 - s.a * dt, 0.0)
-                                     : (dt >= 0.999 ? 1.0 - s.a : pow(1.0 - s.a, dt));
-        float alpha = 1.0 - transSample;
-        sum += transmission * s.rgb * (alpha / s.a);
-        transmission *= transSample * attenStep;
-    }
-    else
-    {
-        // Transparent space carries distributed source radiance.
-        sum += transmission * s.rgb * dt;
-        transmission *= attenStep;
-    }
-    return transmission < 0.004;
+    float4 tap = field.SampleLevel(uv, 0.0);
+    int2 size = int2(texSize2D(field));
+    int2 coord = clamp(int2(uv * float2(size)), int2(0), size - 1);
+    float4 cell = field.Load(int3(coord, 0));
+    return (tap.a >= kHalfCoverage && tap.a < kOpaque && cell.a >= kOpaque) ? cell : tap;
+}
+
+void integrateTap(float2 uv, float4 tap, float dt, float attenStep,
+                  inout float3 sum, inout float transmission)
+{
+    static const float kClear = 1e-4;
+    static const float kMinTransmission = 0.004;
+    if (any(uv < 0.0) || any(uv >= 1.0))
+        tap = float4(0.0, 0.0, 0.0, 1.0);
+
+    // Long steps cover up to 4/3 texels. Integrate partial coverage
+    // conservatively so thin walls cannot transmit through a coarse interval.
+    float through = dt > 1.0 ? max(1.0 - tap.a * dt, 0.0)
+                             : (dt >= 0.999 ? 1.0 - tap.a : pow(1.0 - tap.a, dt));
+    float gain = (1.0 - through) / max(tap.a, kClear);
+    gain = tap.a >= kOpaque ? 1.0 : (tap.a > kClear ? gain : dt);
+    sum += transmission * tap.rgb * gain;
+    transmission *= tap.a > kClear ? through * attenStep : attenStep;
+    // A stopped ray contributes zero throughout the rest of the batch.
+    transmission = (tap.a >= kOpaque || transmission < kMinTransmission) ? 0.0 : transmission;
 }
 
 // Distances stay relative to the probe. Subtracting screen-space endpoints can
@@ -90,29 +84,24 @@ float3 march(float2 probe, float2 startOffset, float2 delta, float3 incident,
 
     // Overlap fetches in the same interval. Accumulate in ray order so a
     // short final group or early blocker excludes every unused sample.
-    for (int i = 0; i < steps; i += 4)
+    static const int kBatch = 6;
+    for (int i = 0; i < steps; i += kBatch)
     {
-        float2 t0 = (probeGrid + round(first + stepGrid * float(i))) * invGrid;
-        float2 t1 = (probeGrid + round(first + stepGrid * (float(i) + 1.0))) * invGrid;
-        float2 t2 = (probeGrid + round(first + stepGrid * (float(i) + 2.0))) * invGrid;
-        float2 t3 = (probeGrid + round(first + stepGrid * (float(i) + 3.0))) * invGrid;
-        float4 s0 = field.SampleLevel(t0, 0.0);
-        float4 s1 = field.SampleLevel(t1, 0.0);
-        float4 s2 = field.SampleLevel(t2, 0.0);
-        float4 s3 = field.SampleLevel(t3, 0.0);
-        if (endsRay(t0, s0, dt, attenStep, sum, transmission))
-            return sum;
-        if (i + 1 >= steps)
-            break;
-        if (endsRay(t1, s1, dt, attenStep, sum, transmission))
-            return sum;
-        if (i + 2 >= steps)
-            break;
-        if (endsRay(t2, s2, dt, attenStep, sum, transmission))
-            return sum;
-        if (i + 3 >= steps)
-            break;
-        if (endsRay(t3, s3, dt, attenStep, sum, transmission))
+        float2 uv[kBatch];
+        float4 taps[kBatch];
+        [unroll]
+        for (int j = 0; j < kBatch; ++j)
+        {
+            uv[j] = (probeGrid + round(first + stepGrid * float(i + j))) * invGrid;
+            taps[j] = raySample(uv[j]);
+        }
+        [unroll]
+        for (int j = 0; j < kBatch; ++j)
+        {
+            if (i + j < steps)
+                integrateTap(uv[j], taps[j], dt, attenStep, sum, transmission);
+        }
+        if (transmission == 0.0)
             return sum;
     }
     return sum + transmission * incident;

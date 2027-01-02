@@ -20,6 +20,7 @@
 #include <doctest.h>
 #include <limits>
 #include <memory>
+#include <span>
 #include <string_view>
 
 namespace ui_test_suite
@@ -488,9 +489,17 @@ void TestGameUiTextureBridgeAndCanonicalSkin()
         const ui::GameUiTextureData tex = bridge.ResolveToken(token);
         CHECK(tex.Valid());
         CHECK(tex.source == ui::GameUiTextureSource::ProceduralFallback);
-        const bool any_opaque =
-            std::ranges::any_of(tex.rgba, [](std::uint8_t byte) noexcept { return byte > 0U; });
-        CHECK(any_opaque);
+        bool visible = false;
+        bool neutral = true;
+        constexpr std::size_t kChannels = 4;
+        for (std::size_t offset = 0; offset + kChannels <= tex.rgba.size(); offset += kChannels)
+        {
+            visible |= tex.rgba[offset + 3] != 0;
+            neutral &= tex.rgba[offset] == tex.rgba[offset + 1] &&
+                       tex.rgba[offset] == tex.rgba[offset + 2];
+        }
+        CHECK(visible);
+        CHECK(neutral);
     }
 
     // 3. Live disc BakedUISkin extraction + 2x/4x modernization + alpha matte cleanup.
@@ -809,6 +818,33 @@ void TestOverlayHostSettingsAndResolutionIndependence()
         gui.backend->BeginFrame(frame.size);
         CHECK(host.Render(*gui.backend, frame, true)); // Cache hit!
         gui.backend->EndFrame();
+
+        // A geometry-only change must move the focused row to its new hit rectangle.
+        state.row_area = state.list_frame_rect.Inset(20.0F);
+        for (const float top : {187.0F, 238.0F})
+        {
+            state.rows.front().bounds = {365.0F, top, 1127.0F, top + 39.0F};
+            host.SyncSettingsOverlay(state);
+            gui.backend->BeginFrame(frame.size);
+            CHECK_FALSE(host.Render(*gui.backend, frame, true));
+            gui.backend->EndFrame();
+            const auto& output = host.LastFrame();
+            const auto has_corner = [&output](float x, float y)
+            {
+                return std::ranges::any_of(
+                    output.commands,
+                    [&](const ui::OverlayDrawCommand& cmd)
+                    {
+                        const auto vertices =
+                            std::span(output.vertices).subspan(cmd.vertex_offset, cmd.vertex_count);
+                        return std::ranges::any_of(
+                            vertices, [&](const ui::OverlayVertex& v)
+                            { return cmd.translate_x + v.x == x && cmd.translate_y + v.y == y; });
+                    });
+            };
+            CHECK(has_corner(365.0F, top));
+            CHECK(has_corner(1127.0F, top + 39.0F));
+        }
 
         // Opening integrated Confirm Modal invalidates cache and renders modal.
         state.dialog_open = true;

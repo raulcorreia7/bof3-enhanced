@@ -88,77 +88,16 @@ struct ThreadWuffsScratch
     std::vector<std::uint8_t> workbuf;
 };
 
-template <class Decoder, class AllocFn, class InitFn, class UpcastFn>
-wuffs_base__image_decoder* EnsureWuffsDecoder(core::memory::UniqueMalloc<Decoder>& slot,
-                                              std::size_t decoder_size, AllocFn alloc_fn,
-                                              InitFn init_fn, UpcastFn upcast_fn)
-{
-    if (!slot)
-    {
-        slot.reset(alloc_fn());
-    }
-    if (!slot)
-    {
-        return nullptr;
-    }
-    const wuffs_base__status status = init_fn(slot.get(), decoder_size, WUFFS_VERSION, 0U);
-    return wuffs_base__status__is_ok(&status) ? upcast_fn(slot.get()) : nullptr;
-}
-
-wuffs_base__image_decoder* InitWuffsDecoderForFourcc(ThreadWuffsScratch& tls, std::int32_t fourcc)
-{
-    switch (fourcc)
-    {
-    case WUFFS_BASE__FOURCC__PNG:
-        return EnsureWuffsDecoder(tls.png, sizeof__wuffs_png__decoder(), wuffs_png__decoder__alloc,
-                                  wuffs_png__decoder__initialize,
-                                  wuffs_png__decoder__upcast_as__wuffs_base__image_decoder);
-    case WUFFS_BASE__FOURCC__JPEG:
-        return EnsureWuffsDecoder(tls.jpeg, sizeof__wuffs_jpeg__decoder(),
-                                  wuffs_jpeg__decoder__alloc, wuffs_jpeg__decoder__initialize,
-                                  wuffs_jpeg__decoder__upcast_as__wuffs_base__image_decoder);
-    case WUFFS_BASE__FOURCC__BMP:
-        return EnsureWuffsDecoder(tls.bmp, sizeof__wuffs_bmp__decoder(), wuffs_bmp__decoder__alloc,
-                                  wuffs_bmp__decoder__initialize,
-                                  wuffs_bmp__decoder__upcast_as__wuffs_base__image_decoder);
-    case WUFFS_BASE__FOURCC__GIF:
-        return EnsureWuffsDecoder(tls.gif, sizeof__wuffs_gif__decoder(), wuffs_gif__decoder__alloc,
-                                  wuffs_gif__decoder__initialize,
-                                  wuffs_gif__decoder__upcast_as__wuffs_base__image_decoder);
-    case WUFFS_BASE__FOURCC__TGA:
-        return EnsureWuffsDecoder(tls.tga, sizeof__wuffs_targa__decoder(),
-                                  wuffs_targa__decoder__alloc, wuffs_targa__decoder__initialize,
-                                  wuffs_targa__decoder__upcast_as__wuffs_base__image_decoder);
-    case WUFFS_BASE__FOURCC__WEBP:
-        return EnsureWuffsDecoder(tls.webp, sizeof__wuffs_webp__decoder(),
-                                  wuffs_webp__decoder__alloc, wuffs_webp__decoder__initialize,
-                                  wuffs_webp__decoder__upcast_as__wuffs_base__image_decoder);
-    case WUFFS_BASE__FOURCC__QOI:
-        return EnsureWuffsDecoder(tls.qoi, sizeof__wuffs_qoi__decoder(), wuffs_qoi__decoder__alloc,
-                                  wuffs_qoi__decoder__initialize,
-                                  wuffs_qoi__decoder__upcast_as__wuffs_base__image_decoder);
-    default:
-        return nullptr;
-    }
-}
-
-std::optional<DecodedImage> TryDecodeWuffs(std::span<const std::uint8_t> encoded,
-                                           const ImageDecodeLimits& limits)
+// Calling concrete decoders avoids the Wuffs C vtable's incompatible function pointer casts.
+template <class Decoder>
+std::optional<DecodedImage>
+DecodeWuffsFrame(Decoder& decoder, std::span<const std::uint8_t> encoded,
+                 const ImageDecodeLimits& limits, std::vector<std::uint8_t>& workbuf)
 {
     auto* raw_ptr = const_cast<std::uint8_t*>(encoded.data());
-    const std::int32_t fourcc = wuffs_base__magic_number_guess_fourcc(
-        wuffs_base__make_slice_u8(raw_ptr, encoded.size()), true);
-
-    thread_local ThreadWuffsScratch tls{};
-    wuffs_base__image_decoder* dec = InitWuffsDecoderForFourcc(tls, fourcc);
-    if (dec == nullptr)
-    {
-        return std::nullopt;
-    }
-
     wuffs_base__io_buffer src = wuffs_base__ptr_u8__reader(raw_ptr, encoded.size(), true);
     wuffs_base__image_config imgcfg{};
-    wuffs_base__status status = wuffs_base__image_decoder__decode_image_config(dec, &imgcfg, &src);
+    wuffs_base__status status = decoder.decode_image_config(&imgcfg, &src);
     if (!wuffs_base__status__is_ok(&status))
     {
         return std::nullopt;
@@ -175,7 +114,7 @@ std::optional<DecodedImage> TryDecodeWuffs(std::span<const std::uint8_t> encoded
     wuffs_base__pixel_config__set(&dst_pixcfg, WUFFS_BASE__PIXEL_FORMAT__RGBA_NONPREMUL,
                                   WUFFS_BASE__PIXEL_SUBSAMPLING__NONE, w, h);
 
-    const wuffs_base__range_ii_u64 wb_range = wuffs_base__image_decoder__workbuf_len(dec);
+    const wuffs_base__range_ii_u64 wb_range = decoder.workbuf_len();
     if (wuffs_base__range_ii_u64__is_empty(&wb_range) ||
         wb_range.max_incl > limits.max_workbuf_bytes ||
         wb_range.max_incl > static_cast<std::uint64_t>(std::numeric_limits<std::size_t>::max()))
@@ -183,14 +122,14 @@ std::optional<DecodedImage> TryDecodeWuffs(std::span<const std::uint8_t> encoded
         return std::nullopt;
     }
     const auto cap_guard = core::memory::MakeScopeExit(
-        [&buf = tls.workbuf]()
+        [&buf = workbuf]()
         {
             if (buf.capacity() > kMaxRetainedWuffsWorkbufBytes)
             {
                 std::vector<std::uint8_t>{}.swap(buf);
             }
         });
-    tls.workbuf.resize(static_cast<std::size_t>(wb_range.max_incl));
+    workbuf.resize(static_cast<std::size_t>(wb_range.max_incl));
 
     DecodedImage out;
     out.width = static_cast<int>(w);
@@ -206,21 +145,67 @@ std::optional<DecodedImage> TryDecodeWuffs(std::span<const std::uint8_t> encoded
     }
 
     wuffs_base__frame_config frame_cfg{};
-    status = wuffs_base__image_decoder__decode_frame_config(dec, &frame_cfg, &src);
+    status = decoder.decode_frame_config(&frame_cfg, &src);
     if (!wuffs_base__status__is_ok(&status))
     {
         return std::nullopt;
     }
 
-    status = wuffs_base__image_decoder__decode_frame(
-        dec, &pixbuf, &src, WUFFS_BASE__PIXEL_BLEND__SRC,
-        wuffs_base__make_slice_u8(tls.workbuf.data(), tls.workbuf.size()), nullptr);
+    status =
+        decoder.decode_frame(&pixbuf, &src, WUFFS_BASE__PIXEL_BLEND__SRC,
+                             wuffs_base__make_slice_u8(workbuf.data(), workbuf.size()), nullptr);
     if (!wuffs_base__status__is_ok(&status))
     {
         return std::nullopt;
     }
 
     return out;
+}
+
+std::optional<DecodedImage> TryDecodeWuffs(std::span<const std::uint8_t> encoded,
+                                           const ImageDecodeLimits& limits)
+{
+    thread_local ThreadWuffsScratch tls{};
+    auto decode = [&](auto& slot, auto alloc,
+                      std::size_t decoder_size) -> std::optional<DecodedImage>
+    {
+        if (!slot)
+        {
+            slot.reset(alloc());
+            if (!slot)
+            {
+                return std::nullopt;
+            }
+        }
+        else if (!slot->initialize(decoder_size, WUFFS_VERSION, 0U).is_ok())
+        {
+            return std::nullopt;
+        }
+        return DecodeWuffsFrame(*slot, encoded, limits, tls.workbuf);
+    };
+
+    auto* raw_ptr = const_cast<std::uint8_t*>(encoded.data());
+    const auto fourcc = wuffs_base__magic_number_guess_fourcc(
+        wuffs_base__make_slice_u8(raw_ptr, encoded.size()), true);
+    switch (fourcc)
+    {
+    case WUFFS_BASE__FOURCC__PNG:
+        return decode(tls.png, wuffs_png__decoder__alloc, sizeof__wuffs_png__decoder());
+    case WUFFS_BASE__FOURCC__JPEG:
+        return decode(tls.jpeg, wuffs_jpeg__decoder__alloc, sizeof__wuffs_jpeg__decoder());
+    case WUFFS_BASE__FOURCC__BMP:
+        return decode(tls.bmp, wuffs_bmp__decoder__alloc, sizeof__wuffs_bmp__decoder());
+    case WUFFS_BASE__FOURCC__GIF:
+        return decode(tls.gif, wuffs_gif__decoder__alloc, sizeof__wuffs_gif__decoder());
+    case WUFFS_BASE__FOURCC__TGA:
+        return decode(tls.tga, wuffs_targa__decoder__alloc, sizeof__wuffs_targa__decoder());
+    case WUFFS_BASE__FOURCC__WEBP:
+        return decode(tls.webp, wuffs_webp__decoder__alloc, sizeof__wuffs_webp__decoder());
+    case WUFFS_BASE__FOURCC__QOI:
+        return decode(tls.qoi, wuffs_qoi__decoder__alloc, sizeof__wuffs_qoi__decoder());
+    default:
+        return std::nullopt;
+    }
 }
 #endif
 

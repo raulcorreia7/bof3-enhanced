@@ -185,7 +185,9 @@ public bool sameReceiver(Sampler2D mask, Sampler2D texDepth, float4 maskRect,
 
 public float2 spriteSupport(float2 p, float height)
 {
-    return float2(floor(p.x) + 0.5, spriteFootRow(p.y, height) + 0.5);
+    // Positive heights already count rows to the anchor. A painted sole
+    // on or below that row needs the first sample beneath its own texel.
+    return floor(p) + float2(0.5, max(1.0, floor(height)) + 0.5);
 }
 
 public bool raisedSurface(float tag)
@@ -300,20 +302,29 @@ public float2 planeGradient(Sampler2D texDepth, float4 maskRect,
     return float2(planeDerivative(left, z, right, span), planeDerivative(above, z, below, span)) / span;
 }
 
+// Raised geometry includes both walkable decks and vertical wall faces.
+public bool deckReceiver(float2 slope, float focal)
+{
+    float2 incline = slope * focal;
+    return incline.y < -0.5 && abs(incline.x) < -incline.y;
+}
+
+static const float kSupportTolerance = 0.015;
+
 float nearbySupport(Sampler2D mask, Sampler2D texDepth, float4 maskRect,
-                    float2 anchor, bool deck, float actorZ, inout float2 support)
+                    float2 anchor, bool deck, float actorZ, float toward, inout float2 support)
 {
     for (int i = 0; i < 8; ++i)
     {
         float dx = float(3 << (i / 2)) * ((i & 1) == 0 ? -1.0 : 1.0);
-        float2 probe = anchor + float2(dx, 0.0);
+        float2 probe = anchor + float2(toward < 0.0 ? dx : -dx, 0.0);
         if (!inLightView(maskRect, probe))
             continue;
         if (actorZ <= 0.0 && !actorCoverage(loadMaskSurface(mask, maskRect, probe - float2(0.0, 1.0)).a))
             continue;
         float2 candidate = resolveSpriteFloorSupport(mask, texDepth, maskRect, probe, deck, actorZ);
         float z = floorSupportDepth(mask, texDepth, maskRect, candidate, deck);
-        if (z > 0.0 && (actorZ <= 0.0 || abs(z - actorZ) <= actorZ * 0.015))
+        if (z > 0.0 && (actorZ <= 0.0 || abs(z - actorZ) <= actorZ * kSupportTolerance))
         {
             support = candidate;
             return z;
@@ -335,7 +346,11 @@ public float floorVisibility(Sampler2D mask, Sampler2D texDepth, float4 maskRect
     float2 anchor = support - float2(0.0, belowAnchor);
     support = resolveSpriteFloorSupport(mask, texDepth, maskRect, support, deck, actorZ);
     float footZ = floorSupportDepth(mask, texDepth, maskRect, support, deck);
-    if (footZ <= 0.0)
+    // A tread can support the boots while the center sees the next step.
+    // Compare direct samples only. A lower stance needs slope correction.
+    bool displaced = actorZ > 0.0 && support.y == anchor.y &&
+                     abs(footZ - actorZ) > actorZ * kSupportTolerance;
+    if (footZ <= 0.0 || displaced)
     {
         if (!inLightView(maskRect, support))
             return 0.0;
@@ -349,7 +364,10 @@ public float floorVisibility(Sampler2D mask, Sampler2D texDepth, float4 maskRect
         {
             if (supportTexel(tag, deck) && sampleViewDepth(texDepth, maskRect, support) <= 0.0)
                 return 0.0;
-            footZ = nearbySupport(mask, texDepth, maskRect, anchor, deck, actorZ, support);
+            float nearby = nearbySupport(mask, texDepth, maskRect, anchor, deck, actorZ,
+                                         p.x - anchor.x, support);
+            if (nearby > 0.0)
+                footZ = nearby;
             if (footZ <= 0.0)
             {
                 if (actorZ > 0.0)
@@ -381,9 +399,16 @@ public float floorVisibility(Sampler2D mask, Sampler2D texDepth, float4 maskRect
     }
     float planeError = abs((1.0 - dot(slope, span)) * (footZ / receiverZ) - 1.0);
     float tolerance = 0.016 + min(extent, 48.0) * 0.0015;
-    visible *= 1.0 - smoothstep(tolerance, 2.0 * tolerance, planeError);
+    float samePlane = 1.0 - smoothstep(tolerance, 2.0 * tolerance, planeError);
     if (visible <= 0.004)
         return 0.0;
+    // A landing and its ramp can share a continuous depth path without
+    // sharing a tangent plane. Hidden spans still need the plane test.
+    static const float kDepthGap = 0.042;
+    bool hidden = false;
+    float previousZ = receiverZ;
+    float largestStep = 0.0;
+    float chord = 1.0;
     float2 invZ = 1.0 / float2(receiverZ, footZ);
     int steps = clamp(int(ceil(extent)), 1, 160);
     float stride = 1.0 / float(steps);
@@ -396,14 +421,22 @@ public float floorVisibility(Sampler2D mask, Sampler2D texDepth, float4 maskRect
         {
             float m = loadMaskSurface(mask, maskRect, sampleP).a;
             if ((m >= 0.1 && m < 0.9) || int(m * 255.0 + 0.5) == 253)
+            {
+                hidden = true;
                 continue;
+            }
         }
+        largestStep = max(largestStep, abs(previousZ - z));
+        previousZ = z;
         float error = abs(z * lerp(invZ.x, invZ.y, t) - 1.0);
-        visible = min(visible, 1.0 - smoothstep(0.018, 0.042, error));
-        if (visible <= 0.004)
+        chord = min(chord, 1.0 - smoothstep(0.018, kDepthGap, error));
+        if (hidden && chord <= 0.004)
             break;
     }
-    return visible * lightViewFade(maskRect, support, 3.0);
+    largestStep = max(largestStep, abs(previousZ - footZ));
+    float jump = largestStep / max(receiverZ, footZ);
+    float connected = hidden ? 0.0 : 1.0 - smoothstep(kReceiverDepthBreak, kDepthGap, jump);
+    return visible * max(samePlane * chord, connected) * lightViewFade(maskRect, support, 3.0);
 }
 
 public float3 reconstructDepthNormal(Sampler2D texDepth, float4 maskRect,

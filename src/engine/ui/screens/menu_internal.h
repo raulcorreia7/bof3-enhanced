@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstddef>
 #include <span>
+#include <string_view>
 
 namespace ui::detail
 {
@@ -19,6 +20,18 @@ inline constexpr float kRadiusFrac = 0.45F;
 inline constexpr float kHeaderFontScale = 0.85F;
 inline constexpr float kHelpFontScale = 0.86F;
 inline constexpr float kFooterFontScale = 0.88F;
+
+struct MenuFocus
+{
+    std::string_view help;
+    const char* confirm = nullptr;
+    const char* secondary = nullptr;
+    bool adjustable = false;
+    bool numeric_slider = false;
+};
+
+[[nodiscard]] MenuFocus DescribeFocus(const Model& model, const MenuState& st);
+[[nodiscard]] const char* GridActionLabel(const Model& model, const MenuState& st, int index);
 
 struct StyleMetrics
 {

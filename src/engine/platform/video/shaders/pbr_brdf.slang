@@ -192,14 +192,11 @@ public void autoClassifySurfacePbr(float3 baseSrgb, float maxBase, bool ground, 
     rough = lerp(rough, 0.20, crystalW);
     metal = lerp(metal, 0.16, crystalW);
 
-    // Shared reflection masks preserve a broad dielectric highlight on blue cloth and stone.
-    float blueWaterW = (!details && ground)
-                           ? smoothstep(0.04, 0.12, baseSrgb.b - baseSrgb.r) *
-                                 smoothstep(0.08, 0.16, chroma)
-                           : 0.0;
-    float waterW = isWaterField ? 1.0 : blueWaterW;
-    rough = lerp(rough, 0.20, waterW);
-    metal = lerp(metal, 0.0, waterW);
+    if (isWaterField)
+    {
+        rough = 0.20;
+        metal = 0.0;
+    }
 
     outRough = rough;
     outMetal = metal;

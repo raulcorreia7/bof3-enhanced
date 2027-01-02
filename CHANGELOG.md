@@ -8,9 +8,25 @@ All user-visible changes to the port. The format follows
 
 ### Changed
 
+- Settings use the original menu textures. Play and Display put common actions first. Atmosphere
+  groups lighting, weather and surface controls in expandable sections.
+
 - Battle auras now follow character silhouettes, ailments, forms and action timing.
+
 - Restored warm Diorama midtones and added subtle, pigment-matched light to Chrysm ore in the Dauna
   Mine, with scene-specific grading for fields and battles.
+
+### Fixed
+
+- The command line and DevRoom apply the same Diorama scene settings as the menu.
+- High refresh rate playback keeps motion evenly spaced through alternating render delays.
+- Character shadows follow ramps and shallow steps while stopping at ledges.
+- Standing lamps in Dauna Mine keep lighting the floor while the camera turns or pans.
+- Chrysm keeps its original hue under colored light and fog in both Normal and Diorama.
+- Water reflections and ripples follow the selected strength when other lighting settings change.
+- Upscaling joins adjacent cells of the same sprite across texture pages. Both upper wing joints on
+  Sample 9 and Gaist keep their contours in modern rendering.
+- Dragon transformations and Restore Form update HP and AP against the new maximum on the first frame.
 
 ## [0.17.1] - 2026-12-30
 

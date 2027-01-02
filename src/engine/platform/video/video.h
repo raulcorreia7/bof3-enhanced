@@ -603,6 +603,8 @@ class IHostVideo : public psx::IVideo
 {
 public:
     virtual void Present(bool flush_pending) = 0;
+
+    virtual void AttachOverlay(IOverlayHooks*) {}
 };
 
 // The SDL_GPU video until platform init selects the software renderer.
@@ -613,6 +615,7 @@ class Sdl3VideoBackend final : public IHostVideo
 {
 public:
     void Present(bool flush_pending = true) override;
+    void AttachOverlay(IOverlayHooks* hooks) override;
 
     [[nodiscard]] std::uint64_t PresentCount() const noexcept { return m_presents; }
 

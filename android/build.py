@@ -239,13 +239,13 @@ def package(
         pack_entries: list[str] = []
         for locale in locales:
             if _is_forbidden_pack(locale):
-                raise ValueError(f"Forbidden opening movie pack in locales: {locale}")
+                raise ValueError(f"Forbidden pack in locales: {locale}")
             asset = f"languages/{locale.name}"
             out.write(locale, f"assets/{asset}")
             pack_entries.append(asset)
         for mod in mods:
             if _is_forbidden_pack(mod):
-                raise ValueError(f"Forbidden opening movie pack in mods: {mod}")
+                raise ValueError(f"Forbidden pack in mods: {mod}")
             asset = f"mods/{mod.name}"
             out.write(mod, f"assets/{asset}")
             pack_entries.append(asset)
@@ -261,7 +261,7 @@ def package(
     run(tools / "zipalign", "-c", "-P", "16", "4", aligned)
     violations = verify_archive(aligned)
     if violations:
-        raise ValueError("Forbidden optional opening movie assets in APK: " + ", ".join(violations))
+        raise ValueError("Forbidden assets in APK: " + ", ".join(violations))
     print(aligned)
     if signing:
         signed = build / f"{stem}-{abi}-{signing.suffix}.apk"

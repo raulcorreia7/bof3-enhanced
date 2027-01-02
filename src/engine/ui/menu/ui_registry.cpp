@@ -121,7 +121,20 @@ void PageBuilder::Header(std::string label, std::string id)
 
 void PageBuilder::Group(std::string title, std::string id)
 {
-    m_pending_group_title = std::move(title);
+    // Keep navigation IDs independent of translated headings.
+    std::string key = "group.";
+    for (const char ch : title)
+    {
+        if (core::string::IsAsciiAlnum(ch))
+        {
+            key += core::string::ToLowerAsciiChar(ch);
+        }
+        else if (key.back() != '_')
+        {
+            key += '_';
+        }
+    }
+    m_pending_group_title = Localize(key, title);
     m_pending_group_id = std::move(id);
 }
 
@@ -316,13 +329,13 @@ void PageBuilder::ModifiedFilter()
     Row filter;
     filter.kind = Row::Kind::Value;
     filter.id = "ui.modified_only";
-    filter.label = "Modified Only";
-    filter.help = "Show only settings changed from their defaults.";
+    filter.label = Localize("menu.modified.label", "Modified Only");
+    filter.help = Localize("menu.modified.help", "Show only settings changed from their defaults.");
     filter.badges.clear();
     filter.toggle = true;
     filter.min = 0;
     filter.max = 1;
-    filter.options = {"Off", "On"};
+    filter.options = {Localize("value.off", "Off"), Localize("value.on", "On")};
     filter.get = [current]() { return current ? 1 : 0; };
     filter.set = [setter](int value)
     {
@@ -342,10 +355,13 @@ void PageBuilder::FlushAdvanced()
         return;
     }
     Row expander =
-        ui::Expander("Advanced", m_context.advanced_open, nullptr, "Show advanced settings.");
+        ui::Expander(Localize("menu.advanced.label", "Advanced"), m_context.advanced_open, nullptr,
+                     Localize("menu.advanced.help", "Show advanced settings."));
     expander.id = "ui.advanced";
     const std::size_t count = m_advanced_rows.size();
-    std::string count_label = std::format("{} {}", count, count == 1U ? "setting" : "settings");
+    std::string count_label = std::format("{} {}", count,
+                                          count == 1U ? Localize("menu.setting", "setting")
+                                                      : Localize("menu.settings", "settings"));
     expander.detail = [label = std::move(count_label)] { return label; };
     const auto toggle = m_context.toggle_advanced;
     expander.run = [toggle]()
