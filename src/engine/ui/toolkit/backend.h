@@ -71,6 +71,7 @@ public:
     void ProcessEvent(const platform::HostEvent& event);
     void BeginFrame(Vec2 display_size);
     void EndFrame();
+    void DiscardFrame();
     void PrepareGPU(platform::CommandBufferHandle cmd);
     [[nodiscard]] bool HasGPUDrawCommands() const noexcept;
     void RenderGPU(platform::CommandBufferHandle cmd, platform::RenderPassHandle pass);

@@ -1122,22 +1122,27 @@ void TestTitleLabel()
     OverlayController controller;
     OverlayConfig config;
     config.host.settings = &settings;
+    config.host.offscreen = true;
     config.host.game = &game;
     controller.Install(config);
     OverlayState& ov = controller.State();
     ov.active_backend = gui.backend.get();
     ov.boot_phase = BootPhase::Running;
-    const ui::Vec2 size{640.0F, 480.0F};
-    const auto frame = ui::MakeFrame(size, 1.0F, {0.0F, 0.0F, size.x, size.y});
+    ov.backend_phase = ui::OverlayBackendPhase::Ready;
     const auto draw = [&]
     {
-        gui.backend->BeginFrame(size);
-        ui::detail::DrawTitleSettings(ov, frame);
-        gui.backend->EndFrame();
+        ui::detail::DrawOverlayFrame(ov, 0.0F);
         return gui.backend->CaptureDrawData().vertices.size();
     };
+    const auto title = game.read_title_menu;
     const auto original = draw();
     CHECK(original > 0);
+    // Offscreen frames can leave the title before the first GPU upload.
+    CHECK_FALSE(gui.backend->HasGPUDrawCommands());
+    game.read_title_menu = [] { return runtime::TitleMenu{}; };
+    CHECK(draw() == 0);
+
+    game.read_title_menu = title;
     CHECK(ov.localization.LoadCatalog("version = 1\n[strings]\n'title.settings' = 'X'\n"));
     const auto translated = draw();
     CHECK((translated > 0 && translated < original));

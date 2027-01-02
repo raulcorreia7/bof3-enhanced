@@ -847,6 +847,16 @@ struct Backend::Impl
 
     void EndFrame() {}
 
+    void DiscardFrame()
+    {
+        // Offscreen frames may never reach PrepareGPU. The CPU lists own the pending draws.
+        if (!m_bg.cmds.empty() || !m_fg.cmds.empty())
+        {
+            BeginFrame({});
+            EndFrame();
+        }
+    }
+
     void PrepareGPU(platform::CommandBufferHandle cmd)
     {
         if (!m_batcher || !cmd)
@@ -1589,6 +1599,11 @@ void Backend::BeginFrame(Vec2 display_size)
 void Backend::EndFrame()
 {
     m_impl->EndFrame();
+}
+
+void Backend::DiscardFrame()
+{
+    m_impl->DiscardFrame();
 }
 
 void Backend::PrepareGPU(platform::CommandBufferHandle cmd)
