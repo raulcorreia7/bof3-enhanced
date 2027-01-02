@@ -1267,9 +1267,9 @@ void DrawForcedDevRoomCapture(OverlayState& ov, std::string_view surface)
             if (const auto split = take.find('@'); split != std::string_view::npos)
             {
                 const auto arg = take.substr(split + 1);
-                const auto end = arg.data() + arg.size();
-                const auto [ptr, error] = std::from_chars(arg.data(), end, delay);
-                if (ptr != end || error != std::errc{} || delay == 0)
+                const auto [ptr, error] =
+                    std::from_chars(arg.data(), arg.data() + arg.size(), delay);
+                if (ptr != arg.data() + arg.size() || error != std::errc{} || delay == 0)
                 {
                     return;
                 }

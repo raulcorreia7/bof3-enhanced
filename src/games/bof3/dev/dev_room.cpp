@@ -254,6 +254,8 @@ void ResolveAreaChangeEntry(int area, u32& target_x, u32& target_y, u8& target_f
             target_y = TO_COORD(10);
             target_facing = AREA_ENTRY_MAP_LOADING;
             return;
+        default:
+            break;
         }
     }
     if (Runtime().pending.kind == PendingKind::Encounter)

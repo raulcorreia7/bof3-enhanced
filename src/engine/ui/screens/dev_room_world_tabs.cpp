@@ -1798,6 +1798,8 @@ ActionResult ExecuteAction(DevRoomState& st, const runtime::DevRoom& svc, const 
             changed = ov.cfg.mods.toggle && ov.cfg.mods.count && index < ov.cfg.mods.count() &&
                       ov.cfg.mods.toggle(index);
             break;
+        default:
+            break;
         }
         st.result = changed ? (id == kActCapture ? "Saved screenshots/devroom" : "Applied.")
                             : "Unavailable in this scene.";
