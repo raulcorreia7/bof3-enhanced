@@ -30,6 +30,7 @@ COPY src /src/src
 COPY third_party /src/third_party
 COPY tools /src/tools
 COPY web /src/web
+COPY steam/icon-256.png steam/icon-512.png /src/steam/
 
 RUN --mount=type=cache,id=bof3-emscripten-cache,target=/var/cache/emscripten \
     --mount=type=cache,id=bof3-wasm-ccache,target=/var/cache/ccache \
@@ -48,6 +49,9 @@ RUN --mount=type=cache,id=bof3-emscripten-cache,target=/var/cache/emscripten \
     && test -f /stage/public/shell.js \
     && test -f /stage/public/sources.js \
     && test -f /stage/public/archive_extractor.js \
+    && test -f /stage/public/audio_worklet_processor.js \
+    && test -f /stage/public/audio_worklet.js \
+    && test -f /stage/public/manifest.webmanifest \
     && grep -q 'bof3-enhanced.js' /stage/public/index.html \
     && grep -q 'btn-bar-reveal' /stage/public/index.html \
     && grep -q 'speed-badge' /stage/public/index.html \
@@ -57,7 +61,11 @@ RUN --mount=type=cache,id=bof3-emscripten-cache,target=/var/cache/emscripten \
     && cp \
       /src/web/styles.css \
       /src/web/sources.toml.example \
+      /src/steam/icon-256.png \
+      /src/steam/icon-512.png \
       /stage/public/ \
+    && test -s /stage/public/icon-256.png \
+    && test -s /stage/public/icon-512.png \
     && printf '# Optional remote sources manifest. Bind-mount your own sources.toml over this file to override.\n' > /stage/public/sources.toml \
     && test -f /stage/public/sources.toml \
     && ! grep -qE '^[^#[:space:]]' /stage/public/sources.toml \

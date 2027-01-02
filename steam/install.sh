@@ -145,6 +145,12 @@ cp -a "$inner/." "$INSTALL_DIR/"
 chmod +x "$INSTALL_DIR/bof3-enhanced" 2>/dev/null || true
 chmod +x "$INSTALL_DIR/bof3-launcher" 2>/dev/null || true
 
+if [ "$os" = macos ] && command -v xattr >/dev/null 2>&1; then
+    # Checksum and optional provenance checks already passed; clear Gatekeeper quarantine
+    # attributes so ad-hoc signed macOS archives launch cleanly.
+    xattr -dr com.apple.quarantine "$INSTALL_DIR" 2>/dev/null || true
+fi
+
 if [ "$os" = linux ]; then
     icon_dir="$HOME/.local/share/icons/hicolor"
     bundled_steam="$INSTALL_DIR/steam"

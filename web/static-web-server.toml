@@ -25,3 +25,9 @@ source = "**/*.wasm"
 
 [advanced.headers.headers]
 Content-Type = "application/wasm"
+
+[[advanced.headers]]
+source = "**/*.webmanifest"
+
+[advanced.headers.headers]
+Content-Type = "application/manifest+json"

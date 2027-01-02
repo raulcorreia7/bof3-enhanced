@@ -38,6 +38,8 @@ ANDROID_NDK_HOME ?= $(if $(wildcard $(ANDROID_HOME)/ndk/$(ANDROID_NDK_VERSION)/b
 ANDROID_ABI ?= arm64-v8a
 ANDROID_PRESET := $(if $(filter x86_64,$(ANDROID_ABI)),android-x86_64,android-arm64)
 ANDROID_BUILD_DIR ?= build/$(ANDROID_PRESET)
+ANDROID_KEYSTORE ?=
+ANDROID_SIGN_ARGS := $(if $(ANDROID_KEYSTORE),--keystore "$(ANDROID_KEYSTORE)",--test-sign)
 
 GIT_CLIFF ?= $(if $(shell command -v git-cliff 2>/dev/null),git-cliff,uvx --quiet git-cliff@2.10.1)
 KACL ?= $(if $(shell command -v kacl-cli 2>/dev/null),kacl-cli,uvx --quiet --from python-kacl==0.6.7 kacl-cli)
@@ -80,10 +82,10 @@ tests: $(BUILD_DIR)/build.ninja ## Build all targets and tests for PRESET.
 package: ## Package Enhanced release archive via CPack.
 	$(MAKE) build PRESET=$(PKG_PRESET)
 	tools/package.sh build/$(PKG_PRESET)
-android: ## Build test-signed Enhanced APK (ANDROID_ABI=arm64-v8a|x86_64).
+android: ## Build signed Enhanced APK (ANDROID_ABI=arm64-v8a|x86_64, optional ANDROID_KEYSTORE).
 	ANDROID_NDK_HOME="$(ANDROID_NDK_HOME)" cmake --preset $(ANDROID_PRESET) -B "$(ANDROID_BUILD_DIR)" -DANDROID_ABI=$(ANDROID_ABI) -DBOF3_DECOMP_DIR="$(BOF3_DECOMP_DIR)" -DBOF3_GAME=ON -DBOF3_ANDROID_APP=ON -DBOF3_PK4=ON -DBOF3_SIM=OFF -DPython3_EXECUTABLE="$(shell command -v $(PYTHON))" $(CMAKE_ARGS)
 	cmake --build "$(ANDROID_BUILD_DIR)" --target bof3-enhanced bof3_game_module -j $(JOBS) $(NINJA_LOAD)
-	ANDROID_HOME="$(ANDROID_HOME)" ANDROID_NDK_HOME="$(ANDROID_NDK_HOME)" $(PYTHON) android/build.py "$(ANDROID_BUILD_DIR)" --test-sign $(if $(ANDROID_LOCALES_DIR),--locales-dir "$(ANDROID_LOCALES_DIR)",)
+	ANDROID_HOME="$(ANDROID_HOME)" ANDROID_NDK_HOME="$(ANDROID_NDK_HOME)" $(PYTHON) android/build.py "$(ANDROID_BUILD_DIR)" $(ANDROID_SIGN_ARGS) $(if $(ANDROID_LOCALES_DIR),--locales-dir "$(ANDROID_LOCALES_DIR)",)
 android-test: ## Test Android packaging, Material XML resources, Java/DEX compile, and native disc import on host.
 	$(PYTHON) -m unittest discover -s android/tests
 	@if command -v javac >/dev/null 2>&1 && [ -d "$(ANDROID_HOME)/build-tools" ] && [ -d "$(ANDROID_HOME)/platforms" ]; then \

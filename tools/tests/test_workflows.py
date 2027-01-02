@@ -171,6 +171,45 @@ class WorkflowValidationTest(unittest.TestCase):
             text = path.read_text(encoding="utf-8", errors="replace")
             self.assertIsNone(pillow_re.search(text), f"{path}: forbidden PIL/Pillow reference")
 
+    def test_release_workflow_checksums_sbom_and_retires_moving_nightly(self) -> None:
+        release_path = REPO_ROOT / ".github/workflows/release.yml"
+        text = release_path.read_text(encoding="utf-8")
+        doc = yaml.safe_load(text)
+        triggers = doc.get("on", doc.get(True, {}))
+        self.assertNotIn("schedule", triggers)
+        self.assertNotIn("tags/nightly", text)
+        self.assertNotIn("Enhanced nightly", text)
+
+        android_job = doc["jobs"]["android"]
+        self.assertEqual(android_job.get("uses"), "./.github/workflows/android.yml")
+        self.assertEqual(android_job.get("secrets"), "inherit")
+        self.assertIn("needs.prepare.outputs.version", str(android_job.get("with", {})))
+
+        publish_steps = doc["jobs"]["publish"]["steps"]
+        verify_step = next(
+            step
+            for step in publish_steps
+            if step.get("name") == "Verify expected platform archives"
+        )
+        self.assertIn("arm64-v8a", verify_step["run"])
+        self.assertIn("x86_64", verify_step["run"])
+
+        checksum_step = next(step for step in publish_steps if step.get("name") == "Checksums")
+        self.assertIn("sha256sum bof3* sbom.spdx.json | tee SHA256SUMS.txt", checksum_step["run"])
+        self.assertIn("sha256sum --check SHA256SUMS.txt", checksum_step["run"])
+
+    def test_android_workflow_builds_arm64_and_x86_64_with_optional_keystore_signing(self) -> None:
+        android_path = REPO_ROOT / ".github/workflows/android.yml"
+        text = android_path.read_text(encoding="utf-8")
+        doc = yaml.safe_load(text)
+        matrix_entries = doc["jobs"]["build"]["strategy"]["matrix"]["include"]
+        abis = {entry["abi"] for entry in matrix_entries}
+        self.assertEqual(abis, {"arm64-v8a", "x86_64"})
+        self.assertIn("BOF3_ANDROID_KEYSTORE_B64", text)
+        self.assertIn("BOF3_ANDROID_KEYSTORE_PASS", text)
+        self.assertIn("ANDROID_KEYSTORE=", text)
+        self.assertIn("BOF3_PACKAGE_VERSION", text)
+
 
 if __name__ == "__main__":
     unittest.main()
