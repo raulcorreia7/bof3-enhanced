@@ -83,6 +83,8 @@ public:
     Machine(const Machine&) = delete;
     Machine& operator=(const Machine&) = delete;
     ~Machine();
+    [[nodiscard]] bool FlushMemoryCards();
+    void ReloadMemoryCard(int port);
 
     VBlankStep RunVBlank(const Pads& pads);
 

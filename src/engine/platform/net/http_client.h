@@ -29,6 +29,7 @@ enum class URLPolicy : std::uint8_t
     ReleaseOnly,
     /// HTTPS URLs explicitly supplied by the user (for example their own mod catalogs).
     UserConfigured,
+    Paste,
 };
 
 [[nodiscard]] bool IsAllowedURL(std::string_view url, URLPolicy policy) noexcept;
@@ -47,9 +48,11 @@ struct HTTPResponse
 [[nodiscard]] HTTPResult HTTPGet(std::string_view url,
                                  std::size_t max_bytes = kDefaultMaxDownloadBytes,
                                  URLPolicy policy = URLPolicy::ReleaseOnly);
-// Sends an HTTPS POST without following redirects and never logs request or response bodies.
+// Sends a policy-checked POST without following redirects and never logs request or response
+// bodies.
 [[nodiscard]] HTTPResponse HTTPPost(std::string_view url, std::string_view post_data,
                                     std::string_view content_type, std::string_view user_agent,
-                                    std::size_t max_bytes = kDefaultMaxDownloadBytes);
+                                    std::size_t max_bytes = kDefaultMaxDownloadBytes,
+                                    URLPolicy policy = URLPolicy::UserConfigured);
 
 }

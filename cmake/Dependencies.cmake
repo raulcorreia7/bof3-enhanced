@@ -429,3 +429,29 @@ endif()
 if(ENHANCED_BUILD_GAME AND BOF3_SDL AND NOT ENHANCED_HAS_SDL)
     message(FATAL_ERROR "Desktop game build requires third_party/SDL; run make setup or use BOF3_SDL=OFF")
 endif()
+
+function(bof3_link_save_codecs target)
+    if(NOT TARGET ZLIB::ZLIB)
+        find_package(ZLIB REQUIRED)
+    endif()
+    _bof3_find_system_dep(zstd 1.5 "libzstd>=1.5" ZSTD zstd::libzstd_shared)
+    if(TARGET zstd::libzstd_shared)
+        target_link_libraries(${target} PRIVATE zstd::libzstd_shared ZLIB::ZLIB)
+        return()
+    endif()
+    include(FetchContent)
+    set(ZSTD_BUILD_PROGRAMS OFF)
+    set(ZSTD_BUILD_TESTS OFF)
+    set(ZSTD_BUILD_SHARED OFF)
+    set(ZSTD_MULTITHREAD_SUPPORT OFF)
+    set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+    FetchContent_Declare(
+        zstd
+        URL https://codeload.github.com/facebook/zstd/tar.gz/refs/tags/v1.5.7
+        URL_HASH SHA256=37d7284556b20954e56e1ca85b80226768902e2edabd3b649e9e72c0c9012ee3
+        SOURCE_SUBDIR build/cmake
+        SYSTEM
+    )
+    FetchContent_MakeAvailable(zstd)
+    target_link_libraries(${target} PRIVATE libzstd_static ZLIB::ZLIB)
+endfunction()

@@ -29,10 +29,13 @@ namespace
                                                          const std::string& url_str)
 {
     std::vector<const char*> argv{
-        curl_exe.c_str(), "--silent", "--show-error",      "--include",
-        "--proto",        "=https",   "--connect-timeout", "10",
-        "--max-time",     "30",       "--max-filesize",    max_size_str.c_str(),
-        "--data-binary",  "@-",
+        curl_exe.c_str(),    "--silent",
+        "--show-error",      "--include",
+        "--proto",           IsLoopbackHTTPURL(url_str) ? "=http" : "=https",
+        "--connect-timeout", "10",
+        "--max-time",        "30",
+        "--max-filesize",    max_size_str.c_str(),
+        "--data-binary",     "@-",
     };
     if (!agent_str.empty())
     {

@@ -72,6 +72,8 @@ set(_engine_core_sources
     media/brightmap_rules.cpp
     media/texture_decode_cache.cpp
     diagnostics/metrics.cpp
+    runtime/saves/save_share.cpp
+    saves/save_transfer.cpp
     saves/save_cli.cpp
     saves/saves.cpp
     io/worker.cpp
@@ -103,6 +105,8 @@ set(_engine_core_headers
     media/opening.h
     media/texture_decode_cache.h
     media/textures.h
+    runtime/saves/save_share.h
+    saves/save_transfer.h
     saves/save_cli.h
     saves/saves.h
     io/worker.h
@@ -147,6 +151,7 @@ bof3_add_library(
     PUBLIC_LIBS settings machine psx core rewind build_info image_decode scaling_toml
     PRIVATE_LIBS tomlpp
 )
+bof3_link_save_codecs(engine_core)
 if(TARGET net_http)
     target_sources(
         engine_core
@@ -154,6 +159,7 @@ if(TARGET net_http)
         PUBLIC FILE_SET HEADERS BASE_DIRS "${PROJECT_SOURCE_DIR}/src" FILES assets/http_vfs_backend.h cdrom/http_disc_source.h
     )
     target_link_libraries(engine_core PRIVATE net_http)
+    target_compile_definitions(engine_core PRIVATE ENGINE_SAVE_HTTP=1)
 endif()
 if(ENHANCED_HAS_PHYSFS)
     if(TARGET PhysFS::PhysFS-static)

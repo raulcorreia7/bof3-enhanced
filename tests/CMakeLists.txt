@@ -376,6 +376,9 @@ if(TARGET bof3-enhanced)
         )
     endif()
     bof3_ctest(missing_disc_test COMMAND ${_py} "${_py_driver}/missing_disc_test.py" ${_game} TIMEOUT 45 OFFSCREEN)
+    if(UNIX AND NOT EMSCRIPTEN AND NOT ANDROID AND TARGET net_http)
+        bof3_ctest(save_share_test COMMAND ${_py} "${_py_driver}/save_share_test.py" ${_game} TIMEOUT 45 OFFSCREEN)
+    endif()
     if(TARGET bof3-preview)
         bof3_ctest(
             synthetic_showcase_test

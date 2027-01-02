@@ -117,6 +117,7 @@ set(BOF3_UI_SCREEN_SHARED_SOURCES
     screens/disc_picker.cpp
     screens/hud.cpp
     screens/memcard_view.cpp
+    screens/save_sharing.cpp
     screens/menu.cpp
     screens/menu_tabs.cpp
     screens/mods_view.cpp

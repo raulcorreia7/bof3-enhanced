@@ -761,6 +761,7 @@ void RegisterSettingAndHUDCommands(ConsoleRegistry& reg, OverlayState& ov)
                   [](std::string_view p) { return CompleteChoiceList(kLvls, p); },
                   [&ov](ConsoleCommandContext& ctx) { CmdLog(ctx, ov); }});
     RegisterSettingCommands(reg, ov);
+    detail::RegisterSaveSharing(reg, ov);
 }
 
 void RegisterDevReloadAndHUDCommands(ConsoleRegistry& reg, OverlayState& ov)

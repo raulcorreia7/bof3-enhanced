@@ -6,6 +6,7 @@
 #include "engine/rewind/snapshot_codec.h"
 #include "engine/runtime/saves/save_store.h"
 #include "engine/saves/save_cli.h"
+#include "engine/saves/save_transfer.h"
 #include "engine/settings/options.h"
 #include "psx/memcard/memcard.h"
 #include "sdk/runtime/save_codec.h"
@@ -128,6 +129,99 @@ void TestFormatRoundTrip(const RoundTripSpec& spec)
         CHECK(bof3::VerifySaveChecksum(block));
     }
     fs::remove_all(dir);
+}
+
+TEST_CASE("save share: independent little-endian frames and limits")
+{
+    // Python struct.pack, zlib.crc32 and Zstandard, independent of the encoder.
+    auto state = DecodeSaveString("BOF3S1:KLUv_SAVqQAAQjNTVgEDAAAFAAAA-9KTo3N0YXRl");
+    CHECK((state && state->kind == SaveShareKind::State &&
+           std::string(state->bytes.begin(), state->bytes.end()) == "state"));
+    for (auto invalid :
+         {"BOF3S1:KLUv_SAVqQAA_zNTVgEDAAAFAAAA-9KTo3N0YXRl", // magic
+          "BOF3S1:KLUv_SAVqQAAQjNTVv8DAAAFAAAA-9KTo3N0YXRl", // version
+          "BOF3S1:KLUv_SAVqQAAQjNTVgH_AAAFAAAA-9KTo3N0YXRl", // kind
+          "BOF3S1:KLUv_SAVqQAAQjNTVgED_wAFAAAA-9KTo3N0YXRl", // flags
+          "BOF3S1:KLUv_SAVqQAAQjNTVgEDAAD_AAAA-9KTo3N0YXRl", // length
+          "BOF3S1:KLUv_SAVqQAAQjNTVgEDAAAFAAAA_9KTo3N0YXRl", // CRC
+          "BOF3S1:KLUv_aABBBAATAAACAABAPz_ORACAgAQAAIAEAACABAAAgAQAAIAEAACABAAAgAQAAsgAAA", // bomb
+          "BOF3S1:A", "BOF3S1:!?", "BOF3S2:aaaa", "BOF3S1:AA=="})
+    {
+        CHECK(!DecodeSaveString(invalid).has_value());
+    }
+}
+
+TEST_CASE("save share: compressed card, individual block and indexed bundle")
+{
+    const auto dir = test_util::MakeTempDir("save-share");
+    const auto card = BuildSampleCard();
+    const auto path = dir / "card1.mcr";
+    CHECK(core::fs::WriteFileAtomic(path, card, nullptr));
+    SaveShareTarget target{
+        .kind = SaveShareKind::Card, .paths = {path}, .fallback_name = "BASLUS-00422BOF30001"};
+    auto text = ExportSaveShare(target).value();
+    CHECK(text.starts_with("BOF3S1:"));
+    CHECK(text.find_first_of("+/=") == std::string::npos);
+    CHECK(text.size() < card.size() / 10);
+    CHECK(!DecodeSaveString(text.substr(0, text.size() - 2)).has_value());
+    text.insert(12, " \t\r\n");
+    CHECK(DecodeSaveString(" " + text + "\n").value().bytes == card);
+    auto damaged = card;
+    damaged.front() = 0;
+    CHECK(!EncodeSaveString(target.kind, damaged).has_value());
+
+    target.kind = SaveShareKind::Slot;
+    auto slot = DecodeSaveString(ExportSaveShare(target).value()).value();
+    CHECK(slot.bytes.size() == 8320);
+    target.paths.front() = dir / "card2.mcr";
+    CHECK(ImportSaveShare(target, slot).has_value());
+    target.slot = 1;
+    CHECK(DecodeSaveString(ExportSaveShare(target).value()).value().bytes == slot.bytes);
+    target.slot = 2;
+    slot.bytes.erase(slot.bytes.begin(), slot.bytes.begin() + psx::kMemCardFrameSize);
+    CHECK(ImportSaveShare(target, slot).has_value());
+    CHECK(ExportSaveShare(target).has_value());
+
+    target.kind = SaveShareKind::Bundle;
+    target.paths.insert(target.paths.begin(), path);
+    auto bundle = DecodeSaveString(ExportSaveShare(target).value()).value();
+    CHECK(bundle.bytes.size() == 4 + 2 * (8 + card.size()));
+    CHECK(core::fs::WriteFileAtomic(path, damaged, nullptr));
+    auto duplicate = bundle;
+    duplicate.bytes[12 + card.size()] = 0;
+    CHECK(!ImportSaveShare(target, duplicate).has_value());
+    CHECK(core::fs::ReadFileBytes(path, nullptr).value() == damaged);
+    CHECK(ImportSaveShare(target, bundle).has_value());
+    CHECK(core::fs::ReadFileBytes(path, nullptr).value() == card);
+    bundle.bytes[1] = 1;
+    CHECK(!EncodeSaveString(target.kind, bundle.bytes).has_value());
+    for (int i = 3; i <= 8; ++i)
+    {
+        auto& next = target.paths.emplace_back(dir / std::to_string(i));
+        CHECK(core::fs::WriteFileAtomic(next, card, nullptr));
+    }
+    CHECK(DecodeSaveString(ExportSaveShare(target).value()).value().bytes.front() == 8);
+    fs::remove_all(dir);
+}
+
+TEST_CASE("save share: raw paste links and restricted schemes")
+{
+    CHECK(NormalizePasteUrl("https://pastebin.com/id").value() == "https://pastebin.com/raw/id");
+    CHECK(NormalizePasteUrl("https://dpaste.org/id/").value() == "https://dpaste.org/id/raw");
+    CHECK(NormalizePasteUrl("https://rentry.co/id").value() == "https://rentry.co/id/raw");
+    CHECK(NormalizePasteUrl("https://rentry.org/id").value() == "https://rentry.org/id/raw");
+    for (auto url :
+         {"https://paste.rs/id", "https://gist.githubusercontent.com/user/id/raw/save",
+          "https://example.org/save.txt", "http://localhost:8000/save", "http://127.0.0.1/save"})
+    {
+        CHECK(NormalizePasteUrl(url).value() == url);
+    }
+    for (auto url : {"http://example.org/save", "http://localhost.invalid/save",
+                     "http://127.0.0.1@invalid/save", "file:///save", "gopher://localhost/save",
+                     "https://user@example.org/save", "https://example.org/\nsave"})
+    {
+        CHECK(!NormalizePasteUrl(url).has_value());
+    }
 }
 
 TEST_CASE("save_cli: format round trips")

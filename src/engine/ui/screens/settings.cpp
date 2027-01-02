@@ -1686,6 +1686,11 @@ static bool UseSettingsDocument(const OverlayState& ov, const ui::Model& model,
 
 static bool UpdateSettingsModel(OverlayState& ov, const ui::Canvas& canvas, ui::Model& model)
 {
+    const bool sharing = ov.editing_share;
+    if (sharing)
+    {
+        EditSaveShare(ov);
+    }
     const bool typing = ov.mode == OverlayMode::MainMenu && EditingSearch(ov);
     bool clicked_cancel = false;
     if (typing && canvas.Input().mouse_left_clicked)
@@ -1706,14 +1711,14 @@ static bool UpdateSettingsModel(OverlayState& ov, const ui::Canvas& canvas, ui::
     {
         FocusFirstSearchResult(ov.menu, model);
     }
-    else if (mode_before == OverlayMode::MainMenu && (!typing || select_result) &&
+    else if (mode_before == OverlayMode::MainMenu && (!typing || select_result) && !sharing &&
              !ov.rebind.active)
     {
         UpdateMenuFromInput(ov, canvas, model, ActiveTheme(ov));
     }
     if (ov.mode == OverlayMode::MainMenu)
     {
-        ov.active_backend->SetTextInputActive(EditingSearch(ov));
+        ov.active_backend->SetTextInputActive(EditingSearch(ov) || ov.editing_share);
     }
     else if (mode_before == OverlayMode::MainMenu || ov.mode != OverlayMode::Hidden)
     {
