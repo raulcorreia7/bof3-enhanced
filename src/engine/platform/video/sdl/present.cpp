@@ -10,6 +10,7 @@
 #include "engine/platform/video/hdr_color.h"
 #include "engine/platform/video/render_overrides.h"
 #include "engine/platform/video/shaders/psx_spv.h"
+#include "engine/platform/video/texture_source.h"
 #include "engine/platform/video/video.h"
 #include "engine/platform/video/visual_fx_system.h"
 #include "engine/platform/video/weather_particles.h"
@@ -629,23 +630,6 @@ SDL_GPUTextureFormat ScenePostFmt() noexcept
 
 namespace
 {
-constexpr std::size_t kLayerCompositeUboBytes = 96U;
-constexpr std::size_t kVec4Count = 4U;
-
-struct LayerCompositeUbo
-{
-    std::array<float, kVec4Count> src_rect{0.0F, 0.0F, 0.0F, 0.0F};
-    std::array<float, kVec4Count> layer_uv_rect{0.0F, 0.0F, 1.0F, 1.0F};
-    std::array<float, 2> tex_size{1.0F, 1.0F};
-    std::array<float, 2> flags{0.0F, 0.0F};
-    std::array<float, kVec4Count> mode_info{};
-    std::array<float, kVec4Count> facet_rect{};
-    float facet_gain = 0.0F;
-    std::array<float, 3> reserved{};
-};
-
-static_assert(sizeof(LayerCompositeUbo) == kLayerCompositeUboBytes);
-
 bool ShouldSkipLayerComposite(const GPUContext& gpu, const PassSource& cur,
                               LayerIsolationDebugMode mode) noexcept
 {
@@ -725,7 +709,8 @@ void RunLayerCompositePass(FrameCommands cmd, PassSource& cur, const SDL_Rect& o
                               (resample && filter != OutputFilter::Nearest);
     const bool needs_rgb =
         (cur.Linear() || tone != TonemapMode::None) && (display_effect || mixes_pixels);
-    auto* facets = ResolveFacetSurface(gpu, page, midpoint);
+    auto* facets = present.facet_shadows ? PostPass(PostSlot::BloomExcess).target.Get()
+                                         : ResolveFacetSurface(gpu, page, midpoint);
     if (mode == LayerIsolationDebugMode::Composite && !has_ui && !has_top && !needs_rgb && !facets)
     {
         return;
@@ -745,11 +730,13 @@ void RunLayerCompositePass(FrameCommands cmd, PassSource& cur, const SDL_Rect& o
     {
         return;
     }
-    constexpr unsigned kLinearInput = 2U;
-    const bool facet_alpha = facets && !display_effect && filter != OutputFilter::Fsr1 &&
-                             !present.HdrActive() && mode == LayerIsolationDebugMode::Composite;
+    const bool carry = facets && !display_effect && filter != OutputFilter::Fsr1 &&
+                       !present.HdrActive() && mode == LayerIsolationDebugMode::Composite;
+    const auto alpha = present.facet_shadows ? FacetAlpha::Attenuation : FacetAlpha::InverseWeight;
     const unsigned color_flags = static_cast<unsigned>(present.HdrActive()) |
-                                 (cur.Linear() ? kLinearInput : 0U) | (facet_alpha ? 4U : 0U);
+                                 (cur.Linear() ? LayerCompositeUbo::kLinearInput : 0U) |
+                                 (carry ? LayerCompositeUbo::kCarryFacet : 0U) |
+                                 (present.facet_shadows ? LayerCompositeUbo::kShadowPlane : 0U);
     const LayerCompositeUbo ubo{
         .src_rect = {static_cast<float>(cur.rect.x), static_cast<float>(cur.rect.y),
                      static_cast<float>(cur.rect.w), static_cast<float>(cur.rect.h)},
@@ -778,7 +765,7 @@ void RunLayerCompositePass(FrameCommands cmd, PassSource& cur, const SDL_Rect& o
            dst_w,
            dst_h,
            present.light_controls.diorama_details ? SceneColor::DisplayRgb : SceneColor::GameRgb,
-           facet_alpha};
+           carry ? alpha : FacetAlpha::None};
 }
 
 void FlattenLayerPagesToWideTarget(FrameCommands cmd, std::size_t page)
@@ -1372,7 +1359,8 @@ void PreparePausedTargets(const RasterSettings& applied)
     {
         (void)EnsureWideTarget();
     }
-    const bool replayed = CurrentRasterSettings() != applied || gpu.motion_state.replay_dirty;
+    const bool replayed = (gpu.textures && gpu.textures->ConsumePausedReplay()) ||
+                          CurrentRasterSettings() != applied || gpu.motion_state.replay_dirty;
     if (replayed)
     {
         ReplayRecordedFrames();
@@ -1935,7 +1923,7 @@ unsigned char* CaptureHeadlessComposite(const GPUContext& gpu, int& width, int& 
                                      gpu.present.post_aa_mode, headless_effect, nearest_filter,
                                      orig_src, page_y, midpoint);
             // Without isolated overlays a linear scene reaches the output shader directly.
-            if (src.Linear() || src.facet_alpha)
+            if (src.Linear() || src.facet_alpha != FacetAlpha::None)
             {
                 DrawDisplayOutput(cmd, comp_tex, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, src, dst,
                                   nearest_filter, HdrSwapchainMode::Sdr);

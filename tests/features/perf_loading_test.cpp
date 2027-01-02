@@ -34,6 +34,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 namespace
@@ -382,6 +383,51 @@ TEST_CASE("perf_loading: texture decode cache parallel task pool")
     }
 }
 
+TEST_CASE("perf_loading: texture publication follows the mounted generation")
+{
+    if (platform::media::ActiveImageDecoderBackend() == platform::media::ImageDecoderBackend::None)
+    {
+        return;
+    }
+    auto cache = std::make_shared<platform::media::TextureDecodeCache>();
+    core::jobs::TaskPool pool(1U, 16U);
+    std::atomic_bool release{false};
+    std::atomic_uint published{0U};
+    std::atomic_uint failed{0U};
+    const auto notify = [&](bool ready) { ++(ready ? published : failed); };
+    const auto image = [&]
+    {
+        release.wait(false);
+        return std::vector<std::uint8_t>(kRedPixelPNG.begin(), kRedPixelPNG.end());
+    };
+    const auto request =
+        [&](std::string key, platform::media::TextureDecodeCache::EncodedLoaderFn load)
+    {
+        return cache->RequestAsyncDecode(std::move(key), std::move(load), pool, {},
+                                         core::jobs::TaskPriority::Normal, notify);
+    };
+    CHECK(request("old", image));
+    CHECK(!request("old", image));
+    cache->Clear();
+    CHECK(failed == 2U);
+
+    // The old load will complete before the new job with the same name.
+    CHECK(request("old", [] { return std::vector<std::uint8_t>{}; }));
+    CHECK(request("current", image));
+    CHECK(!request("current", image));
+    release.store(true);
+    release.notify_all();
+    pool.Shutdown();
+
+    CHECK(published == 2U);
+    CHECK(failed == 3U);
+    CHECK(cache->TryGet("old") == nullptr);
+    CHECK(cache->TryGet("current") != nullptr);
+    CHECK(!request("old", image));
+    CHECK(failed == 4U);
+    CHECK(cache->Stats().async_enqueued == 3U);
+}
+
 TEST_CASE("perf_loading: async rewind compression parity")
 {
     constexpr std::size_t kStateSize = 32UZ * 1024UZ;
@@ -488,20 +534,22 @@ TEST_CASE("perf_loading: turbo wall-clock batch budget stays responsive")
 TEST_CASE("perf_loading: lock-free async SPU worker bit-exact parity")
 {
     constexpr int kVBlanks = 64;
+    constexpr int kDuckStart = 8;
+    constexpr int kSwitchToSfx = 20;
     std::array<std::uint8_t, 16> adpcm{};
-    adpcm[0] = 0x03U;
-    adpcm[1] = 0x03U;
     adpcm.fill(0x5AU);
     adpcm[0] = 0x03U;
     adpcm[1] = 0x03U;
 
-    auto run_sequence = [&](bool async_mode, int& callbacks) -> std::vector<std::int16_t>
+    using Blocks = std::array<std::vector<std::int16_t>, kVBlanks>;
+    int callbacks = 0;
+    auto run_sequence = [&](bool async_mode)
     {
         auto console = std::make_unique<psx::Console>();
         console->Init();
-        psx::Console* const prev = psx::ActiveConsole();
-        psx::SetActiveConsole(console.get());
+        psx::Console* const prev = psx::SetActiveConsole(console.get());
         psx::InitSPU();
+        psx::ResetAudioClock();
         console->spu.MemWrite(0x1000U, adpcm.data(), adpcm.size());
         console->spu.WriteReg(0x00U, 0x3FFFU);
         console->spu.WriteReg(0x02U, 0x3FFFU);
@@ -510,47 +558,48 @@ TEST_CASE("perf_loading: lock-free async SPU worker bit-exact parity")
         console->spu.WriteReg(0x08U, 0x00FFU);
         console->spu.WriteReg(0x0AU, 0x0000U);
         console->spu.WriteReg(0x0EU, static_cast<std::uint16_t>(0x1000U >> 3U));
+        console->spu.MarkNextKeyOnMusic(0U);
         console->spu.WriteReg(0x188U, 1U);
         console->spu.WriteReg(0x0CU, 0x7FFFU);
 
-        std::vector<std::int16_t> all_samples;
-        std::vector<std::int16_t> buf;
-        callbacks = 0;
+        Blocks blocks;
         const auto on_ready = +[](std::span<const std::int16_t>, double, void* user)
         { ++(*static_cast<int*>(user)); };
 
         for (int v = 0; v < kVBlanks; ++v)
         {
-            if (v == 20)
+            auto& buf = blocks[static_cast<std::size_t>(v)];
+            if (v == kSwitchToSfx)
             {
                 psx::DrainSPUWorker();
+                console->spu.SetMusicVoiceMask(0U);
                 console->spu.WriteReg(0x04U, 0x1400U);
             }
+            psx::SetAudioMusicDuckGain(v >= kDuckStart ? 0.0F : 1.0F);
             if (async_mode)
             {
                 psx::PumpAudioVBlankAsync(buf, on_ready, &callbacks, 1.0);
-                psx::DrainSPUWorker();
+                // A later feedback change cannot alter the block already submitted.
+                psx::SetAudioMusicDuckGain(1.0F);
             }
             else
             {
                 psx::PumpAudioVBlank(buf);
-                ++callbacks;
             }
-            all_samples.insert(all_samples.end(), buf.begin(), buf.end());
         }
-        psx::DrainSPUWorker();
+        psx::ResetAudioClock();
         psx::SetActiveConsole(prev);
-        return all_samples;
+        return blocks;
     };
 
-    int sync_cbs = 0;
-    int async_cbs = 0;
-    const std::vector<std::int16_t> sync_pcm = run_sequence(false, sync_cbs);
-    const std::vector<std::int16_t> async_pcm = run_sequence(true, async_cbs);
-    CHECK(sync_cbs == kVBlanks);
-    CHECK(async_cbs == kVBlanks);
-    CHECK(!sync_pcm.empty());
-    CHECK(std::ranges::any_of(sync_pcm, [](std::int16_t s) { return s != 0; }));
+    const auto sync_pcm = run_sequence(false);
+    const auto async_pcm = run_sequence(true);
+    const auto audible = [](std::int16_t sample) { return sample != 0; };
+    CHECK(callbacks == kVBlanks);
+    CHECK(std::ranges::any_of(sync_pcm[kDuckStart - 1], audible));
+    CHECK_FALSE(sync_pcm[kDuckStart + 1].empty());
+    CHECK(std::ranges::none_of(sync_pcm[kDuckStart + 1], audible));
+    CHECK(std::ranges::any_of(sync_pcm[kSwitchToSfx], audible));
     CHECK(async_pcm == sync_pcm);
 }
 

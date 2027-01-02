@@ -296,6 +296,10 @@ def check_target_flash(binary: str, root: Path, pack: Path) -> int:
     seed = root / "field.b3s"
     script = root / "input.txt"
     script.write_text(route.load(route.ROUTES_DIR / "h3-story.txt").flat, encoding="utf-8")
+    # Both snapshots carry the active pack fingerprint, including presentation-only mods.
+    mods = root / "mods"
+    mods.mkdir()
+    shutil.copyfile(pack, mods / "gaist-wings-complete.zip")
     common = [
         engine,
         "--disc",
@@ -311,6 +315,10 @@ def check_target_flash(binary: str, root: Path, pack: Path) -> int:
         card.parent,
         "--replay-config-dir",
         root / "config",
+        "--mods-dir",
+        mods,
+        "--mod",
+        "gaist-wings-complete",
     ]
     (root / "config").mkdir()
     subprocess.run(
@@ -326,9 +334,6 @@ def check_target_flash(binary: str, root: Path, pack: Path) -> int:
     script.write_text(
         intro + "wait vblanks 440\nhold cross for 3\nwait vblanks 300\n", encoding="utf-8"
     )
-    mods = root / "mods"
-    mods.mkdir()
-    shutil.copyfile(pack, mods / "gaist-wings-complete.zip")
     ticks = (7500, 7550, 7610, 7640)
     flash = root / "flash.b3s"
     # Resume in the middle of a pulse. The queued pose must inherit its palette
@@ -343,10 +348,6 @@ def check_target_flash(binary: str, root: Path, pack: Path) -> int:
                 "--load-snapshot",
                 state,
                 *extra,
-                "--mods-dir",
-                mods,
-                "--mod",
-                "gaist-wings-complete",
                 "--preset",
                 "modern-hd",
                 "--internal-res",

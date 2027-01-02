@@ -1239,9 +1239,10 @@ void SetPageOverrides(std::vector<psx::TextureOverride> layers)
     }
 }
 
-void SetTextureSource(std::unique_ptr<ITextureSource> source)
+void detail::InvalidatePresentationAssets()
 {
     auto& gpu = ActiveGPU();
+    ++gpu.spell_source.revision;
     if (gpu.res.IsReady())
     {
         Draw_FlushBuffer();
@@ -1252,7 +1253,31 @@ void SetTextureSource(std::unique_ptr<ITextureSource> source)
         }
         gpu.motion_state.replay_dirty = true;
     }
+    HoldBattlePose(0U, 0U);
+}
+
+void SetTextureSource(std::unique_ptr<ITextureSource> source)
+{
+    auto& gpu = ActiveGPU();
+    InvalidatePresentationAssets();
     gpu.textures = std::move(source);
+    if (!gpu.textures)
+    {
+        SetPackRenderOverrides({});
+    }
+}
+
+SpellSource CurrentSpellSource() noexcept
+{
+    const auto& gpu = ActiveGPU();
+    return gpu.textures && gpu.textures->Features().spells ? gpu.spell_source : SpellSource{};
+}
+
+std::shared_ptr<const runtime::SpellRecipe> ActiveSpellRecipe(std::uint16_t ability,
+                                                              std::uint16_t module) noexcept
+{
+    const auto& source = ActiveGPU().textures;
+    return source ? source->Spell(ability, module) : nullptr;
 }
 
 void SetTextureModPacks(std::span<const std::filesystem::path> packs)
@@ -1260,8 +1285,7 @@ void SetTextureModPacks(std::span<const std::filesystem::path> packs)
     auto& gpu = ActiveGPU();
     if (gpu.textures && gpu.textures->SetModPacks(packs))
     {
-        ReleaseTexScaleCache();
-        gpu.motion_state.replay_dirty = true;
+        InvalidatePresentationAssets();
     }
 }
 
@@ -1285,10 +1309,7 @@ void SetTextureScale(int scale)
     Draw_FlushBuffer();
     ReleaseTexScaleCache();
     ActiveGPU().present.texture_scale = normalized;
-    ActiveGPU().tex_cache.tex_scale_hits = 0U;
-    ActiveGPU().tex_cache.tex_scale_misses = 0U;
-    ActiveGPU().tex_cache.tex_scale_evictions = 0U;
-    ActiveGPU().tex_cache.tex_scale_upload_us = 0.0;
+    ActiveGPU().tex_cache.stats = {};
     if (normalized > 0)
     {
         (void)EnsureRgb24Shadow();
@@ -1317,10 +1338,7 @@ void SetTextureScaleAlgo(int algo)
     ReleaseTexScaleCache();
     ActiveGPU().present.texture_scale_algo = clamped;
     ActiveGPU().motion_state.replay_dirty = true;
-    ActiveGPU().tex_cache.tex_scale_hits = 0U;
-    ActiveGPU().tex_cache.tex_scale_misses = 0U;
-    ActiveGPU().tex_cache.tex_scale_evictions = 0U;
-    ActiveGPU().tex_cache.tex_scale_upload_us = 0.0;
+    ActiveGPU().tex_cache.stats = {};
 }
 
 void SetTextureScaleCacheBudgetBytes(std::uint64_t budget_bytes)
@@ -1619,11 +1637,11 @@ VideoStats GetVideoStats()
     out.vram_used_bytes = ComputeGPUMemoryBytes();
     out.vram_upload_total = gpu.targets.upload_total;
     out.vram_upload_skips = gpu.targets.upload_skips;
-    out.tex_scale_cache_hits = gpu.tex_cache.tex_scale_hits;
-    out.tex_scale_cache_misses = gpu.tex_cache.tex_scale_misses;
-    out.tex_scale_evictions = gpu.tex_cache.tex_scale_evictions;
+    out.tex_scale_cache_hits = gpu.tex_cache.stats.hits;
+    out.tex_scale_cache_misses = gpu.tex_cache.stats.misses;
+    out.tex_scale_evictions = gpu.tex_cache.stats.evictions;
     out.tex_scale_cache_bytes = gpu.tex_cache.tex_scale_cache_bytes;
-    out.tex_scale_upload_us = gpu.tex_cache.tex_scale_upload_us;
+    out.tex_scale_upload_us = gpu.tex_cache.stats.upload_us;
     out.driver_vsync = gpu.present.stats.using_driver_vsync;
     out.display_on = gpu.disp_on;
     return out;
@@ -1807,6 +1825,16 @@ void Sdl3VideoBackend::BeginSceneAuraStaging() noexcept
 void Sdl3VideoBackend::SetSceneLayer(psx::SceneLayer layer, FieldEnvironment environment)
 {
     auto& gpu = ActiveGPU();
+    if (layer == psx::SceneLayer::World)
+    {
+        gpu.spell_source = {.revision = gpu.spell_source.revision,
+                            .area = environment.area_id,
+                            .ability = environment.active_ability_id,
+                            .module = environment.active_bmagic_id,
+                            .pal = gpu.present.display_pal,
+                            .battle = IsBattleRegion(environment.region)};
+        gpu.motion_state.motion.BeginBattlePoses(environment);
+    }
     if ((environment.flags & SceneEnvFlagStandard4x3Scene) != 0U &&
         gpu.present.scene_aspect.mode != GPUPresentConfig::SceneAspectMode::Explicit4x3)
     {
@@ -1916,41 +1944,6 @@ void Sdl3VideoBackend::MoveImage(const psx::VideoRect& rect, unsigned int dst_x,
     ActiveGPU().present.guest_draw_tick = CurrentVideoTick();
     ActiveGPU().motion_state.frame_replay.Record(MoveCommand{rect, dst_x, dst_y});
     Draw_MoveImage(&rect, dst_x, dst_y);
-}
-
-int Sdl3VideoBackend::PushPrim(const std::uint32_t* packets, int max_len)
-{
-    ActiveGPU().present.guest_draw_tick = CurrentVideoTick();
-    auto owner = ResolvePrimitiveOwner(packets);
-    if (owner.anchored && ActiveGPU().textures)
-    {
-        owner.offset = ActiveGPU().textures->SpriteOffsetFor(packets);
-    }
-    ActiveGPU().motion_state.motion.owner = owner;
-    // Item labels are tagged by packet address. A paused redraw copies the packet
-    // and can enable replacements even if the original frame used native sprites.
-    constexpr unsigned kShadedSprite8 = 0x74U;
-    constexpr int kSpriteWords = 3;
-    const std::uint16_t item_key =
-        packets && max_len >= kSpriteWords && (packets[0] >> kTopByteShift) == kShadedSprite8
-            ? psx::ItemIconKey(packets)
-            : 0U;
-    const int consumed = Draw_PushPrim(packets, max_len, item_key);
-    if (consumed > 0)
-    {
-        ActiveGPU().motion_state.frame_replay.Record(
-            PrimCommand{.anchor_y = owner.anchor_y,
-                        .anchored = owner.anchored,
-                        .raised = owner.raised,
-                        .battle_role = owner.battle_role,
-                        .combatant_slot = owner.combatant_slot,
-                        .offset = owner.offset,
-                        .pose = owner.pose,
-                        .item_key = item_key,
-                        .painted_shadow = owner.painted_shadow},
-            std::span(packets, static_cast<std::size_t>(std::min(consumed, max_len))));
-    }
-    return consumed;
 }
 
 void Sdl3VideoBackend::FlushBuffer()

@@ -4156,39 +4156,58 @@ void CheckSpriteJoins()
     SetTextureScale(0);
 }
 
-void CheckSplitPose(int scale, bool mirror)
+struct SplitPose
 {
-    using namespace platform::gfx;
-    CAPTURE(scale);
-    CAPTURE(mirror);
-    constexpr int kSide = 16;
-    constexpr int kHalf = kSide / 2;
-    constexpr int kOtherPage = 640;
-    constexpr int kOtherRow = 64;
-    constexpr int kTexelsPerWord = 4;
-    constexpr int kSplitU = kSpriteAtlasOffset + kHalf;
-    constexpr int kOtherU = kSplitU % kTexelsPerWord;
-    BeginCanvas(static_cast<unsigned>(scale));
-    SetTexturePolicy(static_cast<int>(TexturePolicy::All));
-    SetTextureScaleAlgo(static_cast<int>(TextureScaleAlgo::Mmpx));
-    SetTextureScale(scale);
-    SetTextureFilter(static_cast<int>(TextureFilter::Nearest));
-    UploadSpriteAtlas(3U, kSide, true);
-    // The silhouette crosses the split. Move only the second half to a different atlas.
-    RECT source{kSpriteAtlasPage + kSplitU / kTexelsPerWord, kSpriteAtlasOffset,
-                (kOtherU + kHalf + kTexelsPerWord - 1) / kTexelsPerWord, kSide};
-    MoveImage(&source, kOtherPage, kOtherRow);
-    static const void* other_actor = nullptr;
-    psx::SetPrimitiveOwner(
-        [](const void* packet, const std::int16_t** anchor) -> std::uint64_t
-        {
-            *anchor = s_sprite_anchor.data();
-            return packet == other_actor ? 2U : 1U;
-        });
-    psx::SetOrderingTableWorldEnd([](const void* root, FieldEnvironment*) -> const void*
-                                  { return static_cast<const OT_TYPE*>(root) + 1; });
-    const auto draw = [mirror](int width, bool separate = false)
+    static constexpr int kSide = 16;
+    static constexpr int kHalf = kSide / 2;
+    static constexpr int kOtherPage = 640;
+    static constexpr int kOtherRow = 64;
+    static constexpr int kTexelsPerWord = 4;
+    static constexpr int kSplitU = kSpriteAtlasOffset + kHalf;
+    static constexpr int kOtherU = kSplitU % kTexelsPerWord;
+    static inline const void* other_actor = nullptr;
+
+    bool mirror;
+
+    SplitPose(int scale, bool mirrored) : mirror(mirrored)
     {
+        using namespace platform::gfx;
+        BeginCanvas(static_cast<unsigned>(scale));
+        SetTexturePolicy(static_cast<int>(TexturePolicy::All));
+        SetTextureScaleAlgo(static_cast<int>(TextureScaleAlgo::Mmpx));
+        SetTextureScale(scale);
+        SetTextureFilter(static_cast<int>(TextureFilter::Nearest));
+        UploadSpriteAtlas(3U, kSide, true);
+        // The silhouette crosses the split. Move only the second half to a different atlas.
+        RECT source{kSpriteAtlasPage + kSplitU / kTexelsPerWord, kSpriteAtlasOffset,
+                    (kOtherU + kHalf + kTexelsPerWord - 1) / kTexelsPerWord, kSide};
+        MoveImage(&source, kOtherPage, kOtherRow);
+        psx::SetPrimitiveOwner(
+            [](const void* packet, const std::int16_t** anchor) -> std::uint64_t
+            {
+                *anchor = s_sprite_anchor.data();
+                return packet == other_actor ? 2U : 1U;
+            },
+            {.combatant_slot = [](std::uint64_t name) { return static_cast<std::uint8_t>(name); }});
+        psx::SetOrderingTableWorldEnd(
+            [](const void* root, FieldEnvironment* field) -> const void*
+            {
+                field->region = SceneBattle;
+                return static_cast<const OT_TYPE*>(root) + 1;
+            });
+    }
+
+    ~SplitPose()
+    {
+        platform::gfx::HoldBattlePose(0U, 0U);
+        other_actor = nullptr;
+        psx::SetPrimitiveOwner(nullptr);
+        psx::SetOrderingTableWorldEnd(nullptr);
+    }
+
+    auto Draw(int width, bool separate = false, int left = 0, int right = 0) const
+    {
+        other_actor = nullptr;
         RECT area{0, 0, kSide, kSide};
         ClearImage(&area, 0, 0, 0);
         OT_TYPE ot{};
@@ -4202,8 +4221,9 @@ void CheckSplitPose(int scale, bool mirror)
             q->clut = getClut(0, kSpriteAtlasPaletteY);
             const int u = x ? kOtherU : kSpriteAtlasOffset;
             setXYWH(q, mirror ? kSide - x - width : x, 0, width, kSide);
-            setUVWH(q, mirror ? u + width - 1 : u, x ? kOtherRow : kSpriteAtlasOffset,
-                    mirror ? -width : width, kSide);
+            setUVWH(q, mirror ? u + width - 1 : u,
+                    x ? kOtherRow + right : kSpriteAtlasOffset + left, mirror ? -width : width,
+                    kSide);
             if (separate && x)
             {
                 other_actor = &q->r0;
@@ -4215,16 +4235,70 @@ void CheckSplitPose(int scale, bool mirror)
         int w = 0;
         int h = 0;
         return CaptureFrameVec(w, h);
-    };
-    const auto whole = draw(kSide);
+    }
+};
+
+void CheckSplitPose(int scale, bool mirror)
+{
+    using namespace platform::gfx;
+    CAPTURE(scale);
+    CAPTURE(mirror);
+    const SplitPose pose(scale, mirror);
+    constexpr int kSide = SplitPose::kSide;
+    constexpr int kHalf = SplitPose::kHalf;
+    const auto whole = pose.Draw(kSide);
     const auto canonical = ReadVRAM(0, 0, kSide, kSide);
-    CHECK((draw(kHalf) == whole));
+    CHECK((pose.Draw(kHalf) == whole));
     CHECK((ReadVRAM(0, 0, kSide, kSide) == canonical));
-    CHECK((draw(kHalf, true) != whole));
-    other_actor = nullptr;
-    psx::SetPrimitiveOwner(nullptr);
-    psx::SetOrderingTableWorldEnd(nullptr);
+    CHECK((pose.Draw(kHalf, true) != whole));
+
+    // The target's two cells survive a retail change to a single different cel.
+    // The emulated framebuffer still receives the current packet.
+    const auto changed = pose.Draw(kSide, false, 1);
+    const auto current = ReadVRAM(0, 0, kSide, kSide);
+    CHECK((changed != whole));
+    // At 59.826 Hz, 117 ms spans exactly seven VBlanks after rounding up.
+    auto& replay = detail::ActiveGPU().motion_state.frame_replay;
+    replay.BeginDisplayFrame();
+    HoldBattlePose(0U, 117U);
+    CHECK((pose.Draw(kHalf) == whole));
+    // A shorter overlapping impact cannot replace the cel or shorten its hold.
+    HoldBattlePose(0U, 15U);
+    for (int tick = 0; tick < 6; ++tick)
+    {
+        ConsumeOneVBlank();
+    }
+    replay.BeginDisplayFrame();
+    CHECK((pose.Draw(kSide, false, 1) == whole));
+    CHECK((ReadVRAM(0, 0, kSide, kSide) == current));
+    // Paused redraws replay the substituted cells without changing the GP0 packet.
+    CHECK(replay.CanReplay());
+    detail::ReplayRecordedFrames();
+    int w = 0;
+    int h = 0;
+    CHECK((CaptureFrameVec(w, h) == whole));
+    CHECK((ReadVRAM(0, 0, kSide, kSide) == current));
+    ConsumeOneVBlank();
+    CHECK((pose.Draw(kSide, false, 1) == changed));
+    // The following unheld frame still needs the owner to join both atlas pages.
+    replay.BeginDisplayFrame();
+    CHECK((pose.Draw(kHalf) == whole));
+    detail::ReplayRecordedFrames();
+    CHECK((CaptureFrameVec(w, h) == whole));
+
+    // Without filtering only the addressed actor holds. An atlas rewrite
+    // invalidates its saved coordinates even before the deadline.
     SetTextureScale(0);
+    const auto mixed = pose.Draw(kHalf, true, 0, 1);
+    const auto advanced = pose.Draw(kHalf, true, 1, 1);
+    CHECK((mixed != advanced));
+    HoldBattlePose(0U, 100U);
+    CHECK((pose.Draw(kHalf, true) != mixed));
+    CHECK((pose.Draw(kHalf, true, 1, 1) == mixed));
+    RECT first_row{kSpriteAtlasPage + kSpriteAtlasOffset / SplitPose::kTexelsPerWord,
+                   kSpriteAtlasOffset, kHalf / SplitPose::kTexelsPerWord, 1};
+    ClearImage(&first_row, 0, 0, 0);
+    CHECK((pose.Draw(kHalf, true, 1, 1) == advanced));
 }
 
 void CheckAtlasScale(int scale, int output_filter)

@@ -1036,6 +1036,46 @@ std::size_t PollAndCoalesceFeedback(
 }
 } // namespace
 
+bool FeedbackSystem::HasPendingOutput() const noexcept
+{
+#if defined(ENGINE_TEXTURE_PACK)
+    if (m_spells.Active())
+    {
+        return true;
+    }
+#endif
+    return m_mixer.IsActive();
+}
+
+void FeedbackSystem::Dispatch(const FeedbackEvent& event, std::uint64_t now_ms)
+{
+#if defined(ENGINE_HAS_SDL)
+    const auto cue = event.cue;
+    const bool status = cue == FeedbackCueID::StatusInflict || cue == FeedbackCueID::StatusRecover;
+    const bool spell = cue == FeedbackCueID::SpellCast || cue == FeedbackCueID::SpellImpact ||
+                       (event.spell_id != 0U &&
+                        (cue == FeedbackCueID::Heal || cue == FeedbackCueID::Revive || status));
+  #if defined(ENGINE_TEXTURE_PACK)
+    if (spell && m_spells.Trigger(event))
+    {
+        return;
+    }
+  #endif
+    const bool crit = cue == FeedbackCueID::IncomingCrit || cue == FeedbackCueID::OutgoingCrit;
+    if (m_spell_impact_fx > 0 && (crit || (spell && cue != FeedbackCueID::SpellCast && !status)))
+    {
+        DispatchSpellImpactRing(event, m_spell_impact_fx);
+    }
+    const int particles = spell ? m_spell_particles : m_combat_particles;
+    DispatchVisualFeedbackEvent(event, particles, m_battle_modern_fx,
+                                m_experimental_spell_aura_mode);
+#endif
+    if (m_allowed)
+    {
+        (void)m_mixer.Trigger(event, now_ms);
+    }
+}
+
 void FeedbackSystem::OnVBlank(const FeatureVBlankContext& ctx)
 {
     if (ctx.before_step)
@@ -1044,45 +1084,35 @@ void FeedbackSystem::OnVBlank(const FeatureVBlankContext& ctx)
     }
     if (!m_enabled || (m_is_focused != nullptr && !m_is_focused()))
     {
-        if (m_mixer.IsActive())
+        if (HasPendingOutput())
         {
             StopAll();
         }
         return;
     }
     const std::uint64_t now_ms = FeedbackNowMs();
-    if (m_poll != nullptr)
+#if defined(ENGINE_TEXTURE_PACK)
+    m_spells.Begin(ctx.vsync, platform::gfx::CurrentSpellSource());
+#endif
+    if (m_poll)
     {
-        std::array<runtime::FeedbackEvent, kMaxFeedbackEventsPerVBlank> events{};
+        std::array<FeedbackEvent, kMaxFeedbackEventsPerVBlank> events{};
         const std::size_t count = PollAndCoalesceFeedback(m_poll, events);
         for (std::size_t i = 0U; i < count; ++i)
         {
-#if defined(ENGINE_HAS_SDL)
-            const auto cue = events[i].cue;
-            const bool spell =
-                cue == FeedbackCueID::SpellCast || cue == FeedbackCueID::SpellImpact ||
-                (events[i].spell_id != 0U &&
-                 (cue == FeedbackCueID::Heal || cue == FeedbackCueID::Revive ||
-                  cue == FeedbackCueID::StatusInflict || cue == FeedbackCueID::StatusRecover));
-            const bool crit =
-                cue == FeedbackCueID::IncomingCrit || cue == FeedbackCueID::OutgoingCrit;
-            const bool status_cue =
-                cue == FeedbackCueID::StatusInflict || cue == FeedbackCueID::StatusRecover;
-            if (m_spell_impact_fx > 0 &&
-                (crit || (spell && cue != FeedbackCueID::SpellCast && !status_cue)))
-            {
-                DispatchSpellImpactRing(events[i], m_spell_impact_fx);
-            }
-            const int particles = spell ? m_spell_particles : m_combat_particles;
-            runtime::DispatchVisualFeedbackEvent(events[i], particles, m_battle_modern_fx,
-                                                 m_experimental_spell_aura_mode);
-#endif
-            if (m_allowed)
-            {
-                (void)m_mixer.Trigger(events[i], now_ms);
-            }
+            Dispatch(events[i], now_ms);
         }
     }
+#if defined(ENGINE_TEXTURE_PACK)
+    if (m_spells.Active())
+    {
+        m_spells.Step({.mixer = m_allowed ? &m_mixer : nullptr,
+                       .now_ms = now_ms,
+                       .lights = m_battle_modern_fx > 0,
+                       .particles = m_spell_particles > 0,
+                       .hitstop = m_spell_impact_fx > 0});
+    }
+#endif
     m_mixer.Step(now_ms);
 }
 
@@ -1090,7 +1120,7 @@ void FeedbackSystem::StepPaused(std::uint64_t now_ms) noexcept
 {
     if (m_is_focused != nullptr && !m_is_focused())
     {
-        if (m_mixer.IsActive())
+        if (HasPendingOutput())
         {
             StopAll();
         }
@@ -1132,6 +1162,9 @@ bool FeedbackSystem::TriggerModRumble(std::uint16_t low, std::uint16_t high, std
 
 void FeedbackSystem::StopAll() noexcept
 {
+#if defined(ENGINE_TEXTURE_PACK)
+    m_spells.Reset();
+#endif
     m_mixer.StopAll();
     if (m_reset != nullptr)
     {

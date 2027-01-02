@@ -14,6 +14,7 @@
 #include <numbers>
 #include <span>
 #include <string_view>
+#include <utility>
 
 namespace
 {
@@ -310,6 +311,30 @@ TEST_CASE("weather_particles: fixed SOA pool cap, swap-remove, depth sort, and R
 
     SetWeatherVanillaDisabled(false);
     ClearWeatherModOverrides();
+}
+
+TEST_CASE("a finished optional burst leaves the next scene particles unchanged")
+{
+    const auto sample = [](bool burst)
+    {
+        SetWeatherVanillaDisabled(false);
+        ClearWeatherModOverrides();
+        ClearParticles();
+        SeedWeatherParticles(4242U);
+        if (burst)
+        {
+            CHECK(EmitParticles({.count = 2U, .life_sec = 0.05F, .authored = true}) == 2U);
+        }
+        StepWeatherParticles(0.1F, 0U);
+        CHECK(ActiveParticleCount() == 0U);
+        CHECK(EmitParticles({.count = 1U}) == 1U);
+        StepWeatherParticles(0.05F, 0U);
+        std::array<WeatherParticleVertex, kVerticesPerWeatherParticle> verts{};
+        CHECK(FillParticleVertices(verts.data(), verts.size(), 320.0F, 240.0F) == verts.size());
+        ClearParticles();
+        return std::pair{verts.front().x, verts.front().y};
+    };
+    CHECK(sample(false) == sample(true));
 }
 
 TEST_CASE("weather_particles: character micro mote kinds emit valid quads on Effect layer")

@@ -29,8 +29,6 @@ public:
 
     virtual void SetVolume(float volume) = 0;
 
-    virtual void SetDuckGain(float /*gain*/) noexcept {}
-
     virtual void SetLatencyTargetMs(int /*target_ms*/) {}
 
     virtual void SetMuted(bool muted) = 0;

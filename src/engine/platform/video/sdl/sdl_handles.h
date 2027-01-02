@@ -416,6 +416,7 @@ struct PendingTextureUpload
     Uint32 offset = 0U;
     Uint32 width = 0U;
     Uint32 height = 0U;
+    bool generate_mips = false;
 };
 
 struct TextureUploadBatch
@@ -547,6 +548,8 @@ struct TexScaleKey
     std::uint16_t item_key = 0U;
     psx::HiddenSlots hidden{};
     bool pose = false;
+    std::uint16_t area = 0;
+    std::uint8_t material_tag = 0;
 
     [[nodiscard]] bool operator==(const TexScaleKey&) const noexcept = default;
 };
@@ -575,6 +578,8 @@ struct TexScaleEntry
     // The pinned allocation stays valid when the flat cache relocates its entries.
     std::vector<std::uint32_t> emission;
     bool generated = false;
+    std::uint8_t scale = 0;
+    PendingTextureUpdate pending;
 };
 
 struct BatchTexRun
@@ -732,37 +737,6 @@ struct ProjectedPoint
     // On a draw vertex, positive values enable perspective. Zero keeps integer
     // XY, -1 selects subpixel XY and values below -1 carry a flat actor's foot Z.
     float depth = 0;
-};
-
-enum class FixtureKind : std::uint8_t
-{
-    None,
-    Wick,
-    Post,
-    Lamp,
-    Camp,
-    Brazier,
-    Campfire,
-    Hearth,
-    Sconce,
-    SplitSconce,
-    Beacon,
-    Lantern,
-    Chrysm,
-    Shard,
-    Seal,
-    Cage,
-};
-
-// Radius of the light in units of the glass half-width. A cage reaches
-// the landing below it even when the adjacent timber wall has no post.
-inline constexpr float kCageRange = 15.0F;
-
-struct FixturePose
-{
-    ProjectedPoint source{};
-    ProjectedPoint foot{};
-    float radius = 0.0F;
 };
 
 struct GPUVertex

@@ -14,6 +14,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
+#include <limits>
 #include <span>
 
 namespace platform::gfx
@@ -95,7 +96,11 @@ SDL_GPUSampler* CreateClampedSampler(SDL_GPUDevice* dev, SDL_GPUFilter filter, b
     SDL_GPUSamplerCreateInfo info{};
     info.min_filter = filter;
     info.mag_filter = filter;
-    info.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;
+    if (filter == SDL_GPU_FILTER_LINEAR)
+    {
+        info.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_LINEAR;
+        info.max_lod = static_cast<float>(std::numeric_limits<Uint32>::digits - 1);
+    }
     info.address_mode_u = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
     info.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
     info.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;

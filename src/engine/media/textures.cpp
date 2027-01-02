@@ -10,6 +10,7 @@
 #include "engine/core/math/hash.h"
 #include "engine/media/brightmap_rules.h"
 #include "engine/media/image_decode.h"
+#include "engine/media/presentation_assets.h"
 #include "engine/media/sprite_extensions.h"
 #include "engine/media/texture_decode_cache.h"
 #include "engine/platform/video/render_overrides.h"
@@ -20,6 +21,7 @@
 #include <algorithm>
 #include <ankerl/unordered_dense.h>
 #include <array>
+#include <atomic>
 #include <bit>
 #include <cmath>
 #include <cstddef>
@@ -29,13 +31,16 @@
 #include <filesystem>
 #include <format>
 #include <functional>
+#include <initializer_list>
+#include <iterator>
+#include <limits>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
-#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -101,194 +106,6 @@ OffsetTable ReadOffsets(const PackArchive& pack)
     return offsets;
 }
 
-// m_files string_views alias immutable PackArchive storage held in m_archives.
-class TextureIndex
-{
-public:
-    void Mount(const std::shared_ptr<const PackArchive>& archive)
-    {
-        if (!ScanFolders(archive))
-        {
-            return;
-        }
-        m_archives.push_back(archive);
-        for (const auto file : archive->Files())
-        {
-            MountFile(file, archive.get());
-        }
-    }
-
-    [[nodiscard]] bool HasRaw() const noexcept { return m_raw; }
-
-    [[nodiscard]] bool HasIcons() const noexcept { return m_icons; }
-
-    [[nodiscard]] bool HasCompanions() const noexcept { return m_companions; }
-
-    [[nodiscard]] bool Empty() const noexcept
-    {
-        return m_files.empty() && (!m_render_toml || *m_render_toml == nullptr);
-    }
-
-    [[nodiscard]] const PackArchive* RenderOverridesPack(const TextureIndex* base = nullptr) const
-    {
-        if (m_render_toml.has_value())
-        {
-            return *m_render_toml;
-        }
-        return base != nullptr ? base->RenderOverridesPack() : nullptr;
-    }
-
-    [[nodiscard]] const PackArchive* Resolve(std::string_view path,
-                                             const TextureIndex* base = nullptr) const
-    {
-        if (const auto it = m_files.find(path); it != m_files.end())
-        {
-            return it->second;
-        }
-        if (!base ||
-            (!m_hidden.empty() && (IsHidden(path.substr(0, path.rfind('/') + 1)) ||
-                                   (path.starts_with("media/items/") && IsHidden("media/items/")))))
-        {
-            return nullptr;
-        }
-        return base->Resolve(path);
-    }
-
-    [[nodiscard]] std::shared_ptr<const PackArchive>
-    FindOwningArchive(const PackArchive* pack) const noexcept
-    {
-        for (const auto& archive : m_archives)
-        {
-            if (archive.get() == pack)
-            {
-                return archive;
-            }
-        }
-        return nullptr;
-    }
-
-private:
-    bool ScanFolders(const std::shared_ptr<const PackArchive>& archive)
-    {
-        static constexpr std::array<std::string_view, 6> kFolders = {{
-            "media/render",
-            "media/items",
-            "media/normals",
-            "media/orm",
-            "media/emissive",
-            "media/brightmaps",
-        }};
-        bool has_any = false;
-        for (const auto folder : kFolders)
-        {
-            const auto entry = archive->Find(folder);
-            if (entry == PackEntry::Hidden || entry == PackEntry::File)
-            {
-                Hide(std::string(folder) + "/");
-            }
-            else if (entry == PackEntry::Directory)
-            {
-                has_any = true;
-            }
-        }
-        const auto render_toml_entry = archive->Find(kRenderSettingsPath);
-        if (render_toml_entry == PackEntry::File)
-        {
-            m_render_toml = archive.get();
-            has_any = true;
-        }
-        else if (render_toml_entry == PackEntry::Hidden)
-        {
-            m_render_toml = nullptr;
-        }
-        return has_any;
-    }
-
-    void MountFile(std::string_view file, const PackArchive* archive)
-    {
-        if (file.starts_with("media/render/"))
-        {
-            Claim(file, std::string_view("media/render/").size(), archive);
-            m_companions |= IsCompanionBrightmapFilename(file);
-            m_raw |= file.ends_with(".rgba");
-            return;
-        }
-        if (file.starts_with("media/items/"))
-        {
-            ClaimItem(file, archive);
-            return;
-        }
-        static constexpr std::array<std::string_view, 4> kCompanionPrefixes = {{
-            "media/normals/",
-            "media/orm/",
-            "media/emissive/",
-            "media/brightmaps/",
-        }};
-        for (const auto prefix : kCompanionPrefixes)
-        {
-            if (file.starts_with(prefix))
-            {
-                Claim(file, prefix.size(), archive);
-                m_companions = true;
-                return;
-            }
-        }
-    }
-
-    void ClaimItem(std::string_view file, const PackArchive* archive)
-    {
-        const auto category = file.find('/', std::string_view("media/items/").size());
-        if (category == std::string_view::npos)
-        {
-            Hide(std::string(file) + "/");
-        }
-        else
-        {
-            Claim(file, category + 1, archive);
-            m_icons = true;
-        }
-    }
-
-    // Later directories or files shadow earlier PackSet entries.
-    void Claim(std::string_view file, std::size_t start, const PackArchive* archive)
-    {
-        const auto split = file.find('/', start);
-        m_files[file.substr(0, split)] = split == std::string_view::npos ? archive : nullptr;
-    }
-
-    [[nodiscard]] bool IsHidden(std::string_view prefix) const noexcept
-    {
-        return std::ranges::find(m_hidden, prefix) != m_hidden.end();
-    }
-
-    void Hide(std::string_view prefix)
-    {
-        for (auto it = m_files.begin(); it != m_files.end();)
-        {
-            if (it->first.starts_with(prefix))
-            {
-                it = m_files.erase(it);
-            }
-            else
-            {
-                ++it;
-            }
-        }
-        if (!IsHidden(prefix))
-        {
-            m_hidden.emplace_back(prefix);
-        }
-    }
-
-    std::vector<std::shared_ptr<const PackArchive>> m_archives;
-    ankerl::unordered_dense::map<std::string_view, const PackArchive*> m_files;
-    std::vector<std::string> m_hidden;
-    std::optional<const PackArchive*> m_render_toml;
-    bool m_raw = false;
-    bool m_icons = false;
-    bool m_companions = false;
-};
-
 class TexturePack final : public platform::gfx::ITextureSource
 {
 public:
@@ -308,42 +125,54 @@ public:
             m_decode_cache = std::make_shared<platform::media::TextureDecodeCache>(
                 platform::media::TextureDecodeCacheConfig::ForSystemRamMiB(hw.system_ram_mib));
         }
+        std::vector<PresentationLayer> base;
         if (options.pack_files)
         {
-            for (const auto& archive : options.pack_files->Archives())
-            {
-                MountBase(archive);
-            }
+            std::ranges::copy_if(options.pack_files->Archives(), std::back_inserter(base),
+                                 [](const auto& pack) { return IsVisual(*pack); });
         }
-        else
+        else if (!OpenLayers(options.packs, base))
         {
-            for (const auto& path : options.packs)
-            {
-                if (auto archive = PackArchive::Open(path))
-                {
-                    MountBase(std::move(archive));
-                }
-            }
+            return;
         }
-        if (!SetModPacks(mod_packs))
+        m_base_paths = options.packs;
+        if (base.empty())
         {
-            ApplyPackRenderOverrides();
+            if (!SetModPacks(mod_packs))
+            {
+                platform::gfx::SetPackRenderOverrides({});
+            }
+            return;
+        }
+        if (Publish(base, mod_packs) || (!mod_packs.empty() && Publish(base, {})))
+        {
+            m_base_count = base.size();
         }
     }
 
-    [[nodiscard]] std::optional<std::string> ReadRenderOverridesTOML() const override
+    [[nodiscard]] std::shared_ptr<const SpellRecipe>
+    Spell(std::uint16_t ability, std::uint16_t module) const noexcept override
     {
-        const PackArchive* pack = m_mods.RenderOverridesPack(&m_base);
-        if (!pack)
+        return m_assets.Spell(ability, module);
+    }
+
+    [[nodiscard]] bool Reload() override
+    {
+        if (m_vanilla)
         {
-            return std::nullopt;
+            return false;
         }
-        const auto bytes = pack->ReadAll(kRenderSettingsPath);
-        if (!bytes || bytes->empty())
+        if (m_base_paths.empty())
         {
-            return std::nullopt;
+            return Publish(m_assets.Layers().first(m_base_count), m_mod_paths);
         }
-        return std::string(reinterpret_cast<const char*>(bytes->data()), bytes->size());
+        std::vector<PresentationLayer> base;
+        if (!OpenLayers(m_base_paths, base) || !Publish(base, m_mod_paths))
+        {
+            return false;
+        }
+        m_base_count = base.size();
+        return true;
     }
 
     [[nodiscard]] psx::SpriteOffset SpriteOffsetFor(const void* packet) const noexcept override
@@ -365,10 +194,7 @@ public:
         return {};
     }
 
-    [[nodiscard]] bool HasItemIcons() const noexcept override
-    {
-        return m_mods.HasIcons() || m_base.HasIcons();
-    }
+    [[nodiscard]] bool HasItemIcons() const noexcept override { return m_assets.HasIcons(); }
 
     [[nodiscard]] std::uint64_t SpriteExtensionRevision() const noexcept override
     {
@@ -408,40 +234,98 @@ public:
 
     [[nodiscard]] bool SetModPacks(std::span<const std::filesystem::path> packs) override
     {
-        std::vector<std::filesystem::path> next(packs.begin(), packs.end());
-        if (m_vanilla || next == m_mod_paths)
+        if (m_vanilla || std::ranges::equal(packs, m_mod_paths))
         {
             return false;
         }
-        m_mod_paths = std::move(next);
-        m_mods = {};
-        m_sprite_ext.Clear();
-        for (const auto& base_archive : m_base_ext_archives)
+        return Publish(m_assets.Layers().first(m_base_count), packs);
+    }
+
+private:
+    static bool IsVisual(const PackArchive& pack)
+    {
+        static constexpr std::array folders{"assets/materials",
+                                            "assets/textures",
+                                            "assets/sprites",
+                                            "assets/lighting",
+                                            "assets/spells",
+                                            "media/render",
+                                            "media/items",
+                                            "media/normals",
+                                            "media/orm",
+                                            "media/emissive",
+                                            "media/brightmaps",
+                                            "media/sprite_extensions",
+                                            "media/motion/offsets.v1",
+                                            "media/materials/render.toml"};
+        return std::ranges::any_of(folders, [&](const auto name)
+                                   { return pack.Find(name) != PackEntry::Missing; });
+    }
+
+    static bool OpenLayers(std::span<const std::filesystem::path> paths,
+                           std::vector<PresentationLayer>& layers)
+    {
+        for (const auto& path : paths)
         {
-            m_sprite_ext.MountArchive(base_archive);
+            auto pack = core::fs::IsDirectory(path) ? PackArchive::OpenDirectory(path)
+                                                    : PackArchive::Open(path);
+            if (!pack)
+            {
+                core::Log::Warn("disc", "Failed to open presentation layer {}",
+                                path.filename().string());
+                return false;
+            }
+            if (IsVisual(*pack))
+            {
+                layers.emplace_back(std::move(pack));
+            }
         }
-        for (const auto& path : m_mod_paths)
+        return true;
+    }
+
+    bool Publish(std::span<const PresentationLayer> base,
+                 std::span<const std::filesystem::path> packs)
+    {
+        std::vector<PresentationLayer> layers(base.begin(), base.end());
+        PresentationAssets staged;
+        if (!OpenLayers(packs, layers) || !staged.Build(std::move(layers)))
         {
-            if (auto archive = core::fs::IsDirectory(path) ? PackArchive::OpenDirectory(path)
-                                                           : PackArchive::Open(path))
+            return false;
+        }
+        std::vector<std::filesystem::path> paths(packs.begin(), packs.end());
+        m_offsets.clear();
+        for (const auto& archive : base)
+        {
+            if (archive->Find("media/motion/offsets.v1") == PackEntry::File)
             {
-                std::shared_ptr<const PackArchive> shared(std::move(archive));
-                m_sprite_ext.MountArchive(shared);
-                m_mods.Mount(shared);
+                m_offsets = ReadOffsets(*archive);
             }
-            else
+        }
+        m_sprite_ext.Clear();
+        for (const auto& archive : staged.Layers())
+        {
+            if (archive->Find("media/sprite_extensions") == PackEntry::Directory)
             {
-                core::Log::Warn("disc", "Skipped mod texture pack '{}': failed pack validation",
-                                core::fs::PathUTF8(path));
+                m_sprite_ext.MountArchive(archive);
             }
+        }
+        m_assets = std::move(staged);
+        m_features = {.painted = m_assets.NeedsRgbaHash(),
+                      .indexed = m_assets.UsesPalette(),
+                      .scoped = m_assets.HasScopedMaterials(),
+                      .spells = m_assets.HasSpells()};
+        m_mod_paths = std::move(paths);
+        m_pending.reset();
+        if (m_async_decode)
+        {
+            m_paused_replay = std::make_shared<std::atomic_bool>(false);
         }
         if (m_decode_cache)
         {
             m_decode_cache->Clear();
         }
-        m_reported = false;
         m_reported_item = false;
-        ApplyPackRenderOverrides();
+        platform::gfx::SetPackRenderOverrides(m_assets.Lighting());
         return true;
     }
 
@@ -465,86 +349,205 @@ public:
         }
     }
 
-    static void
-    WriteCompanionOutputs(const platform::gfx::TextureSourceInfo& info,
-                          const platform::media::TextureDecodeCache::ImagePtr& mask,
-                          const platform::media::TextureDecodeCache::ImagePtr& normal_img,
-                          const platform::media::TextureDecodeCache::ImagePtr& orm_img, int width,
-                          int height)
+    using Image = platform::media::TextureDecodeCache::ImagePtr;
+    using Source = platform::gfx::TextureSourceInfo;
+
+    struct Replacement
     {
-        if (info.authored_brightmap != nullptr)
+        const MaterialImage* albedo = nullptr;
+        Image normal;
+        Image orm;
+        Image height;
+        Image emission;
+        Image palette;
+    };
+
+    static const MaterialImage* File(const MaterialView& channels, std::size_t slot)
+    {
+        const auto* asset = channels[slot];
+        return asset && asset->state == MaterialAbi::kSet ? asset : nullptr;
+    }
+
+    [[nodiscard]] static Image ReadRaw(const MaterialImage& file,
+                                       std::initializer_list<std::pair<int, int>> dimensions)
+    {
+        const auto size = file.archive->FileSize(file.path);
+        for (const auto& [width, height] : dimensions)
         {
-            *info.authored_brightmap = mask != nullptr;
+            const auto count = static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
+            if (size != count * kRgba)
+            {
+                continue;
+            }
+            auto image = std::make_shared<platform::media::DecodedImage>();
+            image->width = width;
+            image->height = height;
+            image->rgba.resize(count * kRgba);
+            const auto bytes = std::as_writable_bytes(std::span(image->rgba));
+            return file.archive->Read(file.path, 0, bytes) == bytes.size() ? image : nullptr;
         }
-        if (normal_img && info.normal_rgba != nullptr)
+        return {};
+    }
+
+    [[nodiscard]] Image ReadMap(const MaterialImage* file, int width, int height) const
+    {
+        if (!file)
         {
-            ExpandMapToScaled(*normal_img, width, height, *info.normal_rgba);
-            if (info.has_normal != nullptr)
+            return {};
+        }
+        const auto& path = file->path;
+        if (path.ends_with(".rgba"))
+        {
+            return ReadRaw(*file, {{width, height}, {width * kScale, height * kScale}});
+        }
+        auto img = ReadImage(*file->archive, path,
+                             {.max_width = width * kScale, .max_height = height * kScale});
+        if (img && !((img->width == width && img->height == height) ||
+                     (img->width == width * kScale && img->height == height * kScale)))
+        {
+            core::Log::Warn("disc", "Invalid material map {}, expected {}x{} or {}x{}", path, width,
+                            height, width * kScale, height * kScale);
+            return {};
+        }
+        return img;
+    }
+
+    [[nodiscard]] Image ReadPalette(const MaterialImage* file) const
+    {
+        if (!file)
+        {
+            return {};
+        }
+        constexpr int kSlots = 256;
+        constexpr int kSmall = 16;
+        if (file->path.ends_with(".rgba"))
+        {
+            return ReadRaw(*file, {{kSmall, 1}, {kSlots, 1}});
+        }
+        auto img =
+            ReadImage(*file->archive, file->path, {.max_width = kSlots, .max_height = kSlots});
+        if (!img || (img->width * img->height != kSmall && img->width * img->height != kSlots))
+        {
+            return {};
+        }
+        return img;
+    }
+
+    static bool ResolvePalette(const Source& info, const Replacement& maps, int width,
+                               std::span<std::uint32_t> output)
+    {
+        if (!maps.palette && (!maps.albedo || maps.albedo->hint != MaterialAbi::kIndex8))
+        {
+            return true;
+        }
+        const auto& palette = maps.palette;
+        const auto slots = palette ? palette->rgba.size() / kRgba : info.palette.size();
+        if (slots == 0U ||
+            (!maps.albedo && info.indices.size() != output.size() / (kScale * kScale)))
+        {
+            return false;
+        }
+        const auto pitch = static_cast<std::size_t>(width);
+        for (std::size_t i = 0; i < output.size(); ++i)
+        {
+            const auto source = i / (pitch * kScale * kScale) * pitch + (i / kScale) % pitch;
+            const auto slot = maps.albedo ? (output[i] & 255U) : info.indices[source];
+            if (slot >= slots)
+            {
+                return false;
+            }
+            if (palette)
+            {
+                std::memcpy(&output[i], palette->rgba.data() + kRgba * slot, kRgba);
+            }
+            else
+            {
+                output[i] = info.palette[slot];
+            }
+        }
+        return true;
+    }
+
+    static float SampleHeight(const platform::media::DecodedImage& img, int x, int y, int scale)
+    {
+        const auto sx = static_cast<std::size_t>(std::clamp(x / scale, 0, img.width - 1));
+        const auto sy = static_cast<std::size_t>(std::clamp(y / scale, 0, img.height - 1));
+        return img.rgba[(sy * static_cast<std::size_t>(img.width) + sx) * kRgba] / 255.0F;
+    }
+
+    static void DetailNormal(std::span<std::uint32_t> pixels, const MaterialView& channels,
+                             const Replacement& maps, int out_w)
+    {
+        const auto* base = File(channels, MaterialAbi::kNormal);
+        const auto* relief = File(channels, MaterialAbi::kHeight);
+        if (!relief && (!base || (base->hint != MaterialAbi::kNormalXy && base->strength == 1.0F)))
+        {
+            return;
+        }
+        // Height is a field, not a second color. Fold its gradients into the tangent normal
+        // once before mip generation, leaving alpha available for the authored height.
+        const auto encode = [](float n)
+        { return static_cast<std::uint32_t>(std::lround((n + 1.0F) * 127.5F)); };
+        const auto pitch = static_cast<std::size_t>(out_w);
+        for (std::size_t i = 0; i < pixels.size(); ++i)
+        {
+            const auto p = pixels[i];
+            const float gain = base ? base->strength : 0.0F;
+            float nx = (static_cast<float>(p & 255U) / 127.5F - 1.0F) * gain;
+            float ny = (static_cast<float>((p >> 8U) & 255U) / 127.5F - 1.0F) * gain;
+            const float nz = std::sqrt(std::max(0.0F, 1.0F - nx * nx - ny * ny));
+            std::uint32_t h = p >> 24U;
+            if (maps.height && relief)
+            {
+                const int scale = out_w / maps.height->width;
+                const int x = static_cast<int>(i % pitch);
+                const int y = static_cast<int>(i / pitch);
+                const auto sample = [&](int dx, int dy)
+                { return SampleHeight(*maps.height, x + dx * scale, y + dy * scale, scale); };
+                nx += (sample(-1, 0) - sample(1, 0)) * relief->strength;
+                ny += (sample(0, -1) - sample(0, 1)) * relief->strength;
+                h = static_cast<std::uint32_t>(std::lround(sample(0, 0) * 255.0F));
+            }
+            const float length = std::sqrt(nx * nx + ny * ny + nz * nz);
+            const float inv = length > 0.0F ? 1.0F / length : 0.0F;
+            pixels[i] = encode(nx * inv) | encode(ny * inv) << 8U |
+                        encode(length > 0.0F ? nz * inv : 1.0F) << 16U | (h << 24U);
+        }
+    }
+
+    static void WriteMaps(const Source& info, const MaterialView& channels, const Replacement& maps,
+                          int width, int height)
+    {
+        if (info.authored_brightmap)
+        {
+            *info.authored_brightmap = maps.emission != nullptr;
+        }
+        if ((maps.normal || maps.height) && info.normal_rgba)
+        {
+            if (maps.normal)
+            {
+                ExpandMapToScaled(*maps.normal, width, height, *info.normal_rgba);
+            }
+            else
+            {
+                info.normal_rgba->resize(static_cast<std::size_t>(width) *
+                                             static_cast<std::size_t>(height) * kScale * kScale,
+                                         0U);
+            }
+            DetailNormal(*info.normal_rgba, channels, maps, width * kScale);
+            if (info.has_normal)
             {
                 *info.has_normal = true;
             }
         }
-        if (orm_img && info.orm_rgba != nullptr)
+        if (maps.orm && info.orm_rgba)
         {
-            ExpandMapToScaled(*orm_img, width, height, *info.orm_rgba);
-            if (info.has_orm != nullptr)
+            ExpandMapToScaled(*maps.orm, width, height, *info.orm_rgba);
+            if (info.has_orm)
             {
                 *info.has_orm = true;
             }
         }
-    }
-
-    [[nodiscard]] std::tuple<const PackArchive*, std::string, std::string_view>
-    FindAlbedoPack(std::string_view id, std::string_view raw_id) const
-    {
-        auto [pack, path] = RenderFile(id);
-        std::string_view chosen_id = id;
-        if (!pack && !raw_id.empty())
-        {
-            auto [raw_pack, raw_path] = RenderFile(raw_id);
-            if (raw_pack)
-            {
-                pack = raw_pack;
-                path = std::move(raw_path);
-                chosen_id = raw_id;
-            }
-        }
-        return {pack, std::move(path), chosen_id};
-    }
-
-    [[nodiscard]] platform::media::TextureDecodeCache::ImagePtr
-    ResolveMaskLayers(const PackArchive* pack, bool has_albedo,
-                      const platform::gfx::TextureSourceInfo& info, int width, int height,
-                      std::string_view id, std::string_view raw_id,
-                      std::string_view chosen_id) const
-    {
-        const bool want_mask = (info.authored_brightmap != nullptr) || !has_albedo;
-        platform::media::TextureDecodeCache::ImagePtr mask;
-        if (has_albedo && info.authored_brightmap != nullptr)
-        {
-            mask = ReadMask(*pack, "brightmaps", width, height, chosen_id);
-        }
-        if (!mask && want_mask)
-        {
-            mask = ResolveCompanionMask("emissive", width, height, id, raw_id);
-        }
-        if (!mask && want_mask)
-        {
-            mask = ResolveCompanionMask("render", width, height, id, raw_id);
-        }
-        return mask;
-    }
-
-    [[nodiscard]] bool ResolveAlbedo(const PackArchive* pack, std::string_view path,
-                                     std::string_view chosen_id, int width, int height,
-                                     std::span<std::uint32_t> output) const
-    {
-        if (pack == nullptr)
-        {
-            return true;
-        }
-        return path.ends_with(".rgba") ? ResolveRawRgba(*pack, path, chosen_id, output)
-                                       : ResolvePNG(*pack, width, height, path, output);
     }
 
     [[nodiscard]] static platform::media::TextureDecodeCache::ImagePtr
@@ -598,159 +601,204 @@ public:
         return any_lit ? mask : platform::media::TextureDecodeCache::ImagePtr{};
     }
 
-    [[nodiscard]] platform::media::TextureDecodeCache::ImagePtr
-    ResolveOptionalCompanion(std::string_view folder, bool requested, int width, int height,
-                             std::string_view id, std::string_view raw_id) const
+    [[nodiscard]] bool ReadMaps(const MaterialView& channels, int width, int height,
+                                Replacement& maps) const
     {
-        if (!requested)
-        {
-            return nullptr;
-        }
-        return ResolveCompanionMap(folder, width, height, id, raw_id);
+        maps.albedo = File(channels, MaterialAbi::kAlbedo);
+        const auto* normal = File(channels, MaterialAbi::kNormal);
+        const auto* orm = File(channels, MaterialAbi::kOrm);
+        const auto* relief = File(channels, MaterialAbi::kHeight);
+        const auto* emission = File(channels, MaterialAbi::kEmissive);
+        const auto* palette = File(channels, MaterialAbi::kPaletteLut);
+        maps.normal = ReadMap(normal, width, height);
+        maps.orm = ReadMap(orm, width, height);
+        maps.height = ReadMap(relief, width, height);
+        maps.palette = ReadPalette(palette);
+        maps.emission = ReadBrightmapMask(emission, width, height);
+        return (!normal || maps.normal) && (!orm || maps.orm) && (!relief || maps.height) &&
+               (!emission || maps.emission) && (!palette || maps.palette);
     }
 
-    [[nodiscard]] bool ResolveCompanionsAndCoverage(const PackArchive* pack, int width, int height,
-                                                    const platform::gfx::TextureSourceInfo& info,
-                                                    std::string_view id, std::string_view raw_id,
-                                                    std::string_view chosen_id,
-                                                    std::span<const std::uint32_t> original,
-                                                    std::span<std::uint32_t> output) const
+    static constexpr int kScale = 4;
+    static constexpr std::size_t kRgba = sizeof(std::uint32_t);
+
+    struct Tile
     {
-        const bool has_albedo = pack != nullptr;
-        auto mask = ResolveMaskLayers(pack, has_albedo, info, width, height, id, raw_id, chosen_id);
-        if (!mask && info.authored_brightmap != nullptr)
+        int width;
+        int height;
+        const Source& info;
+        std::span<const std::uint32_t> original;
+        std::span<std::uint32_t> output;
+
+        [[nodiscard]] bool Valid() const noexcept
         {
-            mask = BuildSpectralFallbackMask(width, height, original, chosen_id);
-        }
-        const auto normal_img = ResolveOptionalCompanion(
-            "normals", info.normal_rgba != nullptr || !has_albedo, width, height, id, raw_id);
-        const auto orm_img = ResolveOptionalCompanion(
-            "orm", info.orm_rgba != nullptr || !has_albedo, width, height, id, raw_id);
-        if (!has_albedo)
-        {
-            if (!mask && !normal_img && !orm_img)
+            constexpr auto max_dimension = std::numeric_limits<int>::max() / kScale;
+            if (width <= 0 || height <= 0 || width > max_dimension || height > max_dimension)
             {
                 return false;
             }
-            NearestUpscale(static_cast<std::size_t>(width), original, output);
-            if (info.companion_only != nullptr)
+            const auto pixels =
+                static_cast<std::uint64_t>(width) * static_cast<std::uint64_t>(height);
+            return original.size() == pixels && output.size() == pixels * kScale * kScale;
+        }
+
+        [[nodiscard]] bool Item() const noexcept
+        {
+            constexpr int kItemExtent = 8;
+            return info.item_key && width == kItemExtent && height == kItemExtent;
+        }
+    };
+
+    static bool HasBinding(const MaterialView& channels) noexcept
+    {
+        return std::ranges::any_of(channels, [](const auto* image)
+                                   { return image && image->state == MaterialAbi::kSet; });
+    }
+
+    bool WriteAlbedo(const Tile& tile, const Replacement& maps) const
+    {
+        const auto& [width, height, info, original, output] = tile;
+        if (maps.albedo)
+        {
+            const auto image = ReadMap(maps.albedo, width, height);
+            if (!image)
+            {
+                return false;
+            }
+            if (image->width == width)
+            {
+                NearestUpscale(static_cast<std::size_t>(width), image->rgba, output);
+            }
+            else
+            {
+                std::memcpy(output.data(), image->rgba.data(), output.size_bytes());
+            }
+        }
+        else if (!maps.palette)
+        {
+            NearestUpscale(static_cast<std::size_t>(width), core::hash::AsBytes(original), output);
+            if (info.companion_only)
             {
                 *info.companion_only = true;
             }
         }
-        WriteCompanionOutputs(info, mask, normal_img, orm_img, width, height);
-        const auto coverage =
-            has_albedo ? ReadMask(*pack, "coverage", width * kScale, height * kScale, chosen_id)
-                       : nullptr;
-        RestoreCoverage(static_cast<std::size_t>(width), original, output, mask.get(),
-                        coverage.get());
+        return ResolvePalette(info, maps, width, output);
+    }
+
+    Image LegacyMasks(const Tile& tile, const MaterialView& channels, Replacement& maps) const
+    {
+        if (!maps.albedo || !maps.albedo->path.starts_with("media/render/"))
+        {
+            return {};
+        }
+        const auto& [width, height, info, original, output] = tile;
+        const auto& pack = *maps.albedo->archive;
+        std::string_view name = maps.albedo->path;
+        name.remove_prefix(std::string_view("media/render/").size());
+        name = name.substr(0, name.rfind('.'));
+        if (!channels[MaterialAbi::kEmissive] && info.authored_brightmap != nullptr)
+        {
+            maps.emission = ReadMask(pack, "brightmaps", width, height, name);
+            if (!maps.emission)
+            {
+                maps.emission = BuildSpectralFallbackMask(width, height, original, name);
+            }
+        }
+        return ReadMask(pack, "coverage", width * kScale, height * kScale, name);
+    }
+
+    bool ApplyMaterial(const Tile& tile, const MaterialView& channels) const
+    {
+        Replacement maps;
+        if (!HasBinding(channels) || !ReadMaps(channels, tile.width, tile.height, maps))
+        {
+            return false;
+        }
+        const auto coverage = LegacyMasks(tile, channels, maps);
+        if (!WriteAlbedo(tile, maps))
+        {
+            return false;
+        }
+        WriteMaps(tile.info, channels, maps, tile.width, tile.height);
+        RestoreCoverage(static_cast<std::size_t>(tile.width), tile.original, tile.output,
+                        maps.emission.get(), coverage.get());
         return true;
     }
 
+public:
     [[nodiscard]] bool NeedsCellTextures() const noexcept override
     {
-        return !m_base.Empty() || !m_mods.Empty() || !m_dump.empty();
+        return !m_vanilla && (m_assets.HasTextures() || !m_dump.empty());
+    }
+
+    [[nodiscard]] bool MayOverrideSize(int width, int height) const noexcept override
+    {
+        return !m_dump.empty() || m_assets.MayOverrideSize(width, height);
+    }
+
+    [[nodiscard]] bool MatchesMaterial(const Source& info) const noexcept override
+    {
+        if (!m_dump.empty() || (info.item_key && m_assets.HasIcons()))
+        {
+            return !m_vanilla;
+        }
+        return HasBinding(m_assets.Resolve({info.width, info.height, info.rgba_hash,
+                                            info.raw_vram_hash, info.area, info.surface}));
+    }
+
+    [[nodiscard]] bool ConsumePausedReplay() noexcept override
+    {
+        return m_paused_replay && m_paused_replay->load(std::memory_order_acquire) &&
+               m_paused_replay->exchange(false, std::memory_order_acq_rel);
     }
 
     bool Resolve(int width, int height, const platform::gfx::TextureSourceInfo& info,
                  std::span<const std::uint32_t> original, std::span<std::uint32_t> output) override
     {
         ClearResolveOutputs(info);
-        if (!NeedsCellTextures())
+        const bool resolved = ResolveTile({width, height, info, original, output});
+        auto pending = std::move(m_pending);
+        if (pending)
         {
-            return false;
+            pending->Complete(false);
         }
-        const std::span<const std::uint8_t> data(
-            reinterpret_cast<const std::uint8_t*>(original.data()), original.size_bytes());
-        const auto id = std::format("{}x{}-{:016x}", width, height, core::hash::Fnv1a64(data));
-        const std::string raw_id =
-            info.raw_vram_hash != 0U
-                ? std::format("tex-{}x{}-{:016x}", width, height, info.raw_vram_hash)
-                : std::string{};
-        Capture(id, raw_id, data, width, height, info);
-        if (m_base.Empty() && m_mods.Empty())
+        if (info.pending)
         {
-            return false;
+            *info.pending = std::move(pending);
         }
-        constexpr int kItemExtent = 8;
-        if (info.item_key && width == kItemExtent && height == kItemExtent &&
-            ResolveItem(info.item_key, output))
-        {
-            return true;
-        }
-        const auto [pack, path, chosen_id] = FindAlbedoPack(id, raw_id);
-        if (!ResolveAlbedo(pack, path, chosen_id, width, height, output) ||
-            !ResolveCompanionsAndCoverage(pack, width, height, info, id, raw_id, chosen_id,
-                                          original, output))
-        {
-            return false;
-        }
-        if (pack != nullptr && !m_reported)
-        {
-            core::Log::Info("disc", "Using replacement texture {}", path);
-            m_reported = true;
-        }
-        return true;
+        return resolved;
     }
 
 private:
-    static constexpr int kScale = 4;
-
-    [[nodiscard]] std::pair<const PackArchive*, std::string> RenderFile(std::string_view id) const
+    bool ResolveTile(const Tile& tile)
     {
-        if (m_base.HasRaw() || m_mods.HasRaw())
+        const auto& [width, height, info, original, output] = tile;
+        if (!NeedsCellTextures() || !tile.Valid())
         {
-            auto path = std::format("media/render/{}.rgba", id);
-            if (const auto* pack = m_mods.Resolve(path, &m_base))
-            {
-                return {pack, std::move(path)};
-            }
-        }
-        auto path = std::format("media/render/{}.png", id);
-        return {m_mods.Resolve(path, &m_base), std::move(path)};
-    }
-
-    void MountBase(const std::shared_ptr<const PackArchive>& archive)
-    {
-        if (archive->Find("media/motion/offsets.v1") == PackEntry::File)
-        {
-            m_offsets = ReadOffsets(*archive);
-        }
-        if (archive->Find("media/sprite_extensions") == PackEntry::Directory)
-        {
-            m_base_ext_archives.push_back(archive);
-            m_sprite_ext.MountArchive(archive);
-        }
-        m_base.Mount(archive);
-    }
-
-    [[nodiscard]] static bool ResolveRawRgba(const PackArchive& pack, std::string_view path,
-                                             std::string_view id, std::span<std::uint32_t> output)
-    {
-        const auto bytes = pack.ReadAll(path, output.size_bytes());
-        if (!bytes || bytes->size() != output.size_bytes())
-        {
-            core::Log::Error("disc", "Invalid texture {}, using native scaler", id);
             return false;
         }
-        std::memcpy(output.data(), bytes->data(), bytes->size());
-        return true;
-    }
-
-    [[nodiscard]] std::shared_ptr<const PackArchive>
-    KeepArchiveAlive(const PackArchive& pack) const noexcept
-    {
-        if (auto owned = m_mods.FindOwningArchive(&pack))
+        const auto data = core::hash::AsBytes(original);
+        const auto painted = !m_dump.empty() || m_features.painted ? core::hash::Fnv1a64(data) : 0U;
+        if (!m_dump.empty())
         {
-            return owned;
+            const auto id = std::format("{}x{}-{:016x}", width, height, painted);
+            const auto raw = info.raw_vram_hash == 0U ? std::string{}
+                                                      : std::format("tex-{}x{}-{:016x}", width,
+                                                                    height, info.raw_vram_hash);
+            Capture(id, raw, data, width, height, info);
         }
-        return m_base.FindOwningArchive(&pack);
+        if (tile.Item() && ResolveItem(info.item_key, output))
+        {
+            return true;
+        }
+        return ApplyMaterial(tile, m_assets.Resolve({width, height, painted, info.raw_vram_hash,
+                                                     info.area, info.surface}));
     }
 
     [[nodiscard]] static bool HasValidPngSignature(std::string_view path,
                                                    std::span<const std::uint8_t> raw) noexcept
     {
-        if (path.starts_with("media/render/"))
+        if (path.starts_with("media/render/") || path.starts_with("assets/"))
         {
             return true;
         }
@@ -776,25 +824,50 @@ private:
         return std::vector<std::uint8_t>(raw.begin(), raw.end());
     }
 
-    [[nodiscard]] platform::media::TextureDecodeCache::ImagePtr
-    ReadImage(const PackArchive& pack, std::string_view path,
-              const platform::media::ImageDecodeLimits& limits = {}) const
+    [[nodiscard]] bool QueueImage(const PackArchive& pack, std::string_view path,
+                                  const platform::media::ImageDecodeLimits& limits) const
+    {
+        auto archive = m_assets.Retain(pack);
+        if (!archive)
+        {
+            return false;
+        }
+        if (!m_pending)
+        {
+            m_pending = std::make_shared<platform::gfx::TextureUpdate>(m_paused_replay);
+        }
+        m_pending->pending.fetch_add(1U, std::memory_order_relaxed);
+        (void)m_decode_cache->DecodeTextureAsync(
+            m_image_key, [archive = std::move(archive), key = std::string(path)]()
+            { return ReadEncodedTexture(*archive, key); }, limits, core::jobs::TaskPriority::Normal,
+            [weak = std::weak_ptr(m_pending)](bool published)
+            {
+                if (auto update = weak.lock())
+                {
+                    update->Complete(published);
+                }
+            });
+        return true;
+    }
+
+    [[nodiscard]] Image ReadImage(const PackArchive& pack, std::string_view path,
+                                  const platform::media::ImageDecodeLimits& limits = {}) const
     {
         if (m_decode_cache)
         {
-            if (const auto cached = m_decode_cache->TryGet(path))
+            // Mounted archives are immutable and remain alive for this publication.
+            // A rejected decode under tighter limits must not hide a valid larger map.
+            m_image_key.clear();
+            std::format_to(std::back_inserter(m_image_key), "{}:{}:{}:{}:{}:{}",
+                           static_cast<const void*>(&pack), limits.max_width, limits.max_height,
+                           limits.max_pixels, limits.max_workbuf_bytes, path);
+            if (const auto cached = m_decode_cache->TryGet(m_image_key))
             {
                 return cached;
             }
-            if (m_async_decode)
+            if (m_async_decode && QueueImage(pack, path, limits))
             {
-                if (auto archive = KeepArchiveAlive(pack))
-                {
-                    (void)m_decode_cache->DecodeTextureAsync(
-                        std::string(path), [archive = std::move(archive), key = std::string(path)]()
-                        { return ReadEncodedTexture(*archive, key); }, limits);
-                    return {};
-                }
+                return {};
             }
         }
         const auto encoded = ReadEncodedTexture(pack, path);
@@ -804,7 +877,7 @@ private:
         }
         if (m_decode_cache)
         {
-            return m_decode_cache->DecodeOrGet(path, *encoded, limits);
+            return m_decode_cache->DecodeOrGet(m_image_key, *encoded, limits);
         }
         auto decoded = platform::media::DecodeRgba(*encoded, limits);
         return decoded ? std::make_shared<platform::media::DecodedImage>(std::move(*decoded))
@@ -818,7 +891,7 @@ private:
         const auto path =
             std::format("media/items/{}/{}.png", static_cast<unsigned>(key) >> kByteBits,
                         static_cast<unsigned>(key) & 0xFFU);
-        const auto* pack = m_mods.Resolve(path, &m_base);
+        const auto* pack = m_assets.Icon(path);
         if (!pack)
         {
             return false;
@@ -843,120 +916,24 @@ private:
         return true;
     }
 
-    void ApplyPackRenderOverrides() const
-    {
-        platform::gfx::RenderOverrides parsed;
-        if (const auto toml = ReadRenderOverridesTOML();
-            toml && !platform::gfx::ParseRenderOverridesTOML(*toml, parsed))
-        {
-            core::Log::Warn("disc", "Failed to parse media/materials/render.toml");
-        }
-        platform::gfx::SetPackRenderOverrides(parsed);
-    }
-
-    [[nodiscard]] platform::media::TextureDecodeCache::ImagePtr
-    ResolveCompanionMaskForKey(std::string_view folder, int width, int height,
-                               std::string_view key) const
-    {
-        for (const auto suffix : kBrightmapSuffixes)
-        {
-            if (folder == "render" && suffix.empty())
-            {
-                continue;
-            }
-            const auto path = std::format("media/{}/{}{}.png", folder, key, suffix);
-            const PackArchive* pack = m_mods.Resolve(path, &m_base);
-            if (pack == nullptr)
-            {
-                continue;
-            }
-            if (auto img = ReadBrightmapMask(*pack, path, width, height))
-            {
-                return img;
-            }
-        }
-        return {};
-    }
-
-    template <typename KeyResolver>
-    [[nodiscard]] platform::media::TextureDecodeCache::ImagePtr
-    ResolveCompanionAsset(std::string_view folder, int width, int height, std::string_view id,
-                          std::string_view raw_id, KeyResolver&& resolve_key) const
-    {
-        if (!m_base.HasCompanions() && !m_mods.HasCompanions())
-        {
-            return {};
-        }
-        if (auto img = resolve_key(folder, width, height, id))
-        {
-            return img;
-        }
-        return raw_id.empty() ? nullptr : resolve_key(folder, width, height, raw_id);
-    }
-
-    [[nodiscard]] platform::media::TextureDecodeCache::ImagePtr
-    ResolveCompanionMask(std::string_view folder, int width, int height, std::string_view id,
-                         std::string_view raw_id) const
-    {
-        return ResolveCompanionAsset(folder, width, height, id, raw_id,
-                                     [this](std::string_view f, int w, int h, std::string_view key)
-                                     { return ResolveCompanionMaskForKey(f, w, h, key); });
-    }
-
-    [[nodiscard]] platform::media::TextureDecodeCache::ImagePtr
-    ResolveCompanionMapForKey(std::string_view folder, int width, int height,
-                              std::string_view key) const
-    {
-        const auto path = std::format("media/{}/{}.png", folder, key);
-        const PackArchive* pack = m_mods.Resolve(path, &m_base);
-        if (pack == nullptr)
-        {
-            return {};
-        }
-        const int max_w = width * kScale;
-        const int max_h = height * kScale;
-        auto image = ReadImage(*pack, path, {.max_width = max_w, .max_height = max_h});
-        if (!image)
-        {
-            return {};
-        }
-        const bool native_ok = image->width == width && image->height == height;
-        const bool scaled_ok = image->width == max_w && image->height == max_h;
-        if (!native_ok && !scaled_ok)
-        {
-            core::Log::Warn("disc", "Invalid companion map {}, expected {}x{} or {}x{}", path,
-                            width, height, max_w, max_h);
-            return {};
-        }
-        return image;
-    }
-
-    [[nodiscard]] platform::media::TextureDecodeCache::ImagePtr
-    ResolveCompanionMap(std::string_view folder, int width, int height, std::string_view id,
-                        std::string_view raw_id) const
-    {
-        return ResolveCompanionAsset(folder, width, height, id, raw_id,
-                                     [this](std::string_view f, int w, int h, std::string_view key)
-                                     { return ResolveCompanionMapForKey(f, w, h, key); });
-    }
-
-    static void NearestUpscale(std::size_t pitch, std::span<const std::uint32_t> original,
+    static void NearestUpscale(std::size_t pitch, std::span<const std::uint8_t> original,
                                std::span<std::uint32_t> output) noexcept
     {
         if (pitch == 0U)
         {
             return;
         }
-        const std::size_t height = original.size() / pitch;
+        const std::size_t height = original.size() / (pitch * kRgba);
         const std::size_t out_pitch = pitch * kScale;
         const std::size_t out_row_bytes = out_pitch * sizeof(std::uint32_t);
         for (std::size_t sy = 0; sy < height; ++sy)
         {
-            const std::uint32_t* const src_row = original.data() + (sy * pitch);
+            const auto* const src_row = original.data() + (sy * pitch * kRgba);
             std::uint32_t* const dst_row0 = output.data() + (sy * kScale * out_pitch);
             for (std::size_t sx = 0; sx < pitch; ++sx)
             {
-                const std::uint32_t px = src_row[sx];
+                std::uint32_t px;
+                std::memcpy(&px, src_row + sx * kRgba, kRgba);
                 std::uint32_t* const cell = dst_row0 + (sx * kScale);
                 for (std::size_t rx = 0; rx < kScale; ++rx)
                 {
@@ -981,36 +958,15 @@ private:
             std::memcpy(out.data(), img.rgba.data(), out.size() * sizeof(std::uint32_t));
             return;
         }
-        const auto* src = reinterpret_cast<const std::uint32_t*>(img.rgba.data());
-        NearestUpscale(static_cast<std::size_t>(width),
-                       std::span<const std::uint32_t>(src, static_cast<std::size_t>(width) *
-                                                               static_cast<std::size_t>(height)),
-                       out);
+        NearestUpscale(static_cast<std::size_t>(width), img.rgba, out);
     }
 
-    [[nodiscard]] platform::media::TextureDecodeCache::ImagePtr
-    ReadBrightmapMask(const PackArchive& pack, std::string_view path, int width, int height) const
+    [[nodiscard]] Image ReadBrightmapMask(const MaterialImage* file, int width, int height) const
     {
-        if (!pack.FileSize(path))
-        {
-            return {};
-        }
-        const int max_w = width * kScale;
-        const int max_h = height * kScale;
-        auto image = ReadImage(pack, path, {.max_width = max_w, .max_height = max_h});
-        if (!image)
-        {
-            return {};
-        }
-        if (image->width == width && image->height == height)
+        auto image = ReadMap(file, width, height);
+        if (!image || image->width == width)
         {
             return image;
-        }
-        if (image->width != max_w || image->height != max_h)
-        {
-            core::Log::Warn("disc", "Invalid brightmap {}, expected {}x{} or {}x{}", path, width,
-                            height, max_w, max_h);
-            return {};
         }
         constexpr std::size_t kRgbaChannels = 4U;
         auto down = std::make_shared<platform::media::DecodedImage>();
@@ -1018,7 +974,7 @@ private:
         down->height = height;
         down->rgba.resize(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) *
                           kRgbaChannels);
-        const auto src_pitch = static_cast<std::size_t>(max_w);
+        const auto src_pitch = static_cast<std::size_t>(image->width);
         constexpr std::size_t kHalfScale = kScale / 2U;
         for (int y = 0; y < height; ++y)
         {
@@ -1059,25 +1015,6 @@ private:
             return {};
         }
         return image;
-    }
-
-    [[nodiscard]] bool ResolvePNG(const PackArchive& pack, int width, int height,
-                                  std::string_view path, std::span<std::uint32_t> output) const
-    {
-        const auto image = ReadImage(pack, path);
-        if (!image)
-        {
-            return false;
-        }
-        const auto& decoded = *image;
-        if (decoded.width != width * kScale || decoded.height != height * kScale ||
-            decoded.rgba.size() != output.size_bytes())
-        {
-            core::Log::Error("disc", "Invalid PNG texture {}, using native scaler", path);
-            return false;
-        }
-        std::memcpy(output.data(), decoded.rgba.data(), decoded.rgba.size());
-        return true;
     }
 
     static void RestoreCoverage(std::size_t pitch, std::span<const std::uint32_t> original,
@@ -1167,18 +1104,20 @@ private:
         }
     }
 
-    TextureIndex m_base;
-    TextureIndex m_mods;
+    PresentationAssets m_assets;
+    std::size_t m_base_count = 0U;
     SpriteExtensionRegistry m_sprite_ext;
-    std::vector<std::shared_ptr<const PackArchive>> m_base_ext_archives;
+    std::vector<std::filesystem::path> m_base_paths;
     std::vector<std::filesystem::path> m_mod_paths;
     std::shared_ptr<platform::media::TextureDecodeCache> m_decode_cache;
+    mutable std::string m_image_key;
+    mutable std::shared_ptr<platform::gfx::TextureUpdate> m_pending;
+    std::shared_ptr<std::atomic_bool> m_paused_replay;
     std::filesystem::path m_dump;
     static constexpr std::size_t kCaptureBudget = 256UZ * 1024 * 1024;
     std::size_t m_remaining = kCaptureBudget;
     bool m_vanilla = false;
     bool m_async_decode = false;
-    bool m_reported = false;
     OffsetTable m_offsets;
     bool m_reported_item = false;
 };
@@ -1196,6 +1135,7 @@ bool InstallTextures(const Options& options, const Settings* settings, DiskWorke
 {
     if (options.vanilla)
     {
+        platform::gfx::SetTextureSource(nullptr);
         return true;
     }
     std::error_code ec;

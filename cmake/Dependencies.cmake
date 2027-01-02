@@ -391,6 +391,24 @@ elseif(BOF3_SDL AND _bof3_sdl_dir)
         add_subdirectory("${_bof3_sdl_dir}" "${CMAKE_CURRENT_BINARY_DIR}/third_party/SDL" SYSTEM EXCLUDE_FROM_ALL)
     endblock()
 endif()
+if(BOF3_PK4 AND BOF3_ENHANCED AND ENHANCED_HAS_SDL AND BOF3_TEXTURE_PACK AND NOT TARGET sdk::modern_abi)
+    include(FetchContent)
+    block()
+        set(BOF3_SDK_BUILD_FACADE OFF)
+        set(BUILD_TESTING OFF)
+        if(BOF3_DEPS_CACHE AND EXISTS "${BOF3_DEPS_CACHE}/bof3-sdk/CMakeLists.txt" AND NOT FETCHCONTENT_SOURCE_DIR_BOF3_SDK)
+            set(FETCHCONTENT_SOURCE_DIR_BOF3_SDK "${BOF3_DEPS_CACHE}/bof3-sdk")
+        endif()
+        FetchContent_Declare(
+            bof3_sdk
+            URL "https://github.com/raulcorreia7/bof3-sdk/archive/2f07c5e04ca4ed10c85d0859c30642e4168b2961.tar.gz"
+            URL_HASH SHA256=3a5d9c20aeb6231a0290917372a7feebede6c55c6431df0def79aaa26d54018f
+            SYSTEM EXCLUDE_FROM_ALL
+        )
+        FetchContent_MakeAvailable(bof3_sdk)
+    endblock()
+endif()
+
 add_subdirectory(third_party)
 foreach(_dep_hot IN ITEMS psyz lz4_lib)
     if(TARGET "${_dep_hot}")

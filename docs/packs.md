@@ -5,6 +5,8 @@
 | Install and play with a mod    | [Install and toggle mods](#install-and-toggle-mods) |
 | Make a first mod               | [Build a display profile](#make-your-first-mod)     |
 | Find the right pack type       | [Package format](#package-format)                   |
+| Change a surface or a light    | [Layered materials](#layered-materials)             |
+| Change a spell's presentation  | [Spell recipes](mod-api.md#spell-recipes)           |
 | Publish a pack                 | [Distribute a pack](#distribute-a-pack)             |
 | Load an exact file for one run | [Direct file access](#direct-file-access)           |
 
@@ -287,6 +289,64 @@ count and hash must match. The engine still checks paths, duplicate names and ar
 reads entries in chunks and holds a complete manifest or decoded image in memory. Available memory,
 JSON nesting depth, signed 16-bit vertex coordinates and device texture dimensions still apply.
 
+#### Layered materials
+
+Put `mod.toml` at the ZIP root. Enhanced discovers images, materials, [lighting](#scene-lighting)
+and [spell recipes](mod-api.md#spell-recipes) under `assets/` without a script or a `textures` flag.
+Keep `textures = true` for packs that also use `media/render/`. Select the ZIP in **Mods**. Use
+texture scaling and enable **Diorama Details** to see surface lighting. `--vanilla` bypasses these
+overrides.
+
+For a single replacement, use `assets/sprites/<id>.png` or `assets/textures/<id>.png`. Use the `id`
+or palette-independent `raw_id` from a texture dump. To change one aspect of a surface, add
+`assets/materials/<id>.mat.toml`. This example gives the Plant stone a shallow relief. Each file in
+`assets/textures/` is 64 × 32 or 256 × 128.
+
+```toml
+schema = 1
+mode = "pbr"
+
+[channels]
+albedo = { ref = "textures/stone-albedo.png", space = "srgb" }
+normal = { ref = "textures/stone-normal.png", format = "rgb_xyz", space = "linear", strength = 0.47 }
+orm = { ref = "textures/stone-orm.png", space = "linear" }
+height = { ref = "textures/stone-height.png", space = "linear", strength = 0.26 }
+```
+
+In a second pack, give the same document a higher [load priority](#load-order-and-meta-mods). The
+following keeps the surface relief, restores the game's painted color and changes the roughness.
+Both packs use `assets/materials/tex-64x32-f92327cf8b338734.mat.toml`.
+
+```toml
+schema = 1
+
+[channels]
+albedo = { clear = true }
+orm = { ref = "textures/stone-satin.png", space = "linear" }
+```
+
+Omitted channels inherit earlier values. A reference sets one channel. `{ clear = true }` or
+`"none"` removes it, exposing the game default. With `inherit = false` omitted channels are cleared
+too. An area material such as `assets/materials/areas/049/ground.mat.toml` can target `ground`,
+`raised`, `glass`, `lamp`, `actor` or `effect`. Within one pack a painted ID takes precedence over a
+raw ID, then an area match. Across packs the last explicit value wins for each channel.
+
+Use lowercase paths. A filename resolves beside the material. `textures/` and `sprites/` start at
+that pack's `assets/` directory. A full `assets/...` reference searches the mounted packs from
+highest priority down. To use the best available extension, write a reference such as
+`"textures:stone-orm"`. The search order is uncompressed RGBA8 KTX2, PNG, WebP, then raw RGBA. Raw
+maps use tightly packed RGBA8 at the original or 4x dimensions. A raw palette contains 16 or 256
+RGBA8 entries. A missing reference or invalid document rejects a reload and the previous set remains
+active.
+
+- **Albedo** uses sRGB. With `mode = "indexed"`, the red byte identifies a color in the current game
+  palette. An optional sRGB `palette_lut` image supplies 16 or 256 colors in row order. Supply just
+  the palette to use the original indices.
+- **Normal**, **height**, **orm** and **emissive** use linear values. A normal accepts `rgb_xyz` or
+  `rg_xy` with reconstructed depth. Red carries height or emissive intensity. Normal and height
+  accept `strength` from 0 to 1. The ORM channel order is listed below. Normal mips retain the
+  averaged vector length so distant highlights stay stable.
+
 #### Companion PBR maps and render overrides
 
 With `textures = true`, a pack can supply just one lighting map, a scene settings file or a
@@ -354,6 +414,29 @@ Optional self-describing pack metadata fields are accepted on all packs: `versio
 `category`, and `min_engine_version`.
 
 ### Scene lighting
+
+Use `assets/lighting/global.toml` for defaults and `assets/lighting/049.toml` for the Plant.
+`area_049.toml` addresses the same area. Each file accepts `[atmosphere]`, `[[lights]]` and
+`[[vram_rules]]`. This warm light stays with the Plant prism as the field camera turns.
+
+```toml
+schema = 1
+
+[[lights]]
+id = "prism-return"
+space = "world"
+position = [-10376, -13053, -552]
+radius = 72.0
+intensity = 0.72
+color = 0xffede2
+```
+
+The three coordinates use signed field units. The renderer projects them with the current field
+camera and skips the light if the camera is absent or the point falls behind the near plane. For a
+fixed screen light, use `space = "screen"` with `x` and `y` in logical pixels. Reuse a light ID to
+override just its color or intensity. Use `enabled = false` to turn it off in one area. An area
+inherits global properties it leaves open. Set `inherit = false` to discard earlier edits at the
+same scope.
 
 In `media/materials/render.toml`, use `ambient_color` for shaded terrain and `key_color` for sunlit
 surfaces. Both take RGB integers. Bright tagged emitters, sprites and the HUD keep their own colors.

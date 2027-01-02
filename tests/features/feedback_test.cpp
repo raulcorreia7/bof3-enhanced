@@ -2,6 +2,12 @@
 #include "engine/feedback/feedback.h"
 #include "sdk/runtime/encounter_tier_overrides.h"
 #include "sdk/runtime/feedback.h"
+#if defined(ENGINE_TEXTURE_PACK)
+  #include "../test_util.h"
+  #include "engine/feedback/spell_playback.h"
+  #include "engine/media/spell_recipe.h"
+  #include "engine/media/textures.h"
+#endif
 #if defined(ENGINE_HAS_SDL)
   #include "compat/psx/gpu/scene.h"
   #include "engine/features/registry.h"
@@ -427,6 +433,378 @@ TEST_CASE("feedback custom rumble is rate limited and capped")
     CHECK(!mixer.TriggerCustom(0.40F, 0.40F, 10U, 6U, 2110U));
     CHECK(mixer.TriggerCustom(0.40F, 0.40F, 10U, 6U, 2122U));
     CHECK(sink.motors.size() == 3U);
+}
+
+#if defined(ENGINE_TEXTURE_PACK)
+namespace
+{
+struct SpellPack
+{
+    test_util::ScopedTempDir pack{"spell-events"};
+
+    SpellPack()
+    {
+        const auto path = pack.path() / "assets/spells/bmagic_381.vfx.toml";
+        CHECK(test_util::WriteText(path, R"(schema=1
+duration_ms=300
+replace_base=true
+[[phases]]
+id="cast"
+trigger="cast_start"
+start_ms=50
+light={color=[1,0.6,0.4],radius=40,intensity=0.1}
+[[phases]]
+id="hit"
+trigger="impact"
+light={color=[1,0.4,0.2],radius=60,intensity=0.15}
+)"));
+        platform::gfx::SetTextureSource(
+            runtime::CreateTextureSource({}, false, std::array{pack.path()}));
+        platform::gfx::SetRenderImpulsesEnabled(true);
+        platform::gfx::ClearRenderLightImpulses();
+    }
+
+    ~SpellPack()
+    {
+        platform::gfx::SetTextureSource(nullptr);
+        platform::gfx::ClearRenderLightImpulses();
+    }
+};
+} // namespace
+
+TEST_CASE(
+    "spell playback binds a delayed module only to its live cast and limits overlapping pulses")
+{
+    const SpellPack pack;
+    runtime::SpellPlayback spells;
+    platform::gfx::SpellSource source{.revision = 1, .ability = 92, .module = 381, .battle = true};
+    runtime::FeedbackEvent event{
+        .spell_id = 91, .screen_x = 80, .screen_y = 90, .origin_x = 200, .origin_y = 124};
+    constexpr runtime::SpellOutput visual{.lights = true};
+    spells.Begin(0, source);
+    CHECK_FALSE(spells.Trigger(event));
+    source.ability = 91;
+    spells.Begin(10, source);
+    spells.Step(visual);
+    CHECK(platform::gfx::ActiveRenderLightImpulseCount() == 0);
+    spells.Begin(13, source);
+    spells.Step(visual);
+    CHECK(platform::gfx::ActiveRenderLightImpulseCount() == 1);
+    event.cue = runtime::FeedbackCueID::SpellImpact;
+    source.module = 0;
+    spells.Begin(14, source);
+    for (unsigned target = 0; target < 5; ++target)
+    {
+        CHECK(spells.Trigger(event));
+    }
+    spells.Step(visual);
+    CHECK(platform::gfx::ActiveRenderLightImpulseCount() == 3);
+    platform::gfx::ClearRenderLightImpulses();
+    spells.Begin(72, source);
+    CHECK(spells.Trigger(event));
+    spells.Step(visual);
+    CHECK(platform::gfx::ActiveRenderLightImpulseCount() == 0);
+    spells.Begin(73, source);
+    CHECK(spells.Trigger(event));
+    spells.Step(visual);
+    CHECK(platform::gfx::ActiveRenderLightImpulseCount() == 1);
+    ++source.revision;
+    spells.Begin(74, source);
+    CHECK_FALSE(spells.Trigger(event));
+}
+
+TEST_CASE("spell playback keeps due hits in a cast change and scopes the module to one action")
+{
+    const SpellPack pack;
+    runtime::SpellPlayback spells;
+    platform::gfx::SpellSource source{.ability = 91, .module = 381, .battle = true};
+    runtime::FeedbackEvent cast{.spell_id = 91, .screen_x = 80, .screen_y = 90};
+    spells.Begin(0, source);
+    CHECK(spells.Trigger(cast));
+
+    source.module = 0;
+    spells.Begin(1, source);
+    auto hit = cast;
+    hit.cue = runtime::FeedbackCueID::Heal;
+    hit.combo_step = 1;
+    hit.actor_slot = 0;
+    CHECK(spells.Trigger(hit));
+    hit.actor_slot = 1;
+    CHECK(spells.Trigger(hit));
+    // An item can restore HP with the same ability ID and no cast cue.
+    hit.combo_step = 2;
+    CHECK_FALSE(spells.Trigger(hit));
+
+    cast.spell_id = 92;
+    CHECK_FALSE(spells.Trigger(cast));
+    spells.Step({.lights = true});
+    CHECK(platform::gfx::ActiveRenderLightImpulseCount() == 2);
+    spells.Begin(4, source);
+    spells.Step({.lights = true});
+    CHECK(platform::gfx::ActiveRenderLightImpulseCount() == 2);
+}
+
+TEST_CASE("spell playback rewinds capture flashes independently of the live safety window")
+{
+    const SpellPack pack;
+    runtime::SpellPlayback spells;
+    constexpr platform::gfx::SpellSource source{
+        .ability = 91, .module = 381, .pal = true, .battle = true};
+    constexpr runtime::FeedbackEvent hit{
+        .cue = runtime::FeedbackCueID::SpellImpact, .spell_id = 91, .screen_x = 80, .screen_y = 90};
+    constexpr std::size_t limit = runtime::SpellAbi::kFlashesPerSecond;
+    const auto pulses = [&](std::uint64_t tick, const runtime::SpellOutput& output)
+    {
+        platform::gfx::ClearRenderLightImpulses();
+        spells.Begin(tick, source);
+        for (std::size_t i = 0; i < limit; ++i)
+        {
+            (void)spells.Trigger(hit);
+        }
+        spells.Step(output);
+        return platform::gfx::ActiveRenderLightImpulseCount();
+    };
+
+    constexpr runtime::SpellOutput capture{.lights = true};
+    CHECK(pulses(6000, capture) == limit);
+    CHECK(pulses(60, capture) == limit);
+    CHECK(pulses(60, capture) == 0U);
+    spells.Reset();
+    CHECK(pulses(60, capture) == 0U);
+    CHECK(pulses(109, capture) == 0U);
+    CHECK(pulses(110, capture) == limit);
+    spells.Reset();
+    CHECK(pulses(10, capture) == limit);
+
+    runtime::FeedbackMixer mixer;
+    runtime::SpellOutput live{.mixer = &mixer, .now_ms = 200, .lights = true};
+    CHECK(pulses(10, live) == limit);
+    spells.Reset();
+    live.now_ms = 1199;
+    CHECK(pulses(1, live) == 0U);
+    live.now_ms = 1200;
+    CHECK(pulses(1, live) == limit);
+
+    platform::gfx::SetRenderImpulsesEnabled(false);
+    CHECK(pulses(1, capture) == 0U);
+    platform::gfx::SetRenderImpulsesEnabled(true);
+    CHECK(pulses(1, capture) == limit);
+}
+
+TEST_CASE("spell recipes patch named phases without confusing ability and module ids")
+{
+    constexpr std::string_view key = "ability_091";
+    CHECK((runtime::ParseSpellKey(key) == runtime::SpellKey{91U, true}));
+    CHECK((runtime::ParseSpellKey("bmagic_091") == runtime::SpellKey{91U, false}));
+    for (std::string_view invalid :
+         {"ability_000", "bmagic_0", "magic_091", "ability_-1", "bmagic_65536", "ability_91a"})
+    {
+        CAPTURE(invalid);
+        CHECK_FALSE(runtime::ParseSpellKey(invalid).has_value());
+    }
+
+    runtime::SpellRecipe recipe;
+    CHECK(runtime::MergeSpellRecipe(key, R"(schema=1
+id='ability_091'
+duration_ms=450
+[[phases]]
+id='windup'
+trigger='cast_start'
+end_ms=120
+camera={trauma=0.1}
+[[phases]]
+id='spark'
+trigger='impact'
+particles={preset='flame_cinder',count=2}
+feedback={hitstop_ms=350,audio_duck_db=-6}
+)",
+                                    recipe));
+    CHECK(runtime::MergeSpellRecipe(key, R"(schema=1
+cancel_on_next_cast=false
+[[phases]]
+id='spark'
+particle_count=4
+)",
+                                    recipe));
+    CHECK_FALSE(recipe.cancel_on_next_cast);
+    CHECK(recipe.phases.size() == 2U);
+    if (recipe.phases.size() != 2U)
+    {
+        return;
+    }
+    const auto& windup = recipe.phases.front().params;
+    CHECK(windup.trigger == BOF3_VFX_TRIGGER_CAST_START);
+    CHECK(windup.duration_ms == 120U);
+    CHECK(windup.camera_trauma == doctest::Approx(0.1F));
+    const auto& spark = recipe.phases.back();
+    CHECK(spark.id == "spark");
+    CHECK(spark.particle_kind == platform::gfx::ParticleKind::FlameCinder);
+    CHECK(spark.params.trigger == BOF3_VFX_TRIGGER_IMPACT);
+    CHECK(spark.params.emitter_kind == BOF3_VFX_EMITTER_SDF);
+    CHECK(spark.params.particle_count == 4U);
+    CHECK(spark.params.hitstop_ms == BOF3_VFX_DEFAULT_MAX_HITSTOP_MS);
+    CHECK(spark.params.audio_duck_db == -6.0F);
+
+    CHECK(runtime::MergeSpellRecipe(key,
+                                    "schema=1\ninherit=false\n[[phases]]\nid='soft'\n"
+                                    "duration_ms=80\nhitstop_ms=20",
+                                    recipe));
+    CHECK(recipe.phases.size() == 1U);
+    CHECK(recipe.duration_ms == 80U);
+    CHECK(recipe.cancel_on_next_cast);
+}
+
+TEST_CASE("invalid spell overlays preserve prior phases and flags")
+{
+    constexpr std::string_view key = "bmagic_381";
+    runtime::SpellRecipe recipe;
+    CHECK(runtime::MergeSpellRecipe(key,
+                                    "schema=1\n[[phases]]\nid='hit'\nduration_ms=300\n"
+                                    "hitstop_ms=40",
+                                    recipe));
+    CHECK_FALSE(runtime::MergeSpellRecipe(key, "schema=1\nid='ability_381'", recipe));
+    CHECK_FALSE(runtime::MergeSpellRecipe(key, "schema=2\nreplace_base=true", recipe));
+    const std::string patch = "schema=1\nreplace_base=true\n[[phases]]\nid='hit'\n"
+                              "hitstop_ms=10\n[[phases]]\nid='tail'\naudio_duck_db=-6\n";
+    for (const auto* bad : {
+             "trigger='unknown'",
+             "start_ms=50\nend_ms=50",
+             "duration_ms=301",
+             "duration_ms=1.5",
+             "hitstop_ms=351",
+             "camera_trauma=nan",
+             "camera_trauma=0.2\ncamera={trauma=0.1}",
+             "feedback={rumble_ms=60,rumble_low=1.1}",
+             "light_color_rgb=[1,-0.1,0]",
+             "light={color=[1,0.5,0.2],radius=32,intensity=0.181}",
+             "particles={preset='missing',count=1}",
+             "particles={preset='ember',count=65}",
+             "particles={preset='ember',count=1}\nemitter_kind='ribbon'",
+             "shader='custom.slang'",
+             "[[phases]]\nid='hit'",
+         })
+    {
+        CAPTURE(std::string_view{bad});
+        CHECK_FALSE(runtime::MergeSpellRecipe(key, patch + bad, recipe));
+    }
+    CHECK_FALSE(recipe.replace_base);
+    CHECK(recipe.phases.size() == 1U);
+    if (!recipe.phases.empty())
+    {
+        CHECK(recipe.phases.front().params.hitstop_ms == 40U);
+    }
+}
+
+TEST_CASE("spell budgets apply across phases and rolling seconds per trigger")
+{
+    constexpr std::string_view key = "ability_091";
+    constexpr std::array starts = {100U, 800U, 400U, 1100U};
+    std::string text = "schema=1\nduration_ms=1500\n";
+    for (std::size_t i = 0; i < BOF3_VFX_DEFAULT_MAX_PARTICLES / 64U; ++i)
+    {
+        text += "[[phases]]\nid='burst" + std::to_string(i) +
+                "'\ntrigger='impact'\n"
+                "duration_ms=10\nparticles={preset='ember',count=64}\n";
+        if (i < starts.size())
+        {
+            text += "start_ms=" + std::to_string(starts[i]) +
+                    "\nlight={color=[1,0.5,0.2],radius=32,intensity=0.18}\n";
+        }
+    }
+    runtime::SpellRecipe recipe;
+    CHECK(runtime::MergeSpellRecipe(key, text, recipe));
+    CHECK_FALSE(runtime::MergeSpellRecipe(key,
+                                          "schema=1\n[[phases]]\nid='extra'\n"
+                                          "particles={preset='ember',count=1}",
+                                          recipe));
+    const std::string earlier = "schema=1\n[[phases]]\nid='burst3'\nstart_ms=1099\n";
+    CHECK_FALSE(runtime::MergeSpellRecipe(key, earlier, recipe));
+    CHECK(runtime::MergeSpellRecipe(key, earlier + "trigger='aura'", recipe));
+}
+#endif
+
+TEST_CASE("authored spell phases release their motors and music independently")
+{
+    SpyFeedbackSink sink;
+    runtime::FeedbackMixer mixer;
+    mixer.SetSink(&sink);
+    mixer.Configure({.master_strength = 50, .screen_shake = 100, .audio_ducking = true});
+    CHECK_FALSE(mixer.TriggerSpell({}, 0U));
+    CHECK(sink.motors.empty());
+    CHECK(sink.shakes.empty());
+
+    CHECK(mixer.Trigger(MakeEvent(runtime::FeedbackCueID::SpellImpact), 0U));
+    CHECK(mixer.TriggerSpell({.camera_trauma = 1.0F,
+                              .rumble_low = 0.5F,
+                              .rumble_ms = 150U,
+                              .audio_duck_db = -6.0F,
+                              .duration_ms = 800U},
+                             0U));
+    CHECK(sink.motors.size() == 2U);
+    CHECK_FALSE(sink.triggers.empty());
+    if (sink.motors.empty() || sink.triggers.empty())
+    {
+        return;
+    }
+    CHECK(sink.triggers.back().ms == 55U);
+    CHECK(sink.motors.back().low == 16384U);
+    CHECK(sink.motors.back().ms == 150U);
+    mixer.Step(50U);
+    const auto bed_gain = sink.last_duck_gain;
+    CHECK(bed_gain == doctest::Approx(0.501187F));
+    CHECK(std::abs(sink.last_shake.first) > 0.0F);
+
+    // A sub-34 ms low pulse moves to the high motor without replacing the held low.
+    CHECK(mixer.TriggerSpell(
+        {.rumble_low = 1.0F, .rumble_ms = 17U, .audio_duck_db = -20.0F, .duration_ms = 100U}, 50U));
+    CHECK(sink.motors.back().low == 16384U);
+    CHECK(sink.motors.back().high == 32768U);
+    mixer.Step(67U);
+    CHECK(sink.motors.back().low == 16384U);
+    const auto impact = runtime::GetFeedbackPattern(runtime::FeedbackCueID::SpellImpact);
+    const auto resumed = std::lround(impact.steps[1].high * 0.5F * 65535.0F);
+    CHECK(sink.motors.back().high == static_cast<std::uint16_t>(resumed));
+    mixer.Step(100U);
+    CHECK(sink.last_duck_gain == doctest::Approx(0.1F));
+    mixer.Step(150U);
+    CHECK(sink.motors.back().low == 0U);
+    CHECK(sink.last_duck_gain == doctest::Approx(0.1F));
+    mixer.Step(700U);
+    CHECK(sink.last_duck_gain == bed_gain);
+    CHECK(std::abs(sink.last_shake.first) <= 2.4F / 64.0F);
+    mixer.Step(1350U);
+    CHECK_FALSE(mixer.IsActive());
+    CHECK(sink.last_duck_gain == 1.0F);
+    CHECK(sink.last_shake.first == 0.0F);
+}
+
+TEST_CASE("spell feedback respects independent output settings and combat gating")
+{
+    SpyFeedbackSink sink;
+    runtime::FeedbackMixer mixer;
+    mixer.SetSink(&sink);
+    constexpr runtime::SpellFeedback kPhase{.camera_trauma = 0.8F,
+                                            .rumble_high = 1.0F,
+                                            .rumble_ms = 80U,
+                                            .audio_duck_db = -12.0F,
+                                            .duration_ms = 100U};
+    mixer.Configure({.combat = false, .audio_ducking = true});
+    CHECK_FALSE(mixer.TriggerSpell(kPhase, 0U));
+    mixer.Configure({.audio_ducking = true});
+    CHECK(mixer.TriggerSpell(kPhase, 0U));
+    mixer.Step(50U);
+    CHECK(sink.last_duck_gain == doctest::Approx(0.251189F));
+    CHECK(sink.shakes.empty());
+    CHECK(sink.motors.empty());
+    mixer.Configure({.screen_shake = 100});
+    CHECK(sink.last_duck_gain == 1.0F);
+    CHECK(mixer.TriggerSpell(kPhase, 100U));
+    mixer.Step(115U);
+    CHECK(std::abs(sink.last_shake.first) > 0.0F);
+    CHECK(sink.motors.empty());
+    mixer.StopAll();
+    CHECK(sink.last_shake.first == 0.0F);
+    CHECK_FALSE(mixer.IsActive());
 }
 
 TEST_CASE("feedback spell cast does not swallow same-tick outgoing hit")

@@ -541,25 +541,35 @@ bool ValidTextureMap(const PackArchive& pack, std::string_view prefix, std::stri
                      (!paired && image->width == key->width && image->height == key->height));
 }
 
+bool HashRenderDocument(const PackArchive& pack, std::string_view path, core::hash::Sha256& hasher)
+{
+    const auto text = ReadText(pack, path);
+    if (text.empty())
+    {
+        return false;
+    }
+    const auto config = toml::parse(text);
+    if (!config)
+    {
+        return false;
+    }
+    const auto& root = config.table();
+    if ((path != kRenderSettingsPath || root.contains("schema")) &&
+        root["schema"].value_exact<std::int64_t>() != kBaseSchemaVersion)
+    {
+        return false;
+    }
+    hasher.Update(path);
+    hasher.Update(text);
+    return true;
+}
+
 bool HashTextureFile(const PackArchive& pack, std::string_view path, std::string_view prefix,
                      core::hash::Sha256& hasher)
 {
     if (path == kRenderSettingsPath)
     {
-        const auto text = ReadText(pack, path);
-        if (text.empty())
-        {
-            return false;
-        }
-        const auto config = toml::parse(text);
-        if (!config || (config.table().contains("schema") &&
-                        config.table()["schema"].value_exact<std::int64_t>() != kBaseSchemaVersion))
-        {
-            return false;
-        }
-        hasher.Update(path);
-        hasher.Update(text);
-        return true;
+        return HashRenderDocument(pack, path, hasher);
     }
     const auto name = path.substr(prefix.size());
     const auto bytes = pack.ReadAll(path);
@@ -581,6 +591,10 @@ bool HashTextureFile(const PackArchive& pack, std::string_view path, std::string
 
 std::string_view TexturePrefix(std::string_view path)
 {
+    if (!path.starts_with("media/"))
+    {
+        return {};
+    }
     if (path == kRenderSettingsPath)
     {
         return kRenderSettingsPath;
@@ -596,33 +610,49 @@ std::string_view TexturePrefix(std::string_view path)
     return {};
 }
 
-bool ReadTextures(const PackArchive& pack, ModPack& mod)
+bool RequiresTextureFlag(std::string_view path)
+{
+    const auto prefix = TexturePrefix(path);
+    return !prefix.empty() && (prefix != kRenderPrefix || IsCompanionBrightmapFilename(path));
+}
+
+bool IsSessionMedia(std::string_view path)
+{
+    constexpr std::array roots{"media/xa/", "media/movies/", "emi/"};
+    return std::ranges::any_of(roots, [path](auto root) { return path.starts_with(root); });
+}
+
+bool HashPresentationImages(const PackArchive& pack, std::span<const std::string_view> files,
+                            ModPack& mod)
 {
     core::hash::Sha256 hasher;
+    hasher.Update(mod.texture_digest);
+    constexpr std::size_t kChunkBytes = 32UZ * 1024;
+    std::array<std::byte, kChunkBytes> buffer;
     bool any = false;
-    for (const auto path : pack.Files())
+    for (const auto path : files)
     {
-        if (path.starts_with(kSpriteExtensionsPrefix))
+        if (!IsPresentationImage(ClassifyPresentationAsset(path)))
         {
-            const auto payload = pack.ReadAll(path, SIZE_MAX);
-            if (!payload)
+            continue;
+        }
+        const auto size = pack.FileSize(path).value_or(0);
+        if (size == 0)
+        {
+            return false;
+        }
+        hasher.Update(path);
+        hasher.Update(std::format(":{}:", size));
+        for (std::uint64_t offset = 0; offset < size;)
+        {
+            const auto count = std::min<std::uint64_t>(size - offset, buffer.size());
+            const auto chunk = std::span(buffer).first(static_cast<std::size_t>(count));
+            if (pack.Read(path, offset, chunk) != count)
             {
                 return false;
             }
-            hasher.Update(path);
-            hasher.Update(std::span<const std::uint8_t>(
-                reinterpret_cast<const std::uint8_t*>(payload->data()), payload->size()));
-            any |= path.ends_with("/extensions.json");
-            continue;
-        }
-        const auto prefix = TexturePrefix(path);
-        if (prefix.empty())
-        {
-            continue;
-        }
-        if (!HashTextureFile(pack, path, prefix, hasher))
-        {
-            return false;
+            hasher.Update(chunk);
+            offset += count;
         }
         any = true;
     }
@@ -630,8 +660,91 @@ bool ReadTextures(const PackArchive& pack, ModPack& mod)
     {
         return false;
     }
-    mod.texture_digest = hasher.FinalizeHex();
-    return !mod.texture_digest.empty();
+    auto digest = hasher.FinalizeHex();
+    if (digest.empty())
+    {
+        return false;
+    }
+    mod.texture_digest = std::move(digest);
+    mod.image_digest_pending = false;
+    return true;
+}
+
+bool ReadPresentationFile(const PackArchive& pack, std::string_view path, PresentationAsset kind,
+                          core::hash::Sha256& hasher, ModPack& mod)
+{
+    if (kind != PresentationAsset::None)
+    {
+        mod.textures = true;
+        if (IsPresentationImage(kind))
+        {
+            mod.image_digest_pending = true;
+            return pack.FileSize(path).value_or(0) != 0;
+        }
+        return HashRenderDocument(pack, path, hasher);
+    }
+    if (path.starts_with(kSpriteExtensionsPrefix))
+    {
+        const auto payload = pack.ReadAll(path);
+        if (!payload)
+        {
+            return false;
+        }
+        hasher.Update(path);
+        hasher.Update(*payload);
+        mod.textures |= path.ends_with("/extensions.json");
+        return true;
+    }
+    const auto prefix = TexturePrefix(path);
+    if (prefix.empty())
+    {
+        return true;
+    }
+    mod.textures = true;
+    return HashTextureFile(pack, path, prefix, hasher);
+}
+
+bool ReadPresentationFiles(const PackArchive& pack, const PackManifest& manifest, ModPack& mod,
+                           bool eager)
+{
+    const auto files = pack.Files();
+    std::optional<core::hash::Sha256> hasher;
+    bool undeclared_render = false;
+    for (const auto path : files)
+    {
+        mod.session_media = mod.session_media || IsSessionMedia(path);
+        const auto kind = ClassifyPresentationAsset(path);
+        if (kind == PresentationAsset::None && !manifest.textures)
+        {
+            if (RequiresTextureFlag(path))
+            {
+                return false;
+            }
+            undeclared_render |=
+                path.starts_with(kRenderPrefix) || path.starts_with(kSpriteExtensionsPrefix);
+            continue;
+        }
+        if (!hasher)
+        {
+            hasher.emplace();
+        }
+        if (!ReadPresentationFile(pack, path, kind, *hasher, mod))
+        {
+            return false;
+        }
+    }
+    if (!mod.textures)
+    {
+        return !manifest.textures;
+    }
+    // Implicit assets must not mount legacy files that skipped validation and fingerprinting.
+    if (undeclared_render)
+    {
+        return false;
+    }
+    mod.texture_digest = hasher->FinalizeHex();
+    return !mod.texture_digest.empty() &&
+           (!mod.image_digest_pending || !eager || HashPresentationImages(pack, files, mod));
 }
 
 template <typename ReadRuleFn> bool LoadBrightmapRules(ModPack& mod, ReadRuleFn&& read_rule)
@@ -861,14 +974,6 @@ bool ReadHybridAssets(const PackArchive& pack, const modding::PackManifest& mani
         mod.media = manifest.media;
         mod.session_media = mod.session_media || manifest.movie || manifest.media;
     }
-    if (manifest.textures)
-    {
-        mod.textures = true;
-        if (!ReadTextures(pack, mod))
-        {
-            return false;
-        }
-    }
     const bool theme_ok =
         !manifest.theme || (*manifest.theme == "theme.toml" && ReadTheme(pack, manifest, mod));
     const bool profile_ok =
@@ -878,21 +983,17 @@ bool ReadHybridAssets(const PackArchive& pack, const modding::PackManifest& mani
     return theme_ok && profile_ok && lang_ok && ReadAuxiliaryAssets(pack, manifest, mod);
 }
 
-bool IsSessionMedia(std::string_view path)
-{
-    constexpr std::array roots{"media/xa/", "media/movies/", "emi/"};
-    return std::ranges::any_of(roots, [path](auto root) { return path.starts_with(root); });
-}
-
 std::vector<ModPack> ReadSelectableMod(const PackArchive& pack, modding::PackManifest& manifest,
-                                       std::string text, const std::filesystem::path& full_path)
+                                       std::string text, const std::filesystem::path& path,
+                                       bool direct)
 {
     ModPack mod;
-    mod.filename = full_path.filename();
-    mod.source_path = full_path;
+    mod.filename = path.filename();
+    mod.source_path = path;
     mod.from_archive = !pack.IsDirectory();
-    mod.session_media = std::ranges::any_of(pack.Files(), IsSessionMedia);
-    if (!ReadIdentity(manifest, mod))
+    // Installation and executable consent both compare complete fingerprints before activation.
+    const bool eager = direct || manifest.script || manifest.native;
+    if (!ReadIdentity(manifest, mod) || !ReadPresentationFiles(pack, manifest, mod, eager))
     {
         return {};
     }
@@ -954,28 +1055,21 @@ std::vector<ModPack> ReadCatalogFile(const std::filesystem::path& path, CatalogF
         return {};
     }
     auto* single = std::get_if<modding::PackManifest>(&*manifest);
-    if ((!single || !single->textures) &&
-        std::ranges::any_of(pack->Files(),
-                            [](std::string_view file)
-                            {
-                                const auto prefix = TexturePrefix(file);
-                                return !prefix.empty() && (prefix != kRenderPrefix ||
-                                                           IsCompanionBrightmapFilename(file));
-                            }))
-    {
-        return {};
-    }
     if (single)
     {
         if (accept == CatalogFile::Bundle)
         {
             return {};
         }
-        return ReadSelectableMod(*pack, *single, std::move(text), path);
+        return ReadSelectableMod(*pack, *single, std::move(text), path,
+                                 accept == CatalogFile::Single);
     }
-    return accept == CatalogFile::Single
-               ? std::vector<ModPack>{}
-               : ReadBundle(*pack, std::get<modding::BundleManifest>(*manifest), path.filename());
+    if (accept == CatalogFile::Single || (accept == CatalogFile::Any && pack->IsDirectory()) ||
+        std::ranges::any_of(pack->Files(), RequiresTextureFlag))
+    {
+        return {};
+    }
+    return ReadBundle(*pack, std::get<modding::BundleManifest>(*manifest), path.filename());
 }
 
 std::vector<std::string> ListArchivePackAssets(const std::filesystem::path& archive_path,
@@ -1027,6 +1121,16 @@ std::vector<std::string> ListLoosePackAssets(const std::filesystem::path& root,
 }
 
 } // namespace
+
+bool ModPack::FinalizeTextureDigest()
+{
+    if (!image_digest_pending)
+    {
+        return true;
+    }
+    const auto pack = OpenArchive(source_path);
+    return pack && HashPresentationImages(*pack, pack->Files(), *this);
+}
 
 bool IsSafeAssetPath(std::string_view rel_path) noexcept
 {
@@ -1147,15 +1251,8 @@ std::vector<ModPack> DiscoverMods(const std::filesystem::path& directory, bool d
     for (const auto& path : candidates)
     {
         std::error_code ec;
-        if (development && std::filesystem::is_directory(core::os::LinkStatus(path, ec)))
-        {
-            if (auto mod = ReadModFile(path))
-            {
-                AppendPack(mods, primary_ids, primary_duplicates, std::move(*mod));
-            }
-            continue;
-        }
-        if (IsLegacyPackPath(path))
+        if (IsLegacyPackPath(path) &&
+            !(development && std::filesystem::is_directory(core::os::LinkStatus(path, ec))))
         {
             continue;
         }

@@ -94,7 +94,7 @@ void DecodePage(const std::uint8_t* info, DisplayPageState& page_state)
         env.scenery_limits = info[kSceneryLimitsOffset];
         env.active_actor_x = env.active_actor_y = kNoActorPosition;
         env.target_actor_x = env.target_actor_y = kNoActorPosition;
-        page_state.environment = env;
+        page_state.SetEnvironment(env);
     }
 }
 

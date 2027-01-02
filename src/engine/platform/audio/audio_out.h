@@ -50,7 +50,6 @@ public:
     void PlayUISfx(std::span<const std::int16_t> stereo_pcm, int sample_rate, float gain) override;
 
     void SetVolume(float volume) override;
-    void SetDuckGain(float gain) noexcept override;
     void SetLatencyTargetMs(int target_ms) override;
     void SetMuted(bool muted) override;
     void SetOutputMuted(bool muted) override;

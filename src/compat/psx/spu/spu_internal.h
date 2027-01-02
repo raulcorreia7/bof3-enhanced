@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <cstring>
 #include <numbers>
+#include <span>
 
 #if defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86)
   #define REVERB_ARCH_X86 1
@@ -340,6 +341,27 @@ struct SpuSimdOps
     const float clamped = core::math::Clamp(value, -32768.0F, 32767.0F);
     return static_cast<std::int16_t>(core::math::RoundAwayFromZero(clamped));
 }
+
+[[nodiscard]] inline std::int32_t VolumeToQ8(float volume) noexcept
+{
+    const float clamped = core::math::Clamp(volume, 0.0F, 1.0F);
+    return core::math::RoundAwayFromZero(clamped * static_cast<float>(kMixGainUnityQ8));
+}
+
+class MusicDuck
+{
+public:
+    void Pull(SPU& spu, std::span<std::int16_t> out, SPUCdPullFn cd_pull, float music_volume,
+              float impact_gain);
+
+private:
+    void AdvanceStudio(int frames, float level) noexcept;
+
+    float m_impact_gain = 1.0F;
+    float m_depth = 0.0F;
+    int m_hold = 0;
+    bool m_armed = true;
+};
 
 void WarmSpuVoiceTables() noexcept;
 void WarmSpuReverbTables() noexcept;

@@ -1016,6 +1016,10 @@ void MarkVRAMDirty(const SDL_Rect& rect)
         return;
     }
     InvalidateUploadCache(clamped);
+    if (!ActiveGPU().motion_state.motion.holds.empty())
+    {
+        ActiveGPU().motion_state.motion.InvalidateBattlePoses(clamped);
+    }
     ++ActiveGPU().targets.upload_mutation_gen;
     if (Rgb24Overlaps(clamped))
     {

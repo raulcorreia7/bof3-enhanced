@@ -957,6 +957,9 @@ void CompositeLighting(FrameCommands cmd, PassSource& src, const LightView& view
     }};
     DrawFullscreenPassEx(cmd, pipe, targets, false, capped, inputs, ubos, true);
     s_bloom_excess_ready = true;
+    gpu.present.facet_shadows = post_fmt == kPostFmt &&
+                                !HasModernWorldLights(gpu.present.light_controls) &&
+                                (frame_ctx.sceneFlags & kSceneFlagGlassFacets) != 0U;
     gpu.present.facet_gain =
         std::clamp(view.ubo.disp_w * mod_ubo.hdr_shadow_params[3], 0.0F, 1.0F) *
         (gpu.present.flash_reduction ? 0.4F : 1.0F);
@@ -1477,6 +1480,7 @@ void RunSceneLighting(FrameCommands cmd, PassSource& src)
     auto& gpu = ActiveGPU();
     s_bloom_excess_ready = false;
     gpu.present.facet_gain = 0.0F;
+    gpu.present.facet_shadows = false;
     gpu.present.pending_battle_reveal = {};
     const SDL_Rect orig_src_rect = src.rect;
     const bool midpoint = src.tex == gpu.motion_state.motion.target.Get();
@@ -1488,7 +1492,8 @@ void RunSceneLighting(FrameCommands cmd, PassSource& src)
         RunWeatherOnlyFallback(cmd, src, gpu, page, midpoint);
         return;
     }
-    FieldEnvironment field = SampleFieldEnvironment(gpu, page, midpoint);
+    FieldLightCamera camera{};
+    FieldEnvironment field = SampleFieldEnvironment(gpu, page, midpoint, &camera);
     const RenderAtmosphereOverride atmo = gpu.present.render_overrides_any
                                               ? ResolveAtmosphereForArea(field.area_id)
                                               : RenderAtmosphereOverride{};
@@ -1508,6 +1513,7 @@ void RunSceneLighting(FrameCommands cmd, PassSource& src)
     const auto rad_mode = gpu.present.LightMode();
     auto view = MakeLightView(src, field.region, atmo);
     view.interpolated = midpoint;
+    view.sample = camera;
     const bool allowed = gpu.present.feature_caps.tier != GpuFeatureTier::Basic;
     const bool use_retail = allowed && rad_mode != RadianceLightMode::Off;
     const bool particle_lights =
@@ -1574,30 +1580,17 @@ void RunPostAaPass(FrameCommands cmd, PassSource& cur, int post_w, int post_h, P
 }
 
 PresentUbo BuildDisplayEffectUbo(const SDL_Rect& scaled_rect, unsigned dw, unsigned dh,
-                                 const SDL_Rect& dst_rect, float eff_w, float eff_h,
-                                 DisplayEffect effect)
+                                 const SDL_Rect& dst_rect, float eff_w, float eff_h)
 {
     auto ubo = MakePresentUbo(scaled_rect, dw, dh, dst_rect, eff_w);
     ubo.disp_w = eff_w;
     ubo.disp_h = eff_h;
     ubo.pad = static_cast<float>(ActiveGPU().present.light_controls.diorama_details);
-    if (effect == DisplayEffect::SelectiveGlow)
-    {
-        const auto& gpu = ActiveGPU();
-        const auto atmo = gpu.present.render_overrides_any ? GetEffectiveRenderAtmosphere()
-                                                           : RenderAtmosphereOverride{};
-        const auto& colors =
-            atmo.glow_colors.has_value() ? *atmo.glow_colors : gpu.present.glow_colors;
-        ubo.preset = static_cast<float>(colors[0]);
-        ubo.disp_h = static_cast<float>(colors[1]);
-        ubo.disp_w = static_cast<float>(colors[2]);
-        ubo.pad = static_cast<float>(colors.back());
-    }
     return ubo;
 }
 
 void RunWorldStylisticEffectPass(FrameCommands cmd, PassSource& cur, int post_w, int post_h,
-                                 float eff_w, float eff_h, DisplayEffect effect)
+                                 float eff_w, float eff_h, DisplayEffect effect, std::size_t page)
 {
     if (!IsWorldStylisticDisplayEffect(effect) || cur.tex == nullptr || post_w <= 0 || post_h <= 0)
     {
@@ -1620,7 +1613,15 @@ void RunWorldStylisticEffectPass(FrameCommands cmd, PassSource& cur, int post_w,
         return;
     }
     const SDL_Rect dst{0, 0, post_w, post_h};
-    auto ubo = BuildDisplayEffectUbo(cur.rect, cur.tex_w, cur.tex_h, dst, eff_w, eff_h, effect);
+    auto ubo = BuildDisplayEffectUbo(cur.rect, cur.tex_w, cur.tex_h, dst, eff_w, eff_h);
+    if (effect == DisplayEffect::SelectiveGlow)
+    {
+        const auto& colors = ActiveGPU().present.GlowForPage(page).colors;
+        ubo.preset = static_cast<float>(colors[0]);
+        ubo.disp_h = static_cast<float>(colors[1]);
+        ubo.disp_w = static_cast<float>(colors[2]);
+        ubo.pad = static_cast<float>(colors.back());
+    }
     // World-only color passes use texSize.z for the input transfer function.
     ubo.dst_w = static_cast<float>(cur.Linear());
     DrawFullscreenPass(cmd, pipe, out_tex, false, dst, cur.tex, ubo, true);
@@ -1680,8 +1681,8 @@ void RunPreScalePostPasses(FrameCommands cmd, PassSource& cur, const SDL_Rect& o
     {
         RunDofPass(cmd, cur, post_w, post_h, orig_src_rect, midpoint, page, plan.dof_level);
     }
-    RunWorldStylisticEffectPass(cmd, cur, post_w, post_h, eff_w, eff_h,
-                                plan.world_stylistic_effect);
+    RunWorldStylisticEffectPass(cmd, cur, post_w, post_h, eff_w, eff_h, plan.world_stylistic_effect,
+                                page);
     // Stage 5: Smooth AA Battle Occlusion Reveal (strictly before Post-AA & GameUI).
     RunPendingBattleOcclusionReveal(cmd, cur);
     // Stage 6: Post-AA (CMAA2 / SMAA / FXAA).
@@ -1750,7 +1751,7 @@ bool RunDisplayEffectPass(FrameCommands cmd, PassSource& cur, SDL_GPUTexture* ta
         }
     }
     const SDL_Rect pass_dst = hdr_handoff ? scaled_rect : dst_rect;
-    const auto ubo = BuildDisplayEffectUbo(scaled_rect, dw, dh, pass_dst, eff_w, eff_h, effect);
+    const auto ubo = BuildDisplayEffectUbo(scaled_rect, dw, dh, pass_dst, eff_w, eff_h);
     DrawFullscreenPass(cmd, post_pipe, out_tex, !hdr_handoff, pass_dst, post_src, ubo, hdr_handoff);
     if (hdr_handoff)
     {
@@ -1930,7 +1931,7 @@ void WarmPostFilterPipelines()
 
 void SetGlowColors(const GlowColors& colors) noexcept
 {
-    platform::gfx::detail::ActiveGPU().present.glow_colors = colors;
+    platform::gfx::detail::ActiveGPU().present.user_glow = GlowPalette{colors};
 }
 
 void SetBattleOcclusionReveal(BattleOcclusionMode mode) noexcept

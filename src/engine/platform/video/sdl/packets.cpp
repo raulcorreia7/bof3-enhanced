@@ -1,12 +1,14 @@
 #include "compat/psx/gpu/precision.h"
 #include "compat/psx/gpu/video.h"
 #include "compat/psx/psyq/precision.h"
+#include "engine/core/clock.h"
 #include "engine/core/math/bits.h"
 #include "engine/core/math/geometry.h"
 #include "engine/core/math/math.h"
 #include "engine/platform/video/texture_source.h"
 #include "engine/platform/video/visual_fx_system.h"
 #include "engine/platform/video/weather_particles.h"
+#include "engine/platform/window/host.h"
 #include "internal.h"
 
 #include <algorithm>
@@ -16,8 +18,112 @@
 #include <cstdint>
 #include <span>
 
+namespace platform::gfx
+{
+int Sdl3VideoBackend::PushPrim(const std::uint32_t* packets, int max_len)
+{
+    auto& gpu = detail::ActiveGPU();
+    gpu.present.guest_draw_tick = CurrentVideoTick();
+    auto owner = detail::ResolvePrimitiveOwner(packets);
+    if (owner.anchored && gpu.textures)
+    {
+        owner.offset = gpu.textures->SpriteOffsetFor(packets);
+    }
+    gpu.motion_state.motion.owner = owner;
+    // Item labels are tagged by packet address. A paused redraw copies the packet
+    // and can enable replacements even if the original frame used native sprites.
+    constexpr unsigned kShadedSprite8 = 0x74U;
+    constexpr int kSpriteWords = 3;
+    const std::uint16_t item_key = packets && max_len >= kSpriteWords &&
+                                           (packets[0] >> detail::kTopByteShift) == kShadedSprite8
+                                       ? psx::ItemIconKey(packets)
+                                       : 0U;
+    const int consumed = Draw_PushPrim(packets, max_len, item_key);
+    if (consumed > 0)
+    {
+        gpu.motion_state.frame_replay.Record(
+            detail::PrimCommand{.owner = owner, .item_key = item_key},
+            std::span(packets, static_cast<std::size_t>(std::min(consumed, max_len))));
+    }
+    return consumed;
+}
+
+void HoldBattlePose(std::uint8_t actor_slot, std::uint32_t duration_ms) noexcept
+{
+    auto& gpu = detail::ActiveGPU();
+    auto& holds = gpu.motion_state.motion.holds;
+    if (duration_ms == 0U)
+    {
+        holds.clear();
+        return;
+    }
+    if (actor_slot >= SCENE_MAX_BATTLE_COMBATANTS || gpu.present.light_controls.reduced_motion)
+    {
+        return;
+    }
+    const auto slot = static_cast<std::uint8_t>(actor_slot + 1U);
+    auto it = std::ranges::find(holds, slot, &detail::BattlePose::slot);
+    auto& pose = it == holds.end() ? holds.emplace_back() : *it;
+    using core::clock::VideoStandard;
+    const auto standard = gpu.present.display_pal ? VideoStandard::Pal : VideoStandard::Ntsc;
+    const auto rate = core::clock::TickRateFor(standard);
+    constexpr std::uint64_t kMsPerSecond = 1000U;
+    const auto divisor = kMsPerSecond * static_cast<std::uint64_t>(rate.den);
+    const auto scaled = duration_ms * static_cast<std::uint64_t>(rate.num);
+    const auto now = CurrentVideoTick();
+    const auto ticks = (scaled + divisor - 1U) / divisor;
+    const auto age = now - pose.start;
+    // Overlapping impacts share the held cel until the last deadline.
+    if (age < pose.ticks)
+    {
+        pose.ticks = std::max(pose.ticks, age + ticks);
+        return;
+    }
+    pose = {.slot = slot, .start = now, .ticks = ticks};
+}
+} // namespace platform::gfx
+
 namespace platform::gfx::detail
 {
+void FieldMotion::BeginBattlePoses(const FieldEnvironment& field) noexcept
+{
+    if (holds.empty())
+    {
+        return;
+    }
+    if (!IsBattleRegion(field.region) || ActiveGPU().present.light_controls.reduced_motion)
+    {
+        holds.clear();
+        return;
+    }
+    const auto now = CurrentVideoTick();
+    std::erase_if(holds,
+                  [&](const BattlePose& pose)
+                  {
+                      return now - pose.start >= pose.ticks || (pose.ready && !pose.emitted) ||
+                             (pose.owner && pose.area != field.area_id);
+                  });
+    for (auto& pose : holds)
+    {
+        pose.area = field.area_id;
+        pose.ready = !pose.cells.empty();
+        pose.emitted = false;
+    }
+}
+
+void FieldMotion::InvalidateBattlePoses(const SDL_Rect& dirty) noexcept
+{
+    // A flush may occur halfway through emitting a pose. Defer removal until
+    // the next world submission so the current cell span remains valid.
+    for (auto& pose : holds)
+    {
+        if (OverlapsTileBits(pose.atlas, dirty))
+        {
+            pose.ticks = 0;
+        }
+    }
+}
+
 void SpriteDraw::BindOwner(bool semi, bool quad) noexcept
 {
     const auto& gpu = ActiveGPU();
@@ -52,7 +158,18 @@ std::size_t MatchActiveSpriteExtensions(const psx::SpriteCell& parent_cell,
 void AppendBatchRun(std::uint32_t first_index, std::uint32_t index_count, PsxBlendMode blend,
                     std::uint16_t item_key, SpriteDraw sprite)
 {
-    auto& runs = ActiveGPU().batch.batch_runs;
+    auto& gpu = ActiveGPU();
+    auto& batch = gpu.batch;
+    auto& runs = batch.batch_runs;
+    // Hidden retail quads cannot share the MMPX canvas of their replacement.
+    if (sprite.owner)
+    {
+        const auto hidden = batch.vertices[batch.indices[first_index]].hidden;
+        if (hidden.first == 1U && hidden.last == UINT8_MAX)
+        {
+            sprite.owner = 0;
+        }
+    }
     if (!runs.empty() && runs.back().blend == blend && runs.back().item_key == item_key &&
         !runs.back().sprite.id && !sprite.id && runs.back().sprite.owner == sprite.owner &&
         runs.back().sprite.fade == sprite.fade)
@@ -1189,6 +1306,7 @@ struct TileSpec
     bool semi = false;
     bool shade = false;
     std::uint16_t item_key = 0U;
+    BattlePose* capture = nullptr;
 };
 
 void FillQuadCorners(std::array<GPUVertex, kQuadVertices>& q, int x0, int x1, int y0, int y1,
@@ -1291,15 +1409,118 @@ using SpriteQuad = std::array<GPUVertex, kQuadVertices>;
 constexpr std::array<std::uint16_t, kQuadIndices> kSpriteIndices = {0, 1, 2, 2, 1, 3};
 
 void EmitTileQuad(const TileSpec& tile, bool extra_cell);
-void SubmitSprite(const SpriteQuad& quad, const TileSpec& tile);
+bool TrySubmitSprite(const SpriteQuad& quad, TileSpec tile);
+
+BattlePose* ActiveBattlePose(GPUContext& gpu) noexcept
+{
+    auto& motion = gpu.motion_state.motion;
+    const auto& owner = motion.owner;
+    if (motion.holds.empty() || !owner.anchored || !owner.name || !gpu.WorldPackets())
+    {
+        return nullptr;
+    }
+    const auto it = std::ranges::find(motion.holds, owner.combatant_slot, &BattlePose::slot);
+    if (it == motion.holds.end() || (!it->ticks && !it->emitted))
+    {
+        return nullptr;
+    }
+    if (!it->owner)
+    {
+        it->owner = owner.name;
+        it->encounter = owner.sprite.encounter;
+    }
+    if (it->owner != owner.name || it->encounter != owner.sprite.encounter)
+    {
+        it->ticks = 0;
+        return nullptr;
+    }
+    return &*it;
+}
+
+void CaptureBattleCell(const SpriteQuad& quad, const TileSpec& tile, SpriteDraw sprite)
+{
+    const auto& [a, b, c, d] = quad;
+    const auto& owner = ActiveGPU().motion_state.motion.owner;
+    auto& pose = *tile.capture;
+    auto origin = a;
+    origin.x = static_cast<std::int16_t>(a.x - owner.anchor_x);
+    origin.y = static_cast<std::int16_t>(a.y - owner.anchor_y);
+    origin.projected.x = a.projected.depth == 0.0F ? static_cast<float>(origin.x)
+                                                   : a.projected.x - owner.anchor_x - owner.sub_x;
+    origin.projected.y = a.projected.depth == 0.0F ? static_cast<float>(origin.y)
+                                                   : a.projected.y - owner.anchor_y - owner.sub_y;
+    origin.tpage = (a.tpage & kTpageMask) | kTpageExtraCellBit;
+    if (!sprite.id)
+    {
+        // FT4 and SPRT use different inclusive edges. Save one half-open cell
+        // in atlas space, including its original direction on both axes.
+        origin.u_min = static_cast<std::int16_t>(tile.tu);
+        origin.v_min = static_cast<std::int16_t>(tile.tv);
+        origin.u_max = static_cast<std::int16_t>(tile.tu + tile.w - 1);
+        origin.v_max = static_cast<std::int16_t>(tile.tv + tile.h - 1);
+        // A window or a wrapping UV range cannot be protected by one atlas rectangle.
+        const auto rect = IsolatedSpriteRect(origin);
+        if (rect.w == 0)
+        {
+            pose.ticks = 0;
+            return;
+        }
+        constexpr int kPageUnit = 64;
+        constexpr unsigned kPageXMask = 15U;
+        constexpr unsigned kPageYShift = 4U;
+        constexpr unsigned kBppShift = 7U;
+        const int page_x = static_cast<int>(a.tpage & kPageXMask) * kPageUnit;
+        const int page_y = static_cast<int>((a.tpage >> kPageYShift) & 1U) * kUvWrapPeriod;
+        const int per_word = 4 >> std::min((a.tpage >> kBppShift) & kTwoBitMask, 2U);
+        const int left = rect.x / per_word;
+        const int right = (rect.x + rect.w - 1) / per_word;
+        MarkTileBitsWrappedX(pose.atlas,
+                             {page_x + left, page_y + rect.y, right - left + 1, rect.h});
+    }
+    origin.u = static_cast<std::int16_t>(b.u < a.u ? origin.u_max + 1 : origin.u_min);
+    origin.v = static_cast<std::int16_t>(c.v < a.v ? origin.v_max + 1 : origin.v_min);
+    pose.cells.push_back(
+        {origin, static_cast<std::int16_t>(b.x - a.x), static_cast<std::int16_t>(c.y - a.y),
+         a.projected.depth == 0.0F ? static_cast<float>(b.x - a.x) : b.projected.x - a.projected.x,
+         a.projected.depth == 0.0F ? static_cast<float>(c.y - a.y) : c.projected.y - a.projected.y,
+         sprite, tile.semi});
+}
+
+void EmitBattlePose(std::span<const BattlePose::Cell> cells, float live_depth)
+{
+    const auto& owner = ActiveGPU().motion_state.motion.owner;
+    for (const auto& cell : cells)
+    {
+        const auto& a = cell.origin;
+        const int x = owner.anchor_x + a.x;
+        const int y = owner.anchor_y + a.y;
+        SpriteQuad quad{a, a, a, a};
+        FillQuadCorners(quad, x, x + cell.width, y, y + cell.height, a.u,
+                        a.u_min + a.u_max + 1 - a.u, a.v, a.v_min + a.v_max + 1 - a.v);
+        if (a.projected.depth != 0.0F || live_depth != 0.0F)
+        {
+            const float depth = live_depth != 0.0F ? live_depth : -1.0F;
+            const float left = owner.anchor_x + owner.sub_x;
+            const float top = owner.anchor_y + owner.sub_y;
+            const std::array xs{left, left + cell.projected_width};
+            const std::array ys{top, top + cell.projected_height};
+            for (std::size_t i = 0; i < quad.size(); ++i)
+            {
+                quad[i].projected = {a.projected.x + xs[i % 2U], a.projected.y + ys[i / 2U], depth};
+            }
+        }
+        CommitPrimitive(quad, quad.size(), kSpriteIndices.data(), kSpriteIndices.size(), true,
+                        cell.semi, a.tpage & kTpageMask, a.clut, 0U, cell.sprite);
+    }
+}
 
 void EmitTileQuad(const TileSpec& tile, bool extra_cell = false)
 {
     GPUContext& gpu = ActiveGPU();
-    const int u0 = gpu.tex_flip_x ? (tile.tu + 1) : tile.tu;
-    const int u1 = gpu.tex_flip_x ? (tile.tu + 1 - tile.w) : (tile.tu + tile.w);
-    const int v0 = gpu.tex_flip_y ? (tile.tv + 1) : tile.tv;
-    const int v1 = gpu.tex_flip_y ? (tile.tv + 1 - tile.h) : (tile.tv + tile.h);
+    const int u0 = tile.tu + static_cast<int>(gpu.tex_flip_x);
+    const int u1 = u0 + (gpu.tex_flip_x ? -tile.w : tile.w);
+    const int v0 = tile.tv + static_cast<int>(gpu.tex_flip_y);
+    const int v1 = v0 + (gpu.tex_flip_y ? -tile.h : tile.h);
 
     GPUVertex tmpl{};
     tmpl.clut = tile.clut;
@@ -1321,24 +1542,29 @@ void EmitTileQuad(const TileSpec& tile, bool extra_cell = false)
         tmpl.tpage |= kTpageExtraCellBit;
     }
     tmpl.twin = gpu.cur_twin;
-    tmpl.u_min = static_cast<std::int16_t>(gpu.tex_flip_x ? (tile.tu - tile.w + 1) : tile.tu);
-    tmpl.u_max = static_cast<std::int16_t>(gpu.tex_flip_x ? tile.tu : (tile.tu + tile.w - 1));
-    tmpl.v_min = static_cast<std::int16_t>(gpu.tex_flip_y ? (tile.tv - tile.h + 1) : tile.tv);
-    tmpl.v_max = static_cast<std::int16_t>(gpu.tex_flip_y ? tile.tv : (tile.tv + tile.h - 1));
+    tmpl.u_min = static_cast<std::int16_t>(std::min(u0, u1));
+    tmpl.u_max = static_cast<std::int16_t>(std::max(u0, u1) - 1);
+    tmpl.v_min = static_cast<std::int16_t>(std::min(v0, v1));
+    tmpl.v_max = static_cast<std::int16_t>(std::max(v0, v1) - 1);
     SetVertexColor(tmpl, tile.color_word, tile.shade, tile.semi);
 
     std::array<GPUVertex, kQuadVertices> q = {tmpl, tmpl, tmpl, tmpl};
     FillQuadCorners(q, tile.x, tile.x + tile.w, tile.y, tile.y + tile.h, u0, u1, v0, v1);
 
     ApplySpriteOffset(q);
-    if (!extra_cell && tile.textured && gpu.present.scene_layer == psx::SceneLayer::World &&
-        (gpu.motion_state.motion.owner.pose || gpu.motion_state.motion.owner.sprite.active))
+    if (!extra_cell && tile.textured)
     {
         auto cell = tile;
         cell.tu = tmpl.u_min;
         cell.tv = tmpl.v_min;
-        SubmitSprite(q, cell);
-        return;
+        if (TrySubmitSprite(q, cell))
+        {
+            return;
+        }
+    }
+    if (tile.capture)
+    {
+        CaptureBattleCell(q, tile, {});
     }
     CommitPrimitive(q, q.size(), kSpriteIndices.data(), kSpriteIndices.size(), tile.textured,
                     tile.semi, tile.tpage, tile.clut, tile.item_key);
@@ -1385,9 +1611,13 @@ void EmitSpriteLayer(const SpriteQuad& parent, const psx::SpriteCell& cell,
         v.u_max = static_cast<std::int16_t>(tile.w - 1);
         v.v_max = static_cast<std::int16_t>(tile.h - 1);
     }
+    const SpriteDraw art{.id = tile.id, .parent = cell, .indexed = tile.indexed};
+    if (source.capture)
+    {
+        CaptureBattleCell(quad, source, art);
+    }
     CommitPrimitive(quad, quad.size(), kSpriteIndices.data(), kSpriteIndices.size(), true,
-                    source.semi, a.tpage & kTpageMask, a.clut, source.item_key,
-                    {.id = tile.id, .parent = cell, .indexed = tile.indexed});
+                    source.semi, a.tpage & kTpageMask, a.clut, source.item_key, art);
 }
 
 void CompleteSpritePose(const TileSpec& parent, const SpriteQuad& quad, const psx::SpriteCell& cell,
@@ -1395,8 +1625,8 @@ void CompleteSpritePose(const TileSpec& parent, const SpriteQuad& quad, const ps
 {
     const auto& gpu = ActiveGPU();
     const auto& owner = gpu.motion_state.motion.owner;
-    if (!owner.pose || !gpu.present.light_controls.wide_boss_framing ||
-        psx::WidescreenVisibleExtraCols() <= 0 ||
+    if (!owner.pose || parent.w != quad[1].x - quad[0].x || parent.h != quad[2].y - quad[0].y ||
+        !gpu.present.light_controls.wide_boss_framing || psx::WidescreenVisibleExtraCols() <= 0 ||
         !gpu.present.pages[DisplayPageIndex(gpu.batch.scissor.y)].light)
     {
         return;
@@ -1432,10 +1662,70 @@ void CompleteSpritePose(const TileSpec& parent, const SpriteQuad& quad, const ps
     }
 }
 
-void SubmitSprite(const SpriteQuad& quad, const TileSpec& tile)
+void SubmitRetailCell(SpriteQuad retail, const TileSpec& tile, bool suppress)
 {
-    const auto& gpu = ActiveGPU();
+    if (suppress)
+    {
+        for (auto& vertex : retail)
+        {
+            vertex.hidden = {.first = 1U, .last = UINT8_MAX};
+        }
+    }
+    else if (tile.capture)
+    {
+        CaptureBattleCell(retail, tile, {});
+    }
+    CommitPrimitive(retail, retail.size(), kSpriteIndices.data(), kSpriteIndices.size(), true,
+                    tile.semi, tile.tpage, tile.clut, tile.item_key);
+}
+
+bool SubmitHeldPose(GPUContext& gpu, const SpriteQuad& quad, TileSpec& tile)
+{
+    auto& motion = gpu.motion_state.motion;
+    if (gpu.motion_state.replaying)
+    {
+        if (!motion.replay_suppress)
+        {
+            return false;
+        }
+        if (const auto* pose = motion.replay_pose)
+        {
+            EmitBattlePose(pose->cells, pose->depth);
+        }
+    }
+    else
+    {
+        tile.capture = ActiveBattlePose(gpu);
+        if (!tile.capture || !tile.capture->ready)
+        {
+            return false;
+        }
+        const float depth = quad.front().projected.depth;
+        gpu.motion_state.frame_replay.RecordSubstitution(*tile.capture, depth,
+                                                         gpu.spell_source.revision);
+        if (!tile.capture->emitted)
+        {
+            tile.capture->emitted = true;
+            EmitBattlePose(tile.capture->cells, depth);
+        }
+    }
+    SubmitRetailCell(quad, tile, true);
+    return true;
+}
+
+bool TrySubmitSprite(const SpriteQuad& quad, TileSpec tile)
+{
+    auto& gpu = ActiveGPU();
     const auto& owner = gpu.motion_state.motion.owner;
+    if (SubmitHeldPose(gpu, quad, tile))
+    {
+        return true;
+    }
+    if (!tile.capture && (gpu.present.scene_layer != psx::SceneLayer::World ||
+                          (!owner.pose && !owner.sprite.active)))
+    {
+        return false;
+    }
     const psx::SpriteCell cell{.u = static_cast<std::uint8_t>(tile.tu),
                                .v = static_cast<std::uint8_t>(tile.tv),
                                .w = static_cast<std::uint8_t>(tile.w),
@@ -1455,45 +1745,51 @@ void SubmitSprite(const SpriteQuad& quad, const TileSpec& tile)
         }
     };
     emit(psx::SpriteLayer::Behind);
-    auto retail = quad;
-    if (plan.suppress)
-    {
-        for (auto& vertex : retail)
-        {
-            vertex.hidden = {.first = 1U, .last = UINT8_MAX};
-        }
-    }
-    CommitPrimitive(retail, retail.size(), kSpriteIndices.data(), kSpriteIndices.size(), true,
-                    tile.semi, tile.tpage, tile.clut, tile.item_key);
+    SubmitRetailCell(quad, tile, plan.suppress);
     emit(psx::SpriteLayer::Replace);
     emit(psx::SpriteLayer::Front);
-    if (owner.pose && tile.w == quad[1].x - quad[0].x && tile.h == quad[2].y - quad[0].y)
-    {
-        CompleteSpritePose(tile, quad, cell, plan.covered_sides);
-    }
+    CompleteSpritePose(tile, quad, cell, plan.covered_sides);
     emit(psx::SpriteLayer::Overlay);
+    return true;
 }
 
 // A mirrored FT4 can reverse either the geometry or the UVs. Both describe the same joint.
-void SubmitSpriteQuad(const SpriteQuad& quad, const PolygonFlags& flags, std::uint16_t tpage,
-                      std::uint32_t color, std::uint16_t sprite_flags)
+bool TrySubmitSpriteQuad(const SpriteQuad& quad, const PolygonFlags& flags, std::uint16_t tpage,
+                         std::uint32_t color)
 {
+    if (!flags.textured || flags.gouraud)
+    {
+        return false;
+    }
+    const auto& gpu = ActiveGPU();
+    const auto& owner = gpu.motion_state.motion.owner;
+    // A vertically mirrored joint can still compose without changing its retail raster flags.
+    auto sprite_flags = quad.front().tpage;
+    if (!(sprite_flags & kTpageSpriteQuadBit) && owner.sprite.active &&
+        gpu.cur_twin == kDefaultTwin)
+    {
+        sprite_flags = ClassifySpriteQuad(quad, tpage, true);
+    }
+    if (!(sprite_flags & kTpageSpriteQuadBit) && !gpu.motion_state.motion.replay_suppress)
+    {
+        return false;
+    }
     const auto& [a, b, c, d] = quad;
     const bool clipped = (sprite_flags & kTpageSpriteQuadClippedBit) != 0;
     const bool mirrored = (sprite_flags & kTpageSpriteQuadFlipUBit) != 0;
-    const auto offset = ActiveGPU().motion_state.motion.owner.offset;
-    SubmitSprite(quad, {.x = a.x - offset.x,
-                        .y = a.y - offset.y,
-                        .w = std::abs(b.u - a.u) + clipped,
-                        .h = std::abs(c.v - a.v) + clipped,
-                        .tu = a.u_min + (mirrored && !clipped),
-                        .tv = a.v_min + (!clipped && ((c.v < a.v) != (c.y < a.y))),
-                        .tpage = tpage,
-                        .clut = a.clut,
-                        .color_word = color,
-                        .textured = true,
-                        .semi = flags.semi,
-                        .shade = flags.shade});
+    const auto offset = owner.offset;
+    return TrySubmitSprite(quad, {.x = a.x - offset.x,
+                                  .y = a.y - offset.y,
+                                  .w = std::abs(b.u - a.u) + clipped,
+                                  .h = std::abs(c.v - a.v) + clipped,
+                                  .tu = a.u_min + (mirrored && !clipped),
+                                  .tv = a.v_min + (!clipped && ((c.v < a.v) != (c.y < a.y))),
+                                  .tpage = tpage,
+                                  .clut = a.clut,
+                                  .color_word = color,
+                                  .textured = true,
+                                  .semi = flags.semi,
+                                  .shade = flags.shade});
 }
 
 // Menu_DrawClutStrip repeats a pair of 32-pixel columns five times. Only
@@ -1577,28 +1873,12 @@ int PushPolygon(const GPUPacketWord* packets, int max_len, std::uint8_t code)
     if (n_idx > 0U)
     {
         ApplySpriteOffset(verts);
-        const auto& gpu = ActiveGPU();
-        const auto& owner = gpu.motion_state.motion.owner;
-        // Preserve the retail raster flags. A vertically mirrored atlas cell can still
-        // supply a joint even when the ordinary sampler does not classify it as a sprite.
-        auto sprite_flags = verts.front().tpage;
-        if (owner.sprite.active && n_idx == kQuadIndices && flags.textured &&
-            !(sprite_flags & kTpageSpriteQuadBit) && gpu.cur_twin == kDefaultTwin)
+        if (n_idx == kQuadIndices && TrySubmitSpriteQuad(verts, flags, tpage, packets[0]))
         {
-            sprite_flags = ClassifySpriteQuad(verts, tpage, true);
+            return at;
         }
-        if (n_idx == kQuadIndices && flags.textured && !flags.gouraud &&
-            (sprite_flags & kTpageSpriteQuadBit) && (owner.pose || owner.sprite.active) &&
-            gpu.present.scene_layer == psx::SceneLayer::World)
-        {
-            SubmitSpriteQuad(verts, flags, tpage, static_cast<std::uint32_t>(packets[0]),
-                             sprite_flags);
-        }
-        else
-        {
-            CommitPrimitive(verts, n_verts, indices.data(), n_idx, flags.textured, flags.semi,
-                            tpage, clut);
-        }
+        CommitPrimitive(verts, n_verts, indices.data(), n_idx, flags.textured, flags.semi, tpage,
+                        clut);
     }
     return at;
 }

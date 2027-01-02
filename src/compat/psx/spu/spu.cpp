@@ -309,15 +309,6 @@ std::uint16_t SPU::ReadReg(std::uint32_t reg_offset) const
     return m_regs[idx];
 }
 
-namespace
-{
-std::int32_t VolumeToQ8(float volume) noexcept
-{
-    const float clamped = core::math::Clamp(volume, 0.0F, 1.0F);
-    return core::math::RoundAwayFromZero(clamped * static_cast<float>(kMixGainUnityQ8));
-}
-} // namespace
-
 void SPU::SetMusicVolume(float volume) noexcept
 {
     m_music_gain_q8 = VolumeToQ8(volume);

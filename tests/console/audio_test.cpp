@@ -26,12 +26,6 @@
 void MasterStudioOutput(std::span<float> stereo, std::span<float, 192U> history,
                         std::uint32_t rate) noexcept;
 
-namespace psx
-{
-void PullStudioSamples(SPU& spu, std::span<std::int16_t> out, SPUCdPullFn cd_pull,
-                       float music_volume, float& depth, int& hold, bool& armed);
-}
-
 namespace psx::test
 {
 namespace
@@ -319,9 +313,7 @@ void TestSPUMusicSfxBusSeparation()
     SPU& spu = bus_spu;
     spu.SetMixQuality(MixQuality::StudioFloat32);
     spu.SetReverbQuality(ReverbQuality::StudioHd);
-    float depth = 0.0F;
-    int hold = 0;
-    bool armed = true;
+    detail::MusicDuck duck;
     const auto bed = MakeAdpcmBlock(0x01U, 0x07U, 0x4CU);
     const auto hit = MakeAdpcmBlock(0x00U, 0x07U, 0x55U);
     spu.MemWrite(0x1000U, bed.data(), 16U);
@@ -336,7 +328,7 @@ void TestSPUMusicSfxBusSeparation()
     std::array<std::int16_t, 735U * 2U> pcm{};
     const auto music = [&]
     {
-        PullStudioSamples(spu, pcm, nullptr, 0.5F, depth, hold, armed);
+        duck.Pull(spu, pcm, nullptr, 0.5F, 1.0F);
         double energy = 0.0;
         for (std::size_t i = pcm.size() - 128U; i < pcm.size(); i += 2U)
         {
@@ -371,6 +363,69 @@ void TestSPUMusicSfxBusSeparation()
     }
     CHECK(std::abs(last - 1.0) < 0.01);
     std::printf("Studio music gain attack %.3f, held %.3f, recovered %.3f\n", attack, held, last);
+}
+
+auto RenderMusicImpact(MixQuality quality, float gain)
+{
+    auto owner = test_util::MakeOnHeap<SPU>();
+    SPU& spu = *owner;
+    spu.Init();
+    spu.SetMixQuality(quality);
+    constexpr float kMusicVolume = 0.25F;
+    spu.SetMusicVolume(kMusicVolume);
+    // Identical looping voices, with SEQ on the left and a quiet effect on the right.
+    const auto tone = MakeAdpcmBlock(0x01U, 0x07U, 0x4CU);
+    spu.MemWrite(0x1000U, tone.data(), 16U);
+    SetupBasicVoice(spu, 0U, 0x1000U, 0x0800U, 0x00FFU, 0U);
+    SetupBasicVoice(spu, 1U, 0x1000U, 0x0800U, 0x00FFU, 0U);
+    spu.WriteReg(2U, 0U);
+    spu.WriteReg(kVoiceStride, 0U);
+    spu.MarkNextKeyOnMusic(0U);
+    spu.WriteReg(kRegKeyOnLo, 3U);
+    spu.WriteReg(0x0CU, 0x7FFFU);
+    spu.WriteReg(kVoiceStride + 0x0CU, 0x7FFFU);
+
+    detail::MusicDuck duck;
+    const std::array gains{gain, gain, 1.0F, 1.0F};
+    using Block = std::array<std::int16_t, 2U * kAudioSampleRate / 60U>;
+    std::array<Block, gains.size()> pcm{};
+    duck.Pull(spu, pcm.front(), nullptr, kMusicVolume, 1.0F);
+    for (std::size_t i = 0; i < gains.size(); ++i)
+    {
+        duck.Pull(spu, pcm[i], nullptr, kMusicVolume, gains[i]);
+    }
+    return pcm;
+}
+
+void TestImpactMusicDuck(MixQuality quality)
+{
+    CAPTURE(static_cast<int>(quality));
+    const auto baseline = RenderMusicImpact(quality, 1.0F);
+    const auto ducked = RenderMusicImpact(quality, 0.8F);
+    std::array<double, baseline.size()> music_gain{};
+    int effect_delta = 0;
+    int effect_peak = 0;
+    for (std::size_t block = 0; block < baseline.size(); ++block)
+    {
+        const auto& original = baseline[block];
+        const auto& actual = ducked[block];
+        double before = 0.0;
+        double during = 0.0;
+        for (std::size_t i = 0; i < original.size(); i += 2U)
+        {
+            before += std::abs(original[i]);
+            during += std::abs(actual[i]);
+            effect_delta = std::max(effect_delta, std::abs(original[i + 1U] - actual[i + 1U]));
+            effect_peak = std::max(effect_peak, std::abs(original[i + 1U]));
+        }
+        music_gain[block] = before > 0.0 ? during / before : 0.0;
+    }
+    CHECK((music_gain[0] > 0.8 && music_gain[0] < 1.0));
+    CHECK(music_gain[1] == doctest::Approx(0.8).epsilon(0.01));
+    CHECK((music_gain[2] > 0.8 && music_gain[2] < 1.0));
+    CHECK(music_gain[3] == doctest::Approx(1.0).epsilon(0.01));
+    CHECK(effect_peak > 0);
+    CHECK(effect_delta == 0);
 }
 
 void FeedXaSineSector(XaDecoder& dec, std::size_t& sample_idx, int& prev1, int& prev2)
@@ -2604,6 +2659,8 @@ int RunAudioTest()
     TestSPUDspSimdKernelParity();
     TestResamplerPushFloatDirectPath();
     TestSPUMusicSfxBusSeparation();
+    TestImpactMusicDuck(MixQuality::Hardware16);
+    TestImpactMusicDuck(MixQuality::StudioFloat32);
     TestXaPolyphaseSineSnr();
     TestAudioRingResamplerSteadyState();
     TestAudioRingResamplerTrimsOnSmallPulls();

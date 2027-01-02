@@ -1121,6 +1121,10 @@ def build_spell_capture_plan(
                 "area_id": area_id,
             }
         )
+    if wanted:
+        missing = wanted.difference(entry["id"] for entry in plan)
+        if missing:
+            raise ValueError(f"Unknown ability IDs {', '.join(map(str, sorted(missing)))}")
     if include_auras:
         plan.extend(_load_preview_auras())
     return plan
@@ -1745,7 +1749,7 @@ def main():
     )
     parser.add_argument(
         "--ids",
-        help="Comma-separated ability IDs for --capture-spells (default: all 228)",
+        help="Select retail ability IDs separated by commas. Omit to capture all named abilities.",
     )
     parser.add_argument(
         "--include-auras",

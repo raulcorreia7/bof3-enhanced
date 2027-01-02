@@ -4,7 +4,7 @@
 #include "engine/platform/video/video.h"
 #include "engine/platform/video/widescreen.h"
 #include "engine/platform/window/host.h"
-#include "internal.h"
+#include "scene_lights.h"
 
 #include <algorithm>
 #include <array>
@@ -1772,20 +1772,20 @@ void ReprojectFoot(const CameraPairContext& cam, std::int16_t& x, std::int16_t& 
     }
     const double scale = static_cast<double>(depth) / cam.cur.focal;
     const Vec3d view{(x - cam.cur.cx) * scale, (y - cam.cur.cy) * scale, depth};
-    const auto point = ViewFromWorld(cam.interp, WorldFromView(cam.cur, view));
-    float px = 0.0F;
-    float py = 0.0F;
-    float z = 0.0F;
-    if (ProjectViewPoint(point, cam.interp.focal, cam.interp.cx, cam.interp.cy, px, py, z))
+    const auto& to = cam.interp;
+    const auto point = ViewFromWorld(to, WorldFromView(cam.cur, view));
+    ProjectedPoint foot{};
+    if (ProjectViewPoint(point, to.focal, to.cx, to.cy, foot.x, foot.y, foot.depth))
     {
-        x = SnapMotionPixel(px);
-        y = SnapMotionPixel(py);
-        depth = z;
+        x = SnapMotionPixel(foot.x);
+        y = SnapMotionPixel(foot.y);
+        depth = foot.depth;
     }
 }
 }
 
-FieldEnvironment SampleFieldEnvironment(const GPUContext& gpu, std::size_t page, bool interpolated)
+FieldEnvironment SampleFieldEnvironment(const GPUContext& gpu, std::size_t page, bool interpolated,
+                                        FieldLightCamera* sample)
 {
     const auto& motion = gpu.motion_state.motion;
     auto field = gpu.present.pages[page].environment;
@@ -1808,6 +1808,10 @@ FieldEnvironment SampleFieldEnvironment(const GPUContext& gpu, std::size_t page,
     if (field.camera.focus_depth > 0.0F)
     {
         const auto& view = cam.interp;
+        if (sample)
+        {
+            *sample = {view.focal, view.cx, view.cy, {view.t.x, view.t.y, view.t.z}};
+        }
         const auto eye = WorldFromView(view, {});
         const std::array position{eye.x, eye.y, eye.z};
         for (std::size_t axis = 0; axis < position.size(); ++axis)
@@ -1820,14 +1824,13 @@ FieldEnvironment SampleFieldEnvironment(const GPUContext& gpu, std::size_t page,
         field.camera.focus_depth = static_cast<float>(view.offset.z);
     }
     const auto same3 = [](Vec3d a, Vec3d b) { return a.x == b.x && a.y == b.y && a.z == b.z; };
-    if (!cam.camera_rotating && same3(cam.prev.origin, cam.cur.origin) &&
-        same3(cam.prev.offset, cam.cur.offset))
-    {
-        return field;
-    }
     if (cam.camera_rotating)
     {
         field.cam_yaw = static_cast<float>(std::atan2(-cam.interp.r.m[0][1], cam.interp.r.m[0][0]));
+    }
+    else if (same3(cam.prev.origin, cam.cur.origin) && same3(cam.prev.offset, cam.cur.offset))
+    {
+        return field;
     }
     ReprojectFoot(cam, field.foot_x, field.foot_y, field.foot_view_z);
     ReprojectFoot(cam, field.active_actor_x, field.active_actor_y, field.active_actor_view_z);

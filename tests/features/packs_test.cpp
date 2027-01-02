@@ -4,7 +4,10 @@
 #include "engine/assets/asset_source.h"
 #include "engine/assets/pack_archive.h"
 #ifdef ENGINE_TEXTURE_PACK
+  #include "../test_util.h"
   #include "compat/psx/gpu/video.h"
+  #include "engine/core/jobs/task_pool.h"
+  #include "engine/media/spell_recipe.h"
   #include "engine/media/sprite_extensions.h"
   #include "engine/media/textures.h"
   #include "engine/platform/video/render_overrides.h"
@@ -162,6 +165,177 @@ bool CompanionPbrAndRenderTOML()
     const bool cleared = mod_only->SetModPacks({}) && !resolve() && !companion_only && !authored &&
                          !has_normal && !has_orm;
     return ok && layered && partial && alias_only && cleared;
+}
+
+bool IndexedRelief(platform::gfx::ITextureSource& source)
+{
+    constexpr std::array<std::uint32_t, 1> kOriginal{0xFF030204U};
+    std::array<std::uint32_t, 16> palette{};
+    std::array<std::uint32_t, 16> output{};
+    std::vector<std::uint32_t> normals;
+    bool has_normal = false;
+    const platform::gfx::TextureSourceInfo info{.normal_rgba = &normals,
+                                                .has_normal = &has_normal,
+                                                .palette = palette,
+                                                .area = 26,
+                                                .surface = "ground"};
+    for (const auto tint : {0xFF554433U, 0xFF776655U})
+    {
+        palette[2] = tint;
+        if (!source.Resolve(1, 1, info, kOriginal, output) || output.back() != tint ||
+            !has_normal || normals.size() != output.size() || (normals.front() >> 24U) != 0U ||
+            (normals.back() >> 24U) != 255U || (normals.front() & 255U) >= 128U)
+        {
+            return false;
+        }
+    }
+    const auto lookup = [&](std::uint16_t area, std::uint8_t slot)
+    {
+        const std::array indices{slot};
+        const platform::gfx::TextureSourceInfo indexed{
+            .indices = indices, .area = area, .surface = "ground"};
+        return source.Resolve(1, 1, indexed, kOriginal, output) ? output.back() : 0U;
+    };
+    return lookup(27, 15) == 0xFF070605U && lookup(27, 16) == 0U && lookup(28, 255) == 0xFF0A0908U;
+}
+
+struct GroundSample
+{
+    std::uint32_t color{};
+    std::uint32_t normal_x{};
+    std::uint32_t occlusion{};
+    bool emissive{};
+    bool companion{};
+
+    bool operator==(const GroundSample&) const = default;
+
+    bool Matches(const char* binding, const GroundSample& expected) const
+    {
+        if (*this == expected)
+        {
+            return true;
+        }
+        std::fprintf(stderr,
+                     "%s got color=%08x normal=%u occlusion=%u emissive=%d companion=%d, "
+                     "expected %08x %u %u %d %d\n",
+                     binding, color, normal_x, occlusion, emissive, companion, expected.color,
+                     expected.normal_x, expected.occlusion, expected.emissive, expected.companion);
+        return false;
+    }
+};
+
+constexpr std::uint32_t kPaintedPixel = 0xFF030201U;
+constexpr std::uint32_t kRecoloredPixel = 0xFF030204U;
+
+GroundSample SampleGround(platform::gfx::ITextureSource& source, std::uint32_t pixel,
+                          std::uint64_t raw = 0xDEADBEEFULL,
+                          platform::gfx::PendingTextureUpdate* pending = nullptr)
+{
+    GroundSample result;
+    std::array<std::uint32_t, 16> output{};
+    std::vector<std::uint32_t> normals;
+    std::vector<std::uint32_t> orm;
+    bool has_normal = false;
+    bool has_orm = false;
+    const platform::gfx::TextureSourceInfo info{.authored_brightmap = &result.emissive,
+                                                .raw_vram_hash = raw,
+                                                .normal_rgba = &normals,
+                                                .orm_rgba = &orm,
+                                                .has_normal = &has_normal,
+                                                .has_orm = &has_orm,
+                                                .companion_only = &result.companion,
+                                                .pending = pending,
+                                                .area = 24,
+                                                .surface = "ground"};
+    if (!source.Resolve(1, 1, info, std::array{pixel}, output) ||
+        (has_normal && normals.size() != output.size()) || (has_orm && orm.size() != output.size()))
+    {
+        return {};
+    }
+    result.color = output.front();
+    result.normal_x = has_normal ? normals.front() & 255U : 0U;
+    result.occlusion = has_orm ? orm.front() & 255U : 0U;
+    return result;
+}
+
+bool TerrainDefaults(platform::gfx::ITextureSource& source)
+{
+    // One painted color, the same raw texel after a palette swap, then only the area binding.
+    return source.Features().scoped && source.Features().indexed && IndexedRelief(source) &&
+           SampleGround(source, kPaintedPixel).Matches("Painted", {0xBD030221U, 95, 38, true}) &&
+           SampleGround(source, kRecoloredPixel).Matches("Raw", {0xBD030216U, 95, 38, true}) &&
+           SampleGround(source, kRecoloredPixel, 0).Matches("Area", {0xFF03020BU}) &&
+           platform::gfx::ResolveAtmosphereForArea(24).fog_density == 0.375F;
+}
+
+bool TerrainDetail(platform::gfx::ITextureSource& source, std::uint32_t duration)
+{
+    // The upper layer clears albedo and emission. Its painted and the lower raw normal
+    // both use shared.png, so a path-only decode key would return the same value twice.
+    const auto cast = source.Spell(91, 381);
+    const auto fallback = source.Spell(92, 381);
+    return SampleGround(source, kPaintedPixel)
+               .Matches("Layered painted", {kPaintedPixel, 144, 17, false, true}) &&
+           SampleGround(source, kRecoloredPixel)
+               .Matches("Layered raw", {kRecoloredPixel, 95, 17, false, true}) &&
+           platform::gfx::ResolveAtmosphereForArea(24).fog_density == 0.5F &&
+           platform::gfx::ResolveAtmosphereForArea(25).fog_density == 0.125F && cast &&
+           cast->duration_ms == duration && cast->phases.size() == 1U &&
+           cast->phases.front().params.duration_ms == 40U &&
+           cast->phases.front().params.camera_trauma == 0.25F && fallback &&
+           fallback->duration_ms == 60U && !source.Spell(92, 382);
+}
+
+bool AsyncTerrainLayers(std::span<const std::filesystem::path> paths)
+{
+    auto source = runtime::CreateTextureSource({}, true, paths);
+    platform::gfx::PendingTextureUpdate painted;
+    platform::gfx::PendingTextureUpdate raw;
+    constexpr auto kTile = 0xDEADBEEFULL;
+    (void)SampleGround(*source, kPaintedPixel, kTile, &painted);
+    (void)SampleGround(*source, kRecoloredPixel, kTile, &raw);
+    core::jobs::DrainSharedTaskPool();
+    return painted && raw && source->ConsumePausedReplay() && !source->ConsumePausedReplay() &&
+           TerrainDetail(*source, 80) &&
+           SampleGround(*source, kRecoloredPixel, kTile, &raw).normal_x == 95 && !raw;
+}
+
+bool PresentationLayers()
+{
+    const std::array<std::filesystem::path, 3> paths{"terrain.zip", "detail.zip", "live"};
+    if (!AsyncTerrainLayers(std::span(paths).first(2)))
+    {
+        std::fputs("Presentation decode publication failed\n", stderr);
+        return false;
+    }
+    runtime::Options options;
+    options.headless = true;
+    options.offscreen = true;
+    auto source = runtime::CreateTextureSource(options, true);
+    if (!source->SetModPacks(std::span(paths).first(1)) || !TerrainDefaults(*source))
+    {
+        std::fputs("Presentation material fallback failed\n", stderr);
+        return false;
+    }
+    const auto live = paths.back() / "assets/spells/ability_091.vfx.toml";
+    if (!test_util::WriteText(live, "schema = 1\nduration_ms = 100\n") ||
+        !source->SetModPacks(paths) || !TerrainDetail(*source, 100))
+    {
+        std::fputs("Presentation layer merge failed\n", stderr);
+        return false;
+    }
+    const auto cast = source->Spell(91, 381);
+    // Shrinking below the inherited phase end must preserve the whole live generation.
+    if (!test_util::WriteText(live, "schema = 1\nduration_ms = 10\n") || source->Reload() ||
+        source->Spell(91, 381) != cast || !TerrainDetail(*source, 100))
+    {
+        std::fputs("Invalid presentation reload changed the active layers\n", stderr);
+        return false;
+    }
+    return test_util::WriteText(live, "schema = 1\nduration_ms = 120\n") && source->Reload() &&
+           TerrainDetail(*source, 120) && cast->duration_ms == 100U && source->SetModPacks({}) &&
+           !source->Spell(91, 381) && !source->NeedsCellTextures() &&
+           !platform::gfx::ResolveAtmosphereForArea(24).fog_density;
 }
 #endif
 
@@ -824,12 +998,22 @@ int RunTest(int /*argc*/, char** /*argv*/)
 #ifdef ENGINE_TEXTURE_PACK
     psx::SetPrimitiveOwner(nullptr,
                            {.sprite_key = [](const void*, bool*) -> std::uint64_t { return 1U; }});
-    const bool textures = MotionLayers() && TextureLayers() && CompanionPbrAndRenderTOML() &&
-                          SpriteExtensions() && SpriteComposition();
+    const auto check = [](const char* name, bool passed)
+    {
+        if (!passed)
+        {
+            std::fprintf(stderr, "Pack test failed in %s\n", name);
+        }
+        return passed;
+    };
+    const bool textures = check("motion", MotionLayers()) && check("textures", TextureLayers()) &&
+                          check("companions", CompanionPbrAndRenderTOML()) &&
+                          check("presentation", PresentationLayers()) &&
+                          check("extensions", SpriteExtensions()) &&
+                          check("composition", SpriteComposition());
     psx::SetPrimitiveOwner(nullptr);
     if (!textures)
     {
-        std::fputs("PK4 texture or motion ownership failed\n", stderr);
         return 1;
     }
 #endif

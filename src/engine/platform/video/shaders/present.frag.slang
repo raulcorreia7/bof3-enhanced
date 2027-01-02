@@ -290,7 +290,9 @@ float4 main([[vk::location(0)]] float2 vUv : TEXCOORD0) : SV_Target0
     float3 display = params.w == 2.0 ? max(color, 0.0) : ApplyTonemapAndEncode(color);
     if (facetAlpha != 0u && isVioletPigment(display, true))
     {
-        float weight = 1.0 - texSrc.Load(int3(int2(b.pos), 0)).a;
+        static const uint kFacetAttenuation = 2u;
+        float alpha = texSrc.Load(int3(int2(b.pos), 0)).a;
+        float weight = facetAlpha == kFacetAttenuation ? alpha - 1.0 : 1.0 - alpha;
         if (weight != 0.0)
             display = liftVioletFacet(display, weight);
     }

@@ -193,6 +193,16 @@ struct SelectedLocal3DLight
     bool glass = false;
 };
 
+struct FieldLightCamera
+{
+    float focal = 0.0F;
+    float cx = 0.0F;
+    float cy = 0.0F;
+    std::array<double, 3> translation{};
+
+    [[nodiscard]] bool Project(const SceneCamera& camera, RenderDynamicLight& light) const noexcept;
+};
+
 struct LightView
 {
     SDL_Rect rect{};
@@ -208,6 +218,7 @@ struct LightView
     std::size_t local_3d_count = 0U;
     std::array<SelectedLocal3DLight, kMaxLocal3DLights> local_3d{};
     bool interpolated = false;
+    FieldLightCamera sample{};
 };
 
 void RecordLightGeometry(GPUContext& gpu, std::span<const GPUVertex> verts, bool textured,
@@ -275,7 +286,10 @@ ResolveAtmosphereLightingProfile(float sun_phase, int clock_mode, int weather_mo
 [[nodiscard]] int ApplyBoolOverride(int base_level, std::optional<bool> override_val) noexcept;
 [[nodiscard]] float ProjectionFocalPixels(const GPUContext& gpu, const PresentUbo& view) noexcept;
 [[nodiscard]] std::array<float, kVec4Count>
-BuildViewProjectionVec(const GPUContext& gpu, const PresentUbo& view, bool has_depth) noexcept;
+BuildViewProjectionVec(const GPUContext& gpu, const PresentUbo& view, bool has_depth,
+                       const FieldLightCamera& sample = {}) noexcept;
+[[nodiscard]] FieldLightCamera BuildFieldLightCamera(const GPUContext& gpu, const LightView& view,
+                                                     const FieldEnvironment& field) noexcept;
 [[nodiscard]] bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field,
                                         bool include_retail, bool has_depth,
                                         float sun_phase = -1.0F);

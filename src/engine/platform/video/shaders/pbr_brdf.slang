@@ -40,14 +40,27 @@ public float normalVariance(float3 normal, float extraVar, bool covered)
 public static const float kDefaultMinGgxAlpha2 = 0.036;
 public static const float kModernMinGgxAlpha2 = 0.004;
 
-// Tokuyoshi & Kaplanyan (JCGT 2021) projected-space NDF filtering for specular AA.
-public float filterGgxAlpha2(float roughness, float variance,
+// Tokuyoshi and Kaplanyan (I3D 2019), Eq. 5. A half-pixel standard deviation
+// adds variance directly in GGX alpha squared. Limit broadening on polished facets.
+public float filterGgxAlpha2(float roughness, float dsum,
                              float minAlpha2 = kDefaultMinGgxAlpha2)
 {
-    float a2 = clamp(roughness * roughness * roughness * roughness, 0.002, 0.999);
-    float proj = a2 / max(1.0 - a2, 1e-4);
-    float filtered = proj + min(2.0 * variance, 0.25);
-    return clamp(filtered / (filtered + 1.0), minAlpha2, 1.0);
+    float alpha = roughness * roughness;
+    float kappa = lerp(0.08, 0.18, smoothstep(0.2, 0.6, roughness));
+    return clamp(alpha * alpha + min(0.25 * dsum, kappa), minAlpha2, 1.0);
+}
+
+// Toksvig (2004), Eq. 1. Only minified normal maps contain a filtered footprint.
+public float mipAlpha2(float meanLength, float lod)
+{
+    float variance = (1.0 - meanLength) / max(meanLength, 1e-3);
+    return saturate(2.0 * variance) * saturate(lod);
+}
+
+public float mipRoughness(float roughness, float extraAlpha2)
+{
+    float alpha = roughness * roughness;
+    return sqrt(sqrt(saturate(alpha * alpha + extraAlpha2)));
 }
 
 // Heitz (JCGT 2014) height-correlated Smith GGX microfacet specular BRDF.

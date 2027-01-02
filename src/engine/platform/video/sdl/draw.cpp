@@ -43,35 +43,15 @@ std::uint32_t DitherOverrideBits() noexcept
     return 0U;
 }
 
-GlowColors PaletteKeys() noexcept
-{
-    const auto& gpu = ActiveGPU();
-    GlowColors keys{-1, -1, -1, -1};
-    const auto to_five_bits = [](unsigned channel)
-    {
-        constexpr unsigned kChannelMax = 31U;
-        return (((channel & kByteMask) * kChannelMax) + (kByteMask / 2U)) / kByteMask;
-    };
-    constexpr unsigned kGreenShift = 5U;
-    constexpr unsigned kBlueShift = 10U;
-    for (std::size_t i = 0; i < keys.size() && gpu.present.glow_colors[i] >= 0; ++i)
-    {
-        const auto key = static_cast<unsigned>(gpu.present.glow_colors[i]);
-        keys[i] = static_cast<int>(to_five_bits(key >> kHalfWordShift) |
-                                   (to_five_bits(key >> kByteShift) << kGreenShift) |
-                                   (to_five_bits(key) << kBlueShift));
-    }
-    return keys;
-}
-
 GlowColors BrightmapKeys(unsigned render_scale, int texture_scale, bool canonical) noexcept
 {
+    const auto& gpu = ActiveGPU();
     if (canonical || render_scale <= 1U || texture_scale <= 1 ||
-        ActiveGPU().present.display_effect != DisplayEffect::SelectiveGlow)
+        gpu.present.display_effect != DisplayEffect::SelectiveGlow)
     {
         return {-1, -1, -1, -1};
     }
-    return PaletteKeys();
+    return gpu.present.GlowForPage(DisplayPageIndex(gpu.batch.scissor.y)).keys;
 }
 
 std::uint32_t AuthoredMaskFlags(bool authored, bool canonical, unsigned render_scale) noexcept
@@ -425,8 +405,8 @@ void EmitLightRun(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, FragUbo ub
     SDL_DrawGPUIndexedPrimitives(pass, count, 1, first, 0, 0);
 }
 
-FragUbo LightMaskUniforms(const FieldEnvironment& field, bool world, bool keyed, bool all_lighting,
-                          bool battle_arena_sources = false) noexcept
+FragUbo LightMaskUniforms(const FieldEnvironment& field, bool world, const GlowColors& keys,
+                          bool all_lighting, bool battle_arena_sources) noexcept
 {
     constexpr Uint32 kWorld = 1U << 0U;
     constexpr Uint32 kChrysm = 1U << 1U;
@@ -462,7 +442,7 @@ FragUbo LightMaskUniforms(const FieldEnvironment& field, bool world, bool keyed,
         .tex_origin_v = field.region == SceneBattle || field.region == SceneOutdoorBattle ? 1 : 0,
         // The fishing gauge and world map panels have windows onto the lit scene.
         .tex_width = field.region == SceneMap || field.region == SceneWater ? 1 : 0,
-        .brightmap_keys = keyed ? PaletteKeys() : GlowColors{-1, -1, -1, -1},
+        .brightmap_keys = keys,
     };
 }
 
@@ -499,10 +479,10 @@ void EmitLightMask(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, const Bat
     const bool battle_arena = world && IsBattleRegion(field.region) &&
                               gpu.present.light_controls.battle_modern_fx != 0 &&
                               rad_mode != RadianceLightMode::Off;
-    const bool keyed = radiance && gpu.present.glow_colors.front() >= 0;
+    const auto keys = radiance ? gpu.present.GlowForPage(page).keys : GlowColors{-1, -1, -1, -1};
     std::array<RenderVRAMLightRule, kMaxVRAMLightRules> rules{};
     const auto count = gpu.present.render_overrides_any
-                           ? FillEffectiveVRAMLightRules(rules.data(), rules.size())
+                           ? FillEffectiveVRAMLightRules(rules.data(), rules.size(), field.area_id)
                            : 0U;
     const auto active = std::span{rules}.first(count);
     if (world && !gpu.batch.fixtures.empty())
@@ -510,13 +490,13 @@ void EmitLightMask(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, const Bat
         CollectFixtures(ActiveGPU(), active);
     }
     const LightMaskModUbo mod_ubo = BuildLightMaskModUbo(field, active);
-    if (keyed || all_lighting || battle_arena || (world && !active.empty()) ||
+    if (keys.front() >= 0 || all_lighting || battle_arena || (world && !active.empty()) ||
         (world && radiance && HasModernWorldLights(gpu.present.light_controls)) ||
         (world && mod_ubo.rule_header[kRuleHeaderSpellState] > 0))
     {
         ActiveGPU().present.pages[page].light_sources = true;
     }
-    auto base = LightMaskUniforms(field, world, keyed, all_lighting, battle_arena);
+    auto base = LightMaskUniforms(field, world, keys, all_lighting, battle_arena);
     base.floors = spec.floors;
     SDL_PushGPUFragmentUniformData(cmd, 1, &mod_ubo, sizeof(mod_ubo));
     std::pair<SDL_GPUTexture*, SDL_GPUTexture*> bound_tex{nullptr, nullptr};
@@ -555,7 +535,7 @@ void EmitMaterialRun(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, FragUbo
     const std::array bindings{
         SDL_GPUTextureSamplerBinding{vram, gpu.res.sampler.Get()},
         SDL_GPUTextureSamplerBinding{run && run->normal_tex ? run->normal_tex : fallback,
-                                     gpu.res.sampler.Get()},
+                                     gpu.res.linear_sampler.Get()},
         SDL_GPUTextureSamplerBinding{run && run->orm_tex ? run->orm_tex : fallback,
                                      gpu.res.sampler.Get()},
     };
@@ -1202,10 +1182,6 @@ void TagLightEffect(std::span<GPUVertex> vertices, bool raised)
         SetLightTag(vertices, kLightGradient);
     }
 }
-
-constexpr int kLightActorAlpha = 192;
-constexpr auto kLightUnanchoredActor = kLightActorAlpha - 1;
-constexpr auto kLightOpaqueEffectAlpha = kLightLampAlpha - 1;
 
 // Relative to the submitted pose so the anchor follows fractional replays.
 void TagAnchoredVertices(std::span<GPUVertex> vertices, int anchor_y, int blend_offset = 0,

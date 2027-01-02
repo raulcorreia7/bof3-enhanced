@@ -32,6 +32,63 @@ def png(side: int, rgba: bytes) -> bytes:
     )
 
 
+def presentation_packs(root: Path, painted: str, raw: str) -> None:
+    material = "assets/materials"
+    ability = "assets/spells/ability_091.vfx.toml"
+    write_zip(
+        root / "terrain.zip",
+        {
+            f"assets/textures/{painted}.rgba": bytes([33, 2, 3, 255]),
+            f"{material}/{raw}.mat.toml": (
+                "schema = 1\n[channels]\nalbedo = 'raw.rgba'\nnormal = 'shared.png'\n"
+                "orm = 'metal.rgba'\nemissive = 'glow.rgba'\n"
+            ),
+            f"{material}/raw.rgba": bytes([22, 2, 3, 255]),
+            f"{material}/shared.png": png(1, bytes([95, 128, 255, 255])),
+            f"{material}/metal.rgba": bytes([38, 74, 128, 255]),
+            f"{material}/glow.rgba": bytes([122, 0, 0, 255]),
+            f"{material}/areas/024/ground.mat.toml": "schema = 1\nalbedo = 'textures:stone'\n",
+            "assets/textures/stone.rgba": bytes([11, 2, 3, 255]),
+            f"{material}/areas/026/ground.mat.toml": (
+                "schema = 1\nmode = 'indexed'\nalbedo = 'index.rgba'\nheight = 'height.rgba'\n"
+            ),
+            f"{material}/areas/026/index.rgba": bytes([2, 0, 0, 255]),
+            f"{material}/areas/026/height.rgba": b"".join(
+                bytes([level, 0, 0, 255]) for level in (0, 64, 128, 255)
+            )
+            * 4,
+            f"{material}/areas/027/ground.mat.toml": "schema = 1\npalette_lut = 'ink.rgba'\n",
+            f"{material}/areas/027/ink.rgba": bytes(15 * 4) + bytes([5, 6, 7, 255]),
+            f"{material}/areas/028/ground.mat.toml": "schema = 1\npalette_lut = 'ink.rgba'\n",
+            f"{material}/areas/028/ink.rgba": bytes(255 * 4) + bytes([8, 9, 10, 255]),
+            "assets/lighting/global.toml": "schema = 1\n[atmosphere]\nfog_density = 0.125\n",
+            "assets/lighting/area_024.toml": "schema = 1\n[atmosphere]\nfog_density = 0.375\n",
+            ability: (
+                "schema = 1\nduration_ms = 80\n[[phases]]\nid = 'cast'\n"
+                "duration_ms = 40\ncamera_trauma = 0.125\n"
+            ),
+            "assets/spells/bmagic_381.vfx.toml": (
+                "schema = 1\nduration_ms = 60\n[[phases]]\nid = 'module'\n"
+            ),
+        },
+    )
+    write_zip(
+        root / "detail.zip",
+        {
+            f"{material}/{painted}.mat.toml": "schema = 1\nnormal = 'shared.png'\n",
+            f"{material}/shared.png": png(1, bytes([144, 128, 255, 255])),
+            f"{material}/{raw}.mat.toml": (
+                "schema = 1\norm = 'ore.rgba'\nemissive = { clear = true }\n"
+            ),
+            f"{material}/ore.rgba": bytes([17, 74, 128, 255]),
+            f"{material}/areas/024/ground.mat.toml": "schema = 1\nalbedo = 'none'\n",
+            "assets/lighting/area_024.toml": "schema = 1\n[atmosphere]\nfog_density = 0.5\n",
+            ability: "schema = 1\n[[phases]]\nid = 'cast'\ncamera_trauma = 0.25\n",
+        },
+        compression=zipfile.ZIP_DEFLATED,
+    )
+
+
 def texture_packs(root: Path) -> None:
     motion = "media/motion/offsets.v1"
     key = 14695981039346656037
@@ -60,6 +117,7 @@ def texture_packs(root: Path) -> None:
     write_zip(root / "directory.zip", {f"{image}/nested": "hidden"})
     write_zip(root / "blocked.zip", {"media/render": "hidden"})
     raw_stem = "tex-1x1-00000000deadbeef"
+    presentation_packs(root, stem, raw_stem)
     write_zip(
         root / "normal.zip", {f"media/normals/{raw_stem}.png": png(1, bytes([95, 128, 255, 255]))}
     )

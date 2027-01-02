@@ -17,6 +17,7 @@ struct RenderVRAMLightRule;
 namespace detail
 {
 GPUContext& ActiveGPU();
+void InvalidatePresentationAssets();
 GpuFeatureCapabilities ProbeGpuFeatureCapabilities(SDL_GPUDevice* dev, bool headless) noexcept;
 std::uint64_t ComputeGPUMemoryBytes() noexcept;
 inline constexpr std::uint8_t kLightFlameAlpha = kSemiAlpha + 4U;
@@ -25,6 +26,9 @@ inline constexpr std::uint8_t kLightGlassAlpha = kSemiAlpha + 5U;
 inline constexpr std::uint32_t kRadianceTileCount = 32U;
 inline constexpr auto kLightRaisedAlpha = kOpaqueAlpha - 1;
 inline constexpr auto kLightLampAlpha = kLightRaisedAlpha - 1;
+inline constexpr int kLightActorAlpha = 192;
+inline constexpr auto kLightUnanchoredActor = kLightActorAlpha - 1;
+inline constexpr auto kLightOpaqueEffectAlpha = kLightLampAlpha - 1;
 inline constexpr auto kFlameClut = 0x78C7U;
 inline constexpr auto kBeaconClut = 0x7A80U;
 inline constexpr auto kEnamelClut = 0x7AC0U;
@@ -62,6 +66,7 @@ struct LightViewQuery
     bool include_particles;
     bool animate;
     bool (*project)(const LightViewQuery&, RenderDynamicLight&) noexcept = nullptr;
+    const struct FieldLightCamera* camera = nullptr;
 
     [[nodiscard]] bool Project(RenderDynamicLight& light) const noexcept
     {
@@ -377,7 +382,8 @@ void ReleaseMsaaPipelines();
 SDL_GPUTexture*
 CreateFrameTexture2D(SDL_GPUDevice* dev, unsigned w, unsigned h, SDL_GPUTextureFormat format,
                      SDL_GPUSampleCount samples,
-                     SDL_GPUTextureUsageFlags usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET);
+                     SDL_GPUTextureUsageFlags usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET,
+                     unsigned levels = 1U);
 bool EnsureCompareRefTarget(Uint32 sc_w, Uint32 sc_h, SDL_GPUTextureFormat fmt);
 void BlitCompareRefLeftSlice(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain, Uint32 sc_w,
                              Uint32 sc_h) noexcept;
@@ -776,7 +782,8 @@ void DispatchLightMask(SDL_GPUCommandBuffer* cmd, PostSlot slot, Uint32 offset, 
 void DispatchMaterialNormal(FrameCommands cmd, PostSlot slot, Uint32 offset, float units);
 
 [[nodiscard]] FieldEnvironment SampleFieldEnvironment(const GPUContext& gpu, std::size_t page,
-                                                      bool interpolated);
+                                                      bool interpolated,
+                                                      FieldLightCamera* sample = nullptr);
 void TrackFieldVertices(const GPUVertex* verts, std::size_t count, bool textured);
 void DrawFieldMidpoint(FrameCommands cmd, bool needs_dst, bool draw_upscaled);
 [[nodiscard]] bool CanPresentFieldMotion(const GPUContext& gpu, float& out_alpha) noexcept;

@@ -372,6 +372,19 @@ class PreviewRouteTest(unittest.TestCase):
         self.assertEqual(len(explicit_zero), 1)
         self.assertTrue(explicit_zero[0]["placeholder"])
 
+    def test_spell_selection_uses_retail_ability_ids(self):
+        # Abilities 2 and 8 share an overlay. Module 383 belongs to ability 93.
+        slots = [2, 8, 70, 91, 93, 96, 105, 116, 150, 151]
+        data = preview.source(preview.DECOMP / "src/engine/game/00/data.c")
+        actions = list(preview.abilities(data))
+        selected = preview.build_spell_capture_plan(ids=slots)
+        self.assertEqual(
+            [(entry["id"], entry["name"]) for entry in selected],
+            [(slot, actions[slot]["name"]) for slot in slots],
+        )
+        with self.assertRaisesRegex(ValueError, r"\b383\b"):
+            preview.build_spell_capture_plan(ids=[93, 383], include_auras=True)
+
     def test_media_analyze_shot_accepts_4bit_clut_credits_and_rejects_black(self):
         import struct
         import zlib

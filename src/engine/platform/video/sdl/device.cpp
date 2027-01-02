@@ -922,7 +922,7 @@ SDL_GPUGraphicsPipeline* EnsureLightAoPipeline(bool /*visibility*/)
 
 SDL_GPUTexture* CreateFrameTexture2D(SDL_GPUDevice* dev, unsigned w, unsigned h,
                                      SDL_GPUTextureFormat format, SDL_GPUSampleCount samples,
-                                     SDL_GPUTextureUsageFlags usage)
+                                     SDL_GPUTextureUsageFlags usage, unsigned levels)
 {
     auto& res = ActiveGPU().res;
     if (!res.window_claim && res.cmd)
@@ -945,7 +945,7 @@ SDL_GPUTexture* CreateFrameTexture2D(SDL_GPUDevice* dev, unsigned w, unsigned h,
     info.width = w;
     info.height = h;
     info.layer_count_or_depth = 1;
-    info.num_levels = 1;
+    info.num_levels = levels;
     info.sample_count = samples;
     return SDL_CreateGPUTexture(dev, &info);
 }
