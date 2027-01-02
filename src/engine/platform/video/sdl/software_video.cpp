@@ -2523,8 +2523,7 @@ bool SoftwareVideo::DrawOverlay()
     }
     m_overlay->OnFrame();
     const CommandBufferHandle commands{m_renderer.get()};
-    m_overlay->OnPrepare(commands);
-    if (!m_overlay->HasRenderWork())
+    if (!m_overlay->OnPrepare({commands, kTextureFormatInvalid}))
     {
         return false;
     }

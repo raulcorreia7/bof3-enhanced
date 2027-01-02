@@ -2406,16 +2406,16 @@ void TestOffscreenOverlayScaleSwitchVisibleBackground()
 {
     struct TextureAllocatingOverlay final : platform::gfx::IOverlayHooks
     {
-        bool prepared = false;
+        platform::TextureFormat prepared_format = platform::kTextureFormatInvalid;
 
         void OnInit(platform::WindowHandle /*window*/,
                     platform::GpuDeviceHandle /*device*/) override
         {
         }
 
-        void OnPrepare(platform::CommandBufferHandle /*cmd*/) override
+        bool OnPrepare(platform::gfx::OverlayPass pass) override
         {
-            prepared = true;
+            prepared_format = pass.format;
             if (auto* dev = platform::gfx::detail::ActiveGPU().res.device.get())
             {
                 SDL_GPUTextureCreateInfo info{};
@@ -2431,6 +2431,7 @@ void TestOffscreenOverlayScaleSwitchVisibleBackground()
                     SDL_ReleaseGPUTexture(dev, tex);
                 }
             }
+            return true;
         }
 
         void OnRender(platform::CommandBufferHandle /*cmd*/,
@@ -2466,7 +2467,7 @@ void TestOffscreenOverlayScaleSwitchVisibleBackground()
         platform::gfx::SetOverlayHooks(&overlay);
         unsigned char* rgb = platform::gfx::AllocCapturedPresentFrame(1280, 720);
         platform::gfx::SetOverlayHooks(nullptr);
-        CHECK(overlay.prepared);
+        CHECK(overlay.prepared_format == SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM);
         CHECK(rgb != nullptr);
         if (rgb != nullptr)
         {

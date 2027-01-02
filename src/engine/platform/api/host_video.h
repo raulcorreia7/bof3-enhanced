@@ -5,15 +5,20 @@
 namespace platform::gfx
 {
 
+struct OverlayPass
+{
+    CommandBufferHandle commands;
+    TextureFormat format;
+};
+
 class IOverlayHooks
 {
 public:
     virtual ~IOverlayHooks() = default;
 
     virtual void OnInit(WindowHandle window, GpuDeviceHandle device) = 0;
-    virtual void OnPrepare(CommandBufferHandle cmd) = 0;
-
-    [[nodiscard]] virtual bool HasRenderWork() const noexcept { return true; }
+    // Prepare for this pass's color attachment. Return false to skip the pass.
+    [[nodiscard]] virtual bool OnPrepare(OverlayPass pass) = 0;
 
     virtual void OnRender(CommandBufferHandle cmd, RenderPassHandle pass) = 0;
     virtual void OnFrame() = 0;

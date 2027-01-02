@@ -1196,15 +1196,12 @@ void BlitDisplayToSwapchain(FrameCommands cmd, SDL_GPUTexture* swapchain,
     DrawPresentPass(cmd, swapchain, target_fmt, src.tex, src_rect, src.tex_w, src.tex_h, dst_rect);
 }
 
-void RenderSwapchainOverlay(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain)
+void RenderSwapchainOverlay(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain,
+                            SDL_GPUTextureFormat target_fmt)
 {
     IOverlayHooks* hooks = ActiveGPU().overlay_hooks;
-    if (hooks == nullptr)
-    {
-        return;
-    }
-    hooks->OnPrepare(CommandBufferHandle{cmd});
-    if (!hooks->HasRenderWork())
+    if (hooks == nullptr ||
+        !hooks->OnPrepare({CommandBufferHandle{cmd}, static_cast<TextureFormat>(target_fmt)}))
     {
         return;
     }
@@ -1342,7 +1339,7 @@ void PresentToSwapchain(FrameCommands cmd, SDL_GPUTexture* swapchain,
         gpu.res.cmd = next;
         overlay_cmd = next;
     }
-    RenderSwapchainOverlay(overlay_cmd, swapchain);
+    RenderSwapchainOverlay(overlay_cmd, swapchain, target_fmt);
 }
 
 void PreparePausedTargets(const RasterSettings& applied)
