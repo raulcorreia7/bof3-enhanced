@@ -9,6 +9,8 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
+#include <cstring>
 #include <optional>
 
 #if defined(__SANITIZE_ADDRESS__)
@@ -52,6 +54,7 @@ constexpr std::uint8_t kTitleLoadSite = 6;
 constexpr std::uint8_t kLastWorkerSite = 7;
 constexpr std::size_t kStackSize = std::size_t{128U} * 1024U;
 constexpr std::size_t kMainStackSize = std::size_t{1024U} * 1024U;
+constexpr std::size_t kWorkerPoolSlots = 4U;
 
 using ThreadEntryFn = std::int32_t (*)();
 
@@ -68,9 +71,117 @@ struct Fiber
     const void* caller_stack_bottom = nullptr;
     std::size_t caller_stack_size = 0;
 };
+
+struct UContextWorkerPool
+{
+    std::array<std::unique_ptr<Fiber>, kWorkerPoolSlots> free_list{};
+    std::size_t count = 0U;
+
+    std::unique_ptr<Fiber> Acquire(std::size_t stack_size)
+    {
+        if (count > 0U && stack_size == kStackSize)
+        {
+            std::unique_ptr<Fiber> reused = std::move(free_list[--count]);
+            reused->dead = false;
+            reused->caller_fake_stack = nullptr;
+            reused->caller_stack_bottom = nullptr;
+            reused->caller_stack_size = 0U;
+            return reused;
+        }
+        auto fiber = std::make_unique<Fiber>();
+        fiber->stack.resize(stack_size);
+        return fiber;
+    }
+
+    void Release(std::unique_ptr<Fiber> fiber) noexcept
+    {
+        if (!fiber)
+        {
+            return;
+        }
+        if (fiber->stack.size() == kStackSize && count < kWorkerPoolSlots)
+        {
+            free_list[count++] = std::move(fiber);
+        }
+    }
+
+    void ReleaseAll() noexcept
+    {
+        free_list = {};
+        count = 0U;
+    }
+};
 #endif
 
 #if !PSX_KERNEL_USE_UCONTEXT
+// Pre-allocated 4-slot worker coroutine memory pool: eliminates calloc/free/mmap churn
+// across repeated PS1 OpenTh()/CloseTh() cycles while keeping ShutdownKernel() leak-free.
+struct WorkerCoroPool
+{
+    struct Slot
+    {
+        void* mem = nullptr;
+        std::size_t size = 0U;
+        bool in_use = false;
+    };
+
+    std::array<Slot, kWorkerPoolSlots> slots{};
+
+    void* Alloc(std::size_t size) noexcept
+    {
+        Slot* empty_slot = nullptr;
+        for (Slot& slot : slots)
+        {
+            if (slot.in_use)
+            {
+                continue;
+            }
+            if (slot.mem != nullptr && slot.size == size)
+            {
+                slot.in_use = true;
+                std::memset(slot.mem, 0, sizeof(mco_coro));
+                return slot.mem;
+            }
+            if (slot.mem == nullptr && empty_slot == nullptr)
+            {
+                empty_slot = &slot;
+            }
+        }
+        void* mem = std::calloc(1U, size);
+        if (mem != nullptr && empty_slot != nullptr)
+        {
+            *empty_slot = Slot{mem, size, true};
+        }
+        return mem;
+    }
+
+    void Dealloc(void* ptr) noexcept
+    {
+        if (ptr == nullptr)
+        {
+            return;
+        }
+        for (Slot& slot : slots)
+        {
+            if (slot.mem == ptr)
+            {
+                slot.in_use = false;
+                return;
+            }
+        }
+        std::free(ptr);
+    }
+
+    void ReleaseAll() noexcept
+    {
+        for (Slot& slot : slots)
+        {
+            std::free(slot.mem);
+            slot = {};
+        }
+    }
+};
+
 struct McoCoroDeleter
 {
     void operator()(mco_coro* coro) const noexcept
@@ -92,11 +203,14 @@ struct KernelState
     std::array<bool, kMaxThreads> entry_returns_int{};
 #if PSX_KERNEL_USE_UCONTEXT
     std::array<std::unique_ptr<Fiber>, kMaxThreads> coro{};
+    UContextWorkerPool worker_pool{};
     Fiber* active_fiber = nullptr;
 #else
     std::array<UniqueCoro, kMaxThreads> coro{};
+    WorkerCoroPool worker_pool{};
 #endif
     std::array<bool, kMaxThreads> open{};
+    std::array<bool, kMaxThreads> pending_retire{};
     psx::ResumeSites resume_sites{};
     int current = 0;
     int next = 0;
@@ -139,15 +253,30 @@ void FiberTrampoline(int index)
     setcontext(&fiber.caller_ctx);
 }
 
+void DestroyFiber(std::size_t slot)
+{
+    s_kernel.pending_retire[slot] = false;
+    if (slot == 0U)
+    {
+        s_kernel.coro[slot].reset();
+    }
+    else
+    {
+        s_kernel.worker_pool.Release(std::move(s_kernel.coro[slot]));
+    }
+}
+
 bool CreateFiber(int index, std::size_t stack_size)
 {
     const auto slot = static_cast<std::size_t>(index);
-    auto fiber = std::make_unique<Fiber>();
-    fiber->stack.resize(stack_size);
+    s_kernel.pending_retire[slot] = false;
+    DestroyFiber(slot);
+    auto fiber = s_kernel.worker_pool.Acquire(stack_size);
     fiber->fn = RunThreadBody;
     fiber->index = index;
     if (getcontext(&fiber->ctx) != 0)
     {
+        s_kernel.worker_pool.Release(std::move(fiber));
         return false;
     }
     fiber->ctx.uc_stack.ss_sp = fiber->stack.data();
@@ -156,11 +285,6 @@ bool CreateFiber(int index, std::size_t stack_size)
     makecontext(&fiber->ctx, reinterpret_cast<void (*)()>(FiberTrampoline), 1, index);
     s_kernel.coro[slot] = std::move(fiber);
     return true;
-}
-
-void DestroyFiber(std::size_t slot)
-{
-    s_kernel.coro[slot].reset();
 }
 
 void ResumeActiveFiber(std::size_t slot)
@@ -203,9 +327,18 @@ void MinicoroEntry(mco_coro* co)
 bool CreateFiber(int index, std::size_t stack_size)
 {
     const auto slot = static_cast<std::size_t>(index);
+    s_kernel.pending_retire[slot] = false;
     s_kernel.coro[slot].reset();
     mco_desc desc = mco_desc_init(MinicoroEntry, stack_size);
     desc.user_data = reinterpret_cast<void*>(static_cast<std::intptr_t>(index));
+    if (index > 0)
+    {
+        desc.alloc_cb = +[](std::size_t size, void* data) noexcept
+        { return static_cast<WorkerCoroPool*>(data)->Alloc(size); };
+        desc.dealloc_cb = +[](void* ptr, std::size_t, void* data) noexcept
+        { static_cast<WorkerCoroPool*>(data)->Dealloc(ptr); };
+        desc.allocator_data = &s_kernel.worker_pool;
+    }
     mco_coro* raw = nullptr;
     if (mco_create(&raw, &desc) != MCO_SUCCESS)
     {
@@ -217,6 +350,7 @@ bool CreateFiber(int index, std::size_t stack_size)
 
 void DestroyFiber(std::size_t slot)
 {
+    s_kernel.pending_retire[slot] = false;
     s_kernel.coro[slot].reset();
 }
 
@@ -235,6 +369,18 @@ bool IsMainFiberDead()
     return mco_status(s_kernel.coro[0].get()) == MCO_DEAD;
 }
 #endif
+
+void ReclaimRetiredWorkers() noexcept
+{
+    for (std::size_t i = 1U; i < s_kernel.coro.size(); ++i)
+    {
+        if (s_kernel.coro[i] != nullptr && (s_kernel.pending_retire[i] || !s_kernel.open[i]))
+        {
+            DestroyFiber(i);
+            s_kernel.entry[i] = nullptr;
+        }
+    }
+}
 
 void SwitchTo(int index)
 {
@@ -268,8 +414,10 @@ void ShutdownKernel()
     {
         DestroyFiber(i);
         s_kernel.open[i] = false;
+        s_kernel.pending_retire[i] = false;
         s_kernel.entry[i] = nullptr;
     }
+    s_kernel.worker_pool.ReleaseAll();
 #if PSX_KERNEL_USE_UCONTEXT
     s_kernel.active_fiber = nullptr;
 #endif
@@ -289,6 +437,7 @@ bool ResumeGame()
         const auto slot = static_cast<std::size_t>(s_kernel.current);
         s_kernel.resume_sites[slot] = 0;
         ResumeActiveFiber(slot);
+        ReclaimRetiredWorkers();
         if (IsMainFiberDead())
         {
             return false;
@@ -512,6 +661,16 @@ extern "C"
         }
         s_kernel.open[index] = false;
         s_kernel.resume_sites[index] = 0;
+        s_kernel.entry[index] = nullptr;
+        if (static_cast<int>(index) == s_kernel.current)
+        {
+            // Cannot destroy the currently executing fiber stack; reclaim after returning to host.
+            s_kernel.pending_retire[index] = true;
+        }
+        else
+        {
+            DestroyFiber(index);
+        }
         return 1;
     }
 

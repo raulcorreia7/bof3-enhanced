@@ -12,6 +12,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstring>
 #include <functional>
 #include <string>
 #include <string_view>
@@ -312,20 +313,49 @@ float FitLabelSize(const Canvas& c, std::string_view text, float size, float max
     return size * std::max(kMinLabelScale, ratio);
 }
 
-std::string_view FitUITextInto(std::string& scratch, const Canvas& c, std::string_view text,
-                               float size, float max_w, const ui::UITheme& theme, bool bold)
+namespace
 {
+struct FitPrefixResult
+{
+    bool fits = true;
+    bool empty = false;
+    std::size_t best_prefix = 0U;
+};
+
+[[nodiscard]] FitPrefixResult ComputeFitPrefix(const Canvas& c, std::string_view text, float size,
+                                               float max_w, const ui::UITheme& theme, bool bold)
+{
+    constexpr float kSlack = 0.5F;
+    constexpr std::string_view kEllipsis = "...";
     if (!theme.HasGameFont())
     {
         if (c.Measure(text, size, bold).x <= max_w)
         {
-            return text;
+            return {.fits = true};
         }
-        scratch = c.Fit(text, size, max_w, bold);
-        return scratch;
+        const float ellipsis_w = c.Measure(kEllipsis, size, bold).x;
+        if (ellipsis_w > max_w)
+        {
+            return {.fits = false, .empty = true};
+        }
+        std::size_t best = 0U;
+        std::size_t pos = 0U;
+        while (pos < text.size())
+        {
+            const std::size_t next_start = pos;
+            (void)core::string::NextUTF8Codepoint(text, pos);
+            if (c.Measure(text.substr(0U, pos), size, bold).x + ellipsis_w <= max_w)
+            {
+                best = pos;
+            }
+            else
+            {
+                best = next_start == 0U ? 0U : best;
+                break;
+            }
+        }
+        return {.fits = false, .empty = false, .best_prefix = best};
     }
-    constexpr float kSlack = 0.5F;
-    constexpr std::string_view kEllipsis = "...";
     const int scale = GameFontScale(c, size);
     const auto sf = static_cast<float>(scale);
     const float height = kGlyphBaseH * sf;
@@ -369,17 +399,66 @@ std::string_view FitUITextInto(std::string& scratch, const Canvas& c, std::strin
     }
     if (std::max(prev_max_w, line_w) <= max_w + kSlack)
     {
-        return text;
+        return {.fits = true};
     }
     if (ellipsis_w > max_w)
+    {
+        return {.fits = false, .empty = true};
+    }
+    return {.fits = false, .empty = false, .best_prefix = best_prefix};
+}
+} // namespace
+
+std::string_view FitUITextInto(std::string& scratch, const Canvas& c, std::string_view text,
+                               float size, float max_w, const ui::UITheme& theme, bool bold)
+{
+    constexpr std::string_view kEllipsis = "...";
+    if (!theme.HasGameFont())
+    {
+        if (c.Measure(text, size, bold).x <= max_w)
+        {
+            return text;
+        }
+        scratch = c.Fit(text, size, max_w, bold);
+        return scratch;
+    }
+    const FitPrefixResult fit = ComputeFitPrefix(c, text, size, max_w, theme, bold);
+    if (fit.fits)
+    {
+        return text;
+    }
+    if (fit.empty)
     {
         return {};
     }
     scratch.clear();
-    scratch.reserve(best_prefix + kEllipsis.size());
-    scratch.append(text.substr(0U, best_prefix));
+    scratch.reserve(fit.best_prefix + kEllipsis.size());
+    scratch.append(text.substr(0U, fit.best_prefix));
     scratch.append(kEllipsis);
     return scratch;
+}
+
+std::string_view FitUITextInto(std::span<char> scratch, const Canvas& c, std::string_view text,
+                               float size, float max_w, const ui::UITheme& theme, bool bold)
+{
+    constexpr std::string_view kEllipsis = "...";
+    const FitPrefixResult fit = ComputeFitPrefix(c, text, size, max_w, theme, bold);
+    if (fit.fits)
+    {
+        return text;
+    }
+    if (fit.empty || scratch.size() < kEllipsis.size())
+    {
+        return {};
+    }
+    const std::size_t max_prefix = scratch.size() - kEllipsis.size();
+    const std::size_t prefix_len = std::min(fit.best_prefix, max_prefix);
+    if (prefix_len > 0U)
+    {
+        std::memcpy(scratch.data(), text.data(), prefix_len);
+    }
+    std::memcpy(scratch.data() + prefix_len, kEllipsis.data(), kEllipsis.size());
+    return {scratch.data(), prefix_len + kEllipsis.size()};
 }
 
 std::string FitUIText(const Canvas& c, std::string_view text, float size, float max_w,

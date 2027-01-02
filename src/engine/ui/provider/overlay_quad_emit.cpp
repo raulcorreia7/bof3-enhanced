@@ -80,7 +80,8 @@ void OverlayTextureCache::Clear(Backend& backend) noexcept
 
 TextureHandle OverlayTextureCache::Resolve(Backend& backend, const OverlayTexture& tex)
 {
-    if (tex.id == 0U || tex.width <= 0 || tex.height <= 0 || tex.rgba.empty())
+    const std::span<const std::uint8_t> pixels = tex.RgbaBytes();
+    if (tex.id == 0U || tex.width <= 0 || tex.height <= 0 || pixels.empty())
     {
         return kInvalidTexture;
     }
@@ -101,12 +102,12 @@ TextureHandle OverlayTextureCache::Resolve(Backend& backend, const OverlayTextur
         {
             backend.DestroyTexture(entry.handle);
         }
-        entry.handle = backend.CreateTextureRgba8(tex.width, tex.height, tex.rgba, filter, wrap);
+        entry.handle = backend.CreateTextureRgba8(tex.width, tex.height, pixels, filter, wrap);
         entry.revision = tex.revision;
         return entry.handle;
     }
     const TextureHandle handle =
-        backend.CreateTextureRgba8(tex.width, tex.height, tex.rgba, filter, wrap);
+        backend.CreateTextureRgba8(tex.width, tex.height, pixels, filter, wrap);
     if (handle != kInvalidTexture)
     {
         m_entries.push_back(Entry{
@@ -146,8 +147,12 @@ void EmitOverlayFrameToBackend(const OverlayFrameOutput& overlay_frame, Backend&
     const float safe_dp = ClampDpRatio(dp_ratio);
     const float inv_dp = 1.0F / safe_dp;
     tex_cache.PruneMissing(backend, overlay_frame);
-    std::vector<std::pair<std::uint64_t, TextureHandle>> resolved_textures;
-    resolved_textures.reserve(overlay_frame.textures.size());
+    auto& resolved_textures = tex_cache.ResolvedScratch();
+    resolved_textures.clear();
+    if (resolved_textures.capacity() < overlay_frame.textures.size())
+    {
+        resolved_textures.reserve(overlay_frame.textures.size());
+    }
     for (const OverlayTexture& tex : overlay_frame.textures)
     {
         resolved_textures.emplace_back(tex.id, tex_cache.Resolve(backend, tex));
@@ -165,8 +170,7 @@ void EmitOverlayFrameToBackend(const OverlayFrameOutput& overlay_frame, Backend&
         return kInvalidTexture;
     };
 
-    std::vector<DrawVertex> verts;
-    std::vector<std::uint32_t> indices;
+    auto& verts = tex_cache.VertexScratch();
     const auto vw = static_cast<float>(platform_width);
     const auto vh = static_cast<float>(platform_height);
 
@@ -204,7 +208,10 @@ void EmitOverlayFrameToBackend(const OverlayFrameOutput& overlay_frame, Backend&
         }
 
         verts.clear();
-        verts.reserve(cmd.vertex_count);
+        if (verts.capacity() < cmd.vertex_count)
+        {
+            verts.reserve(cmd.vertex_count);
+        }
         for (std::size_t i = 0U; i < cmd.vertex_count; ++i)
         {
             const OverlayVertex& src = overlay_frame.vertices[cmd.vertex_offset + i];
@@ -216,12 +223,11 @@ void EmitOverlayFrameToBackend(const OverlayFrameOutput& overlay_frame, Backend&
                 .col = Rgba32(src.r, src.g, src.b, src.a),
             });
         }
-        indices.assign(overlay_frame.indices.begin() +
-                           static_cast<std::ptrdiff_t>(cmd.index_offset),
-                       overlay_frame.indices.begin() +
-                           static_cast<std::ptrdiff_t>(cmd.index_offset + cmd.index_count));
+        const std::span<const std::uint32_t> cmd_indices =
+            std::span<const std::uint32_t>(overlay_frame.indices)
+                .subspan(cmd.index_offset, cmd.index_count);
         const TextureHandle tex = cmd.texture_id != 0U ? find_tex(cmd.texture_id) : kInvalidTexture;
-        backend.AddIndexedTriangles(verts, indices, tex,
+        backend.AddIndexedTriangles(verts, cmd_indices, tex,
                                     platform::gfx::UI2dBlendMode::Premultiplied);
 
         if (clipped)

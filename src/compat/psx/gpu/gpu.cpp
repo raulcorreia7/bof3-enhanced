@@ -617,10 +617,48 @@ psx::VideoDisplayMode BuildDisplayMode(const DISPENV& env, int video_mode) noexc
     return mode;
 }
 
-void UpdateDrawBucketForNode(psx::IVideo* video, const void* cur,
-                             const psx::OrderingTableBuckets& buckets, psx::DrawBucket& current)
+struct OrderingBucketIndex
 {
-    if (!buckets.valid)
+    psx::OrderingTableBuckets buckets{};
+    std::uintptr_t min_head = 0U;
+    std::uintptr_t span = 0U;
+    bool has_range = false;
+
+    void BuildRange() noexcept
+    {
+        if (!buckets.valid)
+        {
+            return;
+        }
+        std::uintptr_t lo = std::numeric_limits<std::uintptr_t>::max();
+        std::uintptr_t hi = 0U;
+        for (const void* head : buckets.heads)
+        {
+            if (head != nullptr)
+            {
+                const auto addr = reinterpret_cast<std::uintptr_t>(head);
+                lo = std::min(lo, addr);
+                hi = std::max(hi, addr);
+            }
+        }
+        if (lo <= hi)
+        {
+            min_head = lo;
+            span = hi - lo;
+            has_range = true;
+        }
+    }
+};
+
+void UpdateDrawBucketForNode(psx::IVideo* video, const void* cur, const OrderingBucketIndex& index,
+                             psx::DrawBucket& current)
+{
+    if (!index.has_range)
+    {
+        return;
+    }
+    // Single unsigned range check rejects >99% of non-header OT packets in O(1).
+    if ((reinterpret_cast<std::uintptr_t>(cur) - index.min_head) > index.span)
     {
         return;
     }
@@ -628,7 +666,7 @@ void UpdateDrawBucketForNode(psx::IVideo* video, const void* cur,
     const auto idx_start = current == psx::DrawBucket::Unknown
                                ? static_cast<int>(psx::kDrawBucketCount) - 1
                                : static_cast<int>(current) - 1;
-    if (idx_start >= 0 && cur == buckets.heads[static_cast<std::size_t>(idx_start)])
+    if (idx_start >= 0 && cur == index.buckets.heads[static_cast<std::size_t>(idx_start)])
     {
         current = static_cast<psx::DrawBucket>(idx_start);
         video->SetDrawBucket(current);
@@ -636,7 +674,7 @@ void UpdateDrawBucketForNode(psx::IVideo* video, const void* cur,
     }
     for (int i = static_cast<int>(psx::kDrawBucketCount) - 1; i >= 0; --i)
     {
-        if (cur == buckets.heads[static_cast<std::size_t>(i)])
+        if (cur == index.buckets.heads[static_cast<std::size_t>(i)])
         {
             const auto next = static_cast<psx::DrawBucket>(i);
             if (next != current)
@@ -650,10 +688,10 @@ void UpdateDrawBucketForNode(psx::IVideo* video, const void* cur,
 }
 
 void AdvanceOrderingNode(psx::IVideo* video, void* cur, const void* world_end, const void* begin,
-                         const void* end, const psx::OrderingTableBuckets& buckets,
-                         psx::DrawBucket& bucket, bool& clipped, bool& saw_overlay)
+                         const void* end, const OrderingBucketIndex& index, psx::DrawBucket& bucket,
+                         bool& clipped, bool& saw_overlay)
 {
-    UpdateDrawBucketForNode(video, cur, buckets, bucket);
+    UpdateDrawBucketForNode(video, cur, index, bucket);
     if (cur == world_end)
     {
         saw_overlay = true;
@@ -698,10 +736,11 @@ void DispatchOrderingTable(psx::IVideo* video, void* root, const void* begin, co
         video->SetSceneLayer(world_end ? psx::SceneLayer::World : psx::SceneLayer::Inactive,
                              environment);
     }
-    psx::OrderingTableBuckets buckets{};
+    OrderingBucketIndex bucket_index{};
     if (video != nullptr && s_ot_buckets != nullptr)
     {
-        buckets.valid = s_ot_buckets(root, &buckets);
+        bucket_index.buckets.valid = s_ot_buckets(root, &bucket_index.buckets);
+        bucket_index.BuildRange();
     }
     psx::DrawBucket bucket = psx::DrawBucket::Unknown;
     bool clipped = false;
@@ -709,7 +748,7 @@ void DispatchOrderingTable(psx::IVideo* video, void* root, const void* begin, co
     void* cur = root;
     for (std::uint32_t n = 0; cur != nullptr && n < kMaxPackets; ++n)
     {
-        AdvanceOrderingNode(video, cur, world_end, begin, end, buckets, bucket, clipped,
+        AdvanceOrderingNode(video, cur, world_end, begin, end, bucket_index, bucket, clipped,
                             saw_overlay);
         const std::uint64_t tag = GPULoadTag(cur);
         const auto len = static_cast<std::uint32_t>(tag >> kGPULenShift);

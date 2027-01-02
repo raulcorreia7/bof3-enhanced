@@ -3,6 +3,8 @@
 #include "engine/ui/toolkit/draw_backend.h"
 #include "sdk/runtime/mod_ui.h"
 
+#include <array>
+#include <cstddef>
 #include <span>
 #include <string>
 #include <string_view>
@@ -144,15 +146,18 @@ enum class Anchor : unsigned char
 class Placer
 {
 public:
-    explicit Placer(const Rect& bounds, float gap) : m_bounds(bounds), m_gap(gap) {}
+    static constexpr std::size_t kMaxPlaced = 32U;
+
+    explicit Placer(const Rect& bounds, float gap) noexcept : m_bounds(bounds), m_gap(gap) {}
 
     [[nodiscard]] Rect Place(Anchor anchor, Vec2 size, float margin,
-                             std::span<const Rect> avoid = {});
+                             std::span<const Rect> avoid = {}) noexcept;
 
 private:
     Rect m_bounds;
     float m_gap;
-    std::vector<Rect> m_placed;
+    std::array<Rect, kMaxPlaced> m_placed{};
+    std::size_t m_count = 0U;
 };
 
 } // namespace ui

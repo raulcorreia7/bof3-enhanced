@@ -276,32 +276,30 @@ bool ReadSectorPayload(psx::IDiscSource& disc, std::uint32_t lba,
     return true;
 }
 
-bool ReadEntryBytes(psx::IDiscSource& disc, const ParsedEntry& entry, bool sector_aligned,
-                    std::vector<std::uint8_t>& out)
+struct PayloadSlice
 {
-    constexpr std::uint32_t kMaxEmiEntryBytes = 4U * 1024U * 1024U;
-    if (entry.size > kMaxEmiEntryBytes)
+    std::size_t offset = 0U;
+    std::size_t size = 0U;
+};
+
+struct PayloadSlab
+{
+    std::vector<std::uint8_t> bytes;
+    std::vector<PayloadSlice> slices;
+
+    [[nodiscard]] std::span<const std::uint8_t> At(std::size_t idx) const noexcept
     {
-        return false;
+        const PayloadSlice s = slices[idx];
+        return std::span<const std::uint8_t>(bytes).subspan(s.offset, s.size);
     }
+};
+
+std::size_t EntryPayloadBytes(const ParsedEntry& entry, bool sector_aligned) noexcept
+{
     const std::uint64_t sector_count =
         (static_cast<std::uint64_t>(entry.size) + (psx::kSectorSize - 1U)) / psx::kSectorSize;
-    const std::size_t total_bytes =
-        sector_aligned ? (static_cast<std::size_t>(sector_count) * psx::kSectorSize) : entry.size;
-    out.resize(total_bytes);
-    std::array<std::uint8_t, psx::kRawSectorSize> raw{};
-    for (std::uint64_t s = 0U; s < sector_count; ++s)
-    {
-        const std::size_t off = static_cast<std::size_t>(s) * psx::kSectorSize;
-        const std::size_t remaining = total_bytes - off;
-        const std::size_t copy_bytes = std::min<std::size_t>(psx::kSectorSize, remaining);
-        if (!ReadSectorPayload(disc, entry.start_lba + static_cast<std::uint32_t>(s), raw,
-                               std::span<std::uint8_t>(out).subspan(off, copy_bytes), copy_bytes))
-        {
-            return false;
-        }
-    }
-    return true;
+    return sector_aligned ? (static_cast<std::size_t>(sector_count) * psx::kSectorSize)
+                          : entry.size;
 }
 
 bool ParseAndValidateToc(std::span<const std::uint8_t> toc_sector, std::uint32_t archive_lba,
@@ -385,32 +383,47 @@ bool HasValidLz77Header(std::span<const std::uint8_t> bytes) noexcept
 }
 
 bool PrefetchAndValidateEntries(psx::IDiscSource& disc, std::span<const ParsedEntry> entries,
-                                std::vector<std::vector<std::uint8_t>>& payloads)
+                                PayloadSlab& slab)
 {
-    payloads.clear();
-    payloads.reserve(entries.size());
+    constexpr std::uint32_t kMaxEmiEntryBytes = 4U * 1024U * 1024U;
+    slab.bytes.clear();
+    slab.slices.clear();
+    slab.slices.reserve(entries.size());
+
+    std::size_t total_slab_bytes = 0U;
+    std::size_t active_entries = 0U;
     for (const ParsedEntry& entry : entries)
     {
         if ((g_EmiStreamFlags & kAudioOnlyFlag) != 0U && entry.type < EMI_ENTRY_VAB_HEADER)
         {
             break;
         }
-        if (!IsValidEntryDestination(entry))
+        if (entry.size > kMaxEmiEntryBytes || !IsValidEntryDestination(entry))
         {
             return false;
         }
         const bool sector_aligned =
             entry.type == EMI_ENTRY_GRAPHICS || entry.type == EMI_ENTRY_VAB_BODY;
-        std::vector<std::uint8_t> bytes;
-        if (!ReadEntryBytes(disc, entry, sector_aligned, bytes))
+        const std::size_t entry_bytes = EntryPayloadBytes(entry, sector_aligned);
+        slab.slices.push_back(PayloadSlice{total_slab_bytes, entry_bytes});
+        total_slab_bytes += entry_bytes;
+        ++active_entries;
+    }
+
+    slab.bytes.resize(total_slab_bytes);
+    for (std::size_t i = 0U; i < active_entries; ++i)
+    {
+        const ParsedEntry& entry = entries[i];
+        const PayloadSlice slice = slab.slices[i];
+        const std::span<std::uint8_t> dst(slab.bytes.data() + slice.offset, slice.size);
+        if (!disc.ReadSectorsPayload(entry.start_lba, dst))
         {
             return false;
         }
-        if (IsPackedEntry(entry.type) && !HasValidLz77Header(bytes))
+        if (IsPackedEntry(entry.type) && !HasValidLz77Header(dst))
         {
             return false;
         }
-        payloads.push_back(std::move(bytes));
     }
     return true;
 }
@@ -502,6 +515,82 @@ bool ApplyPackedEntry(const ParsedEntry& entry, std::uint32_t archive_lba, std::
     return true;
 }
 
+constexpr std::size_t kTileRowBytes = static_cast<std::size_t>(kVramTileDim) * 2U;
+constexpr std::size_t kMaxCoalesceTiles = 8U;
+using TileStripWords =
+    std::array<std::uint32_t, (kMaxCoalesceTiles * psx::kSectorSize) / sizeof(std::uint32_t)>;
+
+[[nodiscard]] std::pair<std::uint32_t, std::uint32_t>
+GraphicsTileCoords(std::uint8_t vram_type, std::uint8_t step, std::uint8_t row) noexcept
+{
+    const std::uint32_t desc = ((static_cast<std::uint32_t>(step) + vram_type) << kVramTypeShift) |
+                               (static_cast<std::uint32_t>(row) << kVramRowShift);
+    const auto tx = static_cast<std::uint32_t>((desc >> kVramTypeShift) & 0xFFU) << kVramTileShift;
+    const auto ty = static_cast<std::uint32_t>((desc >> kVramRowShift) & kVramTileRowMask)
+                    << kVramTileShift;
+    return {tx, ty};
+}
+
+void UploadGraphicsStrip(std::span<const std::uint8_t> payload, std::size_t sector_offset,
+                         std::size_t run, std::uint32_t base_x, std::uint32_t base_y,
+                         TileStripWords& strip_words)
+{
+    if (run == 1U)
+    {
+        g_EmiUploadRect = {static_cast<std::int16_t>(base_x), static_cast<std::int16_t>(base_y),
+                           kVramTileDim, kVramTileDim};
+        std::memcpy(strip_words.data(), payload.data() + (sector_offset * psx::kSectorSize),
+                    psx::kSectorSize);
+        LoadImage(&g_EmiUploadRect, strip_words.data());
+        return;
+    }
+    auto* const dst_bytes = reinterpret_cast<std::uint8_t*>(strip_words.data());
+    const std::size_t strip_stride = run * kTileRowBytes;
+    for (std::size_t r = 0U; r < static_cast<std::size_t>(kVramTileDim); ++r)
+    {
+        std::uint8_t* dst_row = dst_bytes + (r * strip_stride);
+        for (std::size_t k = 0U; k < run; ++k)
+        {
+            const std::uint8_t* src_row =
+                payload.data() + ((sector_offset + k) * psx::kSectorSize) + (r * kTileRowBytes);
+            std::memcpy(dst_row + (k * kTileRowBytes), src_row, kTileRowBytes);
+        }
+    }
+    RECT strip_rect{
+        static_cast<std::int16_t>(base_x),
+        static_cast<std::int16_t>(base_y),
+        static_cast<std::int16_t>(run * static_cast<std::size_t>(kVramTileDim)),
+        kVramTileDim,
+    };
+    LoadImage(&strip_rect, strip_words.data());
+    g_EmiUploadRect = {
+        static_cast<std::int16_t>(base_x + ((run - 1U) * static_cast<std::size_t>(kVramTileDim))),
+        static_cast<std::int16_t>(base_y), kVramTileDim, kVramTileDim};
+}
+
+std::size_t MeasureGraphicsStripRun(std::uint8_t vram_type, std::uint8_t vram_step,
+                                    std::uint8_t vram_row, std::uint8_t entry_count,
+                                    std::size_t remaining_sectors, std::size_t base_x,
+                                    std::size_t base_y) noexcept
+{
+    const std::size_t max_run =
+        std::min({kMaxCoalesceTiles, remaining_sectors,
+                  static_cast<std::size_t>(entry_count > vram_step ? entry_count - vram_step : 1)});
+    std::size_t run = 1U;
+    while (run < max_run)
+    {
+        const auto [nx, ny] =
+            GraphicsTileCoords(vram_type, static_cast<std::uint8_t>(vram_step + run), vram_row);
+        if (ny != base_y || nx != base_x + (run * static_cast<std::size_t>(kVramTileDim)) ||
+            nx >= kMaxVramTileX)
+        {
+            break;
+        }
+        ++run;
+    }
+    return run;
+}
+
 void ApplyGraphicsEntry(const ParsedEntry& entry, std::span<const std::uint8_t> payload)
 {
     const std::uint32_t packed = entry.load_arg;
@@ -510,27 +599,25 @@ void ApplyGraphicsEntry(const ParsedEntry& entry, std::span<const std::uint8_t> 
     const auto entry_count = static_cast<std::uint8_t>((packed >> kVramCountShift) & kVramTypeMask);
     std::uint8_t vram_step = 0U;
     const std::size_t sector_count = payload.size() / psx::kSectorSize;
-    std::array<std::uint32_t, psx::kSectorSize / sizeof(std::uint32_t)> tile_words{};
-    for (std::size_t s = 0U; s < sector_count; ++s)
+    TileStripWords strip_words{};
+
+    for (std::size_t s = 0U; s < sector_count;)
     {
-        const std::uint8_t dispatch = vram_step++;
-        const std::uint32_t desc =
-            ((static_cast<std::uint32_t>(dispatch) + vram_type) << kVramTypeShift) |
-            (static_cast<std::uint32_t>(vram_row) << kVramRowShift);
-        const auto tile_x = static_cast<std::uint32_t>((desc >> kVramTypeShift) & 0xFFU)
-                            << kVramTileShift;
-        const auto tile_y = static_cast<std::uint32_t>((desc >> kVramRowShift) & kVramTileRowMask)
-                            << kVramTileShift;
-        g_EmiUploadRect.w = kVramTileDim;
-        g_EmiUploadRect.h = kVramTileDim;
-        g_EmiUploadRect.x = static_cast<std::int16_t>(tile_x);
-        g_EmiUploadRect.y = static_cast<std::int16_t>(tile_y);
-        if (tile_x < kMaxVramTileX && tile_y < kMaxVramTileY)
+        const auto [base_x, base_y] = GraphicsTileCoords(vram_type, vram_step, vram_row);
+        std::size_t run = 1U;
+        if (base_x < kMaxVramTileX && base_y < kMaxVramTileY)
         {
-            std::memcpy(tile_words.data(), payload.data() + (s * psx::kSectorSize),
-                        psx::kSectorSize);
-            LoadImage(&g_EmiUploadRect, tile_words.data());
+            run = MeasureGraphicsStripRun(vram_type, vram_step, vram_row, entry_count,
+                                          sector_count - s, base_x, base_y);
+            UploadGraphicsStrip(payload, s, run, base_x, base_y, strip_words);
         }
+        else
+        {
+            g_EmiUploadRect = {static_cast<std::int16_t>(base_x), static_cast<std::int16_t>(base_y),
+                               kVramTileDim, kVramTileDim};
+        }
+        s += run;
+        vram_step = static_cast<std::uint8_t>(vram_step + run);
         if (vram_step >= entry_count)
         {
             vram_step = 0U;
@@ -625,9 +712,7 @@ bool ApplyVabBodyEntry(std::uint32_t slot, std::span<const std::uint8_t> payload
     const short result =
         SsVabTransBodyPartly(const_cast<std::uint8_t*>(payload.data()),
                              static_cast<unsigned long>(payload.size()), bank.vab_id);
-    while (SsVabTransCompleted(SS_IMMEDIATE) == 0)
-    {
-    }
+    (void)SsVabTransCompleted(SS_WAIT_COMPLETED);
     g_EmiVABUploadBusy = 0U;
     if (result == -1)
     {
@@ -815,9 +900,10 @@ bool DecodeLz77Match(std::uint8_t ctrl, const std::uint8_t*& src, const std::uin
     return true;
 }
 
-std::vector<DecodedPackedPayload>
-PredecodePackedPayloads(std::uint32_t archive_lba, std::span<const ParsedEntry> entries,
-                        std::span<const std::vector<std::uint8_t>> payloads, std::uint64_t epoch)
+std::vector<DecodedPackedPayload> PredecodePackedPayloads(std::uint32_t archive_lba,
+                                                          std::span<const ParsedEntry> entries,
+                                                          const PayloadSlab& payloads,
+                                                          std::uint64_t epoch)
 {
     std::vector<DecodedPackedPayload> results;
 
@@ -831,7 +917,7 @@ PredecodePackedPayloads(std::uint32_t archive_lba, std::span<const ParsedEntry> 
 
     std::vector<DecodeJob> jobs;
     const bool use_cache = psx::IsAssetCacheEnabled();
-    for (std::size_t i = 0U; i < payloads.size(); ++i)
+    for (std::size_t i = 0U; i < payloads.slices.size(); ++i)
     {
         const ParsedEntry& entry = entries[i];
         if (!IsPackedEntry(entry.type))
@@ -841,7 +927,7 @@ PredecodePackedPayloads(std::uint32_t archive_lba, std::span<const ParsedEntry> 
         std::uint64_t content_hash = 0U;
         if (use_cache)
         {
-            content_hash = core::hash::Fnv1a64(payloads[i]);
+            content_hash = core::hash::Fnv1a64(payloads.At(i));
             const auto slot = static_cast<std::uint32_t>(i + 1U);
             const CacheKey key{archive_lba, slot, entry.size, content_hash, epoch};
             if (s_cache.Find(key) != nullptr)
@@ -859,7 +945,7 @@ PredecodePackedPayloads(std::uint32_t archive_lba, std::span<const ParsedEntry> 
     {
         return results;
     }
-    results.resize(payloads.size());
+    results.resize(payloads.slices.size());
     core::jobs::SharedTaskPool().ParallelFor(
         jobs.size(), 1U,
         [&](std::size_t job_idx)
@@ -870,7 +956,7 @@ PredecodePackedPayloads(std::uint32_t archive_lba, std::span<const ParsedEntry> 
             out.has_hash = job.has_hash;
             const auto scratch = std::make_unique_for_overwrite<std::uint8_t[]>(job.capacity);
             std::size_t written = 0U;
-            if (bof3::DecodeEmiLz77(payloads[job.index], scratch.get(), job.capacity, &written))
+            if (bof3::DecodeEmiLz77(payloads.At(job.index), scratch.get(), job.capacity, &written))
             {
                 out.bytes.assign(scratch.get(), scratch.get() + written);
                 out.valid = true;
@@ -880,10 +966,10 @@ PredecodePackedPayloads(std::uint32_t archive_lba, std::span<const ParsedEntry> 
 }
 
 bool RunArchiveEntries(std::uint32_t archive_lba, std::span<const ParsedEntry> entries,
-                       std::span<const std::vector<std::uint8_t>> payloads, std::uint64_t epoch,
+                       const PayloadSlab& payloads, std::uint64_t epoch,
                        std::span<DecodedPackedPayload> predecoded)
 {
-    for (std::size_t i = 0U; i < payloads.size(); ++i)
+    for (std::size_t i = 0U; i < payloads.slices.size(); ++i)
     {
         const ParsedEntry& entry = entries[i];
         const auto slot = static_cast<std::uint32_t>(i + 1U);
@@ -897,7 +983,7 @@ bool RunArchiveEntries(std::uint32_t archive_lba, std::span<const ParsedEntry> e
         HOOK_EMI_NEXT_ENTRY(g_EmiRequestedSlotId, static_cast<std::uint8_t>(slot), entry.type,
                             entry.load_arg, entry.first_word, entry.size);
         DecodedPackedPayload* decoded = i < predecoded.size() ? &predecoded[i] : nullptr;
-        if (!DispatchEntry(entry, archive_lba, slot, payloads[i], epoch, decoded))
+        if (!DispatchEntry(entry, archive_lba, slot, payloads.At(i), epoch, decoded))
         {
             return false;
         }
@@ -999,7 +1085,7 @@ extern "C" int Port_FastEmiArchiveLoad(std::uint32_t emi_id)
     std::array<std::uint8_t, psx::kRawSectorSize> raw{};
     std::array<std::uint8_t, psx::kSectorSize> toc_sector{};
     std::vector<ParsedEntry> entries;
-    std::vector<std::vector<std::uint8_t>> payloads;
+    PayloadSlab payloads;
     if (!ReadSectorPayload(*disc, archive_lba, raw, toc_sector, psx::kSectorSize) ||
         !ParseAndValidateToc(toc_sector, archive_lba, entries) ||
         !PrefetchAndValidateEntries(*disc, entries, payloads))

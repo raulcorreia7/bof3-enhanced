@@ -234,7 +234,32 @@ function(bof3_configure_wasm_executable target)
             list(APPEND _opts "--js-library=${_adapter}")
         endif()
         set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${PROJECT_SOURCE_DIR}/web/index.html")
+        # Proven non-yielding hot render, audio DSP, UI, codec, and math paths excluded from
+        # Asyncify unwind/rewind instrumentation (yield points live only in psx::YieldAtVSync,
+        # minicoro fibers, and platform::net HTTP fetch).
+        set(_asyncify_remove
+            "psx::SPU::*"
+            "psx::XaDecoder::*"
+            "psx::AudioRingResampler::*"
+            "psx::PullStudioSamples*"
+            "platform::gfx::*"
+            "platform::audio::*"
+            "platform::input::*"
+            "ui::*"
+            "core::math::*"
+            "core::hash::*"
+            "core::memory::*"
+            "core::string::*"
+            "core::i18n::*"
+            "scaling::*"
+            "bof3::DecodeEmiLz77*"
+            "stbtt_*"
+            "stbi_*"
+            "LZ4_*"
+            "md_*")
+        string(JOIN "," _asyncify_remove_csv ${_asyncify_remove})
         list(APPEND _opts -sFETCH=1 -sFETCH_STREAMING=1 -sASYNCIFY=1 -sASYNCIFY_STACK_SIZE=65536
+            "-sASYNCIFY_REMOVE=[${_asyncify_remove_csv}]"
             -sINITIAL_MEMORY=134217728 -sINVOKE_RUN=0 -sEXIT_RUNTIME=0 -sUSE_WEBGL2=1
             -sFULL_ES3=1 -lidbfs.js -sFORCE_FILESYSTEM=1 "-sDEFAULT_LIBRARY_FUNCS_TO_INCLUDE=$Browser"
             "--shell-file=${PROJECT_SOURCE_DIR}/web/index.html"

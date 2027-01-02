@@ -1653,6 +1653,35 @@ std::uint32_t PackLightColor(const RgbFloat& rgb) noexcept
     const auto cb = static_cast<std::uint32_t>(std::clamp(rgb.b, 0.0F, 1.0F) * 255.0F);
     return (cr << kRedShift) | (cg << kGreenShift) | cb;
 }
+
+std::size_t SelectTopParticleLightsLocked(const WeatherState& st, std::size_t cand_count,
+                                          std::size_t limit, std::span<std::size_t> top) noexcept
+{
+    const auto better = [&st](std::size_t a, std::size_t b) noexcept
+    {
+        return st.light_intensities[a] != st.light_intensities[b]
+                   ? st.light_intensities[a] > st.light_intensities[b]
+                   : st.pool.light_id[a] < st.pool.light_id[b];
+    };
+    // Single-pass O(N) top-K selection (K <= 8) replaces O(N log K) std::partial_sort.
+    std::size_t top_count = 0U;
+    for (std::size_t ci = 0U; ci < cand_count; ++ci)
+    {
+        const std::size_t idx = st.light_candidates[ci];
+        if (top_count == limit && !better(idx, top[top_count - 1U]))
+        {
+            continue;
+        }
+        std::size_t pos = top_count < limit ? top_count++ : (limit - 1U);
+        while (pos > 0U && better(idx, top[pos - 1U]))
+        {
+            top[pos] = top[pos - 1U];
+            --pos;
+        }
+        top[pos] = idx;
+    }
+    return top_count;
+}
 } // namespace
 
 std::size_t FillParticleLights(RenderDynamicLight* out, std::size_t capacity,
@@ -1679,25 +1708,15 @@ std::size_t FillParticleLights(RenderDynamicLight* out, std::size_t capacity,
         return 0U;
     }
     const std::size_t limit = std::min({cand_count, capacity, kMaxWeatherParticleLights});
-    if (cand_count > limit)
-    {
-        std::partial_sort(st.light_candidates.begin(),
-                          st.light_candidates.begin() + static_cast<std::ptrdiff_t>(limit),
-                          st.light_candidates.begin() + static_cast<std::ptrdiff_t>(cand_count),
-                          [&st](std::size_t a, std::size_t b)
-                          {
-                              return st.light_intensities[a] != st.light_intensities[b]
-                                         ? st.light_intensities[a] > st.light_intensities[b]
-                                         : st.pool.light_id[a] < st.pool.light_id[b];
-                          });
-    }
+    std::array<std::size_t, kMaxWeatherParticleLights> top{};
+    const std::size_t top_count = SelectTopParticleLightsLocked(st, cand_count, limit, top);
     constexpr float kMaxEmitterWidth = 12.0F;
     const float logical_w = logical_view_w >= kBaseViewWidth ? logical_view_w : st.logical_view_w;
     const float margin = 0.5F * (logical_w - kBaseViewWidth);
     std::size_t n = 0U;
-    for (std::size_t c = 0U; c < limit; ++c)
+    for (std::size_t c = 0U; c < top_count; ++c)
     {
-        const std::size_t i = st.light_candidates[c];
+        const std::size_t i = top[c];
         const RgbFloat rgb = SampleParticleColor(st.pool, i, ParticleAgeFrac(st.pool, i));
         out[n++] = RenderDynamicLight{
             .id = st.pool.light_id[i],

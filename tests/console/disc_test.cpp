@@ -864,6 +864,73 @@ void CheckVirtualFileBounds()
     CHECK((raw[13] == 0x12 && raw[14] == 0x44));
 }
 
+void VerifyBulkPayloadParity(IDiscSource& disc, std::uint32_t start_lba, std::size_t total_bytes)
+{
+    std::vector<std::uint8_t> expected(total_bytes, 0U);
+    std::array<std::uint8_t, kRawSectorSize> scratch{};
+    std::size_t offset = 0U;
+    std::uint32_t lba = start_lba;
+    while (offset < total_bytes)
+    {
+        const std::span<const std::uint8_t> raw = disc.SectorView(lba++, scratch);
+        CHECK(raw.size() == kRawSectorSize);
+        if (raw.size() != kRawSectorSize)
+        {
+            return;
+        }
+        const std::size_t chunk = std::min<std::size_t>(kSectorSize, total_bytes - offset);
+        std::memcpy(expected.data() + offset, raw.data() + kSectorDataOffset, chunk);
+        offset += chunk;
+    }
+
+    std::vector<std::uint8_t> actual(total_bytes, 0xCCU);
+    CHECK(disc.ReadSectorsPayload(start_lba, actual));
+    CHECK(actual == expected);
+    // Empty span always succeeds without I/O.
+    CHECK(disc.ReadSectorsPayload(start_lba, {}));
+}
+
+void CheckReadSectorsPayloadBulkParity()
+{
+    // Extracted tree source: multi-sector aligned + unaligned tail + out-of-range check.
+    const fs::path tree_root = TempFolder("bof3-bulk-tree");
+    WriteTree(tree_root, true);
+    {
+        auto disc = OpenExtractedTree(tree_root, "SLUS_004.22");
+        CHECK(disc != nullptr);
+        if (disc != nullptr)
+        {
+            const std::array<std::uint32_t, 3> slots = {kStreamLba, kCnfLba, kExeLba};
+            disc->BindSlotLbas(slots);
+            VerifyBulkPayloadParity(*disc, kExeLba, ExeBytes().size());
+            VerifyBulkPayloadParity(*disc, kExeLba, kSectorSize);
+            std::array<std::uint8_t, kSectorSize> bad{};
+            CHECK(!disc->ReadSectorsPayload(kExeLba + 50U, bad));
+        }
+    }
+    fs::remove_all(tree_root);
+
+    // Cue/BIN disc image: multi-sector payload spanning consecutive LBAs + unaligned tail.
+    const fs::path cue_root = TempFolder("bof3-bulk-cue");
+    const fs::path bin = cue_root / "game.bin";
+    const fs::path cue = cue_root / "game.cue";
+    WriteFile(bin, IsoTrack());
+    std::ofstream(cue) << "FILE \"game.bin\" BINARY\n  TRACK 01 MODE2/2352\n";
+    {
+        auto disc = LocateDisc(std::array{cue}, "SLUS_004.22");
+        CHECK(disc != nullptr);
+        if (disc != nullptr)
+        {
+            VerifyBulkPayloadParity(*disc, kVolumeDescriptorLba,
+                                    (std::size_t{4U} * kSectorSize) + 73U);
+            VerifyBulkPayloadParity(*disc, 0U, std::size_t{3U} * kSectorSize);
+            std::array<std::uint8_t, kSectorSize> bad{};
+            CHECK(!disc->ReadSectorsPayload(disc->TotalSectors(), bad));
+        }
+    }
+    fs::remove_all(cue_root);
+}
+
 void TestDiscSources()
 {
     CheckReadFileBounds();
@@ -885,6 +952,7 @@ void TestDiscSources()
     CheckSectorImages();
     CheckInvalidImages();
     CheckBindSlotLbasBounds();
+    CheckReadSectorsPayloadBulkParity();
 }
 } // namespace
 

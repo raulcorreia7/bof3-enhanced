@@ -1,8 +1,13 @@
+#include "../test_util.h"
 #include "engine/core/math/geometry.h"
 #include "engine/core/text/utf8.h"
+#include "engine/diagnostics/metrics.h"
+#include "engine/input/keybindings.h"
+#include "engine/platform/os/os.h"
 #include "engine/ui/provider/game_ui_texture_bridge.h"
 #include "engine/ui/provider/overlay_provider.h"
 #include "engine/ui/provider/overlay_stack.h"
+#include "engine/ui/screens/views.h"
 #include "engine/ui/toolkit/backend.h"
 #include "engine/ui/toolkit/canvas.h"
 #include "engine/ui/toolkit/font_atlas.h"
@@ -12,18 +17,29 @@
 #include "engine/ui/toolkit/skin_atlas.h"
 #include "engine/ui/toolkit/theme.h"
 #include "engine/ui/toolkit/widgets.h"
+#include "sdk/runtime/gameplay.h"
 #include "ui_raster.h"
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <doctest.h>
 #include <limits>
 #include <memory>
+#include <new>
 #include <span>
 #include <string_view>
+
+#if CORE_PLATFORM_WINDOWS
+  #include <malloc.h>
+#endif
+
+BOF3_TEST_DEFINE_ALLOC_COUNTER()
 
 namespace ui_test_suite
 {
@@ -1067,9 +1083,10 @@ void TestOverlayHostSettingsAndResolutionIndependence()
         bool has_nonzero_alpha = false;
         for (const ui::OverlayTexture& tex : host.LastFrame().textures)
         {
-            for (std::size_t i = 3U; i < tex.rgba.size(); i += 4U)
+            const auto pixels = tex.RgbaBytes();
+            for (std::size_t i = 3U; i < pixels.size(); i += 4U)
             {
-                if (tex.rgba[i] != 0U)
+                if (pixels[i] != 0U)
                 {
                     has_nonzero_alpha = true;
                     break;
@@ -1156,6 +1173,98 @@ void TestPremultipliedAlphaBlendingParity()
     cache.Clear(*gui.backend);
 }
 
+void TestSteadyStateHudAndOverlayZeroAlloc()
+{
+    HeadlessGui gui;
+    const ui::UIFrame frame = ui::MakeFrame({1280.0F, 720.0F}, 1.0F, {0.0F, 0.0F, 1280.0F, 720.0F});
+    const ui::UITheme theme = ui::MakeNeutralTheme();
+    const runtime::Keybindings keys = runtime::DefaultKeybindings();
+    ui::RuntimeMetrics metrics{};
+    metrics.summary.display_fps = 60.0F;
+    metrics.summary.avg_ms = 16.6F;
+    runtime::InfoPanel info{};
+    info.line_count = 4U;
+    std::snprintf(info.lines[0], sizeof(info.lines[0]), "Area 024: Dauna Mine");
+    std::snprintf(info.lines[1], sizeof(info.lines[1]), "Camera: 120, 48, 320");
+    std::snprintf(info.lines[2], sizeof(info.lines[2]), "Party: Ryu Nina Garr");
+    std::snprintf(info.lines[3], sizeof(info.lines[3]), "FPS: 60.0  VRAM: 48%%");
+
+    auto hud_cache = ui::MakeHUDDrawCache();
+    ui::HUDScene scene{};
+    scene.level = 2;
+    scene.metrics = &metrics;
+    scene.bindings = &keys;
+    scene.ui_theme = &theme;
+    scene.banner = true;
+    scene.input_display = true;
+    scene.card_save_status = "Saving memory card...";
+    scene.info_panel = &info;
+    scene.cache = hud_cache.get();
+    scene.dragon_tier = 2;
+
+    ui::OverlayTextureCache tex_cache;
+    ui::OverlayFrameOutput ov_frame{};
+    ov_frame.textures.push_back(ui::OverlayTexture{
+        .id = 1U,
+        .width = 64,
+        .height = 64,
+        .revision = 1U,
+        .shared_rgba =
+            std::make_shared<const std::vector<std::uint8_t>>(std::size_t{64U} * 64U * 4U, 200U),
+    });
+    for (int q = 0; q < 64; ++q)
+    {
+        const std::size_t vo = ov_frame.vertices.size();
+        const std::size_t io = ov_frame.indices.size();
+        ov_frame.vertices.push_back({0.0F, 0.0F, 0.0F, 0.0F, 255U, 255U, 255U, 255U});
+        ov_frame.vertices.push_back({32.0F, 0.0F, 1.0F, 0.0F, 255U, 255U, 255U, 255U});
+        ov_frame.vertices.push_back({32.0F, 32.0F, 1.0F, 1.0F, 255U, 255U, 255U, 255U});
+        ov_frame.vertices.push_back({0.0F, 32.0F, 0.0F, 1.0F, 255U, 255U, 255U, 255U});
+        ov_frame.indices.insert(ov_frame.indices.end(), {0U, 1U, 2U, 0U, 2U, 3U});
+        ov_frame.commands.push_back(ui::OverlayDrawCommand{
+            .geometry_id = static_cast<std::uint64_t>(q + 1),
+            .texture_id = 1U,
+            .vertex_offset = vo,
+            .vertex_count = 4U,
+            .index_offset = io,
+            .index_count = 6U,
+        });
+    }
+
+    // Warm up internal scratch and draw-list capacities before enforcing zero steady allocations.
+    for (int i = 0; i < 8; ++i)
+    {
+        gui.backend->BeginFrame(frame.size);
+        const ui::Canvas canvas(gui.backend.get(), frame);
+        ui::DrawHUDScene(canvas, scene);
+        ui::EmitOverlayFrameToBackend(ov_frame, *gui.backend, tex_cache, 1280, 720, 1.0F);
+        gui.backend->EndFrame();
+    }
+
+    constexpr int kSteadyFrames = 120;
+    bof3_test_alloc::g_count.store(0U, std::memory_order_relaxed);
+    bof3_test_alloc::g_enabled.store(true, std::memory_order_release);
+    void* volatile probe = ::operator new(1U);
+    ::operator delete(probe);
+    const std::size_t probe_allocs =
+        bof3_test_alloc::g_count.exchange(0U, std::memory_order_relaxed);
+
+    for (int i = 0; i < kSteadyFrames; ++i)
+    {
+        gui.backend->BeginFrame(frame.size);
+        const ui::Canvas canvas(gui.backend.get(), frame);
+        ui::DrawHUDScene(canvas, scene);
+        ui::EmitOverlayFrameToBackend(ov_frame, *gui.backend, tex_cache, 1280, 720, 1.0F);
+        gui.backend->EndFrame();
+    }
+    bof3_test_alloc::g_enabled.store(false, std::memory_order_release);
+    const std::size_t steady_allocs = bof3_test_alloc::g_count.load(std::memory_order_relaxed);
+
+    CHECK(probe_allocs > 0U);
+    CHECK(steady_allocs == 0U);
+    tex_cache.Clear(*gui.backend);
+}
+
 } // namespace
 } // namespace ui_test_suite
 
@@ -1169,4 +1278,5 @@ TEST_CASE("ui_components_markdown_test: markdown and schema1 theme")
     ui_test_suite::TestGameUiTextureBridgeAndCanonicalSkin();
     ui_test_suite::TestOverlayHostSettingsAndResolutionIndependence();
     ui_test_suite::TestPremultipliedAlphaBlendingParity();
+    ui_test_suite::TestSteadyStateHudAndOverlayZeroAlloc();
 }

@@ -51,7 +51,7 @@ struct StoredTexture
     std::uint64_t revision = 1U;
     bool repeat = false;
     bool pixel_art = false;
-    std::vector<std::uint8_t> rgba;
+    std::shared_ptr<const std::vector<std::uint8_t>> rgba{};
 };
 
 struct GlyphKey
@@ -232,6 +232,7 @@ private:
     std::uint64_t m_next_texture_revision = 1U;
     ankerl::unordered_dense::map<std::uint64_t, StoredGeometry> m_geometries;
     ankerl::unordered_dense::map<std::uint64_t, StoredTexture> m_textures;
+    mutable ankerl::unordered_dense::set<std::uint64_t> m_seen_textures;
 };
 
 class RmlFontBackend final : public Rml::FontEngineInterface

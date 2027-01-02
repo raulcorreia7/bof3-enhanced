@@ -51,10 +51,20 @@ struct OverlayTexture
     std::uint64_t id = 0U;
     std::int32_t width = 0;
     std::int32_t height = 0;
-    std::uint64_t revision = 0U;
+    std::uint64_t revision = 1U;
     bool repeat = false;
     bool pixel_art = false;
-    std::vector<std::uint8_t> rgba; // Premultiplied RGBA8 texels.
+    std::vector<std::uint8_t> rgba{}; // Premultiplied RGBA8 texels (owned fallback for fixtures).
+    std::shared_ptr<const std::vector<std::uint8_t>> shared_rgba{};
+
+    [[nodiscard]] std::span<const std::uint8_t> RgbaBytes() const noexcept
+    {
+        if (shared_rgba != nullptr)
+        {
+            return *shared_rgba;
+        }
+        return rgba;
+    }
 };
 
 struct OverlayDrawCommand
@@ -215,6 +225,13 @@ public:
     [[nodiscard]] TextureHandle Resolve(Backend& backend, const OverlayTexture& tex);
     void PruneMissing(Backend& backend, const OverlayFrameOutput& frame) noexcept;
 
+    [[nodiscard]] std::vector<std::pair<std::uint64_t, TextureHandle>>& ResolvedScratch() noexcept
+    {
+        return m_resolved_scratch;
+    }
+
+    [[nodiscard]] std::vector<DrawVertex>& VertexScratch() noexcept { return m_vertex_scratch; }
+
 private:
     struct Entry
     {
@@ -224,6 +241,8 @@ private:
     };
 
     std::vector<Entry> m_entries;
+    std::vector<std::pair<std::uint64_t, TextureHandle>> m_resolved_scratch;
+    std::vector<DrawVertex> m_vertex_scratch;
 };
 
 // Single concrete overlay host: backed by RmlUi when UI_HAS_RMLUI=1, with a minimal Canvas
