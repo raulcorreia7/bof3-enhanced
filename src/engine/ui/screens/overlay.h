@@ -1,6 +1,6 @@
 #pragma once
-
 #include "engine/ui/screens/ui_module_abi.h"
+#include "sdk/runtime/ui_skin.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -204,6 +204,7 @@ struct OverlayModLookup
 
 struct OverlayModsConfig
 {
+    std::function<const runtime::SkinImages&()> skin_images = {};
     std::function<bool()> script_hud_visible = {};
     std::function<void(const Canvas&)> script_hud = {};
     std::function<std::size_t()> count = {};

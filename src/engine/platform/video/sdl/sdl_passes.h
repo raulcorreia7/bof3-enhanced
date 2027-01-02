@@ -615,6 +615,40 @@ enum class PresentTargetKind : std::uint8_t
     Vram1x = 7,
 };
 
+namespace detail
+{
+[[nodiscard]] GPUTextureHandle
+CreateAndUploadUpscaledTexture(unsigned width, unsigned height,
+                               std::span<const std::uint32_t> pixels);
+}
+
+// Unlike generated textures, page replacements survive scale changes. GPU
+// handles are disposable, but the selected images remain bound until a mod changes.
+struct PageOverrides
+{
+    struct Layer
+    {
+        psx::TextureOverride image;
+        detail::GPUTextureHandle texture;
+    };
+
+    std::vector<Layer> layers;
+    std::uint32_t pages = 0;
+
+    [[nodiscard]] bool Covers(unsigned tpage) const noexcept
+    {
+        return HasOverridePage(pages, tpage);
+    }
+
+    [[nodiscard]] const Layer* Resolve(const detail::GPUVertex& vertex)
+    {
+        return Covers(vertex.tpage) ? ResolveOnPage(vertex) : nullptr;
+    }
+
+private:
+    [[nodiscard]] const Layer* ResolveOnPage(const detail::GPUVertex& vertex);
+};
+
 struct GPUContext : psx::GPURegisters
 {
     std::unique_ptr<ITextureSource> textures;
@@ -624,8 +658,22 @@ struct GPUContext : psx::GPURegisters
     GPUVramTargets targets;
     GPUBatchState batch;
     GPUTexScaleCache tex_cache;
+    PageOverrides overrides;
     GPUPresentConfig present;
     GPUMotionState motion_state;
+
+    void ReleasePageTextures() noexcept
+    {
+        if (overrides.layers.empty())
+        {
+            return;
+        }
+        motion_state.motion.fractional.valid = false;
+        for (auto& layer : overrides.layers)
+        {
+            layer.texture.Reset();
+        }
+    }
 
     [[nodiscard]] bool SceneEffectsEnabled() const noexcept
     {

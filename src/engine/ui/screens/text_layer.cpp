@@ -6,6 +6,7 @@
 #include "engine/ui/screens/internal.h"
 #include "engine/ui/toolkit/canvas.h"
 #include "engine/ui/toolkit/draw_backend.h"
+#include "engine/ui/toolkit/font_atlas.h"
 #include "engine/ui/toolkit/game_font.h"
 #include "engine/ui/toolkit/localization.h"
 #include "sdk/runtime/text_output.h"
@@ -65,6 +66,13 @@ void RenderRun(const ui::Canvas& canvas, const ui::Rect& game_rect, float src_x0
     canvas.GameTextFallback({draw_x, draw_y}, draw_font, fg, text, false);
 }
 } // namespace
+
+runtime::TextOutputApi TextLayer::Api() noexcept
+{
+    const auto face = m_owner.localization.ResolveOutlineFontRegular();
+    m_outline = !m_owner.cfg.host.vanilla && !face.empty() && FontAtlas::ValidateOutlineFont(face);
+    return runtime::MakeTextOutputApi(*this);
+}
 
 bool TextLayer::Contains(std::string_view prefix) const
 {

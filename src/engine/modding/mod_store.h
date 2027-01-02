@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/state_machine.h"
+#include "engine/platform/net/http_client.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -23,8 +24,7 @@ namespace modding
 
 class CatalogProvider;
 
-inline constexpr std::string_view kDefaultModCatalogURL =
-    "https://github.com/raulcorreia7/bof3-mods/releases/latest/download/catalog.toml";
+inline constexpr std::string_view kDefaultModCatalogURL = platform::net::kOfficialModCatalog;
 inline constexpr std::size_t kMaxModCatalogBytes = std::vector<std::byte>{}.max_size();
 inline constexpr std::size_t kMaxModPackBytes = std::vector<std::byte>{}.max_size();
 

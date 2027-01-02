@@ -1,7 +1,10 @@
 #include "engine/media/image_decode.h"
 
+#include "engine/core/math/endian.h"
 #include "engine/core/memory/raii.h"
 
+#include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -71,6 +74,45 @@ bool DimensionsAllowed(std::uint64_t width, std::uint64_t height,
     const std::uint64_t pixels = width * height;
     return pixels <=
            static_cast<std::uint64_t>(std::numeric_limits<std::size_t>::max()) / kRgbaChannels;
+}
+
+constexpr std::array<std::uint8_t, 12> kKtx2Magic{0xAB, 'K',  'T',  'X',  ' ',  '2',
+                                                  '0',  0xBB, 0x0D, 0x0A, 0x1A, 0x0A};
+
+// Read the full resolution level of a 2D RGBA8 KTX2. Compressed formats
+// require a transcoder and must never be treated as raw texels.
+std::optional<DecodedImage> DecodeKtx2(std::span<const std::uint8_t> data,
+                                       const ImageDecodeLimits& limits)
+{
+    constexpr std::size_t header = 80;
+    constexpr std::size_t entry = 24;
+    if (data.size() < header + entry)
+    {
+        return std::nullopt;
+    }
+    const auto u32 = [&](std::size_t pos) { return core::endian::ReadLe32(data.data() + pos); };
+    constexpr unsigned rgba8 = 37;
+    constexpr unsigned srgb8 = 43;
+    const auto w = u32(20);
+    const auto h = u32(24);
+    if ((u32(12) != rgba8 && u32(12) != srgb8) || u32(16) != 1 ||
+        !DimensionsAllowed(w, h, limits) || u32(28) != 0 || u32(32) != 0 || u32(36) != 1 ||
+        u32(44) != 0)
+    {
+        return std::nullopt;
+    }
+    const auto levels = std::max(1U, u32(40));
+    const auto offset = core::endian::ReadLe64(data.data() + header);
+    const auto size = static_cast<std::size_t>(w) * h * kRgbaChannels;
+    if (levels > (data.size() - header) / entry || offset < header + levels * entry ||
+        offset > data.size() || size > data.size() - offset ||
+        core::endian::ReadLe64(data.data() + header + 8) != size ||
+        core::endian::ReadLe64(data.data() + header + 16) != size)
+    {
+        return std::nullopt;
+    }
+    const auto pixels = data.subspan(static_cast<std::size_t>(offset), size);
+    return DecodedImage{static_cast<int>(w), static_cast<int>(h), {pixels.begin(), pixels.end()}};
 }
 
 #ifdef ENGINE_HAS_WUFFS
@@ -223,6 +265,10 @@ ImageDecoderBackend ActiveImageDecoderBackend() noexcept
 std::optional<DecodedImage> DecodeRgba(std::span<const std::uint8_t> encoded,
                                        const ImageDecodeLimits& limits)
 {
+    if (std::ranges::starts_with(encoded, kKtx2Magic))
+    {
+        return DecodeKtx2(encoded, limits);
+    }
     if (encoded.empty())
     {
         return std::nullopt;

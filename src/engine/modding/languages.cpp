@@ -171,7 +171,7 @@ bool ModManager::ApplyLanguage(int index)
     if (m_localization != nullptr &&
         !m_localization->ApplyLanguage(
             pack.localization, pack.font_hex, tables, pack.localization_tables,
-            runtime::OutlineFontSet{.regular = pack.font_ui_ttf, .bold = pack.font_ui_bold_ttf}))
+            runtime::OutlineFontSet{.regular = pack.ui.fonts.regular, .bold = pack.ui.fonts.bold}))
     {
         return false;
     }

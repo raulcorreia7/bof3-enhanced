@@ -263,7 +263,8 @@ struct ParsedHttpsURL
 bool IsAllowedReleaseURL(std::string_view url) noexcept
 {
     const auto parsed = ParseHttpsURL(url, false);
-    return parsed && IsAllowedHostAndPath(parsed->authority, parsed->path);
+    return url == kOfficialModCatalog ||
+           (parsed && IsAllowedHostAndPath(parsed->authority, parsed->path));
 }
 
 bool IsAllowedUserSourceURL(std::string_view url) noexcept

@@ -225,6 +225,8 @@ bytes = 512
 TEST_CASE("mod_store: url allowlist")
 {
     CHECK(platform::net::IsAllowedModStoreURL(modding::kDefaultModCatalogURL));
+    CHECK(!platform::net::IsAllowedModStoreURL(
+        "https://raw.githubusercontent.com/raulcorreia7/bof3-mods/main/catalog.toml"));
     CHECK(platform::net::IsAllowedReleaseURL(modding::kDefaultModCatalogURL));
     CHECK(platform::net::IsAllowedModStoreURL(
         "https://github.com/raulcorreia7/bof3-mods/releases/download/v0.2.1/second-wind.zip"));

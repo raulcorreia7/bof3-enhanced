@@ -390,6 +390,10 @@ struct PixelFontAtlas
 
     const PackedPixelGlyph* LookupOrPack(char32_t cp, const Localization* localization)
     {
+        if (localization && !localization->ResolveOutlineFontRegular().empty())
+        {
+            return nullptr;
+        }
         if (cp < kAsciiCacheSize)
         {
             const auto idx = static_cast<std::size_t>(cp);

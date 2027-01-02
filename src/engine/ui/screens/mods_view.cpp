@@ -292,34 +292,29 @@ std::string_view PackType(const OverlayModLookup::View& view, std::string_view c
                : "Assets";
 }
 
-bool HasConflict(const OverlayState& ov, const OverlayModLookup::View& view)
+bool DependencyConflict(const OverlayState& ov, const modding::Dependency& dep, bool enabled)
 {
-    if (!view.manifest || !view.pack)
+    const bool incompatible = dep.kind == DependencyKind::Incompatible;
+    for (std::size_t i = 0; i < ov.cfg.mods.count(); ++i)
     {
-        return false;
-    }
-    for (const auto& dep : view.manifest->dependencies)
-    {
-        if (dep.kind != DependencyKind::Required && dep.kind != DependencyKind::Incompatible)
+        const auto* other = ModView(ov, i).pack;
+        if (other && other->id == dep.id)
         {
-            continue;
-        }
-        bool active = false;
-        for (std::size_t i = 0; i < ov.cfg.mods.count(); ++i)
-        {
-            const auto* other = ModView(ov, i).pack;
-            if (other && other->id == dep.id)
-            {
-                active = ov.cfg.mods.enabled(i);
-                break;
-            }
-        }
-        if (active != (dep.kind == DependencyKind::Required))
-        {
-            return true;
+            // Enabling a mod also activates installed prerequisites.
+            return incompatible ? ov.cfg.mods.enabled(i) : enabled && !ov.cfg.mods.enabled(i);
         }
     }
-    return false;
+    return !incompatible;
+}
+
+bool HasConflict(const OverlayState& ov, const OverlayModLookup::View& view, bool enabled)
+{
+    return view.pack && std::ranges::any_of(view.pack->order.dependencies,
+                                            [&](const auto& dep)
+                                            {
+                                                return dep.kind != DependencyKind::Optional &&
+                                                       DependencyConflict(ov, dep, enabled);
+                                            });
 }
 
 void RebuildModIndex(const OverlayState& ov, ModIndex& index)
@@ -1249,7 +1244,8 @@ std::string OverrideSummary(const ModPack& pack, bool on)
     add(!pack.ui_layout.empty(), "UI layout");
     add(!pack.scaling_rules.empty(), "scaling");
     add(!pack.localization.empty(), "language");
-    add(!pack.font_hex.empty() || !pack.font_ui_ttf.empty(), "fonts");
+    add(!pack.font_hex.empty() || !pack.ui.fonts.Empty(), "fonts");
+    add(!pack.ui.images.empty(), "UI skin");
     add(!pack.scripts.empty(), "scripts");
     add(pack.native.has_value(), "native code");
     add(pack.session_media, "media");
@@ -1260,17 +1256,6 @@ std::string OverrideSummary(const ModPack& pack, bool on)
     return (on ? "Overrides " : "Would override ") + targets;
 }
 
-// A bulk change must not silently replace another selected profile, theme or layer.
-bool ReplacesSelection(const ModPack& pack, const ModPack& other)
-{
-    return (!pack.profile.empty() && !other.profile.empty()) ||
-           (!pack.brightmaps.empty() && !other.brightmaps.empty()) ||
-           (!pack.theme.empty() && !other.theme.empty()) ||
-           (!pack.scaling_rules.empty() && !other.scaling_rules.empty()) ||
-           (!pack.localization.empty() && !other.localization.empty()) ||
-           (!pack.ui_layout.empty() && !other.ui_layout.empty());
-}
-
 bool WaitForPack(const OverlayState& ov, std::size_t index, bool enable)
 {
     const auto view = ModView(ov, index);
@@ -1278,7 +1263,7 @@ bool WaitForPack(const OverlayState& ov, std::size_t index, bool enable)
     {
         return false;
     }
-    if (enable && HasConflict(ov, view))
+    if (enable && HasConflict(ov, view, false))
     {
         return true;
     }
@@ -1290,16 +1275,13 @@ bool WaitForPack(const OverlayState& ov, std::size_t index, bool enable)
             continue;
         }
         const auto other = ModView(ov, i);
-        if (enable && other.pack && ReplacesSelection(*view.pack, *other.pack))
+        if (other.pack)
         {
-            return true;
-        }
-        if (other.manifest)
-        {
-            for (const auto& dep : other.manifest->dependencies)
+            for (const auto& dep : other.pack->order.dependencies)
             {
-                if (dep.id == view.pack->id &&
-                    dep.kind == (enable ? DependencyKind::Incompatible : DependencyKind::Required))
+                if (dep.id == view.pack->id && (enable ? dep.kind == DependencyKind::Incompatible
+                                                       : dep.kind == DependencyKind::Required ||
+                                                             dep.kind == DependencyKind::Unordered))
                 {
                     return true;
                 }
@@ -1417,7 +1399,7 @@ PackSwitch DescribeMod(const OverlayState& ov, std::size_t index)
     const bool enabled = ov.cfg.mods.enabled && ov.cfg.mods.enabled(index);
     PackSwitch state{PackType(view, pack ? std::string_view(pack->category) : std::string_view{}),
                      enabled ? PackStatusLabel::Active : PackStatusLabel::Disabled, enabled};
-    if (HasConflict(ov, view))
+    if (HasConflict(ov, view, enabled))
     {
         state.status = PackStatusLabel::Conflict;
     }

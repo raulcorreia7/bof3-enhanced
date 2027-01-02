@@ -81,6 +81,8 @@ public:
 
     [[nodiscard]] std::vector<std::pair<std::size_t, std::size_t>> TakeChanges();
 
+    [[nodiscard]] const runtime::SkinImages& SkinImages() const noexcept;
+
     void ResetSettings(std::size_t index);
     bool Install(std::string_view id, std::span<const std::uint8_t> bytes);
     bool Remove(std::string_view id, runtime::Settings& settings,
@@ -130,13 +132,14 @@ private:
 
     bool Activate(const runtime::Options& options, runtime::Settings& settings,
                   runtime::LaunchOverrides& overrides);
+    bool EnableDependencies(std::size_t index, runtime::Settings& settings,
+                            runtime::LaunchOverrides& overrides);
     [[nodiscard]] bool DependenciesAllow(std::size_t index) const;
     [[nodiscard]] bool
     ReportUnresolved(std::span<const std::pair<std::size_t, bool>> pending) const;
-    bool ConflictsWithActive(const ModPack& pack) const;
     bool LoadNativePlugin(const ModPack& pack);
-    bool Change(std::size_t index, runtime::Settings& settings,
-                runtime::LaunchOverrides& overrides);
+    bool SetEnabled(std::size_t index, bool enabled, runtime::Settings& settings,
+                    runtime::LaunchOverrides& overrides);
     bool SaveSelection() const;
 
     std::shared_ptr<runtime::IModLocalization> m_localization;

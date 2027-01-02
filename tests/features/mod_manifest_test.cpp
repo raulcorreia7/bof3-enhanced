@@ -533,7 +533,7 @@ TEST_CASE("mod_manifest: LoadOrder indexing, tie-breaking, duplicate IDs, and er
     {
         constexpr std::size_t kCount = 256U;
         std::vector<std::string> ids;
-        std::vector<modding::Manifest> manifests(kCount);
+        std::vector<modding::ModOrder> manifests(kCount);
         std::vector<modding::Node> nodes;
         ids.reserve(kCount);
         nodes.reserve(kCount);
@@ -571,14 +571,14 @@ TEST_CASE("mod_manifest: LoadOrder indexing, tie-breaking, duplicate IDs, and er
 
     // Deterministic lexicographical tie-breaking with optional and unordered edges.
     {
-        modding::Manifest m_delta;
+        modding::ModOrder m_delta;
         m_delta.dependencies.push_back({"bravo", modding::DependencyKind::Required});
         m_delta.dependencies.push_back({"alpha", modding::DependencyKind::Optional});
         m_delta.dependencies.push_back({"absent-opt", modding::DependencyKind::Optional});
-        modding::Manifest m_alpha;
-        modding::Manifest m_charlie;
+        modding::ModOrder m_alpha;
+        modding::ModOrder m_charlie;
         m_charlie.dependencies.push_back({"delta", modding::DependencyKind::Unordered});
-        modding::Manifest m_bravo;
+        modding::ModOrder m_bravo;
         const std::array nodes{
             modding::Node{"delta", &m_delta},
             modding::Node{"alpha", &m_alpha},
@@ -595,8 +595,8 @@ TEST_CASE("mod_manifest: LoadOrder indexing, tie-breaking, duplicate IDs, and er
 
     // Duplicate IDs keep first matching index for lookup and smaller index for ties.
     {
-        modding::Manifest empty;
-        modding::Manifest needs_dup;
+        modding::ModOrder empty;
+        modding::ModOrder needs_dup;
         needs_dup.dependencies.push_back({"dup", modding::DependencyKind::Required});
         const std::array nodes{
             modding::Node{"dup", &empty},
@@ -613,7 +613,7 @@ TEST_CASE("mod_manifest: LoadOrder indexing, tie-breaking, duplicate IDs, and er
 
     // Missing unordered, incompatible, self-dependency, and cycle error messages.
     {
-        modding::Manifest missing_unordered;
+        modding::ModOrder missing_unordered;
         missing_unordered.dependencies.push_back({"core", modding::DependencyKind::Unordered});
         const std::array missing_nodes{modding::Node{"solo", &missing_unordered}};
         const auto missing_res = modding::LoadOrder(missing_nodes);
@@ -623,8 +623,8 @@ TEST_CASE("mod_manifest: LoadOrder indexing, tie-breaking, duplicate IDs, and er
             CHECK(missing_res.error() == "solo requires core");
         }
 
-        modding::Manifest empty;
-        modding::Manifest conflict;
+        modding::ModOrder empty;
+        modding::ModOrder conflict;
         conflict.dependencies.push_back({"base", modding::DependencyKind::Incompatible});
         const std::array conflict_nodes{
             modding::Node{"base", &empty},
@@ -637,7 +637,7 @@ TEST_CASE("mod_manifest: LoadOrder indexing, tie-breaking, duplicate IDs, and er
             CHECK(conflict_res.error() == "clash is incompatible with base");
         }
 
-        modding::Manifest self_opt;
+        modding::ModOrder self_opt;
         self_opt.dependencies.push_back({"loop", modding::DependencyKind::Optional});
         const std::array self_nodes{modding::Node{"loop", &self_opt}};
         const auto self_res = modding::LoadOrder(self_nodes);
@@ -647,9 +647,9 @@ TEST_CASE("mod_manifest: LoadOrder indexing, tie-breaking, duplicate IDs, and er
             CHECK(self_res.error() == "Mod dependencies form a cycle");
         }
 
-        modding::Manifest cycle_a;
+        modding::ModOrder cycle_a;
         cycle_a.dependencies.push_back({"b", modding::DependencyKind::Required});
-        modding::Manifest cycle_b;
+        modding::ModOrder cycle_b;
         cycle_b.dependencies.push_back({"a", modding::DependencyKind::Required});
         const std::array cycle_nodes{
             modding::Node{"a", &cycle_a},

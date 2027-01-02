@@ -5,9 +5,11 @@
 #include "engine/ui/provider/overlay_stack.h"
 #include "engine/ui/toolkit/backend.h"
 #include "engine/ui/toolkit/canvas.h"
+#include "engine/ui/toolkit/font_atlas.h"
 #include "engine/ui/toolkit/localization.h"
 #include "engine/ui/toolkit/markdown.h"
 #include "engine/ui/toolkit/mod_theme.h"
+#include "engine/ui/toolkit/skin_atlas.h"
 #include "engine/ui/toolkit/theme.h"
 #include "engine/ui/toolkit/widgets.h"
 #include "ui_raster.h"
@@ -446,6 +448,40 @@ void TestOverlayStackAndNotifications()
     skin.icons8[15] = fill_rect(40, 40, 8, 8, 96U, 148U, 244U, 255U);
     skin.scrollbar_thumb = fill_rect(40, 0, 8, 16, 196U, 188U, 164U, 255U);
     return skin;
+}
+
+void TestLayeredSkin()
+{
+    auto skin = MakeSyntheticBakedSkin();
+    const auto original = skin;
+    using enum runtime::SkinPart;
+    const auto lookup = [](runtime::SkinPart part,
+                           std::size_t index) noexcept -> runtime::SkinRegion
+    {
+        if (part == FontPage)
+        {
+            return {15, 0, 0, 256, 256};
+        }
+        if (part == Icon16)
+        {
+            return {15, static_cast<int>(index) * 16, 0, 16, 16};
+        }
+        return {};
+    };
+    const auto page = std::make_shared<runtime::SkinImage>(
+        FontPage, 0U, 1024, 1024, std::vector<std::uint8_t>(1024U * 1024U * 4U, 93U));
+    const auto icon = std::make_shared<runtime::SkinImage>(
+        Icon16, 0U, 32, 32, std::vector<std::uint8_t>(32U * 32U * 4U, 155U));
+    ui::SkinAtlas::ApplyImages(skin, lookup, {page, icon});
+    CHECK((skin.width == original.width * 4 && skin.height == original.height * 4));
+    CHECK((skin.icons16[0].width == 16 && skin.icons16[0].u1 == original.icons16[0].u1));
+    CHECK(skin.rgba[0] == original.rgba[0]);
+    const auto row = 128U * 256U * 4U;
+    CHECK(skin.rgba[row + 63U * 4U] == 155U);
+    CHECK(skin.rgba[row + 64U * 4U] == 93U);
+    skin = original;
+    ui::SkinAtlas::ApplyImages(skin, lookup, {icon, page});
+    CHECK(skin.rgba[row] == 93U);
 }
 
 void TestGameUiTextureBridgeAndCanonicalSkin()
@@ -1004,6 +1040,20 @@ void TestOverlayHostSettingsAndResolutionIndependence()
         CHECK(cjk_w == 16);
         CHECK(cyr_w == 8);
 
+        // A distinguishable face must replace Latin on a live host, without hiding CJK.
+        constexpr std::string_view probe = "iiiiiiiiWWWWWWWW";
+        const auto initial = host.MeasureTextWidth(probe, 32);
+        const auto custom = ui::FontAtlas::EmbeddedModernBoldTtf();
+        loc.SetModOutlineFonts({.regular = {custom.begin(), custom.end()}, .bold = {}});
+        ui::FontAtlas atlas(&loc);
+        CHECK(atlas.Init());
+        CHECK(atlas.UsingCustomRegularFont());
+        CHECK(atlas.UsingCustomBoldFont());
+        CHECK(host.MeasureTextWidth(probe, 32) != initial);
+        CHECK(host.MeasureTextWidth("\xE9\x81\x8A", 16) == cjk_w);
+        loc.SetModOutlineFonts({});
+        CHECK(host.MeasureTextWidth(probe, 32) == initial);
+
         // Render mixed Latin + CJK + Cyrillic document and confirm non-empty glyph atlas coverage.
         constexpr std::string_view kMixedDoc =
             "<rml><head><style>body{font-family:Modern;font-size:16px;color:#ffffff;}</style>"
@@ -1115,6 +1165,7 @@ TEST_CASE("ui_components_markdown_test: markdown and schema1 theme")
     ui_test_suite::TestSchema1Theme();
     ui_test_suite::TestModernUIThemesLayoutsAndMotion();
     ui_test_suite::TestOverlayStackAndNotifications();
+    ui_test_suite::TestLayeredSkin();
     ui_test_suite::TestGameUiTextureBridgeAndCanonicalSkin();
     ui_test_suite::TestOverlayHostSettingsAndResolutionIndependence();
     ui_test_suite::TestPremultipliedAlphaBlendingParity();

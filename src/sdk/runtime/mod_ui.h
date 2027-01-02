@@ -102,6 +102,7 @@ public:
 
 struct ModUiOps
 {
+    bool (*validate_outline)(std::span<const std::uint8_t>) = nullptr;
     bool (*validate_mod_theme)(std::string_view toml) = nullptr;
     bool (*apply_mod_theme)(std::string_view toml) = nullptr;
     bool (*validate_mod_catalog)(std::string_view data, std::string_view font,

@@ -341,6 +341,82 @@ int MapAsciiToGame8x12Code(char ch) noexcept
     return -1;
 }
 
+// The same logical rectangles drive the disc baker and the GPU's page bindings.
+constexpr int kFontPage = 15;
+constexpr int kFramePage = 30;
+constexpr int kLetterWidth = 8;
+constexpr int kLetterHeight = 12;
+
+runtime::SkinRegion MessageRegion(int code) noexcept
+{
+    constexpr int columns = 31;
+    const int cell = code - '0';
+    return {kFontPage, (cell % columns) * kLetterWidth, 72 + (cell / columns) * kLetterHeight,
+            kLetterWidth, kLetterHeight};
+}
+
+constexpr runtime::SkinRegion kCursorSource{kFontPage, 204, 156, 24, 12};
+
+runtime::SkinRegion SkinSource(runtime::SkinPart part, std::size_t index) noexcept
+{
+    using enum runtime::SkinPart;
+    constexpr std::array symbols{0x7B, 0x7C, 0x7D, 0x7E, 0x84, 0x85, 0x5E, 0x5F};
+    const int slot = static_cast<int>(index);
+    switch (part)
+    {
+    case FontPage:
+        return {kFontPage, 0, 0, 256, 256};
+    case Cursor:
+        return kCursorSource;
+    case Panel:
+        return {kFontPage, 0, 240, 16, 16};
+    case Icon8:
+        if (index < runtime::kSkinIcon8Count)
+        {
+            return {kFontPage, 56 + slot * 8, 248, 8, 8};
+        }
+        break;
+    case Icon16:
+        if (index < 12U)
+        {
+            return {kFontPage, 56 + slot * 16, 232, 16, 16};
+        }
+        if (index < 20U)
+        {
+            return {kFramePage, 120 + (slot - 12) * 16, 208, 16, 16};
+        }
+        if (index == 20U)
+        {
+            return {kFramePage, 168, 240, 16, 16};
+        }
+        break;
+    case Button:
+        if (index < runtime::kSkinPsButtonCount)
+        {
+            return MessageRegion(0x80 + slot);
+        }
+        break;
+    case Symbol:
+        if (index < symbols.size())
+        {
+            return MessageRegion(symbols[index]);
+        }
+        break;
+    case Letter:
+        if (index < runtime::kSkinAsciiCount)
+        {
+            const int code =
+                MapAsciiToGame8x12Code(static_cast<char>(runtime::kSkinAsciiStart + index));
+            if (code >= 0)
+            {
+                return MessageRegion(code);
+            }
+        }
+        break;
+    }
+    return {};
+}
+
 bool FindGlyphInkBounds(const std::vector<std::uint8_t>& atlas, int dx, int dy, int w, int h,
                         int& min_x, int& max_x) noexcept
 {
@@ -405,40 +481,25 @@ void BakePsButtonsAndSymbols(const VRAMPage4bpp& font_page,
                              const std::array<std::uint16_t, kClutColorsPerRow>& clut480,
                              runtime::BakedUISkin& out)
 {
-    constexpr int kMsgCols = 31;
-    constexpr int kGlyphW = 8;
-    constexpr int kGlyphH = 12;
-    constexpr int kMsgBaseY = 72;
-    constexpr int kPsFirstCode = 0x80;
-    constexpr int kPsDstX = 192;
-    constexpr int kPsDstY = 4;
-    constexpr int kPsStepX = 12;
-    constexpr std::array<int, runtime::kSkinPsButtonCount> kPsPals = {2, 1, 6, 5};
-    for (std::size_t i = 0U; i < runtime::kSkinPsButtonCount; ++i)
+    constexpr std::array<int, runtime::kSkinPsButtonCount> palettes = {2, 1, 6, 5};
+    const auto bake = [&](runtime::SkinPart part, std::size_t i, int start, int pal)
     {
-        const int rel = (kPsFirstCode + static_cast<int>(i)) - static_cast<int>('0');
-        const int dx = kPsDstX + (static_cast<int>(i) * kPsStepX);
-        Blit4bppRegion(font_page, (rel % kMsgCols) * kGlyphW,
-                       ((rel / kMsgCols) * kGlyphH) + kMsgBaseY, kGlyphW, kGlyphH, clut480,
-                       kPsPals[i], out.rgba, dx, kPsDstY);
-        out.ps_buttons[i] = MakeUvRect(dx, kPsDstY, kGlyphW, kGlyphH);
+        const auto src = SkinSource(part, i);
+        const int dx = start + static_cast<int>(i) * 12;
+        Blit4bppRegion(font_page, src.x, src.y, src.width, src.height, clut480, pal, out.rgba, dx,
+                       4);
+        return MakeUvRect(dx, 4, src.width, src.height);
+    };
+    for (std::size_t i = 0; i < out.ps_buttons.size(); ++i)
+    {
+        out.ps_buttons[i] = bake(runtime::SkinPart::Button, i, 192, palettes[i]);
     }
-    constexpr int kSymDstX = 248;
-    constexpr std::array<int, runtime::kSkinSymbolCount> kSymCodes = {0x7B, 0x7C, 0x7D, 0x7E,
-                                                                      0x84, 0x85, 0x5E, 0x5F};
-    for (std::size_t i = 0U; i < runtime::kSkinSymbolCount; ++i)
+    for (std::size_t i = 0; i < out.font_symbols.size(); ++i)
     {
-        const int rel = kSymCodes[i] - static_cast<int>('0');
-        const int dx = kSymDstX + (static_cast<int>(i) * kPsStepX);
-        Blit4bppRegion(font_page, (rel % kMsgCols) * kGlyphW,
-                       ((rel / kMsgCols) * kGlyphH) + kMsgBaseY, kGlyphW, kGlyphH, clut480, 0,
-                       out.rgba, dx, kPsDstY);
-        out.font_symbols[i] = MakeUvRect(dx, kPsDstY, kGlyphW, kGlyphH);
+        out.font_symbols[i] = bake(runtime::SkinPart::Symbol, i, 248, 0);
     }
 }
 
-constexpr int kLetterWidth = 8;
-constexpr int kLetterHeight = 12;
 constexpr int kLetterScale = 2;
 
 std::size_t GlyphPixelOffset(int x, int y)
@@ -491,8 +552,6 @@ void BakeFontGlyphs(const VRAMPage4bpp& font_page,
                     runtime::BakedUISkin& out)
 {
     BakePsButtonsAndSymbols(font_page, clut480, out);
-    constexpr int kMsgCols = 31;
-    constexpr int kMsgBaseY = 72;
     constexpr int kScaledWidth = kLetterWidth * kLetterScale;
     constexpr int kScaledHeight = kLetterHeight * kLetterScale;
     constexpr std::array kRows = {64, 90, 168, 194};
@@ -506,18 +565,16 @@ void BakeFontGlyphs(const VRAMPage4bpp& font_page,
         const char ch = static_cast<char>(runtime::kSkinAsciiStart + slot);
         const int dx = kInset + (static_cast<int>(slot % kColumns) * (kScaledWidth + 2));
         const int dy = kRows[slot / kColumns];
-        const int code = MapAsciiToGame8x12Code(ch);
-        if (code < 0 && ch != ' ')
+        const auto src = SkinSource(runtime::SkinPart::Letter, slot);
+        if (src.width == 0 && ch != ' ')
         {
             out.font_ascii[slot] = {{}, 0, 0U, 0U};
             continue;
         }
-        if (code >= 0)
+        if (src.width > 0)
         {
-            const int rel = code - static_cast<int>('0');
-            Blit4bppRegion(font_page, (rel % kMsgCols) * kLetterWidth,
-                           ((rel / kMsgCols) * kLetterHeight) + kMsgBaseY, kLetterWidth,
-                           kLetterHeight, clut480, 0, out.rgba, dx, dy);
+            Blit4bppRegion(font_page, src.x, src.y, src.width, src.height, clut480, 0, out.rgba, dx,
+                           dy);
         }
         auto glyph = MeasureBakedGlyph(out.rgba, dx, dy, kLetterWidth, kLetterHeight, ch);
         ScaleLetter(out.rgba, dx, dy);
@@ -531,8 +588,6 @@ void BakeIcons8(const VRAMPage4bpp& font_page,
                 runtime::BakedUISkin& out)
 {
     constexpr int kIcon8Dim = 8;
-    constexpr int kIcon8SrcBaseX = 56;
-    constexpr int kIcon8SrcY = 248;
     constexpr int kIcon8DstY = 128;
     constexpr int kIcon8StepX = 10;
     constexpr int kIcon8PalDefault = 12;
@@ -546,8 +601,9 @@ void BakeIcons8(const VRAMPage4bpp& font_page,
         const int pal = (id == kAltIconA || id == kAltIconB || id == kAltIconC) ? kIcon8PalAlt
                                                                                 : kIcon8PalDefault;
         const int dx = 4 + (id * kIcon8StepX);
-        Blit4bppRegion(font_page, kIcon8SrcBaseX + (id * kIcon8Dim), kIcon8SrcY, kIcon8Dim,
-                       kIcon8Dim, clut480, pal, out.rgba, dx, kIcon8DstY);
+        const auto src = SkinSource(runtime::SkinPart::Icon8, i);
+        Blit4bppRegion(font_page, src.x, src.y, kIcon8Dim, kIcon8Dim, clut480, pal, out.rgba, dx,
+                       kIcon8DstY);
         out.icons8[i] = MakeUvRect(dx, kIcon8DstY, kIcon8Dim, kIcon8Dim);
     }
 }
@@ -556,40 +612,17 @@ void BakeSingleIcon16(const VRAMPage4bpp& font_page, const VRAMPage4bpp& frame_p
                       const std::array<std::uint16_t, kClutColorsPerRow>& clut480, int slot,
                       int pal, runtime::BakedUISkin& out)
 {
-    constexpr int kIcon16Dim = 16;
-    constexpr int kIcon16DstY = 144;
-    constexpr int kIcon16StepX = 18;
-    constexpr int kFontIcon16Count = 12;
-    constexpr int kFrameIcon16End = 20;
-    constexpr int kFontIcon16SrcX = 56;
-    constexpr int kFontIcon16SrcY = 232;
-    constexpr int kFrameIcon16SrcX = 120;
-    constexpr int kFrameIcon16SrcY = 208;
-    constexpr int kLastIcon16SrcX = 168;
-    constexpr int kLastIcon16SrcY = 240;
-    constexpr int kLastIcon16Dim = 15;
-    const int dx = 4 + (slot * kIcon16StepX);
-    if (slot < kFontIcon16Count)
+    const auto index = static_cast<std::size_t>(slot);
+    auto src = SkinSource(runtime::SkinPart::Icon16, index);
+    if (index == 20U)
     {
-        Blit4bppRegion(font_page, kFontIcon16SrcX + (slot * kIcon16Dim), kFontIcon16SrcY,
-                       kIcon16Dim, kIcon16Dim, clut480, pal, out.rgba, dx, kIcon16DstY);
-        out.icons16[static_cast<std::size_t>(slot)] =
-            MakeUvRect(dx, kIcon16DstY, kIcon16Dim, kIcon16Dim);
-        return;
+        src.width = src.height = 15; // Last frame icon omits the trailing padding.
     }
-    if (slot < kFrameIcon16End)
-    {
-        Blit4bppRegion(frame_page, kFrameIcon16SrcX + ((slot - kFontIcon16Count) * kIcon16Dim),
-                       kFrameIcon16SrcY, kIcon16Dim, kIcon16Dim, clut480, pal, out.rgba, dx,
-                       kIcon16DstY);
-        out.icons16[static_cast<std::size_t>(slot)] =
-            MakeUvRect(dx, kIcon16DstY, kIcon16Dim, kIcon16Dim);
-        return;
-    }
-    Blit4bppRegion(frame_page, kLastIcon16SrcX, kLastIcon16SrcY, kLastIcon16Dim, kLastIcon16Dim,
-                   clut480, pal, out.rgba, dx, kIcon16DstY);
-    out.icons16[static_cast<std::size_t>(slot)] =
-        MakeUvRect(dx, kIcon16DstY, kLastIcon16Dim, kLastIcon16Dim);
+    const int dx = 4 + slot * 18;
+    constexpr int dy = 144;
+    Blit4bppRegion(src.page == kFontPage ? font_page : frame_page, src.x, src.y, src.width,
+                   src.height, clut480, pal, out.rgba, dx, dy);
+    out.icons16[index] = MakeUvRect(dx, dy, src.width, src.height);
 }
 
 void BakeIcons(const VRAMPage4bpp& font_page, const VRAMPage4bpp& frame_page,
@@ -610,7 +643,7 @@ void BakeFontAndSprites(const VRAMPage4bpp& font_page, const VRAMPage4bpp& frame
                         const std::array<std::uint16_t, kClutColorsPerRow>& clut481,
                         runtime::BakedUISkin& out)
 {
-    constexpr int kTileSrcY = 240;
+    const auto tile = SkinSource(runtime::SkinPart::Panel, 0);
     constexpr int kTileDim = 16;
     constexpr int kTileDstX = 49;
     constexpr int kTileDstY = 3;
@@ -621,7 +654,7 @@ void BakeFontAndSprites(const VRAMPage4bpp& font_page, const VRAMPage4bpp& frame
     for (std::size_t st = 0U; st < runtime::kSkinWindowStyleCount; ++st)
     {
         const int dx = kTileDstX + (static_cast<int>(st) * kTileStepX);
-        Blit4bppRegion(font_page, 0, kTileSrcY, kTileDim, kTileDim, clut481,
+        Blit4bppRegion(font_page, tile.x, tile.y, kTileDim, kTileDim, clut481,
                        static_cast<int>(st * 2U), out.rgba, dx, kTileDstY);
         ExtrudeBorder1px(out.rgba, dx, kTileDstY, kTileDim, kTileDim);
         out.panel_tiles[st] = MakeUvRect(dx, kTileDstY, kTileDim, kTileDim);
@@ -630,8 +663,8 @@ void BakeFontAndSprites(const VRAMPage4bpp& font_page, const VRAMPage4bpp& frame
     }
     out.panel_tile = out.panel_tiles[0];
 
-    constexpr int kCursorSrcX = 204;
-    constexpr int kCursorSrcY = 156;
+    constexpr int kCursorSrcX = kCursorSource.x;
+    constexpr int kCursorSrcY = kCursorSource.y;
     constexpr int kCursorW = 24;
     constexpr int kCursorH = 12;
     constexpr int kCursorDstX = 132;
@@ -986,12 +1019,14 @@ bool BakeFirstEmiSkin(std::span<const std::uint8_t> first_emi, runtime::BakedUIS
     return BakeUISkin(first_emi, {}, out);
 }
 
+constexpr runtime::UISkinProviderApi s_provider{
+    .source_hash = &UISkinSourceHash,
+    .bake = &UISkinBake,
+    .region = &SkinSource,
+};
+
 const runtime::UISkinProviderApi& UISkinProvider() noexcept
 {
-    static constexpr runtime::UISkinProviderApi s_provider{
-        .source_hash = &UISkinSourceHash,
-        .bake = &UISkinBake,
-    };
     return s_provider;
 }
 

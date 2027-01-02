@@ -63,7 +63,6 @@ constexpr int kSectorSide = 32;
 constexpr int kPageUnitW = 64;
 constexpr int kPageH = 256;
 constexpr int kPageMask = 255;
-constexpr unsigned kTpagePageMask = 0x019FU;
 constexpr unsigned kBppShift = 7U;
 constexpr unsigned kPageYShift = 4U;
 constexpr unsigned kPageXMask = 0x0FU;
@@ -570,17 +569,6 @@ GPUTextureHandle CreateRgbaTexture(unsigned w, unsigned h, SDL_GPUTextureUsageFl
     SDL_GPUDevice* dev = ActiveGPU().res.device.get();
     return {dev, CreateFrameTexture2D(dev, w, h, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
                                       SDL_GPU_SAMPLECOUNT_1, usage)};
-}
-
-GPUTextureHandle CreateAndUploadUpscaledTexture(unsigned up_w, unsigned up_h,
-                                                std::span<const std::uint32_t> pixels)
-{
-    GPUTextureHandle tex = CreateRgbaTexture(up_w, up_h, SDL_GPU_TEXTUREUSAGE_SAMPLER);
-    if (!tex || !UploadPixelsToTexture(AcquireCmd(), tex.Get(), up_w, up_h, pixels))
-    {
-        return {};
-    }
-    return tex;
 }
 
 SDL_GPUComputePipeline* EnsureUpscaleComputePipe(UpscalerComputeKind kind)
@@ -1142,6 +1130,17 @@ const TexScaleEntry* ResolveUpscaledTexture(const GPUVertex& v, const SDL_Rect& 
 
 } // namespace
 
+GPUTextureHandle CreateAndUploadUpscaledTexture(unsigned up_w, unsigned up_h,
+                                                std::span<const std::uint32_t> pixels)
+{
+    GPUTextureHandle tex = CreateRgbaTexture(up_w, up_h, SDL_GPU_TEXTUREUSAGE_SAMPLER);
+    if (!tex || !UploadPixelsToTexture(AcquireCmd(), tex.Get(), up_w, up_h, pixels))
+    {
+        return {};
+    }
+    return tex;
+}
+
 void WarmUpscaleComputePipes()
 {
     // Compile the compute upscaler at startup so first use does not stall gameplay.
@@ -1425,16 +1424,14 @@ void ReleaseTexScaleCache(bool /*gpu_already_idle*/)
     gpu.tex_cache.tex_scale_transfer_bytes = 0U;
     gpu.tex_cache.tex_scale_transfer_used = 0U;
     gpu.tex_cache.tex_scale_transfer_cycle = true;
-    gpu.tex_cache.tex_scale_src_scratch.clear();
-    gpu.tex_cache.tex_scale_src_scratch.shrink_to_fit();
-    gpu.tex_cache.tex_scale_mid_scratch.clear();
-    gpu.tex_cache.tex_scale_mid_scratch.shrink_to_fit();
-    gpu.tex_cache.tex_scale_dst_scratch.clear();
-    gpu.tex_cache.tex_scale_dst_scratch.shrink_to_fit();
-    gpu.tex_cache.tex_scale_normal_scratch.clear();
-    gpu.tex_cache.tex_scale_normal_scratch.shrink_to_fit();
-    gpu.tex_cache.tex_scale_orm_scratch.clear();
-    gpu.tex_cache.tex_scale_orm_scratch.shrink_to_fit();
+    auto& cache = gpu.tex_cache;
+    for (auto* scratch :
+         {&cache.tex_scale_src_scratch, &cache.tex_scale_mid_scratch, &cache.tex_scale_dst_scratch,
+          &cache.tex_scale_normal_scratch, &cache.tex_scale_orm_scratch})
+    {
+        std::vector<std::uint32_t>{}.swap(*scratch);
+    }
+    gpu.ReleasePageTextures();
     gpu.tex_cache.sprite_ext_cache.clear();
     gpu.batch.batch_tex_runs.clear();
     gpu.batch.batch_tex_runs.shrink_to_fit();
@@ -1780,8 +1777,8 @@ bool AppendPoseRun(const BatchDrawRun& run, std::uint64_t pinned_clock)
     const auto max_side = static_cast<int>(EffectiveMaxTextureDim()) / scale;
     const auto& bounds = pose.bounds;
     std::uint64_t clut{};
-    if (bpp >= 2 || !DescribePose(vertices, pose) || bounds.w > max_side || bounds.h > max_side ||
-        !ComputeClutHash(bpp, v.clut, clut))
+    if (bpp >= 2 || gpu.overrides.Covers(v.tpage) || !DescribePose(vertices, pose) ||
+        bounds.w > max_side || bounds.h > max_side || !ComputeClutHash(bpp, v.clut, clut))
     {
         return false;
     }
@@ -1937,9 +1934,16 @@ void AppendDrawRunTexScales(const BatchDrawRun& draw_run, std::uint64_t pinned_c
             continue;
         }
         prev_v = &v;
+        if (const auto* layer = gpu.overrides.Resolve(v))
+        {
+            const auto& r = layer->image.region;
+            AppendBatchTexRun(i, {.tex = layer->texture.Get()}, {r.x, r.y, r.width, r.height},
+                              std::max(2, layer->image.scale), draw_run.blend);
+            continue;
+        }
         ResolvedTexScale textures{};
         SDL_Rect rect{0, 0, 0, 0};
-        if ((v.tpage & kTpageNoTextureBit) == 0U &&
+        if (tex_scale > 1 && (v.tpage & kTpageNoTextureBit) == 0U &&
             TexturePolicyApplies(policy, v, overlay, details))
         {
             textures = ResolveRunWithLru(v, pinned_clock, lru, next_slot, rect, draw_run.item_key,

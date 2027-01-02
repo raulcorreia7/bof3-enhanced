@@ -1,8 +1,10 @@
 #include "../suite.h"
 #include "engine/assets/asset_source.h"
+#include "engine/core/fs/fs.h"
 #include "engine/layout/hud_layout.h"
 #include "engine/modding/mod_manager.h"
 #include "engine/settings/options.h"
+#include "engine/ui/toolkit/font_atlas.h"
 #include "engine/ui/toolkit/localization.h"
 #include "engine/ui/toolkit/theme.h"
 
@@ -49,11 +51,13 @@ bool Select()
         return false;
     }
     sky.started = true;
-    return h.Toggle(kSun) && !sky.enabled && !sky.started && !h.manager.HasScripts() &&
-           h.manager.TakeStartPending() && h.manager.Items()[kSun].enabled &&
+    return h.Toggle(kSun) && sky.enabled && sky.started && h.manager.HasScripts() &&
+           !h.manager.TakeStartPending() && h.manager.Items()[kSun].enabled &&
            ui::ActiveModTheme() && ui::ActiveModTheme()->emblem.front() == '1' &&
            h.manager.Manifest().contains("fast-profile profile ") &&
-           h.manager.Manifest().contains("sun2 theme ");
+           h.manager.Manifest().contains("sun2 theme ") && h.Toggle(kSun) && ui::ActiveModTheme() &&
+           ui::ActiveModTheme()->emblem.front() == '0' && h.Toggle(kSun) && h.Toggle(kSky) &&
+           !sky.started && !h.manager.HasScripts() && h.manager.TakeStartPending();
 }
 
 bool Isolated()
@@ -62,12 +66,13 @@ bool Isolated()
     h.options.headless = true;
     Harness v;
     v.options.vanilla = true;
-    Harness conflicting;
-    conflicting.options.mod_ids = {"sky", "sun2"};
+    Harness stacked;
+    stacked.options.mod_ids = {"sun2", "sky"};
     Harness missing;
     missing.options.mod_ids = {"unknown"};
     return h.Open() && h.manager.Manifest().empty() && v.Open() && v.manager.Items().empty() &&
-           !missing.Open() && !conflicting.Open();
+           !missing.Open() && stacked.Open(".", "stacked-config") &&
+           stacked.manager.LoadOrder() == std::vector<std::size_t>{1, 2};
 }
 
 bool BundledAndInstalled()
@@ -97,6 +102,7 @@ bool ExternalMedia()
     runtime::AssetSource vfs;
     using Bytes = std::vector<std::uint8_t>;
     return vfs.MountEnabledPacks(h.manager.SessionMediaPaths()) == 3U &&
+           vfs.ReadAll("media/shared") == Bytes{'1'} &&
            vfs.ReadAll("media/xa/pcm16-v1") == Bytes{'1'} &&
            vfs.ReadAll("media/movies/opening.mpg") == Bytes{'A'} &&
            vfs.FindEmiOverride("BIN/ETC/DEMO.EMI", 1) == Bytes{'B'} &&
@@ -158,16 +164,57 @@ bool Localized()
         Harness h;
         h.manager.SetLocalization(text.Layers());
         h.options.mods_dir = "locales/mods";
-        if (!h.Open() || h.manager.Items().size() != 2U || text.HasTranslations() || !h.Toggle(0) ||
+        if (!h.Open() || h.manager.Items().size() != 3U || text.HasTranslations() || !h.Toggle(0) ||
             text.Text(kKey, "Game") != "Juego" || !h.Toggle(1) ||
-            text.Text(kKey, "Game") != "Jogo" || h.manager.Items()[0].enabled ||
-            !h.manager.Manifest().starts_with("pt localization ") || h.manager.HasScripts() ||
-            !h.Toggle(1) || text.HasTranslations() || !h.Toggle(0))
+            text.Text(kKey, "Game") != "Jogo" || !h.manager.Items()[0].enabled ||
+            !h.manager.Manifest().contains("pt localization ") || h.manager.HasScripts() ||
+            !h.Toggle(1) || text.Text(kKey, "Game") != "Juego" || !h.Toggle(0) ||
+            text.HasTranslations())
         {
             return false;
         }
     }
     return !text.HasTranslations() && text.Text(kKey, "Game") == "Game";
+}
+
+bool MixedUiAssets()
+{
+    Harness h;
+    ui::Localization text;
+    h.manager.SetLocalization(text.Layers());
+    h.options.mods_dir = "ui-packs";
+    const auto face = ui::FontAtlas::EmbeddedModernBoldTtf();
+    if (!core::fs::WriteFileAtomic("ui-packs/face/fonts/ui.otf", face) ||
+        !h.Open(".", "ui-config") || h.manager.Items().size() != 6U || h.Toggle(0) ||
+        !h.manager.LoadOrder().empty() || !h.Toggle(1) || h.Toggle(4) ||
+        h.manager.LoadOrder() != std::vector<std::size_t>{2, 5, 3, 1})
+    {
+        return false;
+    }
+    const auto& images = h.manager.SkinImages();
+    if (!std::ranges::equal(face, text.ResolveOutlineFontRegular()) || images.size() != 2U ||
+        !std::ranges::any_of(images,
+                             [](const auto& im) { return im->width == 16 && im->index == 6; }) ||
+        !std::ranges::any_of(images, [](const auto& im) { return im->width == 1024; }))
+    {
+        return false;
+    }
+    runtime::AssetSource assets;
+    if (assets.MountEnabledPacks(h.manager.SessionMediaPaths()) != 3U ||
+        !assets.Exists("fonts/ui.otf") || !assets.Exists("ui/font_page.ktx2") ||
+        !assets.Exists("ui/icons/8x8/6.ktx2") ||
+        assets.ReadAll("ui/shared") != std::vector<std::uint8_t>{2} || !ui::ActiveModTheme() ||
+        h.settings.internal_res != 2)
+    {
+        return false;
+    }
+    Harness named;
+    named.options.mods_dir = "ui-packs";
+    named.options.mod_ids = {"combo"};
+    return images.front()->width == 1024 && named.Open(".", "named-ui-config") &&
+           named.manager.LoadOrder() == h.manager.LoadOrder() && !h.Toggle(5) && h.Toggle(1) &&
+           h.Toggle(3) && h.Toggle(5) && h.Toggle(2) && text.ResolveOutlineFontRegular().empty() &&
+           images.empty();
 }
 
 bool Scripted()
@@ -183,7 +230,7 @@ bool Scripted()
         Harness h;
         if (!h.Open("scripted", "scripted-config") || h.manager.Items().size() != 4U ||
             !h.manager.LoadOrder().empty() || !h.manager.ActiveModSetToken().empty() ||
-            h.Toggle(kBeta) || !h.Toggle(kZeta) || !h.Toggle(kBeta) || h.Toggle(kZeta) ||
+            !h.Toggle(kBeta) || !h.manager.Items()[kZeta].enabled || h.Toggle(kZeta) ||
             h.Toggle(kFoe) || !h.manager.NeedsConsent(kInternals) || h.Toggle(kInternals) ||
             !h.manager.Consent(kInternals) || !h.Toggle(kInternals) ||
             h.manager.LoadOrder() != ordered || h.manager.SettingValue(kInternals, 0) != 0)
@@ -225,7 +272,7 @@ bool ConflictingLocales()
 {
     Harness h;
     h.options.mods_dir = "locales/mods";
-    h.options.mod_ids = {"es", "pt"};
+    h.options.mod_ids = {"es", "strict"};
     return !h.Open();
 }
 
@@ -247,7 +294,7 @@ bool Textured()
         return false;
     }
     return h.Toggle(1) && h.manager.TexturePackPaths().size() == 2U &&
-           h.manager.SessionMediaPaths().empty() && h.Toggle(0) &&
+           h.manager.SessionMediaPaths().size() == 2U && h.Toggle(0) &&
            h.manager.TexturePackPaths().size() == 1U && h.Toggle(1) &&
            h.manager.TexturePackPaths().empty() && h.settings.internal_res == before &&
            h.manager.Manifest().empty();
@@ -318,7 +365,12 @@ int RunTest(int /*argc*/, char** /*argv*/)
         !MergedLanguages() || !Localized() || !ConflictingLocales() || !Scripted() || !Textured() ||
         !ExternalMedia() || !DefaultEnabledAndOptOut() || runtime::ActiveWidescreenHUDLayout())
     {
-        std::fputs("Selection, exclusivity or invalidation failed\n", stderr);
+        std::fputs("Selection, layering or invalidation failed\n", stderr);
+        return 1;
+    }
+    if (!MixedUiAssets())
+    {
+        std::fputs("UI asset priority or dependency handling failed\n", stderr);
         return 1;
     }
     Harness empty;

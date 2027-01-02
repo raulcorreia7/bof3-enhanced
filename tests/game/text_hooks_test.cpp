@@ -87,6 +87,9 @@ class Layer final : public runtime::TextOutput
 public:
     std::string_view localized;
     std::string rendered;
+    bool outline = false;
+
+    [[nodiscard]] bool HasOutline() const override { return outline; }
 
     [[nodiscard]] bool Contains(std::string_view prefix) const override
     {
@@ -106,7 +109,7 @@ public:
 
     bool Draw(std::string_view text, int x, int y, int width, int height, int palette = 0) override
     {
-        CHECK((x == 8 && y == 16 && width == 6 && height == 12 && palette == 3));
+        CHECK((x == 8 && y == 16 && width == (outline ? 8 : 6) && height == 12 && palette == 3));
         rendered += text;
         return true;
     }
@@ -123,6 +126,19 @@ void TestSelection(Disc& disc, const std::uint8_t* source)
     bof3::ConnectText(&disc, {"SLUS-00422", files}, &layer_api);
     bof3::TextTransfer(0x80010000U, 7, 0, 0);
     CHECK(draw() == 0);
+    layer.outline = true;
+    CHECK(bof3::HasText(&layer_api));
+    bof3::ConnectText(&disc, {"SLUS-00422", files}, &layer_api);
+    CHECK(draw() == 1);
+    CHECK(Port_HookEvent(HOOK_TEXT_DRAW, 8, 16, 0xE9, HOOK_TEXT_ASCII, 3, source, 7) == 1);
+    CHECK(Port_HookEvent(HOOK_TEXT_DRAW, 8, 16, 0x80, HOOK_TEXT_NORMAL, 3, source, 7) == 0);
+    CHECK(Port_HookValue(HOOK_TEXT_ADVANCE, 8, 'X', HOOK_TEXT_NORMAL, source) == 8);
+    CHECK(layer.rendered == "Xé");
+    bof3::HookSystem::SetVanillaMode(true);
+    CHECK(draw() == 0);
+    bof3::HookSystem::SetVanillaMode(false);
+    layer.outline = false;
+    layer.rendered.clear();
     layer.localized = "QP{END}";
     bof3::ConnectText(&disc, {"SLUS-00422", files}, &layer_api);
     const int reads_after_first = disc.sector_reads;

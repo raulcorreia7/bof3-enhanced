@@ -287,7 +287,7 @@ def invalid_packs(root: Path) -> None:
             MANIFEST.replace("zulu", "bad--id"),
             MANIFEST.replace("zulu", "Upper"),
             MANIFEST.replace("zulu", "null\\u0000byte"),
-            MANIFEST + 'profile = "profile.toml"\n',
+            MANIFEST + 'profile = "missing.toml"\n',
             MANIFEST + 'id = "other"\n',
             MANIFEST + "[options]\n",
             "[mod]\n" + MANIFEST,
@@ -326,7 +326,7 @@ def invalid_packs(root: Path) -> None:
         [
             textures.replace("textures = true", "textures = false"),
             textures.replace("textures = true", 'textures = "media/render"'),
-            textures + 'theme = "theme.toml"\n',
+            textures + 'theme = "missing.toml"\n',
             textures.replace("Textures", "Missing"),
             textures.replace("Textures", "Bad Name"),
             textures.replace("Textures", "Nested"),
@@ -334,7 +334,7 @@ def invalid_packs(root: Path) -> None:
         ]
     ):
         files = {texture_path: b"png-data"}
-        if manifest.endswith('theme = "theme.toml"\n'):
+        if manifest.endswith('theme = "missing.toml"\n'):
             files[THEME_FILE] = THEME_SOURCE
         elif 'id = "zulu"' in manifest:
             if "Missing" in manifest:

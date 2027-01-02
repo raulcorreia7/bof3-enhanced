@@ -6,6 +6,13 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The built-in catalog now lists the four active packs.
+- ZIP mods can replace menu and in-game fonts, individual icons, buttons, the cursor or the full
+  font page. Mods can declare load priorities and dependencies, including collections that enable
+  several installed mods together.
+
 ### Changed
 
 - Settings use the original menu textures. Play and Display put common actions first. Atmosphere
