@@ -42,9 +42,9 @@ Look for the first divergence in a reproducible route.
 1. **Fix in the right layer.**
    - A decomp portability defect (`TARGET_PSX` or `BOF3_PORT` seam): submit a PR upstream in
      [Decomp](https://github.com/raulcorreia7/bof3-decomp).
-   - A PS1 hardware or PsyQ behavior gap (GPU, SPU, CD, kernel events, memcard): fix in
-     `src/compat/psx/` with a unit test.
-   - An engine pacing, snapshot, or loader bug: fix in `src/engine/runtime/` or `src/games/bof3/`
+   - A PS1 hardware or PsyQ behavior gap (GPU, SPU, CD, kernel events, memcard): fix in `src/psx/`
      with a unit test.
+   - An engine pacing, snapshot, or loader bug: fix in `src/engine/runtime/` or `src/game/` with a
+     unit test.
 1. **Prove it.** Re-run `lockstep.py` and `make check` to confirm the divergence is gone and no
    regression was introduced.

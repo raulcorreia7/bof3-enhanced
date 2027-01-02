@@ -1,6 +1,6 @@
 #include "shop_purchase_fixture.h"
 
-#include "../../src/games/bof3/port.h"
+#include "../../src/game/port.h"
 
 #include <game/item.h>
 #include <menu/save.h>

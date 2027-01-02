@@ -1,8 +1,8 @@
 #pragma once
 
-#include "compat/psx/gpu/aura_abi.h"
 #include "engine/platform/video/sdl/sdl_state.h"
 #include "engine/platform/video/texture_source.h"
+#include "psx/gpu/aura_abi.h"
 
 namespace platform::gfx
 {

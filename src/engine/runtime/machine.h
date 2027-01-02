@@ -1,8 +1,8 @@
 #pragma once
 
-#include "compat/psx/gpu/video.h"
-#include "compat/psx/spu/audio.h"
-#include "compat/psx/state/snapshot.h"
+#include "psx/gpu/video.h"
+#include "psx/spu/audio.h"
+#include "psx/state/snapshot.h"
 #include "sdk/runtime/game.h"
 #include "sdk/runtime/overlay_registry.h"
 

@@ -1,6 +1,7 @@
-#include "games/bof3/dev/dark_lab.h"
-#include "games/bof3/dev/dev_room_layout.h"
-#include "games/bof3/dev/sanctuary_terrain.h"
+#include "game/dev/dark_lab.h"
+#include "game/dev/dev_room_layout.h"
+#include "game/dev/sanctuary_terrain.h"
+
 #include "sdk/runtime/dev_room.h"
 
 #include <algorithm>
@@ -1280,7 +1281,7 @@ TEST_CASE("dev room scripted encounter table matches canonical encounter_table.j
         root = parent;
     }
     const fs::path json_path = root / "third_party/bof3-decomp/exports/encounter_table.json";
-    const fs::path inc_path = root / "src/games/bof3/dev/data_dev_room.inc";
+    const fs::path inc_path = root / "src/game/dev/data_dev_room.inc";
     CHECK(fs::exists(json_path));
     CHECK(fs::exists(inc_path));
     if (!fs::exists(json_path) || !fs::exists(inc_path))

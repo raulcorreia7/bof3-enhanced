@@ -1,6 +1,6 @@
 #pragma once
 
-#include "compat/psx/spu/audio.h"
+#include "psx/spu/audio.h"
 
 #include <cstdint>
 #include <span>

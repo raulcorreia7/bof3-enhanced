@@ -110,16 +110,16 @@ check:
   Vulkan driver with SPIR-V shaders everywhere (macOS/iOS via MoltenVK, or build-time SPIR-V
   cross-compile for Metal with no second hand-written shader set).
 
-Because `src/engine/runtime`, `src/games/bof3`, `src/compat/psx`, `src/engine/core`, and
+Because `src/engine/runtime`, `src/game`, `src/psx`, `src/engine/core`, and
 `src/engine/platform/api` never include SDL headers (enforced by `arch_rules.txt`), bringing Classic
 to a new OS or console requires implementing only five narrow host interfaces:
 
-- **Video:** `psx::IVideo` (`src/compat/psx/gpu/video.h`) and presentation controls
+- **Video:** `psx::IVideo` (`src/psx/gpu/video.h`) and presentation controls
   (`src/engine/platform/video/video.h`).
 - **Audio:** `platform::AudioOut` (`src/engine/platform/audio/audio_out.h`).
 - **Input:** `platform::DefaultPadHost` (`src/engine/platform/input/pad_input.h`).
 - **Window, events & time:** `src/engine/platform/window/host.h`, `src/engine/platform/os/os.h`.
-- **Storage:** `psx::ICardStore` (`src/compat/psx/memcard/memcard.h`), `src/engine/core/fs/fs.h`.
+- **Storage:** `psx::ICardStore` (`src/psx/memcard/memcard.h`), `src/engine/core/fs/fs.h`.
 
 ```mermaid
 flowchart LR

@@ -1,6 +1,3 @@
-#include "compat/psx/kernel/vsync.h"
-#include "compat/psx/pad/pad_bits.h"
-#include "compat/psx/state/snapshot.h"
 #include "engine/core/fs/fs.h"
 #include "engine/core/log/log.h"
 #include "engine/core/memory/arena.h"
@@ -23,6 +20,9 @@
 #include "engine/ui/toolkit/draw_backend.h"
 #include "engine/ui/toolkit/nav_input.h"
 #include "engine/ui/toolkit/theme.h"
+#include "psx/kernel/vsync.h"
+#include "psx/pad/pad_bits.h"
+#include "psx/state/snapshot.h"
 #include "sdk/runtime/game.h"
 
 #include <algorithm>

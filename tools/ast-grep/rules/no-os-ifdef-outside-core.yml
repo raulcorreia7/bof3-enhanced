@@ -10,8 +10,8 @@ ignores:
   - "src/engine/platform/linux/os.cpp"
   - "src/engine/platform/posix/os.cpp"
   - "src/engine/platform/win32/os.cpp"
-  - "src/compat/psx/psyq/**"
-  - "src/compat/psx/kernel/kernel.cpp"
+  - "src/psx/psyq/**"
+  - "src/psx/kernel/kernel.cpp"
   - "src/hosts/enhanced/main.cpp"
 rule:
   any:

@@ -12,7 +12,7 @@ its owning code, the source wins and this index should be updated.
 | [settings.md](settings.md)   | Canonical CLI flags, controls, display and lighting options, saves, log paths, and `bof3.toml` reference. | `src/engine/settings/`                                                         |
 | [updates.md](updates.md)     | Launcher auto-updates, CLI update tools, rollback, and mod catalog downloads.                             | `src/engine/updater/`, `src/hosts/launcher/`, `src/engine/modding/mod_store.h` |
 | [verifying.md](verifying.md) | SHA-256 checksums, Sigstore build-provenance attestations, and SPDX SBOM verification.                    | `.github/workflows/release.yml`, `tools/check_release_assets.py`               |
-| [qol.md](qol.md)             | Player guide to QoL toggles, mode presets, scaling, Enemy Action Tickets, and `--vanilla`.                | `src/games/bof3/qol/`, `src/games/bof3/cheats/`, `src/engine/settings/`        |
+| [qol.md](qol.md)             | Player guide to QoL toggles, mode presets, scaling, Enemy Action Tickets, and `--vanilla`.                | `src/game/qol/`, `src/game/cheats/`, `src/engine/settings/`                    |
 
 ## Modding and localization
 
@@ -20,21 +20,21 @@ its owning code, the source wins and this index should be updated.
 | ---------------------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
 | [packs.md](packs.md)               | Selectable `.zip` packs: scripts, themes, profiles, textures, XA audio, and 60fps opening movies. | `src/engine/modding/`, `tools/mods/validate_bundle.py`             |
 | [mod-api.md](mod-api.md)           | Luau scripting API, manifest settings, capabilities, data tables, hooks, and SDK modules.         | `src/engine/modding/script/`, `src/sdk/mod/mod_api.h`, `sdk/luau/` |
-| [localization.md](localization.md) | Overlay menu languages, disc text export, `l10n_tool.py import`, catalog schema, and fonts.       | `src/engine/modding/languages.cpp`, `src/games/bof3/text/`         |
+| [localization.md](localization.md) | Overlay menu languages, disc text export, `l10n_tool.py import`, catalog schema, and fonts.       | `src/engine/modding/languages.cpp`, `src/game/text/`               |
 
 ## Architecture and APIs
 
-| Document                                     | Purpose                                                                                                 | Owner subsystem                                                                                       |
-| -------------------------------------------- | ------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| [architecture.md](architecture.md)           | Layer graph, `VirtualArena`/`ScopedScratch`, `simd_dispatch.h`, `ScenePhase`, layout, and journeys.     | `src/`, `arch_rules.txt`                                                                              |
-| [coding-style.md](coding-style.md)           | Coding standards: layer boundaries, naming, prefixes, minimal `#ifdef`, and file layout.                | `src/`, `.clang-format`                                                                               |
-| [hook-abi.md](hook-abi.md)                   | Zero-dependency C11 Inversion-of-Control hook ABI and priority bands.                                   | `src/sdk/hooks/bof3_hook_abi.h`                                                                       |
-| [classic.md](classic.md)                     | Classic vs Enhanced edition contract, feature modules, `--vanilla` parity, and `bof3-classic-headless`. | `CMakeLists.txt`, `src/engine/`, `src/hosts/headless.cpp`                                             |
-| [overlay.md](overlay.md)                     | Six-tab overlay information architecture, component boundaries, `Canvas`/`IDrawBackend`, navigation.    | `src/engine/ui/screens/settings*.cpp`, `src/engine/ui/toolkit/`                                       |
-| [rendering.md](rendering.md)                 | PGXP subpixel precision, widescreen/ultrawide, 60-240+ fps motion smoothing, and RGB24 transitions.     | `src/compat/psx/gpu/`, `src/games/bof3/`, `src/engine/platform/video/`, `src/engine/platform/window/` |
-| [virtual-disc.md](virtual-disc.md)           | Path-addressed disc adapter (`IDiscFileSystem`, `OpenFileDisc`) and EMI loads.                          | `src/compat/psx/cdrom/`                                                                               |
-| [retroachievements.md](retroachievements.md) | Optional offline RetroAchievements probe and integration boundaries.                                    | `src/engine/achievements/`                                                                            |
-| [scaling-balance.md](scaling-balance.md)     | Scaling curves, Dragon Tier monotonicity, crit catch-up, turn regen, and balance bounds.                | `src/engine/scaling/`                                                                                 |
+| Document                                     | Purpose                                                                                                 | Owner subsystem                                                                          |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| [architecture.md](architecture.md)           | Layer graph, `VirtualArena`/`ScopedScratch`, `simd_dispatch.h`, `ScenePhase`, layout, and journeys.     | `src/`, `arch_rules.txt`                                                                 |
+| [coding-style.md](coding-style.md)           | Coding standards: layer boundaries, naming, prefixes, minimal `#ifdef`, and file layout.                | `src/`, `.clang-format`                                                                  |
+| [hook-abi.md](hook-abi.md)                   | Zero-dependency C11 Inversion-of-Control hook ABI and priority bands.                                   | `src/sdk/hooks/bof3_hook_abi.h`                                                          |
+| [classic.md](classic.md)                     | Classic vs Enhanced edition contract, feature modules, `--vanilla` parity, and `bof3-classic-headless`. | `CMakeLists.txt`, `src/engine/`, `src/hosts/headless.cpp`                                |
+| [overlay.md](overlay.md)                     | Six-tab overlay information architecture, component boundaries, `Canvas`/`IDrawBackend`, navigation.    | `src/engine/ui/screens/settings*.cpp`, `src/engine/ui/toolkit/`                          |
+| [rendering.md](rendering.md)                 | PGXP subpixel precision, widescreen/ultrawide, 60-240+ fps motion smoothing, and RGB24 transitions.     | `src/psx/gpu/`, `src/game/`, `src/engine/platform/video/`, `src/engine/platform/window/` |
+| [virtual-disc.md](virtual-disc.md)           | Path-addressed disc adapter (`IDiscFileSystem`, `OpenFileDisc`) and EMI loads.                          | `src/psx/cdrom/`                                                                         |
+| [retroachievements.md](retroachievements.md) | Optional offline RetroAchievements probe and integration boundaries.                                    | `src/engine/achievements/`                                                               |
+| [scaling-balance.md](scaling-balance.md)     | Scaling curves, Dragon Tier monotonicity, crit catch-up, turn regen, and balance bounds.                | `src/engine/scaling/`                                                                    |
 
 ## Building, testing, and measurement
 

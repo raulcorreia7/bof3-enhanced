@@ -86,8 +86,8 @@ generic engine, platform, UI, rendering, scripting, and tooling code. Those laye
 generic, and reusable in any engine or game.
 
 - Reserve game-specific prefixes (`Bof3`, `bof3_`) strictly for game-specific layers and data
-  structures (for example `src/games/bof3/`, game-specific public ABI files under `src/sdk/`, and
-  retail format bindings).
+  structures (for example `src/game/`, game-specific public ABI files under `src/sdk/`, and retail
+  format bindings).
 - Do not add `C` class prefixes (such as `CApp` or `CSDL3Video`) or `Enhanced` prefixes to new types
   or files. Existing legacy names remain untouched outside scoped cleanups; do not copy them into
   new code.

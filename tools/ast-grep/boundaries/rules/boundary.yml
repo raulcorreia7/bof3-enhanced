@@ -39,7 +39,7 @@ id: sdk
 language: Cpp
 severity: info
 message: Check SDK use outside its backend.
-ignores: ['src/sdk/mod/**', 'src/compat/psx/**', 'src/games/bof3/**', 'src/engine/platform/video/sdl/packets.cpp', 'src/engine/diagnostics/digest_log.cpp', 'src/engine/runtime/machine.cpp']
+ignores: ['src/sdk/mod/**', 'src/psx/**', 'src/game/**', 'src/engine/platform/video/sdl/packets.cpp', 'src/engine/diagnostics/digest_log.cpp', 'src/engine/runtime/machine.cpp']
 rule:
   any:
     - any:
@@ -58,7 +58,7 @@ id: os
 language: Cpp
 severity: info
 message: Check OS use outside its backend.
-ignores: ['src/engine/platform/linux/**', 'src/engine/platform/macos/**', 'src/engine/platform/posix/**', 'src/engine/platform/win32/**', 'src/engine/platform/wasm/**', 'src/engine/platform/android/**', 'src/engine/platform/linux/**', 'src/engine/platform/posix/**', 'src/engine/platform/win32/**', 'src/compat/psx/psyq/**']
+ignores: ['src/engine/platform/linux/**', 'src/engine/platform/macos/**', 'src/engine/platform/posix/**', 'src/engine/platform/win32/**', 'src/engine/platform/wasm/**', 'src/engine/platform/android/**', 'src/engine/platform/linux/**', 'src/engine/platform/posix/**', 'src/engine/platform/win32/**', 'src/psx/psyq/**']
 rule:
   any:
     - any:

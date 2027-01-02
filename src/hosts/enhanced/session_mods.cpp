@@ -1,7 +1,5 @@
 #include "hosts/enhanced/session_mods.h"
 
-#include "compat/psx/cdrom/disc.h"
-#include "compat/psx/gpu/scene.h"
 #include "engine/assets/asset_mount.h"
 #include "engine/assets/asset_source.h"
 #include "engine/assets/pack_archive.h"
@@ -27,6 +25,8 @@
 #include "engine/settings/settings_table.h"
 #include "engine/ui/screens/overlay.h"
 #include "engine/ui/toolkit/canvas.h"
+#include "psx/cdrom/disc.h"
+#include "psx/gpu/scene.h"
 #include "sdk/runtime/dev_room.h"
 #include "sdk/runtime/game.h"
 #include "session.h"

@@ -1,8 +1,8 @@
 #pragma once
 
-#include "compat/psx/gpu/scene.h"
 #include "engine/platform/video/quad_geometry.h"
 #include "engine/platform/video/render_overrides.h"
+#include "psx/gpu/scene.h"
 
 #include <array>
 #include <cstddef>

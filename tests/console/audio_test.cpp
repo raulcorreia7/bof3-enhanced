@@ -1,15 +1,15 @@
 #include "../test_util.h"
-#include "compat/psx/bus/console.h"
-#include "compat/psx/cdrom/cd_xa.h"
-#include "compat/psx/cdrom/xa_decoder.h"
-#include "compat/psx/kernel/vsync.h"
-#include "compat/psx/spu/audio.h"
-#include "compat/psx/spu/resampler.h"
-#include "compat/psx/spu/spu.h"
-#include "compat/psx/spu/spu_internal.h"
 #include "engine/core/math/bits.h"
 #include "engine/core/math/math.h"
 #include "engine/platform/os/cpu.h"
+#include "psx/bus/console.h"
+#include "psx/cdrom/cd_xa.h"
+#include "psx/cdrom/xa_decoder.h"
+#include "psx/kernel/vsync.h"
+#include "psx/spu/audio.h"
+#include "psx/spu/resampler.h"
+#include "psx/spu/spu.h"
+#include "psx/spu/spu_internal.h"
 
 #include <algorithm>
 #include <array>

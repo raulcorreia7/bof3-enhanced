@@ -1,8 +1,8 @@
-#include "compat/psx/cdrom/disc.h"
 #include "engine/assets/http_vfs_backend.h"
-#include "engine/console/cdrom/http_disc_source.h"
+#include "engine/cdrom/http_disc_source.h"
 #include "engine/platform/net/transport.h"
 #include "engine/settings/options.h"
+#include "psx/cdrom/disc.h"
 #include "sdk/runtime/game.h"
 
 #include <algorithm>

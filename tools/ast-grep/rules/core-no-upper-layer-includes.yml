@@ -11,6 +11,6 @@ rule:
     field: path
     any:
       - kind: string_literal
-        regex: '^"(compat/psx/|hosts/|games/|sdk/|engine/(assets|cheats|data|dev|diagnostics|features|feedback|input|io|layout|media|modding|platform/(audio|android|desktop|input|net|video|window)|runtime|saves|settings|ui|updater))'
+        regex: '^"(psx/|hosts/|game/|sdk/|engine/(assets|cheats|data|dev|diagnostics|features|feedback|input|io|layout|media|modding|platform/(audio|android|desktop|input|net|video|window)|runtime|saves|settings|ui|updater))'
       - kind: system_lib_string
         regex: '^<SDL3/'

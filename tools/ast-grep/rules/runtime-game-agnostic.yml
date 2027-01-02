@@ -1,12 +1,12 @@
 id: runtime-game-agnostic
 language: cpp
 severity: error
-message: Core, PSX, machine, frontend, and engine runtime code must stay game-agnostic; move BOF3-specific symbols to src/games/bof3/.
+message: Core, PSX, machine, frontend, and engine runtime code must stay game-agnostic; move BOF3-specific symbols to src/game/.
 files:
   - "src/sdk/runtime/**"
   - "src/hosts/enhanced/**"
   - "src/engine/core/**"
-  - "src/compat/psx/**"
+  - "src/psx/**"
   - "src/engine/**"
   - "src/engine/modding/**"
   - "src/engine/rewind/**"

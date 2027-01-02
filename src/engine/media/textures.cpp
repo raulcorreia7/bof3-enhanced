@@ -1,6 +1,5 @@
 #include "engine/media/textures.h"
 
-#include "compat/psx/gpu/video.h"
 #include "engine/assets/pack_archive.h"
 #include "engine/assets/perf_loading.h"
 #include "engine/core/fs/fs.h"
@@ -17,6 +16,7 @@
 #include "engine/platform/video/texture_source.h"
 #include "engine/platform/window/host.h"
 #include "engine/settings/options.h"
+#include "psx/gpu/video.h"
 
 #include <algorithm>
 #include <ankerl/unordered_dense.h>

@@ -1,4 +1,3 @@
-#include "compat/psx/state/snapshot.h"
 #include "engine/core/feature_flags.h"
 #include "engine/core/fs/fs.h"
 #include "engine/core/log/log.h"
@@ -11,6 +10,7 @@
 #include "engine/platform/window/host.h"
 #include "engine/runtime/machine.h"
 #include "engine/settings/settings_table.h"
+#include "psx/state/snapshot.h"
 #include "sdk/runtime/dev_room.h"
 #include "sdk/runtime/game.h"
 #include "session.h"

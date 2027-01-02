@@ -1,7 +1,7 @@
 #include "../test_util.h"
-#include "compat/psx/cdrom/disc.h"
-#include "compat/psx/cdrom/disc_catalog.h"
 #include "engine/core/math/endian.h"
+#include "psx/cdrom/disc.h"
+#include "psx/cdrom/disc_catalog.h"
 
 #include <algorithm>
 #include <array>

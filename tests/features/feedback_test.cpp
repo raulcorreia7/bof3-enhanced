@@ -9,7 +9,6 @@
   #include "engine/media/textures.h"
 #endif
 #if defined(ENGINE_HAS_SDL)
-  #include "compat/psx/gpu/scene.h"
   #include "engine/features/registry.h"
   #include "engine/feedback/mechanic_catalog.h"
   #include "engine/feedback/visual_feedback.h"
@@ -18,6 +17,7 @@
   #include "engine/platform/video/visual_fx_system.h"
   #include "engine/platform/video/weather_particles.h"
   #include "engine/settings/options.h"
+  #include "psx/gpu/scene.h"
 #endif
 
 #include <algorithm>

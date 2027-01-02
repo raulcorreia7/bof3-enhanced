@@ -1,2 +1,2 @@
-src/compat/psx/kernel/kernel.cpp os <ucontext.h> getcontext makecontext setcontext swapcontext*2 ucontext_t*2
 src/hosts/enhanced/main.cpp sdl SDL_main
+src/psx/kernel/kernel.cpp os <ucontext.h> getcontext makecontext setcontext swapcontext*2 ucontext_t*2

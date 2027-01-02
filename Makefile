@@ -161,7 +161,7 @@ test-dev: dev ## Run unit tests for linux-dev.
 test-ftlc: ## Fast-iteration pure-source C++23 unit tests via FTLC (opt-in; production/debug stay on GCC/Clang/MSVC).
 	@command -v ftlc >/dev/null 2>&1 || { echo "ftlc not found on PATH (install: https://github.com/rysana-os/ftlc/releases)"; exit 1; }
 	@mkdir -p build/ftlc
-	ftlc --cache -std=c++23 -DDOCTEST_CONFIG_IMPLEMENT_WITH_MAIN -Isrc -Isrc/sdk -Ithird_party/doctest -Ithird_party/unordered_dense/include -o build/ftlc/dev_room_layout_test src/games/bof3/dev/dev_room_layout.cpp src/games/bof3/dev/sanctuary_terrain.cpp tests/game/dev_room_layout_test.cpp
+	ftlc --cache -std=c++23 -DDOCTEST_CONFIG_IMPLEMENT_WITH_MAIN -Isrc -Isrc/sdk -Ithird_party/doctest -Ithird_party/unordered_dense/include -o build/ftlc/dev_room_layout_test src/game/dev/dev_room_layout.cpp src/game/dev/sanctuary_terrain.cpp tests/game/dev_room_layout_test.cpp
 	build/ftlc/dev_room_layout_test
 test-asan: ## Build and run ASan/UBSan tests.
 	$(DEV_TASKS) test-asan --preset $(ASAN_PRESET) --decomp-dir "$(BOF3_DECOMP_DIR)" --cmake-args "$(CMAKE_ARGS)" --jobs $(JOBS)

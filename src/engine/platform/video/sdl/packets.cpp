@@ -1,6 +1,3 @@
-#include "compat/psx/gpu/precision.h"
-#include "compat/psx/gpu/video.h"
-#include "compat/psx/psyq/precision.h"
 #include "engine/core/clock.h"
 #include "engine/core/math/bits.h"
 #include "engine/core/math/geometry.h"
@@ -10,6 +7,9 @@
 #include "engine/platform/video/weather_particles.h"
 #include "engine/platform/window/host.h"
 #include "internal.h"
+#include "psx/gpu/precision.h"
+#include "psx/gpu/video.h"
+#include "psx/psyq/precision.h"
 
 #include <algorithm>
 #include <array>

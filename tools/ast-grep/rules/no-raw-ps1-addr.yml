@@ -3,9 +3,9 @@ language: cpp
 severity: error
 message: Raw PS1 address literal outside a named constant; use console/bus/address_space.h or a constexpr.
 ignores:
-  - "src/compat/psx/psyq/**"
+  - "src/psx/psyq/**"
   - "src/engine/platform/video/shaders/**"
-  - "src/games/bof3/port.h"
+  - "src/game/port.h"
 rule:
   kind: number_literal
   regex: '^0[xX](80[0-1][0-9a-fA-F]{5}|1[fF]80[0-9a-fA-F]{4}|[aA]0[0-1][0-9a-fA-F]{5}|[bB][fF][cC][0-9a-fA-F]{5})[uUlL]*$'

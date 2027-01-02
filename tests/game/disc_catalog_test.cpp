@@ -1,13 +1,14 @@
-#include "compat/psx/bus/arena.h"
-#include "compat/psx/bus/console.h"
-#include "compat/psx/cdrom/cd.h"
-#include "compat/psx/cdrom/disc.h"
-#include "compat/psx/psyq/libcd.h"
-#include "compat/psx/psyq/libgpu.h"
+#include "game/disc_catalog.h"
+#include "game/emi.h"
+#include "game/hooks.h"
+
 #include "engine/core/math/endian.h"
-#include "games/bof3/disc_catalog.h"
-#include "games/bof3/emi.h"
-#include "games/bof3/hooks.h"
+#include "psx/bus/arena.h"
+#include "psx/bus/console.h"
+#include "psx/cdrom/cd.h"
+#include "psx/cdrom/disc.h"
+#include "psx/psyq/libcd.h"
+#include "psx/psyq/libgpu.h"
 #include <sys/lz77.h>
 
 #include <algorithm>

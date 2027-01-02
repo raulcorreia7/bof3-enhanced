@@ -1,8 +1,8 @@
 #pragma once
 
-#include "compat/psx/gpu/scene.h"
-#include "compat/psx/gpu/video.h"
 #include "engine/platform/video/video.h"
+#include "psx/gpu/scene.h"
+#include "psx/gpu/video.h"
 
 #include <cstdint>
 #include <span>

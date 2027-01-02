@@ -1,7 +1,7 @@
 #pragma once
 
-#include "compat/psx/gpu/scene.h"
-#include "compat/psx/gpu/video.h"
+#include "psx/gpu/scene.h"
+#include "psx/gpu/video.h"
 
 #include <array>
 #include <cstddef>

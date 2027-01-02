@@ -20,7 +20,7 @@ directory-owned namespaces, zero `<SDL3/*>` includes outside `src/engine/platfor
 ```mermaid
 flowchart TD
     L9["Layer 9: Apps and Launcher (bof3-enhanced, bof3-launcher, headless)"]
-    L8["Layer 8: Game DSO (src/games/bof3/, bof3-decomp)"]
+    L8["Layer 8: Game DSO (src/game/, bof3-decomp)"]
     L7["Layer 7: UI Screens and Session (ui_screens, app_session)"]
     L6["Layer 6: Features, Rewind, and Modding (features, rewind, modding, achievements)"]
     L5["Layer 5: Engine Framework (settings, engine_core, ui_toolkit)"]
@@ -67,8 +67,8 @@ flowchart TD
 | Platform HAL contracts (`platform_api`)  | [`src/engine/platform/api`](../src/engine/platform/api) (`IHostVideo`, `IUi2dRenderer`, `IWindowHost`, `ILauncherWindow`, `IHostOs`)                                                                           |
 | Settings domains or `ISettingsRegistry`  | [`src/engine/settings`](../src/engine/settings) (`cli_options.h`, `video_settings.h`, `audio_settings.h`, `gameplay_settings.h`, `ui_settings.h`, `mod_settings.h`, `debug_settings.h`, `settings_registry.h`) |
 | Menu contracts, navigation, or rendering | [`src/engine/ui/menu/menu_contracts.h`](../src/engine/ui/menu/menu_contracts.h), [Overlay](overlay.md), then [`src/engine/ui`](../src/engine/ui)                                                               |
-| Saves, snapshots, or loaded game images  | [`src/engine/runtime`](../src/engine/runtime), [`src/engine/rewind/snapshot_codec.h`](../src/engine/rewind/snapshot_codec.h), and [`src/compat/psx`](../src/compat/psx)                                        |
-| Game callbacks and shared ABI types      | [`src/games/bof3`](../src/games/bof3) and [`src/sdk`](../src/sdk)                                                                                                                                              |
+| Saves, snapshots, or loaded game images  | [`src/engine/runtime`](../src/engine/runtime), [`src/engine/rewind/snapshot_codec.h`](../src/engine/rewind/snapshot_codec.h), and [`src/psx`](../src/psx)                                                      |
+| Game callbacks and shared ABI types      | [`src/game`](../src/game) and [`src/sdk`](../src/sdk)                                                                                                                                                          |
 | Optional runtime data overrides          | [`data/`](../data) and [`src/engine/data/data_loaders.h`](../src/engine/data/data_loaders.h)                                                                                                                   |
 
 ### Key architectural contracts
@@ -82,8 +82,8 @@ flowchart TD
   `platform/api/video_types.h` rather than concrete `platform/video/video.h`.
 - **Deep-module private-header locks & shift-left size ratchet**: `arch_rules.txt` permanently
   forbids cross-module includes of private internal headers (`src/engine/ui/screens/internal.h`,
-  `src/engine/modding/script/detail/*`, `src/engine/platform/video/sdl/internal.h`,
-  `src/engine/settings/settings_detail.h`, `src/games/bof3/hooks/hook_internal.h`). In addition,
+  `src/engine/modding/script/vm_internal.h`, `src/engine/platform/video/sdl/internal.h`,
+  `src/engine/settings/settings_detail.h`, `src/game/hooks/hook_internal.h`). In addition,
   `tools/ast-grep/check_boundaries.py` enforces a shrink-only LOC budget (`<= 800` LOC for headers,
   `<= 2,000` LOC for source TUs, with existing oversized files ratcheted in `FILE_SIZE_BASELINE`) on
   every `make check-boundaries` run.
@@ -97,7 +97,7 @@ flowchart TD
 - **Menu contracts (`src/engine/ui/menu/menu_contracts.h`)**: pure `IMenuHost` and
   `IMenuContributor` interfaces keep contributors free of `options.h`, `settings_table.h`,
   `OverlayState`, and SDL3.
-- **Game/engine separation and hot-reloadable modules**: `src/games/bof3/CMakeLists.txt` owns
+- **Game/engine separation and hot-reloadable modules**: `src/game/CMakeLists.txt` owns
   `bof3_define_shared_game_module` (`game.so` / `game.dll`), keeping `src/hosts/enhanced/` free of
   game-archive sources. Generic shadow-copy loading lives in `src/sdk/runtime/module_abi.h` and
   `src/engine/runtime/dynamic_module.{h,cpp}` (`DynamicLibrary` and
@@ -119,16 +119,16 @@ flowchart TD
   title, FMV, field, battle, and menu transitions so HUD elements, widescreen margins, and overlay
   layers stay synchronized without ad-hoc boolean flags.
 - **External data tables (`data/data_*.toml`)**: static compiled-in data tables use a `data_`
-  filename prefix (`src/games/bof3/dev/data_dev_room.inc`,
-  `src/games/bof3/formulas/data_encounter_tiers.h`, `src/engine/ui/toolkit/data_fonts.cpp`). At
-  startup, `runtime::LoadEncounterTierOverrides` and `runtime::LoadMechanicCatalogOverrides`
-  (`src/engine/data/data_loaders.{h,cpp}`) read optional `data/data_encounter_tiers.toml`,
-  `data/data_mechanic_catalog.toml`, and `data/data_scaling.toml` files via `toml++` and
-  `scaling_toml`. If a file is missing or malformed, the loader falls back silently to the
-  compiled-in defaults so single-binary, Android, WASM, and Classic builds need no external files.
+  filename prefix (`src/game/dev/data_dev_room.inc`, `src/game/formulas/data_encounter_tiers.h`,
+  `src/engine/ui/toolkit/data_fonts.cpp`). At startup, `runtime::LoadEncounterTierOverrides` and
+  `runtime::LoadMechanicCatalogOverrides` (`src/engine/data/data_loaders.{h,cpp}`) read optional
+  `data/data_encounter_tiers.toml`, `data/data_mechanic_catalog.toml`, and `data/data_scaling.toml`
+  files via `toml++` and `scaling_toml`. If a file is missing or malformed, the loader falls back
+  silently to the compiled-in defaults so single-binary, Android, WASM, and Classic builds need no
+  external files.
 
 **Game code and namespace rules:** `third_party/bof3-decomp` is read-only and compiles unmodified
-with `-DTARGET_PSX=0` against `src/compat/psx/psyq/` (`psyq_compat`). Code uses hierarchical nested
+with `-DTARGET_PSX=0` against `src/psx/psyq/` (`psyq_compat`). Code uses hierarchical nested
 namespaces of the form `<root>::<domain>[::<leaf>]` under the seven canonical root namespaces
 (`core` with `core::memory`, `core::cache`, and `core::jobs`, `platform` with `memory`, `gfx`,
 `audio`, `input`, `net`, and `media`, `psx`, `runtime` with `runtime::data`, `ui`, `modding`, and
@@ -151,21 +151,21 @@ Classic and Enhanced share the same `src/` skeleton (`src/hosts/classic/` lives 
 `bof3-classic`); Enhanced adds upper-layer engine services, features, UI, external data tables, and
 game-module extensions:
 
-| Directory                                                                                  | Layer       | Namespace                    | Owns                                                                                                                              |
-| ------------------------------------------------------------------------------------------ | ----------- | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `src/sdk/{hooks,mod,runtime}/`                                                             | Public ABI  | `runtime`                    | Versioned host-to-game, hook, and mod-v1 contracts                                                                                |
-| `src/engine/core/{fs,jobs,json,log,math,memory,os,text}/`                                  | Base / OS   | `core`                       | `VirtualArena`/`ScopedScratch`, jobs, JSON, files, logging, `simd_dispatch.h`, math, snapshot codec, text, OS wrappers            |
-| `src/compat/psx/{bus,cdrom,gpu,kernel,memcard,pad,psyq,spu,state}/`                        | PS1 Console | `psx`                        | PS1 hardware devices (including `cdrom/xa_decoder`, `memcard/`, `pad/`, `state/`), PsyQ compat headers, headless video sink       |
-| `src/engine/platform/{android,api,audio,input,net,video,window}/`                          | Platform    | `platform`                   | SDL3 GPU/audio/input/touch/MPEG-1/window, HAL interfaces, networking, and shared-library loader                                   |
-| `src/engine/scaling/{include/scaling,src}/`                                                | Scaling     | `scaling`                    | Standalone C++23 scaling formulas, config, director FSM, and TOML codec (`scaling_toml`)                                          |
-| `src/engine/runtime/{diagnostics,saves}/`                                                  | Runtime     | `runtime`                    | Machine, overlay registry, game module loader, save store, and diagnostics                                                        |
-| `src/engine/{assets,data,dev,diagnostics,feedback,input,media,saves,settings}/`            | Engine      | `runtime`                    | Asset VFS/cache/loading turbo, TOML data loaders, HUD layout (`ScenePhase`/`HudVisibilityContext`), localization, input, settings |
-| `src/engine/{achievements,cheats,mods,rewind}/`                                            | Features    | `runtime`, `modding`, `core` | Optional Enhanced host services (`rewind` depends only on `core`/`platform`; `mods/script` is STL-only)                           |
-| `src/engine/ui/{menu,screens,toolkit}/`                                                    | UI          | `ui`                         | 2D UI toolkit, fonts, menu contracts, and overlay screens                                                                         |
-| `src/games/bof3/{cheats,dev,feedback,field,formulas,hooks,mods,party,qol,sim,text,title}/` | Game Module | `bof3`                       | All game-specific native code (`game.so` / `game.dll`), cohesive subsystems, and Decomp glue                                      |
-| `src/hosts/enhanced/`, `src/hosts/launcher/`                                               | Apps        | `runtime`                    | `bof3-enhanced`, `bof3-launcher`, and `bof3-classic-headless` (`src/hosts/headless.cpp`)                                          |
-| `data/`                                                                                    | Data        | n/a                          | Optional `data_*.toml` runtime overrides (`data_encounter_tiers.toml`, `data_mechanic_catalog.toml`, `data_scaling.toml`)         |
-| `tests/<layer>/`                                                                           | Tests       | mirrors                      | Unit, conformance, ABI, and route tests (`src/` stays production-only)                                                            |
+| Directory                                                                            | Layer       | Namespace                    | Owns                                                                                                                              |
+| ------------------------------------------------------------------------------------ | ----------- | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `src/sdk/{hooks,mod,runtime}/`                                                       | Public ABI  | `runtime`                    | Versioned host-to-game, hook, and mod-v1 contracts                                                                                |
+| `src/engine/core/{fs,jobs,json,log,math,memory,os,text}/`                            | Base / OS   | `core`                       | `VirtualArena`/`ScopedScratch`, jobs, JSON, files, logging, `simd_dispatch.h`, math, snapshot codec, text, OS wrappers            |
+| `src/psx/{bus,cdrom,gpu,kernel,memcard,pad,psyq,spu,state}/`                         | PS1 Console | `psx`                        | PS1 hardware devices (including `cdrom/xa_decoder`, `memcard/`, `pad/`, `state/`), PsyQ compat headers, headless video sink       |
+| `src/engine/platform/{android,api,audio,input,net,video,window}/`                    | Platform    | `platform`                   | SDL3 GPU/audio/input/touch/MPEG-1/window, HAL interfaces, networking, and shared-library loader                                   |
+| `src/engine/scaling/`                                                                | Scaling     | `scaling`                    | Standalone C++23 scaling formulas, config, director FSM, and TOML codec (`scaling_toml`)                                          |
+| `src/engine/runtime/{diagnostics,saves}/`                                            | Runtime     | `runtime`                    | Machine, overlay registry, game module loader, save store, and diagnostics                                                        |
+| `src/engine/{assets,data,dev,diagnostics,feedback,input,media,saves,settings}/`      | Engine      | `runtime`                    | Asset VFS/cache/loading turbo, TOML data loaders, HUD layout (`ScenePhase`/`HudVisibilityContext`), localization, input, settings |
+| `src/engine/{achievements,cheats,mods,rewind}/`                                      | Features    | `runtime`, `modding`, `core` | Optional Enhanced host services (`rewind` depends only on `core`/`platform`; `mods/script` is STL-only)                           |
+| `src/engine/ui/{menu,screens,toolkit}/`                                              | UI          | `ui`                         | 2D UI toolkit, fonts, menu contracts, and overlay screens                                                                         |
+| `src/game/{cheats,dev,feedback,field,formulas,hooks,mods,party,qol,sim,text,title}/` | Game Module | `bof3`                       | All game-specific native code (`game.so` / `game.dll`), cohesive subsystems, and Decomp glue                                      |
+| `src/hosts/enhanced/`, `src/hosts/launcher/`                                         | Apps        | `runtime`                    | `bof3-enhanced`, `bof3-launcher`, and `bof3-classic-headless` (`src/hosts/headless.cpp`)                                          |
+| `data/`                                                                              | Data        | n/a                          | Optional `data_*.toml` runtime overrides (`data_encounter_tiers.toml`, `data_mechanic_catalog.toml`, `data_scaling.toml`)         |
+| `tests/<layer>/`                                                                     | Tests       | mirrors                      | Unit, conformance, ABI, and route tests (`src/` stays production-only)                                                            |
 
 ## Loading, caching, and async scratch
 
@@ -302,16 +302,15 @@ flowchart TD
 
 ### 5. Image (EMI) load
 
-- **Functions crossed:** Game C calls PsyQ CD APIs -> `psx::CdDrive` (`src/compat/psx/cdrom/cd.cpp`)
-  reads sectors from `IDiscSource` (CUE image or extracted tree) into PS1 arena RAM
-  (`psx::MemoryArenas`) -> game's EMI loader notifies `HOOK_EMI_NEXT_ENTRY` with the TOC
-  `(emi_slot, entry_slot)` and calls `Port_ActivateOverlay(load_arg, first_word, bytes_left)` ->
-  `bof3::EmiLoader::OnLoadEntry` -> on step 0: `ForgetClamped`
-  (`OverlayRegistry::ForgetOverlapping`), deterministic `(emi_slot, emi_entry)` lookup via
-  `native_find_image_by_emi` (with fallback to `OverlayRegistry::Find`), and
-  `SetPendingTransferImage` (blocks snapshots mid-transfer); on final sector (`bytes_left <= 2048`):
-  `OverlayRegistry::Activate` (resets overlay mutable state, binds native function dispatch table)
-  -> `OverlayRegistry::NotifyChanged` -> `OnSessionImagesChanged`
+- **Functions crossed:** Game C calls PsyQ CD APIs -> `psx::CdDrive` (`src/psx/cdrom/cd.cpp`) reads
+  sectors from `IDiscSource` (CUE image or extracted tree) into PS1 arena RAM (`psx::MemoryArenas`)
+  -> game's EMI loader notifies `HOOK_EMI_NEXT_ENTRY` with the TOC `(emi_slot, entry_slot)` and
+  calls `Port_ActivateOverlay(load_arg, first_word, bytes_left)` -> `bof3::EmiLoader::OnLoadEntry`
+  -> on step 0: `ForgetClamped` (`OverlayRegistry::ForgetOverlapping`), deterministic
+  `(emi_slot, emi_entry)` lookup via `native_find_image_by_emi` (with fallback to
+  `OverlayRegistry::Find`), and `SetPendingTransferImage` (blocks snapshots mid-transfer); on final
+  sector (`bytes_left <= 2048`): `OverlayRegistry::Activate` (resets overlay mutable state, binds
+  native function dispatch table) -> `OverlayRegistry::NotifyChanged` -> `OnSessionImagesChanged`
   (`SessionObserver::OnImagesChanged`, `battle_ff`, `auto_save_area`).
 - **Interfaces crossed:** `psx::IDiscSource`, `psx::IEventSink` (CD interrupt to `EventKernel`),
   `OverlayRegistry::OnChangeFn` (with `void* user`).

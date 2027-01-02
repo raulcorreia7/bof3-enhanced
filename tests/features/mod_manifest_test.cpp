@@ -1,11 +1,11 @@
 #include "../test_util.h"
-#include "compat/psx/state/snapshot.h"
 #include "engine/core/fs/fs.h"
 #include "engine/core/log/log.h"
 #include "engine/input/keybindings.h"
 #include "engine/modding/script/manifest.h"
 #include "engine/saves/saves.h"
 #include "engine/settings/options.h"
+#include "psx/state/snapshot.h"
 #ifdef ENGINE_MOD_MANAGER
   #include "engine/layout/hud_layout.h"
   #include "engine/modding/mod_manager.h"

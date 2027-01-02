@@ -1,4 +1,3 @@
-#include "compat/psx/pad/pad_bits.h"
 #include "engine/core/log/log.h"
 #include "engine/core/math/math.h"
 #include "engine/core/text/strings.h"
@@ -6,6 +5,7 @@
 #include "engine/settings/cheat_settings.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_table.h"
+#include "psx/pad/pad_bits.h"
 #include "sdk/runtime/gameplay.h"
 
 #include <algorithm>

@@ -1,7 +1,7 @@
 id: no-os-headers-outside-platform
 language: cpp
 severity: error
-message: OS-specific headers must live only in per-OS folders (src/engine/platform/os/{linux,macos,posix,win32,wasm}/, src/engine/platform/{android,linux,posix,win32}/) or src/compat/psx/psyq/.
+message: OS-specific headers must live only in per-OS folders (src/engine/platform/os/{linux,macos,posix,win32,wasm}/, src/engine/platform/{android,linux,posix,win32}/) or src/psx/psyq/.
 files:
   - "src/**"
 ignores:
@@ -10,13 +10,13 @@ ignores:
   - "src/engine/platform/posix/**"
   - "src/engine/platform/win32/**"
   - "src/engine/platform/wasm/**"
-  - "src/compat/psx/psyq/**"
-  - "src/compat/psx/kernel/kernel.cpp"
+  - "src/psx/psyq/**"
+  - "src/psx/kernel/kernel.cpp"
   - "src/engine/platform/android/**"
   - "src/engine/platform/linux/**"
   - "src/engine/platform/posix/**"
   - "src/engine/platform/win32/**"
-  - "src/games/bof3/port.h"
+  - "src/game/port.h"
 rule:
   kind: preproc_include
   has:

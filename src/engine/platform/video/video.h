@@ -1,11 +1,11 @@
 #pragma once
 
-#include "compat/psx/gpu/aura_abi.h"
-#include "compat/psx/gpu/scene.h"
-#include "compat/psx/gpu/video.h"
 #include "engine/platform/api/host_video.h"
 #include "engine/platform/api/video_types.h"
 #include "engine/platform/video/gpu_adapter.h"
+#include "psx/gpu/aura_abi.h"
+#include "psx/gpu/scene.h"
+#include "psx/gpu/video.h"
 
 #include <array>
 #include <cstddef>

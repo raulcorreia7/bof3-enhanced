@@ -1,8 +1,5 @@
 #include "engine/saves/saves.h"
 
-#include "compat/psx/cdrom/disc.h"
-#include "compat/psx/gpu/video.h"
-#include "compat/psx/state/snapshot.h"
 #include "engine/core/fs/fs.h"
 #include "engine/core/log/log.h"
 #include "engine/core/math/endian.h"
@@ -10,6 +7,9 @@
 #include "engine/core/math/sha256.h"
 #include "engine/io/worker.h"
 #include "engine/platform/os/os.h"
+#include "psx/cdrom/disc.h"
+#include "psx/gpu/video.h"
+#include "psx/state/snapshot.h"
 
 #include <algorithm>
 #include <array>

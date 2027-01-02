@@ -1,4 +1,3 @@
-#include "compat/psx/gpu/video.h"
 #include "engine/core/memory/raii.h"
 #include "engine/platform/api/factories.h"
 #include "engine/platform/api/host_os.h"
@@ -15,6 +14,7 @@
 #include "engine/platform/video/weather_particles.h"
 #include "engine/platform/video/widescreen.h"
 #include "engine/platform/window/host.h"
+#include "psx/gpu/video.h"
 #include <SDL3/SDL.h>
 
 #include <algorithm>

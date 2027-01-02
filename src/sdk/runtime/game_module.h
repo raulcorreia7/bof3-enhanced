@@ -1,6 +1,6 @@
 #pragma once
 
-#include "compat/psx/gpu/aura_abi.h"
+#include "psx/gpu/aura_abi.h"
 #include "sdk/runtime/game.h"
 #include "sdk/runtime/module_abi.h"
 

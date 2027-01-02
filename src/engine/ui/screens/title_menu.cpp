@@ -1,4 +1,3 @@
-#include "compat/psx/pad/pad_bits.h"
 #include "engine/platform/video/tex_upscale.h"
 #include "engine/platform/video/video.h"
 #include "engine/settings/options.h"
@@ -7,6 +6,7 @@
 #include "engine/ui/toolkit/backend.h"
 #include "engine/ui/toolkit/canvas.h"
 #include "engine/ui/toolkit/draw_backend.h"
+#include "psx/pad/pad_bits.h"
 #include "sdk/runtime/game.h"
 
 #include <algorithm>

@@ -1,9 +1,10 @@
-#include "compat/psx/bus/address_space.h"
-#include "compat/psx/cdrom/disc.h"
+#include "game/emi.h"
+#include "game/qol/desert_directions.h"
+
 #include "engine/core/math/endian.h"
 #include "engine/platform/os/os.h"
-#include "games/bof3/emi.h"
-#include "games/bof3/qol/desert_directions.h"
+#include "psx/bus/address_space.h"
+#include "psx/cdrom/disc.h"
 
 #include <algorithm>
 #include <array>

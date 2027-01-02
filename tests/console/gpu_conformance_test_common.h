@@ -1,13 +1,13 @@
 #pragma once
 
-#include "compat/psx/gpu/precision.h"
-#include "compat/psx/gpu/scene.h"
-#include "compat/psx/kernel/vsync.h"
-#include "compat/psx/psyq/libgpu.h"
-#include "compat/psx/psyq/libgte.h"
-#include "compat/psx/psyq/precision.h"
 #include "engine/core/math/math.h"
 #include "engine/platform/os/cpu.h"
+#include "psx/gpu/precision.h"
+#include "psx/gpu/scene.h"
+#include "psx/kernel/vsync.h"
+#include "psx/psyq/libgpu.h"
+#include "psx/psyq/libgte.h"
+#include "psx/psyq/precision.h"
 #if defined(BOF3_HAS_MPEG1)
   #include "engine/platform/video/mpeg1.h"
 #endif

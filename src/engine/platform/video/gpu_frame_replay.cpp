@@ -1,7 +1,7 @@
 #include "engine/platform/video/gpu_frame_replay.h"
 
-#include "compat/psx/gpu/video.h"
 #include "engine/platform/video/sdl/internal.h"
+#include "psx/gpu/video.h"
 
 #include <algorithm>
 #include <cstddef>

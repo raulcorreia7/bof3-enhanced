@@ -4,8 +4,8 @@ severity: error
 message: Machine layers (psx, machine, game, sim) must stay independent of engine, frontend, SDL3, wall clocks, and SDL_Delay.
 files:
   - "src/sdk/**"
-  - "src/compat/psx/**"
-  - "src/games/bof3/**"
+  - "src/psx/**"
+  - "src/game/**"
   - "src/engine/runtime/game_module_loader.cpp"
   - "src/engine/runtime/game_module_loader.h"
   - "src/engine/runtime/machine.cpp"

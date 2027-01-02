@@ -1,12 +1,13 @@
-#include "compat/psx/bus/address_space.h"
-#include "compat/psx/cdrom/disc.h"
-#include "compat/psx/cdrom/disc_catalog.h"
+#include "game/hooks.h"
+#include "game/text/text_provider.h"
+#include "game/text/text_runtime.h"
+#include "game/text/text_service.h"
+#include "game/text_presentation.h"
+
 #include "engine/core/math/endian.h"
-#include "games/bof3/hooks.h"
-#include "games/bof3/text/text_provider.h"
-#include "games/bof3/text/text_runtime.h"
-#include "games/bof3/text/text_service.h"
-#include "games/bof3/text_presentation.h"
+#include "psx/bus/address_space.h"
+#include "psx/cdrom/disc.h"
+#include "psx/cdrom/disc_catalog.h"
 #include "sdk/runtime/text_output.h"
 
 #include <algorithm>

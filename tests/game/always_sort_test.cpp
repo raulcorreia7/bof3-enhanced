@@ -1,6 +1,7 @@
+#include "game/descriptor.h"
+
 #include "always_sort_fixture.h"
 #include "engine/settings/options.h"
-#include "games/bof3/descriptor.h"
 #include "sdk/runtime/gameplay.h"
 
 #include <array>

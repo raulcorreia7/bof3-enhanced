@@ -1,5 +1,4 @@
 #include "../test_util.h"
-#include "compat/psx/pad/pad_bits.h"
 #include "engine/cheats/cheats.h"
 #include "engine/core/feature_flags.h"
 #include "engine/core/math/geometry.h"
@@ -36,6 +35,7 @@
 #include "engine/ui/toolkit/prompts.h"
 #include "engine/ui/toolkit/theme.h"
 #include "overlay_ui_test_common.h"
+#include "psx/pad/pad_bits.h"
 #include "sdk/runtime/dev_room.h"
 #include "sdk/runtime/game.h"
 #include "sdk/runtime/gameplay.h"

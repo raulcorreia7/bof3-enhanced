@@ -1,9 +1,9 @@
-#include "compat/psx/bus/address_space.h"
-#include "compat/psx/bus/arena.h"
-#include "compat/psx/bus/console.h"
-#include "compat/psx/cdrom/disc.h"
-#include "compat/psx/psyq/_backend.h"
 #include "engine/platform/os/os.h"
+#include "psx/bus/address_space.h"
+#include "psx/bus/arena.h"
+#include "psx/bus/console.h"
+#include "psx/cdrom/disc.h"
+#include "psx/psyq/_backend.h"
 
 #include <algorithm>
 #include <array>

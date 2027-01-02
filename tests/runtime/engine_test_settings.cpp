@@ -1,5 +1,3 @@
-#include "compat/psx/cdrom/cd.h"
-#include "compat/psx/memcard/memcard.h"
 #include "engine/core/build_info.h"
 #include "engine/core/clock.h"
 #include "engine/core/fs/fs.h"
@@ -7,6 +5,7 @@
 #include "engine/platform/video/video.h"
 #include "engine/platform/window/host.h"
 #include "engine/saves/saves.h"
+#include "engine/scaling/constants.h"
 #include "engine/settings/options.h"
 #include "engine/settings/setting_text.h"
 #include "engine/settings/settings_meta.h"
@@ -14,7 +13,8 @@
 #include "engine/ui/screens/overlay.h"
 #include "engine_test_common.h"
 #include "hosts/enhanced/session.h"
-#include "scaling/constants.h"
+#include "psx/cdrom/cd.h"
+#include "psx/memcard/memcard.h"
 #include "sdk/runtime/game.h"
 #include "sdk/runtime/gameplay.h"
 

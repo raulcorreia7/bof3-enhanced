@@ -1,5 +1,5 @@
-#include "compat/psx/cdrom/cd.h"
-#include "compat/psx/cdrom/disc.h"
+#include "game/descriptor.h"
+
 #include "engine/diagnostics/observe.h"
 #include "engine/input/keybindings.h"
 #include "engine/platform/os/os.h"
@@ -7,7 +7,8 @@
 #include "engine/platform/window/host.h"
 #include "engine/runtime/machine.h"
 #include "engine/settings/cli_options.h"
-#include "games/bof3/descriptor.h"
+#include "psx/cdrom/cd.h"
+#include "psx/cdrom/disc.h"
 #include "sdk/runtime/overlay_registry.h"
 
 #include <array>

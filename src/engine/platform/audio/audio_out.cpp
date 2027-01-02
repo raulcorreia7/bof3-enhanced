@@ -1,13 +1,13 @@
 #include "engine/platform/audio/audio_out.h"
 
-#include "compat/psx/spu/audio.h"
-#include "compat/psx/spu/resampler.h"
 #include "engine/core/feature_flags.h"
 #include "engine/core/log/log.h"
 #include "engine/core/log/trace.h"
 #include "engine/core/math/math.h"
 #include "engine/core/memory/raii.h"
 #include "engine/platform/audio/audio_platform_hooks.h"
+#include "psx/spu/audio.h"
+#include "psx/spu/resampler.h"
 #include <SDL3/SDL_audio.h>
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_events.h>

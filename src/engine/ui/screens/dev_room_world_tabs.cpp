@@ -1,4 +1,3 @@
-#include "compat/psx/state/snapshot.h"
 #include "engine/core/build_info.h"
 #include "engine/core/fs/fs.h"
 #include "engine/core/log/log.h"
@@ -6,6 +5,7 @@
 #include "engine/core/memory/raii.h"
 #include "engine/core/text/strings.h"
 #include "engine/diagnostics/crash.h"
+#include "psx/state/snapshot.h"
 #ifdef ENHANCED_PK4
   #include "engine/modding/mod_catalog.h"
 #endif

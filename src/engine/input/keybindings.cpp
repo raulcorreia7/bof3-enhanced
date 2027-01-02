@@ -1,10 +1,10 @@
 #include "engine/input/keybindings.h"
 
-#include "compat/psx/pad/pad_bits.h"
 #include "engine/core/fs/fs.h"
 #include "engine/core/text/strings.h"
 #include "engine/core/toml/toml.h"
 #include "engine/settings/options.h"
+#include "psx/pad/pad_bits.h"
 
 #include <algorithm>
 #include <array>

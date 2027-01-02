@@ -3,9 +3,9 @@ language: cpp
 severity: warning
 message: Raw hexadecimal literal in an expression; bind it to a named constexpr constant.
 ignores:
-  - "src/compat/psx/psyq/**"
+  - "src/psx/psyq/**"
   - "src/engine/platform/video/shaders/**"
-  - "src/games/bof3/port.h"
+  - "src/game/port.h"
 rule:
   kind: number_literal
   regex: '^0[xX][0-9a-fA-F]+[uUlL]*$'

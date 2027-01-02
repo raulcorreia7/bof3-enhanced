@@ -1,13 +1,13 @@
-#include "compat/psx/bus/address_space.h"
-#include "compat/psx/bus/console.h"
-#include "compat/psx/cdrom/cd.h"
-#include "compat/psx/cdrom/cd_xa.h"
-#include "compat/psx/cdrom/disc.h"
-#include "compat/psx/kernel/kernel.h"
-#include "compat/psx/kernel/vsync.h"
-#include "compat/psx/psyq/_backend.h"
-#include "compat/psx/psyq/kernel.h"
-#include "compat/psx/psyq/libcd.h"
+#include "psx/bus/address_space.h"
+#include "psx/bus/console.h"
+#include "psx/cdrom/cd.h"
+#include "psx/cdrom/cd_xa.h"
+#include "psx/cdrom/disc.h"
+#include "psx/kernel/kernel.h"
+#include "psx/kernel/vsync.h"
+#include "psx/psyq/_backend.h"
+#include "psx/psyq/kernel.h"
+#include "psx/psyq/libcd.h"
 
 #include <algorithm>
 #include <array>

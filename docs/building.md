@@ -33,9 +33,9 @@ validated selectable `.zip` packs under `mods/` beside the executable; enable th
 
 ## Source layout
 
-Sources are grouped into five layers under `src/{sdk,engine,compat/psx,games/bof3,hosts}` with
-mirrored tests under `tests/` and pinned dependencies under `third_party/`. See
-[Architecture](architecture.md) for the full map.
+Sources are grouped into five layers under `src/{sdk,engine,psx,game,hosts}` with mirrored tests
+under `tests/` and pinned dependencies under `third_party/`. See [Architecture](architecture.md) for
+the full map.
 
 ## Quick build
 
