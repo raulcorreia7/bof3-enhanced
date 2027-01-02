@@ -52,6 +52,16 @@ bool KeyChordPressed(const KeyChord& chord, std::span<const bool> state)
     {
         return false;
     }
+    if (chord.tokens.size() == 1U)
+    {
+        static const std::array modifiers{ResolveKeyName("LCtrl"), ResolveKeyName("RCtrl"),
+                                          ResolveKeyName("LAlt"), ResolveKeyName("RAlt")};
+        if (std::ranges::any_of(modifiers, [state](int code)
+                                { return platform::input::IsKeyScancodeDown(code, state); }))
+        {
+            return false;
+        }
+    }
     return std::ranges::all_of(chord.tokens, [state](int code)
                                { return platform::input::IsKeyScancodeDown(code, state); });
 }
@@ -240,6 +250,11 @@ public:
             return m_router.Update(0U, m_last_pad_state);
         }
         m_last_pad_state = ReadGamepadState();
+        if (m_current_bindings.EastConfirms(m_last_pad_state.east_confirm))
+        {
+            std::swap(m_last_pad_state.buttons[static_cast<std::size_t>(PadToken::South)],
+                      m_last_pad_state.buttons[static_cast<std::size_t>(PadToken::East)]);
+        }
         ActionMask keys = ReadKeyboardActions();
         const PadDeviceState physical = m_last_pad_state;
         if (m_suppress_on_focus)

@@ -78,6 +78,7 @@ struct Options
     std::uint32_t soak_seed = 0;
     std::filesystem::path mods_dir;
     bool watch_mods = false;
+    bool hot_reload = false;
     bool allow_native_mods = false;
     bool unrestricted_mods = false;
     std::filesystem::path game_module;

@@ -375,12 +375,26 @@ struct ChipView
     std::string_view game_label;
 };
 
+PadToken PhysicalToken(PadToken token, bool east_confirm)
+{
+    if (!east_confirm)
+    {
+        return token;
+    }
+    if (token == PadToken::South)
+    {
+        return PadToken::East;
+    }
+    return token == PadToken::East ? PadToken::South : token;
+}
+
 struct ChipStack
 {
     static constexpr std::size_t kMaxChips = 4U;
     std::array<ChipView, kMaxChips> chips{};
     std::array<std::array<char, 4>, kMaxChips> utf8{};
     std::size_t count = 0U;
+    bool east_confirm = false;
 
     void Clear() noexcept { count = 0U; }
 
@@ -428,6 +442,7 @@ struct ChipStack
 
     void PushPad(Device device, PadToken token) noexcept
     {
+        token = PhysicalToken(token, east_confirm);
         if (Full())
         {
             return;
@@ -503,6 +518,7 @@ struct ChipStack
     void BuildHint(const HintSpec& hint, const Keybindings& bindings, Device device) noexcept
     {
         Clear();
+        east_confirm = bindings.EastConfirms(device == Device::Switch);
         for (const NavKey k : hint.nav)
         {
             if (k != NavKey::Count)
@@ -539,35 +555,6 @@ struct ChipStack
 };
 } // namespace
 
-Chip KeyChip(std::string_view name)
-{
-    struct KeyAlias
-    {
-        std::string_view lower;
-        char32_t glyph;
-        int sym;
-    };
-
-    static constexpr std::array<KeyAlias, 4> kArrows = {{
-        {"up", 0x2191, 0},
-        {"down", 0x2193, 1},
-        {"left", 0x2190, 2},
-        {"right", 0x2192, 3},
-    }};
-    const std::string lower = core::string::LowerAscii(name);
-    for (const KeyAlias& a : kArrows)
-    {
-        if (lower == a.lower)
-        {
-            return Chip{UTF8(a.glyph), kNeutral, true, a.sym, {}};
-        }
-    }
-    const std::string label = lower == "return"   ? std::string("Enter")
-                              : lower == "escape" ? std::string("Esc")
-                                                  : std::string(name);
-    return Chip{label, kNeutral, true, -1, label};
-}
-
 Chip PadChip(Device device, PadToken token)
 {
     for (const FaceTokenInfo& ft : kFaceTokens)
@@ -598,53 +585,21 @@ Chip PadChip(Device device, PadToken token)
     return Chip{UTF8(kGlyphDefaultPlain), kNeutral, false, -1, "?"};
 }
 
-std::vector<Chip> NavChips(NavKey key, Device device)
-{
-    const NavBinding& b = kNavBindings[static_cast<std::size_t>(key)];
-    if (device == Device::Keyboard)
-    {
-        return b.key.empty() ? std::vector<Chip>{} : std::vector<Chip>{KeyChip(b.key)};
-    }
-    return b.pad == PadToken::None ? std::vector<Chip>{}
-                                   : std::vector<Chip>{PadChip(device, b.pad)};
-}
-
-std::vector<Chip> SpecChips(std::string_view spec, Device device)
-{
-    std::vector<Chip> out;
-    for (const std::string_view part : core::string::SplitTrimmed(spec, '+', false))
-    {
-        out.push_back(device == Device::Keyboard ? KeyChip(part)
-                                                 : PadChip(device, ParsePadToken(part)));
-    }
-    return out;
-}
-
 std::vector<Chip> BindingChips(const Keybindings& bindings, InputAction action, Device device)
 {
-    const auto idx = static_cast<std::size_t>(action);
-    const auto& list = device == Device::Keyboard ? bindings.keys[idx] : bindings.pad[idx];
-    return list.empty() ? std::vector<Chip>{} : SpecChips(list.front(), device);
+    return HintChips({.action = action}, bindings, device);
 }
 
 std::vector<Chip> HintChips(const HintSpec& hint, const Keybindings& bindings, Device device)
 {
+    ChipStack stack;
+    stack.BuildHint(hint, bindings, device);
     std::vector<Chip> out;
-    for (const NavKey k : hint.nav)
+    out.reserve(stack.count);
+    for (const auto& chip : stack.Span())
     {
-        if (k != NavKey::Count)
-        {
-            const auto c = NavChips(k, device);
-            out.insert(out.end(), c.begin(), c.end());
-        }
-    }
-    if (hint.action != InputAction::Count)
-    {
-        out = BindingChips(bindings, hint.action, device);
-    }
-    if (hint.literal != nullptr && device == Device::Keyboard)
-    {
-        out.push_back(KeyChip(hint.literal));
+        out.push_back({std::string(chip.text), chip.color, chip.keycap, chip.game_symbol_index,
+                       std::string(chip.game_label)});
     }
     return out;
 }

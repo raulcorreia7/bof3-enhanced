@@ -58,6 +58,7 @@ struct PadDeviceState
     float right_y = 0.0F;
     float left_trigger = 0.0F;
     float right_trigger = 0.0F;
+    bool east_confirm = false;
 };
 
 namespace detail
@@ -97,26 +98,27 @@ struct DefaultPadBinding
 {
     std::uint16_t bit;
     std::string_view key;
+    std::string_view classic;
 };
 
-// Single default PlayStation pad map shared by Enhanced and Classic.
+// Presets share the same wire order.
 inline constexpr std::array<DefaultPadBinding, 16> kDefaultPadBindings = {{
-    {psx::detail::kUp, "Up"},
-    {psx::detail::kDown, "Down"},
-    {psx::detail::kLeft, "Left"},
-    {psx::detail::kRight, "Right"},
-    {psx::detail::kCross, "Z"},
-    {psx::detail::kCircle, "X"},
-    {psx::detail::kSquare, "A"},
-    {psx::detail::kTriangle, "S"},
-    {psx::detail::kL1, "Q"},
-    {psx::detail::kR1, "W"},
-    {psx::detail::kL2, "1"},
-    {psx::detail::kR2, "2"},
-    {psx::detail::kL3, "3"},
-    {psx::detail::kR3, "4"},
-    {psx::detail::kStart, "Return"},
-    {psx::detail::kSelect, "Backspace"},
+    {psx::detail::kUp, "Up, W", "Up"},
+    {psx::detail::kDown, "Down, S", "Down"},
+    {psx::detail::kLeft, "Left, A", "Left"},
+    {psx::detail::kRight, "Right, D", "Right"},
+    {psx::detail::kCross, "Return, Space, Z", "Z"},
+    {psx::detail::kCircle, "Left Shift, Right Shift, X", "X"},
+    {psx::detail::kSquare, "I, C", "A"},
+    {psx::detail::kTriangle, "F, Backspace, V", "S"},
+    {psx::detail::kL1, "Q, PageUp", "Q"},
+    {psx::detail::kR1, "E, PageDown", "W"},
+    {psx::detail::kL2, "1, [", "1"},
+    {psx::detail::kR2, "2, ]", "2"},
+    {psx::detail::kL3, "3", "3"},
+    {psx::detail::kR3, "4", "4"},
+    {psx::detail::kStart, "T, Keypad Enter", "Return"},
+    {psx::detail::kSelect, "M, \\", "Backspace"},
 }};
 
 } // namespace psx

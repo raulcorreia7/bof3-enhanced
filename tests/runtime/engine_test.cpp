@@ -629,6 +629,19 @@ void CheckKeybindings()
     CHECK((std::abs(custom.sticks.right_deadzone - 0.45F) < 0.001F &&
            std::abs(custom.sticks.trigger_threshold - 0.6F) < 0.001F));
 
+    CHECK(defaults.keys[static_cast<std::size_t>(InputAction::Up)] ==
+          (std::vector<std::string>{"Up", "W"}));
+    CHECK(defaults.keys[static_cast<std::size_t>(InputAction::Cross)] ==
+          (std::vector<std::string>{"Return", "Space", "Z"}));
+    CHECK(defaults.keys[static_cast<std::size_t>(InputAction::QuickLoad)] ==
+          std::vector<std::string>{"F9"});
+    CHECK(ParseKeybindings("[input]\nkeymap = \"classic\"\nconfirm_layout = \"japanese\"\n", custom,
+                           error));
+    CHECK(custom.classic_keys);
+    CHECK(custom.confirm_layout == ConfirmLayout::Japanese);
+    CHECK(custom.keys[static_cast<std::size_t>(InputAction::R1)] == std::vector<std::string>{"W"});
+    ApplyKeyboardPreset(custom, false);
+    CHECK(custom.keys == defaults.keys);
     CHECK(ParseKeybindings("[disc]\npath = \"/d\"\n", custom, error));
     CHECK((custom.keys == defaults.keys && custom.pad == defaults.pad &&
            custom.sticks == defaults.sticks));
@@ -733,9 +746,9 @@ void CheckStickAndTriggerRouting()
 
     pad = PadDeviceState{};
     pad.right_x = -0.80F;
-    CHECK(router.Update(0, pad).game_pad == Ps1Bit(PadButton::L1));
+    CHECK(router.Update(0, pad).game_pad == (Ps1Bit(PadButton::R1) | Ps1Bit(PadButton::Left)));
     pad.right_x = 0.80F;
-    CHECK(router.Update(0, pad).game_pad == Ps1Bit(PadButton::R1));
+    CHECK(router.Update(0, pad).game_pad == (Ps1Bit(PadButton::R1) | Ps1Bit(PadButton::Right)));
 
     pad = PadDeviceState{};
     pad.left_trigger = 0.50F;
@@ -2129,6 +2142,7 @@ void CheckDynamicChoices()
 
 void CheckHardenedCliValidation()
 {
+    CHECK(Parse({"bof3", "--hot-reload"}).hot_reload);
     CHECK(!Parse({"bof3", "--slot", "abc"}).parse_error.empty());
     CHECK(!Parse({"bof3", "--slot", "16"}).parse_error.empty());
     CHECK(!Parse({"bof3", "--turbo", "-1"}).parse_error.empty());

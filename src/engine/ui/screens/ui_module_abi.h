@@ -43,7 +43,7 @@ enum class FastForwardPoll : std::uint8_t
 };
 
 inline constexpr std::uint32_t kUIModuleMagic = 0x55494D44U;
-inline constexpr std::uint32_t kUIModuleABIVersion = 1U;
+inline constexpr std::uint32_t kUIModuleABIVersion = 2U;
 inline constexpr const char* kUIModuleEntrySymbol = "EngineUIModuleInit";
 inline constexpr std::string_view kDefaultUIModuleStem = "ui_overlay";
 

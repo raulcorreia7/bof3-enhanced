@@ -784,6 +784,23 @@ void TestLayoutMatrix()
     check({1280.0F, 720.0F, 1.0F}, {64.0F, 36.0F, 1216.0F, 684.0F});
 }
 
+PadToken ExpectedNavButton(ui::NavKey key, ui::Device device)
+{
+    if (device == ui::Device::Switch)
+    {
+        switch (key)
+        {
+        case ui::NavKey::Confirm:
+            return PadToken::East;
+        case ui::NavKey::Back:
+            return PadToken::South;
+        default:
+            break;
+        }
+    }
+    return ui::kNavBindings[static_cast<std::size_t>(key)].pad;
+}
+
 template <std::size_t N>
 void CheckHintTable(const std::array<ui::HintSpec, N>& table, const Keybindings& bindings,
                     ui::Device device, const std::string& tag)
@@ -809,8 +826,7 @@ void CheckHintTable(const std::array<ui::HintSpec, N>& table, const Keybindings&
         }
         else if (h.nav[0] != ui::NavKey::Count && device != ui::Device::Keyboard)
         {
-            const ui::Chip want =
-                ui::PadChip(device, ui::kNavBindings[static_cast<std::size_t>(h.nav[0])].pad);
+            const auto want = ui::PadChip(device, ExpectedNavButton(h.nav[0], device));
             CHECK_MSG(chips[0].text == want.text, tag + " hint not from nav table: " + h.label);
         }
     }
@@ -818,6 +834,14 @@ void CheckHintTable(const std::array<ui::HintSpec, N>& table, const Keybindings&
 
 void TestHintsAndGlyphs()
 {
+    auto overrides = DefaultKeybindings();
+    overrides.confirm_layout = ConfirmLayout::Japanese;
+    CHECK(ui::HintChips(ui::kMenuHints.front(), overrides, ui::Device::Xbox).front().text ==
+          ui::PadChip(ui::Device::Xbox, PadToken::East).text);
+    overrides.confirm_layout = ConfirmLayout::Western;
+    CHECK(ui::HintChips(ui::kMenuHints.front(), overrides, ui::Device::Switch).front().text ==
+          ui::PadChip(ui::Device::Switch, PadToken::South).text);
+
     struct Family
     {
         ui::Device device;

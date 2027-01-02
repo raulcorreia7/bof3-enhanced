@@ -18,7 +18,7 @@ body {
     padding: 0dp;
     font-family: Modern;
     font-size: 16dp;
-    color: #f2f2f2;
+    color: #f6f3e8;
     background-color: #00000000;
 }
 
@@ -49,10 +49,10 @@ body.safe-clamp-16x9 .ui-safe-zone {
 .ui-content-panel,
 .ui-settings-modal {
     box-sizing: border-box;
-    background-color: #0e0e0ee6;
+    background-color: #0d0f0ce6;
     decorator: ninepatch(window-frame-outer, window-frame-inner, 10dp) border-box,
                image(game://ui/panel_tile repeat) padding-box;
-    color: #f2f2f2;
+    color: #f6f3e8;
 }
 
 .ui-window {
@@ -73,13 +73,13 @@ body.safe-clamp-16x9 .ui-safe-zone {
     display: block;
     box-sizing: border-box;
     padding: 10dp 16dp;
-    background-color: #0f0f0fe8;
+    background-color: #0e100de8;
     decorator: image(game://ui/panel_tile repeat) padding-box;
     border-width: 2dp;
-    border-color: #d7d7d7;
-    color: #f2f2f2;
+    border-color: #d8d8ce;
+    color: #f6f3e8;
     font-size: 18dp;
-    font-effect: shadow(1dp 1dp #090909e6);
+    font-effect: shadow(1dp 1dp #080a08e6);
 }
 
 .ui-status-card {
@@ -166,15 +166,15 @@ body.safe-clamp-16x9 .ui-safe-zone {
 }
 
 .ui-native-title {
-    color: #ffffff;
+    color: #f3dd5e;
     font-size: 17dp;
     font-weight: bold;
-    font-effect: shadow(1dp 1dp #090909e6);
+    font-effect: shadow(1dp 1dp #080a08e6);
 }
 
 .ui-native-body {
     display: block;
-    font-effect: shadow(1dp 1dp #090909e6);
+    font-effect: shadow(1dp 1dp #080a08e6);
 }
 
 /* Standalone Confirm Modal (confirm_modal.rml). */
@@ -193,31 +193,31 @@ body.safe-clamp-16x9 .ui-safe-zone {
     margin-bottom: 10dp;
     padding-bottom: 6dp;
     border-bottom-width: 1dp;
-    border-color: #676767;
+    border-color: #6c6852;
 }
 
 .ui-modal-title {
     font-size: 18dp;
     font-weight: bold;
-    color: #ffffff;
+    color: #f3dd5e;
     margin-right: 12dp;
-    font-effect: shadow(1dp 1dp #090909e6);
+    font-effect: shadow(1dp 1dp #080a08e6);
 }
 
 .ui-modal-meta {
     font-size: 13dp;
-    color: #d6d6d6;
-    font-effect: shadow(1dp 1dp #090909e6);
+    color: #b6cde6;
+    font-effect: shadow(1dp 1dp #080a08e6);
 }
 
 .ui-modal-body {
     display: block;
     font-size: 15dp;
-    color: #f2f2f2;
+    color: #f6f3e8;
     margin-top: 0dp;
     margin-bottom: 18dp;
     word-break: break-word;
-    font-effect: shadow(1dp 1dp #090909e6);
+    font-effect: shadow(1dp 1dp #080a08e6);
 }
 
 .ui-actions-row {
@@ -231,20 +231,20 @@ body.safe-clamp-16x9 .ui-safe-zone {
     align-items: center;
     padding: 8dp 18dp;
     margin-left: 10dp;
-    background-color: #101010e0;
+    background-color: #0e110ee0;
     border-width: 1dp;
-    border-color: #696969;
-    color: #f2f2f2;
+    border-color: #6e6a54;
+    color: #f6f3e8;
     font-size: 15dp;
     font-weight: bold;
-    font-effect: shadow(1dp 1dp #090909e6);
+    font-effect: shadow(1dp 1dp #080a08e6);
 }
 
 .ui-button-primary {
-    background-color: #4e4e4ecc;
+    background-color: #1f315af0;
     border-width: 2dp;
-    border-color: #e6e6e6;
-    color: #ffffff;
+    border-color: #e8ca7a;
+    color: #f3dd5e;
 }
 
 /* The settings shell falls back to flex layout when no hit rectangles are supplied. */
@@ -267,9 +267,9 @@ body.safe-clamp-16x9 .ui-safe-zone {
     margin-bottom: 10dp;
     box-sizing: border-box;
     padding: 2dp;
-    background-color: #171717f2;
+    background-color: #161814f2;
     border-width: 2dp;
-    border-color: #909090;
+    border-color: #8f9288;
 }
 
 .ui-help-bar-inner {
@@ -280,17 +280,17 @@ body.safe-clamp-16x9 .ui-safe-zone {
     min-height: 40dp;
     box-sizing: border-box;
     padding: 8dp 16dp;
-    background-color: #0f0f0fe0;
+    background-color: #0e100de0;
     decorator: image(game://ui/panel_tile repeat) padding-box;
     border-width: 2dp;
-    border-color: #d7d7d7;
+    border-color: #d8d8ce;
 }
 
 .ui-help-text {
     font-size: 18dp;
-    color: #f2f2f2;
+    color: #f6f3e8;
     word-break: break-word;
-    font-effect: shadow(1dp 1dp #090909e6);
+    font-effect: shadow(1dp 1dp #080a08e6);
 }
 
 .ui-settings-body {
@@ -333,9 +333,9 @@ body.safe-clamp-16x9 .ui-safe-zone {
     text-align: center;
     font-size: 18dp;
     font-weight: bold;
-    color: #ffffff;
+    color: #f3dd5e;
     padding: 2dp 4dp 10dp 4dp;
-    font-effect: shadow(1dp 1dp #090909e6);
+    font-effect: shadow(1dp 1dp #080a08e6);
 }
 
 .ui-tab-list {
@@ -352,25 +352,25 @@ body.safe-clamp-16x9 .ui-safe-zone {
     min-height: 46dp;
     padding: 0dp 0.4em;
     margin-bottom: 4dp;
-    background-color: #0c0c0cb0;
+    background-color: #0c0d0ab0;
     border-width: 1dp;
-    border-color: #595959;
-    color: #f2f2f2;
+    border-color: #5c5a4a;
+    color: #f6f3e8;
     font-size: 18dp;
     font-weight: bold;
-    font-effect: shadow(1dp 1dp #090909e6);
+    font-effect: shadow(1dp 1dp #080a08e6);
 }
 
 .ui-tab.is-hovered {
-    background-color: #242424b8;
-    border-color: #949494;
+    background-color: #26251db8;
+    border-color: #9e9670;
 }
 
 .ui-tab.is-active {
-    background-color: #4e4e4ecc;
+    background-color: #1f315ae8;
     border-width: 2dp;
-    border-color: #e6e6e6;
-    color: #ffffff;
+    border-color: #e8ca7a;
+    color: #f3dd5e;
 }
 
 .ui-tab-icon-slot {
@@ -417,12 +417,12 @@ body.safe-clamp-16x9 .ui-safe-zone {
     display: block;
     font-size: 16dp;
     font-weight: bold;
-    color: #ffffff;
+    color: #f3dd5e;
     padding: 4dp 8dp 8dp 8dp;
     margin-bottom: 4dp;
     border-bottom-width: 1dp;
-    border-color: #676767;
-    font-effect: shadow(1dp 1dp #090909e6);
+    border-color: #6c6852;
+    font-effect: shadow(1dp 1dp #080a08e6);
 }
 
 .ui-content-main {
@@ -451,10 +451,10 @@ body.safe-clamp-16x9 .ui-safe-zone {
     padding: 10dp 10dp 6dp 22dp;
     font-size: 18dp;
     font-weight: bold;
-    color: #ffffff;
+    color: #f3dd5e;
     border-bottom-width: 1dp;
-    border-color: #5e5e5e;
-    font-effect: shadow(1dp 1dp #090909e6);
+    border-color: #625f4c;
+    font-effect: shadow(1dp 1dp #080a08e6);
 }
 
 .ui-row {
@@ -466,28 +466,28 @@ body.safe-clamp-16x9 .ui-safe-zone {
     min-height: 44dp;
     padding: 6dp 12dp 6dp 6dp;
     border-bottom-width: 1dp;
-    border-color: #494949;
-    color: #f2f2f2;
+    border-color: #4c4a3c;
+    color: #f6f3e8;
     font-size: 18dp;
-    font-effect: shadow(1dp 1dp #090909e6);
+    font-effect: shadow(1dp 1dp #080a08e6);
 }
 
 .ui-row.is-disabled {
-    color: #b3b3b3;
+    color: #848880;
 }
 
 .ui-row.is-focused,
 .ui-row-selected {
-    background-color: #4e4e4ecc;
+    background-color: #1f315ae8;
     border-width: 2dp;
-    border-color: #e6e6e6;
-    color: #ffffff;
+    border-color: #e8ca7a;
+    color: #f3dd5e;
 }
 
 .ui-row.is-editing {
-    background-color: #575757da;
+    background-color: #253c6ef0;
     border-width: 2dp;
-    border-color: #ffffff;
+    border-color: #f3dd5e;
 }
 
 .ui-row-cursor-slot {
@@ -513,10 +513,10 @@ body.safe-clamp-16x9 .ui-safe-zone {
     padding: 2dp 7dp;
     margin-left: 8dp;
     font-size: 12dp;
-    color: #ffffff;
-    background-color: #3c3c3cd8;
+    color: #f3dd5e;
+    background-color: #243658d8;
     border-width: 1dp;
-    border-color: #848484;
+    border-color: #8f846a;
 }
 
 .ui-row-slider {
@@ -525,9 +525,9 @@ body.safe-clamp-16x9 .ui-safe-zone {
     height: 10dp;
     margin-left: 10dp;
     margin-right: 10dp;
-    background-color: #0f0f0ff0;
+    background-color: #0e100cf0;
     border-width: 1dp;
-    border-color: #848484;
+    border-color: #8f846a;
     box-sizing: border-box;
     padding: 1dp;
 }
@@ -535,7 +535,7 @@ body.safe-clamp-16x9 .ui-safe-zone {
 .ui-row-slider-fill {
     display: block;
     height: 100%;
-    background-color: #e6e6e6;
+    background-color: #e8ca7a;
 }
 
 .ui-row-value {
@@ -547,9 +547,9 @@ body.safe-clamp-16x9 .ui-safe-zone {
     min-width: 0dp;
     padding-left: 14dp;
     margin-left: auto;
-    color: #d6d6d6;
+    color: #b6cde6;
     font-size: 17dp;
-    font-effect: shadow(1dp 1dp #090909e6);
+    font-effect: shadow(1dp 1dp #080a08e6);
 }
 
 .ui-row-value-text {
@@ -558,8 +558,8 @@ body.safe-clamp-16x9 .ui-safe-zone {
 }
 
 .ui-row.is-focused .ui-row-value {
-    color: #ffffff;
-    border-color: #848484;
+    color: #f3dd5e;
+    border-color: #8f846a;
 }
 
 /* Crisp geometric chevrons (zero ASCII '->' and zero missing-glyph fallback). */
@@ -571,7 +571,7 @@ body.safe-clamp-16x9 .ui-safe-zone {
     box-sizing: border-box;
     border-top-width: 2dp;
     border-right-width: 2dp;
-    border-color: #e6e6e6;
+    border-color: #e8ca7a;
     flex-shrink: 0;
 }
 
@@ -589,7 +589,7 @@ body.safe-clamp-16x9 .ui-safe-zone {
 
 .ui-row-arrow {
     display: inline-block;
-    color: #e6e6e6;
+    color: #e8ca7a;
     margin-left: 8dp;
     font-weight: bold;
 }
@@ -598,9 +598,9 @@ body.safe-clamp-16x9 .ui-safe-zone {
     position: relative;
     width: 12dp;
     margin-left: 6dp;
-    background-color: #0c0c0ce0;
+    background-color: #0c0d0ae0;
     border-width: 1dp;
-    border-color: #696969;
+    border-color: #6e6a54;
     box-sizing: border-box;
 }
 
@@ -627,12 +627,12 @@ body.safe-clamp-16x9 .ui-safe-zone {
     box-sizing: border-box;
     padding: 4dp 14dp;
     font-size: 14dp;
-    color: #d3d3d3;
-    background-color: #0f0f0fe8;
+    color: #d8d4be;
+    background-color: #0e100de8;
     decorator: image(game://ui/panel_tile repeat) padding-box;
     border-width: 2dp;
-    border-color: #909090;
-    font-effect: shadow(1dp 1dp #090909e6);
+    border-color: #8f9288;
+    font-effect: shadow(1dp 1dp #080a08e6);
 }
 
 .ui-keycap-hint {
@@ -648,15 +648,15 @@ body.safe-clamp-16x9 .ui-safe-zone {
     margin-right: 6dp;
     font-size: 12dp;
     font-weight: bold;
-    color: #ffffff;
-    background-color: #232323c0;
+    color: #f3dd5e;
+    background-color: #1f315ae0;
     border-width: 1dp;
-    border-color: #e6e6e6;
+    border-color: #e8ca7a;
 }
 
 .ui-keycap-label {
     display: inline-block;
-    color: #f2f2f2;
+    color: #f6f3e8;
     font-size: 14dp;
 }
 
@@ -684,22 +684,22 @@ body.safe-clamp-16x9 .ui-safe-zone {
     display: block;
     font-size: 18dp;
     font-weight: bold;
-    color: #ffffff;
+    color: #f3dd5e;
     margin-bottom: 10dp;
     padding-bottom: 6dp;
     border-bottom-width: 1dp;
-    border-color: #676767;
-    font-effect: shadow(1dp 1dp #090909e6);
+    border-color: #6c6852;
+    font-effect: shadow(1dp 1dp #080a08e6);
 }
 
 .ui-settings-modal-body {
     display: block;
     font-size: 16dp;
-    color: #f2f2f2;
+    color: #f6f3e8;
     margin-top: 0dp;
     margin-bottom: 18dp;
     word-break: break-word;
-    font-effect: shadow(1dp 1dp #090909e6);
+    font-effect: shadow(1dp 1dp #080a08e6);
 }
 
 .ui-settings-modal-actions {
@@ -714,20 +714,20 @@ body.safe-clamp-16x9 .ui-safe-zone {
     align-items: center;
     padding: 8dp 18dp;
     margin-left: 12dp;
-    background-color: #101010e0;
+    background-color: #0e110ee0;
     border-width: 1dp;
-    border-color: #696969;
-    color: #f2f2f2;
+    border-color: #6e6a54;
+    color: #f6f3e8;
     font-size: 16dp;
     font-weight: bold;
-    font-effect: shadow(1dp 1dp #090909e6);
+    font-effect: shadow(1dp 1dp #080a08e6);
 }
 
 .ui-modal-btn.is-focused {
-    background-color: #4e4e4ecc;
+    background-color: #1f315af0;
     border-width: 2dp;
-    border-color: #e6e6e6;
-    color: #ffffff;
+    border-color: #e8ca7a;
+    color: #f3dd5e;
 }
 
 .ui-modal-btn-cursor {
@@ -749,7 +749,7 @@ body.high-contrast .ui-content-panel,
 body.high-contrast .ui-settings-modal,
 body.high-contrast .ui-help-bar-inner,
 body.high-contrast .ui-footer-bar {
-    background-color: #070707fa;
+    background-color: #050708fa;
     border-color: #ffffff;
     color: #ffffff;
     decorator: none;
@@ -758,9 +758,9 @@ body.high-contrast .ui-footer-bar {
 body.high-contrast .ui-row.is-focused,
 body.high-contrast .ui-tab.is-active,
 body.high-contrast .ui-modal-btn.is-focused {
-    background-color: #3c3c3cff;
-    border-color: #ffffff;
-    color: #ffffff;
+    background-color: #0e2860ff;
+    border-color: #fff266;
+    color: #fff266;
 }
 
 body.reduced-motion,

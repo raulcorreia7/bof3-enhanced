@@ -470,16 +470,8 @@ bool IsInteractiveInputEvent(platform::HostEventType type) noexcept
            type == platform::HostEventType::GamepadAxisMotion;
 }
 
-bool HandleDevOverlayToggleKey(OverlayState& ov, const platform::HostEvent& event,
-                               platform::KeyCode key, OverlayMode target_mode,
-                               void (*open_fn)(OverlayState&))
+bool ToggleDevOverlay(OverlayState& ov, OverlayMode target_mode, void (*open_fn)(OverlayState&))
 {
-    if (event.type != platform::HostEventType::KeyDown || event.key.repeat ||
-        event.key.key != key || ov.cfg.host.settings == nullptr ||
-        !ov.cfg.host.settings->developer_mode)
-    {
-        return false;
-    }
     if (ov.mode == target_mode)
     {
         ui::detail::CloseMenuTool(ov);
@@ -500,7 +492,7 @@ bool HandleDevRoomQuickJumpKey(OverlayState& ov, const platform::HostEvent& even
         return false;
     }
     if (platform::HasKeyMod(event.key.mod, platform::KeyMod::Ctrl) ||
-        platform::HasKeyMod(event.key.mod, platform::KeyMod::Alt) ||
+        platform::HasKeyMod(event.key.mod, platform::KeyMod::Shift) ||
         platform::HasKeyMod(event.key.mod, platform::KeyMod::Gui))
     {
         return false;
@@ -511,12 +503,14 @@ bool HandleDevRoomQuickJumpKey(OverlayState& ov, const platform::HostEvent& even
         return false;
     }
     const runtime::DevRoom& svc = ov.cfg.host.game->dev_room;
-    if (event.key.key == platform::KeyCode::R && svc.exit_world_room != nullptr)
+    if (event.key.mod == 0U && event.key.key == platform::KeyCode::R &&
+        svc.exit_world_room != nullptr)
     {
         (void)svc.exit_world_room();
         return true;
     }
-    if (event.key.raw_key >= static_cast<std::uint32_t>('1') &&
+    if (platform::HasKeyMod(event.key.mod, platform::KeyMod::Alt) &&
+        event.key.raw_key >= static_cast<std::uint32_t>('1') &&
         event.key.raw_key <= static_cast<std::uint32_t>('9') && svc.hall_station != nullptr &&
         svc.warp_area_at != nullptr && svc.diagnostics != nullptr)
     {
@@ -528,26 +522,6 @@ bool HandleDevRoomQuickJumpKey(OverlayState& ov, const platform::HostEvent& even
             (void)svc.warp_area_at(diag.area, st.x, st.y + 1);
             return true;
         }
-    }
-    return false;
-}
-
-bool HandleDevHUDToggleKey(OverlayState& ov, const platform::HostEvent& event)
-{
-    if (event.type != platform::HostEventType::KeyDown || event.key.repeat ||
-        ov.cfg.host.settings == nullptr || !ov.cfg.host.settings->developer_mode)
-    {
-        return false;
-    }
-    if (event.key.key == platform::KeyCode::F10)
-    {
-        ov.dev_hud.profiler_visible = !ov.dev_hud.profiler_visible;
-        return true;
-    }
-    if (event.key.key == platform::KeyCode::F11)
-    {
-        ov.dev_hud.inspector_visible = !ov.dev_hud.inspector_visible;
-        return true;
     }
     return false;
 }
@@ -602,14 +576,12 @@ std::string FormatKeyChord(const platform::KeyEventData& key)
     return out;
 }
 
-void OnSDLEvent(OverlayState& ov, const platform::HostEvent& event)
+bool ConsumeOverlayEvent(OverlayState& ov, const platform::HostEvent& event)
 {
-    HandleWindowFocusOrScale(ov, event);
-    UpdateLastInputDevice(ov, event);
     if (ov.boot_phase != BootPhase::Running)
     {
         ui::detail::HandleBootSDLEvent(ov, event);
-        return;
+        return true;
     }
     if (ov.rebind.active)
     {
@@ -618,30 +590,21 @@ void OnSDLEvent(OverlayState& ov, const platform::HostEvent& event)
         {
             ui::detail::SaveCurrentKeybindings(ov);
         }
-        return;
+        return true;
     }
     if (ui::detail::HandleUpdatePromptEvent(ov, event))
     {
-        return;
+        return true;
     }
-    if (HandleDevOverlayToggleKey(ov, event, platform::KeyCode::Grave, OverlayMode::Console,
-                                  &ui::detail::OpenConsole) ||
-        HandleDevOverlayToggleKey(ov, event, platform::KeyCode::F9, OverlayMode::DevRoom,
-                                  [](OverlayState& s) { ui::detail::OpenDevRoom(s); }) ||
-        HandleDevHUDToggleKey(ov, event) || ui::detail::HandleDevRoomNpcDialogEvent(ov, event) ||
+    if (ui::detail::HandleDevShortcut(ov, event) ||
+        ui::detail::HandleDevRoomNpcDialogEvent(ov, event) ||
         HandleDevRoomQuickJumpKey(ov, event) ||
         event.type == platform::HostEventType::GamepadAdded ||
         event.type == platform::HostEventType::GamepadRemoved)
     {
-        return;
+        return true;
     }
-    if (ov.IsGpuReady() && ov.active_backend != nullptr &&
-        (!IsInteractiveInputEvent(event.type) || event.type == platform::HostEventType::KeyUp ||
-         event.type == platform::HostEventType::MouseButtonUp ||
-         ui::detail::IsInteractiveMode(ov.mode)))
-    {
-        ov.active_backend->ProcessEvent(event);
-    }
+    return false;
 }
 
 void TickTimersAndToasts(OverlayState& ov, float dt_sec)
@@ -1464,7 +1427,21 @@ public:
         m_ov.device = {};
     }
 
-    void OnEvent(const platform::HostEvent& event) override { OnSDLEvent(m_ov, event); }
+    void OnEvent(const platform::HostEvent& event) override
+    {
+        HandleWindowFocusOrScale(m_ov, event);
+        UpdateLastInputDevice(m_ov, event);
+        if (ConsumeOverlayEvent(m_ov, event) || !m_ov.IsGpuReady() || !m_ov.active_backend)
+        {
+            return;
+        }
+        if (!IsInteractiveInputEvent(event.type) || event.type == platform::HostEventType::KeyUp ||
+            event.type == platform::HostEventType::MouseButtonUp ||
+            ui::detail::IsInteractiveMode(m_ov.mode))
+        {
+            m_ov.active_backend->ProcessEvent(event);
+        }
+    }
 
 private:
     OverlayState& m_ov;
@@ -1480,6 +1457,45 @@ void OverlayBridgeDeleter::operator()(OverlayBridge* bridge) const noexcept
 namespace ui::detail
 {
 using namespace runtime;
+
+bool HandleDevShortcut(OverlayState& ov, const platform::HostEvent& event)
+{
+    using platform::KeyCode;
+    using platform::KeyMod;
+    if (event.type != platform::HostEventType::KeyDown || event.key.repeat)
+    {
+        return false;
+    }
+    const auto key = event.key.key;
+    const auto mod = event.key.mod;
+    const bool ctrl = mod == static_cast<std::uint16_t>(KeyMod::Ctrl);
+    if (ctrl && (key == KeyCode::F6 || key == KeyCode::F7) && ov.cfg.dev.reload)
+    {
+        return ov.cfg.dev.reload(key == KeyCode::F6 ? "all" : "game").first;
+    }
+    if (!ov.cfg.host.settings || !ov.cfg.host.settings->developer_mode)
+    {
+        return false;
+    }
+    if ((mod == 0U && key == KeyCode::Grave) ||
+        (mod == (KeyMod::Ctrl | KeyMod::Shift) && key == KeyCode::C))
+    {
+        return ToggleDevOverlay(ov, OverlayMode::Console, &ui::detail::OpenConsole);
+    }
+    if (mod == 0U && key == KeyCode::F10)
+    {
+        return ToggleDevOverlay(ov, OverlayMode::DevRoom,
+                                [](OverlayState& s) { ui::detail::OpenDevRoom(s); });
+    }
+    if (ctrl && (key == KeyCode::F10 || key == KeyCode::F11))
+    {
+        bool& visible =
+            key == KeyCode::F10 ? ov.dev_hud.profiler_visible : ov.dev_hud.inspector_visible;
+        visible = !visible;
+        return true;
+    }
+    return false;
+}
 
 RebindKey ToRebindKey(const platform::KeyEventData& key)
 {

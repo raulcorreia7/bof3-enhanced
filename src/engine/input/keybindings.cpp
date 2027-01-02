@@ -37,17 +37,16 @@ constexpr std::array<ActionSpec, kInputActionCount> kActionSpecs = {{
     {InputAction::Up, "up", kPad[0].key, "dpad_up, left_stick_up", "RetroArch / DuckStation", true},
     {InputAction::Down, "down", kPad[1].key, "dpad_down, left_stick_down",
      "RetroArch / DuckStation", true},
-    {InputAction::Left, "left", kPad[2].key, "dpad_left, left_stick_left",
+    {InputAction::Left, "left", kPad[2].key, "dpad_left, left_stick_left, right_stick_left",
      "RetroArch / DuckStation", true},
-    {InputAction::Right, "right", kPad[3].key, "dpad_right, left_stick_right",
+    {InputAction::Right, "right", kPad[3].key, "dpad_right, left_stick_right, right_stick_right",
      "RetroArch / DuckStation", true},
     {InputAction::Cross, "cross", kPad[4].key, "south", "RetroArch / PS1", true},
     {InputAction::Circle, "circle", kPad[5].key, "east", "RetroArch / PS1", true},
     {InputAction::Square, "square", kPad[6].key, "west", "RetroArch / PS1", true},
     {InputAction::Triangle, "triangle", kPad[7].key, "north", "RetroArch / PS1", true},
-    {InputAction::L1, "l1", kPad[8].key, "left_shoulder, right_stick_left",
-     "RetroArch / camera turn", true},
-    {InputAction::R1, "r1", kPad[9].key, "right_shoulder, right_stick_right",
+    {InputAction::L1, "l1", kPad[8].key, "left_shoulder", "Switch leader", true},
+    {InputAction::R1, "r1", kPad[9].key, "right_shoulder, right_stick_left, right_stick_right",
      "RetroArch / camera turn", true},
     {InputAction::L2, "l2", kPad[10].key, "left_trigger", "RetroArch / SDL", true},
     {InputAction::R2, "r2", kPad[11].key, "right_trigger", "RetroArch / SDL", true},
@@ -61,7 +60,7 @@ constexpr std::array<ActionSpec, kInputActionCount> kActionSpecs = {{
     {InputAction::FastForward, "fast_forward", "Tab", "", "Fast-forward speed toggle/hold", false,
      ActionScope::Game},
     {InputAction::QuickSave, "quick_save", "F5", "", "Quick save active state slot", false},
-    {InputAction::QuickLoad, "quick_load", "F7", "", "Quick load active state slot", false},
+    {InputAction::QuickLoad, "quick_load", "F9", "", "Quick load active state slot", false},
     {InputAction::PrevSlot, "prev_slot", "F2", "", "Previous save state slot", false},
     {InputAction::NextSlot, "next_slot", "F3", "", "Next save state slot", false},
     {InputAction::Rewind, "rewind", "F4", "", "Open rewind timeline bar", false},
@@ -671,6 +670,16 @@ std::span<const InputSettingSpec> InputSettingsRegistry()
     return kInputSettingSpecs;
 }
 
+void ApplyKeyboardPreset(Keybindings& bindings, bool classic)
+{
+    bindings.classic_keys = classic;
+    for (std::size_t idx = 0; idx < kPad.size(); ++idx)
+    {
+        bindings.keys[static_cast<std::size_t>(kActionSpecs[idx].action)] =
+            SplitCsvOwned(classic ? kPad[idx].classic : kPad[idx].key);
+    }
+}
+
 Keybindings DefaultKeybindings()
 {
     Keybindings out;
@@ -740,6 +749,24 @@ bool ParseKeybindings(std::string_view toml_text, Keybindings& out, std::string&
     }
     out = DefaultKeybindings();
     const toml::table* input = parsed["input"].as_table();
+    const auto option = [&parsed](std::string_view key, std::string_view fallback)
+    {
+        const auto node = parsed["input"][key];
+        return node ? node.value_or(std::string_view{}) : fallback;
+    };
+    const auto preset = option("keymap", kKeymaps.front());
+    const auto layout =
+        std::ranges::find(kConfirmLayouts, option("confirm_layout", kConfirmLayouts.front()));
+    if (!std::ranges::contains(kKeymaps, preset) || layout == kConfirmLayouts.end())
+    {
+        error = "invalid input keymap or confirm_layout";
+        return false;
+    }
+    if (preset == "classic")
+    {
+        ApplyKeyboardPreset(out, true);
+    }
+    out.confirm_layout = static_cast<ConfirmLayout>(layout - kConfirmLayouts.begin());
     if (!ParseStickSettings(input, out.sticks, error))
     {
         return false;
@@ -806,7 +833,12 @@ bool SaveKeybindingsFile(const std::filesystem::path& file, const Keybindings& b
     }
     std::string out;
     out.reserve(kKeybindingsTomlReserve);
-    out.append("left_deadzone = ");
+    out.append("keymap = ");
+    core::toml::AppendString(out, kKeymaps[static_cast<std::size_t>(bindings.classic_keys)]);
+    out.append("\nconfirm_layout = ");
+    core::toml::AppendString(out,
+                             kConfirmLayouts[static_cast<std::size_t>(bindings.confirm_layout)]);
+    out.append("\nleft_deadzone = ");
     core::toml::AppendFloat(out, static_cast<double>(bindings.sticks.left_deadzone));
     out.append("\nleft_diagonal = ");
     core::toml::AppendFloat(out, static_cast<double>(bindings.sticks.left_diagonal));

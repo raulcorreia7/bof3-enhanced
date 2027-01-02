@@ -129,8 +129,9 @@ Custom `schema = 1` presets can also live in `presets/<name>.toml` or inline und
 Keyboard and SDL gamepads drive pad 0 with hot-plug support. Rebind in **Controls** or under
 `[input.keys]` and `[input.pad]`.
 
-- **Sticks and triggers:** Left stick maps to 8 directions; right stick turns the camera
-  (`L1`/`R1`); triggers map to `L2`/`R2`. Overlay menus use a separate deadzone and repeat cadence.
+- **Sticks and triggers:** Left stick maps to 8 directions; right stick turns the camera with R1
+  plus Left or Right; triggers map to `L2`/`R2`. Overlay menus use a separate deadzone and repeat
+  cadence.
 - **Vibration and screen shake (`[controls.options]`):** Opt-in (`0%` default) with independent
   **Combat**, **Field & Minigame**, and **Menu & UI** toggles, plus capped visual micro-shake (max
   2.4 logical pixels). Disabled in Classic and `--vanilla`.
@@ -141,43 +142,62 @@ Keyboard and SDL gamepads drive pad 0 with hot-plug support. Rebind in **Control
 - **Text reveal:** Pressing confirm while dialogue is revealing completes the current page
   immediately without skipping the next page.
 
+Under [input], keymap accepts "modern" (default) or "classic". The classic preset uses arrows,
+Z/X/A/S, Q/W, Return and Backspace. Explicit key bindings override the preset. Set confirm_layout to
+"auto" (default), "western" (South confirms) or "japanese" (East confirms).
+
+### Developer shortcuts and live reload
+
+In developer mode, press F10 for the workbench, Ctrl+F10 for the profiler, Ctrl+F11 for the
+inspector, and grave or Ctrl+Shift+C for the console. Alt+1 through Alt+9 jump to hall stations.
+
+Run **make dev-hot** or **make watch** with watchexec, Ninja, mold, ccache and slangc installed.
+Pass DISC and MODS_DIR as make variables. Edit game, UI or upscaler code to rebuild affected
+modules. Host changes require a restart. HOT_SHADER_DIR selects the live Slang and SPIR-V override
+directory. The default points at the shader sources.
+
+Linux dev builds watch automatically. Other builds opt in with --hot-reload. Vanilla disables
+watching. Ctrl+F6 reloads all targets, including mods. Ctrl+F7 reloads only the game module. A
+single toast reports elapsed time. The watcher also tracks ZIP packs, scripts, RML and RCSS. Use the
+console commands **watch off** and **watch on** to suspend and resume automatic reloads.
+
 <!-- BEGIN GENERATED:controls -->
 
-| action             | keyboard        | gamepad                           |
-| ------------------ | --------------- | --------------------------------- |
-| up                 | Up              | dpad_up, left_stick_up            |
-| down               | Down            | dpad_down, left_stick_down        |
-| left               | Left            | dpad_left, left_stick_left        |
-| right              | Right           | dpad_right, left_stick_right      |
-| cross              | Z               | south                             |
-| circle             | X               | east                              |
-| square             | A               | west                              |
-| triangle           | S               | north                             |
-| l1                 | Q               | left_shoulder, right_stick_left   |
-| r1                 | W               | right_shoulder, right_stick_right |
-| l2                 | 1               | left_trigger                      |
-| r2                 | 2               | right_trigger                     |
-| l3                 | 3               | left_stick                        |
-| r3                 | 4               | right_stick                       |
-| start              | Return          | start                             |
-| select             | Backspace       | back                              |
-| menu               | Escape          | left_stick+right_stick            |
-| help               | F1              | back+start                        |
-| radial             | G               | right_stick                       |
-| fast_forward       | Tab             | (none)                            |
-| quick_save         | F5              | (none)                            |
-| quick_load         | F7              | (none)                            |
-| prev_slot          | F2              | (none)                            |
-| next_slot          | F3              | (none)                            |
-| rewind             | F4              | (none)                            |
-| fullscreen         | F11, Alt+Return | (none)                            |
-| screenshot         | F12             | (none)                            |
-| pause              | P               | (none)                            |
-| soft_reset         | Ctrl+R          | (none)                            |
-| fast_forward_cycle | Shift+Tab       | (none)                            |
-| metrics_hud        | F8              | (none)                            |
-| fast_forward_hold  | (none)          | left_stick                        |
-| pocket_guide       | F6              | back+north                        |
+| action             | keyboard                   | gamepad                                             |
+| ------------------ | -------------------------- | --------------------------------------------------- |
+| up                 | Up, W                      | dpad_up, left_stick_up                              |
+| down               | Down, S                    | dpad_down, left_stick_down                          |
+| left               | Left, A                    | dpad_left, left_stick_left, right_stick_left        |
+| right              | Right, D                   | dpad_right, left_stick_right, right_stick_right     |
+| cross              | Return, Space, Z           | south                                               |
+| circle             | Left Shift, Right Shift, X | east                                                |
+| square             | I, C                       | west                                                |
+| triangle           | F, Backspace, V            | north                                               |
+| l1                 | Q, PageUp                  | left_shoulder                                       |
+| r1                 | E, PageDown                | right_shoulder, right_stick_left, right_stick_right |
+| l2                 | 1, \[                      | left_trigger                                        |
+| r2                 | 2, \]                      | right_trigger                                       |
+| l3                 | 3                          | left_stick                                          |
+| r3                 | 4                          | right_stick                                         |
+| start              | T, Keypad Enter            | start                                               |
+| select             | M, \\                      | back                                                |
+| menu               | Escape                     | left_stick+right_stick                              |
+| help               | F1                         | back+start                                          |
+| radial             | G                          | right_stick                                         |
+| fast_forward       | Tab                        | (none)                                              |
+| quick_save         | F5                         | (none)                                              |
+| quick_load         | F9                         | (none)                                              |
+| prev_slot          | F2                         | (none)                                              |
+| next_slot          | F3                         | (none)                                              |
+| rewind             | F4                         | (none)                                              |
+| fullscreen         | F11, Alt+Return            | (none)                                              |
+| screenshot         | F12                        | (none)                                              |
+| pause              | P                          | (none)                                              |
+| soft_reset         | Ctrl+R                     | (none)                                              |
+| fast_forward_cycle | Shift+Tab                  | (none)                                              |
+| metrics_hud        | F8                         | (none)                                              |
+| fast_forward_hold  | (none)                     | left_stick                                          |
+| pocket_guide       | F6                         | back+north                                          |
 
 <!-- END GENERATED:controls -->
 
@@ -377,6 +397,7 @@ hud_opacity = 45  # HUD background opacity percent
 hud_corner = "top_left"  # top_left, top_right, bottom_left, bottom_right
 input_display = false  # On-screen controller input overlay
 info_panel = false  # Enemy HP, steal and drop in battle, encounter steps and desert water on the field
+neutral_overlay = false
 ui_font = "modern"  # game, pixel, modern, game_hq
 ui_scale = 100  # Make overlay menus, text, and HUD elements larger or smaller
 

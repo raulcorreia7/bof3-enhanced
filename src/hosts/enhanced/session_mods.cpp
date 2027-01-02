@@ -1271,13 +1271,7 @@ std::pair<bool, std::string> EvalConsoleLua(Session& app, std::string_view code)
 
 std::string ReloadConsoleMods(Session& app)
 {
-    ScriptSession* scripts = EnsureScriptSession(app);
-    if (scripts == nullptr)
-    {
-        return "script bridge unavailable";
-    }
-    scripts->Load(EnsureMods(app).manager, app.options.victory_seed);
-    return std::format("reloaded {} script mod(s)", scripts->LoadedMods().size());
+    return ReloadSessionScriptMods(app).second;
 }
 
 void ConnectConsoleCallbacks(OverlayConfig& config, Session& app)
@@ -1312,6 +1306,15 @@ void ConnectModOverlay(OverlayConfig& config, Session& app)
     {
         ConnectModStore(config, app);
     }
+}
+
+std::filesystem::path SessionModDirectory(const Session& app)
+{
+    if (!app.options.mods_dir.empty() || !app.mods)
+    {
+        return app.options.mods_dir;
+    }
+    return app.mods->manager.Directory();
 }
 
 std::filesystem::path ModSelectionPath(const Session& app)
@@ -1388,7 +1391,26 @@ std::pair<bool, std::string> ReloadSessionScriptMods(Session& app)
     {
         return {false, "script bridge unavailable"};
     }
-    scripts->Load(app.mods->manager, app.options.victory_seed);
+    auto& manager = app.mods->manager;
+    bool rejected = false;
+    const bool changed = manager.RefreshScripts(
+        [&](std::size_t index)
+        {
+            scripts->Load(manager, app.options.victory_seed);
+            const auto& id = manager.Items()[index].pack.id;
+            const bool active = std::ranges::any_of(scripts->LoadedMods(), [&id](const auto& info)
+                                                    { return info.id == id; });
+            rejected |= !active;
+            return active;
+        });
+    if (!changed || rejected)
+    {
+        scripts->Load(manager, app.options.victory_seed);
+    }
+    if (rejected)
+    {
+        return {false, "script reload rejected, previous version restored"};
+    }
     return {true, std::format("reloaded {} script mod(s)", scripts->LoadedMods().size())};
 }
 

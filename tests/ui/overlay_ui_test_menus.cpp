@@ -796,7 +796,7 @@ TEST_CASE("Live preview prompts before closing dirty drafts and closes clean dra
     CHECK(settings.fullscreen != original);
     CHECK(ov.settings_save_deadline_ns.has_value());
 
-    // Canonical game-textured skin is always active when a disc skin is loaded.
+    // The game skin is the default when disc assets are available.
     const ui::UITheme default_theme = ui::detail::ActiveTheme(ov);
     CHECK(default_theme.game_style == default_theme.HasSkin());
 
@@ -827,6 +827,12 @@ danger = 0xCC4444
     CHECK(ui::ApplyModTheme(kModTheme));
     const ui::UITheme mod_active = ui::detail::ActiveTheme(ov);
     CHECK(mod_active.mod_theme_active);
+    settings.neutral_overlay = true;
+    const auto neutral = ui::detail::ActiveTheme(ov);
+    CHECK_FALSE(neutral.mod_theme_active);
+    CHECK_FALSE(neutral.HasSkin());
+    CHECK(neutral.accent.r == neutral.accent.b);
+    settings.neutral_overlay = false;
     CHECK(std::abs(mod_active.accent.r - (0x33 / 255.0F)) < 0.01F);
     CHECK(ui::ApplyModTheme(""));
     // Choosing No reverts motion_feel cleanly.
@@ -1644,6 +1650,12 @@ void RunPadOnlySimulation()
     ov.pad_device = ui::Device::PlayStation;
     CHECK(ov.skin_atlas.LoadFromBaked(native.backend.get(), MakeTestBakedSkin()));
 
+    const auto game = ui::detail::ActiveTheme(ov);
+    CHECK(game.HasSkin());
+    CHECK(game.accent.r > game.accent.b);
+    settings.neutral_overlay = true;
+    CHECK_FALSE(ui::detail::ActiveTheme(ov).HasSkin());
+    settings.neutral_overlay = false;
     const ui::Vec2 win(1280.0F, 720.0F);
     native.Begin(win);
     const ui::Canvas canvas(native.backend.get(), ui::MakeFrame(win, 1.0F, {}));

@@ -1,6 +1,7 @@
 #include "compat/psx/cdrom/disc.h"
 #include "engine/cheats/cheats.h"
 #include "engine/core/feature_flags.h"
+#include "engine/core/fs/fs.h"
 #include "engine/core/math/hash.h"
 #include "engine/core/math/math.h"
 #include "engine/platform/api/handles.h"
@@ -239,16 +240,12 @@ void PlayUISfx(OverlayState& ov, runtime::SkinSfxID id)
                                         : 1.0F);
 }
 
-ui::UITheme ActiveTheme(const OverlayState& ov)
+static ui::UITheme OverlayPalette(const OverlayState& ov)
 {
-    const Settings* st = ov.cfg.host.settings;
-    const int mode = st != nullptr ? st->ui_font : 0;
-    const auto font_mode = (mode >= 0 && mode <= static_cast<int>(ui::UIFontMode::GameHQ))
-                               ? static_cast<ui::UIFontMode>(mode)
-                               : ui::UIFontMode::Game;
-    const auto motion_feel =
-        ui::ClampUIMotionFeel(st != nullptr ? st->motion_feel : runtime::kDefaultUIMotionFeel);
-    const bool flash_reduction = st != nullptr && st->flash_reduction;
+    if (ov.cfg.host.settings && ov.cfg.host.settings->neutral_overlay)
+    {
+        return ui::MakeNeutralTheme();
+    }
     ui::UITheme base = ui::MakeGameTheme(&ov.skin_atlas, true, ov.ui_anim_sec);
     if (const auto mod = ui::ActiveModTheme())
     {
@@ -274,12 +271,22 @@ ui::UITheme ActiveTheme(const OverlayState& ov)
             out.icons16 = base.icons16;
         }
         out.mod_theme_active = true;
-        out.ui_font = font_mode;
-        out.motion_feel = motion_feel;
-        out.flash_reduction = flash_reduction;
         return out;
     }
-    base.game_style = base.HasSkin();
+    return base;
+}
+
+ui::UITheme ActiveTheme(const OverlayState& ov)
+{
+    const Settings* st = ov.cfg.host.settings;
+    const int mode = st != nullptr ? st->ui_font : 0;
+    const auto font_mode = (mode >= 0 && mode <= static_cast<int>(ui::UIFontMode::GameHQ))
+                               ? static_cast<ui::UIFontMode>(mode)
+                               : ui::UIFontMode::Game;
+    const auto motion_feel =
+        ui::ClampUIMotionFeel(st != nullptr ? st->motion_feel : runtime::kDefaultUIMotionFeel);
+    const bool flash_reduction = st != nullptr && st->flash_reduction;
+    auto base = OverlayPalette(ov);
     base.ui_font = font_mode;
     base.motion_feel = motion_feel;
     base.flash_reduction = flash_reduction;
@@ -1599,16 +1606,68 @@ BuildRmlSettingsViewState(const ui::Canvas& canvas, const ui::Model& model, cons
     return out;
 }
 
-void DrawMainMenuShell(OverlayState& ov)
+static bool ReadOverlayOverride(void* ctx, std::string_view path, std::string& bytes)
 {
-    if (ov.menu_alpha <= kMinVisibleAlpha || ov.active_backend == nullptr)
+    if (path != ui::kSettingsOverlayRmlPath && path != ui::kOverlaySkinRcssPath &&
+        path != ui::kConfirmModalRmlPath)
     {
-        return;
+        return false;
     }
-    EnsureSkinAtlasLoaded(ov);
-    const ui::Canvas canvas(ov.active_backend, CurrentFrame(ov));
+    constexpr std::size_t kMaxDocumentBytes = 1024U * 1024U;
+    const auto& root = *static_cast<const std::filesystem::path*>(ctx);
+    auto file = core::fs::ReadTextFile(root / path, nullptr, kMaxDocumentBytes);
+    if (!file || file->empty())
+    {
+        return false;
+    }
+    bytes = std::move(*file);
+    return true;
+}
+
+static bool PrepareSettingsDocument(OverlayState& ov, const ui::Canvas& canvas)
+{
+    if (!ov.rml_texture_bridge)
+    {
+        ov.rml_texture_bridge = std::make_unique<ui::GameUiTextureBridge>();
+    }
+    const runtime::BakedUISkin* baked = ov.skin_atlas.BakedSkin();
+    if (ov.rml_bound_skin != baked)
+    {
+        ov.rml_texture_bridge->SetBakedSkin(baked);
+        ov.rml_bound_skin = baked;
+    }
+    if (!ov.rml_overlay_host)
+    {
+        ov.rml_overlay_host = std::make_unique<ui::OverlayHost>();
+    }
+    if (!ov.rml_overlay_host->IsInitialized())
+    {
+        if (!ov.cfg.dev.ui_root.empty())
+        {
+            ov.rml_overlay_host->SetFileLoader({&ov.cfg.dev.ui_root, &ReadOverlayOverride});
+        }
+        ov.rml_overlay_host->SetTextureBridge(ov.rml_texture_bridge.get());
+        ov.rml_overlay_host->SetLocalization(&ov.localization);
+        if (ov.rml_overlay_host->Initialize(canvas.Frame(), "settings_overlay"))
+        {
+            ov.rml_settings_loaded = ov.rml_overlay_host->LoadDocument(ui::kSettingsOverlayRmlPath);
+        }
+    }
+    return ov.rml_overlay_host->IsInitialized() && ov.rml_settings_loaded;
+}
+
+static bool UseSettingsDocument(const OverlayState& ov, const ui::Model& model,
+                                const ui::UITheme& theme)
+{
+    // Canvas owns the monochrome fallback, custom palettes and native bitmap metrics.
+    return ui::IsRmlUiOverlayAvailable() && theme.HasSkin() && !theme.mod_theme_active &&
+           !theme.HasGameFont() && !model.IsGridPage() && !ov.menu.Previewing() &&
+           !ov.menu.search_typing;
+}
+
+static bool UpdateSettingsModel(OverlayState& ov, const ui::Canvas& canvas, ui::Model& model)
+{
     const bool typing = ov.mode == OverlayMode::MainMenu && EditingSearch(ov);
-    ui::Model model;
     bool clicked_cancel = false;
     if (typing && canvas.Input().mouse_left_clicked)
     {
@@ -1639,53 +1698,38 @@ void DrawMainMenuShell(OverlayState& ov)
     }
     else if (mode_before == OverlayMode::MainMenu || ov.mode != OverlayMode::Hidden)
     {
+        return false;
+    }
+    return true;
+}
+
+void DrawMainMenuShell(OverlayState& ov)
+{
+    if (ov.menu_alpha <= kMinVisibleAlpha || ov.active_backend == nullptr)
+    {
+        return;
+    }
+    EnsureSkinAtlasLoaded(ov);
+    const ui::Canvas canvas(ov.active_backend, CurrentFrame(ov));
+    ui::Model model;
+    if (!UpdateSettingsModel(ov, canvas, model))
+    {
         return;
     }
     const ui::UITheme ui_theme = ActiveTheme(ov);
     const core::EnhancementPolicy policy = OverlayPolicy(ov);
     const std::string_view title = ov.localization.Text("title.settings", "Settings");
-    // The canvas renders the disc glyph atlas and pixel fonts at their native advances.
-    const bool use_rmlui = ui::IsRmlUiOverlayAvailable() && policy.allow_rmlui_overlay &&
-                           !ui_theme.HasGameFont() && !model.IsGridPage() &&
-                           !ov.menu.Previewing() && !ov.menu.search_typing;
-    if (use_rmlui)
+    if (policy.allow_rmlui_overlay && UseSettingsDocument(ov, model, ui_theme) &&
+        PrepareSettingsDocument(ov, canvas))
     {
-        if (!ov.rml_texture_bridge)
-        {
-            ov.rml_texture_bridge = std::make_unique<ui::GameUiTextureBridge>();
-        }
-        const runtime::BakedUISkin* baked = ov.skin_atlas.BakedSkin();
-        if (ov.rml_bound_skin != baked)
-        {
-            ov.rml_texture_bridge->SetBakedSkin(baked);
-            ov.rml_bound_skin = baked;
-        }
-        if (!ov.rml_overlay_host)
-        {
-            ov.rml_overlay_host = std::make_unique<ui::OverlayHost>();
-        }
-        if (!ov.rml_overlay_host->IsInitialized())
-        {
-            ov.rml_overlay_host->SetTextureBridge(ov.rml_texture_bridge.get());
-            ov.rml_overlay_host->SetLocalization(&ov.localization);
-            if (ov.rml_overlay_host->Initialize(canvas.Frame(), "settings_overlay"))
-            {
-                ov.rml_settings_loaded =
-                    ov.rml_overlay_host->LoadDocument(ui::kSettingsOverlayRmlPath);
-            }
-        }
-        if (ov.rml_overlay_host->IsInitialized() && ov.rml_settings_loaded)
-        {
-            ov.rml_overlay_host->SetPolicy(policy);
-            ov.rml_overlay_host->SetActive(true);
-            const ui::Layout lay = ui::ComputeLayout(canvas, model, ov.menu, ui_theme);
-            const ui::OverlaySettingsViewState view =
-                BuildRmlSettingsViewState(canvas, model, ov.menu, lay, title, ov.menu_alpha,
-                                          ActiveDevice(ov), ov.localization);
-            ov.rml_overlay_host->SyncSettingsOverlay(view);
-            ov.rml_overlay_host->Render(*ov.active_backend, canvas.Frame(), ov.window_focused);
-            return;
-        }
+        ov.rml_overlay_host->SetPolicy(policy);
+        ov.rml_overlay_host->SetActive(true);
+        const ui::Layout lay = ui::ComputeLayout(canvas, model, ov.menu, ui_theme);
+        const ui::OverlaySettingsViewState view = BuildRmlSettingsViewState(
+            canvas, model, ov.menu, lay, title, ov.menu_alpha, ActiveDevice(ov), ov.localization);
+        ov.rml_overlay_host->SyncSettingsOverlay(view);
+        ov.rml_overlay_host->Render(*ov.active_backend, canvas.Frame(), ov.window_focused);
+        return;
     }
     ui::Draw(canvas, model, ov.menu, ActiveDevice(ov), ov.bindings, ov.menu_alpha, title, ui_theme);
 }

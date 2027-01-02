@@ -232,6 +232,7 @@ struct OverlayModsConfig
 
 struct OverlayDevConfig
 {
+    std::filesystem::path ui_root;
     std::function<std::pair<bool, std::string>(std::string_view)> console_eval_lua = {};
     std::function<std::optional<std::string>(std::string_view, std::string_view)>
         console_script_cmd = {};

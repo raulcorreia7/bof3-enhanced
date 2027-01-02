@@ -286,6 +286,8 @@ constexpr SettingMetadata kMeta[] = {
     {"ui.motion_feel", "display.hud", "Overlays", 34, "", "",
      "ui motion feel animation transition instant crisp fluid reduced motion spring", "vision",
      true, false, false},
+    {"video.neutral_overlay", "display.hud", "Overlays", 35, "", "",
+     "theme skin monochrome neutral overlay", "", false, false, false},
     {"video.ui_font", "display.hud", "Overlays", 35, "", "",
      "ui font classic pixel bof3 typeface modern hq smooth upscale ttf", "", false, false, false},
     {"video.ui_scale", "display.hud", "Overlays", 900, "never", "",

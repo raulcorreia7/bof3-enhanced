@@ -112,6 +112,7 @@ void MergePadDeviceState(const psx::PadDeviceState& src, psx::PadDeviceState& ds
     {
         dst.buttons[i] = dst.buttons[i] || src.buttons[i];
     }
+    dst.east_confirm |= src.east_confirm;
     const auto pick = [](float sx, float sy, float& dx, float& dy) noexcept
     {
         if ((sx * sx) + (sy * sy) > (dx * dx) + (dy * dy))
@@ -135,6 +136,8 @@ void MergeGamepadState(GamepadHandle pad_handle, psx::PadDeviceState& out)
     {
         sampled.buttons[static_cast<std::size_t>(e.tok)] = SDL_GetGamepadButton(pad, e.sdl);
     }
+    sampled.east_confirm =
+        SDL_GetGamepadButtonLabel(pad, SDL_GAMEPAD_BUTTON_EAST) == SDL_GAMEPAD_BUTTON_LABEL_A;
     sampled.left_x = NormAxis(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX));
     sampled.left_y = NormAxis(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY));
     sampled.right_x = NormAxis(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTX));

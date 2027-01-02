@@ -39,6 +39,7 @@ void RestoreModSaveEnvelope(Session& app, const SaveStateEnvelope& envelope);
 void SyncModPolicy(Session& app, bool locked);
 void SetModsHardcore(Session& app, bool hardcore);
 void ConnectModOverlay(ui::OverlayConfig& config, Session& app);
+[[nodiscard]] std::filesystem::path SessionModDirectory(const Session& app);
 [[nodiscard]] std::filesystem::path ModSelectionPath(const Session& app);
 [[nodiscard]] bool MountSessionModAssets(Session& app, std::unique_ptr<psx::IDiscSource>& disc);
 [[nodiscard]] std::vector<std::filesystem::path> SessionMediaPacks(const Session& app);

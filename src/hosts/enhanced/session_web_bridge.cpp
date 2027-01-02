@@ -266,6 +266,11 @@ void WebSetAspect(const char* aspect_cstr)
         app->settings.aspect_mode = static_cast<int>(platform::gfx::AspectMode::Fit);
         app->settings.widescreen_mode = 4;
     }
+    else if (aspect == "32:9")
+    {
+        app->settings.aspect_mode = static_cast<int>(platform::gfx::AspectMode::Fit);
+        app->settings.widescreen_mode = 5;
+    }
     else if (aspect == "auto")
     {
         app->settings.aspect_mode = static_cast<int>(platform::gfx::AspectMode::Fit);

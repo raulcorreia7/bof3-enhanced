@@ -494,7 +494,7 @@ void DrawTabStrip(const Canvas& c, const Rect& strip, DevInspectorTab active, fl
     {
         static constexpr std::array<HintSpec, 3> kInspectorHints = {{
             {"Tab", {NavKey::TabPrev, NavKey::TabNext}},
-            {"Close", {NavKey::Count, NavKey::Count}, InputAction::Count, "F11"},
+            {"Close", {NavKey::Count, NavKey::Count}, InputAction::Count, "Ctrl+F11"},
             {"Scroll", {NavKey::Up, NavKey::Down}},
         }};
         const Keybindings bindings = DefaultKeybindings();

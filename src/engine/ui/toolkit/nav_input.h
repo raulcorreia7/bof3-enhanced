@@ -47,10 +47,10 @@ struct NavBinding
 };
 
 inline constexpr std::array<NavBinding, kNavKeyCount> kNavBindings = {{
-    {psx::PadToken::DpadUp, "Up", {}},
-    {psx::PadToken::DpadDown, "Down", {}},
-    {psx::PadToken::DpadLeft, "Left", {}},
-    {psx::PadToken::DpadRight, "Right", {}},
+    {psx::PadToken::DpadUp, "Up", "W"},
+    {psx::PadToken::DpadDown, "Down", "S"},
+    {psx::PadToken::DpadLeft, "Left", "A"},
+    {psx::PadToken::DpadRight, "Right", "D"},
     {psx::PadToken::South, "Return", "Space"},
     {psx::PadToken::East, "Escape", "Backspace"},
     {psx::PadToken::LeftShoulder, "Q", "PageUp"},

@@ -7,6 +7,9 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#if defined(__linux__)
+  #include <link.h>
+#endif
 #include <string>
 
 #ifndef TEST_VALID_ENGINE_MODULE_PATH
@@ -122,16 +125,45 @@ TEST_CASE("DynamicModuleSlot loads shadow copies, reloads across generations, an
     const std::filesystem::path shadow1 = slot->Path();
     CHECK(std::filesystem::exists(shadow1));
 
+    auto candidate = slot->LoadReloadCandidate(err);
+    CHECK(candidate != nullptr);
+    if (!candidate)
+    {
+        return;
+    }
+    auto previous = slot->SwapActive(std::move(candidate));
+    const auto discarded = slot->Path();
+    CHECK(discarded != shadow1);
+    slot->Rollback(std::move(previous));
+    CHECK(slot->Path() == shadow1);
+    CHECK(slot->Generation() == 1U);
+    CHECK(slot->Active().value == 42);
+    CHECK_FALSE(std::filesystem::exists(discarded));
+#if defined(__linux__)
+    const auto mapped = [](const std::filesystem::path& path)
+    {
+        auto filename = path.string();
+        return dl_iterate_phdr(
+                   [](dl_phdr_info* info, std::size_t, void* data)
+                   {
+                       return static_cast<int>(*static_cast<std::string*>(data) == info->dlpi_name);
+                   },
+                   &filename) != 0;
+    };
+    CHECK(mapped(shadow1));
+    CHECK_FALSE(mapped(discarded));
+#endif
+    CHECK(shutdowns == 1);
     CHECK(slot->TryReload(err));
     CHECK(slot->Generation() == 2U);
     CHECK(slot->Active().value == 42);
-    CHECK(shutdowns == 1);
+    CHECK(shutdowns == 2);
     CHECK_FALSE(std::filesystem::exists(shadow1));
 
     const std::filesystem::path shadow2 = slot->Path();
     CHECK(std::filesystem::exists(shadow2));
     slot.reset();
-    CHECK(shutdowns == 2);
+    CHECK(shutdowns == 3);
     CHECK_FALSE(std::filesystem::exists(shadow2));
 }
 
