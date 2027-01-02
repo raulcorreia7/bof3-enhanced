@@ -1652,7 +1652,13 @@ void RunPadOnlySimulation()
     ov.active_backend = native.backend.get();
     ov.last_input_gamepad = true;
     ov.pad_device = ui::Device::PlayStation;
-    CHECK(ov.skin_atlas.LoadFromBaked(native.backend.get(), MakeTestBakedSkin()));
+    auto baked = MakeTestBakedSkin();
+    baked.rgba[0] = 17U;
+    baked.rgba[1] = 24U;
+    baked.rgba[2] = 43U;
+    CHECK(ov.skin_atlas.LoadFromBaked(native.backend.get(), baked));
+    const auto* retained = ov.skin_atlas.BakedSkin();
+    CHECK(retained != nullptr && retained->rgba == baked.rgba);
 
     const auto game = ui::detail::ActiveTheme(ov);
     CHECK(game.HasSkin());

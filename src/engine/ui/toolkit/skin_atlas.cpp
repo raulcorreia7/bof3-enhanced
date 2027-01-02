@@ -448,8 +448,7 @@ bool SkinAtlas::LoadFromBaked(Backend* backend, const runtime::BakedUISkin& bake
         return false;
     }
     constexpr std::size_t kRgbaBytes = 4U;
-    const auto& pixels = baked.rgba;
-    m_texture = backend->CreateTextureRgba8(baked.width, baked.height, pixels,
+    m_texture = backend->CreateTextureRgba8(baked.width, baked.height, baked.rgba,
                                             Backend::TexFilter::PixelArtAA);
     if (m_texture == kInvalidTexture)
     {
@@ -473,7 +472,7 @@ bool SkinAtlas::LoadFromBaked(Backend* backend, const runtime::BakedUISkin& bake
                 const std::size_t src_off = (static_cast<std::size_t>(ty + row) * stride) +
                                             (static_cast<std::size_t>(tx) * kRgbaBytes);
                 std::memcpy(tile_rgba.data() + (static_cast<std::size_t>(row) * row_bytes),
-                            pixels.data() + src_off, row_bytes);
+                            baked.rgba.data() + src_off, row_bytes);
             }
             m_panel_tile_tex = backend->CreateTextureRgba8(tile.width, tile.height, tile_rgba,
                                                            Backend::TexFilter::PixelArtAA,
@@ -502,7 +501,7 @@ bool SkinAtlas::LoadFromBaked(Backend* backend, const runtime::BakedUISkin& bake
     m_baked_skin.width = baked.width;
     m_baked_skin.height = baked.height;
     m_baked_skin.source_hash = baked.source_hash;
-    m_baked_skin.rgba = std::move(pixels);
+    m_baked_skin.rgba = baked.rgba;
     m_baked_skin.panel_tile = baked.panel_tile;
     m_baked_skin.panel_tiles = baked.panel_tiles;
     m_baked_skin.panel_border_rgba = baked.panel_border_rgba;
