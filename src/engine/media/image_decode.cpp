@@ -265,7 +265,8 @@ ImageDecoderBackend ActiveImageDecoderBackend() noexcept
 std::optional<DecodedImage> DecodeRgba(std::span<const std::uint8_t> encoded,
                                        const ImageDecodeLimits& limits)
 {
-    if (std::ranges::starts_with(encoded, kKtx2Magic))
+    if (encoded.size() >= kKtx2Magic.size() &&
+        std::ranges::equal(encoded.first(kKtx2Magic.size()), kKtx2Magic))
     {
         return DecodeKtx2(encoded, limits);
     }
