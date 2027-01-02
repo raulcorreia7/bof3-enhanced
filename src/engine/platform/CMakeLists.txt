@@ -165,7 +165,9 @@ bof3_add_library(
         video/sdl/packets.cpp
         video/sdl/fixtures.cpp
         video/sdl/present.cpp
+        video/sdl/scene_lights.cpp
         video/sdl/scene_snapshot.cpp
+        video/sdl/shader_context.cpp
         video/sdl/software_video.cpp
         video/sdl/texcache.cpp
         video/sdl/video_api.cpp
@@ -190,6 +192,7 @@ bof3_add_library(
         video/visual_fx_system.h
         video/weather_particles.h
         video/widescreen.h
+        video/sdl/scene_lights.h
     PUBLIC_LIBS host_io psx
     PRIVATE_LIBS psx_spv tomlpp lz4_lib SDL3::SDL3
 )
@@ -224,8 +227,7 @@ bof3_reuse_pch(host_io video_sdl)
 bof3_add_library(
     post_filters
     HOT
-    SOURCES video/sdl/filters.cpp video/sdl/scene_lights.cpp video/sdl/shader_context.cpp
-    HEADERS video/sdl/scene_lights.h
+    SOURCES video/sdl/filters.cpp
     PUBLIC_LIBS video_sdl
     PRIVATE_LIBS psx_spv SDL3::SDL3
 )
