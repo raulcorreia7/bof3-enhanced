@@ -973,6 +973,11 @@ struct Backend::Impl
         return m_pixel_atlases[m_pixel_hq ? 1U : 0U];
     }
 
+    [[nodiscard]] bool HasRegularGlyph(char32_t cp) const
+    {
+        return EnsureAtlas() && m_atlas.HasGlyph(cp, false);
+    }
+
     // Outline metrics and glyph masks share the same integer framebuffer height.
     [[nodiscard]] float FontPixels(float size) const noexcept
     {
@@ -1661,6 +1666,11 @@ bool Backend::PixelFontHQ() const noexcept
 std::uint32_t Backend::PixelAtlasGeneration() const noexcept
 {
     return m_impl->PixelAtlasGeneration();
+}
+
+bool Backend::HasGameGlyph(char32_t cp) const
+{
+    return m_impl->HasRegularGlyph(cp);
 }
 
 Vec2 Backend::MeasureText(std::string_view text, float size, bool bold) const

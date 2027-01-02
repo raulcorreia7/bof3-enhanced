@@ -155,7 +155,9 @@ runtime::TextCluster TextLayer::MeasureNext(std::string_view text) const
     }
     std::size_t end = 0;
     const auto cp = core::string::NextUTF8Codepoint(text, end);
-    if (cp < U' ' || cp == core::string::kReplacementCodepoint)
+    // Reject the translation before assigning any guest cells if a cluster cannot be drawn.
+    if (cp < U' ' || cp == core::string::kReplacementCodepoint ||
+        (cp > U'~' && !m_owner.active_backend->HasGameGlyph(cp)))
     {
         return {};
     }
@@ -166,6 +168,10 @@ runtime::TextCluster TextLayer::MeasureNext(std::string_view text) const
         if (mark < U'\u0300' || mark > U'\u036f')
         {
             break;
+        }
+        if (!m_owner.active_backend->HasGameGlyph(mark))
+        {
+            return {};
         }
         end = after;
     }

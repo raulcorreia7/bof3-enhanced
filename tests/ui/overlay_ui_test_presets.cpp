@@ -217,6 +217,8 @@ void CheckTranslatedPopup(runtime::Machine& machine)
     pages.Invalidate();
     ui::TextLayer layer(ov);
     const auto text = layer.Api();
+    CHECK(text.MeasureNext("\uFF1A").advance == text.MeasureNext(":").advance);
+    CHECK(text.MeasureNext("\U0010FFFD").bytes == 0U);
     const auto stock_label = [&] { CHECK(text.Draw("Herbe Médicinale", 32, 32, 124, 12, 1)); };
     const auto popup_label = [&]
     {
