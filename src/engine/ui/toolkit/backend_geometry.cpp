@@ -249,9 +249,17 @@ void NativeDrawList::PushQuad(Vec2 p0, Vec2 p1, Vec2 uv0, Vec2 uv1, Color32 c0, 
     vertices.push_back({p1.x, p0.y, uv1.x, uv0.y, c1});
     vertices.push_back({p1.x, p1.y, uv1.x, uv1.y, c2});
     vertices.push_back({p0.x, p1.y, uv0.x, uv1.y, c3});
-    const std::array<std::uint32_t, 6> q = {base, base + 1U, base + 2U, base, base + 2U, base + 3U};
-    indices.insert(indices.end(), q.begin(), q.end());
-    cmd.elem_count += static_cast<std::uint32_t>(q.size());
+    constexpr auto kIndices = 6U;
+    const auto offset = indices.size();
+    indices.resize(offset + kIndices);
+    auto* out = indices.data() + offset;
+    out[0] = base;
+    out[1] = base + 1U;
+    out[2] = base + 2U;
+    out[3] = base;
+    out[4] = base + 2U;
+    out[5] = base + 3U;
+    cmd.elem_count += kIndices;
 }
 
 void NativeDrawList::AddFringePoly(std::span<const Vec2> cw_pts,
