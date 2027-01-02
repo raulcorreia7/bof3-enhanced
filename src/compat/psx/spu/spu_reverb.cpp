@@ -1557,46 +1557,86 @@ void LimitStudioPeaks(std::span<float> stereo, std::span<float, kPeakHistory> hi
     }
 }
 
-void PullStudioSamples(SPU& spu, std::span<std::int16_t> out, SPUCdPullFn cd_pull,
-                       float music_volume, float& depth, int& hold, bool& armed)
+void MusicDuck::AdvanceStudio(int frames, float level) noexcept
 {
-    // Sub-millisecond control steps keep SEQ and XA together. Restore the
-    // configured music gain between pulls, including quality switches.
-    constexpr std::size_t kControlFrames = 32U;
-    constexpr float kMaxReduction = 0.25F;
-    while (out.size() >= 2U)
+    // Hysteresis keeps a sustained effect from restarting the attack.
+    constexpr float kImpact = 0.40F;
+    constexpr float kRearm = 0.20F;
+    constexpr float kAttackFrames = 0.022F * kSPUSampleRate;
+    constexpr float kReleaseFrames = 0.460F * kSPUSampleRate;
+    constexpr int kHoldFrames = static_cast<int>(0.100F * kSPUSampleRate);
+    if (level < kRearm)
     {
-        const auto count = static_cast<int>(std::min(out.size() / 2U, kControlFrames));
-        const float gain = 1.0F - kMaxReduction * depth * depth * (3.0F - 2.0F * depth);
+        m_armed = true;
+    }
+    if (m_armed && level >= kImpact)
+    {
+        m_hold = kHoldFrames;
+        m_armed = false;
+    }
+    if (m_hold > 0)
+    {
+        m_depth = std::min(1.0F, m_depth + static_cast<float>(frames) / kAttackFrames);
+        m_hold -= frames;
+    }
+    else
+    {
+        m_depth = std::max(0.0F, m_depth - static_cast<float>(frames) / kReleaseFrames);
+    }
+}
+
+void MusicDuck::Pull(SPU& spu, std::span<std::int16_t> out, SPUCdPullFn cd_pull, float music_volume,
+                     float impact_gain)
+{
+    const bool studio = spu.GetMixQuality() == MixQuality::StudioFloat32;
+    const auto frames = static_cast<int>(out.size() / 2U);
+    if (!studio && m_impact_gain == 1.0F && impact_gain == 1.0F)
+    {
+        spu.PullSamples(out.data(), frames, cd_pull);
+        return;
+    }
+
+    // Ramp feedback between VBlanks on the same sub-millisecond cadence as the
+    // Studio sidechain. The SPU applies this gain only to SEQ music and XA.
+    constexpr int kControlFrames = 32;
+    constexpr float kMaxReduction = 0.25F;
+    const bool changing = m_impact_gain != impact_gain;
+    const int stride = studio || changing ? kControlFrames : frames;
+    const auto gain_at = [&](int end)
+    {
+        return changing ? std::lerp(m_impact_gain, impact_gain,
+                                    static_cast<float>(end) / static_cast<float>(frames))
+                        : impact_gain;
+    };
+    int rendered = 0;
+    for (int first = 0; first < frames; first += stride)
+    {
+        const int end = std::min(frames, first + stride);
+        float gain = gain_at(end);
+        // Hardware can mix adjacent steps in one pass when their Q8 volumes
+        // match. Studio needs each step's effect level to drive its envelope.
+        if (!studio && end < frames &&
+            VolumeToQ8(music_volume * gain) ==
+                VolumeToQ8(music_volume * gain_at(std::min(frames, end + stride))))
+        {
+            continue;
+        }
+        const int count = end - rendered;
+        rendered = end;
+        if (studio)
+        {
+            gain *= 1.0F - kMaxReduction * m_depth * m_depth * (3.0F - 2.0F * m_depth);
+            s_effect_level = 0.0F;
+        }
         spu.SetMusicVolume(music_volume * gain);
-        s_effect_level = 0.0F;
         spu.PullSamples(out.data(), count, cd_pull);
         out = out.subspan(2U * static_cast<std::size_t>(count));
-        const float level = s_effect_level;
-        constexpr float kImpact = 0.40F;
-        constexpr float kRearm = 0.20F;
-        constexpr float kAttackFrames = 0.022F * kSPUSampleRate;
-        constexpr float kReleaseFrames = 0.460F * kSPUSampleRate;
-        constexpr int kHoldFrames = static_cast<int>(0.100F * kSPUSampleRate);
-        if (level < kRearm)
+        if (studio)
         {
-            armed = true;
-        }
-        if (armed && level >= kImpact)
-        {
-            hold = kHoldFrames;
-            armed = false;
-        }
-        if (hold > 0)
-        {
-            depth = std::min(1.0F, depth + static_cast<float>(count) / kAttackFrames);
-            hold -= count;
-        }
-        else
-        {
-            depth = std::max(0.0F, depth - static_cast<float>(count) / kReleaseFrames);
+            AdvanceStudio(count, s_effect_level);
         }
     }
+    m_impact_gain = impact_gain;
     spu.SetMusicVolume(music_volume);
 }
 

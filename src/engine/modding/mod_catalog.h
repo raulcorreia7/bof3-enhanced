@@ -52,6 +52,7 @@ struct ModPack
     bool textures = false;
     bool movie = false;
     bool media = false;
+    bool image_digest_pending = false;
     std::string texture_digest;
     ModOrder order;
     std::optional<modding::Manifest> mod;
@@ -59,9 +60,12 @@ struct ModPack
     std::filesystem::path source_path;
     bool from_archive = false;
     bool session_media = false;
-    [[nodiscard]] bool HasPayload() const noexcept;
     std::map<std::string, std::string> scripts;
     std::string manifest_text;
+
+    [[nodiscard]] bool HasPayload() const noexcept;
+    // Asset-only packs defer image fingerprints until selection.
+    [[nodiscard]] bool FinalizeTextureDigest();
 };
 
 [[nodiscard]] bool IsSafeAssetPath(std::string_view rel_path) noexcept;

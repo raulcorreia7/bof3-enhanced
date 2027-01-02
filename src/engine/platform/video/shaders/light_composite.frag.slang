@@ -113,8 +113,9 @@ bool hasSkyKey()
 }
 
 bool2 sampleAuthoredMaterial(float2 p, inout float3 outN, inout float outRough, inout float outMetal,
-                             inout float ambient)
+                             inout float ambient, out float extraAlpha2)
 {
+    extraAlpha2 = 0.0;
     if (sunDirPad.z <= 0.5)
         return bool2(false, false);
     float2 matSz = float2(texSize2D(texMaterial));
@@ -131,7 +132,10 @@ bool2 sampleAuthoredMaterial(float2 p, inout float3 outN, inout float outRough, 
         outN = safeNormalize(float3(nxy, sqrt(max(1.0 - dot(nxy, nxy), 0.05))), float3(0.0, 0.0, 1.0));
     }
     if (details && matTex.a < 2.0 / 255.0)
+    {
+        extraAlpha2 = matTex.b;
         return bool2(hasNormal, false);
+    }
     if (matTex.a < 127.5 / 255.0)
     {
         uint2 bytes = uint2(round(matTex.ba * 255.0));
@@ -165,6 +169,7 @@ struct SharedSurfaceData
     float metallic;
     float ambient;
     float normVar;
+    float extraAlpha2;
     bool authoredNormal;
     bool authoredOrm;
     bool hasNormal;
@@ -184,7 +189,8 @@ SharedSurfaceData buildSharedSurfaceData(SurfacePaint paint, float4 matProfile, 
     d.normVar = 0.0;
     d.reliefGradient = float2(0.0, 0.0);
     d.ambient = 1.0;
-    bool2 authored = sampleAuthoredMaterial(p, d.normal, d.roughness, d.metallic, d.ambient);
+    bool2 authored = sampleAuthoredMaterial(p, d.normal, d.roughness, d.metallic, d.ambient,
+                                            d.extraAlpha2);
     d.authoredNormal = authored.x;
     d.authoredOrm = authored.y;
     d.hasNormal = d.authoredNormal;
@@ -300,15 +306,20 @@ bool hasDirectImpulse()
 
 bool touchesGlass(float2 p)
 {
-    // One logical texel for the deband cross, plus two output pixels
-    // for the edge decision and its neighboring CMAA2 blend.
+    // Each gather covers a 2x2 corner of the deband and AA footprint.
+    // Single diagonal taps can straddle narrow tips and miss the entire facet.
+    float2 size = float2(texSize2D(texSurfaceAux));
+    float2 low = float2(1.0, maskRect.y + 1.0);
+    float2 high = float2(size.x - 1.0, maskRect.y + maskRect.w - 1.0);
+    // Debanding uses a logical texel. The edge and blend each reach one output pixel.
     float2 radius = 1.0 + 2.0 * maskRect.zw / srcRect.zw;
     [unroll]
     for (int i = 0; i < 4; ++i)
     {
         float2 delta = 2.0 * float2(i & 1, i >> 1) - 1.0;
-        float4 cell = loadMaskSurface(texSurfaceAux, maskRect, p + delta * radius);
-        if ((uint(round(cell.r * 255.0)) & kSurfaceFlagGlassFacet) != 0u)
+        float2 uv = clamp(floor(maskRect.xy + p + delta * radius + 0.5), low, high) / size;
+        float4 flags = gatherChannel(texSurfaceAux, uv, 0);
+        if (any((uint4(round(flags * 255.0)) & kSurfaceFlagGlassFacet) != 0u))
             return true;
     }
     return false;
@@ -328,29 +339,29 @@ CompositeOut main(FragmentInput input)
     if (linearOut)
         result.rgb = sceneLinear(baseSrgb);
 
+    float4 material = resolveVisibleSurface(mask, srcRect, maskRect, p, result.a);
     CompositeOut outColor;
     outColor.displayColor = result;
     outColor.bloomExcess = float4(0.0, 0.0, 0.0, 1.0);
 
-    float4 material = resolveVisibleSurface(mask, srcRect, maskRect, p, result.a);
     float4 auxTexel = loadMaskSurface(texSurfaceAux, maskRect, p);
     SurfaceSample surf = (auxTexel.a > 0.01)
                              ? decodeSurfaceAux(auxTexel, material.rgb)
                              : decodeLegacyMaskSample(material, 0u);
 
     bool visibleFacet = surf.isGlassFacet && !surf.isActorCaster;
-    bool deferGlass = linearOut && (frameCtx.sceneFlags & kSceneFlagGlassFacets) != 0u &&
+    bool shadowPlane = !linearOut && !hasModernLighting() && !hasDetails();
+    bool deferGlass = (linearOut || shadowPlane) &&
+                      (frameCtx.sceneFlags & kSceneFlagGlassFacets) != 0u &&
                       !surf.isActorCaster && !surf.isUi && !surf.isTransientSpell;
     [branch] if (deferGlass)
     {
-        // Keep cyan receivers in the colored GI path. One RGB555 step
-        // covers the blue edge of filtered violet pigment.
-        static const float kPaletteStep = 1.0 / 31.0;
-        bool pigmentEdge = baseSrgb.r + kPaletteStep >= baseSrgb.g;
-        if (visibleFacet || (pigmentEdge && touchesGlass(p)))
-            result.a = kLinearGlassSample;
+        // A non-violet neighbor can still decide a violet texel's AA weights.
+        bool filterGlass = (frameCtx.sceneFlags & kSceneFlagFilterGlass) != 0u;
+        deferGlass = visibleFacet || (filterGlass && touchesGlass(p));
+        if (linearOut && deferGlass)
+            outColor.displayColor.a = kLinearGlassSample;
     }
-    outColor.displayColor.a = result.a;
 
     int2 gatherSize = texSize2D(gather);
     int2 gatherMax = max(gatherSize - int2(1, 1), int2(0, 0));
@@ -589,6 +600,8 @@ CompositeOut main(FragmentInput input)
             autoClassifySurfacePbr(baseSrgb, maxBase, ground, actor, wet, details, spell, pbrRough,
                                    pbrMetal);
         }
+        if (sd.extraAlpha2 > 0.0)
+            pbrRough = mipRoughness(pbrRough, sd.extraAlpha2);
         if (modernLighting && depthWetParams.x > 0.01 && ground)
             pbrRough = wetRoughness(pbrRough, depthWetParams.x);
         metallic = pbrMetal;
@@ -803,7 +816,7 @@ CompositeOut main(FragmentInput input)
         float gain = min(chromaLimit / max(delta, 1e-6), headroom / max3(tailoredAuraAdd));
         outLin += tailoredAuraAdd * saturate(gain);
     }
-    if (visibleFacet || result.a < 0.0)
+    if (visibleFacet || deferGlass)
     {
         // Raised glass already contains the additive planes.
         static const float kGlassReflection = 0.25;
@@ -812,9 +825,14 @@ CompositeOut main(FragmentInput input)
             gain = lerp(1.0, gain, kGlassReflection);
         outLin = sceneLinear(baseSrgb * gain);
         bloomLin = extractBloomExcess(outLin, surf, budget);
-        // Keep pigment in RGB for the unlit deband and edge decisions.
-        // Negative FP16 alpha carries the gain to the layer composite.
-        if (result.a < 0.0)
+        // Keep unlit pigment for the filters. FP16 carries gain in negative alpha.
+        // The shadow-only UNORM path has spare alpha on the existing bloom target.
+        if (deferGlass && shadowPlane)
+        {
+            outColor.bloomExcess = float4(bloomLin, saturate(gain));
+            return outColor;
+        }
+        if (deferGlass)
         {
             result.a = kLinearGlassSample * gain;
             outLin = result.rgb;

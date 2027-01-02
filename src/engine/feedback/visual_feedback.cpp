@@ -2,6 +2,10 @@
 
 #include "compat/psx/gpu/scene.h"
 #include "engine/feedback/mechanic_catalog.h"
+#if defined(ENGINE_TEXTURE_PACK)
+  #include "engine/media/spell_recipe.h"
+  #include "engine/platform/video/texture_source.h"
+#endif
 #include "engine/platform/video/render_overrides.h"
 #include "engine/platform/video/visual_fx_system.h"
 #include "engine/platform/video/weather_particles.h"
@@ -1729,6 +1733,14 @@ void EmitSustainedBattleAuras(const FieldEnvironment& field, int status_aura_lev
     if (!policy.flash_reduction &&
         (field.region == SceneBattle || field.region == SceneOutdoorBattle))
     {
+#if defined(ENGINE_TEXTURE_PACK)
+        const auto recipe =
+            platform::gfx::ActiveSpellRecipe(field.active_ability_id, field.active_bmagic_id);
+        if (recipe && recipe->replace_base)
+        {
+            return;
+        }
+#endif
         IlluminateActiveCast(field, policy.spell_particles);
         if (const auto trail = BuildActiveSpellTrail(field, tick, policy.spell_particles))
         {

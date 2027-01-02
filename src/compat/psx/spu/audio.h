@@ -64,6 +64,7 @@ void PumpAudioVBlank(std::vector<std::int16_t>& out);
 void PumpAudioVBlankAsync(std::vector<std::int16_t>& out, SPUAudioReadyFn on_ready, void* user,
                           double factor);
 void SetAudioMusicVolume(float volume);
+void SetAudioMusicDuckGain(float gain) noexcept;
 void SetAudioSfxVolume(float volume);
 void SetAudioVoiceInterpolation(VoiceInterpolation mode) noexcept;
 void SetAudioMixQuality(MixQuality quality) noexcept;

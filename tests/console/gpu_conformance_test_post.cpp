@@ -7,6 +7,7 @@
 #include "compat/psx/psyq/precision.h"
 #include "engine/core/math/math.h"
 #include "engine/platform/os/cpu.h"
+#include "engine/platform/os/os.h"
 #include "engine/platform/video/hdr_color.h"
 #include "engine/platform/video/mpeg1.h"
 #include "engine/platform/video/render_overrides.h"
@@ -1482,7 +1483,7 @@ std::uint64_t RotationModelOwner([[maybe_unused]] const void* packet,
 
 void SaveMotionPpmIfRequested(const char* name, int w, int h, const std::vector<std::uint8_t>& rgb)
 {
-    const char* dir = std::getenv("TEST_GPU_MOTION_SHOTS");
+    const char* dir = core::os::GetEnv("TEST_GPU_MOTION_SHOTS");
     if (dir == nullptr || dir[0] == '\0' || w <= 0 || h <= 0 || rgb.empty())
     {
         return;
@@ -2529,39 +2530,41 @@ void TestFlashGovernorXag118StrobeHold()
 
 void TestPresentationPipeline()
 {
-    TestFieldMotionAndResNoOp();
-    TestDiagonalFieldMotion();
-    TestRepeatedTerrainMotion();
-    TestNamedTerrainMotion();
-    TestTurningSurfaceMotion();
-    TestAnchoredSpriteMotion();
-    TestFieldMotionFallbacks();
-    TestPresentAspectModes();
-    TestTextureFilterSelectors();
-    TestSubpixelSlope();
-    TestLayeredSlope();
-    TestWallTileSeamSampling();
-    TestOutputFilterSelectors();
-    TestPostFilterChainAndLazyMemory();
-    TestWidescreenViewportGeometry();
-    TestAndroidRenderCompat();
-    TestLeavingWideSceneAllocatesScaledTarget();
-    TestWidescreenWideTargetAndSnapshot();
-    TestWidescreenClippedLayerFullViewportPrimitives();
-    TestWidescreenOutputFilters();
-    TestTexUpscaleAlgorithm();
-    TestTextureScalingCacheAndInvariance();
-    TestExtendedOutputAndPostMethods();
-    TestAaAndCanonicalVRAMInvariance();
-    TestSpriteMsaaNoEdgeBoxArtifact();
-    TestMsaaAdjacentAdditiveQuadsNoDoubleBlendSeam();
-    TestSpriteAtlasIsolation();
-    TestTexUpscaleTransparentAndEdgeRules();
+    const auto run = [](std::string_view group, std::initializer_list<void (*)()> cases)
+    {
+        CAPTURE(group);
+        std::size_t index = 0;
+        for (auto check : cases)
+        {
+            CAPTURE(index);
+            check();
+            ++index;
+        }
+    };
+    run("field motion cases",
+        {TestFieldMotionAndResNoOp, TestDiagonalFieldMotion, TestRepeatedTerrainMotion,
+         TestNamedTerrainMotion, TestTurningSurfaceMotion, TestAnchoredSpriteMotion,
+         TestFieldMotionFallbacks});
+    run("viewport and filters",
+        {TestPresentAspectModes, TestTextureFilterSelectors, TestSubpixelSlope, TestLayeredSlope,
+         TestWallTileSeamSampling, TestOutputFilterSelectors, TestPostFilterChainAndLazyMemory,
+         TestWidescreenViewportGeometry, TestAndroidRenderCompat,
+         TestLeavingWideSceneAllocatesScaledTarget, TestWidescreenWideTargetAndSnapshot,
+         TestWidescreenClippedLayerFullViewportPrimitives, TestWidescreenOutputFilters});
+    run("texture and edge sampling",
+        {TestTexUpscaleAlgorithm, TestTextureScalingCacheAndInvariance,
+         TestExtendedOutputAndPostMethods, TestAaAndCanonicalVRAMInvariance,
+         TestSpriteMsaaNoEdgeBoxArtifact, TestMsaaAdjacentAdditiveQuadsNoDoubleBlendSeam,
+         TestSpriteAtlasIsolation, TestTexUpscaleTransparentAndEdgeRules});
     TestForcedDitherSkipsRects();
     TestWidescreenDitherPhaseMatches4x3();
     TestDebandReducesDitherVariance();
-    TestScaledDeband(platform::gfx::AntiAliasMode::Off);
-    TestScaledDeband(platform::gfx::AntiAliasMode::Ssaa2x);
+    using platform::gfx::AntiAliasMode;
+    for (const auto mode : {AntiAliasMode::Off, AntiAliasMode::Ssaa2x})
+    {
+        CAPTURE(static_cast<int>(mode));
+        TestScaledDeband(mode);
+    }
     TestTexturedGouraudPrecision();
     TestSmaaTargetReuse();
     TestWidescreenReleases43Targets();
@@ -2927,10 +2930,36 @@ void TestGouraudLineAndDeferredMsaa()
     platform::gfx::SetAntiAliasMode(static_cast<int>(platform::gfx::AntiAliasMode::Off));
 }
 
+enum class CompanionPattern
+{
+    Uniform,
+    SplitOcclusion,
+    Ridges,
+};
+
+void FillCompanionMap(std::vector<std::uint32_t>* pixels, bool* present, std::size_t count,
+                      const std::array<std::uint32_t, 4>& row)
+{
+    if (!pixels)
+    {
+        return;
+    }
+    pixels->resize(count);
+    for (std::size_t i = 0; i < count; ++i)
+    {
+        (*pixels)[i] = row[i % row.size()];
+    }
+    if (present)
+    {
+        *present = true;
+    }
+}
+
 struct CompanionPbrSource final : platform::gfx::ITextureSource
 {
-    std::optional<std::uint8_t> occlusion = 255U;
-    bool split_subtexel_ao = false;
+    std::optional<std::uint8_t> occlusion;
+    CompanionPattern pattern = CompanionPattern::Uniform;
+    bool called = false;
 
     bool Resolve(int width, int height, const platform::gfx::TextureSourceInfo& info,
                  std::span<const std::uint32_t> original, std::span<std::uint32_t> output) override
@@ -2939,55 +2968,42 @@ struct CompanionPbrSource final : platform::gfx::ITextureSource
         {
             *info.authored_brightmap = false;
         }
-        const std::size_t out_n =
+        const std::size_t count =
             static_cast<std::size_t>(width * 4) * static_cast<std::size_t>(height * 4);
-        if (output.size() < out_n || original.empty())
+        if (output.size() < count || original.empty())
         {
             return false;
         }
-        for (std::size_t i = 0; i < out_n; ++i)
-        {
-            output[i] = 0xFF808080U;
-        }
-        if (info.normal_rgba)
-        {
-            info.normal_rgba->assign(out_n, 0xFFFFB0C0U);
-            if (info.has_normal)
-            {
-                *info.has_normal = true;
-            }
-        }
-        if (info.orm_rgba && occlusion)
+        std::fill_n(output.begin(), count, 0xFF808080U);
+        // The middle pair shares a slope so level-zero bilinear taps cannot fake a mip average.
+        constexpr auto kFlat = 0xFFFFB0C0U;
+        const auto left = pattern == CompanionPattern::Ridges ? 0x40F28047U : kFlat;
+        const auto right = pattern == CompanionPattern::Ridges ? 0x40F280B8U : kFlat;
+        FillCompanionMap(info.normal_rgba, info.has_normal, count, {left, right, right, left});
+        if (occlusion)
         {
             constexpr auto kRoughDielectric = (255U << 24U) | (217U << 8U);
-            if (split_subtexel_ao)
-            {
-                info.orm_rgba->resize(out_n);
-                const std::size_t stride = static_cast<std::size_t>(width * 4);
-                for (std::size_t y = 0; y < static_cast<std::size_t>(height * 4); ++y)
-                {
-                    for (std::size_t x = 0; x < stride; ++x)
-                    {
-                        const std::uint32_t ao = (x & 3U) < 2U ? 0U : 255U;
-                        (*info.orm_rgba)[(y * stride) + x] = kRoughDielectric | ao;
-                    }
-                }
-            }
-            else
-            {
-                info.orm_rgba->assign(out_n, kRoughDielectric | *occlusion);
-            }
-            if (info.has_orm)
-            {
-                *info.has_orm = true;
-            }
+            const auto exposed = kRoughDielectric | *occlusion;
+            const auto shaded =
+                pattern == CompanionPattern::SplitOcclusion ? kRoughDielectric : exposed;
+            FillCompanionMap(info.orm_rgba, info.has_orm, count,
+                             {shaded, shaded, exposed, exposed});
         }
         called = true;
         return true;
     }
-
-    bool called = false;
 };
+
+const CompanionPbrSource& InstallCompanion(std::optional<std::uint8_t> ao = 255U,
+                                           CompanionPattern pattern = CompanionPattern::Uniform)
+{
+    auto source = std::make_unique<CompanionPbrSource>();
+    source->occlusion = ao;
+    source->pattern = pattern;
+    const auto& current = *source;
+    platform::gfx::SetTextureSource(std::move(source));
+    return current;
+}
 
 void CheckRenderOverrideTOMLAndLayering()
 {
@@ -3099,8 +3115,7 @@ void CheckRenderOverrideBulkRegistries()
 
 std::uint32_t ApplyCompanionPbrSceneOverrides()
 {
-    auto pbr_src = std::make_unique<CompanionPbrSource>();
-    platform::gfx::SetTextureSource(std::move(pbr_src));
+    InstallCompanion();
     platform::gfx::SetTextureScale(4);
     const std::uint32_t light_id =
         platform::gfx::UpsertRenderDynamicLight({.space = platform::gfx::LightSpace::Screen,
@@ -3123,16 +3138,66 @@ std::uint32_t ApplyCompanionPbrSceneOverrides()
     return light_id;
 }
 
+void CheckCompanionSampling(std::uint16_t clut)
+{
+    using namespace platform::gfx;
+    SetSceneLighting(2, 0, {.diorama_details = true});
+    const auto& split = InstallCompanion(255U, CompanionPattern::SplitOcclusion);
+    const auto draw = [clut](std::uint8_t span)
+    {
+        auto* quad = AllocPrim<POLY_FT4>();
+        SetPolyFT4(quad);
+        SetShadeTex(quad, 0);
+        setRGB0(quad, 128, 128, 128);
+        setXYWH(quad, 128, 88, 64, 64);
+        setUVWH(quad, 0, 0, span, span);
+        quad->tpage = GetTPage(0, 0, 320, 0);
+        quad->clut = clut;
+        DrawLightScene(false, 100, 0, {}, {quad, quad->tpage});
+    };
+    draw(16);
+    CHECK(split.called);
+    const auto frame = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    // POLY_FT4 adds +0.5 texel bias in resolveAuxStableUV, so native texel u=9 spans
+    // screen x=162 (u=9.125 -> sub-texel 0, AO=0) and x=164 (u=9.625 -> sub-texel 2, AO=255).
+    const auto left_sub = frame.at(GridIdx(162, 120, kSwapBufferWidth) * 3U);
+    const auto right_sub = frame.at(GridIdx(164, 120, kSwapBufferWidth) * 3U);
+    CHECK(left_sub < right_sub);
+
+    InstallCompanion(255U, CompanionPattern::Ridges);
+    const auto material = [&draw](std::uint8_t span)
+    {
+        draw(span);
+        const auto& mask = detail::PostPass(detail::PostSlot::MaterialNormal);
+        std::array<std::uint8_t, detail::kRgbaBytesPerPixel> pixel{};
+        CHECK(detail::DownloadTextureRegion(mask.target.Get(), 162, 120, 1, 1, pixel.data()));
+        return pixel;
+    };
+    // Magnified bilinear samples have shortened normals too, but only real
+    // mip levels should widen the authored roughness of 217/255.
+    CHECK(material(8)[2] == 217U);
+    const auto mip = material(32);
+    CHECK(mip[0] >= 126U);
+    CHECK(mip[0] <= 129U);
+    CHECK(mip[2] >= 235U);
+    CHECK(mip[2] <= 240U);
+
+    InstallCompanion(std::nullopt, CompanionPattern::Ridges);
+    const auto normal_only = material(32);
+    CHECK(normal_only[0] == mip[0]);
+    CHECK(normal_only[3] == 1U);
+    // The classifier receives 2 * (1 - 0.90) / 0.90 as a UNORM byte.
+    CHECK(normal_only[2] >= 54U);
+    CHECK(normal_only[2] <= 61U);
+}
+
 void CheckCompanionOcclusion(std::uint16_t clut)
 {
     using namespace platform::gfx;
     const auto sample = [clut](std::optional<std::uint8_t> ao, bool details, int page, int gi = 2)
     {
         SetSceneLighting(gi, 0, {.pbr_shading = gi == 0 ? 1 : 0, .diorama_details = details});
-        auto source = std::make_unique<CompanionPbrSource>();
-        auto* current = source.get();
-        source->occlusion = ao;
-        SetTextureSource(std::move(source));
+        const auto& current = InstallCompanion(ao);
         auto* sprite = AllocPrim<SPRT>();
         SetSprt(sprite);
         SetShadeTex(sprite, 0);
@@ -3144,7 +3209,7 @@ void CheckCompanionOcclusion(std::uint16_t clut)
         sprite->clut = clut;
         DrawLightScene(false, 100, page, {}, {sprite, GetTPage(0, 0, 320, 0)});
         const auto frame = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
-        CHECK(current->called);
+        CHECK(current.called);
         CHECK(detail::ActiveGPU().present.pages[page == 0 ? 0U : 1U].material_normal);
         return frame.at(GridIdx(158, 120, kSwapBufferWidth) * 3U);
     };
@@ -3158,44 +3223,7 @@ void CheckCompanionOcclusion(std::uint16_t clut)
         CHECK(sample(0U, true, page, 0) < sample(255U, true, page, 0));
     }
 
-    // Sub-texel 4x authored ORM sampling must preserve distinct sub-texels inside a single
-    // native PSX texel when magnified (instead of snapping all sub-texels to scale / 2).
-    {
-        SetSceneLighting(2, 0, {.diorama_details = true});
-        auto source = std::make_unique<CompanionPbrSource>();
-        source->occlusion = 255U;
-        source->split_subtexel_ao = true;
-        SetTextureSource(std::move(source));
-        auto* quad = AllocPrim<POLY_FT4>();
-        SetPolyFT4(quad);
-        SetShadeTex(quad, 0);
-        quad->r0 = quad->g0 = quad->b0 = 128;
-        quad->x0 = 128;
-        quad->y0 = 88;
-        quad->x1 = 192;
-        quad->y1 = 88;
-        quad->x2 = 128;
-        quad->y2 = 152;
-        quad->x3 = 192;
-        quad->y3 = 152;
-        quad->u0 = 0;
-        quad->v0 = 0;
-        quad->u1 = 16;
-        quad->v1 = 0;
-        quad->u2 = 0;
-        quad->v2 = 16;
-        quad->u3 = 16;
-        quad->v3 = 16;
-        quad->tpage = GetTPage(0, 0, 320, 0);
-        quad->clut = clut;
-        DrawLightScene(false, 100, 0, {}, {quad, quad->tpage});
-        const auto frame = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
-        // POLY_FT4 adds +0.5 texel bias in resolveAuxStableUV, so native texel u=9 spans
-        // screen x=162 (u=9.125 -> sub-texel 0, AO=0) and x=164 (u=9.625 -> sub-texel 2, AO=255).
-        const auto left_sub = frame.at(GridIdx(162, 120, kSwapBufferWidth) * 3U);
-        const auto right_sub = frame.at(GridIdx(164, 120, kSwapBufferWidth) * 3U);
-        CHECK(left_sub < right_sub);
-    }
+    CheckCompanionSampling(clut);
 
     CHECK(sample(0U, false, 0) == sample(255U, false, 0));
 }
@@ -3893,7 +3921,7 @@ void TestBattleOcclusionRevealAndOverdraw()
 void WriteZLayerShotIfRequested(const char* name, const std::vector<std::uint8_t>& rgb, int w,
                                 int h)
 {
-    const char* dir = std::getenv("TEST_ZLAYER_SHOTS");
+    const char* dir = core::os::GetEnv("TEST_ZLAYER_SHOTS");
     if (dir == nullptr || dir[0] == '\0' || w <= 0 || h <= 0 || rgb.empty())
     {
         return;
@@ -4921,6 +4949,19 @@ void CheckSceneDepthMrtReuse()
     platform::gfx::SetSceneLighting(0, 0);
 }
 
+std::array<float, 4> ReadLinearPixel(SDL_GPUTexture* texture, int x, int y)
+{
+    std::array<std::uint8_t, 8> rgba{};
+    std::array<float, 4> pixel{};
+    CHECK(platform::gfx::detail::DownloadTextureRegion(texture, x, y, 1, 1, rgba.data(),
+                                                       rgba.size()));
+    CHECK(SDL_ConvertPixelsAndColorspace(1, 1, SDL_PIXELFORMAT_RGBA64_FLOAT,
+                                         SDL_COLORSPACE_SRGB_LINEAR, 0U, rgba.data(), rgba.size(),
+                                         SDL_PIXELFORMAT_RGBA128_FLOAT, SDL_COLORSPACE_SRGB_LINEAR,
+                                         0U, pixel.data(), sizeof(pixel)));
+    return pixel;
+}
+
 void CheckLinearScenePixel(platform::gfx::detail::PostSlot slot, std::uint8_t blue)
 {
     using namespace platform::gfx::detail;
@@ -4930,13 +4971,7 @@ void CheckLinearScenePixel(platform::gfx::detail::PostSlot slot, std::uint8_t bl
     {
         return;
     }
-    std::array<std::uint8_t, 8> rgba{};
-    std::array<float, 4> pixel{};
-    CHECK(DownloadTextureRegion(pass.target.Get(), 24, 166, 1, 1, rgba.data(), rgba.size()));
-    CHECK(SDL_ConvertPixelsAndColorspace(1, 1, SDL_PIXELFORMAT_RGBA64_FLOAT,
-                                         SDL_COLORSPACE_SRGB_LINEAR, 0U, rgba.data(), rgba.size(),
-                                         SDL_PIXELFORMAT_RGBA128_FLOAT, SDL_COLORSPACE_SRGB_LINEAR,
-                                         0U, pixel.data(), sizeof(pixel)));
+    const auto pixel = ReadLinearPixel(pass.target.Get(), 24, 166);
     const float s = static_cast<float>(blue) / 255.0F;
     const float expected_linear =
         s <= 0.04045F ? (s / 12.92F) : std::pow((s + 0.055F) / 1.055F, 2.4F);
@@ -6021,6 +6056,95 @@ void CheckModernAtmosphereModes()
     platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Fit));
 }
 
+// Ottosson's OKLab transform applied to linear scRGB, before display encoding.
+double HighlightHue(const std::array<float, 4>& pixel)
+{
+    const auto [r, g, b, alpha] = pixel;
+    const double l = std::cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+    const double m = std::cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+    const double s = std::cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+    const double a = 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s;
+    const double blue = 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s;
+    return std::atan2(blue, a) * 180.0 / std::numbers::pi;
+}
+
+void CheckHighlightRamp(const auto& render, float headroom)
+{
+    using Pixel = std::array<float, 4>;
+    // Saturated blue must brighten continuously across the 0.76 shoulder.
+    const auto below = render({0, 0, 0.75F * headroom, 1});
+    const auto above = render({0, 0, 0.77F * headroom, 1});
+    CHECK(above[2] > below[2]);
+
+    constexpr Pixel kActor{1, 0.25F, 0.125F, 1};
+    constexpr Pixel kChrysm{0.125F, 0.0625F, 1, 1};
+    for (const auto& ink : {kActor, kChrysm})
+    {
+        for (const float exposure : {1.0F, 2.0F, 4.0F, 8.0F})
+        {
+            CAPTURE(exposure);
+            const float scale = headroom * exposure;
+            const auto mapped = render({ink[0] * scale, ink[1] * scale, ink[2] * scale, 1});
+            const auto peak = *std::max_element(mapped.begin(), mapped.begin() + 3);
+            CHECK((peak > 1.0F && peak <= headroom));
+            CHECK(std::abs(std::remainder(HighlightHue(mapped) - HighlightHue(ink), 360.0)) <= 2.0);
+        }
+    }
+}
+
+void CheckHdrHighlightHue()
+{
+    using namespace platform::gfx;
+    namespace gpu = platform::gfx::detail;
+    if (!gpu::ActiveGPU().present.feature_caps.supports_hdr_float)
+    {
+        return;
+    }
+    constexpr auto kFormat = SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT;
+    gpu::PostPassResource source{}, output{};
+    auto* scene = gpu::EnsurePostTarget(source, 1, 1, kFormat);
+    auto* display = gpu::EnsurePostTarget(output, 1, 1, kFormat);
+    auto* pipe = gpu::EnsurePresentPipeline(kFormat);
+    CHECK((scene && display && pipe));
+    if (!scene || !display || !pipe)
+    {
+        return;
+    }
+
+    constexpr float kHeadroom = 4.0F;
+    constexpr SDL_Rect kPixel{0, 0, 1, 1};
+    const auto view = gpu::BuildPresentPassUbo({scene, kPixel, 1, 1, gpu::SceneColor::Linear},
+                                               kPixel, static_cast<int>(OutputFilter::Nearest));
+    const PresentHdrUbo hdr{.swapchain_mode = static_cast<float>(HdrSwapchainMode::ScRgbLinear),
+                            .tonemap_mode = static_cast<float>(TonemapMode::KhronosPbrNeutral),
+                            .paper_white_nits = kScRgbRefNits,
+                            .peak_nits = kScRgbRefNits * kHeadroom};
+    const std::array<SDL_GPUTextureSamplerBinding, 1> inputs = {
+        {{scene, gpu::ActiveGPU().res.sampler.Get()}}};
+    const auto render = [&](SDL_FColor color)
+    {
+        auto cmd = gpu::AcquireCmd();
+        {
+            SDL_GPUColorTargetInfo target{};
+            target.texture = scene;
+            target.clear_color = color;
+            target.load_op = SDL_GPU_LOADOP_CLEAR;
+            target.store_op = SDL_GPU_STOREOP_STORE;
+            const gpu::ScopedRenderPass clear(cmd, &target, 1);
+            CHECK(static_cast<bool>(clear));
+        }
+        gpu::DrawFullscreenPassUbos(cmd, pipe, display, true, kPixel, inputs, &view, sizeof(view),
+                                    &hdr, sizeof(hdr));
+        return ReadLinearPixel(display, 0, 0);
+    };
+
+    using Pixel = std::array<float, 4>;
+    CHECK((render({0.5F, 0.25F, 0.125F, 1}) == Pixel{0.5F, 0.25F, 0.125F, 1}));
+    const auto white = render({8, 8, 8, 1});
+    CHECK((white[0] == white[1] && white[1] == white[2]));
+    CheckHighlightRamp(render, kHeadroom);
+}
+
 void CheckKhronosTonemapCmaa2AndCas()
 {
     const auto black = platform::gfx::TonemapKhronosPbrNeutral({0.0F, 0.0F, 0.0F}, 1.0F);
@@ -6087,6 +6211,7 @@ void TestModernShadersAndSceneDepth()
     CheckSceneDepthMrtReuse();
     CheckModernAtmosphereModes();
     CheckKhronosTonemapCmaa2AndCas();
+    CheckHdrHighlightHue();
     CheckUltrawideBackdropWings();
     g_field_environment = prev_env;
 }

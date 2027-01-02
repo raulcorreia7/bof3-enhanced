@@ -188,6 +188,77 @@ TonemapRetroHighlightRolloff(const std::array<float, 3>& rgb, float headroom) no
     };
 }
 
+namespace detail
+{
+struct LabFloat
+{
+    float l = 0.0F;
+    float a = 0.0F;
+    float b = 0.0F;
+};
+
+// Bjorn Ottosson's Oklab matrices (https://bottosson.github.io/posts/oklab/).
+// The particle color ramp and neutral shoulder both operate on linear Rec.709.
+[[nodiscard]] inline LabFloat LinearToOklab(const std::array<float, 3>& rgb) noexcept
+{
+    const auto [r, g, b] = rgb;
+    const float l = std::cbrt(0.4122214708F * r + 0.5363325363F * g + 0.0514459929F * b);
+    const float m = std::cbrt(0.2119034982F * r + 0.6806995451F * g + 0.1073969566F * b);
+    const float s = std::cbrt(0.0883024619F * r + 0.2817188376F * g + 0.6299787005F * b);
+    return {
+        0.2104542553F * l + 0.7936177850F * m - 0.0040720468F * s,
+        1.9779984951F * l - 2.4285922050F * m + 0.4505937099F * s,
+        0.0259040371F * l + 0.7827717662F * m - 0.8086757660F * s,
+    };
+}
+
+[[nodiscard]] inline std::array<float, 3> OklabToLinear(LabFloat lab) noexcept
+{
+    const float l_cbrt = lab.l + 0.3963377774F * lab.a + 0.2158037573F * lab.b;
+    const float m_cbrt = lab.l - 0.1055613458F * lab.a - 0.0638541728F * lab.b;
+    const float s_cbrt = lab.l - 0.0894841775F * lab.a - 1.2914855480F * lab.b;
+    const float l = l_cbrt * l_cbrt * l_cbrt;
+    const float m = m_cbrt * m_cbrt * m_cbrt;
+    const float s = s_cbrt * s_cbrt * s_cbrt;
+    return {
+        4.0767416621F * l - 3.3077115913F * m + 0.2309699292F * s,
+        -1.2684380046F * l + 2.6097574011F * m - 0.3413193965F * s,
+        -0.0041960863F * l - 0.7034186147F * m + 1.7076147010F * s,
+    };
+}
+
+// Match restoreHighlightHue in color_space.slang before scaling by display headroom.
+[[nodiscard]] inline std::array<float, 3>
+RestoreHighlightHue(const std::array<float, 3>& source, const std::array<float, 3>& mapped) noexcept
+{
+    const auto hue = LinearToOklab(source);
+    auto lab = LinearToOklab(mapped);
+    const float source_c2 = hue.a * hue.a + hue.b * hue.b;
+    const float mapped_c2 = lab.a * lab.a + lab.b * lab.b;
+    constexpr float kNeutralChromaSquared = 1e-8F;
+    if (core::math::Min(source_c2, mapped_c2) <= kNeutralChromaSquared)
+    {
+        return mapped;
+    }
+    const float scale = std::sqrt(mapped_c2 / source_c2);
+    lab.a = hue.a * scale;
+    lab.b = hue.b * scale;
+    auto rgb = OklabToLinear(lab);
+    const float peak = core::math::Max(core::math::Max(rgb[0], rgb[1]), rgb[2]);
+    if (peak > 1.0F)
+    {
+        const float gray = lab.l * lab.l * lab.l;
+        const float chroma_scale = (1.0F - gray) / core::math::Max(peak - gray, 1e-6F);
+        rgb = OklabToLinear({lab.l, lab.a * chroma_scale, lab.b * chroma_scale});
+    }
+    for (float& c : rgb)
+    {
+        c = core::math::Clamp(c, 0.0F, 1.0F);
+    }
+    return rgb;
+}
+} // namespace detail
+
 [[nodiscard]] inline std::array<float, 3> TonemapShoulderNeutral(const std::array<float, 3>& rgb,
                                                                  float headroom) noexcept
 {
@@ -209,11 +280,13 @@ TonemapRetroHighlightRolloff(const std::array<float, 3>& rgb, float headroom) no
         c *= scale;
     }
     const float g = 1.0F - (1.0F / ((kDesaturation * (peak - new_peak)) + 1.0F));
-    for (float& c : color)
+    auto mapped = color;
+    for (float& c : mapped)
     {
-        c = core::math::Clamp(c + ((new_peak - c) * g), 0.0F, 1.0F) * h;
+        c = core::math::Clamp(c + ((new_peak - c) * g), 0.0F, 1.0F);
     }
-    return color;
+    const auto rgb_out = detail::RestoreHighlightHue(color, mapped);
+    return {rgb_out[0] * h, rgb_out[1] * h, rgb_out[2] * h};
 }
 
 [[nodiscard]] inline std::array<float, 3> TonemapKhronosPbrNeutral(const std::array<float, 3>& rgb,

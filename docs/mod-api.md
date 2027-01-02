@@ -405,11 +405,87 @@ Limits and invariants:
 - Up to 16 active dynamic emitters, 16 VRAM light rules, and 4 `glow_colors` swatches are evaluated
   per frame.
 - Canonical 1x VRAM stays unmodified; all lighting, fog, and material effects run strictly in the
-  presentation passes and honor the existing UI guard band and battle radiance limiter (`<= 0.10`
-  linear).
+  presentation passes and honor the UI guard band. The lighting budget limits battle additions to
+  0.11 linear and spell accents to 0.18. Bloom starts at 0.92.
 - Pack-level declarative defaults and companion PBR textures (`media/normals/`, `media/orm/`,
   `media/emissive/`, and `media/materials/render.toml`) are documented in
   [Enhanced mods and ZIP packs](packs.md#companion-pbr-maps-and-render-overrides).
+
+## Spell recipes
+
+To give Flare a warm cast glow and two embers on contact, add the following file to a
+[pack](packs.md#make-your-first-mod) as `assets/spells/ability_091.vfx.toml`.
+
+```toml
+schema = 1
+duration_ms = 240
+cancel_on_next_cast = true
+replace_base = false
+
+[[phases]]
+id = "kindle"
+trigger = "cast_start"
+duration_ms = 240
+light = { color = [1.0, 0.79, 0.67], radius = 44.0, intensity = 0.065 }
+
+[[phases]]
+id = "contact"
+trigger = "impact"
+duration_ms = 165
+camera = { trauma = 0.085 }
+light = { color = [1.0, 0.69, 0.51], radius = 58.0, intensity = 0.145 }
+emitter_kind = "sdf"
+particles = { preset = "ember", count = 2 }
+feedback = { hitstop_ms = 85 }
+```
+
+A later pack can soften just the contact light by supplying the same path with these contents.
+
+```toml
+schema = 1
+
+[[phases]]
+id = "contact"
+light = { intensity = 0.105 }
+```
+
+**Targets.** In `assets/spells/<id>.vfx.toml`, use `ability_` or `bmagic_` plus a decimal ID
+(1..65535). For Flare, Enhanced looks up `ability_091` first. The fallback `bmagic_381` requires
+Flare's effect module to be active, so it may start later. Unmatched spells keep built-in effects.
+`--vanilla` bypasses recipes.
+
+**Layers.** Include `schema = 1` in each file. Optional root `id` must match `<id>` exactly. Give
+each `[[phases]]` a unique `id` using ASCII letters, digits, underscores or hyphens. Layers patch
+matching IDs and append new ones. `inherit = false` starts fresh. By default `cancel_on_next_cast`
+cancels pending phases. `replace_base = true` skips built-in modern accents while preserving the
+original animation and combat timing. Invalid reloads keep the previous recipes.
+
+**Cues.** Choose a `trigger` by timing and position. On cast, `cast_start` (default, alias `start`),
+`charge` and `aura` use the caster when available. `projectile` uses the target. Each spell hit,
+heal, revive or status cue starts `impact` and `aftermath` at the target. Delay any phase with
+`start_ms` (default 0). Set `duration_ms` or cue-relative `end_ms`. New phases without either run to
+the declared recipe end. Durations are 1 to 10000 whole milliseconds of game time. Root
+`duration_ms` bounds all phases and defaults to the latest phase end.
+
+**Effects.** Use either nested or flat keys per field. Unknown keys and custom Slang are rejected.
+
+- `light.color`, `light.radius` and `light.intensity` map to `light_color_rgb`, `light_radius` and
+  `light_intensity`. Use nonblack RGB in `0..1`, 12 to 240 logical pixels and intensity `0..0.18`.
+  Recipes allow three light pulses per rolling second per trigger. Playback applies the same limit
+  across triggers and targets in real time during play and game time during scripted captures.
+- `particles.preset` and `particles.count` map to `particle_kind` and `particle_count`. Use a
+  [built-in kind](#weather-and-particle-hooks) or `dust_mote` and 1 to 64 particles, up to 512 per
+  recipe. Bursts use `emitter_kind = "sdf"` automatically. Each phase accepts one light and one
+  burst, also written as `[[phases.lights]]` and `[[phases.particles]]`.
+- `camera.trauma` or `camera_trauma` sets shake (`0..1`). Under `feedback` or directly on the phase,
+  `hitstop_ms` holds the actor's pose (0..350 ms). Set either or both motors with `rumble_low` and
+  `rumble_high` (0..1 each) and a positive `rumble_ms` up to 2000. `audio_duck_db` lowers music
+  (`-20..0`).
+
+**Player settings.** Enable **Battle Highlights** for lights, **Spell Particles** for bursts and
+**Spell and Critical Hit Glow** for pose holds. Flash Reduction or Reduced Motion disables all
+three. Impact Screen Shake, Controller Vibration and Impact Audio Ducking require interactive play
+with Combat Vibration enabled. Reduced Motion also disables shake.
 
 ## Weather and particle hooks
 

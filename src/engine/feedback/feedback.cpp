@@ -606,6 +606,34 @@ constexpr float kAudioDuckReleaseMs = 550.0F;
 constexpr std::uint64_t kMaxDuckStepMs = 1000U;
 constexpr std::uint32_t kMinErmLowPulseMs = 34U;
 
+FeedbackStep RumbleStep(float low, float high, std::uint32_t ms) noexcept
+{
+    const auto unit = [](float value)
+    { return std::isfinite(value) ? std::clamp(value, 0.0F, 1.0F) : 0.0F; };
+    low = unit(low);
+    high = unit(high);
+    // Fold short pulses into the fast motor to avoid ERM stiction.
+    if (ms < kMinErmLowPulseMs)
+    {
+        high = std::max(high, low);
+        low = 0.0F;
+    }
+    return {.low = low, .high = high, .ms = std::min(ms, kMaxCustomRumbleMs)};
+}
+
+// Wall-clock envelopes preserve short impacts and their release across skipped frames.
+float SpellDuckGain(float gain, std::uint64_t age, std::uint32_t duration_ms) noexcept
+{
+    constexpr auto kAttackMs = 50U;
+    if (age >= duration_ms)
+    {
+        const float release = static_cast<float>(age - duration_ms) / kAudioDuckReleaseMs;
+        return std::lerp(gain, 1.0F, release);
+    }
+    const float attack = static_cast<float>(std::min(kAttackMs, duration_ms));
+    return std::lerp(1.0F, gain, std::min(1.0F, static_cast<float>(age) / attack));
+}
+
 constexpr bool ShouldDuckBackground(Cue cue, std::uint8_t style) noexcept
 {
     switch (cue)
@@ -656,6 +684,10 @@ void FeedbackMixer::Configure(const FeedbackSettings& settings) noexcept
         !m_settings.audio_ducking)
     {
         StopAll();
+    }
+    else if (m_spell_count > 0U)
+    {
+        FlushOutput(m_spell_sample_ms, false);
     }
     else if (m_settings.screen_shake == 0 && m_shake_nonzero && m_sink != nullptr)
     {
@@ -708,7 +740,9 @@ std::uint8_t FeedbackMixer::ActivePriority() const noexcept
 {
     const std::uint8_t impact_pri = m_impact.active ? m_impact.priority : 0U;
     const std::uint8_t bed_pri = m_bed.active ? m_bed.priority : 0U;
-    return std::max(impact_pri, bed_pri);
+    const auto priority = std::max(impact_pri, bed_pri);
+    return m_spell_count > 0U ? std::max(priority, GetFeedbackPattern(Cue::SpellImpact).priority)
+                              : priority;
 }
 
 void FeedbackMixer::MixChannelOutput(const ChannelState& ch, float master_scale,
@@ -811,6 +845,101 @@ bool FeedbackMixer::Trigger(const runtime::FeedbackEvent& event, std::uint64_t n
     return true;
 }
 
+bool FeedbackMixer::TriggerSpell(const SpellFeedback& feedback, std::uint64_t now_ms) noexcept
+{
+    if (!m_settings.combat)
+    {
+        return false;
+    }
+    SpellVoice voice{.start_ms = now_ms, .duration_ms = feedback.duration_ms};
+    if (m_settings.master_strength > 0 && feedback.rumble_ms > 0U)
+    {
+        voice.pulse = RumbleStep(feedback.rumble_low, feedback.rumble_high, feedback.rumble_ms);
+    }
+    if (m_settings.screen_shake > 0 && std::isfinite(feedback.camera_trauma))
+    {
+        voice.pulse.shake_amp = std::clamp(feedback.camera_trauma, 0.0F, 1.0F);
+    }
+    if (m_settings.audio_ducking && std::isfinite(feedback.audio_duck_db) &&
+        feedback.audio_duck_db < 0.0F)
+    {
+        voice.gain = std::pow(10.0F, feedback.audio_duck_db / 20.0F);
+    }
+    const bool rumble = voice.pulse.low > 0.0F || voice.pulse.high > 0.0F;
+    if (!rumble &&
+        (voice.duration_ms == 0U || (voice.pulse.shake_amp == 0.0F && voice.gain == 1.0F)))
+    {
+        return false;
+    }
+    AdvanceChannels(now_ms);
+    MixSpells(now_ms);
+    if (m_spell_count == 0U)
+    {
+        m_spell_start_ms = now_ms;
+    }
+    // All authored phases share combat priority. Retire the oldest at saturation.
+    if (m_spell_count == m_spells.size())
+    {
+        std::ranges::rotate(m_spells, m_spells.begin() + 1);
+        --m_spell_count;
+    }
+    m_spells[m_spell_count++] = voice;
+    FlushOutput(now_ms, rumble);
+    return true;
+}
+
+void FeedbackMixer::MixSpells(std::uint64_t now_ms) noexcept
+{
+    m_spell_sample_ms = now_ms;
+    m_spell_pulse = {};
+    m_spell_gain = 1.0F;
+    if (!m_settings.combat)
+    {
+        m_spell_count = 0U;
+    }
+    std::size_t active = 0;
+    for (const auto& voice : std::span(m_spells).first(m_spell_count))
+    {
+        const auto age = now_ms - std::min(now_ms, voice.start_ms);
+        const auto& pulse = voice.pulse;
+        const bool rumbling = m_settings.master_strength > 0 && age < pulse.ms &&
+                              (pulse.low > 0.0F || pulse.high > 0.0F);
+        if (rumbling)
+        {
+            m_spell_pulse.low = std::max(m_spell_pulse.low, pulse.low);
+            m_spell_pulse.high = std::max(m_spell_pulse.high, pulse.high);
+            m_spell_pulse.ms =
+                std::max(m_spell_pulse.ms, pulse.ms - static_cast<std::uint32_t>(age));
+        }
+        const bool shaking =
+            m_settings.screen_shake > 0 && age < voice.duration_ms && pulse.shake_amp > 0.0F;
+        if (shaking)
+        {
+            const float remaining =
+                1.0F - static_cast<float>(age) / static_cast<float>(voice.duration_ms);
+            m_spell_pulse.shake_amp += pulse.shake_amp * remaining;
+        }
+        const bool ducking =
+            m_settings.audio_ducking && voice.gain < 1.0F && voice.duration_ms > 0U &&
+            age < voice.duration_ms + static_cast<std::uint64_t>(kAudioDuckReleaseMs);
+        if (ducking)
+        {
+            m_spell_gain =
+                std::min(m_spell_gain, SpellDuckGain(voice.gain, age, voice.duration_ms));
+        }
+        if (rumbling || shaking || ducking)
+        {
+            m_spells[active++] = voice;
+        }
+    }
+    m_spell_count = active;
+}
+
+float FeedbackMixer::ActiveDuckGain() const noexcept
+{
+    return std::min(m_duck_gain, m_spell_gain);
+}
+
 bool FeedbackMixer::TriggerCustom(float low, float high, std::uint32_t ms, std::uint8_t priority,
                                   std::uint64_t now_ms) noexcept
 {
@@ -818,13 +947,6 @@ bool FeedbackMixer::TriggerCustom(float low, float high, std::uint32_t ms, std::
     {
         return false;
     }
-    const float clamped_low = std::clamp(low, 0.0F, 1.0F);
-    const std::uint32_t clamped_ms = std::min(ms, kMaxCustomRumbleMs);
-    // Avoid ERM stiction on sub-34ms low-motor pulses by folding short pulses to high motor.
-    const float effective_low = clamped_ms < kMinErmLowPulseMs ? 0.0F : clamped_low;
-    const float effective_high = clamped_ms < kMinErmLowPulseMs
-                                     ? std::clamp(std::max(high, clamped_low), 0.0F, 1.0F)
-                                     : std::clamp(high, 0.0F, 1.0F);
     if (m_custom_fired && now_ms >= m_last_custom_ms &&
         (now_ms - m_last_custom_ms) < kCustomCooldownMs)
     {
@@ -841,14 +963,7 @@ bool FeedbackMixer::TriggerCustom(float low, float high, std::uint32_t ms, std::
     }
     m_custom_fired = true;
     m_last_custom_ms = now_ms;
-    m_custom_step = FeedbackStep{
-        .low = effective_low,
-        .high = effective_high,
-        .trigger_left = 0.0F,
-        .trigger_right = 0.0F,
-        .shake_amp = 0.0F,
-        .ms = clamped_ms,
-    };
+    m_custom_step = RumbleStep(low, high, ms);
     StartChannel(m_impact, std::span<const FeedbackStep>(&m_custom_step, 1U), priority, 1.0F, 0U,
                  now_ms);
     FlushOutput(now_ms, true);
@@ -930,7 +1045,10 @@ void FeedbackMixer::ApplyCompositeShake(std::uint64_t now_ms) noexcept
             chosen = &m_bed;
         }
     }
-    if (chosen == nullptr)
+    const float scale = static_cast<float>(m_settings.screen_shake) / kMaxPercent;
+    const float trauma = std::min(m_spell_pulse.shake_amp, 1.0F);
+    const float authored = kMaxShakeAmp * trauma * trauma * scale;
+    if (chosen == nullptr && authored == 0.0F)
     {
         if (m_shake_nonzero)
         {
@@ -939,25 +1057,32 @@ void FeedbackMixer::ApplyCompositeShake(std::uint64_t now_ms) noexcept
         }
         return;
     }
-    const FeedbackStep& step = chosen->steps[chosen->step_index];
-    const std::uint64_t elapsed_ms =
-        now_ms >= chosen->step_start_ms ? (now_ms - chosen->step_start_ms) : 0U;
-    const float duration = static_cast<float>(std::max<std::uint32_t>(step.ms, 1U));
-    const float progress = std::clamp(static_cast<float>(elapsed_ms) / duration, 0.0F, 1.0F);
-    const float remaining = 1.0F - progress;
-    const float decay = remaining * remaining;
-    const FlavorProfile profile = ResolveStyleProfile(chosen->style);
-    const float amp = std::clamp(step.shake_amp * profile.shake_mul *
-                                     (static_cast<float>(m_settings.screen_shake) / 100.0F) *
-                                     chosen->intensity * decay,
-                                 -kMaxShakeAmp, kMaxShakeAmp);
     constexpr float kNoiseFreqPerMs = 0.035F;
     constexpr float kVerticalBias = 0.72F;
-    const float sample_t = (static_cast<float>(elapsed_ms) * kNoiseFreqPerMs) +
-                           (static_cast<float>(chosen->step_index) * 3.17F);
-    const float dx = Perlin1D(chosen->shake_seed, sample_t) * amp;
-    const float dy =
-        Perlin1D(chosen->shake_seed ^ 0x9E3779B9U, sample_t + 17.3F) * (amp * kVerticalBias);
+    constexpr float kGroundedBias = 0.35F;
+    float amp = authored;
+    float bias = kGroundedBias;
+    auto seed = MixHash(static_cast<std::uint32_t>(Cue::SpellImpact));
+    float sample_t =
+        static_cast<float>(now_ms - std::min(now_ms, m_spell_start_ms)) * kNoiseFreqPerMs;
+    if (chosen != nullptr)
+    {
+        const auto& step = chosen->steps[chosen->step_index];
+        const float elapsed = static_cast<float>(now_ms - std::min(now_ms, chosen->step_start_ms));
+        const float remaining = 1.0F - std::min(1.0F, elapsed / static_cast<float>(step.ms));
+        const auto profile = ResolveStyleProfile(chosen->style);
+        const float base = step.shake_amp * profile.shake_mul * scale * chosen->intensity *
+                           (remaining * remaining);
+        if (base >= authored)
+        {
+            amp = std::min(base, kMaxShakeAmp);
+            bias = kVerticalBias;
+            seed = chosen->shake_seed;
+            sample_t = elapsed * kNoiseFreqPerMs + static_cast<float>(chosen->step_index) * 3.17F;
+        }
+    }
+    const float dx = Perlin1D(seed, sample_t) * amp;
+    const float dy = Perlin1D(seed ^ 0x9E3779B9U, sample_t + 17.3F) * (amp * bias);
     m_sink->SetShake(dx, dy);
     m_shake_nonzero = (dx != 0.0F || dy != 0.0F);
 }
@@ -997,14 +1122,15 @@ void FeedbackMixer::UpdateDuckGain(std::uint64_t now_ms) noexcept
     }
     if (m_sink != nullptr)
     {
-        m_sink->SetAudioDuckGain(m_duck_gain);
+        m_sink->SetAudioDuckGain(ActiveDuckGain());
     }
 }
 
 void FeedbackMixer::FlushOutput(std::uint64_t now_ms, bool force_motors) noexcept
 {
+    MixSpells(now_ms);
     UpdateDuckGain(now_ms);
-    if (!m_impact.active && !m_bed.active)
+    if (!IsActive())
     {
         ClearChannelsAndStopSink(false);
         return;
@@ -1024,10 +1150,12 @@ void FeedbackMixer::FlushOutput(std::uint64_t now_ms, bool force_motors) noexcep
                                 : master_scale;
     MixChannelOutput(m_impact, master_scale, now_ms, low, high, trig_l, trig_r, ms);
     MixChannelOutput(m_bed, bed_scale, now_ms, low, high, trig_l, trig_r, ms);
-    const std::uint32_t motor_ms = low > 0U ? std::max(ms, kMinErmLowPulseMs) : ms;
-    const bool motors_changed = !m_last_output_valid || low != m_last_low || high != m_last_high;
-    const bool triggers_changed =
-        !m_last_output_valid || trig_l != m_last_trig_l || trig_r != m_last_trig_r;
+    low = std::max(low, ToMotor(m_spell_pulse.low, master_scale));
+    high = std::max(high, ToMotor(m_spell_pulse.high, master_scale));
+    const auto pulse_ms = std::max(ms, m_spell_pulse.ms);
+    const auto motor_ms = low > 0U ? std::max(pulse_ms, kMinErmLowPulseMs) : pulse_ms;
+    const bool motors_changed = low != m_last_low || high != m_last_high;
+    const bool triggers_changed = trig_l != m_last_trig_l || trig_r != m_last_trig_r;
     if (force_motors || motors_changed)
     {
         (void)m_sink->SetMotors(low, high, motor_ms);
@@ -1040,25 +1168,18 @@ void FeedbackMixer::FlushOutput(std::uint64_t now_ms, bool force_motors) noexcep
     m_last_high = high;
     m_last_trig_l = trig_l;
     m_last_trig_r = trig_r;
-    m_last_output_valid = true;
     ApplyCompositeShake(now_ms);
 }
 
 void FeedbackMixer::Step(std::uint64_t now_ms) noexcept
 {
-    if (!m_impact.active && !m_bed.active)
+    if (!IsActive())
     {
         UpdateDuckGain(now_ms);
         return;
     }
     const AdvanceResult adv = AdvanceChannels(now_ms);
-    if (!m_impact.active && !m_bed.active)
-    {
-        UpdateDuckGain(now_ms);
-        ClearChannelsAndStopSink(false);
-        return;
-    }
-    if (adv.any_advanced || adv.any_expired)
+    if (m_spell_count > 0U || adv.any_advanced || adv.any_expired)
     {
         FlushOutput(now_ms, false);
     }
@@ -1073,18 +1194,20 @@ void FeedbackMixer::ClearChannelsAndStopSink(bool reset_audio_duck) noexcept
 {
     m_impact = ChannelState{};
     m_bed = ChannelState{};
+    m_spell_count = 0U;
+    m_spell_pulse = {};
+    m_spell_gain = 1.0F;
     m_last_low = 0U;
     m_last_high = 0U;
     m_last_trig_l = 0U;
     m_last_trig_r = 0U;
-    m_last_output_valid = false;
     m_shake_nonzero = false;
     if (m_sink != nullptr)
     {
         m_sink->StopAll();
         if (!reset_audio_duck)
         {
-            m_sink->SetAudioDuckGain(m_duck_gain);
+            m_sink->SetAudioDuckGain(ActiveDuckGain());
         }
     }
 }

@@ -217,6 +217,33 @@ public float3 tonemapRetroHighlightRolloff(float3 rgb, float headroom)
     return lerp(color * scale, float3(h, h, h), g);
 }
 
+// The shoulder's white mix can rotate OKLCH hue even when RGB ratios were
+// preserved up to that point. Work in units of display headroom, before UI.
+float3 restoreHighlightHue(float3 source, float3 mapped)
+{
+    float2 hue = linearToOklab(source).yz;
+    float3 lab = linearToOklab(mapped);
+    float sourceC2 = dot(hue, hue);
+    float mappedC2 = dot(lab.yz, lab.yz);
+    static const float kNeutralChromaSquared = 1e-8;
+    if (min(sourceC2, mappedC2) <= kNeutralChromaSquared)
+        return mapped;
+
+    // Rotate the mapped chroma directly in the a,b plane without polar angles.
+    float2 ab = hue * sqrt(mappedC2 / sourceC2);
+    float3 rgb = oklabToLinear(float3(lab.x, ab));
+    // A tiny red undershoot near saturated blue can send a chroma search
+    // to a distant root, making the blue jump darker at the shoulder.
+    float peak = max3(rgb);
+    if (peak <= 1.0)
+        return max(rgb, 0.0);
+
+    // Estimate the chroma limit from the neutral endpoint at the same lightness.
+    float gray = lab.x * lab.x * lab.x;
+    float chromaScale = (1.0 - gray) / max(peak - gray, 1e-6);
+    return saturate(oklabToLinear(float3(lab.x, ab * chromaScale)));
+}
+
 // Shoulder-only neutral highlight rolloff: strictly identity on linear [0, 0.76 * headroom] with
 // zero Fresnel toe subtraction (preserves dark pixel-art tones) and smooth compression above 0.76.
 public float3 tonemapShoulderNeutral(float3 rgb, float headroom)
@@ -232,7 +259,8 @@ public float3 tonemapShoulderNeutral(float3 rgb, float headroom)
     float newPeak = 1.0 - d * d / (peak + d - startCompression);
     color *= newPeak / max(peak, 1e-6);
     float g = 1.0 - 1.0 / (desaturation * (peak - newPeak) + 1.0);
-    return clamp(lerp(color, float3(newPeak, newPeak, newPeak), g), 0.0, 1.0) * h;
+    float3 mapped = saturate(lerp(color, float3(newPeak, newPeak, newPeak), g));
+    return restoreHighlightHue(color, mapped) * h;
 }
 
 // Khronos PBR Neutral tonemapper (preserves base albedo hues and rolls highlights cleanly).

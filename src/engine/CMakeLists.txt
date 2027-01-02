@@ -38,7 +38,6 @@ if(ENHANCED_HAS_SDL)
     target_compile_definitions(settings PUBLIC ENGINE_HAS_SDL=1)
 endif()
 if(BOF3_PK4 AND BOF3_ENHANCED)
-    option(BOF3_TEXTURE_PACK "Read GPU-ready RGBA texture overrides from PK4" ON)
     target_compile_definitions(settings PUBLIC ENHANCED_PK4=1)
     if(ENHANCED_HAS_SDL)
         target_compile_definitions(settings PUBLIC ENGINE_MOD_MANAGER=1)
@@ -211,7 +210,15 @@ if(BOF3_PK4 AND BOF3_ENHANCED)
             PRIVATE media/opening.cpp
         )
         if(BOF3_TEXTURE_PACK)
-            target_sources(engine_core PRIVATE media/textures.cpp media/sprite_extensions.cpp)
+            target_sources(
+                engine_core PRIVATE
+                    feedback/spell_playback.cpp
+                    media/presentation_assets.cpp
+                    media/spell_recipe.cpp
+                    media/sprite_extensions.cpp
+                    media/textures.cpp
+            )
+            target_link_libraries(engine_core PRIVATE sdk::modern_abi)
             target_compile_definitions(engine_core PUBLIC ENGINE_TEXTURE_PACK=1)
         endif()
         target_compile_definitions(engine_core PUBLIC ENGINE_MOD_MANAGER=1)

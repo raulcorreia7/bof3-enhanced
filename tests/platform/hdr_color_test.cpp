@@ -5,8 +5,10 @@
 #include "engine/platform/video/video.h"
 
 #include <array>
+#include <cmath>
 #include <doctest.h>
 #include <limits>
+#include <numbers>
 
 namespace
 {
@@ -92,9 +94,10 @@ TEST_CASE("hdr_color: paper-white UI preservation and HDR bloom headroom")
     CHECK(hot_orange[1] > 0.5F);
     CHECK(hot_orange[1] < 1.0F);
     CHECK(hot_orange[2] < hot_orange[1]);
+}
 
-    // Shoulder-only KhronosPbrNeutral preserves dark pixel-art tones (no -0.04 Fresnel toe crush)
-    // and smoothly compresses highlights above 0.76.
+TEST_CASE("hdr_color: neutral shoulder preserves authored hues and the blue gamut edge")
+{
     const auto neutral_dark =
         ApplyTonemap({0.015F, 0.015F, 0.015F}, TonemapMode::KhronosPbrNeutral, 1.0F);
     CHECK(neutral_dark[0] == doctest::Approx(0.015F));
@@ -104,6 +107,23 @@ TEST_CASE("hdr_color: paper-white UI preservation and HDR bloom headroom")
     const auto neutral_hi = ApplyTonemap({3.0F, 3.0F, 3.0F}, TonemapMode::KhronosPbrNeutral, 1.0F);
     CHECK(neutral_hi[0] > 0.85F);
     CHECK(neutral_hi[0] < 1.0F);
+    CHECK((neutral_hi[0] == neutral_hi[1] && neutral_hi[1] == neutral_hi[2]));
+
+    using Pixel = std::array<float, 3>;
+    constexpr Pixel kActor{8, 2, 1};
+    constexpr Pixel kChrysm{1, 0.5F, 8};
+    for (const auto& ink : {kActor, kChrysm})
+    {
+        const auto mapped = ApplyTonemap(ink, TonemapMode::KhronosPbrNeutral, 1.0F);
+        const auto source = platform::gfx::detail::LinearToOklab(ink);
+        const auto target = platform::gfx::detail::LinearToOklab(mapped);
+        const float dot = source.a * target.a + source.b * target.b;
+        CHECK(dot > 0.0F);
+        const float angle = std::atan2(source.a * target.b - source.b * target.a, dot);
+        CHECK(std::abs(angle) <= 2.0F * std::numbers::pi_v<float> / 180.0F);
+    }
+    const auto blue = ApplyTonemap({0, 0, 0.77F}, TonemapMode::KhronosPbrNeutral, 1.0F);
+    CHECK(blue[2] > 0.76F);
 }
 
 TEST_CASE("companion brightmap suffixes and shadow/reflection render overrides")

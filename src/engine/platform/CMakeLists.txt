@@ -213,8 +213,10 @@ bof3_add_library(
         video/sdl/shader_context.cpp
         video/sdl/software_video.cpp
         video/sdl/texcache.cpp
+        video/sdl/texture_upload.cpp
         video/sdl/video_api.cpp
         video/sdl/vram.cpp
+        video/render_documents.cpp
         video/render_overrides.cpp
         video/shader_hot_reload.cpp
         video/visual_fx_system.cpp

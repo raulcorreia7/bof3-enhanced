@@ -38,25 +38,24 @@ def validate(path: Path) -> None:
     if path.is_symlink() or not path.is_file():
         raise ValueError("expected a regular ZIP pack file")
     with zipfile.ZipFile(path) as archive:
-        entries = archive.infolist()
-        names = set()
-        for entry in entries:
-            name = entry.filename.rstrip("/")
+        entries = {}
+        for entry in archive.infolist():
+            name = re.sub(r"\.?;[0-9]+$", "", entry.filename.rstrip("/")).lower()
             if (
                 any(part in {"", ".", ".."} for part in name.split("/"))
                 or any(char in name for char in "\\:\x00")
-                or name in names
+                or name in entries
                 or stat.S_ISLNK(entry.external_attr >> 16)
                 or entry.compress_type not in {zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED}
                 or entry.flag_bits & 1
             ):
                 raise ValueError(f"unsupported archive entry {entry.filename!r}")
-            names.add(name)
+            entries[name] = entry
 
         document = read_text(archive, "mod.toml")
         manifest = tomllib.loads(document)
         _check_identity(manifest, path)
-        _check_contents(archive, manifest)
+        _check_contents(archive, manifest, entries)
         if bad_entry := archive.testzip():
             raise ValueError(f"corrupt archive entry {bad_entry!r}")
 
@@ -117,6 +116,40 @@ UI_ASSET = re.compile(
     r"ui/(?:font_page|cursor_hand|buttons/(?:circle|cross|square|triangle)|"
     r"icons/(?:8x8/(?:[0-9]|1[0-9]|2[0-2])|16x16/(?:[0-9]|1[0-9]|20)))\.(?:ktx2|png|webp)"
 )
+PRESENTATION_ASSET = re.compile(
+    r"assets/(?:materials/(?:[^/]+/)*[^/]+\.mat\.toml|"
+    r"spells/(?:[^/]+/)*[^/]+\.vfx\.toml|lighting/(?:[^/]+/)*[^/]+\.toml|"
+    r"(?:textures|sprites|materials)/(?:[^/]+/)*[^/]+\.(?:png|webp|ktx2|rgba))"
+)
+LEGACY_TEXTURE = re.compile(
+    r"media/(?:materials/render\.toml|"
+    r"(?:render|sprite_extensions|brightmaps|coverage|items|normals|orm|emissive)/.+)"
+)
+
+
+def _check_implicit_assets(
+    archive: zipfile.ZipFile, entries: dict[str, zipfile.ZipInfo], textures: bool
+) -> bool:
+    has_ui = has_presentation = has_legacy = False
+    for name, entry in entries.items():
+        if entry.is_dir():
+            continue
+        if not PRESENTATION_ASSET.fullmatch(name):
+            has_ui |= bool(entry.file_size and UI_ASSET.fullmatch(name))
+            has_legacy |= bool(LEGACY_TEXTURE.fullmatch(name))
+            continue
+        if not entry.file_size:
+            raise ValueError(f"empty presentation asset {entry.filename!r}")
+        if name.endswith(".toml"):
+            schema = tomllib.loads(read_text(archive, entry.filename)).get("schema")
+            if type(schema) is not int or schema != 1:
+                raise ValueError(f"expected schema = 1 in {entry.filename!r}")
+        has_presentation = True
+    if has_presentation and has_legacy and not textures:
+        raise ValueError("mixed presentation and legacy textures require textures = true")
+    if textures and not (has_presentation or has_legacy):
+        raise ValueError("textures = true requires presentation or legacy texture assets")
+    return has_ui or has_presentation
 
 
 def _check_identity(manifest: dict, path: Path) -> None:
@@ -137,16 +170,18 @@ def _check_identity(manifest: dict, path: Path) -> None:
         raise ValueError("expected a v1 selectable mod whose ID matches the archive name")
 
 
-def _check_contents(archive: zipfile.ZipFile, manifest: dict) -> None:
+def _check_contents(
+    archive: zipfile.ZipFile, manifest: dict, entries: dict[str, zipfile.ZipInfo]
+) -> None:
     has_scripts = "api" in manifest or manifest.get("scripts") is True
     active_bools = {key for key in BOOL_PAYLOAD_KEYS if manifest.get(key) is True}
     active_files = {key for key in PAYLOAD_FILES if key in manifest}
-    has_ui = any(
-        entry.file_size and UI_ASSET.fullmatch(entry.filename) for entry in archive.infolist()
-    )
-    if not (has_scripts or active_bools or active_files or has_ui or manifest.get("dependencies")):
+    has_assets = _check_implicit_assets(archive, entries, "textures" in active_bools)
+    if not (
+        has_scripts or active_bools or active_files or has_assets or manifest.get("dependencies")
+    ):
         raise ValueError(
-            "expected at least one payload (scripts, textures, movie, media, UI assets, theme, or profile)"
+            "expected at least one payload (scripts, textures, movie, media, assets, theme, or profile)"
         )
 
     allowed = COMMON_KEYS | PAYLOAD_FILES | BOOL_PAYLOAD_KEYS

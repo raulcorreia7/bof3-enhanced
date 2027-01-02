@@ -18,6 +18,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(REPO_ROOT / "tools"))
 import check_release_assets  # noqa: E402
+from mods import validate_bundle  # noqa: E402
 
 ANDROID_SPEC = importlib.util.spec_from_file_location(
     "android_build", REPO_ROOT / "android/build.py"
@@ -33,6 +34,52 @@ def make_pk4_bytes(entries: dict[str, bytes]) -> bytes:
         for name, data in entries.items():
             archive.writestr(name, data)
     return buf.getvalue()
+
+
+class SelectableBundleTest(unittest.TestCase):
+    def test_presentation_only_archives(self) -> None:
+        manifest = b'schema = 1\nid = "style"\nname = "Style"\n'
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "style.zip"
+            for name in (
+                "assets/materials/areas/024/ground.mat.toml",
+                "assets/spells/bmagic_381.vfx.toml",
+                "assets/lighting/global.toml",
+                "assets/sprites/actors/hero/walk/front.rgba",
+                "ASSETS/TEXTURES/ground.PNG;1",
+                "assets/materials/areas/024/mask.webp",
+            ):
+                with self.subTest(name=name):
+                    doc = name.endswith(".toml")
+                    payload = b"schema = 1" if doc else b"rgba"
+                    path.write_bytes(make_pk4_bytes({"mod.toml": manifest, name: payload}))
+                    validate_bundle.validate(path)
+                    invalid = b"schema = true" if doc else b""
+                    path.write_bytes(make_pk4_bytes({"mod.toml": manifest, name: invalid}))
+                    with self.assertRaises(ValueError):
+                        validate_bundle.validate(path)
+            path.write_bytes(
+                make_pk4_bytes(
+                    {
+                        "mod.toml": manifest,
+                        "assets/textures/ground.png": b"base",
+                        "ASSETS/TEXTURES/ground.PNG;1": b"other",
+                    }
+                )
+            )
+            with self.assertRaisesRegex(ValueError, "unsupported archive entry"):
+                validate_bundle.validate(path)
+            mixed = {
+                "mod.toml": manifest,
+                "assets/lighting/global.toml": b"schema = 1",
+                "media/materials/render.toml": b"schema = 1",
+            }
+            path.write_bytes(make_pk4_bytes(mixed))
+            with self.assertRaisesRegex(ValueError, "textures = true"):
+                validate_bundle.validate(path)
+            mixed["mod.toml"] += b"textures = true\n"
+            path.write_bytes(make_pk4_bytes(mixed))
+            validate_bundle.validate(path)
 
 
 class ReleaseMovieGuardTest(unittest.TestCase):

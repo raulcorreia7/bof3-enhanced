@@ -363,7 +363,6 @@ struct AudioOut::Impl
     std::size_t rt_ui_sfx_next = 0U;
 
     std::atomic<float> volume{1.0F};
-    std::atomic<float> duck_gain{1.0F};
     std::atomic<float> focus_duck_gain{1.0F};
     std::atomic<bool> muted{false};
     std::atomic<bool> output_muted{false};
@@ -754,11 +753,10 @@ PullSnapshot AudioOut::Impl::CapturePullSnapshot() noexcept
     const bool is_muted =
         muted.load(std::memory_order_acquire) || output_muted.load(std::memory_order_acquire);
     const bool frozen = is_paused || is_speed_muted;
-    const float target_gain =
-        (frozen || is_muted)
-            ? 0.0F
-            : (volume.load(std::memory_order_acquire) * duck_gain.load(std::memory_order_acquire) *
-               focus_duck_gain.load(std::memory_order_acquire));
+    const float target_gain = (frozen || is_muted)
+                                  ? 0.0F
+                                  : volume.load(std::memory_order_acquire) *
+                                        focus_duck_gain.load(std::memory_order_acquire);
     const bool mastered = studio.load(std::memory_order_acquire);
     if (reset_master.exchange(false, std::memory_order_acq_rel) || mastered != was_studio)
     {
@@ -1160,12 +1158,6 @@ void AudioOut::SetVolume(float volume)
     {
         CORE_TRACE_EVENT("audio_param", "volume={:.3f}", clamped);
     }
-}
-
-void AudioOut::SetDuckGain(float gain) noexcept
-{
-    const float clamped = std::isfinite(gain) ? core::math::Clamp(gain, 0.0F, 1.0F) : 1.0F;
-    m_impl->duck_gain.store(clamped, std::memory_order_release);
 }
 
 void AudioOut::SetLatencyTargetMs(int target_ms)

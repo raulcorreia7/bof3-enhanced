@@ -291,6 +291,8 @@ using SustainedAuraCallback = void (*)(const FieldEnvironment& field, int level,
                                        int experimental_mode) noexcept;
 
 void TriggerBattleImpactPulse(const BattleImpactPulse& pulse) noexcept;
+// Feedback slots are zero based. A zero duration releases every held pose.
+void HoldBattlePose(std::uint8_t actor_slot, std::uint32_t duration_ms) noexcept;
 void ClearBattleImpactPulses() noexcept;
 void SetSustainedAuraCallback(SustainedAuraCallback fn) noexcept;
 [[nodiscard]] int ActiveVisualViewportWidth() noexcept;

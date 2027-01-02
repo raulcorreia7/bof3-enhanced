@@ -22,7 +22,7 @@ struct LayerCompositeUboData
     float4 layerUvRect; // u0, v0, du, dv in normalized per-page layer UVs
     float2 texSize;     // world texture width, height
     float2 flags;       // x = has_ui (0/1), y = has_top (0/1)
-    float4 modeInfo;    // debug view, scene curve, HDR and linear input bits, headroom relative to paper white
+    float4 modeInfo;    // debug view, scene curve, color flags, headroom relative to paper white
 #ifdef FACET_COMPOSITE
     float4 facetRect; // logical surface coordinates within the selected page
     float facetGain;
@@ -30,6 +30,31 @@ struct LayerCompositeUboData
 };
 
 [[vk::binding(0, 3)]] ConstantBuffer<LayerCompositeUboData> layerCompositeUbo;
+
+#ifdef FACET_COMPOSITE
+static const int kCarryFacet = 4;
+static const int kShadowPlane = 8;
+
+bool facetLighting(float2 uv, bool shadowPlane, float paintAlpha, out float light, out float emission)
+{
+    emission = 0.0;
+    if (shadowPlane)
+    {
+        light = texSurfaceAux.Sample(uv).a;
+        return light < 1.0;
+    }
+
+    float4 rect = layerCompositeUbo.facetRect;
+    int2 px = int2(rect.xy + uv * rect.zw);
+    SurfaceSample surface = decodeSurfaceAux(texSurfaceAux.Load(int3(px, 0)), float3(0.0));
+    bool emitter = surface.isGlassFacet && surface.isPersistentEmitter;
+    // Filter neighbors carry their own light but never inherit facet emission.
+    light = paintAlpha < 0.0 ? -paintAlpha : 1.0;
+    emission = emitter ? surface.emissiveWeight * layerCompositeUbo.facetGain : 0.0;
+    return (emitter || paintAlpha < 0.0) && !surface.isActorCaster &&
+           !surface.isTransientSpell && !surface.isUi;
+}
+#endif
 
 float3 CheckerBackdrop(float2 px)
 {
@@ -80,26 +105,19 @@ float4 main(LayerCompositeIn input) : SV_Target0
     float alpha = 1.0;
 #ifdef FACET_COMPOSITE
     // Carry only the visible surface weight through scaling. UI and fades own covered pixels.
-    float4 rect = layerCompositeUbo.facetRect;
-    int2 px = int2(rect.xy + input.vUv * rect.zw);
-    float4 aux = texSurfaceAux.Load(int3(px, 0));
-    SurfaceSample surface = decodeSurfaceAux(aux, float3(0.0));
-    bool emitter = surface.isGlassFacet && surface.isPersistentEmitter;
-    if ((emitter || paint.a < 0.0) && !surface.isActorCaster &&
-        !surface.isTransientSpell && !surface.isUi)
+    bool shadowPlane = (colorFlags & kShadowPlane) != 0;
+    float light, emission;
+    if (facetLighting(input.vUv, shadowPlane, paint.a, light, emission))
     {
-        float light = paint.a < 0.0 ? -paint.a : 1.0;
-        // Filter neighbors carry their own light but never inherit facet emission.
-        float emission = emitter ? surface.emissiveWeight * layerCompositeUbo.facetGain : 0.0;
         static const float kMaxGlint = 0.15;
         float weight = min(kMaxGlint, light * (1.0 + kMaxGlint * emission) - 1.0);
         if (!isVioletPigment(world, true))
             world *= light;
-        else if ((colorFlags & 4) == 0)
+        else if ((colorFlags & kCarryFacet) == 0)
             world = liftVioletFacet(world, weight);
         else if (uiLayer.a == 1.0 && topLayer.a == 1.0 &&
                  !any(uiLayer.rgb > 0.0) && !any(topLayer.rgb > 0.0))
-            alpha = 1.0 - weight;
+            alpha = shadowPlane ? light : 1.0 - weight;
     }
 #endif
     float3 outCol = world;

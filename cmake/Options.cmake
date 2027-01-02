@@ -150,6 +150,7 @@ if(ENHANCED_BUILD_GAME AND BOF3_ENHANCED AND BOF3_SDL AND CMAKE_SYSTEM_NAME MATC
     set(_desktop_mods ON)
 endif()
 option(BOF3_PK4 "Enable read-only PK4 mounts in Enhanced" ${_desktop_mods})
+option(BOF3_TEXTURE_PACK "Read texture, material, lighting and spell overrides from packs" ON)
 
 set(ENHANCED_SHARED_GAME_MODULE OFF)
 if(ENHANCED_BUILD_GAME AND BOF3_SDL AND NOT IOS AND NOT EMSCRIPTEN

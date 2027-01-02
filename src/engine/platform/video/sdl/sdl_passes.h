@@ -2,6 +2,7 @@
 
 #include "compat/psx/gpu/aura_abi.h"
 #include "engine/platform/video/sdl/sdl_state.h"
+#include "engine/platform/video/texture_source.h"
 
 namespace platform::gfx
 {
@@ -43,9 +44,19 @@ struct FieldCaster
     float dy = 0.0F;
 };
 
+struct GlowPalette
+{
+    GlowColors colors{-1, -1, -1, -1};
+    GlowColors keys{-1, -1, -1, -1};
+
+    GlowPalette() = default;
+    explicit GlowPalette(const GlowColors& rgb) noexcept;
+};
+
 struct DisplayPageState
 {
     FieldEnvironment environment{};
+    std::optional<GlowPalette> glow_override;
     TailoredAuraPageData tailored_auras{};
     FixtureList fixtures{};
 
@@ -114,9 +125,11 @@ struct DisplayPageState
         ClearOverlayLayers();
     }
 
+    void SetEnvironment(const FieldEnvironment& env) noexcept;
+
     void BeginLight(const FieldEnvironment& env, bool has_sources) noexcept
     {
-        environment = env;
+        SetEnvironment(env);
         light = true;
         light_sources = has_sources;
         column_emitted = false;
@@ -126,6 +139,7 @@ struct DisplayPageState
     void MirrorFrom(const DisplayPageState& src) noexcept
     {
         environment = src.environment;
+        glow_override = src.glow_override;
         tailored_auras = src.tailored_auras;
         fixtures = src.fixtures;
         posts = src.posts;
@@ -156,6 +170,27 @@ struct FrameTimingStats
     std::uint64_t total_frames = 0U;
     bool using_driver_vsync = false;
 };
+
+constexpr std::size_t kLayerCompositeUboBytes = 96U;
+
+struct LayerCompositeUbo
+{
+    static constexpr std::size_t kVec4Count = 4U;
+    static constexpr unsigned kLinearInput = 2U;
+    static constexpr unsigned kCarryFacet = 4U;
+    static constexpr unsigned kShadowPlane = 8U;
+
+    std::array<float, kVec4Count> src_rect{0.0F, 0.0F, 0.0F, 0.0F};
+    std::array<float, kVec4Count> layer_uv_rect{0.0F, 0.0F, 1.0F, 1.0F};
+    std::array<float, 2> tex_size{1.0F, 1.0F};
+    std::array<float, 2> flags{0.0F, 0.0F};
+    std::array<float, kVec4Count> mode_info{};
+    std::array<float, kVec4Count> facet_rect{};
+    float facet_gain = 0.0F;
+    std::array<float, 3> reserved{};
+};
+
+static_assert(sizeof(LayerCompositeUbo) == kLayerCompositeUboBytes);
 
 struct PresentHdrUbo
 {
@@ -220,6 +255,7 @@ struct GPUPresentConfig
     TailoredAuraPageData pending_world_auras{};
     std::uint64_t next_aura_page_serial = 1U;
     float facet_gain = 0.0F; // strength from the current frame's world-light pass
+    bool facet_shadows = false;
 
     bool render_overrides_scene = false;
     bool render_overrides_any = false;
@@ -345,7 +381,14 @@ struct GPUPresentConfig
         [[nodiscard]] bool IsDynamic() const noexcept { return IsAuto() || IsPreset(); }
     };
 
-    std::array<int, 4> glow_colors = {-1, -1, -1, -1};
+    GlowPalette user_glow{};
+
+    [[nodiscard]] const GlowPalette& GlowForPage(std::size_t page) const noexcept
+    {
+        const auto& scoped = pages[page].glow_override;
+        return scoped ? *scoped : user_glow;
+    }
+
     TexturePolicy texture_policy = TexturePolicy::All;
     AspectMode present_aspect_mode = AspectMode::Fit;
     WidescreenConfig widescreen{};
@@ -578,6 +621,7 @@ struct GPUPresentConfig
 struct GPUMotionState
 {
     int motion_interpolation_mode = 0;
+    bool replaying = false;
     bool replay_world_layer = false;
     bool replay_dirty = false;
     platform::gfx::detail::FieldMotion motion;
@@ -617,9 +661,19 @@ enum class PresentTargetKind : std::uint8_t
 
 namespace detail
 {
+inline constexpr int kPageTexels = 256;
+enum class TextureLevels : std::uint8_t
+{
+    Base,
+    Full,
+};
+[[nodiscard]] GPUTextureHandle GenerateUpscaledTexture(const ITextureUpscaler& upscaler,
+                                                       const TexWindowParams& window,
+                                                       const SDL_Rect& rect, int scale);
 [[nodiscard]] GPUTextureHandle
 CreateAndUploadUpscaledTexture(unsigned width, unsigned height,
-                               std::span<const std::uint32_t> pixels);
+                               std::span<const std::uint32_t> pixels,
+                               TextureLevels chain = TextureLevels::Base);
 }
 
 // Unlike generated textures, page replacements survive scale changes. GPU
@@ -652,6 +706,7 @@ private:
 struct GPUContext : psx::GPURegisters
 {
     std::unique_ptr<ITextureSource> textures;
+    SpellSource spell_source;
     MoviePlaybackState movie;
 
     GPUDeviceResources res;

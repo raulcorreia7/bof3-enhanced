@@ -62,6 +62,7 @@ class TextureDecodeCache final : public std::enable_shared_from_this<TextureDeco
 public:
     using ImagePtr = std::shared_ptr<const DecodedImage>;
     using EncodedLoaderFn = std::function<std::optional<std::vector<std::uint8_t>>()>;
+    using CompletionFn = std::function<void(bool published)>;
 
     explicit TextureDecodeCache(TextureDecodeCacheConfig config = {});
     ~TextureDecodeCache();
@@ -85,10 +86,12 @@ public:
 
     bool RequestAsyncDecode(std::string key, EncodedLoaderFn loader, core::jobs::TaskPool& pool,
                             ImageDecodeLimits limits = {},
-                            core::jobs::TaskPriority priority = core::jobs::TaskPriority::Normal);
+                            core::jobs::TaskPriority priority = core::jobs::TaskPriority::Normal,
+                            CompletionFn complete = {});
 
     bool DecodeTextureAsync(std::string key, EncodedLoaderFn loader, ImageDecodeLimits limits = {},
-                            core::jobs::TaskPriority priority = core::jobs::TaskPriority::Normal);
+                            core::jobs::TaskPriority priority = core::jobs::TaskPriority::Normal,
+                            CompletionFn complete = {});
 
     void Clear();
 

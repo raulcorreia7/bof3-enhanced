@@ -3,6 +3,7 @@
 #include "compat/psx/gpu/video.h"
 #include "engine/platform/video/sdl/internal.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -14,24 +15,18 @@
 namespace platform::gfx::detail
 {
 
-void FrameReplayLog::Segment::EnsureReserved()
-{
-    if (records.capacity() < kInitialSegmentCommands)
-    {
-        records.reserve(kInitialSegmentCommands);
-    }
-    if (words.capacity() < kInitialSegmentWords)
-    {
-        words.reserve(kInitialSegmentWords);
-    }
-}
-
 void FrameReplayLog::Segment::Reset(bool at_display_frame) noexcept
 {
     records.clear();
     words.clear();
+    sprites.Begin();
     starts_at_display_frame = at_display_frame;
     overflowed = false;
+    if (at_display_frame)
+    {
+        records.reserve(kInitialSegmentCommands);
+        words.reserve(kInitialSegmentWords);
+    }
 }
 
 std::span<const std::uint32_t>
@@ -55,7 +50,6 @@ void FrameReplayLog::BeginDisplayFrame()
 {
     std::swap(m_previous, m_current);
     m_current.Reset(true);
-    m_current.EnsureReserved();
     for (const std::optional<ReplayRecord>& state : m_draw_state)
     {
         if (state)
@@ -65,6 +59,77 @@ void FrameReplayLog::BeginDisplayFrame()
     }
 }
 
+void FrameReplayLog::RecordSubstitution(const BattlePose& pose, float depth, std::uint64_t revision)
+{
+    if (m_current.overflowed)
+    {
+        return;
+    }
+    m_current.sprites.pending = {.revision = revision, .suppress = true};
+    if (!pose.emitted)
+    {
+        auto& snapshot =
+            m_current.sprites.poses.emplace_back(std::make_unique<ReplayPose>(pose.cells, depth));
+        m_current.sprites.pending.pose = snapshot.get();
+    }
+}
+
+ReplaySprites::ReplaySprites() = default;
+ReplaySprites::~ReplaySprites() = default;
+ReplaySprites::ReplaySprites(ReplaySprites&&) noexcept = default;
+ReplaySprites& ReplaySprites::operator=(ReplaySprites&&) noexcept = default;
+
+void ReplaySprites::Begin() noexcept
+{
+    used = 0;
+    bytes = 0;
+    pending = {};
+    poses.clear();
+}
+
+bool ReplaySprites::Save(PrimCommand& command)
+{
+    command.substitution = std::exchange(pending, {});
+    auto& cells = command.owner.sprite.cells;
+    if (cells.empty())
+    {
+        return true;
+    }
+    if (!used || !std::ranges::equal(tables[used - 1], cells))
+    {
+        constexpr auto kMaxBytes = FrameReplayLog::kMaxSegmentWords * sizeof(std::uint32_t);
+        if (cells.size() > kMaxBytes - bytes)
+        {
+            return false;
+        }
+        if (used == tables.size())
+        {
+            tables.emplace_back();
+        }
+        tables[used++].assign(cells.begin(), cells.end());
+        bytes += cells.size();
+    }
+    cells = tables[used - 1];
+    return true;
+}
+
+ReplayRecord* FrameReplayLog::Segment::Append(const ReplayRecord& record, std::size_t count)
+{
+    if (overflowed) [[unlikely]]
+    {
+        return nullptr;
+    }
+    if (records.size() >= kMaxSegmentCommands || count > kMaxSegmentWords - words.size())
+        [[unlikely]]
+    {
+        overflowed = true;
+        return nullptr;
+    }
+    auto& stored = records.emplace_back(record);
+    stored.words = {static_cast<std::uint32_t>(words.size()), static_cast<std::uint32_t>(count)};
+    return &stored;
+}
+
 void FrameReplayLog::Record(const ReplayRecord& record, std::span<const std::uint32_t> words)
 {
     const auto kind_idx = static_cast<std::size_t>(record.kind);
@@ -72,32 +137,39 @@ void FrameReplayLog::Record(const ReplayRecord& record, std::span<const std::uin
     {
         m_draw_state[kind_idx] = record;
     }
-    Segment& segment = m_current;
-    if (segment.overflowed) [[unlikely]]
+    if (auto* stored = m_current.Append(record, words.size()))
     {
-        return;
+        if (record.kind == ReplayCommandKind::Prim && !m_current.sprites.Save(stored->data.prim))
+        {
+            m_current.overflowed = true;
+            return;
+        }
+        m_current.words.insert(m_current.words.end(), words.begin(), words.end());
     }
-    if (segment.records.size() >= kMaxSegmentCommands ||
-        segment.words.size() + words.size() > kMaxSegmentWords) [[unlikely]]
+}
+
+// Store the large scene snapshot only on layer changes, outside the per-primitive union.
+static_assert(std::is_trivially_copyable_v<FieldEnvironment>);
+constexpr auto kEnvironmentWords =
+    (sizeof(FieldEnvironment) + sizeof(std::uint32_t) - 1U) / sizeof(std::uint32_t);
+
+void FrameReplayLog::Record(const SceneLayerCommand& command, std::span<const std::uint32_t> words)
+{
+    ReplayRecord record{ReplayCommandKind::SceneLayer};
+    record.data.scene_layer = command.layer;
+    if (const auto* stored = m_current.Append(record, kEnvironmentWords + words.size()))
     {
-        segment.Reset(segment.starts_at_display_frame);
-        segment.overflowed = true;
-        return;
+        auto& payload = m_current.words;
+        payload.resize(payload.size() + kEnvironmentWords);
+        std::memcpy(payload.data() + stored->words.offset, &command.environment,
+                    sizeof(FieldEnvironment));
+        payload.insert(payload.end(), words.begin(), words.end());
     }
-    ReplayRecord stored = record;
-    if (!words.empty())
-    {
-        const std::size_t old_size = segment.words.size();
-        stored.words = {static_cast<std::uint32_t>(old_size),
-                        static_cast<std::uint32_t>(words.size())};
-        segment.words.insert(segment.words.end(), words.begin(), words.end());
-    }
-    segment.records.push_back(stored);
 }
 
 void FrameReplayLog::Record(const ReplayCommand& command, std::span<const std::uint32_t> words)
 {
-    std::visit([this, words](const auto& c) { Record(ReplayRecord::From(c), words); }, command);
+    std::visit([this, words](const auto& c) { Record(c, words); }, command);
 }
 
 void FrameReplayLog::RecordLoadImage(const psx::VideoRect& rect,
@@ -107,26 +179,13 @@ void FrameReplayLog::RecordLoadImage(const psx::VideoRect& rect,
     {
         return;
     }
-    Segment& segment = m_current;
-    if (segment.overflowed) [[unlikely]]
+    const auto count = (pixels.size() + 1U) / 2U;
+    if (const auto* stored = m_current.Append(ReplayRecord::From(LoadCommand{rect}), count))
     {
-        return;
+        m_current.words.resize(m_current.words.size() + count);
+        std::memcpy(m_current.words.data() + stored->words.offset, pixels.data(),
+                    pixels.size_bytes());
     }
-    const std::size_t word_count = (pixels.size() + 1U) / 2U;
-    if (segment.records.size() >= kMaxSegmentCommands ||
-        segment.words.size() + word_count > kMaxSegmentWords) [[unlikely]]
-    {
-        segment.Reset(segment.starts_at_display_frame);
-        segment.overflowed = true;
-        return;
-    }
-    ReplayRecord stored = ReplayRecord::From(LoadCommand{rect});
-    const std::size_t old_size = segment.words.size();
-    stored.words = {static_cast<std::uint32_t>(old_size), static_cast<std::uint32_t>(word_count)};
-    segment.words.resize(old_size + word_count);
-    segment.words.back() = 0U;
-    std::memcpy(segment.words.data() + old_size, pixels.data(), pixels.size_bytes());
-    segment.records.push_back(stored);
 }
 
 bool FrameReplayLog::CanReplay() const noexcept
@@ -136,6 +195,47 @@ bool FrameReplayLog::CanReplay() const noexcept
 
 namespace
 {
+
+void ReplaySceneLayer(psx::SceneLayer layer, std::span<const std::uint32_t> words)
+{
+    if (words.size() < kEnvironmentWords)
+    {
+        return;
+    }
+    FieldEnvironment environment;
+    std::memcpy(&environment, words.data(), sizeof(environment));
+    words = words.subspan(kEnvironmentWords);
+    auto& auras = ActiveGPU().present.staging_auras;
+    auras.Clear();
+    if (words.size() >= 2U)
+    {
+        const auto payload = words.subspan(2);
+        if (payload.size_bytes() <= sizeof(auras.samples) &&
+            payload.size_bytes() % sizeof(EngineAuraSample) == 0U)
+        {
+            std::memcpy(&auras.serial, words.data(), sizeof(auras.serial));
+            auras.count = payload.size_bytes() / sizeof(EngineAuraSample);
+            std::memcpy(auras.samples.data(), payload.data(), payload.size_bytes());
+        }
+    }
+    ActiveGPU().motion_state.replay_world_layer = layer == psx::SceneLayer::World;
+    SetSceneLayerNow(layer, environment);
+}
+
+void ReplayPrimitive(const PrimCommand& c, std::span<const std::uint32_t> words)
+{
+    auto& gpu = ActiveGPU();
+    auto& motion = gpu.motion_state.motion;
+    motion.owner = c.owner;
+    motion.replay_suppress = c.substitution.suppress &&
+                             c.substitution.revision == gpu.spell_source.revision &&
+                             !gpu.present.light_controls.reduced_motion;
+    motion.replay_pose = motion.replay_suppress ? c.substitution.pose : nullptr;
+    (void)Draw_PushPrim(words.data(), static_cast<int>(words.size()), c.item_key);
+    motion.owner.sprite.cells = {};
+    motion.replay_pose = nullptr;
+    motion.replay_suppress = false;
+}
 
 void ReplayRecordNow(const ReplayRecord& record, std::span<const std::uint32_t> words)
 {
@@ -164,23 +264,8 @@ void ReplayRecordNow(const ReplayRecord& record, std::span<const std::uint32_t> 
         SetViewportClipNow(record.data.viewport_clip.enabled);
         break;
     case ReplayCommandKind::SceneLayer:
-    {
-        auto& auras = ActiveGPU().present.staging_auras;
-        auras.Clear();
-        if (words.size() >= 2U)
-        {
-            const auto payload = words.subspan(2);
-            if (payload.size_bytes() <= sizeof(auras.samples) &&
-                payload.size_bytes() % sizeof(EngineAuraSample) == 0U)
-            {
-                std::memcpy(&auras.serial, words.data(), sizeof(auras.serial));
-                auras.count = payload.size_bytes() / sizeof(EngineAuraSample);
-                std::memcpy(auras.samples.data(), payload.data(), payload.size_bytes());
-            }
-        }
-        SetSceneLayerNow(record.data.scene_layer.layer, record.data.scene_layer.environment);
+        ReplaySceneLayer(record.data.scene_layer, words);
         break;
-    }
     case ReplayCommandKind::DrawBucket:
         SetDrawBucketNow(record.data.draw_bucket.bucket);
         break;
@@ -195,19 +280,8 @@ void ReplayRecordNow(const ReplayRecord& record, std::span<const std::uint32_t> 
         Draw_MoveImage(&record.data.move.rect, record.data.move.dst_x, record.data.move.dst_y);
         break;
     case ReplayCommandKind::Prim:
-    {
-        const PrimCommand& c = record.data.prim;
-        ActiveGPU().motion_state.motion.owner = {.anchor_y = c.anchor_y,
-                                                 .anchored = c.anchored,
-                                                 .raised = c.raised,
-                                                 .battle_role = c.battle_role,
-                                                 .combatant_slot = c.combatant_slot,
-                                                 .offset = c.offset,
-                                                 .pose = c.pose,
-                                                 .painted_shadow = c.painted_shadow};
-        (void)Draw_PushPrim(words.data(), static_cast<int>(words.size()), c.item_key);
+        ReplayPrimitive(record.data.prim, words);
         break;
-    }
     }
 }
 
@@ -249,8 +323,12 @@ void ReplayRecordedFrames()
     gpu.motion_state.replay_dirty = false;
     gpu.motion_state.motion.tracking = false;
     gpu.motion_state.motion.rendering = false;
+    const bool world = std::exchange(gpu.motion_state.replay_world_layer, false);
+    gpu.motion_state.replaying = true;
     gpu.motion_state.frame_replay.ForEachReplayCommand(ReplayRecordNow);
     Draw_FlushBuffer();
+    gpu.motion_state.replay_world_layer = world;
+    gpu.motion_state.replaying = false;
 }
 
 } // namespace platform::gfx::detail

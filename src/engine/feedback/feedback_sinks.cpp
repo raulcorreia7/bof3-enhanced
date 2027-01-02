@@ -1,7 +1,6 @@
 #include "engine/feedback/feedback_sinks.h"
 
 #include "engine/input/host_input.h"
-#include "engine/platform/audio/null_audio.h"
 #include "engine/platform/video/video.h"
 
 #include <cstdint>
@@ -57,9 +56,9 @@ void CompositeFeedbackSink::SetShake(float dx_norm, float dy_norm) noexcept
 
 void CompositeFeedbackSink::SetAudioDuckGain(float gain) noexcept
 {
-    if (m_audio != nullptr)
+    if (m_music_duck != nullptr)
     {
-        m_audio->SetDuckGain(gain);
+        m_music_duck(gain);
     }
 }
 

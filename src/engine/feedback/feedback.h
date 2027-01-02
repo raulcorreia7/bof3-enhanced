@@ -20,6 +20,16 @@ struct FeedbackStep
     std::uint32_t ms = 0U;
 };
 
+struct SpellFeedback
+{
+    float camera_trauma = 0.0F;
+    float rumble_low = 0.0F;
+    float rumble_high = 0.0F;
+    std::uint32_t rumble_ms = 0U;
+    float audio_duck_db = 0.0F;
+    std::uint32_t duration_ms = 0U;
+};
+
 struct FeedbackPattern
 {
     runtime::FeedbackCategory category = runtime::FeedbackCategory::Combat;
@@ -70,13 +80,17 @@ public:
 
     [[nodiscard]] std::uint32_t ActiveCategoryMask() const noexcept;
 
-    [[nodiscard]] bool IsActive() const noexcept { return m_impact.active || m_bed.active; }
+    [[nodiscard]] bool IsActive() const noexcept
+    {
+        return m_impact.active || m_bed.active || m_spell_count != 0U;
+    }
 
     [[nodiscard]] std::uint8_t ActivePriority() const noexcept;
 
-    [[nodiscard]] float ActiveDuckGain() const noexcept { return m_duck_gain; }
+    [[nodiscard]] float ActiveDuckGain() const noexcept;
 
     bool Trigger(const runtime::FeedbackEvent& event, std::uint64_t now_ms) noexcept;
+    bool TriggerSpell(const SpellFeedback& feedback, std::uint64_t now_ms) noexcept;
     bool TriggerCustom(float low, float high, std::uint32_t ms, std::uint8_t priority,
                        std::uint64_t now_ms) noexcept;
     bool Preview(std::uint64_t now_ms) noexcept;
@@ -96,6 +110,14 @@ private:
         std::uint32_t shake_seed = 0U;
         bool duck_background = false;
         bool active = false;
+    };
+
+    struct SpellVoice
+    {
+        FeedbackStep pulse{};
+        std::uint64_t start_ms = 0U;
+        std::uint32_t duration_ms = 0U;
+        float gain = 1.0F;
     };
 
     struct AdvanceResult
@@ -118,6 +140,7 @@ private:
                       std::uint8_t priority, float intensity, std::uint8_t style,
                       std::uint64_t now_ms) noexcept;
     AdvanceResult AdvanceChannels(std::uint64_t now_ms) noexcept;
+    void MixSpells(std::uint64_t now_ms) noexcept;
     void FlushOutput(std::uint64_t now_ms, bool force_motors) noexcept;
     void ApplyCompositeShake(std::uint64_t now_ms) noexcept;
     void UpdateDuckGain(std::uint64_t now_ms) noexcept;
@@ -138,13 +161,19 @@ private:
     ChannelState m_impact{};
     ChannelState m_bed{};
     FeedbackStep m_custom_step{};
+    static constexpr std::size_t kMaxSpellVoices = 8U;
+    std::array<SpellVoice, kMaxSpellVoices> m_spells{};
+    std::size_t m_spell_count = 0U;
+    std::uint64_t m_spell_start_ms = 0U;
+    std::uint64_t m_spell_sample_ms = 0U;
+    FeedbackStep m_spell_pulse{};
+    float m_spell_gain = 1.0F;
     std::uint32_t m_trigger_counter = 1U;
 
     std::uint16_t m_last_low = 0U;
     std::uint16_t m_last_high = 0U;
     std::uint16_t m_last_trig_l = 0U;
     std::uint16_t m_last_trig_r = 0U;
-    bool m_last_output_valid = false;
     bool m_shake_nonzero = false;
     float m_duck_gain = 1.0F;
     std::uint64_t m_last_duck_ms = 0U;

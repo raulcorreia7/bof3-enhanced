@@ -303,7 +303,10 @@ ReloadOutcome ReloadLocalesTarget(Session& app)
 
 ReloadOutcome ReloadTexturesTarget(Session& app)
 {
-    platform::gfx::ReloadRenderOverrides();
+    if (!platform::gfx::ReloadRenderOverrides())
+    {
+        return {false, "invalid presentation pack, previous overrides retained"};
+    }
     if constexpr (core::kTexturePackEnabled)
     {
         platform::gfx::SetTextureModPacks(SessionTexturePackPaths(app));
@@ -1232,7 +1235,7 @@ void BindFeatureCallbacks(Session& app)
     app.fast_story.SetAllowRevealSkip(app.options.input_script.empty());
     app.fast_story.BindApply(enabled ? app.game->gameplay.apply_message_speed : nullptr);
     app.feedback_sink.BindInput(app.input.get());
-    app.feedback_sink.BindAudio(&app.Audio());
+    app.feedback_sink.BindMusicDuck(&psx::SetAudioMusicDuckGain);
     const bool feedback_allowed = enabled && Windowed(app.options) &&
                                   app.options.input_script.empty() && app.options.soak_seed == 0;
     app.feedback.Bind(feedback_allowed ? &app.feedback_sink : nullptr,

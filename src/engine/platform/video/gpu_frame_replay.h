@@ -6,6 +6,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <type_traits>
@@ -95,18 +96,22 @@ struct MoveCommand
     unsigned int dst_y = 0;
 };
 
+struct BattlePose;
+struct ReplayPose;
+
+// A held actor substitutes its pose once, then hides its remaining display cells.
+struct SpriteSubstitution
+{
+    const ReplayPose* pose = nullptr;
+    std::uint64_t revision = 0;
+    bool suppress = false;
+};
+
 struct PrimCommand
 {
-    ReplayWords words{};
-    std::int16_t anchor_y = 0;
-    bool anchored = false;
-    bool raised = false;
-    std::uint8_t battle_role = 0;
-    std::uint8_t combatant_slot = 0;
-    psx::SpriteOffset offset{};
-    std::uint16_t pose = 0;
+    psx::PrimitiveOwner owner{};
     std::uint16_t item_key = 0;
-    psx::HiddenSlots painted_shadow{};
+    SpriteSubstitution substitution{};
 };
 
 using ReplayCommand =
@@ -145,7 +150,7 @@ struct ReplayRecord
         OffsetCommand offset;
         MaskCommand mask;
         ViewportClipCommand viewport_clip;
-        SceneLayerCommand scene_layer;
+        psx::SceneLayer scene_layer;
         DrawBucketCommand draw_bucket;
         ClearCommand clear;
         LoadCommand load;
@@ -204,13 +209,6 @@ struct ReplayRecord
         return r;
     }
 
-    [[nodiscard]] static constexpr ReplayRecord From(const SceneLayerCommand& c) noexcept
-    {
-        ReplayRecord r{ReplayCommandKind::SceneLayer};
-        r.data.scene_layer = c;
-        return r;
-    }
-
     [[nodiscard]] static constexpr ReplayRecord From(const DrawBucketCommand& c) noexcept
     {
         ReplayRecord r{ReplayCommandKind::DrawBucket};
@@ -257,6 +255,28 @@ inline constexpr std::size_t kDrawStateCommandCount = 7U;
     return (pixels + 1U) / 2U;
 }
 
+// Consecutive joints usually share a pose. Keep each table stable across
+// packet-buffer growth and reuse the table allocations on the next page flip.
+struct ReplaySprites
+{
+    // Recorded commands borrow the cells and held poses owned by their segment.
+    ReplaySprites();
+    ~ReplaySprites();
+    ReplaySprites(const ReplaySprites&) = delete;
+    ReplaySprites& operator=(const ReplaySprites&) = delete;
+    ReplaySprites(ReplaySprites&&) noexcept;
+    ReplaySprites& operator=(ReplaySprites&&) noexcept;
+
+    std::vector<std::vector<std::uint8_t>> tables;
+    std::size_t used = 0;
+    std::size_t bytes = 0;
+    std::vector<std::unique_ptr<const ReplayPose>> poses;
+    SpriteSubstitution pending{};
+
+    void Begin() noexcept;
+    bool Save(PrimCommand& command);
+};
+
 class FrameReplayLog
 {
 public:
@@ -268,8 +288,10 @@ public:
     void Clear() noexcept;
     void BeginDisplayFrame();
     void Record(const ReplayRecord& record, std::span<const std::uint32_t> words = {});
+    void Record(const SceneLayerCommand& command, std::span<const std::uint32_t> words = {});
     void Record(const ReplayCommand& command, std::span<const std::uint32_t> words = {});
     void RecordLoadImage(const psx::VideoRect& rect, std::span<const std::uint16_t> pixels);
+    void RecordSubstitution(const BattlePose& pose, float depth, std::uint64_t revision);
 
     template <typename Cmd>
         requires(!std::is_same_v<std::remove_cvref_t<Cmd>, ReplayRecord> &&
@@ -301,10 +323,11 @@ private:
     {
         std::vector<ReplayRecord> records;
         std::vector<std::uint32_t> words;
+        ReplaySprites sprites;
         bool starts_at_display_frame = false;
         bool overflowed = false;
 
-        void EnsureReserved();
+        ReplayRecord* Append(const ReplayRecord& record, std::size_t word_count);
         void Reset(bool at_display_frame) noexcept;
         [[nodiscard]] std::span<const std::uint32_t>
         WordsOf(const ReplayRecord& record) const noexcept;

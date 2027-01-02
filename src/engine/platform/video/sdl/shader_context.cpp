@@ -143,17 +143,76 @@ float ProjectionFocalPixels(const GPUContext& gpu, const PresentUbo& view) noexc
 }
 
 std::array<float, kVec4Count> BuildViewProjectionVec(const GPUContext& gpu, const PresentUbo& view,
-                                                     bool has_depth) noexcept
+                                                     bool has_depth,
+                                                     const FieldLightCamera& sample) noexcept
 {
     const auto page_idx = DisplayPageIndex(static_cast<int>(view.tex_h));
     const auto& page = gpu.present.pages[page_idx];
-    const float focal = ProjectionFocalPixels(gpu, view);
+    const bool sampled = sample.focal > 0.0F && page.projection_valid;
+    const float focal = sampled ? sample.focal : ProjectionFocalPixels(gpu, view);
     const int margin = (WideLogicalWidth() - kWideBaseWidth) / 2;
-    const float raw_cx = page.projection_valid ? page.projection_cx : 160.0F;
-    const float raw_cy = page.projection_valid ? page.projection_cy : 120.0F;
+    const float raw_cx =
+        sampled ? sample.cx : (page.projection_valid ? page.projection_cx : 160.0F);
+    const float raw_cy =
+        sampled ? sample.cy : (page.projection_valid ? page.projection_cy : 120.0F);
     const LightViewAnchor principal = ProjectScreenToLightView(raw_cx, raw_cy, margin, view);
     const bool valid_depth = has_depth && page.projection_valid;
     return {principal.x, principal.y, focal, valid_depth ? 1.0F : 0.0F};
+}
+
+FieldLightCamera BuildFieldLightCamera(const GPUContext& gpu, const LightView& view,
+                                       const FieldEnvironment& field) noexcept
+{
+    const auto& page = gpu.present.pages[DisplayPageIndex(static_cast<int>(view.ubo.tex_h))];
+    if (!page.projection_valid || !(field.camera.focus_depth > 0.0F) ||
+        IsBattleRegion(field.region) || field.light_atlas == SceneAtlasFishing)
+    {
+        return {};
+    }
+    if (view.interpolated)
+    {
+        return view.sample;
+    }
+    // FieldCamera stores A = transpose(R) and eye = -A t. The Q12 rotation is
+    // not orthogonal enough to recover the integer GTE translation by transposing A.
+    const auto& a = field.camera.world_from_view;
+    const auto cofactor = [&](unsigned j, unsigned k)
+    { return static_cast<double>(a[1][j]) * a[2][k] - static_cast<double>(a[1][k]) * a[2][j]; };
+    const auto determinant = [&](unsigned i, unsigned j, unsigned k)
+    { return a[0][i] * cofactor(j, k) + a[0][j] * cofactor(k, i) + a[0][k] * cofactor(i, j); };
+    const double det = determinant(0, 1, 2);
+    constexpr double kRotationTolerance = 0.01;
+    if (!(std::abs(det - 1.0) < kRotationTolerance))
+    {
+        return {};
+    }
+    const auto translation = [&](unsigned j, unsigned k)
+    { return std::round(-determinant(3, j, k) / det); };
+    return {page.projection_focal,
+            page.projection_cx,
+            page.projection_cy,
+            {translation(1, 2), translation(2, 0), translation(0, 1)}};
+}
+
+bool FieldLightCamera::Project(const SceneCamera& camera, RenderDynamicLight& light) const noexcept
+{
+    const auto& a = camera.world_from_view;
+    const auto axis = [&](std::size_t i)
+    {
+        return (a[0][i] * light.x + a[1][i] * light.y + a[2][i] * light.view_z) +
+               static_cast<float>(translation[i]);
+    };
+    const float z = axis(2);
+    if (!(focal > 0.0F) || !(z > focal * 0.5F) || !std::isfinite(z))
+    {
+        return false;
+    }
+    const float x = cx + axis(0) * focal / z;
+    const float y = cy + axis(1) * focal / z;
+    light.x = x;
+    light.y = y;
+    light.view_z = z;
+    return std::isfinite(x) && std::isfinite(y);
 }
 
 bool HasGlassFacets(const FieldEnvironment& field) noexcept
@@ -254,6 +313,10 @@ FrameRenderContextUbo BuildFrameRenderContextUbo(const GPUContext& gpu,
         HasGlassFacets(field))
     {
         sflags |= kSceneFlagGlassFacets;
+        if (present.Deband() || present.post_aa_mode != PostAaMode::None)
+        {
+            sflags |= kSceneFlagFilterGlass;
+        }
     }
     ctx.sceneFlags = sflags;
     ctx.maxShadowReach = world_map ? 24.0F : 60.0F;

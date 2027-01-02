@@ -5,6 +5,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -103,6 +104,8 @@ struct RenderDynamicLight
     float flicker_hz = 0.0F;
     bool enabled = true;
     bool spell_derived = false;
+    // Only a canonical position triplet in world space holds signed field Z in view_z.
+    bool position_triplet = false;
 };
 
 struct RenderLightImpulse
@@ -160,6 +163,14 @@ struct RenderMaterialProfile
     bool active = false;
 };
 
+struct RenderAreaLights
+{
+    std::vector<RenderDynamicLight> dynamic_lights;
+    std::vector<RenderVRAMLightRule> vram_light_rules;
+    // At publication only fields authored by the area override the final global layer.
+    std::map<std::uint32_t, std::uint16_t> light_fields;
+};
+
 struct RenderOverrides
 {
     std::vector<std::pair<std::uint16_t, RenderSpellRule>> spell_rules;
@@ -167,6 +178,9 @@ struct RenderOverrides
     std::vector<std::pair<std::uint16_t, RenderAtmosphereOverride>> area_atmosphere;
     std::vector<RenderDynamicLight> dynamic_lights;
     std::vector<RenderVRAMLightRule> vram_light_rules;
+    std::map<std::uint16_t, RenderAreaLights> area_lights;
+    // Keep names out of the per-frame light records. Distinct names never alias a numeric ID.
+    std::map<std::uint32_t, std::string> light_names;
     std::array<RenderMaterialProfile, 4> surface_materials{};
     std::array<RenderImpulseProfile, 9> impulse_profiles{};
     std::array<bool, 9> has_impulse_override{};
@@ -176,6 +190,25 @@ struct RenderOverrides
     [[nodiscard]] bool HasMaterialOverrides() const noexcept;
     void Clear() noexcept;
 };
+
+namespace detail
+{
+// The file parser and live script bindings use the same value limits and defaults.
+inline constexpr float kMaxLightIntensity = 4.0F;
+inline constexpr float kMinImpulseDecayPower = 0.5F;
+extern const std::array<RenderImpulseProfile, 9> kDefaultImpulseProfiles;
+
+[[nodiscard]] float ClampFinite(float value, float lo, float hi, float fallback) noexcept;
+[[nodiscard]] std::optional<MaterialSurfaceClass> ParseSurfaceClass(std::string_view key) noexcept;
+void SanitizeSpellRule(RenderSpellRule& rule) noexcept;
+void SanitizeAtmosphere(RenderAtmosphereOverride& atmosphere) noexcept;
+void SanitizeDynamicLight(RenderDynamicLight& light) noexcept;
+void SanitizeVRAMRule(RenderVRAMLightRule& rule) noexcept;
+void SanitizeMaterial(RenderMaterialProfile& material) noexcept;
+void SanitizeImpulse(RenderLightImpulse& impulse) noexcept;
+void InheritLight(RenderDynamicLight& light, const RenderDynamicLight& base,
+                  std::uint16_t fields) noexcept;
+} // namespace detail
 
 void SetRenderSpellRule(std::uint16_t module_id, const RenderSpellRule& rule);
 void ClearRenderSpellRule(std::uint16_t module_id);
@@ -201,15 +234,16 @@ void ClearRenderMaterialProfiles();
 
 void SetPackRenderOverrides(const RenderOverrides& pack_overrides);
 void ClearRenderModOverrides();
-void ReloadRenderOverrides();
+bool ReloadRenderOverrides();
 
 [[nodiscard]] std::optional<RenderSpellRule> ResolveRenderSpellRule(std::uint16_t module_id);
 [[nodiscard]] RenderMaterialProfile
 ResolveRenderMaterialForClass(MaterialSurfaceClass surface_class) noexcept;
 [[nodiscard]] bool HasAnyRenderOverrides() noexcept;
 [[nodiscard]] bool HasRenderMaterialOverrides() noexcept;
-[[nodiscard]] std::size_t FillEffectiveVRAMLightRules(RenderVRAMLightRule* out,
-                                                      std::size_t capacity) noexcept;
+[[nodiscard]] std::size_t
+FillEffectiveVRAMLightRules(RenderVRAMLightRule* out, std::size_t capacity,
+                            std::optional<std::uint16_t> area = {}) noexcept;
 
 void SetRenderImpulsesEnabled(bool enabled) noexcept;
 [[nodiscard]] std::optional<LightImpulsePreset>
@@ -225,5 +259,8 @@ void ClearRenderLightImpulses() noexcept;
 [[nodiscard]] std::size_t ActiveRenderLightImpulseCount() noexcept;
 
 [[nodiscard]] bool ParseRenderOverridesTOML(std::string_view text, RenderOverrides& out);
+[[nodiscard]] bool MergeRenderOverridesTOML(std::string_view text, RenderOverrides& out);
+[[nodiscard]] bool MergeLightingDocument(std::string_view id, std::string_view text,
+                                         RenderOverrides& out);
 
 } // namespace platform::gfx

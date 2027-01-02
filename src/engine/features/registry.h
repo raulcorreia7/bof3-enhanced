@@ -3,6 +3,9 @@
 #include "engine/diagnostics/crash.h"
 #include "engine/features/feature_registry.h"
 #include "engine/feedback/feedback.h"
+#if defined(ENGINE_TEXTURE_PACK)
+  #include "engine/feedback/spell_playback.h"
+#endif
 #include "engine/rewind/rewind.h"
 #include "engine/settings/video_settings.h"
 
@@ -485,8 +488,13 @@ public:
 
 private:
     void SyncEnabledMask() noexcept;
+    [[nodiscard]] bool HasPendingOutput() const noexcept;
+    void Dispatch(const FeedbackEvent& event, std::uint64_t now_ms);
 
     FeedbackMixer m_mixer;
+#if defined(ENGINE_TEXTURE_PACK)
+    SpellPlayback m_spells;
+#endif
     SetEnabledFn m_set_enabled = nullptr;
     PollFn m_poll = nullptr;
     ResetFn m_reset = nullptr;

@@ -1,12 +1,15 @@
+#include "../test_util.h"
 #include "engine/assets/pack_archive.h"
 #include "engine/core/fs/fs.h"
 #include "engine/core/math/sha256.h"
 #include "engine/layout/hud_layout.h"
 #include "engine/modding/catalog_provider.h"
 #include "engine/modding/mod_catalog.h"
+#include "engine/modding/mod_manager.h"
 #include "engine/modding/mod_store.h"
 #include "engine/platform/net/http_client.h"
 #include "engine/platform/net/transport.h"
+#include "engine/settings/options.h"
 
 #include <atomic>
 #include <chrono>
@@ -32,32 +35,46 @@
 namespace
 {
 
+void WriteTestPack(const std::filesystem::path& path,
+                   const std::vector<std::pair<std::string, std::string>>& files)
+{
+    std::unique_ptr<zip_t, decltype(&zip_discard)> archive{
+        zip_open(path.string().c_str(), ZIP_CREATE | ZIP_TRUNCATE, nullptr), zip_discard};
+    CHECK(archive != nullptr);
+    if (!archive)
+    {
+        return;
+    }
+    for (const auto& [name, content] : files)
+    {
+        auto* source = zip_source_buffer(archive.get(), content.data(), content.size(), 0);
+        CHECK(source != nullptr);
+        if (!source)
+        {
+            return;
+        }
+        if (zip_file_add(archive.get(), name.c_str(), source, ZIP_FL_ENC_UTF_8) < 0)
+        {
+            zip_source_free(source);
+            FAIL("Cannot add fixture entry " << name);
+            return;
+        }
+    }
+    auto* handle = archive.release();
+    if (zip_close(handle) < 0)
+    {
+        archive.reset(handle);
+        FAIL("Cannot close fixture archive");
+    }
+}
+
 std::vector<std::byte>
 BuildTestPk4WithFiles(std::string_view id,
                       const std::vector<std::pair<std::string, std::string>>& files)
 {
-    const std::filesystem::path tmp =
-        std::filesystem::temp_directory_path() / ("bof3_store_test_" + std::string(id) + ".zip");
-    std::error_code ec;
-    std::filesystem::remove(tmp, ec);
-
-    int err = 0;
-    zip_t* z = zip_open(tmp.string().c_str(), ZIP_CREATE | ZIP_TRUNCATE, &err);
-    CHECK(z != nullptr);
-    if (z != nullptr)
-    {
-        for (const auto& [name, content] : files)
-        {
-            zip_source_t* src = zip_source_buffer(z, content.data(), content.size(), 0);
-            CHECK(src != nullptr);
-            if (src != nullptr)
-            {
-                CHECK(zip_file_add(z, name.c_str(), src, ZIP_FL_ENC_UTF_8) >= 0);
-            }
-        }
-        CHECK(zip_close(z) == 0);
-    }
-
+    const test_util::ScopedTempDir root("store-pack");
+    const auto tmp = root.path() / (std::string(id) + ".zip");
+    WriteTestPack(tmp, files);
     std::ifstream in(tmp, std::ios::binary | std::ios::ate);
     std::vector<std::byte> bytes;
     if (in)
@@ -67,7 +84,6 @@ BuildTestPk4WithFiles(std::string_view id,
         bytes.resize(static_cast<std::size_t>(sz));
         in.read(reinterpret_cast<char*>(bytes.data()), sz);
     }
-    std::filesystem::remove(tmp, ec);
     return bytes;
 }
 
@@ -455,6 +471,109 @@ TEST_CASE("mod_store: offline install and remove")
     }
 
     std::filesystem::remove_all(mods_dir, ec);
+}
+
+TEST_CASE("mod_store: canonical presentation packs follow enabled order and masks")
+{
+    const test_util::ScopedTempDir root("presentation-mods");
+    const auto archive = root.path() / "base.zip";
+    const auto layer = root.path() / "accent";
+    WriteTestPack(archive, {{"mod.toml", "schema = 1\nid = 'base'\nname = 'Base'\n"},
+                            {"ASSETS/MATERIALS/areas/024/ground.MAT.TOML", "schema = 1\n"},
+                            {"assets/textures/areas/024/ground.rgba", "rgba"}});
+    CHECK(test_util::WriteText(layer / "mod.toml",
+                               "schema = 1\nid = 'accent'\nname = 'Accent'\npriority = 2\n"));
+    CHECK(test_util::WriteText(layer / "assets/lighting/area_024.toml", "schema = 1\n"));
+    CHECK(test_util::WriteText(layer / "assets/textures/areas", ""));
+
+    runtime::Options options;
+    options.mods_dir = root.path();
+    options.mod_ids = {"accent", "base"};
+    options.headless = true;
+    options.offscreen = true;
+    runtime::Settings settings;
+    runtime::LaunchOverrides overrides{settings, settings};
+    modding::ModManager manager;
+    CHECK(manager.Open(options, root, {}, settings, overrides));
+    const std::vector<std::filesystem::path> expected{archive, layer};
+    const auto paths = manager.TexturePackPaths();
+    CHECK(paths == expected);
+    runtime::PackSet mounted;
+    for (const auto& path : paths)
+    {
+        mounted.Add(path == archive ? runtime::PackArchive::Open(path)
+                                    : runtime::PackArchive::OpenDirectory(path));
+    }
+    CHECK(mounted.Find("assets/materials/areas/024/ground.mat.toml") == runtime::PackEntry::File);
+    CHECK(mounted.Find("assets/textures/areas/024/ground.rgba") == runtime::PackEntry::Hidden);
+    CHECK(manager.Toggle(0, settings, overrides));
+    CHECK(manager.TexturePackPaths() == std::vector<std::filesystem::path>{archive});
+
+    options.vanilla = true;
+    modding::ModManager vanilla;
+    CHECK(vanilla.Open(options, root, {}, settings, overrides));
+    CHECK(vanilla.TexturePackPaths().empty());
+    CHECK(vanilla.SessionMediaPaths().empty());
+}
+
+TEST_CASE("mod_store: canonical documents and images are selectable without a legacy payload")
+{
+    const test_util::ScopedTempDir root("presentation-docs");
+    const auto archive = root.path() / "mods" / "style.zip";
+    CHECK(std::filesystem::create_directory(archive.parent_path()));
+    const auto write = [&](const std::string& path, const std::string& data)
+    {
+        WriteTestPack(archive,
+                      {{"mod.toml", "schema = 1\nid = 'style'\nname = 'Style'\n"}, {path, data}});
+    };
+    for (const auto* path : {"assets/materials/area/stone.mat.toml", "assets/lighting/global.toml",
+                             "assets/spells/ability_091.vfx.toml"})
+    {
+        CAPTURE(path);
+        write(path, "schema = 1\n");
+        CHECK(modding::ReadModFile(archive).has_value());
+        write(path, "schema = true\n");
+        CHECK_FALSE(modding::ReadModFile(archive).has_value());
+    }
+    write("assets/spells/ability_091.toml", "schema = 1\n");
+    CHECK_FALSE(modding::ReadModFile(archive).has_value());
+    write("assets/textures/.rgba", "rgba");
+    CHECK_FALSE(modding::ReadModFile(archive).has_value());
+    write("assets/materials/stone/channel.ktx2", "");
+    CHECK_FALSE(modding::ReadModFile(archive).has_value());
+    for (const bool declared : {false, true})
+    {
+        std::string manifest = "schema = 1\nid = 'style'\nname = 'Style'\n";
+        if (declared)
+        {
+            manifest += "textures = true\n";
+        }
+        WriteTestPack(archive, {{"mod.toml", manifest},
+                                {"assets/lighting/global.toml", "schema = 1\n"},
+                                {"media/render/8x12-0123456789abcdef.rgba",
+                                 std::string(32U * 48U * 4U, 'x')}});
+        CHECK(modding::ReadModFile(archive).has_value() == declared);
+    }
+
+    const std::string sprite = "assets/sprites/actors/hero/walk/front.rgba";
+    write(sprite, "rgba");
+    runtime::Settings settings;
+    runtime::LaunchOverrides overrides{settings, settings};
+    const auto reopen = [&](bool toggle)
+    {
+        modding::ModManager manager;
+        CHECK(manager.Open({}, root, root, settings, overrides));
+        if (toggle)
+        {
+            CHECK(manager.TexturePackPaths().empty());
+            CHECK(manager.Toggle(0, settings, overrides));
+        }
+        return manager.TexturePackPaths();
+    };
+    CHECK(reopen(true) == std::vector<std::filesystem::path>{archive});
+    CHECK(reopen(false) == std::vector<std::filesystem::path>{archive});
+    write(sprite, "bgra");
+    CHECK(reopen(false).empty());
 }
 
 TEST_CASE("mod_store: semver and update status")

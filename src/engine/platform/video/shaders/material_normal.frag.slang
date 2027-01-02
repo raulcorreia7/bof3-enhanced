@@ -1,21 +1,21 @@
 import psx_texel;
 import scene_surface;
 import color_space;
+import pbr_brdf;
 
 [[vk::binding(1, 2)]] Sampler2D texNormal;
 [[vk::binding(2, 2)]] Sampler2D texOrm;
 
 // The orthogonal part of the screen-to-UV transform keeps tangent detail
 // attached to rotating tiles and mirrored sprites without stretching the lobe.
-float2 orientNormal(float2 encoded, float2 dx, float2 dy)
+float2 orientNormal(float2 n, float2 dx, float2 dy)
 {
     float handed = dx.x * dy.y < dx.y * dy.x ? -1.0 : 1.0;
     float2 u = float2(dx.x + handed * dy.y, dy.x - handed * dx.y);
     float len2 = dot(u, u);
     u = len2 > 1e-8 ? u * rsqrt(len2) : float2(1.0, 0.0);
-    float2 n = encoded * 2.0 - 1.0;
     float2 xy = n.x * u + n.y * handed * float2(-u.y, u.x);
-    return 0.5 + 0.5 * xy * rsqrt(max(dot(xy, xy), 1.0));
+    return 0.5 + 0.5 * xy;
 }
 
 // Preserve full sub-texel detail for 2x/4x/8x authored maps while keeping 1x native identical.
@@ -91,25 +91,39 @@ float4 main(PsxVertOut v) : SV_Target0
             float2 nxy = details ? float2(0.0, 0.0) : float2(0.5, 0.5);
             float roughness = 0.85;
             float metallic = 0.0;
-            if (hasNormal)
+            float extraAlpha2 = 0.0;
+            if (hasNormal && details)
             {
-                int2 pos =
-                    sampleAuxTexelPos(v, local, resolved, subFrac, scale, texSize2D(texNormal));
+                uint width, height, levels;
+                texNormal.GetDimensions(0, width, height, levels);
+                float2 size = float2(width, height);
+                float2 texels = spriteArt() ? size / float2(v.uvBounds.zw + 1) : float2(scale);
+                float2 uv = (float2(spriteArt() ? resolved : local) + subFrac) * texels / size;
+                float2 gx = dx * texels;
+                float2 gy = dy * texels;
+                float footprint2 = max(dot(gx, gx), dot(gy, gy));
+                float lod = min(0.5 * log2(max(footprint2, 1.0)), float(levels - 1u));
+                // RGB mip averages retain normal length. Alpha remains authored height.
+                float3 mean = texNormal.SampleLevel(uv, lod).rgb * 2.0 - 1.0;
+                extraAlpha2 = mipAlpha2(length(mean), lod);
+                float3 unit = safeNormalize(mean, float3(0.0, 0.0, 1.0));
+                nxy = orientNormal(unit.xy, dx, dy);
+                // Without ORM the classifier supplies roughness later. Byte 1 marks
+                // this layout below ORM555, leaving B for the mip contribution.
+                if (!hasOrm)
+                    return float4(nxy, extraAlpha2, 1.0 / 255.0);
+            }
+            else if (hasNormal)
+            {
+                int2 pos = sampleAuxTexelPos(v, local, resolved, subFrac, scale, texSize2D(texNormal));
                 nxy = texNormal.Load(int3(pos, 0)).xy;
-                if (details)
-                {
-                    nxy = orientNormal(nxy, dx, dy);
-                    // Alpha byte 1 is below the first ORM555 code (4).
-                    if (!hasOrm)
-                        return float4(nxy, 0.0, 1.0 / 255.0);
-                }
             }
             if (hasOrm)
             {
                 int2 oPos =
                     sampleAuxTexelPos(v, local, resolved, subFrac, scale, texSize2D(texOrm));
                 float4 oTex = texOrm.Load(int3(oPos, 0));
-                roughness = oTex.g;
+                roughness = extraAlpha2 > 0.0 ? mipRoughness(oTex.g, extraAlpha2) : oTex.g;
                 metallic = oTex.b;
                 if (details && oTex.r < 1.0)
                 {

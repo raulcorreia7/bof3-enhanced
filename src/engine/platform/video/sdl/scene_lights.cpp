@@ -301,41 +301,52 @@ float ResolveProjectedLightViewZ(const FieldEnvironment& field, const RenderDyna
     return best_z;
 }
 
-bool ProjectViewLight(const LightViewQuery& query, RenderDynamicLight& light) noexcept
+bool ResolveLightAnchor(const LightViewQuery& query, RenderDynamicLight& light) noexcept
 {
-    float sx = light.x;
-    float sy = light.y;
     if (light.space == LightSpace::World)
     {
-        sx -= query.field.cam_x;
-        sy -= query.field.cam_y;
+        if (light.position_triplet)
+        {
+            return query.camera && query.camera->Project(query.field.camera, light);
+        }
+        light.x -= query.field.cam_x;
+        light.y -= query.field.cam_y;
     }
     else if (light.space == LightSpace::Actor)
     {
         if (IsBattleRegion(query.field.region) &&
             (query.field.battle_visual_flags & SceneBattleVisActiveActor) != 0U)
         {
-            sx += static_cast<float>(query.field.active_actor_x);
-            sy += static_cast<float>(query.field.active_actor_y);
+            light.x += static_cast<float>(query.field.active_actor_x);
+            light.y += static_cast<float>(query.field.active_actor_y);
         }
         else if (ValidSceneScreenPos(query.field.foot_x, query.field.foot_y))
         {
-            sx += static_cast<float>(query.field.foot_x);
-            sy += static_cast<float>(query.field.foot_y);
+            light.x += static_cast<float>(query.field.foot_x);
+            light.y += static_cast<float>(query.field.foot_y);
         }
         else
         {
             return false;
         }
     }
-    const auto pos = ProjectScreenToLightView(sx, sy, query.wide_margin, query.view);
+    return !light.position_triplet || light.view_z >= 0.0F;
+}
+
+bool ProjectViewLight(const LightViewQuery& query, RenderDynamicLight& light) noexcept
+{
+    if (!ResolveLightAnchor(query, light))
+    {
+        return false;
+    }
+    const auto pos = ProjectScreenToLightView(light.x, light.y, query.wide_margin, query.view);
     if (pos.x + light.radius <= 0.0F || pos.y + light.radius <= 0.0F ||
         pos.x - light.radius >= query.view.dst_w || pos.y - light.radius >= query.view.dst_h ||
         light.color_rgb == 0U)
     {
         return false;
     }
-    light.view_z = ResolveProjectedLightViewZ(query.field, light, sx, sy);
+    light.view_z = ResolveProjectedLightViewZ(query.field, light, light.x, light.y);
     light.x = pos.x;
     light.y = pos.y;
     if (!ActiveGPU().res.headless_mode)
@@ -1433,10 +1444,13 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
     mod.header[2] = present.flash_reduction
                         ? 0.0F
                         : EffectIntensityScalar(present.light_controls.spell_impact_fx);
-    mod.view = BuildViewProjectionVec(gpu, view.ubo, has_depth);
+    mod.view = BuildViewProjectionVec(gpu, view.ubo, has_depth, view.sample);
     const int margin = (WideLogicalWidth() - kWideBaseWidth) / 2;
     const bool animate = !present.light_controls.reduced_motion && !present.flash_reduction;
-    const LightViewQuery query{field, view.ubo, margin, animate, animate, &ProjectViewLight};
+    const auto camera =
+        HasAnyRenderOverrides() ? BuildFieldLightCamera(gpu, view, field) : FieldLightCamera{};
+    const LightViewQuery query{field,   view.ubo,          margin, animate,
+                               animate, &ProjectViewLight, &camera};
     std::array<RenderDynamicLight, kMaxDynamicLights + FixtureList::kCapacity> lights{};
     std::size_t before_particles = 0U;
     const auto count = FillViewLights(lights.data(), kMaxDynamicLights, &query, &before_particles);
@@ -1762,7 +1776,7 @@ LightAoModUbo BuildLightAoModUbo(const GPUContext& gpu, const FieldEnvironment& 
                              exp_shadow_mode},
         .volume = {field.cam_x, field.cam_y, animate ? EffectIntensityScalar(dust) : 0.0F,
                    field.region == SceneMap ? 1.0F : (field.region == SceneWater ? -1.0F : 0.0F)},
-        .view = BuildViewProjectionVec(gpu, view.ubo, has_depth),
+        .view = BuildViewProjectionVec(gpu, view.ubo, has_depth, view.sample),
         .key = BuildDirectionalKeyVec(
             sun_phase, field, controls.diorama_details || modern_shadows_active, atmo, atmo_prof),
         .trace = {static_cast<float>(view.local_3d_count), step_budget, 1.0F,
@@ -1898,7 +1912,7 @@ LightCompositeModUbo BuildLightCompositeModUbo(const GPUContext& gpu, const Fiel
     const float state = impulse ? kCastingWithImpulse : casting ? kCasting : 0.0F;
     ubo.direct_light_pos = {dom[0], dom[1], dom[2], state};
     ubo.direct_light_color = {color[0], color[1], color[2], dom[3]};
-    ubo.view = BuildViewProjectionVec(gpu, view.ubo, has_depth);
+    ubo.view = BuildViewProjectionVec(gpu, view.ubo, has_depth, view.sample);
     ubo.key = BuildDirectionalKeyVec(sun_phase, field, lc.diorama_details || modern_shadows_active,
                                      atmo, atmo_prof);
     const int retained =

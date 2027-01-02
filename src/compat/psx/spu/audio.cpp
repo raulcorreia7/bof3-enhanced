@@ -5,12 +5,14 @@
 #include "compat/psx/kernel/backend.h"
 #include "compat/psx/kernel/vsync.h"
 #include "compat/psx/spu/spu.h"
+#include "compat/psx/spu/spu_internal.h"
 #include "engine/core/log/profile.h"
 #include "engine/core/memory/memory.h"
 
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -37,25 +39,10 @@ extern "C"
 
 // NOLINTEND(readability-identifier-naming)
 
-namespace psx
-{
-void PullStudioSamples(SPU& spu, std::span<std::int16_t> out, SPUCdPullFn cd_pull,
-                       float music_volume, float& depth, int& hold, bool& armed);
-}
-
 namespace
 {
 constexpr std::size_t kChannels = 2U;
 constexpr std::uint64_t kSampleRate = psx::kSPUSampleRate;
-
-struct MusicDuck
-{
-    // A short hold bridges successive hits. Hysteresis prevents sustained or
-    // fluttering effects from repeatedly restarting the attack.
-    float depth = 0.0F;
-    int hold = 0;
-    bool armed = true;
-};
 
 struct AudioState
 {
@@ -65,23 +52,15 @@ struct AudioState
     psx::SndRestoreSnapshotFn snd_snap_restore = nullptr;
     std::uint64_t rate_remainder = 0;
     float music_volume = 1.0F;
-    MusicDuck duck;
+    float impact_gain = 1.0F;
+    psx::detail::MusicDuck duck;
 };
 
 AudioState s_audio;
 
-void RenderVBlank(std::int16_t* out, int frames)
+void RenderVBlank(std::span<std::int16_t> out, float impact_gain)
 {
-    auto& spu = psx::GlobalSPU();
-    if (spu.GetMixQuality() != psx::MixQuality::StudioFloat32)
-    {
-        spu.PullSamples(out, frames, psx::XaPullSamples);
-        return;
-    }
-    auto& duck = s_audio.duck;
-    psx::PullStudioSamples(spu, {out, static_cast<std::size_t>(frames) * kChannels},
-                           psx::XaPullSamples, s_audio.music_volume, duck.depth, duck.hold,
-                           duck.armed);
+    s_audio.duck.Pull(psx::GlobalSPU(), out, psx::XaPullSamples, s_audio.music_volume, impact_gain);
 }
 
 void DrainActiveWorker() noexcept;
@@ -111,7 +90,7 @@ public:
     struct Job
     {
         std::vector<std::int16_t>* out = nullptr;
-        int frames = 0;
+        float impact_gain = 1.0F;
         psx::SPUAudioReadyFn on_ready = nullptr;
         void* user = nullptr;
         double factor = 1.0;
@@ -130,13 +109,8 @@ public:
         Drain();
         EnsureStarted();
         out->resize(static_cast<std::size_t>(frames) * kChannels);
-        const std::uint32_t head = m_head.load(std::memory_order_relaxed);
-        m_slots[head & kRingMask] = Job{out, frames, on_ready, user, factor};
-        m_head.store(head + 1U, std::memory_order_seq_cst);
-        if (m_worker_parked.load(std::memory_order_seq_cst))
-        {
-            m_head.notify_one();
-        }
+        // A later feedback tick must not change an already queued VBlank.
+        Publish({out, s_audio.impact_gain, on_ready, user, factor});
     }
 
     void Drain() noexcept
@@ -174,13 +148,23 @@ public:
     }
 
 private:
+    void Publish(Job job) noexcept
+    {
+        const std::uint32_t head = m_head.load(std::memory_order_relaxed);
+        m_slots[head & kRingMask] = job;
+        m_head.store(head + 1U, std::memory_order_seq_cst);
+        if (m_worker_parked.load(std::memory_order_seq_cst))
+        {
+            m_head.notify_one();
+        }
+    }
+
     void EnsureStarted()
     {
         if (m_thread.joinable())
         {
             return;
         }
-        m_stop.store(false, std::memory_order_relaxed);
         m_thread = std::thread([this] { Run(); });
         psx::SetSPUWorkerDrainFn(&DrainActiveWorker);
     }
@@ -192,64 +176,46 @@ private:
             return;
         }
         Drain();
-        m_stop.store(true, std::memory_order_release);
-        const std::uint32_t wake_head = m_head.load(std::memory_order_relaxed) + 1U;
-        m_head.store(wake_head, std::memory_order_seq_cst);
-        m_head.notify_one();
+        // A wake without a job could replay a wrapped slot after its buffers expired.
+        Publish({});
         m_thread.join();
-        m_tail.store(wake_head, std::memory_order_relaxed);
     }
 
-    bool WaitForJob(std::uint32_t tail) noexcept
+    void WaitForJob(std::uint32_t tail) noexcept
     {
         for (std::uint32_t i = 0U; i < kWorkerSpinIters; ++i)
         {
-            if (m_stop.load(std::memory_order_acquire))
-            {
-                return false;
-            }
             if (m_head.load(std::memory_order_acquire) != tail)
             {
-                return true;
+                return;
             }
             CpuRelax();
         }
-        for (;;)
+        m_worker_parked.store(true, std::memory_order_seq_cst);
+        // Acquire the published slot through the head index, even after parking.
+        while (m_head.load(std::memory_order_seq_cst) == tail)
         {
-            if (m_stop.load(std::memory_order_acquire))
-            {
-                return false;
-            }
-            if (m_head.load(std::memory_order_acquire) != tail)
-            {
-                return true;
-            }
-            m_worker_parked.store(true, std::memory_order_seq_cst);
-            if (m_stop.load(std::memory_order_acquire))
-            {
-                m_worker_parked.store(false, std::memory_order_relaxed);
-                return false;
-            }
-            if (m_head.load(std::memory_order_seq_cst) != tail)
-            {
-                m_worker_parked.store(false, std::memory_order_relaxed);
-                return true;
-            }
-            m_head.wait(tail, std::memory_order_acquire);
-            m_worker_parked.store(false, std::memory_order_relaxed);
+            m_head.wait(tail, std::memory_order_relaxed);
         }
+        m_worker_parked.store(false, std::memory_order_relaxed);
     }
 
     void Run()
     {
         std::uint32_t tail = m_tail.load(std::memory_order_relaxed);
-        while (WaitForJob(tail))
+        for (;;)
         {
+            WaitForJob(tail);
             const Job job = m_slots[tail & kRingMask];
-            if (job.out != nullptr && job.frames > 0)
+            if (job.out == nullptr)
+            {
+                m_tail.store(tail + 1U, std::memory_order_release);
+                return;
+            }
+            if (!job.out->empty())
             {
                 CORE_ZONE_SCOPED_N("SPU::WorkerPull");
-                RenderVBlank(job.out->data(), job.frames);
+                RenderVBlank(*job.out, job.impact_gain);
                 if (job.on_ready != nullptr)
                 {
                     job.on_ready(*job.out, job.factor, job.user);
@@ -268,7 +234,6 @@ private:
     alignas(kCacheLine) std::atomic<std::uint32_t> m_tail{0U};
     alignas(kCacheLine) std::atomic<bool> m_worker_parked{false};
     alignas(kCacheLine) std::atomic<bool> m_drain_parked{false};
-    std::atomic<bool> m_stop{false};
     std::array<Job, kRingCapacity> m_slots{};
     std::thread m_thread;
 };
@@ -311,6 +276,7 @@ void InitSPU()
     ActiveConsole()->events.SetVideoModeSource(
         []() -> std::int32_t { return static_cast<std::int32_t>(GetVideoMode()); });
     GlobalSPU().Init();
+    s_audio.impact_gain = 1.0F;
     s_audio.duck = {};
 }
 
@@ -318,6 +284,7 @@ void ResetAudioClock() noexcept
 {
     DrainSPUWorker();
     s_audio.rate_remainder = 0;
+    s_audio.impact_gain = 1.0F;
     s_audio.duck = {};
 }
 
@@ -327,7 +294,7 @@ void PumpAudioVBlank(std::vector<std::int16_t>& out)
     DrainSPUWorker();
     const int frames = FramesForOneVBlank();
     out.resize(static_cast<std::size_t>(frames) * kChannels);
-    RenderVBlank(out.data(), frames);
+    RenderVBlank(out, s_audio.impact_gain);
 }
 
 void PumpAudioVBlankAsync(std::vector<std::int16_t>& out, SPUAudioReadyFn on_ready, void* user,
@@ -343,6 +310,11 @@ void SetAudioMusicVolume(float volume)
     DrainSPUWorker();
     s_audio.music_volume = std::clamp(volume, 0.0F, 1.0F);
     GlobalSPU().SetMusicVolume(volume);
+}
+
+void SetAudioMusicDuckGain(float gain) noexcept
+{
+    s_audio.impact_gain = std::clamp(std::isfinite(gain) ? gain : 1.0F, 0.0F, 1.0F);
 }
 
 void SetAudioSfxVolume(float volume)

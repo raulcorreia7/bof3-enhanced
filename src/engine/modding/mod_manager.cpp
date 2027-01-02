@@ -1053,7 +1053,25 @@ void ExpandRequired(const std::vector<InstalledMod>& items, std::set<std::string
     }
 }
 
-void PartitionActivationCandidates(const auto& items, const std::set<std::string>& saved,
+bool MatchesSelection(ModPack& pack, const std::set<std::string>& saved)
+{
+    if (saved.empty())
+    {
+        return false;
+    }
+    if (pack.image_digest_pending)
+    {
+        const auto prefix = pack.id + ' ';
+        const auto found = saved.lower_bound(prefix);
+        if (found == saved.end() || !found->starts_with(prefix) || !pack.FinalizeTextureDigest())
+        {
+            return false;
+        }
+    }
+    return saved.contains(SelectionKey(pack));
+}
+
+void PartitionActivationCandidates(auto& items, const std::set<std::string>& saved,
                                    const std::set<std::string>& opted_out, bool allow_defaults,
                                    std::set<std::string>& requested,
                                    std::vector<std::pair<std::size_t, bool>>& pending,
@@ -1061,9 +1079,9 @@ void PartitionActivationCandidates(const auto& items, const std::set<std::string
 {
     for (std::size_t i = 0; i < items.size(); ++i)
     {
-        const auto& pack = items[i].pack;
+        auto& pack = items[i].pack;
         const bool explicit_id = requested.erase(pack.id) != 0;
-        if (explicit_id || saved.contains(SelectionKey(pack)))
+        if (explicit_id || MatchesSelection(pack, saved))
         {
             pending.emplace_back(i, explicit_id);
         }
@@ -1499,10 +1517,10 @@ bool ModManager::SetEnabled(std::size_t index, bool enabled, Settings& settings,
                             LaunchOverrides& overrides)
 {
     auto& item = m_impl->items[index];
-    const auto& pack = item.pack;
+    auto& pack = item.pack;
     const bool allow_scaling = !m_impl->vanilla && !m_impl->hardcore;
-    if (!item.enabled &&
-        ((!allow_scaling && !pack.scaling_rules.empty()) || !ValidDisplayPayload(pack)))
+    if (!item.enabled && ((!allow_scaling && !pack.scaling_rules.empty()) ||
+                          !ValidDisplayPayload(pack) || !pack.FinalizeTextureDigest()))
     {
         return false;
     }

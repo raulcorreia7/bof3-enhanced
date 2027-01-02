@@ -1,6 +1,7 @@
 #include "engine/platform/video/weather_particles.h"
 
 #include "engine/core/text/strings.h"
+#include "engine/platform/video/hdr_color.h"
 #include "engine/platform/video/render_overrides.h"
 #include "engine/platform/video/video.h"
 
@@ -116,6 +117,7 @@ constexpr std::uint8_t kParticleFlagWorldAnchored = 1U << 1U;
 constexpr std::uint8_t kParticleFlagOklabShift = 1U << 2U;
 constexpr std::uint8_t kParticleFlagAnimatedLifetime = 1U << 3U;
 constexpr std::uint8_t kParticleFlagAmbient = 1U << 4U;
+constexpr std::uint8_t kParticleFlagAuthored = 1U << 5U;
 constexpr float kAnimatedKindFracBase = 0.125F;
 constexpr float kAnimatedKindFracSpan = 0.25F;
 
@@ -228,6 +230,28 @@ constexpr float kRateSandstorm = 54.0F;
 constexpr float kRateChrysm = 46.0F;
 constexpr float kRateLeaves = 36.0F;
 
+struct ParticleRandom
+{
+    std::uint32_t rng = kDefaultSeed;
+
+    [[nodiscard]] float NextFloat01() noexcept
+    {
+        std::uint32_t x = rng;
+        x ^= x << kRngShiftA;
+        x ^= x >> kRngShiftB;
+        x ^= x << kRngShiftC;
+        rng = x != 0U ? x : kDefaultSeed;
+        return static_cast<float>(rng & kRgbMask) * kInv24BitRange;
+    }
+
+    [[nodiscard]] float NextRange(float lo, float hi) noexcept
+    {
+        return lo + ((hi - lo) * NextFloat01());
+    }
+
+    [[nodiscard]] float NextIn(Range range) noexcept { return NextRange(range.lo, range.hi); }
+};
+
 struct ParticleSOA
 {
     std::array<float, kMaxWeatherParticles> pos_x{};
@@ -254,7 +278,14 @@ struct ParticleSOA
     std::array<std::uint8_t, kMaxWeatherParticles> layer{};
     std::array<std::uint8_t, kMaxWeatherParticles> flags{};
     std::size_t count = 0U;
-    std::uint32_t rng = kDefaultSeed;
+    ParticleRandom scene;
+    ParticleRandom authored{~kDefaultSeed};
+
+    [[nodiscard]] ParticleRandom& RandomFor(std::uint8_t flags_for_particle) noexcept
+    {
+        return (flags_for_particle & kParticleFlagAuthored) ? authored : scene;
+    }
+
     std::uint32_t light_serial = 0U;
     static constexpr std::uint16_t kUnsetArea = 0xFFFFU;
     std::uint16_t ambient_area = kUnsetArea;
@@ -269,23 +300,6 @@ struct ParticleSOA
         ambient_area = kUnsetArea;
         spawn_accum = 0.0F;
     }
-
-    [[nodiscard]] float NextFloat01() noexcept
-    {
-        std::uint32_t x = rng;
-        x ^= x << kRngShiftA;
-        x ^= x >> kRngShiftB;
-        x ^= x << kRngShiftC;
-        rng = x != 0U ? x : kDefaultSeed;
-        return static_cast<float>(rng & kRgbMask) * kInv24BitRange;
-    }
-
-    [[nodiscard]] float NextRange(float lo, float hi) noexcept
-    {
-        return lo + ((hi - lo) * NextFloat01());
-    }
-
-    [[nodiscard]] float NextIn(Range range) noexcept { return NextRange(range.lo, range.hi); }
 
     void RemoveAt(std::size_t idx) noexcept
     {
@@ -356,12 +370,7 @@ struct RgbFloat
     float b = 1.0F;
 };
 
-struct LabFloat
-{
-    float l = 0.0F;
-    float a = 0.0F;
-    float b = 0.0F;
-};
+using detail::LabFloat;
 
 inline float SrgbToLinear(float c) noexcept
 {
@@ -377,75 +386,16 @@ inline float LinearToSrgb(float c) noexcept
                                : ((kSrgbCurveDiv * std::pow(v, kInvSrgbExp)) - kSrgbCurveOff);
 }
 
-struct Row3
-{
-    float x;
-    float y;
-    float z;
-};
-
-struct Mat3
-{
-    Row3 row0;
-    Row3 row1;
-    Row3 row2;
-};
-
-constexpr float Dot(const Row3& row, float x, float y, float z) noexcept
-{
-    return (row.x * x) + (row.y * y) + (row.z * z);
-}
-
-// Reference matrices from Bjorn Ottosson's Oklab (https://bottosson.github.io/posts/oklab/).
-constexpr Mat3 kLinearToLms{
-    {0.4122214708F, 0.5363325363F, 0.0514459929F},
-    {0.2119034982F, 0.6806995451F, 0.1073969566F},
-    {0.0883024619F, 0.2817188376F, 0.6299787005F},
-};
-constexpr Mat3 kLmsCbrtToOklab{
-    {0.2104542553F, 0.7936177850F, -0.0040720468F},
-    {1.9779984951F, -2.4285922050F, 0.4505937099F},
-    {0.0259040371F, 0.7827717662F, -0.8086757660F},
-};
-constexpr Mat3 kOklabToLmsCbrt{
-    {1.0F, 0.3963377774F, 0.2158037573F},
-    {1.0F, -0.1055613458F, -0.0638541728F},
-    {1.0F, -0.0894841775F, -1.2914855480F},
-};
-constexpr Mat3 kLmsToLinear{
-    {4.0767416621F, -3.3077115913F, 0.2309699292F},
-    {-1.2684380046F, 2.6097574011F, -0.3413193965F},
-    {-0.0041960863F, -0.7034186147F, 1.7076147010F},
-};
-
 inline LabFloat SrgbToOklab(RgbFloat srgb) noexcept
 {
-    const float lr = SrgbToLinear(srgb.r);
-    const float lg = SrgbToLinear(srgb.g);
-    const float lb = SrgbToLinear(srgb.b);
-    const float l = std::cbrt(Dot(kLinearToLms.row0, lr, lg, lb));
-    const float m = std::cbrt(Dot(kLinearToLms.row1, lr, lg, lb));
-    const float s = std::cbrt(Dot(kLinearToLms.row2, lr, lg, lb));
-    return {
-        Dot(kLmsCbrtToOklab.row0, l, m, s),
-        Dot(kLmsCbrtToOklab.row1, l, m, s),
-        Dot(kLmsCbrtToOklab.row2, l, m, s),
-    };
+    return detail::LinearToOklab(
+        {SrgbToLinear(srgb.r), SrgbToLinear(srgb.g), SrgbToLinear(srgb.b)});
 }
 
 inline RgbFloat OklabToSrgb(LabFloat lab) noexcept
 {
-    const float l_cbrt = Dot(kOklabToLmsCbrt.row0, lab.l, lab.a, lab.b);
-    const float m_cbrt = Dot(kOklabToLmsCbrt.row1, lab.l, lab.a, lab.b);
-    const float s_cbrt = Dot(kOklabToLmsCbrt.row2, lab.l, lab.a, lab.b);
-    const float l = l_cbrt * l_cbrt * l_cbrt;
-    const float m = m_cbrt * m_cbrt * m_cbrt;
-    const float s = s_cbrt * s_cbrt * s_cbrt;
-    return {
-        LinearToSrgb(Dot(kLmsToLinear.row0, l, m, s)),
-        LinearToSrgb(Dot(kLmsToLinear.row1, l, m, s)),
-        LinearToSrgb(Dot(kLmsToLinear.row2, l, m, s)),
-    };
+    const auto rgb = detail::OklabToLinear(lab);
+    return {LinearToSrgb(rgb[0]), LinearToSrgb(rgb[1]), LinearToSrgb(rgb[2])};
 }
 
 inline float ParticleAgeFrac(const ParticleSOA& pool, std::size_t i) noexcept
@@ -518,7 +468,7 @@ void PushOneLocked(ParticleSOA& pool, ParticleKind kind, ParticleLayer layer, fl
     pool.size_y[i] = sy;
     pool.life[i] = 0.0F;
     pool.max_life[i] = std::max(kMinLifeSec, life_sec);
-    pool.phase[i] = pool.NextRange(0.0F, kPi2);
+    pool.phase[i] = pool.RandomFor(flags).NextRange(0.0F, kPi2);
     const bool has_shift = end_r >= 0.0F && end_g >= 0.0F && end_b >= 0.0F;
     if (has_shift)
     {
@@ -556,46 +506,46 @@ void SpawnRainLocked(ParticleSOA& pool, const WeatherConfig& cfg, ParticleLayer 
 {
     const RainSpec& spec = cfg.preset == WeatherPreset::Storm ? kRainStorm : kRainNormal;
     // Sample in a defined order so a seeded emitter follows the same path on all hosts.
-    const float x = pool.NextIn(kRainXRange);
-    const float vy = pool.NextIn(spec.vy);
+    const float x = pool.scene.NextIn(kRainXRange);
+    const float vy = pool.scene.NextIn(spec.vy);
     PushOneLocked(pool, ParticleKind::Rain, layer, x, kRainStartY, spec.wind_bias, vy, spec.sx,
-                  spec.sy, pool.NextIn(kRainLifeRange), kRainBaseR * tint.r, kRainBaseG * tint.g,
-                  tint.b, spec.alpha, 0.0F);
+                  spec.sy, pool.scene.NextIn(kRainLifeRange), kRainBaseR * tint.r,
+                  kRainBaseG * tint.g, tint.b, spec.alpha, 0.0F);
 }
 
 void SpawnSnowLocked(ParticleSOA& pool, const WeatherConfig& cfg, ParticleLayer layer,
                      RgbFloat tint) noexcept
 {
     const SnowSpec& spec = cfg.preset == WeatherPreset::Blizzard ? kSnowBlizzard : kSnowNormal;
-    const float sz = pool.NextIn(spec.size);
-    const float x = pool.NextIn(kSnowXRange);
-    const float vy = pool.NextIn(spec.vy);
+    const float sz = pool.scene.NextIn(spec.size);
+    const float x = pool.scene.NextIn(kSnowXRange);
+    const float vy = pool.scene.NextIn(spec.vy);
     PushOneLocked(pool, ParticleKind::Snow, layer, x, kSnowStartY, spec.wind_bias, vy, sz, sz,
-                  pool.NextIn(kSnowLifeRange), kSnowBaseR * tint.r, kSnowBaseG * tint.g, tint.b,
-                  spec.alpha, 0.0F);
+                  pool.scene.NextIn(kSnowLifeRange), kSnowBaseR * tint.r, kSnowBaseG * tint.g,
+                  tint.b, spec.alpha, 0.0F);
 }
 
 void SpawnDustLocked(ParticleSOA& pool, ParticleLayer layer, RgbFloat tint) noexcept
 {
-    const float diameter = pool.NextIn(kDustDiameter);
-    const float x = pool.NextFloat01();
-    const float y = pool.NextFloat01();
-    const float vx = pool.NextRange(0.012F, 0.046F);
-    const float vy = pool.NextRange(-0.021F, 0.009F);
-    const float life = pool.NextIn(kDustLife);
+    const float diameter = pool.scene.NextIn(kDustDiameter);
+    const float x = pool.scene.NextFloat01();
+    const float y = pool.scene.NextFloat01();
+    const float vx = pool.scene.NextRange(0.012F, 0.046F);
+    const float vy = pool.scene.NextRange(-0.021F, 0.009F);
+    const float life = pool.scene.NextIn(kDustLife);
     PushOneLocked(pool, ParticleKind::DustMote, layer, x, y, vx, vy, diameter, diameter, life,
-                  tint.r, 0.91F * tint.g, 0.71F * tint.b, pool.NextIn(kDustAlpha), 0.0F);
+                  tint.r, 0.91F * tint.g, 0.71F * tint.b, pool.scene.NextIn(kDustAlpha), 0.0F);
 }
 
 void SpawnSandLocked(ParticleSOA& pool, RgbFloat tint) noexcept
 {
     // Near wisps cross the view sooner. All three planes reach the far edge before fading.
-    const float plane = pool.NextFloat01();
+    const float plane = pool.scene.NextFloat01();
     const float depth = plane < 1.0F / 3.0F ? 0.75F : (plane < 2.0F / 3.0F ? 1.0F : 1.25F);
     const auto layer = depth > 1.0F ? ParticleLayer::EffectFront : ParticleLayer::Effect;
-    const float y = pool.NextFloat01();
-    const float speed = depth * pool.NextRange(0.60F, 0.74F);
-    const float drift = pool.NextRange(-0.025F, 0.032F);
+    const float y = pool.scene.NextFloat01();
+    const float speed = depth * pool.scene.NextRange(0.60F, 0.74F);
+    const float drift = pool.scene.NextRange(-0.025F, 0.032F);
     PushOneLocked(pool, ParticleKind::DesertSand, layer, -0.04F, y, speed, drift,
                   kWispLength * depth, kWispWidth * depth, 1.15F / speed, 0.97F * tint.r,
                   0.83F * tint.g, 0.61F * tint.b, 0.18F + 0.16F * (depth - 1.0F), 0.0F, 0.0F, 0.0F,
@@ -607,49 +557,50 @@ void SpawnGlowLocked(ParticleSOA& pool, const WeatherConfig& cfg, ParticleLayer 
 {
     if (cfg.preset == WeatherPreset::Fireflies)
     {
-        const float sz = pool.NextIn(kFireflySize);
-        const float x = pool.NextIn(kFireflyX);
-        const float y = pool.NextIn(kFireflyY);
-        const float vx = pool.NextIn(kFireflyVx);
-        const float vy = pool.NextIn(kFireflyVy);
+        const float sz = pool.scene.NextIn(kFireflySize);
+        const float x = pool.scene.NextIn(kFireflyX);
+        const float y = pool.scene.NextIn(kFireflyY);
+        const float vx = pool.scene.NextIn(kFireflyVx);
+        const float vy = pool.scene.NextIn(kFireflyVy);
         PushOneLocked(pool, ParticleKind::Firefly, layer, x, y, vx, vy, sz, sz,
-                      pool.NextIn(kFireflyLife), tint.r, kFireflyG * tint.g, kFireflyB * tint.b,
-                      kFireflyAlpha, kFireflyEmissive * cfg.light_gain);
+                      pool.scene.NextIn(kFireflyLife), tint.r, kFireflyG * tint.g,
+                      kFireflyB * tint.b, kFireflyAlpha, kFireflyEmissive * cfg.light_gain);
         return;
     }
     if (cfg.preset == WeatherPreset::Embers)
     {
-        const float sz = pool.NextIn(kEmberSize);
-        const float x = pool.NextIn(kEmberX);
-        const float y = pool.NextIn(kEmberY);
-        const float vx = pool.NextIn(kEmberVxBias);
-        const float vy = pool.NextIn(kEmberVy);
+        const float sz = pool.scene.NextIn(kEmberSize);
+        const float x = pool.scene.NextIn(kEmberX);
+        const float y = pool.scene.NextIn(kEmberY);
+        const float vx = pool.scene.NextIn(kEmberVxBias);
+        const float vy = pool.scene.NextIn(kEmberVy);
         PushOneLocked(pool, ParticleKind::Ember, layer, x, y, vx, vy, sz, sz,
-                      pool.NextIn(kEmberLife), tint.r, kEmberG * tint.g, kEmberB * tint.b,
+                      pool.scene.NextIn(kEmberLife), tint.r, kEmberG * tint.g, kEmberB * tint.b,
                       kEmberAlpha, cfg.light_gain);
         return;
     }
-    const float sz = pool.NextIn(kChrysmSize);
-    const bool cyan = pool.NextFloat01() < kChrysmCyanChance;
-    const float x = pool.NextIn(kChrysmX);
-    const float y = pool.NextIn(kChrysmY);
-    const float vx = pool.NextIn(kChrysmVx);
-    const float vy = pool.NextIn(kChrysmVy);
-    PushOneLocked(
-        pool, ParticleKind::ChrysmSparkle, layer, x, y, vx, vy, sz, sz, pool.NextIn(kChrysmLife),
-        (cyan ? kChrysmCyanR : 1.0F) * tint.r, (cyan ? kChrysmCyanG : kChrysmGoldG) * tint.g,
-        (cyan ? 1.0F : kChrysmGoldB) * tint.b, kChrysmAlpha, kChrysmEmissive * cfg.light_gain);
+    const float sz = pool.scene.NextIn(kChrysmSize);
+    const bool cyan = pool.scene.NextFloat01() < kChrysmCyanChance;
+    const float x = pool.scene.NextIn(kChrysmX);
+    const float y = pool.scene.NextIn(kChrysmY);
+    const float vx = pool.scene.NextIn(kChrysmVx);
+    const float vy = pool.scene.NextIn(kChrysmVy);
+    PushOneLocked(pool, ParticleKind::ChrysmSparkle, layer, x, y, vx, vy, sz, sz,
+                  pool.scene.NextIn(kChrysmLife), (cyan ? kChrysmCyanR : 1.0F) * tint.r,
+                  (cyan ? kChrysmCyanG : kChrysmGoldG) * tint.g,
+                  (cyan ? 1.0F : kChrysmGoldB) * tint.b, kChrysmAlpha,
+                  kChrysmEmissive * cfg.light_gain);
 }
 
 void SpawnLeafLocked(ParticleSOA& pool, ParticleLayer layer, RgbFloat tint) noexcept
 {
-    const float sz = pool.NextIn(kLeafSize);
-    const bool petal = pool.NextFloat01() < kLeafPetalChance;
-    const float x = pool.NextIn(kLeafX);
-    const float vx = pool.NextIn(kLeafVxBias);
-    const float vy = pool.NextIn(kLeafVy);
+    const float sz = pool.scene.NextIn(kLeafSize);
+    const bool petal = pool.scene.NextFloat01() < kLeafPetalChance;
+    const float x = pool.scene.NextIn(kLeafX);
+    const float vx = pool.scene.NextIn(kLeafVxBias);
+    const float vy = pool.scene.NextIn(kLeafVy);
     PushOneLocked(pool, ParticleKind::LeafPetal, layer, x, kLeafStartY, vx, vy, sz * kLeafAspect,
-                  sz, pool.NextIn(kLeafLife), (petal ? kPetalR : kLeafR) * tint.r,
+                  sz, pool.scene.NextIn(kLeafLife), (petal ? kPetalR : kLeafR) * tint.r,
                   (petal ? kPetalG : kLeafG) * tint.g, (petal ? kPetalB : kLeafB) * tint.b,
                   kLeafAlpha, 0.0F);
 }
@@ -658,8 +609,9 @@ void SpawnAmbientParticleLocked(ParticleSOA& pool, const WeatherConfig& cfg) noe
 {
     const auto i = pool.count;
     const RgbFloat tint = UnpackRGB(cfg.tint_rgb);
-    const ParticleLayer layer =
-        pool.NextFloat01() < kFrontLayerChance ? ParticleLayer::EffectFront : ParticleLayer::Effect;
+    const ParticleLayer layer = pool.scene.NextFloat01() < kFrontLayerChance
+                                    ? ParticleLayer::EffectFront
+                                    : ParticleLayer::Effect;
     switch (cfg.preset)
     {
     case WeatherPreset::Rain:
@@ -900,12 +852,13 @@ bool StepOneParticleLocked(ParticleSOA& pool, std::size_t i, float dt, float cam
     pool.pos_y[i] += vy * dt;
 
     if (kind == ParticleKind::Rain && pool.pos_y[i] >= kSplashGroundMinY &&
-        pool.pos_y[i] <= kSplashGroundMaxY && pool.NextFloat01() < (dt * kRainSplashChanceRate))
+        pool.pos_y[i] <= kSplashGroundMaxY &&
+        pool.RandomFor(pool.flags[i]).NextFloat01() < (dt * kRainSplashChanceRate))
     {
         PushOneLocked(pool, ParticleKind::RainSplash, ParticleLayer::Effect, pool.pos_x[i],
                       pool.pos_y[i], 0.0F, 0.0F, kRainSplashInitW, kRainSplashInitH,
                       kRainSplashLife, kRainSplashR, kRainSplashG, kRainSplashB, kRainSplashA, 0.0F,
-                      0.0F, 0.0F, pool.flags[i] & kParticleFlagAmbient);
+                      0.0F, 0.0F, pool.flags[i] & (kParticleFlagAmbient | kParticleFlagAuthored));
     }
     if (kind == ParticleKind::RainSplash)
     {
@@ -1349,7 +1302,8 @@ void SeedWeatherParticles(std::uint32_t seed) noexcept
 {
     auto& st = State();
     const WeatherLockGuard lock(st.mutex);
-    st.pool.rng = seed != 0U ? seed : kDefaultSeed;
+    st.pool.scene.rng = seed != 0U ? seed : kDefaultSeed;
+    st.pool.authored.rng = ~st.pool.scene.rng;
 }
 
 void ClearParticles() noexcept
@@ -1424,7 +1378,7 @@ struct EmitMotion
 };
 
 // Per-kind velocity and size overrides. Random draws happen in the same order as the emitter loop.
-EmitMotion ResolveEmitMotion(ParticleSOA& pool, const ParticleEmitParams& params, float ang,
+EmitMotion ResolveEmitMotion(ParticleRandom& random, const ParticleEmitParams& params, float ang,
                              float spd, float size_scale) noexcept
 {
     const float base_size = kEmitDefaultSize * size_scale;
@@ -1442,7 +1396,7 @@ EmitMotion ResolveEmitMotion(ParticleSOA& pool, const ParticleEmitParams& params
     else if (params.kind == ParticleKind::DesertSand && !params.animated_lifetime)
     {
         motion.vx = std::max(kEmitSandMinSpeed, params.speed);
-        motion.vy = pool.NextRange(kEmitSandVyMin, kEmitSandVyMax);
+        motion.vy = random.NextRange(kEmitSandVyMin, kEmitSandVyMax);
         motion.sx = kWispLength * size_scale;
         motion.sy = kWispWidth * size_scale;
     }
@@ -1530,7 +1484,8 @@ std::size_t EmitParticles(const ParticleEmitParams& params) noexcept
     const std::size_t to_emit = std::min(params.count, kMaxWeatherParticles - st.pool.count);
     const float size_scale = std::max(kEmitMinSizeScale, params.size);
     const bool use_cone = params.cone_half_angle_rad < kFullConeThreshold;
-    const std::uint8_t flags = EmitFlags(params);
+    const std::uint8_t flags = EmitFlags(params) | (params.authored ? kParticleFlagAuthored : 0U);
+    auto& random = st.pool.RandomFor(flags);
     const RgbFloat shift_end = shift_color ? end_color : RgbFloat{-1.0F, -1.0F, -1.0F};
     const float damping = std::max(0.0F, params.drag);
     // Combat spread is authored for 320 logical columns. Its trajectory angle is in
@@ -1542,14 +1497,14 @@ std::size_t EmitParticles(const ParticleEmitParams& params) noexcept
         params.animated_lifetime ? kBaseViewHeight / st.logical_view_w : 1.0F;
     for (std::size_t n = 0; n < to_emit; ++n)
     {
-        const float px = params.origin_x + st.pool.NextRange(-spread_x, spread_x);
-        const float py = params.origin_y + st.pool.NextRange(-params.spread_y, params.spread_y);
+        const float px = params.origin_x + random.NextRange(-spread_x, spread_x);
+        const float py = params.origin_y + random.NextRange(-params.spread_y, params.spread_y);
         const float ang =
             use_cone ? (params.dir_angle_rad +
-                        st.pool.NextRange(-params.cone_half_angle_rad, params.cone_half_angle_rad))
-                     : st.pool.NextRange(0.0F, kPi2);
-        const float spd = params.speed * st.pool.NextRange(kEmitSpeedMinMul, kEmitSpeedMaxMul);
-        const auto [vx, vy, sx, sy] = ResolveEmitMotion(st.pool, params, ang, spd, size_scale);
+                        random.NextRange(-params.cone_half_angle_rad, params.cone_half_angle_rad))
+                     : random.NextRange(0.0F, kPi2);
+        const float spd = params.speed * random.NextRange(kEmitSpeedMinMul, kEmitSpeedMaxMul);
+        const auto [vx, vy, sx, sy] = ResolveEmitMotion(random, params, ang, spd, size_scale);
         PushOneLocked(st.pool, params.kind, params.layer, px, py, vx * velocity_x_scale, vy, sx, sy,
                       params.life_sec, color.r, color.g, color.b, alpha_val, params.emissive,
                       params.gravity, damping, flags, shift_end.r, shift_end.g, shift_end.b);
