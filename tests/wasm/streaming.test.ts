@@ -902,3 +902,104 @@ test("buildBrowserLaunchArgs passes --windowed by default and respects explicit 
   assert.equal(override.includes("--windowed"), false);
   assert.ok(override.includes("--fullscreen"));
 });
+
+test("combineAbortSignals falls back cleanly when AbortSignal.any is unavailable", async () => {
+  const { combineAbortSignals } = await import("../../web/dist/streaming_disc.js");
+  const origAny = AbortSignal.any;
+  Object.defineProperty(AbortSignal, "any", { value: undefined, configurable: true });
+  try {
+    const a = new AbortController();
+    const b = new AbortController();
+    const linked = combineAbortSignals(a.signal, b.signal);
+    assert.equal(linked.signal.aborted, false);
+    b.abort(new Error("cancel-b"));
+    assert.equal(linked.signal.aborted, true);
+    linked.dispose();
+
+    const preAborted = new AbortController();
+    preAborted.abort();
+    const linked2 = combineAbortSignals(preAborted.signal, new AbortController().signal);
+    assert.equal(linked2.signal.aborted, true);
+    linked2.dispose();
+  } finally {
+    Object.defineProperty(AbortSignal, "any", { value: origAny, configurable: true });
+  }
+});
+
+test("saveDiscToOpfsCache uses Safari sync worker fallback when createWritable is absent", async () => {
+  const { saveDiscToOpfsCache } = await import("../../web/dist/handle_store.js");
+  class NoWritableFile {
+    name: string;
+    constructor(name: string) {
+      this.name = name;
+    }
+    async getFile() {
+      return new Blob([]) as unknown as File;
+    }
+  }
+  class MemDir {
+    dirs = new Map<string, MemDir>();
+    files = new Map<string, NoWritableFile>();
+    async getDirectoryHandle(name: string, opts?: { create?: boolean }) {
+      let dir = this.dirs.get(name);
+      if (!dir) {
+        if (!opts?.create) throw new Error("NotFound");
+        dir = new MemDir();
+        this.dirs.set(name, dir);
+      }
+      return dir;
+    }
+    async getFileHandle(name: string) {
+      let fh = this.files.get(name);
+      if (!fh) {
+        fh = new NoWritableFile(name);
+        this.files.set(name, fh);
+      }
+      return fh;
+    }
+  }
+  const writtenPaths: string[] = [];
+  const writtenSizes: number[] = [];
+  const root = new MemDir() as unknown as FileSystemDirectoryHandle;
+  const manifest = await saveDiscToOpfsCache(
+    [{ relPath: "track.bin", file: new Blob([new Uint8Array(2048)]) }],
+    { name: "SafariTest", kind: "image", entryPath: "track.bin" },
+    {
+      rootDir: root,
+      syncWriteFallback: async (segments, blob, _chunk, onChunk) => {
+        writtenPaths.push(segments.join("/"));
+        writtenSizes.push(blob.size);
+        onChunk(blob.size);
+      },
+    },
+  );
+  assert.ok(manifest);
+  assert.deepEqual(writtenPaths, [
+    "bof3-disc-cache/v1/files/track.bin",
+    "bof3-disc-cache/v1/manifest.json",
+  ]);
+  assert.equal(writtenSizes[0], 2048);
+});
+
+test("buildStoreZip creates valid uncompressed ZIP archive for multi-file save exports", async () => {
+  const { buildStoreZip } = await import("../../web/dist/handle_store.js");
+  const card1 = new Uint8Array([0x4d, 0x43, 0x01, 0x02]);
+  const card2 = new Uint8Array([0x4d, 0x43, 0x03, 0x04]);
+  const snap = new Uint8Array([0x42, 0x33, 0x53, 0x00, 0x99]);
+  const zip = buildStoreZip([
+    { name: "card1.mcr", data: card1 },
+    { name: "card2.mcr", data: card2 },
+    { name: "quick_slot_0.b3s", data: snap },
+  ]);
+  const view = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);
+  // Local file header magic PK\x03\x04 and End of Central Directory PK\x05\x06 with 3 entries.
+  assert.equal(view.getUint32(0, true), 0x04034b50);
+  const eocdOff = zip.byteLength - 22;
+  assert.equal(view.getUint32(eocdOff, true), 0x06054b50);
+  assert.equal(view.getUint16(eocdOff + 8, true), 3);
+  assert.equal(view.getUint16(eocdOff + 10, true), 3);
+  const decoded = new TextDecoder().decode(zip);
+  assert.ok(decoded.includes("card1.mcr"));
+  assert.ok(decoded.includes("card2.mcr"));
+  assert.ok(decoded.includes("quick_slot_0.b3s"));
+});

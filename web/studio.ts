@@ -26,11 +26,18 @@ export interface Runtime {
   };
   IDBFS: unknown;
   HEAPU8?: Uint8Array;
+  HEAPF32?: Float32Array;
   UTF8ToString?(ptr: number): string;
   addRunDependency?(id: string): void;
   removeRunDependency?(id: string): void;
   SDL3?: { audioContext?: AudioContext };
   _engine_native_http?: () => number;
+  _engine_web_audio_enable_worklet?: (sampleRate: number) => number;
+  _engine_web_audio_worklet_active?: () => number;
+  _engine_web_audio_sample_rate?: () => number;
+  _engine_web_audio_scratch_ptr?: () => number;
+  _engine_web_audio_ready_frames?: () => number;
+  _engine_web_audio_pull_f32?: (maxFrames: number) => number;
   _engine_web_set_paused?: (paused: number) => void;
   _engine_web_is_paused?: () => number;
   _engine_web_reset?: () => void;

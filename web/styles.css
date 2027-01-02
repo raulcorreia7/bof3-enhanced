@@ -384,6 +384,14 @@ body.theater-active:not(.drawer-open) .stage {
   aspect-ratio: 16 / 10;
 }
 
+.canvas-wrap.aspect-21-9 #canvas {
+  aspect-ratio: 21 / 9;
+}
+
+.canvas-wrap.aspect-32-9 #canvas {
+  aspect-ratio: 32 / 9;
+}
+
 #canvas {
   max-width: 100%;
   max-height: 100%;

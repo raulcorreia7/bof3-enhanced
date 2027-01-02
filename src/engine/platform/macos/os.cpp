@@ -258,11 +258,15 @@ std::filesystem::path UserDataDirectory(std::string_view app_name)
 
 std::filesystem::path LocalCacheDirectory(std::string_view app_name)
 {
-    if (app_name.empty())
+    if (const char* home = GetEnv("HOME"); home != nullptr && home[0] != '\0')
     {
-        return std::filesystem::path("/tmp");
+        const auto caches = std::filesystem::path(home) / "Library" / "Caches";
+        return app_name.empty() ? caches : (caches / app_name);
     }
-    return std::filesystem::path("/tmp") / app_name;
+    std::error_code ec;
+    const auto temp = std::filesystem::temp_directory_path(ec);
+    const auto base = ec ? std::filesystem::path("/tmp") : temp;
+    return app_name.empty() ? base : (base / app_name);
 }
 
 namespace detail

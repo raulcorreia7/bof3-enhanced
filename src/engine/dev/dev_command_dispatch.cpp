@@ -262,7 +262,7 @@ ConsoleRegistry BuildDevCommandRegistry(DevCommandCallbacks cb)
     });
     reg.Register({
         .name = "aspect",
-        .usage = "aspect <4:3|16:9|16:10|21:9|auto>",
+        .usage = "aspect <4:3|16:9|16:10|21:9|32:9|auto>",
         .summary = "Set display aspect ratio",
         .category = "video",
         .complete = {},
@@ -271,7 +271,7 @@ ConsoleRegistry BuildDevCommandRegistry(DevCommandCallbacks cb)
         {
             if (ctx.args.size() < 2U)
             {
-                Emit(ctx, ConsoleSeverity::Error, "usage: aspect <4:3|16:9|16:10|21:9|auto>");
+                Emit(ctx, ConsoleSeverity::Error, "usage: aspect <4:3|16:9|16:10|21:9|32:9|auto>");
                 return;
             }
             const bool ok = !shared->set_aspect || shared->set_aspect(ctx.args[1]);

@@ -276,6 +276,7 @@ test("host controller bridges SharedArrayBuffer WASM memory cleanly in both SAB 
     let state = "suspended";
     const posted: Array<{ msg: WorkletControlMessage; transfer?: Transferable[] }> = [];
 
+    const noop = () => {};
     const mockCtx: AudioContextLike = {
       get state() {
         return state;
@@ -283,14 +284,14 @@ test("host controller bridges SharedArrayBuffer WASM memory cleanly in both SAB 
       sampleRate: 48000,
       destination: {},
       audioWorklet: {
-        async addModule(url: string) {
+        addModule: async (url: string) => {
           loadedUrl = url;
         },
       },
-      async resume() {
+      resume: async () => {
         state = "running";
       },
-      async close() {
+      close: async () => {
         closed = true;
       },
     };
@@ -309,8 +310,8 @@ test("host controller bridges SharedArrayBuffer WASM memory cleanly in both SAB 
           posted.push({ msg, transfer });
         },
       },
-      connect() {},
-      disconnect() {},
+      connect: noop,
+      disconnect: noop,
     };
 
     const ctrl = createEnhancedWebAudioController({
@@ -396,4 +397,47 @@ test("asserts ZERO legacy script processor node usages anywhere in web/*.ts", ()
       );
     }
   }
+});
+
+test("resumes Safari/iOS interrupted AudioContext state cleanly", async () => {
+  let state = "interrupted";
+  let resumeCalls = 0;
+  const noop = () => {};
+  const mockCtx: AudioContextLike = {
+    get state() {
+      return state;
+    },
+    sampleRate: 48000,
+    destination: {},
+    audioWorklet: {
+      addModule: async () => {},
+    },
+    resume: async () => {
+      resumeCalls += 1;
+      state = "running";
+    },
+    close: async () => {
+      state = "closed";
+    },
+  };
+  const mockNode: AudioWorkletNodeLike = {
+    port: { postMessage: noop },
+    connect: noop,
+    disconnect: noop,
+  };
+  const ctrl = createEnhancedWebAudioController({
+    sampleRate: 48000,
+    sharedRingAllowed: true,
+    createContext: () => mockCtx,
+    createNode: () => mockNode,
+  });
+  assert.equal(await ctrl.start(), true);
+  assert.equal(ctrl.isRunning(), true);
+  assert.equal(resumeCalls, 1);
+
+  state = "interrupted";
+  assert.equal(await ctrl.resume(), true);
+  assert.equal(ctrl.isRunning(), true);
+  assert.equal(resumeCalls, 2);
+  ctrl.destroy();
 });

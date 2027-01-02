@@ -95,6 +95,8 @@ class AndroidBuildTest(unittest.TestCase):
     def test_manifest_is_enhanced_with_predictive_back(self) -> None:
         manifest = (ANDROID_DIR / "AndroidManifest.xml").read_text(encoding="utf-8")
         self.assertIn('package="org.bof3.port.enhanced"', manifest)
+        self.assertIn('android:versionCode="PACKAGE_VERSION_CODE"', manifest)
+        self.assertIn('android:versionName="PACKAGE_VERSION"', manifest)
         self.assertIn('android:enableOnBackInvokedCallback="true"', manifest)
         self.assertIn("android.permission.VIBRATE", manifest)
         self.assertIn('android:icon="@mipmap/ic_launcher"', manifest)
@@ -220,6 +222,9 @@ class AndroidBuildTest(unittest.TestCase):
                 "@+id/disc_card",
                 "@+id/pick_folder_button",
                 "@+id/pick_files_button",
+                "@+id/stream_button",
+                "@+id/export_saves_button",
+                "@+id/import_mod_button",
                 "@+id/gpu_badge",
                 "@+id/renderer_vulkan_button",
                 "@+id/renderer_opengles_button",
@@ -273,6 +278,10 @@ class AndroidBuildTest(unittest.TestCase):
         self.assertIn("--renderer=", game_java)
         self.assertIn("PREF_RENDERER", game_java)
         self.assertIn("NativeDisc.primaryPath", game_java)
+        self.assertIn("httpRequest(", game_java)
+        self.assertIn("OnAudioFocusChangeListener", game_java)
+        self.assertIn("ACTION_AUDIO_BECOMING_NOISY", game_java)
+        self.assertIn("onNewIntent(", game_java)
         self.assertNotIn("opengles", game_java.lower())
         self.assertNotIn("PackInstaller", game_java)
         self.assertNotIn("AssetManager", game_java)
@@ -386,6 +395,19 @@ class AndroidBuildTest(unittest.TestCase):
             m_plat.assert_called_once_with(sdk)
             m_res.assert_called_once()
             m_dex.assert_called_once()
+
+    def test_monotonic_semver_version_code(self) -> None:
+        self.assertEqual(android_build.compute_version_code("0.17.1-dev"), 1701)
+        self.assertEqual(android_build.compute_version_code("0.18.0"), 1800)
+        self.assertEqual(android_build.compute_version_code("0.18.1"), 1801)
+        self.assertEqual(android_build.compute_version_code("1.0.0"), 10000)
+        self.assertEqual(android_build.compute_version_code("v1.2.3-rc.1"), 10203)
+        self.assertEqual(android_build.compute_version_code("0.0.0-check"), 8)
+        self.assertGreater(android_build.compute_version_code("0.17.1"), 7)
+        self.assertLess(
+            android_build.compute_version_code("0.17.1"),
+            android_build.compute_version_code("0.18.0"),
+        )
 
 
 if __name__ == "__main__":

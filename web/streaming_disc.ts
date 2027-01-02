@@ -3,6 +3,43 @@ import type { VFS } from "./archive_extractor.js";
 
 export const blockSize = 64 * 1024;
 type Read = (offset: number, length: number, cancel?: AbortSignal) => Promise<Bytes>;
+
+/**
+ * Combines two AbortSignals with a Safari <17.4 fallback when AbortSignal.any() is absent.
+ * Callers invoke dispose() once the operation settles to avoid retaining abort listeners.
+ */
+export function combineAbortSignals(
+  primary: AbortSignal,
+  secondary?: AbortSignal,
+): { signal: AbortSignal; dispose: () => void } {
+  if (!secondary) return { signal: primary, dispose: () => {} };
+  if (typeof AbortSignal !== "undefined" && typeof AbortSignal.any === "function") {
+    return { signal: AbortSignal.any([primary, secondary]), dispose: () => {} };
+  }
+  const combined = new AbortController();
+  const forward = (src: AbortSignal) => () => {
+    if (!combined.signal.aborted) combined.abort(src.reason);
+  };
+  if (primary.aborted) {
+    combined.abort(primary.reason);
+    return { signal: combined.signal, dispose: () => {} };
+  }
+  if (secondary.aborted) {
+    combined.abort(secondary.reason);
+    return { signal: combined.signal, dispose: () => {} };
+  }
+  const onPrimary = forward(primary);
+  const onSecondary = forward(secondary);
+  primary.addEventListener("abort", onPrimary, { once: true });
+  secondary.addEventListener("abort", onSecondary, { once: true });
+  return {
+    signal: combined.signal,
+    dispose: () => {
+      primary.removeEventListener("abort", onPrimary);
+      secondary.removeEventListener("abort", onSecondary);
+    },
+  };
+}
 export interface Source {
   size: number;
   read: Read;
@@ -27,6 +64,41 @@ export function httpURL(value: string, base = globalThis.location?.href) {
   return url.href;
 }
 
+async function readExactHttpRange(
+  response: Response,
+  offset: number,
+  length: number,
+  size: number,
+  etag?: string,
+): Promise<{ bytes: Bytes; etag?: string }> {
+  const end = offset + length - 1;
+  const tag = response.headers.get("ETag");
+  const declared = response.headers.get("Content-Length");
+  if (
+    response.status !== 206 ||
+    response.headers.get("Content-Range") !== `bytes ${offset}-${end}/${size}` ||
+    (etag && tag !== etag) || (declared !== null && Number(declared) !== length) || !response.body
+  ) {
+    await response.body?.cancel();
+    throw new ChangedDisc("Disc range or ETag changed");
+  }
+  const bytes = new Uint8Array(length);
+  let received = 0;
+  const reader = response.body.getReader();
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    if (received + value.length > length) {
+      await reader.cancel();
+      throw new Error("Oversized HTTP range");
+    }
+    bytes.set(value, received);
+    received += value.length;
+  }
+  if (received !== length) throw new Error("Truncated HTTP range");
+  return { bytes, etag: etag ?? tag ?? undefined };
+}
+
 export async function remote(
   url: string,
   signal: AbortSignal,
@@ -49,37 +121,15 @@ export async function remote(
       const end = offset + length - 1;
       const headers = new Headers({ Range: `bytes=${offset}-${end}` });
       if (etag && !etag.startsWith("W/")) headers.set("If-Range", etag);
-      const response = await fetch(target, {
-        ...options,
-        headers,
-        signal: cancel ? AbortSignal.any([signal, cancel]) : signal,
-      });
-      const tag = response.headers.get("ETag");
-      const declared = response.headers.get("Content-Length");
-      if (
-        response.status !== 206 ||
-        response.headers.get("Content-Range") !== `bytes ${offset}-${end}/${size}` ||
-        (etag && tag !== etag) || (declared !== null && Number(declared) !== length) || !response.body
-      ) {
-        await response.body?.cancel();
-        throw new ChangedDisc("Disc range or ETag changed");
+      const linked = combineAbortSignals(signal, cancel);
+      try {
+        const response = await fetch(target, { ...options, headers, signal: linked.signal });
+        const result = await readExactHttpRange(response, offset, length, size, etag);
+        etag = result.etag;
+        return result.bytes;
+      } finally {
+        linked.dispose();
       }
-      etag ??= tag ?? undefined;
-      const bytes = new Uint8Array(length);
-      let received = 0;
-      const reader = response.body.getReader();
-      for (;;) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        if (received + value.length > length) {
-          await reader.cancel();
-          throw new Error("Oversized HTTP range");
-        }
-        bytes.set(value, received);
-        received += value.length;
-      }
-      if (received !== length) throw new Error("Truncated HTTP range");
-      return bytes;
     },
   };
 }
@@ -116,13 +166,18 @@ export function fromPort(
   return {
     size,
     async read(offset, length, cancelSignal) {
-      const active = cancelSignal ? AbortSignal.any([signal, cancelSignal]) : signal;
-      active.throwIfAborted();
+      const linked = combineAbortSignals(signal, cancelSignal);
+      const active = linked.signal;
+      if (active.aborted) {
+        linked.dispose();
+        throw active.reason ?? new Error("Studio read cancelled");
+      }
       const requestId = crypto.randomUUID();
       return new Promise<Bytes>((resolve, reject) => {
         function cleanup() {
           port.removeEventListener("message", receive);
           active.removeEventListener("abort", cancel);
+          linked.dispose();
           clearTimeout(timer);
         }
         function cancel() {
@@ -162,13 +217,18 @@ export function fromWindow(
   return {
     size,
     async read(offset, length, cancelSignal) {
-      const active = cancelSignal ? AbortSignal.any([signal, cancelSignal]) : signal;
-      active.throwIfAborted();
+      const linked = combineAbortSignals(signal, cancelSignal);
+      const active = linked.signal;
+      if (active.aborted) {
+        linked.dispose();
+        throw active.reason ?? new Error("Studio read cancelled");
+      }
       const requestId = crypto.randomUUID();
       return new Promise<Bytes>((resolve, reject) => {
         function cleanup() {
           hostWindow.removeEventListener("message", receive);
           active.removeEventListener("abort", cancel);
+          linked.dispose();
           clearTimeout(timer);
         }
         function cancel() {

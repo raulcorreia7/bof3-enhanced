@@ -12,6 +12,14 @@ All user-visible changes to the port. The format follows
 - ZIP mods can replace menu and in-game fonts, individual icons, buttons, the cursor or the full
   font page. Mods can declare load priorities and dependencies, including collections that enable
   several installed mods together.
+- Web player now wires the off-main-thread lock-free `SharedArrayBuffer` `AudioWorklet` pipeline,
+  installable PWA manifest, `21:9` and `32:9` aspect ratios, and multi-file save backup archives
+  (`card1.mcr`, `card2.mcr`, and `.b3s` quick saves).
+- Android builds now ship both `arm64-v8a` and `x86_64` APKs with monotonic SemVer `versionCode`,
+  optional release keystore signing, native `HttpURLConnection` GET/POST networking, audio focus and
+  headset-disconnect pause/ducking, and SAF save backup export plus local `.zip`/`.pk4` mod import.
+- Desktop launcher adds WASD and left analog stick navigation, automatic fallback to remaining
+  controllers on unplug, and an `SDL_Renderer` software fallback when Vulkan is unavailable.
 
 ### Changed
 
@@ -23,8 +31,23 @@ All user-visible changes to the port. The format follows
 - Restored warm Diorama midtones and added subtle, pigment-matched light to Chrysm ore in the Dauna
   Mine, with scene-specific grading for fields and battles.
 
+- Release workflows include `sbom.spdx.json` in `SHA256SUMS.txt` with integrity verification, retire
+  the moving `nightly` tag, and clear macOS quarantine attributes in `steam/install.sh` after
+  checksum and attestation verification.
+
 ### Fixed
 
+- Safari and iOS web playback resumes from `"interrupted"` `AudioContext` states, persists IDBFS
+  saves on `visibilitychange`/`pagehide`, defers `URL.revokeObjectURL` for reliable downloads, and
+  adds `AbortSignal.any` and OPFS Dedicated Worker `createSyncAccessHandle` fallbacks.
+- Fixed swapped `16:9`/`16:10` web aspect presets, missing `32:9` web/console aspect support, and
+  retail BOF3 button labels in the web controls dialog.
+- Audio output now recovers automatically from device hotplugs, unplugged explicit devices, and
+  Steam Deck suspend/resume stream resets.
+- Apple Silicon GPUs (`Apple M*`, `Apple GPU`, `AGX`) now classify as performance APUs so 120 Hz
+  ProMotion Macs are not capped to 60 Hz, and macOS caches live in `~/Library/Caches/<app>`.
+- Fixed missing `stream_button` on Android landscape layouts and stale `Intent` handling under
+  `FLAG_ACTIVITY_SINGLE_TOP`.
 - The command line and DevRoom apply the same Diorama scene settings as the menu.
 - High refresh rate playback keeps motion evenly spaced through alternating render delays.
 - Character shadows follow ramps and shallow steps while stopping at ledges.

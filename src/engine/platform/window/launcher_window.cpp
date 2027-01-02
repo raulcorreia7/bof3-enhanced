@@ -8,18 +8,26 @@
 #include <SDL3/SDL_init.h>
 #include <SDL3/SDL_keycode.h>
 #include <SDL3/SDL_mouse.h>
+#include <SDL3/SDL_render.h>
 #include <SDL3/SDL_timer.h>
 #include <SDL3/SDL_video.h>
 
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace platform
 {
 namespace
 {
+
+constexpr std::int16_t kStickEngageThreshold = 16384;
+constexpr std::int16_t kStickReleaseThreshold = 8192;
 
 void SetSdlError(std::string* error_out, std::string_view prefix)
 {
@@ -29,7 +37,7 @@ void SetSdlError(std::string* error_out, std::string_view prefix)
     }
 }
 
-void OpenFirstGamepad(SDL_Gamepad*& gamepad)
+void OpenFirstGamepadExcluding(SDL_Gamepad*& gamepad, SDL_JoystickID excluded_id = 0U)
 {
     int count = 0;
     SDL_JoystickID* ids = SDL_GetGamepads(&count);
@@ -39,6 +47,10 @@ void OpenFirstGamepad(SDL_Gamepad*& gamepad)
     }
     for (int i = 0; i < count && gamepad == nullptr; ++i)
     {
+        if (excluded_id != 0U && ids[i] == excluded_id)
+        {
+            continue;
+        }
         gamepad = SDL_OpenGamepad(ids[i]);
     }
     SDL_free(ids);
@@ -64,6 +76,8 @@ void HandleKeyDown(const SDL_Event& event, LauncherFrameInput& input)
     {
     case SDLK_LEFT:
     case SDLK_UP:
+    case SDLK_W:
+    case SDLK_A:
         input.focus_prev = true;
         break;
     case SDLK_TAB:
@@ -78,6 +92,8 @@ void HandleKeyDown(const SDL_Event& event, LauncherFrameInput& input)
         break;
     case SDLK_RIGHT:
     case SDLK_DOWN:
+    case SDLK_S:
+    case SDLK_D:
         input.focus_next = true;
         break;
     case SDLK_RETURN:
@@ -119,6 +135,229 @@ void HandleGamepadButtonDown(const SDL_Event& event, LauncherFrameInput& input)
     }
 }
 
+struct CachedSoftTexture
+{
+    SDL_Texture* tex = nullptr;
+    const std::uint8_t* pixels = nullptr;
+    int width = 0;
+    int height = 0;
+    bool alpha8 = false;
+};
+
+[[nodiscard]] SDL_Texture* UploadSoftwareTexture(SDL_Renderer* renderer,
+                                                 const LauncherSoftTextureView& view)
+{
+    if (renderer == nullptr || view.pixels == nullptr || view.width <= 0 || view.height <= 0)
+    {
+        return nullptr;
+    }
+    SDL_Texture* tex = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ABGR8888,
+                                         SDL_TEXTUREACCESS_STATIC, view.width, view.height);
+    if (tex == nullptr)
+    {
+        return nullptr;
+    }
+    (void)SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
+    const std::size_t pixel_count =
+        static_cast<std::size_t>(view.width) * static_cast<std::size_t>(view.height);
+    if (view.alpha8)
+    {
+        std::vector<std::uint8_t> rgba(pixel_count * 4U, 255U);
+        for (std::size_t i = 0U; i < pixel_count; ++i)
+        {
+            rgba[(i * 4U) + 3U] = view.pixels[i];
+        }
+        (void)SDL_UpdateTexture(tex, nullptr, rgba.data(), view.width * 4);
+    }
+    else
+    {
+        (void)SDL_UpdateTexture(tex, nullptr, view.pixels, view.width * 4);
+    }
+    return tex;
+}
+
+void UpdateGamepadStickNav(const SDL_Event& event, int& stick_nav_dir,
+                           LauncherFrameInput& input) noexcept
+{
+    if (event.gaxis.axis != SDL_GAMEPAD_AXIS_LEFTX && event.gaxis.axis != SDL_GAMEPAD_AXIS_LEFTY)
+    {
+        return;
+    }
+    const std::int16_t value = event.gaxis.value;
+    if (stick_nav_dir == 0)
+    {
+        if (value <= -kStickEngageThreshold)
+        {
+            stick_nav_dir = -1;
+            input.focus_prev = true;
+        }
+        else if (value >= kStickEngageThreshold)
+        {
+            stick_nav_dir = 1;
+            input.focus_next = true;
+        }
+    }
+    else if (std::abs(static_cast<int>(value)) < kStickReleaseThreshold)
+    {
+        stick_nav_dir = 0;
+    }
+}
+
+struct SoftRendererState
+{
+    SDL_Renderer* renderer = nullptr;
+    std::vector<CachedSoftTexture> textures;
+    std::vector<SDL_Vertex> verts;
+    std::vector<int> indices;
+
+    [[nodiscard]] bool Open(SDL_Window* window)
+    {
+        renderer = SDL_CreateRenderer(window, nullptr);
+        if (renderer == nullptr)
+        {
+            renderer = SDL_CreateRenderer(window, "software");
+        }
+        if (renderer != nullptr)
+        {
+            (void)SDL_SetRenderVSync(renderer, 1);
+        }
+        return renderer != nullptr;
+    }
+
+    void Close()
+    {
+        for (CachedSoftTexture& item : textures)
+        {
+            if (item.tex != nullptr)
+            {
+                SDL_DestroyTexture(item.tex);
+            }
+        }
+        textures.clear();
+        if (renderer != nullptr)
+        {
+            SDL_DestroyRenderer(renderer);
+            renderer = nullptr;
+        }
+    }
+
+    void SyncTextures(std::span<const LauncherSoftTextureView> views)
+    {
+        while (textures.size() > views.size())
+        {
+            if (textures.back().tex != nullptr)
+            {
+                SDL_DestroyTexture(textures.back().tex);
+            }
+            textures.pop_back();
+        }
+        if (textures.size() < views.size())
+        {
+            textures.resize(views.size());
+        }
+        for (std::size_t i = 0U; i < views.size(); ++i)
+        {
+            const LauncherSoftTextureView& view = views[i];
+            CachedSoftTexture& slot = textures[i];
+            if (slot.tex != nullptr && slot.pixels == view.pixels && slot.width == view.width &&
+                slot.height == view.height && slot.alpha8 == view.alpha8)
+            {
+                continue;
+            }
+            if (slot.tex != nullptr)
+            {
+                SDL_DestroyTexture(slot.tex);
+            }
+            slot = CachedSoftTexture{
+                .tex = UploadSoftwareTexture(renderer, view),
+                .pixels = view.pixels,
+                .width = view.width,
+                .height = view.height,
+                .alpha8 = view.alpha8,
+            };
+        }
+    }
+
+    void Present(const LauncherSoftDrawList& draw_list, float r, float g, float b, float a)
+    {
+        if (renderer == nullptr)
+        {
+            return;
+        }
+        SyncTextures(draw_list.textures);
+        (void)SDL_SetRenderClipRect(renderer, nullptr);
+        (void)SDL_SetRenderDrawColorFloat(renderer, r, g, b, a);
+        (void)SDL_RenderClear(renderer);
+        ConvertVertices(draw_list.vertices);
+        for (const LauncherSoftCmd& cmd : draw_list.cmds)
+        {
+            SubmitCmd(draw_list, cmd);
+        }
+        (void)SDL_SetRenderClipRect(renderer, nullptr);
+        (void)SDL_RenderPresent(renderer);
+    }
+
+    void ConvertVertices(std::span<const LauncherSoftVertex> src)
+    {
+        verts.clear();
+        verts.reserve(src.size());
+        constexpr float kInvByte = 1.0F / 255.0F;
+        constexpr std::uint32_t kByteMask = 0xFFU;
+        for (const LauncherSoftVertex& v : src)
+        {
+            SDL_Vertex sv{};
+            sv.position = {v.x, v.y};
+            sv.tex_coord = {v.u, v.v};
+            sv.color = {
+                static_cast<float>(v.col & kByteMask) * kInvByte,
+                static_cast<float>((v.col >> 8U) & kByteMask) * kInvByte,
+                static_cast<float>((v.col >> 16U) & kByteMask) * kInvByte,
+                static_cast<float>((v.col >> 24U) & kByteMask) * kInvByte,
+            };
+            verts.push_back(sv);
+        }
+    }
+
+    void SubmitCmd(const LauncherSoftDrawList& draw_list, const LauncherSoftCmd& cmd)
+    {
+        if (cmd.elem_count == 0U || cmd.idx_offset + cmd.elem_count > draw_list.indices.size() ||
+            cmd.vtx_offset >= verts.size())
+        {
+            return;
+        }
+        if (cmd.clip_w > 0.0F && cmd.clip_h > 0.0F)
+        {
+            const SDL_Rect clip{
+                static_cast<int>(std::floor(cmd.clip_x)),
+                static_cast<int>(std::floor(cmd.clip_y)),
+                static_cast<int>(std::ceil(cmd.clip_w)),
+                static_cast<int>(std::ceil(cmd.clip_h)),
+            };
+            (void)SDL_SetRenderClipRect(renderer, &clip);
+        }
+        else
+        {
+            (void)SDL_SetRenderClipRect(renderer, nullptr);
+        }
+        SDL_Texture* tex = nullptr;
+        if (cmd.texture_index >= 0 && static_cast<std::size_t>(cmd.texture_index) < textures.size())
+        {
+            tex = textures[static_cast<std::size_t>(cmd.texture_index)].tex;
+        }
+        indices.clear();
+        indices.reserve(cmd.elem_count);
+        const std::size_t max_vtx = verts.size() - cmd.vtx_offset;
+        for (std::uint32_t i = 0U; i < cmd.elem_count; ++i)
+        {
+            const std::uint32_t idx = draw_list.indices[cmd.idx_offset + i];
+            indices.push_back(idx < max_vtx ? static_cast<int>(idx) : 0);
+        }
+        (void)SDL_RenderGeometry(renderer, tex, verts.data() + cmd.vtx_offset,
+                                 static_cast<int>(max_vtx), indices.data(),
+                                 static_cast<int>(indices.size()));
+    }
+};
+
 class SdlLauncherWindow final : public ILauncherWindow
 {
 public:
@@ -146,27 +385,34 @@ public:
             return false;
         }
         m_device = gfx::CreateVulkanGpuDevice(false);
-        if (m_device == nullptr)
+        if (m_device != nullptr && SDL_ClaimWindowForGPUDevice(m_device, m_window))
         {
-            SetSdlError(error_out, "Could not start graphics for the update window: ");
-            Close();
-            return false;
+            (void)SDL_SetGPUSwapchainParameters(
+                m_device, m_window, SDL_GPU_SWAPCHAINCOMPOSITION_SDR, SDL_GPU_PRESENTMODE_VSYNC);
         }
-        if (!SDL_ClaimWindowForGPUDevice(m_device, m_window))
+        else
         {
-            SetSdlError(error_out, "Could not prepare the update window: ");
-            Close();
-            return false;
+            if (m_device != nullptr)
+            {
+                SDL_DestroyGPUDevice(m_device);
+                m_device = nullptr;
+            }
+            if (!m_soft.Open(m_window))
+            {
+                SetSdlError(error_out, "Could not start graphics for the update window: ");
+                Close();
+                return false;
+            }
         }
-        (void)SDL_SetGPUSwapchainParameters(m_device, m_window, SDL_GPU_SWAPCHAINCOMPOSITION_SDR,
-                                            SDL_GPU_PRESENTMODE_VSYNC);
-        OpenFirstGamepad(m_gamepad);
+        OpenFirstGamepadExcluding(m_gamepad);
         return true;
     }
 
     void Close() override
     {
         CloseGamepad(m_gamepad);
+        m_stick_nav_dir = 0;
+        m_soft.Close();
         if (m_device != nullptr)
         {
             if (m_window != nullptr)
@@ -185,6 +431,11 @@ public:
     }
 
     [[nodiscard]] bool IsOpen() const noexcept override { return m_window != nullptr; }
+
+    [[nodiscard]] bool UsesSoftwareFallback() const noexcept override
+    {
+        return m_device == nullptr && m_soft.renderer != nullptr;
+    }
 
     [[nodiscard]] WindowHandle Window() const noexcept override { return WindowHandle{m_window}; }
 
@@ -247,7 +498,13 @@ public:
                 event.gdevice.which == SDL_GetJoystickID(SDL_GetGamepadJoystick(m_gamepad)))
             {
                 CloseGamepad(m_gamepad);
+                m_stick_nav_dir = 0;
+                OpenFirstGamepadExcluding(m_gamepad, event.gdevice.which);
             }
+        }
+        else if (event.type == SDL_EVENT_GAMEPAD_AXIS_MOTION)
+        {
+            UpdateGamepadStickNav(event, m_stick_nav_dir, input);
         }
         else
         {
@@ -277,6 +534,7 @@ public:
             case SDL_EVENT_GAMEPAD_ADDED:
             case SDL_EVENT_GAMEPAD_REMOVED:
             case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+            case SDL_EVENT_GAMEPAD_AXIS_MOTION:
                 DispatchGamepadEvent(event, input);
                 break;
             default:
@@ -341,14 +599,22 @@ public:
         }
     }
 
+    void PresentSoftwareFrame(const LauncherSoftDrawList& draw_list, float r, float g, float b,
+                              float a) override
+    {
+        m_soft.Present(draw_list, r, g, b, a);
+    }
+
     void DelayFrameNs(std::uint64_t ns) const override { SDL_DelayNS(ns); }
 
 private:
     SDL_Window* m_window = nullptr;
     SDL_GPUDevice* m_device = nullptr;
+    SoftRendererState m_soft;
     SDL_Gamepad* m_gamepad = nullptr;
     float m_mouse_x = -1.0F;
     float m_mouse_y = -1.0F;
+    int m_stick_nav_dir = 0;
     bool m_mouse_moved = false;
     bool m_mouse_pressed = false;
 };

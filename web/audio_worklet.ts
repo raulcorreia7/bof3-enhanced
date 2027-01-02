@@ -109,6 +109,10 @@ type AudioWorkletNodeCtor = new (
   options?: unknown,
 ) => AudioWorkletNodeLike;
 
+function isAudioContextPaused(ctx: AudioContextLike | null): boolean {
+  return Boolean(ctx && (ctx.state === "suspended" || ctx.state === "interrupted"));
+}
+
 function defaultCreateAudioContext(sampleRate: number): AudioContextLike | null {
   const g = globalThis as unknown as {
     AudioContext?: AudioContextCtor;
@@ -232,9 +236,9 @@ class EnhancedWebAudioControllerImpl implements EnhancedWebAudioController {
   async resume(): Promise<boolean> {
     if (this.destroyed) return false;
     if (!this.ready) return this.start();
-    if (this.ctx && this.ctx.state === "suspended") {
+    if (isAudioContextPaused(this.ctx)) {
       try {
-        await this.ctx.resume();
+        await this.ctx!.resume();
       } catch {
         return false;
       }
@@ -245,8 +249,8 @@ class EnhancedWebAudioControllerImpl implements EnhancedWebAudioController {
   setPaused(nextPaused: boolean): void {
     this.paused = nextPaused;
     this.syncControl({ type: "pause", paused: nextPaused });
-    if (!nextPaused && this.ctx && this.ctx.state === "suspended") {
-      void this.ctx.resume().catch(() => undefined);
+    if (!nextPaused && isAudioContextPaused(this.ctx)) {
+      void this.ctx!.resume().catch(() => undefined);
     }
   }
 
@@ -471,7 +475,7 @@ class EnhancedWebAudioControllerImpl implements EnhancedWebAudioController {
       this.syncControl({ type: "mute", muted: this.muted });
       this.options.onSampleRateReady?.(actualSampleRate);
       this.enableModuleWorklet(this.boundModule);
-      if (audioCtx.state === "suspended") {
+      if (isAudioContextPaused(audioCtx)) {
         await audioCtx.resume().catch(() => undefined);
       }
       return true;

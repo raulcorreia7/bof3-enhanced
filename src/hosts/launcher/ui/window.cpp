@@ -14,6 +14,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace runtime
 {
@@ -27,6 +28,40 @@ constexpr float kClearR = 0.035F;
 constexpr float kClearG = 0.042F;
 constexpr float kClearB = 0.052F;
 constexpr float kClearA = 1.0F;
+
+void PresentSoftwareDrawData(platform::ILauncherWindow& window, ui::Backend& backend)
+{
+    const ui::DrawFrameData frame_data = backend.CaptureDrawData();
+    std::vector<platform::LauncherSoftTextureView> textures;
+    textures.reserve(frame_data.textures.size());
+    for (const ui::CPUTextureView& tex : frame_data.textures)
+    {
+        textures.push_back(
+            {.pixels = tex.pixels, .width = tex.width, .height = tex.height, .alpha8 = tex.alpha8});
+    }
+    std::vector<platform::LauncherSoftVertex> verts;
+    verts.reserve(frame_data.vertices.size());
+    for (const ui::DrawVertex& v : frame_data.vertices)
+    {
+        verts.push_back({.x = v.x, .y = v.y, .u = v.u, .v = v.v, .col = v.col});
+    }
+    std::vector<platform::LauncherSoftCmd> cmds;
+    cmds.reserve(frame_data.cmds.size());
+    for (const ui::DrawCommand& cmd : frame_data.cmds)
+    {
+        cmds.push_back({.clip_x = cmd.clip.x0,
+                        .clip_y = cmd.clip.y0,
+                        .clip_w = cmd.clip.W(),
+                        .clip_h = cmd.clip.H(),
+                        .elem_count = cmd.elem_count,
+                        .idx_offset = cmd.idx_offset,
+                        .vtx_offset = cmd.vtx_offset,
+                        .texture_index = cmd.texture_index});
+    }
+    window.PresentSoftwareFrame(
+        {.textures = textures, .vertices = verts, .indices = frame_data.indices, .cmds = cmds},
+        kClearR, kClearG, kClearB, kClearA);
+}
 
 } // namespace
 
@@ -50,7 +85,11 @@ bool Window::Open(std::string_view title, std::string* error_out)
         return false;
     }
     m_backend = std::make_unique<ui::Backend>(nullptr);
-    if (!m_backend->InitGPU(m_window->Window(), m_window->Device(), m_window->SwapchainFormat()))
+    const bool ready = m_window->UsesSoftwareFallback()
+                           ? m_backend->InitHeadless()
+                           : m_backend->InitGPU(m_window->Window(), m_window->Device(),
+                                                m_window->SwapchainFormat());
+    if (!ready)
     {
         if (error_out != nullptr)
         {
@@ -117,6 +156,13 @@ void Window::Draw(const std::function<void(const ui::Canvas&, const ui::UIFrame&
     const ui::Canvas canvas(m_backend.get(), frame);
     draw(canvas, frame);
     m_backend->EndFrame();
+
+    if (m_window->UsesSoftwareFallback())
+    {
+        PresentSoftwareDrawData(*m_window, *m_backend);
+        m_window->DelayFrameNs(kFrameDelayNs);
+        return;
+    }
 
     const platform::CommandBufferHandle cmd = m_window->BeginFrame();
     if (!cmd)

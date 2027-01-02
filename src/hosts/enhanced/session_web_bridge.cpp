@@ -7,6 +7,7 @@
 #include "engine/diagnostics/metrics.h"
 #include "engine/platform/os/os.h"
 #include "engine/platform/video/video.h"
+#include "engine/platform/video/widescreen.h"
 #include "engine/platform/window/host.h"
 #include "engine/runtime/machine.h"
 #include "engine/settings/settings_table.h"
@@ -249,27 +250,32 @@ void WebSetAspect(const char* aspect_cstr)
     if (aspect == "4:3" || aspect == "off")
     {
         app->settings.aspect_mode = static_cast<int>(platform::gfx::AspectMode::Fit);
-        app->settings.widescreen_mode = 0;
-    }
-    else if (aspect == "16:9")
-    {
-        app->settings.aspect_mode = static_cast<int>(platform::gfx::AspectMode::Fit);
-        app->settings.widescreen_mode = 2;
+        app->settings.widescreen_mode = platform::gfx::kWidescreenModeOff;
     }
     else if (aspect == "16:10")
     {
         app->settings.aspect_mode = static_cast<int>(platform::gfx::AspectMode::Fit);
-        app->settings.widescreen_mode = 3;
+        app->settings.widescreen_mode = platform::gfx::kWidescreenMode16x10;
+    }
+    else if (aspect == "16:9")
+    {
+        app->settings.aspect_mode = static_cast<int>(platform::gfx::AspectMode::Fit);
+        app->settings.widescreen_mode = platform::gfx::kWidescreenMode16x9;
     }
     else if (aspect == "21:9")
     {
         app->settings.aspect_mode = static_cast<int>(platform::gfx::AspectMode::Fit);
-        app->settings.widescreen_mode = 4;
+        app->settings.widescreen_mode = platform::gfx::kWidescreenMode21x9;
+    }
+    else if (aspect == "32:9")
+    {
+        app->settings.aspect_mode = static_cast<int>(platform::gfx::AspectMode::Fit);
+        app->settings.widescreen_mode = platform::gfx::kWidescreenMode32x9;
     }
     else if (aspect == "auto")
     {
         app->settings.aspect_mode = static_cast<int>(platform::gfx::AspectMode::Fit);
-        app->settings.widescreen_mode = 1;
+        app->settings.widescreen_mode = platform::gfx::kWidescreenModeAuto;
     }
     else
     {

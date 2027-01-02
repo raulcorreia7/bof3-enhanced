@@ -37,6 +37,7 @@ bof3_add_library(
         video/sdl/vulkan_device.cpp
     HEADERS
         audio/audio_out.h
+        audio/audio_platform_hooks.h
         audio/null_audio.h
         window/bundled_packs.h
         window/frame_pacer.h
@@ -54,14 +55,25 @@ if(ANDROID)
     target_sources(
         host_io
         PRIVATE
+            android/audio_focus.cpp
             android/bundled_packs.cpp
             android/host_os.cpp
             android/shared_library.cpp
+    )
+elseif(EMSCRIPTEN)
+    target_sources(
+        host_io
+        PRIVATE
+            desktop/bundled_packs.cpp
+            desktop/host_os.cpp
+            desktop/shared_library.cpp
+            wasm/web_audio_bridge.cpp
     )
 else()
     target_sources(
         host_io
         PRIVATE
+            desktop/audio_hooks.cpp
             desktop/bundled_packs.cpp
             desktop/host_os.cpp
             desktop/shared_library.cpp
@@ -85,10 +97,12 @@ if(BOF3_ENHANCED)
         target_link_libraries(net_http PRIVATE winhttp)
     elseif(EMSCRIPTEN)
         target_sources(net_http PRIVATE wasm/http_fetch.cpp)
+    elseif(ANDROID)
+        target_sources(net_http PRIVATE android/http_stream.cpp)
     else()
         target_sources(net_http PRIVATE posix/curl_process.cpp posix/http_curl_cli.cpp)
         set(_bof3_use_libcurl FALSE)
-        if(BOF3_USE_LIBCURL AND NOT ANDROID AND NOT EMSCRIPTEN)
+        if(BOF3_USE_LIBCURL)
             find_package(CURL QUIET)
             if(CURL_FOUND)
                 set(_bof3_use_libcurl TRUE)
@@ -96,12 +110,8 @@ if(BOF3_ENHANCED)
                 target_link_libraries(net_http PRIVATE CURL::libcurl)
             endif()
         endif()
-        if(ANDROID)
-            target_sources(net_http PRIVATE android/http_stream.cpp)
-        elseif(NOT _bof3_use_libcurl)
-            target_compile_definitions(net_http PRIVATE ENGINE_STREAM_CURL_CLI=1)
-        endif()
         if(NOT _bof3_use_libcurl)
+            target_compile_definitions(net_http PRIVATE ENGINE_STREAM_CURL_CLI=1)
             target_sources(net_http PRIVATE posix/http_post_curl_cli.cpp)
         endif()
     endif()

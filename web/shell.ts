@@ -9,6 +9,7 @@ import {
   type Runtime,
 } from "./studio.js";
 import {
+  buildStoreZip,
   checkOpfsQuota,
   clearDiscFileHandles,
   clearDiscFolderHandle,
@@ -35,6 +36,7 @@ import {
   describeQuickSaveResult,
   formatQuickSlotOption,
 } from "./touch_pad.js";
+import { createEnhancedWebAudioController } from "./audio_worklet.js";
 
 interface DiscEntry {
   file: File;
@@ -55,7 +57,8 @@ declare global {
   const MODS_DIR = "/mods";
   const CATALOGS_DIR = "/catalogs";
   const ACCEPTED_DISC_EXT = [".7z", ".zip", ".cue", ".bin", ".img", ".raw", ".iso", ".bfs"];
-  const ACCEPTED_SAVE_EXT = [".mcr", ".mcd", ".srm", ".bof3save"];
+  const ACCEPTED_SAVE_EXT = [".mcr", ".mcd", ".srm", ".b3s", ".bof3save"];
+  const REVOKE_OBJECT_URL_DELAY_MS = 60_000;
   const engine = document.querySelector<HTMLTemplateElement>("#engine")!.content.querySelector(
     "script",
   )!;
@@ -65,14 +68,38 @@ declare global {
   }
 
   const cache = new BlockCache();
+  const workletAudio = createEnhancedWebAudioController({
+    processorUrl: "./audio_worklet_processor.js",
+  });
   let telemetryTimer: number | undefined;
+  let audioPumpRaf: number | undefined;
   let toastTimer: number | undefined;
+  let wasPlayingBeforeHide = false;
   const controller = new AbortController();
   window.addEventListener("pagehide", (event) => {
+    syncSavesToIndexedDb();
     if (!event.persisted) {
       clearInterval(telemetryTimer);
+      if (audioPumpRaf !== undefined) cancelAnimationFrame(audioPumpRaf);
+      audioPumpRaf = undefined;
+      workletAudio.destroy();
       controller.abort();
       cache.close();
+    }
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") {
+      syncSavesToIndexedDb();
+      wasPlayingBeforeHide = engineStarted && !isPaused;
+      if (wasPlayingBeforeHide) {
+        workletAudio.setPaused(true);
+      }
+    } else if (document.visibilityState === "visible") {
+      if (wasPlayingBeforeHide && engineStarted && !isPaused) {
+        workletAudio.setPaused(false);
+        void resumeWebAudio();
+      }
+      wasPlayingBeforeHide = false;
     }
   });
 
@@ -388,10 +415,21 @@ declare global {
     barRevealBtnEl?.setAttribute("aria-expanded", revealed || barPinned ? "true" : "false");
   }
 
+  function startAudioWorkletPump() {
+    if (audioPumpRaf !== undefined) return;
+    const step = () => {
+      if (engineStarted && window.Module && workletAudio.isReady()) {
+        workletAudio.pumpFromModule(window.Module);
+      }
+      audioPumpRaf = requestAnimationFrame(step);
+    };
+    audioPumpRaf = requestAnimationFrame(step);
+  }
+
   function updateAudioUnlockIndicator() {
     if (!audioUnlockBtnEl) return;
     const ctx = window.Module?.SDL3?.audioContext;
-    const running = Boolean(ctx && ctx.state === "running");
+    const running = workletAudio.isRunning() || Boolean(ctx && ctx.state === "running");
     if (running) {
       audioArmed = false;
       audioUnlockBtnEl.textContent = "Audio On";
@@ -405,19 +443,32 @@ declare global {
     }
   }
 
+  async function resumeWorkletAudio(): Promise<"running" | "suspended" | null> {
+    if (window.Module) workletAudio.bindModule(window.Module);
+    const workletOk = workletAudio.isReady()
+      ? await workletAudio.resume()
+      : await workletAudio.start();
+    if (!workletOk) return null;
+    workletAudio.setMuted(isMuted);
+    workletAudio.setPaused(isPaused);
+    if (window.Module) workletAudio.bindModule(window.Module);
+    startAudioWorkletPump();
+    updateAudioUnlockIndicator();
+    return workletAudio.isRunning() ? "running" : "suspended";
+  }
+
   async function resumeWebAudio(): Promise<"running" | "suspended" | "uninitialized"> {
     try {
+      const workletState = await resumeWorkletAudio();
+      if (workletState) return workletState;
       const ctx = window.Module?.SDL3?.audioContext;
       if (!ctx) {
         updateAudioUnlockIndicator();
         return "uninitialized";
       }
-      const wasSuspended = ctx.state === "suspended";
-      if (wasSuspended && typeof ctx.resume === "function") {
-        await ctx.resume();
-      }
-      const stateAfter: string = ctx.state;
-      if (wasSuspended && stateAfter === "running") {
+      const needsResume = ctx.state === "suspended" || (ctx.state as string) === "interrupted";
+      if (needsResume && typeof ctx.resume === "function") await ctx.resume();
+      if (needsResume && (ctx.state as string) === "running") {
         window.Module?._engine_web_set_muted?.(muteBtnEl?.classList.contains("active") ? 1 : 0);
       }
       updateAudioUnlockIndicator();
@@ -442,9 +493,18 @@ declare global {
   }
 
   function applyAspectClass(aspect: string) {
-    canvasWrapEl.classList.remove("aspect-4-3", "aspect-16-9", "aspect-16-10", "aspect-auto");
+    canvasWrapEl.classList.remove(
+      "aspect-4-3",
+      "aspect-16-9",
+      "aspect-16-10",
+      "aspect-21-9",
+      "aspect-32-9",
+      "aspect-auto",
+    );
     if (aspect === "16:9") canvasWrapEl.classList.add("aspect-16-9");
     else if (aspect === "16:10") canvasWrapEl.classList.add("aspect-16-10");
+    else if (aspect === "21:9") canvasWrapEl.classList.add("aspect-21-9");
+    else if (aspect === "32:9") canvasWrapEl.classList.add("aspect-32-9");
     else if (aspect === "auto") canvasWrapEl.classList.add("aspect-auto");
     else canvasWrapEl.classList.add("aspect-4-3");
   }
@@ -1406,6 +1466,27 @@ declare global {
     flushSaves();
   }
 
+  function triggerDeferredDownload(blob: Blob, filename: string) {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), REVOKE_OBJECT_URL_DELAY_MS);
+  }
+
+  function collectSaveEntries(names: string[]): { name: string; data: Uint8Array }[] {
+    const entries: { name: string; data: Uint8Array }[] = [];
+    for (const name of names) {
+      try {
+        entries.push({ name, data: window.Module!.FS!.readFile(saveDir + "/" + name) });
+      } catch (err) {
+        appendLog("Skipping unreadable save " + name + ": " + err);
+      }
+    }
+    return entries;
+  }
+
   function exportSaveFile() {
     if (!runtimeReady || !window.Module || !window.Module.FS) {
       showToast("Runtime filesystem is not ready yet");
@@ -1413,26 +1494,32 @@ declare global {
     }
     let candidates: string[] = [];
     try {
-      candidates = window.Module.FS.readdir(saveDir).filter((name) =>
-        hasExtension(name, ACCEPTED_SAVE_EXT)
-      );
+      candidates = window.Module.FS.readdir(saveDir)
+        .filter((name) => hasExtension(name, ACCEPTED_SAVE_EXT))
+        .sort();
     } catch (err) {
       appendLog("Cannot read " + saveDir + ": " + err);
       return;
     }
-    const chosen = candidates.includes(defaultCard) ? defaultCard : candidates[0];
-    if (!chosen) {
+    if (candidates.length === 0) {
       showToast("No save files found in " + saveDir);
       return;
     }
-    const bytes = window.Module.FS.readFile(saveDir + "/" + chosen);
-    const url = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = chosen;
-    link.click();
-    URL.revokeObjectURL(url);
-    showToast("Exported " + chosen);
+    if (candidates.length === 1) {
+      const chosen = candidates[0];
+      const bytes = window.Module.FS.readFile(saveDir + "/" + chosen);
+      triggerDeferredDownload(new Blob([bytes], { type: "application/octet-stream" }), chosen);
+      showToast("Exported " + chosen);
+      return;
+    }
+    const entries = collectSaveEntries(candidates);
+    if (entries.length === 0) {
+      showToast("No readable save files found in " + saveDir);
+      return;
+    }
+    const archive = buildStoreZip(entries);
+    triggerDeferredDownload(new Blob([archive], { type: "application/zip" }), "bof3-saves.zip");
+    showToast(`Exported ${entries.length} save files (bof3-saves.zip)`);
   }
 
   // Initialize Emscripten Module
@@ -1446,6 +1533,7 @@ declare global {
       preRun: [mountIDBFS],
       onRuntimeInitialized: () => {
         runtimeReady = true;
+        workletAudio.bindModule(window.Module);
         resolveRuntimeReady();
         void applySourcesConfig();
         if (pendingLaunchMount) void launchEngine(pendingLaunchMount);
@@ -1631,6 +1719,7 @@ declare global {
     if (!engineStarted) return;
     isPaused = !isPaused;
     syncTouchPad();
+    workletAudio.setPaused(isPaused);
     window.Module?._engine_web_set_paused?.(isPaused ? 1 : 0);
     playPauseBtnEl.textContent = isPaused ? "Resume" : "Pause";
     playPauseBtnEl.classList.toggle("active", isPaused);
@@ -1677,6 +1766,8 @@ declare global {
       playPauseBtnEl.textContent = "Pause";
       playPauseBtnEl.classList.remove("active");
     }
+    workletAudio.setPaused(false);
+    workletAudio.reset();
     window.Module?._engine_web_set_paused?.(0);
     window.Module?._engine_web_reset?.();
     showToast("Game reset");
@@ -1710,6 +1801,7 @@ declare global {
 
   muteBtnEl?.addEventListener("click", () => {
     isMuted = !isMuted;
+    workletAudio.setMuted(isMuted);
     window.Module?._engine_web_set_muted?.(isMuted ? 1 : 0);
     muteBtnEl.textContent = isMuted ? "Unmute" : "Mute";
     muteBtnEl.classList.toggle("active", isMuted);
@@ -1735,12 +1827,7 @@ declare global {
         showToast("Screenshot unavailable");
         return;
       }
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = "bof3-screenshot-" + Date.now() + ".png";
-      link.click();
-      URL.revokeObjectURL(url);
+      triggerDeferredDownload(blob, "bof3-screenshot-" + Date.now() + ".png");
       showToast("Saved PNG screenshot");
     });
   });
