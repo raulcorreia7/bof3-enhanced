@@ -871,7 +871,7 @@ void AppendSceneEmitterRules(LightMaskModUbo& mod, std::size_t out_count,
 LightMaskModUbo BuildLightMaskModUbo(const FieldEnvironment& field,
                                      std::span<const RenderVRAMLightRule> rules)
 {
-    LightMaskModUbo mod{.floors = BuildSpriteFloorUbo(field)};
+    LightMaskModUbo mod{};
     const auto& present = ActiveGPU().present;
     const bool has_overrides = present.render_overrides_any;
     const bool battle = IsBattleRegion(field.region);

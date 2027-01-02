@@ -340,6 +340,22 @@ bool NativeLampIsLit(const GPUContext& gpu, const GPUVertex& v, FixtureKind kind
     return false;
 }
 
+// Batch indices order both streams. A run can cover several fixture
+// faces, and a missing sprite extension can leave a gap between runs.
+const BatchTexRun* FixtureMask(std::span<const BatchTexRun>& runs, std::uint32_t index) noexcept
+{
+    while (!runs.empty() && runs.front().first_index + runs.front().index_count <= index)
+    {
+        runs = runs.subspan(1);
+    }
+    if (runs.empty())
+    {
+        return nullptr;
+    }
+    const auto& run = runs.front();
+    return run.first_index <= index && !run.emission.empty() ? &run : nullptr;
+}
+
 // Read exactly the native texels addressed by the light-mask pass. A sheet can
 // hold several lamps and unused bright padding. STP is independent of emission.
 bool ApplyFixtureEmission(ProjectedFixture& source, const GPUVertex& v, const BatchTexRun& run)
@@ -1113,19 +1129,11 @@ void CollectFixtures(GPUContext& gpu, std::span<const RenderVRAMLightRule> rules
 {
     auto& batch = gpu.batch;
     auto& page = gpu.present.pages[DisplayPageIndex(batch.scissor.y)];
-    const auto runs = batch.ActiveTexRuns();
+    auto runs = batch.ActiveTexRuns();
     for (const auto& source : batch.fixtures)
     {
         // A replacement owns its texels before VRAM rules, just as in light_mask.
-        const auto mask =
-            std::ranges::find_if(runs,
-                                 [&](const BatchTexRun& run)
-                                 {
-                                     return !run.emission.empty() &&
-                                            source.first_index >= run.first_index &&
-                                            source.first_index - run.first_index < run.index_count;
-                                 });
-        if (mask != runs.end())
+        if (const auto* mask = FixtureMask(runs, source.first_index))
         {
             if (source.first_index < batch.index_count)
             {

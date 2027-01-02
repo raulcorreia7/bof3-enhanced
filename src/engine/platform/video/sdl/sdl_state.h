@@ -219,19 +219,6 @@ struct VertexUbo
     float mask_pixels_per_unit = 0.0F;
 };
 
-struct FragUbo
-{
-    std::uint32_t set_mask = 0;
-    std::uint32_t check_mask = 0;
-    std::uint32_t flags = 0;
-    std::uint32_t dither_scale = 1;
-    std::int32_t tex_origin_u = 0;
-    std::int32_t tex_origin_v = 0;
-    std::int32_t tex_width = 0;
-    std::int32_t tex_height = 0;
-    GlowColors brightmap_keys = {-1, -1, -1, -1};
-};
-
 struct ClearUbo
 {
     float target_width = 0.0F;

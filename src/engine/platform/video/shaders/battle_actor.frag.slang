@@ -4,7 +4,6 @@ import scene_surface;
 struct BattleActorUboData
 {
     float4 roleInfo;
-    SpriteFloorData floors;
 };
 
 [[vk::binding(1, 3)]] ConstantBuffer<BattleActorUboData> battleActorUbo;
@@ -16,7 +15,7 @@ float4 main(PsxVertOut v, float4 pixel : SV_Position) : SV_Target0
     if (v.textureMode == 0u || semiTransparentTag(v.vertexColor.a))
         discard;
     // A rider's support cannot also reveal its own sprite as a hidden enemy.
-    if (spriteFloor(battleActorUbo.floors, pixel.xy, v.vInvViewDepth) > 0.0)
+    if (spriteFloor(fragUbo.floors, pixel.xy, v.vInvViewDepth) > 0.0)
         discard;
     int2 resolved = int2(resolveTexelAt(v, int2(floor(resolveAuxStableUV(v)))));
     float4 texel = spriteArt() ? spriteTexel(v, resolved) : fetchResolvedTexel(v, resolved);
