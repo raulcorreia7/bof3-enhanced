@@ -2044,7 +2044,8 @@ void PopulateSyntheticEmitterRules(FieldEnvironment& env)
     {
         PushSyntheticRule(env, 0x1B, 0x78C6,
                           SceneRuleFlagFieldOnly | SceneRuleFlagRequireSemi |
-                              SceneRuleFlagGlintSuppress | SceneRuleFlagPageMaskLow5,
+                              SceneRuleFlagGlintSuppress | SceneRuleFlagWaterSheet |
+                              SceneRuleFlagPageMaskLow5,
                           SceneRuleChromaDirect, 96, 16, 191, 63, 0.0F, 0.0F, 0.0F, 0.0F);
         PushSyntheticRule(env, 0x3B, 0x78C5,
                           SceneRuleFlagFieldOnly | SceneRuleFlagRequireSemi |
@@ -2546,6 +2547,17 @@ void TestEffectLighting()
     CHECK(reflection(SceneBattle, true, 96) > base);
     CHECK(reflection(SceneOutdoorBattle, true, 96) > base);
 
+    // A non-blue sheet over a dry biome ripples only inside its own mask.
+    const auto river = [&] { return raised_cell(SceneRoad, true, 96, 16, 3, 112); };
+    const auto dry = river();
+    platform::gfx::SetFieldEffects({.water_effects = 2});
+    CHECK(river() > dry);
+    CHECK(reflection(SceneRoad, true, 96) == base);
+    platform::gfx::SetRenderAtmosphereOverride({.water_effects = false});
+    CHECK(river() == dry);
+    platform::gfx::ClearRenderAtmosphereOverride();
+    platform::gfx::SetFieldEffects({});
+
     // A fire emitting radiance reserves additive headroom. Spell and
     // unraised cells that reuse the same pixels retain the native blend.
     const auto core = [&](SceneEnvironment region, bool raised)
@@ -2575,7 +2587,7 @@ void TestEffectLighting()
     // floor tiles. A shared texture on a different stage remains ordinary paint.
     alignas(std::uint32_t) std::array<std::uint16_t, 16U * 8U> crystal{};
     constexpr std::uint16_t kTwoIndexedTexels = 0x0101U;
-    constexpr std::uint16_t kVioletCrystal = 0x7E10U;
+    constexpr std::uint16_t kVioletCrystal = Rgb5551(14, 10, 23);
     crystal.fill(kTwoIndexedTexels);
     alignas(std::uint32_t) std::array<std::uint16_t, 256> colours{0U, kVioletCrystal};
     RECT bed{448, 256 + 112, 8, 16};
@@ -2584,7 +2596,7 @@ void TestEffectLighting()
     LoadImage(&seam_palette, reinterpret_cast<std::uint32_t*>(colours.data()));
     DrawSync(0);
     const auto seam =
-        [](SceneEnvironment region, bool chrysm, std::uint16_t atlas = SceneAtlasCommon)
+        [](SceneEnvironment region, bool chrysm, std::uint16_t atlas = SceneAtlasCommon, int x = 99)
     {
         g_field_environment.region = region;
         g_field_environment.light_atlas = atlas;
@@ -2601,9 +2613,30 @@ void TestEffectLighting()
         sprite->clut = GetClut(0, 488);
         DrawLightScene(false, 100, 0, {}, {sprite, GetTPage(1, 0, 448, 256)});
         const auto image = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
-        const std::size_t idx = GridIdx(99, 104, kSwapBufferWidth) * 3U;
+        const std::size_t idx = GridIdx(x, 104, kSwapBufferWidth) * 3U;
         return std::array<std::uint8_t, 3>{image.at(idx), image.at(idx + 1U), image.at(idx + 2U)};
     };
+    platform::gfx::SetSceneLighting(0, 0);
+    const auto [r0, g0, b0] = seam(SceneMine, true, SceneAtlasCommon, 106);
+    // A nearby cyan light may brighten the facet without shifting the original hue.
+    platform::gfx::SetFieldEffects({.depth_fog = 2});
+    const auto lamp_id =
+        platform::gfx::UpsertRenderDynamicLight({.x = 106, .y = 104, .color_rgb = 0x0080FFU});
+    for (bool details : {false, true})
+    {
+        platform::gfx::SetSceneLighting(2, 2,
+                                        {.radiance_all_lighting = true,
+                                         .pbr_shading = 2,
+                                         .modern_lighting = true,
+                                         .diorama_details = details});
+        const auto [r, g, b] = seam(SceneMine, true, SceneAtlasCommon, 106);
+        CAPTURE(details);
+        CHECK(b > b0);
+        CHECK(60 * std::abs((r - g) * (b0 - g0) - (r0 - g0) * (b - g)) <= 2 * (b - g) * (b0 - g0));
+    }
+    CHECK(platform::gfx::RemoveRenderDynamicLight(lamp_id));
+    platform::gfx::SetFieldEffects({});
+    platform::gfx::SetSceneLighting(2, 0, {.diorama_details = true});
     const auto plain = seam(SceneMine, false);
     const auto mine_chrysm = seam(SceneMine, true);
     // Broken Chrysm bed emits hue-locked violet glow (delta R > G && delta B > G, zero cyan shift).
@@ -3140,6 +3173,33 @@ void TestRestoredLighting()
     CHECK(platform::gfx::RestoreVRAMAndGPUSnapshot(vram, gpu));
     platform::gfx::HostVideo().RestoreScene(restored);
     CHECK(CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight) == loaded);
+    // Interactive presentation must relight the very first restored frame too.
+    auto& headless = platform::gfx::detail::ActiveGPU().res.headless_mode;
+    const bool saved = headless;
+    headless = false;
+    CHECK(platform::gfx::RestoreVRAMAndGPUSnapshot(vram, gpu));
+    platform::gfx::HostVideo().RestoreScene(restored);
+    const auto first = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    headless = saved;
+    CHECK(std::ranges::equal(first, lit, [](int a, int b) { return std::abs(a - b) <= 1; }));
+    // The compressed view can restore caster anchors before the next draw.
+    // A previous-format cache has no such tail and must clear a newer pose.
+    auto& page = platform::gfx::detail::ActiveGPU().present.pages[0];
+    page.environment.camera.world_from_view[2][1] = 0.8660254F;
+    page.environment.camera.world_from_view[2][2] = 0.5F;
+    page.casters[0] = {.foot = {186.25F, 115.5F, 4500.0F}, .half_width = 12U, .height = 32U};
+    page.caster_count = 1U;
+    std::vector<std::uint8_t> posed;
+    platform::gfx::HostVideo().CaptureScene(posed);
+    CHECK(posed != restored);
+    platform::gfx::HostVideo().RestoreScene(restored);
+    CHECK(page.caster_count == 0U);
+    platform::gfx::HostVideo().RestoreScene(posed);
+    CHECK(page.caster_count == 1U);
+    CHECK(page.casters[0].foot.x == 186.25F);
+    CHECK(page.casters[0].foot.depth == 4500.0F);
+    CHECK(page.environment.camera.world_from_view[2][2] == 0.5F);
+    platform::gfx::HostVideo().RestoreScene(restored);
     platform::gfx::SetSceneLighting(0, 0);
     platform::gfx::HostVideo().CaptureScene(scene);
     CHECK(scene.empty());
@@ -3307,6 +3367,37 @@ void TestWorldAnchoredWeather()
     }
 }
 
+void CheckWaterStrength(const auto& render)
+{
+    for (bool composite : {false, true})
+    {
+        CAPTURE(composite);
+        platform::gfx::SetSceneLighting(
+            composite ? 2 : 0, 0, {.radiance_all_lighting = composite, .diorama_details = true});
+        const auto water = MakeFieldEnv(SceneWater, 64U);
+        const auto off = render({}, water);
+        platform::gfx::SetRenderAtmosphereOverride({.water_effects = false});
+        CHECK(render({.water_effects = 3}, water) == off);
+        platform::gfx::ClearRenderAtmosphereOverride();
+        const auto energy = [&](int level)
+        {
+            const auto image = render({.water_effects = level}, water);
+            int sum = 0;
+            for (std::size_t i = 0; i < image.size(); ++i)
+            {
+                sum += std::abs(image[i] - off[i]);
+            }
+            return sum;
+        };
+        const int subtle = energy(1);
+        const int balanced = energy(2);
+        CHECK(subtle > 0);
+        CHECK(subtle < balanced);
+        CHECK(balanced < energy(3));
+    }
+    platform::gfx::SetSceneLighting(0, 0);
+}
+
 void TestFieldEffects()
 {
     BeginCanvas(1U);
@@ -3396,6 +3487,7 @@ void TestFieldEffects()
     CHECK(peak > 2);
     CHECK(peak <= 26);
     CHECK(model == 0);
+    CheckWaterStrength(render);
     platform::gfx::SetFieldEffects({});
     g_field_environment = {};
     platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Fit));
@@ -3541,6 +3633,9 @@ void TestAaAndCanonicalVRAMInvariance()
     CHECK(platform::gfx::GetVideoStats().vram_used_bytes == bytes_off);
 }
 
+constexpr int kInkStart = 4;
+constexpr int kInkEnd = 12;
+
 void UploadBorderedSpriteAtlas()
 {
     constexpr int kTexX = 512;
@@ -3548,8 +3643,6 @@ void UploadBorderedSpriteAtlas()
     constexpr int kAtlasW = 24;
     constexpr int kAtlasH = 24;
     constexpr int kSpriteSpan = 16;
-    constexpr int kInnerLo = 4;
-    constexpr int kInnerHi = 12;
     constexpr std::uint16_t kBrightCyan = 0x7FE0U;
     constexpr std::uint16_t kWarmOrange = 0x021FU;
     std::vector<std::uint16_t> atlas(static_cast<std::size_t>(kAtlasW) * kAtlasH, kBrightCyan);
@@ -3557,13 +3650,22 @@ void UploadBorderedSpriteAtlas()
     {
         for (int x = 0; x < kSpriteSpan; ++x)
         {
-            const bool inside = x >= kInnerLo && x < kInnerHi && y >= kInnerLo && y < kInnerHi;
+            const bool inside = x >= kInkStart && x < kInkEnd && y >= kInkStart && y < kInkEnd;
             atlas[GridIdx(x, y, kAtlasW)] = inside ? kWarmOrange : 0U;
         }
     }
     RECT rc{kTexX, kTexY, kAtlasW, kAtlasH};
     LoadImage(&rc, reinterpret_cast<std::uint32_t*>(atlas.data()));
     DrawSync(0);
+}
+
+std::array<std::int16_t, 2> s_sprite_anchor{};
+
+std::uint64_t AnchorEveryPrimitive([[maybe_unused]] const void* packet, const std::int16_t** anchor)
+{
+    constexpr std::uint64_t kSprite = 1U;
+    *anchor = s_sprite_anchor.data();
+    return kSprite;
 }
 
 void TestSpriteMsaaNoEdgeBoxArtifact()
@@ -3573,44 +3675,49 @@ void TestSpriteMsaaNoEdgeBoxArtifact()
     constexpr int kQuadX = 32;
     constexpr int kQuadY = 32;
     constexpr int kSpan = 16;
-    constexpr std::uint8_t kNeutral = 128U;
     constexpr int kCyanBThresh = 120;
     BeginCanvas(kScale4);
     platform::gfx::SetAntiAliasMode(static_cast<int>(platform::gfx::AntiAliasMode::Msaa4x));
     UploadBorderedSpriteAtlas();
-    auto* q = AllocPrim<POLY_FT4>();
-    SetPolyFT4(q);
-    q->r0 = q->g0 = q->b0 = kNeutral;
-    q->tpage = GetTPage(2, 0, kTexX, 0);
-    q->x0 = q->x2 = kQuadX;
-    q->x1 = q->x3 = kQuadX + kSpan;
-    q->y0 = q->y1 = kQuadY;
-    q->y2 = q->y3 = kQuadY + kSpan;
-    q->u0 = q->u2 = 0;
-    q->u1 = q->u3 = kSpan;
-    q->v0 = q->v1 = 0;
-    q->v2 = q->v3 = kSpan;
-    SubmitPrim(q);
-    DrawSync(0);
+    // The upper cell has transparent padding, the lower one begins at the
+    // first opaque texel. Their join bisects a multisampled framebuffer pixel.
+    s_sprite_anchor = {kQuadX, kQuadY};
+    psx::SetPrecision(true);
+    // Both one-entry ordering tables contain only world geometry.
+    psx::SetOrderingTableWorldEnd([](const void* root, FieldEnvironment*) -> const void*
+                                  { return static_cast<const OT_TYPE*>(root) + 1; });
+    psx::SetPrimitiveOwner(&AnchorEveryPrimitive,
+                           {.sprite_placement = [](const void*, psx::PrimitiveOwner* owner)
+                            { owner->sub_y = 0.5F / kScale4; }});
+    const auto page = GetTPage(2, 0, kTexX, 0);
+    constexpr int kJoin = kQuadY + kInkEnd;
+    constexpr int kBottom = kJoin + kInkEnd - kInkStart;
+    constexpr int kRight = kQuadX + kSpan;
+    EmitFt4(kQuadX, kQuadY, kRight, kQuadY, kQuadX, kQuadY + kSpan, kRight, kQuadY + kSpan, 0, 0,
+            kSpan, kSpan, page);
+    EmitFt4(kQuadX, kJoin, kRight, kJoin, kQuadX, kBottom, kRight, kBottom, 0, kInkStart, kSpan,
+            kInkEnd, page);
+    psx::SetOrderingTableWorldEnd(nullptr);
+    psx::SetPrimitiveOwner(nullptr);
+    psx::SetPrecision(false);
     int w = 0;
     int h = 0;
     const auto rgb = CaptureFrameVec(w, h);
     int cyan_leaks = 0;
-    const int s = static_cast<int>(kScale4);
-    for (int y = (kQuadY - 1) * s; y <= (kQuadY + kSpan + 1) * s; ++y)
+    for (std::size_t blue = 2; blue < rgb.size(); blue += 3)
     {
-        for (int x = (kQuadX - 1) * s; x <= (kQuadX + kSpan + 1) * s; ++x)
-        {
-            const std::size_t off = (static_cast<std::size_t>(y) * static_cast<std::size_t>(w) +
-                                     static_cast<std::size_t>(x)) *
-                                    3U;
-            if (rgb[off + 2U] > kCyanBThresh)
-            {
-                ++cyan_leaks;
-            }
-        }
+        cyan_leaks += rgb[blue] > kCyanBThresh;
     }
     CHECK(cyan_leaks == 0);
+    const int s = static_cast<int>(kScale4);
+    const int row = kJoin * s;
+    const int center = (kQuadX + kSpan / 2) * s;
+    const auto ink = SampleRgbPixel(rgb, w, center, row - 1);
+    CHECK(ink[0] > 240U);
+    const auto edge = SampleRgbPixel(rgb, w, center, (kQuadY + kInkStart) * s);
+    CHECK(std::abs(2 * edge[0] - ink[0]) <= 1);
+    CHECK(SampleRgbPixel(rgb, w, center, row) == ink);
+    CHECK(SampleRgbPixel(rgb, w, center, row + 1) == ink);
     platform::gfx::SetAntiAliasMode(static_cast<int>(platform::gfx::AntiAliasMode::Off));
 }
 
@@ -3966,6 +4073,177 @@ void CheckSpriteJoins()
     SetTextureScale(0);
 }
 
+void CheckSplitPose(int scale, bool mirror)
+{
+    using namespace platform::gfx;
+    CAPTURE(scale);
+    CAPTURE(mirror);
+    constexpr int kSide = 16;
+    constexpr int kHalf = kSide / 2;
+    constexpr int kOtherPage = 640;
+    constexpr int kOtherRow = 64;
+    constexpr int kTexelsPerWord = 4;
+    constexpr int kSplitU = kSpriteAtlasOffset + kHalf;
+    constexpr int kOtherU = kSplitU % kTexelsPerWord;
+    BeginCanvas(static_cast<unsigned>(scale));
+    SetTexturePolicy(static_cast<int>(TexturePolicy::All));
+    SetTextureScaleAlgo(static_cast<int>(TextureScaleAlgo::Mmpx));
+    SetTextureScale(scale);
+    SetTextureFilter(static_cast<int>(TextureFilter::Nearest));
+    UploadSpriteAtlas(3U, kSide, true);
+    // The silhouette crosses the split. Move only the second half to a different atlas.
+    RECT source{kSpriteAtlasPage + kSplitU / kTexelsPerWord, kSpriteAtlasOffset,
+                (kOtherU + kHalf + kTexelsPerWord - 1) / kTexelsPerWord, kSide};
+    MoveImage(&source, kOtherPage, kOtherRow);
+    static const void* other_actor = nullptr;
+    psx::SetPrimitiveOwner(
+        [](const void* packet, const std::int16_t** anchor) -> std::uint64_t
+        {
+            *anchor = s_sprite_anchor.data();
+            return packet == other_actor ? 2U : 1U;
+        });
+    psx::SetOrderingTableWorldEnd([](const void* root, FieldEnvironment*) -> const void*
+                                  { return static_cast<const OT_TYPE*>(root) + 1; });
+    const auto draw = [mirror](int width, bool separate = false)
+    {
+        RECT area{0, 0, kSide, kSide};
+        ClearImage(&area, 0, 0, 0);
+        OT_TYPE ot{};
+        ClearOTagR(&ot, 1);
+        for (int x = 0; x < kSide; x += width)
+        {
+            auto* q = AllocPrim<POLY_FT4>();
+            SetPolyFT4(q);
+            SetShadeTex(q, 1);
+            q->tpage = getTPage(0, 0, x ? kOtherPage : kSpriteAtlasPage, 0);
+            q->clut = getClut(0, kSpriteAtlasPaletteY);
+            const int u = x ? kOtherU : kSpriteAtlasOffset;
+            setXYWH(q, mirror ? kSide - x - width : x, 0, width, kSide);
+            setUVWH(q, mirror ? u + width - 1 : u, x ? kOtherRow : kSpriteAtlasOffset,
+                    mirror ? -width : width, kSide);
+            if (separate && x)
+            {
+                other_actor = &q->r0;
+            }
+            AddPrim(&ot, q);
+        }
+        DrawOTag(&ot);
+        DrawSync(0);
+        int w = 0;
+        int h = 0;
+        return CaptureFrameVec(w, h);
+    };
+    const auto whole = draw(kSide);
+    const auto canonical = ReadVRAM(0, 0, kSide, kSide);
+    CHECK((draw(kHalf) == whole));
+    CHECK((ReadVRAM(0, 0, kSide, kSide) == canonical));
+    CHECK((draw(kHalf, true) != whole));
+    other_actor = nullptr;
+    psx::SetPrimitiveOwner(nullptr);
+    psx::SetOrderingTableWorldEnd(nullptr);
+    SetTextureScale(0);
+}
+
+void CheckAtlasScale(int scale, int output_filter)
+{
+    using namespace platform::gfx;
+    BeginCanvas(static_cast<std::uint32_t>(scale));
+    SetTextureFilter(static_cast<int>(TextureFilter::PixelArtAA));
+    SetPixelArtSmoothing(0);
+    const auto plain = CaptureSpriteAtlas(3U, 16, 0, true);
+    SetTextureFilter(static_cast<int>(TextureFilter::PixelArtSmooth));
+    CHECK((CaptureSpriteAtlas(3U, 16, 0, true) == plain));
+    SetPixelArtSmoothing(2);
+    const auto smooth = CaptureSpriteAtlas(3U, 16, 0, true);
+    CHECK((CaptureSpriteAtlas(4U, 16, 0, true) == smooth));
+    if (scale == 1)
+    {
+        CHECK((smooth == plain));
+        SetOutputFilter(static_cast<int>(OutputFilter::PixelArtAA));
+        const auto native = CapturePresentVec(kCanvasSize, kSwapBufferHeight);
+        const auto enlarged = CapturePresentVec(kCanvasSize * 3, kSwapBufferHeight * 3);
+        SetOutputFilter(static_cast<int>(OutputFilter::PixelArtSmooth));
+        CHECK((!native.empty() && CapturePresentVec(kCanvasSize, kSwapBufferHeight) == native));
+        CHECK((CapturePresentVec(kCanvasSize * 3, kSwapBufferHeight * 3) != enlarged));
+        SetOutputFilter(output_filter);
+        return;
+    }
+
+    constexpr int kTop = kSpriteAtlasOrigins.front();
+    const int stride = kCanvasSize * scale;
+    const auto frame_bytes = GridIdx(0, kSwapBufferHeight * scale, stride) * 3U;
+    const bool valid = plain.size() == smooth.size() && plain.size() == frame_bytes;
+    CHECK(plain.size() == frame_bytes);
+    CHECK(plain.size() == smooth.size());
+    if (!valid)
+    {
+        return;
+    }
+    for (const int left : kSpriteAtlasOrigins)
+    {
+        const bool mirror = left == kSpriteAtlasOrigins.back();
+        const auto corner = GridIdx((left + (mirror ? 7 : 9)) * scale - (mirror ? 0 : 1),
+                                    (kTop + 12) * scale - 1, stride) *
+                            3U;
+        CHECK(plain[corner] > 0U);
+        CHECK(smooth[corner] == 0U);
+        // No subpixel in the eye, ink or transparent hole may change.
+        const int start = (left + (mirror ? 9 : 3)) * scale;
+        for (int row = (kTop + 4) * scale; row < (kTop + 11) * scale; ++row)
+        {
+            const auto i = GridIdx(start, row, stride) * 3U;
+            CHECK(std::memcmp(&smooth[i], &plain[i], static_cast<std::size_t>(scale) * 12U) == 0);
+        }
+    }
+    // Smart keeps native sprites, while the explicit sprite policy uses
+    // MMPX. Neither path should reconstruct a second time at 1:1 density.
+    SetTextureScale(scale);
+    SetTexturePolicy(static_cast<int>(TexturePolicy::Smart));
+    CHECK((CaptureSpriteAtlas(3U, 16, 0, true) == smooth));
+    // A skewed, translucent spell strip is a polygon but never terrain.
+    constexpr int kUv = kSpriteAtlasOffset;
+    EmitFt4(160, 32, 176, 32, 159, 48, 175, 48, kUv, kUv, kUv + 16, kUv + 16,
+            getTPage(0, 1, kSpriteAtlasPage, 0), getClut(0, kSpriteAtlasPaletteY), true);
+    DrawSync(0);
+    SetTexturePolicy(static_cast<int>(TexturePolicy::PolysOnly));
+    CHECK((CaptureSpriteAtlas(3U, 16, 0, true) == plain));
+    CHECK(GetVideoStats().tex_scale_cache_bytes == 0U);
+    SetTexturePolicy(static_cast<int>(TexturePolicy::SpritesOnly));
+    const auto upscaled = CaptureSpriteAtlas(3U, 16, 0, true);
+    CHECK(GetVideoStats().tex_scale_cache_bytes > 0U);
+    SetPixelArtSmoothing(0);
+    CHECK((CaptureSpriteAtlas(4U, 16, 0, true) == upscaled));
+    SetTextureScale(0);
+}
+
+void CheckProjectedSpriteFilters()
+{
+    using namespace platform::gfx;
+    // Fractionally projected cells expose filter differences that aligned SPRTs
+    // intentionally hide. Changing the neighboring atlas entry must never matter.
+    BeginCanvas(3U);
+    SetTexturePolicy(static_cast<int>(TexturePolicy::Smart));
+    SetPixelArtSmoothing(2);
+    std::vector<std::uint8_t> previous;
+    for (const auto filter :
+         {TextureFilter::Nearest, TextureFilter::Bilinear, TextureFilter::SharpBilinear,
+          TextureFilter::PixelArtAA, TextureFilter::PixelArtSmooth})
+    {
+        CAPTURE(static_cast<int>(filter));
+        SetTextureFilter(static_cast<int>(filter));
+        auto frame = CaptureSpriteAtlas(3U, 16, 1, true);
+        CHECK((frame != previous));
+        CHECK((CaptureSpriteAtlas(4U, 16, 1, true) == frame));
+        previous = std::move(frame);
+    }
+    // HUD packets retain the same sampler even without a lighting pass.
+    platform::gfx::detail::SetDrawBucketNow(psx::DrawBucket::GameUI);
+    const auto overlay = CaptureSpriteAtlas(3U, 16, 1, true);
+    SetTextureFilter(static_cast<int>(TextureFilter::Bilinear));
+    CHECK((!overlay.empty() && CaptureSpriteAtlas(3U, 16, 1, true) == overlay));
+    platform::gfx::detail::SetDrawBucketNow(psx::DrawBucket::Unknown);
+}
+
 void CheckSpriteContours()
 {
     using namespace platform::gfx;
@@ -3974,80 +4252,19 @@ void CheckSpriteContours()
     SetTexturePolicy(static_cast<int>(TexturePolicy::SpritesOnly));
     for (const int scale : {1, 2, 4})
     {
-        BeginCanvas(static_cast<std::uint32_t>(scale));
-        SetTextureFilter(static_cast<int>(TextureFilter::PixelArtAA));
-        SetPixelArtSmoothing(0);
-        const auto plain = CaptureSpriteAtlas(3U, 16, 0, true);
-        SetTextureFilter(static_cast<int>(TextureFilter::PixelArtSmooth));
-        CHECK((CaptureSpriteAtlas(3U, 16, 0, true) == plain));
-        SetPixelArtSmoothing(2);
-        const auto smooth = CaptureSpriteAtlas(3U, 16, 0, true);
-        CHECK((CaptureSpriteAtlas(4U, 16, 0, true) == smooth));
-        if (scale == 1)
-        {
-            CHECK((smooth == plain));
-            SetOutputFilter(static_cast<int>(OutputFilter::PixelArtAA));
-            const auto native = CapturePresentVec(kCanvasSize, kSwapBufferHeight);
-            const auto enlarged = CapturePresentVec(kCanvasSize * 3, kSwapBufferHeight * 3);
-            SetOutputFilter(static_cast<int>(OutputFilter::PixelArtSmooth));
-            CHECK((!native.empty() && CapturePresentVec(kCanvasSize, kSwapBufferHeight) == native));
-            CHECK((CapturePresentVec(kCanvasSize * 3, kSwapBufferHeight * 3) != enlarged));
-            SetOutputFilter(static_cast<int>(saved.output_filter));
-            continue;
-        }
-
-        constexpr int kTop = kSpriteAtlasOrigins.front();
-        const int stride = kCanvasSize * scale;
-        const auto frame_bytes = GridIdx(0, kSwapBufferHeight * scale, stride) * 3U;
-        const bool valid = plain.size() == smooth.size() && plain.size() == frame_bytes;
-        CHECK(plain.size() == frame_bytes);
-        CHECK(plain.size() == smooth.size());
-        if (!valid)
-        {
-            continue;
-        }
-        for (const int left : kSpriteAtlasOrigins)
-        {
-            const bool mirror = left == kSpriteAtlasOrigins.back();
-            const auto corner = GridIdx((left + (mirror ? 7 : 9)) * scale - (mirror ? 0 : 1),
-                                        (kTop + 12) * scale - 1, stride) *
-                                3U;
-            CHECK(plain[corner] > 0U);
-            CHECK(smooth[corner] == 0U);
-            // No subpixel in the eye, ink or transparent hole may change.
-            const int start = (left + (mirror ? 9 : 3)) * scale;
-            for (int row = (kTop + 4) * scale; row < (kTop + 11) * scale; ++row)
-            {
-                const auto i = GridIdx(start, row, stride) * 3U;
-                CHECK(std::memcmp(&smooth[i], &plain[i], static_cast<std::size_t>(scale) * 12U) ==
-                      0);
-            }
-        }
-        // Smart keeps native sprites, while the explicit sprite policy uses
-        // MMPX. Neither path should reconstruct a second time at 1:1 density.
-        SetTextureScale(scale);
-        SetTexturePolicy(static_cast<int>(TexturePolicy::Smart));
-        CHECK((CaptureSpriteAtlas(3U, 16, 0, true) == smooth));
-        // A skewed, translucent spell strip is a polygon but never terrain.
-        constexpr int kUv = kSpriteAtlasOffset;
-        EmitFt4(160, 32, 176, 32, 159, 48, 175, 48, kUv, kUv, kUv + 16, kUv + 16,
-                getTPage(0, 1, kSpriteAtlasPage, 0), getClut(0, kSpriteAtlasPaletteY), true);
-        DrawSync(0);
-        SetTexturePolicy(static_cast<int>(TexturePolicy::PolysOnly));
-        CHECK((CaptureSpriteAtlas(3U, 16, 0, true) == plain));
-        CHECK(GetVideoStats().tex_scale_cache_bytes == 0U);
-        SetTexturePolicy(static_cast<int>(TexturePolicy::SpritesOnly));
-        const auto upscaled = CaptureSpriteAtlas(3U, 16, 0, true);
-        CHECK(GetVideoStats().tex_scale_cache_bytes > 0U);
-        SetPixelArtSmoothing(0);
-        CHECK((CaptureSpriteAtlas(4U, 16, 0, true) == upscaled));
-        SetTextureScale(0);
+        CheckAtlasScale(scale, static_cast<int>(saved.output_filter));
     }
     CheckSpriteJoins();
     // Enhanced, Smooth and Modern HD enable precise geometry without Diorama lighting.
     SetSceneLighting(0, 0);
     psx::SetPrecision(true);
     CheckSpriteJoins();
+    for (const int scale : {2, 4})
+    {
+        CheckSplitPose(scale, false);
+        CheckSplitPose(scale, true);
+    }
+    CheckProjectedSpriteFilters();
     psx::SetPrecision(false);
     SetPixelArtSmoothing(saved.pixel_art_smoothing);
     SetTextureFilter(static_cast<int>(saved.tex_3d_filter));
@@ -4875,15 +5092,6 @@ void TestTurningSurfaceMotion()
     }
     psx::SetPrimitiveOwner(nullptr);
     platform::gfx::SetMotionInterpolation(false);
-}
-
-std::array<std::int16_t, 2> s_sprite_anchor{};
-
-std::uint64_t AnchorEveryPrimitive([[maybe_unused]] const void* packet, const std::int16_t** anchor)
-{
-    constexpr std::uint64_t kSprite = 1U;
-    *anchor = s_sprite_anchor.data();
-    return kSprite;
 }
 
 void DrawAnchoredPage(int page, int start, int spacing)

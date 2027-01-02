@@ -1,4 +1,5 @@
 #include "engine/platform/video/render_overrides.h"
+#include "engine/platform/video/sdl/scene_lights.h"
 #include "internal.h"
 
 #include <algorithm>
@@ -201,7 +202,8 @@ FixtureKind IdentifyFixture(const GPUVertex& v, const FieldEnvironment& env, boo
     // give a stable point at the centre of the Plant's crystal.
     constexpr auto kPlantPage = 0xB5U;
     constexpr auto kPlantClut = 0x79C0U;
-    if (env.light_atlas == SceneAtlasPlant && v.a == kSemiAlpha + 1U && page == kPlantPage &&
+    const bool raised_effect = v.a == kSemiAlpha + 1U || v.a == kLightGlassAlpha;
+    if (env.light_atlas == SceneAtlasPlant && raised_effect && page == kPlantPage &&
         v.clut == kPlantClut && bounds == Bounds{0, 240, 15, 255})
     {
         return FixtureKind::Chrysm;
@@ -243,7 +245,7 @@ FixtureKind IdentifyFixture(const GPUVertex& v, const FieldEnvironment& env, boo
     {
         return FixtureKind::Brazier;
     }
-    if ((env.flags & SceneEnvFlagChrysm) != 0U && v.a == kSemiAlpha + 1U)
+    if ((env.flags & SceneEnvFlagChrysm) != 0U && raised_effect)
     {
         if (page == kMeshPage && v.clut >= kMeshClutFirst && v.clut <= kMeshClutLast &&
             bounds != Bounds{224, 48, 255, 79})
@@ -267,7 +269,7 @@ int FixtureTexel(int coordinate, std::uint32_t window) noexcept
 }
 
 // A pack mask or rule may relight an extinguished face. Without overrides,
-// reject it before it can consume one of the batch's fixture slots.
+// skip measuring and queuing dark faces.
 bool LampNeedsMaterial(const GPUContext& gpu) noexcept
 {
     return gpu.present.render_overrides_any || gpu.textures != nullptr;
@@ -670,10 +672,38 @@ MeasuredFixture MeasureFixture(const DisplayPageState& page, const FixtureMotion
             std::min(1.0F, tint / (weight * static_cast<float>(kNeutralTint)))};
 }
 
+// Texture selection happens before the mask shader. Only a primitive wholly
+// inside an authored glass cell may inherit the material's normal sampling.
+bool IsGlassCell(const GPUVertex& v, const FieldEnvironment& field) noexcept
+{
+    constexpr auto kGlass = SceneRuleFlagGlassFacet | SceneRuleFlagRequireSemi;
+    const auto rules = std::span{field.emitter_rules}.first(
+        std::min<std::size_t>(field.emitter_rule_count, SCENE_MAX_EMITTER_RULES));
+    return std::ranges::any_of(rules,
+                               [&](const SceneEmitterRule& rule)
+                               {
+                                   const auto& uv = rule.uv_rect;
+                                   return (rule.match[2] & kGlass) == kGlass &&
+                                          rule.match[0] == static_cast<int>(v.tpage & kTpageMask) &&
+                                          rule.match[1] == v.clut && v.u_min >= uv[0] &&
+                                          v.v_min >= uv[1] && v.u_max <= uv[2] && v.v_max <= uv[3];
+                               });
+}
+
 } // namespace
 
 std::uint8_t RaisedEffectTag(const GPUContext& gpu, const GPUVertex& v) noexcept
 {
+    if (gpu.present.light_controls.diorama_details && (v.tpage & kTpageNoTextureBit) == 0U &&
+        IsMainDisplayScissor(gpu.batch.scissor))
+    {
+        const auto& page = gpu.present.pages[DisplayPageIndex(gpu.batch.scissor.y)];
+        if (page.light && !IsBattleRegion(page.environment.region) &&
+            IsGlassCell(v, page.environment))
+        {
+            return kLightGlassAlpha;
+        }
+    }
     // A fire is two crossing additive cells. The battle effect atlas reuses
     // this page, so its highlights must keep their spell treatment.
     constexpr auto kFirePage = 0x3BU;
@@ -691,21 +721,6 @@ std::uint8_t RaisedEffectTag(const GPUContext& gpu, const GPUVertex& v) noexcept
         }
     }
     return kSemiAlpha + 1U;
-}
-
-bool UsesChrysmGlass(const GPUContext& gpu, const BatchTexRun* run) noexcept
-{
-    const auto& present = gpu.present;
-    if (!HasModernWorldLights(present.light_controls) ||
-        present.LightMode() == RadianceLightMode::Off ||
-        (run && ((run->tex && !run->generated) || !run->emission.empty())))
-    {
-        return false;
-    }
-    // The light page owns the environment during both draw and interpolation.
-    // A replacement albedo or emissive mask owns its own crystal palette.
-    const auto& page = present.pages[DisplayPageIndex(gpu.batch.scissor.y)];
-    return page.light && (page.environment.flags & SceneEnvFlagChrysm) != 0U;
 }
 
 bool IsLantern(const GPUVertex& v) noexcept
@@ -757,6 +772,191 @@ FixturePose SampleFixture(const DisplayPageState& page, const FieldMotion& frame
     }
     const auto corners = std::span{frac.scratch_vertices}.subspan(first, binding.count);
     return MeasureFixture(page, binding, corners, 1.0F).pose;
+}
+
+static void RecordFieldCaster(GPUContext& gpu, std::span<const GPUVertex> vertices) noexcept
+{
+    const auto& frame = gpu.motion_state.motion;
+    const auto& owner = frame.owner;
+    const auto index = DisplayPageIndex(gpu.batch.scissor.y);
+    auto& page = gpu.present.pages[index];
+    if (IsBattleRegion(page.environment.region) || page.caster_count > page.casters.size())
+    {
+        return;
+    }
+    auto records = std::span{page.casters}.first(page.caster_count);
+    auto found = std::ranges::find(records, owner.name, &FieldCaster::owner);
+    if (found == records.end())
+    {
+        const auto& v = vertices.front();
+        const float z = -v.projected.depth;
+        if (owner.name == 0U || z <= 1.0F || records.size() == page.casters.size())
+        {
+            // A partial roster would drop shadows. Use the mask search for this page.
+            page.caster_count = page.casters.size() + 1U;
+            return;
+        }
+        const auto x = static_cast<float>(gpu.draw_offset_x + owner.anchor_x) + owner.sub_x;
+        const auto y = static_cast<float>(gpu.draw_offset_y + owner.anchor_y -
+                                          static_cast<int>(index) * (kWideBaseHeight / 2)) +
+                       owner.sub_y;
+        auto& caster = page.casters[page.caster_count++];
+        caster = {.owner = owner.name, .foot = {x, y, z}};
+        const auto first = gpu.batch.vertex_count;
+        if (frame.rendering && frame.vertices.size() > first)
+        {
+            const auto& mid = frame.vertices[first].projected;
+            caster.dx = x - v.projected.x;
+            caster.dy = y - v.projected.y;
+            caster.midpoint = {caster.dx + 0.5F * mid.x, caster.dy + 0.5F * mid.y, -mid.depth};
+            caster.draw_tick = frame.draw_tick;
+            caster.first_vertex = frame.fractional.vertices.size() + first;
+        }
+        records = std::span{page.casters}.first(page.caster_count);
+        found = records.end() - 1;
+    }
+    // Foot rows alone cannot distinguish adjacent party members walking
+    // abreast. Keep the span of the cells belonging to this owner.
+    for (const auto& v : vertices)
+    {
+        const auto width = static_cast<std::uint16_t>(std::abs(v.x - owner.anchor_x));
+        const auto height = static_cast<std::uint16_t>(std::max(0, owner.anchor_y - v.y));
+        found->half_width = std::max(found->half_width, width);
+        found->height = std::max(found->height, height);
+    }
+}
+
+void RecordLightGeometry(GPUContext& gpu, std::span<const GPUVertex> verts, bool textured,
+                         bool semi) noexcept
+{
+    if (verts.empty() || verts.front().a == 0U || !IsMainDisplayScissor(gpu.batch.scissor))
+    {
+        return;
+    }
+    const auto& present = gpu.present;
+    const bool shadows = present.light_controls.modern_shadows && present.soft_shadows != 0;
+    if (shadows && gpu.motion_state.motion.owner.anchored)
+    {
+        RecordFieldCaster(gpu, verts);
+    }
+    if (!textured || (!shadows && !HasModernWorldLights(present.light_controls)))
+    {
+        return;
+    }
+    const auto& v = verts.front();
+    const bool raised = v.a == kLightRaisedAlpha &&
+                        (v.clut == kFlameClut || v.clut == kBeaconClut || v.clut == kEnamelClut);
+    if (semi || v.a == kLightLampAlpha || raised || (v.a == kOpaqueAlpha && v.clut == kEnamelClut))
+    {
+        QueueFixture(gpu, verts, v.a == kLightLampAlpha);
+    }
+}
+
+static ProjectedPoint CasterFoot(const FieldCaster& caster, const FieldMotion& frame,
+                                 bool interpolated)
+{
+    if (!interpolated || frame.draw_tick != caster.draw_tick || caster.midpoint.depth <= 1.0F)
+    {
+        return caster.foot;
+    }
+    if (frame.target_is_midpoint)
+    {
+        return caster.midpoint;
+    }
+    const auto& frac = frame.fractional;
+    if (!frac.valid || caster.first_vertex >= frac.scratch_vertices.size())
+    {
+        return caster.foot;
+    }
+    const auto& p = frac.scratch_vertices[caster.first_vertex].projected;
+    return p.depth < -1.0F ? ProjectedPoint{p.x + caster.dx, p.y + caster.dy, -p.depth}
+                           : caster.foot;
+}
+
+void SetFieldCasters(LightAoModUbo& out, const GPUContext& gpu, const LightView& view,
+                     const FieldEnvironment& field) noexcept
+{
+    const auto& page = gpu.present.pages[DisplayPageIndex(static_cast<int>(view.ubo.tex_h))];
+    if (field.region == SceneMap || IsBattleRegion(field.region) || page.caster_count == 0U ||
+        page.caster_count > page.casters.size())
+    {
+        return;
+    }
+    const int margin = (WideLogicalWidth() - kWideBaseWidth) / 2;
+    for (std::size_t i = 0; i < page.caster_count; ++i)
+    {
+        const auto& caster = page.casters[i];
+        const auto foot = CasterFoot(caster, gpu.motion_state.motion, view.interpolated);
+        const auto pos = ProjectScreenToLightView(foot.x, foot.y, margin, view.ubo);
+        // Sixteen bits of half-width plus eight of height fit exactly in a
+        // float. The source mask itself stores at most 141 rows above the feet.
+        constexpr int kRadix = FieldCaster::kExtentRadix;
+        const auto bounds = caster.half_width * kRadix + std::min<int>(caster.height, kRadix - 1);
+        out.casters[i] = {pos.x, pos.y, foot.depth, static_cast<float>(bounds)};
+    }
+    const auto& axis = field.camera.world_from_view[2];
+    const float magnitude = std::hypot(axis[0], axis[1], axis[2]);
+    // The field's fixed-point camera is orthonormal up to rounding. Painted
+    // backdrops and older snapshots supply no reliable ground normal.
+    if (magnitude > 0.99F && magnitude < 1.01F)
+    {
+        out.ground_axis_count = {axis[0] / magnitude, axis[1] / magnitude, axis[2] / magnitude,
+                                 static_cast<float>(page.caster_count)};
+    }
+}
+
+// Ground spread follows the measured mount in camera space. Screen distance
+// alone shortens the shaft as the camera tilts toward the floor.
+std::array<float, kVec4Count> ProjectLampFoot(const DisplayPageState& page,
+                                              std::uint32_t post_owner, ProjectedPoint foot,
+                                              const LightView& view, int margin,
+                                              RenderDynamicLight& light)
+{
+    // Wall wicks can lack a separate floor anchor. Scale their direct range
+    // even when there is no support plane for a reflected pool.
+    const float native_radius = light.radius;
+    light.radius *= view.reach;
+    if (post_owner != 0U)
+    {
+        const auto posts = std::span{page.posts}.first(page.post_count);
+        const auto post = std::ranges::find(posts, post_owner, &DisplayPageState::LampPost::id);
+        if (post != posts.end())
+        {
+            foot = post->foot;
+            if (view.interpolated)
+            {
+                const auto pose =
+                    SampleFixture(page, ActiveGPU().motion_state.motion, post->motion);
+                if (pose.foot.depth > 0.0F)
+                {
+                    foot = pose.foot;
+                }
+            }
+        }
+    }
+    if (!(foot.depth > 0.0F) || !(light.view_z > 0.0F))
+    {
+        return {};
+    }
+    const auto xy = ProjectScreenToLightView(foot.x, foot.y, margin, view.ubo);
+    const auto& camera = view.lights.view;
+    const float height = LampHeightPx({light.x, light.y, light.view_z}, {xy.x, xy.y, foot.depth},
+                                      camera[0], camera[1], camera[2]);
+    if (!(height >= 4.0F && height <= view.ubo.dst_h))
+    {
+        return {};
+    }
+    constexpr std::uint32_t kGlassAmber = 0xFF801CU; // wickLight glass tint in bof3_light_sources.
+    // A broad fire can sit low in its hearth. Both the height and the spread of
+    // the source constrain the pool of light on the supporting plane.
+    const float spread = std::max(height * 0.72F, native_radius * 0.4F);
+    const float radius = std::clamp(spread * view.reach, 4.0F, 80.0F);
+    light.radius = std::max(light.radius, std::sqrt(height * height + radius * radius));
+    if (light.color_rgb == kWarmFixture)
+    {
+        light.color_rgb = kGlassAmber;
+    }
+    return {xy.x, xy.y, foot.depth, radius};
 }
 
 void QueueFixture(GPUContext& gpu, std::span<const GPUVertex> vertices, bool wick) noexcept
@@ -830,7 +1030,7 @@ void QueueFixture(GPUContext& gpu, std::span<const GPUVertex> vertices, bool wic
         }
         return;
     }
-    if (sample.energy == 0.0F || batch.fixtures.count == batch.fixtures.lights.size())
+    if (sample.energy == 0.0F)
     {
         return;
     }
@@ -893,7 +1093,7 @@ void QueueFixture(GPUContext& gpu, std::span<const GPUVertex> vertices, bool wic
         color = kTeal;
         gain = kCoreGain;
     }
-    batch.fixtures.lights[batch.fixtures.count++] = {
+    batch.fixtures.push_back({
         .id = id,
         .first_index = static_cast<std::uint32_t>(batch.index_count),
         .x = sample.pose.source.x,
@@ -906,7 +1106,7 @@ void QueueFixture(GPUContext& gpu, std::span<const GPUVertex> vertices, bool wic
         .foot = foot,
         .post_owner = street ? owner : 0U,
         .motion = binding,
-    };
+    });
 }
 
 void CollectFixtures(GPUContext& gpu, std::span<const RenderVRAMLightRule> rules) noexcept
@@ -914,7 +1114,7 @@ void CollectFixtures(GPUContext& gpu, std::span<const RenderVRAMLightRule> rules
     auto& batch = gpu.batch;
     auto& page = gpu.present.pages[DisplayPageIndex(batch.scissor.y)];
     const auto runs = batch.ActiveTexRuns();
-    for (const auto& source : std::span{batch.fixtures.lights}.first(batch.fixtures.count))
+    for (const auto& source : batch.fixtures)
     {
         // A replacement owns its texels before VRAM rules, just as in light_mask.
         const auto mask =
@@ -975,7 +1175,7 @@ void CollectFixtures(GPUContext& gpu, std::span<const RenderVRAMLightRule> rules
         }
         AddFixture(page.fixtures, source);
     }
-    batch.fixtures.count = 0U;
+    batch.fixtures.clear();
 }
 
 } // namespace platform::gfx::detail

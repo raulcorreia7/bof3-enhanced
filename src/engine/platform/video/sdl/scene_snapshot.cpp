@@ -5,6 +5,7 @@
 #include "engine/platform/video/video.h"
 #include <lz4.h>
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cmath>
@@ -119,7 +120,10 @@ std::size_t SceneBytes(int width)
 // disk use one byte. Never persist host pointers, padding or draw offsets.
 constexpr auto kPackedAnchors = std::uint32_t{1} << 28U;
 using PagePair = std::array<DisplayPageState, 2>;
-constexpr auto kAnchorBudget = sizeof(PagePair);
+// Wire bounds in bytes. A light and its separate post take at most 60 bytes.
+constexpr std::size_t kAnchorBudget =
+    2U * (32U + 16U * SCENE_MAX_BATTLE_COMBATANTS + 60U * FixtureList::kCapacity + 13U +
+          16U * FieldCaster::kCapacity);
 
 template <std::integral T> bool AnchorValue(std::vector<std::uint8_t>& bytes, T value)
 {
@@ -190,6 +194,43 @@ template <class Stream, class Page> bool TransferAnchors(Stream& stream, Page& p
     {
         page.fixtures.count = count;
         page.post_count = posts;
+    }
+    return true;
+}
+
+// Optional tail after both pages' original anchors. Motion indices are only
+// meaningful during a draw. A restored mask corresponds to the settled pose.
+template <class Stream, class Pages> bool TransferCasters(Stream& stream, Pages& pages)
+{
+    for (auto& page : pages)
+    {
+        if (!page.light)
+        {
+            continue;
+        }
+        auto count = static_cast<std::uint8_t>(
+            page.caster_count <= page.casters.size() ? page.caster_count : 0U);
+        auto& axis = page.environment.camera.world_from_view[2];
+        if (!AnchorValue(stream, count) || count > page.casters.size() ||
+            !AnchorValue(stream, axis[0]) || !AnchorValue(stream, axis[1]) ||
+            !AnchorValue(stream, axis[2]))
+        {
+            return false;
+        }
+        for (auto& caster : std::span{page.casters}.first(count))
+        {
+            auto& foot = caster.foot;
+            if (!AnchorValue(stream, foot.x) || !AnchorValue(stream, foot.y) ||
+                !AnchorValue(stream, foot.depth) || !AnchorValue(stream, caster.half_width) ||
+                !AnchorValue(stream, caster.height) || foot.depth <= 1.0F)
+            {
+                return false;
+            }
+        }
+        if constexpr (std::same_as<Stream, core::endian::ByteReader>)
+        {
+            page.caster_count = count;
+        }
     }
     return true;
 }
@@ -327,6 +368,15 @@ bool SavePresentation(std::vector<std::uint8_t>& out, std::size_t mask_bytes)
             {
                 return false;
             }
+        }
+        const auto has_pose = [](const auto& page)
+        {
+            return page.light && page.caster_count > 0U && page.caster_count <= page.casters.size();
+        };
+        if (std::ranges::any_of(gpu.present.pages, has_pose) &&
+            !TransferCasters(raw, gpu.present.pages))
+        {
+            return false;
         }
     }
     if (!anchors && side_width <= 0)
@@ -537,6 +587,7 @@ void Sdl3VideoBackend::RestoreScene(std::span<const std::uint8_t> data)
         {
             core::endian::ByteReader reader{std::span{raw}.subspan(image_bytes)};
             if (!TransferAnchors(reader, pages[0]) || !TransferAnchors(reader, pages[1]) ||
+                (reader.Remaining() != 0 && !TransferCasters(reader, pages)) ||
                 reader.Remaining() != 0)
             {
                 return;

@@ -284,6 +284,12 @@ void KeepFocusVisible(const Layout& lay, const Model& model, MenuState& st, bool
         return;
     }
     const int focus = ActiveFocusRef(st);
+    // Keep fractional swipe distance while the focused row is fully on screen.
+    if (lay.touch_target > 0.0F && !lay.rows.empty() && focus >= lay.rows.front().index &&
+        focus <= lay.rows.back().index)
+    {
+        return;
+    }
     float& scroll = ActiveScrollRef(st);
     float y = 0.0F;
     for (int i = 0; i < focus; ++i)
@@ -675,16 +681,17 @@ Result Navigate(Model& model, MenuState& st, NavMask fired, runtime::SkinSfxID* 
     return Result::None;
 }
 
-Result ClickEditableValueRow(Row& row, const RowBox& b, MenuState& st, Vec2 pos,
+Result ClickEditableValueRow(Row& row, const RowBox& b, MenuState& st, Vec2 pos, bool touch,
                              runtime::SkinSfxID* sfx_out)
 {
-    if (!st.IsEditingRow(b.index))
+    if (!touch && !st.IsEditingRow(b.index))
     {
         st.BeginEdit(b.index, row.get());
         EmitSfx(sfx_out, runtime::SkinSfxID::Open);
         return Result::None;
     }
-    if (row.slider && !b.track.Empty() && pos.x >= b.track.x0 && pos.x <= b.track.x1)
+    if (row.slider && !b.track.Empty() && pos.x >= b.track.x0 && pos.x <= b.track.x1 &&
+        (!touch || pos.y >= b.value.y0))
     {
         const float t = core::math::Clamp((pos.x - b.track.x0) / b.track.W(), 0.0F, 1.0F);
         const std::int64_t span =
@@ -708,12 +715,16 @@ Result ClickEditableValueRow(Row& row, const RowBox& b, MenuState& st, Vec2 pos,
     {
         return AdjustRow(row, pos.x < (b.value.x0 + b.value.x1) * kHalf ? -1 : 1, sfx_out);
     }
-    st.ClearEdit();
-    EmitSfx(sfx_out, runtime::SkinSfxID::Confirm);
+    if (st.IsEditing())
+    {
+        st.ClearEdit();
+        EmitSfx(sfx_out, runtime::SkinSfxID::Confirm);
+    }
     return Result::None;
 }
 
-Result ClickRow(Row& row, const RowBox& b, MenuState& st, Vec2 pos, runtime::SkinSfxID* sfx_out)
+Result ClickRow(Row& row, const RowBox& b, MenuState& st, Vec2 pos, bool touch,
+                runtime::SkinSfxID* sfx_out)
 {
     if (!row.enabled)
     {
@@ -722,7 +733,7 @@ Result ClickRow(Row& row, const RowBox& b, MenuState& st, Vec2 pos, runtime::Ski
     }
     if (row.IsEditableValue())
     {
-        return ClickEditableValueRow(row, b, st, pos, sfx_out);
+        return ClickEditableValueRow(row, b, st, pos, touch, sfx_out);
     }
     st.ClearEdit();
     return ActivateRow(row, b.index, st, sfx_out);
@@ -802,7 +813,8 @@ Result HandleRowsMouse(const Layout& lay, Model& model, MenuState& st, const Mou
         }
         st.in_tabs = false;
         ActiveFocusRef(st) = b.index;
-        return clicked ? ClickRow(rows[static_cast<std::size_t>(b.index)], b, st, m.pos, sfx_out)
+        return clicked ? ClickRow(rows[static_cast<std::size_t>(b.index)], b, st, m.pos,
+                                  lay.touch_target > 0.0F, sfx_out)
                        : Result::None;
     }
     if (m.clicked && st.IsEditing())
@@ -867,8 +879,8 @@ bool TryClickTab(const Layout& lay, Model& model, MenuState& st, const Mouse& m,
     return true;
 }
 
-void ScrollRowsByWheel(const Canvas& c, const Layout& lay, const Model& model, MenuState& st,
-                       float wheel, const ui::UITheme& ui_theme)
+void ScrollRows(const Canvas& c, const Layout& lay, const Model& model, MenuState& st,
+                const Mouse& mouse, const ui::UITheme& ui_theme)
 {
     st.ClearEdit();
     const std::span<const Row> rows = ActiveRows(model, st);
@@ -884,7 +896,8 @@ void ScrollRowsByWheel(const Canvas& c, const Layout& lay, const Model& model, M
     const float stride =
         static_cast<float>(kWheelScrollRows) * (game_style ? std::ceil(row_h) : row_h);
     float& scroll = ActiveScrollRef(st);
-    scroll = core::math::Clamp(scroll - (wheel * stride), 0.0F, max_scroll);
+    const float distance = mouse.touch_scroll != 0.0F ? mouse.touch_scroll : mouse.wheel * stride;
+    scroll = core::math::Clamp(scroll - distance, 0.0F, max_scroll);
 
     const Layout scrolled = ComputeLayout(c, model, st, ui_theme);
     if (scrolled.rows.empty())
@@ -921,7 +934,8 @@ bool MouseRequestsBack(const Layout& lay, const Mouse& m)
 Result HandleMouse(const Canvas& c, const Layout& lay, Model& model, MenuState& st, const Mouse& m,
                    const ui::UITheme& ui_theme, runtime::SkinSfxID* sfx_out)
 {
-    const bool moved = m.pos.x != st.last_mouse.x || m.pos.y != st.last_mouse.y;
+    const bool moved =
+        !model.touch_first && (m.pos.x != st.last_mouse.x || m.pos.y != st.last_mouse.y);
     switch (MenuInteractionOf(model, st))
     {
     case MenuInteraction::Dialog:
@@ -937,9 +951,11 @@ Result HandleMouse(const Canvas& c, const Layout& lay, Model& model, MenuState& 
     {
         return Result::None;
     }
-    if (!m.clicked && lay.list_frame.Contains(m.pos) && m.wheel != 0.0F)
+    const bool swipe = m.touch_scroll != 0.0F;
+    if (!m.clicked && (swipe || m.wheel != 0.0F) &&
+        lay.list_frame.Contains(swipe ? m.press_pos : m.pos))
     {
-        ScrollRowsByWheel(c, lay, model, st, m.wheel, ui_theme);
+        ScrollRows(c, lay, model, st, m, ui_theme);
         return Result::None;
     }
     return HandleRowsMouse(lay, model, st, m, moved, sfx_out);
@@ -956,6 +972,7 @@ void ResetLayout(Layout& lay) noexcept
     lay.help_bar = {};
     lay.footer = {};
     lay.back = {};
+    lay.touch_target = 0.0F;
     lay.preview = {};
     lay.tabs = {};
     lay.rows.clear();
@@ -1057,6 +1074,7 @@ void StoreCachedLayout(const MenuState& st, const Canvas& c, const Model& model,
     cache.font_scale = f.font_scale;
     cache.scroll = ActiveMenuScroll(model, st);
     cache.in_subpage = model.in_subpage;
+    cache.touch_first = model.touch_first;
     cache.dialog = st.dialog;
     cache.game_style = ui_theme.HasGameStyle();
     cache.game_skin = ui_theme.game_skin;
@@ -1074,6 +1092,103 @@ void StoreCachedLayout(const MenuState& st, const Canvas& c, const Model& model,
 
 namespace detail
 {
+const char* ValueBrowseConfirmLabel(const Row& row) noexcept
+{
+    if (row.toggle)
+    {
+        return "Toggle";
+    }
+    if (row.slider && row.options.empty())
+    {
+        return "Adjust";
+    }
+    return row.options.empty() ? "Edit" : "Choose";
+}
+
+const char* GridActionLabel(const Model& model, const MenuState& st, int index)
+{
+    const GridModel& grid = model.grid;
+    if (grid.cards.empty() || index < 0 || !std::cmp_less(index, grid.actions.size()))
+    {
+        return nullptr;
+    }
+    const GridAction& action = grid.actions[static_cast<std::size_t>(index)];
+    const auto& card = grid.cards[static_cast<std::size_t>(ActiveFocusIndex(model, st))];
+    return action.Available(card) && !action.label.empty() ? action.label.c_str() : nullptr;
+}
+
+MenuFocus DescribeGridFocus(const Model& model, const MenuState& st)
+{
+    if (const char* label = GridActionLabel(model, st, st.grid_action))
+    {
+        return {model.grid.actions[static_cast<std::size_t>(st.grid_action)].help, label};
+    }
+    const auto& grid = model.grid;
+    if (GridActionLabel(model, st, grid.alternate_action))
+    {
+        return {grid.actions[static_cast<std::size_t>(grid.alternate_action)].help};
+    }
+    return {};
+}
+
+const char* RowConfirmLabel(const Row& row, bool editing) noexcept
+{
+    if (row.kind == Row::Kind::Value)
+    {
+        return editing ? "Done" : ValueBrowseConfirmLabel(row);
+    }
+    if (row.kind == Row::Kind::Expander)
+    {
+        return row.expanded ? "Collapse" : "Expand";
+    }
+    if (!row.pack.type.empty())
+    {
+        return "Toggle";
+    }
+    if (row.id == "action:search")
+    {
+        return "Search";
+    }
+    return row.IsLink() ? "Open" : "Select";
+}
+
+MenuFocus DescribeRowFocus(const Model& model, const MenuState& st)
+{
+    const auto& rows = ActiveRows(model, st);
+    const int focus = ActiveFocusIndex(model, st);
+    if (focus < 0 || !std::cmp_less(focus, rows.size()))
+    {
+        return {};
+    }
+    const Row& row = rows[static_cast<std::size_t>(focus)];
+    if (!row.Focusable() || !row.enabled)
+    {
+        return {row.help};
+    }
+    const char* sec =
+        (row.secondary_run && !row.secondary_label.empty()) ? row.secondary_label.c_str() : nullptr;
+    const bool editing = row.kind == Row::Kind::Value && st.IsEditingRow(focus);
+    const bool slider = row.kind == Row::Kind::Value && row.slider && row.options.empty();
+    return {row.help, RowConfirmLabel(row, editing), sec, editing, slider};
+}
+
+MenuFocus DescribeFocus(const Model& model, const MenuState& st)
+{
+    if (model.in_subpage && model.page_layout == PageLayoutKind::Grid)
+    {
+        return DescribeGridFocus(model, st);
+    }
+    if (st.in_tabs && !model.in_subpage)
+    {
+        if (model.tab_count <= 0)
+        {
+            return {};
+        }
+        const int tab_index = ActiveTabIndex(model, st);
+        return {model[static_cast<std::size_t>(tab_index)].help, "Open"};
+    }
+    return DescribeRowFocus(model, st);
+}
 
 Layout& EnsureCacheBuffer(const MenuState& st)
 {
@@ -1104,7 +1219,8 @@ bool CachedLayoutMatches(const MenuState::CachedLayout& cache, const Canvas& c, 
            cache.tab_id == model.tab_id && cache.state_tab_id == st.tab_id &&
            cache.page_id == model.page_id && cache.sub_title == model.sub_title &&
            cache.sub_breadcrumb == model.sub_breadcrumb && cache.in_subpage == model.in_subpage &&
-           cache.page_layout == model.page_layout && cache.grid_columns == model.grid.columns &&
+           cache.touch_first == model.touch_first && cache.page_layout == model.page_layout &&
+           cache.grid_columns == model.grid.columns &&
            cache.row_count == ActiveRows(model, st).size() &&
            cache.scroll == ActiveMenuScroll(model, st) && cache.dialog == st.dialog &&
            cache.dialog_text == st.dialog_text && cache.editing_row == st.editing_row &&
@@ -1118,7 +1234,7 @@ void ComputeLayoutInto(const Canvas& c, const Model& model, const MenuState& st,
 {
     ResetLayout(lay);
     LayoutPanels(c, model, st, lay, ui_theme);
-    if (model.in_subpage)
+    if (model.in_subpage && lay.back.Empty())
     {
         lay.back = lay.tabs.front();
     }

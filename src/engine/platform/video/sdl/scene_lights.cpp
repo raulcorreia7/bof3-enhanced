@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <cstring>
 #include <span>
+#include <tuple>
 #include <utility>
 
 namespace platform::gfx::detail
@@ -179,8 +180,7 @@ AtmosphereLightingProfile SceneLightingProfile(const GPUContext& gpu, const Fiel
     // A cast blocks the sun but leaves most of the sky hemisphere visible.
     // The fixed outdoor key represents daylight when the clock is off.
     const auto& controls = gpu.present.light_controls;
-    if (psx::ReceivesSunlight(field.region) &&
-        (controls.modern_shadows || controls.diorama_details))
+    if (psx::ReceivesSunlight(field.region) && controls.modern_shadows)
     {
         const float daylight =
             sun_phase < 0.0F ? 1.0F : std::clamp(0.5F + std::sin(sun_phase * kTwoPi), 0.0F, 1.0F);
@@ -361,9 +361,7 @@ bool ProjectViewLight(const LightViewQuery& query, RenderDynamicLight& light) no
 
 struct LightSelectionTracker
 {
-    static constexpr float kRampPerFrame = 0.1F;
     std::array<std::uint32_t, kMaxLocal3DLights> prev_ids{};
-    std::array<float, kMaxLocal3DLights> prev_weights{};
     std::size_t prev_count = 0U;
     std::uint32_t prev_frame = 0U;
     std::uint16_t area = 0U;
@@ -383,25 +381,6 @@ struct LightSelectionTracker
         }
         return false;
     }
-
-    [[nodiscard]] float AdvanceWeight(std::uint32_t id, bool headless_mode,
-                                      std::uint32_t frame) const noexcept
-    {
-        if (headless_mode || id == 0U)
-        {
-            return 1.0F;
-        }
-        for (std::size_t i = 0U; i < prev_count; ++i)
-        {
-            if (prev_ids[i] == id)
-            {
-                // Midpoint presents and paused redraws must not advance a light.
-                const float advance = static_cast<float>(frame - prev_frame);
-                return std::min(1.0F, prev_weights[i] + kRampPerFrame * advance);
-            }
-        }
-        return kRampPerFrame;
-    }
 };
 
 LightSelectionTracker& LocalLightTracker() noexcept
@@ -410,30 +389,51 @@ LightSelectionTracker& LocalLightTracker() noexcept
     return s_tracker;
 }
 
-// At most three local shadow rays fit the AO/composite contract. Score each
-// candidate once, with hysteresis for stable selection and ID order for the MRT.
+bool LightBefore(const RenderDynamicLight& a, const RenderDynamicLight& b) noexcept
+{
+    return std::tie(a.id, a.x, a.y, a.view_z, a.color_rgb, a.radius, a.intensity) <
+           std::tie(b.id, b.x, b.y, b.view_z, b.color_rgb, b.radius, b.intensity);
+}
+
+// Use the same emitter-space distance as toLocalLight in the shaders.
+struct LightReceiver
+{
+    LightViewAnchor focus;
+    float depth;
+    const std::array<float, kVec4Count>& camera;
+
+    [[nodiscard]] float Weight(float x, float y, float z, float radius) const noexcept
+    {
+        const float ratio = depth > 0.0F ? depth / z : 1.0F;
+        const float dx = x - camera[0] - (focus.x - camera[0]) * ratio;
+        const float dy = y - camera[1] - (focus.y - camera[1]) * ratio;
+        const float dz = camera[2] * (1.0F - ratio);
+        return 1.0F / (1.0F + (dx * dx + dy * dy + dz * dz) / (radius * radius));
+    }
+};
+
+// Reflection and shadow channels have separate budgets. A light without a
+// measured floor support may cast a shadow but must not evict a floor pool.
 struct LocalSelection
 {
+    std::span<const RenderDynamicLight> lights;
     std::array<std::size_t, kMaxLocal3DLights> indices{};
     std::array<float, kMaxLocal3DLights> scores{};
     std::size_t count = 0U;
 
-    void Consider(const RenderDynamicLight& light, std::size_t index,
-                  const LightSelectionTracker& tracker) noexcept
+    void Consider(std::size_t index, float score) noexcept
     {
-        if (light.spell_derived || !(light.view_z > 0.0F) || !std::isfinite(light.view_z) ||
-            light.radius <= 0.0F)
+        const auto ahead = [&](std::size_t slot)
         {
-            return;
-        }
-        const float stick = tracker.WasSelected(light.id) ? 1.18F : 1.0F;
-        const float score = light.intensity * std::max(12.0F, light.radius) * stick;
-        if (count == indices.size() && score <= scores.back())
+            return score > scores[slot] ||
+                   (score == scores[slot] && LightBefore(lights[index], lights[indices[slot]]));
+        };
+        if (count == indices.size() && !ahead(count - 1U))
         {
             return;
         }
         auto slot = std::min(count, indices.size() - 1U);
-        while (slot > 0U && score > scores[slot - 1U])
+        while (slot > 0U && ahead(slot - 1U))
         {
             scores[slot] = scores[slot - 1U];
             indices[slot] = indices[slot - 1U];
@@ -443,14 +443,41 @@ struct LocalSelection
         indices[slot] = index;
         count = std::min(count + 1U, indices.size());
     }
+
+    [[nodiscard]] std::span<const std::size_t> Ordered() noexcept
+    {
+        auto selected = std::span{indices}.first(count);
+        const auto by_id = [&](std::size_t a, std::size_t b)
+        { return LightBefore(lights[a], lights[b]); };
+        for (auto rest = selected; rest.size() > 1; rest = rest.subspan(1))
+        {
+            std::ranges::iter_swap(rest.begin(), std::ranges::min_element(rest, by_id));
+        }
+        return selected;
+    }
 };
+
+float ShadowScore(const RenderDynamicLight& light, const LightReceiver& receiver,
+                  const LightSelectionTracker& tracker) noexcept
+{
+    const float stick = tracker.WasSelected(light.id) ? 1.18F : 1.0F;
+    return light.intensity * std::max(12.0F, light.radius) * stick *
+           receiver.Weight(light.x, light.y, light.view_z, light.radius);
+}
+
+bool IntersectsView(const PresentUbo& view, float x, float y, float radius) noexcept
+{
+    const float dx = x - std::clamp(x, 0.0F, view.dst_w);
+    const float dy = y - std::clamp(y, 0.0F, view.dst_h);
+    return dx * dx + dy * dy < radius * radius;
+}
 
 // A row of identical glass faces should not occupy every shadow channel.
 // Keep the strongest nearby mount in each bank. The flat dial only emits.
 void SelectLabShadows(LocalSelection& selection, const LightSelectionTracker& tracker,
                       std::span<const RenderDynamicLight> lights, std::size_t first,
                       std::span<const std::array<float, kVec4Count>> supports,
-                      LightViewAnchor centre)
+                      const LightReceiver& receiver)
 {
     struct Mount
     {
@@ -467,10 +494,7 @@ void SelectLabShadows(LocalSelection& selection, const LightSelectionTracker& tr
         {
             continue;
         }
-        const float dx = lamp.x - centre.x;
-        const float dy = lamp.y - centre.y;
-        const float score =
-            lamp.intensity / (1.0F + (dx * dx + dy * dy) / (lamp.radius * lamp.radius));
+        const float score = ShadowScore(lamp, receiver, tracker);
         auto banks = std::span{mounts}.first(count);
         auto bank = std::ranges::find_if(banks, [&](const Mount& m)
                                          { return lights[m.index].color_rgb == lamp.color_rgb; });
@@ -478,71 +502,16 @@ void SelectLabShadows(LocalSelection& selection, const LightSelectionTracker& tr
         {
             mounts[count++] = {i, score};
         }
-        else if (score > bank->score)
+        else if (score > bank->score ||
+                 (score == bank->score && LightBefore(lamp, lights[bank->index])))
         {
             *bank = {i, score};
         }
     }
     for (const auto& mount : std::span{mounts}.first(count))
     {
-        auto lamp = lights[mount.index];
-        lamp.intensity = mount.score;
-        selection.Consider(lamp, mount.index, tracker);
+        selection.Consider(mount.index, mount.score);
     }
-}
-
-// Ground spread follows the measured mount in camera space. Screen distance
-// alone shortens the shaft as the camera tilts toward the floor.
-std::array<float, kVec4Count> ProjectLampFoot(const DisplayPageState& page,
-                                              std::uint32_t post_owner, ProjectedPoint foot,
-                                              const LightView& view, int margin,
-                                              RenderDynamicLight& light)
-{
-    // Wall wicks can lack a separate floor anchor. Scale their direct range
-    // even when there is no support plane for a reflected pool.
-    const float native_radius = light.radius;
-    light.radius *= view.reach;
-    if (post_owner != 0U)
-    {
-        const auto posts = std::span{page.posts}.first(page.post_count);
-        const auto post = std::ranges::find(posts, post_owner, &DisplayPageState::LampPost::id);
-        if (post != posts.end())
-        {
-            foot = post->foot;
-            if (view.interpolated)
-            {
-                const auto pose =
-                    SampleFixture(page, ActiveGPU().motion_state.motion, post->motion);
-                if (pose.foot.depth > 0.0F)
-                {
-                    foot = pose.foot;
-                }
-            }
-        }
-    }
-    if (!(foot.depth > 0.0F) || !(light.view_z > 0.0F))
-    {
-        return {};
-    }
-    const auto xy = ProjectScreenToLightView(foot.x, foot.y, margin, view.ubo);
-    const auto& camera = view.lights.view;
-    const float height = LampHeightPx({light.x, light.y, light.view_z}, {xy.x, xy.y, foot.depth},
-                                      camera[0], camera[1], camera[2]);
-    if (!(height >= 4.0F && height <= view.ubo.dst_h))
-    {
-        return {};
-    }
-    constexpr std::uint32_t kGlassAmber = 0xFF801CU; // wickLight glass tint in bof3_light_sources.
-    // A broad fire can sit low in its hearth. Both the height and the spread of
-    // the source constrain the pool of light on the supporting plane.
-    const float spread = std::max(height * 0.72F, native_radius * 0.4F);
-    const float radius = std::clamp(spread * view.reach, 4.0F, 80.0F);
-    light.radius = std::max(light.radius, std::sqrt(height * height + radius * radius));
-    if (light.color_rgb == kWarmFixture)
-    {
-        light.color_rgb = kGlassAmber;
-    }
-    return {xy.x, xy.y, foot.depth, radius};
 }
 
 struct BattleSplit
@@ -802,7 +771,7 @@ std::size_t SelectSixCombatantAnchors(const FieldEnvironment& field,
 }
 
 void FillEyeCandyUboFields(LightCompositeModUbo& ubo, const GPUContext& gpu,
-                           const FieldEnvironment& field, float fade) noexcept
+                           const FieldEnvironment& field, float fade, int water_effects) noexcept
 {
     constexpr float kEyeCandyFrameTimeScale = 0.05F;
     const auto& lc = gpu.present.light_controls;
@@ -816,8 +785,85 @@ void FillEyeCandyUboFields(LightCompositeModUbo& ubo, const GPUContext& gpu,
         muted ? 0.0F : EffectIntensityScalar(lc.spell_impact_fx)};
     ubo.eye_candy_time = {
         lc.reduced_motion ? 0.0F : static_cast<float>(field.frame) * kEyeCandyFrameTimeScale,
-        field.region == SceneWater ? 1.0F : 0.0F, IsBattleRegion(field.region) ? 1.0F : 0.0F,
+        EffectIntensityScalar(water_effects), IsBattleRegion(field.region) ? 1.0F : 0.0F,
         muted ? 1.0F : 0.0F};
+}
+
+std::size_t PackModEmitterRules(LightMaskModUbo& mod, std::span<const RenderVRAMLightRule> rules,
+                                bool details) noexcept
+{
+    std::size_t out_count = 0U;
+    // Mod VRAM light rules have highest priority.
+    for (const auto& r : rules)
+    {
+        if (out_count >= kMaxEmitterRules)
+        {
+            break;
+        }
+        std::int32_t flags = 0;
+        if (r.battle_only)
+        {
+            flags |= SceneRuleFlagBattleOnly;
+        }
+        if (r.field_only)
+        {
+            flags |= SceneRuleFlagFieldOnly;
+        }
+        if (details)
+        {
+            flags |= SceneRuleFlagExactTexel | SceneRuleFlagAuthoredMask;
+        }
+        auto& dst = mod.rules[out_count++];
+        dst.match = {static_cast<std::int32_t>(r.page), r.clut, flags, SceneRuleChromaDirect};
+        dst.uvRect = {static_cast<std::int32_t>(r.u0), static_cast<std::int32_t>(r.v0),
+                      static_cast<std::int32_t>(r.u1), static_cast<std::int32_t>(r.v1)};
+        dst.emit = {static_cast<float>((r.color_rgb >> kHalfWordShift) & kByteMask) /
+                        kRgbChannelMax,
+                    static_cast<float>((r.color_rgb >> kByteShift) & kByteMask) / kRgbChannelMax,
+                    static_cast<float>(r.color_rgb & kByteMask) / kRgbChannelMax, r.gain};
+        dst.extra = {r.threshold, 1.0F, 0.0F, 0.0F};
+    }
+    return out_count;
+}
+
+void AppendSceneEmitterRules(LightMaskModUbo& mod, std::size_t out_count,
+                             const FieldEnvironment& field,
+                             const GPUPresentConfig& present) noexcept
+{
+    const bool battle = IsBattleRegion(field.region);
+    // Append game-layer active scene/arena emitter rules.
+    const std::size_t game_rules =
+        std::min<std::size_t>(field.emitter_rule_count, SCENE_MAX_EMITTER_RULES);
+    for (std::size_t i = 0U; i < game_rules && out_count < kMaxEmitterRules; ++i)
+    {
+        const auto& src = field.emitter_rules[i];
+        if (battle && present.light_controls.battle_modern_fx == 0 &&
+            (src.match[2] & SceneRuleFlagGlassFacet) != 0)
+        {
+            continue;
+        }
+        auto flags = src.match[2];
+        if ((flags & SceneRuleFlagWaterSheet) != 0)
+        {
+            const auto water = present.render_overrides_any
+                                   ? ResolveAtmosphereForArea(field.area_id).water_effects
+                                   : std::nullopt;
+            if (ApplyBoolOverride(present.field_effects.water_effects, water) == 0)
+            {
+                if ((flags & SceneRuleFlagGlintSuppress) == 0)
+                {
+                    continue;
+                }
+                flags &= ~SceneRuleFlagWaterSheet;
+            }
+        }
+        auto& dst = mod.rules[out_count++];
+        dst.match = {src.match[0], src.match[1], flags, src.match[3]};
+        dst.uvRect = {src.uv_rect[0], src.uv_rect[1], src.uv_rect[2], src.uv_rect[3]};
+        dst.emit = {src.emit[0], src.emit[1], src.emit[2], src.emit[3]};
+        dst.extra = {src.extra[0], src.extra[1], src.extra[2], src.extra[3]};
+    }
+    mod.rule_header[kRuleHeaderCount] = static_cast<std::int32_t>(out_count);
 }
 
 } // namespace
@@ -865,59 +911,12 @@ LightMaskModUbo BuildLightMaskModUbo(const FieldEnvironment& field,
             mod.spell_mod[kSpellGainLane] = std::lerp(1.0F, gain, VisualIntensityScale(level));
         }
     }
-    std::size_t out_count = 0U;
-    // Mod VRAM light rules have highest priority.
-    for (const auto& r : rules)
-    {
-        if (out_count >= kMaxEmitterRules)
-        {
-            break;
-        }
-        std::int32_t flags = 0;
-        if (r.battle_only)
-        {
-            flags |= SceneRuleFlagBattleOnly;
-        }
-        if (r.field_only)
-        {
-            flags |= SceneRuleFlagFieldOnly;
-        }
-        if (present.light_controls.diorama_details)
-        {
-            flags |= SceneRuleFlagExactTexel | SceneRuleFlagAuthoredMask;
-        }
-        auto& dst = mod.rules[out_count++];
-        dst.match = {static_cast<std::int32_t>(r.page), r.clut, flags, SceneRuleChromaDirect};
-        dst.uvRect = {static_cast<std::int32_t>(r.u0), static_cast<std::int32_t>(r.v0),
-                      static_cast<std::int32_t>(r.u1), static_cast<std::int32_t>(r.v1)};
-        dst.emit = {static_cast<float>((r.color_rgb >> kHalfWordShift) & kByteMask) /
-                        kRgbChannelMax,
-                    static_cast<float>((r.color_rgb >> kByteShift) & kByteMask) / kRgbChannelMax,
-                    static_cast<float>(r.color_rgb & kByteMask) / kRgbChannelMax, r.gain};
-        dst.extra = {r.threshold, 1.0F, 0.0F, 0.0F};
-    }
-    // Append game-layer active scene/arena emitter rules.
-    const std::size_t game_rules =
-        std::min<std::size_t>(field.emitter_rule_count, SCENE_MAX_EMITTER_RULES);
-    for (std::size_t i = 0U; i < game_rules && out_count < kMaxEmitterRules; ++i)
-    {
-        const auto& src = field.emitter_rules[i];
-        if (battle && present.light_controls.battle_modern_fx == 0 &&
-            (src.match[2] & SceneRuleFlagGlassFacet) != 0)
-        {
-            continue;
-        }
-        auto& dst = mod.rules[out_count++];
-        dst.match = {src.match[0], src.match[1], src.match[2], src.match[3]};
-        dst.uvRect = {src.uv_rect[0], src.uv_rect[1], src.uv_rect[2], src.uv_rect[3]};
-        dst.emit = {src.emit[0], src.emit[1], src.emit[2], src.emit[3]};
-        dst.extra = {src.extra[0], src.extra[1], src.extra[2], src.extra[3]};
-    }
+    const auto count = PackModEmitterRules(mod, rules, present.light_controls.diorama_details);
+    AppendSceneEmitterRules(mod, count, field, present);
     if (!battle)
     {
         mod.spell_mod[3] = field.light_atlas == SceneAtlasStation ? 0.45F : 1.0F;
     }
-    mod.rule_header[kRuleHeaderCount] = static_cast<std::int32_t>(out_count);
     if (battle && suppressed)
     {
         mod.rule_header[kRuleHeaderSpellState] = -1;
@@ -1248,28 +1247,6 @@ int ApplyBoolOverride(int base_level, std::optional<bool> override_val) noexcept
     return base_level != 0 ? base_level : kDefaultEnabledIntensity;
 }
 
-float ProjectionFocalPixels(const GPUContext& gpu, const PresentUbo& view) noexcept
-{
-    constexpr float kFieldFocal = 1000.0F;
-    const auto page = DisplayPageIndex(static_cast<int>(view.tex_h));
-    const float focal = gpu.present.pages[page].projection_focal;
-    return focal > 0.0F ? focal : kFieldFocal;
-}
-
-std::array<float, kVec4Count> BuildViewProjectionVec(const GPUContext& gpu, const PresentUbo& view,
-                                                     bool has_depth) noexcept
-{
-    const auto page_idx = DisplayPageIndex(static_cast<int>(view.tex_h));
-    const auto& page = gpu.present.pages[page_idx];
-    const float focal = ProjectionFocalPixels(gpu, view);
-    const int margin = (WideLogicalWidth() - kWideBaseWidth) / 2;
-    const float raw_cx = page.projection_valid ? page.projection_cx : 160.0F;
-    const float raw_cy = page.projection_valid ? page.projection_cy : 120.0F;
-    const LightViewAnchor principal = ProjectScreenToLightView(raw_cx, raw_cy, margin, view);
-    const bool valid_depth = has_depth && page.projection_valid;
-    return {principal.x, principal.y, focal, valid_depth ? 1.0F : 0.0F};
-}
-
 void ResetLocalLightTracker() noexcept
 {
     LocalLightTracker().prev_count = 0U;
@@ -1478,14 +1455,19 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
     }
 
     auto& tracker = LocalLightTracker();
-    // Shadow weights belong to stable emitter IDs in this area, including during
-    // a battle. An empty depth pass can miss a lamp without extinguishing it.
+    // Hysteresis stabilizes channel selection only. The current lamp pose and
+    // edge coverage determine its full contribution on the first visible frame.
     constexpr std::uint32_t kMaxMissingFrames = 4U;
     if (tracker.area != field.area_id || field.frame < tracker.prev_frame)
     {
         tracker.prev_count = 0U;
     }
-    LocalSelection selection{};
+    const bool anchored = ValidSceneScreenPos(field.foot_x, field.foot_y);
+    const LightReceiver receiver{
+        anchored ? ProjectScreenToLightView(field.foot_x, field.foot_y, margin, view.ubo)
+                 : LightViewAnchor{view.ubo.dst_w * 0.5F, view.ubo.dst_h * 0.5F},
+        anchored ? field.foot_view_z : 0.0F, mod.view};
+    LocalSelection selection{lights}, pools{lights};
     std::array<std::array<float, kVec4Count>, FixtureList::kCapacity> supports{};
     std::array<float, FixtureList::kCapacity> glass_radii{};
     const bool want_local_3d =
@@ -1497,77 +1479,80 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
         // Screen motes have no persistent mount, even if a projection supplies depth.
         for (std::size_t i = 0U; i < before_particles; ++i)
         {
-            selection.Consider(lights[i], i, tracker);
+            const auto& light = lights[i];
+            if (!light.spell_derived && light.view_z > 0.0F && std::isfinite(light.view_z) &&
+                light.radius > 0.0F)
+            {
+                selection.Consider(i, ShadowScore(light, receiver, tracker));
+            }
         }
         if (include_retail)
         {
-            const auto page = DisplayPageIndex(static_cast<int>(view.ubo.tex_h));
-            const auto& fixtures = present.pages[page].fixtures;
+            const auto& page = present.pages[DisplayPageIndex(static_cast<int>(view.ubo.tex_h))];
+            const auto& fixtures = page.fixtures;
             for (const auto& lamp : std::span{fixtures.lights}.first(fixtures.count))
             {
-                auto pose = view.interpolated ? SampleFixture(present.pages[page],
-                                                              gpu.motion_state.motion, lamp.motion)
-                                              : FixturePose{};
+                auto pose = view.interpolated
+                                ? SampleFixture(page, gpu.motion_state.motion, lamp.motion)
+                                : FixturePose{};
                 if (!(pose.source.depth > 0.0F))
                 {
                     pose = {{lamp.x, lamp.y, lamp.view_z}, lamp.foot, lamp.radius};
                 }
+                const auto source =
+                    ProjectScreenToLightView(pose.source.x, pose.source.y, margin, view.ubo);
                 auto& l = lights[next];
                 l = {.id = lamp.id,
-                     .x = pose.source.x,
-                     .y = pose.source.y,
+                     .x = source.x,
+                     .y = source.y,
                      .view_z = pose.source.depth,
                      .radius = pose.radius,
                      .intensity = lamp.strength,
                      .color_rgb = lamp.color};
-                if (query.Project(l))
+                auto& support = supports[next - count];
+                if (lamp.motion.kind == FixtureKind::Cage)
                 {
-                    // A fixture whose wick lies in the guard band has no visible
-                    // mask samples. Reserve the limited shadow slots for lit glass.
-                    constexpr float kEdge = 12.0F;
-                    const float distance =
-                        std::min({l.x, l.y, view.ubo.dst_w - l.x, view.ubo.dst_h - l.y});
-                    const float t = std::clamp(distance / kEdge, 0.0F, 1.0F);
-                    l.intensity *= t * t * (3.0F - 2.0F * t);
-                    if (l.intensity > kFlickerEpsilon)
-                    {
-                        if (lamp.motion.kind == FixtureKind::Cage)
-                        {
-                            // A suspended lamp has no measured post. Its volume intersects
-                            // the actual stair treads, beams and landing at their own depth.
-                            glass_radii[next - count] = l.radius / kCageRange;
-                            l.radius *= view.reach;
-                            supports[next - count] = {l.x, l.y, l.view_z, l.radius};
-                        }
-                        else
-                        {
-                            supports[next - count] = ProjectLampFoot(
-                                present.pages[page], lamp.post_owner, pose.foot, view, margin, l);
-                        }
-                        if (!lab)
-                        {
-                            selection.Consider(l, next, tracker);
-                        }
-                        ++next;
-                    }
+                    // A suspended lamp has no measured post. Its volume intersects
+                    // the actual stair treads, beams and landing at their own depth.
+                    glass_radii[next - count] = l.radius / kCageRange;
+                    l.radius *= view.reach;
+                    support = {l.x, l.y, l.view_z, l.radius};
                 }
+                else
+                {
+                    glass_radii[next - count] = 0.0F;
+                    support = ProjectLampFoot(page, lamp.post_owner, pose.foot, view, margin, l);
+                }
+                // Falloff belongs to the receiver. Either footprint can still
+                // cross the viewport after the glass and post leave the frame.
+                const bool pool = support[2] > 0.0F &&
+                                  IntersectsView(view.ubo, support[0], support[1], support[3]);
+                if (l.intensity <= kFlickerEpsilon || l.color_rgb == 0U || !(l.view_z > 0.0F) ||
+                    !std::isfinite(l.view_z) || !(l.radius > 0.0F) ||
+                    (!pool && !IntersectsView(view.ubo, l.x, l.y, l.radius)))
+                {
+                    continue;
+                }
+                if (pool && world_lights)
+                {
+                    pools.Consider(
+                        next, l.intensity * support[3] *
+                                  receiver.Weight(support[0], support[1], support[2], support[3]));
+                }
+                if (!lab)
+                {
+                    selection.Consider(next, ShadowScore(l, receiver, tracker));
+                }
+                ++next;
             }
         }
     }
     if (lab && next > count)
     {
-        const auto centre = ProjectScreenToLightView(field.foot_x, field.foot_y, margin, view.ubo);
         SelectLabShadows(selection, tracker, std::span{lights}.first(next), count, supports,
-                         centre);
+                         receiver);
     }
-    auto selected = std::span{selection.indices}.first(selection.count);
-    // Three shadow channels need a stable light order even when their scores cross.
-    const auto by_id = [&](std::size_t a, std::size_t b)
-    { return lights[a].id != lights[b].id ? lights[a].id < lights[b].id : a < b; };
-    for (auto rest = selected; rest.size() > 1; rest = rest.subspan(1))
-    {
-        std::ranges::iter_swap(rest.begin(), std::ranges::min_element(rest, by_id));
-    }
+    const auto selected = selection.Ordered();
     // Depth-aware sources precede planar lights in the radiance pass.
     std::array<std::size_t, kMaxDynamicLights> order{};
     std::size_t dynamic_3d = 0U;
@@ -1579,9 +1564,7 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
     // The daylight grade follows the RC pass. Retain the indoor exposure when
     // the clock is off and ease the reflected pool down under direct sunlight.
     float adaptation = 1.0F;
-    if (world_lights && psx::ReceivesSunlight(field.region) && sun_phase >= 0.0F &&
-        std::ranges::any_of(selected, [&](std::size_t i)
-                            { return i >= count && supports[i - count][2] > 0.0F; }))
+    if (pools.count > 0U && psx::ReceivesSunlight(field.region) && sun_phase >= 0.0F)
     {
         const float night = std::clamp(0.5F - std::sin(sun_phase * kTwoPi), 0.0F, 1.0F);
         constexpr float kDayReturn = 0.30F;
@@ -1598,8 +1581,6 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
             order[dynamic_3d++] = selected[i];
         }
         next_tracker.prev_ids[i] = l.id;
-        next_tracker.prev_weights[i] =
-            tracker.AdvanceWeight(l.id, gpu.res.headless_mode, field.frame);
         const LinearRgb lin = Rgb24ToLinear(l.color_rgb);
         const float glass = selected[i] >= count ? glass_radii[selected[i] - count] : 0.0F;
         view.local_3d[i] = {
@@ -1610,20 +1591,22 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
             .r = lin.r,
             .g = lin.g,
             .b = lin.b,
-            .intensity = l.intensity * next_tracker.prev_weights[i],
+            .intensity = l.intensity,
             .emitter_radius_px =
                 std::clamp(glass > 0.0F ? glass : l.radius * 0.14F, 2.5F,
                            lab && selected[i] >= count ? kLabEmitterRadius : kMaxEmitterRadius),
             .glass = glass > 0.0F,
         };
-        if (world_lights && selected[i] >= count && supports[selected[i] - count][2] > 0.0F)
-        {
-            mod.ground[ground_count++] = {
-                .source = {l.x, l.y, l.view_z, view.local_3d[i].intensity * adaptation},
-                .foot = supports[selected[i] - count],
-                .color = {lin.r, lin.g, lin.b, glass},
-            };
-        }
+    }
+    for (const auto i : pools.Ordered())
+    {
+        const auto& light = lights[i];
+        const auto lin = Rgb24ToLinear(light.color_rgb);
+        mod.ground[ground_count++] = {
+            .source = {light.x, light.y, light.view_z, light.intensity * adaptation},
+            .foot = supports[i - count],
+            .color = {lin.r, lin.g, lin.b, glass_radii[i - count]},
+        };
     }
     if (selection.count != 0U || field.frame - tracker.prev_frame > kMaxMissingFrames)
     {
@@ -1718,7 +1701,6 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
 constexpr int kLightFlagDiorama = 1;
 constexpr int kLightFlagModernShadows = 2;
 constexpr int kLightFlagModernLighting = 4;
-constexpr int kLightFlagModernShadowMask = kLightFlagDiorama | kLightFlagModernShadows;
 
 [[nodiscard]] float PackSceneLightFlags(const LightControls& lc, bool modern_shadows_active,
                                         std::span<const SelectedLocal3DLight> lights = {},
@@ -1727,8 +1709,7 @@ constexpr int kLightFlagModernShadowMask = kLightFlagDiorama | kLightFlagModernS
     constexpr int kMoltenBed = 1 << 6;
     int flags = (lc.diorama_details ? kLightFlagDiorama : 0) |
                 (modern_shadows_active ? kLightFlagModernShadows : 0) |
-                (HasModernWorldLights(lc) ? kLightFlagModernLighting : 0) |
-                (molten ? kMoltenBed : 0);
+                (lc.modern_lighting ? kLightFlagModernLighting : 0) | (molten ? kMoltenBed : 0);
     // Bits 3 through 5 describe the same ordered lights as pos_zr in the composite.
     constexpr int kFirstGlassBit = 3;
     for (std::size_t i = 0; i < lights.size(); ++i)
@@ -1764,8 +1745,7 @@ LightAoModUbo BuildLightAoModUbo(const GPUContext& gpu, const FieldEnvironment& 
     const bool animate = dust > 0 && !controls.reduced_motion && !IsBattleRegion(field.region) &&
                          !gpu.present.flash_reduction;
     const bool modern_shadows_active = controls.modern_shadows && eff.soft_shadows != 0;
-    const bool trace_3d_active =
-        (controls.diorama_details || modern_shadows_active) && eff.soft_shadows != 0 && has_depth;
+    const bool trace_3d_active = modern_shadows_active && has_depth;
     const float shadow_flags = PackSceneLightFlags(controls, modern_shadows_active);
     const float step_budget = trace_3d_active ? gpu.res.policy.trace_steps : 0.0F;
     const auto atmo_prof = SceneLightingProfile(gpu, field, atmo, sun_phase);
@@ -1793,6 +1773,10 @@ LightAoModUbo BuildLightAoModUbo(const GPUContext& gpu, const FieldEnvironment& 
         const auto& l = view.local_3d[i];
         mod_ubo.pos_zr[i] = {l.x, l.y, l.view_z, l.range_px};
         mod_ubo.local_params[i] = {l.intensity, l.emitter_radius_px, 0.0F, 0.0F};
+    }
+    if (trace_3d_active)
+    {
+        SetFieldCasters(mod_ubo, gpu, view, field);
     }
     return mod_ubo;
 }
@@ -1847,7 +1831,9 @@ LightCompositeModUbo BuildLightCompositeModUbo(const GPUContext& gpu, const Fiel
         .depth_wet_params = {wetness, has_depth ? 1.0F : 0.0F, ProjectionFocalPixels(gpu, view.ubo),
                              0.0F},
     };
-    FillEyeCandyUboFields(ubo, gpu, field, fade);
+    FillEyeCandyUboFields(
+        ubo, gpu, field, fade,
+        ApplyBoolOverride(gpu.present.field_effects.water_effects, atmo.water_effects));
 
     const auto& lc = gpu.present.light_controls;
     const bool muted = gpu.present.flash_reduction;
@@ -1935,13 +1921,13 @@ LightCompositeModUbo BuildLightCompositeModUbo(const GPUContext& gpu, const Fiel
 }
 
 // Only per-pixel emitter and spell tests remain in the visibility shader.
-bool WantsLightVisibility(const LightView& view, const LightAoModUbo& ao, float fade) noexcept
+bool WantsLightVisibility(const LightView& view, const LightAoModUbo& ao) noexcept
 {
     const bool umbra = ao.dom_light_params[3] == 1.0F || ao.dom_light_params[3] == 3.0F;
     const int light_flags = static_cast<int>(ao.shadow_params[3] + 0.5F);
-    return (light_flags & kLightFlagModernShadowMask) != 0 && ao.view[3] > 0.5F &&
-           ao.view[2] > 0.0F && ao.trace[1] > 0.0F && ao.trace[3] > 0.0F &&
-           ao.shadow_params[0] > 0.0F && (view.ubo.disp_h > 0.0F || umbra) && fade > 0.0F;
+    return (light_flags & kLightFlagModernShadows) != 0 && ao.view[3] > 0.5F && ao.view[2] > 0.0F &&
+           ao.trace[1] > 0.0F && ao.trace[3] > 0.0F && ao.shadow_params[0] > 0.0F &&
+           (view.ubo.disp_h > 0.0F || umbra);
 }
 
 SDL_GPUTexture* GatherAoShadow(FrameCommands cmd, const LightView& view, SDL_GPUTexture* src,

@@ -53,6 +53,9 @@ public static const float kGroundCoverage = 253.5 / 255.0;
 public static const int kSpellCoverage = 253;
 public static const float kActorSample = 0.375;
 public static const float kScenerySample = 0.125;
+// Only the linear FP16 scene carries this marker. It cannot alias actor
+// coverage, STP, a fade, or any interpolation of ordinary alpha values.
+public static const float kLinearGlassSample = -1.0;
 public static const float kAlphaTolerance = 1.0 / 255.0;
 public static const float kFirstActorTag = 135.5;
 public static const float kActorTagEnd = 251.5;

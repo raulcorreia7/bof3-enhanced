@@ -36,6 +36,12 @@ Select **Settings** on the title screen, or press **Escape** / **L3 + R3** durin
 **R3** to open the quick-action radial wheel, or **F6** for the in-game **BOF3 Codex** and local
 guides (`Tab` / `Shift+Tab` switches to `.txt` or `.md` files in `guides/`).
 
+On mobile, tap the three lines for **Settings**, the eye to hide or show the pad, or the wheel for
+quick actions. Hold the double arrow to fast-forward. You can move with one thumb while pressing an
+action with the other. Using a controller hides the pad. Touch the screen to bring it back. Open
+**Controls -> Touch Controls** to choose a D-pad or analog stick and adjust size, spacing, opacity,
+idle dimming and vibration.
+
 | Action        | Keyboard            | Controller          | Mouse          |
 | ------------- | ------------------- | ------------------- | -------------- |
 | Move focus    | Arrow keys          | D-pad or left stick | Point at a row |
@@ -88,7 +94,7 @@ cutscenes, shops, or on the world map it queues the picker for the next safe fie
 | Update check reports offline  | Play normally and run `bof3-launcher --check-update` later.                                       |
 | Update fails with permissions | Move the game folder to a writable directory; administrator privileges are not needed.            |
 | Game window fails to start    | Run `bof3-enhanced --doctor` to inspect disc/GPU/audio, try `--safe-mode`, and check `bof3.log`.  |
-| "Software rendering" warning  | Vulkan was unavailable or `--renderer software` was set. Pass `--renderer auto` or `vulkan`.      |
+| Missing visual enhancements   | Settings works on all renderers. Select Vulkan for widescreen, upscaling and motion smoothing.    |
 
 [Memory card import/export](settings.md#command-line) ·
 [Localization](https://github.com/raulcorreia7/bof3-enhanced/blob/main/docs/localization.md) ·

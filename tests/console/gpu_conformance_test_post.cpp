@@ -1078,15 +1078,15 @@ std::vector<std::uint8_t> RenderStripedQuadAtDepth(const std::vector<std::uint16
         q[i].twin = platform::gfx::detail::kDefaultTwin;
         q[i].u_max = 16;
         q[i].v_max = 16;
-        q[i].projected =
-            depth != 0.0F ? platform::gfx::detail::ProjectedPoint{static_cast<float>(kXs[i]),
-                                                                  static_cast<float>(kYs[i]), depth}
-                          : platform::gfx::detail::ProjectedPoint{};
+        if (depth != 0.0F)
+        {
+            const float z = depth > 0.0F && kUs[i] != 0 ? depth * 2.0F : depth;
+            q[i].projected = {static_cast<float>(kXs[i]), static_cast<float>(kYs[i]), z};
+        }
     }
     constexpr std::array<std::uint16_t, 6> kIdx = {0, 1, 2, 2, 1, 3};
-    platform::gfx::detail::AppendVertices(q.data(), q.size(), kIdx.data(), kIdx.size(), true, false,
-                                          platform::gfx::detail::PsxBlendMode::Opaque,
-                                          {16, 16, 16, 16}, {0, 0, 0, 0});
+    platform::gfx::detail::CommitPrimitive(q, q.size(), kIdx.data(), kIdx.size(), true, false,
+                                           tpage, 0U);
     Draw_FlushBuffer();
     int w = 0;
     int h = 0;
@@ -1107,7 +1107,15 @@ void TestSubpixelOrthographicUvMatchesInteger()
     }
     const auto integer_frame = RenderStripedQuadAtDepth(stripes, kScale, 0.0F);
     const auto subpixel_ortho = RenderStripedQuadAtDepth(stripes, kScale, -1.0F);
-    CHECK((!integer_frame.empty() && subpixel_ortho == integer_frame));
+    CHECK(std::ranges::any_of(integer_frame, [](std::uint8_t channel) { return channel > 0U; }));
+    CHECK((subpixel_ortho == integer_frame));
+    // Lighting supplies depth even with precise geometry off. Only the UV mode changes.
+    constexpr float kNearDepth = 256.0F;
+    psx::SetPrecision(false, true);
+    CHECK((RenderStripedQuadAtDepth(stripes, kScale, kNearDepth) == integer_frame));
+    psx::SetPrecision(true);
+    CHECK((RenderStripedQuadAtDepth(stripes, kScale, kNearDepth) != integer_frame));
+    psx::SetPrecision(false);
     platform::gfx::SetInternalResolution(1U);
 }
 
@@ -1181,6 +1189,39 @@ POLY_F4* CheckPgxpQuadCaptures(SVECTOR& v0, SVECTOR& v1, SVECTOR& v2, SVECTOR& v
     return f4;
 }
 
+void CheckProjectedBolt(SVECTOR& start, SVECTOR& end)
+{
+    // Jolt's Gouraud bolt uses two projected vertices. Every adjacent run shares its edge.
+    auto* bolt = AllocPrim<LINE_G2>();
+    SetLineG2(bolt);
+    setRGB0(bolt, 32, 32, 64);
+    setRGB1(bolt, 80, 80, 192);
+    int32_t p = 0;
+    int32_t flag = 0;
+    PsxPrecision_RotTransPers(&start, reinterpret_cast<int32_t*>(&bolt->x0), &p, &flag);
+    PsxPrecision_RotTransPers(&end, reinterpret_cast<int32_t*>(&bolt->x1), &p, &flag);
+    Draw_SetAreaStart(0, 0);
+    Draw_SetAreaEnd(319, 239);
+    const auto* packet = reinterpret_cast<const std::uint32_t*>(&bolt->r0);
+    const auto& batch = platform::gfx::detail::ActiveGPU().batch;
+    Draw_ResetBuffer();
+    (void)Draw_PushPrim(packet, 4, 0U);
+    CHECK(batch.vertex_count > 4U);
+    const auto& first = batch.vertices[0];
+    CHECK(first.x == bolt->x0);
+    CHECK(first.y == bolt->y0);
+    CHECK(first.projected.depth == -1.0F);
+    const auto& edge = batch.vertices[1].projected;
+    CHECK(edge.x > first.projected.x);
+    CHECK(std::abs((edge.y - first.projected.y) - (edge.x - first.projected.x) * 0.5F) < 0.0001F);
+    CHECK(batch.vertices[1].projected.y == batch.vertices[4].projected.y);
+    Draw_ResetBuffer();
+    ++bolt->x1;
+    (void)Draw_PushPrim(packet, 4, 0U);
+    CHECK(batch.vertices[0].projected.depth == 0.0F);
+    Draw_ResetBuffer();
+}
+
 void TestPgxpMemoryCaptureAndClamping()
 {
     BeginCanvas(4U);
@@ -1212,6 +1253,7 @@ void TestPgxpMemoryCaptureAndClamping()
     std::array<PreciseVertex, 4> avg_out{};
     CHECK(psx::FindProjectedVertices(avg_addrs.data(), 4U, avg_out.data()));
     CheckAllPositiveDepth(avg_out);
+    CheckProjectedBolt(v0, v3);
     CheckPgxpCPUOverwriteAndClamp(f4);
     psx::InvalidateTransientProjections();
     psx::InvalidateTransientProjections();
@@ -1833,49 +1875,71 @@ const void* TestOverlayWorldEnd(const void* /*root*/, FieldEnvironment* /*env*/)
     return s_test_world_end;
 }
 
+void CheckMotionGauge(int scale, int left, int width, bool save)
+{
+    ConsumeOneVBlank();
+    platform::gfx::SetMotionInterpolationAlpha(0.5F, true);
+    int w = 0;
+    int h = 0;
+    const auto frame = CaptureFrameVec(w, h);
+    const bool valid =
+        w == kSwapBufferWidth * scale && h == kSwapBufferHeight * scale && !frame.empty();
+    CHECK(valid);
+    if (!valid)
+    {
+        return;
+    }
+    if (save)
+    {
+        SaveMotionPpmIfRequested("motion_hud_crisp_q25", w, h, frame);
+    }
+    const auto green = [&](int x)
+    { return SampleRgbPixel(frame, w, x * scale + scale / 2, 190 * scale)[1]; };
+    const auto alpha = platform::gfx::detail::ActiveGPU().motion_state.motion.rendered_alpha;
+    CHECK((alpha > 0.0F && alpha < 1.0F));
+    CHECK(green(left) == 255U);
+    CHECK(green(left + width - 1) == 255U);
+    CHECK(green(left + width) == 0U);
+}
+
 void TestOverlayHUDStaysCrispDuringMotion()
 {
-    constexpr int kPageHeight = 240;
     constexpr int kScale = 4;
+    constexpr int kBarLeft = 200;
+    constexpr int kFullBar = 55;
     BeginCanvas(static_cast<unsigned>(kScale));
     UploadTexPage16(std::vector<std::uint16_t>(
         static_cast<std::size_t>(kTexPageSize) * kTexPageSize, Rgb5551(31, 0, 0)));
     platform::gfx::SetMotionInterpolationMode(
         static_cast<int>(platform::gfx::MotionInterpolationMode::Fluid));
+    platform::gfx::SetMotionInterpolationAlpha(0.0F, true);
     psx::SetOrderingTableWorldEnd(&TestOverlayWorldEnd);
 
-    const auto emit_frame = [&](int page, bool scrolling, int field_x)
+    const auto emit_frame = [&](int page, bool scrolling, int field_x, int bar_width)
     {
-        static OT_TYPE s_ot[2]{};
-        ClearOTagR(s_ot, 2);
-        auto* field = AllocPrim<POLY_F4>();
-        SetPolyF4(field);
-        setRGB0(field, 255U, 0U, 0U);
-        setXY4(field, field_x, 40, field_x + 24, 40, field_x, 64, field_x + 24, 64);
-        AddPrim(&s_ot[0], field);
+        DrawScrollingPage(page, field_x, scrolling, 24, 0, true);
+        static OT_TYPE s_ot{};
+        ClearOTagR(&s_ot, 1);
         auto* hud = AllocPrim<POLY_F4>();
         SetPolyF4(hud);
         setRGB0(hud, 0U, 255U, 255U);
-        setXY4(hud, 200, 180, 224, 180, 200, 204, 224, 204);
-        AddPrim(&s_ot[1], hud);
-        s_test_world_end = &s_ot[1];
-        BeginMotionPage(page, kPageHeight, scrolling);
-        DrawOTag(&s_ot[1]);
+        const int right = kBarLeft + bar_width;
+        setXY4(hud, kBarLeft, 180, right, 180, kBarLeft, 204, right, 204);
+        AddPrim(&s_ot, hud);
+        s_test_world_end = &s_ot;
+        DrawOTag(&s_ot);
     };
-    emit_frame(0, false, 20);
-    emit_frame(kPageHeight, true, 32);
-    int w = 0;
-    int h = 0;
-    ConsumeOneVBlank();
-    platform::gfx::SetMotionInterpolationAlpha(0.5F, true);
-    const auto q25 = CaptureFrameVec(w, h);
-    SaveMotionPpmIfRequested("motion_hud_crisp_q25", w, h, q25);
-    CHECK((w == 320 * kScale && h == kPageHeight * kScale && !q25.empty()));
-    if (w == 320 * kScale && h == kPageHeight * kScale && !q25.empty())
+    // Accession and Restore Form change the health scale between two simulation ticks.
+    // Fractional frames must display the whole gauge from one tick as the world moves.
+    emit_frame(0, false, 10, kFullBar);
+    for (const int width : {kFullBar / 2, kFullBar})
     {
-        // HUD quad stays locked at [200, 224) across every fractional alpha.
-        CHECK(q25[(GridIdx((202 * kScale) + 2, (190 * kScale) + 2, w) * 3U) + 1U] == 255U);
-        CHECK(q25[(GridIdx((222 * kScale) + 2, (190 * kScale) + 2, w) * 3U) + 2U] == 255U);
+        const bool shrinking = width < kFullBar;
+        emit_frame(shrinking ? kSwapBufferHeight : 0, true, shrinking ? 18 : 26, width);
+        for (int tick = 0; tick < 2; ++tick)
+        {
+            CheckMotionGauge(kScale, kBarLeft, width, shrinking && tick == 0);
+        }
     }
     s_test_world_end = nullptr;
     psx::SetOrderingTableWorldEnd(nullptr);
@@ -2292,6 +2356,8 @@ void TestFastRunTerrainStitching()
     CHECK(motion.tracked == 8U);
     CHECK(motion.matched == 8U);
     CHECK(motion.moved == 8U);
+    const float mid_x = kCx + ((-2.0F * kTileW + kFastRunCamShiftX / 4.0F) * kFocal / kDepths[0]);
+    CHECK(motion.vertices.front().projected.x == doctest::Approx(2.0F * mid_x));
 
     // Adjacent foreground tiles (col 0 right edge vs col 1 left edge) must stitch seamlessly.
     CHECK(std::abs(motion.vertices[1].x - motion.vertices[4].x) <= 1);
@@ -2774,6 +2840,27 @@ void TestSemiTransStpParityFiltering()
     RunStpParityCase(platform::gfx::TexturePolicy::All, platform::gfx::TextureFilter::Bilinear, 2);
     RunStpParityCase(platform::gfx::TexturePolicy::Smart, platform::gfx::TextureFilter::Bilinear,
                      2);
+
+    // At 4x the last red pixel samples the black band with a 2 by 0.5 texel footprint.
+    const auto terrain_edge = [](bool details)
+    {
+        platform::gfx::SetSceneLighting(0, 0, {.diorama_details = details});
+        BeginCanvas(4U);
+        UploadStpParityTestTexture();
+        EmitFt4(0, 0, 8, 0, 0, 32, 8, 32, 0, 0, 16, 16, GetTPage(2, 0, kTexPageX, kTexPageY));
+        DrawSync(0);
+        int w = 0;
+        int h = 0;
+        const auto frame = CaptureFrameVec(w, h);
+        return frame.at(GridIdx(8, 8, w) * 3U);
+    };
+    platform::gfx::SetColor24Bit(true);
+    platform::gfx::SetTextureScale(4);
+    const auto red = terrain_edge(false);
+    CHECK(red > 180U);
+    CHECK(terrain_edge(true) == red);
+    platform::gfx::SetColor24Bit(false);
+    platform::gfx::SetSceneLighting(0, 0);
     platform::gfx::SetTextureScale(0);
     platform::gfx::SetTextureFilter(0);
     platform::gfx::SetTexturePolicy(0);
@@ -4536,6 +4623,13 @@ void CheckBattleDepthAndAreaColors(const std::vector<std::uint8_t>& base)
     CHECK(floor.at(near_floor) > base.at(near_floor));
     CHECK(floor.at(receiver) > behind.at(receiver));
     CHECK(floor.at(receiver + 2U) == base.at(receiver + 2U));
+    // Affine texture mapping must retain the depth difference that blocks the lamp.
+    psx::SetPrecision(false, true);
+    DrawFocusPlanes(0);
+    const auto affine_floor = CapturePresentVec(640, 480);
+    DrawFocusPlanes(0, true);
+    CHECK(affine_floor.at(receiver) > CapturePresentVec(640, 480).at(receiver));
+    psx::SetPrecision(true);
     CHECK(RemoveRenderDynamicLight(id));
 
     // The wick alone is too far from the floor for a small 2D cluster to
@@ -4882,7 +4976,9 @@ void CheckReceiverVisibility(SDL_GPUTexture* scene, SDL_GPUTexture* clear)
                 .disp_h = 1,
                 .disp_w = 1};
     gpu::LightAoModUbo mod{};
-    mod.shadow_params[3] = 1;
+    constexpr int kDetails = 1;
+    constexpr int kModernShadowsOnly = 2;
+    mod.shadow_params[3] = kDetails | kModernShadowsOnly;
     mod.shadow_map_params = {256, 1, 0, 0};
     mod.view = {kWidth / 2, kRow, 256, 1};
     mod.key = {};
@@ -4950,6 +5046,9 @@ void CheckReceiverVisibility(SDL_GPUTexture* scene, SDL_GPUTexture* clear)
     };
     const int blocked = visibility(kFloor, kFloor, true);
     CHECK(blocked == 0);
+    mod.shadow_params[3] = kDetails;
+    CHECK(visibility(kFloor, kFloor, true) == 255);
+    mod.shadow_params[3] = kDetails | kModernShadowsOnly;
     for (const auto tag : {kSpell, kActor})
     {
         // The narrow strip shares a four-cell test with the wall. The wider
@@ -4978,9 +5077,10 @@ void CheckReceiverVisibility(SDL_GPUTexture* scene, SDL_GPUTexture* clear)
     constexpr std::uint16_t kBehind = kOnFloor + 64U; // Negative Z at 1.0625
     int partition = -1;
     std::uint8_t overlap = 0;
+    std::array<int, kHeight - kFeet> descent{};
     const auto foot = [&](std::uint16_t actor_z, std::uint8_t surface, int rise = 0,
                           int toe_distance = 0, int offset_x = 0, int offset_y = 1,
-                          bool toe_only = false, int below_anchor = 0)
+                          bool toe_only = false, int below_anchor = 0, bool head_only = false)
     {
         return sample(
             kCenter + offset_x, kFeet + offset_y,
@@ -4993,7 +5093,7 @@ void CheckReceiverVisibility(SDL_GPUTexture* scene, SDL_GPUTexture* clear)
                         const bool pose =
                             toe_only ? (x == kCenter && y == kFeet - 1)
                                      : std::abs(std::abs(x - kCenter) - toe_distance) <= 2 &&
-                                           y >= 2 && y < kFeet;
+                                           y >= 2 && y < (head_only ? kFeet - 4 : kFeet);
                         const auto i = GridIdx(x, y, kWidth);
                         if (overlap && y == kFeet && std::abs(x - kCenter) <= 10)
                         {
@@ -5003,10 +5103,11 @@ void CheckReceiverVisibility(SDL_GPUTexture* scene, SDL_GPUTexture* clear)
                             data[i * gpu::kRgbaBytesPerPixel + 3] = overlap;
                             continue;
                         }
+                        const auto row = static_cast<std::size_t>(std::max(0, y - kFeet));
+                        const int floor = kUnit + (kFeet - y) * rise - descent[row];
                         const auto plane =
                             pose ? actor_z
-                                 : static_cast<std::uint16_t>(
-                                       x == partition ? kUnit - 64 : kUnit + (kFeet - y) * rise);
+                                 : static_cast<std::uint16_t>(x == partition ? kUnit - 64 : floor);
                         std::memcpy(z + i * sizeof(plane), &plane, sizeof(plane));
                         data[i * gpu::kRgbaBytesPerPixel] = incident;
                         const int height = kFeet - y - (toe_only ? 1 : below_anchor);
@@ -5066,7 +5167,6 @@ void CheckReceiverVisibility(SDL_GPUTexture* scene, SDL_GPUTexture* clear)
     // In a room without directional or local light the two boots still
     // share soft shade across their stance, including on moving decks.
     constexpr int kBootOffset = 6;
-    constexpr int kModernShadowsOnly = 2;
     mod.shadow_params[3] = kModernShadowsOnly;
     mod.trace[0] = 0;
     view.ubo.preset = 0;
@@ -5126,6 +5226,24 @@ void CheckReceiverVisibility(SDL_GPUTexture* scene, SDL_GPUTexture* clear)
     phase = 0.75F;
     CHECK(foot(kOnFloor, kFloor, 0, 1, 3, 4) == midday);
     phase = 0.0F;
+    // The last opaque row is one row above the anchor. The next floor
+    // starts one row below it, leaving a single planted tread.
+    descent = {0, 96, 96, 96, 96, 96};
+    CHECK(foot(kOnFloor, kFloor, 0, kBootOffset, 0, 0) > 35);
+    CHECK(foot(kOnFloor, kFloor, 0, kBootOffset, 0, 2) == 0);
+    descent = {};
+    // Two small steps or a ramp onto a landing keep the silhouette connected.
+    // The same total drop at a single edge separates the lower floor.
+    const auto landing = [&] { return foot(kOnFloor, kFloor, 0, 1, 0, 4); };
+    const int level = landing();
+    CHECK(level > 0);
+    descent = {0, 0, 48, 48, 96, 96};
+    CHECK(landing() > level / 2);
+    descent = {0, 32, 64, 96, 96, 96};
+    CHECK(landing() > level / 2);
+    descent = {0, 0, 0, 96, 96, 96};
+    CHECK(landing() == 0);
+    descent = {};
     // The same C0 irradiance can arrive from opposite directions. A level-one
     // cone behind a wall must have no influence when C0 receives nothing.
     constexpr int kSectors = 8;
@@ -5225,14 +5343,51 @@ void CheckReceiverVisibility(SDL_GPUTexture* scene, SDL_GPUTexture* clear)
         CHECK(edge(behind) == soft);
     }
 
+    // At a grazing angle the projected height points sideways. Both edges of
+    // the head must survive on the floor, and neither can land on a nearer prop.
+    mod.ground_axis_count = {0, 0.8660254F, 0.5F, 1};
+    mod.casters[0] = {kCenter + 0.5F, kFeet + 0.5F, 1.0F,
+                      4.0F * platform::gfx::FieldCaster::kExtentRadix + 8.0F};
+    for (const int side : {-1, 1})
+    {
+        mod.pos_zr[0] = {kCenter + 0.5F + static_cast<float>(14 * side), kFeet + 0.5F, 1, 24};
+        for (const int across : {-1, 1})
+        {
+            const auto outline = [&]
+            { return foot(kOnFloor, kFloor, 0, 1, -3 * side, across, false, 0, true); };
+            const int cast = outline();
+            // The stance straddles the lip. The nearer floor at its center
+            // must not erase the silhouette from either supported side.
+            partition = kCenter;
+            CHECK(outline() > 0);
+            partition = -1;
+            mod.casters[0][2] = 1.0625F;
+            const int hidden = outline();
+            CHECK(cast > hidden + 20);
+            mod.casters[0][2] = 1.0F;
+        }
+        // Lift the same point source straight up the world vertical. A higher
+        // source must pull the projected head back toward the feet.
+        const auto reach = [&](float height)
+        {
+            const float z = 1.0F - height * mod.ground_axis_count[2] / mod.view[2];
+            mod.pos_zr[0] = {kCenter + (0.5F + static_cast<float>(14 * side)) / z,
+                             kRow + (kFeet + 0.5F - kRow - height * mod.ground_axis_count[1]) / z,
+                             z, 90};
+            return foot(kOnFloor, kFloor, 0, 1, -6 * side, 1, false, 0, true);
+        };
+        CHECK(reach(25.0F) > reach(55.0F) + 20);
+    }
+    mod.ground_axis_count = {};
+
     // A half-pixel widescreen crop must keep a lamp centered. An uncovered
     // column keeps its own paint without a bright halo on the night floor.
     constexpr int kSpan = 2 * (kWidth - 1);
     gpu::PostPassResource pass{};
     auto* out = gpu::EnsurePostTarget(pass, kSpan, 1);
-    auto* shader = gpu::EnsurePostPipeline(pass, platform::gfx::kFieldEffectsSpv,
-                                           platform::gfx::kFieldEffectsSpvLen,
-                                           SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, 3U, 3U);
+    auto* shader = gpu::EnsurePostPipeline(
+        pass, platform::gfx::kFieldEffectsSpv, platform::gfx::kFieldEffectsSpvLen,
+        SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, gpu::kFieldEffectsSamplers, gpu::kFieldEffectsUbos);
     const bool ready = shader && out &&
                        upload(
                            [&](auto* data, auto*)
@@ -5250,8 +5405,8 @@ void CheckReceiverVisibility(SDL_GPUTexture* scene, SDL_GPUTexture* clear)
         return;
     }
     auto* sampler = gpu::ActiveGPU().res.sampler.Get();
-    const std::array<SDL_GPUTextureSamplerBinding, 3> inputs = {
-        {{scene, sampler}, {mask, sampler}, {depth, sampler}}};
+    const std::array<SDL_GPUTextureSamplerBinding, gpu::kFieldEffectsSamplers> inputs = {
+        {{scene, sampler}, {mask, sampler}, {depth, sampler}, {clear, sampler}}};
     constexpr unsigned kDaylight = 1U << 16U;
     gpu::FieldUbo field{.base = {.src_w = 1,
                                  .src_h = 1,
@@ -5280,6 +5435,47 @@ void CheckReceiverVisibility(SDL_GPUTexture* scene, SDL_GPUTexture* clear)
     CHECK(red(2 * kWall + 1) == red(4));
     CHECK(red(2 * kReceiver) > red(4));
     CHECK(red(2 * kReceiver - 1) == red(2 * kReceiver));
+}
+
+void CheckDeckPenumbra(const auto& render)
+{
+    namespace gpu = platform::gfx::detail;
+    using Pixel = std::array<std::uint8_t, 4>;
+    // The clear column shares the edge of a penumbra on a receding deck.
+    // The same material on a vertical wall cannot pick up that shadow.
+    const auto upload = [](gpu::PostPassResource& slot,
+                           std::array<Pixel, 4> pixels) -> SDL_GPUTexture*
+    {
+        auto* texture = gpu::EnsurePostTarget(slot, 2, 2);
+        Uint32 offset = 0;
+        auto* data = gpu::MapUploadTransfer(sizeof(pixels), offset);
+        if (!data)
+        {
+            return nullptr;
+        }
+        std::memcpy(data, pixels.data(), sizeof(pixels));
+        auto& res = gpu::ActiveGPU().res;
+        SDL_UnmapGPUTransferBuffer(res.device.get(), res.upload_transfer.Get());
+        return texture && gpu::UploadTransferToTexture(texture, offset, 2, {0, 0, 2, 2}) ? texture
+                                                                                         : nullptr;
+    };
+    gpu::PostPassResource tags{}, depths{}, shade{};
+    constexpr Pixel kDeck{0, 0, 0, 240};
+    constexpr Pixel kShadow{0, 0, 0, 192};
+    constexpr Pixel kFar{255}, kNear{253};
+    auto* deck = upload(tags, {kDeck, kDeck, kDeck, kDeck});
+    auto* shadows = upload(shade, {kShadow, Pixel{}, kShadow, Pixel{}});
+    auto* depth = upload(depths, {kFar, kFar, kNear, kNear});
+    CHECK((deck && shadows && depth));
+    if (!deck || !shadows || !depth)
+    {
+        return;
+    }
+    const auto slope = render(deck, shadows, depth);
+    const auto rail = render(deck, shadows, nullptr);
+    CHECK(rail[1][0] == 112);
+    CHECK(slope[0][0] < slope[1][0]);
+    CHECK(slope[1][0] < rail[1][0]);
 }
 
 // An indoor matte surface sees two lamps through the same neutral cascade field.
@@ -5314,7 +5510,11 @@ void CheckLightReceivers()
     gpu::PresentUbo ubo{
         .src_w = 1, .src_h = 1, .dst_w = 1, .dst_h = 1, .preset = 1, .disp_h = 1, .disp_w = 1};
     gpu::LightCompositeModUbo mod{};
-    mod.modern_params[1] = 1;
+    constexpr int kDetails = 1;
+    constexpr int kModernShadows = 2;
+    constexpr int kModernLighting = 4;
+    constexpr int kDiorama = kDetails | kModernShadows | kModernLighting;
+    mod.modern_params[1] = kDiorama;
     mod.depth_wet_params = {0, 1, 1, 1};
     mod.view = {0.5F, 0.5F, 1, 1};
     mod.key = {};
@@ -5323,6 +5523,8 @@ void CheckLightReceivers()
     mod.pos_zr[1] = {5, 0, 1, 32};
     mod.linear_rgbi[0] = {1, 0, 0, 1};
     mod.linear_rgbi[1] = {0, 0, 1, 1};
+    auto* shadows = clear;
+    auto* depth = white;
     const auto receive =
         [&](SDL_GPUTexture* albedo, SDL_GPUTexture* material, SDL_GPUTexture* visibility, int side)
     {
@@ -5330,21 +5532,19 @@ void CheckLightReceivers()
         const std::array<SDL_GPUTextureSamplerBinding, 9> inputs = {{{albedo, sampler},
                                                                      {material, sampler},
                                                                      {albedo, sampler},
-                                                                     {clear, sampler},
+                                                                     {shadows, sampler},
                                                                      {normal, sampler},
-                                                                     {white, sampler},
+                                                                     {depth, sampler},
                                                                      {visibility, sampler},
                                                                      {clear, sampler},
                                                                      {clear, sampler}}};
         auto fctx = platform::gfx::DefaultFrameRenderContext();
         const int mflags = static_cast<int>(mod.modern_params[1] + 0.5F);
-        fctx.sceneFlags = platform::gfx::kSceneFlagIndoor |
-                          ((mflags & 1) != 0 ? (platform::gfx::kSceneFlagDetails |
-                                                platform::gfx::kSceneFlagModernShadows |
-                                                platform::gfx::kSceneFlagModernLighting)
-                                             : 0U) |
-                          ((mflags & 2) != 0 ? platform::gfx::kSceneFlagModernShadows : 0U) |
-                          ((mflags & 4) != 0 ? platform::gfx::kSceneFlagModernLighting : 0U);
+        fctx.sceneFlags =
+            platform::gfx::kSceneFlagIndoor |
+            ((mflags & kDetails) != 0 ? platform::gfx::kSceneFlagDetails : 0U) |
+            ((mflags & kModernShadows) != 0 ? platform::gfx::kSceneFlagModernShadows : 0U) |
+            ((mflags & kModernLighting) != 0 ? platform::gfx::kSceneFlagModernLighting : 0U);
         fctx.lightingBudget.giCeiling = 0.38F;
         gpu::CompositeStyleBundleUbo bundle{};
         bundle.style = platform::gfx::DefaultStylizedShading();
@@ -5376,10 +5576,10 @@ void CheckLightReceivers()
     CHECK((both[1] >= 130 && both[1] <= 132));
     // A broad bed of coals returns less light than two isolated lamps.
     constexpr int kMoltenBed = 1 << 6;
-    mod.modern_params[1] = 1 | kMoltenBed;
+    mod.modern_params[1] = kDiorama | kMoltenBed;
     const auto molten = sample(white);
     CHECK((molten[1] > 112 && molten[1] < both[1]));
-    mod.modern_params[1] = 1;
+    mod.modern_params[1] = kDiorama;
     const auto blue = sample(blocked);
     CHECK((blue[0] > 112 && blue[0] < both[0] && blue[2] == both[2]));
     std::swap(mod.linear_rgbi[0], mod.linear_rgbi[1]);
@@ -5390,6 +5590,11 @@ void CheckLightReceivers()
     mod.local_ctrl[1] = 1;
     mod.pos_zr[0][3] = 2;
     CHECK(sample(blocked) == both);
+    // Details keeps bounce, but the local lamp highlight follows Modern World Lighting.
+    mod.modern_params[0] = 1;
+    const auto lit = sample(white);
+    mod.modern_params[1] = kDetails | kModernShadows;
+    CHECK(lit[0] > sample(white)[0]);
 
     // The mask ends halfway through a 2x2 derivative quad. Its covered column
     // must keep the same highlight as the interior of a flat, glossy surface.
@@ -5397,7 +5602,7 @@ void CheckLightReceivers()
     mod.mat_ground = {0.20F, 0.35F, 0, 0};
     mod.gain_rim_ao[3] = 1;
     mod.sun_dir_pad = {0, 0, 1, 0};
-    mod.modern_params = {1, 1, 0, 0};
+    mod.modern_params = {1, kDiorama, 0, 0};
     mod.key = {0, 0, -1, 0};
     ubo.preset = 0;
     ubo.disp_h = 0;
@@ -5434,7 +5639,7 @@ void CheckLightReceivers()
     mod.mat_actor = {0.35F, 0, 0, 1};
     mod.gain_rim_ao[0] = 1;
     mod.eye_candy_params[3] = 1;
-    mod.modern_params[1] = 6;
+    mod.modern_params[1] = kModernShadows | kModernLighting;
     mod.depth_wet_params = {0, 1, 1, 1};
     mod.view = {0.5F, 0.5F, 1, 1};
     mod.key = {0, 0, -1, 0};
@@ -5474,6 +5679,19 @@ void CheckLightReceivers()
             CHECK(*std::max_element(shaded.begin(), shaded.begin() + 3) < c);
         }
     }
+
+    ubo = {.src_w = 1, .src_h = 1, .dst_w = 2, .dst_h = 2, .disp_h = 1};
+    mod = {};
+    mod.modern_params[1] = kModernShadows;
+    mod.depth_wet_params = {0, 1, 256, 1};
+    mod.view = {1, 1, 256, 1};
+    CheckDeckPenumbra(
+        [&](SDL_GPUTexture* deck, SDL_GPUTexture* casts, SDL_GPUTexture* plane)
+        {
+            shadows = casts;
+            depth = plane ? plane : white;
+            return receive(scene, deck, white, 2);
+        });
 }
 
 // A white sprite and an identical patch of scenery share a dark floor. With

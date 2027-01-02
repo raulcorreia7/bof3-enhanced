@@ -33,6 +33,7 @@ inline constexpr std::uint32_t kSceneFlagBoatScroll = 1U << 6U;
 inline constexpr std::uint32_t kSceneFlagModernShadows = 1U << 7U;
 inline constexpr std::uint32_t kSceneFlagModernLighting = 1U << 8U;
 inline constexpr std::uint32_t kSceneFlagDetails = 1U << 9U;
+inline constexpr std::uint32_t kSceneFlagGlassFacets = 1U << 10U;
 
 // Combat aura flags shared with combat_aura_fx.slang.
 inline constexpr std::uint32_t kAuraFlagMuted = 1U << 0U;

@@ -119,6 +119,7 @@ declare global {
   let syncFsRetryTimer: number | undefined;
 
   const commandBarEl = document.getElementById("command-bar");
+  const barScrollEl = document.getElementById("bar-scroll")!;
   const barSwipeCueEl = document.getElementById("bar-swipe-cue");
   const barRevealBtnEl = document.getElementById("btn-bar-reveal");
   const speedBadgeEl = document.getElementById("speed-badge");
@@ -238,8 +239,8 @@ declare global {
   }
 
   function syncBarSwipeCue() {
-    if (!commandBarEl || !barSwipeCueEl) return;
-    const remaining = commandBarEl.scrollWidth - commandBarEl.clientWidth - commandBarEl.scrollLeft;
+    if (!barSwipeCueEl) return;
+    const remaining = barScrollEl.scrollWidth - barScrollEl.clientWidth - barScrollEl.scrollLeft;
     barSwipeCueEl.classList.toggle("hidden", remaining <= 6);
   }
 
@@ -435,7 +436,9 @@ declare global {
 
   function setDrawerOpen(open: boolean) {
     document.body.classList.toggle("drawer-open", open);
+    drawerBtnEl?.setAttribute("aria-expanded", String(open));
     if (drawerEl) drawerEl.inert = !open;
+    syncTouchPad();
   }
 
   function applyAspectClass(aspect: string) {
@@ -692,8 +695,9 @@ declare global {
       return;
     }
     hideOverlay();
-    setDrawerOpen(false);
     document.body.classList.add("theater-active");
+    syncBarSwipeCue();
+    setDrawerOpen(false);
     setEngineControlsEnabled(true);
     // Sync any pre-launch audio/turbo controls into the freshly booted engine.
     if (isMuted) window.Module._engine_web_set_muted?.(1);
@@ -974,8 +978,9 @@ declare global {
     entryList: DiscEntry[],
     opts: { fromOpfsCache?: boolean; displayName?: string } = {},
   ) {
-    if (discMountInFlight) return;
+    if (discMountInFlight || engineStarted) return;
     discMountInFlight = true;
+    setDrawerOpen(false);
     try {
       const validEntries = (entryList || []).filter((entry) => Boolean(entry && entry.file));
       await waitForRuntimeReady("Preparing virtual filesystem before mounting disc.");
@@ -1212,7 +1217,7 @@ declare global {
       try {
         const handles = await window.showOpenFilePicker({
           multiple: true,
-          types: [{
+          types: coarsePointer ? undefined : [{
             description: "PS1 disc images and archives",
             accept: { "application/octet-stream": ACCEPTED_DISC_EXT },
           }],
@@ -1554,10 +1559,17 @@ declare global {
       { haptics: () => touchHapticsEnabled },
     )
     : null;
-  if (touchPad && window.matchMedia?.("(pointer: coarse)").matches) {
-    touchPad.setVisible(true);
-    touchPadBtnEl?.classList.add("active");
+  const coarsePointer = window.matchMedia("(pointer: coarse)").matches;
+  let padEnabled = coarsePointer;
+  function syncTouchPad() {
+    const body = document.body.classList;
+    const playing = body.contains("theater-active") && !body.contains("drawer-open") && !activeModalEl && !isPaused;
+    const visible = padEnabled && playing;
+    if (touchPad && touchPad.isVisible() !== visible) touchPad.setVisible(visible);
+    touchPadBtnEl?.classList.toggle("active", padEnabled);
+    touchPadBtnEl?.setAttribute("aria-pressed", String(padEnabled));
   }
+  syncTouchPad();
   refreshQuickSlotLabels();
 
   // Keep --bar-h synced with actual rendered command-bar height
@@ -1567,9 +1579,9 @@ declare global {
     barObserver.observe(commandBarEl);
   }
   window.addEventListener("resize", syncCommandBarHeight);
-  commandBarEl?.addEventListener("scroll", syncBarSwipeCue, { passive: true });
+  barScrollEl.addEventListener("scroll", syncBarSwipeCue, { passive: true });
   barSwipeCueEl?.addEventListener("click", () => {
-    commandBarEl?.scrollBy({ left: 180, behavior: "smooth" });
+    barScrollEl.scrollBy({ left: 180, behavior: "smooth" });
   });
 
   // Theater toolbar reveal: mouse hover near top edge + touch reveal pill
@@ -1594,7 +1606,7 @@ declare global {
   });
   barRevealBtnEl?.addEventListener("click", () => {
     setBarRevealed(true, true);
-    if (commandBarEl) commandBarEl.scrollLeft = 0;
+    barScrollEl.scrollLeft = 0;
     if (playPauseBtnEl && !playPauseBtnEl.disabled) {
       playPauseBtnEl.focus();
     } else {
@@ -1604,18 +1616,21 @@ declare global {
   if (drawerEl) drawerEl.inert = !document.body.classList.contains("drawer-open");
 
   // Wire controls
-  canvasEl.addEventListener("pointerdown", () => {
+  function focusGameplay() {
     if (document.body.classList.contains("theater-active") && barPinned) {
       setBarRevealed(false, false);
     }
     void resumeWebAudio();
     canvasEl.focus();
-  });
+  }
+  canvasEl.addEventListener("pointerdown", focusGameplay);
+  touchPadRootEl?.addEventListener("pointerdown", focusGameplay);
   canvasEl.addEventListener("keydown", () => void resumeWebAudio());
 
   playPauseBtnEl?.addEventListener("click", () => {
     if (!engineStarted) return;
     isPaused = !isPaused;
+    syncTouchPad();
     window.Module?._engine_web_set_paused?.(isPaused ? 1 : 0);
     playPauseBtnEl.textContent = isPaused ? "Resume" : "Pause";
     playPauseBtnEl.classList.toggle("active", isPaused);
@@ -1627,6 +1642,7 @@ declare global {
     if (activeModalEl && activeModalEl !== modal) activeModalEl.classList.add("hidden");
     prevModalFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     activeModalEl = modal;
+    syncTouchPad();
     if (commandBarEl) commandBarEl.inert = true;
     if (barRevealBtnEl) barRevealBtnEl.inert = true;
     if (stageEl) stageEl.inert = true;
@@ -1638,6 +1654,7 @@ declare global {
     if (!activeModalEl) return;
     activeModalEl.classList.add("hidden");
     activeModalEl = null;
+    syncTouchPad();
     if (commandBarEl) commandBarEl.inert = false;
     if (barRevealBtnEl) barRevealBtnEl.inert = false;
     if (stageEl) stageEl.inert = false;
@@ -1654,8 +1671,8 @@ declare global {
     if (event.target === resetModalEl) closeActiveModal();
   });
   resetConfirmBtnEl?.addEventListener("click", () => {
-    closeActiveModal();
     isPaused = false;
+    closeActiveModal();
     if (playPauseBtnEl) {
       playPauseBtnEl.textContent = "Pause";
       playPauseBtnEl.classList.remove("active");
@@ -1851,10 +1868,8 @@ declare global {
   });
 
   touchPadBtnEl?.addEventListener("click", () => {
-    if (!touchPad) return;
-    const next = !touchPad.isVisible();
-    touchPad.setVisible(next);
-    touchPadBtnEl.classList.toggle("active", next);
+    padEnabled = !padEnabled;
+    syncTouchPad();
   });
 
   function syncFullscreenButton() {
@@ -1901,6 +1916,13 @@ declare global {
     if (logEl) logEl.textContent = "";
   });
 
+  // Mobile document providers can hide CUE/BIN files with unknown MIME types.
+  // writeDiscEntries validates the selected names before mounting.
+  if (coarsePointer) discInputEl.removeAttribute("accept");
+  if (!("webkitdirectory" in discFolderInputEl) && !window.showDirectoryPicker) {
+    overlayFolderBtnEl?.classList.add("hidden");
+    discFolderBtnEl?.classList.add("hidden");
+  }
   discInputEl.addEventListener("change", () => {
     resumeWebAudio();
     void writeDiscFiles(discInputEl.files);

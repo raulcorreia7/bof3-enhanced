@@ -1,5 +1,6 @@
 import post_common;
 import color_space;
+import material_crystal_lava;
 
 [[vk::binding(1, 2)]]
 Sampler2D texDepth;
@@ -17,6 +18,11 @@ float sampleDepth(float2 normUv, int2 depthMax)
     return texDepth.Load(int3(c, 0)).r;
 }
 
+float edgeLuma(bool glass, float3 rgb)
+{
+    return luma709(glass ? paintedRgb(sceneRgb(rgb)) : rgb);
+}
+
 [shader("fragment")]
 float4 main([[vk::location(0)]] float2 vUv : TEXCOORD0) : SV_Target0
 {
@@ -25,9 +31,11 @@ float4 main([[vk::location(0)]] float2 vUv : TEXCOORD0) : SV_Target0
     static const float threshold = 0.08;
     static const float localContrastFactor = 2.0;
 
-    float lC = luma709(SampleClamped(b, float2(0.0, 0.0)));
-    float lL = luma709(SampleClamped(b, float2(-1.0,  0.0)));
-    float lT = luma709(SampleClamped(b, float2( 0.0, -1.0)));
+    float4 center = SamplePaint(b);
+    bool glass = center.a < 0.0;
+    float lC = edgeLuma(glass, center.rgb);
+    float lL = edgeLuma(glass, SampleClamped(b, float2(-1.0,  0.0)));
+    float lT = edgeLuma(glass, SampleClamped(b, float2( 0.0, -1.0)));
 
     float dL = abs(lC - lL);
     float dT = abs(lC - lT);
@@ -57,10 +65,10 @@ float4 main([[vk::location(0)]] float2 vUv : TEXCOORD0) : SV_Target0
 
     if (edges.x + edges.y > 0.0)
     {
-        float lR  = luma709(SampleClamped(b, float2( 1.0,  0.0)));
-        float lB  = luma709(SampleClamped(b, float2( 0.0,  1.0)));
-        float lLL = luma709(SampleClamped(b, float2(-2.0,  0.0)));
-        float lTT = luma709(SampleClamped(b, float2( 0.0, -2.0)));
+        float lR  = edgeLuma(glass, SampleClamped(b, float2( 1.0,  0.0)));
+        float lB  = edgeLuma(glass, SampleClamped(b, float2( 0.0,  1.0)));
+        float lLL = edgeLuma(glass, SampleClamped(b, float2(-2.0,  0.0)));
+        float lTT = edgeLuma(glass, SampleClamped(b, float2( 0.0, -2.0)));
 
         float maxDelta = max(max(dL, dT), max(abs(lC - lR), abs(lC - lB)));
         maxDelta = max(maxDelta, max(abs(lL - lLL), abs(lT - lTT)));

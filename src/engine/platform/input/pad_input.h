@@ -50,8 +50,6 @@ enum class FingerPhase : std::uint8_t
 };
 
 [[nodiscard]] bool IsTouchFirstPlatform() noexcept;
-void SetActiveTouchPadForFallback(const TouchPadController* pad) noexcept;
-[[nodiscard]] const TouchPadController* ActiveTouchPadForFallback() noexcept;
 
 class TouchInput
 {

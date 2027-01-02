@@ -288,10 +288,10 @@ float4 main([[vk::location(0)]] float2 vUv : TEXCOORD0) : SV_Target0
         color = SampleSharpBilinear(b);
 
     float3 display = params.w == 2.0 ? max(color, 0.0) : ApplyTonemapAndEncode(color);
-    if (facetAlpha != 0u && isVioletPigment(display))
+    if (facetAlpha != 0u && isVioletPigment(display, true))
     {
         float weight = 1.0 - texSrc.Load(int3(int2(b.pos), 0)).a;
-        if (weight > 0.0)
+        if (weight != 0.0)
             display = liftVioletFacet(display, weight);
     }
     return float4(display, 1.0);

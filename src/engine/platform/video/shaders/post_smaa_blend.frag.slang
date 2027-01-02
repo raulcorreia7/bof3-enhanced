@@ -1,5 +1,6 @@
 import post_common;
 import color_space;
+import material_crystal_lava;
 
 [[vk::binding(1, 2)]]
 Sampler2D texWeights;
@@ -26,11 +27,12 @@ float4 main([[vk::location(0)]] float2 vUv : TEXCOORD0) : SV_Target0
     float wRight = SampleWeight(wPos + float2(1.0, 0.0), minW, maxW, invWSize).b;
     float wBottom = SampleWeight(wPos + float2(0.0, 1.0), minW, maxW, invWSize).r;
 
+    float4 center = SamplePaint(b);
     float4 a = float4(wRight, wBottom, wCenter.a, wCenter.g);
     if (dot(a, float4(1.0, 1.0, 1.0, 1.0)) < 1e-4)
-        return float4(SampleClamped(b, float2(0.0, 0.0)), 1.0);
-    if (!terrainFootprint(texCoverage, vUv))
-        return float4(SampleClamped(b, float2(0.0, 0.0)), 1.0);
+        return center;
+    if (center.a >= 0.0 && !terrainFootprint(texCoverage, vUv))
+        return center;
 
     bool horiz = max(a.x, a.z) > max(a.y, a.w);
     float2 blendingWeight = horiz ? float2(a.x, a.z) : float2(a.y, a.w);
@@ -39,6 +41,13 @@ float4 main([[vk::location(0)]] float2 vUv : TEXCOORD0) : SV_Target0
     float2 offset1 = horiz ? float2( a.x, 0.0) : float2(0.0,  a.y);
     float2 offset2 = horiz ? float2(-a.z, 0.0) : float2(0.0, -a.w);
 
+    if (center.a < 0.0)
+    {
+        float3 a1 = sampleFacet(texSrc, b.pos + offset1, b.minTexel, b.maxTexel);
+        float3 a2 = sampleFacet(texSrc, b.pos + offset2, b.minTexel, b.maxTexel);
+        float3 rgb = paintedRgb(blendingWeight.x * a1 + blendingWeight.y * a2);
+        return float4(sceneLinear(rgb), center.a);
+    }
     float3 c1 = SampleClamped(b, offset1);
     float3 c2 = SampleClamped(b, offset2);
     return float4(max(blendingWeight.x * c1 + blendingWeight.y * c2, float3(0.0, 0.0, 0.0)), 1.0);

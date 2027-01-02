@@ -455,12 +455,8 @@ TEST_CASE("ExpandPresetOverrides maps canonical CLI and DevRoom preset aliases")
 
     CHECK(runtime::ExpandPresetOverrides("diorama", out, err));
     CHECK(err.empty());
-    CHECK(out.size() == 5U);
-    CHECK(out[0] == "video.look_preset=modern_hd");
-    CHECK(out[1] == "video.diorama_details=true");
-    CHECK(out[2] == "video.modern_lighting=true");
-    CHECK(out[3] == "video.modern_shadows=true");
-    CHECK(out[4] == "video.status_aura_fx=2");
+    CHECK((out ==
+           std::vector<std::string>{"video.look_preset=modern_hd", "video.scene_preset=diorama"}));
 
     out.clear();
     CHECK(runtime::ExpandPresetOverrides("modern-hd", out, err));

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine/platform/api/handles.h"
+
 #include <memory>
 
 namespace platform::input
@@ -33,5 +35,7 @@ CreateInputBackend(const InputBackendConfig& config);
 [[nodiscard]] std::unique_ptr<IWindowHost> CreateWindowHost(const WindowHostConfig& config);
 [[nodiscard]] std::unique_ptr<ILauncherWindow> CreateLauncherWindow();
 [[nodiscard]] std::unique_ptr<gfx::IUi2dRenderer> CreateUi2dRenderer();
+[[nodiscard]] std::unique_ptr<gfx::IUi2dRenderer> OpenUi2dRenderer(GpuDeviceHandle device,
+                                                                   TextureFormat color_format);
 
 } // namespace platform

@@ -6,8 +6,7 @@
 #include "engine/core/math/bits.h"
 #include "engine/core/math/endian.h"
 #include "engine/core/math/geometry.h"
-#include "engine/platform/input/pad_input.h"
-#include "engine/platform/input/touch_pad.h"
+#include "engine/platform/api/host_video.h"
 #include "engine/platform/video/sdl/gpu_policy.h"
 #include "engine/platform/video/video.h"
 #include "engine/platform/video/widescreen.h"
@@ -1303,6 +1302,14 @@ class SoftwareVideo final : public IHostVideo
 public:
     SoftwareVideo() { HardReset(); }
 
+    ~SoftwareVideo() override { DetachRenderer(); }
+
+    void AttachOverlay(IOverlayHooks* hooks) override
+    {
+        DetachRenderer();
+        m_overlay = hooks;
+    }
+
     bool Open(SDL_Window* window, const char* renderer_driver, std::string* active_driver_out);
     void Present(bool /*flush_pending*/) override;
     void Reset() override;
@@ -1448,8 +1455,18 @@ private:
     bool PresentToWindowSurface();
     bool FallbackPresentOnSurface(SDL_Surface* surface, int src_w, int src_h,
                                   const PresentRect& dst);
-    void DrawTouchFallbackOverlay(SDL_Renderer* renderer) const noexcept;
-    [[nodiscard]] bool ShouldDrawTouchFallbackOverlay() const noexcept;
+    [[nodiscard]] bool DrawOverlay();
+
+    void DetachRenderer() noexcept
+    {
+        if (std::exchange(m_overlay_ready, false))
+        {
+            m_overlay->OnDestroy();
+        }
+    }
+
+    IOverlayHooks* m_overlay = nullptr;
+    bool m_overlay_ready = false;
     bool RecoverAndroidPresentFailure(const char* err);
     void ScanoutRows(std::uint8_t* dst_bytes, int pitch, int w, int h) const noexcept;
     void ScanoutToSurface(SDL_Surface* surface, const PresentRect& clipped, const PresentRect& dst,
@@ -1501,6 +1518,7 @@ private:
 
     void InvalidateSurfaceState() noexcept
     {
+        DetachRenderer();
         m_texture.reset();
         m_renderer.reset();
         m_bound_surface = nullptr;
@@ -1530,7 +1548,7 @@ private:
             InvalidateSurfaceState();
             return SDL_GetWindowSurface(m_window) != nullptr;
         }
-        m_texture.reset();
+        InvalidateSurfaceState();
         m_renderer.reset(SDL_CreateRenderer(m_window, m_driver_name.c_str()));
         if (!m_renderer)
         {
@@ -2377,46 +2395,6 @@ void FillScaleLut(std::vector<int>& lut, int src_dim, int dst_dim, int offset, i
     }
 }
 
-void DrawTouchFallbackControl(SDL_Renderer* renderer,
-                              const platform::input::TouchPadController& pad,
-                              platform::input::TouchControl control, float sx, float sy,
-                              float opacity) noexcept
-{
-    constexpr float kMaxByteF = 255.0F;
-    constexpr float kPressedFillScale = 0.55F;
-    constexpr float kIdleFillScale = 0.24F;
-    constexpr float kPressedRimScale = 0.90F;
-    constexpr float kIdleRimScale = 0.55F;
-    constexpr Uint8 kPressedR = 180U;
-    constexpr Uint8 kPressedG = 210U;
-    constexpr Uint8 kPressedB = 255U;
-    constexpr Uint8 kIdleR = 28U;
-    constexpr Uint8 kIdleG = 34U;
-    constexpr Uint8 kIdleB = 48U;
-    constexpr Uint8 kRimR = 220U;
-    constexpr Uint8 kRimG = 232U;
-    constexpr Uint8 kRimB = 248U;
-    if (!pad.Visible(control))
-    {
-        return;
-    }
-    const core::math::Rect& r = pad.Layout().Rect(control);
-    const SDL_FRect dst{r.x0 * sx, r.y0 * sy, r.W() * sx, r.H() * sy};
-    const bool pressed = pad.Pressed(control);
-    const float fill_scale = pressed ? kPressedFillScale : kIdleFillScale;
-    const float rim_scale = pressed ? kPressedRimScale : kIdleRimScale;
-    const auto fill_a =
-        static_cast<std::uint8_t>(std::clamp(fill_scale * opacity * kMaxByteF, 0.0F, kMaxByteF));
-    const auto rim_a =
-        static_cast<std::uint8_t>(std::clamp(rim_scale * opacity * kMaxByteF, 0.0F, kMaxByteF));
-    const Uint8 fr = pressed ? kPressedR : kIdleR;
-    const Uint8 fg = pressed ? kPressedG : kIdleG;
-    const Uint8 fb = pressed ? kPressedB : kIdleB;
-    (void)SDL_SetRenderDrawColor(renderer, fr, fg, fb, fill_a);
-    (void)SDL_RenderFillRect(renderer, &dst);
-    (void)SDL_SetRenderDrawColor(renderer, kRimR, kRimG, kRimB, rim_a);
-    (void)SDL_RenderRect(renderer, &dst);
-}
 } // namespace
 
 void SoftwareVideo::UpdateScaleLuts(int src_w, int src_h, int dst_w, int dst_h, int offset_x,
@@ -2530,49 +2508,28 @@ void SoftwareVideo::ScanoutToSurface(SDL_Surface* surface, const PresentRect& cl
     }
 }
 
-bool SoftwareVideo::ShouldDrawTouchFallbackOverlay() const noexcept
+bool SoftwareVideo::DrawOverlay()
 {
-    constexpr float kMinAlpha = 0.01F;
-    const platform::input::TouchPadController* pad =
-        platform::input::IsTouchFirstPlatform() ? platform::input::ActiveTouchPadForFallback()
-                                                : nullptr;
-    return pad != nullptr && pad->EffectiveOpacity() > kMinAlpha;
-}
-
-void SoftwareVideo::DrawTouchFallbackOverlay(SDL_Renderer* renderer) const noexcept
-{
-    constexpr float kMinAlpha = 0.01F;
-    constexpr Uint8 kOpaqueAlpha = 255U;
-    const platform::input::TouchPadController* pad =
-        (platform::input::IsTouchFirstPlatform() && renderer != nullptr)
-            ? platform::input::ActiveTouchPadForFallback()
-            : nullptr;
-    const float opacity = pad != nullptr ? pad->EffectiveOpacity() : 0.0F;
-    if (pad == nullptr || opacity <= kMinAlpha)
+    if (!m_overlay || !m_renderer)
     {
-        return;
+        return false;
     }
-    int out_w = 0;
-    int out_h = 0;
-    if (!SDL_GetCurrentRenderOutputSize(renderer, &out_w, &out_h) || out_w <= 0 || out_h <= 0)
+    // SDL_Renderer owns the textures and records draws directly, without a separate pass.
+    if (!m_overlay_ready)
     {
-        return;
+        m_overlay->OnInit(WindowHandle{m_window},
+                          GpuDeviceHandle{m_renderer.get(), GpuDeviceHandle::Kind::Renderer2D});
+        m_overlay_ready = true;
     }
-    int win_w = out_w;
-    int win_h = out_h;
-    if (m_window != nullptr)
+    m_overlay->OnFrame();
+    const CommandBufferHandle commands{m_renderer.get()};
+    m_overlay->OnPrepare(commands);
+    if (!m_overlay->HasRenderWork())
     {
-        (void)SDL_GetWindowSize(m_window, &win_w, &win_h);
+        return false;
     }
-    const float sx = win_w > 0 ? static_cast<float>(out_w) / static_cast<float>(win_w) : 1.0F;
-    const float sy = win_h > 0 ? static_cast<float>(out_h) / static_cast<float>(win_h) : 1.0F;
-    (void)SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
-    for (std::size_t i = 0U; i < platform::input::kTouchControlCount; ++i)
-    {
-        DrawTouchFallbackControl(renderer, *pad, static_cast<platform::input::TouchControl>(i), sx,
-                                 sy, opacity);
-    }
-    (void)SDL_SetRenderDrawColor(renderer, 0U, 0U, 0U, kOpaqueAlpha);
+    m_overlay->OnRender(commands, RenderPassHandle{m_renderer.get()});
+    return true;
 }
 
 bool SoftwareVideo::FallbackPresentOnSurface(SDL_Surface* surface, int src_w, int src_h,
@@ -2580,7 +2537,7 @@ bool SoftwareVideo::FallbackPresentOnSurface(SDL_Surface* surface, int src_w, in
 {
     if (!m_renderer || m_bound_surface != surface)
     {
-        m_texture.reset();
+        InvalidateSurfaceState();
         m_renderer.reset(SDL_CreateSoftwareRenderer(surface));
         m_bound_surface = surface;
         if (!m_renderer || !RecreateTexture())
@@ -2611,7 +2568,7 @@ bool SoftwareVideo::FallbackPresentOnSurface(SDL_Surface* surface, int src_w, in
             return false;
         }
     }
-    DrawTouchFallbackOverlay(m_renderer.get());
+    (void)DrawOverlay();
     m_border_dirty_frames = kTripleBufferFrames;
     return SDL_RenderPresent(m_renderer.get()) && SDL_UpdateWindowSurface(m_window);
 }
@@ -2700,11 +2657,7 @@ bool SoftwareVideo::PresentToWindowSurface()
     }
     if (surface != m_bound_surface || width != m_last_surface_w || height != m_last_surface_h)
     {
-        if (m_renderer)
-        {
-            m_texture.reset();
-            m_renderer.reset();
-        }
+        InvalidateSurfaceState();
         m_bound_surface = surface;
         m_last_surface_w = width;
         m_last_surface_h = height;
@@ -2725,7 +2678,6 @@ bool SoftwareVideo::PresentToWindowSurface()
         return FallbackPresentOnSurface(surface, src_w, src_h, dst);
     }
 
-    const bool overlay_needed = ShouldDrawTouchFallbackOverlay();
     if (m_last_disp_on != has_image || m_last_clipped_dst != clipped || m_overlay_drawn_last_frame)
     {
         m_border_dirty_frames = kTripleBufferFrames;
@@ -2757,21 +2709,18 @@ bool SoftwareVideo::PresentToWindowSurface()
         SDL_UnlockSurface(surface);
     }
 
-    if (overlay_needed)
+    if (m_overlay && !m_renderer)
     {
-        if (!m_renderer || m_bound_surface != surface)
+        m_renderer.reset(SDL_CreateSoftwareRenderer(surface));
+        if (!m_renderer)
         {
-            m_texture.reset();
-            m_renderer.reset(SDL_CreateSoftwareRenderer(surface));
-            m_bound_surface = surface;
+            return false;
         }
-        if (m_renderer)
-        {
-            DrawTouchFallbackOverlay(m_renderer.get());
-            (void)SDL_RenderPresent(m_renderer.get());
-        }
+    }
+    if (DrawOverlay())
+    {
         m_overlay_drawn_last_frame = true;
-        return SDL_UpdateWindowSurface(m_window);
+        return SDL_RenderPresent(m_renderer.get()) && SDL_UpdateWindowSurface(m_window);
     }
     m_overlay_drawn_last_frame = false;
 
@@ -2826,7 +2775,7 @@ void SoftwareVideo::Present(bool /*flush_pending*/)
                         : (SDL_RenderClear(m_renderer.get()) && (!m_gpu.disp_on || Scanout()));
     if (!m_use_window_surface && frame_ok)
     {
-        DrawTouchFallbackOverlay(m_renderer.get());
+        (void)DrawOverlay();
         frame_ok = SDL_RenderPresent(m_renderer.get());
     }
     if (!frame_ok)

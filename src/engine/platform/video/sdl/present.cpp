@@ -1658,14 +1658,22 @@ void PresentDisplay(bool flush_pending)
 void PresentPausedFrame()
 {
     const Uint64 frame_start_ns = SDL_GetTicksNS();
-    PresentWithTiming(false, PresentMode::Paused);
-    if (!HasVisibleSwapchain())
+    const bool software = SoftwareRendering();
+    if (software)
+    {
+        HostVideo().Present(false);
+    }
+    else
+    {
+        PresentWithTiming(false, PresentMode::Paused);
+    }
+    if (software ? !platform::IsHostWindowVisible() : !HasVisibleSwapchain())
     {
         constexpr int kMinimizedPausedWaitMs = 50;
         SDL_WaitEventTimeout(nullptr, kMinimizedPausedWaitMs);
         return;
     }
-    if (!ActiveGPU().present.use_driver_vsync)
+    if (software || !ActiveGPU().present.use_driver_vsync)
     {
         const double hz = DisplayRefreshHz();
         const Uint64 budget_ns =

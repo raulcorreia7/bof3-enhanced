@@ -5,76 +5,78 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="studio-origin" content="" />
     <meta name="bof3-sources" content="" />
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23121720'/%3E%3Cpath d='M16 4l9 12-9 12-9-12z' fill='%23d8a557'/%3E%3C/svg%3E" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231b1b1b'/%3E%3Cpath d='M16 4l9 12-9 12-9-12z' fill='%23f5f5f5'/%3E%3C/svg%3E" />
     <title>BOF3 Enhanced (Web)</title>
     <link rel="stylesheet" href="styles.css" />
   </head>
-  <body class="drawer-open">
+  <body>
     <header id="command-bar" class="command-bar" role="toolbar" aria-label="Player controls">
-      <div class="bar-group bar-brand">
-        <span class="badge">WASM</span>
-        <h1>BOF3 Enhanced</h1>
-        <span id="telemetry-pill" class="pill pill-muted">Idle</span>
-      </div>
-
-      <button id="btn-play-pause" class="btn btn-icon" type="button" disabled title="Pause or Resume" aria-label="Pause or Resume">
-        Pause
-      </button>
-
-      <div class="bar-group bar-transport">
-        <button id="btn-reset" class="btn btn-icon" type="button" disabled title="Soft reset game" aria-label="Reset game">
-          Reset
-        </button>
-        <div class="segmented" role="group" aria-label="Turbo speed">
-          <button class="seg-btn active" type="button" data-turbo="1">1x</button>
-          <button class="seg-btn" type="button" data-turbo="2">2x</button>
-          <button class="seg-btn" type="button" data-turbo="4">4x</button>
+      <div id="bar-scroll">
+        <div class="bar-group bar-brand">
+          <span class="badge">WASM</span>
+          <h1>BOF3 Enhanced</h1>
+          <span id="telemetry-pill" class="pill pill-muted">Idle</span>
         </div>
-      </div>
 
-      <div class="bar-group bar-audio">
-        <button id="btn-audio-unlock" class="btn btn-accent-subtle" type="button" title="Unlock browser audio" aria-label="Unlock audio">
-          Audio
+        <button id="btn-play-pause" class="btn btn-icon" type="button" disabled title="Pause or Resume" aria-label="Pause or Resume">
+          Pause
         </button>
-        <button id="btn-mute" class="btn btn-icon" type="button" title="Mute or unmute" aria-label="Toggle mute">
-          Mute
-        </button>
-        <label class="sr-only" for="volume-slider">Volume</label>
-        <input id="volume-slider" class="slider" type="range" min="0" max="100" value="100" title="Master volume" />
-      </div>
 
-      <div class="bar-group bar-saves">
-        <label class="sr-only" for="quick-slot">Quick save slot</label>
-        <select id="quick-slot" class="select" title="Quick Save/Load slot">
-          <option value="0">Quick Slot 1 (Empty)</option>
-          <option value="1">Quick Slot 2 (Empty)</option>
-          <option value="2">Quick Slot 3 (Empty)</option>
-          <option value="3">Quick Slot 4 (Empty)</option>
-        </select>
-        <button id="btn-quick-save" class="btn" type="button" disabled title="Quick Save to selected slot">Quick Save</button>
-        <button id="btn-quick-load" class="btn" type="button" disabled title="Quick Load from selected slot">Quick Load</button>
-        <button id="btn-screenshot" class="btn" type="button" disabled title="Download PNG screenshot">PNG</button>
-      </div>
+        <div class="bar-group bar-transport">
+          <button id="btn-reset" class="btn btn-icon" type="button" disabled title="Soft reset game" aria-label="Reset game">
+            Reset
+          </button>
+          <div class="segmented" role="group" aria-label="Turbo speed">
+            <button class="seg-btn active" type="button" data-turbo="1">1x</button>
+            <button class="seg-btn" type="button" data-turbo="2">2x</button>
+            <button class="seg-btn" type="button" data-turbo="4">4x</button>
+          </div>
+        </div>
 
-      <div class="bar-group bar-display">
-        <label class="sr-only" for="preset-select">Visual preset</label>
-        <select id="preset-select" class="select" title="Visual preset">
-          <option value="enhanced">Enhanced</option>
-          <option value="vanilla">Vanilla</option>
-          <option value="smooth">Smooth</option>
-          <option value="modern-hd">Modern HD</option>
-        </select>
-        <label class="sr-only" for="aspect-select">Aspect ratio</label>
-        <select id="aspect-select" class="select" title="Aspect ratio">
-          <option value="4:3">4:3</option>
-          <option value="16:9">16:9</option>
-          <option value="16:10">16:10</option>
-          <option value="auto">Auto</option>
-        </select>
-        <button id="btn-controls" class="btn" type="button" title="Keyboard and gamepad controls" aria-label="Controls help">?</button>
-        <button id="btn-touch-pad" class="btn" type="button" title="Toggle touch gamepad" aria-label="Toggle touch gamepad">Pad</button>
-        <button id="btn-fullscreen" class="btn" type="button" title="Toggle theater fullscreen" aria-label="Toggle fullscreen">Full</button>
-        <button id="btn-drawer" class="btn primary" type="button" title="Toggle setup drawer" aria-label="Toggle drawer">Menu</button>
+        <div class="bar-group bar-audio">
+          <button id="btn-audio-unlock" class="btn btn-accent-subtle" type="button" title="Unlock browser audio" aria-label="Unlock audio">
+            Audio
+          </button>
+          <button id="btn-mute" class="btn btn-icon" type="button" title="Mute or unmute" aria-label="Toggle mute">
+            Mute
+          </button>
+          <label class="sr-only" for="volume-slider">Volume</label>
+          <input id="volume-slider" class="slider" type="range" min="0" max="100" value="100" title="Master volume" />
+        </div>
+
+        <div class="bar-group bar-saves">
+          <label class="sr-only" for="quick-slot">Quick save slot</label>
+          <select id="quick-slot" class="select" title="Quick Save/Load slot">
+            <option value="0">Quick Slot 1 (Empty)</option>
+            <option value="1">Quick Slot 2 (Empty)</option>
+            <option value="2">Quick Slot 3 (Empty)</option>
+            <option value="3">Quick Slot 4 (Empty)</option>
+          </select>
+          <button id="btn-quick-save" class="btn" type="button" disabled title="Quick Save to selected slot">Quick Save</button>
+          <button id="btn-quick-load" class="btn" type="button" disabled title="Quick Load from selected slot">Quick Load</button>
+          <button id="btn-screenshot" class="btn" type="button" disabled title="Download PNG screenshot">PNG</button>
+        </div>
+
+        <div class="bar-group bar-display">
+          <label class="sr-only" for="preset-select">Visual preset</label>
+          <select id="preset-select" class="select" title="Visual preset">
+            <option value="enhanced">Enhanced</option>
+            <option value="vanilla">Vanilla</option>
+            <option value="smooth">Smooth</option>
+            <option value="modern-hd">Modern HD</option>
+          </select>
+          <label class="sr-only" for="aspect-select">Aspect ratio</label>
+          <select id="aspect-select" class="select" title="Aspect ratio">
+            <option value="4:3">4:3</option>
+            <option value="16:9">16:9</option>
+            <option value="16:10">16:10</option>
+            <option value="auto">Auto</option>
+          </select>
+          <button id="btn-controls" class="btn" type="button" title="Keyboard and gamepad controls" aria-label="Controls help">?</button>
+          <button id="btn-touch-pad" class="btn" type="button" title="Toggle touch gamepad" aria-label="Toggle touch gamepad">Pad</button>
+          <button id="btn-fullscreen" class="btn" type="button" title="Toggle theater fullscreen" aria-label="Toggle fullscreen">Full</button>
+        </div>
+        <button id="btn-drawer" class="btn" type="button" aria-controls="drawer" aria-expanded="false">Menu</button>
       </div>
       <button id="bar-swipe-cue" class="bar-swipe-cue hidden" type="button" aria-label="Scroll toolbar right" title="Scroll toolbar right">&raquo;</button>
     </header>
@@ -94,11 +96,18 @@
         <div id="drop-overlay" class="drop-overlay">
           <div class="welcome-card">
             <span class="badge">Breath of Fire III</span>
-            <h2 id="overlay-title">Load your legal PS1 disc image</h2>
+            <h2 id="overlay-title" aria-live="polite">Choose your disc</h2>
             <p id="overlay-hint" class="hint">
-              Drop or select a <code>.cue + .bin</code>, <code>.iso</code>, <code>.7z</code>, <code>.zip</code>, or extracted disc folder to start playing automatically.
-              100% local in your browser; disc bytes stream on demand and are never uploaded.
+              Select the CUE file and all BIN tracks together, or choose an ISO, ZIP or 7z file.
+              Your files stay on this device.
             </p>
+            <div id="progress-wrap" class="progress-wrap hidden">
+              <div class="progress-meta">
+                <span id="progress-label">Idle</span>
+                <span id="progress-pct">0%</span>
+              </div>
+              <progress id="load-progress" max="100" value="0" aria-labelledby="progress-label"></progress>
+            </div>
             <div id="resume-banner" class="resume-banner hidden">
               <button id="btn-resume-folder" class="btn primary" type="button">Play Cached Disc</button>
               <button id="btn-forget-folder" class="btn" type="button">Forget cached disc</button>
@@ -117,12 +126,7 @@
                 <span>Auto-launch cached disc</span>
               </label>
             </div>
-            <div class="status-pills">
-              <span id="sources-status" class="pill pill-muted">sources.toml: checking</span>
-              <span id="saves-status" class="pill pill-muted">IDBFS: initializing</span>
-              <span id="disc-status" class="pill pill-muted">No disc loaded</span>
-              <span id="cache-quota-pill" class="pill pill-muted">Cache: checking</span>
-            </div>
+            <span id="cache-quota-pill" class="pill pill-muted">Cache: checking</span>
           </div>
         </div>
 
@@ -131,8 +135,10 @@
             <div class="touch-cluster-row">
               <button class="pad-btn pad-shoulder" type="button" data-pad="l2">L2</button>
               <button class="pad-btn pad-shoulder" type="button" data-pad="l1">L1</button>
+              <button class="pad-btn pad-pill" type="button" data-pad="select">Select</button>
             </div>
             <div class="touch-cluster-row">
+              <button class="pad-btn pad-pill" type="button" data-pad="start">Start</button>
               <button class="pad-btn pad-shoulder" type="button" data-pad="r1">R1</button>
               <button class="pad-btn pad-shoulder" type="button" data-pad="r2">R2</button>
             </div>
@@ -143,10 +149,6 @@
               <button class="pad-btn dpad-left" type="button" data-pad="left" aria-label="Left">&#9664;</button>
               <button class="pad-btn dpad-right" type="button" data-pad="right" aria-label="Right">&#9654;</button>
               <button class="pad-btn dpad-down" type="button" data-pad="down" aria-label="Down">&#9660;</button>
-            </div>
-            <div class="touch-meta">
-              <button class="pad-btn pad-pill" type="button" data-pad="select">Select</button>
-              <button class="pad-btn pad-pill" type="button" data-pad="start">Start</button>
             </div>
             <div class="touch-face">
               <button class="pad-btn face-n" type="button" data-pad="triangle" aria-label="Triangle">&#9651;</button>
@@ -179,12 +181,10 @@
           <p id="drawer-cache-status" class="hint">Browser cache: checking...</p>
           <input id="disc-input" type="file" multiple accept=".7z,.zip,.cue,.bin,.img,.raw,.iso,.bfs" hidden />
           <input id="disc-folder-input" type="file" webkitdirectory multiple hidden />
-          <div id="progress-wrap" class="progress-wrap hidden">
-            <div class="progress-meta">
-              <span id="progress-label">Idle</span>
-              <span id="progress-pct">0%</span>
-            </div>
-            <progress id="load-progress" max="100" value="0"></progress>
+          <div class="status-pills">
+            <span id="sources-status" class="pill pill-muted">sources.toml: checking</span>
+            <span id="saves-status" class="pill pill-muted">IDBFS: initializing</span>
+            <span id="disc-status" class="pill pill-muted">No disc loaded</span>
           </div>
           <ul id="disc-files" class="file-list"></ul>
         </section>

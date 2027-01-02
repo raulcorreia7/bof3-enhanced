@@ -2,7 +2,9 @@
 #include "compat/psx/gpu/video.h"
 #include "compat/psx/psyq/precision.h"
 #include "engine/core/math/bits.h"
+#include "engine/core/math/geometry.h"
 #include "engine/core/math/math.h"
+#include "engine/platform/video/texture_source.h"
 #include "engine/platform/video/visual_fx_system.h"
 #include "engine/platform/video/weather_particles.h"
 #include "internal.h"
@@ -16,6 +18,51 @@
 
 namespace platform::gfx::detail
 {
+void SpriteDraw::BindOwner(bool semi, bool quad) noexcept
+{
+    const auto& gpu = ActiveGPU();
+    const auto& actor = gpu.motion_state.motion.owner;
+    fade = actor.fade;
+    const auto policy = gpu.present.texture_policy;
+    if (!semi && !id && actor.anchored && quad && gpu.present.texture_scale > 1 &&
+        (policy == TexturePolicy::All || policy == TexturePolicy::SpritesOnly))
+    {
+        owner = actor.name;
+    }
+}
+
+std::size_t MatchActiveSpriteExtensions(const psx::SpriteCell& parent_cell,
+                                        std::span<psx::SpriteExtensionTile> out,
+                                        std::uint8_t& suppress_sides) noexcept
+{
+    suppress_sides = 0U;
+    const GPUContext& gpu = ActiveGPU();
+    const auto& owner = gpu.motion_state.motion.owner;
+    if (!gpu.textures || !owner.pose)
+    {
+        return 0U;
+    }
+    const auto pose_view = psx::QuerySpritePose(owner.pose, parent_cell);
+    return pose_view.cells.empty()
+               ? 0U
+               : gpu.textures->MatchSpriteExtensions(pose_view.area, pose_view.cells,
+                                                     pose_view.origin_index, out, &suppress_sides);
+}
+
+void AppendBatchRun(std::uint32_t first_index, std::uint32_t index_count, PsxBlendMode blend,
+                    std::uint16_t item_key, SpriteDraw sprite)
+{
+    auto& runs = ActiveGPU().batch.batch_runs;
+    if (!runs.empty() && runs.back().blend == blend && runs.back().item_key == item_key &&
+        !runs.back().sprite.id && !sprite.id && runs.back().sprite.owner == sprite.owner &&
+        runs.back().sprite.fade == sprite.fade)
+    {
+        runs.back().index_count += index_count;
+        return;
+    }
+    runs.push_back(BatchDrawRun{first_index, index_count, blend, item_key, sprite});
+}
+
 namespace
 {
 
@@ -642,6 +689,8 @@ void StorePendingPreProj(FieldMotion& motion, std::size_t index, const PreciseVe
                                                 : FieldMotion::PreProjVertex{};
 }
 
+constexpr float kProjectionTolerance = 1.5F;
+
 void ApplyProjection(const GPUPacketWord* packets,
                      const std::array<const void*, kQuadVertices>& xy_addrs,
                      std::span<GPUVertex> vertices)
@@ -674,7 +723,6 @@ void ApplyProjection(const GPUPacketWord* packets,
     {
         return;
     }
-    constexpr float kTolerance = 1.5F;
     constexpr float kMaxCoord = 4096.0F;
     constexpr float kClampMin = -1024.0F;
     constexpr float kClampMax = 1023.0F;
@@ -689,8 +737,9 @@ void ApplyProjection(const GPUPacketWord* packets,
                             std::fabs(point.x) <= kMaxCoord && std::fabs(point.y) <= kMaxCoord;
         const float clamped_x = std::clamp(point.x, kClampMin, kClampMax);
         const float clamped_y = std::clamp(point.y, kClampMin, kClampMax);
-        const bool valid = finite && std::fabs(clamped_x - static_cast<float>(v.x)) < kTolerance &&
-                           std::fabs(clamped_y - static_cast<float>(v.y)) < kTolerance;
+        const bool valid = finite &&
+                           std::fabs(clamped_x - static_cast<float>(v.x)) < kProjectionTolerance &&
+                           std::fabs(clamped_y - static_cast<float>(v.y)) < kProjectionTolerance;
         if (point.packed != packed || !valid)
         {
             return;
@@ -760,6 +809,50 @@ SDL_Rect ClipAxisAlignedBox(int x0, int y0, int x1, int y1, const SDL_Rect& clip
                                     : SDL_Rect{0, 0, 0, 0};
 }
 
+struct LineVertex
+{
+    std::int16_t x = 0;
+    std::int16_t y = 0;
+    std::uint32_t color = 0;
+};
+
+struct LineProjection
+{
+    core::math::Vec2 start{};
+    core::math::Vec2 step{};
+    float origin = 0.0F;
+    bool horizontal = false;
+
+    static LineProjection FromSegment(const LineVertex& first, int dx, int dy,
+                                      const PreciseVertex* pair) noexcept
+    {
+        constexpr float kCenter = 0.5F;
+        const bool along_x = std::abs(dx) >= std::abs(dy);
+        const float span = static_cast<float>(along_x ? dx : dy);
+        const core::math::Vec2 a{pair[0].x, pair[0].y};
+        const core::math::Vec2 b{pair[1].x, pair[1].y};
+        return {.start = a + (along_x ? core::math::Vec2{kCenter, 0.0F}
+                                      : core::math::Vec2{0.0F, kCenter}),
+                .step = (b - a) * (1.0F / span),
+                .origin = (along_x ? first.x : first.y) + kCenter,
+                .horizontal = along_x};
+    }
+
+    void Apply(std::span<GPUVertex> run) const noexcept
+    {
+        // Keep the guest DDA runs and colors intact. Adjacent runs share the same
+        // projected edge on the scaled target, with one source pixel of coverage.
+        const auto& first = run.front();
+        for (auto& vertex : run)
+        {
+            const float axis = horizontal ? vertex.x : vertex.y;
+            const auto corner = start + step * (axis - origin);
+            vertex.projected = {corner.x + (horizontal ? 0 : vertex.x - first.x),
+                                corner.y + (horizontal ? vertex.y - first.y : 0), -1.0F};
+        }
+    }
+};
+
 struct LineEmitContext
 {
     std::uint16_t lt = 0;
@@ -769,6 +862,7 @@ struct LineEmitContext
     int off_y = 0;
     int wide_extra = 0;
     SDL_Rect wide_clip{0, 0, 0, 0};
+    LineProjection projection{};
 };
 
 void EmitLineQuad(int x0, int y0, int x1, int y1, std::uint32_t color, const LineEmitContext& ctx)
@@ -804,6 +898,10 @@ void EmitLineQuad(int x0, int y0, int x1, int y1, std::uint32_t color, const Lin
         SetVertexColor(v, color, true, ctx.is_semi);
         v.tpage = ctx.lt;
         v.twin = ActiveGPU().cur_twin;
+    }
+    if (ctx.projection.step.x != 0.0F || ctx.projection.step.y != 0.0F)
+    {
+        ctx.projection.Apply(q);
     }
     constexpr std::array<std::uint16_t, kQuadIndices> kIdx = {0, 1, 2, 0, 2, 3};
     AppendVertices(q.data(), q.size(), kIdx.data(), kIdx.size(), false, ctx.is_semi, ctx.blend, box,
@@ -975,9 +1073,10 @@ LineEmitContext MakeLineEmitContext(bool is_semi, PsxBlendMode blend) noexcept
     };
 }
 
-void EmitLineSegment(std::int16_t x0, std::int16_t y0, std::int16_t x1, std::int16_t y1,
-                     std::uint32_t c0, std::uint32_t c1, bool is_semi)
+void EmitLineSegment(LineVertex first, LineVertex last, bool is_semi, const PreciseVertex* pair)
 {
+    const auto [x0, y0, c0] = first;
+    const auto [x1, y1, c1] = last;
     const int dx = static_cast<int>(x1) - static_cast<int>(x0);
     const int dy = static_cast<int>(y1) - static_cast<int>(y0);
     if (std::abs(dx) >= MaxPrimitiveSpanX() || std::abs(dy) >= kVRAMHeight)
@@ -1005,12 +1104,16 @@ void EmitLineSegment(std::int16_t x0, std::int16_t y0, std::int16_t x1, std::int
     {
         RecordHwBlendDepth(seg_box, seg_wide_box);
     }
-    const LineEmitContext ctx = MakeLineEmitContext(is_semi, blend);
+    LineEmitContext ctx = MakeLineEmitContext(is_semi, blend);
     const int steps = std::max(std::abs(dx), std::abs(dy));
     if (steps == 0)
     {
         EmitLineQuad(x0, y0, x0 + 1, y0 + 1, c0, ctx);
         return;
+    }
+    if (pair)
+    {
+        ctx.projection = LineProjection::FromSegment(first, dx, dy, pair);
     }
     constexpr std::uint32_t kRgbMask = 0x00FFFFFFU;
     if ((c0 & kRgbMask) == (c1 & kRgbMask))
@@ -1505,33 +1608,45 @@ int PushLine(const GPUPacketWord* packets, int max_len, std::uint8_t code)
     {
         points = 2;
     }
-    std::array<std::int16_t, kQuadVertices> px{};
-    std::array<std::int16_t, kQuadVertices> py{};
-    std::array<std::uint32_t, kQuadVertices> colors{};
-    colors.fill(static_cast<std::uint32_t>(packets[0]));
+    std::array<LineVertex, kQuadVertices> vertices{};
+    std::array<const void*, kQuadVertices> addresses{};
+    auto color = packets[0];
     int at = 1;
     int parsed = 0;
     for (int i = 0; i < points && at < max_len; ++i)
     {
         const auto idx = static_cast<std::size_t>(i);
+        addresses[idx] = &packets[at];
         const auto xy = static_cast<std::uint32_t>(packets[at++]);
-        px[idx] = static_cast<std::int16_t>(core::SignExtend<kCoordBits>(xy));
-        py[idx] = static_cast<std::int16_t>(core::SignExtend<kCoordBits>(xy >> kHalfWordShift));
+        vertices[idx] = {
+            static_cast<std::int16_t>(core::SignExtend<kCoordBits>(xy)),
+            static_cast<std::int16_t>(core::SignExtend<kCoordBits>(xy >> kHalfWordShift)), color};
         parsed = i + 1;
         if (is_gouraud && i + 1 < points && at < max_len)
         {
-            colors[idx + 1U] = static_cast<std::uint32_t>(packets[at++]);
+            color = packets[at++];
         }
     }
     if (has_pad && at < max_len)
     {
         ++at;
     }
+    std::array<PreciseVertex, kQuadVertices> projected{};
+    const auto count = static_cast<std::size_t>(parsed);
+    bool precise = psx::PrecisionEnabled() &&
+                   ActiveGPU().present.scene_layer != psx::SceneLayer::Overlay &&
+                   psx::FindProjectedVertices(addresses.data(), count, projected.data());
+    for (std::size_t i = 0; precise && i < count; ++i)
+    {
+        precise = projected[i].packed == *static_cast<const GPUPacketWord*>(addresses[i]) &&
+                  std::abs(projected[i].x - vertices[i].x) < kProjectionTolerance &&
+                  std::abs(projected[i].y - vertices[i].y) < kProjectionTolerance;
+    }
     for (int s = 0; s + 1 < parsed; ++s)
     {
         const auto idx = static_cast<std::size_t>(s);
-        EmitLineSegment(px[idx], py[idx], px[idx + 1], py[idx + 1], colors[idx], colors[idx + 1],
-                        is_semi);
+        EmitLineSegment(vertices[idx], vertices[idx + 1], is_semi,
+                        precise ? &projected[idx] : nullptr);
     }
     return at;
 }

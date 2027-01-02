@@ -52,6 +52,9 @@ public:
 
     [[nodiscard]] virtual bool HasItemIcons() const noexcept { return false; }
 
+    // Cell replacements and dump keys use the original VRAM rectangles.
+    [[nodiscard]] virtual bool NeedsCellTextures() const noexcept { return true; }
+
     [[nodiscard]] virtual bool Resolve(int width, int height, const TextureSourceInfo& info,
                                        std::span<const std::uint32_t> original,
                                        std::span<std::uint32_t> output) = 0;

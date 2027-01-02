@@ -112,7 +112,12 @@ float3 surfaceMote(float2 p, float t, bool glass, float aa, float sizeScale)
     }
     float envelope = 4.0 * age * (1.0 - age);
     float shape = 1.0 - smoothstep(0.12, extent, r);
-    float3 tint = glass ? float3(0.39, 0.74, 0.90) : float3(0.94, 0.49, 0.17);
+    float3 tint = float3(0.94, 0.49, 0.17);
+    if (glass)
+    {
+        float3 pigment = surface(origin).rgb;
+        tint = pigment / max(max3(pigment), 1e-4);
+    }
     return tint * (0.50 * shape * power * envelope * envelope);
 }
 
@@ -219,50 +224,6 @@ float3 particles(float2 p, float t, int region, float aa, float sizeScale)
     return tint * (dotShape + kDustHalo * halo) * fade;
 }
 
-// The long current bends capillary ripples. Whole phase turns keep every
-// octave continuous at the 128-second wrap, even with a stationary camera.
-struct WaterSurface
-{
-    float2 slope;
-    float height;
-    float caustic;
-    float fresnel;
-    float glint;
-};
-
-WaterSurface waterWaves(float2 p, float solarHeight, bool mapScale)
-{
-    float2 axis = float2(cos(camera.z), sin(camera.z));
-    float2 wp = groundPlane(p) * (mapScale ? 1.36 : 1.0);
-    static const uint kCycleFrames = 128u * 30u;
-    float phase = float(uint(params.y) % kCycleFrames) * (kTwoPi / float(kCycleFrames));
-    float2 swell = sin(float2(dot(wp, float2(0.052, 0.091)) - phase * 11.0,
-                              dot(wp, float2(-0.078, 0.041)) + phase * 13.0));
-    float2 q = wp + float2(4.6, 3.2) * swell.yx;
-    float2 flow = sin(float2(dot(q, float2(0.161, 0.112)) - phase * 18.0,
-                             dot(q, float2(-0.085, 0.223)) - phase * 23.0));
-    float2 capillary = sin(float2(dot(q, float2(0.23, -0.39)) + phase * 32.0,
-                                  dot(q, float2(0.16, 0.54)) - phase * 37.0) + 0.8 * flow.yx);
-    // Small ripples gather on the leading slope of each long wave.
-    float2 g = 0.30 * swell + 0.32 * flow + (0.16 + 0.06 * swell.yx) * capillary;
-    WaterSurface w;
-    w.slope = float2(dot(g, float2(axis.x, -axis.y)), dot(g, axis.yx));
-    w.height = dot(swell, float2(0.54, 0.46));
-    float azimuth = camera.w < 0.0 ? 0.45 : cos(camera.w * kTwoPi);
-    float2 light = float2(azimuth * (2.0 * smoothstep(-0.18, 0.18, solarHeight) - 1.0),
-                          0.65 - 0.45 * abs(solarHeight));
-    float2 focus = abs(flow + capillary.yx * 0.55 + light * 0.28);
-    float2 bands = 1.0 - smoothstep(0.04, 0.39, focus);
-    w.caustic = dot(bands, float2(0.44, 0.34)) + bands.x * bands.y * 0.42;
-    float grazing = saturate(0.56 - 0.48 * w.slope.y);
-    float g2 = grazing * grazing;
-    w.fresnel = 0.02 + 0.98 * g2 * g2 * grazing;
-    float2 halfSlope = g - 0.44 * light;
-    float spot = saturate(1.0 - 8.0 * dot(halfSlope, halfSlope));
-    w.glint = spot * spot * spot;
-    return w;
-}
-
 float reflectiveCoverage(float4 tag)
 {
     return tag.a > 253.5 / 255.0 ? 1.0 - smoothstep(0.01, 0.14, max3(tag.rgb)) : 0.0;
@@ -282,92 +243,13 @@ float waterCoverage(float2 p, float3 paint, float alpha)
     if (plane.z > 0.0 && projection.w > 0.0)
     {
         float z = sampleViewDepth(p);
-        float height = dot(worldZ, float4(viewRay(p) * z, 1.0));
+        float2 center = floor(maskRect.xy + p) + 0.5 - maskRect.xy;
+        float height = dot(worldZ, float4(viewRay(center) * z, 1.0));
         return z > 0.0 ? 1.0 - smoothstep(0.5, 1.0, abs(height - plane.y) / plane.z) : 0.0;
     }
     if (blendedMapSample(alpha))
         paint *= max(1.0, 0.32 / max(min(paint.g, paint.b), 0.05));
     return evalWaterMask(paint);
-}
-
-// A logical cell can contain both a sprite and scenery at high resolutions.
-// Check the exact source texel as well as the mask before admitting any color.
-float4 waterTap(float2 q, float2 maskToSrc, float coverage)
-{
-    if (!inLightView(q) || coverage < 0.99)
-        return 0.0;
-    float4 tap = scene.Load(int3(int2(srcRect.xy + q * maskToSrc), 0));
-    if (!matchesSceneSample(tap.a, false))
-        return 0.0;
-    float3 color = fieldRgb(tap.rgb);
-    return float4(color, waterCoverage(q, color, tap.a));
-}
-
-// A triangular footprint stays within the two adjacent wet cells. A diagonal
-// sample could carry scenery color across a single pixel of ink.
-float3 refractWater(float3 base, float2 delta, float4 x, float4 y)
-{
-    float2 f = abs(delta) * smoothstep(0.25, 0.85, float2(x.a, y.a));
-    float3 offset = (x.rgb - base) * f.x + (y.rgb - base) * f.y;
-    return clamp(offset / max(1.0, f.x + f.y), -0.09, 0.09);
-}
-
-float3 shadeWater(float2 p, float2 maskToSrc, float4 source, WaterSurface w, float solarHeight,
-                  float coverage, bool mapScale, float4 edges, inout float strength)
-{
-    float3 base = source.rgb;
-    static const float2 taps[4] = {
-        float2(1.0, 0.0), float2(-1.0, 0.0), float2(0.0, 1.0), float2(0.0, -1.0)
-    };
-    float bank = 0.0;
-    float connected = 0.0;
-    float exposure = 2.0 * max3(base);
-    float2 delta = w.slope * float2(0.91, 0.68);
-    float2 dir = float2(delta.x < 0.0 ? -1.0 : 1.0, delta.y < 0.0 ? -1.0 : 1.0);
-    float4 x = waterTap(p + float2(dir.x, 0), maskToSrc, dir.x > 0.0 ? edges.x : edges.y);
-    float4 y = waterTap(p + float2(0, dir.y), maskToSrc, dir.y > 0.0 ? edges.z : edges.w);
-    float3 offset = coverage > 0.99 ? refractWater(base, delta, x, y) : float3(0.0);
-    for (int i = 0; i < 4; ++i)
-    {
-        float2 q = p + taps[i] * (mapScale ? 3.0 : 1.0);
-        float4 neighbor;
-        if (mapScale)
-            neighbor = waterTap(q, maskToSrc, reflectiveCoverage(surface(q)));
-        else if (dot(taps[i], dir) > 0.0)
-            neighbor = i < 2 ? x : y;
-        else
-            neighbor = waterTap(q, maskToSrc, edges[i]);
-        float support = smoothstep(0.0, 0.24, neighbor.a);
-        connected += support;
-        exposure += support * max3(neighbor.rgb);
-        // A missing receiver, hull or fishing silhouette never makes foam.
-        bank += (1.0 - support) * smoothstep(0.13, 0.32, luma709(neighbor.rgb));
-    }
-    // A village roof can span several blue texels on the map.
-    strength *= mapScale ? smoothstep(2.75, 3.75, connected) : smoothstep(1.0, 2.0, connected);
-    if (strength < 0.002)
-        return base;
-
-    float day = smoothstep(-0.35, 0.55, solarHeight);
-    float cloud = saturate(6.0 * weatherCover(int(styleParams.x + 0.5)) * abs(styleParams.y));
-    // The projected cloud shades direct light. Diffuse sky remains visible
-    // through the penumbra, even where the console blend clipped a channel.
-    float shade = blendedMapSample(source.a)
-        ? 1.0 - smoothstep(0.10, 0.30, exposure / (2.0 + connected)) : 0.0;
-    float direct = (1.0 - cloud) * (1.0 - shade) * lerp(0.35, 1.0, day);
-    float3 sky = lerp(float3(0.32, 0.52, 0.94), float3(0.65, 0.86, 1.0), day);
-    float3 sun = lerp(sky, float3(1.0, 0.72, 0.43), 1.0 - smoothstep(0.0, 0.62, abs(solarHeight)));
-    float lap = smoothstep(-0.64, 0.6, w.height + w.slope.y * 0.45);
-    // Bright shallows and banks catch more light than the deep painted channels.
-    float shallow = max(saturate(bank), smoothstep(0.16, 0.56, luma709(base)));
-    float foam = saturate(bank) * lap * (0.026 + 0.036 * w.caustic);
-    float caustic = (w.caustic - 0.16) * lerp(0.026, 0.059, shallow);
-    float3 sheen = sky * (foam + 0.012 * w.height + direct * caustic) +
-                   (sky - base) * (0.085 * w.fresnel) + sun * (0.074 * direct * w.glint);
-    float headroom = saturate(2.0 * (1.0 - max3(base)));
-    float3 change = offset * (0.46 * (1.0 - saturate(bank))) + sheen * headroom;
-    float3 diffuse = sky * float3(0.055, 0.115, 0.12) * shade;
-    return base + (diffuse * saturate(strength) + clamp(change * strength, -0.072, 0.10)) * coverage;
 }
 
 // The fishing backdrop shares translucent coverage with spell ribbons. Only
@@ -389,7 +271,7 @@ float3 translucentWater(float2 p, float2 maskToSrc, float3 base, float solarHeig
         if (wet <= 0.0)
             return base;
     }
-    WaterSurface w = waterWaves(p, solarHeight, false);
+    WaterRippleSample w = evalWorldAnchoredWaterRipples(p, frameCtx.boatScrollUV.xy, frameCtx);
     float cloud = saturate(6.0 * weatherCover(int(styleParams.x + 0.5)) * abs(styleParams.y));
     float direct = (1.0 - cloud) * lerp(0.35, 1.0, smoothstep(-0.35, 0.55, solarHeight));
     float light = (0.055 * w.caustic + 0.085 * w.glint) * direct + 0.028 * w.height;
@@ -435,95 +317,6 @@ float3 heatShimmer(float2 p, float2 maskToSrc, float3 base, float t, float stren
     if (!matchesSceneSample(tap.a, false))
         return base;
     return base + clamp(fieldRgb(tap.rgb) - base, -0.12, 0.12) * (0.20 * abs(bend) * strength);
-}
-
-float3 surfaceReflection(float2 p, float2 maskToSrc, float3 base, float2 slope, float amount,
-                         float raisedAmount, bool water)
-{
-    // A single reflected image serves both the scene control and authored
-    // planar zones. Only the first match can contribute. Keep its depth
-    // test outside the search so software drivers compile it just once.
-    float2 q = p;
-    float weight = 0.0;
-    float tag = 1.0;
-    float3 reflectedLight = 0.0;
-    // Only authored planes reflect distant scenery. Fade ordinary water
-    // reflections out within sixteen logical pixels of their source.
-    int reach = water ? (raisedAmount > 0.0 ? 14 : 8) : 18;
-    float invReach = 1.0 / float(reach + 1);
-    for (int i = 1; i <= reach; ++i)
-    {
-        float h = float(i);
-        q = p - float2(0.0, h * 2.0);
-        if (!inLightView(q))
-            break;
-        float4 source = surface(q);
-        tag = source.a;
-        if (water && tag >= kRaisedCoverage)
-            reflectedLight = max(reflectedLight, source.rgb * (1.0 - h * invReach));
-        if (tag < 0.1 || abs(tag - 253.0 / 255.0) < 0.002)
-            break;
-        bool actor = tag < 0.9 && abs(actorHeight(tag) - h) < 0.95;
-        bool raised = tag >= 0.9 && tag < 0.98 && i <= 14;
-        if (!actor && !raised)
-            continue;
-        weight = actor ? amount * (1.0 - h * invReach)
-                       : raisedAmount * (1.0 - h / 15.0);
-        break;
-    }
-    // A lamp can cast a broken trail even where its housing has no planar image.
-    float2 ripple = clamp(slope * reflectParams.y, -1.0, 1.0);
-    base += reflectedLight * (min(amount, 0.24) * (0.14 + 0.36 * abs(ripple.y)));
-    if (weight <= 0.0)
-        return base;
-    if (tag < 0.9 && styleParams.w >= 0.0)
-    {
-        // The reflected sprite must share a continuous floor with the receiver.
-        float2 support = spriteSupport(q, actorHeight(tag));
-        weight *= floorVisibility(p, sampleViewDepth(p), support, 0.0, sampleActorDepth(q));
-    }
-    if (weight <= 0.0)
-        return base;
-    float3 image = fieldRgbAt(q, maskToSrc);
-    float2 side = q + float2(sign(ripple.x), 0);
-    // Keep the displaced reflection on the same height and receiver class.
-    if (inLightView(side) && surface(side).a == tag)
-        image = lerp(image, fieldRgbAt(side, maskToSrc), abs(ripple.x));
-    weight *= 1.0 - (water ? 0.35 : 0.10) * abs(ripple.y);
-    return lerp(base, image, saturate(weight));
-}
-
-float3 fieldSurface(float2 p, float2 maskToSrc, float4 source, float coverage,
-                    float solarHeight, float waterScale, float4 edges, bool fishing)
-{
-    float3 base = source.rgb;
-    bool mapScale = (int(params.x) & 15) == 8;
-    float wet = waterCoverage(p, base, source.a);
-    bool water = wet > 0.25;
-    int zones = int(reflectParams.z + 0.5);
-    float luma = luma709(base);
-    bool zone = water ? (zones & 1) != 0 : (zones & 2) != 0 && luma >= 0.08 && luma <= 0.72;
-    float authored = zone ? reflectParams.x * (water ? wet : 0.65) : 0.0;
-    // At full subtraction even blue can clip. Only a blended sample with
-    // surrounding water support in shadeWater can inherit the sky reflection.
-    if (blendedMapSample(source.a))
-        wet = max(wet, 1.0 - smoothstep(0.14, 0.24, max3(base)));
-    float strength = waterScale * wet * smoothstep(0.25, 0.40, wet);
-    if (coverage <= 0.0 || max(strength, authored) < 0.002)
-        return base;
-
-    WaterSurface w = waterWaves(p, solarHeight, mapScale);
-    float3 shaded = strength > 0.002
-        ? shadeWater(p, maskToSrc, source, w, solarHeight, coverage, mapScale, edges, strength)
-        : base;
-    if (fishing && authored <= 0.0)
-        return shaded;
-    float actor = max((0.12 + 0.12 * w.fresnel) * strength, min(0.36 * authored, 0.70));
-    float raised = min((water ? 0.24 : 0.22) * authored, 0.60);
-    if (max(actor, raised) <= 0.0)
-        return shaded;
-    return surfaceReflection(p, maskToSrc, shaded, w.slope, actor * coverage, raised * coverage,
-                             water || strength > 0.0);
 }
 
 // The cloud veil acts on reflected light only. Its strength follows the same

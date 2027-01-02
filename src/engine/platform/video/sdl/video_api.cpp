@@ -157,9 +157,13 @@ unsigned EnvironmentFlags(const FieldEnvironment& field, const FieldEffects& eff
     {
         flags |= kParticles;
     }
+    const auto rules = std::span{field.emitter_rules}.first(
+        std::min<std::size_t>(field.emitter_rule_count, SCENE_MAX_EMITTER_RULES));
     if (effects.water_effects != 0 &&
         (field.region == SceneWater || field.region == SceneMap ||
-         field.light_atlas == SceneAtlasTidal || field.camera.water_tolerance > 0.0F))
+         field.light_atlas == SceneAtlasTidal || field.camera.water_tolerance > 0.0F ||
+         std::ranges::any_of(rules, [](const SceneEmitterRule& rule)
+                             { return (rule.match[2] & SceneRuleFlagWaterSheet) != 0; })))
     {
         flags |= kWater;
         if (field.light_atlas == SceneAtlasFishing)
@@ -645,6 +649,11 @@ constexpr int kVsyncLimitlessMode = 3;
 using namespace platform::gfx::detail;
 
 void SetOverlayHooks(IOverlayHooks* hooks)
+{
+    HostVideo().AttachOverlay(hooks);
+}
+
+void Sdl3VideoBackend::AttachOverlay(IOverlayHooks* hooks)
 {
     ActiveGPU().overlay_hooks = hooks;
     if (hooks != nullptr && ActiveGPU().res.device)

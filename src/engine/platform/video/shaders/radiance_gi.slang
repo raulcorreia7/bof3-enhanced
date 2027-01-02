@@ -277,7 +277,7 @@ public float2 receiverPosition(float4 maskRect, float2 p)
 
 public void reconstructShadows(Sampler2D mask, Sampler2D gather, Sampler2D texDepth,
                                Sampler2D texLightVis, float4 maskRect, float2 p, int2 hi, float z,
-                               bool deck, bool useVis, inout float shadow,
+                               bool deck, float focal, bool useVis, inout float shadow,
                                inout float4 visibility)
 {
     float2 at = receiverPosition(maskRect, p);
@@ -326,7 +326,7 @@ public void reconstructShadows(Sampler2D mask, Sampler2D gather, Sampler2D texDe
     }
     if (weight > 1e-4)
     {
-        shadow = sum / weight;
+        shadow = !deck || deckReceiver(slope, focal) ? sum / weight : 0.0;
         if (useVis)
             visibility = vis / weight;
     }

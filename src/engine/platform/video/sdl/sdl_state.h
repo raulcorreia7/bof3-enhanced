@@ -201,6 +201,10 @@ struct ClearVertex
 
 struct VertexUbo
 {
+    static constexpr std::uint32_t kSpriteCells = 1U;
+    static constexpr std::uint32_t kPerspective = 2U;
+    static constexpr std::uint32_t kPoseTextures = 4U;
+
     float draw_offset_x = 0.0F;
     float draw_offset_y = 0.0F;
     float half_pixel_x = 0.0F;
@@ -210,9 +214,9 @@ struct VertexUbo
     float poly_shift_x = 0.0F;
     float poly_shift_y = 0.0F;
     std::uint32_t canonical = 0U;
-    std::uint32_t sprite_cells = 0U;
+    std::uint32_t projection_flags = 0U;
     float motion_lag = 0.0F;
-    std::uint32_t light_mask = 0U;
+    float mask_pixels_per_unit = 0.0F;
 };
 
 struct FragUbo
@@ -559,7 +563,9 @@ struct FixtureList
 
 struct GPUBatchState
 {
-    FixtureList fixtures{};
+    // Texture runs resolve emissive panels at flush. Only lit, merged fixtures
+    // count against the display page's light budget.
+    std::vector<ProjectedFixture> fixtures;
     std::array<platform::gfx::detail::GPUVertex, platform::gfx::detail::kMaxVertices> vertices{};
     std::array<std::uint16_t, platform::gfx::detail::kMaxIndices> indices{};
     std::size_t vertex_count = 0;
@@ -609,7 +615,8 @@ struct GPUBatchState
         batch_runs.clear();
         batch_tex_runs.clear();
         battle_actor_runs.clear();
-        vertex_count = index_count = fixtures.count = 0;
+        fixtures.clear();
+        vertex_count = index_count = 0;
         draw_wide = batch_has_texture = batch_has_sprite_ext = batch_has_semitrans =
             batch_has_textured_sub = batch_needs_dst = false;
         pending_box = wide_pending_box = {};

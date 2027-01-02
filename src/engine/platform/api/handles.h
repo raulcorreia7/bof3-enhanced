@@ -19,7 +19,14 @@ struct WindowHandle
 
 struct GpuDeviceHandle
 {
+    enum class Kind : std::uint8_t
+    {
+        Gpu,
+        Renderer2D,
+    };
+
     void* value = nullptr;
+    Kind kind = Kind::Gpu;
 
     [[nodiscard]] constexpr explicit operator bool() const noexcept { return value != nullptr; }
 

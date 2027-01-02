@@ -3,7 +3,7 @@ import psx_texel;
 struct PsxVertIn
 {
     [[vk::location(0)]] int2 pos : POSITION0;
-    [[vk::location(1)]] int2 uv : TEXCOORD0;
+    [[vk::location(1)]] int4 uv : TEXCOORD0;
     [[vk::location(2)]] uint2 tc : TEXCOORD1;
     [[vk::location(3)]] float4 color : COLOR0;
     [[vk::location(4)]] uint4 twin : TEXCOORD2;
@@ -20,9 +20,9 @@ struct VertexUboData
     float2 targetSize;
     float2 polyShift;
     uint canonical;
-    uint spriteCells;
+    uint projectionFlags;
     float motionLag;
-    uint lightMask;
+    float maskPixelsPerUnit;
 };
 
 [[vk::binding(0, 1)]] ConstantBuffer<VertexUboData> vertexUbo;
@@ -33,6 +33,9 @@ struct PsxVertStageOut
     PsxVertOut v;
 };
 
+static const uint kSpriteCells = 1u;
+static const uint kPerspective = 2u;
+static const uint kPoseTextures = 4u;
 static const uint kFlagPoly = 0x2000u;
 static const uint kFlagWallSeam = 0x0200u;
 static const uint kFlagSpriteQuad = 0x0400u;
@@ -59,15 +62,18 @@ PsxVertStageOut main(PsxVertIn input)
     bool isClippedSprite = isSpriteQuad && ((texWord & kFlagWallSeam) != 0u);
     bool isScaledTarget = vertexUbo.halfPixel.y < 0.5;
     // A projected cell ends at an exclusive atlas edge even on a 1x target.
-    bool isScaledSpriteQuad = isSpriteQuad && (isScaledTarget || vertexUbo.spriteCells != 0u);
+    bool spriteCells = (vertexUbo.projectionFlags & kSpriteCells) != 0u;
+    bool isScaledSpriteQuad = isSpriteQuad && (isScaledTarget || spriteCells);
     float2 shift = (isPoly && !isScaledSpriteQuad) ? vertexUbo.polyShift : float2(0.0, 0.0);
     bool hasSubpixel = isScaledTarget && input.projected.z != 0.0;
-    bool usePerspective = isScaledTarget && input.projected.z > 0.0;
+    // Lighting needs depth even when the player chooses affine texture mapping.
+    bool usePerspective = isScaledTarget && input.projected.z > 0.0 &&
+                          (vertexUbo.projectionFlags & kPerspective) != 0u;
     float2 p = hasSubpixel ? input.projected.xy : float2(input.pos);
     // The logical lighting mask and 1x scene share the precise pose of the scaled scene.
     // The integer source packet remains authoritative for the emulated framebuffer.
     // A pose can mix SPRT rectangles, FT4 cells and authored extensions.
-    bool spriteCell = vertexUbo.spriteCells != 0u && (texWord & kFlagUntextured) == 0u &&
+    bool spriteCell = spriteCells && (texWord & kFlagUntextured) == 0u &&
                       (isSpriteQuad || !isPoly);
     bool projectedCell = spriteCell && input.projected.z < 0.0;
     if (!isScaledTarget && vertexUbo.canonical == 0u && (input.projected.z > 0.0 || projectedCell))
@@ -85,14 +91,18 @@ PsxVertStageOut main(PsxVertIn input)
     o.v.vInvViewDepth = measured ? 1.0 / input.projected.z : 0.0;
 
     o.v.vertexColor = input.color;
-    o.v.actorHeight = input.projected.w;
-    int2 sampledUV = input.uv;
+    // The logical mask owns one foot row per pose. Interpolating a height
+    // gradient across a tall limb can round adjacent triangles to different rows.
+    float maskY = (p.y + vertexUbo.drawOffset.y) * vertexUbo.maskPixelsPerUnit;
+    o.v.actorFootY = input.projected.w + floor(maskY + 0.5);
+    bool pose = (vertexUbo.projectionFlags & kPoseTextures) != 0u && input.uv.z >= 0;
+    int2 sampledUV = pose ? input.uv.zw : input.uv.xy;
     float vShift = 0.0;
     o.v.uvBounds = input.bounds;
     if ((texWord & kFlagWallSeam) != 0u && !isSpriteQuad)
     {
-        int2 extra = (input.uv >> 8) & 255;
-        sampledUV = input.uv & 255;
+        int2 extra = (input.uv.xy >> 8) & 255;
+        sampledUV = input.uv.xy & 255;
         if ((texWord & kFlagFlipU) != 0u)
         {
             // The copied terrain face shares the camera's interpolation time.
@@ -108,12 +118,12 @@ PsxVertStageOut main(PsxVertIn input)
         else if (isScaledTarget)
             sampledUV = extra;
     }
-    o.v.rawUV = (isPoly || isScaledTarget) ? float2(sampledUV) : (float2(sampledUV) - vertexUbo.halfPixel);
+    o.v.rawUV = (isPoly || isScaledTarget || pose) ? float2(sampledUV) : (float2(sampledUV) - vertexUbo.halfPixel);
     o.v.rawUV.y += vShift;
     o.v.clut = input.tc.x;
     // The emulated framebuffer always keeps the original art.
     o.v.hidden = vertexUbo.canonical != 0u ? uint4(0u, 0u, 0u, 0u) : input.hidden;
-    if (vertexUbo.lightMask != 0u && !hiddenCell && any(input.shadow != 0u))
+    if (vertexUbo.maskPixelsPerUnit > 0.0 && !hiddenCell && any(input.shadow != 0u))
         o.v.hidden = input.shadow;
     uint spriteFlags = isScaledSpriteQuad
         ? (isClippedSprite ? kTpageClippedSpriteQuad : kTpageScaledSpriteQuad)

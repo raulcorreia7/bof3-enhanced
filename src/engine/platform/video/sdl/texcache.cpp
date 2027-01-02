@@ -1,7 +1,6 @@
 #include "compat/psx/gpu/precision.h"
 #include "compat/psx/gpu/video.h"
 #include "engine/core/math/hash.h"
-#include "engine/platform/video/shader_hot_reload.h"
 #include "engine/platform/video/shaders/psx_spv.h"
 #include "engine/platform/video/tex_upscale.h"
 #include "engine/platform/video/texture_source.h"
@@ -17,7 +16,6 @@
 #include <cstring>
 #include <iterator>
 #include <span>
-#include <string>
 #include <utility>
 
 namespace platform::gfx::detail
@@ -993,21 +991,25 @@ ReplacementResult BuildUpscaledTexture(GPUContext& gpu, const ITextureUpscaler& 
         ClearHiddenTexels(spec, texel_rect, key.hidden, gpu.targets.rgb24_shadow,
                           gpu.tex_cache.tex_scale_src_scratch);
     };
-    // A render pack identifies the cell by its original pixels. A temporary fade
-    // must not change its lookup key. Generated art always uses the live colours.
-    decode(key.fade.count ? key.fade.source_clut : v.clut);
-    auto rep = ReplacementTexture(gpu, texel_rect, dst_pixels, spec, v, key);
-    if (!rep.albedo)
+    ReplacementResult rep;
+    if (!key.pose)
     {
+        // A temporary fade must not change the replacement key.
+        decode(key.fade.count ? key.fade.source_clut : v.clut);
+        rep = ReplacementTexture(gpu, texel_rect, dst_pixels, spec, v, key);
+        if (rep.albedo)
+        {
+            return rep;
+        }
         if (key.fade.count)
         {
             decode(v.clut);
         }
-        rep.generated = true;
-        rep.albedo = BuildGPUComputeUpscaledTexture(
-            upscaler.ComputeKind(), twin_params, texel_rect.w, texel_rect.h,
-            gpu.present.texture_scale, gpu.tex_cache.tex_scale_src_scratch);
     }
+    rep.generated = true;
+    rep.albedo = BuildGPUComputeUpscaledTexture(upscaler.ComputeKind(), twin_params, texel_rect.w,
+                                                texel_rect.h, key.scale,
+                                                gpu.tex_cache.tex_scale_src_scratch);
     if (!rep.albedo)
     {
         rep.albedo = BuildCPUUpscaledTexture(gpu, upscaler, twin_params, texel_rect, dst_pixels);
@@ -1032,7 +1034,7 @@ const TexScaleEntry* BuildUpscaledEntry(const SampledPageSpec& spec, const GPUVe
     const std::uint64_t t0 = SDL_GetPerformanceCounter();
     const auto src_pixels =
         static_cast<std::size_t>(texel_rect.w) * static_cast<std::size_t>(texel_rect.h);
-    const auto scale_u = static_cast<std::size_t>(gpu.present.texture_scale);
+    const auto scale_u = static_cast<std::size_t>(key.scale);
     const std::size_t dst_pixels = src_pixels * scale_u * scale_u;
     gpu.tex_cache.tex_scale_src_scratch.resize(src_pixels);
     const TexWindowParams twin_params = BuildTexWindowParams(spec, v, texel_rect);
@@ -1139,51 +1141,6 @@ const TexScaleEntry* ResolveUpscaledTexture(const GPUVertex& v, const SDL_Rect& 
 }
 
 } // namespace
-
-SDL_GPUComputePipeline* TextureComputePipeline::Resolve(std::string_view stem,
-                                                        std::span<const std::uint8_t> shader,
-                                                        Uint32 group_x, Uint32 group_y,
-                                                        Uint32 uniforms, Uint32 samplers)
-{
-    if (attempted)
-    {
-        return pipeline.Get();
-    }
-    attempted = true;
-    const auto& gpu = ActiveGPU();
-    auto* dev = gpu.res.device.get();
-    if (!dev || !gpu.present.feature_caps.supports_compute)
-    {
-        return nullptr;
-    }
-    const auto& overrides = gpu.res.shader_overrides;
-    std::vector<std::uint8_t> bytes;
-    ShaderSpvView spv{};
-    std::string error;
-    if (!ResolveShaderSpv(stem, shader.data(), shader.size(), bytes, spv, error,
-                          overrides ? &*overrides : nullptr))
-    {
-        return nullptr;
-    }
-    const SDL_GPUComputePipelineCreateInfo info{
-        .code_size = spv.size,
-        .code = spv.data,
-        .entrypoint = "main",
-        .format = SDL_GPU_SHADERFORMAT_SPIRV,
-        .num_samplers = samplers,
-        .num_readonly_storage_textures = 0U,
-        .num_readonly_storage_buffers = 0U,
-        .num_readwrite_storage_textures = 1U,
-        .num_readwrite_storage_buffers = 0U,
-        .num_uniform_buffers = uniforms,
-        .threadcount_x = group_x,
-        .threadcount_y = group_y,
-        .threadcount_z = 1U,
-        .props = 0,
-    };
-    pipeline.Reset(dev, SDL_CreateGPUComputePipeline(dev, &info));
-    return pipeline.Get();
-}
 
 void WarmUpscaleComputePipes()
 {
@@ -1562,10 +1519,10 @@ void AppendBatchTexRun(std::size_t index_start, const ResolvedTexScale& textures
 
 // Light tags share the vertex alpha lane. The fragment shader's 0.75
 // threshold includes opaque actor heights and excludes additive FX tags.
-constexpr bool OpaqueTexture(const GPUVertex& v) noexcept
+constexpr bool SmartSurface(const GPUVertex& v) noexcept
 {
     constexpr auto kOpaqueThreshold = 192U;
-    return v.a >= kOpaqueThreshold;
+    return v.a >= kOpaqueThreshold || v.a == kLightGlassAlpha;
 }
 
 bool TexturePolicyApplies(TexturePolicy policy, const GPUVertex& v, bool overlay,
@@ -1579,7 +1536,7 @@ bool TexturePolicyApplies(TexturePolicy policy, const GPUVertex& v, bool overlay
         constexpr std::uint16_t kFontPageIdx = 0x0FU;
         const bool is_font_page = (v.tpage & kPageIdxMask) == kFontPageIdx;
         return is_poly && !is_sprite_quad && !is_font_page && !overlay &&
-               (!details || OpaqueTexture(v));
+               (!details || SmartSurface(v));
     }
     const bool polygon = is_poly && !(details && is_sprite_quad);
     return policy == TexturePolicy::All || (policy == TexturePolicy::PolysOnly && polygon) ||
@@ -1636,8 +1593,233 @@ bool SameTriangleTexState(const GPUVertex& a, const GPUVertex& b) noexcept
 {
     return a.tpage == b.tpage && a.clut == b.clut && a.twin == b.twin && a.hidden == b.hidden &&
            a.u_min == b.u_min && a.v_min == b.v_min && a.u_max == b.u_max && a.v_max == b.v_max &&
-           OpaqueTexture(a) == OpaqueTexture(b);
+           SmartSurface(a) == SmartSurface(b);
 }
+
+namespace
+{
+// A sprite can cross a page boundary or use a mirrored donor rectangle.
+// Reconstruct in pose space so the scaler sees the same neighbours as the player.
+using SpriteQuadView = std::span<const GPUVertex, kQuadVertices>;
+
+struct PoseLayout
+{
+    SDL_Rect bounds{};
+    SDL_Rect source{};
+    std::uint64_t layout = core::hash::kFnv1a64OffsetBasis;
+};
+
+bool SameBrush(const GPUVertex& v, const GPUVertex& first) noexcept
+{
+    return v.clut == first.clut && v.hidden == first.hidden &&
+           ((v.tpage ^ first.tpage) & (kTwoBitMask << kBppShift)) == 0 && v.r == first.r &&
+           v.g == first.g && v.b == first.b;
+}
+
+bool IsUnitCell(SpriteQuadView q, const SDL_Rect& cell) noexcept
+{
+    return cell.w && q[1].y == q[0].y && q[2].x == q[0].x && q[3].x == q[1].x && q[3].y == q[2].y &&
+           std::abs(q[1].x - q[0].x) == cell.w && std::abs(q[2].y - q[0].y) == cell.h;
+}
+
+bool DescribePose(std::span<const GPUVertex> vertices, PoseLayout& out) noexcept
+{
+    const auto& first = vertices.front();
+    for (std::size_t i = 0; i < vertices.size(); i += kQuadVertices)
+    {
+        const auto quad = vertices.subspan(i).first<kQuadVertices>();
+        const auto& a = quad.front();
+        const auto cell = IsolatedSpriteRect(a);
+        if (!SameBrush(a, first) || !IsUnitCell(quad, cell))
+        {
+            return false;
+        }
+        const int dx = quad[1].x - a.x;
+        const int dy = quad[2].y - a.y;
+        SampledPageSpec spec{};
+        if (!BuildSampledPageSpec(a, cell, spec) || !AreShadowTilesValid(spec.need_vram))
+        {
+            return false;
+        }
+        const int x = std::min(a.x, quad[1].x);
+        const int y = std::min(a.y, quad[2].y);
+        out.bounds = UnionRect(out.bounds, {x, y, cell.w, cell.h});
+        out.source = UnionRect(out.source, spec.need_vram);
+        const std::array<std::uint16_t, 4> mapping{
+            static_cast<std::uint16_t>(x - first.x), static_cast<std::uint16_t>(y - first.y),
+            static_cast<std::uint16_t>(spec.page_x * spec.texels_per_word + cell.x),
+            static_cast<std::uint16_t>(spec.page_y + cell.y)};
+        const auto w = (quad[1].u < a.u) ? -dx : dx;
+        const auto h = (quad[2].v < a.v) ? -dy : dy;
+        const std::array<std::int16_t, 2> size{static_cast<std::int16_t>(w),
+                                               static_cast<std::int16_t>(h)};
+        out.layout =
+            (out.layout ^ std::bit_cast<std::uint64_t>(mapping)) * core::hash::kFnv1a64Prime;
+        out.layout = (out.layout ^ std::bit_cast<std::uint32_t>(size)) * core::hash::kFnv1a64Prime;
+    }
+    return true;
+}
+
+struct PoseCanvas
+{
+    SDL_Rect bounds;
+    std::span<std::uint32_t> pixels;
+    std::span<const std::uint32_t> palette;
+    std::span<const std::uint16_t> page;
+};
+
+template <unsigned Bits> unsigned PaletteIndex(const std::uint16_t* row, unsigned u) noexcept
+{
+    if constexpr (Bits == 8U && std::endian::native == std::endian::little)
+    {
+        return reinterpret_cast<const std::uint8_t*>(row)[u];
+    }
+    constexpr auto kPixels = 16U / Bits;
+    constexpr auto kMask = (1U << Bits) - 1U;
+    return (row[u / kPixels] >> ((u % kPixels) * Bits)) & kMask;
+}
+
+template <unsigned Bits>
+void PaintCell(const PoseCanvas& canvas, SpriteQuadView quad, const SDL_Rect& cell)
+{
+    const auto& a = quad.front();
+    const int left = std::min(a.x, quad[1].x) - canvas.bounds.x;
+    const int top = std::min(a.y, quad[2].y) - canvas.bounds.y;
+    const bool flip_x = (quad[1].u < a.u) != (quad[1].x < a.x);
+    const bool flip_y = (quad[2].v < a.v) != (quad[2].y < a.y);
+    for (int y = 0; y < cell.h; ++y)
+    {
+        const int v = cell.y + (flip_y ? cell.h - y - 1 : y);
+        const auto* row = canvas.page.data() + v * kVRAMWidth;
+        auto* dst = canvas.pixels.data() + (top + y) * canvas.bounds.w + left;
+        for (int x = 0; x < cell.w; ++x)
+        {
+            const unsigned u = static_cast<unsigned>(cell.x + (flip_x ? cell.w - x - 1 : x));
+            const auto ink = canvas.palette[PaletteIndex<Bits>(row, u)];
+            if (ink)
+            {
+                dst[x] = ink;
+            }
+        }
+    }
+}
+
+void PaintPose(GPUContext& gpu, const SDL_Rect& bounds, std::span<const GPUVertex> vertices,
+               int bpp)
+{
+    const auto& first = vertices.front();
+    auto palette = SpritePalette(first.clut, bpp == 0 ? kClut4Count : kClut8Count);
+    if (!first.hidden.Empty())
+    {
+        for (unsigned index = 0; index < palette.size(); ++index)
+        {
+            if (first.hidden.Contains(index))
+            {
+                palette[index] = 0;
+            }
+        }
+    }
+    auto& pixels = gpu.tex_cache.tex_scale_src_scratch;
+    pixels.assign(static_cast<std::size_t>(bounds.w) * static_cast<std::size_t>(bounds.h), 0U);
+    for (std::size_t i = 0; i < vertices.size(); i += kQuadVertices)
+    {
+        const auto quad = vertices.subspan(i).first<kQuadVertices>();
+        const auto cell = IsolatedSpriteRect(quad.front());
+        SampledPageSpec page{};
+        BuildSampledPageSpec(quad.front(), cell, page);
+        const auto start = static_cast<std::size_t>(page.page_y * kVRAMWidth + page.page_x);
+        const PoseCanvas canvas{bounds, pixels, palette,
+                                std::span(gpu.targets.rgb24_shadow).subspan(start)};
+        if (page.bpp == 0)
+        {
+            PaintCell<4>(canvas, quad, cell);
+        }
+        else
+        {
+            PaintCell<8>(canvas, quad, cell);
+        }
+    }
+}
+
+void MapPose(GPUContext& gpu, std::size_t first, std::span<GPUVertex> vertices,
+             const SDL_Rect& canvas)
+{
+    auto& motion = gpu.motion_state.motion;
+    const bool midpoint = motion.rendering && motion.vertices.size() >= first + vertices.size();
+    for (auto& vertex : vertices)
+    {
+        vertex.pose_u = static_cast<std::int16_t>(vertex.x - canvas.x);
+        vertex.pose_v = static_cast<std::int16_t>(vertex.y - canvas.y);
+        if (midpoint)
+        {
+            auto& replay = motion.vertices[first++];
+            replay.pose_u = vertex.pose_u;
+            replay.pose_v = vertex.pose_v;
+        }
+    }
+}
+
+bool AppendPoseRun(const BatchDrawRun& run, std::uint64_t pinned_clock)
+{
+    auto& gpu = ActiveGPU();
+    auto& batch = gpu.batch;
+    if (!run.sprite.owner || run.index_count <= kQuadIndices || run.blend != PsxBlendMode::Opaque ||
+        !gpu.targets.rgb24_shadow_valid || gpu.targets.rgb24_shadow.size() != kVRAMPixels ||
+        (gpu.textures && gpu.present.texture_scale == kScale4x &&
+         gpu.textures->NeedsCellTextures()))
+    {
+        return false;
+    }
+    const auto first = batch.indices[run.first_index];
+    auto vertices =
+        std::span(batch.vertices).subspan(first, run.index_count / kQuadIndices * kQuadVertices);
+    PoseLayout pose;
+    const auto& v = vertices.front();
+    const int bpp = (v.tpage >> kBppShift) & kTwoBitMask;
+    const int scale = gpu.present.texture_scale;
+    const auto max_side = static_cast<int>(EffectiveMaxTextureDim()) / scale;
+    const auto& bounds = pose.bounds;
+    std::uint64_t clut{};
+    if (bpp >= 2 || !DescribePose(vertices, pose) || bounds.w > max_side || bounds.h > max_side ||
+        !ComputeClutHash(bpp, v.clut, clut))
+    {
+        return false;
+    }
+    const TexScaleKey key{
+        .tex_hash = CachedShadowHash(pose.source) ^ pose.layout,
+        .clut_hash = clut,
+        .tex_w = static_cast<std::uint16_t>(bounds.w),
+        .tex_h = static_cast<std::uint16_t>(bounds.h),
+        .bpp = static_cast<std::uint8_t>(bpp),
+        .scale = static_cast<std::uint8_t>(scale),
+        .algo = static_cast<std::uint8_t>(TextureScaleAlgo::Mmpx),
+        .hidden = v.hidden,
+        .pose = true,
+    };
+    const SDL_Rect canvas{0, 0, bounds.w, bounds.h};
+    const auto* entry = TouchScaledTexture(gpu, key);
+    if (!entry)
+    {
+        PaintPose(gpu, bounds, vertices, bpp);
+        entry = BuildUpscaledEntry({}, vertices.front(), canvas, key, pinned_clock);
+    }
+    if (!entry)
+    {
+        return false;
+    }
+    MapPose(gpu, first, vertices, bounds);
+    batch.batch_tex_runs.push_back({.first_index = run.first_index,
+                                    .index_count = run.index_count,
+                                    .tex = entry->texture.Get(),
+                                    .texel_rect = canvas,
+                                    .scale = scale,
+                                    .blend = run.blend,
+                                    .generated = true,
+                                    .pose = true});
+    return true;
+}
+
+} // namespace
 
 void AppendDrawRunTexScales(const BatchDrawRun& draw_run, std::uint64_t pinned_clock,
                             std::array<PrevRunState, kRunLruSlots>& lru, std::size_t& next_slot)
@@ -1783,40 +1965,12 @@ void PrepareBatchTexScaleRuns()
     std::size_t next_slot = 0U;
     for (const BatchDrawRun& draw_run : gpu.batch.batch_runs)
     {
-        AppendDrawRunTexScales(draw_run, pinned_clock, lru, next_slot);
+        if (!AppendPoseRun(draw_run, pinned_clock))
+        {
+            AppendDrawRunTexScales(draw_run, pinned_clock, lru, next_slot);
+        }
     }
     FlushTextureUploadBatch();
-}
-
-std::size_t MatchActiveSpriteExtensions(const psx::SpriteCell& parent_cell,
-                                        std::span<psx::SpriteExtensionTile> out,
-                                        std::uint8_t& suppress_sides) noexcept
-{
-    suppress_sides = 0U;
-    const GPUContext& gpu = ActiveGPU();
-    const auto& owner = gpu.motion_state.motion.owner;
-    if (!gpu.textures || !owner.pose)
-    {
-        return 0U;
-    }
-    const auto pose_view = psx::QuerySpritePose(owner.pose, parent_cell);
-    return pose_view.cells.empty()
-               ? 0U
-               : gpu.textures->MatchSpriteExtensions(pose_view.area, pose_view.cells,
-                                                     pose_view.origin_index, out, &suppress_sides);
-}
-
-void AppendBatchRun(std::uint32_t first_index, std::uint32_t index_count, PsxBlendMode blend,
-                    std::uint16_t item_key, SpriteDraw sprite)
-{
-    auto& runs = ActiveGPU().batch.batch_runs;
-    if (!runs.empty() && runs.back().blend == blend && runs.back().item_key == item_key &&
-        !runs.back().sprite.id && !sprite.id && runs.back().sprite.fade == sprite.fade)
-    {
-        runs.back().index_count += index_count;
-        return;
-    }
-    runs.push_back(BatchDrawRun{first_index, index_count, blend, item_key, sprite});
 }
 
 bool UploadMoviePixels(SDL_GPUTexture* texture, const MovieFrame& frame)

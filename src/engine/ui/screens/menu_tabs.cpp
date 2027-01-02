@@ -38,7 +38,9 @@ using detail::ActiveRows;
 using detail::ActiveTabIndex;
 using detail::CachedLayoutMatches;
 using detail::ComputeLayoutInto;
+using detail::DescribeFocus;
 using detail::EnsureCacheBuffer;
+using detail::GridActionLabel;
 using detail::kDouble;
 using detail::kFont;
 using detail::kGameMetrics;
@@ -46,6 +48,7 @@ using detail::kHalf;
 using detail::kModernMetrics;
 using detail::kRadiusFrac;
 using detail::kRowBoundaryEpsilon;
+using detail::MenuFocus;
 using detail::MetricsFor;
 using detail::RowHeight;
 using detail::ScrollToFitRow;
@@ -81,6 +84,7 @@ constexpr float kPreviewValueShare = 0.36F;
 constexpr float kPreviewColumnGap = 0.28F;
 constexpr float kPreviewArrowWidth = 1.0F;
 constexpr float kPreviewFontColumns = 24.0F;
+constexpr float kNarrowColumns = 28.0F;
 constexpr float kSwitchWidth = 3.8F;
 constexpr float kSwitchHeight = 1.36F;
 constexpr float kPackGap = 0.36F;
@@ -250,6 +254,64 @@ void LayoutGamePanelRegions(const Canvas& c, Layout& lay, const Model& model, co
     }
 }
 
+void LayoutTouchPanels(const Canvas& c, Layout& lay, const Model& model, bool gs)
+{
+    // SDL can supply logical points or physical pixels. Use the short edge as a density
+    // floor on phones and reserve the platform safe area before laying out controls.
+    constexpr float kMinTarget = 48.0F;
+    constexpr float kPhoneAspect = 1.7F;
+    constexpr float kPhoneRows = 8.0F;
+    constexpr float kTabletRows = 14.0F;
+    constexpr float kStackedHeight = 1.7F;
+    constexpr float kBodyEm = 0.35F;
+    constexpr float kMaxBodyEm = 0.42F;
+    constexpr float kGapEm = 0.4F;
+    constexpr float kBackWidthEm = 5.0F;
+    constexpr float kHelpHeightEm = 3.2F;
+    constexpr float kInset = 0.05F;
+    const auto& frame = c.Frame();
+    const float edge = std::min(frame.size.x, frame.size.y);
+    const bool phone = std::max(frame.size.x, frame.size.y) >= kPhoneAspect * edge;
+    const float target = std::max(kMinTarget, edge / (phone ? kPhoneRows : kTabletRows));
+    const float f = std::clamp(lay.font, target * kBodyEm, target * kMaxBodyEm);
+    const float gap = std::ceil(f * kGapEm);
+    lay.panel = ClipRect(frame.Safe(), frame.Window().Inset(edge * kInset));
+    const Rect panel = lay.panel;
+    const float margin = std::ceil(f * kHalf);
+    const bool narrow = panel.W() < f * kNarrowColumns;
+    lay.touch_target = target;
+    lay.font = f;
+    lay.row_scale = (narrow ? kStackedHeight : 1.0F) * target / (MetricsFor(gs).row_h * f);
+    const float bar_bottom = panel.y0 + std::ceil(kHelpHeightEm * f);
+    lay.back = {panel.x0, panel.y0, panel.x0 + f * kBackWidthEm, bar_bottom};
+    lay.footer = lay.back;
+    lay.help_bar = {lay.back.x1 + gap, panel.y0, panel.x1, bar_bottom};
+    float top = bar_bottom + gap;
+    if (!model.in_subpage && model.tab_count > 0)
+    {
+        const int count = std::min(model.tab_count, static_cast<int>(kMaxMenuTabs));
+        const int columns = narrow ? std::min(count, 3) : count;
+        const int bands = (count + columns - 1) / columns;
+        const float width = (panel.W() - kDouble * margin) / static_cast<float>(columns);
+        lay.rail = {panel.x0, top, panel.x1,
+                    top + target * static_cast<float>(bands) + kDouble * margin};
+        for (int i = 0; i < count; ++i)
+        {
+            const float x = panel.x0 + margin + width * static_cast<float>(i % columns);
+            const float y = top + margin + target * static_cast<float>(i / columns);
+            lay.tabs[static_cast<std::size_t>(i)] = {x, y, x + width, y + target};
+        }
+        top = lay.rail.y1 + gap;
+    }
+    lay.list_frame = {panel.x0, top, panel.x1, panel.y1};
+    lay.list = lay.list_frame.Inset(margin);
+    if (!model.IsGridPage())
+    {
+        lay.scrollbar = {lay.list.x1 - gap, lay.list.y0, lay.list.x1, lay.list.y1};
+        lay.list.x1 = lay.scrollbar.x0 - gap;
+    }
+}
+
 void LayoutModernPanelRegions(Layout& lay, float f, float rail_w, float pad)
 {
     lay.footer = {lay.panel.x0 + pad, lay.panel.y1 - pad - (f * kFooterHeightFrac),
@@ -295,7 +357,9 @@ Rect LayoutRowValue(RowBox& box, const Layout& lay, const Row& row, const Rect& 
     }
 
     const float aw = lay.font * (dock ? kPreviewArrowWidth : kArrowW);
-    const float vw = row_value_col_w > 0.0F ? row_value_col_w : text_w + (kDouble * aw);
+    const float measured = row_value_col_w > 0.0F ? row_value_col_w : text_w + (kDouble * aw);
+    const float vw =
+        row.IsEditableValue() ? std::max(measured, lay.touch_target * kDouble) : measured;
     const Rect value{vx1 - vw, full.y0, vx1, full.y1};
     box.arrow_l = {value.x0, full.y0, value.x0 + aw, full.y1};
     box.arrow_r = {value.x1 - aw, full.y0, value.x1, full.y1};
@@ -332,6 +396,30 @@ float DynamicRowValueWidth(const Layout& lay, const Row& r, float full_x1, float
     return std::max(lay.value_col_w, std::min(need, avail));
 }
 
+bool LayoutStackedValue(RowBox& box, const Layout& lay, const Row& row, float left, float text_w)
+{
+    const float f = lay.font;
+    if (lay.touch_target <= 0.0F || box.row.H() <= lay.touch_target + 1.0F ||
+        row.kind != Row::Kind::Value)
+    {
+        return false;
+    }
+    const float split = box.row.y1 - lay.touch_target;
+    const Rect control{left, split, box.row.x1, box.row.y1};
+    const float available = control.W() - f * kRowInnerPadFrac;
+    const float preferred = std::max(kDouble * lay.touch_target, text_w + kDouble * f * kArrowW);
+    const float width = row.slider ? std::min(preferred, available) : available;
+    box.label = {left, box.row.y0, control.x1 - f * kHalf, split};
+    box.value = LayoutRowValue(box, lay, row, control, text_w, width);
+    if (row.slider)
+    {
+        const float h = control.H();
+        box.track = {left, split + h * kTrackTopFrac, box.value.x0 - f * kSliderGapFrac,
+                     split + h * kTrackBottomFrac};
+    }
+    return true;
+}
+
 RowBox BuildRowBox(const Canvas& c, const Layout& lay, const Row& r, VisibleRowMeasure& measured,
                    const ui::UITheme& ui_theme)
 {
@@ -354,6 +442,10 @@ RowBox BuildRowBox(const Canvas& c, const Layout& lay, const Row& r, VisibleRowM
         return b;
     }
     if (r.kind == Row::Kind::Header)
+    {
+        return b;
+    }
+    if (LayoutStackedValue(b, lay, r, left_x, measured.value_text_w))
     {
         return b;
     }
@@ -490,113 +582,6 @@ void MeasureValueColumns(const Canvas& c, std::span<const Row> rows,
     }
 }
 
-struct MenuFocus
-{
-    std::string_view help;
-    const char* confirm = nullptr;
-    const char* secondary = nullptr;
-    bool adjustable = false;
-    bool numeric_slider = false;
-};
-
-const char* ValueBrowseConfirmLabel(const Row& row) noexcept
-{
-    if (row.toggle)
-    {
-        return "Toggle";
-    }
-    if (row.slider && row.options.empty())
-    {
-        return "Adjust";
-    }
-    return row.options.empty() ? "Edit" : "Choose";
-}
-
-const char* GridActionLabel(const Model& model, const MenuState& st, int index)
-{
-    const GridModel& grid = model.grid;
-    if (grid.cards.empty() || index < 0 || !std::cmp_less(index, grid.actions.size()))
-    {
-        return nullptr;
-    }
-    const GridAction& action = grid.actions[static_cast<std::size_t>(index)];
-    const auto& card = grid.cards[static_cast<std::size_t>(ActiveFocusIndex(model, st))];
-    return action.Available(card) && !action.label.empty() ? action.label.c_str() : nullptr;
-}
-
-MenuFocus DescribeGridFocus(const Model& model, const MenuState& st)
-{
-    if (const char* label = GridActionLabel(model, st, st.grid_action))
-    {
-        return {model.grid.actions[static_cast<std::size_t>(st.grid_action)].help, label};
-    }
-    const auto& grid = model.grid;
-    if (GridActionLabel(model, st, grid.alternate_action))
-    {
-        return {grid.actions[static_cast<std::size_t>(grid.alternate_action)].help};
-    }
-    return {};
-}
-
-const char* RowConfirmLabel(const Row& row, bool editing) noexcept
-{
-    if (row.kind == Row::Kind::Value)
-    {
-        return editing ? "Done" : ValueBrowseConfirmLabel(row);
-    }
-    if (row.kind == Row::Kind::Expander)
-    {
-        return row.expanded ? "Collapse" : "Expand";
-    }
-    if (!row.pack.type.empty())
-    {
-        return "Toggle";
-    }
-    if (row.id == "action:search")
-    {
-        return "Search";
-    }
-    return row.IsLink() ? "Open" : "Select";
-}
-
-MenuFocus DescribeRowFocus(const Model& model, const MenuState& st)
-{
-    const auto& rows = ActiveRows(model, st);
-    const int focus = ActiveFocusIndex(model, st);
-    if (focus < 0 || !std::cmp_less(focus, rows.size()))
-    {
-        return {};
-    }
-    const Row& row = rows[static_cast<std::size_t>(focus)];
-    if (!row.Focusable() || !row.enabled)
-    {
-        return {row.help};
-    }
-    const char* sec =
-        (row.secondary_run && !row.secondary_label.empty()) ? row.secondary_label.c_str() : nullptr;
-    const bool editing = row.kind == Row::Kind::Value && st.IsEditingRow(focus);
-    const bool slider = row.kind == Row::Kind::Value && row.slider && row.options.empty();
-    return {row.help, RowConfirmLabel(row, editing), sec, editing, slider};
-}
-
-MenuFocus DescribeFocus(const Model& model, const MenuState& st)
-{
-    if (model.in_subpage && model.page_layout == PageLayoutKind::Grid)
-    {
-        return DescribeGridFocus(model, st);
-    }
-    if (st.in_tabs && !model.in_subpage)
-    {
-        if (model.tab_count <= 0)
-        {
-            return {};
-        }
-        const int tab_index = ActiveTabIndex(model, st);
-        return {model[static_cast<std::size_t>(tab_index)].help, "Open"};
-    }
-    return DescribeRowFocus(model, st);
-}
-
 struct DrawCtx
 {
     const Canvas& canvas;
@@ -607,6 +592,7 @@ struct DrawCtx
     MenuFocus focus;
     const Localization* localization;
     bool dock;
+    bool touch;
 
     [[nodiscard]] float RowFont(std::string_view text, float width) const
     {
@@ -671,11 +657,16 @@ void DrawSingleTab(const DrawCtx& ctx, const Rect& r, const std::string& name, i
     const auto sf = static_cast<float>(px);
     const bool focused = active && tab_focused;
     DrawTabBackground(ctx, r, sf, active, focused, hovered);
-    const float tx =
-        gs ? DrawTabIcon(ctx, r, idx, px, focused) : r.x0 + (ctx.font * kTabTextOffsetXFrac);
+    float tx = ctx.touch ? r.x0
+                         : (gs ? DrawTabIcon(ctx, r, idx, px, focused)
+                               : r.x0 + (ctx.font * kTabTextOffsetXFrac));
     const float max_w = std::max(1.0F, r.x1 - tx - (gs ? sf * kGameTabPadPx : 0.0F));
     const std::string fit = FitUIText(ctx.canvas, name, ctx.font, max_w, ctx.theme, true);
     const Vec2 t = MeasureUIText(ctx.canvas, fit, ctx.font, ctx.theme, true);
+    if (ctx.touch)
+    {
+        tx = r.Centre().x - t.x * kHalf;
+    }
     const Color4 inactive_col = gs ? ctx.theme.text_primary : ctx.theme.text_secondary;
     const Color4 active_col = gs ? ctx.theme.accent : ctx.theme.text_primary;
     DrawUIText(ctx.canvas, {tx, r.y0 + ((r.H() - t.y) * kHalf)}, ctx.font,
@@ -766,7 +757,7 @@ void DrawRootTabRail(const DrawCtx& ctx, const Layout& lay, const Model& model, 
         DrawSingleTab(ctx, tab, model[index].name, i, i == active_tab, st.in_tabs,
                       !st.dialog && tab.Contains(mouse));
     }
-    if (count > 0)
+    if (!ctx.touch && count > 0)
     {
         DrawEmblem(ctx, lay.rail, lay.tabs[static_cast<std::size_t>(count - 1)].y1);
     }
@@ -813,6 +804,14 @@ void DrawTabs(const DrawCtx& ctx, const Layout& lay, const Model& model, const M
         ctx.canvas.Note(ProbeKind::Label, "live-preview", lay.preview);
         return;
     }
+    if (ctx.touch)
+    {
+        DrawTabBack(ctx, lay.back, st, ctx.canvas.Input().mouse_pos);
+        if (model.in_subpage)
+        {
+            return;
+        }
+    }
     if (gs)
     {
         DrawGameWindow(ctx.canvas, lay.rail, ctx.theme, ctx.alpha, 0);
@@ -823,7 +822,7 @@ void DrawTabs(const DrawCtx& ctx, const Layout& lay, const Model& model, const M
     {
         title = model[static_cast<std::size_t>(active_tab)].name;
     }
-    const float title_y = DrawRailTitle(ctx, lay, title, gs);
+    const float title_y = ctx.touch ? lay.rail.y0 : DrawRailTitle(ctx, lay, title, gs);
     if (is_sub)
     {
         const Vec2 mouse = ctx.canvas.Input().mouse_pos;
@@ -839,8 +838,8 @@ void DrawValueRow(const DrawCtx& ctx, const RowBox& b, const Row& r, bool focuse
 {
     const int v = r.get ? r.get() : r.min;
     std::string text = r.ValueText(v);
-    const bool arrows =
-        r.enabled && (editing || hovered) && r.IsEditableValue() && r.HardMax() > r.HardMin();
+    const bool arrows = r.enabled && (ctx.touch || editing || hovered) && r.IsEditableValue() &&
+                        r.HardMax() > r.HardMin();
     Rect left = b.arrow_l;
     Rect right = b.arrow_r;
     if (ctx.dock)
@@ -858,7 +857,7 @@ void DrawValueRow(const DrawCtx& ctx, const RowBox& b, const Row& r, bool focuse
         1.0F);
     DrawStepperValue(ctx.canvas,
                      StepperValueSpec{
-                         .row = b.row,
+                         .row = ctx.touch ? b.value : b.row,
                          .value = b.value,
                          .arrow_l = left,
                          .arrow_r = right,
@@ -874,7 +873,7 @@ void DrawValueRow(const DrawCtx& ctx, const RowBox& b, const Row& r, bool focuse
                          .at_min = v <= r.HardMin(),
                          .at_max = v >= r.HardMax(),
                          .focused = focused,
-                         .hovered = hovered,
+                         .hovered = ctx.touch || hovered,
                          .editing = editing,
                      },
                      ctx.theme);
@@ -977,13 +976,13 @@ void DrawRowBackground(const DrawCtx& ctx, const RowBox& b, float sf, bool focus
     }
 }
 
-constexpr Color4 kSwitchOn{0.29F, 0.94F, 0.64F, 1.0F};
-constexpr Color4 kSwitchOff{0.22F, 0.26F, 0.32F, 1.0F};
-constexpr Color4 kSwitchInk{0.025F, 0.095F, 0.085F, 1.0F};
-constexpr Color4 kStatusWarning{1.0F, 0.79F, 0.36F, 1.0F};
+constexpr Color4 kSwitchOn{0.94F, 0.94F, 0.94F, 1.0F};
+constexpr Color4 kSwitchOff{0.26F, 0.26F, 0.26F, 1.0F};
+constexpr Color4 kSwitchInk{0.095F, 0.095F, 0.095F, 1.0F};
+constexpr Color4 kStatusWarning{0.79F, 0.79F, 0.79F, 1.0F};
 constexpr Color4 kStatusError{1.0F, 0.49F, 0.45F, 1.0F};
-constexpr Color4 kTypeText{0.72F, 0.85F, 1.0F, 1.0F};
-constexpr Color4 kBadgeBackground{0.075F, 0.11F, 0.16F, 0.97F};
+constexpr Color4 kTypeText{0.85F, 0.85F, 0.85F, 1.0F};
+constexpr Color4 kBadgeBackground{0.11F, 0.11F, 0.11F, 0.97F};
 
 struct StatusBadge
 {
@@ -1064,7 +1063,7 @@ void DrawPackRow(const DrawCtx& ctx, const RowBox& b, const Row& r, float cy)
 void DrawSingleRow(const DrawCtx& ctx, const RowBox& b, const Row& r, bool focused, bool hovered,
                    bool editing)
 {
-    const float cy = (b.row.y0 + b.row.y1) * kHalf;
+    const float cy = b.label.Empty() ? b.row.Centre().y : b.label.Centre().y;
     if (r.kind == Row::Kind::Header && r.pack.type.empty())
     {
         DrawHeaderRow(ctx, b, r);
@@ -1669,6 +1668,18 @@ void LayoutPreview(const Canvas& c, Layout& lay, const Model& model, const UIThe
     lay.scrollbar = {lay.list.x1, lay.list.y0, inner.x1, lay.list.y1};
 }
 
+float MeasureTabRail(const Canvas& c, const Model& model, int count, float f,
+                     const UITheme& ui_theme)
+{
+    float rail_w = 0.0F;
+    for (int i = 0; i < count; ++i)
+    {
+        rail_w = std::max(
+            rail_w, MeasureUIText(c, model[static_cast<std::size_t>(i)].name, f, ui_theme, true).x);
+    }
+    return rail_w;
+}
+
 void LayoutPanels(const Canvas& c, const Model& model, const MenuState& st, Layout& lay,
                   const ui::UITheme& ui_theme)
 {
@@ -1689,15 +1700,15 @@ void LayoutPanels(const Canvas& c, const Model& model, const MenuState& st, Layo
         LayoutPreview(c, lay, model, ui_theme);
         return;
     }
+    if (model.touch_first || c.Frame().size.x < c.Frame().size.y)
+    {
+        LayoutTouchPanels(c, lay, model, gs);
+        return;
+    }
     const int count = std::min(model.tab_count, static_cast<int>(kMaxMenuTabs));
     const bool is_sub = model.in_subpage;
     const int visible_tabs = gs && is_sub ? 1 : count;
-    float rail_w = 0.0F;
-    for (int i = 0; i < count; ++i)
-    {
-        rail_w = std::max(
-            rail_w, MeasureUIText(c, model[static_cast<std::size_t>(i)].name, f, ui_theme, true).x);
-    }
+    float rail_w = MeasureTabRail(c, model, count, f, ui_theme);
     const float frame_inset = gs ? (sf * kFrameInsetPx) : 0.0F;
     const float units =
         sm.title_h + (static_cast<float>(std::max(0, visible_tabs - 1)) * sm.tab_step) + sm.tab_h;
@@ -1835,14 +1846,16 @@ void LayoutDialog(const Canvas& c, const MenuState& st, Layout& lay, const ui::U
     const float dw = std::min(anchor.W() * max_frac, f * kDialogWidthFontMult);
     lay.dialog_lines = WrapTextLines(c, st.dialog_text, f, dw - (f * kDialogPadXFrac), ui_theme,
                                      {.preserve_newlines = false});
-    const float dh = (static_cast<float>(lay.dialog_lines.size()) * f * kDialogLineHeightFrac) +
+    const float extra = std::max(0.0F, lay.touch_target - f * kDialogBtnHeightFrac);
+    const float dh = extra +
+                     (static_cast<float>(lay.dialog_lines.size()) * f * kDialogLineHeightFrac) +
                      (f * kDialogChromeHeightFrac);
     const Vec2 mid((anchor.x0 + anchor.x1) * kHalf, (anchor.y0 + anchor.y1) * kHalf);
     lay.dialog = {mid.x - (dw * kHalf), mid.y - (dh * kHalf), mid.x + (dw * kHalf),
                   mid.y + (dh * kHalf)};
     const float bw = (dw - (f * kDialogBtnGapFrac)) * kHalf;
-    const float by = lay.dialog.y1 - (f * kDialogBtnOffsetFrac);
-    const float bh = f * kDialogBtnHeightFrac;
+    const float by = lay.dialog.y1 - (f * kDialogBtnOffsetFrac) - extra;
+    const float bh = f * kDialogBtnHeightFrac + extra;
     lay.dialog_btn[0] = {lay.dialog.x0 + f, by, lay.dialog.x0 + f + bw, by + bh};
     lay.dialog_btn[1] = {lay.dialog.x1 - f - bw, by, lay.dialog.x1 - f, by + bh};
 }
@@ -1910,7 +1923,8 @@ void Draw(const Canvas& c, const Model& model, const MenuState& st, Device devic
                       alpha,
                       DescribeFocus(model, st),
                       model.localization,
-                      !lay.preview.Empty()};
+                      !lay.preview.Empty(),
+                      lay.touch_target > 0.0F};
     const bool preview = st.Previewing() && !st.in_tabs;
     if (preview && st.compare_mode == CompareMode::Split && st.tab_id == "display" &&
         !st.showing_before)
@@ -1956,7 +1970,10 @@ void Draw(const Canvas& c, const Model& model, const MenuState& st, Device devic
     {
         DrawHelpBar(ctx, lay);
     }
-    DrawMenuFooter(ctx, lay, model, st, device, bindings);
+    if (!ctx.touch)
+    {
+        DrawMenuFooter(ctx, lay, model, st, device, bindings);
+    }
     if (st.dialog)
     {
         DrawDialog(ctx, lay, st);

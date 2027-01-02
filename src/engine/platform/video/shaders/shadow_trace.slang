@@ -25,6 +25,7 @@ public struct ShadowTraceParams
     public float4 traceParams;
     public float4 localPosZR[3];
     public float4 localParams[3];
+    public float3 groundAxis;
     public bool details;
     public bool modernShadows;
     public bool modernLighting;
@@ -56,8 +57,13 @@ float radianceEnergy(Sampler2D radiance, float probeSpacing, float2 p, float2 ra
     return max3(radianceAt(radiance, probeSpacing, p, radMax, invRadSize));
 }
 
-float2 awayFromEmitter(float3 delta)
+float2 awayFromEmitter(ShadowTraceParams cfg, float2 p, float3 delta)
 {
+    if (any(cfg.groundAxis != 0.0))
+    {
+        float3 away = cfg.groundAxis * dot(cfg.groundAxis, delta) - delta;
+        return away.xy - (p - cfg.viewParams.xy) * (away.z / cfg.viewParams.z);
+    }
     return float2(-delta.x, 0.55 * delta.z - 0.38 * delta.y);
 }
 
@@ -73,12 +79,15 @@ float roomKeyWeight(ShadowTraceParams cfg, float2 toLamp, float range2, float sp
 }
 
 float localShadowDirection(ShadowTraceParams cfg, float2 p, float z, inout float2 dir,
-                           inout float2 cast, float3 blocked, float day, out float strength)
+                           inout float3 cast, float3 blocked, float day, out float strength)
 {
     strength = 0.0;
     if (cfg.traceParams.x < 0.5 || cfg.viewParams.w <= 0.5 || z <= 0.0)
         return 0.0;
     float2 sum = float2(0.0, 0.0);
+    float4 projection = float4(0.0);
+    float rise = length(cfg.groundAxis.xy -
+                        (p - cfg.viewParams.xy) * cfg.groundAxis.z / cfg.viewParams.z);
     float power = 0.0;
     float directedPower = 0.0;
     int count = min(int(cfg.traceParams.x + 0.5), 3);
@@ -93,10 +102,16 @@ float localShadowDirection(ShadowTraceParams cfg, float2 p, float z, inout float
         float room = roomKeyWeight(cfg, light.xy - p, range2, cfg.localParams[i].z);
         float response = max(falloff * falloff, room);
         float w = saturate(cfg.localParams[i].x) * response * (1.0 - blocked[i]);
-        float2 away = awayFromEmitter(delta);
+        float2 away = awayFromEmitter(cfg, p, delta);
         float radius = max(8.0, light.w * 0.22);
         float2 heading = away * rsqrt(dot(away, away) + radius * radius);
         sum += heading * w;
+        // Delta is in pixels at the emitter. Convert the inverse height to
+        // pixels at the feet. Low wicks and indirect light retain a broad cast.
+        float elevation = -dot(cfg.groundAxis, delta) * rise;
+        float direct = smoothstep(8.0, 28.0, elevation) * smoothstep(0.0, 0.28, falloff);
+        float3 slope = float3(away, z / light.z) / max(elevation, 1.0);
+        projection += float4(slope, 1.0) * (w * direct);
         directedPower += length(heading) * w;
         power += w;
     }
@@ -112,13 +127,19 @@ float localShadowDirection(ShadowTraceParams cfg, float2 p, float z, inout float
     }
     local.y += (1.0 - smoothstep(0.0, 0.42, dot(local, local))) * 0.48;
     dir = lerp(dir, local, blend);
-    cast = lerp(cast, local * float2(0.58, 0.66), blend);
+    cast.xy = lerp(cast.xy, local * float2(0.58, 0.66), blend);
+    if (projection.w > 0.0)
+    {
+        float3 slope = projection.xyz / projection.w;
+        slope.xy /= max(length(slope.xy), 1.0);
+        cast = lerp(cast, slope, blend * projection.w / power);
+    }
     strength = min(blend, influence);
     return blend;
 }
 
 float coneSteering(ShadowTraceParams cfg, Sampler2D radiance, Sampler2D cones,
-                   float2 p, inout float2 dir, inout float2 cast, float scale)
+                   float2 p, inout float2 dir, inout float3 cast, float scale)
 {
     float2 coneSize = float2(texSize2D(cones));
     float2 radSize = float2(texSize2D(radiance));
@@ -173,14 +194,14 @@ float coneSteering(ShadowTraceParams cfg, Sampler2D radiance, Sampler2D cones,
     away *= rsqrt(max(dot(away, away), 1e-8));
     weight *= smoothstep(-0.15, 0.45, away.y);
     dir = lerp(dir, away, weight);
-    cast = lerp(cast, away * float2(0.58, 0.66), weight);
+    cast = lerp(cast, float3(away * float2(0.58, 0.66), 0.0), weight);
     return weight;
 }
 
 public float2 evalShadowDirection(ShadowTraceParams cfg, Sampler2D radiance, Sampler2D cones,
                                   float2 p, float z, int flags, bool projectedActors,
                                   float3 blocked, out float strength, out float shadowLen,
-                                  out float2 spriteCast)
+                                  out float3 spriteCast)
 {
     bool longShadow = (flags & 1) != 0;
     bool map = cfg.volume.w > 0.5;
@@ -200,8 +221,8 @@ public float2 evalShadowDirection(ShadowTraceParams cfg, Sampler2D radiance, Sam
     float2 dir = sun ? float2(worldDir.x * cy - worldDir.y * sy,
                               (worldDir.x * sy + worldDir.y * cy) * 0.64)
                      : kIndoorDefaultDir;
-    spriteCast = sun ? float2(dir.x * 0.60, 0.54 * abs(dir.x) + dir.y * 0.87)
-                     : kIndoorDefaultSpriteCast;
+    spriteCast = float3(sun ? float2(dir.x * 0.60, 0.54 * abs(dir.x) + dir.y * 0.87)
+                            : kIndoorDefaultSpriteCast, 0.0);
     float day = sun ? 1.0 : 0.0;
     if (sun && cfg.extra.x >= 0.0 && cfg.modParams.w <= 0.5)
         day = smoothstep(-0.42, 0.46, sin(cfg.extra.x * kTwoPi));
@@ -217,7 +238,7 @@ public float2 evalShadowDirection(ShadowTraceParams cfg, Sampler2D radiance, Sam
         shadowLen *= lerp(kIndoorShadowLenMin, kIndoorShadowLenMax, strength);
     if (map)
         shadowLen *= 0.56;
-    spriteCast *= shadowLen;
+    spriteCast.xy *= shadowLen;
     if (!projectedActors && !map && sun && cfg.params.x > 0.0 && cfg.domLightParams.z < 0.5)
     {
         float2 radMax = ceil(cfg.maskRect.zw / cfg.params.x) - 0.5;
@@ -314,21 +335,9 @@ public float evalSoleContact(ShadowTraceParams cfg, Sampler2D mask, Sampler2D te
     return best * lightViewFade(cfg.maskRect, cand.xy, 3.0);
 }
 
-float evalProjectedCandidate(ShadowTraceParams cfg, Sampler2D mask, Sampler2D texDepth, float2 p,
-                             float2 axis, float castMag, float inverse, float confidence,
-                             float reach, float receiverZ, float lightStrength, float foot,
-                             float bestH, float2 caster)
+float filteredSilhouette(ShadowTraceParams cfg, Sampler2D mask, float2 q, float foot, float height,
+                         float2 axis, float castMag, float reach, float lightStrength)
 {
-    if (foot < 0.0)
-        return 0.0;
-    float height = lerp(bestH, 0.0, confidence) + (p.y - foot) * inverse;
-    if (height < 0.0 || height >= reach)
-        return 0.0;
-    float2 q = p - axis * height;
-    float visibility = floorContinuity(cfg, mask, texDepth, p, receiverZ,
-                                       float2(floor(q.x) + 0.5, foot + 0.5), caster);
-    if (visibility <= 0.0)
-        return 0.0;
     float softness = clamp(cfg.shadowParams.y > 0.0 ? cfg.shadowParams.y : 1.0, 0.25, 3.0);
     if (!shadowHasKey(cfg))
         softness *= lerp(kIndoorAmbientSoftnessBoost, 1.0, clamp(lightStrength, 0.0, 1.0));
@@ -342,7 +351,70 @@ float evalProjectedCandidate(ShadowTraceParams cfg, Sampler2D mask, Sampler2D te
                      casterCoverage(mask, cfg.maskRect, q - across, foot));
     float falloff = (1.0 - 0.24 * smoothstep(3.0, min(reach, 60.0), height)) *
                     (1.0 - smoothstep(0.84 * reach, reach, height));
-    return cover * visibility * falloff * smoothstep(0.012, 0.10, castMag);
+    return cover * falloff * smoothstep(0.012, 0.10, castMag);
+}
+
+float evalProjectedCandidate(ShadowTraceParams cfg, Sampler2D mask, Sampler2D texDepth, float2 p,
+                             float2 axis, float castMag, float inverse, float confidence,
+                             float reach, float receiverZ, float lightStrength, float foot,
+                             float bestH, float2 caster)
+{
+    if (foot < 0.0)
+        return 0.0;
+    float height = lerp(bestH, 0.0, confidence) + (p.y - foot) * inverse;
+    if (height < 0.0 || height >= reach)
+        return 0.0;
+    float2 q = p - axis * height;
+    float tag = loadMaskSurface(mask, cfg.maskRect, caster).a;
+    float2 support = spriteSupport(float2(q.x, caster.y), decodeLegacyPositiveActorHeight(tag));
+    float visibility = floorContinuity(cfg, mask, texDepth, p, receiverZ, support, caster);
+    if (visibility <= 0.0)
+        return 0.0;
+    return visibility * filteredSilhouette(cfg, mask, q, foot, height, axis, castMag, reach,
+                                            lightStrength);
+}
+
+float determinant2(float2 a, float2 b)
+{
+    return a.x * b.y - a.y * b.x;
+}
+
+// A billboard's two screen axes become two ground tangents. Keeping its
+// width horizontal makes a side-lit pose singular as cast.y crosses zero.
+public float evalFieldCaster(ShadowTraceParams cfg, Sampler2D mask, Sampler2D texDepth,
+                             float2 p, float receiverZ, float4 pose, float2 extent, float3 projection,
+                             float strength)
+{
+    float2 cast = projection.xy;
+    float3 eye = float3((pose.xy - cfg.viewParams.xy) / cfg.viewParams.z, 1.0);
+    float facing = dot(cfg.groundAxis, eye);
+    if (abs(facing) < 0.05 || dot(cast, cast) < 0.000144)
+        return 0.0;
+    float3 forward = float3(cast, 0.0) - eye * (dot(cfg.groundAxis.xy, cast) / facing);
+    float3 side = normalize(cross(forward, cfg.groundAxis));
+    float2 across = side.xy - eye.xy * side.z;
+    float det = determinant2(across, cast);
+    // Project the receiver back onto the support's depth plane. Removing
+    // the height component in world space would fold raised lips onto it.
+    float2 offset = (p - pose.xy) * (receiverZ / pose.z);
+    float height = determinant2(across, offset) / det;
+    float width = determinant2(offset, cast) / det;
+    // Inverse point-light projection. Cap enlargement at two for sprites
+    // reaching the emitter plane, where the pinhole projection diverges.
+    float scale = 1.0 + saturate(height * projection.z);
+    height /= scale;
+    width /= scale;
+    float reach = kLegacyMaxActorHeight + 1.0;
+    if (height < 0.0 || height >= reach || abs(width) > extent.x || height > extent.y)
+        return 0.0;
+    float2 q = pose.xy + float2(width, -height);
+    float coverage = filteredSilhouette(cfg, mask, q, pose.y, height, float2(0.0, 1.0),
+                                        length(cast), reach, strength);
+    if (coverage <= 0.0 || cfg.shadowMapParams.y <= 0.5)
+        return coverage;
+    float2 foot = floor(pose.xy + float2(0.0, 0.5)) + 0.5;
+    return coverage * floorVisibility(mask, texDepth, cfg.maskRect, p, receiverZ, foot,
+                                      cfg.shadowMapParams.x, pose.z);
 }
 
 public float evalProjectedSprite(ShadowTraceParams cfg, Sampler2D mask, Sampler2D texDepth,
@@ -887,7 +959,7 @@ public float4 evalLightVisibility(ShadowTraceParams cfg, float4 blocked, float2 
                 continue;
             float3 delta = toLocalLight(p, z, light, cfg.viewParams);
             float range2 = dot(delta, delta) / (light.w * light.w);
-            float2 away = awayFromEmitter(delta);
+            float2 away = awayFromEmitter(cfg, p, delta);
             float norm2 = dot(away, away) * dot(direction, direction);
             float alignment = saturate(dot(away, direction) * rsqrt(max(norm2, 1e-4)));
             float hit = silhouette * alignment;

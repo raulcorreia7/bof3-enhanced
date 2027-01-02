@@ -95,18 +95,36 @@ void EncodeTexFilterAndSmooth(int raw_tex_filter, int pixel_art_smoothing,
 {
     constexpr std::uint32_t kTex3dFilterMask = 3U;
     constexpr unsigned kPixelSmoothShift = 18U;
+    constexpr std::uint32_t kSmoothSampler = 1U << 29U;
     const bool filter_is_smooth = raw_tex_filter == static_cast<int>(TextureFilter::PixelArtSmooth);
     encoded_filter = filter_is_smooth
                          ? static_cast<std::uint32_t>(TextureFilter::PixelArtAA)
                          : (static_cast<std::uint32_t>(raw_tex_filter) & kTex3dFilterMask);
-    // Pixel Art Smooth keeps its stored filter ID. The intensity setting owns the
-    // corner pass, including Off, independently of the fallback sampler.
+    // Keep the two-bit sampler field compatible. With smoothing off, Pixel Art
+    // Smooth and Pixel Art AA share the same footprint and linear transition.
     const int intensity = std::clamp(pixel_art_smoothing, 0, kMaxEffectIntensity);
     pixel_smooth_bits = (static_cast<std::uint32_t>(intensity) & kTwoBitMask) << kPixelSmoothShift;
+    if (filter_is_smooth && intensity != 0)
+    {
+        pixel_smooth_bits |= kSmoothSampler;
+    }
 }
 
 // Composition artwork uses local coordinates beyond the limits of a PS1 texture page.
 constexpr Uint32 kSpriteArt = 1U << 26U;
+
+bool IsIsolatedOverlayBucket(psx::DrawBucket bucket) noexcept
+{
+    return bucket == psx::DrawBucket::GameUI || bucket == psx::DrawBucket::TopFade;
+}
+
+bool IsOverlayDraw() noexcept
+{
+    // Lighting can be disabled while the game still submits HUD and fade packets.
+    const auto& present = ActiveGPU().present;
+    return present.scene_layer == psx::SceneLayer::Overlay ||
+           IsIsolatedOverlayBucket(present.draw_bucket);
+}
 
 void PushFragUniforms(SDL_GPUCommandBuffer* cmd, unsigned dither_scale, bool canonical,
                       bool use_msaa, int offset_x_extra, bool hw_blend,
@@ -126,12 +144,11 @@ void PushFragUniforms(SDL_GPUCommandBuffer* cmd, unsigned dither_scale, bool can
     constexpr std::uint32_t kGeneratedTextureBit = 1U << 23U;
     constexpr std::uint32_t kWorldCoverageBit = 1U << 24U;
     constexpr std::uint32_t kSpellWashBit = 1U << 25U;
-    constexpr std::uint32_t kChrysmGlassBit = 1U << 27U;
     constexpr std::uint32_t kLayerPassFlagBit = 1U << 28U;
     const std::uint32_t dither_off_x = static_cast<std::uint32_t>(offset_x_extra) & kTwoBitMask;
     const std::uint32_t tex_policy =
         static_cast<std::uint32_t>(ActiveGPU().present.texture_policy) & kTwoBitMask;
-    const bool is_overlay = ActiveGPU().present.scene_layer == psx::SceneLayer::Overlay;
+    const bool is_overlay = IsOverlayDraw();
     std::uint32_t encoded_filter = 0U;
     std::uint32_t pixel_smooth_bits = 0U;
     EncodeTexFilterAndSmooth(ActiveGPU().present.tex_3d_filter,
@@ -157,12 +174,11 @@ void PushFragUniforms(SDL_GPUCommandBuffer* cmd, unsigned dither_scale, bool can
                      (dither_off_x << kDitherOffShift) | (tex_policy << kTexPolicyShift) |
                      (is_overlay ? kOverlayLayerFlagBit : 0U) | pixel_smooth_bits |
                      (world_coverage ? kWorldCoverageBit : 0U) | (spell_wash ? kSpellWashBit : 0U) |
-                     (world_coverage && UsesChrysmGlass(ActiveGPU(), run) ? kChrysmGlassBit : 0U) |
                      (ActiveGPU().present.flash_reduction ? kReducedFlashBit : 0U) |
-                     (run && run->generated ? kGeneratedTextureBit : 0U) | DioramaFragFlagBits());
+                     (run && run->generated ? kGeneratedTextureBit : 0U) | SurfaceFragFlagBits());
     const std::uint32_t shader_flags =
-        base_flags | (run && run->sprite ? kSpriteArt : 0U) | (hw_blend ? kHwBlendFlagBit : 0U) |
-        (layer_pass ? kLayerPassFlagBit : 0U) |
+        base_flags | (run && (run->sprite || run->pose) ? kSpriteArt : 0U) |
+        (hw_blend ? kHwBlendFlagBit : 0U) | (layer_pass ? kLayerPassFlagBit : 0U) |
         AuthoredMaskFlags(run && (run->parent_emission || !run->emission.empty()), canonical,
                           dither_scale);
     const FragUbo fubo{
@@ -188,6 +204,9 @@ void PushVertexUniforms(SDL_GPUCommandBuffer* cmd, const BatchTargetSpec& spec, 
     const float half_x = kHalfPixel / (rscale * grid_x);
     const float half_y = kHalfPixel / rscale;
     const float units = spec.units_per_pixel;
+    const bool precise = psx::PrecisionEnabled();
+    const bool sprite_cells = !spec.canonical && !IsOverlayDraw() &&
+                              (precise || ActiveGPU().present.light_controls.diorama_details);
     const VertexUbo vubo{
         .draw_offset_x =
             static_cast<float>(ActiveGPU().draw_offset_x + spec.offset_x_extra) * units,
@@ -200,14 +219,11 @@ void PushVertexUniforms(SDL_GPUCommandBuffer* cmd, const BatchTargetSpec& spec, 
         .poly_shift_x = use_msaa ? 0.0F : half_x * units,
         .poly_shift_y = use_msaa ? 0.0F : half_y * units,
         .canonical = spec.canonical ? 1U : 0U,
-        .sprite_cells = !spec.canonical &&
-                                (psx::PrecisionEnabled() ||
-                                 ActiveGPU().present.light_controls.diorama_details) &&
-                                ActiveGPU().present.scene_layer != psx::SceneLayer::Overlay
-                            ? 1U
-                            : 0U,
+        .projection_flags = (sprite_cells ? VertexUbo::kSpriteCells : 0U) |
+                            (precise ? VertexUbo::kPerspective : 0U) |
+                            (spec.use_upscaled && !spec.canonical ? VertexUbo::kPoseTextures : 0U),
         .motion_lag = 1.0F - spec.motion_alpha,
-        .light_mask = spec.light_mask != nullptr ? 1U : 0U,
+        .mask_pixels_per_unit = spec.light_mask != nullptr ? 1.0F / units : 0.0F,
     };
     SDL_PushGPUVertexUniformData(cmd, 0, &vubo, sizeof(vubo));
 }
@@ -288,7 +304,7 @@ bool SameSamplerUniforms(const BatchTexRun* previous, const BatchTexRun& run) no
     return previous && previous->scale == run.scale && previous->sprite == run.sprite &&
            previous->parent_emission == run.parent_emission &&
            previous->emission.data() == run.emission.data() &&
-           previous->generated == run.generated &&
+           previous->generated == run.generated && previous->pose == run.pose &&
            SDL_RectsEqual(&previous->texel_rect, &run.texel_rect);
 }
 
@@ -490,7 +506,7 @@ void EmitLightMask(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
                            ? FillEffectiveVRAMLightRules(rules.data(), rules.size())
                            : 0U;
     const auto active = std::span{rules}.first(count);
-    if (world && gpu.batch.fixtures.count > 0U)
+    if (world && !gpu.batch.fixtures.empty())
     {
         CollectFixtures(ActiveGPU(), active);
     }
@@ -546,11 +562,6 @@ void EmitMaterialRun(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, FragUbo
     SDL_BindGPUFragmentSamplers(pass, 0, bindings.data(), static_cast<Uint32>(bindings.size()));
     SDL_PushGPUFragmentUniformData(cmd, 0, &ubo, sizeof(ubo));
     SDL_DrawGPUIndexedPrimitives(pass, count, 1, first, 0, 0);
-}
-
-bool IsIsolatedOverlayBucket(psx::DrawBucket bucket) noexcept
-{
-    return bucket == psx::DrawBucket::GameUI || bucket == psx::DrawBucket::TopFade;
 }
 
 SDL_GPUGraphicsPipeline* LayerPipelineForRun(PsxBlendMode blend) noexcept
@@ -1195,11 +1206,9 @@ void TagLightEffect(std::span<GPUVertex> vertices, bool raised)
 
 constexpr int kLightActorAlpha = 192;
 constexpr auto kLightUnanchoredActor = kLightActorAlpha - 1;
-constexpr auto kLightLampAlpha = kLightRaisedAlpha - 1;
 constexpr auto kLightOpaqueEffectAlpha = kLightLampAlpha - 1;
 
-// Keep the signed distance to the feet through rasterization. Clamping a
-// corner of a tall cell changes the apparent anchor of every row in it.
+// Relative to the submitted pose so the anchor follows fractional replays.
 void TagAnchoredVertices(std::span<GPUVertex> vertices, int anchor_y, int blend_offset = 0,
                          std::uint8_t combatant_slot = 0U) noexcept
 {
@@ -1319,19 +1328,7 @@ void PrepareLightVertices(std::size_t n_verts, bool is_textured, bool is_semi, c
     {
         return;
     }
-    const bool collect_fixtures =
-        HasModernWorldLights(gpu.present.light_controls) ||
-        (gpu.present.light_controls.modern_shadows && gpu.present.soft_shadows != 0);
-    if (is_textured && n_verts > 0 && collect_fixtures &&
-        gpu.present.scene_layer == psx::SceneLayer::World &&
-        (is_semi || verts.front().a == kLightLampAlpha ||
-         (verts.front().a == kOpaqueAlpha && verts.front().clut == kEnamelClut) ||
-         (verts.front().a == kLightRaisedAlpha &&
-          (verts.front().clut == kFlameClut || verts.front().clut == kBeaconClut ||
-           verts.front().clut == kEnamelClut))))
-    {
-        QueueFixture(gpu, verts, verts.front().a == kLightLampAlpha);
-    }
+    RecordLightGeometry(gpu, verts, is_textured, is_semi);
     if (gpu.motion_state.motion.rendering &&
         gpu.motion_state.motion.vertices.size() >= gpu.batch.vertex_count + n_verts)
     {
@@ -2194,10 +2191,10 @@ void CommitPrimitive(const std::array<GPUVertex, kQuadVertices>& vertices, std::
     const auto& active_vertices = stretched.has_value() ? *stretched : vertices;
     const auto* verts = active_vertices.data();
     // Retail cells, completed poses and mod layers all share the actor's current fade.
-    if (textured && ActiveGPU().present.scene_layer == psx::SceneLayer::World &&
+    if (textured && ActiveGPU().WorldPackets() &&
         (!(verts->tpage & kTpagePolygonBit) || (verts->tpage & kTpageSpriteQuadBit)))
     {
-        sprite.fade = ActiveGPU().motion_state.motion.owner.fade;
+        sprite.BindOwner(semi, n_verts == kQuadVertices && n_idx == kQuadIndices);
     }
     const bool was_clipped = ActiveGPU().batch.clip_to_viewport;
     const bool bypass_clip =
@@ -2394,9 +2391,7 @@ void DispatchBattleActor(SDL_GPUCommandBuffer* cmd, PostSlot slot, Uint32 offset
 psx::PrimitiveOwner ResolvePrimitiveOwner(const GPUPacketWord* packets)
 {
     const auto& gpu = ActiveGPU();
-    const bool track = gpu.motion_state.motion.tracking || TraceGeometry() ||
-                       gpu.present.scene_layer == psx::SceneLayer::World ||
-                       gpu.motion_state.replay_world_layer;
+    const bool track = gpu.motion_state.motion.tracking || TraceGeometry() || gpu.WorldPackets();
     return track && packets ? psx::FindPrimitiveOwner(packets) : psx::PrimitiveOwner{};
 }
 

@@ -4,20 +4,20 @@
     <string name="edition_badge">ENHANCED</string>
     <string name="emblem_desc">Breath of Fire III emblem</string>
     <string name="badge_setup_needed">SETUP NEEDED</string>
-    <string name="badge_redump_verified">REDUMP VERIFIED</string>
+    <string name="badge_redump_verified">VERIFIED</string>
     <string name="badge_disc_ready">DISC READY</string>
     <string name="badge_check_needed">CHECK NEEDED</string>
     <string name="badge_no_vulkan">NO VULKAN · OPENGL ES / SOFTWARE</string>
     <string name="badge_vulkan_ready">%1$s READY</string>
 
     <string name="stat_tracks">TRACKS</string>
-    <string name="stat_storage">STORAGE</string>
+    <string name="stat_storage">SIZE</string>
     <string name="stat_saves">SAVES</string>
     <string name="stat_mods">MODS</string>
 
     <string name="btn_play">Play Breath of Fire III</string>
     <string name="btn_select_disc_to_play">Select a Disc to Play</string>
-    <string name="launch_hint">Swipe Back or tap Menu in-game for Settings, Mods, Saves, and Pocket Guide. Connected controllers hide touch controls automatically.</string>
+    <string name="launch_hint">Swipe Back or tap Menu in-game for Settings, Mods, Saves, and Pocket Guide. Use a controller to hide touch controls. Tap the screen to bring them back.</string>
 
     <string name="section_quick_launch">QUICK LAUNCH</string>
     <string name="btn_settings">Settings</string>
@@ -42,11 +42,11 @@
     <string name="renderer_opengles">OpenGL ES</string>
     <string name="renderer_auto">Auto</string>
     <string name="renderer_software">Software</string>
-    <string name="renderer_note_vulkan">Vulkan hardware renderer: enables overlay, widescreen, upscaling, shaders, and motion smoothing.</string>
-    <string name="renderer_note_opengles">OpenGL ES compatibility renderer: runs gameplay on the GPU when Vulkan is unavailable. Vulkan-only overlay and enhancements are disabled.</string>
-    <string name="hint_opengles">OpenGL ES compatibility mode runs gameplay on the GPU without Vulkan-only features.</string>
-    <string name="renderer_note_auto">Auto: prefers Vulkan hardware rendering and falls back to OpenGL ES or software when unavailable.</string>
-    <string name="renderer_note_software">Software rasterizer: maximum compatibility for troubleshooting or devices without Vulkan.</string>
+    <string name="renderer_note_vulkan">Vulkan supports widescreen, upscaling, shaders, and motion smoothing.</string>
+    <string name="renderer_note_opengles">OpenGL ES uses the GPU for gameplay and supports the in-game menu. Visual enhancements require Vulkan.</string>
+    <string name="hint_opengles">OpenGL ES supports gameplay and the in-game menu.</string>
+    <string name="renderer_note_auto">Auto tries Vulkan first, then OpenGL ES or software mode.</string>
+    <string name="renderer_note_software">Software mode uses the CPU for gameplay and supports the in-game menu.</string>
 
     <string name="btn_cancel">Cancel</string>
     <string name="banner_error_title">Action needed</string>

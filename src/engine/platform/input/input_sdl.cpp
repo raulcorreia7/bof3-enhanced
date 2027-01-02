@@ -71,6 +71,7 @@ public:
             break;
         case SDL_EVENT_WINDOW_FOCUS_LOST:
         case SDL_EVENT_WILL_ENTER_BACKGROUND:
+        case SDL_EVENT_DID_ENTER_BACKGROUND:
             m_sink.OnInputFocusLost();
             break;
         case SDL_EVENT_WINDOW_FOCUS_GAINED:

@@ -121,6 +121,8 @@ def compile_one(
         "-profile",
         "spirv_1_3",
         "-emit-spirv-directly",
+        # Older Android Vulkan drivers reject OpSource Slang even for SPIR-V 1.3.
+        "-separate-debug-info",
         "-fvk-use-entrypoint-name",
         "-entry",
         "main",
@@ -197,7 +199,7 @@ def _tool_fingerprint(tool: str | None) -> str:
 
 def shader_source_digest(shader_dir: Path) -> str:
     """Hash every Slang source so any include or entrypoint change invalidates the cache."""
-    digest = hashlib.sha256(b"shader-cache-v1\0")
+    digest = hashlib.sha256(Path(__file__).read_bytes())
     for path in sorted(shader_dir.rglob("*.slang")):
         if not path.is_file():
             continue

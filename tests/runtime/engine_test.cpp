@@ -24,6 +24,7 @@
 #include "engine/platform/video/video.h"
 #include "engine/platform/window/frame_pacer.h"
 #include "engine/platform/window/host.h"
+#include "engine/platform/window/sdl_convert.h"
 #include "engine/platform/window/update_process.h"
 #include "engine/rewind/rewind.h"
 #include "engine/runtime/machine.h"
@@ -1536,6 +1537,31 @@ void CheckPacedLoopDecoupledRender()
     platform::gfx::SetMotionInterpolationAlpha(0.0F, false);
 }
 
+void CheckQueuedRefreshIntervals(std::int64_t vblank_ns, double ntsc_hz)
+{
+    // Driver queueing alternates a slow simulation frame with a short replay.
+    // Once the measured pair matches two refreshes, sample both at equal intervals.
+    for (const int hz : {120, 144, 240})
+    {
+        const auto period = core::clock::FrameClock::kNsPerSecond / hz;
+        const auto delay = period * 3 / 5;
+        const int ratio = platform::ResolveHarmonicVsyncHalfRatio(hz, ntsc_hz);
+        platform::DisplayCadence queued;
+        for (int pair = 0; pair < 12; ++pair)
+        {
+            const auto late = queued.Step(period + delay, period, vblank_ns, ratio);
+            const auto early = queued.Step(period - delay, period, vblank_ns, ratio);
+            if (pair >= 4)
+            {
+                CAPTURE(hz);
+                CHECK(std::abs(late - early) <= 1);
+                CHECK(std::abs(late + early - (ratio == 0 ? 2 * period : 4 * vblank_ns / ratio)) <=
+                      1);
+            }
+        }
+    }
+}
+
 void CheckVsyncLock()
 {
     core::clock::FrameClock ntsc(core::clock::VideoStandard::Ntsc);
@@ -1637,6 +1663,8 @@ void CheckVsyncLock()
         CHECK(variable.Step(slower, kPeriodNs, vblank_ns, 0) == slower);
     }
 
+    CheckQueuedRefreshIntervals(vblank_ns, ntsc_hz);
+
     // Hardware VSync must never skip idle presents even when next VBlank is within 1.5 ms.
     CHECK(!platform::ShouldSkipIdleForVBlank(true, 0U, true, 500'000));
     CHECK(platform::ShouldSkipIdleForVBlank(false, 0U, true, 500'000));
@@ -1716,6 +1744,75 @@ void CheckMetricsRingAndFormatStack()
         "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef_EXTRA";
     tracker.SetActiveOverlay(long_name);
     CHECK(tracker.ActiveOverlay().size() == MetricsTracker::kOverlayNameCapacity - 1U);
+}
+
+void CheckTouchPolling()
+{
+    using platform::input::TouchControl;
+    platform::input::TouchInput touch(true);
+    auto& pad = touch.Pad();
+    pad.Configure({.size = {1280.0F, 720.0F}, .shortcuts = true});
+    pad.SetStickMode(platform::input::TouchStickMode::Analog);
+    const auto stick = pad.Layout().Rect(TouchControl::DPad);
+    const auto cross = pad.Layout().Rect(TouchControl::Cross).Centre();
+    const auto pressed = [&](psx::PadToken token)
+    { return pad.State().buttons[static_cast<std::size_t>(token)]; };
+    SDL_Event event{};
+    const auto dispatch = [&](Uint32 type)
+    {
+        event.type = type;
+        event.tfinger.fingerID = 2U;
+        touch.Events().OnEvent(platform::detail::TranslateEvent(&event));
+    };
+
+    pad.SetGamepadActive(true);
+    pad.TickFade(1.0F);
+    CHECK(pad.ExternalInputHidden());
+    CHECK(pad.FingerDown(1U, {stick.x1 - 4.0F, stick.Centre().y}));
+    CHECK(pad.Shown());
+    pad.Latch();
+    CHECK(pad.TakeTactilePulse());
+    CHECK(pad.FingerDown(2U, cross));
+    dispatch(SDL_EVENT_FINGER_CANCELED);
+    CHECK_FALSE(pad.TakeTactilePulse());
+    CHECK(pressed(psx::PadToken::DpadRight));
+    CHECK_FALSE(pressed(psx::PadToken::South));
+
+    CHECK(pad.FingerDown(3U, {stick.x0 + 4.0F, stick.Centre().y}));
+    pad.FingerUp(3U);
+    CHECK_FALSE(pressed(psx::PadToken::DpadLeft));
+    pad.FingerMove(1U, {stick.x0 + 4.0F, stick.Centre().y});
+    CHECK(pressed(psx::PadToken::DpadLeft));
+    CHECK_FALSE(pressed(psx::PadToken::DpadRight));
+    pad.FingerMove(1U, stick.Centre());
+    CHECK(pad.State().left_x == 0.0F);
+    CHECK_FALSE(pressed(psx::PadToken::DpadLeft));
+
+    CHECK(pad.FingerDown(2U, cross));
+    pad.FingerUp(2U);
+    CHECK(pressed(psx::PadToken::South));
+    pad.Latch();
+    CHECK_FALSE(pressed(psx::PadToken::South));
+    CHECK(pad.FingerDown(2U, cross));
+    pad.Latch();
+    pad.FingerUp(2U);
+    CHECK_FALSE(pressed(psx::PadToken::South));
+
+    for (const auto type : {SDL_EVENT_WINDOW_FOCUS_LOST, SDL_EVENT_WILL_ENTER_BACKGROUND,
+                            SDL_EVENT_DID_ENTER_BACKGROUND})
+    {
+        CHECK(pad.FingerDown(2U, cross));
+        touch.Back();
+        dispatch(type);
+        if (type != SDL_EVENT_WINDOW_FOCUS_LOST)
+        {
+            CHECK(platform::detail::TranslateEvent(&event).type ==
+                  platform::HostEventType::WillEnterBackground);
+        }
+        CHECK_FALSE(pressed(psx::PadToken::South));
+        CHECK_FALSE(touch.TakeBack());
+        CHECK_FALSE(pad.TakeTactilePulse());
+    }
 }
 
 void CheckInputStepSummary()
@@ -2297,6 +2394,7 @@ void TestOptions()
     CheckVsyncLock();
     CheckNonBlockingRewind();
     CheckMetricsRingAndFormatStack();
+    CheckTouchPolling();
     CheckInputStepSummary();
     CheckDigestLogAndFnv();
     CheckLargeManifestCompare();

@@ -53,6 +53,11 @@ struct Rgba8
     [[nodiscard]] constexpr bool operator==(const Rgba8&) const noexcept = default;
 };
 
+[[nodiscard]] constexpr Rgba8 Gray(std::uint8_t tone, std::uint8_t alpha = kOpaque) noexcept
+{
+    return {tone, tone, tone, alpha};
+}
+
 struct RawImage
 {
     int width = 0;
@@ -183,7 +188,7 @@ void CleanAlphaMatte(RawImage& img)
             Rgba8 px = img.Get(x, y);
             if (px.a < kAlphaMatteCutoff)
             {
-                px = Rgba8{0U, 0U, 0U, 0U};
+                px = Gray(0U, 0U);
                 img.Set(x, y, px);
             }
         }
@@ -427,7 +432,7 @@ void BlitScaledNearest(const RawImage& src, RawImage& dst, int dst_x, int dst_y,
     Rgba8 rim = border_src.Get(border_src.width / 2, 0);
     if (rim.a < kAlphaMatteCutoff)
     {
-        rim = Rgba8{214U, 198U, 152U, kOpaque};
+        rim = Gray(198U);
     }
     RawImage bar = MakeBlankImage(kBaseBarWidth, kBaseBarHeight);
     for (int y = 0; y < bar.height; ++y)
@@ -477,11 +482,9 @@ void BlitScaledNearest(const RawImage& src, RawImage& dst, int dst_x, int dst_y,
         }
         return {};
     case GameUiTextureToken::HpBar:
-        return SynthesizeBarFromSkin(skin, Rgba8{96U, 224U, 152U, kOpaque},
-                                     Rgba8{40U, 152U, 96U, kOpaque});
+        return SynthesizeBarFromSkin(skin, Gray(177U), Gray(112U));
     case GameUiTextureToken::ApBar:
-        return SynthesizeBarFromSkin(skin, Rgba8{104U, 176U, 244U, kOpaque},
-                                     Rgba8{48U, 96U, 188U, kOpaque});
+        return SynthesizeBarFromSkin(skin, Gray(162U), Gray(92U));
     case GameUiTextureToken::IconItem:
         if (skin.icons16[0].Valid())
         {
@@ -560,10 +563,10 @@ void BlitScaledNearest(const RawImage& src, RawImage& dst, int dst_x, int dst_y,
 [[nodiscard]] RawImage BuildProceduralWindowFrame()
 {
     RawImage img = MakeBlankImage(kBaseWindowFrameSize, kBaseWindowFrameSize);
-    const Rgba8 outer{24U, 26U, 20U, kOpaque};
-    const Rgba8 rim_hi{186U, 180U, 140U, kOpaque};
-    const Rgba8 rim_mid{136U, 132U, 100U, kOpaque};
-    const Rgba8 rim_lo{74U, 72U, 54U, kOpaque};
+    const auto outer = Gray(25U);
+    const auto rim_hi = Gray(177U);
+    const auto rim_mid = Gray(130U);
+    const auto rim_lo = Gray(71U);
     const int n = kBaseWindowFrameSize;
 
     for (int y = 0; y < n; ++y)
@@ -604,30 +607,30 @@ void BlitScaledNearest(const RawImage& src, RawImage& dst, int dst_x, int dst_y,
 [[nodiscard]] RawImage BuildProceduralCornerOrnament()
 {
     RawImage img = MakeBlankImage(kBaseIconSize, kBaseIconSize);
-    const Rgba8 brass_hi{220U, 198U, 148U, kOpaque};
-    const Rgba8 brass_lo{132U, 114U, 78U, kOpaque};
+    const auto rim_hi = Gray(199U);
+    const auto rim_lo = Gray(115U);
     for (int i = 1; i < kBaseIconSize - 2; ++i)
     {
-        img.Set(i, 1, brass_hi);
-        img.Set(i, 2, brass_lo);
-        img.Set(1, i, brass_hi);
-        img.Set(2, i, brass_lo);
+        img.Set(i, 1, rim_hi);
+        img.Set(i, 2, rim_lo);
+        img.Set(1, i, rim_hi);
+        img.Set(2, i, rim_lo);
     }
     // Clean geometric diamond accent in corner.
-    img.Set(4, 3, brass_hi);
-    img.Set(3, 4, brass_hi);
-    img.Set(5, 4, brass_lo);
-    img.Set(4, 5, brass_lo);
-    img.Set(4, 4, Rgba8{246U, 236U, 206U, kOpaque});
+    img.Set(4, 3, rim_hi);
+    img.Set(3, 4, rim_hi);
+    img.Set(5, 4, rim_lo);
+    img.Set(4, 5, rim_lo);
+    img.Set(4, 4, Gray(236U));
     return img;
 }
 
 [[nodiscard]] RawImage BuildProceduralCursor()
 {
     RawImage img = MakeBlankImage(kBaseCursorWidth, kBaseCursorHeight);
-    const Rgba8 edge{26U, 28U, 34U, kOpaque};
-    const Rgba8 fill{240U, 224U, 176U, kOpaque};
-    const Rgba8 core{255U, 250U, 232U, kOpaque};
+    const auto edge = Gray(28U);
+    const auto fill = Gray(223U);
+    const auto core = Gray(249U);
     const int cy = kBaseCursorHeight / 2;
     for (int x = 1; x < kBaseCursorWidth - 1; ++x)
     {
@@ -644,8 +647,8 @@ void BlitScaledNearest(const RawImage& src, RawImage& dst, int dst_x, int dst_y,
 [[nodiscard]] RawImage BuildProceduralBar(Rgba8 hi, Rgba8 lo)
 {
     RawImage img = MakeBlankImage(kBaseBarWidth, kBaseBarHeight);
-    const Rgba8 border{202U, 194U, 178U, kOpaque};
-    const Rgba8 dark{22U, 24U, 30U, kOpaque};
+    const auto border = Gray(195U);
+    const auto dark = Gray(24U);
     for (int y = 0; y < kBaseBarHeight; ++y)
     {
         for (int x = 0; x < kBaseBarWidth; ++x)
@@ -674,10 +677,10 @@ void BlitScaledNearest(const RawImage& src, RawImage& dst, int dst_x, int dst_y,
 [[nodiscard]] RawImage BuildProceduralIconItem()
 {
     RawImage img = MakeBlankImage(kBaseIconSize, kBaseIconSize);
-    const Rgba8 outline{28U, 32U, 40U, kOpaque};
-    const Rgba8 glass{118U, 214U, 168U, kOpaque};
-    const Rgba8 glint{224U, 250U, 236U, kOpaque};
-    const Rgba8 cork{196U, 152U, 102U, kOpaque};
+    const auto outline = Gray(32U);
+    const auto glass = Gray(180U);
+    const auto glint = Gray(241U);
+    const auto cork = Gray(160U);
     for (int x = 6; x <= 9; ++x)
     {
         img.Set(x, 2, cork);
@@ -699,8 +702,8 @@ void BlitScaledNearest(const RawImage& src, RawImage& dst, int dst_x, int dst_y,
 [[nodiscard]] RawImage BuildProceduralIconMagic()
 {
     RawImage img = MakeBlankImage(kBaseIconSize, kBaseIconSize);
-    const Rgba8 halo{96U, 164U, 240U, kOpaque};
-    const Rgba8 core{236U, 246U, 255U, kOpaque};
+    const auto halo = Gray(152U);
+    const auto core = Gray(244U);
     const int cx = 8;
     const int cy = 8;
     for (int y = 1; y < kBaseIconSize - 1; ++y)
@@ -722,13 +725,13 @@ void BlitScaledNearest(const RawImage& src, RawImage& dst, int dst_x, int dst_y,
 [[nodiscard]] RawImage BuildProceduralDivider()
 {
     RawImage img = MakeBlankImage(kBaseDividerWidth, kBaseDividerHeight);
-    const Rgba8 line{182U, 168U, 136U, kOpaque};
-    const Rgba8 accent{236U, 224U, 192U, kOpaque};
+    const auto line = Gray(169U);
+    const auto accent = Gray(224U);
     const int mid_x = kBaseDividerWidth / 2;
     for (int x = 1; x < kBaseDividerWidth - 1; ++x)
     {
         img.Set(x, 1, line);
-        img.Set(x, 2, Rgba8{40U, 36U, 30U, 180U});
+        img.Set(x, 2, Gray(37U, 180U));
     }
     img.Set(mid_x - 1, 1, accent);
     img.Set(mid_x, 0, accent);
@@ -741,9 +744,9 @@ void BlitScaledNearest(const RawImage& src, RawImage& dst, int dst_x, int dst_y,
 [[nodiscard]] RawImage BuildProceduralPanelTile()
 {
     RawImage img = MakeBlankImage(kBaseIconSize, kBaseIconSize);
-    const Rgba8 a{28U, 30U, 24U, 242U};
-    const Rgba8 b{35U, 37U, 30U, 242U};
-    const Rgba8 c{23U, 25U, 20U, 242U};
+    const auto a = Gray(29U, 242U);
+    const auto b = Gray(36U, 242U);
+    const auto c = Gray(24U, 242U);
     for (int y = 0; y < kBaseIconSize; ++y)
     {
         for (int x = 0; x < kBaseIconSize; ++x)
@@ -758,10 +761,10 @@ void BlitScaledNearest(const RawImage& src, RawImage& dst, int dst_x, int dst_y,
 [[nodiscard]] RawImage BuildProceduralTabIcon(GameUiTextureToken token)
 {
     RawImage img = MakeBlankImage(kBaseTabIconSize, kBaseTabIconSize);
-    const Rgba8 hi{236U, 224U, 184U, kOpaque};
-    const Rgba8 accent{112U, 168U, 244U, kOpaque};
-    const Rgba8 gold{234U, 204U, 114U, kOpaque};
-    const Rgba8 edge{42U, 44U, 38U, kOpaque};
+    const auto hi = Gray(223U);
+    const auto accent = Gray(160U);
+    const auto highlight = Gray(203U);
+    const auto edge = Gray(43U);
     switch (token)
     {
     case GameUiTextureToken::IconTabPlay:
@@ -806,7 +809,7 @@ void BlitScaledNearest(const RawImage& src, RawImage& dst, int dst_x, int dst_y,
     case GameUiTextureToken::IconTabControls:
         for (int i = 1; i <= 6; ++i)
         {
-            img.Set(i, 7 - i, gold);
+            img.Set(i, 7 - i, highlight);
             if (i < 6)
             {
                 img.Set(i + 1, 7 - i, hi);
@@ -830,8 +833,8 @@ void BlitScaledNearest(const RawImage& src, RawImage& dst, int dst_x, int dst_y,
 [[nodiscard]] RawImage BuildProceduralScrollbarThumb()
 {
     RawImage img = MakeBlankImage(kBaseScrollWidth, kBaseScrollHeight);
-    const Rgba8 rim{188U, 178U, 158U, kOpaque};
-    const Rgba8 body{94U, 102U, 118U, kOpaque};
+    const auto rim = Gray(179U);
+    const auto body = Gray(101U);
     for (int y = 1; y < kBaseScrollHeight - 1; ++y)
     {
         for (int x = 1; x < kBaseScrollWidth - 1; ++x)
@@ -859,10 +862,10 @@ void BlitScaledNearest(const RawImage& src, RawImage& dst, int dst_x, int dst_y,
         base = BuildProceduralCursor();
         break;
     case GameUiTextureToken::HpBar:
-        base = BuildProceduralBar(Rgba8{96U, 224U, 152U, kOpaque}, Rgba8{40U, 152U, 96U, kOpaque});
+        base = BuildProceduralBar(Gray(177U), Gray(112U));
         break;
     case GameUiTextureToken::ApBar:
-        base = BuildProceduralBar(Rgba8{104U, 176U, 244U, kOpaque}, Rgba8{48U, 96U, 188U, kOpaque});
+        base = BuildProceduralBar(Gray(162U), Gray(92U));
         break;
     case GameUiTextureToken::IconItem:
         base = BuildProceduralIconItem();
@@ -889,7 +892,7 @@ void BlitScaledNearest(const RawImage& src, RawImage& dst, int dst_x, int dst_y,
         break;
     case GameUiTextureToken::Count:
     default:
-        base = MakeBlankImage(4, 4, Rgba8{255U, 255U, 255U, kOpaque});
+        base = MakeBlankImage(4, 4, Gray(255U));
         break;
     }
     return ModernizeImage(std::move(base), scale);

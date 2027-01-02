@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from unittest import mock
 
@@ -142,7 +143,7 @@ class AndroidBuildTest(unittest.TestCase):
             "res/drawable/bg_badge_ok.xml",
             "res/drawable/bg_badge_warn.xml",
             "res/drawable/bg_badge_info.xml",
-            "res/drawable/bg_badge_gold.xml",
+            "res/drawable/bg_badge_edition.xml",
             "res/drawable/bg_banner_err.xml",
             "res/drawable/bg_banner_ok.xml",
             "res/drawable/btn_primary.xml",
@@ -153,7 +154,6 @@ class AndroidBuildTest(unittest.TestCase):
             "res/drawable/ic_launcher_fg.xml",
             "res/drawable/ic_launcher_monochrome.xml",
             "res/drawable-xxxhdpi/ic_launcher_fg_art.png",
-            "res/drawable-xxxhdpi/splash_emblem.png",
             "res/drawable-xhdpi/tv_banner.png",
             "res/drawable/splash_screen.xml",
             "res/layout/activity_launcher.xml",
@@ -178,6 +178,11 @@ class AndroidBuildTest(unittest.TestCase):
         ):
             self.assertTrue((ANDROID_DIR / rel).is_file(), rel)
 
+        palette = ET.parse(ANDROID_DIR / "res/values/colors.xml")
+        for color in palette.findall("color"):
+            rgb = bytes.fromhex((color.text or "").removeprefix("#"))[-3:]
+            self.assertEqual(len(set(rgb)), 1, color.attrib["name"])
+
         adaptive = (ANDROID_DIR / "res/mipmap-anydpi-v26/ic_launcher.xml").read_text(
             encoding="utf-8"
         )
@@ -186,7 +191,7 @@ class AndroidBuildTest(unittest.TestCase):
         self.assertIn("@drawable/ic_launcher_monochrome", adaptive)
 
         splash = (ANDROID_DIR / "res/drawable/splash_screen.xml").read_text(encoding="utf-8")
-        self.assertIn("@drawable/splash_emblem", splash)
+        self.assertIn("@drawable/ic_launcher_fg", splash)
 
         styles = (ANDROID_DIR / "res/values/styles.xml").read_text(encoding="utf-8")
         self.assertIn("@android:style/Theme.Material.NoActionBar", styles)
@@ -196,7 +201,7 @@ class AndroidBuildTest(unittest.TestCase):
         self.assertIn("windowSplashScreenBackground", styles_v31)
         self.assertIn("windowSplashScreenAnimatedIcon", styles_v31)
         self.assertIn("windowSplashScreenIconBackgroundColor", styles_v31)
-        self.assertIn("#FF0D1118", styles_v31)
+        self.assertIn("@color/bg_splash", styles_v31)
         self.assertIn("@drawable/ic_launcher_fg", styles_v31)
 
         styles_v28 = (ANDROID_DIR / "res/values-v28/styles.xml").read_text(encoding="utf-8")
@@ -220,7 +225,7 @@ class AndroidBuildTest(unittest.TestCase):
                 "@+id/renderer_opengles_button",
                 "@+id/renderer_auto_button",
                 "@+id/renderer_software_button",
-                "@drawable/splash_emblem",
+                "@drawable/ic_launcher_fg",
             ):
                 self.assertIn(required_id, xml, f"{layout_rel}: {required_id}")
 

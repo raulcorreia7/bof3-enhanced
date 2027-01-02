@@ -6,6 +6,7 @@
 #include "engine/ui/toolkit/canvas.h"
 #include "engine/ui/toolkit/theme.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -144,6 +145,7 @@ struct OverlaySettingsTabItem
     bool active = false;
     bool focused = false;
     bool hovered = false;
+    Rect bounds{};
 };
 
 struct OverlaySettingsRowItem
@@ -162,6 +164,10 @@ struct OverlaySettingsRowItem
     bool enabled = true;
     bool show_arrows = false;
     std::uint8_t indent = 0U;
+    Rect bounds{};
+    Rect label_box{};
+    Rect value{};
+    Rect track{};
 };
 
 struct OverlaySettingsViewState
@@ -176,9 +182,16 @@ struct OverlaySettingsViewState
     Rect rail_rect{};
     Rect list_frame_rect{};
     Rect footer_rect{};
+    float font = 0.0F;
+    Rect row_area{};
+    Rect breadcrumb_rect{};
+    Rect scrollbar_rect{};
+    Rect dialog_rect{};
+    std::array<Rect, 2> dialog_buttons{};
     float scroll_fraction = 0.0F;
     float visible_fraction = 1.0F;
     bool show_scrollbar = false;
+    bool touch = false;
     bool in_subpage = false;
     bool in_tabs = false;
     bool dialog_open = false;

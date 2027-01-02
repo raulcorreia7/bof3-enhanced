@@ -832,13 +832,17 @@ bool ModManager::Open(const Options& options, const std::filesystem::path& exe_d
     m_impl->allow_native_mods =
         (options.allow_native_mods || settings.allow_native_mods) && !options.vanilla;
     m_impl->unrestricted_mods = options.unrestricted_mods && !options.vanilla;
-    if (options.vanilla || (options.headless && options.mod_ids.empty()))
+    if (options.vanilla)
     {
         return true;
     }
-    if (!options.headless)
+    if (!options.headless || !options.lang.empty())
     {
-        OpenLanguages(exe_dir / "languages", settings_dir);
+        OpenLanguages({.bundled = exe_dir, .user = settings_dir}, options.lang);
+    }
+    if (options.headless && options.mod_ids.empty())
+    {
+        return true;
     }
     if (options.mod_ids.empty() && options.mods_dir.empty() && !settings_dir.empty() &&
         !options.offscreen)

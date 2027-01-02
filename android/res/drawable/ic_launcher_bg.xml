@@ -13,15 +13,15 @@
                 android:startY="0"
                 android:endX="108"
                 android:endY="108">
-                <item android:offset="0.0" android:color="#FF192235" />
-                <item android:offset="0.55" android:color="#FF0E1420" />
-                <item android:offset="1.0" android:color="#FF090C13" />
+                <item android:offset="0.0" android:color="@color/card_elevated" />
+                <item android:offset="0.55" android:color="@color/bg_top" />
+                <item android:offset="1.0" android:color="@color/bg_splash" />
             </gradient>
         </aapt:attr>
     </path>
     <path
         android:pathData="M54,14 L88,30 L84,72 L54,94 L24,72 L20,30 Z"
-        android:fillColor="#FF141C2B"
+        android:fillColor="@color/bg_top"
         android:strokeWidth="1.5"
-        android:strokeColor="#44E2B45A" />
+        android:strokeColor="#44FFFFFF" />
 </vector>

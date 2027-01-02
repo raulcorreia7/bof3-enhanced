@@ -356,8 +356,8 @@ OverlayFramePlan BuildOverlayFramePlan(const OverlayState& ov) noexcept
     p.has_toasts = !ov.toasts.empty();
     p.has_dev_overlays =
         st && st->developer_mode && (ov.dev_hud.profiler_visible || ov.dev_hud.inspector_visible);
-    if (ov.mode == OverlayMode::Hidden &&
-        (active || context == HudVisibilityContext::TitleOrCredits))
+    // Start and Menu remain available through title movies and display transitions.
+    if (ov.mode == OverlayMode::Hidden)
     {
         p.touch_pad = ActiveTouchPad(ov);
     }
@@ -382,10 +382,6 @@ void RefreshCachedWindowMetrics(OverlayState& ov) noexcept
 
 platform::TextureFormat QuerySwapchainFormat(const OverlayState& ov) noexcept
 {
-    if (!ov.device || !ov.window)
-    {
-        return platform::kTextureFormatInvalid;
-    }
     return platform::HostOs().SwapchainTextureFormat(ov.device, ov.window);
 }
 
@@ -425,7 +421,8 @@ void OnGPUInit(OverlayState& ov, platform::WindowHandle window, platform::GpuDev
     ov.device = device;
     ov.target_format = QuerySwapchainFormat(ov);
     RefreshCachedWindowMetrics(ov);
-    if (window && ov.cfg.host.settings != nullptr && ov.cfg.host.settings->window_width > 0U &&
+    if (window && device.kind == platform::GpuDeviceHandle::Kind::Gpu &&
+        ov.cfg.host.settings != nullptr && ov.cfg.host.settings->window_width > 0U &&
         ov.cfg.host.settings->window_height > 0U && !platform::IsFullscreen())
     {
         platform::HostOs().SetWindowSize(window,
@@ -1901,13 +1898,9 @@ bool EnsureOverlayBackend(OverlayState& ov)
     {
         return false;
     }
-    if (ov.window)
+    if (const auto fmt = QuerySwapchainFormat(ov); fmt != platform::kTextureFormatInvalid)
     {
-        if (const auto fmt = platform::HostOs().SwapchainTextureFormat(ov.device, ov.window);
-            fmt != platform::kTextureFormatInvalid)
-        {
-            ov.target_format = fmt;
-        }
+        ov.target_format = fmt;
     }
     ov.backend = std::make_unique<ui::Backend>(&ov.localization);
     ov.active_backend = ov.backend.get();

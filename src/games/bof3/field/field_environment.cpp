@@ -529,7 +529,7 @@ extern "C"
         if (g_GameArea.area_id == AREA_ID_STEEL_BEACH)
         {
             camera.water_level = -160.0F;
-            camera.water_tolerance = 8.0F;
+            camera.water_tolerance = 16.0F;
         }
         return camera;
     }
@@ -1147,6 +1147,31 @@ extern "C"
         dst.extra[3] = p3;
     }
 
+    static void PushWaterRules(FieldEnvironment& env) noexcept
+    {
+        // Middle Sea translucent cloud pair overlay discard + water glint suppress.
+        PushEmitterRule(env, 0x3B, 0x78CB, SceneRuleFlagFieldOnly | SceneRuleFlagOverlayDiscard,
+                        SceneRuleChromaDirect, 0, 160, 127, 239, 0.0F, 0.0F, 0.0F, 0.0F);
+        PushEmitterRule(env, 0x5B, 0x78CB, SceneRuleFlagFieldOnly | SceneRuleFlagOverlayDiscard,
+                        SceneRuleChromaDirect, 0, 160, 127, 239, 0.0F, 0.0F, 0.0F, 0.0F);
+        // The fountain, gorge and oasis share the tidal sheet over ordinary terrain.
+        const bool sheet = env.region == SceneWater || env.light_atlas == SceneAtlasTidal ||
+                           env.area_id == AREA_ID_WYNDIA_LOWER ||
+                           env.area_id == AREA_ID_MAEKYSS_GORGE || env.area_id == AREA_ID_OASIS;
+        PushEmitterRule(env, 0x7B, 0x78C6,
+                        SceneRuleFlagFieldOnly | SceneRuleFlagRequireSemi |
+                            SceneRuleFlagGlintSuppress | (sheet ? SceneRuleFlagWaterSheet : 0),
+                        SceneRuleChromaDirect, 96, 16, 191, 63, 0.0F, 0.0F, 0.0F, 0.0F);
+        // The bridge sky shares the river's blue ramp on another texture page.
+        if (env.area_id == AREA_ID_CHECKPOINT_BRIDGE)
+        {
+            PushEmitterRule(env, 0x95, 0x7900,
+                            SceneRuleFlagFieldOnly | SceneRuleFlagRequireOpaque |
+                                SceneRuleFlagWaterSheet,
+                            SceneRuleChromaDirect, 0, 0, -1, -1, 0.0F, 0.0F, 0.0F, 0.0F);
+        }
+    }
+
     static void PopulateSceneEmitterRulesAndBiome(FieldEnvironment& env) noexcept
     {
         env.emitter_rule_count = 0U;
@@ -1166,15 +1191,13 @@ extern "C"
         }
         else
         {
-            // Middle Sea translucent cloud pair overlay discard + water glint suppress.
-            PushEmitterRule(env, 0x3B, 0x78CB, SceneRuleFlagFieldOnly | SceneRuleFlagOverlayDiscard,
-                            SceneRuleChromaDirect, 0, 160, 127, 239, 0.0F, 0.0F, 0.0F, 0.0F);
-            PushEmitterRule(env, 0x5B, 0x78CB, SceneRuleFlagFieldOnly | SceneRuleFlagOverlayDiscard,
-                            SceneRuleChromaDirect, 0, 160, 127, 239, 0.0F, 0.0F, 0.0F, 0.0F);
-            PushEmitterRule(env, 0x7B, 0x78C6,
-                            SceneRuleFlagFieldOnly | SceneRuleFlagRequireSemi |
-                                SceneRuleFlagGlintSuppress,
-                            SceneRuleChromaDirect, 96, 16, 191, 63, 0.0F, 0.0F, 0.0F, 0.0F);
+            // Field reactions share one atlas row. The opaque punctuation (0x8B) and
+            // additive white fade (0xAB) sit over the actor without replacing its light mask.
+            PushEmitterRule(env, 0x0B, 0x7C40,
+                            SceneRuleFlagFieldOnly | SceneRuleFlagPageMaskLow5 |
+                                SceneRuleFlagExactTexel | SceneRuleFlagOverlayDiscard,
+                            SceneRuleChromaDirect, 0, 224, 47, 231, 0.0F, 0.0F, 0.0F, 0.0F);
+            PushWaterRules(env);
         }
 
         // Chrysm crystal facets: hue-locked violet/amethyst glow via evalHueLockedCrystalEmission.
@@ -1361,7 +1384,7 @@ extern "C"
         case SceneAtlasPlant:
             PushEmitterRule(env, 0xB5, 0x79C0,
                             SceneRuleFlagFieldOnly | SceneRuleFlagRequireSemi |
-                                SceneRuleFlagFlicker,
+                                SceneRuleFlagFlicker | SceneRuleFlagGlassFacet,
                             SceneRuleChromaCrystal, 0, 224, 47, 255, 1.0F, 1.0F, 1.0F, 0.38F, 0.12F,
                             0.58F, 0.0F);
             break;

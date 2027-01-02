@@ -16,6 +16,7 @@ public static const uint kSceneFlagBoatScroll = 1u << 6u;
 public static const uint kSceneFlagModernShadows = 1u << 7u;
 public static const uint kSceneFlagModernLighting = 1u << 8u;
 public static const uint kSceneFlagDetails = 1u << 9u;
+public static const uint kSceneFlagGlassFacets = 1u << 10u;
 
 public struct FrameRenderContext
 {

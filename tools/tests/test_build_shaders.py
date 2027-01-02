@@ -84,6 +84,7 @@ class BuildShadersTests(unittest.TestCase):
         self.assertEqual(data, b"RAW")
         self.assertEqual(len(calls), 2)
         self.assertNotIn("-O3", calls[0])
+        self.assertIn("-separate-debug-info", calls[0])
         self.assertIn("-O1", calls[0])
         self.assertEqual(calls[1][:3], ["spirv-val", "--target-env", "vulkan1.1"])
 

@@ -58,7 +58,9 @@ public:
 private:
     std::int64_t m_phase_error_ns = 0;
     std::int64_t m_remainder = 0;
+    std::int64_t m_peak_jitter_ns = 0;
     unsigned m_settling = 0;
+    bool m_transient_miss = false;
 };
 
 class PacedLoop

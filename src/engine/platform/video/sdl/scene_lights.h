@@ -27,7 +27,7 @@ inline constexpr float kNoSplitProjection = -10000.0F;
 inline constexpr float kDefaultRoughness = 0.82F;
 inline constexpr float kDefaultSunDiag = 0.7071F;
 inline constexpr std::size_t kLightSceneModUboBytes = 688U;
-inline constexpr std::size_t kLightAoModUboBytes = 224U;
+inline constexpr std::size_t kLightAoModUboBytes = 496U;
 inline constexpr std::size_t kLightCompositeModUboBytes = 704U;
 inline constexpr std::size_t kFieldModUboBytes = 112U;
 
@@ -78,6 +78,8 @@ struct alignas(16) LightAoModUbo
     std::array<float, kVec4Count> trace{0.0F, 12.0F, 1.0F, 48.0F};
     std::array<std::array<float, kVec4Count>, kMaxLocal3DLights> pos_zr{};
     std::array<std::array<float, kVec4Count>, kMaxLocal3DLights> local_params{};
+    std::array<float, kVec4Count> ground_axis_count{};
+    std::array<std::array<float, kVec4Count>, FieldCaster::kCapacity> casters{};
     bool operator==(const LightAoModUbo&) const = default;
 };
 
@@ -139,6 +141,8 @@ static_assert(offsetof(LightAoModUbo, key) == 96U);
 static_assert(offsetof(LightAoModUbo, trace) == 112U);
 static_assert(offsetof(LightAoModUbo, pos_zr) == 128U);
 static_assert(offsetof(LightAoModUbo, local_params) == 176U);
+static_assert(offsetof(LightAoModUbo, ground_axis_count) == 224U);
+static_assert(offsetof(LightAoModUbo, casters) == 240U);
 static_assert(sizeof(CombatantAnchorRecord) == 48U);
 static_assert(offsetof(CombatantAnchorRecord, pos) == 0U);
 static_assert(offsetof(CombatantAnchorRecord, col) == 16U);
@@ -185,6 +189,14 @@ struct LightView
     std::array<SelectedLocal3DLight, kMaxLocal3DLights> local_3d{};
     bool interpolated = false;
 };
+
+void RecordLightGeometry(GPUContext& gpu, std::span<const GPUVertex> verts, bool textured,
+                         bool semi) noexcept;
+void SetFieldCasters(LightAoModUbo& out, const GPUContext& gpu, const LightView& view,
+                     const FieldEnvironment& field) noexcept;
+[[nodiscard]] std::array<float, kVec4Count>
+ProjectLampFoot(const DisplayPageState& page, std::uint32_t post_owner, ProjectedPoint foot,
+                const LightView& view, int margin, RenderDynamicLight& light);
 
 struct LinearRgb
 {
@@ -350,7 +362,7 @@ SDL_GPUTexture* GatherAoShadow(FrameCommands cmd, const LightView& view, SDL_GPU
                                SDL_GPUTexture* depth_tex, const FieldEnvironment& field,
                                float sun_phase, float fade, const LightAoModUbo& mod_ubo,
                                bool want_visibility, SDL_GPUTexture*& vis_out);
-bool WantsLightVisibility(const LightView& view, const LightAoModUbo& ao, float fade) noexcept;
+bool WantsLightVisibility(const LightView& view, const LightAoModUbo& ao) noexcept;
 
 struct LightingGatherCacheResult
 {
@@ -384,7 +396,6 @@ struct LightingGatherKey
     float reach;
     float refine_flag;
     float sun_phase;
-    float fade;
     float cam_yaw;
     PresentUbo ubo;
     LightSceneModUbo lights;

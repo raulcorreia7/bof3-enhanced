@@ -117,9 +117,15 @@ public:
 private:
     struct Impl;
 
+    struct LanguageRoots
+    {
+        const std::filesystem::path& bundled;
+        const std::filesystem::path& user;
+    };
+
     void Discover(const std::filesystem::path& override_dir, const std::filesystem::path& exe_dir,
                   const std::filesystem::path& settings_dir);
-    void OpenLanguages(const std::filesystem::path& directory, const std::filesystem::path& config);
+    void OpenLanguages(LanguageRoots roots, std::string_view requested);
     bool ApplyLanguage(int index);
 
     bool Activate(const runtime::Options& options, runtime::Settings& settings,

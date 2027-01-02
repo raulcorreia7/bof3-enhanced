@@ -1,4 +1,5 @@
 #include "engine/core/fs/fs.h"
+#include "engine/core/i18n/locale_id.h"
 #include "engine/core/log/log.h"
 #include "engine/core/text/strings.h"
 #include "engine/modding/mod_catalog.h"
@@ -73,10 +74,7 @@ int SystemLanguage(const std::vector<ModPack>& packs)
     }
     return kEnglish;
 }
-}
 
-namespace
-{
 void MergeLanguageDir(const std::filesystem::path& dir, std::vector<ModPack>& languages)
 {
     for (auto& pack : DiscoverMods(dir))
@@ -114,14 +112,14 @@ int LoadSavedLanguageIndex(const std::filesystem::path& file, const std::vector<
 }
 } // namespace
 
-void ModManager::OpenLanguages(const std::filesystem::path& directory,
-                               const std::filesystem::path& config)
+void ModManager::OpenLanguages(LanguageRoots roots, std::string_view requested)
 {
-    MergeLanguageDir(directory, m_languages);
-    if (!config.empty())
+    const auto bundled_dir = roots.bundled / "languages";
+    MergeLanguageDir(bundled_dir, m_languages);
+    if (!roots.user.empty())
     {
-        const std::filesystem::path user_dir = config / "languages";
-        if (user_dir != directory)
+        const auto user_dir = roots.user / "languages";
+        if (user_dir != bundled_dir)
         {
             MergeLanguageDir(user_dir, m_languages);
         }
@@ -131,13 +129,18 @@ void ModManager::OpenLanguages(const std::filesystem::path& directory,
         return;
     }
     m_system_language = SystemLanguage(m_languages);
-    int index = kAutomatic;
-    if (!config.empty())
+    if (!roots.user.empty())
     {
-        m_language_file = config / "language.txt";
-        index = LoadSavedLanguageIndex(m_language_file, m_languages);
+        m_language_file = roots.user / "language.txt";
     }
-    ApplyLanguage(index);
+    if (const auto tag = core::i18n::LocaleId::Parse(requested))
+    {
+        const int match = MatchLocale(m_languages, {tag->language, tag->region});
+        ApplyLanguage(match == kAutomatic ? kEnglish : match);
+        return;
+    }
+    ApplyLanguage(m_language_file.empty() ? kAutomatic
+                                          : LoadSavedLanguageIndex(m_language_file, m_languages));
 }
 
 std::vector<std::string> ModManager::Languages() const

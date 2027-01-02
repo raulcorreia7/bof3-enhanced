@@ -10,7 +10,10 @@
 #include "engine/input/keybindings.h"
 #include "engine/modding/script/manifest.h"
 #include "engine/platform/api/events.h"
+#include "engine/platform/input/pad_input.h"
 #include "engine/platform/input/touch_pad.h"
+#include "engine/platform/video/video.h"
+#include "engine/platform/window/host.h"
 #include "engine/runtime/machine.h"
 #include "engine/saves/saves.h"
 #include "engine/settings/options.h"
@@ -40,6 +43,8 @@
 #include "sdk/runtime/ui_skin.h"
 #include "ui_raster.h"
 #include <SDL3/SDL_events.h>
+#include <SDL3/SDL_surface.h>
+#include <SDL3/SDL_video.h>
 
 #include <algorithm>
 #include <array>
@@ -556,6 +561,58 @@ void TestFocusAfterResize()
     CHECK(!lay.focused_rect.Empty());
     CHECK(lay.focused_rect.Inside(lay.row_area));
     gui.End();
+}
+
+void TestTouchMenu()
+{
+    Gui gui;
+    for (const auto size : std::array<ui::Vec2, 3>{{{844, 390}, {390, 844}, {1024, 768}}})
+    {
+        gui.Begin(size);
+        const ui::Rect safe{30, 12, size.x - 24, size.y - 20};
+        const ui::Canvas c(gui.backend.get(), ui::MakeFrame(size, 1, {}, safe));
+        MenuFixture fx;
+        fx.model.touch_first = true;
+        auto& rows = fx.model[kTabPlay].rows;
+        rows.assign(24, ui::Choice(
+                            "Touch Movement Style", {"Off", "D-Pad", "Analog"},
+                            [&] { return fx.choice; }, [&](int v) { fx.choice = v; }));
+        ui::MenuState st;
+        const auto initial = ui::ComputeLayout(c, fx.model, st);
+        if (size.x < size.y)
+        {
+            fx.model.touch_first = false;
+            const auto portrait = ui::ComputeLayout(c, fx.model, st);
+            CHECK(!portrait.rows.empty());
+            CHECK_FALSE(portrait.rows.front().label.Overlaps(portrait.rows.front().value));
+            CHECK(portrait.tabs.front().y1 <= portrait.list.y0);
+            fx.model.touch_first = true;
+        }
+        CHECK(initial.panel.Inside(safe));
+        CHECK(initial.back.H() >= 48);
+        CHECK(initial.tabs.back().Inside(initial.rail));
+        CHECK(initial.tabs.front().H() >= 48);
+        CHECK(!initial.rows.empty());
+        const auto& row = initial.rows.front();
+        CHECK_FALSE(row.label.Overlaps(row.value));
+        CHECK(row.value.W() >= 96);
+        CHECK(row.value.H() >= 48);
+        const ui::Mouse tap{row.arrow_r.Centre(), true};
+        CHECK(ui::Update(c, fx.model, st, 0, tap) == ui::Result::Changed);
+        CHECK((fx.choice == 1 && !st.IsEditing()));
+        const float part = row.row.H() / 4.0F;
+        const ui::Mouse swipe{initial.back.Centre(), false, false, -1.0F, row.row.Centre(), -part};
+        for (int i = 0; i < 5; ++i)
+        {
+            ui::Update(c, fx.model, st, 0, swipe);
+        }
+        const auto scrolled = ui::ComputeLayout(c, fx.model, st);
+        CHECK(!scrolled.rows.empty());
+        CHECK(scrolled.rows.front().index == 1);
+        CHECK(scrolled.focused_rect.Inside(scrolled.row_area));
+        CHECK(ui::Update(c, fx.model, st, 0, {initial.back.Centre(), true}) == ui::Result::Close);
+        gui.End();
+    }
 }
 
 void TestKeyboardAndWheelScrolling()
@@ -1728,6 +1785,7 @@ void RunInputAndTouchTests()
 {
     TestTouchControlsDrawMatchesHitTest();
     TestTouchGamepadFeaturesAndScroll();
+    TestTouchMenu();
     TestDevRoomHUDRendersProbes();
     TestDevModeConsoleTabAndOverlays();
     TestFontAtlasCacheFitAndDirtyRect();
@@ -1747,4 +1805,56 @@ TEST_CASE("overlay_ui_test: core overlay, interaction, theme, input, and touch")
     runtime::test::RunCoreOverlayTests();
     runtime::test::RunInteractionAndThemeTests();
     runtime::test::RunInputAndTouchTests();
+}
+
+TEST_CASE("overlay_ui_test: software presenter renders Settings while paused and after resize")
+{
+    const auto previous = platform::PreferredRenderer();
+    const bool headless = platform::IsHeadlessMode();
+    platform::PreferOffscreenVideo();
+    platform::SetHeadlessMode(false);
+    platform::SetPreferredRenderer(platform::RendererMode::Software);
+    const bool ready = platform::InitHostPlatform();
+    CHECK(ready);
+    if (ready)
+    {
+        runtime::Settings settings;
+        ui::OverlayController controller;
+        ui::OverlayConfig config;
+        config.host.settings = &settings;
+        platform::input::TouchInput touch(true);
+        SDL_Event back{};
+        back.type = SDL_EVENT_KEY_DOWN;
+        back.key.key = SDLK_AC_BACK;
+        touch.Events().OnEvent({.native = &back});
+        CHECK(touch.TakeBack());
+        CHECK_FALSE(platform::QuitRequested());
+        config.host.open_menu = "settings";
+        config.host.offscreen = true;
+        controller.Install(config);
+        auto* window = static_cast<SDL_Window*>(platform::HostWindowHandle().value);
+        CHECK(window != nullptr);
+        for (const int width : {960, 1280})
+        {
+            CHECK(SDL_SetWindowSize(window, width, 540));
+            SDL_SyncWindow(window);
+            platform::PollHostEvents();
+            platform::gfx::HostVideo().Present(false);
+            platform::gfx::PresentPausedFrame();
+            CHECK(controller.State().mode == ui::OverlayMode::MainMenu);
+            CHECK(controller.State().IsGpuReady());
+            SDL_Surface* screen = SDL_GetWindowSurface(window);
+            CHECK(screen != nullptr);
+            if (screen)
+            {
+                Uint8 r = 0, g = 0, b = 0, a = 0;
+                CHECK(SDL_ReadSurfacePixel(screen, width / 2, screen->h / 2, &r, &g, &b, &a));
+                CHECK((r != 0 || g != 0 || b != 0));
+            }
+        }
+        controller.Close();
+    }
+    platform::ShutdownPlatform();
+    platform::SetPreferredRenderer(previous);
+    platform::SetHeadlessMode(headless);
 }

@@ -77,7 +77,6 @@ ResolveRendererFallbackPlan(RendererMode mode, bool supports_vulkan, bool suppor
 ResolveRequestedRenderer(std::optional<RendererMode> cli_override, const char* env_value) noexcept;
 void SetPreferredRenderer(std::optional<RendererMode> mode) noexcept;
 [[nodiscard]] std::optional<RendererMode> PreferredRenderer() noexcept;
-[[nodiscard]] ActiveRendererBackend ActiveRenderer() noexcept;
 [[nodiscard]] std::string_view ActiveRendererName() noexcept;
 [[nodiscard]] bool UsesSdlRendererFallback() noexcept;
 
@@ -86,7 +85,6 @@ void SetPreferredRenderer(std::optional<RendererMode> mode) noexcept;
 [[nodiscard]] std::string_view LastHostInitError() noexcept;
 void ShowHostErrorDialog(std::string_view title, std::string_view message);
 void ShowHostWarningDialog(std::string_view title, std::string_view message);
-void ShowHostInfoDialog(std::string_view title, std::string_view message);
 void ShutdownHostPlatform();
 
 [[nodiscard]] bool IsHeadlessMode() noexcept;

@@ -20,9 +20,11 @@ GPUContext& ActiveGPU();
 GpuFeatureCapabilities ProbeGpuFeatureCapabilities(SDL_GPUDevice* dev, bool headless) noexcept;
 std::uint64_t ComputeGPUMemoryBytes() noexcept;
 inline constexpr std::uint8_t kLightFlameAlpha = kSemiAlpha + 4U;
+inline constexpr std::uint8_t kLightGlassAlpha = kSemiAlpha + 5U;
 // Each texel names an inclusive interval of rows and holds 32 source columns.
 inline constexpr std::uint32_t kRadianceTileCount = 32U;
 inline constexpr auto kLightRaisedAlpha = kOpaqueAlpha - 1;
+inline constexpr auto kLightLampAlpha = kLightRaisedAlpha - 1;
 inline constexpr auto kFlameClut = 0x78C7U;
 inline constexpr auto kBeaconClut = 0x7A80U;
 inline constexpr auto kEnamelClut = 0x7AC0U;
@@ -60,7 +62,6 @@ struct alignas(16) BattleActorUbo
 }
 
 void QueueFixture(GPUContext& gpu, std::span<const GPUVertex> vertices, bool wick) noexcept;
-[[nodiscard]] bool UsesChrysmGlass(const GPUContext& gpu, const BatchTexRun* run) noexcept;
 [[nodiscard]] bool IsProjectedLightMesh(const GPUContext& gpu, const GPUVertex& v) noexcept;
 void CollectFixtures(GPUContext& gpu, std::span<const RenderVRAMLightRule> rules = {}) noexcept;
 
@@ -348,6 +349,8 @@ SDL_GPUGraphicsPipeline* EnsureLightAoPipeline(bool visibility);
 inline constexpr std::uint32_t kLightSceneSamplers = 3U;
 inline constexpr std::uint32_t kLightCascadeSamplers = 3U;
 inline constexpr std::uint32_t kLightAoSamplers = 6U;
+inline constexpr std::uint32_t kFieldEffectsSamplers = 4U;
+inline constexpr std::uint32_t kFieldEffectsUbos = 3U;
 inline constexpr std::uint32_t kBattleRevealSamplers = 4U;
 SDL_GPUGraphicsPipeline*
 EnsurePostPipeline(PostPassResource& slot, const std::uint8_t* spv, std::size_t spv_len,
@@ -365,7 +368,7 @@ EnsurePostTarget(PostPassResource& slot, unsigned w, unsigned h,
 [[nodiscard]] SDL_GPUTextureFormat LinearLightFormat() noexcept;
 [[nodiscard]] SDL_GPUTextureFormat CascadeFormat() noexcept;
 [[nodiscard]] SDL_GPUTextureFormat LightAoFormat() noexcept;
-[[nodiscard]] std::uint32_t DioramaFragFlagBits() noexcept;
+[[nodiscard]] std::uint32_t SurfaceFragFlagBits() noexcept;
 [[nodiscard]] GpuFeatureTier ClassifyGpuTier(const GpuFeatureCapabilities& caps,
                                              bool headless = false) noexcept;
 [[nodiscard]] bool HasApplicableSceneLightSources(const FieldEnvironment& env) noexcept;
@@ -657,6 +660,7 @@ constexpr int CappedPostDim(int src_dim, int dst_dim, bool pending_ssaa = false)
 [[nodiscard]] std::array<float, 4> ComputeLayerUvRect(const GPUContext& gpu,
                                                       const SDL_Rect& orig_src_rect,
                                                       std::size_t page, bool midpoint) noexcept;
+[[nodiscard]] bool HasGlassFacets(const FieldEnvironment& field) noexcept;
 [[nodiscard]] SDL_GPUTexture* ResolveFacetSurface(const GPUContext& gpu, std::size_t page,
                                                   bool midpoint) noexcept;
 void RunLayerCompositePass(FrameCommands cmd, PassSource& cur, const SDL_Rect& orig_src_rect,

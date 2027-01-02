@@ -5,6 +5,7 @@
 #include "engine/core/log/log_core.h"
 #include "engine/core/math/math.h"
 #include "engine/feedback/visual_feedback.h"
+#include "engine/input/actions.h"
 #include "engine/input/keybindings.h"
 #include "engine/platform/input/pad_input.h"
 #include "engine/platform/video/video.h"
@@ -319,18 +320,16 @@ void AddWindowResolutionRow(OverlayState& ov, Settings& st, ui::PageBuilder& bui
 void AppendSchemaSettings(ui::PageBuilder& builder, ui::MenuContext& context,
                           std::string_view page_id)
 {
-    (void)context;
     const std::vector<const SettingSpec*> specs = GroupSpecs(page_id);
     std::string_view current_section;
-    bool grouped = false;
+    const bool grouped = !page_id.starts_with("display.") && !context.modified_only;
     for (const SettingSpec* spec : specs)
     {
-        if (spec->menu_section != current_section)
+        if (grouped && spec->menu_section != current_section)
         {
             builder.EndGroup();
             current_section = spec->menu_section;
-            grouped = !current_section.empty();
-            if (grouped)
+            if (!current_section.empty())
             {
                 builder.Group(std::string(current_section),
                               "group:" + std::string(page_id) + ":" + std::string(current_section));
@@ -386,10 +385,6 @@ void AppendPlaySaveRows(OverlayState& ov, Settings& st, ui::PageBuilder& builder
             builder.Add(std::move(rewind));
         }
     }
-    else
-    {
-        builder.Group("Save", "group:save");
-    }
     if (ov.cfg.host.open_card_save && HasGameSession(ov))
     {
         ui::Row card =
@@ -398,15 +393,9 @@ void AppendPlaySaveRows(OverlayState& ov, Settings& st, ui::PageBuilder& builder
         builder.Add(std::move(card));
     }
     builder.EndGroup();
-}
-
-void AppendPlayExtras(OverlayState& ov, Settings& st, ui::PageBuilder& builder)
-{
-    builder.Group(std::string(ov.localization.Text("group.extras", "Extras")), "group:extras");
     builder.LinkPage(
         "play.memory_cards", {},
         [&st] { return st.memcard_slot1.empty() ? std::string("card1.mcr") : st.memcard_slot1; });
-    builder.EndGroup();
 }
 
 void AppendLocalizedCommand(ui::PageBuilder& builder, OverlayState& ov, std::string_view action_id,
@@ -443,7 +432,6 @@ void BuildPlayPage(ui::PageBuilder& builder, ui::MenuContext& context)
     if (!AssistsLocked(ov))
     {
         AppendPlaySaveRows(ov, st, builder);
-        AppendPlayExtras(ov, st, builder);
     }
     AppendLocalizedCommand(builder, ov, "action.screenshot", kShot, "action:screenshot");
     ui::Row header =
@@ -534,55 +522,6 @@ constexpr std::array<std::string_view, 7> kLevelLockCharNames = {
     "Ryu", "Nina", "Garr", "Teepo", "Rei", "Momo", "Peco",
 };
 
-} // namespace
-
-std::string ActivePresetSummaryLabel(std::string_view setting_id, const Settings& settings)
-{
-    const SettingSpec* spec = FindSetting(setting_id);
-    if (spec == nullptr || spec->choices.empty() || spec->get_int == nullptr)
-    {
-        return "Custom";
-    }
-    const int idx = ChoiceIndexForValue(*spec, spec->get_int(settings));
-    return std::string(spec->choices[static_cast<std::size_t>(idx)].label);
-}
-
-namespace
-{
-void AppendPresetSummaryPill(ui::PageBuilder& builder, std::string id, std::string title,
-                             std::string_view setting_id, const Settings& settings,
-                             std::string help)
-{
-    const std::string preset_label = ActivePresetSummaryLabel(setting_id, settings);
-    ui::Row pill = ui::Header(std::move(title));
-    pill.id = std::move(id);
-    pill.help = std::move(help);
-    pill.badges.push_back(preset_label);
-    builder.Add(std::move(pill));
-}
-
-void AppendGameplayOptionsGroup(ui::PageBuilder& builder, ui::MenuContext& context,
-                                OverlayState& ov)
-{
-    builder.Group("Gameplay Options", "group:gameplay_options");
-    LinkWithModifiedSummary(builder, context, "gameplay.pacing");
-    if constexpr (core::kSaveStatesEnabled)
-    {
-        if (HasVisibleSettingsForGroup("gameplay.recovery", context))
-        {
-            LinkWithModifiedSummary(builder, context, "gameplay.recovery");
-        }
-    }
-    LinkWithModifiedSummary(builder, context, "gameplay.balance", true);
-    LinkWithModifiedSummary(builder, context, "gameplay.rewards", true);
-    LinkIfVisible(builder, context, "gameplay.party_tools");
-    if (HasPartyEditor(ov))
-    {
-        LinkIfVisible(builder, context, "gameplay.party_editor");
-    }
-    builder.EndGroup();
-}
-
 void BuildGameplayPage(ui::PageBuilder& builder, ui::MenuContext& context)
 {
     if (context.overlay == nullptr || context.settings == nullptr)
@@ -590,27 +529,19 @@ void BuildGameplayPage(ui::PageBuilder& builder, ui::MenuContext& context)
         return;
     }
     OverlayState& ov = *context.overlay;
-    if (!AssistsLocked(ov))
+    const bool unlocked = !AssistsLocked(ov);
+    if (unlocked)
     {
-        AppendPresetSummaryPill(builder, "gameplay.preset_pill", "Active Gameplay Preset",
-                                "gameplay.mode_preset", *context.settings,
-                                "Current gameplay profile detected from active options.");
-        builder.Group("General", "group:general");
-        (void)builder.Setting("gameplay.mode_preset");
-        (void)builder.Setting("qol.message_speed");
-        (void)builder.Setting("qol.fast_forward_speed");
-        (void)builder.Setting("qol.battle_fast_forward");
-        (void)builder.Setting("gameplay.master_alert");
-        (void)builder.Setting("audio.pause_on_focus_loss");
-        builder.EndGroup();
-        AppendGameplayOptionsGroup(builder, context, ov);
+        builder.Settings({"gameplay.mode_preset", "qol.message_speed", "qol.fast_forward_speed"});
     }
-    else
+    builder.Settings({"gameplay.master_alert", "audio.pause_on_focus_loss"});
+    if (unlocked)
     {
-        builder.Group("More Options", "group:more_options");
-        (void)builder.Setting("gameplay.master_alert");
-        (void)builder.Setting("audio.pause_on_focus_loss");
-        builder.EndGroup();
+        LinkWithModifiedSummary(builder, context, "gameplay.pacing");
+        LinkWithModifiedSummary(builder, context, "gameplay.recovery");
+        LinkWithModifiedSummary(builder, context, "gameplay.balance", true);
+        LinkWithModifiedSummary(builder, context, "gameplay.rewards", true);
+        LinkIfVisible(builder, context, "gameplay.party_tools");
     }
     ui::Row reset = LocalizeAction(
         ov.localization, "action.reset_gameplay",
@@ -633,31 +564,15 @@ void BuildDisplayPage(ui::PageBuilder& builder, ui::MenuContext& context)
     }
     OverlayState& ov = *context.overlay;
     Settings& st = *context.settings;
-    AppendPresetSummaryPill(builder, "display.preset_pill", "Active Look Preset",
-                            "video.look_preset", st,
-                            "Current visual preset detected from active display options.");
-    builder.Group("Look", "group:look");
-    (void)builder.Setting("video.look_preset");
-    builder.EndGroup();
-    builder.Group("Window", "group:window");
-    (void)builder.Setting("video.fullscreen");
+    builder.Settings({"video.look_preset", "video.fullscreen"});
     AddWindowResolutionRow(ov, st, builder);
-    (void)builder.Setting("video.vsync");
-    (void)builder.Setting("video.frame_limit");
-    builder.EndGroup();
-    builder.Group("Resolution", "group:resolution");
-    (void)builder.Setting("video.internal_res");
-    (void)builder.Setting("video.aspect");
-    (void)builder.Setting("video.widescreen");
-    builder.EndGroup();
-    builder.Group("Fine-Tuning", "group:fine_tuning");
-    LinkWithModifiedSummary(builder, context, "display.rendering");
-    LinkWithModifiedSummary(builder, context, "display.atmosphere");
-    LinkWithModifiedSummary(builder, context, "display.fx");
-    LinkWithModifiedSummary(builder, context, "display.color");
-    LinkWithModifiedSummary(builder, context, "display.hud");
-    builder.EndGroup();
-    AppendGpuCapabilityRow(builder);
+    builder.Settings({"video.widescreen", "video.frame_limit", "video.vsync", "video.internal_res",
+                      "video.aspect"});
+    LinkIfVisible(builder, context, "display.atmosphere");
+    LinkIfVisible(builder, context, "display.rendering");
+    LinkIfVisible(builder, context, "display.hud");
+    LinkIfVisible(builder, context, "display.color");
+    builder.FlushAdvanced();
     ui::Row reset = LocalizeAction(
         ov.localization, "action.reset_display",
         ui::Action(
@@ -677,12 +592,6 @@ void BuildAudioPage(ui::PageBuilder& builder, ui::MenuContext& context)
         return;
     }
     OverlayState& ov = *context.overlay;
-    if (context.settings != nullptr)
-    {
-        AppendPresetSummaryPill(builder, "audio.preset_pill", "Active Sound DSP Preset",
-                                "audio.preset", *context.settings,
-                                "Current DSP preset detected from active audio options.");
-    }
     AppendSchemaSettings(builder, context, "audio");
     ui::Row reset =
         LocalizeAction(ov.localization, "action.reset_sound",
@@ -703,29 +612,16 @@ void BuildControlsPage(ui::PageBuilder& builder, ui::MenuContext& context)
         return;
     }
     OverlayState& ov = *context.overlay;
-    builder.Group("Bindings & Wheel", "group:bindings_wheel");
+    LinkWithModifiedSummary(builder, context, "controls.touch");
     LinkIfVisible(builder, context, "controls.gamepad");
     LinkIfVisible(builder, context, "controls.keyboard");
     LinkWithModifiedSummary(builder, context, "controls.radial");
     LinkIfVisible(builder, context, "controls.sticks", {},
                   [ov_ptr = context.overlay] { return SticksModifiedSummary(ov_ptr); });
-    if (context.conditions.touch_first)
-    {
-        LinkWithModifiedSummary(builder, context, "controls.touch");
-    }
-    builder.EndGroup();
-    builder.Group("Prompts & Input", "group:prompts_input");
-    (void)builder.Setting("gameplay.glyph_style");
-    (void)builder.Setting("gameplay.turbo_confirm");
-    builder.EndGroup();
-    builder.Group("Rumble & Feedback", "group:rumble_feedback");
-    (void)builder.Setting("feedback.preset");
-    (void)builder.Setting("gameplay.vibration_strength");
-    (void)builder.Setting("gameplay.vibration_combat");
-    (void)builder.Setting("gameplay.vibration_field");
-    (void)builder.Setting("gameplay.vibration_ui");
-    (void)builder.Setting("gameplay.screen_shake");
-    (void)builder.Setting("feedback.audio_ducking");
+    builder.Settings({"gameplay.glyph_style", "gameplay.turbo_confirm", "feedback.preset",
+                      "gameplay.vibration_strength", "gameplay.vibration_combat",
+                      "gameplay.vibration_field", "gameplay.vibration_ui", "gameplay.screen_shake",
+                      "feedback.audio_ducking"});
     if (ov.cfg.host.test_feedback)
     {
         ui::Row test_row = ui::Action(
@@ -734,7 +630,6 @@ void BuildControlsPage(ui::PageBuilder& builder, ui::MenuContext& context)
         test_row.id = "action:test_vibration";
         builder.Add(std::move(test_row));
     }
-    builder.EndGroup();
     builder.FlushAdvanced();
     ui::Row reset = LocalizeAction(ov.localization, "action.reset_controls",
                                    ui::Action(
@@ -811,12 +706,16 @@ struct ExperimentalSection
     std::vector<const SettingSpec*> specs;
 };
 
-std::vector<ExperimentalSection> GroupExperimentalSections()
+std::vector<ExperimentalSection> GroupExperimentalSections(const ui::MenuContext& context)
 {
     const std::vector<const SettingSpec*> specs = GroupSpecs("display.atmosphere");
     std::vector<ExperimentalSection> groups;
     for (const SettingSpec* spec : specs)
     {
+        if (!SettingVisibleInGroup(*spec, "display.atmosphere", context))
+        {
+            continue;
+        }
         auto it = std::ranges::find(groups, spec->menu_section, &ExperimentalSection::name);
         if (it == groups.end())
         {
@@ -913,7 +812,7 @@ namespace
 void AppendExperimentalGroup(ui::PageBuilder& builder, ui::MenuContext& context,
                              const ExperimentalSection& group)
 {
-    if (!IsCollapsibleExperimentalSection(group.name))
+    if (context.modified_only || !IsCollapsibleExperimentalSection(group.name))
     {
         for (const SettingSpec* spec : group.specs)
         {
@@ -921,8 +820,7 @@ void AppendExperimentalGroup(ui::PageBuilder& builder, ui::MenuContext& context,
         }
         return;
     }
-    static constexpr std::array<std::string_view, 1> kDefaultOpenSections = {"Lighting & Shadows"};
-    const bool default_open = std::ranges::contains(kDefaultOpenSections, group.name);
+    constexpr bool default_open = false;
     const std::string key = "display.atmosphere:section:" + std::string(group.name);
     const bool open =
         context.expander_open ? context.expander_open(key, default_open) : default_open;
@@ -1060,20 +958,24 @@ void AddBurst(PageBuilder& builder, MenuContext& context, bool spell)
 
 void BuildVisualFxPage(PageBuilder& builder, MenuContext& context)
 {
-    AddBurst(builder, context, true);
     BuildSchemaPage(builder, context, "display.fx", "Visual FX");
+    AddBurst(builder, context, true);
 }
 
 void BuildExperimentalPage(ui::PageBuilder& builder, ui::MenuContext& context)
 {
-    AddBurst(builder, context, false);
-    for (const ExperimentalSection& group : GroupExperimentalSections())
+    for (const ExperimentalSection& group : GroupExperimentalSections(context))
     {
         AppendExperimentalGroup(builder, context, group);
     }
     builder.FlushAdvanced();
+    LinkIfVisible(builder, context, "display.fx");
+    AddBurst(builder, context, false);
     AddResetSectionRow(builder, context, "display.atmosphere", "Atmosphere");
-    AppendGpuCapabilityRow(builder);
+    if (context.settings && context.settings->developer_mode)
+    {
+        AppendGpuCapabilityRow(builder);
+    }
     builder.ModifiedFilter();
 }
 
@@ -1152,18 +1054,9 @@ void BuildPartyToolsPage(ui::PageBuilder& builder, ui::MenuContext& context)
     {
         return;
     }
-    if (HasPartyEditor(*context.overlay))
-    {
-        builder.Group("Editor", "group:party_editor");
-        LinkIfVisible(builder, context, "gameplay.party_editor");
-        builder.EndGroup();
-    }
-    builder.Group("Party & Progression", "group:party_progression");
+    LinkIfVisible(builder, context, "gameplay.party_editor");
     (void)builder.Setting("cheats.party_change_anywhere");
-    builder.EndGroup();
-    builder.Group("Level Lock", "group:level_lock");
     BuildCheatsLevelLockPage(builder, context);
-    builder.EndGroup();
     if (HasGameSession(*context.overlay))
     {
         builder.Group("Quick Party Actions", "group:party_actions");
@@ -1232,7 +1125,8 @@ void AddTab(ui::PageRegistry& registry, std::string id, std::string label_key, s
     });
 }
 
-void AddRootPage(ui::PageRegistry& registry, std::string id, std::string title, PageBuildFn build)
+void AddRootPage(ui::PageRegistry& registry, std::string id, std::string title, PageBuildFn build,
+                 bool advanced = false)
 {
     const std::string tab_id = id;
     registry.AddPage(ui::PageSpec{
@@ -1241,6 +1135,7 @@ void AddRootPage(ui::PageRegistry& registry, std::string id, std::string title, 
         .title = std::move(title),
         .layout = ui::PageLayoutKind::List,
         .order = kMenuOrderRoot,
+        .advanced_disclosure = advanced,
         .build = build,
     });
 }
@@ -1314,7 +1209,9 @@ void RegisterGameplayBalancePages(ui::PageRegistry& registry)
         .id = "gameplay.balance",
         .tab_id = "gameplay",
         .parent_id = "gameplay",
+        .label_key = "submenu.balance.label",
         .title = "Balance & Scaling",
+        .help_key = "submenu.balance.help",
         .help = "Scaling preset, curve, Dragon Trial difficulty, and focused tuning submenus.",
         .layout = ui::PageLayoutKind::List,
         .order = kMenuOrderThird,
@@ -1332,25 +1229,29 @@ void RegisterGameplayBalancePages(ui::PageRegistry& registry)
             builder.ModifiedFilter();
         },
     });
-    registry.AddPage(SchemaPage(
-        "gameplay.balance.stats", "gameplay", "gameplay.balance", "", "Stat & Combat Formulas", "",
-        "Magic, healing, skill, crit, turn speed and battle regen scaling.", kMenuOrderFirst, true,
-        GroupVisible("gameplay.balance.stats", true)));
-    registry.AddPage(SchemaPage(
-        "gameplay.balance.enemies", "gameplay", "gameplay.balance", "", "Encounters & Bosses", "",
-        "Experimental area level bands, boss scaling modes and enemy packs.", kMenuOrderSecond,
-        true, GroupVisible("gameplay.balance.enemies", true)));
-    registry.AddPage(SchemaPage(
-        "gameplay.balance.survival", "gameplay", "gameplay.balance", "", "Survival, AP & RNG", "",
-        "Post-battle recovery, AP costs, damage caps, escape and RNG.", kMenuOrderThird, true,
-        GroupVisible("gameplay.balance.survival", true)));
+    registry.AddPage(
+        SchemaPage("gameplay.balance.stats", "gameplay", "gameplay.balance", "submenu.stats.label",
+                   "Stat & Combat Formulas", "submenu.stats.help",
+                   "Magic, healing, skill, crit, turn speed and battle regen scaling.",
+                   kMenuOrderFirst, true, GroupVisible("gameplay.balance.stats", true)));
+    registry.AddPage(
+        SchemaPage("gameplay.balance.enemies", "gameplay", "gameplay.balance",
+                   "submenu.enemies.label", "Encounters & Bosses", "submenu.enemies.help",
+                   "Experimental area level bands, boss scaling modes and enemy packs.",
+                   kMenuOrderSecond, true, GroupVisible("gameplay.balance.enemies", true)));
+    registry.AddPage(
+        SchemaPage("gameplay.balance.survival", "gameplay", "gameplay.balance",
+                   "submenu.survival.label", "Survival, AP & RNG", "submenu.survival.help",
+                   "Post-battle recovery, AP costs, damage caps, escape and RNG.", kMenuOrderThird,
+                   true, GroupVisible("gameplay.balance.survival", true)));
 }
 
 void RegisterGameplayPages(ui::PageRegistry& registry)
 {
     AddRootPage(registry, "gameplay", "Gameplay", BuildGameplayPage);
     registry.AddPage(
-        SchemaPage("gameplay.pacing", "gameplay", "gameplay", "", "Pacing & QoL", "",
+        SchemaPage("gameplay.pacing", "gameplay", "gameplay", "submenu.pacing.label",
+                   "Pacing & QoL", "submenu.pacing.help",
                    "Fast-forward, loading, movement, startup and optional retail bug fixes.",
                    kMenuOrderFirst, true, GroupVisible("gameplay.pacing", true)));
     registry.AddPage(
@@ -1363,8 +1264,8 @@ void RegisterGameplayPages(ui::PageRegistry& registry)
                               HasVisibleSettingsForGroup("gameplay.recovery", context);
                    }));
     RegisterGameplayBalancePages(registry);
-    registry.AddPage(SchemaPage("gameplay.rewards", "gameplay", "gameplay", "",
-                                "Rewards, Skills & World", "",
+    registry.AddPage(SchemaPage("gameplay.rewards", "gameplay", "gameplay", "submenu.rewards.label",
+                                "Rewards, Skills & World", "submenu.rewards.help",
                                 "EXP, Zenny, drops, skills, Masters, encounters, shops and "
                                 "minigames.",
                                 kMenuOrderFourth, true, GroupVisible("gameplay.rewards", true)));
@@ -1372,7 +1273,9 @@ void RegisterGameplayPages(ui::PageRegistry& registry)
         .id = "gameplay.party_tools",
         .tab_id = "gameplay",
         .parent_id = "gameplay",
+        .label_key = "submenu.party_tools.label",
         .title = "Party Tools",
+        .help_key = "submenu.party_tools.help",
         .help = "Per-character level locks, quick party restore and currency tools.",
         .layout = ui::PageLayoutKind::List,
         .order = kMenuOrderFifth,
@@ -1383,7 +1286,7 @@ void RegisterGameplayPages(ui::PageRegistry& registry)
     registry.AddPage(ui::PageSpec{
         .id = "gameplay.party_editor",
         .tab_id = "gameplay",
-        .parent_id = "gameplay",
+        .parent_id = "gameplay.party_tools",
         .label_key = "submenu.party_editor.label",
         .title = "Party Editor",
         .help_key = "submenu.party_editor.help",
@@ -1398,31 +1301,12 @@ void RegisterGameplayPages(ui::PageRegistry& registry)
 
 void BuildRenderingPage(ui::PageBuilder& builder, ui::MenuContext& context)
 {
-    const std::vector<const SettingSpec*> specs = GroupSpecs("display.rendering");
-    std::string_view current_section;
-    for (const SettingSpec* spec : specs)
-    {
-        if (spec->menu_section != current_section)
-        {
-            builder.EndGroup();
-            current_section = spec->menu_section;
-            if (!current_section.empty())
-            {
-                builder.Group(std::string(current_section),
-                              "group:display.rendering:" + std::string(current_section));
-            }
-        }
-        (void)builder.Setting(spec->id);
-    }
-    builder.EndGroup();
-    builder.FlushAdvanced();
-    AddResetSectionRow(builder, context, "display.rendering", "Rendering & Anti-Aliasing");
-    builder.ModifiedFilter();
+    BuildSchemaPage(builder, context, "display.rendering", "Rendering & Anti-Aliasing");
 }
 
 void RegisterDisplayPages(ui::PageRegistry& registry)
 {
-    AddRootPage(registry, "display", "Display", BuildDisplayPage);
+    AddRootPage(registry, "display", "Display", BuildDisplayPage, true);
     registry.AddPage(ui::PageSpec{
         .id = "display.rendering",
         .tab_id = "display",
@@ -1454,11 +1338,14 @@ void RegisterDisplayPages(ui::PageRegistry& registry)
     registry.AddPage(ui::PageSpec{
         .id = "display.fx",
         .tab_id = "display",
-        .parent_id = "display",
+        .parent_id = "display.atmosphere",
+        .label_key = "submenu.fx.label",
         .title = "Visual FX",
+        .help_key = "submenu.fx.help",
         .help = "Preview spell bursts, combat particles and auras.",
         .layout = ui::PageLayoutKind::List,
         .order = kMenuOrderThird,
+        .advanced_disclosure = true,
         .visible = GroupVisible("display.fx", false),
         .build = BuildVisualFxPage,
     });
@@ -1535,7 +1422,8 @@ void RegisterControlsPages(ui::PageRegistry& registry)
         .advanced_disclosure = true,
         .build = BuildControlsPage,
     });
-    registry.AddPage(SchemaPage("controls.touch", "controls", "controls", "", "Touch Controls", "",
+    registry.AddPage(SchemaPage("controls.touch", "controls", "controls", "submenu.touch.label",
+                                "Touch Controls", "submenu.touch.help",
                                 "Customize virtual touch gamepad layout, stick, and haptics.",
                                 kMenuOrderFifth, false, [](const ui::MenuContext& context)
                                 { return context.conditions.touch_first; }));
@@ -1567,7 +1455,9 @@ void RegisterSystemModPages(ui::PageRegistry& registry)
         .id = "system.accessibility",
         .tab_id = "system",
         .parent_id = "system",
+        .label_key = "submenu.accessibility.label",
         .title = "Accessibility Presets",
+        .help_key = "submenu.accessibility.help",
         .help = "Vision, hearing and motor presets with links to accessibility settings.",
         .layout = ui::PageLayoutKind::List,
         .order = kMenuOrderAccessibility,
@@ -1611,7 +1501,9 @@ void RegisterSystemLanguagePages(ui::PageRegistry& registry)
         .id = "system.languages",
         .tab_id = "system",
         .parent_id = "system",
+        .label_key = "submenu.languages.label",
         .title = "Language & Packs",
+        .help_key = "submenu.languages.help",
         .help = "Choose the menu language and see installed language pack information.",
         .layout = ui::PageLayoutKind::List,
         .order = kMenuOrderSecond,
@@ -1622,7 +1514,9 @@ void RegisterSystemLanguagePages(ui::PageRegistry& registry)
         .id = "system.guides",
         .tab_id = "system",
         .parent_id = "system",
+        .label_key = "submenu.guides.label",
         .title = "Guides & Pocket Guide",
+        .help_key = "submenu.guides.help",
         .help = "Open the built-in BOF3 Pocket Codex and local guides reader.",
         .layout = ui::PageLayoutKind::List,
         .order = kMenuOrderGuides,
@@ -1643,7 +1537,9 @@ void RegisterUtilityPages(ui::PageRegistry& registry)
         .id = "system.developer",
         .tab_id = "system",
         .parent_id = "system",
+        .label_key = "submenu.developer.label",
         .title = "Developer",
+        .help_key = "submenu.developer.help",
         .help = "Debug rendering, audio output and developer tools.",
         .layout = ui::PageLayoutKind::List,
         .order = kMenuOrderFourth,
@@ -1767,8 +1663,9 @@ ui::MenuContext MakeNavigationContext(OverlayState& ov, Settings& fallback)
     context.conditions.dragon_trial_mode = dmode == runtime::kDifficultyModeDragonTrial;
     context.conditions.enemy_level_mode = dmode == runtime::kDifficultyModeEnemyLevel;
     context.conditions.difficulty_scaling_active = dmode != runtime::kDifficultyModeOff;
-    context.conditions.touch_first =
-        platform::input::IsTouchFirstPlatform() || ov.cfg.host.initial_surface == "controls.touch";
+    context.conditions.touch_first = platform::input::IsTouchFirstPlatform() ||
+                                     ov.cfg.host.initial_surface == "controls.touch" ||
+                                     (ov.cfg.host.input && ov.cfg.host.input->TouchPad());
     return context;
 }
 

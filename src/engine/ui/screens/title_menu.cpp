@@ -220,11 +220,11 @@ void DrawLocalizedTitle(const ui::Canvas& canvas, ui::Vec2 pos, ui::Vec2 label_s
                         std::string_view label, float brightness, float opacity, float scale_y)
 {
     constexpr std::array kBands = {
-        ui::Color4{0.88F, 0.92F, 0.96F, 1.0F},
-        ui::Color4{0.45F, 0.77F, 0.88F, 1.0F},
-        ui::Color4{0.15F, 0.64F, 0.82F, 1.0F},
+        ui::Color4{0.92F, 0.92F, 0.92F, 1.0F},
+        ui::Color4{0.77F, 0.77F, 0.77F, 1.0F},
+        ui::Color4{0.64F, 0.64F, 0.64F, 1.0F},
     };
-    const ui::Color4 outline{0.02F, 0.06F, 0.10F, opacity};
+    const ui::Color4 outline{0.06F, 0.06F, 0.06F, opacity};
     canvas.Text({pos.x + scale_y, pos.y + scale_y}, font, ui::Color(outline), label, true, true);
     const float band = label_size.y / static_cast<float>(kBands.size());
     for (std::size_t i = 0; i < kBands.size(); ++i)

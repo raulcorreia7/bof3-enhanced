@@ -2,12 +2,12 @@
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item>
         <shape android:shape="rectangle">
-            <solid android:color="#FF0D1118" />
+            <solid android:color="@color/bg_splash" />
         </shape>
     </item>
     <item
         android:width="180dp"
         android:height="180dp"
-        android:drawable="@drawable/splash_emblem"
+        android:drawable="@drawable/ic_launcher_fg"
         android:gravity="center" />
 </layer-list>

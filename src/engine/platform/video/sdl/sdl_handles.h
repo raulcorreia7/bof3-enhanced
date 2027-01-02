@@ -489,6 +489,9 @@ struct SpriteDraw
     psx::SpriteCell parent{};
     psx::SpriteFade fade{};
     bool indexed = false;
+    std::uint64_t owner = 0;
+
+    void BindOwner(bool semi, bool quad) noexcept;
 };
 
 struct BatchDrawRun
@@ -543,6 +546,7 @@ struct TexScaleKey
     std::uint8_t algo = 0U;
     std::uint16_t item_key = 0U;
     psx::HiddenSlots hidden{};
+    bool pose = false;
 
     [[nodiscard]] bool operator==(const TexScaleKey&) const noexcept = default;
 };
@@ -586,6 +590,7 @@ struct BatchTexRun
     std::span<const std::uint32_t> emission{};
     bool generated = false;
     bool sprite = false;
+    bool pose = false;
     SDL_GPUTexture* parent_emission = nullptr;
 };
 
@@ -766,6 +771,8 @@ struct GPUVertex
     std::int16_t y = 0;
     std::int16_t u = 0;
     std::int16_t v = 0;
+    std::int16_t pose_u = -1;
+    std::int16_t pose_v = -1;
     std::uint16_t clut = 0;
     std::uint16_t tpage = 0;
     std::uint8_t r = 0;

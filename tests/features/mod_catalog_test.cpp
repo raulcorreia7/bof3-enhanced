@@ -9,6 +9,7 @@
   #include "engine/settings/options.h"
 #endif
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdio>
@@ -120,7 +121,7 @@ bool PrecedencePacks()
            mods[1].name == "ZIP Wins" && mods[1].theme == "color = 10";
 }
 
-bool CustomData()
+bool PackedData()
 {
     runtime::AssetSource assets;
     if (assets.Mount("invalid/unsafe/mod.zip") ||
@@ -136,16 +137,17 @@ bool CustomData()
     const auto pack = modding::ReadModFile("data-packs/packed.zip");
     constexpr std::size_t kTailOffset = 65UZ * 1024 * 1024;
     std::array<std::byte, 3> tail{};
-    if (!pack || pack->scripts.size() != 130U ||
-        modding::ListPackAssets(*pack, "extras/").size() != 65537U ||
-        modding::ReadPackAssetAt(*pack, "large.bin", kTailOffset, tail) != tail.size() ||
-        std::string_view(reinterpret_cast<const char*>(tail.data()), tail.size()) != "end" ||
-        modding::ReadPackAsset(*pack, "large.bin", 1U) ||
-        modding::ReadPackAsset(*pack, "../outside"))
-    {
-        return false;
-    }
+    return pack && pack->scripts.size() == 130U &&
+           modding::ListPackAssets(*pack, "extras/").size() == 65537U &&
+           modding::ReadPackAssetAt(*pack, "large.bin", kTailOffset, tail) == tail.size() &&
+           std::string_view(reinterpret_cast<const char*>(tail.data()), tail.size()) == "end" &&
+           !modding::ReadPackAsset(*pack, "large.bin", 1U) &&
+           !modding::ReadPackAsset(*pack, "../outside");
+}
+
 #ifdef ENGINE_MOD_MANAGER
+bool ModStorage()
+{
     runtime::Options options;
     options.mods_dir = "data-packs";
     options.mod_ids = {"packed", "loose"};
@@ -163,11 +165,22 @@ bool CustomData()
     bridge.bind = [](modding::IModRuntime*) { return true; };
     modding::ScriptSession session(bridge);
     session.Load(manager, 1U);
-    return session.LoadedMods().size() == 2U;
-#else
-    return true;
-#endif
+    const auto saved = session.SerializeModStorage();
+    const auto commands = session.ConsoleCommands();
+    if (session.LoadedMods().size() != 2U || commands.size() != 1U ||
+        commands.front().first != "probe" ||
+        session.ExecuteConsoleCommand("probe", "changed") != "1/0/saved" ||
+        !session.RestoreModStorage(saved) ||
+        session.ExecuteConsoleCommand("probe", "changed") != "1/1/saved")
+    {
+        return false;
+    }
+    auto invalid = saved;
+    std::ranges::replace(invalid, std::byte{'='}, std::byte{'!'});
+    return !session.RestoreModStorage(invalid) &&
+           session.ExecuteConsoleCommand("probe", "") == "1/1/changed";
 }
+#endif
 
 bool AllCandidates()
 {
@@ -180,11 +193,18 @@ namespace
 {
 int RunTest(int argc, char** argv)
 {
-    if (!CustomData())
+    if (!PackedData())
     {
         std::fputs("Pack-local data access failed\n", stderr);
         return 1;
     }
+#ifdef ENGINE_MOD_MANAGER
+    if (!ModStorage())
+    {
+        std::fputs("Mod storage restore failed\n", stderr);
+        return 1;
+    }
+#endif
     if (!IsolatedPacks() || !BundledPacks() || !TexturePacks() || !ExtraTexturePacks() ||
         !CompanionPacks() || !ScriptEntryPacks() || !PrecedencePacks() || !AllCandidates())
     {

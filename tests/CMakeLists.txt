@@ -25,7 +25,7 @@ set(_native_opts "$<TARGET_PROPERTY:bof3_native_bindings,COMPILE_OPTIONS>")
 set(_sdl OFF)
 if(ENHANCED_HAS_SDL AND BOF3_ENHANCED)
     set(_sdl ON)
-    format_rescan_group(_engine_psx_link psx psx_backend video_sdl host_io)
+    format_rescan_group(_engine_psx_link psx psx_backend video_sdl post_filters host_io)
 elseif(ENHANCED_BUILD_GAME)
     format_rescan_group(_engine_psx_link psx psx_backend)
 endif()
@@ -109,16 +109,12 @@ if(_sdl)
     bof3_add_suite(platform_suite)
     target_link_libraries(platform_suite PRIVATE ${_engine_psx_link} SDL3::SDL3)
     bof3_suite_add(
-        platform_suite gpu_conformance_core_test LABEL medium SKIP PROPS ENVIRONMENT_MODIFICATION "ASAN_OPTIONS=set:detect_leaks=0"
+        platform_suite gpu_conformance_core_test LABEL medium SKIP
         SOURCES console/gpu_conformance_test.cpp console/gpu_conformance_test_lighting.cpp console/gpu_conformance_test_post.cpp
         LIBS post_filters tex_upscale
     )
-    bof3_suite_add(
-        platform_suite gpu_conformance_lighting_test LABEL medium SKIP PROPS ENVIRONMENT_MODIFICATION "ASAN_OPTIONS=set:detect_leaks=0"
-    )
-    bof3_suite_add(
-        platform_suite gpu_conformance_post_test LABEL medium SKIP PROPS ENVIRONMENT_MODIFICATION "ASAN_OPTIONS=set:detect_leaks=0"
-    )
+    bof3_suite_add(platform_suite gpu_conformance_lighting_test LABEL medium SKIP)
+    bof3_suite_add(platform_suite gpu_conformance_post_test LABEL medium SKIP)
     if(TARGET video_sdl)
         set(_platform_cases platform/bundled_packs_test.cpp platform/weather_particles_test.cpp)
         if(TARGET psx_backend)

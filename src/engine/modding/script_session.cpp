@@ -431,7 +431,7 @@ struct ScriptSession::Impl final : public modding::IModActions
     modding::ModScriptRuntime m_runtime;
     std::unique_ptr<modding::Vm> m_repl_vm;
     std::filesystem::path m_storage_dir;
-    std::map<std::string, std::string, std::less<>> m_slot_storage;
+    ModScriptRuntime::Storage m_slot_storage;
     bool m_has_slot_storage = false;
     bool m_needs_full_reload = false;
     std::map<std::string, PackAssetSource, std::less<>> m_pack_assets;
@@ -627,20 +627,8 @@ void AppendBytes(std::vector<std::byte>& out, std::string_view text)
 
 std::vector<std::byte> ScriptSession::Impl::SerializeModStorage() const
 {
-    std::map<std::string, std::string, std::less<>> entries;
-    for (const auto& info : m_runtime.LoadedMods())
-    {
-        const auto* vm = m_runtime.FindVm(info.id);
-        if (vm == nullptr)
-        {
-            continue;
-        }
-        std::string encoded = vm->SerializeStorage();
-        if (!encoded.empty())
-        {
-            entries.insert_or_assign(info.id, std::move(encoded));
-        }
-    }
+    ModScriptRuntime::Storage entries;
+    m_runtime.CollectStorage(entries);
     // Slot storage v1 uses 32-bit entry counts and string lengths.
     if (!std::in_range<std::uint32_t>(entries.size()))
     {
@@ -681,7 +669,7 @@ bool ScriptSession::Impl::RestoreModStorage(std::span<const std::byte> blob)
     {
         return false;
     }
-    std::map<std::string, std::string, std::less<>> parsed;
+    ModScriptRuntime::Storage parsed;
     for (std::uint32_t i = 0U; i < count; ++i)
     {
         std::string id;
@@ -692,22 +680,15 @@ bool ScriptSession::Impl::RestoreModStorage(std::span<const std::byte> blob)
         }
         parsed.insert_or_assign(std::move(id), std::move(data));
     }
-    if (!reader.Empty())
+    if (!reader.Empty() || !m_runtime.RestoreStorage(parsed))
     {
         return false;
     }
     m_has_slot_storage = true;
     m_slot_storage = std::move(parsed);
-    for (const auto& info : m_runtime.LoadedMods())
+    if (!AssistsLocked())
     {
-        auto* vm = m_runtime.FindVm(info.id);
-        if (vm == nullptr)
-        {
-            continue;
-        }
-        const auto it = m_slot_storage.find(info.id);
-        (void)vm->RestoreStorage(it == m_slot_storage.end() ? std::string_view{}
-                                                            : std::string_view(it->second));
+        m_runtime.DispatchOnLoad();
     }
     return true;
 }
@@ -716,23 +697,7 @@ void ScriptSession::Impl::SaveStorage()
 {
     if (m_has_slot_storage)
     {
-        for (const auto& info : m_runtime.LoadedMods())
-        {
-            const auto* vm = m_runtime.FindVm(info.id);
-            if (vm == nullptr)
-            {
-                continue;
-            }
-            const std::string encoded = vm->SerializeStorage();
-            if (encoded.empty())
-            {
-                m_slot_storage.erase(info.id);
-            }
-            else
-            {
-                m_slot_storage.insert_or_assign(info.id, encoded);
-            }
-        }
+        m_runtime.CollectStorage(m_slot_storage);
         return;
     }
     if (m_storage_dir.empty())
@@ -968,12 +933,13 @@ void ScriptSession::Impl::Load(ModManager& manager, std::uint32_t seed)
     }
     MarkLoadedMods(manager, indices, next);
     m_runtime = std::move(next);
-    PublishText(manager);
     if (m_runtime.ModCount() != 0 && !m_bridge.bind(&m_runtime))
     {
         core::Log::Error("mods", "could not install game script callbacks");
         m_runtime.Clear();
     }
+    m_runtime.DispatchOnInit();
+    PublishText(manager);
 }
 
 void ScriptSession::Impl::Action(std::string_view id, std::size_t setting)
@@ -1756,6 +1722,10 @@ std::size_t ScriptSession::Impl::ParticlesCount() const
 std::optional<std::string> ScriptSession::Impl::ExecuteConsoleCommand(std::string_view name,
                                                                       std::string_view args)
 {
+    if (AssistsLocked())
+    {
+        return std::nullopt;
+    }
     const std::string lower = core::string::LowerAscii(name);
     for (const auto& cmd : m_console_cmds)
     {
@@ -1771,16 +1741,33 @@ std::optional<std::string> ScriptSession::Impl::ExecuteConsoleCommand(std::strin
         const auto res = vm->InvokeConsoleCommand(cmd.callback_id, args);
         return res ? *res : ("error: " + res.error());
     }
+    for (const auto& cmd : m_runtime.ListCommands())
+    {
+        if (core::string::EqualsIgnoreCaseAscii(cmd.name, name))
+        {
+            const auto res = m_runtime.ExecuteCommand(cmd.name, args);
+            return res ? *res : ("error: " + res.error());
+        }
+    }
     return std::nullopt;
 }
 
 std::vector<std::pair<std::string, std::string>> ScriptSession::Impl::ConsoleCommands() const
 {
     std::vector<std::pair<std::string, std::string>> out;
-    out.reserve(m_console_cmds.size());
+    if (AssistsLocked())
+    {
+        return {};
+    }
+    auto live = m_runtime.ListCommands();
+    out.reserve(m_console_cmds.size() + live.size());
     for (const auto& cmd : m_console_cmds)
     {
         out.emplace_back(cmd.name, cmd.help);
+    }
+    for (auto& cmd : live)
+    {
+        out.emplace_back(std::move(cmd.name), std::move(cmd.help));
     }
     return out;
 }

@@ -134,27 +134,50 @@ std::array<float, kVec4Count> ComputeLayerUvRect(const GPUContext& gpu,
     };
 }
 
+float ProjectionFocalPixels(const GPUContext& gpu, const PresentUbo& view) noexcept
+{
+    constexpr float kFieldFocal = 1000.0F;
+    const auto page = DisplayPageIndex(static_cast<int>(view.tex_h));
+    const float focal = gpu.present.pages[page].projection_focal;
+    return focal > 0.0F ? focal : kFieldFocal;
+}
+
+std::array<float, kVec4Count> BuildViewProjectionVec(const GPUContext& gpu, const PresentUbo& view,
+                                                     bool has_depth) noexcept
+{
+    const auto page_idx = DisplayPageIndex(static_cast<int>(view.tex_h));
+    const auto& page = gpu.present.pages[page_idx];
+    const float focal = ProjectionFocalPixels(gpu, view);
+    const int margin = (WideLogicalWidth() - kWideBaseWidth) / 2;
+    const float raw_cx = page.projection_valid ? page.projection_cx : 160.0F;
+    const float raw_cy = page.projection_valid ? page.projection_cy : 120.0F;
+    const LightViewAnchor principal = ProjectScreenToLightView(raw_cx, raw_cy, margin, view);
+    const bool valid_depth = has_depth && page.projection_valid;
+    return {principal.x, principal.y, focal, valid_depth ? 1.0F : 0.0F};
+}
+
+bool HasGlassFacets(const FieldEnvironment& field) noexcept
+{
+    const auto rules = std::span{field.emitter_rules}.first(
+        std::min<std::size_t>(field.emitter_rule_count, SCENE_MAX_EMITTER_RULES));
+    return std::ranges::any_of(rules,
+                               [](const SceneEmitterRule& rule)
+                               {
+                                   return rule.match[3] == SceneRuleChromaCrystal &&
+                                          (rule.extra[3] > 0.5F ||
+                                           (rule.match[2] & SceneRuleFlagGlassFacet) != 0);
+                               });
+}
+
 SDL_GPUTexture* ResolveFacetSurface(const GPUContext& gpu, std::size_t page, bool midpoint) noexcept
 {
     const auto& state = gpu.present.pages[page];
-    if (!state.light || !gpu.present.light_controls.modern_lighting ||
-        gpu.present.facet_gain <= 0.0F)
+    if (!state.light || !HasModernWorldLights(gpu.present.light_controls) ||
+        !HasGlassFacets(state.environment))
     {
         return nullptr;
     }
-    const auto& field = state.environment;
-    const auto rules = std::span{field.emitter_rules}.first(
-        std::min<std::size_t>(field.emitter_rule_count, SCENE_MAX_EMITTER_RULES));
-    const bool facets = std::ranges::any_of(
-        rules,
-        [](const SceneEmitterRule& rule)
-        {
-            return rule.match[3] == SceneRuleChromaCrystal &&
-                   (rule.extra[3] > 0.5F || (rule.match[2] & SceneRuleFlagGlassFacet) != 0);
-        });
-    return facets ? PostPass(midpoint ? PostSlot::SurfaceAuxMidpoint : PostSlot::SurfaceAux)
-                        .target.Get()
-                  : nullptr;
+    return PostPass(midpoint ? PostSlot::SurfaceAuxMidpoint : PostSlot::SurfaceAux).target.Get();
 }
 
 bool PackTailoredAura(const TailoredAuraPageData& auras, const BattleCombatantVisual& c,
@@ -175,7 +198,7 @@ bool PackTailoredAura(const TailoredAuraPageData& auras, const BattleCombatantVi
 FrameRenderContextUbo BuildFrameRenderContextUbo(const GPUContext& gpu,
                                                  const FieldEnvironment& field,
                                                  const LightView& view, float sun_phase,
-                                                 const RenderAtmosphereOverride& /*atmo*/,
+                                                 const RenderAtmosphereOverride& atmo,
                                                  int color_grade_mode, int time_variant) noexcept
 {
     FrameRenderContextUbo ctx = DefaultFrameRenderContext();
@@ -185,7 +208,7 @@ FrameRenderContextUbo BuildFrameRenderContextUbo(const GPUContext& gpu,
     const bool battle = IsBattleRegion(field.region);
     const bool world_map = field.region == SceneMap;
     const bool has_water =
-        present.field_effects.water_effects != 0 &&
+        ApplyBoolOverride(present.field_effects.water_effects, atmo.water_effects) != 0 &&
         (field.region == SceneWater || world_map || field.light_atlas == SceneAtlasSea ||
          field.light_atlas == SceneAtlasTidal || field.light_atlas == SceneAtlasFishing);
     const bool hdr_active = present.HdrActive();
@@ -218,17 +241,19 @@ FrameRenderContextUbo BuildFrameRenderContextUbo(const GPUContext& gpu,
     {
         sflags |= kSceneFlagHdrActive;
     }
-    if (lc.diorama_details || lc.modern_shadows)
+    if (lc.modern_shadows)
     {
         sflags |= kSceneFlagModernShadows;
     }
-    if (lc.diorama_details || lc.modern_lighting)
+    if (lc.modern_lighting)
     {
         sflags |= kSceneFlagModernLighting;
     }
-    if (lc.diorama_details)
+    sflags |= lc.diorama_details ? kSceneFlagDetails : 0U;
+    if (present.layer_isolation_debug == LayerIsolationDebugMode::Composite &&
+        HasGlassFacets(field))
     {
-        sflags |= kSceneFlagDetails;
+        sflags |= kSceneFlagGlassFacets;
     }
     ctx.sceneFlags = sflags;
     ctx.maxShadowReach = world_map ? 24.0F : 60.0F;
@@ -343,9 +368,8 @@ FrameRenderContextUbo BuildFrameRenderContextUbo(const GPUContext& gpu,
 
     ctx.lightingBudget = DefaultLightingBudget();
     ctx.lightingBudget.hdrHeadroom = SafeHdrHeadroom(present);
-    ctx.lightingBudget.shadowMaxOpacity = (lc.diorama_details || lc.modern_shadows)
-                                              ? (battle ? 0.74F : 0.82F)
-                                              : (battle ? 0.45F : 0.58F);
+    ctx.lightingBudget.shadowMaxOpacity =
+        lc.modern_shadows ? (battle ? 0.74F : 0.82F) : (battle ? 0.45F : 0.58F);
     const bool boss_battle = battle && (field.battle_visual_flags & SceneBattleVisBoss) != 0U;
     ctx.lightingBudget.giCeiling =
         boss_battle ? 0.16F : (battle ? 0.18F : (outdoor ? 0.45F : 0.75F));

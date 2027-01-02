@@ -315,37 +315,89 @@ void ModScriptRuntime::Tick(std::uint64_t tick)
     }
 }
 
-void ModScriptRuntime::DispatchOnInit()
+void ModScriptRuntime::CollectStorage(Storage& entries) const
+{
+    for (const auto& mod : m_mods)
+    {
+        if (!mod.vm)
+        {
+            continue;
+        }
+        auto data = mod.vm->SerializeStorage();
+        if (data.empty())
+        {
+            entries.erase(mod.id);
+        }
+        else
+        {
+            entries.insert_or_assign(mod.id, std::move(data));
+        }
+    }
+}
+
+bool ModScriptRuntime::RestoreStorage(const Storage& entries)
+{
+    std::vector<std::pair<Vm*, std::string>> previous;
+    previous.reserve(m_mods.size());
+    for (const auto& mod : m_mods)
+    {
+        if (!mod.vm)
+        {
+            continue;
+        }
+        previous.emplace_back(mod.vm.get(), mod.vm->SerializeStorage());
+        const auto it = entries.find(mod.id);
+        if (!mod.vm->RestoreStorage(it == entries.end() ? std::string_view{}
+                                                        : std::string_view(it->second)))
+        {
+            for (const auto& [target, storage] : previous)
+            {
+                (void)target->RestoreStorage(storage);
+            }
+            return false;
+        }
+    }
+    return true;
+}
+
+template <typename Invoke> void ModScriptRuntime::DispatchLifecycle(Invoke invoke)
 {
     for (LoadedMod& mod : m_mods)
     {
-        if (mod.vm && !mod.vm->Disabled())
+        if (!mod.vm || mod.vm->Disabled())
         {
-            (void)mod.vm->InvokeOnInit();
+            continue;
+        }
+        // The VM logs transaction errors. Free names if this call exhausts its failure budget.
+        if (!invoke(*mod.vm) && mod.vm->Disabled())
+        {
+            CleanupModRegistries(mod.id);
         }
     }
+}
+
+void ModScriptRuntime::DispatchOnInit()
+{
+    DispatchLifecycle([](Vm& vm) { return vm.InvokeOnInit(); });
 }
 
 void ModScriptRuntime::DispatchOnLoad()
 {
-    for (LoadedMod& mod : m_mods)
-    {
-        if (mod.vm && !mod.vm->Disabled())
-        {
-            (void)mod.vm->InvokeOnLoad();
-        }
-    }
+    DispatchLifecycle([](Vm& vm) { return vm.InvokeOnLoad(); });
 }
 
 void ModScriptRuntime::DispatchConfigurationChanged(const ConfigurationChangeEvent& event)
 {
-    for (LoadedMod& mod : m_mods)
+    DispatchLifecycle([&event](Vm& vm) { return vm.InvokeOnConfigurationChanged(event); });
+}
+
+std::expected<void, std::string> ModScriptRuntime::LoadedMod::RunControl() const
+{
+    if (!vm || control_source.empty())
     {
-        if (mod.vm && !mod.vm->Disabled())
-        {
-            (void)mod.vm->InvokeOnConfigurationChanged(event);
-        }
+        return {};
     }
+    return vm->RunStageChunk(id + "/control.luau", control_source, "control");
 }
 
 void ModScriptRuntime::SetReloadHostCallback(ReloadHostCallback callback)
@@ -368,14 +420,9 @@ std::expected<void, std::string> ModScriptRuntime::LiveReload(std::string_view i
         }
         it->vm->ClearLiveRegistrations();
         CleanupModRegistries(it->id);
-        if (!it->control_source.empty())
+        if (auto res = it->RunControl(); !res)
         {
-            if (auto res =
-                    it->vm->RunStageChunk(it->id + "/control.luau", it->control_source, "control");
-                !res)
-            {
-                return std::unexpected(std::move(res.error()));
-            }
+            return res;
         }
         RebuildDispatchTable();
         RebuildTableCache();
@@ -392,15 +439,9 @@ std::expected<void, std::string> ModScriptRuntime::LiveReload(std::string_view i
     }
     for (LoadedMod& mod : m_mods)
     {
-        if (!mod.vm || mod.control_source.empty())
+        if (auto res = mod.RunControl(); !res)
         {
-            continue;
-        }
-        if (auto res =
-                mod.vm->RunStageChunk(mod.id + "/control.luau", mod.control_source, "control");
-            !res)
-        {
-            return std::unexpected(std::move(res.error()));
+            return res;
         }
     }
     RebuildDispatchTable();
@@ -684,10 +725,10 @@ std::expected<void, std::string> ModScriptRuntime::ReloadMod(ModLoadRequest requ
             !loaded)
         {
             CleanupModRegistries(mod_id);
-            if (it->vm && !it->control_source.empty())
+            if (auto restored = it->RunControl(); !restored)
             {
-                (void)it->vm->RunStageChunk(mod_id + "/control.luau", it->control_source,
-                                            "control");
+                return std::unexpected(
+                    std::format("{} (rollback failed: {})", loaded.error(), restored.error()));
             }
             return std::unexpected(std::move(loaded.error()));
         }

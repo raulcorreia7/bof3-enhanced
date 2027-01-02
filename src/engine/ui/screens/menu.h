@@ -215,6 +215,7 @@ struct Model
     std::function<void()> open_search;
     bool apply_changes_on_action = true;
     bool capturing_binding = false;
+    bool touch_first = false;
 
     [[nodiscard]] bool IsGridPage() const noexcept
     {
@@ -336,6 +337,7 @@ struct MenuState
         bool in_subpage = false;
         bool dialog = false;
         bool game_style = false;
+        bool touch_first = false;
         bool game_skin = false;
         UIFontMode ui_font = UIFontMode::Game;
         bool has_emblem = false;
@@ -616,6 +618,7 @@ struct Mouse
     bool right_clicked = false;
     float wheel = 0.0F;
     Vec2 press_pos{-1.0F, -1.0F};
+    float touch_scroll = 0.0F;
 
     [[nodiscard]] bool ClickedIn(const Rect& r) const noexcept
     {
@@ -657,6 +660,7 @@ struct Layout
     Rect focused_rect{};
     float font = 16.0F;
     float row_scale = 1.0F;
+    float touch_target = 0.0F;
     float content_h = 0.0F;
     float value_col_w = 0.0F;
     float slider_track_w = 0.0F;

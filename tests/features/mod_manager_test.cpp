@@ -114,16 +114,40 @@ bool Changed()
 
 bool MergedLanguages()
 {
-    Harness h;
-    if (!h.Open("language-root", "language-config"))
+    ui::Localization text;
+    const auto open = [&](Harness& h, std::string_view label)
     {
-        return false;
+        h.manager.SetLocalization(text.Layers());
+        return h.Open("language-root", "language-config") &&
+               text.Text("tab.game.label", "Game") == label;
+    };
+    {
+        Harness h;
+        h.options.lang = "fr-CA";
+        if (!open(h, "Jeu"))
+        {
+            return false;
+        }
+        const auto names = h.manager.Languages();
+        const auto german = std::ranges::find(names, "German (updated)");
+        if (names.size() != 4U || names[0] != "Auto" || names[1] != "English" ||
+            german == names.end() || std::ranges::find(names, "French") == names.end() ||
+            !h.manager.SelectLanguage(static_cast<int>(german - names.begin())))
+        {
+            return false;
+        }
     }
-    const auto names = h.manager.Languages();
-    return names.size() == 4U && names[0] == "Auto" && names[1] == "English" &&
-           std::ranges::find(names, "German (updated)") != names.end() &&
-           std::ranges::find(names, "French") != names.end() &&
-           std::ranges::find(names, "German") == names.end();
+    {
+        Harness replay;
+        replay.options.headless = true;
+        replay.options.lang = "fr-CA";
+        if (!open(replay, "Jeu"))
+        {
+            return false;
+        }
+    }
+    Harness restart;
+    return open(restart, "Spiel");
 }
 
 bool Localized()

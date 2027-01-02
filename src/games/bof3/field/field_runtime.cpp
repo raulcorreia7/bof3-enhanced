@@ -405,25 +405,47 @@ struct OutlineOrigin
 
 // Shorter stances expose only the outer part of the same rib. An adjacent
 // membrane can supply the inner part of a run without drawing it twice.
-template <std::size_t Covered = 0, std::size_t Rows>
-consteval auto Outline(OutlineOrigin origin, const OutlineRow (&bounds)[Rows],
-                       psx::SpriteCell membrane = {})
+template <std::size_t Covered = 0, psx::SpriteCell Membrane = psx::SpriteCell{}, std::size_t Rows>
+consteval auto Outline(OutlineOrigin origin, const OutlineRow (&bounds)[Rows])
 {
     static_assert(Covered < Rows);
-    std::array<psx::SpriteCell, Rows - Covered> result{};
-    for (std::size_t i = 0; i < result.size(); ++i)
+
+    // Each intersected row can split once, retaining the donor on both sides.
+    struct Runs
     {
-        const auto [left, right, bend, depth] = bounds[i + Covered];
-        const int y = origin.y - static_cast<int>(i);
-        const int skip = y >= membrane.y && y < membrane.y + membrane.h
-                             ? std::max(0, membrane.x + membrane.w - origin.x - left)
-                             : 0;
-        result[i] = {static_cast<std::int16_t>(origin.x + left + skip),
-                     static_cast<std::int16_t>(y),
-                     static_cast<std::uint8_t>(origin.u + left + skip - bend),
-                     static_cast<std::uint8_t>(origin.v + depth),
-                     static_cast<std::uint8_t>(right - left + 1 - skip),
-                     1};
+        std::array<psx::SpriteCell, Rows - Covered + Membrane.h> cells{};
+        std::size_t count = 0;
+
+        constexpr auto Parts() const { return std::span(cells).first(count); }
+    } result;
+
+    for (std::size_t i = Covered; i < Rows; ++i)
+    {
+        const auto [left, right, bend, depth] = bounds[i];
+        const int y = origin.y - static_cast<int>(i - Covered);
+        const auto append = [&](int start, int end)
+        {
+            if (start < end)
+            {
+                result.cells[result.count++] = {static_cast<std::int16_t>(origin.x + start),
+                                                static_cast<std::int16_t>(y),
+                                                static_cast<std::uint8_t>(origin.u + start - bend),
+                                                static_cast<std::uint8_t>(origin.v + depth),
+                                                static_cast<std::uint8_t>(end - start),
+                                                1};
+            }
+        };
+        if constexpr (Membrane.h > 0)
+        {
+            if (y >= Membrane.y && y < Membrane.y + Membrane.h)
+            {
+                const int cut = Membrane.x - origin.x;
+                append(left, std::min(right + 1, cut));
+                append(std::max(left, cut + Membrane.w), right + 1);
+                continue;
+            }
+        }
+        append(left, right + 1);
     }
     return result;
 }
@@ -445,22 +467,21 @@ constexpr std::span<const SpriteContour> GuardianWings() noexcept
         {7, 16, 4, 16},  {8, 16, 5, 17},   {9, 17, 6, 18},   {10, 17, 7, 19},  {12, 18, 8, 20},
         {13, 18, 9, 21}, {14, 19, 10, 22}, {16, 19, 11, 23}, {18, 20, 12, 23}, {20, 20, 13, 23},
     };
-    static constexpr psx::SpriteCell kVeins[] = {{-23, 0, 216, 0, 27, 6}};
-    // Restore the 3-pixel upper-left ligament notch left of kVeins that Outline() skips.
-    static constexpr psx::SpriteCell kOpenLigament[] = {
-        {-25, 5, 21, 1, 2, 1},
-        {-24, 4, 22, 2, 1, 1},
-    };
-    static constexpr auto kCrest = Outline({0, 5, 46, 0}, kTipRows, kVeins[0]);
+    // Only the opaque core of the vein tile covers the tip. Its left padding is transparent.
+    static constexpr psx::SpriteCell kVeins[] = {{-15, 0, 224, 0, 19, 6}};
+    static constexpr auto kCrest = Outline<0, kVeins[0]>({0, 5, 46, 0}, kTipRows);
     static constexpr auto kRaised = Outline<4>({-6, -1, 46, 0}, kTipRows);
     static constexpr auto kBent = Outline<2>({5, -1, 46, 0}, kTipRows);
-    static constexpr OutlineRow kRimRows[] = {
-        {16, 24, 0, 0},  {16, 24, 0, 1},  {16, 23, 0, 2},  {16, 23, 0, 3},
-        {16, 22, 0, 4},  {16, 22, 0, 5},  {16, 21, 0, 6},  {16, 21, 0, 7},
-        {16, 20, 0, 8},  {16, 20, 0, 9},  {16, 19, 0, 10}, {16, 19, 0, 11},
-        {16, 18, 0, 12}, {16, 18, 0, 13}, {16, 17, 0, 11}, {16, 16, 0, 10},
+    // The raised pose exposes the outer rib intact. Follow its ink edge into
+    // the curl and let the moving lower rib own the join at the other end.
+    static constexpr psx::SpriteCell kRim[] = {
+        {16, -9, 204, 16, 2, 1}, {16, -8, 203, 16, 3, 1}, {16, -7, 202, 16, 4, 1},
+        {16, -6, 201, 16, 5, 1}, {16, -5, 200, 16, 8, 8}, {16, 3, 136, 120, 8, 2},
     };
-    static constexpr auto kRim = Outline({0, 6, 137, 120}, kRimRows);
+    static constexpr psx::SpriteCell kLowerRim[] = {{16, 5, 136, 120, 8, 2}};
+    static constexpr psx::SpriteCell kRibRoot[] = {{1, -1, 153, 121, 9, 2}};
+    // The last two shaded rows roll over the claw as it pivots under the rib.
+    static constexpr psx::SpriteCell kKnuckle[] = {{9, -1, 158, 134, 7, 2}};
     // The tattered edge follows the spar. Only the raised and bent stances
     // open a gap between the fringe and the inner membrane.
     static constexpr psx::SpriteCell kWeb[] = {
@@ -476,23 +497,27 @@ constexpr std::span<const SpriteContour> GuardianWings() noexcept
         {-3, -30, 4, 22, 5, 1},   {-2, -29, 1, 23, 4, 1},   {0, -28, 64, 0, 2, 1},
         {2, -27, 64, 1, 1, 1},
     };
-    // The far wing has its own moving hinge and a darker membrane.
+    // The far wing's raised stance exposes the full hinge across two
+    // contiguous tiles. Seat that same hinge on the open joint so both
+    // the spine and the trailing rib keep their original dark outlines.
+    static constexpr psx::SpriteCell kHinge[] = {{-3, -6, 0, 80, 48, 8}};
     static constexpr OutlineRow kSpineRows[] = {
-        {1, 41, -1, 0},  {2, 41, -1, 1},  {3, 40, 0, 2},   {4, 40, 0, 3},   {6, 39, 1, 4},
-        {8, 39, 2, 5},   {10, 38, 3, 6},  {13, 38, 3, 7},  {15, 37, 3, 6},  {17, 37, 4, 5},
-        {19, 36, 4, 4},  {21, 36, 4, 3},  {23, 35, 5, 2},  {24, 35, 5, 1},  {25, 34, 5, 0},
-        {26, 34, 6, 1},  {27, 34, 6, 2},  {28, 34, 7, 3},  {29, 34, 8, 4},  {30, 34, 9, 5},
-        {31, 34, 10, 6}, {32, 34, 11, 7}, {33, 35, 12, 7}, {34, 35, 13, 7}, {35, 35, 14, 7},
+        {7, 44, 0, 1},  {9, 43, 0, 2},  {11, 42, 0, 3}, {13, 42, 1, 4},  {15, 41, 1, 5},
+        {18, 40, 2, 6}, {20, 40, 2, 7}, {22, 39, 2, 6}, {24, 38, 3, 5},  {26, 38, 3, 4},
+        {27, 37, 3, 3}, {28, 37, 4, 2}, {29, 37, 4, 1}, {30, 37, 5, 0},  {31, 37, 6, 1},
+        {32, 37, 7, 2}, {33, 37, 8, 3}, {35, 38, 9, 4}, {37, 38, 10, 5}, {38, 38, 11, 6},
     };
-    static constexpr auto kSpine = Outline({0, -1, 4, 80}, kSpineRows);
-    static constexpr psx::SpriteCell kShoulder[] = {{30, 0, 74, 83, 12, 2}};
-    static constexpr psx::SpriteCell kRaisedShoulder[] = {{35, 0, 74, 83, 12, 2}};
-    static constexpr auto kRaisedSpine = Outline({5, -1, 4, 80}, kSpineRows);
+    static constexpr auto kSpine = Outline({kHinge[0].x, kHinge[0].y - 1, 0, 80}, kSpineRows);
+    static constexpr auto kRaisedSpine = Outline({0, -1, 0, 80}, kSpineRows);
     static constexpr SpriteJoint kFoldJoint{40, 0, 10};
     static constexpr SpriteJoint kWebJoint{104, 152, 0};
     static constexpr SpriteJoint kSpar{160, 0, 7};
     static constexpr SpriteJoint kWingBase{0, 0, 0};
     static constexpr SpriteJoint kOpenJoint{64, 16, 1};
+    static constexpr SpriteJoint kShortRib{120, 120, 5};
+    static constexpr SpriteJoint kLongRib{152, 120, 5};
+    static constexpr SpriteJoint kSplitRib{152, 120, 1};
+    static constexpr SpriteJoint kClaw{200, 120, 6};
     static constexpr SpriteJoint kRaisedJoint{192, 16, 0};
     static constexpr SpriteJoint kBackJoint{168, 64, 11};
     static constexpr SpriteJoint kRaisedBack{0, 80, 3};
@@ -501,22 +526,24 @@ constexpr std::span<const SpriteContour> GuardianWings() noexcept
     static constexpr SpriteContour kWings[] = {
         {kSpar, kSpur, {}, kFrontSide},
         {kSpar, kFringe, {}, kFrontSide},
-        {kOpenJoint, kCrest, {}, kFrontSide},
+        {kOpenJoint, kCrest.Parts(), {}, kFrontSide},
         {kOpenJoint, kRim, {}, kFrontSide},
         {kOpenJoint, kVeins, {}, kFrontSide},
-        {kOpenJoint, kOpenLigament, {}, kFrontSide},
-        {kRaisedJoint, kRaised, {}, kFrontSide},
-        {kFoldJoint, kBent, kWingBase, kFrontSide},
+        {kOpenJoint, kLowerRim, kShortRib, kFrontSide},
+        {kLongRib, kRibRoot, {}, kFrontSide},
+        {kSplitRib, kRibRoot, {}, kFrontSide},
+        {kClaw, kKnuckle, {}, kFrontSide},
+        {kRaisedJoint, kRaised.Parts(), {}, kFrontSide},
+        {kFoldJoint, kBent.Parts(), kWingBase, kFrontSide},
         {kWebJoint, kWeb, {}, kFrontSide},
-        {kBackJoint, kSpine, kRaisedBack, kBackSide},
-        {kBackJoint, kShoulder, kRaisedBack, kBackSide},
-        {kRaisedBack, kRaisedSpine, {}, kBackSide},
-        {kRaisedBack, kRaisedShoulder, {}, kBackSide},
+        {kBackJoint, kSpine.Parts(), kRaisedBack, kBackSide},
+        {kBackJoint, kHinge, kRaisedBack, kBackSide},
+        {kRaisedBack, kRaisedSpine.Parts(), {}, kBackSide},
     };
     // The open stance is the largest combination of simultaneous pieces.
-    static_assert(std::size(kSpur) + std::size(kFringe) + kCrest.size() + kRim.size() +
-                      std::size(kVeins) + std::size(kOpenLigament) + kSpine.size() +
-                      std::size(kShoulder) <=
+    static_assert(std::size(kSpur) + std::size(kFringe) + kCrest.count + std::size(kRim) +
+                      std::size(kVeins) + std::size(kLowerRim) + std::size(kRibRoot) +
+                      std::size(kKnuckle) + kSpine.count + std::size(kHinge) <=
                   psx::kMaxSpriteAttachments);
     return kWings;
 }

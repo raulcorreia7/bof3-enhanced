@@ -1,5 +1,4 @@
 #include "engine/core/build_info.h"
-#include "engine/core/feature_flags.h"
 #include "engine/core/log/log.h"
 #include "engine/core/log/log_core.h"
 #include "engine/core/math/math.h"
@@ -48,15 +47,17 @@ void AddLanguageRow(OverlayState& ov, ui::PageBuilder& builder)
         translated == kLabel ? std::string(kLabel) : std::format("{} / {}", kLabel, translated);
     const auto help = ov.localization.Text(
         "action.language.help",
-        "Choose the menu and game language. Story dialogue needs localization/ tables or a "
-        "regional disc import.");
+        "Choose the menu and game language. Story dialogue needs separate translation tables.");
     ui::Row row = ui::Choice(
         std::move(label), ov.cfg.host.languages, ov.cfg.host.language_index,
         [&ov](int index)
         {
             if (!ov.cfg.host.select_language(index))
             {
-                PushToast(ov, "Could not change language", ui::kDanger);
+                PushToast(ov,
+                          std::string(ov.localization.Text("menu.language.error",
+                                                           "Could not change language")),
+                          ui::kDanger);
             }
         },
         std::string(help));
@@ -401,7 +402,6 @@ void AppendDevLiveToolToggles(ui::PageBuilder& builder, OverlayState& ov)
 
 void BuildSystemPage(ui::PageBuilder& builder, ui::MenuContext& context)
 {
-    builder.Group("Accessibility & Guides", "group:accessibility_guides");
     LinkIfVisible(builder, context, "system.accessibility");
     LinkIfVisible(builder, context, "system.languages");
     BuildGuidesPage(builder, context);
@@ -413,8 +413,6 @@ void BuildSystemPage(ui::PageBuilder& builder, ui::MenuContext& context)
         search.id = "action:search";
         builder.Add(std::move(search));
     }
-    builder.EndGroup();
-    builder.Group("Mods & Community", "group:mods_community");
     const auto* ov = context.overlay;
     if (!context.conditions.mod_store || (ov && ov->cfg.mods.count && ov->cfg.mods.count() > 0U) ||
         (context.settings && context.settings->allow_native_mods))
@@ -423,12 +421,9 @@ void BuildSystemPage(ui::PageBuilder& builder, ui::MenuContext& context)
     }
     LinkIfVisible(builder, context, "system.mod_store");
     LinkIfVisible(builder, context, "system.achievements");
-    builder.EndGroup();
-    builder.Group(core::kUpdaterEnabled ? "Updates & Tools" : "Tools", "group:updates_tools");
     LinkWithModifiedSummary(builder, context, "system.updates");
     LinkWithModifiedSummary(builder, context, "system.diagnostics");
     LinkWithModifiedSummary(builder, context, "system.developer");
-    builder.EndGroup();
 }
 
 void BuildAccessibilityPage(ui::PageBuilder& builder, ui::MenuContext& context)
@@ -544,13 +539,14 @@ void BuildLanguagesPage(ui::PageBuilder& builder, ui::MenuContext& context)
     const bool game_text_active = ov.localization.ContainsPrefix("game.") ||
                                   ov.localization.ContainsPrefix("master.") ||
                                   ov.localization.ContainsPrefix("area.");
-    ui::Row game_status =
-        ui::Header(std::format("Game Text: {}", game_text_active ? "Active" : "Menu only"));
+    ui::Row game_status = ui::Header(
+        std::string(game_text_active
+                        ? ov.localization.Text("menu.language.active", "Game Text: Active")
+                        : ov.localization.Text("menu.language.menu_only", "Game Text: Menu only")));
     game_status.id = "languages.game_text_status";
-    game_status.help =
-        "Shows whether translated in-game tables ([game.*], [master], [area]) are active. "
-        "Place override tables under localization/ or import regional story dialogue with "
-        "tools/l10n_tool.py import.";
+    game_status.help = ov.localization.Text(
+        "menu.language.tables",
+        "Game text uses installed tables. Add your own translations in localization/.");
     builder.Add(std::move(game_status));
     builder.EndGroup();
 }

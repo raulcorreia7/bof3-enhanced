@@ -24,6 +24,9 @@ float4 main([[vk::location(0)]] float2 vUv : TEXCOORD0) : SV_Target0
     float4 c11 = SamplePaint(b, float2( halfStep.x,  halfStep.y));
 
     // Never interpolate two ownership codes into an unrelated third one.
-    float alpha = ContainsActor(float4(c00.a, c10.a, c01.a, c11.a)) ? kActorSample : 1.0;
+    float4 coverage = float4(c00.a, c10.a, c01.a, c11.a);
+    float alpha = ContainsActor(coverage) ? kActorSample : 1.0;
+    if (all(coverage < 0.0))
+        alpha = dot(coverage, float4(0.25));
     return float4(0.25 * (c00.rgb + c10.rgb + c01.rgb + c11.rgb), alpha);
 }

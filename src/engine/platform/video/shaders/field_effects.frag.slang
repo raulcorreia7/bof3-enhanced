@@ -4,6 +4,7 @@ import shader_noise;
 import depth_normals;
 import frame_context;
 import water_surface;
+import material_crystal_lava;
 import lighting_budget;
 
 struct FragmentInput
@@ -15,6 +16,7 @@ struct FragmentInput
 [[vk::binding(0, 2)]] Sampler2D scene;
 [[vk::binding(1, 2)]] Sampler2D mask;
 [[vk::binding(2, 2)]] Sampler2D texDepth;
+[[vk::binding(3, 2)]] Sampler2D texSurfaceAux;
 
 [[vk::binding(0, 3)]]
 cbuffer FieldUbo
@@ -132,18 +134,24 @@ float4 shadeField(FragmentInput input)
 
     // Never double-compose water when CompositeLighting already ran (bit 20 in flags).
     bool compositeRan = (flags & (1 << 20)) != 0;
-    float waterScale = !compositeRan && (flags & 64) != 0 && minNeighborA >= kGroundCoverage
-                           ? fxScale.z
-                           : 0.0;
+    // The mask carries explicit tidal sheets. Height-bounded water is resolved here
+    // because this pass owns the camera plane, even when lighting already ran.
+    bool tidalPlane = plane.z > 0.0 && projection.w > 0.0;
+    float waterScale =
+        (!compositeRan || tidalPlane) && (flags & 64) != 0 && minNeighborA >= kGroundCoverage
+            ? fxScale.z
+            : 0.0;
     bool fishing = (flags & (1 << 19)) != 0;
-    bool sheet = !compositeRan && ((region == 5 && (flags & 64) != 0) || region == 1);
+    // Translucent sheets share the spell tag and never enter the opaque water composite.
+    bool sheet = (flags & 64) != 0 && hasSceneWater(frameCtx.sceneFlags);
     if (sheet && fxScale.z > 0.0 && spellEmit && max3(tag.rgb) < 0.58 &&
         minNeighborA >= 252.5 / 255.0 && matchesSceneSample(result.a, false))
         base = translucentWater(p, maskToSrc, base, sunSin, fishing);
-    if (!compositeRan && ground && matchesSceneSample(result.a, false) &&
-        (waterScale > 0.0 || reflectParams.x > 0.001))
+    if (waterScale > 0.0 && ground && matchesSceneSample(result.a, false))
     {
-        float wCov = waterCoverage(p, base, result.a);
+        bool tagged = !compositeRan &&
+                      decodeSurfaceAux(loadMaskSurface(texSurfaceAux, maskRect, p), tag.rgb).isWater;
+        float wCov = tagged ? 1.0 : waterCoverage(p, base, result.a);
         if (isWorldMapScene(frameCtx.sceneFlags) && wCov > 0.01)
         {
             float n0 = evalWaterMask(fieldRgbAt(p + float2(3.0, 0.0), maskToSrc));
@@ -154,10 +162,11 @@ float4 shadeField(FragmentInput input)
         }
         if (wCov > 0.01)
         {
-            SurfaceSample wSurf = decodeLegacyMaskSample(tag, frameCtx.sceneFlags);
+            SurfaceSample wSurf =
+                decodeLegacyMaskSample(tag, (tagged || tidalPlane) ? kDrawFlagWaterSurface : 0u);
             CooperativeLightOut wOut = evalCooperativeWater(
-                srgbToLinear(base), wSurf, frameCtx, p, frameCtx.boatScrollUV.xy, 1.0, 0.25,
-                frameCtx.lightingBudget);
+                srgbToLinear(base), wSurf, frameCtx, p, frameCtx.boatScrollUV.xy, 1.0,
+                frameCtx.lightingBudget, waterScale);
             base = lerp(base, linearToSrgb(wOut.displayLinear), saturate(wCov));
             if (blendedMapSample(result.a))
                 visibility = max(visibility, smoothstep(0.04, 0.20, max3(base)));
@@ -321,11 +330,20 @@ float4 shadeField(FragmentInput input)
         else
             base = lerp(base, fogCol, clamp(fogAmt + dither, 0.0, 0.48));
     }
+    if (result.a >= 0.0 && (flags & (1 << 21)) != 0 && palette == 0)
+    {
+        float4 aux = loadMaskSurface(texSurfaceAux, maskRect, p);
+        if (decodeSurfaceAux(aux, tag.rgb).isGlassFacet)
+            base = shadeCrystalFacet(result.rgb, base);
+    }
     if (any(tintParams.rgb != float3(1.0, 1.0, 1.0)))
         base *= tintParams.rgb;
     float3 finalRgb =
         reflectParams.w > 0.5 ? max(base, float3(0.0, 0.0, 0.0)) : clamp(base, 0.0, 1.0);
-    result.rgb = lerp(result.rgb, finalRgb, visibility);
+    if (result.a < 0.0 && palette == 0)
+        result.a *= lerp(1.0, facetGain(result.rgb, finalRgb), visibility);
+    else
+        result.rgb = lerp(result.rgb, finalRgb, visibility);
     return result;
 }
 

@@ -36,15 +36,14 @@ jobs:
           prefix: nightly-asan-clang
       - name: Configure, build, and test under ASan and UBSan
         env:
-          ASAN_OPTIONS: halt_on_error=1:abort_on_error=1
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1:abort_on_error=1
           UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
         run: |
           mkdir -p build/qa
           cmake --preset linux-x64-asan -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DBOF3_GAME=ON -DBOF3_BUILD_DISC_TESTS=OFF
           cmake --build --preset linux-x64-asan
-          printf 'leak:SDL_LoadObject_REAL\nleak:_dl_catch_exception\nleak:call_init\nleak:ld-linux\n' > /tmp/lsan.supp
           set -o pipefail
-          LSAN_OPTIONS=suppressions=/tmp/lsan.supp ctest --preset linux-x64-asan -L "small|medium" --output-on-failure -j "$(nproc)" 2>&1 | tee build/qa/nightly-ctest.log
+          ctest --preset linux-x64-asan -L "small|medium" --output-on-failure -j "$(nproc)" 2>&1 | tee build/qa/nightly-ctest.log
       - name: Emit Tier 3 QA attestation
         if: always()
         run: |

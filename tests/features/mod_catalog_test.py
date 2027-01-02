@@ -481,6 +481,20 @@ for i = 1, 257 do mod.on("frame", function() end) end
         target = loose / name
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(body)
+    with (loose / "scripts/control.luau").open("a") as script:
+        script.write("""
+local initialized, loaded = 0, 0
+script.on_init(function()
+    initialized += 1
+    mod.storage.marker = "saved"
+end)
+script.on_load(function() loaded += 1 end)
+commands.add_command("probe", "Inspect storage", function(cmd)
+    local result = initialized .. "/" .. loaded .. "/" .. tostring(mod.storage.marker)
+    mod.storage.marker = cmd.parameter
+    return result
+end)
+""")
     (loose / "mod.toml").write_text(manifest.format("loose"))
     (directory / "outside").write_text("private")
     try:

@@ -178,11 +178,12 @@ void FillGamepadEvent(const SDL_Event& ev, HostEvent& out) noexcept
     }
 }
 
-constexpr std::array<std::pair<std::uint32_t, HostEventType>, 7> kSimpleEventTable{{
+constexpr std::array<std::pair<std::uint32_t, HostEventType>, 8> kSimpleEventTable{{
     {SDL_EVENT_QUIT, HostEventType::Quit},
     {SDL_EVENT_WINDOW_FOCUS_GAINED, HostEventType::WindowFocusGained},
     {SDL_EVENT_WINDOW_FOCUS_LOST, HostEventType::WindowFocusLost},
     {SDL_EVENT_WILL_ENTER_BACKGROUND, HostEventType::WillEnterBackground},
+    {SDL_EVENT_DID_ENTER_BACKGROUND, HostEventType::WillEnterBackground},
     {SDL_EVENT_DROP_BEGIN, HostEventType::DropBegin},
     {SDL_EVENT_DROP_POSITION, HostEventType::DropPosition},
     {SDL_EVENT_DROP_COMPLETE, HostEventType::DropComplete},

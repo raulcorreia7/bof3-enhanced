@@ -96,19 +96,13 @@ std::int64_t ClampWaitToPresentNs(std::int64_t wait_ns, bool idle_present,
     return to_present > 0 ? core::math::Min(wait_ns, to_present) : wait_ns;
 }
 
-SteadyTp AdvanceNextPresentTime(SteadyTp current, SteadyTp present_start,
-                                std::int64_t interval_ns) noexcept
+SteadyTp PresentSlot(SteadyTp deadline, SteadyTp now, std::int64_t interval_ns,
+                     bool interpolated) noexcept
 {
-    if (interval_ns <= 0)
-    {
-        return {};
-    }
-    const auto interval = std::chrono::nanoseconds(interval_ns);
-    if (current == SteadyTp{} || present_start >= current + interval)
-    {
-        return present_start + interval;
-    }
-    return current + interval;
+    // Use the same slot for simulation and presentation. Once closer to the
+    // next slot, do not squeeze a replay into the remainder of this one.
+    const auto tolerance = std::chrono::nanoseconds(interpolated ? interval_ns / 2 : interval_ns);
+    return deadline == SteadyTp{} || now >= deadline + tolerance ? now : deadline;
 }
 
 void SleepUntilNextWork(const PacedPlan& plan, SteadyTp present_end, SteadyTp next_present,
@@ -373,57 +367,46 @@ bool ShouldLockVsyncTick(bool driver_vsync, bool idle_present, unsigned speed, i
 std::int64_t DisplayCadence::Step(std::int64_t elapsed_ns, std::int64_t period_ns,
                                   std::int64_t vblank_ns, int half_ratio) noexcept
 {
-    // Bounded phase error distinguishes a late wake followed by an early one from
-    // a sustained refresh change. Allow a single bounded transient wake miss while
-    // locked before falling back to full 8-frame settling, and repay borrowed time
-    // whenever a sustained shift or unbounded spike breaks lock.
     constexpr unsigned kStableIntervals = 8U;
-    constexpr unsigned kTransientMissFlag = 1U << 31U;
-    const bool had_transient_miss = (m_settling & kTransientMissFlag) != 0U;
-    const unsigned settling = m_settling & ~kTransientMissFlag;
-    const std::int64_t transient_limit_ns =
-        std::max(kFramePresentToleranceNs, std::min(2 * kFramePresentToleranceNs, period_ns / 2));
-
     const auto corrected = elapsed_ns + m_phase_error_ns;
     m_phase_error_ns = corrected - period_ns;
-    if (std::abs(m_phase_error_ns) > kFramePresentToleranceNs)
+    if (m_settling != 0U)
     {
-        if (settling == 0U && !had_transient_miss &&
-            std::abs(m_phase_error_ns) <= transient_limit_ns)
-        {
-            m_settling = kTransientMissFlag;
-        }
-        else
-        {
-            const auto step = settling == 0U ? corrected : elapsed_ns;
-            m_phase_error_ns = 0;
-            m_remainder = 0;
-            m_settling = kStableIntervals;
-            return step;
-        }
-    }
-    else if (had_transient_miss)
-    {
-        m_settling = 0U;
-    }
-    else if (settling != 0U)
-    {
-        // During VRR, elapsed time is already accounted for. Reacquire only when
-        // the average period returns to the same skew allowed for harmonic lock.
-        const unsigned remaining = settling - 1U;
-        m_settling = remaining;
-        if (remaining == 0U)
+        // A slow simulation frame and a fast replay can still span exactly two
+        // refreshes. Measure the whole window before rejecting that cadence.
+        m_peak_jitter_ns = std::max(m_peak_jitter_ns, std::abs(elapsed_ns - period_ns));
+        if (--m_settling == 0U)
         {
             const auto tolerance = std::llround(static_cast<double>(period_ns) * kStableIntervals *
                                                 kVsyncLockSkewLimit);
             if (std::abs(m_phase_error_ns) > tolerance)
             {
                 m_settling = kStableIntervals;
+                m_peak_jitter_ns = 0;
             }
             m_phase_error_ns = 0;
         }
         return elapsed_ns;
     }
+
+    // Only borrow time for one refresh. A second miss repays the accumulated
+    // phase and returns to elapsed time, including on variable-rate displays.
+    const auto normal_limit =
+        std::max(kFramePresentToleranceNs, std::min(2 * kFramePresentToleranceNs, period_ns / 2));
+    constexpr int kMinSlotDivisor = 4;
+    const auto learned_limit = std::min(m_peak_jitter_ns, period_ns - period_ns / kMinSlotDivisor);
+    const auto limit = std::max(normal_limit, learned_limit);
+    const bool late_or_early = std::abs(m_phase_error_ns) > kFramePresentToleranceNs;
+    if (late_or_early && (m_transient_miss || std::abs(m_phase_error_ns) > limit))
+    {
+        m_transient_miss = false;
+        m_phase_error_ns = elapsed_ns - period_ns;
+        m_peak_jitter_ns = std::abs(m_phase_error_ns);
+        m_settling = kStableIntervals - 1U;
+        m_remainder = 0;
+        return std::max<std::int64_t>(0, corrected);
+    }
+    m_transient_miss = late_or_early;
     if (half_ratio == 0)
     {
         return period_ns;
@@ -605,7 +588,7 @@ PacedPlan PacedLoop::PlanCappedTick(PacedPlan out, unsigned speed, unsigned mult
     const double target_hz = vsync_mode ? display_hz : static_cast<double>(m_frame_limit);
     // When the host owns an interpolated display clock, sample the game at the upcoming
     // display deadline. Beginning simulation at that deadline would alternate long game
-    // frames with short interpolation frames. Late frames still use their real elapsed time.
+    // frames with short interpolation frames. Missed slots use their real elapsed time.
     const bool display_limits = driver_vsync && target_hz >= display_hz * kVsyncMatchRatio;
     const bool interpolate =
         high_rate_present &&
@@ -613,10 +596,14 @@ PacedPlan PacedLoop::PlanCappedTick(PacedPlan out, unsigned speed, unsigned mult
          target_hz > console_hz * core::clock::kIdleInterpolationRefreshMargin);
     const bool software_grid = !core::kPlatformWasm && !display_limits && high_rate_present &&
                                mult == 1U && target_hz >= console_hz;
-    if (software_grid && m_next_present_tp > out.sim_start)
+    if (software_grid)
     {
-        dt_ns += NsBetween(out.sim_start, m_next_present_tp);
-        m_prev_clock_tp = m_next_present_tp;
+        out.present_interval_ns =
+            interpolate ? std::llround(core::clock::FrameClock::kNsPerSecond / target_hz)
+                        : vblank_ns;
+        m_prev_clock_tp =
+            PresentSlot(m_next_present_tp, out.sim_start, out.present_interval_ns, interpolate);
+        dt_ns += NsBetween(out.sim_start, m_prev_clock_tp);
     }
 
     const bool sample_display =
@@ -654,9 +641,6 @@ PacedPlan PacedLoop::PlanCappedTick(PacedPlan out, unsigned speed, unsigned mult
         out.present = true;
         out.sampled_deadline = true;
         out.idle_present = interpolate;
-        out.present_interval_ns =
-            interpolate ? std::llround(core::clock::FrameClock::kNsPerSecond / target_hz)
-                        : vblank_ns;
     }
     else if (sample_display && out.vblanks == 0U)
     {
@@ -702,7 +686,10 @@ std::chrono::steady_clock::time_point PacedLoop::PresentFrame(gfx::IHostVideo& v
             ? plan.present_interval_ns
             : core::math::Max(plan.present_interval_ns, m_clock.VBlankDurationNs());
     const SteadyTp anchor = plan.driver_vsync ? present_end : present_start;
-    m_next_present_tp = AdvanceNextPresentTime(m_next_present_tp, anchor, pace_interval_ns);
+    const auto slot = PresentSlot(m_next_present_tp, anchor, pace_interval_ns,
+                                  plan.sampled_deadline && plan.idle_present);
+    m_next_present_tp =
+        pace_interval_ns > 0 ? slot + std::chrono::nanoseconds(pace_interval_ns) : SteadyTp{};
     return present_end;
 }
 

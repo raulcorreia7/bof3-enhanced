@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import os
 import re
@@ -11,6 +12,8 @@ import struct
 import sys
 import tomllib
 import zipfile
+from collections import Counter
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -27,11 +30,18 @@ HEX_LINE_RE = re.compile(r"^([0-9A-Fa-f]{4,6}):([0-9A-Fa-f]{32}|[0-9A-Fa-f]{64})
 PRINTF_SPEC_RE = re.compile(
     r"%([-+#0]*)(\*|\d+)?(?:\.(\*|\d+))?(hh|h|ll|l|j|z|t|L)?([diuoxXfFeEgGaAcspn])"
 )
-MASTER_NAME_RE = re.compile(r'"([^"]+)"')
-SETTING_SPEC_RE = re.compile(
-    r'\.id\s*=\s*"([a-z0-9._-]+)".*?\.label\s*=\s*"((?:[^"\\]|\\.)*)".*?\.help\s*=\s*"((?:[^"\\]|\\.)*)"',
-    re.DOTALL,
+CPP_STRING = r'"(?:[^"\\]|\\.)*"'
+CPP_TEXT = rf"((?:{CPP_STRING}\s*)+)"
+STRING_RE = re.compile(CPP_STRING)
+SETTING_ID_RE = re.compile(r'\.id\s*=\s*"([a-z0-9._-]+)"')
+SETTING_FIELD_RE = re.compile(rf"\.(label|help|menu_help)\s*=\s*{CPP_TEXT}")
+CHOICE_TABLE_RE = re.compile(r"array<ChoiceOption,\s*\d+>\s+(\w+)\s*=\s*\{\{(.*?)\}\};", re.DOTALL)
+CHOICE_RE = re.compile(rf'\{{\s*"([a-z0-9._-]+)"\s*,\s*{CPP_TEXT},')
+UI_FIELD_RE = re.compile(
+    rf'"((?:tab|submenu)\.[a-z0-9._-]+\.(?:label|help))"\s*,\s*(?:\.(?:title|help)\s*=\s*)?{CPP_TEXT}'
 )
+UI_TEXT_RE = re.compile(rf'(?:\.Text|(?<!::)\bLocalize)\(\s*"([a-z0-9._-]+)"\s*,\s*{CPP_TEXT}\)')
+UI_HINT_RE = re.compile(rf'\{{\s*{CPP_TEXT},\s*"(menu\.hint\.[a-z0-9._-]+)"\s*\}}')
 SERIAL_RE = re.compile(r"\b((?:SLUS|SLES|SLPS|ULUS|ULES|ULJM)[-_]?\d{5})\b", re.IGNORECASE)
 REGION_TOKEN_RE = re.compile(
     r"(?:^|[^A-Z0-9])(ZH[-_]CN|ZH[-_]TW|DE|FR|ES|IT|JP|UK|US)(?:$|[^A-Z0-9])"
@@ -103,7 +113,7 @@ def _zip_date_time() -> tuple[int, int, int, int, int, int]:
         except (ValueError, OverflowError, OSError):
             moment = None
     if moment is None:
-        moment = datetime.now(tz=UTC)
+        moment = datetime(1980, 1, 1, tzinfo=UTC)
     if moment.year < 1980:
         moment = moment.replace(year=1980, month=1, day=1, hour=0, minute=0, second=0)
     return (moment.year, moment.month, moment.day, moment.hour, moment.minute, moment.second)
@@ -378,8 +388,44 @@ def _toml_quote(value: str) -> str:
     return f'"{escaped}"'
 
 
-def _unescape_cpp(value: str) -> str:
-    return value.replace('\\"', '"').replace("\\\\", "\\")
+def _cpp_text(value: str) -> str:
+    return "".join(json.loads(m.group()) for m in STRING_RE.finditer(value)).strip()
+
+
+def _extract_settings(text: str, strings: dict[str, str]) -> None:
+    choices = dict(CHOICE_TABLE_RE.findall(text))
+    parts = SETTING_ID_RE.split(text)
+    for sid, block in zip(parts[1::2], parts[2::2], strict=True):
+        if re.search(r"\.menu_page\s*=\s*SettingPage::None\b", block):
+            continue
+        fields = dict(SETTING_FIELD_RE.findall(block))
+        for field in ("label", "help"):
+            name = "menu_help" if field == "help" and "menu_help" in fields else field
+            value = _cpp_text(fields.get(name, ""))
+            if _valid_value(value):
+                strings[f"setting.{sid}.{field}"] = value
+        table = re.search(r"\.choices\s*=\s*(\w+)", block)
+        if table:
+            for token, label in CHOICE_RE.findall(choices.get(table[1], "")):
+                value = _cpp_text(label)
+                if _valid_value(value):
+                    strings[f"setting.{sid}.choice.{token}"] = value
+
+
+def _add_group(strings: dict[str, str], title: str) -> None:
+    strings["group." + re.sub(r"[^a-z0-9]+", "_", title.lower())] = title
+
+
+def _extract_menu(text: str, strings: dict[str, str]) -> None:
+    for title in re.findall(r'\.Group\(\s*"([^"]+)"', text):
+        _add_group(strings, title)
+    for pattern in (UI_FIELD_RE, UI_TEXT_RE):
+        for key, literal in pattern.findall(text):
+            value = _cpp_text(literal)
+            if _valid_value(value):
+                strings[key] = value
+    for literal, key in UI_HINT_RE.findall(text):
+        strings[key] = _cpp_text(literal)
 
 
 def _parse_c_string_array(text: str, marker: str) -> list[str]:
@@ -391,7 +437,7 @@ def _parse_c_string_array(text: str, marker: str) -> list[str]:
     if brace_open == -1 or brace_close == -1:
         return []
     body = text[brace_open + 1 : brace_close]
-    return [_unescape_cpp(m.group(1)) for m in MASTER_NAME_RE.finditer(body)]
+    return [json.loads(m.group()) for m in STRING_RE.finditer(body)]
 
 
 def cmd_validate(args: argparse.Namespace) -> int:
@@ -437,17 +483,18 @@ def cmd_extract_overlay(args: argparse.Namespace) -> int:
     repo = Path(args.repo)
     strings: dict[str, str] = {}
     settings_dir = repo / "src/engine/settings"
-    if settings_dir.is_dir():
-        for cpp in sorted(settings_dir.glob("settings_*.cpp")):
-            text = cpp.read_text(encoding="utf-8")
-            for match in SETTING_SPEC_RE.finditer(text):
-                sid, label, help_text = match.groups()
-                label = _unescape_cpp(label).strip()
-                help_text = _unescape_cpp(help_text).strip()
-                if label and _valid_value(label):
-                    strings[f"setting.{sid}.label"] = label
-                if help_text and _valid_value(help_text):
-                    strings[f"setting.{sid}.help"] = help_text
+    for cpp in sorted(settings_dir.glob("settings_*.cpp")):
+        _extract_settings(cpp.read_text(encoding="utf-8"), strings)
+    metadata = settings_dir / "settings_meta.cpp"
+    if metadata.is_file():
+        for title in re.findall(
+            r'\{"[a-z0-9._]+",\s*"(?!display\.)[a-z0-9._]+",\s*"([^"]+)"',
+            metadata.read_text(encoding="utf-8"),
+        ):
+            _add_group(strings, title)
+        _add_group(strings, "Other")
+    for cpp in sorted((repo / "src/engine/ui").rglob("*.cpp")):
+        _extract_menu(cpp.read_text(encoding="utf-8"), strings)
     masters: list[str] = []
     party_cpp = repo / "src/games/bof3/party/party_editor.cpp"
     if party_cpp.is_file():
@@ -482,6 +529,15 @@ def cmd_extract_overlay(args: argparse.Namespace) -> int:
 
 def _classify_family(key: str) -> str:
     for suffix, name in (
+        (".item.", "items"),
+        (".vital_item.", "vital-items"),
+        (".weapon.", "weapons"),
+        (".accessory.", "accessories"),
+        (".ability.", "abilities"),
+        (".character.", "characters"),
+        (".enemy.", "enemies"),
+        (".save_title.", "save-title"),
+        (".save-title.", "save-title"),
         (".dialogue.", "dialogue"),
         (".shared.", "shared"),
         (".items.", "items"),
@@ -503,38 +559,48 @@ def _classify_family(key: str) -> str:
     return "overlay"
 
 
+def _physical_tables(source: Path) -> set[str]:
+    # A disc export includes a second copy of the same records under physical table IDs.
+    report = source / "coverage.tsv"
+    if not report.is_file():
+        return set()
+    with report.open(encoding="utf-8-sig") as stream:
+        return {row["table"] for row in csv.DictReader(stream, delimiter="\t") if row.get("table")}
+
+
+def _coverage_keys(root: Path, excluded: Collection[str] = ()) -> set[str]:
+    keys: set[str] = set()
+    for path in collect_toml_files([root]):
+        if path.parent == root and path.stem in excluded:
+            continue
+        loaded, errs = load_catalog_file(path)
+        if errs:
+            raise ValueError("\n".join(errs))
+        keys.update(loaded)
+    return keys
+
+
 def cmd_coverage(args: argparse.Namespace) -> int:
-    ref: dict[str, str] = {}
-    trans: dict[str, str] = {}
-    for path in collect_toml_files([Path(args.source)]):
-        loaded, errs = load_catalog_file(path)
-        if errs:
-            print("\n".join(errs), file=sys.stderr)
-            return 1
-        ref.update(loaded)
-    for path in collect_toml_files([Path(args.translation)]):
-        loaded, errs = load_catalog_file(path)
-        if errs:
-            print("\n".join(errs), file=sys.stderr)
-            return 1
-        trans.update(loaded)
-    totals: dict[str, int] = {}
-    done: dict[str, int] = {}
+    source = Path(args.source)
+    try:
+        ref = _coverage_keys(source, _physical_tables(source))
+        trans = _coverage_keys(Path(args.translation))
+    except ValueError as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    totals: Counter[str] = Counter()
+    done: Counter[str] = Counter()
     for key in ref:
         fam = _classify_family(key)
-        totals[fam] = totals.get(fam, 0) + 1
+        totals[fam] += 1
         if key in trans:
-            done[fam] = done.get(fam, 0) + 1
+            done[fam] += 1
     print(f"{'family':<16} {'done':>6} {'total':>6} {'pct':>7}")
-    for fam in sorted(totals):
-        d = done.get(fam, 0)
-        t = totals[fam]
-        pct = (100.0 * d / t) if t else 0.0
-        print(f"{fam:<16} {d:>6} {t:>6} {pct:>6.1f}%")
-    overall_done = sum(done.values())
-    overall_total = sum(totals.values())
-    overall_pct = (100.0 * overall_done / overall_total) if overall_total else 0.0
-    print(f"{'total':<16} {overall_done:>6} {overall_total:>6} {overall_pct:>6.1f}%")
+    done["total"] = done.total()
+    for family, total in [*sorted(totals.items()), ("total", len(ref))]:
+        count = done[family]
+        pct = 100.0 * count / total if total else 0.0
+        print(f"{family:<16} {count:>6} {total:>6} {pct:>6.1f}%")
     return 0
 
 
@@ -779,7 +845,9 @@ def load_source_entries(
     """Load entries from a TOML/JSON/TSV/TXT/CFG directory or single file."""
     entries: dict[str, str] = {}
     errors: list[str] = []
-    files = sorted(p for p in source.rglob("*") if p.is_file()) if source.is_dir() else [source]
+    files = [source]
+    if source.is_dir():
+        files = sorted(p for p in source.rglob("*") if p.name != "coverage.tsv" and p.is_file())
     for path in files:
         suffix = path.suffix.lower()
         if suffix == ".toml":
@@ -820,12 +888,13 @@ def _partition_entries(entries: dict[str, str]) -> tuple[dict[str, str], dict[st
             modular.setdefault("areas.toml", {})[key] = value
         elif key.startswith("game.shared."):
             modular.setdefault("battle_messages.toml", {})[key] = value
+        elif key.startswith("game.save_title."):
+            modular.setdefault("save_title.toml", {})[key] = value
         elif key.startswith("game.credits."):
             modular.setdefault("credits.toml", {})[key] = value
         elif key.startswith("game.dialogue."):
-            parts = key.split(".")
-            area = parts[2] if len(parts) > 3 else "misc"
-            modular.setdefault(f"dialogue-{area}.toml", {})[key] = value
+            # A single stable path works with pinned mount readers that cannot enumerate directories.
+            modular.setdefault("dialogue.toml", {})[key] = value
         else:
             ui_entries[key] = value
     return ui_entries, modular
@@ -852,10 +921,7 @@ def _infer_region(source: Path, requested: str | None) -> str:
     return "US"
 
 
-def _validate_reference(entries: dict[str, str], reference: str) -> list[str]:
-    ref_entries, ref_errors = load_source_entries(Path(reference), "US", "utf-8-sig")
-    if ref_errors:
-        return [f"reference {err}" for err in ref_errors]
+def _validate_reference(entries: dict[str, str], ref_entries: dict[str, str]) -> list[str]:
     mismatches: list[str] = []
     for key, value in sorted(entries.items()):
         if key in ref_entries:
@@ -931,6 +997,34 @@ def _write_locale_pack(
     _write_deterministic_zip(out_path, pack_files)
 
 
+def _load_import_entries(
+    source: Path, region: str, args: argparse.Namespace
+) -> tuple[dict[str, str], list[str]]:
+    entries, errors = load_source_entries(source, region, args.encoding)
+    if errors:
+        return {}, errors
+    if not entries:
+        return {}, [f"no translatable entries found in {source}"]
+    if not args.reference:
+        if args.changes_only:
+            return {}, ["--changes-only requires --reference"]
+        return entries, []
+
+    try:
+        reference, errors = load_source_entries(Path(args.reference), "US", "utf-8-sig")
+    except OSError as exc:
+        return {}, [f"reference {exc}"]
+    if errors:
+        return {}, [f"reference {err}" for err in errors]
+    if not reference:
+        return {}, [f"no reference entries found in {args.reference}"]
+    if args.changes_only:
+        entries = {key: value for key, value in entries.items() if reference.get(key) != value}
+        if not entries:
+            return {}, ["No entries differ from the reference"]
+    return entries, _validate_reference(entries, reference)
+
+
 def cmd_import(args: argparse.Namespace) -> int:
     source = Path(args.source)
     if not source.exists():
@@ -940,20 +1034,9 @@ def cmd_import(args: argparse.Namespace) -> int:
         return _handle_disc_source(source, args)
 
     region = _infer_region(source, args.region)
-    lang = args.lang or REGION_DEFAULT_LANG.get(region, "en")
-    pack_id = f"locale-{lang.lower()}"
-    pack_name = args.name or REGION_DISPLAY_NAME.get(lang, f"{lang} (Imported)")
-
-    entries, errors = load_source_entries(source, region, args.encoding)
+    entries, errors = _load_import_entries(source, region, args)
     if errors:
         return _print_errors(errors)
-    if not entries:
-        print(f"error: no translatable entries found in {source}", file=sys.stderr)
-        return 1
-    if args.reference:
-        ref_issues = _validate_reference(entries, args.reference)
-        if ref_issues:
-            return _print_errors(ref_issues)
 
     font_bytes: bytes | None = None
     if args.font:
@@ -962,10 +1045,13 @@ def cmd_import(args: argparse.Namespace) -> int:
         if font_errors:
             return _print_errors(font_errors)
 
+    lang = args.lang or REGION_DEFAULT_LANG.get(region, "en")
+    pack_id = f"locale-{lang.lower()}"
     if args.validate_only:
         print(f"Validated {len(entries)} entries for {pack_id} (region={region}).")
         return 0
 
+    pack_name = args.name or REGION_DISPLAY_NAME.get(lang, f"{lang} (Imported)")
     out_path = Path(args.out) if args.out else Path(f"bof3-{pack_id}.zip")
     _write_locale_pack(out_path, pack_id, pack_name, lang, entries, font_bytes)
     print(f"Packed {len(entries)} entries into {out_path} ({pack_id}).")
@@ -1011,6 +1097,11 @@ def build_parser() -> argparse.ArgumentParser:
         "import",
         help="Validate raw disc metadata or pack user-extracted regional text into a .zip locale pack.",
     )
+    _add_import_arguments(imp)
+    return parser
+
+
+def _add_import_arguments(imp: argparse.ArgumentParser) -> None:
     imp.add_argument(
         "--source",
         required=True,
@@ -1029,14 +1120,17 @@ def build_parser() -> argparse.ArgumentParser:
     imp.add_argument(
         "--reference", help="Reference US exported TOML directory for control-code parity checks"
     )
+    imp.add_argument(
+        "--changes-only",
+        action="store_true",
+        help="Exclude unchanged entries from a copy of --reference",
+    )
     imp.add_argument("--font", help="Optional Unifont .hex bitmap font to bundle")
     imp.add_argument("--out", help="Output .zip path (default: bof3-locale-<lang>.zip)")
     imp.add_argument(
         "--validate-only", action="store_true", help="Validate inputs without writing a .zip"
     )
     imp.set_defaults(func=cmd_import)
-
-    return parser
 
 
 def main(argv: list[str] | None = None) -> int:

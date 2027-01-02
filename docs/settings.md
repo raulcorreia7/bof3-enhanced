@@ -17,7 +17,7 @@ Common options work directly as CLI flags (no environment variables required) an
 | ---------------------------------------- | -------------------------------------------------------------------------------- |
 | `--disc PATH`                            | Open a `.cue`, `.bin`, `.iso`, or extracted USA disc folder                      |
 | `--save-dir DIR`                         | Store memory cards (`card1.mcr`, `card2.mcr`) and screenshots in `DIR`           |
-| `--preset NAME`                          | Apply a look preset (`vanilla`, `enhanced`, `smooth`, `steam_deck`, `modern_hd`) |
+| `--preset NAME`                          | Apply a look or scene preset, including `vanilla`, `modern_hd` and `diorama`     |
 | `--difficulty NAME`                      | Apply a gameplay preset (`off`, `balanced`, `dynamic`, `challenge`, `overdrive`) |
 | `--dragon-tier N`                        | Set Dragon Trial tier (`0` to `20`; `0` = Off)                                   |
 | `--widescreen MODE`                      | Set widescreen viewport (`auto`, `16_10`, `16_9`, `21_9`, `32_9`, `off`)         |
@@ -55,7 +55,8 @@ bof3-enhanced --save-import other-card.mcr slot1.toml --slot 1
 
 Select **Settings** on the title screen, or press **Escape** or **L3 + R3** during play. Use arrow
 keys or D-pad to move, **Enter** or the bottom face button to select, and **Escape** or the right
-face button to go back. Mouse point-and-click works everywhere in the overlay.
+face button to go back. For the original lettering and native menu layout, select **Display -> HUD &
+Overlays -> UI Font -> Classic**. Modern keeps the game textures and uses smooth lettering.
 
 | To change...                            | Open                                                                    |
 | --------------------------------------- | ----------------------------------------------------------------------- |
@@ -196,7 +197,9 @@ Select **Display -> Look Preset** (`--preset` or `[display] look_preset`):
 Enhanced, Smooth and Modern HD use 24-bit color, debanding and smoother movie colors. Steam Deck
 keeps 24-bit color and reduces the work needed for each frame. All four use Smart texture selection.
 
-Key display controls:
+In **Display**, choose a Look Preset, window mode, widescreen and frame limit. Expand **Advanced**
+for VSync, Render Resolution and Screen Scaling. **Live Preview** is at the end of the page. During
+a preview, Apply Draft and Revert Draft move to the top.
 
 - **Render Resolution (`--scale` / `internal_res`):** `1x` to `8x`, or `0` (**Auto**: 4x on 800p, 5x
   on 1080p, 6x on 1440p, 8x on 4K).
@@ -219,22 +222,30 @@ Key display controls:
   Choose **Subtle** for a light touch, or **Off** for the original corners.
 - **Smooth Sprite Outlines** softens the steps where a character meets the scenery at 2x internal
   resolution or higher. It uses the color of the painted outline around hair, boots and hems. This
-  option defaults to off. Pick a Look and Scene first, then turn it on under **Textures**.
+  option defaults to off. Pick a Look and Scene first, then turn it on under **Rendering &
+  Anti-Aliasing -> Advanced**.
 - **Screen Scaling (`aspect`):** `fit`, `fit_crt`, `integer`, `zoom_fill`, or `stretch`.
 - **VSync & Frame Limit (`--vsync`, `--fps`):** `vsync = auto` engages Harmonic VSync Lock on
   60/90/120/150/180/240 Hz displays when Motion Smoothing is `smooth` or `fluid`. `frame_limit`
   (`vsync`, `adaptive`, `30`-`240`, `unlimited`) caps presentation without changing game speed.
 - **Decoupled Render (`decoupled_render`):** Presents at the frame limit or display refresh
   independently of Motion Smoothing while keeping PS1 simulation at 1x console cadence.
-- **Motion Smoothing & PGXP (`motion_interpolation`, `precise_geometry`):** Pre-projection 3D
-  interpolation and subpixel geometry precision. See [rendering.md](rendering.md).
+- **Precise Geometry** under **Display -> Rendering & Anti-Aliasing** keeps 3D surfaces and
+  projected spell effects steady at higher resolutions. Turn it off for whole-pixel positions and
+  affine texture mapping. Lighting still uses scene depth. Vanilla leaves it off.
+- **Motion Smoothing** interpolates movement between game frames. See [rendering.md](rendering.md).
 - **Renderer backend (`--renderer`):** `auto`, `vulkan`, or `software` (Android `auto` tries Vulkan
   -> Hardware OpenGL ES -> Software).
 
 ## Atmosphere and lighting
 
-On Vulkan, open **Display -> Atmosphere & Lighting**. Choose the Look Preset first, then the Scene
-Preset (applying a Look can reset scene controls).
+Choose **Display -> Look Preset** first. Then open **Atmosphere & Lighting -> Scene Preset** on
+Vulkan. A new Look can reset scene controls.
+
+Choose **Diorama** for the full scene preset. To keep your current lighting and water choices, open
+**Color & Surfaces -> Diorama Details** instead. This switch adds reflected floor light and protects
+sprite edges during smoothing. It leaves direct world lighting and projected shadows under their own
+controls.
 
 All scene presets preserve the game's original bright palette by default (`base_light = 100`,
 `color_grade = "off"`, `experimental_shadow_mode = "off"`). Lower **Scenery Brightness**
@@ -253,7 +264,8 @@ Key shadow and effect toggles:
 
 - **Modern Shadows (`video.modern_shadows`):** decoupled from Diorama Details and enabled by default
   in non-Vanilla looks and scene presets. Casts depth-aware 3D projected shadows from actors and
-  scenery without darkening the scene (`shadow_strength` defaults to `55%`).
+  scenery without darkening the scene (`shadow_strength` defaults to `55%`). Soft Shadows can still
+  draw simpler shadows when Modern Shadows is off.
 - **Hide Painted Shadows (`video.hide_painted_shadows`):** defaults to `false`. Hides the original
   baked-in PS1 painted ground shadows on field maps when you prefer modern dynamic shadows instead.
 - **Contact Shadows & Light Beams:** use **Contact Shadows** to ground characters on the floor, or
@@ -268,7 +280,7 @@ Key shadow and effect toggles:
   **Flash Reduction** softens white flashes and turns off extra spell sparks and light beams.
 
 ```sh
-bof3-enhanced --preset modern_hd --set video.scene_preset=diorama
+bof3-enhanced --preset diorama
 bof3-enhanced --set video.scene_preset=diorama --set video.day_night_cycle=dusk --set video.weather=rain
 ```
 
@@ -341,7 +353,7 @@ sprite_contours = false
 texture_scale = "4x"  # off, 2x, 4x, 8x, 16x
 aa = "msaa_2x"  # off, msaa_2x, msaa_4x, ssaa_2x
 texture_policy = "smart"  # all, polys_only, sprites_only, smart
-precise_geometry = true  # Stops 3D walls and floors from wobbling or warping at higher resolutions
+precise_geometry = true  # Reduce jitter in 3D scenery and projected spell effects
 motion_interpolation = "smooth"  # off, standard, smooth, fluid
 
 [display.filters]
@@ -374,7 +386,7 @@ reduced_motion = false  # Stop added shake, particles, lamp flicker and impact d
 
 [display.atmosphere]
 scene_preset = "vanilla"  # vanilla, crisp_hd, hd2d, hd2d_plus, diorama. Manual changes may show Custom.
-diorama_details = false  # Smooth scenery while keeping sprite outlines sharp. Pick up light from the ground, keep menus bright and fit screen filters to your display
+diorama_details = false  # Add reflected ground light and protect sprite edges during smoothing. Keep your current water, bloom and color grade settings
 day_night_cycle = "off"  # off, dawn, day, dusk, night, fast, slow, golden, blue_hour, overcast, blood_moon
 weather = "off"  # off, showers, drizzle, rain, storm, snow, blizzard, sandstorm, leaves, fireflies, embers, chrysm_motes
 color_grade = "off"  # off, gold, cool, rich, pastel, filmic_neutral, vibrant_jrpg, twilight_noir, sepia_memory
@@ -549,6 +561,7 @@ touch_scale = 100  # Size multiplier for on-screen virtual touch controls (75%-1
 touch_layout = "standard"  # Spacing preset for on-screen touch controls (Compact, Standard, Spread)
 touch_stick_mode = "dpad"  # Switch between 8-way virtual D-Pad and Analog Stick
 touch_haptics = true  # Short tactile pulse when pressing on-screen virtual controls
+touch_auto_dim = true  # Dim the controls after a few seconds without touch input
 
 [mods]
 allow_native_mods = false  # Allow unsandboxed native code (.so/.dll) mod plugins to load

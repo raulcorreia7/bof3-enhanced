@@ -35,7 +35,7 @@ class Fixture final : public psx::IDiscSource
 public:
     std::optional<psx::DiscFile> Find(std::string_view path) override
     {
-        if (path != "BIN/TEMP.EMI")
+        if (path != "BIN/TEMP.EMI" && path != "BIN/MIRROR/TEMP.EMI")
         {
             return std::nullopt;
         }
@@ -130,7 +130,8 @@ TEST_CASE("text: export inventory and guards")
     std::error_code ec;
     CHECK(fs::create_directory(root, ec));
     Fixture disc;
-    constexpr std::array<psx::DiscCatalogEntry, 1> kFiles{{{"BIN/TEMP.EMI", 0, 4096, "", false}}};
+    constexpr std::array<psx::DiscCatalogEntry, 2> kFiles{
+        {{"BIN/TEMP.EMI", 0, 4096, "", false}, {"BIN/MIRROR/TEMP.EMI", 0, 4096, "", false}}};
     const psx::DiscCatalog catalog{"SLUS-00422", kFiles};
     std::string report;
     const bool exported = bof3::ExportText(disc, catalog, root / "out", report);
@@ -151,6 +152,7 @@ TEST_CASE("text: export inventory and guards")
     {
         const std::string mod_text(modular->begin(), modular->end());
         CHECK(mod_text.contains("[game.dialogue.temp]"));
+        CHECK(mod_text.find("# source:") == mod_text.rfind("# source:"));
         CHECK(mod_text.contains("# source: A{COLOR:00}{END}"));
         CHECK(mod_text.contains("# controls: {COLOR:00} {END}"));
     }
@@ -159,6 +161,7 @@ TEST_CASE("text: export inventory and guards")
     CHECK(fs::exists(root / "out/areas.toml", ec));
     CHECK_FALSE(bof3::ExportText(disc, catalog, root / "out", report));
     CHECK_FALSE(bof3::ExportText(disc, catalog, root / "output.pk4", report));
+    CHECK_FALSE(bof3::ExportText(disc, catalog, root / "output.zip", report));
     CHECK(fs::create_directory(root / ".git", ec));
     CHECK_FALSE(bof3::ExportText(disc, catalog, root / "new", report));
     CHECK_FALSE(fs::exists(root / "new", ec));

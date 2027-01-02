@@ -23,9 +23,10 @@ GpuFeatureCapabilities ProbeGpuFeatureCapabilities(SDL_GPUDevice* dev, bool head
         return caps;
     }
     const char* raw_driver = SDL_GetGPUDeviceDriver(dev);
-    caps.driver = (raw_driver != nullptr && raw_driver[0] != '\0') ? raw_driver : "unknown";
-    const auto backend = [&](const char* key)
-    { return SDL_strcasestr(caps.driver.data(), key) != nullptr; };
+    const char* backend_name = (raw_driver && *raw_driver) ? raw_driver : "unknown";
+    caps.driver = backend_name;
+    const auto backend = [backend_name](const char* key)
+    { return SDL_strcasestr(backend_name, key) != nullptr; };
     caps.is_constrained_driver =
         backend("gles") || backend("opengl") || backend("webgl") || backend("emscripten");
     // SDL_GetGPUDeviceDriver reports the backend ("vulkan"), even for CPU adapters.
@@ -187,17 +188,13 @@ SDL_GPUTextureFormat CascadeFormat() noexcept
     return light_fmt;
 }
 
-std::uint32_t DioramaFragFlagBits() noexcept
+std::uint32_t SurfaceFragFlagBits() noexcept
 {
-    const auto& present = ActiveGPU().present;
-    if (!present.light_controls.diorama_details)
-    {
-        return 0U;
-    }
     constexpr std::uint32_t kDioramaDetailsFlagBit = 1U << 20U;
     constexpr std::uint32_t kLowPowerTerrainFlagBit = 1U << 21U;
-    const bool low_power = ActiveGPU().res.policy.low_power_terrain;
-    return kDioramaDetailsFlagBit | (low_power ? kLowPowerTerrainFlagBit : 0U);
+    const auto& gpu = ActiveGPU();
+    return (gpu.present.light_controls.diorama_details ? kDioramaDetailsFlagBit : 0U) |
+           (gpu.res.policy.low_power_terrain ? kLowPowerTerrainFlagBit : 0U);
 }
 
 SDL_GPUTextureFormat LightAoFormat() noexcept

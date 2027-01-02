@@ -26,6 +26,7 @@ import sys
 import tempfile
 import time
 import tomllib
+from collections.abc import Iterable, Iterator
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -57,11 +58,14 @@ DEFAULT_BINARY = Path("build/linux-x64/bin/bof3-enhanced")
 DEFAULT_OUT = Path("build/simulate")
 
 SANITIZER_MARKERS = (
-    "ERROR: AddressSanitizer",
-    "ERROR: LeakSanitizer",
+    "AddressSanitizer:",
+    "LeakSanitizer:",
+    "ThreadSanitizer:",
+    "UndefinedBehaviorSanitizer:",
     "runtime error:",
-    "SUMMARY: AddressSanitizer",
-    "SUMMARY: UndefinedBehaviorSanitizer",
+)
+SANITIZER_REPORT = re.compile(
+    r"(?:ERROR|WARNING|FATAL): (Address|Leak|Thread|UndefinedBehavior)Sanitizer: (.+)"
 )
 
 
@@ -268,15 +272,18 @@ def build_isolated_env(
     xdg.mkdir(parents=True, exist_ok=True)
     env["XDG_DATA_HOME"] = str(xdg)
     env["XDG_CONFIG_HOME"] = str(xdg)
-    if collect:
-        log_prefix = case_dir / "sanitizer.log"
-        env["ASAN_OPTIONS"] = (
-            f"detect_leaks=0:alloc_dealloc_mismatch=0:halt_on_error=0:log_path={log_prefix}"
-        )
-        env["UBSAN_OPTIONS"] = f"print_stacktrace=1:halt_on_error=0:log_path={log_prefix}"
-    else:
-        env.setdefault("ASAN_OPTIONS", "detect_leaks=0")
-        env.setdefault("UBSAN_OPTIONS", "print_stacktrace=1:halt_on_error=1")
+    for tool, defaults in (
+        ("ASAN_OPTIONS", "detect_leaks=1"),
+        ("UBSAN_OPTIONS", "print_stacktrace=1"),
+        ("TSAN_OPTIONS", "second_deadlock_stack=1"),
+    ):
+        env.setdefault(tool, defaults)
+        if collect and not watch:
+            env[tool] += ":halt_on_error=0:log_path=stderr"
+        elif "halt_on_error=" not in env[tool]:
+            env[tool] += ":halt_on_error=1"
+    if collect and not watch:
+        env["LSAN_OPTIONS"] = (env.get("LSAN_OPTIONS", "") + ":log_path=stderr").lstrip(":")
     if not watch:
         env["SDL_VIDEO_DRIVER"] = "offscreen"
         env["SDL_AUDIO_DRIVER"] = "dummy"
@@ -288,63 +295,124 @@ def build_isolated_env(
     return env
 
 
+def _sanitizer_reports(lines: Iterable[str]) -> Iterator[tuple[str, str, str, str, str]]:
+    tool = loc = msg = frame = obj = ""
+    for line in lines:
+        runtime = ": runtime error: " in line
+        match = SANITIZER_REPORT.search(line)
+        if runtime or match:
+            if tool:
+                yield tool, loc or frame, msg, frame, obj
+            frame = obj = ""
+            if match:
+                tool = "UBSan" if match[1] == "UndefinedBehavior" else match[1][0] + "San"
+                msg = match[2].split(" on ", 1)[0].split(" (pid=", 1)[0].strip()
+                loc = ""
+            else:
+                tool = "UBSan"
+                loc, msg = map(str.strip, line.split(": runtime error: ", 1))
+        elif not frame and "#0 " in line:
+            frame = line.strip()
+        elif "SUMMARY:" in line or ("located " in line and "variable" in line):
+            obj = line.strip()
+    if tool:
+        yield tool, loc or frame, msg, frame, obj
+
+
 def collect_sanitizer_findings(case_dir: Path) -> list[dict[str, object]]:
+    """The current run.log already includes both stderr and the observer log."""
     findings: dict[tuple[str, str, str], dict[str, object]] = {}
-    log_files = list(sorted(case_dir.glob("sanitizer.log*")))
-    for extra in (case_dir / "obs" / "log.txt", case_dir / "run.log"):
-        if extra.is_file():
-            log_files.append(extra)
-    for log_path in log_files:
-        lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
-        i = 0
-        while i < len(lines):
-            line = lines[i]
-            if ": runtime error: " in line:
-                loc, msg = line.split(": runtime error: ", 1)
-                frame = ""
-                j = i + 1
-                while j < len(lines) and j < i + 8:
-                    if "#0 " in lines[j]:
-                        frame = lines[j].strip()
-                        break
-                    j += 1
-                key = ("UBSan", loc.strip(), msg.strip())
-                rec = findings.setdefault(
-                    key,
-                    {
-                        "tool": "UBSan",
-                        "loc": loc.strip(),
-                        "msg": msg.strip(),
-                        "frame": frame,
-                        "count": 0,
-                    },
-                )
-                rec["count"] = int(rec["count"]) + 1
-            elif "ERROR: AddressSanitizer: " in line:
-                kind = line.split("ERROR: AddressSanitizer: ", 1)[1].split(" on ", 1)[0].strip()
-                frame = ""
-                obj = ""
-                j = i + 1
-                while j < len(lines) and j < i + 30:
-                    if not frame and "#0 " in lines[j]:
-                        frame = lines[j].strip()
-                    if "SUMMARY: AddressSanitizer:" in lines[j]:
-                        obj = lines[j].strip()
-                        break
-                    if "located " in lines[j] and "variable" in lines[j]:
-                        obj = lines[j].strip()
-                    j += 1
-                key = ("ASan", frame or kind, obj or kind)
-                rec = findings.setdefault(
-                    key, {"tool": "ASan", "loc": frame, "msg": kind, "object": obj, "count": 0}
-                )
-                rec["count"] = int(rec["count"]) + 1
-            i += 1
+    with (case_dir / "run.log").open(encoding="utf-8", errors="replace") as log:
+        for tool, loc, msg, frame, obj in _sanitizer_reports(log):
+            rec = findings.setdefault(
+                (tool, loc, msg), {"tool": tool, "loc": loc, "msg": msg, "count": 0}
+            )
+            if tool == "UBSan":
+                rec["frame"] = frame
+            else:
+                rec["object"] = obj
+            rec["count"] = int(rec["count"]) + 1
     out = sorted(findings.values(), key=lambda r: (-int(r["count"]), str(r["tool"]), str(r["loc"])))
     (case_dir / "sanitizer-summary.json").write_text(
         json.dumps(out, indent=2) + "\n", encoding="utf-8"
     )
     return out
+
+
+@dataclass(frozen=True)
+class _RunOutput:
+    returncode: int
+    elapsed_sec: float
+    timed_out_after: int | None
+    log: str
+    sanitizer_hit: bool
+    crash_bundle: str | None
+
+    def problems(self) -> list[str]:
+        errors = []
+        if self.timed_out_after is not None:
+            errors.append(f"timed out after {self.timed_out_after}s")
+        elif self.returncode:
+            errors.append(f"exit code {self.returncode}")
+        if self.sanitizer_hit:
+            errors.append("expect no crash: a sanitizer report was printed")
+        if self.crash_bundle:
+            errors.append(f"expect no crash: crash bundle {Path(self.crash_bundle).name}")
+        return errors
+
+
+def _crash_bundles(work: Path) -> set[tuple[Path, int]]:
+    # Repeating the same fault at the same frame rewrites the same bundle.
+    return {
+        (path, max(item.stat().st_mtime_ns for item in (path, *path.glob("*"))))
+        for path in (work / "crashes").glob("crash-*")
+    }
+
+
+def _run_logged(
+    cmd: list[str],
+    env: dict[str, str],
+    work: Path,
+    *,
+    timeout_sec: int | None = None,
+    collect: bool = False,
+) -> _RunOutput:
+    # The observer redirects both streams after startup. Early exits never open its file.
+    game_log = work / "obs" / "log.txt"
+    game_log.unlink(missing_ok=True)
+    previous = _crash_bundles(work)
+    start = time.monotonic()
+    try:
+        proc = subprocess.run(
+            cmd,
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            timeout=timeout_sec,
+            check=False,
+        )
+        output, rc, timed_out_after = proc.stdout, proc.returncode, None
+    except subprocess.TimeoutExpired as exc:
+        output, rc, timed_out_after = exc.stdout or b"", -9, timeout_sec
+    elapsed = round(time.monotonic() - start, 3)
+    combined = output.decode("utf-8", errors="replace")
+    if game_log.is_file():
+        combined += "\n" + game_log.read_text(encoding="utf-8", errors="replace")
+    (work / "run.log").write_text(combined, encoding="utf-8")
+    if collect:
+        findings = collect_sanitizer_findings(work)
+        print(
+            f"  [collect] {work.name}: {len(findings)} unique findings -> {work / 'sanitizer-summary.json'}"
+        )
+    crashes = _crash_bundles(work) - previous
+    return _RunOutput(
+        returncode=rc,
+        elapsed_sec=elapsed,
+        timed_out_after=timed_out_after,
+        log=combined,
+        sanitizer_hit=any(marker in combined for marker in SANITIZER_MARKERS),
+        crash_bundle=str(min(crashes)[0]) if crashes else None,
+    )
 
 
 def format_replay_cmd(cmd: list[str], xdg_dir: Path, watch: bool) -> str:
@@ -886,25 +954,10 @@ def prepare_save_checkpoint(
     )
     env = build_isolated_env(ckpt_dir, watch=False, collect=collect)
     env["BOF3_SAVE_DIR"] = str(save_dir)
-    try:
-        proc = subprocess.run(
-            cmd, env=env, capture_output=True, text=True, check=False, timeout=timeout_sec
-        )
-    except subprocess.TimeoutExpired:
-        return None, f"save_route {save_route!r} timed out after {timeout_sec}s"
-    combined = (proc.stdout or "") + "\n" + (proc.stderr or "")
-    game_log = ckpt_dir / "obs" / "log.txt"
-    if game_log.is_file():
-        combined += "\n" + game_log.read_text(encoding="utf-8", errors="replace")
-    (ckpt_dir / "run.log").write_text(combined, encoding="utf-8")
-    if proc.returncode != 0:
-        return (
-            None,
-            f"save_route {save_route!r} exited {proc.returncode} (log {ckpt_dir / 'run.log'})",
-        )
-    if not collect and any(marker in combined for marker in SANITIZER_MARKERS):
-        return None, f"save_route {save_route!r} hit sanitizer (log {ckpt_dir / 'run.log'})"
-    if ROUTE_FAILURE.search(combined):
+    run = _run_logged(cmd, env, ckpt_dir, timeout_sec=timeout_sec, collect=collect)
+    if errors := run.problems():
+        return None, f"save_route {save_route!r} {', '.join(errors)} (log {ckpt_dir / 'run.log'})"
+    if ROUTE_FAILURE.search(run.log):
         return None, f"save_route {save_route!r} route failed (log {ckpt_dir / 'run.log'})"
     card = save_dir / "card1.mcr"
     if not card.is_file():
@@ -1080,33 +1133,6 @@ def route_problems(
     return problems
 
 
-def _execution_problems(
-    case: SimCase,
-    case_dir: Path,
-    timed_out: bool,
-    timeout_sec: float,
-    rc: int,
-    collect: bool,
-    sanitizer_hit: bool,
-    crash_bundle: str | None,
-) -> list[str]:
-    errors: list[str] = []
-    if timed_out:
-        errors.append(f"timed out after {timeout_sec}s")
-    if rc != 0 and not timed_out:
-        errors.append(f"exit code {rc}")
-    if collect:
-        collected = collect_sanitizer_findings(case_dir)
-        print(
-            f"  [collect] {case.case_id}: {len(collected)} unique sanitizer class(es) -> {case_dir / 'sanitizer-summary.json'}"
-        )
-    if sanitizer_hit and not collect:
-        errors.append("expect no crash: a sanitizer report was printed")
-    if crash_bundle:
-        errors.append(f"expect no crash: crash bundle {Path(crash_bundle).name}")
-    return errors
-
-
 def _run_standard_case(
     case: SimCase,
     binary: Path,
@@ -1155,8 +1181,8 @@ def _run_standard_case(
         mcr_path.unlink(missing_ok=True)
         env["BOF3_SAVE_DIR"] = str(save_dir)
     replay = format_replay_cmd(cmd, case_dir / "xdg", watch=watch)
-    t0 = time.monotonic()
     if watch:
+        t0 = time.monotonic()
         proc = subprocess.run(cmd, env=env, check=False)
         elapsed = round(time.monotonic() - t0, 3)
         ok = proc.returncode == 0
@@ -1169,37 +1195,7 @@ def _run_standard_case(
             str(case_dir),
             replay,
         )
-    try:
-        proc = subprocess.run(
-            cmd, env=env, capture_output=True, text=True, check=False, timeout=timeout_sec
-        )
-        stdout_text = proc.stdout or ""
-        stderr_text = proc.stderr or ""
-        rc = proc.returncode
-        timed_out = False
-    except subprocess.TimeoutExpired as exc:
-        stdout_text = (
-            (exc.stdout or b"").decode("utf-8", errors="replace")
-            if isinstance(exc.stdout, bytes)
-            else (exc.stdout or "")
-        )
-        stderr_text = (
-            (exc.stderr or b"").decode("utf-8", errors="replace")
-            if isinstance(exc.stderr, bytes)
-            else (exc.stderr or "")
-        )
-        rc = -9
-        timed_out = True
-    elapsed = round(time.monotonic() - t0, 3)
-    game_log = case_dir / "obs" / "log.txt"
-    combined = stdout_text + "\n" + stderr_text
-    if game_log.is_file():
-        combined += "\n" + game_log.read_text(encoding="utf-8", errors="replace")
-    (case_dir / "run.log").write_text(combined, encoding="utf-8")
-    sanitizer_hit = any(marker in combined for marker in SANITIZER_MARKERS)
-    crashes_dir = case_dir / "crashes"
-    bundles = sorted(crashes_dir.glob("crash-*")) if crashes_dir.is_dir() else []
-    crash_bundle = str(bundles[0]) if bundles else None
+    run = _run_logged(cmd, env, case_dir, timeout_sec=timeout_sec, collect=collect)
 
     shots: list[ShotMetrics] = []
     samples_by_frame: dict[str, list[tuple[int, int, int]] | None] = {}
@@ -1219,16 +1215,14 @@ def _run_standard_case(
     )
     audio_metrics = analyze_audio(audio_path, case.expect.get("audio", {})) if audio_path else None
 
-    errors = _execution_problems(
-        case, case_dir, timed_out, timeout_sec, rc, collect, sanitizer_hit, crash_bundle
-    )
+    errors = run.problems()
     if (
         fresh_card
         and mcr_path is not None
         and (error := _validate_save_checkpoint(mcr_path, binary, env, timeout_sec))
     ):
         errors.append(error)
-    errors.extend(route_problems(case, case_dir, combined, report, image, mcr_path))
+    errors.extend(route_problems(case, case_dir, run.log, report, image, mcr_path))
     errors.extend(shot_problems(case, shots, diffs, shot_names))
     errors.extend(
         story_checkpoint.problems(
@@ -1245,8 +1239,8 @@ def _run_standard_case(
     if audio_metrics is not None and not audio_metrics.passed:
         errors.append(f"digest audio: {audio_metrics.error}")
     max_wall_sec = case.expect.get("max_wall_sec")
-    if max_wall_sec is not None and elapsed > float(max_wall_sec):
-        errors.append(f"elapsed {elapsed:.3f}s exceeds budget {float(max_wall_sec):.3f}s")
+    if max_wall_sec is not None and run.elapsed_sec > float(max_wall_sec):
+        errors.append(f"elapsed {run.elapsed_sec:.3f}s exceeds budget {float(max_wall_sec):.3f}s")
     if errors:
         errors.append(f"screenshots {case_dir / 'obs'}; log {case_dir / 'run.log'}")
 
@@ -1254,12 +1248,12 @@ def _run_standard_case(
         case_id=case.case_id,
         suite=case.suite,
         status="PASS" if not errors else "FAIL",
-        exit_code=rc,
-        elapsed_sec=elapsed,
+        exit_code=run.returncode,
+        elapsed_sec=run.elapsed_sec,
         out_dir=str(case_dir),
         replay_cmd=replay,
-        crash_bundle=crash_bundle,
-        sanitizer_hit=sanitizer_hit,
+        crash_bundle=run.crash_bundle,
+        sanitizer_hit=run.sanitizer_hit,
         shots=shots,
         scene_diffs=diffs,
         audio=audio_metrics,
@@ -1395,7 +1389,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--collect",
         action="store_true",
-        help="Run with ASan/UBSan halt_on_error=0, log to sanitizer.log, and deduplicate findings",
+        help="Collect ASan, LSan, UBSan or TSan reports in run.log and sanitizer-summary.json. Findings still fail the case.",
     )
     return p
 
@@ -1445,7 +1439,7 @@ def _run_bundle(
     snapshot: Path | None,
     game_args: list[str],
     vanilla: bool = True,
-) -> tuple[subprocess.CompletedProcess[str], Path, str, str]:
+) -> tuple[_RunOutput, Path, str]:
     input_path = work / "input.txt"
     input_path.write_text(at_text, encoding="utf-8")
     report = work / "report.json"
@@ -1462,16 +1456,9 @@ def _run_bundle(
         report=report,
         vanilla=vanilla,
     )
-    obs_dir = work / "obs"
     env = build_isolated_env(work, watch=False)
     replay = format_replay_cmd(cmd, work / "xdg", watch=False)
-    proc = subprocess.run(cmd, check=False, capture_output=True, text=True, env=env)
-    combined = (proc.stdout or "") + "\n" + (proc.stderr or "")
-    game_log = obs_dir / "log.txt"
-    if game_log.is_file():
-        combined += "\n" + game_log.read_text(encoding="utf-8", errors="replace")
-    (work / "run.log").write_text(combined, encoding="utf-8")
-    return proc, report, combined, replay
+    return _run_logged(cmd, env, work), report, replay
 
 
 def route_main(argv: list[str]) -> int:
@@ -1525,8 +1512,7 @@ def route_main(argv: list[str]) -> int:
             else Path(tempfile.mkdtemp(prefix=f"bof3-{args.action}-"))
         )
         work.mkdir(parents=True, exist_ok=True)
-        t0 = time.monotonic()
-        proc, report, combined, replay_cmd = _run_bundle(
+        run, report, replay_cmd = _run_bundle(
             at_text,
             binary=args.binary.resolve(),
             disc=disc.resolve(),
@@ -1536,13 +1522,14 @@ def route_main(argv: list[str]) -> int:
             game_args=extra,
             vanilla=vanilla,
         )
-        elapsed = round(time.monotonic() - t0, 3)
+        elapsed = run.elapsed_sec
+        errors = run.problems()
     else:
-        proc = None
-        combined = ""
         replay_cmd = ""
         work = report.parent
         elapsed = 0.0
+        crashes = _crash_bundles(work)
+        errors = [f"crash bundle {min(crashes)[0]}"] if crashes else []
 
     rep_data = read_report(report)
     if args.action == "explain":
@@ -1550,14 +1537,6 @@ def route_main(argv: list[str]) -> int:
         print(routes.explain(at_text, [(i["vblank"], i["image"]) for i in images]), end="")
         return 0
 
-    crashes = sorted((work / "crashes").glob("crash-*")) if (work / "crashes").is_dir() else []
-    errors: list[str] = []
-    if proc is not None and proc.returncode != 0:
-        errors.append(f"exit code {proc.returncode}")
-    if any(marker in combined for marker in SANITIZER_MARKERS):
-        errors.append("sanitizer report printed")
-    if crashes:
-        errors.append(f"crash bundle {crashes[0]}")
     if rep_data.get("status", 0) != 0:
         errors.append(f"report status {rep_data.get('status')}: {rep_data.get('reason', '')}")
     status = "PASS" if not errors else "FAIL"

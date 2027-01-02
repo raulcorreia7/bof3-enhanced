@@ -1,4 +1,4 @@
-"""Reject optional 60fps opening movie packs and video assets from release archives."""
+"""Reject retail disc files and optional opening movies from release archives."""
 
 from __future__ import annotations
 
@@ -50,6 +50,14 @@ def is_forbidden_disc_name(name: str) -> bool:
     return posixpath.basename(norm).endswith(FORBIDDEN_DISC_EXTENSIONS)
 
 
+def _forbidden_asset_reason(name: str) -> str | None:
+    if is_forbidden_disc_name(name):
+        return "forbidden retail disc image"
+    if is_forbidden_asset_name(name):
+        return "forbidden opening movie asset"
+    return None
+
+
 def check_pk4_bytes(data: bytes, label: str) -> list[str]:
     """Return human-readable violations for a PK4 payload embedded in a release archive."""
     violations: list[str] = []
@@ -58,8 +66,8 @@ def check_pk4_bytes(data: bytes, label: str) -> list[str]:
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as pack:
             for member in pack.namelist():
-                if is_forbidden_asset_name(member):
-                    violations.append(f"{label}!{member}: forbidden opening movie video asset")
+                if reason := _forbidden_asset_reason(member):
+                    violations.append(f"{label}!{member}: {reason}")
             if "mod.toml" in pack.namelist():
                 raw = pack.read("mod.toml")
                 if len(raw) <= 64 * 1024:
@@ -77,7 +85,7 @@ def check_pk4_file(path: Path) -> list[str]:
 
 
 def verify_archive(path: Path) -> list[str]:
-    """Inspect a .tar.gz, .tgz, .zip, .apk, or .pk4 archive for forbidden opening movie assets."""
+    """Inspect a .tar.gz, .tgz, .zip, .apk, or .pk4 archive for retail disc files and opening movies."""
     violations: list[str] = []
     lower = path.name.lower()
     if lower.endswith(".pk4"):
@@ -88,8 +96,8 @@ def verify_archive(path: Path) -> list[str]:
             for member in archive.getmembers():
                 if not member.isfile():
                     continue
-                if is_forbidden_asset_name(member.name):
-                    violations.append(f"{path.name}:{member.name}")
+                if reason := _forbidden_asset_reason(member.name):
+                    violations.append(f"{path.name}:{member.name}: {reason}")
                 if member.name.lower().endswith(PACK_EXTENSIONS):
                     extracted = archive.extractfile(member)
                     if extracted is not None:
@@ -106,8 +114,8 @@ def verify_archive(path: Path) -> list[str]:
             for info in archive.infolist():
                 if info.is_dir():
                     continue
-                if is_forbidden_asset_name(info.filename):
-                    violations.append(f"{path.name}:{info.filename}")
+                if reason := _forbidden_asset_reason(info.filename):
+                    violations.append(f"{path.name}:{info.filename}: {reason}")
                 if info.filename.lower().endswith(PACK_EXTENSIONS):
                     violations.extend(
                         f"{path.name}:{hit}"
@@ -125,10 +133,8 @@ def verify_directory(path: Path) -> list[str]:
         if not entry.is_file():
             continue
         rel = entry.relative_to(path).as_posix()
-        if is_forbidden_asset_name(rel):
-            violations.append(f"{path.name}/{rel}: forbidden opening movie asset")
-        if is_forbidden_disc_name(rel):
-            violations.append(f"{path.name}/{rel}: forbidden retail disc image")
+        if reason := _forbidden_asset_reason(rel):
+            violations.append(f"{path.name}/{rel}: {reason}")
         if entry.suffix.lower() in PACK_EXTENSIONS:
             violations.extend(
                 f"{path.name}/{hit}" for hit in check_pk4_bytes(entry.read_bytes(), rel)
@@ -328,7 +334,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{archive}: {error}", file=sys.stderr)
             return 1
     if all_violations:
-        print("Forbidden optional opening movie assets found in release archive:", file=sys.stderr)
+        print("Forbidden assets found in release archive:", file=sys.stderr)
         for item in all_violations:
             print(f"  - {item}", file=sys.stderr)
         return 1

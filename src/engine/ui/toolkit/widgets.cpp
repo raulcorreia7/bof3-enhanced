@@ -52,13 +52,13 @@ constexpr float kPulseBorderScale = 1.5F;
 constexpr float kSubBoxTileAlpha = 0.72F;
 constexpr float kFocusedTileAlpha = 0.32F;
 constexpr float kScrollbarBorderAlpha = 0.7F;
-constexpr Color4 kGrowBgColor{0.05F, 0.06F, 0.05F, 0.65F};
-constexpr Color4 kWindowScrimColor{0.05F, 0.055F, 0.045F, kScrimDarkAlpha};
-constexpr Color4 kSubBoxFillColor{0.045F, 0.050F, 0.042F, kSubBoxDarkAlpha};
-constexpr Color4 kScrollbarBgColor{0.05F, 0.05F, 0.04F, 0.85F};
-constexpr Color4 kSliderTrackBgColor{0.06F, 0.06F, 0.05F, 0.92F};
-constexpr Color4 kSliderGoldBotColor{0.68F, 0.56F, 0.22F, 1.0F};
-constexpr Color4 kPulseWarmBase{0.72F, 0.58F, 0.25F, 1.0F};
+constexpr Color4 kGrowBgColor{0.06F, 0.06F, 0.06F, 0.65F};
+constexpr Color4 kWindowScrimColor{0.055F, 0.055F, 0.055F, kScrimDarkAlpha};
+constexpr Color4 kSubBoxFillColor{0.050F, 0.050F, 0.050F, kSubBoxDarkAlpha};
+constexpr Color4 kScrollbarBgColor{0.05F, 0.05F, 0.05F, 0.85F};
+constexpr Color4 kSliderTrackBgColor{0.06F, 0.06F, 0.06F, 0.92F};
+constexpr Color4 kSliderFillBottom{0.56F, 0.56F, 0.56F, 1.0F};
+constexpr Color4 kPulseBase{0.58F, 0.58F, 0.58F, 1.0F};
 
 void DrawChamferedOutline(const Canvas& c, const Rect& r, float cut, Color32 col, float thickness)
 {
@@ -435,7 +435,7 @@ void DrawGameWindow(const Canvas& c, const Rect& rect, const ui::UITheme& theme,
         const float hh = rect.H() * kWidgetsHalf * t;
         const Rect growing{cx - hw, cy - hh, cx + hw, cy + hh};
         constexpr Color4 kGrowOuter{0.55F, 0.55F, 0.55F, 0.95F};
-        constexpr Color4 kGrowInner{0.82F, 0.82F, 0.78F, 1.0F};
+        constexpr Color4 kGrowInner{0.82F, 0.82F, 0.82F, 1.0F};
         c.Fill(growing, Color(kGrowBgColor, alpha));
         c.Border(growing, Color(kGrowOuter, alpha), scale);
         c.Border(growing.Inset(scale), Color(kGrowInner, alpha), scale);
@@ -480,17 +480,17 @@ void DrawGameSubBox(const Canvas& c, const Rect& rect, const ui::UITheme& theme,
     }
     if (double_border)
     {
-        constexpr Color4 kMsgDarkOuter{0.18F, 0.19F, 0.16F, 0.98F};
-        constexpr Color4 kMsgOuter{0.58F, 0.59F, 0.56F, 0.98F};
-        constexpr Color4 kMsgInner{0.86F, 0.86F, 0.82F, 1.0F};
+        constexpr Color4 kMsgDarkOuter{0.19F, 0.19F, 0.19F, 0.98F};
+        constexpr Color4 kMsgOuter{0.59F, 0.59F, 0.59F, 0.98F};
+        constexpr Color4 kMsgInner{0.86F, 0.86F, 0.86F, 1.0F};
         c.Border(rect, Color(kMsgDarkOuter, alpha), scale);
         c.Border(rect.Inset(scale), Color(kMsgOuter, alpha), scale);
         c.Border(rect.Inset(scale * kWidgetsDouble), Color(kMsgInner, alpha), scale);
     }
     else
     {
-        constexpr Color4 kBevelHi{0.62F, 0.60F, 0.50F, 0.58F};
-        constexpr Color4 kBevelLo{0.24F, 0.24F, 0.20F, 0.95F};
+        constexpr Color4 kBevelHi{0.60F, 0.60F, 0.60F, 0.58F};
+        constexpr Color4 kBevelLo{0.24F, 0.24F, 0.24F, 0.95F};
         c.Line({rect.x0, rect.y0}, {rect.x1, rect.y0}, Color(kBevelHi, alpha), scale);
         c.Line({rect.x0, rect.y0}, {rect.x0, rect.y1}, Color(kBevelHi, alpha), scale);
         c.Line({rect.x0, rect.y1}, {rect.x1, rect.y1}, Color(kBevelLo, alpha), scale);
@@ -500,9 +500,9 @@ void DrawGameSubBox(const Canvas& c, const Rect& rect, const ui::UITheme& theme,
     {
         const float pulse = GamePulseWave(theme.anim_time_sec);
         const float inv = 1.0F - pulse;
-        const Color4 col{(theme.accent.r * pulse) + (inv * kPulseWarmBase.r),
-                         (theme.accent.g * pulse) + (inv * kPulseWarmBase.g),
-                         (theme.accent.b * pulse) + (inv * kPulseWarmBase.b), 1.0F};
+        const Color4 col{(theme.accent.r * pulse) + (inv * kPulseBase.r),
+                         (theme.accent.g * pulse) + (inv * kPulseBase.g),
+                         (theme.accent.b * pulse) + (inv * kPulseBase.b), 1.0F};
         DrawChamferedOutline(c, rect.Inset(scale * kWidgetsHalf), kChamferPx * scale,
                              Color(col, alpha), scale * kPulseBorderScale);
     }
@@ -659,16 +659,11 @@ void DrawCursorSprite(const Canvas& c, Vec2 tip_right_center, float font, const 
     if (theme.HasGameStyle())
     {
         const auto sf = static_cast<float>(GamePixelScale(c));
-        const auto frame = static_cast<unsigned>(std::max(0.0F, theme.anim_time_sec) * kNtscRate);
-        constexpr unsigned kBlinkPeriod = 16U;
-        constexpr unsigned kBlinkWidgetsHalf = 8U;
-        const bool blink_alt =
-            ((frame % kBlinkPeriod) >= kBlinkWidgetsHalf) && theme.cursor_alt.Valid();
-        const float bob = ((frame % kBlinkPeriod) >= kBlinkWidgetsHalf) ? -sf : 0.0F;
-        const runtime::SkinUvRect& uv = blink_alt ? theme.cursor_alt : theme.cursor;
+        // UI_CursorDraw uses a single neutral 24x12 hand. The wait marker blinks separately.
+        const auto& uv = theme.cursor;
         const float w = static_cast<float>(uv.width) * sf;
         const float h = static_cast<float>(uv.height) * sf;
-        const float x1 = std::floor(tip_right_center.x - (sf * 2.0F) + bob);
+        const float x1 = std::floor(tip_right_center.x - (sf * 2.0F));
         const float y0 = std::floor(tip_right_center.y - (h * kWidgetsHalf));
         c.Image(theme.skin_tex, Rect{x1 - w, y0, x1, y0 + h}, {uv.u0, uv.v0}, {uv.u1, uv.v1},
                 Color(Color4{1.0F, 1.0F, 1.0F, 1.0F}, alpha));
@@ -735,7 +730,7 @@ void DrawSliderTrack(const Canvas& c, const Rect& track, float fraction, const u
         {
             const Rect fill{inner.x0, inner.y0, inner.x0 + (inner.W() * t), inner.y1};
             c.FillMultiColor(fill, Color(theme.accent, alpha), Color(theme.accent, alpha),
-                             Color(kSliderGoldBotColor, alpha), Color(kSliderGoldBotColor, alpha));
+                             Color(kSliderFillBottom, alpha), Color(kSliderFillBottom, alpha));
         }
         return;
     }
