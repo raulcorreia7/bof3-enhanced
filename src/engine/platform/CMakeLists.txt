@@ -52,6 +52,7 @@ bof3_add_library(
     PRIVATE_LIBS SDL3::SDL3
 )
 if(ANDROID)
+    target_link_libraries(host_io PRIVATE android)
     target_sources(
         host_io
         PRIVATE

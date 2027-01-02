@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
+import zipfile
 from pathlib import Path
 from unittest import mock
 
@@ -83,14 +84,55 @@ class AndroidBuildTest(unittest.TestCase):
     def test_pack_discovery_filters_locales_and_mods(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            for name in ("languages.pk4", "bof3-locale-es.pk4", "balance.pk4", "notes.txt"):
-                (root / name).write_bytes(b"pk4")
+            for name in ("bof3-locale-es.pk4", "bof3-locale-es.zip", "bof3-locale-fr.pk4"):
+                with zipfile.ZipFile(root / name, "w") as archive:
+                    archive.writestr("assets/localizations/menu.toml", "[strings]\n")
+            (root / "notes.txt").touch()
+            (root / "other.zip").mkdir()
             self.assertEqual(
-                [p.name for p in android_build.collect_locale_packs(root)], ["languages.pk4"]
+                android_build.collect_locale_packs(root),
+                [root / "bof3-locale-es.zip", root / "bof3-locale-fr.pk4"],
             )
-            self.assertEqual(
-                [p.name for p in android_build.collect_mod_packs(root)], ["balance.pk4"]
-            )
+            self.assertEqual(android_build.collect_mod_packs(root), [])
+            for suffix in ("pk4", "zip"):
+                bundle = root / f"languages.{suffix}"
+                with zipfile.ZipFile(bundle, "w") as archive:
+                    archive.writestr("assets/localizations/en.toml", "[strings]\n")
+                with zipfile.ZipFile(root / f"balance.{suffix}", "w") as archive:
+                    archive.writestr(
+                        "mod.toml", 'schema = 1\nid = "balance"\nprofile = "profile.toml"\n'
+                    )
+                    archive.writestr("profile.toml", "schema_version = 1\n")
+                self.assertEqual(android_build.collect_locale_packs(root), [bundle])
+                self.assertEqual(
+                    android_build.collect_mod_packs(root), [root / f"balance.{suffix}"]
+                )
+
+    def test_apk_index_and_source_track_language_content(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bundle = root / "languages.zip"
+            apk = root / "app.apk"
+            stamps = []
+            for text in (None, "OK", "Go"):
+                if text:
+                    with zipfile.ZipFile(bundle, "w") as pack:
+                        catalog = zipfile.ZipInfo("assets/localizations/en.toml")
+                        pack.writestr(catalog, f'[strings]\nok = "{text}"\n')
+                with zipfile.ZipFile(apk, "w", compression=zipfile.ZIP_DEFLATED) as out:
+                    android_build.write_pack_assets(
+                        out, "version=1.0\n", locales=android_build.collect_locale_packs(root)
+                    )
+                with zipfile.ZipFile(apk) as assets:
+                    self.assertEqual(
+                        assets.read("assets/PACKS"), b"languages/languages.zip\n" if text else b""
+                    )
+                    if text:
+                        self.assertEqual(
+                            assets.read("assets/languages/languages.zip"), bundle.read_bytes()
+                        )
+                    stamps.append(assets.read("assets/SOURCE"))
+            self.assertEqual(len(set(stamps)), 3)
 
     def test_manifest_is_enhanced_with_predictive_back(self) -> None:
         manifest = (ANDROID_DIR / "AndroidManifest.xml").read_text(encoding="utf-8")
@@ -120,7 +162,7 @@ class AndroidBuildTest(unittest.TestCase):
             for name in (
                 "balance.pk4",
                 "opening_60fps.pk4",
-                "bof3-movie-hd.pk4",
+                "bof3-movie-hd.zip",
                 "intro.mp4",
                 "cutscene.mkv",
             ):
@@ -371,6 +413,8 @@ class AndroidBuildTest(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertNotIn("--edition", proc.stdout)
         self.assertIn("--check-java", proc.stdout)
+        self.assertIn("languages.zip", proc.stdout)
+        self.assertIn("bof3-locale-*.zip", proc.stdout)
 
     def test_check_java_dispatches_without_build_dir(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

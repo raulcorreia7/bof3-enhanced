@@ -136,10 +136,10 @@ jobs:
           repository: raulcorreia7/bof3-modpacks
           path: build/bof3-modpacks
           persist-credentials: false
-      - name: Build bundled languages.pk4
+      - name: Build bundled languages.zip
         run: |
           python3 build/bof3-modpacks/build.py build/locales
-          test -s build/locales/languages.pk4
+          test -s build/locales/languages.zip
       - uses: ./.github/actions/setup-linux-deps
         with:
           profile: ${{ matrix.target == 'linux-x64' && 'gcc14-release' || matrix.target }}
@@ -151,7 +151,9 @@ jobs:
         env:
           BOF3_PACKAGE_VERSION: ${{ needs.prepare.outputs.version }}
           TARGET: ${{ matrix.target }}
-        run: tools/release_build.sh "$TARGET" enhanced -DBOF3_LANGUAGES_PACK="$PWD/build/locales/languages.pk4"
+        run: |
+          tools/release_build.sh "$TARGET" enhanced -DBOF3_LANGUAGES_PACK="$PWD/build/locales/languages.zip"
+          python3 tools/check_release_assets.py --languages-pack build/locales/languages.zip out/bof3-enhanced-*-"$TARGET".*
       - uses: ./.github/actions/ccache-save
         if: ${{ !cancelled() }}
         with:
@@ -242,17 +244,19 @@ jobs:
           repository: raulcorreia7/bof3-modpacks
           path: build/bof3-modpacks
           persist-credentials: false
-      - name: Build bundled languages.pk4
+      - name: Build bundled languages.zip
         if: steps.macos_host.outputs.native == 'true'
         run: |
           python3 build/bof3-modpacks/build.py build/locales
-          test -s build/locales/languages.pk4
+          test -s build/locales/languages.zip
       - name: Build, test, package and verify
         if: steps.macos_host.outputs.native == 'true'
         env:
           BOF3_PACKAGE_VERSION: ${{ needs.prepare.outputs.version }}
           TARGET: ${{ matrix.target }}
-        run: tools/release_build.sh "$TARGET" enhanced -DPython3_EXECUTABLE="$PWD/build/py/bin/python" -DBOF3_LANGUAGES_PACK="$PWD/build/locales/languages.pk4"
+        run: |
+          tools/release_build.sh "$TARGET" enhanced -DPython3_EXECUTABLE="$PWD/build/py/bin/python" -DBOF3_LANGUAGES_PACK="$PWD/build/locales/languages.zip"
+          python3 tools/check_release_assets.py --languages-pack build/locales/languages.zip out/bof3-enhanced-*-"$TARGET".*
       - uses: ./.github/actions/ccache-save
         if: ${{ !cancelled() && steps.macos_host.outputs.native == 'true' }}
         with:
@@ -353,7 +357,7 @@ jobs:
               echo "Missing Android ${abi} APK" >&2; exit 1
             }
           done
-          if compgen -G "dist/*opening-60fps*.pk4" >/dev/null || compgen -G "dist/*opening-*.mpg" >/dev/null; then
+          if compgen -G "dist/*opening-60fps*.zip" >/dev/null || compgen -G "dist/*opening-60fps*.pk4" >/dev/null || compgen -G "dist/*opening-*.mpg" >/dev/null; then
             echo "Forbidden optional opening movie asset found in release dist/" >&2
             exit 1
           fi
