@@ -351,6 +351,9 @@ TEST_CASE("text: semantic aliases and plain fixed names")
 
     // Plain Name translations omit trailing {END} padding.
     constexpr std::array<std::uint8_t, 5> kNameBytes{'H', 'e', 'r', 'b', 0};
+    CHECK_FALSE(bof3::TranslateRuns(bof3::TextForm::Name, kNameBytes, "Herb").has_value());
+    CHECK_FALSE(bof3::TranslateRuns(bof3::TextForm::Name, kNameBytes, "Herb{END}").has_value());
+    CHECK(bof3::TranslateRuns(bof3::TextForm::Name, kNameBytes, "Her").has_value());
     const auto plain_runs = bof3::TranslateRuns(bof3::TextForm::Name, kNameBytes, "Erva");
     CHECK(plain_runs.has_value());
     if (plain_runs.has_value())

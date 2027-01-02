@@ -21,12 +21,12 @@ namespace
 {
 
 constexpr std::array<FixedFieldLayout, 6> kSlus00422NameTables{{
-    {"items", 0x33964U, 92U, 0x12U, 12U},
-    {"vital-items", 0x33fdcU, 16U, 0x10U, 12U},
-    {"weapons", 0x340dcU, 83U, 0x18U, 12U},
-    {"armor", 0x348a4U, 68U, 0x16U, 12U},
-    {"accessories", 0x34e7cU, 52U, 0x14U, 12U},
-    {"abilities", 0x3570cU, 228U, 0x14U, 12U},
+    {"items", 0x33964U, 92U, 0x12U, kGameNameBytes},
+    {"vital-items", 0x33fdcU, 16U, 0x10U, kGameNameBytes},
+    {"weapons", 0x340dcU, 83U, 0x18U, kGameNameBytes},
+    {"armor", 0x348a4U, 68U, 0x16U, kGameNameBytes},
+    {"accessories", 0x34e7cU, 52U, 0x14U, kGameNameBytes},
+    {"abilities", 0x3570cU, 228U, 0x14U, kGameNameBytes},
 }};
 
 constexpr RegionTextLayout kSlus00422Layout{

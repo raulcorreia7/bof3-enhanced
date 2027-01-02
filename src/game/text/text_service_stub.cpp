@@ -23,7 +23,7 @@ std::uint64_t ActiveTextContentRevision() noexcept
 }
 
 void TextTransfer(std::uint32_t /*base*/, std::uint32_t /*size*/, std::size_t /*file*/,
-                  std::size_t /*entry*/)
+                  std::size_t /*entry*/, TextNameSource /*names*/)
 {
 }
 

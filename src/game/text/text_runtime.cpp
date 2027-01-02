@@ -11,7 +11,6 @@
 #include "sdk/runtime/text_output.h"
 
 #include <algorithm>
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -39,44 +38,39 @@ static_assert(static_cast<int>(TextFamily::Fixed) == HOOK_TEXT_FIXED);
 
 namespace
 {
-int Group(const DiscTextTable& table)
+TextNameRows NameRows(const DiscTextTable& table, TextNameSource names)
+{
+    if (!names || table.form != TextForm::Name)
+    {
+        return {};
+    }
+    const auto id = std::string_view(table.id);
+    const auto split = id.rfind('.');
+    return split == id.npos ? TextNameRows{} : names(id.substr(split + 1U));
+}
+
+std::pair<int, int> TextSelector(const DiscTextTable& table, int group)
 {
     if (table.form == TextForm::Dialogue)
     {
-        return 0;
+        return {HOOK_TEXT_DIALOGUE, 0};
     }
     if (table.form == TextForm::Resource)
     {
-        return table.id.back() - '0';
+        return {HOOK_TEXT_SHARED, table.id.back() - '0'};
     }
-    constexpr std::array<std::string_view, 6> kNames{".items", ".vital-items", ".weapons",
-                                                     ".armor", ".accessories", ".characters"};
-    for (std::size_t i = 0U; i < kNames.size(); ++i)
-    {
-        if (table.id.ends_with(kNames[i]))
-        {
-            return static_cast<int>(i);
-        }
-    }
-    return -1;
+    return {HOOK_TEXT_FIXED, group};
 }
+} // namespace
 
-int Family(TextForm form)
+void TextRuntime::LoadTable(const DiscTextTable& table, const EmiTocEntry& row,
+                            std::span<const std::uint8_t> archive, TextNameSource names)
 {
-    if (form == TextForm::Dialogue)
-    {
-        return HOOK_TEXT_DIALOGUE;
-    }
-    return form == TextForm::Resource ? HOOK_TEXT_SHARED : HOOK_TEXT_FIXED;
-}
-
-void LoadTableSlots(const DiscTextTable& table, const EmiTocEntry& row,
-                    std::span<const std::uint8_t> archive, const runtime::TextOutput& output,
-                    auto& messages)
-{
+    const auto rows = NameRows(table, names);
+    const auto [family, group] = TextSelector(table, rows.group);
     for (std::size_t slot = 0U; slot < table.slots.size(); ++slot)
     {
-        auto replacement = TextReplacement::Prepare(table, slot, archive, output);
+        auto replacement = TextReplacement::Prepare(table, slot, archive, m_output);
         if (!replacement)
         {
             continue;
@@ -89,9 +83,14 @@ void LoadTableSlots(const DiscTextTable& table, const EmiTocEntry& row,
             continue;
         }
         const auto address = row.load_arg + static_cast<std::uint32_t>(offset);
-        auto& message = messages[address];
-        message.family = Family(table.form);
-        message.group = Group(table);
+        auto& message = m_messages[address];
+        message.family = family;
+        message.group = group;
+        if (rows.base && slot < rows.count && source.length <= rows.width &&
+            rows.width <= rows.stride)
+        {
+            message.native = reinterpret_cast<std::uintptr_t>(rows.base) + slot * rows.stride;
+        }
         const auto bytes = archive.subspan(source.offset, source.length);
         message.original.assign(bytes.begin(), bytes.end());
         auto [it, inserted] = message.translations.emplace(slot, std::move(*replacement));
@@ -101,30 +100,35 @@ void LoadTableSlots(const DiscTextTable& table, const EmiTocEntry& row,
         }
     }
 }
-} // namespace
 
 void TextRuntime::Clear() noexcept
 {
+    m_current = {};
+    m_sources.clear();
     m_messages.clear();
-    m_find_cache = {};
     m_active_family = static_cast<int>(TextFamily::Unknown);
 }
 
 void TextRuntime::Forget(std::uint32_t address, std::size_t size)
 {
-    m_find_cache = {};
+    m_current = {};
     m_active_family = static_cast<int>(TextFamily::Unknown);
-    std::erase_if(m_messages,
-                  [address, size](const auto& pair)
-                  {
-                      const auto start = pair.first;
-                      return start < address ? address - start < pair.second.original.size()
-                                             : start - address < size;
-                  });
+    const auto removed =
+        std::erase_if(m_messages,
+                      [address, size](const auto& pair)
+                      {
+                          const auto start = pair.first;
+                          return start < address ? address - start < pair.second.original.size()
+                                                 : start - address < size;
+                      });
+    if (removed != 0U)
+    {
+        IndexSources();
+    }
 }
 
 void TextRuntime::Load(std::string_view path, std::span<const std::uint8_t> archive,
-                       std::size_t entry)
+                       std::size_t entry, TextNameSource names)
 {
     std::vector<EmiTocEntry> toc;
     if (!ParseEmiToc(archive, toc) || entry >= toc.size())
@@ -138,25 +142,78 @@ void TextRuntime::Load(std::string_view path, std::span<const std::uint8_t> arch
     {
         return;
     }
+    const auto count = m_messages.size();
     for (const auto& table : tables)
     {
         if (table.entry == entry)
         {
-            LoadTableSlots(table, row, archive, m_output, m_messages);
+            LoadTable(table, row, archive, names);
         }
     }
+    if (m_messages.size() != count)
+    {
+        IndexSources();
+    }
+}
+
+void TextRuntime::IndexSources()
+{
+    // One translation owns both addresses. Save-state addresses use a different memory layout.
+    m_sources.clear();
+    for (auto& [address, message] : m_messages)
+    {
+        if (message.native != 0U)
+        {
+            m_sources.push_back({message.native, &message});
+        }
+        const auto size = message.original.size();
+        if (size == 0U ||
+            !(psx::FitsSnapshotRegion(address, size) ||
+              (psx::InRam(address) && size <= psx::kRamSize - (address - psx::kRamBase))))
+        {
+            continue;
+        }
+        const auto base = reinterpret_cast<std::uintptr_t>(psx::HostPointer(address));
+        const auto last = address + static_cast<std::uint32_t>(size - 1U);
+        if (base != 0U &&
+            reinterpret_cast<std::uintptr_t>(psx::HostPointer(last)) == base + size - 1U)
+        {
+            m_sources.push_back({base, &message});
+        }
+    }
+    std::ranges::sort(m_sources, {}, &Source::base);
+}
+
+TextRuntime::Source TextRuntime::Locate(const std::uint8_t* text) const
+{
+    const auto address = reinterpret_cast<std::uintptr_t>(text);
+    if (m_current.message && address - m_current.base < m_current.message->original.size())
+    {
+        return m_current;
+    }
+    const auto end = std::ranges::upper_bound(m_sources, address, {}, &Source::base);
+    if (end == m_sources.begin())
+    {
+        return {};
+    }
+    const auto& row = *std::prev(end);
+    if (address - row.base >= row.message->original.size())
+    {
+        return {};
+    }
+    return row;
 }
 
 void TextRuntime::Observe(const std::uint8_t* source, TextRequest request)
 {
-    m_find_cache = {};
+    m_current = {};
     m_active_family = request.family;
-    const auto found = m_messages.find(psx::PackableGuestAddress(source));
-    if (found == m_messages.end())
+    const auto row = Locate(source);
+    if (!row.message || row.base != reinterpret_cast<std::uintptr_t>(source))
     {
         return;
     }
-    auto& message = found->second;
+    auto& message = *row.message;
     if (message.family != request.family || message.group != request.group || request.slot < 0)
     {
         return;
@@ -165,58 +222,42 @@ void TextRuntime::Observe(const std::uint8_t* source, TextRequest request)
     message.selected = slot == message.translations.end() ? nullptr : &slot->second;
 }
 
-const TextCell* TextRuntime::Find(const std::uint8_t* source, int style) const
+bool TextRuntime::Message::Matches(std::uintptr_t base, std::size_t offset, bool continuing) const
 {
-    (void)style;
-    if (m_messages.empty() || source == nullptr)
+    const auto* bytes = reinterpret_cast<const std::uint8_t*>(base);
+    if (original.size() == kGameNameBytes)
     {
-        return nullptr;
-    }
-    if (m_find_cache.message != nullptr && source >= m_find_cache.host &&
-        source < m_find_cache.host + m_find_cache.size)
-    {
-        const auto offset = static_cast<std::size_t>(source - m_find_cache.host);
-        const Message& message = *m_find_cache.message;
-        if (!message.selected || source[0] != message.original[offset])
+        // The native ability and vital item tables are volatile. Check the complete field
+        // even on a continuation so a renamed row cannot inherit its old translation.
+        if (native == base)
         {
-            m_find_cache = {};
-            return nullptr;
+            const auto* row = reinterpret_cast<const volatile std::uint8_t*>(base);
+            return std::equal(row, row + kGameNameBytes, original.data());
         }
-        if (offset == 0U && source != m_find_cache.last_source &&
-            std::memcmp(m_find_cache.host, message.original.data(), m_find_cache.size) != 0)
-        {
-            m_find_cache = {};
-            return nullptr;
-        }
-        m_find_cache.last_source = source;
-        m_active_family = message.family;
-        return message.selected->At(offset);
+        return std::memcmp(bytes, original.data(), kGameNameBytes) == 0;
     }
-    const auto address = psx::PackableGuestAddress(source);
-    const auto end = m_messages.upper_bound(address);
-    if (end == m_messages.begin())
+    if (native == 0U && continuing && offset != 0U)
+    {
+        return bytes[offset] == original[offset];
+    }
+    return std::memcmp(bytes, original.data(), original.size()) == 0;
+}
+
+const TextCell* TextRuntime::CellAt(const std::uint8_t* source) const
+{
+    const auto row = Locate(source);
+    if (!row.message || !row.message->selected)
     {
         return nullptr;
     }
-    const auto& [start, message] = *std::prev(end);
-    const auto offset = address - start;
-    if (!message.selected || offset >= message.original.size() ||
-        !psx::FitsSnapshotRegion(start, message.original.size()))
+    const auto& message = *row.message;
+    const auto offset = reinterpret_cast<std::uintptr_t>(source) - row.base;
+    if (!message.Matches(row.base, offset, m_current.base == row.base))
     {
+        m_current = {};
         return nullptr;
     }
-    const auto* bytes = psx::HostPointer(start);
-    if (bytes == nullptr || bytes + offset != source ||
-        std::memcmp(bytes, message.original.data(), message.original.size()) != 0)
-    {
-        return nullptr;
-    }
-    m_find_cache = FindCache{
-        .host = bytes,
-        .size = message.original.size(),
-        .message = &message,
-        .last_source = source,
-    };
+    m_current = row;
     m_active_family = message.family;
     return message.selected->At(offset);
 }

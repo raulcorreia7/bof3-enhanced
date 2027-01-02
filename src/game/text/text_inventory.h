@@ -14,6 +14,7 @@ namespace bof3
 {
 
 inline constexpr std::string_view kDefaultTextRegionSerial = "SLUS-00422";
+inline constexpr std::size_t kGameNameBytes = 12U;
 
 struct FixedFieldLayout
 {

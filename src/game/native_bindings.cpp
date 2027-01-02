@@ -1,4 +1,7 @@
 #include "game/hooks.h"
+#include "game/mods/data_tables.h"
+#include "game/text/text_inventory.h"
+#include "game/text/text_service.h"
 
 #include "engine/core/math/endian.h"
 #include "engine/core/math/hash.h"
@@ -571,3 +574,42 @@ extern "C"
         }
     }
 } // extern "C"
+
+namespace bof3
+{
+
+TextNameRows NativeTextNames(std::string_view table)
+{
+    if (table == "characters")
+    {
+        return {g_SaveData.characters, CHAR_INDEX_COUNT, sizeof(Character), CHARACTER_NAME_LENGTH,
+                HOOK_TEXT_PARTY};
+    }
+
+    struct Binding
+    {
+        std::string_view name;
+        std::uint16_t row;
+        int group;
+    };
+
+    static constexpr std::array kNames{
+        Binding{"items", HOOK_ROW_ITEMS, ITEM_CATEGORY_ITEM},
+        Binding{"weapons", HOOK_ROW_WEAPONS, ITEM_CATEGORY_WEAPON},
+        Binding{"armor", HOOK_ROW_ARMORS, ITEM_CATEGORY_ARMOR},
+        Binding{"accessories", HOOK_ROW_ACCESSORIES, ITEM_CATEGORY_ACCESSORY},
+        Binding{"vital-items", HOOK_ROW_VITAL_ITEMS, ITEM_CATEGORY_VITAL},
+        Binding{"abilities", HOOK_ROW_ABILITIES, -1},
+    };
+    const auto it = std::ranges::find(kNames, table, &Binding::name);
+    // Only the retail backing rows live as long as the loaded archive. A mod may replace its
+    // expanded storage during a script reload without an EMI transfer.
+    const auto* rows = it == kNames.end() ? nullptr : DataTables_Find(it->row);
+    if (!rows)
+    {
+        return {};
+    }
+    static_assert(ABILITY_NAME_LENGTH == kGameNameBytes && ITEM_NAME_LENGTH == kGameNameBytes);
+    return {rows->base, rows->count, rows->size, ITEM_NAME_LENGTH, it->group};
+}
+} // namespace bof3

@@ -21,6 +21,8 @@ class TextOutput;
 namespace bof3
 {
 
+struct EmiTocEntry;
+
 class TextRuntime final : public TextPresentation
 {
 public:
@@ -32,11 +34,12 @@ public:
     {
     }
 
-    void Load(std::string_view path, std::span<const std::uint8_t> archive, std::size_t entry);
+    void Load(std::string_view path, std::span<const std::uint8_t> archive, std::size_t entry,
+              TextNameSource names = nullptr);
     void Forget(std::uint32_t address, std::size_t size);
     void Clear() noexcept;
     void Observe(const std::uint8_t* source, TextRequest request) override;
-    [[nodiscard]] const TextCell* Find(const std::uint8_t* source, int style) const override;
+    [[nodiscard]] const TextCell* CellAt(const std::uint8_t* source) const override;
     [[nodiscard]] int Right(int y, int style) const override;
     bool DrawGlyph(TextPosition position) override;
     bool Draw(const TextCell& cell, TextPosition position) override;
@@ -58,25 +61,32 @@ private:
     {
         int family;
         int group;
+        std::uintptr_t native = 0;
         std::vector<std::uint8_t> original;
         std::map<std::size_t, TextReplacement> translations;
         const TextReplacement* selected = nullptr;
+
+        [[nodiscard]] bool Matches(std::uintptr_t base, std::size_t offset, bool continuing) const;
     };
 
-    struct FindCache
+    struct Source
     {
-        const std::uint8_t* host = nullptr;
-        std::size_t size = 0U;
-        const Message* message = nullptr;
-        const std::uint8_t* last_source = nullptr;
+        std::uintptr_t base = 0;
+        Message* message = nullptr;
     };
+
+    void LoadTable(const DiscTextTable& table, const EmiTocEntry& row,
+                   std::span<const std::uint8_t> archive, TextNameSource names);
+    void IndexSources();
+    [[nodiscard]] Source Locate(const std::uint8_t* text) const;
 
     runtime::TextOutput& m_output;
     TextBoxMetrics m_layout;
     std::string m_serial;
     std::uint64_t m_content_revision = 0U;
     std::map<std::uint32_t, Message> m_messages;
-    mutable FindCache m_find_cache{};
+    std::vector<Source> m_sources;
+    mutable Source m_current{};
     mutable int m_active_family = static_cast<int>(TextFamily::Unknown);
 };
 

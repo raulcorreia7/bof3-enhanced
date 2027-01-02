@@ -10,6 +10,7 @@
 #include "game/party/party_lineup_sync.h"
 #include "game/qol/auto_battle.h"
 #include "game/qol/hud.h"
+#include "game/text/text_service.h"
 
 #include "engine/modding/script/records.h"
 #include "engine/scaling/formulas.h"
@@ -1055,6 +1056,28 @@ TEST_CASE("Reverse Story protects party hits, refills the pair and restores the 
     g_BattleEnemyBattlers[1] = sunder;
     g_Battle = battle;
     g_GameMode = mode;
+}
+
+TEST_CASE("Localized names refer to the rows selected by the native menu")
+{
+    constexpr std::array names{"items", "weapons", "armor", "accessories", "vital-items"};
+    static_assert(names.size() == ITEM_CATEGORY_COUNT);
+    for (const auto* name : names)
+    {
+        const auto rows = bof3::NativeTextNames(name);
+        CHECK(rows.count > 1U);
+        CHECK(rows.base != nullptr);
+        if (rows.count < 2U || rows.base == nullptr)
+        {
+            return;
+        }
+        CHECK(rows.base == Item_GetRecord(rows.group, 0));
+        CHECK(static_cast<const volatile std::uint8_t*>(rows.base) + rows.stride ==
+              Item_GetRecord(rows.group, 1));
+    }
+    const auto abilities = bof3::NativeTextNames("abilities");
+    CHECK(abilities.base == &g_Abilities[0]);
+    CHECK(abilities.stride == sizeof(g_Abilities[0]));
 }
 
 TEST_CASE("battle item feedback routes handle 0x7D ink blindness, proxies, and AP items")

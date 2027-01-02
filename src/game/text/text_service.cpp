@@ -40,6 +40,7 @@ struct Resident
     std::uint32_t size;
     std::size_t file;
     std::size_t entry;
+    TextNameSource names;
 };
 
 class TextOutputApiBridge final : public runtime::TextOutput
@@ -167,7 +168,7 @@ public:
             cached->toc[item.entry].load_arg == item.base &&
             cached->toc[item.entry].size == item.size)
         {
-            m_runtime.Load(path, cached->bytes, item.entry);
+            m_runtime.Load(path, cached->bytes, item.entry, item.names);
         }
     }
 
@@ -239,15 +240,15 @@ std::int64_t TextValue(TextPresentation* presentation, int id, std::int64_t fall
     if (id == HOOK_TEXT_ADVANCE)
     {
         (void)va_arg(args, int);
-        const int style = va_arg(args, int);
-        const auto* cell = presentation->Find(va_arg(args, const std::uint8_t*), style);
+        (void)va_arg(args, int);
+        const auto* cell = presentation->CellAt(va_arg(args, const std::uint8_t*));
         return cell != nullptr ? cell->advance : fallback;
     }
     const int x = va_arg(args, int);
     const int y = va_arg(args, int);
     const int left = va_arg(args, int);
     const int style = va_arg(args, int);
-    const auto* cell = presentation->Find(va_arg(args, const std::uint8_t*), style);
+    const auto* cell = presentation->CellAt(va_arg(args, const std::uint8_t*));
     return cell != nullptr ? static_cast<int>(cell->Wrap(x, left, presentation->Right(y, style)))
                            : fallback;
 }
@@ -271,7 +272,7 @@ int TextEvent(TextPresentation* presentation, int id, std::va_list args)
     const int glyph = va_arg(args, int);
     const int style = va_arg(args, int);
     const int palette = va_arg(args, int);
-    const auto* cell = presentation->Find(va_arg(args, const std::uint8_t*), style);
+    const auto* cell = presentation->CellAt(va_arg(args, const std::uint8_t*));
     const int layer = va_arg(args, int);
     const TextPosition position{x, y, glyph, style, palette, layer};
     if (cell == nullptr)
@@ -343,16 +344,19 @@ std::uint64_t ActiveTextContentRevision() noexcept
     return s_service ? s_service->ContentRevision() : 0U;
 }
 
-void TextTransfer(std::uint32_t base, std::uint32_t size, std::size_t file, std::size_t entry)
+void TextTransfer(std::uint32_t base, std::uint32_t size, std::size_t file, std::size_t entry,
+                  TextNameSource names)
 {
     if (!psx::InRam(base) || size == 0U)
     {
         return;
     }
+    // A smaller overlay can leave valid names beyond its end. Replay partial writes in
+    // transfer order so Forget invalidates exactly the same messages after a locale switch.
     std::erase_if(
         s_entries, [base, size](const Resident& row)
-        { return row.base < base ? base - row.base < row.size : row.base - base < size; });
-    const auto& item = s_entries.emplace_back(base, size, file, entry);
+        { return row.base >= base && row.size <= size && row.base - base <= size - row.size; });
+    const auto& item = s_entries.emplace_back(base, size, file, entry, names);
     if (s_service)
     {
         s_service->Load(item);
