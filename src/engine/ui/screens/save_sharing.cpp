@@ -171,8 +171,8 @@ void Notify(OverlayState& ov, const ShareText& result)
     PushToast(ov, result ? *result : result.error(), result ? kAccent : ActiveTheme(ov).danger);
 }
 
-void AddShareAction(PageBuilder& builder, OverlayState& ov, std::string label, std::string action,
-                    std::string confirm, std::string help)
+void AddShareAction(PageBuilder& builder, OverlayState& ov, std::string label,
+                    const std::string& action, std::string confirm, std::string help)
 {
     auto row = Action(
         std::move(label), [&ov, action] { Notify(ov, BeginShare(ov, action)); }, {},
