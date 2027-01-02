@@ -1668,11 +1668,20 @@ struct PoseCanvas
     std::span<const std::uint16_t> page;
 };
 
+template <unsigned Bits> unsigned PaletteIndex(const std::uint16_t* row, unsigned u) noexcept
+{
+    if constexpr (Bits == 8U && std::endian::native == std::endian::little)
+    {
+        return reinterpret_cast<const std::uint8_t*>(row)[u];
+    }
+    constexpr auto kPixels = 16U / Bits;
+    constexpr auto kMask = (1U << Bits) - 1U;
+    return (row[u / kPixels] >> ((u % kPixels) * Bits)) & kMask;
+}
+
 template <unsigned Bits>
 void PaintCell(const PoseCanvas& canvas, SpriteQuadView quad, const SDL_Rect& cell)
 {
-    constexpr auto kPixels = 16U / Bits;
-    constexpr auto kMask = (1U << Bits) - 1U;
     const auto& a = quad.front();
     const int left = std::min(a.x, quad[1].x) - canvas.bounds.x;
     const int top = std::min(a.y, quad[2].y) - canvas.bounds.y;
@@ -1686,8 +1695,7 @@ void PaintCell(const PoseCanvas& canvas, SpriteQuadView quad, const SDL_Rect& ce
         for (int x = 0; x < cell.w; ++x)
         {
             const unsigned u = static_cast<unsigned>(cell.x + (flip_x ? cell.w - x - 1 : x));
-            const unsigned word = row[u / kPixels];
-            const auto ink = canvas.palette[(word >> ((u % kPixels) * Bits)) & kMask];
+            const auto ink = canvas.palette[PaletteIndex<Bits>(row, u)];
             if (ink)
             {
                 dst[x] = ink;
