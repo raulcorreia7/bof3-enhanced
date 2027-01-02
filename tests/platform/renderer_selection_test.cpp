@@ -829,8 +829,9 @@ struct ClippedOverlay final : IOverlayHooks
 
     void OnFrame() override {}
 
-    void OnPrepare(CommandBufferHandle cmd) override
+    bool OnPrepare(OverlayPass pass) override
     {
+        CHECK(pass.format == kTextureFormatInvalid);
         static constexpr std::uint32_t kBlack = 0xFF000000U;
         static constexpr std::array<UI2dVertex, 3> kTriangle{{
             {.col = kBlack},
@@ -840,11 +841,10 @@ struct ClippedOverlay final : IOverlayHooks
         static constexpr std::array<std::uint32_t, 3> kIndices{0U, 1U, 2U};
         if (renderer)
         {
-            renderer->Prepare(cmd, kTriangle, kIndices);
+            renderer->Prepare(pass.commands, kTriangle, kIndices);
         }
+        return renderer != nullptr;
     }
-
-    bool HasRenderWork() const noexcept override { return renderer != nullptr; }
 
     void OnRender(CommandBufferHandle cmd, RenderPassHandle pass) override
     {

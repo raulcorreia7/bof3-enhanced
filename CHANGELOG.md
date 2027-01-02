@@ -37,6 +37,7 @@ All user-visible changes to the port. The format follows
 
 ### Fixed
 
+- Vulkan overlays now match the capture target format even when the window uses a different one.
 - The title screen Settings label no longer covers party stats in the first offscreen menu capture.
 - Safari and iOS web playback resumes from `"interrupted"` `AudioContext` states, persists IDBFS
   saves on `visibilitychange`/`pagehide`, defers `URL.revokeObjectURL` for reliable downloads, and

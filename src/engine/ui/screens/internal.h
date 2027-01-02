@@ -256,7 +256,6 @@ struct OverlayState
     OverlayBackendPhase backend_phase = OverlayBackendPhase::Uninstalled;
     platform::WindowHandle window{};
     platform::GpuDeviceHandle device{};
-    platform::TextureFormat target_format = platform::kTextureFormatInvalid;
     ui::Localization localization;
     runtime::DynamicChoicesRegistry dynamic_choices;
     std::unique_ptr<TextLayer> text_layer;
