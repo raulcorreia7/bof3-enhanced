@@ -150,11 +150,29 @@ struct StickConfig
     bool operator==(const StickConfig&) const = default;
 };
 
+enum class ConfirmLayout : std::uint8_t
+{
+    Auto,
+    Western,
+    Japanese
+};
+
+inline constexpr std::array<std::string_view, 2> kKeymaps{"modern", "classic"};
+inline constexpr std::array<std::string_view, 3> kConfirmLayouts{"auto", "western", "japanese"};
+
 struct Keybindings
 {
     std::array<std::vector<std::string>, kInputActionCount> keys;
     std::array<std::vector<std::string>, kInputActionCount> pad;
     StickConfig sticks;
+    bool classic_keys = false;
+    ConfirmLayout confirm_layout = ConfirmLayout::Auto;
+
+    [[nodiscard]] bool EastConfirms(bool east_label_a) const noexcept
+    {
+        return confirm_layout == ConfirmLayout::Japanese ||
+               (confirm_layout == ConfirmLayout::Auto && east_label_a);
+    }
 
     bool operator==(const Keybindings&) const = default;
 };
@@ -335,6 +353,7 @@ using PartyPosFn = bool (*)(std::int32_t& x, std::int32_t& y);
 [[nodiscard]] std::span<const InputSettingSpec> InputSettingsRegistry();
 
 [[nodiscard]] Keybindings DefaultKeybindings();
+void ApplyKeyboardPreset(Keybindings& bindings, bool classic);
 
 [[nodiscard]] std::string_view PadButtonName(PadButton button);
 

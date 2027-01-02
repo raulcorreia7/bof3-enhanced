@@ -64,6 +64,9 @@ enum class KeyCode : std::uint32_t
     F9,
     F10,
     F11,
+    C,
+    F6,
+    F7,
     Other,
 };
 

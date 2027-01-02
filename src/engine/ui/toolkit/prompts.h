@@ -25,11 +25,8 @@ struct Chip
 };
 
 [[nodiscard]] Chip PadChip(Device device, runtime::PadToken token);
-[[nodiscard]] Chip KeyChip(std::string_view name);
-[[nodiscard]] std::vector<Chip> NavChips(NavKey key, Device device);
 [[nodiscard]] std::vector<Chip> BindingChips(const runtime::Keybindings& bindings,
                                              runtime::InputAction action, Device device);
-[[nodiscard]] std::vector<Chip> SpecChips(std::string_view spec, Device device);
 
 struct HintSpec
 {

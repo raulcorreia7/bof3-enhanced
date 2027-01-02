@@ -28,6 +28,7 @@ struct UISettings
     int metrics_hud_mode = kMetricsHUDOff;
     int hud_opacity = kDefaultHUDOpacity;
     int hud_corner = 0;
+    bool neutral_overlay = false;
     int ui_font = kModernUIFont;
     int motion_feel = kDefaultUIMotionFeel;
     int ui_scale_percent = kDefaultUIScalePercent;

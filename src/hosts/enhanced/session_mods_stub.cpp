@@ -34,6 +34,11 @@ void SetModsHardcore(Session& /*app*/, bool /*hardcore*/) {}
 
 void ConnectModOverlay(ui::OverlayConfig& /*config*/, Session& /*app*/) {}
 
+std::filesystem::path SessionModDirectory(const Session& /*app*/)
+{
+    return {};
+}
+
 std::filesystem::path ModSelectionPath(const Session& /*app*/)
 {
     return {};

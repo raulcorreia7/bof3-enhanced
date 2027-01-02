@@ -120,6 +120,39 @@ endif()
 find_program(ENHANCED_SLANGC slangc)
 if(ENHANCED_SLANGC)
     file(GLOB ENHANCED_SHADER_SLANG_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/video/shaders/*.slang")
+    if(ENHANCED_HOT_RELOAD_MODULES AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        # Keep partially built stages outside the watched directory.
+        find_program(ENHANCED_SPIRV_VAL spirv-val)
+        if(ENHANCED_SPIRV_VAL)
+            set(_stage_vert vertex)
+            set(_stage_frag fragment)
+            set(_stage_comp compute)
+            set(_hot_dir "${CMAKE_BINARY_DIR}/hot-shaders")
+            foreach(_source IN LISTS ENHANCED_SHADER_SLANG_SOURCES)
+                if(NOT _source MATCHES "[.](vert|frag|comp)[.]slang$")
+                    continue()
+                endif()
+                set(_stage "${_stage_${CMAKE_MATCH_1}}")
+                get_filename_component(_stem "${_source}" NAME_WLE)
+                set(_spv "${CMAKE_CURRENT_BINARY_DIR}/stages/${_stem}.spv")
+                add_custom_command(
+                    OUTPUT "${_spv}"
+                    COMMAND
+                        "${ENHANCED_SLANGC}" -std 2026 -O1 -target spirv -profile spirv_1_3
+                        -emit-spirv-directly -separate-debug-info -fvk-use-entrypoint-name
+                        -entry main -stage "${_stage}" -depfile "${_spv}.d" "${_source}" -o "${_spv}"
+                    COMMAND "${ENHANCED_SPIRV_VAL}" --target-env vulkan1.1 "${_spv}"
+                    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${_spv}" "${_hot_dir}/${_stem}.spv"
+                    DEPENDS "${_source}"
+                    DEPFILE "${_spv}.d"
+                    BYPRODUCTS "${_hot_dir}/${_stem}.spv"
+                    VERBATIM
+                )
+                list(APPEND _hot_stages "${_spv}")
+            endforeach()
+            add_custom_target(hot_shaders DEPENDS ${_hot_stages})
+        endif()
+    endif()
     set(ENHANCED_GENERATED_SPV_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated_shaders")
     set(ENHANCED_GENERATED_SPV_HEADER "${ENHANCED_GENERATED_SPV_DIR}/engine/platform/video/shaders/psx_spv.h")
     set(ENHANCED_GENERATED_SPV_SOURCE "${ENHANCED_GENERATED_SPV_DIR}/engine/platform/video/shaders/psx_spv.c")

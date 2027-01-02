@@ -392,6 +392,7 @@ struct Session
     UpscalerModuleSlot* upscaler_module_slot = nullptr;
     psx::IDiscSource* active_disc = nullptr;
     platform::gfx::IHostVideo* active_video = nullptr;
+    std::optional<ReloadCategory> pending_reload;
     std::unique_ptr<IHotReloadManager> hot_reload = CreateHotReloadManager();
     std::unique_ptr<runtime::Machine> machine;
     std::int64_t frame = 0;

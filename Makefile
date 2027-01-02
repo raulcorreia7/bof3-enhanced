@@ -70,6 +70,20 @@ $(BUILD_DIR)/build.ninja:
 dev: ## Configure and build the fast linux-dev inner-loop preset.
 	cmake --preset linux-dev -DBOF3_DECOMP_DIR=$(BOF3_DECOMP_DIR) $(CMAKE_ARGS)
 	cmake --build --preset linux-dev -j $(JOBS) $(NINJA_LOAD)
+.PHONY: dev-hot watch
+HOT_TARGETS := bof3_game_module ui_overlay_module tex_upscale_module hot_shaders
+HOT_SHADER_DIR ?= $(DEV_BUILD_DIR)/hot-shaders
+watch: dev-hot ## Alias for dev-hot.
+dev-hot: ## Run linux-dev with incremental module builds and live shader overrides.
+	@for tool in watchexec slangc spirv-val mold ccache; do command -v $$tool >/dev/null || { echo "Install $$tool for dev-hot"; exit 1; }; done
+	cmake --preset linux-dev -DBOF3_DECOMP_DIR=$(BOF3_DECOMP_DIR) -DCMAKE_LINKER_TYPE=MOLD $(CMAKE_ARGS)
+	ninja -C $(DEV_BUILD_DIR) -j $(JOBS) bof3-enhanced $(HOT_TARGETS)
+	@set -e; watchexec --postpone --debounce 75ms --on-busy-update queue \
+		--watch src --exts cpp,h,hpp,c,inl,rml,rcss,slang,cmake,txt \
+		ninja -C $(DEV_BUILD_DIR) -j $(JOBS) $(HOT_TARGETS) & \
+	watcher=$$!; trap 'kill $$watcher 2>/dev/null || true; wait $$watcher || true' EXIT; \
+	$(DEV_BUILD_DIR)/bin/bof3-enhanced --hot-reload --shader-dir "$(HOT_SHADER_DIR)" \
+		$(if $(DISC),--disc "$(DISC)") $(if $(MODS_DIR),--mods-dir "$(MODS_DIR)") $(HOT_ARGS)
 build: $(BUILD_DIR)/build.ninja ## Build the game binary and module for PRESET.
 	cmake --build --preset $(PRESET) --target bof3-enhanced bof3_game_module $(if $(filter android-%,$(PRESET)),,bof3-launcher) -j $(JOBS) $(NINJA_LOAD)
 release: ## Build the optimized game binary for RELEASE_PRESET.

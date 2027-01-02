@@ -362,6 +362,13 @@ bool ValidateInputTable(const toml::table& table)
                                    {
                                        return ValidateInputBindings(entry.second);
                                    }
+                                   if (key == "keymap" || key == "confirm_layout")
+                                   {
+                                       const auto value = entry.second.value_or(std::string_view{});
+                                       return key == "keymap"
+                                                  ? std::ranges::contains(kKeymaps, value)
+                                                  : std::ranges::contains(kConfirmLayouts, value);
+                                   }
                                    const InputSettingSpec* spec = FindInputSetting(key);
                                    return spec != nullptr &&
                                           ValidateInputStick(*spec, entry.second);

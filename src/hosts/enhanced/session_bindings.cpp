@@ -378,25 +378,8 @@ ui::OverlayConfig MakeOverlayConfig(Session& app, psx::IDiscSource& disc,
                                     platform::gfx::IHostVideo& video);
 void RestoreOverlayWithActiveModule(Session& app, const ui::UIHotReloadSnapshot& snapshot);
 
-ReloadOutcome ReloadGameModuleTarget(Session& app)
+void ReleaseGameMachine(Session& app)
 {
-    std::string reason;
-    if (!CanReloadGameModule(app, reason))
-    {
-        return {false, std::move(reason)};
-    }
-    std::vector<std::uint8_t> snapshot;
-    const bool had_snapshot =
-        app.machine->CanSnapshot() && app.machine->Snapshot(snapshot) == psx::SnapshotError::Ok;
-    auto candidate = app.game_module_slot->LoadReloadCandidate(reason);
-    if (!candidate)
-    {
-        return {false, reason.empty() ? "failed to load game module candidate" : reason};
-    }
-    const bool had_overlay = app.overlay.IsInstalled();
-    const ui::UIHotReloadSnapshot overlay_snap =
-        had_overlay ? app.overlay.CaptureHotReloadState() : ui::UIHotReloadSnapshot{};
-    app.overlay.Close();
     app.disk_worker.Flush();
     core::jobs::DrainSharedTaskPool();
     psx::DrainSPUWorker();
@@ -407,27 +390,50 @@ ReloadOutcome ReloadGameModuleTarget(Session& app)
     {
         app.game->dev_room.reset();
     }
-    auto previous = app.game_module_slot->SwapActive(std::move(candidate));
-    const auto recreate = [&app]
+}
+
+bool RestoreGameMachine(Session& app, const std::vector<std::uint8_t>& snapshot)
+{
+    app.game = &app.game_module_slot->GameDescriptor();
+    UpdateModuleInfoFromSlot(*app.game_module_slot);
+    BindFeatureCallbacks(app);
+    return CreateOrResetMachine(app, *app.active_disc, *app.active_video) &&
+           app.machine->Restore(snapshot, /*preserve_memcards=*/true) == psx::SnapshotError::Ok;
+}
+
+ReloadOutcome ReloadGameModuleTarget(Session& app)
+{
+    std::string reason;
+    if (!CanReloadGameModule(app, reason))
     {
-        app.game = &app.game_module_slot->GameDescriptor();
-        UpdateModuleInfoFromSlot(*app.game_module_slot);
-        BindFeatureCallbacks(app);
-        return CreateOrResetMachine(app, *app.active_disc, *app.active_video);
-    };
-    const bool swapped = recreate();
+        return {false, std::move(reason)};
+    }
+    std::vector<std::uint8_t> snapshot;
+    if (!app.machine->CanSnapshot() || app.machine->Snapshot(snapshot) != psx::SnapshotError::Ok)
+    {
+        return {false, "game state unavailable for reload"};
+    }
+    auto candidate = app.game_module_slot->LoadReloadCandidate(reason);
+    if (!candidate)
+    {
+        return {false, reason.empty() ? "failed to load game module candidate" : reason};
+    }
+    const bool had_overlay = app.overlay.IsInstalled();
+    const ui::UIHotReloadSnapshot overlay_snap =
+        had_overlay ? app.overlay.CaptureHotReloadState() : ui::UIHotReloadSnapshot{};
+    app.overlay.Close();
+    ReleaseGameMachine(app);
+    auto previous = app.game_module_slot->SwapActive(std::move(candidate));
+    const bool swapped = RestoreGameMachine(app, snapshot);
     if (!swapped)
     {
+        ReleaseGameMachine(app);
         app.game_module_slot->Rollback(std::move(previous));
-        if (!recreate())
+        if (!RestoreGameMachine(app, snapshot))
         {
-            return {false, "failed to recreate machine after both module swap and rollback"};
+            return {false, "failed to restore game state after rollback"};
         }
     }
-
-    const bool restored =
-        !had_snapshot ||
-        app.machine->Restore(snapshot, /*preserve_memcards=*/true) == psx::SnapshotError::Ok;
     RebindSessionMods(app);
     if (had_overlay)
     {
@@ -435,13 +441,7 @@ ReloadOutcome ReloadGameModuleTarget(Session& app)
     }
     if (!swapped)
     {
-        app.overlay.ShowToast("Game module reload failed; rolled back to previous build", "error");
         return {false, "failed to recreate machine after module swap; rolled back"};
-    }
-    if (!restored)
-    {
-        return {true, std::format("reloaded game module (gen {}); state reset",
-                                  app.game_module_slot->Generation())};
     }
     return {true, std::format("reloaded game module (gen {})", app.game_module_slot->Generation())};
 }
@@ -465,7 +465,6 @@ ReloadOutcome ReloadGameModuleTarget(Session& app)
         app.ui_module_slot->Rollback(std::move(previous));
         (void)app.overlay.Bind(&app.ui_module_slot->Active());
         RestoreOverlayWithActiveModule(app, snapshot);
-        app.overlay.ShowToast("UI module reload failed; rolled back to previous build", "error");
         return {false, "ui module failed to create overlay; rolled back"};
     }
     RestoreOverlayWithActiveModule(app, snapshot);
@@ -553,17 +552,39 @@ ReloadOutcome ReloadUpscalerModuleTarget(Session& app)
         { return SwapAndRegisterUpscalerModule(app, std::move(candidate)); });
 }
 
+void WatchModuleFiles(Session& app)
+{
+    constexpr std::uint32_t kModuleDebounceMs = 75U;
+    const auto watch = [&app](ReloadCategory category, const auto* slot)
+    {
+        if (slot != nullptr && !slot->SourcePath().empty())
+        {
+            (void)app.hot_reload->WatchFile(category, std::string(ReloadCategoryName(category)),
+                                            slot->SourcePath(), kModuleDebounceMs);
+        }
+    };
+    watch(ReloadCategory::GameModule, app.game_module_slot);
+    watch(ReloadCategory::UIModule, app.ui_module_slot);
+    watch(ReloadCategory::UpscalerModule, app.upscaler_module_slot);
+}
+
 void RegisterHotReloadWatches(Session& app)
 {
-    constexpr std::uint32_t kFastDebounceMs = 150U;
-    constexpr std::uint32_t kModuleDebounceMs = 400U;
-    if (!app.options.mods_dir.empty())
+    const auto mods_dir = SessionModDirectory(app);
+    constexpr std::uint32_t kFastDebounceMs = 75U;
+    WatchModuleFiles(app);
+    if (!mods_dir.empty())
     {
-        (void)app.hot_reload->WatchDirectory(ReloadCategory::Mods, "mods", app.options.mods_dir,
-                                             {".luau", ".lua", ".toml"}, true, kFastDebounceMs);
-        (void)app.hot_reload->WatchDirectory(ReloadCategory::Textures, "overrides",
-                                             app.options.mods_dir, {".toml", ".png"}, true,
+        (void)app.hot_reload->WatchDirectory(ReloadCategory::Mods, "mods", mods_dir,
+                                             {".luau", ".lua", ".toml", ".zip"}, true,
                                              kFastDebounceMs);
+        (void)app.hot_reload->WatchDirectory(ReloadCategory::Textures, "overrides", mods_dir,
+                                             {".toml", ".png", ".zip"}, true, kFastDebounceMs);
+    }
+    if (!mods_dir.empty() && app.ui_module_slot != nullptr && app.ui_module_slot->IsDynamic())
+    {
+        (void)app.hot_reload->WatchDirectory(ReloadCategory::UIModule, "ui assets", mods_dir,
+                                             {".rml", ".rcss", ".zip"}, true, kFastDebounceMs);
     }
     const std::filesystem::path shader_dir = platform::gfx::ShaderOverrideDirectory();
     if (!shader_dir.empty())
@@ -576,23 +597,6 @@ void RegisterHotReloadWatches(Session& app)
         (void)app.hot_reload->WatchDirectory(ReloadCategory::Locales, "locales",
                                              app.data_dir / "locales", {".toml"}, true,
                                              kFastDebounceMs);
-    }
-    if (app.game_module_slot != nullptr && !app.game_module_slot->SourcePath().empty())
-    {
-        (void)app.hot_reload->WatchFile(ReloadCategory::GameModule, "game",
-                                        app.game_module_slot->SourcePath(), kModuleDebounceMs);
-    }
-    if (app.ui_module_slot != nullptr && app.ui_module_slot->IsDynamic() &&
-        !app.ui_module_slot->SourcePath().empty())
-    {
-        (void)app.hot_reload->WatchFile(ReloadCategory::UIModule, "ui",
-                                        app.ui_module_slot->SourcePath(), kModuleDebounceMs);
-    }
-    if (app.upscaler_module_slot != nullptr && app.upscaler_module_slot->IsDynamic() &&
-        !app.upscaler_module_slot->SourcePath().empty())
-    {
-        (void)app.hot_reload->WatchFile(ReloadCategory::UpscalerModule, "upscaler",
-                                        app.upscaler_module_slot->SourcePath(), kModuleDebounceMs);
     }
 }
 
@@ -611,7 +615,13 @@ void SetupHotReload(Session& app)
                                     [&app]() { return ReloadUIModuleTarget(app); });
     app.hot_reload->RegisterHandler(ReloadCategory::UpscalerModule,
                                     [&app]() { return ReloadUpscalerModuleTarget(app); });
-    const bool watch_enabled = app.settings.developer_mode || app.options.watch_mods;
+#if defined(BOF3_DYNAMIC_UI_MODULE) && !defined(NDEBUG)
+    constexpr bool kDevWatch = true;
+#else
+    constexpr bool kDevWatch = false;
+#endif
+    const bool watch_enabled = !SessionAssistsLocked(app) &&
+                               (kDevWatch || app.options.hot_reload || app.options.watch_mods);
     if (watch_enabled)
     {
         RegisterHotReloadWatches(app);
@@ -619,39 +629,22 @@ void SetupHotReload(Session& app)
     app.hot_reload->SetWatchingEnabled(watch_enabled);
 }
 
-std::pair<bool, std::string> FormatReloadAllResult(std::span<const ReloadEvent> events)
+std::pair<bool, std::string> QueueReload(Session& app, std::string_view target)
 {
-    std::size_t ok_count = 0U;
-    std::string summary;
-    for (const auto& ev : events)
+    if (SessionAssistsLocked(app) ||
+        (!app.hot_reload->IsWatchingEnabled() && !app.settings.developer_mode))
     {
-        if (ev.ok)
-        {
-            ++ok_count;
-        }
-        if (!summary.empty())
-        {
-            summary += "; ";
-        }
-        summary += std::format("{}: {}", ReloadCategoryName(ev.category), ev.message);
+        return {false, "hot reload disabled"};
     }
-    return {ok_count == events.size(), summary.empty() ? "no reload handlers registered" : summary};
-}
-
-std::pair<bool, std::string> HandleDevReloadCommand(Session& app, std::string_view target)
-{
-    const std::uint64_t now_ms = SteadyNowMs();
-    if (target.empty() || target == "all")
-    {
-        return FormatReloadAllResult(app.hot_reload->ReloadAll(now_ms));
-    }
-    const auto category = ParseReloadCategory(target);
-    if (!category.has_value())
+    const auto category =
+        target.empty() || target == "all" ? ReloadCategory::Count : ParseReloadCategory(target);
+    if (!category)
     {
         return {false, std::format("unknown reload target '{}'", target)};
     }
-    const auto ev = app.hot_reload->Reload(*category, now_ms);
-    return {ev.ok, ev.message};
+    // A module must never unload while its console or key callback is on the stack.
+    app.pending_reload = category;
+    return {true, "reload queued"};
 }
 
 std::string HandleDevWatchCommand(Session& app, std::string_view args)
@@ -740,8 +733,11 @@ InspectorSnapshot BuildInspectorSnapshot(const Session& app)
 
 void ConnectDevOverlay(ui::OverlayConfig& config, Session& app)
 {
-    config.dev.reload = [&app](std::string_view target)
-    { return HandleDevReloadCommand(app, target); };
+    if (app.hot_reload->IsWatchingEnabled() && !SessionAssistsLocked(app))
+    {
+        config.dev.ui_root = SessionModDirectory(app);
+    }
+    config.dev.reload = [&app](std::string_view target) { return QueueReload(app, target); };
     config.dev.watch_cmd = [&app](std::string_view args)
     { return HandleDevWatchCommand(app, args); };
     config.dev.read_inspector = [&app]() { return BuildInspectorSnapshot(app); };

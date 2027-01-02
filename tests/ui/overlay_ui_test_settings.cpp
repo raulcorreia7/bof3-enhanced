@@ -631,6 +631,35 @@ void CheckNavRepeatCadence()
     CheckAnalogNavRepeatCadence();
 }
 
+void CheckDevShortcuts()
+{
+    OverlayState ov{};
+    Settings settings{};
+    settings.developer_mode = true;
+    ov.cfg.host.settings = &settings;
+    platform::HostEvent ev{.type = platform::HostEventType::KeyDown};
+    ev.key.key = platform::KeyCode::F9;
+    CHECK_FALSE(ui::detail::HandleDevShortcut(ov, ev));
+    ev.key.key = platform::KeyCode::F11;
+    CHECK_FALSE(ui::detail::HandleDevShortcut(ov, ev));
+    CHECK_FALSE(ov.dev_hud.inspector_visible);
+    ev.key.mod = static_cast<std::uint16_t>(platform::KeyMod::Ctrl);
+    CHECK(ui::detail::HandleDevShortcut(ov, ev));
+    CHECK(ov.dev_hud.inspector_visible);
+    std::string requested;
+    ov.cfg.dev.reload = [&requested](std::string_view category)
+    {
+        requested = category;
+        return std::pair{true, std::string{}};
+    };
+    ev.key.key = platform::KeyCode::F6;
+    CHECK(ui::detail::HandleDevShortcut(ov, ev));
+    CHECK(requested == "all");
+    ev.key.key = platform::KeyCode::F7;
+    CHECK(ui::detail::HandleDevShortcut(ov, ev));
+    CHECK(requested == "game");
+}
+
 void CheckNavSampling()
 {
     ui::NavSampler sampler;
@@ -642,6 +671,11 @@ void CheckNavSampling()
     std::array<bool, SDL_SCANCODE_COUNT> keys{};
     keys[SDL_SCANCODE_UP] = true;
     const ui::NavSample key_sample = sampler.Sample({}, keys);
+    keys[SDL_SCANCODE_UP] = false;
+    keys[SDL_SCANCODE_W] = true;
+    CHECK(sampler.Sample({}, keys).digital == key_sample.digital);
+    keys[SDL_SCANCODE_W] = false;
+    keys[SDL_SCANCODE_UP] = true;
     CHECK(((key_sample.digital & ui::Bit(ui::NavKey::Up)) != 0U && key_sample.analog == 0U));
 
     PadDeviceState stick{};
@@ -863,6 +897,7 @@ void CheckSliderHoldRampAndCoarseStep(const ui::Canvas& canvas)
 
 void TestNavigationStateMachines()
 {
+    CheckDevShortcuts();
     CheckNavSampling();
     CheckKeyRepeatFiltering();
     CheckTransitionBufferFiltering();
@@ -1835,7 +1870,9 @@ TEST_CASE("overlay_ui_test: config tree reactivity and independent UI scale matr
         ctx.conditions.touch_first = true;
         CHECK(reg.IsPageVisible(*touch, ctx));
         const auto controls = reg.BuildPage("controls", ctx);
-        CHECK((!controls.rows.empty() && controls.rows.front().link_page == "controls.touch"));
+        CHECK(std::ranges::contains(controls.rows, "controls.preset", &ui::Row::id));
+        CHECK(std::ranges::contains(controls.rows, "controls.confirm_layout", &ui::Row::id));
+        CHECK(std::ranges::contains(controls.rows, "controls.touch", &ui::Row::link_page));
         CHECK_FALSE(std::ranges::contains(controls.rows, "gameplay.screen_shake", &ui::Row::id));
         ctx.advanced_open = true;
         const auto details = reg.BuildPage("controls", ctx);

@@ -353,7 +353,7 @@ void AppendDevRoomActions(ui::PageBuilder& builder, OverlayState& ov)
         AddDevRoomWarpRow(builder, ov, svc, in_world_room);
     }
     ui::Row workbench = ui::Action(
-        ActiveDevice(ov) == ui::Device::Keyboard ? "Open Workbench (F9)" : "Open Workbench",
+        ActiveDevice(ov) == ui::Device::Keyboard ? "Open Workbench (F10)" : "Open Workbench",
         [&ov] { OpenDevRoom(ov); }, {}, {},
         "Inspect areas, battles, bosses, items, abilities, party, flags, and live state.");
     workbench.id = "action:dev_room_overlay";
@@ -368,7 +368,7 @@ void AppendDevLiveToolToggles(ui::PageBuilder& builder, OverlayState& ov)
     console.id = "action:dev_console_toggle";
     builder.Add(std::move(console));
     ui::Row profiler = ui::Action(
-        ActiveDevice(ov) == ui::Device::Keyboard ? "Toggle Profiler HUD (F10)"
+        ActiveDevice(ov) == ui::Device::Keyboard ? "Toggle Profiler HUD (Ctrl+F10)"
                                                  : "Toggle Profiler HUD",
         [&ov]
         {
@@ -382,7 +382,7 @@ void AppendDevLiveToolToggles(ui::PageBuilder& builder, OverlayState& ov)
     profiler.id = "action:dev_profiler_toggle";
     builder.Add(std::move(profiler));
     ui::Row inspector = ui::Action(
-        ActiveDevice(ov) == ui::Device::Keyboard ? "Toggle Live Inspector (F11)"
+        ActiveDevice(ov) == ui::Device::Keyboard ? "Toggle Live Inspector (Ctrl+F11)"
                                                  : "Toggle Live Inspector",
         [&ov]
         {

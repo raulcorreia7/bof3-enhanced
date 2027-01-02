@@ -587,7 +587,7 @@ constexpr auto kCodexEnhanced = std::to_array<std::string_view>({
     "| Experimental Scaling | Off by default | Mob leveling, boss modes, pack scaling |",
     "| Party Swap Anywhere | On in Modern | Rotate party members outside combat |",
     "| Localization | 13 languages | Bundled `languages.zip` with live reload |",
-    "| Developer Sanctuary | `F9` (dev mode) | Interactive NPCs, loadouts & custom arena |",
+    "| Developer Sanctuary | `F10` (dev mode) | Interactive NPCs, loadouts & custom arena |",
     "| Local Guides | `guides/` folder | Add custom `.txt` or `.md` walkthroughs |",
     "",
     "> **Tip:** Switch between **Modern** and **Vanilla** presets anytime in Settings. Deterministic replay and RA Hardcore modes automatically lock down optional assists.",

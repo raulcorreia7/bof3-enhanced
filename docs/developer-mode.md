@@ -13,23 +13,23 @@ For the in-world 3x3 Dev Room workbench and its station extension API, see
 
 All developer hotkeys require `developer_mode = true`.
 
-| Key           | Action                                                                 |
-| ------------- | ---------------------------------------------------------------------- |
-| `` ` ``       | Toggle the interactive Developer Console                               |
-| `F9`          | Toggle the Dev Room workbench overlay (see [dev-room.md](dev-room.md)) |
-| `F10`         | Toggle the top-right Profiler HUD                                      |
-| `F11`         | Toggle the Developer Inspector panel                                   |
-| `Q` / `E`     | Switch Inspector tabs (`Frame`, `Profiler`, `Entities`, `Reloads`)     |
-| `LB` / `RB`   | Switch Inspector tabs on a gamepad                                     |
-| `Up` / `Down` | Scroll the Inspector `Entities` list                                   |
-| `Tab`         | Autocomplete command names and setting IDs inside the console          |
+| Key                       | Action                                                                 |
+| ------------------------- | ---------------------------------------------------------------------- |
+| `` ` `` or `Ctrl+Shift+C` | Toggle the interactive Developer Console                               |
+| `F10`                     | Toggle the Dev Room workbench overlay (see [dev-room.md](dev-room.md)) |
+| `Ctrl+F10`                | Toggle the top-right Profiler HUD                                      |
+| `Ctrl+F11`                | Toggle the Developer Inspector panel                                   |
+| `Q` / `E`                 | Switch Inspector tabs (`Frame`, `Profiler`, `Entities`, `Reloads`)     |
+| `LB` / `RB`               | Switch Inspector tabs on a gamepad                                     |
+| `Up` / `Down`             | Scroll the Inspector `Entities` list                                   |
+| `Tab`                     | Autocomplete command names and setting IDs inside the console          |
 
 When the Inspector panel is hidden, `Q`, `E`, `LB`, `RB`, `Up`, and `Down` pass straight through to
 normal gameplay.
 
 ## Live hot reload
 
-Developer mode supports five reload categories, triggered manually from the console (`reload`) or
+Developer mode supports seven reload categories, triggered manually from the console (`reload`) or
 watched automatically (`watch`):
 
 | Category   | What reloads                                                            |
@@ -39,10 +39,12 @@ watched automatically (`watch`):
 | `shaders`  | Runtime shader overrides compiled from source or bytecode               |
 | `textures` | Companion texture replacement packs and caches                          |
 | `game`     | Reloadable desktop game module (`game.so`, `game.dylib`, or `game.dll`) |
+| `ui`       | Overlay module and loose RML and RCSS overrides                         |
+| `upscaler` | Upscaler module                                                         |
 
-Watch mode can also be started at launch with `--watch-mods`, which polls `--mods-dir` every 60
-VBlanks. Each reload attempt reports an `ok` or `error` status badge in the Profiler HUD and records
-an event in the Inspector `Reloads` tab.
+Linux dev builds watch by default. Use `--hot-reload` to opt in on other builds. Ctrl+F6 reloads all
+targets and Ctrl+F7 reloads the game module. The Inspector `Reloads` tab records results. See
+[live reload](settings.md#developer-shortcuts-and-live-reload) for build and watch commands.
 
 ### Limits
 
@@ -92,8 +94,8 @@ invoked directly unless locked by vanilla or hardcore mode.
 
 ## Profiler HUD
 
-Press `F10` (or run `profiler`) to toggle the compact dark-translucent panel anchored at the top
-right of the safe area. It displays:
+Press `Ctrl+F10` (or run `profiler`) to toggle the compact dark-translucent panel anchored at the
+top right of the safe area. It displays:
 
 - Current FPS and average frame time in milliseconds
 - Rolling frame-time sparkline bar graph scaled from recent samples
@@ -103,9 +105,9 @@ right of the safe area. It displays:
 
 ## Inspector panel
 
-Press `F11` (or run `inspector`) to toggle the Developer Inspector panel docked along the bottom
-edge of the safe area. It keeps four tabs sized to fit cleanly at both `1280x720` and `640x480`
-logical layouts:
+Press `Ctrl+F11` (or run `inspector`) to toggle the Developer Inspector panel docked along the
+bottom edge of the safe area. It keeps four tabs sized to fit cleanly at both `1280x720` and
+`640x480` logical layouts:
 
 - **Frame**: key-value breakdown of current frame state, pacing, and render stats
 - **Profiler**: subsystem timing rows (`p50`, `p95`, `p99`, `max` ms) and reset status

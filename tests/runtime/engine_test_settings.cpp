@@ -156,10 +156,12 @@ void CheckExtendedSettingsAndRebinds(const fs::path& file, const Settings& base,
     kept.keys[static_cast<std::size_t>(InputAction::FastForward)] = {"LShift"};
     kept.pad[static_cast<std::size_t>(InputAction::QuickSave)] = {"guide+north"};
     kept.sticks.left_deadzone = 0.30F;
+    kept.confirm_layout = ConfirmLayout::Japanese;
     CHECK(SaveKeybindingsFile(file, kept));
     Keybindings reloaded_kb;
     std::string error;
     CHECK(LoadKeybindingsFile(file, reloaded_kb, error));
+    CHECK(reloaded_kb.EastConfirms(false));
     CHECK(reloaded_kb.keys[static_cast<std::size_t>(InputAction::FastForward)] ==
           std::vector<std::string>{"LShift"});
     CHECK(reloaded_kb.pad[static_cast<std::size_t>(InputAction::QuickSave)] ==

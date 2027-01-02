@@ -32,7 +32,7 @@ template <typename SdlT, typename DstT, std::size_t N>
     return fallback;
 }
 
-constexpr std::array<std::pair<SDL_Keycode, KeyCode>, 25> kKeyCodeTable{{
+constexpr std::array<std::pair<SDL_Keycode, KeyCode>, 28> kKeyCodeTable{{
     {SDLK_RETURN, KeyCode::Return}, {SDLK_KP_ENTER, KeyCode::KpEnter},
     {SDLK_ESCAPE, KeyCode::Escape}, {SDLK_BACKSPACE, KeyCode::Backspace},
     {SDLK_TAB, KeyCode::Tab},       {SDLK_SPACE, KeyCode::Space},
@@ -45,7 +45,8 @@ constexpr std::array<std::pair<SDL_Keycode, KeyCode>, 25> kKeyCodeTable{{
     {SDLK_X, KeyCode::X},           {SDLK_Z, KeyCode::Z},
     {SDLK_1, KeyCode::Num1},        {SDLK_9, KeyCode::Num9},
     {SDLK_F9, KeyCode::F9},         {SDLK_F10, KeyCode::F10},
-    {SDLK_F11, KeyCode::F11},
+    {SDLK_F11, KeyCode::F11},       {SDLK_C, KeyCode::C},
+    {SDLK_F6, KeyCode::F6},         {SDLK_F7, KeyCode::F7},
 }};
 
 constexpr std::array<std::pair<SDL_Scancode, ScanCode>, 15> kScanCodeTable{{

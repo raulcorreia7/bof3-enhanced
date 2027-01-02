@@ -36,6 +36,12 @@ Select **Settings** on the title screen, or press **Escape** / **L3 + R3** durin
 **R3** to open the quick-action radial wheel, or **F6** for the in-game **BOF3 Codex** and local
 guides (`Tab` / `Shift+Tab` switches to `.txt` or `.md` files in `guides/`).
 
+**Modern JRPG** pairs WASD with the arrow keys. Press Enter, Space or Z to confirm, Shift or X to
+run, I or C for camp, and F, Backspace or V for action or cancel. Q changes leader. Hold E and steer
+to orbit, or use the right stick. T starts and M selects. F5 saves the current slot and F9 loads it.
+F11 or Alt+Enter toggles fullscreen. F12 saves a screenshot. Choose **Controls > Controls Preset**
+for the classic emulator keys.
+
 On mobile, tap the three lines for **Settings**, the eye to hide or show the pad, or the wheel for
 quick actions. Hold the double arrow to fast-forward. You can move with one thumb while pressing an
 action with the other. Using a controller hides the pad. Touch the screen to bring it back. Open
@@ -44,9 +50,13 @@ idle dimming and vibration.
 
 | Action        | Keyboard            | Controller          | Mouse          |
 | ------------- | ------------------- | ------------------- | -------------- |
-| Move focus    | Arrow keys          | D-pad or left stick | Point at a row |
+| Move focus    | WASD or arrow keys  | D-pad or left stick | Point at a row |
 | Select / open | Enter or Space      | Bottom face button  | Click          |
 | Go back       | Escape or Backspace | Right face button   | Click **Back** |
+
+Controller positions above use Western prompts. **Controls > Confirm/Cancel Swap** can follow the
+printed A button automatically or force either layout. **Display > HUD & Overlays > Neutral
+Overlay** selects the monochrome layout used when no disc skin is available.
 
 Inside the overlay, six top-level tabs organize every option:
 

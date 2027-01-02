@@ -612,6 +612,28 @@ void BuildControlsPage(ui::PageBuilder& builder, ui::MenuContext& context)
         return;
     }
     OverlayState& ov = *context.overlay;
+    ui::Row preset = ui::Choice(
+        "Controls Preset", {"Modern JRPG", "Classic Emulator"},
+        [&ov] { return static_cast<int>(ov.bindings.classic_keys); },
+        [&ov](int idx)
+        {
+            ApplyKeyboardPreset(ov.bindings, idx != 0);
+            SaveCurrentKeybindings(ov);
+        },
+        "Replace keyboard pad bindings. Shell shortcuts and controller bindings stay unchanged.");
+    preset.id = "controls.preset";
+    builder.Add(std::move(preset));
+    ui::Row confirm = ui::Choice(
+        "Confirm/Cancel Swap", {"Auto", "Western", "Japanese/Nintendo"},
+        [&ov] { return static_cast<int>(ov.bindings.confirm_layout); },
+        [&ov](int idx)
+        {
+            ov.bindings.confirm_layout = static_cast<ConfirmLayout>(idx);
+            SaveCurrentKeybindings(ov);
+        },
+        "Auto follows the controller A label. Western confirms with South, Japanese with East.");
+    confirm.id = "controls.confirm_layout";
+    builder.Add(std::move(confirm));
     LinkWithModifiedSummary(builder, context, "controls.touch");
     LinkIfVisible(builder, context, "controls.gamepad");
     LinkIfVisible(builder, context, "controls.keyboard");

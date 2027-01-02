@@ -1193,6 +1193,35 @@ struct AudioPaceTracker
     }
 };
 
+void ShowReloadResult(Session& app, std::span<const ReloadEvent> events)
+{
+    if (events.empty() || app.options.headless)
+    {
+        return;
+    }
+    std::uint64_t duration = 0U;
+    bool ok = true;
+    for (const auto& event : events)
+    {
+        duration += event.duration_ms;
+        ok &= event.ok;
+    }
+    const auto label = events.size() == 1U ? ReloadCategoryName(events.front().category) : "all";
+    app.overlay.ShowToast(std::format("Reload {}{} ({} ms)", label, ok ? "" : " failed", duration),
+                          ok ? "info" : "error");
+}
+
+void DispatchPendingReload(Session& app, ReloadCategory target, std::uint64_t now_ms)
+{
+    if (target == ReloadCategory::Count)
+    {
+        ShowReloadResult(app, app.hot_reload->ReloadAll(now_ms));
+        return;
+    }
+    const auto event = app.hot_reload->Reload(target, now_ms);
+    ShowReloadResult(app, std::span{&event, 1U});
+}
+
 class WindowHost final : public IHost
 {
 public:
@@ -1219,6 +1248,7 @@ public:
 
     bool HandlePaused(Session& app, TurboConfirm& turbo_confirm) override
     {
+        PollHotReload(app);
         const bool paused = app.overlay.IsPaused() || WebPaused();
         if (CrashReporter* reporter = app.flight.Reporter(); reporter != nullptr)
         {
@@ -1422,7 +1452,6 @@ public:
             app.observer.OnTick(sample, step.presented);
             RecordWebFrameSample(sample);
         }
-        PollHotReload(app);
         app.overlay.AfterVBlank(m_router, true, sample, !app.start_snapshot.has_value(),
                                 ui::FastForwardPoll::AlreadyPolled);
     }
@@ -1432,25 +1461,21 @@ public:
 private:
     void PollHotReload(Session& app)
     {
-        if (!app.hot_reload->IsWatchingEnabled() ||
-            (!app.settings.developer_mode && !app.options.watch_mods))
+        if (SessionAssistsLocked(app))
         {
             return;
         }
-        constexpr std::uint64_t kHotReloadPollIntervalMs = 500U;
+        constexpr std::uint64_t kHotReloadPollIntervalMs = 50U;
         const auto now_ms = static_cast<std::uint64_t>(core::clock::NowNs() / 1'000'000);
-        if (m_last_hot_reload_poll_ms != 0U && now_ms >= m_last_hot_reload_poll_ms &&
-            (now_ms - m_last_hot_reload_poll_ms) < kHotReloadPollIntervalMs)
+        if (const auto target = std::exchange(app.pending_reload, std::nullopt))
         {
-            return;
+            DispatchPendingReload(app, *target, now_ms);
         }
-        m_last_hot_reload_poll_ms = now_ms;
-        for (const auto& ev : app.hot_reload->Poll(now_ms))
+        else if (app.hot_reload->IsWatchingEnabled() &&
+                 now_ms - m_last_hot_reload_poll_ms >= kHotReloadPollIntervalMs)
         {
-            const std::string text =
-                std::format("[reload:{}] {}", ReloadCategoryName(ev.category), ev.message);
-            const std::string_view style = ev.ok ? "info" : "error";
-            app.overlay.ShowToast(text, style);
+            m_last_hot_reload_poll_ms = now_ms;
+            ShowReloadResult(app, app.hot_reload->Poll(now_ms));
         }
     }
 

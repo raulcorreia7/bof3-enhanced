@@ -383,6 +383,8 @@ constexpr OptionSpec kOptionSpecs[] = {
     {"--format", "", "--format FMT", "Play",
      "Format for --save-export / --save-import (toml or json)", 1,
      [](Options& o, std::span<const char* const> a) { o.save_format = a[0]; }},
+    {"--hot-reload", "", "--hot-reload", "Developer",
+     "Watch game modules, UI, mods and shader overrides", 0, SetFlag<&Options::hot_reload>},
     {"--watch-mods", "", "--watch-mods", "Developer",
      "Reload script edits under --mods-dir every 60 VBlanks", 0, SetFlag<&Options::watch_mods>,
      core::kModManagerEnabled},
