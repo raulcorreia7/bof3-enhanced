@@ -71,16 +71,16 @@ dev: ## Configure and build the fast linux-dev inner-loop preset.
 	cmake --preset linux-dev -DBOF3_DECOMP_DIR=$(BOF3_DECOMP_DIR) $(CMAKE_ARGS)
 	cmake --build --preset linux-dev -j $(JOBS) $(NINJA_LOAD)
 .PHONY: dev-hot watch
-HOT_MODULES := bof3_game_module ui_overlay_module tex_upscale_module
-HOT_SHADER_DIR ?= src/engine/platform/video/shaders
+HOT_TARGETS := bof3_game_module ui_overlay_module tex_upscale_module hot_shaders
+HOT_SHADER_DIR ?= $(DEV_BUILD_DIR)/hot-shaders
 watch: dev-hot ## Alias for dev-hot.
 dev-hot: ## Run linux-dev with incremental module builds and live shader overrides.
-	@command -v watchexec >/dev/null || { echo "Install watchexec for dev-hot"; exit 1; }
+	@for tool in watchexec slangc spirv-val mold ccache; do command -v $$tool >/dev/null || { echo "Install $$tool for dev-hot"; exit 1; }; done
 	cmake --preset linux-dev -DBOF3_DECOMP_DIR=$(BOF3_DECOMP_DIR) -DCMAKE_LINKER_TYPE=MOLD $(CMAKE_ARGS)
-	ninja -C $(DEV_BUILD_DIR) -j $(JOBS) bof3-enhanced $(HOT_MODULES)
+	ninja -C $(DEV_BUILD_DIR) -j $(JOBS) bof3-enhanced $(HOT_TARGETS)
 	@set -e; watchexec --postpone --debounce 75ms --on-busy-update queue \
-		--watch src --exts cpp,h,hpp,c,inl,rml,rcss,cmake,txt \
-		ninja -C $(DEV_BUILD_DIR) -j $(JOBS) $(HOT_MODULES) & \
+		--watch src --exts cpp,h,hpp,c,inl,rml,rcss,slang,cmake,txt \
+		ninja -C $(DEV_BUILD_DIR) -j $(JOBS) $(HOT_TARGETS) & \
 	watcher=$$!; trap 'kill $$watcher 2>/dev/null || true; wait $$watcher || true' EXIT; \
 	$(DEV_BUILD_DIR)/bin/bof3-enhanced --hot-reload --shader-dir "$(HOT_SHADER_DIR)" \
 		$(if $(DISC),--disc "$(DISC)") $(if $(MODS_DIR),--mods-dir "$(MODS_DIR)") $(HOT_ARGS)

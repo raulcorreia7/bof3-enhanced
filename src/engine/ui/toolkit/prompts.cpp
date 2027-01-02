@@ -377,15 +377,19 @@ struct ChipView
 
 PadToken PhysicalToken(PadToken token, bool east_confirm)
 {
-    if (!east_confirm)
+    if (east_confirm)
     {
-        return token;
+        switch (token)
+        {
+        case PadToken::South:
+            return PadToken::East;
+        case PadToken::East:
+            return PadToken::South;
+        default:
+            break;
+        }
     }
-    if (token == PadToken::South)
-    {
-        return PadToken::East;
-    }
-    return token == PadToken::East ? PadToken::South : token;
+    return token;
 }
 
 struct ChipStack

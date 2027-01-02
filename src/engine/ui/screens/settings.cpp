@@ -110,6 +110,42 @@ private:
     OverlayState& m_ov;
 };
 
+ui::UITheme OverlayPalette(const OverlayState& ov)
+{
+    if (ov.cfg.host.settings && ov.cfg.host.settings->neutral_overlay)
+    {
+        return ui::MakeNeutralTheme();
+    }
+    ui::UITheme base = ui::MakeGameTheme(&ov.skin_atlas, true, ov.ui_anim_sec);
+    if (const auto mod = ui::ActiveModTheme())
+    {
+        ui::UITheme out = *mod;
+        if (base.HasSkin())
+        {
+            out.game_skin = true;
+            out.game_style = true;
+            out.anim_time_sec = base.anim_time_sec;
+            out.skin_tex = base.skin_tex;
+            out.frame = base.frame;
+            out.window_frame = base.window_frame;
+            out.scrollbar_thumb = base.scrollbar_thumb;
+            out.panel_tile = base.panel_tile;
+            out.panel_tile_tex = base.panel_tile_tex;
+            out.panel_tiles = base.panel_tiles;
+            out.cursor = base.cursor;
+            out.cursor_alt = base.cursor_alt;
+            out.ps_buttons = base.ps_buttons;
+            out.font_ascii = base.font_ascii;
+            out.font_symbols = base.font_symbols;
+            out.icons8 = base.icons8;
+            out.icons16 = base.icons16;
+        }
+        out.mod_theme_active = true;
+        return out;
+    }
+    return base;
+}
+
 bool ReadDiscFileForSkin(void* user, const char* path, std::size_t path_len,
                          runtime::AbiBufferSink out_bytes) noexcept
 {
@@ -238,42 +274,6 @@ void PlayUISfx(OverlayState& ov, runtime::SkinSfxID id)
     ov.skin_atlas.PlaySfx(ov.cfg.host.audio, id,
                           st != nullptr ? core::math::Clamp(st->volume * st->sfx_volume, 0.0F, 1.0F)
                                         : 1.0F);
-}
-
-static ui::UITheme OverlayPalette(const OverlayState& ov)
-{
-    if (ov.cfg.host.settings && ov.cfg.host.settings->neutral_overlay)
-    {
-        return ui::MakeNeutralTheme();
-    }
-    ui::UITheme base = ui::MakeGameTheme(&ov.skin_atlas, true, ov.ui_anim_sec);
-    if (const auto mod = ui::ActiveModTheme())
-    {
-        ui::UITheme out = *mod;
-        if (base.HasSkin())
-        {
-            out.game_skin = true;
-            out.game_style = true;
-            out.anim_time_sec = base.anim_time_sec;
-            out.skin_tex = base.skin_tex;
-            out.frame = base.frame;
-            out.window_frame = base.window_frame;
-            out.scrollbar_thumb = base.scrollbar_thumb;
-            out.panel_tile = base.panel_tile;
-            out.panel_tile_tex = base.panel_tile_tex;
-            out.panel_tiles = base.panel_tiles;
-            out.cursor = base.cursor;
-            out.cursor_alt = base.cursor_alt;
-            out.ps_buttons = base.ps_buttons;
-            out.font_ascii = base.font_ascii;
-            out.font_symbols = base.font_symbols;
-            out.icons8 = base.icons8;
-            out.icons16 = base.icons16;
-        }
-        out.mod_theme_active = true;
-        return out;
-    }
-    return base;
 }
 
 ui::UITheme ActiveTheme(const OverlayState& ov)

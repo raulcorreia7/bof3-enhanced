@@ -142,7 +142,7 @@ Keyboard and SDL gamepads drive pad 0 with hot-plug support. Rebind in **Control
 - **Text reveal:** Pressing confirm while dialogue is revealing completes the current page
   immediately without skipping the next page.
 
-Under [input], keymap accepts "modern" (default) or "classic". The classic preset uses arrows,
+Under `[input]`, keymap accepts "modern" (default) or "classic". The classic preset uses arrows,
 Z/X/A/S, Q/W, Return and Backspace. Explicit key bindings override the preset. Set confirm_layout to
 "auto" (default), "western" (South confirms) or "japanese" (East confirms).
 
@@ -151,12 +151,13 @@ Z/X/A/S, Q/W, Return and Backspace. Explicit key bindings override the preset. S
 In developer mode, press F10 for the workbench, Ctrl+F10 for the profiler, Ctrl+F11 for the
 inspector, and grave or Ctrl+Shift+C for the console. Alt+1 through Alt+9 jump to hall stations.
 
-Run **make dev-hot** or **make watch** with watchexec, Ninja, mold, ccache and slangc installed.
-Pass DISC and MODS_DIR as make variables. Edit game, UI or upscaler code to rebuild affected
-modules. Host changes require a restart. HOT_SHADER_DIR selects the live Slang and SPIR-V override
-directory. The default points at the shader sources.
+Run **make dev-hot** or **make watch** with watchexec, Ninja, mold, ccache, slangc and spirv-val
+installed. Pass DISC and MODS_DIR as make variables. Edit game, UI or upscaler code to rebuild
+affected modules. Host changes require a restart. HOT_SHADER_DIR selects the live Slang and SPIR-V
+override directory. By default Ninja rebuilds affected stages, validates SPIR-V, and publishes
+changed outputs to the watched build directory.
 
-Linux dev builds watch automatically. Other builds opt in with --hot-reload. Vanilla disables
+Linux dev builds watch automatically. Other builds opt in with `--hot-reload`. Vanilla disables
 watching. Ctrl+F6 reloads all targets, including mods. Ctrl+F7 reloads only the game module. A
 single toast reports elapsed time. The watcher also tracks ZIP packs, scripts, RML and RCSS. Use the
 console commands **watch off** and **watch on** to suspend and resume automatic reloads.

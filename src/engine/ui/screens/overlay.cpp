@@ -1466,31 +1466,31 @@ bool HandleDevShortcut(OverlayState& ov, const platform::HostEvent& event)
     {
         return false;
     }
-    const auto key = event.key.key;
-    const auto mod = event.key.mod;
-    const bool ctrl = mod == static_cast<std::uint16_t>(KeyMod::Ctrl);
-    if (ctrl && (key == KeyCode::F6 || key == KeyCode::F7) && ov.cfg.dev.reload)
+    const auto matches = [&event](KeyCode key, std::uint16_t mods = 0U)
+    { return event.key.key == key && event.key.mod == mods; };
+    constexpr auto kCtrl = static_cast<std::uint16_t>(KeyMod::Ctrl);
+    const bool reload_all = matches(KeyCode::F6, kCtrl);
+    if ((reload_all || matches(KeyCode::F7, kCtrl)) && ov.cfg.dev.reload)
     {
-        return ov.cfg.dev.reload(key == KeyCode::F6 ? "all" : "game").first;
+        return ov.cfg.dev.reload(reload_all ? "all" : "game").first;
     }
     if (!ov.cfg.host.settings || !ov.cfg.host.settings->developer_mode)
     {
         return false;
     }
-    if ((mod == 0U && key == KeyCode::Grave) ||
-        (mod == (KeyMod::Ctrl | KeyMod::Shift) && key == KeyCode::C))
+    if (matches(KeyCode::Grave) || matches(KeyCode::C, KeyMod::Ctrl | KeyMod::Shift))
     {
         return ToggleDevOverlay(ov, OverlayMode::Console, &ui::detail::OpenConsole);
     }
-    if (mod == 0U && key == KeyCode::F10)
+    if (matches(KeyCode::F10))
     {
         return ToggleDevOverlay(ov, OverlayMode::DevRoom,
                                 [](OverlayState& s) { ui::detail::OpenDevRoom(s); });
     }
-    if (ctrl && (key == KeyCode::F10 || key == KeyCode::F11))
+    const bool profiler = matches(KeyCode::F10, kCtrl);
+    if (profiler || matches(KeyCode::F11, kCtrl))
     {
-        bool& visible =
-            key == KeyCode::F10 ? ov.dev_hud.profiler_visible : ov.dev_hud.inspector_visible;
+        bool& visible = profiler ? ov.dev_hud.profiler_visible : ov.dev_hud.inspector_visible;
         visible = !visible;
         return true;
     }
