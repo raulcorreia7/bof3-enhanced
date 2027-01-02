@@ -121,20 +121,24 @@ void PageBuilder::Header(std::string label, std::string id)
 
 void PageBuilder::Group(std::string title, std::string id)
 {
-    // Keep navigation IDs independent of translated headings.
-    std::string key = "group.";
-    for (const char ch : title)
+    if (m_context.localization)
     {
-        if (core::string::IsAsciiAlnum(ch))
+        // Keep navigation IDs independent of translated headings.
+        std::string key = "group.";
+        for (const char ch : title)
         {
-            key += core::string::ToLowerAsciiChar(ch);
+            if (core::string::IsAsciiAlnum(ch))
+            {
+                key += core::string::ToLowerAsciiChar(ch);
+            }
+            else if (key.back() != '_')
+            {
+                key += '_';
+            }
         }
-        else if (key.back() != '_')
-        {
-            key += '_';
-        }
+        title = Localize(key, title);
     }
-    m_pending_group_title = Localize(key, title);
+    m_pending_group_title = std::move(title);
     m_pending_group_id = std::move(id);
 }
 

@@ -23,9 +23,10 @@ GpuFeatureCapabilities ProbeGpuFeatureCapabilities(SDL_GPUDevice* dev, bool head
         return caps;
     }
     const char* raw_driver = SDL_GetGPUDeviceDriver(dev);
-    caps.driver = (raw_driver != nullptr && raw_driver[0] != '\0') ? raw_driver : "unknown";
-    const auto backend = [&](const char* key)
-    { return SDL_strcasestr(caps.driver.data(), key) != nullptr; };
+    const char* backend_name = (raw_driver && *raw_driver) ? raw_driver : "unknown";
+    caps.driver = backend_name;
+    const auto backend = [backend_name](const char* key)
+    { return SDL_strcasestr(backend_name, key) != nullptr; };
     caps.is_constrained_driver =
         backend("gles") || backend("opengl") || backend("webgl") || backend("emscripten");
     // SDL_GetGPUDeviceDriver reports the backend ("vulkan"), even for CPU adapters.

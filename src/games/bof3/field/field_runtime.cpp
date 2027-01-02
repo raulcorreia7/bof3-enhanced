@@ -435,16 +435,17 @@ consteval auto Outline(OutlineOrigin origin, const OutlineRow (&bounds)[Rows])
                                                 1};
             }
         };
-        if (y >= Membrane.y && y < Membrane.y + Membrane.h)
+        if constexpr (Membrane.h > 0)
         {
-            const int cut = Membrane.x - origin.x;
-            append(left, std::min(right + 1, cut));
-            append(std::max(left, cut + Membrane.w), right + 1);
+            if (y >= Membrane.y && y < Membrane.y + Membrane.h)
+            {
+                const int cut = Membrane.x - origin.x;
+                append(left, std::min(right + 1, cut));
+                append(std::max(left, cut + Membrane.w), right + 1);
+                continue;
+            }
         }
-        else
-        {
-            append(left, right + 1);
-        }
+        append(left, right + 1);
     }
     return result;
 }

@@ -427,7 +427,7 @@ public:
             {
                 std::shared_ptr<const PackArchive> shared(std::move(archive));
                 m_sprite_ext.MountArchive(shared);
-                m_mods.Mount(std::move(shared));
+                m_mods.Mount(shared);
             }
             else
             {
