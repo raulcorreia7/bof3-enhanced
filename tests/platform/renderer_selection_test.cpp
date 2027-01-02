@@ -818,6 +818,7 @@ struct ClippedOverlay final : IOverlayHooks
 {
     static constexpr float kScale = 1.75F;
     static constexpr float kWidth = 640.0F / kScale;
+    std::uint64_t visible = 0;
 
     void OnInit(WindowHandle window, GpuDeviceHandle device) override
     {
@@ -834,6 +835,7 @@ struct ClippedOverlay final : IOverlayHooks
 
     bool OnPrepare(OverlayPass pass) override
     {
+        visible = pass.game_frame;
         CHECK(pass.format == kTextureFormatInvalid);
         static constexpr std::uint32_t kBlack = 0xFF000000U;
         static constexpr std::array<UI2dVertex, 3> kTriangle{{
@@ -864,20 +866,28 @@ struct ClippedOverlay final : IOverlayHooks
         renderer->Render(cmd, pass, kWidth, 1.0F, 640.0F, 240.0F, parts);
     }
 
-    static void CheckGap(const auto& red)
-    {
-        CHECK(red(8, 120) < 16U);
-        for (int x = 227; x <= 234; ++x)
-        {
-            CHECK((x == 227 || x == 234 ? red(x, 120) < 16U : red(x, 120) > 200U));
-        }
-        CHECK(red(631, 120) > 200U);
-    }
-
     void OnDestroy() override { renderer.reset(); }
 
     std::unique_ptr<IUi2dRenderer> renderer;
 };
+
+void CheckClippedOverlay(IHostVideo& video, const auto& red)
+{
+    ClippedOverlay overlay;
+    video.AttachOverlay(&overlay);
+    const auto top = video.Pages().Pending();
+    video.Pages().Submit(0);
+    video.Pages().Submit(240);
+    video.Present(true);
+    CHECK(overlay.visible == top);
+    CHECK(red(8, 120) < 16U);
+    for (int x = 227; x <= 234; ++x)
+    {
+        CHECK((x == 227 || x == 234 ? red(x, 120) < 16U : red(x, 120) > 200U));
+    }
+    CHECK(red(631, 120) > 200U);
+    video.AttachOverlay(nullptr);
+}
 
 Uint8 ReadWindowRed(SDL_Window* window, SDL_Renderer* renderer, int x, int y)
 {
@@ -942,11 +952,7 @@ TEST_CASE("software_video: scanout clips the overlay and respects aspect ratio a
     CHECK(read_red(8, 120) > 200U);
     CHECK(read_red(631, 120) > 200U);
 
-    ClippedOverlay overlay;
-    sw.AttachOverlay(&overlay);
-    sw.Present(true);
-    overlay.CheckGap(read_red);
-    sw.AttachOverlay(nullptr);
+    CheckClippedOverlay(sw, read_red);
     sw.Present(true);
     CHECK(read_red(8, 120) > 200U);
 

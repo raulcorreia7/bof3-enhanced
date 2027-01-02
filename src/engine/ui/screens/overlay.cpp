@@ -786,10 +786,6 @@ void DrawGameOverlays(OverlayState& ov, const OverlayFramePlan& plan,
     }
     const ui::UIFrame frame = ui::detail::CurrentFrame(ov);
     const Settings* st = ov.cfg.host.settings;
-    if (plan.flash_damp)
-    {
-        DrawFlashDamp(ov, frame, st);
-    }
     if (plan.intro_fade)
     {
         DrawIntroFade(ov);
@@ -1262,10 +1258,6 @@ void DrawActiveOverlayLayers(OverlayState& ov, const OverlayFramePlan& plan)
         DrawForcedCaptureSurface(ov);
         return;
     }
-    if (ov.text_layer)
-    {
-        ov.text_layer->Render();
-    }
     const OverlayMode mode_before_menus = ov.mode;
     if (mode_before_menus == OverlayMode::MainMenu && ov.menu.Previewing())
     {
@@ -1317,11 +1309,11 @@ void ConsumePendingOpenMenu(OverlayState& ov)
     }
 }
 
-void OnOverlayFrame(OverlayState& ov)
+bool OnOverlayFrame(OverlayState& ov)
 {
     if (!ov.device)
     {
-        return;
+        return false;
     }
     const std::uint64_t now_ns = platform::HostOs().TicksNs();
     const auto raw_dt = static_cast<float>(now_ns - ov.last_tick_ns) * kNsToSec;
@@ -1344,12 +1336,12 @@ void OnOverlayFrame(OverlayState& ov)
     {
         ui::detail::SaveCurrentKeybindings(ov);
     }
-    ui::detail::DrawOverlayFrame(ov, dt);
+    return ui::detail::DrawOverlayFrame(ov, dt);
 }
 
 } // namespace
 
-void detail::DrawOverlayFrame(OverlayState& ov, float dt)
+bool detail::DrawOverlayFrame(OverlayState& ov, float dt)
 {
     const OverlayFramePlan plan = BuildOverlayFramePlan(ov);
     // A non-modal dock still needs input and drawing when all HUD layers are off.
@@ -1358,18 +1350,19 @@ void detail::DrawOverlayFrame(OverlayState& ov, float dt)
     if ((!ov.IsGpuReady() && (!has_work || !EnsureOverlayBackend(ov))) ||
         ov.active_backend == nullptr)
     {
-        return;
+        return false;
     }
     if (!has_work)
     {
         ov.active_backend->DiscardFrame();
-        return;
+        return false;
     }
     UpdateNav(ov, dt);
     ui::detail::RefreshDirtyThumbnails(ov);
     ov.active_backend->BeginFrame({});
     DrawActiveOverlayLayers(ov, plan);
     ov.active_backend->EndFrame();
+    return !plan.boot_overlay && !plan.forced_surface;
 }
 
 class OverlayBridge final : public platform::gfx::IOverlayHooks, public platform::IEventListener
@@ -1389,6 +1382,15 @@ public:
         {
             return false;
         }
+        // The resolved source page is known only after interpolation and paused-scene reuse.
+        if (std::exchange(m_game_background, false))
+        {
+            if (m_ov.text_layer && pass.game_frame != 0)
+            {
+                m_ov.text_layer->Composite(pass.game_frame);
+            }
+            DrawFlashDamp(m_ov, ui::detail::CurrentFrame(m_ov), m_ov.cfg.host.settings);
+        }
         backend->PrepareGPU(pass.commands);
         // Captures can use a different format from the window on the same frame.
         return backend->HasGPUDrawCommands() && backend->EnsureSwapchainFormat(pass.format);
@@ -1402,7 +1404,7 @@ public:
         }
     }
 
-    void OnFrame() override { OnOverlayFrame(m_ov); }
+    void OnFrame() override { m_game_background = OnOverlayFrame(m_ov); }
 
     void OnDestroy() override
     {
@@ -1429,6 +1431,7 @@ public:
 
 private:
     OverlayState& m_ov;
+    bool m_game_background = false;
 };
 
 void OverlayBridgeDeleter::operator()(OverlayBridge* bridge) const noexcept

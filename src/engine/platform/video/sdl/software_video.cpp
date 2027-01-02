@@ -2523,7 +2523,8 @@ bool SoftwareVideo::DrawOverlay()
     }
     m_overlay->OnFrame();
     const CommandBufferHandle commands{m_renderer.get()};
-    if (!m_overlay->OnPrepare({commands, kTextureFormatInvalid}))
+    const auto frame = m_gpu.disp_on && !m_gpu.display_rgb24 ? Pages().At(m_gpu.disp_y) : 0U;
+    if (!m_overlay->OnPrepare({commands, kTextureFormatInvalid, frame}))
     {
         return false;
     }

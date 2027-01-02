@@ -442,6 +442,25 @@ std::uint32_t DispatchGp0StateOp(psx::IVideo& video, std::uint8_t code, std::uin
     }
 }
 
+void FillVRAM(psx::IVideo& video, const psx::VideoRect& rect, std::array<std::uint8_t, 3> color)
+{
+    psx::NoteGPUCycles(
+        static_cast<std::uint32_t>(std::max<int>(0, rect.w) * std::max<int>(0, rect.h)) / 2U);
+    if (rect.x == 0 && rect.y == 0 && rect.w == kVRAMWidth && rect.h == kVRAMHeight)
+    {
+        video.Pages().Invalidate();
+    }
+    video.ClearImage(rect, color[0], color[1], color[2]);
+}
+
+void CopyVRAM(psx::IVideo& video, const psx::VideoRect& rect, int x, int y)
+{
+    psx::NoteGPUCycles(
+        static_cast<std::uint32_t>(std::max<int>(0, rect.w) * std::max<int>(0, rect.h)) * 2U);
+    video.Pages().Copy(rect, x, y);
+    video.MoveImage(rect, static_cast<unsigned int>(x), static_cast<unsigned int>(y));
+}
+
 std::uint32_t DispatchGp0Command(psx::IVideo& video, const std::uint32_t* words,
                                  std::uint32_t remaining)
 {
@@ -467,11 +486,10 @@ std::uint32_t DispatchGp0Command(psx::IVideo& video, const std::uint32_t* words,
             static_cast<std::int16_t>((words[1] >> kCoordHighShift) & kHalfMask),
             static_cast<std::int16_t>(words[2] & kHalfMask),
             static_cast<std::int16_t>((words[2] >> kCoordHighShift) & kHalfMask)};
-        psx::NoteGPUCycles(
-            static_cast<std::uint32_t>(std::max<int>(0, rect.w) * std::max<int>(0, rect.h)) / 2U);
-        video.ClearImage(rect, static_cast<std::uint8_t>(op & kGpuByteMask),
-                         static_cast<std::uint8_t>((op >> kColorGreenShift) & kGpuByteMask),
-                         static_cast<std::uint8_t>((op >> kColorBlueShift) & kGpuByteMask));
+        FillVRAM(video, rect,
+                 {static_cast<std::uint8_t>(op & kGpuByteMask),
+                  static_cast<std::uint8_t>((op >> kColorGreenShift) & kGpuByteMask),
+                  static_cast<std::uint8_t>((op >> kColorBlueShift) & kGpuByteMask)});
         return kFillRectWords;
     }
     if (code == kOpVRAMCopy && remaining >= kVRAMCopyWords)
@@ -481,10 +499,8 @@ std::uint32_t DispatchGp0Command(psx::IVideo& video, const std::uint32_t* words,
             static_cast<std::int16_t>((words[1] >> kCoordHighShift) & kHalfMask),
             static_cast<std::int16_t>(words[kVRAMCopySizeWord] & kHalfMask),
             static_cast<std::int16_t>((words[kVRAMCopySizeWord] >> kCoordHighShift) & kHalfMask)};
-        psx::NoteGPUCycles(
-            static_cast<std::uint32_t>(std::max<int>(0, rect.w) * std::max<int>(0, rect.h)) * 2U);
-        video.MoveImage(rect, static_cast<unsigned int>(words[2] & kHalfMask),
-                        static_cast<unsigned int>((words[2] >> kCoordHighShift) & kHalfMask));
+        CopyVRAM(video, rect, static_cast<int>(words[2] & kHalfMask),
+                 static_cast<int>((words[2] >> kCoordHighShift) & kHalfMask));
         return kVRAMCopyWords;
     }
     constexpr std::uint8_t kOpLoadImage = 0xA0U;
@@ -740,6 +756,10 @@ void DispatchOrderingTable(psx::IVideo* video, void* root, const void* begin, co
     if (video != nullptr && s_ot_buckets != nullptr)
     {
         bucket_index.buckets.valid = s_ot_buckets(root, &bucket_index.buckets);
+        if (bucket_index.buckets.valid)
+        {
+            video->Pages().Submit(s_draw_env.clip.y);
+        }
         bucket_index.BuildRange();
     }
     psx::DrawBucket bucket = psx::DrawBucket::Unknown;
@@ -1082,6 +1102,7 @@ extern "C"
             s_disp_env = {};
             if (psx::IVideo* video = psx::ActiveVideo())
             {
+                video->Pages().Invalidate();
                 video->Reset();
             }
         }
@@ -1130,10 +1151,7 @@ extern "C"
         if (psx::IVideo* video = psx::ActiveVideo())
         {
             video->FlushBuffer();
-            psx::NoteGPUCycles(static_cast<std::uint32_t>(std::max<int>(0, clamped.w) *
-                                                          std::max<int>(0, clamped.h)) /
-                               2U);
-            video->ClearImage({clamped.x, clamped.y, clamped.w, clamped.h}, r, g, b);
+            FillVRAM(*video, {clamped.x, clamped.y, clamped.w, clamped.h}, {r, g, b});
         }
         return 0;
     }
@@ -1197,9 +1215,7 @@ extern "C"
         if (psx::IVideo* video = psx::ActiveVideo())
         {
             video->FlushBuffer();
-            psx::NoteGPUCycles(static_cast<std::uint32_t>(rect->w * rect->h) * 2U);
-            video->MoveImage({rect->x, rect->y, rect->w, rect->h}, static_cast<unsigned int>(x),
-                             static_cast<unsigned int>(y));
+            CopyVRAM(*video, {rect->x, rect->y, rect->w, rect->h}, x, y);
         }
         return 0;
     }

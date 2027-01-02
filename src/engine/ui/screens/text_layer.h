@@ -2,9 +2,10 @@
 
 #include "engine/core/math/geometry.h"
 #include "engine/core/memory/arena.h"
+#include "psx/gpu/video.h"
 #include "sdk/runtime/text_output.h"
 
-#include <cstdint>
+#include <array>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -17,7 +18,9 @@ struct OverlayState;
 class TextLayer final : public runtime::TextOutput
 {
 public:
-    explicit TextLayer(OverlayState& owner) : m_owner(owner) {}
+    explicit TextLayer(OverlayState& owner);
+    TextLayer(const TextLayer&) = delete;
+    TextLayer& operator=(const TextLayer&) = delete;
 
     [[nodiscard]] bool HasOutline() const override { return m_outline; }
 
@@ -25,9 +28,9 @@ public:
     [[nodiscard]] std::string_view Lookup(std::string_view key) const override;
     [[nodiscard]] runtime::TextCluster MeasureNext(std::string_view text) const override;
     bool Draw(std::string_view text, int x, int y, int width, int height, int palette = 0) override;
-    void Render();
+    void Composite(psx::DisplayPages::Id frame);
 
-    [[nodiscard]] bool HasRuns() const noexcept { return !m_runs.empty(); }
+    [[nodiscard]] bool HasRuns() const noexcept;
 
     [[nodiscard]] runtime::TextOutputApi Api() noexcept;
 
@@ -45,17 +48,25 @@ private:
                   std::span<const core::math::Rect> covers) const;
     };
 
-    [[nodiscard]] bool BeginFrame();
-    void Occlude(runtime::TextRect rect);
+    struct Batch
+    {
+        static constexpr std::size_t kTextArenaReserveBytes = 256UZ * 1024UZ;
+        core::memory::VirtualArena arena{kTextArenaReserveBytes};
+        std::vector<Run> runs;
+        std::vector<core::math::Rect> windows;
 
-    static constexpr std::size_t kTextArenaReserveBytes = 256UZ * 1024UZ;
+        psx::DisplayPages::Id id = 0;
+        void Occlude(runtime::TextRect rect);
+    };
+
+    [[nodiscard]] Batch& PendingBatch() noexcept;
 
     OverlayState& m_owner;
+    const psx::DisplayPages& m_pages;
     bool m_outline = false;
-    std::int64_t m_frame = -1;
-    core::memory::VirtualArena m_text_arena{kTextArenaReserveBytes};
-    std::vector<Run> m_runs;
-    std::vector<core::math::Rect> m_windows;
+    // Both VRAM pages can still be visible while the next ordering table is under construction.
+    std::array<Batch, psx::DisplayPages::kPageCount + 1> m_batches{};
+    Batch* m_pending = nullptr;
     std::vector<core::math::Rect> m_projected;
 };
 } // namespace ui

@@ -2,7 +2,6 @@
 
 #include "engine/core/text/utf8.h"
 #include "engine/platform/video/video.h"
-#include "engine/runtime/machine.h"
 #include "engine/ui/screens/internal.h"
 #include "engine/ui/toolkit/canvas.h"
 #include "engine/ui/toolkit/draw_backend.h"
@@ -117,13 +116,24 @@ void TextLayer::Run::Draw(const Canvas& canvas, const Projection& projection,
     canvas.GameTextFallback({{draw_x, draw_y}, draw_font, fg, text, false, covers});
 }
 
+TextLayer::TextLayer(OverlayState& owner)
+    : m_owner(owner), m_pages(platform::gfx::HostVideo().Pages())
+{
+}
+
 runtime::TextOutputApi TextLayer::Api() noexcept
 {
     const auto face = m_owner.localization.ResolveOutlineFontRegular();
     m_outline = !m_owner.cfg.host.vanilla && !face.empty() && FontAtlas::ValidateOutlineFont(face);
     auto api = runtime::MakeTextOutputApi(*this);
     api.occlude = [](void* ctx, runtime::TextRect rect) noexcept
-    { static_cast<TextLayer*>(static_cast<runtime::TextOutput*>(ctx))->Occlude(rect); };
+    {
+        auto& layer = *static_cast<TextLayer*>(static_cast<runtime::TextOutput*>(ctx));
+        if (layer.m_pending && layer.m_pending->id == layer.m_pages.Pending())
+        {
+            layer.m_pending->Occlude(rect);
+        }
+    };
     return api;
 }
 
@@ -164,27 +174,28 @@ runtime::TextCluster TextLayer::MeasureNext(std::string_view text) const
     return {end, static_cast<int>(std::ceil(size.x)), cp == U' ' || cp >= U'\u2e80'};
 }
 
-bool TextLayer::BeginFrame()
+TextLayer::Batch& TextLayer::PendingBatch() noexcept
 {
-    if (m_owner.cfg.host.machine == nullptr || m_owner.active_backend == nullptr)
+    const auto id = m_pages.Pending();
+    if (m_pending && m_pending->id == id)
     {
-        return false;
+        return *m_pending;
     }
-    const auto frame = m_owner.cfg.host.machine->FrameCount();
-    if (m_frame != frame)
-    {
-        m_frame = frame;
-        m_runs.clear();
-        m_windows.clear();
-        m_text_arena.Reset();
-    }
-    return true;
+    // At most two batches can be referenced by the display pages, including mirrored pages.
+    const auto available = [this](const Batch& batch) { return !m_pages.Contains(batch.id); };
+    auto& batch = *std::ranges::find_if(m_batches, available);
+    batch.id = id;
+    batch.runs.clear();
+    batch.windows.clear();
+    batch.arena.Reset();
+    m_pending = &batch;
+    return batch;
 }
 
-void TextLayer::Occlude(runtime::TextRect rect)
+void TextLayer::Batch::Occlude(runtime::TextRect rect)
 {
     const auto [x, y, width, height] = rect;
-    if (!BeginFrame() || m_runs.empty() || width <= 0 || height <= 0)
+    if (runs.empty() || width <= 0 || height <= 0)
     {
         return;
     }
@@ -192,7 +203,7 @@ void TextLayer::Occlude(runtime::TextRect rect)
     const auto top = static_cast<float>(y);
     const Rect cover{left, top, left + static_cast<float>(width), top + static_cast<float>(height)};
     // Consecutive border tiles are one edge only if no label intervenes.
-    auto edges = std::span{m_windows}.subspan(m_runs.back().first_window);
+    auto edges = std::span{windows}.subspan(runs.back().first_window);
     for (auto it = edges.rbegin(); it != edges.rend(); ++it)
     {
         if (cover.Inside(*it) || MergeEdge(*it, cover))
@@ -200,34 +211,36 @@ void TextLayer::Occlude(runtime::TextRect rect)
             return;
         }
     }
-    m_windows.push_back(cover);
+    windows.push_back(cover);
 }
 
 bool TextLayer::Draw(std::string_view text, int x, int y, int width, int height, int palette)
 {
-    if (!BeginFrame())
+    if (m_owner.active_backend == nullptr)
     {
         return false;
     }
-    const std::string_view stored = m_text_arena.Get().AllocString(text);
+    auto& batch = PendingBatch();
+    const auto stored = batch.arena.Get().AllocString(text);
     if (stored.empty() && !text.empty())
     {
         return false;
     }
-    m_runs.push_back({stored, {x, y, width, height}, palette, m_windows.size()});
+    batch.runs.push_back({stored, {x, y, width, height}, palette, batch.windows.size()});
     return true;
 }
 
-void TextLayer::Render()
+bool TextLayer::HasRuns() const noexcept
 {
-    if (m_runs.empty() || m_owner.cfg.host.machine == nullptr || m_owner.active_backend == nullptr)
+    return std::ranges::any_of(m_batches, [this](const Batch& batch)
+                               { return !batch.runs.empty() && m_pages.Contains(batch.id); });
+}
+
+void TextLayer::Composite(psx::DisplayPages::Id id)
+{
+    const auto batch = std::ranges::find(m_batches, id, &Batch::id);
+    if (batch == m_batches.end() || id == 0 || !m_owner.active_backend)
     {
-        return;
-    }
-    const auto current = m_owner.cfg.host.machine->FrameCount();
-    if (current < m_frame || current > m_frame + 1)
-    {
-        m_runs.clear();
         return;
     }
     const auto frame = ui::detail::CurrentFrame(m_owner);
@@ -239,12 +252,12 @@ void TextLayer::Render()
     const Projection projection(frame.game, vp);
     const ui::Canvas canvas(m_owner.active_backend, frame, nullptr, ui::Layer::Background);
     m_projected.clear();
-    for (const auto& r : m_windows)
+    for (const auto& r : batch->windows)
     {
         m_projected.push_back(projection.Map(r));
     }
     const std::span<const Rect> covers{m_projected};
-    for (const auto& run : m_runs)
+    for (const auto& run : batch->runs)
     {
         run.Draw(canvas, projection, covers.subspan(run.first_window));
     }

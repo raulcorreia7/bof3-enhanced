@@ -211,30 +211,45 @@ void CheckTranslatedPopup(runtime::Machine& machine)
     const auto vp = platform::gfx::GetDisplayViewport();
     const int width = vp.disp_w * 2;
     const int height = vp.disp_h * 2;
-    const auto render = [&](bool stock, bool popup)
+    constexpr int kTop = 0;
+    constexpr int kBottom = psx::GPURegisters::kDefaultHeight;
+    auto& pages = platform::gfx::HostVideo().Pages();
+    pages.Invalidate();
+    ui::TextLayer layer(ov);
+    const auto text = layer.Api();
+    const auto stock_label = [&] { CHECK(text.Draw("Herbe Médicinale", 32, 32, 124, 12, 1)); };
+    const auto popup_label = [&]
+    {
+        text.CoverEarlierText({37, 30, 25, 16});
+        text.CoverEarlierText({54, 38, 21, 12});
+        CHECK(text.Draw("X", 43, 32, 8, 12));
+    };
+    const auto render = [&](int y)
     {
         gui.Begin({static_cast<float>(width), static_cast<float>(height)});
-        ui::TextLayer layer(ov);
-        const auto text = layer.Api();
-        if (stock)
-        {
-            CHECK(text.Draw("Herbe Médicinale", 32, 32, 124, 12, 1));
-        }
-        if (popup)
-        {
-            text.CoverEarlierText({37, 30, 25, 16});
-            text.CoverEarlierText({54, 38, 21, 12});
-            CHECK(text.Draw("X", 43, 32, 8, 12));
-        }
-        layer.Render();
+        layer.Composite(pages.At(y));
         gui.End();
         ui_test::Raster result(width, height);
         result.Draw(gui.backend->CaptureDrawData());
         return result;
     };
-    const auto stock = render(true, false);
-    const auto popup = render(false, true);
-    const auto combined = render(true, true);
+    const auto blank = render(kTop);
+    stock_label();
+    CHECK_FALSE(layer.HasRuns());
+    pages.Submit(kTop);
+    const auto stock = render(kTop);
+    popup_label();
+    pages.Submit(kBottom);
+    const auto popup = render(kBottom);
+    stock_label();
+    popup_label();
+    CHECK(std::ranges::equal(stock.Pixels(), render(kTop).Pixels()));
+    pages.Submit(kTop);
+    const auto combined = render(kTop);
+    // Rebinding a locale while paused must not lose the text already on screen.
+    (void)layer.Api();
+    CHECK(std::ranges::equal(combined.Pixels(), render(kTop).Pixels()));
+    CHECK(std::ranges::equal(popup.Pixels(), render(kBottom).Pixels()));
     const auto game = ui::detail::CurrentFrame(ov).game;
     const auto x = [&](float p)
     { return std::lround(game.x0 + (p - vp.src_x0) * game.W() / vp.src_w); };
@@ -259,6 +274,20 @@ void CheckTranslatedPopup(runtime::Machine& machine)
     CHECK_FALSE(std::ranges::equal(stock.Pixels(), combined.Pixels()));
     CHECK_FALSE(std::ranges::equal(popup.Pixels(), combined.Pixels()));
     CHECK(std::ranges::equal(expected, combined.Pixels()));
+
+    pages.Copy({0, 0, 319, kBottom}, 0, kBottom);
+    CHECK(std::ranges::equal(popup.Pixels(), render(kBottom).Pixels()));
+    pages.Copy({0, 0, 320, kBottom}, 0, kBottom);
+    pages.Submit(kTop);
+    CHECK(std::ranges::equal(blank.Pixels(), render(kTop).Pixels()));
+    CHECK(std::ranges::equal(expected, render(kBottom).Pixels()));
+    stock_label();
+    pages.Submit(kTop);
+    CHECK(std::ranges::equal(expected, render(kBottom).Pixels()));
+    popup_label();
+    pages.Invalidate();
+    pages.Submit(kBottom);
+    CHECK_FALSE(layer.HasRuns());
 }
 
 void TestMachineBackedOverlay()

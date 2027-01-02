@@ -567,6 +567,7 @@ struct GPUPresentConfig
     float last_src_y0 = 0.0F;
     float last_src_w = 0.0F;
     float last_src_h = 0.0F;
+    psx::DisplayPages::Id last_game_frame = 0;
 
     static constexpr unsigned kInternalResAuto = 0U;
     static constexpr unsigned kInternalResMax = 16U;

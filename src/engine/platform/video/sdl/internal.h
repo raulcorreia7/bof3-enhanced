@@ -431,7 +431,7 @@ inline bool IsBattleRegion(SceneEnvironment region) noexcept
 
 inline std::size_t DisplayPageIndex(int y) noexcept
 {
-    return static_cast<std::size_t>(std::clamp(y / (kWideBaseHeight / 2), 0, 1));
+    return psx::DisplayPages::Index(y);
 }
 
 // A battle receiver may be needed even with radiance and spell effects off.
