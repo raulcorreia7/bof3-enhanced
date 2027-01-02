@@ -113,7 +113,7 @@ namespace
     std::vector<const char*> argv{
         curl_exe.c_str(),    "--silent",
         "--show-error",      "--include",
-        "--proto",           "=https",
+        "--proto",           IsLoopbackHTTPURL(url_str) ? "=http" : "=https",
         "--connect-timeout", "10",
         "--max-time",        max_time_str.c_str(),
         "--max-filesize",    max_size_str.c_str(),

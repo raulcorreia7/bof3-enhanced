@@ -1266,6 +1266,12 @@ void CheckMemoryCardsPad(const ui::Canvas& canvas, OverlayState& ov, Settings& s
 
     ui::Model cards;
     ui::detail::BuildMenuModel(ov, cards);
+    CHECK(FindRow(cards.sub_rows, "share.scope") != nullptr);
+    FocusSubRowByPad(canvas, ov, "Share via Paste URL");
+    StepMenuPad(canvas, ov, kOk);
+    CHECK(ov.menu.dialog);
+    StepMenuPad(canvas, ov, kBack);
+    CHECK(!ov.menu.dialog);
     CHECK(FindRow(cards.sub_rows, "memcard.copy1") == nullptr);
     CHECK(FindRow(cards.sub_rows, "group:card_images") == nullptr);
     FocusSubRowByPad(canvas, ov, "Create New Card");

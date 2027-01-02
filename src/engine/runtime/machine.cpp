@@ -1008,6 +1008,16 @@ Machine::Machine(const Game& game, psx::IVideo& video) : m_impl(std::make_unique
     s_active_machine = this;
 }
 
+bool Machine::FlushMemoryCards()
+{
+    return m_impl->console.memcards.FlushDirty();
+}
+
+void Machine::ReloadMemoryCard(int port)
+{
+    m_impl->console.memcards.ReloadCard(port);
+}
+
 Machine::~Machine()
 {
     psx::DrainSPUWorker();

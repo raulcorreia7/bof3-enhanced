@@ -848,7 +848,8 @@ void ConfigureCurlPost(CURL* handle, const std::string& url, const std::string& 
                        std::string_view content_type, const std::string& agent,
                        std::size_t max_bytes, WriteContext& ctx, CurlSlist& headers)
 {
-    ConfigureCurlHandle(handle, url, "https", TransportScheme::Https, max_bytes, ctx);
+    const auto scheme = DetectScheme(url);
+    ConfigureCurlHandle(handle, url, ProtocolName(scheme), scheme, max_bytes, ctx);
     curl_easy_setopt(handle, CURLOPT_POST, 1L);
     curl_easy_setopt(handle, CURLOPT_POSTFIELDS, post_body.c_str());
     curl_easy_setopt(handle, CURLOPT_POSTFIELDSIZE_LARGE,

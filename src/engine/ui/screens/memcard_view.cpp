@@ -409,6 +409,7 @@ void BuildMemoryCardsPage(ui::PageBuilder& builder, ui::MenuContext& context)
         !ov.cfg.host.save_dir.empty() ? ov.cfg.host.save_dir : OverlayDataDir(ov);
     const std::vector<MemCardEntry>& cards = ListMemoryCardImages(ov, dir, st);
     AppendMemoryCardSlotRows(builder, st, cards);
+    AppendSaveSharing(builder, ov);
     AppendMemoryCardCreateRows(ov, builder, dir, st, cards);
     AppendMemoryCardDeleteRows(ov, builder, dir, st, cards);
 }

@@ -2,6 +2,7 @@
 
 #include "engine/core/fs/fs.h"
 #include "engine/core/text/strings.h"
+#include "engine/saves/save_transfer.h"
 #include "engine/settings/cli_options.h"
 #include "psx/memcard/memcard.h"
 #include "sdk/runtime/save_codec.h"
@@ -102,6 +103,71 @@ bool LoadOrFormatCard(const std::filesystem::path& mcr_path, std::vector<std::ui
     return true;
 }
 
+ShareText TransferSave(const Options& options, const SaveShareTarget& target)
+{
+    if (options.save_cmd == "import")
+    {
+        auto input = options.save_io.string();
+        if (input == "-")
+        {
+            input.clear();
+            for (int c = std::getchar(); c != EOF && input.size() <= kMaxShareText;
+                 c = std::getchar())
+            {
+                input.push_back(static_cast<char>(c));
+            }
+        }
+        const auto data = ReadSavePaste(input);
+        if (!data)
+        {
+            return std::unexpected(data.error());
+        }
+        return ImportSaveShare(target, *data);
+    }
+    auto result = ExportSaveShare(target);
+    if (!result || (options.save_cmd == "export" && options.save_io == "-"))
+    {
+        return result;
+    }
+    if (options.save_cmd == "upload")
+    {
+        return UploadSavePaste(*result, options.save_io.string());
+    }
+    if (core::fs::Exists(options.save_io))
+    {
+        return std::unexpected("Choose a new output file");
+    }
+    std::string error;
+    const auto bytes =
+        std::span(reinterpret_cast<const std::uint8_t*>(result->data()), result->size());
+    if (!core::fs::WriteFilePrivateAtomic(options.save_io, bytes, &error))
+    {
+        return std::unexpected(error);
+    }
+    return "Save exported";
+}
+
+int RunShareCommand(const Options& options, const SaveSlotCodecApi* codec, SaveShareKind kind)
+{
+    SaveShareTarget target{.kind = kind,
+                           .paths = {options.save_mcr},
+                           .slot = options.save_slot,
+                           .fallback_name =
+                               codec ? std::string(codec->DefaultSlotFilename()) : std::string{}};
+    if (kind == SaveShareKind::Bundle)
+    {
+        target.paths = {options.save_mcr / "card1.mcr", options.save_mcr / "card2.mcr"};
+    }
+    const auto result = TransferSave(options, target);
+    if (!result)
+    {
+        std::fprintf(stderr, "%s\n", result.error().c_str());
+        return 1;
+    }
+    std::puts(result->c_str());
+    return 0;
+}
+
 }
 
 bool ExportMcrSlot(const runtime::SaveSlotCodecApi& codec, const std::filesystem::path& mcr_path,
@@ -186,12 +252,34 @@ int RunSaveCli(const Options& options, const runtime::SaveSlotCodecApi* codec,
                const std::string& command)
 {
     const std::string cmd = core::string::LowerAscii(options.save_cmd);
-    if ((cmd != "export" && cmd != "import") || options.save_mcr.empty() || options.save_io.empty())
+    if ((cmd != "export" && cmd != "import" && cmd != "upload") || options.save_mcr.empty() ||
+        options.save_io.empty())
     {
         std::fprintf(stderr,
                      "Usage: %s --save-export|--save-import <mcr_path> <file_path> "
-                     "[--slot N] [--format toml|json]\n",
+                     "[--slot N] [--format toml|json|card|cards|slot|state]\n",
                      command.c_str());
+        return 2;
+    }
+    if (options.save_format == "slot")
+    {
+        return RunShareCommand(options, codec, SaveShareKind::Slot);
+    }
+    if (options.save_format == "card")
+    {
+        return RunShareCommand(options, codec, SaveShareKind::Card);
+    }
+    if (options.save_format == "cards")
+    {
+        return RunShareCommand(options, codec, SaveShareKind::Bundle);
+    }
+    if (options.save_format == "state")
+    {
+        return RunShareCommand(options, codec, SaveShareKind::State);
+    }
+    if (cmd == "upload")
+    {
+        std::fputs("Select --format card, cards, slot or state\n", stderr);
         return 2;
     }
     if (codec == nullptr)

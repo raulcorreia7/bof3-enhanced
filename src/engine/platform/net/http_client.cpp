@@ -129,7 +129,7 @@ HTTPResult HTTPGetBackend(std::string_view url, std::size_t max_bytes, URLPolicy
         }
         std::string next_url;
         HTTPResult res = HTTPGetHop(current, max_bytes, next_url);
-        if (res.ok || next_url.empty())
+        if (res.ok || next_url.empty() || policy == URLPolicy::Paste)
         {
             return res;
         }
@@ -275,6 +275,22 @@ bool IsAllowedUserSourceURL(std::string_view url) noexcept
 
 bool IsAllowedURL(std::string_view url, URLPolicy policy) noexcept
 {
+    if (policy == URLPolicy::Paste)
+    {
+        constexpr std::string_view secure = "https://";
+        constexpr std::string_view local = "http://";
+        if (!url.starts_with(secure) && !url.starts_with(local))
+        {
+            return false;
+        }
+        const auto rest = url.substr(url.starts_with(secure) ? secure.size() : local.size());
+        if (rest.substr(0, rest.find('/')).find_first_of("%?#") != std::string_view::npos)
+        {
+            return false;
+        }
+        return IsAllowedUserSourceURL(url) ||
+               (IsLoopbackHTTPURL(url) && !url.starts_with("http://["));
+    }
     return policy == URLPolicy::UserConfigured ? IsAllowedUserSourceURL(url)
                                                : IsAllowedReleaseURL(url);
 }
@@ -303,9 +319,9 @@ HTTPResult HTTPGet(std::string_view url, std::size_t max_bytes, URLPolicy policy
 
 HTTPResponse HTTPPost(std::string_view url, std::string_view post_data,
                       std::string_view content_type, std::string_view user_agent,
-                      std::size_t max_bytes)
+                      std::size_t max_bytes, URLPolicy policy)
 {
-    if (!IsAllowedUserSourceURL(url))
+    if (!IsAllowedURL(url, policy))
     {
         return {.ok = false, .status = 0, .body = {}, .error = "URL is not a valid HTTPS source"};
     }

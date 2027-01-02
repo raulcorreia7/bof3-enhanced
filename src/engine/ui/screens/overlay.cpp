@@ -1343,6 +1343,7 @@ bool OnOverlayFrame(OverlayState& ov)
 
 bool detail::DrawOverlayFrame(OverlayState& ov, float dt)
 {
+    PollSaveSharing(ov);
     const OverlayFramePlan plan = BuildOverlayFramePlan(ov);
     // A non-modal dock still needs input and drawing when all HUD layers are off.
     const bool has_work =

@@ -337,6 +337,44 @@ glow_colors = [0xC073FF, 0xFFE593]
 - **Logging:** `NO_COLOR` disables terminal colors. Headless runs write a log file only when
   `--log-file` is passed.
 
+### Share saves
+
+Open **Play > Memory Cards > Share Saves**. Choose **Individual Save** and a slot, **Full Memory
+Card** and a card, or **Multiple Memory Cards** for both mounted cards. Auto selects the first
+occupied single block for export and the first free block for import. A numbered slot can replace an
+existing single-block save. Save to each card before exporting it.
+
+**Export Save String** copies compressed `BOF3S1:` text locally. **Share via Paste URL** publishes
+the selected data only after confirmation and copies the link. The default service is
+`https://paste.rs/`. You can edit **Paste Service** to use an HTTPS endpoint that accepts a plain
+text POST and returns a raw URL. Anyone with access to the paste can read the saves. A full card
+includes every game on that card.
+
+For import, select the matching scope and destination. Enter the string or raw HTTPS link in **Save
+String or URL**, or choose **Paste from Clipboard**, then confirm **Import Save**. Pastebin,
+dpaste.org and Rentry page links convert to raw links. For Gist, use the raw URL. The game checks
+the header, size and CRC before replacing files. Each existing file gets a timestamped `.bak` copy
+beside it. Load the restored save from the game's load menu.
+
+The console uses the same card and slot selection. Run `save export slot`, `save export card` or
+`save export cards` to copy. Run `save import card` to read the clipboard, or append the string or
+URL. Use `slot` or `cards` for the other scopes.
+
+From the command line, choose `slot`, `card`, `cards` or `state` as the format. For `cards`, supply
+a directory containing `card1.mcr` and `card2.mcr`. For `state`, supply a compatible `.b3s` file. A
+single share decompresses to at most 1,049,600 bytes including its header. Use a single hyphen for
+standard input or output. Keep the game closed during CLI imports.
+
+```sh
+bof3-enhanced --save-export card1.mcr - --format slot --slot 2
+bof3-enhanced --save-import card2.mcr - --format slot < save.txt
+bof3-enhanced --save-export saves pair.txt --format cards
+bof3-enhanced --save-import saves - --format cards < pair.txt
+bof3-enhanced --save-import card1.mcr "$RAW_URL" --format card
+```
+
+To publish explicitly, use `bof3-enhanced --save-upload card1.mcr "$ENDPOINT" --format card`.
+
 ## TOML reference
 
 Keep the schema line at the top of a new file. When editing an existing file, copy only the keys you

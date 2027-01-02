@@ -38,6 +38,7 @@ struct KeyEventData;
 
 namespace runtime
 {
+class ConsoleRegistry;
 class RewindBuffer;
 struct SettingSpec;
 struct StartSnapshot;
@@ -48,6 +49,7 @@ class WidescreenHUDLayout;
 namespace ui
 {
 class Backend;
+class PageBuilder;
 class GameUiTextureBridge;
 class IMenuHost;
 class OverlayHost;
@@ -57,6 +59,8 @@ class TextLayer;
 namespace detail
 {
 struct UpdatePromptState;
+struct SaveSharing;
+std::shared_ptr<SaveSharing> MakeSaveSharing();
 }
 
 enum class OverlayMode : std::uint8_t
@@ -344,6 +348,8 @@ struct OverlayState
     int last_baseline_dragon_tier = -1;
     float dragon_tier_pulse_sec = 0.0F;
     std::shared_ptr<void> memcard_cache;
+    std::shared_ptr<detail::SaveSharing> sharing = detail::MakeSaveSharing();
+    bool editing_share = false;
     std::shared_ptr<void> hud_cache;
     std::shared_ptr<void> cached_registry;
     std::uint64_t cached_registry_key = 0U;
@@ -498,6 +504,10 @@ struct OverlayCommandInfo
 [[nodiscard]] bool CommandDisabledInVanilla(OverlayCommand cmd) noexcept;
 void DispatchCommand(OverlayState& ov, OverlayCommand cmd);
 
+void AppendSaveSharing(PageBuilder& builder, OverlayState& ov);
+void PollSaveSharing(OverlayState& ov);
+void EditSaveShare(OverlayState& ov);
+void RegisterSaveSharing(runtime::ConsoleRegistry& reg, OverlayState& ov);
 void DrawMainMenuShell(OverlayState& ov);
 void BuildMenuModel(OverlayState& ov, Model& model);
 void ApplyMenuChanges(OverlayState& ov);
