@@ -145,27 +145,23 @@ reader for scripted input and a reset callback. `game/cheats/gameplay.cpp` trans
 update into native calls. Under `--vanilla`, the engine leaves the cheat and message speed callbacks
 unbound. Position reads and reset remain available when linked.
 
-## Directory layout (Classic + Enhanced)
+## Enhanced directory layout
 
-Classic and Enhanced share the same `src/` skeleton (`src/hosts/classic/` lives only in
-`bof3-classic`); Enhanced adds upper-layer engine services, features, UI, external data tables, and
-game-module extensions:
-
-| Directory                                                                            | Layer       | Namespace                    | Owns                                                                                                                              |
-| ------------------------------------------------------------------------------------ | ----------- | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `src/sdk/{hooks,mod,runtime}/`                                                       | Public ABI  | `runtime`                    | Versioned host-to-game, hook, and mod-v1 contracts                                                                                |
-| `src/engine/core/{fs,jobs,json,log,math,memory,os,text}/`                            | Base / OS   | `core`                       | `VirtualArena`/`ScopedScratch`, jobs, JSON, files, logging, `simd_dispatch.h`, math, snapshot codec, text, OS wrappers            |
-| `src/psx/{bus,cdrom,gpu,kernel,memcard,pad,psyq,spu,state}/`                         | PS1 Console | `psx`                        | PS1 hardware devices (including `cdrom/xa_decoder`, `memcard/`, `pad/`, `state/`), PsyQ compat headers, headless video sink       |
-| `src/engine/platform/{android,api,audio,input,net,video,window}/`                    | Platform    | `platform`                   | SDL3 GPU/audio/input/touch/MPEG-1/window, HAL interfaces, networking, and shared-library loader                                   |
-| `src/engine/scaling/`                                                                | Scaling     | `scaling`                    | Standalone C++23 scaling formulas, config, director FSM, and TOML codec (`scaling_toml`)                                          |
-| `src/engine/runtime/{diagnostics,saves}/`                                            | Runtime     | `runtime`                    | Machine, overlay registry, game module loader, save store, and diagnostics                                                        |
-| `src/engine/{assets,data,dev,diagnostics,feedback,input,media,saves,settings}/`      | Engine      | `runtime`                    | Asset VFS/cache/loading turbo, TOML data loaders, HUD layout (`ScenePhase`/`HudVisibilityContext`), localization, input, settings |
-| `src/engine/{achievements,cheats,mods,rewind}/`                                      | Features    | `runtime`, `modding`, `core` | Optional Enhanced host services (`rewind` depends only on `core`/`platform`; `mods/script` is STL-only)                           |
-| `src/engine/ui/{menu,screens,toolkit}/`                                              | UI          | `ui`                         | 2D UI toolkit, fonts, menu contracts, and overlay screens                                                                         |
-| `src/game/{cheats,dev,feedback,field,formulas,hooks,mods,party,qol,sim,text,title}/` | Game Module | `bof3`                       | All game-specific native code (`game.so` / `game.dll`), cohesive subsystems, and Decomp glue                                      |
-| `src/hosts/enhanced/`, `src/hosts/launcher/`                                         | Apps        | `runtime`                    | `bof3-enhanced`, `bof3-launcher`, and `bof3-classic-headless` (`src/hosts/headless.cpp`)                                          |
-| `data/`                                                                              | Data        | n/a                          | Optional `data_*.toml` runtime overrides (`data_encounter_tiers.toml`, `data_mechanic_catalog.toml`, `data_scaling.toml`)         |
-| `tests/<layer>/`                                                                     | Tests       | mirrors                      | Unit, conformance, ABI, and route tests (`src/` stays production-only)                                                            |
+| Directory                                                                             | Layer       | Namespace                    | Owns                                                                                                                              |
+| ------------------------------------------------------------------------------------- | ----------- | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `src/sdk/{hooks,mod,runtime}/`                                                        | Public ABI  | `runtime`                    | Versioned host-to-game, hook, and mod-v1 contracts                                                                                |
+| `src/engine/core/{fs,i18n,jobs,json,log,math,memory,text,toml}/`                      | Base / OS   | `core`                       | `VirtualArena`/`ScopedScratch`, jobs, JSON, files, logging, `simd_dispatch.h`, math, snapshot codec, text, OS wrappers            |
+| `src/psx/{bus,cdrom,gpu,kernel,memcard,pad,psyq,spu,state}/`                          | PS1 Console | `psx`                        | PS1 hardware devices (including `cdrom/xa_decoder`, `memcard/`, `pad/`, `state/`), PsyQ compat headers, headless video sink       |
+| `src/engine/platform/{android,api,audio,input,net,video,window}/`                     | Platform    | `platform`                   | SDL3 GPU/audio/input/touch/MPEG-1/window, HAL interfaces, networking, and shared-library loader                                   |
+| `src/engine/scaling/`                                                                 | Scaling     | `scaling`                    | Standalone C++23 scaling formulas, config, director FSM, and TOML codec (`scaling_toml`)                                          |
+| `src/engine/runtime/`                                                                 | Runtime     | `runtime`                    | Machine, overlay registry, game module loader, save store, and diagnostics                                                        |
+| `src/engine/{assets,cdrom,data,dev,diagnostics,feedback,input,media,saves,settings}/` | Engine      | `runtime`                    | Asset VFS/cache/loading turbo, TOML data loaders, HUD layout (`ScenePhase`/`HudVisibilityContext`), localization, input, settings |
+| `src/engine/{achievements,cheats,modding,rewind}/`                                    | Features    | `runtime`, `modding`, `core` | Optional Enhanced host services (`rewind` depends only on `core`/`platform`; `modding/script` is STL-only)                        |
+| `src/engine/ui/{menu,provider,screens,toolkit}/`                                      | UI          | `ui`                         | 2D UI toolkit, fonts, menu contracts, and overlay screens                                                                         |
+| `src/game/{cheats,dev,feedback,field,formulas,hooks,mods,party,qol,sim,text,title}/`  | Game Module | `bof3`                       | All game-specific native code (`game.so` / `game.dll`), cohesive subsystems, and Decomp glue                                      |
+| `src/hosts/enhanced/`, `src/hosts/launcher/`                                          | Apps        | `runtime`                    | `bof3-enhanced`, `bof3-launcher`, and `bof3-classic-headless` (`src/hosts/headless.cpp`)                                          |
+| `data/`                                                                               | Data        | n/a                          | Optional `data_*.toml` runtime overrides (`data_encounter_tiers.toml`, `data_mechanic_catalog.toml`, `data_scaling.toml`)         |
+| `tests/<layer>/`, `tests/mod_proofs/`                                                 | Tests       | mirrors                      | Unit, conformance, ABI, and route tests (`src/` stays production-only)                                                            |
 
 ## Loading, caching, and async scratch
 
