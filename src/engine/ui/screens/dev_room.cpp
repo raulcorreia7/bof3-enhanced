@@ -1188,6 +1188,12 @@ void DrawDevRoom(const Canvas& c, const DevRoomState& st, Device device,
 namespace ui::detail
 {
 
+static bool ShouldReturnToBookmark(const SandboxPreview& preview, int room)
+{
+    return room == runtime::kSandboxReturnRequest ||
+           (room < 0 && preview.stage.kind == SandboxKind::Dummy && !preview.bookmark.empty());
+}
+
 void OpenDevRoom(OverlayState& ov, int room, int tab)
 {
     const Settings* settings = ov.cfg.host.settings;
@@ -1207,7 +1213,7 @@ void OpenDevRoom(OverlayState& ov, int room, int tab)
         PushToast(ov, "Dev Room unavailable (developer mode required)", ActiveTheme(ov).danger);
         return;
     }
-    if (room == runtime::kSandboxReturnRequest)
+    if (ShouldReturnToBookmark(ov.dev_room.preview, room))
     {
         (void)ReturnSandbox(ov);
         return;

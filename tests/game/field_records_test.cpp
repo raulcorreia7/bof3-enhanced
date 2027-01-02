@@ -1,6 +1,8 @@
 #include "compat/psx/gpu/precision.h"
 #include "compat/psx/gpu/video.h"
 #include "engine/modding/script/records.h"
+#include "games/bof3/descriptor.h"
+#include "games/bof3/dev/dev_room_internal.h"
 #include "games/bof3/feedback/feedback_queue.h"
 #include "games/bof3/field/field_camera.h"
 #include "games/bof3/field/field_environment.h"
@@ -51,6 +53,7 @@ extern "C"
 #include <sys/actor.h>
 #include <sys/sched.h>
 
+    void Battle_ApplyQueuedHit__emi_battle_battle_15(void);
     const void* WorldEnd(const void* root, FieldEnvironment* environment);
 }
 
@@ -958,6 +961,99 @@ TEST_CASE("feedback follows personal actions, EX recipients and victory edges")
     g_Game.members[0] = leader;
     g_Battle = battle;
     g_SysThreads[0] = thread;
+}
+
+TEST_CASE("Reverse Story protects party hits, refills the pair and restores the room on Escape")
+{
+    using namespace bof3::detail;
+    const auto services = bof3::DevRoomServices();
+    const auto* sandbox = runtime::Sandbox(services);
+    CHECK(sandbox != nullptr);
+    if (!sandbox)
+    {
+        return;
+    }
+    const auto mode = g_GameMode;
+    const auto battle = g_Battle;
+    const auto leader = g_Game.members[0];
+    const auto balio = g_BattleEnemyBattlers[0];
+    const auto sunder = g_BattleEnemyBattlers[1];
+    const auto state = Runtime().state;
+    const auto vanilla = bof3::HookSystem::IsVanillaMode();
+    bof3::HookSystem::SetVanillaMode(false);
+    g_GameMode = GAME_MODE_BATTLE;
+    g_Battle = {};
+    g_Battle.encounter = BATTLE_ENC_BALIO_SUNDER_CAPTURE;
+    g_Battle.phase.mode = BATTLE_MODE_TURNS;
+    g_Battle.party_count = 1;
+    g_Battle.enemy_count = 2;
+    auto& party = g_Game.members[0].chr;
+    party.hp = 5;
+    party.stats.max_ap = 230;
+    party.ap = 0;
+    auto& first = g_BattleEnemyBattlers[0];
+    auto& second = g_BattleEnemyBattlers[1];
+    first.hp = first.stats.max_hp = second.hp = second.stats.max_hp = 65535;
+    constexpr int kTarget = BATTLE_PARTY_CHARACTERS_COUNT;
+    BattleAction action{};
+    BattleTurn hit{};
+    g_Battle.action = &action;
+    g_Battle.action_type = BATTLE_ACTION_ABILITY;
+    g_Battle.action_id = ABILITY_NONE;
+    g_Battle.target_record = &hit;
+    const auto apply_hit = [&](u8 target)
+    {
+        g_Battle.target = target;
+        hit.hp_change = 9999;
+        Battle_ApplyQueuedHit__emi_battle_battle_15();
+    };
+    apply_hit(kTarget);
+    CHECK(first.hp == 65535);
+    CHECK(Port_HookValue(HOOK_DAMAGE, 100, kTarget, 0, 0) == 100);
+    auto& session = Runtime().sandbox;
+    session.bookmark.fsm.phase = runtime::DevRoomPhase::GrandHall;
+    Runtime().fsm.phase = runtime::DevRoomPhase::BattlePreview;
+    session.step = SandboxStep::Watching;
+    session.stage.kind = runtime::SandboxKind::Dummy;
+    TickSandbox();
+    CHECK(Port_HookValue(HOOK_DAMAGE, 100, kTarget, 0, 0) == 4);
+    apply_hit(0);
+    CHECK(party.hp == 1);
+    CHECK(Port_HookValue(HOOK_STATUS, STATUS_PETRIFIED | STATUS_KO, 0) == 0);
+    CHECK(party.ap == 230);
+    party.hp = 0;
+    party.status = STATUS_KO | STATUS_PETRIFIED;
+    apply_hit(kTarget);
+    second.hp = 1;
+    TickSandbox();
+    CHECK(party.hp == 1);
+    CHECK(party.status == 0);
+    CHECK(Port_HookValue(HOOK_TURN_REGEN_HP, 20, 0) == 0);
+    CHECK(first.hp == 20001);
+    CHECK(Port_HookValue(HOOK_DAMAGE, 30000, 0, kTarget, 0) == 20000);
+    CHECK(second.hp == 30000);
+    CHECK(second.hp == second.stats.max_hp);
+    g_Battle.phase.mode = BATTLE_MODE_COMMANDS;
+    g_Battle.phase.step = 0;
+    TickSandbox();
+    CHECK(first.hp == first.stats.max_hp);
+    g_Battle.phase.step = 4;
+    g_Battle.phase.sub_step = 6;
+    TickSandbox();
+    CHECK(services.take_open_request() == runtime::kSandboxReturnRequest);
+    sandbox->finish();
+    CHECK_FALSE(sandbox->active());
+    CHECK(services.phase() == runtime::DevRoomPhase::GrandHall);
+    apply_hit(0);
+    CHECK(party.hp == 0);
+    CHECK(services.take_open_request() != runtime::kSandboxReturnRequest);
+    bof3::HookSystem::SetVanillaMode(vanilla);
+    Runtime().state = state;
+    g_Game.members[0] = leader;
+    g_BattleEnemyBattlers[0] = balio;
+    g_BattleEnemyBattlers[1] = sunder;
+    g_Battle = battle;
+    g_GameMode = mode;
 }
 
 TEST_CASE("battle item feedback routes handle 0x7D ink blindness, proxies, and AP items")

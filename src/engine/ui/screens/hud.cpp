@@ -1396,9 +1396,9 @@ void DrawCardSaveBanner(const ui::Canvas& c, const HUDScene& s, ui::Placer& plac
            {r.x0 + pad, r.y0 + pad, r.x0 + pad + sz.x, r.y0 + pad + sz.y});
 }
 
-constexpr float kDevMapWidthPx = 168.0F, kDevMapHeightPx = 134.0F, kDevMapGridW = 100.0F,
+constexpr float kDevMapWidthPx = 132.0F, kDevMapHeightPx = 106.0F, kDevMapGridW = 100.0F,
                 kDevMapGridH = 80.0F, kDevMapTitleEm = 1.15F, kDevMapPadBottomMul = 2.4F;
-constexpr float kDevHUDBgAlpha = 0.88F, kDevHUDQuickAlpha = 0.84F, kDevHUDTitleScale = 0.85F,
+constexpr float kDevHUDBgAlpha = 0.88F, kDevHUDQuickAlpha = 0.84F, kDevHUDTitleScale = 1.0F,
                 kDevHUDSubPadMul = 0.75F, kDevMapWellAlpha = 0.85F, kDevMapWellRadiusEm = 0.25F;
 constexpr float kDevMapWingAlpha = 0.55F, kDevMapCorridorAlpha = 0.45F, kDevMapReturnRadius = 3.5F,
                 kDevMapReturnRound = 1.5F, kDevMapModDotRadius = 2.6F,
@@ -1444,24 +1444,6 @@ constexpr float kDevSubRoomX1 = 70.0F;
 constexpr float kDevSubRoomY1 = 56.0F;
 constexpr ui::Color4 kDevDoorwayColor = ui::kTextSecondary;
 constexpr ui::Color4 kDevRetailDoorColor = ui::kGameTextSecondary;
-
-const char* DevRoomPhaseBadge(runtime::DevRoomPhase phase) noexcept
-{
-    switch (phase)
-    {
-    case runtime::DevRoomPhase::GrandHall:
-        return "Grand Hall";
-    case runtime::DevRoomPhase::SubRoom:
-        return "SubRoom";
-    case runtime::DevRoomPhase::BattlePreview:
-        return "Battle Preview";
-    case runtime::DevRoomPhase::Transitioning:
-        return "Transitioning";
-    case runtime::DevRoomPhase::Inactive:
-        return "Dev Room";
-    }
-    return "Dev Room";
-}
 
 ui::Color4 DoorwayMarkerColor(const runtime::DevRoomHUDDoorway& dw) noexcept
 {
@@ -1528,7 +1510,7 @@ void DrawDevRoomMinimap(const ui::Canvas& c, const HUDScene& s, ui::Placer& plac
     const float title_h = f * kDevMapTitleEm;
     const float total_w = map_w + (pad * kDouble);
     const float total_h = map_h + title_h + (pad * kDevMapPadBottomMul);
-    const Rect box = placer.Place(ui::Anchor::TopRight, {total_w, total_h}, margin);
+    const Rect box = placer.Place(ui::Anchor::BottomRight, {total_w, total_h}, margin);
     if (box.Empty())
     {
         return;
@@ -1572,43 +1554,51 @@ std::string_view FormatNearbyPrompt(std::array<char, N>& buf,
     if (snap.has_nearby_npc && snap.nearby_npc_name[0] != '\0')
     {
         return snap.nearby_npc_role[0] != '\0'
-                   ? FormatInto(buf, "[{}] Talk to {}: {}", key, snap.nearby_npc_name,
+                   ? FormatInto(buf, "[{}]  {}   {}", key, snap.nearby_npc_name,
                                 snap.nearby_npc_role)
-                   : FormatInto(buf, "[{}] Talk to {}", key, snap.nearby_npc_name);
+                   : FormatInto(buf, "[{}]  {}", key, snap.nearby_npc_name);
     }
     return snap.nearby_label[0] == '\0'
                ? std::string_view{}
                : (snap.nearby_detail[0] != '\0'
-                      ? FormatInto(buf, "{}  -  {}", snap.nearby_label, snap.nearby_detail)
+                      ? FormatInto(buf, "{}   {}", snap.nearby_label, snap.nearby_detail)
                       : std::string_view(snap.nearby_label));
 }
 
-void DrawDevRoomNameplate(const ui::Canvas& c, const HUDScene& s, ui::Placer& placer, float f,
-                          float pad, float margin)
+std::string_view DevRoomLocation(const runtime::DevRoomHUDSnapshot& snap) noexcept
 {
-    const runtime::DevRoomHUDSnapshot& snap = *s.dev_room_hud;
-    const ui::UITheme& ui_theme = ResolveTheme(s);
-    const std::string_view label =
-        (snap.phase == runtime::DevRoomPhase::SubRoom && snap.room_name[0] != '\0')
-            ? std::string_view(snap.room_name)
-            : std::string_view(snap.wing_name);
-    std::array<char, 192> title_buf{};
-    std::array<char, 192> prompt_buf{};
-    const std::string_view title =
-        FormatInto(title_buf, "[{}] {}   ({}, {})", DevRoomPhaseBadge(snap.phase), label,
-                   snap.player_x, snap.player_y);
-    const std::string_view prompt = FormatNearbyPrompt(
-        prompt_buf, snap,
-        s.dev_room_interact_label.empty() ? "Interact" : s.dev_room_interact_label);
+    return (snap.phase == runtime::DevRoomPhase::SubRoom && snap.room_name[0] != '\0')
+               ? std::string_view(snap.room_name)
+               : std::string_view(snap.wing_name);
+}
+
+ui::Vec2 DevRoomNameplateSize(const ui::Canvas& c, const ui::UITheme& ui_theme, float f, float pad,
+                              std::string_view title, std::string_view prompt)
+{
     const bool has_prompt = !prompt.empty();
     const float title_w = ui::MeasureUIText(c, title, f, ui_theme, true).x;
-    const float prompt_w =
-        has_prompt ? ui::MeasureUIText(c, prompt, f * kDevHUDTitleScale, ui_theme, false).x : 0.0F;
+    const float prompt_w = has_prompt ? ui::MeasureUIText(c, prompt, f, ui_theme, false).x : 0.0F;
     const float box_w =
         std::max(title_w, prompt_w) + (pad * kDevNameplatePadWMul) + kToastAccentBarPx;
     const float box_h = (pad * kDevNameplatePadHMul) +
                         (f * (has_prompt ? kDevNameplateTwoLineEm : kDevNameplateOneLineEm));
-    const Rect box = placer.Place(ui::Anchor::TopCenter, {box_w, box_h}, margin);
+    return {box_w, box_h};
+}
+
+void DrawDevRoomPrompt(const ui::Canvas& c, const HUDScene& s, ui::Placer& placer, float f,
+                       float pad, float margin)
+{
+    const runtime::DevRoomHUDSnapshot& snap = *s.dev_room_hud;
+    const ui::UITheme& ui_theme = ResolveTheme(s);
+    std::array<char, 192> title_buf{};
+    std::array<char, 192> prompt_buf{};
+    const std::string_view title =
+        FormatInto(title_buf, "{}   ({}, {})", DevRoomLocation(snap), snap.player_x, snap.player_y);
+    const std::string_view prompt = FormatNearbyPrompt(
+        prompt_buf, snap,
+        s.dev_room_interact_label.empty() ? "Interact" : s.dev_room_interact_label);
+    const auto size = DevRoomNameplateSize(c, ui_theme, f, pad, title, prompt);
+    const Rect box = placer.Place(ui::Anchor::TopLeft, size, margin);
     if (box.Empty())
     {
         return;
@@ -1620,10 +1610,10 @@ void DrawDevRoomNameplate(const ui::Canvas& c, const HUDScene& s, ui::Placer& pl
     const float tx = box.x0 + pad + kToastAccentBarPx;
     const float ty = box.y0 + (pad * kDevNameplateTextPadMul);
     ui::DrawUIText(c, {tx, ty}, f, ui_theme.text_primary, 1.0F, title, ui_theme, true);
-    if (has_prompt)
+    if (!prompt.empty())
     {
-        ui::DrawUIText(c, {tx, ty + (f * kDevNameplateOneLineEm)}, f * kDevHUDTitleScale,
-                       ui_theme.accent, 1.0F, prompt, ui_theme, false);
+        ui::DrawUIText(c, {tx, ty + (f * kDevNameplateOneLineEm)}, f, ui_theme.accent, 1.0F, prompt,
+                       ui_theme, false);
     }
     c.Note(ui::ProbeKind::Region, "dev-room-nameplate", box);
 }
@@ -1633,7 +1623,7 @@ void DrawDevRoomQuickBar(const ui::Canvas& c, const HUDScene& s, ui::Placer& pla
 {
     const ui::UITheme& ui_theme = ResolveTheme(s);
     const std::string_view hint = s.dev_room_hud->phase == runtime::DevRoomPhase::GrandHall
-                                      ? "1-9 Rooms    R Return    F9 Workbench"
+                                      ? "1-9 Stations    R Return    F9 Workbench"
                                       : "R Return    F9 Workbench";
     const float qf = f * kDevHUDTitleScale;
     const ui::Vec2 sz = ui::MeasureUIText(c, hint, qf, ui_theme, false);
@@ -1659,7 +1649,7 @@ void DrawDevRoomHUD(const ui::Canvas& c, const HUDScene& s, ui::Placer& placer, 
         return;
     }
     DrawDevRoomMinimap(c, s, placer, f, pad, margin);
-    DrawDevRoomNameplate(c, s, placer, f, pad, margin);
+    DrawDevRoomPrompt(c, s, placer, f, pad, margin);
     if (s.device == Device::Keyboard && (!s.touch_pad || !s.touch_pad->Shown()))
     {
         DrawDevRoomQuickBar(c, s, placer, f, pad, margin);

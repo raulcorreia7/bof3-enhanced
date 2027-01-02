@@ -75,74 +75,96 @@ bool NextSetting(OverlayState& ov, std::size_t index)
     return true;
 }
 
-std::string StageSetup(const SandboxStage& stage, std::uint64_t elapsed)
+std::string EffectCommand(const SandboxStage& stage, std::string_view name)
 {
-    // Simulator preview keys are mutually exclusive. The replay comment preserves
-    // caster, formation and timing that a single catalog index cannot encode.
+    const auto verb = stage.kind == SandboxKind::Aura           ? "aura"
+                      : stage.kind == SandboxKind::EffectModule ? "bmagic"
+                                                                : "spell";
+    const auto arena = stage.kind == SandboxKind::Dummy ? std::string(kDummy.key)
+                       : stage.encounter > 0 ? std::to_string(stage.encounter)
+                                             : std::format("{}:{}", stage.area, stage.formation);
+    return std::format("{} {} {} {}{}", verb, stage.effect, name, arena, stage.loop ? " loop" : "");
+}
+
+std::string StageCommand(const SandboxStage& stage)
+{
     const auto* actor = std::ranges::find(kCasters, stage.caster, &SandboxCaster::id);
     const auto* name = actor == std::end(kCasters) ? "Leader" : actor->name;
-    std::string command;
-    std::string setup;
-    if (stage.kind == SandboxKind::Ability || stage.kind == SandboxKind::EffectModule ||
-        stage.kind == SandboxKind::Aura)
+    if (stage.kind == SandboxKind::Dummy && stage.effect < 0)
     {
-        const bool aura = stage.kind == SandboxKind::Aura;
-        const bool module = stage.kind == SandboxKind::EffectModule;
-        const auto arena = stage.encounter > 0 ? std::to_string(stage.encounter)
-                                               : std::format("{}:{}", stage.area, stage.formation);
-        command = std::format("{} {} {} {}{}", aura ? "aura" : (module ? "bmagic" : "spell"),
-                              stage.effect, name, arena, stage.loop ? " loop" : "");
-        if (stage.dragon >= 0)
-        {
-            for (const auto& scene : kScenes)
-            {
-                if (scene.stage.dragon == stage.dragon)
-                {
-                    command = std::format("stage {}", scene.key);
-                }
-            }
-        }
-        if (module)
-        {
-            setup = std::format("preview_bmagic = {}", stage.effect);
-        }
-        else if (aura || (stage.effect > 0 && stage.effect != 151))
-        {
-            setup = std::format("preview_{} = {}", aura ? "aura" : "ability", stage.effect);
-        }
+        return std::format("stage {}", kDummy.key);
     }
-    else if (stage.encounter > 0)
-    {
-        command = std::format("boss {}", stage.encounter);
-    }
-    else if (stage.formation >= 0)
-    {
-        command = std::format("formation {} {}", stage.area, stage.formation);
-    }
-    else if (stage.caster >= 0)
-    {
-        command = std::format("stage {}", name);
-    }
-    else
+    if (stage.dragon >= 0)
     {
         for (const auto& scene : kScenes)
         {
-            if (stage.kind == scene.stage.kind && stage.area == scene.stage.area)
+            if (scene.stage.dragon == stage.dragon)
             {
-                command = std::format("stage {}", scene.key);
-                break;
+                return std::format("stage {}", scene.key);
             }
         }
     }
-    if (setup.empty())
+    if (stage.effect >= 0)
     {
-        setup = stage.encounter > 0 ? std::format("preview_encounter = {}", stage.encounter)
-                : stage.area >= 0   ? std::format("preview_area = {}", stage.area)
-                : stage.kind == SandboxKind::Menu ? "menu = 1"
-                                                  : "preview_room = 4";
+        return EffectCommand(stage, name);
     }
-    return std::format("# devroom {}\n# --offscreen --ui-open \"dev_room.{}@{}\"\n{}\n", command,
-                       command, elapsed, setup);
+    if (stage.encounter > 0)
+    {
+        return std::format("boss {}", stage.encounter);
+    }
+    if (stage.formation >= 0)
+    {
+        return std::format("formation {} {}", stage.area, stage.formation);
+    }
+    if (stage.caster >= 0)
+    {
+        return std::format("stage {}", name);
+    }
+    for (const auto& scene : kScenes)
+    {
+        if (stage.kind == scene.stage.kind && stage.area == scene.stage.area)
+        {
+            return std::format("stage {}", scene.key);
+        }
+    }
+    return {};
+}
+
+std::string PreviewSetup(const SandboxStage& stage)
+{
+    if (stage.kind == SandboxKind::Dummy)
+    {
+        return "preview_area = 190";
+    }
+    if (stage.kind == SandboxKind::EffectModule)
+    {
+        return std::format("preview_bmagic = {}", stage.effect);
+    }
+    if (stage.kind == SandboxKind::Aura)
+    {
+        return std::format("preview_aura = {}", stage.effect);
+    }
+    if (stage.kind == SandboxKind::Ability && stage.effect > 0 && stage.effect != 151)
+    {
+        return std::format("preview_ability = {}", stage.effect);
+    }
+    if (stage.encounter > 0)
+    {
+        return std::format("preview_encounter = {}", stage.encounter);
+    }
+    if (stage.area >= 0)
+    {
+        return std::format("preview_area = {}", stage.area);
+    }
+    return stage.kind == SandboxKind::Menu ? "menu = 1" : "preview_room = 4";
+}
+
+std::string StageSetup(const SandboxStage& stage, std::uint64_t elapsed)
+{
+    // Simulator preview keys are mutually exclusive. Preserve the exact turn in the replay.
+    const auto command = StageCommand(stage);
+    return std::format("# devroom {}\n# --offscreen --mute --ui-open \"dev_room.{}@{}\"\n{}\n",
+                       command, command, elapsed, PreviewSetup(stage));
 }
 
 std::string SimulationSuite(const SandboxStage& stage, std::uint64_t now)
@@ -383,14 +405,17 @@ enum SandboxRow
     Pack
 };
 
-void RefreshSandboxRows(DevRoomState& st, const DevRoom&)
+void RefreshSandboxRows(DevRoomState& st, const DevRoom& svc)
 {
     AppendRow(st, {.category = Session, .label = "Live session"});
-    int id = 0;
-    for (const auto& scene : kScenes)
+    for (int id = 0; id < static_cast<int>(std::size(kScenes)); ++id)
     {
-        AppendRow(st,
-                  {.id = id++, .category = Showcase, .label = scene.label, .search = scene.key});
+        const auto& scene = kScenes[id];
+        if (scene.stage.kind == SandboxKind::Dummy && !CanStageDummy(svc))
+        {
+            continue;
+        }
+        AppendRow(st, {.id = id, .category = Showcase, .label = scene.label, .search = scene.key});
     }
     for (const auto& caster : kCasters)
     {
@@ -401,7 +426,7 @@ void RefreshSandboxRows(DevRoomState& st, const DevRoom&)
                            .label = std::format("Character   {}", caster.name)});
         }
     }
-    id = 0;
+    int id = 0;
     for (const auto& label : st.render_controls)
     {
         AppendRow(st, {.id = id++, .category = Render, .label = label});
@@ -461,6 +486,8 @@ SandboxStage SelectedStage(const DevRoomState& st, const DevRoomRow& row)
 {
     switch (static_cast<DevRoomTab>(st.tab))
     {
+    case DevRoomTab::Battle:
+        return kDummy.stage;
     case DevRoomTab::Bosses:
         return {SandboxKind::Battle, row.area, row.id};
     case DevRoomTab::Enemies:
@@ -1463,7 +1490,6 @@ bool TryExecuteFlagAction(const runtime::DevRoom& svc, const DevRoomRow& row, in
 
 bool TryExecuteLabAction(const runtime::DevRoom& svc, int id, bool& ok)
 {
-    constexpr int kMaxBgmTrack = 255;
     constexpr int kDefaultEncounterSteps = 100;
     constexpr int kLabZennyPreset = 10000;
     constexpr int kHallHubArea = 190;
@@ -1473,15 +1499,12 @@ bool TryExecuteLabAction(const runtime::DevRoom& svc, int id, bool& ok)
     switch (id)
     {
     case kActBgmPrev:
-        ok = svc.diagnostics != nullptr && svc.diagnostics(diag) && svc.set_bgm != nullptr &&
-             svc.set_bgm(std::max(0, diag.bgm - 1));
-        return true;
     case kActBgmNext:
-        ok = svc.diagnostics != nullptr && svc.diagnostics(diag) && svc.set_bgm != nullptr &&
-             svc.set_bgm(std::min(kMaxBgmTrack, diag.bgm + 1));
+        ok = svc.diagnostics && svc.diagnostics(diag) && svc.set_bgm &&
+             svc.set_bgm(runtime::CycleDevBgm(diag.bgm, id == kActBgmPrev ? -1 : 1));
         return true;
     case kActBgmStop:
-        ok = svc.set_bgm != nullptr && svc.set_bgm(0);
+        ok = svc.set_bgm != nullptr && svc.set_bgm(runtime::kDevBgmStop);
         return true;
     case kActEncountersZero:
         ok = svc.set_encounter_steps != nullptr && svc.set_encounter_steps(0);

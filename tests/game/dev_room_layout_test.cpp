@@ -1,3 +1,4 @@
+#include "games/bof3/dev/dark_lab.h"
 #include "games/bof3/dev/dev_room_layout.h"
 #include "games/bof3/dev/sanctuary_terrain.h"
 #include "sdk/runtime/dev_room.h"
@@ -997,6 +998,11 @@ TEST_CASE("Dark Chrysm Lab terminals route their lit signs to the matching workb
         CHECK((prompt.greeting &&
                std::string_view(prompt.greeting).size() < runtime::kDevRoomNameMax));
     }
+    layout::DevRoomNpcSpec arena{};
+    const auto pos = layout::kDummyArena;
+    CHECK(layout::SanctuaryInteraction(layout::kGrandHallID, pos.x - 1, pos.y, arena) >= 0);
+    CHECK(arena.choices.front().action == runtime::DevRoomNpcAction::StartDummy);
+    CHECK(floor[CellIndex(pos.x, pos.y)] == layout::kTileStation);
     // The projected core at (128,144) emits while retaining opaque ground coverage.
     const auto core = layout::FieldTile(1, layout::kGlassPalette, 0x98);
     CHECK(tiles[floor[CellIndex(layout::kHubX, layout::kHubY)]].surface == core);
@@ -1038,7 +1044,35 @@ TEST_CASE("Dark Chrysm Lab terminals route their lit signs to the matching workb
     for (auto glass : {Glass::Honey, Glass::Iris, Glass::Ice, Glass::Mint})
     {
         CHECK(std::ranges::all_of(layout::MakeTrimSheet(glass), [](auto pixel)
-                                  { return pixel > 0 && pixel < layout::kEnamels.size(); }));
+                                  { return pixel > 0 && pixel < layout::kPaletteSize; }));
+    }
+}
+
+TEST_CASE("Sanctuary lighting keeps iris hue and the plaza slopes one unit per corner")
+{
+    const auto& base = layout::SanctuaryGlow(0);
+    CHECK(base != layout::SanctuaryGlow(layout::kGlowSteps / 2));
+    for (unsigned phase = 0; phase < layout::kGlowSteps; ++phase)
+    {
+        const auto& bank = layout::SanctuaryGlow(phase);
+        for (unsigned shade = 0; shade < layout::kGlassShades; ++shade)
+        {
+            const auto ink = layout::Glow(layout::Glass::Iris, shade);
+            const auto delta = [&](int shift)
+            { return ((base[ink] >> shift) & 31) - ((bank[ink] >> shift) & 31); };
+            CHECK(delta(0) == delta(5));
+            CHECK(delta(5) == delta(10));
+        }
+    }
+    const auto height = [](int x, int y) { return layout::DeckHeight(layout::kGrandHallID, x, y); };
+    CHECK(height(layout::kHubX, layout::kHubY) > height(0, 0));
+    for (int x = 0; x < layout::kMapWidth; ++x)
+    {
+        for (int y = 0; y < layout::kMapHeight; ++y)
+        {
+            CHECK(std::abs(height(x, y) - height(x + 1, y)) <= 1);
+            CHECK(std::abs(height(x, y) - height(x, y + 1)) <= 1);
+        }
     }
 }
 
@@ -1173,6 +1207,12 @@ TEST_CASE("Sandbox validates disc action, side and arena before a preview can mu
     CHECK(valid({Field, 136}));
     CHECK_FALSE(valid({Field, layout::kAreaID}));
     CHECK_FALSE(valid({Field, 199}));
+    CHECK(valid({Dummy}));
+    CHECK(valid({Dummy, -1, -1, -1, runtime::kSandboxParty, 91, true}));
+    CHECK_FALSE(valid({Dummy, -1, 13}));
+    CHECK_FALSE(valid({Dummy, 11, 16}));
+    CHECK_FALSE(valid({Dummy, -1, -1, -1, runtime::kSandboxEnemy}));
+    CHECK(valid({Battle, -1, 13}));
     CHECK(valid({Battle, -1, 35}));
     CHECK(valid({Battle, -1, 55}));
     CHECK_FALSE(valid({Battle, -1, 56}));
